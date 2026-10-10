@@ -1,0 +1,66 @@
+#include "BgaRaster.h"
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+
+void require(bool condition, const char* text) { if (!condition) throw std::runtime_error(text); }
+void savePng(const std::filesystem::path& path, int width, int height, const std::vector<uint32_t>& pixels) {
+    UINT count{}, bytes{}; Gdiplus::GetImageEncodersSize(&count, &bytes);
+    std::vector<BYTE> storage(bytes);
+    auto* encoders = reinterpret_cast<Gdiplus::ImageCodecInfo*>(storage.data());
+    Gdiplus::GetImageEncoders(count, bytes, encoders);
+    CLSID png{};
+    for (UINT i = 0; i < count; ++i) if (wcscmp(encoders[i].MimeType, L"image/png") == 0) png = encoders[i].Clsid;
+    Gdiplus::Bitmap image(width, height, width * 4, PixelFormat32bppARGB,
+        reinterpret_cast<BYTE*>(const_cast<uint32_t*>(pixels.data())));
+    require(image.Save(path.c_str(), &png) == Gdiplus::Ok, "PNG fixture could not be saved");
+}
+
+int wmain(int argc, wchar_t** argv) {
+    ULONG_PTR token{}; Gdiplus::GdiplusStartupInput input;
+    if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) return 1;
+    int result = 0;
+    try {
+        const auto root = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path(L"Validation/BgaTests");
+        std::filesystem::create_directories(root);
+        const auto colors = root / L"colors.png", alpha = root / L"alpha.png";
+        savePng(colors, 2, 2, { 0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff });
+        savePng(alpha, 2, 1, { 0x80ff0000, 0x00000000 });
+        bms::Chart chart; chart.bitmaps[L"01"] = colors; chart.bitmaps[L"02"] = alpha;
+        BgaRaster raster; raster.canvas(2, 2);
+        std::vector<uint32_t> target(4, 0xff000000);
+        require(raster.draw(chart, L"01", target.data()), "opaque fixture did not draw");
+        require(target == std::vector<uint32_t>({ 0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff }), "original colors changed");
+        raster.canvas(4, 4); target.assign(16, 0xff000000);
+        require(raster.draw(chart, L"01", target.data()), "resized fixture did not draw");
+        const uint32_t center = target[5];
+        require(std::abs(static_cast<int>((center >> 16) & 255) - 159) <= 1 &&
+            std::abs(static_cast<int>((center >> 8) & 255) - 64) <= 1 &&
+            std::abs(static_cast<int>(center & 255) - 64) <= 1, "bilinear center has incorrect weights");
+        const auto resized = target;
+        target.assign(16, 0xff000000); raster.draw(chart, L"01", target.data());
+        require(target == resized, "cached resize changed pixels");
+        raster.canvas(2, 1); target.assign(2, 0xff0000ff);
+        require(raster.draw(chart, L"02", target.data()), "alpha fixture did not draw");
+        require(target[0] == 0xff80007f && target[1] == 0xff0000ff, "premultiplied alpha blend is incorrect");
+        raster.canvas(640, 480); target.assign(640 * 480, 0xff112233);
+        chart.bgaClips[L"03"] = { L"01", 1, 0, 1, 1, 10, 20, true };
+        require(raster.draw(chart, L"03", target.data()), "crop fixture did not draw");
+        require(target[20 * 640 + 10] == 0xff00ff00 && target[20 * 640 + 9] == 0xff112233 &&
+            target[21 * 640 + 10] == 0xff112233, "crop destination or extent is incorrect");
+        chart.bgaClips[L"04"] = { L"01", 0, 0, 1, 1, 800, 800, true };
+        const auto previous = target;
+        require(raster.draw(chart, L"04", target.data()) && target == previous, "off-screen crop wrote outside canvas");
+        require(!raster.draw(chart, L"missing", target.data()) && target == previous, "missing image changed canvas");
+        chart.bitmaps[L"bad"] = root / L"missing.png";
+        require(!raster.draw(chart, L"bad", target.data()) && target == previous, "missing file changed canvas");
+        BgaRaster::tint(target.data(), 640, 480, RECT{ -5, -5, 1, 1 }, 0xffffffff, 255);
+        require(target[0] == 0xffffffff && target[1] == 0xff112233, "tint clipping is incorrect");
+        raster.reset(); raster.canvas(2, 1);
+        chart.bitmaps[L"01"] = alpha; target.assign(2, 0xff0000ff);
+        require(raster.draw(chart, L"01", target.data()) && target[0] == 0xff80007f, "chart reset kept stale image");
+        std::cout << "BGA colors, bilinear resize, cached frames, alpha layers, crop, bounds, missing assets, tint, reset: passed\n";
+    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
+    Gdiplus::GdiplusShutdown(token);
+    return result;
+}

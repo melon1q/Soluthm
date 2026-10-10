@@ -1,0 +1,207 @@
+#pragma once
+#include "BmsParser.h"
+#include "PerformanceTrace.h"
+#include <windows.h>
+#include <objidl.h>
+#include <gdiplus.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+// Decode and resize each asset once, then compose premultiplied pixels without
+// GDI+'s per-event full-screen software DrawImage resampling.
+class BgaRaster {
+    struct Image {
+        int width{}, height{};
+        bool opaque = true;
+        std::vector<uint32_t> pixels;
+        unsigned long long lastUsed{};
+    };
+    struct Scaled : Image { int x{}, y{}; };
+    std::unordered_map<std::wstring, Image> sources_;
+    std::unordered_map<std::wstring, Scaled> scaled_;
+    size_t sourceBytes_{}, scaledBytes_{};
+    int width_{}, height_{};
+    unsigned long long clock_{};
+    static constexpr size_t sourceLimit = 64ull * 1024 * 1024;
+    static constexpr size_t scaledLimit = 128ull * 1024 * 1024;
+
+    template<class Cache> static void makeRoom(Cache& cache, size_t& bytes, size_t needed, size_t limit) {
+        while (!cache.empty() && bytes + needed > limit) {
+            const auto oldest = std::min_element(cache.begin(), cache.end(),
+                [](const auto& a, const auto& b) { return a.second.lastUsed < b.second.lastUsed; });
+            bytes -= oldest->second.pixels.size() * sizeof(uint32_t);
+            cache.erase(oldest);
+        }
+    }
+    Image* source(const std::filesystem::path& path) {
+        BMS_PERF_SCOPE(decodeMs);
+        const auto extension = bms::toLower(path.extension().wstring());
+        if (extension == L".mp4" || extension == L".mpeg" || extension == L".mpg" || extension == L".wmv" || extension == L".avi" || extension == L".mov" || extension == L".m4v") return nullptr;
+        const auto key = path.wstring();
+        if (auto found = sources_.find(key); found != sources_.end()) {
+            found->second.lastUsed = ++clock_; return &found->second;
+        }
+        Gdiplus::Bitmap file(path.c_str(), FALSE);
+        const int width = static_cast<int>(file.GetWidth()), height = static_cast<int>(file.GetHeight());
+        if (file.GetLastStatus() != Gdiplus::Ok || width <= 0 || height <= 0 ||
+            static_cast<uint64_t>(width) * height * 4 > sourceLimit) return nullptr;
+        std::unique_ptr<Gdiplus::Bitmap> decoded(file.Clone(0, 0, width, height, PixelFormat32bppPARGB));
+        if (!decoded || decoded->GetLastStatus() != Gdiplus::Ok) return nullptr;
+        Gdiplus::BitmapData data{};
+        const Gdiplus::Rect rect(0, 0, width, height);
+        if (decoded->LockBits(&rect, Gdiplus::ImageLockModeRead, PixelFormat32bppPARGB, &data) != Gdiplus::Ok) return nullptr;
+        Image image; image.width = width; image.height = height;
+        image.pixels.resize(static_cast<size_t>(width) * height);
+        for (int y = 0; y < height; ++y) {
+            const auto* row = reinterpret_cast<const uint32_t*>(static_cast<const BYTE*>(data.Scan0) + static_cast<ptrdiff_t>(y) * data.Stride);
+            std::copy_n(row, width, image.pixels.data() + static_cast<size_t>(y) * width);
+        }
+        decoded->UnlockBits(&data);
+        image.opaque = std::all_of(image.pixels.begin(), image.pixels.end(), [](uint32_t pixel) { return (pixel >> 24) == 255; });
+        image.lastUsed = ++clock_;
+        const size_t bytes = image.pixels.size() * 4;
+        makeRoom(sources_, sourceBytes_, bytes, sourceLimit);
+        sourceBytes_ += bytes;
+        return &sources_.emplace(key, std::move(image)).first->second;
+    }
+    static uint32_t mix(uint32_t a, uint32_t b, unsigned weight) {
+        const unsigned inverse = 256 - weight;
+        const uint32_t rb = (((a & 0x00ff00ffu) * inverse + (b & 0x00ff00ffu) * weight) >> 8) & 0x00ff00ffu;
+        const uint32_t ga = ((((a >> 8) & 0x00ff00ffu) * inverse + ((b >> 8) & 0x00ff00ffu) * weight) >> 8) & 0x00ff00ffu;
+        return rb | (ga << 8);
+    }
+    struct Axis { int first{}, second{}; unsigned weight{}; };
+    static std::vector<Axis> axis(int sourceLength, int targetLength) {
+        std::vector<Axis> result(static_cast<size_t>(targetLength));
+        for (int i = 0; i < targetLength; ++i) {
+            const double position = std::clamp((i + 0.5) * sourceLength / targetLength - 0.5, 0.0, static_cast<double>(sourceLength - 1));
+            const int first = static_cast<int>(position);
+            result[static_cast<size_t>(i)] = { first, std::min(first + 1, sourceLength - 1),
+                static_cast<unsigned>(std::lround((position - first) * 256)) };
+        }
+        return result;
+    }
+    static void resize(const Image& sourceImage, int sx, int sy, int sw, int sh, Scaled& result) {
+        result.pixels.resize(static_cast<size_t>(result.width) * result.height);
+        const auto xAxis = axis(sw, result.width), yAxis = axis(sh, result.height);
+        std::vector<uint32_t> firstRow(static_cast<size_t>(result.width)), secondRow(firstRow.size());
+        int previousFirst = -1, previousSecond = -1;
+        const auto horizontal = [&](int y, std::vector<uint32_t>& row) {
+            const auto* input = sourceImage.pixels.data() + static_cast<size_t>(sy + y) * sourceImage.width + sx;
+            for (int x = 0; x < result.width; ++x) {
+                const auto& position = xAxis[static_cast<size_t>(x)];
+                row[static_cast<size_t>(x)] = mix(input[position.first], input[position.second], position.weight);
+            }
+        };
+        for (int y = 0; y < result.height; ++y) {
+            const auto& position = yAxis[static_cast<size_t>(y)];
+            if (position.first != previousFirst) {
+                if (position.first == previousSecond) firstRow.swap(secondRow);
+                else horizontal(position.first, firstRow);
+                previousFirst = position.first;
+                previousSecond = -1;
+            }
+            if (position.second != previousSecond) { horizontal(position.second, secondRow); previousSecond = position.second; }
+            auto* output = result.pixels.data() + static_cast<size_t>(y) * result.width;
+            for (int x = 0; x < result.width; ++x)
+                output[x] = mix(firstRow[static_cast<size_t>(x)], secondRow[static_cast<size_t>(x)], position.weight);
+        }
+    }
+    Scaled* scaled(const bms::Chart& chart, const std::wstring& imageId) {
+        const auto key = bms::toLower(imageId);
+        if (auto found = scaled_.find(key); found != scaled_.end()) {
+            found->second.lastUsed = ++clock_; return &found->second;
+        }
+        const auto clip = chart.bgaClips.find(key);
+        const auto bitmapId = clip == chart.bgaClips.end() ? key : bms::toLower(clip->second.bitmapId);
+        const auto file = chart.bitmaps.find(bitmapId);
+        if (file == chart.bitmaps.end()) return nullptr;
+        const Image* image = source(file->second);
+        if (!image) return nullptr;
+        int sx = 0, sy = 0, sw = image->width, sh = image->height;
+        Scaled result; result.width = width_; result.height = height_; result.opaque = image->opaque;
+        if (clip != chart.bgaClips.end() && clip->second.cropped) {
+            const auto& crop = clip->second;
+            sx = std::clamp(crop.x, 0, image->width); sy = std::clamp(crop.y, 0, image->height);
+            sw = std::clamp(crop.width, 0, image->width - sx); sh = std::clamp(crop.height, 0, image->height - sy);
+            if (sw <= 0 || sh <= 0) return nullptr;
+            result.x = static_cast<int>(std::lround(crop.destinationX * width_ / 640.0));
+            result.y = static_cast<int>(std::lround(crop.destinationY * height_ / 480.0));
+            result.width = std::max(1, static_cast<int>(std::lround(sw * width_ / 640.0)));
+            result.height = std::max(1, static_cast<int>(std::lround(sh * height_ / 480.0)));
+        }
+        const uint64_t bytes = static_cast<uint64_t>(result.width) * result.height * 4;
+        if (bytes > scaledLimit) return nullptr;
+        resize(*image, sx, sy, sw, sh, result);
+        result.lastUsed = ++clock_;
+        makeRoom(scaled_, scaledBytes_, static_cast<size_t>(bytes), scaledLimit);
+        scaledBytes_ += static_cast<size_t>(bytes);
+        return &scaled_.emplace(key, std::move(result)).first->second;
+    }
+public:
+    void reset() { sources_.clear(); scaled_.clear(); sourceBytes_ = scaledBytes_ = 0; width_ = height_ = 0; }
+    void canvas(int width, int height) {
+        if (width_ != width || height_ != height) { scaled_.clear(); scaledBytes_ = 0; width_ = width; height_ = height; }
+    }
+    bool draw(const bms::Chart& chart, const std::wstring& imageId, uint32_t* target) {
+        if (imageId.empty()) return false;
+        try {
+        const Scaled* image = scaled(chart, imageId);
+        if (!image) return false;
+        const int left = std::max(0, image->x), top = std::max(0, image->y);
+        const int right = std::min(width_, image->x + image->width), bottom = std::min(height_, image->y + image->height);
+        if (left >= right || top >= bottom) return true;
+        for (int y = top; y < bottom; ++y) {
+            const auto* input = image->pixels.data() + static_cast<size_t>(y - image->y) * image->width + left - image->x;
+            auto* output = target + static_cast<size_t>(y) * width_ + left;
+            if (image->opaque) std::copy_n(input, right - left, output);
+            else for (int x = 0; x < right - left; ++x) {
+                const uint32_t pixel = input[x]; const unsigned alpha = pixel >> 24;
+                if (alpha == 255) output[x] = pixel;
+                else if (alpha != 0) {
+                    const auto previous = output[x]; const unsigned inverse = 255 - alpha;
+                    const unsigned r = ((pixel >> 16) & 255) + (((previous >> 16) & 255) * inverse + 127) / 255;
+                    const unsigned g = ((pixel >> 8) & 255) + (((previous >> 8) & 255) * inverse + 127) / 255;
+                    const unsigned b = (pixel & 255) + ((previous & 255) * inverse + 127) / 255;
+                    output[x] = 0xff000000u | (r << 16) | (g << 8) | b;
+                }
+            }
+        }
+        return true;
+        } catch (...) {
+            // BGA is optional; malformed images must not end audio/gameplay.
+            return false;
+        }
+    }
+    static bool scaleVideoFrame(int sourceWidth, int sourceHeight, const std::vector<uint32_t>& pixels, int targetWidth, int targetHeight, std::vector<uint32_t>& output) {
+        if (sourceWidth <= 0 || sourceHeight <= 0 || pixels.size() < static_cast<size_t>(sourceWidth) * sourceHeight) return false;
+        if (targetWidth <= 0 || targetHeight <= 0 || static_cast<uint64_t>(targetWidth) * targetHeight * 4 > scaledLimit) return false;
+        try {
+            Image image; image.width = sourceWidth; image.height = sourceHeight; image.opaque = true;
+            image.pixels.assign(pixels.begin(), pixels.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(sourceWidth) * sourceHeight));
+            Scaled scaledFrame; scaledFrame.width = targetWidth; scaledFrame.height = targetHeight; scaledFrame.opaque = true;
+            resize(image, 0, 0, sourceWidth, sourceHeight, scaledFrame);
+            output = std::move(scaledFrame.pixels);
+            return true;
+        } catch (...) { return false; }
+    }
+    bool drawVideoFrame(int sourceWidth, int sourceHeight, const std::vector<uint32_t>& pixels, uint32_t* target) {
+        std::vector<uint32_t> scaledFrame;
+        if (!scaleVideoFrame(sourceWidth, sourceHeight, pixels, width_, height_, scaledFrame)) return false;
+        std::copy(scaledFrame.begin(), scaledFrame.end(), target);
+        return true;
+    }
+    static void tint(uint32_t* pixels, int width, int height, RECT rect, uint32_t color, unsigned alpha) {
+        rect.left = std::clamp(static_cast<int>(rect.left), 0, width); rect.right = std::clamp(static_cast<int>(rect.right), 0, width);
+        rect.top = std::clamp(static_cast<int>(rect.top), 0, height); rect.bottom = std::clamp(static_cast<int>(rect.bottom), 0, height);
+        const unsigned weight = (alpha * 256 + 127) / 255;
+        for (int y = rect.top; y < rect.bottom; ++y) {
+            auto* row = pixels + static_cast<size_t>(y) * width;
+            for (int x = rect.left; x < rect.right; ++x) row[x] = mix(row[x], color, weight);
+        }
+    }
+};

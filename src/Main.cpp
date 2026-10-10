@@ -1,0 +1,2041 @@
+#include "AudioEngine.h"
+#include "BmsParser.h"
+#include "FramePacer.h"
+#include "LongNoteHold.h"
+#include "Judgement.h"
+#include "PerformanceTrace.h"
+#include "BgaRaster.h"
+#include "VideoBga.h"
+#include "AsyncVideoBga.h"
+#include "PlayFeedback.h"
+#include "GrooveGauge.h"
+#include "KeyBeams.h"
+#include "KeyDeck.h"
+#include "CompositionPresenter.h"
+#include <thread>
+#include <atomic>
+
+#include <commctrl.h>
+#include <commdlg.h>
+#include <shobjidl.h>
+#include <windows.h>
+#include <gdiplus.h>
+#include <mmsystem.h>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cwctype>
+#include <filesystem>
+#include <limits>
+#include <memory>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <mfapi.h>
+
+#pragma comment(lib, "gdiplus.lib")
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "dcomp.lib")
+
+#pragma comment(lib, "comctl32.lib")
+
+namespace {
+
+constexpr int ID_OPEN = 1001;
+constexpr int ID_SAMPLES = 1002;
+constexpr int ID_PLAY = 1003;
+constexpr int ID_RESCAN = 1004;
+constexpr int ID_LIST = 1005;
+constexpr int ID_FOLDER = 1006;
+constexpr int ID_STATUS = 1007;
+constexpr int ID_INFO = 1008;
+constexpr int ID_HELP = 1009;
+constexpr int ID_BIND = 1010;
+constexpr int ID_SETTINGS = 1011;
+constexpr int ID_FPS = 1012;
+constexpr int ID_SPEED = 1013;
+constexpr int ID_CLOSE_SETTINGS = 1014;
+constexpr int ID_RESET_KEYS = 1015;
+constexpr int ID_SETTINGS_STATUS = 1016;
+constexpr int ID_SETTINGS_KEYS = 1017;
+constexpr int ID_JUDGE_POSITION = 1018;
+constexpr int ID_JUDGE_PREVIEW = 1019;
+constexpr int ID_LANE_TRANSPARENCY = 1020;
+constexpr int ID_BGA_DARKNESS = 1021;
+constexpr int ID_LANE_COVER = 1022;
+constexpr int ID_SCREEN_MODE = 1023;
+constexpr int ID_GEAR_POSITION = 1024;
+constexpr int ID_COMPOSITION = 1025;
+constexpr int ID_CATEGORY_BASE = 1060;
+constexpr int ID_VOLUME_BASE = 1030;
+constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
+constexpr int ID_COLOR_BASE = 1100;
+constexpr int ID_SEPARATOR_BASE = 1200;
+constexpr int JUDGE_OFFSET_MIN = -4096;
+constexpr int JUDGE_OFFSET_MAX = 4096;
+constexpr int PLAYFIELD_TOP = 0;
+
+struct PaletteColor { const wchar_t* name; COLORREF color; };
+constexpr std::array<PaletteColor, 10> gPalette{{
+    {L"노랑", RGB(251, 191, 36)}, {L"하늘색", RGB(56, 189, 248)},
+    {L"파랑", RGB(96, 165, 250)}, {L"초록", RGB(74, 222, 128)},
+    {L"빨강", RGB(248, 113, 113)}, {L"분홍", RGB(244, 114, 182)},
+    {L"보라", RGB(167, 139, 250)}, {L"흰색", RGB(241, 245, 249)},
+    {L"주황", RGB(251, 146, 60)}, {L"민트", RGB(45, 212, 191)}
+}};
+constexpr std::array<UINT, 8> DEFAULT_KEYS{ VK_LSHIFT, 'S', 'D', 'F', VK_SPACE, 'J', 'K', 'L' };
+
+HWND gWindow{};
+HWND gList{}, gFolder{}, gStatus{}, gInfo{};
+HWND gOpen{}, gSamples{}, gPlay{}, gRescan{}, gHelp{}, gBind{};
+HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
+HWND gFpsChoice{}, gSpeedChoice{};
+HWND gJudgePosition{}, gJudgeValue{}, gJudgePreview{};
+HWND gLaneTransparencySlider{}, gLaneTransparencyValue{};
+HWND gBgaDarknessChoice{};
+HWND gLaneCoverSlider{}, gLaneCoverValue{};
+HWND gScreenModeChoice{};
+HWND gGearChoice{}, gCompositionChoice{};
+std::array<HWND, 4> gCategoryButtons{};
+std::array<HWND, 4> gVolumeSliders{}, gVolumeValues{};
+std::unordered_map<HWND, int> gSettingsControlCategory;
+int gSettingsCategory{}, gCreatingSettingsCategory{};
+std::array<int, 4> gVolumes{100, 100, 100, 100};
+int gGearPosition = 1;
+bool gCompositionEnabled{};
+CompositionPresenter gCompositionPresenter;
+std::thread gLoadWorker;
+std::atomic_bool gLoadCancelled{};
+bool gLoading{};
+struct LoadResult { std::vector<bms::Chart> charts; bms::Chart chart; std::wstring error; int index = -1; bool playback{}; };
+LoadResult gLoadResult;
+int gScreenMode{}, gAppliedScreenMode{}, gSettingsScroll{};
+constexpr int SETTINGS_CONTENT_HEIGHT = 1430;
+WINDOWPLACEMENT gWindowedPlacement{sizeof(WINDOWPLACEMENT)};
+std::wstring gFullscreenDevice;
+int gBgaBrightness = 60;
+std::array<HWND, 8> gColorChoices{};
+std::array<HWND, 7> gSeparatorButtons{};
+std::array<bool, 7> gLaneSeparators{ true, false, false, false, false, false, false };
+KeyBeams gKeyBeams;
+ScratchDisc gScratchDisc;
+int gTargetFps = 240;
+int gJudgeLineOffset{};
+int gLaneTransparency = 34;
+int gBgaDarkness = 40;
+int gLaneCoverPercent{};
+PlayFeedback gFeedback;
+GrooveGauge gGrooveGauge;
+std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
+FramePacer gFramePacer;
+HFONT gFont{}, gSmallFont{}, gHudBoldFont{};
+HFONT gComboFont{}, gJudgementFont{};
+HBRUSH gControlBrush{};
+HDC gBackBufferDc{};
+HBITMAP gBackBufferBitmap{};
+HGDIOBJ gBackBufferOriginalBitmap{};
+void* gBackBufferPixels{};
+int gBackBufferWidth{}, gBackBufferHeight{};
+HDC gBgaBackplateDc{};
+HBITMAP gBgaBackplateBitmap{};
+HGDIOBJ gBgaBackplateOriginalBitmap{};
+void* gBgaBackplatePixels{};
+int gBgaBackplateWidth{}, gBgaBackplateHeight{};
+bool gBgaBackplateDirty{ true };
+bool gBgaBackplateMissState{};
+int gBgaBackplateFieldX{}, gBgaBackplateLaneWidth{}, gBgaBackplateTop{}, gBgaBackplateJudgeY{};
+int gBgaBackplateScratchWidth{};
+int gBgaBackplateDarkness = -1, gBgaBackplateTransparency = -1;
+int gBgaBackplateBrightness = -1;
+std::unordered_map<COLORREF, HBRUSH> gBrushCache;
+BgaRaster gBgaRaster;
+AsyncVideoBga gVideoBga;
+uint64_t gBgaBackplateVideoGeneration{};
+std::array<std::wstring, 4> gBgaActiveImages;
+size_t gBgaEventIndex{};
+double gMissBgaUntil{};
+ULONG_PTR gGdiPlusToken{};
+std::vector<bms::Chart> gCharts;
+std::filesystem::path gCurrentFolder;
+std::filesystem::path gSettingsFile;
+AudioEngine gAudio;
+bool gPlaying = false;
+bool gCapturingBindings = false;
+bool gCaptureAwaitRelease = false;
+bool gTimerResolutionRequested = false;
+int gActiveChartIndex = -1;
+double gPlayhead = 0;
+double gNoteSpeed = 1.0;
+std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
+std::array<UINT, 8> gPendingLaneKeys{};
+int gCaptureLane{};
+size_t gMissScanIndex{};
+std::vector<unsigned char> gHit;
+std::array<std::vector<size_t>, 8> gLaneNoteIndices;
+std::array<bool, 8> gPressed{};
+std::array<LongNoteHold, 8> gHolds{};
+std::wstring gJudgementText;
+COLORREF gJudgementColor{ RGB(125, 211, 252) };
+std::chrono::steady_clock::time_point gJudgementUntil{};
+std::chrono::steady_clock::time_point gFpsEpoch{};
+unsigned gFpsFrameCount{};
+unsigned gMeasuredFps{};
+int gWindowWidth = 1240;
+int gWindowHeight = 800;
+
+int judgementLineY(int height) {
+    const int nominal = static_cast<int>(std::lround(height * 2.0 / 3.0));
+    const int upper = 40;
+    const int lower = std::max(upper, height - 112);
+    return std::clamp(nominal + gJudgeLineOffset, upper, lower);
+}
+
+std::wstring number(double value, int precision = 1) {
+    wchar_t buffer[64]{};
+    swprintf_s(buffer, L"%.*f", precision, value);
+    return buffer;
+}
+
+void setText(HWND control, const std::wstring& text) {
+    if (control) SetWindowTextW(control, text.c_str());
+}
+
+void setStatus(const std::wstring& text) { setText(gStatus, text); }
+void updateSelection();
+void openSettings();
+void saveDisplaySettings();
+
+void setBindingStatus(const std::wstring& text) { setText(gSettingsWindow ? gSettingsStatus : gStatus, text); }
+
+std::wstring keyName(UINT key) {
+    if (key == VK_LSHIFT) return L"L-SHIFT";
+    if (key == VK_RSHIFT) return L"R-SHIFT";
+    if (key == VK_LCONTROL) return L"L-CTRL";
+    if (key == VK_RCONTROL) return L"R-CTRL";
+    if (key == VK_LMENU) return L"L-ALT";
+    if (key == VK_RMENU) return L"R-ALT";
+    if (key == VK_SPACE) return L"SPACE";
+    if (key >= 'A' && key <= 'Z') return std::wstring(1, static_cast<wchar_t>(key));
+    if (key >= '0' && key <= '9') return std::wstring(1, static_cast<wchar_t>(key));
+    if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) return L"NUM " + std::to_wstring(key - VK_NUMPAD0);
+    if (key >= VK_F1 && key <= VK_F24) return L"F" + std::to_wstring(key - VK_F1 + 1);
+    wchar_t name[80]{};
+    UINT scan = MapVirtualKeyW(key, MAPVK_VK_TO_VSC_EX);
+    LONG keyData = static_cast<LONG>(scan << 16);
+    if ((scan & 0xff00) == 0xe000) keyData |= (1L << 24);
+    if (GetKeyNameTextW(keyData, name, static_cast<int>(std::size(name))) > 0) return name;
+    return L"VK " + std::to_wstring(key);
+}
+
+std::wstring keySummary() {
+    std::wstring text = L"SCR " + keyName(gLaneKeys[0]);
+    for (int lane = 1; lane < 8; ++lane) text += L"  " + keyName(gLaneKeys[static_cast<size_t>(lane)]);
+    return text;
+}
+
+UINT normalizedKey(WPARAM key, LPARAM detail) {
+    if (key == VK_SHIFT || key == VK_CONTROL || key == VK_MENU) {
+        UINT scan = static_cast<UINT>((detail >> 16) & 0xff);
+        if ((detail & (1LL << 24)) != 0) scan |= 0xe000;
+        const UINT mapped = MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX);
+        if (mapped != 0) return mapped;
+    }
+    return static_cast<UINT>(key);
+}
+
+bool reservedBinding(UINT key) {
+    return key == 0 || key == VK_ESCAPE || key == VK_RETURN || key == VK_PRIOR || key == VK_NEXT || key == VK_F1 || key == VK_F2 ||
+        key == VK_LWIN || key == VK_RWIN || key == VK_APPS || key == VK_TAB || key == VK_LMENU || key == VK_RMENU;
+}
+
+void loadKeyBindings() {
+    if (gSettingsFile.empty()) return;
+    constexpr std::array<const wchar_t*, 8> names{ L"Scratch", L"Key1", L"Key2", L"Key3", L"Key4", L"Key5", L"Key6", L"Key7" };
+    std::array<UINT, 8> loaded{};
+    for (size_t i = 0; i < loaded.size(); ++i) {
+        const UINT value = GetPrivateProfileIntW(L"KeyBindings", names[i], gLaneKeys[i], gSettingsFile.c_str());
+        if (value > 0xff || reservedBinding(value) || std::find(loaded.begin(), loaded.begin() + static_cast<ptrdiff_t>(i), value) != loaded.begin() + static_cast<ptrdiff_t>(i)) return;
+        loaded[i] = value;
+    }
+    gLaneKeys = loaded;
+}
+
+void saveKeyBindings() {
+    if (gSettingsFile.empty()) return;
+    constexpr std::array<const wchar_t*, 8> names{ L"Scratch", L"Key1", L"Key2", L"Key3", L"Key4", L"Key5", L"Key6", L"Key7" };
+    for (size_t i = 0; i < gLaneKeys.size(); ++i) {
+        const std::wstring value = std::to_wstring(gLaneKeys[i]);
+        WritePrivateProfileStringW(L"KeyBindings", names[i], value.c_str(), gSettingsFile.c_str());
+    }
+}
+
+void loadDisplaySettings() {
+    if (gSettingsFile.empty()) return;
+    gGearPosition = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"GearPosition", 1, gSettingsFile.c_str())), 0, 2);
+    gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"DirectComposition", 0, gSettingsFile.c_str()) != 0;
+    constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
+    for (size_t i = 0; i < volumeKeys.size(); ++i)
+        gVolumes[i] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", volumeKeys[i], 100, gSettingsFile.c_str())), 0, 100);
+    gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2]);
+    const int fps = static_cast<int>(GetPrivateProfileIntW(L"Display", L"FPS", 240, gSettingsFile.c_str()));
+    if (fps == 60 || fps == 144 || fps == 240 || fps == 400 || fps == 0) gTargetFps = fps;
+    gJudgeLineOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"JudgeLineOffset", 0, gSettingsFile.c_str())), JUDGE_OFFSET_MIN, JUDGE_OFFSET_MAX);
+    gLaneTransparency = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneTransparency", 34, gSettingsFile.c_str())), 0, 100);
+    const int oldDarkness = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"BGADarkness", 40, gSettingsFile.c_str())), 0, 100);
+    const int brightness = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"Brightness", 100 - oldDarkness, gSettingsFile.c_str())), 0, 100);
+    gBgaBrightness = (brightness + 5) / 10 * 10; gBgaDarkness = 100 - gBgaBrightness;
+    gScreenMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"ScreenMode", 0, gSettingsFile.c_str())), 0, 2);
+    gLaneCoverPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneCover", 0, gSettingsFile.c_str())), 0, 100);
+    for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
+        const std::wstring key = L"Separator" + std::to_wstring(i);
+        gLaneSeparators[i] = GetPrivateProfileIntW(L"Display", key.c_str(), i == 0 ? 1 : 0, gSettingsFile.c_str()) != 0;
+    }
+    // The persisted value is quarter-speed steps. Clamp old or edited config files
+    // to the supported 0.50x–10.00x range.
+    const UINT speed = GetPrivateProfileIntW(L"Display", L"SpeedSteps", 4, gSettingsFile.c_str());
+    gNoteSpeed = std::clamp(static_cast<double>(speed) / 4.0, 0.5, 10.0);
+    for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
+        const std::wstring key = L"Lane" + std::to_wstring(lane);
+        const UINT value = GetPrivateProfileIntW(L"NoteColors", key.c_str(), gLaneColors[lane], gSettingsFile.c_str());
+        if (value < gPalette.size()) gLaneColors[lane] = static_cast<int>(value);
+    }
+}
+
+void saveDisplaySettings() {
+    if (gSettingsFile.empty()) return;
+    WritePrivateProfileStringW(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"DirectComposition", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
+    constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
+    for (size_t i = 0; i < volumeKeys.size(); ++i)
+        WritePrivateProfileStringW(L"Sound", volumeKeys[i], std::to_wstring(gVolumes[i]).c_str(), gSettingsFile.c_str());
+    const std::wstring fps = std::to_wstring(gTargetFps);
+    const std::wstring judgeOffset = std::to_wstring(gJudgeLineOffset);
+    const std::wstring speed = std::to_wstring(static_cast<int>(std::lround(gNoteSpeed * 4)));
+    WritePrivateProfileStringW(L"Display", L"FPS", fps.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"JudgeLineOffset", judgeOffset.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"SpeedSteps", speed.c_str(), gSettingsFile.c_str());
+    const std::wstring transparency = std::to_wstring(gLaneTransparency);
+    WritePrivateProfileStringW(L"Display", L"LaneTransparency", transparency.c_str(), gSettingsFile.c_str());
+    const std::wstring darkness = std::to_wstring(gBgaDarkness);
+    WritePrivateProfileStringW(L"Display", L"BGADarkness", darkness.c_str(), gSettingsFile.c_str());
+    const std::wstring brightness = std::to_wstring(gBgaBrightness), screenMode = std::to_wstring(gScreenMode);
+    WritePrivateProfileStringW(L"Display", L"Brightness", brightness.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"ScreenMode", screenMode.c_str(), gSettingsFile.c_str());
+    const std::wstring cover = std::to_wstring(gLaneCoverPercent);
+    WritePrivateProfileStringW(L"Display", L"LaneCover", cover.c_str(), gSettingsFile.c_str());
+    for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
+        const std::wstring key = L"Separator" + std::to_wstring(i);
+        WritePrivateProfileStringW(L"Display", key.c_str(), gLaneSeparators[i] ? L"1" : L"0", gSettingsFile.c_str());
+    }
+    for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
+        const std::wstring key = L"Lane" + std::to_wstring(lane);
+        const std::wstring value = std::to_wstring(gLaneColors[lane]);
+        WritePrivateProfileStringW(L"NoteColors", key.c_str(), value.c_str(), gSettingsFile.c_str());
+    }
+}
+
+void updateBindingCaptureStatus() {
+    constexpr std::array<const wchar_t*, 8> laneNames{ L"스크래치", L"1번 건반", L"2번 건반", L"3번 건반", L"4번 건반", L"5번 건반", L"6번 건반", L"7번 건반" };
+    setBindingStatus(L"키 배치 설정: " + std::wstring(laneNames[static_cast<size_t>(gCaptureLane)]) + L" 키를 누르세요 (Esc 취소)");
+}
+
+void beginKeyBindingCapture() {
+    gPendingLaneKeys.fill(0);
+    gCaptureLane = 0;
+    gCaptureAwaitRelease = false;
+    gCapturingBindings = true;
+    updateBindingCaptureStatus();
+    SetFocus(gSettingsWindow ? gSettingsWindow : gWindow);
+}
+
+void cancelKeyBindingCapture() {
+    gCapturingBindings = false;
+    gCaptureAwaitRelease = false;
+    setBindingStatus(L"키 배치 변경을 취소했습니다. 기존 배치를 유지합니다.");
+}
+
+void acceptBindingKey(UINT key) {
+    if (reservedBinding(key)) {
+        setBindingStatus(L"Enter, Esc, F1/F2, PageUp/PageDown, Tab, Windows 키는 지정할 수 없습니다. 다른 키를 누르세요.");
+        return;
+    }
+    if (std::find(gPendingLaneKeys.begin(), gPendingLaneKeys.begin() + gCaptureLane, key) != gPendingLaneKeys.begin() + gCaptureLane) {
+        setBindingStatus(L"이미 다른 레인에 지정한 키입니다. 각 레인은 서로 다른 키를 사용해야 합니다.");
+        return;
+    }
+    gPendingLaneKeys[static_cast<size_t>(gCaptureLane)] = key;
+    gCaptureAwaitRelease = true;
+    ++gCaptureLane;
+    if (gCaptureLane < static_cast<int>(gPendingLaneKeys.size())) {
+        updateBindingCaptureStatus();
+        return;
+    }
+    gLaneKeys = gPendingLaneKeys;
+    gCapturingBindings = false;
+    gCaptureAwaitRelease = false;
+    saveKeyBindings();
+    setBindingStatus(L"키 배치를 저장했습니다.");
+    setText(gSettingsKeys, keySummary());
+    updateSelection();
+}
+
+void setJudgement(const std::wstring& text, COLORREF color) {
+    gJudgementText = text;
+    gJudgementColor = color;
+    gJudgementUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(850);
+    const bool poor = text.find(L"POOR") != std::wstring::npos || text.find(L"MISS") != std::wstring::npos;
+    const bool bad = text.find(L"BAD") != std::wstring::npos;
+    if (poor || bad) gFeedback.miss();
+    if (poor) gMissBgaUntil = gPlayhead + 2.5;
+}
+
+void showTimingJudgement(TimingJudgement judgement) {
+    gGrooveGauge.apply(judgement);
+    switch (judgement) {
+    case TimingJudgement::PGreat: setJudgement(L"GREAT!!", RGB(255, 214, 20)); break;
+    case TimingJudgement::Great: setJudgement(L"GREAT", RGB(74, 222, 128)); break;
+    case TimingJudgement::Good: setJudgement(L"GOOD", RGB(56, 189, 248)); break;
+    case TimingJudgement::Bad: setJudgement(L"BAD", RGB(251, 146, 60)); break;
+    case TimingJudgement::Poor: setJudgement(L"POOR", RGB(248, 113, 113)); break;
+    }
+}
+
+void showHoldJudgement(HoldResult result) {
+    switch (result) {
+    case HoldResult::PGreat: showTimingJudgement(TimingJudgement::PGreat); break;
+    case HoldResult::Poor: showTimingJudgement(TimingJudgement::Poor); break;
+    case HoldResult::Bad: showTimingJudgement(TimingJudgement::Bad); break;
+    case HoldResult::None: break;
+    }
+}
+
+int bgaLayerIndex(bms::BgaLayer layer) {
+    switch (layer) {
+    case bms::BgaLayer::Base: return 0;
+    case bms::BgaLayer::Poor: return 1;
+    case bms::BgaLayer::Layer: return 2;
+    case bms::BgaLayer::Layer2: return 3;
+    }
+    return 0;
+}
+
+void updateBgaState(const bms::Chart& chart, double timeSeconds) {
+    while (gBgaEventIndex < chart.bga.size() && chart.bga[gBgaEventIndex].timeSeconds <= timeSeconds) {
+        const auto& event = chart.bga[gBgaEventIndex++];
+        auto& active = gBgaActiveImages[static_cast<size_t>(bgaLayerIndex(event.layer))];
+        if (active != event.imageId) {
+            active = event.imageId;
+            gBgaBackplateDirty = true;
+        }
+    }
+}
+
+std::filesystem::path executableFolder() {
+    std::wstring buffer(32768, L'\0');
+    DWORD size = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    buffer.resize(size);
+    return std::filesystem::path(buffer).parent_path();
+}
+
+std::filesystem::path loadLastLibraryFolder() {
+    if (gSettingsFile.empty()) return {};
+    std::wstring value(32768, L'\0');
+    const DWORD length = GetPrivateProfileStringW(L"Library", L"LastFolder", L"", value.data(), static_cast<DWORD>(value.size()), gSettingsFile.c_str());
+    if (length == 0 || length >= value.size()) return {};
+    value.resize(length);
+    return std::filesystem::path(value);
+}
+
+void initializeSettingsPath() {
+    std::wstring overridePath(32768, L'\0');
+    const DWORD overrideLength = GetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH", overridePath.data(), static_cast<DWORD>(overridePath.size()));
+    if (overrideLength > 0 && overrideLength < overridePath.size()) {
+        overridePath.resize(overrideLength);
+        std::filesystem::path file(overridePath);
+        if (file.is_absolute()) { gSettingsFile = file; return; }
+    }
+#ifdef BMS_PERF_DIAGNOSTICS
+    gSettingsFile = executableFolder() / L"BmsPlayer-profile.ini";
+    return;
+#endif
+    std::wstring appData(32768, L'\0');
+    const DWORD length = GetEnvironmentVariableW(L"APPDATA", appData.data(), static_cast<DWORD>(appData.size()));
+    if (length == 0 || length >= appData.size()) return;
+    appData.resize(length);
+    const auto folder = std::filesystem::path(appData) / L"BmsPlayer";
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);
+    if (!ec) gSettingsFile = folder / L"keybindings.ini";
+}
+
+std::wstring selectedInfo(const bms::Chart& chart) {
+    std::wstring text = chart.artist.empty() ? L"아티스트 미상" : chart.artist;
+    text += L"  ·  " + bms::BmsParser::modeLabel(chart.mode);
+    if (chart.difficulty > 0) text += L"  ·  레벨 " + std::to_wstring(chart.difficulty);
+    text += L"  ·  BPM " + number(chart.initialBpm, 1);
+    if (chart.sharedSampleDefinitions) text += L"\r\n[experiment] 같은 폴더 채보의 샘플 정의를 공유합니다.";
+    if (!chart.silentSampleIds.empty()) text += L"\r\n정의가 생략된 샘플 ID " + std::to_wstring(chart.silentSampleIds.size()) + L"개는 무음 노트로 처리합니다.";
+    if (!chart.playable) text += L"\r\n실행 차단: " + chart.blockReason;
+    else text += L"\r\nEnter 또는 아래 버튼으로 시작 · " + keySummary() + L" · Esc로 목록으로 돌아가기";
+    return text;
+}
+
+int selectedIndex() {
+    if (!gList) return -1;
+    const int row = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
+    if (row < 0) return -1;
+    LVITEMW item{};
+    item.mask = LVIF_PARAM;
+    item.iItem = row;
+    if (!ListView_GetItem(gList, &item)) return -1;
+    return static_cast<int>(item.lParam);
+}
+
+void updateSelection() {
+    const int index = selectedIndex();
+    if (index < 0 || index >= static_cast<int>(gCharts.size())) {
+        setText(gInfo, L"곡을 선택하면 플레이 가능 여부와 실행 차단 사유가 표시됩니다.");
+        EnableWindow(gPlay, FALSE);
+        return;
+    }
+    const auto& chart = gCharts[static_cast<size_t>(index)];
+    setText(gInfo, selectedInfo(chart));
+    EnableWindow(gPlay, chart.playable && !gLoading);
+}
+
+void insertChartRow(size_t index) {
+    const auto& chart = gCharts[index];
+    LVITEMW row{};
+    row.mask = LVIF_TEXT | LVIF_PARAM;
+    row.iItem = static_cast<int>(index);
+    std::wstring title = chart.title;
+    if (!chart.subtitle.empty()) title += L"  " + chart.subtitle;
+    row.pszText = title.data();
+    row.lParam = static_cast<LPARAM>(index);
+    int inserted = ListView_InsertItem(gList, &row);
+    if (inserted < 0) return;
+    std::wstring artist = chart.artist.empty() ? L"-" : chart.artist;
+    std::wstring level = chart.difficulty > 0 ? std::to_wstring(chart.difficulty) : L"-";
+    std::wstring bpm = number(chart.initialBpm, 1);
+    std::wstring mode = bms::BmsParser::modeLabel(chart.mode);
+    std::wstring status = chart.playable ? L"실행 가능" : chart.blockReason;
+    if (chart.sharedSampleDefinitions) status = L"[experiment] " + status;
+    ListView_SetItemText(gList, inserted, 1, artist.data());
+    ListView_SetItemText(gList, inserted, 2, level.data());
+    ListView_SetItemText(gList, inserted, 3, bpm.data());
+    ListView_SetItemText(gList, inserted, 4, mode.data());
+    ListView_SetItemText(gList, inserted, 5, status.data());
+}
+
+void insertLoadingRow() {
+    LVITEMW row{};
+    row.mask = LVIF_TEXT | LVIF_PARAM;
+    row.iItem = 0;
+    row.pszText = const_cast<LPWSTR>(L"Loading...");
+    row.lParam = static_cast<LPARAM>(-1);
+    ListView_InsertItem(gList, &row);
+}
+
+int songNameGroup(const std::wstring& value) {
+    for (wchar_t c : value) {
+        if (c >= L'A' && c <= L'Z' || c >= L'a' && c <= L'z') return 0;
+        if ((c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x1100 && c <= 0x11FF) ||
+            (c >= 0x3130 && c <= 0x318F) || (c >= 0xA960 && c <= 0xA97F) || (c >= 0xD7B0 && c <= 0xD7FF)) return 1;
+        if (!std::iswspace(c) && !std::iswpunct(c) && !(c >= L'0' && c <= L'9')) return 2;
+    }
+    return 2;
+}
+
+int compareTitleText(const std::wstring& left, const std::wstring& right, int group) {
+    if (group == 0) {
+        const int result = CompareStringOrdinal(left.c_str(), static_cast<int>(left.size()), right.c_str(), static_cast<int>(right.size()), TRUE);
+        if (result != 0) return result - CSTR_EQUAL;
+    } else {
+        const wchar_t* locale = group == 1 ? L"ko-KR" : LOCALE_NAME_USER_DEFAULT;
+        const int result = CompareStringEx(locale, NORM_IGNORECASE, left.c_str(), static_cast<int>(left.size()),
+            right.c_str(), static_cast<int>(right.size()), nullptr, nullptr, 0);
+        if (result != 0) return result - CSTR_EQUAL;
+    }
+    const auto a = bms::toLower(left), b = bms::toLower(right);
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
+void scanFolder(const std::filesystem::path& folder) {
+    if (gLoading) return;
+    if (gLoadWorker.joinable()) gLoadWorker.join();
+    gAudio.stop();
+    gPlaying = false;
+    gCurrentFolder = folder;
+    setText(gFolder, L"곡 폴더: " + folder.wstring());
+    ListView_DeleteAllItems(gList);
+    gCharts.clear();
+    insertLoadingRow();
+    setStatus(L"BMS 계열 채보를 검색하고 있습니다...");
+    UpdateWindow(gWindow);
+
+    gLoading = true; gLoadCancelled = false;
+    gLoadResult = {};
+    EnableWindow(gPlay, FALSE);
+    gLoadWorker = std::thread([folder] {
+    auto& charts = gLoadResult.charts;
+    try {
+    std::error_code folderError;
+    if (!std::filesystem::is_directory(folder, folderError)) {
+        throw std::runtime_error("folder missing");
+    }
+    if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", folder.wstring().c_str(), gSettingsFile.c_str());
+
+    const std::set<std::wstring> extensions{ L".bms", L".bme", L".bml", L".pms" };
+    std::error_code ec;
+    std::filesystem::recursive_directory_iterator it(folder, std::filesystem::directory_options::skip_permission_denied, ec), end;
+    for (; it != end && !gLoadCancelled; it.increment(ec)) {
+        if (ec) { ec.clear(); continue; }
+        if (!it->is_regular_file(ec) || ec) { ec.clear(); continue; }
+        const auto ext = bms::toLower(it->path().extension().wstring());
+        if (!extensions.contains(ext)) continue;
+        try {
+            auto parsed = bms::BmsParser().parse(it->path());
+            charts.push_back(std::move(parsed.chart));
+        } catch (...) {
+            bms::Chart broken;
+            broken.path = it->path();
+            broken.title = it->path().stem().wstring();
+            broken.blockReason = L"채보 분석 중 오류가 발생했습니다.";
+            charts.push_back(std::move(broken));
+        }
+    }
+    std::stable_sort(charts.begin(), charts.end(), [](const bms::Chart& a, const bms::Chart& b) {
+        const int groupA = songNameGroup(a.title), groupB = songNameGroup(b.title);
+        if (groupA != groupB) return groupA < groupB;
+        const int titleOrder = compareTitleText(a.title, b.title, groupA);
+        if (titleOrder != 0) return titleOrder < 0;
+        return compareTitleText(a.path.wstring(), b.path.wstring(), 2) < 0;
+    });
+    } catch (...) { gLoadResult.error = L"곡 폴더를 읽지 못했습니다. 폴더 경로를 확인하세요."; }
+    PostMessageW(gWindow, WM_LOAD_FINISHED, 0, 0);
+    });
+}
+
+bool chooseFolder(std::filesystem::path& selected) {
+    IFileOpenDialog* dialog = nullptr;
+    HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
+    if (FAILED(hr)) return false;
+    DWORD options = 0;
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM);
+    dialog->SetTitle(L"BMS 곡 폴더 선택");
+    if (!gCurrentFolder.empty()) {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(SHCreateItemFromParsingName(gCurrentFolder.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
+            dialog->SetFolder(item);
+            item->Release();
+        }
+    }
+    hr = dialog->Show(gWindow);
+    if (SUCCEEDED(hr)) {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(dialog->GetResult(&item))) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                selected = path;
+                CoTaskMemFree(path);
+                item->Release();
+                dialog->Release();
+                return true;
+            }
+            item->Release();
+        }
+    }
+    dialog->Release();
+    return false;
+}
+
+void showBrowseView() {
+    if (gLoading) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
+    gCompositionPresenter.reset();
+    gFeedback.reset();
+    gGrooveGauge.reset();
+    gKeyBeams.reset();
+    gScratchDisc.reset();
+    gPlaying = false;
+    gCapturingBindings = false;
+    gCaptureAwaitRelease = false;
+    gAudio.stop();
+    gPressed.fill(false);
+    gHolds.fill(LongNoteHold{});
+    gBgaEventIndex = 0;
+    gBgaActiveImages.fill(L"");
+    gVideoBga.reset();
+    gMissBgaUntil = 0;
+    ShowWindow(gList, SW_SHOW);
+    ShowWindow(gFolder, SW_SHOW);
+    ShowWindow(gStatus, SW_SHOW);
+    ShowWindow(gInfo, SW_SHOW);
+    ShowWindow(gOpen, SW_SHOW);
+    ShowWindow(gSamples, SW_SHOW);
+    ShowWindow(gPlay, SW_SHOW);
+    ShowWindow(gRescan, SW_SHOW);
+    ShowWindow(gSettingsButton, SW_SHOW);
+    setStatus(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.");
+    updateSelection();
+    SetFocus(gWindow);
+    InvalidateRect(gWindow, nullptr, TRUE);
+}
+
+void beginSelectedChart() {
+    if (gSettingsWindow || gLoading) return;
+    const int index = selectedIndex();
+    if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
+    const auto path = gCharts[static_cast<size_t>(index)].path;
+    if (!gCharts[static_cast<size_t>(index)].playable) { setStatus(gCharts[static_cast<size_t>(index)].blockReason); return; }
+    if (gLoadWorker.joinable()) gLoadWorker.join();
+    gLoadResult = {}; gLoadResult.playback = true; gLoadResult.index = index;
+    gLoading = true; gLoadCancelled = false;
+    EnableWindow(gSettingsButton, FALSE);
+    EnableWindow(gPlay, FALSE);
+    setStatus(L"음원을 미리 디코딩하고 있습니다. 파일 수에 따라 잠시 걸릴 수 있습니다.");
+    UpdateWindow(gWindow);
+    gLoadWorker = std::thread([path] {
+        const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        try {
+            gLoadResult.chart = bms::BmsParser().parse(path).chart;
+            if (!gLoadResult.chart.playable) gLoadResult.error = gLoadResult.chart.blockReason;
+            else if (!gLoadCancelled) gAudio.prepare(gLoadResult.chart, gLoadResult.error, &gLoadCancelled);
+        } catch (...) { gLoadResult.error = L"채보나 음원 준비 중 오류가 발생했습니다."; }
+        if (SUCCEEDED(initialized)) CoUninitialize();
+        PostMessageW(gWindow, WM_LOAD_FINISHED, 0, 0);
+    });
+}
+
+void finishSelectedChart() {
+    const int index = gLoadResult.index;
+    std::wstring error;
+    if (!gAudio.start(error)) {
+        setStatus(error);
+        MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
+        return;
+    }
+    gActiveChartIndex = index;
+    gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
+    gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
+    gFeedback.reset();
+    gGrooveGauge.reset();
+    gKeyBeams.reset();
+    gScratchDisc.reset();
+    for (auto& indices : gLaneNoteIndices) indices.clear();
+    const auto& chartNotes = gCharts[static_cast<size_t>(index)].notes;
+    for (size_t i = 0; i < chartNotes.size(); ++i) {
+        if (chartNotes[i].lane >= 0 && chartNotes[i].lane < 8)
+            gLaneNoteIndices[static_cast<size_t>(chartNotes[i].lane)].push_back(i);
+    }
+    gMissScanIndex = 0;
+    gPressed.fill(false);
+    gHolds.fill(LongNoteHold{});
+    gPlayhead = 0;
+    gBgaEventIndex = 0;
+    gBgaActiveImages.fill(L"");
+    gMissBgaUntil = 0;
+    gBgaRaster.reset();
+    gVideoBga.reset();
+    if (!gCharts[static_cast<size_t>(index)].fallbackVideo.empty()) {
+        gVideoBga.open(gCharts[static_cast<size_t>(index)].fallbackVideo, gWindowWidth, gWindowHeight);
+        if (gVideoBga.update(0.0)) gBgaBackplateDirty = true;
+    }
+    gBgaBackplateDirty = true;
+    updateBgaState(gCharts[static_cast<size_t>(index)], 0);
+    gJudgementText.clear();
+    gJudgementUntil = {};
+    gFpsEpoch = std::chrono::steady_clock::now();
+    gFpsFrameCount = 0;
+    gMeasuredFps = 0;
+    BMS_PERF_SESSION(executableFolder() / L"BmsPlayer-performance.csv");
+    ShowWindow(gList, SW_HIDE);
+    ShowWindow(gFolder, SW_HIDE);
+    ShowWindow(gStatus, SW_HIDE);
+    ShowWindow(gInfo, SW_HIDE);
+    ShowWindow(gOpen, SW_HIDE);
+    ShowWindow(gSamples, SW_HIDE);
+    ShowWindow(gPlay, SW_HIDE);
+    ShowWindow(gRescan, SW_HIDE);
+    ShowWindow(gSettingsButton, SW_HIDE);
+    SetFocus(gWindow);
+    gPlaying = true;
+    gFramePacer.reset(gTargetFps);
+    InvalidateRect(gWindow, nullptr, TRUE);
+}
+
+int keyLane(WPARAM key, LPARAM detail) {
+    const UINT pressedKey = normalizedKey(key, detail);
+    const auto found = std::find(gLaneKeys.begin(), gLaneKeys.end(), pressedKey);
+    return found == gLaneKeys.end() ? -1 : static_cast<int>(found - gLaneKeys.begin());
+}
+
+void pressLane(int lane) {
+    if (!gPlaying || lane < 0 || lane > 7 || gPressed[static_cast<size_t>(lane)]) return;
+    gPlayhead = gAudio.positionSeconds();
+    updateBgaState(gCharts[static_cast<size_t>(gActiveChartIndex)], gPlayhead);
+    gPressed[static_cast<size_t>(lane)] = true;
+    if (lane == 0) gScratchDisc.update(gPlayhead, true);
+    gKeyBeams.setPressed(lane, true, gPlayhead);
+    int nearest = -1;
+    double nearestDelta = JUDGEMENT_WINDOW_SECONDS + 0.000001;
+    const auto& notes = gCharts[static_cast<size_t>(gActiveChartIndex)].notes;
+    const auto first = std::lower_bound(notes.begin(), notes.end(), gPlayhead - JUDGEMENT_WINDOW_SECONDS,
+        [](const bms::Note& note, double time) { return note.timeSeconds < time; });
+    for (auto it = first; it != notes.end() && it->timeSeconds <= gPlayhead + JUDGEMENT_WINDOW_SECONDS; ++it) {
+        const size_t index = static_cast<size_t>(it - notes.begin());
+        if (gHit[index] || it->lane != lane) continue;
+        const double delta = std::abs(it->timeSeconds - gPlayhead);
+        if (delta <= nearestDelta) { nearest = static_cast<int>(index); nearestDelta = delta; }
+    }
+    if (nearest >= 0) {
+        gFeedback.hit(lane, gPlayhead);
+        gHit[static_cast<size_t>(nearest)] = true;
+        const auto& note = notes[static_cast<size_t>(nearest)];
+        if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
+        if (note.longNote()) {
+            gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest), note.timeSeconds + note.lengthSeconds);
+        }
+        showTimingJudgement(judgeTimingOffset(gPlayhead - note.timeSeconds));
+    } else {
+        const auto& indices = gLaneNoteIndices[static_cast<size_t>(lane)];
+        if (!indices.empty()) {
+            const auto next = std::upper_bound(indices.begin(), indices.end(), gPlayhead,
+                [&](double time, size_t noteIndex) { return time < notes[noteIndex].timeSeconds; });
+            const size_t noteIndex = next == indices.begin() ? indices.front() : *std::prev(next);
+            if (!notes[noteIndex].sampleId.empty()) gAudio.trigger(notes[noteIndex].sampleId);
+        }
+    }
+    InvalidateRect(gWindow, nullptr, FALSE);
+}
+
+void updatePlaybackFrame() {
+    BMS_PERF_BEGIN();
+    { BMS_PERF_SCOPE(positionMs); gPlayhead = gAudio.positionSeconds(); }
+    BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
+    const int index = gActiveChartIndex;
+    if (index < 0 || index >= static_cast<int>(gCharts.size()) || gPlayhead >= gAudio.durationSeconds() + 0.25) {
+        showBrowseView();
+        return;
+    }
+    const auto& notes = gCharts[static_cast<size_t>(index)].notes;
+    { BMS_PERF_SCOPE(videoMs); if (gVideoBga.update(gPlayhead)) gBgaBackplateDirty = true; }
+    updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
+    for (size_t lane = 0; lane < gHolds.size(); ++lane) {
+        const HoldResult result = gHolds[lane].update(gPlayhead, gPressed[lane]);
+        showHoldJudgement(result);
+    }
+    while (gMissScanIndex < notes.size() && notes[gMissScanIndex].timeSeconds < gPlayhead - JUDGEMENT_WINDOW_SECONDS) {
+        if (!gHit[gMissScanIndex]) {
+            gHit[gMissScanIndex] = true;
+            showTimingJudgement(TimingJudgement::Poor);
+        }
+        ++gMissScanIndex;
+    }
+    InvalidateRect(gWindow, nullptr, FALSE);
+    UpdateWindow(gWindow); // Present this frame now, independent of WM_TIMER/paint queue cadence.
+    BMS_PERF_FINISH(gPlayhead);
+}
+
+void drawText(HDC dc, const std::wstring& text, int x, int y, COLORREF color, HFONT font = nullptr) {
+    SetTextColor(dc, color);
+    SetBkMode(dc, TRANSPARENT);
+    HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
+    TextOutW(dc, x, y, text.c_str(), static_cast<int>(text.size()));
+    if (old) SelectObject(dc, old);
+}
+
+void drawShadowedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color) {
+    SetBkMode(dc, TRANSPARENT);
+    HGDIOBJ oldFont = font ? SelectObject(dc, font) : nullptr;
+    RECT shadow = rect;
+    OffsetRect(&shadow, 3, 4);
+    SetTextColor(dc, RGB(0, 0, 0));
+    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &shadow, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SetTextColor(dc, color);
+    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (oldFont) SelectObject(dc, oldFont);
+}
+
+void fillRect(HDC dc, RECT rect, COLORREF color) {
+    auto found = gBrushCache.find(color);
+    if (found == gBrushCache.end()) found = gBrushCache.emplace(color, CreateSolidBrush(color)).first;
+    if (found->second) FillRect(dc, &rect, found->second);
+}
+
+void frameRect(HDC dc, RECT rect, COLORREF color) {
+    auto found = gBrushCache.find(color);
+    if (found == gBrushCache.end()) found = gBrushCache.emplace(color, CreateSolidBrush(color)).first;
+    if (found->second) FrameRect(dc, &rect, found->second);
+}
+
+void fillGameRect(HDC dc, RECT rect, COLORREF color, const RECT& clip) {
+    if (dc != gBackBufferDc || !gBackBufferPixels) {
+        fillRect(dc, rect, color);
+        return;
+    }
+    rect.left = std::max({ static_cast<int>(rect.left), static_cast<int>(clip.left), 0 });
+    rect.top = std::max({ static_cast<int>(rect.top), static_cast<int>(clip.top), 0 });
+    rect.right = std::min({ static_cast<int>(rect.right), static_cast<int>(clip.right), gBackBufferWidth });
+    rect.bottom = std::min({ static_cast<int>(rect.bottom), static_cast<int>(clip.bottom), gBackBufferHeight });
+    if (rect.left >= rect.right || rect.top >= rect.bottom) return;
+
+    const uint32_t pixel = (static_cast<uint32_t>(GetRValue(color)) << 16) |
+        (static_cast<uint32_t>(GetGValue(color)) << 8) | static_cast<uint32_t>(GetBValue(color));
+    auto* pixels = static_cast<uint32_t*>(gBackBufferPixels);
+    const size_t stride = static_cast<size_t>(gBackBufferWidth);
+    const size_t count = static_cast<size_t>(rect.right - rect.left);
+    for (int y = rect.top; y < rect.bottom; ++y)
+        std::fill_n(pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(rect.left), count, pixel);
+}
+
+void fillGameRectSubpixel(HDC dc, int left, double top, int right, double bottom, COLORREF color, const RECT& clip) {
+    if (dc != gBackBufferDc || !gBackBufferPixels) {
+        RECT rect{left, static_cast<LONG>(std::floor(top)), right, static_cast<LONG>(std::ceil(bottom))};
+        fillRect(dc, rect, color); return;
+    }
+    left = std::max({left, static_cast<int>(clip.left), 0});
+    right = std::min({right, static_cast<int>(clip.right), gBackBufferWidth});
+    top = std::max({top, static_cast<double>(clip.top), 0.0});
+    bottom = std::min({bottom, static_cast<double>(clip.bottom), static_cast<double>(gBackBufferHeight)});
+    if (left >= right || top >= bottom) return;
+    auto* pixels = static_cast<uint32_t*>(gBackBufferPixels);
+    const unsigned red = GetRValue(color), green = GetGValue(color), blue = GetBValue(color);
+    const uint32_t pixel = (red << 16) | (green << 8) | blue;
+    for (int y = static_cast<int>(std::floor(top)); y < static_cast<int>(std::ceil(bottom)); ++y) {
+        auto* output = pixels + static_cast<size_t>(y) * gBackBufferWidth + left;
+        const double coverage = std::min(bottom, y + 1.0) - std::max(top, static_cast<double>(y));
+        if (coverage >= 0.999999) { std::fill_n(output, right - left, pixel); continue; }
+        const unsigned alpha = static_cast<unsigned>(std::lround(coverage * 255));
+        const unsigned inverse = 255 - alpha;
+        for (int x = 0; x < right - left; ++x) {
+            const uint32_t before = output[x];
+            const unsigned r = (red * alpha + ((before >> 16) & 255) * inverse + 127) / 255;
+            const unsigned g = (green * alpha + ((before >> 8) & 255) * inverse + 127) / 255;
+            const unsigned b = (blue * alpha + (before & 255) * inverse + 127) / 255;
+            output[x] = (r << 16) | (g << 8) | b;
+        }
+    }
+}
+
+bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
+    if (width <= 0 || height <= 0) return false;
+    if (!gBgaBackplateDc) gBgaBackplateDc = CreateCompatibleDC(referenceDc);
+    if (!gBgaBackplateDc) return false;
+    if (gBgaBackplateBitmap && width == gBgaBackplateWidth && height == gBgaBackplateHeight) return true;
+    if (gBgaBackplateBitmap) {
+        SelectObject(gBgaBackplateDc, gBgaBackplateOriginalBitmap);
+        DeleteObject(gBgaBackplateBitmap);
+        gBgaBackplateBitmap = nullptr;
+        gBgaBackplatePixels = nullptr;
+    }
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    gBgaBackplateBitmap = CreateDIBSection(referenceDc, &info, DIB_RGB_COLORS, &gBgaBackplatePixels, nullptr, 0);
+    if (!gBgaBackplateBitmap) return false;
+    gBgaBackplateOriginalBitmap = SelectObject(gBgaBackplateDc, gBgaBackplateBitmap);
+    gBgaBackplateWidth = width;
+    gBgaBackplateHeight = height;
+    gBgaBackplateDirty = true;
+    return true;
+}
+
+void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
+    int fieldX, int laneWidth, int top, int judgeY, int scratchWidth = 0) {
+    const LaneLayout layout{fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth};
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    gVideoBga.request(gPlayhead, width, height);
+    const auto videoFrame = gVideoBga.frame();
+    if (videoFrame && videoFrame->generation != gBgaBackplateVideoGeneration) gBgaBackplateDirty = true;
+    if (!ensureBgaBackplate(dc, width, height)) {
+        fillRect(dc, client, RGB(10, 14, 21));
+        return;
+    }
+
+    const bool missActive = gPlayhead < gMissBgaUntil;
+    if (missActive != gBgaBackplateMissState || fieldX != gBgaBackplateFieldX ||
+        laneWidth != gBgaBackplateLaneWidth || layout.scratchWidth != gBgaBackplateScratchWidth || top != gBgaBackplateTop || judgeY != gBgaBackplateJudgeY ||
+        gBgaDarkness != gBgaBackplateDarkness || gLaneTransparency != gBgaBackplateTransparency || gBgaBrightness != gBgaBackplateBrightness) {
+        gBgaBackplateDirty = true;
+    }
+    if (gBgaBackplateDirty) {
+        BMS_PERF_SET(rebuiltBga, true);
+        const RECT cacheRect{ 0, 0, width, height };
+        GdiFlush();
+        std::fill_n(static_cast<uint32_t*>(gBgaBackplatePixels), static_cast<size_t>(width) * height, 0xff0a0e15u);
+        auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
+        gBgaRaster.canvas(width, height);
+        bool drewImage = false;
+        if (gGdiPlusToken && gBgaBrightness > 0) {
+            BMS_PERF_SCOPE(imageMs);
+            if (videoFrame && videoFrame->width == width && videoFrame->height == height) {
+                std::copy(videoFrame->pixels.begin(), videoFrame->pixels.end(), pixels);
+                drewImage = true;
+            }
+            drewImage |= gBgaRaster.draw(chart, gBgaActiveImages[0], pixels);
+            drewImage |= gBgaRaster.draw(chart, gBgaActiveImages[2], pixels);
+            drewImage |= gBgaRaster.draw(chart, gBgaActiveImages[3], pixels);
+            if (missActive) drewImage |= gBgaRaster.draw(chart, gBgaActiveImages[1], pixels);
+        }
+        if (gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
+            BMS_PERF_SCOPE(shadeMs);
+            if (gBgaDarkness > 0) BgaRaster::tint(pixels, width, height, cacheRect, 0xff000000u, static_cast<unsigned>(gBgaDarkness * 255 / 100));
+        }
+        {
+            BMS_PERF_SCOPE(tintMs);
+            const RECT laneField{ fieldX, 0, fieldX + layout.totalWidth(), height };
+            BgaRaster::tint(pixels, width, height, laneField, 0xff000000u, static_cast<unsigned>((100 - gLaneTransparency) * 255 / 100));
+        }
+        gBgaBackplateFieldX = fieldX;
+        gBgaBackplateLaneWidth = laneWidth;
+        gBgaBackplateScratchWidth = layout.scratchWidth;
+        gBgaBackplateDarkness = gBgaDarkness;
+        gBgaBackplateBrightness = gBgaBrightness;
+        gBgaBackplateVideoGeneration = videoFrame ? videoFrame->generation : 0;
+        gBgaBackplateTransparency = gLaneTransparency;
+        gBgaBackplateTop = top;
+        gBgaBackplateJudgeY = judgeY;
+        gBgaBackplateMissState = missActive;
+        gBgaBackplateDirty = false;
+    }
+    BitBlt(dc, client.left, client.top, width, height, gBgaBackplateDc, 0, 0, SRCCOPY);
+}
+
+void drawBrowseScreen(HDC dc) {
+    RECT client{}; GetClientRect(gWindow, &client);
+    fillRect(dc, client, RGB(16, 20, 28));
+    drawText(dc, L"BMS PLAYER", 26, 18, RGB(125, 211, 252), gFont);
+    drawText(dc, L"7+1 KEY  /  Space: 설정", 190, 22, RGB(126, 145, 169), gSmallFont);
+}
+
+void drawGameScreen(HDC dc) {
+    RECT client{}; GetClientRect(gWindow, &client);
+    ++gFpsFrameCount;
+    const auto fpsNow = std::chrono::steady_clock::now();
+    const double fpsElapsed = std::chrono::duration<double>(fpsNow - gFpsEpoch).count();
+    if (fpsElapsed >= 1.0) {
+        gMeasuredFps = static_cast<unsigned>(std::lround(gFpsFrameCount / fpsElapsed));
+        gFpsFrameCount = 0;
+        gFpsEpoch = fpsNow;
+    }
+    const int selected = gActiveChartIndex;
+    if (selected < 0 || selected >= static_cast<int>(gCharts.size())) {
+        fillRect(dc, client, RGB(10, 14, 21));
+        return;
+    }
+    const auto& chart = gCharts[static_cast<size_t>(selected)];
+    const int laneWidth = LaneLayout::defaultKeyWidth;
+    const int scratchWidth = LaneLayout::defaultScratchWidth;
+    const int gearWidth = scratchWidth + laneWidth * 7;
+    const int edgeInset = std::min(64, std::max(0, (gWindowWidth - gearWidth) / 2));
+    const int available = std::max(0, gWindowWidth - gearWidth);
+    const int fieldX = gGearPosition == 0 ? edgeInset : gGearPosition == 2 ? std::max(edgeInset, available - edgeInset) : available / 2;
+    const LaneLayout layout{ fieldX, laneWidth, scratchWidth };
+    const int top = PLAYFIELD_TOP;
+    const int judgeY = judgementLineY(gWindowHeight);
+    { BMS_PERF_SCOPE(bgaMs); drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth); }
+    if (dc == gBackBufferDc && gBackBufferPixels) {
+        GdiFlush();
+        gKeyBeams.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
+    }
+    const bms::TempoEvent* tempo = chart.tempos.empty() ? nullptr : &chart.tempos.front();
+    for (const auto& item : chart.tempos) { if (item.timeSeconds <= gPlayhead) tempo = &item; else break; }
+    {
+    BMS_PERF_SCOPE(hudMs);
+    for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
+        if (!gLaneSeparators[i]) continue;
+        const int x = layout.left(static_cast<int>(i + 1));
+        const RECT separator{ x, 0, x + 1, gWindowHeight };
+        fillRect(dc, separator, RGB(255, 255, 255));
+    }
+    RECT judge{ fieldX, judgeY, fieldX + layout.totalWidth(), judgeY + 3 };
+    fillRect(dc, judge, RGB(248, 250, 252));
+    }
+
+    const double pixelsPerSecond = 270.0 * gNoteSpeed;
+    const double visibleBehind = 42.0 / pixelsPerSecond;
+    const double visibleAhead = (judgeY - top + 12.0) / pixelsPerSecond;
+    const double firstVisibleTime = gPlayhead - visibleBehind - 0.01;
+    const double lastVisibleTime = gPlayhead + visibleAhead;
+    const auto firstNote = std::lower_bound(chart.notes.begin(), chart.notes.end(), firstVisibleTime,
+        [](const bms::Note& note, double time) { return note.timeSeconds < time; });
+    const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth() - 2, judgeY + 38 };
+    const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
+    int noteClip = 0;
+    if (directRaster) { BMS_PERF_SCOPE(syncMs); GdiFlush(); }
+    else {
+        noteClip = SaveDC(dc);
+        IntersectClipRect(dc, noteBounds.left, noteBounds.top, noteBounds.right, noteBounds.bottom);
+    }
+    {
+    BMS_PERF_SCOPE(notesMs);
+    size_t visibleNotes = 0;
+    for (auto it = firstNote; it != chart.notes.end() && it->timeSeconds <= lastVisibleTime; ++it) {
+        const size_t i = static_cast<size_t>(it - chart.notes.begin());
+        const auto& note = *it;
+        if (gHit[i]) continue;
+        ++visibleNotes;
+        const int x = layout.left(note.lane) + 9;
+        const int right = layout.right(note.lane) - 10;
+        const double headY = judgeY - (note.timeSeconds - gPlayhead) * pixelsPerSecond;
+        const COLORREF color = gPalette[gLaneColors[static_cast<size_t>(note.lane)]].color;
+        if (note.longNote()) {
+            const double tailY = judgeY - (note.timeSeconds + note.lengthSeconds - gPlayhead) * pixelsPerSecond;
+            if (std::max(headY, tailY) < top || std::min(headY, tailY) > judgeY + 38) continue;
+            fillGameRectSubpixel(dc, x + 15, std::min(headY, tailY), right - 15, std::max(headY + 12, tailY), RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
+            fillGameRectSubpixel(dc, x, headY, right, headY + 12, color, noteBounds);
+        } else {
+            if (headY + 12 < top || headY > judgeY + 38) continue;
+            fillGameRectSubpixel(dc, x, headY, right, headY + 12, color, noteBounds);
+        }
+    }
+    // Held notes must be drawn independently of the start-time visibility range:
+    // their head can be many seconds in the past while the tail is still above us.
+    for (size_t lane = 0; lane < gHolds.size(); ++lane) {
+        const auto& hold = gHolds[lane];
+        if (!hold.active()) continue;
+        const auto& note = chart.notes[hold.noteIndex()];
+        const int x = layout.left(note.lane) + 9;
+        const int right = layout.right(note.lane) - 10;
+        const double tailY = std::clamp(judgeY - (note.timeSeconds + note.lengthSeconds - gPlayhead) * pixelsPerSecond, static_cast<double>(top), static_cast<double>(judgeY));
+        const COLORREF color = gPalette[gLaneColors[lane]].color;
+        fillGameRectSubpixel(dc, x + 15, tailY, right - 15, judgeY, RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
+        RECT head{ x, judgeY, right, judgeY + 12 };
+        fillGameRect(dc, head, color, noteBounds);
+    }
+    if (noteClip) RestoreDC(dc, noteClip);
+    BMS_PERF_SET(visibleNotes, visibleNotes);
+    }
+    {
+    BMS_PERF_SCOPE(judgementMs);
+    if (gLaneCoverPercent > 0) {
+        const int coverBottom = judgeY * gLaneCoverPercent / 100;
+        const RECT coverRect{ fieldX, 0, fieldX + layout.totalWidth(), coverBottom };
+        fillGameRect(dc, coverRect, RGB(12, 12, 12), client);
+    }
+    gScratchDisc.update(gPlayhead, gPressed[0]);
+    if (directRaster) KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth);
+    if (directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
+    for (int lane = 0; lane < 8; ++lane) {
+        const std::wstring label = keyName(gLaneKeys[static_cast<size_t>(lane)]);
+        RECT keyLabel{ layout.left(lane) + 3, judgeY + 87, layout.right(lane) - 3, judgeY + 110 };
+        SetTextColor(dc, RGB(203, 213, 225)); SetBkMode(dc, TRANSPARENT);
+        HGDIOBJ oldFont = SelectObject(dc, gSmallFont);
+        DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &keyLabel, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        SelectObject(dc, oldFont);
+    }
+    const int gaugeX = fieldX + 2;
+    const int gaugeY = judgeY + 121;
+    const int gaugeWidth = std::max(1, layout.totalWidth() - 4);
+    const RECT gaugeBackground{ gaugeX, gaugeY, gaugeX + gaugeWidth, gaugeY + 14 };
+    fillRect(dc, gaugeBackground, RGB(25, 32, 42));
+    const RECT gaugeInterior{ gaugeX + 2, gaugeY + 2, gaugeX + gaugeWidth - 2, gaugeY + 12 };
+    fillRect(dc, gaugeInterior, RGB(43, 54, 65));
+    const int gaugeFillWidth = static_cast<int>(std::lround((gaugeWidth - 4) * gGrooveGauge.value() / 100.0));
+    if (gaugeFillWidth > 0) {
+        const RECT gaugeFill{ gaugeInterior.left, gaugeInterior.top, gaugeInterior.left + gaugeFillWidth, gaugeInterior.bottom };
+        fillRect(dc, gaugeFill, RGB(49, 235, 151));
+        const RECT gaugeHighlight{ gaugeFill.left, gaugeFill.top, gaugeFill.right, gaugeFill.top + 2 };
+        fillRect(dc, gaugeHighlight, RGB(170, 255, 218));
+    }
+    frameRect(dc, gaugeBackground, RGB(157, 178, 193));
+
+    constexpr int iconWidth = 68, iconHeight = 42, iconGap = 7, iconCount = 4;
+    constexpr int iconRowWidth = iconWidth * iconCount + iconGap * (iconCount - 1);
+    const int iconLeft = fieldX + (layout.totalWidth() - iconRowWidth) / 2;
+    const int iconTop = gaugeY + 22;
+    for (int slot = 0; slot < iconCount; ++slot) {
+        const int x = iconLeft + slot * (iconWidth + iconGap);
+        const RECT iconRect{ x, iconTop, x + iconWidth, iconTop + iconHeight };
+        fillRect(dc, iconRect, slot == 0 ? RGB(62, 24, 47) : RGB(35, 25, 38));
+        frameRect(dc, iconRect, slot == 0 ? RGB(240, 101, 161) : RGB(92, 61, 83));
+        if (slot == 0) {
+            RECT titleRect{ x + 2, iconTop + 2, x + iconWidth - 2, iconTop + 18 };
+            SetTextColor(dc, RGB(255, 163, 201));
+            SetBkMode(dc, TRANSPARENT);
+            HGDIOBJ oldTitleFont = SelectObject(dc, gSmallFont ? gSmallFont : gFont);
+            DrawTextW(dc, L"SPEED", -1, &titleRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            SelectObject(dc, oldTitleFont);
+            const std::wstring speed = number(gNoteSpeed, 2) + L"x";
+            RECT valueRect{ x + 2, iconTop + 16, x + iconWidth - 2, iconTop + iconHeight - 2 };
+            SetTextColor(dc, RGB(255, 244, 249));
+            HGDIOBJ oldValueFont = SelectObject(dc, gHudBoldFont ? gHudBoldFont : gFont);
+            DrawTextW(dc, speed.c_str(), static_cast<int>(speed.size()), &valueRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            SelectObject(dc, oldValueFont);
+        }
+    }
+    if (gFeedback.combo() > 0) {
+        RECT comboRect{ fieldX, top + 48, fieldX + layout.totalWidth() - 2, top + 256 };
+        const std::wstring combo = std::to_wstring(gFeedback.combo()) + L" COMBO";
+        drawShadowedCenteredText(dc, combo, comboRect, gComboFont ? gComboFont : gFont, RGB(70, 225, 255));
+    }
+    if (!gJudgementText.empty() && std::chrono::steady_clock::now() < gJudgementUntil) {
+        RECT judgement{ fieldX, top + 320, fieldX + layout.totalWidth() - 2, top + 420 };
+        drawShadowedCenteredText(dc, gJudgementText, judgement, gJudgementFont ? gJudgementFont : gFont, gJudgementColor);
+    }
+    const int infoLine = 16;
+    const int infoTop = std::max(judgeY + 116, gWindowHeight - 112);
+    drawText(dc, chart.title, 26, infoTop, RGB(245, 248, 252), gHudBoldFont ? gHudBoldFont : gFont);
+    drawText(dc, chart.artist + L"   /   " + bms::BmsParser::modeLabel(chart.mode), 26, infoTop + infoLine, RGB(153, 170, 191), gSmallFont);
+    drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine * 2, RGB(125, 211, 252), gHudBoldFont ? gHudBoldFont : gFont);
+    drawText(dc, L"TIME  " + number(gPlayhead, 2) + L" / " + number(std::max(chart.durationSeconds, gAudio.durationSeconds()), 2) + L" sec", 26, infoTop + infoLine * 3, RGB(203, 213, 225), gSmallFont);
+    drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", 26, infoTop + infoLine * 4, RGB(125, 211, 252), gSmallFont);
+    drawText(dc, L"RENDER FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == 0 ? std::wstring(L"UNLIMITED") : std::to_wstring(gTargetFps)), 26, infoTop + infoLine * 5, RGB(125, 211, 252), gSmallFont);
+    drawText(dc, L"NOTE BRIGHTNESS  " + std::to_wstring(gBgaBrightness) + L"%", 26, infoTop + infoLine * 6, RGB(125, 211, 252), gSmallFont);
+    }
+}
+
+void layoutControls() {
+    if (!gList) return;
+    const int margin = 24;
+    const int top = 104;
+    const int buttonsY = gWindowHeight - 132;
+    const int listWidth = gWindowWidth - 2 * margin;
+    MoveWindow(gFolder, margin, 56, listWidth, 26, TRUE);
+    MoveWindow(gList, margin, top, listWidth, buttonsY - top - 94, TRUE);
+    MoveWindow(gInfo, margin, buttonsY - 82, listWidth, 44, TRUE);
+    MoveWindow(gStatus, margin, gWindowHeight - 40, listWidth, 24, TRUE);
+    constexpr std::array<int, 5> widths{ 150, 150, 170, 130, 150 };
+    constexpr int gap = 10;
+    constexpr int totalWidth = 150 + 150 + 170 + 130 + 150 + gap * 4;
+    int x = std::max(margin, (gWindowWidth - totalWidth) / 2);
+    MoveWindow(gOpen, x, buttonsY, widths[0], 42, TRUE); x += widths[0] + gap;
+    MoveWindow(gSamples, x, buttonsY, widths[1], 42, TRUE); x += widths[1] + gap;
+    MoveWindow(gPlay, x, buttonsY, widths[2], 42, TRUE); x += widths[2] + gap;
+    MoveWindow(gRescan, x, buttonsY, widths[3], 42, TRUE); x += widths[3] + gap;
+    MoveWindow(gSettingsButton, x, buttonsY, widths[4], 42, TRUE);
+}
+
+void ensureBackBuffer(HDC referenceDc, int width, int height) {
+    if (!gBackBufferDc) gBackBufferDc = CreateCompatibleDC(referenceDc);
+    if (!gBackBufferDc || width <= 0 || height <= 0) return;
+    if (gBackBufferBitmap && width == gBackBufferWidth && height == gBackBufferHeight) return;
+    if (gBackBufferBitmap) {
+        SelectObject(gBackBufferDc, gBackBufferOriginalBitmap);
+        DeleteObject(gBackBufferBitmap);
+        gBackBufferBitmap = nullptr;
+        gBackBufferPixels = nullptr;
+    }
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height; // Top-down rows make the note rasterizer's coordinates match Win32.
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    gBackBufferBitmap = CreateDIBSection(referenceDc, &info, DIB_RGB_COLORS, &gBackBufferPixels, nullptr, 0);
+    if (!gBackBufferBitmap) return;
+    gBackBufferOriginalBitmap = SelectObject(gBackBufferDc, gBackBufferBitmap);
+    gBackBufferWidth = width;
+    gBackBufferHeight = height;
+}
+
+void restoreFullscreenDisplay() {
+    if (!gFullscreenDevice.empty()) {
+        ChangeDisplaySettingsExW(gFullscreenDevice.c_str(), nullptr, nullptr, 0, nullptr);
+        gFullscreenDevice.clear();
+    }
+}
+
+void applyScreenMode() {
+    if (!gWindow || gScreenMode == gAppliedScreenMode) return;
+    if (gAppliedScreenMode == 0) GetWindowPlacement(gWindow, &gWindowedPlacement);
+    restoreFullscreenDisplay();
+    MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
+    GetMonitorInfoW(MonitorFromWindow(gWindow, MONITOR_DEFAULTTONEAREST), &monitor);
+    if (gScreenMode == 2) {
+        DEVMODEW mode{}; mode.dmSize = sizeof(mode);
+        if (EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode) &&
+            ChangeDisplaySettingsExW(monitor.szDevice, &mode, nullptr, CDS_FULLSCREEN, nullptr) == DISP_CHANGE_SUCCESSFUL) gFullscreenDevice = monitor.szDevice;
+        else { gScreenMode = 1; setStatus(L"전체화면 모드 전환을 지원하지 않아 보더리스로 표시합니다."); }
+    }
+    if (gScreenMode == 0) {
+        SetWindowLongPtrW(gWindow, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VISIBLE);
+        SetWindowPlacement(gWindow, &gWindowedPlacement);
+        SetWindowPos(gWindow, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    } else {
+        SetWindowLongPtrW(gWindow, GWL_STYLE, WS_POPUP | WS_CLIPCHILDREN | WS_VISIBLE);
+        const RECT rect = monitor.rcMonitor;
+        SetWindowPos(gWindow, HWND_TOP, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    gAppliedScreenMode = gScreenMode;
+    gBgaBackplateDirty = true;
+}
+
+void scrollSettings(HWND window, int position) {
+    RECT client{}; GetClientRect(window, &client);
+    const int contentHeight = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT : 530;
+    position = std::clamp(position, 0, std::max(0, contentHeight - static_cast<int>(client.bottom)));
+    const int delta = gSettingsScroll - position;
+    gSettingsScroll = position;
+    SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
+    info.nMin = 0; info.nMax = contentHeight - 1; info.nPage = static_cast<UINT>(client.bottom); info.nPos = position;
+    SetScrollInfo(window, SB_VERT, &info, TRUE);
+    if (delta) ScrollWindowEx(window, 0, delta, nullptr, nullptr, nullptr, nullptr, SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE);
+    // Category navigation is pinned to the top of the dialog. ScrollWindowEx
+    // scrolls child HWNDs too, so restore both position and z-order every time.
+    for (size_t i = 0; i < gCategoryButtons.size(); ++i) {
+        if (!gCategoryButtons[i]) continue;
+        SetWindowPos(gCategoryButtons[i], HWND_TOP, 24 + static_cast<int>(i) * 180, 52, 170, 34,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+    InvalidateRect(window, nullptr, FALSE);
+}
+
+void selectSettingsCategory(int category) {
+    gSettingsCategory = std::clamp(category, 0, 3);
+    for (const auto& [control, group] : gSettingsControlCategory)
+        ShowWindow(control, group < 0 || group == gSettingsCategory ? SW_SHOW : SW_HIDE);
+    for (size_t i = 0; i < gCategoryButtons.size(); ++i)
+        if (gCategoryButtons[i]) SendMessageW(gCategoryButtons[i], BM_SETCHECK, static_cast<int>(i) == gSettingsCategory ? BST_CHECKED : BST_UNCHECKED, 0);
+    if (gSettingsStatus) MoveWindow(gSettingsStatus, 24, gSettingsCategory == 0 ? 1210 : 420, 706, 40, TRUE);
+    if (gSettingsWindow) {
+        HWND close = GetDlgItem(gSettingsWindow, ID_CLOSE_SETTINGS);
+        if (close) MoveWindow(close, 560, gSettingsCategory == 0 ? 1370 : 470, 170, 40, TRUE);
+    }
+    scrollSettings(gSettingsWindow, 0);
+}
+
+LRESULT CALLBACK settingsControlSubclass(HWND control, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR ownerData) {
+    HWND owner = reinterpret_cast<HWND>(ownerData);
+    if (message == WM_MOUSEWHEEL) return SendMessageW(owner, message, wParam, lParam);
+    if (message == WM_SETFOCUS) {
+        // Hidden controls from another settings page must never change the
+        // scroll position of the currently visible page.
+        const auto found = gSettingsControlCategory.find(control);
+        if (found == gSettingsControlCategory.end() || found->second < 0 ||
+            found->second != gSettingsCategory || !IsWindowVisible(control))
+            return DefSubclassProc(control, message, wParam, lParam);
+        RECT rect{}, client{}; GetWindowRect(control, &rect); MapWindowPoints(nullptr, owner, reinterpret_cast<POINT*>(&rect), 2); GetClientRect(owner, &client);
+        if (rect.top < 16) scrollSettings(owner, gSettingsScroll + rect.top - 16);
+        else if (rect.bottom > client.bottom - 16) scrollSettings(owner, gSettingsScroll + rect.bottom - client.bottom + 16);
+    }
+    if (message == WM_NCDESTROY) RemoveWindowSubclass(control, settingsControlSubclass, id);
+    return DefSubclassProc(control, message, wParam, lParam);
+}
+
+HWND settingsControl(HWND parent, const wchar_t* type, const wchar_t* text, DWORD style,
+    int id, int x, int y, int width, int height) {
+    HWND control = CreateWindowW(type, text, WS_CHILD | WS_VISIBLE | style, x, y, width, height,
+        parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
+    SetWindowSubclass(control, settingsControlSubclass, 1, reinterpret_cast<DWORD_PTR>(parent));
+    gSettingsControlCategory[control] = gCreatingSettingsCategory;
+    COMBOBOXINFO combo{sizeof(combo)};
+    if (GetComboBoxInfo(control, &combo) && combo.hwndList) SetWindowSubclass(combo.hwndList, settingsControlSubclass, 1, reinterpret_cast<DWORD_PTR>(parent));
+    return control;
+}
+
+void updateJudgePositionLabel() {
+    if (!gJudgeValue) return;
+    const std::wstring label = gJudgeLineOffset == 0 ? L"기본 위치" :
+        (gJudgeLineOffset < 0 ? L"위로 " + std::to_wstring(-gJudgeLineOffset) : L"아래로 " + std::to_wstring(gJudgeLineOffset)) + L" px";
+    setText(gJudgeValue, label);
+}
+
+void drawJudgePreview(const DRAWITEMSTRUCT& item) {
+    fillRect(item.hDC, item.rcItem, RGB(7, 12, 19));
+    RECT road{ item.rcItem.left + 16, item.rcItem.top + 7, item.rcItem.right - 16, item.rcItem.bottom - 7 };
+    fillRect(item.hDC, road, RGB(0, 0, 0));
+    const int laneWidth = std::max(1, static_cast<int>((road.right - road.left) * LaneLayout::defaultKeyWidth / (LaneLayout::defaultScratchWidth + 7 * LaneLayout::defaultKeyWidth)));
+    const LaneLayout layout{ static_cast<int>(road.left), laneWidth, static_cast<int>(road.right - road.left) - 7 * laneWidth };
+    for (int lane = 0; lane < 8; ++lane) {
+        RECT laneRect{ layout.left(lane), road.top, layout.right(lane), road.bottom };
+        fillRect(item.hDC, laneRect, RGB(0, 0, 0));
+        if (lane % 2 == 0) {
+            RECT note{ laneRect.left + 3, road.top + 11, laneRect.right - 3, road.top + 15 };
+            fillRect(item.hDC, note, gPalette[gLaneColors[static_cast<size_t>(lane)]].color);
+        }
+    }
+    for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
+        if (!gLaneSeparators[i]) continue;
+        const int x = layout.left(static_cast<int>(i + 1));
+        RECT separator{ x, road.top, x + 1, road.bottom };
+        fillRect(item.hDC, separator, RGB(255, 255, 255));
+    }
+    const double ratio = gWindowHeight <= 0 ? 2.0 / 3.0 :
+        static_cast<double>(judgementLineY(gWindowHeight)) / gWindowHeight;
+    const int previewY = std::clamp(road.top + static_cast<int>(std::lround(ratio * (road.bottom - road.top - 1))), road.top, road.bottom - 1);
+    RECT line{ road.left, previewY, road.right, previewY + 2 };
+    fillRect(item.hDC, line, RGB(248, 250, 252));
+    RECT keys{ road.left, std::min(static_cast<int>(road.bottom) - 5, previewY + 4), road.right, road.bottom };
+    fillRect(item.hDC, keys, RGB(91, 107, 128));
+    if (gLaneCoverPercent > 0) {
+        RECT cover{road.left, road.top, road.right, road.top + (previewY - road.top) * gLaneCoverPercent / 100};
+        fillRect(item.hDC, cover, RGB(12, 12, 12));
+    }
+    if (item.itemState & ODS_FOCUS) DrawFocusRect(item.hDC, &item.rcItem);
+}
+
+LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_SIZE: scrollSettings(window, gSettingsScroll); return 0;
+    case WM_GETMINMAXINFO: {
+        auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
+        limits->ptMinTrackSize = {780, 400}; return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        for (HWND combo : {gFpsChoice, gSpeedChoice, gBgaDarknessChoice, gScreenModeChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+        for (HWND combo : gColorChoices) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+        scrollSettings(window, gSettingsScroll - GET_WHEEL_DELTA_WPARAM(wParam) * 100 / WHEEL_DELTA);
+        return 0;
+    }
+    case WM_VSCROLL: {
+        SCROLLINFO info{sizeof(info), SIF_ALL}; GetScrollInfo(window, SB_VERT, &info);
+        int position = gSettingsScroll;
+        switch (LOWORD(wParam)) {
+        case SB_LINEUP: position -= 40; break;
+        case SB_LINEDOWN: position += 40; break;
+        case SB_PAGEUP: position -= static_cast<int>(info.nPage) * 3 / 4; break;
+        case SB_PAGEDOWN: position += static_cast<int>(info.nPage) * 3 / 4; break;
+        case SB_THUMBTRACK: case SB_THUMBPOSITION: position = info.nTrackPos; break;
+        case SB_TOP: position = 0; break;
+        case SB_BOTTOM: position = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT : 530; break;
+        }
+        scrollSettings(window, position); return 0;
+    }
+    case WM_CREATE: {
+        gSettingsWindow = window;
+        gSettingsScroll = 0;
+        gSettingsCategory = 0;
+        gSettingsControlCategory.clear();
+        constexpr std::array<const wchar_t*, 4> categoryNames{L"게임플레이", L"그래픽", L"사운드", L"기타"};
+        for (size_t i = 0; i < categoryNames.size(); ++i) {
+            gCreatingSettingsCategory = -1;
+            const int x = 24 + static_cast<int>(i) * 180;
+            gCategoryButtons[i] = settingsControl(window, L"BUTTON", categoryNames[i],
+                WS_TABSTOP | (i == 0 ? WS_GROUP : 0) | BS_OWNERDRAW,
+                ID_CATEGORY_BASE + static_cast<int>(i), x, 52, 170, 34);
+        }
+        gCreatingSettingsCategory = 1;
+        auto heading = [&](const wchar_t* text, int x, int y, int width) {
+            HWND label = settingsControl(window, L"STATIC", text, 0, 0, x, y, width, 30);
+            SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(gFont), TRUE);
+        };
+        heading(L"화면", 24, 96, 710);
+        settingsControl(window, L"STATIC", L"프레임 목표", 0, 0, 24, 140, 250, 24);
+        gFpsChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_FPS, 24, 166, 250, 220);
+        for (const wchar_t* label : {L"60 FPS", L"144 FPS", L"240 FPS", L"400 FPS", L"무제한"}) SendMessageW(gFpsChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        SendMessageW(gFpsChoice, CB_SETCURSEL, gTargetFps == 60 ? 0 : gTargetFps == 144 ? 1 : gTargetFps == 240 ? 2 : gTargetFps == 400 ? 3 : 4, 0);
+        settingsControl(window, L"STATIC", L"화면 모드", 0, 0, 400, 140, 330, 24);
+        gScreenModeChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_SCREEN_MODE, 400, 166, 330, 180);
+        for (const wchar_t* label : {L"전체화면", L"보더리스 창화면", L"창화면"}) SendMessageW(gScreenModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
+        gCreatingSettingsCategory = 0;
+        heading(L"게임플레이", 24, 96, 710);
+        settingsControl(window, L"STATIC", L"노트 밝기", 0, 0, 24, 194, 250, 24);
+        gBgaDarknessChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_BGA_DARKNESS, 24, 220, 250, 330);
+        for (int brightness = 0; brightness <= 100; brightness += 10) {
+            const std::wstring label = brightness == 0 ? L"0% (BGA 끔)" : std::to_wstring(brightness) + L"%";
+            SendMessageW(gBgaDarknessChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+        }
+        SendMessageW(gBgaDarknessChoice, CB_SETCURSEL, gBgaBrightness / 10, 0);
+        settingsControl(window, L"STATIC", L"노트 배속", 0, 0, 400, 194, 330, 24);
+        gSpeedChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_SPEED, 400, 220, 330, 300);
+        for (int steps = 2; steps <= 40; ++steps) {
+            const std::wstring label = number(steps / 4.0, 2) + L"x";
+            SendMessageW(gSpeedChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+        }
+        SendMessageW(gSpeedChoice, CB_SETCURSEL, std::clamp(static_cast<int>(std::lround(gNoteSpeed * 4)) - 2, 0, 38), 0);
+        settingsControl(window, L"STATIC", L"밝기 0%는 BGA를 끕니다. 노트와 판정선은 계속 표시됩니다.", 0, 0, 24, 272, 706, 32);
+        settingsControl(window, L"STATIC", L"기어 위치", 0, 0, 24, 1250, 300, 24);
+        gGearChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_GEAR_POSITION, 24, 1280, 300, 140);
+        for (const wchar_t* name : {L"왼쪽", L"가운데", L"오른쪽"}) SendMessageW(gGearChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+        SendMessageW(gGearChoice, CB_SETCURSEL, gGearPosition, 0);
+        gCompositionChoice = settingsControl(window, L"BUTTON", L"DirectComposition 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 1278, 330, 32);
+        SendMessageW(gCompositionChoice, BM_SETCHECK, gCompositionEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
+        settingsControl(window, L"STATIC", L"레인 투명도", 0, 0, 24, 330, 300, 24);
+        gLaneTransparencySlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_LANE_TRANSPARENCY, 24, 360, 270, 42);
+        SendMessageW(gLaneTransparencySlider, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
+        SendMessageW(gLaneTransparencySlider, TBM_SETTICFREQ, 10, 0);
+        SendMessageW(gLaneTransparencySlider, TBM_SETPOS, TRUE, gLaneTransparency);
+        gLaneTransparencyValue = settingsControl(window, L"STATIC", (std::to_wstring(gLaneTransparency) + L"%").c_str(), 0, 0, 310, 369, 65, 24);
+        settingsControl(window, L"STATIC", L"레인 커버", 0, 0, 400, 330, 330, 24);
+        gLaneCoverSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_LANE_COVER, 400, 360, 270, 42);
+        SendMessageW(gLaneCoverSlider, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
+        SendMessageW(gLaneCoverSlider, TBM_SETTICFREQ, 10, 0);
+        SendMessageW(gLaneCoverSlider, TBM_SETPOS, TRUE, gLaneCoverPercent);
+        const std::wstring coverLabel = gLaneCoverPercent == 0 ? L"없음" : std::to_wstring(gLaneCoverPercent) + L"%";
+        gLaneCoverValue = settingsControl(window, L"STATIC", coverLabel.c_str(), 0, 0, 690, 369, 45, 24);
+        heading(L"판정선 위치 · 미리보기", 24, 438, 710);
+        gJudgePosition = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_JUDGE_POSITION, 24, 480, 330, 44);
+        const int nominal = static_cast<int>(std::lround(gWindowHeight * 2.0 / 3.0));
+        const int minimum = 40 - nominal, maximum = std::max(40, gWindowHeight - 112) - nominal;
+        gJudgeLineOffset = std::clamp(gJudgeLineOffset, minimum, maximum);
+        SendMessageW(gJudgePosition, TBM_SETRANGEMIN, TRUE, minimum);
+        SendMessageW(gJudgePosition, TBM_SETRANGEMAX, TRUE, maximum);
+        SendMessageW(gJudgePosition, TBM_SETLINESIZE, 0, 1);
+        SendMessageW(gJudgePosition, TBM_SETPAGESIZE, 0, 10);
+        SendMessageW(gJudgePosition, TBM_SETTICFREQ, 50, 0);
+        SendMessageW(gJudgePosition, TBM_SETPOS, TRUE, gJudgeLineOffset);
+        gJudgeValue = settingsControl(window, L"STATIC", L"", 0, 0, 370, 492, 150, 28);
+        updateJudgePositionLabel();
+        gJudgePreview = settingsControl(window, L"STATIC", L"", SS_OWNERDRAW, ID_JUDGE_PREVIEW, 540, 478, 190, 110);
+        heading(L"키 배치", 24, 620, 710);
+        gBind = settingsControl(window, L"BUTTON", L"키 배치 변경", WS_TABSTOP | BS_PUSHBUTTON, ID_BIND, 24, 660, 160, 40);
+        settingsControl(window, L"BUTTON", L"기본 키로 복원", WS_TABSTOP | BS_PUSHBUTTON, ID_RESET_KEYS, 208, 660, 160, 40);
+        gHelp = settingsControl(window, L"BUTTON", L"사용법", WS_TABSTOP | BS_PUSHBUTTON, ID_HELP, 392, 660, 130, 40);
+        gSettingsKeys = settingsControl(window, L"STATIC", keySummary().c_str(), 0, ID_SETTINGS_KEYS, 24, 720, 706, 48);
+        heading(L"레인별 노트 색상", 24, 800, 490);
+        heading(L"구분선", 570, 800, 160);
+        for (int lane = 0; lane < 8; ++lane) {
+            const int y = 852 + lane * 44;
+            const std::wstring label = lane == 0 ? L"스크래치" : std::to_wstring(lane) + L"번 건반";
+            settingsControl(window, L"STATIC", label.c_str(), 0, 0, 32, y + 5, 120, 26);
+            HWND combo = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL, ID_COLOR_BASE + lane, 174, y, 320, 330);
+            gColorChoices[static_cast<size_t>(lane)] = combo;
+            SendMessageW(combo, CB_SETITEMHEIGHT, 0, 24);
+            SendMessageW(combo, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), 24);
+            for (const auto& color : gPalette) SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(color.name));
+            SendMessageW(combo, CB_SETCURSEL, gLaneColors[static_cast<size_t>(lane)], 0);
+        }
+        for (size_t i = 0; i < gSeparatorButtons.size(); ++i) {
+            const std::wstring label = i == 0 ? L"SCR | 1" : std::to_wstring(i) + L" | " + std::to_wstring(i + 1);
+            HWND button = settingsControl(window, L"BUTTON", label.c_str(), WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, ID_SEPARATOR_BASE + static_cast<int>(i), 570, 852 + static_cast<int>(i) * 44, 150, 28);
+            gSeparatorButtons[i] = button;
+            SendMessageW(button, BM_SETCHECK, gLaneSeparators[i] ? BST_CHECKED : BST_UNCHECKED, 0);
+        }
+        gCreatingSettingsCategory = 2;
+        heading(L"볼륨", 24, 96, 710);
+        constexpr std::array<const wchar_t*, 4> volumeLabels{L"마스터 볼륨", L"노래 볼륨", L"키음 볼륨", L"효과음 볼륨 (추가 예정)"};
+        for (size_t i = 0; i < volumeLabels.size(); ++i) {
+            const int y = 142 + static_cast<int>(i) * 64;
+            settingsControl(window, L"STATIC", volumeLabels[i], 0, 0, 24, y, 320, 24);
+            gVolumeSliders[i] = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_VOLUME_BASE + static_cast<int>(i), 24, y + 26, 600, 34);
+            SendMessageW(gVolumeSliders[i], TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
+            SendMessageW(gVolumeSliders[i], TBM_SETTICFREQ, 10, 0);
+            SendMessageW(gVolumeSliders[i], TBM_SETPOS, TRUE, gVolumes[i]);
+            const std::wstring value = std::to_wstring(gVolumes[i]) + L"%";
+            gVolumeValues[i] = settingsControl(window, L"STATIC", value.c_str(), 0, 0, 650, y + 30, 70, 24);
+        }
+        gCreatingSettingsCategory = 3;
+        heading(L"기타", 24, 96, 710);
+        settingsControl(window, L"STATIC", L"현재 표시할 기타 설정이 없습니다.", 0, 0, 24, 142, 706, 32);
+        gCreatingSettingsCategory = -1;
+        gSettingsStatus = settingsControl(window, L"STATIC", L"설정은 즉시 저장됩니다. 마우스 휠은 화면만 스크롤합니다.", 0, ID_SETTINGS_STATUS, 24, 1210, 706, 40);
+        settingsControl(window, L"BUTTON", L"닫기 (Esc)", WS_TABSTOP | BS_DEFPUSHBUTTON, ID_CLOSE_SETTINGS, 560, 1370, 170, 40);
+        selectSettingsCategory(0);
+        return 0;
+    }
+    case WM_MEASUREITEM: {
+        auto* item = reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
+        if (item->CtlID >= ID_COLOR_BASE && item->CtlID < ID_COLOR_BASE + 8) {
+            item->itemHeight = 24;
+            return TRUE;
+        }
+        break;
+    }
+    case WM_DRAWITEM: {
+        auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+        if (item->CtlID >= ID_CATEGORY_BASE && item->CtlID < ID_CATEGORY_BASE + 4) {
+            const int category = static_cast<int>(item->CtlID - ID_CATEGORY_BASE);
+            const bool selected = category == gSettingsCategory;
+            fillRect(item->hDC, item->rcItem, selected ? RGB(34, 57, 79) : RGB(25, 32, 43));
+            HBRUSH border = CreateSolidBrush(selected ? RGB(56, 189, 248) : RGB(68, 78, 92));
+            FrameRect(item->hDC, &item->rcItem, border);
+            DeleteObject(border);
+            SetBkMode(item->hDC, TRANSPARENT);
+            SetTextColor(item->hDC, selected ? RGB(248, 250, 252) : RGB(188, 199, 214));
+            HFONT oldFont = static_cast<HFONT>(SelectObject(item->hDC, gSmallFont));
+            wchar_t label[32]{};
+            GetWindowTextW(item->hwndItem, label, static_cast<int>(std::size(label)));
+            RECT textRect = item->rcItem;
+            DrawTextW(item->hDC, label, -1, &textRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            SelectObject(item->hDC, oldFont);
+            if (item->itemState & ODS_FOCUS) DrawFocusRect(item->hDC, &item->rcItem);
+            return TRUE;
+        }
+        if (item->CtlID == ID_JUDGE_PREVIEW) {
+            drawJudgePreview(*item);
+            return TRUE;
+        }
+        if (item->CtlID >= ID_COLOR_BASE && item->CtlID < ID_COLOR_BASE + 8 && item->itemID < gPalette.size()) {
+            const auto& color = gPalette[item->itemID];
+            fillRect(item->hDC, item->rcItem, (item->itemState & ODS_SELECTED) ? RGB(34, 57, 79) : RGB(25, 32, 43));
+            RECT swatch{ item->rcItem.left + 8, item->rcItem.top + 4, item->rcItem.left + 66, item->rcItem.bottom - 4 };
+            fillRect(item->hDC, swatch, color.color);
+            drawText(item->hDC, color.name, item->rcItem.left + 80, item->rcItem.top + 3, RGB(241, 245, 249), gSmallFont);
+            if (item->itemState & ODS_FOCUS) DrawFocusRect(item->hDC, &item->rcItem);
+            return TRUE;
+        }
+        break;
+    }
+    case WM_HSCROLL:
+        for (size_t i = 0; i < gVolumeSliders.size(); ++i) if (reinterpret_cast<HWND>(lParam) == gVolumeSliders[i]) {
+            gVolumes[i] = std::clamp(static_cast<int>(SendMessageW(gVolumeSliders[i], TBM_GETPOS, 0, 0)), 0, 100);
+            setText(gVolumeValues[i], std::to_wstring(gVolumes[i]) + L"%");
+            gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2]);
+            saveDisplaySettings();
+            return 0;
+        }
+        if (reinterpret_cast<HWND>(lParam) == gLaneCoverSlider) {
+            gLaneCoverPercent = std::clamp(static_cast<int>(SendMessageW(gLaneCoverSlider, TBM_GETPOS, 0, 0)), 0, 100);
+            setText(gLaneCoverValue, gLaneCoverPercent == 0 ? L"없음" : std::to_wstring(gLaneCoverPercent) + L"%");
+            saveDisplaySettings();
+            InvalidateRect(gJudgePreview, nullptr, TRUE);
+            return 0;
+        }
+        if (reinterpret_cast<HWND>(lParam) == gLaneTransparencySlider) {
+            gLaneTransparency = std::clamp(static_cast<int>(SendMessageW(gLaneTransparencySlider, TBM_GETPOS, 0, 0)), 0, 100);
+            setText(gLaneTransparencyValue, std::to_wstring(gLaneTransparency) + L"%");
+            gBgaBackplateDirty = true;
+            saveDisplaySettings();
+            return 0;
+        }
+        if (reinterpret_cast<HWND>(lParam) == gJudgePosition) {
+            gJudgeLineOffset = static_cast<int>(SendMessageW(gJudgePosition, TBM_GETPOS, 0, 0));
+            saveDisplaySettings();
+            updateJudgePositionLabel();
+            InvalidateRect(gJudgePreview, nullptr, TRUE);
+            UpdateWindow(gJudgePreview);
+            return 0;
+        }
+        break;
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLORLISTBOX: {
+        HDC dc = reinterpret_cast<HDC>(wParam);
+        SetTextColor(dc, RGB(218, 228, 240));
+        SetBkColor(dc, RGB(16, 20, 28));
+        return reinterpret_cast<LRESULT>(gControlBrush);
+    }
+    case WM_COMMAND: {
+        const int id = LOWORD(wParam);
+        if (id >= ID_CATEGORY_BASE && id < ID_CATEGORY_BASE + 4) {
+            selectSettingsCategory(id - ID_CATEGORY_BASE);
+            return 0;
+        }
+        if (id == ID_COMPOSITION) {
+            gCompositionEnabled = SendMessageW(gCompositionChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            gCompositionPresenter.reset(); saveDisplaySettings(); return 0;
+        }
+        if (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7 && HIWORD(wParam) == BN_CLICKED) {
+            const size_t index = static_cast<size_t>(id - ID_SEPARATOR_BASE);
+            gLaneSeparators[index] = SendMessageW(gSeparatorButtons[index], BM_GETCHECK, 0, 0) == BST_CHECKED;
+            saveDisplaySettings();
+            InvalidateRect(gJudgePreview, nullptr, TRUE);
+            setBindingStatus(L"레인 구분선 설정을 저장했습니다.");
+            return 0;
+        }
+        if (id == ID_CLOSE_SETTINGS || id == IDOK || id == IDCANCEL) { SendMessageW(window, WM_CLOSE, 0, 0); return 0; }
+        if (id == ID_BIND) { beginKeyBindingCapture(); return 0; }
+        if (gCapturingBindings && (id == ID_HELP || id == ID_RESET_KEYS || HIWORD(wParam) == CBN_SELCHANGE)) cancelKeyBindingCapture();
+        if (id == ID_HELP) { SendMessageW(gWindow, WM_COMMAND, ID_HELP, 0); return 0; }
+        if (id == ID_RESET_KEYS) {
+            gLaneKeys = DEFAULT_KEYS;
+            saveKeyBindings();
+            setText(gSettingsKeys, keySummary());
+            setBindingStatus(L"기본 키 배치로 복원했습니다.");
+            updateSelection();
+            return 0;
+        }
+        if (HIWORD(wParam) == CBN_SELCHANGE) {
+            const int selection = static_cast<int>(SendMessageW(reinterpret_cast<HWND>(lParam), CB_GETCURSEL, 0, 0));
+            if (selection < 0) return 0;
+            if (id == ID_FPS) {
+                constexpr std::array<int, 5> fpsOptions{ 60, 144, 240, 400, 0 };
+                if (selection < static_cast<int>(fpsOptions.size())) gTargetFps = fpsOptions[static_cast<size_t>(selection)];
+            } else if (id == ID_SPEED) gNoteSpeed = (selection + 2) / 4.0;
+            else if (id == ID_GEAR_POSITION && selection <= 2) { gGearPosition = selection; gBgaBackplateDirty = true; }
+            else if (id == ID_BGA_DARKNESS && selection <= 10) { gBgaBrightness = selection * 10; gBgaDarkness = 100 - gBgaBrightness; gBgaBackplateDirty = true; }
+            else if (id == ID_SCREEN_MODE && selection <= 2) {
+                gScreenMode = 2 - selection; applyScreenMode();
+                SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
+                const int nominal = static_cast<int>(std::lround(gWindowHeight * 2.0 / 3.0));
+                const int minimum = 40 - nominal, maximum = std::max(40, gWindowHeight - 112) - nominal;
+                gJudgeLineOffset = std::clamp(gJudgeLineOffset, minimum, maximum);
+                SendMessageW(gJudgePosition, TBM_SETRANGEMIN, TRUE, minimum);
+                SendMessageW(gJudgePosition, TBM_SETRANGEMAX, TRUE, maximum);
+                SendMessageW(gJudgePosition, TBM_SETPOS, TRUE, gJudgeLineOffset);
+                updateJudgePositionLabel(); InvalidateRect(gJudgePreview, nullptr, TRUE);
+            }
+            else if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8 && selection < static_cast<int>(gPalette.size()))
+                gLaneColors[static_cast<size_t>(id - ID_COLOR_BASE)] = selection;
+            saveDisplaySettings();
+            setBindingStatus(L"설정을 저장했습니다.");
+            return 0;
+        }
+        break;
+    }
+    case WM_ACTIVATE:
+        if (LOWORD(wParam) == WA_INACTIVE && gCapturingBindings) cancelKeyBindingCapture();
+        break;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC dc = BeginPaint(window, &ps);
+        drawText(dc, L"설정", 24, 18, RGB(125, 211, 252), gFont);
+        EndPaint(window, &ps);
+        return 0;
+    }
+    case WM_CLOSE:
+        if (gCapturingBindings) cancelKeyBindingCapture();
+        saveDisplaySettings();
+        DestroyWindow(window);
+        return 0;
+    case WM_DESTROY:
+        gSettingsWindow = nullptr;
+        gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear();
+        gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gBind = gHelp = nullptr;
+        gJudgePosition = gJudgeValue = gJudgePreview = nullptr;
+        gLaneTransparencySlider = gLaneTransparencyValue = nullptr;
+        gBgaDarknessChoice = nullptr;
+        gLaneCoverSlider = gLaneCoverValue = nullptr;
+        gScreenModeChoice = gGearChoice = gCompositionChoice = nullptr; gSettingsScroll = 0;
+        gColorChoices.fill(nullptr);
+        gSeparatorButtons.fill(nullptr);
+        EnableWindow(gWindow, TRUE);
+        SetActiveWindow(gWindow);
+        SetFocus(gList);
+        return 0;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+void openSettings() {
+    if (gPlaying || (gLoading && gLoadResult.playback)) return;
+    if (gSettingsWindow) { SetForegroundWindow(gSettingsWindow); return; }
+    RECT owner{}, work{};
+    GetWindowRect(gWindow, &owner);
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const int width = 780, height = std::min(820, static_cast<int>(work.bottom - work.top) - 30);
+    const int x = std::clamp((owner.left + owner.right - width) / 2, work.left, std::max(work.left, work.right - width));
+    const int y = std::clamp((owner.top + owner.bottom - height) / 2, work.top, std::max(work.top, work.bottom - height));
+    HWND settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"BMS Player 설정",
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!settings) return;
+    EnableWindow(gWindow, FALSE);
+    ShowWindow(settings, SW_SHOW);
+    // Start on the visible page navigation. The FPS selector belongs to the
+    // hidden graphics page and cannot be a reliable initial focus target.
+    if (gCategoryButtons[0]) SetFocus(gCategoryButtons[0]);
+}
+
+LRESULT handleCustomDraw(LPARAM lParam) {
+    auto* draw = reinterpret_cast<NMLVCUSTOMDRAW*>(lParam);
+    switch (draw->nmcd.dwDrawStage) {
+    case CDDS_PREPAINT: return CDRF_NOTIFYITEMDRAW;
+    case CDDS_ITEMPREPAINT: return CDRF_NOTIFYSUBITEMDRAW;
+    case CDDS_ITEMPREPAINT | CDDS_SUBITEM: {
+        const auto index = static_cast<int>(draw->nmcd.lItemlParam);
+        const bool selected = (draw->nmcd.uItemState & CDIS_SELECTED) != 0;
+        const bool playable = index >= 0 && index < static_cast<int>(gCharts.size()) && gCharts[static_cast<size_t>(index)].playable;
+        draw->clrTextBk = selected ? (playable ? RGB(34, 57, 79) : RGB(30, 32, 37)) : (playable ? RGB(25, 32, 43) : RGB(15, 17, 21));
+        draw->clrText = selected ? (playable ? RGB(248, 250, 252) : RGB(112, 118, 128)) : (playable ? RGB(226, 232, 240) : RGB(79, 84, 93));
+        return CDRF_NEWFONT;
+    }
+    default: return CDRF_DODEFAULT;
+    }
+}
+
+LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_CREATE: {
+        gWindow = window;
+        loadKeyBindings();
+        loadDisplaySettings();
+        gControlBrush = CreateSolidBrush(RGB(16, 20, 28));
+        gFont = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gSmallFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gHudBoldFont = CreateFontW(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gComboFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 샘플곡 폴더를 여세요.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
+        gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
+        ListView_SetExtendedListViewStyle(gList, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
+        const std::array<std::pair<const wchar_t*, int>, 6> columns{ {{L"곡명 / 채보", 320}, {L"아티스트", 190}, {L"레벨", 65}, {L"BPM", 80}, {L"키 모드", 100}, {L"상태", 320}} };
+        for (int i = 0; i < static_cast<int>(columns.size()); ++i) {
+            LVCOLUMNW column{}; column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
+            column.pszText = const_cast<LPWSTR>(columns[static_cast<size_t>(i)].first);
+            column.cx = columns[static_cast<size_t>(i)].second; column.iSubItem = i;
+            ListView_InsertColumn(gList, i, &column);
+        }
+        gInfo = CreateWindowW(L"STATIC", L"곡을 선택하면 플레이 가능 여부와 실행 차단 사유가 표시됩니다.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_INFO)), nullptr, nullptr);
+        gStatus = CreateWindowW(L"STATIC", L"폴더를 선택하거나 샘플곡으로 동작을 확인하세요.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), nullptr, nullptr);
+        gOpen = CreateWindowW(L"BUTTON", L"곡 폴더 열기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_OPEN)), nullptr, nullptr);
+        gSamples = CreateWindowW(L"BUTTON", L"샘플곡 열기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SAMPLES)), nullptr, nullptr);
+        gPlay = CreateWindowW(L"BUTTON", L"선택 곡 플레이", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PLAY)), nullptr, nullptr);
+        gRescan = CreateWindowW(L"BUTTON", L"다시 검색", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESCAN)), nullptr, nullptr);
+        gSettingsButton = CreateWindowW(L"BUTTON", L"설정 (Space)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SETTINGS)), nullptr, nullptr);
+        for (HWND control : { gFolder, gList, gInfo, gStatus, gOpen, gSamples, gPlay, gRescan, gSettingsButton }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
+        SendMessageW(gPlay, WM_SETFONT, reinterpret_cast<WPARAM>(gFont), TRUE);
+        layoutControls();
+        EnableWindow(gPlay, FALSE);
+        return 0;
+    }
+    case WM_SIZE:
+        gWindowWidth = LOWORD(lParam); gWindowHeight = HIWORD(lParam); layoutControls(); return 0;
+    case WM_GETMINMAXINFO: {
+        auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
+        limits->ptMinTrackSize.x = 960;
+        limits->ptMinTrackSize.y = 680;
+        return 0;
+    }
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = reinterpret_cast<HDC>(wParam);
+        SetTextColor(dc, RGB(218, 228, 240));
+        SetBkColor(dc, RGB(16, 20, 28));
+        return reinterpret_cast<LRESULT>(gControlBrush);
+    }
+    case WM_LOAD_FINISHED:
+        if (gLoadWorker.joinable()) gLoadWorker.join();
+        gLoading = false;
+        EnableWindow(gSettingsButton, TRUE);
+        if (gLoadCancelled) {
+            if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
+            setStatus(L"불러오기를 취소했습니다."); updateSelection(); return 0;
+        }
+        if (!gLoadResult.error.empty()) {
+            if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
+            setStatus(gLoadResult.error); updateSelection(); return 0;
+        }
+        if (gLoadResult.playback) finishSelectedChart();
+        else {
+            gCharts = std::move(gLoadResult.charts);
+            SendMessageW(gList, WM_SETREDRAW, FALSE, 0);
+            ListView_DeleteAllItems(gList);
+            for (size_t i = 0; i < gCharts.size(); ++i) insertChartRow(i);
+            SendMessageW(gList, WM_SETREDRAW, TRUE, 0); InvalidateRect(gList, nullptr, TRUE);
+            updateSelection();
+            setStatus(std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다.");
+        }
+        return 0;
+    case WM_COMMAND:
+        switch (LOWORD(wParam)) {
+        case ID_OPEN: { if (gLoading) return 0; std::filesystem::path folder; if (chooseFolder(folder)) scanFolder(folder); return 0; }
+        case ID_SAMPLES: scanFolder(executableFolder() / L"Samples"); return 0;
+        case ID_RESCAN: if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
+        case ID_PLAY: beginSelectedChart(); return 0;
+        case ID_SETTINGS: openSettings(); return 0;
+        case ID_HELP:
+            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, 노트 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\n재생 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\nPageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\nEsc: 곡 목록으로\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
+            return 0;
+        }
+        break;
+    case WM_NOTIFY: {
+        auto* header = reinterpret_cast<NMHDR*>(lParam);
+        if (header->hwndFrom == gList && header->code == LVN_ITEMCHANGED) { updateSelection(); return 0; }
+        if (header->hwndFrom == gList && header->code == NM_DBLCLK) { beginSelectedChart(); return 0; }
+        if (header->hwndFrom == gList && header->code == LVN_KEYDOWN && reinterpret_cast<NMLVKEYDOWN*>(lParam)->wVKey == VK_RETURN) { beginSelectedChart(); return 0; }
+        if (header->hwndFrom == gList && header->code == NM_CUSTOMDRAW) return handleCustomDraw(lParam);
+        break;
+    }
+    case WM_KEYDOWN:
+        if (gLoading) { if (wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); } return 0; }
+        if (gCapturingBindings) {
+            if (wParam == VK_ESCAPE) { cancelKeyBindingCapture(); return 0; }
+            if (gCaptureAwaitRelease || (lParam & (1LL << 30)) != 0) return 0;
+            acceptBindingKey(normalizedKey(wParam, lParam));
+            return 0;
+        }
+        if (gPlaying) {
+            if (wParam == VK_ESCAPE) { showBrowseView(); return 0; }
+            if (wParam == VK_RETURN) return 0;
+            if (wParam == VK_F1 || wParam == VK_F2) {
+                const double delta = (wParam == VK_F2) ? 0.25 : -0.25;
+                gNoteSpeed = std::clamp(gNoteSpeed + delta, 0.5, 10.0);
+                saveDisplaySettings();
+                InvalidateRect(window, nullptr, FALSE);
+                return 0;
+            }
+            if (wParam == VK_PRIOR || wParam == VK_NEXT) {
+                gBgaBrightness = std::clamp(gBgaBrightness + (wParam == VK_PRIOR ? 10 : -10), 0, 100);
+                gBgaDarkness = 100 - gBgaBrightness;
+                gBgaBackplateDirty = true;
+                saveDisplaySettings();
+                InvalidateRect(window, nullptr, FALSE);
+                return 0;
+            }
+            int lane = keyLane(wParam, lParam);
+            if (lane >= 0) { pressLane(lane); return 0; }
+        } else if (wParam == VK_SPACE) { openSettings(); return 0; }
+        else if (wParam == VK_RETURN) { beginSelectedChart(); return 0; }
+        break;
+    case WM_SYSKEYDOWN:
+        if (gCapturingBindings) {
+            setStatus(L"Alt 키와 Alt 조합은 Windows 메뉴 키이므로 레인에 지정할 수 없습니다.");
+            return 0;
+        }
+        break;
+    case WM_KEYUP:
+        if (gCapturingBindings) {
+            gCaptureAwaitRelease = false;
+            return 0;
+        }
+        if (gPlaying) {
+            int lane = keyLane(wParam, lParam);
+            if (lane >= 0) {
+                gPlayhead = gAudio.positionSeconds();
+                const HoldResult result = gHolds[static_cast<size_t>(lane)].release(gPlayhead);
+                showHoldJudgement(result);
+                gPressed[static_cast<size_t>(lane)] = false;
+                if (lane == 0) gScratchDisc.update(gPlayhead, false);
+                gKeyBeams.setPressed(lane, false, gPlayhead);
+                InvalidateRect(window, nullptr, FALSE);
+                return 0;
+            }
+        }
+        break;
+    case WM_KILLFOCUS:
+        if (gCapturingBindings && !gSettingsWindow) cancelKeyBindingCapture();
+        if (gPlaying) showBrowseView();
+        break;
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{}; HDC dc = BeginPaint(window, &ps);
+        RECT client{};
+        GetClientRect(window, &client);
+        const int width = client.right - client.left;
+        const int height = client.bottom - client.top;
+        ensureBackBuffer(dc, width, height);
+        if (gBackBufferDc && gBackBufferBitmap) {
+            if (gPlaying) drawGameScreen(gBackBufferDc); else drawBrowseScreen(gBackBufferDc);
+            GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
+            { BMS_PERF_SCOPE(presentMs);
+                if (!(gPlaying && gCompositionEnabled && gCompositionPresenter.present(window, gBackBufferPixels, width, height))) {
+                    gCompositionPresenter.reset();
+                    BitBlt(dc, 0, 0, width, height, gBackBufferDc, 0, 0, SRCCOPY);
+                }
+            }
+        } else {
+            if (gPlaying) drawGameScreen(dc); else drawBrowseScreen(dc);
+        }
+        EndPaint(window, &ps); return 0;
+    }
+    case WM_CLOSE:
+        if (!gPlaying && MessageBoxW(window, L"BMS Player를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
+        if (gLoading) gLoadCancelled = true;
+        DestroyWindow(window);
+        return 0;
+    case WM_DESTROY:
+        gLoadCancelled = true;
+        if (gLoadWorker.joinable()) gLoadWorker.join();
+        gCompositionPresenter.reset();
+        gAudio.stop();
+        gVideoBga.reset();
+        restoreFullscreenDisplay();
+        if (gFont) DeleteObject(gFont);
+        if (gSmallFont) DeleteObject(gSmallFont);
+        if (gHudBoldFont) DeleteObject(gHudBoldFont);
+        if (gComboFont) DeleteObject(gComboFont);
+        if (gJudgementFont) DeleteObject(gJudgementFont);
+        if (gControlBrush) DeleteObject(gControlBrush);
+        if (gBackBufferDc && gBackBufferOriginalBitmap) SelectObject(gBackBufferDc, gBackBufferOriginalBitmap);
+        if (gBackBufferBitmap) DeleteObject(gBackBufferBitmap);
+        if (gBackBufferDc) DeleteDC(gBackBufferDc);
+        if (gBgaBackplateDc && gBgaBackplateOriginalBitmap) SelectObject(gBgaBackplateDc, gBgaBackplateOriginalBitmap);
+        if (gBgaBackplateBitmap) DeleteObject(gBgaBackplateBitmap);
+        if (gBgaBackplateDc) DeleteDC(gBgaBackplateDc);
+        for (const auto& [color, brush] : gBrushCache) { (void)color; if (brush) DeleteObject(brush); }
+        PostQuitMessage(0); return 0;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+    initializeSettingsPath();
+    Gdiplus::GdiplusStartupInput gdiplusInput;
+    if (Gdiplus::GdiplusStartup(&gGdiPlusToken, &gdiplusInput, nullptr) != Gdiplus::Ok) gGdiPlusToken = 0;
+    gTimerResolutionRequested = timeBeginPeriod(1) == TIMERR_NOERROR;
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    HRESULT mf = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+    if (FAILED(mf)) {
+        MessageBoxW(nullptr, L"Windows Media Foundation을 초기화하지 못했습니다.", L"BMS Player", MB_ICONERROR | MB_OK);
+        if (gTimerResolutionRequested) timeEndPeriod(1);
+        CoUninitialize();
+        return 1;
+    }
+    INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES };
+    InitCommonControlsEx(&controls);
+    WNDCLASSEXW cls{ sizeof(cls) };
+    cls.lpfnWndProc = windowProc;
+    cls.hInstance = instance;
+    cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    cls.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    cls.hbrBackground = CreateSolidBrush(RGB(16, 20, 28));
+    cls.lpszClassName = L"BmsPlayerNativeWindow";
+    RegisterClassExW(&cls);
+    WNDCLASSEXW settingsClass = cls;
+    settingsClass.lpfnWndProc = settingsProc;
+    settingsClass.lpszClassName = L"BmsPlayerSettingsWindow";
+    RegisterClassExW(&settingsClass);
+    HWND window = CreateWindowExW(0, cls.lpszClassName, L"BMS Player — 7+1 Key", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
+    if (!window) {
+        MFShutdown(); if (gTimerResolutionRequested) timeEndPeriod(1); CoUninitialize(); return 1;
+    }
+    ShowWindow(window, show);
+    applyScreenMode();
+    UpdateWindow(window);
+    const auto lastLibraryFolder = loadLastLibraryFolder();
+    if (!lastLibraryFolder.empty()) scanFolder(lastLibraryFolder);
+    MSG message{};
+    bool running = true;
+    while (running) {
+        // Bound message processing so continuous input cannot starve a due frame.
+        for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
+            if (message.message == WM_QUIT) { running = false; break; }
+            if (gLoading && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
+                gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); continue;
+            }
+            if (gSettingsWindow && gCapturingBindings) {
+                if (message.message == WM_KEYDOWN) {
+                    if (message.wParam == VK_ESCAPE) cancelKeyBindingCapture();
+                    else if (!gCaptureAwaitRelease && (message.lParam & (1LL << 30)) == 0)
+                        acceptBindingKey(normalizedKey(message.wParam, message.lParam));
+                    continue;
+                }
+                if (message.message == WM_KEYUP) { gCaptureAwaitRelease = false; continue; }
+                if (message.message == WM_SYSKEYDOWN) {
+                    setBindingStatus(L"Alt 키와 Alt 조합은 레인에 지정할 수 없습니다.");
+                    continue;
+                }
+            }
+            // This shortcut also works while the list or any browse button owns focus.
+            if (!gPlaying && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_SPACE) {
+                if ((message.lParam & (1LL << 30)) == 0) openSettings();
+                continue;
+            }
+            if (!gPlaying && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_SPACE) continue;
+            if (!gPlaying && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
+                if (!gLoading && (message.lParam & (1LL << 30)) == 0 &&
+                    MessageBoxW(gWindow, L"BMS Player를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
+                    DestroyWindow(gWindow);
+                continue;
+            }
+            if (!gPlaying && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_ESCAPE) continue;
+            if (gSettingsWindow && !gCapturingBindings && IsDialogMessageW(gSettingsWindow, &message)) continue;
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        if (!running) break;
+        if (gPlaying) {
+            if (gFramePacer.due()) {
+                updatePlaybackFrame();
+                gFramePacer.advance();
+                continue;
+            }
+            HANDLE timer = gFramePacer.arm();
+            if (timer) MsgWaitForMultipleObjectsEx(1, &timer, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            else MsgWaitForMultipleObjectsEx(0, nullptr, 1, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        } else {
+            MsgWaitForMultipleObjectsEx(0, nullptr, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        }
+    }
+    DeleteObject(cls.hbrBackground);
+    gBgaRaster.reset();
+    if (gGdiPlusToken) Gdiplus::GdiplusShutdown(gGdiPlusToken);
+    MFShutdown();
+    if (gTimerResolutionRequested) timeEndPeriod(1);
+    CoUninitialize();
+    return static_cast<int>(message.wParam);
+}

@@ -1,0 +1,126 @@
+#include "../src/Main.cpp"
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+int wmain(int argc, wchar_t** argv) {
+    if (argc < 2 || argc > 3) return 2;
+    Gdiplus::GdiplusStartupInput input;
+    if (Gdiplus::GdiplusStartup(&gGdiPlusToken, &input, nullptr) != Gdiplus::Ok) return 1;
+    HDC dc = CreateCompatibleDC(nullptr);
+    int result = 0;
+    try {
+        const std::filesystem::path path = std::filesystem::path(argv[1]) / L"display-white.bmp";
+        BITMAPFILEHEADER file{}; file.bfType = 0x4d42; file.bfOffBits = sizeof(file) + sizeof(BITMAPINFOHEADER); file.bfSize = file.bfOffBits + 16;
+        BITMAPINFOHEADER info{}; info.biSize = sizeof(info); info.biWidth = 2; info.biHeight = -2; info.biPlanes = 1; info.biBitCount = 32;
+        const uint32_t white[4]{0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff};
+        { std::ofstream output(path, std::ios::binary); output.write(reinterpret_cast<const char*>(&file), sizeof(file)); output.write(reinterpret_cast<const char*>(&info), sizeof(info)); output.write(reinterpret_cast<const char*>(white), sizeof(white)); }
+        bms::Chart chart; chart.bitmaps[L"01"] = path;
+        gBgaActiveImages[0] = L"01";
+        const RECT client{0, 0, 900, 500};
+        const int fieldX = 100, laneWidth = 76;
+        gBgaDarkness = 0; gLaneTransparency = 0; gBgaBackplateDirty = true;
+        drawBgaBackplate(dc, chart, client, fieldX, laneWidth, 92, 360); GdiFlush();
+        const auto* pixels = static_cast<const uint32_t*>(gBgaBackplatePixels);
+        for (int y : {0, 91, 360, 499}) for (int x = fieldX; x < fieldX + laneWidth * 8; ++x)
+            require(pixels[y * 900 + x] == 0xff000000u, "lane gaps, nonblack lanes or incomplete height");
+        require(pixels[0] == 0xffffffffu, "BGA darkness zero is not off");
+        gLaneTransparency = 100; gBgaDarkness = 100;
+        drawBgaBackplate(dc, chart, client, fieldX, laneWidth, 92, 360); GdiFlush();
+        require(pixels[0] == 0xff000000u && pixels[499 * 900 + 899] == 0xff000000u, "BGA darkness maximum");
+        gBgaDarkness = 50;
+        drawBgaBackplate(dc, chart, client, fieldX, laneWidth, 92, 360); GdiFlush();
+        const unsigned gray = pixels[0] & 255;
+        require(gray >= 127 && gray <= 129 && pixels[100 * 900 + fieldX] == pixels[0], "midpoint darkness or transparent lane");
+        if (argc == 3) {
+            require(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) && SUCCEEDED(MFStartup(MF_VERSION)), "video test startup");
+            require(gVideoBga.open(std::filesystem::path(argv[2])), "actual BGA video open");
+            for (int frame = 0; frame < 300; ++frame) gVideoBga.update(frame / 30.0);
+            require(gVideoBga.ready(), "actual BGA video has no frame");
+            gBgaActiveImages.fill(L""); gBgaDarkness = 0;
+            drawBgaBackplate(dc, chart, client, fieldX, laneWidth, 92, 360); GdiFlush();
+            uint64_t light = 0;
+            for (int y = 0; y < 500; y += 5) for (int x = 0; x < 900; x += 5) light += (pixels[y * 900 + x] & 255) + ((pixels[y * 900 + x] >> 8) & 255) + ((pixels[y * 900 + x] >> 16) & 255);
+            require(light > 0, "actual BGA frame unexpectedly black");
+            gBgaDarkness = 100;
+            drawBgaBackplate(dc, chart, client, fieldX, laneWidth, 92, 360); GdiFlush();
+            for (int i = 0; i < 900 * 500; ++i) require((pixels[i] & 0xffffffu) == 0, "actual MP4 darkness not applied");
+            std::cout << "Actual MP4 BGA darkness: 0 visible, 100 black; automatic cache refresh passed.\n";
+            gVideoBga.reset(); MFShutdown(); CoUninitialize();
+        }
+        require(reservedBinding(VK_F1) && reservedBinding(VK_F2) && reservedBinding(VK_PRIOR) && reservedBinding(VK_NEXT), "shortcut conflicts");
+        gJudgeLineOffset = 0;
+        require(judgementLineY(600) == 400 && judgementLineY(900) == 600 && judgementLineY(1080) == 720, "default judgement line ratio");
+        gJudgeLineOffset = -40;
+        require(judgementLineY(900) == 560, "custom judgement offset");
+        gJudgeLineOffset = 0;
+        gWindow = CreateWindowW(L"STATIC", L"Note origin fixture", WS_OVERLAPPEDWINDOW, 0, 0, 1000, 800, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        RECT gameClient{}; GetClientRect(gWindow, &gameClient);
+        gWindowWidth = gameClient.right; gWindowHeight = gameClient.bottom;
+        ensureBackBuffer(dc, gWindowWidth, gWindowHeight);
+        bms::Chart noteChart; noteChart.initialBpm = 120;
+        noteChart.notes.push_back({3, judgementLineY(gWindowHeight) / 270.0, 0.0, L""});
+        gCharts.push_back(std::move(noteChart)); gActiveChartIndex = 0; gHit.assign(1, 0);
+        gNoteSpeed = 1; gPlayhead = 0; gBgaActiveImages.fill(L""); gBgaBackplateDirty = true;
+        drawGameScreen(gBackBufferDc); GdiFlush();
+        const LaneLayout gameLayout{ (gWindowWidth - 580) / 2, 68, 104 };
+        const int originX = gameLayout.left(3) + 20;
+        require(gameLayout.width(0) == 104 && gameLayout.width(1) == 68 && gameLayout.totalWidth() == 580 && gameLayout.right(0) == gameLayout.left(1), "scratch/key geometry");
+        const COLORREF noteColor = gPalette[gLaneColors[3]].color;
+        const uint32_t expectedColor = 0xff000000u | (GetRValue(noteColor) << 16) | (GetGValue(noteColor) << 8) | GetBValue(noteColor);
+        require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu), "note not visible at screen top");
+        gLaneCoverPercent = 50;
+        drawGameScreen(gBackBufferDc); GdiFlush();
+        require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0xffffffu) == 0x0c0c0cu, "cover must mask top notes");
+        gLaneCoverPercent = 0;
+        drawGameScreen(gBackBufferDc); GdiFlush();
+        require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0xffffffu) == (expectedColor & 0xffffffu), "removing cover must reveal notes");
+        for (int x = gameLayout.fieldX; x < gameLayout.fieldX + gameLayout.totalWidth(); ++x)
+            require(static_cast<uint32_t*>(gBackBufferPixels)[(gWindowHeight - 1) * gWindowWidth + x] == 0xff171c22u, "panel does not fill screen bottom or divider leaks through");
+        RECT fractionalClip{0, 0, gWindowWidth, gWindowHeight};
+        std::fill_n(static_cast<uint32_t*>(gBackBufferPixels), static_cast<size_t>(gWindowWidth) * gWindowHeight, 0u);
+        fillGameRectSubpixel(gBackBufferDc, 10, 20.5, 30, 32.5, RGB(255, 0, 0), fractionalClip);
+        const auto* subpixel = static_cast<uint32_t*>(gBackBufferPixels);
+        require(((subpixel[20 * gWindowWidth + 15] >> 16) & 255) == 128 && ((subpixel[21 * gWindowWidth + 15] >> 16) & 255) == 255 && ((subpixel[32 * gWindowWidth + 15] >> 16) & 255) == 128, "fractional note edges lost");
+        ScratchDisc disc;
+        disc.update(0.2, false); const double firstAngle = disc.angle();
+        disc.update(0.4, true); const double stoppedAngle = disc.angle();
+        require(stoppedAngle > firstAngle, "idle scratch disc does not rotate");
+        disc.update(1.0, true); require(disc.angle() == stoppedAngle, "pressed scratch disc rotates");
+        disc.update(1.0, false); disc.update(1.2, false); require(disc.angle() > stoppedAngle, "released scratch disc does not resume");
+        std::array<bool, 8> pressed{}; pressed[3] = true;
+        std::vector<uint32_t> deck(580 * 120, 0xff000000u), rotated(deck);
+        KeyDeck::draw(deck.data(), 580, 120, 0, 68, 0, pressed, 0, 104);
+        KeyDeck::draw(rotated.data(), 580, 120, 0, 68, 0, pressed, 1.5, 104);
+        require(deck != rotated, "disc rotation has no visible marker");
+        auto released = deck;
+        pressed[3] = false;
+        KeyDeck::draw(released.data(), 580, 120, 0, 68, 0, pressed, 0, 104);
+        const size_t keyPixel = 34 * 580 + 104 + 2 * 68 + 34;
+        require((deck[keyPixel] & 255) < (released[keyPixel] & 255), "pressed key does not darken");
+        auto restored = deck;
+        KeyDeck::draw(restored.data(), 580, 120, 0, 68, 0, pressed, 0, 104);
+        require(restored == released, "released key does not restore original appearance");
+        CompositionPresenter presenter;
+        require(presenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight), "DirectComposition presentation failed");
+        require(presenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight), "DirectComposition second presentation failed");
+        presenter.reset();
+        require(deck[46 * 580 + 51] != deck[46 * 580 + 104 + 34], "scratch and keyboard must differ");
+        for (int lane = 1; lane < 8; ++lane) {
+            const uint32_t cap = deck[59 * 580 + 104 + (lane - 1) * 68 + 34];
+            require(((cap >> 16) & 255) == ((cap >> 8) & 255) && ((cap >> 8) & 255) == (cap & 255), "green stripe remains on keyboard");
+        }
+        const std::filesystem::path deckPath = std::filesystem::path(argv[1]) / L"key-deck-preview.bmp";
+        BITMAPFILEHEADER deckFile{}; deckFile.bfType = 0x4d42; deckFile.bfOffBits = sizeof(deckFile) + sizeof(BITMAPINFOHEADER); deckFile.bfSize = deckFile.bfOffBits + static_cast<DWORD>(deck.size() * 4);
+        BITMAPINFOHEADER deckInfo{}; deckInfo.biSize = sizeof(deckInfo); deckInfo.biWidth = 580; deckInfo.biHeight = -120; deckInfo.biPlanes = 1; deckInfo.biBitCount = 32;
+        { std::ofstream output(deckPath, std::ios::binary); output.write(reinterpret_cast<const char*>(&deckFile), sizeof(deckFile)); output.write(reinterpret_cast<const char*>(&deckInfo), sizeof(deckInfo)); output.write(reinterpret_cast<const char*>(deck.data()), static_cast<std::streamsize>(deck.size() * 4)); }
+        SelectObject(gBackBufferDc, gBackBufferOriginalBitmap); DeleteObject(gBackBufferBitmap); DeleteDC(gBackBufferDc); DestroyWindow(gWindow);
+        std::cout << "Display: contiguous black lanes, full height, transparency, BGA 0/50/100 and reserved keys passed.\n";
+    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
+    if (gBgaBackplateDc && gBgaBackplateOriginalBitmap) SelectObject(gBgaBackplateDc, gBgaBackplateOriginalBitmap);
+    if (gBgaBackplateBitmap) DeleteObject(gBgaBackplateBitmap);
+    if (gBgaBackplateDc) DeleteDC(gBgaBackplateDc);
+    DeleteDC(dc); gBgaRaster.reset(); Gdiplus::GdiplusShutdown(gGdiPlusToken);
+    return result;
+}

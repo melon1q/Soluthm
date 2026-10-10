@@ -1,0 +1,80 @@
+cmake_minimum_required(VERSION 3.24)
+cmake_policy(SET CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+project(BmsPlayerCpp LANGUAGES CXX)
+enable_testing()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_compile_options(/utf-8 /W4 /permissive- /EHsc /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX)
+
+add_library(bms_core STATIC src/BmsParser.cpp)
+target_include_directories(bms_core PUBLIC src)
+
+add_executable(BmsPlayer WIN32
+    src/Main.cpp
+    src/AudioEngine.cpp
+)
+target_link_libraries(BmsPlayer PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
+
+add_executable(BmsPlayerProfile EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp)
+target_compile_definitions(BmsPlayerProfile PRIVATE BMS_PERF_DIAGNOSTICS)
+target_link_libraries(BmsPlayerProfile PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
+
+add_executable(BmsRenderTests EXCLUDE_FROM_ALL tests/RenderTests.cpp src/AudioEngine.cpp)
+target_compile_definitions(BmsRenderTests PRIVATE BMS_PERF_DIAGNOSTICS)
+target_link_libraries(BmsRenderTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
+
+add_executable(BmsCoreTests tests/ParserTests.cpp)
+target_link_libraries(BmsCoreTests PRIVATE bms_core)
+add_test(NAME BmsCoreTests COMMAND BmsCoreTests ${CMAKE_SOURCE_DIR}/Samples)
+
+add_executable(BmsAudioTests tests/AudioTests.cpp src/AudioEngine.cpp)
+target_link_libraries(BmsAudioTests PRIVATE bms_core winmm mfplat mfreadwrite mfuuid ole32)
+add_test(NAME BmsAudioTests COMMAND BmsAudioTests ${CMAKE_SOURCE_DIR}/Samples)
+
+add_executable(BmsSongCompatibilityTests EXCLUDE_FROM_ALL tests/SongCompatibilityTests.cpp src/AudioEngine.cpp)
+target_link_libraries(BmsSongCompatibilityTests PRIVATE bms_core winmm mfplat mfreadwrite mfuuid ole32)
+
+add_executable(BmsFrameTests tests/FrameTests.cpp)
+target_include_directories(BmsFrameTests PRIVATE src)
+target_link_libraries(BmsFrameTests PRIVATE winmm)
+add_test(NAME BmsFrameTests COMMAND BmsFrameTests)
+
+add_executable(BmsLongNoteTests tests/LongNoteTests.cpp)
+target_include_directories(BmsLongNoteTests PRIVATE src)
+add_test(NAME BmsLongNoteTests COMMAND BmsLongNoteTests)
+
+add_executable(BmsJudgementTests tests/JudgementTests.cpp)
+target_include_directories(BmsJudgementTests PRIVATE src)
+add_test(NAME BmsJudgementTests COMMAND BmsJudgementTests)
+
+add_executable(BmsFeedbackTests tests/FeedbackTests.cpp)
+target_include_directories(BmsFeedbackTests PRIVATE src)
+add_test(NAME BmsFeedbackTests COMMAND BmsFeedbackTests ${CMAKE_SOURCE_DIR}/Validation/splash-preview.bmp)
+
+add_executable(BmsGrooveGaugeTests tests/GrooveGaugeTests.cpp)
+target_include_directories(BmsGrooveGaugeTests PRIVATE src)
+add_test(NAME BmsGrooveGaugeTests COMMAND BmsGrooveGaugeTests)
+
+add_executable(BmsKeyBeamTests tests/KeyBeamTests.cpp)
+target_include_directories(BmsKeyBeamTests PRIVATE src)
+add_test(NAME BmsKeyBeamTests COMMAND BmsKeyBeamTests ${CMAKE_SOURCE_DIR}/Validation/key-beam-preview.bmp)
+
+add_executable(BmsDisplayTests tests/DisplayTests.cpp src/AudioEngine.cpp)
+target_link_libraries(BmsDisplayTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
+add_test(NAME BmsDisplayTests COMMAND BmsDisplayTests ${CMAKE_SOURCE_DIR}/Validation)
+
+add_executable(BmsBgaTests tests/BgaTests.cpp)
+target_link_libraries(BmsBgaTests PRIVATE bms_core gdiplus ole32)
+add_test(NAME BmsBgaTests COMMAND BmsBgaTests ${CMAKE_SOURCE_DIR}/Validation/BgaTests)
+
+add_executable(BmsUiTests tests/UiTests.cpp)
+target_link_libraries(BmsUiTests PRIVATE comctl32)
+add_dependencies(BmsUiTests BmsPlayer)
+add_test(NAME BmsUiTests COMMAND BmsUiTests $<TARGET_FILE:BmsPlayer> ${CMAKE_SOURCE_DIR}/Validation)
+
+add_custom_command(TARGET BmsPlayer POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_SOURCE_DIR}/Samples $<TARGET_FILE_DIR:BmsPlayer>/Samples)

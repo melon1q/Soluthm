@@ -16,4 +16,7 @@
 # Generated packages and local validation output
 /dist*/
 /*.zip
+/구버전-dist-보관/
 /Validation/ui-test-*.ini
+/Validation/*.bmp
+/Validation/*-preview.bmp

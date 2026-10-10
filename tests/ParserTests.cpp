@@ -1,0 +1,187 @@
+#include "BmsParser.h"
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include <windows.h>
+
+namespace {
+
+void require(bool condition, const std::string& message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+void writeWave(const std::filesystem::path& path) {
+    constexpr uint32_t rate = 44100;
+    constexpr uint16_t channels = 2, bits = 16;
+    constexpr uint32_t frames = 2205;
+    constexpr uint32_t dataSize = frames * channels * sizeof(int16_t);
+    std::ofstream out(path, std::ios::binary);
+    auto write = [&out](const auto& value) { out.write(reinterpret_cast<const char*>(&value), sizeof(value)); };
+    out.write("RIFF", 4); uint32_t riff = 36 + dataSize; write(riff); out.write("WAVEfmt ", 8);
+    uint32_t fmtSize = 16; write(fmtSize); uint16_t format = 1; write(format); write(channels); write(rate);
+    uint32_t byteRate = rate * channels * bits / 8; write(byteRate); uint16_t align = channels * bits / 8; write(align); write(bits);
+    out.write("data", 4); write(dataSize);
+    for (uint32_t i = 0; i < frames; ++i) {
+        const double phase = 6.283185307179586 * 523.25 * i / rate;
+        const int16_t sample = static_cast<int16_t>(std::sin(phase) * 4500.0);
+        write(sample); write(sample);
+    }
+}
+
+void writeEncoded(const std::filesystem::path& path, const std::wstring& content, UINT codePage) {
+    std::ofstream out(path, std::ios::binary);
+    const int bytes = WideCharToMultiByte(codePage, 0, content.data(), static_cast<int>(content.size()), nullptr, 0, nullptr, nullptr);
+    std::string encoded(static_cast<size_t>(bytes), '\0');
+    WideCharToMultiByte(codePage, 0, content.data(), static_cast<int>(content.size()), encoded.data(), bytes, nullptr, nullptr);
+    out.write(encoded.data(), static_cast<std::streamsize>(encoded.size()));
+}
+
+void writeChart(const std::filesystem::path& path, const std::wstring& content) { writeEncoded(path, content, CP_UTF8); }
+
+const bms::Note* findNote(const bms::Chart& chart, int lane, double time, bool longNote = false) {
+    for (const auto& note : chart.notes) if (note.lane == lane && std::abs(note.timeSeconds - time) < 0.001 && note.longNote() == longNote) return &note;
+    return nullptr;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const auto root = std::filesystem::temp_directory_path() / (L"BmsPlayerCppParserTests_" + std::to_wstring(GetCurrentProcessId()));
+        std::filesystem::create_directories(root);
+        writeWave(root / L"click.wav");
+        const auto timingPath = root / L"시간표.bme";
+        writeChart(timingPath,
+            L"#PLAYER 1\n#TITLE 타임라인 확인\n#ARTIST 테스트\n#PLAYLEVEL 3\n#BPM 120\n#BPM01 60\n#STOP01 48\n#WAV01 click.wav\n#LNOBJ ZZ\n#LNTYPE 1\n"
+            L"#00001:0100\n#00011:01ZZ\n#00016:0001\n#00018:0001\n#00019:0001\n#00102:0.5\n#00108:01\n#00109:01\n#00111:0101\n#00211:0100\n#00251:01010000\n");
+        auto result = bms::BmsParser().parse(timingPath);
+        require(result.chart.mode == bms::ChartMode::SevenKey, "BME 7+1 모드 판별 실패");
+        require(result.chart.playable, "정상 7+1 채보가 실행 가능 상태가 아님");
+        require(result.chart.title == L"타임라인 확인", "UTF-8 메타데이터 읽기 실패");
+        require(result.chart.bgm.size() == 1 && std::abs(result.chart.bgm.front().timeSeconds) < 0.001, "BGM 이벤트 시간 실패");
+        require(findNote(result.chart, 1, 0, true) && std::abs(findNote(result.chart, 1, 0, true)->lengthSeconds - 1.0) < 0.001, "LNOBJ 롱노트 변환 실패");
+        require(findNote(result.chart, 0, 1), "스크래치 채널 매핑 실패");
+        require(findNote(result.chart, 6, 1) && findNote(result.chart, 7, 1), "7키 확장 채널 매핑 실패");
+        require(findNote(result.chart, 1, 3) && findNote(result.chart, 1, 4), "BPM 변경·마디 길이·STOP 타임라인 실패");
+        const auto* ln = findNote(result.chart, 1, 5, true);
+        require(ln && std::abs(ln->lengthSeconds - 1.0) < 0.001, "LNTYPE 1 롱노트 변환 실패");
+        require(!result.chart.tempos.empty() && std::abs(result.chart.tempos.back().bpm - 60) < 0.001, "BPM 이벤트 저장 실패");
+
+        const auto fivePath = root / L"classic.bms";
+        writeChart(fivePath, L"#PLAYER 1\n#TITLE Five Key\n#BPM 120\n#WAV01 click.wav\n#00011:01\n#00015:01\n");
+        auto five = bms::BmsParser().parse(fivePath);
+        require(five.chart.mode == bms::ChartMode::FiveKey && !five.chart.playable, "5키 차단 실패");
+
+        const auto tenPath = root / L"ten.bms";
+        writeChart(tenPath, L"#PLAYER 1\n#TITLE Ten\n#BPM 120\n#WAV01 click.wav\n#00011:01\n#00021:01\n");
+        auto ten = bms::BmsParser().parse(tenPath);
+        require(ten.chart.mode == bms::ChartMode::TenKey && !ten.chart.playable, "10키 차단 실패");
+
+        const auto modernSevenPath = root / L"modern-seven.bms";
+        writeChart(modernSevenPath, L"#PLAYER 1\n#TITLE Modern Seven\n#BPM 120\n#WAV01 click.wav\n#00018:01\n");
+        auto modernSeven = bms::BmsParser().parse(modernSevenPath);
+        require(modernSeven.chart.mode == bms::ChartMode::SevenKey && modernSeven.chart.playable, "7키 확장 채널 모드 판별 실패");
+
+        const auto doublePath = root / L"double.bme";
+        writeChart(doublePath, L"#PLAYER 1\n#TITLE Double\n#BPM 120\n#WAV01 click.wav\n#00011:01\n#00021:01\n#00028:01\n");
+        auto dual = bms::BmsParser().parse(doublePath);
+        require(dual.chart.mode == bms::ChartMode::FourteenKey && !dual.chart.playable, "DP 모드 차단 실패");
+
+        const auto popnPath = root / L"popn.pms";
+        writeChart(popnPath, L"#PLAYER 1\n#TITLE Popn\n#BPM 120\n#WAV01 click.wav\n#00011:01\n");
+        auto popn = bms::BmsParser().parse(popnPath);
+        require(popn.chart.mode == bms::ChartMode::PopnNine && !popn.chart.playable, "PMS 차단 실패");
+
+        const auto randomPath = root / L"branch.bme";
+        writeChart(randomPath, L"#PLAYER 1\n#TITLE Branch\n#BPM 120\n#WAV01 click.wav\n#RANDOM 2\n#IF 2\n#00011:01\n#ELSE\n#00018:01\n#ENDIF\n");
+        auto branch = bms::BmsParser().parse(randomPath);
+        require(branch.chart.playable && branch.chart.notes.size() == 1 && branch.chart.notes[0].lane == 6, "조건 분기 평가 실패");
+
+        const auto sjisPath = root / L"shift-jis.bme";
+        writeEncoded(sjisPath, L"#PLAYER 1\n#TITLE 日本語タイトル\n#BPM 120\n#WAV01 click.wav\n#00019:01\n", 932);
+        auto sjis = bms::BmsParser().parse(sjisPath);
+        require(sjis.chart.playable && sjis.chart.title == L"日本語タイトル", "Shift-JIS 채보 읽기 실패");
+
+        const auto unknownPath = root / L"unknown.bms";
+        writeChart(unknownPath, L"#PLAYER 1\n#TITLE Unknown\n#BPM 120\n");
+        auto unknown = bms::BmsParser().parse(unknownPath);
+        require(unknown.chart.mode == bms::ChartMode::Unknown && !unknown.chart.playable, "모호한 모드 보수적 차단 실패");
+
+        const auto lnTypePath = root / L"other-ln.bme";
+        writeChart(lnTypePath, L"#PLAYER 1\n#TITLE Other LN\n#BPM 120\n#WAV01 click.wav\n#LNTYPE 2\n#00051:0101\n");
+        auto otherLn = bms::BmsParser().parse(lnTypePath);
+        require(!otherLn.chart.playable, "미지원 롱노트 형식 차단 실패");
+
+        const auto missingPath = root / L"missing.bme";
+        writeChart(missingPath, L"#PLAYER 1\n#TITLE Missing\n#BPM 120\n#WAV01 absent.wav\n#00011:01\n");
+        auto missing = bms::BmsParser().parse(missingPath);
+        require(!missing.chart.playable, "누락된 음원 차단 실패");
+
+        const auto extensionFallbackRoot = root / L"extension-fallback";
+        std::filesystem::create_directories(extensionFallbackRoot);
+        { std::ofstream ogg(extensionFallbackRoot / L"click.ogg", std::ios::binary); ogg.write("OggS", 4); }
+        const auto extensionFallbackPath = extensionFallbackRoot / L"ogg-backed.bms";
+        writeChart(extensionFallbackPath, L"#PLAYER 1\n#TITLE OGG fallback\n#BPM 120\n#WAV01 click.wav\n#00019:01\n");
+        auto extensionFallback = bms::BmsParser().parse(extensionFallbackPath);
+        require(extensionFallback.chart.playable && extensionFallback.chart.samples.contains(L"01"), "같은 이름의 OGG 음원 대체 탐색 실패");
+        require(extensionFallback.chart.samples.at(L"01").filename() == L"click.ogg", "BMS의 WAV 확장자 참조를 실제 OGG 파일로 연결하지 못함");
+        writeWave(extensionFallbackRoot / L"click.wav");
+        auto exactExtension = bms::BmsParser().parse(extensionFallbackPath);
+        require(exactExtension.chart.samples.at(L"01").filename() == L"click.wav", "정확히 선언된 음원 파일보다 확장자 대체를 우선함");
+
+        const auto malformedPath = root / L"malformed.bme";
+        writeChart(malformedPath, L"#PLAYER 1\n#TITLE Malformed\n#BPM 120\n#WAV01 click.wav\n#00011:01Z\n");
+        auto malformed = bms::BmsParser().parse(malformedPath);
+        require(!malformed.chart.playable, "잘못된 오브젝트 데이터 차단 실패");
+
+        // Omitted definitions represent silent objects; sibling definitions are
+        // only an experimental fallback, and a local definition must win.
+        const auto sharingRoot = root / L"sharing";
+        std::filesystem::create_directories(sharingRoot);
+        writeWave(sharingRoot / L"click.wav");
+        writeChart(sharingRoot / L"silent.bme", L"#PLAYER 1\n#BPM 120\n#LNOBJ ZZ\n#00011:01ZZ\n#00001:01\n");
+        auto silent = bms::BmsParser().parse(sharingRoot / L"silent.bme");
+        require(silent.chart.playable && silent.chart.notes.size() == 1 && silent.chart.notes[0].longNote(), "무음 롱노트가 삭제되거나 차단됨");
+        require(silent.chart.samples.empty() && silent.chart.silentSampleIds == std::vector<std::wstring>{L"01"} && !silent.chart.sharedSampleDefinitions, "무음 샘플 상태 실패");
+        writeChart(sharingRoot / L"donor.bme", L"#PLAYER 1\n#BPM 120\n#WAV01 click.wav\n#00011:01\n");
+        auto shared = bms::BmsParser().parse(sharingRoot / L"silent.bme");
+        require(shared.chart.playable && shared.chart.sharedSampleDefinitions && shared.chart.samples.contains(L"01") && shared.chart.silentSampleIds.empty(), "실험적 샘플 정의 공유 실패");
+        writeChart(sharingRoot / L"local.bme", L"#PLAYER 1\n#BPM 120\n#WAV01 absent.wav\n#00011:01\n");
+        auto local = bms::BmsParser().parse(sharingRoot / L"local.bme");
+        require(!local.chart.playable && !local.chart.sharedSampleDefinitions, "로컬 정의보다 공유 정의를 우선함");
+
+        if (argc > 1) {
+            const auto samples = std::filesystem::path(argv[1]);
+            auto demo = bms::BmsParser().parse(samples / L"TimingAndKeys.bme");
+            require(demo.chart.playable, "동봉 7+1키 샘플 채보가 실행 불가 상태임");
+            for (const auto& filename : { L"Unsupported-5key.bms", L"Unsupported-Double.bme", L"Unsupported-Popn.pms" }) {
+                auto unsupported = bms::BmsParser().parse(samples / filename);
+                require(!unsupported.chart.playable, "동봉 비대상 모드 샘플이 실행 가능 상태임");
+            }
+        }
+
+        if (argc > 2) {
+            const auto externalFolder = std::filesystem::path(argv[2]);
+            for (const auto* filename : { L"__Cat's_rule_Easy3.bms", L"__Cat's_rule_Hyper9.bms", L"__Cat's_rule_Insane12.bms", L"__Cat's_rule_Normal7.bms" }) {
+                const auto chart = bms::BmsParser().parse(externalFolder / filename);
+                require(chart.chart.playable && chart.chart.mode == bms::ChartMode::SevenKey,
+                    std::string("Cat's_rule 7+1 채보를 실행할 수 없음: ") + std::filesystem::path(filename).string());
+                require(!chart.chart.samples.empty(), "Cat's_rule 샘플 경로가 비어 있음");
+                for (const auto& [id, audioPath] : chart.chart.samples)
+                    require(std::filesystem::exists(audioPath), "Cat's_rule 샘플 파일을 찾지 못함");
+            }
+        }
+
+        std::filesystem::remove_all(root);
+        std::wcout << L"BmsCoreTests: all checks passed.\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << "BmsCoreTests failed: " << e.what() << "\n";
+        return 1;
+    }
+}
