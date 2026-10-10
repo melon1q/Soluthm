@@ -58,6 +58,10 @@ add_executable(BmsGrooveGaugeTests tests/GrooveGaugeTests.cpp)
 target_include_directories(BmsGrooveGaugeTests PRIVATE src)
 add_test(NAME BmsGrooveGaugeTests COMMAND BmsGrooveGaugeTests)
 
+add_executable(BmsResultScoreTests tests/ResultScoreTests.cpp)
+target_include_directories(BmsResultScoreTests PRIVATE src)
+add_test(NAME BmsResultScoreTests COMMAND BmsResultScoreTests)
+
 add_executable(BmsKeyBeamTests tests/KeyBeamTests.cpp)
 target_include_directories(BmsKeyBeamTests PRIVATE src)
 add_test(NAME BmsKeyBeamTests COMMAND BmsKeyBeamTests ${CMAKE_SOURCE_DIR}/Validation/key-beam-preview.bmp)

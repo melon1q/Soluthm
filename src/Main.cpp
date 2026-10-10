@@ -9,6 +9,7 @@
 #include "AsyncVideoBga.h"
 #include "PlayFeedback.h"
 #include "GrooveGauge.h"
+#include "ResultScore.h"
 #include "KeyBeams.h"
 #include "KeyDeck.h"
 #include "CompositionPresenter.h"
@@ -134,6 +135,7 @@ std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{};
 HFONT gComboFont{}, gJudgementFont{};
+HFONT gResultRankFont{}, gResultScoreFont{};
 HBRUSH gControlBrush{};
 HDC gBackBufferDc{};
 HBITMAP gBackBufferBitmap{};
@@ -164,6 +166,8 @@ std::filesystem::path gCurrentFolder;
 std::filesystem::path gSettingsFile;
 AudioEngine gAudio;
 bool gPlaying = false;
+bool gShowingResult = false;
+ResultScore gResultScore;
 bool gCapturingBindings = false;
 bool gCaptureAwaitRelease = false;
 bool gTimerResolutionRequested = false;
@@ -395,6 +399,7 @@ void setJudgement(const std::wstring& text, COLORREF color) {
 
 void showTimingJudgement(TimingJudgement judgement) {
     gGrooveGauge.apply(judgement);
+    gResultScore.apply(judgement);
     switch (judgement) {
     case TimingJudgement::PGreat: setJudgement(L"GREAT!!", RGB(255, 214, 20)); break;
     case TimingJudgement::Great: setJudgement(L"GREAT", RGB(74, 222, 128)); break;
@@ -662,6 +667,7 @@ void showBrowseView() {
     gKeyBeams.reset();
     gScratchDisc.reset();
     gPlaying = false;
+    gShowingResult = false;
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
     gAudio.stop();
@@ -722,6 +728,9 @@ void finishSelectedChart() {
     gActiveChartIndex = index;
     gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
+    int scoringEvents = static_cast<int>(gCharts[static_cast<size_t>(index)].notes.size());
+    for (const auto& note : gCharts[static_cast<size_t>(index)].notes) if (note.longNote()) ++scoringEvents;
+    gResultScore.reset(scoringEvents);
     gFeedback.reset();
     gGrooveGauge.reset();
     gKeyBeams.reset();
@@ -765,6 +774,16 @@ void finishSelectedChart() {
     SetFocus(gWindow);
     gPlaying = true;
     gFramePacer.reset(gTargetFps);
+    InvalidateRect(gWindow, nullptr, TRUE);
+}
+
+void finishPlayback() {
+    gPlaying = false;
+    gShowingResult = true;
+    gAudio.stop();
+    gPressed.fill(false);
+    gHolds.fill(LongNoteHold{});
+    SetFocus(gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
 }
 
@@ -819,7 +838,7 @@ void updatePlaybackFrame() {
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
     const int index = gActiveChartIndex;
     if (index < 0 || index >= static_cast<int>(gCharts.size()) || gPlayhead >= gAudio.durationSeconds() + 0.25) {
-        showBrowseView();
+        finishPlayback();
         return;
     }
     const auto& notes = gCharts[static_cast<size_t>(index)].notes;
@@ -1016,6 +1035,17 @@ void drawBrowseScreen(HDC dc) {
     fillRect(dc, client, RGB(16, 20, 28));
     drawText(dc, L"BMS PLAYER", 26, 18, RGB(125, 211, 252), gFont);
     drawText(dc, L"7+1 KEY  /  Space: 설정", 190, 22, RGB(126, 145, 169), gSmallFont);
+}
+
+void drawResultScreen(HDC dc) {
+    RECT client{}; GetClientRect(gWindow, &client);
+    fillRect(dc, client, RGB(10, 14, 21));
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    RECT rankRect{ 0, height / 2 - 150, width, height / 2 - 20 };
+    RECT scoreRect{ 0, height / 2 + 15, width, height / 2 + 90 };
+    drawShadowedCenteredText(dc, std::wstring(gResultScore.rank()), rankRect, gResultRankFont ? gResultRankFont : gFont, RGB(255, 214, 20));
+    drawShadowedCenteredText(dc, std::to_wstring(gResultScore.value()), scoreRect, gResultScoreFont ? gResultScoreFont : gFont, RGB(245, 248, 252));
 }
 
 void drawGameScreen(HDC dc) {
@@ -1748,6 +1778,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gHudBoldFont = CreateFontW(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gComboFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gResultRankFont = CreateFontW(-112, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gResultScoreFont = CreateFontW(-52, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 샘플곡 폴더를 여세요.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
         gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
         ListView_SetExtendedListViewStyle(gList, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
@@ -1856,6 +1888,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) { pressLane(lane); return 0; }
+        } else if (gShowingResult) {
+            if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
+            return 0;
         } else if (wParam == VK_SPACE) { openSettings(); return 0; }
         else if (wParam == VK_RETURN) { beginSelectedChart(); return 0; }
         break;
@@ -1886,7 +1921,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_KILLFOCUS:
         if (gCapturingBindings && !gSettingsWindow) cancelKeyBindingCapture();
-        if (gPlaying) showBrowseView();
+        if (gPlaying || gShowingResult) showBrowseView();
         break;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
@@ -1897,7 +1932,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         const int height = client.bottom - client.top;
         ensureBackBuffer(dc, width, height);
         if (gBackBufferDc && gBackBufferBitmap) {
-            if (gPlaying) drawGameScreen(gBackBufferDc); else drawBrowseScreen(gBackBufferDc);
+            if (gPlaying) drawGameScreen(gBackBufferDc); else if (gShowingResult) drawResultScreen(gBackBufferDc); else drawBrowseScreen(gBackBufferDc);
             GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
             { BMS_PERF_SCOPE(presentMs);
                 if (!(gPlaying && gCompositionEnabled && gCompositionPresenter.present(window, gBackBufferPixels, width, height))) {
@@ -1906,7 +1941,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 }
             }
         } else {
-            if (gPlaying) drawGameScreen(dc); else drawBrowseScreen(dc);
+            if (gPlaying) drawGameScreen(dc); else if (gShowingResult) drawResultScreen(dc); else drawBrowseScreen(dc);
         }
         EndPaint(window, &ps); return 0;
     }
@@ -1927,6 +1962,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gHudBoldFont) DeleteObject(gHudBoldFont);
         if (gComboFont) DeleteObject(gComboFont);
         if (gJudgementFont) DeleteObject(gJudgementFont);
+        if (gResultRankFont) DeleteObject(gResultRankFont);
+        if (gResultScoreFont) DeleteObject(gResultScoreFont);
         if (gControlBrush) DeleteObject(gControlBrush);
         if (gBackBufferDc && gBackBufferOriginalBitmap) SelectObject(gBackBufferDc, gBackBufferOriginalBitmap);
         if (gBackBufferBitmap) DeleteObject(gBackBufferBitmap);
@@ -2001,18 +2038,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 }
             }
             // This shortcut also works while the list or any browse button owns focus.
-            if (!gPlaying && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_SPACE) {
+            if (gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN &&
+                (message.wParam == VK_RETURN || message.wParam == VK_ESCAPE)) {
+                showBrowseView();
+                continue;
+            }
+            if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_SPACE) {
                 if ((message.lParam & (1LL << 30)) == 0) openSettings();
                 continue;
             }
-            if (!gPlaying && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_SPACE) continue;
-            if (!gPlaying && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
+            if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_SPACE) continue;
+            if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
                 if (!gLoading && (message.lParam & (1LL << 30)) == 0 &&
                     MessageBoxW(gWindow, L"BMS Player를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
                     DestroyWindow(gWindow);
                 continue;
             }
-            if (!gPlaying && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_ESCAPE) continue;
+            if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_ESCAPE) continue;
             if (gSettingsWindow && !gCapturingBindings && IsDialogMessageW(gSettingsWindow, &message)) continue;
             TranslateMessage(&message);
             DispatchMessageW(&message);
