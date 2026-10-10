@@ -19,6 +19,9 @@ public:
     }
 
     bool loaded() const { return !pixels_.empty(); }
+    int width() const { return width_; }
+    int height() const { return height_; }
+    const uint32_t* pixels() const { return pixels_.data(); }
 
     void draw(uint32_t* target, int targetWidth, int targetHeight, int centerX, int centerY, double angle, int destinationSize = 0) const {
         if (!loaded() || !target || targetWidth <= 0 || targetHeight <= 0) return;

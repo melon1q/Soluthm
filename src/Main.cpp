@@ -129,6 +129,7 @@ KeyBeams gKeyBeams;
 ScratchDisc gScratchDisc;
 TurntableImage gTurntableImage;
 TurntableImage gHudSlotImage;
+TurntableImage gHitSplashSheet;
 int gTargetFps = 240;
 int gJudgeLineOffset{};
 int gLaneTransparency = 34;
@@ -886,6 +887,14 @@ void drawText(HDC dc, const std::wstring& text, int x, int y, COLORREF color, HF
 void drawShadowedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color) {
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ oldFont = font ? SelectObject(dc, font) : nullptr;
+    const COLORREF outlineColor = RGB(GetRValue(color) / 3, GetGValue(color) / 3, GetBValue(color) / 3);
+    constexpr std::array<POINT, 8> outlineOffsets{{ {-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1} }};
+    for (const POINT offset : outlineOffsets) {
+        RECT outline = rect;
+        OffsetRect(&outline, offset.x, offset.y);
+        SetTextColor(dc, outlineColor);
+        DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &outline, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
     RECT shadow = rect;
     OffsetRect(&shadow, 3, 4);
     SetTextColor(dc, RGB(0, 0, 0));
@@ -2038,6 +2047,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             loadTurntableImageFile(assetPath, gTurntableImage);
             const auto hudSlotPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hud-icon-slot.png";
             loadRasterPngFile(hudSlotPath, gHudSlotImage);
+            const auto hitSplashPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hit-splash.png";
+            if (loadRasterPngFile(hitSplashPath, gHitSplashSheet))
+                gFeedback.setSpriteSheet(gHitSplashSheet.width(), gHitSplashSheet.height(), gHitSplashSheet.pixels());
         }
     }
     gTimerResolutionRequested = timeBeginPeriod(1) == TIMERR_NOERROR;

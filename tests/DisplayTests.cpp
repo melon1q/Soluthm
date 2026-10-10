@@ -5,7 +5,7 @@
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 int wmain(int argc, wchar_t** argv) {
-    if (argc < 2 || argc > 4) return 2;
+    if (argc < 2 || argc > 5) return 2;
     Gdiplus::GdiplusStartupInput input;
     if (Gdiplus::GdiplusStartup(&gGdiPlusToken, &input, nullptr) != Gdiplus::Ok) return 1;
     HDC dc = CreateCompatibleDC(nullptr);
@@ -107,7 +107,7 @@ int wmain(int argc, wchar_t** argv) {
         KeyDeck::draw(deck.data(), 580, 120, 0, 68, 0, pressed, 0, 104);
         KeyDeck::draw(rotated.data(), 580, 120, 0, 68, 0, pressed, 1.5, 104);
         require(deck != rotated, "disc rotation has no visible marker");
-        if ((argc == 3 || argc == 4) && std::filesystem::path(argv[2]).extension() == L".png") {
+        if (argc >= 3 && std::filesystem::path(argv[2]).extension() == L".png") {
             TurntableImage turntable;
             require(loadTurntableImageFile(argv[2], turntable), "turntable asset must decode as a 64x64 PNG");
             std::array<uint32_t, 64 * 64> centerMarker{};
@@ -131,12 +131,24 @@ int wmain(int argc, wchar_t** argv) {
             previewOutput.write(reinterpret_cast<const char*>(&previewInfo), sizeof(previewInfo));
             previewOutput.write(reinterpret_cast<const char*>(imageDeck.data()), static_cast<std::streamsize>(imageDeck.size() * 4));
         }
-        if (argc == 4) {
+        if (argc >= 4) {
             TurntableImage iconBackground;
             require(loadRasterPngFile(argv[3], iconBackground), "HUD icon background PNG must decode");
             std::vector<uint32_t> iconCanvas(80 * 80, 0xff101010u);
             iconBackground.draw(iconCanvas.data(), 80, 80, 40, 40, 0.0, 52);
             require(iconCanvas[40 * 80 + 40] != 0xff101010u, "HUD icon background did not render");
+        }
+        if (argc == 5) {
+            TurntableImage splashSheet;
+            require(loadRasterPngFile(argv[4], splashSheet) && splashSheet.width() == 600 && splashSheet.height() == 100,
+                "cropped transparent six-frame splash asset must decode");
+            PlayFeedback animated;
+            require(animated.setSpriteSheet(splashSheet.width(), splashSheet.height(), splashSheet.pixels()), "splash sheet frame extraction");
+            animated.hit(3, 0.0);
+            std::vector<uint32_t> first(900 * 500, 0xff101010u), last(first);
+            animated.draw(first.data(), 900, 500, 100, 68, 250, 0.01, 104);
+            animated.draw(last.data(), 900, 500, 100, 68, 250, 0.16, 104);
+            require(first != last, "decoded video splash does not animate");
         }
         auto released = deck;
         pressed[3] = false;

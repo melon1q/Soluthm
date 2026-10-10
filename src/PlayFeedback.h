@@ -5,13 +5,14 @@
 #include <cmath>
 #include <cstdint>
 
-// One small procedural sprite, reused by all hits. No per-frame GDI objects,
+// One preloaded six-frame sprite, reused by all hits. No per-frame GDI objects,
 // image decoding or unbounded particle allocations.
 class PlayFeedback {
     static constexpr int spriteWidth = 128, spriteHeight = 128;
+    static constexpr int spriteFrameCount = 6;
     struct Splash { int lane{}; double born = -1; };
     std::array<Splash, 64> splashes_{};
-    std::array<uint32_t, spriteWidth * spriteHeight> sprite_{};
+    std::array<std::array<uint32_t, spriteWidth * spriteHeight>, spriteFrameCount> sprites_{};
     size_t next_{};
     unsigned combo_{};
 public:
@@ -26,8 +27,24 @@ public:
             const unsigned g = static_cast<unsigned>(226 - 94 * gradient);
             const unsigned b = 255;
             const unsigned alpha = static_cast<unsigned>(coverage * 225);
-            sprite_[static_cast<size_t>(y) * spriteWidth + x] = (alpha << 24) | (r << 16) | (g << 8) | b;
+            const uint32_t color = (alpha << 24) | (r << 16) | (g << 8) | b;
+            for (auto& sprite : sprites_) sprite[static_cast<size_t>(y) * spriteWidth + x] = color;
         }
+    }
+    bool setSpriteSheet(int width, int height, const uint32_t* pixels) {
+        if (!pixels || width <= 0 || height <= 0 || width % spriteFrameCount != 0) return false;
+        const int frameWidth = width / spriteFrameCount;
+        for (int frame = 0; frame < spriteFrameCount; ++frame) {
+            for (int y = 0; y < spriteHeight; ++y) {
+                const int sourceY = y * height / spriteHeight;
+                for (int x = 0; x < spriteWidth; ++x) {
+                    const int sourceX = frame * frameWidth + x * frameWidth / spriteWidth;
+                    sprites_[static_cast<size_t>(frame)][static_cast<size_t>(y) * spriteWidth + x] =
+                        pixels[static_cast<size_t>(sourceY) * width + sourceX];
+                }
+            }
+        }
+        return true;
     }
     static double scale(double age) {
         if (age < 0 || age >= 0.28) return 0;
@@ -63,11 +80,14 @@ public:
             const int left = layout.left(splash.lane) + (layout.width(splash.lane) - 2) / 2 - targetWidth / 2;
             const int top = judgeY + 1 - targetHeight / 2;
             const unsigned fade = static_cast<unsigned>(255 * opacity(age));
+            const size_t frameIndex = std::min<size_t>(spriteFrameCount - 1,
+                static_cast<size_t>(age / 0.18 * spriteFrameCount));
+            const auto& sprite = sprites_[frameIndex];
             for (int y = std::max(0, top); y < std::min(height, top + targetHeight); ++y) {
                 const int sy = (y - top) * spriteHeight / targetHeight;
                 auto* output = pixels + static_cast<size_t>(y) * width;
                 for (int x = std::max(0, left); x < std::min(width, left + targetWidth); ++x) {
-                    const uint32_t color = sprite_[static_cast<size_t>(sy) * spriteWidth + (x - left) * spriteWidth / targetWidth];
+                    const uint32_t color = sprite[static_cast<size_t>(sy) * spriteWidth + (x - left) * spriteWidth / targetWidth];
                     const unsigned alpha = ((color >> 24) * fade + 127) / 255;
                     if (!alpha) continue;
                     const uint32_t before = output[x];

@@ -15,12 +15,22 @@ int wmain(int argc, wchar_t** argv) {
         require(PlayFeedback::scale(0.23) == 1 && PlayFeedback::scale(0.27) == 1, "circle shrinks while fading");
         require(std::abs(PlayFeedback::opacity(0.23) - 0.5) < 0.00001, "fast fade midpoint");
         require(PlayFeedback::scale(0.28) == 0 && PlayFeedback::opacity(0.28) == 0 && PlayFeedback::scale(-1) == 0, "lifetime");
+        constexpr int width = 640, height = 180;
+        constexpr uint32_t background = 0xff121a26u;
         PlayFeedback feedback;
         feedback.hit(0, 10); feedback.hit(7, 10);
         require(feedback.combo() == 2, "simultaneous combo");
+        const std::array<uint32_t, 6> spriteFrames{
+            0xffff0000u, 0xffff8000u, 0xffffff00u, 0xff00ff00u, 0xff0080ffu, 0xff0000ffu
+        };
+        PlayFeedback animated;
+        require(animated.setSpriteSheet(6, 1, spriteFrames.data()), "six-frame splash sprite sheet setup");
+        animated.hit(3, 0.0);
+        std::vector<uint32_t> firstFrame(640 * 180, background), lastFrame(firstFrame);
+        animated.draw(firstFrame.data(), 640, 180, 16, 76, 90, 0.01);
+        animated.draw(lastFrame.data(), 640, 180, 16, 76, 90, 0.16);
+        require(firstFrame != lastFrame, "video splash frames do not animate");
         feedback.miss(); require(feedback.combo() == 0, "miss reset");
-        constexpr int width = 640, height = 180;
-        constexpr uint32_t background = 0xff121a26u;
         std::vector<uint32_t> canvas(width * height, background);
         feedback.draw(canvas.data(), width, height, 16, 76, 90, 10.12);
         size_t changed = 0;
