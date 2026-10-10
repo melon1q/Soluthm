@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "BmsParser.h"
+#include "ChartOrdering.h"
 #include "FramePacer.h"
 #include "LongNoteHold.h"
 #include "Judgement.h"
@@ -134,7 +135,7 @@ PlayFeedback gFeedback;
 GrooveGauge gGrooveGauge;
 std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
-HFONT gFont{}, gSmallFont{}, gHudBoldFont{};
+HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{};
 HFONT gComboFont{}, gJudgementFont{};
 HFONT gResultRankFont{}, gResultScoreFont{};
 HBRUSH gControlBrush{};
@@ -618,7 +619,11 @@ void scanFolder(const std::filesystem::path& folder) {
             charts.push_back(std::move(broken));
         }
     }
-    std::stable_sort(charts.begin(), charts.end(), [](const bms::Chart& a, const bms::Chart& b) {
+    std::stable_sort(charts.begin(), charts.end(), [&](const bms::Chart& a, const bms::Chart& b) {
+        const int levelOrder = bms::comparePlayLevelAscending(a, b);
+        if (levelOrder != 0) return levelOrder < 0;
+
+        // Keep equal-level and unranked charts deterministic without inventing levels.
         const int groupA = songNameGroup(a.title), groupB = songNameGroup(b.title);
         if (groupA != groupB) return groupA < groupB;
         const int titleOrder = compareTitleText(a.title, b.title, groupA);
@@ -1787,6 +1792,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gControlBrush = CreateSolidBrush(RGB(16, 20, 28));
         gFont = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gSmallFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gListFont = CreateFontW(-20, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gHudBoldFont = CreateFontW(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gComboFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -1795,7 +1801,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 샘플곡 폴더를 여세요.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
         gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
         ListView_SetExtendedListViewStyle(gList, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
-        const std::array<std::pair<const wchar_t*, int>, 6> columns{ {{L"곡명 / 채보", 320}, {L"아티스트", 190}, {L"레벨", 65}, {L"BPM", 80}, {L"키 모드", 100}, {L"상태", 320}} };
+        const std::array<std::pair<const wchar_t*, int>, 6> columns{ {{L"곡명 / 채보", 380}, {L"아티스트", 210}, {L"레벨", 72}, {L"BPM", 88}, {L"키 모드", 112}, {L"상태", 360}} };
         for (int i = 0; i < static_cast<int>(columns.size()); ++i) {
             LVCOLUMNW column{}; column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
             column.pszText = const_cast<LPWSTR>(columns[static_cast<size_t>(i)].first);
@@ -1809,7 +1815,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gPlay = CreateWindowW(L"BUTTON", L"선택 곡 플레이", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PLAY)), nullptr, nullptr);
         gRescan = CreateWindowW(L"BUTTON", L"다시 검색", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESCAN)), nullptr, nullptr);
         gSettingsButton = CreateWindowW(L"BUTTON", L"설정 (Space)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SETTINGS)), nullptr, nullptr);
-        for (HWND control : { gFolder, gList, gInfo, gStatus, gOpen, gSamples, gPlay, gRescan, gSettingsButton }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
+        for (HWND control : { gFolder, gInfo, gStatus, gOpen, gSamples, gPlay, gRescan, gSettingsButton }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
+        SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
         SendMessageW(gPlay, WM_SETFONT, reinterpret_cast<WPARAM>(gFont), TRUE);
         layoutControls();
         EnableWindow(gPlay, FALSE);
@@ -1971,6 +1978,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         restoreFullscreenDisplay();
         if (gFont) DeleteObject(gFont);
         if (gSmallFont) DeleteObject(gSmallFont);
+        if (gListFont) DeleteObject(gListFont);
         if (gHudBoldFont) DeleteObject(gHudBoldFont);
         if (gComboFont) DeleteObject(gComboFont);
         if (gJudgementFont) DeleteObject(gJudgementFont);

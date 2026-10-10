@@ -206,8 +206,8 @@ int wmain(int argc, wchar_t** argv) {
         SendMessageW(app.main, WM_COMMAND, 1002, 0); // Sample library.
         HWND list = GetDlgItem(app.main, 1005);
         require(waitUntil([&] { return SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) >= 3; }), "background scan did not finish");
-        postKey(list, VK_HOME); postKey(list, VK_DOWN); postKey(list, VK_DOWN);
-        require(waitUntil([&] { return SendMessageW(list, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 2; }), "sample chart selection");
+        postKey(list, VK_HOME);
+        require(waitUntil([&] { return SendMessageW(list, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "sample chart selection");
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
         require(waitUntil([&] {
             DWORD_PTR response{};

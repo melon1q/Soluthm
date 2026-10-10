@@ -1,4 +1,5 @@
 #include "BmsParser.h"
+#include "ChartOrdering.h"
 
 #include <cmath>
 #include <filesystem>
@@ -52,6 +53,15 @@ const bms::Note* findNote(const bms::Chart& chart, int lane, double time, bool l
 
 int main(int argc, char** argv) {
     try {
+        bms::Chart level1, level3, level3Decimal, level10, levelMissing, levelInvalid;
+        level1.playLevel = L"1"; level3.playLevel = L"3"; level3Decimal.playLevel = L"3.5";
+        level10.playLevel = L"10"; levelInvalid.playLevel = L"3custom";
+        require(bms::comparePlayLevelAscending(level1, level3) < 0 &&
+            bms::comparePlayLevelAscending(level3, level3Decimal) < 0 &&
+            bms::comparePlayLevelAscending(level3Decimal, level10) < 0 &&
+            bms::comparePlayLevelAscending(level10, levelMissing) < 0 &&
+            bms::comparePlayLevelAscending(levelMissing, levelInvalid) == 0,
+            "numeric #PLAYLEVEL ascending order / unranked fallback failed");
         const auto root = std::filesystem::temp_directory_path() / (L"BmsPlayerCppParserTests_" + std::to_wstring(GetCurrentProcessId()));
         std::filesystem::create_directories(root);
         writeWave(root / L"click.wav");
