@@ -17,6 +17,10 @@ add_executable(BmsPlayer WIN32
     src/AudioEngine.cpp
 )
 target_link_libraries(BmsPlayer PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
+set_property(TARGET BmsPlayer APPEND PROPERTY LINK_DEPENDS
+    ${CMAKE_SOURCE_DIR}/Fonts/neodgm.ttf
+    ${CMAKE_SOURCE_DIR}/Fonts/COPYRIGHT.txt
+    ${CMAKE_SOURCE_DIR}/Fonts/OFL.txt)
 
 add_executable(BmsPlayerProfile EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp)
 target_compile_definitions(BmsPlayerProfile PRIVATE BMS_PERF_DIAGNOSTICS)
@@ -77,4 +81,6 @@ add_test(NAME BmsUiTests COMMAND BmsUiTests $<TARGET_FILE:BmsPlayer> ${CMAKE_SOU
 
 add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${CMAKE_SOURCE_DIR}/Samples $<TARGET_FILE_DIR:BmsPlayer>/Samples)
+        ${CMAKE_SOURCE_DIR}/Samples $<TARGET_FILE_DIR:BmsPlayer>/Samples
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_SOURCE_DIR}/Fonts $<TARGET_FILE_DIR:BmsPlayer>/Fonts)
