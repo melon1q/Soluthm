@@ -888,7 +888,11 @@ void drawShadowedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ oldFont = font ? SelectObject(dc, font) : nullptr;
     const COLORREF outlineColor = RGB(GetRValue(color) / 3, GetGValue(color) / 3, GetBValue(color) / 3);
-    constexpr std::array<POINT, 8> outlineOffsets{{ {-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1} }};
+    constexpr std::array<POINT, 24> outlineOffsets{{
+        {-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1},
+        {-4, 0}, {4, 0}, {0, -4}, {0, 4}, {-3, -3}, {3, -3}, {-3, 3}, {3, 3},
+        {-6, 0}, {6, 0}, {0, -6}, {0, 6}, {-5, -5}, {5, -5}, {-5, 5}, {5, 5}
+    }};
     for (const POINT offset : outlineOffsets) {
         RECT outline = rect;
         OffsetRect(&outline, offset.x, offset.y);

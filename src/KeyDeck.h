@@ -60,7 +60,7 @@ public:
                 }
                 const int px = x - layout.left(lane);
                 const int thisLaneWidth = layout.width(lane);
-                uint32_t color = py < 3 ? 0xff67717au : py > 82 ? 0xff171c22u : 0xff232a32u;
+                uint32_t color = py < 3 || py > 82 ? 0xff171c22u : 0xff000000u;
                 if (lane == 0) {
                     if (!turntable || !turntable->loaded()) {
                         const double dx = px - (layout.scratchWidth - 1) / 2.0, dy = py - 42.0;
@@ -77,32 +77,17 @@ public:
                     }
                 } else {
                     const bool keyPressed = pressed[static_cast<size_t>(lane)];
-                    const int ky = py - (keyPressed ? 2 : 0);
-                    const int center = thisLaneWidth / 2;
-                    if (px >= 3 && px < thisLaneWidth - 3 && py >= 4 && py < 82) {
-                        const int edgeLight = std::clamp(148 - std::abs(px - center) * 3, 72, 148);
-                        color = 0xff000000u | (edgeLight << 16) | (edgeLight << 8) | edgeLight;
-                        if (py == 4 || px == 3) color = 0xffc3c9d0u;
-                        if (px == thisLaneWidth - 4 || py == 81) color = 0xff171a20u;
-                    }
-                    if (px >= 6 && px < thisLaneWidth - 6 && ky >= 7 && ky < 69) {
-                        const bool white = lane % 2 != 0;
-                        const int shade = white ? 246 - (ky - 7) * 126 / 62 : 102 - (ky - 7) * 80 / 62;
-                        color = 0xff000000u | (shade << 16) | (shade << 8) | shade;
-                        const int leftEdge = 6, rightEdge = thisLaneWidth - 7;
-                        if (ky == 7 || px == leftEdge) color = white ? 0xfff7f8f9u : 0xffc5c9ceu;
-                        if (px == rightEdge || ky == 68) color = white ? 0xff686c73u : 0xff080a0d;
-                        if (ky >= 8 && ky <= 10 && px > leftEdge + 2 && px < rightEdge - 2)
-                            color = white ? 0xfff8f9fau : 0xffd2d5d9u;
-                    }
-                    if (px >= 7 && px < thisLaneWidth - 7 && py >= 70 && py < 79) {
-                        const int ledge = py < 72 ? 126 : py < 76 ? 68 : 36;
-                        color = 0xff000000u | (ledge << 16) | (ledge << 8) | ledge;
-                        if (py == 71) color = 0xffc4c9cfu;
-                        if (py == 77 && px > 12 && px < thisLaneWidth - 12) color = 0xff858d97u;
+                    const bool white = lane % 2 != 0;
+                    const int keyInset = white ? 4 : 7;
+                    if (px >= keyInset && px < thisLaneWidth - keyInset && py >= 7 && py < 70) {
+                        const uint32_t face = white
+                            ? (keyPressed ? 0xffc7c7c7u : 0xfff4f4f4u)
+                            : (keyPressed ? 0xff555555u : 0xff080808u);
+                        const bool edge = px == keyInset || px == thisLaneWidth - keyInset - 1 || py == 7 || py == 69;
+                        color = edge ? (white ? 0xffb0b0b0u : 0xff777777u) : face;
                     }
                 }
-                if (pressed[static_cast<size_t>(lane)] && py >= 5 && py < 82) {
+                if (lane == 0 && pressed[0] && py >= 5 && py < 82) {
                     color = 0xff000000u | (((color >> 16) & 255) / 2 << 16) |
                         (((color >> 8) & 255) / 2 << 8) | ((color & 255) / 2);
                 }
