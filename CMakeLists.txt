@@ -68,7 +68,7 @@ add_test(NAME BmsKeyBeamTests COMMAND BmsKeyBeamTests ${CMAKE_SOURCE_DIR}/Valida
 
 add_executable(BmsDisplayTests tests/DisplayTests.cpp src/AudioEngine.cpp)
 target_link_libraries(BmsDisplayTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
-add_test(NAME BmsDisplayTests COMMAND BmsDisplayTests ${CMAKE_SOURCE_DIR}/Validation ${CMAKE_SOURCE_DIR}/Assets/turntable.png)
+add_test(NAME BmsDisplayTests COMMAND BmsDisplayTests ${CMAKE_SOURCE_DIR}/Validation ${CMAKE_SOURCE_DIR}/Assets/turntable.png ${CMAKE_SOURCE_DIR}/Assets/hud-icon-slot.png)
 
 add_executable(BmsBgaTests tests/BgaTests.cpp)
 target_link_libraries(BmsBgaTests PRIVATE bms_core gdiplus ole32)
@@ -85,4 +85,6 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
 add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BmsPlayer>/Assets
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/Assets/turntable.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/turntable.png)
+        ${CMAKE_SOURCE_DIR}/Assets/turntable.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/turntable.png
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/Assets/hud-icon-slot.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/hud-icon-slot.png)

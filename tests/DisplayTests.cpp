@@ -5,7 +5,7 @@
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 int wmain(int argc, wchar_t** argv) {
-    if (argc < 2 || argc > 3) return 2;
+    if (argc < 2 || argc > 4) return 2;
     Gdiplus::GdiplusStartupInput input;
     if (Gdiplus::GdiplusStartup(&gGdiPlusToken, &input, nullptr) != Gdiplus::Ok) return 1;
     HDC dc = CreateCompatibleDC(nullptr);
@@ -23,7 +23,8 @@ int wmain(int argc, wchar_t** argv) {
         gBgaDarkness = 0; gLaneTransparency = 0; gBgaBackplateDirty = true;
         drawBgaBackplate(dc, chart, client, fieldX, laneWidth, 92, 360); GdiFlush();
         const auto* pixels = static_cast<const uint32_t*>(gBgaBackplatePixels);
-        for (int y : {0, 91, 360, 499}) for (int x = fieldX; x < fieldX + laneWidth * 8; ++x)
+        const LaneLayout backplateLayout{ fieldX, laneWidth, laneWidth };
+        for (int y : {0, 91, 360, 499}) for (int x = fieldX; x < fieldX + backplateLayout.totalWidth(); ++x)
             require(pixels[y * 900 + x] == 0xff000000u, "lane gaps, nonblack lanes or incomplete height");
         require(pixels[0] == 0xffffffffu, "BGA darkness zero is not off");
         gLaneTransparency = 100; gBgaDarkness = 100;
@@ -65,12 +66,13 @@ int wmain(int argc, wchar_t** argv) {
         gCharts.push_back(std::move(noteChart)); gActiveChartIndex = 0; gHit.assign(2, 0);
         gNoteSpeed = 1; gPlayhead = 0; gBgaActiveImages.fill(L""); gBgaBackplateDirty = true;
         drawGameScreen(gBackBufferDc); GdiFlush();
-        const LaneLayout gameLayout{ (gWindowWidth - 580) / 2, 68, 104 };
+        const LaneLayout gameLayout{ (gWindowWidth - 556) / 2, 68, 104 };
         const int originX = gameLayout.left(3) + 20;
-        require(gameLayout.width(0) == 104 && gameLayout.width(1) == 74 && gameLayout.width(2) == 60 &&
-            gameLayout.width(3) == 74 && gameLayout.width(4) == 60 && gameLayout.width(5) == 74 &&
-            gameLayout.width(6) == 60 && gameLayout.width(7) == 74 && gameLayout.totalWidth() == 580 &&
-            gameLayout.right(0) == gameLayout.left(1), "alternating wide/narrow key geometry");
+        require(gameLayout.width(0) == 104 && gameLayout.width(1) == 68 && gameLayout.width(2) == 60 &&
+            gameLayout.width(3) == 68 && gameLayout.width(4) == 60 && gameLayout.width(5) == 68 &&
+            gameLayout.width(6) == 60 && gameLayout.width(7) == 68 && gameLayout.totalWidth() == 556 &&
+            gameLayout.right(0) == gameLayout.left(1) && gameLayout.width(1) < 74,
+            "narrow white-key geometry and lane alignment");
         const COLORREF noteColor = gPalette[gLaneColors[3]].color;
         const uint32_t expectedColor = 0xff000000u | (GetRValue(noteColor) << 16) | (GetGValue(noteColor) << 8) | GetBValue(noteColor);
         require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu), "note not visible at screen top");
@@ -105,7 +107,7 @@ int wmain(int argc, wchar_t** argv) {
         KeyDeck::draw(deck.data(), 580, 120, 0, 68, 0, pressed, 0, 104);
         KeyDeck::draw(rotated.data(), 580, 120, 0, 68, 0, pressed, 1.5, 104);
         require(deck != rotated, "disc rotation has no visible marker");
-        if (argc == 3 && std::filesystem::path(argv[2]).extension() == L".png") {
+        if ((argc == 3 || argc == 4) && std::filesystem::path(argv[2]).extension() == L".png") {
             TurntableImage turntable;
             require(loadTurntableImageFile(argv[2], turntable), "turntable asset must decode as a 64x64 PNG");
             std::array<uint32_t, 64 * 64> centerMarker{};
@@ -128,6 +130,13 @@ int wmain(int argc, wchar_t** argv) {
             previewOutput.write(reinterpret_cast<const char*>(&previewFile), sizeof(previewFile));
             previewOutput.write(reinterpret_cast<const char*>(&previewInfo), sizeof(previewInfo));
             previewOutput.write(reinterpret_cast<const char*>(imageDeck.data()), static_cast<std::streamsize>(imageDeck.size() * 4));
+        }
+        if (argc == 4) {
+            TurntableImage iconBackground;
+            require(loadRasterPngFile(argv[3], iconBackground), "HUD icon background PNG must decode");
+            std::vector<uint32_t> iconCanvas(80 * 80, 0xff101010u);
+            iconBackground.draw(iconCanvas.data(), 80, 80, 40, 40, 0.0, 52);
+            require(iconCanvas[40 * 80 + 40] != 0xff101010u, "HUD icon background did not render");
         }
         auto released = deck;
         pressed[3] = false;

@@ -30,7 +30,7 @@ class KeyDeck {
                 const double radius = std::hypot(x - centerX, y - centerY);
                 uint32_t color{};
                 if (radius >= 45.0 && radius <= outer) color = 0xff31343du;
-                else if (radius >= 43.0 && radius < 45.0) color = pressed ? 0xff963f67u : 0xffed5791u;
+                else if (radius >= 43.0 && radius < 45.0) color = pressed ? 0xff747d89u : 0xffaeb7c3u;
                 else if (radius >= 41.0 && radius < 43.0) color = 0xffc1c8d2u;
                 else if (radius >= 39.0 && radius < 41.0) color = 0xff626a77u;
                 else continue;

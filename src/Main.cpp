@@ -128,6 +128,7 @@ std::array<bool, 7> gLaneSeparators{ true, false, false, false, false, false, fa
 KeyBeams gKeyBeams;
 ScratchDisc gScratchDisc;
 TurntableImage gTurntableImage;
+TurntableImage gHudSlotImage;
 int gTargetFps = 240;
 int gJudgeLineOffset{};
 int gLaneTransparency = 34;
@@ -1080,7 +1081,8 @@ void drawGameScreen(HDC dc) {
     const auto& chart = gCharts[static_cast<size_t>(selected)];
     const int laneWidth = LaneLayout::defaultKeyWidth;
     const int scratchWidth = LaneLayout::defaultScratchWidth;
-    const int gearWidth = scratchWidth + laneWidth * 7;
+    const LaneLayout gearLayout{ 0, laneWidth, scratchWidth };
+    const int gearWidth = gearLayout.totalWidth();
     const int edgeInset = std::min(64, std::max(0, (gWindowWidth - gearWidth) / 2));
     const int available = std::max(0, gWindowWidth - gearWidth);
     const int fieldX = gGearPosition == 0 ? edgeInset : gGearPosition == 2 ? std::max(edgeInset, available - edgeInset) : available / 2;
@@ -1201,20 +1203,21 @@ void drawGameScreen(HDC dc) {
     for (int slot = 0; slot < iconCount; ++slot) {
         const int x = iconLeft + slot * (iconSize + iconGap);
         const RECT iconRect{ x, iconTop, x + iconSize, iconTop + iconSize };
-        fillRect(dc, iconRect, slot == 0 ? RGB(62, 24, 47) : RGB(35, 25, 38));
-        frameRect(dc, iconRect, slot == 0 ? RGB(240, 101, 161) : RGB(92, 61, 83));
+        if (directRaster && gHudSlotImage.loaded()) {
+            GdiFlush();
+            gHudSlotImage.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
+                x + iconSize / 2, iconTop + iconSize / 2, 0.0, iconSize);
+        } else {
+            fillRect(dc, iconRect, RGB(48, 52, 58));
+            frameRect(dc, iconRect, RGB(139, 148, 160));
+        }
         if (slot == 0) {
-            RECT titleRect{ x + 2, iconTop + 1, x + iconSize - 2, iconTop + 18 };
-            SetTextColor(dc, RGB(255, 163, 201));
-            SetBkMode(dc, TRANSPARENT);
-            HGDIOBJ oldTitleFont = SelectObject(dc, gSmallFont ? gSmallFont : gFont);
-            DrawTextW(dc, L"SPEED", -1, &titleRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            SelectObject(dc, oldTitleFont);
             const std::wstring speed = number(gNoteSpeed, 2) + L"x";
-            RECT valueRect{ x + 2, iconTop + 16, x + iconSize - 2, iconTop + iconSize - 2 };
-            SetTextColor(dc, RGB(255, 244, 249));
+            RECT valueRect{ x + 2, iconTop + 2, x + iconSize - 2, iconTop + iconSize - 2 };
+            SetTextColor(dc, RGB(24, 28, 33));
+            SetBkMode(dc, TRANSPARENT);
             HGDIOBJ oldValueFont = SelectObject(dc, gHudBoldFont ? gHudBoldFont : gFont);
-            DrawTextW(dc, speed.c_str(), static_cast<int>(speed.size()), &valueRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(dc, speed.c_str(), static_cast<int>(speed.size()), &valueRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             SelectObject(dc, oldValueFont);
         }
     }
@@ -1391,8 +1394,8 @@ void drawJudgePreview(const DRAWITEMSTRUCT& item) {
     fillRect(item.hDC, item.rcItem, RGB(7, 12, 19));
     RECT road{ item.rcItem.left + 16, item.rcItem.top + 7, item.rcItem.right - 16, item.rcItem.bottom - 7 };
     fillRect(item.hDC, road, RGB(0, 0, 0));
-    const int laneWidth = std::max(1, static_cast<int>((road.right - road.left) * LaneLayout::defaultKeyWidth / (LaneLayout::defaultScratchWidth + 7 * LaneLayout::defaultKeyWidth)));
-    const LaneLayout layout{ static_cast<int>(road.left), laneWidth, static_cast<int>(road.right - road.left) - 7 * laneWidth };
+    const int laneWidth = std::max(1, static_cast<int>((road.right - road.left) * LaneLayout::defaultKeyWidth / (LaneLayout::defaultScratchWidth + 7 * LaneLayout::defaultKeyWidth - 24)));
+    const LaneLayout layout{ static_cast<int>(road.left), laneWidth, static_cast<int>(road.right - road.left) - 7 * laneWidth + 24 };
     for (int lane = 0; lane < 8; ++lane) {
         RECT laneRect{ layout.left(lane), road.top, layout.right(lane), road.bottom };
         fillRect(item.hDC, laneRect, RGB(0, 0, 0));
@@ -1999,20 +2002,26 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& image) {
+bool loadRasterPngFile(const std::filesystem::path& path, TurntableImage& image, UINT expectedWidth = 0, UINT expectedHeight = 0) {
     Gdiplus::Bitmap bitmap(path.c_str());
-    if (bitmap.GetLastStatus() != Gdiplus::Ok || bitmap.GetWidth() != 64 || bitmap.GetHeight() != 64) return false;
-    Gdiplus::Rect bounds(0, 0, 64, 64);
+    const UINT width = bitmap.GetWidth(), height = bitmap.GetHeight();
+    if (bitmap.GetLastStatus() != Gdiplus::Ok || width == 0 || height == 0 || width > 4096 || height > 4096 ||
+        (expectedWidth && width != expectedWidth) || (expectedHeight && height != expectedHeight)) return false;
+    Gdiplus::Rect bounds(0, 0, static_cast<INT>(width), static_cast<INT>(height));
     Gdiplus::BitmapData data{};
     if (bitmap.LockBits(&bounds, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &data) != Gdiplus::Ok) return false;
-    std::array<uint32_t, 64 * 64> pixels{};
+    std::vector<uint32_t> pixels(static_cast<size_t>(width) * height);
     const auto* bytes = static_cast<const uint8_t*>(data.Scan0);
-    for (int y = 0; y < 64; ++y) {
+    for (UINT y = 0; y < height; ++y) {
         const auto* row = reinterpret_cast<const uint32_t*>(bytes + static_cast<ptrdiff_t>(y) * data.Stride);
-        std::copy_n(row, 64, pixels.data() + y * 64);
+        std::copy_n(row, width, pixels.data() + static_cast<size_t>(y) * width);
     }
     bitmap.UnlockBits(&data);
-    return image.setPixels(64, 64, pixels.data());
+    return image.setPixels(static_cast<int>(width), static_cast<int>(height), pixels.data());
+}
+
+bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& image) {
+    return loadRasterPngFile(path, image, 64, 64);
 }
 
 } // namespace
@@ -2027,6 +2036,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         if (pathLength > 0 && pathLength < executablePath.size()) {
             const auto assetPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"turntable.png";
             loadTurntableImageFile(assetPath, gTurntableImage);
+            const auto hudSlotPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hud-icon-slot.png";
+            loadRasterPngFile(hudSlotPath, gHudSlotImage);
         }
     }
     gTimerResolutionRequested = timeBeginPeriod(1) == TIMERR_NOERROR;
