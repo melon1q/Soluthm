@@ -12,7 +12,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-실행 파일은 `build/Release/BmsPlayer.exe`에 생성됩니다. 빌드 후 `Samples`와 `Fonts` 폴더가 실행 파일 옆에 복사됩니다. Neo둥근모 글꼴을 앱 프로세스 안에서만 불러오므로 Windows에 별도로 설치하지 않아도 됩니다. 글꼴 저작권 고지는 `Fonts/COPYRIGHT.txt`, SIL Open Font License 1.1 전문은 `Fonts/OFL.txt`에 포함합니다. 글꼴 파일을 찾을 수 없는 경우에는 Segoe UI로 표시합니다.
+실행 파일은 `build/Release/BmsPlayer.exe`에 생성됩니다. 빌드 후 `Samples` 폴더가 실행 파일 옆에 복사됩니다.
 
 ## 사용
 
