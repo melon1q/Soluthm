@@ -20,21 +20,24 @@ public:
 
     bool loaded() const { return !pixels_.empty(); }
 
-    void draw(uint32_t* target, int targetWidth, int targetHeight, int centerX, int centerY, double angle) const {
+    void draw(uint32_t* target, int targetWidth, int targetHeight, int centerX, int centerY, double angle, int destinationSize = 0) const {
         if (!loaded() || !target || targetWidth <= 0 || targetHeight <= 0) return;
+        if (destinationSize <= 0) destinationSize = std::max(width_, height_);
         const double cosine = std::cos(angle), sine = std::sin(angle);
-        const int left = centerX - width_ / 2, top = centerY - height_ / 2;
-        const int fromX = std::max(0, left), toX = std::min(targetWidth, left + width_);
-        const int fromY = std::max(0, top), toY = std::min(targetHeight, top + height_);
+        const int left = centerX - destinationSize / 2, top = centerY - destinationSize / 2;
+        const int fromX = std::max(0, left), toX = std::min(targetWidth, left + destinationSize);
+        const int fromY = std::max(0, top), toY = std::min(targetHeight, top + destinationSize);
         const double halfWidth = width_ / 2.0, halfHeight = height_ / 2.0;
+        const double scaleX = static_cast<double>(width_) / destinationSize;
+        const double scaleY = static_cast<double>(height_) / destinationSize;
 
         for (int y = fromY; y < toY; ++y) {
             auto* output = target + static_cast<size_t>(y) * targetWidth;
-            const double dy = y - centerY + halfHeight;
+            const double dy = (y - centerY) * scaleY;
             for (int x = fromX; x < toX; ++x) {
-                const double dx = x - centerX + halfWidth;
-                const int sourceX = static_cast<int>(std::floor(cosine * dx + sine * dy));
-                const int sourceY = static_cast<int>(std::floor(-sine * dx + cosine * dy));
+                const double dx = (x - centerX) * scaleX;
+                const int sourceX = static_cast<int>(std::floor(cosine * dx + sine * dy + halfWidth));
+                const int sourceY = static_cast<int>(std::floor(-sine * dx + cosine * dy + halfHeight));
                 if (sourceX < 0 || sourceY < 0 || sourceX >= width_ || sourceY >= height_) continue;
 
                 const uint32_t source = pixels_[static_cast<size_t>(sourceY) * width_ + sourceX];

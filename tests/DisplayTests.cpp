@@ -108,6 +108,15 @@ int wmain(int argc, wchar_t** argv) {
         if (argc == 3 && std::filesystem::path(argv[2]).extension() == L".png") {
             TurntableImage turntable;
             require(loadTurntableImageFile(argv[2], turntable), "turntable asset must decode as a 64x64 PNG");
+            std::array<uint32_t, 64 * 64> centerMarker{};
+            centerMarker[32 * 64 + 32] = 0xffff0000u;
+            TurntableImage centeredImage;
+            require(centeredImage.setPixels(64, 64, centerMarker.data()), "center marker image setup failed");
+            std::vector<uint32_t> centeredAtZero(200 * 180, 0xff000000u), centeredAtAngle(centeredAtZero);
+            centeredImage.draw(centeredAtZero.data(), 200, 180, 100, 90, 0);
+            centeredImage.draw(centeredAtAngle.data(), 200, 180, 100, 90, 1.5);
+            require(centeredAtZero[90 * 200 + 100] == 0xffff0000u && centeredAtAngle[90 * 200 + 100] == 0xffff0000u,
+                "turntable rotation pivot must remain at the image center");
             std::vector<uint32_t> imageDeck(580 * 120, 0xff171c22u), imageDeckRotated(imageDeck);
             KeyDeck::draw(imageDeck.data(), 580, 120, 0, 68, 0, pressed, 0, 104, &turntable);
             KeyDeck::draw(imageDeckRotated.data(), 580, 120, 0, 68, 0, pressed, 1.5, 104, &turntable);

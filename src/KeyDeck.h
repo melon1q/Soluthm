@@ -22,6 +22,23 @@ public:
 
 // Procedural controller panel; direct pixels keep high-FPS rendering inexpensive.
 class KeyDeck {
+    static void drawScratchRim(uint32_t* pixels, int width, int height, int centerX, int centerY, bool pressed) {
+        constexpr double outer = 46.0;
+        for (int y = std::max(0, centerY - 47); y <= std::min(height - 1, centerY + 47); ++y) {
+            auto* row = pixels + static_cast<size_t>(y) * width;
+            for (int x = std::max(0, centerX - 47); x <= std::min(width - 1, centerX + 47); ++x) {
+                const double radius = std::hypot(x - centerX, y - centerY);
+                uint32_t color{};
+                if (radius >= 45.0 && radius <= outer) color = 0xff31343du;
+                else if (radius >= 43.0 && radius < 45.0) color = pressed ? 0xff963f67u : 0xffed5791u;
+                else if (radius >= 41.0 && radius < 43.0) color = 0xffc1c8d2u;
+                else if (radius >= 39.0 && radius < 41.0) color = 0xff626a77u;
+                else continue;
+                row[x] = color;
+            }
+        }
+    }
+
 public:
     static void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, const std::array<bool, 8>& pressed, double discAngle = 0, int scratchWidth = 0, const TurntableImage* turntable = nullptr) {
         if (!pixels || width <= 0 || height <= 0 || laneWidth <= 0) return;
@@ -59,15 +76,31 @@ public:
                         if (radius > hub + 2 && radius < outer - 6 && dx * cosine + dy * sine > 0 && std::abs(-dx * sine + dy * cosine) < 1.3) color = 0xffaebdccu;
                     }
                 } else {
-                    const int ky = py - (pressed[static_cast<size_t>(lane)] ? 2 : 0);
-                    if (px >= 5 && px < thisLaneWidth - 5 && ky >= 5 && ky < 79) color = 0xff090d12u;
-                    if (px >= 8 && px < thisLaneWidth - 8 && ky >= 7 && ky < 69) {
-                        const bool white = lane % 2 != 0;
-                        const int shade = white ? 235 - (ky - 7) * 100 / 62 : 93 - (ky - 7) * 53 / 62;
-                        color = 0xff000000u | (shade << 16) | (shade << 8) | shade;
-                        if (ky < 10 || px == 8) color = white ? 0xfff2f5f7u : 0xffa7b0b8u;
+                    const bool keyPressed = pressed[static_cast<size_t>(lane)];
+                    const int ky = py - (keyPressed ? 2 : 0);
+                    const int center = thisLaneWidth / 2;
+                    if (px >= 3 && px < thisLaneWidth - 3 && py >= 4 && py < 82) {
+                        const int edgeLight = std::clamp(148 - std::abs(px - center) * 3, 72, 148);
+                        color = 0xff000000u | (edgeLight << 16) | (edgeLight << 8) | edgeLight;
+                        if (py == 4 || px == 3) color = 0xffc3c9d0u;
+                        if (px == thisLaneWidth - 4 || py == 81) color = 0xff171a20u;
                     }
-                    if (px >= 12 && px < thisLaneWidth - 12 && ky >= 73 && ky < 77) color = 0xff606a73u;
+                    if (px >= 6 && px < thisLaneWidth - 6 && ky >= 7 && ky < 69) {
+                        const bool white = lane % 2 != 0;
+                        const int shade = white ? 246 - (ky - 7) * 126 / 62 : 102 - (ky - 7) * 80 / 62;
+                        color = 0xff000000u | (shade << 16) | (shade << 8) | shade;
+                        const int leftEdge = 6, rightEdge = thisLaneWidth - 7;
+                        if (ky == 7 || px == leftEdge) color = white ? 0xfff7f8f9u : 0xffc5c9ceu;
+                        if (px == rightEdge || ky == 68) color = white ? 0xff686c73u : 0xff080a0d;
+                        if (ky >= 8 && ky <= 10 && px > leftEdge + 2 && px < rightEdge - 2)
+                            color = white ? 0xfff8f9fau : 0xffd2d5d9u;
+                    }
+                    if (px >= 7 && px < thisLaneWidth - 7 && py >= 70 && py < 79) {
+                        const int ledge = py < 72 ? 126 : py < 76 ? 68 : 36;
+                        color = 0xff000000u | (ledge << 16) | (ledge << 8) | ledge;
+                        if (py == 71) color = 0xffc4c9cfu;
+                        if (py == 77 && px > 12 && px < thisLaneWidth - 12) color = 0xff858d97u;
+                    }
                 }
                 if (pressed[static_cast<size_t>(lane)] && py >= 5 && py < 82) {
                     color = 0xff000000u | (((color >> 16) & 255) / 2 << 16) |
@@ -76,7 +109,11 @@ public:
                 pixels[static_cast<size_t>(y) * width + x] = color;
             }
         }
-        if (turntable && turntable->loaded())
-            turntable->draw(pixels, width, height, fieldX + layout.scratchWidth / 2, panelTop + 42, discAngle);
+        if (turntable && turntable->loaded()) {
+            const int centerX = fieldX + layout.scratchWidth / 2;
+            const int centerY = panelTop + 42;
+            drawScratchRim(pixels, width, height, centerX, centerY, pressed[0]);
+            turntable->draw(pixels, width, height, centerX, centerY, discAngle, 80);
+        }
     }
 };
