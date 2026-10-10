@@ -235,7 +235,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     std::vector<RawObject> objects;
     std::map<int, double> measureScales;
     std::set<int> channels;
-    int player = 0, difficulty = 0, randomValue = 1, lnType = 1;
+    int player = 0, randomValue = 1, lnType = 1;
     double baseBpm = 0;
     std::wstring lnObj;
     bool hasLnObj = false, unsupportedLn = false, malformed = false;
@@ -352,12 +352,12 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     }
 
     if (headers.contains(L"bpm")) parseDouble(headers[L"bpm"], baseBpm);
-    if (headers.contains(L"difficulty")) parseInt(headers[L"difficulty"], difficulty);
-    else if (headers.contains(L"playlevel")) parseInt(headers[L"playlevel"], difficulty);
     chart.title = headers.contains(L"title") ? headers[L"title"] : path.stem().wstring();
     chart.subtitle = headers[L"subtitle"];
     chart.artist = headers[L"artist"];
-    chart.difficulty = difficulty;
+    // #DIFFICULTY is a chart category (Beginner/Normal/Hyper/etc.), not its
+    // numeric play level. Preserve #PLAYLEVEL verbatim and never infer it.
+    chart.playLevel = headers.contains(L"playlevel") ? headers[L"playlevel"] : L"";
     chart.initialBpm = baseBpm > 0 ? baseBpm : 120;
     chart.mode = determineMode(path, player, channels);
 

@@ -51,7 +51,7 @@ struct Chart {
     std::wstring title;
     std::wstring subtitle;
     std::wstring artist;
-    int difficulty{};
+    std::wstring playLevel;
     double initialBpm{};
     ChartMode mode{ ChartMode::Unknown };
     bool playable{};

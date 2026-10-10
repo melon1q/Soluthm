@@ -61,7 +61,8 @@ int wmain(int argc, wchar_t** argv) {
         ensureBackBuffer(dc, gWindowWidth, gWindowHeight);
         bms::Chart noteChart; noteChart.initialBpm = 120;
         noteChart.notes.push_back({3, judgementLineY(gWindowHeight) / 270.0, 0.0, L""});
-        gCharts.push_back(std::move(noteChart)); gActiveChartIndex = 0; gHit.assign(1, 0);
+        noteChart.notes.push_back({5, 0.5, 0.5, L""});
+        gCharts.push_back(std::move(noteChart)); gActiveChartIndex = 0; gHit.assign(2, 0);
         gNoteSpeed = 1; gPlayhead = 0; gBgaActiveImages.fill(L""); gBgaBackplateDirty = true;
         drawGameScreen(gBackBufferDc); GdiFlush();
         const LaneLayout gameLayout{ (gWindowWidth - 580) / 2, 68, 104 };
@@ -73,6 +74,13 @@ int wmain(int argc, wchar_t** argv) {
         const COLORREF noteColor = gPalette[gLaneColors[3]].color;
         const uint32_t expectedColor = 0xff000000u | (GetRValue(noteColor) << 16) | (GetGValue(noteColor) << 8) | GetBValue(noteColor);
         require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu), "note not visible at screen top");
+        const int bodyY = 300;
+        const int bodyLeft = gameLayout.left(5);
+        const int bodyRight = gameLayout.right(5) - 1;
+        const auto* notePixels = static_cast<const uint32_t*>(gBackBufferPixels);
+        require(notePixels[bodyY * gWindowWidth + bodyLeft] == notePixels[bodyY * gWindowWidth + bodyRight], "long-note body width does not match its note head");
+        require(notePixels[bodyY * gWindowWidth + bodyLeft - 1] != notePixels[bodyY * gWindowWidth + bodyLeft], "long-note body spills outside note width");
+        require(notePixels[bodyY * gWindowWidth + bodyRight + 1] != notePixels[bodyY * gWindowWidth + bodyRight], "long-note body does not reach the lane's right edge");
         gLaneCoverPercent = 50;
         drawGameScreen(gBackBufferDc); GdiFlush();
         require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0xffffffu) == 0x0c0c0cu, "cover must mask top notes");

@@ -57,12 +57,13 @@ int main(int argc, char** argv) {
         writeWave(root / L"click.wav");
         const auto timingPath = root / L"시간표.bme";
         writeChart(timingPath,
-            L"#PLAYER 1\n#TITLE 타임라인 확인\n#ARTIST 테스트\n#PLAYLEVEL 3\n#BPM 120\n#BPM01 60\n#STOP01 48\n#WAV01 click.wav\n#LNOBJ ZZ\n#LNTYPE 1\n"
+            L"#PLAYER 1\n#TITLE 타임라인 확인\n#ARTIST 테스트\n#DIFFICULTY 1\n#PLAYLEVEL 3\n#BPM 120\n#BPM01 60\n#STOP01 48\n#WAV01 click.wav\n#LNOBJ ZZ\n#LNTYPE 1\n"
             L"#00001:0100\n#00011:01ZZ\n#00016:0001\n#00018:0001\n#00019:0001\n#00102:0.5\n#00108:01\n#00109:01\n#00111:0101\n#00211:0100\n#00251:01010000\n");
         auto result = bms::BmsParser().parse(timingPath);
         require(result.chart.mode == bms::ChartMode::SevenKey, "BME 7+1 모드 판별 실패");
         require(result.chart.playable, "정상 7+1 채보가 실행 가능 상태가 아님");
         require(result.chart.title == L"타임라인 확인", "UTF-8 메타데이터 읽기 실패");
+        require(result.chart.playLevel == L"3", "#DIFFICULTY chart category must not override #PLAYLEVEL");
         require(result.chart.bgm.size() == 1 && std::abs(result.chart.bgm.front().timeSeconds) < 0.001, "BGM 이벤트 시간 실패");
         require(findNote(result.chart, 1, 0, true) && std::abs(findNote(result.chart, 1, 0, true)->lengthSeconds - 1.0) < 0.001, "LNOBJ 롱노트 변환 실패");
         require(findNote(result.chart, 0, 1), "스크래치 채널 매핑 실패");
@@ -71,6 +72,15 @@ int main(int argc, char** argv) {
         const auto* ln = findNote(result.chart, 1, 5, true);
         require(ln && std::abs(ln->lengthSeconds - 1.0) < 0.001, "LNTYPE 1 롱노트 변환 실패");
         require(!result.chart.tempos.empty() && std::abs(result.chart.tempos.back().bpm - 60) < 0.001, "BPM 이벤트 저장 실패");
+
+        const auto decimalLevelPath = root / L"decimal-level.bme";
+        writeChart(decimalLevelPath, L"#PLAYER 1\n#DIFFICULTY 4\n#PLAYLEVEL 12.5\n#BPM 120\n#00011:01\n");
+        const auto decimalLevel = bms::BmsParser().parse(decimalLevelPath);
+        require(decimalLevel.chart.playLevel == L"12.5", "decimal #PLAYLEVEL must be preserved exactly");
+        const auto missingLevelPath = root / L"category-only.bme";
+        writeChart(missingLevelPath, L"#PLAYER 1\n#DIFFICULTY 5\n#BPM 120\n#00011:01\n");
+        const auto missingLevel = bms::BmsParser().parse(missingLevelPath);
+        require(missingLevel.chart.playLevel.empty(), "#DIFFICULTY must not be invented as a missing #PLAYLEVEL");
 
         const auto fivePath = root / L"classic.bms";
         writeChart(fivePath, L"#PLAYER 1\n#TITLE Five Key\n#BPM 120\n#WAV01 click.wav\n#00011:01\n#00015:01\n");

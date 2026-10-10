@@ -485,7 +485,7 @@ void initializeSettingsPath() {
 std::wstring selectedInfo(const bms::Chart& chart) {
     std::wstring text = chart.artist.empty() ? L"아티스트 미상" : chart.artist;
     text += L"  ·  " + bms::BmsParser::modeLabel(chart.mode);
-    if (chart.difficulty > 0) text += L"  ·  레벨 " + std::to_wstring(chart.difficulty);
+    if (!chart.playLevel.empty()) text += L"  ·  레벨 " + chart.playLevel;
     text += L"  ·  BPM " + number(chart.initialBpm, 1);
     if (chart.sharedSampleDefinitions) text += L"\r\n[experiment] 같은 폴더 채보의 샘플 정의를 공유합니다.";
     if (!chart.silentSampleIds.empty()) text += L"\r\n정의가 생략된 샘플 ID " + std::to_wstring(chart.silentSampleIds.size()) + L"개는 무음 노트로 처리합니다.";
@@ -529,7 +529,7 @@ void insertChartRow(size_t index) {
     int inserted = ListView_InsertItem(gList, &row);
     if (inserted < 0) return;
     std::wstring artist = chart.artist.empty() ? L"-" : chart.artist;
-    std::wstring level = chart.difficulty > 0 ? std::to_wstring(chart.difficulty) : L"-";
+    std::wstring level = chart.playLevel.empty() ? L"-" : chart.playLevel;
     std::wstring bpm = number(chart.initialBpm, 1);
     std::wstring mode = bms::BmsParser::modeLabel(chart.mode);
     std::wstring status = chart.playable ? L"실행 가능" : chart.blockReason;
@@ -1106,7 +1106,7 @@ void drawGameScreen(HDC dc) {
     const double lastVisibleTime = gPlayhead + visibleAhead;
     const auto firstNote = std::lower_bound(chart.notes.begin(), chart.notes.end(), firstVisibleTime,
         [](const bms::Note& note, double time) { return note.timeSeconds < time; });
-    const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth() - 2, judgeY + 38 };
+    const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), judgeY + 38 };
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
     int noteClip = 0;
     if (directRaster) { BMS_PERF_SCOPE(syncMs); GdiFlush(); }
@@ -1122,14 +1122,14 @@ void drawGameScreen(HDC dc) {
         const auto& note = *it;
         if (gHit[i]) continue;
         ++visibleNotes;
-        const int x = layout.left(note.lane) + 9;
-        const int right = layout.right(note.lane) - 10;
+        const int x = layout.left(note.lane);
+        const int right = layout.right(note.lane);
         const double headY = judgeY - (note.timeSeconds - gPlayhead) * pixelsPerSecond;
         const COLORREF color = gPalette[gLaneColors[static_cast<size_t>(note.lane)]].color;
         if (note.longNote()) {
             const double tailY = judgeY - (note.timeSeconds + note.lengthSeconds - gPlayhead) * pixelsPerSecond;
             if (std::max(headY, tailY) < top || std::min(headY, tailY) > judgeY + 38) continue;
-            fillGameRectSubpixel(dc, x + 15, std::min(headY, tailY), right - 15, std::max(headY + 12, tailY), RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
+            fillGameRectSubpixel(dc, x, std::min(headY, tailY), right, std::max(headY + 12, tailY), RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
             fillGameRectSubpixel(dc, x, headY, right, headY + 12, color, noteBounds);
         } else {
             if (headY + 12 < top || headY > judgeY + 38) continue;
@@ -1142,11 +1142,11 @@ void drawGameScreen(HDC dc) {
         const auto& hold = gHolds[lane];
         if (!hold.active()) continue;
         const auto& note = chart.notes[hold.noteIndex()];
-        const int x = layout.left(note.lane) + 9;
-        const int right = layout.right(note.lane) - 10;
+        const int x = layout.left(note.lane);
+        const int right = layout.right(note.lane);
         const double tailY = std::clamp(judgeY - (note.timeSeconds + note.lengthSeconds - gPlayhead) * pixelsPerSecond, static_cast<double>(top), static_cast<double>(judgeY));
         const COLORREF color = gPalette[gLaneColors[lane]].color;
-        fillGameRectSubpixel(dc, x + 15, tailY, right - 15, judgeY, RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
+        fillGameRectSubpixel(dc, x, tailY, right, judgeY, RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
         RECT head{ x, judgeY, right, judgeY + 12 };
         fillGameRect(dc, head, color, noteBounds);
     }
