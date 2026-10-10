@@ -47,7 +47,7 @@ public:
         const int left = std::max(0, fieldX), right = std::min(width, fieldX + layout.totalWidth());
         if (left >= right) return;
         for (int y = std::max(0, panelTop + 83); y < height; ++y)
-            std::fill_n(pixels + static_cast<size_t>(y) * width + left, right - left, 0xff171c22u);
+            std::fill_n(pixels + static_cast<size_t>(y) * width + left, right - left, 0xff000000u);
         const double cosine = std::cos(discAngle), sine = std::sin(discAngle);
         for (int y = std::max(0, panelTop); y < std::min(height, panelTop + 108); ++y) {
             const int py = y - panelTop;
@@ -60,7 +60,7 @@ public:
                 }
                 const int px = x - layout.left(lane);
                 const int thisLaneWidth = layout.width(lane);
-                uint32_t color = py < 3 || py > 82 ? 0xff171c22u : 0xff000000u;
+                uint32_t color = 0xff000000u;
                 if (lane == 0) {
                     if (!turntable || !turntable->loaded()) {
                         const double dx = px - (layout.scratchWidth - 1) / 2.0, dy = py - 42.0;

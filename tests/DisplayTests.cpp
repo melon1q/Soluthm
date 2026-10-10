@@ -90,7 +90,7 @@ int wmain(int argc, wchar_t** argv) {
         drawGameScreen(gBackBufferDc); GdiFlush();
         require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0xffffffu) == (expectedColor & 0xffffffu), "removing cover must reveal notes");
         for (int x = gameLayout.fieldX; x < gameLayout.fieldX + gameLayout.totalWidth(); ++x)
-            require(static_cast<uint32_t*>(gBackBufferPixels)[(gWindowHeight - 1) * gWindowWidth + x] == 0xff171c22u, "panel does not fill screen bottom or divider leaks through");
+            require(static_cast<uint32_t*>(gBackBufferPixels)[(gWindowHeight - 1) * gWindowWidth + x] == 0xff000000u, "gear backdrop is not pure black to the screen bottom");
         RECT fractionalClip{0, 0, gWindowWidth, gWindowHeight};
         std::fill_n(static_cast<uint32_t*>(gBackBufferPixels), static_cast<size_t>(gWindowWidth) * gWindowHeight, 0u);
         fillGameRectSubpixel(gBackBufferDc, 10, 20.5, 30, 32.5, RGB(255, 0, 0), fractionalClip);
