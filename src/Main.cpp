@@ -13,6 +13,7 @@
 #include "ResultScore.h"
 #include "KeyBeams.h"
 #include "KeyDeck.h"
+#include "TurntableImage.h"
 #include "CompositionPresenter.h"
 #include <thread>
 #include <atomic>
@@ -126,6 +127,7 @@ std::array<HWND, 7> gSeparatorButtons{};
 std::array<bool, 7> gLaneSeparators{ true, false, false, false, false, false, false };
 KeyBeams gKeyBeams;
 ScratchDisc gScratchDisc;
+TurntableImage gTurntableImage;
 int gTargetFps = 240;
 int gJudgeLineOffset{};
 int gLaneTransparency = 34;
@@ -1166,7 +1168,7 @@ void drawGameScreen(HDC dc) {
         fillGameRect(dc, coverRect, RGB(12, 12, 12), client);
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
-    if (directRaster) KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth);
+    if (directRaster) KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage);
     if (directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
     for (int lane = 0; lane < 8; ++lane) {
         const std::wstring label = keyName(gLaneKeys[static_cast<size_t>(lane)]);
@@ -1997,12 +1999,36 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
+bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& image) {
+    Gdiplus::Bitmap bitmap(path.c_str());
+    if (bitmap.GetLastStatus() != Gdiplus::Ok || bitmap.GetWidth() != 64 || bitmap.GetHeight() != 64) return false;
+    Gdiplus::Rect bounds(0, 0, 64, 64);
+    Gdiplus::BitmapData data{};
+    if (bitmap.LockBits(&bounds, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &data) != Gdiplus::Ok) return false;
+    std::array<uint32_t, 64 * 64> pixels{};
+    const auto* bytes = static_cast<const uint8_t*>(data.Scan0);
+    for (int y = 0; y < 64; ++y) {
+        const auto* row = reinterpret_cast<const uint32_t*>(bytes + static_cast<ptrdiff_t>(y) * data.Stride);
+        std::copy_n(row, 64, pixels.data() + y * 64);
+    }
+    bitmap.UnlockBits(&data);
+    return image.setPixels(64, 64, pixels.data());
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     initializeSettingsPath();
     Gdiplus::GdiplusStartupInput gdiplusInput;
     if (Gdiplus::GdiplusStartup(&gGdiPlusToken, &gdiplusInput, nullptr) != Gdiplus::Ok) gGdiPlusToken = 0;
+    if (gGdiPlusToken) {
+        std::array<wchar_t, 32768> executablePath{};
+        const DWORD pathLength = GetModuleFileNameW(nullptr, executablePath.data(), static_cast<DWORD>(executablePath.size()));
+        if (pathLength > 0 && pathLength < executablePath.size()) {
+            const auto assetPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"turntable.png";
+            loadTurntableImageFile(assetPath, gTurntableImage);
+        }
+    }
     gTimerResolutionRequested = timeBeginPeriod(1) == TIMERR_NOERROR;
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     HRESULT mf = MFStartup(MF_VERSION, MFSTARTUP_LITE);

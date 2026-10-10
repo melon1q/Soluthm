@@ -33,7 +33,7 @@ int wmain(int argc, wchar_t** argv) {
         drawBgaBackplate(dc, chart, client, fieldX, laneWidth, 92, 360); GdiFlush();
         const unsigned gray = pixels[0] & 255;
         require(gray >= 127 && gray <= 129 && pixels[100 * 900 + fieldX] == pixels[0], "midpoint darkness or transparent lane");
-        if (argc == 3) {
+        if (argc == 3 && std::filesystem::path(argv[2]).extension() != L".png") {
             require(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) && SUCCEEDED(MFStartup(MF_VERSION)), "video test startup");
             require(gVideoBga.open(std::filesystem::path(argv[2])), "actual BGA video open");
             for (int frame = 0; frame < 300; ++frame) gVideoBga.update(frame / 30.0);
@@ -105,6 +105,21 @@ int wmain(int argc, wchar_t** argv) {
         KeyDeck::draw(deck.data(), 580, 120, 0, 68, 0, pressed, 0, 104);
         KeyDeck::draw(rotated.data(), 580, 120, 0, 68, 0, pressed, 1.5, 104);
         require(deck != rotated, "disc rotation has no visible marker");
+        if (argc == 3 && std::filesystem::path(argv[2]).extension() == L".png") {
+            TurntableImage turntable;
+            require(loadTurntableImageFile(argv[2], turntable), "turntable asset must decode as a 64x64 PNG");
+            std::vector<uint32_t> imageDeck(580 * 120, 0xff171c22u), imageDeckRotated(imageDeck);
+            KeyDeck::draw(imageDeck.data(), 580, 120, 0, 68, 0, pressed, 0, 104, &turntable);
+            KeyDeck::draw(imageDeckRotated.data(), 580, 120, 0, 68, 0, pressed, 1.5, 104, &turntable);
+            require(imageDeck != imageDeckRotated, "loaded turntable image does not rotate");
+            const auto preview = std::filesystem::current_path() / L"turntable-preview.bmp";
+            BITMAPFILEHEADER previewFile{}; previewFile.bfType = 0x4d42; previewFile.bfOffBits = sizeof(previewFile) + sizeof(BITMAPINFOHEADER); previewFile.bfSize = previewFile.bfOffBits + static_cast<DWORD>(imageDeck.size() * 4);
+            BITMAPINFOHEADER previewInfo{}; previewInfo.biSize = sizeof(previewInfo); previewInfo.biWidth = 580; previewInfo.biHeight = -120; previewInfo.biPlanes = 1; previewInfo.biBitCount = 32;
+            std::ofstream previewOutput(preview, std::ios::binary);
+            previewOutput.write(reinterpret_cast<const char*>(&previewFile), sizeof(previewFile));
+            previewOutput.write(reinterpret_cast<const char*>(&previewInfo), sizeof(previewInfo));
+            previewOutput.write(reinterpret_cast<const char*>(imageDeck.data()), static_cast<std::streamsize>(imageDeck.size() * 4));
+        }
         auto released = deck;
         pressed[3] = false;
         KeyDeck::draw(released.data(), 580, 120, 0, 68, 0, pressed, 0, 104);

@@ -1,5 +1,6 @@
 #pragma once
 #include "LaneLayout.h"
+#include "TurntableImage.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -22,7 +23,7 @@ public:
 // Procedural controller panel; direct pixels keep high-FPS rendering inexpensive.
 class KeyDeck {
 public:
-    static void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, const std::array<bool, 8>& pressed, double discAngle = 0, int scratchWidth = 0) {
+    static void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, const std::array<bool, 8>& pressed, double discAngle = 0, int scratchWidth = 0, const TurntableImage* turntable = nullptr) {
         if (!pixels || width <= 0 || height <= 0 || laneWidth <= 0) return;
         const int panelTop = judgeY + 4;
         const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth };
@@ -44,17 +45,19 @@ public:
                 const int thisLaneWidth = layout.width(lane);
                 uint32_t color = py < 3 ? 0xff67717au : py > 82 ? 0xff171c22u : 0xff232a32u;
                 if (lane == 0) {
-                    const double dx = px - (layout.scratchWidth - 1) / 2.0, dy = py - 42.0;
-                    const double radius = std::hypot(dx, dy);
-                    const double outer = std::min(40.0, layout.scratchWidth * 0.44);
-                    if (radius < outer) color = 0xffc4ced4u;
-                    if (radius < outer - 2) color = pressed[0] ? 0xff38bdf8u : 0xff698b70u;
-                    if (radius < outer - 4) color = 0xff10151cu;
-                    if (radius < outer - 8 && radius > outer - 10) color = 0xff353d48u;
-                    const double hub = outer * 0.36;
-                    if (radius < hub) color = pressed[0] ? 0xff72dcffu : 0xff344eabu;
-                    if (radius < hub - 1) color = pressed[0] ? 0xff38bdf8u : 0xff293a78u;
-                    if (radius > hub + 2 && radius < outer - 6 && dx * cosine + dy * sine > 0 && std::abs(-dx * sine + dy * cosine) < 1.3) color = 0xffaebdccu;
+                    if (!turntable || !turntable->loaded()) {
+                        const double dx = px - (layout.scratchWidth - 1) / 2.0, dy = py - 42.0;
+                        const double radius = std::hypot(dx, dy);
+                        const double outer = std::min(40.0, layout.scratchWidth * 0.44);
+                        if (radius < outer) color = 0xffc4ced4u;
+                        if (radius < outer - 2) color = pressed[0] ? 0xff38bdf8u : 0xff698b70u;
+                        if (radius < outer - 4) color = 0xff10151cu;
+                        if (radius < outer - 8 && radius > outer - 10) color = 0xff353d48u;
+                        const double hub = outer * 0.36;
+                        if (radius < hub) color = pressed[0] ? 0xff72dcffu : 0xff344eabu;
+                        if (radius < hub - 1) color = pressed[0] ? 0xff38bdf8u : 0xff293a78u;
+                        if (radius > hub + 2 && radius < outer - 6 && dx * cosine + dy * sine > 0 && std::abs(-dx * sine + dy * cosine) < 1.3) color = 0xffaebdccu;
+                    }
                 } else {
                     const int ky = py - (pressed[static_cast<size_t>(lane)] ? 2 : 0);
                     if (px >= 5 && px < thisLaneWidth - 5 && ky >= 5 && ky < 79) color = 0xff090d12u;
@@ -73,5 +76,7 @@ public:
                 pixels[static_cast<size_t>(y) * width + x] = color;
             }
         }
+        if (turntable && turntable->loaded())
+            turntable->draw(pixels, width, height, fieldX + layout.scratchWidth / 2, panelTop + 42, discAngle);
     }
 };
