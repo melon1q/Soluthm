@@ -66,7 +66,10 @@ int wmain(int argc, wchar_t** argv) {
         drawGameScreen(gBackBufferDc); GdiFlush();
         const LaneLayout gameLayout{ (gWindowWidth - 580) / 2, 68, 104 };
         const int originX = gameLayout.left(3) + 20;
-        require(gameLayout.width(0) == 104 && gameLayout.width(1) == 68 && gameLayout.totalWidth() == 580 && gameLayout.right(0) == gameLayout.left(1), "scratch/key geometry");
+        require(gameLayout.width(0) == 104 && gameLayout.width(1) == 74 && gameLayout.width(2) == 60 &&
+            gameLayout.width(3) == 74 && gameLayout.width(4) == 60 && gameLayout.width(5) == 74 &&
+            gameLayout.width(6) == 60 && gameLayout.width(7) == 74 && gameLayout.totalWidth() == 580 &&
+            gameLayout.right(0) == gameLayout.left(1), "alternating wide/narrow key geometry");
         const COLORREF noteColor = gPalette[gLaneColors[3]].color;
         const uint32_t expectedColor = 0xff000000u | (GetRValue(noteColor) << 16) | (GetGValue(noteColor) << 8) | GetBValue(noteColor);
         require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu), "note not visible at screen top");

@@ -33,6 +33,10 @@ int main() {
         require(held.release(10.11) == HoldResult::PGreat, "release inside the late edge of the tail window was not PGreat");
         held.start(8, 10.0);
         require(held.release(10.13) == HoldResult::Bad, "release after the tail window was not Bad");
+        held.start(10, 10.0);
+        require(held.release(10.095, 0.09) == HoldResult::Bad, "HARD preset did not tighten the long-note release window");
+        held.start(11, 10.0);
+        require(held.release(10.15, 0.18) == HoldResult::PGreat, "BASIC preset did not widen the long-note release window");
         held.start(9, 10.0);
         require(held.update(10.0 + LONG_NOTE_RELEASE_WINDOW_SECONDS, true) == HoldResult::Bad && !held.active(), "holding well past the tail did not resolve to Bad");
 

@@ -18,20 +18,20 @@ public:
     }
     bool active() const { return active_; }
     size_t noteIndex() const { return noteIndex_; }
-    HoldResult update(double timeSeconds, bool pressed) {
+    HoldResult update(double timeSeconds, bool pressed, double releaseWindow = LONG_NOTE_RELEASE_WINDOW_SECONDS) {
         if (!active_) return HoldResult::None;
-        if (!pressed) return release(timeSeconds);
-        if (timeSeconds >= endSeconds_ + LONG_NOTE_RELEASE_WINDOW_SECONDS) {
+        if (!pressed) return release(timeSeconds, releaseWindow);
+        if (timeSeconds >= endSeconds_ + releaseWindow) {
             active_ = false;
             return HoldResult::Bad;
         }
         return HoldResult::None;
     }
-    HoldResult release(double timeSeconds) {
+    HoldResult release(double timeSeconds, double releaseWindow = LONG_NOTE_RELEASE_WINDOW_SECONDS) {
         if (!active_) return HoldResult::None;
         active_ = false;
-        if (timeSeconds < endSeconds_ - LONG_NOTE_RELEASE_WINDOW_SECONDS) return HoldResult::Poor;
-        if (timeSeconds <= endSeconds_ + LONG_NOTE_RELEASE_WINDOW_SECONDS) return HoldResult::PGreat;
+        if (timeSeconds < endSeconds_ - releaseWindow) return HoldResult::Poor;
+        if (timeSeconds <= endSeconds_ + releaseWindow) return HoldResult::PGreat;
         return HoldResult::Bad;
     }
     int visibleTailY(double timeSeconds, int top, int judgeY, double pixelsPerSecond) const {

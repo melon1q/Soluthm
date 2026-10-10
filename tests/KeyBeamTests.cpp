@@ -45,7 +45,7 @@ int wmain(int argc, wchar_t** argv) {
         require(pixels[150 * width + 103] != background && pixels[150 * width + 104] == background, "wide scratch beam alignment");
         beams.setPressed(1, true, 0);
         beams.draw(pixels.data(), width, height, 0, 68, 150, 0.1, 104);
-        require(pixels[150 * width + 104] != background && pixels[150 * width + 171] != background && pixels[150 * width + 172] == background, "narrow key beam alignment");
+        require(pixels[150 * width + 104] != background && pixels[150 * width + 177] != background && pixels[150 * width + 178] == background, "wide first-key beam alignment");
         if (argc > 1) {
             constexpr int previewWidth = 420, previewHeight = 220;
             std::vector<uint32_t> preview(previewWidth * previewHeight, 0xff101820);

@@ -71,6 +71,7 @@ constexpr int ID_LANE_COVER = 1022;
 constexpr int ID_SCREEN_MODE = 1023;
 constexpr int ID_GEAR_POSITION = 1024;
 constexpr int ID_COMPOSITION = 1025;
+constexpr int ID_JUDGEMENT_PROFILE = 1026;
 constexpr int ID_CATEGORY_BASE = 1060;
 constexpr int ID_VOLUME_BASE = 1030;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
@@ -94,7 +95,7 @@ HWND gWindow{};
 HWND gList{}, gFolder{}, gStatus{}, gInfo{};
 HWND gOpen{}, gSamples{}, gPlay{}, gRescan{}, gHelp{}, gBind{};
 HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
-HWND gFpsChoice{}, gSpeedChoice{};
+HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{};
 HWND gJudgePosition{}, gJudgeValue{}, gJudgePreview{};
 HWND gLaneTransparencySlider{}, gLaneTransparencyValue{};
 HWND gBgaDarknessChoice{};
@@ -174,6 +175,7 @@ bool gTimerResolutionRequested = false;
 int gActiveChartIndex = -1;
 double gPlayhead = 0;
 double gNoteSpeed = 1.0;
+JudgementProfile gJudgementProfile = JudgementProfile::Normal;
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
 std::array<UINT, 8> gPendingLaneKeys{};
 int gCaptureLane{};
@@ -302,6 +304,7 @@ void loadDisplaySettings() {
     // to the supported 0.50x–10.00x range.
     const UINT speed = GetPrivateProfileIntW(L"Display", L"SpeedSteps", 4, gSettingsFile.c_str());
     gNoteSpeed = std::clamp(static_cast<double>(speed) / 4.0, 0.5, 10.0);
+    gJudgementProfile = static_cast<JudgementProfile>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementProfile", 2, gSettingsFile.c_str())), 0, 3));
     for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
         const std::wstring key = L"Lane" + std::to_wstring(lane);
         const UINT value = GetPrivateProfileIntW(L"NoteColors", key.c_str(), gLaneColors[lane], gSettingsFile.c_str());
@@ -319,9 +322,11 @@ void saveDisplaySettings() {
     const std::wstring fps = std::to_wstring(gTargetFps);
     const std::wstring judgeOffset = std::to_wstring(gJudgeLineOffset);
     const std::wstring speed = std::to_wstring(static_cast<int>(std::lround(gNoteSpeed * 4)));
+    const std::wstring judgementProfile = std::to_wstring(static_cast<int>(gJudgementProfile));
     WritePrivateProfileStringW(L"Display", L"FPS", fps.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"JudgeLineOffset", judgeOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"SpeedSteps", speed.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Gameplay", L"JudgementProfile", judgementProfile.c_str(), gSettingsFile.c_str());
     const std::wstring transparency = std::to_wstring(gLaneTransparency);
     WritePrivateProfileStringW(L"Display", L"LaneTransparency", transparency.c_str(), gSettingsFile.c_str());
     const std::wstring darkness = std::to_wstring(gBgaDarkness);
@@ -801,11 +806,12 @@ void pressLane(int lane) {
     if (lane == 0) gScratchDisc.update(gPlayhead, true);
     gKeyBeams.setPressed(lane, true, gPlayhead);
     int nearest = -1;
-    double nearestDelta = JUDGEMENT_WINDOW_SECONDS + 0.000001;
+    const double badWindow = judgementWindows(gJudgementProfile).badMs / 1000.0;
+    double nearestDelta = badWindow + 0.000001;
     const auto& notes = gCharts[static_cast<size_t>(gActiveChartIndex)].notes;
-    const auto first = std::lower_bound(notes.begin(), notes.end(), gPlayhead - JUDGEMENT_WINDOW_SECONDS,
+    const auto first = std::lower_bound(notes.begin(), notes.end(), gPlayhead - badWindow,
         [](const bms::Note& note, double time) { return note.timeSeconds < time; });
-    for (auto it = first; it != notes.end() && it->timeSeconds <= gPlayhead + JUDGEMENT_WINDOW_SECONDS; ++it) {
+    for (auto it = first; it != notes.end() && it->timeSeconds <= gPlayhead + badWindow; ++it) {
         const size_t index = static_cast<size_t>(it - notes.begin());
         if (gHit[index] || it->lane != lane) continue;
         const double delta = std::abs(it->timeSeconds - gPlayhead);
@@ -819,7 +825,7 @@ void pressLane(int lane) {
         if (note.longNote()) {
             gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest), note.timeSeconds + note.lengthSeconds);
         }
-        showTimingJudgement(judgeTimingOffset(gPlayhead - note.timeSeconds));
+        showTimingJudgement(judgeTimingOffset(gPlayhead - note.timeSeconds, gJudgementProfile));
     } else {
         const auto& indices = gLaneNoteIndices[static_cast<size_t>(lane)];
         if (!indices.empty()) {
@@ -845,10 +851,11 @@ void updatePlaybackFrame() {
     { BMS_PERF_SCOPE(videoMs); if (gVideoBga.update(gPlayhead)) gBgaBackplateDirty = true; }
     updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
-        const HoldResult result = gHolds[lane].update(gPlayhead, gPressed[lane]);
+        const HoldResult result = gHolds[lane].update(gPlayhead, gPressed[lane], judgementWindows(gJudgementProfile).goodMs / 1000.0);
         showHoldJudgement(result);
     }
-    while (gMissScanIndex < notes.size() && notes[gMissScanIndex].timeSeconds < gPlayhead - JUDGEMENT_WINDOW_SECONDS) {
+    const double badWindow = judgementWindows(gJudgementProfile).badMs / 1000.0;
+    while (gMissScanIndex < notes.size() && notes[gMissScanIndex].timeSeconds < gPlayhead - badWindow) {
         if (!gHit[gMissScanIndex]) {
             gHit[gMissScanIndex] = true;
             showTimingJudgement(TimingJudgement::Poor);
@@ -1180,24 +1187,24 @@ void drawGameScreen(HDC dc) {
     }
     frameRect(dc, gaugeBackground, RGB(157, 178, 193));
 
-    constexpr int iconWidth = 68, iconHeight = 42, iconGap = 7, iconCount = 4;
-    constexpr int iconRowWidth = iconWidth * iconCount + iconGap * (iconCount - 1);
+    constexpr int iconSize = 52, iconGap = 7, iconCount = 4;
+    constexpr int iconRowWidth = iconSize * iconCount + iconGap * (iconCount - 1);
     const int iconLeft = fieldX + (layout.totalWidth() - iconRowWidth) / 2;
     const int iconTop = gaugeY + 22;
     for (int slot = 0; slot < iconCount; ++slot) {
-        const int x = iconLeft + slot * (iconWidth + iconGap);
-        const RECT iconRect{ x, iconTop, x + iconWidth, iconTop + iconHeight };
+        const int x = iconLeft + slot * (iconSize + iconGap);
+        const RECT iconRect{ x, iconTop, x + iconSize, iconTop + iconSize };
         fillRect(dc, iconRect, slot == 0 ? RGB(62, 24, 47) : RGB(35, 25, 38));
         frameRect(dc, iconRect, slot == 0 ? RGB(240, 101, 161) : RGB(92, 61, 83));
         if (slot == 0) {
-            RECT titleRect{ x + 2, iconTop + 2, x + iconWidth - 2, iconTop + 18 };
+            RECT titleRect{ x + 2, iconTop + 1, x + iconSize - 2, iconTop + 18 };
             SetTextColor(dc, RGB(255, 163, 201));
             SetBkMode(dc, TRANSPARENT);
             HGDIOBJ oldTitleFont = SelectObject(dc, gSmallFont ? gSmallFont : gFont);
             DrawTextW(dc, L"SPEED", -1, &titleRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             SelectObject(dc, oldTitleFont);
             const std::wstring speed = number(gNoteSpeed, 2) + L"x";
-            RECT valueRect{ x + 2, iconTop + 16, x + iconWidth - 2, iconTop + iconHeight - 2 };
+            RECT valueRect{ x + 2, iconTop + 16, x + iconSize - 2, iconTop + iconSize - 2 };
             SetTextColor(dc, RGB(255, 244, 249));
             HGDIOBJ oldValueFont = SelectObject(dc, gHudBoldFont ? gHudBoldFont : gFont);
             DrawTextW(dc, speed.c_str(), static_cast<int>(speed.size()), &valueRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -1415,7 +1422,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         limits->ptMinTrackSize = {780, 400}; return 0;
     }
     case WM_MOUSEWHEEL: {
-        for (HWND combo : {gFpsChoice, gSpeedChoice, gBgaDarknessChoice, gScreenModeChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gBgaDarknessChoice, gScreenModeChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         for (HWND combo : gColorChoices) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         scrollSettings(window, gSettingsScroll - GET_WHEEL_DELTA_WPARAM(wParam) * 100 / WHEEL_DELTA);
         return 0;
@@ -1477,7 +1484,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             SendMessageW(gSpeedChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
         }
         SendMessageW(gSpeedChoice, CB_SETCURSEL, std::clamp(static_cast<int>(std::lround(gNoteSpeed * 4)) - 2, 0, 38), 0);
-        settingsControl(window, L"STATIC", L"밝기 0%는 BGA를 끕니다. 노트와 판정선은 계속 표시됩니다.", 0, 0, 24, 272, 706, 32);
+        settingsControl(window, L"STATIC", L"판정", 0, 0, 400, 272, 330, 24);
+        gJudgementChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_JUDGEMENT_PROFILE, 400, 298, 330, 170);
+        for (const wchar_t* label : {L"BASIC", L"EASY", L"NORMAL", L"HARD"}) SendMessageW(gJudgementChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        SendMessageW(gJudgementChoice, CB_SETCURSEL, static_cast<int>(gJudgementProfile), 0);
+        settingsControl(window, L"STATIC", L"밝기 0%는 BGA를 끕니다. 노트와 판정선은 계속 표시됩니다.", 0, 0, 24, 290, 350, 32);
         settingsControl(window, L"STATIC", L"기어 위치", 0, 0, 24, 1250, 300, 24);
         gGearChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_GEAR_POSITION, 24, 1280, 300, 140);
         for (const wchar_t* name : {L"왼쪽", L"가운데", L"오른쪽"}) SendMessageW(gGearChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
@@ -1675,6 +1686,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
                 constexpr std::array<int, 5> fpsOptions{ 60, 144, 240, 400, 0 };
                 if (selection < static_cast<int>(fpsOptions.size())) gTargetFps = fpsOptions[static_cast<size_t>(selection)];
             } else if (id == ID_SPEED) gNoteSpeed = (selection + 2) / 4.0;
+            else if (id == ID_JUDGEMENT_PROFILE && selection <= 3) gJudgementProfile = static_cast<JudgementProfile>(selection);
             else if (id == ID_GEAR_POSITION && selection <= 2) { gGearPosition = selection; gBgaBackplateDirty = true; }
             else if (id == ID_BGA_DARKNESS && selection <= 10) { gBgaBrightness = selection * 10; gBgaDarkness = 100 - gBgaBrightness; gBgaBackplateDirty = true; }
             else if (id == ID_SCREEN_MODE && selection <= 2) {
@@ -1714,7 +1726,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     case WM_DESTROY:
         gSettingsWindow = nullptr;
         gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear();
-        gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gBind = gHelp = nullptr;
+        gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gBind = gHelp = nullptr;
         gJudgePosition = gJudgeValue = gJudgePreview = nullptr;
         gLaneTransparencySlider = gLaneTransparencyValue = nullptr;
         gBgaDarknessChoice = nullptr;
@@ -1909,7 +1921,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) {
                 gPlayhead = gAudio.positionSeconds();
-                const HoldResult result = gHolds[static_cast<size_t>(lane)].release(gPlayhead);
+                const HoldResult result = gHolds[static_cast<size_t>(lane)].release(gPlayhead, judgementWindows(gJudgementProfile).goodMs / 1000.0);
                 showHoldJudgement(result);
                 gPressed[static_cast<size_t>(lane)] = false;
                 if (lane == 0) gScratchDisc.update(gPlayhead, false);
