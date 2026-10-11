@@ -216,6 +216,8 @@ bool gCaptureAwaitRelease = false;
 bool gTimerResolutionRequested = false;
 int gActiveChartIndex = -1;
 double gPlayhead = 0;
+std::chrono::steady_clock::time_point gGameplayStartDeadline{};
+bool gGameplayStartPending{};
 double gNoteSpeed = 1.0;
 int gNoteHeight = 12;
 JudgementProfile gJudgementProfile = JudgementProfile::Normal;
@@ -859,6 +861,7 @@ void showBrowseView() {
     gKeyBeams.reset();
     gScratchDisc.reset();
     gPlaying = false;
+    gGameplayStartPending = false;
     gShowingResult = false;
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
@@ -913,12 +916,6 @@ void beginSelectedChart() {
 
 void finishSelectedChart() {
     const int index = gLoadResult.index;
-    std::wstring error;
-    if (!gAudio.start(error)) {
-        setStatus(error);
-        MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
-        return;
-    }
     gActiveChartIndex = index;
     gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
@@ -969,12 +966,15 @@ void finishSelectedChart() {
     ShowWindow(gResultNext, SW_HIDE);
     SetFocus(gWindow);
     gPlaying = true;
+    gGameplayStartPending = true;
+    gGameplayStartDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     gFramePacer.reset(gTargetFps);
     InvalidateRect(gWindow, nullptr, TRUE);
 }
 
 void finishPlayback() {
     gPlaying = false;
+    gGameplayStartPending = false;
     gShowingResult = true;
     gAudio.stop();
     gVideoBga.reset();
@@ -1035,6 +1035,7 @@ void pressLane(int lane) {
 
 void updatePlaybackFrame() {
     if (!gPlaying) return;
+    if (gGameplayStartPending) return;
     BMS_PERF_BEGIN();
     { BMS_PERF_SCOPE(positionMs); gPlayhead = gAudio.positionSeconds(); }
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
@@ -1222,8 +1223,9 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const LaneLayout layout{fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth};
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
-    gVideoBga.request(gPlayhead, width, height);
-    const auto videoFrame = gVideoBga.frame();
+    const bool startDelay = gPlaying && gGameplayStartPending && !chart.titleImage.empty();
+    if (!startDelay) gVideoBga.request(gPlayhead, width, height);
+    const auto videoFrame = startDelay ? std::shared_ptr<const AsyncVideoBga::Frame>{} : gVideoBga.frame();
     if (!ensureBgaBackplate(dc, width, height)) {
         fillRect(dc, client, RGB(10, 14, 21));
         return;
@@ -1233,7 +1235,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     gBgaRaster.canvas(width, height);
     const bool opaqueMiss = gBgaBrightness > 0 && missActive && gGdiPlusToken && gBgaRaster.coversCanvas(chart, gBgaActiveImages[1]);
     auto visibleImages = gBgaActiveImages;
-    if (gBgaBrightness == 0) visibleImages.fill(L"");
+    if (startDelay) { visibleImages.fill(L""); visibleImages[0] = L"__titlecard"; }
+    else if (gBgaBrightness == 0) visibleImages.fill(L"");
     else if (opaqueMiss) { visibleImages[0].clear(); visibleImages[2].clear(); visibleImages[3].clear(); }
     else if (!missActive) visibleImages[1].clear();
     const uint64_t videoGeneration = gBgaBrightness > 0 && !opaqueMiss && videoFrame ? videoFrame->generation : 0;
@@ -1251,7 +1254,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
         gBgaRaster.canvas(width, height);
         bool drewImage = false;
-        if (gGdiPlusToken && gBgaBrightness > 0) {
+        if (gGdiPlusToken && (gBgaBrightness > 0 || startDelay)) {
             BMS_PERF_SCOPE(imageMs);
             if (!opaqueMiss && videoFrame && videoFrame->width == width && videoFrame->height == height) {
                 std::copy(videoFrame->pixels.begin(), videoFrame->pixels.end(), pixels);
@@ -1259,7 +1262,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             }
             for (int layer : {0, 2, 3, 1}) drewImage |= gBgaRaster.draw(chart, visibleImages[static_cast<size_t>(layer)], pixels);
         }
-        if (gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
+        if (!startDelay && gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
             BMS_PERF_SCOPE(shadeMs);
             if (gBgaDarkness > 0) BgaRaster::tint(pixels, width, height, cacheRect, 0xff000000u, static_cast<unsigned>(gBgaDarkness * 255 / 100));
         }
@@ -1382,6 +1385,22 @@ void drawResultScreen(HDC dc) {
         fillRect(dc, client, RGB(16, 20, 28));
         drawBrowseScreen(dc);
     }
+    const auto* chart = gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())
+        ? &gCharts[static_cast<size_t>(gActiveChartIndex)] : nullptr;
+    if (chart && !chart->finishImage.empty() && dc == gBackBufferDc && gBackBufferPixels) {
+        GdiFlush();
+        auto* pixels = static_cast<uint32_t*>(gBackBufferPixels);
+        std::fill_n(pixels, static_cast<size_t>(width) * height, 0xff0a0e15u);
+        gBgaRaster.canvas(width, height);
+        gBgaRaster.draw(*chart, L"__finishcard", pixels);
+    } else if (chart && !chart->finishImage.empty()) {
+        Gdiplus::Bitmap image(chart->finishImage.c_str());
+        if (image.GetLastStatus() == Gdiplus::Ok) {
+            Gdiplus::Graphics graphics(dc);
+            graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+            graphics.DrawImage(&image, Gdiplus::Rect(0, 0, width, height));
+        }
+    }
     if (dc == gBackBufferDc && gBackBufferPixels) {
         GdiFlush();
         auto* pixels = static_cast<uint32_t*>(gBackBufferPixels);
@@ -1400,8 +1419,6 @@ void drawResultScreen(HDC dc) {
         graphics.FillRectangle(&overlay, 0, 0, width, height);
     }
 
-    const auto* chart = gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())
-        ? &gCharts[static_cast<size_t>(gActiveChartIndex)] : nullptr;
     const std::wstring title = chart ? (chart->title.empty() ? chart->path.stem().wstring() : chart->title) : L"RESULT";
     const std::wstring level = chart && !chart->playLevel.empty() ? chart->playLevel : L"--";
     const std::wstring artist = chart && !chart->artist.empty() ? chart->artist : L"--";
@@ -2363,6 +2380,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 InvalidateRect(window, nullptr, FALSE);
                 return 0;
             }
+            if (gGameplayStartPending) return 0;
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) { pressLane(lane); return 0; }
         } else if (gShowingResult) {
@@ -2587,6 +2605,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         if (!running) break;
         if (gPlaying) {
+            if (gGameplayStartPending && std::chrono::steady_clock::now() >= gGameplayStartDeadline) {
+                std::wstring error;
+                gGameplayStartPending = false;
+                if (!gAudio.start(error)) {
+                    setStatus(error);
+                    MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
+                    showBrowseView();
+                } else {
+                    gPlayhead = 0;
+                    gBgaEventIndex = 0;
+                    gBgaActiveImages.fill(L"");
+                    if (gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size()))
+                        updateBgaState(gCharts[static_cast<size_t>(gActiveChartIndex)], 0);
+                    gFramePacer.reset(gTargetFps);
+                }
+                continue;
+            }
             if (gFramePacer.due()) {
                 updatePlaybackFrame();
                 gFramePacer.advance();

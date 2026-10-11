@@ -65,6 +65,8 @@ struct Chart {
     std::unordered_map<std::wstring, std::filesystem::path> samples;
     std::unordered_map<std::wstring, std::filesystem::path> bitmaps;
     std::filesystem::path fallbackVideo;
+    std::filesystem::path titleImage;
+    std::filesystem::path finishImage;
     std::unordered_map<std::wstring, BgaClip> bgaClips;
     double durationSeconds{};
 };

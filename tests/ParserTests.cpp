@@ -83,6 +83,17 @@ int main(int argc, char** argv) {
         require(ln && std::abs(ln->lengthSeconds - 1.0) < 0.001, "LNTYPE 1 롱노트 변환 실패");
         require(!result.chart.tempos.empty() && std::abs(result.chart.tempos.back().bpm - 60) < 0.001, "BPM 이벤트 저장 실패");
 
+        const auto cardRoot = root / L"cards";
+        std::filesystem::create_directories(cardRoot / L"art");
+        std::filesystem::create_directories(cardRoot / L"result-assets");
+        { std::ofstream image(cardRoot / L"art" / L"start.png", std::ios::binary); image << "image"; }
+        { std::ofstream image(cardRoot / L"result-assets" / L"clear.jpg", std::ios::binary); image << "image"; }
+        const auto cardPath = cardRoot / L"cards.bme";
+        writeChart(cardPath, L"#PLAYER 1\n#TITLE Cards\n#BPM 120\n#WAV01 click.wav\n#STAGEFILE art/start.png\n#BACKBMP result-assets/clear.jpg\n#00019:01\n");
+        const auto cards = bms::BmsParser().parse(cardPath);
+        require(cards.chart.titleImage.filename() == L"start.png" && cards.chart.bitmaps.contains(L"__titlecard"), "declared title stage image resolution failed");
+        require(cards.chart.finishImage.filename() == L"clear.jpg" && cards.chart.bitmaps.contains(L"__finishcard"), "declared result background resolution failed");
+
         const auto decimalLevelPath = root / L"decimal-level.bme";
         writeChart(decimalLevelPath, L"#PLAYER 1\n#DIFFICULTY 4\n#PLAYLEVEL 12.5\n#BPM 120\n#00011:01\n");
         const auto decimalLevel = bms::BmsParser().parse(decimalLevelPath);

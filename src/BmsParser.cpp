@@ -365,7 +365,8 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         else if (key.size() == 5 && key.rfind(L"bpm", 0) == 0) { double n{}; if (parseDouble(value, n) && n > 0) bpmDefinitions[key.substr(3)] = n; }
         else if (key.size() == 6 && key.rfind(L"stop", 0) == 0) { double n{}; if (parseDouble(value, n) && n >= 0) stopDefinitions[key.substr(4)] = n; }
         else if (key == L"player") parseInt(value, player);
-        else if (key == L"title" || key == L"subtitle" || key == L"artist" || key == L"playlevel" || key == L"difficulty" || key == L"bpm") headers[key] = value;
+        else if (key == L"title" || key == L"subtitle" || key == L"artist" || key == L"playlevel" || key == L"difficulty" || key == L"bpm" ||
+            key == L"stagefile" || key == L"backbmp") headers[key] = value;
         else if (key == L"lnobj") { lnObj = value; std::transform(lnObj.begin(), lnObj.end(), lnObj.begin(), ::towupper); hasLnObj = true; }
         else if (key == L"lntype") { parseInt(value, lnType); unsupportedLn = lnType != 1; }
         else if (key == L"stp") result.errors.push_back(L"지원하지 않는 명령어 #STP");
@@ -542,6 +543,27 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     }
 
     chart.bgaClips = std::move(bgaClips);
+    const std::set<std::wstring> imageExtensions{L".bmp", L".png", L".jpg", L".jpeg", L".gif"};
+    const auto resolveImage = [&](const std::wstring& declared, std::initializer_list<const wchar_t*> names) {
+        if (!declared.empty()) {
+            const auto requested = path.parent_path() / std::filesystem::path(declared);
+            if (std::filesystem::is_regular_file(requested)) return std::filesystem::absolute(requested);
+            const auto found = chartDirectory.files.find(toLower(requested.filename().wstring()));
+            if (found != chartDirectory.files.end()) return std::filesystem::absolute(found->second);
+        }
+        for (const auto* name : names) {
+            for (const auto& candidate : chartDirectory.bgaFiles) {
+                if (!imageExtensions.contains(toLower(candidate.extension().wstring()))) continue;
+                if (toLower(candidate.stem().wstring()) == name) return std::filesystem::absolute(candidate);
+            }
+        }
+        return std::filesystem::path{};
+    };
+    chart.titleImage = resolveImage(headers[L"stagefile"], {L"title", L"stagefile"});
+    chart.finishImage = resolveImage(headers[L"backbmp"], {L"finish", L"result", L"backbmp"});
+    if (!chart.titleImage.empty()) chart.bitmaps[L"__titlecard"] = chart.titleImage;
+    if (!chart.finishImage.empty()) chart.bitmaps[L"__finishcard"] = chart.finishImage;
+
     for (const auto& [id, name] : bitmapNames) {
         const auto bitmapPath = path.parent_path() / std::filesystem::path(name);
         chart.bitmaps[id] = std::filesystem::absolute(bitmapPath);
@@ -551,7 +573,14 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     // image/video candidate from the chart folder. Explicit BMS events still
     // render above this fallback.
     const std::set<std::wstring> videoExtensions{ L".mp4", L".m4v", L".mov", L".wmv", L".avi", L".mpeg", L".mpg" };
-    const auto& bgaFiles = chartDirectory.bgaFiles;
+    auto bgaFiles = chartDirectory.bgaFiles;
+    std::erase_if(bgaFiles, [&](const auto& candidate) {
+        const auto stem = toLower(candidate.stem().wstring());
+        const auto absolute = std::filesystem::absolute(candidate).lexically_normal();
+        return imageExtensions.contains(toLower(candidate.extension().wstring())) &&
+            (absolute == chart.titleImage || absolute == chart.finishImage || stem == L"title" || stem == L"stagefile" ||
+                stem == L"finish" || stem == L"result" || stem == L"backbmp");
+    });
     if (!bgaFiles.empty()) {
         const auto matching = std::find_if(bgaFiles.begin(), bgaFiles.end(), [&](const auto& candidate) {
             return _wcsicmp(candidate.stem().c_str(), path.stem().c_str()) == 0;
