@@ -223,9 +223,13 @@ int wmain(int argc, wchar_t** argv) {
         }), "background scan did not finish");
         require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1, "unplayable sample charts remained in normal list");
         HWND header = reinterpret_cast<HWND>(SendMessageW(list, LVM_GETHEADER, 0, 0));
-        require(SendMessageW(header, HDM_GETITEMCOUNT, 0, 0) == 4, "mode/status columns were not removed");
+        require(SendMessageW(header, HDM_GETITEMCOUNT, 0, 0) == 2, "list should contain level and title only");
         RECT listRect{}, mainRect{}; GetWindowRect(list, &listRect); GetWindowRect(app.main, &mainRect);
         require(listRect.left > mainRect.left + (mainRect.right - mainRect.left) / 4, "song list was not moved to the right");
+        RECT clientRect{}; GetClientRect(app.main, &clientRect);
+        if (std::abs((listRect.right - listRect.left) - clientRect.right / 3) > 1)
+            throw std::runtime_error("song list width must be one third of client width: list=" + std::to_string(listRect.right - listRect.left) +
+                " client=" + std::to_string(clientRect.right));
         SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
         require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 3, "hidden sample charts missing");
         require(!IsWindowEnabled(GetDlgItem(app.main, 1003)), "hidden chart play button enabled");
@@ -322,6 +326,10 @@ int wmain(int argc, wchar_t** argv) {
         }
         postKey(importedList, VK_RIGHT);
         require(waitUntil([&] { return selectedLevel(L"레벨 8", L"[NORMAL 7]"); }), "right arrow did not switch chart");
+        wchar_t details[2048]{};
+        SendMessageW(GetDlgItem(app.main, 1008), WM_GETTEXT, 2048, reinterpret_cast<LPARAM>(details));
+        require(std::wstring(details).find(L"composer / obj: author") != std::wstring::npos && std::wstring(details).find(L"BPM 120.0") != std::wstring::npos,
+            "artist and BPM missing from left details");
         screenshot(app.main, validation / L"song-select-preview.bmp");
         SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
         require(SendMessageW(importedList, LVM_GETITEMCOUNT, 0, 0) == 1 && !IsWindowEnabled(GetDlgItem(app.main, 1003)), "blocked variant was not separated into hidden list");

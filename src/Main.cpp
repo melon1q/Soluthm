@@ -11,6 +11,7 @@
 #include "VideoBga.h"
 #include "AsyncVideoBga.h"
 #include "PlayFeedback.h"
+#include "TextPopAnimation.h"
 #include "GrooveGauge.h"
 #include "ResultScore.h"
 #include "KeyBeams.h"
@@ -151,6 +152,7 @@ int gLaneTransparency = 34;
 int gBgaDarkness = 40;
 int gLaneCoverPercent{};
 PlayFeedback gFeedback;
+TextPopAnimation gComboPop, gJudgementPop;
 GrooveGauge gGrooveGauge;
 std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
@@ -433,6 +435,7 @@ void acceptBindingKey(UINT key) {
 void setJudgement(const std::wstring& text, COLORREF color) {
     gJudgementText = text;
     gJudgementColor = color;
+    gJudgementPop.start();
     gJudgementUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(850);
     const bool poor = text.find(L"POOR") != std::wstring::npos || text.find(L"MISS") != std::wstring::npos;
     const bool bad = text.find(L"BAD") != std::wstring::npos;
@@ -594,13 +597,9 @@ void setSongRowText(size_t index, int rowIndex) {
     const auto& chart = gCharts[group.chartIndices[variant]];
     std::wstring title = chart.title;
     if (!chart.subtitle.empty()) title += L"  " + chart.subtitle;
-    std::wstring artist = chart.artist.empty() ? L"-" : chart.artist;
     std::wstring level = chart.playLevel.empty() ? L"-" : chart.playLevel;
-    std::wstring bpm = number(chart.initialBpm, 1);
     ListView_SetItemText(gList, rowIndex, 0, level.data());
     ListView_SetItemText(gList, rowIndex, 1, title.data());
-    ListView_SetItemText(gList, rowIndex, 2, artist.data());
-    ListView_SetItemText(gList, rowIndex, 3, bpm.data());
 }
 
 void insertSongRow(size_t index) {
@@ -938,6 +937,8 @@ void finishSelectedChart() {
     updateBgaState(gCharts[static_cast<size_t>(index)], 0);
     gJudgementText.clear();
     gJudgementUntil = {};
+    gComboPop.reset();
+    gJudgementPop.reset();
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
     gMeasuredFps = 0;
@@ -995,6 +996,7 @@ void pressLane(int lane) {
     }
     if (nearest >= 0) {
         gFeedback.hit(lane, gPlayhead);
+        gComboPop.start();
         gHit[static_cast<size_t>(nearest)] = true;
         const auto& note = notes[static_cast<size_t>(nearest)];
         if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
@@ -1075,6 +1077,22 @@ void drawShadowedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
     SetTextColor(dc, color);
     DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     if (oldFont) SelectObject(dc, oldFont);
+}
+
+void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale) {
+    if (scale == 1.0) {
+        drawShadowedCenteredText(dc, text, rect, font, color, false);
+        return;
+    }
+    const int saved = SaveDC(dc);
+    const float centerX = (rect.left + rect.right) / 2.0f;
+    const float centerY = (rect.top + rect.bottom) / 2.0f;
+    const float size = static_cast<float>(scale);
+    XFORM transform{size, 0, 0, size, centerX * (1 - size), centerY * (1 - size)};
+    SetGraphicsMode(dc, GM_ADVANCED);
+    ModifyWorldTransform(dc, &transform, MWT_LEFTMULTIPLY);
+    drawShadowedCenteredText(dc, text, rect, font, color, false);
+    RestoreDC(dc, saved);
 }
 
 void fillRect(HDC dc, RECT rect, COLORREF color) {
@@ -1232,7 +1250,7 @@ void drawBrowseScreen(HDC dc) {
     fillRect(dc, client, RGB(16, 20, 28));
     drawText(dc, L"MUSIC SELECT", 26, 18, RGB(125, 211, 252), gFont);
     drawText(dc, L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   Enter 플레이", 26, 46, RGB(126, 145, 169), gSmallFont);
-    const int rightPanel = 24 + (gWindowWidth - 48) * 32 / 100 + 20;
+    const int rightPanel = gWindowWidth - 24 - gWindowWidth / 3;
     drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
 }
 
@@ -1410,11 +1428,11 @@ void drawGameScreen(HDC dc) {
     if (gFeedback.combo() > 0) {
         RECT comboRect{ fieldX, top + 48, fieldX + layout.totalWidth() - 2, top + 256 };
         const std::wstring combo = std::to_wstring(gFeedback.combo()) + L" COMBO";
-        drawShadowedCenteredText(dc, combo, comboRect, gComboFont ? gComboFont : gFont, RGB(70, 225, 255), false);
+        drawAnimatedCenteredText(dc, combo, comboRect, gComboFont ? gComboFont : gFont, RGB(70, 225, 255), gComboPop.scale());
     }
     if (!gJudgementText.empty() && std::chrono::steady_clock::now() < gJudgementUntil) {
         RECT judgement{ fieldX, top + 320, fieldX + layout.totalWidth() - 2, top + 420 };
-        drawShadowedCenteredText(dc, gJudgementText, judgement, gJudgementFont ? gJudgementFont : gFont, gJudgementColor, false);
+        drawAnimatedCenteredText(dc, gJudgementText, judgement, gJudgementFont ? gJudgementFont : gFont, gJudgementColor, gJudgementPop.scale());
     }
     const int infoLine = 16;
     const int infoTop = std::max(judgeY + 116, gWindowHeight - 64);
@@ -1427,12 +1445,17 @@ void drawGameScreen(HDC dc) {
 
 void layoutControls() {
     if (!gList) return;
+    RECT client{};
+    if (GetClientRect(gWindow, &client) && client.right > 0 && client.bottom > 0) {
+        gWindowWidth = client.right;
+        gWindowHeight = client.bottom;
+    }
     const int margin = 24;
     const int top = 104;
     const int totalWidth = gWindowWidth - 2 * margin;
-    const int leftWidth = totalWidth * 32 / 100;
-    const int rightX = margin + leftWidth + 20;
-    const int listWidth = totalWidth - leftWidth - 20;
+    const int listWidth = gWindowWidth / 3;
+    const int rightX = gWindowWidth - margin - listWidth;
+    const int leftWidth = rightX - margin - 20;
     MoveWindow(gFolder, margin, 76, leftWidth, 22, TRUE);
     MoveWindow(gList, rightX, top, listWidth, gWindowHeight - top - 116, TRUE);
     MoveWindow(gInfo, margin, top, leftWidth, 240, TRUE);
@@ -1444,11 +1467,9 @@ void layoutControls() {
     MoveWindow(gSettingsButton, margin + half + 10, gWindowHeight - 98, half, 38, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
     MoveWindow(gStatus, margin, gWindowHeight - 40, totalWidth, 24, TRUE);
-    const int usable = std::max(400, listWidth - GetSystemMetrics(SM_CXVSCROLL) - 4);
+    const int usable = std::max(150, listWidth - GetSystemMetrics(SM_CXVSCROLL) - 4);
     ListView_SetColumnWidth(gList, 0, 58);
-    ListView_SetColumnWidth(gList, 1, (usable - 128) * 66 / 100);
-    ListView_SetColumnWidth(gList, 2, (usable - 128) - (usable - 128) * 66 / 100);
-    ListView_SetColumnWidth(gList, 3, 70);
+    ListView_SetColumnWidth(gList, 1, usable - 58);
 }
 
 void ensureBackBuffer(HDC referenceDc, int width, int height) {
@@ -2000,10 +2021,9 @@ LRESULT handleCustomDraw(LPARAM lParam) {
             const auto& chart = gCharts[group.chartIndices[group.selectedVariant]];
             std::wstring title = chart.title;
             if (!chart.subtitle.empty()) title += L"  " + chart.subtitle;
-            const std::array<std::wstring, 4> labels{chart.playLevel.empty() ? L"-" : chart.playLevel, title,
-                chart.artist.empty() ? L"-" : chart.artist, number(chart.initialBpm, 1)};
+            const std::array<std::wstring, 2> labels{chart.playLevel.empty() ? L"-" : chart.playLevel, title};
             int x = bounds.left;
-            for (int column = 0; column < 4; ++column) {
+            for (int column = 0; column < 2; ++column) {
                 const int width = ListView_GetColumnWidth(gList, column);
                 RECT cell{x + 8, bounds.top + 2, x + width - 8, bounds.bottom - 2};
                 SelectObject(dc, column == 0 ? gFont : column == 1 ? gListFont : gSmallFont);
@@ -2043,7 +2063,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         ListView_SetTextBkColor(gList, RGB(10, 14, 21));
         gSongRowImages = ImageList_Create(1, 34, ILC_COLOR32, 1, 1);
         if (gSongRowImages) ListView_SetImageList(gList, gSongRowImages, LVSIL_SMALL);
-        const std::array<std::pair<const wchar_t*, int>, 4> columns{ {{L"레벨", 58}, {L"곡명 / 채보", 380}, {L"아티스트", 210}, {L"BPM", 70}} };
+        const std::array<std::pair<const wchar_t*, int>, 2> columns{ {{L"레벨", 58}, {L"곡명 / 채보", 380}} };
         for (int i = 0; i < static_cast<int>(columns.size()); ++i) {
             LVCOLUMNW column{}; column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
             column.pszText = const_cast<LPWSTR>(columns[static_cast<size_t>(i)].first);

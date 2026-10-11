@@ -192,6 +192,35 @@ int wmain(int argc, wchar_t** argv) {
         require(gNoteHeight == 22, "note height setting was not persisted and restored");
         std::filesystem::remove(gSettingsFile);
         gSettingsFile.clear();
+        TextPopAnimation pop;
+        const auto born = TextPopAnimation::Clock::now();
+        require(pop.scale(born) == 1, "inactive text animation should be full size");
+        pop.start(born);
+        require(std::abs(pop.scale(born) - 0.6) < 0.001 && pop.scale(born + std::chrono::milliseconds(120)) > 1.0 &&
+            pop.scale(born + std::chrono::milliseconds(200)) == 1.0, "text pop must grow, overshoot and settle using easeOutBack");
+        pop.start(born + std::chrono::milliseconds(150));
+        require(std::abs(pop.scale(born + std::chrono::milliseconds(150)) - 0.6) < 0.001, "repeated hits must restart text pop");
+        pop.reset(); require(pop.scale(born) == 1.0, "text animation reset did not clear playback state");
+        HFONT popFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        const auto textBounds = [&](double scale) {
+            fillRect(gBackBufferDc, {0, 0, gWindowWidth, gWindowHeight}, RGB(0, 0, 0));
+            drawAnimatedCenteredText(gBackBufferDc, L"GREAT!!", {100, 100, gWindowWidth - 100, 300}, popFont, RGB(255, 214, 20), scale);
+            GdiFlush();
+            int left = gWindowWidth, right = -1;
+            for (int y = 0; y < gWindowHeight; ++y) for (int x = 0; x < gWindowWidth; ++x)
+                if ((static_cast<const uint32_t*>(gBackBufferPixels)[y * gWindowWidth + x] & 0xffffffu) != 0) {
+                    left = std::min(left, x); right = std::max(right, x);
+                }
+            require(right >= left, "animated text did not render");
+            return std::pair<int, int>{right - left + 1, left + right};
+        };
+        const auto smallText = textBounds(0.6), fullText = textBounds(1.0), overshootText = textBounds(1.04);
+        require(smallText.first < fullText.first && fullText.first < overshootText.first, "GDI text size did not follow animation scale");
+        require(std::abs(smallText.second - fullText.second) <= 4 && std::abs(overshootText.second - fullText.second) <= 4,
+            "text pop must scale around the text center");
+        require(GetGraphicsMode(gBackBufferDc) == GM_COMPATIBLE, "text animation leaked its transform into the game renderer");
+        DeleteObject(popFont);
         const std::filesystem::path deckPath = std::filesystem::path(argv[1]) / L"key-deck-preview.bmp";
         BITMAPFILEHEADER deckFile{}; deckFile.bfType = 0x4d42; deckFile.bfOffBits = sizeof(deckFile) + sizeof(BITMAPINFOHEADER); deckFile.bfSize = deckFile.bfOffBits + static_cast<DWORD>(deck.size() * 4);
         BITMAPINFOHEADER deckInfo{}; deckInfo.biSize = sizeof(deckInfo); deckInfo.biWidth = 580; deckInfo.biHeight = -120; deckInfo.biPlanes = 1; deckInfo.biBitCount = 32;
