@@ -2,7 +2,7 @@
 
 #include "BmsParser.h"
 #include "AudioPositionClock.h"
-#include "ExclusiveEffectGate.h"
+#include "LatestEffectRequest.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -60,8 +60,7 @@ private:
     std::vector<Voice> voices_;
     std::mutex triggerMutex_;
     std::vector<std::wstring> pendingTriggers_;
-    std::wstring pendingEffect_;
-    ExclusiveEffectGate effectGate_;
+    LatestEffectRequest pendingEffect_;
     bool effectsOnly_{};
     std::atomic_bool running_{ false };
     std::atomic<uint64_t> nextFrame_{ 0 };

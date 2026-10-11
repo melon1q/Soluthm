@@ -53,9 +53,9 @@ target_include_directories(BmsFrameTests PRIVATE src)
 target_link_libraries(BmsFrameTests PRIVATE winmm)
 add_test(NAME BmsFrameTests COMMAND BmsFrameTests)
 
-add_executable(BmsEffectGateTests tests/EffectGateTests.cpp)
-target_include_directories(BmsEffectGateTests PRIVATE src)
-add_test(NAME BmsEffectGateTests COMMAND BmsEffectGateTests)
+add_executable(BmsLatestEffectTests tests/LatestEffectTests.cpp)
+target_include_directories(BmsLatestEffectTests PRIVATE src)
+add_test(NAME BmsLatestEffectTests COMMAND BmsLatestEffectTests)
 
 add_executable(BmsLongNoteTests tests/LongNoteTests.cpp)
 target_include_directories(BmsLongNoteTests PRIVATE src)

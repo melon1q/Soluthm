@@ -217,7 +217,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly) {
     nextFrame_ = 0;
     nextBgm_ = 0;
     voices_.clear();
-    { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); effectGate_.reset(); }
+    { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); }
     running_ = true;
     for (auto& buffer : buffers_) {
         fillBuffer(buffer);
@@ -244,7 +244,7 @@ void AudioEngine::stop() {
     if (audioEvent_) { CloseHandle(audioEvent_); audioEvent_ = nullptr; }
     if (stopEvent_) { CloseHandle(stopEvent_); stopEvent_ = nullptr; }
     voices_.clear();
-    { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); effectGate_.reset(); }
+    { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); }
 }
 
 void AudioEngine::trigger(const std::wstring& sampleId) {
@@ -257,11 +257,8 @@ bool AudioEngine::triggerEffect(const std::wstring& effectId) {
     if (!running_) return false;
     const auto found = effects_.find(effectId);
     if (found == effects_.end()) return false;
-    const uint64_t duration = found->second->pcm.size() / channels_;
-    const uint64_t queuedLatency = static_cast<uint64_t>(bufferCount_) * framesPerBuffer_;
     std::lock_guard lock(triggerMutex_);
-    if (!effectGate_.reserve(nextFrame_.load(std::memory_order_relaxed), duration, queuedLatency)) return false;
-    pendingEffect_ = effectId;
+    pendingEffect_.submit(effectId);
     return true;
 }
 
@@ -298,10 +295,12 @@ void AudioEngine::fillBuffer(OutputBuffer& buffer) {
         std::lock_guard lock(triggerMutex_);
         if (!effectsOnly_) for (const auto& id : pendingTriggers_) if (samples_.contains(id)) voices_.push_back({ samples_.at(id).get(), start, true, false });
         pendingTriggers_.clear();
-        if (!pendingEffect_.empty()) {
-            const auto effect = effects_.find(pendingEffect_);
+        const auto latestEffect = pendingEffect_.take();
+        if (!latestEffect.empty()) {
+            // Stop the previous effect voice as soon as the next buffer is mixed.
+            voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [](const Voice& voice) { return voice.effectSound; }), voices_.end());
+            const auto effect = effects_.find(latestEffect);
             if (effect != effects_.end()) voices_.push_back({ effect->second.get(), start, false, true });
-            pendingEffect_.clear();
         }
     }
 
