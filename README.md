@@ -48,11 +48,11 @@ ctest --test-dir build -C Release --output-on-failure
 
 프레임 목표는 **60 / 144 / 240 / 400 FPS 또는 무제한**이며 기본값은 **240 FPS**입니다. `WM_TIMER` 대신 고해상도 waitable timer와 일정한 프레임 마감 시각으로 화면을 갱신합니다. 144 FPS의 6.944ms, 240 FPS의 4.167ms, 400 FPS의 2.5ms 간격을 유지하고, 늦어진 프레임은 몰아서 그리지 않습니다. 무제한은 프레임 간 대기 없이 가능한 속도로 렌더링합니다. BGA와 레인 배경은 별도 메모리 표면에 합성해 이미지·미스 레이어·창 크기가 바뀔 때만 다시 그리므로, 매 프레임의 전체 화면 이미지 확대·합성 비용을 줄입니다. 노트는 32비트 화면 버퍼에 직접 래스터화해 노트마다 발생하던 GDI 채우기 호출을 없앴고, 판정 상태는 바이트 배열로 저장합니다. 재생 화면은 측정된 렌더 FPS와 목표 FPS를 함께 표시합니다. 오디오 장치의 위치 보고 사이를 보간해 높은 FPS에서 노트 위치가 끊겨 움직이지 않도록 했습니다. 오디오 위치가 드물게 보고되는 장치에서도 벽시계로 연속 이동하고, 오차는 시간 진행 속도를 조금씩 조절해 보정합니다. 출력 위치 앞서기 제한은 기본 125ms이며 장치 보고 간격에 따라 최대 500ms까지 조정됩니다. 입력 시각도 같은 시간 기준을 사용합니다. 노트 머리와 롱노트 끝에는 소수점 픽셀 경계 보간을 적용합니다. 모니터에서 144·240Hz로 보려면 **Windows 디스플레이 설정의 주사율도 해당 값**으로 설정되어 있어야 합니다. 렌더 FPS는 실제 모니터 표시 빈도의 측정값이 아닙니다.
 
-BGA 애니메이션은 원본 픽셀과 부드럽게 확대된 이미지별 결과를 캐시하고, 레이어·미스 레이어·음영을 픽셀 버퍼에서 합성합니다. 원본 캐시는 64MiB, 확대 캐시는 256MiB를 상한으로 오래된 항목부터 제거합니다. 실제 FREEDOM DiVE [ANOTHER 7]의 동일 구간에서 평균 렌더 FPS 13.03 → 239.76, 평균 프레임 처리 시간 75.46ms → 1.07ms를 확인했습니다 (1254×823px, 240 FPS 목표). 상세 기록은 소스의 `Validation/Performance/RESULTS.md` 및 패키지의 `Performance.md`에 있습니다.
+BGA 애니메이션은 원본 픽셀과 부드럽게 확대된 이미지별 결과를 캐시하고, 레이어·미스 레이어·음영을 픽셀 버퍼에서 합성합니다. 원본 캐시는 64MiB, 확대 캐시는 256MiB를 상한으로 오래된 항목부터 제거합니다. 실제 FREEDOM DiVE 플레이 장면을 사용한 렌더링 부하 측정 방법과 결과는 [렌더링 성능 문서](docs/RenderingPerformance.md)에 있습니다.
 
 이전 버전의 `SetTimer(4ms)` 방식은 Windows의 최소 10ms 간격에 제한되었습니다. 현재 버전은 그 방식을 제거했습니다. [SetTimer 문서](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-settimer), [고해상도 waitable timer 문서](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw)
 
-샘플 정의(`#WAVxx`)가 현재 채보에 없으면 같은 폴더의 다른 BMS 채보에서 빠진 정의만 실험적으로 가져옵니다. 이 기능을 사용한 채보는 곡 목록 상태 앞에 `[experiment]`로 표시합니다. 채보에 이미 정의된 샘플은 우선 유지합니다. 다른 채보에도 정의가 없는 ID는 BMS의 무음 오브젝트로 처리하며 노트·롱노트와 BGM 시각을 유지합니다. 정의된 파일이 없으면 같은 폴더에서 같은 기본 이름의 WAV·OGG·MP3를 찾아 연결합니다. WAV와 MP3는 Windows Media Foundation으로, OGG Vorbis는 포함된 공개 도메인 `stb_vorbis` 디코더로 재생 전에 PCM으로 변환합니다. OGG 재생에 별도 Windows 코덱을 요구하지 않습니다. 사전 디코딩 메모리는 채보당 512MB로 제한합니다. 디코더 원본과 라이선스 표기는 `third_party/stb_vorbis.c`에 포함되어 있습니다.
+샘플 정의(`#WAVxx`)가 현재 채보에 없으면 같은 폴더의 다른 BMS 채보에서 빠진 정의를 보완하며, 채보에 이미 정의된 샘플을 우선합니다. 다른 채보에도 정의가 없는 ID는 BMS의 무음 오브젝트로 처리하며 노트·롱노트와 BGM 시각을 유지합니다. 정의된 파일이 없으면 같은 폴더에서 같은 기본 이름의 WAV·OGG·MP3를 찾아 연결합니다. WAV와 MP3는 Windows Media Foundation으로, OGG Vorbis는 포함된 공개 도메인 `stb_vorbis` 디코더로 재생 전에 PCM으로 변환합니다. OGG 재생에 별도 Windows 코덱을 요구하지 않습니다. 사전 디코딩 메모리는 채보당 512MB로 제한합니다. 디코더 원본과 라이선스 표기는 `third_party/stb_vorbis.c`에 포함되어 있습니다.
 
 ## 채보 해석 범위
 

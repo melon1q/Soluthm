@@ -22,3 +22,9 @@
 /Validation/ui-import-test-*/
 /Validation/*.bmp
 /Validation/*-preview.bmp
+/Validation/Performance/
+/Validation/Smoothness/
+/Validation/RESULTS.md
+
+# Local font experiment and sample package
+/BmsPlayer-NeoDunggeunmo/

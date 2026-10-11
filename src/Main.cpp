@@ -548,7 +548,6 @@ std::wstring selectedInfo(const bms::Chart& chart) {
     std::wstring text = chart.artist.empty() ? L"아티스트 미상" : chart.artist;
     if (!chart.playLevel.empty()) text += L"  ·  레벨 " + chart.playLevel;
     text += L"  ·  BPM " + number(chart.initialBpm, 1);
-    if (chart.sharedSampleDefinitions) text += L"\r\n[experiment] 같은 폴더 채보의 샘플 정의를 공유합니다.";
     if (!chart.silentSampleIds.empty()) text += L"\r\n정의가 생략된 샘플 ID " + std::to_wstring(chart.silentSampleIds.size()) + L"개는 무음 노트로 처리합니다.";
     if (!chart.playable) text += L"\r\n실행 차단: " + chart.blockReason;
     else text += L"\r\nEnter: 플레이 · Space: 설정";
