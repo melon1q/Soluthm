@@ -1,0 +1,22 @@
+#pragma once
+#include "BmsParser.h"
+#include <atomic>
+#include <functional>
+#include <stdexcept>
+
+namespace bms {
+using LibraryProgress = std::function<void(size_t completed, size_t total)>;
+class LibraryError : public std::runtime_error {
+public:
+    std::wstring message;
+    explicit LibraryError(std::wstring text) : std::runtime_error("song library error"), message(std::move(text)) {}
+};
+struct ImportedFolder {
+    std::filesystem::path folder;
+    size_t copiedFiles{}, unchangedFiles{};
+};
+ImportedFolder importSongFolder(const std::filesystem::path& source, const std::filesystem::path& libraryRoot,
+    const std::atomic_bool* cancelled = nullptr, const LibraryProgress& progress = {});
+std::vector<Chart> scanSongFolder(const std::filesystem::path& folder,
+    const std::atomic_bool* cancelled = nullptr, const LibraryProgress& progress = {});
+} // namespace bms

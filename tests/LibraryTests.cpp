@@ -1,0 +1,110 @@
+#include "SongLibrary.h"
+#include <windows.h>
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+namespace fs = std::filesystem;
+void require(bool condition, const char* text) { if (!condition) throw std::runtime_error(text); }
+void write(const fs::path& file, const std::string& text) {
+    fs::create_directories(file.parent_path());
+    std::ofstream output(file, std::ios::binary); output << text;
+}
+std::string read(const fs::path& file) {
+    std::ifstream input(file, std::ios::binary);
+    return {(std::istreambuf_iterator<char>(input)), {}};
+}
+int wmain(int argc, wchar_t** argv) {
+    if (argc == 2) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto charts = bms::scanSongFolder(argv[1]);
+        size_t notes = 0, playable = 0;
+        for (const auto& chart : charts) { notes += chart.notes.size(); playable += chart.playable ? 1 : 0; }
+        std::cout << "charts=" << charts.size() << " notes=" << notes << " playable=" << playable << " milliseconds="
+                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << '\n';
+        return 0;
+    }
+    const auto root = (argc == 3 ? fs::absolute(argv[2]) : fs::current_path()) /
+        (L"BmsLibraryTests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    bool created = false;
+    int result = 0;
+    try {
+        created = fs::create_directory(root); require(created, "temporary fixture must be unique");
+        const auto source = root / L"원본" / L"Cat's_곡";
+        const auto library = root / L"게임" / L"Songs";
+        const std::string header = "#PLAYER 1\n#TITLE fixture\n#BPM 120\n#PLAYLEVEL 3\n";
+        write(source / L"normal.bme", header + "#WAV01 audio.ogg\n#00011:01\n");
+        write(source / L"shared.bme", header + "#00011:01\n");
+        write(source / L"five.bms", header + "#WAV01 audio.ogg\n#00011:01\n");
+        write(source / L"broken.bme", "invalid file");
+        write(source / L"audio.ogg", "sample bytes");
+        write(source / L"_bga.mp4", "video bytes");
+        write(source / L"하위" / L"data.bin", "original");
+        fs::create_directory(source / L"empty");
+        size_t lastCopyCount = 0;
+        const auto imported = bms::importSongFolder(source, library, nullptr, [&](size_t done, size_t total) {
+            require(done <= total && done >= lastCopyCount, "copy progress must be monotonic"); lastCopyCount = done;
+        });
+        require(imported.copiedFiles == 7 && lastCopyCount == 7 && imported.folder.parent_path() == library, "full copy or managed destination failed");
+        require(read(imported.folder / L"하위" / L"data.bin") == "original" && fs::is_directory(imported.folder / L"empty"), "nested files or empty directories lost");
+        require(read(source / L"audio.ogg") == read(imported.folder / L"audio.ogg") && read(source / L"_bga.mp4") == "video bytes", "media changed during copy");
+        const auto repeated = bms::importSongFolder(source, library);
+        require(repeated.folder == imported.folder && repeated.copiedFiles == 0 && repeated.unchangedFiles == 7, "unchanged import must reuse destination and skip file copies");
+        write(source / L"하위" / L"data.bin", "updated!");
+        fs::last_write_time(source / L"하위" / L"data.bin", fs::last_write_time(source / L"하위" / L"data.bin") + std::chrono::seconds(2));
+        const auto refreshed = bms::importSongFolder(source, library);
+        require(refreshed.copiedFiles == 1 && read(imported.folder / L"하위" / L"data.bin") == "updated!", "changed file was not refreshed");
+        require(bms::importSongFolder(imported.folder, library).folder == imported.folder, "managed folder must not be copied into itself");
+        const auto otherSource = root / L"other" / L"Cat's_곡";
+        write(otherSource / L"other.bme", header + "#00011:01\n");
+        const auto other = bms::importSongFolder(otherSource, library);
+        require(other.folder != imported.folder, "same-named source folders collided");
+        fs::remove_all(source);
+        size_t completed = 0;
+        const auto charts = bms::scanSongFolder(library, nullptr, [&](size_t done, size_t total) {
+            require(done <= total && done >= completed, "scan progress must be monotonic"); completed = done;
+        });
+        require(charts.size() == 5 && completed == 5, "recursive batch scan lost charts");
+        size_t playable = 0;
+        for (const auto& chart : charts) {
+            if (chart.playable) ++playable;
+            const auto direct = bms::BmsParser().parse(chart.path).chart;
+            require(chart.playable == direct.playable && chart.mode == direct.mode && chart.notes.size() == direct.notes.size() &&
+                chart.samples == direct.samples && chart.fallbackVideo == direct.fallbackVideo && chart.sharedSampleDefinitions == direct.sharedSampleDefinitions,
+                "batch cache changed parser compatibility");
+        }
+        require(playable == 3, "mode and malformed-file gates changed");
+        fs::remove(imported.folder / L"audio.ogg");
+        const auto missing = bms::scanSongFolder(imported.folder);
+        const auto normal = std::find_if(missing.begin(), missing.end(), [](const auto& chart) { return chart.path.filename() == L"normal.bme"; });
+        require(normal != missing.end() && !normal->playable, "new scan must detect missing samples");
+        write(imported.folder / L"audio.ogg", "restored sample");
+        require(bms::BmsParser().parse(imported.folder / L"normal.bme").chart.playable, "new scan retained stale missing-sample state");
+        const auto cancelSource = root / L"cancel";
+        write(cancelSource / L"a.bin", "a"); write(cancelSource / L"b.bin", "b");
+        std::atomic_bool cancelled = false;
+        bool rejected = false;
+        try { bms::importSongFolder(cancelSource, library, &cancelled, [&](size_t done, size_t) { if (done == 1) cancelled = true; }); }
+        catch (const bms::LibraryError&) { rejected = true; }
+        require(rejected, "cancelled copy was published");
+        for (const auto& entry : fs::directory_iterator(library))
+            require(entry.path() == imported.folder || entry.path() == other.folder, "cancelled import left a partial directory");
+        rejected = false;
+        try { bms::importSongFolder(root, library); } catch (const bms::LibraryError&) { rejected = true; }
+        require(rejected, "copy into a descendant must be rejected");
+        const auto conditional = root / L"condition" / L"own.bme";
+        write(conditional, header + "#RANDOM 1\n#IF 2\n#WAV01 never.wav\n#ENDIF\n#00011:01\n");
+        bms::BmsParser cached(true);
+        require(!cached.parse(conditional).chart.sharedSampleDefinitions, "inactive own definitions must not be inherited");
+        std::cout << "Library: complete media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
+    } catch (const bms::LibraryError& error) {
+        const int length = WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, nullptr, 0, nullptr, nullptr);
+        std::string text(static_cast<size_t>(length), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, text.data(), length, nullptr, nullptr);
+        std::cerr << text << '\n'; result = 1;
+    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
+    if (created) { std::error_code ec; fs::remove_all(root, ec); }
+    return result;
+}

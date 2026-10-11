@@ -250,6 +250,36 @@ int wmain(int argc, wchar_t** argv) {
         SendMessageW(GetDlgItem(confirm, IDYES), BM_CLICK, 0, 0);
         require(WaitForSingleObject(app.process.hProcess, 5000) == WAIT_OBJECT_0, "Yes did not close the application");
         app.stop();
+        const auto importSource = validation / (L"ui-import-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+        std::filesystem::create_directory(importSource);
+        std::filesystem::copy_file(exe.parent_path() / L"Samples" / L"TimingAndKeys.bme", importSource / L"chart.bme");
+        std::filesystem::copy_file(exe.parent_path() / L"Samples" / L"click.wav", importSource / L"click.wav");
+        WritePrivateProfileStringW(L"Library", L"LastFolder", importSource.c_str(), config.c_str());
+        app.start(exe);
+        auto scanComplete = [&] {
+            DWORD_PTR response{};
+            require(SendMessageTimeoutW(app.main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &response) != 0, "UI blocked during song import");
+            wchar_t text[256]{};
+            SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 256, reinterpret_cast<LPARAM>(text));
+            return std::wstring(text).find(L"1개 채보") != std::wstring::npos;
+        };
+        require(waitUntil(scanComplete), "imported library scan did not complete");
+        wchar_t storedFolder[32768]{};
+        GetPrivateProfileStringW(L"Library", L"LastFolder", L"", storedFolder, 32768, config.c_str());
+        const std::filesystem::path importedFolder(storedFolder);
+        require(importedFolder.parent_path() == exe.parent_path() / L"Songs" && std::filesystem::exists(importedFolder / L"click.wav"),
+            "import copy and persisted managed folder missing");
+        app.stop();
+        std::filesystem::remove_all(importSource);
+        app.start(exe);
+        require(waitUntil(scanComplete), "managed copy did not load after removing the original");
+        HWND importedList = GetDlgItem(app.main, 1005);
+        postKey(importedList, VK_HOME);
+        require(waitUntil([&] { return SendMessageW(importedList, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "imported chart selection");
+        SendMessageW(app.main, WM_COMMAND, 1003, 0);
+        require(waitUntil([&] { return (GetWindowLongPtrW(importedList, GWL_STYLE) & WS_VISIBLE) == 0; }), "managed chart playback failed");
+        app.stop();
+        std::filesystem::remove_all(importedFolder);
         if (argc == 4) {
             const std::filesystem::path folder(argv[3]);
             WritePrivateProfileStringW(L"Library", L"LastFolder", folder.c_str(), config.c_str());

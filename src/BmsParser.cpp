@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cwctype>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -78,41 +79,14 @@ std::wstring decodeBytes(const std::vector<char>& bytes) {
 }
 
 std::wstring readText(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) throw std::runtime_error("파일을 열 수 없습니다.");
-    std::vector<char> bytes((std::istreambuf_iterator<char>(in)), {});
+    const auto size = in.tellg();
+    if (size < 0 || size > std::numeric_limits<int>::max()) throw std::runtime_error("invalid chart size");
+    std::vector<char> bytes(static_cast<size_t>(size));
+    in.seekg(0);
+    if (!bytes.empty() && !in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) throw std::runtime_error("chart read failed");
     return decodeBytes(bytes);
-}
-
-std::unordered_map<std::wstring, std::wstring> sharedSampleDefinitions(const std::filesystem::path& chartPath) {
-    std::unordered_map<std::wstring, std::wstring> definitions;
-    const auto ownPath = toLower(std::filesystem::absolute(chartPath).lexically_normal().wstring());
-    const std::set<std::wstring> chartExtensions{ L".bms", L".bme", L".bml", L".pms" };
-    std::error_code ec;
-    for (std::filesystem::directory_iterator it(chartPath.parent_path(), std::filesystem::directory_options::skip_permission_denied, ec), end;
-         it != end; it.increment(ec)) {
-        if (ec) { ec.clear(); continue; }
-        if (!it->is_regular_file(ec) || ec) { ec.clear(); continue; }
-        const auto candidate = it->path();
-        if (!chartExtensions.contains(toLower(candidate.extension().wstring())) ||
-            toLower(std::filesystem::absolute(candidate).lexically_normal().wstring()) == ownPath) continue;
-        try {
-            for (const auto& line : splitLines(readText(candidate))) {
-                std::wistringstream row(line);
-                std::wstring key;
-                if (!(row >> key)) continue;
-                key = toLower(std::move(key));
-                if (key.size() != 6 || key.rfind(L"#wav", 0) != 0) continue;
-                std::wstring value;
-                std::getline(row, value);
-                value = trim(std::move(value));
-                if (!value.empty()) definitions.try_emplace(key.substr(4), std::move(value));
-            }
-        } catch (...) {
-            // A malformed sibling must not prevent this chart from being listed.
-        }
-    }
-    return definitions;
 }
 
 int parseChannel(const std::wstring& value) {
@@ -214,7 +188,54 @@ std::wstring BmsParser::modeLabel(ChartMode mode) {
     }
 }
 
+BmsParser::DirectoryData& BmsParser::directoryData(const std::filesystem::path& directory) const {
+    const auto absolute = std::filesystem::absolute(directory).lexically_normal();
+    const auto key = toLower(absolute.wstring());
+    if (auto found = directories_.find(key); found != directories_.end()) return found->second;
+    DirectoryData data;
+    const std::set<std::wstring> chartExtensions{ L".bms", L".bme", L".bml", L".pms" };
+    const std::set<std::wstring> bgaExtensions{ L".bmp", L".png", L".jpg", L".jpeg", L".gif", L".mp4", L".m4v", L".mov", L".wmv", L".avi", L".mpeg", L".mpg" };
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(absolute, std::filesystem::directory_options::skip_permission_denied, ec), end;
+         it != end; it.increment(ec)) {
+        if (ec) { ec.clear(); continue; }
+        if (!it->is_regular_file(ec) || ec) { ec.clear(); continue; }
+        const auto file = it->path();
+        data.files.try_emplace(toLower(file.filename().wstring()), file);
+        const auto extension = toLower(file.extension().wstring());
+        if (chartExtensions.contains(extension)) data.charts.push_back(file);
+        if (bgaExtensions.contains(extension)) data.bgaFiles.push_back(file);
+    }
+    std::sort(data.bgaFiles.begin(), data.bgaFiles.end(), [](const auto& a, const auto& b) {
+        return toLower(a.filename().wstring()) < toLower(b.filename().wstring());
+    });
+    return directories_.emplace(key, std::move(data)).first->second;
+}
+
+void BmsParser::loadSharedDefinitions(DirectoryData& data) const {
+    if (data.definitionsReady) return;
+    for (const auto& candidate : data.charts) {
+        try {
+            std::unordered_map<std::wstring, std::wstring> fileDefinitions;
+            for (const auto& line : splitLines(readText(candidate))) {
+                std::wistringstream row(line);
+                std::wstring key, value;
+                if (!(row >> key)) continue;
+                key = toLower(std::move(key));
+                if (key.size() != 6 || key.rfind(L"#wav", 0) != 0) continue;
+                std::getline(row, value);
+                value = trim(std::move(value));
+                if (!value.empty()) fileDefinitions.try_emplace(key.substr(4), std::move(value));
+            }
+            const auto chartKey = toLower(candidate.lexically_normal().wstring());
+            for (auto& [id, value] : fileDefinitions) data.definitions[id].push_back({chartKey, std::move(value)});
+        } catch (...) { /* A broken sibling must not interrupt the scan. */ }
+    }
+    data.definitionsReady = true;
+}
+
 ParseResult BmsParser::parse(const std::filesystem::path& path) const {
+    if (!reuseDirectoryData_) directories_.clear();
     ParseResult result;
     auto& chart = result.chart;
     chart.path = path;
@@ -480,47 +501,33 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     for (const auto& e : chart.bgm) needed.insert(e.sampleId);
     if (hasLnObj) needed.erase(lnObj);
     if (chart.notes.empty()) result.errors.push_back(L"플레이 가능한 노트가 없습니다.");
-    const auto sharedDefinitions = sharedSampleDefinitions(path);
-    std::unordered_map<std::wstring, std::unordered_map<std::wstring, std::filesystem::path>> audioFilesByDirectory;
+    auto& chartDirectory = directoryData(path.parent_path());
+    const auto ownPath = toLower(std::filesystem::absolute(path).lexically_normal().wstring());
     const auto resolveSamplePath = [&](const std::filesystem::path& requested) {
-        std::error_code ec;
-        if (std::filesystem::is_regular_file(requested, ec) && !ec) return requested;
-
-        // Some BMS packs keep the actual OGG/MP3 audio while chart definitions
-        // retain the original .wav names. Resolve a same-basename supported
-        // audio file from that sample's own folder, preserving the declared
-        // file when it exists.
-        const auto directory = requested.parent_path();
-        const auto directoryKey = toLower(std::filesystem::absolute(directory, ec).lexically_normal().wstring());
-        auto index = audioFilesByDirectory.find(directoryKey);
-        if (index == audioFilesByDirectory.end()) {
-            std::unordered_map<std::wstring, std::filesystem::path> files;
-            ec.clear();
-            for (std::filesystem::directory_iterator it(directory, std::filesystem::directory_options::skip_permission_denied, ec), end;
-                 it != end; it.increment(ec)) {
-                if (ec) { ec.clear(); continue; }
-                if (!it->is_regular_file(ec) || ec) { ec.clear(); continue; }
-                const auto extension = toLower(it->path().extension().wstring());
-                if (extension == L".wav" || extension == L".ogg" || extension == L".mp3")
-                    files.try_emplace(toLower(it->path().filename().wstring()), it->path());
-            }
-            index = audioFilesByDirectory.emplace(directoryKey, std::move(files)).first;
-        }
+        auto& files = directoryData(requested.parent_path()).files;
+        if (const auto exact = files.find(toLower(requested.filename().wstring())); exact != files.end())
+            return std::pair{exact->second, true};
+        // Preserve the declared file first; otherwise resolve WAV/OGG/MP3 by stem.
         const auto stem = toLower(requested.stem().wstring());
         for (const auto* extension : { L".wav", L".ogg", L".mp3" }) {
-            const auto candidate = index->second.find(stem + extension);
-            if (candidate != index->second.end()) return candidate->second;
+            const auto candidate = files.find(stem + extension);
+            if (candidate != files.end()) return std::pair{candidate->second, true};
         }
-        return requested;
+        return std::pair{requested, false};
     };
     for (const auto& id : needed) {
         auto found = sampleNames.find(toLower(id));
         if (found == sampleNames.end()) found = sampleNames.find(id);
         if (found == sampleNames.end()) {
-            const auto shared = sharedDefinitions.find(toLower(id));
-            if (shared != sharedDefinitions.end()) {
-                found = sampleNames.emplace(toLower(id), shared->second).first;
-                chart.sharedSampleDefinitions = true;
+            loadSharedDefinitions(chartDirectory);
+            const auto shared = chartDirectory.definitions.find(toLower(id));
+            if (shared != chartDirectory.definitions.end()) {
+                for (const auto& donor : shared->second) {
+                    if (donor.chartPath == ownPath) continue;
+                    found = sampleNames.emplace(toLower(id), donor.value).first;
+                    chart.sharedSampleDefinitions = true;
+                    break;
+                }
             }
         }
         if (found == sampleNames.end()) {
@@ -529,9 +536,9 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
             chart.silentSampleIds.push_back(id);
             continue;
         }
-        auto samplePath = resolveSamplePath(path.parent_path() / std::filesystem::path(found->second));
+        const auto [samplePath, exists] = resolveSamplePath(path.parent_path() / std::filesystem::path(found->second));
         chart.samples[id] = std::filesystem::absolute(samplePath);
-        if (!std::filesystem::exists(samplePath)) result.errors.push_back(L"음원 파일을 찾을 수 없습니다: " + samplePath.wstring());
+        if (!exists) result.errors.push_back(L"음원 파일을 찾을 수 없습니다: " + samplePath.wstring());
     }
 
     chart.bgaClips = std::move(bgaClips);
@@ -543,20 +550,8 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     // A same-basename BGA is the preferred fallback; otherwise pick a stable
     // image/video candidate from the chart folder. Explicit BMS events still
     // render above this fallback.
-    const std::set<std::wstring> stillExtensions{ L".bmp", L".png", L".jpg", L".jpeg", L".gif" };
     const std::set<std::wstring> videoExtensions{ L".mp4", L".m4v", L".mov", L".wmv", L".avi", L".mpeg", L".mpg" };
-    std::vector<std::filesystem::path> bgaFiles;
-    std::error_code bgaError;
-    for (std::filesystem::directory_iterator it(path.parent_path(), std::filesystem::directory_options::skip_permission_denied, bgaError), end;
-         it != end; it.increment(bgaError)) {
-        if (bgaError) { bgaError.clear(); continue; }
-        if (!it->is_regular_file(bgaError) || bgaError) { bgaError.clear(); continue; }
-        const auto extension = toLower(it->path().extension().wstring());
-        if (stillExtensions.contains(extension) || videoExtensions.contains(extension)) bgaFiles.push_back(it->path());
-    }
-    std::sort(bgaFiles.begin(), bgaFiles.end(), [](const auto& a, const auto& b) {
-        return toLower(a.filename().wstring()) < toLower(b.filename().wstring());
-    });
+    const auto& bgaFiles = chartDirectory.bgaFiles;
     if (!bgaFiles.empty()) {
         const auto matching = std::find_if(bgaFiles.begin(), bgaFiles.end(), [&](const auto& candidate) {
             return _wcsicmp(candidate.stem().c_str(), path.stem().c_str()) == 0;

@@ -1,6 +1,7 @@
 #include "AudioEngine.h"
 #include "BmsParser.h"
 #include "ChartOrdering.h"
+#include "SongLibrary.h"
 #include "FramePacer.h"
 #include "LongNoteHold.h"
 #include "Judgement.h"
@@ -78,6 +79,7 @@ constexpr int ID_NOTE_HEIGHT = 1027;
 constexpr int ID_CATEGORY_BASE = 1060;
 constexpr int ID_VOLUME_BASE = 1030;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
+constexpr UINT WM_LOAD_PROGRESS = WM_APP + 21;
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -116,7 +118,13 @@ CompositionPresenter gCompositionPresenter;
 std::thread gLoadWorker;
 std::atomic_bool gLoadCancelled{};
 bool gLoading{};
-struct LoadResult { std::vector<bms::Chart> charts; bms::Chart chart; std::wstring error; int index = -1; bool playback{}; };
+struct LoadResult {
+    std::vector<bms::Chart> charts; bms::Chart chart; std::wstring error;
+    std::filesystem::path folder;
+    size_t copiedFiles{}, unchangedFiles{};
+    double scanSeconds{};
+    int index = -1; bool playback{};
+};
 LoadResult gLoadResult;
 int gScreenMode{}, gAppliedScreenMode{}, gSettingsScroll{};
 constexpr int SETTINGS_CONTENT_HEIGHT = 1430;
@@ -589,8 +597,10 @@ int compareTitleText(const std::wstring& left, const std::wstring& right, int gr
     return a < b ? -1 : a > b ? 1 : 0;
 }
 
-void scanFolder(const std::filesystem::path& folder) {
+void scanFolder(const std::filesystem::path& folder, bool copyToLibrary = true) {
     if (gLoading) return;
+    if (_wcsicmp(folder.lexically_normal().c_str(), (executableFolder() / L"Samples").lexically_normal().c_str()) == 0)
+        copyToLibrary = false;
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gAudio.stop();
     gPlaying = false;
@@ -599,40 +609,34 @@ void scanFolder(const std::filesystem::path& folder) {
     ListView_DeleteAllItems(gList);
     gCharts.clear();
     insertLoadingRow();
-    setStatus(L"BMS 계열 채보를 검색하고 있습니다...");
+    setStatus(copyToLibrary ? L"곡 폴더 복사본을 준비하고 있습니다..." : L"BMS 계열 채보를 검색하고 있습니다...");
     UpdateWindow(gWindow);
 
     gLoading = true; gLoadCancelled = false;
     gLoadResult = {};
     EnableWindow(gPlay, FALSE);
-    gLoadWorker = std::thread([folder] {
+    const auto libraryRoot = executableFolder() / L"Songs";
+    gLoadWorker = std::thread([folder, libraryRoot, copyToLibrary] {
     auto& charts = gLoadResult.charts;
     try {
-    std::error_code folderError;
-    if (!std::filesystem::is_directory(folder, folderError)) {
-        throw std::runtime_error("folder missing");
+    const auto progress = [](WPARAM stage) {
+        return [stage, last = std::chrono::steady_clock::time_point{}](size_t completed, size_t total) mutable {
+            const auto now = std::chrono::steady_clock::now();
+            if (completed == 0 || completed == total || now - last >= std::chrono::milliseconds(100)) {
+                PostMessageW(gWindow, WM_LOAD_PROGRESS, stage, total ? static_cast<LPARAM>(completed * 100 / total) : 100);
+                last = now;
+            }
+        };
+    };
+    gLoadResult.folder = folder;
+    if (copyToLibrary) {
+        const auto imported = bms::importSongFolder(folder, libraryRoot, &gLoadCancelled, progress(1));
+        gLoadResult.folder = imported.folder;
+        gLoadResult.copiedFiles = imported.copiedFiles;
+        gLoadResult.unchangedFiles = imported.unchangedFiles;
     }
-    if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", folder.wstring().c_str(), gSettingsFile.c_str());
-
-    const std::set<std::wstring> extensions{ L".bms", L".bme", L".bml", L".pms" };
-    std::error_code ec;
-    std::filesystem::recursive_directory_iterator it(folder, std::filesystem::directory_options::skip_permission_denied, ec), end;
-    for (; it != end && !gLoadCancelled; it.increment(ec)) {
-        if (ec) { ec.clear(); continue; }
-        if (!it->is_regular_file(ec) || ec) { ec.clear(); continue; }
-        const auto ext = bms::toLower(it->path().extension().wstring());
-        if (!extensions.contains(ext)) continue;
-        try {
-            auto parsed = bms::BmsParser().parse(it->path());
-            charts.push_back(std::move(parsed.chart));
-        } catch (...) {
-            bms::Chart broken;
-            broken.path = it->path();
-            broken.title = it->path().stem().wstring();
-            broken.blockReason = L"채보 분석 중 오류가 발생했습니다.";
-            charts.push_back(std::move(broken));
-        }
-    }
+    const auto start = std::chrono::steady_clock::now();
+    charts = bms::scanSongFolder(gLoadResult.folder, &gLoadCancelled, progress(2));
     std::stable_sort(charts.begin(), charts.end(), [&](const bms::Chart& a, const bms::Chart& b) {
         const int levelOrder = bms::comparePlayLevelAscending(a, b);
         if (levelOrder != 0) return levelOrder < 0;
@@ -644,7 +648,10 @@ void scanFolder(const std::filesystem::path& folder) {
         if (titleOrder != 0) return titleOrder < 0;
         return compareTitleText(a.path.wstring(), b.path.wstring(), 2) < 0;
     });
-    } catch (...) { gLoadResult.error = L"곡 폴더를 읽지 못했습니다. 폴더 경로를 확인하세요."; }
+    gLoadResult.scanSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    } catch (const bms::LibraryError& error) { gLoadResult.error = error.message; }
+    catch (const std::filesystem::filesystem_error& error) { gLoadResult.error = L"곡 파일을 복사하거나 읽지 못했습니다: " + error.path1().wstring(); }
+    catch (...) { gLoadResult.error = L"곡 폴더를 읽지 못했습니다. 폴더 경로를 확인하세요."; }
     PostMessageW(gWindow, WM_LOAD_FINISHED, 0, 0);
     });
 }
@@ -1873,6 +1880,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SetBkColor(dc, RGB(16, 20, 28));
         return reinterpret_cast<LRESULT>(gControlBrush);
     }
+    case WM_LOAD_PROGRESS:
+        if (gLoading && !gLoadResult.playback)
+            setStatus((wParam == 1 ? L"곡 폴더 복사 중... " : L"채보 분석 중... ") + std::to_wstring(lParam) + L"%");
+        return 0;
     case WM_LOAD_FINISHED:
         if (gLoadWorker.joinable()) gLoadWorker.join();
         gLoading = false;
@@ -1887,19 +1898,25 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         if (gLoadResult.playback) finishSelectedChart();
         else {
+            gCurrentFolder = gLoadResult.folder;
+            setText(gFolder, L"곡 폴더: " + gCurrentFolder.wstring());
+            if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", gCurrentFolder.c_str(), gSettingsFile.c_str());
             gCharts = std::move(gLoadResult.charts);
             SendMessageW(gList, WM_SETREDRAW, FALSE, 0);
             ListView_DeleteAllItems(gList);
             for (size_t i = 0; i < gCharts.size(); ++i) insertChartRow(i);
             SendMessageW(gList, WM_SETREDRAW, TRUE, 0); InvalidateRect(gList, nullptr, TRUE);
             updateSelection();
-            setStatus(std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다.");
+            std::wstring status = std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다. 분석 " + number(gLoadResult.scanSeconds, 2) + L"초";
+            if (gLoadResult.copiedFiles) status += L" · " + std::to_wstring(gLoadResult.copiedFiles) + L"개 파일을 Songs에 복사했습니다.";
+            if (gLoadResult.unchangedFiles) status += L" · 변경 없는 " + std::to_wstring(gLoadResult.unchangedFiles) + L"개 파일은 유지했습니다.";
+            setStatus(status);
         }
         return 0;
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case ID_OPEN: { if (gLoading) return 0; std::filesystem::path folder; if (chooseFolder(folder)) scanFolder(folder); return 0; }
-        case ID_SAMPLES: scanFolder(executableFolder() / L"Samples"); return 0;
+        case ID_SAMPLES: scanFolder(executableFolder() / L"Samples", false); return 0;
         case ID_RESCAN: if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
         case ID_PLAY: beginSelectedChart(); return 0;
         case ID_SETTINGS: openSettings(); return 0;

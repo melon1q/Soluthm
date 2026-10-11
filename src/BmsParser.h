@@ -75,7 +75,21 @@ struct ParseResult {
 };
 
 class BmsParser {
+    struct SharedDefinition { std::wstring chartPath, value; };
+    struct DirectoryData {
+        std::unordered_map<std::wstring, std::filesystem::path> files;
+        std::vector<std::filesystem::path> charts, bgaFiles;
+        std::unordered_map<std::wstring, std::vector<SharedDefinition>> definitions;
+        bool definitionsReady{};
+    };
+    bool reuseDirectoryData_{};
+    mutable std::unordered_map<std::wstring, DirectoryData> directories_;
+    DirectoryData& directoryData(const std::filesystem::path& directory) const;
+    void loadSharedDefinitions(DirectoryData& data) const;
 public:
+    // Batch scans use one parser per song folder. A fresh parser snapshots file
+    // names once; ordinary calls refresh the snapshot on every parse.
+    explicit BmsParser(bool reuseDirectoryData = false) : reuseDirectoryData_(reuseDirectoryData) {}
     ParseResult parse(const std::filesystem::path& path) const;
     static std::wstring modeLabel(ChartMode mode);
 };

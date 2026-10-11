@@ -15,8 +15,10 @@
 
 # Generated packages and local validation output
 /dist*/
+/Songs/
 /*.zip
 /구버전-dist-보관/
 /Validation/ui-test-*.ini
+/Validation/ui-import-test-*/
 /Validation/*.bmp
 /Validation/*-preview.bmp

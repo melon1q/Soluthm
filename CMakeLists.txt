@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_compile_options(/utf-8 /W4 /permissive- /EHsc /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX)
 
-add_library(bms_core STATIC src/BmsParser.cpp)
+add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp)
 target_include_directories(bms_core PUBLIC src)
 
 add_executable(BmsPlayer WIN32
@@ -29,6 +29,10 @@ target_link_libraries(BmsRenderTests PRIVATE bms_core comctl32 comdlg32 shell32 
 add_executable(BmsCoreTests tests/ParserTests.cpp)
 target_link_libraries(BmsCoreTests PRIVATE bms_core)
 add_test(NAME BmsCoreTests COMMAND BmsCoreTests ${CMAKE_SOURCE_DIR}/Samples)
+
+add_executable(BmsLibraryTests tests/LibraryTests.cpp)
+target_link_libraries(BmsLibraryTests PRIVATE bms_core)
+add_test(NAME BmsLibraryTests COMMAND BmsLibraryTests --test ${CMAKE_CURRENT_BINARY_DIR})
 
 add_executable(BmsAudioTests tests/AudioTests.cpp src/AudioEngine.cpp)
 target_link_libraries(BmsAudioTests PRIVATE bms_core winmm mfplat mfreadwrite mfuuid ole32)
