@@ -81,7 +81,11 @@ void screenshot(HWND window, const std::filesystem::path& file) {
     void* pixels{};
     HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
     HGDIOBJ old = SelectObject(dc, bitmap);
+    wchar_t className[80]{}; GetClassNameW(window, className, 80);
+    const bool browseWindow = wcscmp(className, L"BmsPlayerNativeWindow") == 0;
+    if (browseWindow) { ShowWindow(window, SW_SHOWNOACTIVATE); UpdateWindow(window); }
     const BOOL rendered = PrintWindow(window, dc, 2);
+    if (browseWindow) ShowWindow(window, SW_HIDE);
     if (rendered) {
         const DWORD bytes = static_cast<DWORD>(width * height * 4);
         BITMAPFILEHEADER header{};
@@ -212,7 +216,23 @@ int wmain(int argc, wchar_t** argv) {
         require(waitUntil([&] { return !IsWindow(settings); }), "last settings close failed");
         SendMessageW(app.main, WM_COMMAND, 1002, 0); // Sample library.
         HWND list = GetDlgItem(app.main, 1005);
-        require(waitUntil([&] { return SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) >= 3; }), "background scan did not finish");
+        require(waitUntil([&] {
+            wchar_t status[1024]{};
+            SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 1024, reinterpret_cast<LPARAM>(status));
+            return std::wstring(status).find(L"4개 채보를 불러왔습니다") != std::wstring::npos;
+        }), "background scan did not finish");
+        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1, "unplayable sample charts remained in normal list");
+        HWND header = reinterpret_cast<HWND>(SendMessageW(list, LVM_GETHEADER, 0, 0));
+        require(SendMessageW(header, HDM_GETITEMCOUNT, 0, 0) == 4, "mode/status columns were not removed");
+        RECT listRect{}, mainRect{}; GetWindowRect(list, &listRect); GetWindowRect(app.main, &mainRect);
+        require(listRect.left > mainRect.left + (mainRect.right - mainRect.left) / 4, "song list was not moved to the right");
+        SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
+        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 3, "hidden sample charts missing");
+        require(!IsWindowEnabled(GetDlgItem(app.main, 1003)), "hidden chart play button enabled");
+        SendMessageW(app.main, WM_COMMAND, 1003, 0);
+        require((GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) != 0, "hidden chart started via direct play command");
+        SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
+        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1, "normal list did not return");
         postKey(list, VK_HOME);
         require(waitUntil([&] { return SendMessageW(list, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "sample chart selection");
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
@@ -252,14 +272,16 @@ int wmain(int argc, wchar_t** argv) {
         app.stop();
         const auto importSource = validation / (L"ui-import-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
         std::filesystem::create_directory(importSource);
-        for (const auto& [file, title, artist, level] : std::array<std::array<const char*, 4>, 2>{{
+        for (const auto& [file, title, artist, level] : std::array<std::array<const char*, 4>, 3>{{
             {{"light.bme", "Group Song [LIGHT 7]", "composer", "6"}},
-            {{"normal.bme", "Group Song [NORMAL 7]", "composer / obj: author", "8"}}
+            {{"normal.bme", "Group Song [NORMAL 7]", "composer / obj: author", "8"}},
+            {{"blocked.bme", "Group Song [BLOCKED 7]", "composer", "1"}}
         }}) {
             const auto path = importSource / file;
             std::filesystem::copy_file(exe.parent_path() / L"Samples" / L"TimingAndKeys.bme", path);
             std::ofstream output(path, std::ios::app);
             output << "\n#TITLE " << title << "\n#SUBTITLE \n#ARTIST " << artist << "\n#PLAYLEVEL " << level << '\n';
+            if (std::string(file) == "blocked.bme") output << "#WAV01 absent.wav\n";
         }
         std::filesystem::copy_file(exe.parent_path() / L"Samples" / L"click.wav", importSource / L"click.wav");
         WritePrivateProfileStringW(L"Library", L"LastFolder", importSource.c_str(), config.c_str());
@@ -269,7 +291,7 @@ int wmain(int argc, wchar_t** argv) {
             require(SendMessageTimeoutW(app.main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &response) != 0, "UI blocked during song import");
             wchar_t text[256]{};
             SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 256, reinterpret_cast<LPARAM>(text));
-            return std::wstring(text).find(L"1곡 · 2개 채보") != std::wstring::npos;
+            return std::wstring(text).find(L"3개 채보를 불러왔습니다") != std::wstring::npos;
         };
         require(waitUntil(scanComplete), "imported library scan did not complete");
         wchar_t storedFolder[32768]{};
@@ -300,6 +322,11 @@ int wmain(int argc, wchar_t** argv) {
         }
         postKey(importedList, VK_RIGHT);
         require(waitUntil([&] { return selectedLevel(L"레벨 8", L"[NORMAL 7]"); }), "right arrow did not switch chart");
+        screenshot(app.main, validation / L"song-select-preview.bmp");
+        SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
+        require(SendMessageW(importedList, LVM_GETITEMCOUNT, 0, 0) == 1 && !IsWindowEnabled(GetDlgItem(app.main, 1003)), "blocked variant was not separated into hidden list");
+        SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
+        require(waitUntil([&] { return selectedLevel(L"레벨 8", L"[NORMAL 7]"); }), "selected difficulty was lost after hidden view");
         postKey(app.main, VK_LEFT);
         require(waitUntil([&] { return selectedLevel(L"레벨 6", L"[LIGHT 7]"); }), "left arrow did not restore chart");
         SendMessageW(app.main, WM_COMMAND, 1003, 0);

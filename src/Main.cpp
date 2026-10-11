@@ -77,6 +77,7 @@ constexpr int ID_GEAR_POSITION = 1024;
 constexpr int ID_COMPOSITION = 1025;
 constexpr int ID_JUDGEMENT_PROFILE = 1026;
 constexpr int ID_NOTE_HEIGHT = 1027;
+constexpr int ID_HIDDEN_SONGS = 1028;
 constexpr int ID_CATEGORY_BASE = 1060;
 constexpr int ID_VOLUME_BASE = 1030;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
@@ -99,6 +100,10 @@ constexpr std::array<UINT, 8> DEFAULT_KEYS{ VK_LSHIFT, 'S', 'D', 'F', VK_SPACE, 
 
 HWND gWindow{};
 HWND gList{}, gFolder{}, gStatus{}, gInfo{};
+HWND gHiddenSongs{};
+HIMAGELIST gSongRowImages{};
+bool gShowHiddenCharts{};
+std::array<int, 2> gBrowseSelections{ -1, -1 };
 HWND gOpen{}, gSamples{}, gPlay{}, gRescan{}, gHelp{}, gBind{};
 HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{};
@@ -517,13 +522,12 @@ void initializeSettingsPath() {
 
 std::wstring selectedInfo(const bms::Chart& chart) {
     std::wstring text = chart.artist.empty() ? L"아티스트 미상" : chart.artist;
-    text += L"  ·  " + bms::BmsParser::modeLabel(chart.mode);
     if (!chart.playLevel.empty()) text += L"  ·  레벨 " + chart.playLevel;
     text += L"  ·  BPM " + number(chart.initialBpm, 1);
     if (chart.sharedSampleDefinitions) text += L"\r\n[experiment] 같은 폴더 채보의 샘플 정의를 공유합니다.";
     if (!chart.silentSampleIds.empty()) text += L"\r\n정의가 생략된 샘플 ID " + std::to_wstring(chart.silentSampleIds.size()) + L"개는 무음 노트로 처리합니다.";
     if (!chart.playable) text += L"\r\n실행 차단: " + chart.blockReason;
-    else text += L"\r\nEnter 또는 아래 버튼으로 시작 · " + keySummary() + L" · Esc로 목록으로 돌아가기";
+    else text += L"\r\nEnter: 플레이 · Space: 설정";
     return text;
 }
 
@@ -554,20 +558,29 @@ bool cycleSelectedVariant(int delta);
 void updateSelection() {
     const int index = selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) {
-        setText(gInfo, L"곡을 선택한 뒤 ← / → 키로 같은 곡의 난이도를 고르고 Enter로 플레이하세요.");
+        setText(gInfo, !gLoading && !gCharts.empty() && !gShowHiddenCharts &&
+            !std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return chart.playable; }) ?
+            L"실행 가능한 채보가 없습니다. 숨겨진 파일 보기에서 차단 이유를 확인하세요." :
+            L"곡을 선택한 뒤 ← / → 키로 같은 곡의 난이도를 고르고 Enter로 플레이하세요.");
         EnableWindow(gPlay, FALSE);
         return;
     }
     const auto& chart = gCharts[static_cast<size_t>(index)];
-    std::wstring info = selectedInfo(chart);
+    std::wstring info = chart.title;
+    if (!chart.subtitle.empty()) info += L"\r\n" + chart.subtitle;
+    info += L"\r\n\r\n" + selectedInfo(chart);
     const int groupIndex = selectedGroupIndex();
     if (groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size())) {
         const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
         if (group.chartIndices.size() > 1) {
             std::wstring variant = chart.subtitle;
-            if (variant.empty()) variant = chart.title == group.title ? chart.path.stem().wstring() : chart.title;
+            if (variant.empty()) {
+                const bool prefix = bms::toLower(chart.title).starts_with(bms::toLower(group.title));
+                variant = prefix && chart.title.size() > group.title.size() ?
+                    bms::trimSongTitle(chart.title.substr(group.title.size())) : chart.path.stem().wstring();
+            }
             info += L"\r\n채보 " + variant + L"  ·  " + std::to_wstring(group.selectedVariant + 1) + L" / " +
-                std::to_wstring(group.chartIndices.size()) + L"  ·  ← / → 난이도 변경";
+                std::to_wstring(group.chartIndices.size()) + L"\r\n← / → 난이도 변경";
         }
     }
     setText(gInfo, info);
@@ -584,30 +597,52 @@ void setSongRowText(size_t index, int rowIndex) {
     std::wstring artist = chart.artist.empty() ? L"-" : chart.artist;
     std::wstring level = chart.playLevel.empty() ? L"-" : chart.playLevel;
     std::wstring bpm = number(chart.initialBpm, 1);
-    std::wstring mode = bms::BmsParser::modeLabel(chart.mode);
-    std::wstring status = chart.playable ? L"실행 가능" : chart.blockReason;
-    if (group.chartIndices.size() > 1)
-        status = L"채보 " + std::to_wstring(group.selectedVariant + 1) + L" / " + std::to_wstring(group.chartIndices.size()) + L" · " + status;
-    if (chart.sharedSampleDefinitions) status = L"[experiment] " + status;
-    ListView_SetItemText(gList, rowIndex, 0, title.data());
-    ListView_SetItemText(gList, rowIndex, 1, artist.data());
-    ListView_SetItemText(gList, rowIndex, 2, level.data());
+    ListView_SetItemText(gList, rowIndex, 0, level.data());
+    ListView_SetItemText(gList, rowIndex, 1, title.data());
+    ListView_SetItemText(gList, rowIndex, 2, artist.data());
     ListView_SetItemText(gList, rowIndex, 3, bpm.data());
-    ListView_SetItemText(gList, rowIndex, 4, mode.data());
-    ListView_SetItemText(gList, rowIndex, 5, status.data());
 }
 
 void insertSongRow(size_t index) {
     LVITEMW row{};
     row.mask = LVIF_TEXT | LVIF_PARAM;
-    row.iItem = static_cast<int>(index);
+    row.iItem = ListView_GetItemCount(gList);
     row.pszText = const_cast<LPWSTR>(L"");
     row.lParam = static_cast<LPARAM>(index);
-    if (ListView_InsertItem(gList, &row) >= 0) setSongRowText(index, static_cast<int>(index));
+    const int inserted = ListView_InsertItem(gList, &row);
+    if (inserted >= 0) setSongRowText(index, inserted);
 }
 
 void refreshSongRow(size_t index) {
-    if (index < gSongGroups.size()) setSongRowText(index, static_cast<int>(index));
+    LVFINDINFOW find{}; find.flags = LVFI_PARAM; find.lParam = static_cast<LPARAM>(index);
+    const int row = ListView_FindItem(gList, -1, &find);
+    if (index < gSongGroups.size() && row >= 0) setSongRowText(index, row);
+}
+
+void rebuildSongRows(int preferred = -1) {
+    SendMessageW(gList, WM_SETREDRAW, FALSE, 0);
+    ListView_DeleteAllItems(gList);
+    int selectedRow = -1;
+    size_t hiddenCount = 0;
+    for (const auto& chart : gCharts) if (!chart.playable) ++hiddenCount;
+    for (size_t i = 0; i < gSongGroups.size(); ++i) {
+        const auto& group = gSongGroups[i];
+        if (group.chartIndices.empty() || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
+        if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
+        insertSongRow(i);
+    }
+    if (selectedRow < 0 && ListView_GetItemCount(gList) > 0) selectedRow = 0;
+    if (selectedRow >= 0) {
+        ListView_SetItemState(gList, selectedRow, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        ListView_EnsureVisible(gList, selectedRow, FALSE);
+    }
+    SendMessageW(gList, WM_SETREDRAW, TRUE, 0);
+    setText(gHiddenSongs, gShowHiddenCharts ? L"곡 목록으로 돌아가기" : L"숨겨진 파일 보기 (" + std::to_wstring(hiddenCount) + L")");
+    EnableWindow(gHiddenSongs, !gLoading && (gShowHiddenCharts || hiddenCount != 0));
+    updateSelection();
+    SetFocus(gList);
+    InvalidateRect(gList, nullptr, TRUE);
+    InvalidateRect(gWindow, nullptr, FALSE);
 }
 
 bool cycleSelectedVariant(int delta) {
@@ -665,6 +700,7 @@ void buildSongGroups() {
     for (size_t chartIndex = 0; chartIndex < gCharts.size(); ++chartIndex) {
         const auto& chart = gCharts[chartIndex];
         auto identity = bms::songGroupIdentity(chart, baseTitles[chartIndex]);
+        identity += chart.playable ? L"\x1fplayable" : L"\x1fhidden";
         auto [entry, inserted] = byIdentity.try_emplace(std::move(identity), gSongGroups.size());
         if (inserted) {
             SongGroup group;
@@ -717,6 +753,9 @@ void scanFolder(const std::filesystem::path& folder, bool copyToLibrary = true) 
     ListView_DeleteAllItems(gList);
     gCharts.clear();
     gSongGroups.clear();
+    gShowHiddenCharts = false;
+    gBrowseSelections.fill(-1);
+    EnableWindow(gHiddenSongs, FALSE);
     insertLoadingRow();
     setStatus(copyToLibrary ? L"곡 폴더 복사본을 준비하고 있습니다..." : L"BMS 계열 채보를 검색하고 있습니다...");
     UpdateWindow(gWindow);
@@ -826,6 +865,7 @@ void showBrowseView() {
     ShowWindow(gPlay, SW_SHOW);
     ShowWindow(gRescan, SW_SHOW);
     ShowWindow(gSettingsButton, SW_SHOW);
+    ShowWindow(gHiddenSongs, SW_SHOW);
     setStatus(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.");
     updateSelection();
     SetFocus(gWindow);
@@ -911,6 +951,7 @@ void finishSelectedChart() {
     ShowWindow(gPlay, SW_HIDE);
     ShowWindow(gRescan, SW_HIDE);
     ShowWindow(gSettingsButton, SW_HIDE);
+    ShowWindow(gHiddenSongs, SW_HIDE);
     SetFocus(gWindow);
     gPlaying = true;
     gFramePacer.reset(gTargetFps);
@@ -1189,8 +1230,10 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
 void drawBrowseScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
     fillRect(dc, client, RGB(16, 20, 28));
-    drawText(dc, L"BMS PLAYER", 26, 18, RGB(125, 211, 252), gFont);
-    drawText(dc, L"7+1 KEY  /  Space: 설정", 190, 22, RGB(126, 145, 169), gSmallFont);
+    drawText(dc, L"MUSIC SELECT", 26, 18, RGB(125, 211, 252), gFont);
+    drawText(dc, L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   Enter 플레이", 26, 46, RGB(126, 145, 169), gSmallFont);
+    const int rightPanel = 24 + (gWindowWidth - 48) * 32 / 100 + 20;
+    drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
 }
 
 void drawResultScreen(HDC dc) {
@@ -1386,21 +1429,26 @@ void layoutControls() {
     if (!gList) return;
     const int margin = 24;
     const int top = 104;
-    const int buttonsY = gWindowHeight - 132;
-    const int listWidth = gWindowWidth - 2 * margin;
-    MoveWindow(gFolder, margin, 56, listWidth, 26, TRUE);
-    MoveWindow(gList, margin, top, listWidth, buttonsY - top - 110, TRUE);
-    MoveWindow(gInfo, margin, buttonsY - 98, listWidth, 60, TRUE);
-    MoveWindow(gStatus, margin, gWindowHeight - 40, listWidth, 24, TRUE);
-    constexpr std::array<int, 5> widths{ 150, 150, 170, 130, 150 };
-    constexpr int gap = 10;
-    constexpr int totalWidth = 150 + 150 + 170 + 130 + 150 + gap * 4;
-    int x = std::max(margin, (gWindowWidth - totalWidth) / 2);
-    MoveWindow(gOpen, x, buttonsY, widths[0], 42, TRUE); x += widths[0] + gap;
-    MoveWindow(gSamples, x, buttonsY, widths[1], 42, TRUE); x += widths[1] + gap;
-    MoveWindow(gPlay, x, buttonsY, widths[2], 42, TRUE); x += widths[2] + gap;
-    MoveWindow(gRescan, x, buttonsY, widths[3], 42, TRUE); x += widths[3] + gap;
-    MoveWindow(gSettingsButton, x, buttonsY, widths[4], 42, TRUE);
+    const int totalWidth = gWindowWidth - 2 * margin;
+    const int leftWidth = totalWidth * 32 / 100;
+    const int rightX = margin + leftWidth + 20;
+    const int listWidth = totalWidth - leftWidth - 20;
+    MoveWindow(gFolder, margin, 76, leftWidth, 22, TRUE);
+    MoveWindow(gList, rightX, top, listWidth, gWindowHeight - top - 116, TRUE);
+    MoveWindow(gInfo, margin, top, leftWidth, 240, TRUE);
+    MoveWindow(gPlay, margin, top + 256, leftWidth, 44, TRUE);
+    const int half = (leftWidth - 10) / 2;
+    MoveWindow(gOpen, margin, gWindowHeight - 148, half, 38, TRUE);
+    MoveWindow(gSamples, margin + half + 10, gWindowHeight - 148, half, 38, TRUE);
+    MoveWindow(gRescan, margin, gWindowHeight - 98, half, 38, TRUE);
+    MoveWindow(gSettingsButton, margin + half + 10, gWindowHeight - 98, half, 38, TRUE);
+    MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
+    MoveWindow(gStatus, margin, gWindowHeight - 40, totalWidth, 24, TRUE);
+    const int usable = std::max(400, listWidth - GetSystemMetrics(SM_CXVSCROLL) - 4);
+    ListView_SetColumnWidth(gList, 0, 58);
+    ListView_SetColumnWidth(gList, 1, (usable - 128) * 66 / 100);
+    ListView_SetColumnWidth(gList, 2, (usable - 128) - (usable - 128) * 66 / 100);
+    ListView_SetColumnWidth(gList, 3, 70);
 }
 
 void ensureBackBuffer(HDC referenceDc, int width, int height) {
@@ -1923,21 +1971,51 @@ LRESULT handleCustomDraw(LPARAM lParam) {
     auto* draw = reinterpret_cast<NMLVCUSTOMDRAW*>(lParam);
     switch (draw->nmcd.dwDrawStage) {
     case CDDS_PREPAINT: return CDRF_NOTIFYITEMDRAW;
-    case CDDS_ITEMPREPAINT: return CDRF_NOTIFYSUBITEMDRAW;
-    case CDDS_ITEMPREPAINT | CDDS_SUBITEM: {
+    case CDDS_ITEMPREPAINT: {
         const auto groupIndex = static_cast<int>(draw->nmcd.lItemlParam);
-        const bool selected = (draw->nmcd.uItemState & CDIS_SELECTED) != 0;
-        bool playable = false;
-        if (groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size())) {
+        const int row = static_cast<int>(draw->nmcd.dwItemSpec);
+        const bool selected = (ListView_GetItemState(gList, row, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+        RECT bounds{}; ListView_GetItemRect(gList, row, &bounds, LVIR_BOUNDS);
+        HDC dc = draw->nmcd.hdc;
+        const int saved = SaveDC(dc);
+        SetBkMode(dc, TRANSPARENT);
+        fillRect(dc, bounds, row % 2 ? RGB(19, 23, 31) : RGB(25, 29, 37));
+        if (selected) {
+            const int height = std::max(1L, bounds.bottom - bounds.top);
+            for (int y = bounds.top; y < bounds.bottom; ++y) {
+                const int shade = (bounds.bottom - y) * 100 / height;
+                fillRect(dc, {bounds.left, y, bounds.right, y + 1}, RGB(10 + shade / 4, 36 + shade / 2, 65 + shade / 2));
+            }
+            fillRect(dc, {bounds.left, bounds.top, bounds.right, bounds.top + 2}, RGB(92, 210, 255));
+            fillRect(dc, {bounds.left, bounds.bottom - 2, bounds.right, bounds.bottom}, RGB(36, 125, 180));
+        } else {
+            fillRect(dc, {bounds.left, bounds.bottom - 1, bounds.right, bounds.bottom}, RGB(50, 56, 64));
+        }
+        if (groupIndex < 0 || groupIndex >= static_cast<int>(gSongGroups.size())) {
+            bounds.left += 12;
+            SelectObject(dc, gListFont); SetTextColor(dc, RGB(173, 215, 238));
+            DrawTextW(dc, L"Loading...", -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        } else {
             const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
-            if (!group.chartIndices.empty()) {
-                const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
-                playable = gCharts[group.chartIndices[variant]].playable;
+            const auto& chart = gCharts[group.chartIndices[group.selectedVariant]];
+            std::wstring title = chart.title;
+            if (!chart.subtitle.empty()) title += L"  " + chart.subtitle;
+            const std::array<std::wstring, 4> labels{chart.playLevel.empty() ? L"-" : chart.playLevel, title,
+                chart.artist.empty() ? L"-" : chart.artist, number(chart.initialBpm, 1)};
+            int x = bounds.left;
+            for (int column = 0; column < 4; ++column) {
+                const int width = ListView_GetColumnWidth(gList, column);
+                RECT cell{x + 8, bounds.top + 2, x + width - 8, bounds.bottom - 2};
+                SelectObject(dc, column == 0 ? gFont : column == 1 ? gListFont : gSmallFont);
+                SetTextColor(dc, !chart.playable ? RGB(128, 134, 145) : column == 0 ? RGB(255, 198, 65) :
+                    column == 1 ? (selected ? RGB(255, 255, 255) : RGB(151, 217, 242)) : RGB(192, 205, 218));
+                DrawTextW(dc, labels[static_cast<size_t>(column)].c_str(), -1, &cell,
+                    DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | (column == 0 ? DT_CENTER : DT_LEFT));
+                x += width;
             }
         }
-        draw->clrTextBk = selected ? (playable ? RGB(34, 57, 79) : RGB(30, 32, 37)) : (playable ? RGB(25, 32, 43) : RGB(15, 17, 21));
-        draw->clrText = selected ? (playable ? RGB(248, 250, 252) : RGB(112, 118, 128)) : (playable ? RGB(226, 232, 240) : RGB(79, 84, 93));
-        return CDRF_NEWFONT;
+        RestoreDC(dc, saved);
+        return CDRF_SKIPDEFAULT;
     }
     default: return CDRF_DODEFAULT;
     }
@@ -1958,24 +2036,30 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gResultRankFont = CreateFontW(-112, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gResultScoreFont = CreateFontW(-52, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 샘플곡 폴더를 여세요.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
-        gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
-        ListView_SetExtendedListViewStyle(gList, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
-        const std::array<std::pair<const wchar_t*, int>, 6> columns{ {{L"곡명 / 채보", 380}, {L"아티스트", 210}, {L"레벨", 72}, {L"BPM", 88}, {L"키 모드", 112}, {L"상태", 360}} };
+        gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 샘플곡 폴더를 여세요.", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
+        gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
+        ListView_SetExtendedListViewStyle(gList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+        ListView_SetBkColor(gList, RGB(10, 14, 21));
+        ListView_SetTextBkColor(gList, RGB(10, 14, 21));
+        gSongRowImages = ImageList_Create(1, 34, ILC_COLOR32, 1, 1);
+        if (gSongRowImages) ListView_SetImageList(gList, gSongRowImages, LVSIL_SMALL);
+        const std::array<std::pair<const wchar_t*, int>, 4> columns{ {{L"레벨", 58}, {L"곡명 / 채보", 380}, {L"아티스트", 210}, {L"BPM", 70}} };
         for (int i = 0; i < static_cast<int>(columns.size()); ++i) {
             LVCOLUMNW column{}; column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
             column.pszText = const_cast<LPWSTR>(columns[static_cast<size_t>(i)].first);
             column.cx = columns[static_cast<size_t>(i)].second; column.iSubItem = i;
             ListView_InsertColumn(gList, i, &column);
         }
-        gInfo = CreateWindowW(L"STATIC", L"곡을 선택하면 플레이 가능 여부와 실행 차단 사유가 표시됩니다.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_INFO)), nullptr, nullptr);
+        gInfo = CreateWindowW(L"STATIC", L"곡을 선택하면 상세 정보가 표시됩니다.", WS_CHILD | WS_VISIBLE | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_INFO)), nullptr, nullptr);
         gStatus = CreateWindowW(L"STATIC", L"폴더를 선택하거나 샘플곡으로 동작을 확인하세요.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), nullptr, nullptr);
         gOpen = CreateWindowW(L"BUTTON", L"곡 폴더 열기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_OPEN)), nullptr, nullptr);
         gSamples = CreateWindowW(L"BUTTON", L"샘플곡 열기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SAMPLES)), nullptr, nullptr);
         gPlay = CreateWindowW(L"BUTTON", L"선택 곡 플레이", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PLAY)), nullptr, nullptr);
         gRescan = CreateWindowW(L"BUTTON", L"다시 검색", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESCAN)), nullptr, nullptr);
         gSettingsButton = CreateWindowW(L"BUTTON", L"설정 (Space)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SETTINGS)), nullptr, nullptr);
-        for (HWND control : { gFolder, gInfo, gStatus, gOpen, gSamples, gPlay, gRescan, gSettingsButton }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
+        gHiddenSongs = CreateWindowW(L"BUTTON", L"숨겨진 파일 보기 (0)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_HIDDEN_SONGS)), nullptr, nullptr);
+        EnableWindow(gHiddenSongs, FALSE);
+        for (HWND control : { gFolder, gInfo, gStatus, gOpen, gSamples, gPlay, gRescan, gSettingsButton, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
         SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
         SendMessageW(gPlay, WM_SETFONT, reinterpret_cast<WPARAM>(gFont), TRUE);
         layoutControls();
@@ -2004,6 +2088,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gLoadWorker.joinable()) gLoadWorker.join();
         gLoading = false;
         EnableWindow(gSettingsButton, TRUE);
+        EnableWindow(gHiddenSongs, gShowHiddenCharts || std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; }));
         if (gLoadCancelled) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
             setStatus(L"불러오기를 취소했습니다."); updateSelection(); return 0;
@@ -2019,16 +2104,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", gCurrentFolder.c_str(), gSettingsFile.c_str());
             gCharts = std::move(gLoadResult.charts);
             buildSongGroups();
-            SendMessageW(gList, WM_SETREDRAW, FALSE, 0);
-            ListView_DeleteAllItems(gList);
-            for (size_t i = 0; i < gSongGroups.size(); ++i) insertSongRow(i);
-            SendMessageW(gList, WM_SETREDRAW, TRUE, 0); InvalidateRect(gList, nullptr, TRUE);
-            if (!gSongGroups.empty()) {
-                ListView_SetItemState(gList, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-                SetFocus(gList);
-            }
-            updateSelection();
-            std::wstring status = std::to_wstring(gSongGroups.size()) + L"곡 · " + std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다. 분석 " + number(gLoadResult.scanSeconds, 2) + L"초";
+            rebuildSongRows();
+            std::wstring status = std::to_wstring(ListView_GetItemCount(gList)) + L"곡 · " + std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다. 분석 " + number(gLoadResult.scanSeconds, 2) + L"초";
             if (gLoadResult.copiedFiles) status += L" · " + std::to_wstring(gLoadResult.copiedFiles) + L"개 파일을 Songs에 복사했습니다.";
             if (gLoadResult.unchangedFiles) status += L" · 변경 없는 " + std::to_wstring(gLoadResult.unchangedFiles) + L"개 파일은 유지했습니다.";
             setStatus(status);
@@ -2041,6 +2118,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case ID_RESCAN: if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
         case ID_PLAY: beginSelectedChart(); return 0;
         case ID_SETTINGS: openSettings(); return 0;
+        case ID_HIDDEN_SONGS:
+            if (gLoading || gPlaying || gShowingResult) return 0;
+            gBrowseSelections[gShowHiddenCharts ? 1 : 0] = selectedGroupIndex();
+            gShowHiddenCharts = !gShowHiddenCharts;
+            rebuildSongRows(gBrowseSelections[gShowHiddenCharts ? 1 : 0]);
+            return 0;
         case ID_HELP:
             MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, 노트 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\n재생 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\nPageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\nEsc: 곡 목록으로\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
             return 0;
@@ -2163,6 +2246,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gFont) DeleteObject(gFont);
         if (gSmallFont) DeleteObject(gSmallFont);
         if (gListFont) DeleteObject(gListFont);
+        if (gSongRowImages) ImageList_Destroy(gSongRowImages);
         if (gHudBoldFont) DeleteObject(gHudBoldFont);
         if (gComboFont) DeleteObject(gComboFont);
         if (gJudgementFont) DeleteObject(gJudgementFont);
