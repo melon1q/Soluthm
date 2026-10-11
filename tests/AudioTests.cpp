@@ -1,39 +1,62 @@
 #include "AudioEngine.h"
 
 #include <mfapi.h>
+#include <chrono>
+#include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <windows.h>
+
+namespace {
+
+void writeWave(const std::filesystem::path& path) {
+    constexpr uint32_t rate = 44100;
+    constexpr uint16_t channels = 2, bits = 16;
+    constexpr uint32_t frames = 2205;
+    constexpr uint32_t dataSize = frames * channels * sizeof(int16_t);
+    std::ofstream out(path, std::ios::binary);
+    auto write = [&out](const auto& value) { out.write(reinterpret_cast<const char*>(&value), sizeof(value)); };
+    out.write("RIFF", 4); uint32_t riff = 36 + dataSize; write(riff); out.write("WAVEfmt ", 8);
+    uint32_t fmtSize = 16; write(fmtSize); uint16_t format = 1; write(format); write(channels); write(rate);
+    uint32_t byteRate = rate * channels * bits / 8; write(byteRate); uint16_t align = channels * bits / 8; write(align); write(bits);
+    out.write("data", 4); write(dataSize);
+    for (uint32_t i = 0; i < frames; ++i) {
+        const double phase = 6.283185307179586 * 523.25 * i / rate;
+        const int16_t sample = static_cast<int16_t>(std::sin(phase) * 4500.0);
+        write(sample); write(sample);
+    }
+}
+
+} // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::cerr << "AudioTests requires the sample chart directory.\n";
-        return 2;
-    }
     const HRESULT startup = MFStartup(MF_VERSION, MFSTARTUP_LITE);
     if (FAILED(startup)) {
         std::cerr << "Media Foundation startup failed.\n";
         return 1;
     }
     int result = 0;
-    {
-        const std::filesystem::path samples(argv[1]);
-        auto parsed = bms::BmsParser().parse(samples / L"TimingAndKeys.bme");
-        if (!parsed.chart.playable) {
-            std::cerr << "Sample chart is not playable.\n";
+    const auto root = std::filesystem::temp_directory_path() /
+        (L"BmsPlayerAudioTests_" + std::to_wstring(GetCurrentProcessId()) + L"_" +
+            std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
+    try {
+        std::filesystem::create_directories(root);
+        const auto wavePath = root / L"generated-tone.wav";
+        writeWave(wavePath);
+        bms::Chart chart;
+        chart.samples.emplace(L"01", wavePath);
+        AudioEngine audio;
+        std::wstring error;
+        if (!audio.prepare(chart, error)) {
+            std::wcerr << L"Generated WAV decode test failed: " << error << L"\n";
             result = 1;
         } else {
-            AudioEngine audio;
-            std::wstring error;
-            if (!audio.prepare(parsed.chart, error)) {
-                std::wcerr << L"WAV decode test failed: " << error << L"\n";
-                result = 1;
-            } else {
-                std::cout << "AudioTests: Windows Media Foundation WAV decode passed.\n";
-            }
+            std::cout << "AudioTests: generated WAV decoded with Windows Media Foundation.\n";
         }
-        if (result == 0 && argc > 2) {
-            const std::filesystem::path externalPath(argv[2]);
+        if (result == 0 && argc > 1) {
+            const std::filesystem::path externalPath(argv[1]);
             bms::Chart encodedChart;
             if (bms::toLower(externalPath.extension().wstring()) == L".ogg")
                 encodedChart.samples.emplace(L"01", externalPath);
@@ -45,15 +68,20 @@ int main(int argc, char** argv) {
                 } else encodedChart = std::move(externalParsed.chart);
             }
             AudioEngine encodedAudio;
-            std::wstring error;
-            if (result == 0 && !encodedAudio.prepare(encodedChart, error)) {
-                std::wcerr << L"Encoded audio decode test failed: " << error << L"\n";
+            std::wstring encodedError;
+            if (result == 0 && !encodedAudio.prepare(encodedChart, encodedError)) {
+                std::wcerr << L"Encoded audio decode test failed: " << encodedError << L"\n";
                 result = 1;
             } else if (result == 0) {
                 std::cout << "AudioTests: external encoded audio decode passed.\n";
             }
         }
+    } catch (const std::exception& error) {
+        std::cerr << "AudioTests failed: " << error.what() << "\n";
+        result = 1;
     }
+    std::error_code ignored;
+    std::filesystem::remove_all(root, ignored);
     MFShutdown();
     return result;
 }

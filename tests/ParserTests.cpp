@@ -175,16 +175,6 @@ int main(int argc, char** argv) {
         auto local = bms::BmsParser().parse(sharingRoot / L"local.bme");
         require(!local.chart.playable && !local.chart.sharedSampleDefinitions, "로컬 정의보다 공유 정의를 우선함");
 
-        if (argc > 1) {
-            const auto samples = std::filesystem::path(argv[1]);
-            auto demo = bms::BmsParser().parse(samples / L"TimingAndKeys.bme");
-            require(demo.chart.playable, "동봉 7+1키 샘플 채보가 실행 불가 상태임");
-            for (const auto& filename : { L"Unsupported-5key.bms", L"Unsupported-Double.bme", L"Unsupported-Popn.pms" }) {
-                auto unsupported = bms::BmsParser().parse(samples / filename);
-                require(!unsupported.chart.playable, "동봉 비대상 모드 샘플이 실행 가능 상태임");
-            }
-        }
-
         if (argc > 2) {
             const auto externalFolder = std::filesystem::path(argv[2]);
             for (const auto* filename : { L"__Cat's_rule_Easy3.bms", L"__Cat's_rule_Hyper9.bms", L"__Cat's_rule_Insane12.bms", L"__Cat's_rule_Normal7.bms" }) {

@@ -53,7 +53,6 @@
 namespace {
 
 constexpr int ID_OPEN = 1001;
-constexpr int ID_SAMPLES = 1002;
 constexpr int ID_PLAY = 1003;
 constexpr int ID_RESCAN = 1004;
 constexpr int ID_LIST = 1005;
@@ -107,7 +106,7 @@ HWND gHiddenSongs{};
 HIMAGELIST gSongRowImages{};
 bool gShowHiddenCharts{};
 std::array<int, 2> gBrowseSelections{ -1, -1 };
-HWND gOpen{}, gSamples{}, gPlay{}, gRescan{}, gHelp{}, gBind{};
+HWND gOpen{}, gPlay{}, gRescan{}, gHelp{}, gBind{};
 HWND gResultNext{};
 HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{};
@@ -758,10 +757,8 @@ void buildSongGroups() {
     });
 }
 
-void scanFolder(const std::filesystem::path& folder, bool copyToLibrary = true) {
+void scanFolder(const std::filesystem::path& folder) {
     if (gLoading) return;
-    if (_wcsicmp(folder.lexically_normal().c_str(), (executableFolder() / L"Samples").lexically_normal().c_str()) == 0)
-        copyToLibrary = false;
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gAudio.stop();
     gPlaying = false;
@@ -774,14 +771,14 @@ void scanFolder(const std::filesystem::path& folder, bool copyToLibrary = true) 
     gBrowseSelections.fill(-1);
     EnableWindow(gHiddenSongs, FALSE);
     insertLoadingRow();
-    setStatus(copyToLibrary ? L"곡 폴더 복사본을 준비하고 있습니다..." : L"BMS 계열 채보를 검색하고 있습니다...");
+    setStatus(L"곡 폴더 복사본을 준비하고 있습니다...");
     UpdateWindow(gWindow);
 
     gLoading = true; gLoadCancelled = false;
     gLoadResult = {};
     EnableWindow(gPlay, FALSE);
     const auto libraryRoot = executableFolder() / L"Songs";
-    gLoadWorker = std::thread([folder, libraryRoot, copyToLibrary] {
+    gLoadWorker = std::thread([folder, libraryRoot] {
     auto& charts = gLoadResult.charts;
     try {
     const auto progress = [](WPARAM stage) {
@@ -794,12 +791,10 @@ void scanFolder(const std::filesystem::path& folder, bool copyToLibrary = true) 
         };
     };
     gLoadResult.folder = folder;
-    if (copyToLibrary) {
-        const auto imported = bms::importSongFolder(folder, libraryRoot, &gLoadCancelled, progress(1));
-        gLoadResult.folder = imported.folder;
-        gLoadResult.copiedFiles = imported.copiedFiles;
-        gLoadResult.unchangedFiles = imported.unchangedFiles;
-    }
+    const auto imported = bms::importSongFolder(folder, libraryRoot, &gLoadCancelled, progress(1));
+    gLoadResult.folder = imported.folder;
+    gLoadResult.copiedFiles = imported.copiedFiles;
+    gLoadResult.unchangedFiles = imported.unchangedFiles;
     const auto start = std::chrono::steady_clock::now();
     charts = bms::scanSongFolder(gLoadResult.folder, &gLoadCancelled, progress(2));
     std::stable_sort(charts.begin(), charts.end(), [&](const bms::Chart& a, const bms::Chart& b) {
@@ -878,7 +873,6 @@ void showBrowseView() {
     ShowWindow(gStatus, SW_SHOW);
     ShowWindow(gInfo, SW_SHOW);
     ShowWindow(gOpen, SW_SHOW);
-    ShowWindow(gSamples, SW_SHOW);
     ShowWindow(gPlay, SW_SHOW);
     ShowWindow(gRescan, SW_SHOW);
     ShowWindow(gSettingsButton, SW_SHOW);
@@ -967,7 +961,6 @@ void finishSelectedChart() {
     ShowWindow(gStatus, SW_HIDE);
     ShowWindow(gInfo, SW_HIDE);
     ShowWindow(gOpen, SW_HIDE);
-    ShowWindow(gSamples, SW_HIDE);
     ShowWindow(gPlay, SW_HIDE);
     ShowWindow(gRescan, SW_HIDE);
     ShowWindow(gSettingsButton, SW_HIDE);
@@ -1334,7 +1327,7 @@ void captureBrowseBackdrop() {
     }
 
     drawBrowseScreen(gResultBackdropDc);
-    const std::array<HWND, 10> controls{gFolder, gInfo, gList, gStatus, gOpen, gSamples, gPlay, gRescan, gSettingsButton, gHiddenSongs};
+    const std::array<HWND, 9> controls{gFolder, gInfo, gList, gStatus, gOpen, gPlay, gRescan, gSettingsButton, gHiddenSongs};
     for (HWND control : controls) {
         if (!control || !IsWindowVisible(control)) continue;
         RECT bounds{}, controlClient{};
@@ -1620,8 +1613,7 @@ void layoutControls() {
     MoveWindow(gInfo, margin, top, leftWidth, 240, TRUE);
     MoveWindow(gPlay, margin, top + 256, leftWidth, 44, TRUE);
     const int half = (leftWidth - 10) / 2;
-    MoveWindow(gOpen, margin, gWindowHeight - 148, half, 38, TRUE);
-    MoveWindow(gSamples, margin + half + 10, gWindowHeight - 148, half, 38, TRUE);
+    MoveWindow(gOpen, margin, gWindowHeight - 148, leftWidth, 38, TRUE);
     MoveWindow(gRescan, margin, gWindowHeight - 98, half, 38, TRUE);
     MoveWindow(gSettingsButton, margin + half + 10, gWindowHeight - 98, half, 38, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
@@ -2219,7 +2211,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gResultTitleFont = CreateFontW(-34, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gResultDetailsFont = CreateFontW(-20, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gResultNextFont = CreateFontW(-22, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 샘플곡 폴더를 여세요.", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
+        gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하세요.", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
         gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
         ListView_SetExtendedListViewStyle(gList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         ListView_SetBkColor(gList, RGB(10, 14, 21));
@@ -2234,9 +2226,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             ListView_InsertColumn(gList, i, &column);
         }
         gInfo = CreateWindowW(L"STATIC", L"곡을 선택하면 상세 정보가 표시됩니다.", WS_CHILD | WS_VISIBLE | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_INFO)), nullptr, nullptr);
-        gStatus = CreateWindowW(L"STATIC", L"폴더를 선택하거나 샘플곡으로 동작을 확인하세요.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), nullptr, nullptr);
+        gStatus = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 기존 곡 라이브러리를 불러오세요.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), nullptr, nullptr);
         gOpen = CreateWindowW(L"BUTTON", L"곡 폴더 열기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_OPEN)), nullptr, nullptr);
-        gSamples = CreateWindowW(L"BUTTON", L"샘플곡 열기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SAMPLES)), nullptr, nullptr);
         gPlay = CreateWindowW(L"BUTTON", L"선택 곡 플레이", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PLAY)), nullptr, nullptr);
         gRescan = CreateWindowW(L"BUTTON", L"다시 검색", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESCAN)), nullptr, nullptr);
         gSettingsButton = CreateWindowW(L"BUTTON", L"설정 (Space)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SETTINGS)), nullptr, nullptr);
@@ -2245,7 +2236,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SendMessageW(gResultNext, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
         ShowWindow(gResultNext, SW_HIDE);
         EnableWindow(gHiddenSongs, FALSE);
-        for (HWND control : { gFolder, gInfo, gStatus, gOpen, gSamples, gPlay, gRescan, gSettingsButton, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
+        for (HWND control : { gFolder, gInfo, gStatus, gOpen, gPlay, gRescan, gSettingsButton, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
         SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
         SendMessageW(gPlay, WM_SETFONT, reinterpret_cast<WPARAM>(gFont), TRUE);
         layoutControls();
@@ -2317,7 +2308,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case ID_OPEN: { if (gLoading) return 0; std::filesystem::path folder; if (chooseFolder(folder)) scanFolder(folder); return 0; }
-        case ID_SAMPLES: scanFolder(executableFolder() / L"Samples", false); return 0;
         case ID_RESCAN: if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
         case ID_PLAY: beginSelectedChart(); return 0;
         case ID_RESULT_NEXT: if (gShowingResult) showBrowseView(); return 0;

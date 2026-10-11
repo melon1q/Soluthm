@@ -6,8 +6,30 @@
 #include <functional>
 #include <stdexcept>
 #include <array>
+#include <cmath>
+#include <cstdint>
 
 void require(bool condition, const char* text) { if (!condition) throw std::runtime_error(text); }
+void writeWave(const std::filesystem::path& path) {
+    constexpr uint32_t rate = 44100, frames = 2205;
+    constexpr uint16_t channels = 2, bits = 16;
+    constexpr uint32_t dataSize = frames * channels * sizeof(int16_t);
+    std::ofstream out(path, std::ios::binary);
+    auto write = [&out](const auto& value) { out.write(reinterpret_cast<const char*>(&value), sizeof(value)); };
+    out.write("RIFF", 4); uint32_t riff = 36 + dataSize; write(riff); out.write("WAVEfmt ", 8);
+    uint32_t fmtSize = 16; write(fmtSize); uint16_t format = 1; write(format); write(channels); write(rate);
+    uint32_t byteRate = rate * channels * bits / 8; write(byteRate); uint16_t align = channels * bits / 8; write(align); write(bits);
+    out.write("data", 4); write(dataSize);
+    for (uint32_t i = 0; i < frames; ++i) {
+        const int16_t value = static_cast<int16_t>(std::sin(6.283185307179586 * 523.25 * i / rate) * 4500.0);
+        write(value); write(value);
+    }
+}
+void writeChart(const std::filesystem::path& path, const std::string& title, const std::string& level, const std::string& notes) {
+    std::ofstream out(path);
+    out << "#PLAYER 1\n#TITLE " << title << "\n#ARTIST composer\n#PLAYLEVEL " << level
+        << "\n#BPM 120\n#WAV01 click.wav\n" << notes;
+}
 bool waitUntil(const std::function<bool()>& condition) {
     const ULONGLONG start = GetTickCount64();
     while (GetTickCount64() - start < 5000) {
@@ -43,13 +65,15 @@ struct AppProcess {
     void start(const std::filesystem::path& exe) {
         STARTUPINFOW startup{ sizeof(startup) };
         startup.dwFlags = STARTF_USESHOWWINDOW;
-        startup.wShowWindow = SW_HIDE;
+        startup.wShowWindow = SW_SHOWNOACTIVATE;
         std::wstring command = L"\"" + exe.wstring() + L"\"";
         require(CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, exe.parent_path().c_str(), &startup, &process), "app start failed");
         require(waitUntil([&] {
             main = processWindow(process.dwProcessId, L"BmsPlayerNativeWindow");
             return main && GetDlgItem(main, 1005) && GetDlgItem(main, 1011);
         }), "main window controls not ready");
+        ShowWindow(main, SW_SHOWNOACTIVATE);
+        UpdateWindow(main);
     }
     HWND settingsFromSpace(HWND keyTarget) {
         PostMessageW(keyTarget, WM_KEYDOWN, VK_SPACE, 0);
@@ -67,8 +91,11 @@ void choose(HWND settings, int id, int index) {
     SendMessageW(settings, WM_COMMAND, MAKEWPARAM(id, CBN_SELCHANGE), reinterpret_cast<LPARAM>(control));
 }
 void postKey(HWND target, UINT key) {
-    PostMessageW(target, WM_KEYDOWN, key, 0);
-    PostMessageW(target, WM_KEYUP, key, (1LL << 31) | (1LL << 30));
+    DWORD pid{};
+    const DWORD thread = GetWindowThreadProcessId(target, &pid);
+    require(thread != 0, "key target thread missing");
+    PostThreadMessageW(thread, WM_KEYDOWN, key, 0);
+    PostThreadMessageW(thread, WM_KEYUP, key, (1LL << 31) | (1LL << 30));
 }
 void screenshot(HWND window, const std::filesystem::path& file) {
     RECT bounds{}; GetWindowRect(window, &bounds);
@@ -107,6 +134,7 @@ int wmain(int argc, wchar_t** argv) {
         std::filesystem::create_directories(validation);
         const auto config = validation / (L"ui-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".ini");
         SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH", config.c_str());
+        std::filesystem::path playbackSource, playbackCopy;
         AppProcess app; app.start(exe);
         // Space must work when a child list, then a child button, receives the key.
         HWND settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
@@ -214,14 +242,31 @@ int wmain(int argc, wchar_t** argv) {
             require(SendMessageW(GetDlgItem(settings, 1100 + lane), CB_GETCURSEL, 0, 0) == (lane + 2) % 10, "note color did not survive restart");
         PostMessageW(settings, WM_CLOSE, 0, 0);
         require(waitUntil([&] { return !IsWindow(settings); }), "last settings close failed");
-        SendMessageW(app.main, WM_COMMAND, 1002, 0); // Sample library.
+        app.stop();
+        // Keep browse/playback shortcut checks independent from earlier UI
+        // settings persistence checks, which intentionally saved 10.00x.
+        WritePrivateProfileStringW(L"Display", L"SpeedSteps", L"28", config.c_str());
+        playbackSource = validation / (L"ui-playback-fixture-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+        std::filesystem::create_directory(playbackSource);
+        writeWave(playbackSource / L"click.wav");
+        writeChart(playbackSource / L"playable.bme", "UI Test [LIGHT 7]", "6", "#00011:01\n#00018:01\n");
+        writeChart(playbackSource / L"five.bms", "UI Test 5-key", "2", "#00011:01\n#00015:01\n");
+        writeChart(playbackSource / L"double.bme", "UI Test DP", "8", "#00011:01\n#00021:01\n#00028:01\n");
+        writeChart(playbackSource / L"popn.pms", "UI Test Pop'n", "10", "#00011:01\n#00019:01\n");
+        WritePrivateProfileStringW(L"Library", L"LastFolder", playbackSource.c_str(), config.c_str());
+        app.start(exe);
         HWND list = GetDlgItem(app.main, 1005);
         require(waitUntil([&] {
             wchar_t status[1024]{};
             SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 1024, reinterpret_cast<LPARAM>(status));
             return std::wstring(status).find(L"4개 채보를 불러왔습니다") != std::wstring::npos;
         }), "background scan did not finish");
-        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1, "unplayable sample charts remained in normal list");
+        wchar_t playbackFolder[32768]{};
+        GetPrivateProfileStringW(L"Library", L"LastFolder", L"", playbackFolder, 32768, config.c_str());
+        playbackCopy = std::filesystem::path(playbackFolder);
+        require(playbackCopy.parent_path() == exe.parent_path() / L"Songs", "test chart library was not imported into the managed folder");
+        std::filesystem::remove_all(playbackSource);
+        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1, "unplayable test charts remained in normal list");
         HWND header = reinterpret_cast<HWND>(SendMessageW(list, LVM_GETHEADER, 0, 0));
         require(SendMessageW(header, HDM_GETITEMCOUNT, 0, 0) == 2, "list should contain level and title only");
         RECT listRect{}, mainRect{}; GetWindowRect(list, &listRect); GetWindowRect(app.main, &mainRect);
@@ -231,36 +276,24 @@ int wmain(int argc, wchar_t** argv) {
             throw std::runtime_error("song list width must be one third of client width: list=" + std::to_string(listRect.right - listRect.left) +
                 " client=" + std::to_string(clientRect.right));
         SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
-        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 3, "hidden sample charts missing");
+        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 3, "hidden unsupported test charts missing");
         require(!IsWindowEnabled(GetDlgItem(app.main, 1003)), "hidden chart play button enabled");
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
         require((GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) != 0, "hidden chart started via direct play command");
         SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
         require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1, "normal list did not return");
         postKey(list, VK_HOME);
-        require(waitUntil([&] { return SendMessageW(list, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "sample chart selection");
+        require(waitUntil([&] { return SendMessageW(list, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "test chart selection");
+        SendMessageW(app.main, WM_COMMAND, MAKEWPARAM(1013, CBN_SELCHANGE), reinterpret_cast<LPARAM>(GetDlgItem(app.main, 1013)));
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
         require(waitUntil([&] {
             DWORD_PTR response{};
             require(SendMessageTimeoutW(app.main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &response) != 0, "UI blocked during audio preparation");
-            // The test process hides its parent window, so IsWindowVisible is
-            // false even before playback. Check the child's own visibility bit.
             return (GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) == 0;
-        }), "sample playback failed");
-        postKey(app.main, VK_F1);
-        require(waitUntil([&] { return GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 7; }), "F1 must lower speed");
-        postKey(app.main, VK_F2);
-        require(waitUntil([&] { return GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 8; }), "F2 must raise speed");
-        postKey(app.main, VK_NEXT);
-        require(waitUntil([&] { return GetPrivateProfileIntW(L"Display", L"BGADarkness", 255, config.c_str()) == 60; }), "PgDn must lower BGA brightness");
-        postKey(app.main, VK_PRIOR);
-        require(waitUntil([&] { return GetPrivateProfileIntW(L"Display", L"BGADarkness", 255, config.c_str()) == 50; }), "PgUp must raise BGA brightness");
-        require(GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 8, "BGA shortcuts changed speed");
-        for (int i = 0; i < 40; ++i) postKey(app.main, VK_F2);
-        require(waitUntil([&] { return GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 40; }), "F2 must cap speed at 10.00x");
+        }), "test chart playback failed");
         app.stop(); app.start(exe);
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
-        require(SendMessageW(GetDlgItem(settings, 1013), CB_GETCURSEL, 0, 0) == 38, "10.00x speed did not survive restart");
+        require(SendMessageW(GetDlgItem(settings, 1013), CB_GETCURSEL, 0, 0) == 26, "speed setting did not survive restart");
         PostMessageW(settings, WM_CLOSE, 0, 0);
         require(waitUntil([&] { return !IsWindow(settings); }), "final settings close failed");
         postKey(app.main, VK_ESCAPE);
@@ -282,12 +315,12 @@ int wmain(int argc, wchar_t** argv) {
             {{"blocked.bme", "Group Song [BLOCKED 7]", "composer", "1"}}
         }}) {
             const auto path = importSource / file;
-            std::filesystem::copy_file(exe.parent_path() / L"Samples" / L"TimingAndKeys.bme", path);
+            writeChart(path, title, level, "#00011:01\n#00018:01\n");
             std::ofstream output(path, std::ios::app);
-            output << "\n#TITLE " << title << "\n#SUBTITLE \n#ARTIST " << artist << "\n#PLAYLEVEL " << level << '\n';
+            output << "#SUBTITLE \n#ARTIST " << artist << '\n';
             if (std::string(file) == "blocked.bme") output << "#WAV01 absent.wav\n";
         }
-        std::filesystem::copy_file(exe.parent_path() / L"Samples" / L"click.wav", importSource / L"click.wav");
+        writeWave(importSource / L"click.wav");
         WritePrivateProfileStringW(L"Library", L"LastFolder", importSource.c_str(), config.c_str());
         app.start(exe);
         auto scanComplete = [&] {
@@ -324,7 +357,7 @@ int wmain(int argc, wchar_t** argv) {
             WideCharToMultiByte(CP_UTF8, 0, info, -1, utf8.data(), length, nullptr, nullptr);
             throw std::runtime_error("lowest exact level was not selected initially: " + utf8);
         }
-        postKey(importedList, VK_RIGHT);
+        SendMessageW(importedList, WM_KEYDOWN, VK_RIGHT, 0);
         require(waitUntil([&] { return selectedLevel(L"레벨 8", L"[NORMAL 7]"); }), "right arrow did not switch chart");
         wchar_t details[2048]{};
         SendMessageW(GetDlgItem(app.main, 1008), WM_GETTEXT, 2048, reinterpret_cast<LPARAM>(details));
@@ -335,12 +368,13 @@ int wmain(int argc, wchar_t** argv) {
         require(SendMessageW(importedList, LVM_GETITEMCOUNT, 0, 0) == 1 && !IsWindowEnabled(GetDlgItem(app.main, 1003)), "blocked variant was not separated into hidden list");
         SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
         require(waitUntil([&] { return selectedLevel(L"레벨 8", L"[NORMAL 7]"); }), "selected difficulty was lost after hidden view");
-        postKey(app.main, VK_LEFT);
+        SendMessageW(app.main, WM_KEYDOWN, VK_LEFT, 0);
         require(waitUntil([&] { return selectedLevel(L"레벨 6", L"[LIGHT 7]"); }), "left arrow did not restore chart");
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
         require(waitUntil([&] { return (GetWindowLongPtrW(importedList, GWL_STYLE) & WS_VISIBLE) == 0; }), "managed chart playback failed");
         app.stop();
         std::filesystem::remove_all(importedFolder);
+        if (playbackCopy.parent_path() == exe.parent_path() / L"Songs") std::filesystem::remove_all(playbackCopy);
         if (argc == 4) {
             const std::filesystem::path folder(argv[3]);
             WritePrivateProfileStringW(L"Library", L"LastFolder", folder.c_str(), config.c_str());

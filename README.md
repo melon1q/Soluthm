@@ -12,7 +12,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-실행 파일은 `build/Release/BmsPlayer.exe`에 생성됩니다. 빌드 후 `Samples` 폴더가 실행 파일 옆에 복사됩니다.
+실행 파일은 `build/Release/BmsPlayer.exe`에 생성됩니다.
 
 ## 사용
 
@@ -36,7 +36,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 **DirectComposition 사용**을 켜면 게임 화면을 Direct3D 11 텍스처에 올려 Windows 합성용 스왑체인으로 출력합니다. 기본값은 꺼짐입니다. 초기화나 출력이 실패하면 기존 GDI 출력으로 돌아갑니다. 이 옵션의 효과는 GPU와 디스플레이 환경에 따라 달라지며, 렌더 FPS와 모니터의 실제 표시 주사율은 다릅니다.
 
-앱에서 **곡 폴더 열기**를 누르거나 **샘플곡 열기**로 동봉 예제를 불러옵니다. 플레이 가능한 7+1키 채보를 선택해 `Enter`로 실행합니다. 곡 목록에서 **Space** 또는 **설정 (Space)** 버튼으로 설정창을 엽니다. 목록·버튼에 포커스가 있어도 Space로 열립니다. 설정창은 `Esc` 또는 **닫기**로 닫습니다.
+앱에서 **곡 폴더 열기**를 눌러 곡 폴더를 불러옵니다. 플레이 가능한 7+1키 채보를 선택해 `Enter`로 실행합니다. 곡 목록에서 **Space** 또는 **설정 (Space)** 버튼으로 설정창을 엽니다. 목록·버튼에 포커스가 있어도 Space로 열립니다. 설정창은 `Esc` 또는 **닫기**로 닫습니다.
 
 곡 선택은 **곡 폴더 → 곡 선택 → 플레이** 순서입니다. 같은 폴더에서 곡 기본 제목·키 모드가 같은 채보는 한 행으로 묶이며, 난이도는 실제 `#PLAYLEVEL` 오름차순으로 정렬됩니다. 제목 끝의 `[LIGHT 7]` 같은 대괄호 채보 표기를 분리하며, 같은 폴더에 기본 제목 채보가 있으면 `(carnival)`·`- SINGULARITY` 같은 뒤쪽 표기도 묶습니다. 아티스트에 채보 제작자가 추가되어 달라도 같은 곡으로 선택합니다. 원본 제목·부제·아티스트·레벨은 수정하지 않으며, 선택한 채보의 실제 정보를 화면에 표시합니다. 각 곡의 가장 낮은 레벨이 기본 선택이고, 목록에서 `←` / `→`로 같은 곡의 채보를 바꾼 뒤 `Enter`로 시작합니다. 선택한 난이도와 실행 가능 여부는 목록에 반영됩니다.
 
@@ -65,7 +65,7 @@ BGA 애니메이션은 원본 픽셀과 부드럽게 확대된 이미지별 결�
 
 ## 자동 테스트
 
-`BmsCoreTests`는 작은 UTF-8·Shift-JIS 테스트 채보를 생성해 7+1키 레인과 스크래치, 동시 타임라인, BPM 변경, 마디 길이, STOP, `LNOBJ`와 `LNTYPE 1`, 조건 분기, 5키·10키·14키·PMS·모호한 모드 차단, 미지원 롱노트 형식, 잘못된 데이터와 누락 음원을 확인합니다. `BmsAudioTests`는 동봉 WAV 샘플을 Windows Media Foundation으로 디코딩합니다.
+`BmsCoreTests`는 임시 WAV와 UTF-8·Shift-JIS 채보를 생성해 7+1키 레인과 스크래치, 동시 타임라인, BPM 변경, 마디 길이, STOP, `LNOBJ`와 `LNTYPE 1`, 조건 분기, 5키·10키·14키·PMS·모호한 모드 차단, 미지원 롱노트 형식, 잘못된 데이터와 누락 음원을 확인합니다. `BmsAudioTests`도 실행 중 짧은 WAV 음원을 만들어 Windows Media Foundation 디코딩을 확인합니다.
 
 `BmsJudgementTests`는 양쪽 방향의 PGREAT·GREAT·GOOD·BAD·POOR 경계를 검사합니다. `BmsLongNoteTests`는 지속 홀드와 꼬리 판정 ±116.67ms 구간의 PGREAT·POOR·BAD 경계를 검사합니다.
 
