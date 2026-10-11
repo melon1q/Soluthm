@@ -12,7 +12,7 @@ public:
         const double age = std::chrono::duration<double>(now - started_).count();
         const double t = std::clamp(age / 0.20, 0.0, 1.0) - 1.0;
         const double easeOutBack = 1.0 + 2.70158 * t * t * t + 1.70158 * t * t;
-        return 0.60 + 0.40 * easeOutBack;
+        return 0.85 + 0.15 * easeOutBack;
     }
 private:
     Clock::time_point started_{};

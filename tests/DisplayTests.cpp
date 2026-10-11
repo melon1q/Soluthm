@@ -196,11 +196,24 @@ int wmain(int argc, wchar_t** argv) {
         const auto born = TextPopAnimation::Clock::now();
         require(pop.scale(born) == 1, "inactive text animation should be full size");
         pop.start(born);
-        require(std::abs(pop.scale(born) - 0.6) < 0.001 && pop.scale(born + std::chrono::milliseconds(120)) > 1.0 &&
+        require(std::abs(pop.scale(born) - 0.85) < 0.001 && pop.scale(born + std::chrono::milliseconds(120)) > 1.0 &&
             pop.scale(born + std::chrono::milliseconds(200)) == 1.0, "text pop must grow, overshoot and settle using easeOutBack");
         pop.start(born + std::chrono::milliseconds(150));
-        require(std::abs(pop.scale(born + std::chrono::milliseconds(150)) - 0.6) < 0.001, "repeated hits must restart text pop");
+        require(std::abs(pop.scale(born + std::chrono::milliseconds(150)) - 0.85) < 0.001, "repeated combo hits must restart text pop");
         pop.reset(); require(pop.scale(born) == 1.0, "text animation reset did not clear playback state");
+        gJudgementText.clear(); gJudgementUntil = {};
+        setJudgement(L"GREAT!!", RGB(255, 214, 20));
+        require(gJudgementPop.scale() < 0.95, "fresh judgement should animate");
+        const auto previousDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+        gJudgementUntil = previousDeadline;
+        setJudgement(L"GREAT!!", RGB(255, 214, 20));
+        require(gJudgementPop.scale() == 1.0 && gJudgementUntil > previousDeadline, "visible judgement should refresh without animation");
+        setJudgement(L"GOOD", RGB(56, 189, 248));
+        require(gJudgementPop.scale() == 1.0 && gJudgementText == L"GOOD", "changing visible judgement must not replay animation");
+        gJudgementUntil = std::chrono::steady_clock::now() - std::chrono::milliseconds(1);
+        setJudgement(L"GREAT!!", RGB(255, 214, 20));
+        require(gJudgementPop.scale() < 0.95, "judgement after expiry should animate again");
+        gJudgementText.clear(); gJudgementUntil = {}; gJudgementPop.reset();
         HFONT popFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
         const auto textBounds = [&](double scale) {
@@ -215,7 +228,7 @@ int wmain(int argc, wchar_t** argv) {
             require(right >= left, "animated text did not render");
             return std::pair<int, int>{right - left + 1, left + right};
         };
-        const auto smallText = textBounds(0.6), fullText = textBounds(1.0), overshootText = textBounds(1.04);
+        const auto smallText = textBounds(0.85), fullText = textBounds(1.0), overshootText = textBounds(1.015);
         require(smallText.first < fullText.first && fullText.first < overshootText.first, "GDI text size did not follow animation scale");
         require(std::abs(smallText.second - fullText.second) <= 4 && std::abs(overshootText.second - fullText.second) <= 4,
             "text pop must scale around the text center");

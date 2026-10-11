@@ -433,10 +433,13 @@ void acceptBindingKey(UINT key) {
 }
 
 void setJudgement(const std::wstring& text, COLORREF color) {
+    const auto now = std::chrono::steady_clock::now();
+    const bool alreadyVisible = !gJudgementText.empty() && now < gJudgementUntil;
     gJudgementText = text;
     gJudgementColor = color;
-    gJudgementPop.start();
-    gJudgementUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(850);
+    if (alreadyVisible) gJudgementPop.reset();
+    else gJudgementPop.start(now);
+    gJudgementUntil = now + std::chrono::milliseconds(850);
     const bool poor = text.find(L"POOR") != std::wstring::npos || text.find(L"MISS") != std::wstring::npos;
     const bool bad = text.find(L"BAD") != std::wstring::npos;
     if (poor || bad) gFeedback.miss();
