@@ -78,10 +78,20 @@ int wmain(int argc, wchar_t** argv) {
         const COLORREF noteColor = gPalette[gLaneColors[3]].color;
         const uint32_t expectedColor = 0xff000000u | (GetRValue(noteColor) << 16) | (GetGValue(noteColor) << 8) | GetBValue(noteColor);
         require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu), "note not visible at screen top");
+        const auto* notePixels = static_cast<const uint32_t*>(gBackBufferPixels);
+        require((notePixels[10 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu) &&
+            (notePixels[18 * gWindowWidth + originX] & 0x00ffffffu) != (expectedColor & 0x00ffffffu),
+            "default note height should remain 12 pixels");
+        gNoteHeight = 20;
+        drawGameScreen(gBackBufferDc); GdiFlush();
+        require((static_cast<const uint32_t*>(gBackBufferPixels)[18 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu),
+            "increased note height was not rendered");
+        gNoteHeight = 12;
+        drawGameScreen(gBackBufferDc); GdiFlush();
         const int bodyY = 300;
         const int bodyLeft = gameLayout.left(5);
         const int bodyRight = gameLayout.right(5) - 1;
-        const auto* notePixels = static_cast<const uint32_t*>(gBackBufferPixels);
+        notePixels = static_cast<const uint32_t*>(gBackBufferPixels);
         require(notePixels[bodyY * gWindowWidth + bodyLeft] == notePixels[bodyY * gWindowWidth + bodyRight], "long-note body width does not match its note head");
         require(notePixels[bodyY * gWindowWidth + bodyLeft - 1] != notePixels[bodyY * gWindowWidth + bodyLeft], "long-note body spills outside note width");
         require(notePixels[bodyY * gWindowWidth + bodyRight + 1] != notePixels[bodyY * gWindowWidth + bodyRight], "long-note body does not reach the lane's right edge");
@@ -176,6 +186,12 @@ int wmain(int argc, wchar_t** argv) {
             const uint32_t cap = deck[59 * 580 + 104 + (lane - 1) * 68 + 34];
             require(((cap >> 16) & 255) == ((cap >> 8) & 255) && ((cap >> 8) & 255) == (cap & 255), "green stripe remains on keyboard");
         }
+        gSettingsFile = std::filesystem::path(argv[1]) / L"display-note-height.ini";
+        gNoteHeight = 22; saveDisplaySettings();
+        gNoteHeight = 12; loadDisplaySettings();
+        require(gNoteHeight == 22, "note height setting was not persisted and restored");
+        std::filesystem::remove(gSettingsFile);
+        gSettingsFile.clear();
         const std::filesystem::path deckPath = std::filesystem::path(argv[1]) / L"key-deck-preview.bmp";
         BITMAPFILEHEADER deckFile{}; deckFile.bfType = 0x4d42; deckFile.bfOffBits = sizeof(deckFile) + sizeof(BITMAPINFOHEADER); deckFile.bfSize = deckFile.bfOffBits + static_cast<DWORD>(deck.size() * 4);
         BITMAPINFOHEADER deckInfo{}; deckInfo.biSize = sizeof(deckInfo); deckInfo.biWidth = 580; deckInfo.biHeight = -120; deckInfo.biPlanes = 1; deckInfo.biBitCount = 32;

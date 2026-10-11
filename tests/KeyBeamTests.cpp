@@ -34,7 +34,9 @@ int wmain(int argc, wchar_t** argv) {
         require(pixels[20] == background, "far edge is not transparent");
         require(pixels[74 * width + 20] == background && pixels[75 * width + 20] == background, "beam exceeds half height");
         require((pixels[150 * width + 20] & 255) > (pixels[112 * width + 20] & 255) && pixels[112 * width + 20] != background, "gradient not stronger near line");
-        require(pixels[150 * width + 160] != background && pixels[150 * width + 90] == background, "lane isolation");
+        const LaneLayout testLayout{ 10, 20, 20 };
+        const int lastLanePixel = testLayout.right(7) - 1;
+        require(pixels[150 * width + lastLanePixel] != background && pixels[150 * width + 90] == background, "lane isolation");
         require(pixels[151 * width + 20] == background && pixels[150 * width + 9] == background, "beam bounds");
         std::vector<uint32_t> guarded(102, background); guarded.front() = guarded.back() = 0x12345678;
         beams.draw(guarded.data() + 1, 10, 10, -5, 20, 8, 0.1);
@@ -45,7 +47,9 @@ int wmain(int argc, wchar_t** argv) {
         require(pixels[150 * width + 103] != background && pixels[150 * width + 104] == background, "wide scratch beam alignment");
         beams.setPressed(1, true, 0);
         beams.draw(pixels.data(), width, height, 0, 68, 150, 0.1, 104);
-        require(pixels[150 * width + 104] != background && pixels[150 * width + 177] != background && pixels[150 * width + 178] == background, "wide first-key beam alignment");
+        const LaneLayout wideLayout{ 0, 68, 104 };
+        require(pixels[150 * width + wideLayout.left(1)] != background && pixels[150 * width + wideLayout.right(1) - 1] != background &&
+            pixels[150 * width + wideLayout.right(1)] == background, "wide first-key beam alignment");
         if (argc > 1) {
             constexpr int previewWidth = 420, previewHeight = 220;
             std::vector<uint32_t> preview(previewWidth * previewHeight, 0xff101820);
