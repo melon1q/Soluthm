@@ -87,12 +87,17 @@ int main(int argc, char** argv) {
         std::filesystem::create_directories(cardRoot / L"art");
         std::filesystem::create_directories(cardRoot / L"result-assets");
         { std::ofstream image(cardRoot / L"art" / L"start.png", std::ios::binary); image << "image"; }
-        { std::ofstream image(cardRoot / L"result-assets" / L"clear.jpg", std::ios::binary); image << "image"; }
+        { std::ofstream image(cardRoot / L"result-assets" / L"mes.bmp", std::ios::binary); image << "image"; }
         const auto cardPath = cardRoot / L"cards.bme";
-        writeChart(cardPath, L"#PLAYER 1\n#TITLE Cards\n#BPM 120\n#WAV01 click.wav\n#STAGEFILE art/start.png\n#BACKBMP result-assets/clear.jpg\n#00019:01\n");
+        writeChart(cardPath, L"#PLAYER 1\n#TITLE Cards\n#BPM 120\n#WAV01 click.wav\n#STAGEFILE art/start.png\n#BACKBMP result-assets/mes.bmp\n#00019:01\n");
         const auto cards = bms::BmsParser().parse(cardPath);
         require(cards.chart.titleImage.filename() == L"start.png" && cards.chart.bitmaps.contains(L"__titlecard"), "declared title stage image resolution failed");
-        require(cards.chart.finishImage.filename() == L"clear.jpg" && cards.chart.bitmaps.contains(L"__finishcard"), "declared result background resolution failed");
+        require(cards.chart.finishImage.filename() == L"mes.bmp" && cards.chart.bitmaps.contains(L"__finishcard"), "declared #BACKBMP result background resolution failed");
+        const auto fallbackCardPath = cardRoot / L"title-only.bme";
+        writeChart(fallbackCardPath, L"#PLAYER 1\n#TITLE Title fallback\n#BPM 120\n#WAV01 click.wav\n#STAGEFILE art/start.png\n#00019:01\n");
+        const auto fallbackCard = bms::BmsParser().parse(fallbackCardPath);
+        require(fallbackCard.chart.finishImage == fallbackCard.chart.titleImage && fallbackCard.chart.bitmaps.contains(L"__finishcard"),
+            "title card must be used as the result background when no #BACKBMP/finish image exists");
 
         const auto decimalLevelPath = root / L"decimal-level.bme";
         writeChart(decimalLevelPath, L"#PLAYER 1\n#DIFFICULTY 4\n#PLAYLEVEL 12.5\n#BPM 120\n#00011:01\n");

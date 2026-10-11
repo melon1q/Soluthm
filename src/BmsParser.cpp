@@ -561,6 +561,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     };
     chart.titleImage = resolveImage(headers[L"stagefile"], {L"title", L"stagefile"});
     chart.finishImage = resolveImage(headers[L"backbmp"], {L"finish", L"result", L"backbmp"});
+    if (chart.finishImage.empty()) chart.finishImage = chart.titleImage;
     if (!chart.titleImage.empty()) chart.bitmaps[L"__titlecard"] = chart.titleImage;
     if (!chart.finishImage.empty()) chart.bitmaps[L"__finishcard"] = chart.finishImage;
 
