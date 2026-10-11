@@ -43,7 +43,7 @@ add_test(NAME BmsSongGroupingTests COMMAND BmsSongGroupingTests)
 
 add_executable(BmsAudioTests tests/AudioTests.cpp src/AudioEngine.cpp)
 target_link_libraries(BmsAudioTests PRIVATE bms_core winmm mfplat mfreadwrite mfuuid ole32)
-add_test(NAME BmsAudioTests COMMAND BmsAudioTests)
+add_test(NAME BmsAudioTests COMMAND BmsAudioTests --effects ${CMAKE_SOURCE_DIR}/Assets/levelchange.mp3 ${CMAKE_SOURCE_DIR}/Assets/click.mp3)
 
 add_executable(BmsSongCompatibilityTests EXCLUDE_FROM_ALL tests/SongCompatibilityTests.cpp src/AudioEngine.cpp)
 target_link_libraries(BmsSongCompatibilityTests PRIVATE bms_core winmm mfplat mfreadwrite mfuuid ole32)
@@ -52,6 +52,10 @@ add_executable(BmsFrameTests tests/FrameTests.cpp)
 target_include_directories(BmsFrameTests PRIVATE src)
 target_link_libraries(BmsFrameTests PRIVATE winmm)
 add_test(NAME BmsFrameTests COMMAND BmsFrameTests)
+
+add_executable(BmsEffectGateTests tests/EffectGateTests.cpp)
+target_include_directories(BmsEffectGateTests PRIVATE src)
+add_test(NAME BmsEffectGateTests COMMAND BmsEffectGateTests)
 
 add_executable(BmsLongNoteTests tests/LongNoteTests.cpp)
 target_include_directories(BmsLongNoteTests PRIVATE src)
@@ -97,4 +101,8 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/Assets/hud-icon-slot.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/hud-icon-slot.png
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/Assets/hit-splash.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/hit-splash.png)
+        ${CMAKE_SOURCE_DIR}/Assets/hit-splash.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/hit-splash.png
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/Assets/levelchange.mp3 $<TARGET_FILE_DIR:BmsPlayer>/Assets/levelchange.mp3
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/Assets/click.mp3 $<TARGET_FILE_DIR:BmsPlayer>/Assets/click.mp3)

@@ -135,6 +135,13 @@ bool AudioEngine::decodeFile(const std::filesystem::path& path, AudioData& data,
     return true;
 }
 
+bool AudioEngine::loadEffect(const std::wstring& effectId, const std::filesystem::path& path, std::wstring& error) {
+    auto audio = std::make_shared<AudioData>();
+    if (!decodeFile(path, *audio, error)) return false;
+    effects_[effectId] = std::move(audio);
+    return true;
+}
+
 bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled) {
     prepareCancelled_ = cancelled;
     stop();
@@ -175,9 +182,16 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
     return true;
 }
 
-bool AudioEngine::start(std::wstring& error) {
+bool AudioEngine::start(std::wstring& error) { return startOutput(error, false); }
+
+bool AudioEngine::startEffectsOnly(std::wstring& error) { return startOutput(error, true); }
+
+bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly) {
     stop();
-    if (samples_.empty()) { error = L"재생할 음원이 없습니다."; return false; }
+    if ((effectsOnly && effects_.empty()) || (!effectsOnly && samples_.empty() && effects_.empty())) {
+        error = L"재생할 음원이 없습니다."; return false;
+    }
+    effectsOnly_ = effectsOnly;
     WAVEFORMATEX format{};
     format.wFormatTag = WAVE_FORMAT_PCM;
     format.nChannels = static_cast<WORD>(channels_);
@@ -203,7 +217,7 @@ bool AudioEngine::start(std::wstring& error) {
     nextFrame_ = 0;
     nextBgm_ = 0;
     voices_.clear();
-    { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); }
+    { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); effectGate_.reset(); }
     running_ = true;
     for (auto& buffer : buffers_) {
         fillBuffer(buffer);
@@ -230,6 +244,7 @@ void AudioEngine::stop() {
     if (audioEvent_) { CloseHandle(audioEvent_); audioEvent_ = nullptr; }
     if (stopEvent_) { CloseHandle(stopEvent_); stopEvent_ = nullptr; }
     voices_.clear();
+    { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); effectGate_.reset(); }
 }
 
 void AudioEngine::trigger(const std::wstring& sampleId) {
@@ -238,10 +253,23 @@ void AudioEngine::trigger(const std::wstring& sampleId) {
     pendingTriggers_.push_back(sampleId);
 }
 
-void AudioEngine::setVolumes(int master, int music, int keys) noexcept {
+bool AudioEngine::triggerEffect(const std::wstring& effectId) {
+    if (!running_) return false;
+    const auto found = effects_.find(effectId);
+    if (found == effects_.end()) return false;
+    const uint64_t duration = found->second->pcm.size() / channels_;
+    const uint64_t queuedLatency = static_cast<uint64_t>(bufferCount_) * framesPerBuffer_;
+    std::lock_guard lock(triggerMutex_);
+    if (!effectGate_.reserve(nextFrame_.load(std::memory_order_relaxed), duration, queuedLatency)) return false;
+    pendingEffect_ = effectId;
+    return true;
+}
+
+void AudioEngine::setVolumes(int master, int music, int keys, int effects) noexcept {
     masterVolume_.store(std::clamp(master, 0, 100) / 100.0f, std::memory_order_relaxed);
     musicVolume_.store(std::clamp(music, 0, 100) / 100.0f, std::memory_order_relaxed);
     keyVolume_.store(std::clamp(keys, 0, 100) / 100.0f, std::memory_order_relaxed);
+    effectVolume_.store(std::clamp(effects, 0, 100) / 100.0f, std::memory_order_relaxed);
 }
 
 double AudioEngine::positionSeconds() const {
@@ -262,14 +290,19 @@ void AudioEngine::fillBuffer(OutputBuffer& buffer) {
     const uint64_t end = start + framesPerBuffer_;
     std::fill(buffer.samples.begin(), buffer.samples.end(), static_cast<int16_t>(0));
 
-    while (nextBgm_ < bgm_.size() && bgm_[nextBgm_].frame < end) {
+    while (!effectsOnly_ && nextBgm_ < bgm_.size() && bgm_[nextBgm_].frame < end) {
         const auto& event = bgm_[nextBgm_++];
-        if (samples_.contains(event.id)) voices_.push_back({ samples_.at(event.id).get(), event.frame, false });
+        if (samples_.contains(event.id)) voices_.push_back({ samples_.at(event.id).get(), event.frame, false, false });
     }
     {
         std::lock_guard lock(triggerMutex_);
-        for (const auto& id : pendingTriggers_) if (samples_.contains(id)) voices_.push_back({ samples_.at(id).get(), start, true });
+        if (!effectsOnly_) for (const auto& id : pendingTriggers_) if (samples_.contains(id)) voices_.push_back({ samples_.at(id).get(), start, true, false });
         pendingTriggers_.clear();
+        if (!pendingEffect_.empty()) {
+            const auto effect = effects_.find(pendingEffect_);
+            if (effect != effects_.end()) voices_.push_back({ effect->second.get(), start, false, true });
+            pendingEffect_.clear();
+        }
     }
 
     for (uint32_t frame = 0; frame < framesPerBuffer_; ++frame) {
@@ -280,8 +313,9 @@ void AudioEngine::fillBuffer(OutputBuffer& buffer) {
             const uint64_t sampleFrame = absolute - voice.startFrame;
             const size_t index = static_cast<size_t>(sampleFrame * channels_);
             if (index + 1 >= voice.data->pcm.size()) continue;
-            const float gain = masterVolume_.load(std::memory_order_relaxed) *
-                (voice.keySound ? keyVolume_.load(std::memory_order_relaxed) : musicVolume_.load(std::memory_order_relaxed));
+            const float gain = masterVolume_.load(std::memory_order_relaxed) * (voice.effectSound
+                ? effectVolume_.load(std::memory_order_relaxed)
+                : (voice.keySound ? keyVolume_.load(std::memory_order_relaxed) : musicVolume_.load(std::memory_order_relaxed)));
             left += static_cast<int64_t>(voice.data->pcm[index] * gain);
             right += static_cast<int64_t>(voice.data->pcm[index + 1] * gain);
         }

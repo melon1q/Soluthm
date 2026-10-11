@@ -56,24 +56,31 @@ int main(int argc, char** argv) {
             std::cout << "AudioTests: generated WAV decoded with Windows Media Foundation.\n";
         }
         if (result == 0 && argc > 1) {
-            const std::filesystem::path externalPath(argv[1]);
-            bms::Chart encodedChart;
-            if (bms::toLower(externalPath.extension().wstring()) == L".ogg")
-                encodedChart.samples.emplace(L"01", externalPath);
-            else {
-                auto externalParsed = bms::BmsParser().parse(externalPath);
-                if (!externalParsed.chart.playable) {
-                    std::wcerr << L"External chart is not playable: " << externalParsed.chart.blockReason << L"\n";
+            if (std::string(argv[1]) == "--effects" && argc == 4) {
+                AudioEngine effects;
+                std::wstring effectError;
+                if (!effects.loadEffect(L"levelchange", argv[2], effectError) || !effects.loadEffect(L"click", argv[3], effectError)) {
+                    std::wcerr << L"UI effect MP3 decode test failed: " << effectError << L"\n";
                     result = 1;
-                } else encodedChart = std::move(externalParsed.chart);
-            }
-            AudioEngine encodedAudio;
-            std::wstring encodedError;
-            if (result == 0 && !encodedAudio.prepare(encodedChart, encodedError)) {
-                std::wcerr << L"Encoded audio decode test failed: " << encodedError << L"\n";
-                result = 1;
-            } else if (result == 0) {
-                std::cout << "AudioTests: external encoded audio decode passed.\n";
+                } else std::cout << "AudioTests: both UI effect MP3 files decoded.\n";
+            } else {
+                const std::filesystem::path externalPath(argv[1]);
+                bms::Chart encodedChart;
+                if (bms::toLower(externalPath.extension().wstring()) == L".ogg")
+                    encodedChart.samples.emplace(L"01", externalPath);
+                else {
+                    auto externalParsed = bms::BmsParser().parse(externalPath);
+                    if (!externalParsed.chart.playable) {
+                        std::wcerr << L"External chart is not playable: " << externalParsed.chart.blockReason << L"\n";
+                        result = 1;
+                    } else encodedChart = std::move(externalParsed.chart);
+                }
+                AudioEngine encodedAudio;
+                std::wstring encodedError;
+                if (result == 0 && !encodedAudio.prepare(encodedChart, encodedError)) {
+                    std::wcerr << L"Encoded audio decode test failed: " << encodedError << L"\n";
+                    result = 1;
+                } else if (result == 0) std::cout << "AudioTests: external encoded audio decode passed.\n";
             }
         }
     } catch (const std::exception& error) {

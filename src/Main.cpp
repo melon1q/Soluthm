@@ -335,7 +335,7 @@ void loadDisplaySettings() {
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
     for (size_t i = 0; i < volumeKeys.size(); ++i)
         gVolumes[i] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", volumeKeys[i], 100, gSettingsFile.c_str())), 0, 100);
-    gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2]);
+    gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]);
     const int fps = static_cast<int>(GetPrivateProfileIntW(L"Display", L"FPS", 240, gSettingsFile.c_str()));
     if (fps == 60 || fps == 144 || fps == 240 || fps == 400 || fps == 0) gTargetFps = fps;
     gJudgeLineOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"JudgeLineOffset", 0, gSettingsFile.c_str())), JUDGE_OFFSET_MIN, JUDGE_OFFSET_MAX);
@@ -461,6 +461,7 @@ void setJudgement(const std::wstring& text, COLORREF color) {
 
 void finishPlayback();
 void captureBrowseBackdrop();
+void startUiEffects() { std::wstring ignored; gAudio.startEffectsOnly(ignored); }
 
 void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     if (gShowingResult) return;
@@ -672,6 +673,7 @@ bool cycleSelectedVariant(int delta) {
     const auto count = static_cast<long long>(group.chartIndices.size());
     const auto current = static_cast<long long>(group.selectedVariant);
     group.selectedVariant = static_cast<size_t>((current + delta + count) % count);
+    gAudio.triggerEffect(L"levelchange");
     refreshSongRow(static_cast<size_t>(groupIndex));
     updateSelection();
     InvalidateRect(gList, nullptr, FALSE);
@@ -866,6 +868,7 @@ void showBrowseView() {
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
     gAudio.stop();
+    startUiEffects();
     gPressed.fill(false);
     gHolds.fill(LongNoteHold{});
     gBgaEventIndex = 0;
@@ -977,6 +980,7 @@ void finishPlayback() {
     gGameplayStartPending = false;
     gShowingResult = true;
     gAudio.stop();
+    startUiEffects();
     gVideoBga.reset();
     gPressed.fill(false);
     gHolds.fill(LongNoteHold{});
@@ -1944,7 +1948,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         gCreatingSettingsCategory = 2;
         heading(L"볼륨", 24, 96, 710);
-        constexpr std::array<const wchar_t*, 4> volumeLabels{L"마스터 볼륨", L"노래 볼륨", L"키음 볼륨", L"효과음 볼륨 (추가 예정)"};
+        constexpr std::array<const wchar_t*, 4> volumeLabels{L"마스터 볼륨", L"노래 볼륨", L"키음 볼륨", L"효과음 볼륨"};
         for (size_t i = 0; i < volumeLabels.size(); ++i) {
             const int y = 142 + static_cast<int>(i) * 64;
             settingsControl(window, L"STATIC", volumeLabels[i], 0, 0, 24, y, 320, 24);
@@ -2008,10 +2012,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         break;
     }
     case WM_HSCROLL:
+        if (LOWORD(wParam) == TB_ENDTRACK) gAudio.triggerEffect(L"click");
         for (size_t i = 0; i < gVolumeSliders.size(); ++i) if (reinterpret_cast<HWND>(lParam) == gVolumeSliders[i]) {
             gVolumes[i] = std::clamp(static_cast<int>(SendMessageW(gVolumeSliders[i], TBM_GETPOS, 0, 0)), 0, 100);
             setText(gVolumeValues[i], std::to_wstring(gVolumes[i]) + L"%");
-            gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2]);
+            gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]);
             saveDisplaySettings();
             return 0;
         }
@@ -2047,6 +2052,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_COMMAND: {
         const int id = LOWORD(wParam);
+        if (lParam && (HIWORD(wParam) == BN_CLICKED || HIWORD(wParam) == CBN_SELCHANGE))
+            gAudio.triggerEffect(L"click");
         if (id >= ID_CATEGORY_BASE && id < ID_CATEGORY_BASE + 4) {
             selectSettingsCategory(id - ID_CATEGORY_BASE);
             return 0;
@@ -2286,10 +2293,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         EnableWindow(gHiddenSongs, gShowHiddenCharts || std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; }));
         if (gLoadCancelled) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
+            else startUiEffects();
             setStatus(L"불러오기를 취소했습니다."); updateSelection(); return 0;
         }
         if (!gLoadResult.error.empty()) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
+            else startUiEffects();
             setStatus(gLoadResult.error); updateSelection(); return 0;
         }
         if (gLoadResult.playback) finishSelectedChart();
@@ -2304,6 +2313,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (gLoadResult.copiedFiles) status += L" · " + std::to_wstring(gLoadResult.copiedFiles) + L"개 파일을 Songs에 복사했습니다.";
             if (gLoadResult.unchangedFiles) status += L" · 변경 없는 " + std::to_wstring(gLoadResult.unchangedFiles) + L"개 파일은 유지했습니다.";
             setStatus(status);
+            startUiEffects();
         }
         return 0;
     case WM_DRAWITEM: {
@@ -2325,12 +2335,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
-        case ID_OPEN: { if (gLoading) return 0; std::filesystem::path folder; if (chooseFolder(folder)) scanFolder(folder); return 0; }
-        case ID_RESCAN: if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
-        case ID_PLAY: beginSelectedChart(); return 0;
-        case ID_RESULT_NEXT: if (gShowingResult) showBrowseView(); return 0;
-        case ID_SETTINGS: openSettings(); return 0;
+        case ID_OPEN: { gAudio.triggerEffect(L"click"); if (gLoading) return 0; std::filesystem::path folder; if (chooseFolder(folder)) scanFolder(folder); return 0; }
+        case ID_RESCAN: gAudio.triggerEffect(L"click"); if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
+        case ID_PLAY: gAudio.triggerEffect(L"click"); beginSelectedChart(); return 0;
+        case ID_RESULT_NEXT: gAudio.triggerEffect(L"click"); if (gShowingResult) showBrowseView(); return 0;
+        case ID_SETTINGS: gAudio.triggerEffect(L"click"); openSettings(); return 0;
         case ID_HIDDEN_SONGS:
+            gAudio.triggerEffect(L"click");
             if (gLoading || gPlaying || gShowingResult) return 0;
             gBrowseSelections[gShowHiddenCharts ? 1 : 0] = selectedGroupIndex();
             gShowHiddenCharts = !gShowHiddenCharts;
@@ -2344,9 +2355,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_NOTIFY: {
         auto* header = reinterpret_cast<NMHDR*>(lParam);
         if (header->hwndFrom == gList && header->code == LVN_ITEMCHANGED) { updateSelection(); return 0; }
+        if (header->hwndFrom == gList && header->code == NM_CLICK) { gAudio.triggerEffect(L"click"); return 0; }
         if (header->hwndFrom == gList && header->code == NM_DBLCLK) { beginSelectedChart(); return 0; }
         if (header->hwndFrom == gList && header->code == LVN_KEYDOWN) {
             const auto key = reinterpret_cast<NMLVKEYDOWN*>(lParam)->wVKey;
+            if (key == VK_UP || key == VK_DOWN) gAudio.triggerEffect(L"click");
             if (key == VK_RETURN) { beginSelectedChart(); return 0; }
             if (key == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (key == VK_RIGHT && cycleSelectedVariant(1)) return 0;
@@ -2389,7 +2402,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         } else {
             if (wParam == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (wParam == VK_RIGHT && cycleSelectedVariant(1)) return 0;
-            if (wParam == VK_SPACE) { openSettings(); return 0; }
+            if (wParam == VK_SPACE) { gAudio.triggerEffect(L"click"); openSettings(); return 0; }
             if (wParam == VK_RETURN) { beginSelectedChart(); return 0; }
         }
         break;
@@ -2535,6 +2548,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CoUninitialize();
         return 1;
     }
+    const auto effectAssets = executableFolder() / L"Assets";
+    std::wstring effectLoadError;
+    gAudio.loadEffect(L"levelchange", effectAssets / L"levelchange.mp3", effectLoadError);
+    effectLoadError.clear();
+    gAudio.loadEffect(L"click", effectAssets / L"click.mp3", effectLoadError);
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES };
     InitCommonControlsEx(&controls);
     WNDCLASSEXW cls{ sizeof(cls) };
@@ -2559,6 +2577,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     UpdateWindow(window);
     const auto lastLibraryFolder = loadLastLibraryFolder();
     if (!lastLibraryFolder.empty()) scanFolder(lastLibraryFolder);
+    else startUiEffects();
     MSG message{};
     bool running = true;
     while (running) {
