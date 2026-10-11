@@ -86,6 +86,7 @@ constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
 constexpr UINT WM_LOAD_PROGRESS = WM_APP + 21;
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
+constexpr int ID_RESULT_NEXT = 1250;
 constexpr int JUDGE_OFFSET_MIN = -4096;
 constexpr int JUDGE_OFFSET_MAX = 4096;
 constexpr int PLAYFIELD_TOP = 0;
@@ -107,6 +108,7 @@ HIMAGELIST gSongRowImages{};
 bool gShowHiddenCharts{};
 std::array<int, 2> gBrowseSelections{ -1, -1 };
 HWND gOpen{}, gSamples{}, gPlay{}, gRescan{}, gHelp{}, gBind{};
+HWND gResultNext{};
 HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{};
 HWND gJudgePosition{}, gJudgeValue{}, gJudgePreview{};
@@ -161,12 +163,18 @@ FramePacer gFramePacer;
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{};
 HFONT gComboFont{}, gJudgementFont{};
 HFONT gResultRankFont{}, gResultScoreFont{};
+HFONT gResultTitleFont{}, gResultDetailsFont{}, gResultNextFont{};
 HBRUSH gControlBrush{};
 HDC gBackBufferDc{};
 HBITMAP gBackBufferBitmap{};
 HGDIOBJ gBackBufferOriginalBitmap{};
 void* gBackBufferPixels{};
 int gBackBufferWidth{}, gBackBufferHeight{};
+HDC gResultBackdropDc{};
+HBITMAP gResultBackdropBitmap{};
+HGDIOBJ gResultBackdropOriginalBitmap{};
+void* gResultBackdropPixels{};
+int gResultBackdropWidth{}, gResultBackdropHeight{};
 HDC gBgaBackplateDc{};
 HBITMAP gBgaBackplateBitmap{};
 HGDIOBJ gBgaBackplateOriginalBitmap{};
@@ -450,6 +458,7 @@ void setJudgement(const std::wstring& text, COLORREF color) {
 }
 
 void finishPlayback();
+void captureBrowseBackdrop();
 
 void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     if (gShowingResult) return;
@@ -874,6 +883,7 @@ void showBrowseView() {
     ShowWindow(gRescan, SW_SHOW);
     ShowWindow(gSettingsButton, SW_SHOW);
     ShowWindow(gHiddenSongs, SW_SHOW);
+    ShowWindow(gResultNext, SW_HIDE);
     setStatus(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.");
     updateSelection();
     SetFocus(gWindow);
@@ -886,6 +896,7 @@ void beginSelectedChart() {
     if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
     const auto path = gCharts[static_cast<size_t>(index)].path;
     if (!gCharts[static_cast<size_t>(index)].playable) { setStatus(gCharts[static_cast<size_t>(index)].blockReason); return; }
+    captureBrowseBackdrop();
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gLoadResult = {}; gLoadResult.playback = true; gLoadResult.index = index;
     gLoading = true; gLoadCancelled = false;
@@ -961,6 +972,7 @@ void finishSelectedChart() {
     ShowWindow(gRescan, SW_HIDE);
     ShowWindow(gSettingsButton, SW_HIDE);
     ShowWindow(gHiddenSongs, SW_HIDE);
+    ShowWindow(gResultNext, SW_HIDE);
     SetFocus(gWindow);
     gPlaying = true;
     gFramePacer.reset(gTargetFps);
@@ -974,6 +986,8 @@ void finishPlayback() {
     gVideoBga.reset();
     gPressed.fill(false);
     gHolds.fill(LongNoteHold{});
+    ShowWindow(gResultNext, SW_SHOW);
+    SetWindowPos(gResultNext, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     SetFocus(gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
 }
@@ -1285,13 +1299,127 @@ void drawBrowseScreen(HDC dc) {
     drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
 }
 
+void captureBrowseBackdrop() {
+    RECT client{};
+    if (!gWindow || !GetClientRect(gWindow, &client)) return;
+    const int width = client.right, height = client.bottom;
+    if (width <= 0 || height <= 0) return;
+    HDC windowDc = GetDC(gWindow);
+    if (!windowDc) return;
+    if (!gResultBackdropDc) gResultBackdropDc = CreateCompatibleDC(windowDc);
+    if (gResultBackdropBitmap && (width != gResultBackdropWidth || height != gResultBackdropHeight)) {
+        SelectObject(gResultBackdropDc, gResultBackdropOriginalBitmap);
+        DeleteObject(gResultBackdropBitmap);
+        gResultBackdropBitmap = nullptr;
+        gResultBackdropPixels = nullptr;
+    }
+    if (gResultBackdropDc && !gResultBackdropBitmap) {
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        gResultBackdropBitmap = CreateDIBSection(windowDc, &info, DIB_RGB_COLORS, &gResultBackdropPixels, nullptr, 0);
+        if (gResultBackdropBitmap) {
+            gResultBackdropOriginalBitmap = SelectObject(gResultBackdropDc, gResultBackdropBitmap);
+            gResultBackdropWidth = width;
+            gResultBackdropHeight = height;
+        }
+    }
+    if (!gResultBackdropDc || !gResultBackdropBitmap || !gResultBackdropPixels) {
+        ReleaseDC(gWindow, windowDc);
+        return;
+    }
+
+    drawBrowseScreen(gResultBackdropDc);
+    const std::array<HWND, 10> controls{gFolder, gInfo, gList, gStatus, gOpen, gSamples, gPlay, gRescan, gSettingsButton, gHiddenSongs};
+    for (HWND control : controls) {
+        if (!control || !IsWindowVisible(control)) continue;
+        RECT bounds{}, controlClient{};
+        if (!GetWindowRect(control, &bounds) || !GetClientRect(control, &controlClient)) continue;
+        const int controlWidth = controlClient.right, controlHeight = controlClient.bottom;
+        if (controlWidth <= 0 || controlHeight <= 0) continue;
+        POINT origin{bounds.left, bounds.top};
+        ScreenToClient(gWindow, &origin);
+        HDC controlDc = CreateCompatibleDC(windowDc);
+        HBITMAP controlBitmap = CreateCompatibleBitmap(windowDc, controlWidth, controlHeight);
+        if (!controlDc || !controlBitmap) {
+            if (controlBitmap) DeleteObject(controlBitmap);
+            if (controlDc) DeleteDC(controlDc);
+            continue;
+        }
+        HGDIOBJ oldBitmap = SelectObject(controlDc, controlBitmap);
+        if (PrintWindow(control, controlDc, PW_CLIENTONLY))
+            BitBlt(gResultBackdropDc, origin.x, origin.y, controlWidth, controlHeight, controlDc, 0, 0, SRCCOPY);
+        SelectObject(controlDc, oldBitmap);
+        DeleteObject(controlBitmap);
+        DeleteDC(controlDc);
+    }
+
+    // A small downsample/upscale pass softens text and list edges without a costly per-pixel blur.
+    const int blurWidth = std::max(1, width / 18), blurHeight = std::max(1, height / 18);
+    HDC blurDc = CreateCompatibleDC(windowDc);
+    HBITMAP blurBitmap = CreateCompatibleBitmap(windowDc, blurWidth, blurHeight);
+    if (blurDc && blurBitmap) {
+        HGDIOBJ oldBlur = SelectObject(blurDc, blurBitmap);
+        SetStretchBltMode(blurDc, HALFTONE);
+        SetBrushOrgEx(blurDc, 0, 0, nullptr);
+        if (StretchBlt(blurDc, 0, 0, blurWidth, blurHeight, gResultBackdropDc, 0, 0, width, height, SRCCOPY)) {
+            SetStretchBltMode(gResultBackdropDc, HALFTONE);
+            SetBrushOrgEx(gResultBackdropDc, 0, 0, nullptr);
+            StretchBlt(gResultBackdropDc, 0, 0, width, height, blurDc, 0, 0, blurWidth, blurHeight, SRCCOPY);
+        }
+        SelectObject(blurDc, oldBlur);
+    }
+    if (blurBitmap) DeleteObject(blurBitmap);
+    if (blurDc) DeleteDC(blurDc);
+    ReleaseDC(gWindow, windowDc);
+}
+
 void drawResultScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
-    fillRect(dc, client, RGB(10, 14, 21));
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
-    RECT rankRect{ 0, height / 2 - 150, width, height / 2 - 20 };
-    RECT scoreRect{ 0, height / 2 + 15, width, height / 2 + 90 };
+    if (gResultBackdropDc && gResultBackdropBitmap && width == gResultBackdropWidth && height == gResultBackdropHeight)
+        BitBlt(dc, 0, 0, width, height, gResultBackdropDc, 0, 0, SRCCOPY);
+    else {
+        fillRect(dc, client, RGB(16, 20, 28));
+        drawBrowseScreen(dc);
+    }
+    if (dc == gBackBufferDc && gBackBufferPixels) {
+        GdiFlush();
+        auto* pixels = static_cast<uint32_t*>(gBackBufferPixels);
+        constexpr unsigned overlayAlpha = 118;
+        constexpr unsigned baseAlpha = 255 - overlayAlpha;
+        for (int i = 0, count = width * height; i < count; ++i) {
+            const uint32_t source = pixels[i];
+            const unsigned red = (((source >> 16) & 255) * baseAlpha + 10 * overlayAlpha) / 255;
+            const unsigned green = (((source >> 8) & 255) * baseAlpha + 14 * overlayAlpha) / 255;
+            const unsigned blue = ((source & 255) * baseAlpha + 21 * overlayAlpha) / 255;
+            pixels[i] = 0xff000000u | (red << 16) | (green << 8) | blue;
+        }
+    } else {
+        Gdiplus::Graphics graphics(dc);
+        Gdiplus::SolidBrush overlay(Gdiplus::Color(118, 10, 14, 21));
+        graphics.FillRectangle(&overlay, 0, 0, width, height);
+    }
+
+    const auto* chart = gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())
+        ? &gCharts[static_cast<size_t>(gActiveChartIndex)] : nullptr;
+    const std::wstring title = chart ? (chart->title.empty() ? chart->path.stem().wstring() : chart->title) : L"RESULT";
+    const std::wstring level = chart && !chart->playLevel.empty() ? chart->playLevel : L"--";
+    const std::wstring artist = chart && !chart->artist.empty() ? chart->artist : L"--";
+    const std::wstring bpm = chart ? number(chart->initialBpm, 1) : L"--";
+    RECT titleRect{ 32, 44, width - 32, 104 };
+    RECT levelRect{ 32, 105, width - 32, 145 };
+    RECT detailsRect{ 32, 145, width - 32, 178 };
+    RECT rankRect{ 0, height / 2 - 115, width, height / 2 + 15 };
+    RECT scoreRect{ 0, height / 2 + 26, width, height / 2 + 95 };
+    drawShadowedCenteredText(dc, title, titleRect, gResultTitleFont ? gResultTitleFont : gFont, RGB(245, 248, 252), false);
+    drawShadowedCenteredText(dc, L"LV " + level, levelRect, gResultDetailsFont ? gResultDetailsFont : gFont, RGB(162, 213, 236), false);
+    drawShadowedCenteredText(dc, L"BPM: " + bpm + L"    composer: " + artist, detailsRect, gResultDetailsFont ? gResultDetailsFont : gSmallFont, RGB(218, 228, 240), false);
     drawShadowedCenteredText(dc, std::wstring(gResultScore.rank()), rankRect, gResultRankFont ? gResultRankFont : gFont, RGB(255, 214, 20));
     drawShadowedCenteredText(dc, std::to_wstring(gResultScore.value()), scoreRect, gResultScoreFont ? gResultScoreFont : gFont, RGB(245, 248, 252));
 }
@@ -1497,6 +1625,7 @@ void layoutControls() {
     MoveWindow(gRescan, margin, gWindowHeight - 98, half, 38, TRUE);
     MoveWindow(gSettingsButton, margin + half + 10, gWindowHeight - 98, half, 38, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
+    if (gResultNext) MoveWindow(gResultNext, std::max(12, gWindowWidth - 196), std::max(12, gWindowHeight - 82), 164, 52, TRUE);
     MoveWindow(gStatus, margin, gWindowHeight - 40, totalWidth, 24, TRUE);
     const int usable = std::max(150, listWidth - GetSystemMetrics(SM_CXVSCROLL) - 4);
     ListView_SetColumnWidth(gList, 0, 58);
@@ -2087,6 +2216,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gResultRankFont = CreateFontW(-112, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gResultScoreFont = CreateFontW(-52, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gResultTitleFont = CreateFontW(-34, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gResultDetailsFont = CreateFontW(-20, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gResultNextFont = CreateFontW(-22, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 샘플곡 폴더를 여세요.", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
         gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
         ListView_SetExtendedListViewStyle(gList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
@@ -2109,6 +2241,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gRescan = CreateWindowW(L"BUTTON", L"다시 검색", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESCAN)), nullptr, nullptr);
         gSettingsButton = CreateWindowW(L"BUTTON", L"설정 (Space)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SETTINGS)), nullptr, nullptr);
         gHiddenSongs = CreateWindowW(L"BUTTON", L"숨겨진 파일 보기 (0)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_HIDDEN_SONGS)), nullptr, nullptr);
+        gResultNext = CreateWindowW(L"BUTTON", L"NEXT", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESULT_NEXT)), nullptr, nullptr);
+        SendMessageW(gResultNext, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
+        ShowWindow(gResultNext, SW_HIDE);
         EnableWindow(gHiddenSongs, FALSE);
         for (HWND control : { gFolder, gInfo, gStatus, gOpen, gSamples, gPlay, gRescan, gSettingsButton, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
         SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
@@ -2162,12 +2297,30 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             setStatus(status);
         }
         return 0;
+    case WM_DRAWITEM: {
+        auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+        if (item && item->CtlID == ID_RESULT_NEXT) {
+            fillRect(item->hDC, item->rcItem, (item->itemState & ODS_SELECTED) ? RGB(32, 75, 102) : RGB(21, 54, 77));
+            HBRUSH border = CreateSolidBrush(RGB(90, 205, 245));
+            if (border) { FrameRect(item->hDC, &item->rcItem, border); DeleteObject(border); }
+            SetBkMode(item->hDC, TRANSPARENT);
+            SetTextColor(item->hDC, RGB(245, 250, 255));
+            HGDIOBJ oldFont = SelectObject(item->hDC, gResultNextFont ? gResultNextFont : gFont);
+            RECT text = item->rcItem;
+            DrawTextW(item->hDC, L"NEXT", -1, &text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if (oldFont) SelectObject(item->hDC, oldFont);
+            if (item->itemState & ODS_FOCUS) DrawFocusRect(item->hDC, &item->rcItem);
+            return TRUE;
+        }
+        break;
+    }
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case ID_OPEN: { if (gLoading) return 0; std::filesystem::path folder; if (chooseFolder(folder)) scanFolder(folder); return 0; }
         case ID_SAMPLES: scanFolder(executableFolder() / L"Samples", false); return 0;
         case ID_RESCAN: if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
         case ID_PLAY: beginSelectedChart(); return 0;
+        case ID_RESULT_NEXT: if (gShowingResult) showBrowseView(); return 0;
         case ID_SETTINGS: openSettings(); return 0;
         case ID_HIDDEN_SONGS:
             if (gLoading || gPlaying || gShowingResult) return 0;
@@ -2258,7 +2411,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_KILLFOCUS:
         if (gCapturingBindings && !gSettingsWindow) cancelKeyBindingCapture();
-        if (gPlaying || gShowingResult) showBrowseView();
+        if (gPlaying || (gShowingResult && GetFocus() != gResultNext)) showBrowseView();
         break;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
@@ -2304,10 +2457,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gJudgementFont) DeleteObject(gJudgementFont);
         if (gResultRankFont) DeleteObject(gResultRankFont);
         if (gResultScoreFont) DeleteObject(gResultScoreFont);
+        if (gResultTitleFont) DeleteObject(gResultTitleFont);
+        if (gResultDetailsFont) DeleteObject(gResultDetailsFont);
+        if (gResultNextFont) DeleteObject(gResultNextFont);
         if (gControlBrush) DeleteObject(gControlBrush);
         if (gBackBufferDc && gBackBufferOriginalBitmap) SelectObject(gBackBufferDc, gBackBufferOriginalBitmap);
         if (gBackBufferBitmap) DeleteObject(gBackBufferBitmap);
         if (gBackBufferDc) DeleteDC(gBackBufferDc);
+        if (gResultBackdropDc && gResultBackdropOriginalBitmap) SelectObject(gResultBackdropDc, gResultBackdropOriginalBitmap);
+        if (gResultBackdropBitmap) DeleteObject(gResultBackdropBitmap);
+        if (gResultBackdropDc) DeleteDC(gResultBackdropDc);
         if (gBgaBackplateDc && gBgaBackplateOriginalBitmap) SelectObject(gBgaBackplateDc, gBgaBackplateOriginalBitmap);
         if (gBgaBackplateBitmap) DeleteObject(gBgaBackplateBitmap);
         if (gBgaBackplateDc) DeleteDC(gBgaBackplateDc);

@@ -262,6 +262,36 @@ int wmain(int argc, wchar_t** argv) {
         require(gResultScore.value() == 750'000, "long-note head must earn half note weight");
         showHoldJudgement(HoldResult::PGreat);
         require(gResultScore.value() == 1'000'000, "long-note release must complete the other half");
+        gCharts[0].title = L"Fixture Result Song";
+        gCharts[0].artist = L"Fixture Composer";
+        gCharts[0].playLevel = L"7";
+        gCharts[0].initialBpm = 145.0;
+        gActiveChartIndex = 0;
+        captureBrowseBackdrop();
+        require(gResultBackdropBitmap && gResultBackdropPixels, "result screen did not capture the song-selection background");
+        const auto* capturedBackdrop = static_cast<const uint32_t*>(gResultBackdropPixels);
+        const uint32_t backgroundPixel = capturedBackdrop[(gWindowHeight - 8) * gWindowWidth + gWindowWidth - 8];
+        gShowingResult = true;
+        drawResultScreen(gBackBufferDc);
+        GdiFlush();
+        const uint32_t resultBackgroundPixel = static_cast<const uint32_t*>(gBackBufferPixels)[(gWindowHeight - 8) * gWindowWidth + gWindowWidth - 8];
+        const auto overlayPixel = [](uint32_t source) {
+            constexpr unsigned overlayAlpha = 118, baseAlpha = 255 - overlayAlpha;
+            const unsigned red = (((source >> 16) & 255) * baseAlpha + 10 * overlayAlpha) / 255;
+            const unsigned green = (((source >> 8) & 255) * baseAlpha + 14 * overlayAlpha) / 255;
+            const unsigned blue = ((source & 255) * baseAlpha + 21 * overlayAlpha) / 255;
+            return 0xff000000u | (red << 16) | (green << 8) | blue;
+        };
+        require(backgroundPixel != resultBackgroundPixel && resultBackgroundPixel == overlayPixel(backgroundPixel),
+            "result background was not translucently darkened");
+        size_t titleInk = 0, detailsInk = 0;
+        const auto* resultPixels = static_cast<const uint32_t*>(gBackBufferPixels);
+        for (int y = 45; y < 104; ++y) for (int x = 32; x < gWindowWidth - 32; ++x)
+            titleInk += resultPixels[y * gWindowWidth + x] != overlayPixel(capturedBackdrop[y * gWindowWidth + x]);
+        for (int y = 145; y < 178; ++y) for (int x = 32; x < gWindowWidth - 32; ++x)
+            detailsInk += resultPixels[y * gWindowWidth + x] != overlayPixel(capturedBackdrop[y * gWindowWidth + x]);
+        require(titleInk > 20 && detailsInk > 20, "result title and BPM/composer details were not drawn");
+        gShowingResult = false;
         TextPopAnimation pop;
         const auto born = TextPopAnimation::Clock::now();
         require(pop.scale(born) == 1, "inactive text animation should be full size");
@@ -326,7 +356,10 @@ int wmain(int argc, wchar_t** argv) {
         BITMAPINFOHEADER deckInfo{}; deckInfo.biSize = sizeof(deckInfo); deckInfo.biWidth = 580; deckInfo.biHeight = -120; deckInfo.biPlanes = 1; deckInfo.biBitCount = 32;
         { std::ofstream output(deckPath, std::ios::binary); output.write(reinterpret_cast<const char*>(&deckFile), sizeof(deckFile)); output.write(reinterpret_cast<const char*>(&deckInfo), sizeof(deckInfo)); output.write(reinterpret_cast<const char*>(deck.data()), static_cast<std::streamsize>(deck.size() * 4)); }
         SelectObject(gBackBufferDc, gBackBufferOriginalBitmap); DeleteObject(gBackBufferBitmap); DeleteDC(gBackBufferDc); DestroyWindow(gWindow);
-        std::cout << "Display: contiguous black lanes, full height, transparency, BGA 0/50/100 and reserved keys passed.\n";
+        if (gResultBackdropDc && gResultBackdropOriginalBitmap) SelectObject(gResultBackdropDc, gResultBackdropOriginalBitmap);
+        if (gResultBackdropBitmap) DeleteObject(gResultBackdropBitmap);
+        if (gResultBackdropDc) DeleteDC(gResultBackdropDc);
+        std::cout << "Display: lanes, BGA, result backdrop, translucent overlay, title/details, and reserved keys passed.\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     if (gBgaBackplateDc && gBgaBackplateOriginalBitmap) SelectObject(gBgaBackplateDc, gBgaBackplateOriginalBitmap);
     if (gBgaBackplateBitmap) DeleteObject(gBgaBackplateBitmap);
