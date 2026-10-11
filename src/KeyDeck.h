@@ -80,11 +80,23 @@ public:
                     const bool white = lane % 2 != 0;
                     const int keyInset = white ? 4 : 7;
                     if (px >= keyInset && px < thisLaneWidth - keyInset && py >= 7 && py < 70) {
-                        const uint32_t face = white
-                            ? (keyPressed ? 0xffc7c7c7u : 0xfff4f4f4u)
-                            : (keyPressed ? 0xff555555u : 0xff080808u);
-                        const bool edge = px == keyInset || px == thisLaneWidth - keyInset - 1 || py == 7 || py == 69;
-                        color = edge ? (white ? 0xffb0b0b0u : 0xff777777u) : face;
+                        int shade{};
+                        if (white) {
+                            const int start = keyPressed ? 198 : 244;
+                            const int bottom = keyPressed ? 92 : 112;
+                            const int blend = std::clamp(py - 62, 0, 7);
+                            shade = start + (bottom - start) * blend / 7;
+                        } else {
+                            const int topShade = keyPressed ? 88 : 68;
+                            const int bottomShade = keyPressed ? 8 : 0;
+                            shade = topShade + (bottomShade - topShade) * (py - 7) / 62;
+                        }
+                        const uint32_t face = 0xff000000u | (shade << 16) | (shade << 8) | shade;
+                        color = face;
+                        if (px == keyInset || px == thisLaneWidth - keyInset - 1)
+                            color = white ? 0xffb0b0b0u : face;
+                        if (py == 7) color = white ? 0xffb0b0b0u : 0xff464646u;
+                        if (py == 69) color = white ? 0xff5a5a5au : 0xff000000u;
                     }
                 }
                 if (lane == 0 && pressed[0] && py >= 5 && py < 82) {

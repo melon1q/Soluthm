@@ -56,6 +56,8 @@ int wmain(int argc, wchar_t** argv) {
         gJudgeLineOffset = -40;
         require(judgementLineY(900) == 560, "custom judgement offset");
         gJudgeLineOffset = 0;
+        require(!keyGuideVisible(-0.01) && keyGuideVisible(0.0) && keyGuideVisible(1.999) && !keyGuideVisible(2.0),
+            "key guide should be visible only during the first two seconds");
         gWindow = CreateWindowW(L"STATIC", L"Note origin fixture", WS_OVERLAPPEDWINDOW, 0, 0, 1000, 800, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         RECT gameClient{}; GetClientRect(gWindow, &gameClient);
         gWindowWidth = gameClient.right; gWindowHeight = gameClient.bottom;
@@ -106,10 +108,12 @@ int wmain(int argc, wchar_t** argv) {
         std::vector<uint32_t> deck(580 * 120, 0xff000000u), rotated(deck);
         KeyDeck::draw(deck.data(), 580, 120, 0, 68, 0, pressed, 0, 104);
         const uint32_t whiteKeyTop = deck[28 * 580 + 104 + 34];
-        const uint32_t whiteKeyBottom = deck[65 * 580 + 104 + 34];
-        const uint32_t blackKeyFace = deck[40 * 580 + 104 + 68 + 30];
-        require(whiteKeyTop == whiteKeyBottom && ((whiteKeyTop >> 16) & 255) > 230 && (blackKeyFace & 0xffffffu) == 0x080808u,
-            "keyboard keys should use flat monochrome faces without metal gradients");
+        const uint32_t whiteKeyShadow = deck[68 * 580 + 104 + 34];
+        const uint32_t blackKeyTop = deck[12 * 580 + 104 + 68 + 30];
+        const uint32_t blackKeyBottom = deck[73 * 580 + 104 + 68 + 30];
+        require(((whiteKeyTop >> 16) & 255) > 230 && ((whiteKeyShadow >> 16) & 255) < ((whiteKeyTop >> 16) & 255) &&
+            ((blackKeyTop >> 16) & 255) > ((blackKeyBottom >> 16) & 255) && (blackKeyBottom & 0xffffffu) == 0,
+            "keys should have requested bottom shadows and black-key shading");
         KeyDeck::draw(rotated.data(), 580, 120, 0, 68, 0, pressed, 1.5, 104);
         require(deck != rotated, "disc rotation has no visible marker");
         if (argc >= 3 && std::filesystem::path(argv[2]).extension() == L".png") {

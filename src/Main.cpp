@@ -205,6 +205,10 @@ int judgementLineY(int height) {
     return std::clamp(nominal + gJudgeLineOffset, upper, lower);
 }
 
+bool keyGuideVisible(double playhead) {
+    return playhead >= 0.0 && playhead < 2.0;
+}
+
 std::wstring number(double value, int precision = 1) {
     wchar_t buffer[64]{};
     swprintf_s(buffer, L"%.*f", precision, value);
@@ -1187,13 +1191,15 @@ void drawGameScreen(HDC dc) {
     gScratchDisc.update(gPlayhead, gPressed[0]);
     if (directRaster) KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage);
     if (directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
-    for (int lane = 0; lane < 8; ++lane) {
-        const std::wstring label = keyName(gLaneKeys[static_cast<size_t>(lane)]);
-        RECT keyLabel{ layout.left(lane) + 3, judgeY + 87, layout.right(lane) - 3, judgeY + 110 };
-        SetTextColor(dc, RGB(203, 213, 225)); SetBkMode(dc, TRANSPARENT);
-        HGDIOBJ oldFont = SelectObject(dc, gSmallFont);
-        DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &keyLabel, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        SelectObject(dc, oldFont);
+    if (keyGuideVisible(gPlayhead)) {
+        for (int lane = 0; lane < 8; ++lane) {
+            const std::wstring label = keyName(gLaneKeys[static_cast<size_t>(lane)]);
+            RECT keyLabel{ layout.left(lane) + 3, judgeY - 30, layout.right(lane) - 3, judgeY - 6 };
+            SetTextColor(dc, RGB(235, 235, 235)); SetBkMode(dc, TRANSPARENT);
+            HGDIOBJ oldFont = SelectObject(dc, gSmallFont);
+            DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &keyLabel, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            SelectObject(dc, oldFont);
+        }
     }
     const int gaugeX = fieldX + 2;
     const int gaugeY = judgeY + 121;
