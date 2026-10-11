@@ -230,17 +230,18 @@ int wmain(int argc, wchar_t** argv) {
         std::filesystem::remove(alphaPath); std::filesystem::remove(bluePath);
         gPlaying = true; gShowingResult = false;
         gGrooveGauge.reset(); gResultScore.reset(40);
+        showTimingJudgement(TimingJudgement::PGreat);
         gPressed.fill(true); gHolds[0].start(0, 100.0);
         for (int i = 0; i < 19; ++i) showTimingJudgement(TimingJudgement::Poor);
         require(gPlaying && !gShowingResult && gGrooveGauge.value() == 5.0, "playback ended before gauge reached zero");
         const int scoreBeforeFailure = gResultScore.value();
         showTimingJudgement(TimingJudgement::Poor);
-        require(!gPlaying && gShowingResult && gGrooveGauge.depleted() && gResultScore.value() < scoreBeforeFailure,
-            "fatal judgement must update score and open result");
+        require(!gPlaying && gShowingResult && gGrooveGauge.depleted() && scoreBeforeFailure > 0 && gResultScore.value() == scoreBeforeFailure,
+            "game over must retain earned points and open result");
         require(!gAudio.isRunning() && !gHolds[0].active() && std::none_of(gPressed.begin(), gPressed.end(), [](bool down) { return down; }),
             "game over must stop audio and clear held inputs");
         const int failedScore = gResultScore.value();
-        showTimingJudgement(TimingJudgement::Poor);
+        showTimingJudgement(TimingJudgement::PGreat);
         require(gResultScore.value() == failedScore, "queued judgement changed result score");
 
         bms::Chart missBatch; missBatch.durationSeconds = 10.0;
@@ -254,6 +255,13 @@ int wmain(int argc, wchar_t** argv) {
         require(gShowingResult && !gPlaying && gMissScanIndex == 20 && !gHit[20], "miss batch must stop at fatal note and leave later notes untouched");
         gShowingResult = false; gGrooveGauge.reset();
         require(gGrooveGauge.value() == 100.0 && !gGrooveGauge.depleted(), "new play must restore full gauge after game over");
+        gResultScore.reset(2);
+        showTimingJudgement(TimingJudgement::PGreat);
+        require(gResultScore.value() == 500'000, "normal note must earn full note weight");
+        showTimingJudgement(TimingJudgement::PGreat, 1);
+        require(gResultScore.value() == 750'000, "long-note head must earn half note weight");
+        showHoldJudgement(HoldResult::PGreat);
+        require(gResultScore.value() == 1'000'000, "long-note release must complete the other half");
         TextPopAnimation pop;
         const auto born = TextPopAnimation::Clock::now();
         require(pop.scale(born) == 1, "inactive text animation should be full size");

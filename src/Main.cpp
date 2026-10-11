@@ -451,10 +451,10 @@ void setJudgement(const std::wstring& text, COLORREF color) {
 
 void finishPlayback();
 
-void showTimingJudgement(TimingJudgement judgement) {
+void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     if (gShowingResult) return;
     gGrooveGauge.apply(judgement);
-    gResultScore.apply(judgement);
+    gResultScore.apply(judgement, scoreUnits);
     switch (judgement) {
     case TimingJudgement::PGreat: setJudgement(L"GREAT!!", RGB(255, 214, 20)); break;
     case TimingJudgement::Great: setJudgement(L"GREAT", RGB(74, 222, 128)); break;
@@ -467,9 +467,9 @@ void showTimingJudgement(TimingJudgement judgement) {
 
 void showHoldJudgement(HoldResult result) {
     switch (result) {
-    case HoldResult::PGreat: showTimingJudgement(TimingJudgement::PGreat); break;
-    case HoldResult::Poor: showTimingJudgement(TimingJudgement::Poor); break;
-    case HoldResult::Bad: showTimingJudgement(TimingJudgement::Bad); break;
+    case HoldResult::PGreat: showTimingJudgement(TimingJudgement::PGreat, 1); break;
+    case HoldResult::Poor: showTimingJudgement(TimingJudgement::Poor, 1); break;
+    case HoldResult::Bad: showTimingJudgement(TimingJudgement::Bad, 1); break;
     case HoldResult::None: break;
     }
 }
@@ -916,9 +916,7 @@ void finishSelectedChart() {
     gActiveChartIndex = index;
     gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
-    int scoringEvents = static_cast<int>(gCharts[static_cast<size_t>(index)].notes.size());
-    for (const auto& note : gCharts[static_cast<size_t>(index)].notes) if (note.longNote()) ++scoringEvents;
-    gResultScore.reset(scoringEvents);
+    gResultScore.reset(static_cast<int>(gCharts[static_cast<size_t>(index)].notes.size()));
     gFeedback.reset();
     gGrooveGauge.reset();
     gKeyBeams.reset();
@@ -1014,7 +1012,7 @@ void pressLane(int lane) {
         if (note.longNote()) {
             gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest), note.timeSeconds + note.lengthSeconds);
         }
-        showTimingJudgement(judgeTimingOffset(gPlayhead - note.timeSeconds, gJudgementProfile));
+        showTimingJudgement(judgeTimingOffset(gPlayhead - note.timeSeconds, gJudgementProfile), note.longNote() ? 1 : 2);
     } else {
         const auto& indices = gLaneNoteIndices[static_cast<size_t>(lane)];
         if (!indices.empty()) {
