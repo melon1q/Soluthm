@@ -34,6 +34,10 @@ add_executable(BmsLibraryTests tests/LibraryTests.cpp)
 target_link_libraries(BmsLibraryTests PRIVATE bms_core)
 add_test(NAME BmsLibraryTests COMMAND BmsLibraryTests --test ${CMAKE_CURRENT_BINARY_DIR})
 
+add_executable(BmsSongGroupingTests tests/SongGroupingTests.cpp)
+target_link_libraries(BmsSongGroupingTests PRIVATE bms_core)
+add_test(NAME BmsSongGroupingTests COMMAND BmsSongGroupingTests)
+
 add_executable(BmsAudioTests tests/AudioTests.cpp src/AudioEngine.cpp)
 target_link_libraries(BmsAudioTests PRIVATE bms_core winmm mfplat mfreadwrite mfuuid ole32)
 add_test(NAME BmsAudioTests COMMAND BmsAudioTests ${CMAKE_SOURCE_DIR}/Samples)

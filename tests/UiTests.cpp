@@ -252,7 +252,15 @@ int wmain(int argc, wchar_t** argv) {
         app.stop();
         const auto importSource = validation / (L"ui-import-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
         std::filesystem::create_directory(importSource);
-        std::filesystem::copy_file(exe.parent_path() / L"Samples" / L"TimingAndKeys.bme", importSource / L"chart.bme");
+        for (const auto& [file, title, artist, level] : std::array<std::array<const char*, 4>, 2>{{
+            {{"light.bme", "Group Song [LIGHT 7]", "composer", "6"}},
+            {{"normal.bme", "Group Song [NORMAL 7]", "composer / obj: author", "8"}}
+        }}) {
+            const auto path = importSource / file;
+            std::filesystem::copy_file(exe.parent_path() / L"Samples" / L"TimingAndKeys.bme", path);
+            std::ofstream output(path, std::ios::app);
+            output << "\n#TITLE " << title << "\n#SUBTITLE \n#ARTIST " << artist << "\n#PLAYLEVEL " << level << '\n';
+        }
         std::filesystem::copy_file(exe.parent_path() / L"Samples" / L"click.wav", importSource / L"click.wav");
         WritePrivateProfileStringW(L"Library", L"LastFolder", importSource.c_str(), config.c_str());
         app.start(exe);
@@ -261,7 +269,7 @@ int wmain(int argc, wchar_t** argv) {
             require(SendMessageTimeoutW(app.main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &response) != 0, "UI blocked during song import");
             wchar_t text[256]{};
             SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 256, reinterpret_cast<LPARAM>(text));
-            return std::wstring(text).find(L"1개 채보") != std::wstring::npos;
+            return std::wstring(text).find(L"1곡 · 2개 채보") != std::wstring::npos;
         };
         require(waitUntil(scanComplete), "imported library scan did not complete");
         wchar_t storedFolder[32768]{};
@@ -274,8 +282,26 @@ int wmain(int argc, wchar_t** argv) {
         app.start(exe);
         require(waitUntil(scanComplete), "managed copy did not load after removing the original");
         HWND importedList = GetDlgItem(app.main, 1005);
+        require(SendMessageW(importedList, LVM_GETITEMCOUNT, 0, 0) == 1, "title-suffix and author variations were not grouped in UI");
         postKey(importedList, VK_HOME);
         require(waitUntil([&] { return SendMessageW(importedList, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "imported chart selection");
+        const auto selectedLevel = [&](const wchar_t* level, const wchar_t* label) {
+            wchar_t info[2048]{};
+            SendMessageW(GetDlgItem(app.main, 1008), WM_GETTEXT, 2048, reinterpret_cast<LPARAM>(info));
+            return std::wstring(info).find(level) != std::wstring::npos && std::wstring(info).find(label) != std::wstring::npos;
+        };
+        if (!waitUntil([&] { return selectedLevel(L"레벨 6", L"[LIGHT 7]"); })) {
+            wchar_t info[2048]{};
+            SendMessageW(GetDlgItem(app.main, 1008), WM_GETTEXT, 2048, reinterpret_cast<LPARAM>(info));
+            const int length = WideCharToMultiByte(CP_UTF8, 0, info, -1, nullptr, 0, nullptr, nullptr);
+            std::string utf8(static_cast<size_t>(length), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, info, -1, utf8.data(), length, nullptr, nullptr);
+            throw std::runtime_error("lowest exact level was not selected initially: " + utf8);
+        }
+        postKey(importedList, VK_RIGHT);
+        require(waitUntil([&] { return selectedLevel(L"레벨 8", L"[NORMAL 7]"); }), "right arrow did not switch chart");
+        postKey(app.main, VK_LEFT);
+        require(waitUntil([&] { return selectedLevel(L"레벨 6", L"[LIGHT 7]"); }), "left arrow did not restore chart");
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
         require(waitUntil([&] { return (GetWindowLongPtrW(importedList, GWL_STYLE) & WS_VISIBLE) == 0; }), "managed chart playback failed");
         app.stop();
@@ -294,9 +320,19 @@ int wmain(int argc, wchar_t** argv) {
                 }
                 require(done(), "actual song load timed out");
             };
-            responsiveWait([&] { return SendMessageW(actualList, LVM_GETITEMCOUNT, 0, 0) >= 5; });
-            postKey(actualList, VK_HOME); postKey(actualList, VK_DOWN);
-            require(waitUntil([&] { return SendMessageW(actualList, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 1; }), "actual chart selection failed");
+            responsiveWait([&] {
+                wchar_t status[1024]{};
+                SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 1024, reinterpret_cast<LPARAM>(status));
+                return std::wstring(status).find(L"개 채보를 불러왔습니다") != std::wstring::npos;
+            });
+            postKey(actualList, VK_HOME);
+            require(waitUntil([&] { return SendMessageW(actualList, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "actual chart selection failed");
+            const auto rows = SendMessageW(actualList, LVM_GETITEMCOUNT, 0, 0);
+            for (LRESULT row = 1; row < rows && !IsWindowEnabled(GetDlgItem(app.main, 1003)); ++row) {
+                postKey(actualList, VK_DOWN);
+                require(waitUntil([&] { return SendMessageW(actualList, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == row; }), "actual song navigation failed");
+            }
+            require(IsWindowEnabled(GetDlgItem(app.main, 1003)), "actual library has no playable default chart");
             SendMessageW(app.main, WM_COMMAND, 1003, 0);
             responsiveWait([&] { return (GetWindowLongPtrW(actualList, GWL_STYLE) & WS_VISIBLE) == 0; });
             std::cout << "Actual song folder scan and audio preparation: UI response remained within 250ms.\n";

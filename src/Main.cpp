@@ -2,6 +2,7 @@
 #include "BmsParser.h"
 #include "ChartOrdering.h"
 #include "SongLibrary.h"
+#include "SongGrouping.h"
 #include "FramePacer.h"
 #include "LongNoteHold.h"
 #include "Judgement.h"
@@ -564,7 +565,7 @@ void updateSelection() {
         const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
         if (group.chartIndices.size() > 1) {
             std::wstring variant = chart.subtitle;
-            if (variant.empty()) variant = chart.playLevel.empty() ? chart.path.stem().wstring() : L"레벨 " + chart.playLevel;
+            if (variant.empty()) variant = chart.title == group.title ? chart.path.stem().wstring() : chart.title;
             info += L"\r\n채보 " + variant + L"  ·  " + std::to_wstring(group.selectedVariant + 1) + L" / " +
                 std::to_wstring(group.chartIndices.size()) + L"  ·  ← / → 난이도 변경";
         }
@@ -658,24 +659,18 @@ int compareTitleText(const std::wstring& left, const std::wstring& right, int gr
 
 void buildSongGroups() {
     gSongGroups.clear();
+    const auto baseTitles = bms::canonicalSongTitles(gCharts);
     std::unordered_map<std::wstring, size_t> byIdentity;
     byIdentity.reserve(gCharts.size());
     for (size_t chartIndex = 0; chartIndex < gCharts.size(); ++chartIndex) {
         const auto& chart = gCharts[chartIndex];
-        const std::wstring directory = bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring());
-        const std::wstring title = bms::toLower(chart.title);
-        const std::wstring artist = bms::toLower(chart.artist);
-        const std::wstring mode = std::to_wstring(static_cast<int>(chart.mode));
-        std::wstring identity;
-        identity.reserve(directory.size() + title.size() + artist.size() + mode.size() + 3);
-        identity += directory; identity.push_back(L'\x1f'); identity += title; identity.push_back(L'\x1f'); identity += artist;
-        identity.push_back(L'\x1f'); identity += mode;
+        auto identity = bms::songGroupIdentity(chart, baseTitles[chartIndex]);
         auto [entry, inserted] = byIdentity.try_emplace(std::move(identity), gSongGroups.size());
         if (inserted) {
             SongGroup group;
-            group.title = chart.title;
+            group.title = baseTitles[chartIndex];
             group.artist = chart.artist;
-            group.directory = directory;
+            group.directory = bms::songDirectoryIdentity(chart);
             group.mode = chart.mode;
             gSongGroups.push_back(std::move(group));
         }
@@ -696,6 +691,8 @@ void buildSongGroups() {
     }
 
     std::stable_sort(gSongGroups.begin(), gSongGroups.end(), [](const SongGroup& left, const SongGroup& right) {
+        const int levelOrder = bms::comparePlayLevelAscending(gCharts[left.chartIndices.front()], gCharts[right.chartIndices.front()]);
+        if (levelOrder != 0) return levelOrder < 0;
         const int leftGroup = songNameGroup(left.title), rightGroup = songNameGroup(right.title);
         if (leftGroup != rightGroup) return leftGroup < rightGroup;
         const int titleOrder = compareTitleText(left.title, right.title, leftGroup);
