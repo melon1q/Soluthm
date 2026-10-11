@@ -10,6 +10,7 @@
 #include <memory>
 #include <unordered_map>
 #include <vector>
+#include <emmintrin.h>
 
 // Decode and resize each asset once, then compose premultiplied pixels without
 // GDI+'s per-event full-screen software DrawImage resampling.
@@ -27,7 +28,7 @@ class BgaRaster {
     int width_{}, height_{};
     unsigned long long clock_{};
     static constexpr size_t sourceLimit = 64ull * 1024 * 1024;
-    static constexpr size_t scaledLimit = 128ull * 1024 * 1024;
+    static constexpr size_t scaledLimit = 256ull * 1024 * 1024;
 
     template<class Cache> static void makeRoom(Cache& cache, size_t& bytes, size_t needed, size_t limit) {
         while (!cache.empty() && bytes + needed > limit) {
@@ -177,6 +178,14 @@ public:
             return false;
         }
     }
+    bool coversCanvas(const bms::Chart& chart, const std::wstring& imageId) {
+        if (imageId.empty()) return false;
+        try {
+            const auto* image = scaled(chart, imageId);
+            return image && image->opaque && image->x <= 0 && image->y <= 0 &&
+                image->x + image->width >= width_ && image->y + image->height >= height_;
+        } catch (...) { return false; }
+    }
     static bool scaleVideoFrame(int sourceWidth, int sourceHeight, const std::vector<uint32_t>& pixels, int targetWidth, int targetHeight, std::vector<uint32_t>& output) {
         if (sourceWidth <= 0 || sourceHeight <= 0 || pixels.size() < static_cast<size_t>(sourceWidth) * sourceHeight) return false;
         if (targetWidth <= 0 || targetHeight <= 0 || static_cast<uint64_t>(targetWidth) * targetHeight * 4 > scaledLimit) return false;
@@ -196,12 +205,27 @@ public:
         return true;
     }
     static void tint(uint32_t* pixels, int width, int height, RECT rect, uint32_t color, unsigned alpha) {
+        if (!pixels || width <= 0 || height <= 0 || alpha == 0) return;
         rect.left = std::clamp(static_cast<int>(rect.left), 0, width); rect.right = std::clamp(static_cast<int>(rect.right), 0, width);
         rect.top = std::clamp(static_cast<int>(rect.top), 0, height); rect.bottom = std::clamp(static_cast<int>(rect.bottom), 0, height);
+        if (rect.left >= rect.right || rect.top >= rect.bottom) return;
         const unsigned weight = (alpha * 256 + 127) / 255;
+        const bool black = (color & 0xffffffu) == 0;
+        const auto zero = _mm_setzero_si128();
+        const auto inverse = _mm_set1_epi16(static_cast<short>(256 - weight));
+        const short alphaContribution = static_cast<short>((color >> 24) * weight);
+        const auto addAlpha = _mm_set_epi16(alphaContribution, 0, 0, 0, alphaContribution, 0, 0, 0);
         for (int y = rect.top; y < rect.bottom; ++y) {
             auto* row = pixels + static_cast<size_t>(y) * width;
-            for (int x = rect.left; x < rect.right; ++x) row[x] = mix(row[x], color, weight);
+            if (alpha == 255) { std::fill(row + rect.left, row + rect.right, color); continue; }
+            int x = rect.left;
+            if (black) for (; x + 4 <= rect.right; x += 4) {
+                const auto input = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + x));
+                const auto low = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(input, zero), inverse), addAlpha), 8);
+                const auto high = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(_mm_unpackhi_epi8(input, zero), inverse), addAlpha), 8);
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(row + x), _mm_packus_epi16(low, high));
+            }
+            for (; x < rect.right; ++x) row[x] = mix(row[x], color, weight);
         }
     }
 };

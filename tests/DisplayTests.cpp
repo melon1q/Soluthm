@@ -195,6 +195,39 @@ int wmain(int argc, wchar_t** argv) {
         require(gNoteHeight == 22, "note height setting was not persisted and restored");
         std::filesystem::remove(gSettingsFile);
         gSettingsFile.clear();
+        const auto alphaPath = std::filesystem::path(argv[1]) / L"display-miss-alpha.png";
+        const auto bluePath = std::filesystem::path(argv[1]) / L"display-miss-blue.png";
+        UINT encoderCount{}, encoderBytes{}; Gdiplus::GetImageEncodersSize(&encoderCount, &encoderBytes);
+        std::vector<BYTE> encoderStorage(encoderBytes);
+        auto* encoders = reinterpret_cast<Gdiplus::ImageCodecInfo*>(encoderStorage.data());
+        Gdiplus::GetImageEncoders(encoderCount, encoderBytes, encoders);
+        CLSID pngEncoder{};
+        for (UINT i = 0; i < encoderCount; ++i) if (wcscmp(encoders[i].MimeType, L"image/png") == 0) pngEncoder = encoders[i].Clsid;
+        Gdiplus::Bitmap alphaImage(1, 1, PixelFormat32bppARGB), blueImage(1, 1, PixelFormat32bppARGB);
+        alphaImage.SetPixel(0, 0, Gdiplus::Color(128, 255, 0, 0)); blueImage.SetPixel(0, 0, Gdiplus::Color(255, 0, 0, 255));
+        require(alphaImage.Save(alphaPath.c_str(), &pngEncoder) == Gdiplus::Ok && blueImage.Save(bluePath.c_str(), &pngEncoder) == Gdiplus::Ok, "miss layer fixtures could not be saved");
+        bms::Chart layers; layers.bitmaps[L"01"] = path; layers.bitmaps[L"02"] = alphaPath; layers.bitmaps[L"03"] = bluePath;
+        const int savedBrightness = gBgaBrightness, savedDarkness = gBgaDarkness, savedTransparency = gLaneTransparency;
+        gBgaBrightness = 100; gBgaDarkness = 0; gLaneTransparency = 100;
+        gBgaRaster.reset(); gBgaBackplateDirty = true; gMissBgaUntil = 100; gPlayhead = 0;
+        gBgaActiveImages = {L"01", L"02", L"", L""};
+        const auto drawLayers = [&] {
+            drawBgaBackplate(gBackBufferDc, layers, gameClient, 100, 68, 0, 360, 104); GdiFlush();
+            return static_cast<const uint32_t*>(gBackBufferPixels)[10 * gWindowWidth + gWindowWidth - 10] & 0xffffffu;
+        };
+        require(drawLayers() == 0xff7f7fu, "transparent miss layer lost the white background");
+        gBgaActiveImages[0] = L"03";
+        require(drawLayers() == 0x80007fu, "background changes under transparent miss did not redraw");
+        gBgaActiveImages[1] = L"01";
+        require(drawLayers() == 0xffffffu && gBgaBackplateImages[0].empty(), "opaque miss did not replace lower layers");
+        gBgaActiveImages[0] = L"02";
+        require(drawLayers() == 0xffffffu && gBgaBackplateImages[0].empty(), "hidden background invalidated opaque miss");
+        gMissBgaUntil = -1;
+        drawLayers();
+        require(gBgaBackplateImages[0] == L"02" && gBgaBackplateImages[1].empty(), "miss expiry did not restore current background");
+        gBgaBrightness = savedBrightness; gBgaDarkness = savedDarkness; gLaneTransparency = savedTransparency;
+        gBgaRaster.reset(); gBgaBackplateDirty = true; gBgaActiveImages.fill(L""); gMissBgaUntil = 0;
+        std::filesystem::remove(alphaPath); std::filesystem::remove(bluePath);
         gPlaying = true; gShowingResult = false;
         gGrooveGauge.reset(); gResultScore.reset(40);
         gPressed.fill(true); gHolds[0].start(0, 100.0);
@@ -262,6 +295,23 @@ int wmain(int argc, wchar_t** argv) {
         require(std::abs(smallText.second - fullText.second) <= 4 && std::abs(overshootText.second - fullText.second) <= 4,
             "text pop must scale around the text center");
         require(GetGraphicsMode(gBackBufferDc) == GM_COMPATIBLE, "text animation leaked its transform into the game renderer");
+        TextRasterCache cache;
+        std::vector<uint32_t> textCanvas(400 * 180, 0xff223344u);
+        int renders = 0;
+        const auto renderText = [&](HDC target, const std::wstring& value, RECT bounds, HFONT font, COLORREF tint) {
+            ++renders; drawTextBody(target, value, bounds, font, tint);
+        };
+        require(cache.draw(textCanvas.data(), 400, 180, L"GREAT!!", {0, 0, 400, 180}, popFont, RGB(255, 214, 20), 1.0, renderText), "text sprite did not build");
+        const auto firstText = textCanvas;
+        require(textCanvas.front() == 0xff223344u && textCanvas.back() == 0xff223344u &&
+            std::find(textCanvas.begin(), textCanvas.end(), 0xffffd614u) != textCanvas.end(), "text sprite transparency or body color changed");
+        std::fill(textCanvas.begin(), textCanvas.end(), 0xff223344u);
+        cache.draw(textCanvas.data(), 400, 180, L"GREAT!!", {0, 0, 400, 180}, popFont, RGB(255, 214, 20), 1.0, renderText);
+        require(renders == 2 && textCanvas == firstText, "cached text was repainted or changed pixels");
+        std::vector<uint32_t> guarded(100 * 50 + 2, 0xdeadbeefu);
+        cache.draw(guarded.data() + 1, 100, 50, L"GREAT!!", {-90, -60, 130, 80}, popFont, RGB(255, 214, 20), 1.015, renderText);
+        require(guarded.front() == 0xdeadbeefu && guarded.back() == 0xdeadbeefu && renders == 2, "scaled text escaped canvas bounds or rebuilt sprite");
+        cache.clear();
         DeleteObject(popFont);
         const std::filesystem::path deckPath = std::filesystem::path(argv[1]) / L"key-deck-preview.bmp";
         BITMAPFILEHEADER deckFile{}; deckFile.bfType = 0x4d42; deckFile.bfOffBits = sizeof(deckFile) + sizeof(BITMAPINFOHEADER); deckFile.bfSize = deckFile.bfOffBits + static_cast<DWORD>(deck.size() * 4);

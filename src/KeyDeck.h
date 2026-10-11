@@ -27,12 +27,12 @@ class KeyDeck {
         for (int y = std::max(0, centerY - 47); y <= std::min(height - 1, centerY + 47); ++y) {
             auto* row = pixels + static_cast<size_t>(y) * width;
             for (int x = std::max(0, centerX - 47); x <= std::min(width - 1, centerX + 47); ++x) {
-                const double radius = std::hypot(x - centerX, y - centerY);
+                const double radius = static_cast<double>((x - centerX) * (x - centerX) + (y - centerY) * (y - centerY));
                 uint32_t color{};
-                if (radius >= 45.0 && radius <= outer) color = 0xff31343du;
-                else if (radius >= 43.0 && radius < 45.0) color = pressed ? 0xff747d89u : 0xffaeb7c3u;
-                else if (radius >= 41.0 && radius < 43.0) color = 0xffc1c8d2u;
-                else if (radius >= 39.0 && radius < 41.0) color = 0xff626a77u;
+                if (radius >= 45.0 * 45.0 && radius <= outer * outer) color = 0xff31343du;
+                else if (radius >= 43.0 * 43.0 && radius < 45.0 * 45.0) color = pressed ? 0xff747d89u : 0xffaeb7c3u;
+                else if (radius >= 41.0 * 41.0 && radius < 43.0 * 43.0) color = 0xffc1c8d2u;
+                else if (radius >= 39.0 * 39.0 && radius < 41.0 * 41.0) color = 0xff626a77u;
                 else continue;
                 row[x] = color;
             }
@@ -51,15 +51,11 @@ public:
         const double cosine = std::cos(discAngle), sine = std::sin(discAngle);
         for (int y = std::max(0, panelTop); y < std::min(height, panelTop + 108); ++y) {
             const int py = y - panelTop;
-            for (int x = std::max(0, fieldX); x < std::min(width, fieldX + layout.totalWidth()); ++x) {
-                const int relativeX = x - fieldX;
-                int lane = 0;
-                for (int candidate = 1; candidate < 8; ++candidate) {
-                    if (relativeX >= layout.left(candidate) - fieldX) lane = candidate;
-                    else break;
-                }
-                const int px = x - layout.left(lane);
+            for (int lane = 0; lane < 8; ++lane) {
+                const int laneLeft = layout.left(lane), laneRight = layout.right(lane);
                 const int thisLaneWidth = layout.width(lane);
+                for (int x = std::max(0, laneLeft); x < std::min(width, laneRight); ++x) {
+                const int px = x - laneLeft;
                 uint32_t color = 0xff000000u;
                 if (lane == 0) {
                     if (!turntable || !turntable->loaded()) {
@@ -104,6 +100,7 @@ public:
                         (((color >> 8) & 255) / 2 << 8) | ((color & 255) / 2);
                 }
                 pixels[static_cast<size_t>(y) * width + x] = color;
+                }
             }
         }
         if (turntable && turntable->loaded()) {

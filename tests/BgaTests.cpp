@@ -31,6 +31,8 @@ int wmain(int argc, wchar_t** argv) {
         std::vector<uint32_t> target(4, 0xff000000);
         require(raster.draw(chart, L"01", target.data()), "opaque fixture did not draw");
         require(target == std::vector<uint32_t>({ 0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff }), "original colors changed");
+        require(raster.coversCanvas(chart, L"01"), "opaque full canvas was not detected");
+        require(!raster.coversCanvas(chart, L"02"), "transparent miss image must retain lower layers");
         raster.canvas(4, 4); target.assign(16, 0xff000000);
         require(raster.draw(chart, L"01", target.data()), "resized fixture did not draw");
         const uint32_t center = target[5];
@@ -46,6 +48,7 @@ int wmain(int argc, wchar_t** argv) {
         raster.canvas(640, 480); target.assign(640 * 480, 0xff112233);
         chart.bgaClips[L"03"] = { L"01", 1, 0, 1, 1, 10, 20, true };
         require(raster.draw(chart, L"03", target.data()), "crop fixture did not draw");
+        require(!raster.coversCanvas(chart, L"03"), "cropped image must retain lower layers");
         require(target[20 * 640 + 10] == 0xff00ff00 && target[20 * 640 + 9] == 0xff112233 &&
             target[21 * 640 + 10] == 0xff112233, "crop destination or extent is incorrect");
         chart.bgaClips[L"04"] = { L"01", 0, 0, 1, 1, 800, 800, true };
@@ -56,6 +59,25 @@ int wmain(int argc, wchar_t** argv) {
         require(!raster.draw(chart, L"bad", target.data()) && target == previous, "missing file changed canvas");
         BgaRaster::tint(target.data(), 640, 480, RECT{ -5, -5, 1, 1 }, 0xffffffff, 255);
         require(target[0] == 0xffffffff && target[1] == 0xff112233, "tint clipping is incorrect");
+        for (unsigned opacity : {0u, 1u, 51u, 128u, 204u, 254u, 255u}) for (uint32_t black : {0xff000000u, 0x00000000u}) {
+            std::vector<uint32_t> actual(37 * 3);
+            for (size_t i = 0; i < actual.size(); ++i) actual[i] = static_cast<uint32_t>(i * 39097183u + 0x10203040u);
+            auto expected = actual;
+            const unsigned weight = (opacity * 256 + 127) / 255;
+            for (int y = 0; y < 3; ++y) for (int x = 3; x < 29; ++x) {
+                const uint32_t original = expected[y * 37 + x]; uint32_t resultPixel = 0;
+                for (unsigned channel = 0; channel < 4; ++channel) {
+                    const unsigned shift = channel * 8;
+                    const unsigned value = (((original >> shift) & 255) * (256 - weight) + ((black >> shift) & 255) * weight) >> 8;
+                    resultPixel |= value << shift;
+                }
+                expected[y * 37 + x] = resultPixel;
+            }
+            BgaRaster::tint(actual.data(), 37, 3, {3, -1, 29, 4}, black, opacity);
+            require(actual == expected, "SIMD black tint differs from independent scalar result");
+            BgaRaster::tint(actual.data(), 37, 3, {29, 0, 3, 2}, black, opacity);
+            require(actual == expected, "inverted tint bounds modified pixels");
+        }
         raster.reset(); raster.canvas(2, 1);
         chart.bitmaps[L"01"] = alpha; target.assign(2, 0xff0000ff);
         require(raster.draw(chart, L"01", target.data()) && target[0] == 0xff80007f, "chart reset kept stale image");

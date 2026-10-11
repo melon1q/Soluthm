@@ -12,6 +12,7 @@
 #include "AsyncVideoBga.h"
 #include "PlayFeedback.h"
 #include "TextPopAnimation.h"
+#include "TextRasterCache.h"
 #include "GrooveGauge.h"
 #include "ResultScore.h"
 #include "KeyBeams.h"
@@ -153,6 +154,7 @@ int gBgaDarkness = 40;
 int gLaneCoverPercent{};
 PlayFeedback gFeedback;
 TextPopAnimation gComboPop, gJudgementPop;
+TextRasterCache gTextRaster;
 GrooveGauge gGrooveGauge;
 std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
@@ -181,6 +183,7 @@ BgaRaster gBgaRaster;
 AsyncVideoBga gVideoBga;
 uint64_t gBgaBackplateVideoGeneration{};
 std::array<std::wstring, 4> gBgaActiveImages;
+std::array<std::wstring, 4> gBgaBackplateImages;
 size_t gBgaEventIndex{};
 double gMissBgaUntil{};
 ULONG_PTR gGdiPlusToken{};
@@ -487,7 +490,6 @@ void updateBgaState(const bms::Chart& chart, double timeSeconds) {
         auto& active = gBgaActiveImages[static_cast<size_t>(bgaLayerIndex(event.layer))];
         if (active != event.imageId) {
             active = event.imageId;
-            gBgaBackplateDirty = true;
         }
     }
 }
@@ -946,6 +948,7 @@ void finishSelectedChart() {
     gJudgementUntil = {};
     gComboPop.reset();
     gJudgementPop.reset();
+    gTextRaster.clear();
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
     gMeasuredFps = 0;
@@ -1035,7 +1038,7 @@ void updatePlaybackFrame() {
         return;
     }
     const auto& notes = gCharts[static_cast<size_t>(index)].notes;
-    { BMS_PERF_SCOPE(videoMs); if (gVideoBga.update(gPlayhead)) gBgaBackplateDirty = true; }
+    { BMS_PERF_SCOPE(videoMs); gVideoBga.update(gPlayhead); }
     updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
         const HoldResult result = gHolds[lane].update(gPlayhead, gPressed[lane], judgementWindows(gJudgementProfile).goodMs / 1000.0);
@@ -1090,7 +1093,21 @@ void drawShadowedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
     if (oldFont) SelectObject(dc, oldFont);
 }
 
+void drawTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color) {
+    const auto old = font ? SelectObject(dc, font) : nullptr;
+    SetBkMode(dc, TRANSPARENT); SetTextColor(dc, color);
+    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (old) SelectObject(dc, old);
+}
+
 void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale) {
+    if (dc == gBackBufferDc && gBackBufferPixels) {
+        GdiFlush();
+        try {
+        if (gTextRaster.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, text, rect, font, color, scale,
+            drawTextBody)) return;
+        } catch (...) { gTextRaster.clear(); }
+    }
     if (scale == 1.0) {
         drawShadowedCenteredText(dc, text, rect, font, color, false);
         return;
@@ -1201,13 +1218,20 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const int height = client.bottom - client.top;
     gVideoBga.request(gPlayhead, width, height);
     const auto videoFrame = gVideoBga.frame();
-    if (videoFrame && videoFrame->generation != gBgaBackplateVideoGeneration) gBgaBackplateDirty = true;
     if (!ensureBgaBackplate(dc, width, height)) {
         fillRect(dc, client, RGB(10, 14, 21));
         return;
     }
 
     const bool missActive = gPlayhead < gMissBgaUntil;
+    gBgaRaster.canvas(width, height);
+    const bool opaqueMiss = gBgaBrightness > 0 && missActive && gGdiPlusToken && gBgaRaster.coversCanvas(chart, gBgaActiveImages[1]);
+    auto visibleImages = gBgaActiveImages;
+    if (gBgaBrightness == 0) visibleImages.fill(L"");
+    else if (opaqueMiss) { visibleImages[0].clear(); visibleImages[2].clear(); visibleImages[3].clear(); }
+    else if (!missActive) visibleImages[1].clear();
+    const uint64_t videoGeneration = gBgaBrightness > 0 && !opaqueMiss && videoFrame ? videoFrame->generation : 0;
+    if (visibleImages != gBgaBackplateImages || videoGeneration != gBgaBackplateVideoGeneration) gBgaBackplateDirty = true;
     if (missActive != gBgaBackplateMissState || fieldX != gBgaBackplateFieldX ||
         laneWidth != gBgaBackplateLaneWidth || layout.scratchWidth != gBgaBackplateScratchWidth || top != gBgaBackplateTop || judgeY != gBgaBackplateJudgeY ||
         gBgaDarkness != gBgaBackplateDarkness || gLaneTransparency != gBgaBackplateTransparency || gBgaBrightness != gBgaBackplateBrightness) {
@@ -1223,14 +1247,11 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         bool drewImage = false;
         if (gGdiPlusToken && gBgaBrightness > 0) {
             BMS_PERF_SCOPE(imageMs);
-            if (videoFrame && videoFrame->width == width && videoFrame->height == height) {
+            if (!opaqueMiss && videoFrame && videoFrame->width == width && videoFrame->height == height) {
                 std::copy(videoFrame->pixels.begin(), videoFrame->pixels.end(), pixels);
                 drewImage = true;
             }
-            drewImage |= gBgaRaster.draw(chart, gBgaActiveImages[0], pixels);
-            drewImage |= gBgaRaster.draw(chart, gBgaActiveImages[2], pixels);
-            drewImage |= gBgaRaster.draw(chart, gBgaActiveImages[3], pixels);
-            if (missActive) drewImage |= gBgaRaster.draw(chart, gBgaActiveImages[1], pixels);
+            for (int layer : {0, 2, 3, 1}) drewImage |= gBgaRaster.draw(chart, visibleImages[static_cast<size_t>(layer)], pixels);
         }
         if (gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
             BMS_PERF_SCOPE(shadeMs);
@@ -1246,7 +1267,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gBgaBackplateScratchWidth = layout.scratchWidth;
         gBgaBackplateDarkness = gBgaDarkness;
         gBgaBackplateBrightness = gBgaBrightness;
-        gBgaBackplateVideoGeneration = videoFrame ? videoFrame->generation : 0;
+        gBgaBackplateVideoGeneration = videoGeneration;
+        gBgaBackplateImages = visibleImages;
         gBgaBackplateTransparency = gLaneTransparency;
         gBgaBackplateTop = top;
         gBgaBackplateJudgeY = judgeY;
@@ -2274,6 +2296,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gAudio.stop();
         gVideoBga.reset();
         restoreFullscreenDisplay();
+        gTextRaster.clear();
         if (gFont) DeleteObject(gFont);
         if (gSmallFont) DeleteObject(gSmallFont);
         if (gListFont) DeleteObject(gListFont);
