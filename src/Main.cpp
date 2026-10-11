@@ -884,7 +884,7 @@ void drawText(HDC dc, const std::wstring& text, int x, int y, COLORREF color, HF
     if (old) SelectObject(dc, old);
 }
 
-void drawShadowedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color) {
+void drawShadowedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, bool addBlackShadow = true) {
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ oldFont = font ? SelectObject(dc, font) : nullptr;
     const COLORREF outlineColor = RGB(GetRValue(color) / 3, GetGValue(color) / 3, GetBValue(color) / 3);
@@ -899,10 +899,12 @@ void drawShadowedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
         SetTextColor(dc, outlineColor);
         DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &outline, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
-    RECT shadow = rect;
-    OffsetRect(&shadow, 3, 4);
-    SetTextColor(dc, RGB(0, 0, 0));
-    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &shadow, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (addBlackShadow) {
+        RECT shadow = rect;
+        OffsetRect(&shadow, 3, 4);
+        SetTextColor(dc, RGB(0, 0, 0));
+        DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &shadow, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
     SetTextColor(dc, color);
     DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     if (oldFont) SelectObject(dc, oldFont);
@@ -1237,21 +1239,18 @@ void drawGameScreen(HDC dc) {
     if (gFeedback.combo() > 0) {
         RECT comboRect{ fieldX, top + 48, fieldX + layout.totalWidth() - 2, top + 256 };
         const std::wstring combo = std::to_wstring(gFeedback.combo()) + L" COMBO";
-        drawShadowedCenteredText(dc, combo, comboRect, gComboFont ? gComboFont : gFont, RGB(70, 225, 255));
+        drawShadowedCenteredText(dc, combo, comboRect, gComboFont ? gComboFont : gFont, RGB(70, 225, 255), false);
     }
     if (!gJudgementText.empty() && std::chrono::steady_clock::now() < gJudgementUntil) {
         RECT judgement{ fieldX, top + 320, fieldX + layout.totalWidth() - 2, top + 420 };
-        drawShadowedCenteredText(dc, gJudgementText, judgement, gJudgementFont ? gJudgementFont : gFont, gJudgementColor);
+        drawShadowedCenteredText(dc, gJudgementText, judgement, gJudgementFont ? gJudgementFont : gFont, gJudgementColor, false);
     }
     const int infoLine = 16;
-    const int infoTop = std::max(judgeY + 116, gWindowHeight - 112);
-    drawText(dc, chart.title, 26, infoTop, RGB(245, 248, 252), gHudBoldFont ? gHudBoldFont : gFont);
-    drawText(dc, chart.artist + L"   /   " + bms::BmsParser::modeLabel(chart.mode), 26, infoTop + infoLine, RGB(153, 170, 191), gSmallFont);
-    drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine * 2, RGB(125, 211, 252), gHudBoldFont ? gHudBoldFont : gFont);
-    drawText(dc, L"TIME  " + number(gPlayhead, 2) + L" / " + number(std::max(chart.durationSeconds, gAudio.durationSeconds()), 2) + L" sec", 26, infoTop + infoLine * 3, RGB(203, 213, 225), gSmallFont);
-    drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", 26, infoTop + infoLine * 4, RGB(125, 211, 252), gSmallFont);
-    drawText(dc, L"RENDER FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == 0 ? std::wstring(L"UNLIMITED") : std::to_wstring(gTargetFps)), 26, infoTop + infoLine * 5, RGB(125, 211, 252), gSmallFont);
-    drawText(dc, L"NOTE BRIGHTNESS  " + std::to_wstring(gBgaBrightness) + L"%", 26, infoTop + infoLine * 6, RGB(125, 211, 252), gSmallFont);
+    const int infoTop = std::max(judgeY + 116, gWindowHeight - 64);
+    const COLORREF infoColor = RGB(255, 255, 255);
+    drawText(dc, L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == 0 ? std::wstring(L"UNLIMITED") : std::to_wstring(gTargetFps)), 26, infoTop, infoColor, gSmallFont);
+    drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
+    drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", 26, infoTop + infoLine * 2, infoColor, gSmallFont);
     }
 }
 
