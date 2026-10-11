@@ -12,7 +12,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-실행 파일은 `build/Release/BmsPlayer.exe`에 생성됩니다.
+실행 파일은 `build/Release/BmsPlayer.exe`에 생성되며 `Assets/app-icon.ico`를 프로그램 아이콘으로 포함합니다.
 
 ## 사용
 

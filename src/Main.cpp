@@ -53,6 +53,7 @@
 namespace {
 
 constexpr int ID_OPEN = 1001;
+constexpr int IDI_APP_ICON = 1;
 constexpr int ID_PLAY = 1003;
 constexpr int ID_RESCAN = 1004;
 constexpr int ID_LIST = 1005;
@@ -2522,7 +2523,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     cls.lpfnWndProc = windowProc;
     cls.hInstance = instance;
     cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    cls.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    cls.hIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE));
+    cls.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 16, 16, 0));
     cls.hbrBackground = CreateSolidBrush(RGB(16, 20, 28));
     cls.lpszClassName = L"BmsPlayerNativeWindow";
     RegisterClassExW(&cls);

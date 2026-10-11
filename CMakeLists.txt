@@ -4,6 +4,8 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 project(BmsPlayerCpp LANGUAGES CXX)
 enable_testing()
 
+enable_language(RC)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -15,6 +17,7 @@ target_include_directories(bms_core PUBLIC src)
 add_executable(BmsPlayer WIN32
     src/Main.cpp
     src/AudioEngine.cpp
+    src/app.rc
 )
 target_link_libraries(BmsPlayer PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
 
