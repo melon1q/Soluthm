@@ -70,6 +70,9 @@ int wmain(int argc, wchar_t** argv) {
         drawGameScreen(gBackBufferDc); GdiFlush();
         const LaneLayout gameLayout{ (gWindowWidth - 556) / 2, 68, 104 };
         const int originX = gameLayout.left(3) + 20;
+        require(gGrooveGauge.value() == 100.0 &&
+            (static_cast<const uint32_t*>(gBackBufferPixels)[(judgementLineY(gWindowHeight) + 126) * gWindowWidth + gameLayout.left(0) + 6] & 0xffffffu) == 0xffffffu,
+            "gauge must start full and render white");
         require(gameLayout.width(0) == 104 && gameLayout.width(1) == 68 && gameLayout.width(2) == 60 &&
             gameLayout.width(3) == 68 && gameLayout.width(4) == 60 && gameLayout.width(5) == 68 &&
             gameLayout.width(6) == 60 && gameLayout.width(7) == 68 && gameLayout.totalWidth() == 556 &&
@@ -192,6 +195,32 @@ int wmain(int argc, wchar_t** argv) {
         require(gNoteHeight == 22, "note height setting was not persisted and restored");
         std::filesystem::remove(gSettingsFile);
         gSettingsFile.clear();
+        gPlaying = true; gShowingResult = false;
+        gGrooveGauge.reset(); gResultScore.reset(40);
+        gPressed.fill(true); gHolds[0].start(0, 100.0);
+        for (int i = 0; i < 19; ++i) showTimingJudgement(TimingJudgement::Poor);
+        require(gPlaying && !gShowingResult && gGrooveGauge.value() == 5.0, "playback ended before gauge reached zero");
+        const int scoreBeforeFailure = gResultScore.value();
+        showTimingJudgement(TimingJudgement::Poor);
+        require(!gPlaying && gShowingResult && gGrooveGauge.depleted() && gResultScore.value() < scoreBeforeFailure,
+            "fatal judgement must update score and open result");
+        require(!gAudio.isRunning() && !gHolds[0].active() && std::none_of(gPressed.begin(), gPressed.end(), [](bool down) { return down; }),
+            "game over must stop audio and clear held inputs");
+        const int failedScore = gResultScore.value();
+        showTimingJudgement(TimingJudgement::Poor);
+        require(gResultScore.value() == failedScore, "queued judgement changed result score");
+
+        bms::Chart missBatch; missBatch.durationSeconds = 10.0;
+        for (int i = 0; i < 21; ++i) missBatch.notes.push_back({0, -1.0, 0.0, L""});
+        std::wstring prepareError;
+        require(gAudio.prepare(missBatch, prepareError), "silent miss-batch audio timeline preparation failed");
+        gCharts.push_back(std::move(missBatch)); gActiveChartIndex = static_cast<int>(gCharts.size()) - 1;
+        gHit.assign(21, 0); gMissScanIndex = 0;
+        gPlaying = true; gShowingResult = false; gGrooveGauge.reset(); gResultScore.reset(21);
+        updatePlaybackFrame();
+        require(gShowingResult && !gPlaying && gMissScanIndex == 20 && !gHit[20], "miss batch must stop at fatal note and leave later notes untouched");
+        gShowingResult = false; gGrooveGauge.reset();
+        require(gGrooveGauge.value() == 100.0 && !gGrooveGauge.depleted(), "new play must restore full gauge after game over");
         TextPopAnimation pop;
         const auto born = TextPopAnimation::Clock::now();
         require(pop.scale(born) == 1, "inactive text animation should be full size");

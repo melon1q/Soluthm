@@ -8,26 +8,36 @@ void expectNear(double actual, double expected, const char* message) {
     require(std::abs(actual - expected) < 0.00001, message);
 }
 
+// Exercise runtime judgement dispatch; MSVC optimization of the fully constant fixture crashes CL.exe.
+__declspec(noinline) void applyJudgement(GrooveGauge& gauge, TimingJudgement judgement) { gauge.apply(judgement); }
+
 int main() {
     try {
         GrooveGauge gauge;
-        expectNear(gauge.value(), 20.0, "initial gauge");
-        gauge.apply(TimingJudgement::Great);
-        expectNear(gauge.value(), 20.0, "GREAT maintains gauge");
-        gauge.apply(TimingJudgement::PGreat);
-        expectNear(gauge.value(), 22.0, "GREAT!! raises gauge");
-        gauge.apply(TimingJudgement::Good);
-        expectNear(gauge.value(), 21.0, "GOOD small loss");
-        gauge.apply(TimingJudgement::Bad);
-        expectNear(gauge.value(), 18.0, "BAD loss");
-        gauge.apply(TimingJudgement::Poor);
-        expectNear(gauge.value(), 13.0, "POOR larger loss");
-        for (int i = 0; i < 100; ++i) gauge.apply(TimingJudgement::PGreat);
-        expectNear(gauge.value(), 100.0, "gauge caps at maximum");
-        for (int i = 0; i < 100; ++i) gauge.apply(TimingJudgement::Poor);
+        expectNear(gauge.value(), 100.0, "initial gauge");
+        applyJudgement(gauge, TimingJudgement::Great);
+        expectNear(gauge.value(), 100.0, "GREAT maintains gauge");
+        applyJudgement(gauge, TimingJudgement::PGreat);
+        expectNear(gauge.value(), 100.0, "GREAT!! maintains gauge");
+        applyJudgement(gauge, TimingJudgement::Good);
+        expectNear(gauge.value(), 99.0, "GOOD small loss");
+        applyJudgement(gauge, TimingJudgement::Bad);
+        expectNear(gauge.value(), 96.0, "BAD loss");
+        applyJudgement(gauge, TimingJudgement::Poor);
+        expectNear(gauge.value(), 91.0, "POOR larger loss");
+        for (int i = 0; i < 100; ++i) applyJudgement(gauge, TimingJudgement::PGreat);
+        expectNear(gauge.value(), 91.0, "good hits must not restore lost gauge");
+        for (int i = 0; i < 100; ++i) applyJudgement(gauge, TimingJudgement::Poor);
         expectNear(gauge.value(), 0.0, "gauge floors at zero");
+        require(gauge.depleted(), "zero gauge must cause failure");
+        applyJudgement(gauge, TimingJudgement::PGreat);
+        require(gauge.depleted(), "empty gauge must not revive");
         gauge.reset();
-        expectNear(gauge.value(), 20.0, "reset gauge");
+        expectNear(gauge.value(), 100.0, "reset gauge");
+        for (int i = 0; i < 19; ++i) applyJudgement(gauge, TimingJudgement::Poor);
+        require(!gauge.depleted(), "5 percent gauge must remain playable");
+        applyJudgement(gauge, TimingJudgement::Poor);
+        require(gauge.depleted(), "twentieth poor must empty full gauge");
         std::cout << "Groove gauge: judgement deltas, limits and reset passed.\n";
         return 0;
     } catch (const std::exception& error) {

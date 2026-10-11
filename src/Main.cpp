@@ -446,7 +446,10 @@ void setJudgement(const std::wstring& text, COLORREF color) {
     if (poor) gMissBgaUntil = gPlayhead + 2.5;
 }
 
+void finishPlayback();
+
 void showTimingJudgement(TimingJudgement judgement) {
+    if (gShowingResult) return;
     gGrooveGauge.apply(judgement);
     gResultScore.apply(judgement);
     switch (judgement) {
@@ -456,6 +459,7 @@ void showTimingJudgement(TimingJudgement judgement) {
     case TimingJudgement::Bad: setJudgement(L"BAD", RGB(251, 146, 60)); break;
     case TimingJudgement::Poor: setJudgement(L"POOR", RGB(248, 113, 113)); break;
     }
+    if (gPlaying && gGrooveGauge.depleted()) finishPlayback();
 }
 
 void showHoldJudgement(HoldResult result) {
@@ -966,6 +970,7 @@ void finishPlayback() {
     gPlaying = false;
     gShowingResult = true;
     gAudio.stop();
+    gVideoBga.reset();
     gPressed.fill(false);
     gHolds.fill(LongNoteHold{});
     SetFocus(gWindow);
@@ -1020,6 +1025,7 @@ void pressLane(int lane) {
 }
 
 void updatePlaybackFrame() {
+    if (!gPlaying) return;
     BMS_PERF_BEGIN();
     { BMS_PERF_SCOPE(positionMs); gPlayhead = gAudio.positionSeconds(); }
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
@@ -1034,6 +1040,7 @@ void updatePlaybackFrame() {
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
         const HoldResult result = gHolds[lane].update(gPlayhead, gPressed[lane], judgementWindows(gJudgementProfile).goodMs / 1000.0);
         showHoldJudgement(result);
+        if (!gPlaying) return;
     }
     const double badWindow = judgementWindows(gJudgementProfile).badMs / 1000.0;
     while (gMissScanIndex < notes.size() && notes[gMissScanIndex].timeSeconds < gPlayhead - badWindow) {
@@ -1042,6 +1049,7 @@ void updatePlaybackFrame() {
             showTimingJudgement(TimingJudgement::Poor);
         }
         ++gMissScanIndex;
+        if (!gPlaying) return;
     }
     InvalidateRect(gWindow, nullptr, FALSE);
     UpdateWindow(gWindow); // Present this frame now, independent of WM_TIMER/paint queue cadence.
@@ -1397,9 +1405,9 @@ void drawGameScreen(HDC dc) {
     const int gaugeFillWidth = static_cast<int>(std::lround((gaugeWidth - 4) * gGrooveGauge.value() / 100.0));
     if (gaugeFillWidth > 0) {
         const RECT gaugeFill{ gaugeInterior.left, gaugeInterior.top, gaugeInterior.left + gaugeFillWidth, gaugeInterior.bottom };
-        fillRect(dc, gaugeFill, RGB(49, 235, 151));
+        fillRect(dc, gaugeFill, RGB(255, 255, 255));
         const RECT gaugeHighlight{ gaugeFill.left, gaugeFill.top, gaugeFill.right, gaugeFill.top + 2 };
-        fillRect(dc, gaugeHighlight, RGB(170, 255, 218));
+        fillRect(dc, gaugeHighlight, RGB(255, 255, 255));
     }
     frameRect(dc, gaugeBackground, RGB(157, 178, 193));
 
