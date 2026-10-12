@@ -766,8 +766,16 @@ void scanFolder(const std::filesystem::path& folder) {
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gAudio.stop();
     gPlaying = false;
-    gCurrentFolder = folder;
-    setText(gFolder, L"곡 폴더: " + folder.wstring());
+    const auto libraryRoot = executableFolder() / L"Songs";
+    std::error_code directoryError;
+    std::filesystem::create_directories(libraryRoot, directoryError);
+    if (directoryError) {
+        setStatus(L"Songs 폴더를 만들 수 없습니다: " + libraryRoot.wstring());
+        return;
+    }
+    gCurrentFolder = libraryRoot;
+    setText(gFolder, L"곡 폴더: " + libraryRoot.wstring());
+    if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", libraryRoot.c_str(), gSettingsFile.c_str());
     ListView_DeleteAllItems(gList);
     gCharts.clear();
     gSongGroups.clear();
@@ -781,7 +789,6 @@ void scanFolder(const std::filesystem::path& folder) {
     gLoading = true; gLoadCancelled = false;
     gLoadResult = {};
     EnableWindow(gPlay, FALSE);
-    const auto libraryRoot = executableFolder() / L"Songs";
     gLoadWorker = std::thread([folder, libraryRoot] {
     auto& charts = gLoadResult.charts;
     try {
@@ -794,13 +801,13 @@ void scanFolder(const std::filesystem::path& folder) {
             }
         };
     };
-    gLoadResult.folder = folder;
+    gLoadResult.folder = libraryRoot;
     const auto imported = bms::importSongFolder(folder, libraryRoot, &gLoadCancelled, progress(1));
-    gLoadResult.folder = imported.folder;
+    gLoadResult.folder = libraryRoot;
     gLoadResult.copiedFiles = imported.copiedFiles;
     gLoadResult.unchangedFiles = imported.unchangedFiles;
     const auto start = std::chrono::steady_clock::now();
-    charts = bms::scanSongFolder(gLoadResult.folder, &gLoadCancelled, progress(2));
+    charts = bms::scanSongFolder(libraryRoot, &gLoadCancelled, progress(2));
     std::stable_sort(charts.begin(), charts.end(), [&](const bms::Chart& a, const bms::Chart& b) {
         const int levelOrder = bms::comparePlayLevelAscending(a, b);
         if (levelOrder != 0) return levelOrder < 0;
@@ -828,12 +835,13 @@ bool chooseFolder(std::filesystem::path& selected) {
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM);
     dialog->SetTitle(L"BMS 곡 폴더 선택");
-    if (!gCurrentFolder.empty()) {
-        IShellItem* item = nullptr;
-        if (SUCCEEDED(SHCreateItemFromParsingName(gCurrentFolder.c_str(), nullptr, IID_PPV_ARGS(&item)))) {
-            dialog->SetFolder(item);
-            item->Release();
-        }
+    const auto songsFolder = executableFolder() / L"Songs";
+    std::error_code folderError;
+    std::filesystem::create_directories(songsFolder, folderError);
+    IShellItem* songsItem = nullptr;
+    if (SUCCEEDED(SHCreateItemFromParsingName(songsFolder.c_str(), nullptr, IID_PPV_ARGS(&songsItem)))) {
+        dialog->SetFolder(songsItem);
+        songsItem->Release();
     }
     hr = dialog->Show(gWindow);
     if (SUCCEEDED(hr)) {
@@ -2574,9 +2582,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     ShowWindow(window, show);
     applyScreenMode();
     UpdateWindow(window);
-    const auto lastLibraryFolder = loadLastLibraryFolder();
-    if (!lastLibraryFolder.empty()) scanFolder(lastLibraryFolder);
-    else startUiEffects();
+    auto startupFolder = loadLastLibraryFolder();
+    std::error_code startupFolderError;
+    if (startupFolder.empty() || !std::filesystem::is_directory(startupFolder, startupFolderError))
+        startupFolder = executableFolder() / L"Songs";
+    scanFolder(startupFolder);
     MSG message{};
     bool running = true;
     while (running) {

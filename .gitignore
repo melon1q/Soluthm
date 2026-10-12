@@ -20,6 +20,8 @@
 /구버전-dist-보관/
 /Validation/ui-test-*.ini
 /Validation/ui-import-test-*/
+/Validation/ui-playback-fixture-*/
+/Validation/ui-app-*/
 /Validation/*.bmp
 /Validation/*-preview.bmp
 /Validation/Performance/

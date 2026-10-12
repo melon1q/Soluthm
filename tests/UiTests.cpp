@@ -127,11 +127,28 @@ void screenshot(HWND window, const std::filesystem::path& file) {
     SelectObject(dc, old); DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(nullptr, screen);
     require(rendered, "settings screenshot failed");
 }
+std::filesystem::path chartFolderContaining(const std::filesystem::path& root, const wchar_t* filename) {
+    std::error_code error;
+    for (std::filesystem::recursive_directory_iterator it(root, error), end; it != end && !error; it.increment(error))
+        if (it->is_regular_file(error) && it->path().filename() == filename) return it->path().parent_path();
+    return {};
+}
 int wmain(int argc, wchar_t** argv) {
     try {
         require(argc == 3 || argc == 4, "expected player path, validation directory and optional actual song folder");
-        const std::filesystem::path exe = std::filesystem::absolute(argv[1]), validation = std::filesystem::absolute(argv[2]);
+        const std::filesystem::path sourceExe = std::filesystem::absolute(argv[1]), validation = std::filesystem::absolute(argv[2]);
         std::filesystem::create_directories(validation);
+        const auto appRoot = validation / (L"ui-app-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+        std::filesystem::create_directories(appRoot);
+        const auto exe = appRoot / L"BmsPlayer.exe";
+        std::filesystem::copy_file(sourceExe, exe, std::filesystem::copy_options::overwrite_existing);
+        const auto sourceAssets = sourceExe.parent_path() / L"Assets";
+        if (std::filesystem::exists(sourceAssets))
+            std::filesystem::copy(sourceAssets, appRoot / L"Assets", std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
+        const auto existingSong = appRoot / L"Songs" / L"existing-library-song";
+        std::filesystem::create_directories(existingSong);
+        writeWave(existingSong / L"click.wav");
+        writeChart(existingSong / L"resident.bme", "Resident Library Song [LIGHT 7]", "20", "#00011:01\n#00018:01\n");
         const auto config = validation / (L"ui-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()) + L".ini");
         SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH", config.c_str());
         std::filesystem::path playbackSource, playbackCopy;
@@ -259,14 +276,19 @@ int wmain(int argc, wchar_t** argv) {
         require(waitUntil([&] {
             wchar_t status[1024]{};
             SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 1024, reinterpret_cast<LPARAM>(status));
-            return std::wstring(status).find(L"4개 채보를 불러왔습니다") != std::wstring::npos;
+            return std::wstring(status).find(L"5개 채보를 불러왔습니다") != std::wstring::npos;
         }), "background scan did not finish");
         wchar_t playbackFolder[32768]{};
         GetPrivateProfileStringW(L"Library", L"LastFolder", L"", playbackFolder, 32768, config.c_str());
-        playbackCopy = std::filesystem::path(playbackFolder);
-        require(playbackCopy.parent_path() == exe.parent_path() / L"Songs", "test chart library was not imported into the managed folder");
+        const auto libraryRoot = exe.parent_path() / L"Songs";
+        require(std::filesystem::path(playbackFolder) == libraryRoot, "active song path did not stay at the Songs root");
+        playbackCopy = chartFolderContaining(libraryRoot, L"playable.bme");
+        require(!playbackCopy.empty() && std::filesystem::exists(playbackCopy / L"click.wav"), "test chart was not imported into Songs");
+        wchar_t displayedFolder[32768]{};
+        SendMessageW(GetDlgItem(app.main, 1006), WM_GETTEXT, 32768, reinterpret_cast<LPARAM>(displayedFolder));
+        require(std::wstring(displayedFolder).find(libraryRoot.wstring()) != std::wstring::npos, "displayed song path was not the Songs root");
         std::filesystem::remove_all(playbackSource);
-        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1, "unplayable test charts remained in normal list");
+        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 2, "Songs root did not include charts from multiple folders");
         HWND header = reinterpret_cast<HWND>(SendMessageW(list, LVM_GETHEADER, 0, 0));
         require(SendMessageW(header, HDM_GETITEMCOUNT, 0, 0) == 2, "list should contain level and title only");
         RECT listRect{}, mainRect{}; GetWindowRect(list, &listRect); GetWindowRect(app.main, &mainRect);
@@ -281,7 +303,7 @@ int wmain(int argc, wchar_t** argv) {
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
         require((GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) != 0, "hidden chart started via direct play command");
         SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
-        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1, "normal list did not return");
+        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 2, "normal list did not return with all Songs entries");
         postKey(list, VK_HOME);
         require(waitUntil([&] { return SendMessageW(list, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "test chart selection");
         SendMessageW(app.main, WM_COMMAND, MAKEWPARAM(1013, CBN_SELCHANGE), reinterpret_cast<LPARAM>(GetDlgItem(app.main, 1013)));
@@ -291,7 +313,9 @@ int wmain(int argc, wchar_t** argv) {
             require(SendMessageTimeoutW(app.main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &response) != 0, "UI blocked during audio preparation");
             return (GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) == 0;
         }), "test chart playback failed");
-        app.stop(); app.start(exe);
+        app.stop();
+        std::filesystem::remove_all(playbackCopy);
+        app.start(exe);
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
         require(SendMessageW(GetDlgItem(settings, 1013), CB_GETCURSEL, 0, 0) == 26, "speed setting did not survive restart");
         PostMessageW(settings, WM_CLOSE, 0, 0);
@@ -328,20 +352,22 @@ int wmain(int argc, wchar_t** argv) {
             require(SendMessageTimeoutW(app.main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &response) != 0, "UI blocked during song import");
             wchar_t text[256]{};
             SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 256, reinterpret_cast<LPARAM>(text));
-            return std::wstring(text).find(L"3개 채보를 불러왔습니다") != std::wstring::npos;
+            return std::wstring(text).find(L"4개 채보를 불러왔습니다") != std::wstring::npos;
         };
         require(waitUntil(scanComplete), "imported library scan did not complete");
         wchar_t storedFolder[32768]{};
         GetPrivateProfileStringW(L"Library", L"LastFolder", L"", storedFolder, 32768, config.c_str());
         const std::filesystem::path importedFolder(storedFolder);
-        require(importedFolder.parent_path() == exe.parent_path() / L"Songs" && std::filesystem::exists(importedFolder / L"click.wav"),
-            "import copy and persisted managed folder missing");
+        const auto managedLibrary = exe.parent_path() / L"Songs";
+        const auto importedCopy = chartFolderContaining(managedLibrary, L"light.bme");
+        require(importedFolder == managedLibrary && !importedCopy.empty() && std::filesystem::exists(importedCopy / L"click.wav"),
+            "import copy was not stored under Songs or active path did not stay at its root");
         app.stop();
         std::filesystem::remove_all(importSource);
         app.start(exe);
         require(waitUntil(scanComplete), "managed copy did not load after removing the original");
         HWND importedList = GetDlgItem(app.main, 1005);
-        require(SendMessageW(importedList, LVM_GETITEMCOUNT, 0, 0) == 1, "title-suffix and author variations were not grouped in UI");
+        require(SendMessageW(importedList, LVM_GETITEMCOUNT, 0, 0) == 2, "imported charts and existing Songs entries were not both listed");
         postKey(importedList, VK_HOME);
         require(waitUntil([&] { return SendMessageW(importedList, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "imported chart selection");
         const auto selectedLevel = [&](const wchar_t* level, const wchar_t* label) {
@@ -373,8 +399,7 @@ int wmain(int argc, wchar_t** argv) {
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
         require(waitUntil([&] { return (GetWindowLongPtrW(importedList, GWL_STYLE) & WS_VISIBLE) == 0; }), "managed chart playback failed");
         app.stop();
-        std::filesystem::remove_all(importedFolder);
-        if (playbackCopy.parent_path() == exe.parent_path() / L"Songs") std::filesystem::remove_all(playbackCopy);
+        std::filesystem::remove_all(importedCopy);
         if (argc == 4) {
             const std::filesystem::path folder(argv[3]);
             WritePrivateProfileStringW(L"Library", L"LastFolder", folder.c_str(), config.c_str());
@@ -408,6 +433,7 @@ int wmain(int argc, wchar_t** argv) {
             app.stop();
         }
         std::cout << "Space from list/button, moved controls, 144/240 selection, ten-color palettes, key capture/cancel, restart persistence: passed\n";
+        std::filesystem::remove_all(appRoot);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
