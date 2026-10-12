@@ -216,8 +216,10 @@ bool gCaptureAwaitRelease = false;
 bool gTimerResolutionRequested = false;
 int gActiveChartIndex = -1;
 double gPlayhead = 0;
-std::chrono::steady_clock::time_point gGameplayStartDeadline{};
-bool gGameplayStartPending{};
+bool gPlaybackLoadReady{};
+std::chrono::steady_clock::time_point gPlaybackLoadStarted{};
+std::chrono::steady_clock::time_point gTitleFadeOutStarted{};
+constexpr auto titleFadeDuration = std::chrono::milliseconds(250);
 double gNoteSpeed = 1.0;
 int gNoteHeight = 12;
 JudgementProfile gJudgementProfile = JudgementProfile::Normal;
@@ -870,7 +872,8 @@ void showBrowseView() {
     gKeyBeams.reset();
     gScratchDisc.reset();
     gPlaying = false;
-    gGameplayStartPending = false;
+    gPlaybackLoadReady = false;
+    gTitleFadeOutStarted = {};
     gShowingResult = false;
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
@@ -882,6 +885,7 @@ void showBrowseView() {
     gBgaActiveImages.fill(L"");
     gVideoBga.reset();
     gMissBgaUntil = 0;
+    EnableWindow(gSettingsButton, TRUE);
     ShowWindow(gList, SW_SHOW);
     ShowWindow(gFolder, SW_SHOW);
     ShowWindow(gStatus, SW_SHOW);
@@ -908,6 +912,11 @@ void beginSelectedChart() {
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gLoadResult = {}; gLoadResult.playback = true; gLoadResult.index = index;
     gLoading = true; gLoadCancelled = false;
+    gPlaybackLoadReady = false;
+    gPlaybackLoadStarted = std::chrono::steady_clock::now();
+    gTitleFadeOutStarted = {};
+    for (HWND control : {gList, gFolder, gStatus, gInfo, gOpen, gPlay, gRescan, gSettingsButton, gHiddenSongs})
+        if (control) ShowWindow(control, SW_HIDE);
     EnableWindow(gSettingsButton, FALSE);
     EnableWindow(gPlay, FALSE);
     setStatus(L"음원을 미리 디코딩하고 있습니다. 파일 수에 따라 잠시 걸릴 수 있습니다.");
@@ -976,15 +985,25 @@ void finishSelectedChart() {
     ShowWindow(gResultNext, SW_HIDE);
     SetFocus(gWindow);
     gPlaying = true;
-    gGameplayStartPending = true;
-    gGameplayStartDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    gPlaybackLoadReady = false;
+    gTitleFadeOutStarted = {};
+    std::wstring error;
+    if (!gAudio.start(error)) {
+        setStatus(error);
+        MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
+        showBrowseView();
+        return;
+    }
+    gPlayhead = 0;
+    gBgaEventIndex = 0;
+    gBgaActiveImages.fill(L"");
+    updateBgaState(gCharts[static_cast<size_t>(index)], 0);
     gFramePacer.reset(gTargetFps);
     InvalidateRect(gWindow, nullptr, TRUE);
 }
 
 void finishPlayback() {
     gPlaying = false;
-    gGameplayStartPending = false;
     gShowingResult = true;
     gAudio.stop();
     startUiEffects();
@@ -1046,7 +1065,6 @@ void pressLane(int lane) {
 
 void updatePlaybackFrame() {
     if (!gPlaying) return;
-    if (gGameplayStartPending) return;
     BMS_PERF_BEGIN();
     { BMS_PERF_SCOPE(positionMs); gPlayhead = gAudio.positionSeconds(); }
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
@@ -1234,9 +1252,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const LaneLayout layout{fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth};
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
-    const bool startDelay = gPlaying && gGameplayStartPending && !chart.titleImage.empty();
-    if (!startDelay) gVideoBga.request(gPlayhead, width, height);
-    const auto videoFrame = startDelay ? std::shared_ptr<const AsyncVideoBga::Frame>{} : gVideoBga.frame();
+    gVideoBga.request(gPlayhead, width, height);
+    const auto videoFrame = gVideoBga.frame();
     if (!ensureBgaBackplate(dc, width, height)) {
         fillRect(dc, client, RGB(10, 14, 21));
         return;
@@ -1246,8 +1263,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     gBgaRaster.canvas(width, height);
     const bool opaqueMiss = gBgaBrightness > 0 && missActive && gGdiPlusToken && gBgaRaster.coversCanvas(chart, gBgaActiveImages[1]);
     auto visibleImages = gBgaActiveImages;
-    if (startDelay) { visibleImages.fill(L""); visibleImages[0] = L"__titlecard"; }
-    else if (gBgaBrightness == 0) visibleImages.fill(L"");
+    if (gBgaBrightness == 0) visibleImages.fill(L"");
     else if (opaqueMiss) { visibleImages[0].clear(); visibleImages[2].clear(); visibleImages[3].clear(); }
     else if (!missActive) visibleImages[1].clear();
     const uint64_t videoGeneration = gBgaBrightness > 0 && !opaqueMiss && videoFrame ? videoFrame->generation : 0;
@@ -1265,7 +1281,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
         gBgaRaster.canvas(width, height);
         bool drewImage = false;
-        if (gGdiPlusToken && (gBgaBrightness > 0 || startDelay)) {
+        if (gGdiPlusToken && gBgaBrightness > 0) {
             BMS_PERF_SCOPE(imageMs);
             if (!opaqueMiss && videoFrame && videoFrame->width == width && videoFrame->height == height) {
                 std::copy(videoFrame->pixels.begin(), videoFrame->pixels.end(), pixels);
@@ -1273,7 +1289,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             }
             for (int layer : {0, 2, 3, 1}) drewImage |= gBgaRaster.draw(chart, visibleImages[static_cast<size_t>(layer)], pixels);
         }
-        if (!startDelay && gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
+        if (gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
             BMS_PERF_SCOPE(shadeMs);
             if (gBgaDarkness > 0) BgaRaster::tint(pixels, width, height, cacheRect, 0xff000000u, static_cast<unsigned>(gBgaDarkness * 255 / 100));
         }
@@ -1305,6 +1321,35 @@ void drawBrowseScreen(HDC dc) {
     drawText(dc, L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   Enter 플레이", 26, 46, RGB(126, 145, 169), gSmallFont);
     const int rightPanel = gWindowWidth - 24 - gWindowWidth / 3;
     drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
+}
+
+unsigned playbackTitleOpacity(std::chrono::steady_clock::time_point now) {
+    const auto smoothstep = [](double value) { return value * value * (3.0 - 2.0 * value); };
+    if (gTitleFadeOutStarted == std::chrono::steady_clock::time_point{}) {
+        const double t = std::chrono::duration<double>(now - gPlaybackLoadStarted).count() /
+            std::chrono::duration<double>(titleFadeDuration).count();
+        return static_cast<unsigned>(std::lround(smoothstep(std::clamp(t, 0.0, 1.0)) * 255));
+    }
+    const double t = std::chrono::duration<double>(now - gTitleFadeOutStarted).count() /
+        std::chrono::duration<double>(titleFadeDuration).count();
+    return static_cast<unsigned>(std::lround((1.0 - smoothstep(std::clamp(t, 0.0, 1.0))) * 255));
+}
+
+void drawPlaybackLoadingScreen(HDC dc) {
+    RECT client{}; GetClientRect(gWindow, &client);
+    const int width = client.right - client.left, height = client.bottom - client.top;
+    if (gResultBackdropDc && gResultBackdropBitmap && width == gResultBackdropWidth && height == gResultBackdropHeight)
+        BitBlt(dc, 0, 0, width, height, gResultBackdropDc, 0, 0, SRCCOPY);
+    else drawBrowseScreen(dc);
+    if (gLoadResult.index < 0 || gLoadResult.index >= static_cast<int>(gCharts.size())) return;
+    const auto& chart = gCharts[static_cast<size_t>(gLoadResult.index)];
+    if (chart.titleImage.empty() || !gGdiPlusToken) return;
+    if (dc == gBackBufferDc && gBackBufferPixels) {
+        GdiFlush();
+        gBgaRaster.canvas(width, height);
+        gBgaRaster.draw(chart, L"__titlecard", static_cast<uint32_t*>(gBackBufferPixels),
+            playbackTitleOpacity(std::chrono::steady_clock::now()));
+    }
 }
 
 void captureBrowseBackdrop() {
@@ -2295,17 +2340,38 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_LOAD_FINISHED:
         if (gLoadWorker.joinable()) gLoadWorker.join();
+        if (gLoadResult.playback && !gLoadCancelled && gLoadResult.error.empty()) {
+            const bool hasTitle = gLoadResult.index >= 0 && gLoadResult.index < static_cast<int>(gCharts.size()) &&
+                !gCharts[static_cast<size_t>(gLoadResult.index)].titleImage.empty();
+            if (!hasTitle) {
+                gLoading = false;
+                finishSelectedChart();
+                return 0;
+            }
+            gPlaybackLoadReady = true;
+            gTitleFadeOutStarted = std::max(std::chrono::steady_clock::now(), gPlaybackLoadStarted + titleFadeDuration);
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
         gLoading = false;
         EnableWindow(gSettingsButton, TRUE);
         EnableWindow(gHiddenSongs, gShowHiddenCharts || std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; }));
         if (gLoadCancelled) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
-            else startUiEffects();
+            else {
+                startUiEffects();
+                for (HWND control : {gList, gFolder, gStatus, gInfo, gOpen, gPlay, gRescan, gSettingsButton, gHiddenSongs})
+                    if (control) ShowWindow(control, SW_SHOW);
+            }
             setStatus(L"불러오기를 취소했습니다."); updateSelection(); return 0;
         }
         if (!gLoadResult.error.empty()) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
-            else startUiEffects();
+            else {
+                startUiEffects();
+                for (HWND control : {gList, gFolder, gStatus, gInfo, gOpen, gPlay, gRescan, gSettingsButton, gHiddenSongs})
+                    if (control) ShowWindow(control, SW_SHOW);
+            }
             setStatus(gLoadResult.error); updateSelection(); return 0;
         }
         if (gLoadResult.playback) finishSelectedChart();
@@ -2400,7 +2466,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 InvalidateRect(window, nullptr, FALSE);
                 return 0;
             }
-            if (gGameplayStartPending) return 0;
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) { pressLane(lane); return 0; }
         } else if (gShowingResult) {
@@ -2451,7 +2516,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         const int height = client.bottom - client.top;
         ensureBackBuffer(dc, width, height);
         if (gBackBufferDc && gBackBufferBitmap) {
-            if (gPlaying) drawGameScreen(gBackBufferDc); else if (gShowingResult) drawResultScreen(gBackBufferDc); else drawBrowseScreen(gBackBufferDc);
+            if (gPlaying) drawGameScreen(gBackBufferDc); else if (gShowingResult) drawResultScreen(gBackBufferDc); else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc); else drawBrowseScreen(gBackBufferDc);
             GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
             { BMS_PERF_SCOPE(presentMs);
                 if (!(gPlaying && gCompositionEnabled && gCompositionPresenter.present(window, gBackBufferPixels, width, height))) {
@@ -2460,7 +2525,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 }
             }
         } else {
-            if (gPlaying) drawGameScreen(dc); else if (gShowingResult) drawResultScreen(dc); else drawBrowseScreen(dc);
+            if (gPlaying) drawGameScreen(dc); else if (gShowingResult) drawResultScreen(dc); else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(dc); else drawBrowseScreen(dc);
         }
         EndPaint(window, &ps); return 0;
     }
@@ -2633,23 +2698,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         if (!running) break;
         if (gPlaying) {
-            if (gGameplayStartPending && std::chrono::steady_clock::now() >= gGameplayStartDeadline) {
-                std::wstring error;
-                gGameplayStartPending = false;
-                if (!gAudio.start(error)) {
-                    setStatus(error);
-                    MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
-                    showBrowseView();
-                } else {
-                    gPlayhead = 0;
-                    gBgaEventIndex = 0;
-                    gBgaActiveImages.fill(L"");
-                    if (gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size()))
-                        updateBgaState(gCharts[static_cast<size_t>(gActiveChartIndex)], 0);
-                    gFramePacer.reset(gTargetFps);
-                }
-                continue;
-            }
             if (gFramePacer.due()) {
                 updatePlaybackFrame();
                 gFramePacer.advance();
@@ -2658,6 +2706,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             HANDLE timer = gFramePacer.arm();
             if (timer) MsgWaitForMultipleObjectsEx(1, &timer, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             else MsgWaitForMultipleObjectsEx(0, nullptr, 1, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        } else if (gLoading && gLoadResult.playback) {
+            const auto now = std::chrono::steady_clock::now();
+            if (gPlaybackLoadReady && now >= gTitleFadeOutStarted + titleFadeDuration) {
+                gLoading = false;
+                gPlaybackLoadReady = false;
+                finishSelectedChart();
+                continue;
+            }
+            InvalidateRect(gWindow, nullptr, FALSE);
+            UpdateWindow(gWindow);
+            MsgWaitForMultipleObjectsEx(0, nullptr, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         } else {
             MsgWaitForMultipleObjectsEx(0, nullptr, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         }

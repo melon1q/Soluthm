@@ -148,8 +148,10 @@ public:
     void canvas(int width, int height) {
         if (width_ != width || height_ != height) { scaled_.clear(); scaledBytes_ = 0; width_ = width; height_ = height; }
     }
-    bool draw(const bms::Chart& chart, const std::wstring& imageId, uint32_t* target) {
+    bool draw(const bms::Chart& chart, const std::wstring& imageId, uint32_t* target, unsigned opacity = 255) {
         if (imageId.empty()) return false;
+        if (opacity == 0) return true;
+        opacity = std::min(opacity, 255u);
         try {
         const Scaled* image = scaled(chart, imageId);
         if (!image) return false;
@@ -159,15 +161,16 @@ public:
         for (int y = top; y < bottom; ++y) {
             const auto* input = image->pixels.data() + static_cast<size_t>(y - image->y) * image->width + left - image->x;
             auto* output = target + static_cast<size_t>(y) * width_ + left;
-            if (image->opaque) std::copy_n(input, right - left, output);
+            if (image->opaque && opacity == 255) std::copy_n(input, right - left, output);
             else for (int x = 0; x < right - left; ++x) {
-                const uint32_t pixel = input[x]; const unsigned alpha = pixel >> 24;
+                const uint32_t pixel = input[x];
+                const unsigned alpha = ((pixel >> 24) * opacity + 127) / 255;
                 if (alpha == 255) output[x] = pixel;
                 else if (alpha != 0) {
                     const auto previous = output[x]; const unsigned inverse = 255 - alpha;
-                    const unsigned r = ((pixel >> 16) & 255) + (((previous >> 16) & 255) * inverse + 127) / 255;
-                    const unsigned g = ((pixel >> 8) & 255) + (((previous >> 8) & 255) * inverse + 127) / 255;
-                    const unsigned b = (pixel & 255) + ((previous & 255) * inverse + 127) / 255;
+                    const unsigned r = ((((pixel >> 16) & 255) * opacity + 127) / 255) + (((previous >> 16) & 255) * inverse + 127) / 255;
+                    const unsigned g = ((((pixel >> 8) & 255) * opacity + 127) / 255) + (((previous >> 8) & 255) * inverse + 127) / 255;
+                    const unsigned b = (((pixel & 255) * opacity + 127) / 255) + ((previous & 255) * inverse + 127) / 255;
                     output[x] = 0xff000000u | (r << 16) | (g << 8) | b;
                 }
             }

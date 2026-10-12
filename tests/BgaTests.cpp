@@ -31,6 +31,10 @@ int wmain(int argc, wchar_t** argv) {
         std::vector<uint32_t> target(4, 0xff000000);
         require(raster.draw(chart, L"01", target.data()), "opaque fixture did not draw");
         require(target == std::vector<uint32_t>({ 0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff }), "original colors changed");
+        target.assign(4, 0xff000000);
+        require(raster.draw(chart, L"01", target.data(), 128), "faded title fixture did not draw");
+        require(target[0] == 0xff800000 && target[1] == 0xff008000 && target[2] == 0xff000080,
+            "image opacity did not blend smoothly over the loading backdrop");
         require(raster.coversCanvas(chart, L"01"), "opaque full canvas was not detected");
         require(!raster.coversCanvas(chart, L"02"), "transparent miss image must retain lower layers");
         raster.canvas(4, 4); target.assign(16, 0xff000000);
