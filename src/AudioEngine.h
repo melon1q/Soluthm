@@ -4,6 +4,7 @@
 #include "LatestEffectRequest.h"
 
 #include <atomic>
+#include <algorithm>
 #include <condition_variable>
 #include <cstdint>
 #include <memory>
@@ -39,6 +40,15 @@ public:
     double positionSeconds() const;
     double lastRawPositionSeconds() const { return lastRawPositionSeconds_; }
     double durationSeconds() const noexcept { return durationSeconds_; }
+    size_t decodedBytes() const {
+        size_t bytes = 0;
+        std::vector<const AudioData*> counted;
+        for (const auto& [id, sample] : samples_) {
+            if (std::find(counted.begin(), counted.end(), sample.get()) != counted.end()) continue;
+            counted.push_back(sample.get()); bytes += sample->pcm.size() * sizeof(int16_t);
+        }
+        return bytes;
+    }
     bool isRunning() const noexcept { return running_.load(); }
 
 private:

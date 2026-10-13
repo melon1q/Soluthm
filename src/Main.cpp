@@ -12,6 +12,7 @@
 #include "AsyncVideoBga.h"
 #include "BrowseBackdrop.h"
 #include "SongPreview.h"
+#include "PreviewTiming.h"
 #include "UserBackground.h"
 #include "PlayFeedback.h"
 #include "TextPopAnimation.h"
@@ -233,6 +234,7 @@ struct SongGroup {
     bms::ChartMode mode{ bms::ChartMode::Unknown };
     std::vector<size_t> chartIndices;
     size_t selectedVariant{};
+    size_t previewChartIndex{};
 };
 std::vector<SongGroup> gSongGroups;
 std::filesystem::path gCurrentFolder;
@@ -635,7 +637,10 @@ void stopBrowseMedia() {
 
 void updateBrowseMedia() {
     if (gPlaying || gShowingResult || gLoading) { if (!gBrowseMediaKey.empty()) stopBrowseMedia(); return; }
-    const int index = selectedIndex();
+    const int groupIndex = selectedGroupIndex();
+    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
+        static_cast<int>(gSongGroups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
+    gSongPreview.pauseWarmup(false);
     const auto* chart = index >= 0 && index < static_cast<int>(gCharts.size()) ? &gCharts[static_cast<size_t>(index)] : nullptr;
     const std::wstring key = (chart ? chart->path.wstring() : L"") + L"|" + std::to_wstring(gBrowseBackgroundMode) +
         L"|" + (gSongPreviewEnabled ? L"1" : L"0");
@@ -648,9 +653,12 @@ void updateBrowseMedia() {
 void tickBrowseMedia() {
     updateBrowseMedia();
     // Debounce rapid navigation; do not decode all the songs passed by the cursor.
-    const int index = selectedIndex();
+    const int groupIndex = selectedGroupIndex();
+    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
+        static_cast<int>(gSongGroups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
     if (gSongPreviewEnabled && gBrowseAudioKey.empty() && index >= 0 && index < static_cast<int>(gCharts.size()) &&
-        std::chrono::steady_clock::now() - gBrowseSelectedAt >= std::chrono::milliseconds(400)) {
+        (gSongPreview.cached(gCharts[static_cast<size_t>(index)].path) ||
+         std::chrono::steady_clock::now() - gBrowseSelectedAt >= std::chrono::milliseconds(100))) {
         gSongPreview.select(gCharts[static_cast<size_t>(index)]); gBrowseAudioKey = gBrowseMediaKey;
     }
     gSongPreview.tick(gVolumes[0], gPreviewVolume, gSoundBufferFrames);
@@ -854,6 +862,7 @@ void buildSongGroups() {
             if (subtitleOrder != 0) return subtitleOrder < 0;
             return compareTitleText(left.path.wstring(), right.path.wstring(), 2) < 0;
         });
+        group.previewChartIndex = bms::sharePreviewTiming(gCharts, group.chartIndices);
     }
 
     std::stable_sort(gSongGroups.begin(), gSongGroups.end(), [](const SongGroup& left, const SongGroup& right) {
@@ -873,6 +882,8 @@ void buildSongGroups() {
 
 void scanFolder(const std::filesystem::path& folder) {
     if (gLoading) return;
+    gSongPreview.clearCache();
+    gSongPreview.pauseWarmup(true);
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gAudio.stop();
     gPlaying = false;
@@ -1018,6 +1029,7 @@ void beginSelectedChart() {
     if (!gCharts[static_cast<size_t>(index)].playable) { setStatus(gCharts[static_cast<size_t>(index)].blockReason); return; }
     captureBrowseBackdrop();
     stopBrowseMedia();
+    gSongPreview.pauseWarmup(true);
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gLoadResult = {}; gLoadResult.playback = true; gLoadResult.index = index;
     gLoading = true; gLoadCancelled = false;
@@ -1045,6 +1057,8 @@ void beginSelectedChart() {
 void finishSelectedChart() {
     const int index = gLoadResult.index;
     gActiveChartIndex = index;
+    gLoadResult.chart.previewStartSeconds = gCharts[static_cast<size_t>(index)].previewStartSeconds;
+    gLoadResult.chart.previewDurationSeconds = gCharts[static_cast<size_t>(index)].previewDurationSeconds;
     gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
     gResultScore.reset(static_cast<int>(gCharts[static_cast<size_t>(index)].notes.size()));
@@ -2694,6 +2708,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", gCurrentFolder.c_str(), gSettingsFile.c_str());
             gCharts = std::move(gLoadResult.charts);
             buildSongGroups();
+            std::vector<bms::Chart> previews;
+            for (const auto& group : gSongGroups) {
+                const auto& chart = gCharts[group.previewChartIndex];
+                if (!chart.playable && chart.previewAudio.empty()) continue;
+                previews.push_back(chart);
+                previews.back().bitmaps.clear(); previews.back().bga.clear(); previews.back().bgaClips.clear(); previews.back().tempos.clear();
+            }
+            gSongPreview.prewarm(std::move(previews));
             rebuildSongRows();
             std::wstring status = std::to_wstring(ListView_GetItemCount(gList)) + L"곡 · " + std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다. 분석 " + number(gLoadResult.scanSeconds, 2) + L"초";
             if (gLoadResult.copiedFiles) status += L" · " + std::to_wstring(gLoadResult.copiedFiles) + L"개 파일을 Songs에 복사했습니다.";

@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "SongPreview.h"
+#include "PreviewTiming.h"
 
 #include <mfapi.h>
 #include <chrono>
@@ -74,6 +75,7 @@ int main(int argc, char** argv) {
         const auto wavePath = root / L"generated-tone.wav";
         writeWave(wavePath);
         bms::Chart chart;
+        chart.path = root / L"tone.bms";
         chart.samples.emplace(L"01", wavePath);
         AudioEngine audio;
         std::wstring error;
@@ -120,7 +122,7 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("preview seek offset or playback speed failed");
             audio.stop();
             SongPreview preview;
-            bms::Chart broken; broken.previewAudio = root / L"missing.wav";
+            bms::Chart broken; broken.path = root / L"broken.bms"; broken.previewAudio = root / L"missing.wav";
             preview.select(broken);
             chart.previewAudio = wavePath; chart.previewStartSeconds = 42;
             const auto corrupt = root / L"preview-corrupt.wav";
@@ -136,6 +138,7 @@ int main(int argc, char** argv) {
             preview.reset();
             if (preview.playing()) throw std::runtime_error("preview did not stop on cancellation");
             bms::Chart fallback;
+            fallback.path = root / L"fallback.bms";
             fallback.previewAudio = corrupt; fallback.samples[L"01"] = wavePath;
             fallback.samples[L"02"] = root / L"missing-key.wav";
             fallback.bgm = {{0, L"01"}, {0, L"02"}};
@@ -146,14 +149,49 @@ int main(int argc, char** argv) {
             }
             if (!preview.playing() || !preview.lastError().empty()) throw std::runtime_error("unreadable preview did not fall back to usable chart audio");
             preview.shutdown();
+            SongPreview warm;
+            warm.pauseWarmup(true);
+            warm.prewarm({chart, fallback});
+            const auto warmDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while ((!warm.cached(chart.path) || !warm.cached(fallback.path)) && std::chrono::steady_clock::now() < warmDeadline) Sleep(10);
+            if (!warm.cached(chart.path) || !warm.cached(fallback.path) || warm.playing())
+                throw std::runtime_error("sequential background preview preparation failed or played without selection");
+            std::filesystem::remove(wavePath);
+            warm.select(chart); warm.tick(0, 0, 256);
+            if (!warm.playing() || warm.chartTime(0) < 42) throw std::runtime_error("warm preview was decoded again on selection");
+            warm.reset(); warm.select(fallback); warm.tick(0, 0, 256);
+            if (!warm.playing()) throw std::runtime_error("second sequentially prepared preview could not be reused");
+            warm.reset(); warm.select(chart); warm.tick(0, 0, 256);
+            if (!warm.playing()) throw std::runtime_error("returning to a cached preview lost prepared audio");
+            warm.clearCache();
+            if (warm.cached(chart.path) || warm.cached(fallback.path) || warm.playing())
+                throw std::runtime_error("library reload retained old prepared preview audio");
+            warm.shutdown(); writeWave(wavePath);
         }
         if (result == 0 && argc > 1) {
-            if (std::string(argv[1]) == "--preview-chart" && argc == 3) {
-                const auto parsed = bms::BmsParser().parse(argv[2]);
-                const auto& actual = parsed.chart;
+            if ((std::string(argv[1]) == "--preview-chart" || std::string(argv[1]) == "--preview-group") && argc == 3) {
+                const bool grouped = std::string(argv[1]) == "--preview-group";
+                bms::Chart actual;
+                if (grouped) {
+                    std::vector<bms::Chart> charts;
+                    for (const auto* file : {L"dive_l7.bme", L"dive_n7.bme", L"dive_a7.bme"})
+                        charts.push_back(bms::BmsParser().parse(std::filesystem::path(argv[2]) / file).chart);
+                    const auto representative = bms::sharePreviewTiming(charts, {0, 1, 2});
+                    actual = charts[representative];
+                    for (const auto& variant : charts) if (variant.previewStartSeconds != actual.previewStartSeconds)
+                        throw std::runtime_error("actual grouped variants use different highlights");
+                } else actual = bms::BmsParser().parse(argv[2]).chart;
                 if (!actual.playable || actual.notes.empty() || actual.previewStartSeconds <= 0)
                     throw std::runtime_error("actual chart did not select a playable highlight");
-                SongPreview actualPreview; actualPreview.select(actual);
+                SongPreview actualPreview;
+                if (grouped) {
+                    actualPreview.prewarm({actual});
+                    const auto cacheDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+                    while (!actualPreview.cached(actual.path) && std::chrono::steady_clock::now() < cacheDeadline) Sleep(10);
+                    if (!actualPreview.cached(actual.path)) throw std::runtime_error("actual group did not prewarm");
+                }
+                const auto selectedAt = std::chrono::steady_clock::now();
+                actualPreview.select(actual);
                 const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
                 while (!actualPreview.playing() && std::chrono::steady_clock::now() < deadline) {
                     actualPreview.tick(0, 0, 256); Sleep(10);
@@ -162,12 +200,14 @@ int main(int argc, char** argv) {
                     std::wcerr << actualPreview.lastError() << L'\n';
                     throw std::runtime_error("actual chart preview did not start");
                 }
+                const double selectionMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - selectedAt).count();
                 Sleep(250); actualPreview.tick(0, 0, 256);
                 const double time = actualPreview.chartTime(0);
                 if (actual.previewAudio.empty() && (time < actual.previewStartSeconds + 0.2 || time > actual.previewStartSeconds + 1))
                     throw std::runtime_error("actual highlight audio position or rate is wrong");
                 std::wcout << L"Actual preview: " << actual.title << L", start=" << actual.previewStartSeconds
                     << L" sec, audio timeline=" << time << L" sec, dedicated preview=" << !actual.previewAudio.empty() << L'\n';
+                if (grouped) std::wcout << L"Three grouped charts share this section; cached selection startup=" << selectionMs << L" ms\n";
                 actualPreview.shutdown();
             } else if (std::string(argv[1]) == "--effects" && argc == 4) {
                 AudioEngine effects;

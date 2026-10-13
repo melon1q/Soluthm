@@ -233,6 +233,15 @@ int main(int argc, char** argv) {
         writeChart(previewRoot / L"automatic.bms", L"#PLAYER 1\n#BPM 120\n#PREVIEWSTART 0\n#00019:01\n#02519:01010101010101010101010101010101\n#05019:01\n");
         automatic = bms::BmsParser().parse(previewRoot / L"automatic.bms").chart;
         require(automatic.previewStartDefined && automatic.previewStartSeconds == 0, "explicit intro preview was overwritten");
+        std::vector<bms::Chart> group{automatic, denseChart};
+        group[0].previewStartSeconds = 0; group[0].previewStartDefined = true;
+        group[1].previewStartSeconds = 50;
+        require(bms::sharePreviewTiming(group, {1, 0}) == 0 && group[0].previewStartSeconds == 0 && group[1].previewStartSeconds == 0,
+            "group did not share its explicitly defined preview section");
+        group[0].previewStartDefined = false; group[0].previewStartSeconds = 45;
+        group[1].previewStartSeconds = 95;
+        require(bms::sharePreviewTiming(group, {0, 1}) == 0 && group[1].previewStartSeconds == 45,
+            "group variants used different automatic highlight sections");
         std::filesystem::create_directory(previewRoot / L"audio");
         writeWave(previewRoot / L"audio" / L"Case Preview.FLAC");
         writeWave(previewRoot / L"_preview.wav");

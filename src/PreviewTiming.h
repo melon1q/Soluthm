@@ -5,6 +5,19 @@
 #include <cmath>
 
 namespace bms {
+inline size_t sharePreviewTiming(std::vector<Chart>& charts, const std::vector<size_t>& indices) {
+    if (indices.empty()) return charts.size();
+    size_t representative = indices.front();
+    for (const auto index : indices) {
+        if (charts[index].previewStartDefined && (charts[index].durationSeconds <= 0 || charts[index].previewStartSeconds < charts[index].durationSeconds)) {
+            representative = index; break;
+        }
+    }
+    const auto start = charts[representative].previewStartSeconds;
+    const auto length = charts[representative].previewDurationSeconds;
+    for (const auto index : indices) { charts[index].previewStartSeconds = start; charts[index].previewDurationSeconds = length; }
+    return representative;
+}
 // Prefer a dense musical section, weighted away from the intro and ending.
 // Explicit chart timing and pre-edited preview files take priority over this estimate.
 inline double automaticPreviewStart(const Chart& chart) {
