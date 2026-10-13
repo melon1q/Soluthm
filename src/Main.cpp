@@ -153,8 +153,6 @@ int gGearPosition = 1;
 bool gCompositionEnabled{};
 CompositionPresenter gCompositionPresenter;
 bool gGpuFrame{}, gGpuNotePass{}, gGpuUnavailable{};
-std::vector<uint32_t> gGpuForeground;
-int gGpuForegroundWidth{}, gGpuForegroundHeight{}, gGpuForegroundX{};
 std::thread gLoadWorker;
 std::atomic_bool gLoadCancelled{};
 bool gLoading{};
@@ -1000,7 +998,6 @@ void releaseBgaBackplate() {
 void showBrowseView() {
     if (gLoading) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
     gCompositionPresenter.reset();
-    std::vector<uint32_t>().swap(gGpuForeground);
     gFeedback.reset();
     gGrooveGauge.reset();
     gKeyBeams.reset();
@@ -1155,7 +1152,6 @@ void finishPlayback() {
     gBgaRaster.reset();
     gCompositionPresenter.reset();
     releaseBgaBackplate();
-    std::vector<uint32_t>().swap(gGpuForeground);
     startUiEffects();
     gVideoBga.reset();
     gPressed.fill(false);
@@ -1286,15 +1282,17 @@ void drawTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLOR
     if (old) SelectObject(dc, old);
 }
 
+bool queueGpuText(const uint32_t* pixels, int width, int height, int left, int top, int drawWidth, int drawHeight, uint64_t id) {
+    return gCompositionPresenter.sprite(pixels, width, height, left, top, drawWidth, drawHeight, id);
+}
+
 void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale) {
     if (dc == gBackBufferDc && gBackBufferPixels) {
         GdiFlush();
-        RECT drawRect = rect;
-        if (gGpuFrame) OffsetRect(&drawRect, -gGpuForegroundX, 0);
         try {
-        if (gTextRaster.draw(gGpuFrame ? gGpuForeground.data() : static_cast<uint32_t*>(gBackBufferPixels),
-            gGpuFrame ? gGpuForegroundWidth : gBackBufferWidth, gGpuFrame ? gGpuForegroundHeight : gBackBufferHeight, text, drawRect, font, color, scale,
-            drawTextBody)) return;
+        if (gTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels),
+            gBackBufferWidth, gBackBufferHeight, text, rect, font, color, scale,
+            drawTextBody, true, gGpuFrame ? TextRasterCache::GpuDraw(queueGpuText) : TextRasterCache::GpuDraw{})) return;
         } catch (...) { gTextRaster.clear(); }
     }
     if (scale == 1.0) {
@@ -1821,15 +1819,9 @@ void drawGameScreen(HDC dc) {
     const double lastVisibleTime = gPlayhead + visibleAhead;
     const auto firstNote = std::lower_bound(chart.notes.begin(), chart.notes.end(), firstVisibleTime,
         [](const bms::Note& note, double time) { return note.timeSeconds < time; });
-    const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), judgeY + (gGpuFrame ? 4 : 38) };
+    const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), judgeY + 38 };
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
     gGpuNotePass = gGpuFrame && directRaster;
-    if (gGpuFrame) {
-        gGpuForegroundX = std::max(0, fieldX - 64);
-        gGpuForegroundWidth = std::min(gWindowWidth, fieldX + gearWidth + 64) - gGpuForegroundX;
-        gGpuForegroundHeight = std::min(gWindowHeight, std::max(judgeY + 128, top + 484));
-        gGpuForeground.assign(static_cast<size_t>(gGpuForegroundWidth) * gGpuForegroundHeight, 0);
-    }
     int noteClip = 0;
     if (directRaster) { BMS_PERF_SCOPE(syncMs); GdiFlush(); }
     else {
@@ -1887,17 +1879,22 @@ void drawGameScreen(HDC dc) {
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
     if (directRaster) KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
-    if (directRaster) gFeedback.draw(gGpuFrame ? gGpuForeground.data() : static_cast<uint32_t*>(gBackBufferPixels),
-        gGpuFrame ? gGpuForegroundWidth : gBackBufferWidth, gGpuFrame ? gGpuForegroundHeight : gBackBufferHeight,
-        gGpuFrame ? fieldX - gGpuForegroundX : fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
+    if (gGpuFrame) {
+        const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + 4, 0, gWindowHeight);
+        gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
+            std::max(0, std::min(gWindowWidth, fieldX + gearWidth) - left), std::min(108, gWindowHeight - deckTop), gBackBufferWidth, left, deckTop);
+        gFeedback.drawSprites(fieldX, laneWidth, judgeY, gPlayhead, scratchWidth,
+            [](const uint32_t* pixels, int width, int height, int left, int top, int dw, int dh, uint64_t id, float opacity) {
+                gCompositionPresenter.sprite(pixels, width, height, left, top, dw, dh, id, opacity, false);
+            });
+    } else if (directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
     if (keyGuideVisible(gPlayhead)) {
         for (int lane = 0; lane < 8; ++lane) {
             const std::wstring label = keyName(gLaneKeys[static_cast<size_t>(lane)]);
             RECT keyLabel{ layout.left(lane) + 3, judgeY - 30, layout.right(lane) - 3, judgeY - 6 };
             if (gGpuFrame) {
-                OffsetRect(&keyLabel, -gGpuForegroundX, 0);
-                gTextRaster.draw(gGpuForeground.data(), gGpuForegroundWidth, gGpuForegroundHeight,
-                    label, keyLabel, gSmallFont, RGB(235, 235, 235), 1.0, drawTextBody, false);
+                gTextRaster.draw(nullptr, gBackBufferWidth, gBackBufferHeight,
+                    label, keyLabel, gSmallFont, RGB(235, 235, 235), 1.0, drawTextBody, false, queueGpuText);
                 continue;
             }
             SetTextColor(dc, RGB(235, 235, 235)); SetBkMode(dc, TRANSPARENT);
@@ -2915,8 +2912,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (gPlaying) drawGameScreen(gBackBufferDc); else if (gShowingResult) drawResultScreen(gBackBufferDc); else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc); else drawBrowseScreen(gBackBufferDc);
             GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
             { BMS_PERF_SCOPE(presentMs);
-                if (!(gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height,
-                        gGpuForeground.data(), gGpuForegroundWidth, gGpuForegroundHeight, gGpuForegroundX))) {
+                if (!(gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height))) {
                     if (gGpuFrame) {
                         gGpuFrame = false; gGpuUnavailable = true;
                         drawGameScreen(gBackBufferDc); GdiFlush();

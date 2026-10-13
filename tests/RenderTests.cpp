@@ -39,6 +39,7 @@ int wmain(int argc, wchar_t** argv) {
     if (outputMode != L"offscreen") { ShowWindow(gWindow, SW_SHOWNOACTIVATE); UpdateWindow(gWindow); }
     gFpsEpoch = std::chrono::steady_clock::now();
     BMS_PERF_SESSION(std::filesystem::path(argv[2]));
+    const bool gpu = outputMode == L"gpu";
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < 240; ++i) {
         gPlayhead = firstSecond + i / 15.0;
@@ -55,14 +56,19 @@ int wmain(int argc, wchar_t** argv) {
         }
         BMS_PERF_BEGIN();
         updateBgaState(gCharts[0], gPlayhead);
+        gGpuFrame = gpu;
+        if (gpu && !gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight)) return 1;
         drawGameScreen(gBackBufferDc);
         GdiFlush();
         if (outputMode != L"offscreen") {
             BMS_PERF_SCOPE(presentMs);
-            if (outputMode == L"compose") gCompositionPresenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight);
+            if (gpu) {
+                if (!gCompositionPresenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight)) return 1;
+            } else if (outputMode == L"compose") gCompositionPresenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight);
             else BitBlt(reference, 0, 0, gWindowWidth, gWindowHeight, gBackBufferDc, 0, 0, SRCCOPY);
         }
         BMS_PERF_FINISH(gPlayhead);
+        gGpuFrame = false;
     }
     const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     std::cout << "240 real BGA/notes renders: " << milliseconds << " ms, average " << milliseconds / 240 << " ms\n";

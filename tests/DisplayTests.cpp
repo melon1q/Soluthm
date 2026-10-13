@@ -6,6 +6,23 @@
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 struct GpuTestAccess {
     static size_t rectangleCount(const CompositionPresenter& renderer) { return renderer.rectangles_.size(); }
+    static size_t spriteCount(const CompositionPresenter& renderer) {
+        return std::count_if(renderer.rectangles_.begin(), renderer.rectangles_.end(), [](const auto& command) { return command.sprite != nullptr; });
+    }
+    static uint32_t pixel(CompositionPresenter& renderer, const void* pixels, int width, int x, int y) {
+        require(renderer.drawFrame(pixels, width, nullptr, 0, 0, 0), "gameplay GPU render failed");
+        D3D11_TEXTURE2D_DESC desc{}; renderer.frame_->GetDesc(&desc);
+        desc.Usage = D3D11_USAGE_STAGING; desc.BindFlags = 0; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ; desc.MiscFlags = 0;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> staging;
+        require(SUCCEEDED(renderer.device_->CreateTexture2D(&desc, nullptr, &staging)), "gameplay readback allocation failed");
+        renderer.context_->CopyResource(staging.Get(), renderer.frame_.Get());
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        require(SUCCEEDED(renderer.context_->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)), "gameplay readback failed");
+        const auto* row = reinterpret_cast<const uint32_t*>(static_cast<const unsigned char*>(mapped.pData) + y * mapped.RowPitch);
+        const uint32_t result = row[x];
+        renderer.context_->Unmap(staging.Get(), 0);
+        return result;
+    }
 };
 int wmain(int argc, wchar_t** argv) {
     if (argc < 2 || argc > 5) return 2;
@@ -90,10 +107,25 @@ int wmain(int argc, wchar_t** argv) {
         require(GpuTestAccess::rectangleCount(gCompositionPresenter) >= 3 &&
             (static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0xffffffu) != (expectedColor & 0xffffffu),
             "gameplay still draws notes on CPU instead of GPU");
-        require(std::any_of(gGpuForeground.begin(), gGpuForeground.end(), [](uint32_t p) { return (p >> 24) != 0; }),
+        require(GpuTestAccess::spriteCount(gCompositionPresenter) >= 8,
             "GPU foreground lost initial key guide");
-        require(gCompositionPresenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight,
-            gGpuForeground.data(), gGpuForegroundWidth, gGpuForegroundHeight, gGpuForegroundX), "gameplay GPU output failed");
+        require(gCompositionPresenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight), "gameplay GPU output failed");
+        const auto originalNotes = gCharts[0].notes;
+        gCharts[0].notes = {{3, 3, 0, L""}, {5, 3, 2, L""}};
+        for (int distance : {96, 64, 32, 16, 8, 4, 1, 0}) {
+            gPlayhead = 3 - distance / 270.0;
+            require(gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight), "moving note GPU preparation failed");
+            drawGameScreen(gBackBufferDc); GdiFlush();
+            const int row = judgementLineY(gWindowHeight) - distance + 1;
+            require((GpuTestAccess::pixel(gCompositionPresenter, gBackBufferPixels, gWindowWidth, originX, row) & 0xffffffu) ==
+                (expectedColor & 0xffffffu), "unhit note disappeared before the judgement line");
+            const COLORREF longColor = gPalette[gLaneColors[5]].color;
+            const uint32_t expectedLong = (GetRValue(longColor) << 16) | (GetGValue(longColor) << 8) | GetBValue(longColor);
+            require((GpuTestAccess::pixel(gCompositionPresenter, gBackBufferPixels, gWindowWidth, gameLayout.left(5) + 20, row) & 0xffffffu) ==
+                expectedLong, "long-note head disappeared before the judgement line");
+            require(gCompositionPresenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight), "moving note presentation failed");
+        }
+        gCharts[0].notes = originalNotes; gPlayhead = 0;
         gGpuFrame = false; gCompositionPresenter.reset();
         drawGameScreen(gBackBufferDc); GdiFlush();
         const auto* notePixels = static_cast<const uint32_t*>(gBackBufferPixels);

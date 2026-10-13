@@ -13,7 +13,8 @@ struct GpuTestAccess {
         const std::vector<uint32_t>& base, const std::vector<uint32_t>& overlay, int size) {
         require(renderer.drawFrame(base.data(), size, overlay.data(), size, size, 0), "GPU drawing failed");
         Microsoft::WRL::ComPtr<ID3D11Texture2D> buffer, staging;
-        require(SUCCEEDED(renderer.swap_->GetBuffer(0, IID_PPV_ARGS(&buffer))), "GPU buffer missing");
+        buffer = renderer.frame_;
+        require(buffer != nullptr, "GPU buffer missing");
         D3D11_TEXTURE2D_DESC desc{}; buffer->GetDesc(&desc);
         desc.Usage = D3D11_USAGE_STAGING; desc.BindFlags = 0; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ; desc.MiscFlags = 0;
         require(SUCCEEDED(renderer.device_->CreateTexture2D(&desc, nullptr, &staging)), "GPU staging failed");
@@ -42,6 +43,8 @@ int main() {
             renderer.rectangle(30, 10.5f, 35, 15.5f, RGB(255, 0, 0));
             renderer.rectangle(4, 18, 20, 20, RGB(0, 0, 0));
             overlay[8 * size + 8] = 0x80008000u;
+            const uint32_t sprite = 0xff00ff00u;
+            require(renderer.sprite(&sprite, 1, 1, 12, 12, 2, 2, 42, 0.5f), "GPU sprite upload failed");
             const auto pixels = GpuTestAccess::renderAndRead(renderer, base, overlay, size);
             require((pixels[0] & 0xffffffu) == 0x204060u, "backdrop upload changed");
             require((pixels[6 * size + 6] & 0xffffffu) == 0xff0000u, "GPU note fill missing");
@@ -51,6 +54,9 @@ int main() {
                 ((blend >> 8) & 255) >= 127 && ((blend >> 8) & 255) <= 129, "HUD alpha composition changed");
             const unsigned edge = (pixels[10 * size + 31] >> 16) & 255;
             require(edge > 32 && edge < 255, "fractional note movement lost antialiasing");
+            const uint32_t animated = pixels[12 * size + 12];
+            require(((animated >> 16) & 255) >= 126 && ((animated >> 16) & 255) <= 129 &&
+                ((animated >> 8) & 255) >= 126 && ((animated >> 8) & 255) <= 129, "GPU sprite opacity changed");
             require(renderer.present(window, base.data(), size, size, overlay.data(), size, size), "GPU presentation failed");
         }
         renderer.reset();

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <functional>
 
 // Cache GDI glyphs with the same 24-offset thick outline; compose premultiplied
 // sprites on subsequent frames, including the existing size animation.
@@ -13,6 +14,7 @@ class TextRasterCache {
         std::wstring text; HFONT font{}; COLORREF color{};
         int width{}, height{}; uint64_t used{};
         bool outlined{};
+        uint64_t id{};
         std::vector<uint32_t> pixels;
     };
     struct Surface {
@@ -31,6 +33,7 @@ class TextRasterCache {
     std::vector<Sprite> sprites_;
     std::vector<Axis> xAxis_, yAxis_;
     uint64_t clock_{};
+    uint64_t nextSpriteId_{};
     static uint32_t mix(uint32_t a, uint32_t b, unsigned weight) {
         const unsigned inverse = 256 - weight;
         return (((((a & 0x00ff00ffu) * inverse + (b & 0x00ff00ffu) * weight) >> 8) & 0x00ff00ffu)) |
@@ -56,10 +59,11 @@ class TextRasterCache {
         target = (combinedAlpha << 24) | (std::min(r, 255u) << 16) | (std::min(g, 255u) << 8) | std::min(b, 255u);
     }
 public:
+    using GpuDraw = std::function<bool(const uint32_t*, int, int, int, int, int, int, uint64_t)>;
     void clear() { std::vector<Sprite>().swap(sprites_); std::vector<Axis>().swap(xAxis_); std::vector<Axis>().swap(yAxis_); clock_ = 0; }
     template<class Renderer> bool draw(uint32_t* target, int width, int height, const std::wstring& text, RECT rect,
-        HFONT font, COLORREF color, double scale, Renderer render, bool outlined = true) {
-        if (!target || text.empty() || width <= 0 || height <= 0 || scale <= 0) return false;
+        HFONT font, COLORREF color, double scale, Renderer render, bool outlined = true, const GpuDraw& gpu = {}) {
+        if ((!target && !gpu) || text.empty() || width <= 0 || height <= 0 || scale <= 0) return false;
         auto found = std::find_if(sprites_.begin(), sprites_.end(), [&](const Sprite& item) { return item.text == text && item.font == font && item.color == color && item.outlined == outlined; });
         if (found == sprites_.end()) {
             HDC measure = CreateCompatibleDC(nullptr); if (!measure) return false;
@@ -67,7 +71,7 @@ public:
             SIZE size{}; TEXTMETRICW metrics{};
             GetTextExtentPoint32W(measure, text.c_str(), static_cast<int>(text.size()), &size); GetTextMetricsW(measure, &metrics);
             DeleteDC(measure);
-            Sprite sprite; sprite.text = text; sprite.font = font; sprite.color = color; sprite.outlined = outlined;
+            Sprite sprite; sprite.text = text; sprite.font = font; sprite.color = color; sprite.outlined = outlined; sprite.id = ++nextSpriteId_;
             sprite.width = std::max(1L, size.cx) + 16; sprite.height = std::max(1L, metrics.tmHeight) + 16;
             if (sprite.width > 4096 || sprite.height > 512) return false;
             Surface black(sprite.width, sprite.height), white(sprite.width, sprite.height);
@@ -105,13 +109,15 @@ public:
                 const unsigned b = (body & 255) + ((GetBValue(color) / 3 * outline[i] + 127) / 255 * inverse + 127) / 255;
                 sprite.pixels[i] = (alpha << 24) | (std::min(r, 255u) << 16) | (std::min(g, 255u) << 8) | std::min(b, 255u);
             }
-            if (sprites_.size() == 8) sprites_.erase(std::min_element(sprites_.begin(), sprites_.end(), [](const Sprite& a, const Sprite& b) { return a.used < b.used; }));
+            if (sprites_.size() == 32) sprites_.erase(std::min_element(sprites_.begin(), sprites_.end(), [](const Sprite& a, const Sprite& b) { return a.used < b.used; }));
             sprites_.push_back(std::move(sprite)); found = std::prev(sprites_.end());
         }
         found->used = ++clock_;
         const int scaledWidth = std::max(1, static_cast<int>(std::lround(found->width * scale)));
         const int scaledHeight = std::max(1, static_cast<int>(std::lround(found->height * scale)));
         const int left = (rect.left + rect.right - scaledWidth) / 2, top = (rect.top + rect.bottom - scaledHeight) / 2;
+        if (gpu && gpu(found->pixels.data(), found->width, found->height, left, top, scaledWidth, scaledHeight, found->id)) return true;
+        if (!target) return false;
         const int fromX = std::max(0, left), toX = std::min(width, left + scaledWidth);
         const int fromY = std::max(0, top), toY = std::min(height, top + scaledHeight);
         const bool unscaled = scaledWidth == found->width && scaledHeight == found->height;

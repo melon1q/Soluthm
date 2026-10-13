@@ -68,6 +68,20 @@ public:
     }
     void miss() { combo_ = 0; }
     unsigned combo() const { return combo_; }
+    template<class Draw> void drawSprites(int fieldX, int laneWidth, int judgeY, double time, int scratchWidth, Draw draw) const {
+        const LaneLayout layout{fieldX, laneWidth, scratchWidth};
+        for (const auto& splash : splashes_) {
+            if (splash.born < 0) continue;
+            const double age = time - splash.born, size = scale(age);
+            if (size <= 0) continue;
+            const int extent = std::max(1, static_cast<int>(std::lround(layout.width(splash.lane) * 1.20 * size)));
+            const int left = layout.left(splash.lane) + (layout.width(splash.lane) - 2) / 2 - extent / 2;
+            const int top = judgeY + 1 - extent / 2;
+            const size_t frame = std::min<size_t>(spriteFrameCount - 1, static_cast<size_t>(age / 0.18 * spriteFrameCount));
+            draw(sprites_[frame].data(), spriteWidth, spriteHeight, left, top, extent, extent,
+                (1ull << 63) | frame, static_cast<float>(opacity(age)));
+        }
+    }
     void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, double time, int scratchWidth = 0) const {
         if (!pixels || width <= 0 || height <= 0) return;
         const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth };
