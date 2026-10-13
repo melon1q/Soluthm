@@ -39,8 +39,28 @@ class KeyDeck {
         }
     }
 
+    static uint32_t keyImagePixel(const TurntableImage& image, int x, int y, int destinationWidth, int destinationHeight, bool pressed) {
+        const int sourceX = std::clamp(x * image.width() / destinationWidth, 0, image.width() - 1);
+        const int sourceY = std::clamp(y * image.height() / destinationHeight, 0, image.height() - 1);
+        const uint32_t source = image.pixels()[static_cast<size_t>(sourceY) * image.width() + sourceX];
+        const unsigned alpha = source >> 24;
+        unsigned red = (source >> 16) & 255;
+        unsigned green = (source >> 8) & 255;
+        unsigned blue = source & 255;
+        if (pressed) {
+            red = red * 3 / 5;
+            green = green * 3 / 5;
+            blue = blue * 3 / 5;
+        }
+        // The deck background is black, so alpha can be applied directly to the image color.
+        red = red * alpha / 255;
+        green = green * alpha / 255;
+        blue = blue * alpha / 255;
+        return 0xff000000u | (red << 16) | (green << 8) | blue;
+    }
+
 public:
-    static void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, const std::array<bool, 8>& pressed, double discAngle = 0, int scratchWidth = 0, const TurntableImage* turntable = nullptr) {
+    static void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, const std::array<bool, 8>& pressed, double discAngle = 0, int scratchWidth = 0, const TurntableImage* turntable = nullptr, const TurntableImage* blackKeyImage = nullptr, const TurntableImage* whiteKeyImage = nullptr) {
         if (!pixels || width <= 0 || height <= 0 || laneWidth <= 0) return;
         const int panelTop = judgeY + 4;
         const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth };
@@ -76,6 +96,12 @@ public:
                     const bool white = lane % 2 != 0;
                     const int keyInset = white ? 4 : 7;
                     if (px >= keyInset && px < thisLaneWidth - keyInset && py >= 7 && py < 70) {
+                        const TurntableImage* keyImage = white ? whiteKeyImage : blackKeyImage;
+                        const int faceWidth = thisLaneWidth - keyInset * 2;
+                        constexpr int faceHeight = 63;
+                        if (keyImage && keyImage->loaded() && faceWidth > 0) {
+                            color = keyImagePixel(*keyImage, px - keyInset, py - 7, faceWidth, faceHeight, keyPressed);
+                        } else {
                         int shade{};
                         if (white) {
                             const int start = keyPressed ? 198 : 244;
@@ -93,6 +119,7 @@ public:
                             color = white ? 0xffb0b0b0u : face;
                         if (py == 7) color = white ? 0xffb0b0b0u : 0xff464646u;
                         if (py == 69) color = white ? 0xff5a5a5au : 0xff000000u;
+                        }
                     }
                 }
                 if (lane == 0 && pressed[0] && py >= 5 && py < 82) {

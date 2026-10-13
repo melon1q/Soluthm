@@ -154,6 +154,8 @@ std::array<bool, 7> gLaneSeparators{ true, false, false, false, false, false, fa
 KeyBeams gKeyBeams;
 ScratchDisc gScratchDisc;
 TurntableImage gTurntableImage;
+TurntableImage gBlackKeyImage;
+TurntableImage gWhiteKeyImage;
 TurntableImage gHudSlotImage;
 TurntableImage gHitSplashSheet;
 int gTargetFps = 240;
@@ -1706,7 +1708,7 @@ void drawGameScreen(HDC dc) {
         fillGameRect(dc, coverRect, RGB(12, 12, 12), client);
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
-    if (directRaster) KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage);
+    if (directRaster) KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
     if (directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
     if (keyGuideVisible(gPlayhead)) {
         for (int lane = 0; lane < 8; ++lane) {
@@ -2765,6 +2767,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         if (pathLength > 0 && pathLength < executablePath.size()) {
             const auto assetPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"turntable.png";
             loadTurntableImageFile(assetPath, gTurntableImage);
+            const auto blackKeyPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"blackbutton.png";
+            loadRasterPngFile(blackKeyPath, gBlackKeyImage);
+            const auto whiteKeyPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"whitebutton.png";
+            loadRasterPngFile(whiteKeyPath, gWhiteKeyImage);
             const auto hudSlotPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hud-icon-slot.png";
             loadRasterPngFile(hudSlotPath, gHudSlotImage);
             const auto hitSplashPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hit-splash.png";

@@ -99,6 +99,10 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/Assets/turntable.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/turntable.png
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/Assets/blackbutton.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/blackbutton.png
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/Assets/whitebutton.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/whitebutton.png
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/Assets/hud-icon-slot.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/hud-icon-slot.png
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/Assets/hit-splash.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/hit-splash.png
