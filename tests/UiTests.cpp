@@ -112,6 +112,8 @@ void postKey(HWND target, UINT key) {
     PostThreadMessageW(thread, WM_KEYUP, key, (1LL << 31) | (1LL << 30));
 }
 void screenshot(HWND window, const std::filesystem::path& file) {
+    RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    Sleep(100); // Allow the compositor to publish the repainted native child controls.
     RECT bounds{}; GetWindowRect(window, &bounds);
     const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
     BITMAPINFO info{};
@@ -273,6 +275,28 @@ int wmain(int argc, wchar_t** argv) {
             require(GetPrivateProfileIntW(L"Sound", L"BufferFrames", 0, config.c_str()) == static_cast<UINT>(32 << option), "sound buffer not saved");
         }
         screenshot(settings, validation / L"sound-settings.bmp");
+        HWND previewVolume = settingsItem(settings, 1040);
+        require(previewVolume && settingsItem(settings, 1039), "song preview options missing");
+        SendMessageW(previewVolume, TBM_SETPOS, TRUE, 39);
+        SendMessageW(settings, WM_HSCROLL, MAKEWPARAM(TB_THUMBPOSITION, 39), reinterpret_cast<LPARAM>(previewVolume));
+        require(GetPrivateProfileIntW(L"Sound", L"PreviewVolume", 255, config.c_str()) == 39, "preview volume not saved");
+        SendMessageW(settingsItem(settings, 1039), BM_CLICK, 0, 0);
+        require(GetPrivateProfileIntW(L"Sound", L"SongPreview", 0, config.c_str()) == 1, "preview enabled state not saved");
+        SendMessageW(settingsItem(settings, 1039), BM_CLICK, 0, 0);
+        SendMessageW(settingsItem(settings, 1063), BM_CLICK, 0, 0);
+        require(SendMessageW(settingsItem(settings, 1035), CB_GETCOUNT, 0, 0) == 4, "four browse background choices missing");
+        choose(settings, 1035, 2);
+        require(GetPrivateProfileIntW(L"Browse", L"Background", 255, config.c_str()) == 2, "background mode not saved");
+        for (const auto& control : {std::pair{1037, L"Blur"}, std::pair{1038, L"Opacity"}}) {
+            HWND slider = settingsItem(settings, control.first);
+            SendMessageW(slider, TBM_SETPOS, TRUE, 73);
+            SendMessageW(settings, WM_HSCROLL, MAKEWPARAM(TB_THUMBPOSITION, 73), reinterpret_cast<LPARAM>(slider));
+            require(GetPrivateProfileIntW(L"Browse", control.second, 255, config.c_str()) == 73, "background slider not saved");
+        }
+        screenshot(settings, validation / L"browse-background-settings.bmp");
+        require(IsWindowVisible(settingsItem(settings, 1237)) && IsWindowVisible(settingsItem(settings, 1238)), "background slider labels are hidden");
+        choose(settings, 1035, 0);
+        SendMessageW(settingsItem(settings, 1062), BM_CLICK, 0, 0);
         RECT bufferRect{}, footerRect{}; GetWindowRect(settingsItem(settings, 1034), &bufferRect);
         GetWindowRect(settingsItem(settings, 1016), &footerRect);
         require(bufferRect.bottom < footerRect.top, "sound buffer and fixed status footer overlap");
@@ -341,11 +365,17 @@ int wmain(int argc, wchar_t** argv) {
         WritePrivateProfileStringW(L"Library", L"LastFolder", playbackSource.c_str(), config.c_str());
         app.start(exe);
         HWND list = GetDlgItem(app.main, 1005);
-        require(waitUntil([&] {
+        const bool scanFinished = waitUntil([&] {
             wchar_t status[1024]{};
             SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 1024, reinterpret_cast<LPARAM>(status));
             return std::wstring(status).find(L"5개 채보를 불러왔습니다") != std::wstring::npos;
-        }), "background scan did not finish");
+        });
+        if (!scanFinished) {
+            wchar_t status[1024]{};
+            SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 1024, reinterpret_cast<LPARAM>(status));
+            std::wcerr << L"Scan status: " << status << L'\n';
+        }
+        require(scanFinished, "background scan did not finish");
         wchar_t playbackFolder[32768]{};
         GetPrivateProfileStringW(L"Library", L"LastFolder", L"", playbackFolder, 32768, config.c_str());
         const auto libraryRoot = exe.parent_path() / L"Songs";

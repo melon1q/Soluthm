@@ -204,10 +204,14 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
 }
 
 bool AudioEngine::start(std::wstring& error) { return startOutput(error, false); }
+bool AudioEngine::startAt(double seconds, std::wstring& error) {
+    if (!std::isfinite(seconds) || seconds < 0 || seconds > durationSeconds_) return false;
+    return startOutput(error, false, seconds);
+}
 
 bool AudioEngine::startEffectsOnly(std::wstring& error) { return startOutput(error, true); }
 
-bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly) {
+bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double startSeconds) {
     stop();
     framesPerBuffer_ = requestedBufferFrames_.load();
     if ((effectsOnly && effects_.empty()) || (!effectsOnly && samples_.empty() && effects_.empty())) {
@@ -260,7 +264,8 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly) {
     if (FAILED(hr)) { error = L"WASAPI 출력 서비스를 준비하지 못했습니다."; stop(); return false; }
     mixBuffer_.resize(static_cast<size_t>(deviceBufferFrames_) * channels_);
     voices_.reserve(512);
-    nextFrame_ = 0; nextBgm_ = 0; voices_.clear();
+    transportStartFrame_ = static_cast<uint64_t>(startSeconds * sampleRate_);
+    nextFrame_ = transportStartFrame_; nextBgm_ = 0; voices_.clear();
     { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); }
     running_ = true;
     if (!renderAvailable() || FAILED(audioClient_->Start())) {
@@ -324,7 +329,7 @@ double AudioEngine::positionSeconds() const {
     if (audioClock_ && clockFrequency_ && SUCCEEDED(audioClock_->GetPosition(&position, &qpc)))
         lastRawPositionSeconds_ = static_cast<double>(position) / clockFrequency_;
     // Underruns must never slow the transport. Recovery discards overdue audio.
-    return std::max(0.0, std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count());
+    return static_cast<double>(transportStartFrame_) / sampleRate_ + std::max(0.0, std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count());
 }
 
 bool AudioEngine::renderAvailable() {
@@ -334,7 +339,7 @@ bool AudioEngine::renderAvailable() {
     if (!available) return true;
     if (playbackEpoch_ != std::chrono::steady_clock::time_point{}) {
         const auto elapsed = static_cast<uint64_t>(std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count() * sampleRate_);
-        if (elapsed + padding > nextFrame_.load()) nextFrame_ = elapsed + padding;
+        if (transportStartFrame_ + elapsed + padding > nextFrame_.load()) nextFrame_ = transportStartFrame_ + elapsed + padding;
     }
     BYTE* output{};
     if (FAILED(renderClient_->GetBuffer(available, &output))) return false;

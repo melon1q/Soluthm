@@ -10,6 +10,9 @@
 #include "BgaRaster.h"
 #include "VideoBga.h"
 #include "AsyncVideoBga.h"
+#include "BrowseBackdrop.h"
+#include "SongPreview.h"
+#include "UserBackground.h"
 #include "PlayFeedback.h"
 #include "TextPopAnimation.h"
 #include "TextRasterCache.h"
@@ -20,6 +23,7 @@
 #include "TurntableImage.h"
 #include "CompositionPresenter.h"
 #include <thread>
+#include <tuple>
 #include <atomic>
 
 #include <commctrl.h>
@@ -82,6 +86,12 @@ constexpr int ID_NOTE_HEIGHT = 1027;
 constexpr int ID_HIDDEN_SONGS = 1028;
 constexpr int ID_GROOVE_GAUGE = 1029;
 constexpr int ID_SOUND_BUFFER = 1034;
+constexpr int ID_BROWSE_BACKGROUND = 1035;
+constexpr int ID_CUSTOM_BACKGROUND = 1036;
+constexpr int ID_BACKGROUND_BLUR = 1037;
+constexpr int ID_BACKGROUND_OPACITY = 1038;
+constexpr int ID_SONG_PREVIEW = 1039;
+constexpr int ID_PREVIEW_VOLUME = 1040;
 constexpr int ID_CATEGORY_BASE = 1060;
 constexpr int ID_VOLUME_BASE = 1030;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
@@ -114,6 +124,14 @@ HWND gResultNext{};
 HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{}, gGrooveGaugeChoice{};
 HWND gSoundBufferChoice{};
+HWND gBrowseBackgroundChoice{}, gCustomBackgroundLabel{}, gBackgroundBlurSlider{}, gBackgroundBlurValue{};
+HWND gBackgroundOpacitySlider{}, gBackgroundOpacityValue{}, gSongPreviewChoice{}, gPreviewVolumeSlider{}, gPreviewVolumeValue{};
+int gBrowseBackgroundMode{}, gBackgroundBlur = 20, gBackgroundOpacity = 70, gPreviewVolume = 50;
+bool gSongPreviewEnabled{};
+std::wstring gCustomBackgroundName, gBrowseMediaKey, gBrowseAudioKey;
+BrowseBackdrop gBrowseBackdrop;
+SongPreview gSongPreview;
+std::chrono::steady_clock::time_point gBrowseSelectedAt{};
 constexpr std::array<int, 6> SOUND_BUFFER_OPTIONS{32, 64, 128, 256, 512, 1024};
 int gSoundBufferFrames = 256;
 HWND gJudgePosition{}, gJudgeValue{}, gJudgePreview{};
@@ -276,6 +294,9 @@ void setText(HWND control, const std::wstring& text) {
 
 void setStatus(const std::wstring& text) { setText(gStatus, text); }
 void updateSelection();
+void updateBrowseMedia();
+void stopBrowseMedia();
+std::filesystem::path executableFolder();
 void openSettings();
 void saveDisplaySettings();
 
@@ -345,6 +366,14 @@ void saveKeyBindings() {
 
 void loadDisplaySettings() {
     if (gSettingsFile.empty()) return;
+    gBrowseBackgroundMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Background", 0, gSettingsFile.c_str())), 0, 3);
+    gBackgroundBlur = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Blur", 20, gSettingsFile.c_str())), 0, 100);
+    gBackgroundOpacity = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Opacity", 70, gSettingsFile.c_str())), 0, 100);
+    gSongPreviewEnabled = GetPrivateProfileIntW(L"Sound", L"SongPreview", 0, gSettingsFile.c_str()) != 0;
+    gPreviewVolume = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"PreviewVolume", 50, gSettingsFile.c_str())), 0, 100);
+    std::array<wchar_t, 1024> backgroundName{};
+    GetPrivateProfileStringW(L"Browse", L"CustomBackground", L"", backgroundName.data(), static_cast<DWORD>(backgroundName.size()), gSettingsFile.c_str());
+    gCustomBackgroundName = std::filesystem::path(backgroundName.data()).filename().wstring();
     gGearPosition = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"GearPosition", 1, gSettingsFile.c_str())), 0, 2);
     gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"DirectComposition", 0, gSettingsFile.c_str()) != 0;
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
@@ -384,6 +413,12 @@ void loadDisplaySettings() {
 
 void saveDisplaySettings() {
     if (gSettingsFile.empty()) return;
+    WritePrivateProfileStringW(L"Browse", L"Background", std::to_wstring(gBrowseBackgroundMode).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Browse", L"Blur", std::to_wstring(gBackgroundBlur).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Browse", L"Opacity", std::to_wstring(gBackgroundOpacity).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Browse", L"CustomBackground", gCustomBackgroundName.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Sound", L"SongPreview", gSongPreviewEnabled ? L"1" : L"0", gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Sound", L"PreviewVolume", std::to_wstring(gPreviewVolume).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Sound", L"BufferFrames", std::to_wstring(gSoundBufferFrames).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"DirectComposition", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
@@ -590,7 +625,61 @@ void insertSongRow(size_t index);
 void refreshSongRow(size_t index);
 bool cycleSelectedVariant(int delta);
 
+void stopBrowseMedia() {
+    gSongPreview.reset();
+    gBrowseBackdrop.reset();
+    gBrowseMediaKey.clear();
+    gBrowseAudioKey.clear();
+}
+
+void updateBrowseMedia() {
+    if (gPlaying || gShowingResult || gLoading) { if (!gBrowseMediaKey.empty()) stopBrowseMedia(); return; }
+    const int index = selectedIndex();
+    const auto* chart = index >= 0 && index < static_cast<int>(gCharts.size()) ? &gCharts[static_cast<size_t>(index)] : nullptr;
+    const std::wstring key = (chart ? chart->path.wstring() : L"") + L"|" + std::to_wstring(gBrowseBackgroundMode) +
+        L"|" + (gSongPreviewEnabled ? L"1" : L"0");
+    if (key != gBrowseMediaKey) {
+        stopBrowseMedia(); gBrowseMediaKey = key;
+        gBrowseSelectedAt = std::chrono::steady_clock::now();
+    }
+}
+
+void tickBrowseMedia() {
+    updateBrowseMedia();
+    // Debounce rapid navigation; do not decode all the songs passed by the cursor.
+    const int index = selectedIndex();
+    if (gSongPreviewEnabled && gBrowseAudioKey.empty() && index >= 0 && index < static_cast<int>(gCharts.size()) &&
+        std::chrono::steady_clock::now() - gBrowseSelectedAt >= std::chrono::milliseconds(400)) {
+        gSongPreview.select(gCharts[static_cast<size_t>(index)]); gBrowseAudioKey = gBrowseMediaKey;
+    }
+    gSongPreview.tick(gVolumes[0], gPreviewVolume, gSoundBufferFrames);
+}
+
+void chooseCustomBackground(HWND owner) {
+    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return;
+    const COMDLG_FILTERSPEC filters[]{{L"이미지 파일", L"*.png;*.jpg;*.jpeg;*.bmp;*.gif"}};
+    dialog->SetFileTypes(1, filters);
+    dialog->SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
+    dialog->SetTitle(L"곡 선택 배경 이미지");
+    if (FAILED(dialog->Show(owner))) return;
+    Microsoft::WRL::ComPtr<IShellItem> item;
+    PWSTR name{};
+    if (FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &name))) return;
+    const std::filesystem::path source(name); CoTaskMemFree(name);
+    std::wstring message;
+    if (!copyUserBackgroundImage(source, executableFolder() / L"Assets", gCustomBackgroundName, message)) {
+        MessageBoxW(owner, message.c_str(), L"배경 이미지", MB_ICONERROR); return;
+    }
+    gBrowseBackgroundMode = 3;
+    SendMessageW(gBrowseBackgroundChoice, CB_SETCURSEL, 3, 0);
+    setText(gCustomBackgroundLabel, gCustomBackgroundName);
+    gBrowseBackdrop.reset(); updateBrowseMedia(); saveDisplaySettings();
+    InvalidateRect(gWindow, nullptr, FALSE);
+}
+
 void updateSelection() {
+    updateBrowseMedia();
     const int index = selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) {
         setText(gInfo, !gLoading && !gCharts.empty() && !gShowHiddenCharts &&
@@ -923,6 +1012,7 @@ void beginSelectedChart() {
     const auto path = gCharts[static_cast<size_t>(index)].path;
     if (!gCharts[static_cast<size_t>(index)].playable) { setStatus(gCharts[static_cast<size_t>(index)].blockReason); return; }
     captureBrowseBackdrop();
+    stopBrowseMedia();
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gLoadResult = {}; gLoadResult.playback = true; gLoadResult.index = index;
     gLoading = true; gLoadCancelled = false;
@@ -1376,7 +1466,28 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
 
 void drawBrowseScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
-    fillRect(dc, client, RGB(16, 20, 28));
+    fillRect(dc, client, RGB(64, 64, 64));
+    const int selected = selectedIndex();
+    const auto* selectedChart = selected >= 0 && selected < static_cast<int>(gCharts.size()) ? &gCharts[static_cast<size_t>(selected)] : nullptr;
+    double backgroundTime = std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseSelectedAt).count();
+    if (selectedChart) {
+        const double start = selectedChart->previewStartSeconds < selectedChart->durationSeconds ? selectedChart->previewStartSeconds : 0;
+        const double length = std::max(1.0, std::min(selectedChart->previewDurationSeconds, selectedChart->durationSeconds - start));
+        backgroundTime = start + std::fmod(std::max(0.0, backgroundTime), length);
+    }
+    backgroundTime = gSongPreview.chartTime(backgroundTime);
+    const auto& background = gBrowseBackdrop.render(selectedChart, gBrowseBackgroundMode,
+        gCustomBackgroundName.empty() ? std::filesystem::path{} : executableFolder() / L"Assets" / gCustomBackgroundName,
+        gBackgroundBlur, gBackgroundOpacity, client.right, client.bottom, backgroundTime);
+    if (!background.empty()) {
+        if (dc == gBackBufferDc && gBackBufferPixels && gBackBufferWidth == client.right && gBackBufferHeight == client.bottom) {
+            GdiFlush(); std::copy(background.begin(), background.end(), static_cast<uint32_t*>(gBackBufferPixels));
+        } else if (gGdiPlusToken) {
+            Gdiplus::Bitmap bitmap(client.right, client.bottom, client.right * 4, PixelFormat32bppARGB,
+                reinterpret_cast<BYTE*>(const_cast<uint32_t*>(background.data())));
+            Gdiplus::Graphics graphics(dc); graphics.DrawImage(&bitmap, 0, 0, client.right, client.bottom);
+        }
+    }
     drawText(dc, L"MUSIC SELECT", 26, 18, RGB(125, 211, 252), gFont);
     drawText(dc, L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   Enter 플레이", 26, 46, RGB(126, 145, 169), gSmallFont);
     const int rightPanel = gWindowWidth - 24 - gWindowWidth / 3;
@@ -1884,7 +1995,7 @@ void scrollSettings(HWND window, int position) {
     RECT client{}; GetClientRect(window, &client);
     const int viewportHeight = std::max(1, static_cast<int>(client.bottom) - 174);
     MoveWindow(gSettingsBody, 0, 96, client.right, viewportHeight, TRUE);
-    const int contentHeight = (gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT : gSettingsCategory == 2 ? 600 : 530) - 96;
+    const int contentHeight = (gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT : gSettingsCategory == 2 ? 700 : 530) - 96;
     gSettingsScroll = std::clamp(position, 0, std::max(0, contentHeight - viewportHeight));
     SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
     info.nMin = 0; info.nMax = contentHeight - 1; info.nPage = viewportHeight; info.nPos = gSettingsScroll;
@@ -1901,7 +2012,7 @@ void scrollSettings(HWND window, int position) {
     if (gSettingsStatus) MoveWindow(gSettingsStatus, 24, client.bottom - 66, std::max(100, static_cast<int>(client.right) - 230), 48, TRUE);
     HWND close = GetDlgItem(window, ID_CLOSE_SETTINGS);
     if (close) MoveWindow(close, client.right - 194, client.bottom - 54, 170, 40, TRUE);
-    RedrawWindow(gSettingsBody, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    RedrawWindow(gSettingsBody, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
     InvalidateRect(window, nullptr, TRUE);
 }
 
@@ -1910,7 +2021,11 @@ void selectSettingsCategory(int category) {
     for (const auto& [control, group] : gSettingsControlCategory)
         ShowWindow(control, group < 0 || group == gSettingsCategory ? SW_SHOW : SW_HIDE);
     for (size_t i = 0; i < gCategoryButtons.size(); ++i)
-        if (gCategoryButtons[i]) SendMessageW(gCategoryButtons[i], BM_SETCHECK, static_cast<int>(i) == gSettingsCategory ? BST_CHECKED : BST_UNCHECKED, 0);
+        if (gCategoryButtons[i]) {
+            SendMessageW(gCategoryButtons[i], BM_SETCHECK, static_cast<int>(i) == gSettingsCategory ? BST_CHECKED : BST_UNCHECKED, 0);
+            InvalidateRect(gCategoryButtons[i], nullptr, TRUE);
+            UpdateWindow(gCategoryButtons[i]);
+        }
     scrollSettings(gSettingsWindow, 0);
 }
 
@@ -2036,6 +2151,14 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             HWND label = settingsControl(window, L"STATIC", text, 0, 0, x, y, width, 30);
             SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(gFont), TRUE);
         };
+        auto percentageSetting = [&](const wchar_t* label, int id, int y, int value, HWND& slider, HWND& display) {
+            settingsControl(window, L"STATIC", label, 0, id + 200, 24, y, 600, 24);
+            slider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, id, 24, y + 28, 600, 34);
+            SendMessageW(slider, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
+            SendMessageW(slider, TBM_SETTICFREQ, 10, 0);
+            SendMessageW(slider, TBM_SETPOS, TRUE, value);
+            display = settingsControl(window, L"STATIC", (std::to_wstring(value) + L"%").c_str(), 0, 0, 650, y + 32, 70, 24);
+        };
         heading(L"화면", 24, 96, 710);
         settingsControl(window, L"STATIC", L"프레임 목표", 0, 0, 24, 140, 250, 24);
         gFpsChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_FPS, 24, 166, 250, 220);
@@ -2047,7 +2170,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
         gCreatingSettingsCategory = 0;
         heading(L"게임플레이", 24, 96, 710);
-        settingsControl(window, L"STATIC", L"노트 밝기", 0, 0, 24, 194, 250, 24);
+        settingsControl(window, L"STATIC", L"BGA 밝기", 0, 0, 24, 194, 250, 24);
         gBgaDarknessChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_BGA_DARKNESS, 24, 220, 250, 330);
         for (int brightness = 0; brightness <= 100; brightness += 10) {
             const std::wstring label = brightness == 0 ? L"0% (BGA 끔)" : std::to_wstring(brightness) + L"%";
@@ -2091,7 +2214,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         SendMessageW(gLaneCoverSlider, TBM_SETPOS, TRUE, gLaneCoverPercent);
         const std::wstring coverLabel = gLaneCoverPercent == 0 ? L"없음" : std::to_wstring(gLaneCoverPercent) + L"%";
         gLaneCoverValue = settingsControl(window, L"STATIC", coverLabel.c_str(), 0, 0, 690, 369, 45, 24);
-        settingsControl(window, L"STATIC", L"밝기 0%는 BGA를 끕니다. 노트와 판정선은 계속 표시됩니다.", 0, 0, 24, 408, 520, 24);
         heading(L"판정선 위치 · 미리보기", 24, 438, 710);
         gJudgePosition = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_JUDGE_POSITION, 24, 480, 330, 44);
         const int nominal = static_cast<int>(std::lround(gWindowHeight * 2.0 / 3.0));
@@ -2156,12 +2278,22 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         const auto bufferOption = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), gSoundBufferFrames);
         SendMessageW(gSoundBufferChoice, CB_SETCURSEL, bufferOption - SOUND_BUFFER_OPTIONS.begin(), 0);
-        settingsControl(window, L"STATIC", L"선택값보다 장치의 최소 처리 주기가 크면 장치 주기를 적용합니다.\r\n소리가 일시적으로 끊겨도 곡 진행 속도는 유지됩니다.", 0, 0, 24, 484, 706, 56);
+        gSongPreviewChoice = settingsControl(window, L"BUTTON", L"곡 하이라이트 부분 미리보기", WS_TABSTOP | BS_AUTOCHECKBOX, ID_SONG_PREVIEW, 24, 510, 600, 32);
+        SendMessageW(gSongPreviewChoice, BM_SETCHECK, gSongPreviewEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
+        percentageSetting(L"미리보기 음악 볼륨", ID_PREVIEW_VOLUME, 570, gPreviewVolume, gPreviewVolumeSlider, gPreviewVolumeValue);
         gCreatingSettingsCategory = 3;
         heading(L"기타", 24, 96, 710);
-        settingsControl(window, L"STATIC", L"현재 표시할 기타 설정이 없습니다.", 0, 0, 24, 142, 706, 32);
+        settingsControl(window, L"STATIC", L"곡 선택 화면 배경", 0, 0, 24, 142, 600, 24);
+        gBrowseBackgroundChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_BROWSE_BACKGROUND, 24, 170, 400, 180);
+        for (const wchar_t* label : {L"회색", L"BGA 화면", L"타이틀 화면", L"사용자 설정 화면"})
+            SendMessageW(gBrowseBackgroundChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        SendMessageW(gBrowseBackgroundChoice, CB_SETCURSEL, gBrowseBackgroundMode, 0);
+        settingsControl(window, L"BUTTON", L"배경 이미지 불러오기", WS_TABSTOP | BS_PUSHBUTTON, ID_CUSTOM_BACKGROUND, 24, 224, 240, 40);
+        gCustomBackgroundLabel = settingsControl(window, L"STATIC", gCustomBackgroundName.c_str(), 0, 0, 24, 274, 706, 28);
+        percentageSetting(L"배경 블러 강도", ID_BACKGROUND_BLUR, 326, gBackgroundBlur, gBackgroundBlurSlider, gBackgroundBlurValue);
+        percentageSetting(L"배경 불투명도", ID_BACKGROUND_OPACITY, 424, gBackgroundOpacity, gBackgroundOpacitySlider, gBackgroundOpacityValue);
         gCreatingSettingsCategory = -1;
-        gSettingsStatus = settingsControl(window, L"STATIC", L"설정은 즉시 저장됩니다. 마우스 휠은 화면만 스크롤합니다.", 0, ID_SETTINGS_STATUS, 24, 1210, 706, 40);
+        gSettingsStatus = settingsControl(window, L"STATIC", L"", 0, ID_SETTINGS_STATUS, 24, 1210, 706, 40);
         settingsControl(window, L"BUTTON", L"닫기 (Esc)", WS_TABSTOP | BS_DEFPUSHBUTTON, ID_CLOSE_SETTINGS, 560, 1370, 170, 40);
         selectSettingsCategory(0);
         return 0;
@@ -2211,6 +2343,16 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_HSCROLL:
         if (LOWORD(wParam) == TB_ENDTRACK) gAudio.triggerEffect(L"click");
+        for (const auto& setting : {std::tuple{gBackgroundBlurSlider, gBackgroundBlurValue, &gBackgroundBlur},
+            std::tuple{gBackgroundOpacitySlider, gBackgroundOpacityValue, &gBackgroundOpacity},
+            std::tuple{gPreviewVolumeSlider, gPreviewVolumeValue, &gPreviewVolume}}) {
+            const auto [slider, display, value] = setting;
+            if (reinterpret_cast<HWND>(lParam) != slider) continue;
+            *value = std::clamp(static_cast<int>(SendMessageW(slider, TBM_GETPOS, 0, 0)), 0, 100);
+            setText(display, std::to_wstring(*value) + L"%");
+            gSongPreview.tick(gVolumes[0], gPreviewVolume, gSoundBufferFrames);
+            saveDisplaySettings(); InvalidateRect(gWindow, nullptr, FALSE); return 0;
+        }
         for (size_t i = 0; i < gVolumeSliders.size(); ++i) if (reinterpret_cast<HWND>(lParam) == gVolumeSliders[i]) {
             gVolumes[i] = std::clamp(static_cast<int>(SendMessageW(gVolumeSliders[i], TBM_GETPOS, 0, 0)), 0, 100);
             setText(gVolumeValues[i], std::to_wstring(gVolumes[i]) + L"%");
@@ -2257,6 +2399,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             selectSettingsCategory(id - ID_CATEGORY_BASE);
             return 0;
         }
+        if (id == ID_CUSTOM_BACKGROUND) { chooseCustomBackground(window); return 0; }
+        if (id == ID_SONG_PREVIEW) {
+            gSongPreviewEnabled = SendMessageW(gSongPreviewChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            updateBrowseMedia(); saveDisplaySettings(); return 0;
+        }
         if (id == ID_COMPOSITION) {
             gCompositionEnabled = SendMessageW(gCompositionChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
             gCompositionPresenter.reset(); saveDisplaySettings(); return 0;
@@ -2284,7 +2431,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (HIWORD(wParam) == CBN_SELCHANGE) {
             const int selection = static_cast<int>(SendMessageW(reinterpret_cast<HWND>(lParam), CB_GETCURSEL, 0, 0));
             if (selection < 0) return 0;
-            if (id == ID_FPS) {
+            if (id == ID_BROWSE_BACKGROUND) { gBrowseBackgroundMode = selection; updateBrowseMedia(); InvalidateRect(gWindow, nullptr, FALSE); }
+            else if (id == ID_FPS) {
                 constexpr std::array<int, 5> fpsOptions{ 60, 144, 240, 400, 0 };
                 if (selection < static_cast<int>(fpsOptions.size())) gTargetFps = fpsOptions[static_cast<size_t>(selection)];
             } else if (id == ID_SPEED) gNoteSpeed = (selection + 2) / 4.0;
@@ -2581,7 +2729,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildSongRows(gBrowseSelections[gShowHiddenCharts ? 1 : 0]);
             return 0;
         case ID_HELP:
-            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, 노트 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\n재생 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\nPageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\nEsc: 곡 목록으로\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
+            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\n재생 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\nPageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\nEsc: 곡 목록으로\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
             return 0;
         }
         break;
@@ -2699,6 +2847,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gLoadWorker.joinable()) gLoadWorker.join();
         gCompositionPresenter.reset();
         gAudio.stop();
+        gSongPreview.shutdown();
+        gBrowseBackdrop.reset();
         gVideoBga.reset();
         restoreFullscreenDisplay();
         gTextRaster.clear();
@@ -2869,6 +3019,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             DispatchMessageW(&message);
         }
         if (!running) break;
+        if (!gPlaying && !gShowingResult && !gLoading) {
+            tickBrowseMedia();
+            if (gBrowseBackgroundMode == 1) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
+        } else if (!gBrowseMediaKey.empty()) stopBrowseMedia();
         if (gPlaying) {
             if (gFramePacer.due()) {
                 updatePlaybackFrame();
@@ -2890,7 +3044,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             UpdateWindow(gWindow);
             MsgWaitForMultipleObjectsEx(0, nullptr, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         } else {
-            MsgWaitForMultipleObjectsEx(0, nullptr, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            MsgWaitForMultipleObjectsEx(0, nullptr, gBrowseBackgroundMode == 1 || gSongPreviewEnabled ? 33 : INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         }
     }
     DeleteObject(cls.hbrBackground);

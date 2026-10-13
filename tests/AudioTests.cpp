@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "SongPreview.h"
 
 #include <mfapi.h>
 #include <chrono>
@@ -112,6 +113,26 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("underrun recovery replayed overdue audio");
             audio.stop();
             std::cout << "AudioTests: WASAPI six sizes, 256 voices, forced underrun and real-time recovery passed.\n";
+            chart.bgm.push_back({0, L"01"});
+            if (!audio.prepare(chart, error) || !audio.startAt(0.5, error)) throw std::runtime_error("preview seek failed");
+            Sleep(60);
+            if (audio.positionSeconds() < 0.55 || audio.positionSeconds() > 0.75 || !audio.isRunning())
+                throw std::runtime_error("preview seek offset or playback speed failed");
+            audio.stop();
+            SongPreview preview;
+            bms::Chart broken; broken.previewAudio = root / L"missing.wav";
+            preview.select(broken);
+            chart.previewAudio = wavePath; chart.previewStartSeconds = 42;
+            preview.select(chart);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!preview.playing() && std::chrono::steady_clock::now() < deadline) {
+                preview.tick(0, 0, 256); Sleep(10);
+            }
+            if (!preview.playing() || preview.chartTime(0) < 42 || preview.chartTime(0) >= 43)
+                throw std::runtime_error("latest preview or BGA timeline offset failed");
+            preview.reset();
+            if (preview.playing()) throw std::runtime_error("preview did not stop on cancellation");
+            preview.shutdown();
         }
         if (result == 0 && argc > 1) {
             if (std::string(argv[1]) == "--effects" && argc == 4) {

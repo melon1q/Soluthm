@@ -16,6 +16,7 @@
 # Generated packages and local validation output
 /dist*/
 /Songs/
+/Assets/browse-background.*
 /*.zip
 /구버전-dist-보관/
 /Validation/ui-test-*.ini

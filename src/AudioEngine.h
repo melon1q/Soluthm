@@ -26,6 +26,7 @@ public:
     bool prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled = nullptr);
     bool loadEffect(const std::wstring& effectId, const std::filesystem::path& path, std::wstring& error);
     bool start(std::wstring& error);
+    bool startAt(double seconds, std::wstring& error);
     bool startEffectsOnly(std::wstring& error);
     void stop();
     void trigger(const std::wstring& sampleId);
@@ -60,7 +61,8 @@ private:
     void workerLoop();
     void fillBuffer(int16_t* target, uint32_t frames);
     bool renderAvailable();
-    bool startOutput(std::wstring& error, bool effectsOnly);
+    bool startOutput(std::wstring& error, bool effectsOnly, double startSeconds = 0);
+    uint64_t transportStartFrame_{};
 
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> samples_;
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> effects_;

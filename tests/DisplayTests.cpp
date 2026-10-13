@@ -206,6 +206,18 @@ int wmain(int argc, wchar_t** argv) {
         Gdiplus::Bitmap alphaImage(1, 1, PixelFormat32bppARGB), blueImage(1, 1, PixelFormat32bppARGB);
         alphaImage.SetPixel(0, 0, Gdiplus::Color(128, 255, 0, 0)); blueImage.SetPixel(0, 0, Gdiplus::Color(255, 0, 0, 255));
         require(alphaImage.Save(alphaPath.c_str(), &pngEncoder) == Gdiplus::Ok && blueImage.Save(bluePath.c_str(), &pngEncoder) == Gdiplus::Ok, "miss layer fixtures could not be saved");
+        {
+            BrowseBackdrop background;
+            bms::Chart previewChart; previewChart.titleImage = bluePath;
+            previewChart.bitmaps[L"01"] = alphaPath; previewChart.bitmaps[L"02"] = bluePath;
+            previewChart.bga = {{0, bms::BgaLayer::Base, L"01"}, {3, bms::BgaLayer::Base, L"02"}};
+            require(background.render(&previewChart, 0, {}, 0, 100, 64, 64, 0).empty(), "gray backdrop decoded media");
+            require(background.render(&previewChart, 2, {}, 0, 100, 64, 64, 0)[32 * 64 + 32] == 0xff0000ffu, "title background missing");
+            require(background.render(&previewChart, 3, bluePath, 100, 0, 64, 64, 0)[32 * 64 + 32] == 0xff404040u, "zero background opacity not gray");
+            const auto opening = background.render(&previewChart, 1, {}, 0, 100, 64, 64, 0)[32 * 64 + 32];
+            const auto highlight = background.render(&previewChart, 1, {}, 0, 100, 64, 64, 5)[32 * 64 + 32];
+            require(opening != highlight && highlight == 0xff0000ffu, "BGA highlight event state not selected");
+        }
         bms::Chart layers; layers.bitmaps[L"01"] = path; layers.bitmaps[L"02"] = alphaPath; layers.bitmaps[L"03"] = bluePath;
         const int savedBrightness = gBgaBrightness, savedDarkness = gBgaDarkness, savedTransparency = gLaneTransparency;
         gBgaBrightness = 100; gBgaDarkness = 0; gLaneTransparency = 100;

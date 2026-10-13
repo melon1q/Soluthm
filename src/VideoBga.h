@@ -56,11 +56,11 @@ class VideoBga {
         return false;
     }
 
-    bool seekStart() {
+    bool seekStart(LONGLONG time = 0) {
         PROPVARIANT position{};
         PropVariantInit(&position);
         position.vt = VT_I8;
-        position.hVal.QuadPart = 0;
+        position.hVal.QuadPart = time;
         const HRESULT hr = reader_->SetCurrentPosition(GUID_NULL, position);
         PropVariantClear(&position);
         return SUCCEEDED(hr);
@@ -104,8 +104,11 @@ public:
             ? static_cast<LONGLONG>(std::fmod(std::max(0.0, seconds), duration_ / 10'000'000.0) * 10'000'000.0)
             : static_cast<LONGLONG>(std::max(0.0, seconds) * 10'000'000.0);
         bool changed = false;
-        if (!current_.pixels.empty() && target < current_.time) {
-            if (!seekStart()) return false;
+        if ((!current_.pixels.empty() && target < current_.time) ||
+            (current_.pixels.empty() && !hasPending_ && target > 10'000'000) ||
+            (!current_.pixels.empty() && target - current_.time > 100'000'000)) {
+            if (!seekStart(target)) return false;
+            current_ = {};
             pending_ = {}; hasPending_ = false;
         }
         for (int count = 0; count < 240; ++count) {

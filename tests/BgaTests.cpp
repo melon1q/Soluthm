@@ -1,4 +1,5 @@
 #include "BgaRaster.h"
+#include "UserBackground.h"
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -31,6 +32,24 @@ int wmain(int argc, wchar_t** argv) {
         std::vector<uint32_t> target(4, 0xff000000);
         require(raster.draw(chart, L"01", target.data()), "opaque fixture did not draw");
         require(target == std::vector<uint32_t>({ 0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff }), "original colors changed");
+        {
+            const auto imported = root / L"import-source.png", assets = root / L"Assets";
+            std::filesystem::copy_file(colors, imported, std::filesystem::copy_options::overwrite_existing);
+            std::wstring savedName, error;
+            require(copyUserBackgroundImage(imported, assets, savedName, error), "custom background import failed");
+            require(savedName == L"browse-background.png", "custom background kept an external source path");
+            std::filesystem::remove(imported);
+            BgaRaster restored; restored.canvas(2, 2);
+            bms::Chart restoredChart; restoredChart.bitmaps[L"01"] = assets / savedName;
+            std::vector<uint32_t> restoredPixels(4);
+            require(restored.draw(restoredChart, L"01", restoredPixels.data()) && restoredPixels == target,
+                "copied background could not be used after original removal");
+            require(copyUserBackgroundImage(assets / savedName, assets, savedName, error), "reimporting the managed copy failed");
+            require(!copyUserBackgroundImage(root / L"missing.png", assets, savedName, error) && savedName == L"browse-background.png",
+                "invalid custom image replaced the working setting");
+            std::filesystem::remove(assets / savedName);
+            std::filesystem::remove(assets);
+        }
         target.assign(4, 0xff000000);
         require(raster.draw(chart, L"01", target.data(), 128), "faded title fixture did not draw");
         require(target[0] == 0xff800000 && target[1] == 0xff008000 && target[2] == 0xff000080,

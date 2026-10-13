@@ -68,6 +68,9 @@ struct Chart {
     std::filesystem::path fallbackVideo;
     std::filesystem::path titleImage;
     std::filesystem::path finishImage;
+    std::filesystem::path previewAudio;
+    double previewStartSeconds{};
+    double previewDurationSeconds = 20;
     std::unordered_map<std::wstring, BgaClip> bgaClips;
     double durationSeconds{};
 };

@@ -204,6 +204,21 @@ int main(int argc, char** argv) {
             }
         }
 
+        const auto previewRoot = root / L"previews";
+        std::filesystem::create_directories(previewRoot);
+        writeWave(previewRoot / L"preview.wav");
+        writeWave(previewRoot / L"custom.wav");
+        writeChart(previewRoot / L"preview.bms", L"#PLAYER 1\n#BPM 120\n#PREVIEW custom.wav\n#PREVIEWPOINT 12.5\n#PREVIEWDURATION 8\n#00019:01\n");
+        auto preview = bms::BmsParser().parse(previewRoot / L"preview.bms").chart;
+        require(preview.previewAudio.filename() == L"custom.wav" && preview.previewStartSeconds == 12.5 && preview.previewDurationSeconds == 8,
+            "explicit preview file or timing was lost");
+        writeChart(previewRoot / L"preview.bms", L"#PLAYER 1\n#BPM 120\n#PREVIEW missing.wav\n#PREVIEWPOINT -1\n#PREVIEWDURATION -1\n#00019:01\n");
+        preview = bms::BmsParser().parse(previewRoot / L"preview.bms").chart;
+        require(preview.previewAudio.filename() == L"preview.wav" && preview.previewStartSeconds == 0 && preview.previewDurationSeconds == 20,
+            "preview fallback or invalid timing defaults failed");
+        std::filesystem::remove(previewRoot / L"preview.wav");
+        preview = bms::BmsParser().parse(previewRoot / L"preview.bms").chart;
+        require(preview.previewAudio.empty(), "unrelated audio incorrectly selected as a preview");
         std::filesystem::remove_all(root);
         std::wcout << L"BmsCoreTests: all checks passed.\n";
         return 0;

@@ -366,7 +366,8 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         else if (key.size() == 6 && key.rfind(L"stop", 0) == 0) { double n{}; if (parseDouble(value, n) && n >= 0) stopDefinitions[key.substr(4)] = n; }
         else if (key == L"player") parseInt(value, player);
         else if (key == L"title" || key == L"subtitle" || key == L"artist" || key == L"genre" || key == L"playlevel" || key == L"difficulty" || key == L"bpm" ||
-            key == L"stagefile" || key == L"backbmp") headers[key] = value;
+            key == L"stagefile" || key == L"backbmp" || key == L"preview" || key == L"previewpoint" ||
+            key == L"previewstart" || key == L"previewduration") headers[key] = value;
         else if (key == L"lnobj") { lnObj = value; std::transform(lnObj.begin(), lnObj.end(), lnObj.begin(), ::towupper); hasLnObj = true; }
         else if (key == L"lntype") { parseInt(value, lnType); unsupportedLn = lnType != 1; }
         else if (key == L"stp") result.errors.push_back(L"지원하지 않는 명령어 #STP");
@@ -378,6 +379,12 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     chart.subtitle = headers[L"subtitle"];
     chart.artist = headers[L"artist"];
     chart.genre = headers[L"genre"];
+    double previewStart{}, previewDuration{};
+    const auto previewPosition = headers.contains(L"previewstart") ? headers[L"previewstart"] : headers[L"previewpoint"];
+    if (parseDouble(previewPosition, previewStart) && std::isfinite(previewStart) && previewStart >= 0)
+        chart.previewStartSeconds = previewStart;
+    if (parseDouble(headers[L"previewduration"], previewDuration) && std::isfinite(previewDuration) && previewDuration > 0)
+        chart.previewDurationSeconds = std::clamp(previewDuration, 1.0, 120.0);
     // #DIFFICULTY is a chart category (Beginner/Normal/Hyper/etc.), not its
     // numeric play level. Preserve #PLAYLEVEL verbatim and never infer it.
     chart.playLevel = headers.contains(L"playlevel") ? headers[L"playlevel"] : L"";
@@ -561,6 +568,20 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         return std::filesystem::path{};
     };
     chart.titleImage = resolveImage(headers[L"stagefile"], {L"title", L"stagefile"});
+    if (!headers[L"preview"].empty()) {
+        const auto [audioPath, exists] = resolveSamplePath(path.parent_path() / headers[L"preview"]);
+        if (exists) chart.previewAudio = std::filesystem::absolute(audioPath);
+    }
+    if (chart.previewAudio.empty()) {
+        std::vector<std::filesystem::path> previews;
+        for (const auto& [name, file] : chartDirectory.files) {
+            const auto extension = toLower(file.extension().wstring());
+            if (toLower(file.stem().wstring()).starts_with(L"preview") &&
+                (extension == L".wav" || extension == L".ogg" || extension == L".mp3")) previews.push_back(file);
+        }
+        std::sort(previews.begin(), previews.end());
+        if (!previews.empty()) chart.previewAudio = std::filesystem::absolute(previews.front());
+    }
     chart.finishImage = resolveImage(headers[L"backbmp"], {L"finish", L"result", L"backbmp"});
     if (chart.finishImage.empty()) chart.finishImage = chart.titleImage;
     if (!chart.titleImage.empty()) chart.bitmaps[L"__titlecard"] = chart.titleImage;
