@@ -23,7 +23,7 @@ public:
     AudioEngine(const AudioEngine&) = delete;
     AudioEngine& operator=(const AudioEngine&) = delete;
 
-    bool prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled = nullptr);
+    bool prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled = nullptr, bool tolerateDecodeFailures = false);
     bool loadEffect(const std::wstring& effectId, const std::filesystem::path& path, std::wstring& error);
     bool start(std::wstring& error);
     bool startAt(double seconds, std::wstring& error);

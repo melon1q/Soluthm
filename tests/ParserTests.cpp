@@ -1,5 +1,6 @@
 #include "BmsParser.h"
 #include "ChartOrdering.h"
+#include "PreviewTiming.h"
 
 #include <cmath>
 #include <filesystem>
@@ -219,6 +220,26 @@ int main(int argc, char** argv) {
         std::filesystem::remove(previewRoot / L"preview.wav");
         preview = bms::BmsParser().parse(previewRoot / L"preview.bms").chart;
         require(preview.previewAudio.empty(), "unrelated audio incorrectly selected as a preview");
+        bms::Chart denseChart;
+        denseChart.notes.push_back({1, 0, 0, L"01"});
+        denseChart.notes.push_back({1, 100, 0, L"01"});
+        for (int i = 0; i < 100; ++i) denseChart.notes.push_back({1, 50 + i * 0.005, 0, L"01"});
+        require(bms::automaticPreviewStart(denseChart) >= 45 && bms::automaticPreviewStart(denseChart) <= 55,
+            "automatic highlight missed the dense central section");
+        writeChart(previewRoot / L"automatic.bms", L"#PLAYER 1\n#BPM 120\n#00019:01\n#02519:01010101010101010101010101010101\n#05019:01\n");
+        auto automatic = bms::BmsParser().parse(previewRoot / L"automatic.bms").chart;
+        require(!automatic.previewStartDefined && automatic.previewStartSeconds > 40 && automatic.previewStartSeconds < 60,
+            "chart without preview headers starts at the intro instead of an automatic highlight");
+        writeChart(previewRoot / L"automatic.bms", L"#PLAYER 1\n#BPM 120\n#PREVIEWSTART 0\n#00019:01\n#02519:01010101010101010101010101010101\n#05019:01\n");
+        automatic = bms::BmsParser().parse(previewRoot / L"automatic.bms").chart;
+        require(automatic.previewStartDefined && automatic.previewStartSeconds == 0, "explicit intro preview was overwritten");
+        std::filesystem::create_directory(previewRoot / L"audio");
+        writeWave(previewRoot / L"audio" / L"Case Preview.FLAC");
+        writeWave(previewRoot / L"_preview.wav");
+        writeChart(previewRoot / L"formats.bms", L"#PLAYER 1\n#BPM 120\n#PREVIEW \"audio/Case Preview.wav\"\n#00019:01\n");
+        auto formats = bms::BmsParser().parse(previewRoot / L"formats.bms").chart;
+        require(formats.previewAudio.filename() == L"Case Preview.FLAC" && formats.previewAudioCandidates.size() == 2,
+            "quoted subfolder reference, FLAC substitution or alternate preview candidate lost");
         std::filesystem::remove_all(root);
         std::wcout << L"BmsCoreTests: all checks passed.\n";
         return 0;

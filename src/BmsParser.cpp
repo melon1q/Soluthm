@@ -1,4 +1,5 @@
 #include "BmsParser.h"
+#include "PreviewTiming.h"
 
 #include <algorithm>
 #include <cmath>
@@ -381,8 +382,10 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     chart.genre = headers[L"genre"];
     double previewStart{}, previewDuration{};
     const auto previewPosition = headers.contains(L"previewstart") ? headers[L"previewstart"] : headers[L"previewpoint"];
-    if (parseDouble(previewPosition, previewStart) && std::isfinite(previewStart) && previewStart >= 0)
+    if (parseDouble(previewPosition, previewStart) && std::isfinite(previewStart) && previewStart >= 0) {
         chart.previewStartSeconds = previewStart;
+        chart.previewStartDefined = true;
+    }
     if (parseDouble(headers[L"previewduration"], previewDuration) && std::isfinite(previewDuration) && previewDuration > 0)
         chart.previewDurationSeconds = std::clamp(previewDuration, 1.0, 120.0);
     // #DIFFICULTY is a chart category (Beginner/Normal/Hyper/etc.), not its
@@ -568,20 +571,44 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         return std::filesystem::path{};
     };
     chart.titleImage = resolveImage(headers[L"stagefile"], {L"title", L"stagefile"});
-    if (!headers[L"preview"].empty()) {
-        const auto [audioPath, exists] = resolveSamplePath(path.parent_path() / headers[L"preview"]);
-        if (exists) chart.previewAudio = std::filesystem::absolute(audioPath);
-    }
-    if (chart.previewAudio.empty()) {
-        std::vector<std::filesystem::path> previews;
-        for (const auto& [name, file] : chartDirectory.files) {
-            const auto extension = toLower(file.extension().wstring());
-            if (toLower(file.stem().wstring()).starts_with(L"preview") &&
-                (extension == L".wav" || extension == L".ogg" || extension == L".mp3")) previews.push_back(file);
+    const std::vector<std::wstring> previewExtensions{L".wav", L".ogg", L".mp3", L".flac", L".m4a", L".aac", L".wma", L".opus", L".aiff", L".aif"};
+    const auto addPreview = [&](const std::filesystem::path& file) {
+        const auto absolute = std::filesystem::absolute(file).lexically_normal();
+        if (std::none_of(chart.previewAudioCandidates.begin(), chart.previewAudioCandidates.end(), [&](const auto& item) {
+            return toLower(item.wstring()) == toLower(absolute.wstring());
+        })) chart.previewAudioCandidates.push_back(absolute);
+    };
+    auto declaredPreview = trim(headers[L"preview"]);
+    if (declaredPreview.size() >= 2 && declaredPreview.front() == L'"' && declaredPreview.back() == L'"')
+        declaredPreview = declaredPreview.substr(1, declaredPreview.size() - 2);
+    if (!declaredPreview.empty()) {
+        const auto requested = (path.parent_path() / declaredPreview).lexically_normal();
+        auto& files = directoryData(requested.parent_path()).files;
+        if (const auto exact = files.find(toLower(requested.filename().wstring())); exact != files.end()) addPreview(exact->second);
+        for (const auto& extension : previewExtensions) {
+            const auto found = files.find(toLower(requested.stem().wstring()) + extension);
+            if (found != files.end()) addPreview(found->second);
         }
-        std::sort(previews.begin(), previews.end());
-        if (!previews.empty()) chart.previewAudio = std::filesystem::absolute(previews.front());
     }
+    std::vector<std::filesystem::path> previews;
+    const auto previewRank = [](const auto& file) {
+        auto stem = toLower(file.stem().wstring());
+        while (!stem.empty() && (stem.front() == L'_' || stem.front() == L'-' || stem.front() == L' ')) stem.erase(stem.begin());
+        if (stem == L"preview") return 0;
+        if (stem.starts_with(L"preview")) return 1;
+        if (stem == L"highlight" || stem == L"demo" || stem == L"trailer") return 2;
+        return 3;
+    };
+    for (const auto& [name, file] : chartDirectory.files) {
+        const auto extension = toLower(file.extension().wstring());
+        if (previewRank(file) < 3 && std::find(previewExtensions.begin(), previewExtensions.end(), extension) != previewExtensions.end()) previews.push_back(file);
+    }
+    std::sort(previews.begin(), previews.end(), [&](const auto& a, const auto& b) {
+        const int rankA = previewRank(a), rankB = previewRank(b);
+        return rankA != rankB ? rankA < rankB : toLower(a.filename().wstring()) < toLower(b.filename().wstring());
+    });
+    for (const auto& file : previews) addPreview(file);
+    if (!chart.previewAudioCandidates.empty()) chart.previewAudio = chart.previewAudioCandidates.front();
     chart.finishImage = resolveImage(headers[L"backbmp"], {L"finish", L"result", L"backbmp"});
     if (chart.finishImage.empty()) chart.finishImage = chart.titleImage;
     if (!chart.titleImage.empty()) chart.bitmaps[L"__titlecard"] = chart.titleImage;
@@ -652,6 +679,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         chart.durationSeconds = std::max(chart.durationSeconds, last->timeSeconds + last->lengthSeconds);
     }
     std::sort(chart.notes.begin(), chart.notes.end(), [](const Note& a, const Note& b) { return a.timeSeconds < b.timeSeconds; });
+    if (!chart.previewStartDefined) chart.previewStartSeconds = automaticPreviewStart(chart);
     if (modeError.empty() && !result.errors.empty()) modeError = result.errors.front();
     if (modeError.empty() && malformed) modeError = L"잘못된 채보 데이터입니다.";
     chart.playable = modeError.empty();

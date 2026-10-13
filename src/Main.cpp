@@ -128,7 +128,7 @@ HWND gBrowseBackgroundChoice{}, gCustomBackgroundLabel{}, gBackgroundBlurSlider{
 HWND gBackgroundOpacitySlider{}, gBackgroundOpacityValue{}, gSongPreviewChoice{}, gPreviewVolumeSlider{}, gPreviewVolumeValue{};
 int gBrowseBackgroundMode{}, gBackgroundBlur = 20, gBackgroundOpacity = 70, gPreviewVolume = 50;
 bool gSongPreviewEnabled{};
-std::wstring gCustomBackgroundName, gBrowseMediaKey, gBrowseAudioKey;
+std::wstring gCustomBackgroundName, gBrowseMediaKey, gBrowseAudioKey, gBrowseAudioError;
 BrowseBackdrop gBrowseBackdrop;
 SongPreview gSongPreview;
 std::chrono::steady_clock::time_point gBrowseSelectedAt{};
@@ -630,6 +630,7 @@ void stopBrowseMedia() {
     gBrowseBackdrop.reset();
     gBrowseMediaKey.clear();
     gBrowseAudioKey.clear();
+    gBrowseAudioError.clear();
 }
 
 void updateBrowseMedia() {
@@ -653,6 +654,10 @@ void tickBrowseMedia() {
         gSongPreview.select(gCharts[static_cast<size_t>(index)]); gBrowseAudioKey = gBrowseMediaKey;
     }
     gSongPreview.tick(gVolumes[0], gPreviewVolume, gSoundBufferFrames);
+    const auto error = gSongPreview.lastError();
+    if (!error.empty() && error != gBrowseAudioError) {
+        gBrowseAudioError = error; setStatus(L"미리보기: " + error);
+    }
 }
 
 void chooseCustomBackground(HWND owner) {

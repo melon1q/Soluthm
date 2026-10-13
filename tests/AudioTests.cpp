@@ -123,6 +123,9 @@ int main(int argc, char** argv) {
             bms::Chart broken; broken.previewAudio = root / L"missing.wav";
             preview.select(broken);
             chart.previewAudio = wavePath; chart.previewStartSeconds = 42;
+            const auto corrupt = root / L"preview-corrupt.wav";
+            std::ofstream(corrupt, std::ios::binary).put('x');
+            chart.previewAudioCandidates = {corrupt, wavePath};
             preview.select(chart);
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             while (!preview.playing() && std::chrono::steady_clock::now() < deadline) {
@@ -132,10 +135,41 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("latest preview or BGA timeline offset failed");
             preview.reset();
             if (preview.playing()) throw std::runtime_error("preview did not stop on cancellation");
+            bms::Chart fallback;
+            fallback.previewAudio = corrupt; fallback.samples[L"01"] = wavePath;
+            fallback.samples[L"02"] = root / L"missing-key.wav";
+            fallback.bgm = {{0, L"01"}, {0, L"02"}};
+            preview.select(fallback);
+            const auto fallbackDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!preview.playing() && std::chrono::steady_clock::now() < fallbackDeadline) {
+                preview.tick(0, 0, 256); Sleep(10);
+            }
+            if (!preview.playing() || !preview.lastError().empty()) throw std::runtime_error("unreadable preview did not fall back to usable chart audio");
             preview.shutdown();
         }
         if (result == 0 && argc > 1) {
-            if (std::string(argv[1]) == "--effects" && argc == 4) {
+            if (std::string(argv[1]) == "--preview-chart" && argc == 3) {
+                const auto parsed = bms::BmsParser().parse(argv[2]);
+                const auto& actual = parsed.chart;
+                if (!actual.playable || actual.notes.empty() || actual.previewStartSeconds <= 0)
+                    throw std::runtime_error("actual chart did not select a playable highlight");
+                SongPreview actualPreview; actualPreview.select(actual);
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+                while (!actualPreview.playing() && std::chrono::steady_clock::now() < deadline) {
+                    actualPreview.tick(0, 0, 256); Sleep(10);
+                }
+                if (!actualPreview.playing()) {
+                    std::wcerr << actualPreview.lastError() << L'\n';
+                    throw std::runtime_error("actual chart preview did not start");
+                }
+                Sleep(250); actualPreview.tick(0, 0, 256);
+                const double time = actualPreview.chartTime(0);
+                if (actual.previewAudio.empty() && (time < actual.previewStartSeconds + 0.2 || time > actual.previewStartSeconds + 1))
+                    throw std::runtime_error("actual highlight audio position or rate is wrong");
+                std::wcout << L"Actual preview: " << actual.title << L", start=" << actual.previewStartSeconds
+                    << L" sec, audio timeline=" << time << L" sec, dedicated preview=" << !actual.previewAudio.empty() << L'\n';
+                actualPreview.shutdown();
+            } else if (std::string(argv[1]) == "--effects" && argc == 4) {
                 AudioEngine effects;
                 std::wstring effectError;
                 if (!effects.loadEffect(L"levelchange", argv[2], effectError) || !effects.loadEffect(L"click", argv[3], effectError)) {

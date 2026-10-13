@@ -82,8 +82,10 @@ bool decodeOggFile(const std::filesystem::path& path, std::vector<int16_t>& pcm,
 AudioEngine::~AudioEngine() { stop(); }
 
 bool AudioEngine::decodeFile(const std::filesystem::path& path, AudioData& data, std::wstring& error) const {
-    if (bms::toLower(path.extension().wstring()) == L".ogg")
-        return decodeOggFile(path, data.pcm, sampleRate_, channels_, error);
+    if (bms::toLower(path.extension().wstring()) == L".ogg") {
+        if (decodeOggFile(path, data.pcm, sampleRate_, channels_, error)) return true;
+        data.pcm.clear(); // Try installed Windows decoders for non-Vorbis Ogg or mislabeled files.
+    }
     ComPtr<IMFSourceReader> reader;
     HRESULT hr = MFCreateSourceReaderFromURL(path.c_str(), nullptr, &reader);
     if (FAILED(hr)) {
@@ -162,7 +164,7 @@ bool AudioEngine::loadEffect(const std::wstring& effectId, const std::filesystem
     return true;
 }
 
-bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled) {
+bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled, bool tolerateDecodeFailures) {
     configureDecodeRate();
     prepareCancelled_ = cancelled;
     stop();
@@ -182,7 +184,11 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
             continue;
         }
         auto audio = std::make_shared<AudioData>();
-        if (!decodeFile(path, *audio, error)) return false;
+        if (!decodeFile(path, *audio, error)) {
+            if (cancelled && cancelled->load()) return false;
+            if (tolerateDecodeFailures) continue;
+            return false;
+        }
         const size_t nextBytes = audio->pcm.size() * sizeof(int16_t);
         if (nextBytes > totalLimit - decodedBytes) {
             error = L"채보의 디코딩 음원이 전체 메모리 한도(512MB)를 넘었습니다.";
@@ -200,6 +206,7 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
         const double sampleLength = static_cast<double>(samples_.at(event.id)->pcm.size()) / (sampleRate_ * channels_);
         durationSeconds_ = std::max(durationSeconds_, static_cast<double>(event.frame) / sampleRate_ + sampleLength);
     }
+    error.clear();
     return true;
 }
 

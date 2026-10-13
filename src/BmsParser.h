@@ -69,6 +69,8 @@ struct Chart {
     std::filesystem::path titleImage;
     std::filesystem::path finishImage;
     std::filesystem::path previewAudio;
+    std::vector<std::filesystem::path> previewAudioCandidates;
+    bool previewStartDefined{};
     double previewStartSeconds{};
     double previewDurationSeconds = 20;
     std::unordered_map<std::wstring, BgaClip> bgaClips;

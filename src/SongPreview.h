@@ -18,6 +18,7 @@ class SongPreview {
     std::optional<bms::Chart> requested_;
     std::shared_ptr<std::atomic_bool> cancelled_;
     std::optional<Prepared> completed_, active_;
+    std::wstring error_;
     bool stopping_{};
     void workerLoop() {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -31,16 +32,26 @@ class SongPreview {
                 if (stopping_) break;
                 chart = std::move(*requested_); requested_.reset(); cancellation = cancelled_;
             }
+            std::wstring error;
             try {
                 Prepared result; result.audio = std::make_unique<AudioEngine>(); result.cancellation = cancellation;
                 result.start = chart.previewStartSeconds; result.length = chart.previewDurationSeconds;
-                if (!chart.previewAudio.empty()) {
-                    result.chartOffset = chart.previewStartSeconds;
-                    chart.samples.clear(); chart.bgm.clear();
-                    chart.samples[L"preview"] = chart.previewAudio;
-                    chart.bgm.push_back({0, L"preview"}); chart.durationSeconds = 0;
-                    result.start = 0; result.length = 120;
-                } else {
+                auto candidates = chart.previewAudioCandidates;
+                if (!chart.previewAudio.empty() && std::find(candidates.begin(), candidates.end(), chart.previewAudio) == candidates.end())
+                    candidates.insert(candidates.begin(), chart.previewAudio);
+                bool prepared = false;
+                for (const auto& file : candidates) {
+                    if (cancellation->load()) break;
+                    bms::Chart previewChart;
+                    previewChart.samples[L"preview"] = file;
+                    previewChart.bgm.push_back({0, L"preview"});
+                    if (result.audio->prepare(previewChart, error, cancellation.get())) {
+                        result.chartOffset = chart.previewStartSeconds;
+                        result.start = 0; result.length = result.audio->durationSeconds();
+                        prepared = true; break;
+                    }
+                }
+                if (!prepared && !cancellation->load()) {
                     for (const auto& note : chart.notes) chart.bgm.push_back({note.timeSeconds, note.sampleId});
                     // Only decode samples which can contribute before the preview ends.
                     std::set<std::wstring> used;
@@ -49,24 +60,28 @@ class SongPreview {
                         used.insert(event.sampleId); return false;
                     });
                     std::erase_if(chart.samples, [&](const auto& entry) { return !used.contains(entry.first); });
+                    prepared = result.audio->prepare(chart, error, cancellation.get(), true);
                 }
-                std::wstring error;
-                if (!cancellation->load() && result.audio->prepare(chart, error, cancellation.get()) && !cancellation->load()) {
+                if (prepared && !cancellation->load()) {
                     if (result.start >= result.audio->durationSeconds()) result.start = 0;
                     result.length = std::min(result.length, result.audio->durationSeconds() - result.start);
                     std::lock_guard lock(mutex_);
                     if (!stopping_ && !cancellation->load()) completed_ = std::move(result);
                 }
-            } catch (...) { /* Unreadable previews do not prevent selecting or playing the chart. */ }
+            } catch (...) { error = L"미리보기 음원을 준비하지 못했습니다."; }
+            if (!error.empty() && !cancellation->load()) {
+                std::lock_guard lock(mutex_); if (!stopping_ && !cancellation->load()) error_ = error;
+            }
         }
         CoUninitialize();
     }
 public:
     ~SongPreview() { shutdown(); }
     bool playing() const { return active_ && active_->audio->isRunning(); }
+    std::wstring lastError() { std::lock_guard lock(mutex_); return error_; }
     double chartTime(double fallback) const { return playing() ? active_->chartOffset + active_->audio->positionSeconds() : fallback; }
     void reset() {
-        { std::lock_guard lock(mutex_); if (cancelled_) *cancelled_ = true; requested_.reset(); completed_.reset(); }
+        { std::lock_guard lock(mutex_); if (cancelled_) *cancelled_ = true; requested_.reset(); completed_.reset(); error_.clear(); }
         active_.reset();
     }
     void select(const bms::Chart& chart) {
@@ -83,7 +98,10 @@ public:
             active_->audio->setVolumes(master, volume, volume, 0);
             active_->audio->setBufferFrames(buffer);
             std::wstring error;
-            if (active_->length <= 0 || !active_->audio->startAt(active_->start, error)) active_.reset();
+            if (active_->length <= 0 || !active_->audio->startAt(active_->start, error)) {
+                active_.reset(); std::lock_guard lock(mutex_);
+                error_ = error.empty() ? L"재생할 미리보기 음원이 없습니다." : error;
+            }
         }
         if (!active_) return;
         active_->audio->setVolumes(master, volume, volume, 0);
