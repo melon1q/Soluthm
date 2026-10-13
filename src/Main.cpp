@@ -101,6 +101,9 @@ constexpr UINT WM_LOAD_PROGRESS = WM_APP + 21;
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
 constexpr int ID_RESULT_NEXT = 1250;
+constexpr int ID_PAUSE_RESUME = 1251;
+constexpr int ID_PAUSE_RESTART = 1252;
+constexpr int ID_PAUSE_QUIT = 1253;
 constexpr int JUDGE_OFFSET_MIN = -4096;
 constexpr int JUDGE_OFFSET_MAX = 4096;
 constexpr int PLAYFIELD_TOP = 0;
@@ -123,6 +126,7 @@ bool gShowHiddenCharts{};
 std::array<int, 2> gBrowseSelections{ -1, -1 };
 HWND gOpen{}, gPlay{}, gRescan{}, gHelp{}, gBind{};
 HWND gResultNext{};
+std::array<HWND, 3> gPauseButtons{};
 HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{}, gGrooveGaugeChoice{};
 HWND gSoundBufferChoice{};
@@ -243,6 +247,7 @@ std::filesystem::path gCurrentFolder;
 std::filesystem::path gSettingsFile;
 AudioEngine gAudio;
 bool gPlaying = false;
+bool gPaused{};
 bool gShowingResult = false;
 ResultScore gResultScore;
 bool gCapturingBindings = false;
@@ -302,6 +307,7 @@ void updateBrowseMedia();
 void stopBrowseMedia();
 std::filesystem::path executableFolder();
 void openSettings();
+void layoutControls();
 void saveDisplaySettings();
 
 void setBindingStatus(const std::wstring& text) { setText(gSettingsWindow ? gSettingsStatus : gStatus, text); }
@@ -1003,6 +1009,7 @@ void showBrowseView() {
     gKeyBeams.reset();
     gScratchDisc.reset();
     gPlaying = false;
+    gPaused = false;
     gPlaybackLoadReady = false;
     gTitleFadeOutStarted = {};
     gShowingResult = false;
@@ -1030,6 +1037,7 @@ void showBrowseView() {
     ShowWindow(gSettingsButton, SW_SHOW);
     ShowWindow(gHiddenSongs, SW_SHOW);
     ShowWindow(gResultNext, SW_HIDE);
+    for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     setStatus(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.");
     updateSelection();
     SetFocus(gWindow);
@@ -1145,6 +1153,7 @@ void finishSelectedChart() {
 
 void finishPlayback() {
     gPlaying = false;
+    gPaused = false;
     gShowingResult = true;
     gResultGaugeCleared = gGrooveGauge.clearConditionMet();
     gResultGaugeFailed = gGrooveGauge.depleted();
@@ -1157,9 +1166,98 @@ void finishPlayback() {
     gPressed.fill(false);
     gHolds.fill(LongNoteHold{});
     ShowWindow(gResultNext, SW_SHOW);
+    for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetWindowPos(gResultNext, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     SetFocus(gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
+}
+
+void pausePlayback() {
+    if (!gPlaying || gPaused || !gAudio.pause()) return;
+    gPlayhead = gAudio.positionSeconds();
+    gPaused = true;
+    layoutControls();
+    for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_SHOW);
+    SetFocus(gPauseButtons[0] ? gPauseButtons[0] : gWindow);
+    InvalidateRect(gWindow, nullptr, TRUE);
+}
+
+void resumePlayback() {
+    if (!gPaused) return;
+    if (!gAudio.resume()) {
+        showBrowseView();
+        return;
+    }
+    gPaused = false;
+    for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
+    SetFocus(gWindow);
+    gFramePacer.reset(gTargetFps);
+    InvalidateRect(gWindow, nullptr, TRUE);
+}
+
+void restartPlayback() {
+    if (!gPlaying || !gPaused || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
+    std::wstring error;
+    if (!gAudio.start(error)) {
+        showBrowseView();
+        MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
+        return;
+    }
+    const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
+    gPaused = false;
+    gPlayhead = 0;
+    gHit.assign(chart.notes.size(), false);
+    gResultScore.reset(static_cast<int>(chart.notes.size()));
+    gFeedback.reset();
+    gGrooveGauge.configure(chart.notes.size(), gGrooveGaugeMode);
+    gKeyBeams.reset();
+    gScratchDisc.reset();
+    gPressed.fill(false);
+    gHolds.fill(LongNoteHold{});
+    gMissScanIndex = 0;
+    gBgaEventIndex = 0;
+    gBgaActiveImages.fill(L"");
+    gMissBgaUntil = 0;
+    gJudgementText.clear();
+    gJudgementUntil = {};
+    gComboPop.reset();
+    gJudgementPop.reset();
+    gTextRaster.clear();
+    gBgaRaster.reset();
+    gVideoBga.reset();
+    if (!chart.fallbackVideo.empty()) {
+        gVideoBga.open(chart.fallbackVideo, gWindowWidth, gWindowHeight);
+        gVideoBga.update(0.0);
+    }
+    releaseBgaBackplate();
+    updateBgaState(chart, 0);
+    for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
+    SetFocus(gWindow);
+    gFramePacer.reset(gTargetFps);
+    InvalidateRect(gWindow, nullptr, TRUE);
+}
+
+void adjustPausedSetting(WPARAM key) {
+    if (key == VK_F1 || key == VK_F2) {
+        gNoteSpeed = std::clamp(gNoteSpeed + (key == VK_F2 ? 0.25 : -0.25), 0.5, 10.0);
+        saveDisplaySettings();
+    } else if (key == VK_PRIOR || key == VK_NEXT) {
+        gLaneCoverPercent = std::clamp(gLaneCoverPercent + (key == VK_PRIOR ? 5 : -5), 0, 100);
+        saveDisplaySettings();
+    }
+    InvalidateRect(gWindow, nullptr, FALSE);
+}
+
+void handlePausedKey(WPARAM key, bool repeated) {
+    if (key == VK_ESCAPE || key == VK_RETURN) {
+        if (!repeated) resumePlayback();
+    } else if (key == 'R') {
+        if (!repeated) restartPlayback();
+    } else if (key == 'Q') {
+        if (!repeated) showBrowseView();
+    } else if (key == VK_F1 || key == VK_F2 || key == VK_PRIOR || key == VK_NEXT) {
+        adjustPausedSetting(key);
+    }
 }
 
 int keyLane(WPARAM key, LPARAM detail) {
@@ -1767,6 +1865,61 @@ void drawResultScreen(HDC dc) {
         gResultDetailsFont ? gResultDetailsFont : gFont, gaugeOutcomeColor, false);
 }
 
+void drawPauseOverlay(HDC dc) {
+    RECT client{}; GetClientRect(gWindow, &client);
+    const int width = 500, height = 360;
+    const int left = std::max(16, (static_cast<int>(client.right) - width) / 2);
+    const int top = std::max(16, (static_cast<int>(client.bottom) - height) / 2);
+    const RECT panel{left, top, left + width, top + height};
+    const RECT title{left + 20, top + 20, left + width - 20, top + 76};
+    const RECT speedLine{left + 28, top + 96, left + width - 28, top + 136};
+    const RECT guardLine{left + 28, top + 142, left + width - 28, top + 182};
+    const RECT shortcuts{left + 20, top + 194, left + width - 20, top + 226};
+    if (gGpuFrame) {
+        gCompositionPresenter.rectangle(0, 0, static_cast<float>(client.right), static_cast<float>(client.bottom), RGB(0, 0, 0), 0.48f);
+        // GPU notes and judgement sprites are composed above the CPU backbuffer.
+        // Put an opaque panel above them, then draw the pause text on top of it.
+        gCompositionPresenter.rectangle(static_cast<float>(panel.left), static_cast<float>(panel.top),
+            static_cast<float>(panel.right), static_cast<float>(panel.bottom), RGB(15, 20, 28));
+        gCompositionPresenter.rectangle(static_cast<float>(panel.left), static_cast<float>(panel.top),
+            static_cast<float>(panel.right), static_cast<float>(panel.top + 1), RGB(100, 200, 235));
+        gCompositionPresenter.rectangle(static_cast<float>(panel.left), static_cast<float>(panel.bottom - 1),
+            static_cast<float>(panel.right), static_cast<float>(panel.bottom), RGB(100, 200, 235));
+        gCompositionPresenter.rectangle(static_cast<float>(panel.left), static_cast<float>(panel.top),
+            static_cast<float>(panel.left + 1), static_cast<float>(panel.bottom), RGB(100, 200, 235));
+        gCompositionPresenter.rectangle(static_cast<float>(panel.right - 1), static_cast<float>(panel.top),
+            static_cast<float>(panel.right), static_cast<float>(panel.bottom), RGB(100, 200, 235));
+        const auto gpuText = [&](const std::wstring& text, RECT bounds, HFONT font, COLORREF color) {
+            gTextRaster.draw(nullptr, gBackBufferWidth, gBackBufferHeight, text, bounds, font, color, 1.0,
+                drawTextBody, false, queueGpuText);
+        };
+        gpuText(L"PAUSED", title, gResultTitleFont ? gResultTitleFont : gFont, RGB(125, 211, 252));
+        gpuText(L"F1 / F2     노트 배속: " + number(gNoteSpeed, 2) + L"x", speedLine, gFont, RGB(235, 240, 246));
+        gpuText(L"PageUp / PageDown     레인 가드: " + std::to_wstring(gLaneCoverPercent) + L"%", guardLine, gFont, RGB(235, 240, 246));
+        gpuText(L"ESC / ENTER: RESUME     R: RESTART     Q: QUIT", shortcuts, gSmallFont, RGB(166, 184, 202));
+    } else if (dc == gBackBufferDc && gBackBufferPixels) {
+        auto* pixels = static_cast<uint32_t*>(gBackBufferPixels);
+        const size_t count = static_cast<size_t>(gBackBufferWidth) * gBackBufferHeight;
+        for (size_t i = 0; i < count; ++i) {
+            const uint32_t p = pixels[i];
+            pixels[i] = (p & 0xff000000u) |
+                ((static_cast<uint32_t>((p >> 16 & 0xffu) * 0.52) & 0xffu) << 16) |
+                ((static_cast<uint32_t>((p >> 8 & 0xffu) * 0.52) & 0xffu) << 8) |
+                (static_cast<uint32_t>((p & 0xffu) * 0.52) & 0xffu);
+        }
+    } else {
+        fillRect(dc, client, RGB(42, 46, 52));
+    }
+    if (!gGpuFrame) {
+        fillRect(dc, panel, RGB(15, 20, 28));
+        frameRect(dc, panel, RGB(100, 200, 235));
+        drawShadowedCenteredText(dc, L"PAUSED", title, gResultTitleFont ? gResultTitleFont : gFont, RGB(125, 211, 252), false);
+        drawText(dc, L"F1 / F2     노트 배속: " + number(gNoteSpeed, 2) + L"x", left + 38, top + 112, RGB(235, 240, 246), gFont);
+        drawText(dc, L"PageUp / PageDown     레인 가드: " + std::to_wstring(gLaneCoverPercent) + L"%", left + 38, top + 158, RGB(235, 240, 246), gFont);
+        drawText(dc, L"ESC / ENTER: RESUME     R: RESTART     Q: QUIT", left + 38, top + 207, RGB(166, 184, 202), gSmallFont);
+    }
+}
+
 void drawGameScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
     ++gFpsFrameCount;
@@ -1960,6 +2113,7 @@ void drawGameScreen(HDC dc) {
     drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
     drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", 26, infoTop + infoLine * 2, infoColor, gSmallFont);
     }
+    if (gPaused) drawPauseOverlay(dc);
 }
 
 void layoutControls() {
@@ -1986,6 +2140,12 @@ void layoutControls() {
     MoveWindow(gSettingsButton, margin + half + 10, gWindowHeight - 230, half, 38, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
     if (gResultNext) MoveWindow(gResultNext, std::max(12, gWindowWidth - 196), std::max(12, gWindowHeight - 82), 164, 52, TRUE);
+    constexpr int pauseWidth = 500, pauseButtonWidth = 140, pauseButtonGap = 14, pauseButtonHeight = 52;
+    const int pauseLeft = std::max(16, (gWindowWidth - pauseWidth) / 2);
+    const int pauseTop = std::max(16, (gWindowHeight - 360) / 2);
+    for (size_t i = 0; i < gPauseButtons.size(); ++i)
+        if (gPauseButtons[i]) MoveWindow(gPauseButtons[i], pauseLeft + 26 + static_cast<int>(i) * (pauseButtonWidth + pauseButtonGap),
+            pauseTop + 270, pauseButtonWidth, pauseButtonHeight, TRUE);
     MoveWindow(gStatus, margin, gWindowHeight - 40, totalWidth, 24, TRUE);
     const int usable = std::max(150, listWidth - GetSystemMetrics(SM_CXVSCROLL) - 4);
     ListView_SetColumnWidth(gList, 0, 58);
@@ -2240,6 +2400,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gScreenModeChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_SCREEN_MODE, 400, 166, 330, 180);
         for (const wchar_t* label : {L"전체화면", L"보더리스 창화면", L"창화면"}) SendMessageW(gScreenModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
         SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
+        gCompositionChoice = settingsControl(window, L"BUTTON", L"GPU 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 220, 330, 32);
+        SendMessageW(gCompositionChoice, BM_SETCHECK, gCompositionEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
         gCreatingSettingsCategory = 0;
         heading(L"게임플레이", 24, 96, 710);
         settingsControl(window, L"STATIC", L"BGA 밝기", 0, 0, 24, 194, 250, 24);
@@ -2271,8 +2433,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gGearChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_GEAR_POSITION, 24, 1280, 300, 140);
         for (const wchar_t* name : {L"왼쪽", L"가운데", L"오른쪽"}) SendMessageW(gGearChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
         SendMessageW(gGearChoice, CB_SETCURSEL, gGearPosition, 0);
-        gCompositionChoice = settingsControl(window, L"BUTTON", L"GPU 노트 렌더링 (DirectComposition)", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 1278, 330, 32);
-        SendMessageW(gCompositionChoice, BM_SETCHECK, gCompositionEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
         settingsControl(window, L"STATIC", L"레인 투명도", 0, 0, 24, 330, 300, 24);
         gLaneTransparencySlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_LANE_TRANSPARENCY, 24, 360, 270, 42);
         SendMessageW(gLaneTransparencySlider, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
@@ -2693,6 +2853,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gResultNext = CreateWindowW(L"BUTTON", L"NEXT", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESULT_NEXT)), nullptr, nullptr);
         SendMessageW(gResultNext, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
         ShowWindow(gResultNext, SW_HIDE);
+        constexpr std::array<const wchar_t*, 3> pauseLabels{L"RESUME", L"RESTART", L"QUIT"};
+        constexpr std::array<int, 3> pauseIds{ID_PAUSE_RESUME, ID_PAUSE_RESTART, ID_PAUSE_QUIT};
+        for (size_t i = 0; i < gPauseButtons.size(); ++i) {
+            gPauseButtons[i] = CreateWindowW(L"BUTTON", pauseLabels[i], WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
+                window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(pauseIds[i])), nullptr, nullptr);
+            SendMessageW(gPauseButtons[i], WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
+            ShowWindow(gPauseButtons[i], SW_HIDE);
+        }
         EnableWindow(gHiddenSongs, FALSE);
         for (HWND control : { gFolder, gInfo, gStatus, gOpen, gPlay, gRescan, gSettingsButton, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
         SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
@@ -2782,6 +2950,21 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_DRAWITEM: {
         auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+        if (item && item->CtlID >= ID_PAUSE_RESUME && item->CtlID <= ID_PAUSE_QUIT) {
+            const bool selected = (item->itemState & ODS_SELECTED) != 0;
+            fillRect(item->hDC, item->rcItem, selected ? RGB(36, 88, 112) : RGB(24, 58, 78));
+            frameRect(item->hDC, item->rcItem, RGB(100, 200, 235));
+            wchar_t label[32]{};
+            GetWindowTextW(item->hwndItem, label, static_cast<int>(std::size(label)));
+            SetBkMode(item->hDC, TRANSPARENT);
+            SetTextColor(item->hDC, RGB(245, 250, 255));
+            HGDIOBJ oldFont = SelectObject(item->hDC, gResultNextFont ? gResultNextFont : gFont);
+            RECT text = item->rcItem;
+            DrawTextW(item->hDC, label, -1, &text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if (oldFont) SelectObject(item->hDC, oldFont);
+            if (item->itemState & ODS_FOCUS) DrawFocusRect(item->hDC, &item->rcItem);
+            return TRUE;
+        }
         if (item && item->CtlID == ID_RESULT_NEXT) {
             fillRect(item->hDC, item->rcItem, (item->itemState & ODS_SELECTED) ? RGB(32, 75, 102) : RGB(21, 54, 77));
             HBRUSH border = CreateSolidBrush(RGB(90, 205, 245));
@@ -2803,6 +2986,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case ID_RESCAN: gAudio.triggerEffect(L"click"); if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
         case ID_PLAY: gAudio.triggerEffect(L"click"); beginSelectedChart(); return 0;
         case ID_RESULT_NEXT: gAudio.triggerEffect(L"click"); if (gShowingResult) showBrowseView(); return 0;
+        case ID_PAUSE_RESUME: resumePlayback(); return 0;
+        case ID_PAUSE_RESTART: restartPlayback(); return 0;
+        case ID_PAUSE_QUIT: showBrowseView(); return 0;
         case ID_SETTINGS: gAudio.triggerEffect(L"click"); openSettings(); return 0;
         case ID_HIDDEN_SONGS:
             gAudio.triggerEffect(L"click");
@@ -2812,7 +2998,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildSongRows(gBrowseSelections[gShowHiddenCharts ? 1 : 0]);
             return 0;
         case ID_HELP:
-            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\n재생 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\nPageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\nEsc: 곡 목록으로\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
+            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\n재생 중 Esc: 일시정지 창\r\n일시정지 중 Esc / Enter: 재개, R: 재시작, Q: 곡 선택으로\r\n일시정지 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\n일시정지 중 PageDown/PageUp: 레인 가드 낮추기/올리기 (5% 단위)\r\n재생 중 PageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
             return 0;
         }
         break;
@@ -2840,7 +3026,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
         if (gPlaying) {
-            if (wParam == VK_ESCAPE) { showBrowseView(); return 0; }
+            if (gPaused) { handlePausedKey(wParam, (lParam & (1LL << 30)) != 0); return 0; }
+            if (wParam == VK_ESCAPE) { if ((lParam & (1LL << 30)) == 0) pausePlayback(); return 0; }
             if (wParam == VK_RETURN) return 0;
             if (wParam == VK_F1 || wParam == VK_F2) {
                 const double delta = (wParam == VK_F2) ? 0.25 : -0.25;
@@ -2896,7 +3083,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_KILLFOCUS:
         if (gCapturingBindings && !gSettingsWindow) cancelKeyBindingCapture();
-        if (gPlaying || (gShowingResult && GetFocus() != gResultNext)) showBrowseView();
+        if ((gPlaying && !gPaused) || (gShowingResult && GetFocus() != gResultNext)) showBrowseView();
         break;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
@@ -2934,6 +3121,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_DESTROY:
         gLoadCancelled = true;
+        gPauseButtons.fill(nullptr);
         if (gLoadWorker.joinable()) gLoadWorker.join();
         gCompositionPresenter.reset();
         gAudio.stop();
@@ -3073,6 +3261,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (gLoading && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
                 gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); continue;
             }
+            if (gPaused && message.message == WM_KEYDOWN) {
+                handlePausedKey(message.wParam, (message.lParam & (1LL << 30)) != 0);
+                continue;
+            }
+            if (gPaused && message.message == WM_KEYUP) {
+                SendMessageW(gWindow, message.message, message.wParam, message.lParam);
+                continue;
+            }
             if (gSettingsWindow && gCapturingBindings) {
                 if (message.message == WM_KEYDOWN) {
                     if (message.wParam == VK_ESCAPE) cancelKeyBindingCapture();
@@ -3113,6 +3309,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             tickBrowseMedia();
             if (gBrowseBackgroundMode == 1) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
         } else if (!gBrowseMediaKey.empty()) stopBrowseMedia();
+        if (gPlaying && gPaused) {
+            MsgWaitForMultipleObjectsEx(0, nullptr, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            continue;
+        }
         if (gPlaying) {
             if (gFramePacer.due()) {
                 updatePlaybackFrame();

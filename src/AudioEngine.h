@@ -29,6 +29,9 @@ public:
     bool start(std::wstring& error);
     bool startAt(double seconds, std::wstring& error);
     bool startEffectsOnly(std::wstring& error);
+    bool pause() noexcept;
+    bool resume() noexcept;
+    bool isPaused() const noexcept { return paused_.load(); }
     void stop();
     void releaseSong();
     void trigger(const std::wstring& sampleId);
@@ -86,6 +89,10 @@ private:
     LatestEffectRequest pendingEffect_;
     bool effectsOnly_{};
     std::atomic_bool running_{ false };
+    std::atomic_bool paused_{ false };
+    mutable std::mutex deviceMutex_;
+    double pausedPositionSeconds_{};
+    std::chrono::steady_clock::time_point pausedAt_{};
     std::atomic<uint64_t> nextFrame_{ 0 };
     std::atomic<float> masterVolume_{ 1.0f }, musicVolume_{ 1.0f }, keyVolume_{ 1.0f }, effectVolume_{ 1.0f };
     IAudioClient* audioClient_{};

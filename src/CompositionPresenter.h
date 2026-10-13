@@ -88,8 +88,8 @@ public:
         frameFailed_ = false;
         return true;
     }
-    void rectangle(float left, float top, float right, float bottom, COLORREF color) {
-        if (left < right && top < bottom) rectangles_.push_back({{left, top, right, bottom}, color, {}, 1});
+    void rectangle(float left, float top, float right, float bottom, COLORREF color, float opacity = 1.0f) {
+        if (left < right && top < bottom) rectangles_.push_back({{left, top, right, bottom}, color, {}, std::clamp(opacity, 0.0f, 1.0f)});
     }
     bool sprite(const uint32_t* pixels, int width, int height, int left, int top, int drawWidth, int drawHeight,
         uint64_t id, float opacity = 1, bool premultiplied = true) {
@@ -162,7 +162,9 @@ private:
             }
             brush_->SetColor(D2D1::ColorF(GetRValue(rect.color) / 255.0f,
                 GetGValue(rect.color) / 255.0f, GetBValue(rect.color) / 255.0f));
+            brush_->SetOpacity(rect.opacity);
             drawingTarget_->FillRectangle(rect.bounds, brush_.Get());
+            brush_->SetOpacity(1.0f);
         }
         HRESULT uploaded = S_OK;
         if (foreground && fw > 0 && fh > 0) {

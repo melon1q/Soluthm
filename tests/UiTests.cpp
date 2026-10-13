@@ -11,10 +11,10 @@
 #include <cstdint>
 
 void require(bool condition, const char* text) { if (!condition) throw std::runtime_error(text); }
-void writeWave(const std::filesystem::path& path) {
-    constexpr uint32_t rate = 44100, frames = 2205;
+void writeWave(const std::filesystem::path& path, uint32_t frames = 2205) {
+    constexpr uint32_t rate = 44100;
     constexpr uint16_t channels = 2, bits = 16;
-    constexpr uint32_t dataSize = frames * channels * sizeof(int16_t);
+    const uint32_t dataSize = frames * channels * sizeof(int16_t);
     std::ofstream out(path, std::ios::binary);
     auto write = [&out](const auto& value) { out.write(reinterpret_cast<const char*>(&value), sizeof(value)); };
     out.write("RIFF", 4); uint32_t riff = 36 + dataSize; write(riff); out.write("WAVEfmt ", 8);
@@ -225,8 +225,16 @@ int wmain(int argc, wchar_t** argv) {
             choose(settings, 1024, position);
             require(GetPrivateProfileIntW(L"Display", L"GearPosition", 9, config.c_str()) == static_cast<UINT>(position), "gear position not saved");
         }
-        SendMessageW(settingsItem(settings, 1025), BM_CLICK, 0, 0);
+        SendMessageW(settingsItem(settings, 1061), BM_CLICK, 0, 0);
+        HWND gpuOption = settingsItem(settings, 1025);
+        require(gpuOption && IsWindowVisible(gpuOption), "GPU option must be on the graphics page");
+        wchar_t gpuLabel[64]{};
+        GetWindowTextW(gpuOption, gpuLabel, static_cast<int>(std::size(gpuLabel)));
+        require(std::wstring(gpuLabel) == L"GPU 사용", "graphics GPU option label");
+        SendMessageW(gpuOption, BM_SETCHECK, BST_UNCHECKED, 0);
+        SendMessageW(gpuOption, BM_CLICK, 0, 0);
         require(GetPrivateProfileIntW(L"Display", L"DirectComposition", 0, config.c_str()) == 1, "composition option not saved");
+        SendMessageW(settingsItem(settings, 1060), BM_CLICK, 0, 0);
         HWND cover = settingsItem(settings, 1022);
         require(cover && SendMessageW(cover, TBM_GETPOS, 0, 0) == 0, "default cover must be none");
         for (int percent : {100, 0, 35}) {
@@ -357,8 +365,8 @@ int wmain(int argc, wchar_t** argv) {
         WritePrivateProfileStringW(L"Display", L"SpeedSteps", L"28", config.c_str());
         playbackSource = validation / (L"ui-playback-fixture-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
         std::filesystem::create_directory(playbackSource);
-        writeWave(playbackSource / L"click.wav");
-        writeChart(playbackSource / L"playable.bme", "UI Test [LIGHT 7]", "6", "#00011:01\n#00018:01\n");
+        writeWave(playbackSource / L"click.wav", 44100 * 10);
+        writeChart(playbackSource / L"playable.bme", "UI Test [LIGHT 7]", "6", "#00011:01\n#00018:01\n#00418:01\n");
         writeChart(playbackSource / L"five.bms", "UI Test 5-key", "2", "#00011:01\n#00015:01\n");
         writeChart(playbackSource / L"double.bme", "UI Test DP", "8", "#00011:01\n#00021:01\n#00028:01\n");
         writeChart(playbackSource / L"popn.pms", "UI Test Pop'n", "10", "#00011:01\n#00019:01\n");
@@ -411,11 +419,29 @@ int wmain(int argc, wchar_t** argv) {
             require(SendMessageTimeoutW(app.main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &response) != 0, "UI blocked during audio preparation");
             return (GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) == 0;
         }), "test chart playback failed");
+        Sleep(500); // Let the asynchronous decoder finish; the hidden list alone also means "loading".
+        PostMessageW(app.main, WM_KEYDOWN, VK_ESCAPE, 0);
+        require(waitUntil([&] {
+            return IsWindowVisible(GetDlgItem(app.main, 1251)) &&
+                IsWindowVisible(GetDlgItem(app.main, 1252)) &&
+                IsWindowVisible(GetDlgItem(app.main, 1253));
+        }), "Escape did not open the pause menu");
+        screenshot(app.main, validation / L"pause-menu.bmp");
+        postKey(app.main, VK_F2);
+        require(waitUntil([&] { return GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 29; }), "pause shortcut did not raise note speed");
+        postKey(app.main, VK_PRIOR);
+        require(waitUntil([&] { return GetPrivateProfileIntW(L"Display", L"LaneCover", 0, config.c_str()) == 40; }), "pause shortcut did not raise lane guard");
+        postKey(app.main, 'R');
+        require(waitUntil([&] {
+            return !IsWindowVisible(GetDlgItem(app.main, 1251)) &&
+                (GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) == 0;
+        }), "pause restart did not resume gameplay from the beginning");
         app.stop();
         std::filesystem::remove_all(playbackCopy);
         app.start(exe);
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
-        require(SendMessageW(settingsItem(settings, 1013), CB_GETCURSEL, 0, 0) == 26, "speed setting did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1013), CB_GETCURSEL, 0, 0) == 27, "pause speed setting did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1022), TBM_GETPOS, 0, 0) == 40, "pause lane guard setting did not survive restart");
         PostMessageW(settings, WM_CLOSE, 0, 0);
         require(waitUntil([&] { return !IsWindow(settings); }), "final settings close failed");
         postKey(app.main, VK_ESCAPE);

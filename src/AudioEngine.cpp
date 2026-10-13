@@ -216,6 +216,32 @@ bool AudioEngine::startAt(double seconds, std::wstring& error) {
 
 bool AudioEngine::startEffectsOnly(std::wstring& error) { return startOutput(error, true); }
 
+bool AudioEngine::pause() noexcept {
+    if (!running_ || !audioClient_) return false;
+    if (paused_) return true;
+    pausedPositionSeconds_ = positionSeconds();
+    pausedAt_ = std::chrono::steady_clock::now();
+    paused_ = true;
+    std::lock_guard lock(deviceMutex_);
+    if (!audioClient_ || FAILED(audioClient_->Stop())) {
+        paused_ = false;
+        return false;
+    }
+    return true;
+}
+
+bool AudioEngine::resume() noexcept {
+    if (!running_ || !audioClient_) return false;
+    if (!paused_) return true;
+    std::lock_guard lock(deviceMutex_);
+    if (!audioClient_ || FAILED(audioClient_->Start())) return false;
+    if (pausedAt_ != std::chrono::steady_clock::time_point{})
+        playbackEpoch_ += std::chrono::steady_clock::now() - pausedAt_;
+    pausedAt_ = {};
+    paused_ = false;
+    return true;
+}
+
 bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double startSeconds) {
     stop();
     framesPerBuffer_ = requestedBufferFrames_.load();
@@ -283,6 +309,9 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
 
 void AudioEngine::stop() {
     running_ = false;
+    paused_ = false;
+    pausedAt_ = {};
+    pausedPositionSeconds_ = 0;
     if (stopEvent_) SetEvent(stopEvent_);
     if (worker_.joinable()) worker_.join();
     if (audioClient_) { audioClient_->Stop(); audioClient_->Reset(); }
@@ -338,6 +367,7 @@ bool AudioEngine::setBufferFrames(uint32_t frames) noexcept {
 }
 
 double AudioEngine::positionSeconds() const {
+    if (paused_) return pausedPositionSeconds_;
     if (!audioClient_ || playbackEpoch_ == std::chrono::steady_clock::time_point{}) return 0;
     UINT64 position{}, qpc{};
     if (audioClock_ && clockFrequency_ && SUCCEEDED(audioClock_->GetPosition(&position, &qpc)))
@@ -431,6 +461,8 @@ void AudioEngine::workerLoop() {
         const DWORD result = WaitForMultipleObjects(2, waitHandles, FALSE, 100);
         if (result == WAIT_OBJECT_0 || !running_) break;
         if (result != WAIT_OBJECT_0 + 1 && result != WAIT_TIMEOUT) continue;
+        std::lock_guard lock(deviceMutex_);
+        if (paused_) continue;
         if (!renderAvailable()) { running_ = false; break; }
     }
     if (task) AvRevertMmThreadCharacteristics(task);
