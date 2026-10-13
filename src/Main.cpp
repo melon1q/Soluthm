@@ -80,6 +80,7 @@ constexpr int ID_COMPOSITION = 1025;
 constexpr int ID_JUDGEMENT_PROFILE = 1026;
 constexpr int ID_NOTE_HEIGHT = 1027;
 constexpr int ID_HIDDEN_SONGS = 1028;
+constexpr int ID_GROOVE_GAUGE = 1029;
 constexpr int ID_CATEGORY_BASE = 1060;
 constexpr int ID_VOLUME_BASE = 1030;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
@@ -110,7 +111,7 @@ std::array<int, 2> gBrowseSelections{ -1, -1 };
 HWND gOpen{}, gPlay{}, gRescan{}, gHelp{}, gBind{};
 HWND gResultNext{};
 HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
-HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{};
+HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{}, gGrooveGaugeChoice{};
 HWND gJudgePosition{}, gJudgeValue{}, gJudgePreview{};
 HWND gLaneTransparencySlider{}, gLaneTransparencyValue{};
 HWND gBgaDarknessChoice{};
@@ -158,6 +159,8 @@ PlayFeedback gFeedback;
 TextPopAnimation gComboPop, gJudgementPop;
 TextRasterCache gTextRaster;
 GrooveGauge gGrooveGauge;
+bool gResultGaugeCleared = true;
+bool gResultGaugeFailed{};
 std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{};
@@ -223,6 +226,7 @@ constexpr auto titleFadeDuration = std::chrono::milliseconds(250);
 double gNoteSpeed = 1.0;
 int gNoteHeight = 12;
 JudgementProfile gJudgementProfile = JudgementProfile::Normal;
+GrooveGaugeMode gGrooveGaugeMode = GrooveGaugeMode::Normal;
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
 std::array<UINT, 8> gPendingLaneKeys{};
 int gCaptureLane{};
@@ -356,6 +360,7 @@ void loadDisplaySettings() {
     const UINT speed = GetPrivateProfileIntW(L"Display", L"SpeedSteps", 4, gSettingsFile.c_str());
     gNoteSpeed = std::clamp(static_cast<double>(speed) / 4.0, 0.5, 10.0);
     gJudgementProfile = static_cast<JudgementProfile>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementProfile", 2, gSettingsFile.c_str())), 0, 3));
+    gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, 2));
     gNoteHeight = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"NoteHeight", 12, gSettingsFile.c_str())), 4, 32);
     gNoteHeight = std::clamp(((gNoteHeight + 1) / 2) * 2, 4, 32);
     for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
@@ -376,11 +381,13 @@ void saveDisplaySettings() {
     const std::wstring judgeOffset = std::to_wstring(gJudgeLineOffset);
     const std::wstring speed = std::to_wstring(static_cast<int>(std::lround(gNoteSpeed * 4)));
     const std::wstring judgementProfile = std::to_wstring(static_cast<int>(gJudgementProfile));
+    const std::wstring grooveGaugeMode = std::to_wstring(static_cast<int>(gGrooveGaugeMode));
     const std::wstring noteHeight = std::to_wstring(gNoteHeight);
     WritePrivateProfileStringW(L"Display", L"FPS", fps.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"JudgeLineOffset", judgeOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"SpeedSteps", speed.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"JudgementProfile", judgementProfile.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"NoteHeight", noteHeight.c_str(), gSettingsFile.c_str());
     const std::wstring transparency = std::to_wstring(gLaneTransparency);
     WritePrivateProfileStringW(L"Display", L"LaneTransparency", transparency.c_str(), gSettingsFile.c_str());
@@ -940,7 +947,7 @@ void finishSelectedChart() {
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
     gResultScore.reset(static_cast<int>(gCharts[static_cast<size_t>(index)].notes.size()));
     gFeedback.reset();
-    gGrooveGauge.reset();
+    gGrooveGauge.configure(gCharts[static_cast<size_t>(index)].notes.size(), gGrooveGaugeMode);
     gKeyBeams.reset();
     gScratchDisc.reset();
     for (auto& indices : gLaneNoteIndices) indices.clear();
@@ -1005,6 +1012,8 @@ void finishSelectedChart() {
 void finishPlayback() {
     gPlaying = false;
     gShowingResult = true;
+    gResultGaugeCleared = gGrooveGauge.clearConditionMet();
+    gResultGaugeFailed = gGrooveGauge.depleted();
     gAudio.stop();
     startUiEffects();
     gVideoBga.reset();
@@ -1489,6 +1498,12 @@ void drawResultScreen(HDC dc) {
     drawShadowedCenteredText(dc, L"BPM: " + bpm + L"    composer: " + artist, detailsRect, gResultDetailsFont ? gResultDetailsFont : gSmallFont, RGB(218, 228, 240), false);
     drawShadowedCenteredText(dc, std::wstring(gResultScore.rank()), rankRect, gResultRankFont ? gResultRankFont : gFont, RGB(255, 214, 20));
     drawShadowedCenteredText(dc, std::to_wstring(gResultScore.value()), scoreRect, gResultScoreFont ? gResultScoreFont : gFont, RGB(245, 248, 252));
+    RECT clearRect{ 0, height / 2 + 98, width, height / 2 + 144 };
+    const wchar_t* gaugeOutcome = gResultGaugeFailed ? L"FAILED" : gResultGaugeCleared ? L"CLEAR" : L"NO CLEAR";
+    const COLORREF gaugeOutcomeColor = gResultGaugeFailed ? RGB(248, 113, 113) :
+        gResultGaugeCleared ? RGB(74, 222, 128) : RGB(251, 191, 36);
+    drawShadowedCenteredText(dc, gaugeOutcome, clearRect,
+        gResultDetailsFont ? gResultDetailsFont : gFont, gaugeOutcomeColor, false);
 }
 
 void drawGameScreen(HDC dc) {
@@ -1867,7 +1882,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         limits->ptMinTrackSize = {780, 400}; return 0;
     }
     case WM_MOUSEWHEEL: {
-        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gBgaDarknessChoice, gScreenModeChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gGrooveGaugeChoice, gBgaDarknessChoice, gScreenModeChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         for (HWND combo : gColorChoices) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         scrollSettings(window, gSettingsScroll - GET_WHEEL_DELTA_WPARAM(wParam) * 100 / WHEEL_DELTA);
         return 0;
@@ -1974,6 +1989,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gJudgeValue = settingsControl(window, L"STATIC", L"", 0, 0, 370, 492, 150, 28);
         updateJudgePositionLabel();
         gJudgePreview = settingsControl(window, L"STATIC", L"", SS_OWNERDRAW, ID_JUDGE_PREVIEW, 540, 478, 190, 110);
+        settingsControl(window, L"STATIC", L"그루브 게이지", 0, 0, 400, 522, 130, 24);
+        gGrooveGaugeChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_GROOVE_GAUGE, 400, 548, 130, 150);
+        for (const wchar_t* label : {L"NORMAL", L"EASY", L"HARD"}) SendMessageW(gGrooveGaugeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        SendMessageW(gGrooveGaugeChoice, CB_SETCURSEL, static_cast<int>(gGrooveGaugeMode), 0);
+        settingsControl(window, L"STATIC", L"NORMAL/EASY: 시작 20%, 종료 80% 이상\r\nHARD: 시작 100%, 게이지 0%에서 실패", 0, 0, 400, 580, 330, 38);
         heading(L"키 배치", 24, 620, 710);
         gBind = settingsControl(window, L"BUTTON", L"키 배치 변경", WS_TABSTOP | BS_PUSHBUTTON, ID_BIND, 24, 660, 160, 40);
         settingsControl(window, L"BUTTON", L"기본 키로 복원", WS_TABSTOP | BS_PUSHBUTTON, ID_RESET_KEYS, 208, 660, 160, 40);
@@ -2142,6 +2162,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
                 if (selection < static_cast<int>(fpsOptions.size())) gTargetFps = fpsOptions[static_cast<size_t>(selection)];
             } else if (id == ID_SPEED) gNoteSpeed = (selection + 2) / 4.0;
             else if (id == ID_JUDGEMENT_PROFILE && selection <= 3) gJudgementProfile = static_cast<JudgementProfile>(selection);
+            else if (id == ID_GROOVE_GAUGE && selection <= 2) gGrooveGaugeMode = static_cast<GrooveGaugeMode>(selection);
             else if (id == ID_NOTE_HEIGHT && selection <= 14) gNoteHeight = 4 + selection * 2;
             else if (id == ID_GEAR_POSITION && selection <= 2) { gGearPosition = selection; gBgaBackplateDirty = true; }
             else if (id == ID_BGA_DARKNESS && selection <= 10) { gBgaBrightness = selection * 10; gBgaDarkness = 100 - gBgaBrightness; gBgaBackplateDirty = true; }
@@ -2182,7 +2203,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     case WM_DESTROY:
         gSettingsWindow = nullptr;
         gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear();
-        gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gBind = gHelp = nullptr;
+        gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gGrooveGaugeChoice = gBind = gHelp = nullptr;
         gJudgePosition = gJudgeValue = gJudgePreview = nullptr;
         gLaneTransparencySlider = gLaneTransparencyValue = nullptr;
         gBgaDarknessChoice = nullptr;

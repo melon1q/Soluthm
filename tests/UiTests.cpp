@@ -157,6 +157,10 @@ int wmain(int argc, wchar_t** argv) {
         HWND settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
         require(GetDlgItem(app.main, 1010) == nullptr && GetDlgItem(app.main, 1009) == nullptr, "old setting buttons remain in song list");
         require(GetDlgItem(settings, 1010) && GetDlgItem(settings, 1009), "setting buttons were not moved");
+        require(SendMessageW(GetDlgItem(settings, 1029), CB_GETCOUNT, 0, 0) == 3 &&
+            SendMessageW(GetDlgItem(settings, 1029), CB_GETCURSEL, 0, 0) == 0, "normal/easy/hard groove gauge choices missing or wrong default");
+        choose(settings, 1029, 2);
+        require(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", -1, config.c_str()) == 2, "hard gauge selection not saved");
         choose(settings, 1012, 1); // 144 FPS
         require(GetPrivateProfileIntW(L"Display", L"FPS", 0, config.c_str()) == 144, "144 FPS selection not saved");
         choose(settings, 1012, 2); // 240 FPS
@@ -245,6 +249,7 @@ int wmain(int argc, wchar_t** argv) {
         require(SendMessageW(GetDlgItem(settings, 1012), CB_GETCURSEL, 0, 0) == 2, "FPS did not survive restart");
         require(SendMessageW(GetDlgItem(settings, 1013), CB_GETCURSEL, 0, 0) == 6, "speed did not survive restart");
         require(SendMessageW(GetDlgItem(settings, 1027), CB_GETCURSEL, 0, 0) == 4, "note height did not survive restart");
+        require(SendMessageW(GetDlgItem(settings, 1029), CB_GETCURSEL, 0, 0) == 2, "gauge mode did not survive restart");
         require(SendMessageW(GetDlgItem(settings, 1024), CB_GETCURSEL, 0, 0) == 1, "gear did not survive restart");
         require(SendMessageW(GetDlgItem(settings, 1025), BM_GETCHECK, 0, 0) == BST_CHECKED, "composition did not survive restart");
         SendMessageW(GetDlgItem(settings, 1062), BM_CLICK, 0, 0);

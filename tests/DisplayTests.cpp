@@ -70,7 +70,7 @@ int wmain(int argc, wchar_t** argv) {
         drawGameScreen(gBackBufferDc); GdiFlush();
         const LaneLayout gameLayout{ (gWindowWidth - 556) / 2, 68, 104 };
         const int originX = gameLayout.left(3) + 20;
-        require(gGrooveGauge.value() == 100.0 &&
+        require(gGrooveGauge.value() == 20.0 &&
             (static_cast<const uint32_t*>(gBackBufferPixels)[(judgementLineY(gWindowHeight) + 126) * gWindowWidth + gameLayout.left(0) + 6] & 0xffffffu) == 0xffffffu,
             "gauge must start full and render white");
         require(gameLayout.width(0) == 104 && gameLayout.width(1) == 68 && gameLayout.width(2) == 60 &&
@@ -229,14 +229,16 @@ int wmain(int argc, wchar_t** argv) {
         gBgaRaster.reset(); gBgaBackplateDirty = true; gBgaActiveImages.fill(L""); gMissBgaUntil = 0;
         std::filesystem::remove(alphaPath); std::filesystem::remove(bluePath);
         gPlaying = true; gShowingResult = false;
-        gGrooveGauge.reset(); gResultScore.reset(40);
+        gGrooveGauge.configure(40, GrooveGaugeMode::Hard); gResultScore.reset(40);
         showTimingJudgement(TimingJudgement::PGreat);
         gPressed.fill(true); gHolds[0].start(0, 100.0);
-        for (int i = 0; i < 19; ++i) showTimingJudgement(TimingJudgement::Poor);
-        require(gPlaying && !gShowingResult && gGrooveGauge.value() == 5.0, "playback ended before gauge reached zero");
+        for (int i = 0; i < 10; ++i) showTimingJudgement(TimingJudgement::Poor);
+        require(gPlaying && !gShowingResult && gGrooveGauge.value() == 10.0, "playback ended before hard gauge reached zero");
+        showTimingJudgement(TimingJudgement::Poor);
+        require(gPlaying && gGrooveGauge.value() == 1.0, "hard gauge must allow the final 1 percent");
         const int scoreBeforeFailure = gResultScore.value();
         showTimingJudgement(TimingJudgement::Poor);
-        require(!gPlaying && gShowingResult && gGrooveGauge.depleted() && scoreBeforeFailure > 0 && gResultScore.value() == scoreBeforeFailure,
+        require(!gPlaying && gShowingResult && gGrooveGauge.depleted() && !gResultGaugeCleared && scoreBeforeFailure > 0 && gResultScore.value() == scoreBeforeFailure,
             "game over must retain earned points and open result");
         require(!gAudio.isRunning() && !gHolds[0].active() && std::none_of(gPressed.begin(), gPressed.end(), [](bool down) { return down; }),
             "game over must stop audio and clear held inputs");
@@ -245,16 +247,16 @@ int wmain(int argc, wchar_t** argv) {
         require(gResultScore.value() == failedScore, "queued judgement changed result score");
 
         bms::Chart missBatch; missBatch.durationSeconds = 10.0;
-        for (int i = 0; i < 21; ++i) missBatch.notes.push_back({0, -1.0, 0.0, L""});
+        for (int i = 0; i < 12; ++i) missBatch.notes.push_back({0, -1.0, 0.0, L""});
         std::wstring prepareError;
         require(gAudio.prepare(missBatch, prepareError), "silent miss-batch audio timeline preparation failed");
         gCharts.push_back(std::move(missBatch)); gActiveChartIndex = static_cast<int>(gCharts.size()) - 1;
-        gHit.assign(21, 0); gMissScanIndex = 0;
-        gPlaying = true; gShowingResult = false; gGrooveGauge.reset(); gResultScore.reset(21);
+        gHit.assign(12, 0); gMissScanIndex = 0;
+        gPlaying = true; gShowingResult = false; gGrooveGauge.configure(12, GrooveGaugeMode::Hard); gResultScore.reset(12);
         updatePlaybackFrame();
-        require(gShowingResult && !gPlaying && gMissScanIndex == 20 && !gHit[20], "miss batch must stop at fatal note and leave later notes untouched");
-        gShowingResult = false; gGrooveGauge.reset();
-        require(gGrooveGauge.value() == 100.0 && !gGrooveGauge.depleted(), "new play must restore full gauge after game over");
+        require(gShowingResult && !gPlaying && gMissScanIndex == 12 && gHit[11], "miss batch must stop at hard gauge failure");
+        gShowingResult = false; gGrooveGauge.configure(2, gGrooveGaugeMode);
+        require(gGrooveGauge.value() == 20.0 && !gGrooveGauge.depleted(), "new normal play must restore its 20 percent start gauge");
         gResultScore.reset(2);
         showTimingJudgement(TimingJudgement::PGreat);
         require(gResultScore.value() == 500'000, "normal note must earn full note weight");
