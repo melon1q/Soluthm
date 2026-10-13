@@ -30,6 +30,8 @@ public:
     void trigger(const std::wstring& sampleId);
     bool triggerEffect(const std::wstring& effectId);
     void setVolumes(int master, int music, int keys, int effects) noexcept;
+    bool setBufferFrames(uint32_t frames) noexcept;
+    uint32_t bufferFrames() const noexcept { return requestedBufferFrames_.load(); }
     double positionSeconds() const;
     double lastRawPositionSeconds() const { return lastRawPositionSeconds_; }
     double durationSeconds() const noexcept { return durationSeconds_; }
@@ -44,7 +46,8 @@ private:
 
     static constexpr uint32_t sampleRate_ = 44100;
     static constexpr uint32_t channels_ = 2;
-    static constexpr uint32_t framesPerBuffer_ = 441;
+    std::atomic<uint32_t> requestedBufferFrames_{256};
+    uint32_t framesPerBuffer_ = 256;
     static constexpr size_t bufferCount_ = 4;
 
     bool decodeFile(const std::filesystem::path& path, AudioData& data, std::wstring& error) const;

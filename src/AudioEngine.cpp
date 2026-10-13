@@ -188,6 +188,8 @@ bool AudioEngine::startEffectsOnly(std::wstring& error) { return startOutput(err
 
 bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly) {
     stop();
+    // Snapshot the setting while stopped; a running mixer must keep its buffer size.
+    framesPerBuffer_ = requestedBufferFrames_.load();
     if ((effectsOnly && effects_.empty()) || (!effectsOnly && samples_.empty() && effects_.empty())) {
         error = L"재생할 음원이 없습니다."; return false;
     }
@@ -267,6 +269,15 @@ void AudioEngine::setVolumes(int master, int music, int keys, int effects) noexc
     musicVolume_.store(std::clamp(music, 0, 100) / 100.0f, std::memory_order_relaxed);
     keyVolume_.store(std::clamp(keys, 0, 100) / 100.0f, std::memory_order_relaxed);
     effectVolume_.store(std::clamp(effects, 0, 100) / 100.0f, std::memory_order_relaxed);
+}
+
+bool AudioEngine::setBufferFrames(uint32_t frames) noexcept {
+    switch (frames) {
+    case 32: case 64: case 128: case 256: case 512: case 1024:
+        requestedBufferFrames_.store(frames);
+        return true;
+    default: return false;
+    }
 }
 
 double AudioEngine::positionSeconds() const {

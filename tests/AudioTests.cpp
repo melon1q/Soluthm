@@ -55,6 +55,20 @@ int main(int argc, char** argv) {
         } else {
             std::cout << "AudioTests: generated WAV decoded with Windows Media Foundation.\n";
         }
+        if (result == 0) {
+            audio.setVolumes(0, 0, 0, 0);
+            for (uint32_t frames : {32u, 64u, 128u, 256u, 512u, 1024u}) {
+                if (!audio.setBufferFrames(frames) || audio.bufferFrames() != frames || !audio.start(error))
+                    throw std::runtime_error("configured audio buffer could not start output");
+                audio.trigger(L"01");
+                Sleep(20);
+                if (!audio.isRunning()) throw std::runtime_error("configured audio buffer stopped unexpectedly");
+                audio.stop();
+            }
+            if (audio.setBufferFrames(441) || audio.bufferFrames() != 1024)
+                throw std::runtime_error("unsupported buffer value altered the setting");
+            std::cout << "AudioTests: all six buffer sizes rendered through waveOut.\n";
+        }
         if (result == 0 && argc > 1) {
             if (std::string(argv[1]) == "--effects" && argc == 4) {
                 AudioEngine effects;

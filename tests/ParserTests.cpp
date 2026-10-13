@@ -67,12 +67,13 @@ int main(int argc, char** argv) {
         writeWave(root / L"click.wav");
         const auto timingPath = root / L"시간표.bme";
         writeChart(timingPath,
-            L"#PLAYER 1\n#TITLE 타임라인 확인\n#ARTIST 테스트\n#DIFFICULTY 1\n#PLAYLEVEL 3\n#BPM 120\n#BPM01 60\n#STOP01 48\n#WAV01 click.wav\n#LNOBJ ZZ\n#LNTYPE 1\n"
+            L"#PLAYER 1\n#TITLE 타임라인 확인\n#ARTIST 테스트\n#GENRE 테스트 장르\n#DIFFICULTY 1\n#PLAYLEVEL 3\n#BPM 120\n#BPM01 60\n#STOP01 48\n#WAV01 click.wav\n#LNOBJ ZZ\n#LNTYPE 1\n"
             L"#00001:0100\n#00011:01ZZ\n#00016:0001\n#00018:0001\n#00019:0001\n#00102:0.5\n#00108:01\n#00109:01\n#00111:0101\n#00211:0100\n#00251:01010000\n");
         auto result = bms::BmsParser().parse(timingPath);
         require(result.chart.mode == bms::ChartMode::SevenKey, "BME 7+1 모드 판별 실패");
         require(result.chart.playable, "정상 7+1 채보가 실행 가능 상태가 아님");
         require(result.chart.title == L"타임라인 확인", "UTF-8 메타데이터 읽기 실패");
+        require(result.chart.genre == L"테스트 장르", "#GENRE must be preserved exactly");
         require(result.chart.playLevel == L"3", "#DIFFICULTY chart category must not override #PLAYLEVEL");
         require(result.chart.bgm.size() == 1 && std::abs(result.chart.bgm.front().timeSeconds) < 0.001, "BGM 이벤트 시간 실패");
         require(findNote(result.chart, 1, 0, true) && std::abs(findNote(result.chart, 1, 0, true)->lengthSeconds - 1.0) < 0.001, "LNOBJ 롱노트 변환 실패");

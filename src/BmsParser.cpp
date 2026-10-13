@@ -365,7 +365,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         else if (key.size() == 5 && key.rfind(L"bpm", 0) == 0) { double n{}; if (parseDouble(value, n) && n > 0) bpmDefinitions[key.substr(3)] = n; }
         else if (key.size() == 6 && key.rfind(L"stop", 0) == 0) { double n{}; if (parseDouble(value, n) && n >= 0) stopDefinitions[key.substr(4)] = n; }
         else if (key == L"player") parseInt(value, player);
-        else if (key == L"title" || key == L"subtitle" || key == L"artist" || key == L"playlevel" || key == L"difficulty" || key == L"bpm" ||
+        else if (key == L"title" || key == L"subtitle" || key == L"artist" || key == L"genre" || key == L"playlevel" || key == L"difficulty" || key == L"bpm" ||
             key == L"stagefile" || key == L"backbmp") headers[key] = value;
         else if (key == L"lnobj") { lnObj = value; std::transform(lnObj.begin(), lnObj.end(), lnObj.begin(), ::towupper); hasLnObj = true; }
         else if (key == L"lntype") { parseInt(value, lnType); unsupportedLn = lnType != 1; }
@@ -377,6 +377,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     chart.title = headers.contains(L"title") ? headers[L"title"] : path.stem().wstring();
     chart.subtitle = headers[L"subtitle"];
     chart.artist = headers[L"artist"];
+    chart.genre = headers[L"genre"];
     // #DIFFICULTY is a chart category (Beginner/Normal/Hyper/etc.), not its
     // numeric play level. Preserve #PLAYLEVEL verbatim and never infer it.
     chart.playLevel = headers.contains(L"playlevel") ? headers[L"playlevel"] : L"";

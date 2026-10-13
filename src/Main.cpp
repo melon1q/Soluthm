@@ -81,6 +81,7 @@ constexpr int ID_JUDGEMENT_PROFILE = 1026;
 constexpr int ID_NOTE_HEIGHT = 1027;
 constexpr int ID_HIDDEN_SONGS = 1028;
 constexpr int ID_GROOVE_GAUGE = 1029;
+constexpr int ID_SOUND_BUFFER = 1034;
 constexpr int ID_CATEGORY_BASE = 1060;
 constexpr int ID_VOLUME_BASE = 1030;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
@@ -112,6 +113,9 @@ HWND gOpen{}, gPlay{}, gRescan{}, gHelp{}, gBind{};
 HWND gResultNext{};
 HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{}, gGrooveGaugeChoice{};
+HWND gSoundBufferChoice{};
+constexpr std::array<int, 6> SOUND_BUFFER_OPTIONS{32, 64, 128, 256, 512, 1024};
+int gSoundBufferFrames = 256;
 HWND gJudgePosition{}, gJudgeValue{}, gJudgePreview{};
 HWND gLaneTransparencySlider{}, gLaneTransparencyValue{};
 HWND gBgaDarknessChoice{};
@@ -164,6 +168,7 @@ bool gResultGaugeFailed{};
 std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{};
+HFONT gBrowseTitleFont{}, gBrowseLevelFont{};
 HFONT gComboFont{}, gJudgementFont{};
 HFONT gResultRankFont{}, gResultScoreFont{};
 HFONT gResultTitleFont{}, gResultDetailsFont{}, gResultNextFont{};
@@ -361,6 +366,9 @@ void loadDisplaySettings() {
     gNoteSpeed = std::clamp(static_cast<double>(speed) / 4.0, 0.5, 10.0);
     gJudgementProfile = static_cast<JudgementProfile>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementProfile", 2, gSettingsFile.c_str())), 0, 3));
     gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, 2));
+    const int bufferFrames = static_cast<int>(GetPrivateProfileIntW(L"Sound", L"BufferFrames", 256, gSettingsFile.c_str()));
+    gSoundBufferFrames = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), bufferFrames) != SOUND_BUFFER_OPTIONS.end() ? bufferFrames : 256;
+    gAudio.setBufferFrames(static_cast<uint32_t>(gSoundBufferFrames));
     gNoteHeight = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"NoteHeight", 12, gSettingsFile.c_str())), 4, 32);
     gNoteHeight = std::clamp(((gNoteHeight + 1) / 2) * 2, 4, 32);
     for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
@@ -372,6 +380,7 @@ void loadDisplaySettings() {
 
 void saveDisplaySettings() {
     if (gSettingsFile.empty()) return;
+    WritePrivateProfileStringW(L"Sound", L"BufferFrames", std::to_wstring(gSoundBufferFrames).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"DirectComposition", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
@@ -553,16 +562,6 @@ void initializeSettingsPath() {
     if (!ec) gSettingsFile = folder / L"keybindings.ini";
 }
 
-std::wstring selectedInfo(const bms::Chart& chart) {
-    std::wstring text = chart.artist.empty() ? L"아티스트 미상" : chart.artist;
-    if (!chart.playLevel.empty()) text += L"  ·  레벨 " + chart.playLevel;
-    text += L"  ·  BPM " + number(chart.initialBpm, 1);
-    if (!chart.silentSampleIds.empty()) text += L"\r\n정의가 생략된 샘플 ID " + std::to_wstring(chart.silentSampleIds.size()) + L"개는 무음 노트로 처리합니다.";
-    if (!chart.playable) text += L"\r\n실행 차단: " + chart.blockReason;
-    else text += L"\r\nEnter: 플레이 · Space: 설정";
-    return text;
-}
-
 int selectedGroupIndex() {
     if (!gList) return -1;
     const int row = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
@@ -595,13 +594,15 @@ void updateSelection() {
             L"실행 가능한 채보가 없습니다. 숨겨진 파일 보기에서 차단 이유를 확인하세요." :
             L"곡을 선택한 뒤 ← / → 키로 같은 곡의 난이도를 고르고 Enter로 플레이하세요.");
         EnableWindow(gPlay, FALSE);
+        InvalidateRect(gWindow, nullptr, FALSE);
         return;
     }
     const auto& chart = gCharts[static_cast<size_t>(index)];
-    std::wstring info = chart.title;
-    if (!chart.subtitle.empty()) info += L"\r\n" + chart.subtitle;
-    info += L"\r\n\r\n" + selectedInfo(chart);
     const int groupIndex = selectedGroupIndex();
+    const bool multipleVariants = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) &&
+        gSongGroups[static_cast<size_t>(groupIndex)].chartIndices.size() > 1;
+    std::wstring info = multipleVariants ? L"" : chart.subtitle;
+    if (!chart.playable) info += (info.empty() ? L"" : L"\r\n") + chart.blockReason;
     if (groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size())) {
         const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
         if (group.chartIndices.size() > 1) {
@@ -611,12 +612,14 @@ void updateSelection() {
                 variant = prefix && chart.title.size() > group.title.size() ?
                     bms::trimSongTitle(chart.title.substr(group.title.size())) : chart.path.stem().wstring();
             }
-            info += L"\r\n채보 " + variant + L"  ·  " + std::to_wstring(group.selectedVariant + 1) + L" / " +
+            if (!info.empty()) info += L"\r\n";
+            info += L"채보 " + variant + L"  ·  " + std::to_wstring(group.selectedVariant + 1) + L" / " +
                 std::to_wstring(group.chartIndices.size()) + L"\r\n← / → 난이도 변경";
         }
     }
     setText(gInfo, info);
     EnableWindow(gPlay, chart.playable && !gLoading);
+    InvalidateRect(gWindow, nullptr, FALSE);
 }
 
 void setSongRowText(size_t index, int rowIndex) {
@@ -1323,6 +1326,50 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     BitBlt(dc, client.left, client.top, width, height, gBgaBackplateDc, 0, 0, SRCCOPY);
 }
 
+struct BrowsePanelLayout {
+    int width{}, titleHeight{}, composerY{}, bpmY{}, levelY{}, startY{}, startHeight{}, infoY{}, slotSize{};
+    explicit BrowsePanelLayout(int windowWidth, int windowHeight) {
+        width = std::max(1, windowWidth - 24 - windowWidth / 3 - 44);
+        const double scale = std::clamp((windowHeight - 400) / 400.0, 0.5, 1.0);
+        titleHeight = static_cast<int>(80 * scale);
+        composerY = 140 + titleHeight + 12;
+        bpmY = composerY + static_cast<int>(28 * scale);
+        levelY = bpmY + static_cast<int>(32 * scale);
+        startY = levelY + static_cast<int>(44 * scale);
+        startHeight = std::max(32, static_cast<int>(48 * scale));
+        infoY = startY + startHeight + 12;
+        slotSize = std::max(32, std::min({100, (width - 48) / 5, windowHeight / 8}));
+    }
+    RECT slot(int index, int windowHeight) const {
+        const int left = 24 + index * (slotSize + 12);
+        return {left, windowHeight - 150, left + slotSize, windowHeight - 150 + slotSize};
+    }
+};
+
+bool adjustBrowseShortcut(int x, int y, bool increase) {
+    if (gPlaying || gShowingResult || gLoading || gSettingsWindow) return false;
+    const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
+    const POINT point{x, y};
+    for (int slot = 0; slot < 3; ++slot) {
+        const RECT bounds = panel.slot(slot, gWindowHeight);
+        if (!PtInRect(&bounds, point)) continue;
+        const int step = increase ? 1 : -1;
+        if (slot == 0) gNoteSpeed = std::clamp(gNoteSpeed + step * 0.25, 0.5, 10.0);
+        else if (slot == 1) gJudgementProfile = static_cast<JudgementProfile>(std::clamp(static_cast<int>(gJudgementProfile) + step, 0, 3));
+        else {
+            constexpr std::array<GrooveGaugeMode, 3> modes{GrooveGaugeMode::Easy, GrooveGaugeMode::Normal, GrooveGaugeMode::Hard};
+            const int current = static_cast<int>(std::find(modes.begin(), modes.end(), gGrooveGaugeMode) - modes.begin());
+            gGrooveGaugeMode = modes[static_cast<size_t>(std::clamp(current + step, 0, 2))];
+        }
+        saveDisplaySettings();
+        gAudio.triggerEffect(L"click");
+        SetFocus(gWindow);
+        InvalidateRect(gWindow, nullptr, FALSE);
+        return true;
+    }
+    return false;
+}
+
 void drawBrowseScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
     fillRect(dc, client, RGB(16, 20, 28));
@@ -1330,6 +1377,50 @@ void drawBrowseScreen(HDC dc) {
     drawText(dc, L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   Enter 플레이", 26, 46, RGB(126, 145, 169), gSmallFont);
     const int rightPanel = gWindowWidth - 24 - gWindowWidth / 3;
     drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
+    const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
+    const int index = selectedIndex();
+    const int saved = SaveDC(dc);
+    IntersectClipRect(dc, 24, 104, 24 + panel.width, panel.infoY);
+    if (index >= 0 && index < static_cast<int>(gCharts.size())) {
+        const auto& chart = gCharts[static_cast<size_t>(index)];
+        const int groupIndex = selectedGroupIndex();
+        const auto& title = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
+            gSongGroups[static_cast<size_t>(groupIndex)].title : chart.title;
+        drawText(dc, chart.genre.empty() ? L"장르 미표기" : chart.genre, 24, 112, RGB(168, 179, 193), gSmallFont);
+        RECT titleRect{24, 140, 24 + panel.width, 140 + panel.titleHeight};
+        const auto oldFont = SelectObject(dc, gBrowseTitleFont ? gBrowseTitleFont : gFont);
+        SetTextColor(dc, RGB(245, 248, 252)); SetBkMode(dc, TRANSPARENT);
+        DrawTextW(dc, title.c_str(), -1, &titleRect, DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(dc, oldFont);
+        drawText(dc, chart.artist.empty() ? L"작곡가 미표기" : chart.artist, 24, panel.composerY, RGB(210, 220, 232), gSmallFont);
+        drawText(dc, L"BPM  " + number(chart.initialBpm, 1), 24, panel.bpmY, RGB(210, 220, 232), gSmallFont);
+        drawText(dc, L"[" + (chart.playLevel.empty() ? std::wstring(L"--") : chart.playLevel) + L"]", 24, panel.levelY, RGB(245, 248, 252), gBrowseLevelFont ? gBrowseLevelFont : gFont);
+    } else drawText(dc, L"곡을 선택하세요", 24, 140, RGB(245, 248, 252), gBrowseTitleFont ? gBrowseTitleFont : gFont);
+    if (saved) RestoreDC(dc, saved);
+    drawText(dc, L"왼쪽 클릭: 증가  ·  오른쪽 클릭: 감소", 24, gWindowHeight - 176, RGB(168, 179, 193), gSmallFont);
+    constexpr std::array<const wchar_t*, 4> judgementNames{L"BASIC", L"EASY", L"NORMAL", L"HARD"};
+    constexpr std::array<const wchar_t*, 3> gaugeNames{L"NORMAL", L"EASY", L"HARD"};
+    const std::array<std::wstring, 3> values{number(gNoteSpeed, 2) + L"x", judgementNames[static_cast<size_t>(gJudgementProfile)], gaugeNames[static_cast<size_t>(gGrooveGaugeMode)]};
+    constexpr std::array<const wchar_t*, 3> labels{L"SPEED", L"JUDGE", L"GAUGE"};
+    for (int slot = 0; slot < 5; ++slot) {
+        const RECT bounds = panel.slot(slot, gWindowHeight);
+        if (gHudSlotImage.loaded() && dc == gBackBufferDc && gBackBufferPixels) {
+            GdiFlush();
+            gHudSlotImage.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
+                bounds.left + panel.slotSize / 2, bounds.top + panel.slotSize / 2, 0, panel.slotSize);
+        } else if (gHudSlotImage.loaded() && gGdiPlusToken) {
+            Gdiplus::Bitmap image(gHudSlotImage.width(), gHudSlotImage.height(), gHudSlotImage.width() * 4,
+                PixelFormat32bppARGB, reinterpret_cast<BYTE*>(const_cast<uint32_t*>(gHudSlotImage.pixels())));
+            Gdiplus::Graphics graphics(dc);
+            graphics.DrawImage(&image, Gdiplus::Rect(bounds.left, bounds.top, panel.slotSize, panel.slotSize));
+        } else fillRect(dc, bounds, RGB(155, 155, 155));
+        if (slot < 3) {
+            RECT label{bounds.left, bounds.top + panel.slotSize / 5, bounds.right, bounds.top + panel.slotSize / 2};
+            RECT value{bounds.left, bounds.top + panel.slotSize / 2, bounds.right, bounds.bottom - 6};
+            drawTextBody(dc, labels[static_cast<size_t>(slot)], label, gSmallFont, RGB(35, 35, 35));
+            drawTextBody(dc, values[static_cast<size_t>(slot)], value, gHudBoldFont, RGB(10, 10, 10));
+        }
+    }
 }
 
 unsigned playbackTitleOpacity(std::chrono::steady_clock::time_point now) {
@@ -1697,14 +1788,15 @@ void layoutControls() {
     const int listWidth = gWindowWidth / 3;
     const int rightX = gWindowWidth - margin - listWidth;
     const int leftWidth = rightX - margin - 20;
+    const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
     MoveWindow(gFolder, margin, 76, leftWidth, 22, TRUE);
     MoveWindow(gList, rightX, top, listWidth, gWindowHeight - top - 116, TRUE);
-    MoveWindow(gInfo, margin, top, leftWidth, 240, TRUE);
-    MoveWindow(gPlay, margin, top + 256, leftWidth, 44, TRUE);
+    MoveWindow(gInfo, margin, panel.infoY, leftWidth, std::clamp(gWindowHeight - 280 - panel.infoY - 12, 1, 48), TRUE);
+    MoveWindow(gPlay, margin, panel.startY, leftWidth, panel.startHeight, TRUE);
     const int half = (leftWidth - 10) / 2;
-    MoveWindow(gOpen, margin, gWindowHeight - 148, leftWidth, 38, TRUE);
-    MoveWindow(gRescan, margin, gWindowHeight - 98, half, 38, TRUE);
-    MoveWindow(gSettingsButton, margin + half + 10, gWindowHeight - 98, half, 38, TRUE);
+    MoveWindow(gOpen, margin, gWindowHeight - 280, leftWidth, 38, TRUE);
+    MoveWindow(gRescan, margin, gWindowHeight - 230, half, 38, TRUE);
+    MoveWindow(gSettingsButton, margin + half + 10, gWindowHeight - 230, half, 38, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
     if (gResultNext) MoveWindow(gResultNext, std::max(12, gWindowWidth - 196), std::max(12, gWindowHeight - 82), 164, 52, TRUE);
     MoveWindow(gStatus, margin, gWindowHeight - 40, totalWidth, 24, TRUE);
@@ -1882,7 +1974,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         limits->ptMinTrackSize = {780, 400}; return 0;
     }
     case WM_MOUSEWHEEL: {
-        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gGrooveGaugeChoice, gBgaDarknessChoice, gScreenModeChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gGrooveGaugeChoice, gSoundBufferChoice, gBgaDarknessChoice, gScreenModeChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         for (HWND combo : gColorChoices) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         scrollSettings(window, gSettingsScroll - GET_WHEEL_DELTA_WPARAM(wParam) * 100 / WHEEL_DELTA);
         return 0;
@@ -2031,6 +2123,15 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             const std::wstring value = std::to_wstring(gVolumes[i]) + L"%";
             gVolumeValues[i] = settingsControl(window, L"STATIC", value.c_str(), 0, 0, 650, y + 30, 70, 24);
         }
+        settingsControl(window, L"STATIC", L"사운드 버퍼 (샘플 프레임)", 0, 0, 24, 420, 330, 24);
+        gSoundBufferChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_SOUND_BUFFER, 24, 446, 250, 210);
+        for (int frames : SOUND_BUFFER_OPTIONS) {
+            const std::wstring label = std::to_wstring(frames);
+            SendMessageW(gSoundBufferChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+        }
+        const auto bufferOption = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), gSoundBufferFrames);
+        SendMessageW(gSoundBufferChoice, CB_SETCURSEL, bufferOption - SOUND_BUFFER_OPTIONS.begin(), 0);
+        settingsControl(window, L"STATIC", L"작은 버퍼는 소리 지연을 줄이고, 큰 버퍼는 재생 안정성을 높입니다.", 0, 0, 24, 484, 706, 36);
         gCreatingSettingsCategory = 3;
         heading(L"기타", 24, 96, 710);
         settingsControl(window, L"STATIC", L"현재 표시할 기타 설정이 없습니다.", 0, 0, 24, 142, 706, 32);
@@ -2163,6 +2264,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             } else if (id == ID_SPEED) gNoteSpeed = (selection + 2) / 4.0;
             else if (id == ID_JUDGEMENT_PROFILE && selection <= 3) gJudgementProfile = static_cast<JudgementProfile>(selection);
             else if (id == ID_GROOVE_GAUGE && selection <= 2) gGrooveGaugeMode = static_cast<GrooveGaugeMode>(selection);
+            else if (id == ID_SOUND_BUFFER && selection < static_cast<int>(SOUND_BUFFER_OPTIONS.size())) {
+                gSoundBufferFrames = SOUND_BUFFER_OPTIONS[static_cast<size_t>(selection)];
+                gAudio.setBufferFrames(static_cast<uint32_t>(gSoundBufferFrames));
+                startUiEffects();
+            }
             else if (id == ID_NOTE_HEIGHT && selection <= 14) gNoteHeight = 4 + selection * 2;
             else if (id == ID_GEAR_POSITION && selection <= 2) { gGearPosition = selection; gBgaBackplateDirty = true; }
             else if (id == ID_BGA_DARKNESS && selection <= 10) { gBgaBrightness = selection * 10; gBgaDarkness = 100 - gBgaBrightness; gBgaBackplateDirty = true; }
@@ -2204,6 +2310,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSettingsWindow = nullptr;
         gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear();
         gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gGrooveGaugeChoice = gBind = gHelp = nullptr;
+        gSoundBufferChoice = nullptr;
         gJudgePosition = gJudgeValue = gJudgePreview = nullptr;
         gLaneTransparencySlider = gLaneTransparencyValue = nullptr;
         gBgaDarknessChoice = nullptr;
@@ -2293,6 +2400,9 @@ LRESULT handleCustomDraw(LPARAM lParam) {
 
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
+        if (adjustBrowseShortcut(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)), message == WM_LBUTTONDOWN)) return 0;
+        break;
     case WM_CREATE: {
         gWindow = window;
         loadKeyBindings();
@@ -2301,6 +2411,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gFont = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gSmallFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gListFont = CreateFontW(-20, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gBrowseTitleFont = CreateFontW(-40, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gBrowseLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gHudBoldFont = CreateFontW(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gComboFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -2326,7 +2438,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gInfo = CreateWindowW(L"STATIC", L"곡을 선택하면 상세 정보가 표시됩니다.", WS_CHILD | WS_VISIBLE | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_INFO)), nullptr, nullptr);
         gStatus = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 기존 곡 라이브러리를 불러오세요.", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), nullptr, nullptr);
         gOpen = CreateWindowW(L"BUTTON", L"곡 폴더 열기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_OPEN)), nullptr, nullptr);
-        gPlay = CreateWindowW(L"BUTTON", L"선택 곡 플레이", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PLAY)), nullptr, nullptr);
+        gPlay = CreateWindowW(L"BUTTON", L"START  (Enter)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PLAY)), nullptr, nullptr);
         gRescan = CreateWindowW(L"BUTTON", L"다시 검색", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESCAN)), nullptr, nullptr);
         gSettingsButton = CreateWindowW(L"BUTTON", L"설정 (Space)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SETTINGS)), nullptr, nullptr);
         gHiddenSongs = CreateWindowW(L"BUTTON", L"숨겨진 파일 보기 (0)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_HIDDEN_SONGS)), nullptr, nullptr);
@@ -2566,6 +2678,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gFont) DeleteObject(gFont);
         if (gSmallFont) DeleteObject(gSmallFont);
         if (gListFont) DeleteObject(gListFont);
+        if (gBrowseTitleFont) DeleteObject(gBrowseTitleFont);
+        if (gBrowseLevelFont) DeleteObject(gBrowseLevelFont);
         if (gSongRowImages) ImageList_Destroy(gSongRowImages);
         if (gHudBoldFont) DeleteObject(gHudBoldFont);
         if (gComboFont) DeleteObject(gComboFont);

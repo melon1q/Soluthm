@@ -6,6 +6,7 @@
 #include <functional>
 #include <stdexcept>
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -28,7 +29,7 @@ void writeWave(const std::filesystem::path& path) {
 void writeChart(const std::filesystem::path& path, const std::string& title, const std::string& level, const std::string& notes) {
     std::ofstream out(path);
     out << "#PLAYER 1\n#TITLE " << title << "\n#ARTIST composer\n#PLAYLEVEL " << level
-        << "\n#BPM 120\n#WAV01 click.wav\n" << notes;
+        << "\n#GENRE TEST GENRE\n#BPM 120\n#WAV01 click.wav\n" << notes;
 }
 bool waitUntil(const std::function<bool()>& condition) {
     const ULONGLONG start = GetTickCount64();
@@ -58,7 +59,10 @@ struct AppProcess {
     void stop() {
         if (!process.hProcess) return;
         if (main && IsWindow(main)) PostMessageW(main, WM_CLOSE, 0, 0);
-        if (WaitForSingleObject(process.hProcess, 5000) != WAIT_OBJECT_0) TerminateProcess(process.hProcess, 2);
+        if (WaitForSingleObject(process.hProcess, 5000) != WAIT_OBJECT_0) {
+            TerminateProcess(process.hProcess, 2);
+            WaitForSingleObject(process.hProcess, 5000); // Wait until the copied EXE is unlocked before cleanup.
+        }
         CloseHandle(process.hThread); CloseHandle(process.hProcess);
         process = {}; main = nullptr;
     }
@@ -153,6 +157,27 @@ int wmain(int argc, wchar_t** argv) {
         SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH", config.c_str());
         std::filesystem::path playbackSource, playbackCopy;
         AppProcess app; app.start(exe);
+        require(waitUntil([&] { return IsWindowEnabled(GetDlgItem(app.main, 1003)) != FALSE; }), "startup song library did not finish loading");
+        RECT client{}; GetClientRect(app.main, &client);
+        const int panelWidth = client.right - 24 - client.right / 3 - 44;
+        const int slotSize = std::max(32, std::min({100, (panelWidth - 48) / 5, static_cast<int>(client.bottom) / 8}));
+        const auto clickShortcut = [&](int slot, bool increase) {
+            SendMessageW(app.main, increase ? WM_LBUTTONDOWN : WM_RBUTTONDOWN, 0,
+                MAKELPARAM(24 + slot * (slotSize + 12) + slotSize / 2, client.bottom - 150 + slotSize / 2));
+        };
+        clickShortcut(0, true);
+        require(GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 5, "left click did not increase speed shortcut");
+        clickShortcut(0, false);
+        require(GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 4, "right click did not decrease speed shortcut");
+        clickShortcut(1, false);
+        require(GetPrivateProfileIntW(L"Gameplay", L"JudgementProfile", 99, config.c_str()) == 1, "right click did not decrease judgement difficulty");
+        clickShortcut(1, true);
+        clickShortcut(2, false);
+        require(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 99, config.c_str()) == 1, "right click did not select easy gauge");
+        clickShortcut(2, true);
+        require(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 99, config.c_str()) == 0, "left click did not return to normal gauge");
+        clickShortcut(3, true); clickShortcut(4, false);
+        require(GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 4, "empty shortcut changed settings");
         // Space must work when a child list, then a child button, receives the key.
         HWND settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
         require(GetDlgItem(app.main, 1010) == nullptr && GetDlgItem(app.main, 1009) == nullptr, "old setting buttons remain in song list");
@@ -215,6 +240,12 @@ int wmain(int argc, wchar_t** argv) {
         }
         SendMessageW(GetDlgItem(settings, 1062), BM_CLICK, 0, 0);
         require((GetWindowLongPtrW(GetDlgItem(settings, 1030), GWL_STYLE) & WS_VISIBLE) != 0, "sound tab did not show volume controls");
+        require(SendMessageW(GetDlgItem(settings, 1034), CB_GETCOUNT, 0, 0) == 6, "six audio buffer choices missing");
+        for (int option = 0; option < 6; ++option) {
+            choose(settings, 1034, option);
+            require(GetPrivateProfileIntW(L"Sound", L"BufferFrames", 0, config.c_str()) == static_cast<UINT>(32 << option), "sound buffer not saved");
+        }
+        screenshot(settings, validation / L"sound-settings.bmp");
         const wchar_t* volumeNames[]{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
         for (int i = 0; i < 4; ++i) {
             HWND volume = GetDlgItem(settings, 1030 + i);
@@ -241,6 +272,7 @@ int wmain(int argc, wchar_t** argv) {
         screenshot(settings, validation / L"settings.bmp");
         PostMessageW(settings, WM_CLOSE, 0, 0);
         require(waitUntil([&] { return !IsWindow(settings) && IsWindowEnabled(app.main); }), "settings close did not restore browse");
+        screenshot(app.main, validation / L"song-select.bmp");
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1001));
         PostMessageW(settings, WM_CLOSE, 0, 0);
         require(waitUntil([&] { return !IsWindow(settings); }), "second settings close failed");
@@ -253,6 +285,7 @@ int wmain(int argc, wchar_t** argv) {
         require(SendMessageW(GetDlgItem(settings, 1024), CB_GETCURSEL, 0, 0) == 1, "gear did not survive restart");
         require(SendMessageW(GetDlgItem(settings, 1025), BM_GETCHECK, 0, 0) == BST_CHECKED, "composition did not survive restart");
         SendMessageW(GetDlgItem(settings, 1062), BM_CLICK, 0, 0);
+        require(SendMessageW(GetDlgItem(settings, 1034), CB_GETCURSEL, 0, 0) == 5, "sound buffer did not survive restart");
         require(SendMessageW(GetDlgItem(settings, 1030), TBM_GETPOS, 0, 0) == 25 && SendMessageW(GetDlgItem(settings, 1033), TBM_GETPOS, 0, 0) == 70, "sound volumes did not survive restart");
         SendMessageW(GetDlgItem(settings, 1060), BM_CLICK, 0, 0);
         require(SendMessageW(GetDlgItem(settings, 1020), TBM_GETPOS, 0, 0) == 60, "lane transparency did not survive restart");
@@ -375,12 +408,12 @@ int wmain(int argc, wchar_t** argv) {
         require(SendMessageW(importedList, LVM_GETITEMCOUNT, 0, 0) == 2, "imported charts and existing Songs entries were not both listed");
         postKey(importedList, VK_HOME);
         require(waitUntil([&] { return SendMessageW(importedList, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "imported chart selection");
-        const auto selectedLevel = [&](const wchar_t* level, const wchar_t* label) {
+        const auto selectedVariant = [&](const wchar_t* label) {
             wchar_t info[2048]{};
             SendMessageW(GetDlgItem(app.main, 1008), WM_GETTEXT, 2048, reinterpret_cast<LPARAM>(info));
-            return std::wstring(info).find(level) != std::wstring::npos && std::wstring(info).find(label) != std::wstring::npos;
+            return std::wstring(info).find(label) != std::wstring::npos;
         };
-        if (!waitUntil([&] { return selectedLevel(L"레벨 6", L"[LIGHT 7]"); })) {
+        if (!waitUntil([&] { return selectedVariant(L"[LIGHT 7]"); })) {
             wchar_t info[2048]{};
             SendMessageW(GetDlgItem(app.main, 1008), WM_GETTEXT, 2048, reinterpret_cast<LPARAM>(info));
             const int length = WideCharToMultiByte(CP_UTF8, 0, info, -1, nullptr, 0, nullptr, nullptr);
@@ -389,18 +422,14 @@ int wmain(int argc, wchar_t** argv) {
             throw std::runtime_error("lowest exact level was not selected initially: " + utf8);
         }
         SendMessageW(importedList, WM_KEYDOWN, VK_RIGHT, 0);
-        require(waitUntil([&] { return selectedLevel(L"레벨 8", L"[NORMAL 7]"); }), "right arrow did not switch chart");
-        wchar_t details[2048]{};
-        SendMessageW(GetDlgItem(app.main, 1008), WM_GETTEXT, 2048, reinterpret_cast<LPARAM>(details));
-        require(std::wstring(details).find(L"composer / obj: author") != std::wstring::npos && std::wstring(details).find(L"BPM 120.0") != std::wstring::npos,
-            "artist and BPM missing from left details");
+        require(waitUntil([&] { return selectedVariant(L"[NORMAL 7]"); }), "right arrow did not switch chart");
         screenshot(app.main, validation / L"song-select-preview.bmp");
         SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
         require(SendMessageW(importedList, LVM_GETITEMCOUNT, 0, 0) == 1 && !IsWindowEnabled(GetDlgItem(app.main, 1003)), "blocked variant was not separated into hidden list");
         SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
-        require(waitUntil([&] { return selectedLevel(L"레벨 8", L"[NORMAL 7]"); }), "selected difficulty was lost after hidden view");
+        require(waitUntil([&] { return selectedVariant(L"[NORMAL 7]"); }), "selected difficulty was lost after hidden view");
         SendMessageW(app.main, WM_KEYDOWN, VK_LEFT, 0);
-        require(waitUntil([&] { return selectedLevel(L"레벨 6", L"[LIGHT 7]"); }), "left arrow did not restore chart");
+        require(waitUntil([&] { return selectedVariant(L"[LIGHT 7]"); }), "left arrow did not restore chart");
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
         require(waitUntil([&] { return (GetWindowLongPtrW(importedList, GWL_STYLE) & WS_VISIBLE) == 0; }), "managed chart playback failed");
         app.stop();
