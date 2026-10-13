@@ -9,6 +9,9 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
+#include <mmdeviceapi.h>
+#include <avrt.h>
+#pragma comment(lib, "avrt.lib")
 
 #define STB_VORBIS_IMPLEMENTATION
 #define STB_VORBIS_NO_PUSHDATA_API
@@ -135,7 +138,24 @@ bool AudioEngine::decodeFile(const std::filesystem::path& path, AudioData& data,
     return true;
 }
 
+void AudioEngine::configureDecodeRate() {
+    if (decodeRateReady_) return;
+    decodeRateReady_ = true;
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    ComPtr<IMMDevice> device;
+    ComPtr<IAudioClient> client;
+    WAVEFORMATEX* format{};
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator))) &&
+        SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)) &&
+        SUCCEEDED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.GetAddressOf()))) &&
+        SUCCEEDED(client->GetMixFormat(&format))) {
+        if (format->nSamplesPerSec >= 8000 && format->nSamplesPerSec <= 192000) sampleRate_ = format->nSamplesPerSec;
+        CoTaskMemFree(format);
+    }
+}
+
 bool AudioEngine::loadEffect(const std::wstring& effectId, const std::filesystem::path& path, std::wstring& error) {
+    configureDecodeRate();
     auto audio = std::make_shared<AudioData>();
     if (!decodeFile(path, *audio, error)) return false;
     effects_[effectId] = std::move(audio);
@@ -143,6 +163,7 @@ bool AudioEngine::loadEffect(const std::wstring& effectId, const std::filesystem
 }
 
 bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled) {
+    configureDecodeRate();
     prepareCancelled_ = cancelled;
     stop();
     samples_.clear();
@@ -188,12 +209,17 @@ bool AudioEngine::startEffectsOnly(std::wstring& error) { return startOutput(err
 
 bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly) {
     stop();
-    // Snapshot the setting while stopped; a running mixer must keep its buffer size.
     framesPerBuffer_ = requestedBufferFrames_.load();
     if ((effectsOnly && effects_.empty()) || (!effectsOnly && samples_.empty() && effects_.empty())) {
         error = L"재생할 음원이 없습니다."; return false;
     }
     effectsOnly_ = effectsOnly;
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    ComPtr<IMMDevice> device;
+    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
+    if (SUCCEEDED(hr)) hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+    if (SUCCEEDED(hr)) hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&audioClient_));
+    if (FAILED(hr)) { error = L"WASAPI 오디오 출력 장치를 열지 못했습니다."; stop(); return false; }
     WAVEFORMATEX format{};
     format.wFormatTag = WAVE_FORMAT_PCM;
     format.nChannels = static_cast<WORD>(channels_);
@@ -201,51 +227,63 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly) {
     format.wBitsPerSample = 16;
     format.nBlockAlign = static_cast<WORD>(channels_ * sizeof(int16_t));
     format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
+    WAVEFORMATEX* deviceFormat{};
+    audioClient_->GetMixFormat(&deviceFormat);
+    const bool floatFormat = deviceFormat && deviceFormat->wBitsPerSample == 32 &&
+        (deviceFormat->wFormatTag == WAVE_FORMAT_IEEE_FLOAT ||
+        (deviceFormat->wFormatTag == WAVE_FORMAT_EXTENSIBLE && deviceFormat->cbSize >= 22 &&
+        IsEqualGUID(reinterpret_cast<WAVEFORMATEXTENSIBLE*>(deviceFormat)->SubFormat, MFAudioFormat_Float)));
+    outputFloat_ = floatFormat && deviceFormat->nSamplesPerSec == sampleRate_ && deviceFormat->nChannels >= 1 && deviceFormat->nChannels <= 8;
+    outputChannels_ = outputFloat_ ? deviceFormat->nChannels : channels_;
+    WAVEFORMATEX* streamFormat = outputFloat_ ? deviceFormat : &format;
+    const DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | (outputFloat_ ? 0 : AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY);
+    ComPtr<IAudioClient3> lowLatency;
+    bool initialized = false;
+    if (SUCCEEDED(audioClient_->QueryInterface(IID_PPV_ARGS(&lowLatency)))) {
+        UINT32 defaultPeriod{}, fundamental{}, minimum{}, maximum{};
+        hr = lowLatency->GetSharedModeEnginePeriod(streamFormat, &defaultPeriod, &fundamental, &minimum, &maximum);
+        if (SUCCEEDED(hr) && fundamental > 0) {
+            const UINT32 period = std::clamp(((framesPerBuffer_ + fundamental - 1) / fundamental) * fundamental, minimum, maximum);
+            initialized = SUCCEEDED(lowLatency->InitializeSharedAudioStream(flags, period, streamFormat, nullptr));
+        }
+    }
+    if (!initialized) hr = audioClient_->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, streamFormat, nullptr);
+    if (deviceFormat) CoTaskMemFree(deviceFormat);
+    if (!initialized && FAILED(hr)) { error = L"WASAPI 오디오 버퍼를 준비하지 못했습니다."; stop(); return false; }
     audioEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     stopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!audioEvent_ || !stopEvent_) { error = L"오디오 이벤트를 만들 수 없습니다."; stop(); return false; }
-    MMRESULT mm = waveOutOpen(&waveOut_, WAVE_MAPPER, &format, reinterpret_cast<DWORD_PTR>(audioEvent_), 0, CALLBACK_EVENT);
-    if (mm != MMSYSERR_NOERROR) { error = L"오디오 출력 장치를 열지 못했습니다."; stop(); return false; }
-
-    buffers_.clear();
-    buffers_.resize(bufferCount_);
-    for (auto& buffer : buffers_) {
-        buffer.samples.resize(framesPerBuffer_ * channels_);
-        buffer.header.lpData = reinterpret_cast<LPSTR>(buffer.samples.data());
-        buffer.header.dwBufferLength = static_cast<DWORD>(buffer.samples.size() * sizeof(int16_t));
-        mm = waveOutPrepareHeader(waveOut_, &buffer.header, sizeof(WAVEHDR));
-        if (mm != MMSYSERR_NOERROR) { error = L"오디오 버퍼를 준비하지 못했습니다."; stop(); return false; }
-    }
-    nextFrame_ = 0;
-    nextBgm_ = 0;
-    voices_.clear();
+    hr = audioEvent_ && stopEvent_ ? audioClient_->SetEventHandle(audioEvent_) : E_OUTOFMEMORY;
+    if (SUCCEEDED(hr)) hr = audioClient_->GetBufferSize(&deviceBufferFrames_);
+    if (SUCCEEDED(hr)) hr = audioClient_->GetService(IID_PPV_ARGS(&renderClient_));
+    if (SUCCEEDED(hr)) hr = audioClient_->GetService(IID_PPV_ARGS(&audioClock_));
+    if (SUCCEEDED(hr)) hr = audioClock_->GetFrequency(&clockFrequency_);
+    if (FAILED(hr)) { error = L"WASAPI 출력 서비스를 준비하지 못했습니다."; stop(); return false; }
+    mixBuffer_.resize(static_cast<size_t>(deviceBufferFrames_) * channels_);
+    voices_.reserve(512);
+    nextFrame_ = 0; nextBgm_ = 0; voices_.clear();
     { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); }
     running_ = true;
-    for (auto& buffer : buffers_) {
-        fillBuffer(buffer);
-        mm = waveOutWrite(waveOut_, &buffer.header, sizeof(WAVEHDR));
-        if (mm != MMSYSERR_NOERROR) { error = L"오디오 버퍼를 출력하지 못했습니다."; stop(); return false; }
+    if (!renderAvailable() || FAILED(audioClient_->Start())) {
+        error = L"WASAPI 오디오 출력을 시작하지 못했습니다."; stop(); return false;
     }
+    playbackEpoch_ = std::chrono::steady_clock::now();
     worker_ = std::thread(&AudioEngine::workerLoop, this);
     return true;
 }
 
 void AudioEngine::stop() {
-    positionClock_.reset();
     running_ = false;
     if (stopEvent_) SetEvent(stopEvent_);
-    if (waveOut_) waveOutReset(waveOut_);
-    if (audioEvent_) SetEvent(audioEvent_);
     if (worker_.joinable()) worker_.join();
-    if (waveOut_) {
-        for (auto& buffer : buffers_) if (buffer.header.dwFlags & WHDR_PREPARED) waveOutUnprepareHeader(waveOut_, &buffer.header, sizeof(WAVEHDR));
-        waveOutClose(waveOut_);
-        waveOut_ = nullptr;
-    }
-    buffers_.clear();
+    if (audioClient_) { audioClient_->Stop(); audioClient_->Reset(); }
+    if (audioClock_) { audioClock_->Release(); audioClock_ = nullptr; }
+    if (renderClient_) { renderClient_->Release(); renderClient_ = nullptr; }
+    if (audioClient_) { audioClient_->Release(); audioClient_ = nullptr; }
+    deviceBufferFrames_ = 0; clockFrequency_ = 0;
     if (audioEvent_) { CloseHandle(audioEvent_); audioEvent_ = nullptr; }
     if (stopEvent_) { CloseHandle(stopEvent_); stopEvent_ = nullptr; }
-    voices_.clear();
+    mixBuffer_.clear(); voices_.clear();
+    playbackEpoch_ = {};
     { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); }
 }
 
@@ -281,22 +319,47 @@ bool AudioEngine::setBufferFrames(uint32_t frames) noexcept {
 }
 
 double AudioEngine::positionSeconds() const {
-    if (!waveOut_) return 0;
-    MMTIME position{};
-    position.wType = TIME_SAMPLES;
-    if (waveOutGetPosition(waveOut_, &position, sizeof(position)) == MMSYSERR_NOERROR && position.wType == TIME_SAMPLES) {
-        const double raw = static_cast<double>(position.u.sample) / sampleRate_;
-        lastRawPositionSeconds_ = raw;
-        const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        return positionClock_.update(raw, wall);
-    }
-    return 0;
+    if (!audioClient_ || playbackEpoch_ == std::chrono::steady_clock::time_point{}) return 0;
+    UINT64 position{}, qpc{};
+    if (audioClock_ && clockFrequency_ && SUCCEEDED(audioClock_->GetPosition(&position, &qpc)))
+        lastRawPositionSeconds_ = static_cast<double>(position) / clockFrequency_;
+    // Underruns must never slow the transport. Recovery discards overdue audio.
+    return std::max(0.0, std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count());
 }
 
-void AudioEngine::fillBuffer(OutputBuffer& buffer) {
+bool AudioEngine::renderAvailable() {
+    UINT32 padding{};
+    if (FAILED(audioClient_->GetCurrentPadding(&padding)) || padding > deviceBufferFrames_) return false;
+    const UINT32 available = deviceBufferFrames_ - padding;
+    if (!available) return true;
+    if (playbackEpoch_ != std::chrono::steady_clock::time_point{}) {
+        const auto elapsed = static_cast<uint64_t>(std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count() * sampleRate_);
+        if (elapsed + padding > nextFrame_.load()) nextFrame_ = elapsed + padding;
+    }
+    BYTE* output{};
+    if (FAILED(renderClient_->GetBuffer(available, &output))) return false;
+    for (uint32_t offset = 0; offset < available;) {
+        const uint32_t frames = std::min(framesPerBuffer_, available - offset);
+        if (outputFloat_) {
+            fillBuffer(nullptr, frames);
+            auto* destination = reinterpret_cast<float*>(output) + static_cast<size_t>(offset) * outputChannels_;
+            std::fill_n(destination, static_cast<size_t>(frames) * outputChannels_, 0.0f);
+            for (uint32_t i = 0; i < frames; ++i) {
+                const float left = std::clamp(mixBuffer_[i * 2] / 32768.0f, -1.0f, 1.0f);
+                const float right = std::clamp(mixBuffer_[i * 2 + 1] / 32768.0f, -1.0f, 1.0f);
+                destination[i * outputChannels_] = outputChannels_ == 1 ? (left + right) * 0.5f : left;
+                if (outputChannels_ > 1) destination[i * outputChannels_ + 1] = right;
+            }
+        } else fillBuffer(reinterpret_cast<int16_t*>(output) + static_cast<size_t>(offset) * channels_, frames);
+        offset += frames;
+    }
+    return SUCCEEDED(renderClient_->ReleaseBuffer(available, 0));
+}
+
+void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
     const uint64_t start = nextFrame_.load();
-    const uint64_t end = start + framesPerBuffer_;
-    std::fill(buffer.samples.begin(), buffer.samples.end(), static_cast<int16_t>(0));
+    const uint64_t end = start + frames;
+    std::fill_n(mixBuffer_.data(), static_cast<size_t>(frames) * channels_, 0.0f);
 
     while (!effectsOnly_ && nextBgm_ < bgm_.size() && bgm_[nextBgm_].frame < end) {
         const auto& event = bgm_[nextBgm_++];
@@ -315,23 +378,24 @@ void AudioEngine::fillBuffer(OutputBuffer& buffer) {
         }
     }
 
-    for (uint32_t frame = 0; frame < framesPerBuffer_; ++frame) {
-        const uint64_t absolute = start + frame;
-        int64_t left = 0, right = 0;
-        for (auto& voice : voices_) {
-            if (!voice.data || absolute < voice.startFrame) continue;
-            const uint64_t sampleFrame = absolute - voice.startFrame;
-            const size_t index = static_cast<size_t>(sampleFrame * channels_);
-            if (index + 1 >= voice.data->pcm.size()) continue;
-            const float gain = masterVolume_.load(std::memory_order_relaxed) * (voice.effectSound
-                ? effectVolume_.load(std::memory_order_relaxed)
-                : (voice.keySound ? keyVolume_.load(std::memory_order_relaxed) : musicVolume_.load(std::memory_order_relaxed)));
-            left += static_cast<int64_t>(voice.data->pcm[index] * gain);
-            right += static_cast<int64_t>(voice.data->pcm[index + 1] * gain);
-        }
-        buffer.samples[frame * 2] = static_cast<int16_t>(std::clamp<int64_t>(left, -32768, 32767));
-        buffer.samples[frame * 2 + 1] = static_cast<int16_t>(std::clamp<int64_t>(right, -32768, 32767));
+    const float master = masterVolume_.load(std::memory_order_relaxed);
+    const float music = master * musicVolume_.load(std::memory_order_relaxed);
+    const float keys = master * keyVolume_.load(std::memory_order_relaxed);
+    const float effects = master * effectVolume_.load(std::memory_order_relaxed);
+    // Mix contiguous spans per voice, with one gain snapshot per block.
+    for (const auto& voice : voices_) {
+        if (!voice.data || voice.startFrame >= end) continue;
+        const uint64_t first = std::max(start, voice.startFrame);
+        const uint64_t last = std::min(end, voice.startFrame + voice.data->pcm.size() / channels_);
+        if (first >= last) continue;
+        const float gain = voice.effectSound ? effects : voice.keySound ? keys : music;
+        const auto* source = voice.data->pcm.data() + static_cast<size_t>(first - voice.startFrame) * channels_;
+        auto* destination = mixBuffer_.data() + static_cast<size_t>(first - start) * channels_;
+        const size_t count = static_cast<size_t>(last - first) * channels_;
+        for (size_t i = 0; i < count; ++i) destination[i] += source[i] * gain;
     }
+    if (target) for (size_t i = 0, count = static_cast<size_t>(frames) * channels_; i < count; ++i)
+        target[i] = static_cast<int16_t>(std::clamp(mixBuffer_[i], -32768.0f, 32767.0f));
     voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [end](const Voice& voice) {
         return !voice.data || voice.startFrame + voice.data->pcm.size() / channels_ <= end;
     }), voices_.end());
@@ -339,16 +403,17 @@ void AudioEngine::fillBuffer(OutputBuffer& buffer) {
 }
 
 void AudioEngine::workerLoop() {
-    HANDLE waitHandles[] = { stopEvent_, audioEvent_ };
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    DWORD taskIndex{};
+    HANDLE task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
+    if (task) AvSetMmThreadPriority(task, AVRT_PRIORITY_CRITICAL);
+    HANDLE waitHandles[] = {stopEvent_, audioEvent_};
     while (running_) {
-        const DWORD result = WaitForMultipleObjects(2, waitHandles, FALSE, INFINITE);
+        const DWORD result = WaitForMultipleObjects(2, waitHandles, FALSE, 100);
         if (result == WAIT_OBJECT_0 || !running_) break;
-        if (result != WAIT_OBJECT_0 + 1) continue;
-        for (auto& buffer : buffers_) {
-            if ((buffer.header.dwFlags & WHDR_DONE) == 0) continue;
-            buffer.header.dwFlags &= ~WHDR_DONE;
-            fillBuffer(buffer);
-            if (waveOutWrite(waveOut_, &buffer.header, sizeof(WAVEHDR)) != MMSYSERR_NOERROR) running_ = false;
-        }
+        if (result != WAIT_OBJECT_0 + 1 && result != WAIT_TIMEOUT) continue;
+        if (!renderAvailable()) { running_ = false; break; }
     }
+    if (task) AvRevertMmThreadCharacteristics(task);
+    if (SUCCEEDED(com)) CoUninitialize();
 }

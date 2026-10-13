@@ -2,6 +2,7 @@
 
 #include <mfapi.h>
 #include <chrono>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -14,7 +15,7 @@ namespace {
 void writeWave(const std::filesystem::path& path) {
     constexpr uint32_t rate = 44100;
     constexpr uint16_t channels = 2, bits = 16;
-    constexpr uint32_t frames = 2205;
+    constexpr uint32_t frames = 44100;
     constexpr uint32_t dataSize = frames * channels * sizeof(int16_t);
     std::ofstream out(path, std::ios::binary);
     auto write = [&out](const auto& value) { out.write(reinterpret_cast<const char*>(&value), sizeof(value)); };
@@ -31,7 +32,33 @@ void writeWave(const std::filesystem::path& path) {
 
 } // namespace
 
+struct AudioEngineTestAccess {
+    static void verifyMixing() {
+        AudioEngine mixer;
+        AudioEngine::AudioData tone;
+        tone.pcm = {1000, -1000, 2000, -2000, 3000, -3000, 4000, -4000};
+        mixer.mixBuffer_.resize(8);
+        mixer.setVolumes(100, 50, 25, 100);
+        mixer.voices_ = {{&tone, 0, false, false}, {&tone, 1, true, false}};
+        std::array<int16_t, 8> result{};
+        mixer.fillBuffer(result.data(), 4);
+        const std::array<int16_t, 8> expected{500, -500, 1250, -1250, 2000, -2000, 2750, -2750};
+        if (result != expected) throw std::runtime_error("block mixer changed voice timing or category gains");
+    }
+    static void pauseMixer(AudioEngine& audio) {
+        audio.running_ = false;
+        SetEvent(audio.audioEvent_);
+        if (audio.worker_.joinable()) audio.worker_.join();
+    }
+    static void resumeMixer(AudioEngine& audio) {
+        audio.running_ = true;
+        audio.worker_ = std::thread(&AudioEngine::workerLoop, &audio);
+    }
+    static uint64_t nextFrame(const AudioEngine& audio) { return audio.nextFrame_.load(); }
+};
+
 int main(int argc, char** argv) {
+    const HRESULT comStartup = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const HRESULT startup = MFStartup(MF_VERSION, MFSTARTUP_LITE);
     if (FAILED(startup)) {
         std::cerr << "Media Foundation startup failed.\n";
@@ -56,18 +83,35 @@ int main(int argc, char** argv) {
             std::cout << "AudioTests: generated WAV decoded with Windows Media Foundation.\n";
         }
         if (result == 0) {
+            AudioEngineTestAccess::verifyMixing();
             audio.setVolumes(0, 0, 0, 0);
             for (uint32_t frames : {32u, 64u, 128u, 256u, 512u, 1024u}) {
                 if (!audio.setBufferFrames(frames) || audio.bufferFrames() != frames || !audio.start(error))
                     throw std::runtime_error("configured audio buffer could not start output");
-                audio.trigger(L"01");
-                Sleep(20);
+                std::cout << "Requested block " << frames << ", device buffer " << audio.deviceBufferFrames() << " frames at " << audio.sampleRate() << " Hz\n";
+                for (int voice = 0; voice < 256; ++voice) audio.trigger(L"01");
+                const double before = audio.positionSeconds();
+                Sleep(120);
                 if (!audio.isRunning()) throw std::runtime_error("configured audio buffer stopped unexpectedly");
+                const double elapsed = audio.positionSeconds() - before;
+                if (elapsed < 0.10 || elapsed > 0.25) throw std::runtime_error("dense polyphony altered transport speed");
                 audio.stop();
             }
             if (audio.setBufferFrames(441) || audio.bufferFrames() != 1024)
                 throw std::runtime_error("unsupported buffer value altered the setting");
-            std::cout << "AudioTests: all six buffer sizes rendered through waveOut.\n";
+            audio.setBufferFrames(32);
+            if (!audio.start(error)) throw std::runtime_error("underrun regression stream could not start");
+            AudioEngineTestAccess::pauseMixer(audio);
+            const double beforeStall = audio.positionSeconds();
+            Sleep(220);
+            const double afterStall = audio.positionSeconds();
+            if (afterStall - beforeStall < 0.20) throw std::runtime_error("underrun slowed game time");
+            AudioEngineTestAccess::resumeMixer(audio);
+            Sleep(40);
+            if (AudioEngineTestAccess::nextFrame(audio) + 1024 < static_cast<uint64_t>(audio.positionSeconds() * audio.sampleRate()))
+                throw std::runtime_error("underrun recovery replayed overdue audio");
+            audio.stop();
+            std::cout << "AudioTests: WASAPI six sizes, 256 voices, forced underrun and real-time recovery passed.\n";
         }
         if (result == 0 && argc > 1) {
             if (std::string(argv[1]) == "--effects" && argc == 4) {
@@ -104,5 +148,6 @@ int main(int argc, char** argv) {
     std::error_code ignored;
     std::filesystem::remove_all(root, ignored);
     MFShutdown();
+    if (SUCCEEDED(comStartup)) CoUninitialize();
     return result;
 }

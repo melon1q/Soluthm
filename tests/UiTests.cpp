@@ -52,6 +52,16 @@ HWND processWindow(DWORD pid, const wchar_t* name) {
     EnumWindows(findWindow, reinterpret_cast<LPARAM>(&data));
     return data.window;
 }
+HWND settingsItem(HWND root, int id) {
+    if (HWND direct = GetDlgItem(root, id)) return direct;
+    struct Search { int id; HWND found{}; } search{id};
+    EnumChildWindows(root, [](HWND child, LPARAM data) -> BOOL {
+        auto* item = reinterpret_cast<Search*>(data);
+        if (GetDlgCtrlID(child) == item->id) { item->found = child; return FALSE; }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&search));
+    return search.found;
+}
 struct AppProcess {
     PROCESS_INFORMATION process{};
     HWND main{};
@@ -83,13 +93,13 @@ struct AppProcess {
         PostMessageW(keyTarget, WM_KEYDOWN, VK_SPACE, 0);
         PostMessageW(keyTarget, WM_KEYUP, VK_SPACE, 0);
         HWND settings{};
-        require(waitUntil([&] { settings = processWindow(process.dwProcessId, L"BmsPlayerSettingsWindow"); return settings && GetDlgItem(settings, 1107) && !IsWindowEnabled(main); }), "Space did not open a ready settings window");
+        require(waitUntil([&] { settings = processWindow(process.dwProcessId, L"BmsPlayerSettingsWindow"); return settings && settingsItem(settings, 1107) && !IsWindowEnabled(main); }), "Space did not open a ready settings window");
         require(!IsWindowEnabled(main), "settings did not disable browse commands");
         return settings;
     }
 };
 void choose(HWND settings, int id, int index) {
-    HWND control = GetDlgItem(settings, id);
+    HWND control = settingsItem(settings, id);
     require(control != nullptr, "settings control missing");
     SendMessageW(control, CB_SETCURSEL, index, 0);
     SendMessageW(settings, WM_COMMAND, MAKEWPARAM(id, CBN_SELCHANGE), reinterpret_cast<LPARAM>(control));
@@ -181,24 +191,41 @@ int wmain(int argc, wchar_t** argv) {
         // Space must work when a child list, then a child button, receives the key.
         HWND settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
         require(GetDlgItem(app.main, 1010) == nullptr && GetDlgItem(app.main, 1009) == nullptr, "old setting buttons remain in song list");
-        require(GetDlgItem(settings, 1010) && GetDlgItem(settings, 1009), "setting buttons were not moved");
-        require(SendMessageW(GetDlgItem(settings, 1029), CB_GETCOUNT, 0, 0) == 3 &&
-            SendMessageW(GetDlgItem(settings, 1029), CB_GETCURSEL, 0, 0) == 0, "normal/easy/hard groove gauge choices missing or wrong default");
+        require(settingsItem(settings, 1010) && settingsItem(settings, 1009), "setting buttons were not moved");
+        const auto relativeTop = [&](HWND control) {
+            RECT bounds{}; GetWindowRect(control, &bounds);
+            MapWindowPoints(nullptr, settings, reinterpret_cast<POINT*>(&bounds), 2);
+            return bounds.top;
+        };
+        HWND pageViewport = GetParent(settingsItem(settings, 1013));
+        require(pageViewport != settings && relativeTop(pageViewport) == 96, "page controls need a clipped viewport under navigation");
+        for (int cycle = 0; cycle < 4; ++cycle) {
+            SendMessageW(settings, WM_VSCROLL, SB_BOTTOM, 0);
+            require(relativeTop(settingsItem(settings, 1060)) == 52, "settings scroll displaced category buttons");
+            SendMessageW(settingsItem(settings, 1062), BM_CLICK, 0, 0);
+            SendMessageW(settingsItem(settings, 1060), BM_CLICK, 0, 0);
+            require(relativeTop(settingsItem(settings, 1013)) == 220, "tab changes accumulated scroll offsets");
+        }
+        SendMessageW(settings, WM_VSCROLL, SB_BOTTOM, 0);
+        screenshot(settings, validation / L"settings-scrolled.bmp");
+        SendMessageW(settings, WM_VSCROLL, SB_TOP, 0);
+        require(SendMessageW(settingsItem(settings, 1029), CB_GETCOUNT, 0, 0) == 3 &&
+            SendMessageW(settingsItem(settings, 1029), CB_GETCURSEL, 0, 0) == 0, "normal/easy/hard groove gauge choices missing or wrong default");
         choose(settings, 1029, 2);
         require(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", -1, config.c_str()) == 2, "hard gauge selection not saved");
         choose(settings, 1012, 1); // 144 FPS
         require(GetPrivateProfileIntW(L"Display", L"FPS", 0, config.c_str()) == 144, "144 FPS selection not saved");
         choose(settings, 1012, 2); // 240 FPS
         choose(settings, 1013, 6); // 2.00x
-        require(SendMessageW(GetDlgItem(settings, 1024), CB_GETCOUNT, 0, 0) == 3, "gear positions missing");
-        require(SendMessageW(GetDlgItem(settings, 1024), CB_GETCURSEL, 0, 0) == 1, "gear must default to center");
+        require(SendMessageW(settingsItem(settings, 1024), CB_GETCOUNT, 0, 0) == 3, "gear positions missing");
+        require(SendMessageW(settingsItem(settings, 1024), CB_GETCURSEL, 0, 0) == 1, "gear must default to center");
         for (int position : {0, 2, 1}) {
             choose(settings, 1024, position);
             require(GetPrivateProfileIntW(L"Display", L"GearPosition", 9, config.c_str()) == static_cast<UINT>(position), "gear position not saved");
         }
-        SendMessageW(GetDlgItem(settings, 1025), BM_CLICK, 0, 0);
+        SendMessageW(settingsItem(settings, 1025), BM_CLICK, 0, 0);
         require(GetPrivateProfileIntW(L"Display", L"DirectComposition", 0, config.c_str()) == 1, "composition option not saved");
-        HWND cover = GetDlgItem(settings, 1022);
+        HWND cover = settingsItem(settings, 1022);
         require(cover && SendMessageW(cover, TBM_GETPOS, 0, 0) == 0, "default cover must be none");
         for (int percent : {100, 0, 35}) {
             SendMessageW(cover, TBM_SETPOS, TRUE, percent);
@@ -206,28 +233,28 @@ int wmain(int argc, wchar_t** argv) {
             require(GetPrivateProfileIntW(L"Display", L"LaneCover", 255, config.c_str()) == static_cast<UINT>(percent), "cover not saved");
         }
         for (int i = 0; i < 7; ++i) {
-            HWND button = GetDlgItem(settings, 1200 + i);
+            HWND button = settingsItem(settings, 1200 + i);
             require(button && SendMessageW(button, BM_GETCHECK, 0, 0) == (i == 0 ? BST_CHECKED : BST_UNCHECKED), "default separators");
             SendMessageW(button, BM_CLICK, 0, 0);
             const std::wstring key = L"Separator" + std::to_wstring(i);
             require(GetPrivateProfileIntW(L"Display", key.c_str(), 255, config.c_str()) == (i == 0 ? 0u : 1u), "separator toggle not saved");
         }
-        require(SendMessageW(GetDlgItem(settings, 1021), CB_GETCOUNT, 0, 0) == 11, "BGA darkness choices");
+        require(SendMessageW(settingsItem(settings, 1021), CB_GETCOUNT, 0, 0) == 11, "BGA darkness choices");
         for (int darkness : {0, 100, 50}) {
             choose(settings, 1021, darkness / 10);
             require(GetPrivateProfileIntW(L"Display", L"Brightness", 255, config.c_str()) == static_cast<UINT>(darkness), "note brightness not saved");
         }
-        require(SendMessageW(GetDlgItem(settings, 1013), CB_GETCOUNT, 0, 0) == 39, "speed options must cover 0.50x through 10.00x");
+        require(SendMessageW(settingsItem(settings, 1013), CB_GETCOUNT, 0, 0) == 39, "speed options must cover 0.50x through 10.00x");
         choose(settings, 1013, 38);
         require(GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 40, "10.00x speed selection not saved");
         choose(settings, 1013, 6);
-        HWND noteHeight = GetDlgItem(settings, 1027);
+        HWND noteHeight = settingsItem(settings, 1027);
         require(noteHeight && SendMessageW(noteHeight, CB_GETCOUNT, 0, 0) == 15 && SendMessageW(noteHeight, CB_GETCURSEL, 0, 0) == 4,
             "note height choices or default value missing");
         choose(settings, 1027, 8);
         require(GetPrivateProfileIntW(L"Gameplay", L"NoteHeight", 0, config.c_str()) == 20, "note height selection not saved");
         choose(settings, 1027, 4);
-        HWND transparency = GetDlgItem(settings, 1020);
+        HWND transparency = settingsItem(settings, 1020);
         require(transparency && SendMessageW(transparency, TBM_GETPOS, 0, 0) == 34, "default lane transparency");
         for (int percent : {0, 100, 60}) {
             SendMessageW(transparency, TBM_SETPOS, TRUE, percent);
@@ -235,32 +262,35 @@ int wmain(int argc, wchar_t** argv) {
             require(GetPrivateProfileIntW(L"Display", L"LaneTransparency", 255, config.c_str()) == static_cast<UINT>(percent), "transparency selection not saved");
         }
         for (int lane = 0; lane < 8; ++lane) {
-            require(SendMessageW(GetDlgItem(settings, 1100 + lane), CB_GETCOUNT, 0, 0) == 10, "palette does not contain ten colors");
+            require(SendMessageW(settingsItem(settings, 1100 + lane), CB_GETCOUNT, 0, 0) == 10, "palette does not contain ten colors");
             choose(settings, 1100 + lane, (lane + 2) % 10);
         }
-        SendMessageW(GetDlgItem(settings, 1062), BM_CLICK, 0, 0);
-        require((GetWindowLongPtrW(GetDlgItem(settings, 1030), GWL_STYLE) & WS_VISIBLE) != 0, "sound tab did not show volume controls");
-        require(SendMessageW(GetDlgItem(settings, 1034), CB_GETCOUNT, 0, 0) == 6, "six audio buffer choices missing");
+        SendMessageW(settingsItem(settings, 1062), BM_CLICK, 0, 0);
+        require((GetWindowLongPtrW(settingsItem(settings, 1030), GWL_STYLE) & WS_VISIBLE) != 0, "sound tab did not show volume controls");
+        require(SendMessageW(settingsItem(settings, 1034), CB_GETCOUNT, 0, 0) == 6, "six audio buffer choices missing");
         for (int option = 0; option < 6; ++option) {
             choose(settings, 1034, option);
             require(GetPrivateProfileIntW(L"Sound", L"BufferFrames", 0, config.c_str()) == static_cast<UINT>(32 << option), "sound buffer not saved");
         }
         screenshot(settings, validation / L"sound-settings.bmp");
+        RECT bufferRect{}, footerRect{}; GetWindowRect(settingsItem(settings, 1034), &bufferRect);
+        GetWindowRect(settingsItem(settings, 1016), &footerRect);
+        require(bufferRect.bottom < footerRect.top, "sound buffer and fixed status footer overlap");
         const wchar_t* volumeNames[]{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
         for (int i = 0; i < 4; ++i) {
-            HWND volume = GetDlgItem(settings, 1030 + i);
+            HWND volume = settingsItem(settings, 1030 + i);
             const int value = 25 + i * 15;
             SendMessageW(volume, TBM_SETPOS, TRUE, value);
             SendMessageW(settings, WM_HSCROLL, MAKEWPARAM(TB_THUMBPOSITION, value), reinterpret_cast<LPARAM>(volume));
             require(GetPrivateProfileIntW(L"Sound", volumeNames[i], 255, config.c_str()) == static_cast<UINT>(value), "sound volume was not saved");
         }
-        SendMessageW(GetDlgItem(settings, 1060), BM_CLICK, 0, 0);
+        SendMessageW(settingsItem(settings, 1060), BM_CLICK, 0, 0);
         SendMessageW(settings, WM_COMMAND, 1010, 0);
         const std::array<UINT, 8> keys{ VK_LSHIFT, 'Z', 'X', 'C', VK_SPACE, 'B', 'N', 'M' };
         for (UINT key : keys) postKey(settings, key);
         if (!waitUntil([&] { return GetPrivateProfileIntW(L"KeyBindings", L"Key7", 0, config.c_str()) == 'M'; })) {
             wchar_t status[256]{};
-            SendMessageW(GetDlgItem(settings, 1016), WM_GETTEXT, 256, reinterpret_cast<LPARAM>(status));
+            SendMessageW(settingsItem(settings, 1016), WM_GETTEXT, 256, reinterpret_cast<LPARAM>(status));
             std::wcerr << L"Capture status: " << status << L'\n';
             require(false, "key capture did not save all eight keys");
         }
@@ -278,23 +308,23 @@ int wmain(int argc, wchar_t** argv) {
         require(waitUntil([&] { return !IsWindow(settings); }), "second settings close failed");
         app.stop(); app.start(exe);
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
-        require(SendMessageW(GetDlgItem(settings, 1012), CB_GETCURSEL, 0, 0) == 2, "FPS did not survive restart");
-        require(SendMessageW(GetDlgItem(settings, 1013), CB_GETCURSEL, 0, 0) == 6, "speed did not survive restart");
-        require(SendMessageW(GetDlgItem(settings, 1027), CB_GETCURSEL, 0, 0) == 4, "note height did not survive restart");
-        require(SendMessageW(GetDlgItem(settings, 1029), CB_GETCURSEL, 0, 0) == 2, "gauge mode did not survive restart");
-        require(SendMessageW(GetDlgItem(settings, 1024), CB_GETCURSEL, 0, 0) == 1, "gear did not survive restart");
-        require(SendMessageW(GetDlgItem(settings, 1025), BM_GETCHECK, 0, 0) == BST_CHECKED, "composition did not survive restart");
-        SendMessageW(GetDlgItem(settings, 1062), BM_CLICK, 0, 0);
-        require(SendMessageW(GetDlgItem(settings, 1034), CB_GETCURSEL, 0, 0) == 5, "sound buffer did not survive restart");
-        require(SendMessageW(GetDlgItem(settings, 1030), TBM_GETPOS, 0, 0) == 25 && SendMessageW(GetDlgItem(settings, 1033), TBM_GETPOS, 0, 0) == 70, "sound volumes did not survive restart");
-        SendMessageW(GetDlgItem(settings, 1060), BM_CLICK, 0, 0);
-        require(SendMessageW(GetDlgItem(settings, 1020), TBM_GETPOS, 0, 0) == 60, "lane transparency did not survive restart");
-        require(SendMessageW(GetDlgItem(settings, 1022), TBM_GETPOS, 0, 0) == 35, "cover did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1012), CB_GETCURSEL, 0, 0) == 2, "FPS did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1013), CB_GETCURSEL, 0, 0) == 6, "speed did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1027), CB_GETCURSEL, 0, 0) == 4, "note height did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1029), CB_GETCURSEL, 0, 0) == 2, "gauge mode did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1024), CB_GETCURSEL, 0, 0) == 1, "gear did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1025), BM_GETCHECK, 0, 0) == BST_CHECKED, "composition did not survive restart");
+        SendMessageW(settingsItem(settings, 1062), BM_CLICK, 0, 0);
+        require(SendMessageW(settingsItem(settings, 1034), CB_GETCURSEL, 0, 0) == 5, "sound buffer did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1030), TBM_GETPOS, 0, 0) == 25 && SendMessageW(settingsItem(settings, 1033), TBM_GETPOS, 0, 0) == 70, "sound volumes did not survive restart");
+        SendMessageW(settingsItem(settings, 1060), BM_CLICK, 0, 0);
+        require(SendMessageW(settingsItem(settings, 1020), TBM_GETPOS, 0, 0) == 60, "lane transparency did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1022), TBM_GETPOS, 0, 0) == 35, "cover did not survive restart");
         for (int i = 0; i < 7; ++i)
-            require(SendMessageW(GetDlgItem(settings, 1200 + i), BM_GETCHECK, 0, 0) == (i == 0 ? BST_UNCHECKED : BST_CHECKED), "separator did not survive restart");
-        require(SendMessageW(GetDlgItem(settings, 1021), CB_GETCURSEL, 0, 0) == 5, "BGA darkness did not survive restart");
+            require(SendMessageW(settingsItem(settings, 1200 + i), BM_GETCHECK, 0, 0) == (i == 0 ? BST_UNCHECKED : BST_CHECKED), "separator did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1021), CB_GETCURSEL, 0, 0) == 5, "BGA darkness did not survive restart");
         for (int lane = 0; lane < 8; ++lane)
-            require(SendMessageW(GetDlgItem(settings, 1100 + lane), CB_GETCURSEL, 0, 0) == (lane + 2) % 10, "note color did not survive restart");
+            require(SendMessageW(settingsItem(settings, 1100 + lane), CB_GETCURSEL, 0, 0) == (lane + 2) % 10, "note color did not survive restart");
         PostMessageW(settings, WM_CLOSE, 0, 0);
         require(waitUntil([&] { return !IsWindow(settings); }), "last settings close failed");
         app.stop();
@@ -355,7 +385,7 @@ int wmain(int argc, wchar_t** argv) {
         std::filesystem::remove_all(playbackCopy);
         app.start(exe);
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
-        require(SendMessageW(GetDlgItem(settings, 1013), CB_GETCURSEL, 0, 0) == 26, "speed setting did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1013), CB_GETCURSEL, 0, 0) == 26, "speed setting did not survive restart");
         PostMessageW(settings, WM_CLOSE, 0, 0);
         require(waitUntil([&] { return !IsWindow(settings); }), "final settings close failed");
         postKey(app.main, VK_ESCAPE);

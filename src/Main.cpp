@@ -125,6 +125,8 @@ HWND gGearChoice{}, gCompositionChoice{};
 std::array<HWND, 4> gCategoryButtons{};
 std::array<HWND, 4> gVolumeSliders{}, gVolumeValues{};
 std::unordered_map<HWND, int> gSettingsControlCategory;
+std::unordered_map<HWND, RECT> gSettingsControlRects;
+HWND gSettingsBody{};
 int gSettingsCategory{}, gCreatingSettingsCategory{};
 std::array<int, 4> gVolumes{100, 100, 100, 100};
 int gGearPosition = 1;
@@ -168,7 +170,7 @@ bool gResultGaugeFailed{};
 std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{};
-HFONT gBrowseTitleFont{}, gBrowseLevelFont{};
+HFONT gBrowseTitleFont{}, gBrowseLevelFont{}, gBrowseMetadataFont{};
 HFONT gComboFont{}, gJudgementFont{};
 HFONT gResultRankFont{}, gResultScoreFont{};
 HFONT gResultTitleFont{}, gResultDetailsFont{}, gResultNextFont{};
@@ -1331,10 +1333,10 @@ struct BrowsePanelLayout {
     explicit BrowsePanelLayout(int windowWidth, int windowHeight) {
         width = std::max(1, windowWidth - 24 - windowWidth / 3 - 44);
         const double scale = std::clamp((windowHeight - 400) / 400.0, 0.5, 1.0);
-        titleHeight = static_cast<int>(80 * scale);
-        composerY = 140 + titleHeight + 12;
-        bpmY = composerY + static_cast<int>(28 * scale);
-        levelY = bpmY + static_cast<int>(32 * scale);
+        titleHeight = std::max(96, static_cast<int>(110 * scale));
+        composerY = 148 + titleHeight + 12;
+        bpmY = composerY + 40;
+        levelY = bpmY + 36;
         startY = levelY + static_cast<int>(44 * scale);
         startHeight = std::max(32, static_cast<int>(48 * scale));
         infoY = startY + startHeight + 12;
@@ -1386,14 +1388,14 @@ void drawBrowseScreen(HDC dc) {
         const int groupIndex = selectedGroupIndex();
         const auto& title = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
             gSongGroups[static_cast<size_t>(groupIndex)].title : chart.title;
-        drawText(dc, chart.genre.empty() ? L"장르 미표기" : chart.genre, 24, 112, RGB(168, 179, 193), gSmallFont);
-        RECT titleRect{24, 140, 24 + panel.width, 140 + panel.titleHeight};
+        drawText(dc, chart.genre.empty() ? L"장르 미표기" : chart.genre, 24, 104, RGB(168, 179, 193), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
+        RECT titleRect{24, 148, 24 + panel.width, 148 + panel.titleHeight};
         const auto oldFont = SelectObject(dc, gBrowseTitleFont ? gBrowseTitleFont : gFont);
         SetTextColor(dc, RGB(245, 248, 252)); SetBkMode(dc, TRANSPARENT);
-        DrawTextW(dc, title.c_str(), -1, &titleRect, DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+        DrawTextW(dc, title.c_str(), -1, &titleRect, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
         SelectObject(dc, oldFont);
-        drawText(dc, chart.artist.empty() ? L"작곡가 미표기" : chart.artist, 24, panel.composerY, RGB(210, 220, 232), gSmallFont);
-        drawText(dc, L"BPM  " + number(chart.initialBpm, 1), 24, panel.bpmY, RGB(210, 220, 232), gSmallFont);
+        drawText(dc, chart.artist.empty() ? L"작곡가 미표기" : chart.artist, 24, panel.composerY, RGB(210, 220, 232), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
+        drawText(dc, L"BPM  " + number(chart.initialBpm, 1), 24, panel.bpmY, RGB(210, 220, 232), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
         drawText(dc, L"[" + (chart.playLevel.empty() ? std::wstring(L"--") : chart.playLevel) + L"]", 24, panel.levelY, RGB(245, 248, 252), gBrowseLevelFont ? gBrowseLevelFont : gFont);
     } else drawText(dc, L"곡을 선택하세요", 24, 140, RGB(245, 248, 252), gBrowseTitleFont ? gBrowseTitleFont : gFont);
     if (saved) RestoreDC(dc, saved);
@@ -1861,24 +1863,44 @@ void applyScreenMode() {
     gBgaBackplateDirty = true;
 }
 
-void scrollSettings(HWND window, int position) {
-    RECT client{}; GetClientRect(window, &client);
-    const int contentHeight = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT : 530;
-    position = std::clamp(position, 0, std::max(0, contentHeight - static_cast<int>(client.bottom)));
-    const int delta = gSettingsScroll - position;
-    gSettingsScroll = position;
-    SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
-    info.nMin = 0; info.nMax = contentHeight - 1; info.nPage = static_cast<UINT>(client.bottom); info.nPos = position;
-    SetScrollInfo(window, SB_VERT, &info, TRUE);
-    if (delta) ScrollWindowEx(window, 0, delta, nullptr, nullptr, nullptr, nullptr, SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE);
-    // Category navigation is pinned to the top of the dialog. ScrollWindowEx
-    // scrolls child HWNDs too, so restore both position and z-order every time.
-    for (size_t i = 0; i < gCategoryButtons.size(); ++i) {
-        if (!gCategoryButtons[i]) continue;
-        SetWindowPos(gCategoryButtons[i], HWND_TOP, 24 + static_cast<int>(i) * 180, 52, 170, 34,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW);
+LRESULT CALLBACK settingsBodyProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_COMMAND: case WM_NOTIFY: case WM_HSCROLL: case WM_DRAWITEM: case WM_MEASUREITEM:
+    case WM_CTLCOLORSTATIC: case WM_CTLCOLORLISTBOX: case WM_CTLCOLORBTN: case WM_MOUSEWHEEL:
+        return SendMessageW(GetParent(window), message, wParam, lParam);
+    case WM_ERASEBKGND: {
+        RECT client{}; GetClientRect(window, &client);
+        FillRect(reinterpret_cast<HDC>(wParam), &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        return 1;
     }
-    InvalidateRect(window, nullptr, FALSE);
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+void scrollSettings(HWND window, int position) {
+    if (!window || !gSettingsBody) return;
+    RECT client{}; GetClientRect(window, &client);
+    const int viewportHeight = std::max(1, static_cast<int>(client.bottom) - 174);
+    MoveWindow(gSettingsBody, 0, 96, client.right, viewportHeight, TRUE);
+    const int contentHeight = (gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT : gSettingsCategory == 2 ? 600 : 530) - 96;
+    gSettingsScroll = std::clamp(position, 0, std::max(0, contentHeight - viewportHeight));
+    SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
+    info.nMin = 0; info.nMax = contentHeight - 1; info.nPage = viewportHeight; info.nPos = gSettingsScroll;
+    SetScrollInfo(window, SB_VERT, &info, TRUE);
+    // Absolute coordinates avoid accumulating offsets when switching pages.
+    // The child viewport clips content below the fixed navigation and footer.
+    HDWP batch = BeginDeferWindowPos(static_cast<int>(gSettingsControlRects.size()));
+    for (const auto& [control, bounds] : gSettingsControlRects) {
+        if (batch) batch = DeferWindowPos(batch, control, nullptr, bounds.left, bounds.top - gSettingsScroll,
+            bounds.right - bounds.left, bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        else MoveWindow(control, bounds.left, bounds.top - gSettingsScroll, bounds.right - bounds.left, bounds.bottom - bounds.top, TRUE);
+    }
+    if (batch) EndDeferWindowPos(batch);
+    if (gSettingsStatus) MoveWindow(gSettingsStatus, 24, client.bottom - 66, std::max(100, static_cast<int>(client.right) - 230), 48, TRUE);
+    HWND close = GetDlgItem(window, ID_CLOSE_SETTINGS);
+    if (close) MoveWindow(close, client.right - 194, client.bottom - 54, 170, 40, TRUE);
+    RedrawWindow(gSettingsBody, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    InvalidateRect(window, nullptr, TRUE);
 }
 
 void selectSettingsCategory(int category) {
@@ -1887,11 +1909,6 @@ void selectSettingsCategory(int category) {
         ShowWindow(control, group < 0 || group == gSettingsCategory ? SW_SHOW : SW_HIDE);
     for (size_t i = 0; i < gCategoryButtons.size(); ++i)
         if (gCategoryButtons[i]) SendMessageW(gCategoryButtons[i], BM_SETCHECK, static_cast<int>(i) == gSettingsCategory ? BST_CHECKED : BST_UNCHECKED, 0);
-    if (gSettingsStatus) MoveWindow(gSettingsStatus, 24, gSettingsCategory == 0 ? 1210 : 420, 706, 40, TRUE);
-    if (gSettingsWindow) {
-        HWND close = GetDlgItem(gSettingsWindow, ID_CLOSE_SETTINGS);
-        if (close) MoveWindow(close, 560, gSettingsCategory == 0 ? 1370 : 470, 170, 40, TRUE);
-    }
     scrollSettings(gSettingsWindow, 0);
 }
 
@@ -1905,9 +1922,9 @@ LRESULT CALLBACK settingsControlSubclass(HWND control, UINT message, WPARAM wPar
         if (found == gSettingsControlCategory.end() || found->second < 0 ||
             found->second != gSettingsCategory || !IsWindowVisible(control))
             return DefSubclassProc(control, message, wParam, lParam);
-        RECT rect{}, client{}; GetWindowRect(control, &rect); MapWindowPoints(nullptr, owner, reinterpret_cast<POINT*>(&rect), 2); GetClientRect(owner, &client);
-        if (rect.top < 16) scrollSettings(owner, gSettingsScroll + rect.top - 16);
-        else if (rect.bottom > client.bottom - 16) scrollSettings(owner, gSettingsScroll + rect.bottom - client.bottom + 16);
+        RECT rect{}, client{}; GetWindowRect(control, &rect); MapWindowPoints(nullptr, gSettingsBody, reinterpret_cast<POINT*>(&rect), 2); GetClientRect(gSettingsBody, &client);
+        if (rect.top < 0) scrollSettings(owner, gSettingsScroll + rect.top);
+        else if (rect.bottom > client.bottom) scrollSettings(owner, gSettingsScroll + rect.bottom - client.bottom);
     }
     if (message == WM_NCDESTROY) RemoveWindowSubclass(control, settingsControlSubclass, id);
     return DefSubclassProc(control, message, wParam, lParam);
@@ -1915,13 +1932,17 @@ LRESULT CALLBACK settingsControlSubclass(HWND control, UINT message, WPARAM wPar
 
 HWND settingsControl(HWND parent, const wchar_t* type, const wchar_t* text, DWORD style,
     int id, int x, int y, int width, int height) {
+    HWND owner = parent;
+    const bool pageControl = gCreatingSettingsCategory >= 0;
+    if (pageControl) { parent = gSettingsBody; y -= 96; }
     HWND control = CreateWindowW(type, text, WS_CHILD | WS_VISIBLE | style, x, y, width, height,
         parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
     SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
-    SetWindowSubclass(control, settingsControlSubclass, 1, reinterpret_cast<DWORD_PTR>(parent));
+    SetWindowSubclass(control, settingsControlSubclass, 1, reinterpret_cast<DWORD_PTR>(owner));
     gSettingsControlCategory[control] = gCreatingSettingsCategory;
+    if (pageControl) { RECT bounds{}; GetWindowRect(control, &bounds); MapWindowPoints(nullptr, parent, reinterpret_cast<POINT*>(&bounds), 2); gSettingsControlRects[control] = bounds; }
     COMBOBOXINFO combo{sizeof(combo)};
-    if (GetComboBoxInfo(control, &combo) && combo.hwndList) SetWindowSubclass(combo.hwndList, settingsControlSubclass, 1, reinterpret_cast<DWORD_PTR>(parent));
+    if (GetComboBoxInfo(control, &combo) && combo.hwndList) SetWindowSubclass(combo.hwndList, settingsControlSubclass, 1, reinterpret_cast<DWORD_PTR>(owner));
     return control;
 }
 
@@ -1998,6 +2019,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSettingsScroll = 0;
         gSettingsCategory = 0;
         gSettingsControlCategory.clear();
+        gSettingsControlRects.clear();
+        gSettingsBody = CreateWindowExW(WS_EX_CONTROLPARENT, L"BmsPlayerSettingsBody", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 96, 740, 600, window, nullptr, GetModuleHandleW(nullptr), nullptr);
         constexpr std::array<const wchar_t*, 4> categoryNames{L"게임플레이", L"그래픽", L"사운드", L"기타"};
         for (size_t i = 0; i < categoryNames.size(); ++i) {
             gCreatingSettingsCategory = -1;
@@ -2131,7 +2154,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         const auto bufferOption = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), gSoundBufferFrames);
         SendMessageW(gSoundBufferChoice, CB_SETCURSEL, bufferOption - SOUND_BUFFER_OPTIONS.begin(), 0);
-        settingsControl(window, L"STATIC", L"작은 버퍼는 소리 지연을 줄이고, 큰 버퍼는 재생 안정성을 높입니다.", 0, 0, 24, 484, 706, 36);
+        settingsControl(window, L"STATIC", L"선택값보다 장치의 최소 처리 주기가 크면 장치 주기를 적용합니다.\r\n소리가 일시적으로 끊겨도 곡 진행 속도는 유지됩니다.", 0, 0, 24, 484, 706, 56);
         gCreatingSettingsCategory = 3;
         heading(L"기타", 24, 96, 710);
         settingsControl(window, L"STATIC", L"현재 표시할 기타 설정이 없습니다.", 0, 0, 24, 142, 706, 32);
@@ -2217,11 +2240,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         break;
     case WM_CTLCOLORSTATIC:
-    case WM_CTLCOLORLISTBOX: {
+    case WM_CTLCOLORLISTBOX:
+    case WM_CTLCOLORBTN: {
         HDC dc = reinterpret_cast<HDC>(wParam);
         SetTextColor(dc, RGB(218, 228, 240));
-        SetBkColor(dc, RGB(16, 20, 28));
-        return reinterpret_cast<LRESULT>(gControlBrush);
+        SetBkColor(dc, RGB(0, 0, 0));
+        return reinterpret_cast<LRESULT>(GetStockObject(BLACK_BRUSH));
     }
     case WM_COMMAND: {
         const int id = LOWORD(wParam);
@@ -2308,7 +2332,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     case WM_DESTROY:
         gSettingsWindow = nullptr;
-        gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear();
+        gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear(); gSettingsControlRects.clear(); gSettingsBody = nullptr;
         gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gGrooveGaugeChoice = gBind = gHelp = nullptr;
         gSoundBufferChoice = nullptr;
         gJudgePosition = gJudgeValue = gJudgePreview = nullptr;
@@ -2411,8 +2435,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gFont = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gSmallFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gListFont = CreateFontW(-20, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gBrowseTitleFont = CreateFontW(-40, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gBrowseTitleFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gBrowseMetadataFont = CreateFontW(-30, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gHudBoldFont = CreateFontW(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gComboFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -2680,6 +2705,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gListFont) DeleteObject(gListFont);
         if (gBrowseTitleFont) DeleteObject(gBrowseTitleFont);
         if (gBrowseLevelFont) DeleteObject(gBrowseLevelFont);
+        if (gBrowseMetadataFont) DeleteObject(gBrowseMetadataFont);
         if (gSongRowImages) ImageList_Destroy(gSongRowImages);
         if (gHudBoldFont) DeleteObject(gHudBoldFont);
         if (gComboFont) DeleteObject(gComboFont);
@@ -2773,8 +2799,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     RegisterClassExW(&cls);
     WNDCLASSEXW settingsClass = cls;
     settingsClass.lpfnWndProc = settingsProc;
+    settingsClass.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     settingsClass.lpszClassName = L"BmsPlayerSettingsWindow";
     RegisterClassExW(&settingsClass);
+    WNDCLASSEXW settingsBodyClass = settingsClass;
+    settingsBodyClass.lpfnWndProc = settingsBodyProc;
+    settingsBodyClass.lpszClassName = L"BmsPlayerSettingsBody";
+    RegisterClassExW(&settingsBodyClass);
     HWND window = CreateWindowExW(0, cls.lpszClassName, L"BMS Player — 7+1 Key", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
     if (!window) {
         MFShutdown(); if (gTimerResolutionRequested) timeEndPeriod(1); CoUninitialize(); return 1;
