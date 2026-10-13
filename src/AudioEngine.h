@@ -30,6 +30,7 @@ public:
     bool startAt(double seconds, std::wstring& error);
     bool startEffectsOnly(std::wstring& error);
     void stop();
+    void releaseSong();
     void trigger(const std::wstring& sampleId);
     bool triggerEffect(const std::wstring& effectId);
     void setVolumes(int master, int music, int keys, int effects) noexcept;

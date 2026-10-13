@@ -1,0 +1,62 @@
+#include <windows.h>
+#include "CompositionPresenter.h"
+#include <iostream>
+#include <stdexcept>
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "dcomp.lib")
+#pragma comment(lib, "d2d1.lib")
+
+void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+struct GpuTestAccess {
+    static std::vector<uint32_t> renderAndRead(CompositionPresenter& renderer,
+        const std::vector<uint32_t>& base, const std::vector<uint32_t>& overlay, int size) {
+        require(renderer.drawFrame(base.data(), size, overlay.data(), size, size, 0), "GPU drawing failed");
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> buffer, staging;
+        require(SUCCEEDED(renderer.swap_->GetBuffer(0, IID_PPV_ARGS(&buffer))), "GPU buffer missing");
+        D3D11_TEXTURE2D_DESC desc{}; buffer->GetDesc(&desc);
+        desc.Usage = D3D11_USAGE_STAGING; desc.BindFlags = 0; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ; desc.MiscFlags = 0;
+        require(SUCCEEDED(renderer.device_->CreateTexture2D(&desc, nullptr, &staging)), "GPU staging failed");
+        renderer.context_->CopyResource(staging.Get(), buffer.Get());
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        require(SUCCEEDED(renderer.context_->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)), "GPU readback failed");
+        std::vector<uint32_t> pixels(static_cast<size_t>(size) * size);
+        for (int y = 0; y < size; ++y) std::copy_n(reinterpret_cast<const uint32_t*>(
+            static_cast<const unsigned char*>(mapped.pData) + y * mapped.RowPitch), size, pixels.data() + y * size);
+        renderer.context_->Unmap(staging.Get(), 0);
+        return pixels;
+    }
+};
+int main() {
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    HWND window = CreateWindowW(L"STATIC", L"GPU test", WS_OVERLAPPEDWINDOW, 0, 0, 128, 128,
+        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    int result = 0;
+    try {
+        require(window != nullptr, "GPU test window failed");
+        CompositionPresenter renderer;
+        for (int size : {64, 96}) {
+            require(renderer.prepare(window, size, size), "hardware GPU renderer unavailable");
+            std::vector<uint32_t> base(static_cast<size_t>(size) * size, 0xff204060u), overlay(base.size(), 0);
+            renderer.rectangle(4, 4, 20, 20, RGB(255, 0, 0));
+            renderer.rectangle(30, 10.5f, 35, 15.5f, RGB(255, 0, 0));
+            renderer.rectangle(4, 18, 20, 20, RGB(0, 0, 0));
+            overlay[8 * size + 8] = 0x80008000u;
+            const auto pixels = GpuTestAccess::renderAndRead(renderer, base, overlay, size);
+            require((pixels[0] & 0xffffffu) == 0x204060u, "backdrop upload changed");
+            require((pixels[6 * size + 6] & 0xffffffu) == 0xff0000u, "GPU note fill missing");
+            require((pixels[19 * size + 6] & 0xffffffu) == 0, "cover is behind notes");
+            const uint32_t blend = pixels[8 * size + 8];
+            require(((blend >> 16) & 255) >= 126 && ((blend >> 16) & 255) <= 128 &&
+                ((blend >> 8) & 255) >= 127 && ((blend >> 8) & 255) <= 129, "HUD alpha composition changed");
+            const unsigned edge = (pixels[10 * size + 31] >> 16) & 255;
+            require(edge > 32 && edge < 255, "fractional note movement lost antialiasing");
+            require(renderer.present(window, base.data(), size, size, overlay.data(), size, size), "GPU presentation failed");
+        }
+        renderer.reset();
+        std::cout << "Hardware GPU: notes, fractional edges, cover, alpha HUD, resizing and presentation passed.\n";
+    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
+    if (window) DestroyWindow(window);
+    if (SUCCEEDED(com)) CoUninitialize();
+    return result;
+}

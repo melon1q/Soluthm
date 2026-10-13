@@ -4,6 +4,9 @@
 #include <stdexcept>
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+struct GpuTestAccess {
+    static size_t rectangleCount(const CompositionPresenter& renderer) { return renderer.rectangles_.size(); }
+};
 int wmain(int argc, wchar_t** argv) {
     if (argc < 2 || argc > 5) return 2;
     Gdiplus::GdiplusStartupInput input;
@@ -81,6 +84,18 @@ int wmain(int argc, wchar_t** argv) {
         const COLORREF noteColor = gPalette[gLaneColors[3]].color;
         const uint32_t expectedColor = 0xff000000u | (GetRValue(noteColor) << 16) | (GetGValue(noteColor) << 8) | GetBValue(noteColor);
         require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu), "note not visible at screen top");
+        require(gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight), "gameplay GPU initialization failed");
+        gGpuFrame = true;
+        drawGameScreen(gBackBufferDc); GdiFlush();
+        require(GpuTestAccess::rectangleCount(gCompositionPresenter) >= 3 &&
+            (static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0xffffffu) != (expectedColor & 0xffffffu),
+            "gameplay still draws notes on CPU instead of GPU");
+        require(std::any_of(gGpuForeground.begin(), gGpuForeground.end(), [](uint32_t p) { return (p >> 24) != 0; }),
+            "GPU foreground lost initial key guide");
+        require(gCompositionPresenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight,
+            gGpuForeground.data(), gGpuForegroundWidth, gGpuForegroundHeight, gGpuForegroundX), "gameplay GPU output failed");
+        gGpuFrame = false; gCompositionPresenter.reset();
+        drawGameScreen(gBackBufferDc); GdiFlush();
         const auto* notePixels = static_cast<const uint32_t*>(gBackBufferPixels);
         require((notePixels[10 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu) &&
             (notePixels[18 * gWindowWidth + originX] & 0x00ffffffu) != (expectedColor & 0x00ffffffu),

@@ -15,7 +15,8 @@ class BrowseBackdrop {
             extension == L".avi" || extension == L".mov" || extension == L".m4v";
     }
 public:
-    void reset() { video_.reset(); raster_.reset(); chartPath_.clear(); videoPath_.clear(); cacheKey_.clear(); pixels_.clear(); }
+    void reset() { video_.reset(); raster_.reset(); chartPath_.clear(); videoPath_.clear(); cacheKey_.clear();
+        std::vector<uint32_t>().swap(pixels_); std::vector<uint32_t>().swap(small_); }
     const std::vector<uint32_t>& render(const bms::Chart* chart, int mode, const std::filesystem::path& custom,
         int blur, int opacity, int width, int height, double time) {
         if (mode == 0 || width <= 0 || height <= 0) { if (!videoPath_.empty()) reset(); return empty(); }

@@ -52,6 +52,7 @@
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "dcomp.lib")
+#pragma comment(lib, "d2d1.lib")
 
 #pragma comment(lib, "comctl32.lib")
 
@@ -151,6 +152,9 @@ std::array<int, 4> gVolumes{100, 100, 100, 100};
 int gGearPosition = 1;
 bool gCompositionEnabled{};
 CompositionPresenter gCompositionPresenter;
+bool gGpuFrame{}, gGpuNotePass{}, gGpuUnavailable{};
+std::vector<uint32_t> gGpuForeground;
+int gGpuForegroundWidth{}, gGpuForegroundHeight{}, gGpuForegroundX{};
 std::thread gLoadWorker;
 std::atomic_bool gLoadCancelled{};
 bool gLoading{};
@@ -377,7 +381,7 @@ void loadDisplaySettings() {
     GetPrivateProfileStringW(L"Browse", L"CustomBackground", L"", backgroundName.data(), static_cast<DWORD>(backgroundName.size()), gSettingsFile.c_str());
     gCustomBackgroundName = std::filesystem::path(backgroundName.data()).filename().wstring();
     gGearPosition = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"GearPosition", 1, gSettingsFile.c_str())), 0, 2);
-    gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"DirectComposition", 0, gSettingsFile.c_str()) != 0;
+    gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"GpuRendering", 1, gSettingsFile.c_str()) != 0;
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
     for (size_t i = 0; i < volumeKeys.size(); ++i)
         gVolumes[i] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", volumeKeys[i], 100, gSettingsFile.c_str())), 0, 100);
@@ -424,6 +428,7 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Sound", L"BufferFrames", std::to_wstring(gSoundBufferFrames).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"DirectComposition", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"GpuRendering", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
     for (size_t i = 0; i < volumeKeys.size(); ++i)
         WritePrivateProfileStringW(L"Sound", volumeKeys[i], std::to_wstring(gVolumes[i]).c_str(), gSettingsFile.c_str());
@@ -983,9 +988,19 @@ bool chooseFolder(std::filesystem::path& selected) {
     return false;
 }
 
+void releaseBgaBackplate() {
+    if (gBgaBackplateDc && gBgaBackplateOriginalBitmap) SelectObject(gBgaBackplateDc, gBgaBackplateOriginalBitmap);
+    if (gBgaBackplateBitmap) DeleteObject(gBgaBackplateBitmap);
+    if (gBgaBackplateDc) DeleteDC(gBgaBackplateDc);
+    gBgaBackplateDc = nullptr; gBgaBackplateBitmap = nullptr; gBgaBackplateOriginalBitmap = nullptr;
+    gBgaBackplatePixels = nullptr; gBgaBackplateWidth = gBgaBackplateHeight = 0;
+    gBgaBackplateDirty = true;
+}
+
 void showBrowseView() {
     if (gLoading) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
     gCompositionPresenter.reset();
+    std::vector<uint32_t>().swap(gGpuForeground);
     gFeedback.reset();
     gGrooveGauge.reset();
     gKeyBeams.reset();
@@ -996,7 +1011,10 @@ void showBrowseView() {
     gShowingResult = false;
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
-    gAudio.stop();
+    gAudio.releaseSong();
+    gBgaRaster.reset();
+    gTextRaster.clear();
+    releaseBgaBackplate();
     startUiEffects();
     gPressed.fill(false);
     gHolds.fill(LongNoteHold{});
@@ -1028,8 +1046,11 @@ void beginSelectedChart() {
     const auto path = gCharts[static_cast<size_t>(index)].path;
     if (!gCharts[static_cast<size_t>(index)].playable) { setStatus(gCharts[static_cast<size_t>(index)].blockReason); return; }
     captureBrowseBackdrop();
+    gGpuUnavailable = false;
     stopBrowseMedia();
     gSongPreview.pauseWarmup(true);
+    gSongPreview.clearCache();
+    gBrowseBackdrop.reset();
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gLoadResult = {}; gLoadResult.playback = true; gLoadResult.index = index;
     gLoading = true; gLoadCancelled = false;
@@ -1130,7 +1151,11 @@ void finishPlayback() {
     gShowingResult = true;
     gResultGaugeCleared = gGrooveGauge.clearConditionMet();
     gResultGaugeFailed = gGrooveGauge.depleted();
-    gAudio.stop();
+    gAudio.releaseSong();
+    gBgaRaster.reset();
+    gCompositionPresenter.reset();
+    releaseBgaBackplate();
+    std::vector<uint32_t>().swap(gGpuForeground);
     startUiEffects();
     gVideoBga.reset();
     gPressed.fill(false);
@@ -1264,8 +1289,11 @@ void drawTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLOR
 void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale) {
     if (dc == gBackBufferDc && gBackBufferPixels) {
         GdiFlush();
+        RECT drawRect = rect;
+        if (gGpuFrame) OffsetRect(&drawRect, -gGpuForegroundX, 0);
         try {
-        if (gTextRaster.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, text, rect, font, color, scale,
+        if (gTextRaster.draw(gGpuFrame ? gGpuForeground.data() : static_cast<uint32_t*>(gBackBufferPixels),
+            gGpuFrame ? gGpuForegroundWidth : gBackBufferWidth, gGpuFrame ? gGpuForegroundHeight : gBackBufferHeight, text, drawRect, font, color, scale,
             drawTextBody)) return;
         } catch (...) { gTextRaster.clear(); }
     }
@@ -1297,6 +1325,11 @@ void frameRect(HDC dc, RECT rect, COLORREF color) {
 }
 
 void fillGameRect(HDC dc, RECT rect, COLORREF color, const RECT& clip) {
+    if (gGpuNotePass) {
+        gCompositionPresenter.rectangle(static_cast<float>(std::max(rect.left, clip.left)), static_cast<float>(std::max(rect.top, clip.top)),
+            static_cast<float>(std::min(rect.right, clip.right)), static_cast<float>(std::min(rect.bottom, clip.bottom)), color);
+        return;
+    }
     if (dc != gBackBufferDc || !gBackBufferPixels) {
         fillRect(dc, rect, color);
         return;
@@ -1317,6 +1350,11 @@ void fillGameRect(HDC dc, RECT rect, COLORREF color, const RECT& clip) {
 }
 
 void fillGameRectSubpixel(HDC dc, int left, double top, int right, double bottom, COLORREF color, const RECT& clip) {
+    if (gGpuNotePass) {
+        gCompositionPresenter.rectangle(static_cast<float>(std::max(left, static_cast<int>(clip.left))), static_cast<float>(std::max(top, static_cast<double>(clip.top))),
+            static_cast<float>(std::min(right, static_cast<int>(clip.right))), static_cast<float>(std::min(bottom, static_cast<double>(clip.bottom))), color);
+        return;
+    }
     if (dc != gBackBufferDc || !gBackBufferPixels) {
         RECT rect{left, static_cast<LONG>(std::floor(top)), right, static_cast<LONG>(std::ceil(bottom))};
         fillRect(dc, rect, color); return;
@@ -1783,8 +1821,15 @@ void drawGameScreen(HDC dc) {
     const double lastVisibleTime = gPlayhead + visibleAhead;
     const auto firstNote = std::lower_bound(chart.notes.begin(), chart.notes.end(), firstVisibleTime,
         [](const bms::Note& note, double time) { return note.timeSeconds < time; });
-    const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), judgeY + 38 };
+    const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), judgeY + (gGpuFrame ? 4 : 38) };
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
+    gGpuNotePass = gGpuFrame && directRaster;
+    if (gGpuFrame) {
+        gGpuForegroundX = std::max(0, fieldX - 64);
+        gGpuForegroundWidth = std::min(gWindowWidth, fieldX + gearWidth + 64) - gGpuForegroundX;
+        gGpuForegroundHeight = std::min(gWindowHeight, std::max(judgeY + 128, top + 484));
+        gGpuForeground.assign(static_cast<size_t>(gGpuForegroundWidth) * gGpuForegroundHeight, 0);
+    }
     int noteClip = 0;
     if (directRaster) { BMS_PERF_SCOPE(syncMs); GdiFlush(); }
     else {
@@ -1828,6 +1873,7 @@ void drawGameScreen(HDC dc) {
         fillGameRect(dc, head, color, noteBounds);
     }
     if (noteClip) RestoreDC(dc, noteClip);
+    gGpuNotePass = false;
     BMS_PERF_SET(visibleNotes, visibleNotes);
     }
     {
@@ -1836,14 +1882,24 @@ void drawGameScreen(HDC dc) {
         const int coverBottom = judgeY * gLaneCoverPercent / 100;
         const RECT coverRect{ fieldX, 0, fieldX + layout.totalWidth(), coverBottom };
         fillGameRect(dc, coverRect, RGB(12, 12, 12), client);
+        if (gGpuFrame) gCompositionPresenter.rectangle(static_cast<float>(coverRect.left), 0,
+            static_cast<float>(coverRect.right), static_cast<float>(coverRect.bottom), RGB(12, 12, 12));
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
     if (directRaster) KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
-    if (directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
+    if (directRaster) gFeedback.draw(gGpuFrame ? gGpuForeground.data() : static_cast<uint32_t*>(gBackBufferPixels),
+        gGpuFrame ? gGpuForegroundWidth : gBackBufferWidth, gGpuFrame ? gGpuForegroundHeight : gBackBufferHeight,
+        gGpuFrame ? fieldX - gGpuForegroundX : fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
     if (keyGuideVisible(gPlayhead)) {
         for (int lane = 0; lane < 8; ++lane) {
             const std::wstring label = keyName(gLaneKeys[static_cast<size_t>(lane)]);
             RECT keyLabel{ layout.left(lane) + 3, judgeY - 30, layout.right(lane) - 3, judgeY - 6 };
+            if (gGpuFrame) {
+                OffsetRect(&keyLabel, -gGpuForegroundX, 0);
+                gTextRaster.draw(gGpuForeground.data(), gGpuForegroundWidth, gGpuForegroundHeight,
+                    label, keyLabel, gSmallFont, RGB(235, 235, 235), 1.0, drawTextBody, false);
+                continue;
+            }
             SetTextColor(dc, RGB(235, 235, 235)); SetBkMode(dc, TRANSPARENT);
             HGDIOBJ oldFont = SelectObject(dc, gSmallFont);
             DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &keyLabel, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -2218,7 +2274,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gGearChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_GEAR_POSITION, 24, 1280, 300, 140);
         for (const wchar_t* name : {L"왼쪽", L"가운데", L"오른쪽"}) SendMessageW(gGearChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
         SendMessageW(gGearChoice, CB_SETCURSEL, gGearPosition, 0);
-        gCompositionChoice = settingsControl(window, L"BUTTON", L"DirectComposition 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 1278, 330, 32);
+        gCompositionChoice = settingsControl(window, L"BUTTON", L"GPU 노트 렌더링 (DirectComposition)", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 1278, 330, 32);
         SendMessageW(gCompositionChoice, BM_SETCHECK, gCompositionEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
         settingsControl(window, L"STATIC", L"레인 투명도", 0, 0, 24, 330, 300, 24);
         gLaneTransparencySlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_LANE_TRANSPARENCY, 24, 360, 270, 42);
@@ -2425,6 +2481,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         if (id == ID_COMPOSITION) {
             gCompositionEnabled = SendMessageW(gCompositionChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            gGpuUnavailable = false;
             gCompositionPresenter.reset(); saveDisplaySettings(); return 0;
         }
         if (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7 && HIWORD(wParam) == BN_CLICKED) {
@@ -2686,6 +2743,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gLoadCancelled) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
             else {
+                gAudio.releaseSong(); gLoadResult.chart = {};
                 startUiEffects();
                 for (HWND control : {gList, gFolder, gStatus, gInfo, gOpen, gPlay, gRescan, gSettingsButton, gHiddenSongs})
                     if (control) ShowWindow(control, SW_SHOW);
@@ -2695,6 +2753,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (!gLoadResult.error.empty()) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
             else {
+                gAudio.releaseSong(); gLoadResult.chart = {};
                 startUiEffects();
                 for (HWND control : {gList, gFolder, gStatus, gInfo, gOpen, gPlay, gRescan, gSettingsButton, gHiddenSongs})
                     if (control) ShowWindow(control, SW_SHOW);
@@ -2851,14 +2910,22 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         const int height = client.bottom - client.top;
         ensureBackBuffer(dc, width, height);
         if (gBackBufferDc && gBackBufferBitmap) {
+            gGpuFrame = gPlaying && gCompositionEnabled && !gGpuUnavailable;
+            if (gGpuFrame && !gCompositionPresenter.prepare(window, width, height)) { gGpuFrame = false; gGpuUnavailable = true; }
             if (gPlaying) drawGameScreen(gBackBufferDc); else if (gShowingResult) drawResultScreen(gBackBufferDc); else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc); else drawBrowseScreen(gBackBufferDc);
             GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
             { BMS_PERF_SCOPE(presentMs);
-                if (!(gPlaying && gCompositionEnabled && gCompositionPresenter.present(window, gBackBufferPixels, width, height))) {
+                if (!(gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height,
+                        gGpuForeground.data(), gGpuForegroundWidth, gGpuForegroundHeight, gGpuForegroundX))) {
+                    if (gGpuFrame) {
+                        gGpuFrame = false; gGpuUnavailable = true;
+                        drawGameScreen(gBackBufferDc); GdiFlush();
+                    }
                     gCompositionPresenter.reset();
                     BitBlt(dc, 0, 0, width, height, gBackBufferDc, 0, 0, SRCCOPY);
                 }
             }
+            gGpuFrame = false;
         } else {
             if (gPlaying) drawGameScreen(dc); else if (gShowingResult) drawResultScreen(dc); else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(dc); else drawBrowseScreen(dc);
         }

@@ -95,7 +95,8 @@ public:
                     const unsigned r = (((color >> 16) & 255) * alpha + ((before >> 16) & 255) * inverse + 127) / 255;
                     const unsigned g = (((color >> 8) & 255) * alpha + ((before >> 8) & 255) * inverse + 127) / 255;
                     const unsigned b = ((color & 255) * alpha + (before & 255) * inverse + 127) / 255;
-                    output[x] = 0xff000000u | (r << 16) | (g << 8) | b;
+                    const unsigned combinedAlpha = alpha + ((before >> 24) * inverse + 127) / 255;
+                    output[x] = (combinedAlpha << 24) | (r << 16) | (g << 8) | b;
                 }
             }
         }

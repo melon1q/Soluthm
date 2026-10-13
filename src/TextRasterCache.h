@@ -12,6 +12,7 @@ class TextRasterCache {
     struct Sprite {
         std::wstring text; HFONT font{}; COLORREF color{};
         int width{}, height{}; uint64_t used{};
+        bool outlined{};
         std::vector<uint32_t> pixels;
     };
     struct Surface {
@@ -51,21 +52,22 @@ class TextRasterCache {
         const unsigned r = ((source >> 16) & 255) + (((target >> 16) & 255) * inverse + 127) / 255;
         const unsigned g = ((source >> 8) & 255) + (((target >> 8) & 255) * inverse + 127) / 255;
         const unsigned b = (source & 255) + ((target & 255) * inverse + 127) / 255;
-        target = 0xff000000u | (std::min(r, 255u) << 16) | (std::min(g, 255u) << 8) | std::min(b, 255u);
+        const unsigned combinedAlpha = alpha + ((target >> 24) * inverse + 127) / 255;
+        target = (combinedAlpha << 24) | (std::min(r, 255u) << 16) | (std::min(g, 255u) << 8) | std::min(b, 255u);
     }
 public:
-    void clear() { sprites_.clear(); clock_ = 0; }
+    void clear() { std::vector<Sprite>().swap(sprites_); std::vector<Axis>().swap(xAxis_); std::vector<Axis>().swap(yAxis_); clock_ = 0; }
     template<class Renderer> bool draw(uint32_t* target, int width, int height, const std::wstring& text, RECT rect,
-        HFONT font, COLORREF color, double scale, Renderer render) {
+        HFONT font, COLORREF color, double scale, Renderer render, bool outlined = true) {
         if (!target || text.empty() || width <= 0 || height <= 0 || scale <= 0) return false;
-        auto found = std::find_if(sprites_.begin(), sprites_.end(), [&](const Sprite& item) { return item.text == text && item.font == font && item.color == color; });
+        auto found = std::find_if(sprites_.begin(), sprites_.end(), [&](const Sprite& item) { return item.text == text && item.font == font && item.color == color && item.outlined == outlined; });
         if (found == sprites_.end()) {
             HDC measure = CreateCompatibleDC(nullptr); if (!measure) return false;
             if (font) SelectObject(measure, font);
             SIZE size{}; TEXTMETRICW metrics{};
             GetTextExtentPoint32W(measure, text.c_str(), static_cast<int>(text.size()), &size); GetTextMetricsW(measure, &metrics);
             DeleteDC(measure);
-            Sprite sprite; sprite.text = text; sprite.font = font; sprite.color = color;
+            Sprite sprite; sprite.text = text; sprite.font = font; sprite.color = color; sprite.outlined = outlined;
             sprite.width = std::max(1L, size.cx) + 16; sprite.height = std::max(1L, metrics.tmHeight) + 16;
             if (sprite.width > 4096 || sprite.height > 512) return false;
             Surface black(sprite.width, sprite.height), white(sprite.width, sprite.height);
@@ -87,7 +89,7 @@ public:
             std::vector<unsigned char> outline(count, 0);
             for (int y = 0; y < sprite.height; ++y) for (int x = 0; x < sprite.width; ++x) {
                 const unsigned alpha = sprite.pixels[static_cast<size_t>(y) * sprite.width + x] >> 24;
-                if (!alpha) continue;
+                if (!alpha || !outlined) continue;
                 for (const auto& offset : offsets) {
                     const int xx = x + offset.x, yy = y + offset.y;
                     if (xx < 0 || yy < 0 || xx >= sprite.width || yy >= sprite.height) continue;

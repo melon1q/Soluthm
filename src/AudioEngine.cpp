@@ -167,9 +167,7 @@ bool AudioEngine::loadEffect(const std::wstring& effectId, const std::filesystem
 bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled, bool tolerateDecodeFailures) {
     configureDecodeRate();
     prepareCancelled_ = cancelled;
-    stop();
-    samples_.clear();
-    bgm_.clear();
+    releaseSong();
     durationSeconds_ = chart.durationSeconds;
     nextBgm_ = 0;
     size_t decodedBytes = 0;
@@ -297,6 +295,15 @@ void AudioEngine::stop() {
     mixBuffer_.clear(); voices_.clear();
     playbackEpoch_ = {};
     { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); }
+}
+
+void AudioEngine::releaseSong() {
+    stop();
+    samples_.clear(); samples_.rehash(0);
+    std::vector<BgmFrame>().swap(bgm_);
+    std::vector<Voice>().swap(voices_);
+    std::vector<float>().swap(mixBuffer_);
+    durationSeconds_ = 0;
 }
 
 void AudioEngine::trigger(const std::wstring& sampleId) {

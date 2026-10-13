@@ -86,6 +86,11 @@ int main(int argc, char** argv) {
             std::cout << "AudioTests: generated WAV decoded with Windows Media Foundation.\n";
         }
         if (result == 0) {
+            if (audio.decodedBytes() == 0) throw std::runtime_error("decoded song memory was not allocated");
+            audio.releaseSong();
+            if (audio.decodedBytes() != 0 || audio.durationSeconds() != 0 || audio.isRunning())
+                throw std::runtime_error("song memory was retained after release");
+            if (!audio.prepare(chart, error)) throw std::runtime_error("song reload after release failed");
             AudioEngineTestAccess::verifyMixing();
             audio.setVolumes(0, 0, 0, 0);
             for (uint32_t frames : {32u, 64u, 128u, 256u, 512u, 1024u}) {

@@ -11,6 +11,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 add_compile_options(/utf-8 /W4 /permissive- /EHsc /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX)
 
+add_executable(BmsGpuTests tests/GpuTests.cpp)
+target_include_directories(BmsGpuTests PRIVATE src)
+add_test(NAME BmsGpuTests COMMAND BmsGpuTests)
+
 add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp)
 target_include_directories(bms_core PUBLIC src)
 
