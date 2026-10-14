@@ -1,4 +1,5 @@
 #include "BmsParser.h"
+#include "BgaTimeline.h"
 #include "ChartOrdering.h"
 #include "PreviewTiming.h"
 
@@ -77,6 +78,12 @@ int main(int argc, char** argv) {
         require(result.chart.genre == L"테스트 장르", "#GENRE must be preserved exactly");
         require(result.chart.playLevel == L"3", "#DIFFICULTY chart category must not override #PLAYLEVEL");
         require(result.chart.bgm.size() == 1 && std::abs(result.chart.bgm.front().timeSeconds) < 0.001, "BGM 이벤트 시간 실패");
+        bms::Chart delayedMusic;
+        delayedMusic.bgm = {{2.5, L"01"}, {4.0, L"02"}};
+        require(std::abs(bms::bgaTimelineSeconds(delayedMusic, 0.0) + 2.5) < 0.001 &&
+            std::abs(bms::bgaTimelineSeconds(delayedMusic, 2.5)) < 0.001 &&
+            std::abs(bms::bgaTimelineSeconds(delayedMusic, 5.0) - 2.5) < 0.001,
+            "BGA timeline did not wait for the first background-music event");
         require(findNote(result.chart, 1, 0, true) && std::abs(findNote(result.chart, 1, 0, true)->lengthSeconds - 1.0) < 0.001, "LNOBJ 롱노트 변환 실패");
         require(findNote(result.chart, 0, 1), "스크래치 채널 매핑 실패");
         require(findNote(result.chart, 6, 1) && findNote(result.chart, 7, 1), "7키 확장 채널 매핑 실패");
@@ -171,6 +178,21 @@ int main(int argc, char** argv) {
         writeWave(extensionFallbackRoot / L"click.wav");
         auto exactExtension = bms::BmsParser().parse(extensionFallbackPath);
         require(exactExtension.chart.samples.at(L"01").filename() == L"click.wav", "정확히 선언된 음원 파일보다 확장자 대체를 우선함");
+
+        const auto gmFallbackRoot = root / L"gm-zero-based";
+        std::filesystem::create_directories(gmFallbackRoot);
+        writeWave(gmFallbackRoot / L"gm_000.ogg");
+        writeWave(gmFallbackRoot / L"gm_002.ogg");
+        const auto gmFallbackPath = gmFallbackRoot / L"gm-fallback.bms";
+        writeChart(gmFallbackPath, L"#PLAYER 1\n#TITLE GM fallback\n#BPM 120\n#WAV01 gm_001.ogg\n#00018:01\n");
+        auto gmFallback = bms::BmsParser().parse(gmFallbackPath);
+        require(gmFallback.chart.samples.contains(L"01") && gmFallback.chart.samples.at(L"01").filename() == L"gm_000.ogg",
+            "누락된 gm_001이 0번부터 시작하는 GM 샘플 세트의 gm_000으로 대체되지 않음");
+        require(gmFallback.chart.playable, "GM 번호 예외가 채보 실행 가능 상태를 유지하지 못함");
+        writeWave(gmFallbackRoot / L"gm_001.ogg");
+        gmFallback = bms::BmsParser().parse(gmFallbackPath);
+        require(gmFallback.chart.samples.at(L"01").filename() == L"gm_001.ogg",
+            "정확히 선언된 gm_001보다 호환 대체 음원을 우선함");
 
         const auto malformedPath = root / L"malformed.bme";
         writeChart(malformedPath, L"#PLAYER 1\n#TITLE Malformed\n#BPM 120\n#WAV01 click.wav\n#00011:01Z\n");

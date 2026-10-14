@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "BmsParser.h"
+#include "BgaTimeline.h"
 #include "ChartOrdering.h"
 #include "SongLibrary.h"
 #include "SongGrouping.h"
@@ -1142,7 +1143,7 @@ void finishSelectedChart() {
         if (gVideoBga.update(0.0)) gBgaBackplateDirty = true;
     }
     gBgaBackplateDirty = true;
-    updateBgaState(gCharts[static_cast<size_t>(index)], 0);
+    updateBgaState(gCharts[static_cast<size_t>(index)], bms::bgaTimelineSeconds(gCharts[static_cast<size_t>(index)], 0));
     gJudgementText.clear();
     gJudgementUntil = {};
     gComboPop.reset();
@@ -1176,7 +1177,7 @@ void finishSelectedChart() {
     gPlayhead = 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");
-    updateBgaState(gCharts[static_cast<size_t>(index)], 0);
+    updateBgaState(gCharts[static_cast<size_t>(index)], bms::bgaTimelineSeconds(gCharts[static_cast<size_t>(index)], 0));
     gFramePacer.reset(gTargetFps);
     InvalidateRect(gWindow, nullptr, TRUE);
 }
@@ -1261,7 +1262,7 @@ void restartPlayback() {
         gVideoBga.update(0.0);
     }
     releaseBgaBackplate();
-    updateBgaState(chart, 0);
+    updateBgaState(chart, bms::bgaTimelineSeconds(chart, 0));
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetFocus(gWindow);
     gFramePacer.reset(gTargetFps);
@@ -1316,7 +1317,8 @@ int keyLane(WPARAM key, LPARAM detail) {
 void pressLane(int lane) {
     if (!gPlaying || lane < 0 || lane > 7 || gPressed[static_cast<size_t>(lane)]) return;
     gPlayhead = gAudio.positionSeconds();
-    updateBgaState(gCharts[static_cast<size_t>(gActiveChartIndex)], gPlayhead);
+    const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
+    updateBgaState(chart, bms::bgaTimelineSeconds(chart, gPlayhead));
     gPressed[static_cast<size_t>(lane)] = true;
     if (lane == 0) gScratchDisc.update(gPlayhead, true);
     gKeyBeams.setPressed(lane, true, gPlayhead);
@@ -1365,8 +1367,10 @@ void updatePlaybackFrame() {
         return;
     }
     const auto& notes = gCharts[static_cast<size_t>(index)].notes;
-    { BMS_PERF_SCOPE(videoMs); gVideoBga.update(gPlayhead); }
-    updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
+    const auto& chart = gCharts[static_cast<size_t>(index)];
+    const double bgaTime = bms::bgaTimelineSeconds(chart, gPlayhead);
+    { BMS_PERF_SCOPE(videoMs); if (bgaTime >= 0) gVideoBga.update(bgaTime); }
+    updateBgaState(chart, bgaTime);
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
         const HoldResult result = gHolds[lane].update(gPlayhead, gPressed[lane], judgementWindows(gJudgementProfile).goodMs / 1000.0);
         showHoldJudgement(result);
@@ -1606,8 +1610,9 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const LaneLayout layout{fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth};
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
-    gVideoBga.request(gPlayhead, width, height);
-    const auto videoFrame = gVideoBga.frame();
+    const double bgaTime = bms::bgaTimelineSeconds(chart, gPlayhead);
+    if (bgaTime >= 0) gVideoBga.request(bgaTime, width, height);
+    const auto videoFrame = bgaTime >= 0 ? gVideoBga.frame() : nullptr;
     if (!ensureBgaBackplate(dc, width, height)) {
         fillRect(dc, client, RGB(10, 14, 21));
         return;

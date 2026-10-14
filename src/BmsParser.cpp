@@ -525,6 +525,22 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
             const auto candidate = files.find(stem + extension);
             if (candidate != files.end()) return std::pair{candidate->second, true};
         }
+        // Some zero-based GM sample sets omit gm_001 while keeping gm_000 and
+        // gm_002. Map that one missing entry to the available first sample so
+        // the chart remains playable instead of failing on the missing file.
+        if (stem == L"gm_001") {
+            bool hasFirst = false, hasSecond = false;
+            for (const auto* extension : { L".wav", L".ogg", L".mp3" }) {
+                hasFirst |= files.contains(std::wstring(L"gm_000") + extension);
+                hasSecond |= files.contains(std::wstring(L"gm_002") + extension);
+            }
+            if (hasFirst && hasSecond) {
+                for (const auto* extension : { L".wav", L".ogg", L".mp3" }) {
+                    const auto candidate = files.find(std::wstring(L"gm_000") + extension);
+                    if (candidate != files.end()) return std::pair{candidate->second, true};
+                }
+            }
+        }
         return std::pair{requested, false};
     };
     for (const auto& id : needed) {
