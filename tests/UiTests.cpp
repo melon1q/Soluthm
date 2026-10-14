@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 
 void require(bool condition, const char* text) { if (!condition) throw std::runtime_error(text); }
 void writeWave(const std::filesystem::path& path, uint32_t frames = 2205) {
@@ -194,6 +195,31 @@ int wmain(int argc, wchar_t** argv) {
         HWND settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
         require(GetDlgItem(app.main, 1010) == nullptr && GetDlgItem(app.main, 1009) == nullptr, "old setting buttons remain in song list");
         require(settingsItem(settings, 1010) && settingsItem(settings, 1009), "setting buttons were not moved");
+        for (int id : {1260, 1261, 1262, 1263, 1264, 1265})
+            require(IsWindowVisible(settingsItem(settings, id)), "summary setting is missing from the initial tab");
+        require(!IsWindowVisible(settingsItem(settings, 1012)), "gameplay settings showed instead of the initial summary tab");
+        choose(settings, 1260, 3);
+        require(GetPrivateProfileIntW(L"Display", L"FPS", 0, config.c_str()) == 400 &&
+            SendMessageW(settingsItem(settings, 1012), CB_GETCURSEL, 0, 0) == 3, "summary FPS was not synchronized with graphics settings");
+        choose(settings, 1260, 2);
+        choose(settings, 1261, 4);
+        require(GetPrivateProfileIntW(L"Display", L"Brightness", 255, config.c_str()) == 40 &&
+            SendMessageW(settingsItem(settings, 1021), CB_GETCURSEL, 0, 0) == 4, "summary BGA brightness was not synchronized with gameplay settings");
+        choose(settings, 1261, 6);
+        choose(settings, 1262, 8);
+        require(GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 10 &&
+            SendMessageW(settingsItem(settings, 1013), CB_GETCURSEL, 0, 0) == 8, "summary note speed was not synchronized with gameplay settings");
+        choose(settings, 1262, 6);
+        choose(settings, 1263, 1);
+        require(GetPrivateProfileIntW(L"Gameplay", L"JudgementProfile", -1, config.c_str()) == 1 &&
+            SendMessageW(settingsItem(settings, 1026), CB_GETCURSEL, 0, 0) == 1, "summary judgement profile was not synchronized");
+        choose(settings, 1263, 2);
+        choose(settings, 1265, 1);
+        require(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", -1, config.c_str()) == 1 &&
+            SendMessageW(settingsItem(settings, 1029), CB_GETCURSEL, 0, 0) == 1, "summary gauge mode was not synchronized");
+        choose(settings, 1265, 0);
+        require(SendMessageW(settingsItem(settings, 1264), CB_GETCOUNT, 0, 0) == 3, "summary screen mode choices missing");
+        screenshot(settings, validation / L"settings-summary.bmp");
         const auto relativeTop = [&](HWND control) {
             RECT bounds{}; GetWindowRect(control, &bounds);
             MapWindowPoints(nullptr, settings, reinterpret_cast<POINT*>(&bounds), 2);
@@ -419,19 +445,41 @@ int wmain(int argc, wchar_t** argv) {
             require(SendMessageTimeoutW(app.main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, &response) != 0, "UI blocked during audio preparation");
             return (GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) == 0;
         }), "test chart playback failed");
+        const DWORD appThread = GetWindowThreadProcessId(app.main, nullptr);
+        auto focusedWindow = [&] {
+            GUITHREADINFO info{ sizeof(info) };
+            return GetGUIThreadInfo(appThread, &info) ? info.hwndFocus : nullptr;
+        };
         Sleep(500); // Let the asynchronous decoder finish; the hidden list alone also means "loading".
+        SendMessageW(app.main, WM_KILLFOCUS, 0, 0);
+        require(waitUntil([&] { return IsWindowVisible(GetDlgItem(app.main, 1251)); }), "losing focus did not pause gameplay");
+        Sleep(100);
+        require(IsWindowVisible(GetDlgItem(app.main, 1251)) &&
+            (GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) == 0, "pause menu disappeared after focus moved away");
+        SendMessageW(app.main, WM_SETFOCUS, 0, 0);
+        require(waitUntil([&] { return focusedWindow() == GetDlgItem(app.main, 1251); }), "pause menu focus was not restored with the window");
+        postKey(app.main, VK_ESCAPE);
+        require(waitUntil([&] { return !IsWindowVisible(GetDlgItem(app.main, 1251)); }), "Escape did not resume after returning from another window");
         PostMessageW(app.main, WM_KEYDOWN, VK_ESCAPE, 0);
         require(waitUntil([&] {
             return IsWindowVisible(GetDlgItem(app.main, 1251)) &&
                 IsWindowVisible(GetDlgItem(app.main, 1252)) &&
                 IsWindowVisible(GetDlgItem(app.main, 1253));
         }), "Escape did not open the pause menu");
+        require(waitUntil([&] { return focusedWindow() == GetDlgItem(app.main, 1251); }), "pause menu did not focus Resume initially");
+        const std::array<std::pair<UINT, int>, 5> navigation{{
+            {VK_RIGHT, 1252}, {VK_DOWN, 1253}, {VK_UP, 1252}, {VK_LEFT, 1251}, {VK_RIGHT, 1252}
+        }};
+        for (const auto& [key, expectedId] : navigation) {
+            postKey(app.main, key);
+            require(waitUntil([&] { return focusedWindow() == GetDlgItem(app.main, expectedId); }), "pause menu arrow navigation did not move focus");
+        }
         screenshot(app.main, validation / L"pause-menu.bmp");
         postKey(app.main, VK_F2);
         require(waitUntil([&] { return GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 29; }), "pause shortcut did not raise note speed");
         postKey(app.main, VK_PRIOR);
         require(waitUntil([&] { return GetPrivateProfileIntW(L"Display", L"LaneCover", 0, config.c_str()) == 40; }), "pause shortcut did not raise lane guard");
-        postKey(app.main, 'R');
+        postKey(app.main, VK_RETURN);
         require(waitUntil([&] {
             return !IsWindowVisible(GetDlgItem(app.main, 1251)) &&
                 (GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) == 0;
