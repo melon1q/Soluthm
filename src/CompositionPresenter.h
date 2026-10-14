@@ -7,6 +7,8 @@
 #include <vector>
 #include <algorithm>
 #include <cstdint>
+#include <array>
+#include <chrono>
 
 // Hardware composition: CPU backdrop, GPU note rectangles, premultiplied HUD.
 class CompositionPresenter {
@@ -24,6 +26,16 @@ class CompositionPresenter {
     Ptr<ID2D1SolidColorBrush> brush_;
     Ptr<ID2D1Bitmap> overlay_;
     Ptr<ID2D1Bitmap> deck_;
+    struct GpuTimingSlot {
+        Ptr<ID3D11Query> disjoint, start, end;
+        bool pending{};
+    };
+    std::array<GpuTimingSlot, 4> gpuTiming_{};
+    size_t nextGpuTiming_{};
+    double pendingGpuMilliseconds_{};
+    int gpuUsagePercent_{};
+    bool gpuTimingReady_{};
+    std::chrono::steady_clock::time_point gpuUsageWindow_{};
     int deckWidth_{}, deckHeight_{};
     bool frameFailed_{};
     struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; };
@@ -40,6 +52,9 @@ public:
         if (presentationReady_) { CloseHandle(presentationReady_); presentationReady_ = nullptr; }
         rectangles_.clear(); sprites_.clear(); frame_.Reset();
         overlay_.Reset(); deck_.Reset(); deckWidth_ = deckHeight_ = 0;
+        for (auto& timing : gpuTiming_) { timing.disjoint.Reset(); timing.start.Reset(); timing.end.Reset(); timing.pending = false; }
+        nextGpuTiming_ = 0; pendingGpuMilliseconds_ = 0; gpuUsagePercent_ = 0; gpuTimingReady_ = false;
+        gpuUsageWindow_ = {};
         brush_.Reset(); drawingTarget_.Reset(); drawingFactory_.Reset();
         rectangles_.clear(); overlayWidth_ = overlayHeight_ = 0;
         visual_.Reset(); target_.Reset(); composition_.Reset(); swap_.Reset();
@@ -83,6 +98,20 @@ public:
                     D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
                         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingTarget_)) ||
                 FAILED(drawingTarget_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) { reset(); return false; }
+            D3D11_QUERY_DESC queryDesc{};
+            queryDesc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
+            bool timingCreated = true;
+            for (auto& timing : gpuTiming_) {
+                if (FAILED(device_->CreateQuery(&queryDesc, &timing.disjoint))) { timingCreated = false; break; }
+                queryDesc.Query = D3D11_QUERY_TIMESTAMP;
+                if (FAILED(device_->CreateQuery(&queryDesc, &timing.start)) ||
+                    FAILED(device_->CreateQuery(&queryDesc, &timing.end))) { timingCreated = false; break; }
+                queryDesc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
+            }
+            if (!timingCreated) {
+                for (auto& timing : gpuTiming_) { timing.disjoint.Reset(); timing.start.Reset(); timing.end.Reset(); }
+            }
+            gpuUsageWindow_ = std::chrono::steady_clock::now();
         }
         rectangles_.clear();
         frameFailed_ = false;
@@ -138,7 +167,11 @@ public:
         if (!pixels || width <= 0 || height <= 0) return false;
         if ((!swap_ || width != width_ || height != height_) && !prepare(window, width, height)) return false;
         if (frameFailed_) { reset(); return false; }
-        if (!drawFrame(pixels, width, foreground, fw, fh, foregroundX)) { reset(); return false; }
+        collectGpuTiming();
+        GpuTimingSlot* timing = beginGpuTiming();
+        const bool drawn = drawFrame(pixels, width, foreground, fw, fh, foregroundX);
+        finishGpuTiming(timing);
+        if (!drawn) { reset(); return false; }
         // A full presentation queue is normal, not a lost device. Keep drawing the
         // newest frame and submit only when there is room; never wait for a refresh.
         const DWORD ready = WaitForSingleObject(presentationReady_, 0);
@@ -151,7 +184,48 @@ public:
         if (shown != DXGI_ERROR_WAS_STILL_DRAWING && FAILED(shown)) { reset(); return false; }
         return true;
     }
+    int gpuUtilizationPercent() const { return gpuTimingReady_ ? gpuUsagePercent_ : -1; }
 private:
+    GpuTimingSlot* beginGpuTiming() {
+        if (!device_ || !context_) return nullptr;
+        GpuTimingSlot& slot = gpuTiming_[nextGpuTiming_++ % gpuTiming_.size()];
+        if (!slot.disjoint || !slot.start || !slot.end || slot.pending) return nullptr;
+        context_->Begin(slot.disjoint.Get());
+        context_->End(slot.start.Get());
+        if (gpuUsageWindow_.time_since_epoch().count() == 0) gpuUsageWindow_ = std::chrono::steady_clock::now();
+        return &slot;
+    }
+    void finishGpuTiming(GpuTimingSlot* slot) {
+        if (!slot) return;
+        context_->End(slot->end.Get());
+        context_->End(slot->disjoint.Get());
+        slot->pending = true;
+    }
+    void collectGpuTiming() {
+        if (!context_) return;
+        for (auto& slot : gpuTiming_) {
+            if (!slot.pending) continue;
+            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint{};
+            uint64_t start = 0, end = 0;
+            const HRESULT ready = context_->GetData(slot.disjoint.Get(), &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            if (ready == S_FALSE) continue;
+            slot.pending = false;
+            if (FAILED(ready) || disjoint.Disjoint || disjoint.Frequency == 0 ||
+                FAILED(context_->GetData(slot.start.Get(), &start, sizeof(start), D3D11_ASYNC_GETDATA_DONOTFLUSH)) ||
+                FAILED(context_->GetData(slot.end.Get(), &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH)) || end < start) continue;
+            pendingGpuMilliseconds_ += static_cast<double>(end - start) * 1000.0 / static_cast<double>(disjoint.Frequency);
+            gpuTimingReady_ = true;
+        }
+        if (!gpuTimingReady_) return;
+        const auto now = std::chrono::steady_clock::now();
+        if (gpuUsageWindow_.time_since_epoch().count() == 0) gpuUsageWindow_ = now;
+        const double elapsed = std::chrono::duration<double, std::milli>(now - gpuUsageWindow_).count();
+        if (elapsed >= 500.0) {
+            gpuUsagePercent_ = std::clamp(static_cast<int>(std::lround(pendingGpuMilliseconds_ * 100.0 / elapsed)), 0, 100);
+            pendingGpuMilliseconds_ = 0;
+            gpuUsageWindow_ = now;
+        }
+    }
     bool drawFrame(const void* pixels, int width, const uint32_t* foreground, int fw, int fh, int foregroundX) {
         context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0);
         drawingTarget_->BeginDraw();

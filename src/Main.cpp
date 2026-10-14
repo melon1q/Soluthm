@@ -23,6 +23,7 @@
 #include "KeyDeck.h"
 #include "TurntableImage.h"
 #include "CompositionPresenter.h"
+#include "SystemResources.h"
 #include <thread>
 #include <tuple>
 #include <atomic>
@@ -95,6 +96,10 @@ constexpr int ID_BACKGROUND_BLUR = 1037;
 constexpr int ID_BACKGROUND_OPACITY = 1038;
 constexpr int ID_SONG_PREVIEW = 1039;
 constexpr int ID_PREVIEW_VOLUME = 1040;
+constexpr int ID_CPU_LIMIT = 1041;
+constexpr int ID_MEMORY_LIMIT = 1042;
+constexpr int ID_GPU_LIMIT = 1043;
+constexpr int ID_RESOURCE_USAGE = 1044;
 constexpr int ID_CATEGORY_BASE = 1060;
 constexpr int ID_VOLUME_BASE = 1030;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
@@ -141,9 +146,13 @@ HWND gSummaryFps{}, gSummaryBga{}, gSummarySpeed{}, gSummaryJudgement{}, gSummar
 HWND gSoundBufferChoice{};
 HWND gBrowseBackgroundChoice{}, gCustomBackgroundLabel{}, gBackgroundBlurSlider{}, gBackgroundBlurValue{};
 HWND gBackgroundOpacitySlider{}, gBackgroundOpacityValue{}, gSongPreviewChoice{}, gPreviewVolumeSlider{}, gPreviewVolumeValue{};
+HWND gCpuLimitSlider{}, gCpuLimitValue{}, gMemoryLimitSlider{}, gMemoryLimitValue{}, gGpuLimitSlider{}, gGpuLimitValue{}, gResourceUsageChoice{};
 int gBrowseBackgroundMode{}, gBackgroundBlur = 20, gBackgroundOpacity = 70, gPreviewVolume = 50;
+int gCpuLimitPercent = 100, gMemoryLimitPercent = 100, gGpuLimitPercent = 100;
 bool gSongPreviewEnabled{};
+bool gShowResourceUsage{};
 std::wstring gCustomBackgroundName, gBrowseMediaKey, gBrowseAudioKey, gBrowseAudioError;
+std::wstring gMemoryLimitError;
 BrowseBackdrop gBrowseBackdrop;
 SongPreview gSongPreview;
 std::chrono::steady_clock::time_point gBrowseSelectedAt{};
@@ -165,7 +174,9 @@ std::array<int, 4> gVolumes{100, 100, 100, 100};
 int gGearPosition = 1;
 bool gCompositionEnabled{};
 CompositionPresenter gCompositionPresenter;
+SystemResources gSystemResources;
 bool gGpuFrame{}, gGpuNotePass{}, gGpuUnavailable{};
+int gGpuFrameAccumulator = 100;
 std::thread gLoadWorker;
 std::atomic_bool gLoadCancelled{};
 bool gLoading{};
@@ -390,6 +401,12 @@ void loadDisplaySettings() {
     gBackgroundOpacity = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Opacity", 70, gSettingsFile.c_str())), 0, 100);
     gSongPreviewEnabled = GetPrivateProfileIntW(L"Sound", L"SongPreview", 0, gSettingsFile.c_str()) != 0;
     gPreviewVolume = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"PreviewVolume", 50, gSettingsFile.c_str())), 0, 100);
+    gCpuLimitPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"System", L"CpuLimitPercent", 100, gSettingsFile.c_str())), 10, 100);
+    gMemoryLimitPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"System", L"MemoryLimitPercent", 100, gSettingsFile.c_str())), 10, 100);
+    gGpuLimitPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"System", L"GpuLimitPercent", 100, gSettingsFile.c_str())), 10, 100);
+    gShowResourceUsage = GetPrivateProfileIntW(L"System", L"ShowUsage", 0, gSettingsFile.c_str()) != 0;
+    gMemoryLimitError.clear();
+    gSystemResources.setMemoryLimitPercent(gMemoryLimitPercent, gMemoryLimitError);
     std::array<wchar_t, 1024> backgroundName{};
     GetPrivateProfileStringW(L"Browse", L"CustomBackground", L"", backgroundName.data(), static_cast<DWORD>(backgroundName.size()), gSettingsFile.c_str());
     gCustomBackgroundName = std::filesystem::path(backgroundName.data()).filename().wstring();
@@ -439,6 +456,10 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Sound", L"SongPreview", gSongPreviewEnabled ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Sound", L"PreviewVolume", std::to_wstring(gPreviewVolume).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Sound", L"BufferFrames", std::to_wstring(gSoundBufferFrames).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"System", L"CpuLimitPercent", std::to_wstring(gCpuLimitPercent).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"System", L"MemoryLimitPercent", std::to_wstring(gMemoryLimitPercent).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"System", L"GpuLimitPercent", std::to_wstring(gGpuLimitPercent).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"System", L"ShowUsage", gShowResourceUsage ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"DirectComposition", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"GpuRendering", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
@@ -1274,6 +1295,8 @@ void handlePausedKey(WPARAM key, bool repeated) {
             gPauseSelection = static_cast<size_t>((static_cast<int>(gPauseSelection) + direction + count) % count);
             if (gPauseButtons[gPauseSelection]) SetFocus(gPauseButtons[gPauseSelection]);
             for (HWND button : gPauseButtons) if (button) InvalidateRect(button, nullptr, FALSE);
+            InvalidateRect(gWindow, nullptr, FALSE);
+            UpdateWindow(gWindow);
         }
     } else if (key == 'R') {
         if (!repeated) restartPlayback();
@@ -1404,8 +1427,56 @@ void drawTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLOR
     if (old) SelectObject(dc, old);
 }
 
+void drawResourceUsageOverlay(HDC dc) {
+    if (!gShowResourceUsage || !gBackBufferPixels || gBackBufferWidth <= 0 || gBackBufferHeight <= 0) return;
+    SystemResourceSnapshot values = gSystemResources.sample();
+    if (gCompositionEnabled && !values.gpuAvailable) {
+        const int rendererUsage = gCompositionPresenter.gpuUtilizationPercent();
+        if (rendererUsage >= 0) {
+            values.gpuPercent = rendererUsage;
+            values.gpuAvailable = true;
+        }
+    }
+    const std::array<std::wstring, 3> lines{
+        L"(CPU 사용량) = " + std::to_wstring(values.cpuPercent) + L"%",
+        L"(메모리 사용량) = " + number(values.memoryPercent, 1) + L"%",
+        gCompositionEnabled ? L"(GPU 사용량) = " + (values.gpuAvailable ? std::to_wstring(values.gpuPercent) + L"%" : L"--%") : L""
+    };
+    SetBkMode(dc, TRANSPARENT);
+    HGDIOBJ oldFont = gSmallFont ? SelectObject(dc, gSmallFont) : nullptr;
+    constexpr int lineHeight = 22;
+    const int right = gBackBufferWidth - 18;
+    const int left = std::max(12, right - 300);
+    int row = 0;
+    for (const auto& line : lines) {
+        if (line.empty()) continue;
+        const int top = 14 + row++ * lineHeight;
+        RECT bounds{left, top, right, top + lineHeight};
+        constexpr std::array<POINT, 4> outline{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
+        SetTextColor(dc, RGB(0, 0, 0));
+        for (const POINT offset : outline) {
+            RECT shifted = bounds;
+            OffsetRect(&shifted, offset.x, offset.y);
+            DrawTextW(dc, line.c_str(), static_cast<int>(line.size()), &shifted,
+                DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        }
+        SetTextColor(dc, RGB(248, 250, 252));
+        DrawTextW(dc, line.c_str(), static_cast<int>(line.size()), &bounds,
+            DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    if (oldFont) SelectObject(dc, oldFont);
+}
+
 bool queueGpuText(const uint32_t* pixels, int width, int height, int left, int top, int drawWidth, int drawHeight, uint64_t id) {
     return gCompositionPresenter.sprite(pixels, width, height, left, top, drawWidth, drawHeight, id);
+}
+
+bool shouldRenderGpuFrame() {
+    if (gPaused || gGpuLimitPercent >= 100) return true;
+    gGpuFrameAccumulator += std::clamp(gGpuLimitPercent, 10, 100);
+    if (gGpuFrameAccumulator < 100) return false;
+    gGpuFrameAccumulator -= 100;
+    return true;
 }
 
 void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale) {
@@ -1913,6 +1984,20 @@ void drawPauseOverlay(HDC dc) {
         gpuText(L"F1 / F2     노트 배속: " + number(gNoteSpeed, 2) + L"x", speedLine, gFont, RGB(235, 240, 246));
         gpuText(L"PageUp / PageDown     레인 가드: " + std::to_wstring(gLaneCoverPercent) + L"%", guardLine, gFont, RGB(235, 240, 246));
         gpuText(L"ARROWS: SELECT   ENTER: OK   ESC: RESUME   R: RESTART   Q: QUIT", shortcuts, gSmallFont, RGB(166, 184, 202));
+        constexpr int buttonWidth = 140, buttonGap = 14, buttonHeight = 52;
+        for (size_t i = 0; i < gPauseButtons.size(); ++i) {
+            const int buttonLeft = left + 26 + static_cast<int>(i) * (buttonWidth + buttonGap);
+            const int buttonTop = top + 270;
+            const RECT button{buttonLeft, buttonTop, buttonLeft + buttonWidth, buttonTop + buttonHeight};
+            const COLORREF fill = i == gPauseSelection ? RGB(68, 73, 80) : RGB(35, 39, 44);
+            gCompositionPresenter.rectangle(static_cast<float>(button.left), static_cast<float>(button.top),
+                static_cast<float>(button.right), static_cast<float>(button.bottom), RGB(120, 129, 139));
+            gCompositionPresenter.rectangle(static_cast<float>(button.left + 1), static_cast<float>(button.top + 1),
+                static_cast<float>(button.right - 1), static_cast<float>(button.bottom - 1), fill);
+            wchar_t label[32]{};
+            if (gPauseButtons[i]) GetWindowTextW(gPauseButtons[i], label, static_cast<int>(std::size(label)));
+            gpuText(label, button, gResultNextFont ? gResultNextFont : gFont, RGB(245, 250, 255));
+        }
     } else if (dc == gBackBufferDc && gBackBufferPixels) {
         auto* pixels = static_cast<uint32_t*>(gBackBufferPixels);
         const size_t count = static_cast<size_t>(gBackBufferWidth) * gBackBufferHeight;
@@ -2242,7 +2327,9 @@ void scrollSettings(HWND window, int position) {
     RECT client{}; GetClientRect(window, &client);
     const int viewportHeight = std::max(1, static_cast<int>(client.bottom) - 174);
     MoveWindow(gSettingsBody, 0, 96, client.right, viewportHeight, TRUE);
-    const int contentHeight = (gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT : gSettingsCategory == 2 ? 700 : 530) - 96;
+    const int pageHeight = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT :
+        gSettingsCategory == 2 ? 700 : gSettingsCategory == 3 ? 820 : 530;
+    const int contentHeight = pageHeight - 96;
     gSettingsScroll = std::clamp(position, 0, std::max(0, contentHeight - viewportHeight));
     SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
     info.nMin = 0; info.nMax = contentHeight - 1; info.nPage = viewportHeight; info.nPos = gSettingsScroll;
@@ -2374,7 +2461,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         case SB_PAGEDOWN: position += static_cast<int>(info.nPage) * 3 / 4; break;
         case SB_THUMBTRACK: case SB_THUMBPOSITION: position = info.nTrackPos; break;
         case SB_TOP: position = 0; break;
-        case SB_BOTTOM: position = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT : 530; break;
+        case SB_BOTTOM: position = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT :
+            gSettingsCategory == 2 ? 700 : gSettingsCategory == 3 ? 820 : 530; break;
         }
         scrollSettings(window, position); return 0;
     }
@@ -2419,6 +2507,13 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
         gCompositionChoice = settingsControl(window, L"BUTTON", L"GPU 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 220, 330, 32);
         SendMessageW(gCompositionChoice, BM_SETCHECK, gCompositionEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
+        settingsControl(window, L"STATIC", L"GPU 사용 상한", 0, 0, 400, 270, 250, 24);
+        gGpuLimitSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_GPU_LIMIT, 400, 298, 270, 38);
+        SendMessageW(gGpuLimitSlider, TBM_SETRANGE, TRUE, MAKELPARAM(10, 100));
+        SendMessageW(gGpuLimitSlider, TBM_SETTICFREQ, 10, 0);
+        SendMessageW(gGpuLimitSlider, TBM_SETPOS, TRUE, gGpuLimitPercent);
+        gGpuLimitValue = settingsControl(window, L"STATIC", (std::to_wstring(gGpuLimitPercent) + L"%").c_str(), 0, 0, 680, 306, 48, 24);
+        EnableWindow(gGpuLimitSlider, gCompositionEnabled);
         gCreatingSettingsCategory = 0;
         heading(L"게임플레이", 24, 96, 710);
         settingsControl(window, L"STATIC", L"BGA 밝기", 0, 0, 24, 194, 250, 24);
@@ -2541,6 +2636,27 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gCustomBackgroundLabel = settingsControl(window, L"STATIC", gCustomBackgroundName.c_str(), 0, 0, 24, 274, 706, 28);
         percentageSetting(L"배경 블러 강도", ID_BACKGROUND_BLUR, 326, gBackgroundBlur, gBackgroundBlurSlider, gBackgroundBlurValue);
         percentageSetting(L"배경 불투명도", ID_BACKGROUND_OPACITY, 424, gBackgroundOpacity, gBackgroundOpacitySlider, gBackgroundOpacityValue);
+        heading(L"시스템 자원 사용량", 24, 520, 710);
+        gResourceUsageChoice = settingsControl(window, L"BUTTON", L"시스템 자원 사용량 보기", WS_TABSTOP | BS_AUTOCHECKBOX,
+            ID_RESOURCE_USAGE, 24, 556, 420, 32);
+        SendMessageW(gResourceUsageChoice, BM_SETCHECK, gShowResourceUsage ? BST_CHECKED : BST_UNCHECKED, 0);
+        settingsControl(window, L"STATIC", L"CPU 사용 상한", 0, 0, 24, 598, 600, 24);
+        gCpuLimitSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_CPU_LIMIT, 24, 626, 600, 36);
+        SendMessageW(gCpuLimitSlider, TBM_SETRANGE, TRUE, MAKELPARAM(10, 100));
+        SendMessageW(gCpuLimitSlider, TBM_SETTICFREQ, 10, 0);
+        SendMessageW(gCpuLimitSlider, TBM_SETPOS, TRUE, gCpuLimitPercent);
+        gCpuLimitValue = settingsControl(window, L"STATIC", (std::to_wstring(gCpuLimitPercent) + L"%").c_str(), 0, 0, 650, 632, 70, 24);
+        const uint64_t totalRam = gSystemResources.totalPhysicalMemoryBytes();
+        const std::wstring ramLabel = totalRam == 0 ? L"메모리 사용 상한" :
+            L"메모리 사용 상한 (총 RAM " + number(static_cast<double>(totalRam) / (1024.0 * 1024.0 * 1024.0), 1) + L" GB)";
+        settingsControl(window, L"STATIC", ramLabel.c_str(), 0, 0, 24, 676, 600, 24);
+        gMemoryLimitSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_MEMORY_LIMIT, 24, 704, 560, 36);
+        SendMessageW(gMemoryLimitSlider, TBM_SETRANGE, TRUE, MAKELPARAM(10, 100));
+        SendMessageW(gMemoryLimitSlider, TBM_SETTICFREQ, 10, 0);
+        SendMessageW(gMemoryLimitSlider, TBM_SETPOS, TRUE, gMemoryLimitPercent);
+        const double memoryBudgetGb = static_cast<double>(totalRam) * gMemoryLimitPercent / (100.0 * 1024.0 * 1024.0 * 1024.0);
+        const std::wstring memoryLimitLabel = std::to_wstring(gMemoryLimitPercent) + L"% (" + number(memoryBudgetGb, 1) + L" GB)";
+        gMemoryLimitValue = settingsControl(window, L"STATIC", memoryLimitLabel.c_str(), 0, 0, 592, 710, 136, 24);
         gCreatingSettingsCategory = -1;
         gSettingsStatus = settingsControl(window, L"STATIC", L"", 0, ID_SETTINGS_STATUS, 24, 1210, 706, 40);
         settingsControl(window, L"BUTTON", L"닫기 (Esc)", WS_TABSTOP | BS_DEFPUSHBUTTON, ID_CLOSE_SETTINGS, 560, 1370, 170, 40);
@@ -2579,6 +2695,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSummaryGauge = summaryChoice(L"게이지 모드", ID_SUMMARY_GAUGE, 400, 346, 330, static_cast<int>(gaugeLabels.size()), static_cast<int>(gGrooveGaugeMode), gaugeLabels.data());
         gCreatingSettingsCategory = -1;
         selectSettingsCategory(4);
+        if (!gMemoryLimitError.empty()) setText(gSettingsStatus, gMemoryLimitError);
         return 0;
     }
     case WM_MEASUREITEM: {
@@ -2626,6 +2743,42 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_HSCROLL:
         if (LOWORD(wParam) == TB_ENDTRACK) gAudio.triggerEffect(L"click");
+        if (reinterpret_cast<HWND>(lParam) == gCpuLimitSlider) {
+            gCpuLimitPercent = std::clamp(static_cast<int>(SendMessageW(gCpuLimitSlider, TBM_GETPOS, 0, 0)), 10, 100);
+            setText(gCpuLimitValue, std::to_wstring(gCpuLimitPercent) + L"%");
+            saveDisplaySettings();
+            return 0;
+        }
+        if (reinterpret_cast<HWND>(lParam) == gMemoryLimitSlider) {
+            const int previous = gMemoryLimitPercent;
+            const int requested = std::clamp(static_cast<int>(SendMessageW(gMemoryLimitSlider, TBM_GETPOS, 0, 0)), 10, 100);
+            std::wstring error;
+            if (!gSystemResources.setMemoryLimitPercent(requested, error)) {
+                SendMessageW(gMemoryLimitSlider, TBM_SETPOS, TRUE, previous);
+                setText(gMemoryLimitValue, std::to_wstring(previous) + L"% (" + number(
+                    static_cast<double>(gSystemResources.totalPhysicalMemoryBytes()) * previous /
+                        (100.0 * 1024.0 * 1024.0 * 1024.0), 1) + L" GB)");
+                gMemoryLimitError = error;
+                setBindingStatus(error);
+                return 0;
+            }
+            gMemoryLimitPercent = requested;
+            const uint64_t totalRam = gSystemResources.totalPhysicalMemoryBytes();
+            const double memoryBudgetGb = static_cast<double>(totalRam) * gMemoryLimitPercent / (100.0 * 1024.0 * 1024.0 * 1024.0);
+            setText(gMemoryLimitValue, std::to_wstring(gMemoryLimitPercent) + L"% (" + number(memoryBudgetGb, 1) + L" GB)");
+            gMemoryLimitError.clear();
+            if (LOWORD(wParam) == TB_ENDTRACK || LOWORD(wParam) == TB_THUMBPOSITION)
+                setBindingStatus(L"메모리 사용 상한을 적용했습니다.");
+            saveDisplaySettings();
+            return 0;
+        }
+        if (reinterpret_cast<HWND>(lParam) == gGpuLimitSlider) {
+            gGpuLimitPercent = std::clamp(static_cast<int>(SendMessageW(gGpuLimitSlider, TBM_GETPOS, 0, 0)), 10, 100);
+            setText(gGpuLimitValue, std::to_wstring(gGpuLimitPercent) + L"%");
+            gGpuFrameAccumulator = 100;
+            saveDisplaySettings();
+            return 0;
+        }
         for (const auto& setting : {std::tuple{gBackgroundBlurSlider, gBackgroundBlurValue, &gBackgroundBlur},
             std::tuple{gBackgroundOpacitySlider, gBackgroundOpacityValue, &gBackgroundOpacity},
             std::tuple{gPreviewVolumeSlider, gPreviewVolumeValue, &gPreviewVolume}}) {
@@ -2689,8 +2842,16 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         if (id == ID_COMPOSITION) {
             gCompositionEnabled = SendMessageW(gCompositionChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            if (gGpuLimitSlider) EnableWindow(gGpuLimitSlider, gCompositionEnabled);
+            gGpuFrameAccumulator = 100;
             gGpuUnavailable = false;
             gCompositionPresenter.reset(); saveDisplaySettings(); return 0;
+        }
+        if (id == ID_RESOURCE_USAGE) {
+            gShowResourceUsage = SendMessageW(gResourceUsageChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            saveDisplaySettings();
+            InvalidateRect(gWindow, nullptr, FALSE);
+            return 0;
         }
         if (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7 && HIWORD(wParam) == BN_CLICKED) {
             const size_t index = static_cast<size_t>(id - ID_SEPARATOR_BASE);
@@ -2783,6 +2944,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gGrooveGaugeChoice = gBind = gHelp = nullptr;
         gSummaryFps = gSummaryBga = gSummarySpeed = gSummaryJudgement = gSummaryScreenMode = gSummaryGauge = nullptr;
         gSoundBufferChoice = nullptr;
+        gCpuLimitSlider = gCpuLimitValue = gMemoryLimitSlider = gMemoryLimitValue = nullptr;
+        gGpuLimitSlider = gGpuLimitValue = gResourceUsageChoice = nullptr;
         gJudgePosition = gJudgeValue = gJudgePreview = nullptr;
         gLaneTransparencySlider = gLaneTransparencyValue = nullptr;
         gBgaDarknessChoice = nullptr;
@@ -3182,7 +3345,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gBackBufferDc && gBackBufferBitmap) {
             gGpuFrame = gPlaying && gCompositionEnabled && !gGpuUnavailable;
             if (gGpuFrame && !gCompositionPresenter.prepare(window, width, height)) { gGpuFrame = false; gGpuUnavailable = true; }
+            if (gGpuFrame && !shouldRenderGpuFrame()) {
+                gGpuFrame = false;
+                EndPaint(window, &ps);
+                return 0;
+            }
             if (gPlaying) drawGameScreen(gBackBufferDc); else if (gShowingResult) drawResultScreen(gBackBufferDc); else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc); else drawBrowseScreen(gBackBufferDc);
+            drawResourceUsageOverlay(gBackBufferDc);
             GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
             { BMS_PERF_SCOPE(presentMs);
                 if (!(gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height))) {
@@ -3273,6 +3442,7 @@ bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& i
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     initializeSettingsPath();
+    gSystemResources.initialize();
     Gdiplus::GdiplusStartupInput gdiplusInput;
     if (Gdiplus::GdiplusStartup(&gGdiPlusToken, &gdiplusInput, nullptr) != Gdiplus::Ok) gGdiPlusToken = 0;
     if (gGdiPlusToken) {
@@ -3396,11 +3566,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (gBrowseBackgroundMode == 1) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
         } else if (!gBrowseMediaKey.empty()) stopBrowseMedia();
         if (gPlaying && gPaused) {
-            MsgWaitForMultipleObjectsEx(0, nullptr, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, gShowResourceUsage ? 500 : INFINITE,
+                QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            if (gShowResourceUsage && waitResult == WAIT_TIMEOUT) {
+                gSystemResources.sample();
+                InvalidateRect(gWindow, nullptr, FALSE);
+                UpdateWindow(gWindow);
+            }
             continue;
         }
         if (gPlaying) {
             if (gFramePacer.due()) {
+                gSystemResources.sample();
+                const int cpuWait = gSystemResources.cpuThrottleWaitMilliseconds(gCpuLimitPercent, gTargetFps);
+                if (cpuWait > 0)
+                    MsgWaitForMultipleObjectsEx(0, nullptr, static_cast<DWORD>(cpuWait), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                 updatePlaybackFrame();
                 gFramePacer.advance();
                 continue;
@@ -3420,7 +3600,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             UpdateWindow(gWindow);
             MsgWaitForMultipleObjectsEx(0, nullptr, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         } else {
-            MsgWaitForMultipleObjectsEx(0, nullptr, gBrowseBackgroundMode == 1 || gSongPreviewEnabled ? 33 : INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            const bool hasPeriodicBrowseWork = gBrowseBackgroundMode == 1 || gSongPreviewEnabled;
+            const DWORD waitMs = hasPeriodicBrowseWork ? 33 : gShowResourceUsage ? 500 : INFINITE;
+            const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            if (gShowResourceUsage && !hasPeriodicBrowseWork && waitResult == WAIT_TIMEOUT) {
+                gSystemResources.sample();
+                InvalidateRect(gWindow, nullptr, FALSE);
+                UpdateWindow(gWindow);
+            }
         }
     }
     DeleteObject(cls.hbrBackground);

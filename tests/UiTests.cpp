@@ -260,6 +260,37 @@ int wmain(int argc, wchar_t** argv) {
         SendMessageW(gpuOption, BM_SETCHECK, BST_UNCHECKED, 0);
         SendMessageW(gpuOption, BM_CLICK, 0, 0);
         require(GetPrivateProfileIntW(L"Display", L"DirectComposition", 0, config.c_str()) == 1, "composition option not saved");
+        HWND gpuLimit = settingsItem(settings, 1043);
+        require(gpuLimit && IsWindowEnabled(gpuLimit) && SendMessageW(gpuLimit, TBM_GETPOS, 0, 0) == 100,
+            "GPU usage limit should be available when GPU rendering is enabled");
+        SendMessageW(gpuLimit, TBM_SETPOS, TRUE, 63);
+        SendMessageW(settings, WM_HSCROLL, MAKEWPARAM(TB_THUMBPOSITION, 63), reinterpret_cast<LPARAM>(gpuLimit));
+        require(GetPrivateProfileIntW(L"System", L"GpuLimitPercent", 0, config.c_str()) == 63,
+            "GPU usage limit was not saved");
+        SendMessageW(settingsItem(settings, 1063), BM_CLICK, 0, 0);
+        HWND resourceUsage = settingsItem(settings, 1044);
+        HWND cpuLimit = settingsItem(settings, 1041);
+        HWND memoryLimit = settingsItem(settings, 1042);
+        require(resourceUsage && cpuLimit && memoryLimit && IsWindowVisible(resourceUsage) &&
+            SendMessageW(cpuLimit, TBM_GETPOS, 0, 0) == 100 && SendMessageW(memoryLimit, TBM_GETPOS, 0, 0) == 100,
+            "system resource controls should appear in Other and default to 100%");
+        SendMessageW(cpuLimit, TBM_SETPOS, TRUE, 57);
+        SendMessageW(settings, WM_HSCROLL, MAKEWPARAM(TB_THUMBPOSITION, 57), reinterpret_cast<LPARAM>(cpuLimit));
+        require(GetPrivateProfileIntW(L"System", L"CpuLimitPercent", 0, config.c_str()) == 57,
+            "CPU usage limit was not saved");
+        SendMessageW(memoryLimit, TBM_SETPOS, TRUE, 90);
+        SendMessageW(settings, WM_HSCROLL, MAKEWPARAM(TB_THUMBPOSITION, 90), reinterpret_cast<LPARAM>(memoryLimit));
+        require(GetPrivateProfileIntW(L"System", L"MemoryLimitPercent", 0, config.c_str()) == 90,
+            "memory usage limit was not saved");
+        SendMessageW(memoryLimit, TBM_SETPOS, TRUE, 100);
+        SendMessageW(settings, WM_HSCROLL, MAKEWPARAM(TB_THUMBPOSITION, 100), reinterpret_cast<LPARAM>(memoryLimit));
+        SendMessageW(resourceUsage, BM_CLICK, 0, 0);
+        require(GetPrivateProfileIntW(L"System", L"ShowUsage", 0, config.c_str()) == 1,
+            "system resource monitor option was not saved");
+        SendMessageW(resourceUsage, BM_CLICK, 0, 0);
+        require(GetPrivateProfileIntW(L"System", L"ShowUsage", 1, config.c_str()) == 0,
+            "system resource monitor option could not be disabled");
+        SendMessageW(resourceUsage, BM_CLICK, 0, 0);
         SendMessageW(settingsItem(settings, 1060), BM_CLICK, 0, 0);
         HWND cover = settingsItem(settings, 1022);
         require(cover && SendMessageW(cover, TBM_GETPOS, 0, 0) == 0, "default cover must be none");

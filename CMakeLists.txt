@@ -21,17 +21,18 @@ target_include_directories(bms_core PUBLIC src)
 add_executable(BmsPlayer WIN32
     src/Main.cpp
     src/AudioEngine.cpp
+    src/SystemResources.cpp
     src/app.rc
 )
-target_link_libraries(BmsPlayer PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
+target_link_libraries(BmsPlayer PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 
-add_executable(BmsPlayerProfile EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp)
+add_executable(BmsPlayerProfile EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp src/SystemResources.cpp)
 target_compile_definitions(BmsPlayerProfile PRIVATE BMS_PERF_DIAGNOSTICS)
-target_link_libraries(BmsPlayerProfile PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
+target_link_libraries(BmsPlayerProfile PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 
-add_executable(BmsRenderTests EXCLUDE_FROM_ALL tests/RenderTests.cpp src/AudioEngine.cpp)
+add_executable(BmsRenderTests EXCLUDE_FROM_ALL tests/RenderTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
 target_compile_definitions(BmsRenderTests PRIVATE BMS_PERF_DIAGNOSTICS)
-target_link_libraries(BmsRenderTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
+target_link_libraries(BmsRenderTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 
 add_executable(BmsCoreTests tests/ParserTests.cpp)
 target_link_libraries(BmsCoreTests PRIVATE bms_core)
@@ -85,8 +86,8 @@ add_executable(BmsKeyBeamTests tests/KeyBeamTests.cpp)
 target_include_directories(BmsKeyBeamTests PRIVATE src)
 add_test(NAME BmsKeyBeamTests COMMAND BmsKeyBeamTests ${CMAKE_SOURCE_DIR}/Validation/key-beam-preview.bmp)
 
-add_executable(BmsDisplayTests tests/DisplayTests.cpp src/AudioEngine.cpp)
-target_link_libraries(BmsDisplayTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus)
+add_executable(BmsDisplayTests tests/DisplayTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
+target_link_libraries(BmsDisplayTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 add_test(NAME BmsDisplayTests COMMAND BmsDisplayTests ${CMAKE_SOURCE_DIR}/Validation ${CMAKE_SOURCE_DIR}/Assets/turntable.png ${CMAKE_SOURCE_DIR}/Assets/hud-icon-slot.png ${CMAKE_SOURCE_DIR}/Assets/hit-splash.png)
 
 add_executable(BmsBgaTests tests/BgaTests.cpp)
