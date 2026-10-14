@@ -1,0 +1,66 @@
+name: Build and release Windows
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, test, and publish Windows ZIP
+    runs-on: windows-2022
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Configure x64 build
+        run: cmake -S . -B build -A x64
+
+      - name: Build app and tests
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Run tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package game
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME
+          if ($version -notmatch '^v\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') {
+            throw "Release tags must use semantic versions such as v1.2.3. Received: $version"
+          }
+
+          $packageName = "BmsPlayer-$version-Windows-x64"
+          $packageDirectory = Join-Path $PWD "dist/$packageName"
+          $archivePath = Join-Path $PWD "dist/$packageName.zip"
+          $builtAssets = "build/Release/Assets"
+          if (!(Test-Path "build/Release/BmsPlayer.exe")) { throw "The Release executable is missing." }
+          if (!(Test-Path $builtAssets)) { throw "The Release Assets folder is missing." }
+          New-Item -ItemType Directory -Force $packageDirectory | Out-Null
+          Copy-Item "build/Release/BmsPlayer.exe" $packageDirectory
+          $packageAssets = Join-Path $packageDirectory "Assets"
+          New-Item -ItemType Directory -Force $packageAssets | Out-Null
+          Copy-Item (Join-Path $builtAssets "*") $packageAssets -Recurse
+          Copy-Item "README.md" $packageDirectory
+          New-Item -ItemType Directory -Force (Join-Path $packageDirectory "Songs") | Out-Null
+          Set-Content -Encoding utf8 -Path (Join-Path $packageDirectory "Songs/README.txt") -Value "Put your BMS chart folders in this Songs folder. Song files are not included in the release."
+          Compress-Archive -Path (Join-Path $packageDirectory "*") -DestinationPath $archivePath -Force
+          if (!(Test-Path $archivePath) -or (Get-Item $archivePath).Length -eq 0) {
+            throw "Release archive was not created: $archivePath"
+          }
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:GITHUB_REF_NAME
+          $archive = "dist/BmsPlayer-$version-Windows-x64.zip"
+          gh release create $version $archive --verify-tag --title "BMS Player $version" --generate-notes
