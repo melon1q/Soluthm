@@ -99,6 +99,7 @@ private:
     IAudioRenderClient* renderClient_{};
     IAudioClock* audioClock_{};
     uint64_t clockFrequency_{};
+    uint64_t qpcFrequency_{};
     uint32_t deviceBufferFrames_{};
     std::chrono::steady_clock::time_point playbackEpoch_{};
     HANDLE audioEvent_{};
@@ -106,4 +107,6 @@ private:
     std::thread worker_;
     std::vector<float> mixBuffer_;
     mutable double lastRawPositionSeconds_{};
+    mutable double lastPositionSeconds_{};
+    mutable bool useWallClock_{};
 };

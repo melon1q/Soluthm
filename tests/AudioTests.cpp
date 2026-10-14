@@ -123,7 +123,10 @@ int main(int argc, char** argv) {
             chart.bgm.push_back({0, L"01"});
             if (!audio.prepare(chart, error) || !audio.startAt(0.5, error)) throw std::runtime_error("preview seek failed");
             Sleep(60);
-            if (audio.positionSeconds() < 0.55 || audio.positionSeconds() > 0.75 || !audio.isRunning())
+            const double previewPosition = audio.positionSeconds();
+            Sleep(120);
+            const double previewAdvance = audio.positionSeconds() - previewPosition;
+            if (previewPosition < 0.5 || previewPosition > 0.75 || previewAdvance < 0.10 || previewAdvance > 0.25 || !audio.isRunning())
                 throw std::runtime_error("preview seek offset or playback speed failed");
             audio.stop();
             SongPreview preview;

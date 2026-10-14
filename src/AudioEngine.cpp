@@ -293,9 +293,14 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     if (SUCCEEDED(hr)) hr = audioClient_->GetService(IID_PPV_ARGS(&audioClock_));
     if (SUCCEEDED(hr)) hr = audioClock_->GetFrequency(&clockFrequency_);
     if (FAILED(hr)) { error = L"WASAPI 출력 서비스를 준비하지 못했습니다."; stop(); return false; }
+    LARGE_INTEGER qpcFrequency{};
+    if (QueryPerformanceFrequency(&qpcFrequency) && qpcFrequency.QuadPart > 0)
+        qpcFrequency_ = static_cast<uint64_t>(qpcFrequency.QuadPart);
     mixBuffer_.resize(static_cast<size_t>(deviceBufferFrames_) * channels_);
     voices_.reserve(512);
     transportStartFrame_ = static_cast<uint64_t>(startSeconds * sampleRate_);
+    lastRawPositionSeconds_ = lastPositionSeconds_ = static_cast<double>(transportStartFrame_) / sampleRate_;
+    useWallClock_ = false;
     nextFrame_ = transportStartFrame_; nextBgm_ = 0; voices_.clear();
     { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); }
     running_ = true;
@@ -323,6 +328,9 @@ void AudioEngine::stop() {
     if (stopEvent_) { CloseHandle(stopEvent_); stopEvent_ = nullptr; }
     mixBuffer_.clear(); voices_.clear();
     playbackEpoch_ = {};
+    qpcFrequency_ = 0;
+    lastRawPositionSeconds_ = lastPositionSeconds_ = 0;
+    useWallClock_ = false;
     { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); }
 }
 
@@ -369,11 +377,34 @@ bool AudioEngine::setBufferFrames(uint32_t frames) noexcept {
 double AudioEngine::positionSeconds() const {
     if (paused_) return pausedPositionSeconds_;
     if (!audioClient_ || playbackEpoch_ == std::chrono::steady_clock::time_point{}) return 0;
-    UINT64 position{}, qpc{};
-    if (audioClock_ && clockFrequency_ && SUCCEEDED(audioClock_->GetPosition(&position, &qpc)))
-        lastRawPositionSeconds_ = static_cast<double>(position) / clockFrequency_;
-    // Underruns must never slow the transport. Recovery discards overdue audio.
-    return static_cast<double>(transportStartFrame_) / sampleRate_ + std::max(0.0, std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count());
+    const double startSeconds = static_cast<double>(transportStartFrame_) / sampleRate_;
+    const double wallPositionSeconds = startSeconds + std::max(0.0,
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count());
+    double positionSeconds = wallPositionSeconds;
+    UINT64 position{}, qpcPosition{};
+    if (audioClock_ && clockFrequency_ && SUCCEEDED(audioClock_->GetPosition(&position, &qpcPosition))) {
+        // Use the stream clock for the sample currently reaching the output device;
+        // wall time alone can run ahead of buffered audio and make BGA lead the song.
+        lastRawPositionSeconds_ = std::max(lastRawPositionSeconds_, startSeconds + static_cast<double>(position) / clockFrequency_);
+        double audioPositionSeconds = lastRawPositionSeconds_;
+
+        // GetPosition returns a QPC timestamp paired with its stream position.
+        // Interpolate only from that timestamp to keep the rendered playhead smooth.
+        LARGE_INTEGER qpcNow{};
+        if (qpcPosition && qpcFrequency_ && QueryPerformanceCounter(&qpcNow)) {
+            const double now100ns = static_cast<double>(qpcNow.QuadPart) * 10'000'000.0 / qpcFrequency_;
+            const double elapsedSinceSample = (now100ns - static_cast<double>(qpcPosition)) / 10'000'000.0;
+            audioPositionSeconds += std::clamp(elapsedSinceSample, 0.0, 0.05);
+        }
+        // An output underrun can stop the stream clock while the device emits silence.
+        // Preserve the game's real-time transport, then keep it on wall time for this run.
+        if (!useWallClock_ && wallPositionSeconds - audioPositionSeconds > 0.10)
+            useWallClock_ = true;
+        if (!useWallClock_) positionSeconds = audioPositionSeconds;
+    }
+    // Keep transport monotonic if the endpoint briefly reports an older sample position.
+    lastPositionSeconds_ = std::max(lastPositionSeconds_, positionSeconds);
+    return lastPositionSeconds_;
 }
 
 bool AudioEngine::renderAvailable() {
