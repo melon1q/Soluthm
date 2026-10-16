@@ -277,6 +277,15 @@ struct SongGroup {
     size_t previewChartIndex{};
 };
 std::vector<SongGroup> gSongGroups;
+struct PlayRecord {
+    bool played{};
+    bool cleared{};
+    unsigned maxCombo{};
+    int bestAccuracyScore{};
+};
+std::unordered_map<std::wstring, PlayRecord> gPlayRecords;
+std::vector<std::wstring> gChartRecordKeys;
+std::filesystem::path gPlayRecordsFile;
 std::filesystem::path gCurrentFolder;
 std::filesystem::path gSettingsFile;
 constexpr UINT_PTR ID_SONG_LIST_ANIMATION = 0xB501;
@@ -671,6 +680,95 @@ void initializeSettingsPath() {
     if (!ec) gSettingsFile = folder / L"keybindings.ini";
 }
 
+std::wstring normalizedRecordPath(const std::filesystem::path& path) {
+    if (path.empty()) return {};
+    std::error_code ec;
+    auto normalized = std::filesystem::absolute(path, ec);
+    if (ec) normalized = path;
+    std::wstring value = normalized.lexically_normal().wstring();
+    std::transform(value.begin(), value.end(), value.begin(), [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+    return value;
+}
+
+std::wstring recordSectionForPath(const std::wstring& path) {
+    uint64_t hash = 14695981039346656037ull;
+    for (wchar_t ch : path) {
+        const uint32_t value = static_cast<uint32_t>(ch);
+        for (size_t byte = 0; byte < sizeof(wchar_t); ++byte) {
+            hash ^= static_cast<uint8_t>(value >> (byte * 8));
+            hash *= 1099511628211ull;
+        }
+    }
+    return L"Play_" + std::to_wstring(hash);
+}
+
+void loadPlayRecords() {
+    gPlayRecords.clear();
+    if (gPlayRecordsFile.empty()) return;
+    DWORD capacity = 4096;
+    std::vector<wchar_t> sections;
+    DWORD length = 0;
+    for (;;) {
+        sections.assign(capacity, L'\0');
+        length = GetPrivateProfileSectionNamesW(sections.data(), capacity, gPlayRecordsFile.c_str());
+        if (length < capacity - 2 || capacity >= 1u << 20) break;
+        capacity *= 2;
+    }
+    for (DWORD offset = 0; offset < length;) {
+        const std::wstring section(sections.data() + offset);
+        offset += static_cast<DWORD>(section.size()) + 1;
+        if (!section.starts_with(L"Play_")) continue;
+        std::vector<wchar_t> storedPath(32768, L'\0');
+        const DWORD pathLength = GetPrivateProfileStringW(section.c_str(), L"Path", L"", storedPath.data(),
+            static_cast<DWORD>(storedPath.size()), gPlayRecordsFile.c_str());
+        if (pathLength == 0 || pathLength >= storedPath.size()) continue;
+        std::wstring path(storedPath.data(), pathLength);
+        const auto key = normalizedRecordPath(path);
+        if (key.empty() || recordSectionForPath(key) != section) continue;
+        PlayRecord record;
+        record.played = GetPrivateProfileIntW(section.c_str(), L"Played", 0, gPlayRecordsFile.c_str()) != 0;
+        record.cleared = GetPrivateProfileIntW(section.c_str(), L"Cleared", 0, gPlayRecordsFile.c_str()) != 0;
+        record.maxCombo = static_cast<unsigned>(std::max(0, static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"MaxCombo", 0, gPlayRecordsFile.c_str()))));
+        record.bestAccuracyScore = std::clamp(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"AccuracyScore", 0, gPlayRecordsFile.c_str())), 0, 1'000'000);
+        gPlayRecords[key] = record;
+    }
+}
+
+void rebuildChartRecordKeys() {
+    gChartRecordKeys.resize(gCharts.size());
+    for (size_t i = 0; i < gCharts.size(); ++i) gChartRecordKeys[i] = normalizedRecordPath(gCharts[i].path);
+}
+
+const PlayRecord* playRecordForChart(size_t chartIndex) {
+    if (chartIndex >= gChartRecordKeys.size()) return nullptr;
+    const auto found = gPlayRecords.find(gChartRecordKeys[chartIndex]);
+    return found == gPlayRecords.end() || !found->second.played ? nullptr : &found->second;
+}
+
+void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore) {
+    const auto key = normalizedRecordPath(chartPath);
+    if (key.empty() || gPlayRecordsFile.empty()) return;
+    auto& record = gPlayRecords[key];
+    record.played = true;
+    record.cleared = record.cleared || cleared;
+    record.maxCombo = std::max(record.maxCombo, maxCombo);
+    record.bestAccuracyScore = std::max(record.bestAccuracyScore, std::clamp(accuracyScore, 0, 1'000'000));
+    const auto section = recordSectionForPath(key);
+    WritePrivateProfileStringW(section.c_str(), L"Path", key.c_str(), gPlayRecordsFile.c_str());
+    WritePrivateProfileStringW(section.c_str(), L"Played", L"1", gPlayRecordsFile.c_str());
+    WritePrivateProfileStringW(section.c_str(), L"Cleared", record.cleared ? L"1" : L"0", gPlayRecordsFile.c_str());
+    WritePrivateProfileStringW(section.c_str(), L"MaxCombo", std::to_wstring(record.maxCombo).c_str(), gPlayRecordsFile.c_str());
+    WritePrivateProfileStringW(section.c_str(), L"AccuracyScore", std::to_wstring(record.bestAccuracyScore).c_str(), gPlayRecordsFile.c_str());
+    if (gList) InvalidateRect(gList, nullptr, FALSE);
+}
+
+std::wstring recordAccuracyText(int score) {
+    const int hundredths = (std::clamp(score, 0, 1'000'000) + 50) / 100;
+    const int fraction = hundredths % 100;
+    return L"정확도  " + std::to_wstring(hundredths / 100) + L"." + (fraction < 10 ? L"0" : L"") +
+        std::to_wstring(fraction) + L"%";
+}
+
 int selectedGroupIndex() {
     if (!gList) return -1;
     const int row = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
@@ -797,6 +895,7 @@ void updateSelection() {
     }
     setText(gInfo, info);
     EnableWindow(gPlay, chart.playable && !gLoading);
+    InvalidateRect(gList, nullptr, FALSE);
     InvalidateRect(gWindow, nullptr, FALSE);
 }
 
@@ -1024,6 +1123,7 @@ void scanFolder(const std::filesystem::path& folder) {
     if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", libraryRoot.c_str(), gSettingsFile.c_str());
     ListView_DeleteAllItems(gList);
     gCharts.clear();
+    gChartRecordKeys.clear();
     gSongGroups.clear();
     gShowHiddenCharts = false;
     gBrowseSelections.fill(-1);
@@ -1273,6 +1373,10 @@ void finishPlayback() {
     gShowingResult = true;
     gResultGaugeCleared = gGrooveGauge.clearConditionMet();
     gResultGaugeFailed = gGrooveGauge.depleted();
+    if (gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
+        savePlayRecord(gCharts[static_cast<size_t>(gActiveChartIndex)].path, gResultGaugeCleared,
+            gFeedback.maxCombo(), gResultScore.value());
+    }
     gAudio.releaseSong();
     gBgaRaster.reset();
     gCompositionPresenter.reset();
@@ -1879,6 +1983,15 @@ void drawBrowseScreen(HDC dc) {
         drawText(dc, chart.artist.empty() ? L"작곡가 미표기" : chart.artist, 24, panel.composerY, RGB(210, 220, 232), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
         drawText(dc, L"BPM  " + number(chart.initialBpm, 1), 24, panel.bpmY, RGB(210, 220, 232), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
         drawText(dc, L"[" + (chart.playLevel.empty() ? std::wstring(L"--") : chart.playLevel) + L"]", 24, panel.levelY, RGB(245, 248, 252), gBrowseLevelFont ? gBrowseLevelFont : gFont);
+        const auto* record = playRecordForChart(static_cast<size_t>(index));
+        const std::wstring recordText = record ?
+            L"최대 콤보  " + std::to_wstring(record->maxCombo) + L"\r\n" + recordAccuracyText(record->bestAccuracyScore) :
+            L"최대 콤보  --\r\n정확도  --";
+        RECT recordRect{24, panel.startY, 24 + std::max(1, (panel.width - 16) / 2), panel.startY + panel.startHeight};
+        const auto recordFont = SelectObject(dc, gSmallFont ? gSmallFont : gFont);
+        SetTextColor(dc, RGB(226, 232, 240)); SetBkMode(dc, TRANSPARENT);
+        DrawTextW(dc, recordText.c_str(), -1, &recordRect, DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+        if (recordFont) SelectObject(dc, recordFont);
     } else drawText(dc, L"곡을 선택하세요", 24, 140, RGB(245, 248, 252), gBrowseTitleFont ? gBrowseTitleFont : gFont);
     if (saved) RestoreDC(dc, saved);
     drawText(dc, L"왼쪽 클릭: 증가  ·  오른쪽 클릭: 감소", 24, gWindowHeight - 176, RGB(168, 179, 193), gSmallFont);
@@ -2520,7 +2633,8 @@ void layoutControls() {
     MoveWindow(gFolder, margin, 76, leftWidth, 22, TRUE);
     MoveWindow(gList, rightX, top, listWidth, gWindowHeight - top - 116, TRUE);
     MoveWindow(gInfo, margin, panel.infoY, leftWidth, std::clamp(gWindowHeight - 280 - panel.infoY - 12, 1, 48), TRUE);
-    MoveWindow(gPlay, margin, panel.startY, leftWidth, panel.startHeight, TRUE);
+    const int playWidth = std::max(1, (leftWidth - 16) / 2);
+    MoveWindow(gPlay, margin + leftWidth - playWidth, panel.startY, playWidth, panel.startHeight, TRUE);
     const int half = (leftWidth - 10) / 2;
     MoveWindow(gOpen, margin, gWindowHeight - 280, leftWidth, 38, TRUE);
     MoveWindow(gRescan, margin, gWindowHeight - 230, half, 38, TRUE);
@@ -3404,7 +3518,12 @@ LRESULT handleCustomDraw(LPARAM lParam) {
             DrawTextW(dc, L"Loading...", -1, &loading, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         } else {
             const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
-            const auto& chart = gCharts[group.chartIndices[group.selectedVariant]];
+            const size_t chartIndex = group.chartIndices[std::min(group.selectedVariant, group.chartIndices.size() - 1)];
+            const auto& chart = gCharts[chartIndex];
+            if (const auto* record = playRecordForChart(chartIndex)) {
+                const COLORREF lampColor = record->cleared ? RGB(74, 222, 128) : RGB(248, 113, 113);
+                fillRect(dc, {bounds.left + 2, bounds.top + 5, bounds.left + 7, bounds.bottom - 5}, lampColor);
+            }
             std::wstring title = chart.title;
             if (!chart.subtitle.empty()) title += L"  " + chart.subtitle;
             const std::array<std::wstring, 2> labels{chart.playLevel.empty() ? L"-" : chart.playLevel, title};
@@ -3560,6 +3679,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             setText(gFolder, L"곡 폴더: " + gCurrentFolder.wstring());
             if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", gCurrentFolder.c_str(), gSettingsFile.c_str());
             gCharts = std::move(gLoadResult.charts);
+            rebuildChartRecordKeys();
             buildSongGroups();
             std::vector<bms::Chart> previews;
             for (const auto& group : gSongGroups) {
@@ -3851,6 +3971,9 @@ bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& i
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     initializeSettingsPath();
+    gPlayRecordsFile = gSettingsFile.empty() ? executableFolder() / L"BmsPlayer-records.ini" :
+        gSettingsFile.parent_path() / L"BmsPlayer-records.ini";
+    loadPlayRecords();
     gSystemResources.initialize();
     Gdiplus::GdiplusStartupInput gdiplusInput;
     if (Gdiplus::GdiplusStartup(&gGdiPlusToken, &gdiplusInput, nullptr) != Gdiplus::Ok) gGdiPlusToken = 0;

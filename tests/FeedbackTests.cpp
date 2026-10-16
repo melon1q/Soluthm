@@ -20,6 +20,7 @@ int wmain(int argc, wchar_t** argv) {
         PlayFeedback feedback;
         feedback.hit(0, 10); feedback.hit(7, 10);
         require(feedback.combo() == 2, "simultaneous combo");
+        require(feedback.maxCombo() == 2, "maximum combo tracking");
         const std::array<uint32_t, 6> spriteFrames{
             0xffff0000u, 0xffff8000u, 0xffffff00u, 0xff00ff00u, 0xff0080ffu, 0xff0000ffu
         };
@@ -31,6 +32,7 @@ int wmain(int argc, wchar_t** argv) {
         animated.draw(lastFrame.data(), 640, 180, 16, 76, 90, 0.16);
         require(firstFrame != lastFrame, "video splash frames do not animate");
         feedback.miss(); require(feedback.combo() == 0, "miss reset");
+        require(feedback.maxCombo() == 2, "miss preserves maximum combo");
         std::vector<uint32_t> canvas(width * height, background);
         feedback.draw(canvas.data(), width, height, 16, 76, 90, 10.12);
         size_t changed = 0;
@@ -46,7 +48,7 @@ int wmain(int argc, wchar_t** argv) {
         feedback.draw(clipped.data() + 1, 10, 10, -50, 76, 0, 10.12);
         require(clipped.front() == 0xabcdef01 && clipped.back() == 0xabcdef01, "out of bounds");
         feedback.reset(); feedback.draw(canvas.data(), width, height, 16, 76, 90, 10.12);
-        require(feedback.combo() == 0, "restart combo");
+        require(feedback.combo() == 0 && feedback.maxCombo() == 0, "restart combo records");
         std::fill(canvas.begin(), canvas.end(), background);
         feedback.draw(canvas.data(), width, height, 16, 76, 90, 10.12);
         require(std::all_of(canvas.begin(), canvas.end(), [](uint32_t p) { return p == background; }), "restart effect");

@@ -15,6 +15,7 @@ class PlayFeedback {
     std::array<std::array<uint32_t, spriteWidth * spriteHeight>, spriteFrameCount> sprites_{};
     size_t next_{};
     unsigned combo_{};
+    unsigned maxCombo_{};
 public:
     PlayFeedback() {
         for (int y = 0; y < spriteHeight; ++y) for (int x = 0; x < spriteWidth; ++x) {
@@ -59,15 +60,17 @@ public:
         if (age < 0 || age >= 0.28) return 0;
         return age < 0.18 ? 1 : std::clamp((0.28 - age) / 0.10, 0.0, 1.0);
     }
-    void reset() { combo_ = 0; next_ = 0; for (auto& splash : splashes_) splash.born = -1; }
+    void reset() { combo_ = maxCombo_ = 0; next_ = 0; for (auto& splash : splashes_) splash.born = -1; }
     void hit(int lane, double time) {
         if (lane < 0 || lane >= 8) return;
         ++combo_;
+        maxCombo_ = std::max(maxCombo_, combo_);
         splashes_[next_] = { lane, time };
         next_ = (next_ + 1) % splashes_.size();
     }
     void miss() { combo_ = 0; }
     unsigned combo() const { return combo_; }
+    unsigned maxCombo() const { return maxCombo_; }
     template<class Draw> void drawSprites(int fieldX, int laneWidth, int judgeY, double time, int scratchWidth, Draw draw) const {
         const LaneLayout layout{fieldX, laneWidth, scratchWidth};
         for (const auto& splash : splashes_) {
