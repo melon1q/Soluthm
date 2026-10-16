@@ -145,6 +145,7 @@ HWND gResultNext{};
 std::array<HWND, 3> gPauseButtons{};
 size_t gPauseSelection{};
 HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
+HWND gSettingsPreviewOverlay{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{}, gGrooveGaugeChoice{};
 HWND gSummaryFps{}, gSummaryBga{}, gSummarySpeed{}, gSummaryJudgement{}, gSummaryScreenMode{}, gSummaryGauge{};
 HWND gSoundBufferChoice{};
@@ -234,6 +235,12 @@ HBITMAP gBackBufferBitmap{};
 HGDIOBJ gBackBufferOriginalBitmap{};
 void* gBackBufferPixels{};
 int gBackBufferWidth{}, gBackBufferHeight{};
+HDC gSettingsPreviewDc{};
+HBITMAP gSettingsPreviewBitmap{};
+HGDIOBJ gSettingsPreviewOriginalBitmap{};
+void* gSettingsPreviewPixels{};
+int gSettingsPreviewWidth{}, gSettingsPreviewHeight{};
+bool gSettingsPreviewShowing{};
 HDC gResultBackdropDc{};
 HBITMAP gResultBackdropBitmap{};
 HGDIOBJ gResultBackdropOriginalBitmap{};
@@ -2333,12 +2340,33 @@ void drawGameScreen(HDC dc) {
     if (gPaused) drawPauseOverlay(dc);
 }
 
-void drawSettingsGameplayPreview(HDC dc) {
-    RECT client{}; GetClientRect(gWindow, &client);
-    fillRect(dc, client, RGB(0, 0, 0));
+void ensureSettingsPreviewBuffer(HDC referenceDc, int width, int height) {
+    if (!gSettingsPreviewDc) gSettingsPreviewDc = CreateCompatibleDC(referenceDc);
+    if (!gSettingsPreviewDc || width <= 0 || height <= 0) return;
+    if (gSettingsPreviewBitmap && width == gSettingsPreviewWidth && height == gSettingsPreviewHeight) return;
+    if (gSettingsPreviewBitmap) {
+        SelectObject(gSettingsPreviewDc, gSettingsPreviewOriginalBitmap);
+        DeleteObject(gSettingsPreviewBitmap);
+        gSettingsPreviewBitmap = nullptr;
+        gSettingsPreviewPixels = nullptr;
+    }
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    gSettingsPreviewBitmap = CreateDIBSection(referenceDc, &info, DIB_RGB_COLORS, &gSettingsPreviewPixels, nullptr, 0);
+    if (!gSettingsPreviewBitmap) return;
+    gSettingsPreviewOriginalBitmap = SelectObject(gSettingsPreviewDc, gSettingsPreviewBitmap);
+    gSettingsPreviewWidth = width;
+    gSettingsPreviewHeight = height;
+}
 
-    const int width = static_cast<int>(client.right - client.left);
-    const int height = static_cast<int>(client.bottom - client.top);
+void drawSettingsGameplayPreview(HDC dc, uint32_t* pixels, int width, int height) {
+    fillRect(dc, {0, 0, width, height}, RGB(0, 0, 0));
+
     const int laneWidth = LaneLayout::defaultKeyWidth;
     const int scratchWidth = LaneLayout::defaultScratchWidth;
     const LaneLayout gear{0, laneWidth, scratchWidth};
@@ -2361,11 +2389,10 @@ void drawSettingsGameplayPreview(HDC dc) {
     }
     fillRect(dc, {fieldX, judgeY, fieldX + gearWidth, judgeY + 3}, RGB(248, 250, 252));
 
-    const bool hasBackBuffer = dc == gBackBufferDc && gBackBufferPixels;
-    if (hasBackBuffer) {
+    if (pixels) {
         GdiFlush();
         const std::array<bool, 8> idleKeys{};
-        KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
+        KeyDeck::draw(pixels, width, height,
             fieldX, laneWidth, judgeY, idleKeys, 0.0, scratchWidth,
             &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
         GdiFlush();
@@ -2399,6 +2426,81 @@ void drawSettingsGameplayPreview(HDC dc) {
     drawAnimatedCenteredText(dc, L"123 COMBO", combo, gComboFont ? gComboFont : gFont, RGB(70, 225, 255), 1.0);
     drawAnimatedCenteredText(dc, L"GREAT!!", judgement, gJudgementFont ? gJudgementFont : gFont,
         RGB(255, 214, 20), 1.0);
+}
+
+void showSettingsPreviewOverlay() {
+    if (!gWindow || !gSettingsWindow || !gSettingsPreviewOverlay) return;
+    RECT client{};
+    GetClientRect(gWindow, &client);
+    POINT origin{};
+    ClientToScreen(gWindow, &origin);
+    const int width = client.right - client.left;
+    const int height = client.bottom - client.top;
+    if (width <= 0 || height <= 0) return;
+    SetWindowPos(gSettingsPreviewOverlay, HWND_TOPMOST, origin.x, origin.y, width, height,
+        SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    gSettingsPreviewShowing = true;
+    InvalidateRect(gSettingsPreviewOverlay, nullptr, FALSE);
+    ShowWindow(gSettingsPreviewOverlay, SW_SHOWNOACTIVATE);
+    UpdateWindow(gSettingsPreviewOverlay);
+}
+
+void hideSettingsPreviewOverlay() {
+    if (!gSettingsPreviewShowing) return;
+    gSettingsPreviewShowing = false;
+    if (gSettingsPreviewOverlay) ShowWindow(gSettingsPreviewOverlay, SW_HIDE);
+}
+
+LRESULT CALLBACK settingsPreviewOverlayProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_NCHITTEST: return HTTRANSPARENT;
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC dc = BeginPaint(window, &ps);
+        RECT client{};
+        GetClientRect(window, &client);
+        const int width = client.right - client.left;
+        const int height = client.bottom - client.top;
+        ensureSettingsPreviewBuffer(dc, width, height);
+        if (gSettingsPreviewDc && gSettingsPreviewBitmap && gSettingsPreviewPixels) {
+            drawSettingsGameplayPreview(gSettingsPreviewDc, static_cast<uint32_t*>(gSettingsPreviewPixels), width, height);
+            GdiFlush();
+            BitBlt(dc, 0, 0, width, height, gSettingsPreviewDc, 0, 0, SRCCOPY);
+        } else {
+            drawSettingsGameplayPreview(dc, nullptr, width, height);
+        }
+        EndPaint(window, &ps);
+        return 0;
+    }
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+LRESULT CALLBACK settingsPreviewTrackbarSubclass(HWND control, UINT message, WPARAM wParam, LPARAM lParam,
+    UINT_PTR id, DWORD_PTR ownerData) {
+    if (message == WM_LBUTTONDOWN) {
+        const LRESULT result = DefSubclassProc(control, message, wParam, lParam);
+        if (GetCapture() == control) showSettingsPreviewOverlay();
+        return result;
+    }
+    if (message == WM_MOUSEMOVE && (wParam & MK_LBUTTON) && gSettingsPreviewShowing) {
+        const LRESULT result = DefSubclassProc(control, message, wParam, lParam);
+        InvalidateRect(gSettingsPreviewOverlay, nullptr, FALSE);
+        UpdateWindow(gSettingsPreviewOverlay);
+        return result;
+    }
+    if (message == WM_LBUTTONUP) {
+        const LRESULT result = DefSubclassProc(control, message, wParam, lParam);
+        hideSettingsPreviewOverlay();
+        return result;
+    }
+    if (message == WM_CAPTURECHANGED || message == WM_CANCELMODE) hideSettingsPreviewOverlay();
+    if (message == WM_NCDESTROY) RemoveWindowSubclass(control, settingsPreviewTrackbarSubclass, id);
+    (void)lParam;
+    (void)ownerData;
+    return DefSubclassProc(control, message, wParam, lParam);
 }
 
 void layoutControls() {
@@ -2537,8 +2639,7 @@ void scrollSettings(HWND window, int position) {
 
 void selectSettingsCategory(int category) {
     gSettingsCategory = std::clamp(category, 0, 4);
-    if (gSettingsWindow && (GetWindowLongPtrW(gSettingsWindow, GWL_EXSTYLE) & WS_EX_LAYERED))
-        SetLayeredWindowAttributes(gSettingsWindow, 0, gSettingsCategory == 0 ? 205 : 255, LWA_ALPHA);
+    hideSettingsPreviewOverlay();
     for (const auto& [control, group] : gSettingsControlCategory)
         ShowWindow(control, group < 0 || group == gSettingsCategory ? SW_SHOW : SW_HIDE);
     for (size_t i = 0; i < gCategoryButtons.size(); ++i)
@@ -2549,7 +2650,6 @@ void selectSettingsCategory(int category) {
         }
     scrollSettings(gSettingsWindow, 0);
     if (gSettingsWindow) InvalidateRect(gSettingsWindow, nullptr, TRUE);
-    if (gWindow) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
 }
 
 LRESULT CALLBACK settingsControlSubclass(HWND control, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR ownerData) {
@@ -2704,6 +2804,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         heading(L"콤보 · 판정 텍스트 위치", 24, 630, 710);
         settingsControl(window, L"STATIC", L"콤보 텍스트 Y 위치", 0, 0, 24, 672, 270, 24);
         gComboTextYSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_COMBO_TEXT_Y, 24, 700, 270, 42);
+        SetWindowSubclass(gComboTextYSlider, settingsPreviewTrackbarSubclass, 1, 0);
         SendMessageW(gComboTextYSlider, TBM_SETRANGE, TRUE, MAKELPARAM(HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX));
         SendMessageW(gComboTextYSlider, TBM_SETLINESIZE, 0, 1);
         SendMessageW(gComboTextYSlider, TBM_SETPAGESIZE, 0, 16);
@@ -2712,6 +2813,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gComboTextYValue = settingsControl(window, L"STATIC", hudTextYOffsetLabel(gComboTextYOffset).c_str(), 0, 0, 300, 708, 92, 24);
         settingsControl(window, L"STATIC", L"판정 텍스트 Y 위치", 0, 0, 400, 672, 270, 24);
         gJudgementTextYSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_JUDGEMENT_TEXT_Y, 400, 700, 270, 42);
+        SetWindowSubclass(gJudgementTextYSlider, settingsPreviewTrackbarSubclass, 1, 0);
         SendMessageW(gJudgementTextYSlider, TBM_SETRANGE, TRUE, MAKELPARAM(HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX));
         SendMessageW(gJudgementTextYSlider, TBM_SETLINESIZE, 0, 1);
         SendMessageW(gJudgementTextYSlider, TBM_SETPAGESIZE, 0, 16);
@@ -2730,6 +2832,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gLaneTransparencyValue = settingsControl(window, L"STATIC", (std::to_wstring(gLaneTransparency) + L"%").c_str(), 0, 0, 310, 369, 65, 24);
         settingsControl(window, L"STATIC", L"레인 커버", 0, 0, 400, 330, 330, 24);
         gLaneCoverSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_LANE_COVER, 400, 360, 270, 42);
+        SetWindowSubclass(gLaneCoverSlider, settingsPreviewTrackbarSubclass, 1, 0);
         SendMessageW(gLaneCoverSlider, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
         SendMessageW(gLaneCoverSlider, TBM_SETTICFREQ, 10, 0);
         SendMessageW(gLaneCoverSlider, TBM_SETPOS, TRUE, gLaneCoverPercent);
@@ -2737,6 +2840,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gLaneCoverValue = settingsControl(window, L"STATIC", coverLabel.c_str(), 0, 0, 690, 369, 45, 24);
         heading(L"판정선 위치", 24, 438, 710);
         gJudgePosition = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_JUDGE_POSITION, 24, 480, 330, 44);
+        SetWindowSubclass(gJudgePosition, settingsPreviewTrackbarSubclass, 1, 0);
         const int nominal = static_cast<int>(std::lround(gWindowHeight * 2.0 / 3.0));
         const int minimum = 40 - nominal, maximum = std::max(40, gWindowHeight - 112) - nominal;
         gJudgeLineOffset = std::clamp(gJudgeLineOffset, minimum, maximum);
@@ -3121,10 +3225,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_CLOSE:
         if (gCapturingBindings) cancelKeyBindingCapture();
+        hideSettingsPreviewOverlay();
         saveDisplaySettings();
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        hideSettingsPreviewOverlay();
         gSettingsWindow = nullptr;
         gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear(); gSettingsControlRects.clear(); gSettingsBody = nullptr;
         gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gGrooveGaugeChoice = gBind = gHelp = nullptr;
@@ -3158,9 +3264,14 @@ void openSettings() {
     const int width = 780, height = std::min(820, static_cast<int>(work.bottom - work.top) - 30);
     const int x = std::clamp((owner.left + owner.right - width) / 2, work.left, std::max(work.left, work.right - width));
     const int y = std::clamp((owner.top + owner.bottom - height) / 2, work.top, std::max(work.top, work.bottom - height));
-    HWND settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT | WS_EX_LAYERED, L"BmsPlayerSettingsWindow", L"BMS Player 설정",
+    HWND settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"BMS Player 설정",
         WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!settings) return;
+    if (!gSettingsPreviewOverlay) {
+        gSettingsPreviewOverlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            L"BmsPlayerSettingsPreviewOverlay", L"", WS_POPUP, 0, 0, 1, 1, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (gSettingsPreviewOverlay) SetLayeredWindowAttributes(gSettingsPreviewOverlay, 0, 255, LWA_ALPHA);
+    }
     EnableWindow(gWindow, FALSE);
     ShowWindow(settings, SW_SHOW);
     // Start on the summary tab and keep focus on its navigation button.
@@ -3633,7 +3744,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window, &ps);
                 return 0;
             }
-            if (gPlaying) drawGameScreen(gBackBufferDc); else if (gShowingResult) drawResultScreen(gBackBufferDc); else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc); else drawBrowseScreen(gBackBufferDc);
+            if (gPlaying) drawGameScreen(gBackBufferDc);
+            else if (gShowingResult) drawResultScreen(gBackBufferDc);
+            else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc);
+            else drawBrowseScreen(gBackBufferDc);
             drawResourceUsageOverlay(gBackBufferDc);
             GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
             { BMS_PERF_SCOPE(presentMs);
@@ -3648,7 +3762,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             gGpuFrame = false;
         } else {
-            if (gPlaying) drawGameScreen(dc); else if (gShowingResult) drawResultScreen(dc); else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(dc); else drawBrowseScreen(dc);
+            if (gPlaying) drawGameScreen(dc);
+            else if (gShowingResult) drawResultScreen(dc);
+            else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(dc);
+            else drawBrowseScreen(dc);
         }
         EndPaint(window, &ps); return 0;
     }
@@ -3687,10 +3804,15 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gResultTitleFont) DeleteObject(gResultTitleFont);
         if (gResultDetailsFont) DeleteObject(gResultDetailsFont);
         if (gResultNextFont) DeleteObject(gResultNextFont);
+        hideSettingsPreviewOverlay();
+        if (gSettingsPreviewOverlay) DestroyWindow(gSettingsPreviewOverlay);
         if (gControlBrush) DeleteObject(gControlBrush);
         if (gBackBufferDc && gBackBufferOriginalBitmap) SelectObject(gBackBufferDc, gBackBufferOriginalBitmap);
         if (gBackBufferBitmap) DeleteObject(gBackBufferBitmap);
         if (gBackBufferDc) DeleteDC(gBackBufferDc);
+        if (gSettingsPreviewDc && gSettingsPreviewOriginalBitmap) SelectObject(gSettingsPreviewDc, gSettingsPreviewOriginalBitmap);
+        if (gSettingsPreviewBitmap) DeleteObject(gSettingsPreviewBitmap);
+        if (gSettingsPreviewDc) DeleteDC(gSettingsPreviewDc);
         if (gResultBackdropDc && gResultBackdropOriginalBitmap) SelectObject(gResultBackdropDc, gResultBackdropOriginalBitmap);
         if (gResultBackdropBitmap) DeleteObject(gResultBackdropBitmap);
         if (gResultBackdropDc) DeleteDC(gResultBackdropDc);
@@ -3783,6 +3905,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     settingsBodyClass.lpfnWndProc = settingsBodyProc;
     settingsBodyClass.lpszClassName = L"BmsPlayerSettingsBody";
     RegisterClassExW(&settingsBodyClass);
+    WNDCLASSEXW previewClass = settingsClass;
+    previewClass.lpfnWndProc = settingsPreviewOverlayProc;
+    previewClass.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    previewClass.lpszClassName = L"BmsPlayerSettingsPreviewOverlay";
+    RegisterClassExW(&previewClass);
     HWND window = CreateWindowExW(0, cls.lpszClassName, L"BMS Player — 7+1 Key", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
     if (!window) {
         MFShutdown(); if (gTimerResolutionRequested) timeEndPeriod(1); CoUninitialize(); return 1;
