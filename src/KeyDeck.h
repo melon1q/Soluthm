@@ -59,11 +59,33 @@ class KeyDeck {
         return 0xff000000u | (red << 16) | (green << 8) | blue;
     }
 
+    struct KeyFaceCache {
+        const TurntableImage* image{};
+        uint64_t generation{};
+        int width{};
+        std::array<std::vector<uint32_t>, 2> states;
+        bool prepare(const TurntableImage* source, int faceWidth) {
+            if (!source || !source->loaded() || faceWidth <= 0) return false;
+            if (image == source && generation == source->generation() && width == faceWidth) return true;
+            image = source; generation = source->generation(); width = faceWidth;
+            for (size_t state = 0; state < states.size(); ++state) {
+                states[state].resize(static_cast<size_t>(width) * 63);
+                for (int y = 0; y < 63; ++y) for (int x = 0; x < width; ++x)
+                    states[state][static_cast<size_t>(y) * width + x] = keyImagePixel(*source, x, y, width, 63, state != 0);
+            }
+            return true;
+        }
+    };
+
 public:
     static void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, const std::array<bool, 8>& pressed, double discAngle = 0, int scratchWidth = 0, const TurntableImage* turntable = nullptr, const TurntableImage* blackKeyImage = nullptr, const TurntableImage* whiteKeyImage = nullptr) {
         if (!pixels || width <= 0 || height <= 0 || laneWidth <= 0) return;
         const int panelTop = judgeY + 4;
         const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth };
+        // Image scaling and pressed-state tinting are invariant between frames.
+        static thread_local KeyFaceCache whiteFace, blackFace;
+        const bool hasWhiteFace = whiteFace.prepare(whiteKeyImage, layout.width(1) - 8);
+        const bool hasBlackFace = blackFace.prepare(blackKeyImage, layout.width(2) - 14);
         const int left = std::max(0, fieldX), right = std::min(width, fieldX + layout.totalWidth());
         if (left >= right) return;
         for (int y = std::max(0, panelTop + 83); y < height; ++y)
@@ -96,11 +118,10 @@ public:
                     const bool white = lane % 2 != 0;
                     const int keyInset = white ? 4 : 7;
                     if (px >= keyInset && px < thisLaneWidth - keyInset && py >= 7 && py < 70) {
-                        const TurntableImage* keyImage = white ? whiteKeyImage : blackKeyImage;
                         const int faceWidth = thisLaneWidth - keyInset * 2;
-                        constexpr int faceHeight = 63;
-                        if (keyImage && keyImage->loaded() && faceWidth > 0) {
-                            color = keyImagePixel(*keyImage, px - keyInset, py - 7, faceWidth, faceHeight, keyPressed);
+                        if (white ? hasWhiteFace : hasBlackFace) {
+                            const auto& face = white ? whiteFace : blackFace;
+                            color = face.states[keyPressed ? 1 : 0][static_cast<size_t>(py - 7) * faceWidth + px - keyInset];
                         } else {
                         int shade{};
                         if (white) {

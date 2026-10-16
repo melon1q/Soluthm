@@ -13,6 +13,7 @@ struct Frame {
     double intervalMs{}, positionMs{}, bgaMs{}, hudMs{}, syncMs{}, notesMs{}, judgementMs{}, presentMs{};
     double decodeMs{}, imageMs{}, shadeMs{}, tintMs{};
     double videoMs{}, rawPositionSeconds{};
+    double resourceMs{}, overlayMs{}, deckMs{};
     size_t visibleNotes{};
     bool rebuiltBga{};
 };
@@ -23,7 +24,7 @@ struct Trace {
     void session(const std::filesystem::path& path) {
         if (file.is_open()) file.close();
         file.open(path, std::ios::trunc);
-        file << "playhead_s,interval_ms,frame_ms,position_ms,bga_ms,hud_ms,sync_ms,notes_ms,judgement_ms,present_ms,visible_notes,bga_rebuilt,decode_ms,image_ms,shade_ms,tint_ms,video_ms,raw_position_s\n";
+        file << "playhead_s,interval_ms,frame_ms,position_ms,bga_ms,hud_ms,sync_ms,notes_ms,judgement_ms,present_ms,visible_notes,bga_rebuilt,decode_ms,image_ms,shade_ms,tint_ms,video_ms,raw_position_s,resource_ms,overlay_ms,deck_ms\n";
         previous = {}; lastFlush = Clock::now();
     }
     void begin() {
@@ -37,7 +38,8 @@ struct Trace {
         file << playhead << ',' << frame.intervalMs << ',' << std::chrono::duration<double, std::milli>(now - start).count()
             << ',' << frame.positionMs << ',' << frame.bgaMs << ',' << frame.hudMs << ',' << frame.syncMs
             << ',' << frame.notesMs << ',' << frame.judgementMs << ',' << frame.presentMs << ',' << frame.visibleNotes << ',' << frame.rebuiltBga
-            << ',' << frame.decodeMs << ',' << frame.imageMs << ',' << frame.shadeMs << ',' << frame.tintMs << ',' << frame.videoMs << ',' << frame.rawPositionSeconds << '\n';
+            << ',' << frame.decodeMs << ',' << frame.imageMs << ',' << frame.shadeMs << ',' << frame.tintMs << ',' << frame.videoMs << ',' << frame.rawPositionSeconds
+            << ',' << frame.resourceMs << ',' << frame.overlayMs << ',' << frame.deckMs << '\n';
         if (now - lastFlush >= std::chrono::seconds(1)) { file.flush(); lastFlush = now; }
     }
 };

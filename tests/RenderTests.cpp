@@ -15,12 +15,15 @@ int wmain(int argc, wchar_t** argv) {
     gWindowWidth = client.right; gWindowHeight = client.bottom;
     HDC reference = GetDC(gWindow);
     ensureBackBuffer(reference, client.right, client.bottom);
+    gSystemResources.initialize();
     if (argc > 7) { gSettingsFile = argv[7]; loadDisplaySettings(); }
     const auto makeFont = [](int size) { return CreateFontW(-size, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI"); };
     gFont = makeFont(20); gSmallFont = makeFont(15); gHudBoldFont = makeFont(16);
     gComboFont = makeFont(64); gJudgementFont = makeFont(80);
     loadTurntableImageFile(executableFolder() / L"Assets/turntable.png", gTurntableImage);
+    loadRasterPngFile(executableFolder() / L"Assets/blackbutton.png", gBlackKeyImage);
+    loadRasterPngFile(executableFolder() / L"Assets/whitebutton.png", gWhiteKeyImage);
     loadRasterPngFile(executableFolder() / L"Assets/hud-icon-slot.png", gHudSlotImage);
     loadRasterPngFile(executableFolder() / L"Assets/hit-splash.png", gHitSplashSheet);
     if (gHitSplashSheet.loaded()) gFeedback.setSpriteSheet(gHitSplashSheet.width(), gHitSplashSheet.height(), gHitSplashSheet.pixels());
@@ -32,6 +35,8 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring missMode = argc > 5 ? argv[5] : L"on";
     const std::wstring hudMode = argc > 6 ? argv[6] : L"steady";
     const std::wstring outputMode = argc > 8 ? argv[8] : L"offscreen";
+    const int frameCount = argc > 9 ? std::max(1, std::stoi(argv[9])) : 240;
+    const double timeStep = argc > 10 ? std::stod(argv[10]) : 1.0 / 15.0;
     if (hudMode != L"off") {
         for (int i = 0; i < 100; ++i) gFeedback.hit(3, -100.0);
         setJudgement(L"GREAT!!", RGB(255, 214, 20)); gJudgementPop.reset();
@@ -41,8 +46,8 @@ int wmain(int argc, wchar_t** argv) {
     BMS_PERF_SESSION(std::filesystem::path(argv[2]));
     const bool gpu = outputMode == L"gpu";
     const auto start = std::chrono::steady_clock::now();
-    for (int i = 0; i < 240; ++i) {
-        gPlayhead = firstSecond + i / 15.0;
+    for (int i = 0; i < frameCount; ++i) {
+        gPlayhead = firstSecond + i * timeStep;
         gMissBgaUntil = missMode == L"off" ? 0 : missMode == L"toggle" && i % 2 == 0 ? 0 : gPlayhead + 2.5;
         if (hudMode != L"off") gJudgementUntil = std::chrono::steady_clock::now() + std::chrono::seconds(1);
         if (hudMode == L"animated") { gComboPop.start(); gJudgementPop.start(); }
@@ -55,10 +60,12 @@ int wmain(int argc, wchar_t** argv) {
             }
         }
         BMS_PERF_BEGIN();
+        { BMS_PERF_SCOPE(resourceMs); if (gShowResourceUsage || gCpuLimitPercent < 100) gSystemResources.sample(); }
         updateBgaState(gCharts[0], gPlayhead);
         gGpuFrame = gpu;
         if (gpu && !gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight)) return 1;
         drawGameScreen(gBackBufferDc);
+        drawResourceUsageOverlay(gBackBufferDc);
         GdiFlush();
         if (outputMode != L"offscreen") {
             BMS_PERF_SCOPE(presentMs);
@@ -71,7 +78,8 @@ int wmain(int argc, wchar_t** argv) {
         gGpuFrame = false;
     }
     const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    std::cout << "240 real BGA/notes renders: " << milliseconds << " ms, average " << milliseconds / 240 << " ms\n";
+    std::cout << gWindowWidth << 'x' << gWindowHeight << ": " << frameCount << " real BGA/notes renders: "
+        << milliseconds << " ms, average " << milliseconds / frameCount << " ms\n";
     perf::trace.file.close();
     gCompositionPresenter.reset();
     ReleaseDC(gWindow, reference);

@@ -8,6 +8,7 @@
 class TurntableImage {
     int width_{}, height_{};
     std::vector<uint32_t> pixels_;
+    uint64_t generation_{};
 
 public:
     bool setPixels(int width, int height, const uint32_t* pixels) {
@@ -15,6 +16,7 @@ public:
         width_ = width;
         height_ = height;
         pixels_.assign(pixels, pixels + static_cast<size_t>(width) * height);
+        ++generation_;
         return true;
     }
 
@@ -22,6 +24,7 @@ public:
     int width() const { return width_; }
     int height() const { return height_; }
     const uint32_t* pixels() const { return pixels_.data(); }
+    uint64_t generation() const { return generation_; }
 
     void draw(uint32_t* target, int targetWidth, int targetHeight, int centerX, int centerY, double angle, int destinationSize = 0) const {
         if (!loaded() || !target || targetWidth <= 0 || targetHeight <= 0) return;

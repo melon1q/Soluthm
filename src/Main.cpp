@@ -212,6 +212,7 @@ int gLaneCoverPercent{};
 PlayFeedback gFeedback;
 TextPopAnimation gComboPop, gJudgementPop;
 TextRasterCache gTextRaster;
+TextRasterCache gResourceTextRaster;
 GrooveGauge gGrooveGauge;
 bool gResultGaugeCleared = true;
 bool gResultGaugeFailed{};
@@ -1435,8 +1436,26 @@ void drawTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLOR
     if (old) SelectObject(dc, old);
 }
 
+void drawResourceUsageLine(HDC dc, const std::wstring& text, RECT bounds, HFONT font, COLORREF color) {
+    const auto oldFont = font ? SelectObject(dc, font) : nullptr;
+    SetBkMode(dc, TRANSPARENT);
+    constexpr std::array<POINT, 4> outline{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
+    SetTextColor(dc, RGB(0, 0, 0));
+    for (const POINT offset : outline) {
+        RECT shifted = bounds;
+        OffsetRect(&shifted, offset.x, offset.y);
+        DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &shifted,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    SetTextColor(dc, color);
+    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &bounds,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (oldFont) SelectObject(dc, oldFont);
+}
+
 void drawResourceUsageOverlay(HDC dc) {
     if (!gShowResourceUsage || !gBackBufferPixels || gBackBufferWidth <= 0 || gBackBufferHeight <= 0) return;
+    BMS_PERF_SCOPE(overlayMs);
     SystemResourceSnapshot values = gSystemResources.sample();
     if (gCompositionEnabled && !values.gpuAvailable) {
         const int rendererUsage = gCompositionPresenter.gpuUtilizationPercent();
@@ -1452,25 +1471,37 @@ void drawResourceUsageOverlay(HDC dc) {
     };
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ oldFont = gSmallFont ? SelectObject(dc, gSmallFont) : nullptr;
+    const HFONT font = static_cast<HFONT>(GetCurrentObject(dc, OBJ_FONT));
+    static HFONT measuredFont{};
+    static std::array<std::wstring, 3> measuredLines;
+    static std::array<int, 3> measuredWidths{};
+    const bool fontChanged = measuredFont != font;
+    measuredFont = font;
     constexpr int lineHeight = 22;
     const int right = gBackBufferWidth - 18;
-    const int left = std::max(12, right - 300);
+    GdiFlush(); // Finish the game HUD before compositing cached transparent text.
     int row = 0;
-    for (const auto& line : lines) {
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const auto& line = lines[i];
         if (line.empty()) continue;
-        const int top = 14 + row++ * lineHeight;
-        RECT bounds{left, top, right, top + lineHeight};
-        constexpr std::array<POINT, 4> outline{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
-        SetTextColor(dc, RGB(0, 0, 0));
-        for (const POINT offset : outline) {
-            RECT shifted = bounds;
-            OffsetRect(&shifted, offset.x, offset.y);
-            DrawTextW(dc, line.c_str(), static_cast<int>(line.size()), &shifted,
-                DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        if (fontChanged || measuredLines[i] != line) {
+            SIZE extent{};
+            GetTextExtentPoint32W(dc, line.c_str(), static_cast<int>(line.size()), &extent);
+            measuredWidths[i] = extent.cx;
+            measuredLines[i] = line;
         }
-        SetTextColor(dc, RGB(248, 250, 252));
-        DrawTextW(dc, line.c_str(), static_cast<int>(line.size()), &bounds,
-            DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        const int top = 14 + row++ * lineHeight;
+        const RECT bounds{right - measuredWidths[i], top, right, top + lineHeight};
+        bool drawn = false;
+        try {
+            drawn = gResourceTextRaster.draw(static_cast<uint32_t*>(gBackBufferPixels),
+                gBackBufferWidth, gBackBufferHeight, line, bounds, font, RGB(248, 250, 252), 1.0,
+                drawResourceUsageLine, false);
+        } catch (...) { gResourceTextRaster.clear(); }
+        if (!drawn) {
+            drawResourceUsageLine(dc, line, bounds, font, RGB(248, 250, 252));
+            GdiFlush();
+        }
     }
     if (oldFont) SelectObject(dc, oldFont);
 }
@@ -2140,7 +2171,10 @@ void drawGameScreen(HDC dc) {
             static_cast<float>(coverRect.right), static_cast<float>(coverRect.bottom), RGB(12, 12, 12));
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
-    if (directRaster) KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
+    if (directRaster) {
+        BMS_PERF_SCOPE(deckMs);
+        KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
+    }
     if (gGpuFrame) {
         const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + 4, 0, gWindowHeight);
         gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
@@ -3394,6 +3428,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gVideoBga.reset();
         restoreFullscreenDisplay();
         gTextRaster.clear();
+        gResourceTextRaster.clear();
         if (gFont) DeleteObject(gFont);
         if (gSmallFont) DeleteObject(gSmallFont);
         if (gListFont) DeleteObject(gListFont);
@@ -3586,7 +3621,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         if (gPlaying) {
             if (gFramePacer.due()) {
-                gSystemResources.sample();
+                if (gShowResourceUsage || gCpuLimitPercent < 100) gSystemResources.sample();
                 const int cpuWait = gSystemResources.cpuThrottleWaitMilliseconds(gCpuLimitPercent, gTargetFps);
                 if (cpuWait > 0)
                     MsgWaitForMultipleObjectsEx(0, nullptr, static_cast<DWORD>(cpuWait), QS_ALLINPUT, MWMO_INPUTAVAILABLE);

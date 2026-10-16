@@ -176,6 +176,29 @@ int wmain(int argc, wchar_t** argv) {
             "keys should have requested bottom shadows and black-key shading");
         KeyDeck::draw(rotated.data(), 580, 120, 0, 68, 0, pressed, 1.5, 104);
         require(deck != rotated, "disc rotation has no visible marker");
+        {
+            TurntableImage whiteFace, blackFace;
+            const std::array<uint32_t, 4> whitePixels{0x80ff0000u, 0xff00ff00u, 0xff0000ffu, 0xffffffffu};
+            const uint32_t blackPixel = 0xff505050u;
+            whiteFace.setPixels(2, 2, whitePixels.data()); blackFace.setPixels(1, 1, &blackPixel);
+            const LaneLayout keys{0, 68, 104};
+            std::array<bool, 8> releasedKeys{};
+            std::vector<uint32_t> imageKeys(580 * 120);
+            const auto drawKeys = [&] { KeyDeck::draw(imageKeys.data(), 580, 120, 0, 68, 0, releasedKeys, 0, 104, nullptr, &blackFace, &whiteFace); };
+            drawKeys();
+            const size_t whiteCorner = 11 * 580 + keys.left(1) + 4;
+            const size_t blackCorner = 11 * 580 + keys.left(2) + 7;
+            require(imageKeys[whiteCorner] == 0xff800000u && imageKeys[blackCorner] == blackPixel &&
+                imageKeys[73 * 580 + keys.right(1) - 5] == 0xffffffffu, "cached key scaling or alpha changed");
+            releasedKeys[1] = releasedKeys[2] = true;
+            drawKeys();
+            require(imageKeys[whiteCorner] == 0xff4c0000u && imageKeys[blackCorner] == 0xff303030u,
+                "cached pressed keys lost their tint");
+            const std::array<uint32_t, 4> replacement{0xff0000ffu, 0xff0000ffu, 0xff0000ffu, 0xff0000ffu};
+            whiteFace.setPixels(2, 2, replacement.data()); releasedKeys[1] = false;
+            drawKeys();
+            require(imageKeys[whiteCorner] == 0xff0000ffu, "same-size key image reload retained a stale cached face");
+        }
         if (argc >= 3 && std::filesystem::path(argv[2]).extension() == L".png") {
             TurntableImage turntable;
             require(loadTurntableImageFile(argv[2], turntable), "turntable asset must decode as a 64x64 PNG");
@@ -412,6 +435,28 @@ int wmain(int argc, wchar_t** argv) {
         require(guarded.front() == 0xdeadbeefu && guarded.back() == 0xdeadbeefu && renders == 2, "scaled text escaped canvas bounds or rebuilt sprite");
         cache.clear();
         DeleteObject(popFont);
+        {
+            const auto savedSmallFont = gSmallFont;
+            const bool savedUsage = gShowResourceUsage, savedComposition = gCompositionEnabled;
+            gSmallFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            gShowResourceUsage = true; gCompositionEnabled = false;
+            auto* canvas = static_cast<uint32_t*>(gBackBufferPixels);
+            const size_t count = static_cast<size_t>(gBackBufferWidth) * gBackBufferHeight;
+            constexpr uint32_t background = 0xff223344u;
+            GdiFlush(); std::fill_n(canvas, count, background);
+            drawResourceUsageOverlay(gBackBufferDc);
+            const std::vector<uint32_t> firstOverlay(canvas, canvas + count);
+            require(std::find(firstOverlay.begin(), firstOverlay.end(), 0xfff8fafcu) != firstOverlay.end() &&
+                std::find(firstOverlay.begin(), firstOverlay.end(), 0xff000000u) != firstOverlay.end() &&
+                firstOverlay.front() == background, "resource overlay lost white text, black outline or transparency");
+            std::fill_n(canvas, count, background); drawResourceUsageOverlay(gBackBufferDc);
+            require(std::equal(firstOverlay.begin(), firstOverlay.end(), canvas), "cached resource text changed between identical frames");
+            gShowResourceUsage = false; std::fill_n(canvas, count, background); drawResourceUsageOverlay(gBackBufferDc);
+            require(std::all_of(canvas, canvas + count, [&](uint32_t p) { return p == background; }), "disabled resource overlay still drew text");
+            gResourceTextRaster.clear(); DeleteObject(gSmallFont); gSmallFont = savedSmallFont;
+            gShowResourceUsage = savedUsage; gCompositionEnabled = savedComposition;
+        }
         const std::filesystem::path deckPath = std::filesystem::path(argv[1]) / L"key-deck-preview.bmp";
         BITMAPFILEHEADER deckFile{}; deckFile.bfType = 0x4d42; deckFile.bfOffBits = sizeof(deckFile) + sizeof(BITMAPINFOHEADER); deckFile.bfSize = deckFile.bfOffBits + static_cast<DWORD>(deck.size() * 4);
         BITMAPINFOHEADER deckInfo{}; deckInfo.biSize = sizeof(deckInfo); deckInfo.biWidth = 580; deckInfo.biHeight = -120; deckInfo.biPlanes = 1; deckInfo.biBitCount = 32;
