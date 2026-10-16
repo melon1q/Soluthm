@@ -166,6 +166,16 @@ int main(int argc, char** argv) {
         writeChart(missingPath, L"#PLAYER 1\n#TITLE Missing\n#BPM 120\n#WAV01 absent.wav\n#00011:01\n");
         auto missing = bms::BmsParser().parse(missingPath);
         require(!missing.chart.playable, "누락된 음원 차단 실패");
+        require(missing.chart.samples.empty() && missing.chart.missingSampleFiles.size() == 1,
+            "a wholly missing sample set must remain blocked and report its missing file");
+        const auto partialPath = root / L"partial-samples.bms";
+        writeChart(partialPath, L"#PLAYER 1\n#BPM 120\n#WAV01 click.wav\n#WAV02 absent.wav\n#WAV03 absent.wav\n#00019:010203\n#00001:02\n");
+        const auto partial = bms::BmsParser().parse(partialPath);
+        require(partial.chart.playable && partial.errors.empty() && partial.chart.notes.size() == 3 && partial.chart.bgm.size() == 1,
+            "partially missing sample sets must keep all note and BGM timing playable");
+        require(partial.chart.samples.size() == 1 && partial.chart.samples.contains(L"01") &&
+            partial.chart.missingSampleFiles.size() == 1 && partial.chart.missingSampleFiles.front().filename() == L"absent.wav",
+            "missing samples must be deduplicated and excluded from audio decoding");
 
         const auto extensionFallbackRoot = root / L"extension-fallback";
         std::filesystem::create_directories(extensionFallbackRoot);
@@ -178,6 +188,26 @@ int main(int argc, char** argv) {
         writeWave(extensionFallbackRoot / L"click.wav");
         auto exactExtension = bms::BmsParser().parse(extensionFallbackPath);
         require(exactExtension.chart.samples.at(L"01").filename() == L"click.wav", "정확히 선언된 음원 파일보다 확장자 대체를 우선함");
+
+        const auto archiveEncodingRoot = root / L"korean-archive-encoding";
+        std::filesystem::create_directories(archiveEncodingRoot);
+        writeWave(archiveEncodingRoot / L"먛귟궶궢_000.ogg");
+        const auto archiveEncodingPath = archiveEncodingRoot / L"normal.bms";
+        writeEncoded(archiveEncodingPath,
+            L"#PLAYER 1\n#TITLE energy trixxx\n#BPM 160\n#WAVB8 切りなし_000.wav\n#00019:B8\n", 932);
+        auto archiveEncoding = bms::BmsParser().parse(archiveEncodingPath);
+        require(archiveEncoding.chart.playable && archiveEncoding.errors.empty(),
+            "Shift-JIS filename extracted as CP949 must remain playable");
+        require(archiveEncoding.chart.samples.at(L"B8").filename() == L"먛귟궶궢_000.ogg",
+            "archive filename encoding fallback must resolve the actual OGG file");
+        writeWave(archiveEncodingRoot / L"切りなし_000.ogg");
+        archiveEncoding = bms::BmsParser().parse(archiveEncodingPath);
+        require(archiveEncoding.chart.samples.at(L"B8").filename() == L"切りなし_000.ogg",
+            "normal Unicode filename with alternate extension must precede an archive alias");
+        writeWave(archiveEncodingRoot / L"切りなし_000.wav");
+        archiveEncoding = bms::BmsParser().parse(archiveEncodingPath);
+        require(archiveEncoding.chart.samples.at(L"B8").filename() == L"切りなし_000.wav",
+            "declared filename must take precedence over all compatibility fallbacks");
 
         const auto gmFallbackRoot = root / L"gm-zero-based";
         std::filesystem::create_directories(gmFallbackRoot);

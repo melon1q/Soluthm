@@ -90,6 +90,30 @@ std::wstring readText(const std::filesystem::path& path) {
     return decodeBytes(bytes);
 }
 
+std::wstring koreanArchiveFilename(const std::wstring& filename) {
+    // Older Korean ZIP extractors can interpret Shift-JIS filename bytes as
+    // CP949. Only use a lossless, reversible alias; never guess by similarity.
+    if (std::all_of(filename.begin(), filename.end(), [](wchar_t c) { return c < 128; })) return {};
+    const auto encode = [](const std::wstring& value, UINT codePage) {
+        BOOL substituted = FALSE;
+        const int size = WideCharToMultiByte(codePage, WC_NO_BEST_FIT_CHARS, value.data(),
+            static_cast<int>(value.size()), nullptr, 0, nullptr, &substituted);
+        if (size <= 0 || substituted) return std::string{};
+        std::string bytes(static_cast<size_t>(size), '\0');
+        if (!WideCharToMultiByte(codePage, WC_NO_BEST_FIT_CHARS, value.data(),
+            static_cast<int>(value.size()), bytes.data(), size, nullptr, &substituted) || substituted) return std::string{};
+        return bytes;
+    };
+    const auto bytes = encode(filename, 932);
+    if (bytes.empty()) return {};
+    const int size = MultiByteToWideChar(949, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
+    if (size <= 0) return {};
+    std::wstring alias(static_cast<size_t>(size), L'\0');
+    if (!MultiByteToWideChar(949, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), alias.data(), size)) return {};
+    if (alias == filename || encode(alias, 949) != bytes) return {};
+    return alias;
+}
+
 int parseChannel(const std::wstring& value) {
     try {
         size_t used = 0;
@@ -525,6 +549,17 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
             const auto candidate = files.find(stem + extension);
             if (candidate != files.end()) return std::pair{candidate->second, true};
         }
+        // Keep normal Unicode filenames ahead of archive-encoding fallbacks.
+        const auto archiveName = koreanArchiveFilename(requested.filename().wstring());
+        if (!archiveName.empty()) {
+            const auto exact = files.find(toLower(archiveName));
+            if (exact != files.end()) return std::pair{exact->second, true};
+            const auto archiveStem = toLower(std::filesystem::path(archiveName).stem().wstring());
+            for (const auto* extension : { L".wav", L".ogg", L".mp3" }) {
+                const auto candidate = files.find(archiveStem + extension);
+                if (candidate != files.end()) return std::pair{candidate->second, true};
+            }
+        }
         // Some zero-based GM sample sets omit gm_001 while keeping gm_000 and
         // gm_002. Map that one missing entry to the available first sample so
         // the chart remains playable instead of failing on the missing file.
@@ -565,9 +600,15 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
             continue;
         }
         const auto [samplePath, exists] = resolveSamplePath(path.parent_path() / std::filesystem::path(found->second));
-        chart.samples[id] = std::filesystem::absolute(samplePath);
-        if (!exists) result.errors.push_back(L"음원 파일을 찾을 수 없습니다: " + samplePath.wstring());
+        const auto absoluteSample = std::filesystem::absolute(samplePath);
+        if (exists) chart.samples[id] = absoluteSample;
+        else if (std::find(chart.missingSampleFiles.begin(), chart.missingSampleFiles.end(), absoluteSample) == chart.missingSampleFiles.end())
+            chart.missingSampleFiles.push_back(absoluteSample);
     }
+    // Incomplete sample sets still keep every note and its timing. Missing
+    // sounds stay silent instead of blocking all otherwise available audio.
+    if (chart.samples.empty() && !chart.missingSampleFiles.empty())
+        result.errors.push_back(L"음원 파일을 찾을 수 없습니다: " + chart.missingSampleFiles.front().wstring());
 
     chart.bgaClips = std::move(bgaClips);
     const std::set<std::wstring> imageExtensions{L".bmp", L".png", L".jpg", L".jpeg", L".gif"};

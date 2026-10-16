@@ -58,6 +58,7 @@ struct Chart {
     bool playable{};
     bool sharedSampleDefinitions{};
     std::vector<std::wstring> silentSampleIds;
+    std::vector<std::filesystem::path> missingSampleFiles;
     std::wstring blockReason;
     std::vector<Note> notes;
     std::vector<BgmEvent> bgm;

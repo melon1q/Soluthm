@@ -685,6 +685,7 @@ void updateBrowseMedia() {
     const std::wstring key = (chart ? chart->path.wstring() : L"") + L"|" + std::to_wstring(gBrowseBackgroundMode) +
         L"|" + (gSongPreviewEnabled ? L"1" : L"0");
     if (key != gBrowseMediaKey) {
+        if (!gBrowseAudioError.empty()) setStatus(L"");
         stopBrowseMedia(); gBrowseMediaKey = key;
         gBrowseSelectedAt = std::chrono::steady_clock::now();
     }
@@ -749,6 +750,9 @@ void updateSelection() {
         gSongGroups[static_cast<size_t>(groupIndex)].chartIndices.size() > 1;
     std::wstring info = multipleVariants ? L"" : chart.subtitle;
     if (!chart.playable) info += (info.empty() ? L"" : L"\r\n") + chart.blockReason;
+    else if (!chart.missingSampleFiles.empty())
+        info += (info.empty() ? L"" : L"\r\n") + std::wstring(L"음원 ") + std::to_wstring(chart.missingSampleFiles.size()) +
+            L"개 누락: " + chart.missingSampleFiles.front().filename().wstring() + L" (누락된 소리는 무음으로 재생)";
     if (groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size())) {
         const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
         if (group.chartIndices.size() > 1) {
