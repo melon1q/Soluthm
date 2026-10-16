@@ -218,7 +218,7 @@ bool gResultGaugeCleared = true;
 bool gResultGaugeFailed{};
 std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
-HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{};
+HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{}, gListSelectedFont{}, gListLevelFont{}, gListSelectedLevelFont{};
 HFONT gBrowseTitleFont{}, gBrowseLevelFont{}, gBrowseMetadataFont{};
 HFONT gComboFont{}, gJudgementFont{};
 HFONT gResultRankFont{}, gResultScoreFont{};
@@ -267,6 +267,15 @@ struct SongGroup {
 std::vector<SongGroup> gSongGroups;
 std::filesystem::path gCurrentFolder;
 std::filesystem::path gSettingsFile;
+constexpr UINT_PTR ID_SONG_LIST_ANIMATION = 0xB501;
+constexpr auto songListScrollDuration = std::chrono::milliseconds(260);
+constexpr auto songListRepeatInterval = std::chrono::milliseconds(100);
+std::chrono::steady_clock::time_point gLastSongNavigation{};
+bool gSongSortDescending{};
+std::chrono::steady_clock::time_point gSongListScrollStarted{};
+int gSongListScrollTarget{};
+int gSongListScrollApplied{};
+bool gSongListScrolling{};
 AudioEngine gAudio;
 bool gPlaying = false;
 bool gPaused{};
@@ -802,6 +811,9 @@ void refreshSongRow(size_t index) {
 }
 
 void rebuildSongRows(int preferred = -1) {
+    gSongListScrolling = false;
+    gLastSongNavigation = {};
+    if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
     SendMessageW(gList, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(gList);
     int selectedRow = -1;
@@ -825,6 +837,37 @@ void rebuildSongRows(int preferred = -1) {
     SetFocus(gList);
     InvalidateRect(gList, nullptr, TRUE);
     InvalidateRect(gWindow, nullptr, FALSE);
+}
+
+void beginSongListScroll(int row) {
+    if (!gList || row < 0) return;
+    RECT item{}, viewport{};
+    if (!ListView_GetItemRect(gList, row, &item, LVIR_BOUNDS) || !GetClientRect(gList, &viewport)) return;
+    gSongListScrollTarget = (item.top + item.bottom - (viewport.bottom - viewport.top)) / 2;
+    gSongListScrollApplied = 0;
+    gSongListScrollStarted = std::chrono::steady_clock::now();
+    gSongListScrolling = gSongListScrollTarget != 0;
+    if (gSongListScrolling && gWindow) SetTimer(gWindow, ID_SONG_LIST_ANIMATION, 16, nullptr);
+}
+
+void tickSongListAnimations() {
+    if (!gWindow || !gList) return;
+    const auto now = std::chrono::steady_clock::now();
+    bool active = false;
+    if (gSongListScrolling) {
+        const double t = std::clamp(std::chrono::duration<double>(now - gSongListScrollStarted).count() /
+            std::chrono::duration<double>(songListScrollDuration).count(), 0.0, 1.0);
+        const double eased = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+        const int nextApplied = static_cast<int>(std::lround(gSongListScrollTarget * eased));
+        const int step = nextApplied - gSongListScrollApplied;
+        if (step != 0) ListView_Scroll(gList, 0, step);
+        gSongListScrollApplied = nextApplied;
+        if (t >= 1.0) gSongListScrolling = false;
+        else active = true;
+    }
+    InvalidateRect(gList, nullptr, FALSE);
+    if (active) SetTimer(gWindow, ID_SONG_LIST_ANIMATION, 16, nullptr);
+    else KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
 }
 
 bool cycleSelectedVariant(int delta) {
@@ -866,13 +909,44 @@ int compareTitleText(const std::wstring& left, const std::wstring& right, int gr
         const int result = CompareStringOrdinal(left.c_str(), static_cast<int>(left.size()), right.c_str(), static_cast<int>(right.size()), TRUE);
         if (result != 0) return result - CSTR_EQUAL;
     } else {
-        const wchar_t* locale = group == 1 ? L"ko-KR" : LOCALE_NAME_USER_DEFAULT;
+        const wchar_t* locale = group == 1 ? L"ko-KR" : L"ja-JP";
         const int result = CompareStringEx(locale, NORM_IGNORECASE, left.c_str(), static_cast<int>(left.size()),
             right.c_str(), static_cast<int>(right.size()), nullptr, nullptr, 0);
         if (result != 0) return result - CSTR_EQUAL;
     }
     const auto a = bms::toLower(left), b = bms::toLower(right);
     return a < b ? -1 : a > b ? 1 : 0;
+}
+
+void sortSongGroups() {
+    std::stable_sort(gSongGroups.begin(), gSongGroups.end(), [](const SongGroup& left, const SongGroup& right) {
+        const int leftGroup = songNameGroup(left.title), rightGroup = songNameGroup(right.title);
+        int order = leftGroup - rightGroup;
+        if (order == 0) order = compareTitleText(left.title, right.title, leftGroup);
+        if (order == 0) order = compareTitleText(left.artist, right.artist, 2);
+        if (order == 0) order = static_cast<int>(left.mode) - static_cast<int>(right.mode);
+        if (order == 0) order = compareTitleText(left.directory, right.directory, 2);
+        return gSongSortDescending ? order > 0 : order < 0;
+    });
+}
+
+void toggleSongSort() {
+    std::filesystem::path selectedPath;
+    const int selected = selectedIndex();
+    if (selected >= 0 && selected < static_cast<int>(gCharts.size()))
+        selectedPath = gCharts[static_cast<size_t>(selected)].path;
+    gSongSortDescending = !gSongSortDescending;
+    sortSongGroups();
+    int preferred = -1;
+    if (!selectedPath.empty()) {
+        for (size_t i = 0; i < gSongGroups.size() && preferred < 0; ++i)
+            for (const size_t chartIndex : gSongGroups[i].chartIndices)
+                if (gCharts[chartIndex].path == selectedPath) { preferred = static_cast<int>(i); break; }
+    }
+    gBrowseSelections.fill(-1);
+    gBrowseSelections[gShowHiddenCharts ? 1 : 0] = preferred;
+    rebuildSongRows(preferred);
+    setStatus(gSongSortDescending ? L"곡 정렬: Z-A" : L"곡 정렬: A-Z");
 }
 
 void buildSongGroups() {
@@ -910,19 +984,7 @@ void buildSongGroups() {
         group.previewChartIndex = bms::sharePreviewTiming(gCharts, group.chartIndices);
     }
 
-    std::stable_sort(gSongGroups.begin(), gSongGroups.end(), [](const SongGroup& left, const SongGroup& right) {
-        const int levelOrder = bms::comparePlayLevelAscending(gCharts[left.chartIndices.front()], gCharts[right.chartIndices.front()]);
-        if (levelOrder != 0) return levelOrder < 0;
-        const int leftGroup = songNameGroup(left.title), rightGroup = songNameGroup(right.title);
-        if (leftGroup != rightGroup) return leftGroup < rightGroup;
-        const int titleOrder = compareTitleText(left.title, right.title, leftGroup);
-        if (titleOrder != 0) return titleOrder < 0;
-        const int artistOrder = compareTitleText(left.artist, right.artist, 2);
-        if (artistOrder != 0) return artistOrder < 0;
-        const int modeOrder = static_cast<int>(left.mode) - static_cast<int>(right.mode);
-        if (modeOrder != 0) return modeOrder < 0;
-        return compareTitleText(left.directory, right.directory, 2) < 0;
-    });
+    sortSongGroups();
 }
 
 void scanFolder(const std::filesystem::path& folder) {
@@ -1777,8 +1839,9 @@ void drawBrowseScreen(HDC dc) {
         }
     }
     drawText(dc, L"MUSIC SELECT", 26, 18, RGB(125, 211, 252), gFont);
-    drawText(dc, L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   Enter 플레이", 26, 46, RGB(126, 145, 169), gSmallFont);
-    const int rightPanel = gWindowWidth - 24 - gWindowWidth / 3;
+    drawText(dc, std::wstring(L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   S 정렬: ") +
+        (gSongSortDescending ? L"Z-A" : L"A-Z") + L"   ·   Enter 플레이", 26, 46, RGB(126, 145, 169), gSmallFont);
+    const int rightPanel = gWindowWidth - gWindowWidth / 3;
     drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
     const int index = selectedIndex();
@@ -3038,7 +3101,91 @@ COLORREF songDifficultyColor(const bms::Chart& chart) {
     if (name.find(L"easy") != std::wstring::npos || name.find(L"beginner") != std::wstring::npos ||
         name.find(L"light") != std::wstring::npos || name.find(L"이지") != std::wstring::npos)
         return RGB(74, 222, 128);
-    return RGB(96, 165, 250);
+    if (name.find(L"normal") != std::wstring::npos || name.find(L"노말") != std::wstring::npos ||
+        name.find(L"노멀") != std::wstring::npos)
+        return RGB(96, 165, 250);
+
+    // Some charts distinguish variants only with a final one-letter suffix.
+    // Accept isolated suffixes and bracketed forms such as "Song H" / "Song [H]".
+    auto trailingCode = [](std::wstring text) -> wchar_t {
+        while (!text.empty() && std::iswspace(text.back())) text.pop_back();
+        if (text.empty()) return L'\0';
+        size_t codeIndex = text.size() - 1;
+        const wchar_t last = text.back();
+        if (last == L']' || last == L')' || last == L'}') {
+            if (text.size() < 3) return L'\0';
+            codeIndex = text.size() - 2;
+            while (codeIndex > 0 && std::iswspace(text[codeIndex])) --codeIndex;
+            const wchar_t open = last == L']' ? L'[' : last == L')' ? L'(' : L'{';
+            if (codeIndex == 0 || text[codeIndex - 1] != open) return L'\0';
+        } else if (text.size() > 1) {
+            const wchar_t before = text[text.size() - 2];
+            if (!std::iswspace(before) && before != L'_' && before != L'-' && before != L'/') return L'\0';
+        }
+        const wchar_t code = static_cast<wchar_t>(std::towupper(text[codeIndex]));
+        return code == L'B' || code == L'E' || code == L'N' || code == L'H' || code == L'A' ? code : L'\0';
+    };
+    const wchar_t titleSuffix = trailingCode(chart.title);
+    const std::wstring fileStem = chart.path.stem().wstring();
+    wchar_t suffix = titleSuffix != L'\0' ? titleSuffix : trailingCode(chart.subtitle);
+    if (suffix == L'\0') suffix = trailingCode(fileStem);
+    if (suffix == L'\0') {
+        // Support compact file names such as "rainbowH.bms" when #TITLE is "rainbow".
+        auto compact = [](const std::wstring& value) {
+            std::wstring result;
+            for (wchar_t ch : bms::toLower(value)) {
+                if (!std::iswspace(ch) && ch != L'_' && ch != L'-' && ch != L'[' && ch != L']' &&
+                    ch != L'(' && ch != L')' && ch != L'{' && ch != L'}')
+                    result.push_back(ch);
+            }
+            return result;
+        };
+        const std::wstring titleKey = compact(chart.title);
+        const std::wstring fileKey = compact(fileStem);
+        if (!titleKey.empty() && fileKey.size() == titleKey.size() + 1 &&
+            fileKey.compare(0, titleKey.size(), titleKey) == 0) {
+            const wchar_t code = static_cast<wchar_t>(std::towupper(fileKey.back()));
+            if (code == L'B' || code == L'E' || code == L'N' || code == L'H' || code == L'A') suffix = code;
+        }
+    }
+    if (suffix == L'B' || suffix == L'E') return RGB(74, 222, 128);
+    if (suffix == L'H') return RGB(251, 146, 60);
+    if (suffix == L'A') return RGB(248, 113, 113);
+    if (suffix == L'N') return RGB(96, 165, 250);
+
+    // If the chart name carries no difficulty label, infer a display category from #PLAYLEVEL.
+    if (level <= 3.0) return RGB(74, 222, 128);
+    if (level <= 6.0) return RGB(96, 165, 250);
+    if (level <= 9.0) return RGB(251, 146, 60);
+    return RGB(248, 113, 113);
+}
+
+LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR) {
+    // Give the list the full client width without a scrollbar gutter.
+    if (message == WM_KEYDOWN && !gLoading && wParam == 'S') {
+        if ((lParam & (1LL << 30)) == 0) toggleSongSort();
+        return 0;
+    }
+    if (message == WM_KEYDOWN && !gLoading && (wParam == VK_UP || wParam == VK_DOWN)) {
+        const auto now = std::chrono::steady_clock::now();
+        const bool repeated = (lParam & (1LL << 30)) != 0;
+        if (repeated && now - gLastSongNavigation < songListRepeatInterval) return 0;
+        gLastSongNavigation = now;
+        const int current = ListView_GetNextItem(window, -1, LVNI_SELECTED);
+        const int count = ListView_GetItemCount(window);
+        const int next = count > 0 ? (current < 0 ? 0 : std::clamp(current + (wParam == VK_DOWN ? 1 : -1), 0, count - 1)) : -1;
+        if (next >= 0 && next != current) {
+            ListView_SetItemState(window, current, 0, LVIS_SELECTED | LVIS_FOCUSED);
+            ListView_SetItemState(window, next, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            gAudio.triggerEffect(L"click");
+            beginSongListScroll(next);
+        }
+        return 0;
+    }
+    if (message == WM_NCCALCSIZE || message == WM_NCPAINT) return 0;
+    if (message == WM_NCHITTEST) return HTCLIENT;
+    if (message == WM_NCDESTROY) RemoveWindowSubclass(window, songListSubclass, id);
+    return DefSubclassProc(window, message, wParam, lParam);
 }
 
 LRESULT handleCustomDraw(LPARAM lParam) {
@@ -3050,25 +3197,18 @@ LRESULT handleCustomDraw(LPARAM lParam) {
         const int row = static_cast<int>(draw->nmcd.dwItemSpec);
         const bool selected = (ListView_GetItemState(gList, row, LVIS_SELECTED) & LVIS_SELECTED) != 0;
         RECT bounds{}; ListView_GetItemRect(gList, row, &bounds, LVIR_BOUNDS);
+        bounds.left = 0;
+        bounds.right = gWindowWidth / 3;
         HDC dc = draw->nmcd.hdc;
         const int saved = SaveDC(dc);
         SetBkMode(dc, TRANSPARENT);
-        fillRect(dc, bounds, row % 2 ? RGB(19, 23, 31) : RGB(25, 29, 37));
-        if (selected) {
-            const int height = std::max(1L, bounds.bottom - bounds.top);
-            for (int y = bounds.top; y < bounds.bottom; ++y) {
-                const int shade = (bounds.bottom - y) * 100 / height;
-                fillRect(dc, {bounds.left, y, bounds.right, y + 1}, RGB(10 + shade / 4, 36 + shade / 2, 65 + shade / 2));
-            }
-            fillRect(dc, {bounds.left, bounds.top, bounds.right, bounds.top + 2}, RGB(92, 210, 255));
-            fillRect(dc, {bounds.left, bounds.bottom - 2, bounds.right, bounds.bottom}, RGB(36, 125, 180));
-        } else {
-            fillRect(dc, {bounds.left, bounds.bottom - 1, bounds.right, bounds.bottom}, RGB(50, 56, 64));
-        }
+        // Match the browse page background so rows have no visible backing bar.
+        fillRect(dc, bounds, RGB(64, 64, 64));
         if (groupIndex < 0 || groupIndex >= static_cast<int>(gSongGroups.size())) {
-            bounds.left += 12;
+            RECT loading = bounds;
+            loading.left += 10;
             SelectObject(dc, gListFont); SetTextColor(dc, RGB(173, 215, 238));
-            DrawTextW(dc, L"Loading...", -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            DrawTextW(dc, L"Loading...", -1, &loading, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         } else {
             const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
             const auto& chart = gCharts[group.chartIndices[group.selectedVariant]];
@@ -3078,10 +3218,13 @@ LRESULT handleCustomDraw(LPARAM lParam) {
             int x = bounds.left;
             for (int column = 0; column < 2; ++column) {
                 const int width = ListView_GetColumnWidth(gList, column);
-                RECT cell{x + 8, bounds.top + 2, x + width - 8, bounds.bottom - 2};
-                SelectObject(dc, column == 0 ? gFont : column == 1 ? gListFont : gSmallFont);
-                SetTextColor(dc, column == 1 ? songDifficultyColor(chart) :
-                    !chart.playable ? RGB(128, 134, 145) : column == 0 ? RGB(255, 198, 65) : RGB(192, 205, 218));
+                constexpr int cellInset = 10;
+                RECT cell{x + cellInset, bounds.top + 2, std::min<LONG>(x + width - cellInset, bounds.right - 12), bounds.bottom - 2};
+                SelectObject(dc, column == 0 ? (selected ? gListSelectedLevelFont : gListLevelFont) :
+                    (selected ? gListSelectedFont : gListFont));
+                SetTextColor(dc, column == 0 ? songDifficultyColor(chart) :
+                    !chart.playable ? RGB(128, 134, 145) : column == 1 ?
+                    (selected ? RGB(255, 255, 255) : RGB(151, 217, 242)) : RGB(192, 205, 218));
                 DrawTextW(dc, labels[static_cast<size_t>(column)].c_str(), -1, &cell,
                     DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | (column == 0 ? DT_CENTER : DT_LEFT));
                 x += width;
@@ -3106,7 +3249,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gControlBrush = CreateSolidBrush(RGB(16, 20, 28));
         gFont = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gSmallFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gListFont = CreateFontW(-20, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gListFont = CreateFontW(-25, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gListSelectedFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gListLevelFont = CreateFontW(-25, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gListSelectedLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseTitleFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseMetadataFont = CreateFontW(-30, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -3120,10 +3266,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gResultNextFont = CreateFontW(-22, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하세요.", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
         gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
+        SetWindowSubclass(gList, songListSubclass, 1, 0);
         ListView_SetExtendedListViewStyle(gList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-        ListView_SetBkColor(gList, RGB(10, 14, 21));
-        ListView_SetTextBkColor(gList, RGB(10, 14, 21));
-        gSongRowImages = ImageList_Create(1, 34, ILC_COLOR32, 1, 1);
+        ListView_SetBkColor(gList, RGB(64, 64, 64));
+        ListView_SetTextBkColor(gList, RGB(64, 64, 64));
+        gSongRowImages = ImageList_Create(1, 58, ILC_COLOR32, 1, 1);
         if (gSongRowImages) ListView_SetImageList(gList, gSongRowImages, LVSIL_SMALL);
         const std::array<std::pair<const wchar_t*, int>, 2> columns{ {{L"레벨", 58}, {L"곡명 / 채보", 380}} };
         for (int i = 0; i < static_cast<int>(columns.size()); ++i) {
@@ -3291,7 +3438,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_NOTIFY: {
         auto* header = reinterpret_cast<NMHDR*>(lParam);
-        if (header->hwndFrom == gList && header->code == LVN_ITEMCHANGED) { updateSelection(); return 0; }
+        if (header->hwndFrom == gList && header->code == LVN_ITEMCHANGED) {
+            updateSelection();
+            InvalidateRect(gList, nullptr, FALSE);
+            return 0;
+        }
         if (header->hwndFrom == gList && header->code == NM_CLICK) { gAudio.triggerEffect(L"click"); return 0; }
         if (header->hwndFrom == gList && header->code == NM_DBLCLK) { beginSelectedChart(); return 0; }
         if (header->hwndFrom == gList && header->code == LVN_KEYDOWN) {
@@ -3337,6 +3488,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
             return 0;
         } else {
+            if (wParam == 'S') {
+                if ((lParam & (1LL << 30)) == 0) toggleSongSort();
+                return 0;
+            }
             if (wParam == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (wParam == VK_RIGHT && cycleSelectedVariant(1)) return 0;
             if (wParam == VK_SPACE) { gAudio.triggerEffect(L"click"); openSettings(); return 0; }
@@ -3378,6 +3533,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         else if (gShowingResult && GetFocus() != gResultNext) showBrowseView();
         break;
     case WM_ERASEBKGND: return 1;
+    case WM_TIMER:
+        if (wParam == ID_SONG_LIST_ANIMATION) { tickSongListAnimations(); return 0; }
+        break;
     case WM_PAINT: {
         PAINTSTRUCT ps{}; HDC dc = BeginPaint(window, &ps);
         RECT client{};
@@ -3432,6 +3590,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gFont) DeleteObject(gFont);
         if (gSmallFont) DeleteObject(gSmallFont);
         if (gListFont) DeleteObject(gListFont);
+        if (gListSelectedFont) DeleteObject(gListSelectedFont);
+        if (gListLevelFont) DeleteObject(gListLevelFont);
+        if (gListSelectedLevelFont) DeleteObject(gListSelectedLevelFont);
         if (gBrowseTitleFont) DeleteObject(gBrowseTitleFont);
         if (gBrowseLevelFont) DeleteObject(gBrowseLevelFont);
         if (gBrowseMetadataFont) DeleteObject(gBrowseMetadataFont);
