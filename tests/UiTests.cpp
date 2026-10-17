@@ -254,6 +254,17 @@ int wmain(int argc, wchar_t** argv) {
         SendMessageW(settingsItem(settings, 1061), BM_CLICK, 0, 0);
         HWND gpuOption = settingsItem(settings, 1025);
         require(gpuOption && IsWindowVisible(gpuOption), "GPU option must be on the graphics page");
+        HWND resolution = settingsItem(settings, 1048);
+        require(resolution && IsWindowVisible(resolution) && SendMessageW(resolution, CB_GETCOUNT, 0, 0) >= 2,
+            "graphics resolution choices are missing");
+        choose(settings, 1048, 1);
+        require(GetPrivateProfileIntW(L"Display", L"ResolutionWidth", 0, config.c_str()) > 0 &&
+            GetPrivateProfileIntW(L"Display", L"ResolutionHeight", 0, config.c_str()) > 0,
+            "selected resolution was not saved");
+        choose(settings, 1048, 0);
+        require(GetPrivateProfileIntW(L"Display", L"ResolutionWidth", -1, config.c_str()) == 0 &&
+            GetPrivateProfileIntW(L"Display", L"ResolutionHeight", -1, config.c_str()) == 0,
+            "automatic resolution was not saved");
         wchar_t gpuLabel[64]{};
         GetWindowTextW(gpuOption, gpuLabel, static_cast<int>(std::size(gpuLabel)));
         require(std::wstring(gpuLabel) == L"GPU 사용", "graphics GPU option label");

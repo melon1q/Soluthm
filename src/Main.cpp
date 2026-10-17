@@ -118,6 +118,7 @@ constexpr int ID_SUMMARY_SPEED = 1262;
 constexpr int ID_SUMMARY_JUDGEMENT = 1263;
 constexpr int ID_SUMMARY_SCREEN_MODE = 1264;
 constexpr int ID_SUMMARY_GAUGE = 1265;
+constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
 constexpr int JUDGE_OFFSET_MAX = 4096;
 constexpr int HUD_TEXT_Y_MIN = -256;
@@ -125,6 +126,7 @@ constexpr int HUD_TEXT_Y_MAX = 256;
 constexpr int PLAYFIELD_TOP = 0;
 
 struct PaletteColor { const wchar_t* name; COLORREF color; };
+struct DisplayResolution { int width{}; int height{}; };
 constexpr std::array<PaletteColor, 10> gPalette{{
     {L"노랑", RGB(251, 191, 36)}, {L"하늘색", RGB(56, 189, 248)},
     {L"파랑", RGB(96, 165, 250)}, {L"초록", RGB(74, 222, 128)},
@@ -169,6 +171,12 @@ HWND gLaneTransparencySlider{}, gLaneTransparencyValue{};
 HWND gBgaDarknessChoice{};
 HWND gLaneCoverSlider{}, gLaneCoverValue{};
 HWND gScreenModeChoice{};
+HWND gResolutionChoice{};
+std::wstring gMonitorDevice;
+int gMonitorWidth{}, gMonitorHeight{};
+int gResolutionWidth{}, gResolutionHeight{};
+bool gResolutionConfigured{};
+std::vector<DisplayResolution> gResolutionOptions;
 HWND gGearChoice{}, gCompositionChoice{};
 std::array<HWND, 5> gCategoryButtons{};
 std::array<HWND, 4> gVolumeSliders{}, gVolumeValues{};
@@ -479,6 +487,11 @@ void loadDisplaySettings() {
         const UINT value = GetPrivateProfileIntW(L"NoteColors", key.c_str(), gLaneColors[lane], gSettingsFile.c_str());
         if (value < gPalette.size()) gLaneColors[lane] = static_cast<int>(value);
     }
+    const int resolutionWidth = static_cast<int>(GetPrivateProfileIntW(L"Display", L"ResolutionWidth", 0, gSettingsFile.c_str()));
+    const int resolutionHeight = static_cast<int>(GetPrivateProfileIntW(L"Display", L"ResolutionHeight", 0, gSettingsFile.c_str()));
+    gResolutionConfigured = resolutionWidth > 0 && resolutionHeight > 0;
+    gResolutionWidth = gResolutionConfigured ? resolutionWidth : 0;
+    gResolutionHeight = gResolutionConfigured ? resolutionHeight : 0;
 }
 
 void saveDisplaySettings() {
@@ -523,6 +536,10 @@ void saveDisplaySettings() {
     const std::wstring brightness = std::to_wstring(gBgaBrightness), screenMode = std::to_wstring(gScreenMode);
     WritePrivateProfileStringW(L"Display", L"Brightness", brightness.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"ScreenMode", screenMode.c_str(), gSettingsFile.c_str());
+    const std::wstring resolutionWidth = gResolutionConfigured ? std::to_wstring(gResolutionWidth) : L"0";
+    const std::wstring resolutionHeight = gResolutionConfigured ? std::to_wstring(gResolutionHeight) : L"0";
+    WritePrivateProfileStringW(L"Display", L"ResolutionWidth", resolutionWidth.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"ResolutionHeight", resolutionHeight.c_str(), gSettingsFile.c_str());
     const std::wstring cover = std::to_wstring(gLaneCoverPercent);
     WritePrivateProfileStringW(L"Display", L"LaneCover", cover.c_str(), gSettingsFile.c_str());
     for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
@@ -2684,26 +2701,127 @@ void restoreFullscreenDisplay() {
     }
 }
 
-void applyScreenMode() {
-    if (!gWindow || gScreenMode == gAppliedScreenMode) return;
+bool getMonitorDisplayInfo(HWND window, MONITORINFOEXW& monitor) {
+    monitor = {};
+    monitor.cbSize = sizeof(monitor);
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
+    if (gMonitorDevice != monitor.szDevice || gFullscreenDevice != monitor.szDevice || gMonitorWidth <= 0 || gMonitorHeight <= 0) {
+        DEVMODEW current{};
+        current.dmSize = sizeof(current);
+        if (EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &current)) {
+            gMonitorDevice = monitor.szDevice;
+            gMonitorWidth = static_cast<int>(current.dmPelsWidth);
+            gMonitorHeight = static_cast<int>(current.dmPelsHeight);
+        }
+    }
+    if (gMonitorWidth <= 0 || gMonitorHeight <= 0) {
+        gMonitorWidth = monitor.rcMonitor.right - monitor.rcMonitor.left;
+        gMonitorHeight = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+    }
+    return true;
+}
+
+std::vector<DisplayResolution> availableResolutions(HWND window) {
+    std::vector<DisplayResolution> result;
+    MONITORINFOEXW monitor{};
+    if (!getMonitorDisplayInfo(window, monitor)) return result;
+    std::set<std::pair<int, int>> supported;
+    DEVMODEW mode{};
+    for (DWORD index = 0; index < 512; ++index) {
+        mode = {};
+        mode.dmSize = sizeof(mode);
+        if (!EnumDisplaySettingsW(monitor.szDevice, index, &mode)) break;
+        const int width = static_cast<int>(mode.dmPelsWidth), height = static_cast<int>(mode.dmPelsHeight);
+        if (width > 0 && height > 0) supported.emplace(width, height);
+    }
+    const std::array<DisplayResolution, 13> presets{{
+        {1024, 768}, {1280, 720}, {1280, 800}, {1280, 1024}, {1366, 768},
+        {1440, 900}, {1600, 900}, {1680, 1050}, {1920, 1080}, {1920, 1200},
+        {2560, 1440}, {3440, 1440}, {3840, 2160}
+    }};
+    for (const auto& preset : presets) {
+        if (preset.width <= gMonitorWidth && preset.height <= gMonitorHeight && supported.contains({preset.width, preset.height}))
+            result.push_back(preset);
+    }
+    const std::pair<int, int> native{gMonitorWidth, gMonitorHeight};
+    if (std::find_if(result.begin(), result.end(), [&](const auto& item) { return item.width == native.first && item.height == native.second; }) == result.end())
+        result.push_back({native.first, native.second});
+    if (gResolutionConfigured && gResolutionWidth > 0 && gResolutionHeight > 0 &&
+        gResolutionWidth <= gMonitorWidth && gResolutionHeight <= gMonitorHeight && supported.contains({gResolutionWidth, gResolutionHeight}) &&
+        std::find_if(result.begin(), result.end(), [&](const auto& item) { return item.width == gResolutionWidth && item.height == gResolutionHeight; }) == result.end())
+        result.push_back({gResolutionWidth, gResolutionHeight});
+    std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
+        const long long areaA = static_cast<long long>(a.width) * a.height;
+        const long long areaB = static_cast<long long>(b.width) * b.height;
+        return areaA == areaB ? a.width < b.width : areaA < areaB;
+    });
+    return result;
+}
+
+bool findDisplayMode(const wchar_t* device, int width, int height, DEVMODEW& selected) {
+    bool found = false;
+    for (DWORD index = 0; index < 512; ++index) {
+        DEVMODEW candidate{};
+        candidate.dmSize = sizeof(candidate);
+        if (!EnumDisplaySettingsW(device, index, &candidate)) break;
+        if (static_cast<int>(candidate.dmPelsWidth) != width || static_cast<int>(candidate.dmPelsHeight) != height) continue;
+        if (!found || candidate.dmDisplayFrequency > selected.dmDisplayFrequency) {
+            selected = candidate;
+            found = true;
+        }
+    }
+    return found;
+}
+
+void applyScreenMode(bool forceResolution = false) {
+    if (!gWindow || (!forceResolution && gScreenMode == gAppliedScreenMode)) return;
     if (gAppliedScreenMode == 0) GetWindowPlacement(gWindow, &gWindowedPlacement);
     restoreFullscreenDisplay();
     MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
-    GetMonitorInfoW(MonitorFromWindow(gWindow, MONITOR_DEFAULTTONEAREST), &monitor);
+    if (!getMonitorDisplayInfo(gWindow, monitor)) return;
+    if (gResolutionConfigured && (gResolutionWidth > gMonitorWidth || gResolutionHeight > gMonitorHeight)) {
+        gResolutionConfigured = false;
+        gResolutionWidth = gResolutionHeight = 0;
+    }
+    const int requestedWidth = gResolutionConfigured ? gResolutionWidth : gMonitorWidth;
+    const int requestedHeight = gResolutionConfigured ? gResolutionHeight : gMonitorHeight;
     if (gScreenMode == 2) {
         DEVMODEW mode{}; mode.dmSize = sizeof(mode);
-        if (EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode) &&
+        const bool hasMode = gResolutionConfigured
+            ? findDisplayMode(monitor.szDevice, requestedWidth, requestedHeight, mode)
+            : EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode) != FALSE;
+        if (hasMode &&
             ChangeDisplaySettingsExW(monitor.szDevice, &mode, nullptr, CDS_FULLSCREEN, nullptr) == DISP_CHANGE_SUCCESSFUL) gFullscreenDevice = monitor.szDevice;
         else { gScreenMode = 1; setStatus(L"전체화면 모드 전환을 지원하지 않아 보더리스로 표시합니다."); }
     }
     if (gScreenMode == 0) {
-        SetWindowLongPtrW(gWindow, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VISIBLE);
-        SetWindowPlacement(gWindow, &gWindowedPlacement);
-        SetWindowPos(gWindow, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        const DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VISIBLE;
+        SetWindowLongPtrW(gWindow, GWL_STYLE, style);
+        if (gResolutionConfigured) {
+            ShowWindow(gWindow, SW_RESTORE);
+            RECT bounds{0, 0, requestedWidth, requestedHeight};
+            AdjustWindowRectEx(&bounds, style, FALSE, static_cast<DWORD>(GetWindowLongPtrW(gWindow, GWL_EXSTYLE)));
+            const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+            int left = gWindowedPlacement.rcNormalPosition.left;
+            int top = gWindowedPlacement.rcNormalPosition.top;
+            const RECT work = monitor.rcWork;
+            const int workLeft = static_cast<int>(work.left), workTop = static_cast<int>(work.top);
+            const int workRight = static_cast<int>(work.right), workBottom = static_cast<int>(work.bottom);
+            left = std::clamp(left, workLeft, std::max(workLeft, workRight - width));
+            top = std::clamp(top, workTop, std::max(workTop, workBottom - height));
+            SetWindowPos(gWindow, nullptr, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            GetWindowPlacement(gWindow, &gWindowedPlacement);
+        } else {
+            SetWindowPlacement(gWindow, &gWindowedPlacement);
+            SetWindowPos(gWindow, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
     } else {
         SetWindowLongPtrW(gWindow, GWL_STYLE, WS_POPUP | WS_CLIPCHILDREN | WS_VISIBLE);
-        const RECT rect = monitor.rcMonitor;
-        SetWindowPos(gWindow, HWND_TOP, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        const int width = gResolutionConfigured ? requestedWidth : monitor.rcMonitor.right - monitor.rcMonitor.left;
+        const int height = gResolutionConfigured ? requestedHeight : monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+        const int left = monitor.rcMonitor.left + ((monitor.rcMonitor.right - monitor.rcMonitor.left) - width) / 2;
+        const int top = monitor.rcMonitor.top + ((monitor.rcMonitor.bottom - monitor.rcMonitor.top) - height) / 2;
+        SetWindowPos(gWindow, HWND_TOP, left, top, width, height, SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
     gAppliedScreenMode = gScreenMode;
     gBgaBackplateDirty = true;
@@ -2820,7 +2938,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         limits->ptMinTrackSize = {780, 400}; return 0;
     }
     case WM_MOUSEWHEEL: {
-        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gGrooveGaugeChoice, gSoundBufferChoice, gBgaDarknessChoice, gScreenModeChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gGrooveGaugeChoice, gSoundBufferChoice, gBgaDarknessChoice, gScreenModeChoice, gResolutionChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         for (HWND combo : gColorChoices) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         scrollSettings(window, gSettingsScroll - GET_WHEEL_DELTA_WPARAM(wParam) * 100 / WHEEL_DELTA);
         return 0;
@@ -2879,6 +2997,24 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gScreenModeChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_SCREEN_MODE, 400, 166, 330, 180);
         for (const wchar_t* label : {L"전체화면", L"보더리스 창화면", L"창화면"}) SendMessageW(gScreenModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
         SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
+        settingsControl(window, L"STATIC", L"해상도", 0, 0, 24, 220, 330, 24);
+        gResolutionOptions = availableResolutions(gWindow);
+        gResolutionChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_RESOLUTION, 24, 246, 330, 240);
+        std::wstring automaticResolution = L"자동 (창 기본 크기 / 모니터 " + std::to_wstring(gMonitorWidth) + L" × " + std::to_wstring(gMonitorHeight) + L")";
+        SendMessageW(gResolutionChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(automaticResolution.c_str()));
+        for (const auto& resolution : gResolutionOptions) {
+            const std::wstring label = std::to_wstring(resolution.width) + L" × " + std::to_wstring(resolution.height);
+            SendMessageW(gResolutionChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+        }
+        int selectedResolution = 0;
+        if (gResolutionConfigured) {
+            const auto found = std::find_if(gResolutionOptions.begin(), gResolutionOptions.end(), [](const auto& resolution) {
+                return resolution.width == gResolutionWidth && resolution.height == gResolutionHeight;
+            });
+            if (found != gResolutionOptions.end()) selectedResolution = 1 + static_cast<int>(found - gResolutionOptions.begin());
+            else { gResolutionConfigured = false; gResolutionWidth = gResolutionHeight = 0; }
+        }
+        SendMessageW(gResolutionChoice, CB_SETCURSEL, selectedResolution, 0);
         gCompositionChoice = settingsControl(window, L"BUTTON", L"GPU 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 220, 330, 32);
         SendMessageW(gCompositionChoice, BM_SETCHECK, gCompositionEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
         settingsControl(window, L"STATIC", L"GPU 사용 상한", 0, 0, 400, 270, 250, 24);
@@ -3303,8 +3439,28 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             else if (id == ID_NOTE_HEIGHT && selection <= 14) gNoteHeight = 4 + selection * 2;
             else if (id == ID_GEAR_POSITION && selection <= 2) { gGearPosition = selection; gBgaBackplateDirty = true; }
             else if (id == ID_BGA_DARKNESS && selection <= 10) { gBgaBrightness = selection * 10; gBgaDarkness = 100 - gBgaBrightness; gBgaBackplateDirty = true; }
+            else if (id == ID_RESOLUTION && selection <= static_cast<int>(gResolutionOptions.size())) {
+                if (selection == 0) {
+                    gResolutionConfigured = false;
+                    gResolutionWidth = gResolutionHeight = 0;
+                } else {
+                    const auto& resolution = gResolutionOptions[static_cast<size_t>(selection - 1)];
+                    gResolutionWidth = resolution.width;
+                    gResolutionHeight = resolution.height;
+                    gResolutionConfigured = true;
+                }
+                applyScreenMode(true);
+                SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
+                const int nominal = static_cast<int>(std::lround(gWindowHeight * 2.0 / 3.0));
+                const int minimum = 40 - nominal, maximum = std::max(40, gWindowHeight - 112) - nominal;
+                gJudgeLineOffset = std::clamp(gJudgeLineOffset, minimum, maximum);
+                SendMessageW(gJudgePosition, TBM_SETRANGEMIN, TRUE, minimum);
+                SendMessageW(gJudgePosition, TBM_SETRANGEMAX, TRUE, maximum);
+                SendMessageW(gJudgePosition, TBM_SETPOS, TRUE, gJudgeLineOffset);
+                updateJudgePositionLabel(); InvalidateRect(gWindow, nullptr, FALSE);
+            }
             else if (id == ID_SCREEN_MODE && selection <= 2) {
-                gScreenMode = 2 - selection; applyScreenMode();
+                gScreenMode = 2 - selection; applyScreenMode(true);
                 SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
                 const int nominal = static_cast<int>(std::lround(gWindowHeight * 2.0 / 3.0));
                 const int minimum = 40 - nominal, maximum = std::max(40, gWindowHeight - 112) - nominal;
@@ -3357,7 +3513,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gLaneTransparencySlider = gLaneTransparencyValue = nullptr;
         gBgaDarknessChoice = nullptr;
         gLaneCoverSlider = gLaneCoverValue = nullptr;
-        gScreenModeChoice = gGearChoice = gCompositionChoice = nullptr; gSettingsScroll = 0;
+        gScreenModeChoice = gResolutionChoice = gGearChoice = gCompositionChoice = nullptr; gResolutionOptions.clear(); gSettingsScroll = 0;
         gColorChoices.fill(nullptr);
         gSeparatorButtons.fill(nullptr);
         EnableWindow(gWindow, TRUE);
@@ -4038,7 +4194,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         MFShutdown(); if (gTimerResolutionRequested) timeEndPeriod(1); CoUninitialize(); return 1;
     }
     ShowWindow(window, show);
-    applyScreenMode();
+    applyScreenMode(true);
     UpdateWindow(window);
     auto startupFolder = loadLastLibraryFolder();
     std::error_code startupFolderError;
