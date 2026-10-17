@@ -119,9 +119,6 @@ constexpr int ID_SUMMARY_JUDGEMENT = 1263;
 constexpr int ID_SUMMARY_SCREEN_MODE = 1264;
 constexpr int ID_SUMMARY_GAUGE = 1265;
 constexpr int ID_RESOLUTION = 1048;
-constexpr int ID_MAIN_MENU_SONGS = 1270;
-constexpr int ID_MAIN_MENU_SETTINGS = 1271;
-constexpr int ID_MAIN_MENU_EXIT = 1272;
 constexpr int JUDGE_OFFSET_MIN = -4096;
 constexpr int JUDGE_OFFSET_MAX = 4096;
 constexpr int HUD_TEXT_Y_MIN = -256;
@@ -146,8 +143,6 @@ HIMAGELIST gSongRowImages{};
 bool gShowHiddenCharts{};
 std::array<int, 2> gBrowseSelections{ -1, -1 };
 HWND gOpen{}, gPlay{}, gRescan{}, gHelp{}, gBind{};
-std::array<HWND, 3> gMainMenuButtons{};
-size_t gMainMenuSelection{};
 HWND gResultNext{};
 std::array<HWND, 3> gPauseButtons{};
 size_t gPauseSelection{};
@@ -239,7 +234,6 @@ std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{}, gListSelectedFont{}, gListLevelFont{}, gListSelectedLevelFont{};
 HFONT gBrowseTitleFont{}, gBrowseLevelFont{}, gBrowseMetadataFont{};
-HFONT gMainMenuTitleFont{}, gMainMenuButtonFont{};
 HFONT gComboFont{}, gJudgementFont{};
 HFONT gResultRankFont{}, gResultScoreFont{};
 HFONT gResultTitleFont{}, gResultDetailsFont{}, gResultNextFont{};
@@ -315,7 +309,6 @@ AudioEngine gAudio;
 bool gPlaying = false;
 bool gPaused{};
 bool gShowingResult = false;
-bool gShowingMainMenu{ true };
 ResultScore gResultScore;
 bool gCapturingBindings = false;
 bool gCaptureAwaitRelease = false;
@@ -376,8 +369,6 @@ std::filesystem::path executableFolder();
 void openSettings();
 void layoutControls();
 void saveDisplaySettings();
-void showMainMenu();
-void showBrowseView();
 
 void setBindingStatus(const std::wstring& text) { setText(gSettingsWindow ? gSettingsStatus : gStatus, text); }
 
@@ -828,7 +819,7 @@ void stopBrowseMedia() {
 }
 
 void updateBrowseMedia() {
-    if (gPlaying || gShowingResult || gShowingMainMenu || gLoading) { if (!gBrowseMediaKey.empty()) stopBrowseMedia(); return; }
+    if (gPlaying || gShowingResult || gLoading) { if (!gBrowseMediaKey.empty()) stopBrowseMedia(); return; }
     const int groupIndex = selectedGroupIndex();
     const int index = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
         static_cast<int>(gSongGroups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
@@ -1243,38 +1234,8 @@ void releaseBgaBackplate() {
     gBgaBackplateDirty = true;
 }
 
-void focusBrowseInput(bool activateWindow = false) {
-    if (!gWindow || !IsWindow(gWindow) || gPlaying || gShowingResult ||
-        (gLoading && gLoadResult.playback) || gSettingsWindow) return;
-    if (activateWindow) {
-        SetForegroundWindow(gWindow);
-        SetActiveWindow(gWindow);
-    }
-    HWND target = gWindow;
-    if (gShowingMainMenu) {
-        if (gMainMenuSelection < gMainMenuButtons.size() && gMainMenuButtons[gMainMenuSelection] &&
-            IsWindowVisible(gMainMenuButtons[gMainMenuSelection]))
-            target = gMainMenuButtons[gMainMenuSelection];
-    } else if (gList && IsWindowVisible(gList) && IsWindowEnabled(gList)) target = gList;
-    SetFocus(target);
-}
-
-void showMainMenu() {
-    if (!gWindow || gPlaying || gShowingResult || (gLoading && gLoadResult.playback)) return;
-    gShowingMainMenu = true;
-    gMainMenuSelection = std::min(gMainMenuSelection, gMainMenuButtons.size() - 1);
-    stopBrowseMedia();
-    for (HWND control : {gList, gFolder, gStatus, gInfo, gOpen, gPlay, gRescan, gSettingsButton, gHiddenSongs})
-        if (control) ShowWindow(control, SW_HIDE);
-    for (HWND button : gMainMenuButtons) if (button) ShowWindow(button, SW_SHOW);
-    if (IsWindowVisible(gWindow) && !gSettingsWindow && gMainMenuButtons[gMainMenuSelection])
-        SetFocus(gMainMenuButtons[gMainMenuSelection]);
-    InvalidateRect(gWindow, nullptr, TRUE);
-}
-
 void showBrowseView() {
-    if (gLoading && gLoadResult.playback) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
-    const bool returningFromMainMenu = gShowingMainMenu;
+    if (gLoading) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
     gCompositionPresenter.reset();
     gFeedback.reset();
     gGrooveGauge.reset();
@@ -1285,7 +1246,6 @@ void showBrowseView() {
     gPlaybackLoadReady = false;
     gTitleFadeOutStarted = {};
     gShowingResult = false;
-    gShowingMainMenu = false;
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
     gAudio.releaseSong();
@@ -1300,7 +1260,6 @@ void showBrowseView() {
     gVideoBga.reset();
     gMissBgaUntil = 0;
     EnableWindow(gSettingsButton, TRUE);
-    for (HWND button : gMainMenuButtons) if (button) ShowWindow(button, SW_HIDE);
     ShowWindow(gList, SW_SHOW);
     ShowWindow(gFolder, SW_SHOW);
     ShowWindow(gStatus, SW_SHOW);
@@ -1312,9 +1271,9 @@ void showBrowseView() {
     ShowWindow(gHiddenSongs, SW_SHOW);
     ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
-    if (!returningFromMainMenu) setStatus(L"곡을 선택하고 Enter로 플레이하세요.");
+    setStatus(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.");
     updateSelection();
-    SetFocus(gList);
+    SetFocus(gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
 }
 
@@ -1971,7 +1930,7 @@ struct BrowsePanelLayout {
 };
 
 bool adjustBrowseShortcut(int x, int y, bool increase) {
-    if (gPlaying || gShowingResult || gShowingMainMenu || gLoading || gSettingsWindow) return false;
+    if (gPlaying || gShowingResult || gLoading || gSettingsWindow) return false;
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
     const POINT point{x, y};
     for (int slot = 0; slot < 3; ++slot) {
@@ -1992,18 +1951,6 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
         return true;
     }
     return false;
-}
-
-void drawMainMenuScreen(HDC dc) {
-    RECT client{};
-    GetClientRect(gWindow, &client);
-    fillRect(dc, client, RGB(255, 255, 255));
-    const COLORREF edge = RGB(25, 29, 33);
-    fillRect(dc, {client.left, client.top, client.right, client.top + 2}, edge);
-    fillRect(dc, {client.left, client.bottom - 2, client.right, client.bottom}, edge);
-    fillRect(dc, {client.left, client.top, client.left + 2, client.bottom}, edge);
-    fillRect(dc, {client.right - 2, client.top, client.right, client.bottom}, edge);
-    drawText(dc, L"MENU", 24, 18, RGB(12, 14, 16), gMainMenuTitleFont ? gMainMenuTitleFont : gBrowseTitleFont);
 }
 
 void drawBrowseScreen(HDC dc) {
@@ -2264,40 +2211,67 @@ void drawResultScreen(HDC dc) {
         gResultDetailsFont ? gResultDetailsFont : gFont, gaugeOutcomeColor, false);
 }
 
+struct PauseMenuLayout {
+    RECT title{};
+    RECT speedLine{};
+    RECT guardLine{};
+    RECT shortcuts{};
+    std::array<RECT, 3> buttons{};
+};
+
+PauseMenuLayout pauseMenuLayout(int width, int height) {
+    PauseMenuLayout layout{};
+    layout.title = {24, 18, width - 24, 76};
+    layout.speedLine = {24, 82, width - 24, 110};
+    layout.guardLine = {24, 112, width - 24, 140};
+    layout.shortcuts = {24, std::max(0, height - 38), width - 24, height - 10};
+    const int buttonWidth = std::min(std::max(320, width * 39 / 100), std::max(1, width - 48));
+    const int buttonGap = std::max(8, height * 4 / 100);
+    const int left = (width - buttonWidth) / 2;
+    const int top = std::max(142, height * 20 / 100);
+    const int buttonHeight = std::max(56, std::min(240, (height - top - 48 - 2 * buttonGap) / 3));
+    for (size_t i = 0; i < layout.buttons.size(); ++i) {
+        const int buttonTop = top + static_cast<int>(i) * (buttonHeight + buttonGap);
+        layout.buttons[i] = {left, buttonTop, left + buttonWidth, buttonTop + buttonHeight};
+    }
+    return layout;
+}
+
 void drawPauseOverlay(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
-    const int width = 500, height = 360;
-    const int left = std::max(16, (static_cast<int>(client.right) - width) / 2);
-    const int top = std::max(16, (static_cast<int>(client.bottom) - height) / 2);
-    const RECT panel{left, top, left + width, top + height};
-    const RECT title{left + 20, top + 20, left + width - 20, top + 76};
-    const RECT speedLine{left + 28, top + 96, left + width - 28, top + 136};
-    const RECT guardLine{left + 28, top + 142, left + width - 28, top + 182};
-    const RECT shortcuts{left + 20, top + 194, left + width - 20, top + 226};
+    const PauseMenuLayout layout = pauseMenuLayout(client.right, client.bottom);
     if (gGpuFrame) {
         gCompositionPresenter.rectangle(0, 0, static_cast<float>(client.right), static_cast<float>(client.bottom), RGB(0, 0, 0), 0.48f);
-        // GPU notes and judgement sprites are composed above the CPU backbuffer.
-        // Put an opaque panel above them, then draw the pause text on top of it.
-        gCompositionPresenter.rectangle(static_cast<float>(panel.left), static_cast<float>(panel.top),
-            static_cast<float>(panel.right), static_cast<float>(panel.bottom), RGB(15, 20, 28));
         const auto gpuText = [&](const std::wstring& text, RECT bounds, HFONT font, COLORREF color) {
             gTextRaster.draw(nullptr, gBackBufferWidth, gBackBufferHeight, text, bounds, font, color, 1.0,
                 drawTextBody, false, queueGpuText);
         };
-        gpuText(L"PAUSED", title, gResultTitleFont ? gResultTitleFont : gFont, RGB(125, 211, 252));
-        gpuText(L"F1 / F2     노트 배속: " + number(gNoteSpeed, 2) + L"x", speedLine, gFont, RGB(235, 240, 246));
-        gpuText(L"PageUp / PageDown     레인 가드: " + std::to_wstring(gLaneCoverPercent) + L"%", guardLine, gFont, RGB(235, 240, 246));
-        gpuText(L"ARROWS: SELECT   ENTER: OK   ESC: RESUME   R: RESTART   Q: QUIT", shortcuts, gSmallFont, RGB(166, 184, 202));
-        constexpr int buttonWidth = 140, buttonGap = 14, buttonHeight = 52;
-        for (size_t i = 0; i < gPauseButtons.size(); ++i) {
-            const int buttonLeft = left + 26 + static_cast<int>(i) * (buttonWidth + buttonGap);
-            const int buttonTop = top + 270;
-            const RECT button{buttonLeft, buttonTop, buttonLeft + buttonWidth, buttonTop + buttonHeight};
-            const COLORREF fill = i == gPauseSelection ? RGB(68, 73, 80) : RGB(35, 39, 44);
-            gCompositionPresenter.rectangle(static_cast<float>(button.left), static_cast<float>(button.top),
-                static_cast<float>(button.right), static_cast<float>(button.bottom), RGB(120, 129, 139));
-            gCompositionPresenter.rectangle(static_cast<float>(button.left + 1), static_cast<float>(button.top + 1),
-                static_cast<float>(button.right - 1), static_cast<float>(button.bottom - 1), fill);
+        const auto gpuLeftText = [&](const std::wstring& text, RECT bounds, HFONT font, COLORREF color) {
+            gTextRaster.draw(nullptr, gBackBufferWidth, gBackBufferHeight, text, bounds, font, color, 1.0,
+                drawLeftTextBody, false, queueGpuText);
+        };
+        gpuLeftText(L"MENU", layout.title, gBrowseTitleFont ? gBrowseTitleFont : gResultTitleFont, RGB(245, 248, 252));
+        gpuLeftText(L"F1 / F2     노트 배속: " + number(gNoteSpeed, 2) + L"x", layout.speedLine, gFont, RGB(235, 240, 246));
+        gpuLeftText(L"PageUp / PageDown     레인 가드: " + std::to_wstring(gLaneCoverPercent) + L"%", layout.guardLine, gFont, RGB(235, 240, 246));
+        gpuLeftText(L"ARROWS: SELECT   ENTER: OK   ESC: RESUME   R: RESTART   Q: QUIT", layout.shortcuts, gSmallFont, RGB(220, 226, 232));
+        for (size_t i = 0; i < layout.buttons.size(); ++i) {
+            const RECT button = layout.buttons[i];
+            const int border = i == gPauseSelection ? 12 : 9;
+            const auto edge = [&](int left, int top, int right, int bottom, COLORREF color) {
+                gCompositionPresenter.rectangle(static_cast<float>(left), static_cast<float>(top),
+                    static_cast<float>(right), static_cast<float>(bottom), color);
+            };
+            edge(button.left, button.top, button.right, button.top + border, RGB(0, 0, 0));
+            edge(button.left, button.bottom - border, button.right, button.bottom, RGB(0, 0, 0));
+            edge(button.left, button.top + border, button.left + border, button.bottom - border, RGB(0, 0, 0));
+            edge(button.right - border, button.top + border, button.right, button.bottom - border, RGB(0, 0, 0));
+            if (i == gPauseSelection && button.right - button.left > border * 4 && button.bottom - button.top > border * 4) {
+                const int inset = border + 3;
+                edge(button.left + inset, button.top + inset, button.right - inset, button.top + inset + 2, RGB(220, 220, 220));
+                edge(button.left + inset, button.bottom - inset - 2, button.right - inset, button.bottom - inset, RGB(220, 220, 220));
+                edge(button.left + inset, button.top + inset, button.left + inset + 2, button.bottom - inset, RGB(220, 220, 220));
+                edge(button.right - inset - 2, button.top + inset, button.right - inset, button.bottom - inset, RGB(220, 220, 220));
+            }
             wchar_t label[32]{};
             if (gPauseButtons[i]) GetWindowTextW(gPauseButtons[i], label, static_cast<int>(std::size(label)));
             gpuText(label, button, gResultNextFont ? gResultNextFont : gFont, RGB(245, 250, 255));
@@ -2313,14 +2287,16 @@ void drawPauseOverlay(HDC dc) {
                 (static_cast<uint32_t>((p & 0xffu) * 0.52) & 0xffu);
         }
     } else {
-        fillRect(dc, client, RGB(42, 46, 52));
+        Gdiplus::Graphics graphics(dc);
+        Gdiplus::SolidBrush overlay(Gdiplus::Color(122, 0, 0, 0));
+        graphics.FillRectangle(&overlay, Gdiplus::Rect(client.left, client.top,
+            client.right - client.left, client.bottom - client.top));
     }
     if (!gGpuFrame) {
-        fillRect(dc, panel, RGB(15, 20, 28));
-        drawShadowedCenteredText(dc, L"PAUSED", title, gResultTitleFont ? gResultTitleFont : gFont, RGB(125, 211, 252), false);
-        drawText(dc, L"F1 / F2     노트 배속: " + number(gNoteSpeed, 2) + L"x", left + 38, top + 112, RGB(235, 240, 246), gFont);
-        drawText(dc, L"PageUp / PageDown     레인 가드: " + std::to_wstring(gLaneCoverPercent) + L"%", left + 38, top + 158, RGB(235, 240, 246), gFont);
-        drawText(dc, L"ARROWS: SELECT   ENTER: OK   ESC: RESUME   R: RESTART   Q: QUIT", left + 20, top + 207, RGB(166, 184, 202), gSmallFont);
+        drawText(dc, L"MENU", layout.title.left, layout.title.top, RGB(245, 248, 252), gBrowseTitleFont ? gBrowseTitleFont : gResultTitleFont);
+        drawText(dc, L"F1 / F2     노트 배속: " + number(gNoteSpeed, 2) + L"x", layout.speedLine.left, layout.speedLine.top, RGB(235, 240, 246), gFont);
+        drawText(dc, L"PageUp / PageDown     레인 가드: " + std::to_wstring(gLaneCoverPercent) + L"%", layout.guardLine.left, layout.guardLine.top, RGB(235, 240, 246), gFont);
+        drawText(dc, L"ARROWS: SELECT   ENTER: OK   ESC: RESUME   R: RESTART   Q: QUIT", layout.shortcuts.left, layout.shortcuts.top, RGB(220, 226, 232), gSmallFont);
     }
 }
 
@@ -2693,15 +2669,6 @@ void layoutControls() {
         gWindowWidth = client.right;
         gWindowHeight = client.bottom;
     }
-    const int menuWidth = std::clamp(gWindowWidth * 39 / 100, 320, 560);
-    const int menuHeight = std::clamp(gWindowHeight * 24 / 100, 88, 184);
-    const int menuGap = std::max(20, gWindowHeight * 7 / 100);
-    const int menuLeft = (gWindowWidth - menuWidth) / 2;
-    const int menuTop = gWindowHeight * 12 / 100;
-    for (size_t i = 0; i < gMainMenuButtons.size(); ++i) {
-        if (gMainMenuButtons[i]) MoveWindow(gMainMenuButtons[i], menuLeft,
-            menuTop + static_cast<int>(i) * (menuHeight + menuGap), menuWidth, menuHeight, TRUE);
-    }
     const int margin = 24;
     const int top = 104;
     const int totalWidth = gWindowWidth - 2 * margin;
@@ -2720,12 +2687,12 @@ void layoutControls() {
     MoveWindow(gSettingsButton, margin + half + 10, gWindowHeight - 230, half, 38, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
     if (gResultNext) MoveWindow(gResultNext, std::max(12, gWindowWidth - 196), std::max(12, gWindowHeight - 82), 164, 52, TRUE);
-    constexpr int pauseWidth = 500, pauseButtonWidth = 140, pauseButtonGap = 14, pauseButtonHeight = 52;
-    const int pauseLeft = std::max(16, (gWindowWidth - pauseWidth) / 2);
-    const int pauseTop = std::max(16, (gWindowHeight - 360) / 2);
-    for (size_t i = 0; i < gPauseButtons.size(); ++i)
-        if (gPauseButtons[i]) MoveWindow(gPauseButtons[i], pauseLeft + 26 + static_cast<int>(i) * (pauseButtonWidth + pauseButtonGap),
-            pauseTop + 270, pauseButtonWidth, pauseButtonHeight, TRUE);
+    const PauseMenuLayout pauseLayout = pauseMenuLayout(gWindowWidth, gWindowHeight);
+    for (size_t i = 0; i < gPauseButtons.size(); ++i) {
+        const RECT button = pauseLayout.buttons[i];
+        if (gPauseButtons[i]) MoveWindow(gPauseButtons[i], button.left, button.top,
+            button.right - button.left, button.bottom - button.top, TRUE);
+    }
     MoveWindow(gStatus, margin, gWindowHeight - 40, totalWidth, 24, TRUE);
     const int usable = std::max(150, listWidth - GetSystemMetrics(SM_CXVSCROLL) - 4);
     ListView_SetColumnWidth(gList, 0, 58);
@@ -3580,8 +3547,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSeparatorButtons.fill(nullptr);
         EnableWindow(gWindow, TRUE);
         SetActiveWindow(gWindow);
-        SetFocus(gShowingMainMenu && gMainMenuButtons[gMainMenuSelection] ?
-            gMainMenuButtons[gMainMenuSelection] : gList);
+        SetFocus(gList);
         InvalidateRect(gWindow, nullptr, FALSE);
         return 0;
     }
@@ -3787,8 +3753,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gBrowseTitleFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseMetadataFont = CreateFontW(-30, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gMainMenuTitleFont = CreateFontW(-64, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gMainMenuButtonFont = CreateFontW(-38, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gHudBoldFont = CreateFontW(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gComboFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -3819,20 +3783,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gRescan = CreateWindowW(L"BUTTON", L"다시 검색", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESCAN)), nullptr, nullptr);
         gSettingsButton = CreateWindowW(L"BUTTON", L"설정 (Space)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SETTINGS)), nullptr, nullptr);
         gHiddenSongs = CreateWindowW(L"BUTTON", L"숨겨진 파일 보기 (0)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_HIDDEN_SONGS)), nullptr, nullptr);
-        constexpr std::array<const wchar_t*, 3> mainMenuLabels{L"곡 선택", L"설정", L"종료"};
-        constexpr std::array<int, 3> mainMenuIds{ID_MAIN_MENU_SONGS, ID_MAIN_MENU_SETTINGS, ID_MAIN_MENU_EXIT};
-        for (size_t i = 0; i < gMainMenuButtons.size(); ++i) {
-            gMainMenuButtons[i] = CreateWindowW(L"BUTTON", mainMenuLabels[i], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
-                0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(mainMenuIds[i])), nullptr, nullptr);
-            SendMessageW(gMainMenuButtons[i], WM_SETFONT, reinterpret_cast<WPARAM>(gMainMenuButtonFont), TRUE);
-        }
         gResultNext = CreateWindowW(L"BUTTON", L"NEXT", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESULT_NEXT)), nullptr, nullptr);
         SendMessageW(gResultNext, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
         ShowWindow(gResultNext, SW_HIDE);
         constexpr std::array<const wchar_t*, 3> pauseLabels{L"RESUME", L"RESTART", L"QUIT"};
         constexpr std::array<int, 3> pauseIds{ID_PAUSE_RESUME, ID_PAUSE_RESTART, ID_PAUSE_QUIT};
         for (size_t i = 0; i < gPauseButtons.size(); ++i) {
-            gPauseButtons[i] = CreateWindowW(L"BUTTON", pauseLabels[i], WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
+            gPauseButtons[i] = CreateWindowExW(WS_EX_TRANSPARENT, L"BUTTON", pauseLabels[i], WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
                 window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(pauseIds[i])), nullptr, nullptr);
             SendMessageW(gPauseButtons[i], WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
             ShowWindow(gPauseButtons[i], SW_HIDE);
@@ -3843,7 +3800,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SendMessageW(gPlay, WM_SETFONT, reinterpret_cast<WPARAM>(gFont), TRUE);
         layoutControls();
         EnableWindow(gPlay, FALSE);
-        showMainMenu();
         return 0;
     }
     case WM_SIZE:
@@ -3928,26 +3884,23 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_DRAWITEM: {
         auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-        if (item && item->CtlID >= ID_MAIN_MENU_SONGS && item->CtlID <= ID_MAIN_MENU_EXIT) {
-            const bool active = (item->itemState & (ODS_SELECTED | ODS_FOCUS)) != 0;
-            const int height = std::max(1L, item->rcItem.bottom - item->rcItem.top);
-            const int border = std::clamp(height / 10, 8, 16);
-            fillRect(item->hDC, item->rcItem, RGB(0, 0, 0));
-            RECT inner = item->rcItem;
-            InflateRect(&inner, -border, -border);
-            fillRect(item->hDC, inner, active ? RGB(242, 242, 242) : RGB(255, 255, 255));
-            wchar_t label[64]{};
-            GetWindowTextW(item->hwndItem, label, static_cast<int>(std::size(label)));
-            SetBkMode(item->hDC, TRANSPARENT);
-            SetTextColor(item->hDC, (item->itemState & ODS_DISABLED) ? RGB(145, 145, 145) : RGB(12, 14, 16));
-            HGDIOBJ oldFont = SelectObject(item->hDC, gMainMenuButtonFont ? gMainMenuButtonFont : gFont);
-            DrawTextW(item->hDC, label, -1, &inner, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            if (oldFont) SelectObject(item->hDC, oldFont);
-            return TRUE;
-        }
         if (item && item->CtlID >= ID_PAUSE_RESUME && item->CtlID <= ID_PAUSE_QUIT) {
             const bool highlighted = (item->itemState & (ODS_SELECTED | ODS_FOCUS)) != 0;
-            fillRect(item->hDC, item->rcItem, highlighted ? RGB(68, 73, 80) : RGB(35, 39, 44));
+            const int height = std::max(1L, item->rcItem.bottom - item->rcItem.top);
+            const int width = std::max(1L, item->rcItem.right - item->rcItem.left);
+            const int border = highlighted ? 12 : 9;
+            const auto edge = [&](RECT rect, COLORREF color) { fillRect(item->hDC, rect, color); };
+            edge({item->rcItem.left, item->rcItem.top, item->rcItem.right, item->rcItem.top + border}, RGB(0, 0, 0));
+            edge({item->rcItem.left, item->rcItem.bottom - border, item->rcItem.right, item->rcItem.bottom}, RGB(0, 0, 0));
+            edge({item->rcItem.left, item->rcItem.top + border, item->rcItem.left + border, item->rcItem.bottom - border}, RGB(0, 0, 0));
+            edge({item->rcItem.right - border, item->rcItem.top + border, item->rcItem.right, item->rcItem.bottom - border}, RGB(0, 0, 0));
+            if (highlighted && width > border * 4 && height > border * 4) {
+                const int inset = border + 3;
+                edge({item->rcItem.left + inset, item->rcItem.top + inset, item->rcItem.right - inset, item->rcItem.top + inset + 2}, RGB(220, 220, 220));
+                edge({item->rcItem.left + inset, item->rcItem.bottom - inset - 2, item->rcItem.right - inset, item->rcItem.bottom - inset}, RGB(220, 220, 220));
+                edge({item->rcItem.left + inset, item->rcItem.top + inset, item->rcItem.left + inset + 2, item->rcItem.bottom - inset}, RGB(220, 220, 220));
+                edge({item->rcItem.right - inset - 2, item->rcItem.top + inset, item->rcItem.right - inset, item->rcItem.bottom - inset}, RGB(220, 220, 220));
+            }
             wchar_t label[32]{};
             GetWindowTextW(item->hwndItem, label, static_cast<int>(std::size(label)));
             SetBkMode(item->hDC, TRANSPARENT);
@@ -3975,23 +3928,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
-        case ID_MAIN_MENU_SONGS:
-            gMainMenuSelection = 0;
-            gAudio.triggerEffect(L"click");
-            showBrowseView();
-            return 0;
-        case ID_MAIN_MENU_SETTINGS:
-            gMainMenuSelection = 1;
-            gAudio.triggerEffect(L"click");
-            openSettings();
-            return 0;
-        case ID_MAIN_MENU_EXIT:
-            gAudio.triggerEffect(L"click");
-            if (MessageBoxW(window, L"BMS Player를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES) {
-                if (gLoading) gLoadCancelled = true;
-                DestroyWindow(window);
-            }
-            return 0;
         case ID_OPEN: { gAudio.triggerEffect(L"click"); if (gLoading) return 0; std::filesystem::path folder; if (chooseFolder(folder)) scanFolder(folder); return 0; }
         case ID_RESCAN: gAudio.triggerEffect(L"click"); if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
         case ID_PLAY: gAudio.triggerEffect(L"click"); beginSelectedChart(); return 0;
@@ -4032,8 +3968,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     }
     case WM_KEYDOWN:
-        if (gLoading && gLoadResult.playback) { if (wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); } return 0; }
-        if (gLoading && wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return 0; }
+        if (gLoading) { if (wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); } return 0; }
         if (gCapturingBindings) {
             if (wParam == VK_ESCAPE) { cancelKeyBindingCapture(); return 0; }
             if (gCaptureAwaitRelease || (lParam & (1LL << 30)) != 0) return 0;
@@ -4064,19 +3999,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         } else if (gShowingResult) {
             if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
             return 0;
-        } else if (gShowingMainMenu) {
-            if (wParam == VK_UP || wParam == VK_LEFT || wParam == VK_DOWN || wParam == VK_RIGHT) {
-                const int delta = wParam == VK_UP || wParam == VK_LEFT ? -1 : 1;
-                gMainMenuSelection = static_cast<size_t>((static_cast<int>(gMainMenuSelection) + delta +
-                    static_cast<int>(gMainMenuButtons.size())) % static_cast<int>(gMainMenuButtons.size()));
-                if (gMainMenuButtons[gMainMenuSelection]) SetFocus(gMainMenuButtons[gMainMenuSelection]);
-                gAudio.triggerEffect(L"click");
-                return 0;
-            }
-            if (wParam == VK_RETURN && gMainMenuSelection < gMainMenuButtons.size()) {
-                SendMessageW(gMainMenuButtons[gMainMenuSelection], BM_CLICK, 0, 0);
-                return 0;
-            }
         } else {
             if (wParam == 'S') {
                 if ((lParam & (1LL << 30)) == 0) toggleSongSort();
@@ -4116,13 +4038,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_SETFOCUS:
         if (gPaused && gPauseSelection < gPauseButtons.size() && gPauseButtons[gPauseSelection])
             SetFocus(gPauseButtons[gPauseSelection]);
-        else if (!gPlaying && !gShowingResult && (!gLoading || !gLoadResult.playback) && !gSettingsWindow)
-            focusBrowseInput();
-        break;
-    case WM_ACTIVATE:
-        if (LOWORD(wParam) != WA_INACTIVE && !gPlaying && !gShowingResult &&
-            (!gLoading || !gLoadResult.playback) && !gSettingsWindow)
-            focusBrowseInput();
         break;
     case WM_KILLFOCUS:
         if (gCapturingBindings && !gSettingsWindow) cancelKeyBindingCapture();
@@ -4151,7 +4066,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (gPlaying) drawGameScreen(gBackBufferDc);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc);
-            else if (gShowingMainMenu) drawMainMenuScreen(gBackBufferDc);
             else drawBrowseScreen(gBackBufferDc);
             drawResourceUsageOverlay(gBackBufferDc);
             GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
@@ -4170,7 +4084,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (gPlaying) drawGameScreen(dc);
             else if (gShowingResult) drawResultScreen(dc);
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(dc);
-            else if (gShowingMainMenu) drawMainMenuScreen(dc);
             else drawBrowseScreen(dc);
         }
         EndPaint(window, &ps); return 0;
@@ -4201,8 +4114,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gBrowseTitleFont) DeleteObject(gBrowseTitleFont);
         if (gBrowseLevelFont) DeleteObject(gBrowseLevelFont);
         if (gBrowseMetadataFont) DeleteObject(gBrowseMetadataFont);
-        if (gMainMenuTitleFont) DeleteObject(gMainMenuTitleFont);
-        if (gMainMenuButtonFont) DeleteObject(gMainMenuButtonFont);
         if (gSongRowImages) ImageList_Destroy(gSongRowImages);
         if (gHudBoldFont) DeleteObject(gHudBoldFont);
         if (gComboFont) DeleteObject(gComboFont);
@@ -4335,7 +4246,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     scanFolder(startupFolder);
     MSG message{};
     bool running = true;
-    if (gMainMenuButtons[gMainMenuSelection]) SetFocus(gMainMenuButtons[gMainMenuSelection]);
     while (running) {
         // Bound message processing so continuous input cannot starve a due frame.
         for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
@@ -4350,22 +4260,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (gPaused && message.message == WM_KEYUP) {
                 SendMessageW(gWindow, message.message, message.wParam, message.lParam);
                 continue;
-            }
-            if (gShowingMainMenu && !gSettingsWindow && message.message == WM_KEYDOWN) {
-                const UINT key = static_cast<UINT>(message.wParam);
-                if (key == VK_UP || key == VK_LEFT || key == VK_DOWN || key == VK_RIGHT) {
-                    const int delta = key == VK_UP || key == VK_LEFT ? -1 : 1;
-                    gMainMenuSelection = static_cast<size_t>((static_cast<int>(gMainMenuSelection) + delta +
-                        static_cast<int>(gMainMenuButtons.size())) % static_cast<int>(gMainMenuButtons.size()));
-                    if (gMainMenuButtons[gMainMenuSelection]) SetFocus(gMainMenuButtons[gMainMenuSelection]);
-                    gAudio.triggerEffect(L"click");
-                    continue;
-                }
-                if (key == VK_RETURN) {
-                    if (gMainMenuSelection < gMainMenuButtons.size() && gMainMenuButtons[gMainMenuSelection])
-                        SendMessageW(gMainMenuButtons[gMainMenuSelection], BM_CLICK, 0, 0);
-                    continue;
-                }
             }
             if (gSettingsWindow && gCapturingBindings) {
                 if (message.message == WM_KEYDOWN) {
@@ -4392,12 +4286,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             }
             if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_SPACE) continue;
             if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
-                if (!gLoading && (message.lParam & (1LL << 30)) == 0) {
-                    if (gShowingMainMenu) {
-                        if (MessageBoxW(gWindow, L"BMS Player를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
-                            DestroyWindow(gWindow);
-                    } else showMainMenu();
-                }
+                if (!gLoading && (message.lParam & (1LL << 30)) == 0 &&
+                    MessageBoxW(gWindow, L"BMS Player를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
+                    DestroyWindow(gWindow);
                 continue;
             }
             if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_ESCAPE) continue;
@@ -4407,11 +4298,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         if (!running) break;
         if (!gPlaying && !gShowingResult && !gLoading) {
-            if (gShowingMainMenu) stopBrowseMedia();
-            else {
-                tickBrowseMedia();
-                if (gBrowseBackgroundMode == 1) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
-            }
+            tickBrowseMedia();
+            if (gBrowseBackgroundMode == 1) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
         } else if (!gBrowseMediaKey.empty()) stopBrowseMedia();
         if (gPlaying && gPaused) {
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, gShowResourceUsage ? 500 : INFINITE,
