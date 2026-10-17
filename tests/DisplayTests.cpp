@@ -78,6 +78,18 @@ int wmain(int argc, wchar_t** argv) {
         gJudgeLineOffset = 0;
         require(!keyGuideVisible(-0.01) && keyGuideVisible(0.0) && keyGuideVisible(1.999) && !keyGuideVisible(2.0),
             "key guide should be visible only during the first two seconds");
+        for (const auto [width, height] : {std::pair{960, 540}, std::pair{1280, 720}, std::pair{1920, 1080}}) {
+            const auto pause = pauseMenuLayout(width, height);
+            const int expectedWidth = std::min(std::clamp(width * 34 / 100, 280, 560), width - 48);
+            require(pause.buttons[0].left == (width - expectedWidth) / 2 &&
+                pause.buttons[0].right - pause.buttons[0].left == expectedWidth,
+                "pause buttons are not centered at the reduced width");
+            require(pause.buttons[0].top > pause.guardLine.bottom &&
+                pause.buttons[2].bottom <= pause.shortcuts.top,
+                "pause header, buttons and shortcut hint overlap");
+            for (const auto& button : pause.buttons)
+                require(button.bottom - button.top <= 144, "pause button height exceeds the reduced size");
+        }
         gWindow = CreateWindowW(L"STATIC", L"Note origin fixture", WS_OVERLAPPEDWINDOW, 0, 0, 1000, 800, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         RECT gameClient{}; GetClientRect(gWindow, &gameClient);
         gWindowWidth = gameClient.right; gWindowHeight = gameClient.bottom;
@@ -430,6 +442,16 @@ int wmain(int argc, wchar_t** argv) {
         std::fill(textCanvas.begin(), textCanvas.end(), 0xff223344u);
         cache.draw(textCanvas.data(), 400, 180, L"GREAT!!", {0, 0, 400, 180}, popFont, RGB(255, 214, 20), 1.0, renderText);
         require(renders == 2 && textCanvas == firstText, "cached text was repainted or changed pixels");
+        std::fill(textCanvas.begin(), textCanvas.end(), 0xff223344u);
+        const auto renderLeftText = [&](HDC target, const std::wstring& value, RECT bounds, HFONT font, COLORREF tint) {
+            drawLeftTextBody(target, value, bounds, font, tint);
+        };
+        require(cache.draw(textCanvas.data(), 400, 180, L"GREAT!!", {40, 0, 390, 180}, popFont,
+            RGB(255, 214, 20), 1.0, renderLeftText, false, {}, true), "left-aligned text sprite did not build");
+        int firstLeftPixel = 400;
+        for (int y = 0; y < 180; ++y) for (int x = 0; x < 80; ++x)
+            if (textCanvas[static_cast<size_t>(y) * 400 + x] != 0xff223344u) firstLeftPixel = std::min(firstLeftPixel, x);
+        require(firstLeftPixel >= 40 && firstLeftPixel < 60, "left-aligned cached text did not stay at the requested x position");
         std::vector<uint32_t> guarded(100 * 50 + 2, 0xdeadbeefu);
         cache.draw(guarded.data() + 1, 100, 50, L"GREAT!!", {-90, -60, 130, 80}, popFont, RGB(255, 214, 20), 1.015, renderText);
         require(guarded.front() == 0xdeadbeefu && guarded.back() == 0xdeadbeefu && renders == 2, "scaled text escaped canvas bounds or rebuilt sprite");

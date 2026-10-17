@@ -514,12 +514,20 @@ int wmain(int argc, wchar_t** argv) {
             GetWindowRect(GetDlgItem(app.main, 1251 + static_cast<int>(i)), &pauseRects[i]);
             MapWindowPoints(nullptr, app.main, reinterpret_cast<POINT*>(&pauseRects[i]), 2);
             const int buttonWidth = pauseRects[i].right - pauseRects[i].left;
-            require(std::abs(buttonWidth - pauseClient.right * 39 / 100) <= 2,
-                "pause menu buttons do not use the intended wide layout");
+            const int clientWidth = static_cast<int>(pauseClient.right);
+            const int expectedButtonWidth = std::min(std::clamp(clientWidth * 34 / 100, 280, 560), clientWidth - 48);
+            require(std::abs(buttonWidth - expectedButtonWidth) <= 2,
+                "pause menu buttons do not use the reduced layout");
             require(std::abs(pauseRects[i].left - (pauseClient.right - buttonWidth) / 2) <= 2,
                 "pause menu buttons are not horizontally centered");
+            require(pauseRects[i].bottom - pauseRects[i].top <= 144,
+                "pause menu buttons are taller than intended");
             if (i > 0) require(pauseRects[i].top > pauseRects[i - 1].bottom,
                 "pause menu buttons do not form a vertical stack");
+            wchar_t label[32]{};
+            GetWindowTextW(GetDlgItem(app.main, 1251 + static_cast<int>(i)), label, static_cast<int>(std::size(label)));
+            require(std::wstring(label) == std::array<std::wstring, 3>{L"RESUME", L"RESTART", L"QUIT"}[i],
+                "pause menu button label is missing");
         }
         require(waitUntil([&] { return focusedWindow() == GetDlgItem(app.main, 1251); }), "pause menu did not focus Resume initially");
         const std::array<std::pair<UINT, int>, 5> navigation{{

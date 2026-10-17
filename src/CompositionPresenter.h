@@ -37,7 +37,7 @@ class CompositionPresenter {
     bool gpuTimingReady_{};
     std::chrono::steady_clock::time_point gpuUsageWindow_{};
     int deckWidth_{}, deckHeight_{};
-    bool frameFailed_{};
+    bool frameFailed_{}, presentationDeferred_{};
     struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; };
     std::vector<Rectangle> rectangles_;
     struct CachedSprite { uint64_t id{}, used{}; Ptr<ID2D1Bitmap> bitmap; };
@@ -51,6 +51,7 @@ public:
         if (target_) { target_->SetRoot(nullptr); composition_->Commit(); }
         if (presentationReady_) { CloseHandle(presentationReady_); presentationReady_ = nullptr; }
         rectangles_.clear(); sprites_.clear(); frame_.Reset();
+        presentationDeferred_ = false;
         overlay_.Reset(); deck_.Reset(); deckWidth_ = deckHeight_ = 0;
         for (auto& timing : gpuTiming_) { timing.disjoint.Reset(); timing.start.Reset(); timing.end.Reset(); timing.pending = false; }
         nextGpuTiming_ = 0; pendingGpuMilliseconds_ = 0; gpuUsagePercent_ = 0; gpuTimingReady_ = false;
@@ -167,6 +168,7 @@ public:
         if (!pixels || width <= 0 || height <= 0) return false;
         if ((!swap_ || width != width_ || height != height_) && !prepare(window, width, height)) return false;
         if (frameFailed_) { reset(); return false; }
+        presentationDeferred_ = false;
         collectGpuTiming();
         GpuTimingSlot* timing = beginGpuTiming();
         const bool drawn = drawFrame(pixels, width, foreground, fw, fh, foregroundX);
@@ -175,7 +177,7 @@ public:
         // A full presentation queue is normal, not a lost device. Keep drawing the
         // newest frame and submit only when there is room; never wait for a refresh.
         const DWORD ready = WaitForSingleObject(presentationReady_, 0);
-        if (ready == WAIT_TIMEOUT) return true;
+        if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; return true; }
         if (ready != WAIT_OBJECT_0) { reset(); return false; }
         Ptr<ID3D11Texture2D> buffer;
         if (FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)))) { reset(); return false; }
@@ -185,6 +187,7 @@ public:
         return true;
     }
     int gpuUtilizationPercent() const { return gpuTimingReady_ ? gpuUsagePercent_ : -1; }
+    bool presentationDeferred() const { return presentationDeferred_; }
 private:
     GpuTimingSlot* beginGpuTiming() {
         if (!device_ || !context_) return nullptr;

@@ -13,7 +13,7 @@ class TextRasterCache {
     struct Sprite {
         std::wstring text; HFONT font{}; COLORREF color{};
         int width{}, height{}; uint64_t used{};
-        bool outlined{};
+        bool outlined{}, leftAligned{};
         uint64_t id{};
         std::vector<uint32_t> pixels;
     };
@@ -62,16 +62,16 @@ public:
     using GpuDraw = std::function<bool(const uint32_t*, int, int, int, int, int, int, uint64_t)>;
     void clear() { std::vector<Sprite>().swap(sprites_); std::vector<Axis>().swap(xAxis_); std::vector<Axis>().swap(yAxis_); clock_ = 0; }
     template<class Renderer> bool draw(uint32_t* target, int width, int height, const std::wstring& text, RECT rect,
-        HFONT font, COLORREF color, double scale, Renderer render, bool outlined = true, const GpuDraw& gpu = {}) {
+        HFONT font, COLORREF color, double scale, Renderer render, bool outlined = true, const GpuDraw& gpu = {}, bool leftAligned = false) {
         if ((!target && !gpu) || text.empty() || width <= 0 || height <= 0 || scale <= 0) return false;
-        auto found = std::find_if(sprites_.begin(), sprites_.end(), [&](const Sprite& item) { return item.text == text && item.font == font && item.color == color && item.outlined == outlined; });
+        auto found = std::find_if(sprites_.begin(), sprites_.end(), [&](const Sprite& item) { return item.text == text && item.font == font && item.color == color && item.outlined == outlined && item.leftAligned == leftAligned; });
         if (found == sprites_.end()) {
             HDC measure = CreateCompatibleDC(nullptr); if (!measure) return false;
             if (font) SelectObject(measure, font);
             SIZE size{}; TEXTMETRICW metrics{};
             GetTextExtentPoint32W(measure, text.c_str(), static_cast<int>(text.size()), &size); GetTextMetricsW(measure, &metrics);
             DeleteDC(measure);
-            Sprite sprite; sprite.text = text; sprite.font = font; sprite.color = color; sprite.outlined = outlined; sprite.id = ++nextSpriteId_;
+            Sprite sprite; sprite.text = text; sprite.font = font; sprite.color = color; sprite.outlined = outlined; sprite.leftAligned = leftAligned; sprite.id = ++nextSpriteId_;
             sprite.width = std::max(1L, size.cx) + 16; sprite.height = std::max(1L, metrics.tmHeight) + 16;
             if (sprite.width > 4096 || sprite.height > 512) return false;
             Surface black(sprite.width, sprite.height), white(sprite.width, sprite.height);
@@ -115,7 +115,8 @@ public:
         found->used = ++clock_;
         const int scaledWidth = std::max(1, static_cast<int>(std::lround(found->width * scale)));
         const int scaledHeight = std::max(1, static_cast<int>(std::lround(found->height * scale)));
-        const int left = (rect.left + rect.right - scaledWidth) / 2, top = (rect.top + rect.bottom - scaledHeight) / 2;
+        const int left = leftAligned ? rect.left : (rect.left + rect.right - scaledWidth) / 2;
+        const int top = (rect.top + rect.bottom - scaledHeight) / 2;
         if (gpu && gpu(found->pixels.data(), found->width, found->height, left, top, scaledWidth, scaledHeight, found->id)) return true;
         if (!target) return false;
         const int fromX = std::max(0, left), toX = std::min(width, left + scaledWidth);
