@@ -53,6 +53,7 @@ HWND processWindow(DWORD pid, const wchar_t* name) {
     EnumWindows(findWindow, reinterpret_cast<LPARAM>(&data));
     return data.window;
 }
+void postKey(HWND target, UINT key);
 HWND settingsItem(HWND root, int id) {
     if (HWND direct = GetDlgItem(root, id)) return direct;
     struct Search { int id; HWND found{}; } search{id};
@@ -89,6 +90,19 @@ struct AppProcess {
         }), "main window controls not ready");
         ShowWindow(main, SW_SHOWNOACTIVATE);
         UpdateWindow(main);
+    }
+    void enterSongSelect(bool useKeyboard = false) {
+        HWND list = GetDlgItem(main, 1005);
+        HWND songs = GetDlgItem(main, 1270);
+        require(songs && IsWindowVisible(songs), "main menu song-select button is missing");
+        require(waitUntil([&] {
+            wchar_t status[1024]{};
+            SendMessageW(GetDlgItem(main, 1007), WM_GETTEXT, 1024, reinterpret_cast<LPARAM>(status));
+            return std::wstring(status).find(L"개 채보를 불러왔습니다") != std::wstring::npos;
+        }), "startup song library did not finish loading");
+        if (useKeyboard) postKey(main, VK_RETURN);
+        else SendMessageW(songs, BM_CLICK, 0, 0);
+        require(waitUntil([&] { return list && IsWindowVisible(list); }), "main menu Enter did not open song selection");
     }
     HWND settingsFromSpace(HWND keyTarget) {
         PostMessageW(keyTarget, WM_KEYDOWN, VK_SPACE, 0);
@@ -170,7 +184,21 @@ int wmain(int argc, wchar_t** argv) {
         SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH", config.c_str());
         std::filesystem::path playbackSource, playbackCopy;
         AppProcess app; app.start(exe);
-        require(waitUntil([&] { return IsWindowEnabled(GetDlgItem(app.main, 1003)) != FALSE; }), "startup song library did not finish loading");
+        for (int id : {1270, 1271, 1272})
+            require(IsWindowVisible(GetDlgItem(app.main, id)), "main menu button is missing");
+        require(!IsWindowVisible(GetDlgItem(app.main, 1005)), "song list should start behind the main menu");
+        app.enterSongSelect(true);
+        postKey(app.main, VK_ESCAPE);
+        require(waitUntil([&] { return IsWindowVisible(GetDlgItem(app.main, 1270)) && !IsWindowVisible(GetDlgItem(app.main, 1005)); }),
+            "Escape did not return to the main menu");
+        SendMessageW(GetDlgItem(app.main, 1271), BM_CLICK, 0, 0);
+        HWND menuSettings{};
+        require(waitUntil([&] { menuSettings = processWindow(app.process.dwProcessId, L"BmsPlayerSettingsWindow"); return menuSettings != nullptr; }),
+            "main menu settings button did not open settings");
+        PostMessageW(menuSettings, WM_CLOSE, 0, 0);
+        require(waitUntil([&] { return !IsWindow(menuSettings) && IsWindowVisible(GetDlgItem(app.main, 1271)); }),
+            "settings did not return to the main menu");
+        app.enterSongSelect();
         RECT client{}; GetClientRect(app.main, &client);
         const int panelWidth = client.right - 24 - client.right / 3 - 44;
         const int slotSize = std::max(32, std::min({100, (panelWidth - 48) / 5, static_cast<int>(client.bottom) / 8}));
@@ -406,7 +434,7 @@ int wmain(int argc, wchar_t** argv) {
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1001));
         PostMessageW(settings, WM_CLOSE, 0, 0);
         require(waitUntil([&] { return !IsWindow(settings); }), "second settings close failed");
-        app.stop(); app.start(exe);
+        app.stop(); app.start(exe); app.enterSongSelect();
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
         require(SendMessageW(settingsItem(settings, 1012), CB_GETCURSEL, 0, 0) == 2, "FPS did not survive restart");
         require(SendMessageW(settingsItem(settings, 1013), CB_GETCURSEL, 0, 0) == 6, "speed did not survive restart");
@@ -452,6 +480,7 @@ int wmain(int argc, wchar_t** argv) {
             std::wcerr << L"Scan status: " << status << L'\n';
         }
         require(scanFinished, "background scan did not finish");
+        app.enterSongSelect();
         wchar_t playbackFolder[32768]{};
         GetPrivateProfileStringW(L"Library", L"LastFolder", L"", playbackFolder, 32768, config.c_str());
         const auto libraryRoot = exe.parent_path() / L"Songs";
@@ -529,11 +558,15 @@ int wmain(int argc, wchar_t** argv) {
         app.stop();
         std::filesystem::remove_all(playbackCopy);
         app.start(exe);
+        app.enterSongSelect();
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
         require(SendMessageW(settingsItem(settings, 1013), CB_GETCURSEL, 0, 0) == 27, "pause speed setting did not survive restart");
         require(SendMessageW(settingsItem(settings, 1022), TBM_GETPOS, 0, 0) == 40, "pause lane guard setting did not survive restart");
         PostMessageW(settings, WM_CLOSE, 0, 0);
         require(waitUntil([&] { return !IsWindow(settings); }), "final settings close failed");
+        postKey(app.main, VK_ESCAPE);
+        require(waitUntil([&] { return IsWindowVisible(GetDlgItem(app.main, 1270)) && !IsWindowVisible(GetDlgItem(app.main, 1005)); }),
+            "Escape did not open the main menu");
         postKey(app.main, VK_ESCAPE);
         HWND confirm{};
         require(waitUntil([&] { confirm = FindWindowW(L"#32770", L"종료 확인"); return confirm != nullptr; }), "Escape did not show exit confirmation");
@@ -569,6 +602,7 @@ int wmain(int argc, wchar_t** argv) {
             return std::wstring(text).find(L"4개 채보를 불러왔습니다") != std::wstring::npos;
         };
         require(waitUntil(scanComplete), "imported library scan did not complete");
+        app.enterSongSelect();
         wchar_t storedFolder[32768]{};
         GetPrivateProfileStringW(L"Library", L"LastFolder", L"", storedFolder, 32768, config.c_str());
         const std::filesystem::path importedFolder(storedFolder);
@@ -580,6 +614,7 @@ int wmain(int argc, wchar_t** argv) {
         std::filesystem::remove_all(importSource);
         app.start(exe);
         require(waitUntil(scanComplete), "managed copy did not load after removing the original");
+        app.enterSongSelect();
         HWND importedList = GetDlgItem(app.main, 1005);
         require(SendMessageW(importedList, LVM_GETITEMCOUNT, 0, 0) == 2, "imported charts and existing Songs entries were not both listed");
         postKey(importedList, VK_HOME);
@@ -629,6 +664,7 @@ int wmain(int argc, wchar_t** argv) {
                 SendMessageW(GetDlgItem(app.main, 1007), WM_GETTEXT, 1024, reinterpret_cast<LPARAM>(status));
                 return std::wstring(status).find(L"개 채보를 불러왔습니다") != std::wstring::npos;
             });
+            app.enterSongSelect();
             postKey(actualList, VK_HOME);
             require(waitUntil([&] { return SendMessageW(actualList, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "actual chart selection failed");
             const auto rows = SendMessageW(actualList, LVM_GETITEMCOUNT, 0, 0);
