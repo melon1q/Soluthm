@@ -1,4 +1,9 @@
 #include "SongLibrary.h"
+#include "ExperimentProfile.h"
+#ifdef BMS_USE_ONETBB
+#include <oneapi/tbb/task_arena.h>
+#include <oneapi/tbb/parallel_for.h>
+#endif
 #include <windows.h>
 #include <algorithm>
 #include <cstdint>
@@ -164,6 +169,7 @@ ImportedFolder importSongFolder(const fs::path& sourcePath, const fs::path& libr
 }
 
 std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool* cancelled, const LibraryProgress& progress) {
+    BMS_TRACE_ZONE("Song library scan");
     if (!fs::is_directory(folder)) throw LibraryError(L"곡 폴더를 찾을 수 없습니다: " + folder.wstring());
     std::vector<fs::path> paths;
     std::error_code ec;
@@ -186,8 +192,8 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
     std::exception_ptr failure;
     if (progress) progress(0, paths.size());
     const size_t workerCount = std::min<size_t>(groups.size(), std::clamp(std::thread::hardware_concurrency(), 1u, 4u));
-    std::vector<std::jthread> workers;
-    for (size_t worker = 0; worker < workerCount; ++worker) workers.emplace_back([&] {
+    const auto analyzeGroups = [&] {
+        BMS_TRACE_ZONE("Analyze chart groups");
         try {
             while (!isCancelled(cancelled) && !failed) {
                 const size_t group = nextGroup.fetch_add(1);
@@ -206,8 +212,21 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
                 }
             }
         } catch (...) { std::lock_guard lock(mutex); failure = std::current_exception(); failed = true; }
-    });
+    };
+#ifdef BMS_USE_ONETBB
+    // Keep the original concurrency cap and one parser per worker. Audio and
+    // judgement threads never submit jobs to this background arena.
+    if (workerCount) {
+        oneapi::tbb::task_arena arena(static_cast<int>(workerCount));
+        arena.execute([&] {
+            oneapi::tbb::parallel_for(size_t{0}, workerCount, [&](size_t) { analyzeGroups(); });
+        });
+    }
+#else
+    std::vector<std::jthread> workers;
+    for (size_t worker = 0; worker < workerCount; ++worker) workers.emplace_back(analyzeGroups);
     for (auto& worker : workers) worker.join();
+#endif
     if (failure) std::rethrow_exception(failure);
     checkCancelled(cancelled);
     return charts;

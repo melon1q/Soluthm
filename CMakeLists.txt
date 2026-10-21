@@ -9,6 +9,7 @@ enable_language(RC)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+include(cmake/PerformanceLibraries.cmake)
 add_compile_options(/utf-8 /W4 /permissive- /EHsc /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX)
 
 add_executable(BmsGpuTests tests/GpuTests.cpp)
@@ -115,3 +116,7 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
         ${CMAKE_SOURCE_DIR}/Assets/levelchange.mp3 $<TARGET_FILE_DIR:BmsPlayer>/Assets/levelchange.mp3
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/Assets/click.mp3 $<TARGET_FILE_DIR:BmsPlayer>/Assets/click.mp3)
+
+add_executable(BmsPerformanceExperiment EXCLUDE_FROM_ALL tests/PerformanceExperiment.cpp)
+target_link_libraries(BmsPerformanceExperiment PRIVATE bms_core)
+bms_finalize_performance()

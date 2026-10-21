@@ -8,6 +8,7 @@
 #include "LongNoteHold.h"
 #include "Judgement.h"
 #include "PerformanceTrace.h"
+#include "ExperimentProfile.h"
 #include "BgaRaster.h"
 #include "VideoBga.h"
 #include "AsyncVideoBga.h"
@@ -1564,6 +1565,8 @@ void pressLane(int lane) {
 }
 
 void updatePlaybackFrame() {
+    BMS_TRACE_ZONE("Playback update");
+    BMS_TRACE_FRAME();
     if (!gPlaying) return;
     BMS_PERF_BEGIN();
     { BMS_PERF_SCOPE(positionMs); gPlayhead = gAudio.positionSeconds(); }
@@ -2298,6 +2301,7 @@ void drawPauseOverlay(HDC dc) {
 }
 
 void drawGameScreen(HDC dc) {
+    BMS_TRACE_ZONE("Game render CPU and GPU submission");
     RECT client{}; GetClientRect(gWindow, &client);
     ++gFpsFrameCount;
     const auto fpsNow = std::chrono::steady_clock::now();

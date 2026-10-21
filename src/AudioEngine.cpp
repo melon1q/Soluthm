@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "ExperimentProfile.h"
 
 #include <algorithm>
 #include <chrono>
@@ -82,6 +83,7 @@ bool decodeOggFile(const std::filesystem::path& path, std::vector<int16_t>& pcm,
 AudioEngine::~AudioEngine() { stop(); }
 
 bool AudioEngine::decodeFile(const std::filesystem::path& path, AudioData& data, std::wstring& error) const {
+    BMS_TRACE_ZONE("Audio decode");
     if (bms::toLower(path.extension().wstring()) == L".ogg") {
         if (decodeOggFile(path, data.pcm, sampleRate_, channels_, error)) return true;
         data.pcm.clear(); // Try installed Windows decoders for non-Vorbis Ogg or mislabeled files.
@@ -172,6 +174,7 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
     nextBgm_ = 0;
     size_t decodedBytes = 0;
     constexpr size_t totalLimit = 512ull * 1024ull * 1024ull;
+    BMS_TRACE_ZONE("Audio prepare");
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> decodedFiles;
     for (const auto& [id, path] : chart.samples) {
         if (cancelled && cancelled->load()) { error = L"불러오기를 취소했습니다."; return false; }
@@ -408,6 +411,7 @@ double AudioEngine::positionSeconds() const {
 }
 
 bool AudioEngine::renderAvailable() {
+    BMS_TRACE_ZONE("WASAPI render buffer");
     UINT32 padding{};
     if (FAILED(audioClient_->GetCurrentPadding(&padding)) || padding > deviceBufferFrames_) return false;
     const UINT32 available = deviceBufferFrames_ - padding;
@@ -437,6 +441,7 @@ bool AudioEngine::renderAvailable() {
 }
 
 void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
+    BMS_TRACE_ZONE("Audio mix");
     const uint64_t start = nextFrame_.load();
     const uint64_t end = start + frames;
     std::fill_n(mixBuffer_.data(), static_cast<size_t>(frames) * channels_, 0.0f);
@@ -483,6 +488,7 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
 }
 
 void AudioEngine::workerLoop() {
+    BMS_TRACE_THREAD("WASAPI audio");
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     DWORD taskIndex{};
     HANDLE task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);

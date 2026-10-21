@@ -1,4 +1,5 @@
 #pragma once
+#include "ExperimentProfile.h"
 
 // The profiling target uses the real player loop. The shipping target compiles
 // these probes out so collecting diagnostic CSV files is always opt-in.
@@ -53,13 +54,13 @@ struct Scope {
 }
 #define BMS_PERF_JOIN2(a, b) a##b
 #define BMS_PERF_JOIN(a, b) BMS_PERF_JOIN2(a, b)
-#define BMS_PERF_SCOPE(field) perf::Scope BMS_PERF_JOIN(perfScope, __LINE__)(perf::trace.frame.field)
+#define BMS_PERF_SCOPE(field) BMS_TRACE_ZONE(#field); perf::Scope BMS_PERF_JOIN(perfScope, __LINE__)(perf::trace.frame.field)
 #define BMS_PERF_SET(field, value) (perf::trace.frame.field = (value))
 #define BMS_PERF_BEGIN() perf::trace.begin()
 #define BMS_PERF_FINISH(time) perf::trace.finish(time)
 #define BMS_PERF_SESSION(path) perf::trace.session(path)
 #else
-#define BMS_PERF_SCOPE(field) ((void)0)
+#define BMS_PERF_SCOPE(field) BMS_TRACE_ZONE(#field)
 #define BMS_PERF_SET(field, value) ((void)0)
 #define BMS_PERF_BEGIN() ((void)0)
 #define BMS_PERF_FINISH(time) ((void)0)
