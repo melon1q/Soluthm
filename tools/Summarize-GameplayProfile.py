@@ -25,6 +25,19 @@ for path in args.csv:
             "p95": values[min(len(values) - 1, int(len(values) * .95))],
             "p99": values[min(len(values) - 1, int(len(values) * .99))]}
     result["render_loop_fps"] = 1000 / result["interval_ms"]["mean"]
+    # Successful submit cadence is distinct from the much faster CPU render loop.
+    submitted_at = []
+    elapsed_ms = 0.0
+    for row in rows:
+        elapsed_ms += float(row["interval_ms"])
+        if row.get("present_deferred") == "0":
+            submitted_at.append(elapsed_ms)
+    gaps = sorted(b - a for a, b in zip(submitted_at, submitted_at[1:]))
+    if gaps:
+        result["submission_interval_ms"] = {
+            "mean": statistics.mean(gaps), "median": statistics.median(gaps),
+            "p95": gaps[min(len(gaps) - 1, int(len(gaps) * .95))],
+            "p99": gaps[min(len(gaps) - 1, int(len(gaps) * .99))], "max": max(gaps)}
     for state in ("0", "1"):
         values = [float(row["frame_ms"]) for row in rows if row["bga_rebuilt"] == state]
         if values:

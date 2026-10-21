@@ -4095,6 +4095,15 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window, &ps);
                 return 0;
             }
+            if (hybridRendererEnabled && gGpuFrame && !gCompositionPresenter.canBeginHybridFrame()) {
+                // Keep audio/input/judgement updates running, but avoid painting
+                // CPU gear/HUD frames the compositor cannot accept yet.
+                BMS_PERF_SET(presentDeferred, true);
+                if (gPaused) SetTimer(window, ID_PAUSE_PRESENT_RETRY, 24, nullptr);
+                gGpuFrame = false;
+                EndPaint(window, &ps);
+                return 0;
+            }
             if (gPlaying) drawGameScreen(gBackBufferDc);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc);

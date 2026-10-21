@@ -45,6 +45,7 @@ class CompositionPresenter {
     std::vector<CachedSprite> sprites_;
     uint64_t spriteClock_{};
     HANDLE presentationReady_{};
+    bool hybridReadyPermit_{};
     int overlayWidth_{}, overlayHeight_{};
     int width_{}, height_{};
     Ptr<ID2D1Bitmap> hybridBackdrop_;
@@ -58,16 +59,14 @@ class CompositionPresenter {
     uint64_t submittedFrames_{}, deferredFrames_{}, uploadedBytes_{};
     double totalGpuMilliseconds_{};
     uint64_t gpuSamples_{};
-    std::chrono::steady_clock::time_point nextHybridPresent_{};
     std::chrono::steady_clock::time_point presentationWindow_{};
     uint64_t presentationWindowFrames_{};
     unsigned presentationFps_{};
-    std::chrono::nanoseconds hybridInterval_{std::chrono::nanoseconds(1'000'000'000LL / 60)};
 public:
     void reset() {
         hybridBackdrop_.Reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
         hybridRegions_.clear(); uploadedHybridGeneration_ = 0;
-        nextHybridPresent_ = {};
+        hybridReadyPermit_ = false;
         presentationWindow_ = {}; presentationWindowFrames_ = 0; presentationFps_ = 0;
         if (target_) { target_->SetRoot(nullptr); composition_->Commit(); }
         if (presentationReady_) { CloseHandle(presentationReady_); presentationReady_ = nullptr; }
@@ -104,13 +103,6 @@ public:
                 FAILED(composition_->CreateVisual(&visual_)) || FAILED(visual_->SetContent(swap_.Get())) ||
                 FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())) { reset(); return false; }
             width_ = width; height_ = height;
-            MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
-            DEVMODEW mode{}; mode.dmSize = sizeof(mode);
-            if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) &&
-                EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode)) {
-                const auto hz = std::clamp<DWORD>(mode.dmDisplayFrequency, 30, 500);
-                hybridInterval_ = std::chrono::nanoseconds(1'000'000'000LL / hz);
-            }
             Ptr<IDXGISwapChain2> latencySwap;
             if (FAILED(swap_.As(&latencySwap)) || FAILED(latencySwap->SetMaximumFrameLatency(1)) ||
                 !(presentationReady_ = latencySwap->GetFrameLatencyWaitableObject())) { reset(); return false; }
@@ -209,6 +201,14 @@ public:
         rectangles_.push_back({D2D1::RectF(static_cast<float>(left), static_cast<float>(top),
             static_cast<float>(left + width), static_cast<float>(top + height)), 0, deck_, 1});
     }
+    // Reserve the auto-reset readiness signal before CPU painting, then consume
+    // that reservation in present(). Never wait twice for the same frame.
+    bool canBeginHybridFrame() {
+        if (hybridReadyPermit_) return true;
+        const DWORD ready = WaitForSingleObject(presentationReady_, 0);
+        if (ready == WAIT_OBJECT_0) hybridReadyPermit_ = true;
+        return ready != WAIT_TIMEOUT; // present() handles invalid/device-lost state.
+    }
     bool present(HWND window, const void* pixels, int width, int height,
         const uint32_t* foreground = nullptr, int fw = 0, int fh = 0, int foregroundX = 0) {
         if (!pixels || width <= 0 || height <= 0) return false;
@@ -217,10 +217,10 @@ public:
         presentationDeferred_ = false;
         collectGpuTiming();
         if (hybridFrame_) {
-            if (std::chrono::steady_clock::now() < nextHybridPresent_) {
-                presentationDeferred_ = true; ++deferredFrames_; return true;
-            }
-            const DWORD ready = WaitForSingleObject(presentationReady_, 0);
+            // The compositor's readiness signal is the presentation clock. A second
+            // software FPS gate can miss a ready slot and create refresh-rate beats.
+            const DWORD ready = hybridReadyPermit_ ? WAIT_OBJECT_0 : WaitForSingleObject(presentationReady_, 0);
+            hybridReadyPermit_ = false;
             if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; ++deferredFrames_; return true; }
             if (ready != WAIT_OBJECT_0) { reset(); return false; }
         }
@@ -237,7 +237,9 @@ public:
         Ptr<ID3D11Texture2D> buffer;
         if (FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)))) { reset(); return false; }
         context_->CopyResource(buffer.Get(), frame_.Get());
-        const HRESULT shown = swap_->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
+        // Hybrid output follows display refresh; CPU input/judgement keeps running
+        // independently because both the readiness check and Present are nonblocking.
+        const HRESULT shown = swap_->Present(hybridFrame_ ? 1 : 0, DXGI_PRESENT_DO_NOT_WAIT);
         if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { presentationDeferred_ = true; ++deferredFrames_; }
         else if (SUCCEEDED(shown)) {
             ++submittedFrames_;
@@ -246,10 +248,6 @@ public:
             ++presentationWindowFrames_;
             const double elapsed = std::chrono::duration<double>(now - presentationWindow_).count();
             if (elapsed >= 1) { presentationFps_ = static_cast<unsigned>(presentationWindowFrames_ / elapsed + 0.5); presentationWindowFrames_ = 0; presentationWindow_ = now; }
-            if (hybridFrame_) {
-                nextHybridPresent_ += hybridInterval_;
-                if (nextHybridPresent_ <= now) nextHybridPresent_ = now + hybridInterval_;
-            }
         }
         if (shown != DXGI_ERROR_WAS_STILL_DRAWING && FAILED(shown)) { reset(); return false; }
         return true;

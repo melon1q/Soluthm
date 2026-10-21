@@ -11,11 +11,21 @@ void require(bool value, const char* message) { if (!value) throw std::runtime_e
 struct GpuTestAccess {
     static void verifyHybridDeferral(CompositionPresenter& renderer, const std::vector<uint32_t>& base, int size) {
         const auto real = renderer.presentationReady_;
-        renderer.presentationReady_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        renderer.presentationReady_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         const auto bytes = renderer.uploadedBytes();
         const bool okay = renderer.present(nullptr, base.data(), size, size) && renderer.presentationDeferred() && renderer.uploadedBytes() == bytes;
+        bool readyFramesUploaded = true;
+        for (int i = 0; i < 3; ++i) {
+            readyFramesUploaded &= !renderer.canBeginHybridFrame();
+            SetEvent(renderer.presentationReady_);
+            readyFramesUploaded &= renderer.canBeginHybridFrame() && renderer.canBeginHybridFrame();
+            const auto previousBytes = renderer.uploadedBytes();
+            readyFramesUploaded &= renderer.present(nullptr, base.data(), size, size) && renderer.uploadedBytes() > previousBytes;
+            ResetEvent(renderer.presentationReady_);
+        }
         CloseHandle(renderer.presentationReady_); renderer.presentationReady_ = real;
         require(okay, "busy hybrid queue still uploaded or rendered a frame");
+        require(readyFramesUploaded, "ready hybrid frames were delayed by a separate software limiter");
     }
     static std::vector<uint32_t> renderAndRead(CompositionPresenter& renderer,
         const std::vector<uint32_t>& base, const std::vector<uint32_t>& overlay, int size) {
