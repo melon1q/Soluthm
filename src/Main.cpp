@@ -52,12 +52,14 @@
 #include <unordered_map>
 #include <vector>
 #include <mfapi.h>
+#include <dwmapi.h>
 
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "dcomp.lib")
 #pragma comment(lib, "d2d1.lib")
+#pragma comment(lib, "dwmapi.lib")
 
 #pragma comment(lib, "comctl32.lib")
 
@@ -460,7 +462,7 @@ void loadDisplaySettings() {
         gVolumes[i] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", volumeKeys[i], 100, gSettingsFile.c_str())), 0, 100);
     gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]);
     const int fps = static_cast<int>(GetPrivateProfileIntW(L"Display", L"FPS", 240, gSettingsFile.c_str()));
-    if (fps == 60 || fps == 144 || fps == 240 || fps == 400 || fps == 0) gTargetFps = fps;
+    if (std::find(frameRateValues.begin(), frameRateValues.end(), fps) != frameRateValues.end()) gTargetFps = fps;
     gJudgeLineOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"JudgeLineOffset", 0, gSettingsFile.c_str())), JUDGE_OFFSET_MIN, JUDGE_OFFSET_MAX);
     gLaneTransparency = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneTransparency", 34, gSettingsFile.c_str())), 0, 100);
     const int oldDarkness = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"BGADarkness", 40, gSettingsFile.c_str())), 0, 100);
@@ -2536,7 +2538,8 @@ void drawGameScreen(HDC dc) {
     const int infoTop = std::max(judgeY + 116, gWindowHeight - 64);
     const COLORREF infoColor = RGB(255, 255, 255);
     const auto fpsText = hybridRendererEnabled && gGpuFrame ? L"FPS  " + std::to_wstring(gMeasuredFps) + L" / OUTPUT  " + std::to_wstring(gCompositionPresenter.presentationFps()) :
-        L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == 0 ? std::wstring(L"UNLIMITED") : std::to_wstring(gTargetFps));
+        L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == vsyncFps ? std::wstring(L"VSYNC") :
+            gTargetFps == 0 ? std::wstring(L"UNLIMITED (MAX 1500)") : std::to_wstring(gTargetFps));
     drawText(dc, fpsText, 26, infoTop, infoColor, gSmallFont);
     drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
     drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", 26, infoTop + infoLine * 2, infoColor, gSmallFont);
@@ -3066,8 +3069,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         heading(L"화면", 24, 96, 710);
         settingsControl(window, L"STATIC", L"프레임 목표", 0, 0, 24, 140, 250, 24);
         gFpsChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_FPS, 24, 166, 250, 220);
-        for (const wchar_t* label : {L"60 FPS", L"144 FPS", L"240 FPS", L"400 FPS", L"무제한"}) SendMessageW(gFpsChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-        SendMessageW(gFpsChoice, CB_SETCURSEL, gTargetFps == 60 ? 0 : gTargetFps == 144 ? 1 : gTargetFps == 240 ? 2 : gTargetFps == 400 ? 3 : 4, 0);
+        for (const wchar_t* label : frameRateLabels) SendMessageW(gFpsChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        SendMessageW(gFpsChoice, CB_SETCURSEL, frameRateIndex(gTargetFps), 0);
         settingsControl(window, L"STATIC", L"화면 모드", 0, 0, 400, 140, 330, 24);
         gScreenModeChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_SCREEN_MODE, 400, 166, 330, 180);
         for (const wchar_t* label : {L"전체화면", L"보더리스 창화면", L"창화면"}) SendMessageW(gScreenModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
@@ -3274,12 +3277,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             SendMessageW(combo, CB_SETCURSEL, selection, 0);
             return combo;
         };
-        constexpr std::array<const wchar_t*, 5> fpsLabels{L"60 FPS", L"144 FPS", L"240 FPS", L"400 FPS", L"무제한"};
         constexpr std::array<const wchar_t*, 3> screenModeLabels{L"전체화면", L"보더리스 창화면", L"창화면"};
         constexpr std::array<const wchar_t*, 3> gaugeLabels{L"NORMAL", L"EASY", L"HARD"};
         constexpr std::array<const wchar_t*, 4> judgementLabels{L"BASIC", L"EASY", L"NORMAL", L"HARD"};
-        gSummaryFps = summaryChoice(L"FPS", ID_SUMMARY_FPS, 24, 146, 300, static_cast<int>(fpsLabels.size()),
-            gTargetFps == 60 ? 0 : gTargetFps == 144 ? 1 : gTargetFps == 240 ? 2 : gTargetFps == 400 ? 3 : 4, fpsLabels.data());
+        gSummaryFps = summaryChoice(L"FPS", ID_SUMMARY_FPS, 24, 146, 300, static_cast<int>(frameRateLabels.size()),
+            frameRateIndex(gTargetFps), frameRateLabels.data());
         std::array<std::wstring, 11> brightnessStorage{};
         std::array<const wchar_t*, 11> brightnessLabels{};
         for (int i = 0; i <= 10; ++i) {
@@ -3501,8 +3503,10 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             }
             if (id == ID_BROWSE_BACKGROUND) { gBrowseBackgroundMode = selection; updateBrowseMedia(); InvalidateRect(gWindow, nullptr, FALSE); }
             else if (id == ID_FPS) {
-                constexpr std::array<int, 5> fpsOptions{ 60, 144, 240, 400, 0 };
-                if (selection < static_cast<int>(fpsOptions.size())) gTargetFps = fpsOptions[static_cast<size_t>(selection)];
+                if (selection < static_cast<int>(frameRateValues.size())) {
+                    gTargetFps = frameRateValues[static_cast<size_t>(selection)];
+                    gFramePacer.reset(gTargetFps);
+                }
             } else if (id == ID_SPEED) gNoteSpeed = (selection + 2) / 4.0;
             else if (id == ID_JUDGEMENT_PROFILE && selection <= 3) gJudgementProfile = static_cast<JudgementProfile>(selection);
             else if (id == ID_GROOVE_GAUGE && selection <= 2) gGrooveGaugeMode = static_cast<GrooveGaugeMode>(selection);
@@ -4089,6 +4093,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         ensureBackBuffer(dc, width, height);
         if (gBackBufferDc && gBackBufferBitmap) {
             gGpuFrame = gPlaying && gCompositionEnabled && !gGpuUnavailable;
+            gCompositionPresenter.setVsync(gTargetFps == vsyncFps);
             if (gGpuFrame && !gCompositionPresenter.prepare(window, width, height)) { gGpuFrame = false; gGpuUnavailable = true; }
             if (gGpuFrame && !shouldRenderGpuFrame()) {
                 gGpuFrame = false;
@@ -4122,6 +4127,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                     }
                     gCompositionPresenter.reset();
                     BitBlt(dc, 0, 0, width, height, gBackBufferDc, 0, 0, SRCCOPY);
+                    if (gPlaying && !gPaused && gTargetFps == vsyncFps) {
+                        GdiFlush();
+                        DwmFlush();
+                    }
                 }
             }
             if (pauseFrameDeferred) SetTimer(window, ID_PAUSE_PRESENT_RETRY, 24, nullptr);

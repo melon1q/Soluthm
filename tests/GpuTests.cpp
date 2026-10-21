@@ -54,6 +54,7 @@ int main() {
     try {
         require(window != nullptr, "GPU test window failed");
         CompositionPresenter renderer;
+        renderer.setVsync(true);
         for (int size : {64, 96}) {
             require(renderer.prepare(window, size, size), "hardware GPU renderer unavailable");
             std::vector<uint32_t> base(static_cast<size_t>(size) * size, 0xff204060u), overlay(base.size(), 0);
@@ -76,6 +77,7 @@ int main() {
             require(((animated >> 16) & 255) >= 126 && ((animated >> 16) & 255) <= 129 &&
                 ((animated >> 8) & 255) >= 126 && ((animated >> 8) & 255) <= 129, "GPU sprite opacity changed");
             require(renderer.present(window, base.data(), size, size, overlay.data(), size, size), "GPU presentation failed");
+            renderer.setVsync(false);
         }
         {
             constexpr int size = 64;

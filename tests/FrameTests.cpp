@@ -52,7 +52,7 @@ int main() {
             require(continuous > 730, "coarse clock retained stepped movement");
         }
 
-        for (int target : {144, 240}) {
+        for (int target : {144, 240, 0, vsyncFps}) {
             FramePacer pacer;
             pacer.reset(target);
             const auto start = std::chrono::steady_clock::now();
@@ -75,8 +75,9 @@ int main() {
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             const double measured = frames / seconds;
             std::cout << "Target " << target << " FPS: measured " << measured << ", max scheduling gap " << maxGapMs << " ms\n";
-            require(measured >= target * 0.85, "frame scheduler is below target (or stuck at 60 FPS)");
-            require(measured <= target * 1.05, "frame scheduler exceeds target");
+            const int limit = target <= 0 ? unlimitedFpsLimit : target;
+            if (target > 0) require(measured >= target * 0.85, "frame scheduler is below target (or stuck at 60 FPS)");
+            require(frames <= static_cast<unsigned>(std::ceil(seconds * limit)) + 1, "frame scheduler exceeds target/unlimited ceiling");
         }
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

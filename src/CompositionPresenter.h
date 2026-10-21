@@ -46,6 +46,7 @@ class CompositionPresenter {
     uint64_t spriteClock_{};
     HANDLE presentationReady_{};
     bool hybridReadyPermit_{};
+    bool vsync_{};
     int overlayWidth_{}, overlayHeight_{};
     int width_{}, height_{};
     Ptr<ID2D1Bitmap> hybridBackdrop_;
@@ -63,6 +64,7 @@ class CompositionPresenter {
     uint64_t presentationWindowFrames_{};
     unsigned presentationFps_{};
 public:
+    void setVsync(bool enabled) { vsync_ = enabled; }
     void reset() {
         hybridBackdrop_.Reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
         hybridRegions_.clear(); uploadedHybridGeneration_ = 0;
@@ -237,9 +239,9 @@ public:
         Ptr<ID3D11Texture2D> buffer;
         if (FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)))) { reset(); return false; }
         context_->CopyResource(buffer.Get(), frame_.Get());
-        // Hybrid output follows display refresh; CPU input/judgement keeps running
-        // independently because both the readiness check and Present are nonblocking.
-        const HRESULT shown = swap_->Present(hybridFrame_ ? 1 : 0, DXGI_PRESENT_DO_NOT_WAIT);
+        // Synchronization is opt-in; numeric/unlimited limits submit the newest
+        // frame without requesting an additional vertical-blank interval.
+        const HRESULT shown = swap_->Present(vsync_ ? 1 : 0, DXGI_PRESENT_DO_NOT_WAIT);
         if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { presentationDeferred_ = true; ++deferredFrames_; }
         else if (SUCCEEDED(shown)) {
             ++submittedFrames_;

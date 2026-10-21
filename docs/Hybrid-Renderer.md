@@ -21,7 +21,8 @@ mimalloc·oneTBB는 Hybrid에서도 ON이다. 체크 해제 시 기존 CPU 렌�
   배경 텍스처는 BGA 세대가 바뀔 때만 갱신한다. 배경 밝기 처리를 CPU 전체 화면 루프에서 GPU 합성으로 옮겼다.
 - GPU 제출 준비 신호를 CPU 기어/HUD를 그리기 전에 확인한다. 아직 새 화면을 제출할 수 없으면
   CPU 그리기와 GPU 업로드/합성을 건너뛰고 입력·판정 루프는 기존 FPS 설정대로 계속 실행한다.
-- 하이브리드 화면은 `Present(1, DXGI_PRESENT_DO_NOT_WAIT)`로 갱신에 동기화한다.
+- 프레임 제한의 `VSync` 선택 시에만 `Present(1, DXGI_PRESENT_DO_NOT_WAIT)`로 갱신에 동기화한다.
+  숫자 제한/무제한은 `Present(0, DXGI_PRESENT_DO_NOT_WAIT)`를 사용한다.
   별도 주사율/+50FPS 타이머는 제거했다. 준비 신호를 예약해 그리기와 제출 단계에서 두 번 기다리지 않는다.
 - 건반 전체는 눌림 상태/스킨/회전각이 달라졌을 때만 CPU에서 다시 그린다.
   스크래치 각도는 0.5도 단위로 캐시한다. 키 입력 상태는 즉시 반영한다.
@@ -31,13 +32,24 @@ mimalloc·oneTBB는 Hybrid에서도 ON이다. 체크 해제 시 기존 CPU 렌�
 
 표시되는 `FPS`는 화면 그리기 횟수이며, `OUTPUT`은 성공한 GPU 제출률이다.
 실제로 모니터가 표시한 프레임 수를 직접 측정하는 값은 아니다. 제출 전 CPU 그리기도 생략하므로
-하이브리드의 FPS는 이제 보통 출력 주사율 근처다. 입력·판정 업데이트 횟수를 뜻하지 않는다.
+VSync에서 하이브리드의 FPS는 보통 출력 주사율 근처다. 입력·판정 업데이트 횟수를 뜻하지 않는다.
 
-## 출력 간격 안정화 후속 실험
+## 프레임 제한 선택
+
+요약/그래픽 탭에서 60, 144, 240, 400 FPS, 무제한(최대 1500 FPS), VSync를 선택한다.
+기존 설정의 `FPS=0`은 무제한을 유지하며 새로 1500FPS 상한을 적용한다. `FPS=-1`이 VSync다.
+VSync는 선택한 경우에만 켜진다. GPU 렌더러는 동기화 간격 1을 사용하고, CPU 폴백은
+`GdiFlush` 후 `DwmFlush`로 화면 합성을 기다린다. CPU 폴백에서는 이 대기가 입력 처리에도 영향을 줄 수 있다.
+그 외 선택에는 수직 동기화 대기를 요청하지 않는다. 창 모드에서는 Windows 합성기가 실제 표시 주기를 결정할 수 있다.
+무제한의 1500 상한은 CPU 렌더링/업데이트 루프에 적용하며 하이브리드의 GPU 제출 횟수는 이보다 낮을 수 있다.
+설정은 즉시 저장하고 프레임 타이머에도 즉시 반영한다. VSync 입력/업데이트 루프 역시 1500Hz 이내로 동작한다.
+
+## 출력 간격 안정화 후속 실험 (VSync 경로 측정)
 
 별도 +50FPS 제한은 디스플레이 갱신과 위상이 달라져 준비된 제출 시점을 놓칠 수 있었다.
 제한만 제거한 실험은 GPU 업로드를 늘렸고, 동기화만 적용한 실험은 CPU의 버려지는 그리기 비용이 남았다.
-최종 구현은 준비 신호 확인을 CPU 그리기 앞으로 옮기고, 동기화된 비차단 제출을 함께 사용한다.
+준비 신호 확인을 CPU 그리기 앞으로 옮기고, 동기화된 비차단 제출을 함께 사용했다.
+현재는 이 동기화 경로를 프레임 제한의 VSync를 선택했을 때 사용한다.
 
 동일 240Hz PC/설정의 8초 자동 재생에서 Creamy는 1,918회, energy trixxx는 1,917회 제출했고
 두 곡 모두 종료 직전 FPS는 240이었다. 31~37초 구간 제출 간격의 중앙값은 각각 약 4.166ms,
@@ -89,4 +101,5 @@ GPU 전송량과 타임스탬프 구간 합계를 측정하며, 이 값은 작�
 
 구현 근거: [Present 동기화 간격](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-present),
 [Microsoft 리소스 재사용 가이드](https://learn.microsoft.com/en-us/windows/win32/direct2d/improving-direct2d-performance),
-[DXGI 제출 준비 신호](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject).
+[DXGI 제출 준비 신호](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject),
+[CPU 합성 대기](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmflush).

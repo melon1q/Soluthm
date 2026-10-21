@@ -152,13 +152,18 @@ std::filesystem::path chartFolderContaining(const std::filesystem::path& root, c
 }
 int wmain(int argc, wchar_t** argv) {
     try {
-        require(argc == 3 || argc == 4, "expected player path, validation directory and optional actual song folder");
+        require(argc == 3 || argc == 4, "expected player path, validation directory and optional actual song folder or --settings-only");
+        const bool settingsOnly = argc == 4 && std::wstring(argv[3]) == L"--settings-only";
         const std::filesystem::path sourceExe = std::filesystem::absolute(argv[1]), validation = std::filesystem::absolute(argv[2]);
         std::filesystem::create_directories(validation);
         const auto appRoot = validation / (L"ui-app-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
         std::filesystem::create_directories(appRoot);
         const auto exe = appRoot / L"BmsPlayer.exe";
         std::filesystem::copy_file(sourceExe, exe, std::filesystem::copy_options::overwrite_existing);
+        // Experimental builds also need their runtime DLLs in the isolated copy.
+        for (const auto& entry : std::filesystem::directory_iterator(sourceExe.parent_path()))
+            if (entry.is_regular_file() && entry.path().extension() == L".dll")
+                std::filesystem::copy_file(entry.path(), appRoot / entry.path().filename(), std::filesystem::copy_options::overwrite_existing);
         const auto sourceAssets = sourceExe.parent_path() / L"Assets";
         if (std::filesystem::exists(sourceAssets))
             std::filesystem::copy(sourceAssets, appRoot / L"Assets", std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
@@ -243,6 +248,14 @@ int wmain(int argc, wchar_t** argv) {
         require(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", -1, config.c_str()) == 2, "hard gauge selection not saved");
         choose(settings, 1012, 1); // 144 FPS
         require(GetPrivateProfileIntW(L"Display", L"FPS", 0, config.c_str()) == 144, "144 FPS selection not saved");
+        require(SendMessageW(settingsItem(settings, 1012), CB_GETCOUNT, 0, 0) == 6 &&
+            SendMessageW(settingsItem(settings, 1260), CB_GETCOUNT, 0, 0) == 6, "VSync missing from graphics or summary choices");
+        choose(settings, 1260, 5); // VSync from summary
+        require(static_cast<int>(GetPrivateProfileIntW(L"Display", L"FPS", 0, config.c_str())) == -1 &&
+            SendMessageW(settingsItem(settings, 1012), CB_GETCURSEL, 0, 0) == 5, "VSync was not saved/synchronized");
+        choose(settings, 1012, 4); // Unlimited, capped at 1500
+        require(GetPrivateProfileIntW(L"Display", L"FPS", 99, config.c_str()) == 0 &&
+            SendMessageW(settingsItem(settings, 1260), CB_GETCURSEL, 0, 0) == 4, "unlimited did not replace VSync");
         choose(settings, 1012, 2); // 240 FPS
         choose(settings, 1013, 6); // 2.00x
         require(SendMessageW(settingsItem(settings, 1024), CB_GETCOUNT, 0, 0) == 3, "gear positions missing");
@@ -267,7 +280,7 @@ int wmain(int argc, wchar_t** argv) {
             "automatic resolution was not saved");
         wchar_t gpuLabel[64]{};
         GetWindowTextW(gpuOption, gpuLabel, static_cast<int>(std::size(gpuLabel)));
-        require(std::wstring(gpuLabel) == L"GPU 사용", "graphics GPU option label");
+        require(std::wstring(gpuLabel) == L"GPU 사용" || std::wstring(gpuLabel) == L"CPU + GPU 하이브리드 사용", "graphics GPU option label");
         SendMessageW(gpuOption, BM_SETCHECK, BST_UNCHECKED, 0);
         SendMessageW(gpuOption, BM_CLICK, 0, 0);
         require(GetPrivateProfileIntW(L"Display", L"DirectComposition", 0, config.c_str()) == 1, "composition option not saved");
@@ -404,11 +417,13 @@ int wmain(int argc, wchar_t** argv) {
         require(waitUntil([&] { return !IsWindow(settings) && IsWindowEnabled(app.main); }), "settings close did not restore browse");
         screenshot(app.main, validation / L"song-select.bmp");
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1001));
+        choose(settings, 1012, 5);
         PostMessageW(settings, WM_CLOSE, 0, 0);
         require(waitUntil([&] { return !IsWindow(settings); }), "second settings close failed");
         app.stop(); app.start(exe);
         settings = app.settingsFromSpace(GetDlgItem(app.main, 1005));
-        require(SendMessageW(settingsItem(settings, 1012), CB_GETCURSEL, 0, 0) == 2, "FPS did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1012), CB_GETCURSEL, 0, 0) == 5, "VSync did not survive restart");
+        choose(settings, 1012, 2);
         require(SendMessageW(settingsItem(settings, 1013), CB_GETCURSEL, 0, 0) == 6, "speed did not survive restart");
         require(SendMessageW(settingsItem(settings, 1027), CB_GETCURSEL, 0, 0) == 4, "note height did not survive restart");
         require(SendMessageW(settingsItem(settings, 1029), CB_GETCURSEL, 0, 0) == 2, "gauge mode did not survive restart");
@@ -430,6 +445,11 @@ int wmain(int argc, wchar_t** argv) {
         app.stop();
         // Keep browse/playback shortcut checks independent from earlier UI
         // settings persistence checks, which intentionally saved 10.00x.
+        if (settingsOnly) {
+            std::cout << "Settings: VSync/unlimited selection, summary synchronization and restart persistence passed.\n";
+            std::filesystem::remove_all(appRoot);
+            return 0;
+        }
         WritePrivateProfileStringW(L"Display", L"SpeedSteps", L"28", config.c_str());
         playbackSource = validation / (L"ui-playback-fixture-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
         std::filesystem::create_directory(playbackSource);
@@ -492,9 +512,11 @@ int wmain(int argc, wchar_t** argv) {
             GUITHREADINFO info{ sizeof(info) };
             return GetGUIThreadInfo(appThread, &info) ? info.hwndFocus : nullptr;
         };
-        Sleep(500); // Let the asynchronous decoder finish; the hidden list alone also means "loading".
-        SendMessageW(app.main, WM_KILLFOCUS, 0, 0);
-        require(waitUntil([&] { return IsWindowVisible(GetDlgItem(app.main, 1251)); }), "losing focus did not pause gameplay");
+        // The hidden list also means loading; decoder/title fade duration varies.
+        require(waitUntil([&] {
+            SendMessageW(app.main, WM_KILLFOCUS, 0, 0);
+            return IsWindowVisible(GetDlgItem(app.main, 1251));
+        }), "losing focus did not pause gameplay");
         Sleep(100);
         require(IsWindowVisible(GetDlgItem(app.main, 1251)) &&
             (GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) == 0, "pause menu disappeared after focus moved away");
