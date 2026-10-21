@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "ExperimentProfile.h"
+#include "PitchStretch.h"
 
 #include <algorithm>
 #include <chrono>
@@ -166,8 +167,10 @@ bool AudioEngine::loadEffect(const std::wstring& effectId, const std::filesystem
     return true;
 }
 
-bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled, bool tolerateDecodeFailures) {
+bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled,
+    bool tolerateDecodeFailures, size_t* decodeFailureCount) {
     configureDecodeRate();
+    if (decodeFailureCount) *decodeFailureCount = 0;
     prepareCancelled_ = cancelled;
     releaseSong();
     durationSeconds_ = chart.durationSeconds;
@@ -187,7 +190,10 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
         auto audio = std::make_shared<AudioData>();
         if (!decodeFile(path, *audio, error)) {
             if (cancelled && cancelled->load()) return false;
-            if (tolerateDecodeFailures) continue;
+            if (tolerateDecodeFailures) {
+                if (decodeFailureCount) ++*decodeFailureCount;
+                continue;
+            }
             return false;
         }
         const size_t nextBytes = audio->pcm.size() * sizeof(int16_t);
@@ -212,9 +218,45 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
 }
 
 bool AudioEngine::start(std::wstring& error) { return startOutput(error, false); }
-bool AudioEngine::startAt(double seconds, std::wstring& error) {
-    if (!std::isfinite(seconds) || seconds < 0 || seconds > durationSeconds_) return false;
-    return startOutput(error, false, seconds);
+bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const std::atomic_bool* cancelled) {
+    if (!std::isfinite(rate) || rate < 0.5 || rate > 1.5 || running_) {
+        error = L"배속 음원을 준비할 수 없는 상태입니다."; return false;
+    }
+    if (rate == preparedRate_) return true;
+    playbackSamples_.clear(); preparedRate_ = 1.0;
+    if (rate == 1.0) return true;
+    try {
+        std::unordered_map<const AudioData*, std::shared_ptr<AudioData>> unique;
+        size_t total = 0;
+        for (const auto& [id, sample] : samples_) {
+            if (cancelled && cancelled->load()) { playbackSamples_.clear(); return false; }
+            auto& stretched = unique[sample.get()];
+            if (!stretched) {
+                const double expectedBytes = sample->pcm.size()*sizeof(int16_t)/rate;
+                if (expectedBytes > 1024.0*1024*1024 - total) throw std::length_error("stretched samples exceed memory budget");
+                stretched = std::make_shared<AudioData>();
+                if (!stretchPitchPreserving(sample->pcm, sampleRate_, rate, stretched->pcm, cancelled)) {
+                    playbackSamples_.clear(); return false;
+                }
+                total += stretched->pcm.size()*sizeof(int16_t);
+            }
+            playbackSamples_[id] = stretched;
+        }
+        preparedRate_ = rate;
+        return true;
+    } catch (...) {
+        playbackSamples_.clear();
+        error = L"피치를 유지하는 배속 음원 준비에 실패했습니다.";
+        return false;
+    }
+}
+bool AudioEngine::startAt(double seconds, std::wstring& error, double playbackRate) {
+    if (!std::isfinite(seconds) || seconds < 0 || seconds > durationSeconds_ ||
+        !std::isfinite(playbackRate) || playbackRate < 0.5 || playbackRate > 1.5) {
+        error = L"재생 시작 위치 또는 재생 속도가 올바르지 않습니다.";
+        return false;
+    }
+    return startOutput(error, false, seconds, playbackRate);
 }
 
 bool AudioEngine::startEffectsOnly(std::wstring& error) { return startOutput(error, true); }
@@ -245,8 +287,9 @@ bool AudioEngine::resume() noexcept {
     return true;
 }
 
-bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double startSeconds) {
+bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double startSeconds, double playbackRate) {
     stop();
+    if (!preparePlaybackRate(playbackRate, error)) return false;
     framesPerBuffer_ = requestedBufferFrames_.load();
     if ((effectsOnly && effects_.empty()) || (!effectsOnly && samples_.empty() && effects_.empty())) {
         error = L"재생할 음원이 없습니다."; return false;
@@ -262,6 +305,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     format.wFormatTag = WAVE_FORMAT_PCM;
     format.nChannels = static_cast<WORD>(channels_);
     format.nSamplesPerSec = sampleRate_;
+    playbackRate_ = playbackRate;
     format.wBitsPerSample = 16;
     format.nBlockAlign = static_cast<WORD>(channels_ * sizeof(int16_t));
     format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
@@ -271,7 +315,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
         (deviceFormat->wFormatTag == WAVE_FORMAT_IEEE_FLOAT ||
         (deviceFormat->wFormatTag == WAVE_FORMAT_EXTENSIBLE && deviceFormat->cbSize >= 22 &&
         IsEqualGUID(reinterpret_cast<WAVEFORMATEXTENSIBLE*>(deviceFormat)->SubFormat, MFAudioFormat_Float)));
-    outputFloat_ = floatFormat && deviceFormat->nSamplesPerSec == sampleRate_ && deviceFormat->nChannels >= 1 && deviceFormat->nChannels <= 8;
+    outputFloat_ = floatFormat && deviceFormat->nSamplesPerSec == format.nSamplesPerSec && deviceFormat->nChannels >= 1 && deviceFormat->nChannels <= 8;
     outputChannels_ = outputFloat_ ? deviceFormat->nChannels : channels_;
     WAVEFORMATEX* streamFormat = outputFloat_ ? deviceFormat : &format;
     const DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | (outputFloat_ ? 0 : AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY);
@@ -304,7 +348,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     transportStartFrame_ = static_cast<uint64_t>(startSeconds * sampleRate_);
     lastRawPositionSeconds_ = lastPositionSeconds_ = static_cast<double>(transportStartFrame_) / sampleRate_;
     useWallClock_ = false;
-    nextFrame_ = transportStartFrame_; nextBgm_ = 0; voices_.clear();
+    nextFrame_ = static_cast<uint64_t>(std::llround(transportStartFrame_ / playbackRate_)); nextBgm_ = 0; voices_.clear();
     { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); }
     running_ = true;
     if (!renderAvailable() || FAILED(audioClient_->Start())) {
@@ -339,6 +383,7 @@ void AudioEngine::stop() {
 
 void AudioEngine::releaseSong() {
     stop();
+    playbackSamples_.clear(); playbackSamples_.rehash(0); preparedRate_ = 1.0;
     samples_.clear(); samples_.rehash(0);
     std::vector<BgmFrame>().swap(bgm_);
     std::vector<Voice>().swap(voices_);
@@ -382,13 +427,13 @@ double AudioEngine::positionSeconds() const {
     if (!audioClient_ || playbackEpoch_ == std::chrono::steady_clock::time_point{}) return 0;
     const double startSeconds = static_cast<double>(transportStartFrame_) / sampleRate_;
     const double wallPositionSeconds = startSeconds + std::max(0.0,
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count());
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count()) * playbackRate_;
     double positionSeconds = wallPositionSeconds;
     UINT64 position{}, qpcPosition{};
     if (audioClock_ && clockFrequency_ && SUCCEEDED(audioClock_->GetPosition(&position, &qpcPosition))) {
         // Use the stream clock for the sample currently reaching the output device;
         // wall time alone can run ahead of buffered audio and make BGA lead the song.
-        lastRawPositionSeconds_ = std::max(lastRawPositionSeconds_, startSeconds + static_cast<double>(position) / clockFrequency_);
+        lastRawPositionSeconds_ = std::max(lastRawPositionSeconds_, startSeconds + static_cast<double>(position) / clockFrequency_ * playbackRate_);
         double audioPositionSeconds = lastRawPositionSeconds_;
 
         // GetPosition returns a QPC timestamp paired with its stream position.
@@ -397,11 +442,11 @@ double AudioEngine::positionSeconds() const {
         if (qpcPosition && qpcFrequency_ && QueryPerformanceCounter(&qpcNow)) {
             const double now100ns = static_cast<double>(qpcNow.QuadPart) * 10'000'000.0 / qpcFrequency_;
             const double elapsedSinceSample = (now100ns - static_cast<double>(qpcPosition)) / 10'000'000.0;
-            audioPositionSeconds += std::clamp(elapsedSinceSample, 0.0, 0.05);
+            audioPositionSeconds += std::clamp(elapsedSinceSample, 0.0, 0.05) * playbackRate_;
         }
         // An output underrun can stop the stream clock while the device emits silence.
         // Preserve the game's real-time transport, then keep it on wall time for this run.
-        if (!useWallClock_ && wallPositionSeconds - audioPositionSeconds > 0.10)
+        if (!useWallClock_ && wallPositionSeconds - audioPositionSeconds > 0.10 * playbackRate_)
             useWallClock_ = true;
         if (!useWallClock_) positionSeconds = audioPositionSeconds;
     }
@@ -421,7 +466,8 @@ bool AudioEngine::renderAvailable() {
     if (!available) return true;
     if (playbackEpoch_ != std::chrono::steady_clock::time_point{}) {
         const auto elapsed = static_cast<uint64_t>(std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count() * sampleRate_);
-        if (transportStartFrame_ + elapsed + padding > nextFrame_.load()) nextFrame_ = transportStartFrame_ + elapsed + padding;
+        const auto outputStart = static_cast<uint64_t>(std::llround(transportStartFrame_ / playbackRate_));
+        if (outputStart + elapsed + padding > nextFrame_.load()) nextFrame_ = outputStart + elapsed + padding;
     }
     BYTE* output{};
     if (FAILED(renderClient_->GetBuffer(available, &output))) return false;
@@ -449,13 +495,14 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
     const uint64_t end = start + frames;
     std::fill_n(mixBuffer_.data(), static_cast<size_t>(frames) * channels_, 0.0f);
 
-    while (!effectsOnly_ && nextBgm_ < bgm_.size() && bgm_[nextBgm_].frame < end) {
+    const auto& songSamples = playbackRate_ == 1.0 ? samples_ : playbackSamples_;
+    while (!effectsOnly_ && nextBgm_ < bgm_.size() && bgm_[nextBgm_].frame / playbackRate_ < end) {
         const auto& event = bgm_[nextBgm_++];
-        if (samples_.contains(event.id)) voices_.push_back({ samples_.at(event.id).get(), event.frame, false, false });
+        if (songSamples.contains(event.id)) voices_.push_back({ songSamples.at(event.id).get(), static_cast<uint64_t>(std::llround(event.frame / playbackRate_)), false, false });
     }
     {
         std::lock_guard lock(triggerMutex_);
-        if (!effectsOnly_) for (const auto& id : pendingTriggers_) if (samples_.contains(id)) voices_.push_back({ samples_.at(id).get(), start, true, false });
+        if (!effectsOnly_) for (const auto& id : pendingTriggers_) if (songSamples.contains(id)) voices_.push_back({ songSamples.at(id).get(), start, true, false });
         pendingTriggers_.clear();
         const auto latestEffect = pendingEffect_.take();
         if (!latestEffect.empty()) {

@@ -18,6 +18,9 @@ add_test(NAME BmsGpuTests COMMAND BmsGpuTests)
 add_executable(BmsLowLatencyTests tests/LowLatencyTests.cpp)
 target_include_directories(BmsLowLatencyTests PRIVATE src)
 add_test(NAME BmsLowLatencyTests COMMAND BmsLowLatencyTests)
+add_executable(BmsPitchStretchTests tests/PitchStretchTests.cpp)
+target_include_directories(BmsPitchStretchTests PRIVATE src)
+add_test(NAME BmsPitchStretchTests COMMAND BmsPitchStretchTests)
 
 add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp)
 target_include_directories(bms_core PUBLIC src)
@@ -118,7 +121,12 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/Assets/levelchange.mp3 $<TARGET_FILE_DIR:BmsPlayer>/Assets/levelchange.mp3
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/Assets/click.mp3 $<TARGET_FILE_DIR:BmsPlayer>/Assets/click.mp3)
+        ${CMAKE_SOURCE_DIR}/Assets/click.mp3 $<TARGET_FILE_DIR:BmsPlayer>/Assets/click.mp3
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/third_party/signalsmith-stretch/LICENSE.txt $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/Signalsmith-Stretch.txt
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/third_party/signalsmith-stretch/signalsmith-linear/LICENSE.txt $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/Signalsmith-Linear.txt)
 
 add_executable(BmsPerformanceExperiment EXCLUDE_FROM_ALL tests/PerformanceExperiment.cpp)
 target_link_libraries(BmsPerformanceExperiment PRIVATE bms_core)

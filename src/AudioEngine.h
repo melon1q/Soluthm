@@ -24,10 +24,13 @@ public:
     AudioEngine(const AudioEngine&) = delete;
     AudioEngine& operator=(const AudioEngine&) = delete;
 
-    bool prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled = nullptr, bool tolerateDecodeFailures = false);
+    bool prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled = nullptr,
+        bool tolerateDecodeFailures = false, size_t* decodeFailureCount = nullptr);
     bool loadEffect(const std::wstring& effectId, const std::filesystem::path& path, std::wstring& error);
     bool start(std::wstring& error);
-    bool startAt(double seconds, std::wstring& error);
+    bool startAt(double seconds, std::wstring& error, double playbackRate = 1.0);
+    bool preparePlaybackRate(double rate, std::wstring& error, const std::atomic_bool* cancelled = nullptr);
+    double playbackRate() const noexcept { return playbackRate_; }
     bool startEffectsOnly(std::wstring& error);
     bool pause() noexcept;
     bool resume() noexcept;
@@ -47,10 +50,11 @@ public:
     size_t decodedBytes() const {
         size_t bytes = 0;
         std::vector<const AudioData*> counted;
-        for (const auto& [id, sample] : samples_) {
-            if (std::find(counted.begin(), counted.end(), sample.get()) != counted.end()) continue;
-            counted.push_back(sample.get()); bytes += sample->pcm.size() * sizeof(int16_t);
-        }
+        for (const auto* bank : {&samples_, &playbackSamples_})
+            for (const auto& [id, sample] : *bank) {
+                if (std::find(counted.begin(), counted.end(), sample.get()) != counted.end()) continue;
+                counted.push_back(sample.get()); bytes += sample->pcm.size() * sizeof(int16_t);
+            }
         return bytes;
     }
     bool isRunning() const noexcept { return running_.load(); }
@@ -78,10 +82,13 @@ private:
     void workerLoop();
     void fillBuffer(int16_t* target, uint32_t frames);
     bool renderAvailable();
-    bool startOutput(std::wstring& error, bool effectsOnly, double startSeconds = 0);
+    bool startOutput(std::wstring& error, bool effectsOnly, double startSeconds = 0, double playbackRate = 1.0);
+    double playbackRate_ = 1.0;
     uint64_t transportStartFrame_{};
 
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> samples_;
+    std::unordered_map<std::wstring, std::shared_ptr<AudioData>> playbackSamples_;
+    double preparedRate_ = 1.0;
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> effects_;
     std::vector<BgmFrame> bgm_;
     double durationSeconds_{};

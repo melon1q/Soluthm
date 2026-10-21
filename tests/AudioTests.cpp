@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "SongPreview.h"
+#include "PracticePreview.h"
 #include "PreviewTiming.h"
 
 #include <mfapi.h>
@@ -35,6 +36,48 @@ void writeWave(const std::filesystem::path& path) {
 } // namespace
 
 struct AudioEngineTestAccess {
+    static void verifyPitchPreservingMix() {
+        AudioEngine mixer;
+        mixer.sampleRate_ = 48000;
+        auto tone = std::make_shared<AudioEngine::AudioData>();
+        tone->pcm.resize(48000*2*2);
+        for (size_t i = 0; i < tone->pcm.size()/2; ++i)
+            tone->pcm[2*i] = tone->pcm[2*i+1] = static_cast<int16_t>(9000*std::sin(6.283185307179586*523.25*i/48000));
+        mixer.samples_[L"tone"] = tone; mixer.samples_[L"alias"] = tone;
+        const auto original = tone->pcm;
+        for (double rate : {0.5, 0.75, 1.25, 1.5}) {
+            mixer.stop();
+            std::wstring error;
+            if (!mixer.preparePlaybackRate(rate, error)) throw std::runtime_error("pitch cache preparation failed");
+            const auto cached = mixer.playbackSamples_.at(L"tone");
+            if (cached != mixer.playbackSamples_.at(L"alias") || !mixer.preparePlaybackRate(rate, error) ||
+                mixer.playbackSamples_.at(L"tone") != cached) throw std::runtime_error("pitch cache did not reuse identical samples/rate");
+            mixer.playbackRate_ = rate;
+            mixer.bgm_ = {{12000, L"tone"}}; mixer.nextBgm_ = 0; mixer.nextFrame_ = 0;
+            constexpr uint32_t frames = 72000;
+            mixer.mixBuffer_.resize(frames*2);
+            std::vector<int16_t> output(frames*2);
+            mixer.fillBuffer(output.data(), frames);
+            const auto onset = static_cast<size_t>(std::llround(12000/rate));
+            if (std::any_of(output.begin(), output.begin()+onset*2, [](int16_t v) { return v != 0; }))
+                throw std::runtime_error("practice BGM started before its scaled chart event");
+            size_t first = 0, last = 0, crossings = 0;
+            for (size_t i = onset+4800; i < onset+28800; ++i) {
+                if (output[(i-1)*2] <= 0 && output[i*2] > 0) {
+                    if (!crossings) first = i;
+                    last = i; ++crossings;
+                }
+            }
+            if (crossings < 100 || last <= first || std::abs(double(crossings-1)*48000/(last-first)-523.25) > 3)
+                throw std::runtime_error("practice mixer changed pitch or sample timing");
+        }
+        mixer.stop();
+        std::wstring error;
+        if (!mixer.preparePlaybackRate(1.0, error) || !mixer.playbackSamples_.empty() || tone->pcm != original)
+            throw std::runtime_error("normal rate retained pitch cache or modified original audio");
+        mixer.releaseSong();
+        if (mixer.decodedBytes() != 0) throw std::runtime_error("pitch cache retained song memory after release");
+    }
     static void verifyMixing() {
         AudioEngine mixer;
         AudioEngine::AudioData tone;
@@ -77,6 +120,34 @@ int main(int argc, char** argv) {
         bms::Chart chart;
         chart.path = root / L"tone.bms";
         chart.samples.emplace(L"01", wavePath);
+        {
+            auto sectionChart = chart;
+            sectionChart.durationSeconds = 3;
+            sectionChart.bgm.push_back({0, L"01"});
+            PracticePreview section;
+            section.prepare(sectionChart);
+            section.select(0, 2, 1);
+            section.select(0.2, 0.5, 0.5);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!section.playing() && std::chrono::steady_clock::now() < deadline) {
+                section.tick(0, 0, 256); Sleep(10);
+            }
+            if (!section.playing()) throw std::runtime_error("practice section preview did not start");
+            Sleep(150); section.tick(0, 0, 256);
+            if (!section.playing()) throw std::runtime_error("practice preview ignored selected slow rate");
+            Sleep(550); section.tick(0, 0, 256);
+            if (section.playing()) throw std::runtime_error("practice preview did not stop at latest selected end");
+            std::filesystem::remove(wavePath);
+            section.select(0, 0.2, 1.5);
+            const auto changedDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!section.playing() && std::chrono::steady_clock::now() < changedDeadline) {
+                section.tick(0, 0, 256); Sleep(10);
+            }
+            if (!section.playing()) throw std::runtime_error("practice range change decoded audio again");
+            section.stop();
+            if (section.playing()) throw std::runtime_error("practice preview remained audible after close");
+            section.reset(); writeWave(wavePath);
+        }
         AudioEngine audio;
         std::wstring error;
         if (!audio.prepare(chart, error)) {
@@ -86,12 +157,23 @@ int main(int argc, char** argv) {
             std::cout << "AudioTests: generated WAV decoded with Windows Media Foundation.\n";
         }
         if (result == 0) {
+            const auto corruptSample = root / L"corrupt-sample.wav";
+            std::ofstream(corruptSample, std::ios::binary).put('x');
+            auto partialChart = chart;
+            partialChart.samples.emplace(L"02", corruptSample);
+            size_t decodeFailures{};
+            if (!audio.prepare(partialChart, error, nullptr, true, &decodeFailures) || decodeFailures != 1 || audio.decodedBytes() == 0)
+                throw std::runtime_error("recoverable sample decode failure did not preserve the playable audio set");
+            if (!audio.prepare(chart, error)) throw std::runtime_error("full sample reload after partial decode failed");
+        }
+        if (result == 0) {
             if (audio.decodedBytes() == 0) throw std::runtime_error("decoded song memory was not allocated");
             audio.releaseSong();
             if (audio.decodedBytes() != 0 || audio.durationSeconds() != 0 || audio.isRunning())
                 throw std::runtime_error("song memory was retained after release");
             if (!audio.prepare(chart, error)) throw std::runtime_error("song reload after release failed");
             AudioEngineTestAccess::verifyMixing();
+            AudioEngineTestAccess::verifyPitchPreservingMix();
             audio.setVolumes(0, 0, 0, 0);
             for (uint32_t frames : {32u, 64u, 128u, 256u, 512u, 1024u}) {
                 if (!audio.setBufferFrames(frames) || audio.bufferFrames() != frames || !audio.start(error))
@@ -129,6 +211,25 @@ int main(int argc, char** argv) {
             if (previewPosition < 0.5 || previewPosition > 0.75 || previewAdvance < 0.10 || previewAdvance > 0.25 || !audio.isRunning())
                 throw std::runtime_error("preview seek offset or playback speed failed");
             audio.stop();
+            for (double rate : {0.5, 0.75, 1.25, 1.5}) {
+                if (!audio.startAt(0.25, error, rate)) throw std::runtime_error("practice rate output failed");
+                Sleep(80);
+                const double position = audio.positionSeconds();
+                const auto started = std::chrono::steady_clock::now();
+                Sleep(160);
+                const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+                if (std::abs(audio.positionSeconds() - position - elapsed * rate) > 0.045 || std::abs(audio.playbackRate() - rate) > 0.0001)
+                    throw std::runtime_error("practice audio and chart transport rates diverged");
+                if (!audio.pause()) throw std::runtime_error("practice pause failed");
+                const double paused = audio.positionSeconds();
+                Sleep(40);
+                if (audio.positionSeconds() != paused || !audio.resume()) throw std::runtime_error("practice pause changed chart position");
+                audio.stop();
+            }
+            if (audio.startAt(0, error, 0.49) || audio.startAt(0, error, 1.51)) throw std::runtime_error("out-of-range practice rate accepted");
+            if (!audio.startAt(0, error) || audio.playbackRate() != 1.0) throw std::runtime_error("practice speed leaked into normal playback");
+            audio.stop();
+            std::cout << "AudioTests: practice 0.5x-1.5x, seek offset, pause and normal-rate restoration passed.\n";
             SongPreview preview;
             bms::Chart broken; broken.path = root / L"broken.bms"; broken.previewAudio = root / L"missing.wav";
             preview.select(broken);
