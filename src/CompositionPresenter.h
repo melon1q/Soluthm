@@ -1,4 +1,5 @@
 #pragma once
+#include "PerformanceTrace.h"
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dcomp.h>
@@ -176,6 +177,7 @@ public:
         if (!drawn) { reset(); return false; }
         // A full presentation queue is normal, not a lost device. Keep drawing the
         // newest frame and submit only when there is room; never wait for a refresh.
+        BMS_PERF_SCOPE(gpuQueueMs);
         const DWORD ready = WaitForSingleObject(presentationReady_, 0);
         if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; return true; }
         if (ready != WAIT_OBJECT_0) { reset(); return false; }
@@ -230,7 +232,8 @@ private:
         }
     }
     bool drawFrame(const void* pixels, int width, const uint32_t* foreground, int fw, int fh, int foregroundX) {
-        context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0);
+        { BMS_PERF_SCOPE(uploadMs); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); }
+        BMS_PERF_SCOPE(gpuDrawMs);
         drawingTarget_->BeginDraw();
         for (const auto& rect : rectangles_) {
             if (rect.sprite) {

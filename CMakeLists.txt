@@ -119,4 +119,8 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
 
 add_executable(BmsPerformanceExperiment EXCLUDE_FROM_ALL tests/PerformanceExperiment.cpp)
 target_link_libraries(BmsPerformanceExperiment PRIVATE bms_core)
+add_executable(BmsGameplayProfile EXCLUDE_FROM_ALL tests/GameplayProfile.cpp src/AudioEngine.cpp src/SystemResources.cpp)
+target_compile_definitions(BmsGameplayProfile PRIVATE BMS_PERF_DIAGNOSTICS)
+target_link_libraries(BmsGameplayProfile PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+add_dependencies(BmsGameplayProfile BmsPlayer)
 bms_finalize_performance()

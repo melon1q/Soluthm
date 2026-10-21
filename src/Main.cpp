@@ -1873,6 +1873,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gBgaBackplateDirty = true;
     }
     if (gBgaBackplateDirty) {
+        BMS_PERF_SCOPE(backplateBuildMs);
         BMS_PERF_SET(rebuiltBga, true);
         const RECT cacheRect{ 0, 0, width, height };
         GdiFlush();
@@ -1910,7 +1911,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gBgaBackplateMissState = missActive;
         gBgaBackplateDirty = false;
     }
-    BitBlt(dc, client.left, client.top, width, height, gBgaBackplateDc, 0, 0, SRCCOPY);
+    { BMS_PERF_SCOPE(bgaCopyMs); BitBlt(dc, client.left, client.top, width, height, gBgaBackplateDc, 0, 0, SRCCOPY); }
 }
 
 struct BrowsePanelLayout {
@@ -2329,6 +2330,7 @@ void drawGameScreen(HDC dc) {
     const int judgeY = judgementLineY(gWindowHeight);
     { BMS_PERF_SCOPE(bgaMs); drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth); }
     if (dc == gBackBufferDc && gBackBufferPixels) {
+        BMS_PERF_SCOPE(beamsMs);
         GdiFlush();
         gKeyBeams.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
     }
@@ -2416,6 +2418,8 @@ void drawGameScreen(HDC dc) {
         BMS_PERF_SCOPE(deckMs);
         KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
     }
+    {
+    BMS_PERF_SCOPE(feedbackMs);
     if (gGpuFrame) {
         const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + 4, 0, gWindowHeight);
         gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
@@ -2425,6 +2429,7 @@ void drawGameScreen(HDC dc) {
                 gCompositionPresenter.sprite(pixels, width, height, left, top, dw, dh, id, opacity, false);
             });
     } else if (directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
+    }
     if (keyGuideVisible(gPlayhead)) {
         for (int lane = 0; lane < 8; ++lane) {
             const std::wstring label = keyName(gLaneKeys[static_cast<size_t>(lane)]);
@@ -2481,6 +2486,8 @@ void drawGameScreen(HDC dc) {
             SelectObject(dc, oldValueFont);
         }
     }
+    {
+    BMS_PERF_SCOPE(textMs);
     if (gFeedback.combo() > 0) {
         RECT comboRect{ fieldX, top + 48 + gComboTextYOffset, fieldX + layout.totalWidth() - 2, top + 256 + gComboTextYOffset };
         const std::wstring combo = std::to_wstring(gFeedback.combo()) + L" COMBO";
@@ -2496,6 +2503,7 @@ void drawGameScreen(HDC dc) {
     drawText(dc, L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == 0 ? std::wstring(L"UNLIMITED") : std::to_wstring(gTargetFps)), 26, infoTop, infoColor, gSmallFont);
     drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
     drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", 26, infoTop + infoLine * 2, infoColor, gSmallFont);
+    }
     }
     if (gPaused) drawPauseOverlay(dc);
 }
@@ -4059,6 +4067,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             bool pauseFrameDeferred = false;
             { BMS_PERF_SCOPE(presentMs);
                 const bool presented = gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height);
+                BMS_PERF_SET(presentDeferred, presented && gCompositionPresenter.presentationDeferred());
                 pauseFrameDeferred = presented && gPaused && gCompositionPresenter.presentationDeferred();
                 if (!presented) {
                     if (gGpuFrame) {

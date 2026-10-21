@@ -15,8 +15,10 @@ struct Frame {
     double decodeMs{}, imageMs{}, shadeMs{}, tintMs{};
     double videoMs{}, rawPositionSeconds{};
     double resourceMs{}, overlayMs{}, deckMs{};
+    double beamsMs{}, feedbackMs{}, textMs{}, bgaCopyMs{}, backplateBuildMs{}, uploadMs{}, gpuDrawMs{}, gpuQueueMs{};
     size_t visibleNotes{};
     bool rebuiltBga{};
+    bool presentDeferred{};
 };
 struct Trace {
     Frame frame;
@@ -25,7 +27,7 @@ struct Trace {
     void session(const std::filesystem::path& path) {
         if (file.is_open()) file.close();
         file.open(path, std::ios::trunc);
-        file << "playhead_s,interval_ms,frame_ms,position_ms,bga_ms,hud_ms,sync_ms,notes_ms,judgement_ms,present_ms,visible_notes,bga_rebuilt,decode_ms,image_ms,shade_ms,tint_ms,video_ms,raw_position_s,resource_ms,overlay_ms,deck_ms\n";
+        file << "playhead_s,interval_ms,frame_ms,position_ms,bga_ms,hud_ms,sync_ms,notes_ms,judgement_ms,present_ms,visible_notes,bga_rebuilt,decode_ms,image_ms,shade_ms,tint_ms,video_ms,raw_position_s,resource_ms,overlay_ms,deck_ms,beams_ms,feedback_ms,text_ms,bga_copy_ms,backplate_build_ms,upload_ms,gpu_draw_ms,gpu_queue_ms,present_deferred\n";
         previous = {}; lastFlush = Clock::now();
     }
     void begin() {
@@ -40,7 +42,9 @@ struct Trace {
             << ',' << frame.positionMs << ',' << frame.bgaMs << ',' << frame.hudMs << ',' << frame.syncMs
             << ',' << frame.notesMs << ',' << frame.judgementMs << ',' << frame.presentMs << ',' << frame.visibleNotes << ',' << frame.rebuiltBga
             << ',' << frame.decodeMs << ',' << frame.imageMs << ',' << frame.shadeMs << ',' << frame.tintMs << ',' << frame.videoMs << ',' << frame.rawPositionSeconds
-            << ',' << frame.resourceMs << ',' << frame.overlayMs << ',' << frame.deckMs << '\n';
+            << ',' << frame.resourceMs << ',' << frame.overlayMs << ',' << frame.deckMs
+            << ',' << frame.beamsMs << ',' << frame.feedbackMs << ',' << frame.textMs << ',' << frame.bgaCopyMs
+            << ',' << frame.backplateBuildMs << ',' << frame.uploadMs << ',' << frame.gpuDrawMs << ',' << frame.gpuQueueMs << ',' << frame.presentDeferred << '\n';
         if (now - lastFlush >= std::chrono::seconds(1)) { file.flush(); lastFlush = now; }
     }
 };
