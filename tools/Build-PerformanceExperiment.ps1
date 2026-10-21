@@ -1,16 +1,17 @@
 param(
-    [ValidateSet('Baseline', 'Optimized', 'Tracy', 'All')][string]$Variant = 'All'
+    [ValidateSet('Baseline', 'Optimized', 'Tracy', 'Hybrid', 'All')][string]$Variant = 'All'
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $destination = Join-Path $projectRoot 'build/Release'
-$variants = if ($Variant -eq 'All') { @('Baseline', 'Optimized', 'Tracy') } else { @($Variant) }
+$variants = if ($Variant -eq 'All') { @('Baseline', 'Optimized', 'Tracy', 'Hybrid') } else { @($Variant) }
 foreach ($name in $variants) {
     $buildPath = Join-Path $projectRoot ('build-performance-' + $name.ToLowerInvariant())
     $optimized = if ($name -eq 'Baseline') { 'OFF' } else { 'ON' }
     $tracy = if ($name -eq 'Tracy') { 'ON' } else { 'OFF' }
+    $hybrid = if ($name -eq 'Hybrid') { 'ON' } else { 'OFF' }
     $arguments = @('-S', $projectRoot, '-B', $buildPath, "-DBMS_USE_TRACY=$tracy",
-        "-DBMS_USE_MIMALLOC=$optimized", "-DBMS_USE_ONETBB=$optimized")
+        "-DBMS_USE_MIMALLOC=$optimized", "-DBMS_USE_ONETBB=$optimized", "-DBMS_HYBRID_RENDERER=$hybrid")
     $sourceFolders = @{}
     foreach ($dependency in @('tracy', 'mimalloc', 'onetbb')) {
         $cache = Join-Path $projectRoot "build-performance-deps/$dependency"

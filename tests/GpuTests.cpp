@@ -9,6 +9,14 @@
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 struct GpuTestAccess {
+    static void verifyHybridDeferral(CompositionPresenter& renderer, const std::vector<uint32_t>& base, int size) {
+        const auto real = renderer.presentationReady_;
+        renderer.presentationReady_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        const auto bytes = renderer.uploadedBytes();
+        const bool okay = renderer.present(nullptr, base.data(), size, size) && renderer.presentationDeferred() && renderer.uploadedBytes() == bytes;
+        CloseHandle(renderer.presentationReady_); renderer.presentationReady_ = real;
+        require(okay, "busy hybrid queue still uploaded or rendered a frame");
+    }
     static std::vector<uint32_t> renderAndRead(CompositionPresenter& renderer,
         const std::vector<uint32_t>& base, const std::vector<uint32_t>& overlay, int size) {
         require(renderer.drawFrame(base.data(), size, overlay.data(), size, size, 0), "GPU drawing failed");
@@ -58,6 +66,30 @@ int main() {
             require(((animated >> 16) & 255) >= 126 && ((animated >> 16) & 255) <= 129 &&
                 ((animated >> 8) & 255) >= 126 && ((animated >> 8) & 255) <= 129, "GPU sprite opacity changed");
             require(renderer.present(window, base.data(), size, size, overlay.data(), size, size), "GPU presentation failed");
+        }
+        {
+            constexpr int size = 64;
+            std::vector<uint32_t> background(size * size, 0xff804020u), cpu(size * size, 0xff204080u), empty(size * size, 0);
+            require(renderer.prepare(window, size, size), "hybrid setup failed");
+            renderer.hybridBackground(background.data(), 1, 50, {8, 0, 16, size}, 100, {{0, 0, 8, size}});
+            auto pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+            require((pixels[2 * size + 2] & 0xffffffu) == 0x204080u, "hybrid CPU region was lost");
+            require((pixels[2 * size + 10] & 0xffffffu) == 0, "hybrid lane opacity was lost");
+            const auto red = (pixels[2 * size + 20] >> 16) & 255;
+            require(red >= 63 && red <= 65, "hybrid background darkness changed");
+            const auto bytes = renderer.uploadedBytes();
+            std::fill(background.begin(), background.end(), 0xff204080u);
+            require(renderer.prepare(window, size, size), "hybrid reuse failed");
+            renderer.hybridBackground(background.data(), 1, 50, {8, 0, 16, size}, 100, {{0, 0, 8, size}});
+            pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+            require(((pixels[2 * size + 20] >> 16) & 255) >= 63, "unchanged generation reuploaded the background");
+            require(renderer.uploadedBytes() - bytes == 8 * size * 4, "hybrid frame uploaded more than its CPU region");
+            GpuTestAccess::verifyHybridDeferral(renderer, cpu, size);
+            require(renderer.prepare(window, size, size), "hybrid invalidation failed");
+            renderer.hybridBackground(background.data(), 2, 50, {8, 0, 16, size}, 100, {{24, 0, 32, size}});
+            pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+            require(((pixels[2 * size + 2] >> 16) & 255) <= 17, "moving hybrid CPU region left stale pixels");
+            require((pixels[2 * size + 26] & 0xffffffu) == 0x204080u, "moved hybrid CPU region disappeared");
         }
         renderer.reset();
         std::cout << "Hardware GPU: notes, fractional edges, cover, alpha HUD, resizing and presentation passed.\n";

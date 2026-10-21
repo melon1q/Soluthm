@@ -19,6 +19,9 @@ size_t profileNextNote{};
 std::chrono::steady_clock::time_point profileBegan = std::chrono::steady_clock::now();
 int profileResult = 1;
 uint64_t audioCpuStart{};
+uint64_t gpuUploadStart{}, gpuSubmitStart{};
+uint64_t gpuSamplesStart{};
+double gpuBusyStart{};
 void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
     if (!gWindow) return;
     if (std::chrono::steady_clock::now() - profileBegan > std::chrono::seconds(90)) {
@@ -47,6 +50,9 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         std::fill_n(gHit.begin(), profileNextNote, uint8_t{1});
         BMS_PERF_SESSION(profileCsv); profileStarted = true;
         audioCpuStart = AudioEngineTestAccess::cpuTicks(gAudio);
+        gpuUploadStart = gCompositionPresenter.uploadedBytes(); gpuSubmitStart = gCompositionPresenter.submittedFrames();
+        gpuBusyStart = gCompositionPresenter.gpuMilliseconds();
+        gpuSamplesStart = gCompositionPresenter.gpuSamples();
         std::wcout << L"Chart=" << gCharts[0].title << L" notes=" << notes.size() << L" mode=" << (profileGpu ? L"GPU" : L"CPU")
             << L" size=" << gWindowWidth << L"x" << gWindowHeight << L" buffer=" << gSoundBufferFrames << L'\n';
     }
@@ -61,6 +67,10 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
     if (position >= profileStart + profileDuration) {
         std::cout << "GPU fallback=" << gGpuUnavailable << " measured_fps=" << gMeasuredFps << '\n';
         std::cout << "audio_thread_cpu_ms=" << (AudioEngineTestAccess::cpuTicks(gAudio) - audioCpuStart) / 10000.0 << '\n';
+        std::cout << "gpu_upload_MiB=" << (gCompositionPresenter.uploadedBytes() - gpuUploadStart) / (1024.0 * 1024)
+            << " submitted_frames=" << gCompositionPresenter.submittedFrames() - gpuSubmitStart
+            << " gpu_busy_ms=" << gCompositionPresenter.gpuMilliseconds() - gpuBusyStart
+            << " gpu_samples=" << gCompositionPresenter.gpuSamples() - gpuSamplesStart << '\n';
         perf::trace.file.flush(); perf::trace.file.close();
         profileResult = profileGpu && gGpuUnavailable ? 1 : 0;
         KillTimer(nullptr, timer); DestroyWindow(gWindow);

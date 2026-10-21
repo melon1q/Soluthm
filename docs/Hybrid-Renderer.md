@@ -1,0 +1,73 @@
+# CPU/GPU 하이브리드 렌더링 실험
+
+브랜치: `codex/hybrid-renderer`. `main`에 병합하지 않았다.
+
+```powershell
+./tools/Build-PerformanceExperiment.ps1 -Variant Hybrid
+```
+
+`build/Release/BmsPlayer-Hybrid.exe`를 실행하고 그래픽 설정의 **CPU + GPU 하이브리드 사용**을 체크한다.
+기존 실행파일과 같은 Songs, Assets, 설정을 사용한다. 비교 시 하나씩 실행한다.
+기존 `BmsPlayer-Optimized.exe`와 `BmsPlayer.exe`는 유지했다.
+새 경로는 CMake `BMS_HYBRID_RENDERER=ON`일 때만 활성화되며 기본값은 OFF다.
+mimalloc·oneTBB는 Hybrid에서도 ON이다. 체크 해제 시 기존 CPU 렌더러로 돌아간다.
+
+## 적용한 내용
+
+- CPU: 오디오·판정·노트, 키 빔, 건반, 영상 디코드/이미지 준비를 담당한다.
+- GPU: 변경될 때만 업로드하는 배경 텍스처, BGA 밝기/레인 덮개, 캐시된 텍스트/스플래시,
+  CPU가 그린 작은 영역의 최종 합성을 담당한다.
+- 전체 화면 DIB를 매 프레임 업로드하는 대신 기어와 작은 정보 영역만 전송한다.
+  배경 텍스처는 BGA 세대가 바뀔 때만 갱신한다. 배경 밝기 처리를 CPU 전체 화면 루프에서 GPU 합성으로 옮겼다.
+- GPU 제출 가능 여부와 모니터 주사율을 업로드 전에 확인한다. 아직 새 화면을 제출할 차례가 아니면
+  GPU 업로드/합성을 건너뛰고 CPU 입력·판정 루프는 기존 FPS 설정대로 계속 실행한다.
+- 건반 전체는 눌림 상태/스킨/회전각이 달라졌을 때만 CPU에서 다시 그린다.
+  스크래치 각도는 0.5도 단위로 캐시한다. 키 입력 상태는 즉시 반영한다.
+- 기존 텍스트 스프라이트 캐시와 GPU 배율 애니메이션은 유지한다. 숫자별 글리프 아틀라스는 추가하지 않았다.
+- BGA 밝기 0%에서는 영상 갱신 요청을 중단한다. 다시 켤 때 현재 음악 시각으로 갱신한다.
+- 일시정지 메뉴, CPU 폴백, 화면 크기 변경, 연습 HUD, 키 가이드, 레인 투명도를 유지한다.
+
+표시되는 `FPS`는 CPU 플레이/렌더 처리율이며, `OUTPUT`은 성공한 GPU 제출률이다.
+모니터가 실제로 표시한 프레임 수를 직접 측정하는 값은 아니다. GPU 제출률만 모니터 주사율까지 제한한다.
+따라서 높은 FPS 숫자를 GPU가 그만큼 화면 전체를 그렸다고 해석하면 안 된다.
+
+## 검증 범위와 남은 비용
+
+동일 PC/설정(1920×1080, 배속 6, 버퍼 32, BGA 20%, FPS 무제한)에서 기존 GPU 릴리즈와
+하이브리드 릴리즈를 번갈아 8초 재생한 참고 측정이다. mimalloc·oneTBB ON, Tracy OFF이며,
+처리 시간/FPS는 시크 직후를 제외한 31~37초 CSV에서 계산했다.
+
+| 항목 | 기존 GPU | Hybrid |
+| --- | ---: | ---: |
+| Creamy 처리 루프 FPS | 1,052 | 3,002 |
+| Creamy 평균 CPU 프레임 | 0.930 ms | 0.321 ms |
+| Creamy CPU 프레임 p99 | 2.128 ms | 0.999 ms |
+| Creamy 건반 CPU 시간 | 0.119 ms | 0.029 ms |
+| Creamy 주화면 전송량(8초) | 66,778 MiB | 7,175 MiB |
+| Creamy GPU 제출 프레임(8초) | 1,925 | 1,921 |
+| Creamy 수집된 GPU 타임스탬프 구간 합 | 7,228 ms | 1,078 ms |
+| energy trixxx 처리 루프 FPS | 1,023 | 2,979 |
+| energy trixxx 평균 CPU 프레임 | 0.947 ms | 0.321 ms |
+| energy trixxx 주화면 전송량(8초) | 65,702 MiB | 7,253 MiB |
+| energy trixxx GPU 제출 프레임(8초) | 1,927 | 1,915 |
+| energy trixxx 수집된 GPU 타임스탬프 구간 합 | 7,148 ms | 1,171 ms |
+
+주화면 전송량은 약 89% 감소했고, 화면 제출률은 양쪽 모두 약 240Hz였다.
+기존 GPU 경로는 화면에 제출하지 못하는 프레임도 GPU에서 그렸지만, Hybrid는 이를 생략한다.
+높아진 처리 루프 FPS가 초당 3,000장의 화면을 표시한다는 뜻은 아니다.
+GPU 타임스탬프 구간은 하드웨어 명령 사이의 CPU 제출 간격도 포함할 수 있고 표본이 누락될 수 있으므로
+전체 GPU 엔진 사용률이나 작업관리자 수치로 환산하지 않는다. 전송량 카운터는 주화면/Hybrid CPU 영역이며
+기존 경로의 별도 건반·텍스트 텍스처 전송은 포함하지 않는다.
+원본 CSV/콘솔 결과는 Git에서 제외한 `build-hybrid-results`에 보관한다.
+
+GPU 픽셀 테스트에서 배경 세대 재사용/변경, 밝기, 레인 덮개, CPU 영역 이동으로 인한 잔상 방지,
+큐가 찼을 때 업로드 생략을 확인한다. 화면 테스트는 CPU 노트 경로, 건반 캐시의 픽셀 일치/눌림/스킨 갱신을 검증한다.
+Hybrid GPU/화면/오디오 테스트 3개와 기존 경로 GPU/화면 테스트 2개를 통과했다.
+
+영상 디코드·확대와 이미지의 최초 준비는 CPU에서 계속 한다. 레인 투명도를 높이면 CPU 영역에서도
+배경 밝기를 적용하므로 불투명 레인보다 CPU 비용이 커진다. GPU 전체 파이프라인 교체는 하지 않았다.
+GPU 전송량과 타임스탬프 구간 합계를 측정하며, 이 값은 작업관리자의 전체 GPU 사용률과 같지 않다.
+실제 GPU 부하/소비전력은 GPU 모델·드라이버·주사율·화면 모드별로 사용자가 확인해야 한다.
+
+구현 근거: [Microsoft 리소스 재사용 가이드](https://learn.microsoft.com/en-us/windows/win32/direct2d/improving-direct2d-performance),
+[DXGI 제출 준비 신호](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject).

@@ -1,5 +1,8 @@
 # 곡 플레이 병목 측정
 
+이 보고서 이후 해결책을 CPU/GPU 하이브리드 실험에 적용했다.
+변경 내용과 새 측정은 [Hybrid-Renderer.md](Hybrid-Renderer.md)를 참고한다. 아래는 변경 전 결과다.
+
 ## 결론
 
 mimalloc·oneTBB ON / Tracy OFF인 Release 구성에서 실제 플레이 루프를 측정했다.
@@ -118,4 +121,4 @@ python ./tools/Summarize-GameplayProfile.py cpu.csv gpu.csv --start 31 --end 37
 ```
 
 동시에 두 측정 앱을 실행하지 않는다. 생성된 CSV/요약 JSON은 `build-gameplay-results`에 보관했고 Git에는 넣지 않았다.
-이 작업은 계측과 진단이며 위 구조 개선은 아직 제품 렌더러에 적용하지 않았다.
+이 측정 당시에는 계측과 진단만 수행했다. 이후 하이브리드 실험은 별도 옵션/실행파일로 추가했으며 기본 빌드는 유지한다.

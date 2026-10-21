@@ -20,8 +20,12 @@ PowerShell에서 저장소 루트를 기준으로 실행한다. Visual Studio C+
 | BmsPlayer-Baseline.exe | 라이브러리 OFF, 비교 기준 |
 | BmsPlayer-Optimized.exe | mimalloc + oneTBB 실험 |
 | BmsPlayer-Tracy.exe | 동일 실험 + Tracy 계측 |
+| BmsPlayer-Hybrid.exe | mimalloc + oneTBB + CPU/GPU 하이브리드 실험 |
 
 `-Variant Optimized`처럼 개별 빌드도 가능하다. TBB의 `tbb12.dll`을 실행파일 옆에 둬야 한다.
+하이브리드만 빌드하려면 `-Variant Hybrid`를 사용한다. 이 빌드에서 그래픽의
+`CPU + GPU 하이브리드 사용`을 체크하면 새 경로가 켜진다. 해제하면 기존 CPU 경로다.
+자세한 변경 내용과 측정은 [Hybrid-Renderer.md](Hybrid-Renderer.md)에 있다.
 배포할 때는 함께 생성되는 `Performance-Licenses`도 포함한다.
 
 ## 적용 범위

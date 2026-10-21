@@ -116,7 +116,10 @@ int wmain(int argc, wchar_t** argv) {
         require(gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight), "gameplay GPU initialization failed");
         gGpuFrame = true;
         drawGameScreen(gBackBufferDc); GdiFlush();
-        require(GpuTestAccess::rectangleCount(gCompositionPresenter) >= 3 &&
+        if (hybridRendererEnabled)
+            require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0xffffffu) == (expectedColor & 0xffffffu),
+                "hybrid gameplay lost CPU-rendered notes");
+        else require(GpuTestAccess::rectangleCount(gCompositionPresenter) >= 3 &&
             (static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0xffffffu) != (expectedColor & 0xffffffu),
             "gameplay still draws notes on CPU instead of GPU");
         require(GpuTestAccess::spriteCount(gCompositionPresenter) >= 8,
@@ -198,18 +201,25 @@ int wmain(int argc, wchar_t** argv) {
             std::vector<uint32_t> imageKeys(580 * 120);
             const auto drawKeys = [&] { KeyDeck::draw(imageKeys.data(), 580, 120, 0, 68, 0, releasedKeys, 0, 104, nullptr, &blackFace, &whiteFace); };
             drawKeys();
+            std::vector<uint32_t> cachedKeys(580 * 120, 0);
+            KeyDeck::drawCached(cachedKeys.data(), 580, 120, 0, 68, 0, releasedKeys, 0, 104, nullptr, &blackFace, &whiteFace);
+            require(cachedKeys == imageKeys, "whole deck cache changed key/rim pixels");
             const size_t whiteCorner = 11 * 580 + keys.left(1) + 4;
             const size_t blackCorner = 11 * 580 + keys.left(2) + 7;
             require(imageKeys[whiteCorner] == 0xff800000u && imageKeys[blackCorner] == blackPixel &&
                 imageKeys[73 * 580 + keys.right(1) - 5] == 0xffffffffu, "cached key scaling or alpha changed");
             releasedKeys[1] = releasedKeys[2] = true;
             drawKeys();
+            KeyDeck::drawCached(cachedKeys.data(), 580, 120, 0, 68, 0, releasedKeys, 0, 104, nullptr, &blackFace, &whiteFace);
+            require(cachedKeys == imageKeys, "whole deck cache retained stale key presses");
             require(imageKeys[whiteCorner] == 0xff4c0000u && imageKeys[blackCorner] == 0xff303030u,
                 "cached pressed keys lost their tint");
             const std::array<uint32_t, 4> replacement{0xff0000ffu, 0xff0000ffu, 0xff0000ffu, 0xff0000ffu};
             whiteFace.setPixels(2, 2, replacement.data()); releasedKeys[1] = false;
             drawKeys();
             require(imageKeys[whiteCorner] == 0xff0000ffu, "same-size key image reload retained a stale cached face");
+            KeyDeck::drawCached(cachedKeys.data(), 580, 120, 0, 68, 0, releasedKeys, 0, 104, nullptr, &blackFace, &whiteFace);
+            require(cachedKeys == imageKeys, "whole deck cache retained a reloaded image");
         }
         if (argc >= 3 && std::filesystem::path(argv[2]).extension() == L".png") {
             TurntableImage turntable;

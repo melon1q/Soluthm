@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 class ScratchDisc {
     double angle_{}, lastTime_{};
@@ -78,6 +79,47 @@ class KeyDeck {
     };
 
 public:
+    static void drawCached(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY,
+        const std::array<bool, 8>& pressed, double angle, int scratchWidth,
+        const TurntableImage* turntable, const TurntableImage* black, const TurntableImage* white) {
+        if (!pixels || width <= 0 || height <= 0 || laneWidth <= 0) return;
+        struct Cache {
+            std::vector<uint32_t> pixels;
+            std::array<bool, 8> pressed{};
+            std::array<const TurntableImage*, 3> images{};
+            std::array<uint64_t, 3> generations{};
+            int keyWidth{}, scratchWidth{}, rotation{};
+        };
+        static thread_local Cache cache;
+        const LaneLayout layout{0, laneWidth, scratchWidth};
+        constexpr double pi = 3.141592653589793;
+        const int rotation = static_cast<int>(std::lround(angle * 360.0 / pi)); // half-degree steps
+        const std::array<const TurntableImage*, 3> images{turntable, black, white};
+        const std::array<uint64_t, 3> generations{turntable ? turntable->generation() : 0,
+            black ? black->generation() : 0, white ? white->generation() : 0};
+        if (cache.pixels.empty() || cache.keyWidth != laneWidth || cache.scratchWidth != scratchWidth ||
+            cache.pressed != pressed || cache.rotation != rotation || cache.images != images || cache.generations != generations) {
+            cache.pixels.assign(static_cast<size_t>(layout.totalWidth()) * 113, 0);
+            draw(cache.pixels.data(), layout.totalWidth(), 113, 0, laneWidth, 1, pressed,
+                rotation * pi / 360.0, scratchWidth, turntable, black, white);
+            cache.keyWidth = laneWidth; cache.scratchWidth = scratchWidth; cache.pressed = pressed;
+            cache.rotation = rotation; cache.images = images; cache.generations = generations;
+        }
+        const int left = std::max(0, fieldX), right = std::min(width, fieldX + layout.totalWidth()), top = judgeY + 4;
+        if (left >= right) return;
+        // The scratch rim reaches five pixels above the key panel. Preserve the
+        // judgement line behind transparent pixels in that small margin.
+        for (int y = std::max(0, top - 5); y < std::min(height, top); ++y)
+            for (int x = left; x < right; ++x) {
+                const auto pixel = cache.pixels[static_cast<size_t>(y - top + 5) * layout.totalWidth() + x - fieldX];
+                if (pixel >> 24) pixels[static_cast<size_t>(y) * width + x] = pixel;
+            }
+        for (int y = std::max(0, top); y < std::min(height, top + 108); ++y)
+            std::copy_n(cache.pixels.data() + static_cast<size_t>(y - top + 5) * layout.totalWidth() + left - fieldX,
+                right - left, pixels + static_cast<size_t>(y) * width + left);
+        for (int y = std::max(0, top + 108); y < height; ++y)
+            std::fill_n(pixels + static_cast<size_t>(y) * width + left, right - left, 0xff000000u);
+    }
     static void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, const std::array<bool, 8>& pressed, double discAngle = 0, int scratchWidth = 0, const TurntableImage* turntable = nullptr, const TurntableImage* blackKeyImage = nullptr, const TurntableImage* whiteKeyImage = nullptr) {
         if (!pixels || width <= 0 || height <= 0 || laneWidth <= 0) return;
         const int panelTop = judgeY + 4;

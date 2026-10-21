@@ -47,8 +47,28 @@ class CompositionPresenter {
     HANDLE presentationReady_{};
     int overlayWidth_{}, overlayHeight_{};
     int width_{}, height_{};
+    Ptr<ID2D1Bitmap> hybridBackdrop_;
+    const uint32_t* hybridPixels_{};
+    uint64_t hybridGeneration_{}, uploadedHybridGeneration_{};
+    bool hybridFrame_{};
+    float hybridDarkness_{}, hybridLaneOpacity_{};
+    RECT hybridLane_{};
+    struct CpuRegion { RECT rect{}; Ptr<ID2D1Bitmap> bitmap; };
+    std::vector<CpuRegion> hybridRegions_;
+    uint64_t submittedFrames_{}, deferredFrames_{}, uploadedBytes_{};
+    double totalGpuMilliseconds_{};
+    uint64_t gpuSamples_{};
+    std::chrono::steady_clock::time_point nextHybridPresent_{};
+    std::chrono::steady_clock::time_point presentationWindow_{};
+    uint64_t presentationWindowFrames_{};
+    unsigned presentationFps_{};
+    std::chrono::nanoseconds hybridInterval_{std::chrono::nanoseconds(1'000'000'000LL / 60)};
 public:
     void reset() {
+        hybridBackdrop_.Reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
+        hybridRegions_.clear(); uploadedHybridGeneration_ = 0;
+        nextHybridPresent_ = {};
+        presentationWindow_ = {}; presentationWindowFrames_ = 0; presentationFps_ = 0;
         if (target_) { target_->SetRoot(nullptr); composition_->Commit(); }
         if (presentationReady_) { CloseHandle(presentationReady_); presentationReady_ = nullptr; }
         rectangles_.clear(); sprites_.clear(); frame_.Reset();
@@ -84,6 +104,13 @@ public:
                 FAILED(composition_->CreateVisual(&visual_)) || FAILED(visual_->SetContent(swap_.Get())) ||
                 FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())) { reset(); return false; }
             width_ = width; height_ = height;
+            MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
+            DEVMODEW mode{}; mode.dmSize = sizeof(mode);
+            if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) &&
+                EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode)) {
+                const auto hz = std::clamp<DWORD>(mode.dmDisplayFrequency, 30, 500);
+                hybridInterval_ = std::chrono::nanoseconds(1'000'000'000LL / hz);
+            }
             Ptr<IDXGISwapChain2> latencySwap;
             if (FAILED(swap_.As(&latencySwap)) || FAILED(latencySwap->SetMaximumFrameLatency(1)) ||
                 !(presentationReady_ = latencySwap->GetFrameLatencyWaitableObject())) { reset(); return false; }
@@ -117,8 +144,26 @@ public:
         }
         rectangles_.clear();
         frameFailed_ = false;
+        hybridFrame_ = false;
         return true;
     }
+    void hybridBackground(const uint32_t* pixels, uint64_t generation, int darkness,
+        RECT lane, int laneOpacity, const std::vector<RECT>& regions) {
+        hybridFrame_ = true; hybridPixels_ = pixels; hybridGeneration_ = generation;
+        hybridDarkness_ = std::clamp(darkness, 0, 100) / 100.0f;
+        hybridLane_ = lane; hybridLaneOpacity_ = std::clamp(laneOpacity, 0, 100) / 100.0f;
+        if (hybridRegions_.size() != regions.size()) hybridRegions_.resize(regions.size());
+        for (size_t i = 0; i < regions.size(); ++i) {
+            if (!EqualRect(&hybridRegions_[i].rect, &regions[i])) hybridRegions_[i].bitmap.Reset();
+            hybridRegions_[i].rect = regions[i];
+        }
+    }
+    uint64_t submittedFrames() const { return submittedFrames_; }
+    uint64_t deferredFrames() const { return deferredFrames_; }
+    uint64_t uploadedBytes() const { return uploadedBytes_; }
+    double gpuMilliseconds() const { return totalGpuMilliseconds_; }
+    uint64_t gpuSamples() const { return gpuSamples_; }
+    unsigned presentationFps() const { return presentationFps_; }
     void rectangle(float left, float top, float right, float bottom, COLORREF color, float opacity = 1.0f) {
         if (left < right && top < bottom) rectangles_.push_back({{left, top, right, bottom}, color, {}, std::clamp(opacity, 0.0f, 1.0f)});
     }
@@ -171,6 +216,14 @@ public:
         if (frameFailed_) { reset(); return false; }
         presentationDeferred_ = false;
         collectGpuTiming();
+        if (hybridFrame_) {
+            if (std::chrono::steady_clock::now() < nextHybridPresent_) {
+                presentationDeferred_ = true; ++deferredFrames_; return true;
+            }
+            const DWORD ready = WaitForSingleObject(presentationReady_, 0);
+            if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; ++deferredFrames_; return true; }
+            if (ready != WAIT_OBJECT_0) { reset(); return false; }
+        }
         GpuTimingSlot* timing = beginGpuTiming();
         const bool drawn = drawFrame(pixels, width, foreground, fw, fh, foregroundX);
         finishGpuTiming(timing);
@@ -178,19 +231,56 @@ public:
         // A full presentation queue is normal, not a lost device. Keep drawing the
         // newest frame and submit only when there is room; never wait for a refresh.
         BMS_PERF_SCOPE(gpuQueueMs);
-        const DWORD ready = WaitForSingleObject(presentationReady_, 0);
-        if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; return true; }
+        const DWORD ready = hybridFrame_ ? WAIT_OBJECT_0 : WaitForSingleObject(presentationReady_, 0);
+        if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; ++deferredFrames_; return true; }
         if (ready != WAIT_OBJECT_0) { reset(); return false; }
         Ptr<ID3D11Texture2D> buffer;
         if (FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)))) { reset(); return false; }
         context_->CopyResource(buffer.Get(), frame_.Get());
         const HRESULT shown = swap_->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
+        if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { presentationDeferred_ = true; ++deferredFrames_; }
+        else if (SUCCEEDED(shown)) {
+            ++submittedFrames_;
+            const auto now = std::chrono::steady_clock::now();
+            if (presentationWindow_ == std::chrono::steady_clock::time_point{}) presentationWindow_ = now;
+            ++presentationWindowFrames_;
+            const double elapsed = std::chrono::duration<double>(now - presentationWindow_).count();
+            if (elapsed >= 1) { presentationFps_ = static_cast<unsigned>(presentationWindowFrames_ / elapsed + 0.5); presentationWindowFrames_ = 0; presentationWindow_ = now; }
+            if (hybridFrame_) {
+                nextHybridPresent_ += hybridInterval_;
+                if (nextHybridPresent_ <= now) nextHybridPresent_ = now + hybridInterval_;
+            }
+        }
         if (shown != DXGI_ERROR_WAS_STILL_DRAWING && FAILED(shown)) { reset(); return false; }
         return true;
     }
     int gpuUtilizationPercent() const { return gpuTimingReady_ ? gpuUsagePercent_ : -1; }
     bool presentationDeferred() const { return presentationDeferred_; }
 private:
+    bool uploadHybrid(const uint32_t* pixels, int width) {
+        BMS_PERF_SCOPE(uploadMs);
+        if (!hybridPixels_) return false;
+        if (!hybridBackdrop_) {
+            if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(width_, height_), hybridPixels_, width_ * 4,
+                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &hybridBackdrop_))) return false;
+            uploadedHybridGeneration_ = hybridGeneration_; uploadedBytes_ += uint64_t(width_) * height_ * 4;
+        } else if (uploadedHybridGeneration_ != hybridGeneration_) {
+            if (FAILED(hybridBackdrop_->CopyFromMemory(nullptr, hybridPixels_, width_ * 4))) return false;
+            uploadedHybridGeneration_ = hybridGeneration_; uploadedBytes_ += uint64_t(width_) * height_ * 4;
+        }
+        for (auto& region : hybridRegions_) {
+            const auto& r = region.rect;
+            const int rw = r.right - r.left, rh = r.bottom - r.top;
+            const auto* source = pixels + static_cast<size_t>(r.top) * width + r.left;
+            HRESULT result;
+            if (!region.bitmap) result = drawingTarget_->CreateBitmap(D2D1::SizeU(rw, rh), source, width * 4,
+                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &region.bitmap);
+            else result = region.bitmap->CopyFromMemory(nullptr, source, width * 4);
+            if (FAILED(result)) return false;
+            uploadedBytes_ += uint64_t(rw) * rh * 4;
+        }
+        return true;
+    }
     GpuTimingSlot* beginGpuTiming() {
         if (!device_ || !context_) return nullptr;
         GpuTimingSlot& slot = gpuTiming_[nextGpuTiming_++ % gpuTiming_.size()];
@@ -218,7 +308,9 @@ private:
             if (FAILED(ready) || disjoint.Disjoint || disjoint.Frequency == 0 ||
                 FAILED(context_->GetData(slot.start.Get(), &start, sizeof(start), D3D11_ASYNC_GETDATA_DONOTFLUSH)) ||
                 FAILED(context_->GetData(slot.end.Get(), &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH)) || end < start) continue;
-            pendingGpuMilliseconds_ += static_cast<double>(end - start) * 1000.0 / static_cast<double>(disjoint.Frequency);
+            const double elapsed = static_cast<double>(end - start) * 1000.0 / static_cast<double>(disjoint.Frequency);
+            pendingGpuMilliseconds_ += elapsed; totalGpuMilliseconds_ += elapsed;
+            ++gpuSamples_;
             gpuTimingReady_ = true;
         }
         if (!gpuTimingReady_) return;
@@ -232,9 +324,22 @@ private:
         }
     }
     bool drawFrame(const void* pixels, int width, const uint32_t* foreground, int fw, int fh, int foregroundX) {
-        { BMS_PERF_SCOPE(uploadMs); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); }
+        if (hybridFrame_) { if (!uploadHybrid(static_cast<const uint32_t*>(pixels), width)) return false; }
+        else { BMS_PERF_SCOPE(uploadMs); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
         BMS_PERF_SCOPE(gpuDrawMs);
         drawingTarget_->BeginDraw();
+        if (hybridFrame_) {
+            drawingTarget_->DrawBitmap(hybridBackdrop_.Get());
+            brush_->SetColor(D2D1::ColorF(0, 0, 0)); brush_->SetOpacity(hybridDarkness_);
+            drawingTarget_->FillRectangle(D2D1::RectF(0, 0, static_cast<float>(width_), static_cast<float>(height_)), brush_.Get());
+            brush_->SetOpacity(hybridLaneOpacity_);
+            drawingTarget_->FillRectangle(D2D1::RectF(static_cast<float>(hybridLane_.left), static_cast<float>(hybridLane_.top),
+                static_cast<float>(hybridLane_.right), static_cast<float>(hybridLane_.bottom)), brush_.Get());
+            brush_->SetOpacity(1);
+            for (const auto& region : hybridRegions_) drawingTarget_->DrawBitmap(region.bitmap.Get(),
+                D2D1::RectF(static_cast<float>(region.rect.left), static_cast<float>(region.rect.top),
+                    static_cast<float>(region.rect.right), static_cast<float>(region.rect.bottom)), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+        }
         for (const auto& rect : rectangles_) {
             if (rect.sprite) {
                 drawingTarget_->DrawBitmap(rect.sprite.Get(), rect.bounds, rect.opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);

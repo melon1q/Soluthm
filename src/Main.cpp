@@ -25,6 +25,7 @@
 #include "KeyDeck.h"
 #include "TurntableImage.h"
 #include "CompositionPresenter.h"
+#include "HybridFrame.h"
 #include "SystemResources.h"
 #include <thread>
 #include <tuple>
@@ -1579,7 +1580,7 @@ void updatePlaybackFrame() {
     const auto& notes = gCharts[static_cast<size_t>(index)].notes;
     const auto& chart = gCharts[static_cast<size_t>(index)];
     const double bgaTime = bms::bgaTimelineSeconds(chart, gPlayhead);
-    { BMS_PERF_SCOPE(videoMs); if (bgaTime >= 0) gVideoBga.update(bgaTime); }
+    { BMS_PERF_SCOPE(videoMs); if (bgaTime >= 0 && (!hybridRendererEnabled || gBgaBrightness > 0)) gVideoBga.update(bgaTime); }
     updateBgaState(chart, bgaTime);
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
         const HoldResult result = gHolds[lane].update(gPlayhead, gPressed[lane], judgementWindows(gJudgementProfile).goodMs / 1000.0);
@@ -1850,8 +1851,12 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const LaneLayout layout{fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth};
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
+    const bool hybrid = hybridRendererEnabled && gGpuFrame && dc == gBackBufferDc && gBackBufferPixels;
+    static bool previousHybrid = false;
+    static uint64_t backgroundGeneration = 0;
+    if (previousHybrid != hybrid) { gBgaBackplateDirty = true; previousHybrid = hybrid; }
     const double bgaTime = bms::bgaTimelineSeconds(chart, gPlayhead);
-    if (bgaTime >= 0) gVideoBga.request(bgaTime, width, height);
+    if (bgaTime >= 0 && (!hybridRendererEnabled || gBgaBrightness > 0)) gVideoBga.request(bgaTime, width, height);
     const auto videoFrame = bgaTime >= 0 ? gVideoBga.frame() : nullptr;
     if (!ensureBgaBackplate(dc, width, height)) {
         fillRect(dc, client, RGB(10, 14, 21));
@@ -1889,11 +1894,11 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             }
             for (int layer : {0, 2, 3, 1}) drewImage |= gBgaRaster.draw(chart, visibleImages[static_cast<size_t>(layer)], pixels);
         }
-        if (gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
+        if (!hybrid && gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
             BMS_PERF_SCOPE(shadeMs);
             if (gBgaDarkness > 0) BgaRaster::tint(pixels, width, height, cacheRect, 0xff000000u, static_cast<unsigned>(gBgaDarkness * 255 / 100));
         }
-        {
+        if (!hybrid) {
             BMS_PERF_SCOPE(tintMs);
             const RECT laneField{ fieldX, 0, fieldX + layout.totalWidth(), height };
             BgaRaster::tint(pixels, width, height, laneField, 0xff000000u, static_cast<unsigned>((100 - gLaneTransparency) * 255 / 100));
@@ -1910,6 +1915,34 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gBgaBackplateJudgeY = judgeY;
         gBgaBackplateMissState = missActive;
         gBgaBackplateDirty = false;
+        ++backgroundGeneration;
+    }
+    if (hybrid) {
+        const auto regions = hybridCpuRegions(width, height, fieldX, layout.totalWidth());
+        const RECT lane{fieldX, 0, fieldX + layout.totalWidth(), height};
+        const int darkness = gBgaBrightness > 0 ? gBgaDarkness : 0;
+        gCompositionPresenter.hybridBackground(static_cast<const uint32_t*>(gBgaBackplatePixels), backgroundGeneration,
+            darkness, lane, 100 - gLaneTransparency, regions);
+        BMS_PERF_SCOPE(bgaCopyMs);
+        GdiFlush();
+        auto* destination = static_cast<uint32_t*>(gBackBufferPixels);
+        const auto* source = static_cast<const uint32_t*>(gBgaBackplatePixels);
+        for (const auto& region : regions) {
+            RECT overlap{};
+            const bool intersects = IntersectRect(&overlap, &region, &lane) != FALSE;
+            if (gLaneTransparency == 0 && intersects && EqualRect(&overlap, &region)) {
+                for (int y = region.top; y < region.bottom; ++y)
+                    std::fill_n(destination + static_cast<size_t>(y) * width + region.left, region.right - region.left, 0xff000000u);
+                continue;
+            }
+            for (int y = region.top; y < region.bottom; ++y)
+                std::copy_n(source + static_cast<size_t>(y) * width + region.left, region.right - region.left,
+                    destination + static_cast<size_t>(y) * width + region.left);
+            BgaRaster::tint(destination, width, height, region, 0xff000000u, static_cast<unsigned>(darkness * 255 / 100));
+            if (intersects)
+                BgaRaster::tint(destination, width, height, overlap, 0xff000000u, static_cast<unsigned>((100 - gLaneTransparency) * 255 / 100));
+        }
+        return;
     }
     { BMS_PERF_SCOPE(bgaCopyMs); BitBlt(dc, client.left, client.top, width, height, gBgaBackplateDc, 0, 0, SRCCOPY); }
 }
@@ -2357,7 +2390,7 @@ void drawGameScreen(HDC dc) {
         [](const bms::Note& note, double time) { return note.timeSeconds < time; });
     const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), judgeY + 38 };
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
-    gGpuNotePass = gGpuFrame && directRaster;
+    gGpuNotePass = gGpuFrame && directRaster && !hybridRendererEnabled;
     int noteClip = 0;
     if (directRaster) { BMS_PERF_SCOPE(syncMs); GdiFlush(); }
     else {
@@ -2416,13 +2449,15 @@ void drawGameScreen(HDC dc) {
     gScratchDisc.update(gPlayhead, gPressed[0]);
     if (directRaster) {
         BMS_PERF_SCOPE(deckMs);
-        KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
+        if (hybridRendererEnabled && gGpuFrame)
+            KeyDeck::drawCached(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
+        else KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPressed, gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
     }
     {
     BMS_PERF_SCOPE(feedbackMs);
     if (gGpuFrame) {
         const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + 4, 0, gWindowHeight);
-        gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
+        if (!hybridRendererEnabled) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
             std::max(0, std::min(gWindowWidth, fieldX + gearWidth) - left), std::min(108, gWindowHeight - deckTop), gBackBufferWidth, left, deckTop);
         gFeedback.drawSprites(fieldX, laneWidth, judgeY, gPlayhead, scratchWidth,
             [](const uint32_t* pixels, int width, int height, int left, int top, int dw, int dh, uint64_t id, float opacity) {
@@ -2500,7 +2535,9 @@ void drawGameScreen(HDC dc) {
     const int infoLine = 16;
     const int infoTop = std::max(judgeY + 116, gWindowHeight - 64);
     const COLORREF infoColor = RGB(255, 255, 255);
-    drawText(dc, L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == 0 ? std::wstring(L"UNLIMITED") : std::to_wstring(gTargetFps)), 26, infoTop, infoColor, gSmallFont);
+    const auto fpsText = hybridRendererEnabled && gGpuFrame ? L"FPS  " + std::to_wstring(gMeasuredFps) + L" / OUTPUT  " + std::to_wstring(gCompositionPresenter.presentationFps()) :
+        L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == 0 ? std::wstring(L"UNLIMITED") : std::to_wstring(gTargetFps));
+    drawText(dc, fpsText, 26, infoTop, infoColor, gSmallFont);
     drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
     drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", 26, infoTop + infoLine * 2, infoColor, gSmallFont);
     }
@@ -3053,7 +3090,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             else { gResolutionConfigured = false; gResolutionWidth = gResolutionHeight = 0; }
         }
         SendMessageW(gResolutionChoice, CB_SETCURSEL, selectedResolution, 0);
-        gCompositionChoice = settingsControl(window, L"BUTTON", L"GPU 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 220, 330, 32);
+        gCompositionChoice = settingsControl(window, L"BUTTON", hybridRendererEnabled ? L"CPU + GPU 하이브리드 사용" : L"GPU 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 220, 330, 32);
         SendMessageW(gCompositionChoice, BM_SETCHECK, gCompositionEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
         settingsControl(window, L"STATIC", L"GPU 사용 상한", 0, 0, 400, 270, 250, 24);
         gGpuLimitSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_GPU_LIMIT, 400, 298, 270, 38);
