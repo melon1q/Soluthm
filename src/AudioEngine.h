@@ -57,6 +57,9 @@ public:
 
 private:
     friend struct AudioEngineTestAccess;
+#ifdef BMS_PERF_DIAGNOSTICS
+    std::atomic<uint64_t> emptyPaddingEvents_{}, renderFailures_{};
+#endif
     const std::atomic_bool* prepareCancelled_{};
     struct AudioData { std::vector<int16_t> pcm; };
     struct BgmFrame { uint64_t frame{}; std::wstring id; };

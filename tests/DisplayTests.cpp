@@ -94,6 +94,16 @@ int wmain(int argc, wchar_t** argv) {
         RECT gameClient{}; GetClientRect(gWindow, &gameClient);
         gWindowWidth = gameClient.right; gWindowHeight = gameClient.bottom;
         ensureBackBuffer(dc, gWindowWidth, gWindowHeight);
+        for (const auto flags : {std::pair{true, true}, std::pair{false, true}, std::pair{true, false}}) {
+            gNoteSubpixel = flags.first; gNoteAntialias = flags.second;
+            auto* buffer = static_cast<uint32_t*>(gBackBufferPixels);
+            std::fill_n(buffer, static_cast<size_t>(gWindowWidth) * gWindowHeight, 0u);
+            fillGameRectSubpixel(gBackBufferDc, 20, 10.5, 40, 15.5, RGB(255, 255, 255), {0, 0, gWindowWidth, gWindowHeight});
+            const unsigned edge = buffer[10 * gWindowWidth + 30] & 255;
+            require(flags.first && flags.second ? edge >= 127 && edge <= 128 : edge == 0,
+                "CPU note subpixel/antialias setting did not affect fractional edge pixels");
+        }
+        gNoteSubpixel = gNoteAntialias = true;
         bms::Chart noteChart; noteChart.initialBpm = 120;
         noteChart.notes.push_back({3, judgementLineY(gWindowHeight) / 270.0, 0.0, L""});
         noteChart.notes.push_back({5, 0.5, 0.5, L""});
@@ -285,6 +295,16 @@ int wmain(int argc, wchar_t** argv) {
         gNoteHeight = 22; saveDisplaySettings();
         gNoteHeight = 12; loadDisplaySettings();
         require(gNoteHeight == 22, "note height setting was not persisted and restored");
+        const bool compositionBefore = gCompositionEnabled;
+        WritePrivateProfileStringW(L"Display", L"GpuRendering", nullptr, gSettingsFile.c_str());
+        WritePrivateProfileStringW(L"Display", L"DirectComposition", L"0", gSettingsFile.c_str());
+        loadDisplaySettings();
+        require(!gCompositionEnabled, "legacy DirectComposition setting was ignored");
+        WritePrivateProfileStringW(L"Display", L"DirectComposition", L"1", gSettingsFile.c_str());
+        WritePrivateProfileStringW(L"Display", L"GpuRendering", L"0", gSettingsFile.c_str());
+        loadDisplaySettings();
+        require(!gCompositionEnabled, "legacy setting overrode the newer GPU preference");
+        gCompositionEnabled = compositionBefore;
         std::filesystem::remove(gSettingsFile);
         gSettingsFile.clear();
         const auto alphaPath = std::filesystem::path(argv[1]) / L"display-miss-alpha.png";

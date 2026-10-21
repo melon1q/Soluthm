@@ -280,7 +280,16 @@ int wmain(int argc, wchar_t** argv) {
             "automatic resolution was not saved");
         wchar_t gpuLabel[64]{};
         GetWindowTextW(gpuOption, gpuLabel, static_cast<int>(std::size(gpuLabel)));
-        require(std::wstring(gpuLabel) == L"GPU 사용" || std::wstring(gpuLabel) == L"CPU + GPU 하이브리드 사용", "graphics GPU option label");
+        require(std::wstring(gpuLabel).find(L"DirectComposition") != std::wstring::npos, "DirectComposition option label missing");
+        require(SendMessageW(settingsItem(settings, 1270), BM_GETCHECK, 0, 0) == BST_CHECKED &&
+            SendMessageW(settingsItem(settings, 1271), BM_GETCHECK, 0, 0) == BST_CHECKED, "note rendering defaults changed");
+        require(!IsWindowEnabled(settingsItem(settings, 1272)) && SendMessageW(settingsItem(settings, 1272), CB_GETCURSEL, 0, 0) == 0 &&
+            SendMessageW(settingsItem(settings, 1272), CB_GETCOUNT, 0, 0) == 3, "SDK-free latency choices should remain unavailable and off");
+        SendMessageW(settingsItem(settings, 1270), BM_CLICK, 0, 0);
+        SendMessageW(settingsItem(settings, 1271), BM_CLICK, 0, 0);
+        require(GetPrivateProfileIntW(L"Display", L"NoteSubpixel", 1, config.c_str()) == 0 &&
+            GetPrivateProfileIntW(L"Display", L"NoteAntialias", 1, config.c_str()) == 0, "note rendering choices were not saved");
+        screenshot(settings, validation / L"graphics-stage2.bmp");
         SendMessageW(gpuOption, BM_SETCHECK, BST_UNCHECKED, 0);
         SendMessageW(gpuOption, BM_CLICK, 0, 0);
         require(GetPrivateProfileIntW(L"Display", L"DirectComposition", 0, config.c_str()) == 1, "composition option not saved");
@@ -429,6 +438,8 @@ int wmain(int argc, wchar_t** argv) {
         require(SendMessageW(settingsItem(settings, 1029), CB_GETCURSEL, 0, 0) == 2, "gauge mode did not survive restart");
         require(SendMessageW(settingsItem(settings, 1024), CB_GETCURSEL, 0, 0) == 1, "gear did not survive restart");
         require(SendMessageW(settingsItem(settings, 1025), BM_GETCHECK, 0, 0) == BST_CHECKED, "composition did not survive restart");
+        require(SendMessageW(settingsItem(settings, 1270), BM_GETCHECK, 0, 0) == BST_UNCHECKED &&
+            SendMessageW(settingsItem(settings, 1271), BM_GETCHECK, 0, 0) == BST_UNCHECKED, "note rendering choices did not survive restart");
         SendMessageW(settingsItem(settings, 1062), BM_CLICK, 0, 0);
         require(SendMessageW(settingsItem(settings, 1034), CB_GETCURSEL, 0, 0) == 5, "sound buffer did not survive restart");
         require(SendMessageW(settingsItem(settings, 1030), TBM_GETPOS, 0, 0) == 25 && SendMessageW(settingsItem(settings, 1033), TBM_GETPOS, 0, 0) == 70, "sound volumes did not survive restart");

@@ -3,6 +3,8 @@
 #include <iostream>
 
 struct AudioEngineTestAccess {
+    static uint64_t emptyPadding(AudioEngine& audio) { return audio.emptyPaddingEvents_.load(); }
+    static uint64_t failures(AudioEngine& audio) { return audio.renderFailures_.load(); }
     static uint64_t cpuTicks(AudioEngine& audio) {
         FILETIME created{}, exited{}, kernel{}, user{};
         if (!audio.worker_.joinable() || !GetThreadTimes(audio.worker_.native_handle(), &created, &exited, &kernel, &user)) return 0;
@@ -14,6 +16,7 @@ struct AudioEngineTestAccess {
 namespace {
 std::filesystem::path profileChart, profileCsv;
 double profileStart = 30, profileDuration = 10;
+int profileFps{};
 bool profileGpu{}, profileStarted{}, profileLoading{};
 size_t profileNextNote{};
 std::chrono::steady_clock::time_point profileBegan = std::chrono::steady_clock::now();
@@ -22,6 +25,7 @@ uint64_t audioCpuStart{};
 uint64_t gpuUploadStart{}, gpuSubmitStart{};
 uint64_t gpuSamplesStart{};
 double gpuBusyStart{};
+uint64_t audioEmptyStart{}, audioFailuresStart{};
 void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
     if (!gWindow) return;
     if (std::chrono::steady_clock::now() - profileBegan > std::chrono::seconds(90)) {
@@ -32,7 +36,7 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         gCharts = {bms::BmsParser().parse(profileChart).chart};
         if (!gCharts[0].playable) { std::wcerr << gCharts[0].blockReason; KillTimer(nullptr, timer); DestroyWindow(gWindow); return; }
         buildSongGroups(); rebuildSongRows(0);
-        gCompositionEnabled = profileGpu; gTargetFps = 0;
+        gCompositionEnabled = profileGpu; gTargetFps = profileFps;
         gGrooveGaugeMode = GrooveGaugeMode::Normal;
         beginSelectedChart(); profileLoading = true; return;
     }
@@ -50,11 +54,13 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         std::fill_n(gHit.begin(), profileNextNote, uint8_t{1});
         BMS_PERF_SESSION(profileCsv); profileStarted = true;
         audioCpuStart = AudioEngineTestAccess::cpuTicks(gAudio);
+        audioEmptyStart = AudioEngineTestAccess::emptyPadding(gAudio);
+        audioFailuresStart = AudioEngineTestAccess::failures(gAudio);
         gpuUploadStart = gCompositionPresenter.uploadedBytes(); gpuSubmitStart = gCompositionPresenter.submittedFrames();
         gpuBusyStart = gCompositionPresenter.gpuMilliseconds();
         gpuSamplesStart = gCompositionPresenter.gpuSamples();
         std::wcout << L"Chart=" << gCharts[0].title << L" notes=" << notes.size() << L" mode=" << (profileGpu ? L"GPU" : L"CPU")
-            << L" size=" << gWindowWidth << L"x" << gWindowHeight << L" buffer=" << gSoundBufferFrames << L'\n';
+            << L" size=" << gWindowWidth << L"x" << gWindowHeight << L" buffer=" << gSoundBufferFrames << L" fps_setting=" << profileFps << L'\n';
     }
     const double position = gAudio.positionSeconds();
     const auto& notes = gCharts[0].notes;
@@ -67,6 +73,8 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
     if (position >= profileStart + profileDuration) {
         std::cout << "GPU fallback=" << gGpuUnavailable << " measured_fps=" << gMeasuredFps << '\n';
         std::cout << "audio_thread_cpu_ms=" << (AudioEngineTestAccess::cpuTicks(gAudio) - audioCpuStart) / 10000.0 << '\n';
+        std::cout << "audio_empty_padding_events=" << AudioEngineTestAccess::emptyPadding(gAudio) - audioEmptyStart
+            << " audio_render_failures=" << AudioEngineTestAccess::failures(gAudio) - audioFailuresStart << '\n';
         std::cout << "gpu_upload_MiB=" << (gCompositionPresenter.uploadedBytes() - gpuUploadStart) / (1024.0 * 1024)
             << " submitted_frames=" << gCompositionPresenter.submittedFrames() - gpuSubmitStart
             << " gpu_busy_ms=" << gCompositionPresenter.gpuMilliseconds() - gpuBusyStart
@@ -79,11 +87,13 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc < 4) { std::wcerr << L"Usage: BmsGameplayProfile chart.bms trace.csv cpu|gpu [start_seconds] [duration_seconds]\n"; return 2; }
+    if (argc < 4) { std::wcerr << L"Usage: BmsGameplayProfile chart.bms trace.csv cpu|gpu [start_seconds] [duration_seconds] [fps: 0=unlimited,-1=vsync]\n"; return 2; }
     profileChart = std::filesystem::absolute(argv[1]); profileCsv = std::filesystem::absolute(argv[2]);
     profileGpu = std::wstring(argv[3]) == L"gpu";
     if (argc > 4) profileStart = std::stod(argv[4]);
     if (argc > 5) profileDuration = std::stod(argv[5]);
+    if (argc > 6) profileFps = std::stoi(argv[6]);
+    if (std::find(frameRateValues.begin(), frameRateValues.end(), profileFps) == frameRateValues.end()) return 2;
     const auto timer = SetTimer(nullptr, 0, 10, profileTick);
     wWinMain(GetModuleHandleW(nullptr), nullptr, nullptr, SW_SHOWNORMAL);
     KillTimer(nullptr, timer);

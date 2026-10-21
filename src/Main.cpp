@@ -103,6 +103,9 @@ constexpr int ID_PREVIEW_VOLUME = 1040;
 constexpr int ID_CPU_LIMIT = 1041;
 constexpr int ID_MEMORY_LIMIT = 1042;
 constexpr int ID_GPU_LIMIT = 1043;
+constexpr int ID_NOTE_SUBPIXEL = 1270;
+constexpr int ID_NOTE_ANTIALIAS = 1271;
+constexpr int ID_LOW_LATENCY = 1272;
 constexpr int ID_RESOURCE_USAGE = 1044;
 constexpr int ID_COMBO_TEXT_Y = 1045;
 constexpr int ID_JUDGEMENT_TEXT_Y = 1046;
@@ -182,6 +185,8 @@ int gResolutionWidth{}, gResolutionHeight{};
 bool gResolutionConfigured{};
 std::vector<DisplayResolution> gResolutionOptions;
 HWND gGearChoice{}, gCompositionChoice{};
+HWND gSubpixelChoice{}, gAntialiasChoice{}, gLowLatencyChoice{};
+bool gNoteSubpixel = true, gNoteAntialias = true;
 std::array<HWND, 5> gCategoryButtons{};
 std::array<HWND, 4> gVolumeSliders{}, gVolumeValues{};
 std::unordered_map<HWND, int> gSettingsControlCategory;
@@ -456,7 +461,10 @@ void loadDisplaySettings() {
     GetPrivateProfileStringW(L"Browse", L"CustomBackground", L"", backgroundName.data(), static_cast<DWORD>(backgroundName.size()), gSettingsFile.c_str());
     gCustomBackgroundName = std::filesystem::path(backgroundName.data()).filename().wstring();
     gGearPosition = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"GearPosition", 1, gSettingsFile.c_str())), 0, 2);
-    gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"GpuRendering", 1, gSettingsFile.c_str()) != 0;
+    const UINT legacyComposition = GetPrivateProfileIntW(L"Display", L"DirectComposition", 1, gSettingsFile.c_str());
+    gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"GpuRendering", legacyComposition, gSettingsFile.c_str()) != 0;
+    gNoteSubpixel = GetPrivateProfileIntW(L"Display", L"NoteSubpixel", 1, gSettingsFile.c_str()) != 0;
+    gNoteAntialias = GetPrivateProfileIntW(L"Display", L"NoteAntialias", 1, gSettingsFile.c_str()) != 0;
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
     for (size_t i = 0; i < volumeKeys.size(); ++i)
         gVolumes[i] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", volumeKeys[i], 100, gSettingsFile.c_str())), 0, 100);
@@ -527,6 +535,8 @@ void saveDisplaySettings() {
     const std::wstring judgementTextYOffset = std::to_wstring(gJudgementTextYOffset);
     const std::wstring noteHeight = std::to_wstring(gNoteHeight);
     WritePrivateProfileStringW(L"Display", L"FPS", fps.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"NoteSubpixel", gNoteSubpixel ? L"1" : L"0", gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"NoteAntialias", gNoteAntialias ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"JudgeLineOffset", judgeOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"SpeedSteps", speed.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"JudgementProfile", judgementProfile.c_str(), gSettingsFile.c_str());
@@ -1788,6 +1798,9 @@ void fillGameRect(HDC dc, RECT rect, COLORREF color, const RECT& clip) {
 }
 
 void fillGameRectSubpixel(HDC dc, int left, double top, int right, double bottom, COLORREF color, const RECT& clip) {
+    if (!gNoteSubpixel || !gNoteAntialias) {
+        top = std::round(top); bottom = std::round(bottom);
+    }
     if (gGpuNotePass) {
         gCompositionPresenter.rectangle(static_cast<float>(std::max(left, static_cast<int>(clip.left))), static_cast<float>(std::max(top, static_cast<double>(clip.top))),
             static_cast<float>(std::min(right, static_cast<int>(clip.right))), static_cast<float>(std::min(bottom, static_cast<double>(clip.bottom))), color);
@@ -3093,7 +3106,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             else { gResolutionConfigured = false; gResolutionWidth = gResolutionHeight = 0; }
         }
         SendMessageW(gResolutionChoice, CB_SETCURSEL, selectedResolution, 0);
-        gCompositionChoice = settingsControl(window, L"BUTTON", hybridRendererEnabled ? L"CPU + GPU 하이브리드 사용" : L"GPU 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 220, 330, 32);
+        gCompositionChoice = settingsControl(window, L"BUTTON", hybridRendererEnabled ? L"DirectComposition (CPU + GPU)" : L"DirectComposition (GPU)", WS_TABSTOP | BS_AUTOCHECKBOX, ID_COMPOSITION, 400, 220, 330, 32);
         SendMessageW(gCompositionChoice, BM_SETCHECK, gCompositionEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
         settingsControl(window, L"STATIC", L"GPU 사용 상한", 0, 0, 400, 270, 250, 24);
         gGpuLimitSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_GPU_LIMIT, 400, 298, 270, 38);
@@ -3102,6 +3115,16 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         SendMessageW(gGpuLimitSlider, TBM_SETPOS, TRUE, gGpuLimitPercent);
         gGpuLimitValue = settingsControl(window, L"STATIC", (std::to_wstring(gGpuLimitPercent) + L"%").c_str(), 0, 0, 680, 306, 48, 24);
         EnableWindow(gGpuLimitSlider, gCompositionEnabled);
+        gSubpixelChoice = settingsControl(window, L"BUTTON", L"노트 서브픽셀 렌더링", WS_TABSTOP | BS_AUTOCHECKBOX, ID_NOTE_SUBPIXEL, 24, 360, 330, 32);
+        SendMessageW(gSubpixelChoice, BM_SETCHECK, gNoteSubpixel ? BST_CHECKED : BST_UNCHECKED, 0);
+        gAntialiasChoice = settingsControl(window, L"BUTTON", L"노트 안티앨리어싱", WS_TABSTOP | BS_AUTOCHECKBOX, ID_NOTE_ANTIALIAS, 400, 360, 330, 32);
+        SendMessageW(gAntialiasChoice, BM_SETCHECK, gNoteAntialias ? BST_CHECKED : BST_UNCHECKED, 0);
+        settingsControl(window, L"STATIC", L"저지연 기능", 0, 0, 24, 414, 300, 24);
+        gLowLatencyChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_LOW_LATENCY, 24, 442, 330, 160);
+        for (const wchar_t* name : {L"끔", L"NVIDIA Reflex", L"AMD Anti-Lag 2"}) SendMessageW(gLowLatencyChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+        SendMessageW(gLowLatencyChoice, CB_SETCURSEL, 0, 0);
+        EnableWindow(gLowLatencyChoice, FALSE);
+        settingsControl(window, L"STATIC", L"Reflex / Anti-Lag 2: SDK 미연결", 0, 0, 400, 446, 330, 48);
         gCreatingSettingsCategory = 0;
         heading(L"게임플레이", 24, 96, 710);
         settingsControl(window, L"STATIC", L"BGA 밝기", 0, 0, 24, 194, 250, 24);
@@ -3456,6 +3479,13 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             gSongPreviewEnabled = SendMessageW(gSongPreviewChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
             updateBrowseMedia(); saveDisplaySettings(); return 0;
         }
+        if (id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS) {
+            if (id == ID_NOTE_SUBPIXEL) gNoteSubpixel = SendMessageW(gSubpixelChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            else gNoteAntialias = SendMessageW(gAntialiasChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            saveDisplaySettings();
+            InvalidateRect(gWindow, nullptr, FALSE);
+            return 0;
+        }
         if (id == ID_COMPOSITION) {
             gCompositionEnabled = SendMessageW(gCompositionChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
             if (gGpuLimitSlider) EnableWindow(gGpuLimitSlider, gCompositionEnabled);
@@ -3593,6 +3623,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gBgaDarknessChoice = nullptr;
         gLaneCoverSlider = gLaneCoverValue = nullptr;
         gScreenModeChoice = gResolutionChoice = gGearChoice = gCompositionChoice = nullptr; gResolutionOptions.clear(); gSettingsScroll = 0;
+        gSubpixelChoice = gAntialiasChoice = gLowLatencyChoice = nullptr;
         gColorChoices.fill(nullptr);
         gSeparatorButtons.fill(nullptr);
         EnableWindow(gWindow, TRUE);
@@ -4094,6 +4125,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gBackBufferDc && gBackBufferBitmap) {
             gGpuFrame = gPlaying && gCompositionEnabled && !gGpuUnavailable;
             gCompositionPresenter.setVsync(gTargetFps == vsyncFps);
+            gCompositionPresenter.setAntialias(gNoteAntialias);
             if (gGpuFrame && !gCompositionPresenter.prepare(window, width, height)) { gGpuFrame = false; gGpuUnavailable = true; }
             if (gGpuFrame && !shouldRenderGpuFrame()) {
                 gGpuFrame = false;

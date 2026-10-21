@@ -1,5 +1,6 @@
 #pragma once
 #include "PerformanceTrace.h"
+#include "LowLatency.h"
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dcomp.h>
@@ -47,6 +48,8 @@ class CompositionPresenter {
     HANDLE presentationReady_{};
     bool hybridReadyPermit_{};
     bool vsync_{};
+    bool antialias_ = true;
+    latency::Controller lowLatency_;
     int overlayWidth_{}, overlayHeight_{};
     int width_{}, height_{};
     Ptr<ID2D1Bitmap> hybridBackdrop_;
@@ -65,7 +68,10 @@ class CompositionPresenter {
     unsigned presentationFps_{};
 public:
     void setVsync(bool enabled) { vsync_ = enabled; }
+    void setAntialias(bool enabled) { antialias_ = enabled; }
+    const latency::Controller& lowLatency() const { return lowLatency_; }
     void reset() {
+        lowLatency_.detach();
         hybridBackdrop_.Reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
         hybridRegions_.clear(); uploadedHybridGeneration_ = 0;
         hybridReadyPermit_ = false;
@@ -105,6 +111,9 @@ public:
                 FAILED(composition_->CreateVisual(&visual_)) || FAILED(visual_->SetContent(swap_.Get())) ||
                 FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())) { reset(); return false; }
             width_ = width; height_ = height;
+            DXGI_ADAPTER_DESC adapterInfo{};
+            adapter->GetDesc(&adapterInfo);
+            lowLatency_.attach({device_.Get(), adapterInfo.VendorId});
             Ptr<IDXGISwapChain2> latencySwap;
             if (FAILED(swap_.As(&latencySwap)) || FAILED(latencySwap->SetMaximumFrameLatency(1)) ||
                 !(presentationReady_ = latencySwap->GetFrameLatencyWaitableObject())) { reset(); return false; }
@@ -328,6 +337,7 @@ private:
         else { BMS_PERF_SCOPE(uploadMs); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
         BMS_PERF_SCOPE(gpuDrawMs);
         drawingTarget_->BeginDraw();
+        drawingTarget_->SetAntialiasMode(antialias_ ? D2D1_ANTIALIAS_MODE_PER_PRIMITIVE : D2D1_ANTIALIAS_MODE_ALIASED);
         if (hybridFrame_) {
             drawingTarget_->DrawBitmap(hybridBackdrop_.Get());
             brush_->SetColor(D2D1::ColorF(0, 0, 0)); brush_->SetOpacity(hybridDarkness_);

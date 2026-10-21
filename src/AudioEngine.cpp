@@ -414,6 +414,9 @@ bool AudioEngine::renderAvailable() {
     BMS_TRACE_ZONE("WASAPI render buffer");
     UINT32 padding{};
     if (FAILED(audioClient_->GetCurrentPadding(&padding)) || padding > deviceBufferFrames_) return false;
+#ifdef BMS_PERF_DIAGNOSTICS
+    if (padding == 0 && running_.load() && !paused_.load()) ++emptyPaddingEvents_;
+#endif
     const UINT32 available = deviceBufferFrames_ - padding;
     if (!available) return true;
     if (playbackEpoch_ != std::chrono::steady_clock::time_point{}) {
@@ -500,7 +503,12 @@ void AudioEngine::workerLoop() {
         if (result != WAIT_OBJECT_0 + 1 && result != WAIT_TIMEOUT) continue;
         std::lock_guard lock(deviceMutex_);
         if (paused_) continue;
-        if (!renderAvailable()) { running_ = false; break; }
+        if (!renderAvailable()) {
+#ifdef BMS_PERF_DIAGNOSTICS
+            ++renderFailures_;
+#endif
+            running_ = false; break;
+        }
     }
     if (task) AvRevertMmThreadCharacteristics(task);
     if (SUCCEEDED(com)) CoUninitialize();

@@ -15,6 +15,9 @@ add_compile_options(/utf-8 /W4 /permissive- /EHsc /DUNICODE /D_UNICODE /DWIN32_L
 add_executable(BmsGpuTests tests/GpuTests.cpp)
 target_include_directories(BmsGpuTests PRIVATE src)
 add_test(NAME BmsGpuTests COMMAND BmsGpuTests)
+add_executable(BmsLowLatencyTests tests/LowLatencyTests.cpp)
+target_include_directories(BmsLowLatencyTests PRIVATE src)
+add_test(NAME BmsLowLatencyTests COMMAND BmsLowLatencyTests)
 
 add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp)
 target_include_directories(bms_core PUBLIC src)

@@ -73,6 +73,14 @@ int main() {
                 ((blend >> 8) & 255) >= 127 && ((blend >> 8) & 255) <= 129, "HUD alpha composition changed");
             const unsigned edge = (pixels[10 * size + 31] >> 16) & 255;
             require(edge > 32 && edge < 255, "fractional note movement lost antialiasing");
+            renderer.setAntialias(false);
+            const auto aliased = GpuTestAccess::renderAndRead(renderer, base, overlay, size);
+            const unsigned sharpEdge = (aliased[10 * size + 31] >> 16) & 255;
+            require(sharpEdge == 32 || sharpEdge == 255, "GPU antialias toggle retained a blended edge");
+            renderer.setAntialias(true);
+            require(renderer.lowLatency().active() == latency::Mode::Off &&
+                renderer.lowLatency().status(latency::Mode::Reflex) == latency::Status::SdkMissing,
+                "GPU initialization required or activated an absent low-latency SDK");
             const uint32_t animated = pixels[12 * size + 12];
             require(((animated >> 16) & 255) >= 126 && ((animated >> 16) & 255) <= 129 &&
                 ((animated >> 8) & 255) >= 126 && ((animated >> 8) & 255) <= 129, "GPU sprite opacity changed");
