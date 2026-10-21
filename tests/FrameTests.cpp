@@ -8,11 +8,25 @@
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+struct FramePacerTestAccess {
+    static void verifyExpensiveUnlimitedFrame() {
+        FramePacer pacer;
+        pacer.reset(0);
+        pacer.frameStarted_ = std::chrono::steady_clock::now() - std::chrono::milliseconds(2);
+        pacer.deadline_ = pacer.frameStarted_;
+        pacer.advance();
+        require(pacer.due(), "unlimited frame already over budget was forced to wait another slot");
+        pacer.advance();
+        require(!pacer.due(), "cheap unlimited frame bypassed the 1500 FPS ceiling");
+        require(pacer.pollBeforeDeadline(), "unlimited sub-millisecond wait fell back to timer sleep");
+    }
+};
 
 int main() {
     const bool resolution = timeBeginPeriod(1) == TIMERR_NOERROR;
     int result = 0;
     try {
+        FramePacerTestAccess::verifyExpensiveUnlimitedFrame();
         AudioPositionClock clock;
         require(clock.update(0.0, 10.0) == 0.0, "clock started before audio output");
         double previous = 0;
@@ -61,6 +75,7 @@ int main() {
             auto previousFrame = start;
             while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < 1.5) {
                 if (!pacer.due()) {
+                    if (pacer.pollBeforeDeadline()) { YieldProcessor(); continue; }
                     HANDLE timer = pacer.arm();
                     require(timer != nullptr, "frame timer could not be armed");
                     require(WaitForSingleObject(timer, 1000) == WAIT_OBJECT_0, "frame timer timeout");
@@ -77,6 +92,7 @@ int main() {
             std::cout << "Target " << target << " FPS: measured " << measured << ", max scheduling gap " << maxGapMs << " ms\n";
             const int limit = target <= 0 ? unlimitedFpsLimit : target;
             if (target > 0) require(measured >= target * 0.85, "frame scheduler is below target (or stuck at 60 FPS)");
+            if (target == 0) require(measured >= unlimitedFpsLimit * 0.85, "unlimited scheduler loses throughput while enforcing its ceiling");
             require(frames <= static_cast<unsigned>(std::ceil(seconds * limit)) + 1, "frame scheduler exceeds target/unlimited ceiling");
         }
     } catch (const std::exception& error) {

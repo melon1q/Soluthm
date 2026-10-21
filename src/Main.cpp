@@ -4100,7 +4100,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window, &ps);
                 return 0;
             }
-            if (hybridRendererEnabled && gGpuFrame && !gCompositionPresenter.canBeginHybridFrame()) {
+            if (hybridRendererEnabled && gGpuFrame && gTargetFps == vsyncFps && !gCompositionPresenter.canBeginHybridFrame()) {
                 // Keep audio/input/judgement updates running, but avoid painting
                 // CPU gear/HUD frames the compositor cannot accept yet.
                 BMS_PERF_SET(presentDeferred, true);
@@ -4375,6 +4375,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                     MsgWaitForMultipleObjectsEx(0, nullptr, static_cast<DWORD>(cpuWait), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                 updatePlaybackFrame();
                 gFramePacer.advance();
+                continue;
+            }
+            if (gFramePacer.pollBeforeDeadline()) {
+                YieldProcessor();
                 continue;
             }
             HANDLE timer = gFramePacer.arm();
