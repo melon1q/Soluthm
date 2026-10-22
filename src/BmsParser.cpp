@@ -189,9 +189,10 @@ struct ConditionEvent { double beat{}; int channel{}; int lane{-1}; std::wstring
 
 int eventPriority(int channel) {
     if (channel == 3 || channel == 8) return 0;
-    if (channel == 9) return 1;
-    if (channel == 1) return 2;
-    return 3;
+    // Objects on the STOP beat occur at its beginning, not after its delay.
+    if (channel == 9) return 3;
+    if (channel == 1) return 1;
+    return 2;
 }
 
 } // namespace
@@ -461,6 +462,10 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         const double beat = measureStart[static_cast<size_t>(o.raw.measure)] + o.raw.position * measureSpan[static_cast<size_t>(o.raw.measure)];
         timeline.push_back({ beat, o.raw.channel, o.lane, o.raw.id });
     }
+    // Definition keys are lowercase. Canonicalize timing IDs as well: STOP0A
+    // and later entries are essential to high-BPM STOP-effect charts.
+    for (auto& event : timeline)
+        if (event.channel == 8 || event.channel == 9) event.id = toLower(event.id);
     std::stable_sort(timeline.begin(), timeline.end(), [](const ConditionEvent& a, const ConditionEvent& b) {
         if (a.beat != b.beat) return a.beat < b.beat;
         return eventPriority(a.channel) < eventPriority(b.channel);
@@ -469,18 +474,31 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     std::vector<TimedObject> longEvents;
     double bpm = chart.initialBpm, seconds = 0, previousBeat = 0;
     chart.tempos.push_back({ 0, bpm });
+    chart.scroll.push_back({ 0, 0, 1 });
+    const auto scrollEvent = [&](double time, double beat, double speed) {
+        const ScrollEvent event{ time, beat * 60.0 / chart.initialBpm, speed };
+        if (chart.scroll.back().timeSeconds == time) chart.scroll.back() = event;
+        else chart.scroll.push_back(event);
+    };
     for (const auto& o : timeline) {
         seconds += (o.beat - previousBeat) * 60.0 / bpm;
         previousBeat = o.beat;
         if (o.channel == 3) {
             try { int value = std::stoi(o.id, nullptr, 16); if (value > 0) { bpm = value; chart.tempos.push_back({ seconds, bpm }); } else result.errors.push_back(L"잘못된 직접 BPM 값입니다."); }
             catch (...) { result.errors.push_back(L"잘못된 직접 BPM 값입니다."); }
+            scrollEvent(seconds, o.beat, bpm / chart.initialBpm);
         } else if (o.channel == 8) {
             if (bpmDefinitions.contains(o.id)) { bpm = bpmDefinitions[o.id]; chart.tempos.push_back({ seconds, bpm }); }
             else result.errors.push_back(L"BPM 정의가 없습니다: #BPM" + o.id);
+            scrollEvent(seconds, o.beat, bpm / chart.initialBpm);
         } else if (o.channel == 9) {
+            const double stopBegin = seconds;
             if (stopDefinitions.contains(o.id)) seconds += stopDefinitions[o.id] * 60.0 / bpm / 48.0;
             else result.errors.push_back(L"STOP 정의가 없습니다: #STOP" + o.id);
+            if (seconds > stopBegin) {
+                scrollEvent(stopBegin, o.beat, 0);
+                scrollEvent(seconds, o.beat, bpm / chart.initialBpm);
+            }
         } else if (o.channel == 1) {
             chart.bgm.push_back({ seconds, o.id });
         } else if (o.channel == 4 || o.channel == 6 || o.channel == 7 || o.channel == 10) {

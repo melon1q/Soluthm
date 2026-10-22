@@ -27,6 +27,12 @@ struct TempoEvent {
     double bpm{};
 };
 
+struct ScrollEvent {
+    double timeSeconds{};
+    double positionSeconds{};
+    double speed = 1; // BPM / initial BPM; zero while a STOP is active.
+};
+
 enum class BgaLayer { Base, Poor, Layer, Layer2 };
 
 struct BgaEvent {
@@ -63,6 +69,7 @@ struct Chart {
     std::vector<Note> notes;
     std::vector<BgmEvent> bgm;
     std::vector<TempoEvent> tempos;
+    std::vector<ScrollEvent> scroll;
     std::vector<BgaEvent> bga;
     std::unordered_map<std::wstring, std::filesystem::path> samples;
     std::unordered_map<std::wstring, std::filesystem::path> bitmaps;

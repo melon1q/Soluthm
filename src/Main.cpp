@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "BmsParser.h"
+#include "ScrollTimeline.h"
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
 #include "SongLibrary.h"
@@ -287,6 +288,7 @@ uint64_t gBgaBackplateVideoGeneration{};
 std::array<std::wstring, 4> gBgaActiveImages;
 std::array<std::wstring, 4> gBgaBackplateImages;
 size_t gBgaEventIndex{};
+double gBgaVideoStartSeconds{};
 double gMissBgaUntil{};
 ULONG_PTR gGdiPlusToken{};
 std::vector<bms::Chart> gCharts;
@@ -1346,6 +1348,7 @@ void finishSelectedChart() {
     gLoadResult.chart.previewStartSeconds = gCharts[static_cast<size_t>(index)].previewStartSeconds;
     gLoadResult.chart.previewDurationSeconds = gCharts[static_cast<size_t>(index)].previewDurationSeconds;
     gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
+    gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(gCharts[static_cast<size_t>(index)]);
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
     gResultScore.reset(static_cast<int>(gCharts[static_cast<size_t>(index)].notes.size()));
     gFeedback.reset();
@@ -1372,7 +1375,7 @@ void finishSelectedChart() {
         if (gVideoBga.update(0.0)) gBgaBackplateDirty = true;
     }
     gBgaBackplateDirty = true;
-    updateBgaState(gCharts[static_cast<size_t>(index)], bms::bgaTimelineSeconds(gCharts[static_cast<size_t>(index)], 0));
+    updateBgaState(gCharts[static_cast<size_t>(index)], 0);
     gJudgementText.clear();
     gJudgementUntil = {};
     gComboPop.reset();
@@ -1406,7 +1409,7 @@ void finishSelectedChart() {
     gPlayhead = 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");
-    updateBgaState(gCharts[static_cast<size_t>(index)], bms::bgaTimelineSeconds(gCharts[static_cast<size_t>(index)], 0));
+    updateBgaState(gCharts[static_cast<size_t>(index)], 0);
     gFramePacer.reset(gTargetFps);
     InvalidateRect(gWindow, nullptr, TRUE);
 }
@@ -1497,7 +1500,7 @@ void restartPlayback() {
         gVideoBga.update(0.0);
     }
     releaseBgaBackplate();
-    updateBgaState(chart, bms::bgaTimelineSeconds(chart, 0));
+    updateBgaState(chart, 0);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetFocus(gWindow);
     gFramePacer.reset(gTargetFps);
@@ -1553,7 +1556,7 @@ void pressLane(int lane) {
     if (!gPlaying || lane < 0 || lane > 7 || gPressed[static_cast<size_t>(lane)]) return;
     gPlayhead = gAudio.positionSeconds();
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
-    updateBgaState(chart, bms::bgaTimelineSeconds(chart, gPlayhead));
+    updateBgaState(chart, gPlayhead);
     gPressed[static_cast<size_t>(lane)] = true;
     if (lane == 0) gScratchDisc.update(gPlayhead, true);
     gKeyBeams.setPressed(lane, true, gPlayhead);
@@ -1605,9 +1608,9 @@ void updatePlaybackFrame() {
     }
     const auto& notes = gCharts[static_cast<size_t>(index)].notes;
     const auto& chart = gCharts[static_cast<size_t>(index)];
-    const double bgaTime = bms::bgaTimelineSeconds(chart, gPlayhead);
+    const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
     { BMS_PERF_SCOPE(videoMs); if (bgaTime >= 0 && (!hybridRendererEnabled || gBgaBrightness > 0)) gVideoBga.update(bgaTime); }
-    updateBgaState(chart, bgaTime);
+    updateBgaState(chart, gPlayhead);
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
         const HoldResult result = gHolds[lane].update(gPlayhead, gPressed[lane], judgementWindows(gJudgementProfile).goodMs / 1000.0);
         showHoldJudgement(result);
@@ -1665,6 +1668,13 @@ void drawTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLOR
     const auto old = font ? SelectObject(dc, font) : nullptr;
     SetBkMode(dc, TRANSPARENT); SetTextColor(dc, color);
     DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (old) SelectObject(dc, old);
+}
+
+void drawLeftTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color) {
+    const auto old = font ? SelectObject(dc, font) : nullptr;
+    SetBkMode(dc, TRANSPARENT); SetTextColor(dc, color);
+    DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     if (old) SelectObject(dc, old);
 }
 
@@ -1897,7 +1907,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     static bool previousHybrid = false;
     static uint64_t backgroundGeneration = 0;
     if (previousHybrid != hybrid) { gBgaBackplateDirty = true; previousHybrid = hybrid; }
-    const double bgaTime = bms::bgaTimelineSeconds(chart, gPlayhead);
+    const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
     if (bgaTime >= 0 && (!hybridRendererEnabled || gBgaBrightness > 0)) gVideoBga.request(bgaTime, width, height);
     const auto videoFrame = bgaTime >= 0 ? gVideoBga.frame() : nullptr;
     if (!ensureBgaBackplate(dc, width, height)) {
@@ -2433,12 +2443,13 @@ void drawGameScreen(HDC dc) {
     }
 
     const double pixelsPerSecond = 270.0 * gNoteSpeed;
+    const double scrollPosition = bms::scrollPositionSeconds(chart, gPlayhead);
     const double visibleBehind = 42.0 / pixelsPerSecond;
     const double visibleAhead = (judgeY - top + gNoteHeight) / pixelsPerSecond;
-    const double firstVisibleTime = gPlayhead - visibleBehind - 0.01;
-    const double lastVisibleTime = gPlayhead + visibleAhead;
-    const auto firstNote = std::lower_bound(chart.notes.begin(), chart.notes.end(), firstVisibleTime,
-        [](const bms::Note& note, double time) { return note.timeSeconds < time; });
+    const double firstVisiblePosition = scrollPosition - visibleBehind - 0.01;
+    const double lastVisiblePosition = scrollPosition + visibleAhead;
+    const auto firstNote = std::lower_bound(chart.notes.begin(), chart.notes.end(), firstVisiblePosition,
+        [&](const bms::Note& note, double position) { return bms::scrollPositionSeconds(chart, note.timeSeconds) < position; });
     const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), judgeY + 38 };
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
     gGpuNotePass = gGpuFrame && directRaster && !hybridRendererEnabled;
@@ -2451,17 +2462,19 @@ void drawGameScreen(HDC dc) {
     {
     BMS_PERF_SCOPE(notesMs);
     size_t visibleNotes = 0;
-    for (auto it = firstNote; it != chart.notes.end() && it->timeSeconds <= lastVisibleTime; ++it) {
+    for (auto it = firstNote; it != chart.notes.end(); ++it) {
+        const double notePosition = bms::scrollPositionSeconds(chart, it->timeSeconds);
+        if (notePosition > lastVisiblePosition) break;
         const size_t i = static_cast<size_t>(it - chart.notes.begin());
         const auto& note = *it;
         if (gHit[i]) continue;
         ++visibleNotes;
         const int x = layout.left(note.lane);
         const int right = layout.right(note.lane);
-        const double headY = judgeY - (note.timeSeconds - gPlayhead) * pixelsPerSecond;
+        const double headY = judgeY - (notePosition - scrollPosition) * pixelsPerSecond;
         const COLORREF color = gPalette[gLaneColors[static_cast<size_t>(note.lane)]].color;
         if (note.longNote()) {
-            const double tailY = judgeY - (note.timeSeconds + note.lengthSeconds - gPlayhead) * pixelsPerSecond;
+            const double tailY = judgeY - (bms::scrollPositionSeconds(chart, note.timeSeconds + note.lengthSeconds) - scrollPosition) * pixelsPerSecond;
             if (std::max(headY + gNoteHeight, tailY) < top || std::min(headY, tailY) > judgeY + 38) continue;
             fillGameRectSubpixel(dc, x, std::min(headY, tailY), right, std::max(headY + gNoteHeight, tailY), RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
             fillGameRectSubpixel(dc, x, headY, right, headY + gNoteHeight, color, noteBounds);
@@ -2478,7 +2491,7 @@ void drawGameScreen(HDC dc) {
         const auto& note = chart.notes[hold.noteIndex()];
         const int x = layout.left(note.lane);
         const int right = layout.right(note.lane);
-        const double tailY = std::clamp(judgeY - (note.timeSeconds + note.lengthSeconds - gPlayhead) * pixelsPerSecond, static_cast<double>(top), static_cast<double>(judgeY));
+        const double tailY = std::clamp(judgeY - (bms::scrollPositionSeconds(chart, note.timeSeconds + note.lengthSeconds) - scrollPosition) * pixelsPerSecond, static_cast<double>(top), static_cast<double>(judgeY));
         const COLORREF color = gPalette[gLaneColors[lane]].color;
         fillGameRectSubpixel(dc, x, tailY, right, judgeY, RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
         RECT head{ x, judgeY, right, judgeY + gNoteHeight };

@@ -2,6 +2,7 @@
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
 #include "PreviewTiming.h"
+#include "ScrollTimeline.h"
 
 #include <cmath>
 #include <filesystem>
@@ -84,13 +85,71 @@ int main(int argc, char** argv) {
             std::abs(bms::bgaTimelineSeconds(delayedMusic, 2.5)) < 0.001 &&
             std::abs(bms::bgaTimelineSeconds(delayedMusic, 5.0) - 2.5) < 0.001,
             "BGA timeline did not wait for the first background-music event");
+        delayedMusic.samples[L"01"] = root / L"click.wav";
+        delayedMusic.notes = {{1, 0.5, 0, L"01"}};
+        delayedMusic.bgm.insert(delayedMusic.bgm.begin(), {0, L"undefined"});
+        require(std::abs(bms::bgaVideoStartSeconds(delayedMusic) - 0.5) < 0.001,
+            "fallback video ignored the first keysound or started at an undefined sample");
+        delayedMusic.fallbackVideo = root / L"bga.mp4";
+        delayedMusic.bitmaps[L"movie"] = delayedMusic.fallbackVideo;
+        delayedMusic.bga = {{1.25, bms::BgaLayer::Base, L"movie"}};
+        require(std::abs(bms::bgaTimelineSeconds(delayedMusic, 1.25)) < 0.001,
+            "explicit movie event acquired an extra first-BGM delay");
+        delayedMusic.bga.front().timeSeconds = 0;
+        require(bms::bgaVideoStartSeconds(delayedMusic) == 0,
+            "authored video start at chart time zero was delayed until a later BGM event");
+        delayedMusic.bga.front().timeSeconds = 1.25;
+        delayedMusic.bitmaps[L"movie"] = root / L"BGA.mpeg";
+        require(std::abs(bms::bgaVideoStartSeconds(delayedMusic) - 1.25) < 0.001,
+            "MP4 replacement lost the declared MPEG start event");
+        delayedMusic.bitmaps[L"movie"] = root / L"bga.png";
+        require(std::abs(bms::bgaVideoStartSeconds(delayedMusic) - 0.5) < 0.001,
+            "static artwork incorrectly supplied the movie's start time");
+        delayedMusic.bitmaps[L"movie"] = root / L"other-folder" / L"bga.mpeg";
+        require(std::abs(bms::bgaVideoStartSeconds(delayedMusic) - 0.5) < 0.001,
+            "unrelated movie in a different folder supplied the fallback's start time");
         require(findNote(result.chart, 1, 0, true) && std::abs(findNote(result.chart, 1, 0, true)->lengthSeconds - 1.0) < 0.001, "LNOBJ 롱노트 변환 실패");
         require(findNote(result.chart, 0, 1), "스크래치 채널 매핑 실패");
         require(findNote(result.chart, 6, 1) && findNote(result.chart, 7, 1), "7키 확장 채널 매핑 실패");
-        require(findNote(result.chart, 1, 3) && findNote(result.chart, 1, 4), "BPM 변경·마디 길이·STOP 타임라인 실패");
+        require(findNote(result.chart, 1, 2) && findNote(result.chart, 1, 4), "BPM 변경·마디 길이·STOP 시작점 노트 타임라인 실패");
         const auto* ln = findNote(result.chart, 1, 5, true);
         require(ln && std::abs(ln->lengthSeconds - 1.0) < 0.001, "LNTYPE 1 롱노트 변환 실패");
         require(!result.chart.tempos.empty() && std::abs(result.chart.tempos.back().bpm - 60) < 0.001, "BPM 이벤트 저장 실패");
+
+        const auto stopsPath = root / L"stops.bms";
+        writeChart(stopsPath,
+            L"#PLAYER 1\n#BPM 120\n#BPM01 240\n#STOP01 48\n#STOP02 96\n#WAV01 click.wav\n#BMP01 movie.mpeg\n"
+            L"#00019:00000101\n#00001:0001\n#00004:0001\n#00008:0001\n#00009:0001\n#00009:0002\n"
+            L"#00051:01\n#00103:3C\n#00119:0001\n#00151:0001\n");
+        const auto stops = bms::BmsParser().parse(stopsPath).chart;
+        require(findNote(stops, 7, 1.0) && findNote(stops, 7, 2.0) && findNote(stops, 7, 4.25),
+            "STOP beat notes must precede cumulative delays and use the new BPM");
+        require(stops.bgm.size() == 1 && std::abs(stops.bgm[0].timeSeconds - 1) < 1e-9 &&
+            stops.bga.size() == 1 && std::abs(stops.bga[0].timeSeconds - 1) < 1e-9,
+            "BGM/BGA on a STOP beat were delayed until the stop ended");
+        const auto* stoppedLongNote = findNote(stops, 1, 0, true);
+        require(stoppedLongNote && std::abs(stoppedLongNote->lengthSeconds - 4.25) < 1e-9,
+            "long note spanning a STOP has the wrong real duration");
+        for (double time : {1.0, 1.1, 1.3, 1.6, 1.749, 1.75})
+            require(std::abs(bms::scrollPositionSeconds(stops, time) - 1) < 1e-9,
+                "visual scroll moved during consecutive STOP events");
+        require(std::abs(bms::scrollPositionSeconds(stops, 2.0) - 1.5) < 1e-9 &&
+            std::abs(bms::scrollPositionSeconds(stops, 2.25) - 2) < 1e-9 &&
+            std::abs(bms::scrollPositionSeconds(stops, 4.25) - 3) < 1e-9,
+            "BPM-relative scroll did not resume at the correct speed");
+
+        const auto rapidStopsPath = root / L"rapid-stops.bms";
+        writeChart(rapidStopsPath,
+            L"#PLAYER 1\n#BPM 132\n#BPM0A 99132\n#STOP0A 750\n#WAV01 click.wav\n"
+            L"#00008:000a\n#00009:000A\n#00019:0001\n#00119:01\n");
+        const auto rapid = bms::BmsParser().parse(rapidStopsPath).chart;
+        const double stopStart = 2 * 60.0 / 132;
+        const double stopDuration = 750 * 60.0 / 99132 / 48;
+        require(findNote(rapid, 7, stopStart) && findNote(rapid, 7, stopStart + stopDuration + 2 * 60.0 / 99132),
+            "high-BPM STOP trick lost its authored note times");
+        require(std::abs(bms::scrollPositionSeconds(rapid, stopStart + stopDuration / 2) - stopStart) < 1e-9 &&
+            std::abs(bms::scrollPositionSeconds(rapid, rapid.notes.back().timeSeconds) - 4 * 60.0 / 132) < 1e-8,
+            "high-BPM STOP trick did not freeze and then advance by the authored beat distance");
 
         const auto cardRoot = root / L"cards";
         std::filesystem::create_directories(cardRoot / L"art");

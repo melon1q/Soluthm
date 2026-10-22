@@ -236,6 +236,20 @@ int wmain(int argc, wchar_t** argv) {
                 expectedLong, "long-note head disappeared before the judgement line");
             require(gCompositionPresenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight), "moving note presentation failed");
         }
+        // STOP freezes both CPU and GPU note placement without freezing the
+        // real playback clock. Resume movement at the end of the plateau.
+        gCharts[0].scroll = {{0, 0, 1}, {1, 1, 0}, {2, 1, 1}};
+        for (bool gpu : {false, true}) for (double time : {0.9, 1.1, 1.9, 2.1}) {
+            gPlayhead = time; gGpuFrame = gpu;
+            if (gpu) require(gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight), "STOP GPU preparation failed");
+            drawGameScreen(gBackBufferDc); GdiFlush();
+            const double position = time < 1 ? time : time < 2 ? 1 : time - 1;
+            const int row = static_cast<int>(std::ceil(judgementLineY(gWindowHeight) - (2 - position) * 270)) + 1;
+            const auto pixel = gpu ? GpuTestAccess::pixel(gCompositionPresenter, gBackBufferPixels, gWindowWidth, originX, row) :
+                static_cast<uint32_t*>(gBackBufferPixels)[row * gWindowWidth + originX];
+            require((pixel & 0xffffffu) == (expectedColor & 0xffffffu), "STOP scroll freeze/resume differs between CPU and GPU");
+        }
+        gCharts[0].scroll.clear();
         gCharts[0].notes = originalNotes; gPlayhead = 0;
         gGpuFrame = false; gCompositionPresenter.reset();
         drawGameScreen(gBackBufferDc); GdiFlush();
