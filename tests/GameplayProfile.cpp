@@ -1,6 +1,7 @@
 // Opt-in diagnostic runner for the real application, audio transport and paint loop.
 #include "../src/Main.cpp"
 #include <iostream>
+#include <fstream>
 
 struct AudioEngineTestAccess {
     static uint64_t emptyPadding(AudioEngine& audio) { return audio.emptyPaddingEvents_.load(); }
@@ -17,7 +18,7 @@ namespace {
 std::filesystem::path profileChart, profileCsv;
 double profileStart = 30, profileDuration = 10;
 int profileFps{};
-bool profileGpu{}, profileStarted{}, profileLoading{}, profileReflex{};
+bool profileGpu{}, profileStarted{}, profileLoading{}, profileReflex{}, profileQuitCheck{};
 size_t profileNextNote{};
 std::chrono::steady_clock::time_point profileBegan = std::chrono::steady_clock::now();
 int profileResult = 1;
@@ -37,6 +38,7 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         if (!gCharts[0].playable) { std::wcerr << gCharts[0].blockReason; KillTimer(nullptr, timer); DestroyWindow(gWindow); return; }
         buildSongGroups(); rebuildSongRows(0);
         gCompositionEnabled = profileGpu; gTargetFps = profileFps; gReflexRequested = profileReflex;
+        if (profileQuitCheck) gDirectCompositionEnabled = false;
         gGrooveGaugeMode = GrooveGaugeMode::Normal;
         beginSelectedChart(); profileLoading = true; return;
     }
@@ -83,19 +85,44 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
             << " gpu_samples=" << gCompositionPresenter.gpuSamples() - gpuSamplesStart << '\n';
         perf::trace.file.flush(); perf::trace.file.close();
         profileResult = profileGpu && gGpuUnavailable ? 1 : 0;
-        KillTimer(nullptr, timer); DestroyWindow(gWindow);
+        KillTimer(nullptr, timer);
+        if (profileQuitCheck) {
+            pausePlayback(); UpdateWindow(gWindow);
+            const bool hadSurface = FindWindowExW(gWindow,nullptr,L"BmsGpuOutputSurface",nullptr) != nullptr;
+            SendMessageW(gWindow,WM_COMMAND,ID_PAUSE_QUIT,0);
+            DwmFlush();
+            const bool gone = FindWindowExW(gWindow,nullptr,L"BmsGpuOutputSurface",nullptr) == nullptr;
+            GdiFlush();
+            const int width=gBackBufferWidth,height=gBackBufferHeight;
+            bool browserVisible=false;
+            // Inspect only the application's own rendered buffer; no desktop capture.
+            for(int y=18;y<44 && !browserVisible;++y) for(int x=26;x<220;++x) {
+                const uint32_t p=static_cast<uint32_t*>(gBackBufferPixels)[y*width+x];
+                if ((p&0xffffffu)==0x7dd3fcu) { browserVisible=true; break; }
+            }
+            std::cout << "quit_had_gpu_surface=" << hadSurface << " quit_surface_removed=" << gone
+                << " quit_browser_rendered=" << browserVisible << " quit_reflex_off=" << (gCompositionPresenter.lowLatency().active()==latency::Mode::Off) << '\n';
+            if (!hadSurface || !gone || !browserVisible || gPlaying || gPaused) profileResult=1;
+            BITMAPFILEHEADER header{}; header.bfType=0x4d42; header.bfOffBits=sizeof(header)+sizeof(BITMAPINFOHEADER); header.bfSize=header.bfOffBits+width*height*4;
+            BITMAPINFOHEADER bitmap{}; bitmap.biSize=sizeof(bitmap); bitmap.biWidth=width; bitmap.biHeight=-height; bitmap.biPlanes=1; bitmap.biBitCount=32;
+            std::ofstream picture(profileCsv.parent_path()/L"quit-browser-preview.bmp",std::ios::binary);
+            picture.write(reinterpret_cast<const char*>(&header),sizeof(header)); picture.write(reinterpret_cast<const char*>(&bitmap),sizeof(bitmap));
+            picture.write(static_cast<const char*>(gBackBufferPixels),static_cast<std::streamsize>(width)*height*4);
+        }
+        DestroyWindow(gWindow);
     }
 }
 }
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc < 4) { std::wcerr << L"Usage: BmsGameplayProfile chart.bms trace.csv cpu|gpu [start_seconds] [duration_seconds] [fps: 0=unlimited,-1=vsync] [off|reflex]\n"; return 2; }
+    if (argc < 4) { std::wcerr << L"Usage: BmsGameplayProfile chart.bms trace.csv cpu|gpu [start_seconds] [duration_seconds] [fps: 0=unlimited,-1=vsync] [off|reflex] [quit-check]\n"; return 2; }
     profileChart = std::filesystem::absolute(argv[1]); profileCsv = std::filesystem::absolute(argv[2]);
     profileGpu = std::wstring(argv[3]) == L"gpu";
     if (argc > 4) profileStart = std::stod(argv[4]);
     if (argc > 5) profileDuration = std::stod(argv[5]);
     if (argc > 6) profileFps = std::stoi(argv[6]);
     if (argc > 7) profileReflex = std::wstring(argv[7]) == L"reflex";
+    if (argc > 8) profileQuitCheck = std::wstring(argv[8]) == L"quit-check";
     if (std::find(frameRateValues.begin(), frameRateValues.end(), profileFps) == frameRateValues.end()) return 2;
     const auto timer = SetTimer(nullptr, 0, 10, profileTick);
     wWinMain(GetModuleHandleW(nullptr), nullptr, nullptr, SW_SHOWNORMAL);

@@ -51,6 +51,28 @@ class CompositionPresenter {
     bool vsync_{};
     bool antialias_ = true;
     bool directComposition_ = true;
+    HWND outputWindow_{};
+    static LRESULT CALLBACK outputProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+        if (message == WM_NCHITTEST) return HTTRANSPARENT;
+        if (message == WM_ERASEBKGND) return 1;
+        if (message == WM_PAINT) {
+            PAINTSTRUCT paint{}; BeginPaint(window, &paint); EndPaint(window, &paint); return 0;
+        }
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
+    bool createOutputWindow(HWND parent, int width, int height) {
+        WNDCLASSW type{}; type.lpfnWndProc = outputProc;
+        type.hInstance = GetModuleHandleW(nullptr); type.lpszClassName = L"BmsGpuOutputSurface";
+        if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+        // Flip-model presentation permanently disables GDI on its HWND. Keep it
+        // off the application HWND, which must paint the song browser with GDI.
+        outputWindow_ = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, type.lpszClassName, L"",
+            WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_CLIPSIBLINGS, 0, 0, width, height,
+            parent, nullptr, type.hInstance, nullptr);
+        if (outputWindow_) SetWindowPos(outputWindow_, HWND_BOTTOM, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        return outputWindow_ != nullptr;
+    }
     latency::Controller lowLatency_;
     int overlayWidth_{}, overlayHeight_{};
     int width_{}, height_{};
@@ -70,6 +92,7 @@ class CompositionPresenter {
     unsigned presentationFps_{};
 public:
     CompositionPresenter() { lowLatency_.install(latency::Mode::Reflex, std::make_unique<latency::ReflexBackend>()); }
+    ~CompositionPresenter() { reset(); }
     void setVsync(bool enabled) { vsync_ = enabled; }
     void setAntialias(bool enabled) { antialias_ = enabled; }
     void setDirectComposition(bool enabled) {
@@ -98,6 +121,7 @@ public:
         visual_.Reset(); target_.Reset(); composition_.Reset(); swap_.Reset();
         if (context_) { context_->ClearState(); context_->Flush(); }
         context_.Reset(); device_.Reset(); width_ = height_ = 0;
+        if (outputWindow_) { DestroyWindow(outputWindow_); outputWindow_ = nullptr; }
     }
     bool prepare(HWND window, int width, int height) {
         if (width <= 0 || height <= 0) return false;
@@ -122,7 +146,8 @@ public:
                     FAILED(composition_->CreateVisual(&visual_)) || FAILED(visual_->SetContent(swap_.Get())) ||
                     FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())) { reset(); return false; }
             } else {
-                if (FAILED(factory->CreateSwapChainForHwnd(device_.Get(), window, &desc, nullptr, nullptr, &swap_))) {
+                if (!createOutputWindow(window, width, height) ||
+                    FAILED(factory->CreateSwapChainForHwnd(device_.Get(), outputWindow_, &desc, nullptr, nullptr, &swap_))) {
                     reset(); return false;
                 }
             }

@@ -1262,13 +1262,14 @@ void releaseBgaBackplate() {
 
 void showBrowseView() {
     if (gLoading) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
+    gPlaying = false;
+    gPaused = false;
+    gGpuFrame = false;
     gCompositionPresenter.reset();
     gFeedback.reset();
     gGrooveGauge.reset();
     gKeyBeams.reset();
     gScratchDisc.reset();
-    gPlaying = false;
-    gPaused = false;
     gPlaybackLoadReady = false;
     gTitleFadeOutStarted = {};
     gShowingResult = false;
@@ -1300,7 +1301,7 @@ void showBrowseView() {
     setStatus(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.");
     updateSelection();
     SetFocus(gWindow);
-    InvalidateRect(gWindow, nullptr, TRUE);
+    RedrawWindow(gWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 void beginSelectedChart() {

@@ -589,6 +589,25 @@ int wmain(int argc, wchar_t** argv) {
             gResourceTextRaster.clear(); DeleteObject(gSmallFont); gSmallFont = savedSmallFont;
             gShowResourceUsage = savedUsage; gCompositionEnabled = savedComposition;
         }
+        {
+            const bool savedGpu=gCompositionEnabled, savedDirect=gDirectCompositionEnabled;
+            const bool savedPreview=gSongPreviewEnabled; const int savedBackground=gBrowseBackgroundMode;
+            gCompositionEnabled=true; gDirectCompositionEnabled=false; gSongPreviewEnabled=false; gBrowseBackgroundMode=0;
+            gCompositionPresenter.setDirectComposition(false);
+            require(gCompositionPresenter.prepare(gWindow,64,64), "QUIT native output setup failed");
+            const HWND output=FindWindowExW(gWindow,nullptr,L"BmsGpuOutputSurface",nullptr);
+            require(output!=nullptr,"native output was not isolated from the browse window");
+            std::vector<uint32_t> paused(64*64,0xff002040u);
+            require(gCompositionPresenter.present(gWindow,paused.data(),64,64), "paused native frame failed");
+            gPlaying=true; gPaused=true; gGpuFrame=true;
+            showBrowseView();
+            require(!gPlaying && !gPaused && !gGpuFrame && !gShowingResult && !IsWindow(output),
+                "QUIT retained pause state or its GPU output surface");
+            require(gCompositionPresenter.lowLatency().active()==latency::Mode::Off,"QUIT retained Reflex pacing");
+            gAudio.stop();
+            gCompositionEnabled=savedGpu; gDirectCompositionEnabled=savedDirect;
+            gSongPreviewEnabled=savedPreview; gBrowseBackgroundMode=savedBackground;
+        }
         const std::filesystem::path deckPath = std::filesystem::path(argv[1]) / L"key-deck-preview.bmp";
         BITMAPFILEHEADER deckFile{}; deckFile.bfType = 0x4d42; deckFile.bfOffBits = sizeof(deckFile) + sizeof(BITMAPINFOHEADER); deckFile.bfSize = deckFile.bfOffBits + static_cast<DWORD>(deck.size() * 4);
         BITMAPINFOHEADER deckInfo{}; deckInfo.biSize = sizeof(deckInfo); deckInfo.biWidth = 580; deckInfo.biHeight = -120; deckInfo.biPlanes = 1; deckInfo.biBitCount = 32;

@@ -9,6 +9,9 @@
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 struct GpuTestAccess {
+    static HWND outputHwnd(CompositionPresenter& renderer) {
+        HWND result{}; if (renderer.swap_) renderer.swap_->GetHwnd(&result); return result;
+    }
     static void verifyHybridDeferral(CompositionPresenter& renderer, const std::vector<uint32_t>& base, int size) {
         const auto real = renderer.presentationReady_;
         renderer.presentationReady_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -117,9 +120,20 @@ int main() {
                 renderer.setDirectComposition(composition);
                 require(renderer.prepare(window, 64, 64), "output backend switch failed");
                 require(renderer.usesDirectComposition() == composition, "DirectComposition checkbox did not change output backend");
+                if (!composition) {
+                    const HWND output = GpuTestAccess::outputHwnd(renderer);
+                    require(output && output != window && IsChild(window, output), "native flip chain contaminated the GDI browser HWND");
+                    require((GetWindowLongPtrW(output,GWL_STYLE)&WS_DISABLED) != 0 &&
+                        SendMessageW(output,WM_NCHITTEST,0,0)==HTTRANSPARENT, "GPU surface intercepts browse/game input");
+                }
                 const auto pixels = GpuTestAccess::renderAndRead(renderer, reflexBase, {}, 64);
                 require((pixels[0] & 0xffffffu) == 0x202020u, "output switch changed the GPU frame");
                 require(renderer.present(window, reflexBase.data(), 64, 64), "switched output could not present");
+                if (!composition) {
+                    const HWND output = GpuTestAccess::outputHwnd(renderer);
+                    renderer.reset();
+                    require(!IsWindow(output), "native game surface survived renderer reset");
+                }
             }
             auto& reflex = renderer.lowLatency();
             if (reflex.status(latency::Mode::Reflex) == latency::Status::Ready) {
