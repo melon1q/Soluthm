@@ -25,12 +25,12 @@ public:
 };
 
 inline int hudRainbowPhase(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
-    return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() / 20 % 12);
+    return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() / 8 % 12);
 }
-inline COLORREF hudRainbowColor(int phase, size_t letter) {
-    const int hue = (phase * 30 + static_cast<int>(letter) * 65) % 360;
+inline COLORREF hudRainbowColor(int phase) {
+    const int hue = (phase * 150) % 360;
     const int segment = hue / 60, fraction = (hue % 60) * 255 / 60;
-    const int high = phase % 2 ? 225 : 255, low = 32;
+    const int high = 255, low = 32;
     const int rise = low + (high-low)*fraction/255, fall = high-(high-low)*fraction/255;
     switch (segment) {
     case 0: return RGB(high,rise,low); case 1: return RGB(fall,high,low);
@@ -53,13 +53,11 @@ inline void drawHudTextBody(HDC dc, const std::wstring& text, RECT bounds, HFONT
         SelectObject(dc,old); DeleteObject(pen);
     };
     stroke(12,RGB(0,0,0)); stroke(6,RGB(255,255,255));
-    if (rainbowPhase < 0) {
-        SetTextColor(dc,color); TextOutW(dc,x,y,text.c_str(),static_cast<int>(text.size()));
-    } else {
-        for(size_t i=0;i<text.size();++i) {
-            SIZE prefix{}; if(i) GetTextExtentPoint32W(dc,text.c_str(),static_cast<int>(i),&prefix);
-            SetTextColor(dc,hudRainbowColor(rainbowPhase,i)); TextOutW(dc,x+prefix.cx,y,text.c_str()+i,1);
-        }
-    }
+    SetTextColor(dc, rainbowPhase < 0 ? color : hudRainbowColor(rainbowPhase));
+    TextOutW(dc,x,y,text.c_str(),static_cast<int>(text.size()));
     RestoreDC(dc,saved);
+}
+
+inline std::wstring combinedJudgementText(const std::wstring& judgement, unsigned combo) {
+    return judgement.empty() ? L"" : judgement + L" " + std::to_wstring(combo);
 }

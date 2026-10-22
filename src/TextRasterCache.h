@@ -62,7 +62,7 @@ public:
     using GpuDraw = std::function<bool(const uint32_t*, int, int, int, int, int, int, uint64_t)>;
     void clear() { std::vector<Sprite>().swap(sprites_); std::vector<Axis>().swap(xAxis_); std::vector<Axis>().swap(yAxis_); clock_ = 0; }
     template<class Renderer> bool draw(uint32_t* target, int width, int height, const std::wstring& text, RECT rect,
-        HFONT font, COLORREF color, double scale, Renderer render, bool outlined = true, const GpuDraw& gpu = {}, bool leftAligned = false) {
+        HFONT font, COLORREF color, double scale, Renderer render, bool outlined = true, const GpuDraw& gpu = {}, bool leftAligned = false, bool fitWidth = false) {
         if ((!target && !gpu) || text.empty() || width <= 0 || height <= 0 || scale <= 0) return false;
         auto found = std::find_if(sprites_.begin(), sprites_.end(), [&](const Sprite& item) { return item.text == text && item.font == font && item.color == color && item.outlined == outlined && item.leftAligned == leftAligned; });
         if (found == sprites_.end()) {
@@ -113,6 +113,7 @@ public:
             sprites_.push_back(std::move(sprite)); found = std::prev(sprites_.end());
         }
         found->used = ++clock_;
+        if (fitWidth) scale = std::min(scale, std::max(1L, rect.right - rect.left) / static_cast<double>(found->width));
         const int scaledWidth = std::max(1, static_cast<int>(std::lround(found->width * scale)));
         const int scaledHeight = std::max(1, static_cast<int>(std::lround(found->height * scale)));
         const int left = leftAligned ? rect.left : (rect.left + rect.right - scaledWidth) / 2;

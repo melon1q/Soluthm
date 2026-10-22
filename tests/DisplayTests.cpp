@@ -135,6 +135,15 @@ int wmain(int argc, wchar_t** argv) {
             const int initialRenders=renders;
             auto repeat=background; cache.draw(repeat.data(),w,h,L"GREAT",bounds,bank,RGB(0,1,2),1.0,renderer,false);
             require(repeat==rainbow && renders==initialRenders, "unchanged HUD was rasterized again");
+            auto fitted=background;
+            require(cache.draw(fitted.data(),w,h,L"GREAT 999999",{90,0,350,h},bank,RGB(0,1,2),1.2,renderer,false,{},false,true), "combined HUD width fitting failed");
+            bool fittedText=false;
+            for(int y=0;y<h;++y) for(int x=0;x<w;++x) {
+                if (fitted[y*w+x]!=background[y*w+x]) {
+                    fittedText=true; require(x>=90 && x<350,"combined HUD spilled beyond the gear width");
+                }
+            }
+            require(fittedText,"combined HUD disappeared while fitting the gear");
             size_t black=rainbow.size(),white=rainbow.size(),colored=rainbow.size();
             for(size_t i=0;i<rainbow.size();++i) {
                 const auto rgb=rainbow[i]&0xffffffu;
@@ -147,7 +156,12 @@ int wmain(int argc, wchar_t** argv) {
             TextRasterCache next;
             next.draw(changed.data(),w,h,L"GREAT",bounds,bank,RGB(1,1,2),1.0,
                 [](HDC target,const std::wstring& text,RECT rect,HFONT font,COLORREF) {drawHudTextBody(target,text,rect,font,0,1);},false);
-            require(changed!=rainbow && hudRainbowColor(0,0)!=hudRainbowColor(0,1), "PGREAT rainbow did not animate or vary across letters");
+            require(combinedJudgementText(L"GREAT",10)==L"GREAT 10" && combinedJudgementText(L"POOR",0)==L"POOR 0" && combinedJudgementText(L"",10).empty(), "combined judgement/combos formatted incorrectly");
+            for (const auto pixel : rainbow) {
+                const int g=(pixel>>8)&255,b=pixel&255;
+                require(std::abs(g-b)<=1, "PGREAT retained multicolored letters within the same frame");
+            }
+            require(changed!=rainbow && hudRainbowColor(0)!=hudRainbowColor(1), "PGREAT full-text color did not change");
             gCompositionPresenter.reset(); require(gCompositionPresenter.prepare(gWindow,w,h), "HUD GPU setup failed");
             require(cache.draw(nullptr,w,h,L"GREAT",bounds,bank,RGB(0,1,2),1.0,renderer,false,queueGpuText), "HUD GPU sprite failed");
             for(const size_t i : {black,white,colored})

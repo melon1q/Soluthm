@@ -1764,9 +1764,14 @@ void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
         try {
         if (gHudTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels),
             gBackBufferWidth, gBackBufferHeight, text, rect, font, cacheColor, scale,
-            render, false, gGpuFrame ? gpuHud : TextRasterCache::GpuDraw{})) return;
+            render, false, gGpuFrame ? gpuHud : TextRasterCache::GpuDraw{}, false, true)) return;
         } catch (...) { gHudTextRaster.clear(); }
     }
+    const int measured = SaveDC(dc);
+    if (font) SelectObject(dc, font);
+    SIZE extent{}; GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent);
+    RestoreDC(dc, measured);
+    scale = std::min(scale, std::max(1L, rect.right - rect.left) / static_cast<double>(std::max(1L, extent.cx) + 16));
     if (scale == 1.0) {
         render(dc, text, rect, font, color);
         return;
@@ -2569,14 +2574,10 @@ void drawGameScreen(HDC dc) {
     }
     {
     BMS_PERF_SCOPE(textMs);
-    if (gFeedback.combo() > 0) {
-        RECT comboRect{ fieldX, top + 48 + gComboTextYOffset, fieldX + layout.totalWidth() - 2, top + 256 + gComboTextYOffset };
-        const std::wstring combo = std::to_wstring(gFeedback.combo()) + L" COMBO";
-        drawAnimatedCenteredText(dc, combo, comboRect, gComboFont ? gComboFont : gFont, RGB(70, 225, 255), gComboPop.scale());
-    }
     if (!gJudgementText.empty() && std::chrono::steady_clock::now() < gJudgementUntil) {
-        RECT judgement{ fieldX, top + 320 + gJudgementTextYOffset, fieldX + layout.totalWidth() - 2, top + 420 + gJudgementTextYOffset };
-        drawAnimatedCenteredText(dc, gJudgementText, judgement, gJudgementFont ? gJudgementFont : gFont, gJudgementColor, gJudgementPop.scale(), gJudgementRainbow);
+        RECT judgement{fieldX, top + 320 + gJudgementTextYOffset, fieldX + layout.totalWidth() - 2, top + 420 + gJudgementTextYOffset};
+        drawAnimatedCenteredText(dc, combinedJudgementText(gJudgementText, gFeedback.combo()), judgement,
+            gJudgementFont ? gJudgementFont : gFont, gJudgementColor, gJudgementPop.scale(), gJudgementRainbow);
     }
     const int infoLine = 16;
     const int infoTop = std::max(judgeY + 116, gWindowHeight - 64);
@@ -2671,12 +2672,9 @@ void drawSettingsGameplayPreview(HDC dc, uint32_t* pixels, int width, int height
         DeleteObject(rim); DeleteObject(disc);
     }
 
-    RECT combo{fieldX, PLAYFIELD_TOP + 48 + gComboTextYOffset,
-        fieldX + gearWidth - 2, PLAYFIELD_TOP + 256 + gComboTextYOffset};
     RECT judgement{fieldX, PLAYFIELD_TOP + 320 + gJudgementTextYOffset,
         fieldX + gearWidth - 2, PLAYFIELD_TOP + 420 + gJudgementTextYOffset};
-    drawAnimatedCenteredText(dc, L"123 COMBO", combo, gComboFont ? gComboFont : gFont, RGB(70, 225, 255), 1.0);
-    drawAnimatedCenteredText(dc, L"GREAT", judgement, gJudgementFont ? gJudgementFont : gFont,
+    drawAnimatedCenteredText(dc, L"GREAT 123", judgement, gJudgementFont ? gJudgementFont : gFont,
         RGB(255, 214, 20), 1.0, true);
 }
 
@@ -3190,24 +3188,15 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         for (const wchar_t* label : {L"BASIC", L"EASY", L"NORMAL", L"HARD"}) SendMessageW(gJudgementChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
         SendMessageW(gJudgementChoice, CB_SETCURSEL, static_cast<int>(gJudgementProfile), 0);
         heading(L"콤보 · 판정 텍스트 위치", 24, 630, 710);
-        settingsControl(window, L"STATIC", L"콤보 텍스트 Y 위치", 0, 0, 24, 672, 270, 24);
-        gComboTextYSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_COMBO_TEXT_Y, 24, 700, 270, 42);
-        SetWindowSubclass(gComboTextYSlider, settingsPreviewTrackbarSubclass, 1, 0);
-        SendMessageW(gComboTextYSlider, TBM_SETRANGE, TRUE, MAKELPARAM(HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX));
-        SendMessageW(gComboTextYSlider, TBM_SETLINESIZE, 0, 1);
-        SendMessageW(gComboTextYSlider, TBM_SETPAGESIZE, 0, 16);
-        SendMessageW(gComboTextYSlider, TBM_SETTICFREQ, 32, 0);
-        SendMessageW(gComboTextYSlider, TBM_SETPOS, TRUE, gComboTextYOffset);
-        gComboTextYValue = settingsControl(window, L"STATIC", hudTextYOffsetLabel(gComboTextYOffset).c_str(), 0, 0, 300, 708, 92, 24);
-        settingsControl(window, L"STATIC", L"판정 텍스트 Y 위치", 0, 0, 400, 672, 270, 24);
-        gJudgementTextYSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_JUDGEMENT_TEXT_Y, 400, 700, 270, 42);
+        settingsControl(window, L"STATIC", L"판정 / 콤보 텍스트 Y 위치", 0, 0, 24, 672, 600, 24);
+        gJudgementTextYSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_JUDGEMENT_TEXT_Y, 24, 700, 600, 42);
         SetWindowSubclass(gJudgementTextYSlider, settingsPreviewTrackbarSubclass, 1, 0);
         SendMessageW(gJudgementTextYSlider, TBM_SETRANGE, TRUE, MAKELPARAM(HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX));
         SendMessageW(gJudgementTextYSlider, TBM_SETLINESIZE, 0, 1);
         SendMessageW(gJudgementTextYSlider, TBM_SETPAGESIZE, 0, 16);
         SendMessageW(gJudgementTextYSlider, TBM_SETTICFREQ, 32, 0);
         SendMessageW(gJudgementTextYSlider, TBM_SETPOS, TRUE, gJudgementTextYOffset);
-        gJudgementTextYValue = settingsControl(window, L"STATIC", hudTextYOffsetLabel(gJudgementTextYOffset).c_str(), 0, 0, 680, 708, 90, 24);
+        gJudgementTextYValue = settingsControl(window, L"STATIC", hudTextYOffsetLabel(gJudgementTextYOffset).c_str(), 0, 0, 650, 708, 90, 24);
         settingsControl(window, L"STATIC", L"기어 위치", 0, 0, 24, 1390, 300, 24);
         gGearChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_GEAR_POSITION, 24, 1420, 300, 140);
         for (const wchar_t* name : {L"왼쪽", L"가운데", L"오른쪽"}) SendMessageW(gGearChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
