@@ -17,7 +17,7 @@ namespace {
 std::filesystem::path profileChart, profileCsv;
 double profileStart = 30, profileDuration = 10;
 int profileFps{};
-bool profileGpu{}, profileStarted{}, profileLoading{};
+bool profileGpu{}, profileStarted{}, profileLoading{}, profileReflex{};
 size_t profileNextNote{};
 std::chrono::steady_clock::time_point profileBegan = std::chrono::steady_clock::now();
 int profileResult = 1;
@@ -36,7 +36,7 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         gCharts = {bms::BmsParser().parse(profileChart).chart};
         if (!gCharts[0].playable) { std::wcerr << gCharts[0].blockReason; KillTimer(nullptr, timer); DestroyWindow(gWindow); return; }
         buildSongGroups(); rebuildSongRows(0);
-        gCompositionEnabled = profileGpu; gTargetFps = profileFps;
+        gCompositionEnabled = profileGpu; gTargetFps = profileFps; gReflexRequested = profileReflex;
         gGrooveGaugeMode = GrooveGaugeMode::Normal;
         beginSelectedChart(); profileLoading = true; return;
     }
@@ -71,6 +71,8 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         gPressed[lane] = false; pressLane(static_cast<int>(lane));
     }
     if (position >= profileStart + profileDuration) {
+        std::cout << "reflex_active=" << (gCompositionPresenter.lowLatency().active() == latency::Mode::Reflex)
+            << " driver_low_latency=" << gCompositionPresenter.lowLatency().enabledInDriver() << " marker_frame=" << gCompositionPresenter.lowLatency().frameId() << '\n';
         std::cout << "GPU fallback=" << gGpuUnavailable << " measured_fps=" << gMeasuredFps << '\n';
         std::cout << "audio_thread_cpu_ms=" << (AudioEngineTestAccess::cpuTicks(gAudio) - audioCpuStart) / 10000.0 << '\n';
         std::cout << "audio_empty_padding_events=" << AudioEngineTestAccess::emptyPadding(gAudio) - audioEmptyStart
@@ -87,12 +89,13 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc < 4) { std::wcerr << L"Usage: BmsGameplayProfile chart.bms trace.csv cpu|gpu [start_seconds] [duration_seconds] [fps: 0=unlimited,-1=vsync]\n"; return 2; }
+    if (argc < 4) { std::wcerr << L"Usage: BmsGameplayProfile chart.bms trace.csv cpu|gpu [start_seconds] [duration_seconds] [fps: 0=unlimited,-1=vsync] [off|reflex]\n"; return 2; }
     profileChart = std::filesystem::absolute(argv[1]); profileCsv = std::filesystem::absolute(argv[2]);
     profileGpu = std::wstring(argv[3]) == L"gpu";
     if (argc > 4) profileStart = std::stod(argv[4]);
     if (argc > 5) profileDuration = std::stod(argv[5]);
     if (argc > 6) profileFps = std::stoi(argv[6]);
+    if (argc > 7) profileReflex = std::wstring(argv[7]) == L"reflex";
     if (std::find(frameRateValues.begin(), frameRateValues.end(), profileFps) == frameRateValues.end()) return 2;
     const auto timer = SetTimer(nullptr, 0, 10, profileTick);
     wWinMain(GetModuleHandleW(nullptr), nullptr, nullptr, SW_SHOWNORMAL);

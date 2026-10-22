@@ -33,13 +33,14 @@ public:
         score_ = static_cast<int>(earnedWeight_ * maximumScore_ / (totalUnits_ * 100));
     }
     int value() const { return score_; }
-    std::wstring_view rank() const {
-        if (score_ >= 950'000) return L"S";
-        if (score_ >= 900'000) return L"AAA";
-        if (score_ >= 800'000) return L"AA";
-        if (score_ >= 700'000) return L"A";
-        if (score_ >= 600'000) return L"B";
-        if (score_ >= 500'000) return L"C";
+    static std::wstring_view rankForScore(int score) {
+        if (score >= 950'000) return L"S";
+        if (score >= 900'000) return L"AAA";
+        if (score >= 800'000) return L"AA";
+        if (score >= 700'000) return L"A";
+        if (score >= 600'000) return L"B";
+        if (score >= 500'000) return L"C";
         return L"F";
     }
+    std::wstring_view rank() const { return rankForScore(score_); }
 };

@@ -2,6 +2,11 @@ cmake_minimum_required(VERSION 3.24)
 cmake_policy(SET CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 project(BmsPlayerCpp LANGUAGES CXX)
+option(BMS_ENABLE_NVIDIA_REFLEX "Enable optional NVIDIA Reflex driver integration" ON)
+if(NOT BMS_ENABLE_NVIDIA_REFLEX)
+    add_compile_definitions(BMS_DISABLE_NVIDIA_REFLEX)
+endif()
+
 enable_testing()
 
 enable_language(RC)
@@ -126,7 +131,9 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/third_party/signalsmith-stretch/LICENSE.txt $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/Signalsmith-Stretch.txt
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/third_party/signalsmith-stretch/signalsmith-linear/LICENSE.txt $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/Signalsmith-Linear.txt)
+        ${CMAKE_SOURCE_DIR}/third_party/signalsmith-stretch/signalsmith-linear/LICENSE.txt $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/Signalsmith-Linear.txt
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/third_party/nvapi/License.txt $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/NVIDIA-NVAPI.txt)
 
 add_executable(BmsPerformanceExperiment EXCLUDE_FROM_ALL tests/PerformanceExperiment.cpp)
 target_link_libraries(BmsPerformanceExperiment PRIVATE bms_core)

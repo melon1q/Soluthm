@@ -185,8 +185,10 @@ int gResolutionWidth{}, gResolutionHeight{};
 bool gResolutionConfigured{};
 std::vector<DisplayResolution> gResolutionOptions;
 HWND gGearChoice{}, gCompositionChoice{};
-HWND gSubpixelChoice{}, gAntialiasChoice{}, gLowLatencyChoice{};
+HWND gSubpixelChoice{}, gAntialiasChoice{}, gLowLatencyChoice{}, gLowLatencyStatus{};
 bool gNoteSubpixel = true, gNoteAntialias = true;
+bool gReflexRequested = false;
+bool gLatencyInputPump = false;
 std::array<HWND, 5> gCategoryButtons{};
 std::array<HWND, 4> gVolumeSliders{}, gVolumeValues{};
 std::unordered_map<HWND, int> gSettingsControlCategory;
@@ -242,7 +244,7 @@ bool gResultGaugeFailed{};
 std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{}, gListSelectedFont{}, gListLevelFont{}, gListSelectedLevelFont{};
-HFONT gBrowseTitleFont{}, gBrowseLevelFont{}, gBrowseMetadataFont{};
+HFONT gBrowseTitleFont{}, gBrowseLevelFont{}, gBrowseMetadataFont{}, gBrowseRankFont{};
 HFONT gComboFont{}, gJudgementFont{};
 HFONT gResultRankFont{}, gResultScoreFont{};
 HFONT gResultTitleFont{}, gResultDetailsFont{}, gResultNextFont{};
@@ -464,6 +466,7 @@ void loadDisplaySettings() {
     const UINT legacyComposition = GetPrivateProfileIntW(L"Display", L"DirectComposition", 1, gSettingsFile.c_str());
     gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"GpuRendering", legacyComposition, gSettingsFile.c_str()) != 0;
     gNoteSubpixel = GetPrivateProfileIntW(L"Display", L"NoteSubpixel", 1, gSettingsFile.c_str()) != 0;
+    gReflexRequested = GetPrivateProfileIntW(L"Display", L"NvidiaReflex", 0, gSettingsFile.c_str()) != 0;
     gNoteAntialias = GetPrivateProfileIntW(L"Display", L"NoteAntialias", 1, gSettingsFile.c_str()) != 0;
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
     for (size_t i = 0; i < volumeKeys.size(); ++i)
@@ -536,6 +539,7 @@ void saveDisplaySettings() {
     const std::wstring noteHeight = std::to_wstring(gNoteHeight);
     WritePrivateProfileStringW(L"Display", L"FPS", fps.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"NoteSubpixel", gNoteSubpixel ? L"1" : L"0", gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"NvidiaReflex", gReflexRequested ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"NoteAntialias", gNoteAntialias ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"JudgeLineOffset", judgeOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"SpeedSteps", speed.c_str(), gSettingsFile.c_str());
@@ -1428,6 +1432,8 @@ void pausePlayback(bool focusMenu = true) {
     if (!gPlaying || gPaused || !gAudio.pause()) return;
     gPlayhead = gAudio.positionSeconds();
     gPaused = true;
+    gCompositionPresenter.lowLatency().endFrame();
+    gCompositionPresenter.lowLatency().request(latency::Mode::Off);
     gPauseSelection = 0;
     layoutControls();
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_SHOW);
@@ -2006,6 +2012,22 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
     return false;
 }
 
+void drawBrowsePlayRecord(HDC dc, const PlayRecord* record, const BrowsePanelLayout& panel) {
+    if (!record) return;
+    const std::wstring recordText = L"최대 콤보  " + std::to_wstring(record->maxCombo) +
+        L"\r\n" + recordAccuracyText(record->bestAccuracyScore);
+    const int recordRight = 24 + panel.width * 2 / 3;
+    RECT recordRect{24, panel.startY, recordRight, panel.infoY};
+    const auto recordFont = SelectObject(dc, gBrowseMetadataFont ? gBrowseMetadataFont : gFont);
+    SetTextColor(dc, RGB(226, 232, 240)); SetBkMode(dc, TRANSPARENT);
+    DrawTextW(dc, recordText.c_str(), -1, &recordRect, DT_LEFT | DT_VCENTER | DT_NOPREFIX);
+    if (recordFont) SelectObject(dc, recordFont);
+    const std::wstring rankText(ResultScore::rankForScore(record->bestAccuracyScore));
+    RECT rankRect{recordRight, panel.startY, 24 + panel.width, panel.infoY};
+    drawTextBody(dc, rankText, rankRect, gBrowseRankFont ? gBrowseRankFont : gFont,
+        RGB(255, 214, 20));
+}
+
 void drawBrowseScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
     fillRect(dc, client, RGB(64, 64, 64));
@@ -2054,14 +2076,7 @@ void drawBrowseScreen(HDC dc) {
         drawText(dc, L"BPM  " + number(chart.initialBpm, 1), 24, panel.bpmY, RGB(210, 220, 232), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
         drawText(dc, L"[" + (chart.playLevel.empty() ? std::wstring(L"--") : chart.playLevel) + L"]", 24, panel.levelY, RGB(245, 248, 252), gBrowseLevelFont ? gBrowseLevelFont : gFont);
         const auto* record = playRecordForChart(static_cast<size_t>(index));
-        const std::wstring recordText = record ?
-            L"최대 콤보  " + std::to_wstring(record->maxCombo) + L"\r\n" + recordAccuracyText(record->bestAccuracyScore) :
-            L"최대 콤보  --\r\n정확도  --";
-        RECT recordRect{24, panel.startY, 24 + std::max(1, (panel.width - 16) / 2), panel.startY + panel.startHeight};
-        const auto recordFont = SelectObject(dc, gSmallFont ? gSmallFont : gFont);
-        SetTextColor(dc, RGB(226, 232, 240)); SetBkMode(dc, TRANSPARENT);
-        DrawTextW(dc, recordText.c_str(), -1, &recordRect, DT_LEFT | DT_VCENTER | DT_NOPREFIX);
-        if (recordFont) SelectObject(dc, recordFont);
+        drawBrowsePlayRecord(dc, record, panel);
     } else drawText(dc, L"곡을 선택하세요", 24, 140, RGB(245, 248, 252), gBrowseTitleFont ? gBrowseTitleFont : gFont);
     if (saved) RestoreDC(dc, saved);
     drawText(dc, L"왼쪽 클릭: 증가  ·  오른쪽 클릭: 감소", 24, gWindowHeight - 176, RGB(168, 179, 193), gSmallFont);
@@ -3121,10 +3136,14 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         SendMessageW(gAntialiasChoice, BM_SETCHECK, gNoteAntialias ? BST_CHECKED : BST_UNCHECKED, 0);
         settingsControl(window, L"STATIC", L"저지연 기능", 0, 0, 24, 414, 300, 24);
         gLowLatencyChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_LOW_LATENCY, 24, 442, 330, 160);
-        for (const wchar_t* name : {L"끔", L"NVIDIA Reflex", L"AMD Anti-Lag 2"}) SendMessageW(gLowLatencyChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
-        SendMessageW(gLowLatencyChoice, CB_SETCURSEL, 0, 0);
-        EnableWindow(gLowLatencyChoice, FALSE);
-        settingsControl(window, L"STATIC", L"Reflex / Anti-Lag 2: SDK 미연결", 0, 0, 400, 446, 330, 48);
+        const auto reflexCapability = latency::probeReflex();
+        const bool reflexAvailable = reflexCapability.supported && gCompositionEnabled &&
+            gCompositionPresenter.lowLatency().status(latency::Mode::Reflex) != latency::Status::SessionDisabled;
+        for (const wchar_t* name : {L"끔", L"NVIDIA Reflex"}) SendMessageW(gLowLatencyChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+        SendMessageW(gLowLatencyChoice, CB_SETCURSEL, gReflexRequested ? 1 : 0, 0);
+        EnableWindow(gLowLatencyChoice, reflexAvailable);
+        gLowLatencyStatus = settingsControl(window, L"STATIC", reflexAvailable ? L"NVIDIA Reflex 사용 가능\r\nAMD Anti-Lag 2: 사용 불가" :
+            L"Reflex: GPU/드라이버 지원 및 GPU 사용 필요\r\nAMD Anti-Lag 2: 사용 불가", 0, 0, 400, 442, 330, 64);
         gCreatingSettingsCategory = 0;
         heading(L"게임플레이", 24, 96, 710);
         settingsControl(window, L"STATIC", L"BGA 밝기", 0, 0, 24, 194, 250, 24);
@@ -3479,6 +3498,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             gSongPreviewEnabled = SendMessageW(gSongPreviewChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
             updateBrowseMedia(); saveDisplaySettings(); return 0;
         }
+        if (id == ID_LOW_LATENCY && HIWORD(wParam) == CBN_SELCHANGE) {
+            gReflexRequested = SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0) == 1;
+            if (!gReflexRequested) gCompositionPresenter.lowLatency().request(latency::Mode::Off);
+            saveDisplaySettings(); return 0;
+        }
         if (id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS) {
             if (id == ID_NOTE_SUBPIXEL) gNoteSubpixel = SendMessageW(gSubpixelChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
             else gNoteAntialias = SendMessageW(gAntialiasChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -3489,6 +3513,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (id == ID_COMPOSITION) {
             gCompositionEnabled = SendMessageW(gCompositionChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
             if (gGpuLimitSlider) EnableWindow(gGpuLimitSlider, gCompositionEnabled);
+            const bool reflexAvailable = gCompositionEnabled && latency::probeReflex().supported &&
+                gCompositionPresenter.lowLatency().status(latency::Mode::Reflex) != latency::Status::SessionDisabled;
+            if (gLowLatencyChoice) EnableWindow(gLowLatencyChoice, reflexAvailable);
+            if (gLowLatencyStatus) setText(gLowLatencyStatus, reflexAvailable ? L"NVIDIA Reflex 사용 가능\r\nAMD Anti-Lag 2: 사용 불가" :
+                L"Reflex: GPU/드라이버 지원 및 GPU 사용 필요\r\nAMD Anti-Lag 2: 사용 불가");
             gGpuFrameAccumulator = 100;
             gGpuUnavailable = false;
             gCompositionPresenter.reset(); saveDisplaySettings(); return 0;
@@ -3623,7 +3652,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gBgaDarknessChoice = nullptr;
         gLaneCoverSlider = gLaneCoverValue = nullptr;
         gScreenModeChoice = gResolutionChoice = gGearChoice = gCompositionChoice = nullptr; gResolutionOptions.clear(); gSettingsScroll = 0;
-        gSubpixelChoice = gAntialiasChoice = gLowLatencyChoice = nullptr;
+        gSubpixelChoice = gAntialiasChoice = gLowLatencyChoice = gLowLatencyStatus = nullptr;
         gColorChoices.fill(nullptr);
         gSeparatorButtons.fill(nullptr);
         EnableWindow(gWindow, TRUE);
@@ -3832,6 +3861,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gListLevelFont = CreateFontW(-25, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gListSelectedLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseTitleFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gBrowseRankFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
         gBrowseLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseMetadataFont = CreateFontW(-30, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gHudBoldFont = CreateFontW(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -4116,6 +4146,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
     case WM_PAINT: {
+        if (gPlaying && !gPaused && gLatencyInputPump) {
+            PAINTSTRUCT deferred{}; BeginPaint(window, &deferred); EndPaint(window, &deferred);
+            return 0; // The simulation update below re-invalidates after input sampling.
+        }
         PAINTSTRUCT ps{}; HDC dc = BeginPaint(window, &ps);
         RECT client{};
         GetClientRect(window, &client);
@@ -4127,6 +4161,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gCompositionPresenter.setVsync(gTargetFps == vsyncFps);
             gCompositionPresenter.setAntialias(gNoteAntialias);
             if (gGpuFrame && !gCompositionPresenter.prepare(window, width, height)) { gGpuFrame = false; gGpuUnavailable = true; }
+            if (gGpuFrame) {
+                const int limit = gTargetFps > 0 ? gTargetFps : unlimitedFpsLimit;
+                gCompositionPresenter.lowLatency().request(gReflexRequested && !gPaused ? latency::Mode::Reflex : latency::Mode::Off,
+                    static_cast<uint32_t>((1'000'000 + limit - 1) / limit));
+            }
             if (gGpuFrame && !shouldRenderGpuFrame()) {
                 gGpuFrame = false;
                 EndPaint(window, &ps);
@@ -4141,6 +4180,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window, &ps);
                 return 0;
             }
+            if (gPlaying && !gPaused && gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
             if (gPlaying) drawGameScreen(gBackBufferDc);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc);
@@ -4201,6 +4241,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gListSelectedLevelFont) DeleteObject(gListSelectedLevelFont);
         if (gBrowseTitleFont) DeleteObject(gBrowseTitleFont);
         if (gBrowseLevelFont) DeleteObject(gBrowseLevelFont);
+        if (gBrowseRankFont) DeleteObject(gBrowseRankFont);
         if (gBrowseMetadataFont) DeleteObject(gBrowseMetadataFont);
         if (gSongRowImages) ImageList_Destroy(gSongRowImages);
         if (gHudBoldFont) DeleteObject(gHudBoldFont);
@@ -4335,6 +4376,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     MSG message{};
     bool running = true;
     while (running) {
+        auto& latencyControl = gCompositionPresenter.lowLatency();
+        bool latencyFrame = false;
+        if (gPlaying && !gPaused && gCompositionEnabled && !gGpuUnavailable &&
+            (latencyControl.active() == latency::Mode::Reflex || gFramePacer.due())) {
+            latencyFrame = latencyControl.beginFrame();
+        }
+        gLatencyInputPump = latencyFrame;
         // Bound message processing so continuous input cannot starve a due frame.
         for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
             if (message.message == WM_QUIT) { running = false; break; }
@@ -4384,7 +4432,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        if (!running) break;
+        gLatencyInputPump = false;
+        if (!running) { latencyControl.endFrame(); break; }
+        if (!gPlaying || gPaused) latencyControl.endFrame();
         if (!gPlaying && !gShowingResult && !gLoading) {
             tickBrowseMedia();
             if (gBrowseBackgroundMode == 1) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
@@ -4400,12 +4450,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             continue;
         }
         if (gPlaying) {
-            if (gFramePacer.due()) {
+            if (latencyFrame || gFramePacer.due()) {
                 if (gShowResourceUsage || gCpuLimitPercent < 100) gSystemResources.sample();
                 const int cpuWait = gSystemResources.cpuThrottleWaitMilliseconds(gCpuLimitPercent, gTargetFps);
                 if (cpuWait > 0)
                     MsgWaitForMultipleObjectsEx(0, nullptr, static_cast<DWORD>(cpuWait), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                 updatePlaybackFrame();
+                latencyControl.endFrame();
                 gFramePacer.advance();
                 continue;
             }

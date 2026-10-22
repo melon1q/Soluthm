@@ -79,7 +79,7 @@ int main() {
             require(sharpEdge == 32 || sharpEdge == 255, "GPU antialias toggle retained a blended edge");
             renderer.setAntialias(true);
             require(renderer.lowLatency().active() == latency::Mode::Off &&
-                renderer.lowLatency().status(latency::Mode::Reflex) == latency::Status::SdkMissing,
+                renderer.lowLatency().waitOwner() == latency::WaitOwner::ExistingFramePacer,
                 "GPU initialization required or activated an absent low-latency SDK");
             const uint32_t animated = pixels[12 * size + 12];
             require(((animated >> 16) & 255) >= 126 && ((animated >> 16) & 255) <= 129 &&
@@ -110,6 +110,26 @@ int main() {
             pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
             require(((pixels[2 * size + 2] >> 16) & 255) <= 17, "moving hybrid CPU region left stale pixels");
             require((pixels[2 * size + 26] & 0xffffffu) == 0x204080u, "moved hybrid CPU region disappeared");
+        }
+        {
+            std::vector<uint32_t> reflexBase(64*64, 0xff202020u);
+            auto& reflex = renderer.lowLatency();
+            if (reflex.status(latency::Mode::Reflex) == latency::Status::Ready) {
+                ShowWindow(window, SW_SHOWNORMAL); SetForegroundWindow(window);
+                require(reflex.request(latency::Mode::Reflex, 4167), "supported NVIDIA device rejected Reflex ON");
+                for (int i=0; i<60; ++i) {
+                    MSG message{}; while (PeekMessageW(&message, window, 0, 0, PM_REMOVE)) { TranslateMessage(&message); DispatchMessageW(&message); }
+                    require(reflex.beginFrame(), "real Reflex Sleep/markers failed");
+                    reflex.renderStart();
+                    require(renderer.present(window, reflexBase.data(), 64, 64), "Reflex presentation failed");
+                    reflex.endFrame();
+                }
+                require(reflex.active()==latency::Mode::Reflex, "real SDK disabled itself");
+                require(reflex.enabledInDriver(), "driver did not confirm Reflex low latency mode after frames");
+                require(reflex.request(latency::Mode::Off) && reflex.active()==latency::Mode::Off,
+                    "real Reflex OFF failed");
+                std::cout << "Real NVIDIA Reflex: ON, Sleep, frame markers, Present and OFF passed.\n";
+            } else std::cout << "NVIDIA Reflex unsupported or driver runtime absent; ordinary GPU fallback verified.\n";
         }
         renderer.reset();
         std::cout << "Hardware GPU: notes, fractional edges, cover, alpha HUD, resizing and presentation passed.\n";

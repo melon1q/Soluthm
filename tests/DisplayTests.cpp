@@ -94,6 +94,30 @@ int wmain(int argc, wchar_t** argv) {
         RECT gameClient{}; GetClientRect(gWindow, &gameClient);
         gWindowWidth = gameClient.right; gWindowHeight = gameClient.bottom;
         ensureBackBuffer(dc, gWindowWidth, gWindowHeight);
+        {
+            const auto oldMetadata = gBrowseMetadataFont, oldRank = gBrowseRankFont;
+            gBrowseMetadataFont = CreateFontW(-28, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            gBrowseRankFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            auto* canvas = static_cast<uint32_t*>(gBackBufferPixels);
+            const size_t count = static_cast<size_t>(gWindowWidth)*gWindowHeight;
+            std::fill_n(canvas, count, 0xff404040u);
+            const BrowsePanelLayout panel(gWindowWidth,gWindowHeight);
+            drawBrowsePlayRecord(gBackBufferDc,nullptr,panel); GdiFlush();
+            require(std::all_of(canvas,canvas+count,[](uint32_t p){ return p==0xff404040u; }),
+                "unplayed chart still painted record labels");
+            PlayRecord record; record.played=true; record.maxCombo=1234; record.bestAccuracyScore=950000;
+            drawBrowsePlayRecord(gBackBufferDc,&record,panel); GdiFlush();
+            int rankTop=gWindowHeight, rankBottom=0;
+            for(int y=0;y<gWindowHeight;++y) for(int x=24+panel.width*2/3;x<24+panel.width;++x) {
+                const auto pixel=canvas[y*gWindowWidth+x];
+                if ((pixel&0xffffffu)!=0x404040u) { rankTop=std::min(rankTop,y); rankBottom=std::max(rankBottom,y); }
+            }
+            require(rankBottom-rankTop>40, "rank grade was not enlarged");
+            DeleteObject(gBrowseMetadataFont); DeleteObject(gBrowseRankFont);
+            gBrowseMetadataFont=oldMetadata; gBrowseRankFont=oldRank;
+        }
         for (const auto flags : {std::pair{true, true}, std::pair{false, true}, std::pair{true, false}}) {
             gNoteSubpixel = flags.first; gNoteAntialias = flags.second;
             auto* buffer = static_cast<uint32_t*>(gBackBufferPixels);

@@ -1,6 +1,7 @@
 #pragma once
 #include "PerformanceTrace.h"
 #include "LowLatency.h"
+#include "ReflexBackend.h"
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dcomp.h>
@@ -67,9 +68,11 @@ class CompositionPresenter {
     uint64_t presentationWindowFrames_{};
     unsigned presentationFps_{};
 public:
+    CompositionPresenter() { lowLatency_.install(latency::Mode::Reflex, std::make_unique<latency::ReflexBackend>()); }
     void setVsync(bool enabled) { vsync_ = enabled; }
     void setAntialias(bool enabled) { antialias_ = enabled; }
     const latency::Controller& lowLatency() const { return lowLatency_; }
+    latency::Controller& lowLatency() { return lowLatency_; }
     void reset() {
         lowLatency_.detach();
         hybridBackdrop_.Reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
@@ -248,9 +251,12 @@ public:
         Ptr<ID3D11Texture2D> buffer;
         if (FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)))) { reset(); return false; }
         context_->CopyResource(buffer.Get(), frame_.Get());
+        lowLatency_.renderEnd();
+        lowLatency_.presentStart();
         // Synchronization is opt-in; numeric/unlimited limits submit the newest
         // frame without requesting an additional vertical-blank interval.
         const HRESULT shown = swap_->Present(vsync_ ? 1 : 0, DXGI_PRESENT_DO_NOT_WAIT);
+        lowLatency_.presentEnd();
         if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { presentationDeferred_ = true; ++deferredFrames_; }
         else if (SUCCEEDED(shown)) {
             ++submittedFrames_;

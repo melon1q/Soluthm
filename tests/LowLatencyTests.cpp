@@ -1,41 +1,63 @@
 #include "LowLatency.h"
 #include <iostream>
 #include <stdexcept>
-
-void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
-struct State { int probes{}, releases{}; };
+#include <vector>
+#include <utility>
+void require(bool v, const char* message) { if (!v) throw std::runtime_error(message); }
+struct State {
+    int probes{}, releases{}, waits{}, configurations{};
+    bool supported=true, enabled{}, failConfigure{}, failSleep{}, failMarker{};
+    uint32_t interval{};
+    std::vector<std::pair<uint64_t, latency::Marker>> markers;
+};
 class ProbeBackend final : public latency::Backend {
-    State& state_;
-    bool supported_;
+    State& s_;
 public:
-    ProbeBackend(State& state, bool supported) : state_(state), supported_(supported) {}
-    latency::Capability probe(latency::Device) noexcept override { ++state_.probes; return {true, supported_}; }
-    void release() noexcept override { ++state_.releases; }
+    ProbeBackend(State& s): s_(s) {}
+    latency::Capability probe(latency::Device) noexcept override { ++s_.probes; return {true,s_.supported}; }
+    bool configure(bool on, uint32_t interval) noexcept override { ++s_.configurations; s_.enabled=on; s_.interval=interval; return !s_.failConfigure; }
+    bool sleep() noexcept override { ++s_.waits; return !s_.failSleep; }
+    bool enabledInDriver() noexcept override { return s_.enabled; }
+    bool marker(uint64_t id, latency::Marker m) noexcept override { s_.markers.emplace_back(id,m); return !s_.failMarker; }
+    void release() noexcept override { ++s_.releases; s_.enabled=false; }
 };
 int main() {
     using namespace latency;
     try {
-        State nvidia, amd;
-        Controller control;
-        require(control.active() == Mode::Off && control.waitOwner() == WaitOwner::ExistingFramePacer, "SDK-free default changed pacing");
-        for (const auto mode : {Mode::Reflex, Mode::AntiLag2}) {
-            require(control.status(mode) == Status::SdkMissing && !control.selectable(mode), "missing SDK advertised as supported");
-            require(!control.request(mode) && control.active() == Mode::Off, "missing SDK activated");
+        State s;
+        Controller c;
+        require(c.active()==Mode::Off && c.waitOwner()==WaitOwner::ExistingFramePacer, "default owner changed");
+        require(!c.request(Mode::Reflex) && !c.beginFrame(), "missing SDK activated");
+        c.install(Mode::Reflex,std::make_unique<ProbeBackend>(s));
+        int device{}; c.attach({&device,0x10de});
+        require(c.selectable(Mode::Reflex) && !c.selectable(Mode::AntiLag2), "vendor capability leaked");
+        require(c.beginFrame(), "OFF markers unavailable");
+        c.renderStart(); c.renderEnd(); c.presentStart(); c.presentEnd(); c.endFrame();
+        require(s.waits==0, "OFF called SDK sleep");
+        const std::vector<Marker> expected{Marker::SimulationStart,Marker::InputSample,Marker::SimulationEnd,
+            Marker::RenderStart,Marker::RenderEnd,Marker::PresentStart,Marker::PresentEnd};
+        require(s.markers.size()==expected.size(), "marker count incorrect");
+        for (size_t i=0;i<expected.size();++i) require(s.markers[i].first==1 && s.markers[i].second==expected[i], "marker ID/order mismatch");
+        require(c.request(Mode::Reflex,667) && s.enabled && s.interval==667 && c.waitOwner()==WaitOwner::Reflex, "Reflex did not take wait ownership");
+        const int configurations=s.configurations;
+        require(c.request(Mode::Reflex,667) && s.configurations==configurations, "unchanged settings reconfigured SDK");
+        require(c.beginFrame() && !c.beginFrame() && s.waits==1, "duplicate Sleep within frame");
+        c.renderStart(); c.renderEnd(); c.endFrame(); // busy presentation queue: no Present/retry/sleep.
+        require(s.markers.back().second==Marker::RenderEnd, "deferred frame fabricated Present");
+        require(c.beginFrame() && c.frameId()==3 && s.waits==2, "deferred frame reused ID");
+        c.endFrame();
+        require(c.request(Mode::Off) && !s.enabled && c.waitOwner()==WaitOwner::ExistingFramePacer, "OFF did not restore pacing");
+        require(c.request(Mode::Reflex,4167), "could not re-enable");
+        s.failSleep=true; require(!c.beginFrame() && c.status(Mode::Reflex)==Status::SessionDisabled && c.active()==Mode::Off && !s.enabled, "Sleep failure did not restore default path");
+        const int probes=s.probes; c.attach({&device,0x10de});
+        require(s.probes==probes && !c.request(Mode::Reflex), "failed session retried after device recreation");
+        for (int failure=0;failure<2;++failure) {
+            State f; Controller broken; broken.install(Mode::Reflex,std::make_unique<ProbeBackend>(f)); broken.attach({&device,0x10de});
+            f.failConfigure=failure==0; f.failMarker=failure==1;
+            if (!failure) require(!broken.request(Mode::Reflex,667), "configuration failure ignored");
+            else require(!broken.beginFrame(), "marker failure ignored");
+            require(broken.status(Mode::Reflex)==Status::SessionDisabled && broken.waitOwner()==WaitOwner::ExistingFramePacer, "failure retained wait ownership");
         }
-        control.install(Mode::Reflex, std::make_unique<ProbeBackend>(nvidia, true));
-        control.install(Mode::AntiLag2, std::make_unique<ProbeBackend>(amd, false));
-        int fakeDevice{};
-        control.attach({&fakeDevice, 0x10de});
-        require(control.status(Mode::Reflex) == Status::Ready && control.status(Mode::AntiLag2) == Status::Unsupported, "backend availability was shared across vendors");
-        require(!control.request(Mode::Reflex) && control.active() == Mode::Off, "stage 2 enabled SDK control before marker integration");
-        control.failSession(Mode::Reflex);
-        const int probes = nvidia.probes;
-        control.attach({&fakeDevice, 0x10de});
-        require(nvidia.probes == probes && control.status(Mode::Reflex) == Status::SessionDisabled, "failed backend retried within the session");
-        require(amd.probes == 2 && control.waitOwner() == WaitOwner::ExistingFramePacer, "one backend failure changed another backend or wait owner");
-        control.detach();
-        require(control.active() == Mode::Off && nvidia.releases > 0 && amd.releases > 0, "device detach did not restore default path");
-        require(control.request(Mode::Off), "feature could not be switched off");
-        std::cout << "SDK-free fallback, independent capability probes, session disable and single wait owner passed.\n";
-    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
+        std::cout << "Reflex marker IDs/order, OFF baseline, single Sleep, deferred frames, cached configuration and session fallback passed.\n";
+    } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
 }
