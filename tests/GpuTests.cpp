@@ -113,9 +113,20 @@ int main() {
         }
         {
             std::vector<uint32_t> reflexBase(64*64, 0xff202020u);
+            for (const bool composition : {false, true, false, true}) {
+                renderer.setDirectComposition(composition);
+                require(renderer.prepare(window, 64, 64), "output backend switch failed");
+                require(renderer.usesDirectComposition() == composition, "DirectComposition checkbox did not change output backend");
+                const auto pixels = GpuTestAccess::renderAndRead(renderer, reflexBase, {}, 64);
+                require((pixels[0] & 0xffffffu) == 0x202020u, "output switch changed the GPU frame");
+                require(renderer.present(window, reflexBase.data(), 64, 64), "switched output could not present");
+            }
             auto& reflex = renderer.lowLatency();
             if (reflex.status(latency::Mode::Reflex) == latency::Status::Ready) {
                 ShowWindow(window, SW_SHOWNORMAL); SetForegroundWindow(window);
+                for (const bool composition : {true, false}) {
+                renderer.setDirectComposition(composition);
+                require(renderer.prepare(window, 64, 64), "Reflex output switch failed");
                 require(reflex.request(latency::Mode::Reflex, 4167), "supported NVIDIA device rejected Reflex ON");
                 for (int i=0; i<60; ++i) {
                     MSG message{}; while (PeekMessageW(&message, window, 0, 0, PM_REMOVE)) { TranslateMessage(&message); DispatchMessageW(&message); }
@@ -128,7 +139,8 @@ int main() {
                 require(reflex.enabledInDriver(), "driver did not confirm Reflex low latency mode after frames");
                 require(reflex.request(latency::Mode::Off) && reflex.active()==latency::Mode::Off,
                     "real Reflex OFF failed");
-                std::cout << "Real NVIDIA Reflex: ON, Sleep, frame markers, Present and OFF passed.\n";
+                }
+                std::cout << "Real NVIDIA Reflex: composition/native output, ON, Sleep, frame markers, Present and OFF passed.\n";
             } else std::cout << "NVIDIA Reflex unsupported or driver runtime absent; ordinary GPU fallback verified.\n";
         }
         renderer.reset();

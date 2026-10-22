@@ -319,7 +319,7 @@ int wmain(int argc, wchar_t** argv) {
         gNoteHeight = 22; saveDisplaySettings();
         gNoteHeight = 12; loadDisplaySettings();
         require(gNoteHeight == 22, "note height setting was not persisted and restored");
-        const bool compositionBefore = gCompositionEnabled;
+        const bool compositionBefore = gCompositionEnabled, directCompositionBefore = gDirectCompositionEnabled;
         WritePrivateProfileStringW(L"Display", L"GpuRendering", nullptr, gSettingsFile.c_str());
         WritePrivateProfileStringW(L"Display", L"DirectComposition", L"0", gSettingsFile.c_str());
         loadDisplaySettings();
@@ -327,8 +327,16 @@ int wmain(int argc, wchar_t** argv) {
         WritePrivateProfileStringW(L"Display", L"DirectComposition", L"1", gSettingsFile.c_str());
         WritePrivateProfileStringW(L"Display", L"GpuRendering", L"0", gSettingsFile.c_str());
         loadDisplaySettings();
+        require(!gCompositionEnabled && gDirectCompositionEnabled, "GPU OFF changed the independent DirectComposition preference");
+        gCompositionEnabled = true; gDirectCompositionEnabled = false;
+        saveDisplaySettings();
+        gCompositionEnabled = false; gDirectCompositionEnabled = true;
+        loadDisplaySettings();
+        require(gCompositionEnabled && !gDirectCompositionEnabled, "GPU and DirectComposition settings were not saved independently");
+        WritePrivateProfileStringW(L"Display", L"GpuRendering", L"0", gSettingsFile.c_str());
+        loadDisplaySettings();
         require(!gCompositionEnabled, "legacy setting overrode the newer GPU preference");
-        gCompositionEnabled = compositionBefore;
+        gCompositionEnabled = compositionBefore; gDirectCompositionEnabled = directCompositionBefore;
         std::filesystem::remove(gSettingsFile);
         gSettingsFile.clear();
         const auto alphaPath = std::filesystem::path(argv[1]) / L"display-miss-alpha.png";

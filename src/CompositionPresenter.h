@@ -50,6 +50,7 @@ class CompositionPresenter {
     bool hybridReadyPermit_{};
     bool vsync_{};
     bool antialias_ = true;
+    bool directComposition_ = true;
     latency::Controller lowLatency_;
     int overlayWidth_{}, overlayHeight_{};
     int width_{}, height_{};
@@ -71,6 +72,11 @@ public:
     CompositionPresenter() { lowLatency_.install(latency::Mode::Reflex, std::make_unique<latency::ReflexBackend>()); }
     void setVsync(bool enabled) { vsync_ = enabled; }
     void setAntialias(bool enabled) { antialias_ = enabled; }
+    void setDirectComposition(bool enabled) {
+        if (directComposition_ == enabled) return;
+        reset(); directComposition_ = enabled;
+    }
+    bool usesDirectComposition() const { return composition_ != nullptr; }
     const latency::Controller& lowLatency() const { return lowLatency_; }
     latency::Controller& lowLatency() { return lowLatency_; }
     void reset() {
@@ -90,6 +96,7 @@ public:
         brush_.Reset(); drawingTarget_.Reset(); drawingFactory_.Reset();
         rectangles_.clear(); overlayWidth_ = overlayHeight_ = 0;
         visual_.Reset(); target_.Reset(); composition_.Reset(); swap_.Reset();
+        if (context_) { context_->ClearState(); context_->Flush(); }
         context_.Reset(); device_.Reset(); width_ = height_ = 0;
     }
     bool prepare(HWND window, int width, int height) {
@@ -108,11 +115,18 @@ public:
             desc.BufferCount = 2; desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
             desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
             desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
-            if (FAILED(factory->CreateSwapChainForComposition(device_.Get(), &desc, nullptr, &swap_)) ||
-                FAILED(DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&composition_))) ||
-                FAILED(composition_->CreateTargetForHwnd(window, TRUE, &target_)) ||
-                FAILED(composition_->CreateVisual(&visual_)) || FAILED(visual_->SetContent(swap_.Get())) ||
-                FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())) { reset(); return false; }
+            if (directComposition_) {
+                if (FAILED(factory->CreateSwapChainForComposition(device_.Get(), &desc, nullptr, &swap_)) ||
+                    FAILED(DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&composition_))) ||
+                    FAILED(composition_->CreateTargetForHwnd(window, TRUE, &target_)) ||
+                    FAILED(composition_->CreateVisual(&visual_)) || FAILED(visual_->SetContent(swap_.Get())) ||
+                    FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())) { reset(); return false; }
+            } else {
+                if (FAILED(factory->CreateSwapChainForHwnd(device_.Get(), window, &desc, nullptr, nullptr, &swap_))) {
+                    reset(); return false;
+                }
+            }
+            factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
             width_ = width; height_ = height;
             DXGI_ADAPTER_DESC adapterInfo{};
             adapter->GetDesc(&adapterInfo);
