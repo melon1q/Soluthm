@@ -1106,7 +1106,6 @@ void buildSongGroups() {
     for (size_t chartIndex = 0; chartIndex < gCharts.size(); ++chartIndex) {
         const auto& chart = gCharts[chartIndex];
         auto identity = bms::songGroupIdentity(chart, baseTitles[chartIndex]);
-        identity += chart.playable ? L"\x1fplayable" : L"\x1fhidden";
         auto [entry, inserted] = byIdentity.try_emplace(std::move(identity), gSongGroups.size());
         if (inserted) {
             SongGroup group;
@@ -1123,6 +1122,7 @@ void buildSongGroups() {
         std::stable_sort(group.chartIndices.begin(), group.chartIndices.end(), [&](size_t leftIndex, size_t rightIndex) {
             const auto& left = gCharts[leftIndex];
             const auto& right = gCharts[rightIndex];
+            if (left.playable != right.playable) return left.playable;
             const int levelOrder = bms::comparePlayLevelAscending(left, right);
             if (levelOrder != 0) return levelOrder < 0;
             const int subtitleGroup = songNameGroup(left.subtitle);

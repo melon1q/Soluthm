@@ -14,24 +14,94 @@ inline std::wstring trimSongTitle(std::wstring title) {
 
 inline std::wstring songTitleWithoutChartLabel(const std::wstring& title) {
     auto base = trimSongTitle(title);
+    bool stripped = false;
+    // BMS titles also use Japanese or full-width brackets around chart labels.
+    // Normalize only for grouping; preserve the original display metadata.
+    for (auto& character : base) {
+        if (character >= L'！' && character <= L'～') character -= 0xfee0;
+        if (character == L'　') character = L' ';
+        if (character == L'－' || character == L'–' || character == L'—' || character == L'−') character = L'-';
+        if (character == L'【' || character == L'［') character = L'[';
+        else if (character == L'】' || character == L'］') character = L']';
+        else if (character == L'（') character = L'(';
+        else if (character == L'）') character = L')';
+    }
     // Old charts often put the chart label in #TITLE instead of #SUBTITLE.
-    while (!base.empty() && base.back() == L']') {
+    while (!base.empty() && (base.back() == L']' || base.back() == L')')) {
+        const bool round = base.back() == L')';
+        const wchar_t closing = round ? L')' : L']', opener = round ? L'(' : L'[';
         int depth = 0;
         size_t opening = std::wstring::npos;
         for (size_t i = base.size(); i-- > 0;) {
-            if (base[i] == L']') ++depth;
-            else if (base[i] == L'[' && --depth == 0) { opening = i; break; }
+            if (base[i] == closing) ++depth;
+            else if (base[i] == opener && --depth == 0) { opening = i; break; }
         }
         if (opening == std::wstring::npos || opening == 0) break;
+        if (round) {
+            auto label = toLower(trimSongTitle(base.substr(opening + 1, base.size() - opening - 2)));
+            if (label.starts_with(L"sp ") || label.starts_with(L"dp ")) label = trimSongTitle(label.substr(3));
+            bool difficulty = false;
+            for (const auto* name : {L"beginner", L"basic", L"easy", L"light", L"normal", L"hyper", L"another", L"insane"}) {
+                const std::wstring word(name);
+                if (label == word || (label.starts_with(word) && label.size() > word.size() &&
+                    (std::iswspace(label[word.size()]) || std::iswdigit(label[word.size()])))) difficulty = true;
+            }
+            // Preserve titles such as Song (Remix) without a corroborating base song.
+            if (!difficulty) break;
+        }
         auto candidate = trimSongTitle(base.substr(0, opening));
         if (candidate.empty()) break;
         base = std::move(candidate);
+        stripped = true;
     }
-    return base.empty() ? title : base;
+    // A bare base title is often absent: "Song -SP BEGINNER-" / "Song -SP HYPER-".
+    // Accept only a complete difficulty suffix, never an arbitrary title prefix.
+    auto difficultySuffix = [](std::wstring label) {
+        label = toLower(trimSongTitle(label));
+        std::wstring compact;
+        for (const auto c : label) {
+            if (std::iswspace(c) || c == L'-' || c == L'_' || c == L':' || c == L'~') continue;
+            compact += c;
+        }
+        if (compact.starts_with(L"sp") || compact.starts_with(L"dp")) compact.erase(0, 2);
+        for (const auto* name : {L"beginner", L"basic", L"easy", L"light", L"normal", L"hyper", L"another",
+                L"insane", L"leggendaria", L"extra", L"expert", L"starter"}) {
+            const std::wstring word(name);
+            if (!compact.starts_with(word)) continue;
+            auto tail = compact.substr(word.size());
+            if (tail.starts_with(L"lv")) tail.erase(0, 2);
+            while (!tail.empty() && std::iswdigit(tail.front())) tail.erase(0, 1);
+            return tail.empty() || tail == L"key" || tail == L"keys";
+        }
+        return false;
+    };
+    for (size_t i = 1; i < base.size(); ++i) {
+        const auto c = base[i];
+        if (!std::iswspace(c) && c != L'-' && c != L'_' && c != L':' && c != L'~') continue;
+        if (!difficultySuffix(base.substr(i))) continue;
+        auto candidate = trimSongTitle(base.substr(0, i));
+        if (!candidate.empty()) return songTitleWithoutChartLabel(candidate);
+    }
+    return stripped ? base : trimSongTitle(title);
 }
 
 inline std::wstring songDirectoryIdentity(const Chart& chart) {
     return toLower(chart.path.parent_path().lexically_normal().generic_wstring());
+}
+
+inline std::wstring songCollectionIdentity(const Chart& chart) {
+    namespace fs = std::filesystem;
+    const auto chartDirectory = chart.path.parent_path().lexically_normal();
+    for (auto ancestor = chartDirectory; !ancestor.empty(); ancestor = ancestor.parent_path()) {
+        if (toLower(ancestor.filename().wstring()) == L"songs") {
+            const auto relative = chartDirectory.lexically_relative(ancestor);
+            if (relative.empty() || relative == L".") return toLower(ancestor.generic_wstring());
+            return toLower((ancestor / *relative.begin()).lexically_normal().generic_wstring());
+        }
+        if (ancestor == ancestor.root_path()) break;
+    }
+    // Keep the old grouping boundary for charts scanned outside a Songs folder.
+    return songDirectoryIdentity(chart);
 }
 
 inline std::vector<std::wstring> canonicalSongTitles(const std::vector<Chart>& charts) {
@@ -40,7 +110,7 @@ inline std::vector<std::wstring> canonicalSongTitles(const std::vector<Chart>& c
     std::unordered_map<std::wstring, std::vector<size_t>> siblings;
     for (size_t i = 0; i < charts.size(); ++i) {
         titles.push_back(songTitleWithoutChartLabel(charts[i].title));
-        siblings[songDirectoryIdentity(charts[i])].push_back(i);
+        siblings[songCollectionIdentity(charts[i])].push_back(i);
     }
     const auto candidates = titles;
     for (const auto& [directory, indices] : siblings) {
@@ -62,12 +132,10 @@ inline std::vector<std::wstring> canonicalSongTitles(const std::vector<Chart>& c
     return titles;
 }
 
-inline std::wstring songGroupIdentity(const Chart& chart, const std::wstring& baseTitle) {
-    auto identity = songDirectoryIdentity(chart);
-    identity.push_back(L'\x1f'); identity += toLower(baseTitle);
-    identity.push_back(L'\x1f'); identity += std::to_wstring(static_cast<int>(chart.mode));
-    // #ARTIST may include a different chart author for each difficulty.
-    return identity;
+inline std::wstring songGroupIdentity(const Chart& chart, const std::wstring&) {
+    // The containing folder defines a song, regardless of title, author or key mode.
+    // Do not use a Songs collection root: it can contain many unrelated song folders.
+    return songDirectoryIdentity(chart);
 }
 
 } // namespace bms

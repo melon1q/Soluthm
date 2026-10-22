@@ -43,15 +43,80 @@ int wmain(int argc, wchar_t** argv) {
         const auto first = bms::songGroupIdentity(fixtures[0], bases[0]);
         for (size_t i = 1; i <= 5; ++i)
             require(bms::songGroupIdentity(fixtures[i], bases[i]) == first, "chart title and author variations did not merge");
-        for (size_t i = 6; i <= 9; ++i)
-            require(bms::songGroupIdentity(fixtures[i], bases[i]) != first, "unrelated title, folder, or mode was merged");
+        for (size_t i = 6; i <= 8; ++i)
+            require(bms::songGroupIdentity(fixtures[i], bases[i]) == first, "same-folder charts were split by title or mode");
+        require(bms::songGroupIdentity(fixtures[9], bases[9]) != first, "different song folders were merged");
         require(bms::songGroupIdentity(fixtures[10], bases[10]) == bms::songGroupIdentity(fixtures[11], bases[11]), "subtitle-based grouping regressed");
         require(fixtures[0].title == L"FREEDOM DiVE [LIGHT 7]" && fixtures[1].artist == L"xi / obj: other", "original metadata was modified");
         require(bms::songTitleWithoutChartLabel(L"[Original Song]") == L"[Original Song]", "whole bracketed title disappeared");
         require(bms::songTitleWithoutChartLabel(L"Song [NORMAL] [7KEY]") == L"Song", "stacked labels did not normalize");
         require(bms::songTitleWithoutChartLabel(L"Song[NORMAL 7]") == L"Song", "label without separating space did not normalize");
         require(bms::songTitleWithoutChartLabel(L"Song [unfinished") == L"Song [unfinished", "malformed label changed title");
+        const std::vector<bms::Chart> signager{
+            chart(L"Signager (Another)", L"artist"), chart(L"Signager (Hyper)", L"artist"),
+            chart(L"Signager (Normal)", L"artist")};
+        const auto signagerTitles = bms::canonicalSongTitles(signager);
+        for (size_t i = 0; i < signager.size(); ++i)
+            require(signagerTitles[i] == L"Signager" && bms::songGroupIdentity(signager[i], signagerTitles[i]) ==
+                bms::songGroupIdentity(signager[0], signagerTitles[0]), "parenthesized difficulties without bare title did not merge");
+        require(bms::songTitleWithoutChartLabel(L"Song (Remix)") == L"Song (Remix)", "remix title was stripped");
+        require(bms::songTitleWithoutChartLabel(L"Song（SP HYPER 7）") == L"Song", "full-width round difficulty label not stripped");
+        const std::vector<bms::Chart> zeroCharts{
+            chart(L"-零-【ANOTHER】", L"artist", L"Songs/zero"),
+            chart(L"-零-【BEGINNER】", L"artist", L"Songs/zero"),
+            chart(L"-零-【HYPER】", L"artist", L"Songs/zero"),
+            chart(L"-零-【NORMAL】", L"artist", L"Songs/zero"),
+            chart(L"-零-［NORMAL］", L"artist", L"Songs/zero")
+        };
+        const auto zeroTitles = bms::canonicalSongTitles(zeroCharts);
+        for (size_t i = 0; i < zeroCharts.size(); ++i)
+            require(zeroTitles[i] == L"-零-" && bms::songGroupIdentity(zeroCharts[i], zeroTitles[i]) ==
+                bms::songGroupIdentity(zeroCharts[0], zeroTitles[0]), "Japanese difficulty brackets split the same song");
+        require(bms::songTitleWithoutChartLabel(L"【Original Song】") == L"【Original Song】",
+            "whole Japanese bracketed song title changed");
+
+        const std::vector<bms::Chart> mistCharts{
+            chart(L"-霧- [ANOTHER]", L"author A", L"Songs/mist/another"),
+            chart(L"-霧- [BEGINNER]", L"author B", L"Songs/mist/beginner"),
+            chart(L"-霧- [HYPER]", L"author C", L"Songs/mist/hyper"),
+            chart(L"-霧- [NORMAL]", L"author D", L"Songs/mist/normal"),
+            chart(L"-霧- [NORMAL]", L"another song", L"Songs/other-mist/normal"),
+            chart(L"-霧- [NORMAL]", L"another mode", L"Songs/mist/fourteen", bms::ChartMode::FourteenKey)
+        };
+        const auto mistTitles = bms::canonicalSongTitles(mistCharts);
+        const auto mistIdentity = bms::songGroupIdentity(mistCharts[0], mistTitles[0]);
+        for (size_t i = 1; i <= 3; ++i) {
+            require(mistTitles[i] == L"-霧-", "difficulty suffix did not normalize for Japanese title");
+            require(bms::songGroupIdentity(mistCharts[i], mistTitles[i]) != mistIdentity,
+                "separate chart directories were merged");
+        }
+        require(bms::songGroupIdentity(mistCharts[4], mistTitles[4]) != mistIdentity,
+            "same title in a separate imported song folder was merged");
+        require(bms::songGroupIdentity(mistCharts[5], mistTitles[5]) != mistIdentity,
+            "different key modes were merged");
         std::cout << "Synthetic grouping checks passed.\n";
+        for (const auto* title : {L"Amplifying Effect -SP BEGINNER-", L"Amplifying Effect -SP HYPER-",
+                L"Amplifying Effect -SP NORMAL-", L"Amplifying Effect-SP ANOTHER-",
+                L"Amplifying Effect _DP HYPER 14KEY_", L"Amplifying Effect : NORMAL LV7",
+                L"Amplifying Effect — SP HYPER —", L"Amplifying Effect ＳＰ ＮＯＲＭＡＬ",
+                L"Amplifying Effect -SPHYPER7-", L"Amplifying Effect [NORMAL] -SP HYPER-",
+                L"Amplifying Effect -SP HYPER- [7KEY]", L"Amplifying Effect HYPER", L"Amplifying Effect -SP STARTER-"}) {
+            require(bms::songTitleWithoutChartLabel(title) == L"Amplifying Effect", "difficulty suffix variant did not normalize");
+        }
+        for (const auto* title : {L"Song 2", L"Song - Hyper Remix", L"Song Another World", L"Song SP",
+                L"Song A", L"Song - NORMALITY-", L"Song -SP HYPER unfinished"})
+            require(bms::songTitleWithoutChartLabel(title) == title, "ordinary title was mistaken for a difficulty label");
+        const std::vector<bms::Chart> amplifying{
+            chart(L"Amplifying Effect -SP BEGINNER-", L"artist"),
+            chart(L"Amplifying Effect -SP NORMAL-", L"artist / obj: other"),
+            chart(L"Amplifying Effect -SP HYPER-", L"artist"),
+            chart(L"Amplifying Effect -DP HYPER-", L"artist", L"songs/track", bms::ChartMode::FourteenKey)};
+        const auto amplifyingTitles = bms::canonicalSongTitles(amplifying);
+        for (size_t i = 1; i < 3; ++i)
+            require(bms::songGroupIdentity(amplifying[0], amplifyingTitles[0]) ==
+                bms::songGroupIdentity(amplifying[i], amplifyingTitles[i]), "Amplifying Effect difficulties remain split");
+        require(bms::songGroupIdentity(amplifying[0], amplifyingTitles[0]) ==
+            bms::songGroupIdentity(amplifying[3], amplifyingTitles[3]), "same-folder SP and DP were split");
 
         // Read-only inspection of real libraries; never copies or edits songs.
         for (int argument = 1; argument < argc; ++argument) {
