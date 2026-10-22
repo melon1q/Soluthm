@@ -1,3 +1,5 @@
 #include <windows.h>
 
 IDI_APP_ICON ICON "../Assets/app-icon.ico"
+
+2001 RCDATA "../Assets/Fonts/BankGothic-Bold.ttf"

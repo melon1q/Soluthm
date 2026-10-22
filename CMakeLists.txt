@@ -142,3 +142,9 @@ target_compile_definitions(BmsGameplayProfile PRIVATE BMS_PERF_DIAGNOSTICS)
 target_link_libraries(BmsGameplayProfile PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 add_dependencies(BmsGameplayProfile BmsPlayer)
 bms_finalize_performance()
+
+# Diagnostic executables use the same embedded gameplay font as the shipped game.
+foreach(hud_font_target BmsDisplayTests BmsGameplayProfile BmsPlayerProfile BmsRenderTests)
+    target_sources(${hud_font_target} PRIVATE src/app.rc)
+endforeach()
+set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/BankGothic-Bold.ttf")

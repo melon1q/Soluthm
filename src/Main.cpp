@@ -19,6 +19,7 @@
 #include "PlayFeedback.h"
 #include "TextPopAnimation.h"
 #include "TextRasterCache.h"
+#include "HudTextStyle.h"
 #include "GrooveGauge.h"
 #include "ResultScore.h"
 #include "KeyBeams.h"
@@ -238,7 +239,8 @@ int gBgaDarkness = 40;
 int gLaneCoverPercent{};
 PlayFeedback gFeedback;
 TextPopAnimation gComboPop, gJudgementPop;
-TextRasterCache gTextRaster;
+TextRasterCache gTextRaster, gHudTextRaster;
+EmbeddedHudFont gEmbeddedHudFont;
 TextRasterCache gResourceTextRaster;
 GrooveGauge gGrooveGauge;
 bool gResultGaugeCleared = true;
@@ -346,6 +348,7 @@ std::array<std::vector<size_t>, 8> gLaneNoteIndices;
 std::array<bool, 8> gPressed{};
 std::array<LongNoteHold, 8> gHolds{};
 std::wstring gJudgementText;
+bool gJudgementRainbow = false;
 COLORREF gJudgementColor{ RGB(125, 211, 252) };
 std::chrono::steady_clock::time_point gJudgementUntil{};
 std::chrono::steady_clock::time_point gFpsEpoch{};
@@ -624,6 +627,7 @@ void setJudgement(const std::wstring& text, COLORREF color) {
     const auto now = std::chrono::steady_clock::now();
     const bool alreadyVisible = !gJudgementText.empty() && now < gJudgementUntil;
     gJudgementText = text;
+    gJudgementRainbow = false;
     gJudgementColor = color;
     if (alreadyVisible) gJudgementPop.reset();
     else gJudgementPop.start(now);
@@ -643,7 +647,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     gGrooveGauge.apply(judgement);
     gResultScore.apply(judgement, scoreUnits);
     switch (judgement) {
-    case TimingJudgement::PGreat: setJudgement(L"GREAT!!", RGB(255, 214, 20)); break;
+    case TimingJudgement::PGreat: setJudgement(L"GREAT", RGB(255, 214, 20)); gJudgementRainbow = true; break;
     case TimingJudgement::Great: setJudgement(L"GREAT", RGB(74, 222, 128)); break;
     case TimingJudgement::Good: setJudgement(L"GOOD", RGB(56, 189, 248)); break;
     case TimingJudgement::Bad: setJudgement(L"BAD", RGB(251, 146, 60)); break;
@@ -1272,7 +1276,7 @@ void showBrowseView() {
     gCaptureAwaitRelease = false;
     gAudio.releaseSong();
     gBgaRaster.reset();
-    gTextRaster.clear();
+    gTextRaster.clear(); gHudTextRaster.clear();
     releaseBgaBackplate();
     startUiEffects();
     gPressed.fill(false);
@@ -1372,7 +1376,7 @@ void finishSelectedChart() {
     gJudgementUntil = {};
     gComboPop.reset();
     gJudgementPop.reset();
-    gTextRaster.clear();
+    gTextRaster.clear(); gHudTextRaster.clear();
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
     gMeasuredFps = 0;
@@ -1484,7 +1488,7 @@ void restartPlayback() {
     gJudgementUntil = {};
     gComboPop.reset();
     gJudgementPop.reset();
-    gTextRaster.clear();
+    gTextRaster.clear(); gHudTextRaster.clear();
     gBgaRaster.reset();
     gVideoBga.reset();
     if (!chart.fallbackVideo.empty()) {
@@ -1745,17 +1749,25 @@ bool shouldRenderGpuFrame() {
     return true;
 }
 
-void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale) {
+void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale, bool rainbow = false) {
+    const int phase = rainbow ? hudRainbowPhase() : -1;
+    const COLORREF cacheColor = rainbow ? RGB(phase, 1, 2) : color;
+    auto render = [&](HDC target, const std::wstring& body, RECT bounds, HFONT face, COLORREF) {
+        drawHudTextBody(target, body, bounds, face, color, phase);
+    };
+    const TextRasterCache::GpuDraw gpuHud = [](const uint32_t* pixels, int w, int h, int x, int y, int dw, int dh, uint64_t id) {
+        return queueGpuText(pixels, w, h, x, y, dw, dh, id | (uint64_t{1} << 60));
+    };
     if (dc == gBackBufferDc && gBackBufferPixels) {
         GdiFlush();
         try {
-        if (gTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels),
-            gBackBufferWidth, gBackBufferHeight, text, rect, font, color, scale,
-            drawTextBody, true, gGpuFrame ? TextRasterCache::GpuDraw(queueGpuText) : TextRasterCache::GpuDraw{})) return;
-        } catch (...) { gTextRaster.clear(); }
+        if (gHudTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels),
+            gBackBufferWidth, gBackBufferHeight, text, rect, font, cacheColor, scale,
+            render, false, gGpuFrame ? gpuHud : TextRasterCache::GpuDraw{})) return;
+        } catch (...) { gHudTextRaster.clear(); }
     }
     if (scale == 1.0) {
-        drawShadowedCenteredText(dc, text, rect, font, color, false);
+        render(dc, text, rect, font, color);
         return;
     }
     const int saved = SaveDC(dc);
@@ -1765,7 +1777,7 @@ void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
     XFORM transform{size, 0, 0, size, centerX * (1 - size), centerY * (1 - size)};
     SetGraphicsMode(dc, GM_ADVANCED);
     ModifyWorldTransform(dc, &transform, MWT_LEFTMULTIPLY);
-    drawShadowedCenteredText(dc, text, rect, font, color, false);
+    render(dc, text, rect, font, color);
     RestoreDC(dc, saved);
 }
 
@@ -2563,7 +2575,7 @@ void drawGameScreen(HDC dc) {
     }
     if (!gJudgementText.empty() && std::chrono::steady_clock::now() < gJudgementUntil) {
         RECT judgement{ fieldX, top + 320 + gJudgementTextYOffset, fieldX + layout.totalWidth() - 2, top + 420 + gJudgementTextYOffset };
-        drawAnimatedCenteredText(dc, gJudgementText, judgement, gJudgementFont ? gJudgementFont : gFont, gJudgementColor, gJudgementPop.scale());
+        drawAnimatedCenteredText(dc, gJudgementText, judgement, gJudgementFont ? gJudgementFont : gFont, gJudgementColor, gJudgementPop.scale(), gJudgementRainbow);
     }
     const int infoLine = 16;
     const int infoTop = std::max(judgeY + 116, gWindowHeight - 64);
@@ -2663,8 +2675,8 @@ void drawSettingsGameplayPreview(HDC dc, uint32_t* pixels, int width, int height
     RECT judgement{fieldX, PLAYFIELD_TOP + 320 + gJudgementTextYOffset,
         fieldX + gearWidth - 2, PLAYFIELD_TOP + 420 + gJudgementTextYOffset};
     drawAnimatedCenteredText(dc, L"123 COMBO", combo, gComboFont ? gComboFont : gFont, RGB(70, 225, 255), 1.0);
-    drawAnimatedCenteredText(dc, L"GREAT!!", judgement, gJudgementFont ? gJudgementFont : gFont,
-        RGB(255, 214, 20), 1.0);
+    drawAnimatedCenteredText(dc, L"GREAT", judgement, gJudgementFont ? gJudgementFont : gFont,
+        RGB(255, 214, 20), 1.0, true);
 }
 
 void showSettingsPreviewOverlay() {
@@ -3876,8 +3888,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gBrowseLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseMetadataFont = CreateFontW(-30, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gHudBoldFont = CreateFontW(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gComboFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        const bool hudFontLoaded = gEmbeddedHudFont.load();
+        const auto hudFace = hudFontLoaded ? L"BankGothic" : L"Segoe UI";
+        gComboFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, hudFace);
+        gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, hudFace);
         gResultRankFont = CreateFontW(-112, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gResultScoreFont = CreateFontW(-52, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gResultTitleFont = CreateFontW(-34, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -4243,7 +4257,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gBrowseBackdrop.reset();
         gVideoBga.reset();
         restoreFullscreenDisplay();
-        gTextRaster.clear();
+        gTextRaster.clear(); gHudTextRaster.clear();
         gResourceTextRaster.clear();
         if (gFont) DeleteObject(gFont);
         if (gSmallFont) DeleteObject(gSmallFont);
@@ -4259,6 +4273,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gHudBoldFont) DeleteObject(gHudBoldFont);
         if (gComboFont) DeleteObject(gComboFont);
         if (gJudgementFont) DeleteObject(gJudgementFont);
+        gEmbeddedHudFont.reset();
         if (gResultRankFont) DeleteObject(gResultRankFont);
         if (gResultScoreFont) DeleteObject(gResultScoreFont);
         if (gResultTitleFont) DeleteObject(gResultTitleFont);

@@ -118,6 +118,54 @@ int wmain(int argc, wchar_t** argv) {
             DeleteObject(gBrowseMetadataFont); DeleteObject(gBrowseRankFont);
             gBrowseMetadataFont=oldMetadata; gBrowseRankFont=oldRank;
         }
+        {
+            EmbeddedHudFont embedded; require(embedded.load(), "embedded BankGothic resource did not load");
+            HFONT bank = CreateFontW(-64,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"BankGothic");
+            const auto old = SelectObject(dc,bank); wchar_t face[LF_FACESIZE]{}; GetTextFaceW(dc,LF_FACESIZE,face); SelectObject(dc,old);
+            require(std::wstring(face)==L"BankGothic", "HUD font silently fell back to a system font");
+            constexpr int w=440,h=150; const RECT bounds{0,0,w,h};
+            std::vector<uint32_t> background(w*h,0xff404040u), rainbow=background;
+            TextRasterCache cache;
+            int renders=0;
+            auto renderer=[&](HDC target,const std::wstring& text,RECT rect,HFONT font,COLORREF) {
+                ++renders; drawHudTextBody(target,text,rect,font,RGB(255,214,20),0);
+            };
+            require(cache.draw(rainbow.data(),w,h,L"GREAT",bounds,bank,RGB(0,1,2),1.0,renderer,false), "HUD raster failed");
+            const int initialRenders=renders;
+            auto repeat=background; cache.draw(repeat.data(),w,h,L"GREAT",bounds,bank,RGB(0,1,2),1.0,renderer,false);
+            require(repeat==rainbow && renders==initialRenders, "unchanged HUD was rasterized again");
+            size_t black=rainbow.size(),white=rainbow.size(),colored=rainbow.size();
+            for(size_t i=0;i<rainbow.size();++i) {
+                const auto rgb=rainbow[i]&0xffffffu;
+                if(rgb==0) black=i;
+                if(rgb==0xffffffu) white=i;
+                if(((rgb>>16)&255)>200 && (rgb&255)<80) colored=i;
+            }
+            require(black<rainbow.size() && white<rainbow.size() && colored<rainbow.size(), "HUD lost black outer/white inner/colored body layers");
+            auto changed=background;
+            TextRasterCache next;
+            next.draw(changed.data(),w,h,L"GREAT",bounds,bank,RGB(1,1,2),1.0,
+                [](HDC target,const std::wstring& text,RECT rect,HFONT font,COLORREF) {drawHudTextBody(target,text,rect,font,0,1);},false);
+            require(changed!=rainbow && hudRainbowColor(0,0)!=hudRainbowColor(0,1), "PGREAT rainbow did not animate or vary across letters");
+            gCompositionPresenter.reset(); require(gCompositionPresenter.prepare(gWindow,w,h), "HUD GPU setup failed");
+            require(cache.draw(nullptr,w,h,L"GREAT",bounds,bank,RGB(0,1,2),1.0,renderer,false,queueGpuText), "HUD GPU sprite failed");
+            for(const size_t i : {black,white,colored})
+                require((GpuTestAccess::pixel(gCompositionPresenter,background.data(),w,static_cast<int>(i%w),static_cast<int>(i/w))&0xffffffu)==(rainbow[i]&0xffffffu),
+                    "CPU and GPU HUD layers differ");
+            gCompositionPresenter.reset();
+            BITMAPFILEHEADER header{}; header.bfType=0x4d42; header.bfOffBits=sizeof(header)+sizeof(BITMAPINFOHEADER); header.bfSize=header.bfOffBits+w*h*4;
+            BITMAPINFOHEADER bitmap{}; bitmap.biSize=sizeof(bitmap); bitmap.biWidth=w; bitmap.biHeight=-h; bitmap.biPlanes=1; bitmap.biBitCount=32;
+            std::ofstream preview(std::filesystem::path(argv[1])/L"bankgothic-hud-preview.bmp",std::ios::binary);
+            preview.write(reinterpret_cast<const char*>(&header),sizeof(header)); preview.write(reinterpret_cast<const char*>(&bitmap),sizeof(bitmap));
+            preview.write(reinterpret_cast<const char*>(rainbow.data()),rainbow.size()*sizeof(uint32_t));
+            const auto savedGauge=gGrooveGauge; const auto savedScore=gResultScore;
+            showTimingJudgement(TimingJudgement::PGreat); require(gJudgementText==L"GREAT" && gJudgementRainbow,"PGREAT label/style mismatch");
+            showTimingJudgement(TimingJudgement::Great); require(gJudgementText==L"GREAT" && !gJudgementRainbow,"ordinary GREAT inherited rainbow");
+            gGrooveGauge=savedGauge; gResultScore=savedScore;
+            gJudgementText.clear(); gJudgementUntil={};
+            cache.clear(); next.clear(); DeleteObject(bank);
+        }
         for (const auto flags : {std::pair{true, true}, std::pair{false, true}, std::pair{true, false}}) {
             gNoteSubpixel = flags.first; gNoteAntialias = flags.second;
             auto* buffer = static_cast<uint32_t*>(gBackBufferPixels);
