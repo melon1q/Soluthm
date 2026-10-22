@@ -248,6 +248,7 @@ bool gResultGaugeCleared = true;
 bool gResultGaugeFailed{};
 std::array<int, 8> gLaneColors{ 0, 1, 1, 1, 1, 1, 1, 1 };
 FramePacer gFramePacer;
+bool gOutputWakeReady{};
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{}, gListSelectedFont{}, gListLevelFont{}, gListSelectedLevelFont{};
 HFONT gBrowseTitleFont{}, gBrowseLevelFont{}, gBrowseMetadataFont{}, gBrowseRankFont{};
 HFONT gComboFont{}, gJudgementFont{};
@@ -1758,6 +1759,38 @@ bool shouldRenderGpuFrame() {
     if (gGpuFrameAccumulator < 100) return false;
     gGpuFrameAccumulator -= 100;
     return true;
+}
+
+HANDLE pendingGpuOutputHandle() {
+    return gPlaying && gCompositionEnabled && !gGpuUnavailable ? gCompositionPresenter.presentationWaitHandle() : nullptr;
+}
+
+DWORD waitForPlaybackWork(HANDLE timer, DWORD timeout) {
+    std::array<HANDLE, 2> handles{};
+    DWORD count = 0;
+    if (timer) handles[count++] = timer;
+    const HANDLE output = pendingGpuOutputHandle();
+    const DWORD outputIndex = count;
+    if (output) handles[count++] = output;
+    const DWORD result = MsgWaitForMultipleObjectsEx(count, handles.data(), timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    if (output && result == WAIT_OBJECT_0 + outputIndex)
+        gOutputWakeReady = gCompositionPresenter.acceptPresentationWake(output);
+    return result;
+}
+
+void retryPendingGpuOutput() {
+    if (!gPlaying || !gCompositionEnabled || gGpuUnavailable || !gBackBufferPixels) return;
+    if (gCompositionPresenter.hasPendingFrame()) {
+        // Submit the newest already-painted frame. Do not run input, judgement,
+        // audio or the CPU render loop again, or bypass its FPS ceiling.
+        if (!gCompositionPresenter.present(gWindow, gBackBufferPixels, gBackBufferWidth, gBackBufferHeight)) {
+            gGpuUnavailable = true;
+            InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
+        } else if (!gCompositionPresenter.presentationDeferred()) KillTimer(gWindow, ID_PAUSE_PRESENT_RETRY);
+    } else if (gPaused || gTargetFps == vsyncFps) {
+        // VSync may have skipped painting entirely while the output was busy.
+        InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
+    }
 }
 
 void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale, bool rainbow = false) {
@@ -4465,13 +4498,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         gLatencyInputPump = false;
         if (!running) { latencyControl.endFrame(); break; }
         if (!gPlaying || gPaused) latencyControl.endFrame();
+        if (gOutputWakeReady) {
+            gOutputWakeReady = false;
+            // A due simulation/Reflex frame will paint the freshest state and
+            // consume the reserved permit itself. Never invoke SDK Sleep twice.
+            if (!latencyFrame && (gPaused || !gFramePacer.due())) retryPendingGpuOutput();
+        }
         if (!gPlaying && !gShowingResult && !gLoading) {
             tickBrowseMedia();
             if (gBrowseBackgroundMode == 1) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
         } else if (!gBrowseMediaKey.empty()) stopBrowseMedia();
         if (gPlaying && gPaused) {
-            const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, gShowResourceUsage ? 500 : INFINITE,
-                QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            const DWORD waitResult = waitForPlaybackWork(nullptr, gShowResourceUsage ? 500 : INFINITE);
             if (gShowResourceUsage && waitResult == WAIT_TIMEOUT) {
                 gSystemResources.sample();
                 InvalidateRect(gWindow, nullptr, FALSE);
@@ -4491,12 +4529,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 continue;
             }
             if (gFramePacer.pollBeforeDeadline()) {
+                if (const HANDLE output = pendingGpuOutputHandle(); output && WaitForSingleObject(output, 0) == WAIT_OBJECT_0) {
+                    gOutputWakeReady = gCompositionPresenter.acceptPresentationWake(output);
+                    continue;
+                }
                 YieldProcessor();
                 continue;
             }
             HANDLE timer = gFramePacer.arm();
-            if (timer) MsgWaitForMultipleObjectsEx(1, &timer, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-            else MsgWaitForMultipleObjectsEx(0, nullptr, 1, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            waitForPlaybackWork(timer, timer ? INFINITE : 1);
         } else if (gLoading && gLoadResult.playback) {
             const auto now = std::chrono::steady_clock::now();
             if (gPlaybackLoadReady && now >= gTitleFadeOutStarted + titleFadeDuration) {

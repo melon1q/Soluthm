@@ -40,7 +40,7 @@ class CompositionPresenter {
     bool gpuTimingReady_{};
     std::chrono::steady_clock::time_point gpuUsageWindow_{};
     int deckWidth_{}, deckHeight_{};
-    bool frameFailed_{}, presentationDeferred_{};
+    bool frameFailed_{}, presentationDeferred_{}, pendingFrame_{};
     struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; };
     std::vector<Rectangle> rectangles_;
     struct CachedSprite { uint64_t id{}, used{}; Ptr<ID2D1Bitmap> bitmap; };
@@ -111,7 +111,7 @@ public:
         if (target_) { target_->SetRoot(nullptr); composition_->Commit(); }
         if (presentationReady_) { CloseHandle(presentationReady_); presentationReady_ = nullptr; }
         rectangles_.clear(); sprites_.clear(); frame_.Reset();
-        presentationDeferred_ = false;
+        presentationDeferred_ = false; pendingFrame_ = false;
         overlay_.Reset(); deck_.Reset(); deckWidth_ = deckHeight_ = 0;
         for (auto& timing : gpuTiming_) { timing.disjoint.Reset(); timing.start.Reset(); timing.end.Reset(); timing.pending = false; }
         nextGpuTiming_ = 0; pendingGpuMilliseconds_ = 0; gpuUsagePercent_ = 0; gpuTimingReady_ = false;
@@ -189,6 +189,7 @@ public:
         }
         rectangles_.clear();
         frameFailed_ = false;
+        presentationDeferred_ = false; pendingFrame_ = false;
         hybridFrame_ = false;
         return true;
     }
@@ -209,6 +210,17 @@ public:
     double gpuMilliseconds() const { return totalGpuMilliseconds_; }
     uint64_t gpuSamples() const { return gpuSamples_; }
     unsigned presentationFps() const { return presentationFps_; }
+    // MsgWait consumes an auto-reset event just like WaitForSingleObject.
+    // Transfer that permit to present(), rather than waiting for it twice.
+    HANDLE presentationWaitHandle() const {
+        return presentationDeferred_ && !hybridReadyPermit_ ? presentationReady_ : nullptr;
+    }
+    bool acceptPresentationWake(HANDLE signaled) {
+        if (!signaled || signaled != presentationWaitHandle()) return false;
+        hybridReadyPermit_ = true;
+        return true;
+    }
+    bool hasPendingFrame() const { return pendingFrame_; }
     void rectangle(float left, float top, float right, float bottom, COLORREF color, float opacity = 1.0f) {
         if (left < right && top < bottom) rectangles_.push_back({{left, top, right, bottom}, color, {}, std::clamp(opacity, 0.0f, 1.0f)});
     }
@@ -260,6 +272,7 @@ public:
         if (hybridReadyPermit_) return true;
         const DWORD ready = WaitForSingleObject(presentationReady_, 0);
         if (ready == WAIT_OBJECT_0) hybridReadyPermit_ = true;
+        if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; ++deferredFrames_; }
         return ready != WAIT_TIMEOUT; // present() handles invalid/device-lost state.
     }
     bool present(HWND window, const void* pixels, int width, int height,
@@ -268,15 +281,14 @@ public:
         if ((!swap_ || width != width_ || height != height_) && !prepare(window, width, height)) return false;
         if (frameFailed_) { reset(); return false; }
         presentationDeferred_ = false;
+        pendingFrame_ = true;
         collectGpuTiming();
-        if (hybridFrame_) {
-            // The compositor's readiness signal is the presentation clock. A second
-            // software FPS gate can miss a ready slot and create refresh-rate beats.
-            const DWORD ready = hybridReadyPermit_ ? WAIT_OBJECT_0 : WaitForSingleObject(presentationReady_, 0);
-            hybridReadyPermit_ = false;
-            if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; ++deferredFrames_; return true; }
-            if (ready != WAIT_OBJECT_0) { reset(); return false; }
-        }
+        // Check before uploading/drawing in both rendering modes. Retain only
+        // the latest CPU frame while the output queue is occupied.
+        const DWORD ready = hybridReadyPermit_ ? WAIT_OBJECT_0 : WaitForSingleObject(presentationReady_, 0);
+        if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; ++deferredFrames_; return true; }
+        if (ready != WAIT_OBJECT_0) { reset(); return false; }
+        hybridReadyPermit_ = true;
         GpuTimingSlot* timing = beginGpuTiming();
         const bool drawn = drawFrame(pixels, width, foreground, fw, fh, foregroundX);
         finishGpuTiming(timing);
@@ -284,9 +296,6 @@ public:
         // A full presentation queue is normal, not a lost device. Keep drawing the
         // newest frame and submit only when there is room; never wait for a refresh.
         BMS_PERF_SCOPE(gpuQueueMs);
-        const DWORD ready = hybridFrame_ ? WAIT_OBJECT_0 : WaitForSingleObject(presentationReady_, 0);
-        if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; ++deferredFrames_; return true; }
-        if (ready != WAIT_OBJECT_0) { reset(); return false; }
         Ptr<ID3D11Texture2D> buffer;
         if (FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)))) { reset(); return false; }
         context_->CopyResource(buffer.Get(), frame_.Get());
@@ -296,8 +305,18 @@ public:
         // frame without requesting an additional vertical-blank interval.
         const HRESULT shown = swap_->Present(vsync_ ? 1 : 0, DXGI_PRESENT_DO_NOT_WAIT);
         lowLatency_.presentEnd();
+        return finishPresentation(shown);
+    }
+    int gpuUtilizationPercent() const { return gpuTimingReady_ ? gpuUsagePercent_ : -1; }
+    bool presentationDeferred() const { return presentationDeferred_; }
+private:
+    bool finishPresentation(HRESULT shown) {
+        presentationDeferred_ = false;
         if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { presentationDeferred_ = true; ++deferredFrames_; }
         else if (SUCCEEDED(shown)) {
+            hybridReadyPermit_ = false; pendingFrame_ = false;
+        }
+        if (shown == S_OK) {
             ++submittedFrames_;
             const auto now = std::chrono::steady_clock::now();
             if (presentationWindow_ == std::chrono::steady_clock::time_point{}) presentationWindow_ = now;
@@ -308,9 +327,6 @@ public:
         if (shown != DXGI_ERROR_WAS_STILL_DRAWING && FAILED(shown)) { reset(); return false; }
         return true;
     }
-    int gpuUtilizationPercent() const { return gpuTimingReady_ ? gpuUsagePercent_ : -1; }
-    bool presentationDeferred() const { return presentationDeferred_; }
-private:
     bool uploadHybrid(const uint32_t* pixels, int width) {
         BMS_PERF_SCOPE(uploadMs);
         if (!hybridPixels_) return false;

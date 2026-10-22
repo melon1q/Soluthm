@@ -141,6 +141,9 @@ add_executable(BmsGameplayProfile EXCLUDE_FROM_ALL tests/GameplayProfile.cpp src
 target_compile_definitions(BmsGameplayProfile PRIVATE BMS_PERF_DIAGNOSTICS)
 target_link_libraries(BmsGameplayProfile PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 add_dependencies(BmsGameplayProfile BmsPlayer)
+add_executable(BmsOutputCadenceProfile EXCLUDE_FROM_ALL tests/OutputCadenceProfile.cpp)
+target_include_directories(BmsOutputCadenceProfile PRIVATE src)
+target_link_libraries(BmsOutputCadenceProfile PRIVATE d3d11 dxgi dcomp d2d1 winmm ole32)
 bms_finalize_performance()
 
 # Diagnostic executables use the same embedded gameplay font as the shipped game.

@@ -16,19 +16,44 @@ struct GpuTestAccess {
         const auto real = renderer.presentationReady_;
         renderer.presentationReady_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         const auto bytes = renderer.uploadedBytes();
+        renderer.hybridReadyPermit_ = false;
         const bool okay = renderer.present(nullptr, base.data(), size, size) && renderer.presentationDeferred() && renderer.uploadedBytes() == bytes;
         bool readyFramesUploaded = true;
         for (int i = 0; i < 3; ++i) {
+            renderer.hybridReadyPermit_ = false;
             readyFramesUploaded &= !renderer.canBeginHybridFrame();
             SetEvent(renderer.presentationReady_);
+            const HANDLE handle = renderer.presentationWaitHandle();
+            readyFramesUploaded &= handle && MsgWaitForMultipleObjectsEx(1, &handle, 1000, 0, 0) == WAIT_OBJECT_0;
+            readyFramesUploaded &= renderer.acceptPresentationWake(handle);
+            readyFramesUploaded &= !renderer.acceptPresentationWake(handle); // one reservation per signal
             readyFramesUploaded &= renderer.canBeginHybridFrame() && renderer.canBeginHybridFrame();
+            readyFramesUploaded &= WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
             const auto previousBytes = renderer.uploadedBytes();
             readyFramesUploaded &= renderer.present(nullptr, base.data(), size, size) && renderer.uploadedBytes() > previousBytes;
             ResetEvent(renderer.presentationReady_);
         }
         CloseHandle(renderer.presentationReady_); renderer.presentationReady_ = real;
+        renderer.hybridReadyPermit_ = false;
         require(okay, "busy hybrid queue still uploaded or rendered a frame");
         require(readyFramesUploaded, "ready hybrid frames were delayed by a separate software limiter");
+    }
+    static void verifyPendingRetry(CompositionPresenter& renderer) {
+        const HANDLE real = renderer.presentationReady_;
+        renderer.presentationReady_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        renderer.hybridReadyPermit_ = true; renderer.pendingFrame_ = true;
+        require(renderer.finishPresentation(DXGI_ERROR_WAS_STILL_DRAWING) && renderer.presentationDeferred() &&
+            renderer.hasPendingFrame() && !renderer.presentationWaitHandle(),
+            "nonblocking Present lost its acquired permit; no future signal is guaranteed after rejection");
+        require(renderer.canBeginHybridFrame(), "rejected Present waits twice for the same output slot");
+        const auto frames = renderer.submittedFrames();
+        require(renderer.finishPresentation(DXGI_STATUS_OCCLUDED) && renderer.submittedFrames() == frames &&
+            !renderer.hasPendingFrame() && !renderer.hybridReadyPermit_, "occlusion was counted as an output frame");
+        renderer.hybridReadyPermit_ = true; renderer.pendingFrame_ = true;
+        require(renderer.finishPresentation(S_OK) && renderer.submittedFrames() == frames + 1 &&
+            !renderer.hasPendingFrame() && !renderer.hybridReadyPermit_, "accepted output did not consume its permit");
+        renderer.presentationDeferred_ = false;
+        CloseHandle(renderer.presentationReady_); renderer.presentationReady_ = real;
     }
     static std::vector<uint32_t> renderAndRead(CompositionPresenter& renderer,
         const std::vector<uint32_t>& base, const std::vector<uint32_t>& overlay, int size) {
@@ -108,6 +133,7 @@ int main() {
             require(((pixels[2 * size + 20] >> 16) & 255) >= 63, "unchanged generation reuploaded the background");
             require(renderer.uploadedBytes() - bytes == 8 * size * 4, "hybrid frame uploaded more than its CPU region");
             GpuTestAccess::verifyHybridDeferral(renderer, cpu, size);
+            GpuTestAccess::verifyPendingRetry(renderer);
             require(renderer.prepare(window, size, size), "hybrid invalidation failed");
             renderer.hybridBackground(background.data(), 2, 50, {8, 0, 16, size}, 100, {{24, 0, 32, size}});
             pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
@@ -137,7 +163,7 @@ int main() {
             }
             auto& reflex = renderer.lowLatency();
             if (reflex.status(latency::Mode::Reflex) == latency::Status::Ready) {
-                ShowWindow(window, SW_SHOWNORMAL); SetForegroundWindow(window);
+                ShowWindow(window, SW_SHOWNOACTIVATE);
                 for (const bool composition : {true, false}) {
                 renderer.setDirectComposition(composition);
                 require(renderer.prepare(window, 64, 64), "Reflex output switch failed");

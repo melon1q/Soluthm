@@ -5,6 +5,48 @@
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 struct GpuTestAccess {
+    static void verifyOutputWake() {
+        auto& renderer = gCompositionPresenter;
+        const HANDLE real = renderer.presentationReady_;
+        const bool playing = gPlaying, composition = gCompositionEnabled, unavailable = gGpuUnavailable, paused = gPaused;
+        renderer.presentationReady_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        renderer.hybridReadyPermit_ = false;
+        gPlaying = gCompositionEnabled = true; gGpuUnavailable = gPaused = false; gOutputWakeReady = false;
+        const auto bytes = renderer.uploadedBytes();
+        require(renderer.present(gWindow, gBackBufferPixels, gBackBufferWidth, gBackBufferHeight) && renderer.hasPendingFrame(),
+            "busy output did not retain the latest frame");
+        require(renderer.uploadedBytes() == bytes, "busy output uploaded a discarded frame");
+        const HANDLE event = pendingGpuOutputHandle();
+        require(event != nullptr, "pending frame did not register an output wake");
+        const HANDLE timer = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        SetEvent(timer);
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            MSG message{};
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&message); DispatchMessageW(&message); }
+            if (waitForPlaybackWork(timer, 1000) == WAIT_OBJECT_0) break;
+        }
+        require(!gOutputWakeReady && !renderer.hybridReadyPermit_, "frame timer was mistaken for GPU readiness");
+        SetEvent(event);
+        // The message queue can wake the wait first; mirror the app's input pump.
+        for (int attempt = 0; attempt < 8 && !gOutputWakeReady; ++attempt) {
+            MSG message{};
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&message); DispatchMessageW(&message); }
+            waitForPlaybackWork(timer, 1000);
+        }
+        CloseHandle(timer);
+        require(gOutputWakeReady && renderer.hybridReadyPermit_ && WaitForSingleObject(event, 0) == WAIT_TIMEOUT,
+            "main wait lost or double-consumed the presentation event");
+        const auto draws = gFpsFrameCount;
+        const double playhead = gPlayhead;
+        retryPendingGpuOutput();
+        require(renderer.uploadedBytes() > bytes && gFpsFrameCount == draws && gPlayhead == playhead,
+            "output retry reran CPU rendering or modified the gameplay clock");
+        gGpuUnavailable = true;
+        require(!pendingGpuOutputHandle(), "CPU fallback waited for a stale GPU event");
+        CloseHandle(renderer.presentationReady_); renderer.presentationReady_ = real;
+        renderer.hybridReadyPermit_ = renderer.presentationDeferred_ = renderer.pendingFrame_ = false;
+        gPlaying = playing; gCompositionEnabled = composition; gGpuUnavailable = unavailable; gPaused = paused; gOutputWakeReady = false;
+    }
     static size_t rectangleCount(const CompositionPresenter& renderer) { return renderer.rectangles_.size(); }
     static size_t spriteCount(const CompositionPresenter& renderer) {
         return std::count_if(renderer.rectangles_.begin(), renderer.rectangles_.end(), [](const auto& command) { return command.sprite != nullptr; });
@@ -221,6 +263,7 @@ int wmain(int argc, wchar_t** argv) {
         require(GpuTestAccess::spriteCount(gCompositionPresenter) >= 8,
             "GPU foreground lost initial key guide");
         require(gCompositionPresenter.present(gWindow, gBackBufferPixels, gWindowWidth, gWindowHeight), "gameplay GPU output failed");
+        GpuTestAccess::verifyOutputWake();
         const auto originalNotes = gCharts[0].notes;
         gCharts[0].notes = {{3, 3, 0, L""}, {5, 3, 2, L""}};
         for (int distance : {96, 64, 32, 16, 8, 4, 1, 0}) {
