@@ -18,6 +18,12 @@ int wmain(int argc, wchar_t** argv) {
         constexpr int width = 640, height = 180;
         constexpr uint32_t background = 0xff121a26u;
         PlayFeedback feedback;
+        feedback.addCombo(10); feedback.addCombo(5);
+        require(feedback.combo() == 15 && feedback.maxCombo() == 15, "batched hold combo was lost");
+        feedback.miss();
+        require(feedback.combo() == 0 && feedback.maxCombo() == 15, "hold combo miss/reset changed the record");
+        feedback.reset();
+        require(feedback.combo() == 0 && feedback.maxCombo() == 0, "new song retained hold combo");
         feedback.hit(0, 10); feedback.hit(7, 10);
         require(feedback.combo() == 2, "simultaneous combo");
         require(feedback.maxCombo() == 2, "maximum combo tracking");

@@ -668,6 +668,15 @@ void showHoldJudgement(HoldResult result) {
     }
 }
 
+void showHoldCombo(unsigned ticks) {
+    if (!ticks) return;
+    gFeedback.addCombo(ticks);
+    // Body ticks keep the combined HUD alive; scoring and gauge changes belong
+    // only to the existing head/release judgements.
+    setJudgement(L"GREAT", RGB(255, 214, 20));
+    gJudgementRainbow = true;
+}
+
 int bgaLayerIndex(bms::BgaLayer layer) {
     switch (layer) {
     case bms::BgaLayer::Base: return 0;
@@ -1580,7 +1589,7 @@ void pressLane(int lane) {
         const auto& note = notes[static_cast<size_t>(nearest)];
         if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
         if (note.longNote()) {
-            gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest), note.timeSeconds + note.lengthSeconds);
+            gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest), note.timeSeconds + note.lengthSeconds, gPlayhead);
         }
         showTimingJudgement(judgeTimingOffset(gPlayhead - note.timeSeconds, gJudgementProfile), note.longNote() ? 1 : 2);
     } else {
@@ -1616,6 +1625,7 @@ void updatePlaybackFrame() {
         const HoldResult result = gHolds[lane].update(gPlayhead, gPressed[lane], judgementWindows(gJudgementProfile).goodMs / 1000.0);
         showHoldJudgement(result);
         if (!gPlaying) return;
+        if (gPressed[lane]) showHoldCombo(gHolds[lane].takeComboTicks(gPlayhead));
     }
     const double badWindow = judgementWindows(gJudgementProfile).badMs / 1000.0;
     while (gMissScanIndex < notes.size() && notes[gMissScanIndex].timeSeconds < gPlayhead - badWindow) {
@@ -4175,6 +4185,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) {
                 gPlayhead = gAudio.positionSeconds();
+                showHoldCombo(gHolds[static_cast<size_t>(lane)].takeComboTicks(gPlayhead));
                 const HoldResult result = gHolds[static_cast<size_t>(lane)].release(gPlayhead, judgementWindows(gJudgementProfile).goodMs / 1000.0);
                 showHoldJudgement(result);
                 gPressed[static_cast<size_t>(lane)] = false;

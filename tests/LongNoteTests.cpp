@@ -9,6 +9,31 @@ void require(bool condition, const char* message) {
 
 int main() {
     try {
+        for (int fps : {30, 60, 240, 1500}) {
+            LongNoteHold ticking;
+            ticking.start(1, 13.0, 3.0);
+            unsigned combo = 0;
+            for (int frame = 0; frame <= fps * 10; ++frame) {
+                const double time = 3.0 + static_cast<double>(frame) / fps;
+                ticking.update(time, true);
+                combo += ticking.takeComboTicks(time);
+                require(ticking.takeComboTicks(time) == 0, "same frame awarded hold combo twice");
+            }
+            require(combo == 100, "hold combo depends on rendering FPS");
+            require(ticking.takeComboTicks(13.05) == 0, "release grace window generated extra combo");
+            ticking.release(13.05);
+            require(ticking.takeComboTicks(14.0) == 0, "released hold still generated combo");
+        }
+        LongNoteHold catchup;
+        catchup.start(2, 4.0, 3.0);
+        require(catchup.takeComboTicks(3.09) == 0 && catchup.takeComboTicks(3.55) == 5 &&
+            catchup.takeComboTicks(3.99) == 4 && catchup.takeComboTicks(4.0) == 1,
+            "delayed update lost elapsed hold ticks or awarded before the interval");
+        catchup.start(3, 6.0, 5.0);
+        require(catchup.takeComboTicks(5.0) == 0 && catchup.takeComboTicks(5.1) == 1,
+            "restart retained the previous hold's tick clock");
+        catchup.release(5.2);
+        require(catchup.takeComboTicks(5.9) == 0, "failed hold still generated combo");
         LongNoteHold held;
         held.start(123, 12.0);
         for (int frame = 0; frame < 240 * 10; ++frame) {

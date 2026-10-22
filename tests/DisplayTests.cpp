@@ -222,6 +222,28 @@ int wmain(int argc, wchar_t** argv) {
             gJudgementText.clear(); gJudgementUntil={};
             cache.clear(); next.clear(); DeleteObject(bank);
         }
+        {
+            const auto oldScore = gResultScore;
+            const auto oldGauge = gGrooveGauge;
+            gFeedback.reset(); gFeedback.hit(1, 0);
+            gResultScore.reset(1); gGrooveGauge.configure(1, GrooveGaugeMode::Normal);
+            showTimingJudgement(TimingJudgement::PGreat, 1);
+            const int score = gResultScore.value();
+            const double gauge = gGrooveGauge.value();
+            gJudgementUntil = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+            const auto expired = gJudgementUntil;
+            showHoldCombo(0);
+            require(gJudgementUntil == expired && gFeedback.combo() == 1, "empty hold tick changed HUD or combo");
+            showHoldCombo(15);
+            require(gFeedback.combo() == 16 && gJudgementText == L"GREAT" && gJudgementRainbow &&
+                gJudgementUntil > std::chrono::steady_clock::now() &&
+                combinedJudgementText(gJudgementText, gFeedback.combo()) == L"GREAT 16",
+                "hold combo did not keep the combined judgement visible");
+            require(gResultScore.value() == score && gGrooveGauge.value() == gauge,
+                "hold body ticks changed accuracy or gauge");
+            gFeedback.reset(); gJudgementText.clear(); gJudgementUntil = {};
+            gResultScore = oldScore; gGrooveGauge = oldGauge;
+        }
         for (const auto flags : {std::pair{true, true}, std::pair{false, true}, std::pair{true, false}}) {
             gNoteSubpixel = flags.first; gNoteAntialias = flags.second;
             auto* buffer = static_cast<uint32_t*>(gBackBufferPixels);

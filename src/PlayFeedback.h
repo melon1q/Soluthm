@@ -61,10 +61,13 @@ public:
         return age < 0.18 ? 1 : std::clamp((0.28 - age) / 0.10, 0.0, 1.0);
     }
     void reset() { combo_ = maxCombo_ = 0; next_ = 0; for (auto& splash : splashes_) splash.born = -1; }
+    void addCombo(unsigned count) {
+        combo_ += count;
+        maxCombo_ = std::max(maxCombo_, combo_);
+    }
     void hit(int lane, double time) {
         if (lane < 0 || lane >= 8) return;
-        ++combo_;
-        maxCombo_ = std::max(maxCombo_, combo_);
+        addCombo(1);
         splashes_[next_] = { lane, time };
         next_ = (next_ + 1) % splashes_.size();
     }
