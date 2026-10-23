@@ -1,3 +1,4 @@
+#include "VideoComposite.h"
 #include "BgaRaster.h"
 #include "UserBackground.h"
 #include <filesystem>
@@ -100,6 +101,22 @@ int wmain(int argc, wchar_t** argv) {
             require(actual == expected, "SIMD black tint differs from independent scalar result");
             BgaRaster::tint(actual.data(), 37, 3, {29, 0, 3, 2}, black, opacity);
             require(actual == expected, "inverted tint bounds modified pixels");
+        }
+        // Compare opaque-copy, keyed-copy and alpha paths to an independent
+        // scalar reference, including negative origins and clipped rows.
+        for(unsigned alphaValue:{0u,1u,128u,254u,255u})for(int origin:{-30,-3,0,4,15,30})for(int keyMode:{0,1,2}) {
+            constexpr int sw=23,sh=6,tw=19,th=4;
+            std::vector<uint32_t> source(sw*sh),actual(tw*th,0xff123456),expected=actual;
+            for(size_t i=0;i<source.size();++i)source[i]=i%3?0xff000000u|(static_cast<uint32_t>(i*39097183u)&0xffffffu):0xff000000u;
+            const bms::BgaColor key{255,keyMode==2?90:0,keyMode==2?110:0,keyMode==2?130:0};
+            for(int y=0;y<th;++y)for(int x=0;x<tw;++x) {
+                const int sx=x-origin;if(sx<0 || sx>=sw)continue;const auto c=source[y*sw+sx];
+                if(keyMode && int((c>>16)&255)<=key.red && int((c>>8)&255)<=key.green && int(c&255)<=key.blue)continue;
+                uint32_t pixel=0xff000000u;for(unsigned shift:{0u,8u,16u})pixel|=(((c>>shift&255)*alphaValue+(expected[y*tw+x]>>shift&255)*(255-alphaValue))/255)<<shift;
+                expected[y*tw+x]=pixel;
+            }
+            videoComposite::blend(source.data(),sw,sh,actual.data(),tw,th,origin,alphaValue,keyMode?&key:nullptr);
+            require(actual==expected,"video fast paths changed alpha, color key or clipping");
         }
         raster.reset(); raster.canvas(2, 1);
         chart.bitmaps[L"01"] = alpha; target.assign(2, 0xff0000ff);

@@ -17,6 +17,7 @@
 #include "VideoBga.h"
 #include "AsyncVideoBga.h"
 #include "BgaVideoLayers.h"
+#include "VideoComposite.h"
 #include "BgaSwitchState.h"
 #include "BrowseBackdrop.h"
 #include "SongPreview.h"
@@ -2360,8 +2361,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const auto videoFrame = bgaTime >= 0 && !gBgaVideos.declared()?gVideoBga.frame():nullptr;
     std::array<std::shared_ptr<const AsyncVideoBga::Frame>,4> layerFrames;
     uint64_t layerGeneration=0;
-    for(int layer=0;layer<4;++layer) {
-        if(layer==1 && gPlayhead>=gMissBgaUntil)continue;
+    for(int layer=0;gBgaBrightness>0 && layer<4;++layer) {
+        if(layer==1 && (chart.poorBgaMode==2 || gPlayhead>=gMissBgaUntil))continue;
         layerFrames[layer]=gBgaVideos.frame(chart,layer,gPlayhead,width,height,false,gPoorBgaStart);
         if(layerFrames[layer])layerGeneration=layerGeneration*131+layerFrames[layer]->generation+layer+1;
     }
@@ -2420,22 +2421,17 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                 drewImage=true;
             }
             for(int layer:{0,2,3,1}) {
-                if(layer==1 && !missActive)continue;
+                if((layer==1 && !missActive) || (opaqueMiss && layer!=1))continue;
                 const unsigned alpha=static_cast<unsigned>(std::clamp(bms::valueAt(chart.bgaOpacity[layer],gPlayhead,1),0.0,1.0)*255);
                 if(layerFrames[layer]) {
                     const auto& f=*layerFrames[layer];
-                    const int left=(width-f.width)/2;
-                    for(int y=0;y<std::min(height,f.height);++y)for(int x=std::max(0,left);x<std::min(width,left+f.width);++x) {
-                        const auto c=f.pixels[y*f.width+x-left];const auto& color=colors[layer];
-                        const auto defined=chart.bitmapColors.find(bms::assetId(chart,visibleImages[layer]));
-                        const auto* key=authoredColor[layer]?&color:defined==chart.bitmapColors.end()?nullptr:&defined->second;
-                        if((!chart.bmson && layer!=0) || key)
-                            if(int((c>>16)&255)<=(key?key->red:0) && int((c>>8)&255)<=(key?key->green:0) && int(c&255)<=(key?key->blue:0))continue;
-                        const unsigned effectiveAlpha=alpha*(authoredColor[layer]?color.alpha:255)/255*(defined!=chart.bitmapColors.end()?defined->second.alpha:255)/255;
-                        const auto old=pixels[y*width+x];const unsigned inv=255-effectiveAlpha;
-                        pixels[y*width+x]=0xff000000u|((((c>>16)&255)*effectiveAlpha+((old>>16)&255)*inv)/255<<16)|
-                            ((((c>>8)&255)*effectiveAlpha+((old>>8)&255)*inv)/255<<8)|(((c&255)*effectiveAlpha+(old&255)*inv)/255);
-                    }
+                    const auto defined=chart.bitmapColors.find(bms::assetId(chart,visibleImages[layer]));
+                    const bms::BgaColor blackKey{};
+                    const auto* key=authoredColor[layer]?&colors[layer]:defined!=chart.bitmapColors.end()?&defined->second:
+                        (!chart.bmson && layer!=0)?&blackKey:nullptr;
+                    const unsigned effectiveAlpha=alpha*(authoredColor[layer]?colors[layer].alpha:255)/255*
+                        (defined!=chart.bitmapColors.end()?defined->second.alpha:255)/255;
+                    videoComposite::blend(f.pixels.data(),f.width,f.height,pixels,width,height,(width-f.width)/2,effectiveAlpha,key);
                     drewImage=true;
                 } else drewImage|=gBgaRaster.draw(chart,visibleImages[layer],pixels,alpha,!chart.bmson && (layer==2 || layer==3),authoredColor[layer]?&colors[layer]:nullptr);
             }
