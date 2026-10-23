@@ -58,6 +58,34 @@ int main() {
             else require(!broken.beginFrame(), "marker failure ignored");
             require(broken.status(Mode::Reflex)==Status::SessionDisabled && broken.waitOwner()==WaitOwner::ExistingFramePacer, "failure retained wait ownership");
         }
+        // Stage 5: FPS changes never add a second wait; OFF restores ordinary pacing.
+        State recovery; Controller recovered;
+        recovered.install(Mode::Reflex, std::make_unique<ProbeBackend>(recovery));
+        recovered.attach({&device,0x10de});
+        for (const uint32_t interval : {667u,4167u,667u}) {
+            require(recovered.request(Mode::Reflex, interval), "FPS change rejected");
+            const int waits = recovery.waits;
+            require(recovered.beginFrame() && recovery.waits == waits+1, "FPS change duplicated/skipped SDK wait");
+            recovered.endFrame();
+            require(recovered.request(Mode::Off) && recovery.interval == 0, "OFF retained SDK FPS cap");
+            require(recovered.beginFrame() && recovery.waits == waits+1, "OFF retained SDK wait");
+            recovered.endFrame();
+        }
+        // Stage 6: pause/OFF, resume/ON, device teardown, recreation, then CPU fallback.
+        require(recovered.request(Mode::Reflex,4167) && recovered.beginFrame(), "resume setup failed");
+        recovered.endFrame();
+        const auto beforeReset = recovered.frameId();
+        recovered.detach();
+        require(!recovery.enabled && recovered.active()==Mode::Off &&
+            recovered.waitOwner()==WaitOwner::ExistingFramePacer, "device teardown retained Reflex");
+        recovered.attach({&device,0x10de});
+        require(recovered.request(Mode::Reflex,4167) && recovered.beginFrame() &&
+            recovered.frameId()>beforeReset, "device recreation lost monotonic markers/resume");
+        recovered.endFrame();
+        recovery.supported=false;
+        recovered.attach({&device,0x8086});
+        require(!recovered.selectable(Mode::Reflex) && !recovered.request(Mode::Reflex) &&
+            recovered.waitOwner()==WaitOwner::ExistingFramePacer, "unsupported replacement device retained SDK wait");
         std::cout << "Reflex marker IDs/order, OFF baseline, single Sleep, deferred frames, cached configuration and session fallback passed.\n";
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
 }

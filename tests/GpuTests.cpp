@@ -180,6 +180,25 @@ int main() {
                 require(reflex.request(latency::Mode::Off) && reflex.active()==latency::Mode::Off,
                     "real Reflex OFF failed");
                 }
+                // Exercise actual resource destruction while ON, then resize/recreate.
+                const auto previousFrame = reflex.frameId();
+                require(reflex.request(latency::Mode::Reflex,667), "pre-reset Reflex ON failed");
+                renderer.reset();
+                require(reflex.active()==latency::Mode::Off &&
+                    reflex.waitOwner()==latency::WaitOwner::ExistingFramePacer,
+                    "device reset retained SDK pacing");
+                std::vector<uint32_t> resized(96*96,0xff202020u);
+                require(renderer.prepare(window,96,96), "post-reset resized device failed");
+                require(reflex.request(latency::Mode::Reflex,4167), "recreated device rejected Reflex");
+                for (int i=0;i<60;++i) {
+                    require(reflex.beginFrame(), "recreated device lost Sleep/markers");
+                    reflex.renderStart();
+                    require(renderer.present(window,resized.data(),96,96), "recreated device failed to present");
+                    reflex.endFrame();
+                }
+                require(reflex.frameId()>previousFrame && reflex.enabledInDriver(),
+                    "recreated device lost marker sequence/driver state");
+                require(reflex.request(latency::Mode::Off), "post-recovery OFF failed");
                 std::cout << "Real NVIDIA Reflex: composition/native output, ON, Sleep, frame markers, Present and OFF passed.\n";
             } else std::cout << "NVIDIA Reflex unsupported or driver runtime absent; ordinary GPU fallback verified.\n";
         }
