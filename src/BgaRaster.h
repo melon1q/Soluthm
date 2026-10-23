@@ -1,5 +1,7 @@
 #pragma once
 #include "BmsParser.h"
+#include "ChartRules.h"
+#include "ChartOptions.h"
 #include "PerformanceTrace.h"
 #include <windows.h>
 #include <objidl.h>
@@ -41,7 +43,7 @@ class BgaRaster {
     Image* source(const std::filesystem::path& path) {
         BMS_PERF_SCOPE(decodeMs);
         const auto extension = bms::toLower(path.extension().wstring());
-        if (extension == L".mp4" || extension == L".mpeg" || extension == L".mpg" || extension == L".wmv" || extension == L".avi" || extension == L".mov" || extension == L".m4v") return nullptr;
+        if (extension == L".mp4" || extension == L".mpeg" || extension == L".mpg" || extension == L".wmv" || extension == L".avi" || extension == L".mov" || extension == L".m4v" || extension==L".m1v" || extension==L".m2v") return nullptr;
         const auto key = path.wstring();
         if (auto found = sources_.find(key); found != sources_.end()) {
             found->second.lastUsed = ++clock_; return &found->second;
@@ -112,13 +114,17 @@ class BgaRaster {
                 output[x] = mix(firstRow[static_cast<size_t>(x)], secondRow[static_cast<size_t>(x)], position.weight);
         }
     }
-    Scaled* scaled(const bms::Chart& chart, const std::wstring& imageId) {
-        const auto key = bms::toLower(imageId);
+    Scaled* scaled(const bms::Chart& chart, const std::wstring& imageId, bool blackKey = false, const bms::BgaColor* layerColor = nullptr) {
+        const auto id=bms::assetId(chart,imageId);
+        const auto definedColor=chart.bitmapColors.find(id);
+        const auto* color=layerColor?layerColor:(definedColor==chart.bitmapColors.end()?nullptr:&definedColor->second);
+        if(color)blackKey=true;
+        const auto key=id+(blackKey?L"|black":L"")+(color?L"|"+std::to_wstring(color->red)+L","+std::to_wstring(color->green)+L","+std::to_wstring(color->blue):L"");
         if (auto found = scaled_.find(key); found != scaled_.end()) {
             found->second.lastUsed = ++clock_; return &found->second;
         }
-        const auto clip = chart.bgaClips.find(key);
-        const auto bitmapId = clip == chart.bgaClips.end() ? key : bms::toLower(clip->second.bitmapId);
+        const auto clip = chart.bgaClips.find(id);
+        const auto bitmapId = clip == chart.bgaClips.end() ? id : bms::assetId(chart,clip->second.bitmapId);
         const auto file = chart.bitmaps.find(bitmapId);
         if (file == chart.bitmaps.end()) return nullptr;
         const Image* image = source(file->second);
@@ -128,16 +134,29 @@ class BgaRaster {
         if (clip != chart.bgaClips.end() && clip->second.cropped) {
             const auto& crop = clip->second;
             sx = std::clamp(crop.x, 0, image->width); sy = std::clamp(crop.y, 0, image->height);
-            sw = std::clamp(crop.width, 0, image->width - sx); sh = std::clamp(crop.height, 0, image->height - sy);
+            sw=std::clamp(crop.width-std::max(0,-crop.x),0,image->width-sx);sh=std::clamp(crop.height-std::max(0,-crop.y),0,image->height-sy);
             if (sw <= 0 || sh <= 0) return nullptr;
-            result.x = static_cast<int>(std::lround(crop.destinationX * width_ / 640.0));
-            result.y = static_cast<int>(std::lround(crop.destinationY * height_ / 480.0));
-            result.width = std::max(1, static_cast<int>(std::lround(sw * width_ / 640.0)));
-            result.height = std::max(1, static_cast<int>(std::lround(sh * height_ / 480.0)));
+            result.x = static_cast<int>(std::lround((crop.destinationX+std::max(0,-crop.x)) * width_ / 256.0));
+            result.y = static_cast<int>(std::lround((crop.destinationY+std::max(0,-crop.y)) * height_ / 256.0));
+            result.width = std::max(1, static_cast<int>(std::lround(sw * width_ / 256.0)));
+            result.height = std::max(1, static_cast<int>(std::lround(sh * height_ / 256.0)));
+        }
+        if(clip==chart.bgaClips.end()) {
+            const int mode=bms::forcedOptions(chart).bgaMode;
+            if(mode>0) {
+                const double scale=mode==2?.8:1;
+                result.width=std::max(1,static_cast<int>(image->width*scale));result.height=std::max(1,static_cast<int>(image->height*scale));
+                result.x=(width_-result.width)/2;result.y=0;
+            }
         }
         const uint64_t bytes = static_cast<uint64_t>(result.width) * result.height * 4;
         if (bytes > scaledLimit) return nullptr;
-        resize(*image, sx, sy, sw, sh, result);
+        if(blackKey) {
+            Image transparent=*image;transparent.opaque=false;
+            for(auto& pixel:transparent.pixels)if(
+                int((pixel>>16)&255)<=(color?color->red:0) && int((pixel>>8)&255)<=(color?color->green:0) && int(pixel&255)<=(color?color->blue:0))pixel=0;
+            result.opaque=false;resize(transparent,sx,sy,sw,sh,result);
+        } else resize(*image,sx,sy,sw,sh,result);
         result.lastUsed = ++clock_;
         makeRoom(scaled_, scaledBytes_, static_cast<size_t>(bytes), scaledLimit);
         scaledBytes_ += static_cast<size_t>(bytes);
@@ -148,12 +167,15 @@ public:
     void canvas(int width, int height) {
         if (width_ != width || height_ != height) { scaled_.clear(); scaledBytes_ = 0; width_ = width; height_ = height; }
     }
-    bool draw(const bms::Chart& chart, const std::wstring& imageId, uint32_t* target, unsigned opacity = 255) {
+    bool draw(const bms::Chart& chart, const std::wstring& imageId, uint32_t* target, unsigned opacity = 255, bool blackKey = false, const bms::BgaColor* color = nullptr) {
         if (imageId.empty()) return false;
         if (opacity == 0) return true;
         opacity = std::min(opacity, 255u);
+        const auto defined=chart.bitmapColors.find(bms::assetId(chart,imageId));
+        if(defined!=chart.bitmapColors.end())opacity=opacity*defined->second.alpha/255;
+        if(color)opacity=opacity*color->alpha/255;
         try {
-        const Scaled* image = scaled(chart, imageId);
+        const Scaled* image = scaled(chart, imageId, blackKey, color);
         if (!image) return false;
         const int left = std::max(0, image->x), top = std::max(0, image->y);
         const int right = std::min(width_, image->x + image->width), bottom = std::min(height_, image->y + image->height);

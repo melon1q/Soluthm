@@ -16,7 +16,7 @@
 // added to the WASAPI callback; the original 1x PCM is copied exactly.
 inline bool stretchPitchPreserving(const std::vector<int16_t>& input, uint32_t sampleRate,
     double rate, std::vector<int16_t>& output, const std::atomic_bool* cancelled = nullptr) {
-    if (!std::isfinite(rate) || rate < 0.5 || rate > 1.5 || !sampleRate || input.size() % 2)
+    if (!std::isfinite(rate) || rate < 0.1 || rate > 10.0 || !sampleRate || input.size() % 2)
         throw std::invalid_argument("invalid pitch-preserving stretch parameters");
     if (cancelled && cancelled->load()) return false;
     if (rate == 1.0 || input.empty()) { output = input; return true; }

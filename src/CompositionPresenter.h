@@ -41,7 +41,7 @@ class CompositionPresenter {
     std::chrono::steady_clock::time_point gpuUsageWindow_{};
     int deckWidth_{}, deckHeight_{};
     bool frameFailed_{}, presentationDeferred_{}, pendingFrame_{};
-    struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; };
+    struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; bool clipped{};D2D1_RECT_F clip{}; };
     std::vector<Rectangle> rectangles_;
     struct CachedSprite { uint64_t id{}, used{}; Ptr<ID2D1Bitmap> bitmap; };
     std::vector<CachedSprite> sprites_;
@@ -225,7 +225,7 @@ public:
         if (left < right && top < bottom) rectangles_.push_back({{left, top, right, bottom}, color, {}, std::clamp(opacity, 0.0f, 1.0f)});
     }
     bool sprite(const uint32_t* pixels, int width, int height, int left, int top, int drawWidth, int drawHeight,
-        uint64_t id, float opacity = 1, bool premultiplied = true) {
+        uint64_t id, float opacity = 1, bool premultiplied = true, const RECT* clip = nullptr) {
         if (!drawingTarget_ || !pixels || width <= 0 || height <= 0) return false;
         auto found = std::find_if(sprites_.begin(), sprites_.end(), [&](const auto& entry) { return entry.id == id; });
         if (found == sprites_.end()) {
@@ -251,6 +251,7 @@ public:
         found->used = ++spriteClock_;
         rectangles_.push_back({D2D1::RectF(static_cast<float>(left), static_cast<float>(top),
             static_cast<float>(left + drawWidth), static_cast<float>(top + drawHeight)), 0, found->bitmap, opacity});
+        if(clip && !rectangles_.empty()){auto& rectangle=rectangles_.back();rectangle.clipped=true;rectangle.clip=D2D1::RectF(static_cast<float>(clip->left),static_cast<float>(clip->top),static_cast<float>(clip->right),static_cast<float>(clip->bottom));}
         return true;
     }
     void deck(const uint32_t* pixels, int width, int height, int stride, int left, int top) {
@@ -412,8 +413,10 @@ private:
                     static_cast<float>(region.rect.right), static_cast<float>(region.rect.bottom)), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
         for (const auto& rect : rectangles_) {
+            if(rect.clipped)drawingTarget_->PushAxisAlignedClip(rect.clip,D2D1_ANTIALIAS_MODE_ALIASED);
             if (rect.sprite) {
                 drawingTarget_->DrawBitmap(rect.sprite.Get(), rect.bounds, rect.opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
                 continue;
             }
             brush_->SetColor(D2D1::ColorF(GetRValue(rect.color) / 255.0f,
@@ -421,6 +424,7 @@ private:
             brush_->SetOpacity(rect.opacity);
             drawingTarget_->FillRectangle(rect.bounds, brush_.Get());
             brush_->SetOpacity(1.0f);
+            if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
         }
         HRESULT uploaded = S_OK;
         if (foreground && fw > 0 && fh > 0) {

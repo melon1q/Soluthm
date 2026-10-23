@@ -13,7 +13,7 @@ inline double scrollPositionSeconds(const Chart& chart, double chartSeconds) {
     const auto next = std::upper_bound(chart.scroll.begin(), chart.scroll.end(), chartSeconds,
         [](double time, const ScrollEvent& event) { return time < event.timeSeconds; });
     const auto& event = next == chart.scroll.begin() ? chart.scroll.front() : *std::prev(next);
-    return event.positionSeconds + (chartSeconds - event.timeSeconds) * event.speed;
+    return event.positionSeconds + (chartSeconds - event.timeSeconds) * event.speed + 0.5 * (chartSeconds-event.timeSeconds)*(chartSeconds-event.timeSeconds)*event.acceleration;
 }
 
 } // namespace bms

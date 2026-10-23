@@ -73,9 +73,12 @@ DWORD CALLBACK copyProgress(LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, LARGE_I
     HANDLE, HANDLE, LPVOID data) {
     return isCancelled(static_cast<const std::atomic_bool*>(data)) ? PROGRESS_CANCEL : PROGRESS_CONTINUE;
 }
+bool sourceReadFailure(DWORD error) {
+    return error == ERROR_READ_FAULT || error == ERROR_CRC || error == ERROR_HANDLE_EOF;
+}
 bool chartExtension(const fs::path& path) {
     const auto extension = toLower(path.extension().wstring());
-    return extension == L".bms" || extension == L".bme" || extension == L".bml" || extension == L".pms";
+    return extension == L".bms" || extension == L".bme" || extension == L".bml" || (extension == L".pms" || extension == L".bmson" || extension == L".mbm");
 }
 } // namespace
 
@@ -136,6 +139,18 @@ ImportedFolder importSongFolder(const fs::path& sourcePath, const fs::path& libr
             if (fs::is_regular_file(target, ec) && !ec && fs::file_size(target) == file.size && fs::last_write_time(target) == file.modified) {
                 ++result.unchangedFiles;
             } else {
+                HANDLE sourceHandle = CreateFileW((source / file.relative).c_str(), GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (sourceHandle == INVALID_HANDLE_VALUE) {
+                    // A chart can still run when an individual optional asset
+                    // is locked or unreadable. Skip that source file and let
+                    // parsing mark affected charts as partially loaded.
+                    result.skippedFiles.push_back(destination / file.relative);
+                    if (progress) progress(result.copiedFiles + result.unchangedFiles + result.skippedFiles.size(), files.size());
+                    continue;
+                }
+                CloseHandle(sourceHandle);
                 const auto temporary = target.parent_path() / (L"." + target.filename().wstring() + L".copying-" + unique);
                 BOOL abortCopy = FALSE;
                 const bool copied = CopyFileExW((source / file.relative).c_str(), temporary.c_str(), copyProgress,
@@ -144,6 +159,11 @@ ImportedFolder importSongFolder(const fs::path& sourcePath, const fs::path& libr
                 if (!copied) {
                     if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS) fs::remove(temporary, ec);
                     checkCancelled(cancelled);
+                    if (sourceReadFailure(error)) {
+                        result.skippedFiles.push_back(destination / file.relative);
+                        if (progress) progress(result.copiedFiles + result.unchangedFiles + result.skippedFiles.size(), files.size());
+                        continue;
+                    }
                     throw fs::filesystem_error("song copy failed", source / file.relative, target, std::error_code(error, std::system_category()));
                 }
                 if (!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
@@ -153,10 +173,21 @@ ImportedFolder importSongFolder(const fs::path& sourcePath, const fs::path& libr
                 fs::last_write_time(target, file.modified);
                 ++result.copiedFiles;
             }
-            if (progress) progress(result.copiedFiles + result.unchangedFiles, files.size());
+            if (progress) progress(result.copiedFiles + result.unchangedFiles + result.skippedFiles.size(), files.size());
         }
         checkCancelled(cancelled);
-        if (!existing) fs::rename(working, destination);
+        if (!existing) {
+            // Windows indexers can briefly hold a just-written directory. Retry
+            // publication only for transient sharing/access errors, then report it.
+            std::error_code publishError;
+            for (unsigned attempt=0;attempt<5;++attempt) {
+                fs::rename(working,destination,publishError);
+                if (!publishError) break;
+                if (publishError.value()!=ERROR_ACCESS_DENIED && publishError.value()!=ERROR_SHARING_VIOLATION) break;
+                if (attempt<4) Sleep(10u<<attempt);
+            }
+            if (publishError) throw fs::filesystem_error("publish imported song folder",working,destination,publishError);
+        }
         return result;
     } catch (...) {
         // Only a newly created, verified child of Songs is removed. An existing

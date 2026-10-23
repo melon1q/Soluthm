@@ -75,13 +75,29 @@ int wmain(int argc, wchar_t** argv) {
                 chart.samples == direct.samples && chart.fallbackVideo == direct.fallbackVideo && chart.sharedSampleDefinitions == direct.sharedSampleDefinitions,
                 "batch cache changed parser compatibility");
         }
-        require(playable == 3, "mode and malformed-file gates changed");
+        require(playable == 4, "5-key charts must be playable while malformed files stay blocked");
         fs::remove(imported.folder / L"audio.ogg");
         const auto missing = bms::scanSongFolder(imported.folder);
         const auto normal = std::find_if(missing.begin(), missing.end(), [](const auto& chart) { return chart.path.filename() == L"normal.bme"; });
-        require(normal != missing.end() && !normal->playable, "new scan must detect missing samples");
+        require(normal != missing.end() && normal->playable && normal->partialLoad, "new scan must keep runnable charts with missing samples and flag them partial");
         write(imported.folder / L"audio.ogg", "restored sample");
         require(bms::BmsParser().parse(imported.folder / L"normal.bme").chart.playable, "new scan retained stale missing-sample state");
+        const auto unreadableSource = root / L"unreadable-source";
+        const auto unreadableLibrary = root / L"unreadable-library";
+        write(unreadableSource / L"recoverable.bme", header + "#WAV01 locked.ogg\n#00011:01\n");
+        write(unreadableSource / L"locked.ogg", "locked audio");
+        const auto initialImport = bms::importSongFolder(unreadableSource, unreadableLibrary);
+        fs::remove(initialImport.folder / L"locked.ogg");
+        HANDLE lock = CreateFileW((unreadableSource / L"locked.ogg").c_str(), GENERIC_READ, 0, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        require(lock != INVALID_HANDLE_VALUE, "fixture source file must be lockable");
+        const auto partialImport = bms::importSongFolder(unreadableSource, unreadableLibrary);
+        CloseHandle(lock);
+        require(partialImport.skippedFiles.size() == 1 && partialImport.skippedFiles.front().filename() == L"locked.ogg",
+            "an unreadable individual asset must be skipped without aborting the folder import");
+        const auto partialCharts = bms::scanSongFolder(partialImport.folder);
+        require(partialCharts.size() == 1 && partialCharts.front().playable && partialCharts.front().partialLoad,
+            "the rest of the folder must scan and a chart missing a locked asset must remain runnable and partial");
         const auto cancelSource = root / L"cancel";
         write(cancelSource / L"a.bin", "a"); write(cancelSource / L"b.bin", "b");
         std::atomic_bool cancelled = false;
@@ -98,7 +114,7 @@ int wmain(int argc, wchar_t** argv) {
         write(conditional, header + "#RANDOM 1\n#IF 2\n#WAV01 never.wav\n#ENDIF\n#00011:01\n");
         bms::BmsParser cached(true);
         require(!cached.parse(conditional).chart.sharedSampleDefinitions, "inactive own definitions must not be inherited");
-        std::cout << "Library: complete media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
+        std::cout << "Library: complete and partial media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
     } catch (const bms::LibraryError& error) {
         const int length = WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, nullptr, 0, nullptr, nullptr);
         std::string text(static_cast<size_t>(length), '\0');

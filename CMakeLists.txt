@@ -46,6 +46,15 @@ add_executable(BmsRenderTests EXCLUDE_FROM_ALL tests/RenderTests.cpp src/AudioEn
 target_compile_definitions(BmsRenderTests PRIVATE BMS_PERF_DIAGNOSTICS)
 target_link_libraries(BmsRenderTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 
+add_executable(BmsCompatibilityTests tests/CompatibilityTests.cpp)
+target_link_libraries(BmsCompatibilityTests PRIVATE bms_core gdiplus ole32 vfw32)
+add_test(NAME BmsCompatibilityTests COMMAND BmsCompatibilityTests ${CMAKE_CURRENT_BINARY_DIR}/CompatibilitySamples)
+
+add_executable(BmsCompatibilityPlaybackTests tests/CompatibilityPlaybackTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
+target_link_libraries(BmsCompatibilityPlaybackTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh vfw32)
+add_test(NAME BmsCompatibilityPlaybackTests COMMAND BmsCompatibilityPlaybackTests ${CMAKE_CURRENT_BINARY_DIR}/CompatibilitySamples)
+set_tests_properties(BmsCompatibilityPlaybackTests PROPERTIES DEPENDS BmsCompatibilityTests RUN_SERIAL TRUE)
+
 add_executable(BmsCoreTests tests/ParserTests.cpp)
 target_link_libraries(BmsCoreTests PRIVATE bms_core)
 add_test(NAME BmsCoreTests COMMAND BmsCoreTests)
@@ -94,6 +103,10 @@ add_executable(BmsResultScoreTests tests/ResultScoreTests.cpp)
 target_include_directories(BmsResultScoreTests PRIVATE src)
 add_test(NAME BmsResultScoreTests COMMAND BmsResultScoreTests)
 
+add_executable(BmsPracticeTests tests/PracticeTests.cpp)
+target_include_directories(BmsPracticeTests PRIVATE src)
+add_test(NAME BmsPracticeTests COMMAND BmsPracticeTests)
+
 add_executable(BmsKeyBeamTests tests/KeyBeamTests.cpp)
 target_include_directories(BmsKeyBeamTests PRIVATE src)
 add_test(NAME BmsKeyBeamTests COMMAND BmsKeyBeamTests ${CMAKE_SOURCE_DIR}/Validation/key-beam-preview.bmp)
@@ -105,6 +118,10 @@ add_test(NAME BmsDisplayTests COMMAND BmsDisplayTests ${CMAKE_SOURCE_DIR}/Valida
 add_executable(BmsBgaTests tests/BgaTests.cpp)
 target_link_libraries(BmsBgaTests PRIVATE bms_core gdiplus ole32)
 add_test(NAME BmsBgaTests COMMAND BmsBgaTests ${CMAKE_SOURCE_DIR}/Validation/BgaTests)
+
+add_executable(BmsVideoTests tests/VideoBgaTests.cpp)
+target_link_libraries(BmsVideoTests PRIVATE bms_core mfplat mfreadwrite mfuuid ole32 gdiplus vfw32)
+add_test(NAME BmsVideoTests COMMAND BmsVideoTests ${CMAKE_CURRENT_BINARY_DIR}/Validation/VideoTests)
 
 add_executable(BmsUiTests tests/UiTests.cpp)
 target_link_libraries(BmsUiTests PRIVATE comctl32)

@@ -174,7 +174,9 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
     prepareCancelled_ = cancelled;
     releaseSong();
     durationSeconds_ = chart.durationSeconds;
+    slicedChart_=chart.bmson;triggeredSlices_.clear();
     nextBgm_ = 0;
+    triggeredSlices_.clear();
     size_t decodedBytes = 0;
     constexpr size_t totalLimit = 512ull * 1024ull * 1024ull;
     BMS_TRACE_ZONE("Audio prepare");
@@ -205,6 +207,45 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
         samples_[id] = audio;
         decodedFiles[pathKey] = std::move(audio);
     }
+    for(auto& [id,audio]:samples_) {
+        const auto key=chart.objectBase==62?id:bms::toLower(id);
+        const auto fx=chart.sampleEffects.find(key);
+        if(fx==chart.sampleEffects.end() && chart.wavVolume==100) continue;
+        auto transformed=std::make_shared<AudioData>();
+        const double pitch=fx==chart.sampleEffects.end()?1.0:std::pow(2.0,(fx->second.pitch-60)/12.0);
+        const double gain=chart.wavVolume/100.0*(fx==chart.sampleEffects.end()?1.0:fx->second.volume/100.0);
+        const size_t sourceFrames=audio->pcm.size()/channels_;
+        size_t outputFrames=static_cast<size_t>(sourceFrames/pitch);
+        if(fx!=chart.sampleEffects.end() && fx->second.durationMilliseconds>0)
+            outputFrames=std::min(outputFrames,static_cast<size_t>(fx->second.durationMilliseconds*sampleRate_/1000));
+        transformed->pcm.resize(outputFrames*channels_);
+        for(size_t frame=0;frame<outputFrames;++frame) {
+            const double at=frame*pitch;const auto first=std::min(sourceFrames-1,static_cast<size_t>(at));const auto second=std::min(first+1,sourceFrames-1);
+            for(size_t c=0;c<channels_;++c) transformed->pcm[frame*channels_+c]=static_cast<int16_t>(std::clamp(
+                (audio->pcm[first*channels_+c]+(audio->pcm[second*channels_+c]-audio->pcm[first*channels_+c])*(at-first))*gain,-32768.0,32767.0));
+        }
+        audio=std::move(transformed);
+    }
+    // bmson stems are decoded once, then sliced at authored pulse boundaries.
+    for(const auto& [id,slice]:chart.sampleSlices) {
+        const auto source=samples_.find(slice.source);if(source==samples_.end())continue;
+        const auto& pcm=source->second->pcm;const size_t frames=pcm.size()/channels_;
+        const size_t first=std::min(frames,static_cast<size_t>(std::max(0.0,slice.offset)*sampleRate_));
+        const size_t last=slice.duration<0?frames:std::min(frames,first+static_cast<size_t>(std::max(0.0,slice.duration)*sampleRate_));
+        auto sliced=std::make_shared<AudioData>();sliced->pcm.assign(pcm.begin()+first*channels_,pcm.begin()+last*channels_);samples_[id]=std::move(sliced);
+    }
+    for(const auto& [id,group]:chart.sampleGroups) {
+        auto combined=std::make_shared<AudioData>();size_t size=0;
+        for(const auto& member:group)if(samples_.contains(member))size=std::max(size,samples_[member]->pcm.size());
+        combined->pcm.resize(size);std::set<std::wstring> seen;
+        for(const auto& member:group)if(seen.insert(member).second && samples_.contains(member)) {
+            const auto& pcm=samples_[member]->pcm;
+            for(size_t i=0;i<pcm.size();++i)combined->pcm[i]=static_cast<int16_t>(std::clamp(int(combined->pcm[i])+int(pcm[i]),-32768,32767));
+        }
+        samples_[id]=std::move(combined);
+    }
+    for(const auto& note:chart.notes)if(samples_.contains(note.sampleId))
+        durationSeconds_=std::max(durationSeconds_,note.timeSeconds+samples_[note.sampleId]->pcm.size()/double(sampleRate_*channels_));
     for (const auto& event : chart.bgm)
         bgm_.push_back({ static_cast<uint64_t>(std::max(0.0, event.timeSeconds) * sampleRate_), event.sampleId });
     std::stable_sort(bgm_.begin(), bgm_.end(), [](const BgmFrame& a, const BgmFrame& b) { return a.frame < b.frame; });
@@ -219,7 +260,7 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
 
 bool AudioEngine::start(std::wstring& error) { return startOutput(error, false); }
 bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const std::atomic_bool* cancelled) {
-    if (!std::isfinite(rate) || rate < 0.5 || rate > 1.5 || running_) {
+    if (!std::isfinite(rate) || rate < 0.1 || rate > 10.0 || running_) {
         error = L"배속 음원을 준비할 수 없는 상태입니다."; return false;
     }
     if (rate == preparedRate_) return true;
@@ -252,7 +293,7 @@ bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const st
 }
 bool AudioEngine::startAt(double seconds, std::wstring& error, double playbackRate) {
     if (!std::isfinite(seconds) || seconds < 0 || seconds > durationSeconds_ ||
-        !std::isfinite(playbackRate) || playbackRate < 0.5 || playbackRate > 1.5) {
+        !std::isfinite(playbackRate) || playbackRate < 0.1 || playbackRate > 10.0) {
         error = L"재생 시작 위치 또는 재생 속도가 올바르지 않습니다.";
         return false;
     }
@@ -306,6 +347,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     format.nChannels = static_cast<WORD>(channels_);
     format.nSamplesPerSec = sampleRate_;
     playbackRate_ = playbackRate;
+    triggeredSlices_.clear();
     format.wBitsPerSample = 16;
     format.nBlockAlign = static_cast<WORD>(channels_ * sizeof(int16_t));
     format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
@@ -382,7 +424,7 @@ void AudioEngine::stop() {
 }
 
 void AudioEngine::releaseSong() {
-    stop();
+    stop();triggeredSlices_.clear();slicedChart_=false;
     playbackSamples_.clear(); playbackSamples_.rehash(0); preparedRate_ = 1.0;
     samples_.clear(); samples_.rehash(0);
     std::vector<BgmFrame>().swap(bgm_);
@@ -498,11 +540,11 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
     const auto& songSamples = playbackRate_ == 1.0 ? samples_ : playbackSamples_;
     while (!effectsOnly_ && nextBgm_ < bgm_.size() && bgm_[nextBgm_].frame / playbackRate_ < end) {
         const auto& event = bgm_[nextBgm_++];
-        if (songSamples.contains(event.id)) voices_.push_back({ songSamples.at(event.id).get(), static_cast<uint64_t>(std::llround(event.frame / playbackRate_)), false, false });
+        if (songSamples.contains(event.id) && (!slicedChart_ || triggeredSlices_.insert(event.id).second)) voices_.push_back({ songSamples.at(event.id).get(), static_cast<uint64_t>(std::llround(event.frame / playbackRate_)), false, false });
     }
     {
         std::lock_guard lock(triggerMutex_);
-        if (!effectsOnly_) for (const auto& id : pendingTriggers_) if (songSamples.contains(id)) voices_.push_back({ songSamples.at(id).get(), start, true, false });
+        if (!effectsOnly_) for (const auto& id : pendingTriggers_) if (songSamples.contains(id) && (!slicedChart_ || triggeredSlices_.insert(id).second)) voices_.push_back({ songSamples.at(id).get(), start, true, false });
         pendingTriggers_.clear();
         const auto latestEffect = pendingEffect_.take();
         if (!latestEffect.empty()) {

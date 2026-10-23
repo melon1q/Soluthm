@@ -12,6 +12,7 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include <set>
 #include <windows.h>
 #include <mmsystem.h>
 #include <audioclient.h>
@@ -98,6 +99,8 @@ private:
     std::vector<std::wstring> pendingTriggers_;
     LatestEffectRequest pendingEffect_;
     bool effectsOnly_{};
+    bool slicedChart_{};
+    std::set<std::wstring> triggeredSlices_;
     std::atomic_bool running_{ false };
     std::atomic_bool paused_{ false };
     mutable std::mutex deviceMutex_;

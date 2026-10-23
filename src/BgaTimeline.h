@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BmsParser.h"
+#include "ChartRules.h"
 
 #include <algorithm>
 #include <limits>
@@ -17,7 +18,7 @@ inline double bgaVideoStartSeconds(const Chart& chart) {
         const auto movie = toLower(moviePath.generic_wstring());
         for (const auto& event : chart.bga) {
             if (event.layer == BgaLayer::Poor) continue;
-            const auto asset = chart.bitmaps.find(event.imageId);
+            const auto asset = chart.bitmaps.find(assetId(chart,event.imageId));
             if (asset == chart.bitmaps.end()) continue;
             const auto extension = toLower(asset->second.extension().wstring());
             if (extension != L".mp4" && extension != L".m4v" && extension != L".mov" && extension != L".wmv" &&

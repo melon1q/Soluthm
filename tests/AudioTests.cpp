@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
                 if (audio.positionSeconds() != paused || !audio.resume()) throw std::runtime_error("practice pause changed chart position");
                 audio.stop();
             }
-            if (audio.startAt(0, error, 0.49) || audio.startAt(0, error, 1.51)) throw std::runtime_error("out-of-range practice rate accepted");
+            if (audio.startAt(0, error, 0.09) || audio.startAt(0, error, 10.01)) throw std::runtime_error("out-of-range practice rate accepted");
             if (!audio.startAt(0, error) || audio.playbackRate() != 1.0) throw std::runtime_error("practice speed leaked into normal playback");
             audio.stop();
             std::cout << "AudioTests: practice 0.5x-1.5x, seek offset, pause and normal-rate restoration passed.\n";

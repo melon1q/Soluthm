@@ -72,8 +72,8 @@ int wmain(int argc, wchar_t** argv) {
         chart.bgaClips[L"03"] = { L"01", 1, 0, 1, 1, 10, 20, true };
         require(raster.draw(chart, L"03", target.data()), "crop fixture did not draw");
         require(!raster.coversCanvas(chart, L"03"), "cropped image must retain lower layers");
-        require(target[20 * 640 + 10] == 0xff00ff00 && target[20 * 640 + 9] == 0xff112233 &&
-            target[21 * 640 + 10] == 0xff112233, "crop destination or extent is incorrect");
+        require(target[38 * 640 + 25] == 0xff00ff00 && target[38 * 640 + 24] == 0xff112233 &&
+            target[40 * 640 + 25] == 0xff112233, "crop destination or extent is incorrect");
         chart.bgaClips[L"04"] = { L"01", 0, 0, 1, 1, 800, 800, true };
         const auto previous = target;
         require(raster.draw(chart, L"04", target.data()) && target == previous, "off-screen crop wrote outside canvas");

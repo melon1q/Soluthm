@@ -122,20 +122,20 @@ int main(int argc, char** argv) {
             L"#00019:00000101\n#00001:0001\n#00004:0001\n#00008:0001\n#00009:0001\n#00009:0002\n"
             L"#00051:01\n#00103:3C\n#00119:0001\n#00151:0001\n");
         const auto stops = bms::BmsParser().parse(stopsPath).chart;
-        require(findNote(stops, 7, 1.0) && findNote(stops, 7, 2.0) && findNote(stops, 7, 4.25),
-            "STOP beat notes must precede cumulative delays and use the new BPM");
+        require(findNote(stops, 7, 1.0) && findNote(stops, 7, 1.75) && findNote(stops, 7, 4.0),
+            "STOP beat notes must precede last-authored duplicate delay and use the new BPM");
         require(stops.bgm.size() == 1 && std::abs(stops.bgm[0].timeSeconds - 1) < 1e-9 &&
             stops.bga.size() == 1 && std::abs(stops.bga[0].timeSeconds - 1) < 1e-9,
             "BGM/BGA on a STOP beat were delayed until the stop ended");
         const auto* stoppedLongNote = findNote(stops, 1, 0, true);
-        require(stoppedLongNote && std::abs(stoppedLongNote->lengthSeconds - 4.25) < 1e-9,
+        require(stoppedLongNote && std::abs(stoppedLongNote->lengthSeconds - 4.0) < 1e-9,
             "long note spanning a STOP has the wrong real duration");
-        for (double time : {1.0, 1.1, 1.3, 1.6, 1.749, 1.75})
+        for (double time : {1.0, 1.1, 1.3, 1.499, 1.5})
             require(std::abs(bms::scrollPositionSeconds(stops, time) - 1) < 1e-9,
                 "visual scroll moved during consecutive STOP events");
-        require(std::abs(bms::scrollPositionSeconds(stops, 2.0) - 1.5) < 1e-9 &&
-            std::abs(bms::scrollPositionSeconds(stops, 2.25) - 2) < 1e-9 &&
-            std::abs(bms::scrollPositionSeconds(stops, 4.25) - 3) < 1e-9,
+        require(std::abs(bms::scrollPositionSeconds(stops, 1.75) - 1.5) < 1e-9 &&
+            std::abs(bms::scrollPositionSeconds(stops, 2.0) - 2) < 1e-9 &&
+            std::abs(bms::scrollPositionSeconds(stops, 4.0) - 3) < 1e-9,
             "BPM-relative scroll did not resume at the correct speed");
 
         const auto rapidStopsPath = root / L"rapid-stops.bms";
@@ -179,12 +179,12 @@ int main(int argc, char** argv) {
         const auto fivePath = root / L"classic.bms";
         writeChart(fivePath, L"#PLAYER 1\n#TITLE Five Key\n#BPM 120\n#WAV01 click.wav\n#00011:01\n#00015:01\n");
         auto five = bms::BmsParser().parse(fivePath);
-        require(five.chart.mode == bms::ChartMode::FiveKey && !five.chart.playable, "5키 차단 실패");
+        require(five.chart.mode == bms::ChartMode::FiveKey && five.chart.playable, "5키 차단 실패");
 
         const auto tenPath = root / L"ten.bms";
         writeChart(tenPath, L"#PLAYER 1\n#TITLE Ten\n#BPM 120\n#WAV01 click.wav\n#00011:01\n#00021:01\n");
         auto ten = bms::BmsParser().parse(tenPath);
-        require(ten.chart.mode == bms::ChartMode::TenKey && !ten.chart.playable, "10키 차단 실패");
+        require(ten.chart.mode == bms::ChartMode::TenKey && ten.chart.playable, "10키 차단 실패");
 
         const auto modernSevenPath = root / L"modern-seven.bms";
         writeChart(modernSevenPath, L"#PLAYER 1\n#TITLE Modern Seven\n#BPM 120\n#WAV01 click.wav\n#00018:01\n");
@@ -194,15 +194,15 @@ int main(int argc, char** argv) {
         const auto doublePath = root / L"double.bme";
         writeChart(doublePath, L"#PLAYER 1\n#TITLE Double\n#BPM 120\n#WAV01 click.wav\n#00011:01\n#00021:01\n#00028:01\n");
         auto dual = bms::BmsParser().parse(doublePath);
-        require(dual.chart.mode == bms::ChartMode::FourteenKey && !dual.chart.playable, "DP 모드 차단 실패");
+        require(dual.chart.mode == bms::ChartMode::FourteenKey && dual.chart.playable, "DP 모드 차단 실패");
 
         const auto popnPath = root / L"popn.pms";
         writeChart(popnPath, L"#PLAYER 1\n#TITLE Popn\n#BPM 120\n#WAV01 click.wav\n#00011:01\n");
         auto popn = bms::BmsParser().parse(popnPath);
-        require(popn.chart.mode == bms::ChartMode::PopnNine && !popn.chart.playable, "PMS 차단 실패");
+        require(popn.chart.mode == bms::ChartMode::PopnNine && popn.chart.playable, "PMS 차단 실패");
 
         const auto randomPath = root / L"branch.bme";
-        writeChart(randomPath, L"#PLAYER 1\n#TITLE Branch\n#BPM 120\n#WAV01 click.wav\n#RANDOM 2\n#IF 2\n#00011:01\n#ELSE\n#00018:01\n#ENDIF\n");
+        writeChart(randomPath, L"#PLAYER 1\n#TITLE Branch\n#BPM 120\n#WAV01 click.wav\n#SETRANDOM 1\n#IF 2\n#00011:01\n#ELSE\n#00018:01\n#ENDIF\n");
         auto branch = bms::BmsParser().parse(randomPath);
         require(branch.chart.playable && branch.chart.notes.size() == 1 && branch.chart.notes[0].lane == 6, "조건 분기 평가 실패");
 
@@ -219,14 +219,16 @@ int main(int argc, char** argv) {
         const auto lnTypePath = root / L"other-ln.bme";
         writeChart(lnTypePath, L"#PLAYER 1\n#TITLE Other LN\n#BPM 120\n#WAV01 click.wav\n#LNTYPE 2\n#00051:0101\n");
         auto otherLn = bms::BmsParser().parse(lnTypePath);
-        require(!otherLn.chart.playable, "미지원 롱노트 형식 차단 실패");
+        require(otherLn.chart.playable, "미지원 롱노트 형식 차단 실패");
 
         const auto missingPath = root / L"missing.bme";
         writeChart(missingPath, L"#PLAYER 1\n#TITLE Missing\n#BPM 120\n#WAV01 absent.wav\n#00011:01\n");
         auto missing = bms::BmsParser().parse(missingPath);
-        require(!missing.chart.playable, "누락된 음원 차단 실패");
+        require(missing.chart.playable && missing.chart.partialLoad, "음원이 없는 실행 가능 채보의 부분 로드 표시 실패");
+        require(missing.chart.partialLoadReason.find(L"absent.wav") != std::wstring::npos,
+            "부분 로드 이유에 누락된 음원 파일이 표시되지 않음");
         require(missing.chart.samples.empty() && missing.chart.missingSampleFiles.size() == 1,
-            "a wholly missing sample set must remain blocked and report its missing file");
+            "a wholly missing sample set must remain runnable and report its missing file");
         const auto partialPath = root / L"partial-samples.bms";
         writeChart(partialPath, L"#PLAYER 1\n#BPM 120\n#WAV01 click.wav\n#WAV02 absent.wav\n#WAV03 absent.wav\n#00019:010203\n#00001:02\n");
         const auto partial = bms::BmsParser().parse(partialPath);
@@ -288,6 +290,15 @@ int main(int argc, char** argv) {
         auto malformed = bms::BmsParser().parse(malformedPath);
         require(!malformed.chart.playable, "잘못된 오브젝트 데이터 차단 실패");
 
+        const auto recoverableMalformedPath = root / L"recoverable-malformed.bme";
+        writeChart(recoverableMalformedPath, L"#PLAYER 1\n#TITLE Recoverable malformed\n#BPM 120\n#WAV01 click.wav\n#00011:01\n#00111:01Z\n");
+        auto recoverableMalformed = bms::BmsParser().parse(recoverableMalformedPath);
+        require(recoverableMalformed.chart.playable && recoverableMalformed.chart.partialLoad &&
+            recoverableMalformed.chart.notes.size() == 1,
+            "잘못된 일부 행이 다른 정상 노트의 실행을 막거나 부분 로드로 표시되지 않음");
+        require(!recoverableMalformed.chart.partialLoadReason.empty(),
+            "부분적으로 잘못된 채보 데이터의 이유가 저장되지 않음");
+
         // Omitted definitions represent silent objects; sibling definitions are
         // only an experimental fallback, and a local definition must win.
         const auto sharingRoot = root / L"sharing";
@@ -302,7 +313,8 @@ int main(int argc, char** argv) {
         require(shared.chart.playable && shared.chart.sharedSampleDefinitions && shared.chart.samples.contains(L"01") && shared.chart.silentSampleIds.empty(), "실험적 샘플 정의 공유 실패");
         writeChart(sharingRoot / L"local.bme", L"#PLAYER 1\n#BPM 120\n#WAV01 absent.wav\n#00011:01\n");
         auto local = bms::BmsParser().parse(sharingRoot / L"local.bme");
-        require(!local.chart.playable && !local.chart.sharedSampleDefinitions, "로컬 정의보다 공유 정의를 우선함");
+        require(local.chart.playable && local.chart.partialLoad && !local.chart.sharedSampleDefinitions,
+            "로컬 누락 음원 정의보다 공유 정의를 우선하거나 실행 가능한 부분 로드를 차단함");
 
         if (argc > 2) {
             const auto externalFolder = std::filesystem::path(argv[2]);

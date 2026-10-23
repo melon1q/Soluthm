@@ -3,6 +3,7 @@
 #include <atomic>
 #include <functional>
 #include <stdexcept>
+#include <vector>
 
 namespace bms {
 using LibraryProgress = std::function<void(size_t completed, size_t total)>;
@@ -14,6 +15,7 @@ public:
 struct ImportedFolder {
     std::filesystem::path folder;
     size_t copiedFiles{}, unchangedFiles{};
+    std::vector<std::filesystem::path> skippedFiles;
 };
 ImportedFolder importSongFolder(const std::filesystem::path& source, const std::filesystem::path& libraryRoot,
     const std::atomic_bool* cancelled = nullptr, const LibraryProgress& progress = {});

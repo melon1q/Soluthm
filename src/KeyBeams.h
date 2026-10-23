@@ -7,18 +7,20 @@
 
 class KeyBeams {
     struct State { double from{}, target{}, changedAt{}; };
-    std::array<State, 8> states_{};
+    std::array<State, 16> states_{};
+    int keys_=7,players_=1;bool popn_{};
 public:
+    void configure(const LaneLayout& layout){keys_=layout.keys;players_=layout.players;popn_=layout.popn;}
     void reset() { states_ = {}; }
     double widthFraction(int lane, double time) const {
-        if (lane < 0 || lane >= 8) return 0;
+        if (lane < 0 || lane >= 16) return 0;
         const auto& state = states_[static_cast<size_t>(lane)];
         const double travel = std::clamp((time - state.changedAt) / 0.02, 0.0, 1.0);
         return state.target > state.from ? std::min(state.target, state.from + travel)
                                         : std::max(state.target, state.from - travel);
     }
     void setPressed(int lane, bool pressed, double time) {
-        if (lane < 0 || lane >= 8) return;
+        if (lane < 0 || lane >= 16) return;
         const double target = pressed ? 1.0 : 0.0;
         auto& state = states_[static_cast<size_t>(lane)];
         if (state.target == target) return;
@@ -28,8 +30,8 @@ public:
         if (!pixels || width <= 0 || height <= 0 || laneWidth <= 0 || judgeY <= 0) return;
         const int beamHeight = std::max(1, judgeY / 2);
         const int beamTop = judgeY - beamHeight;
-        const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth };
-        for (int lane = 0; lane < 8; ++lane) {
+        const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth,keys_,players_,popn_ };
+        for (int lane = 0; lane < layout.laneCount(); ++lane) {
             const double fraction = widthFraction(lane, time);
             const int beamWidth = static_cast<int>(std::lround(layout.width(lane) * fraction));
             if (beamWidth <= 0) continue;

@@ -87,7 +87,7 @@ class SongPreview {
                         if (event.timeSeconds >= result.start + result.length) return true;
                         used.insert(event.sampleId); return false;
                     });
-                    std::erase_if(chart.samples, [&](const auto& entry) { return !used.contains(entry.first); });
+                    if(!chart.bmson)std::erase_if(chart.samples,[&](const auto& entry){return !used.contains(entry.first);});
                     prepared = result.audio->prepare(chart, error, cancellation.get(), true);
                 }
                 if (prepared && !cancellation->load()) {

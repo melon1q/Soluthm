@@ -23,7 +23,7 @@ int wmain(int argc, wchar_t** argv) {
             std::wcout << name << L": playable, notes=" << chart.notes.size() << L", decoded samples=" << chart.samples.size() << L", silent IDs=" << chart.silentSampleIds.size() << L"\n";
             ++playable;
         }
-        if (playable != 4 || bms::BmsParser().parse(folder / L"_slic_hertz_d3.bme").chart.playable) throw std::runtime_error("mode gate failed");
+        if (playable != 4 || !bms::BmsParser().parse(folder / L"_slic_hertz_d3.bme").chart.playable) throw std::runtime_error("mode gate failed");
         VideoBga video;
         if (!video.open(folder / L"_bga.mp4")) throw std::runtime_error("MP4 open failed");
         unsigned frames = 0;
@@ -32,7 +32,7 @@ int wmain(int argc, wchar_t** argv) {
             if (i > 1 && !video.ready()) throw std::runtime_error("MP4 frame disappeared");
         }
         if (frames < 60) throw std::runtime_error("MP4 stalled");
-        std::wcout << L"DP blocked; MP4 frame updates in first 4 seconds=" << frames << L"\n";
+        std::wcout << L"DP playable; MP4 frame updates in first 4 seconds=" << frames << L"\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n'; result = 1;
     }

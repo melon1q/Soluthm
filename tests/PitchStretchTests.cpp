@@ -5,7 +5,8 @@
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 double frequency(const std::vector<int16_t>& pcm, int channel, uint32_t sampleRate) {
     size_t first = 0, last = 0, crossings = 0;
-    for (size_t i = sampleRate/5; i + sampleRate/5 < pcm.size()/2; ++i) {
+    const size_t trim=std::min<size_t>(sampleRate/5,pcm.size()/20);
+    for (size_t i=std::max<size_t>(1,trim);i+trim<pcm.size()/2;++i) {
         if (pcm[(i-1)*2+channel] <= 0 && pcm[i*2+channel] > 0) {
             if (!crossings) first = i;
             last = i; ++crossings;
@@ -22,7 +23,7 @@ int main() {
             input[2*i] = static_cast<int16_t>(12000*std::sin(6.283185307179586*440*i/sr));
             input[2*i+1] = static_cast<int16_t>(9000*std::sin(6.283185307179586*660*i/sr));
         }
-        for (const double rate : {0.5, 0.75, 1.0, 1.25, 1.5}) {
+        for (const double rate : {0.25,0.5,0.75,1.0,1.25,1.5,2.0,4.0}) {
             require(stretchPitchPreserving(input, sr, rate, output), "stretch failed");
             require(output.size()/2 == static_cast<size_t>(std::llround((input.size()/2)/rate)), "stretched duration is wrong");
             const double left = frequency(output, 0, sr), right = frequency(output, 1, sr);

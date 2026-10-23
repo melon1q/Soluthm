@@ -127,7 +127,7 @@ int wmain(int argc, wchar_t** argv) {
                 pause.buttons[0].right - pause.buttons[0].left == expectedWidth,
                 "pause buttons are not centered at the reduced width");
             require(pause.buttons[0].top > pause.guardLine.bottom &&
-                pause.buttons[2].bottom <= pause.shortcuts.top,
+                pause.buttons[3].bottom <= pause.shortcuts.top,
                 "pause header, buttons and shortcut hint overlap");
             for (const auto& button : pause.buttons)
                 require(button.bottom - button.top <= 144, "pause button height exceeds the reduced size");
@@ -342,7 +342,7 @@ int wmain(int argc, wchar_t** argv) {
         drawGameScreen(gBackBufferDc); GdiFlush();
         require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0xffffffu) == (expectedColor & 0xffffffu), "removing cover must reveal notes");
         for (int x = gameLayout.fieldX; x < gameLayout.fieldX + gameLayout.totalWidth(); ++x)
-            require(static_cast<uint32_t*>(gBackBufferPixels)[(gWindowHeight - 1) * gWindowWidth + x] == 0xff000000u, "gear backdrop is not pure black to the screen bottom");
+            require(static_cast<uint32_t*>(gBackBufferPixels)[(gWindowHeight - 1) * gWindowWidth + x] == 0xff000000u, ("gear backdrop is not pure black to the screen bottom: x=" + std::to_string(x) + " pixel=" + std::to_string(static_cast<uint32_t*>(gBackBufferPixels)[(gWindowHeight - 1) * gWindowWidth + x])).c_str());
         RECT fractionalClip{0, 0, gWindowWidth, gWindowHeight};
         std::fill_n(static_cast<uint32_t*>(gBackBufferPixels), static_cast<size_t>(gWindowWidth) * gWindowHeight, 0u);
         fillGameRectSubpixel(gBackBufferDc, 10, 20.5, 30, 32.5, RGB(255, 0, 0), fractionalClip);
@@ -681,6 +681,68 @@ int wmain(int argc, wchar_t** argv) {
             require(std::all_of(canvas, canvas + count, [&](uint32_t p) { return p == background; }), "disabled resource overlay still drew text");
             gResourceTextRaster.clear(); DeleteObject(gSmallFont); gSmallFont = savedSmallFont;
             gShowResourceUsage = savedUsage; gCompositionEnabled = savedComposition;
+        }
+        {
+            for (int height : {680, 720, 1080}) {
+                const BrowsePanelLayout panel(960, height);
+                require(panel.practiceY >= panel.startY + panel.startHeight && panel.folderY >= panel.practiceY + panel.practiceHeight + 28 &&
+                    panel.utilityY + 38 < panel.slotTop - 20 && panel.slotTop + panel.slotSize < height - 40,
+                    "practice button overlaps browse controls at a supported window size");
+            }
+            const int savedWidth = gWindowWidth, savedHeight = gWindowHeight;
+            gWindowWidth = 640; gWindowHeight = 360; ensureBackBuffer(dc, 640, 360);
+            gPracticeHudFont = CreateFontW(-18, 0, 0, 0, FW_LIGHT, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            gPractice.configure(60); gPractice.startSeconds = 10; gPractice.endSeconds = 20; gPractice.enabled = true;
+            auto* practicePixels = static_cast<uint32_t*>(gBackBufferPixels);
+            GdiFlush(); std::fill_n(practicePixels, 640 * 360, 0xff000000u);
+            gGpuFrame = false; drawPracticeHud(gBackBufferDc); GdiFlush();
+            const auto whitePixel = std::find(practicePixels, practicePixels + 640 * 360, 0xffffffffu);
+            require(whitePixel != practicePixels + 640 * 360, "practice HUD did not draw thin white text");
+            const size_t position = static_cast<size_t>(whitePixel - practicePixels);
+            require(gCompositionPresenter.prepare(gWindow, 640, 360), "practice GPU overlay initialization failed");
+            std::fill_n(practicePixels, 640 * 360, 0xff000000u); gGpuFrame = true; drawPracticeHud(gBackBufferDc);
+            require(GpuTestAccess::spriteCount(gCompositionPresenter) == 2 &&
+                (GpuTestAccess::pixel(gCompositionPresenter, practicePixels, 640, static_cast<int>(position % 640), static_cast<int>(position / 640)) & 0xffffffu) == 0xffffffu,
+                "CPU and GPU practice HUD placement differ");
+            gGpuFrame = false; gCompositionPresenter.reset();
+
+            const auto savedRecordsFile = gPlayRecordsFile;
+            gPlayRecordsFile = std::filesystem::path(argv[1]) / (L"practice-records-" + std::to_wstring(GetTickCount64()) + L".ini");
+            const auto recordCount = gPlayRecords.size();
+            gPlaying = true; gShowingResult = false; gGrooveGauge.configure(1, GrooveGaugeMode::Hard); gResultScore.reset(1);
+            for (int i = 0; i < 20; ++i) showTimingJudgement(TimingJudgement::Poor);
+            require(gPlaying && !gShowingResult, "practice mode ended when its gauge depleted");
+            gActiveChartIndex = gPracticeNotesChartIndex = 0;
+            gPracticeOriginalDuration = gCharts[0].durationSeconds;
+            const auto originalCount = gCharts[0].notes.size();
+            gPracticeOriginalNotes = std::move(gCharts[0].notes);
+            gCharts[0].notes = gPractice.notesFor(gPracticeOriginalNotes);
+            finishPlayback();
+            require(!std::filesystem::exists(gPlayRecordsFile) && gPlayRecords.size() == recordCount,
+                "practice result modified normal play records");
+            restorePracticeNotes();
+            require(gCharts[0].notes.size() == originalCount && !gPractice.enabled, "leaving practice lost the full chart");
+            gShowingResult = false; gPlayRecordsFile = savedRecordsFile;
+
+            WNDCLASSW setup{}; setup.lpfnWndProc = practiceSetupProc; setup.hInstance = GetModuleHandleW(nullptr);
+            setup.lpszClassName = L"PracticeSetupTest"; RegisterClassW(&setup);
+            gPractice.configure(60); gPracticeStage = gPracticeBoundary = 0;
+            gPracticeWindow = CreateWindowW(setup.lpszClassName, L"Practice test", WS_POPUP, 0, 0, 600, 370, gWindow, nullptr, setup.hInstance, nullptr);
+            require(gPracticeWindow != nullptr, "practice setup window failed");
+            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_RIGHT, 0);
+            require(gPractice.ratePercent == 105, "arrow key did not change practice playback rate");
+            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_RETURN, 0);
+            require(gPracticeStage == 1, "Enter did not advance to section selection");
+            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_RIGHT, 0);
+            require(gPractice.startSeconds == 1, "section start arrow control failed");
+            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_DOWN, 0);
+            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_LEFT, 0);
+            require(gPractice.endSeconds == 60, "section end arrow control failed");
+            SendMessageW(gPracticeWindow, WM_CLOSE, 0, 0);
+            require(!gPracticeWindow && IsWindowEnabled(gWindow), "cancel did not restore browse input");
+            gTextRaster.clear(); DeleteObject(gPracticeHudFont); gPracticeHudFont = nullptr;
+            gWindowWidth = savedWidth; gWindowHeight = savedHeight;
         }
         {
             const bool savedGpu=gCompositionEnabled, savedDirect=gDirectCompositionEnabled;

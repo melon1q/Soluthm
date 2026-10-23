@@ -16,7 +16,9 @@ class PlayFeedback {
     size_t next_{};
     unsigned combo_{};
     unsigned maxCombo_{};
+    int keys_=7,players_=1;bool popn_{};
 public:
+    void configure(const LaneLayout& layout){keys_=layout.keys;players_=layout.players;popn_=layout.popn;}
     PlayFeedback() {
         for (int y = 0; y < spriteHeight; ++y) for (int x = 0; x < spriteWidth; ++x) {
             const double nx = (x + 0.5 - spriteWidth / 2.0) / (spriteWidth / 2.0);
@@ -66,7 +68,7 @@ public:
         maxCombo_ = std::max(maxCombo_, combo_);
     }
     void hit(int lane, double time) {
-        if (lane < 0 || lane >= 8) return;
+        if (lane < 0 || lane >= 16) return;
         addCombo(1);
         splashes_[next_] = { lane, time };
         next_ = (next_ + 1) % splashes_.size();
@@ -75,7 +77,7 @@ public:
     unsigned combo() const { return combo_; }
     unsigned maxCombo() const { return maxCombo_; }
     template<class Draw> void drawSprites(int fieldX, int laneWidth, int judgeY, double time, int scratchWidth, Draw draw) const {
-        const LaneLayout layout{fieldX, laneWidth, scratchWidth};
+        const LaneLayout layout{fieldX, laneWidth, scratchWidth,keys_,players_,popn_};
         for (const auto& splash : splashes_) {
             if (splash.born < 0) continue;
             const double age = time - splash.born, size = scale(age);
@@ -90,7 +92,7 @@ public:
     }
     void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, double time, int scratchWidth = 0) const {
         if (!pixels || width <= 0 || height <= 0) return;
-        const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth };
+        const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth,keys_,players_,popn_ };
         for (const auto& splash : splashes_) {
             if (splash.born < 0) continue;
             const double age = time - splash.born, size = scale(age);

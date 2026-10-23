@@ -24,6 +24,9 @@ class VideoBga {
     UINT32 width_{}, height_{};
     int stride_{};
     LONGLONG duration_{};
+    double frameRate_=30;
+    LONGLONG timestampOrigin_{};
+    bool hasTimestampOrigin_{};
 
     bool readFrame(Frame& frame, bool& endOfStream) {
         endOfStream = false;
@@ -50,7 +53,13 @@ class VideoBga {
                 for (UINT32 x = 0; x < width_; ++x) output[x] = row[x] | 0xff000000u;
             }
             buffer->Unlock();
-            frame.time = timestamp;
+            // MPEG/MP4 files can begin with a positive container timestamp.
+            // That is not a delay authored into the BMS video event.
+            if (!hasTimestampOrigin_) {
+                timestampOrigin_ = std::max<LONGLONG>(0, timestamp);
+                hasTimestampOrigin_ = true;
+            }
+            frame.time = timestamp - timestampOrigin_;
             return true;
         }
         return false;
@@ -70,6 +79,7 @@ public:
     void reset() {
         reader_.Reset(); current_ = {}; pending_ = {}; hasPending_ = false;
         width_ = height_ = 0; stride_ = 0; duration_ = 0;
+        timestampOrigin_ = 0; hasTimestampOrigin_ = false;
     }
 
     bool open(const std::filesystem::path& path) {
@@ -87,6 +97,8 @@ public:
         if (FAILED(reader_->GetCurrentMediaType(videoStream, &actual)) ||
             FAILED(MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &width_, &height_)) || width_ == 0 || height_ == 0 ||
             static_cast<uint64_t>(width_) * height_ * 4 > 256ull * 1024 * 1024) { reset(); return false; }
+        UINT32 numerator{},denominator{};
+        if(SUCCEEDED(MFGetAttributeRatio(actual.Get(),MF_MT_FRAME_RATE,&numerator,&denominator)) && denominator)frameRate_=static_cast<double>(numerator)/denominator;
         UINT32 stride{};
         if (SUCCEEDED(actual->GetUINT32(MF_MT_DEFAULT_STRIDE, &stride))) stride_ = static_cast<int32_t>(stride);
         else stride_ = static_cast<int>(width_ * 4);
@@ -98,14 +110,22 @@ public:
         return true;
     }
 
-    bool update(double seconds) {
+    bool update(double seconds, bool loop = true) {
         if (!reader_) return false;
-        const LONGLONG target = duration_ > 0
-            ? static_cast<LONGLONG>(std::fmod(std::max(0.0, seconds), duration_ / 10'000'000.0) * 10'000'000.0)
-            : static_cast<LONGLONG>(std::max(0.0, seconds) * 10'000'000.0);
         bool changed = false;
+        const bool firstUpdate = !hasTimestampOrigin_;
+        // Establish the original stream timestamp before a preview/seek jumps
+        // ahead, otherwise that seek's first sample would become time zero.
+        if (firstUpdate) {
+            bool eos{};
+            if (!readFrame(current_, eos)) return false;
+            changed = true;
+        }
+        const LONGLONG target = duration_ > 0
+            ? static_cast<LONGLONG>((loop ? std::fmod(std::max(0.0, seconds),duration_/10'000'000.0) : std::clamp(seconds,0.0,std::max(0.0,duration_/10'000'000.0-0.000001))) * 10'000'000.0)
+            : static_cast<LONGLONG>(std::max(0.0, seconds) * 10'000'000.0);
         if ((!current_.pixels.empty() && target < current_.time) ||
-            (current_.pixels.empty() && !hasPending_ && target > 10'000'000) ||
+            (firstUpdate && target > 10'000'000) ||
             (!current_.pixels.empty() && target - current_.time > 100'000'000)) {
             if (!seekStart(target)) return false;
             current_ = {};
@@ -119,7 +139,7 @@ public:
             bool eos{};
             Frame next;
             if (readFrame(next, eos)) { pending_ = std::move(next); hasPending_ = true; continue; }
-            if (!eos || !seekStart()) break;
+            if (!eos || !loop || !seekStart()) break;
             if (duration_ <= 0 && !current_.pixels.empty()) duration_ = current_.time + 333'333;
             hasPending_ = false;
         }
@@ -127,6 +147,7 @@ public:
     }
 
     const std::vector<uint32_t>& pixels() const { return current_.pixels; }
+    double frameRate() const{return frameRate_;}
     int width() const { return static_cast<int>(width_); }
     int height() const { return static_cast<int>(height_); }
     bool ready() const { return !current_.pixels.empty(); }
