@@ -41,7 +41,7 @@ struct Trace {
     size_t dropped{};bool active{};
     double& timer(double Frame::*member){return active?frame.*member:pending.*member;}
     size_t& count(size_t Frame::*member){return active?frame.*member:pending.*member;}
-    void event(int kind,int value,double chart){if(detailed && file.is_open() && events.size()<32768)events.push_back({std::chrono::duration<double>(Clock::now().time_since_epoch()).count(),chart,kind,value});}
+    void event(int kind,int value,double chart){if((detailed || kind==4) && file.is_open() && events.size()<32768)events.push_back({std::chrono::duration<double>(Clock::now().time_since_epoch()).count(),chart,kind,value});}
     void session(const std::filesystem::path& output) {
         save();path=output;file.open(path,std::ios::trunc);rows.clear();events.clear();rows.reserve(65536);events.reserve(32768);
         previous={};frame={};pending={};active=false;dropped=0;allocationStart=allocations;

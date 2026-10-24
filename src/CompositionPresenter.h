@@ -318,6 +318,7 @@ private:
             hybridReadyPermit_ = false; pendingFrame_ = false;
         }
         if (shown == S_OK) {
+            BMS_PERF_EVENT(4,0,0); // Accepted submission, not physical scanout.
             ++submittedFrames_;
             const auto now = std::chrono::steady_clock::now();
             if (presentationWindow_ == std::chrono::steady_clock::time_point{}) presentationWindow_ = now;
