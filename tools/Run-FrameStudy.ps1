@@ -5,7 +5,8 @@ param(
     [int]$Repeat=1,
     [string[]]$Cases=@('creamy-gpu-replay','creamy-gpu-idle','creamy-cpu-replay','happy-gpu-replay'),
     [switch]$BoundaryOnly,
-    [string]$SourceCommit=''
+    [string]$SourceCommit='',
+    [string]$ConfigTemplate=''
 )
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -25,9 +26,19 @@ try {
         $inputMode=if($case.EndsWith('-idle')){'idle'}else{'replay'}
         $fps=if($case.Contains('-240')){240}elseif($case.Contains('-vsync')){-1}else{0}
         $sdk=if($case.Contains('-reflex')){'reflex'}else{'off'}
+        $dc=if($case.Contains('-dc-')){1}else{0}
         $name="$Label-$case-r$Repeat"
         $config=Join-Path $out "$name.ini"
-        @"
+        if($ConfigTemplate) {
+            # The runner loads its own chart; never import a personal library or records.
+            $sections=@('Display','Sound','Gameplay','System','KeyBindings','NoteColors')
+            $keep=$false
+            $settings=Get-Content -LiteralPath $ConfigTemplate | ForEach-Object {
+                if($_ -match '^\[(.+)\]$'){$keep=$sections -contains $Matches[1]}
+                if($keep){$_}
+            }
+            $settings | Set-Content -LiteralPath $config -Encoding Unicode
+        }else{@"
 [Display]
 FPS=$fps
 SpeedSteps=20
@@ -36,17 +47,20 @@ LaneTransparency=34
 ScreenMode=1
 ResolutionWidth=1920
 ResolutionHeight=1080
-DirectComposition=0
+DirectComposition=$dc
 [System]
 CpuLimitPercent=100
 MemoryLimitPercent=100
 GpuLimitPercent=100
 "@ | Set-Content -LiteralPath $config -Encoding Unicode
+        }
+        Copy-Item -LiteralPath $config -Destination (Join-Path $out "$name.initial.ini")
         $env:BMS_PLAYER_CONFIG_PATH=$config
         if($BoundaryOnly){$env:BMS_STUDY_BOUNDARY_ONLY='1'}else{Remove-Item Env:BMS_STUDY_BOUNDARY_ONLY -ErrorAction SilentlyContinue}
         @{label=$Label;case=$case;repeat=$Repeat;sourceCommit=$SourceCommit;exe=$exe;exeSha256=(Get-FileHash -LiteralPath $exe).Hash;
           chart=$chart;chartSha256=(Get-FileHash -LiteralPath $chart).Hash;seed='0x20261024';start=30;duration=10;analyzeStart=31;analyzeEnd=39;
-          boundaryOnly=[bool]$BoundaryOnly;configSha256=(Get-FileHash -LiteralPath $config).Hash;utc=[DateTime]::UtcNow.ToString('o')
+          boundaryOnly=[bool]$BoundaryOnly;directComposition=$dc;configSha256=(Get-FileHash -LiteralPath $config).Hash;
+          scriptSha256=(Get-FileHash -LiteralPath $PSCommandPath).Hash;utc=[DateTime]::UtcNow.ToString('o')
         } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out "$name.manifest.json") -Encoding utf8
         & $exe $chart (Join-Path $out "$name.csv") $mode 30 10 $fps $sdk 'no-quit' $inputMode 2>&1 |
             Tee-Object -FilePath (Join-Path $out "$name.log")

@@ -30,11 +30,27 @@
 | 3 | `src/KeyDeck.h::drawCached`: scratch 회전만 바뀌어도 모든 키 영역을 재생성. `Main.cpp::drawGame` deck scope. | 실제 deck P99 비용 및 idle/replay 비교 후 필요시 별도 회전 전용 부분 갱신 실험. | 작은 주기적 CPU 비용 감소 가능; 글자 비용보다 우선도 낮음. |
 | 4 | `Main.cpp::drawBgaBackplate`, `CompositionPresenter::present/drawFrame`: 30Hz BGA backplate 복사·업로드 및 모니터/GPU 제출 대기. | bga_rebuilt·upload/gpu_queue/present 및 출력 제출 카운터와 스파이크 비교. CPU/GPU 및 240/VSync/Reflex 시나리오. | API/복사 비용은 존재하나 첫 결과에서 판정 텍스트보다 작은 꼬리. GPU 실행 시각별 인과관계는 별도 ETW 필요. |
 | 5 | `Main.cpp::pressLane`, `showTimingJudgement`; `AudioEngine::trigger/fillBuffer`. 판정/키음 큐 확장 또는 락 경합. | pending 입력 시간·trigger_lock과 audio thread mix/lock 원자 카운터 비교. 기존 판정/LN/오디오 테스트. | 계측으로 큰 경합이 확인될 때만 변경한다. 판정/음악 시계 변경 금지. |
-| 6 | 동적 할당, 시스템 자원 샘플링·FPS 통계·비프 스레드, OS 스케줄링, FramePacer/Reflex 대기. | C++ new 횟수·바이트/자원 scope·wait scope와 이벤트/스파이크 간격 분석. 상세/경계-only 계측 대조. | 평균보다 반복 꼬리/우발 지연 원인 구분. 외부 DPC/드라이버는 이 계측만으로 확정 불가. |
+| 6 | 동적 할당, 시스템 자원 샘플링·FPS 통계·진단 비프 큐, OS 스케줄링, FramePacer/Reflex 대기. | C++ new 횟수·바이트/자원 scope·wait scope와 이벤트/스파이크 간격 분석. 상세/경계-only 계측 대조. | 평균보다 반복 꼬리/우발 지연 원인 구분. 외부 DPC/드라이버는 이 계측만으로 확정 불가. |
 
 노트 밀도와 processing r=0.010(초기 Creamy GPU)로 이 구간의 주원인이라는 근거는 약하다. 입력 발생 프레임이 느린 관측은 있지만 같은 입력이 새 콤보 글자/효과도 유발하므로 판정 계산 자체의 병목으로 단정하지 않는다. 모든 가설을 효과가 있다고 가정해 동시에 적용하지 않는다.
 
+기존 `judgement_ms`는 이름과 달리 데크·판정 글자 등을 포함한 **화면 그리기 부모 구간**이다. 판정 알고리즘 비용은 새 `judge_logic_ms`로 분리했다. 두 값을 혼동해서 “판정 계산에 1.7ms가 든다”고 해석하면 안 된다. 입력/판정은 희소하므로 모든 프레임 기준 P99가 0일 수 있으며, 분석 JSON에는 0이 아닌 실행의 별도 분포도 저장한다.
+
+Win32 입력의 무효화 요청이나 출력 준비 신호에 의해 정규 업데이트 밖에서도 `WM_PAINT`가 실행될 수 있다. 그 구간의 타이머는 pending으로 다음 행에 합쳐진다. `interval_ms`는 그 사이의 전체 벽시계 시간을 포함하지만 `frame_ms`는 해당 업데이트 시작부터 그 업데이트의 paint 종료까지만 잰다. 따라서 pending 그리기 비용은 `frame_ms`에 포함되지 않을 수 있다. 특히 VSync에서 업데이트 FPS를 그리기 FPS로 해석하면 안 된다. 정규 루프 밖의 중복 그리기 억제는 추가 검토 후보지만, 입력 직후 시각 반응을 늦출 수 있어 이번 추천 변경에는 포함하지 않는다.
+
 ## 계측 경로와 한계
+
+### 추가 발견: GDI 동기화의 긴 꼬리
+
+초기 outline 실험 1회에서 74.945ms 시작 간격이 기록됐다. 직전 프레임은 총 65.060ms, 그중 `Main.cpp::drawGameScreen`의 노트 그리기 전 `GdiFlush`(`sync_ms`)가 54.183ms였다. 이 실행의 낮은 1%와 표준편차를 집계에서 빼지 않는다. 함수 내부에서 대기했음은 확인되지만 드라이버 대기와 OS 선점을 이 타이머만으로 분리할 수 없다.
+
+이에 `codex/frame-exp-hud-raster`에서 판정선과 레인 구분선 두 종류의 `FillRect`만 기존 CPU `fillGameRect` 경로로 바꾸는 독립 실험을 추가했다. BGA/빔 이전 장벽과 노트 이전 장벽은 유지한다. 출력 순서와 버퍼 소유권을 보존한 채 해당 장벽으로 전달되는 GDI 작업을 줄이는 실험이다. 18개 클리핑·색상 조합의 전체 픽셀 비교 및 기존 GPU Display 테스트가 통과했다. 반복 측정에서 긴 꼬리가 줄어드는지는 최종 보고서에서 판정하며, 드문 한 번의 사건이 사라졌다는 이유만으로 완치했다고 주장하지 않는다.
+
+### 환경 확인
+
+장비에서 AMD Ryzen 7 9800X3D(논리 프로세서 16개), NVIDIA GeForce GTX 1660 Ti(드라이버 `32.0.16.1714`)와 AMD Radeon 내장 GPU(`32.0.21045.16010`)가 조회됐다. 이는 설치 장치 목록이며 실행마다 선택한 DXGI 어댑터와 실제 모니터 scanout 시각을 기록한 것은 아니다. MSVC/Visual Studio 18 2026 x64 Release(`/O2`, `/Ob2`)로 비교했다. 노트 배속은 설정의 quarter-step 20, 즉 5.00x다.
+
+기존 빌드 디렉터리 외에 같은 기준 커밋 `2af1307`의 깨끗한 worktree도 별도로 빌드해 비교한다. 첫 clean 기준 GPU replay 측정은 평균 1259.4FPS, P99 2.359ms, P99.9 3.290ms로 기존 기준 반복 범위와 비슷했다. 파일/빌드 캐시가 원인이라는 가설을 지지할 근거는 현재 부족하다.
 
 - `PerformanceTrace.h::Trace`: 최대 65,536 프레임/32,768 이벤트를 사전 reserve한 메모리 버퍼에 저장 후 종료시에만 CSV 기록. 넘으면 dropped 기록. 10초×1500FPS 범위 내. 상세 타이머 OFF 대조 환경변수 `BMS_STUDY_BOUNDARY_ONLY=1` 제공.
 - `Main.cpp::pressLane/WM_KEYUP/showTimingJudgement`: 입력 down/up, 판정, authored 입력 시점 이벤트. `waitForPlaybackWork`와 저지연 beginFrame 대기를 별도 기록. 기존 BGA/노트/데크/빔/피드백/텍스트/Present scope 유지.
@@ -50,3 +66,7 @@
 3. `python tools/Analyze-FrameStudy.py build-frame-study/results --output build-frame-study/summary.json`
 4. 빌드/테스트와 성능 측정은 동시 실행하지 않는다. 각 run manifest에 exe/chart/config SHA256, seed, UTC, commit을 보관한다. 테스트 곡은 개인 파일이므로 커밋하지 않는다. 다른 PC는 동일 파일 hash 확인 후 실행한다.
 5. 각 실험은 기준 SHA에서 생성한 브랜치/worktree에서 최소 변경 후 동일 검증/반복 실행. 최종 보고서에서 채택/기각/불확실을 구분한다. main 병합 및 실제 배포 실행파일 교체는 하지 않는다.
+
+## 실제 설정 확인 후 추가 검증
+
+초기 표는 기본 통제 설정(5.00x/버퍼256/자원표시OFF/CPU성능모드OFF/ReflexOFF)이다. 사용 중인 테스트 INI는 5.50x/버퍼32/자원표시ON/CPU성능모드ON/ReflexON/화면모드2로 달랐다. 관련 항목만 복제해 user-* 및 paired-* 추가 대조를 수행했다. 원본 INI 해시가 그대로임을 확인했다. 자원 표시를 켠 원본 overlay 관측 최대는 1.937ms였고, 단순히 표시를 끄는 해결책은 채택하지 않았다. 실제 조건에서도 글자 생성의 CPU 꼬리 개선은 재현됐지만 입력·API 제출 지표가 모든 대조에서 일관되게 좋아지지는 않았다. 최종 적용은 보류하며 자세한 값은 frame_optimization_experiments.md에 기록했다.

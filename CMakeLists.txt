@@ -180,7 +180,7 @@ add_dependencies(BmsGameplayProfile BmsPlayer)
 add_executable(BmsOutputCadenceProfile EXCLUDE_FROM_ALL tests/OutputCadenceProfile.cpp)
 target_include_directories(BmsOutputCadenceProfile PRIVATE src)
 target_link_libraries(BmsOutputCadenceProfile PRIVATE d3d11 dxgi dcomp d2d1 winmm ole32)
-add_executable(BmsFrameStudyRasterTests EXCLUDE_FROM_ALL tests/FrameStudyRasterTests.cpp src/app.rc)
+add_executable(BmsFrameStudyRasterTests tests/FrameStudyRasterTests.cpp src/app.rc)
 add_test(NAME BmsFrameStudyRasterTests COMMAND BmsFrameStudyRasterTests)
 bms_finalize_performance()
 
