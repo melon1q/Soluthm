@@ -167,6 +167,17 @@ bool AudioEngine::loadEffect(const std::wstring& effectId, const std::filesystem
     return true;
 }
 
+void AudioEngine::loadDiagnosticBeep() {
+    configureDecodeRate();auto tone=std::make_shared<AudioData>();
+    const size_t frames=static_cast<size_t>(sampleRate_*.045);tone->pcm.resize(frames*2);
+    for(size_t i=0;i<frames;++i) {
+        const double envelope=std::min({1.0,i/(sampleRate_*.003),(frames-1-i)/(sampleRate_*.005)});
+        const auto value=static_cast<int16_t>(std::sin(i*880*6.283185307179586/sampleRate_)*5000*envelope);
+        tone->pcm[i*2]=tone->pcm[i*2+1]=value;
+    }
+    effects_[L"fps-drop"]=std::move(tone);
+}
+
 bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled,
     bool tolerateDecodeFailures, size_t* decodeFailureCount) {
     configureDecodeRate();

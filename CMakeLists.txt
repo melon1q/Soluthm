@@ -38,6 +38,25 @@ add_executable(BmsPlayer WIN32
 )
 target_link_libraries(BmsPlayer PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 
+# Explicitly opt in: a different executable and settings file for the test branch.
+add_executable(BmsPlayerTest EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+set_target_properties(BmsPlayerTest PROPERTIES OUTPUT_NAME "BmsPlayer-Test")
+target_compile_definitions(BmsPlayerTest PRIVATE BMS_FRAME_DIAGNOSTICS)
+target_link_libraries(BmsPlayerTest PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+add_executable(BmsFrameStatisticsTests tests/FrameStatisticsTests.cpp)
+target_include_directories(BmsFrameStatisticsTests PRIVATE src)
+add_test(NAME BmsFrameStatisticsTests COMMAND BmsFrameStatisticsTests)
+
+foreach(test_asset turntable.png blackbutton.png whitebutton.png hud-icon-slot.png hit-splash.png levelchange.mp3 click.mp3)
+    add_custom_command(TARGET BmsPlayerTest POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BmsPlayerTest>/Assets
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/Assets/${test_asset} $<TARGET_FILE_DIR:BmsPlayerTest>/Assets/${test_asset})
+endforeach()
+add_executable(BmsDiagnosticsTests tests/DiagnosticsTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+target_compile_definitions(BmsDiagnosticsTests PRIVATE BMS_FRAME_DIAGNOSTICS)
+target_link_libraries(BmsDiagnosticsTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+add_test(NAME BmsDiagnosticsTests COMMAND BmsDiagnosticsTests ${CMAKE_CURRENT_BINARY_DIR}/Validation/Diagnostics)
+
 add_executable(BmsPlayerProfile EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp src/SystemResources.cpp)
 target_compile_definitions(BmsPlayerProfile PRIVATE BMS_PERF_DIAGNOSTICS)
 target_link_libraries(BmsPlayerProfile PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)

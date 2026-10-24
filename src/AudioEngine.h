@@ -28,6 +28,7 @@ public:
     bool prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled = nullptr,
         bool tolerateDecodeFailures = false, size_t* decodeFailureCount = nullptr);
     bool loadEffect(const std::wstring& effectId, const std::filesystem::path& path, std::wstring& error);
+    void loadDiagnosticBeep();
     bool start(std::wstring& error);
     bool startAt(double seconds, std::wstring& error, double playbackRate = 1.0);
     bool preparePlaybackRate(double rate, std::wstring& error, const std::atomic_bool* cancelled = nullptr);

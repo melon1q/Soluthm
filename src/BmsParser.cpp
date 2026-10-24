@@ -65,7 +65,7 @@ std::vector<std::wstring> splitLines(const std::wstring& text) {
     return lines;
 }
 
-std::wstring decodeBytes(const std::vector<char>& bytes) { return decodeBmsText(bytes); }
+std::wstring decodeBytes(const std::vector<char>& bytes,const std::filesystem::path& directory) { return decodeBmsText(bytes,directory); }
 
 std::wstring readText(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
@@ -75,7 +75,7 @@ std::wstring readText(const std::filesystem::path& path) {
     std::vector<char> bytes(static_cast<size_t>(size));
     in.seekg(0);
     if (!bytes.empty() && !in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) throw std::runtime_error("chart read failed");
-    return decodeBytes(bytes);
+    return decodeBytes(bytes,path.parent_path());
 }
 
 std::wstring koreanArchiveFilename(const std::wstring& filename) {

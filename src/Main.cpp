@@ -9,6 +9,7 @@
 #include "SongLibrary.h"
 #include "SongGrouping.h"
 #include "FramePacer.h"
+#include "FrameStatistics.h"
 #include "LongNoteHold.h"
 #include "Judgement.h"
 #include "PerformanceTrace.h"
@@ -387,6 +388,9 @@ std::chrono::steady_clock::time_point gJudgementUntil{};
 std::chrono::steady_clock::time_point gFpsEpoch{};
 unsigned gFpsFrameCount{};
 unsigned gMeasuredFps{};
+#ifdef BMS_FRAME_DIAGNOSTICS
+FrameStatistics gFrameStatistics;
+#endif
 int gWindowWidth = 1240;
 int gWindowHeight = 800;
 
@@ -841,6 +845,9 @@ void initializeSettingsPath() {
         std::filesystem::path file(overridePath);
         if (file.is_absolute()) { gSettingsFile = file; return; }
     }
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gSettingsFile=executableFolder()/L"BmsPlayer-Test.ini";return;
+#endif
 #ifdef BMS_PERF_DIAGNOSTICS
     gSettingsFile = executableFolder() / L"BmsPlayer-profile.ini";
     return;
@@ -1590,6 +1597,9 @@ void finishSelectedChart() {
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
     gMeasuredFps = 0;
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gFrameStatistics.reset();
+#endif
     BMS_PERF_SESSION(executableFolder() / L"BmsPlayer-performance.csv");
     ShowWindow(gList, SW_HIDE);
     ShowWindow(gFolder, SW_HIDE);
@@ -1660,6 +1670,9 @@ void pausePlayback(bool focusMenu = true) {
 }
 
 void resumePlayback() {
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gFrameStatistics.suspend();
+#endif
     if (!gPaused) return;
     if (!gAudio.resume()) {
         showBrowseView();
@@ -1673,6 +1686,9 @@ void resumePlayback() {
 }
 
 void restartPlayback() {
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gFrameStatistics.reset();
+#endif
     if (!gPlaying || !gPaused || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     gPaused = false;
@@ -2925,6 +2941,10 @@ void drawGameScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
     ++gFpsFrameCount;
     const auto fpsNow = std::chrono::steady_clock::now();
+#ifdef BMS_FRAME_DIAGNOSTICS
+    if(!gPlaying || gPaused)gFrameStatistics.suspend();
+    else if(gFrameStatistics.record(std::chrono::duration<double>(fpsNow.time_since_epoch()).count()))gAudio.triggerEffect(L"fps-drop");
+#endif
     const double fpsElapsed = std::chrono::duration<double>(fpsNow - gFpsEpoch).count();
     if (fpsElapsed >= 1.0) {
         gMeasuredFps = static_cast<unsigned>(std::lround(gFpsFrameCount / fpsElapsed));
@@ -3159,10 +3179,22 @@ void drawGameScreen(HDC dc) {
     const int infoLine = 16;
     const int infoTop = std::max(judgeY + 116, gWindowHeight - 64);
     const COLORREF infoColor = RGB(255, 255, 255);
+#ifdef BMS_FRAME_DIAGNOSTICS
+    static std::wstring diagnosticFps;
+    static auto diagnosticTextTime=fpsNow-std::chrono::seconds(1);
+    if(diagnosticFps.empty() || fpsNow-diagnosticTextTime>=std::chrono::milliseconds(250)) {
+        diagnosticFps=L"FPS NOW "+number(gFrameStatistics.current(),0)+L"  AVG "+number(gFrameStatistics.average(),0)+
+            L"  1% LOW "+number(gFrameStatistics.lowOnePercent(),0)+
+            (gGpuFrame?L"  OUTPUT "+std::to_wstring(gCompositionPresenter.presentationFps()):std::wstring{});
+        diagnosticTextTime=fpsNow;
+    }
+    drawText(dc,diagnosticFps,26,infoTop,infoColor,gSmallFont);
+#else
     const auto fpsText = hybridRendererEnabled && gGpuFrame ? L"FPS  " + std::to_wstring(gMeasuredFps) + L" / OUTPUT  " + std::to_wstring(gCompositionPresenter.presentationFps()) :
         L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == vsyncFps ? std::wstring(L"VSYNC") :
             gTargetFps == 0 ? std::wstring(L"UNLIMITED (MAX 1500)") : std::to_wstring(gTargetFps));
     drawText(dc, fpsText, 26, infoTop, infoColor, gSmallFont);
+#endif
     const auto chartText=bms::textAt(chart,gPlayhead);
     if(!chartText.empty())drawText(dc,chartText,26,infoTop-32,RGB(255,255,255),gFont);
     drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
@@ -4963,6 +4995,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     initializeSettingsPath();
     gPlayRecordsFile = gSettingsFile.empty() ? executableFolder() / L"BmsPlayer-records.ini" :
         gSettingsFile.parent_path() / L"BmsPlayer-records.ini";
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gPlayRecordsFile=gSettingsFile.parent_path()/L"BmsPlayer-Test-records.ini";
+#endif
     loadPlayRecords();
     gSystemResources.initialize();
     Gdiplus::GdiplusStartupInput gdiplusInput;
@@ -4998,6 +5033,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     gAudio.loadEffect(L"levelchange", effectAssets / L"levelchange.mp3", effectLoadError);
     effectLoadError.clear();
     gAudio.loadEffect(L"click", effectAssets / L"click.mp3", effectLoadError);
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gAudio.loadDiagnosticBeep();
+#endif
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES };
     InitCommonControlsEx(&controls);
     WNDCLASSEXW cls{ sizeof(cls) };
@@ -5024,6 +5062,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     previewClass.lpszClassName = L"BmsPlayerSettingsPreviewOverlay";
     RegisterClassExW(&previewClass);
     HWND window = CreateWindowExW(0, cls.lpszClassName, L"BMS Player — 7+1 Key", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
+#ifdef BMS_FRAME_DIAGNOSTICS
+    if(window)SetWindowTextW(window,L"BMS Player — TEST / FPS Diagnostics");
+#endif
     if (!window) {
         MFShutdown(); if (gTimerResolutionRequested) timeEndPeriod(1); CoUninitialize(); return 1;
     }
