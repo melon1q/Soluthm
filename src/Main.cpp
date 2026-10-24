@@ -753,6 +753,7 @@ void resetMines() {
         gMineHit.resize(gCharts[gActiveChartIndex].mines.size());
 }
 void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
+    BMS_PERF_SCOPE(judgeLogicMs);BMS_PERF_COUNT(judgements);BMS_PERF_EVENT(3,static_cast<int>(judgement),gPlayhead);
     if (gShowingResult) return;
     auto gaugeJudgement=judgement;
     if((judgement==TimingJudgement::Good && (gChartOptions.crazy.contains(L"good2bad") || gChartOptions.crazy.contains(L"great2bad"))) ||
@@ -1514,7 +1515,11 @@ void beginSelectedChart(bool practice) {
     gLoadWorker = std::thread([path, videoWidth, videoHeight, practiceSettings] {
         const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         try {
+        #ifdef BMS_PERF_DIAGNOSTICS
+            gLoadResult.chart=bms::BmsParser(false,0x20261024).parse(path).chart;
+#else
             gLoadResult.chart = bms::BmsParser().parse(path).chart;
+#endif
             if (!gLoadResult.chart.playable) gLoadResult.error = gLoadResult.chart.blockReason;
             else if (!gLoadCancelled) {
                 gBgaVideos.prepare(gLoadResult.chart,videoWidth,videoHeight,&gLoadCancelled);
@@ -1790,7 +1795,8 @@ int keyLane(WPARAM key, LPARAM detail) {
 
 void pressLane(int lane) {
     if (!gPlaying || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
-    gPlayhead = gAudio.positionSeconds();
+    BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyDown);
+    gPlayhead = gAudio.positionSeconds();BMS_PERF_EVENT(1,lane,gPlayhead);
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     updateBgaState(chart, gPlayhead);
     gPressed[static_cast<size_t>(lane)] = true;
@@ -2191,6 +2197,7 @@ HANDLE pendingGpuOutputHandle() {
 }
 
 DWORD waitForPlaybackWork(HANDLE timer, DWORD timeout) {
+    BMS_PERF_SCOPE(waitMs);
     std::array<HANDLE, 2> handles{};
     DWORD count = 0;
     if (timer) handles[count++] = timer;
@@ -4795,7 +4802,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gPlaying) {
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) {
-                gPlayhead = gAudio.positionSeconds();
+                BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyUp);
+                gPlayhead = gAudio.positionSeconds();BMS_PERF_EVENT(2,lane,gPlayhead);
                 showHoldCombo(gHolds[static_cast<size_t>(lane)].takeComboTicks(gPlayhead));
                 const HoldResult result = gHolds[static_cast<size_t>(lane)].release(gPlayhead, currentJudgementWindows().goodMs / 1000.0 * playbackTimingScale());
                 resolveHold(static_cast<size_t>(lane),result);
@@ -5083,6 +5091,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         bool latencyFrame = false;
         if (gPlaying && !gPaused && gCompositionEnabled && !gGpuUnavailable &&
             (latencyControl.active() == latency::Mode::Reflex || gFramePacer.due())) {
+            BMS_PERF_SCOPE(latencyWaitMs);
             latencyFrame = latencyControl.beginFrame();
         }
         gLatencyInputPump = latencyFrame;

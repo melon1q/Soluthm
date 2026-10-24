@@ -174,12 +174,14 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
 add_executable(BmsPerformanceExperiment EXCLUDE_FROM_ALL tests/PerformanceExperiment.cpp)
 target_link_libraries(BmsPerformanceExperiment PRIVATE bms_core)
 add_executable(BmsGameplayProfile EXCLUDE_FROM_ALL tests/GameplayProfile.cpp src/AudioEngine.cpp src/SystemResources.cpp)
-target_compile_definitions(BmsGameplayProfile PRIVATE BMS_PERF_DIAGNOSTICS)
+target_compile_definitions(BmsGameplayProfile PRIVATE BMS_PERF_DIAGNOSTICS BMS_FRAME_DIAGNOSTICS)
 target_link_libraries(BmsGameplayProfile PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 add_dependencies(BmsGameplayProfile BmsPlayer)
 add_executable(BmsOutputCadenceProfile EXCLUDE_FROM_ALL tests/OutputCadenceProfile.cpp)
 target_include_directories(BmsOutputCadenceProfile PRIVATE src)
 target_link_libraries(BmsOutputCadenceProfile PRIVATE d3d11 dxgi dcomp d2d1 winmm ole32)
+add_executable(BmsFrameStudyRasterTests EXCLUDE_FROM_ALL tests/FrameStudyRasterTests.cpp src/app.rc)
+add_test(NAME BmsFrameStudyRasterTests COMMAND BmsFrameStudyRasterTests)
 bms_finalize_performance()
 
 # Diagnostic executables use the same embedded gameplay font as the shipped game.

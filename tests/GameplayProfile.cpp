@@ -2,6 +2,7 @@
 #include "../src/Main.cpp"
 #include <iostream>
 #include <fstream>
+#include <psapi.h>
 
 struct AudioEngineTestAccess {
     static uint64_t emptyPadding(AudioEngine& audio) { return audio.emptyPaddingEvents_.load(); }
@@ -20,6 +21,8 @@ double profileStart = 30, profileDuration = 10;
 int profileFps{};
 bool profileGpu{}, profileStarted{}, profileLoading{}, profileReflex{}, profileQuitCheck{};
 size_t profileNextNote{};
+struct ReplayEvent {double time{};int lane{};bool down{};};
+std::vector<ReplayEvent> replay;size_t replayCursor{};bool replayEnabled=true;
 std::chrono::steady_clock::time_point profileBegan = std::chrono::steady_clock::now();
 int profileResult = 1;
 uint64_t audioCpuStart{};
@@ -34,7 +37,7 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
     }
     if (!profileLoading && !gLoading && !gPlaying) {
         stopBrowseMedia();
-        gCharts = {bms::BmsParser().parse(profileChart).chart};
+        gCharts = {bms::BmsParser(false,0x20261024).parse(profileChart).chart};
         if (!gCharts[0].playable) { std::wcerr << gCharts[0].blockReason; KillTimer(nullptr, timer); DestroyWindow(gWindow); return; }
         buildSongGroups(); rebuildSongRows(0);
         gCompositionEnabled = profileGpu; gTargetFps = profileFps; gReflexRequested = profileReflex;
@@ -52,6 +55,12 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         const auto& notes = gCharts[0].notes;
         profileNextNote = static_cast<size_t>(std::lower_bound(notes.begin(), notes.end(), profileStart,
             [](const auto& note, double time) { return note.timeSeconds < time; }) - notes.begin());
+        replay.clear();replayCursor=0;
+        for(const auto& note:notes)if(note.timeSeconds>=profileStart && note.timeSeconds<profileStart+profileDuration) {
+            replay.push_back({note.timeSeconds,note.lane,true});
+            replay.push_back({note.timeSeconds+(note.longNote()?note.lengthSeconds:.025),note.lane,false});
+        }
+        std::stable_sort(replay.begin(),replay.end(),[](const auto&a,const auto&b){return a.time<b.time || (a.time==b.time && a.down<b.down);});
         gMissScanIndex = profileNextNote;
         std::fill_n(gHit.begin(), profileNextNote, uint8_t{1});
         BMS_PERF_SESSION(profileCsv); profileStarted = true;
@@ -65,12 +74,12 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
             << L" size=" << gWindowWidth << L"x" << gWindowHeight << L" buffer=" << gSoundBufferFrames << L" fps_setting=" << profileFps << L'\n';
     }
     const double position = gAudio.positionSeconds();
-    const auto& notes = gCharts[0].notes;
-    // Reproduce input, score, changing combo text and keysounds without manual play.
-    while (profileNextNote < notes.size() && notes[profileNextNote].timeSeconds <= position) {
-        const auto lane = static_cast<size_t>(notes[profileNextNote++].lane);
-        if (lane >= gPressed.size()) continue;
-        gPressed[lane] = false; pressLane(static_cast<int>(lane));
+    // Post the exact same authored schedule through the application's message
+    // pump and KEYDOWN/KEYUP handlers. Dispatch jitter is recorded, not hidden.
+    while(replayEnabled && replayCursor<replay.size() && replay[replayCursor].time<=position) {
+        const auto event=replay[replayCursor++];
+        BMS_PERF_EVENT(event.down?10:11,event.lane,event.time);
+        PostMessageW(gWindow,event.down?WM_KEYDOWN:WM_KEYUP,laneKey(event.lane),event.down?0:static_cast<LPARAM>(0xc0000000));
     }
     if (position >= profileStart + profileDuration) {
         std::cout << "reflex_active=" << (gCompositionPresenter.lowLatency().active() == latency::Mode::Reflex)
@@ -83,7 +92,9 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
             << " submitted_frames=" << gCompositionPresenter.submittedFrames() - gpuSubmitStart
             << " gpu_busy_ms=" << gCompositionPresenter.gpuMilliseconds() - gpuBusyStart
             << " gpu_samples=" << gCompositionPresenter.gpuSamples() - gpuSamplesStart << '\n';
-        perf::trace.file.flush(); perf::trace.file.close();
+        PROCESS_MEMORY_COUNTERS memory{};memory.cb=sizeof(memory);GetProcessMemoryInfo(GetCurrentProcess(),&memory,sizeof(memory));
+        std::cout<<"peak_working_set_MiB="<<memory.PeakWorkingSetSize/(1024.0*1024)<<" trace_rows="<<perf::trace.rows.size()<<" trace_dropped="<<perf::trace.dropped<<" replay_events="<<replayCursor<<" score="<<gResultScore.value()<<'\n';
+        perf::trace.save();
         profileResult = profileGpu && gGpuUnavailable ? 1 : 0;
         KillTimer(nullptr, timer);
         if (profileQuitCheck) {
@@ -124,6 +135,8 @@ int wmain(int argc, wchar_t** argv) {
     if (argc > 7) profileReflex = std::wstring(argv[7]) == L"reflex";
     if (argc > 8) profileQuitCheck = std::wstring(argv[8]) == L"quit-check";
     if (std::find(frameRateValues.begin(), frameRateValues.end(), profileFps) == frameRateValues.end()) return 2;
+    replayEnabled=argc<=9 || std::wstring(argv[9])!=L"idle";
+    wchar_t boundary[8]{};perf::detailed=GetEnvironmentVariableW(L"BMS_STUDY_BOUNDARY_ONLY",boundary,8)==0;
     const auto timer = SetTimer(nullptr, 0, 10, profileTick);
     wWinMain(GetModuleHandleW(nullptr), nullptr, nullptr, SW_SHOWNORMAL);
     KillTimer(nullptr, timer);

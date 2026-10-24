@@ -25,7 +25,7 @@ public:
 };
 
 inline int hudRainbowPhase(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
-    return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() / 8 % 12);
+    return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() / 24 % 12);
 }
 inline COLORREF hudRainbowColor(int phase) {
     const int hue = (phase * 150) % 360;
