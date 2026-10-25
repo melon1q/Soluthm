@@ -5,6 +5,43 @@
 namespace {
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 
+LRESULT CALLBACK shortcutProbe(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR data) {
+    const int command = LOWORD(wParam);
+    if (message == WM_COMMAND && (command == ID_SETTINGS || command == ID_OPEN || command == ID_RESCAN)) {
+        reinterpret_cast<std::vector<int>*>(data)->push_back(command);
+        return 0; // Verify routing without opening a modal picker or scanning files.
+    }
+    return DefSubclassProc(window, message, wParam, lParam);
+}
+
+void verifyBrowseShortcuts(HWND window) {
+    require(!GetDlgItem(window, ID_SETTINGS) && !GetDlgItem(window, ID_OPEN) && !GetDlgItem(window, ID_RESCAN),
+        "browse shortcut buttons still exist");
+    std::vector<int> commands;
+    require(SetWindowSubclass(window, shortcutProbe, 42, reinterpret_cast<DWORD_PTR>(&commands)) != FALSE,
+        "unable to observe browse shortcut commands");
+    for (const auto& [key, command] : std::array<std::pair<UINT, int>, 3>{{{VK_SPACE, ID_SETTINGS}, {VK_F2, ID_OPEN}, {VK_F5, ID_RESCAN}}}) {
+        const size_t previous = commands.size();
+        SendMessageW(gList, WM_KEYDOWN, key, 0);
+        SendMessageW(gList, WM_KEYDOWN, key, 1LL << 30);
+        SendMessageW(gList, WM_KEYUP, key, 0);
+        require(commands.size() == previous + 1 && commands.back() == command,
+            "focused list shortcut was missing, wrong or repeated");
+        SendMessageW(window, WM_KEYDOWN, key, 0);
+        require(commands.size() == previous + 2 && commands.back() == command, "main-window shortcut failed");
+    }
+    const size_t previous = commands.size();
+    gLoading = true;
+    SendMessageW(gList, WM_KEYDOWN, VK_F2, 0);
+    SendMessageW(gList, WM_KEYDOWN, VK_F5, 0);
+    gLoading = false;
+    gPlaying = true;
+    SendMessageW(gList, WM_KEYDOWN, VK_F5, 0);
+    gPlaying = false;
+    require(commands.size() == previous, "folder shortcuts escaped the loading/gameplay guard");
+    RemoveWindowSubclass(window, shortcutProbe, 42);
+}
+
 std::uint32_t printList() {
     RECT bounds{}; GetClientRect(gList, &bounds);
     HDC dc = CreateCompatibleDC(nullptr);
@@ -60,6 +97,7 @@ int wmain() {
             }
         }
         buildSongGroups(); rebuildSongRows();
+        verifyBrowseShortcuts(window);
         std::cout << "Synthetic library connected.\n" << std::flush;
         require(ListView_GetItemCount(gList) == 60 && selectedGroupIndex() == 0, "fixture grouping/initial selection failed");
         printList();
@@ -86,7 +124,13 @@ int wmain() {
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&message); DispatchMessageW(&message); }
         require(ListView_GetNextItem(gList, -1, LVNI_SELECTED) == 20, "native row click selection failed");
         std::cout << "Mouse click processed.\n" << std::flush;
-        SetWindowPos(window, nullptr, 0, 0, 1000, 720, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(window, nullptr, 0, 0, 960, 720, SWP_NOZORDER | SWP_NOACTIVATE);
+        HDC hintDc = GetDC(window);
+        HGDIOBJ oldFont = SelectObject(hintDc, gSmallFont);
+        SIZE hintSize{}; GetTextExtentPoint32W(hintDc, BROWSE_SHORTCUT_HINT, static_cast<int>(std::size(BROWSE_SHORTCUT_HINT) - 1), &hintSize);
+        SelectObject(hintDc, oldFont); ReleaseDC(window, hintDc);
+        RECT client{}; GetClientRect(window, &client);
+        require(hintSize.cx <= client.right - 48, "footer shortcuts do not fit at the minimum window width");
         printList();
         captureBrowseBackdrop();
         std::cout << "Browse backdrop captured.\n" << std::flush;

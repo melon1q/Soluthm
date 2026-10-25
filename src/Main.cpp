@@ -85,6 +85,7 @@
 namespace {
 
 constexpr int ID_OPEN = 1001;
+constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [Shift + Enter] 연습모드   [Space] 설정   [F2] 곡 폴더 열기   [F5] 다시 검색";
 constexpr int IDI_APP_ICON = 1;
 constexpr int ID_PLAY = 1003;
 constexpr int ID_RESCAN = 1004;
@@ -174,7 +175,7 @@ bool gShowHiddenCharts{};
 bool gHasPartialLoadCharts{};
 std::wstring gPartialLoadSummary;
 std::array<int, 2> gBrowseSelections{ -1, -1 };
-HWND gOpen{}, gRescan{}, gHelp{}, gBind{};
+HWND gHelp{}, gBind{};
 HWND gPracticeWindow{}, gPracticeNext{}, gPracticeBack{};
 HFONT gPracticeHudFont{};
 PracticeMode gPractice;
@@ -186,7 +187,7 @@ HWND gResultNext{};
 std::array<HWND, 4> gPauseButtons{};
 std::wstring gPracticePresetSection;
 size_t gPauseSelection{};
-HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
+HWND gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gSettingsPreviewOverlay{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{}, gGrooveGaugeChoice{};
 HWND gSummaryFps{}, gSummaryBga{}, gSummarySpeed{}, gSummaryJudgement{}, gSummaryScreenMode{}, gSummaryGauge{};
@@ -1412,16 +1413,12 @@ void showBrowseView() {
     gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
     gMissBgaUntil = 0;
-    EnableWindow(gSettingsButton, TRUE);
     ShowWindow(gList, SW_SHOW);
     // These STATIC controls only retain their text. drawBrowseScreen paints
     // the labels directly so child controls cannot erase the animated page.
     ShowWindow(gFolder, SW_HIDE);
     ShowWindow(gStatus, SW_HIDE);
     ShowWindow(gInfo, SW_HIDE);
-    ShowWindow(gOpen, SW_SHOW);
-    ShowWindow(gRescan, SW_SHOW);
-    ShowWindow(gSettingsButton, SW_SHOW);
     ShowWindow(gHiddenSongs, SW_SHOW);
     ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
@@ -1454,9 +1451,8 @@ void beginSelectedChart(bool practice) {
     gPlaybackLoadReady = false;
     gPlaybackLoadStarted = std::chrono::steady_clock::now();
     gTitleFadeOutStarted = {};
-    for (HWND control : {gList, gFolder, gStatus, gInfo, gOpen, gRescan, gSettingsButton, gHiddenSongs})
+    for (HWND control : {gList, gFolder, gStatus, gInfo, gHiddenSongs})
         if (control) ShowWindow(control, SW_HIDE);
-    EnableWindow(gSettingsButton, FALSE);
     setStatus(L"음원을 미리 디코딩하고 있습니다. 파일 수에 따라 잠시 걸릴 수 있습니다.");
     UpdateWindow(gWindow);
     const int videoWidth = gWindowWidth, videoHeight = gWindowHeight;
@@ -1559,9 +1555,6 @@ void finishSelectedChart() {
     ShowWindow(gFolder, SW_HIDE);
     ShowWindow(gStatus, SW_HIDE);
     ShowWindow(gInfo, SW_HIDE);
-    ShowWindow(gOpen, SW_HIDE);
-    ShowWindow(gRescan, SW_HIDE);
-    ShowWindow(gSettingsButton, SW_HIDE);
     ShowWindow(gHiddenSongs, SW_HIDE);
     ShowWindow(gResultNext, SW_HIDE);
     SetFocus(gWindow);
@@ -2579,7 +2572,7 @@ void drawBrowseScreen(HDC dc) {
     drawText(dc, L"MUSIC SELECT", 26, 18, RGB(125, 211, 252), gFont);
     drawText(dc, std::wstring(L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   S 정렬: ") +
         (gSongSelection.sortDescending() ? L"Z-A" : L"A-Z") + L"", 26, 46, RGB(126, 145, 169), gSmallFont);
-    drawText(dc, L"[Enter] 곡 플레이   [Shift + Enter] 연습모드 플레이", 24, gWindowHeight - 22, RGB(226, 232, 240), gSmallFont);
+    drawText(dc, BROWSE_SHORTCUT_HINT, 24, gWindowHeight - 22, RGB(226, 232, 240), gSmallFont);
     const int rightPanel = gWindowWidth - gWindowWidth / 3;
     drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
@@ -2724,7 +2717,7 @@ void captureBrowseBackdrop() {
     }
 
     drawBrowseScreen(gResultBackdropDc);
-    const std::array<HWND, 8> controls{gFolder, gInfo, gList, gStatus, gOpen, gRescan, gSettingsButton, gHiddenSongs};
+    const std::array<HWND, 5> controls{gFolder, gInfo, gList, gStatus, gHiddenSongs};
     for (HWND control : controls) {
         if (!control || !IsWindowVisible(control)) continue;
         RECT bounds{}, controlClient{};
@@ -3362,10 +3355,6 @@ void layoutControls() {
     MoveWindow(gFolder, margin, 76, leftWidth, 22, TRUE);
     MoveWindow(gList, rightX, top, listWidth, gWindowHeight - top - 116, TRUE);
     MoveWindow(gInfo, margin, panel.infoY, leftWidth, std::clamp(panel.folderY - panel.infoY - 28, 1, 48), TRUE);
-    const int half = (leftWidth - 10) / 2;
-    MoveWindow(gOpen, margin, panel.folderY, leftWidth, 38, TRUE);
-    MoveWindow(gRescan, margin, panel.utilityY, half, 38, TRUE);
-    MoveWindow(gSettingsButton, margin + half + 10, panel.utilityY, half, 38, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
     if (gResultNext) MoveWindow(gResultNext, std::max(12, gWindowWidth - 196), std::max(12, gWindowHeight - 82), 164, 52, TRUE);
     const PauseMenuLayout pauseLayout = pauseMenuLayout(gWindowWidth, gWindowHeight);
@@ -4390,6 +4379,16 @@ COLORREF songDifficultyColor(const bms::Chart& chart) {
     return RGB(248, 113, 113);
 }
 
+bool handleBrowseShortcut(UINT message, WPARAM key, LPARAM flags) {
+    if (message != WM_KEYDOWN && message != WM_KEYUP) return false;
+    const int command = key == VK_SPACE ? ID_SETTINGS : key == VK_F2 ? ID_OPEN : key == VK_F5 ? ID_RESCAN : 0;
+    if (!command || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
+    if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
+    if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && (!gLoading || command == ID_SETTINGS))
+        SendMessageW(gWindow, WM_COMMAND, command, 0);
+    return true;
+}
+
 bool paintRmlSongList(HWND window, HDC dc) {
     RECT client{};
     if (!GetClientRect(window, &client)) return false;
@@ -4435,6 +4434,7 @@ bool paintRmlSongList(HWND window, HDC dc) {
 }
 
 LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR) {
+    if (handleBrowseShortcut(message, wParam, lParam)) return 0;
     if (gRmlSongList.enabled() && message == WM_ERASEBKGND) return 1;
     if (gRmlSongList.enabled() && message == WM_PAINT) {
         PAINTSTRUCT paint{};
@@ -4591,9 +4591,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         gInfo = CreateWindowW(L"STATIC", L"곡을 선택하면 상세 정보가 표시됩니다.", WS_CHILD | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_INFO)), nullptr, nullptr);
         gStatus = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 기존 곡 라이브러리를 불러오세요.", WS_CHILD, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), nullptr, nullptr);
-        gOpen = CreateWindowW(L"BUTTON", L"곡 폴더 열기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_OPEN)), nullptr, nullptr);
-        gRescan = CreateWindowW(L"BUTTON", L"다시 검색", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESCAN)), nullptr, nullptr);
-        gSettingsButton = CreateWindowW(L"BUTTON", L"설정 (Space)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SETTINGS)), nullptr, nullptr);
         gHiddenSongs = CreateWindowW(L"BUTTON", L"숨겨진 파일 보기 (0)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_HIDDEN_SONGS)), nullptr, nullptr);
         gResultNext = CreateWindowW(L"BUTTON", L"NEXT", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESULT_NEXT)), nullptr, nullptr);
         SendMessageW(gResultNext, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
@@ -4607,7 +4604,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             ShowWindow(gPauseButtons[i], SW_HIDE);
         }
         EnableWindow(gHiddenSongs, FALSE);
-        for (HWND control : { gFolder, gInfo, gStatus, gOpen, gRescan, gSettingsButton, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
+        for (HWND control : { gFolder, gInfo, gStatus, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
         SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
         layoutControls();
         return 0;
@@ -4646,7 +4643,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
         gLoading = false;
-        EnableWindow(gSettingsButton, TRUE);
         EnableWindow(gHiddenSongs, gShowHiddenCharts || std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; }));
         if (gLoadCancelled) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
@@ -4655,7 +4651,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
                 startUiEffects();
-                for (HWND control : {gList, gOpen, gRescan, gSettingsButton, gHiddenSongs})
+                for (HWND control : {gList, gHiddenSongs})
                     if (control) ShowWindow(control, SW_SHOW);
             }
             setStatus(L"불러오기를 취소했습니다."); updateSelection(); return 0;
@@ -4667,7 +4663,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
                 startUiEffects();
-                for (HWND control : {gList, gOpen, gRescan, gSettingsButton, gHiddenSongs})
+                for (HWND control : {gList, gHiddenSongs})
                     if (control) ShowWindow(control, SW_SHOW);
             }
             setStatus(gLoadResult.error); updateSelection(); return 0;
@@ -4778,6 +4774,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     }
     case WM_KEYDOWN:
+        if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gLoading) { if (wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); } return 0; }
         if (gCapturingBindings) {
             if (wParam == VK_ESCAPE) { cancelKeyBindingCapture(); return 0; }
@@ -4817,7 +4814,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             if (wParam == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (wParam == VK_RIGHT && cycleSelectedVariant(1)) return 0;
-            if (wParam == VK_SPACE) { gAudio.triggerEffect(L"click"); openSettings(); return 0; }
             if (wParam == VK_RETURN) { if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup(); else beginSelectedChart(); return 0; }
         }
         break;
@@ -4828,6 +4824,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
     case WM_KEYUP:
+        if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gCapturingBindings) {
             gCaptureAwaitRelease = false;
             return 0;
@@ -5243,7 +5240,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                     continue;
                 }
             }
-            // This shortcut also works while the list or any browse button owns focus.
+            // Browse shortcuts also work while the list or hidden-files control owns focus.
             if (gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN &&
                 (message.wParam == VK_RETURN || message.wParam == VK_ESCAPE)) {
                 if (!gResultFade.active()) showBrowseView();
@@ -5262,11 +5259,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 }
                 continue;
             }
-            if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_SPACE) {
-                if ((message.lParam & (1LL << 30)) == 0) openSettings();
-                continue;
-            }
-            if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_SPACE) continue;
+            if (handleBrowseShortcut(message.message, message.wParam, message.lParam)) continue;
             if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
                 if (!gLoading && (message.lParam & (1LL << 30)) == 0) {
                     if (MessageBoxW(gWindow, L"BMS Player를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
