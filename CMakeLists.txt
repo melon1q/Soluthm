@@ -205,3 +205,4 @@ set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_S
 # Optional Rust helpers remain disabled unless explicitly requested. The C++
 # implementations stay available as fallbacks in every configuration.
 include(cmake/RustBackend.cmake)
+include(cmake/RustSongSelection.cmake)

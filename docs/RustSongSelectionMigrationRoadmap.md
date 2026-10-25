@@ -14,6 +14,7 @@ Rust는 가비지 컬렉터 없이 소유권과 수명 규칙을 컴파일 시�
 - `src/Main.cpp`는 전역 `gSongSelection`을 참조한다. Win32 ListView의 입력, GDI로 그리는 `drawBrowseScreen`, 미리 듣기와 플레이 시작 연결도 이 파일에 남아 있다.
 - 곡 선택 모델과 별개로, `rust/bms_backend`에 opt-in Rust 보조 backend가 있다. `BMS_USE_RUST_BACKEND`는 기본값이 `OFF`이고, Windows x64 MSVC의 Release 구성에서만 활성화된다. 기본 빌드에는 Cargo가 필요하지 않으며, 활성화된 경로에서 Rust 호출이나 출력 검증이 실패하면 C++ 구현으로 되돌아간다.
 - Rust 보조 backend가 담당하는 일은 줄 분리, JSON 값 읽기, 차트 경로 검색, 곡 제목 정규화뿐이다. `BmsParser.cpp`의 BMS 헤더·채널·이벤트를 `Chart`로 조립하는 의미 분석, `SongSelectionModel`, Win32 입력과 렌더링은 계속 C++에 남아 있다. 이 parser helper 통합은 곡 선택 모델의 Rust 이전 단계와 별개다.
+- `rust/song_selection`에는 1단계 ABI 연동 확인용 독립 라이브러리가 있다. 아직 곡 선택 모델이나 플레이어 동작을 담당하지 않으며, 기존 parser helper crate와도 연결되지 않는다.
 
 ## 이전 원칙
 
@@ -58,6 +59,8 @@ Rust 곡 선택 모델은 차트 파일을 다시 해석하거나 미리 듣기 
 
 ### 1단계 — 독립 Rust crate와 opt-in 빌드
 
+**상태: 완료 (2026-10-25).**
+
 **목표:** 플레이어 동작을 바꾸지 않고 Rust 빌드 경로만 추가한다.
 
 - `rust/song_selection/`에 Rust 라이브러리 crate를 만든다.
@@ -68,6 +71,10 @@ Rust 곡 선택 모델은 차트 파일을 다시 해석하거나 미리 듣기 
 - Rust 라이브러리를 C++에서 호출할 형식은 정적 라이브러리 또는 프로젝트의 배포 방식에 맞는 형식으로 고른다. MSVC CRT, Debug/Release, 아키텍처와 링크 호환성을 실제 빌드로 확인한다.
 
 **완료 조건:** 옵션을 켠 빌드에서 작은 Rust 함수와 C ABI 경계가 빌드되고, 옵션을 끈 기존 빌드에는 변화가 없다.
+
+**구현 결과:** `rust/song_selection`에 외부 crate 의존성이 없는 `staticlib`/`rlib`을 추가했다. `BMS_ENABLE_RUST_SONG_SELECTION`은 기본값이 `OFF`이며, 켜면 Windows x64 MSVC용 Rust 정적 라이브러리와 C ABI smoke test를 별도 빌드한다. Rust 정적 라이브러리는 `+crt-static` 설정을 사용한다. Release에서 Rust 함수가 C++에서 실제로 링크·호출되는 것을 확인했고, Debug smoke target은 Rust 정적 라이브러리를 링크하지 않는다. 기본값 `OFF` 구성에서는 Cargo를 탐색하지 않고 기존 `BmsPlayer`가 빌드된다. 이 단계에서는 `SongSelectionModel`, `Main.cpp`, 화면 동작을 변경하지 않았다.
+
+**검증:** opt-in OFF/ON Release 빌드, Rust ABI smoke test, Rust 단위 테스트, 기존 `BmsSongSelectionTests`를 모두 통과했다. `cargo fmt --check`도 통과했다.
 
 ### 2단계 — FFI 계약과 데이터 스냅샷
 
@@ -134,4 +141,4 @@ Rust 곡 선택 모델은 차트 파일을 다시 해석하거나 미리 듣기 
 
 ## 다음 구현 작업의 권장 범위
 
-parser helper backend가 추가되어 있어도 곡 선택 모델 이전 단계는 그대로 별도 진행한다. 다음에는 **1단계의 `rust/song_selection` 전용 opt-in crate 빌드만 추가**한다. 이 작업에서는 parser helper를 선택 모델에 결합하지 않고, 곡 선택 동작, 화면, `Main.cpp` 연결을 변경하지 않는다. 이후에만 FFI 설계 및 Rust 모델 포팅으로 진행한다.
+parser helper backend가 추가되어 있어도 곡 선택 모델 이전 단계는 그대로 별도 진행한다. 1단계가 끝났으므로 다음은 **2단계의 FFI 계약과 C++ 데이터 스냅샷 설계**다. 우선 문자열·배열·식별자·generation의 ABI와 소유권, 오류 반환 규칙을 문서화하고 경계 테스트를 추가한다. 그 단계가 검토되기 전까지 Rust `SongSelectionModel` 포팅이나 `Main.cpp` 연결은 시작하지 않는다.
