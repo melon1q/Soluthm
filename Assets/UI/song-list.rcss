@@ -34,6 +34,8 @@ body {
 .level { width: 55px; text-align: center; font-size: 24px; flex-shrink: 0; }
 .labels { flex-grow: 1; flex-shrink: 1; min-width: 0; margin-left: 10px; }
 .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 20px; }
+.title-text { display: inline-block; white-space: nowrap; position: relative; }
+.selected .title { text-overflow: clip; }
 .artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: #8fa8bd; margin-top: 2px; }
 .selected .artist { color: #b6d9e9; }
 .blocked .title { color: #84909e; }

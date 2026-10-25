@@ -4,6 +4,14 @@
 #include <stdexcept>
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+static void verifyTextMarquee() {
+    using bms::ui::textMarqueeOffset;
+    require(textMarqueeOffset(0, 10) == 0 && textMarqueeOffset(-10, 10) == 0, "fitting text must not move");
+    require(textMarqueeOffset(96, 1.0) == 0, "marquee initial hold missing");
+    require(textMarqueeOffset(96, 2.2) == 48, "marquee speed changed");
+    require(textMarqueeOffset(96, 3.5) == 96 && textMarqueeOffset(96, 4.5) == 96, "marquee end hold missing");
+    require(textMarqueeOffset(96, 4.8) == 0, "marquee loop did not restart");
+}
 struct GpuTestAccess {
     static void verifyOutputWake() {
         auto& renderer = gCompositionPresenter;
@@ -73,6 +81,7 @@ int wmain(int argc, wchar_t** argv) {
     HDC dc = CreateCompatibleDC(nullptr);
     int result = 0;
     try {
+        verifyTextMarquee();
         const std::filesystem::path path = std::filesystem::path(argv[1]) / L"display-white.bmp";
         BITMAPFILEHEADER file{}; file.bfType = 0x4d42; file.bfOffBits = sizeof(file) + sizeof(BITMAPINFOHEADER); file.bfSize = file.bfOffBits + 16;
         BITMAPINFOHEADER info{}; info.biSize = sizeof(info); info.biWidth = 2; info.biHeight = -2; info.biPlanes = 1; info.biBitCount = 32;

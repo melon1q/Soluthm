@@ -27,8 +27,10 @@ public:
     RmlSongListRenderer& operator=(const RmlSongListRenderer&) = delete;
 
     // Renders only visible rows and caches the bitmap until their values or
-    // viewport change. Returns false to allow the native painter to take over.
-    bool paint(HDC dc, int width, int height, const std::vector<SongListVisualRow>& rows);
+    // viewport or selected-title offset change. textSeconds is time since the
+    // selected chart changed. Returns false to allow the native painter to take over.
+    bool paint(HDC dc, int width, int height, const std::vector<SongListVisualRow>& rows, double textSeconds = 0);
+    bool needsAnimation() const noexcept;
     bool enabled() const noexcept;
     void reset();
 

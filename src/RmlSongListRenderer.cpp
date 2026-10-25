@@ -1,7 +1,10 @@
 #include "RmlSongListRenderer.h"
+#include "TextMarquee.h"
 
 #ifdef BMS_ENABLE_RMLUI_SONG_LIST
 #include <RmlUi/Core.h>
+#include <RmlUi/Core/FontEngineInterface.h>
+#include <RmlUi/Core/TextShapingContext.h>
 #include "RmlUi_Renderer_DX11.h"
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -138,6 +141,9 @@ struct RmlSongListRenderer::Impl {
     std::unordered_set<std::string> bannerSources;
     int width{}, height{};
     std::vector<SongListVisualRow> rows;
+    Rml::Element* scrollingTitle{};
+    double titleOverflow{};
+    int titleOffset{};
     HDC bitmapDc{};
     HBITMAP bitmap{};
     HGDIOBJ originalBitmap{};
@@ -226,33 +232,55 @@ struct RmlSongListRenderer::Impl {
         context->SetDimensions({width, height});
     }
 
-    void render(const std::vector<SongListVisualRow>& newRows) {
-        std::string markup;
-        std::unordered_set<std::string> nextBanners;
-        for (const auto& row : newRows) {
-            char color[8]{};
-            std::snprintf(color, sizeof(color), "#%02x%02x%02x", GetRValue(row.difficultyColor), GetGValue(row.difficultyColor), GetBValue(row.difficultyColor));
-            markup += "<div class=\"row";
-            if (row.selected) markup += " selected";
-            if (row.blocked) markup += " blocked";
-            if (row.alternate) markup += " alternate";
-            markup += "\" style=\"top:" + std::to_string(row.top) + "px;height:" + std::to_string(row.height) + "px\">";
-            markup += "<div class=\"lamp" + std::string(row.lamp == 1 ? " clear" : row.lamp == 2 ? " played" : "") + "\"></div>";
-            markup += "<div class=\"level\" style=\"color:" + std::string(color) + "\">" + escaped(row.level) + "</div>";
-            markup += "<div class=\"labels\"><div class=\"title\">" + escaped(row.title) + "</div><div class=\"artist\">" + escaped(row.artist) + "</div></div>";
-            markup += "<div class=\"variant\">" + escaped(row.variant) + "</div>";
-            if (!row.banner.empty()) {
-                markup += "<img class=\"banner\" src=\"" + escaped(row.banner) + "\" />";
-                nextBanners.insert(utf8(row.banner));
+    void render(const std::vector<SongListVisualRow>& newRows, double textSeconds, bool rebuild) {
+        if (rebuild) {
+            std::string markup;
+            std::unordered_set<std::string> nextBanners;
+            for (const auto& row : newRows) {
+                char color[8]{};
+                std::snprintf(color, sizeof(color), "#%02x%02x%02x", GetRValue(row.difficultyColor), GetGValue(row.difficultyColor), GetBValue(row.difficultyColor));
+                markup += "<div class=\"row";
+                if (row.selected) markup += " selected";
+                if (row.blocked) markup += " blocked";
+                if (row.alternate) markup += " alternate";
+                markup += "\" style=\"top:" + std::to_string(row.top) + "px;height:" + std::to_string(row.height) + "px\">";
+                markup += "<div class=\"lamp" + std::string(row.lamp == 1 ? " clear" : row.lamp == 2 ? " played" : "") + "\"></div>";
+                markup += "<div class=\"level\" style=\"color:" + std::string(color) + "\">" + escaped(row.level) + "</div>";
+                markup += "<div class=\"labels\"><div class=\"title\">";
+                if (row.selected) markup += "<span class=\"title-text\" id=\"scrolling-title\">" + escaped(row.title) + "</span>";
+                else markup += escaped(row.title);
+                markup += "</div><div class=\"artist\">" + escaped(row.artist) + "</div></div>";
+                markup += "<div class=\"variant\">" + escaped(row.variant) + "</div>";
+                if (!row.banner.empty()) {
+                    markup += "<img class=\"banner\" src=\"" + escaped(row.banner) + "\" />";
+                    nextBanners.insert(utf8(row.banner));
+                }
+                markup += "</div>";
             }
-            markup += "</div>";
+            if (newRows.empty()) markup = "<div class=\"empty\">표시할 곡이 없습니다.</div>";
+            rowsElement->SetInnerRML(markup);
+            for (const auto& source : bannerSources)
+                if (!nextBanners.contains(source)) Rml::ReleaseTexture(source, renderer.get());
+            bannerSources = std::move(nextBanners);
+            if (!context->Update()) throw std::runtime_error("Unable to update RmlUi song-list layout");
+            scrollingTitle = rowsElement->GetElementById("scrolling-title");
+            titleOverflow = 0;
+            if (scrollingTitle) {
+                const auto selected = std::find_if(newRows.begin(), newRows.end(), [](const auto& row) { return row.selected; });
+                const Rml::String language;
+                const int textWidth = Rml::GetFontEngineInterface()->GetStringWidth(scrollingTitle->GetFontFaceHandle(), utf8(selected->title), {language});
+                scrollingTitle->SetProperty("width", std::to_string(textWidth) + "px");
+                titleOverflow = std::max(0.0f, textWidth - scrollingTitle->GetParentNode()->GetClientWidth());
+            }
+            titleOffset = -1;
         }
-        if (newRows.empty()) markup = "<div class=\"empty\">표시할 곡이 없습니다.</div>";
-        rowsElement->SetInnerRML(markup);
-        for (const auto& source : bannerSources)
-            if (!nextBanners.contains(source)) Rml::ReleaseTexture(source, renderer.get());
-        bannerSources = std::move(nextBanners);
-        if (!context->Update()) throw std::runtime_error("Unable to update RmlUi song-list layout");
+        const int offset = textMarqueeOffset(titleOverflow, textSeconds);
+        if (!rebuild && offset == titleOffset) return;
+        titleOffset = offset;
+        if (scrollingTitle) {
+            scrollingTitle->SetProperty("left", std::to_string(-offset) + "px");
+            if (!context->Update()) throw std::runtime_error("Unable to update song-title scrolling");
+        }
         const float transparent[4]{};
         deviceContext->ClearRenderTargetView(targetView.Get(), transparent);
         renderer->BeginFrame();
@@ -274,8 +302,9 @@ struct RmlSongListRenderer::Impl {
 RmlSongListRenderer::RmlSongListRenderer() = default;
 RmlSongListRenderer::~RmlSongListRenderer() = default;
 bool RmlSongListRenderer::enabled() const noexcept { return !failed_; }
+bool RmlSongListRenderer::needsAnimation() const noexcept { return impl_ && impl_->titleOverflow > 0; }
 
-bool RmlSongListRenderer::paint(HDC dc, int width, int height, const std::vector<SongListVisualRow>& rows) {
+bool RmlSongListRenderer::paint(HDC dc, int width, int height, const std::vector<SongListVisualRow>& rows, double textSeconds) {
     if (failed_ || !dc || width <= 0 || height <= 0 || width > 16384 || height > 16384) return false;
     try {
         if (!impl_) {
@@ -284,7 +313,7 @@ bool RmlSongListRenderer::paint(HDC dc, int width, int height, const std::vector
         }
         const bool resized = width != impl_->width || height != impl_->height;
         if (resized) impl_->resize(width, height);
-        if (resized || rows != impl_->rows) impl_->render(rows);
+        impl_->render(rows, textSeconds, resized || rows != impl_->rows);
         const BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
         return AlphaBlend(dc, 0, 0, width, height, impl_->bitmapDc, 0, 0, width, height, blend) != FALSE;
     } catch (const std::exception& error) {
@@ -304,7 +333,8 @@ struct RmlSongListRenderer::Impl {};
 RmlSongListRenderer::RmlSongListRenderer() = default;
 RmlSongListRenderer::~RmlSongListRenderer() = default;
 bool RmlSongListRenderer::enabled() const noexcept { return false; }
-bool RmlSongListRenderer::paint(HDC, int, int, const std::vector<SongListVisualRow>&) { return false; }
+bool RmlSongListRenderer::paint(HDC, int, int, const std::vector<SongListVisualRow>&, double) { return false; }
+bool RmlSongListRenderer::needsAnimation() const noexcept { return false; }
 void RmlSongListRenderer::reset() {}
 } // namespace bms::ui
 #endif

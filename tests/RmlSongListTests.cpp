@@ -105,6 +105,16 @@ int wmain(int argc, wchar_t** argv) {
             }
             surface.clear(background);
             require(renderer.paint(surface.dc, 640, 500, rows) && surface.snapshot() == first, "cached bitmap changed or was not repainted");
+            require(renderer.needsAnimation(), "long selected song title did not enable scrolling");
+            surface.clear(background);
+            require(renderer.paint(surface.dc, 640, 500, rows, 0.8) && surface.snapshot() == first,
+                "song title moved during the initial hold");
+            surface.clear(background);
+            require(renderer.paint(surface.dc, 640, 500, rows, 3.0) && surface.snapshot() != first,
+                "overflowing song title did not scroll");
+            surface.clear(background);
+            require(renderer.paint(surface.dc, 640, 500, rows, 0) && surface.snapshot() == first,
+                "song title did not return to its original position");
             surface.clear(0xff203060);
             require(renderer.paint(surface.dc, 640, 500, rows) && surface.snapshot().back() == 0xff203060,
                 "cached overlay did not preserve a changed background");

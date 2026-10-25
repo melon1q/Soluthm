@@ -10,6 +10,7 @@
 #include "SongLibrary.h"
 #include "SongSelection.h"
 #include "RmlSongListRenderer.h"
+#include "TextMarquee.h"
 #include "FramePacer.h"
 #include "ResultFade.h"
 #include "FrameStatistics.h"
@@ -209,6 +210,9 @@ std::wstring gMemoryLimitError;
 BrowseBackdrop gBrowseBackdrop;
 SongPreview gSongPreview;
 std::chrono::steady_clock::time_point gBrowseSelectedAt{};
+std::chrono::steady_clock::time_point gBrowseTextStartedAt = std::chrono::steady_clock::now();
+std::wstring gBrowseTextKey;
+bool gBrowseTextOverflow{};
 constexpr std::array<int, 6> SOUND_BUFFER_OPTIONS{32, 64, 128, 256, 512, 1024};
 int gSoundBufferFrames = 256;
 HWND gJudgePosition{}, gJudgeValue{};
@@ -1073,6 +1077,13 @@ void chooseCustomBackground(HWND owner) {
 }
 
 void updateSelection() {
+    const int scrollIndex = selectedIndex();
+    const auto scrollKey = scrollIndex >= 0 && scrollIndex < static_cast<int>(gCharts.size()) ?
+        gCharts[static_cast<size_t>(scrollIndex)].path.wstring() : std::wstring{};
+    if (scrollKey != gBrowseTextKey) {
+        gBrowseTextKey = scrollKey;
+        gBrowseTextStartedAt = std::chrono::steady_clock::now();
+    }
     updateBrowseMedia();
     const int index = selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) {
@@ -2566,6 +2577,7 @@ void drawBrowseBackground(HDC dc, const RECT* sourceRegion = nullptr) {
 }
 
 void drawBrowseScreen(HDC dc) {
+    gBrowseTextOverflow = false;
     drawBrowseBackground(dc);
     drawText(dc, BROWSE_SHORTCUT_HINT, 24, gWindowHeight - 22, RGB(226, 232, 240), gSmallFont);
     const int rightPanel = gWindowWidth - gWindowWidth / 3;
@@ -2584,14 +2596,34 @@ void drawBrowseScreen(HDC dc) {
             RECT bounds{24, top, 24 + panel.width, bottom};
             const auto previous = SelectObject(dc, gBrowseSongInfoFont ? gBrowseSongInfoFont : gBrowseMetadataFont);
             SetTextColor(dc, color); SetBkMode(dc, TRANSPARENT);
-            DrawTextW(dc, text.c_str(), -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            RECT measured{0, 0, 0, 0};
+            DrawTextW(dc, text.c_str(), -1, &measured, DT_SINGLELINE | DT_CALCRECT | DT_NOPREFIX);
+            const int overflow = std::max(0L, measured.right - (bounds.right - bounds.left));
+            gBrowseTextOverflow |= overflow > 0;
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseTextStartedAt).count();
+            const int savedText = SaveDC(dc);
+            IntersectClipRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
+            bounds.left -= bms::ui::textMarqueeOffset(overflow, seconds);
+            bounds.right = bounds.left + std::max(measured.right, bounds.right - bounds.left);
+            DrawTextW(dc, text.c_str(), -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            if (savedText) RestoreDC(dc, savedText);
             SelectObject(dc, previous);
         };
         drawSongInfo(chart.genre.empty() ? L"장르 미표기" : chart.genre, panel.genreY, panel.titleY, RGB(168, 179, 193));
         RECT titleRect{24, panel.titleY, 24 + panel.width, panel.titleY + panel.titleHeight};
         const auto oldFont = SelectObject(dc, gBrowseSongTitleFont ? gBrowseSongTitleFont : gBrowseTitleFont);
         SetTextColor(dc, RGB(245, 248, 252)); SetBkMode(dc, TRANSPARENT);
-        DrawTextW(dc, title.c_str(), -1, &titleRect, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+        RECT measuredTitle{};
+        DrawTextW(dc, title.c_str(), -1, &measuredTitle, DT_SINGLELINE | DT_CALCRECT | DT_NOPREFIX);
+        const int titleOverflow = std::max(0L, measuredTitle.right - panel.width);
+        gBrowseTextOverflow |= titleOverflow > 0;
+        const int titleClip = SaveDC(dc);
+        IntersectClipRect(dc, titleRect.left, titleRect.top, titleRect.right, titleRect.bottom);
+        titleRect.left -= bms::ui::textMarqueeOffset(titleOverflow,
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseTextStartedAt).count());
+        titleRect.right = titleRect.left + std::max(measuredTitle.right, static_cast<LONG>(panel.width));
+        DrawTextW(dc, title.c_str(), -1, &titleRect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        if (titleClip) RestoreDC(dc, titleClip);
         SelectObject(dc, oldFont);
         drawSongInfo((chart.artist.empty()?std::wstring(L"작곡가 미표기"):chart.artist)+(chart.subartist.empty()?L"":L" / "+chart.subartist), panel.composerY, panel.bpmY, RGB(210, 220, 232));
         drawSongInfo(L"BPM  " + number(chart.initialBpm, 1), panel.bpmY, panel.levelY, RGB(210, 220, 232));
@@ -4436,7 +4468,8 @@ bool paintRmlSongList(HWND window, HDC dc) {
     POINT origin{}; MapWindowPoints(window, gWindow, &origin, 1);
     const RECT source{origin.x, origin.y, origin.x + client.right, origin.y + client.bottom};
     drawBrowseBackground(composedDc, &source);
-    const bool painted = gRmlSongList.paint(composedDc, client.right, client.bottom, rows);
+    const bool painted = gRmlSongList.paint(composedDc, client.right, client.bottom, rows,
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseTextStartedAt).count());
     const HRESULT presented = EndBufferedPaint(buffer, painted ? TRUE : FALSE);
     return painted && SUCCEEDED(presented);
 }
@@ -5297,7 +5330,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         if (!gPlaying && !gShowingResult && !gLoading) {
             tickBrowseMedia();
-            if (gBrowseBackgroundMode == 1) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
+            if (gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()) {
+                InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
+            }
         } else if (!gBrowseMediaKey.empty()) stopBrowseMedia();
         if (gPlaying && gPaused) {
             const DWORD waitResult = waitForPlaybackWork(nullptr, gShowResourceUsage ? 500 : INFINITE);
@@ -5341,7 +5376,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             UpdateWindow(gWindow);
             MsgWaitForMultipleObjectsEx(0, nullptr, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         } else {
-            const bool hasPeriodicBrowseWork = gBrowseBackgroundMode == 1 || gSongPreviewEnabled;
+            const bool hasPeriodicBrowseWork = gBrowseBackgroundMode == 1 || gSongPreviewEnabled ||
+                gBrowseTextOverflow || gRmlSongList.needsAnimation();
             const DWORD waitMs = hasPeriodicBrowseWork ? 33 : gShowResourceUsage ? 500 : INFINITE;
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (gShowResourceUsage && !hasPeriodicBrowseWork && waitResult == WAIT_TIMEOUT) {
