@@ -9,6 +9,7 @@
 #include "ChartOrdering.h"
 #include "SongLibrary.h"
 #include "SongSelection.h"
+#include "RmlSongListRenderer.h"
 #include "FramePacer.h"
 #include "ResultFade.h"
 #include "FrameStatistics.h"
@@ -331,6 +332,7 @@ double gMissBgaUntil{};
 ULONG_PTR gGdiPlusToken{};
 std::vector<bms::Chart> gCharts;
 bms::ui::SongSelectionModel gSongSelection;
+bms::ui::RmlSongListRenderer gRmlSongList;
 struct PlayRecord {
     bool played{};
     bool cleared{};
@@ -4380,7 +4382,57 @@ COLORREF songDifficultyColor(const bms::Chart& chart) {
     return RGB(248, 113, 113);
 }
 
+bool paintRmlSongList(HWND window, HDC dc) {
+    RECT client{};
+    if (!GetClientRect(window, &client)) return false;
+    std::vector<bms::ui::SongListVisualRow> rows;
+    const int count = ListView_GetItemCount(window);
+    const int first = std::max(0, ListView_GetTopIndex(window));
+    const int end = std::min(count, first + std::max(1, ListView_GetCountPerPage(window)) + 2);
+    const auto& groups = gSongSelection.groups();
+    rows.reserve(static_cast<size_t>(std::max(0, end - first)));
+    for (int rowIndex = first; rowIndex < end; ++rowIndex) {
+        RECT bounds{};
+        if (!ListView_GetItemRect(window, rowIndex, &bounds, LVIR_BOUNDS) || bounds.bottom <= 0 || bounds.top >= client.bottom) continue;
+        LVITEMW item{}; item.mask = LVIF_PARAM; item.iItem = rowIndex;
+        if (!ListView_GetItem(window, &item)) continue;
+        bms::ui::SongListVisualRow row;
+        row.top = bounds.top; row.height = bounds.bottom - bounds.top;
+        row.selected = (ListView_GetItemState(window, rowIndex, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+        row.alternate = rowIndex % 2 != 0;
+        const int groupIndex = static_cast<int>(item.lParam);
+        if (groupIndex < 0 || groupIndex >= static_cast<int>(groups.size()) || groups[static_cast<size_t>(groupIndex)].chartIndices.empty()) {
+            row.title = L"불러오는 중..."; row.level = L"…"; row.difficultyColor = RGB(173, 215, 238);
+        } else {
+            const auto& group = groups[static_cast<size_t>(groupIndex)];
+            const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
+            const size_t chartIndex = group.chartIndices[variant];
+            if (chartIndex >= gCharts.size()) continue;
+            const auto& chart = gCharts[chartIndex];
+            row.title = chart.title + (chart.subtitle.empty() ? L"" : L"  " + chart.subtitle);
+            row.artist = chart.artist.empty() ? L"작곡가 미표기" : chart.artist;
+            row.level = chart.playLevel.empty() ? L"-" : chart.playLevel;
+            row.variant = std::to_wstring(variant + 1) + L" / " + std::to_wstring(group.chartIndices.size());
+            row.difficultyColor = songDifficultyColor(chart); row.blocked = !chart.playable;
+            if (const auto* record = playRecordForChart(chartIndex)) row.lamp = record->cleared ? 1 : 2;
+        }
+        rows.push_back(std::move(row));
+    }
+    return gRmlSongList.paint(dc, client.right, client.bottom, rows);
+}
+
 LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR) {
+    if (gRmlSongList.enabled() && message == WM_ERASEBKGND) return 1;
+    if (gRmlSongList.enabled() && message == WM_PAINT) {
+        PAINTSTRUCT paint{};
+        HDC dc = BeginPaint(window, &paint);
+        if (!paintRmlSongList(window, dc)) DefSubclassProc(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+        EndPaint(window, &paint);
+        return 0;
+    }
+    if (gRmlSongList.enabled() && (message == WM_PRINTCLIENT || (message == WM_PRINT && (lParam & PRF_CLIENT)))) {
+        if (paintRmlSongList(window, reinterpret_cast<HDC>(wParam))) return 0;
+    }
     // Give the list the full client width without a scrollbar gutter.
     if (message == WM_KEYDOWN && !gLoading && wParam == 'S') {
         if ((lParam & (1LL << 30)) == 0) toggleSongSort();
@@ -4900,6 +4952,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        gRmlSongList.reset();
         resetResultFade();
         gLoadCancelled = true;
         gPauseButtons.fill(nullptr);

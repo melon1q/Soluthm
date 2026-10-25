@@ -19,6 +19,7 @@ enable_language(RC)
 include(cmake/RustSongSelection.cmake)
 
 include(cmake/PerformanceLibraries.cmake)
+include(cmake/RmlSongList.cmake)
 
 add_executable(BmsResultFadeTests tests/ResultFadeTests.cpp)
 target_include_directories(BmsResultFadeTests PRIVATE src)
@@ -203,7 +204,6 @@ target_include_directories(BmsOutputCadenceProfile PRIVATE src)
 target_link_libraries(BmsOutputCadenceProfile PRIVATE d3d11 dxgi dcomp d2d1 winmm ole32)
 add_executable(BmsFrameStudyRasterTests tests/FrameStudyRasterTests.cpp src/app.rc)
 add_test(NAME BmsFrameStudyRasterTests COMMAND BmsFrameStudyRasterTests)
-bms_finalize_performance()
 
 # Diagnostic executables use the same embedded gameplay font as the shipped game.
 foreach(hud_font_target BmsDisplayTests BmsGameplayProfile BmsPlayerProfile BmsRenderTests)
@@ -214,3 +214,22 @@ set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_S
 # Rust parser helpers remain opt-in. The song-selection model defaults to Rust
 # outside Debug, and its C++ implementation remains available as a fallback.
 include(cmake/RustBackend.cmake)
+
+foreach(song_ui_target BmsPlayer BmsPlayerTest BmsPlayerProfile BmsDiagnosticsTests BmsRenderTests BmsCompatibilityPlaybackTests BmsDisplayTests BmsGameplayProfile)
+    bms_attach_song_list_ui(${song_ui_target})
+endforeach()
+
+if(BMS_ENABLE_RMLUI_SONG_LIST)
+    add_executable(BmsRmlSongListTests tests/RmlSongListTests.cpp)
+    target_link_libraries(BmsRmlSongListTests PRIVATE gdiplus)
+    bms_attach_song_list_ui(BmsRmlSongListTests)
+    add_test(NAME BmsRmlSongListTests COMMAND BmsRmlSongListTests "${CMAKE_BINARY_DIR}/Validation/RmlUi")
+
+    add_executable(BmsRmlSongListHostTests tests/RmlSongListHostTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+    target_link_libraries(BmsRmlSongListHostTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+    bms_attach_song_list_ui(BmsRmlSongListHostTests)
+    add_test(NAME BmsRmlSongListHostTests COMMAND BmsRmlSongListHostTests)
+    set_tests_properties(BmsRmlSongListTests BmsRmlSongListHostTests PROPERTIES TIMEOUT 30)
+endif()
+
+bms_finalize_performance()

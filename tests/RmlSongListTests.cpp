@@ -1,0 +1,98 @@
+#include "RmlSongListRenderer.h"
+#include <objidl.h>
+#include <gdiplus.h>
+#include <algorithm>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+
+namespace {
+void require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+struct Surface {
+    HDC dc = CreateCompatibleDC(nullptr);
+    HBITMAP bitmap{};
+    HGDIOBJ previous{};
+    std::uint32_t* pixels{};
+    int width, height;
+    Surface(int w, int h) : width(w), height(h) {
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
+        info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
+        bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, reinterpret_cast<void**>(&pixels), nullptr, 0);
+        require(dc && bitmap && pixels, "unable to create test surface");
+        previous = SelectObject(dc, bitmap);
+    }
+    ~Surface() { SelectObject(dc, previous); DeleteObject(bitmap); DeleteDC(dc); }
+    std::vector<std::uint32_t> snapshot() const { return {pixels, pixels + static_cast<size_t>(width) * height}; }
+};
+
+void savePng(Surface& surface, const std::filesystem::path& output) {
+    UINT count{}, size{};
+    Gdiplus::GetImageEncodersSize(&count, &size);
+    std::vector<unsigned char> storage(size);
+    auto* encoders = reinterpret_cast<Gdiplus::ImageCodecInfo*>(storage.data());
+    Gdiplus::GetImageEncoders(count, size, encoders);
+    for (UINT index = 0; index < count; ++index) {
+        if (std::wstring(encoders[index].MimeType) == L"image/png") {
+            Gdiplus::Bitmap image(surface.bitmap, nullptr);
+            require(image.Save(output.c_str(), &encoders[index].Clsid) == Gdiplus::Ok, "unable to save rendered fixture");
+            return;
+        }
+    }
+    throw std::runtime_error("PNG encoder unavailable");
+}
+} // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    ULONG_PTR gdiplus{};
+    Gdiplus::GdiplusStartupInput input;
+    Gdiplus::GdiplusStartup(&gdiplus, &input, nullptr);
+    int result = 0;
+    try {
+        std::vector<bms::ui::SongListVisualRow> rows;
+        for (int index = 0; index < 8; ++index) {
+            bms::ui::SongListVisualRow row;
+            row.top = index * 58 - 15; row.height = 58;
+            row.title = index == 0 ? L"한글 제목 <A & B> [ANOTHER]" : index == 1 ? L"日本語のタイトル [HYPER]" :
+                L"A long song title that should fit the available viewport without overflowing";
+            row.artist = L"Composer / 작곡가 · Artist"; row.level = std::to_wstring(index + 4);
+            row.variant = L"2 / 4"; row.selected = index == 2; row.alternate = index % 2 != 0;
+            row.lamp = index % 3; row.blocked = index == 5;
+            row.difficultyColor = RGB(96 + index * 18, 190, 235 - index * 12);
+            rows.push_back(std::move(row));
+        }
+        {
+            bms::ui::RmlSongListRenderer renderer;
+            Surface surface(640, 500);
+            require(renderer.paint(surface.dc, surface.width, surface.height, rows), "RmlUi did not render the song list");
+            const auto first = surface.snapshot();
+            require(static_cast<size_t>(std::count_if(first.begin(), first.end(), [](auto pixel) { return (pixel & 0xFFFFFF) != 0; })) > first.size() / 2,
+                "rendered song list is blank");
+            if (argc == 2) {
+                std::filesystem::create_directories(argv[1]);
+                savePng(surface, std::filesystem::path(argv[1]) / L"song-list-rmlui.png");
+            }
+            std::fill_n(surface.pixels, first.size(), 0u);
+            require(renderer.paint(surface.dc, 640, 500, rows) && surface.snapshot() == first, "cached bitmap changed or was not repainted");
+            rows[2].selected = false; rows[3].selected = true;
+            require(renderer.paint(surface.dc, 640, 500, rows) && surface.snapshot() != first, "selection change did not invalidate the bitmap");
+            Surface narrow(320, 220), wide(900, 680);
+            require(renderer.paint(narrow.dc, 320, 220, rows), "narrow viewport render failed");
+            require(renderer.paint(wide.dc, 900, 680, rows), "wide viewport render failed");
+        }
+        {
+            bms::ui::RmlSongListRenderer reopened;
+            Surface empty(480, 240);
+            require(reopened.paint(empty.dc, 480, 240, {}), "empty list or repeated RmlUi lifecycle failed");
+        }
+        std::cout << "RmlUi song-list rendering, caching, selection, resizing and lifetime checks passed.\n";
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n'; result = 1;
+    }
+    Gdiplus::GdiplusShutdown(gdiplus);
+    return result;
+}

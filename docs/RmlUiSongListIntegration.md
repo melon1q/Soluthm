@@ -1,0 +1,51 @@
+# RmlUi 곡 목록 표시 도입
+
+2026-10-25. Rust 곡 선택 모델을 유지하면서 곡 목록의 표시 계층에 RmlUi를 도입했다. 기본 CMake 설정은 `BMS_ENABLE_RMLUI_SONG_LIST=ON`이다.
+
+## 적용 범위
+
+- `Assets/UI/song-list.rml`: 목록 문서와 행 컨테이너.
+- `Assets/UI/song-list.rcss`: 선택 행, 난이도 색상, 플레이 기록 표시, 곡명/작곡가/변형 번호의 레이아웃.
+- `src/RmlSongListRenderer.cpp`: RmlUi 수명, Windows UTF-8 파일 입력, 시스템 글꼴, DirectX 11 렌더링과 비트맵 캐시.
+- `src/Main.cpp`: ListView의 현재 보이는 행과 실제 행 좌표를 값으로 전달하고 `WM_PAINT` 및 화면 캡처에서 RmlUi 결과를 표시.
+
+Rust가 그룹화·정렬·선택·변형 순환을 소유한다. 기존 ListView가 키보드·마우스 입력, 포커스와 스크롤을 처리하므로 RmlUi에 별도 선택 상태를 만들지 않았다. 곡 정보 패널, 폴더/설정 버튼과 게임 화면은 현재 C++ 화면을 사용한다. Lua 등 스크립트 플러그인은 사용하지 않는다.
+
+## 렌더링과 자원
+
+보이는 행만 문서에 만들며 전체 곡 수만큼 DOM을 생성하지 않는다. 텍스트는 RML 특수 문자를 escape해 곡 메타데이터가 문서 구조로 해석되지 않게 한다. 행 좌표·크기·선택·표시 문자열·기록이 달라질 때 RmlUi 문서와 GPU 출력을 갱신한다. 변화가 없으면 캐시한 비트맵을 GDI로 복사한다.
+
+현재 GDI 기반 목록과 연결하기 위해 RmlUi 공식 DX11 렌더러로 별도 텍스처에 그린 뒤 변경 시에만 CPU로 읽어온다. 스크롤 중에는 이 readback 비용이 있으므로 GPU 직접 합성보다 빠르다고 보장하지 않는다. 실제 대형 목록의 스크롤 시간을 측정한 뒤 출력 계층을 더 옮길지 판단한다. 플레이 중에는 목록을 그리지 않는다.
+
+Windows의 Malgun Gothic 또는 Segoe UI를 기본으로 읽고, 있으면 Meiryo/Segoe UI Symbol을 대체 글꼴로 등록한다. 글꼴 파일은 배포물에 복사하지 않는다. RmlUi는 종료 전에 geometry/글꼴 텍스처를 해제하고 그 뒤 DX11 장치와 렌더러를 파기한다. 초기화·글꼴·문서·GPU 출력이 실패하면 현재 프로세스의 목록 표시를 기존 GDI 경로로 돌린다.
+
+## 빌드 및 디자인 수정
+
+의존성은 Git submodule로 고정했다.
+
+| 의존성 | 버전 | 커밋 |
+| --- | --- | --- |
+| RmlUi | 6.3 | `ba95ffe8bfb6370efb2cdcca927eaad4710c5413` |
+| FreeType | 2.15.0 | `37515cf56ba3349656049edbed89ffc6f6466f2d` |
+
+새 checkout은 아래 명령으로 준비한다.
+
+```powershell
+git submodule update --init --recursive
+cmake -S . -B build-rmlui-song-list
+cmake --build build-rmlui-song-list --config Release --target BmsPlayer
+```
+
+RML/RCSS는 빌드 후 실행 파일의 `Assets/UI`로 복사된다. 소스 디자인을 수정한 뒤 다시 빌드하고 프로그램을 재시작하면 반영된다. RmlUi를 끄고 비교하려면 `-DBMS_ENABLE_RMLUI_SONG_LIST=OFF`로 구성한다. Rust 모델 옵션과는 독립적이다.
+
+RmlUi는 MIT 라이선스이며, core의 컨테이너 라이선스도 함께 배포한다. Portions of this software are copyright © 1996–2026 The FreeType Project (https://freetype.org). All rights reserved. FreeType은 FreeType License로 사용한다. 관련 라이선스는 실행 파일 옆 `Assets/Licenses`에 복사한다.
+
+## 검증
+
+실제 DX11/FreeType/RmlUi를 연결한 `BmsRmlSongListTests`는 한글·일본어·영문·RML 특수 문자, 선택 변경, 동일 비트맵 캐시, 320/640/900픽셀 폭, 빈 목록과 반복 초기화/파기를 확인한다. `BmsSongSelectionTests`로 Rust 선택 모델의 기존 동작도 확인한다. 테스트가 생성하는 `Validation/RmlUi/song-list-rmlui.png`는 표시 결과를 눈으로 점검하는 자료다.
+
+`BmsRmlSongListHostTests`는 실제 `Main.cpp`의 창과 ListView를 생성하고 메모리상의 합성 차트를 연결해 키보드 이동, 마우스 행 선택, 정렬 후 선택 유지, 변형 변경, 스크롤, 창 크기 변경과 리절트 배경 캡처를 확인한다. 사용자 설정 파일·곡 폴더를 사용하거나 오디오 장치를 시작하지 않는다.
+
+Release/Debug 플레이어 빌드, Release/Debug 렌더링 테스트, Release ListView 통합 테스트와 Rust 선택 모델 테스트가 통과했다. RmlUi OFF 구성의 Release 플레이어 빌드와 선택 모델 테스트도 통과했다. Debug 의존성 컴파일에서 발생한 MSVC PDB 서버 오류는 샌드박스 밖에서 동일 빌드를 실행해 해결됐으며 소스 오류는 아니었다.
+
+이번 도입의 수동 확인 항목은 실제 라이브러리에서의 긴 스크롤, 마우스 클릭 위치와 표시 행 일치, 난이도 변경, 설정창 포커스 복귀, 플레이/결과/QUIT 복귀다. 기존 해상도 확인은 사용자에게 확인받았으며 새 렌더러에 대해서는 다시 확인해야 한다.
