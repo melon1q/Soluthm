@@ -12,8 +12,8 @@ Rust는 가비지 컬렉터 없이 소유권과 수명 규칙을 컴파일 시�
 - `src/SongSelection.h`와 `src/SongSelection.cpp`의 `SongSelectionModel`이 곡 그룹, 정렬 방향, 선택된 그룹과 채보 변형을 관리한다.
 - 모델은 `Chart`, `SongGrouping.h`, `ChartOrdering.h`, `PreviewTiming.h`와 결합되어 있다. 특히 제목 정규화, 폴더 기준 그룹화, 레벨 순서, 미리 듣기 채보 선택, 한국어·일본어 정렬 결과가 기존 동작의 일부다.
 - `src/Main.cpp`는 전역 `gSongSelection`을 참조한다. Win32 ListView의 입력, GDI로 그리는 `drawBrowseScreen`, 미리 듣기와 플레이 시작 연결도 이 파일에 남아 있다.
-- 현재 활성 체크아웃에는 Rust crate, `Cargo.toml`, CMake-Cargo 연결이 없다. 단, `build-rust-study/source`에 별도의 무시된 Rust 실험 소스 스냅샷이 확인되었다. 해당 스냅샷은 `BMS_USE_RUST_BACKEND` CMake 옵션과 C ABI 브리지를 사용한다.
-- 확인된 Rust 실험은 줄 분리, JSON 값 읽기, 차트 파일 검색, 곡 제목 정규화를 Rust에서 수행한다. `BmsParser.cpp`의 BMS 헤더·채널·이벤트를 `Chart`로 조립하는 의미 분석은 여전히 C++에 남아 있다. `build-rust-on`의 CMake 캐시도 이 별도 스냅샷을 가리키므로, 현재 활성 소스와 혼동하지 않는다.
+- 곡 선택 모델과 별개로, `rust/bms_backend`에 opt-in Rust 보조 backend가 있다. `BMS_USE_RUST_BACKEND`는 기본값이 `OFF`이고, Windows x64 MSVC의 Release 구성에서만 활성화된다. 기본 빌드에는 Cargo가 필요하지 않으며, 활성화된 경로에서 Rust 호출이나 출력 검증이 실패하면 C++ 구현으로 되돌아간다.
+- Rust 보조 backend가 담당하는 일은 줄 분리, JSON 값 읽기, 차트 경로 검색, 곡 제목 정규화뿐이다. `BmsParser.cpp`의 BMS 헤더·채널·이벤트를 `Chart`로 조립하는 의미 분석, `SongSelectionModel`, Win32 입력과 렌더링은 계속 C++에 남아 있다. 이 parser helper 통합은 곡 선택 모델의 Rust 이전 단계와 별개다.
 
 ## 이전 원칙
 
@@ -134,4 +134,4 @@ Rust 곡 선택 모델은 차트 파일을 다시 해석하거나 미리 듣기 
 
 ## 다음 구현 작업의 권장 범위
 
-다음 개발 대화에서는 **0단계의 동작 계약·테스트 계획을 먼저 구체화하고, 1단계의 opt-in Rust crate 빌드만 추가**한다. 이 작업에서는 곡 선택 동작, 화면, `Main.cpp` 연결을 변경하지 않는다. 그 결과를 빌드 확인한 다음에만 FFI 설계 및 Rust 모델 포팅으로 진행한다.
+parser helper backend가 추가되어 있어도 곡 선택 모델 이전 단계는 그대로 별도 진행한다. 다음에는 **1단계의 `rust/song_selection` 전용 opt-in crate 빌드만 추가**한다. 이 작업에서는 parser helper를 선택 모델에 결합하지 않고, 곡 선택 동작, 화면, `Main.cpp` 연결을 변경하지 않는다. 이후에만 FFI 설계 및 Rust 모델 포팅으로 진행한다.

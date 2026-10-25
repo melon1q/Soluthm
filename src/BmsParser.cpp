@@ -1,4 +1,5 @@
 #include "BmsParser.h"
+#include "RustBackend.h"
 #include "PreviewTiming.h"
 #include "BmsControlFlow.h"
 #include "BmsText.h"
@@ -56,6 +57,7 @@ std::wstring trim(std::wstring value) {
 
 std::vector<std::wstring> splitLines(const std::wstring& text) {
     std::vector<std::wstring> lines;
+    if (rust_backend::splitLines(text, lines)) return lines;
     std::wistringstream input(text);
     std::wstring line;
     while (std::getline(input, line)) {

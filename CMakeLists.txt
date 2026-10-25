@@ -31,7 +31,7 @@ add_executable(BmsPitchStretchTests tests/PitchStretchTests.cpp)
 target_include_directories(BmsPitchStretchTests PRIVATE src)
 add_test(NAME BmsPitchStretchTests COMMAND BmsPitchStretchTests)
 
-add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp src/SongCatalog.cpp)
+add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp src/SongCatalog.cpp src/RustBackend.cpp)
 target_include_directories(bms_core PUBLIC src)
 
 add_library(bms_song_selection STATIC src/SongSelection.cpp)
@@ -201,3 +201,7 @@ foreach(hud_font_target BmsDisplayTests BmsGameplayProfile BmsPlayerProfile BmsR
     target_sources(${hud_font_target} PRIVATE src/app.rc)
 endforeach()
 set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/BankGothic-Bold.ttf")
+
+# Optional Rust helpers remain disabled unless explicitly requested. The C++
+# implementations stay available as fallbacks in every configuration.
+include(cmake/RustBackend.cmake)
