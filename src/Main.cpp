@@ -286,6 +286,7 @@ FramePacer gFramePacer;
 bool gOutputWakeReady{};
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{}, gListSelectedFont{}, gListLevelFont{}, gListSelectedLevelFont{};
 HFONT gBrowseTitleFont{}, gBrowseLevelFont{}, gBrowseMetadataFont{}, gBrowseRankFont{};
+HFONT gBrowseSongTitleFont{}, gBrowseSongInfoFont{};
 HFONT gComboFont{}, gJudgementFont{};
 HFONT gResultRankFont{}, gResultScoreFont{};
 HFONT gResultTitleFont{}, gResultDetailsFont{}, gResultNextFont{};
@@ -2471,23 +2472,18 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
 }
 
 struct BrowsePanelLayout {
-    int width{}, titleHeight{}, composerY{}, bpmY{}, levelY{}, startY{}, startHeight{}, infoY{}, slotSize{};
-    int practiceY{}, practiceHeight{}, folderY{}, utilityY{}, slotTop{};
+    int width{}, genreY{}, titleY{}, titleHeight{}, composerY{}, bpmY{}, levelY{}, startY{}, startHeight{}, infoY{}, infoHeight{}, slotSize{}, slotTop{};
     explicit BrowsePanelLayout(int windowWidth, int windowHeight) {
         width = std::max(1, windowWidth - 24 - windowWidth / 3 - 44);
-        const double scale = std::clamp((windowHeight - 400) / 400.0, 0.5, 1.0);
-        titleHeight = std::max(96, static_cast<int>(110 * scale));
-        composerY = 148 + titleHeight + 12;
-        bpmY = composerY + 40;
-        levelY = bpmY + 36;
-        startY = levelY + static_cast<int>(44 * scale);
-        startHeight = std::max(32, static_cast<int>(48 * scale));
-        practiceY = startY + startHeight + 6;
-        practiceHeight = std::max(28, std::min(40, startHeight));
-        infoY = practiceY + practiceHeight + 8;
-        folderY = std::max(windowHeight - 280, practiceY + practiceHeight + 36);
-        utilityY = folderY + 46;
-        slotTop = std::max(windowHeight - 150, utilityY + 64);
+        genreY = 24; titleY = 84;
+        titleHeight = std::clamp(windowHeight / 6, 144, 200);
+        composerY = titleY + titleHeight + 12;
+        bpmY = composerY + 60;
+        levelY = bpmY + 64;
+        startY = levelY + 42; startHeight = 60;
+        infoY = startY + startHeight;
+        slotTop = std::max(windowHeight - 150, infoY + 16);
+        infoHeight = std::clamp(slotTop - infoY - 8, 1, 48);
         slotSize = std::max(24, std::min({100, (width - 48) / 5, windowHeight / 8, windowHeight - 48 - slotTop}));
     }
     RECT slot(int index, int windowHeight) const {
@@ -2569,39 +2565,39 @@ void drawBrowseBackground(HDC dc, const RECT* sourceRegion = nullptr) {
 
 void drawBrowseScreen(HDC dc) {
     drawBrowseBackground(dc);
-    drawText(dc, L"MUSIC SELECT", 26, 18, RGB(125, 211, 252), gFont);
-    drawText(dc, std::wstring(L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   S 정렬: ") +
-        (gSongSelection.sortDescending() ? L"Z-A" : L"A-Z") + L"", 26, 46, RGB(126, 145, 169), gSmallFont);
     drawText(dc, BROWSE_SHORTCUT_HINT, 24, gWindowHeight - 22, RGB(226, 232, 240), gSmallFont);
     const int rightPanel = gWindowWidth - gWindowWidth / 3;
     drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
     const int index = selectedIndex();
     const int saved = SaveDC(dc);
-    IntersectClipRect(dc, 24, 104, 24 + panel.width, panel.infoY);
+    IntersectClipRect(dc, 24, panel.genreY, 24 + panel.width, panel.infoY);
     if (index >= 0 && index < static_cast<int>(gCharts.size())) {
         const auto& chart = gCharts[static_cast<size_t>(index)];
         const int groupIndex = selectedGroupIndex();
         const auto& groups = gSongSelection.groups();
         const auto& title = groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) ?
             groups[static_cast<size_t>(groupIndex)].title : chart.title;
-        if(!chart.banner.empty() && gGdiPlusToken) {
-            Gdiplus::Bitmap banner(chart.banner.c_str());if(banner.GetLastStatus()==Gdiplus::Ok){Gdiplus::Graphics graphics(dc);graphics.DrawImage(&banner,24+panel.width-220,104,200,50);}
-        }
-        drawText(dc, chart.genre.empty() ? L"장르 미표기" : chart.genre, 24, 104, RGB(168, 179, 193), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
-        RECT titleRect{24, 148, 24 + panel.width, 148 + panel.titleHeight};
-        const auto oldFont = SelectObject(dc, gBrowseTitleFont ? gBrowseTitleFont : gFont);
+        auto drawSongInfo = [&](const std::wstring& text, int top, int bottom, COLORREF color) {
+            RECT bounds{24, top, 24 + panel.width, bottom};
+            const auto previous = SelectObject(dc, gBrowseSongInfoFont ? gBrowseSongInfoFont : gBrowseMetadataFont);
+            SetTextColor(dc, color); SetBkMode(dc, TRANSPARENT);
+            DrawTextW(dc, text.c_str(), -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            SelectObject(dc, previous);
+        };
+        drawSongInfo(chart.genre.empty() ? L"장르 미표기" : chart.genre, panel.genreY, panel.titleY, RGB(168, 179, 193));
+        RECT titleRect{24, panel.titleY, 24 + panel.width, panel.titleY + panel.titleHeight};
+        const auto oldFont = SelectObject(dc, gBrowseSongTitleFont ? gBrowseSongTitleFont : gBrowseTitleFont);
         SetTextColor(dc, RGB(245, 248, 252)); SetBkMode(dc, TRANSPARENT);
         DrawTextW(dc, title.c_str(), -1, &titleRect, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
         SelectObject(dc, oldFont);
-        drawText(dc, (chart.artist.empty()?std::wstring(L"작곡가 미표기"):chart.artist)+(chart.subartist.empty()?L"":L" / "+chart.subartist), 24, panel.composerY, RGB(210, 220, 232), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
-        drawText(dc, L"BPM  " + number(chart.initialBpm, 1), 24, panel.bpmY, RGB(210, 220, 232), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
+        drawSongInfo((chart.artist.empty()?std::wstring(L"작곡가 미표기"):chart.artist)+(chart.subartist.empty()?L"":L" / "+chart.subartist), panel.composerY, panel.bpmY, RGB(210, 220, 232));
+        drawSongInfo(L"BPM  " + number(chart.initialBpm, 1), panel.bpmY, panel.levelY, RGB(210, 220, 232));
         drawText(dc, L"[" + (chart.playLevel.empty() ? std::wstring(L"--") : chart.playLevel) + L"]", 24, panel.levelY, RGB(245, 248, 252), gBrowseLevelFont ? gBrowseLevelFont : gFont);
         const auto* record = playRecordForChart(static_cast<size_t>(index));
         drawBrowsePlayRecord(dc, record, panel);
-    } else drawText(dc, L"곡을 선택하세요", 24, 140, RGB(245, 248, 252), gBrowseTitleFont ? gBrowseTitleFont : gFont);
+    } else drawText(dc, L"곡을 선택하세요", 24, panel.titleY, RGB(245, 248, 252), gBrowseSongTitleFont ? gBrowseSongTitleFont : gBrowseTitleFont);
     if (saved) RestoreDC(dc, saved);
-    drawText(dc, L"왼쪽 클릭: 증가  ·  오른쪽 클릭: 감소", 24, panel.slotTop - 24, RGB(168, 179, 193), gSmallFont);
     constexpr std::array<const wchar_t*, 4> judgementNames{L"BASIC", L"EASY", L"NORMAL", L"HARD"};
     constexpr std::array<const wchar_t*, 3> gaugeNames{L"NORMAL", L"EASY", L"HARD"};
     const std::array<std::wstring, 3> values{number(gNoteSpeed, 2) + L"x", judgementNames[static_cast<size_t>(gJudgementProfile)], gaugeNames[static_cast<size_t>(gGrooveGaugeMode)]};
@@ -2630,8 +2626,9 @@ void drawBrowseScreen(HDC dc) {
     // that same surface instead of asking child STATIC controls to erase over it.
     const int margin = 24;
     const int leftWidth = gWindowWidth - gWindowWidth / 3 - margin - 20;
-    const int infoHeight = std::clamp(panel.folderY - panel.infoY - 28, 1, 48);
-    auto drawStoredLabel = [&](HWND control, RECT bounds, bool multiline) {
+    const int infoTop = index >= 0 ? panel.infoY : panel.composerY;
+    const int infoHeight = index >= 0 ? panel.infoHeight : 48;
+    auto drawStoredLabel = [&](HWND control, RECT bounds, bool multiline, bool path = false) {
         if (!control) return;
         const int length = GetWindowTextLengthW(control);
         if (length <= 0) return;
@@ -2642,14 +2639,14 @@ void drawBrowseScreen(HDC dc) {
         const auto oldFont = gSmallFont ? SelectObject(dc, gSmallFont) : nullptr;
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(218, 228, 240));
-        const UINT flags = DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS |
+        const UINT flags = (path ? DT_RIGHT | DT_PATH_ELLIPSIS : DT_LEFT | DT_END_ELLIPSIS) | DT_NOPREFIX |
             (multiline ? DT_TOP | DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER);
         DrawTextW(dc, text.c_str(), copied, &bounds, flags);
         if (oldFont) SelectObject(dc, oldFont);
     };
-    drawStoredLabel(gFolder, {margin, 76, margin + leftWidth, 98}, false);
-    drawStoredLabel(gInfo, {margin, panel.infoY, margin + leftWidth, panel.infoY + infoHeight}, true);
-    drawStoredLabel(gStatus, {margin, gWindowHeight - 46, gWindowWidth - margin, gWindowHeight - 24}, false);
+    drawStoredLabel(gFolder, {rightPanel, gWindowHeight - 46, gWindowWidth - margin, gWindowHeight - 24}, false, true);
+    drawStoredLabel(gInfo, {margin, infoTop, margin + leftWidth, infoTop + infoHeight}, true);
+    drawStoredLabel(gStatus, {margin, gWindowHeight - 46, rightPanel - 16, gWindowHeight - 24}, false);
 
 }
 
@@ -3352,9 +3349,9 @@ void layoutControls() {
     const int rightX = gWindowWidth - listWidth;
     const int leftWidth = rightX - margin - 20;
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
-    MoveWindow(gFolder, margin, 76, leftWidth, 22, TRUE);
+    MoveWindow(gFolder, rightX, gWindowHeight - 46, std::max(1, listWidth - margin), 22, TRUE);
     MoveWindow(gList, rightX, top, listWidth, gWindowHeight - top - 116, TRUE);
-    MoveWindow(gInfo, margin, panel.infoY, leftWidth, std::clamp(panel.folderY - panel.infoY - 28, 1, 48), TRUE);
+    MoveWindow(gInfo, margin, panel.infoY, leftWidth, panel.infoHeight, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
     if (gResultNext) MoveWindow(gResultNext, std::max(12, gWindowWidth - 196), std::max(12, gWindowHeight - 82), 164, 52, TRUE);
     const PauseMenuLayout pauseLayout = pauseMenuLayout(gWindowWidth, gWindowHeight);
@@ -4418,6 +4415,7 @@ bool paintRmlSongList(HWND window, HDC dc) {
             const auto& chart = gCharts[chartIndex];
             row.title = chart.title + (chart.subtitle.empty() ? L"" : L"  " + chart.subtitle);
             row.artist = chart.artist.empty() ? L"작곡가 미표기" : chart.artist;
+            row.banner = chart.banner.generic_wstring();
             row.level = chart.playLevel.empty() ? L"-" : chart.playLevel;
             row.variant = std::to_wstring(variant + 1) + L" / " + std::to_wstring(group.chartIndices.size());
             row.difficultyColor = songDifficultyColor(chart); row.blocked = !chart.playable;
@@ -4561,6 +4559,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gListLevelFont = CreateFontW(-25, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gListSelectedLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseTitleFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gBrowseSongTitleFont = CreateFontW(-120, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gBrowseSongInfoFont = CreateFontW(-48, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseRankFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
         gBrowseLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseMetadataFont = CreateFontW(-30, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -4986,6 +4986,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gListLevelFont) DeleteObject(gListLevelFont);
         if (gListSelectedLevelFont) DeleteObject(gListSelectedLevelFont);
         if (gBrowseTitleFont) DeleteObject(gBrowseTitleFont);
+        if (gBrowseSongTitleFont) DeleteObject(gBrowseSongTitleFont);
+        if (gBrowseSongInfoFont) DeleteObject(gBrowseSongInfoFont);
         if (gBrowseLevelFont) DeleteObject(gBrowseLevelFont);
         if (gBrowseRankFont) DeleteObject(gBrowseRankFont);
         if (gBrowseMetadataFont) DeleteObject(gBrowseMetadataFont);

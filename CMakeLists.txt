@@ -228,7 +228,7 @@ if(BMS_ENABLE_RMLUI_SONG_LIST)
     add_executable(BmsRmlSongListHostTests tests/RmlSongListHostTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
     target_link_libraries(BmsRmlSongListHostTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
     bms_attach_song_list_ui(BmsRmlSongListHostTests)
-    add_test(NAME BmsRmlSongListHostTests COMMAND BmsRmlSongListHostTests)
+    add_test(NAME BmsRmlSongListHostTests COMMAND BmsRmlSongListHostTests "${CMAKE_BINARY_DIR}/Validation/RmlUi")
     set_tests_properties(BmsRmlSongListTests BmsRmlSongListHostTests PROPERTIES TIMEOUT 30)
 endif()
 

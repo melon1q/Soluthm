@@ -46,6 +46,10 @@ RmlUi는 MIT 라이선스이며, core의 컨테이너 라이선스도 함께 배
 
 ## 검증
 
+2026-10-26: 곡 배너를 왼쪽 정보 영역에서 제거하고 각 곡 항목의 오른쪽에 배치했다. PNG/JPEG 등의 이미지는 GDI+로 읽어 비율을 유지한 128×40 투명 썸네일로 만들며, 좁은 목록에서는 96×30으로 표시한다. 보이는 행에서 사라진 배너 텍스처는 해제하고, 파일이 없거나 읽을 수 없으면 투명하게 처리한다. 곡 제목은 80→120px, 장르·작곡가·BPM은 30→48px로 확대했다. 왼쪽/오른쪽 클릭 증감 안내와 상단 MUSIC SELECT·이동/정렬 안내를 제거하고 곡 폴더 경로는 오른쪽 하단으로 옮겼다.
+
+이 변경은 Release 플레이어 빌드와 `BmsDisplayTests`, `BmsRmlSongListTests`, `BmsRmlSongListHostTests`로 검증했다. 배너 테스트는 한글과 특수 문자가 포함된 PNG 경로, JPEG, 누락 파일과 빈 목록 전환을 확인한다. `Validation/RmlUi/browse-layout.png`는 확대된 정보 영역과 하단 배치를 확인하는 합성 화면이다.
+
 실제 DX11/FreeType/RmlUi를 연결한 `BmsRmlSongListTests`는 한글·일본어·영문·RML 특수 문자, 선택 변경, 동일 비트맵 캐시, 320/640/900픽셀 폭, 빈 목록과 반복 초기화/파기를 확인한다. `BmsSongSelectionTests`로 Rust 선택 모델의 기존 동작도 확인한다. 테스트가 생성하는 `Validation/RmlUi/song-list-rmlui.png`는 표시 결과를 눈으로 점검하는 자료다.
 
 `BmsRmlSongListHostTests`는 실제 `Main.cpp`의 창과 ListView를 생성하고 메모리상의 합성 차트를 연결해 키보드 이동, 마우스 행 선택, 정렬 후 선택 유지, 변형 변경, 스크롤, 창 크기 변경과 리절트 배경 캡처를 확인한다. 사용자 설정 파일·곡 폴더를 사용하거나 오디오 장치를 시작하지 않는다.

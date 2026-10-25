@@ -65,7 +65,7 @@ std::uint32_t printList() {
 }
 } // namespace
 
-int wmain() {
+int wmain(int argc, wchar_t** argv) {
     Gdiplus::GdiplusStartupInput input;
     if (Gdiplus::GdiplusStartup(&gGdiPlusToken, &input, nullptr) != Gdiplus::Ok) return 1;
     int result = 0;
@@ -91,6 +91,7 @@ int wmain() {
                     (std::to_wstring(variant) + L".bms");
                 chart.title = L"곡 제목 <&> " + std::to_wstring(song);
                 chart.artist = L"Test 작곡가"; chart.subtitle = variant ? L"ANOTHER" : L"NORMAL";
+                chart.genre = L"ARTCORE";
                 chart.playLevel = variant ? L"12" : L"5";
                 chart.playable = true; chart.mode = bms::ChartMode::SevenKey;
                 gCharts.push_back(std::move(chart));
@@ -135,6 +136,27 @@ int wmain() {
         captureBrowseBackdrop();
         std::cout << "Browse backdrop captured.\n" << std::flush;
         require(gResultBackdropPixels && gRmlSongList.enabled(), "browse/result capture failed with RmlUi list");
+        if (argc == 2) {
+            // Save a sharp UI preview; the result backdrop is deliberately blurred.
+            drawBrowseScreen(gResultBackdropDc);
+            POINT origin{}; MapWindowPoints(gList, window, &origin, 1);
+            RECT listBounds{}; GetClientRect(gList, &listBounds);
+            const int saved = SaveDC(gResultBackdropDc);
+            SetViewportOrgEx(gResultBackdropDc, origin.x, origin.y, nullptr);
+            IntersectClipRect(gResultBackdropDc, 0, 0, listBounds.right, listBounds.bottom);
+            SendMessageW(gList, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(gResultBackdropDc), PRF_CLIENT);
+            RestoreDC(gResultBackdropDc, saved); GdiFlush();
+            const std::filesystem::path output(argv[1]); std::filesystem::create_directories(output);
+            UINT count{}, bytes{}; Gdiplus::GetImageEncodersSize(&count, &bytes);
+            std::vector<unsigned char> codecs(bytes);
+            auto* encoders = reinterpret_cast<Gdiplus::ImageCodecInfo*>(codecs.data());
+            Gdiplus::GetImageEncoders(count, bytes, encoders);
+            for (UINT index = 0; index < count; ++index) if (std::wstring(encoders[index].MimeType) == L"image/png") {
+                Gdiplus::Bitmap capture(gResultBackdropBitmap, nullptr);
+                require(capture.Save((output / L"browse-layout.png").c_str(), &encoders[index].Clsid) == Gdiplus::Ok,
+                    "unable to save the browse layout capture");
+            }
+        }
         ListView_DeleteAllItems(gList);
         require(printList() == 0x404040u, "empty native list did not reveal the parent browse background");
         DestroyWindow(window); gWindow = nullptr;

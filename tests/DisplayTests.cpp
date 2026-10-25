@@ -704,9 +704,10 @@ int wmain(int argc, wchar_t** argv) {
         {
             for (int height : {680, 720, 1080}) {
                 const BrowsePanelLayout panel(960, height);
-                require(panel.practiceY >= panel.startY + panel.startHeight && panel.folderY >= panel.practiceY + panel.practiceHeight + 28 &&
-                    panel.utilityY + 38 < panel.slotTop - 20 && panel.slotTop + panel.slotSize < height - 40,
-                    "practice button overlaps browse controls at a supported window size");
+                require(panel.titleY + panel.titleHeight <= panel.composerY && panel.composerY + 48 <= panel.bpmY &&
+                    panel.bpmY + 48 <= panel.levelY && panel.startY + panel.startHeight <= panel.slotTop &&
+                    panel.slotTop + panel.slotSize < height - 40,
+                    "enlarged song details overlap the browse controls at a supported window size");
             }
             const int savedWidth = gWindowWidth, savedHeight = gWindowHeight;
             gWindowWidth = 640; gWindowHeight = 360; ensureBackBuffer(dc, 640, 360);

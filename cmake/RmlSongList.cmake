@@ -34,7 +34,7 @@ if(BMS_ENABLE_RMLUI_SONG_LIST)
     target_sources(bms_song_list_ui PRIVATE "${PROJECT_SOURCE_DIR}/third_party/RmlUi/Backends/RmlUi_Renderer_DX11.cpp")
     target_include_directories(bms_song_list_ui PRIVATE "${PROJECT_SOURCE_DIR}/third_party/RmlUi/Backends")
     target_compile_definitions(bms_song_list_ui PRIVATE BMS_ENABLE_RMLUI_SONG_LIST)
-    target_link_libraries(bms_song_list_ui PRIVATE RmlUi::Core d3d11 dxgi d3dcompiler msimg32)
+    target_link_libraries(bms_song_list_ui PRIVATE RmlUi::Core d3d11 dxgi d3dcompiler msimg32 gdiplus)
 endif()
 
 function(bms_attach_song_list_ui target)

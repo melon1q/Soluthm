@@ -12,7 +12,7 @@ namespace bms::ui {
 // hit testing continue to agree during scrolling and resolution changes.
 struct SongListVisualRow {
     int top{}, height{};
-    std::wstring title, artist, level, variant;
+    std::wstring title, artist, level, variant, banner;
     COLORREF difficultyColor{};
     int lamp{}; // 0: unplayed, 1: cleared, 2: played
     bool selected{}, blocked{}, alternate{};

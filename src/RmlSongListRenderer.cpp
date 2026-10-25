@@ -5,6 +5,10 @@
 #include "RmlUi_Renderer_DX11.h"
 #include <d3d11.h>
 #include <wrl/client.h>
+#include <objidl.h>
+#include <gdiplus.h>
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -12,6 +16,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <unordered_set>
 
 namespace bms::ui {
 namespace {
@@ -69,6 +74,52 @@ void requireHr(HRESULT result, const char* message) {
     if (FAILED(result)) throw std::runtime_error(message);
 }
 
+class SongListRenderInterface final : public RenderInterface_DX11 {
+public:
+    using RenderInterface_DX11::RenderInterface_DX11;
+    Rml::TextureHandle LoadTexture(Rml::Vector2i& dimensions, const Rml::String& source) override {
+        const auto empty = [&] {
+            const std::array<Rml::byte, 4> transparent{};
+            dimensions = {1, 1};
+            return GenerateTexture({transparent.data(), transparent.size()}, dimensions);
+        };
+        const auto path = std::filesystem::u8path(source);
+        Gdiplus::Bitmap original(path.c_str());
+        if (original.GetLastStatus() != Gdiplus::Ok) {
+            const auto texture = RenderInterface_DX11::LoadTexture(dimensions, source);
+            return texture ? texture : empty();
+        }
+        const UINT width = original.GetWidth(), height = original.GetHeight();
+        if (!width || !height || width > 8192 || height > 8192) return empty();
+        // Upload a small, aspect-preserving banner instead of the full image.
+        constexpr int thumbWidth = 128, thumbHeight = 40;
+        Gdiplus::Bitmap thumbnail(thumbWidth, thumbHeight, PixelFormat32bppPARGB);
+        {
+            Gdiplus::Graphics graphics(&thumbnail);
+            graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
+            graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+            const float scale = std::min(float(thumbWidth) / width, float(thumbHeight) / height);
+            const float w = width * scale, h = height * scale;
+            if (graphics.DrawImage(&original, Gdiplus::RectF((thumbWidth - w) / 2, (thumbHeight - h) / 2, w, h)) != Gdiplus::Ok) return empty();
+        }
+        Gdiplus::BitmapData data{};
+        Gdiplus::Rect bounds(0, 0, thumbWidth, thumbHeight);
+        if (thumbnail.LockBits(&bounds, Gdiplus::ImageLockModeRead, PixelFormat32bppPARGB, &data) != Gdiplus::Ok) return empty();
+        std::array<Rml::byte, thumbWidth * thumbHeight * 4> rgba{};
+        for (int y = 0; y < thumbHeight; ++y) {
+            const auto* bgra = static_cast<const unsigned char*>(data.Scan0) + static_cast<ptrdiff_t>(y) * data.Stride;
+            for (int x = 0; x < thumbWidth; ++x) {
+                const size_t offset = static_cast<size_t>(y * thumbWidth + x) * 4;
+                rgba[offset] = bgra[x * 4 + 2]; rgba[offset + 1] = bgra[x * 4 + 1];
+                rgba[offset + 2] = bgra[x * 4]; rgba[offset + 3] = bgra[x * 4 + 3];
+            }
+        }
+        thumbnail.UnlockBits(&data);
+        dimensions = {thumbWidth, thumbHeight};
+        return GenerateTexture({rgba.data(), rgba.size()}, dimensions);
+    }
+};
+
 } // namespace
 
 struct RmlSongListRenderer::Impl {
@@ -83,6 +134,8 @@ struct RmlSongListRenderer::Impl {
     Rml::Context* context{};
     Rml::Element* rowsElement{};
     bool initialized{};
+    ULONG_PTR imageToken{};
+    std::unordered_set<std::string> bannerSources;
     int width{}, height{};
     std::vector<SongListVisualRow> rows;
     HDC bitmapDc{};
@@ -102,16 +155,20 @@ struct RmlSongListRenderer::Impl {
         if (bitmapDc && originalBitmap) SelectObject(bitmapDc, originalBitmap);
         if (bitmap) DeleteObject(bitmap);
         if (bitmapDc) DeleteDC(bitmapDc);
+        if (imageToken) Gdiplus::GdiplusShutdown(imageToken);
     }
 
     void initialize() {
+        Gdiplus::GdiplusStartupInput imageInput;
+        if (Gdiplus::GdiplusStartup(&imageToken, &imageInput, nullptr) != Gdiplus::Ok)
+            throw std::runtime_error("Unable to initialize banner image decoding");
         constexpr D3D_FEATURE_LEVEL levels[]{D3D_FEATURE_LEVEL_11_0};
         HRESULT created = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             levels, 1, D3D11_SDK_VERSION, &device, nullptr, &deviceContext);
         if (FAILED(created)) created = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             levels, 1, D3D11_SDK_VERSION, &device, nullptr, &deviceContext);
         requireHr(created, "Unable to create song-list D3D11 device");
-        renderer = std::make_unique<RenderInterface_DX11>(device.Get());
+        renderer = std::make_unique<SongListRenderInterface>(device.Get());
         Rml::SetRenderInterface(renderer.get());
         Rml::SetSystemInterface(&system);
         Rml::SetFileInterface(&files);
@@ -171,6 +228,7 @@ struct RmlSongListRenderer::Impl {
 
     void render(const std::vector<SongListVisualRow>& newRows) {
         std::string markup;
+        std::unordered_set<std::string> nextBanners;
         for (const auto& row : newRows) {
             char color[8]{};
             std::snprintf(color, sizeof(color), "#%02x%02x%02x", GetRValue(row.difficultyColor), GetGValue(row.difficultyColor), GetBValue(row.difficultyColor));
@@ -182,10 +240,18 @@ struct RmlSongListRenderer::Impl {
             markup += "<div class=\"lamp" + std::string(row.lamp == 1 ? " clear" : row.lamp == 2 ? " played" : "") + "\"></div>";
             markup += "<div class=\"level\" style=\"color:" + std::string(color) + "\">" + escaped(row.level) + "</div>";
             markup += "<div class=\"labels\"><div class=\"title\">" + escaped(row.title) + "</div><div class=\"artist\">" + escaped(row.artist) + "</div></div>";
-            markup += "<div class=\"variant\">" + escaped(row.variant) + "</div></div>";
+            markup += "<div class=\"variant\">" + escaped(row.variant) + "</div>";
+            if (!row.banner.empty()) {
+                markup += "<img class=\"banner\" src=\"" + escaped(row.banner) + "\" />";
+                nextBanners.insert(utf8(row.banner));
+            }
+            markup += "</div>";
         }
         if (newRows.empty()) markup = "<div class=\"empty\">표시할 곡이 없습니다.</div>";
         rowsElement->SetInnerRML(markup);
+        for (const auto& source : bannerSources)
+            if (!nextBanners.contains(source)) Rml::ReleaseTexture(source, renderer.get());
+        bannerSources = std::move(nextBanners);
         if (!context->Update()) throw std::runtime_error("Unable to update RmlUi song-list layout");
         const float transparent[4]{};
         deviceContext->ClearRenderTargetView(targetView.Get(), transparent);

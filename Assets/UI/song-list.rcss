@@ -38,4 +38,11 @@ body {
 .selected .artist { color: #b6d9e9; }
 .blocked .title { color: #84909e; }
 .variant { font-size: 12px; color: #7f9db3; margin-left: 10px; flex-shrink: 0; }
+.banner { width: 128px; height: 40px; margin-left: 10px; flex-shrink: 0; }
+@media (max-width: 420px) {
+    .banner { width: 96px; height: 30px; margin-left: 6px; }
+    .level { width: 42px; }
+    .labels { margin-left: 6px; }
+    .variant { margin-left: 4px; font-size: 10px; }
+}
 .empty { margin: 24px 16px; font-size: 18px; color: #8fa8bd; }

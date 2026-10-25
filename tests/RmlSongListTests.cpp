@@ -31,14 +31,14 @@ struct Surface {
     std::vector<std::uint32_t> snapshot() const { GdiFlush(); return {pixels, pixels + static_cast<size_t>(width) * height}; }
 };
 
-void savePng(Surface& surface, const std::filesystem::path& output) {
+void saveImage(Surface& surface, const std::filesystem::path& output, const wchar_t* mime = L"image/png") {
     UINT count{}, size{};
     Gdiplus::GetImageEncodersSize(&count, &size);
     std::vector<unsigned char> storage(size);
     auto* encoders = reinterpret_cast<Gdiplus::ImageCodecInfo*>(storage.data());
     Gdiplus::GetImageEncoders(count, size, encoders);
     for (UINT index = 0; index < count; ++index) {
-        if (std::wstring(encoders[index].MimeType) == L"image/png") {
+        if (std::wstring(encoders[index].MimeType) == mime) {
             Gdiplus::Bitmap image(surface.bitmap, nullptr);
             require(image.Save(output.c_str(), &encoders[index].Clsid) == Gdiplus::Ok, "unable to save rendered fixture");
             return;
@@ -66,6 +66,16 @@ int wmain(int argc, wchar_t** argv) {
             row.difficultyColor = RGB(96 + index * 18, 190, 235 - index * 12);
             rows.push_back(std::move(row));
         }
+        if (argc == 2) {
+            const std::filesystem::path output(argv[1]);
+            std::filesystem::create_directories(output);
+            Surface banner(320, 100); banner.clear(0xffe04020);
+            saveImage(banner, output / L"배너 & PNG.png");
+            saveImage(banner, output / L"banner-jpeg.jpg", L"image/jpeg");
+            rows[2].banner = (output / L"배너 & PNG.png").generic_wstring();
+            rows[3].banner = (output / L"banner-jpeg.jpg").generic_wstring();
+            rows[4].banner = (output / L"missing-banner.png").generic_wstring();
+        }
         {
             bms::ui::RmlSongListRenderer renderer;
             Surface surface(640, 500);
@@ -74,11 +84,24 @@ int wmain(int argc, wchar_t** argv) {
             require(renderer.paint(surface.dc, surface.width, surface.height, rows), "RmlUi did not render the song list");
             const auto first = surface.snapshot();
             require(first.back() == background, "empty viewport area covered the underlying background");
+            if (argc == 2) {
+                for (int row : {2, 3}) {
+                    size_t redPixels = 0;
+                    for (int y = rows[row].top + 10; y < rows[row].top + 45; ++y)
+                        for (int x = 510; x < 620; ++x) {
+                            const auto pixel = first[static_cast<size_t>(y) * 640 + x];
+                            if (((pixel >> 16) & 255) > 180 && ((pixel >> 8) & 255) < 100 && (pixel & 255) < 80) ++redPixels;
+                        }
+                    require(redPixels > 1500, "PNG/JPEG banner was not rendered inside the right side of its row");
+                }
+                require((first[static_cast<size_t>(rows[4].top + 20) * 640 + 600] & 0xFFFFFFu) != 0xFFFFFFu,
+                    "a missing banner painted an opaque white placeholder");
+            }
             require(static_cast<size_t>(std::count_if(first.begin(), first.end(), [](auto pixel) { return (pixel & 0xFFFFFF) != 0; })) > first.size() / 2,
                 "rendered song list is blank");
             if (argc == 2) {
                 std::filesystem::create_directories(argv[1]);
-                savePng(surface, std::filesystem::path(argv[1]) / L"song-list-rmlui.png");
+                saveImage(surface, std::filesystem::path(argv[1]) / L"song-list-rmlui.png");
             }
             surface.clear(background);
             require(renderer.paint(surface.dc, 640, 500, rows) && surface.snapshot() == first, "cached bitmap changed or was not repainted");
@@ -91,6 +114,8 @@ int wmain(int argc, wchar_t** argv) {
             Surface narrow(320, 220), wide(900, 680);
             require(renderer.paint(narrow.dc, 320, 220, rows), "narrow viewport render failed");
             require(renderer.paint(wide.dc, 900, 680, rows), "wide viewport render failed");
+            wide.clear(background);
+            require(renderer.paint(wide.dc, 900, 680, {}), "removing visible banners failed");
         }
         {
             bms::ui::RmlSongListRenderer reopened;
