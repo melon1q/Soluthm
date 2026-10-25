@@ -7,7 +7,7 @@
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
 #include "SongLibrary.h"
-#include "SongGrouping.h"
+#include "SongSelection.h"
 #include "FramePacer.h"
 #include "ResultFade.h"
 #include "FrameStatistics.h"
@@ -23,7 +23,6 @@
 #include "BgaSwitchState.h"
 #include "BrowseBackdrop.h"
 #include "SongPreview.h"
-#include "PreviewTiming.h"
 #include "UserBackground.h"
 #include "PlayFeedback.h"
 #include "TextPopAnimation.h"
@@ -324,16 +323,7 @@ double gBgaVideoStartSeconds{};
 double gMissBgaUntil{};
 ULONG_PTR gGdiPlusToken{};
 std::vector<bms::Chart> gCharts;
-struct SongGroup {
-    std::wstring title;
-    std::wstring artist;
-    std::wstring directory;
-    bms::ChartMode mode{ bms::ChartMode::Unknown };
-    std::vector<size_t> chartIndices;
-    size_t selectedVariant{};
-    size_t previewChartIndex{};
-};
-std::vector<SongGroup> gSongGroups;
+bms::ui::SongSelectionModel gSongSelection;
 struct PlayRecord {
     bool played{};
     bool cleared{};
@@ -350,7 +340,6 @@ constexpr UINT_PTR ID_PAUSE_PRESENT_RETRY = 0xB502;
 constexpr auto songListScrollDuration = std::chrono::milliseconds(260);
 constexpr auto songListRepeatInterval = std::chrono::milliseconds(100);
 std::chrono::steady_clock::time_point gLastSongNavigation{};
-bool gSongSortDescending{};
 std::chrono::steady_clock::time_point gSongListScrollStarted{};
 int gSongListScrollTarget{};
 int gSongListScrollApplied{};
@@ -984,23 +973,19 @@ std::wstring recordAccuracyText(int score) {
 }
 
 int selectedGroupIndex() {
-    if (!gList) return -1;
-    const int row = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
-    if (row < 0) return -1;
+    return gSongSelection.selectedGroupIndex();
+}
+
+bool selectSongGroupFromListRow(int row) {
+    if (!gList || row < 0) return false;
     LVITEMW item{};
     item.mask = LVIF_PARAM;
     item.iItem = row;
-    if (!ListView_GetItem(gList, &item)) return -1;
-    return static_cast<int>(item.lParam);
+    return ListView_GetItem(gList, &item) && gSongSelection.selectGroup(static_cast<int>(item.lParam));
 }
 
 int selectedIndex() {
-    const int groupIndex = selectedGroupIndex();
-    if (groupIndex < 0 || groupIndex >= static_cast<int>(gSongGroups.size())) return -1;
-    const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
-    if (group.chartIndices.empty()) return -1;
-    const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
-    return static_cast<int>(group.chartIndices[variant]);
+    return gSongSelection.selectedChartIndex();
 }
 
 void insertSongRow(size_t index);
@@ -1018,8 +1003,9 @@ void stopBrowseMedia() {
 void updateBrowseMedia() {
     if (gPlaying || gShowingResult || gLoading || gPracticeWindow) { if (!gBrowseMediaKey.empty()) stopBrowseMedia(); return; }
     const int groupIndex = selectedGroupIndex();
-    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
-        static_cast<int>(gSongGroups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
+    const auto& groups = gSongSelection.groups();
+    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) ?
+        static_cast<int>(groups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
     gSongPreview.pauseWarmup(false);
     const auto* chart = index >= 0 && index < static_cast<int>(gCharts.size()) ? &gCharts[static_cast<size_t>(index)] : nullptr;
     const std::wstring key = (chart ? chart->path.wstring() : L"") + L"|" + std::to_wstring(gBrowseBackgroundMode) +
@@ -1036,8 +1022,9 @@ void tickBrowseMedia() {
     updateBrowseMedia();
     // Debounce rapid navigation; do not decode all the songs passed by the cursor.
     const int groupIndex = selectedGroupIndex();
-    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
-        static_cast<int>(gSongGroups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
+    const auto& groups = gSongSelection.groups();
+    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) ?
+        static_cast<int>(groups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
     if (gSongPreviewEnabled && gBrowseAudioKey.empty() && index >= 0 && index < static_cast<int>(gCharts.size()) &&
         std::chrono::steady_clock::now() - gBrowseSelectedAt >= std::chrono::milliseconds(500)) {
         gSongPreview.select(gCharts[static_cast<size_t>(index)]); gBrowseAudioKey = gBrowseMediaKey;
@@ -1112,7 +1099,9 @@ void showSelectedChartErrors() {
 }
 
 void setSongRowText(size_t index, int rowIndex) {
-    const auto& group = gSongGroups[index];
+    const auto& groups = gSongSelection.groups();
+    if (index >= groups.size()) return;
+    const auto& group = groups[index];
     if (group.chartIndices.empty()) return;
     const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
     const auto& chart = gCharts[group.chartIndices[variant]];
@@ -1136,7 +1125,7 @@ void insertSongRow(size_t index) {
 void refreshSongRow(size_t index) {
     LVFINDINFOW find{}; find.flags = LVFI_PARAM; find.lParam = static_cast<LPARAM>(index);
     const int row = ListView_FindItem(gList, -1, &find);
-    if (index < gSongGroups.size() && row >= 0) setSongRowText(index, row);
+    if (index < gSongSelection.groups().size() && row >= 0) setSongRowText(index, row);
 }
 
 void rebuildSongRows(int preferred = -1) {
@@ -1148,8 +1137,9 @@ void rebuildSongRows(int preferred = -1) {
     int selectedRow = -1;
     size_t hiddenCount = 0;
     for (const auto& chart : gCharts) if (!chart.playable) ++hiddenCount;
-    for (size_t i = 0; i < gSongGroups.size(); ++i) {
-        const auto& group = gSongGroups[i];
+    const auto& groups = gSongSelection.groups();
+    for (size_t i = 0; i < groups.size(); ++i) {
+        const auto& group = groups[i];
         if (group.chartIndices.empty() || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
         if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
         insertSongRow(i);
@@ -1158,6 +1148,9 @@ void rebuildSongRows(int preferred = -1) {
     if (selectedRow >= 0) {
         ListView_SetItemState(gList, selectedRow, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         ListView_EnsureVisible(gList, selectedRow, FALSE);
+        if (!selectSongGroupFromListRow(selectedRow)) gSongSelection.clearSelection();
+    } else {
+        gSongSelection.clearSelection();
     }
     SendMessageW(gList, WM_SETREDRAW, TRUE, 0);
     setText(gHiddenSongs, gShowHiddenCharts ? L"곡 목록으로 돌아가기" : L"숨겨진 파일 보기 (" + std::to_wstring(hiddenCount) + L")");
@@ -1201,12 +1194,7 @@ void tickSongListAnimations() {
 
 bool cycleSelectedVariant(int delta) {
     const int groupIndex = selectedGroupIndex();
-    if (groupIndex < 0 || groupIndex >= static_cast<int>(gSongGroups.size())) return false;
-    auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
-    if (group.chartIndices.size() < 2) return false;
-    const auto count = static_cast<long long>(group.chartIndices.size());
-    const auto current = static_cast<long long>(group.selectedVariant);
-    group.selectedVariant = static_cast<size_t>((current + delta + count) % count);
+    if (!gSongSelection.cycleSelectedVariant(delta)) return false;
     gAudio.triggerEffect(L"levelchange");
     refreshSongRow(static_cast<size_t>(groupIndex));
     updateSelection();
@@ -1223,97 +1211,17 @@ void insertLoadingRow() {
     ListView_InsertItem(gList, &row);
 }
 
-int songNameGroup(const std::wstring& value) {
-    for (wchar_t c : value) {
-        if (c >= L'A' && c <= L'Z' || c >= L'a' && c <= L'z') return 0;
-        if ((c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x1100 && c <= 0x11FF) ||
-            (c >= 0x3130 && c <= 0x318F) || (c >= 0xA960 && c <= 0xA97F) || (c >= 0xD7B0 && c <= 0xD7FF)) return 1;
-        if (!std::iswspace(c) && !std::iswpunct(c) && !(c >= L'0' && c <= L'9')) return 2;
-    }
-    return 2;
-}
-
-int compareTitleText(const std::wstring& left, const std::wstring& right, int group) {
-    if (group == 0) {
-        const int result = CompareStringOrdinal(left.c_str(), static_cast<int>(left.size()), right.c_str(), static_cast<int>(right.size()), TRUE);
-        if (result != 0) return result - CSTR_EQUAL;
-    } else {
-        const wchar_t* locale = group == 1 ? L"ko-KR" : L"ja-JP";
-        const int result = CompareStringEx(locale, NORM_IGNORECASE, left.c_str(), static_cast<int>(left.size()),
-            right.c_str(), static_cast<int>(right.size()), nullptr, nullptr, 0);
-        if (result != 0) return result - CSTR_EQUAL;
-    }
-    const auto a = bms::toLower(left), b = bms::toLower(right);
-    return a < b ? -1 : a > b ? 1 : 0;
-}
-
-void sortSongGroups() {
-    std::stable_sort(gSongGroups.begin(), gSongGroups.end(), [](const SongGroup& left, const SongGroup& right) {
-        const int leftGroup = songNameGroup(left.title), rightGroup = songNameGroup(right.title);
-        int order = leftGroup - rightGroup;
-        if (order == 0) order = compareTitleText(left.title, right.title, leftGroup);
-        if (order == 0) order = compareTitleText(left.artist, right.artist, 2);
-        if (order == 0) order = static_cast<int>(left.mode) - static_cast<int>(right.mode);
-        if (order == 0) order = compareTitleText(left.directory, right.directory, 2);
-        return gSongSortDescending ? order > 0 : order < 0;
-    });
-}
-
 void toggleSongSort() {
-    std::filesystem::path selectedPath;
-    const int selected = selectedIndex();
-    if (selected >= 0 && selected < static_cast<int>(gCharts.size()))
-        selectedPath = gCharts[static_cast<size_t>(selected)].path;
-    gSongSortDescending = !gSongSortDescending;
-    sortSongGroups();
-    int preferred = -1;
-    if (!selectedPath.empty()) {
-        for (size_t i = 0; i < gSongGroups.size() && preferred < 0; ++i)
-            for (const size_t chartIndex : gSongGroups[i].chartIndices)
-                if (gCharts[chartIndex].path == selectedPath) { preferred = static_cast<int>(i); break; }
-    }
+    gSongSelection.toggleSort();
+    const int preferred = gSongSelection.selectedGroupIndex();
     gBrowseSelections.fill(-1);
     gBrowseSelections[gShowHiddenCharts ? 1 : 0] = preferred;
     rebuildSongRows(preferred);
-    setStatus(gSongSortDescending ? L"곡 정렬: Z-A" : L"곡 정렬: A-Z");
+    setStatus(gSongSelection.sortDescending() ? L"곡 정렬: Z-A" : L"곡 정렬: A-Z");
 }
 
 void buildSongGroups() {
-    gSongGroups.clear();
-    const auto baseTitles = bms::canonicalSongTitles(gCharts);
-    std::unordered_map<std::wstring, size_t> byIdentity;
-    byIdentity.reserve(gCharts.size());
-    for (size_t chartIndex = 0; chartIndex < gCharts.size(); ++chartIndex) {
-        const auto& chart = gCharts[chartIndex];
-        auto identity = bms::songGroupIdentity(chart, baseTitles[chartIndex]);
-        auto [entry, inserted] = byIdentity.try_emplace(std::move(identity), gSongGroups.size());
-        if (inserted) {
-            SongGroup group;
-            group.title = baseTitles[chartIndex];
-            group.artist = chart.artist;
-            group.directory = bms::songDirectoryIdentity(chart);
-            group.mode = chart.mode;
-            gSongGroups.push_back(std::move(group));
-        }
-        gSongGroups[entry->second].chartIndices.push_back(chartIndex);
-    }
-
-    for (auto& group : gSongGroups) {
-        std::stable_sort(group.chartIndices.begin(), group.chartIndices.end(), [&](size_t leftIndex, size_t rightIndex) {
-            const auto& left = gCharts[leftIndex];
-            const auto& right = gCharts[rightIndex];
-            if (left.playable != right.playable) return left.playable;
-            const int levelOrder = bms::comparePlayLevelAscending(left, right);
-            if (levelOrder != 0) return levelOrder < 0;
-            const int subtitleGroup = songNameGroup(left.subtitle);
-            const int subtitleOrder = compareTitleText(left.subtitle, right.subtitle, subtitleGroup);
-            if (subtitleOrder != 0) return subtitleOrder < 0;
-            return compareTitleText(left.path.wstring(), right.path.wstring(), 2) < 0;
-        });
-        group.previewChartIndex = bms::sharePreviewTiming(gCharts, group.chartIndices);
-    }
-
-    sortSongGroups();
+    gSongSelection.rebuild(gCharts);
 }
 
 void scanFolder(const std::filesystem::path& folder) {
@@ -1335,10 +1243,10 @@ void scanFolder(const std::filesystem::path& folder) {
     gPartialLoadSummary.clear();
     setText(gFolder, L"곡 폴더: " + libraryRoot.wstring());
     if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", libraryRoot.c_str(), gSettingsFile.c_str());
+    gSongSelection.clear();
     ListView_DeleteAllItems(gList);
     gCharts.clear();
     gChartRecordKeys.clear();
-    gSongGroups.clear();
     gShowHiddenCharts = false;
     gBrowseSelections.fill(-1);
     EnableWindow(gHiddenSongs, FALSE);
@@ -1392,11 +1300,11 @@ void scanFolder(const std::filesystem::path& folder) {
         if (levelOrder != 0) return levelOrder < 0;
 
         // Keep equal-level and unranked charts deterministic without inventing levels.
-        const int groupA = songNameGroup(a.title), groupB = songNameGroup(b.title);
+        const int groupA = bms::ui::songNameGroup(a.title), groupB = bms::ui::songNameGroup(b.title);
         if (groupA != groupB) return groupA < groupB;
-        const int titleOrder = compareTitleText(a.title, b.title, groupA);
+        const int titleOrder = bms::ui::compareTitleText(a.title, b.title, groupA);
         if (titleOrder != 0) return titleOrder < 0;
-        return compareTitleText(a.path.wstring(), b.path.wstring(), 2) < 0;
+        return bms::ui::compareTitleText(a.path.wstring(), b.path.wstring(), 2) < 0;
     });
     gLoadResult.scanSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     } catch (const bms::LibraryError& error) { gLoadResult.error = error.message; }
@@ -2653,7 +2561,7 @@ void drawBrowseScreen(HDC dc) {
     }
     drawText(dc, L"MUSIC SELECT", 26, 18, RGB(125, 211, 252), gFont);
     drawText(dc, std::wstring(L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   S 정렬: ") +
-        (gSongSortDescending ? L"Z-A" : L"A-Z") + L"", 26, 46, RGB(126, 145, 169), gSmallFont);
+        (gSongSelection.sortDescending() ? L"Z-A" : L"A-Z") + L"", 26, 46, RGB(126, 145, 169), gSmallFont);
     drawText(dc, L"[Enter] 곡 플레이   [Shift + Enter] 연습모드 플레이", 24, gWindowHeight - 22, RGB(226, 232, 240), gSmallFont);
     const int rightPanel = gWindowWidth - gWindowWidth / 3;
     drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
@@ -2664,8 +2572,9 @@ void drawBrowseScreen(HDC dc) {
     if (index >= 0 && index < static_cast<int>(gCharts.size())) {
         const auto& chart = gCharts[static_cast<size_t>(index)];
         const int groupIndex = selectedGroupIndex();
-        const auto& title = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
-            gSongGroups[static_cast<size_t>(groupIndex)].title : chart.title;
+        const auto& groups = gSongSelection.groups();
+        const auto& title = groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) ?
+            groups[static_cast<size_t>(groupIndex)].title : chart.title;
         if(!chart.banner.empty() && gGdiPlusToken) {
             Gdiplus::Bitmap banner(chart.banner.c_str());if(banner.GetLastStatus()==Gdiplus::Ok){Gdiplus::Graphics graphics(dc);graphics.DrawImage(&banner,24+panel.width-220,104,200,50);}
         }
@@ -4519,13 +4428,14 @@ LRESULT handleCustomDraw(LPARAM lParam) {
         } else {
             fillRect(dc, {bounds.left, bounds.bottom - 1, bounds.right, bounds.bottom}, RGB(50, 56, 64));
         }
-        if (groupIndex < 0 || groupIndex >= static_cast<int>(gSongGroups.size())) {
+        const auto& groups = gSongSelection.groups();
+        if (groupIndex < 0 || groupIndex >= static_cast<int>(groups.size())) {
             RECT loading = bounds;
             loading.left += 10;
             SelectObject(dc, gListFont); SetTextColor(dc, RGB(173, 215, 238));
             DrawTextW(dc, L"Loading...", -1, &loading, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         } else {
-            const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
+            const auto& group = groups[static_cast<size_t>(groupIndex)];
             const size_t chartIndex = group.chartIndices[std::min(group.selectedVariant, group.chartIndices.size() - 1)];
             const auto& chart = gCharts[chartIndex];
             if (const auto* record = playRecordForChart(chartIndex)) {
@@ -4700,7 +4610,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildChartRecordKeys();
             buildSongGroups();
             std::vector<bms::Chart> previews;
-            for (const auto& group : gSongGroups) {
+            for (const auto& group : gSongSelection.groups()) {
                 const auto& chart = gCharts[group.previewChartIndex];
                 if (!chart.playable && chart.previewAudio.empty()) continue;
                 previews.push_back(chart);
@@ -4766,6 +4676,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_NOTIFY: {
         auto* header = reinterpret_cast<NMHDR*>(lParam);
         if (header->hwndFrom == gList && header->code == LVN_ITEMCHANGED) {
+            const auto* change = reinterpret_cast<const NMLISTVIEW*>(lParam);
+            if (change->iItem >= 0 && (change->uNewState & LVIS_SELECTED))
+                selectSongGroupFromListRow(change->iItem);
             updateSelection();
             InvalidateRect(gList, nullptr, FALSE);
             return 0;

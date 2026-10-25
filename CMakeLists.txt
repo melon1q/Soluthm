@@ -34,19 +34,23 @@ add_test(NAME BmsPitchStretchTests COMMAND BmsPitchStretchTests)
 add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp)
 target_include_directories(bms_core PUBLIC src)
 
+add_library(bms_song_selection STATIC src/SongSelection.cpp)
+target_include_directories(bms_song_selection PUBLIC src)
+target_link_libraries(bms_song_selection PUBLIC bms_core)
+
 add_executable(BmsPlayer WIN32
     src/Main.cpp
     src/AudioEngine.cpp
     src/SystemResources.cpp
     src/app.rc
 )
-target_link_libraries(BmsPlayer PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_link_libraries(BmsPlayer PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 
 # Explicitly opt in: a different executable and settings file for the test branch.
 add_executable(BmsPlayerTest EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
 set_target_properties(BmsPlayerTest PROPERTIES OUTPUT_NAME "BmsPlayer-Test")
 target_compile_definitions(BmsPlayerTest PRIVATE BMS_FRAME_DIAGNOSTICS)
-target_link_libraries(BmsPlayerTest PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_link_libraries(BmsPlayerTest PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 add_executable(BmsFrameStatisticsTests tests/FrameStatisticsTests.cpp)
 target_include_directories(BmsFrameStatisticsTests PRIVATE src)
 add_test(NAME BmsFrameStatisticsTests COMMAND BmsFrameStatisticsTests)
@@ -58,23 +62,23 @@ foreach(test_asset turntable.png blackbutton.png whitebutton.png hud-icon-slot.p
 endforeach()
 add_executable(BmsDiagnosticsTests tests/DiagnosticsTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
 target_compile_definitions(BmsDiagnosticsTests PRIVATE BMS_FRAME_DIAGNOSTICS)
-target_link_libraries(BmsDiagnosticsTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_link_libraries(BmsDiagnosticsTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 add_test(NAME BmsDiagnosticsTests COMMAND BmsDiagnosticsTests ${CMAKE_CURRENT_BINARY_DIR}/Validation/Diagnostics)
 
 add_executable(BmsPlayerProfile EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp src/SystemResources.cpp)
 target_compile_definitions(BmsPlayerProfile PRIVATE BMS_PERF_DIAGNOSTICS)
-target_link_libraries(BmsPlayerProfile PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_link_libraries(BmsPlayerProfile PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 
 add_executable(BmsRenderTests EXCLUDE_FROM_ALL tests/RenderTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
 target_compile_definitions(BmsRenderTests PRIVATE BMS_PERF_DIAGNOSTICS)
-target_link_libraries(BmsRenderTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_link_libraries(BmsRenderTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 
 add_executable(BmsCompatibilityTests tests/CompatibilityTests.cpp)
 target_link_libraries(BmsCompatibilityTests PRIVATE bms_core gdiplus ole32 vfw32)
 add_test(NAME BmsCompatibilityTests COMMAND BmsCompatibilityTests ${CMAKE_CURRENT_BINARY_DIR}/CompatibilitySamples)
 
 add_executable(BmsCompatibilityPlaybackTests tests/CompatibilityPlaybackTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
-target_link_libraries(BmsCompatibilityPlaybackTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh vfw32)
+target_link_libraries(BmsCompatibilityPlaybackTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh vfw32)
 add_test(NAME BmsCompatibilityPlaybackTests COMMAND BmsCompatibilityPlaybackTests ${CMAKE_CURRENT_BINARY_DIR}/CompatibilitySamples)
 set_tests_properties(BmsCompatibilityPlaybackTests PROPERTIES DEPENDS BmsCompatibilityTests RUN_SERIAL TRUE)
 
@@ -135,7 +139,7 @@ target_include_directories(BmsKeyBeamTests PRIVATE src)
 add_test(NAME BmsKeyBeamTests COMMAND BmsKeyBeamTests ${CMAKE_SOURCE_DIR}/Validation/key-beam-preview.bmp)
 
 add_executable(BmsDisplayTests tests/DisplayTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
-target_link_libraries(BmsDisplayTests PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_link_libraries(BmsDisplayTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 add_test(NAME BmsDisplayTests COMMAND BmsDisplayTests ${CMAKE_SOURCE_DIR}/Validation ${CMAKE_SOURCE_DIR}/Assets/turntable.png ${CMAKE_SOURCE_DIR}/Assets/hud-icon-slot.png ${CMAKE_SOURCE_DIR}/Assets/hit-splash.png)
 
 add_executable(BmsBgaTests tests/BgaTests.cpp)
@@ -179,7 +183,7 @@ add_executable(BmsPerformanceExperiment EXCLUDE_FROM_ALL tests/PerformanceExperi
 target_link_libraries(BmsPerformanceExperiment PRIVATE bms_core)
 add_executable(BmsGameplayProfile EXCLUDE_FROM_ALL tests/GameplayProfile.cpp src/AudioEngine.cpp src/SystemResources.cpp)
 target_compile_definitions(BmsGameplayProfile PRIVATE BMS_PERF_DIAGNOSTICS BMS_FRAME_DIAGNOSTICS)
-target_link_libraries(BmsGameplayProfile PRIVATE bms_core comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_link_libraries(BmsGameplayProfile PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 add_dependencies(BmsGameplayProfile BmsPlayer)
 add_executable(BmsOutputCadenceProfile EXCLUDE_FROM_ALL tests/OutputCadenceProfile.cpp)
 target_include_directories(BmsOutputCadenceProfile PRIVATE src)
