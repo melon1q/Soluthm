@@ -28,6 +28,7 @@ if(BMS_ENABLE_RUST_SONG_SELECTION)
         WORKING_DIRECTORY "${rust_song_selection_crate}"
         DEPENDS "${rust_song_selection_crate}/src/lib.rs" "${rust_song_selection_crate}/Cargo.toml"
             "${rust_song_selection_crate}/Cargo.lock" "${rust_song_selection_crate}/.cargo/config.toml"
+            "${rust_song_selection_crate}/include/BmsSongSelectionAbi.h"
             "${PROJECT_SOURCE_DIR}/rust-toolchain.toml"
         VERBATIM)
     add_custom_target(bms_rust_song_selection_build DEPENDS "${rust_song_selection_lib}")
@@ -44,4 +45,15 @@ if(BMS_ENABLE_RUST_SONG_SELECTION)
         "$<$<NOT:$<CONFIG:Debug>>:ws2_32;userenv;ntdll;dbghelp>")
     add_test(NAME BmsRustSongSelectionBuildTest COMMAND BmsRustSongSelectionBuildTest)
     set_tests_properties(BmsRustSongSelectionBuildTest PROPERTIES CONFIGURATIONS Release)
+
+    add_executable(BmsRustSongSelectionAbiTests tests/RustSongSelectionAbiTests.cpp)
+    target_include_directories(BmsRustSongSelectionAbiTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/rust/song_selection/include")
+    target_compile_definitions(BmsRustSongSelectionAbiTests PRIVATE
+        "$<$<NOT:$<CONFIG:Debug>>:BMS_RUST_SONG_SELECTION_BUILD_CHECK>")
+    target_link_libraries(BmsRustSongSelectionAbiTests PRIVATE
+        "$<$<NOT:$<CONFIG:Debug>>:bms_rust_song_selection_native>"
+        "$<$<NOT:$<CONFIG:Debug>>:ws2_32;userenv;ntdll;dbghelp>")
+    add_test(NAME BmsRustSongSelectionAbiTests COMMAND BmsRustSongSelectionAbiTests)
+    set_tests_properties(BmsRustSongSelectionAbiTests PROPERTIES CONFIGURATIONS Release)
 endif()

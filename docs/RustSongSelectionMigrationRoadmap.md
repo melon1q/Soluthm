@@ -14,7 +14,7 @@ Rust는 가비지 컬렉터 없이 소유권과 수명 규칙을 컴파일 시�
 - `src/Main.cpp`는 전역 `gSongSelection`을 참조한다. Win32 ListView의 입력, GDI로 그리는 `drawBrowseScreen`, 미리 듣기와 플레이 시작 연결도 이 파일에 남아 있다.
 - 곡 선택 모델과 별개로, `rust/bms_backend`에 opt-in Rust 보조 backend가 있다. `BMS_USE_RUST_BACKEND`는 기본값이 `OFF`이고, Windows x64 MSVC의 Release 구성에서만 활성화된다. 기본 빌드에는 Cargo가 필요하지 않으며, 활성화된 경로에서 Rust 호출이나 출력 검증이 실패하면 C++ 구현으로 되돌아간다.
 - Rust 보조 backend가 담당하는 일은 줄 분리, JSON 값 읽기, 차트 경로 검색, 곡 제목 정규화뿐이다. `BmsParser.cpp`의 BMS 헤더·채널·이벤트를 `Chart`로 조립하는 의미 분석, `SongSelectionModel`, Win32 입력과 렌더링은 계속 C++에 남아 있다. 이 parser helper 통합은 곡 선택 모델의 Rust 이전 단계와 별개다.
-- `rust/song_selection`에는 1단계 ABI 연동 확인용 독립 라이브러리가 있다. 아직 곡 선택 모델이나 플레이어 동작을 담당하지 않으며, 기존 parser helper crate와도 연결되지 않는다.
+- `rust/song_selection`에는 1단계 ABI probe와 2단계 immutable snapshot API가 있다. 아직 곡 그룹화·선택 모델이나 플레이어 동작을 담당하지 않으며, 기존 parser helper crate와도 연결되지 않는다.
 
 ## 이전 원칙
 
@@ -78,6 +78,8 @@ Rust 곡 선택 모델은 차트 파일을 다시 해석하거나 미리 듣기 
 
 ### 2단계 — FFI 계약과 데이터 스냅샷
 
+**상태: 완료 (2026-10-25).**
+
 **목표:** 언어 사이 경계를 제한하고 소유권을 문서화한다.
 
 - Rust 모델은 불투명 핸들로 생성·사용·파기한다. C++에서 Rust 내부 포인터를 보관하거나 해제하지 않는다.
@@ -89,6 +91,10 @@ Rust 곡 선택 모델은 차트 파일을 다시 해석하거나 미리 듣기 
 - 초기 ABI에는 콜백, 비동기 작업, 스레드 간 참조 공유를 넣지 않는다.
 
 **완료 조건:** 정상·빈 데이터·잘못된 인덱스·짧은 출력 버퍼·잘못된 UTF-8 입력에서 경계 계약이 정의되고 테스트된다.
+
+**구현 결과:** [FFI 계약 문서](RustSongSelectionFfiContract.md)와 C 호환 헤더를 추가했다. UTF-8 포인터/바이트 길이 입력, 고정 폭 ID·인덱스·generation, Rust가 소유하는 불변 스냅샷 핸들, caller-owned 출력 버퍼 API와 상태 코드를 정의했다. Rust는 입력 문자열을 검증한 뒤 복사하고, 출력은 필요한 바이트 길이를 보고한 후 충분한 용량에서만 기록한다. 생성·조회·파기 진입점은 계약된 포인터 조건을 확인하고, Rust panic은 unwind 가능한 경우 상태 코드로 바꾼다. 이 API는 아직 기존 `SongSelectionModel` 또는 `Main.cpp`에서 사용하지 않는다.
+
+**검증:** 실제 MSVC C++/Rust Release 링크 테스트에서 정상·빈 목록, generation/count, UTF-8 왕복과 입력 버퍼 재사용, 잘못된 UTF-8·중복 ID·잘못된 mode/playable·인덱스·null 포인터, 짧은 출력 버퍼의 무부분쓰기를 확인했다. x64 구조체 크기와 정렬을 Rust와 C++ 양쪽에서 검사했다. Rust 단위 테스트/format, opt-in ON Release 빌드와 기본 OFF 빌드의 기존 곡 선택 테스트도 통과했다.
 
 ### 3단계 — Rust shadow 모델과 동작 동등성
 
@@ -141,4 +147,4 @@ Rust 곡 선택 모델은 차트 파일을 다시 해석하거나 미리 듣기 
 
 ## 다음 구현 작업의 권장 범위
 
-parser helper backend가 추가되어 있어도 곡 선택 모델 이전 단계는 그대로 별도 진행한다. 1단계가 끝났으므로 다음은 **2단계의 FFI 계약과 C++ 데이터 스냅샷 설계**다. 우선 문자열·배열·식별자·generation의 ABI와 소유권, 오류 반환 규칙을 문서화하고 경계 테스트를 추가한다. 그 단계가 검토되기 전까지 Rust `SongSelectionModel` 포팅이나 `Main.cpp` 연결은 시작하지 않는다.
+parser helper backend가 추가되어 있어도 곡 선택 모델 이전 단계는 그대로 별도 진행한다. 2단계 구현 중이며, 완료 후 다음은 **3단계의 Rust shadow 모델과 기존 C++ 동작 동등성 검증**이다. 이 단계가 끝날 때까지 Rust 모델을 `Main.cpp`에 연결하지 않는다.
