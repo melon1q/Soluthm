@@ -31,7 +31,7 @@ add_executable(BmsPitchStretchTests tests/PitchStretchTests.cpp)
 target_include_directories(BmsPitchStretchTests PRIVATE src)
 add_test(NAME BmsPitchStretchTests COMMAND BmsPitchStretchTests)
 
-add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp)
+add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp src/SongCatalog.cpp)
 target_include_directories(bms_core PUBLIC src)
 
 add_library(bms_song_selection STATIC src/SongSelection.cpp)
