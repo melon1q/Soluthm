@@ -42,7 +42,7 @@ void verifyBrowseShortcuts(HWND window) {
     RemoveWindowSubclass(window, shortcutProbe, 42);
 }
 
-std::uint32_t printList() {
+std::uint32_t printList(std::uint64_t* frameHash = nullptr) {
     RECT bounds{}; GetClientRect(gList, &bounds);
     HDC dc = CreateCompatibleDC(nullptr);
     BITMAPINFO info{};
@@ -56,6 +56,11 @@ std::uint32_t printList() {
     SendMessageW(gList, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
     GdiFlush();
     const auto* first = static_cast<const std::uint32_t*>(pixels);
+    if (frameHash) {
+        *frameHash = 14695981039346656037ull;
+        for (size_t i = 0; i < static_cast<size_t>(bounds.right) * bounds.bottom; ++i)
+            *frameHash = (*frameHash ^ (first[i] & 0xFFFFFFu)) * 1099511628211ull;
+    }
     const bool rendered = std::any_of(first, first + static_cast<size_t>(bounds.right) * bounds.bottom,
         [](auto pixel) { return (pixel & 0xFFFFFFu) != 0; });
     const auto bottomPixel = first[static_cast<size_t>(bounds.right) * bounds.bottom - 1] & 0xFFFFFFu;
@@ -103,6 +108,18 @@ int wmain(int argc, wchar_t** argv) {
         require(ListView_GetItemCount(gList) == 60 && selectedGroupIndex() == 0, "fixture grouping/initial selection failed");
         printList();
         std::cout << "Native list painted.\n" << std::flush;
+        std::array<std::uint64_t, 2> selectionFrames{};
+        printList(&selectionFrames[0]);
+        for (int step = 0; step < 12; ++step) {
+            SendMessageW(gList, WM_KEYDOWN, step % 2 ? VK_UP : VK_DOWN, 0);
+            const size_t selected = step % 2 ? 0 : 1;
+            std::uint64_t frame{}, repeatedFrame{};
+            printList(&frame); printList(&repeatedFrame);
+            require(frame == repeatedFrame, "cached list repaint changed pixels without a selection change");
+            if (step == 0) selectionFrames[1] = frame;
+            require(selectionFrames[0] != selectionFrames[1] && frame == selectionFrames[selected],
+                "buffered selection repaint left stale, blank or inconsistent rows");
+        }
         SendMessageW(gList, WM_KEYDOWN, VK_DOWN, 0);
         require(selectedGroupIndex() == 1, "native keyboard navigation lost Rust selection");
         const int beforeVariant = selectedIndex();

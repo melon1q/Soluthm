@@ -49,6 +49,8 @@
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <windows.h>
+#include <uxtheme.h>
+#pragma comment(lib, "uxtheme.lib")
 #include <gdiplus.h>
 #include <mmsystem.h>
 #include <algorithm>
@@ -4423,12 +4425,20 @@ bool paintRmlSongList(HWND window, HDC dc) {
         }
         rows.push_back(std::move(row));
     }
-    // Paint the corresponding parent backdrop, then alpha-composite the rows.
-    // The cached RmlUi surface contains no opaque viewport background.
+    // Compose off-screen: clearing the visible list before rebuilding RmlUi
+    // exposed a background-only frame on every selection change.
+    HDC composedDc{};
+    HPAINTBUFFER buffer = BeginBufferedPaint(dc, &client, BPBF_TOPDOWNDIB, nullptr, &composedDc);
+    if (!buffer || !composedDc) {
+        if (buffer) EndBufferedPaint(buffer, FALSE);
+        return false;
+    }
     POINT origin{}; MapWindowPoints(window, gWindow, &origin, 1);
     const RECT source{origin.x, origin.y, origin.x + client.right, origin.y + client.bottom};
-    drawBrowseBackground(dc, &source);
-    return gRmlSongList.paint(dc, client.right, client.bottom, rows);
+    drawBrowseBackground(composedDc, &source);
+    const bool painted = gRmlSongList.paint(composedDc, client.right, client.bottom, rows);
+    const HRESULT presented = EndBufferedPaint(buffer, painted ? TRUE : FALSE);
+    return painted && SUCCEEDED(presented);
 }
 
 LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR) {
@@ -4544,6 +4554,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_CREATE: {
         gWindow = window;
+        BufferedPaintInit();
         const int currentThreadPriority = GetThreadPriority(GetCurrentThread());
         if (currentThreadPriority != THREAD_PRIORITY_ERROR_RETURN)
             gDefaultThreadPriority = currentThreadPriority;
@@ -4965,6 +4976,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_DESTROY:
         gRmlSongList.reset();
+        BufferedPaintUnInit();
         resetResultFade();
         gLoadCancelled = true;
         gPauseButtons.fill(nullptr);
