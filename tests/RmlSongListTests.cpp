@@ -27,7 +27,8 @@ struct Surface {
         previous = SelectObject(dc, bitmap);
     }
     ~Surface() { SelectObject(dc, previous); DeleteObject(bitmap); DeleteDC(dc); }
-    std::vector<std::uint32_t> snapshot() const { return {pixels, pixels + static_cast<size_t>(width) * height}; }
+    void clear(std::uint32_t background) { GdiFlush(); std::fill_n(pixels, static_cast<size_t>(width) * height, background); }
+    std::vector<std::uint32_t> snapshot() const { GdiFlush(); return {pixels, pixels + static_cast<size_t>(width) * height}; }
 };
 
 void savePng(Surface& surface, const std::filesystem::path& output) {
@@ -68,17 +69,24 @@ int wmain(int argc, wchar_t** argv) {
         {
             bms::ui::RmlSongListRenderer renderer;
             Surface surface(640, 500);
+            constexpr std::uint32_t background = 0xff305020;
+            surface.clear(background);
             require(renderer.paint(surface.dc, surface.width, surface.height, rows), "RmlUi did not render the song list");
             const auto first = surface.snapshot();
+            require(first.back() == background, "empty viewport area covered the underlying background");
             require(static_cast<size_t>(std::count_if(first.begin(), first.end(), [](auto pixel) { return (pixel & 0xFFFFFF) != 0; })) > first.size() / 2,
                 "rendered song list is blank");
             if (argc == 2) {
                 std::filesystem::create_directories(argv[1]);
                 savePng(surface, std::filesystem::path(argv[1]) / L"song-list-rmlui.png");
             }
-            std::fill_n(surface.pixels, first.size(), 0u);
+            surface.clear(background);
             require(renderer.paint(surface.dc, 640, 500, rows) && surface.snapshot() == first, "cached bitmap changed or was not repainted");
+            surface.clear(0xff203060);
+            require(renderer.paint(surface.dc, 640, 500, rows) && surface.snapshot().back() == 0xff203060,
+                "cached overlay did not preserve a changed background");
             rows[2].selected = false; rows[3].selected = true;
+            surface.clear(background);
             require(renderer.paint(surface.dc, 640, 500, rows) && surface.snapshot() != first, "selection change did not invalidate the bitmap");
             Surface narrow(320, 220), wide(900, 680);
             require(renderer.paint(narrow.dc, 320, 220, rows), "narrow viewport render failed");
@@ -87,7 +95,9 @@ int wmain(int argc, wchar_t** argv) {
         {
             bms::ui::RmlSongListRenderer reopened;
             Surface empty(480, 240);
+            empty.clear(0xff503020);
             require(reopened.paint(empty.dc, 480, 240, {}), "empty list or repeated RmlUi lifecycle failed");
+            require(empty.snapshot().back() == 0xff503020, "empty list painted an opaque viewport");
         }
         std::cout << "RmlUi song-list rendering, caching, selection, resizing and lifetime checks passed.\n";
     } catch (const std::exception& error) {

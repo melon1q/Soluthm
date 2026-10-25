@@ -2544,9 +2544,11 @@ void drawBrowsePlayRecord(HDC dc, const PlayRecord* record, const BrowsePanelLay
         RGB(255, 214, 20));
 }
 
-void drawBrowseScreen(HDC dc) {
+void drawBrowseBackground(HDC dc, const RECT* sourceRegion = nullptr) {
     RECT client{}; GetClientRect(gWindow, &client);
-    fillRect(dc, client, RGB(64, 64, 64));
+    const RECT source = sourceRegion ? *sourceRegion : client;
+    const RECT destination{0, 0, source.right - source.left, source.bottom - source.top};
+    fillRect(dc, destination, RGB(64, 64, 64));
     const int selected = selectedIndex();
     const auto* selectedChart = selected >= 0 && selected < static_cast<int>(gCharts.size()) ? &gCharts[static_cast<size_t>(selected)] : nullptr;
     double backgroundTime = std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseSelectedAt).count();
@@ -2560,14 +2562,20 @@ void drawBrowseScreen(HDC dc) {
         gCustomBackgroundName.empty() ? std::filesystem::path{} : executableFolder() / L"Assets" / gCustomBackgroundName,
         gBackgroundBlur, gBackgroundOpacity, client.right, client.bottom, backgroundTime);
     if (!background.empty()) {
-        if (dc == gBackBufferDc && gBackBufferPixels && gBackBufferWidth == client.right && gBackBufferHeight == client.bottom) {
+        if (!sourceRegion && dc == gBackBufferDc && gBackBufferPixels && gBackBufferWidth == client.right && gBackBufferHeight == client.bottom) {
             GdiFlush(); std::copy(background.begin(), background.end(), static_cast<uint32_t*>(gBackBufferPixels));
         } else if (gGdiPlusToken) {
             Gdiplus::Bitmap bitmap(client.right, client.bottom, client.right * 4, PixelFormat32bppARGB,
                 reinterpret_cast<BYTE*>(const_cast<uint32_t*>(background.data())));
-            Gdiplus::Graphics graphics(dc); graphics.DrawImage(&bitmap, 0, 0, client.right, client.bottom);
+            Gdiplus::Graphics graphics(dc);
+            graphics.DrawImage(&bitmap, Gdiplus::Rect(0, 0, destination.right, destination.bottom),
+                source.left, source.top, destination.right, destination.bottom, Gdiplus::UnitPixel);
         }
     }
+}
+
+void drawBrowseScreen(HDC dc) {
+    drawBrowseBackground(dc);
     drawText(dc, L"MUSIC SELECT", 26, 18, RGB(125, 211, 252), gFont);
     drawText(dc, std::wstring(L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   S 정렬: ") +
         (gSongSelection.sortDescending() ? L"Z-A" : L"A-Z") + L"", 26, 46, RGB(126, 145, 169), gSmallFont);
@@ -4418,6 +4426,11 @@ bool paintRmlSongList(HWND window, HDC dc) {
         }
         rows.push_back(std::move(row));
     }
+    // Paint the corresponding parent backdrop, then alpha-composite the rows.
+    // The cached RmlUi surface contains no opaque viewport background.
+    POINT origin{}; MapWindowPoints(window, gWindow, &origin, 1);
+    const RECT source{origin.x, origin.y, origin.x + client.right, origin.y + client.bottom};
+    drawBrowseBackground(dc, &source);
     return gRmlSongList.paint(dc, client.right, client.bottom, rows);
 }
 
@@ -4878,6 +4891,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             PAINTSTRUCT deferred{}; BeginPaint(window, &deferred); EndPaint(window, &deferred);
             return 0; // The simulation update below re-invalidates after input sampling.
         }
+        if (!gPlaying && !gShowingResult && gRmlSongList.enabled() && gList)
+            InvalidateRect(gList, nullptr, FALSE);
         PAINTSTRUCT ps{}; HDC dc = BeginPaint(window, &ps);
         RECT client{};
         GetClientRect(window, &client);

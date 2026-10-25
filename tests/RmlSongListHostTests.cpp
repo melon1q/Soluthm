@@ -5,7 +5,7 @@
 namespace {
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 
-void printList() {
+std::uint32_t printList() {
     RECT bounds{}; GetClientRect(gList, &bounds);
     HDC dc = CreateCompatibleDC(nullptr);
     BITMAPINFO info{};
@@ -21,8 +21,10 @@ void printList() {
     const auto* first = static_cast<const std::uint32_t*>(pixels);
     const bool rendered = std::any_of(first, first + static_cast<size_t>(bounds.right) * bounds.bottom,
         [](auto pixel) { return (pixel & 0xFFFFFFu) != 0; });
+    const auto bottomPixel = first[static_cast<size_t>(bounds.right) * bounds.bottom - 1] & 0xFFFFFFu;
     SelectObject(dc, previous); DeleteObject(bitmap); DeleteDC(dc);
     require(rendered && gRmlSongList.enabled(), "native list did not use its RmlUi painter");
+    return bottomPixel;
 }
 } // namespace
 
@@ -89,6 +91,8 @@ int wmain() {
         captureBrowseBackdrop();
         std::cout << "Browse backdrop captured.\n" << std::flush;
         require(gResultBackdropPixels && gRmlSongList.enabled(), "browse/result capture failed with RmlUi list");
+        ListView_DeleteAllItems(gList);
+        require(printList() == 0x404040u, "empty native list did not reveal the parent browse background");
         DestroyWindow(window); gWindow = nullptr;
         std::cout << "RmlUi host: native keyboard, mouse, sort, variant, scroll, resize and browse capture passed.\n";
     } catch (const std::exception& error) {

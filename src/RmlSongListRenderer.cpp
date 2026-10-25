@@ -85,7 +85,10 @@ struct RmlSongListRenderer::Impl {
     bool initialized{};
     int width{}, height{};
     std::vector<SongListVisualRow> rows;
-    std::vector<std::uint32_t> pixels;
+    HDC bitmapDc{};
+    HBITMAP bitmap{};
+    HGDIOBJ originalBitmap{};
+    std::uint32_t* pixels{};
 
     ~Impl() {
         // RmlUi releases geometry and font textures through our render interface.
@@ -95,6 +98,10 @@ struct RmlSongListRenderer::Impl {
         Rml::SetFileInterface(nullptr);
         renderer.reset();
         if (deviceContext) { deviceContext->ClearState(); deviceContext->Flush(); }
+        GdiFlush();
+        if (bitmapDc && originalBitmap) SelectObject(bitmapDc, originalBitmap);
+        if (bitmap) DeleteObject(bitmap);
+        if (bitmapDc) DeleteDC(bitmapDc);
     }
 
     void initialize() {
@@ -138,6 +145,7 @@ struct RmlSongListRenderer::Impl {
     }
 
     void resize(int newWidth, int newHeight) {
+        GdiFlush();
         targetView.Reset(); target.Reset(); staging.Reset();
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = newWidth; desc.Height = newHeight; desc.MipLevels = 1; desc.ArraySize = 1;
@@ -147,7 +155,15 @@ struct RmlSongListRenderer::Impl {
         requireHr(device->CreateRenderTargetView(target.Get(), nullptr, &targetView), "Unable to create RmlUi target view");
         desc.Usage = D3D11_USAGE_STAGING; desc.BindFlags = 0; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         requireHr(device->CreateTexture2D(&desc, nullptr, &staging), "Unable to allocate RmlUi readback texture");
-        pixels.resize(static_cast<size_t>(newWidth) * newHeight);
+        if (!bitmapDc) bitmapDc = CreateCompatibleDC(nullptr);
+        if (bitmap && bitmapDc) { SelectObject(bitmapDc, originalBitmap); DeleteObject(bitmap); bitmap = nullptr; }
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = newWidth; info.bmiHeader.biHeight = -newHeight;
+        info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
+        bitmap = CreateDIBSection(bitmapDc, &info, DIB_RGB_COLORS, reinterpret_cast<void**>(&pixels), nullptr, 0);
+        if (!bitmapDc || !bitmap || !pixels) throw std::runtime_error("Unable to allocate transparent song-list bitmap");
+        originalBitmap = SelectObject(bitmapDc, bitmap);
         width = newWidth; height = newHeight;
         renderer->SetViewport(width, height);
         context->SetDimensions({width, height});
@@ -171,7 +187,8 @@ struct RmlSongListRenderer::Impl {
         if (newRows.empty()) markup = "<div class=\"empty\">표시할 곡이 없습니다.</div>";
         rowsElement->SetInnerRML(markup);
         if (!context->Update()) throw std::runtime_error("Unable to update RmlUi song-list layout");
-        renderer->Clear(targetView.Get());
+        const float transparent[4]{};
+        deviceContext->ClearRenderTargetView(targetView.Get(), transparent);
         renderer->BeginFrame();
         const bool rendered = context->Render();
         renderer->EndFrame(targetView.Get());
@@ -179,8 +196,9 @@ struct RmlSongListRenderer::Impl {
         deviceContext->CopyResource(staging.Get(), target.Get());
         D3D11_MAPPED_SUBRESOURCE mapped{};
         requireHr(deviceContext->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped), "Unable to read RmlUi song list");
+        GdiFlush(); // Finish previous GDI reads before replacing the cached DIB.
         for (int y = 0; y < height; ++y)
-            std::memcpy(pixels.data() + static_cast<size_t>(y) * width,
+            std::memcpy(pixels + static_cast<size_t>(y) * width,
                 static_cast<const unsigned char*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch, static_cast<size_t>(width) * 4);
         deviceContext->Unmap(staging.Get(), 0);
         rows = newRows;
@@ -201,11 +219,8 @@ bool RmlSongListRenderer::paint(HDC dc, int width, int height, const std::vector
         const bool resized = width != impl_->width || height != impl_->height;
         if (resized) impl_->resize(width, height);
         if (resized || rows != impl_->rows) impl_->render(rows);
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = width; info.bmiHeader.biHeight = -height;
-        info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
-        return SetDIBitsToDevice(dc, 0, 0, width, height, 0, 0, 0, height, impl_->pixels.data(), &info, DIB_RGB_COLORS) != 0;
+        const BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        return AlphaBlend(dc, 0, 0, width, height, impl_->bitmapDc, 0, 0, width, height, blend) != FALSE;
     } catch (const std::exception& error) {
         OutputDebugStringA((std::string("RmlUi song list disabled: ") + error.what() + "\n").c_str());
         reset(); failed_ = true;
