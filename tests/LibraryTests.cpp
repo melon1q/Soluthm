@@ -17,14 +17,26 @@ std::string read(const fs::path& file) {
     return {(std::istreambuf_iterator<char>(input)), {}};
 }
 int wmain(int argc, wchar_t** argv) {
-    if (argc == 2) {
-        const auto start = std::chrono::steady_clock::now();
-        const auto charts = bms::scanSongFolder(argv[1]);
-        size_t notes = 0, playable = 0;
-        for (const auto& chart : charts) { notes += chart.notes.size(); playable += chart.playable ? 1 : 0; }
-        std::cout << "charts=" << charts.size() << " notes=" << notes << " playable=" << playable << " milliseconds="
-                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << '\n';
-        return 0;
+    if (argc == 2 || (argc == 4 && std::wstring(argv[1]) == L"--verify-import")) {
+        try {
+            const auto start = std::chrono::steady_clock::now();
+            const auto folder = argc == 2 ? fs::path(argv[1]) : bms::importSongFolder(argv[2], argv[3]).folder;
+            const auto charts = bms::scanSongFolder(folder);
+            size_t notes = 0, playable = 0;
+            for (const auto& chart : charts) {
+                notes += chart.notes.size(); playable += chart.playable ? 1 : 0;
+                std::wcout << chart.path.filename().wstring() << L": playable=" << chart.playable
+                    << L", notes=" << chart.notes.size() << L", samples=" << chart.samples.size()
+                    << L", blocked=" << chart.blockReason << L"\n";
+            }
+            std::cout << "charts=" << charts.size() << " notes=" << notes << " playable=" << playable << " milliseconds="
+                      << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << '\n';
+            return !charts.empty() && playable == charts.size() ? 0 : 1;
+            } catch (const bms::LibraryError& error) {
+            std::wcerr << error.message << L"\n"; return 1;
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n'; return 1;
+        }
     }
     const auto root = (argc == 3 ? fs::absolute(argv[2]) : fs::current_path()) /
         (L"BmsLibraryTests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
@@ -114,6 +126,21 @@ int wmain(int argc, wchar_t** argv) {
         write(conditional, header + "#RANDOM 1\n#IF 2\n#WAV01 never.wav\n#ENDIF\n#00011:01\n");
         bms::BmsParser cached(true);
         require(!cached.parse(conditional).chart.sharedSampleDefinitions, "inactive own definitions must not be inherited");
+        // Reproduce nested archive names plus the importer's temporary suffix.
+        const auto longSource = root / L"long-source" / std::wstring(64, L'곡');
+        const auto nested = fs::path(std::wstring(64, L'曲')) / std::wstring(64, L'音');
+        write(longSource / nested / L"long.bms", header + "#WAV01 tone.ogg\n#00011:01\n");
+        write(longSource / nested / L"tone.ogg", "fixture audio");
+        const auto longImported = bms::importSongFolder(longSource, root / L"long-library");
+        const auto longChartPath = longImported.folder / nested / L"long.bms";
+        require(longChartPath.wstring().size() > MAX_PATH, "long-path regression fixture is too short");
+        const auto longCharts = bms::scanSongFolder(longImported.folder);
+        require(longImported.copiedFiles == 2 && longImported.skippedFiles.empty() &&
+            longCharts.size() == 1 && longCharts.front().playable && !longCharts.front().partialLoad,
+            "nested archive import or chart/sample read failed beyond MAX_PATH");
+        const auto longRefresh = bms::importSongFolder(longSource, root / L"long-library");
+        require(longRefresh.unchangedFiles == 2 && longRefresh.copiedFiles == 0,
+            "long-path incremental import did not reuse existing files");
         std::cout << "Library: complete and partial media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
     } catch (const bms::LibraryError& error) {
         const int length = WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, nullptr, 0, nullptr, nullptr);
