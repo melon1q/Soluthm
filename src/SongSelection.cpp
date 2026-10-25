@@ -10,6 +10,13 @@
 
 namespace bms::ui {
 
+SongSelectionModel::SongSelectionModel() = default;
+SongSelectionModel::~SongSelectionModel() = default;
+
+void SongSelectionModel::clearSelection() noexcept {
+    selectedDirectory_.clear();
+}
+
 int songNameGroup(const std::wstring& value) {
     for (wchar_t c : value) {
         if ((c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z')) return 0;

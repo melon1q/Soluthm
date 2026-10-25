@@ -2,6 +2,7 @@
 
 #include "BmsParser.h"
 
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -22,6 +23,11 @@ struct SongGroup {
 // only a presentation of this state, so sorting does not invalidate selection.
 class SongSelectionModel {
 public:
+    SongSelectionModel();
+    ~SongSelectionModel();
+    SongSelectionModel(const SongSelectionModel&) = delete;
+    SongSelectionModel& operator=(const SongSelectionModel&) = delete;
+
     const std::vector<SongGroup>& groups() const noexcept { return groups_; }
 
     void clear();
@@ -31,18 +37,22 @@ public:
 
     bool sortDescending() const noexcept { return sortDescending_; }
     bool selectGroup(int groupIndex);
-    void clearSelection() noexcept { selectedDirectory_.clear(); }
+    void clearSelection() noexcept;
     int selectedGroupIndex() const noexcept;
     int selectedChartIndex() const noexcept;
     bool cycleSelectedVariant(int delta);
 
 private:
     void rebuildGroupIndex();
+    bool refreshRustProjection(std::vector<Chart>* charts = nullptr);
 
+    void* rustModel_{};
     std::vector<SongGroup> groups_;
     std::unordered_map<std::wstring, size_t> groupIndexByDirectory_;
+    std::unordered_map<std::wstring, size_t> previewChartIndexByDirectory_;
     std::wstring selectedDirectory_;
     bool sortDescending_{};
+    std::uint64_t catalogGeneration_{};
 };
 
 int songNameGroup(const std::wstring& value);

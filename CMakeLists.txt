@@ -7,15 +7,18 @@ if(NOT BMS_ENABLE_NVIDIA_REFLEX)
     add_compile_definitions(BMS_DISABLE_NVIDIA_REFLEX)
 endif()
 
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_compile_options(/utf-8 /W4 /permissive- /EHsc /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX)
+
 enable_testing()
 
 enable_language(RC)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+include(cmake/RustSongSelection.cmake)
+
 include(cmake/PerformanceLibraries.cmake)
-add_compile_options(/utf-8 /W4 /permissive- /EHsc /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX)
 
 add_executable(BmsResultFadeTests tests/ResultFadeTests.cpp)
 target_include_directories(BmsResultFadeTests PRIVATE src)
@@ -34,9 +37,15 @@ add_test(NAME BmsPitchStretchTests COMMAND BmsPitchStretchTests)
 add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp src/SongCatalog.cpp src/RustBackend.cpp)
 target_include_directories(bms_core PUBLIC src)
 
-add_library(bms_song_selection STATIC src/SongSelection.cpp)
+add_library(bms_song_selection STATIC ${BMS_SONG_SELECTION_SOURCE})
 target_include_directories(bms_song_selection PUBLIC src)
 target_link_libraries(bms_song_selection PUBLIC bms_core)
+if(BMS_ENABLE_RUST_SONG_SELECTION)
+    target_include_directories(bms_song_selection PRIVATE ${BMS_SONG_SELECTION_INCLUDE_DIRS})
+    target_link_libraries(bms_song_selection PRIVATE
+        "$<$<NOT:$<CONFIG:Debug>>:bms_rust_song_selection_native>"
+        "$<$<NOT:$<CONFIG:Debug>>:ws2_32;userenv;ntdll;dbghelp;kernel32>")
+endif()
 
 add_executable(BmsPlayer WIN32
     src/Main.cpp
@@ -202,7 +211,6 @@ foreach(hud_font_target BmsDisplayTests BmsGameplayProfile BmsPlayerProfile BmsR
 endforeach()
 set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/BankGothic-Bold.ttf")
 
-# Optional Rust helpers remain disabled unless explicitly requested. The C++
-# implementations stay available as fallbacks in every configuration.
+# Rust parser helpers remain opt-in. The song-selection model defaults to Rust
+# outside Debug, and its C++ implementation remains available as a fallback.
 include(cmake/RustBackend.cmake)
-include(cmake/RustSongSelection.cmake)

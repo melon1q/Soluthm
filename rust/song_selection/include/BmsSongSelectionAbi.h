@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-#define BMS_SONG_SELECTION_ABI_VERSION 1u
+#define BMS_SONG_SELECTION_ABI_VERSION 2u
 
 typedef uint32_t BmsSongSelectionStatus;
 #define BMS_SONG_SELECTION_OK 0u
@@ -36,7 +36,12 @@ typedef uint32_t BmsSongSelectionTextField;
 #define BMS_SONG_TEXT_PLAY_LEVEL 5u
 #define BMS_SONG_TEXT_DIRECTORY 6u
 
+#define BMS_SONG_GROUP_TEXT_TITLE 1u
+#define BMS_SONG_GROUP_TEXT_ARTIST 2u
+#define BMS_SONG_GROUP_TEXT_DIRECTORY 3u
+
 typedef struct BmsSongSelectionSnapshot BmsSongSelectionSnapshot;
+typedef struct BmsSongSelectionModel BmsSongSelectionModel;
 
 typedef struct BmsSongSelectionUtf8Slice {
     const uint8_t* data;
@@ -53,6 +58,10 @@ typedef struct BmsSongChartSummaryInput {
     BmsSongSelectionUtf8Slice directory;
     BmsSongSelectionMode mode;
     uint32_t playable;
+    uint32_t title_group;
+    uint32_t subtitle_group;
+    uint32_t has_numeric_play_level;
+    double numeric_play_level;
 } BmsSongChartSummaryInput;
 
 typedef struct BmsSongChartSummaryInfo {
@@ -60,6 +69,20 @@ typedef struct BmsSongChartSummaryInfo {
     BmsSongSelectionMode mode;
     uint32_t playable;
 } BmsSongChartSummaryInfo;
+
+typedef struct BmsSongSelectionModelInfo {
+    uint64_t generation;
+    uint32_t sort_descending;
+    uint32_t group_count;
+    int32_t selected_group_index;
+    int32_t selected_chart_index;
+} BmsSongSelectionModelInfo;
+
+typedef struct BmsSongSelectionGroupInfo {
+    uint32_t chart_count;
+    uint32_t selected_variant;
+    BmsSongSelectionMode mode;
+} BmsSongSelectionGroupInfo;
 
 uint32_t bms_song_selection_abi_version(void);
 
@@ -103,15 +126,57 @@ BmsSongSelectionStatus bms_song_selection_snapshot_copy_text(
     uint32_t output_capacity_bytes,
     uint32_t* out_required_bytes);
 
+BmsSongSelectionStatus bms_song_selection_model_create(BmsSongSelectionModel** out_model);
+void bms_song_selection_model_destroy(BmsSongSelectionModel* model);
+BmsSongSelectionStatus bms_song_selection_model_rebuild(
+    BmsSongSelectionModel* model,
+    uint64_t generation,
+    const BmsSongChartSummaryInput* charts,
+    uint32_t chart_count);
+BmsSongSelectionStatus bms_song_selection_model_clear(BmsSongSelectionModel* model);
+BmsSongSelectionStatus bms_song_selection_model_sort(BmsSongSelectionModel* model);
+BmsSongSelectionStatus bms_song_selection_model_toggle_sort(BmsSongSelectionModel* model);
+BmsSongSelectionStatus bms_song_selection_model_get_info(
+    const BmsSongSelectionModel* model,
+    BmsSongSelectionModelInfo* out_info);
+BmsSongSelectionStatus bms_song_selection_model_get_group(
+    const BmsSongSelectionModel* model,
+    uint32_t group_index,
+    BmsSongSelectionGroupInfo* out_info);
+BmsSongSelectionStatus bms_song_selection_model_get_group_chart_index(
+    const BmsSongSelectionModel* model,
+    uint32_t group_index,
+    uint32_t variant_index,
+    uint32_t* out_chart_index);
+BmsSongSelectionStatus bms_song_selection_model_select_group(
+    BmsSongSelectionModel* model,
+    int32_t group_index,
+    uint32_t* out_selected);
+BmsSongSelectionStatus bms_song_selection_model_clear_selection(BmsSongSelectionModel* model);
+BmsSongSelectionStatus bms_song_selection_model_cycle_selected_variant(
+    BmsSongSelectionModel* model,
+    int32_t delta,
+    uint32_t* out_changed);
+BmsSongSelectionStatus bms_song_selection_model_copy_group_text(
+    const BmsSongSelectionModel* model,
+    uint32_t group_index,
+    uint32_t field,
+    uint8_t* output,
+    uint32_t output_capacity_bytes,
+    uint32_t* out_required_bytes);
+
 #ifdef __cplusplus
 } // extern "C"
 
 static_assert(sizeof(BmsSongSelectionUtf8Slice) == 16);
-static_assert(sizeof(BmsSongChartSummaryInput) == 112);
+static_assert(sizeof(BmsSongChartSummaryInput) == 136);
 static_assert(sizeof(BmsSongChartSummaryInfo) == 16);
+static_assert(sizeof(BmsSongSelectionModelInfo) == 24);
+static_assert(sizeof(BmsSongSelectionGroupInfo) == 12);
 static_assert(alignof(BmsSongSelectionUtf8Slice) == 8);
 static_assert(alignof(BmsSongChartSummaryInput) == 8);
 static_assert(alignof(BmsSongChartSummaryInfo) == 8);
+static_assert(alignof(BmsSongSelectionModelInfo) == 8);
 #endif
 
 #endif // BMS_SONG_SELECTION_ABI_H

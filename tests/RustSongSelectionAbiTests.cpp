@@ -29,7 +29,8 @@ BmsSongChartSummaryInput chart(std::uint64_t id, std::string_view path,
     std::string_view title, std::string_view subtitle, std::string_view artist,
     std::string_view level, std::string_view directory, std::uint32_t mode,
     std::uint32_t playable) {
-    return { id, utf8(path), utf8(title), utf8(subtitle), utf8(artist), utf8(level), utf8(directory), mode, playable };
+    return { id, utf8(path), utf8(title), utf8(subtitle), utf8(artist), utf8(level), utf8(directory),
+        mode, playable, 2, 2, 0, 0.0 };
 }
 
 void requireText(BmsSongSelectionSnapshot* snapshot, std::uint32_t chartIndex,
