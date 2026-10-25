@@ -17,6 +17,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 include(cmake/PerformanceLibraries.cmake)
 add_compile_options(/utf-8 /W4 /permissive- /EHsc /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX)
 
+add_executable(BmsResultFadeTests tests/ResultFadeTests.cpp)
+target_include_directories(BmsResultFadeTests PRIVATE src)
+add_test(NAME BmsResultFadeTests COMMAND BmsResultFadeTests)
+
 add_executable(BmsGpuTests tests/GpuTests.cpp)
 target_include_directories(BmsGpuTests PRIVATE src)
 add_test(NAME BmsGpuTests COMMAND BmsGpuTests)

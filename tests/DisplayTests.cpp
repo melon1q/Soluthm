@@ -529,6 +529,10 @@ int wmain(int argc, wchar_t** argv) {
         gGrooveGauge.configure(40, GrooveGaugeMode::Hard); gResultScore.reset(40);
         showTimingJudgement(TimingJudgement::PGreat);
         gPressed.fill(true); gHolds[0].start(0, 100.0);
+        const HWND savedResultNext = gResultNext;
+        gResultNext = CreateWindowW(L"BUTTON", L"Result next fixture", WS_CHILD, 0, 0, 100, 30,
+            gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
+        require(gResultNext != nullptr, "result fade button fixture failed");
         for (int i = 0; i < 10; ++i) showTimingJudgement(TimingJudgement::Poor);
         require(gPlaying && !gShowingResult && gGrooveGauge.value() == 10.0, "playback ended before hard gauge reached zero");
         showTimingJudgement(TimingJudgement::Poor);
@@ -539,6 +543,21 @@ int wmain(int argc, wchar_t** argv) {
             "game over must retain earned points and open result");
         require(!gAudio.isRunning() && !gHolds[0].active() && std::none_of(gPressed.begin(), gPressed.end(), [](bool down) { return down; }),
             "game over must stop audio and clear held inputs");
+        require(gResultFade.active() && !gResultFadePixels.empty(), "result fade did not capture gameplay");
+        require(!(GetWindowLongPtrW(gResultNext, GWL_STYLE) & WS_VISIBLE), "result button flashed during fade");
+        const auto fadeSnapshot = gResultFadePixels;
+        finishPlayback();
+        require(gResultFadePixels == fadeSnapshot, "duplicate finish recaptured the result screen");
+        std::fill(gResultFadePixels.begin(), gResultFadePixels.end(), 0xff808080u);
+        gResultFade.start(ResultFade::Clock::now() - std::chrono::milliseconds(100));
+        drawResultFade(gBackBufferDc); GdiFlush();
+        const auto fadePixel = static_cast<const uint32_t*>(gBackBufferPixels)[0] & 255;
+        require(fadePixel >= 45 && fadePixel <= 80, "outgoing snapshot did not fade to black");
+        gResultFade.start(ResultFade::Clock::now() - std::chrono::milliseconds(500));
+        windowProc(gWindow, WM_TIMER, ID_RESULT_FADE, 0);
+        require(!gResultFade.active() && gResultFadePixels.empty() && (GetWindowLongPtrW(gResultNext, GWL_STYLE) & WS_VISIBLE),
+            "result fade did not release snapshot and enable result controls");
+        DestroyWindow(gResultNext); gResultNext = savedResultNext;
         const int failedScore = gResultScore.value();
         showTimingJudgement(TimingJudgement::PGreat);
         require(gResultScore.value() == failedScore, "queued judgement changed result score");

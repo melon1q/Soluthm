@@ -9,6 +9,7 @@
 #include "SongLibrary.h"
 #include "SongGrouping.h"
 #include "FramePacer.h"
+#include "ResultFade.h"
 #include "FrameStatistics.h"
 #include "LongNoteHold.h"
 #include "Judgement.h"
@@ -358,6 +359,36 @@ AudioEngine gAudio;
 bool gPlaying = false;
 bool gPaused{};
 bool gShowingResult = false;
+ResultFade gResultFade;
+constexpr UINT_PTR ID_RESULT_FADE = 0xB503;
+std::vector<uint32_t> gResultFadePixels;
+int gResultFadeWidth{}, gResultFadeHeight{};
+
+void resetResultFade() {
+    gResultFade.reset();
+    std::vector<uint32_t>().swap(gResultFadePixels);
+    if (gWindow) KillTimer(gWindow, ID_RESULT_FADE);
+}
+
+void drawResultFade(HDC dc) {
+    if (!gResultFade.active()) return;
+    const auto now = ResultFade::Clock::now();
+    RECT client{}; GetClientRect(gWindow, &client);
+    if (gResultFade.outgoing(now)) {
+        if (!gResultFadePixels.empty()) {
+            BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            info.bmiHeader.biWidth = gResultFadeWidth; info.bmiHeader.biHeight = -gResultFadeHeight;
+            info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
+            StretchDIBits(dc, 0, 0, client.right, client.bottom, 0, 0, gResultFadeWidth, gResultFadeHeight,
+                gResultFadePixels.data(), &info, DIB_RGB_COLORS, SRCCOPY);
+        } else FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    }
+    Gdiplus::Graphics graphics(dc);
+    const auto alpha = static_cast<BYTE>(std::lround(255 * gResultFade.darkness(now)));
+    Gdiplus::SolidBrush overlay(Gdiplus::Color(alpha, 0, 0, 0));
+    graphics.FillRectangle(&overlay, 0, 0, client.right, client.bottom);
+}
+
 ResultScore gResultScore;
 bool gCapturingBindings = false;
 bool gCaptureAwaitRelease = false;
@@ -1446,6 +1477,7 @@ void showBrowseView() {
     gScratchDisc.reset();
     gPlaybackLoadReady = false;
     gTitleFadeOutStarted = {};
+    resetResultFade();
     gShowingResult = false;
     restorePracticeNotes();
     gCapturingBindings = false;
@@ -1635,6 +1667,20 @@ void finishSelectedChart() {
 }
 
 void finishPlayback() {
+    if (!gPlaying) return; // Finalize scores and capture the frame only once.
+    resetResultFade();
+    gResultFadeWidth = gBackBufferWidth; gResultFadeHeight = gBackBufferHeight;
+    if (gBackBufferWidth > 0 && gBackBufferHeight > 0) {
+        GdiFlush();
+        if (!gCompositionEnabled || !gCompositionPresenter.captureLastFrame(gResultFadePixels, gBackBufferWidth, gBackBufferHeight)) {
+            if (gBackBufferPixels) {
+                const auto* pixels = static_cast<const uint32_t*>(gBackBufferPixels);
+                gResultFadePixels.assign(pixels, pixels + static_cast<size_t>(gBackBufferWidth) * gBackBufferHeight);
+            } else gResultFadePixels.clear();
+        }
+    }
+    // Cover any synchronous repaint caused by tearing down the GPU child window.
+    gResultFade.start();
     gPlaying = false;
     gPaused = false;
     gShowingResult = true;
@@ -1654,9 +1700,10 @@ void finishPlayback() {
     gPressed.fill(false);
     gHolds.fill(LongNoteHold{});
     resetMines();
-    ShowWindow(gResultNext, SW_SHOW);
+    ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
-    SetWindowPos(gResultNext, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    gResultFade.start();
+    SetTimer(gWindow, ID_RESULT_FADE, 4, nullptr);
     SetFocus(gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
 }
@@ -4696,7 +4743,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case ID_RESCAN: gAudio.triggerEffect(L"click"); if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
         case ID_PLAY: gAudio.triggerEffect(L"click"); beginSelectedChart(); return 0;
         case ID_PRACTICE_PLAY: gAudio.triggerEffect(L"click"); openPracticeSetup(); return 0;
-        case ID_RESULT_NEXT: gAudio.triggerEffect(L"click"); if (gShowingResult) showBrowseView(); return 0;
+        case ID_RESULT_NEXT: if (gResultFade.active()) return 0; gAudio.triggerEffect(L"click"); if (gShowingResult) showBrowseView(); return 0;
         case ID_PAUSE_RESUME: resumePlayback(); return 0;
         case ID_PAUSE_RESTART: restartPlayback(); return 0;
         case ID_PAUSE_QUIT: showBrowseView(); return 0;
@@ -4775,6 +4822,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) { pressLane(lane); return 0; }
         } else if (gShowingResult) {
+            if (gResultFade.active()) return 0;
             if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
             return 0;
         } else {
@@ -4833,6 +4881,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_ERASEBKGND: return 1;
     case WM_TIMER:
+        if (wParam == ID_RESULT_FADE) {
+            if (gResultFade.finished(ResultFade::Clock::now())) {
+                resetResultFade();
+                if (gShowingResult) SetWindowPos(gResultNext, HWND_TOP, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            }
+            InvalidateRect(window, nullptr, FALSE);
+            UpdateWindow(window);
+            return 0;
+        }
         if (wParam == ID_SONG_LIST_ANIMATION) { tickSongListAnimations(); return 0; }
         if (wParam == ID_PAUSE_PRESENT_RETRY) {
             KillTimer(window, ID_PAUSE_PRESENT_RETRY);
@@ -4885,6 +4943,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc);
             else drawBrowseScreen(gBackBufferDc);
             drawResourceUsageOverlay(gBackBufferDc);
+            if (gShowingResult) drawResultFade(gBackBufferDc);
             GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
             bool pauseFrameDeferred = false;
             { BMS_PERF_SCOPE(presentMs);
@@ -4909,7 +4968,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gGpuFrame = false;
         } else {
             if (gPlaying) drawGameScreen(dc);
-            else if (gShowingResult) drawResultScreen(dc);
+            else if (gShowingResult) { drawResultScreen(dc); drawResultFade(dc); }
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(dc);
             else drawBrowseScreen(dc);
         }
@@ -4921,6 +4980,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        resetResultFade();
         gLoadCancelled = true;
         gPauseButtons.fill(nullptr);
         if (gLoadWorker.joinable()) gLoadWorker.join();
@@ -5139,7 +5199,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             // This shortcut also works while the list or any browse button owns focus.
             if (gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN &&
                 (message.wParam == VK_RETURN || message.wParam == VK_ESCAPE)) {
-                showBrowseView();
+                if (!gResultFade.active()) showBrowseView();
                 continue;
             }
             if (!gPlaying && !gShowingResult && !gSettingsWindow && !gPracticeWindow && !gLoading &&

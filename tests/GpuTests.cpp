@@ -93,6 +93,10 @@ int main() {
             const uint32_t sprite = 0xff00ff00u;
             require(renderer.sprite(&sprite, 1, 1, 12, 12, 2, 2, 42, 0.5f), "GPU sprite upload failed");
             const auto pixels = GpuTestAccess::renderAndRead(renderer, base, overlay, size);
+            std::vector<uint32_t> captured;
+            require(renderer.captureLastFrame(captured, size, size) && captured == pixels,
+                "result fade snapshot lost GPU notes or HUD");
+            require(!renderer.captureLastFrame(captured, size + 1, size), "snapshot accepted a stale size");
             require((pixels[0] & 0xffffffu) == 0x204060u, "backdrop upload changed");
             require((pixels[6 * size + 6] & 0xffffffu) == 0xff0000u, "GPU note fill missing");
             require((pixels[19 * size + 6] & 0xffffffu) == 0, "cover is behind notes");
