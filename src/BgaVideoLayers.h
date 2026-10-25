@@ -30,8 +30,27 @@ public:
             const int layer=static_cast<int>(event.layer);
             const auto id=bms::assetId(chart,event.imageId);const auto asset=chart.bitmaps.find(id);
             if(asset==chart.bitmaps.end() || !isVideo(asset->second) || players_[layer].contains(id))continue;
-            auto player=std::make_unique<AsyncVideoBga>();player->open(asset->second,width,height,false,chart.videoFps);
-            if(!player->waitUntilPrepared(cancel) && !(cancel && cancel->load()))++failures_;players_[layer][id]=std::move(player);
+            auto player=std::make_unique<AsyncVideoBga>();
+            const auto prepareFile = [&](const std::filesystem::path& path) {
+                player->open(path,width,height,false,chart.videoFps);
+                return player->waitUntilPrepared(cancel);
+            };
+            bool prepared = prepareFile(asset->second);
+            if(cancel && cancel->load())return;
+            // A declared file can exist yet be undecodable (e.g. MPEG without
+            // its Windows codec). Try only same-directory, same-stem versions.
+            // Keep the original BMP ID/event, layer and video clock unchanged.
+            if(!prepared) for(const auto* extension : {L".mp4",L".m4v",L".mov",L".wmv",L".avi",L".mpeg",L".mpg",L".m1v",L".m2v"}) {
+                auto alternative = asset->second;
+                alternative.replace_extension(extension);
+                if(bms::toLower(alternative.wstring())==bms::toLower(asset->second.wstring()) ||
+                    !bms::readableAssetExists(alternative))continue;
+                prepared = prepareFile(alternative);
+                if(cancel && cancel->load())return;
+                if(prepared)break;
+            }
+            if(!prepared)++failures_;
+            players_[layer][id]=std::move(player);
         }
     }
     std::shared_ptr<const AsyncVideoBga::Frame> frame(const bms::Chart& chart,int layer,double chartTime,int width,int height,bool wait=false,double poorTime=-1) {
