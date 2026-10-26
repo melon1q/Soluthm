@@ -213,6 +213,9 @@ std::chrono::steady_clock::time_point gBrowseSelectedAt{};
 std::chrono::steady_clock::time_point gBrowseTextStartedAt = std::chrono::steady_clock::now();
 std::wstring gBrowseTextKey;
 bool gBrowseTextOverflow{};
+bool gStartupSplash{};
+int gStartupProgress{};
+std::unique_ptr<Gdiplus::Bitmap> gStartupSplashImage;
 constexpr std::array<int, 6> SOUND_BUFFER_OPTIONS{32, 64, 128, 256, 512, 1024};
 int gSoundBufferFrames = 256;
 HWND gJudgePosition{}, gJudgeValue{};
@@ -462,7 +465,10 @@ void setText(HWND control, const std::wstring& text) {
     }
 }
 
-void setStatus(const std::wstring& text) { setText(gStatus, text); }
+void setStatus(const std::wstring& text) {
+    setText(gStatus, text);
+    if (gStartupSplash && gWindow) InvalidateRect(gWindow, nullptr, FALSE);
+}
 void updateSelection();
 void updateBrowseMedia();
 void stopBrowseMedia();
@@ -1076,7 +1082,25 @@ void chooseCustomBackground(HWND owner) {
     InvalidateRect(gWindow, nullptr, FALSE);
 }
 
+void updateHiddenSongsVisibility() {
+    if (!gHiddenSongs) return;
+    const bool hasHidden = std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; });
+    ShowWindow(gHiddenSongs, hasHidden && !gStartupSplash && !gPlaying && !gShowingResult ? SW_SHOWNA : SW_HIDE);
+    EnableWindow(gHiddenSongs, hasHidden && !gLoading);
+}
+
+void finishStartupSplash() {
+    if (!gStartupSplash) return;
+    gStartupSplash = false;
+    gStartupSplashImage.reset();
+    ShowWindow(gList, SW_SHOWNA);
+    updateHiddenSongsVisibility();
+    InvalidateRect(gWindow, nullptr, FALSE);
+    SetFocus(gList);
+}
+
 void updateSelection() {
+    updateHiddenSongsVisibility();
     const int scrollIndex = selectedIndex();
     const auto scrollKey = scrollIndex >= 0 && scrollIndex < static_cast<int>(gCharts.size()) ?
         gCharts[static_cast<size_t>(scrollIndex)].path.wstring() : std::wstring{};
@@ -1271,6 +1295,7 @@ void scanFolder(const std::filesystem::path& folder) {
     ListView_DeleteAllItems(gList);
     gCharts.clear();
     gChartRecordKeys.clear();
+    updateHiddenSongsVisibility();
     gShowHiddenCharts = false;
     gBrowseSelections.fill(-1);
     EnableWindow(gHiddenSongs, FALSE);
@@ -2574,6 +2599,33 @@ void drawBrowseBackground(HDC dc, const RECT* sourceRegion = nullptr) {
                 source.left, source.top, destination.right, destination.bottom, Gdiplus::UnitPixel);
         }
     }
+}
+
+void drawStartupSplash(HDC dc) {
+    const RECT client{0, 0, gWindowWidth, gWindowHeight};
+    fillRect(dc, client, RGB(9, 13, 18));
+    if (gStartupSplashImage && gStartupSplashImage->GetLastStatus() == Gdiplus::Ok) {
+        const double scale = std::min(static_cast<double>(gWindowWidth) / gStartupSplashImage->GetWidth(),
+            static_cast<double>(gWindowHeight) / gStartupSplashImage->GetHeight());
+        const int width = static_cast<int>(gStartupSplashImage->GetWidth() * scale);
+        const int height = static_cast<int>(gStartupSplashImage->GetHeight() * scale);
+        Gdiplus::Graphics graphics(dc);
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        graphics.DrawImage(gStartupSplashImage.get(), (gWindowWidth - width) / 2, (gWindowHeight - height) / 2, width, height);
+    } else {
+        RECT title{24, gWindowHeight / 3, gWindowWidth - 24, gWindowHeight / 2};
+        drawTextBody(dc, L"BMS PLAYER", title, gBrowseTitleFont ? gBrowseTitleFont : gFont, RGB(230, 245, 255));
+    }
+    const int barWidth = std::min(600, gWindowWidth - 96);
+    const int left = (gWindowWidth - barWidth) / 2, top = gWindowHeight - 92;
+    fillRect(dc, RECT{left, top, left + barWidth, top + 4}, RGB(36, 52, 66));
+    fillRect(dc, RECT{left, top, left + barWidth * std::clamp(gStartupProgress, 0, 100) / 100, top + 4}, RGB(101, 219, 255));
+    const int length = GetWindowTextLengthW(gStatus);
+    std::wstring status(static_cast<size_t>(length) + 1, L'\0');
+    GetWindowTextW(gStatus, status.data(), length + 1); status.resize(length);
+    if (status.empty()) status = L"곡 라이브러리를 준비하고 있습니다...";
+    RECT text{24, top + 14, gWindowWidth - 24, gWindowHeight - 20};
+    drawTextBody(dc, status, text, gSmallFont ? gSmallFont : gFont, RGB(204, 222, 235));
 }
 
 void drawBrowseScreen(HDC dc) {
@@ -4413,7 +4465,7 @@ COLORREF songDifficultyColor(const bms::Chart& chart) {
 bool handleBrowseShortcut(UINT message, WPARAM key, LPARAM flags) {
     if (message != WM_KEYDOWN && message != WM_KEYUP) return false;
     const int command = key == VK_SPACE ? ID_SETTINGS : key == VK_F2 ? ID_OPEN : key == VK_F5 ? ID_RESCAN : 0;
-    if (!command || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
+    if (!command || gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
     if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
     if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && (!gLoading || command == ID_SETTINGS))
         SendMessageW(gWindow, WM_COMMAND, command, 0);
@@ -4583,6 +4635,7 @@ LRESULT handleCustomDraw(LPARAM lParam) {
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
+        if (gStartupSplash) return 0;
         if (adjustBrowseShortcut(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)), message == WM_LBUTTONDOWN)) return 0;
         break;
     case WM_CREATE: {
@@ -4650,6 +4703,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         EnableWindow(gHiddenSongs, FALSE);
         for (HWND control : { gFolder, gInfo, gStatus, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
         SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
+        if (gStartupSplash) ShowWindow(gList, SW_HIDE);
+        updateHiddenSongsVisibility();
         layoutControls();
         return 0;
     }
@@ -4668,8 +4723,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return reinterpret_cast<LRESULT>(gControlBrush);
     }
     case WM_LOAD_PROGRESS:
-        if (gLoading && !gLoadResult.playback)
+        if (gLoading && !gLoadResult.playback) {
+            if (gStartupSplash) gStartupProgress = wParam == 1 ? static_cast<int>(lParam) / 4 : 25 + static_cast<int>(lParam) * 3 / 4;
             setStatus((wParam == 1 ? L"곡 폴더 복사 중... " : L"채보 분석 중... ") + std::to_wstring(lParam) + L"%");
+        }
         return 0;
     case WM_LOAD_FINISHED:
         if (gLoadWorker.joinable()) gLoadWorker.join();
@@ -4698,7 +4755,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 for (HWND control : {gList, gHiddenSongs})
                     if (control) ShowWindow(control, SW_SHOW);
             }
-            setStatus(L"불러오기를 취소했습니다."); updateSelection(); return 0;
+            setStatus(L"불러오기를 취소했습니다."); updateSelection(); finishStartupSplash(); return 0;
         }
         if (!gLoadResult.error.empty()) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
@@ -4710,7 +4767,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 for (HWND control : {gList, gHiddenSongs})
                     if (control) ShowWindow(control, SW_SHOW);
             }
-            setStatus(gLoadResult.error); updateSelection(); return 0;
+            setStatus(gLoadResult.error); updateSelection(); finishStartupSplash(); return 0;
         }
         if (gLoadResult.playback) finishSelectedChart();
         else {
@@ -4736,6 +4793,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             setStatus(status);
             startUiEffects();
         }
+        finishStartupSplash();
         return 0;
     case WM_DRAWITEM: {
         auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
@@ -4969,8 +5027,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (gPlaying) drawGameScreen(gBackBufferDc);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc);
+            else if (gStartupSplash) drawStartupSplash(gBackBufferDc);
             else drawBrowseScreen(gBackBufferDc);
-            drawResourceUsageOverlay(gBackBufferDc);
+            if (!gStartupSplash) drawResourceUsageOverlay(gBackBufferDc);
             if (gShowingResult) drawResultFade(gBackBufferDc);
             GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
             bool pauseFrameDeferred = false;
@@ -4998,6 +5057,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (gPlaying) drawGameScreen(dc);
             else if (gShowingResult) { drawResultScreen(dc); drawResultFade(dc); }
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(dc);
+            else if (gStartupSplash) drawStartupSplash(dc);
             else drawBrowseScreen(dc);
         }
         EndPaint(window, &ps); return 0;
@@ -5009,6 +5069,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_DESTROY:
         gRmlSongList.reset();
+        gStartupSplashImage.reset();
         BufferedPaintUnInit();
         resetResultFade();
         gLoadCancelled = true;
@@ -5220,6 +5281,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     previewClass.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     previewClass.lpszClassName = L"BmsPlayerSettingsPreviewOverlay";
     RegisterClassExW(&previewClass);
+    gStartupSplash = true;
+    gStartupProgress = 0;
+    gStartupSplashImage.reset(Gdiplus::Bitmap::FromFile((executableFolder() / L"Assets/startup-splash.png").c_str()));
+    if (gStartupSplashImage && gStartupSplashImage->GetLastStatus() != Gdiplus::Ok) gStartupSplashImage.reset();
     HWND window = CreateWindowExW(0, cls.lpszClassName, L"BMS Player — 7+1 Key", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
 #ifdef BMS_FRAME_DIAGNOSTICS
     if(window)SetWindowTextW(window,L"BMS Player — TEST / FPS Diagnostics");
@@ -5227,6 +5292,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (!window) {
         MFShutdown(); if (gTimerResolutionRequested) timeEndPeriod(1); CoUninitialize(); return 1;
     }
+    setStatus(L"곡 라이브러리를 준비하고 있습니다...");
     ShowWindow(window, show);
     applyScreenMode(true);
     UpdateWindow(window);
@@ -5235,6 +5301,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (startupFolder.empty() || !std::filesystem::is_directory(startupFolder, startupFolderError))
         startupFolder = executableFolder() / L"Songs";
     scanFolder(startupFolder);
+    if (!gLoading) finishStartupSplash();
     MSG message{};
     bool running = true;
     while (running) {

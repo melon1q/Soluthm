@@ -68,6 +68,51 @@ std::uint32_t printList(std::uint64_t* frameHash = nullptr) {
     require(rendered && gRmlSongList.enabled(), "native list did not use its RmlUi painter");
     return bottomPixel;
 }
+
+void verifyStartupSplash(HWND window, const std::filesystem::path& output) {
+    gStartupSplash = true; gStartupProgress = 50;
+    setStatus(L"채보 분석 중... 50%");
+    ShowWindow(gList, SW_HIDE); updateHiddenSongsVisibility();
+    require(!(GetWindowLongPtrW(gHiddenSongs, GWL_STYLE) & WS_VISIBLE), "hidden-file button leaked through startup splash");
+    gStartupSplashImage.reset(Gdiplus::Bitmap::FromFile((executableFolder() / L"Assets/startup-splash.png").c_str()));
+    require(gStartupSplashImage && gStartupSplashImage->GetLastStatus() == Gdiplus::Ok, "packaged startup splash image did not load");
+    HDC dc = CreateCompatibleDC(nullptr);
+    BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = gWindowWidth; info.bmiHeader.biHeight = -gWindowHeight;
+    info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
+    void* pixels{};
+    HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    require(bitmap && pixels, "unable to allocate splash capture");
+    const auto previous = SelectObject(dc, bitmap);
+    drawStartupSplash(dc); GdiFlush();
+    const auto* data = static_cast<const uint32_t*>(pixels);
+    require((data[static_cast<size_t>(gWindowHeight - 91) * gWindowWidth + gWindowWidth / 2 - 10] & 0xffffffu) == 0x65dbffu,
+        "startup progress bar did not render");
+    if (!output.empty()) {
+        std::filesystem::create_directories(output);
+        const CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
+        Gdiplus::Bitmap capture(bitmap, nullptr);
+        require(capture.Save((output / L"startup-splash.png").c_str(), &png) == Gdiplus::Ok, "unable to save splash capture");
+    }
+    gStartupSplashImage.reset(); // Missing image must still display the fallback.
+    drawStartupSplash(dc);
+    SelectObject(dc, previous); DeleteObject(bitmap); DeleteDC(dc);
+    finishStartupSplash();
+    require(!gStartupSplash && (GetWindowLongPtrW(gList, GWL_STYLE) & WS_VISIBLE), "startup did not restore the song list");
+    gStartupSplash = true; gLoading = true; gLoadCancelled = false;
+    ShowWindow(gList, SW_HIDE);
+    ListView_DeleteAllItems(gList); insertLoadingRow();
+    gLoadResult = {}; gLoadResult.error = L"Synthetic startup scan failure";
+    SendMessageW(window, WM_LOAD_FINISHED, 0, 0);
+    require(!gStartupSplash && !gLoading && (GetWindowLongPtrW(gList, GWL_STYLE) & WS_VISIBLE), "startup error left splash stuck");
+    gLoadResult = {};
+    gStartupSplash = true; gLoading = true; gLoadCancelled = true;
+    ShowWindow(gList, SW_HIDE); insertLoadingRow();
+    SendMessageW(window, WM_LOAD_FINISHED, 0, 0);
+    require(!gStartupSplash && !gLoading && (GetWindowLongPtrW(gList, GWL_STYLE) & WS_VISIBLE), "startup cancellation left splash stuck");
+    gLoadCancelled = false;
+    rebuildSongRows();
+}
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -106,6 +151,14 @@ int wmain(int argc, wchar_t** argv) {
         verifyBrowseShortcuts(window);
         std::cout << "Synthetic library connected.\n" << std::flush;
         require(ListView_GetItemCount(gList) == 60 && selectedGroupIndex() == 0, "fixture grouping/initial selection failed");
+        require(!(GetWindowLongPtrW(gHiddenSongs, GWL_STYLE) & WS_VISIBLE), "hidden-file button visible with no blocked charts");
+        bms::Chart blocked; blocked.path = L"C:/BmsSyntheticRmlUiFixture/blocked.bms"; blocked.title = L"Blocked fixture";
+        gCharts.push_back(blocked); buildSongGroups(); rebuildSongRows();
+        require(GetWindowLongPtrW(gHiddenSongs, GWL_STYLE) & WS_VISIBLE, "blocked chart did not expose hidden-file button");
+        gShowHiddenCharts = true; rebuildSongRows();
+        require(GetWindowLongPtrW(gHiddenSongs, GWL_STYLE) & WS_VISIBLE, "hidden view lost its return button");
+        gCharts.pop_back(); gShowHiddenCharts = false; buildSongGroups(); rebuildSongRows();
+        verifyStartupSplash(window, argc == 2 ? std::filesystem::path(argv[1]) : std::filesystem::path{});
         printList();
         std::cout << "Native list painted.\n" << std::flush;
         std::array<std::uint64_t, 2> selectionFrames{};

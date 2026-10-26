@@ -39,6 +39,11 @@ endif()
 
 function(bms_attach_song_list_ui target)
     target_link_libraries(${target} PRIVATE bms_song_list_ui)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/Assets"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${PROJECT_SOURCE_DIR}/Assets/startup-splash.png"
+            "$<TARGET_FILE_DIR:${target}>/Assets/startup-splash.png")
     if(BMS_ENABLE_RMLUI_SONG_LIST)
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/Assets/UI"
