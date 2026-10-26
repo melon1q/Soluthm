@@ -33,6 +33,7 @@ public:
     bool ownsThread() const noexcept { return thread_ == GetCurrentThreadId(); }
     Rml::Context* createContext(const std::string& prefix, Rml::Vector2i size, Rml::TextInputHandler* input = nullptr);
     void setInputWindow(HWND window);
+    unsigned diagnostics() const;
     Microsoft::WRL::ComPtr<ID3D11Device> device;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> deviceContext;
     std::unique_ptr<RenderInterface_DX11> renderer;

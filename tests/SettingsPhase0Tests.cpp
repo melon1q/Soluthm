@@ -74,6 +74,7 @@ int wmain(int argc, wchar_t** argv) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     int result = 0;
     try {
+        gRmlSettingsPageEnabled = false; // Keep the recorded native baseline independent of the migrated page.
         std::filesystem::copy_file(argv[1], config); gSettingsFile = config;
         loadKeyBindings(); loadDisplaySettings(); saveKeyBindings(); saveDisplaySettings();
         verifyFixture(argv[1], config);

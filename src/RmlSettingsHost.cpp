@@ -2,6 +2,7 @@
 #ifdef BMS_ENABLE_RMLUI_SETTINGS
 #include "RmlUiRuntime.h"
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/Elements/ElementFormControl.h>
 #include <chrono>
 #include <cstring>
@@ -19,6 +20,9 @@ struct RmlSettingsHost::Impl : Rml::EventListener {
     Rml::ElementDocument* document{};
     HWND hwnd{};
     Change change;
+    Failure failure;
+    std::wstring* errorOut{};
+    bool embedded{}, synchronizing{}, faulted{};
     Metrics stats;
     std::set<int> keys;
     bool dirty = true;
@@ -47,11 +51,16 @@ struct RmlSettingsHost::Impl : Rml::EventListener {
         dirty = true;
     }
     void ProcessEvent(Rml::Event& event) override {
+        if (synchronizing) return;
         auto* element = event.GetTargetElement();
         while (element && element->GetId().empty()) element = element->GetParentNode();
         if (!element) return;
         std::string value = element->GetAttribute<Rml::String>("value", "");
-        if (auto* control = dynamic_cast<Rml::ElementFormControl*>(element)) value = control->GetValue();
+        if (auto* control = dynamic_cast<Rml::ElementFormControl*>(element)) {
+            const auto type = element->GetAttribute<Rml::String>("type", "");
+            if (event.GetType() == "click" && type != "button" && type != "submit") return;
+            value = control->GetValue();
+        }
         if (element->GetAttribute<Rml::String>("type", "") == "checkbox") value = element->HasAttribute("checked") ? "1" : "0";
         if (auto* label = document->GetElementById("probe-status")) label->SetInnerRML("Input received");
         dirty = true;
@@ -110,7 +119,12 @@ struct RmlSettingsHost::Impl : Rml::EventListener {
         }
         if (!self) return DefWindowProcW(window, message, w, l);
         try {
-            if (message == WM_CLOSE) { DestroyWindow(window); return 0; }
+            if (message == WM_CLOSE) {
+                if (self->embedded) PostMessageW(GetParent(window), WM_CLOSE, 0, 0);
+                else DestroyWindow(window);
+                return 0;
+            }
+            if (message == WM_APP + 1) { DestroyWindow(window); return 0; }
             if (message == WM_DESTROY) {
                 KillTimer(window, 1); self->blur();
                 if (self->context) { Rml::RemoveContext(self->context->GetName()); self->context = nullptr; self->document = nullptr; }
@@ -150,6 +164,7 @@ struct RmlSettingsHost::Impl : Rml::EventListener {
                 else PostMessageW(window, WM_CLOSE, 0, 0);
                 return 0;
             }
+            if (message == WM_KEYDOWN && w == VK_F9 && self->embedded) { PostMessageW(GetParent(window), WM_KEYDOWN, w, l); return 0; }
             if (message == WM_SYSKEYDOWN && w == VK_F4 && (l & (1LL << 29))) { PostMessageW(window, WM_CLOSE, 0, 0); return 0; }
             if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) self->keys.insert(int(w));
             if (message == WM_KEYUP || message == WM_SYSKEYUP) self->keys.erase(int(w));
@@ -181,7 +196,13 @@ struct RmlSettingsHost::Impl : Rml::EventListener {
                 return 0; // RmlUi alone owns navigation; do not call IsDialogMessage for this HWND.
             }
         } catch (const std::exception& e) {
-            OutputDebugStringA(e.what()); PostMessageW(window, WM_CLOSE, 0, 0);
+            OutputDebugStringA(e.what());
+            if (self->errorOut) { const std::string text = e.what(); self->errorOut->assign(text.begin(), text.end()); }
+            if (!self->faulted) {
+                self->faulted = true;
+                if (self->failure) self->failure(); // Owner posts fallback outside this RmlUi dispatch.
+                PostMessageW(window, WM_APP + 1, 0, 0);
+            }
         }
         return DefWindowProcW(window, message, w, l);
     }
@@ -189,29 +210,59 @@ struct RmlSettingsHost::Impl : Rml::EventListener {
 RmlSettingsHost::RmlSettingsHost() = default;
 RmlSettingsHost::~RmlSettingsHost() = default;
 bool RmlSettingsHost::open(HWND owner, const std::filesystem::path& path, Change change, bool visible) {
+    return openImpl(owner, path, std::move(change), {}, visible, false);
+}
+bool RmlSettingsHost::openEmbedded(HWND owner, const std::filesystem::path& path, Change change, Failure failure, bool visible) {
+    return openImpl(owner, path, std::move(change), std::move(failure), visible, true);
+}
+bool RmlSettingsHost::openImpl(HWND owner, const std::filesystem::path& path, Change change, Failure failure, bool visible, bool embedded) {
     close(); error_.clear();
     try {
         impl_ = std::make_unique<Impl>(); impl_->runtime = RmlUiRuntime::acquire(); impl_->change = std::move(change);
+        impl_->embedded = embedded; impl_->failure = std::move(failure); impl_->errorOut = &error_;
         WNDCLASSW type{}; type.lpfnWndProc = Impl::procedure; type.hInstance = GetModuleHandleW(nullptr);
         type.lpszClassName = L"BmsRmlSettingsHost"; type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) throw std::runtime_error("Settings class registration failed");
-        HWND window = CreateWindowExW(0, type.lpszClassName, L"RmlUi settings input experiment (F9)", WS_OVERLAPPEDWINDOW,
-            CW_USEDEFAULT, CW_USEDEFAULT, 680, 520, owner, nullptr, type.hInstance, impl_.get());
+        RECT ownerClient{0,0,680,520}; if (embedded) GetClientRect(owner, &ownerClient);
+        HWND window = CreateWindowExW(0, type.lpszClassName, L"RmlUi settings", embedded ? WS_CHILD | WS_CLIPSIBLINGS : WS_OVERLAPPEDWINDOW,
+            embedded ? 0 : CW_USEDEFAULT, embedded ? 0 : CW_USEDEFAULT,
+            ownerClient.right, ownerClient.bottom, owner, nullptr, type.hInstance, impl_.get());
         if (!window) throw std::runtime_error("Settings host window failed");
         impl_->context = impl_->runtime->createContext("bms-settings", {680, 520}, &impl_->ime);
         if (!impl_->context) throw std::runtime_error("Settings context failed");
         impl_->context->SetDensityIndependentPixelRatio(float(GetDpiForWindow(window)) / 96);
+        // Re-parse external CSS on each embedded settings session so a cached
+        // malformed sheet cannot bypass validation on the next open.
+        if (embedded) Rml::Factory::ClearStyleSheetCache();
+        const unsigned issues = impl_->runtime->diagnostics();
         impl_->document = impl_->context->LoadDocument(rmlUtf8(path.generic_wstring()));
         if (!impl_->document) throw std::runtime_error("Settings test document unavailable; native settings remain active");
         impl_->document->AddEventListener("click", impl_.get()); impl_->document->AddEventListener("change", impl_.get());
         impl_->document->Show();
         impl_->context->Update();
+        if (impl_->runtime->diagnostics() != issues) throw std::runtime_error("Settings RML/RCSS contains loading or parsing errors");
         SetTimer(window, 1, 33, nullptr);
         if (visible) ShowWindow(window, SW_SHOW);
         return true;
     } catch (const std::exception& e) {
         const std::string message = e.what(); error_.assign(message.begin(), message.end()); close(); return false;
     }
+}
+bool RmlSettingsHost::setChecked(const std::string& id, bool checked) {
+    if (!impl_ || !impl_->document) return false;
+    impl_->runtime->requireThread();
+    auto* element = impl_->document->GetElementById(id); if (!element) return false;
+    struct Reset { bool& flag; ~Reset() { flag = false; } } reset{impl_->synchronizing};
+    impl_->synchronizing = true;
+    if (checked) element->SetAttribute("checked", ""); else element->RemoveAttribute("checked");
+    impl_->dirty = true; InvalidateRect(impl_->hwnd, nullptr, FALSE); return true;
+}
+bool RmlSettingsHost::setText(const std::string& id, const std::string& text) {
+    if (!impl_ || !impl_->document) return false;
+    impl_->runtime->requireThread();
+    auto* element = impl_->document->GetElementById(id); if (!element) return false;
+    element->SetInnerRML(Rml::StringUtilities::EncodeRml(text)); impl_->dirty = true;
+    InvalidateRect(impl_->hwnd, nullptr, FALSE); return true;
 }
 void RmlSettingsHost::close() {
     if (impl_ && impl_->runtime) impl_->runtime->requireThread();
@@ -262,6 +313,9 @@ struct RmlSettingsHost::Impl {};
 RmlSettingsHost::RmlSettingsHost() = default;
 RmlSettingsHost::~RmlSettingsHost() = default;
 bool RmlSettingsHost::open(HWND, const std::filesystem::path&, Change, bool) { error_ = L"RmlUi settings host is disabled in this build"; return false; }
+bool RmlSettingsHost::openEmbedded(HWND, const std::filesystem::path&, Change, Failure, bool) { error_ = L"RmlUi settings host is disabled in this build"; return false; }
+bool RmlSettingsHost::setChecked(const std::string&, bool) { return false; }
+bool RmlSettingsHost::setText(const std::string&, const std::string&) { return false; }
 void RmlSettingsHost::close() {}
 HWND RmlSettingsHost::window() const noexcept { return nullptr; }
 bool RmlSettingsHost::owns(HWND) const noexcept { return false; }

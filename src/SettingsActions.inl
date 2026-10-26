@@ -141,6 +141,7 @@ HWND settingControl(int id) {
     }
 }
 void refreshSettingControls(int id) {
+    if (gRmlSettingsPageActive) return;
     if (!gSettingsWindow || !IsWindow(gSettingsWindow)) return;
     const int value = readSettingValue(id); HWND control = settingControl(id);
     if (id == ID_COMPOSITION) {

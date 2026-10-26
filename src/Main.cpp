@@ -142,6 +142,8 @@ constexpr int ID_VOLUME_BASE = 1030;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
 constexpr UINT WM_LOAD_PROGRESS = WM_APP + 21;
 constexpr UINT WM_APPLY_SETTINGS = WM_APP + 42;
+constexpr UINT WM_RML_SETTINGS_NAVIGATE = WM_APP + 43;
+constexpr UINT WM_RML_SETTINGS_FALLBACK = WM_APP + 44;
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
 constexpr int ID_RESULT_NEXT = 1250;
@@ -348,6 +350,10 @@ std::vector<bms::Chart> gCharts;
 bms::ui::SongSelectionModel gSongSelection;
 bms::ui::RmlSongListRenderer gRmlSongList;
 bms::ui::RmlSettingsHost gRmlSettingsHost;
+bms::ui::RmlSettingsHost gRmlSettingsPage;
+bool gRmlSettingsPageEnabled = true;
+bool gRmlSettingsPageActive{}, gRmlSettingsPageFailed{}, gNativeOtherFallback{};
+std::filesystem::path gRmlSettingsAssetRoot;
 struct PlayRecord {
     bool played{};
     bool cleared{};
@@ -3666,9 +3672,17 @@ void scrollSettings(HWND window, int position) {
     InvalidateRect(window, nullptr, TRUE);
 }
 
+bool showRmlSettingsPage();
+void hideRmlSettingsPage();
+void refreshAllNativeSettings();
 void selectSettingsCategory(int category) {
+    if (category != 3) gNativeOtherFallback = false;
     gSettingsCategory = std::clamp(category, 0, 4);
     hideSettingsPreviewOverlay();
+    // Prepare the migrated page before replacing the visible native surface.
+    if (gSettingsCategory == 3 && showRmlSettingsPage()) return;
+    hideRmlSettingsPage();
+    ShowWindow(gSettingsBody, SW_SHOW);
     for (const auto& [control, group] : gSettingsControlCategory)
         ShowWindow(control, (group < 0 || group == gSettingsCategory) &&
             (control != gDirectCompositionChoice || gCompositionEnabled) ? SW_SHOW : SW_HIDE);
@@ -3679,6 +3693,7 @@ void selectSettingsCategory(int category) {
             UpdateWindow(gCategoryButtons[i]);
         }
     scrollSettings(gSettingsWindow, 0);
+    refreshAllNativeSettings();
     if (gSettingsWindow) InvalidateRect(gSettingsWindow, nullptr, TRUE);
 }
 
@@ -3729,6 +3744,7 @@ std::wstring hudTextYOffsetLabel(int offset) {
 }
 
 #include "SettingsActions.inl"
+#include "SettingsRmlPage.inl"
 
 void openRmlSettingsProbe() {
     if (!gRmlSettingsHost.open(gSettingsWindow, executableFolder() / L"Assets/UI/settings-probe.rml"))
@@ -3737,7 +3753,25 @@ void openRmlSettingsProbe() {
 
 LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
-    case WM_SIZE: scrollSettings(window, gSettingsScroll); return 0;
+    case WM_SIZE:
+        if (gRmlSettingsPageActive && gRmlSettingsPage.window()) {
+            RECT client{}; GetClientRect(window, &client);
+            MoveWindow(gRmlSettingsPage.window(), 0, 0, client.right, client.bottom, TRUE);
+        } else scrollSettings(window, gSettingsScroll);
+        return 0;
+    case WM_RML_SETTINGS_NAVIGATE:
+        gNativeOtherFallback = lParam != 0;
+        selectSettingsCategory(int(wParam));
+        if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
+        return 0;
+    case WM_RML_SETTINGS_FALLBACK: {
+        const auto error = gRmlSettingsPage.error();
+        gRmlSettingsPageFailed = true; hideRmlSettingsPage(); gRmlSettingsPage.close();
+        selectSettingsCategory(3);
+        if (IsWindowVisible(window) && gCategoryButtons[3]) SetFocus(gCategoryButtons[3]);
+        setBindingStatus(wParam ? L"기존 설정창을 사용합니다." : L"새 설정 화면에 오류가 있어 기존 설정으로 돌아왔습니다. " + error);
+        return 0;
+    }
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
         limits->ptMinTrackSize = {780, 400}; return 0;
@@ -3765,6 +3799,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_CREATE: {
         gSettingsWindow = window;
+        gRmlSettingsPageFailed = false; gNativeOtherFallback = false;
         gSettingsScroll = 0;
         gSettingsCategory = 0;
         gSettingsControlCategory.clear();
@@ -4108,6 +4143,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (lParam && (HIWORD(wParam) == BN_CLICKED || HIWORD(wParam) == CBN_SELCHANGE))
             gAudio.triggerEffect(L"click");
         if (id >= ID_CATEGORY_BASE && id < ID_CATEGORY_BASE + 5) {
+            gNativeOtherFallback = false;
             selectSettingsCategory(id - ID_CATEGORY_BASE);
             return 0;
         }
@@ -4170,6 +4206,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     }
     case WM_CLOSE:
+        gRmlSettingsPage.close(); gRmlSettingsPageActive = false;
         gRmlSettingsHost.close();
         if (gCapturingBindings) cancelKeyBindingCapture();
         hideSettingsPreviewOverlay();
@@ -4178,6 +4215,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     case WM_DESTROY:
         hideSettingsPreviewOverlay();
+        gRmlSettingsPage.close(); gRmlSettingsPageActive = false;
         gSettingsWindow = nullptr;
         gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear(); gSettingsControlRects.clear(); gSettingsBody = nullptr;
         gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gGrooveGaugeChoice = gBind = gHelp = nullptr;
@@ -4222,8 +4260,9 @@ void openSettings() {
     }
     EnableWindow(gWindow, FALSE);
     ShowWindow(settings, SW_SHOW);
-    // Start on the summary tab and keep focus on its navigation button.
-    if (gCategoryButtons[4]) SetFocus(gCategoryButtons[4]);
+    // Start with the migrated, conservative Other page. Native pages remain available.
+    selectSettingsCategory(3);
+    if (!gRmlSettingsPageActive && gCategoryButtons[3]) SetFocus(gCategoryButtons[3]);
 }
 
 COLORREF songDifficultyColor(const bms::Chart& chart) {
@@ -4570,6 +4609,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         const auto results = settingsController().drain();
         for (const auto& [id, value] : settingsController().snapshot()) { (void)value; refreshSettingControls(id); }
         for (const auto& result : results) if (!result.applied) setBindingStatus(result.error);
+        std::wstring status = L"설정을 저장했습니다.";
+        for (const auto& result : results) if (!result.applied) status = result.error;
+        syncRmlSettingsState(status);
         InvalidateRect(window, nullptr, FALSE);
         return 0;
     }
@@ -4920,6 +4962,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_DESTROY:
         settingsController().clearPending();
+        gRmlSettingsPage.close();
         gRmlSettingsHost.close();
         gRmlSongList.reset();
         gStartupSplashImage.reset();
@@ -5169,7 +5212,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         // Bound message processing so continuous input cannot starve a due frame.
         for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
             if (message.message == WM_QUIT) { running = false; break; }
-            if (gRmlSettingsHost.owns(message.hwnd)) {
+            if (gRmlSettingsHost.owns(message.hwnd) || gRmlSettingsPage.owns(message.hwnd)) {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
             if (gSettingsWindow && !gCapturingBindings && message.message == WM_KEYDOWN && message.wParam == VK_F9) {

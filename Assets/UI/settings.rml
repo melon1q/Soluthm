@@ -1,0 +1,27 @@
+<rml><head><title>설정</title><link type="text/rcss" href="settings.rcss" /></head><body>
+<div id="settings-shell">
+  <div class="header"><div class="eyebrow">BMS PLAYER / SETTINGS</div><h1>설정</h1></div>
+  <div class="workspace">
+    <div class="sidebar">
+      <button id="nav-summary">요약</button><button id="nav-gameplay">게임플레이</button>
+      <button id="nav-graphics">그래픽</button><button id="nav-sound">사운드</button>
+      <button id="nav-other" class="active">기타</button>
+    </div>
+    <div class="content">
+      <h2>표시와 시스템</h2><div class="description">필요한 정보만 화면에 표시하세요.</div>
+      <div class="card">
+        <div class="card-row"><div class="setting-copy"><h3>시스템 자원 보기</h3>
+          <div class="description">CPU · 메모리 · GPU 사용량과 플레이 화면의<br/>FPS · BPM · 배속을 함께 표시합니다.</div></div>
+          <div class="toggle"><input id="resource-usage" type="checkbox" /><div id="resource-state">꺼짐</div></div>
+        </div>
+      </div>
+      <div class="card secondary"><h3>나머지 기타 설정</h3>
+        <div class="description">배경 이미지와 자원 사용 상한 등은 기존 설정에서<br/>계속 조정할 수 있습니다.</div>
+        <button id="native-other" class="secondary-button">기타 고급 설정 열기</button>
+      </div>
+      <div class="footnote">설정은 변경 즉시 적용되고 저장됩니다.</div>
+    </div>
+  </div>
+  <div class="footer"><div id="settings-status">변경사항이 자동으로 저장됩니다.</div>
+    <button id="native-fallback" class="text-button">기존 설정창 사용</button><button id="settings-close" class="close-button">닫기 · Esc</button></div>
+</div></body></rml>

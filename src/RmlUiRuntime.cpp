@@ -37,8 +37,10 @@ public:
 class UiSystem final : public SystemInterface_Win32 {
     const std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
 public:
+    unsigned issues{};
     double GetElapsedTime() override { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count(); }
-    bool LogMessage(Rml::Log::Type, const Rml::String& message) override {
+    bool LogMessage(Rml::Log::Type type, const Rml::String& message) override {
+        if (type == Rml::Log::LT_ERROR || type == Rml::Log::LT_ASSERT || type == Rml::Log::LT_WARNING) ++issues;
         OutputDebugStringA(("RmlUi: " + message + "\n").c_str());
         return true;
     }
@@ -152,5 +154,6 @@ Rml::Context* RmlUiRuntime::createContext(const std::string& prefix, Rml::Vector
     return Rml::CreateContext(prefix + "-" + std::to_string(++nextContext_), size, renderer.get(), input);
 }
 void RmlUiRuntime::setInputWindow(HWND window) { requireThread(); services_->system.SetWindow(window); }
+unsigned RmlUiRuntime::diagnostics() const { requireThread(); return services_->system.issues; }
 }
 #endif

@@ -65,6 +65,8 @@ function(bms_attach_song_list_ui target)
                 "${PROJECT_SOURCE_DIR}/Assets/UI/song-list.rml"
                 "${PROJECT_SOURCE_DIR}/Assets/UI/song-list.rcss"
                 "${PROJECT_SOURCE_DIR}/Assets/UI/settings-probe.rml"
+                "${PROJECT_SOURCE_DIR}/Assets/UI/settings.rml"
+                "${PROJECT_SOURCE_DIR}/Assets/UI/settings.rcss"
                 "$<TARGET_FILE_DIR:${target}>/Assets/UI"
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/Assets/Licenses"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
