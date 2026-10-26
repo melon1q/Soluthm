@@ -4,6 +4,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
+#include <utility>
 
 namespace bms::ui {
 class RmlSettingsHost {
@@ -17,6 +19,12 @@ public:
     bool openEmbedded(HWND parent, const std::filesystem::path& document, Change change = {}, Failure failure = {}, bool visible = true);
     bool setChecked(const std::string& id, bool checked);
     bool setText(const std::string& id, const std::string& text);
+    bool setValue(const std::string& id, const std::string& value);
+    bool setOptions(const std::string& id, const std::vector<std::pair<std::string,std::string>>& options);
+    bool setVisible(const std::string& id, bool visible);
+    bool setEnabled(const std::string& id, bool enabled);
+    bool setClass(const std::string& id, const std::string& name, bool active);
+    bool scrollTop(const std::string& id);
     void close();
     HWND window() const noexcept;
     bool owns(HWND window) const noexcept;

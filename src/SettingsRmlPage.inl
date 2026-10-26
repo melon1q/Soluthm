@@ -4,37 +4,70 @@ std::string settingsUtf8(const std::wstring& text) {
     std::string out(length, '\0'); WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), length, nullptr, nullptr);
     return out;
 }
+#include "SettingsRmlBindings.inl"
+constexpr std::array<const char*,5> rmlPageNames{"gameplay","graphics","sound","other","summary"};
+std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) {
+    const int id = bms::SettingsController::canonicalId(command);
+    std::vector<std::pair<std::string,std::string>> options;
+    auto add = [&](int value, const std::wstring& label) { options.emplace_back(std::to_string(value), settingsUtf8(label)); };
+    if (id == ID_FPS) for (size_t i=0;i<frameRateValues.size();++i) add(frameRateValues[i],frameRateLabels[i]);
+    else if (id == ID_SPEED) for(int i=2;i<=40;++i) add(i,number(i/4.0,2)+L"x");
+    else if (id == ID_BGA_DARKNESS) for(int i=0;i<=100;i+=10) add(i,std::to_wstring(i)+L"%");
+    else if (id == ID_NOTE_HEIGHT) for(int i=4;i<=32;i+=2) add(i,std::to_wstring(i)+L" px");
+    else if (id == ID_JUDGEMENT_PROFILE) { int i=0; for(auto s:{L"BASIC",L"EASY",L"NORMAL",L"HARD"}) add(i++,s); }
+    else if (id == ID_GROOVE_GAUGE) { int i=0; for(auto s:{L"NORMAL",L"EASY",L"HARD"}) add(i++,s); }
+    else if (id == ID_BROWSE_BACKGROUND) { int i=0; for(auto s:{L"단색",L"BGA",L"타이틀 이미지",L"사용자 이미지"}) add(i++,s); }
+    else if (id>=ID_COLOR_BASE && id<ID_COLOR_BASE+8) for(int i=0;i<int(gPalette.size());++i) add(i,gPalette[i].name);
+    return options;
+}
 void refreshAllNativeSettings() {
     if (gRmlSettingsPageActive) return;
     for (const auto& [id, value] : settingsController().snapshot()) { (void)value; refreshSettingControls(id); }
 }
 void syncRmlSettingsState(const std::wstring& status = L"") {
     if (!gRmlSettingsPage.window()) return;
-    gRmlSettingsPage.setChecked("resource-usage", gShowResourceUsage);
+    const auto snapshot = settingsController().snapshot();
+    for(const auto& binding:rmlSettingBindings()) {
+        const int value=snapshot.at(bms::SettingsController::canonicalId(binding.command));
+        if(binding.kind==RmlSettingBinding::Check) gRmlSettingsPage.setChecked(binding.element,value!=0);
+        else gRmlSettingsPage.setValue(binding.element,std::to_string(value));
+        if(binding.kind==RmlSettingBinding::Range) gRmlSettingsPage.setText(std::string(binding.element)+"-value",std::to_string(value)+"%");
+    }
+    gRmlSettingsPage.setEnabled("gpu-limit",snapshot.at(ID_COMPOSITION)!=0);
+    gRmlSettingsPage.setText("background-name",gCustomBackgroundName.empty()?"선택된 이미지 없음":settingsUtf8(gCustomBackgroundName));
     gRmlSettingsPage.setText("resource-state", gShowResourceUsage ? "켜짐" : "꺼짐");
     gRmlSettingsPage.setText("settings-status", status.empty() ? "변경사항이 자동으로 저장됩니다." : settingsUtf8(status));
+}
+void runSettingsImagePicker(const std::function<void(HWND)>& picker) {
+    picker(gSettingsWindow);
+    syncRmlSettingsState();
+    if(gRmlSettingsPageActive) { SetFocus(gRmlSettingsPage.window()); gRmlSettingsPage.focus("browse-image"); }
 }
 void hideRmlSettingsPage() {
     if (gRmlSettingsPage.window()) ShowWindow(gRmlSettingsPage.window(), SW_HIDE);
     gRmlSettingsPageActive = false;
 }
 bool showRmlSettingsPage() {
-    if (!gRmlSettingsPageEnabled || gRmlSettingsPageFailed || gNativeOtherFallback || !gSettingsWindow) return false;
+    if (!gRmlSettingsPageEnabled || gRmlSettingsPageFailed || gNativeSettingsFallback || !gSettingsWindow) return false;
     try {
         if (!gRmlSettingsPage.window()) {
             const auto root = gRmlSettingsAssetRoot.empty() ? executableFolder() / L"Assets/UI" : gRmlSettingsAssetRoot;
             std::error_code ec;
             if (!std::filesystem::is_regular_file(root / L"settings.rcss", ec)) throw std::runtime_error("Missing settings.rcss");
             const auto changed = [](const std::string& id, const std::string& value) {
-                if (id == "resource-usage") {
-                    if (!postSetting(ID_RESOURCE_USAGE, value == "1" ? 1 : 0))
-                        syncRmlSettingsState(L"설정 요청을 전달하지 못했습니다.");
+                for(const auto& binding:rmlSettingBindings()) if(id==binding.element) {
+                    try {
+                        size_t used{}; const double parsed=std::stod(value,&used);
+                        if(used!=value.size() || !std::isfinite(parsed) || parsed < INT_MIN || parsed > INT_MAX || parsed!=std::round(parsed) ||
+                            !postSetting(binding.command,static_cast<int>(parsed))) syncRmlSettingsState(L"지원하지 않는 설정 값입니다.");
+                    } catch(const std::exception&) { syncRmlSettingsState(L"지원하지 않는 설정 값입니다."); }
                     return;
                 }
                 if (id == "settings-close") { PostMessageW(gSettingsWindow, WM_CLOSE, 0, 0); return; }
-                if (id == "nav-other" && gRmlSettingsPageActive) return;
+                if (id == "browse-image") { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_PICK_IMAGE,0,0); return; }
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }
-                if (id == "native-other") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_NAVIGATE, 3, 1); return; }
+                for(size_t i=0;i<rmlPageNames.size();++i)
+                    if(id==std::string("native-")+rmlPageNames[i]) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_NAVIGATE,i,1); return; }
                 for (const auto& [name, category] : {std::pair{"nav-summary",4}, {"nav-gameplay",0}, {"nav-graphics",1}, {"nav-sound",2}, {"nav-other",3}})
                     if (id == name) { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_NAVIGATE, category, 0); return; }
             };
@@ -44,8 +77,17 @@ bool showRmlSettingsPage() {
             if (!gRmlSettingsPage.setChecked("resource-usage", gShowResourceUsage) ||
                 !gRmlSettingsPage.setText("settings-status", "변경사항이 자동으로 저장됩니다."))
                 throw std::runtime_error("Settings document is missing required controls");
+            for(const auto& binding:rmlSettingBindings()) {
+                if(binding.kind==RmlSettingBinding::Select) gRmlSettingsPage.setOptions(binding.element,rmlSettingsOptions(binding.command));
+                if(!gRmlSettingsPage.setValue(binding.element,"0")) throw std::runtime_error("Missing settings control");
+            }
         }
         syncRmlSettingsState();
+        for(size_t i=0;i<rmlPageNames.size();++i) {
+            gRmlSettingsPage.setVisible(std::string("page-")+rmlPageNames[i],int(i)==gSettingsCategory);
+            gRmlSettingsPage.setClass(std::string("nav-")+rmlPageNames[i],"active",int(i)==gSettingsCategory);
+        }
+        gRmlSettingsPage.scrollTop("settings-content");
         gRmlSettingsPageActive = true;
         for (const auto& [control, category] : gSettingsControlCategory) { (void)category; ShowWindow(control, SW_HIDE); }
         ShowWindow(gSettingsBody, SW_HIDE);
@@ -53,7 +95,7 @@ bool showRmlSettingsPage() {
         RECT bounds{}; GetClientRect(gSettingsWindow, &bounds);
         SetWindowPos(gRmlSettingsPage.window(), HWND_TOP, 0, 0, bounds.right, bounds.bottom, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         UpdateWindow(gRmlSettingsPage.window());
-        if (IsWindowVisible(gRmlSettingsPage.window())) { SetFocus(gRmlSettingsPage.window()); gRmlSettingsPage.focus("resource-usage"); }
+        if (IsWindowVisible(gRmlSettingsPage.window())) { SetFocus(gRmlSettingsPage.window()); gRmlSettingsPage.focus(std::string("nav-")+rmlPageNames[gSettingsCategory]); }
         return true;
     } catch (const std::exception& e) {
         gRmlSettingsPageFailed = true; gRmlSettingsPage.close(); gRmlSettingsPageActive = false;

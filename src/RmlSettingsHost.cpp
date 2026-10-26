@@ -32,6 +32,12 @@ struct RmlSettingsHost::Impl : Rml::EventListener {
     Microsoft::WRL::ComPtr<ID3D11Texture2D> target, staging;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> view;
     HDC dc{}; HBITMAP bitmap{}; HGDIOBJ original{}; unsigned char* pixels{};
+    template<class Edit> bool edit(const std::string& id, Edit edit) {
+        if (!document) return false;
+        runtime->requireThread(); auto* element=document->GetElementById(id); if(!element)return false;
+        struct Reset { bool& flag; bool previous; ~Reset(){flag=previous;} } reset{synchronizing,synchronizing};
+        synchronizing=true; edit(element); dirty=true; InvalidateRect(hwnd,nullptr,FALSE); return true;
+    }
     ~Impl() {
         if (hwnd) DestroyWindow(hwnd);
         if (context) Rml::RemoveContext(context->GetName());
@@ -161,7 +167,18 @@ struct RmlSettingsHost::Impl : Rml::EventListener {
             if (message == WM_KILLFOCUS || message == WM_CANCELMODE || message == WM_CAPTURECHANGED) self->blur();
             if (message == WM_KEYDOWN && w == VK_ESCAPE) {
                 if (self->ime.IsComposing()) { self->ime.CancelComposition(); self->dirty = true; InvalidateRect(window, nullptr, FALSE); }
-                else PostMessageW(window, WM_CLOSE, 0, 0);
+                else {
+                    Rml::ElementList selects; self->document->QuerySelectorAll(selects,"select");
+                    bool closed = false;
+                    for(auto* select:selects) for(int i=0;i<select->GetNumChildren(true);++i) {
+                        auto* popup=select->GetChild(i);
+                        if(popup->GetTagName()=="selectbox" && popup->IsVisible()) {
+                            select->Blur(); select->Focus(); closed=true;
+                        }
+                    }
+                    if(closed) { self->dirty=true; InvalidateRect(window,nullptr,FALSE); }
+                    else PostMessageW(window, WM_CLOSE, 0, 0);
+                }
                 return 0;
             }
             if (message == WM_KEYDOWN && w == VK_F9 && self->embedded) { PostMessageW(GetParent(window), WM_KEYDOWN, w, l); return 0; }
@@ -264,6 +281,31 @@ bool RmlSettingsHost::setText(const std::string& id, const std::string& text) {
     element->SetInnerRML(Rml::StringUtilities::EncodeRml(text)); impl_->dirty = true;
     InvalidateRect(impl_->hwnd, nullptr, FALSE); return true;
 }
+bool RmlSettingsHost::setValue(const std::string& id,const std::string& value) {
+    return impl_ && impl_->edit(id,[&](Rml::Element* e){
+        if(auto* control=dynamic_cast<Rml::ElementFormControl*>(e))
+            if(control->GetValue()!=value)control->SetValue(value);
+    });
+}
+bool RmlSettingsHost::setOptions(const std::string& id,const std::vector<std::pair<std::string,std::string>>& options) {
+    return impl_ && impl_->edit(id,[&](Rml::Element* e){
+        std::string markup;
+        for(const auto& [value,label]:options)markup+="<option value=\""+Rml::StringUtilities::EncodeRml(value)+"\">"+Rml::StringUtilities::EncodeRml(label)+"</option>";
+        e->SetInnerRML(markup);
+    });
+}
+bool RmlSettingsHost::setVisible(const std::string& id,bool visible) {
+    return impl_ && impl_->edit(id,[&](Rml::Element* e){e->SetProperty("display",visible?"block":"none");});
+}
+bool RmlSettingsHost::setEnabled(const std::string& id,bool enabled) {
+    return impl_ && impl_->edit(id,[&](Rml::Element* e){if(auto* c=dynamic_cast<Rml::ElementFormControl*>(e))c->SetDisabled(!enabled);});
+}
+bool RmlSettingsHost::setClass(const std::string& id,const std::string& name,bool active) {
+    return impl_ && impl_->edit(id,[&](Rml::Element* e){e->SetClass(name,active);});
+}
+bool RmlSettingsHost::scrollTop(const std::string& id) {
+    return impl_ && impl_->edit(id,[&](Rml::Element* e){e->SetScrollTop(0);});
+}
 void RmlSettingsHost::close() {
     if (impl_ && impl_->runtime) impl_->runtime->requireThread();
     impl_.reset();
@@ -273,7 +315,10 @@ bool RmlSettingsHost::owns(HWND hwnd) const noexcept { return window() && (hwnd 
 bool RmlSettingsHost::focus(const std::string& id) {
     if (!impl_ || !impl_->document) return false;
     impl_->runtime->requireThread();
-    auto* e = impl_->document->GetElementById(id); return e && e->Focus();
+    auto* e = impl_->document->GetElementById(id);
+    if(!e || !e->Focus())return false;
+    e->ScrollIntoView(Rml::ScrollIntoViewOptions{Rml::ScrollAlignment::Nearest});
+    impl_->dirty=true; InvalidateRect(impl_->hwnd,nullptr,FALSE); return true;
 }
 std::string RmlSettingsHost::focused() const {
     if (!impl_ || !impl_->context) return {};
@@ -316,6 +361,12 @@ bool RmlSettingsHost::open(HWND, const std::filesystem::path&, Change, bool) { e
 bool RmlSettingsHost::openEmbedded(HWND, const std::filesystem::path&, Change, Failure, bool) { error_ = L"RmlUi settings host is disabled in this build"; return false; }
 bool RmlSettingsHost::setChecked(const std::string&, bool) { return false; }
 bool RmlSettingsHost::setText(const std::string&, const std::string&) { return false; }
+bool RmlSettingsHost::setValue(const std::string&,const std::string&) { return false; }
+bool RmlSettingsHost::setOptions(const std::string&,const std::vector<std::pair<std::string,std::string>>&) { return false; }
+bool RmlSettingsHost::setVisible(const std::string&,bool) { return false; }
+bool RmlSettingsHost::setEnabled(const std::string&,bool) { return false; }
+bool RmlSettingsHost::setClass(const std::string&,const std::string&,bool) { return false; }
+bool RmlSettingsHost::scrollTop(const std::string&) { return false; }
 void RmlSettingsHost::close() {}
 HWND RmlSettingsHost::window() const noexcept { return nullptr; }
 bool RmlSettingsHost::owns(HWND) const noexcept { return false; }

@@ -23,14 +23,19 @@ HWND createSettings() {
         0,0,780,820,gWindow,nullptr,GetModuleHandleW(nullptr),nullptr);
     require(window, "settings creation failed"); EnableWindow(gWindow, FALSE); return window;
 }
+void paintPage(const std::filesystem::path& output = {});
 void click(const std::string& id) {
-    const auto r = gRmlSettingsPage.bounds(id); require(r.right>r.left && r.bottom>r.top, "RML control bounds missing");
+    paintPage();
+    gRmlSettingsPage.focus(id);
+    paintPage();
+    const auto r = gRmlSettingsPage.bounds(id);
+    if(r.right<=r.left || r.bottom<=r.top) throw std::runtime_error("RML control bounds missing: "+id);
     const LPARAM point = MAKELPARAM((r.left+r.right)/2,(r.top+r.bottom)/2);
     const HWND window = gRmlSettingsPage.window();
     SendMessageW(window, WM_MOUSEMOVE, 0, point); SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, point);
     SendMessageW(window, WM_LBUTTONUP, 0, point); pump();
 }
-void paintPage(const std::filesystem::path& output = {}) {
+void paintPage(const std::filesystem::path& output) {
     RECT client{}; GetClientRect(gRmlSettingsPage.window(), &client);
     HDC dc = CreateCompatibleDC(nullptr); BITMAPINFO info{}; info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth=client.right; info.bmiHeader.biHeight=-client.bottom;
@@ -89,7 +94,55 @@ int wmain(int argc,wchar_t** argv) {
         click("resource-usage"); paintPage(output/L"settings-other-on.png");
         require(gShowResourceUsage && GetPrivateProfileIntW(L"System",L"ShowUsage",9,config.c_str())==1,"RML checkbox did not apply/save on");
         require(gameInfoHash()!=offHash,"FPS/BPM/speed area did not follow migrated checkbox");
-        click("nav-sound"); require(gSettingsWindow==settings && gSettingsCategory==2 && !gRmlSettingsPageActive,"category switch did not preserve native window");
+        // Phase 4: every migrated control reads the canonical snapshot, including aliases.
+        for(int category=0;category<5;++category) {
+            selectSettingsCategory(category); paintPage(output/(L"settings-category-"+std::to_wstring(category)+L".png"));
+            require(gRmlSettingsPageActive,"migrated category failed");
+            const auto snapshot=settingsController().snapshot();
+            for(const auto& binding:rmlSettingBindings()) {
+                const auto expected=std::to_string(snapshot.at(bms::SettingsController::canonicalId(binding.command)));
+                if(std::stod(gRmlSettingsPage.value(binding.element))!=std::stod(expected)) throw std::runtime_error(std::string("snapshot mismatch: ")+binding.element);
+            }
+        }
+        selectSettingsCategory(2); paintPage();
+        const int oldVolume=gVolumes[0];
+        require(gRmlSettingsPage.focus("master-volume"),"volume focus failed"); paintPage();
+        SendMessageW(gRmlSettingsPage.window(),WM_KEYDOWN,VK_LEFT,0);
+        SendMessageW(gRmlSettingsPage.window(),WM_KEYUP,VK_LEFT,0); pump(); paintPage();
+        require(gVolumes[0]<oldVolume,"range keyboard did not apply real volume");
+        const auto slider=gRmlSettingsPage.bounds("master-volume/sliderbar");
+        const HWND rmlWindow=gRmlSettingsPage.window();
+        const LPARAM start=MAKELPARAM((slider.left+slider.right)/2,(slider.top+slider.bottom)/2);
+        const LPARAM end=MAKELPARAM(slider.left-50,(slider.top+slider.bottom)/2);
+        SendMessageW(rmlWindow,WM_MOUSEMOVE,0,start);SendMessageW(rmlWindow,WM_LBUTTONDOWN,MK_LBUTTON,start);
+        SendMessageW(rmlWindow,WM_MOUSEMOVE,MK_LBUTTON,end);SendMessageW(rmlWindow,WM_LBUTTONUP,0,end);pump();paintPage();
+        require(gVolumes[0]<oldVolume-1,"mouse drag did not apply volume");
+        const int changedVolume=gVolumes[0];
+        selectSettingsCategory(4);paintPage();
+        require(std::stod(gRmlSettingsPage.value("summary-master"))==changedVolume,"summary volume did not synchronize");
+        selectSettingsCategory(0);paintPage();
+        require(gRmlSettingsPage.focus("game-speed"),"dropdown focus failed");paintPage();
+        const auto oldSpeed=gRmlSettingsPage.value("game-speed");
+        SendMessageW(gRmlSettingsPage.window(),WM_KEYDOWN,VK_DOWN,0);
+        SendMessageW(gRmlSettingsPage.window(),WM_KEYUP,VK_DOWN,0);pump();paintPage();
+        require(gRmlSettingsPage.value("game-speed")!=oldSpeed,"dropdown keyboard failed");
+        const auto changedSpeed=gRmlSettingsPage.value("game-speed");
+        click("game-speed");paintPage();
+        const auto popup=gRmlSettingsPage.bounds("game-speed/selectbox");
+        RECT viewport{};GetClientRect(gRmlSettingsPage.window(),&viewport);
+        require(popup.bottom>popup.top && popup.top>=0 && popup.bottom<=viewport.bottom,"dropdown escaped settings viewport");
+        SendMessageW(gRmlSettingsPage.window(),WM_KEYDOWN,VK_ESCAPE,0);
+        SendMessageW(gRmlSettingsPage.window(),WM_KEYUP,VK_ESCAPE,0);pump();paintPage();
+        selectSettingsCategory(4);paintPage();
+        require(gRmlSettingsPage.value("summary-speed")==changedSpeed,"summary speed diverged");
+        selectSettingsCategory(3);paintPage();
+        runSettingsImagePicker([](HWND){});paintPage();
+        require(gRmlSettingsPage.focused()=="browse-image","cancelled picker did not restore focus");
+        const auto fixedNav=gRmlSettingsPage.bounds("nav-other"),fixedClose=gRmlSettingsPage.bounds("settings-close");
+        gRmlSettingsPage.focus("native-other");paintPage();
+        require(gRmlSettingsPage.bounds("nav-other").top==fixedNav.top && gRmlSettingsPage.bounds("settings-close").top==fixedClose.top,"body scroll moved fixed navigation/footer");
+        click("nav-sound"); require(gSettingsWindow==settings && gSettingsCategory==2 && gRmlSettingsPageActive,"category switch did not preserve embedded window");
+        click("native-sound");
         require(GetWindowLongPtrW(gSettingsBody,GWL_STYLE)&WS_VISIBLE,"native sound page did not return");
         SendMessageW(settings,WM_COMMAND,MAKEWPARAM(ID_CATEGORY_BASE+3,BN_CLICKED),0); paintPage();
         click("native-other"); require(gSettingsCategory==3&&!gRmlSettingsPageActive,"advanced Other settings unavailable");
@@ -101,10 +154,26 @@ int wmain(int argc,wchar_t** argv) {
         RECT smallClient{}; GetClientRect(gRmlSettingsPage.window(),&smallClient);
         const auto closeBounds=gRmlSettingsPage.bounds("settings-close");
         require(closeBounds.top>=0 && closeBounds.bottom<=smallClient.bottom,"small settings window clipped the close footer");
+        selectSettingsCategory(0);paintPage();click("game-speed");paintPage();
+        const auto smallPopup=gRmlSettingsPage.bounds("game-speed/selectbox");
+        require(smallPopup.top>=0&&smallPopup.bottom<=smallClient.bottom,"small-window dropdown escaped viewport");
+        SendMessageW(gRmlSettingsPage.window(),WM_MOUSEWHEEL,MAKEWPARAM(0,-WHEEL_DELTA),MAKELPARAM(700,200));pump();paintPage();
+        require(gRmlSettingsPage.value("game-speed")==changedSpeed,"body wheel changed selected speed");
+        SendMessageW(gRmlSettingsPage.window(),WM_DPICHANGED,MAKEWPARAM(192,192),0);paintPage();
+        const auto dpiClose=gRmlSettingsPage.bounds("settings-close");
+        require(dpiClose.top>=0&&dpiClose.bottom<=smallClient.bottom,"high-DPI update clipped footer");
+        SendMessageW(gRmlSettingsPage.window(),WM_DPICHANGED,MAKEWPARAM(96,96),0);
+        selectSettingsCategory(3);paintPage();
         SetWindowPos(settings,nullptr,0,0,780,820,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
         SendMessageW(settings,WM_RML_SETTINGS_FALLBACK,0,0);
         require(!gRmlSettingsPageActive&&gRmlSettingsPageFailed&&!gShowResourceUsage,"runtime fallback lost applied state");
+        const auto beforeReload=settingsController().snapshot();
         SendMessageW(settings,WM_CLOSE,0,0); gShowResourceUsage=true; loadDisplaySettings();
+        const auto afterReload=settingsController().snapshot();
+        for(const auto& binding:rmlSettingBindings()) {
+            const int id=bms::SettingsController::canonicalId(binding.command);
+            require(beforeReload.at(id)==afterReload.at(id),"migrated setting did not survive INI reload");
+        }
         require(!gShowResourceUsage,"restart did not retain migrated setting");
         settings=createSettings(); selectSettingsCategory(3); paintPage();
         require(gRmlSettingsPage.value("resource-usage")=="0","reopened migrated page lost saved value");

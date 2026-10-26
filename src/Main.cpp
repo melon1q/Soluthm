@@ -144,6 +144,7 @@ constexpr UINT WM_LOAD_PROGRESS = WM_APP + 21;
 constexpr UINT WM_APPLY_SETTINGS = WM_APP + 42;
 constexpr UINT WM_RML_SETTINGS_NAVIGATE = WM_APP + 43;
 constexpr UINT WM_RML_SETTINGS_FALLBACK = WM_APP + 44;
+constexpr UINT WM_RML_SETTINGS_PICK_IMAGE = WM_APP + 45;
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
 constexpr int ID_RESULT_NEXT = 1250;
@@ -352,7 +353,7 @@ bms::ui::RmlSongListRenderer gRmlSongList;
 bms::ui::RmlSettingsHost gRmlSettingsHost;
 bms::ui::RmlSettingsHost gRmlSettingsPage;
 bool gRmlSettingsPageEnabled = true;
-bool gRmlSettingsPageActive{}, gRmlSettingsPageFailed{}, gNativeOtherFallback{};
+bool gRmlSettingsPageActive{}, gRmlSettingsPageFailed{}, gNativeSettingsFallback{};
 std::filesystem::path gRmlSettingsAssetRoot;
 struct PlayRecord {
     bool played{};
@@ -1091,8 +1092,10 @@ void chooseCustomBackground(HWND owner) {
         MessageBoxW(owner, message.c_str(), L"배경 이미지", MB_ICONERROR); return;
     }
     gBrowseBackgroundMode = 3;
-    SendMessageW(gBrowseBackgroundChoice, CB_SETCURSEL, 3, 0);
-    setText(gCustomBackgroundLabel, gCustomBackgroundName);
+    if (!gRmlSettingsPageActive) {
+        SendMessageW(gBrowseBackgroundChoice, CB_SETCURSEL, 3, 0);
+        setText(gCustomBackgroundLabel, gCustomBackgroundName);
+    }
     gBrowseBackdrop.reset(); updateBrowseMedia(); saveDisplaySettings();
     InvalidateRect(gWindow, nullptr, FALSE);
 }
@@ -3676,11 +3679,10 @@ bool showRmlSettingsPage();
 void hideRmlSettingsPage();
 void refreshAllNativeSettings();
 void selectSettingsCategory(int category) {
-    if (category != 3) gNativeOtherFallback = false;
     gSettingsCategory = std::clamp(category, 0, 4);
     hideSettingsPreviewOverlay();
     // Prepare the migrated page before replacing the visible native surface.
-    if (gSettingsCategory == 3 && showRmlSettingsPage()) return;
+    if (showRmlSettingsPage()) return;
     hideRmlSettingsPage();
     ShowWindow(gSettingsBody, SW_SHOW);
     for (const auto& [control, group] : gSettingsControlCategory)
@@ -3760,15 +3762,18 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         } else scrollSettings(window, gSettingsScroll);
         return 0;
     case WM_RML_SETTINGS_NAVIGATE:
-        gNativeOtherFallback = lParam != 0;
+        gNativeSettingsFallback = lParam != 0;
         selectSettingsCategory(int(wParam));
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
+        return 0;
+    case WM_RML_SETTINGS_PICK_IMAGE:
+        runSettingsImagePicker([](HWND owner) { chooseCustomBackground(owner); });
         return 0;
     case WM_RML_SETTINGS_FALLBACK: {
         const auto error = gRmlSettingsPage.error();
         gRmlSettingsPageFailed = true; hideRmlSettingsPage(); gRmlSettingsPage.close();
-        selectSettingsCategory(3);
-        if (IsWindowVisible(window) && gCategoryButtons[3]) SetFocus(gCategoryButtons[3]);
+        selectSettingsCategory(gSettingsCategory);
+        if (IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         setBindingStatus(wParam ? L"기존 설정창을 사용합니다." : L"새 설정 화면에 오류가 있어 기존 설정으로 돌아왔습니다. " + error);
         return 0;
     }
@@ -3799,7 +3804,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_CREATE: {
         gSettingsWindow = window;
-        gRmlSettingsPageFailed = false; gNativeOtherFallback = false;
+        gRmlSettingsPageFailed = false; gNativeSettingsFallback = false;
         gSettingsScroll = 0;
         gSettingsCategory = 0;
         gSettingsControlCategory.clear();
@@ -4143,7 +4148,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (lParam && (HIWORD(wParam) == BN_CLICKED || HIWORD(wParam) == CBN_SELCHANGE))
             gAudio.triggerEffect(L"click");
         if (id >= ID_CATEGORY_BASE && id < ID_CATEGORY_BASE + 5) {
-            gNativeOtherFallback = false;
+            gNativeSettingsFallback = false;
             selectSettingsCategory(id - ID_CATEGORY_BASE);
             return 0;
         }
