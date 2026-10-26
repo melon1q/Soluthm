@@ -1,15 +1,42 @@
-param([string]$DestinationFolder = 'dist')
+param(
+    [string]$DestinationFolder = 'dist-trial',
+    [string]$BuildFolder = 'build-rmlui-song-list/Release'
+)
 $ErrorActionPreference = 'Stop'
-$projectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$buildRoot = Join-Path $projectRoot 'build\Release'
-$dist = Join-Path $projectRoot $DestinationFolder
-$archive = Join-Path $projectRoot 'BmsPlayer-7plus1-Windows-x64.zip'
-if (-not (Test-Path (Join-Path $buildRoot 'BmsPlayer.exe'))) { throw 'Release 빌드가 없습니다. 먼저 CMake 빌드를 실행하세요.' }
-if (-not (Test-Path $dist)) { New-Item -ItemType Directory -Path $dist | Out-Null }
-Copy-Item (Join-Path $buildRoot 'BmsPlayer.exe') $dist -Force
-Copy-Item (Join-Path $projectRoot 'README.md') $dist -Force
-Copy-Item (Join-Path $projectRoot 'Validation\Performance\RESULTS.md') (Join-Path $dist 'Performance.md') -Force
-Copy-Item (Join-Path $buildRoot 'Samples') $dist -Recurse -Force
-Compress-Archive -Path (Join-Path $dist '*') -DestinationPath $archive -CompressionLevel Optimal -Update
-Write-Output $dist
-Write-Output $archive
+$projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$buildRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot $BuildFolder))
+$destination = [IO.Path]::GetFullPath((Join-Path $projectRoot $DestinationFolder))
+
+# Explicit runtime list: no personal songs, settings, tests or old builds.
+$runtimeFiles = @(
+    'BmsPlayer.exe',
+    'Assets/turntable.png', 'Assets/blackbutton.png', 'Assets/whitebutton.png',
+    'Assets/hud-icon-slot.png', 'Assets/hit-splash.png', 'Assets/startup-splash.png',
+    'Assets/levelchange.mp3', 'Assets/click.mp3',
+    'Assets/UI/song-list.rml', 'Assets/UI/song-list.rcss',
+    'Assets/UI/settings.rml', 'Assets/UI/settings.rcss', 'Assets/UI/settings-probe.rml',
+    'Assets/Licenses/Signalsmith-Stretch.txt', 'Assets/Licenses/Signalsmith-Linear.txt',
+    'Assets/Licenses/NVIDIA-NVAPI.txt', 'Assets/Licenses/RmlUi.txt',
+    'Assets/Licenses/RmlUi-Containers.txt', 'Assets/Licenses/FreeType.txt',
+    'Assets/Licenses/FreeType-Licenses.txt'
+)
+$readme = Join-Path $projectRoot 'docs/TrialREADME.md'
+foreach ($relative in $runtimeFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $buildRoot $relative) -PathType Leaf)) {
+        throw "Runtime file missing: $relative. Build the default BmsPlayer target first."
+    }
+}
+if (-not (Test-Path -LiteralPath $readme -PathType Leaf)) { throw 'Trial README is missing.' }
+if (Test-Path -LiteralPath $destination) {
+    throw "Destination already exists: $destination. Choose a new folder to preserve its contents."
+}
+New-Item -ItemType Directory -Path $destination | Out-Null
+foreach ($relative in $runtimeFiles) {
+    $target = Join-Path $destination $relative
+    New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $buildRoot $relative) -Destination $target
+}
+Copy-Item -LiteralPath $readme -Destination (Join-Path $destination 'README.md')
+New-Item -ItemType Directory -Path (Join-Path $destination 'Songs') | Out-Null
+Write-Output "Trial distribution: $destination"
+Write-Output "Runtime files: $($runtimeFiles.Count), plus README.md and an empty Songs folder."

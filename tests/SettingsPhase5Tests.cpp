@@ -99,6 +99,15 @@ int wmain(int argc,wchar_t** argv) {
         require(postSetting(ID_JUDGE_POSITION,-30)&&postSetting(ID_COMBO_TEXT_Y,24)&&postSetting(ID_JUDGEMENT_TEXT_Y,-24)&&postSetting(ID_GEAR_POSITION,2),"preview values rejected");
         pump();paintPage(output/L"phase5-gameplay.png");
         require(gJudgeLineOffset==-30&&gComboTextYOffset==24&&gJudgementTextYOffset==-24&&gGearPosition==2,"preview values not applied");
+        {
+            ensureBackBuffer(nullptr,gWindowWidth,gWindowHeight);
+            const bool oldPlaying=gPlaying;gPlaying=true;gGpuFrame=false;
+            drawGameScreen(gBackBufferDc);gPlaying=oldPlaying;GdiFlush();
+            require(gBackBufferBitmap,"gameplay surface missing");
+            const CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0x00,0x00,0xf8,0x1e,0xf3,0x2e}};
+            Gdiplus::Bitmap preview(gBackBufferBitmap,nullptr);
+            require(preview.Save((output/L"gameplay-preview.png").c_str(),&png)==Gdiplus::Ok,"gameplay preview capture failed");
+        }
         selectSettingsCategory(1);require(!gSettingsPreviewShowing,"page switch left preview showing");paintPage();
         // Native backend rejects an invalid resolution without altering the last valid state.
         const int resolution=readSettingValue(ID_RESOLUTION);require(postSetting(ID_RESOLUTION,int(gResolutionOptions.size())+10),"invalid request not queued");pump();

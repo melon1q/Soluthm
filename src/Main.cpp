@@ -3228,9 +3228,10 @@ void drawGameScreen(HDC dc) {
     const int gaugeX = fieldX + 2;
     const int gaugeY = normalJudgeY + 121;
     const int gaugeWidth = std::max(1, layout.totalWidth() - 4);
-    const RECT gaugeBackground{ gaugeX, gaugeY, gaugeX + gaugeWidth, gaugeY + 14 };
+    constexpr int gaugeHeight = 28;
+    const RECT gaugeBackground{ gaugeX, gaugeY, gaugeX + gaugeWidth, gaugeY + gaugeHeight };
     fillRect(dc, gaugeBackground, RGB(25, 32, 42));
-    const RECT gaugeInterior{ gaugeX + 2, gaugeY + 2, gaugeX + gaugeWidth - 2, gaugeY + 12 };
+    const RECT gaugeInterior{ gaugeX + 2, gaugeY + 2, gaugeX + gaugeWidth - 2, gaugeY + gaugeHeight - 2 };
     fillRect(dc, gaugeInterior, RGB(43, 54, 65));
     const int gaugeFillWidth = static_cast<int>(std::lround((gaugeWidth - 4) * gGrooveGauge.value() / 100.0));
     if (gaugeFillWidth > 0) {
@@ -3244,7 +3245,7 @@ void drawGameScreen(HDC dc) {
     constexpr int iconSize = 52, iconGap = 7, iconCount = 4;
     constexpr int iconRowWidth = iconSize * iconCount + iconGap * (iconCount - 1);
     const int iconLeft = fieldX + (layout.totalWidth() - iconRowWidth) / 2;
-    const int iconTop = gaugeY + 22;
+    const int iconTop = gaugeY + gaugeHeight + 8;
     for (int slot = 0; slot < iconCount; ++slot) {
         const int x = iconLeft + slot * (iconSize + iconGap);
         const RECT iconRect{ x, iconTop, x + iconSize, iconTop + iconSize };
