@@ -353,7 +353,7 @@ bms::ui::SongSelectionModel gSongSelection;
 bms::ui::RmlSongListRenderer gRmlSongList;
 bms::ui::RmlSettingsHost gRmlSettingsHost;
 bms::ui::RmlSettingsHost gRmlSettingsPage;
-bool gRmlSettingsPageEnabled = true;
+bool gRmlSettingsPageEnabled = bms::ui::RmlSettingsHost::available();
 bool gRmlSettingsPageActive{}, gRmlSettingsPageFailed{}, gNativeSettingsFallback{};
 std::filesystem::path gRmlSettingsAssetRoot;
 struct PlayRecord {
@@ -3412,6 +3412,17 @@ void hideSettingsPreviewOverlay() {
     if (gSettingsPreviewOverlay) ShowWindow(gSettingsPreviewOverlay, SW_HIDE);
 }
 
+void releaseSettingsPreviewResources() {
+    hideSettingsPreviewOverlay();
+    if(gSettingsPreviewOverlay) DestroyWindow(gSettingsPreviewOverlay);
+    gSettingsPreviewOverlay=nullptr;
+    if(gSettingsPreviewDc && gSettingsPreviewOriginalBitmap) SelectObject(gSettingsPreviewDc,gSettingsPreviewOriginalBitmap);
+    if(gSettingsPreviewBitmap) DeleteObject(gSettingsPreviewBitmap);
+    if(gSettingsPreviewDc) DeleteDC(gSettingsPreviewDc);
+    gSettingsPreviewDc=nullptr;gSettingsPreviewBitmap=nullptr;gSettingsPreviewOriginalBitmap=nullptr;
+    gSettingsPreviewPixels=nullptr;gSettingsPreviewWidth=gSettingsPreviewHeight=0;
+}
+
 LRESULT CALLBACK settingsPreviewOverlayProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_NCHITTEST: return HTTRANSPARENT;
@@ -3803,6 +3814,10 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         } else if(wParam==1) {
             if(gCapturingBindings) cancelKeyBindingCapture();
             if(gSettingsPreviewShowing) hideSettingsPreviewOverlay();else showSettingsPreviewOverlay();
+        } else if(wParam==ID_HELP) {
+            if(gCapturingBindings) cancelKeyBindingCapture();
+            hideSettingsPreviewOverlay();
+            SendMessageW(gWindow,WM_COMMAND,ID_HELP,0);
         }
         syncRmlSettingsState();
         if(!gCapturingBindings && gRmlSettingsPageActive) SetFocus(gRmlSettingsPage.window());
@@ -4254,6 +4269,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     }
     case WM_CLOSE:
+        // Finish queued value/device commands before saving and releasing the UI.
+        if(IsWindow(gWindow)) SendMessageW(gWindow,WM_APPLY_SETTINGS,0,0);
         gRmlSettingsPage.close(); gRmlSettingsPageActive = false;
         gRmlSettingsHost.close();
         if (gCapturingBindings) cancelKeyBindingCapture();
@@ -4263,7 +4280,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     case WM_DESTROY:
         if(gCapturingBindings) cancelKeyBindingCapture();
-        hideSettingsPreviewOverlay();
+        releaseSettingsPreviewResources();
         gRmlSettingsPage.close(); gRmlSettingsPageActive = false;
         gSettingsWindow = nullptr;
         gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear(); gSettingsControlRects.clear(); gSettingsBody = nullptr;
@@ -4309,9 +4326,9 @@ void openSettings() {
     }
     EnableWindow(gWindow, FALSE);
     ShowWindow(settings, SW_SHOW);
-    // Start with the migrated, conservative Other page. Native pages remain available.
-    selectSettingsCategory(3);
-    if (!gRmlSettingsPageActive && gCategoryButtons[3]) SetFocus(gCategoryButtons[3]);
+    // All categories are connected; open the summary by default. Keep native fallback.
+    selectSettingsCategory(4);
+    if (!gRmlSettingsPageActive && gCategoryButtons[4]) SetFocus(gCategoryButtons[4]);
 }
 
 COLORREF songDifficultyColor(const bms::Chart& chart) {
@@ -5056,15 +5073,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gResultTitleFont) DeleteObject(gResultTitleFont);
         if (gResultDetailsFont) DeleteObject(gResultDetailsFont);
         if (gResultNextFont) DeleteObject(gResultNextFont);
-        hideSettingsPreviewOverlay();
-        if (gSettingsPreviewOverlay) DestroyWindow(gSettingsPreviewOverlay);
+        releaseSettingsPreviewResources();
         if (gControlBrush) DeleteObject(gControlBrush);
         if (gBackBufferDc && gBackBufferOriginalBitmap) SelectObject(gBackBufferDc, gBackBufferOriginalBitmap);
         if (gBackBufferBitmap) DeleteObject(gBackBufferBitmap);
         if (gBackBufferDc) DeleteDC(gBackBufferDc);
-        if (gSettingsPreviewDc && gSettingsPreviewOriginalBitmap) SelectObject(gSettingsPreviewDc, gSettingsPreviewOriginalBitmap);
-        if (gSettingsPreviewBitmap) DeleteObject(gSettingsPreviewBitmap);
-        if (gSettingsPreviewDc) DeleteDC(gSettingsPreviewDc);
         if (gResultBackdropDc && gResultBackdropOriginalBitmap) SelectObject(gResultBackdropDc, gResultBackdropOriginalBitmap);
         if (gResultBackdropBitmap) DeleteObject(gResultBackdropBitmap);
         if (gResultBackdropDc) DeleteDC(gResultBackdropDc);

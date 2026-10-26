@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 namespace bms::ui {
+bool RmlSettingsHost::available() noexcept { return true; }
 namespace {
 void checked(HRESULT hr) { if (FAILED(hr)) throw std::runtime_error("RmlUi settings graphics operation failed"); }
 }
@@ -357,6 +358,7 @@ const std::wstring& RmlSettingsHost::error() const noexcept { return error_; }
 }
 #else
 namespace bms::ui {
+bool RmlSettingsHost::available() noexcept { return false; }
 struct RmlSettingsHost::Impl {};
 RmlSettingsHost::RmlSettingsHost() = default;
 RmlSettingsHost::~RmlSettingsHost() = default;

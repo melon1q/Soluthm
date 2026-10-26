@@ -14,6 +14,7 @@ public:
     using Failure = std::function<void()>;
     struct Metrics { unsigned frames{}; double renderMilliseconds{}; };
     RmlSettingsHost();
+    static bool available() noexcept;
     ~RmlSettingsHost();
     bool open(HWND owner, const std::filesystem::path& document, Change change = {}, bool visible = true);
     bool openEmbedded(HWND parent, const std::filesystem::path& document, Change change = {}, Failure failure = {}, bool visible = true);

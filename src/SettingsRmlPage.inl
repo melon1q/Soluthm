@@ -86,7 +86,7 @@ bool showRmlSettingsPage() {
                     return;
                 }
                 if (id == "settings-close") { PostMessageW(gSettingsWindow, WM_CLOSE, 0, 0); return; }
-                for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"game-preview",1}})
+                for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"game-preview",1},{"settings-help",ID_HELP}})
                     if(id==name) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return; }
                 if (id == "browse-image") { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_PICK_IMAGE,0,0); return; }
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }

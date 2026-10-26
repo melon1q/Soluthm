@@ -49,7 +49,7 @@
 <div class="form-row"><label for="judge-position">판정선 위치</label><div class="range-row"><input id="judge-position" type="range" min="-4096" max="4096" step="1" /><div class="range-value" id="judge-position-value"></div></div></div>
 <div class="form-row"><label for="combo-y">콤보 텍스트 위치</label><div class="range-row"><input id="combo-y" type="range" min="-256" max="256" step="1" /><div class="range-value" id="combo-y-value"></div></div></div>
 <div class="form-row"><label for="judgement-y">판정 텍스트 위치</label><div class="range-row"><input id="judgement-y" type="range" min="-256" max="256" step="1" /><div class="range-value" id="judgement-y-value"></div></div></div>
-<button id="game-preview">플레이 화면 미리보기 켜기 / 끄기</button><div class="description">설정 창을 옆으로 이동하면 미리보기를 함께 볼 수 있습니다.</div><h3>키 배치</h3><div id="key-summary" class="description"></div><button id="bind-keys">키 순서대로 지정</button><button id="cancel-keys">키 지정 취소</button><button id="reset-keys">기본 키로 복원</button></div>
+<button id="game-preview">플레이 화면 미리보기 켜기 / 끄기</button><div class="description">설정 창을 옆으로 이동하면 미리보기를 함께 볼 수 있습니다.</div><h3>키 배치</h3><div id="key-summary" class="description"></div><button id="bind-keys">키 순서대로 지정</button><button id="cancel-keys">키 지정 취소</button><button id="reset-keys">기본 키로 복원</button><button id="settings-help">사용법</button></div>
 <div class="card secondary"><h3>추가 설정</h3><div class="description">기존 게임플레이 화면도 계속 사용할 수 있습니다.</div><button id="native-gameplay" class="secondary-button">기존 게임플레이 설정 열기</button></div>
 <div class="footnote">설정은 변경 즉시 적용되고 저장됩니다.</div></div>
 <div id="page-graphics" style="display:none"><h2>그래픽</h2><div class="description">프레임 목표와 일반 렌더링 옵션을 조정합니다.</div><div class="card">

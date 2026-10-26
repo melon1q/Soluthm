@@ -1,6 +1,6 @@
 option(BMS_ENABLE_RMLUI_SONG_LIST "Render the song list with RmlUi" ON)
 option(BMS_ENABLE_RMLUI "Enable the shared RmlUi runtime" ON)
-option(BMS_ENABLE_RMLUI_SETTINGS "Enable the experimental RmlUi settings input host" ${BMS_ENABLE_RMLUI_SONG_LIST})
+option(BMS_ENABLE_RMLUI_SETTINGS "Enable RmlUi settings with native fallback" ON)
 set(BMS_RMLUI_ACTIVE OFF)
 if(BMS_ENABLE_RMLUI AND (BMS_ENABLE_RMLUI_SONG_LIST OR BMS_ENABLE_RMLUI_SETTINGS))
     set(BMS_RMLUI_ACTIVE ON)
