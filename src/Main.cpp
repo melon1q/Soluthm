@@ -3657,11 +3657,14 @@ void applyScreenMode(bool forceResolution = false) {
         }
     } else {
         SetWindowLongPtrW(gWindow, GWL_STYLE, WS_POPUP | WS_CLIPCHILDREN | WS_VISIBLE);
-        const int width = gResolutionConfigured ? requestedWidth : monitor.rcMonitor.right - monitor.rcMonitor.left;
-        const int height = gResolutionConfigured ? requestedHeight : monitor.rcMonitor.bottom - monitor.rcMonitor.top;
-        const int left = monitor.rcMonitor.left + ((monitor.rcMonitor.right - monitor.rcMonitor.left) - width) / 2;
-        const int top = monitor.rcMonitor.top + ((monitor.rcMonitor.bottom - monitor.rcMonitor.top) - height) / 2;
-        SetWindowPos(gWindow, HWND_TOP, left, top, width, height, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        // A display mode switch can change the monitor rectangle. Borderless
+        // (including fullscreen fallback) must cover the desktop at its current size.
+        MONITORINFOEXW current{};
+        if (getMonitorDisplayInfo(gWindow, current)) monitor = current;
+        const RECT bounds = monitor.rcMonitor;
+        SetWindowPos(gWindow, HWND_TOP, bounds.left, bounds.top,
+            bounds.right - bounds.left, bounds.bottom - bounds.top,
+            SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
     gAppliedScreenMode = gScreenMode;
     gBgaBackplateDirty = true;

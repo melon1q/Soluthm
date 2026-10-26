@@ -107,6 +107,20 @@ int wmain(int argc,wchar_t** argv) {
         click("gpu-enabled");paintPage();
         require(postSetting(ID_SCREEN_MODE,1),"borderless request rejected");pump();paintPage();
         require(gScreenMode==1&&gRmlSettingsPageActive,"borderless transition lost settings context");
+        // Selecting a low resolution must not shrink a borderless window to a
+        // small centered rectangle. Exercise the real queued settings backend.
+        const auto savedResolutions=gResolutionOptions;
+        MONITORINFOEXW monitor{};require(getMonitorDisplayInfo(gWindow,monitor),"monitor query failed");
+        const int monitorWidth=monitor.rcMonitor.right-monitor.rcMonitor.left;
+        const int monitorHeight=monitor.rcMonitor.bottom-monitor.rcMonitor.top;
+        gResolutionOptions.push_back({std::max(1,monitorWidth/2),std::max(1,monitorHeight/2)});
+        require(postSetting(ID_RESOLUTION,int(gResolutionOptions.size())),"low resolution request rejected");pump();paintPage();
+        RECT fullscreenBounds{};GetWindowRect(gWindow,&fullscreenBounds);
+        require(EqualRect(&fullscreenBounds,&monitor.rcMonitor)&&gScreenMode==1,"low resolution left borderless smaller than the monitor");
+        require(postSetting(ID_RESOLUTION,0),"automatic resolution request rejected");pump();
+        GetWindowRect(gWindow,&fullscreenBounds);
+        require(EqualRect(&fullscreenBounds,&monitor.rcMonitor),"automatic resolution did not cover monitor");
+        gResolutionOptions=savedResolutions;
         require(postSetting(ID_DIRECT_COMPOSITION,0)&&postSetting(ID_LOW_LATENCY,0)&&postSetting(ID_SCREEN_MODE,0)&&postSetting(ID_RESOLUTION,0),"device values not queued");pump();paintPage();
         require(gScreenMode==0&&!gResolutionConfigured&&!gDirectCompositionEnabled&&!gReflexRequested,"device values failed to apply");
         require(gRmlSettingsPageActive&&gRmlSettingsPage.value("screen-mode")=="0"&&gRmlSettingsPage.value("summary-screen")=="0","device operation broke RML context/summary");
