@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include "PerformanceTrace.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -66,6 +67,7 @@ public:
         if ((!target && !gpu) || text.empty() || width <= 0 || height <= 0 || scale <= 0) return false;
         auto found = std::find_if(sprites_.begin(), sprites_.end(), [&](const Sprite& item) { return item.text == text && item.font == font && item.color == color && item.outlined == outlined && item.leftAligned == leftAligned; });
         if (found == sprites_.end()) {
+            BMS_PERF_COUNT(textMisses);
             HDC measure = CreateCompatibleDC(nullptr); if (!measure) return false;
             if (font) SelectObject(measure, font);
             SIZE size{}; TEXTMETRICW metrics{};

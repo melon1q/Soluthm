@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "BmsParser.h"
+#include "SongCatalog.h"
 #include "ChartRules.h"
 #include "ChartOptions.h"
 #include "NoteEffects.h"
@@ -7,8 +8,12 @@
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
 #include "SongLibrary.h"
-#include "SongGrouping.h"
+#include "SongSelection.h"
+#include "RmlSongListRenderer.h"
+#include "TextMarquee.h"
 #include "FramePacer.h"
+#include "ResultFade.h"
+#include "FrameStatistics.h"
 #include "LongNoteHold.h"
 #include "Judgement.h"
 #include "PerformanceTrace.h"
@@ -21,7 +26,6 @@
 #include "BgaSwitchState.h"
 #include "BrowseBackdrop.h"
 #include "SongPreview.h"
-#include "PreviewTiming.h"
 #include "UserBackground.h"
 #include "PlayFeedback.h"
 #include "TextPopAnimation.h"
@@ -43,15 +47,21 @@
 
 #include <commctrl.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <shobjidl.h>
 #include <windows.h>
+#include <uxtheme.h>
+#pragma comment(lib, "uxtheme.lib")
 #include <gdiplus.h>
 #include <mmsystem.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cerrno>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cwchar>
 #include <cwctype>
 #include <filesystem>
@@ -63,6 +73,8 @@
 #include <vector>
 #include <mfapi.h>
 #include <dwmapi.h>
+#include <fcntl.h>
+#include <io.h>
 
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "d3d11.lib")
@@ -76,6 +88,7 @@
 namespace {
 
 constexpr int ID_OPEN = 1001;
+constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [Shift + Enter] 연습모드   [Space] 설정   [F2] 곡 폴더 열기   [F5] 다시 검색";
 constexpr int IDI_APP_ICON = 1;
 constexpr int ID_PLAY = 1003;
 constexpr int ID_RESCAN = 1004;
@@ -165,7 +178,7 @@ bool gShowHiddenCharts{};
 bool gHasPartialLoadCharts{};
 std::wstring gPartialLoadSummary;
 std::array<int, 2> gBrowseSelections{ -1, -1 };
-HWND gOpen{}, gRescan{}, gHelp{}, gBind{};
+HWND gHelp{}, gBind{};
 HWND gPracticeWindow{}, gPracticeNext{}, gPracticeBack{};
 HFONT gPracticeHudFont{};
 PracticeMode gPractice;
@@ -177,7 +190,7 @@ HWND gResultNext{};
 std::array<HWND, 4> gPauseButtons{};
 std::wstring gPracticePresetSection;
 size_t gPauseSelection{};
-HWND gSettingsButton{}, gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
+HWND gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gSettingsPreviewOverlay{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{}, gGrooveGaugeChoice{};
 HWND gSummaryFps{}, gSummaryBga{}, gSummarySpeed{}, gSummaryJudgement{}, gSummaryScreenMode{}, gSummaryGauge{};
@@ -197,6 +210,12 @@ std::wstring gMemoryLimitError;
 BrowseBackdrop gBrowseBackdrop;
 SongPreview gSongPreview;
 std::chrono::steady_clock::time_point gBrowseSelectedAt{};
+std::chrono::steady_clock::time_point gBrowseTextStartedAt = std::chrono::steady_clock::now();
+std::wstring gBrowseTextKey;
+bool gBrowseTextOverflow{};
+bool gStartupSplash{};
+int gStartupProgress{};
+std::unique_ptr<Gdiplus::Bitmap> gStartupSplashImage;
 constexpr std::array<int, 6> SOUND_BUFFER_OPTIONS{32, 64, 128, 256, 512, 1024};
 int gSoundBufferFrames = 256;
 HWND gJudgePosition{}, gJudgeValue{};
@@ -276,6 +295,7 @@ FramePacer gFramePacer;
 bool gOutputWakeReady{};
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{}, gListSelectedFont{}, gListLevelFont{}, gListSelectedLevelFont{};
 HFONT gBrowseTitleFont{}, gBrowseLevelFont{}, gBrowseMetadataFont{}, gBrowseRankFont{};
+HFONT gBrowseSongTitleFont{}, gBrowseSongInfoFont{};
 HFONT gComboFont{}, gJudgementFont{};
 HFONT gResultRankFont{}, gResultScoreFont{};
 HFONT gResultTitleFont{}, gResultDetailsFont{}, gResultNextFont{};
@@ -322,16 +342,8 @@ double gBgaVideoStartSeconds{};
 double gMissBgaUntil{};
 ULONG_PTR gGdiPlusToken{};
 std::vector<bms::Chart> gCharts;
-struct SongGroup {
-    std::wstring title;
-    std::wstring artist;
-    std::wstring directory;
-    bms::ChartMode mode{ bms::ChartMode::Unknown };
-    std::vector<size_t> chartIndices;
-    size_t selectedVariant{};
-    size_t previewChartIndex{};
-};
-std::vector<SongGroup> gSongGroups;
+bms::ui::SongSelectionModel gSongSelection;
+bms::ui::RmlSongListRenderer gRmlSongList;
 struct PlayRecord {
     bool played{};
     bool cleared{};
@@ -348,7 +360,6 @@ constexpr UINT_PTR ID_PAUSE_PRESENT_RETRY = 0xB502;
 constexpr auto songListScrollDuration = std::chrono::milliseconds(260);
 constexpr auto songListRepeatInterval = std::chrono::milliseconds(100);
 std::chrono::steady_clock::time_point gLastSongNavigation{};
-bool gSongSortDescending{};
 std::chrono::steady_clock::time_point gSongListScrollStarted{};
 int gSongListScrollTarget{};
 int gSongListScrollApplied{};
@@ -357,6 +368,36 @@ AudioEngine gAudio;
 bool gPlaying = false;
 bool gPaused{};
 bool gShowingResult = false;
+ResultFade gResultFade;
+constexpr UINT_PTR ID_RESULT_FADE = 0xB503;
+std::vector<uint32_t> gResultFadePixels;
+int gResultFadeWidth{}, gResultFadeHeight{};
+
+void resetResultFade() {
+    gResultFade.reset();
+    std::vector<uint32_t>().swap(gResultFadePixels);
+    if (gWindow) KillTimer(gWindow, ID_RESULT_FADE);
+}
+
+void drawResultFade(HDC dc) {
+    if (!gResultFade.active()) return;
+    const auto now = ResultFade::Clock::now();
+    RECT client{}; GetClientRect(gWindow, &client);
+    if (gResultFade.outgoing(now)) {
+        if (!gResultFadePixels.empty()) {
+            BITMAPINFO info{}; info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            info.bmiHeader.biWidth = gResultFadeWidth; info.bmiHeader.biHeight = -gResultFadeHeight;
+            info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
+            StretchDIBits(dc, 0, 0, client.right, client.bottom, 0, 0, gResultFadeWidth, gResultFadeHeight,
+                gResultFadePixels.data(), &info, DIB_RGB_COLORS, SRCCOPY);
+        } else FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    }
+    Gdiplus::Graphics graphics(dc);
+    const auto alpha = static_cast<BYTE>(std::lround(255 * gResultFade.darkness(now)));
+    Gdiplus::SolidBrush overlay(Gdiplus::Color(alpha, 0, 0, 0));
+    graphics.FillRectangle(&overlay, 0, 0, client.right, client.bottom);
+}
+
 ResultScore gResultScore;
 bool gCapturingBindings = false;
 bool gCaptureAwaitRelease = false;
@@ -387,6 +428,9 @@ std::chrono::steady_clock::time_point gJudgementUntil{};
 std::chrono::steady_clock::time_point gFpsEpoch{};
 unsigned gFpsFrameCount{};
 unsigned gMeasuredFps{};
+#ifdef BMS_FRAME_DIAGNOSTICS
+FrameStatistics gFrameStatistics;
+#endif
 int gWindowWidth = 1240;
 int gWindowHeight = 800;
 
@@ -421,7 +465,10 @@ void setText(HWND control, const std::wstring& text) {
     }
 }
 
-void setStatus(const std::wstring& text) { setText(gStatus, text); }
+void setStatus(const std::wstring& text) {
+    setText(gStatus, text);
+    if (gStartupSplash && gWindow) InvalidateRect(gWindow, nullptr, FALSE);
+}
 void updateSelection();
 void updateBrowseMedia();
 void stopBrowseMedia();
@@ -749,6 +796,7 @@ void resetMines() {
         gMineHit.resize(gCharts[gActiveChartIndex].mines.size());
 }
 void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
+    BMS_PERF_SCOPE(judgeLogicMs);BMS_PERF_COUNT(judgements);BMS_PERF_EVENT(3,static_cast<int>(judgement),gPlayhead);
     if (gShowingResult) return;
     auto gaugeJudgement=judgement;
     if((judgement==TimingJudgement::Good && (gChartOptions.crazy.contains(L"good2bad") || gChartOptions.crazy.contains(L"great2bad"))) ||
@@ -841,6 +889,9 @@ void initializeSettingsPath() {
         std::filesystem::path file(overridePath);
         if (file.is_absolute()) { gSettingsFile = file; return; }
     }
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gSettingsFile=executableFolder()/L"BmsPlayer-Test.ini";return;
+#endif
 #ifdef BMS_PERF_DIAGNOSTICS
     gSettingsFile = executableFolder() / L"BmsPlayer-profile.ini";
     return;
@@ -945,23 +996,19 @@ std::wstring recordAccuracyText(int score) {
 }
 
 int selectedGroupIndex() {
-    if (!gList) return -1;
-    const int row = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
-    if (row < 0) return -1;
+    return gSongSelection.selectedGroupIndex();
+}
+
+bool selectSongGroupFromListRow(int row) {
+    if (!gList || row < 0) return false;
     LVITEMW item{};
     item.mask = LVIF_PARAM;
     item.iItem = row;
-    if (!ListView_GetItem(gList, &item)) return -1;
-    return static_cast<int>(item.lParam);
+    return ListView_GetItem(gList, &item) && gSongSelection.selectGroup(static_cast<int>(item.lParam));
 }
 
 int selectedIndex() {
-    const int groupIndex = selectedGroupIndex();
-    if (groupIndex < 0 || groupIndex >= static_cast<int>(gSongGroups.size())) return -1;
-    const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
-    if (group.chartIndices.empty()) return -1;
-    const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
-    return static_cast<int>(group.chartIndices[variant]);
+    return gSongSelection.selectedChartIndex();
 }
 
 void insertSongRow(size_t index);
@@ -979,8 +1026,9 @@ void stopBrowseMedia() {
 void updateBrowseMedia() {
     if (gPlaying || gShowingResult || gLoading || gPracticeWindow) { if (!gBrowseMediaKey.empty()) stopBrowseMedia(); return; }
     const int groupIndex = selectedGroupIndex();
-    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
-        static_cast<int>(gSongGroups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
+    const auto& groups = gSongSelection.groups();
+    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) ?
+        static_cast<int>(groups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
     gSongPreview.pauseWarmup(false);
     const auto* chart = index >= 0 && index < static_cast<int>(gCharts.size()) ? &gCharts[static_cast<size_t>(index)] : nullptr;
     const std::wstring key = (chart ? chart->path.wstring() : L"") + L"|" + std::to_wstring(gBrowseBackgroundMode) +
@@ -997,8 +1045,9 @@ void tickBrowseMedia() {
     updateBrowseMedia();
     // Debounce rapid navigation; do not decode all the songs passed by the cursor.
     const int groupIndex = selectedGroupIndex();
-    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
-        static_cast<int>(gSongGroups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
+    const auto& groups = gSongSelection.groups();
+    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) ?
+        static_cast<int>(groups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
     if (gSongPreviewEnabled && gBrowseAudioKey.empty() && index >= 0 && index < static_cast<int>(gCharts.size()) &&
         std::chrono::steady_clock::now() - gBrowseSelectedAt >= std::chrono::milliseconds(500)) {
         gSongPreview.select(gCharts[static_cast<size_t>(index)]); gBrowseAudioKey = gBrowseMediaKey;
@@ -1033,7 +1082,32 @@ void chooseCustomBackground(HWND owner) {
     InvalidateRect(gWindow, nullptr, FALSE);
 }
 
+void updateHiddenSongsVisibility() {
+    if (!gHiddenSongs) return;
+    const bool hasHidden = std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; });
+    ShowWindow(gHiddenSongs, hasHidden && !gStartupSplash && !gPlaying && !gShowingResult ? SW_SHOWNA : SW_HIDE);
+    EnableWindow(gHiddenSongs, hasHidden && !gLoading);
+}
+
+void finishStartupSplash() {
+    if (!gStartupSplash) return;
+    gStartupSplash = false;
+    gStartupSplashImage.reset();
+    ShowWindow(gList, SW_SHOWNA);
+    updateHiddenSongsVisibility();
+    InvalidateRect(gWindow, nullptr, FALSE);
+    SetFocus(gList);
+}
+
 void updateSelection() {
+    updateHiddenSongsVisibility();
+    const int scrollIndex = selectedIndex();
+    const auto scrollKey = scrollIndex >= 0 && scrollIndex < static_cast<int>(gCharts.size()) ?
+        gCharts[static_cast<size_t>(scrollIndex)].path.wstring() : std::wstring{};
+    if (scrollKey != gBrowseTextKey) {
+        gBrowseTextKey = scrollKey;
+        gBrowseTextStartedAt = std::chrono::steady_clock::now();
+    }
     updateBrowseMedia();
     const int index = selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) {
@@ -1073,7 +1147,9 @@ void showSelectedChartErrors() {
 }
 
 void setSongRowText(size_t index, int rowIndex) {
-    const auto& group = gSongGroups[index];
+    const auto& groups = gSongSelection.groups();
+    if (index >= groups.size()) return;
+    const auto& group = groups[index];
     if (group.chartIndices.empty()) return;
     const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
     const auto& chart = gCharts[group.chartIndices[variant]];
@@ -1097,7 +1173,7 @@ void insertSongRow(size_t index) {
 void refreshSongRow(size_t index) {
     LVFINDINFOW find{}; find.flags = LVFI_PARAM; find.lParam = static_cast<LPARAM>(index);
     const int row = ListView_FindItem(gList, -1, &find);
-    if (index < gSongGroups.size() && row >= 0) setSongRowText(index, row);
+    if (index < gSongSelection.groups().size() && row >= 0) setSongRowText(index, row);
 }
 
 void rebuildSongRows(int preferred = -1) {
@@ -1109,8 +1185,9 @@ void rebuildSongRows(int preferred = -1) {
     int selectedRow = -1;
     size_t hiddenCount = 0;
     for (const auto& chart : gCharts) if (!chart.playable) ++hiddenCount;
-    for (size_t i = 0; i < gSongGroups.size(); ++i) {
-        const auto& group = gSongGroups[i];
+    const auto& groups = gSongSelection.groups();
+    for (size_t i = 0; i < groups.size(); ++i) {
+        const auto& group = groups[i];
         if (group.chartIndices.empty() || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
         if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
         insertSongRow(i);
@@ -1119,6 +1196,9 @@ void rebuildSongRows(int preferred = -1) {
     if (selectedRow >= 0) {
         ListView_SetItemState(gList, selectedRow, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         ListView_EnsureVisible(gList, selectedRow, FALSE);
+        if (!selectSongGroupFromListRow(selectedRow)) gSongSelection.clearSelection();
+    } else {
+        gSongSelection.clearSelection();
     }
     SendMessageW(gList, WM_SETREDRAW, TRUE, 0);
     setText(gHiddenSongs, gShowHiddenCharts ? L"곡 목록으로 돌아가기" : L"숨겨진 파일 보기 (" + std::to_wstring(hiddenCount) + L")");
@@ -1162,12 +1242,7 @@ void tickSongListAnimations() {
 
 bool cycleSelectedVariant(int delta) {
     const int groupIndex = selectedGroupIndex();
-    if (groupIndex < 0 || groupIndex >= static_cast<int>(gSongGroups.size())) return false;
-    auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
-    if (group.chartIndices.size() < 2) return false;
-    const auto count = static_cast<long long>(group.chartIndices.size());
-    const auto current = static_cast<long long>(group.selectedVariant);
-    group.selectedVariant = static_cast<size_t>((current + delta + count) % count);
+    if (!gSongSelection.cycleSelectedVariant(delta)) return false;
     gAudio.triggerEffect(L"levelchange");
     refreshSongRow(static_cast<size_t>(groupIndex));
     updateSelection();
@@ -1184,97 +1259,17 @@ void insertLoadingRow() {
     ListView_InsertItem(gList, &row);
 }
 
-int songNameGroup(const std::wstring& value) {
-    for (wchar_t c : value) {
-        if (c >= L'A' && c <= L'Z' || c >= L'a' && c <= L'z') return 0;
-        if ((c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x1100 && c <= 0x11FF) ||
-            (c >= 0x3130 && c <= 0x318F) || (c >= 0xA960 && c <= 0xA97F) || (c >= 0xD7B0 && c <= 0xD7FF)) return 1;
-        if (!std::iswspace(c) && !std::iswpunct(c) && !(c >= L'0' && c <= L'9')) return 2;
-    }
-    return 2;
-}
-
-int compareTitleText(const std::wstring& left, const std::wstring& right, int group) {
-    if (group == 0) {
-        const int result = CompareStringOrdinal(left.c_str(), static_cast<int>(left.size()), right.c_str(), static_cast<int>(right.size()), TRUE);
-        if (result != 0) return result - CSTR_EQUAL;
-    } else {
-        const wchar_t* locale = group == 1 ? L"ko-KR" : L"ja-JP";
-        const int result = CompareStringEx(locale, NORM_IGNORECASE, left.c_str(), static_cast<int>(left.size()),
-            right.c_str(), static_cast<int>(right.size()), nullptr, nullptr, 0);
-        if (result != 0) return result - CSTR_EQUAL;
-    }
-    const auto a = bms::toLower(left), b = bms::toLower(right);
-    return a < b ? -1 : a > b ? 1 : 0;
-}
-
-void sortSongGroups() {
-    std::stable_sort(gSongGroups.begin(), gSongGroups.end(), [](const SongGroup& left, const SongGroup& right) {
-        const int leftGroup = songNameGroup(left.title), rightGroup = songNameGroup(right.title);
-        int order = leftGroup - rightGroup;
-        if (order == 0) order = compareTitleText(left.title, right.title, leftGroup);
-        if (order == 0) order = compareTitleText(left.artist, right.artist, 2);
-        if (order == 0) order = static_cast<int>(left.mode) - static_cast<int>(right.mode);
-        if (order == 0) order = compareTitleText(left.directory, right.directory, 2);
-        return gSongSortDescending ? order > 0 : order < 0;
-    });
-}
-
 void toggleSongSort() {
-    std::filesystem::path selectedPath;
-    const int selected = selectedIndex();
-    if (selected >= 0 && selected < static_cast<int>(gCharts.size()))
-        selectedPath = gCharts[static_cast<size_t>(selected)].path;
-    gSongSortDescending = !gSongSortDescending;
-    sortSongGroups();
-    int preferred = -1;
-    if (!selectedPath.empty()) {
-        for (size_t i = 0; i < gSongGroups.size() && preferred < 0; ++i)
-            for (const size_t chartIndex : gSongGroups[i].chartIndices)
-                if (gCharts[chartIndex].path == selectedPath) { preferred = static_cast<int>(i); break; }
-    }
+    gSongSelection.toggleSort();
+    const int preferred = gSongSelection.selectedGroupIndex();
     gBrowseSelections.fill(-1);
     gBrowseSelections[gShowHiddenCharts ? 1 : 0] = preferred;
     rebuildSongRows(preferred);
-    setStatus(gSongSortDescending ? L"곡 정렬: Z-A" : L"곡 정렬: A-Z");
+    setStatus(gSongSelection.sortDescending() ? L"곡 정렬: Z-A" : L"곡 정렬: A-Z");
 }
 
 void buildSongGroups() {
-    gSongGroups.clear();
-    const auto baseTitles = bms::canonicalSongTitles(gCharts);
-    std::unordered_map<std::wstring, size_t> byIdentity;
-    byIdentity.reserve(gCharts.size());
-    for (size_t chartIndex = 0; chartIndex < gCharts.size(); ++chartIndex) {
-        const auto& chart = gCharts[chartIndex];
-        auto identity = bms::songGroupIdentity(chart, baseTitles[chartIndex]);
-        auto [entry, inserted] = byIdentity.try_emplace(std::move(identity), gSongGroups.size());
-        if (inserted) {
-            SongGroup group;
-            group.title = baseTitles[chartIndex];
-            group.artist = chart.artist;
-            group.directory = bms::songDirectoryIdentity(chart);
-            group.mode = chart.mode;
-            gSongGroups.push_back(std::move(group));
-        }
-        gSongGroups[entry->second].chartIndices.push_back(chartIndex);
-    }
-
-    for (auto& group : gSongGroups) {
-        std::stable_sort(group.chartIndices.begin(), group.chartIndices.end(), [&](size_t leftIndex, size_t rightIndex) {
-            const auto& left = gCharts[leftIndex];
-            const auto& right = gCharts[rightIndex];
-            if (left.playable != right.playable) return left.playable;
-            const int levelOrder = bms::comparePlayLevelAscending(left, right);
-            if (levelOrder != 0) return levelOrder < 0;
-            const int subtitleGroup = songNameGroup(left.subtitle);
-            const int subtitleOrder = compareTitleText(left.subtitle, right.subtitle, subtitleGroup);
-            if (subtitleOrder != 0) return subtitleOrder < 0;
-            return compareTitleText(left.path.wstring(), right.path.wstring(), 2) < 0;
-        });
-        group.previewChartIndex = bms::sharePreviewTiming(gCharts, group.chartIndices);
-    }
-
-    sortSongGroups();
+    gSongSelection.rebuild(gCharts);
 }
 
 void scanFolder(const std::filesystem::path& folder) {
@@ -1296,10 +1291,11 @@ void scanFolder(const std::filesystem::path& folder) {
     gPartialLoadSummary.clear();
     setText(gFolder, L"곡 폴더: " + libraryRoot.wstring());
     if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", libraryRoot.c_str(), gSettingsFile.c_str());
+    gSongSelection.clear();
     ListView_DeleteAllItems(gList);
     gCharts.clear();
     gChartRecordKeys.clear();
-    gSongGroups.clear();
+    updateHiddenSongsVisibility();
     gShowHiddenCharts = false;
     gBrowseSelections.fill(-1);
     EnableWindow(gHiddenSongs, FALSE);
@@ -1353,11 +1349,11 @@ void scanFolder(const std::filesystem::path& folder) {
         if (levelOrder != 0) return levelOrder < 0;
 
         // Keep equal-level and unranked charts deterministic without inventing levels.
-        const int groupA = songNameGroup(a.title), groupB = songNameGroup(b.title);
+        const int groupA = bms::ui::songNameGroup(a.title), groupB = bms::ui::songNameGroup(b.title);
         if (groupA != groupB) return groupA < groupB;
-        const int titleOrder = compareTitleText(a.title, b.title, groupA);
+        const int titleOrder = bms::ui::compareTitleText(a.title, b.title, groupA);
         if (titleOrder != 0) return titleOrder < 0;
-        return compareTitleText(a.path.wstring(), b.path.wstring(), 2) < 0;
+        return bms::ui::compareTitleText(a.path.wstring(), b.path.wstring(), 2) < 0;
     });
     gLoadResult.scanSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     } catch (const bms::LibraryError& error) { gLoadResult.error = error.message; }
@@ -1438,6 +1434,7 @@ void showBrowseView() {
     gScratchDisc.reset();
     gPlaybackLoadReady = false;
     gTitleFadeOutStarted = {};
+    resetResultFade();
     gShowingResult = false;
     restorePracticeNotes();
     gCapturingBindings = false;
@@ -1455,16 +1452,12 @@ void showBrowseView() {
     gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
     gMissBgaUntil = 0;
-    EnableWindow(gSettingsButton, TRUE);
     ShowWindow(gList, SW_SHOW);
     // These STATIC controls only retain their text. drawBrowseScreen paints
     // the labels directly so child controls cannot erase the animated page.
     ShowWindow(gFolder, SW_HIDE);
     ShowWindow(gStatus, SW_HIDE);
     ShowWindow(gInfo, SW_HIDE);
-    ShowWindow(gOpen, SW_SHOW);
-    ShowWindow(gRescan, SW_SHOW);
-    ShowWindow(gSettingsButton, SW_SHOW);
     ShowWindow(gHiddenSongs, SW_SHOW);
     ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
@@ -1497,9 +1490,8 @@ void beginSelectedChart(bool practice) {
     gPlaybackLoadReady = false;
     gPlaybackLoadStarted = std::chrono::steady_clock::now();
     gTitleFadeOutStarted = {};
-    for (HWND control : {gList, gFolder, gStatus, gInfo, gOpen, gRescan, gSettingsButton, gHiddenSongs})
+    for (HWND control : {gList, gFolder, gStatus, gInfo, gHiddenSongs})
         if (control) ShowWindow(control, SW_HIDE);
-    EnableWindow(gSettingsButton, FALSE);
     setStatus(L"음원을 미리 디코딩하고 있습니다. 파일 수에 따라 잠시 걸릴 수 있습니다.");
     UpdateWindow(gWindow);
     const int videoWidth = gWindowWidth, videoHeight = gWindowHeight;
@@ -1507,7 +1499,11 @@ void beginSelectedChart(bool practice) {
     gLoadWorker = std::thread([path, videoWidth, videoHeight, practiceSettings] {
         const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         try {
+        #ifdef BMS_PERF_DIAGNOSTICS
+            gLoadResult.chart=bms::BmsParser(false,0x20261024).parse(path).chart;
+#else
             gLoadResult.chart = bms::BmsParser().parse(path).chart;
+#endif
             if (!gLoadResult.chart.playable) gLoadResult.error = gLoadResult.chart.blockReason;
             else if (!gLoadCancelled) {
                 gBgaVideos.prepare(gLoadResult.chart,videoWidth,videoHeight,&gLoadCancelled);
@@ -1590,14 +1586,14 @@ void finishSelectedChart() {
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
     gMeasuredFps = 0;
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gFrameStatistics.reset();
+#endif
     BMS_PERF_SESSION(executableFolder() / L"BmsPlayer-performance.csv");
     ShowWindow(gList, SW_HIDE);
     ShowWindow(gFolder, SW_HIDE);
     ShowWindow(gStatus, SW_HIDE);
     ShowWindow(gInfo, SW_HIDE);
-    ShowWindow(gOpen, SW_HIDE);
-    ShowWindow(gRescan, SW_HIDE);
-    ShowWindow(gSettingsButton, SW_HIDE);
     ShowWindow(gHiddenSongs, SW_HIDE);
     ShowWindow(gResultNext, SW_HIDE);
     SetFocus(gWindow);
@@ -1620,6 +1616,20 @@ void finishSelectedChart() {
 }
 
 void finishPlayback() {
+    if (!gPlaying) return; // Finalize scores and capture the frame only once.
+    resetResultFade();
+    gResultFadeWidth = gBackBufferWidth; gResultFadeHeight = gBackBufferHeight;
+    if (gBackBufferWidth > 0 && gBackBufferHeight > 0) {
+        GdiFlush();
+        if (!gCompositionEnabled || !gCompositionPresenter.captureLastFrame(gResultFadePixels, gBackBufferWidth, gBackBufferHeight)) {
+            if (gBackBufferPixels) {
+                const auto* pixels = static_cast<const uint32_t*>(gBackBufferPixels);
+                gResultFadePixels.assign(pixels, pixels + static_cast<size_t>(gBackBufferWidth) * gBackBufferHeight);
+            } else gResultFadePixels.clear();
+        }
+    }
+    // Cover any synchronous repaint caused by tearing down the GPU child window.
+    gResultFade.start();
     gPlaying = false;
     gPaused = false;
     gShowingResult = true;
@@ -1639,9 +1649,10 @@ void finishPlayback() {
     gPressed.fill(false);
     gHolds.fill(LongNoteHold{});
     resetMines();
-    ShowWindow(gResultNext, SW_SHOW);
+    ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
-    SetWindowPos(gResultNext, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    gResultFade.start();
+    SetTimer(gWindow, ID_RESULT_FADE, 4, nullptr);
     SetFocus(gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
 }
@@ -1660,6 +1671,9 @@ void pausePlayback(bool focusMenu = true) {
 }
 
 void resumePlayback() {
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gFrameStatistics.suspend();
+#endif
     if (!gPaused) return;
     if (!gAudio.resume()) {
         showBrowseView();
@@ -1673,6 +1687,9 @@ void resumePlayback() {
 }
 
 void restartPlayback() {
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gFrameStatistics.reset();
+#endif
     if (!gPlaying || !gPaused || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     gPaused = false;
@@ -1774,7 +1791,8 @@ int keyLane(WPARAM key, LPARAM detail) {
 
 void pressLane(int lane) {
     if (!gPlaying || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
-    gPlayhead = gAudio.positionSeconds();
+    BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyDown);
+    gPlayhead = gAudio.positionSeconds();BMS_PERF_EVENT(1,lane,gPlayhead);
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     updateBgaState(chart, gPlayhead);
     gPressed[static_cast<size_t>(lane)] = true;
@@ -2175,6 +2193,7 @@ HANDLE pendingGpuOutputHandle() {
 }
 
 DWORD waitForPlaybackWork(HANDLE timer, DWORD timeout) {
+    BMS_PERF_SCOPE(waitMs);
     std::array<HANDLE, 2> handles{};
     DWORD count = 0;
     if (timer) handles[count++] = timer;
@@ -2491,23 +2510,18 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
 }
 
 struct BrowsePanelLayout {
-    int width{}, titleHeight{}, composerY{}, bpmY{}, levelY{}, startY{}, startHeight{}, infoY{}, slotSize{};
-    int practiceY{}, practiceHeight{}, folderY{}, utilityY{}, slotTop{};
+    int width{}, genreY{}, titleY{}, titleHeight{}, composerY{}, bpmY{}, levelY{}, startY{}, startHeight{}, infoY{}, infoHeight{}, slotSize{}, slotTop{};
     explicit BrowsePanelLayout(int windowWidth, int windowHeight) {
         width = std::max(1, windowWidth - 24 - windowWidth / 3 - 44);
-        const double scale = std::clamp((windowHeight - 400) / 400.0, 0.5, 1.0);
-        titleHeight = std::max(96, static_cast<int>(110 * scale));
-        composerY = 148 + titleHeight + 12;
-        bpmY = composerY + 40;
-        levelY = bpmY + 36;
-        startY = levelY + static_cast<int>(44 * scale);
-        startHeight = std::max(32, static_cast<int>(48 * scale));
-        practiceY = startY + startHeight + 6;
-        practiceHeight = std::max(28, std::min(40, startHeight));
-        infoY = practiceY + practiceHeight + 8;
-        folderY = std::max(windowHeight - 280, practiceY + practiceHeight + 36);
-        utilityY = folderY + 46;
-        slotTop = std::max(windowHeight - 150, utilityY + 64);
+        genreY = 24; titleY = 84;
+        titleHeight = std::clamp(windowHeight / 6, 144, 200);
+        composerY = titleY + titleHeight + 12;
+        bpmY = composerY + 60;
+        levelY = bpmY + 64;
+        startY = levelY + 42; startHeight = 60;
+        infoY = startY + startHeight;
+        slotTop = std::max(windowHeight - 150, infoY + 16);
+        infoHeight = std::clamp(slotTop - infoY - 8, 1, 48);
         slotSize = std::max(24, std::min({100, (width - 48) / 5, windowHeight / 8, windowHeight - 48 - slotTop}));
     }
     RECT slot(int index, int windowHeight) const {
@@ -2557,9 +2571,11 @@ void drawBrowsePlayRecord(HDC dc, const PlayRecord* record, const BrowsePanelLay
         RGB(255, 214, 20));
 }
 
-void drawBrowseScreen(HDC dc) {
+void drawBrowseBackground(HDC dc, const RECT* sourceRegion = nullptr) {
     RECT client{}; GetClientRect(gWindow, &client);
-    fillRect(dc, client, RGB(64, 64, 64));
+    const RECT source = sourceRegion ? *sourceRegion : client;
+    const RECT destination{0, 0, source.right - source.left, source.bottom - source.top};
+    fillRect(dc, destination, RGB(64, 64, 64));
     const int selected = selectedIndex();
     const auto* selectedChart = selected >= 0 && selected < static_cast<int>(gCharts.size()) ? &gCharts[static_cast<size_t>(selected)] : nullptr;
     double backgroundTime = std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseSelectedAt).count();
@@ -2573,46 +2589,101 @@ void drawBrowseScreen(HDC dc) {
         gCustomBackgroundName.empty() ? std::filesystem::path{} : executableFolder() / L"Assets" / gCustomBackgroundName,
         gBackgroundBlur, gBackgroundOpacity, client.right, client.bottom, backgroundTime);
     if (!background.empty()) {
-        if (dc == gBackBufferDc && gBackBufferPixels && gBackBufferWidth == client.right && gBackBufferHeight == client.bottom) {
+        if (!sourceRegion && dc == gBackBufferDc && gBackBufferPixels && gBackBufferWidth == client.right && gBackBufferHeight == client.bottom) {
             GdiFlush(); std::copy(background.begin(), background.end(), static_cast<uint32_t*>(gBackBufferPixels));
         } else if (gGdiPlusToken) {
             Gdiplus::Bitmap bitmap(client.right, client.bottom, client.right * 4, PixelFormat32bppARGB,
                 reinterpret_cast<BYTE*>(const_cast<uint32_t*>(background.data())));
-            Gdiplus::Graphics graphics(dc); graphics.DrawImage(&bitmap, 0, 0, client.right, client.bottom);
+            Gdiplus::Graphics graphics(dc);
+            graphics.DrawImage(&bitmap, Gdiplus::Rect(0, 0, destination.right, destination.bottom),
+                source.left, source.top, destination.right, destination.bottom, Gdiplus::UnitPixel);
         }
     }
-    drawText(dc, L"MUSIC SELECT", 26, 18, RGB(125, 211, 252), gFont);
-    drawText(dc, std::wstring(L"↑ / ↓ 곡 선택   ·   ← / → 채보 변경   ·   S 정렬: ") +
-        (gSongSortDescending ? L"Z-A" : L"A-Z") + L"", 26, 46, RGB(126, 145, 169), gSmallFont);
-    drawText(dc, L"[Enter] 곡 플레이   [Shift + Enter] 연습모드 플레이", 24, gWindowHeight - 22, RGB(226, 232, 240), gSmallFont);
+}
+
+void drawStartupSplash(HDC dc) {
+    const RECT client{0, 0, gWindowWidth, gWindowHeight};
+    fillRect(dc, client, RGB(9, 13, 18));
+    if (gStartupSplashImage && gStartupSplashImage->GetLastStatus() == Gdiplus::Ok) {
+        const double scale = std::min(static_cast<double>(gWindowWidth) / gStartupSplashImage->GetWidth(),
+            static_cast<double>(gWindowHeight) / gStartupSplashImage->GetHeight());
+        const int width = static_cast<int>(gStartupSplashImage->GetWidth() * scale);
+        const int height = static_cast<int>(gStartupSplashImage->GetHeight() * scale);
+        Gdiplus::Graphics graphics(dc);
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        graphics.DrawImage(gStartupSplashImage.get(), (gWindowWidth - width) / 2, (gWindowHeight - height) / 2, width, height);
+    } else {
+        RECT title{24, gWindowHeight / 3, gWindowWidth - 24, gWindowHeight / 2};
+        drawTextBody(dc, L"BMS PLAYER", title, gBrowseTitleFont ? gBrowseTitleFont : gFont, RGB(230, 245, 255));
+    }
+    const int barWidth = std::min(600, gWindowWidth - 96);
+    const int left = (gWindowWidth - barWidth) / 2, top = gWindowHeight - 92;
+    fillRect(dc, RECT{left, top, left + barWidth, top + 4}, RGB(36, 52, 66));
+    fillRect(dc, RECT{left, top, left + barWidth * std::clamp(gStartupProgress, 0, 100) / 100, top + 4}, RGB(101, 219, 255));
+    const int length = GetWindowTextLengthW(gStatus);
+    std::wstring status(static_cast<size_t>(length) + 1, L'\0');
+    GetWindowTextW(gStatus, status.data(), length + 1); status.resize(length);
+    if (status.empty()) status = L"곡 라이브러리를 준비하고 있습니다...";
+    RECT text{24, top + 14, gWindowWidth - 24, gWindowHeight - 20};
+    drawTextBody(dc, status, text, gSmallFont ? gSmallFont : gFont, RGB(204, 222, 235));
+}
+
+void drawBrowseScreen(HDC dc) {
+    gBrowseTextOverflow = false;
+    drawBrowseBackground(dc);
+    drawText(dc, BROWSE_SHORTCUT_HINT, 24, gWindowHeight - 22, RGB(226, 232, 240), gSmallFont);
     const int rightPanel = gWindowWidth - gWindowWidth / 3;
     drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
     const int index = selectedIndex();
     const int saved = SaveDC(dc);
-    IntersectClipRect(dc, 24, 104, 24 + panel.width, panel.infoY);
+    IntersectClipRect(dc, 24, panel.genreY, 24 + panel.width, panel.infoY);
     if (index >= 0 && index < static_cast<int>(gCharts.size())) {
         const auto& chart = gCharts[static_cast<size_t>(index)];
         const int groupIndex = selectedGroupIndex();
-        const auto& title = groupIndex >= 0 && groupIndex < static_cast<int>(gSongGroups.size()) ?
-            gSongGroups[static_cast<size_t>(groupIndex)].title : chart.title;
-        if(!chart.banner.empty() && gGdiPlusToken) {
-            Gdiplus::Bitmap banner(chart.banner.c_str());if(banner.GetLastStatus()==Gdiplus::Ok){Gdiplus::Graphics graphics(dc);graphics.DrawImage(&banner,24+panel.width-220,104,200,50);}
-        }
-        drawText(dc, chart.genre.empty() ? L"장르 미표기" : chart.genre, 24, 104, RGB(168, 179, 193), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
-        RECT titleRect{24, 148, 24 + panel.width, 148 + panel.titleHeight};
-        const auto oldFont = SelectObject(dc, gBrowseTitleFont ? gBrowseTitleFont : gFont);
+        const auto& groups = gSongSelection.groups();
+        const auto& title = groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) ?
+            groups[static_cast<size_t>(groupIndex)].title : chart.title;
+        auto drawSongInfo = [&](const std::wstring& text, int top, int bottom, COLORREF color) {
+            RECT bounds{24, top, 24 + panel.width, bottom};
+            const auto previous = SelectObject(dc, gBrowseSongInfoFont ? gBrowseSongInfoFont : gBrowseMetadataFont);
+            SetTextColor(dc, color); SetBkMode(dc, TRANSPARENT);
+            RECT measured{0, 0, 0, 0};
+            DrawTextW(dc, text.c_str(), -1, &measured, DT_SINGLELINE | DT_CALCRECT | DT_NOPREFIX);
+            const int overflow = std::max(0L, measured.right - (bounds.right - bounds.left));
+            gBrowseTextOverflow |= overflow > 0;
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseTextStartedAt).count();
+            const int savedText = SaveDC(dc);
+            IntersectClipRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
+            bounds.left -= bms::ui::textMarqueeOffset(overflow, seconds);
+            bounds.right = bounds.left + std::max(measured.right, bounds.right - bounds.left);
+            DrawTextW(dc, text.c_str(), -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            if (savedText) RestoreDC(dc, savedText);
+            SelectObject(dc, previous);
+        };
+        drawSongInfo(chart.genre.empty() ? L"장르 미표기" : chart.genre, panel.genreY, panel.titleY, RGB(168, 179, 193));
+        RECT titleRect{24, panel.titleY, 24 + panel.width, panel.titleY + panel.titleHeight};
+        const auto oldFont = SelectObject(dc, gBrowseSongTitleFont ? gBrowseSongTitleFont : gBrowseTitleFont);
         SetTextColor(dc, RGB(245, 248, 252)); SetBkMode(dc, TRANSPARENT);
-        DrawTextW(dc, title.c_str(), -1, &titleRect, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+        RECT measuredTitle{};
+        DrawTextW(dc, title.c_str(), -1, &measuredTitle, DT_SINGLELINE | DT_CALCRECT | DT_NOPREFIX);
+        const int titleOverflow = std::max(0L, measuredTitle.right - panel.width);
+        gBrowseTextOverflow |= titleOverflow > 0;
+        const int titleClip = SaveDC(dc);
+        IntersectClipRect(dc, titleRect.left, titleRect.top, titleRect.right, titleRect.bottom);
+        titleRect.left -= bms::ui::textMarqueeOffset(titleOverflow,
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseTextStartedAt).count());
+        titleRect.right = titleRect.left + std::max(measuredTitle.right, static_cast<LONG>(panel.width));
+        DrawTextW(dc, title.c_str(), -1, &titleRect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        if (titleClip) RestoreDC(dc, titleClip);
         SelectObject(dc, oldFont);
-        drawText(dc, (chart.artist.empty()?std::wstring(L"작곡가 미표기"):chart.artist)+(chart.subartist.empty()?L"":L" / "+chart.subartist), 24, panel.composerY, RGB(210, 220, 232), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
-        drawText(dc, L"BPM  " + number(chart.initialBpm, 1), 24, panel.bpmY, RGB(210, 220, 232), gBrowseMetadataFont ? gBrowseMetadataFont : gSmallFont);
+        drawSongInfo((chart.artist.empty()?std::wstring(L"작곡가 미표기"):chart.artist)+(chart.subartist.empty()?L"":L" / "+chart.subartist), panel.composerY, panel.bpmY, RGB(210, 220, 232));
+        drawSongInfo(L"BPM  " + number(chart.initialBpm, 1), panel.bpmY, panel.levelY, RGB(210, 220, 232));
         drawText(dc, L"[" + (chart.playLevel.empty() ? std::wstring(L"--") : chart.playLevel) + L"]", 24, panel.levelY, RGB(245, 248, 252), gBrowseLevelFont ? gBrowseLevelFont : gFont);
         const auto* record = playRecordForChart(static_cast<size_t>(index));
         drawBrowsePlayRecord(dc, record, panel);
-    } else drawText(dc, L"곡을 선택하세요", 24, 140, RGB(245, 248, 252), gBrowseTitleFont ? gBrowseTitleFont : gFont);
+    } else drawText(dc, L"곡을 선택하세요", 24, panel.titleY, RGB(245, 248, 252), gBrowseSongTitleFont ? gBrowseSongTitleFont : gBrowseTitleFont);
     if (saved) RestoreDC(dc, saved);
-    drawText(dc, L"왼쪽 클릭: 증가  ·  오른쪽 클릭: 감소", 24, panel.slotTop - 24, RGB(168, 179, 193), gSmallFont);
     constexpr std::array<const wchar_t*, 4> judgementNames{L"BASIC", L"EASY", L"NORMAL", L"HARD"};
     constexpr std::array<const wchar_t*, 3> gaugeNames{L"NORMAL", L"EASY", L"HARD"};
     const std::array<std::wstring, 3> values{number(gNoteSpeed, 2) + L"x", judgementNames[static_cast<size_t>(gJudgementProfile)], gaugeNames[static_cast<size_t>(gGrooveGaugeMode)]};
@@ -2641,8 +2712,9 @@ void drawBrowseScreen(HDC dc) {
     // that same surface instead of asking child STATIC controls to erase over it.
     const int margin = 24;
     const int leftWidth = gWindowWidth - gWindowWidth / 3 - margin - 20;
-    const int infoHeight = std::clamp(panel.folderY - panel.infoY - 28, 1, 48);
-    auto drawStoredLabel = [&](HWND control, RECT bounds, bool multiline) {
+    const int infoTop = index >= 0 ? panel.infoY : panel.composerY;
+    const int infoHeight = index >= 0 ? panel.infoHeight : 48;
+    auto drawStoredLabel = [&](HWND control, RECT bounds, bool multiline, bool path = false) {
         if (!control) return;
         const int length = GetWindowTextLengthW(control);
         if (length <= 0) return;
@@ -2653,14 +2725,14 @@ void drawBrowseScreen(HDC dc) {
         const auto oldFont = gSmallFont ? SelectObject(dc, gSmallFont) : nullptr;
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(218, 228, 240));
-        const UINT flags = DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS |
+        const UINT flags = (path ? DT_RIGHT | DT_PATH_ELLIPSIS : DT_LEFT | DT_END_ELLIPSIS) | DT_NOPREFIX |
             (multiline ? DT_TOP | DT_WORDBREAK : DT_SINGLELINE | DT_VCENTER);
         DrawTextW(dc, text.c_str(), copied, &bounds, flags);
         if (oldFont) SelectObject(dc, oldFont);
     };
-    drawStoredLabel(gFolder, {margin, 76, margin + leftWidth, 98}, false);
-    drawStoredLabel(gInfo, {margin, panel.infoY, margin + leftWidth, panel.infoY + infoHeight}, true);
-    drawStoredLabel(gStatus, {margin, gWindowHeight - 46, gWindowWidth - margin, gWindowHeight - 24}, false);
+    drawStoredLabel(gFolder, {rightPanel, gWindowHeight - 46, gWindowWidth - margin, gWindowHeight - 24}, false, true);
+    drawStoredLabel(gInfo, {margin, infoTop, margin + leftWidth, infoTop + infoHeight}, true);
+    drawStoredLabel(gStatus, {margin, gWindowHeight - 46, rightPanel - 16, gWindowHeight - 24}, false);
 
 }
 
@@ -2728,7 +2800,7 @@ void captureBrowseBackdrop() {
     }
 
     drawBrowseScreen(gResultBackdropDc);
-    const std::array<HWND, 8> controls{gFolder, gInfo, gList, gStatus, gOpen, gRescan, gSettingsButton, gHiddenSongs};
+    const std::array<HWND, 5> controls{gFolder, gInfo, gList, gStatus, gHiddenSongs};
     for (HWND control : controls) {
         if (!control || !IsWindowVisible(control)) continue;
         RECT bounds{}, controlClient{};
@@ -2925,6 +2997,10 @@ void drawGameScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
     ++gFpsFrameCount;
     const auto fpsNow = std::chrono::steady_clock::now();
+#ifdef BMS_FRAME_DIAGNOSTICS
+    if(!gPlaying || gPaused)gFrameStatistics.suspend();
+    else if(gFrameStatistics.record(std::chrono::duration<double>(fpsNow.time_since_epoch()).count()))gAudio.triggerEffect(L"fps-drop");
+#endif
     const double fpsElapsed = std::chrono::duration<double>(fpsNow - gFpsEpoch).count();
     if (fpsElapsed >= 1.0) {
         gMeasuredFps = static_cast<unsigned>(std::lround(gFpsFrameCount / fpsElapsed));
@@ -3159,14 +3235,28 @@ void drawGameScreen(HDC dc) {
     const int infoLine = 16;
     const int infoTop = std::max(judgeY + 116, gWindowHeight - 64);
     const COLORREF infoColor = RGB(255, 255, 255);
+    const auto chartText=bms::textAt(chart,gPlayhead);
+    if(!chartText.empty())drawText(dc,chartText,26,infoTop-32,RGB(255,255,255),gFont);
+    if (gShowResourceUsage) {
+#ifdef BMS_FRAME_DIAGNOSTICS
+    static std::wstring diagnosticFps;
+    static auto diagnosticTextTime=fpsNow-std::chrono::seconds(1);
+    if(diagnosticFps.empty() || fpsNow-diagnosticTextTime>=std::chrono::milliseconds(250)) {
+        diagnosticFps=L"FPS NOW "+number(gFrameStatistics.current(),0)+L"  AVG "+number(gFrameStatistics.average(),0)+
+            L"  1% LOW "+number(gFrameStatistics.lowOnePercent(),0)+
+            (gGpuFrame?L"  OUTPUT "+std::to_wstring(gCompositionPresenter.presentationFps()):std::wstring{});
+        diagnosticTextTime=fpsNow;
+    }
+    drawText(dc,diagnosticFps,26,infoTop,infoColor,gSmallFont);
+#else
     const auto fpsText = hybridRendererEnabled && gGpuFrame ? L"FPS  " + std::to_wstring(gMeasuredFps) + L" / OUTPUT  " + std::to_wstring(gCompositionPresenter.presentationFps()) :
         L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == vsyncFps ? std::wstring(L"VSYNC") :
             gTargetFps == 0 ? std::wstring(L"UNLIMITED (MAX 1500)") : std::to_wstring(gTargetFps));
     drawText(dc, fpsText, 26, infoTop, infoColor, gSmallFont);
-    const auto chartText=bms::textAt(chart,gPlayhead);
-    if(!chartText.empty())drawText(dc,chartText,26,infoTop-32,RGB(255,255,255),gFont);
+#endif
     drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
     drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", 26, infoTop + infoLine * 2, infoColor, gSmallFont);
+    }
     }
     }
     drawPracticeHud(dc);
@@ -3347,13 +3437,9 @@ void layoutControls() {
     const int rightX = gWindowWidth - listWidth;
     const int leftWidth = rightX - margin - 20;
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
-    MoveWindow(gFolder, margin, 76, leftWidth, 22, TRUE);
+    MoveWindow(gFolder, rightX, gWindowHeight - 46, std::max(1, listWidth - margin), 22, TRUE);
     MoveWindow(gList, rightX, top, listWidth, gWindowHeight - top - 116, TRUE);
-    MoveWindow(gInfo, margin, panel.infoY, leftWidth, std::clamp(panel.folderY - panel.infoY - 28, 1, 48), TRUE);
-    const int half = (leftWidth - 10) / 2;
-    MoveWindow(gOpen, margin, panel.folderY, leftWidth, 38, TRUE);
-    MoveWindow(gRescan, margin, panel.utilityY, half, 38, TRUE);
-    MoveWindow(gSettingsButton, margin + half + 10, panel.utilityY, half, 38, TRUE);
+    MoveWindow(gInfo, margin, panel.infoY, leftWidth, panel.infoHeight, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
     if (gResultNext) MoveWindow(gResultNext, std::max(12, gWindowWidth - 196), std::max(12, gWindowHeight - 82), 164, 52, TRUE);
     const PauseMenuLayout pauseLayout = pauseMenuLayout(gWindowWidth, gWindowHeight);
@@ -4378,7 +4464,83 @@ COLORREF songDifficultyColor(const bms::Chart& chart) {
     return RGB(248, 113, 113);
 }
 
+bool handleBrowseShortcut(UINT message, WPARAM key, LPARAM flags) {
+    if (message != WM_KEYDOWN && message != WM_KEYUP) return false;
+    const int command = key == VK_SPACE ? ID_SETTINGS : key == VK_F2 ? ID_OPEN : key == VK_F5 ? ID_RESCAN : 0;
+    if (!command || gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
+    if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
+    if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && (!gLoading || command == ID_SETTINGS))
+        SendMessageW(gWindow, WM_COMMAND, command, 0);
+    return true;
+}
+
+bool paintRmlSongList(HWND window, HDC dc) {
+    RECT client{};
+    if (!GetClientRect(window, &client)) return false;
+    std::vector<bms::ui::SongListVisualRow> rows;
+    const int count = ListView_GetItemCount(window);
+    const int first = std::max(0, ListView_GetTopIndex(window));
+    const int end = std::min(count, first + std::max(1, ListView_GetCountPerPage(window)) + 2);
+    const auto& groups = gSongSelection.groups();
+    rows.reserve(static_cast<size_t>(std::max(0, end - first)));
+    for (int rowIndex = first; rowIndex < end; ++rowIndex) {
+        RECT bounds{};
+        if (!ListView_GetItemRect(window, rowIndex, &bounds, LVIR_BOUNDS) || bounds.bottom <= 0 || bounds.top >= client.bottom) continue;
+        LVITEMW item{}; item.mask = LVIF_PARAM; item.iItem = rowIndex;
+        if (!ListView_GetItem(window, &item)) continue;
+        bms::ui::SongListVisualRow row;
+        row.top = bounds.top; row.height = bounds.bottom - bounds.top;
+        row.selected = (ListView_GetItemState(window, rowIndex, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+        row.alternate = rowIndex % 2 != 0;
+        const int groupIndex = static_cast<int>(item.lParam);
+        if (groupIndex < 0 || groupIndex >= static_cast<int>(groups.size()) || groups[static_cast<size_t>(groupIndex)].chartIndices.empty()) {
+            row.title = L"불러오는 중..."; row.level = L"…"; row.difficultyColor = RGB(173, 215, 238);
+        } else {
+            const auto& group = groups[static_cast<size_t>(groupIndex)];
+            const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
+            const size_t chartIndex = group.chartIndices[variant];
+            if (chartIndex >= gCharts.size()) continue;
+            const auto& chart = gCharts[chartIndex];
+            row.title = chart.title + (chart.subtitle.empty() ? L"" : L"  " + chart.subtitle);
+            row.artist = chart.artist.empty() ? L"작곡가 미표기" : chart.artist;
+            row.banner = chart.banner.generic_wstring();
+            row.level = chart.playLevel.empty() ? L"-" : chart.playLevel;
+            row.variant = std::to_wstring(variant + 1) + L" / " + std::to_wstring(group.chartIndices.size());
+            row.difficultyColor = songDifficultyColor(chart); row.blocked = !chart.playable;
+            if (const auto* record = playRecordForChart(chartIndex)) row.lamp = record->cleared ? 1 : 2;
+        }
+        rows.push_back(std::move(row));
+    }
+    // Compose off-screen: clearing the visible list before rebuilding RmlUi
+    // exposed a background-only frame on every selection change.
+    HDC composedDc{};
+    HPAINTBUFFER buffer = BeginBufferedPaint(dc, &client, BPBF_TOPDOWNDIB, nullptr, &composedDc);
+    if (!buffer || !composedDc) {
+        if (buffer) EndBufferedPaint(buffer, FALSE);
+        return false;
+    }
+    POINT origin{}; MapWindowPoints(window, gWindow, &origin, 1);
+    const RECT source{origin.x, origin.y, origin.x + client.right, origin.y + client.bottom};
+    drawBrowseBackground(composedDc, &source);
+    const bool painted = gRmlSongList.paint(composedDc, client.right, client.bottom, rows,
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseTextStartedAt).count());
+    const HRESULT presented = EndBufferedPaint(buffer, painted ? TRUE : FALSE);
+    return painted && SUCCEEDED(presented);
+}
+
 LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR) {
+    if (handleBrowseShortcut(message, wParam, lParam)) return 0;
+    if (gRmlSongList.enabled() && message == WM_ERASEBKGND) return 1;
+    if (gRmlSongList.enabled() && message == WM_PAINT) {
+        PAINTSTRUCT paint{};
+        HDC dc = BeginPaint(window, &paint);
+        if (!paintRmlSongList(window, dc)) DefSubclassProc(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+        EndPaint(window, &paint);
+        return 0;
+    }
+    if (gRmlSongList.enabled() && (message == WM_PRINTCLIENT || (message == WM_PRINT && (lParam & PRF_CLIENT)))) {
+        if (paintRmlSongList(window, reinterpret_cast<HDC>(wParam))) return 0;
+    }
     // Give the list the full client width without a scrollbar gutter.
     if (message == WM_KEYDOWN && !gLoading && wParam == 'S') {
         if ((lParam & (1LL << 30)) == 0) toggleSongSort();
@@ -4433,13 +4595,14 @@ LRESULT handleCustomDraw(LPARAM lParam) {
         } else {
             fillRect(dc, {bounds.left, bounds.bottom - 1, bounds.right, bounds.bottom}, RGB(50, 56, 64));
         }
-        if (groupIndex < 0 || groupIndex >= static_cast<int>(gSongGroups.size())) {
+        const auto& groups = gSongSelection.groups();
+        if (groupIndex < 0 || groupIndex >= static_cast<int>(groups.size())) {
             RECT loading = bounds;
             loading.left += 10;
             SelectObject(dc, gListFont); SetTextColor(dc, RGB(173, 215, 238));
             DrawTextW(dc, L"Loading...", -1, &loading, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         } else {
-            const auto& group = gSongGroups[static_cast<size_t>(groupIndex)];
+            const auto& group = groups[static_cast<size_t>(groupIndex)];
             const size_t chartIndex = group.chartIndices[std::min(group.selectedVariant, group.chartIndices.size() - 1)];
             const auto& chart = gCharts[chartIndex];
             if (const auto* record = playRecordForChart(chartIndex)) {
@@ -4474,10 +4637,12 @@ LRESULT handleCustomDraw(LPARAM lParam) {
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
+        if (gStartupSplash) return 0;
         if (adjustBrowseShortcut(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)), message == WM_LBUTTONDOWN)) return 0;
         break;
     case WM_CREATE: {
         gWindow = window;
+        BufferedPaintInit();
         const int currentThreadPriority = GetThreadPriority(GetCurrentThread());
         if (currentThreadPriority != THREAD_PRIORITY_ERROR_RETURN)
             gDefaultThreadPriority = currentThreadPriority;
@@ -4493,6 +4658,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gListLevelFont = CreateFontW(-25, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gListSelectedLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseTitleFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gBrowseSongTitleFont = CreateFontW(-120, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gBrowseSongInfoFont = CreateFontW(-48, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseRankFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
         gBrowseLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseMetadataFont = CreateFontW(-30, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -4523,9 +4690,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         gInfo = CreateWindowW(L"STATIC", L"곡을 선택하면 상세 정보가 표시됩니다.", WS_CHILD | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_INFO)), nullptr, nullptr);
         gStatus = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 기존 곡 라이브러리를 불러오세요.", WS_CHILD, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), nullptr, nullptr);
-        gOpen = CreateWindowW(L"BUTTON", L"곡 폴더 열기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_OPEN)), nullptr, nullptr);
-        gRescan = CreateWindowW(L"BUTTON", L"다시 검색", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESCAN)), nullptr, nullptr);
-        gSettingsButton = CreateWindowW(L"BUTTON", L"설정 (Space)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SETTINGS)), nullptr, nullptr);
         gHiddenSongs = CreateWindowW(L"BUTTON", L"숨겨진 파일 보기 (0)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_HIDDEN_SONGS)), nullptr, nullptr);
         gResultNext = CreateWindowW(L"BUTTON", L"NEXT", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESULT_NEXT)), nullptr, nullptr);
         SendMessageW(gResultNext, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
@@ -4539,8 +4703,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             ShowWindow(gPauseButtons[i], SW_HIDE);
         }
         EnableWindow(gHiddenSongs, FALSE);
-        for (HWND control : { gFolder, gInfo, gStatus, gOpen, gRescan, gSettingsButton, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
+        for (HWND control : { gFolder, gInfo, gStatus, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
         SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
+        if (gStartupSplash) ShowWindow(gList, SW_HIDE);
+        updateHiddenSongsVisibility();
         layoutControls();
         return 0;
     }
@@ -4559,8 +4725,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return reinterpret_cast<LRESULT>(gControlBrush);
     }
     case WM_LOAD_PROGRESS:
-        if (gLoading && !gLoadResult.playback)
+        if (gLoading && !gLoadResult.playback) {
+            if (gStartupSplash) gStartupProgress = wParam == 1 ? static_cast<int>(lParam) / 4 : 25 + static_cast<int>(lParam) * 3 / 4;
             setStatus((wParam == 1 ? L"곡 폴더 복사 중... " : L"채보 분석 중... ") + std::to_wstring(lParam) + L"%");
+        }
         return 0;
     case WM_LOAD_FINISHED:
         if (gLoadWorker.joinable()) gLoadWorker.join();
@@ -4578,7 +4746,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
         gLoading = false;
-        EnableWindow(gSettingsButton, TRUE);
         EnableWindow(gHiddenSongs, gShowHiddenCharts || std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; }));
         if (gLoadCancelled) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
@@ -4587,10 +4754,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
                 startUiEffects();
-                for (HWND control : {gList, gOpen, gRescan, gSettingsButton, gHiddenSongs})
+                for (HWND control : {gList, gHiddenSongs})
                     if (control) ShowWindow(control, SW_SHOW);
             }
-            setStatus(L"불러오기를 취소했습니다."); updateSelection(); return 0;
+            setStatus(L"불러오기를 취소했습니다."); updateSelection(); finishStartupSplash(); return 0;
         }
         if (!gLoadResult.error.empty()) {
             if (!gLoadResult.playback) ListView_DeleteItem(gList, 0);
@@ -4599,10 +4766,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
                 startUiEffects();
-                for (HWND control : {gList, gOpen, gRescan, gSettingsButton, gHiddenSongs})
+                for (HWND control : {gList, gHiddenSongs})
                     if (control) ShowWindow(control, SW_SHOW);
             }
-            setStatus(gLoadResult.error); updateSelection(); return 0;
+            setStatus(gLoadResult.error); updateSelection(); finishStartupSplash(); return 0;
         }
         if (gLoadResult.playback) finishSelectedChart();
         else {
@@ -4614,7 +4781,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildChartRecordKeys();
             buildSongGroups();
             std::vector<bms::Chart> previews;
-            for (const auto& group : gSongGroups) {
+            for (const auto& group : gSongSelection.groups()) {
                 const auto& chart = gCharts[group.previewChartIndex];
                 if (!chart.playable && chart.previewAudio.empty()) continue;
                 previews.push_back(chart);
@@ -4628,6 +4795,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             setStatus(status);
             startUiEffects();
         }
+        finishStartupSplash();
         return 0;
     case WM_DRAWITEM: {
         auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
@@ -4657,7 +4825,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case ID_RESCAN: gAudio.triggerEffect(L"click"); if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
         case ID_PLAY: gAudio.triggerEffect(L"click"); beginSelectedChart(); return 0;
         case ID_PRACTICE_PLAY: gAudio.triggerEffect(L"click"); openPracticeSetup(); return 0;
-        case ID_RESULT_NEXT: gAudio.triggerEffect(L"click"); if (gShowingResult) showBrowseView(); return 0;
+        case ID_RESULT_NEXT: if (gResultFade.active()) return 0; gAudio.triggerEffect(L"click"); if (gShowingResult) showBrowseView(); return 0;
         case ID_PAUSE_RESUME: resumePlayback(); return 0;
         case ID_PAUSE_RESTART: restartPlayback(); return 0;
         case ID_PAUSE_QUIT: showBrowseView(); return 0;
@@ -4680,6 +4848,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_NOTIFY: {
         auto* header = reinterpret_cast<NMHDR*>(lParam);
         if (header->hwndFrom == gList && header->code == LVN_ITEMCHANGED) {
+            const auto* change = reinterpret_cast<const NMLISTVIEW*>(lParam);
+            if (change->iItem >= 0 && (change->uNewState & LVIS_SELECTED))
+                selectSongGroupFromListRow(change->iItem);
             updateSelection();
             InvalidateRect(gList, nullptr, FALSE);
             return 0;
@@ -4707,6 +4878,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     }
     case WM_KEYDOWN:
+        if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gLoading) { if (wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); } return 0; }
         if (gCapturingBindings) {
             if (wParam == VK_ESCAPE) { cancelKeyBindingCapture(); return 0; }
@@ -4736,6 +4908,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) { pressLane(lane); return 0; }
         } else if (gShowingResult) {
+            if (gResultFade.active()) return 0;
             if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
             return 0;
         } else {
@@ -4745,7 +4918,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             if (wParam == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (wParam == VK_RIGHT && cycleSelectedVariant(1)) return 0;
-            if (wParam == VK_SPACE) { gAudio.triggerEffect(L"click"); openSettings(); return 0; }
             if (wParam == VK_RETURN) { if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup(); else beginSelectedChart(); return 0; }
         }
         break;
@@ -4756,6 +4928,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
     case WM_KEYUP:
+        if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gCapturingBindings) {
             gCaptureAwaitRelease = false;
             return 0;
@@ -4763,7 +4936,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gPlaying) {
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) {
-                gPlayhead = gAudio.positionSeconds();
+                BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyUp);
+                gPlayhead = gAudio.positionSeconds();BMS_PERF_EVENT(2,lane,gPlayhead);
                 showHoldCombo(gHolds[static_cast<size_t>(lane)].takeComboTicks(gPlayhead));
                 const HoldResult result = gHolds[static_cast<size_t>(lane)].release(gPlayhead, currentJudgementWindows().goodMs / 1000.0 * playbackTimingScale());
                 resolveHold(static_cast<size_t>(lane),result);
@@ -4793,6 +4967,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_ERASEBKGND: return 1;
     case WM_TIMER:
+        if (wParam == ID_RESULT_FADE) {
+            if (gResultFade.finished(ResultFade::Clock::now())) {
+                resetResultFade();
+                if (gShowingResult) SetWindowPos(gResultNext, HWND_TOP, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            }
+            InvalidateRect(window, nullptr, FALSE);
+            UpdateWindow(window);
+            return 0;
+        }
         if (wParam == ID_SONG_LIST_ANIMATION) { tickSongListAnimations(); return 0; }
         if (wParam == ID_PAUSE_PRESENT_RETRY) {
             KillTimer(window, ID_PAUSE_PRESENT_RETRY);
@@ -4808,6 +4992,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             PAINTSTRUCT deferred{}; BeginPaint(window, &deferred); EndPaint(window, &deferred);
             return 0; // The simulation update below re-invalidates after input sampling.
         }
+        if (!gPlaying && !gShowingResult && gRmlSongList.enabled() && gList)
+            InvalidateRect(gList, nullptr, FALSE);
         PAINTSTRUCT ps{}; HDC dc = BeginPaint(window, &ps);
         RECT client{};
         GetClientRect(window, &client);
@@ -4843,8 +5029,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (gPlaying) drawGameScreen(gBackBufferDc);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc);
+            else if (gStartupSplash) drawStartupSplash(gBackBufferDc);
             else drawBrowseScreen(gBackBufferDc);
-            drawResourceUsageOverlay(gBackBufferDc);
+            if (!gStartupSplash) drawResourceUsageOverlay(gBackBufferDc);
+            if (gShowingResult) drawResultFade(gBackBufferDc);
             GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
             bool pauseFrameDeferred = false;
             { BMS_PERF_SCOPE(presentMs);
@@ -4869,8 +5057,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gGpuFrame = false;
         } else {
             if (gPlaying) drawGameScreen(dc);
-            else if (gShowingResult) drawResultScreen(dc);
+            else if (gShowingResult) { drawResultScreen(dc); drawResultFade(dc); }
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(dc);
+            else if (gStartupSplash) drawStartupSplash(dc);
             else drawBrowseScreen(dc);
         }
         EndPaint(window, &ps); return 0;
@@ -4881,6 +5070,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        gRmlSongList.reset();
+        gStartupSplashImage.reset();
+        BufferedPaintUnInit();
+        resetResultFade();
         gLoadCancelled = true;
         gPauseButtons.fill(nullptr);
         if (gLoadWorker.joinable()) gLoadWorker.join();
@@ -4901,6 +5094,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gListLevelFont) DeleteObject(gListLevelFont);
         if (gListSelectedLevelFont) DeleteObject(gListSelectedLevelFont);
         if (gBrowseTitleFont) DeleteObject(gBrowseTitleFont);
+        if (gBrowseSongTitleFont) DeleteObject(gBrowseSongTitleFont);
+        if (gBrowseSongInfoFont) DeleteObject(gBrowseSongInfoFont);
         if (gBrowseLevelFont) DeleteObject(gBrowseLevelFont);
         if (gBrowseRankFont) DeleteObject(gBrowseRankFont);
         if (gBrowseMetadataFont) DeleteObject(gBrowseMetadataFont);
@@ -4957,12 +5152,74 @@ bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& i
     return loadRasterPngFile(path, image, 64, 64);
 }
 
+bool writeUtf8(FILE* stream, const std::wstring& text) {
+    if (text.empty()) return true;
+    const int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
+        static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    if (length <= 0) return false;
+    std::string utf8(static_cast<size_t>(length), '\0');
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()),
+        utf8.data(), length, nullptr, nullptr) != length) return false;
+    _setmode(_fileno(stream), _O_BINARY);
+    return std::fwrite(utf8.data(), 1, utf8.size(), stream) == utf8.size() && std::fflush(stream) == 0;
+}
+
+int runCatalogCommand(int argumentCount, wchar_t** arguments) {
+    if (argumentCount < 3) {
+        writeUtf8(stderr, L"사용법: BmsPlayer.exe --catalog <곡 폴더> [--seed <정수>]\n");
+        return 2;
+    }
+
+    const std::filesystem::path folder(arguments[2]);
+    uint64_t seed{};
+    for (int index = 3; index < argumentCount; ++index) {
+        if (std::wcscmp(arguments[index], L"--seed") != 0 || index + 1 >= argumentCount) {
+            writeUtf8(stderr, L"알 수 없는 카탈로그 옵션입니다.\n");
+            return 2;
+        }
+        wchar_t* end{};
+        errno = 0;
+        seed = static_cast<uint64_t>(std::wcstoull(arguments[++index], &end, 10));
+        if (errno == ERANGE || !end || end == arguments[index] || *end != L'\0') {
+            writeUtf8(stderr, L"--seed 값이 올바른 정수가 아닙니다.\n");
+            return 2;
+        }
+    }
+
+    try {
+        const auto charts = bms::scanSongFolder(folder, nullptr, {}, seed);
+        const auto json = bms::serializeSongCatalog(charts, folder, seed);
+        _setmode(_fileno(stdout), _O_BINARY);
+        if (std::fwrite(json.data(), 1, json.size(), stdout) != json.size() || std::fputc('\n', stdout) == EOF ||
+            std::fflush(stdout) != 0) return 3;
+        return 0;
+    } catch (const bms::LibraryError& error) {
+        writeUtf8(stderr, error.message + L"\n");
+        return 1;
+    } catch (...) {
+        writeUtf8(stderr, L"곡 카탈로그를 생성하지 못했습니다.\n");
+        return 1;
+    }
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+    int argumentCount{};
+    wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
+    if (arguments && argumentCount > 1 && std::wcscmp(arguments[1], L"--catalog") == 0) {
+        const int result = runCatalogCommand(argumentCount, arguments);
+        LocalFree(arguments);
+        return result;
+    }
+    if (arguments) LocalFree(arguments);
+
     initializeSettingsPath();
     gPlayRecordsFile = gSettingsFile.empty() ? executableFolder() / L"BmsPlayer-records.ini" :
         gSettingsFile.parent_path() / L"BmsPlayer-records.ini";
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gPlayRecordsFile=gSettingsFile.parent_path()/L"BmsPlayer-Test-records.ini";
+#endif
     loadPlayRecords();
     gSystemResources.initialize();
     Gdiplus::GdiplusStartupInput gdiplusInput;
@@ -4998,6 +5255,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     gAudio.loadEffect(L"levelchange", effectAssets / L"levelchange.mp3", effectLoadError);
     effectLoadError.clear();
     gAudio.loadEffect(L"click", effectAssets / L"click.mp3", effectLoadError);
+#ifdef BMS_FRAME_DIAGNOSTICS
+    gAudio.loadDiagnosticBeep();
+#endif
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES };
     InitCommonControlsEx(&controls);
     WNDCLASSEXW cls{ sizeof(cls) };
@@ -5023,10 +5283,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     previewClass.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     previewClass.lpszClassName = L"BmsPlayerSettingsPreviewOverlay";
     RegisterClassExW(&previewClass);
+    gStartupSplash = true;
+    gStartupProgress = 0;
+    gStartupSplashImage.reset(Gdiplus::Bitmap::FromFile((executableFolder() / L"Assets/startup-splash.png").c_str()));
+    if (gStartupSplashImage && gStartupSplashImage->GetLastStatus() != Gdiplus::Ok) gStartupSplashImage.reset();
     HWND window = CreateWindowExW(0, cls.lpszClassName, L"BMS Player — 7+1 Key", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
+#ifdef BMS_FRAME_DIAGNOSTICS
+    if(window)SetWindowTextW(window,L"BMS Player — TEST / FPS Diagnostics");
+#endif
     if (!window) {
         MFShutdown(); if (gTimerResolutionRequested) timeEndPeriod(1); CoUninitialize(); return 1;
     }
+    setStatus(L"곡 라이브러리를 준비하고 있습니다...");
     ShowWindow(window, show);
     applyScreenMode(true);
     UpdateWindow(window);
@@ -5035,6 +5303,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (startupFolder.empty() || !std::filesystem::is_directory(startupFolder, startupFolderError))
         startupFolder = executableFolder() / L"Songs";
     scanFolder(startupFolder);
+    if (!gLoading) finishStartupSplash();
     MSG message{};
     bool running = true;
     while (running) {
@@ -5042,6 +5311,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         bool latencyFrame = false;
         if (gPlaying && !gPaused && gCompositionEnabled && !gGpuUnavailable &&
             (latencyControl.active() == latency::Mode::Reflex || gFramePacer.due())) {
+            BMS_PERF_SCOPE(latencyWaitMs);
             latencyFrame = latencyControl.beginFrame();
         }
         gLatencyInputPump = latencyFrame;
@@ -5086,10 +5356,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                     continue;
                 }
             }
-            // This shortcut also works while the list or any browse button owns focus.
+            // Browse shortcuts also work while the list or hidden-files control owns focus.
             if (gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN &&
                 (message.wParam == VK_RETURN || message.wParam == VK_ESCAPE)) {
-                showBrowseView();
+                if (!gResultFade.active()) showBrowseView();
                 continue;
             }
             if (!gPlaying && !gShowingResult && !gSettingsWindow && !gPracticeWindow && !gLoading &&
@@ -5105,11 +5375,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 }
                 continue;
             }
-            if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_SPACE) {
-                if ((message.lParam & (1LL << 30)) == 0) openSettings();
-                continue;
-            }
-            if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_SPACE) continue;
+            if (handleBrowseShortcut(message.message, message.wParam, message.lParam)) continue;
             if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
                 if (!gLoading && (message.lParam & (1LL << 30)) == 0) {
                     if (MessageBoxW(gWindow, L"BMS Player를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
@@ -5133,7 +5399,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         if (!gPlaying && !gShowingResult && !gLoading) {
             tickBrowseMedia();
-            if (gBrowseBackgroundMode == 1) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
+            if (gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()) {
+                InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
+            }
         } else if (!gBrowseMediaKey.empty()) stopBrowseMedia();
         if (gPlaying && gPaused) {
             const DWORD waitResult = waitForPlaybackWork(nullptr, gShowResourceUsage ? 500 : INFINITE);
@@ -5177,7 +5445,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             UpdateWindow(gWindow);
             MsgWaitForMultipleObjectsEx(0, nullptr, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         } else {
-            const bool hasPeriodicBrowseWork = gBrowseBackgroundMode == 1 || gSongPreviewEnabled;
+            const bool hasPeriodicBrowseWork = gBrowseBackgroundMode == 1 || gSongPreviewEnabled ||
+                gBrowseTextOverflow || gRmlSongList.needsAnimation();
             const DWORD waitMs = hasPeriodicBrowseWork ? 33 : gShowResourceUsage ? 500 : INFINITE;
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (gShowResourceUsage && !hasPeriodicBrowseWork && waitResult == WAIT_TIMEOUT) {

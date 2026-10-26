@@ -1,4 +1,5 @@
 #include "SongLibrary.h"
+#include "RustBackend.h"
 #include "ExperimentProfile.h"
 #ifdef BMS_USE_ONETBB
 #include <oneapi/tbb/task_arena.h>
@@ -199,17 +200,20 @@ ImportedFolder importSongFolder(const fs::path& sourcePath, const fs::path& libr
     }
 }
 
-std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool* cancelled, const LibraryProgress& progress) {
+std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool* cancelled,
+    const LibraryProgress& progress, uint64_t seed) {
     BMS_TRACE_ZONE("Song library scan");
     if (!fs::is_directory(folder)) throw LibraryError(L"곡 폴더를 찾을 수 없습니다: " + folder.wstring());
     std::vector<fs::path> paths;
-    std::error_code ec;
-    for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
-         it != end; it.increment(ec)) {
-        checkCancelled(cancelled);
-        if (ec) { ec.clear(); continue; }
-        if (chartExtension(it->path()) && it->is_regular_file(ec) && !ec) paths.push_back(it->path());
-        ec.clear();
+    if (!rust_backend::discoverCharts(folder, cancelled, paths)) {
+        std::error_code ec;
+        for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
+             it != end; it.increment(ec)) {
+            checkCancelled(cancelled);
+            if (ec) { ec.clear(); continue; }
+            if (chartExtension(it->path()) && it->is_regular_file(ec) && !ec) paths.push_back(it->path());
+            ec.clear();
+        }
     }
     checkCancelled(cancelled);
     std::map<fs::path, std::vector<size_t>> grouped;
@@ -229,7 +233,7 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
             while (!isCancelled(cancelled) && !failed) {
                 const size_t group = nextGroup.fetch_add(1);
                 if (group >= groups.size()) break;
-                BmsParser parser(true);
+                BmsParser parser(true, seed);
                 for (size_t index : groups[group]) {
                     if (isCancelled(cancelled) || failed) break;
                     try { charts[index] = parser.parse(paths[index]).chart; }

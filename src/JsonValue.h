@@ -1,4 +1,5 @@
 #pragma once
+#include "RustBackend.h"
 #include <cmath>
 #include <cwctype>
 #include <map>
@@ -15,7 +16,7 @@ struct JsonValue {
     double num(double fallback=0) const {return type==Type::Number?number:fallback;}
     std::wstring str(const std::wstring& fallback=L"") const {return type==Type::String?string:fallback;}
 };
-class JsonReader {
+class JsonReaderCpp {
     const std::wstring& text_;size_t at_{};
     [[noreturn]] void fail() const {throw std::runtime_error("invalid JSON at character "+std::to_string(at_));}
     void space(){while(at_<text_.size() && (text_[at_]==L' ' || text_[at_]==L'\r' || text_[at_]==L'\n' || text_[at_]==L'\t'))++at_;}
@@ -48,7 +49,13 @@ class JsonReader {
         }return out;
     }
 public:
-    explicit JsonReader(const std::wstring& text):text_(text){}
+    explicit JsonReaderCpp(const std::wstring& text):text_(text){}
     JsonValue read(){auto out=value(0);space();if(at_!=text_.size())fail();return out;}
+};
+class JsonReader {
+    const std::wstring& text_;
+public:
+    explicit JsonReader(const std::wstring& text):text_(text){}
+    JsonValue read(){JsonValue out;if(rust_backend::readJson(text_,out))return out;return JsonReaderCpp(text_).read();}
 };
 } // namespace bms

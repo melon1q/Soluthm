@@ -209,6 +209,24 @@ public:
     uint64_t uploadedBytes() const { return uploadedBytes_; }
     double gpuMilliseconds() const { return totalGpuMilliseconds_; }
     uint64_t gpuSamples() const { return gpuSamples_; }
+    // Read back once at the end of a song, never in the gameplay frame loop.
+    bool captureLastFrame(std::vector<uint32_t>& pixels, int width, int height) {
+        if (!frame_ || width != width_ || height != height_) return false;
+        D3D11_TEXTURE2D_DESC desc{}; frame_->GetDesc(&desc);
+        desc.Usage = D3D11_USAGE_STAGING; desc.BindFlags = 0;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ; desc.MiscFlags = 0;
+        Ptr<ID3D11Texture2D> staging;
+        if (FAILED(device_->CreateTexture2D(&desc, nullptr, &staging))) return false;
+        context_->CopyResource(staging.Get(), frame_.Get());
+        // Allocate before Map so an allocation failure cannot leave a mapped resource.
+        pixels.resize(static_cast<size_t>(width) * height);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context_->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+        for (int y = 0; y < height; ++y)
+            std::copy_n(reinterpret_cast<const uint32_t*>(static_cast<const unsigned char*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch), width, pixels.data() + static_cast<size_t>(y) * width);
+        context_->Unmap(staging.Get(), 0);
+        return true;
+    }
     unsigned presentationFps() const { return presentationFps_; }
     // MsgWait consumes an auto-reset event just like WaitForSingleObject.
     // Transfer that permit to present(), rather than waiting for it twice.
@@ -318,6 +336,7 @@ private:
             hybridReadyPermit_ = false; pendingFrame_ = false;
         }
         if (shown == S_OK) {
+            BMS_PERF_EVENT(4,0,0); // Accepted submission, not physical scanout.
             ++submittedFrames_;
             const auto now = std::chrono::steady_clock::now();
             if (presentationWindow_ == std::chrono::steady_clock::time_point{}) presentationWindow_ = now;

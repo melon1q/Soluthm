@@ -1,3 +1,4 @@
+#include "PerformanceTrace.h"
 #include "AudioEngine.h"
 #include "ExperimentProfile.h"
 #include "PitchStretch.h"
@@ -165,6 +166,17 @@ bool AudioEngine::loadEffect(const std::wstring& effectId, const std::filesystem
     if (!decodeFile(path, *audio, error)) return false;
     effects_[effectId] = std::move(audio);
     return true;
+}
+
+void AudioEngine::loadDiagnosticBeep() {
+    configureDecodeRate();auto tone=std::make_shared<AudioData>();
+    const size_t frames=static_cast<size_t>(sampleRate_*.045);tone->pcm.resize(frames*2);
+    for(size_t i=0;i<frames;++i) {
+        const double envelope=std::min({1.0,i/(sampleRate_*.003),(frames-1-i)/(sampleRate_*.005)});
+        const auto value=static_cast<int16_t>(std::sin(i*880*6.283185307179586/sampleRate_)*5000*envelope);
+        tone->pcm[i*2]=tone->pcm[i*2+1]=value;
+    }
+    effects_[L"fps-drop"]=std::move(tone);
 }
 
 bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled,
@@ -435,7 +447,8 @@ void AudioEngine::releaseSong() {
 
 void AudioEngine::trigger(const std::wstring& sampleId) {
     if (!running_) return;
-    std::lock_guard lock(triggerMutex_);
+    std::unique_lock lock(triggerMutex_,std::defer_lock);
+    {BMS_PERF_SCOPE(triggerLockMs);lock.lock();}
     pendingTriggers_.push_back(sampleId);
 }
 
@@ -532,6 +545,11 @@ bool AudioEngine::renderAvailable() {
 }
 
 void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
+#ifdef BMS_PERF_DIAGNOSTICS
+    const auto audioStart=perf::Clock::now();
+    struct AudioCost {perf::Clock::time_point start;~AudioCost(){if(perf::detailed){perf::audioMixNs.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(perf::Clock::now()-start).count(),std::memory_order_relaxed);perf::audioCalls.fetch_add(1,std::memory_order_relaxed);}}} audioCost{audioStart};
+#endif
+
     BMS_TRACE_ZONE("Audio mix");
     const uint64_t start = nextFrame_.load();
     const uint64_t end = start + frames;
@@ -543,7 +561,13 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
         if (songSamples.contains(event.id) && (!slicedChart_ || triggeredSlices_.insert(event.id).second)) voices_.push_back({ songSamples.at(event.id).get(), static_cast<uint64_t>(std::llround(event.frame / playbackRate_)), false, false });
     }
     {
+#ifdef BMS_PERF_DIAGNOSTICS
+        const auto lockStart=perf::Clock::now();
+#endif
         std::lock_guard lock(triggerMutex_);
+#ifdef BMS_PERF_DIAGNOSTICS
+        if(perf::detailed)perf::audioLockNs.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(perf::Clock::now()-lockStart).count(),std::memory_order_relaxed);
+#endif
         if (!effectsOnly_) for (const auto& id : pendingTriggers_) if (songSamples.contains(id) && (!slicedChart_ || triggeredSlices_.insert(id).second)) voices_.push_back({ songSamples.at(id).get(), start, true, false });
         pendingTriggers_.clear();
         const auto latestEffect = pendingEffect_.take();

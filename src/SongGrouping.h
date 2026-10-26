@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BmsParser.h"
+#include "RustBackend.h"
 #include <cwctype>
 #include <unordered_map>
 
@@ -12,7 +13,7 @@ inline std::wstring trimSongTitle(std::wstring title) {
     return first == std::wstring::npos ? L"" : title.substr(first);
 }
 
-inline std::wstring songTitleWithoutChartLabel(const std::wstring& title) {
+inline std::wstring songTitleWithoutChartLabelCpp(const std::wstring& title) {
     auto base = trimSongTitle(title);
     bool stripped = false;
     // BMS titles also use Japanese or full-width brackets around chart labels.
@@ -80,9 +81,15 @@ inline std::wstring songTitleWithoutChartLabel(const std::wstring& title) {
         if (!std::iswspace(c) && c != L'-' && c != L'_' && c != L':' && c != L'~') continue;
         if (!difficultySuffix(base.substr(i))) continue;
         auto candidate = trimSongTitle(base.substr(0, i));
-        if (!candidate.empty()) return songTitleWithoutChartLabel(candidate);
+        if (!candidate.empty()) return songTitleWithoutChartLabelCpp(candidate);
     }
     return stripped ? base : trimSongTitle(title);
+}
+
+inline std::wstring songTitleWithoutChartLabel(const std::wstring& title) {
+    std::wstring normalized;
+    if (rust_backend::normalizeTitle(title, normalized)) return normalized;
+    return songTitleWithoutChartLabelCpp(title);
 }
 
 inline std::wstring songDirectoryIdentity(const Chart& chart) {

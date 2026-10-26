@@ -80,7 +80,7 @@ int wmain(int argc, wchar_t** argv) {
     const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     std::cout << gWindowWidth << 'x' << gWindowHeight << ": " << frameCount << " real BGA/notes renders: "
         << milliseconds << " ms, average " << milliseconds / frameCount << " ms\n";
-    perf::trace.file.close();
+    perf::trace.save();
     gCompositionPresenter.reset();
     ReleaseDC(gWindow, reference);
     SelectObject(gBackBufferDc, gBackBufferOriginalBitmap);

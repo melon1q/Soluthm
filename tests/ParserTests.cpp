@@ -372,6 +372,15 @@ int main(int argc, char** argv) {
         auto formats = bms::BmsParser().parse(previewRoot / L"formats.bms").chart;
         require(formats.previewAudio.filename() == L"Case Preview.FLAC" && formats.previewAudioCandidates.size() == 2,
             "quoted subfolder reference, FLAC substitution or alternate preview candidate lost");
+        const auto japaneseSample=root/L"【C】tone.wav";writeWave(japaneseSample);
+        std::wstring crowded=L"#PLAYER 1\n#TITLE ha＠ppy s＠mmer v＠c＠tion!!\n#GENRE Tropic＠l H＠rdcore\n#ARTIST ああああ + 翡乃イスカ\n#BPM 120\n";
+        for(int i=0;i<200;++i)crowded+=L"#WAV01 【C】tone.wav\n";
+        crowded+=L"#00019:01\n";writeEncoded(root/L"crowded-sjis.bme",crowded,932);
+        const auto crowdedChart=bms::BmsParser(false,123,false).parse(root/L"crowded-sjis.bme");
+        require(crowdedChart.chart.title==L"ha＠ppy s＠mmer v＠c＠tion!!" && crowdedChart.chart.artist==L"ああああ + 翡乃イスカ" && !crowdedChart.chart.partialLoad,"WAV repetition biased charset or lost Japanese keysounds");
+        writeWave(root/L"한국어음원.wav");writeEncoded(root/L"auto-korean.bme",L"#PLAYER 1\n#TITLE ASCII title\n#BPM 120\n#WAV01 한국어음원.wav\n#00019:01\n",949);
+        const auto koreanAsset=bms::BmsParser(false,123,false).parse(root/L"auto-korean.bme");
+        require(!koreanAsset.chart.partialLoad && koreanAsset.chart.samples.size()==1,"ASCII metadata lost automatic Korean asset encoding");
         std::filesystem::remove_all(root);
         std::wcout << L"BmsCoreTests: all checks passed.\n";
         return 0;

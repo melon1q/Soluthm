@@ -1,4 +1,7 @@
 #include "AsyncVideoBga.h"
+#include "BgaVideoLayers.h"
+#include "BgaTimeline.h"
+#include <fstream>
 #include <vfw.h>
 #include <iostream>
 #include <stdexcept>
@@ -55,8 +58,32 @@ int wmain(int argc, wchar_t** argv) {
             video.reset();
             require(!video.ready(), "old video survived reset");
         }
+        {
+            // Present but broken original + a playable, same-stem conversion.
+            const auto broken=root/L"converted.mpeg";
+            {std::ofstream file(broken,std::ios::binary);file<<"not a playable MPEG";}
+            const auto replacement=root/L"converted.avi";writeVideo(replacement);
+            bms::Chart chart;chart.bitmaps[L"01"]=broken;chart.fallbackVideo=replacement;
+            chart.bga={{2,bms::BgaLayer::Base,L"01"},{4,bms::BgaLayer::Base,L"01"}};
+            BgaVideoLayers layers;layers.prepare(chart,32,32);
+            require(layers.declared() && layers.failures()==0,"same-stem video replacement did not prepare");
+            require(!layers.frame(chart,0,1.9,32,32,true),"replacement played before its authored BGA event");
+            auto frame=layers.frame(chart,0,2,32,32,true);
+            require(frame && frame->pixels.front()==0xffff0000u,"replacement lost its authored start");
+            frame=layers.frame(chart,0,3.1,32,32,true);
+            require(frame && frame->pixels.front()==0xff00ff00u,"replacement did not follow the event-relative clock");
+            frame=layers.frame(chart,0,4,32,32,true);
+            require(frame && frame->pixels.front()==0xffff0000u,"repeated BGA event did not restart replacement");
+            layers.reset();
+            chart.bitmaps[L"01"]=root/L"unrelated.mpeg";
+            layers.prepare(chart,32,32);
+            require(layers.failures()==1 && !layers.frame(chart,0,2,32,32,true),"unrelated movie replaced an authored BGA");
+            const std::atomic_bool cancel{true};layers.prepare(chart,32,32,&cancel);
+            require(!layers.declared() && layers.failures()==0,"cancelled video preparation continued");
+        }
         // Optional, read-only checks against real song video formats.
         for (int argument = 2; argument < argc; ++argument) {
+            if(bms::toLower(std::filesystem::path(argv[argument]).extension().wstring())==L".bms")continue;
             {
                 VideoBga probe;
                 require(probe.open(argv[argument]), "real video reader could not open media");
@@ -74,6 +101,17 @@ int wmain(int argc, wchar_t** argv) {
             video.request(0.0, 320, 180);
             require(video.waitUntilPrepared() && video.frame()->pixels == firstFrame->pixels,
                 "real video failed to prepare the original restart frame");
+        }
+        // Optional complete Random chart probe, retaining actual parsed BGA events.
+        if(argc>2 && bms::toLower(std::filesystem::path(argv[2]).extension().wstring())==L".bms") {
+            const auto parsed=bms::BmsParser(false,0x20261025).parse(argv[2]);
+            BgaVideoLayers layers;layers.prepare(parsed.chart,320,180);
+            require(parsed.chart.playable && layers.declared() && layers.failures()==0,"real chart BGA failed to prepare");
+            const auto first=std::find_if(parsed.chart.bga.begin(),parsed.chart.bga.end(),[](const auto& e){return e.layer==bms::BgaLayer::Base;});
+            require(first!=parsed.chart.bga.end(),"real chart has no base BGA event");
+            require(!layers.frame(parsed.chart,0,first->timeSeconds-.001,320,180,true),"real BGA started early");
+            for(double offset:{0.,1.,10.,0.})require(layers.frame(parsed.chart,0,first->timeSeconds+offset,320,180,true)!=nullptr,"real chart movie disappeared");
+            std::cout<<"Real chart BGA start="<<first->timeSeconds<<" seconds; replacement, seek and restart passed\n";
         }
         std::cout << "Video first-frame preparation, chart-clock updates, restart, missing media and cancellation passed.\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }

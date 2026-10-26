@@ -8,6 +8,7 @@
 
 // Sequential library prefetch and foreground requests share one decoder worker.
 class SongPreview {
+    friend struct SongPreviewTestAccess;
     struct Prepared {
         std::unique_ptr<AudioEngine> audio;
         std::shared_ptr<std::atomic_bool> cancellation;
@@ -80,7 +81,10 @@ class SongPreview {
                     }
                 }
                 if (!prepared && !cancellation->load()) {
-                    for (const auto& note : chart.notes) chart.bgm.push_back({note.timeSeconds, note.sampleId});
+                    for (const auto& note : chart.notes) {
+                        if(!note.sampleId.empty())chart.bgm.push_back({note.timeSeconds,note.sampleId});
+                        if(note.longNote() && !note.endSampleId.empty())chart.bgm.push_back({note.timeSeconds+note.lengthSeconds,note.endSampleId});
+                    }
                     // Only decode samples which can contribute before the preview ends.
                     std::set<std::wstring> used;
                     std::erase_if(chart.bgm, [&](const bms::BgmEvent& event) {
