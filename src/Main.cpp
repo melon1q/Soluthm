@@ -3235,6 +3235,9 @@ void drawGameScreen(HDC dc) {
     const int infoLine = 16;
     const int infoTop = std::max(judgeY + 116, gWindowHeight - 64);
     const COLORREF infoColor = RGB(255, 255, 255);
+    const auto chartText=bms::textAt(chart,gPlayhead);
+    if(!chartText.empty())drawText(dc,chartText,26,infoTop-32,RGB(255,255,255),gFont);
+    if (gShowResourceUsage) {
 #ifdef BMS_FRAME_DIAGNOSTICS
     static std::wstring diagnosticFps;
     static auto diagnosticTextTime=fpsNow-std::chrono::seconds(1);
@@ -3251,10 +3254,9 @@ void drawGameScreen(HDC dc) {
             gTargetFps == 0 ? std::wstring(L"UNLIMITED (MAX 1500)") : std::to_wstring(gTargetFps));
     drawText(dc, fpsText, 26, infoTop, infoColor, gSmallFont);
 #endif
-    const auto chartText=bms::textAt(chart,gPlayhead);
-    if(!chartText.empty())drawText(dc,chartText,26,infoTop-32,RGB(255,255,255),gFont);
     drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
     drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", 26, infoTop + infoLine * 2, infoColor, gSmallFont);
+    }
     }
     }
     drawPracticeHud(dc);
