@@ -10,6 +10,8 @@
 #include "SongLibrary.h"
 #include "SongSelection.h"
 #include "RmlSongListRenderer.h"
+#include "RmlSettingsHost.h"
+#include "SettingsController.h"
 #include "TextMarquee.h"
 #include "FramePacer.h"
 #include "ResultFade.h"
@@ -139,6 +141,7 @@ constexpr int ID_CATEGORY_BASE = 1060;
 constexpr int ID_VOLUME_BASE = 1030;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
 constexpr UINT WM_LOAD_PROGRESS = WM_APP + 21;
+constexpr UINT WM_APPLY_SETTINGS = WM_APP + 42;
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
 constexpr int ID_RESULT_NEXT = 1250;
@@ -344,6 +347,7 @@ ULONG_PTR gGdiPlusToken{};
 std::vector<bms::Chart> gCharts;
 bms::ui::SongSelectionModel gSongSelection;
 bms::ui::RmlSongListRenderer gRmlSongList;
+bms::ui::RmlSettingsHost gRmlSettingsHost;
 struct PlayRecord {
     bool played{};
     bool cleared{};
@@ -587,6 +591,12 @@ void saveKeyBindings() {
     }
 }
 
+bool applyLaneKeys(const std::array<UINT, 8>& keys) {
+    for (size_t i = 0; i < keys.size(); ++i)
+        if (keys[i] > 255 || reservedBinding(keys[i]) || std::find(keys.begin(), keys.begin()+i, keys[i]) != keys.begin()+i) return false;
+    gLaneKeys = keys; saveKeyBindings(); return true;
+}
+
 void loadDisplaySettings() {
     if (gSettingsFile.empty()) return;
     gBrowseBackgroundMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Background", 2, gSettingsFile.c_str())), 0, 3);
@@ -757,10 +767,9 @@ void acceptBindingKey(UINT key) {
         updateBindingCaptureStatus();
         return;
     }
-    gLaneKeys = gPendingLaneKeys;
+    if (!applyLaneKeys(gPendingLaneKeys)) { cancelKeyBindingCapture(); return; }
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
-    saveKeyBindings();
     setBindingStatus(L"키 배치를 저장했습니다.");
     setText(gSettingsKeys, keySummary());
     updateSelection();
@@ -3719,6 +3728,13 @@ std::wstring hudTextYOffsetLabel(int offset) {
     return (offset < 0 ? L"위로 " + std::to_wstring(-offset) : L"아래로 " + std::to_wstring(offset)) + L" px";
 }
 
+#include "SettingsActions.inl"
+
+void openRmlSettingsProbe() {
+    if (!gRmlSettingsHost.open(gSettingsWindow, executableFolder() / L"Assets/UI/settings-probe.rml"))
+        setBindingStatus(gRmlSettingsHost.error());
+}
+
 LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_SIZE: scrollSettings(window, gSettingsScroll); return 0;
@@ -4064,97 +4080,21 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         break;
     }
-    case WM_HSCROLL:
+    case WM_HSCROLL: {
         if (LOWORD(wParam) == TB_ENDTRACK) gAudio.triggerEffect(L"click");
-        if (reinterpret_cast<HWND>(lParam) == gCpuLimitSlider) {
-            gCpuLimitPercent = std::clamp(static_cast<int>(SendMessageW(gCpuLimitSlider, TBM_GETPOS, 0, 0)), 10, 100);
-            setText(gCpuLimitValue, std::to_wstring(gCpuLimitPercent) + L"%");
-            saveDisplaySettings();
-            return 0;
-        }
-        if (reinterpret_cast<HWND>(lParam) == gMemoryLimitSlider) {
-            const int previous = gMemoryLimitPercent;
-            const int requested = std::clamp(static_cast<int>(SendMessageW(gMemoryLimitSlider, TBM_GETPOS, 0, 0)), 10, 100);
-            std::wstring error;
-            if (!gSystemResources.setMemoryLimitPercent(requested, error)) {
-                SendMessageW(gMemoryLimitSlider, TBM_SETPOS, TRUE, previous);
-                setText(gMemoryLimitValue, std::to_wstring(previous) + L"% (" + number(
-                    static_cast<double>(gSystemResources.totalPhysicalMemoryBytes()) * previous /
-                        (100.0 * 1024.0 * 1024.0 * 1024.0), 1) + L" GB)");
-                gMemoryLimitError = error;
-                setBindingStatus(error);
-                return 0;
-            }
-            gMemoryLimitPercent = requested;
-            const uint64_t totalRam = gSystemResources.totalPhysicalMemoryBytes();
-            const double memoryBudgetGb = static_cast<double>(totalRam) * gMemoryLimitPercent / (100.0 * 1024.0 * 1024.0 * 1024.0);
-            setText(gMemoryLimitValue, std::to_wstring(gMemoryLimitPercent) + L"% (" + number(memoryBudgetGb, 1) + L" GB)");
-            gMemoryLimitError.clear();
-            if (LOWORD(wParam) == TB_ENDTRACK || LOWORD(wParam) == TB_THUMBPOSITION)
-                setBindingStatus(L"메모리 사용 상한을 적용했습니다.");
-            saveDisplaySettings();
-            return 0;
-        }
-        if (reinterpret_cast<HWND>(lParam) == gGpuLimitSlider) {
-            gGpuLimitPercent = std::clamp(static_cast<int>(SendMessageW(gGpuLimitSlider, TBM_GETPOS, 0, 0)), 10, 100);
-            setText(gGpuLimitValue, std::to_wstring(gGpuLimitPercent) + L"%");
-            gGpuFrameAccumulator = 100;
-            saveDisplaySettings();
-            return 0;
-        }
-        for (const auto& setting : {std::tuple{gBackgroundBlurSlider, gBackgroundBlurValue, &gBackgroundBlur},
-            std::tuple{gBackgroundOpacitySlider, gBackgroundOpacityValue, &gBackgroundOpacity},
-            std::tuple{gPreviewVolumeSlider, gPreviewVolumeValue, &gPreviewVolume}}) {
-            const auto [slider, display, value] = setting;
-            if (reinterpret_cast<HWND>(lParam) != slider) continue;
-            *value = std::clamp(static_cast<int>(SendMessageW(slider, TBM_GETPOS, 0, 0)), 0, 100);
-            setText(display, std::to_wstring(*value) + L"%");
-            gSongPreview.tick(gVolumes[0], gPreviewVolume, gSoundBufferFrames);
-            saveDisplaySettings(); InvalidateRect(gWindow, nullptr, FALSE); return 0;
-        }
-        for (size_t i = 0; i < gVolumeSliders.size(); ++i) if (reinterpret_cast<HWND>(lParam) == gVolumeSliders[i]) {
-            gVolumes[i] = std::clamp(static_cast<int>(SendMessageW(gVolumeSliders[i], TBM_GETPOS, 0, 0)), 0, 100);
-            setText(gVolumeValues[i], std::to_wstring(gVolumes[i]) + L"%");
-            gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]);
-            saveDisplaySettings();
-            return 0;
-        }
-        if (reinterpret_cast<HWND>(lParam) == gLaneCoverSlider) {
-            gLaneCoverPercent = std::clamp(static_cast<int>(SendMessageW(gLaneCoverSlider, TBM_GETPOS, 0, 0)), 0, 100);
-            setText(gLaneCoverValue, gLaneCoverPercent == 0 ? L"없음" : std::to_wstring(gLaneCoverPercent) + L"%");
-            saveDisplaySettings();
-            InvalidateRect(gWindow, nullptr, FALSE);
-            return 0;
-        }
-        if (reinterpret_cast<HWND>(lParam) == gLaneTransparencySlider) {
-            gLaneTransparency = std::clamp(static_cast<int>(SendMessageW(gLaneTransparencySlider, TBM_GETPOS, 0, 0)), 0, 100);
-            setText(gLaneTransparencyValue, std::to_wstring(gLaneTransparency) + L"%");
-            gBgaBackplateDirty = true;
-            saveDisplaySettings();
-            return 0;
-        }
-        if (reinterpret_cast<HWND>(lParam) == gJudgePosition) {
-            gJudgeLineOffset = static_cast<int>(SendMessageW(gJudgePosition, TBM_GETPOS, 0, 0));
-            saveDisplaySettings();
-            updateJudgePositionLabel();
-            InvalidateRect(gWindow, nullptr, FALSE);
-            return 0;
-        }
-        if (reinterpret_cast<HWND>(lParam) == gComboTextYSlider) {
-            gComboTextYOffset = std::clamp(static_cast<int>(SendMessageW(gComboTextYSlider, TBM_GETPOS, 0, 0)), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
-            setText(gComboTextYValue, hudTextYOffsetLabel(gComboTextYOffset));
-            saveDisplaySettings();
-            InvalidateRect(gWindow, nullptr, FALSE);
-            return 0;
-        }
-        if (reinterpret_cast<HWND>(lParam) == gJudgementTextYSlider) {
-            gJudgementTextYOffset = std::clamp(static_cast<int>(SendMessageW(gJudgementTextYSlider, TBM_GETPOS, 0, 0)), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
-            setText(gJudgementTextYValue, hudTextYOffsetLabel(gJudgementTextYOffset));
-            saveDisplaySettings();
-            InvalidateRect(gWindow, nullptr, FALSE);
-            return 0;
-        }
-        break;
+        const HWND slider = reinterpret_cast<HWND>(lParam);
+        if (!slider) break;
+        int id = 0;
+        for (int candidate : {ID_CPU_LIMIT, ID_MEMORY_LIMIT, ID_GPU_LIMIT, ID_BACKGROUND_BLUR, ID_BACKGROUND_OPACITY,
+            ID_PREVIEW_VOLUME, ID_LANE_COVER, ID_LANE_TRANSPARENCY, ID_JUDGE_POSITION, ID_COMBO_TEXT_Y, ID_JUDGEMENT_TEXT_Y,
+            ID_VOLUME_BASE, ID_VOLUME_BASE+1, ID_VOLUME_BASE+2, ID_VOLUME_BASE+3})
+            if (settingControl(candidate) == slider) { id = candidate; break; }
+        if (!id) break;
+        const bool applied = applyNativeSetting(id, int(SendMessageW(slider, TBM_GETPOS, 0, 0)));
+        if (applied && id == ID_MEMORY_LIMIT && (LOWORD(wParam) == TB_ENDTRACK || LOWORD(wParam) == TB_THUMBPOSITION))
+            setBindingStatus(L"메모리 사용 상한을 적용했습니다.");
+        return 0;
+    }
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLORLISTBOX:
     case WM_CTLCOLORBTN: {
@@ -4172,65 +4112,15 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             return 0;
         }
         if (id == ID_CUSTOM_BACKGROUND) { chooseCustomBackground(window); return 0; }
-        if (id == ID_SONG_PREVIEW) {
-            gSongPreviewEnabled = SendMessageW(gSongPreviewChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            updateBrowseMedia(); saveDisplaySettings(); return 0;
-        }
         if (id == ID_LOW_LATENCY && HIWORD(wParam) == CBN_SELCHANGE) {
-            gReflexRequested = SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0) == 1;
-            if (!gReflexRequested) gCompositionPresenter.lowLatency().request(latency::Mode::Off);
-            saveDisplaySettings(); return 0;
+            applyNativeSetting(id, int(SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0))); return 0;
         }
-        if (id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS) {
-            if (id == ID_NOTE_SUBPIXEL) gNoteSubpixel = SendMessageW(gSubpixelChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            else gNoteAntialias = SendMessageW(gAntialiasChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            saveDisplaySettings();
-            InvalidateRect(gWindow, nullptr, FALSE);
-            return 0;
-        }
-        if (id == ID_DIRECT_COMPOSITION) {
-            gDirectCompositionEnabled = SendMessageW(gDirectCompositionChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);
-            gGpuUnavailable = false;
-            saveDisplaySettings(); return 0;
-        }
-        if (id == ID_COMPOSITION) {
-            gCompositionEnabled = SendMessageW(gCompositionChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            if (gGpuLimitSlider) EnableWindow(gGpuLimitSlider, gCompositionEnabled);
-            const bool reflexAvailable = gCompositionEnabled && latency::probeReflex().supported &&
-                gCompositionPresenter.lowLatency().status(latency::Mode::Reflex) != latency::Status::SessionDisabled;
-            if (gLowLatencyChoice) EnableWindow(gLowLatencyChoice, reflexAvailable);
-            if (gDirectCompositionChoice) ShowWindow(gDirectCompositionChoice,
-                gCompositionEnabled && gSettingsCategory == 1 ? SW_SHOW : SW_HIDE);
-            gGpuFrameAccumulator = 100;
-            gGpuUnavailable = false;
-            gCompositionPresenter.reset(); saveDisplaySettings(); return 0;
-        }
-        if (id == ID_RESOURCE_USAGE) {
-            gShowResourceUsage = SendMessageW(gResourceUsageChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            saveDisplaySettings();
-            InvalidateRect(gWindow, nullptr, FALSE);
-            return 0;
-        }
-        if (id == ID_CPU_PERFORMANCE) {
-            const bool previous = gCpuPerformanceMode;
-            gCpuPerformanceMode = SendMessageW(gCpuPerformanceChoice, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            if (!applyCpuPerformanceMode()) {
-                gCpuPerformanceMode = previous;
-                SendMessageW(gCpuPerformanceChoice, BM_SETCHECK, previous ? BST_CHECKED : BST_UNCHECKED, 0);
-                setBindingStatus(L"CPU 성능 우선 모드를 적용하지 못했습니다.");
-            } else {
-                saveDisplaySettings();
-                setBindingStatus(gCpuPerformanceMode ? L"게임 처리 스레드 우선순위를 높였습니다." : L"게임 처리 스레드 우선순위를 복원했습니다.");
-            }
-            return 0;
-        }
-        if (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7 && HIWORD(wParam) == BN_CLICKED) {
-            const size_t index = static_cast<size_t>(id - ID_SEPARATOR_BASE);
-            gLaneSeparators[index] = SendMessageW(gSeparatorButtons[index], BM_GETCHECK, 0, 0) == BST_CHECKED;
-            saveDisplaySettings();
-            InvalidateRect(gWindow, nullptr, FALSE);
-            setBindingStatus(L"레인 구분선 설정을 저장했습니다.");
+        if (id == ID_SONG_PREVIEW || id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS || id == ID_DIRECT_COMPOSITION ||
+            id == ID_COMPOSITION || id == ID_RESOURCE_USAGE || id == ID_CPU_PERFORMANCE || (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7)) {
+            const int value = SendMessageW(settingControl(id), BM_GETCHECK, 0, 0) == BST_CHECKED;
+            if (id == ID_COMPOSITION || id == ID_DIRECT_COMPOSITION) postSetting(id, value);
+            else if (applyNativeSetting(id, value) && id == ID_CPU_PERFORMANCE)
+                setBindingStatus(value ? L"게임 처리 스레드 우선순위를 높였습니다." : L"게임 처리 스레드 우선순위를 복원했습니다.");
             return 0;
         }
         if (id == ID_CLOSE_SETTINGS || id == IDOK || id == IDCANCEL) { SendMessageW(window, WM_CLOSE, 0, 0); return 0; }
@@ -4238,86 +4128,37 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (gCapturingBindings && (id == ID_HELP || id == ID_RESET_KEYS || HIWORD(wParam) == CBN_SELCHANGE)) cancelKeyBindingCapture();
         if (id == ID_HELP) { SendMessageW(gWindow, WM_COMMAND, ID_HELP, 0); return 0; }
         if (id == ID_RESET_KEYS) {
-            gLaneKeys = DEFAULT_KEYS;
-            saveKeyBindings();
+            applyLaneKeys(DEFAULT_KEYS);
             setText(gSettingsKeys, keySummary());
             setBindingStatus(L"기본 키 배치로 복원했습니다.");
             updateSelection();
             return 0;
         }
         if (HIWORD(wParam) == CBN_SELCHANGE) {
-            const int selection = static_cast<int>(SendMessageW(reinterpret_cast<HWND>(lParam), CB_GETCURSEL, 0, 0));
+            const int selection = int(SendMessageW(reinterpret_cast<HWND>(lParam), CB_GETCURSEL, 0, 0));
             if (selection < 0) return 0;
-            const HWND sourceControl = reinterpret_cast<HWND>(lParam);
-            switch (id) {
-            case ID_SUMMARY_FPS: id = ID_FPS; if (gFpsChoice) SendMessageW(gFpsChoice, CB_SETCURSEL, selection, 0); break;
-            case ID_SUMMARY_BGA: id = ID_BGA_DARKNESS; if (gBgaDarknessChoice) SendMessageW(gBgaDarknessChoice, CB_SETCURSEL, selection, 0); break;
-            case ID_SUMMARY_SPEED: id = ID_SPEED; if (gSpeedChoice) SendMessageW(gSpeedChoice, CB_SETCURSEL, selection, 0); break;
-            case ID_SUMMARY_JUDGEMENT: id = ID_JUDGEMENT_PROFILE; if (gJudgementChoice) SendMessageW(gJudgementChoice, CB_SETCURSEL, selection, 0); break;
-            case ID_SUMMARY_SCREEN_MODE: id = ID_SCREEN_MODE; if (gScreenModeChoice) SendMessageW(gScreenModeChoice, CB_SETCURSEL, selection, 0); break;
-            case ID_SUMMARY_GAUGE: id = ID_GROOVE_GAUGE; if (gGrooveGaugeChoice) SendMessageW(gGrooveGaugeChoice, CB_SETCURSEL, selection, 0); break;
+            id = bms::SettingsController::canonicalId(id);
+            int value = selection;
+            if (id == ID_FPS) {
+                if (selection >= int(frameRateValues.size())) return 0;
+                value = frameRateValues[selection];
+            } else if (id == ID_SPEED) value = selection + 2;
+            else if (id == ID_NOTE_HEIGHT) value = 4 + selection * 2;
+            else if (id == ID_BGA_DARKNESS) value = selection * 10;
+            else if (id == ID_SCREEN_MODE) value = 2 - selection;
+            else if (id == ID_SOUND_BUFFER) {
+                if (selection >= int(SOUND_BUFFER_OPTIONS.size())) return 0;
+                value = SOUND_BUFFER_OPTIONS[selection];
             }
-            if (id == ID_BROWSE_BACKGROUND) { gBrowseBackgroundMode = selection; updateBrowseMedia(); InvalidateRect(gWindow, nullptr, FALSE); }
-            else if (id == ID_FPS) {
-                if (selection < static_cast<int>(frameRateValues.size())) {
-                    gTargetFps = frameRateValues[static_cast<size_t>(selection)];
-                    gFramePacer.reset(gTargetFps);
-                }
-            } else if (id == ID_SPEED) gNoteSpeed = (selection + 2) / 4.0;
-            else if (id == ID_JUDGEMENT_PROFILE && selection <= 3) gJudgementProfile = static_cast<JudgementProfile>(selection);
-            else if (id == ID_GROOVE_GAUGE && selection <= 2) gGrooveGaugeMode = static_cast<GrooveGaugeMode>(selection);
-            else if (id == ID_SOUND_BUFFER && selection < static_cast<int>(SOUND_BUFFER_OPTIONS.size())) {
-                gSoundBufferFrames = SOUND_BUFFER_OPTIONS[static_cast<size_t>(selection)];
-                gAudio.setBufferFrames(static_cast<uint32_t>(gSoundBufferFrames));
-                startUiEffects();
-            }
-            else if (id == ID_NOTE_HEIGHT && selection <= 14) gNoteHeight = 4 + selection * 2;
-            else if (id == ID_GEAR_POSITION && selection <= 2) { gGearPosition = selection; gBgaBackplateDirty = true; }
-            else if (id == ID_BGA_DARKNESS && selection <= 10) { gBgaBrightness = selection * 10; gBgaDarkness = 100 - gBgaBrightness; gBgaBackplateDirty = true; }
-            else if (id == ID_RESOLUTION && selection <= static_cast<int>(gResolutionOptions.size())) {
-                if (selection == 0) {
-                    gResolutionConfigured = false;
-                    gResolutionWidth = gResolutionHeight = 0;
-                } else {
-                    const auto& resolution = gResolutionOptions[static_cast<size_t>(selection - 1)];
-                    gResolutionWidth = resolution.width;
-                    gResolutionHeight = resolution.height;
-                    gResolutionConfigured = true;
-                }
-                applyScreenMode(true);
-                SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
-                const int nominal = static_cast<int>(std::lround(gWindowHeight * 2.0 / 3.0));
-                const int minimum = 40 - nominal, maximum = std::max(40, gWindowHeight - 112) - nominal;
-                gJudgeLineOffset = std::clamp(gJudgeLineOffset, minimum, maximum);
-                SendMessageW(gJudgePosition, TBM_SETRANGEMIN, TRUE, minimum);
-                SendMessageW(gJudgePosition, TBM_SETRANGEMAX, TRUE, maximum);
-                SendMessageW(gJudgePosition, TBM_SETPOS, TRUE, gJudgeLineOffset);
-                updateJudgePositionLabel(); InvalidateRect(gWindow, nullptr, FALSE);
-            }
-            else if (id == ID_SCREEN_MODE && selection <= 2) {
-                gScreenMode = 2 - selection; applyScreenMode(true);
-                SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
-                const int nominal = static_cast<int>(std::lround(gWindowHeight * 2.0 / 3.0));
-                const int minimum = 40 - nominal, maximum = std::max(40, gWindowHeight - 112) - nominal;
-                gJudgeLineOffset = std::clamp(gJudgeLineOffset, minimum, maximum);
-                SendMessageW(gJudgePosition, TBM_SETRANGEMIN, TRUE, minimum);
-                SendMessageW(gJudgePosition, TBM_SETRANGEMAX, TRUE, maximum);
-                SendMessageW(gJudgePosition, TBM_SETPOS, TRUE, gJudgeLineOffset);
-                updateJudgePositionLabel(); InvalidateRect(gWindow, nullptr, FALSE);
-            }
-            else if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8 && selection < static_cast<int>(gPalette.size()))
-                gLaneColors[static_cast<size_t>(id - ID_COLOR_BASE)] = selection;
-            HWND summaryChoice = id == ID_FPS ? gSummaryFps : id == ID_BGA_DARKNESS ? gSummaryBga :
-                id == ID_SPEED ? gSummarySpeed : id == ID_JUDGEMENT_PROFILE ? gSummaryJudgement :
-                id == ID_SCREEN_MODE ? gSummaryScreenMode : id == ID_GROOVE_GAUGE ? gSummaryGauge : nullptr;
-            if (summaryChoice && summaryChoice != sourceControl) SendMessageW(summaryChoice, CB_SETCURSEL, selection, 0);
-            saveDisplaySettings();
-            InvalidateRect(gWindow, nullptr, FALSE);
-            setBindingStatus(L"설정을 저장했습니다.");
+            if (id == ID_SCREEN_MODE || id == ID_RESOLUTION) postSetting(id, value);
+            else if (applyNativeSetting(id, value)) setBindingStatus(L"설정을 저장했습니다.");
             return 0;
         }
         break;
     }
+    case WM_KEYDOWN:
+        if (wParam == VK_F9 && !gCapturingBindings) { openRmlSettingsProbe(); return 0; }
+        break;
     case WM_ACTIVATE:
         if (LOWORD(wParam) == WA_INACTIVE && gCapturingBindings) cancelKeyBindingCapture();
         break;
@@ -4329,6 +4170,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     }
     case WM_CLOSE:
+        gRmlSettingsHost.close();
         if (gCapturingBindings) cancelKeyBindingCapture();
         hideSettingsPreviewOverlay();
         saveDisplaySettings();
@@ -4724,6 +4566,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SetBkColor(dc, RGB(16, 20, 28));
         return reinterpret_cast<LRESULT>(gControlBrush);
     }
+    case WM_APPLY_SETTINGS: {
+        const auto results = settingsController().drain();
+        for (const auto& [id, value] : settingsController().snapshot()) { (void)value; refreshSettingControls(id); }
+        for (const auto& result : results) if (!result.applied) setBindingStatus(result.error);
+        InvalidateRect(window, nullptr, FALSE);
+        return 0;
+    }
     case WM_LOAD_PROGRESS:
         if (gLoading && !gLoadResult.playback) {
             if (gStartupSplash) gStartupProgress = wParam == 1 ? static_cast<int>(lParam) / 4 : 25 + static_cast<int>(lParam) * 3 / 4;
@@ -5070,6 +4919,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        settingsController().clearPending();
+        gRmlSettingsHost.close();
         gRmlSongList.reset();
         gStartupSplashImage.reset();
         BufferedPaintUnInit();
@@ -5318,6 +5169,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         // Bound message processing so continuous input cannot starve a due frame.
         for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
             if (message.message == WM_QUIT) { running = false; break; }
+            if (gRmlSettingsHost.owns(message.hwnd)) {
+                TranslateMessage(&message); DispatchMessageW(&message); continue;
+            }
+            if (gSettingsWindow && !gCapturingBindings && message.message == WM_KEYDOWN && message.wParam == VK_F9) {
+                SendMessageW(gSettingsWindow, WM_KEYDOWN, VK_F9, message.lParam); continue;
+            }
             if (gPracticeWindow && (message.message == WM_KEYDOWN || message.message == WM_KEYUP)) {
                 if (message.message == WM_KEYDOWN) SendMessageW(gPracticeWindow, WM_KEYDOWN, message.wParam, message.lParam);
                 continue;

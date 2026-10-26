@@ -1,12 +1,19 @@
 option(BMS_ENABLE_RMLUI_SONG_LIST "Render the song list with RmlUi" ON)
+option(BMS_ENABLE_RMLUI "Enable the shared RmlUi runtime" ON)
+option(BMS_ENABLE_RMLUI_SETTINGS "Enable the experimental RmlUi settings input host" ${BMS_ENABLE_RMLUI_SONG_LIST})
+set(BMS_RMLUI_ACTIVE OFF)
+if(BMS_ENABLE_RMLUI AND (BMS_ENABLE_RMLUI_SONG_LIST OR BMS_ENABLE_RMLUI_SETTINGS))
+    set(BMS_RMLUI_ACTIVE ON)
+endif()
 
-add_library(bms_song_list_ui STATIC "${PROJECT_SOURCE_DIR}/src/RmlSongListRenderer.cpp")
+add_library(bms_song_list_ui STATIC "${PROJECT_SOURCE_DIR}/src/RmlSongListRenderer.cpp"
+    "${PROJECT_SOURCE_DIR}/src/RmlUiRuntime.cpp" "${PROJECT_SOURCE_DIR}/src/RmlSettingsHost.cpp")
 target_include_directories(bms_song_list_ui PUBLIC "${PROJECT_SOURCE_DIR}/src")
 
-if(BMS_ENABLE_RMLUI_SONG_LIST)
+if(BMS_RMLUI_ACTIVE)
     if(NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/RmlUi/CMakeLists.txt" OR
        NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/freetype/CMakeLists.txt")
-        message(FATAL_ERROR "RmlUi dependencies are missing. Run git submodule update --init --recursive, or configure BMS_ENABLE_RMLUI_SONG_LIST=OFF.")
+        message(FATAL_ERROR "RmlUi dependencies are missing. Run git submodule update --init --recursive, or configure BMS_ENABLE_RMLUI=OFF.")
     endif()
     enable_language(C)
     # PerformanceLibraries applies project-wide link_libraries(). External
@@ -31,10 +38,17 @@ if(BMS_ENABLE_RMLUI_SONG_LIST)
     add_subdirectory("${PROJECT_SOURCE_DIR}/third_party/RmlUi" "${CMAKE_BINARY_DIR}/rmlui" EXCLUDE_FROM_ALL)
     set_property(DIRECTORY PROPERTY LINK_LIBRARIES "${bms_saved_directory_links}")
 
-    target_sources(bms_song_list_ui PRIVATE "${PROJECT_SOURCE_DIR}/third_party/RmlUi/Backends/RmlUi_Renderer_DX11.cpp")
+    target_sources(bms_song_list_ui PRIVATE "${PROJECT_SOURCE_DIR}/third_party/RmlUi/Backends/RmlUi_Renderer_DX11.cpp"
+        "${PROJECT_SOURCE_DIR}/third_party/RmlUi/Backends/RmlUi_Platform_Win32.cpp")
     target_include_directories(bms_song_list_ui PRIVATE "${PROJECT_SOURCE_DIR}/third_party/RmlUi/Backends")
-    target_compile_definitions(bms_song_list_ui PRIVATE BMS_ENABLE_RMLUI_SONG_LIST)
-    target_link_libraries(bms_song_list_ui PRIVATE RmlUi::Core d3d11 dxgi d3dcompiler msimg32 gdiplus)
+    target_compile_definitions(bms_song_list_ui PRIVATE BMS_ENABLE_RMLUI)
+    if(BMS_ENABLE_RMLUI_SONG_LIST)
+        target_compile_definitions(bms_song_list_ui PRIVATE BMS_ENABLE_RMLUI_SONG_LIST)
+    endif()
+    if(BMS_ENABLE_RMLUI_SETTINGS)
+        target_compile_definitions(bms_song_list_ui PRIVATE BMS_ENABLE_RMLUI_SETTINGS)
+    endif()
+    target_link_libraries(bms_song_list_ui PRIVATE RmlUi::Core d3d11 dxgi d3dcompiler msimg32 gdiplus imm32)
 endif()
 
 function(bms_attach_song_list_ui target)
@@ -44,12 +58,13 @@ function(bms_attach_song_list_ui target)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${PROJECT_SOURCE_DIR}/Assets/startup-splash.png"
             "$<TARGET_FILE_DIR:${target}>/Assets/startup-splash.png")
-    if(BMS_ENABLE_RMLUI_SONG_LIST)
+    if(BMS_RMLUI_ACTIVE)
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/Assets/UI"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${PROJECT_SOURCE_DIR}/Assets/UI/song-list.rml"
                 "${PROJECT_SOURCE_DIR}/Assets/UI/song-list.rcss"
+                "${PROJECT_SOURCE_DIR}/Assets/UI/settings-probe.rml"
                 "$<TARGET_FILE_DIR:${target}>/Assets/UI"
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/Assets/Licenses"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different

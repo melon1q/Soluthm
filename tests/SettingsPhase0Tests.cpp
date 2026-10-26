@@ -78,6 +78,16 @@ int wmain(int argc, wchar_t** argv) {
         loadKeyBindings(); loadDisplaySettings(); saveKeyBindings(); saveDisplaySettings();
         verifyFixture(argv[1], config);
         require(gNoteSpeed == 2.75 && gTargetFps == 144 && gPreviewVolume == 39, "fixture values were not actually loaded");
+        // Phase 1 must support applying/saving without any native control HWND.
+        require(settingsController().set(ID_PREVIEW_VOLUME, -9).value == 0 &&
+            readValue(config, L"Sound", L"PreviewVolume") == L"0", "headless value validation/save failed");
+        settingsController().set(ID_PREVIEW_VOLUME, 39);
+        require(!settingsController().set(ID_FPS, 123).applied && gTargetFps == 144, "invalid frame target changed state");
+        require(settingsController().set(ID_SUMMARY_SPEED, 11).applied && gNoteSpeed == 2.75, "headless summary application failed");
+        auto duplicateKeys = gLaneKeys; duplicateKeys[1] = duplicateKeys[0];
+        const auto keysBefore = gLaneKeys;
+        require(!applyLaneKeys(duplicateKeys) && gLaneKeys == keysBefore, "invalid value-only key bindings were committed");
+        verifyFixture(argv[1], config);
         INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES}; InitCommonControlsEx(&controls);
         registerType(L"BmsSettingsPhase0Owner", DefWindowProcW);
         registerType(L"BmsPlayerSettingsBody", settingsBodyProc);

@@ -166,6 +166,8 @@ target_link_libraries(BmsSettingsPhase0Tests PRIVATE bms_core bms_song_selection
 add_test(NAME BmsSettingsPhase0Tests COMMAND BmsSettingsPhase0Tests
     "${CMAKE_SOURCE_DIR}/tests/fixtures/SettingsPhase0.ini" "${CMAKE_BINARY_DIR}/Validation/SettingsPhase0")
 set_tests_properties(BmsSettingsPhase0Tests PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+add_executable(BmsSettingsControllerTests tests/SettingsControllerTests.cpp)
+add_test(NAME BmsSettingsControllerTests COMMAND BmsSettingsControllerTests)
 
 add_executable(BmsBgaTests tests/BgaTests.cpp)
 target_link_libraries(BmsBgaTests PRIVATE bms_core gdiplus ole32)
@@ -230,7 +232,7 @@ foreach(song_ui_target BmsPlayer BmsPlayerTest BmsPlayerProfile BmsDiagnosticsTe
     bms_attach_song_list_ui(${song_ui_target})
 endforeach()
 
-if(BMS_ENABLE_RMLUI_SONG_LIST)
+if(BMS_ENABLE_RMLUI AND BMS_ENABLE_RMLUI_SONG_LIST)
     add_executable(BmsRmlSongListTests tests/RmlSongListTests.cpp)
     target_link_libraries(BmsRmlSongListTests PRIVATE gdiplus)
     bms_attach_song_list_ui(BmsRmlSongListTests)
@@ -241,6 +243,15 @@ if(BMS_ENABLE_RMLUI_SONG_LIST)
     bms_attach_song_list_ui(BmsRmlSongListHostTests)
     add_test(NAME BmsRmlSongListHostTests COMMAND BmsRmlSongListHostTests "${CMAKE_BINARY_DIR}/Validation/RmlUi")
     set_tests_properties(BmsRmlSongListTests BmsRmlSongListHostTests PROPERTIES TIMEOUT 30)
+endif()
+
+if(BMS_ENABLE_RMLUI AND BMS_ENABLE_RMLUI_SETTINGS)
+    add_executable(BmsRmlSettingsHostTests tests/RmlSettingsHostTests.cpp)
+    target_link_libraries(BmsRmlSettingsHostTests PRIVATE gdiplus)
+    bms_attach_song_list_ui(BmsRmlSettingsHostTests)
+    add_test(NAME BmsRmlSettingsHostTests COMMAND BmsRmlSettingsHostTests
+        "$<TARGET_FILE_DIR:BmsRmlSettingsHostTests>/Assets/UI/settings-probe.rml" "${CMAKE_BINARY_DIR}/Validation/RmlSettings")
+    set_tests_properties(BmsRmlSettingsHostTests PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 endif()
 
 bms_finalize_performance()
