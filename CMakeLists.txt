@@ -160,6 +160,13 @@ add_executable(BmsDisplayTests tests/DisplayTests.cpp src/AudioEngine.cpp src/Sy
 target_link_libraries(BmsDisplayTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 add_test(NAME BmsDisplayTests COMMAND BmsDisplayTests ${CMAKE_SOURCE_DIR}/Validation ${CMAKE_SOURCE_DIR}/Assets/turntable.png ${CMAKE_SOURCE_DIR}/Assets/hud-icon-slot.png ${CMAKE_SOURCE_DIR}/Assets/hit-splash.png)
 
+# Phase 0 records existing native settings behavior; it does not enable a new UI.
+add_executable(BmsSettingsPhase0Tests tests/SettingsPhase0Tests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+target_link_libraries(BmsSettingsPhase0Tests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+add_test(NAME BmsSettingsPhase0Tests COMMAND BmsSettingsPhase0Tests
+    "${CMAKE_SOURCE_DIR}/tests/fixtures/SettingsPhase0.ini" "${CMAKE_BINARY_DIR}/Validation/SettingsPhase0")
+set_tests_properties(BmsSettingsPhase0Tests PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+
 add_executable(BmsBgaTests tests/BgaTests.cpp)
 target_link_libraries(BmsBgaTests PRIVATE bms_core gdiplus ole32)
 add_test(NAME BmsBgaTests COMMAND BmsBgaTests ${CMAKE_SOURCE_DIR}/Validation/BgaTests)
@@ -219,7 +226,7 @@ set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_S
 # outside Debug, and its C++ implementation remains available as a fallback.
 include(cmake/RustBackend.cmake)
 
-foreach(song_ui_target BmsPlayer BmsPlayerTest BmsPlayerProfile BmsDiagnosticsTests BmsRenderTests BmsCompatibilityPlaybackTests BmsDisplayTests BmsGameplayProfile)
+foreach(song_ui_target BmsPlayer BmsPlayerTest BmsPlayerProfile BmsDiagnosticsTests BmsRenderTests BmsCompatibilityPlaybackTests BmsDisplayTests BmsGameplayProfile BmsSettingsPhase0Tests)
     bms_attach_song_list_ui(${song_ui_target})
 endforeach()
 
