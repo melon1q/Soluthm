@@ -53,6 +53,8 @@ std::uint32_t printList(std::uint64_t* frameHash = nullptr) {
     HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
     require(bitmap && pixels, "unable to allocate native list capture");
     HGDIOBJ previous = SelectObject(dc, bitmap);
+    // Pixel comparisons concern selection repainting, not elapsed marquee animation.
+    if (frameHash) gBrowseTextStartedAt = std::chrono::steady_clock::now();
     SendMessageW(gList, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
     GdiFlush();
     const auto* first = static_cast<const std::uint32_t*>(pixels);

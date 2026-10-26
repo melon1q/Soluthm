@@ -287,6 +287,9 @@ bool RmlSettingsHost::setValue(const std::string& id,const std::string& value) {
             if(control->GetValue()!=value)control->SetValue(value);
     });
 }
+bool RmlSettingsHost::setRange(const std::string& id,int minimum,int maximum) {
+    return impl_ && impl_->edit(id,[&](Rml::Element* e){e->SetAttribute("min",minimum);e->SetAttribute("max",maximum);});
+}
 bool RmlSettingsHost::setOptions(const std::string& id,const std::vector<std::pair<std::string,std::string>>& options) {
     return impl_ && impl_->edit(id,[&](Rml::Element* e){
         std::string markup;
@@ -362,6 +365,7 @@ bool RmlSettingsHost::openEmbedded(HWND, const std::filesystem::path&, Change, F
 bool RmlSettingsHost::setChecked(const std::string&, bool) { return false; }
 bool RmlSettingsHost::setText(const std::string&, const std::string&) { return false; }
 bool RmlSettingsHost::setValue(const std::string&,const std::string&) { return false; }
+bool RmlSettingsHost::setRange(const std::string&,int,int) { return false; }
 bool RmlSettingsHost::setOptions(const std::string&,const std::vector<std::pair<std::string,std::string>>&) { return false; }
 bool RmlSettingsHost::setVisible(const std::string&,bool) { return false; }
 bool RmlSettingsHost::setEnabled(const std::string&,bool) { return false; }

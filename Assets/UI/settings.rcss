@@ -19,11 +19,13 @@ button:focus { border-color: #8be4ff; }
 .form-row label { display: block; margin-bottom: 8px; line-height: 1.5; }
 .check-row { display: flex; align-items: center; justify-content: space-between; }
 .range-row { display: flex; align-items: center; }
-.range-value { width: 56px; text-align: right; flex-shrink: 0; color: #8be4ff; }
+.range-value { width: 84px; text-align: right; flex-shrink: 0; color: #8be4ff; }
+.card button { margin-top: 8px; }
 input[type=range] { display: block; height: 30px; flex-grow: 1; min-width: 0; }
 input[type=range] slidertrack { height: 6px; margin-top: 12px; background-color: #334c63; }
 input[type=range] sliderbar { width: 16px; height: 26px; background-color: #7bdef5; border-radius: 4px; }
 input[type=range]:disabled { opacity: 0.4; }
+select:disabled, input[type=checkbox]:disabled, button:disabled { opacity: 0.4; }
 select { display: block; box-sizing: border-box; width: 100%; height: 40px; padding: 8px; background-color: #203448; color: #e4edf5; border: 1px #547089; tab-index: auto; }
 select:focus { border-color: #8be4ff; }
 select selectbox { max-height: 180px; overflow-y: auto; background-color: #203448; border: 1px #547089; z-index: 20; }

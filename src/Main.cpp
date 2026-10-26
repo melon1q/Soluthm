@@ -145,6 +145,7 @@ constexpr UINT WM_APPLY_SETTINGS = WM_APP + 42;
 constexpr UINT WM_RML_SETTINGS_NAVIGATE = WM_APP + 43;
 constexpr UINT WM_RML_SETTINGS_FALLBACK = WM_APP + 44;
 constexpr UINT WM_RML_SETTINGS_PICK_IMAGE = WM_APP + 45;
+constexpr UINT WM_RML_SETTINGS_ACTION = WM_APP + 46;
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
 constexpr int ID_RESULT_NEXT = 1250;
@@ -534,7 +535,11 @@ void rebuildPartialLoadSummary() {
     if (reasons.size() > shown) gPartialLoadSummary += L" / 외 " + std::to_wstring(reasons.size() - shown) + L"개 원인";
 }
 
-void setBindingStatus(const std::wstring& text) { setText(gSettingsWindow ? gSettingsStatus : gStatus, text); }
+void syncRmlSettingsState(const std::wstring& status);
+void setBindingStatus(const std::wstring& text) {
+    setText(gSettingsWindow ? gSettingsStatus : gStatus, text);
+    if (gRmlSettingsPageActive) syncRmlSettingsState(text);
+}
 
 std::wstring keyName(UINT key) {
     if (key == VK_LSHIFT) return L"L-SHIFT";
@@ -780,6 +785,19 @@ void acceptBindingKey(UINT key) {
     setBindingStatus(L"키 배치를 저장했습니다.");
     setText(gSettingsKeys, keySummary());
     updateSelection();
+}
+
+// Run before RmlUi/IsDialogMessage so physical binding keys never become UI navigation.
+bool handleSettingsCaptureMessage(UINT message, WPARAM key, LPARAM data) {
+    if (!gSettingsWindow || !gCapturingBindings) return false;
+    if (message == WM_KEYDOWN) {
+        if (key == VK_ESCAPE) cancelKeyBindingCapture();
+        else if (!gCaptureAwaitRelease && (data & (1LL << 30)) == 0) acceptBindingKey(normalizedKey(key,data));
+        return true;
+    }
+    if (message == WM_KEYUP) { gCaptureAwaitRelease=false; return true; }
+    if (message == WM_SYSKEYDOWN) { setBindingStatus(L"Alt 키와 Alt 조합은 레인에 지정할 수 없습니다."); return true; }
+    return message==WM_SYSKEYUP || message==WM_CHAR || message==WM_DEADCHAR;
 }
 
 void setJudgement(const std::wstring& text, COLORREF color) {
@@ -2536,7 +2554,9 @@ struct BrowsePanelLayout {
         composerY = titleY + titleHeight + 12;
         bpmY = composerY + 60;
         levelY = bpmY + 64;
-        startY = levelY + 42; startHeight = 60;
+        // Two metadata lines (including Korean font fallback) need more than
+        // the former single-row 60px area. Keep the shared clip/info layout below them.
+        startY = levelY + 84; startHeight = 96;
         infoY = startY + startHeight;
         slotTop = std::max(windowHeight - 150, infoY + 16);
         infoHeight = std::clamp(slotTop - infoY - 8, 1, 48);
@@ -2646,6 +2666,7 @@ void drawStartupSplash(HDC dc) {
     drawTextBody(dc, status, text, gSmallFont ? gSmallFont : gFont, RGB(204, 222, 235));
 }
 
+COLORREF songDifficultyColor(const bms::Chart& chart);
 void drawBrowseScreen(HDC dc) {
     gBrowseTextOverflow = false;
     drawBrowseBackground(dc);
@@ -2697,7 +2718,9 @@ void drawBrowseScreen(HDC dc) {
         SelectObject(dc, oldFont);
         drawSongInfo((chart.artist.empty()?std::wstring(L"작곡가 미표기"):chart.artist)+(chart.subartist.empty()?L"":L" / "+chart.subartist), panel.composerY, panel.bpmY, RGB(210, 220, 232));
         drawSongInfo(L"BPM  " + number(chart.initialBpm, 1), panel.bpmY, panel.levelY, RGB(210, 220, 232));
-        drawText(dc, L"[" + (chart.playLevel.empty() ? std::wstring(L"--") : chart.playLevel) + L"]", 24, panel.levelY, RGB(245, 248, 252), gBrowseLevelFont ? gBrowseLevelFont : gFont);
+        const RECT levelRect{24, panel.levelY, 24 + panel.width, panel.startY};
+        drawTextBody(dc, chart.playLevel.empty() ? L"--" : chart.playLevel, levelRect,
+            gBrowseRankFont ? gBrowseRankFont : gBrowseLevelFont, songDifficultyColor(chart));
         const auto* record = playRecordForChart(static_cast<size_t>(index));
         drawBrowsePlayRecord(dc, record, panel);
     } else drawText(dc, L"곡을 선택하세요", 24, panel.titleY, RGB(245, 248, 252), gBrowseSongTitleFont ? gBrowseSongTitleFont : gBrowseTitleFont);
@@ -3679,6 +3702,7 @@ bool showRmlSettingsPage();
 void hideRmlSettingsPage();
 void refreshAllNativeSettings();
 void selectSettingsCategory(int category) {
+    if (gCapturingBindings) cancelKeyBindingCapture();
     gSettingsCategory = std::clamp(category, 0, 4);
     hideSettingsPreviewOverlay();
     // Prepare the migrated page before replacing the visible native surface.
@@ -3756,6 +3780,7 @@ void openRmlSettingsProbe() {
 LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_SIZE:
+        hideSettingsPreviewOverlay();
         if (gRmlSettingsPageActive && gRmlSettingsPage.window()) {
             RECT client{}; GetClientRect(window, &client);
             MoveWindow(gRmlSettingsPage.window(), 0, 0, client.right, client.bottom, TRUE);
@@ -3768,6 +3793,19 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     case WM_RML_SETTINGS_PICK_IMAGE:
         runSettingsImagePicker([](HWND owner) { chooseCustomBackground(owner); });
+        return 0;
+    case WM_RML_SETTINGS_ACTION:
+        if (wParam==ID_BIND) { hideSettingsPreviewOverlay(); beginKeyBindingCapture(); }
+        else if (wParam==IDCANCEL) { if(gCapturingBindings) cancelKeyBindingCapture(); }
+        else if (wParam==ID_RESET_KEYS) {
+            if(gCapturingBindings) cancelKeyBindingCapture();
+            applyLaneKeys(DEFAULT_KEYS);setText(gSettingsKeys,keySummary());updateSelection();setBindingStatus(L"기본 키 배치로 복원했습니다.");
+        } else if(wParam==1) {
+            if(gCapturingBindings) cancelKeyBindingCapture();
+            if(gSettingsPreviewShowing) hideSettingsPreviewOverlay();else showSettingsPreviewOverlay();
+        }
+        syncRmlSettingsState();
+        if(!gCapturingBindings && gRmlSettingsPageActive) SetFocus(gRmlSettingsPage.window());
         return 0;
     case WM_RML_SETTINGS_FALLBACK: {
         const auto error = gRmlSettingsPage.error();
@@ -4202,7 +4240,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         break;
     case WM_ACTIVATE:
         if (LOWORD(wParam) == WA_INACTIVE && gCapturingBindings) cancelKeyBindingCapture();
+        if (LOWORD(wParam) == WA_INACTIVE) hideSettingsPreviewOverlay();
         break;
+    case WM_CANCELMODE:
+        if(gCapturingBindings) cancelKeyBindingCapture();
+        hideSettingsPreviewOverlay();
+        return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(window, &ps);
@@ -4219,6 +4262,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        if(gCapturingBindings) cancelKeyBindingCapture();
         hideSettingsPreviewOverlay();
         gRmlSettingsPage.close(); gRmlSettingsPageActive = false;
         gSettingsWindow = nullptr;
@@ -4597,7 +4641,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     }
     case WM_SIZE:
-        gWindowWidth = LOWORD(lParam); gWindowHeight = HIWORD(lParam); layoutControls(); return 0;
+        hideSettingsPreviewOverlay();
+        gWindowWidth = LOWORD(lParam); gWindowHeight = HIWORD(lParam); layoutControls();
+        if(gRmlSettingsPageActive) syncRmlSettingsState();
+        return 0;
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
         limits->ptMinTrackSize.x = 960;
@@ -4617,6 +4664,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         std::wstring status = L"설정을 저장했습니다.";
         for (const auto& result : results) if (!result.applied) status = result.error;
         syncRmlSettingsState(status);
+        if(gSettingsPreviewShowing) { InvalidateRect(gSettingsPreviewOverlay,nullptr,FALSE); UpdateWindow(gSettingsPreviewOverlay); }
         InvalidateRect(window, nullptr, FALSE);
         return 0;
     }
@@ -5217,6 +5265,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         // Bound message processing so continuous input cannot starve a due frame.
         for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
             if (message.message == WM_QUIT) { running = false; break; }
+            if (handleSettingsCaptureMessage(message.message,message.wParam,message.lParam)) continue;
             if (gRmlSettingsHost.owns(message.hwnd) || gRmlSettingsPage.owns(message.hwnd)) {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
@@ -5247,19 +5296,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (gPaused && message.message == WM_KEYUP) {
                 SendMessageW(gWindow, message.message, message.wParam, message.lParam);
                 continue;
-            }
-            if (gSettingsWindow && gCapturingBindings) {
-                if (message.message == WM_KEYDOWN) {
-                    if (message.wParam == VK_ESCAPE) cancelKeyBindingCapture();
-                    else if (!gCaptureAwaitRelease && (message.lParam & (1LL << 30)) == 0)
-                        acceptBindingKey(normalizedKey(message.wParam, message.lParam));
-                    continue;
-                }
-                if (message.message == WM_KEYUP) { gCaptureAwaitRelease = false; continue; }
-                if (message.message == WM_SYSKEYDOWN) {
-                    setBindingStatus(L"Alt 키와 Alt 조합은 레인에 지정할 수 없습니다.");
-                    continue;
-                }
             }
             // Browse shortcuts also work while the list or hidden-files control owns focus.
             if (gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN &&

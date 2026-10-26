@@ -17,6 +17,14 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     else if (id == ID_JUDGEMENT_PROFILE) { int i=0; for(auto s:{L"BASIC",L"EASY",L"NORMAL",L"HARD"}) add(i++,s); }
     else if (id == ID_GROOVE_GAUGE) { int i=0; for(auto s:{L"NORMAL",L"EASY",L"HARD"}) add(i++,s); }
     else if (id == ID_BROWSE_BACKGROUND) { int i=0; for(auto s:{L"단색",L"BGA",L"타이틀 이미지",L"사용자 이미지"}) add(i++,s); }
+    else if (id == ID_SCREEN_MODE) { add(0,L"창화면");add(1,L"보더리스 창화면");add(2,L"전체화면"); }
+    else if (id == ID_RESOLUTION) {
+        add(0,L"자동 (창 / 모니터 기본 크기)");
+        for(size_t i=0;i<gResolutionOptions.size();++i) add(int(i+1),std::to_wstring(gResolutionOptions[i].width)+L" × "+std::to_wstring(gResolutionOptions[i].height));
+    }
+    else if (id == ID_GEAR_POSITION) { add(0,L"왼쪽");add(1,L"가운데");add(2,L"오른쪽"); }
+    else if (id == ID_SOUND_BUFFER) for(int frames:SOUND_BUFFER_OPTIONS) add(frames,std::to_wstring(frames)+L" frames");
+    else if (id == ID_LOW_LATENCY) { add(0,L"끔");add(1,L"NVIDIA Reflex"); }
     else if (id>=ID_COLOR_BASE && id<ID_COLOR_BASE+8) for(int i=0;i<int(gPalette.size());++i) add(i,gPalette[i].name);
     return options;
 }
@@ -26,14 +34,27 @@ void refreshAllNativeSettings() {
 }
 void syncRmlSettingsState(const std::wstring& status = L"") {
     if (!gRmlSettingsPage.window()) return;
+    const int nominal=int(std::lround(gWindowHeight*2.0/3.0));
+    gRmlSettingsPage.setRange("judge-position",40-nominal,std::max(40,gWindowHeight-112)-nominal);
     const auto snapshot = settingsController().snapshot();
     for(const auto& binding:rmlSettingBindings()) {
         const int value=snapshot.at(bms::SettingsController::canonicalId(binding.command));
         if(binding.kind==RmlSettingBinding::Check) gRmlSettingsPage.setChecked(binding.element,value!=0);
         else gRmlSettingsPage.setValue(binding.element,std::to_string(value));
-        if(binding.kind==RmlSettingBinding::Range) gRmlSettingsPage.setText(std::string(binding.element)+"-value",std::to_string(value)+"%");
+        if(binding.kind==RmlSettingBinding::Range) {
+            const bool pixels=binding.command==ID_JUDGE_POSITION || binding.command==ID_COMBO_TEXT_Y || binding.command==ID_JUDGEMENT_TEXT_Y;
+            gRmlSettingsPage.setText(std::string(binding.element)+"-value",std::to_string(value)+(pixels?" px":"%"));
+        }
     }
     gRmlSettingsPage.setEnabled("gpu-limit",snapshot.at(ID_COMPOSITION)!=0);
+    gRmlSettingsPage.setEnabled("direct-composition",gCompositionEnabled);
+    const bool reflexAvailable=latency::probeReflex().supported && gCompositionEnabled &&
+        gCompositionPresenter.lowLatency().status(latency::Mode::Reflex)!=latency::Status::SessionDisabled;
+    gRmlSettingsPage.setEnabled("low-latency",reflexAvailable || gReflexRequested);
+    gRmlSettingsPage.setText("key-summary",settingsUtf8(keySummary()));
+    gRmlSettingsPage.setEnabled("bind-keys",!gCapturingBindings);
+    gRmlSettingsPage.setEnabled("cancel-keys",gCapturingBindings);
+    gRmlSettingsPage.setText("game-preview",gSettingsPreviewShowing?"플레이 화면 미리보기 끄기":"플레이 화면 미리보기 켜기");
     gRmlSettingsPage.setText("background-name",gCustomBackgroundName.empty()?"선택된 이미지 없음":settingsUtf8(gCustomBackgroundName));
     gRmlSettingsPage.setText("resource-state", gShowResourceUsage ? "켜짐" : "꺼짐");
     gRmlSettingsPage.setText("settings-status", status.empty() ? "변경사항이 자동으로 저장됩니다." : settingsUtf8(status));
@@ -56,6 +77,7 @@ bool showRmlSettingsPage() {
             if (!std::filesystem::is_regular_file(root / L"settings.rcss", ec)) throw std::runtime_error("Missing settings.rcss");
             const auto changed = [](const std::string& id, const std::string& value) {
                 for(const auto& binding:rmlSettingBindings()) if(id==binding.element) {
+                    if(gCapturingBindings) cancelKeyBindingCapture();
                     try {
                         size_t used{}; const double parsed=std::stod(value,&used);
                         if(used!=value.size() || !std::isfinite(parsed) || parsed < INT_MIN || parsed > INT_MAX || parsed!=std::round(parsed) ||
@@ -64,6 +86,8 @@ bool showRmlSettingsPage() {
                     return;
                 }
                 if (id == "settings-close") { PostMessageW(gSettingsWindow, WM_CLOSE, 0, 0); return; }
+                for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"game-preview",1}})
+                    if(id==name) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return; }
                 if (id == "browse-image") { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_PICK_IMAGE,0,0); return; }
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }
                 for(size_t i=0;i<rmlPageNames.size();++i)

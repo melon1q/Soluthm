@@ -20,6 +20,7 @@ public:
     bool setChecked(const std::string& id, bool checked);
     bool setText(const std::string& id, const std::string& text);
     bool setValue(const std::string& id, const std::string& value);
+    bool setRange(const std::string& id, int minimum, int maximum);
     bool setOptions(const std::string& id, const std::vector<std::pair<std::string,std::string>>& options);
     bool setVisible(const std::string& id, bool visible);
     bool setEnabled(const std::string& id, bool enabled);
