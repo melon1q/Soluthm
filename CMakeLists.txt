@@ -40,6 +40,7 @@ target_include_directories(BmsPitchStretchTests PRIVATE src)
 add_test(NAME BmsPitchStretchTests COMMAND BmsPitchStretchTests)
 
 add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp src/SongCatalog.cpp src/RustBackend.cpp)
+include(cmake/SkinSystem.cmake)
 target_include_directories(bms_core PUBLIC src)
 
 add_library(bms_song_selection STATIC ${BMS_SONG_SELECTION_SOURCE})
@@ -59,6 +60,7 @@ add_executable(BmsPlayer WIN32
     src/app.rc
 )
 target_link_libraries(BmsPlayer PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_link_libraries(BmsPlayer PRIVATE sevenmania_skin)
 
 # Explicitly opt in: a different executable and settings file for the test branch.
 add_executable(BmsPlayerTest EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
@@ -199,6 +201,8 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/Assets/click.mp3 $<TARGET_FILE_DIR:BmsPlayer>/Assets/click.mp3
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_SOURCE_DIR}/docs/licenses/Zlib.txt $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/Zlib.txt
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/third_party/signalsmith-stretch/LICENSE.txt $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/Signalsmith-Stretch.txt
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

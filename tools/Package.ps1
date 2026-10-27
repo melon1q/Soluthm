@@ -18,7 +18,7 @@ $runtimeFiles = @(
     'Assets/Licenses/Signalsmith-Stretch.txt', 'Assets/Licenses/Signalsmith-Linear.txt',
     'Assets/Licenses/NVIDIA-NVAPI.txt', 'Assets/Licenses/RmlUi.txt',
     'Assets/Licenses/RmlUi-Containers.txt', 'Assets/Licenses/FreeType.txt',
-    'Assets/Licenses/FreeType-Licenses.txt'
+    'Assets/Licenses/FreeType-Licenses.txt', 'Assets/Licenses/Zlib.txt'
 )
 $readme = Join-Path $projectRoot 'docs/TrialREADME.md'
 foreach ($relative in $runtimeFiles) {
