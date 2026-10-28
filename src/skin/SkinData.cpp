@@ -17,6 +17,7 @@ constexpr BindingDefinition definitions[]{
     {BindingId::PlayScore,"play.score",BindingType::Integer,2},
     {BindingId::PlayGauge,"play.gauge",BindingType::Real,2},
     {BindingId::PlayJudgement,"play.judgement",BindingType::String,2},
+    {BindingId::PlayJudgementCombo,"play.judgementCombo",BindingType::String,2},
     {BindingId::PlayPaused,"play.paused",BindingType::Boolean,2},
     {BindingId::ResultScore,"result.score",BindingType::Integer,4},
     {BindingId::ResultRank,"result.rank",BindingType::String,4},

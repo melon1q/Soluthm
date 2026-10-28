@@ -3306,7 +3306,11 @@ void drawGameScreen(HDC dc) {
     }
     {
     BMS_PERF_SCOPE(textMs);
-    if (!gChartOptions.crazy.contains(L"hidjudge") && !gJudgementText.empty() && std::chrono::steady_clock::now() < gJudgementUntil) {
+    if (
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        !skinOwnsHud() &&
+#endif
+        !gChartOptions.crazy.contains(L"hidjudge") && !gJudgementText.empty() && std::chrono::steady_clock::now() < gJudgementUntil) {
         RECT judgement{fieldX, top + 320 + gJudgementTextYOffset, fieldX + layout.totalWidth() - 2, top + 420 + gJudgementTextYOffset};
         drawAnimatedCenteredText(dc, combinedJudgementText(gJudgementText, gFeedback.combo()), judgement,
             gJudgementFont ? gJudgementFont : gFont, gJudgementColor, gJudgementPop.scale(), gJudgementRainbow);
@@ -5273,7 +5277,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
             provider.set(BindingId::PlayScore,static_cast<std::int64_t>(gResultScore.value()));
             provider.set(BindingId::PlayGauge,gGrooveGauge.value());
             provider.set(BindingId::PlayPaused,gPaused);
-            if(std::chrono::steady_clock::now()<gJudgementUntil)provider.setWide(BindingId::PlayJudgement,gJudgementText);
+            if(!gChartOptions.crazy.contains(L"hidjudge") && !gJudgementText.empty() && std::chrono::steady_clock::now()<gJudgementUntil){provider.setWide(BindingId::PlayJudgement,gJudgementText);provider.setWide(BindingId::PlayJudgementCombo,combinedJudgementText(gJudgementText,gFeedback.combo()));}
         } else if(screen==ScreenKind::Result) {
             provider.set(BindingId::ResultScore,static_cast<std::int64_t>(gResultScore.value()));
             provider.setWide(BindingId::ResultRank,gResultScore.rank());

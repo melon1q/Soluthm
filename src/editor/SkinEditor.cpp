@@ -74,6 +74,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){try{if(m==WM_COMMAND){int
  if(id==1){if(confirm()){int choice=MessageBoxW(mainWindow,L"기본 외형 참고 템플릿으로 새 스킨을 만들까요?\n\n예: 기본 이미지·텍스트 배치를 편집 가능한 레이어로 시작\n아니요: 빈 스킨으로 시작\n취소: 현재 문서 유지\n\n곡 목록·노트·버튼 동작은 기존 엔진이 유지합니다.",L"새 스킨 만들기",MB_YESNOCANCEL|MB_ICONQUESTION);newDocument(choice);}}
  if(id==2){if(confirm())if(auto p=dialog(false)){Document next;next.open(*p);doc=next;file=*p;project.clear();selected=-1;dirty=false;undo.clear();redo.clear();prepare();refresh();}}
  if(id==3){if(project.empty())saveAs(false);else {doc.saveFolder(project);dirty=false;SetWindowTextW(mainWindow,L"SevenMania Skin Editor");}}if(id==4)saveAs(true);if(id==5){if(auto p=dialog(true))doc.save(*p);}if(id>=6&&id<=8)add(id-6);if(id==15)add(3);
+ if(id==17){if(doc.screen!="play")throw std::runtime_error("Select the play screen first");add(1);auto& e=doc.elements()[selected];e.object[L"binding"]=str(L"play.judgementCombo");e.object[L"text"]=str(L"");e.object[L"fontSize"]=num(80);e.object[L"align"]=str(L"center");e.object[L"verticalAlign"]=str(L"center");prepare();refresh();}
  if(id==16&&selected>=0){static COLORREF colors[16]{};auto& e=doc.elements()[selected];CHOOSECOLORW c{sizeof(c)};c.hwndOwner=w;c.lpCustColors=colors;c.Flags=CC_FULLOPEN|CC_RGBINIT;c.rgbResult=RGB(int(e[L"tint"][L"r"].num()),int(e[L"tint"][L"g"].num()),int(e[L"tint"][L"b"].num()));if(ChooseColorW(&c)){for(size_t i=0;i<keys.size();++i){int value=keys[i]==L"tint.r"?GetRValue(c.rgbResult):keys[i]==L"tint.g"?GetGValue(c.rgbResult):keys[i]==L"tint.b"?GetBValue(c.rgbResult):-1;if(value>=0)SetWindowTextW(edits[i],std::to_wstring(value).c_str());}apply();}}
  if(id==9&&!undo.empty()){redo.push_back(doc);doc=undo.back();undo.pop_back();selected=-1;changed();prepare();refresh();}
  if(id==10&&!redo.empty()){undo.push_back(doc);doc=redo.back();redo.pop_back();selected=-1;changed();prepare();refresh();}
@@ -93,6 +94,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){CoInitializeEx(
  layers=CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_VSCROLL|LBS_NOTIFY,5,80,220,590,mainWindow,reinterpret_cast<HMENU>(100),instance,nullptr);
  const wchar_t* labels[]={L"표시",L"잠금",L"복제",L"삭제",L"아래로",L"위로"};for(int i=0;i<6;++i)CreateWindowW(L"BUTTON",labels[i],WS_CHILD|WS_VISIBLE,5+(i%2)*110,680+(i/2)*35,105,30,mainWindow,reinterpret_cast<HMENU>(INT_PTR(20+i)),instance,nullptr);
  const wchar_t* tools[]={L"폴더 열기",L"폴더 저장",L"50%",L"100%",L"200%"};for(int i=0;i<5;++i)CreateWindowW(L"BUTTON",tools[i],WS_CHILD|WS_VISIBLE,235+i*120,44,115,30,mainWindow,reinterpret_cast<HMENU>(INT_PTR(30+i)),instance,nullptr);
+ CreateWindowW(L"BUTTON",L"판정+콤보 +",WS_CHILD|WS_VISIBLE,235,850,130,30,mainWindow,reinterpret_cast<HMENU>(17),instance,nullptr);
  CreateWindowW(L"BUTTON",L"빈 박스 +",WS_CHILD|WS_VISIBLE,835,44,115,30,mainWindow,reinterpret_cast<HMENU>(15),instance,nullptr);
  CreateWindowW(L"BUTTON",L"색상 선택",WS_CHILD|WS_VISIBLE,955,44,115,30,mainWindow,reinterpret_cast<HMENU>(16),instance,nullptr);
  canvas=CreateWindowW(L"SevenManiaSkinCanvas",L"",WS_CHILD|WS_VISIBLE,235,80,850,765,mainWindow,nullptr,instance,nullptr);

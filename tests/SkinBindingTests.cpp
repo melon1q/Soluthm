@@ -11,7 +11,7 @@ std::string resolve(SkinElement element,const SkinDataSnapshot* snapshot,ScreenK
     std::string output;SkinBindingResolver::resolve(element,binding,snapshot,output);return output;
 }
 void units() {
-    require(SkinBindingRegistry::definitions().size()==16,"Registry count changed");
+    require(SkinBindingRegistry::definitions().size()==17,"Registry count changed");
     require(!SkinBindingRegistry::find("unknown")&&!SkinBindingRegistry::find(BindingId::Invalid),"Unknown key accepted");
     SkinDataProvider provider;provider.beginFrame(ScreenKind::Play);
     require(provider.setWide(BindingId::SongTitle,L"한글 日本語 ABC"),"UTF-16 conversion failed");
