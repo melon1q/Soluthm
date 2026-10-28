@@ -306,3 +306,8 @@ add_test(NAME SevenManiaSkinAnimationTests COMMAND SevenManiaSkinAnimationTests)
 add_custom_command(TARGET SevenManiaSkinEditor POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Skins"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Skins/DefaultReference.semaskin")
+foreach(default_skin_target BmsPlayer SevenManiaSkinApplicationTests)
+ add_custom_command(TARGET ${default_skin_target} POST_BUILD
+ COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins"
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins/DefaultReference.semaskin")
+endforeach()

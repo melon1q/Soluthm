@@ -3,6 +3,7 @@
 #include "skin/SevenManiaSkinData.h"
 #include "skin/SkinApplication.h"
 void emitSevenManiaSkinEvent(std::string_view event);
+bool skinOwnsHud();
 #endif
 #include "BmsParser.h"
 #include "SongCatalog.h"
@@ -1932,6 +1933,9 @@ void updatePlaybackFrame() {
 }
 
 void drawText(HDC dc, const std::wstring& text, int x, int y, COLORREF color, HFONT font = nullptr) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gPlaying&&!gPaused&&skinOwnsHud())return ;
+#endif
     SetTextColor(dc, color);
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ old = font ? SelectObject(dc, font) : nullptr;
@@ -1966,6 +1970,9 @@ void drawShadowedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
 }
 
 void drawTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gPlaying&&!gPaused&&skinOwnsHud())return ;
+#endif
     const auto old = font ? SelectObject(dc, font) : nullptr;
     SetBkMode(dc, TRANSPARENT); SetTextColor(dc, color);
     DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -2061,6 +2068,9 @@ void drawResourceUsageOverlay(HDC dc) {
 }
 
 bool queueGpuText(const uint32_t* pixels, int width, int height, int left, int top, int drawWidth, int drawHeight, uint64_t id) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gPlaying&&!gPaused&&skinOwnsHud())return true;
+#endif
     return gCompositionPresenter.sprite(pixels, width, height, left, top, drawWidth, drawHeight, id);
 }
 
@@ -2266,6 +2276,9 @@ void retryPendingGpuOutput() {
 }
 
 void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale, bool rainbow = false) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gPlaying&&!gPaused&&skinOwnsHud())return ;
+#endif
     const int phase = rainbow ? hudRainbowPhase() : -1;
     const COLORREF cacheColor = rainbow ? RGB(phase, 1, 2) : color;
     auto render = [&](HDC target, const std::wstring& body, RECT bounds, HFONT face, COLORREF) {
@@ -2680,6 +2693,9 @@ COLORREF songDifficultyColor(const bms::Chart& chart);
 #endif
 
 void drawBrowseScreen(HDC dc) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    drawSkinOnly(dc);return;
+#endif
     gBrowseTextOverflow = false;
     drawBrowseBackground(dc);
     drawText(dc, BROWSE_SHORTCUT_HINT, 24, gWindowHeight - 22, RGB(226, 232, 240), gSmallFont);
@@ -2901,6 +2917,9 @@ void captureBrowseBackdrop() {
 }
 
 void drawResultScreen(HDC dc) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    drawSkinOnly(dc);return;
+#endif
     RECT client{}; GetClientRect(gWindow, &client);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
@@ -4977,6 +4996,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_ERASEBKGND: return 1;
     case WM_TIMER:
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(wParam==ID_SKIN_RETRY){retrySkinSelection();return 0;}
         if(wParam==ID_SKIN_ANIMATION){if(!gPlaying)InvalidateRect(window,nullptr,FALSE);return 0;}
 #endif
         if (wParam == ID_RESULT_FADE) {
@@ -5011,6 +5031,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         GetClientRect(window, &client);
         const int width = client.right - client.left;
         const int height = client.bottom - client.top;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(gSkinRetryPending||!gSkinApplication.active()){gCompositionPresenter.reset();fillRect(dc,client,RGB(0,0,0));skinVisibility(false);EndPaint(window,&ps);return 0;}
+#endif
         ensureBackBuffer(dc, width, height);
         if (gBackBufferDc && gBackBufferBitmap) {
             gGpuFrame = gPlaying && gCompositionEnabled && !gGpuUnavailable;
@@ -5086,7 +5109,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_DESTROY:
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        clearSkinSelection(false);
+        unloadSkinSelection();
 #endif
         settingsController().clearPending();
         gRmlSettingsPage.close();
@@ -5223,6 +5246,7 @@ int runCatalogCommand(int argumentCount, wchar_t** arguments) {
 
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 namespace { const DWORD gSkinDataOwnerThread=GetCurrentThreadId(); }
+bool skinOwnsHud(){return gSkinApplication.active()&&!gSkinRetryPending;}
 void emitSevenManiaSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
 bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
     if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;

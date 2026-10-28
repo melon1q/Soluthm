@@ -113,18 +113,21 @@ int wmain(int argc,wchar_t** argv) {
         if(rml)paintPage(output/L"settings-skin.png");verifyDcCache();verifyGpu(output);verifyTransitions();
         const auto bad=output/L"bad.semaskin";{std::ofstream file(bad);file<<"not zip";}
         gSkinPicker=[&](HWND)->std::optional<std::filesystem::path>{return bad;};activateSkinControl("skin-load");
-        require(gSkinApplication.active()&&gSkinSource==external&&savedPath()==external.wstring(),"Failed load replaced/persisted bad skin");
-        gSkinPicker=[](HWND)->std::optional<std::filesystem::path>{return {};};activateSkinControl("skin-load");require(gSkinSource==external,"Cancel changed selection");
+        require(!gSkinApplication.active()&&gSkinRetryPending&&gSkinWanted==bad&&savedPath()==external.wstring(),"Failed load did not enter blank/retry state");
+        gSkinPicker=[](HWND)->std::optional<std::filesystem::path>{return {};};activateSkinControl("skin-load");require(gSkinRetryPending&&gSkinWanted==bad,"Cancel changed retry target");
         gSkinApplication.clear();restoreSkinSelection();require(gSkinApplication.active()&&gSkinSource==external,"Startup restoration failed");
-        activateSkinControl("skin-clear");require(!gSkinApplication.active()&&savedPath().empty(),"Reset button did not clear persisted skin");
+        activateSkinControl("skin-clear");require(gSkinApplication.active()&&gSkinSource==defaultSkinPath()&&savedPath().empty(),"Reset did not load default package");
         const auto partial=fixtures/L"loader-result.semaskin";require(applySkinFile(partial),"Partial skin rejected");
         require(!gSkinApplication.supports(ScreenKind::Select)&&!gSkinApplication.supports(ScreenKind::Play)&&gSkinApplication.supports(ScreenKind::Result),"Partial screens incorrect");
         const auto reads=gSkinApplication.readbacks();drawBrowseScreen(gBackBufferDc);require(gSkinApplication.readbacks()==reads,"Unsupported screen attempted rendering");
-        WritePrivateProfileStringW(L"Skin",L"PackagePath",(output/L"missing.semaskin").c_str(),config.c_str());restoreSkinSelection();
-        require(!gSkinApplication.active(),"Missing startup skin did not fall back");activateSkinControl("skin-clear");require(savedPath().empty(),"Missing saved skin could not be reset");
+        WritePrivateProfileStringW(L"Skin",L"PackagePath",(output/(L"missing-"+std::to_wstring(GetCurrentProcessId())+L".semaskin")).c_str(),config.c_str());restoreSkinSelection();
+        require(!gSkinApplication.active()&&gSkinRetryPending,"Missing startup skin did not stay blank");
+        drawSkinOnly(gBackBufferDc);GdiFlush();require((static_cast<const std::uint32_t*>(gBackBufferPixels)[0]&0xffffff)==0,"Missing skin showed native background");
+        std::filesystem::copy_file(external,output/(L"missing-"+std::to_wstring(GetCurrentProcessId())+L".semaskin"),std::filesystem::copy_options::overwrite_existing);
+        SendMessageW(gWindow,WM_TIMER,ID_SKIN_RETRY,0);require(gSkinApplication.active()&&!gSkinRetryPending,"Retry did not recover restored package");activateSkinControl("skin-clear");require(savedPath().empty(),"Missing saved skin could not be reset");
         SendMessageW(settings,WM_RML_SETTINGS_NAVIGATE,0,1);require(!gRmlSettingsPageActive&&IsWindow(gSkinNativeStatus),"Native skin fallback controls missing");
         gSkinPicker=[&](HWND)->std::optional<std::filesystem::path>{return external;};SendMessageW(settings,WM_COMMAND,ID_SKIN_LOAD,0);require(gSkinApplication.active(),"Native load failed");
-        SendMessageW(settings,WM_COMMAND,ID_SKIN_CLEAR,0);require(!gSkinApplication.active(),"Native clear failed");
+        SendMessageW(settings,WM_COMMAND,ID_SKIN_CLEAR,0);require(gSkinApplication.active()&&gSkinSource==defaultSkinPath(),"Native default restore failed");
         const auto handles=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");

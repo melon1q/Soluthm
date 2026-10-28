@@ -1,10 +1,16 @@
 // Included inside Main.cpp's UI owner namespace, with BMS_ENABLE_SKIN_BINDINGS.
-constexpr int ID_SKIN_LOAD=1290, ID_SKIN_CLEAR=1291, ID_SKIN_ANIMATION=1292;
+constexpr int ID_SKIN_LOAD=1290, ID_SKIN_CLEAR=1291, ID_SKIN_ANIMATION=1292, ID_SKIN_RETRY=1293;
 sevenmania::skin::SkinApplication gSkinApplication;
 sevenmania::skin::SkinDataProvider gSkinData;
 std::filesystem::path gSkinSource;
 std::wstring gSkinStatus=L"기본 화면 사용 중";
 HWND gSkinNativeStatus{};
+std::filesystem::path gSkinWanted;
+bool gSkinRetryPending=false;
+std::filesystem::path defaultSkinPath(){return executableFolder()/L"Assets/Skins/DefaultReference.semaskin";}
+void skinVisibility(bool ready){if(!ready){for(HWND button:gPauseButtons)if(IsWindow(button))ShowWindow(button,SW_HIDE);for(HWND child:{gList,gFolder,gInfo,gStatus,gHiddenSongs,gResultNext})if(IsWindow(child))ShowWindow(child,SW_HIDE);}else{if(IsWindow(gList))ShowWindow(gList,!gPlaying&&!gShowingResult&&!gStartupSplash?SW_SHOWNA:SW_HIDE);updateHiddenSongsVisibility();if(IsWindow(gResultNext))ShowWindow(gResultNext,gShowingResult?SW_SHOWNA:SW_HIDE);for(HWND button:gPauseButtons)if(IsWindow(button))ShowWindow(button,gPlaying&&gPaused?SW_SHOWNA:SW_HIDE);}}
+void unloadSkinSelection(){if(IsWindow(gWindow)){KillTimer(gWindow,ID_SKIN_RETRY);KillTimer(gWindow,ID_SKIN_ANIMATION);}gCompositionPresenter.setFrameOverlay(nullptr);gSkinApplication.clear();gSkinData.clear();gSkinRetryPending=false;gSkinWanted.clear();}
+
 
 std::wstring skinWide(const std::string& value) {
     const int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0);
@@ -51,28 +57,33 @@ std::optional<std::wstring> readSkinSelection() {
 bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
     std::error_code ec;const auto absolute=std::filesystem::absolute(file,ec);
     if(ec){gSkinStatus=L"스킨 경로를 읽을 수 없습니다. 기존 선택을 유지합니다.";return false;}
+    gSkinWanted=absolute;
     if(auto error=gSkinApplication.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight))) {
-        gSkinStatus=L"스킨을 적용하지 못했습니다. 기존 선택을 유지합니다.\n"+skinWide(error->path)+L": "+skinWide(error->message);
+        gSkinApplication.clear();gSkinRetryPending=true;skinVisibility(false);SetTimer(gWindow,ID_SKIN_RETRY,1000,nullptr);InvalidateRect(gWindow,nullptr,FALSE);
+        gSkinStatus=L"스킨을 불러오지 못했습니다. 빈 화면에서 1초 간격으로 재시도합니다.\n"+skinWide(error->path)+L": "+skinWide(error->message);
         return false;
     }
+    gSkinRetryPending=false;KillTimer(gWindow,ID_SKIN_RETRY);skinVisibility(true);
     gSkinSource=absolute;gSkinData.clear();KillTimer(gWindow,ID_SKIN_ANIMATION);if(gSkinApplication.animating())SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
     gSkinStatus=L"적용 중: "+skinWide(gSkinApplication.manifest()->name);
     if(persist&&!saveSkinSelection())gSkinStatus+=L" (설정을 저장하지 못했습니다.)";
     InvalidateRect(gWindow,nullptr,FALSE);return true;
 }
 void clearSkinSelection(bool persist=true) {
-    if(IsWindow(gWindow))KillTimer(gWindow,ID_SKIN_ANIMATION);gCompositionPresenter.setFrameOverlay(nullptr);gSkinApplication.clear();gSkinData.clear();gSkinSource.clear();
-    gSkinStatus=L"기본 화면 사용 중";
-    if(persist&&!saveSkinSelection())gSkinStatus+=L" (설정을 저장하지 못했습니다.)";
-    InvalidateRect(gWindow,nullptr,FALSE);
+    unloadSkinSelection();gSkinSource.clear();if(persist)saveSkinSelection();
+    applySkinFile(defaultSkinPath(),false);
 }
 void restoreSkinSelection() {
-    clearSkinSelection(false);
-    const auto path=readSkinSelection();
-    if(!path){gSkinStatus=L"저장된 스킨 경로를 읽을 수 없습니다. 기본 화면을 사용합니다.";return;}
-    if(path->empty())return;
-    if(!std::filesystem::path(*path).is_absolute()){gSkinStatus=L"저장된 스킨 경로가 올바르지 않습니다. 기본 화면을 사용합니다.";return;}
-    if(!applySkinFile(*path,false))gSkinStatus=L"저장된 스킨을 불러오지 못해 기본 화면을 사용합니다.\n"+gSkinStatus;
+    unloadSkinSelection();gSkinSource.clear();const auto path=readSkinSelection();
+    if(path&&!path->empty()&&std::filesystem::path(*path).is_absolute())applySkinFile(*path,false);
+    else applySkinFile(defaultSkinPath(),false);
+}
+void retrySkinSelection(){if(gSkinRetryPending&&!gSkinWanted.empty()){auto path=gSkinWanted;applySkinFile(path,false);}}
+void drawAppliedSkinDc(HDC dc);
+bool drawSkinOnly(HDC dc){
+    fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
+    if(gSkinRetryPending||!gSkinApplication.active())return false;
+    drawAppliedSkinDc(dc);return true;
 }
 std::optional<std::filesystem::path> pickSkinFile(HWND owner) {
     Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
