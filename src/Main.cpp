@@ -1,6 +1,7 @@
 #include "AudioEngine.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/SevenManiaSkinData.h"
+#include "skin/SkinApplication.h"
 #endif
 #include "BmsParser.h"
 #include "SongCatalog.h"
@@ -2670,6 +2671,10 @@ void drawStartupSplash(HDC dc) {
 }
 
 COLORREF songDifficultyColor(const bms::Chart& chart);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+#include "SkinApplicationHost.inl"
+#endif
+
 void drawBrowseScreen(HDC dc) {
     gBrowseTextOverflow = false;
     drawBrowseBackground(dc);
@@ -2778,6 +2783,9 @@ void drawBrowseScreen(HDC dc) {
     drawStoredLabel(gInfo, {margin, infoTop, margin + leftWidth, infoTop + infoHeight}, true);
     drawStoredLabel(gStatus, {margin, gWindowHeight - 46, rightPanel - 16, gWindowHeight - 24}, false);
 
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    drawAppliedSkinDc(dc);
+#endif
 }
 
 unsigned playbackTitleOpacity(std::chrono::steady_clock::time_point now) {
@@ -2952,6 +2960,9 @@ void drawResultScreen(HDC dc) {
         gResultGaugeCleared ? RGB(74, 222, 128) : RGB(251, 191, 36);
     drawShadowedCenteredText(dc, gaugeOutcome, clearRect,
         gResultDetailsFont ? gResultDetailsFont : gFont, gaugeOutcomeColor, false);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    drawAppliedSkinDc(dc);
+#endif
 }
 
 struct PauseMenuLayout {
@@ -3305,6 +3316,9 @@ void drawGameScreen(HDC dc) {
     }
     }
     drawPracticeHud(dc);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    drawAppliedSkinDc(dc);
+#endif
     if (gPaused) drawPauseOverlay(dc);
 }
 
@@ -3813,6 +3827,14 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         runSettingsImagePicker([](HWND owner) { chooseCustomBackground(owner); });
         return 0;
     case WM_RML_SETTINGS_ACTION:
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(wParam==ID_SKIN_LOAD||wParam==ID_SKIN_CLEAR) {
+            if(gCapturingBindings)cancelKeyBindingCapture();
+            hideSettingsPreviewOverlay();runSkinSettingsAction(static_cast<int>(wParam));
+            if(gRmlSettingsPageActive){SetFocus(gRmlSettingsPage.window());gRmlSettingsPage.focus(wParam==ID_SKIN_LOAD?"skin-load":"skin-clear");}
+            return 0;
+        }
+#endif
         if (wParam==ID_BIND) { hideSettingsPreviewOverlay(); beginKeyBindingCapture(); }
         else if (wParam==IDCANCEL) { if(gCapturingBindings) cancelKeyBindingCapture(); }
         else if (wParam==ID_RESET_KEYS) {
@@ -4042,6 +4064,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             gSeparatorButtons[i] = button;
             SendMessageW(button, BM_SETCHECK, gLaneSeparators[i] ? BST_CHECKED : BST_UNCHECKED, 0);
         }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        heading(L"외부 스킨",24,1355,700);
+        gSkinNativeStatus=settingsControl(window,L"STATIC",skinSummary().c_str(),0,0,24,1390,700,55);
+        settingsControl(window,L"BUTTON",L"스킨 불러오기...",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_LOAD,24,1450,220,36);
+        settingsControl(window,L"BUTTON",L"기본 화면으로 복원",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_CLEAR,265,1450,220,36);
+#endif
         gCreatingSettingsCategory = 2;
         heading(L"볼륨", 24, 96, 710);
         constexpr std::array<const wchar_t*, 4> volumeLabels{L"마스터 볼륨", L"노래 볼륨", L"키음 볼륨", L"효과음 볼륨"};
@@ -4212,6 +4240,9 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             selectSettingsCategory(id - ID_CATEGORY_BASE);
             return 0;
         }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(id==ID_SKIN_LOAD||id==ID_SKIN_CLEAR){if(gCapturingBindings)cancelKeyBindingCapture();hideSettingsPreviewOverlay();runSkinSettingsAction(id);return 0;}
+#endif
         if (id == ID_CUSTOM_BACKGROUND) { chooseCustomBackground(window); return 0; }
         if (id == ID_LOW_LATENCY && HIWORD(wParam) == CBN_SELCHANGE) {
             applyNativeSetting(id, int(SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0))); return 0;
@@ -4290,6 +4321,9 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         releaseSettingsPreviewResources();
         gRmlSettingsPage.close(); gRmlSettingsPageActive = false;
         gSettingsWindow = nullptr;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        gSkinNativeStatus=nullptr;
+#endif
         gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear(); gSettingsControlRects.clear(); gSettingsBody = nullptr;
         gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gGrooveGaugeChoice = gBind = gHelp = nullptr;
         gSummaryFps = gSummaryBga = gSummarySpeed = gSummaryJudgement = gSummaryScreenMode = gSummaryGauge = nullptr;
@@ -4662,6 +4696,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gStartupSplash) ShowWindow(gList, SW_HIDE);
         updateHiddenSongsVisibility();
         layoutControls();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        restoreSkinSelection();
+#endif
         return 0;
     }
     case WM_SIZE:
@@ -4993,6 +5030,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window, &ps);
                 return 0;
             }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            prepareAppliedSkinGpu();
+#endif
             if (gPlaying && !gPaused && gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
             if (gPlaying) drawGameScreen(gBackBufferDc);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
@@ -5038,6 +5078,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        clearSkinSelection(false);
+#endif
         settingsController().clearPending();
         gRmlSettingsPage.close();
         gRmlSettingsHost.close();

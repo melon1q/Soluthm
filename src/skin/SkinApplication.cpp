@@ -1,0 +1,123 @@
+#include "SkinApplication.h"
+#include "SkinInternal.h"
+#include <d3d11.h>
+#include <wrl/client.h>
+#include <array>
+#include <algorithm>
+
+namespace sevenmania::skin {
+using Microsoft::WRL::ComPtr;
+namespace {
+void check(HRESULT value,const char* message) {
+    if(FAILED(value))detail::fail(ErrorCode::InvalidImage,"skin application",message);
+}
+struct Surface {
+    ComPtr<ID3D11Device> device;ComPtr<ID3D11DeviceContext> context;
+    ComPtr<ID3D11Texture2D> texture,staging;
+    ComPtr<ID2D1Factory> factory;ComPtr<ID2D1RenderTarget> target;
+    HDC dc{};HBITMAP bitmap{};HGDIOBJ original{};BYTE* pixels{};
+    int width{},height{};
+    ~Surface(){GdiFlush();if(dc&&original)SelectObject(dc,original);if(bitmap)DeleteObject(bitmap);if(dc)DeleteDC(dc);if(context){context->ClearState();context->Flush();}}
+    void create(int w,int h) {
+        if(w<=0||h<=0||w>8192||h>8192||std::uint64_t(w)*h>(16u<<20))
+            detail::fail(ErrorCode::LimitExceeded,"skin application","Overlay viewport exceeds supported dimensions");
+        auto result=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context);
+        if(FAILED(result))check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context),"Cannot create overlay device");
+        D3D11_TEXTURE2D_DESC d{};d.Width=w;d.Height=h;d.MipLevels=1;d.ArraySize=1;
+        d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.SampleDesc.Count=1;d.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+        check(device->CreateTexture2D(&d,nullptr,&texture),"Cannot create overlay surface");
+        d.BindFlags=0;d.Usage=D3D11_USAGE_STAGING;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        check(device->CreateTexture2D(&d,nullptr,&staging),"Cannot create overlay staging surface");
+        ComPtr<IDXGISurface> surface;check(texture.As(&surface),"Cannot get overlay DXGI surface");
+        check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()),"Cannot create overlay factory");
+        check(factory->CreateDxgiSurfaceRenderTarget(surface.Get(),D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(d.Format,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&target),"Cannot create overlay target");
+        dc=CreateCompatibleDC(nullptr);BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth=w;info.bmiHeader.biHeight=-h;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
+        bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,reinterpret_cast<void**>(&pixels),nullptr,0);
+        if(!dc||!bitmap||!pixels)detail::fail(ErrorCode::AllocationFailed,"skin application","Cannot allocate overlay bitmap");
+        original=SelectObject(dc,bitmap);width=w;height=h;
+    }
+    void readback() {
+        GdiFlush();context->CopyResource(staging.Get(),texture.Get());D3D11_MAPPED_SUBRESOURCE mapped{};
+        check(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped),"Cannot read overlay surface");
+        for(int y=0;y<height;++y)std::copy_n(static_cast<const BYTE*>(mapped.pData)+std::size_t(y)*mapped.RowPitch,std::size_t(width)*4,pixels+std::size_t(y)*width*4);
+        context->Unmap(staging.Get(),0);
+    }
+};
+}
+struct SkinApplication::Impl {
+    std::shared_ptr<const SkinPackage> package;
+    std::unique_ptr<Surface> surface;
+    std::array<std::unique_ptr<SkinRenderer>,3> renderers;
+    SkinRenderer gpu;
+    ComPtr<ID2D1RenderTarget> gpuTarget;
+    bool gpuFailed{},cpuFailed{},cached{};
+    ScreenKind cachedScreen{};
+    std::uint64_t readbacks{};
+    int attemptedWidth{},attemptedHeight{};
+    void resize(int w,int h) {
+        auto next=std::make_unique<Surface>();next->create(w,h);
+        std::array<std::unique_ptr<SkinRenderer>,3> prepared;
+        for(const auto& [kind,screen]:package->screens) {
+            (void)screen;auto renderer=std::make_unique<SkinRenderer>();
+            if(auto error=renderer->prepare(package,kind,next->target.Get()))throw detail::Failure{*error};
+            prepared[static_cast<std::size_t>(kind)]=std::move(renderer);
+        }
+        renderers=std::move(prepared);surface=std::move(next);cached=false;cpuFailed=false;
+    }
+};
+SkinApplication::SkinApplication()=default;
+SkinApplication::~SkinApplication()=default;
+void SkinApplication::clear() noexcept {impl_.reset();error_.reset();}
+bool SkinApplication::active() const noexcept {return impl_!=nullptr;}
+const SkinManifest* SkinApplication::manifest() const noexcept {return impl_?&impl_->package->manifest:nullptr;}
+bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
+std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
+std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height) noexcept {
+    try {
+        auto loaded=SkinLoader{}.load(file);if(!loaded){error_=loaded.error;return error_;}
+        auto next=std::make_unique<Impl>();next->package=std::move(loaded.package);next->resize(width,height);
+        impl_=std::move(next);error_.reset();return {};
+    }catch(const detail::Failure& e){error_=e.error;}
+     catch(const std::bad_alloc&){error_=SkinError{ErrorCode::AllocationFailed,"skin application","Skin allocation failed"};}
+     catch(...){error_=SkinError{ErrorCode::InvalidModel,"skin application","Skin setup failed"};}
+    return error_;
+}
+void SkinApplication::releaseGpu() noexcept {if(impl_){impl_->gpu.unload();impl_->gpuTarget.Reset();impl_->gpuFailed=false;}}
+bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot) noexcept {
+    if(!destination||!snapshot.active()||!supports(snapshot.screen()))return false;
+    if(impl_->cpuFailed&&impl_->attemptedWidth==width&&impl_->attemptedHeight==height)return false;
+    if(impl_->cpuFailed){impl_->cpuFailed=false;impl_->cached=false;}
+    impl_->attemptedWidth=width;impl_->attemptedHeight=height;
+    try {
+        if(impl_->surface->width!=width||impl_->surface->height!=height)impl_->resize(width,height);
+        if(impl_->cpuFailed)return false;
+        auto& renderer=*impl_->renderers[static_cast<std::size_t>(snapshot.screen())];
+        const auto before=renderer.stats().textChanges;
+        if(auto error=renderer.update(&snapshot))throw detail::Failure{*error};
+        // Includes transitions to empty text, independently of snapshot producer/revision.
+        const bool changed=!impl_->cached||impl_->cachedScreen!=snapshot.screen()||before!=renderer.stats().textChanges;
+        if(changed) {
+            auto* target=impl_->surface->target.Get();target->BeginDraw();target->Clear(D2D1::ColorF(0,0,0,0));
+            const bool drawn=renderer.draw(float(width),float(height));const auto result=target->EndDraw();
+            check(result,"Cannot draw overlay");if(!drawn)detail::fail(ErrorCode::InvalidModel,"skin application","Invalid overlay viewport");
+            impl_->surface->readback();++impl_->readbacks;impl_->cached=true;impl_->cachedScreen=snapshot.screen();
+        }
+        return AlphaBlend(destination,0,0,width,height,impl_->surface->dc,0,0,width,height,{AC_SRC_OVER,0,255,AC_SRC_ALPHA})!=0;
+    }catch(const detail::Failure& e){error_=e.error;}
+     catch(...){error_=SkinError{ErrorCode::InvalidModel,"skin application","Overlay update failed"};}
+    impl_->cpuFailed=true;return false;
+}
+bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept {
+    if(!target||!snapshot.active()||snapshot.screen()!=ScreenKind::Play||!supports(ScreenKind::Play))return false;
+    if(impl_->gpuTarget.Get()!=target) {
+        impl_->gpu.unload();impl_->gpuTarget=target;impl_->gpuFailed=false;
+        if(auto error=impl_->gpu.prepare(impl_->package,ScreenKind::Play,target)){error_=*error;impl_->gpuFailed=true;}
+    }
+    if(impl_->gpuFailed)return false;
+    if(auto error=impl_->gpu.update(&snapshot)){error_=*error;impl_->gpuFailed=true;return false;}
+    return true;
+}
+bool SkinApplication::drawGpu(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height);}
+}

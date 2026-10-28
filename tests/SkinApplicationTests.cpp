@@ -1,0 +1,136 @@
+#include "../src/Main.cpp"
+#include "SkinRenderTestSupport.h"
+using namespace skin_test;
+using namespace sevenmania::skin;
+
+struct GpuTestAccess {
+    static bool draw(CompositionPresenter& presenter,const std::vector<std::uint32_t>& base,int width) {
+        return presenter.drawFrame(base.data(),width,nullptr,0,0,0);
+    }
+};
+namespace {
+void registerType(const wchar_t* name,WNDPROC proc) {
+    WNDCLASSW type{};type.lpfnWndProc=proc;type.hInstance=GetModuleHandleW(nullptr);type.lpszClassName=name;
+    type.hbrBackground=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));require(RegisterClassW(&type)!=0,"Register class failed");
+}
+void pump() {
+    MSG message{};unsigned count=0;
+    while(count++<400&&PeekMessageW(&message,nullptr,0,0,PM_REMOVE))if(message.message!=WM_QUIT){TranslateMessage(&message);DispatchMessageW(&message);}
+    require(count<400,"UI command feedback loop");
+}
+void paintPage(const std::filesystem::path& path={}) {
+    const auto window=gRmlSettingsPage.window();RECT r{};GetClientRect(window,&r);
+    HDC dc=CreateCompatibleDC(nullptr);BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth=r.right;info.bmiHeader.biHeight=-r.bottom;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
+    void* pixels{};auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&pixels,nullptr,0);require(bitmap&&pixels,"Capture bitmap failed");
+    const auto old=SelectObject(dc,bitmap);SendMessageW(window,WM_PRINTCLIENT,reinterpret_cast<WPARAM>(dc),0);GdiFlush();
+    if(!path.empty()) {
+        Bytes copy(static_cast<BYTE*>(pixels),static_cast<BYTE*>(pixels)+std::size_t(r.right)*r.bottom*4);save(path,copy,r.right,r.bottom);
+    }
+    SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);
+}
+void click(const std::string& id) {
+    paintPage();require(gRmlSettingsPage.focus(id),"Control missing");paintPage();
+    const auto r=gRmlSettingsPage.bounds(id);require(r.right>r.left&&r.bottom>r.top,"Control clipped");
+    const auto point=MAKELPARAM((r.left+r.right)/2,(r.top+r.bottom)/2);const auto window=gRmlSettingsPage.window();
+    SendMessageW(window,WM_MOUSEMOVE,0,point);SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(window,WM_LBUTTONUP,0,point);pump();
+}
+void activateSkinControl(const std::string& id) {
+    if(gRmlSettingsPageActive)click(id);
+    else {SendMessageW(gSettingsWindow,WM_COMMAND,id=="skin-load"?ID_SKIN_LOAD:ID_SKIN_CLEAR,0);pump();}
+}
+std::wstring savedPath() {
+    const auto path=readSkinSelection();require(path.has_value(),"Saved path decoding failed");return *path;
+}
+void verifyDcCache() {
+    ensureBackBuffer(nullptr,gWindowWidth,gWindowHeight);const auto before=gSkinApplication.readbacks();
+    drawBrowseScreen(gBackBufferDc);const auto first=gSkinApplication.readbacks();require(first>before,"Select overlay not drawn");
+    for(int i=0;i<20;++i)drawBrowseScreen(gBackBufferDc);
+    require(gSkinApplication.readbacks()==first,"Unchanged menu reread GPU surface");
+    gCharts[0].title=L"Changed skin title";drawBrowseScreen(gBackBufferDc);require(gSkinApplication.readbacks()>first,"Changed title did not redraw");
+}
+void verifyGpu(const std::filesystem::path& output) {
+    gPlaying=true;gPaused=false;gGpuFrame=true;gActiveChartIndex=0;gResultScore.reset(10);gFeedback.reset();
+    require(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight),"GPU presenter failed");prepareAppliedSkinGpu();
+    const auto readbacks=gSkinApplication.readbacks();
+    std::vector<std::uint32_t> base(std::size_t(gWindowWidth)*gWindowHeight,0xff203040u);
+    gCompositionPresenter.rectangle(0,0,20,20,RGB(0,0,255));
+    require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"GPU skin draw failed");
+    std::vector<std::uint32_t> captured;require(gCompositionPresenter.captureLastFrame(captured,gWindowWidth,gWindowHeight),"GPU capture failed");
+    require((captured[0]&0xffffff)==0x0000ff,"Skin covered native foreground");
+    require(captured!=base,"GPU overlay missing");
+    Bytes pixels(reinterpret_cast<BYTE*>(captured.data()),reinterpret_cast<BYTE*>(captured.data())+captured.size()*4);
+    save(output/L"applied-gpu.png",pixels,gWindowWidth,gWindowHeight);
+    for(int i=0;i<10;++i){gResultScore.apply(TimingJudgement::PGreat);prepareAppliedSkinGpu();require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Live GPU update failed");}
+    require(gSkinApplication.readbacks()==readbacks,"Gameplay used CPU overlay readback");
+    gCompositionPresenter.reset();require(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight),"GPU recreation failed");
+    prepareAppliedSkinGpu();require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Recreated GPU skin draw failed");
+    gPaused=true;prepareAppliedSkinGpu();require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Paused skin draw failed");
+    gPaused=false;gPlaying=false;gGpuFrame=false;gCompositionPresenter.reset();
+    drawBrowseScreen(gBackBufferDc); // drops the obsolete GPU resource domain
+}
+void verifyTransitions() {
+    gPlaying=true;gGpuFrame=false;const auto before=gSkinApplication.readbacks();
+    drawGameScreen(gBackBufferDc);require(gSkinApplication.readbacks()>before,"CPU gameplay overlay missing");
+    gPlaying=false;gShowingResult=true;drawResultScreen(gBackBufferDc);
+    const auto resultReads=gSkinApplication.readbacks();require(resultReads>before+1,"Result overlay missing");
+    drawResultScreen(gBackBufferDc);require(gSkinApplication.readbacks()==resultReads,"Unchanged result reread GPU surface");
+    SkinDataProvider data;data.beginFrame(ScreenKind::Result);data.set(BindingId::ResultScore,std::int64_t(100));data.endFrame();
+    ensureBackBuffer(nullptr,640,360);
+    require(gSkinApplication.drawDc(gBackBufferDc,640,360,data.snapshot()),"Overlay resize failed");
+    data.beginFrame(ScreenKind::Result);data.endFrame();const auto reads=gSkinApplication.readbacks();
+    require(gSkinApplication.drawDc(gBackBufferDc,640,360,data.snapshot())&&gSkinApplication.readbacks()>reads,"Empty text retained old cached pixels");
+    require(!gSkinApplication.drawDc(gBackBufferDc,100000,360,data.snapshot()),"Oversized viewport accepted");
+    require(gSkinApplication.drawDc(gBackBufferDc,640,360,data.snapshot()),"Valid viewport did not recover");
+    ensureBackBuffer(nullptr,gWindowWidth,gWindowHeight);gShowingResult=false;
+}
+}
+int wmain(int argc,wchar_t** argv) {
+    if(argc!=3)return 2;
+    const auto fixtures=std::filesystem::absolute(argv[1]);const auto output=std::filesystem::absolute(argv[2]);std::filesystem::create_directories(output);
+    const auto config=output/(L"skin-"+std::to_wstring(GetCurrentProcessId())+L".ini");
+    Gdiplus::GdiplusStartupInput startup;Gdiplus::GdiplusStartup(&gGdiPlusToken,&startup,nullptr);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    int result=0;
+    try {
+        gSettingsFile=config;WritePrivateProfileStringW(L"Display",L"ScreenMode",L"2",config.c_str());
+        INITCOMMONCONTROLSEX common{sizeof(common),ICC_LISTVIEW_CLASSES|ICC_BAR_CLASSES};InitCommonControlsEx(&common);
+        registerType(L"SkinApplicationOwner",windowProc);registerType(L"BmsPlayerSettingsWindow",settingsProc);registerType(L"BmsPlayerSettingsBody",settingsBodyProc);
+        registerType(L"BmsPlayerSettingsPreviewOverlay",settingsPreviewOverlayProc);
+        gWindow=CreateWindowW(L"SkinApplicationOwner",L"Skin test",WS_OVERLAPPEDWINDOW,0,0,1280,860,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);require(gWindow!=nullptr,"Create owner failed");
+        bms::Chart chart;chart.path=output/L"sample.bms";chart.title=L"Actual song";chart.artist=L"Artist";chart.playLevel=L"9";chart.initialBpm=120;chart.playable=true;chart.mode=bms::ChartMode::SevenKey;
+        gCharts={chart};gActiveChartIndex=0;gSongSelection.rebuild(gCharts);gSongSelection.selectGroup(0);gStartupSplash=false;gLoading=false;
+        auto settings=CreateWindowExW(WS_EX_CONTROLPARENT,L"BmsPlayerSettingsWindow",L"Skin settings",WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_VSCROLL|WS_CLIPCHILDREN,
+            0,0,780,820,gWindow,nullptr,GetModuleHandleW(nullptr),nullptr);require(settings!=nullptr,"Create settings failed");
+        selectSettingsCategory(0);
+        const bool rml=bms::ui::RmlSettingsHost::available();
+        if(rml){paintPage();require(gRmlSettingsPageActive,"RmlUi settings failed");}
+        else require(!gRmlSettingsPageActive&&IsWindow(gSkinNativeStatus),"Native-only settings failed");
+        const auto external=output/L"한글 & 외부 🎵 스킨.semaskin";std::filesystem::copy_file(fixtures/L"data-binding.semaskin",external,std::filesystem::copy_options::overwrite_existing);
+        unsigned picks=0;gSkinPicker=[&](HWND owner)->std::optional<std::filesystem::path>{require(owner==settings,"Picker owner incorrect");++picks;return external;};
+        activateSkinControl("skin-load");require(picks==1&&gSkinApplication.active()&&gSkinSource==external,"Load button did not apply skin");
+        require(savedPath()==external.wstring(),"Skin path not saved");if(rml)require(gRmlSettingsPage.focused()=="skin-load","Picker did not restore focus");
+        {std::ifstream file(config,std::ios::binary);const std::string ini{std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};require(ini.find("utf8:")!=std::string::npos,"Unicode path was not stored as ASCII-safe bytes");}
+        if(rml)paintPage(output/L"settings-skin.png");verifyDcCache();verifyGpu(output);verifyTransitions();
+        const auto bad=output/L"bad.semaskin";{std::ofstream file(bad);file<<"not zip";}
+        gSkinPicker=[&](HWND)->std::optional<std::filesystem::path>{return bad;};activateSkinControl("skin-load");
+        require(gSkinApplication.active()&&gSkinSource==external&&savedPath()==external.wstring(),"Failed load replaced/persisted bad skin");
+        gSkinPicker=[](HWND)->std::optional<std::filesystem::path>{return {};};activateSkinControl("skin-load");require(gSkinSource==external,"Cancel changed selection");
+        gSkinApplication.clear();restoreSkinSelection();require(gSkinApplication.active()&&gSkinSource==external,"Startup restoration failed");
+        activateSkinControl("skin-clear");require(!gSkinApplication.active()&&savedPath().empty(),"Reset button did not clear persisted skin");
+        const auto partial=fixtures/L"loader-result.semaskin";require(applySkinFile(partial),"Partial skin rejected");
+        require(!gSkinApplication.supports(ScreenKind::Select)&&!gSkinApplication.supports(ScreenKind::Play)&&gSkinApplication.supports(ScreenKind::Result),"Partial screens incorrect");
+        const auto reads=gSkinApplication.readbacks();drawBrowseScreen(gBackBufferDc);require(gSkinApplication.readbacks()==reads,"Unsupported screen attempted rendering");
+        WritePrivateProfileStringW(L"Skin",L"PackagePath",(output/L"missing.semaskin").c_str(),config.c_str());restoreSkinSelection();
+        require(!gSkinApplication.active(),"Missing startup skin did not fall back");activateSkinControl("skin-clear");require(savedPath().empty(),"Missing saved skin could not be reset");
+        SendMessageW(settings,WM_RML_SETTINGS_NAVIGATE,0,1);require(!gRmlSettingsPageActive&&IsWindow(gSkinNativeStatus),"Native skin fallback controls missing");
+        gSkinPicker=[&](HWND)->std::optional<std::filesystem::path>{return external;};SendMessageW(settings,WM_COMMAND,ID_SKIN_LOAD,0);require(gSkinApplication.active(),"Native load failed");
+        SendMessageW(settings,WM_COMMAND,ID_SKIN_CLEAR,0);require(!gSkinApplication.active(),"Native clear failed");
+        const auto handles=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
+        for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
+        require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
+        gSkinPicker=pickSkinFile;SendMessageW(settings,WM_CLOSE,0,0);DestroyWindow(gWindow);gWindow=nullptr;
+        std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";
+    }catch(const std::exception& e){std::cerr<<e.what()<<"\n";result=1;}
+    if(IsWindow(gSettingsWindow))DestroyWindow(gSettingsWindow);if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;
+    Gdiplus::GdiplusShutdown(gGdiPlusToken);CoUninitialize();return result;
+}

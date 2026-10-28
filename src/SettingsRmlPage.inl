@@ -57,6 +57,14 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     gRmlSettingsPage.setText("game-preview",gSettingsPreviewShowing?"플레이 화면 미리보기 끄기":"플레이 화면 미리보기 켜기");
     gRmlSettingsPage.setText("background-name",gCustomBackgroundName.empty()?"선택된 이미지 없음":settingsUtf8(gCustomBackgroundName));
     gRmlSettingsPage.setText("resource-state", gShowResourceUsage ? "켜짐" : "꺼짐");
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gRmlSettingsPage.setText("skin-state",settingsUtf8(skinSummary()));
+    gRmlSettingsPage.setText("skin-path",settingsUtf8(gSkinSource.wstring()));
+    gRmlSettingsPage.setEnabled("skin-clear",true);
+#else
+    gRmlSettingsPage.setText("skin-state","이 빌드에서는 외부 스킨을 지원하지 않습니다.");
+    gRmlSettingsPage.setEnabled("skin-load",false);gRmlSettingsPage.setEnabled("skin-clear",false);
+#endif
     gRmlSettingsPage.setText("settings-status", status.empty() ? "변경사항이 자동으로 저장됩니다." : settingsUtf8(status));
 }
 void runSettingsImagePicker(const std::function<void(HWND)>& picker) {
@@ -86,6 +94,11 @@ bool showRmlSettingsPage() {
                     return;
                 }
                 if (id == "settings-close") { PostMessageW(gSettingsWindow, WM_CLOSE, 0, 0); return; }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+                if(id=="skin-load"||id=="skin-clear") {
+                    PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,id=="skin-load"?ID_SKIN_LOAD:ID_SKIN_CLEAR,0);return;
+                }
+#endif
                 for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"game-preview",1},{"settings-help",ID_HELP}})
                     if(id==name) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return; }
                 if (id == "browse-image") { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_PICK_IMAGE,0,0); return; }

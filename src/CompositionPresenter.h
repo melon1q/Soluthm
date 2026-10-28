@@ -52,6 +52,8 @@ class CompositionPresenter {
     bool antialias_ = true;
     bool directComposition_ = true;
     HWND outputWindow_{};
+    using FrameOverlay = void (*)(ID2D1RenderTarget*,int,int);
+    FrameOverlay frameOverlay_{};
     static LRESULT CALLBACK outputProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
         if (message == WM_NCHITTEST) return HTTRANSPARENT;
         if (message == WM_ERASEBKGND) return 1;
@@ -91,6 +93,9 @@ class CompositionPresenter {
     uint64_t presentationWindowFrames_{};
     unsigned presentationFps_{};
 public:
+    // Generic UI overlay, prepared by the owner before drawing. Native notes/HUD stay above it.
+    ID2D1RenderTarget* renderTarget() const noexcept {return drawingTarget_.Get();}
+    void setFrameOverlay(FrameOverlay overlay) noexcept {frameOverlay_=overlay;}
     CompositionPresenter() { lowLatency_.install(latency::Mode::Reflex, std::make_unique<latency::ReflexBackend>()); }
     ~CompositionPresenter() { reset(); }
     void setVsync(bool enabled) { vsync_ = enabled; }
@@ -103,6 +108,7 @@ public:
     const latency::Controller& lowLatency() const { return lowLatency_; }
     latency::Controller& lowLatency() { return lowLatency_; }
     void reset() {
+        frameOverlay_=nullptr;
         lowLatency_.detach();
         hybridBackdrop_.Reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
         hybridRegions_.clear(); uploadedHybridGeneration_ = 0;
@@ -431,6 +437,7 @@ private:
                 D2D1::RectF(static_cast<float>(region.rect.left), static_cast<float>(region.rect.top),
                     static_cast<float>(region.rect.right), static_cast<float>(region.rect.bottom)), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
+        if(frameOverlay_)frameOverlay_(drawingTarget_.Get(),width_,height_);
         for (const auto& rect : rectangles_) {
             if(rect.clipped)drawingTarget_->PushAxisAlignedClip(rect.clip,D2D1_ANTIALIAS_MODE_ALIASED);
             if (rect.sprite) {

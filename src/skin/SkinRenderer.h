@@ -7,7 +7,7 @@ namespace sevenmania::skin {
 struct SkinRenderStats {
     std::size_t decodedImages{}, uploadedBitmaps{}, imageLayers{}, skippedLayers{};
     std::uint64_t bitmapBytes{};
-    std::size_t textLayers{}, textLayouts{}, textUploads{};
+    std::size_t textLayers{}, textLayouts{}, textUploads{}, textChanges{};
 };
 // Uses the engine's existing D3D11/Direct2D bitmap rendering path.
 // One owner thread, same as the supplied target. No BeginDraw/EndDraw or Present here.

@@ -58,3 +58,4 @@ scrollbarvertical sliderbar { width: 7px; min-height: 24px; background-color: #4
     .sidebar button { padding: 7px 10px; margin-bottom: 5px; font-size: 14px; }
     .content { padding: 16px; }
 }
+.skin-path { font-size: 14px; color: #a7bbcf; word-break: break-all; white-space: normal; margin-bottom: 12px; }

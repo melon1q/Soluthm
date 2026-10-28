@@ -1,0 +1,30 @@
+#pragma once
+#include "SkinRenderer.h"
+#include <windows.h>
+
+namespace sevenmania::skin {
+// UI-thread host for one externally selected package. Existing game UI stays active.
+class SkinApplication {
+public:
+    SkinApplication();
+    ~SkinApplication();
+    // Validate/prepare all declared screens before replacing the old selection.
+    std::optional<SkinError> load(const std::filesystem::path& file,int width,int height) noexcept;
+    void clear() noexcept;
+    bool active() const noexcept;
+    const SkinManifest* manifest() const noexcept;
+    bool supports(ScreenKind screen) const noexcept;
+    // GDI paths: transparent cached overlay, readback only on changed content/size/screen.
+    bool drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot) noexcept;
+    // GPU gameplay path: update before BeginDraw; draw inside the presenter's draw transaction.
+    bool prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept;
+    bool drawGpu(float width,float height) const noexcept;
+    void releaseGpu() noexcept;
+    const std::optional<SkinError>& error() const noexcept {return error_;}
+    std::uint64_t readbacks() const noexcept;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+    std::optional<SkinError> error_;
+};
+}

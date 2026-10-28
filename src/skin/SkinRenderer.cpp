@@ -124,7 +124,7 @@ struct SkinRenderer::Impl {
                     detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize bounded text");
                 ++stats.textLayouts;
             }
-            layer.display.assign(scratch);layer.initialized=true;
+            layer.display.assign(scratch);layer.initialized=true;++stats.textChanges;
         }
     }
 };

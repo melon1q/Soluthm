@@ -246,6 +246,15 @@ add_test(NAME SevenManiaSkinBindingTests COMMAND SevenManiaSkinBindingTests
     "${CMAKE_SOURCE_DIR}/tests/fixtures/skins/data-binding.semaskin" "${CMAKE_BINARY_DIR}/Validation/SkinBinding")
 set_tests_properties(SevenManiaSkinBindingTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
+add_executable(SevenManiaSkinApplicationTests tests/SkinApplicationTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
+target_compile_definitions(SevenManiaSkinApplicationTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
+target_link_libraries(SevenManiaSkinApplicationTests PRIVATE sevenmania_skin_render bms_core bms_song_selection
+    comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh d3d11 d2d1 windowscodecs)
+bms_attach_song_list_ui(SevenManiaSkinApplicationTests)
+add_test(NAME SevenManiaSkinApplicationTests COMMAND SevenManiaSkinApplicationTests
+    "${CMAKE_SOURCE_DIR}/tests/fixtures/skins" "${CMAKE_BINARY_DIR}/Validation/SkinApplication")
+set_tests_properties(SevenManiaSkinApplicationTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
 if(BMS_ENABLE_RMLUI AND BMS_ENABLE_RMLUI_SONG_LIST)
     add_executable(BmsRmlSongListTests tests/RmlSongListTests.cpp)
     target_link_libraries(BmsRmlSongListTests PRIVATE gdiplus)
