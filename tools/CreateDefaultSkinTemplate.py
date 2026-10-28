@@ -22,6 +22,34 @@ for i in range(5):
   select.append(text(f'slot-label-{i}',['SPEED','JUDGE','GAUGE'][i],24+i*112,950,100,30,15,(35,35,35)))
   select.append(text(f'slot-value-{i}',['1.00x','NORMAL','NORMAL'][i],24+i*112,980,100,44,16,(10,10,10)))
 play=[text('title','곡 제목',20,20,580,58,32,binding='song.title'),text('score-label','SCORE',1470,100,400,36,24),text('score','0',1470,140,400,80,48,binding='play.score',kind='number'),dict(id='judgement-combo',type='text',text='',binding='play.judgementCombo',x=660,y=620,width=600,height=100,font='BankGothic',resource='hud-font',fontSize=80,align='center',verticalAlign='center',tint=dict(r=255,g=255,b=255)),text('gauge-label','GAUGE %',1470,520,400,40,24),text('gauge','20',1470,560,400,70,44,binding='play.gauge',kind='number')]
+# Native 7+1 layout at 1920x1080: 104px scratch, alternating 68/60px keys.
+gear=[]
+def part(element):
+ element['extensions']={'editorOnly':True,'nativeGearPart':True}
+ gear.append(element)
+left=682; judge=720; width=556
+part(image('gear-panel',left,0,width,1080,rgb=(0,0,0)))
+lanes=[104,68,60,68,60,68,60,68]
+x=left
+for lane,w in enumerate(lanes):
+ part(image(f'gear-lane-{lane}',x,0,w,judge,rgb=(16,16,16) if lane==0 or lane%2==0 else (23,23,23)))
+ if lane:part(image(f'gear-separator-{lane}',x,0,1,judge,rgb=(255,255,255)))
+ part(text(f'gear-key-guide-{lane}',['SHIFT','S','D','F','SPACE','J','K','L'][lane],x,judge-30,w,24,16))
+ if lane:
+  part(image(f'gear-key-{lane}',x+3,judge+12,w-6,63,'white-key' if lane%2 else 'black-key',(255,255,255)))
+ x+=w
+part(image('gear-judgement-line',left,judge,width,3,rgb=(248,250,252)))
+part(image('gear-scratch-disc',left+12,judge+6,80,80,'disc',(255,255,255)))
+gaugeX=left+2;gaugeY=judge+121;gaugeW=width-4
+part(image('gear-gauge-frame',gaugeX,gaugeY,gaugeW,28,rgb=(157,178,193)))
+part(image('gear-gauge-background',gaugeX+1,gaugeY+1,gaugeW-2,26,rgb=(25,32,42)))
+part(image('gear-gauge-interior',gaugeX+2,gaugeY+2,gaugeW-4,24,rgb=(43,54,65)))
+part(image('gear-gauge-fill-reference',gaugeX+2,gaugeY+2,(gaugeW-4)*.2,24,rgb=(255,255,255)))
+iconX=left+(width-(52*4+7*3))/2
+for i in range(4):
+ part(image(f'gear-icon-{i}',iconX+i*59,gaugeY+36,52,52,'slot',(255,255,255)))
+part(text('gear-speed-reference','1.00x',iconX,gaugeY+36,52,52,16,(24,28,33)))
+play=gear+play
 result=[image('result-reference-background',0,0,1920,1080,rgb=(10,14,21)),text('title','RESULT',32,44,1856,60,38,binding='song.title'),text('level','12',32,105,1856,40,28,(162,213,236),'chart.levelText'),text('artist','작곡가',32,145,1856,33,24,(218,228,240),'song.artist'),text('rank','AA',0,425,1920,130,112,(255,214,20),'result.rank'),text('score','882460',0,566,1920,69,52,binding='result.score',kind='number'),text('clear','CLEAR',0,638,1920,46,32,(74,222,128),'result.clearType')]
 manifest=dict(format='SevenMania.Skin',formatVersion=1,id='sevenmania.default-reference',name='기본 외형 참고 템플릿',author='SevenMania',skinVersion='1.0.0',description='Editable reference from native layout. Not a complete conversion of native UI. Speed/judge/gauge labels use reference values; native lists, notes and interactions remain engine-owned.',resolution=dict(width=1920,height=1080),supportedScreens=['select','play','result'],resourcePaths=resources)
 files['manifest.json']=json.dumps(manifest,ensure_ascii=False).encode()

@@ -87,7 +87,10 @@ std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->r
 std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height) noexcept {
     try {
         auto loaded=SkinLoader{}.load(file);if(!loaded){error_=loaded.error;return error_;}
-        auto next=std::make_unique<Impl>();next->package=std::move(loaded.package);next->resize(width,height);
+        // Editing references are displayed by the editor only; the live engine owns notes and key input.
+        auto runtime=std::make_shared<SkinPackage>(*loaded.package);
+        for(auto& [kind,screen]:runtime->screens){(void)kind;std::erase_if(screen.elements,[](const auto& element){return element.extensions[L"editorOnly"].boolean;});}
+        auto next=std::make_unique<Impl>();next->package=std::move(runtime);next->resize(width,height);
         impl_=std::move(next);error_.reset();return {};
     }catch(const detail::Failure& e){error_=e.error;}
      catch(const std::bad_alloc&){error_=SkinError{ErrorCode::AllocationFailed,"skin application","Skin allocation failed"};}
