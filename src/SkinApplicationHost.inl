@@ -117,6 +117,18 @@ void runSkinSettingsAction(int action) {
     if(IsWindow(gSkinNativeStatus))SetWindowTextW(gSkinNativeStatus,skinSummary().c_str());
     setBindingStatus(gSkinStatus);
 }
+void updateSkinJudgementAnchor() {
+    if(!gPlaying || gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
+    const auto& chart=gCharts[static_cast<size_t>(gActiveChartIndex)];
+    const bool dp=chart.mode==bms::ChartMode::TenKey||chart.mode==bms::ChartMode::FourteenKey;
+    const int lane=dp?std::max(28,LaneLayout::defaultKeyWidth*2/3):LaneLayout::defaultKeyWidth;
+    const int scratch=dp?68:LaneLayout::defaultScratchWidth;
+    const int width=bms::chartLayout(chart,0,lane,scratch).totalWidth();
+    const int available=std::max(0,gWindowWidth-width),edge=std::min(64,available/2);
+    const int left=gGearPosition==0?edge:gGearPosition==2?std::max(edge,available-edge):available/2;
+    const int line=bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight),gWindowHeight);
+    gSkinApplication.setJudgementAnchor(left+width/2.0,line,gWindowWidth,gWindowHeight);
+}
 void drawAppliedSkinDc(HDC dc) {
     if(gGpuFrame||gLoading||gStartupSplash||!gSkinApplication.active())return;
     gSkinApplication.releaseGpu();
@@ -141,6 +153,8 @@ void drawAppliedSkinDc(HDC dc) {
             }
         }
     }
+    gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);
+    updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
     gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
     if(!gPlaying&&!gShowingResult){
@@ -152,6 +166,8 @@ void drawAppliedSkinGpu(ID2D1RenderTarget*,int width,int height) {gSkinApplicati
 void prepareAppliedSkinGpu() {
     gCompositionPresenter.setFrameOverlay(nullptr);
     if(!gGpuFrame||!gSkinApplication.active())return;
+    gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);
+    updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
     if(captureSevenManiaSkinData(gSkinData)&&gSkinApplication.prepareGpu(gCompositionPresenter.renderTarget(),gSkinData.snapshot()))
         gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);

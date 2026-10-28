@@ -28,6 +28,8 @@ public:
     bool animating() const noexcept;
     bool scrolling() const noexcept;
     void setJudgementOffset(double offset) noexcept;
+    void setJudgementRainbow(bool enabled) noexcept;
+    void setJudgementAnchor(double centerX,double lineY,double width,double height) noexcept;
     bool hasBox(std::string_view mode) const noexcept;
     bool updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept;
     bool editGeometry(std::string_view id,double x,double y,double width,double height) noexcept;

@@ -62,7 +62,7 @@ struct SkinRenderer::Impl {
         SkinElement element;ComPtr<ID2D1Bitmap> bitmap;D2D1_RECT_F source{};SkinRect destination;
         CompiledBinding binding;std::string display;std::wstring wide;std::shared_ptr<Font> font;
         std::vector<AnimationTrack> animations;bool text{},initialized{};
-        double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
+        int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
     };
     ComPtr<ID2D1RenderTarget> target;
     Resolution resolution;
@@ -72,7 +72,8 @@ struct SkinRenderer::Impl {
     std::vector<Layer> layers;
     SkinRenderStats stats;
     ScreenKind screen{};
-    double judgementOffset{};
+    bool judgementRainbow{};
+    double judgementOffset{}, anchorX{}, anchorY{}, anchorWidth{}, anchorHeight{};
     std::vector<BindingDiagnostic> diagnostics;
     TextRasterCache textCache;
     std::string scratch;
@@ -84,7 +85,10 @@ struct SkinRenderer::Impl {
             if(!layer.text)continue;
             const auto& e=layer.element;
             SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
-            if(layer.initialized&&layer.display==scratch)continue;
+            const bool rainbow=e.binding=="play.judgementCombo"&&judgementRainbow&&e.extensions[L"rainbowPGreat"].boolean&&!scratch.empty();
+            const int phase=rainbow?int(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()/80%6):-1;
+            if(layer.initialized&&layer.display==scratch&&layer.rainbowPhase==phase)continue;
+            layer.rainbowPhase=phase;
             const int count=scratch.empty()?0:MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),nullptr,0);
             if(!scratch.empty()&&!count)detail::fail(ErrorCode::InvalidModel,e.id,"Invalid UTF-8 snapshot value");
             if(count>4096)detail::fail(ErrorCode::LimitExceeded,e.id,"Snapshot text too long");
@@ -127,7 +131,9 @@ struct SkinRenderer::Impl {
                     layer.destination={e.x+dx,e.y+dy,double(w),double(h)};
                     layer.source=D2D1::RectF(0,0,float(w),float(h));return true;
                 };
-                if(!textCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,RGB(e.tint.r,e.tint.g,e.tint.b),1,raster,false,upload,true))
+                const COLORREF colors[]={RGB(255,80,80),RGB(255,210,30),RGB(100,240,100),RGB(60,210,255),RGB(130,120,255),RGB(255,100,220)};
+                const auto color=phase<0?RGB(e.tint.r,e.tint.g,e.tint.b):colors[phase];
+                if(!textCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,color,1,raster,false,upload,true))
                     detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize bounded text");
                 ++stats.textLayouts;
             }
@@ -257,7 +263,7 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;if(!layer.bitmap)continue;t->SetTransform(base);
         double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity;
-        if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){ax=(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
+        if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const double scale=std::min(impl_->anchorWidth/impl_->resolution.width,impl_->anchorHeight/impl_->resolution.height);const double ox=(impl_->anchorWidth-impl_->resolution.width*scale)/2,oy=(impl_->anchorHeight-impl_->resolution.height*scale)/2;ax=(impl_->anchorX-ox)/scale-e.width/2-e.x;ay=(impl_->anchorY-oy)/scale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
         for(const auto& track:layer.animations)if(track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
 
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
@@ -274,6 +280,8 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     t->PopAxisAlignedClip();t->SetTransform(old);return true;
 }
 void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& layer:impl_->layers)for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
+void SkinRenderer::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
+void SkinRenderer::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;}}
 void SkinRenderer::setJudgementOffset(double offset) noexcept {if(impl_)impl_->judgementOffset=offset;}
 bool SkinRenderer::scrolling() const noexcept {if(impl_)for(const auto& layer:impl_->layers)if(layer.overflow>0)return true;return false;}
 bool SkinRenderer::hasBox(std::string_view mode) const noexcept {if(impl_)for(const auto& layer:impl_->layers)if(layer.element.kind==ElementKind::Box&&layer.element.boxMode==mode)return true;return false;}

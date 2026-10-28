@@ -53,7 +53,8 @@ struct SkinApplication::Impl {
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
     bool gpuFailed{},cpuFailed{},cached{},entered{};
-    double judgementOffset{};
+    bool judgementRainbow{};
+    double judgementOffset{},anchorX{},anchorY{},anchorWidth{},anchorHeight{};
     ScreenKind cachedScreen{};
     std::uint64_t readbacks{};
     int attemptedWidth{},attemptedHeight{};
@@ -73,6 +74,8 @@ SkinApplication::~SkinApplication()=default;
 void SkinApplication::clear() noexcept {impl_.reset();error_.reset();}
 void SkinApplication::emit(std::string_view event) noexcept {if(!impl_)return;for(auto& r:impl_->renderers)if(r)r->emit(event);impl_->gpu.emit(event);impl_->cached=false;}
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
+void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
+void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->cached=false;}}
 void SkinApplication::setJudgementOffset(double offset) noexcept {if(impl_&&impl_->judgementOffset!=offset){impl_->judgementOffset=offset;impl_->cached=false;}}
 bool SkinApplication::scrolling() const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->scrolling();}
 bool SkinApplication::hasBox(std::string_view mode) const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->hasBox(mode);}
@@ -102,7 +105,9 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
         if(impl_->cpuFailed)return false;
         auto& renderer=*impl_->renderers[static_cast<std::size_t>(snapshot.screen())];
         if(!impl_->entered||impl_->cachedScreen!=snapshot.screen()){renderer.emit("screen.enter");impl_->entered=true;}
+        renderer.setJudgementRainbow(impl_->judgementRainbow);
         renderer.setJudgementOffset(impl_->judgementOffset);
+        renderer.setJudgementAnchor(impl_->anchorX,impl_->anchorY,impl_->anchorWidth,impl_->anchorHeight);
         const auto before=renderer.stats().textChanges;
         if(auto error=renderer.update(&snapshot))throw detail::Failure{*error};
         // Includes transitions to empty text, independently of snapshot producer/revision.
@@ -125,7 +130,9 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
         if(auto error=impl_->gpu.prepare(impl_->package,ScreenKind::Play,target)){error_=*error;impl_->gpuFailed=true;}
     }
     if(impl_->gpuFailed)return false;
+    impl_->gpu.setJudgementRainbow(impl_->judgementRainbow);
     impl_->gpu.setJudgementOffset(impl_->judgementOffset);
+    impl_->gpu.setJudgementAnchor(impl_->anchorX,impl_->anchorY,impl_->anchorWidth,impl_->anchorHeight);
     if(auto error=impl_->gpu.update(&snapshot)){error_=*error;impl_->gpuFailed=true;return false;}
     return true;
 }
