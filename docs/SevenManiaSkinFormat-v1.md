@@ -1,6 +1,6 @@
 # SevenMania `.semaskin` v1 규격
 
-상태: 2차 이미지 렌더러까지 반영한 v1 규격. 실제 화면 디자인·설치 UI 규격은 아니다.
+상태: 3차 읽기 전용 데이터 바인딩·텍스트·숫자까지 반영한 v1 규격. 실제 화면 디자인·설치 UI 규격은 아니다.
 
 ## 컨테이너
 
@@ -96,7 +96,12 @@ Example.semaskin
 | source | 선택 `{x,y,width,height}`. 이미지 픽셀 좌표, 양수 크기, 이미지 범위 안. image/sprite만 사용 |
 | clip | 선택 `{x,y,width,height}`. 화면 가상 좌표계의 축 정렬 영역. 요소 회전의 영향을 받지 않음 |
 | text | 선택 문자열, 최대 4096 UTF-16 코드 유닛 |
-| binding | 선택 이름, 최대 128 UTF-16 코드 유닛. 예: `result.score`. 이번에는 데이터 보관만 함 |
+| binding | 선택 이름, 최대 128 UTF-16 코드 유닛. 3차 레지스트리에서 ID/자료형/화면 범위를 확인. 미등록 이름은 진단과 기본값으로 처리 |
+| default | 값이 없을 때 표시할 문자열·정수·실수·불리언 또는 null. number에는 boolean 불가. 생략/null이면 text를 기본 표시로 사용 |
+| font / fontSize | 기본 Malgun Gothic / 32. font는 최대 31 UTF-16 코드 유닛의 글꼴 패밀리, fontSize는 가상 좌표 기준 1~256 정수 |
+| align / verticalAlign | left/center/right, top/center/bottom. 기본 left/top |
+| clipText | boolean, 기본 true. 텍스트를 요소 사각형으로 자름 |
+| numberFormat | 선택 객체. decimals 0~9, minDigits 0~32, grouping boolean. 기본 0/0/false |
 | sprite | sprite에 필수. 양수 정수 `frameWidth`, `frameHeight`, `columns`, `rows` |
 | extensions | 선택 객체. 추후 키프레임·이벤트 등 선언 데이터 보관용이며 실행하지 않음 |
 
@@ -106,7 +111,7 @@ Example.semaskin
 
 PNG/JPEG는 고정 포맷 WIC 디코더로 컨테이너·프레임·크기를 확인한다. 과대 크기 헤더는 디코더 생성 전 검사한다. 로더 단독 호출은 픽셀 스트림 끝까지 검사하지 않는다. 2차 `SkinRenderer::prepare()`가 참조되는 표시 이미지의 픽셀을 PBGRA로 디코딩하고 PNG 청크 CRC/경계를 추가 검사한 뒤 GPU 비트맵을 준비한다. 디코딩/업로드 실패 시 이전 렌더 상태를 유지한다. WIC 코덱이 허용하는 모든 손상 패턴을 찾아내는 별도 이미지 포맷 검증기는 아니다.
 
-TTF/OTF는 sfnt 시그니처와 테이블 범위만 확인한다. 글리프·레이아웃 전체 검증이나 OS 폰트 등록은 하지 않는다. DDS, SVG, 영상, 실행 파일과 스크립트는 거부한다. ZIP 안의 미참조 이미지/폰트/애니메이션 JSON도 검사하지만 최종 모델에는 선언한 자원만 보관한다.
+로더의 TTF/OTF 검사는 sfnt 시그니처와 테이블 범위까지다. 3차 렌더러는 text/number의 resource가 가리키는 폰트를 AddFontMemResourceEx로 프로세스 안에 일시 등록하고 해제한다. OS 영구 설치나 파일 추출은 하지 않는다. 실제 글리프 처리는 Windows GDI에 맡기며 등록 실패 시 이전 준비 상태를 유지한다. DDS, SVG, 영상, 실행 파일과 스크립트는 거부한다. ZIP 안의 미참조 이미지/폰트/애니메이션 JSON도 검사하지만 최종 모델에는 선언한 자원만 보관한다.
 
 | 기본 제한 | 값 |
 | --- | --- |
@@ -143,7 +148,7 @@ Manager는 단일 소유 스레드에서 사용한다. 로딩/등록은 화면 �
 
 ## 2차 이미지 렌더링
 
-별도 `sevenmania_skin_render` 라이브러리의 `SkinRenderer`가 image 요소와 sprite의 첫 프레임을 그린다. text/number는 아직 출력하지 않는다. 프레임 변경, 이벤트 바인딩은 실행하지 않는다. `source`를 명시하면 sprite 첫 프레임보다 우선한다.
+별도 `sevenmania_skin_render` 라이브러리의 `SkinRenderer`가 image 요소와 sprite의 첫 프레임을 그린다. text/number는 3차에서 기존 GDI TextRasterCache를 사용해 출력한다. 프레임 변경, 이벤트 바인딩은 실행하지 않는다. `source`를 명시하면 sprite 첫 프레임보다 우선한다.
 
 가상 해상도는 manifest 값을 상속하며, 1차 규격의 화면별 명시적 resolution 재정의도 유지한다. 비율을 유지하는 contain 모드로 중앙 배치하고 가상 화면 밖을 자른다. 실행 창이나 모니터 해상도는 바꾸지 않는다. 전체 이미지 보간은 linear, 명시한 source와 sprite는 인접 프레임의 색 번짐 방지를 위해 nearest-neighbor다. 별도 필터 선택 옵션은 아직 없다.
 
@@ -164,3 +169,30 @@ Manager는 단일 소유 스레드에서 사용한다. 로딩/등록은 화면 �
 ```
 
 준비/그리기/해제와 호스트 연결 계약은 `SevenManiaSkin-Phase2-Implementation.md`를 참고한다.
+
+## 3차 바인딩·텍스트·숫자
+
+현재 키, 실제 엔진 값의 의미와 자료형, 스냅샷 수명은 `SevenManiaSkin-Phase3-Implementation.md`의 표를 기준으로 한다. 바인딩 이름은 대소문자를 구분한다. 알려지지 않은 이름/잘못된 화면/number에 문자열 바인딩을 연결한 경우는 패키지 전체를 거부하지 않고 진단과 기본값으로 처리한다.
+
+```json
+{
+  "screen": "result",
+  "elements": [
+    {"id":"heading", "type":"text", "text":"결과 / RESULT / 結果",
+     "x":20, "y":20, "width":600, "height":50, "fontSize":32},
+    {"id":"score", "type":"number", "binding":"result.score", "default":"--",
+     "x":20, "y":80, "width":600, "height":60, "font":"Segoe UI", "fontSize":48,
+     "align":"right", "verticalAlign":"center", "clipText":true,
+     "numberFormat":{"decimals":0,"grouping":true,"minDigits":7},
+     "tint":{"r":255,"g":220,"b":100,"a":255}, "opacity":1}
+  ]
+}
+```
+
+폰트 resource를 생략하면 시스템 폰트 패밀리를 사용한다. resource를 지정하면 manifest에 선언한 TTF/OTF ID여야 하며 font에는 그 파일의 내부 패밀리명을 지정한다. 폰트 자체를 찾지 못하면 Windows의 글꼴 대체가 적용될 수 있다. 고정 문자열은 text, 동적 값은 binding을 사용한다. 기본값은 키 미등록·화면 불일치·값 미제공에 적용되며, 제공된 빈 문자열이나 0은 정상 값이다.
+
+number는 정수 64비트 값을 정확히 표시하고, 실수는 지정한 소수점 자리로 반올림한다. minDigits는 부호·소수점 이하를 제외한 정수부의 최소 자리 수이며 앞에 0을 채운 뒤 세 자리마다 쉼표를 넣는다. 예: 100000 + minDigits 7 + grouping → 0,100,000. 고정 number는 default에 숫자를 넣어 표시한다. text로 숫자를 연결하면 정수는 그대로, 실수는 소수점 두 자리, 불리언은 true/false로 표시한다. 사용자 정의 printf 서식이나 코드는 받지 않는다.
+
+텍스트는 단일 행 UTF-8이며 내부에서 UTF-16으로 변환한다. 위치·영역·정렬·색상·alpha·rotation·clip은 준비된 글리프 비트맵에 적용한다. 요소 크기에 맞춰 글자 크기를 자동 변경하지 않는다. 기존 글리프 캐시의 한계에 맞춰 래스터 너비는 최대 4096px(실제 문자열 측정 4080px + 여백), 높이는 최대 512px이다. 더 긴 문자열은 안전한 UTF-16 경계에서 접두부를 제한한다. 자동 줄바꿈·말줄임·스크롤·숫자 이미지 폰트는 아직 없다.
+
+`SkinRenderer::update(snapshot)`는 BeginDraw 전에 호출한다. 변경되지 않은 표시 문자열에는 글리프 처리/GPU 업로드를 하지 않는다. `draw()`에서는 준비된 이미지와 텍스트를 공통 z 순서로 출력한다. 잘못된 바인딩 정보는 renderer.diagnostics()에서 확인하며, 화면 전환 시 이전 화면 스냅샷을 넘기면 동적 값은 기본값으로 돌아간다.

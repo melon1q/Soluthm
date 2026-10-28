@@ -1,11 +1,13 @@
 #pragma once
 #include "SkinPackage.h"
+#include "SkinData.h"
 #include <d2d1.h>
 
 namespace sevenmania::skin {
 struct SkinRenderStats {
     std::size_t decodedImages{}, uploadedBitmaps{}, imageLayers{}, skippedLayers{};
     std::uint64_t bitmapBytes{};
+    std::size_t textLayers{}, textLayouts{}, textUploads{};
 };
 // Uses the engine's existing D3D11/Direct2D bitmap rendering path.
 // One owner thread, same as the supplied target. No BeginDraw/EndDraw or Present here.
@@ -22,6 +24,10 @@ public:
     // width/height are target DIPs (pixels at 96 DPI). Caller owns draw transaction.
     // Uses contain scaling, preserves target transform, performs no I/O/decoding/allocation.
     bool draw(float width, float height) const noexcept;
+    // Capture/update before BeginDraw. nullptr or another screen clears dynamic values.
+    std::optional<SkinError> update(const SkinDataSnapshot* snapshot) noexcept;
+    std::span<const BindingDiagnostic> diagnostics() const noexcept;
+    std::string_view displayText(std::string_view elementId) const noexcept;
     void unload() noexcept;
     SkinRenderStats stats() const noexcept;
 private:

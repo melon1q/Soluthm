@@ -1,5 +1,6 @@
 #include "SkinRenderer.h"
 #include "SkinInternal.h"
+#include "TextRasterCache.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -53,11 +54,79 @@ Bytes decode(IWICImagingFactory* factory,const SkinResource& r) {
 }
 }
 struct SkinRenderer::Impl {
-    struct Layer { SkinElement element; ComPtr<ID2D1Bitmap> bitmap; D2D1_RECT_F source; };
+    struct Font {HFONT handle{};~Font(){if(handle)DeleteObject(handle);}};
+    struct MemoryFont {HANDLE handle{};std::shared_ptr<const Bytes> bytes;~MemoryFont(){if(handle)RemoveFontMemResourceEx(handle);}};
+    struct Layer {
+        SkinElement element;ComPtr<ID2D1Bitmap> bitmap;D2D1_RECT_F source{};SkinRect destination;
+        CompiledBinding binding;std::string display;std::wstring wide;std::shared_ptr<Font> font;
+        bool text{},initialized{};std::uint64_t bitmapBytes{};
+    };
     ComPtr<ID2D1RenderTarget> target;
     Resolution resolution;
+    std::vector<std::unique_ptr<MemoryFont>> memoryFonts;
+    std::map<std::tuple<std::string,std::string,unsigned>,std::shared_ptr<Font>> fonts;
     std::vector<Layer> layers;
     SkinRenderStats stats;
+    ScreenKind screen{};
+    std::vector<BindingDiagnostic> diagnostics;
+    TextRasterCache textCache;
+    std::string scratch;
+    HDC measure=CreateCompatibleDC(nullptr);
+    ~Impl(){if(measure)DeleteDC(measure);}
+    void update(const SkinDataSnapshot* snapshot,const Limits& limits) {
+        if(snapshot&&(!snapshot->active()||snapshot->screen()!=screen))snapshot=nullptr;
+        for(auto& layer:layers) {
+            if(!layer.text)continue;
+            const auto& e=layer.element;
+            SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
+            if(layer.initialized&&layer.display==scratch)continue;
+            const int count=scratch.empty()?0:MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),nullptr,0);
+            if(!scratch.empty()&&!count)detail::fail(ErrorCode::InvalidModel,e.id,"Invalid UTF-8 snapshot value");
+            if(count>4096)detail::fail(ErrorCode::LimitExceeded,e.id,"Snapshot text too long");
+            layer.wide.resize(static_cast<std::size_t>(count));
+            if(count)MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),layer.wide.data(),count);
+            if(!measure)detail::fail(ErrorCode::AllocationFailed,e.id,"Cannot create text measure DC");
+            const auto old=SelectObject(measure,layer.font->handle);SIZE size{};int fit{};
+            const bool measured=GetTextExtentExPointW(measure,layer.wide.data(),count,4080,&fit,nullptr,&size)!=0;
+            if(old)SelectObject(measure,old);
+            if(!measured&&!layer.wide.empty())detail::fail(ErrorCode::InvalidModel,e.id,"Cannot measure text");
+            if(fit<count) {
+                if(fit>0&&layer.wide[static_cast<std::size_t>(fit)-1]>=0xd800&&layer.wide[static_cast<std::size_t>(fit)-1]<=0xdbff)--fit;
+                layer.wide.resize(static_cast<std::size_t>(fit));
+            }
+            const auto raster=[](HDC dc,const std::wstring& text,RECT bounds,HFONT font,COLORREF color) {
+                const auto oldFont=SelectObject(dc,font);const int mode=SetBkMode(dc,TRANSPARENT);const auto oldColor=SetTextColor(dc,color);
+                DrawTextW(dc,text.c_str(),static_cast<int>(text.size()),&bounds,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_NOPREFIX);
+                SetTextColor(dc,oldColor);SetBkMode(dc,mode);if(oldFont)SelectObject(dc,oldFont);
+            };
+            if(layer.wide.empty()) {
+                stats.bitmapBytes-=layer.bitmapBytes;layer.bitmapBytes=0;layer.bitmap.Reset();
+            } else {
+                const TextRasterCache::GpuDraw upload=[&](const std::uint32_t* pixels,int w,int h,int,int,int,int,std::uint64_t) {
+                    const auto bytes=std::uint64_t(w)*h*4;
+                    if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");
+                    const auto existing=layer.bitmap?layer.bitmap->GetPixelSize():D2D1::SizeU(0,0);
+                    if(existing.width==static_cast<UINT>(w)&&existing.height==static_cast<UINT>(h)) {
+                        check(layer.bitmap->CopyFromMemory(nullptr,pixels,static_cast<UINT>(w)*4),e.id,"Cannot update text bitmap");
+                    } else {
+                        ComPtr<ID2D1Bitmap> next;
+                        check(target->CreateBitmap(D2D1::SizeU(w,h),pixels,static_cast<UINT>(w)*4,
+                            D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&next),e.id,"Cannot upload text bitmap");
+                        layer.bitmap=std::move(next);
+                    }
+                    stats.bitmapBytes=stats.bitmapBytes-layer.bitmapBytes+bytes;layer.bitmapBytes=bytes;++stats.textUploads;
+                    const double dx=e.textStyle.align==TextAlign::Left?0:e.textStyle.align==TextAlign::Center?(e.width-(w-16))/2:e.width-(w-16);
+                    const double dy=e.textStyle.verticalAlign==TextVerticalAlign::Top?0:e.textStyle.verticalAlign==TextVerticalAlign::Center?(e.height-(h-16))/2:e.height-(h-16);
+                    layer.destination={e.x+dx,e.y+dy,double(w),double(h)};
+                    layer.source=D2D1::RectF(0,0,float(w),float(h));return true;
+                };
+                if(!textCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,RGB(e.tint.r,e.tint.g,e.tint.b),1,raster,false,upload,true))
+                    detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize bounded text");
+                ++stats.textLayouts;
+            }
+            layer.display.assign(scratch);layer.initialized=true;
+        }
+    }
 };
 SkinRenderer::SkinRenderer(Limits limits):limits_(limits){}
 SkinRenderer::~SkinRenderer()=default;
@@ -72,7 +141,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         package=std::move(valid.package);
         if(!package->screens.contains(screen))detail::fail(ErrorCode::NotFound,"renderer","Skin does not support this screen");
         auto next=std::make_unique<Impl>();next->target=target;
-        const auto& layout=package->screens.at(screen);next->resolution=layout.resolution;
+        const auto& layout=package->screens.at(screen);next->resolution=layout.resolution;next->screen=screen;next->scratch.reserve(16384);
         const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         check(initialized==RPC_E_CHANGED_MODE?S_OK:initialized,"renderer","Cannot initialize image apartment");
         struct Apartment {bool own;~Apartment(){if(own)CoUninitialize();}} apartment{SUCCEEDED(initialized)};
@@ -84,7 +153,33 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         std::map<Key,ComPtr<ID2D1Bitmap>> bitmaps;
         std::uint64_t decodedBytes=0;
         for(const auto& e:layout.elements) {
-            if((e.kind!=ElementKind::Image&&e.kind!=ElementKind::Sprite)||!e.visible||e.opacity==0||e.tint.a==0) {++next->stats.skippedLayers;continue;}
+            const bool isText=e.kind==ElementKind::Text||e.kind==ElementKind::Number;
+            const auto binding=isText?SkinBindingResolver::compile(e,screen,next->diagnostics):CompiledBinding{};
+            if(!e.visible||e.opacity==0||e.tint.a==0) {++next->stats.skippedLayers;continue;}
+            if(isText) {
+                if(!e.resource.empty()) {
+                    const auto& resource=package->resources.at(e.resource);
+                    const bool registered=std::any_of(next->memoryFonts.begin(),next->memoryFonts.end(),[&](const auto& f){return *f->bytes==*resource.bytes;});
+                    if(!registered) {
+                        auto font=std::make_unique<Impl::MemoryFont>();font->bytes=resource.bytes;DWORD count{};
+                        font->handle=AddFontMemResourceEx(const_cast<BYTE*>(resource.bytes->data()),static_cast<DWORD>(resource.bytes->size()),nullptr,&count);
+                        if(!font->handle||!count)detail::fail(ErrorCode::UnsupportedResource,resource.path,"Cannot register private package font");
+                        next->memoryFonts.push_back(std::move(font));
+                    }
+                }
+                const auto key=std::tuple{e.textStyle.font,e.resource,e.textStyle.fontSize};
+                if(!next->fonts.contains(key)) {
+                    auto font=std::make_shared<Impl::Font>();
+                    const auto family=detail::wide(e.textStyle.font,e.id);
+                    font->handle=CreateFontW(-static_cast<int>(e.textStyle.fontSize),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+                        OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_DONTCARE,family.c_str());
+                    if(!font->handle)detail::fail(ErrorCode::AllocationFailed,e.id,"Cannot create GDI font");
+                    next->fonts.emplace(key,std::move(font));
+                }
+                Impl::Layer layer;layer.element=e;layer.binding=binding;layer.text=true;layer.font=next->fonts.at(key);
+                layer.display.reserve(512);layer.wide.reserve(512);
+                next->layers.push_back(std::move(layer));++next->stats.textLayers;continue;
+            }
             const auto& r=package->resources.at(e.resource);
             auto found=std::find_if(decoded.begin(),decoded.end(),[&](const auto& d){return d.encoded==r.bytes||*d.encoded==*r.bytes;});
             std::size_t index=std::size_t(found-decoded.begin());
@@ -112,13 +207,28 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             SkinRect source{0,0,double(r.width),double(r.height)};
             if(e.kind==ElementKind::Sprite)source={0,0,double(e.sprite->frameWidth),double(e.sprite->frameHeight)};
             if(e.source)source=*e.source;
-            next->layers.push_back({e,bitmaps.at(key),rect(source)});++next->stats.imageLayers;
+            Impl::Layer layer;layer.element=e;layer.bitmap=bitmaps.at(key);layer.source=rect(source);layer.destination={e.x,e.y,e.width,e.height};
+            next->layers.push_back(std::move(layer));++next->stats.imageLayers;
         }
-        impl_=std::move(next);return {};
+        next->update(nullptr,limits_);impl_=std::move(next);return {};
     } catch(const detail::Failure& e){return e.error;}
       catch(const std::bad_alloc&){return SkinError{ErrorCode::AllocationFailed,"renderer","Skin render allocation failed"};}
       catch(const std::exception& e){return SkinError{ErrorCode::InvalidModel,"renderer",e.what()};}
       catch(...){return SkinError{ErrorCode::InvalidModel,"renderer","Unknown skin render failure"};}
+}
+std::optional<SkinError> SkinRenderer::update(const SkinDataSnapshot* snapshot) noexcept {
+    if(!impl_)return SkinError{ErrorCode::InvalidModel,"renderer","Renderer is not prepared"};
+    try {impl_->update(snapshot,limits_);return {};}
+    catch(const detail::Failure& e){return e.error;}
+    catch(const std::bad_alloc&){return SkinError{ErrorCode::AllocationFailed,"renderer","Text update allocation failed"};}
+    catch(...){return SkinError{ErrorCode::InvalidModel,"renderer","Text update failed"};}
+}
+std::span<const BindingDiagnostic> SkinRenderer::diagnostics() const noexcept {
+    return impl_?std::span<const BindingDiagnostic>(impl_->diagnostics):std::span<const BindingDiagnostic>{};
+}
+std::string_view SkinRenderer::displayText(std::string_view id) const noexcept {
+    if(impl_)for(const auto& layer:impl_->layers)if(layer.text&&layer.element.id==id)return layer.display;
+    return {};
 }
 bool SkinRenderer::draw(float width,float height) const noexcept {
     if(!impl_||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0)return false;
@@ -131,12 +241,14 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     t->SetTransform(D2D1::Matrix3x2F::Identity());
     t->PushAxisAlignedClip(D2D1::RectF(ox,oy,ox+vw*scale,oy+vh*scale),D2D1_ANTIALIAS_MODE_ALIASED);
     for(const auto& layer:impl_->layers) {
-        const auto& e=layer.element;t->SetTransform(base);
+        const auto& e=layer.element;if(!layer.bitmap)continue;t->SetTransform(base);
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
+        if(layer.text&&e.textStyle.clip)t->PushAxisAlignedClip(rect({e.x,e.y,e.width,e.height}),D2D1_ANTIALIAS_MODE_ALIASED);
         t->SetTransform(D2D1::Matrix3x2F::Rotation(float(std::remainder(e.rotation,360.0)),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*base);
-        t->DrawBitmap(layer.bitmap.Get(),D2D1::RectF(float(e.x),float(e.y),float(e.x+e.width),float(e.y+e.height)),
+        t->DrawBitmap(layer.bitmap.Get(),rect(layer.destination),
             float(e.opacity*e.tint.a/255.0),
             (e.source||e.kind==ElementKind::Sprite)?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,&layer.source);
+        if(layer.text&&e.textStyle.clip)t->PopAxisAlignedClip();
         if(e.clip)t->PopAxisAlignedClip();
     }
     t->PopAxisAlignedClip();t->SetTransform(old);return true;

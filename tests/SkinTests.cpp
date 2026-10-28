@@ -84,6 +84,13 @@ int wmain(int argc,wchar_t** argv) {
             bad[1].data=bytes(layout("[{\"id\":\"bad\",\"type\":\"image\",\"resource\":\"pixel\",\"x\":0,\"y\":0,\"width\":1,\"height\":1,"+property+"}]"));
             require(!load("invalid-render-property",zip(bad)),"Invalid rendering property accepted");++checks;
         }
+        for(const auto& property:std::vector<std::string>{
+            R"("fontSize":0)",R"("fontSize":257)",R"("font":"abcdefghijklmnopqrstuvwxyzabcdef")",
+            R"("align":"bad")",R"("verticalAlign":false)",R"("clipText":1)",R"("numberFormat":{"decimals":10})",
+            R"("numberFormat":{"minDigits":33})",R"("numberFormat":{"grouping":1})",R"("default":{})"}) {
+            auto bad=normal();bad[1].data=bytes(layout("[{\"id\":\"bad\",\"type\":\"text\",\"x\":0,\"y\":0,\"width\":1,\"height\":1,"+property+"}]"));
+            require(!load("invalid-text-property",zip(bad)),"Invalid text property accepted");++checks;
+        }
         auto defaultSize=normal();
         auto defaultManifest=manifest();const auto resolutionAt=defaultManifest.find("\"resolution\"");
         defaultManifest.erase(resolutionAt,defaultManifest.find("\"supportedScreens\"",resolutionAt)-resolutionAt);

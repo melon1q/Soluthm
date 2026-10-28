@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <variant>
 
 namespace sevenmania::skin {
 enum class ScreenKind { Select, Play, Result };
@@ -37,6 +38,17 @@ struct SkinResource {
 struct SpriteGrid { std::uint32_t frameWidth{}, frameHeight{}, columns{}, rows{}; };
 struct SkinRect { double x{}, y{}, width{}, height{}; };
 struct SkinTint { std::uint8_t r=255, g=255, b=255, a=255; };
+using SkinValue = std::variant<std::monostate,std::string,std::int64_t,double,bool>;
+enum class TextAlign { Left, Center, Right };
+enum class TextVerticalAlign { Top, Center, Bottom };
+struct SkinTextStyle {
+    std::string font = "Malgun Gothic"; // system/private font family, no filesystem access
+    unsigned fontSize = 32;
+    TextAlign align = TextAlign::Left;
+    TextVerticalAlign verticalAlign = TextVerticalAlign::Top;
+    bool clip = true;
+};
+struct SkinNumberFormat { unsigned decimals{}, minDigits{}; bool grouping{}; };
 struct SkinElement {
     std::string id, resource, text, binding;
     ElementKind kind{};
@@ -46,6 +58,9 @@ struct SkinElement {
     bool visible = true;
     std::optional<SkinRect> source; // source image pixels
     std::optional<SkinRect> clip;   // unrotated screen design coordinates
+    SkinTextStyle textStyle;
+    SkinNumberFormat numberFormat;
+    SkinValue defaultValue;
     std::int32_t z{};
     std::optional<SpriteGrid> sprite;
     // Reserved declarative data only. No callbacks, scripts, or animation executor.

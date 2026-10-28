@@ -61,6 +61,7 @@ add_executable(BmsPlayer WIN32
 )
 target_link_libraries(BmsPlayer PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 target_link_libraries(BmsPlayer PRIVATE sevenmania_skin_render)
+target_compile_definitions(BmsPlayer PRIVATE BMS_ENABLE_SKIN_BINDINGS)
 
 # Explicitly opt in: a different executable and settings file for the test branch.
 add_executable(BmsPlayerTest EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
@@ -235,6 +236,15 @@ include(cmake/RustBackend.cmake)
 foreach(song_ui_target BmsPlayer BmsPlayerTest BmsPlayerProfile BmsDiagnosticsTests BmsRenderTests BmsCompatibilityPlaybackTests BmsDisplayTests BmsGameplayProfile BmsSettingsPhase0Tests)
     bms_attach_song_list_ui(${song_ui_target})
 endforeach()
+
+add_executable(SevenManiaSkinBindingTests tests/SkinBindingTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
+target_compile_definitions(SevenManiaSkinBindingTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
+target_link_libraries(SevenManiaSkinBindingTests PRIVATE sevenmania_skin_render bms_core bms_song_selection
+    comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh d3d11 d2d1 windowscodecs)
+bms_attach_song_list_ui(SevenManiaSkinBindingTests)
+add_test(NAME SevenManiaSkinBindingTests COMMAND SevenManiaSkinBindingTests
+    "${CMAKE_SOURCE_DIR}/tests/fixtures/skins/data-binding.semaskin" "${CMAKE_BINARY_DIR}/Validation/SkinBinding")
+set_tests_properties(SevenManiaSkinBindingTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 if(BMS_ENABLE_RMLUI AND BMS_ENABLE_RMLUI_SONG_LIST)
     add_executable(BmsRmlSongListTests tests/RmlSongListTests.cpp)

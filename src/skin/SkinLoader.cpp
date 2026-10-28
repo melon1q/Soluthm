@@ -112,7 +112,7 @@ SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std
     const auto& elements=root[L"elements"];
     if(elements.type!=T::Array||elements.array.size()>limits.elements)fail(ErrorCode::LimitExceeded,path,"elements must be a bounded array");
     for(const auto& e:elements.array) {
-        fields(e,path,{L"id",L"type",L"resource",L"x",L"y",L"width",L"height",L"z",L"opacity",L"text",L"binding",L"sprite",L"extensions",L"rotation",L"tint",L"visible",L"source",L"clip"});
+        fields(e,path,{L"id",L"type",L"resource",L"x",L"y",L"width",L"height",L"z",L"opacity",L"text",L"binding",L"sprite",L"extensions",L"rotation",L"tint",L"visible",L"source",L"clip",L"font",L"fontSize",L"align",L"verticalAlign",L"clipText",L"numberFormat",L"default"});
         SkinElement item;item.id=string(e[L"id"],path,96);
         const auto type=string(e[L"type"],path);
         if(type=="image")item.kind=ElementKind::Image;else if(type=="text")item.kind=ElementKind::Text;
@@ -134,6 +134,45 @@ SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std
             item.tint={static_cast<std::uint8_t>(integer(t[L"r"],path,0,255)),
                 static_cast<std::uint8_t>(integer(t[L"g"],path,0,255)),static_cast<std::uint8_t>(integer(t[L"b"],path,0,255)),
                 static_cast<std::uint8_t>(t.object.contains(L"a")?integer(t[L"a"],path,0,255):255)};
+        }
+        if(e.object.contains(L"font"))item.textStyle.font=string(e[L"font"],path,31);
+        if(e.object.contains(L"fontSize"))item.textStyle.fontSize=integer(e[L"fontSize"],path,1,256);
+        if(e.object.contains(L"align")) {
+            const auto a=string(e[L"align"],path);
+            if(a=="left")item.textStyle.align=TextAlign::Left;
+            else if(a=="center")item.textStyle.align=TextAlign::Center;
+            else if(a=="right")item.textStyle.align=TextAlign::Right;
+            else fail(ErrorCode::InvalidScreen,path,"Unknown horizontal alignment");
+        }
+        if(e.object.contains(L"verticalAlign")) {
+            const auto a=string(e[L"verticalAlign"],path);
+            if(a=="top")item.textStyle.verticalAlign=TextVerticalAlign::Top;
+            else if(a=="center")item.textStyle.verticalAlign=TextVerticalAlign::Center;
+            else if(a=="bottom")item.textStyle.verticalAlign=TextVerticalAlign::Bottom;
+            else fail(ErrorCode::InvalidScreen,path,"Unknown vertical alignment");
+        }
+        if(e.object.contains(L"clipText")) {
+            if(e[L"clipText"].type!=T::Boolean)fail(ErrorCode::InvalidScreen,path,"clipText must be boolean");
+            item.textStyle.clip=e[L"clipText"].boolean;
+        }
+        if(e.object.contains(L"numberFormat")) {
+            const auto& n=e[L"numberFormat"];fields(n,path,{L"decimals",L"minDigits",L"grouping"});
+            if(n.object.contains(L"decimals"))item.numberFormat.decimals=integer(n[L"decimals"],path,0,9);
+            if(n.object.contains(L"minDigits"))item.numberFormat.minDigits=integer(n[L"minDigits"],path,0,32);
+            if(n.object.contains(L"grouping")) {
+                if(n[L"grouping"].type!=T::Boolean)fail(ErrorCode::InvalidScreen,path,"grouping must be boolean");
+                item.numberFormat.grouping=n[L"grouping"].boolean;
+            }
+        }
+        if(e.object.contains(L"default")) {
+            const auto& v=e[L"default"];
+            if(v.type==T::String)item.defaultValue=string(v,path,4096,true);
+            else if(v.type==T::Boolean)item.defaultValue=v.boolean;
+            else if(v.type==T::Number) {
+                const auto n=number(v,path,-1e308,1e308);
+                if(n==std::floor(n)&&std::abs(n)<=9007199254740991.0)item.defaultValue=static_cast<std::int64_t>(n);
+                else item.defaultValue=n;
+            } else if(v.type!=T::Null)fail(ErrorCode::InvalidScreen,path,"default must be a scalar");
         }
         if(e.object.contains(L"resource"))item.resource=string(e[L"resource"],path,96);
         if(e.object.contains(L"text"))item.text=string(e[L"text"],path,4096,true);
@@ -210,6 +249,14 @@ void validate(SkinPackage& p,const Limits& l) {
                     fail(ErrorCode::InvalidScreen,e.id,"Invalid rectangle");
             }
             if(e.source&&e.kind!=ElementKind::Image&&e.kind!=ElementKind::Sprite)fail(ErrorCode::InvalidScreen,e.id,"Source rectangle needs an image");
+            const auto& style=e.textStyle;
+            if(style.font.empty()||style.font.find('\0')!=std::string::npos||wide(style.font,e.id).size()>31||!style.fontSize||style.fontSize>256||
+                style.align<TextAlign::Left||style.align>TextAlign::Right||style.verticalAlign<TextVerticalAlign::Top||style.verticalAlign>TextVerticalAlign::Bottom||
+                e.numberFormat.decimals>9||e.numberFormat.minDigits>32)fail(ErrorCode::InvalidScreen,e.id,"Invalid text/number style");
+            if(const auto* text=std::get_if<std::string>(&e.defaultValue);text&&(text->size()>16384||text->find('\0')!=std::string::npos||wide(*text,e.id).size()>4096))
+                fail(ErrorCode::InvalidScreen,e.id,"Invalid default text");
+            if(const auto* real=std::get_if<double>(&e.defaultValue);real&&!std::isfinite(*real))fail(ErrorCode::InvalidScreen,e.id,"Nonfinite default");
+            if(e.kind==ElementKind::Number&&std::holds_alternative<bool>(e.defaultValue))fail(ErrorCode::InvalidScreen,e.id,"Number default cannot be boolean");
             if(e.text.size()>16384||e.binding.size()>512)fail(ErrorCode::LimitExceeded,e.id,"Text/binding too long");
             if(e.text.find('\0')!=std::string::npos||e.binding.find('\0')!=std::string::npos)fail(ErrorCode::InvalidModel,e.id,"NUL in text/binding");
             if(wide(e.text,e.id).size()>4096||wide(e.binding,e.id).size()>128)fail(ErrorCode::LimitExceeded,e.id,"Text/binding character limit exceeded");

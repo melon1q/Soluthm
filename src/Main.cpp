@@ -1,4 +1,7 @@
 #include "AudioEngine.h"
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+#include "skin/SevenManiaSkinData.h"
+#endif
 #include "BmsParser.h"
 #include "SongCatalog.h"
 #include "ChartRules.h"
@@ -5167,6 +5170,46 @@ int runCatalogCommand(int argumentCount, wchar_t** arguments) {
 }
 
 } // namespace
+
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+namespace { const DWORD gSkinDataOwnerThread=GetCurrentThreadId(); }
+bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
+    if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;
+    using namespace sevenmania::skin;
+    const auto screen=gPlaying?ScreenKind::Play:gShowingResult?ScreenKind::Result:ScreenKind::Select;
+    provider.beginFrame(screen);
+    const int index=screen==ScreenKind::Select?selectedIndex():gActiveChartIndex;
+    if(!gLoading&&!gStartupSplash&&index>=0&&index<static_cast<int>(gCharts.size())) {
+        const auto& chart=gCharts[static_cast<std::size_t>(index)];
+        provider.setWide(BindingId::SongTitle,chart.title);
+        provider.setWide(BindingId::SongArtist,chart.artist);
+        provider.setWide(BindingId::ChartLevelText,chart.playLevel);
+        if(const auto level=bms::numericPlayLevel(chart))provider.set(BindingId::ChartLevel,*level);
+        double bpm=chart.initialBpm;
+        if(screen==ScreenKind::Play) {
+            const bms::TempoEvent* tempo=chart.tempos.empty()?nullptr:&chart.tempos.front();
+            for(const auto& item:chart.tempos){if(item.timeSeconds<=gPlayhead)tempo=&item;else break;}
+            if(tempo)bpm=tempo->bpm;
+        }
+        provider.set(BindingId::SongBpm,bpm);
+        if(screen==ScreenKind::Play) {
+            provider.set(BindingId::PlayCombo,static_cast<std::int64_t>(gFeedback.combo()));
+            provider.set(BindingId::PlayScore,static_cast<std::int64_t>(gResultScore.value()));
+            provider.set(BindingId::PlayGauge,gGrooveGauge.value());
+            provider.set(BindingId::PlayPaused,gPaused);
+            if(std::chrono::steady_clock::now()<gJudgementUntil)provider.setWide(BindingId::PlayJudgement,gJudgementText);
+        } else if(screen==ScreenKind::Result) {
+            provider.set(BindingId::ResultScore,static_cast<std::int64_t>(gResultScore.value()));
+            provider.setWide(BindingId::ResultRank,gResultScore.rank());
+            provider.setWide(BindingId::ResultClearType,gPractice.enabled?L"PRACTICE":gResultGaugeFailed?L"FAILED":gResultGaugeCleared?L"CLEAR":L"NO CLEAR");
+            provider.set(BindingId::ResultMaxCombo,static_cast<std::int64_t>(gFeedback.maxCombo()));
+            provider.set(BindingId::ResultCleared,gResultGaugeCleared);
+        }
+    }
+    provider.endFrame();
+    return true;
+}
+#endif
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     int argumentCount{};
