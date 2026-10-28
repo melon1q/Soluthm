@@ -20,3 +20,12 @@ add_executable(SevenManiaSkinTests "${PROJECT_SOURCE_DIR}/tests/SkinTests.cpp")
 target_link_libraries(SevenManiaSkinTests PRIVATE sevenmania_skin)
 add_test(NAME SevenManiaSkinTests COMMAND SevenManiaSkinTests "${CMAKE_BINARY_DIR}/Validation/Skins" "${PROJECT_SOURCE_DIR}/tests/fixtures/skins/loader-result.semaskin")
 set_tests_properties(SevenManiaSkinTests PROPERTIES TIMEOUT 60)
+
+# Optional screen renderer uses the same Direct2D-on-D3D11 path as CompositionPresenter.
+add_library(sevenmania_skin_render STATIC "${PROJECT_SOURCE_DIR}/src/skin/SkinRenderer.cpp")
+target_link_libraries(sevenmania_skin_render PUBLIC sevenmania_skin PRIVATE sevenmania_skin_inflate d2d1 windowscodecs ole32)
+add_executable(SevenManiaSkinRenderTests "${PROJECT_SOURCE_DIR}/tests/SkinRenderTests.cpp")
+target_link_libraries(SevenManiaSkinRenderTests PRIVATE sevenmania_skin_render d3d11 d2d1 windowscodecs ole32)
+add_test(NAME SevenManiaSkinRenderTests COMMAND SevenManiaSkinRenderTests
+    "${PROJECT_SOURCE_DIR}/tests/fixtures/skins/render-layers.semaskin" "${CMAKE_BINARY_DIR}/Validation/SkinRender")
+set_tests_properties(SevenManiaSkinRenderTests PROPERTIES TIMEOUT 120)

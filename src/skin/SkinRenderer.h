@@ -1,0 +1,32 @@
+#pragma once
+#include "SkinPackage.h"
+#include <d2d1.h>
+
+namespace sevenmania::skin {
+struct SkinRenderStats {
+    std::size_t decodedImages{}, uploadedBitmaps{}, imageLayers{}, skippedLayers{};
+    std::uint64_t bitmapBytes{};
+};
+// Uses the engine's existing D3D11/Direct2D bitmap rendering path.
+// One owner thread, same as the supplied target. No BeginDraw/EndDraw or Present here.
+class SkinRenderer {
+public:
+    explicit SkinRenderer(Limits limits = {});
+    ~SkinRenderer();
+    SkinRenderer(const SkinRenderer&) = delete;
+    SkinRenderer& operator=(const SkinRenderer&) = delete;
+    // Transactional: failure retains the previously prepared screen.
+    // Call before entering a screen, and again after render-target/device loss.
+    std::optional<SkinError> prepare(std::shared_ptr<const SkinPackage> package,
+        ScreenKind screen, ID2D1RenderTarget* target) noexcept;
+    // width/height are target DIPs (pixels at 96 DPI). Caller owns draw transaction.
+    // Uses contain scaling, preserves target transform, performs no I/O/decoding/allocation.
+    bool draw(float width, float height) const noexcept;
+    void unload() noexcept;
+    SkinRenderStats stats() const noexcept;
+private:
+    struct Impl;
+    Limits limits_;
+    std::unique_ptr<Impl> impl_;
+};
+}

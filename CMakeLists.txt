@@ -60,7 +60,7 @@ add_executable(BmsPlayer WIN32
     src/app.rc
 )
 target_link_libraries(BmsPlayer PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
-target_link_libraries(BmsPlayer PRIVATE sevenmania_skin)
+target_link_libraries(BmsPlayer PRIVATE sevenmania_skin_render)
 
 # Explicitly opt in: a different executable and settings file for the test branch.
 add_executable(BmsPlayerTest EXCLUDE_FROM_ALL WIN32 src/Main.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)

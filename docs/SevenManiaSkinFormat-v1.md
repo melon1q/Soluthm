@@ -1,6 +1,6 @@
 # SevenMania `.semaskin` v1 규격
 
-상태: 1차 로더 규격. 디자인·GPU 적용·설치 UI 규격은 아니다.
+상태: 2차 이미지 렌더러까지 반영한 v1 규격. 실제 화면 디자인·설치 UI 규격은 아니다.
 
 ## 컨테이너
 
@@ -25,7 +25,7 @@ Example.semaskin
 
 ## manifest.json
 
-다음 10개 필드는 모두 필수다. `description`은 빈 문자열이어도 된다.
+아래 필드 중 `resolution`만 생략 가능하며, 생략하면 1920×1080이다. 나머지 9개 필드는 필수다. `description`은 빈 문자열이어도 된다. 1차 패키지는 그대로 호환된다.
 
 ```json
 {
@@ -52,7 +52,7 @@ Example.semaskin
 | name / author | 비어 있지 않은 표시 문자열, 각각 최대 256 UTF-16 코드 유닛 |
 | skinVersion | 스킨 자체 SemVer 문자열. 최대 64자. `major.minor.patch[-prerelease][+build]` |
 | description | 설명, 최대 4096 UTF-16 코드 유닛 |
-| resolution | 디자인 좌표계의 양수 정수 width/height, 각각 최대 16384. 실행 창 크기를 변경하지 않음 |
+| resolution | 생략 시 1920×1080. 디자인 좌표계의 양수 정수 width/height, 각각 최대 16384. 실행 창 크기를 변경하지 않음 |
 | supportedScreens | 중복 없는 `select`, `play`, `result` 중 1~3개 |
 | resourcePaths | 자원 ID → 경로 문자열 또는 `{path, required}`. 문자열/required 생략은 필수 자원 |
 
@@ -90,6 +90,11 @@ Example.semaskin
 | resource | image/sprite는 필수 이미지 ID. text/number에 지정하면 폰트 ID여야 함 |
 | z | 선택 정수, ±1,000,000. 낮은 값부터 정렬하며 같은 값은 원래 순서 유지 |
 | opacity | 선택 0~1, 기본 1 |
+| rotation | 선택 유한 수, ±360,000도. 기본 0. 목적 사각형 중심 기준 시계 방향 |
+| tint | 선택 `{r,g,b,a}`. RGB는 필수 0~255 정수, a 생략 시 255. 전체 생략 시 흰색/255 |
+| visible | 선택 boolean, 기본 true |
+| source | 선택 `{x,y,width,height}`. 이미지 픽셀 좌표, 양수 크기, 이미지 범위 안. image/sprite만 사용 |
+| clip | 선택 `{x,y,width,height}`. 화면 가상 좌표계의 축 정렬 영역. 요소 회전의 영향을 받지 않음 |
 | text | 선택 문자열, 최대 4096 UTF-16 코드 유닛 |
 | binding | 선택 이름, 최대 128 UTF-16 코드 유닛. 예: `result.score`. 이번에는 데이터 보관만 함 |
 | sprite | sprite에 필수. 양수 정수 `frameWidth`, `frameHeight`, `columns`, `rows` |
@@ -99,7 +104,7 @@ Example.semaskin
 
 ## 리소스와 제한
 
-PNG/JPEG는 고정 포맷 WIC 디코더로 컨테이너·프레임·크기를 확인한다. 과대 크기 헤더는 디코더 생성 전 검사한다. 이번 단계에서 전체 픽셀 디코딩이나 GPU 업로드는 하지 않으므로 픽셀 스트림 끝까지의 무결성을 보장하는 검사는 아니다. 다음 이미지 캐시 단계에서도 디코딩 실패 처리가 필요하다.
+PNG/JPEG는 고정 포맷 WIC 디코더로 컨테이너·프레임·크기를 확인한다. 과대 크기 헤더는 디코더 생성 전 검사한다. 로더 단독 호출은 픽셀 스트림 끝까지 검사하지 않는다. 2차 `SkinRenderer::prepare()`가 참조되는 표시 이미지의 픽셀을 PBGRA로 디코딩하고 PNG 청크 CRC/경계를 추가 검사한 뒤 GPU 비트맵을 준비한다. 디코딩/업로드 실패 시 이전 렌더 상태를 유지한다. WIC 코덱이 허용하는 모든 손상 패턴을 찾아내는 별도 이미지 포맷 검증기는 아니다.
 
 TTF/OTF는 sfnt 시그니처와 테이블 범위만 확인한다. 글리프·레이아웃 전체 검증이나 OS 폰트 등록은 하지 않는다. DDS, SVG, 영상, 실행 파일과 스크립트는 거부한다. ZIP 안의 미참조 이미지/폰트/애니메이션 JSON도 검사하지만 최종 모델에는 선언한 자원만 보관한다.
 
@@ -135,3 +140,27 @@ auto owner = manager.selected(sevenmania::skin::ScreenKind::Result);
 공통 모델은 ZIP 헤더·파일 핸들·GPU 객체·LR2 문법을 포함하지 않는다. LR2 변환기는 `SkinPackage`, `SkinResource`, `SkinScreen`, `SkinElement`를 직접 만들고 `registerModel()`에 전달하면 된다. 외부 원본 경로는 안전한 가상 상대 경로와 자원 ID로 치환하고 바이트를 제공해야 한다. `SkinLoader::prepare()`가 이 공통 검증 경로이며, 가변 바이트의 불변 사본을 만들어 외부 별칭으로 인한 변경도 차단한다.
 
 Manager는 단일 소유 스레드에서 사용한다. 로딩/등록은 화면 진입 전에 수행하고 프레임 경로에서는 불변 결과를 읽는다. 해제는 shared_ptr 수명으로 처리한다. 선택된 스킨 등록을 해제하면 그 화면 선택은 비워지며, 이미 반환한 owner는 호출자가 놓을 때까지 유효하다.
+
+## 2차 이미지 렌더링
+
+별도 `sevenmania_skin_render` 라이브러리의 `SkinRenderer`가 image 요소와 sprite의 첫 프레임을 그린다. text/number는 아직 출력하지 않는다. 프레임 변경, 이벤트 바인딩은 실행하지 않는다. `source`를 명시하면 sprite 첫 프레임보다 우선한다.
+
+가상 해상도는 manifest 값을 상속하며, 1차 규격의 화면별 명시적 resolution 재정의도 유지한다. 비율을 유지하는 contain 모드로 중앙 배치하고 가상 화면 밖을 자른다. 실행 창이나 모니터 해상도는 바꾸지 않는다. 전체 이미지 보간은 linear, 명시한 source와 sprite는 인접 프레임의 색 번짐 방지를 위해 nearest-neighbor다. 별도 필터 선택 옵션은 아직 없다.
+
+동일 준비 작업 안에서 같은 이미지 바이트는 한 번 디코딩한다. 동일 이미지/RGB Tint는 같은 비트맵을 공유한다. Tint alpha와 opacity는 draw 시 곱하며 추가 비트맵을 만들지 않는다. RGB Tint는 준비 시 픽셀에 적용하므로 다른 RGB Tint는 추가 GPU 비트맵을 사용한다. 디코딩 합계와 Tint 변형 GPU 픽셀 합계에 각각 기본 256 MiB 예산을 적용한다. 예산은 드라이버의 실제 메모리 할당량을 뜻하지 않는다.
+
+이미지 속성 예:
+
+```json
+{
+  "id": "overlay", "type": "image", "resource": "pixel",
+  "x": 200, "y": 100, "width": 256, "height": 128,
+  "z": 3, "opacity": 0.75, "rotation": 15,
+  "tint": {"r": 255, "g": 128, "b": 64, "a": 200},
+  "visible": true,
+  "source": {"x": 0, "y": 0, "width": 1, "height": 1},
+  "clip": {"x": 0, "y": 0, "width": 1920, "height": 1080}
+}
+```
+
+준비/그리기/해제와 호스트 연결 계약은 `SevenManiaSkin-Phase2-Implementation.md`를 참고한다.

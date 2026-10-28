@@ -80,7 +80,7 @@ SkinManifest manifest(const J& root) {
     if(m.format!="SevenMania.Skin"||m.formatVersion!=1)fail(ErrorCode::UnsupportedVersion,path,"Expected SevenMania.Skin formatVersion 1");
     m.id=string(root[L"id"],path,96);m.name=string(root[L"name"],path);m.author=string(root[L"author"],path);
     m.skinVersion=string(root[L"skinVersion"],path,64);m.description=string(root[L"description"],path,4096,true);
-    m.resolution=resolution(root[L"resolution"],path);
+    if(root.object.contains(L"resolution"))m.resolution=resolution(root[L"resolution"],path);
     const auto& screens=root[L"supportedScreens"];
     if(screens.type!=T::Array||screens.array.empty()||screens.array.size()>3)fail(ErrorCode::InvalidManifest,path,"supportedScreens must list 1..3 screens");
     for(const auto& value:screens.array)m.supportedScreens.push_back(screen(string(value,path),path));
@@ -99,6 +99,11 @@ SkinManifest manifest(const J& root) {
     }
     return m;
 }
+SkinRect rectangle(const J& j,const std::string& path) {
+    fields(j,path,{L"x",L"y",L"width",L"height"});
+    return {number(j[L"x"],path,-1000000,1000000),number(j[L"y"],path,-1000000,1000000),
+        number(j[L"width"],path,0.001,1000000),number(j[L"height"],path,0.001,1000000)};
+}
 SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std::string& path,const Limits& limits) {
     fields(root,path,{L"screen",L"resolution",L"elements",L"extensions"});
     if(screen(string(root[L"screen"],path),path)!=kind)fail(ErrorCode::InvalidScreen,path,"Screen field does not match filename");
@@ -107,7 +112,7 @@ SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std
     const auto& elements=root[L"elements"];
     if(elements.type!=T::Array||elements.array.size()>limits.elements)fail(ErrorCode::LimitExceeded,path,"elements must be a bounded array");
     for(const auto& e:elements.array) {
-        fields(e,path,{L"id",L"type",L"resource",L"x",L"y",L"width",L"height",L"z",L"opacity",L"text",L"binding",L"sprite",L"extensions"});
+        fields(e,path,{L"id",L"type",L"resource",L"x",L"y",L"width",L"height",L"z",L"opacity",L"text",L"binding",L"sprite",L"extensions",L"rotation",L"tint",L"visible",L"source",L"clip"});
         SkinElement item;item.id=string(e[L"id"],path,96);
         const auto type=string(e[L"type"],path);
         if(type=="image")item.kind=ElementKind::Image;else if(type=="text")item.kind=ElementKind::Text;
@@ -117,6 +122,19 @@ SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std
         item.width=number(e[L"width"],path,0.001,1000000);item.height=number(e[L"height"],path,0.001,1000000);
         if(e.object.contains(L"z")) {const double z=number(e[L"z"],path,-1000000,1000000);if(z!=std::floor(z))fail(ErrorCode::InvalidScreen,path,"z must be integer");item.z=static_cast<std::int32_t>(z);}
         if(e.object.contains(L"opacity"))item.opacity=number(e[L"opacity"],path,0,1);
+        if(e.object.contains(L"rotation"))item.rotation=number(e[L"rotation"],path,-360000,360000);
+        if(e.object.contains(L"visible")) {
+            if(e[L"visible"].type!=T::Boolean)fail(ErrorCode::InvalidScreen,path,"visible must be boolean");
+            item.visible=e[L"visible"].boolean;
+        }
+        if(e.object.contains(L"source"))item.source=rectangle(e[L"source"],path);
+        if(e.object.contains(L"clip"))item.clip=rectangle(e[L"clip"],path);
+        if(e.object.contains(L"tint")) {
+            const auto& t=e[L"tint"];fields(t,path,{L"r",L"g",L"b",L"a"});
+            item.tint={static_cast<std::uint8_t>(integer(t[L"r"],path,0,255)),
+                static_cast<std::uint8_t>(integer(t[L"g"],path,0,255)),static_cast<std::uint8_t>(integer(t[L"b"],path,0,255)),
+                static_cast<std::uint8_t>(t.object.contains(L"a")?integer(t[L"a"],path,0,255):255)};
+        }
         if(e.object.contains(L"resource"))item.resource=string(e[L"resource"],path,96);
         if(e.object.contains(L"text"))item.text=string(e[L"text"],path,4096,true);
         if(e.object.contains(L"binding"))item.binding=string(e[L"binding"],path,128);
@@ -181,9 +199,17 @@ void validate(SkinPackage& p,const Limits& l) {
         std::set<std::string> ids;
         for(const auto& e:s.elements) {
             identifier(e.id,screenName(kind));if(!ids.insert(e.id).second)fail(ErrorCode::DuplicateId,e.id,"Duplicate element ID");
-            for(double n:{e.x,e.y,e.width,e.height,e.opacity})if(!std::isfinite(n))fail(ErrorCode::InvalidScreen,e.id,"Nonfinite element geometry");
+            for(double n:{e.x,e.y,e.width,e.height,e.opacity,e.rotation})if(!std::isfinite(n))fail(ErrorCode::InvalidScreen,e.id,"Nonfinite element geometry");
             if(std::abs(e.x)>1000000||std::abs(e.y)>1000000||e.width<=0||e.height<=0||e.width>1000000||e.height>1000000||e.opacity<0||e.opacity>1||std::abs(std::int64_t(e.z))>1000000)
                 fail(ErrorCode::InvalidScreen,e.id,"Invalid element geometry/layer/opacity");
+            if(std::abs(e.rotation)>360000)fail(ErrorCode::InvalidScreen,e.id,"Rotation out of range");
+            for(const auto* rect:{&e.source,&e.clip})if(*rect) {
+                const auto& r=**rect;
+                for(double n:{r.x,r.y,r.width,r.height})if(!std::isfinite(n))fail(ErrorCode::InvalidScreen,e.id,"Nonfinite rectangle");
+                if(std::abs(r.x)>1000000||std::abs(r.y)>1000000||r.width<=0||r.height<=0||r.width>1000000||r.height>1000000)
+                    fail(ErrorCode::InvalidScreen,e.id,"Invalid rectangle");
+            }
+            if(e.source&&e.kind!=ElementKind::Image&&e.kind!=ElementKind::Sprite)fail(ErrorCode::InvalidScreen,e.id,"Source rectangle needs an image");
             if(e.text.size()>16384||e.binding.size()>512)fail(ErrorCode::LimitExceeded,e.id,"Text/binding too long");
             if(e.text.find('\0')!=std::string::npos||e.binding.find('\0')!=std::string::npos)fail(ErrorCode::InvalidModel,e.id,"NUL in text/binding");
             if(wide(e.text,e.id).size()>4096||wide(e.binding,e.id).size()>128)fail(ErrorCode::LimitExceeded,e.id,"Text/binding character limit exceeded");
@@ -197,6 +223,8 @@ void validate(SkinPackage& p,const Limits& l) {
                 const auto& r=p.resources.at(e.resource);
                 if(image?(r.kind!=ResourceKind::Png&&r.kind!=ResourceKind::Jpeg):r.kind!=ResourceKind::Font)
                     fail(ErrorCode::InvalidScreen,e.id,"Element resource type mismatch");
+                if(e.source&&(e.source->x<0||e.source->y<0||e.source->x+e.source->width>r.width||e.source->y+e.source->height>r.height))
+                    fail(ErrorCode::InvalidScreen,e.id,"Source rectangle exceeds image");
                 if(e.kind==ElementKind::Sprite) {
                     if(!e.sprite)fail(ErrorCode::InvalidScreen,e.id,"Sprite needs grid metadata");
                     const auto& g=*e.sprite;

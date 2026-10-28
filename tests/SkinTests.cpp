@@ -75,6 +75,21 @@ int wmain(int argc,wchar_t** argv) {
         auto full=normal();full[0].data=bytes(manifest(R"({"pixel":"assets/images/pixel.png"})",R"(["select","play","result"])"));
         for(const auto name:{"select","play"}){auto s=layout();s.replace(s.find("result"),6,name);full.push_back({std::string("screens/")+name+".json",bytes(s)});}
         auto all=load("all-screens",zip(full));require(all&&all.package->screens.size()==3,"all three screen models failed");++checks;
+        for(const auto& property:std::vector<std::string>{
+            R"("rotation":"bad")",R"("rotation":360001)",R"("visible":1)",R"("tint":{"r":256,"g":0,"b":0})",
+            R"("tint":{"r":1.5,"g":0,"b":0})",R"("tint":{"r":255,"g":0})",
+            R"("source":{"x":0,"y":0,"width":2,"height":1})",R"("source":{"x":-1,"y":0,"width":1,"height":1})",
+            R"("clip":{"x":0,"y":0,"width":-1,"height":1})",R"("clip":{"x":0,"y":0,"width":1,"height":"bad"})"}) {
+            auto bad=normal();
+            bad[1].data=bytes(layout("[{\"id\":\"bad\",\"type\":\"image\",\"resource\":\"pixel\",\"x\":0,\"y\":0,\"width\":1,\"height\":1,"+property+"}]"));
+            require(!load("invalid-render-property",zip(bad)),"Invalid rendering property accepted");++checks;
+        }
+        auto defaultSize=normal();
+        auto defaultManifest=manifest();const auto resolutionAt=defaultManifest.find("\"resolution\"");
+        defaultManifest.erase(resolutionAt,defaultManifest.find("\"supportedScreens\"",resolutionAt)-resolutionAt);
+        defaultSize[0].data=bytes(defaultManifest);
+        auto defaultLoaded=load("default-resolution",zip(defaultSize));
+        require(defaultLoaded&&defaultLoaded.package->screens.at(ScreenKind::Result).resolution.width==1920&&defaultLoaded.package->screens.at(ScreenKind::Result).resolution.height==1080,"Default resolution not inherited");++checks;
         auto entries=normal();entries.erase(entries.begin());failure("no-manifest",zip(entries),ErrorCode::MissingFile);
         entries=normal();entries[0].data=bytes("{bad");failure("bad-json",zip(entries),ErrorCode::InvalidJson);
         entries=normal();entries[0].data=bytes(manifest("{}",R"(["result"])" ,2));failure("future-version",zip(entries),ErrorCode::UnsupportedVersion);

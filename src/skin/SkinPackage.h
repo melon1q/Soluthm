@@ -23,7 +23,7 @@ struct ResourcePath { std::string path; bool required = true; };
 struct SkinManifest {
     std::string format, id, name, author, skinVersion, description;
     std::uint32_t formatVersion{};
-    Resolution resolution;
+    Resolution resolution{1920,1080};
     std::vector<ScreenKind> supportedScreens;
     std::map<std::string, ResourcePath> resourcePaths;
 };
@@ -35,10 +35,17 @@ struct SkinResource {
     std::uint32_t width{}, height{}; // metadata only; no texture or registered font
 };
 struct SpriteGrid { std::uint32_t frameWidth{}, frameHeight{}, columns{}, rows{}; };
+struct SkinRect { double x{}, y{}, width{}, height{}; };
+struct SkinTint { std::uint8_t r=255, g=255, b=255, a=255; };
 struct SkinElement {
     std::string id, resource, text, binding;
     ElementKind kind{};
     double x{}, y{}, width{}, height{}, opacity = 1;
+    double rotation{}; // clockwise degrees about destination centre
+    SkinTint tint;
+    bool visible = true;
+    std::optional<SkinRect> source; // source image pixels
+    std::optional<SkinRect> clip;   // unrotated screen design coordinates
     std::int32_t z{};
     std::optional<SpriteGrid> sprite;
     // Reserved declarative data only. No callbacks, scripts, or animation executor.
