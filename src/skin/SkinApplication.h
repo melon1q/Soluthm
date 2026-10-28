@@ -20,6 +20,7 @@ public:
     bool hasBox(std::string_view mode) const noexcept;
     void updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept;
     void emit(std::string_view event) noexcept;
+    void setGearState(const SkinGearState& state) noexcept;
     const SkinManifest* manifest() const noexcept;
     bool supports(ScreenKind screen) const noexcept;
     // GDI paths: transparent cached overlay, readback only on changed content/size/screen.

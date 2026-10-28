@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <tuple>
 #include <limits>
 #include <zlib.h>
@@ -66,6 +67,7 @@ struct SkinRenderer::Impl {
     };
     ComPtr<ID2D1RenderTarget> target;
     Resolution resolution;
+    SkinGearState gear;
     std::chrono::steady_clock::time_point animationStart=std::chrono::steady_clock::now();
     std::vector<std::unique_ptr<MemoryFont>> memoryFonts;
     std::map<std::tuple<std::string,std::string,unsigned>,std::shared_ptr<Font>> fonts;
@@ -85,6 +87,7 @@ struct SkinRenderer::Impl {
             if(!layer.text)continue;
             const auto& e=layer.element;
             SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
+            if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
             const bool rainbow=e.binding=="play.judgementCombo"&&judgementRainbow&&e.extensions[L"rainbowPGreat"].boolean&&!scratch.empty();
             const int phase=rainbow?int(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()/80%6):-1;
             if(layer.initialized&&layer.display==scratch&&layer.rainbowPhase==phase)continue;
@@ -262,6 +265,15 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     t->PushAxisAlignedClip(D2D1::RectF(ox,oy,ox+vw*scale,oy+vh*scale),D2D1_ANTIALIAS_MODE_ALIASED);
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;if(!layer.bitmap)continue;t->SetTransform(base);
+        if(e.extensions[L"nativeGearPart"].boolean&&impl_->gear.active){
+            const auto& gear=impl_->gear;
+            auto d=layer.destination;d.x+=gear.centerX-960;d.y+=gear.lineY-720;
+            float opacity=float(e.opacity*e.tint.a/255.0);
+            if(e.id=="gear-gauge-fill-reference")d.width=(556-8)*std::clamp(gear.gauge,0.0,100.0)/100;
+            if(e.id.starts_with("gear-key-")&&!e.id.starts_with("gear-key-guide-")){const auto lane=e.id.back()-'0';if(lane>=0&&lane<8&&gear.pressed[lane])opacity*=.6f;}
+            const auto local=e.id=="gear-scratch-disc"?D2D1::Matrix3x2F::Rotation(float(gear.rotation),D2D1::Point2F(float(d.x+d.width/2),float(d.y+d.height/2))):D2D1::Matrix3x2F::Identity();
+            t->SetTransform(local);t->DrawBitmap(layer.bitmap.Get(),rect(d),opacity,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,&layer.source);continue;
+        }
         double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity;
         if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const double scale=std::min(impl_->anchorWidth/impl_->resolution.width,impl_->anchorHeight/impl_->resolution.height);const double ox=(impl_->anchorWidth-impl_->resolution.width*scale)/2,oy=(impl_->anchorHeight-impl_->resolution.height*scale)/2;ax=(impl_->anchorX-ox)/scale-e.width/2-e.x;ay=(impl_->anchorY-oy)/scale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
         for(const auto& track:layer.animations)if(track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
@@ -279,6 +291,7 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     }
     t->PopAxisAlignedClip();t->SetTransform(old);return true;
 }
+void SkinRenderer::setGearState(const SkinGearState& state) noexcept {if(impl_)impl_->gear=state;}
 void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& layer:impl_->layers)for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
 void SkinRenderer::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinRenderer::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;}}

@@ -8,7 +8,20 @@ def png():
 files={'assets/images/pixel.png':png(),'assets/fonts/BankGothic-Bold.ttf':(root/'Assets/Fonts/BankGothic-Bold.ttf').read_bytes()}
 for name in ['hud-icon-slot.png','turntable.png','whitebutton.png','blackbutton.png']:
  files['assets/images/'+name]=(root/'Assets'/name).read_bytes()
-resources={'hud-font':'assets/fonts/BankGothic-Bold.ttf','pixel':'assets/images/pixel.png','slot':'assets/images/hud-icon-slot.png','disc':'assets/images/turntable.png','white-key':'assets/images/whitebutton.png','black-key':'assets/images/blackbutton.png'}
+# Match KeyDeck's four concentric scratch rims, with transparent centre.
+def scratch_rim():
+ w=94; rows=[]
+ for y in range(w):
+  row=bytearray([0])
+  for x in range(w):
+   r=((x-47)**2+(y-47)**2)**.5
+   color=(49,52,61,255) if 45<=r<=46 else (174,183,195,255) if 43<=r<45 else (193,200,210,255) if 41<=r<43 else (98,106,119,255) if 39<=r<41 else (0,0,0,0)
+   row.extend(color)
+  rows.append(row)
+ def chunk(k,d):return struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d))
+ return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,w,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows)))+chunk(b'IEND',b'')
+files['assets/images/scratch-rim.png']=scratch_rim()
+resources={'scratch-rim':'assets/images/scratch-rim.png','hud-font':'assets/fonts/BankGothic-Bold.ttf','pixel':'assets/images/pixel.png','slot':'assets/images/hud-icon-slot.png','disc':'assets/images/turntable.png','white-key':'assets/images/whitebutton.png','black-key':'assets/images/blackbutton.png'}
 def image(id,x,y,w,h,res='pixel',rgb=(64,64,64),**kw):
  return dict(id=id,type='image',resource=res,x=x,y=y,width=w,height=h,tint=dict(zip(['r','g','b'],rgb)),**kw)
 def text(id,text,x,y,w,h,size=32,rgb=(245,248,252),binding='',kind='text'):
@@ -25,20 +38,25 @@ play=[text('title','곡 제목',20,20,580,58,32,binding='song.title'),text('scor
 # Native 7+1 layout at 1920x1080: 104px scratch, alternating 68/60px keys.
 gear=[]
 def part(element):
- element['extensions']={'editorOnly':True,'nativeGearPart':True}
+ element['extensions']={'nativeGearPart':True}
  gear.append(element)
 left=682; judge=720; width=556
-part(image('gear-panel',left,0,width,1080,rgb=(0,0,0)))
+part(image('gear-panel',left,judge+4,width,1080-judge-4,rgb=(0,0,0)))
 lanes=[104,68,60,68,60,68,60,68]
 x=left
 for lane,w in enumerate(lanes):
  part(image(f'gear-lane-{lane}',x,0,w,judge,rgb=(16,16,16) if lane==0 or lane%2==0 else (23,23,23)))
- if lane:part(image(f'gear-separator-{lane}',x,0,1,judge,rgb=(255,255,255)))
- part(text(f'gear-key-guide-{lane}',['SHIFT','S','D','F','SPACE','J','K','L'][lane],x,judge-30,w,24,16))
+ gear[-1]['extensions']['editorOnly']=True
  if lane:
-  part(image(f'gear-key-{lane}',x+3,judge+12,w-6,63,'white-key' if lane%2 else 'black-key',(255,255,255)))
+  part(image(f'gear-separator-{lane}',x,0,1,judge,rgb=(255,255,255)))
+  gear[-1]['extensions']['editorOnly']=True
+ part(text(f'gear-key-guide-{lane}',['SHIFT','S','D','F','SPACE','J','K','L'][lane],x,judge-30,w,24,16))
+ gear[-1]['extensions']['editorOnly']=True
+ if lane:
+  part(image(f'gear-key-{lane}',x+(4 if lane%2 else 7),judge+11,w-(8 if lane%2 else 14),63,'white-key' if lane%2 else 'black-key',(255,255,255)))
  x+=w
 part(image('gear-judgement-line',left,judge,width,3,rgb=(248,250,252)))
+part(image('gear-scratch-rim',left+5,judge-1,94,94,'scratch-rim',(255,255,255)))
 part(image('gear-scratch-disc',left+12,judge+6,80,80,'disc',(255,255,255)))
 gaugeX=left+2;gaugeY=judge+121;gaugeW=width-4
 part(image('gear-gauge-frame',gaugeX,gaugeY,gaugeW,28,rgb=(157,178,193)))

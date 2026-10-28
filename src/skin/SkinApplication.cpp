@@ -48,6 +48,7 @@ struct Surface {
 }
 struct SkinApplication::Impl {
     std::shared_ptr<const SkinPackage> package;
+    SkinGearState gear;
     std::unique_ptr<Surface> surface;
     std::array<std::unique_ptr<SkinRenderer>,3> renderers;
     SkinRenderer gpu;
@@ -72,6 +73,7 @@ struct SkinApplication::Impl {
 SkinApplication::SkinApplication()=default;
 SkinApplication::~SkinApplication()=default;
 void SkinApplication::clear() noexcept {impl_.reset();error_.reset();}
+void SkinApplication::setGearState(const SkinGearState& state) noexcept {if(impl_){impl_->gear=state;if(state.active)impl_->cached=false;}}
 void SkinApplication::emit(std::string_view event) noexcept {if(!impl_)return;for(auto& r:impl_->renderers)if(r)r->emit(event);impl_->gpu.emit(event);impl_->cached=false;}
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
 void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
@@ -108,6 +110,7 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
         if(impl_->cpuFailed)return false;
         auto& renderer=*impl_->renderers[static_cast<std::size_t>(snapshot.screen())];
         if(!impl_->entered||impl_->cachedScreen!=snapshot.screen()){renderer.emit("screen.enter");impl_->entered=true;}
+        renderer.setGearState(impl_->gear);
         renderer.setJudgementRainbow(impl_->judgementRainbow);
         renderer.setJudgementOffset(impl_->judgementOffset);
         renderer.setJudgementAnchor(impl_->anchorX,impl_->anchorY,impl_->anchorWidth,impl_->anchorHeight);
@@ -133,6 +136,7 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
         if(auto error=impl_->gpu.prepare(impl_->package,ScreenKind::Play,target)){error_=*error;impl_->gpuFailed=true;}
     }
     if(impl_->gpuFailed)return false;
+    impl_->gpu.setGearState(impl_->gear);
     impl_->gpu.setJudgementRainbow(impl_->judgementRainbow);
     impl_->gpu.setJudgementOffset(impl_->judgementOffset);
     impl_->gpu.setJudgementAnchor(impl_->anchorX,impl_->anchorY,impl_->anchorWidth,impl_->anchorHeight);

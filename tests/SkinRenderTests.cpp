@@ -49,6 +49,13 @@ int wmain(int argc,wchar_t** argv) {
                 auto error=renderer.prepare(loaded.package,screen,surface.target.Get());
                 if(error)throw std::runtime_error(error->path+": "+error->message);
                 save(output/(std::string(screenName(screen))+".png"),surface.render(renderer),1920,1080);
+                if(screen==ScreenKind::Play){
+                    SkinGearState state;state.active=true;state.centerX=960;state.lineY=720;state.speed=6;renderer.setGearState(state);require(!renderer.update(nullptr),"Gear update failed");require(renderer.displayText("gear-speed-reference")=="6.00x","Live gear speed stale");
+                    const auto idle=surface.render(renderer);save(output/L"gear-center.png",idle,1920,1080);
+                    state.pressed[1]=true;state.gauge=80;state.rotation=90;renderer.setGearState(state);require(!renderer.update(nullptr),"Gear input update failed");
+                    const auto changed=surface.render(renderer);require(changed!=idle,"Gear state did not change pixels");save(output/L"gear-active.png",changed,1920,1080);
+                    state.centerX=342;renderer.setGearState(state);const auto moved=surface.render(renderer);require(moved!=changed,"Gear did not follow horizontal position");save(output/L"gear-left.png",moved,1920,1080);
+                }
                 const auto stats=renderer.stats();std::cout<<screenName(screen)<<": "<<stats.imageLayers<<" image layers, "<<stats.decodedImages<<" decodes, "<<stats.uploadedBitmaps<<" bitmaps\n";
             }
             return 0;

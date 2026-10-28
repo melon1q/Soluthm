@@ -2,8 +2,10 @@
 #include "SkinPackage.h"
 #include "SkinData.h"
 #include <d2d1.h>
+#include <array>
 
 namespace sevenmania::skin {
+struct SkinGearState { bool active{}; double centerX{},lineY{},gauge=20,speed=1,rotation{}; std::array<bool,8> pressed{}; };
 struct SkinRenderStats {
     std::size_t decodedImages{}, uploadedBitmaps{}, imageLayers{}, skippedLayers{};
     std::uint64_t bitmapBytes{};
@@ -25,6 +27,7 @@ public:
     // Uses contain scaling, preserves target transform, performs no I/O/decoding/allocation.
     bool draw(float width, float height) const noexcept;
     void emit(std::string_view event) noexcept;
+    void setGearState(const SkinGearState& state) noexcept;
     bool animating() const noexcept;
     bool scrolling() const noexcept;
     void setJudgementOffset(double offset) noexcept;
