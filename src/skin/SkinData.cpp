@@ -9,6 +9,7 @@ namespace {
 constexpr BindingDefinition definitions[]{
     {BindingId::SongTitle,"song.title",BindingType::String,7},
     {BindingId::SongArtist,"song.artist",BindingType::String,7},
+    {BindingId::SongGenre,"song.genre",BindingType::String,7},
     {BindingId::SongBpm,"song.bpm",BindingType::Real,7},
     {BindingId::ChartLevel,"chart.level",BindingType::Real,7},
     {BindingId::ChartLevelText,"chart.levelText",BindingType::String,7},

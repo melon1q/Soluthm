@@ -8,7 +8,7 @@
 namespace sevenmania::skin {
 enum class BindingType { String, Integer, Real, Boolean };
 enum class BindingId : std::uint8_t {
-    SongTitle, SongArtist, SongBpm, ChartLevel, ChartLevelText,
+    SongTitle, SongArtist, SongGenre, SongBpm, ChartLevel, ChartLevelText,
     PlayCombo, PlayScore, PlayGauge, PlayJudgement, PlayPaused,
     ResultScore, ResultRank, ResultClearType, ResultMaxCombo, ResultCleared,
     Count, Invalid=255

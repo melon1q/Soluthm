@@ -11,7 +11,7 @@ std::string resolve(SkinElement element,const SkinDataSnapshot* snapshot,ScreenK
     std::string output;SkinBindingResolver::resolve(element,binding,snapshot,output);return output;
 }
 void units() {
-    require(SkinBindingRegistry::definitions().size()==15,"Registry count changed");
+    require(SkinBindingRegistry::definitions().size()==16,"Registry count changed");
     require(!SkinBindingRegistry::find("unknown")&&!SkinBindingRegistry::find(BindingId::Invalid),"Unknown key accepted");
     SkinDataProvider provider;provider.beginFrame(ScreenKind::Play);
     require(provider.setWide(BindingId::SongTitle,L"한글 日本語 ABC"),"UTF-16 conversion failed");
@@ -121,6 +121,7 @@ void integration(const std::filesystem::path& packagePath,const std::filesystem:
     for(int i=0;i<100;++i){captureSevenManiaSkinData(provider);require(!renderer.update(&provider.snapshot()),"Repeated update failed");}
     require(renderer.stats().textUploads==stats.textUploads&&renderer.stats().textLayouts==stats.textLayouts,"Unchanged text recreated resources");
     require(surface.render(renderer)==selectPixels,"Unchanged text pixels changed");
+    gCharts[0].genre=L"Test Genre";captureSevenManiaSkinData(provider);require(std::get<std::string>(provider.snapshot().value(BindingId::SongGenre))=="Test Genre","Genre capture failed");
     gCharts[0].playLevel=L"unranked";captureSevenManiaSkinData(provider);renderer.update(&provider.snapshot());
     require(renderer.displayText("level")=="--"&&renderer.displayText("level-raw")=="unranked","Nonnumeric level synthesized");
     gCharts[0].playLevel=L"13.5";

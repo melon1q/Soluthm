@@ -5258,6 +5258,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
         const auto& chart=gCharts[static_cast<std::size_t>(index)];
         provider.setWide(BindingId::SongTitle,chart.title);
         provider.setWide(BindingId::SongArtist,chart.artist);
+        provider.setWide(BindingId::SongGenre,chart.genre.empty()?L"장르 미표기":chart.genre);
         provider.setWide(BindingId::ChartLevelText,chart.playLevel);
         if(const auto level=bms::numericPlayLevel(chart))provider.set(BindingId::ChartLevel,*level);
         double bpm=chart.initialBpm;
