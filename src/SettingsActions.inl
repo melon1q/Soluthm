@@ -56,7 +56,12 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_JUDGEMENT_PROFILE: gJudgementProfile = static_cast<JudgementProfile>(value); break;
     case ID_GROOVE_GAUGE: gGrooveGaugeMode = static_cast<GrooveGaugeMode>(value); break;
     case ID_NOTE_HEIGHT: gNoteHeight = value; break;
-    case ID_GEAR_POSITION: gGearPosition = value; gBgaBackplateDirty = true; break;
+    case ID_GEAR_POSITION:
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if((gGearPosition==0&&value==2)||(gGearPosition==2&&value==0)){const int choice=MessageBoxW(gSettingsWindow,L"주변 UI 사물의 위치를 좌우 반전해 배치할까요?",L"기어 배치 전환",MB_YESNOCANCEL|MB_ICONQUESTION);if(choice==IDCANCEL)return false;gSkinMirrorUi=choice==IDYES;}
+        else gSkinMirrorUi=false;
+#endif
+        gGearPosition = value; gBgaBackplateDirty = true; break;
     case ID_BGA_DARKNESS: gBgaBrightness = value; gBgaDarkness = 100 - value; gBgaBackplateDirty = true; break;
     case ID_LANE_TRANSPARENCY: gLaneTransparency = value; gBgaBackplateDirty = true; break;
     case ID_LANE_COVER: gLaneCoverPercent = value; break;

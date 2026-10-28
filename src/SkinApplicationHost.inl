@@ -10,6 +10,7 @@ std::wstring gSkinStatus=L"기본 화면 사용 중";
 HWND gSkinNativeStatus{};
 std::filesystem::path gSkinWanted;
 bool gSkinRetryPending=false;
+bool gSkinMirrorUi=false;
 std::filesystem::path defaultSkinPath(){return executableFolder()/L"Assets/Skins/DefaultReference.semaskin";}
 void skinVisibility(bool ready){if(!ready){for(HWND button:gPauseButtons)if(IsWindow(button))ShowWindow(button,SW_HIDE);for(HWND child:{gList,gFolder,gInfo,gStatus,gHiddenSongs,gResultNext})if(IsWindow(child))ShowWindow(child,SW_HIDE);}else{if(IsWindow(gList))ShowWindow(gList,!gPlaying&&!gShowingResult&&!gStartupSplash?SW_SHOWNA:SW_HIDE);updateHiddenSongsVisibility();if(IsWindow(gResultNext))ShowWindow(gResultNext,gShowingResult?SW_SHOWNA:SW_HIDE);for(HWND button:gPauseButtons)if(IsWindow(button))ShowWindow(button,gPlaying&&gPaused?SW_SHOWNA:SW_HIDE);}}
 void unloadSkinSelection(){if(IsWindow(gWindow)){KillTimer(gWindow,ID_SKIN_RETRY);KillTimer(gWindow,ID_SKIN_ANIMATION);}gCompositionPresenter.setFrameOverlay(nullptr);gSkinApplication.clear();gSkinData.clear();gSkinRetryPending=false;gSkinWanted.clear();}
@@ -128,7 +129,7 @@ void updateSkinJudgementAnchor() {
     const int left=gGearPosition==0?edge:gGearPosition==2?std::max(edge,available-edge):available/2;
     const int line=bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight),gWindowHeight);
     gSkinApplication.setJudgementAnchor(left+width/2.0,line,gWindowWidth,gWindowHeight);
-    sevenmania::skin::SkinGearState gear;gear.active=chart.mode==bms::ChartMode::SevenKey||chart.mode==bms::ChartMode::Unknown;gear.centerX=left+width/2.0;gear.lineY=line;gear.gauge=gGrooveGauge.value();gear.speed=gNoteSpeed;gear.rotation=gScratchDisc.angle()*180/3.141592653589793;gear.pressed=primaryPressed();gSkinApplication.setGearState(gear);
+    sevenmania::skin::SkinGearState gear;gear.position=gGearPosition;gear.mirrorUi=gSkinMirrorUi;gear.active=chart.mode==bms::ChartMode::SevenKey||chart.mode==bms::ChartMode::Unknown;gear.centerX=left+width/2.0;gear.lineY=line;gear.gauge=gGrooveGauge.value();gear.speed=gNoteSpeed;gear.rotation=gScratchDisc.angle()*180/3.141592653589793;gear.pressed=primaryPressed();gSkinApplication.setGearState(gear);
 }
 void drawAppliedSkinDc(HDC dc) {
     if(gGpuFrame||gLoading||gStartupSplash||!gSkinApplication.active())return;

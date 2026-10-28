@@ -267,7 +267,9 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
         const auto& e=layer.element;if(!layer.bitmap)continue;t->SetTransform(base);
         if(e.extensions[L"nativeGearPart"].boolean&&impl_->gear.active){
             const auto& gear=impl_->gear;
-            auto d=layer.destination;d.x+=gear.centerX-960;d.y+=gear.lineY-720;
+            auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];
+            if(layout.type==bms::JsonValue::Type::Object){d.x+=layout[L"x"].num(e.x)-e.x;d.y+=layout[L"y"].num(e.y)-e.y;}
+            const double centers[]={342,960,1578};d.x+=gear.centerX-(layout.type==bms::JsonValue::Type::Object?centers[gear.position]:960);d.y+=gear.lineY-720;
             float opacity=float(e.opacity*e.tint.a/255.0);
             if(e.id=="gear-gauge-fill-reference")d.width=(556-8)*std::clamp(gear.gauge,0.0,100.0)/100;
             if(e.id.starts_with("gear-key-")&&!e.id.starts_with("gear-key-guide-")){const auto lane=e.id.back()-'0';if(lane>=0&&lane<8&&gear.pressed[lane])opacity*=.6f;}
@@ -275,6 +277,8 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
             t->SetTransform(local);t->DrawBitmap(layer.bitmap.Get(),rect(d),opacity,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,&layer.source);continue;
         }
         double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity;
+        if(impl_->screen==ScreenKind::Play&&impl_->gear.active){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
+
         if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const double scale=std::min(impl_->anchorWidth/impl_->resolution.width,impl_->anchorHeight/impl_->resolution.height);const double ox=(impl_->anchorWidth-impl_->resolution.width*scale)/2,oy=(impl_->anchorHeight-impl_->resolution.height*scale)/2;ax=(impl_->anchorX-ox)/scale-e.width/2-e.x;ay=(impl_->anchorY-oy)/scale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
         for(const auto& track:layer.animations)if(track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
 
