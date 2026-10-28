@@ -303,3 +303,6 @@ set_tests_properties(SevenManiaSkinEditorSmoke PROPERTIES WORKING_DIRECTORY "${C
 add_executable(SevenManiaSkinAnimationTests tests/SkinAnimationTests.cpp)
 target_link_libraries(SevenManiaSkinAnimationTests PRIVATE sevenmania_skin)
 add_test(NAME SevenManiaSkinAnimationTests COMMAND SevenManiaSkinAnimationTests)
+add_custom_command(TARGET SevenManiaSkinEditor POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Skins"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Skins/DefaultReference.semaskin")
