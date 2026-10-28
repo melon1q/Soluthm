@@ -24,6 +24,7 @@ public:
     // width/height are target DIPs (pixels at 96 DPI). Caller owns draw transaction.
     // Uses contain scaling, preserves target transform, performs no I/O/decoding/allocation.
     bool draw(float width, float height) const noexcept;
+    bool editGeometry(std::string_view id,double x,double y,double width,double height) noexcept;
     // Capture/update before BeginDraw. nullptr or another screen clears dynamic values.
     std::optional<SkinError> update(const SkinDataSnapshot* snapshot) noexcept;
     std::span<const BindingDiagnostic> diagnostics() const noexcept;

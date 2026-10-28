@@ -293,3 +293,10 @@ if(BMS_ENABLE_RMLUI AND BMS_ENABLE_RMLUI_SETTINGS)
 endif()
 
 bms_finalize_performance()
+
+add_executable(SevenManiaSkinEditor WIN32 src/editor/SkinEditor.cpp)
+set_target_properties(SevenManiaSkinEditor PROPERTIES OUTPUT_NAME "SevenMania Skin Editor")
+target_link_libraries(SevenManiaSkinEditor PRIVATE sevenmania_skin_render comdlg32 comctl32 d2d1 ole32)
+target_link_libraries(SevenManiaSkinEditor PRIVATE shell32)
+add_test(NAME SevenManiaSkinEditorSmoke COMMAND SevenManiaSkinEditor --smoke)
+set_tests_properties(SevenManiaSkinEditorSmoke PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" TIMEOUT 30 RUN_SERIAL TRUE)

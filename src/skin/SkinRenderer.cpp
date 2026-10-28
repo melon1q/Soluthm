@@ -253,4 +253,11 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     }
     t->PopAxisAlignedClip();t->SetTransform(old);return true;
 }
+bool SkinRenderer::editGeometry(std::string_view id,double x,double y,double width,double height) noexcept {
+    if(!impl_||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(width)||!std::isfinite(height)||std::abs(x)>1000000||std::abs(y)>1000000||width<=0||height<=0||width>1000000||height>1000000)return false;
+    for(auto& layer:impl_->layers)if(layer.element.id==id){auto& e=layer.element;
+        if(layer.text){layer.destination.x+=x-e.x+(width-e.width)*(e.textStyle.align==TextAlign::Center?.5:e.textStyle.align==TextAlign::Right?1:0);layer.destination.y+=y-e.y+(height-e.height)*(e.textStyle.verticalAlign==TextVerticalAlign::Center?.5:e.textStyle.verticalAlign==TextVerticalAlign::Bottom?1:0);}
+        else layer.destination={x,y,width,height};e.x=x;e.y=y;e.width=width;e.height=height;return true;}
+    return false;
+}
 }
