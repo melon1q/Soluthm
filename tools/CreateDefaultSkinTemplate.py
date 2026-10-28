@@ -15,7 +15,7 @@ def text(id,text,x,y,w,h,size=32,rgb=(245,248,252),binding='',kind='text'):
  e=dict(id=id,type=kind,text=text,x=x,y=y,width=w,height=h,font='Segoe UI',fontSize=size,align='center',verticalAlign='center',tint=dict(zip(['r','g','b'],rgb)))
  if binding:e.update(binding=binding,default=text)
  return e
-select=[image('info-background',0,0,1260,830),text('genre-reference','장르 / GENRE',24,48,1212,60,48,(168,179,193)),text('song-title','곡 제목',24,108,1212,180,120,binding='song.title'),text('song-artist','작곡가',24,300,1212,60,48,(210,220,232),'song.artist'),text('bpm-label','BPM',310,360,200,64,48,(210,220,232)),text('bpm','150.0',510,360,300,64,48,(210,220,232),'song.bpm','number'),text('level','12',24,424,1212,84,64,(96,165,250),'chart.levelText')]
+select=[dict(id='info-background',type='box',boxMode='title',x=0,y=0,width=1260,height=830,tint=dict(r=64,g=64,b=64)),text('genre-reference','장르 / GENRE',24,48,1212,60,48,(168,179,193)),text('song-title','곡 제목',24,108,1212,180,120,binding='song.title'),text('song-artist','작곡가',24,300,1212,60,48,(210,220,232),'song.artist'),text('bpm-label','BPM',310,360,200,64,48,(210,220,232)),text('bpm','150.0',510,360,300,64,48,(210,220,232),'song.bpm','number'),text('level','12',24,424,1212,84,64,(96,165,250),'chart.levelText')]
 for i in range(5):
  select.append(image(f'slot-{i}',24+i*112,930,100,100,'slot',(255,255,255)))
  if i<3:

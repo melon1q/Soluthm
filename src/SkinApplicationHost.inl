@@ -2,6 +2,9 @@
 constexpr int ID_SKIN_LOAD=1290, ID_SKIN_CLEAR=1291, ID_SKIN_ANIMATION=1292, ID_SKIN_RETRY=1293;
 sevenmania::skin::SkinApplication gSkinApplication;
 sevenmania::skin::SkinDataProvider gSkinData;
+BrowseBackdrop gSkinTitleBackdrop, gSkinBgaBackdrop;
+uint64_t gSkinTitleRevision=0, gSkinBgaRevision=0;
+int gSkinBoxWidth=0, gSkinBoxHeight=0;
 std::filesystem::path gSkinSource;
 std::wstring gSkinStatus=L"기본 화면 사용 중";
 HWND gSkinNativeStatus{};
@@ -63,7 +66,7 @@ bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
         gSkinStatus=L"스킨을 불러오지 못했습니다. 빈 화면에서 1초 간격으로 재시도합니다.\n"+skinWide(error->path)+L": "+skinWide(error->message);
         return false;
     }
-    gSkinRetryPending=false;KillTimer(gWindow,ID_SKIN_RETRY);skinVisibility(true);
+    gSkinRetryPending=false;gSkinTitleRevision=0;gSkinBgaRevision=0;gSkinBoxWidth=0;gSkinBoxHeight=0;KillTimer(gWindow,ID_SKIN_RETRY);skinVisibility(true);
     gSkinSource=absolute;gSkinData.clear();KillTimer(gWindow,ID_SKIN_ANIMATION);if(gSkinApplication.animating())SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
     gSkinStatus=L"적용 중: "+skinWide(gSkinApplication.manifest()->name);
     if(persist&&!saveSkinSelection())gSkinStatus+=L" (설정을 저장하지 못했습니다.)";
@@ -118,7 +121,31 @@ void drawAppliedSkinDc(HDC dc) {
     if(gGpuFrame||gLoading||gStartupSplash||!gSkinApplication.active())return;
     gSkinApplication.releaseGpu();
     if(!captureSevenManiaSkinData(gSkinData))return;
+    const bool boxResized=gSkinBoxWidth!=gWindowWidth||gSkinBoxHeight!=gWindowHeight;
+    if(!gPlaying&&!gShowingResult) {
+        const int index=selectedIndex();
+        const auto* chart=index>=0&&index<static_cast<int>(gCharts.size())?&gCharts[static_cast<size_t>(index)]:nullptr;
+        double time=std::chrono::duration<double>(std::chrono::steady_clock::now()-gBrowseSelectedAt).count();
+        if(chart){const double start=chart->previewStartSeconds<chart->durationSeconds?chart->previewStartSeconds:0;const double length=std::max(1.0,std::min(chart->previewDurationSeconds,chart->durationSeconds-start));time=start+std::fmod(std::max(0.0,time),length);}
+        time=gSongPreview.chartTime(time);
+        const int w=std::clamp(gWindowWidth,1,1920),h=std::clamp(gWindowHeight,1,1080);
+        if(gSkinBoxWidth!=gWindowWidth||gSkinBoxHeight!=gWindowHeight){gSkinTitleRevision=0;gSkinBgaRevision=0;gSkinBoxWidth=gWindowWidth;gSkinBoxHeight=gWindowHeight;}
+        for(auto mode:{std::string_view("title"),std::string_view("bga")})if(gSkinApplication.hasBox(mode)) {
+            auto& backdrop=mode=="title"?gSkinTitleBackdrop:gSkinBgaBackdrop;
+            const auto& pixels=backdrop.render(chart,mode=="title"?2:1,{},gBackgroundBlur,gBackgroundOpacity,w,h,time);
+            auto& revision=mode=="title"?gSkinTitleRevision:gSkinBgaRevision;
+            if(revision!=backdrop.revision()){
+                if(!pixels.empty())gSkinApplication.updateBox(mode,pixels.data(),w,h);
+                else {const std::uint32_t gray=0xff404040;gSkinApplication.updateBox(mode,&gray,1,1);}
+                revision=backdrop.revision();
+            }
+        }
+    }
     gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
+    if(!gPlaying&&!gShowingResult){
+        gBrowseTextOverflow=gSkinApplication.scrolling()||gSkinApplication.hasBox("bga");
+        if(boxResized){gSkinTitleRevision=0;gSkinBgaRevision=0;InvalidateRect(gWindow,nullptr,FALSE);}
+    }
 }
 void drawAppliedSkinGpu(ID2D1RenderTarget*,int width,int height) {gSkinApplication.drawGpu(float(width),float(height));}
 void prepareAppliedSkinGpu() {

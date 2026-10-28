@@ -13,6 +13,9 @@ public:
     void clear() noexcept;
     bool active() const noexcept;
     bool animating() const noexcept;
+    bool scrolling() const noexcept;
+    bool hasBox(std::string_view mode) const noexcept;
+    void updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept;
     void emit(std::string_view event) noexcept;
     const SkinManifest* manifest() const noexcept;
     bool supports(ScreenKind screen) const noexcept;

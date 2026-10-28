@@ -72,6 +72,9 @@ SkinApplication::~SkinApplication()=default;
 void SkinApplication::clear() noexcept {impl_.reset();error_.reset();}
 void SkinApplication::emit(std::string_view event) noexcept {if(!impl_)return;for(auto& r:impl_->renderers)if(r)r->emit(event);impl_->gpu.emit(event);impl_->cached=false;}
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
+bool SkinApplication::scrolling() const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->scrolling();}
+bool SkinApplication::hasBox(std::string_view mode) const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->hasBox(mode);}
+void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept {if(impl_&&impl_->renderers[0]&&impl_->renderers[0]->updateBox(mode,pixels,width,height))impl_->cached=false;}
 bool SkinApplication::active() const noexcept {return impl_!=nullptr;}
 const SkinManifest* SkinApplication::manifest() const noexcept {return impl_?&impl_->package->manifest:nullptr;}
 bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
@@ -100,7 +103,7 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
         const auto before=renderer.stats().textChanges;
         if(auto error=renderer.update(&snapshot))throw detail::Failure{*error};
         // Includes transitions to empty text, independently of snapshot producer/revision.
-        const bool changed=renderer.animating()||!impl_->cached||impl_->cachedScreen!=snapshot.screen()||before!=renderer.stats().textChanges;
+        const bool changed=renderer.animating()||renderer.scrolling()||!impl_->cached||impl_->cachedScreen!=snapshot.screen()||before!=renderer.stats().textChanges;
         if(changed) {
             auto* target=impl_->surface->target.Get();target->BeginDraw();target->Clear(D2D1::ColorF(0,0,0,0));
             const bool drawn=renderer.draw(float(width),float(height));const auto result=target->EndDraw();

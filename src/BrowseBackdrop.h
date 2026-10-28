@@ -8,14 +8,15 @@ class BrowseBackdrop {
     std::filesystem::path chartPath_, videoPath_;
     std::vector<uint32_t> small_, pixels_;
     std::wstring cacheKey_;
-    uint64_t videoGeneration_{};
+    uint64_t videoGeneration_{}, revision_{};
     static bool movie(const std::filesystem::path& path) {
         const auto extension = bms::toLower(path.extension().wstring());
         return extension == L".mp4" || extension == L".mpeg" || extension == L".mpg" || extension == L".wmv" ||
             extension == L".avi" || extension == L".mov" || extension == L".m4v";
     }
 public:
-    void reset() { video_.reset(); raster_.reset(); chartPath_.clear(); videoPath_.clear(); cacheKey_.clear();
+    uint64_t revision() const noexcept { return revision_; }
+    void reset() { ++revision_; video_.reset(); raster_.reset(); chartPath_.clear(); videoPath_.clear(); cacheKey_.clear();
         std::vector<uint32_t>().swap(pixels_); std::vector<uint32_t>().swap(small_); }
     const std::vector<uint32_t>& render(const bms::Chart* chart, int mode, const std::filesystem::path& custom,
         int blur, int opacity, int width, int height, double time) {
@@ -58,7 +59,7 @@ public:
         for (const auto& layer : layers) key += L"|" + layer;
         const uint64_t generation = frame ? frame->generation : 0;
         if (key == cacheKey_ && generation == videoGeneration_) return pixels_;
-        cacheKey_ = std::move(key); videoGeneration_ = generation;
+        cacheKey_ = std::move(key); videoGeneration_ = generation; ++revision_;
         small_.assign(static_cast<size_t>(sw) * sh, 0xff404040u);
         raster_.canvas(sw, sh);
         if (frame && frame->width == sw && frame->height == sh) small_ = frame->pixels;

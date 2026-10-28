@@ -2,6 +2,7 @@
 #include "SkinInternal.h"
 #include "SkinAnimation.h"
 #include "TextRasterCache.h"
+#include "TextMarquee.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -60,7 +61,8 @@ struct SkinRenderer::Impl {
     struct Layer {
         SkinElement element;ComPtr<ID2D1Bitmap> bitmap;D2D1_RECT_F source{};SkinRect destination;
         CompiledBinding binding;std::string display;std::wstring wide;std::shared_ptr<Font> font;
-        std::vector<AnimationTrack> animations;bool text{},initialized{};std::uint64_t bitmapBytes{};
+        std::vector<AnimationTrack> animations;bool text{},initialized{};
+        double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
     };
     ComPtr<ID2D1RenderTarget> target;
     Resolution resolution;
@@ -102,7 +104,7 @@ struct SkinRenderer::Impl {
                 SetTextColor(dc,oldColor);SetBkMode(dc,mode);if(oldFont)SelectObject(dc,oldFont);
             };
             if(layer.wide.empty()) {
-                stats.bitmapBytes-=layer.bitmapBytes;layer.bitmapBytes=0;layer.bitmap.Reset();
+                stats.bitmapBytes-=layer.bitmapBytes;layer.bitmapBytes=0;layer.bitmap.Reset();layer.overflow=0;
             } else {
                 const TextRasterCache::GpuDraw upload=[&](const std::uint32_t* pixels,int w,int h,int,int,int,int,std::uint64_t) {
                     const auto bytes=std::uint64_t(w)*h*4;
@@ -117,7 +119,9 @@ struct SkinRenderer::Impl {
                         layer.bitmap=std::move(next);
                     }
                     stats.bitmapBytes=stats.bitmapBytes-layer.bitmapBytes+bytes;layer.bitmapBytes=bytes;++stats.textUploads;
-                    const double dx=e.textStyle.align==TextAlign::Left?0:e.textStyle.align==TextAlign::Center?(e.width-(w-16))/2:e.width-(w-16);
+                    layer.overflow=screen==ScreenKind::Select&&e.binding=="song.title"&&e.textStyle.clip?std::max(0.0,double(w-16)-e.width):0;
+                    layer.marqueeStart=std::chrono::steady_clock::now();
+                    const double dx=layer.overflow>0?0:e.textStyle.align==TextAlign::Left?0:e.textStyle.align==TextAlign::Center?(e.width-(w-16))/2:e.width-(w-16);
                     const double dy=e.textStyle.verticalAlign==TextVerticalAlign::Top?0:e.textStyle.verticalAlign==TextVerticalAlign::Center?(e.height-(h-16))/2:e.height-(h-16);
                     layer.destination={e.x+dx,e.y+dy,double(w),double(h)};
                     layer.source=D2D1::RectF(0,0,float(w),float(h));return true;
@@ -181,6 +185,12 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 Impl::Layer layer;layer.element=e;layer.binding=binding;layer.text=true;layer.font=next->fonts.at(key);
                 layer.display.reserve(512);layer.wide.reserve(512);
                 next->layers.push_back(std::move(layer));++next->stats.textLayers;continue;
+            }
+            if(e.kind==ElementKind::Box) {
+                const std::uint32_t pixel=0xff000000u|(unsigned(e.tint.r)<<16)|(unsigned(e.tint.g)<<8)|e.tint.b;
+                Impl::Layer layer;layer.element=e;layer.destination={e.x,e.y,e.width,e.height};layer.source=D2D1::RectF(0,0,1,1);
+                check(target->CreateBitmap(D2D1::SizeU(1,1),&pixel,4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&layer.bitmap),e.id,"Cannot create box");
+                next->layers.push_back(std::move(layer));continue;
             }
             const auto& r=package->resources.at(e.resource);
             auto found=std::find_if(decoded.begin(),decoded.end(),[&](const auto& d){return d.encoded==r.bytes||*d.encoded==*r.bytes;});
@@ -251,7 +261,9 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
         if(layer.text&&e.textStyle.clip)t->PushAxisAlignedClip(rect({e.x+ax+e.width*(1-as)/2,e.y+ay+e.height*(1-as)/2,e.width*as,e.height*as}),D2D1_ANTIALIAS_MODE_ALIASED);
         t->SetTransform(D2D1::Matrix3x2F::Scale(float(as),float(as),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base);
-        t->DrawBitmap(layer.bitmap.Get(),rect(layer.destination),
+        auto destination=layer.destination;
+        if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count());
+        t->DrawBitmap(layer.bitmap.Get(),rect(destination),
             float(ao*e.tint.a/255.0),
             (e.source||e.kind==ElementKind::Sprite)?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,&layer.source);
         if(layer.text&&e.textStyle.clip)t->PopAxisAlignedClip();
@@ -260,6 +272,15 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     t->PopAxisAlignedClip();t->SetTransform(old);return true;
 }
 void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& layer:impl_->layers)for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
+bool SkinRenderer::scrolling() const noexcept {if(impl_)for(const auto& layer:impl_->layers)if(layer.overflow>0)return true;return false;}
+bool SkinRenderer::hasBox(std::string_view mode) const noexcept {if(impl_)for(const auto& layer:impl_->layers)if(layer.element.kind==ElementKind::Box&&layer.element.boxMode==mode)return true;return false;}
+bool SkinRenderer::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept {
+ if(!impl_||!pixels||!width||!height||width>8192||height>8192||std::uint64_t(width)*height>limits_.imagePixels)return false;
+ bool updated=false;for(auto& layer:impl_->layers)if(layer.element.kind==ElementKind::Box&&layer.element.boxMode==mode){
+ auto size=layer.bitmap->GetPixelSize();if(size.width!=width||size.height!=height){ComPtr<ID2D1Bitmap> bitmap;
+ if(FAILED(impl_->target->CreateBitmap(D2D1::SizeU(width,height),pixels,width*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap)))return false;
+ layer.bitmap=std::move(bitmap);layer.source=D2D1::RectF(0,0,float(width),float(height));}else if(FAILED(layer.bitmap->CopyFromMemory(nullptr,pixels,width*4)))return false;updated=true;}return updated;
+}
 bool SkinRenderer::animating() const noexcept {if(!impl_)return false;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& l:impl_->layers)for(auto& t:l.animations)if(t.active)return true;return false;}
 bool SkinRenderer::editGeometry(std::string_view id,double x,double y,double width,double height) noexcept {
     if(!impl_||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(width)||!std::isfinite(height)||std::abs(x)>1000000||std::abs(y)>1000000||width<=0||height<=0||width>1000000||height>1000000)return false;

@@ -71,6 +71,22 @@ int wmain(int argc,wchar_t** argv) {
             verify(surface,surface.render(renderer)); // failed switch retained old target/resources
             renderer.unload();require(!renderer.draw(320,180)&&renderer.stats().uploadedBitmaps==0,"unload failed");
         }
+        {
+            auto model=*loaded.package;
+            SkinScreen select;select.kind=ScreenKind::Select;select.resolution={320,180};
+            SkinElement box;box.id="box";box.kind=ElementKind::Box;box.boxMode="title";box.width=100;box.height=100;box.tint={20,30,40,255};select.elements.push_back(box);
+            SkinElement title;title.id="title";title.kind=ElementKind::Text;title.binding="song.title";title.width=40;title.height=40;title.textStyle.fontSize=24;select.elements.push_back(title);
+            model.screens[ScreenKind::Select]=select;model.manifest.supportedScreens.push_back(ScreenKind::Select);
+            Surface testSurface(320,180,driver);SkinRenderer test;
+            require(!test.prepare(std::make_shared<const SkinPackage>(model),ScreenKind::Select,testSurface.target.Get()),"box prepare failed");
+            require(test.hasBox("title")&&!test.hasBox("bga"),"box mode lookup failed");
+            const std::uint32_t red=0xffff0000;require(test.updateBox("title",&red,1,1),"box image update failed");
+            auto pixels=testSurface.render(test);auto index=(std::size_t(80)*320+80)*4;require(pixels[index+2]>240,"box image not rendered");
+            SkinDataProvider provider;provider.beginFrame(ScreenKind::Select);provider.set(BindingId::SongTitle,std::string("A very long selected song title"));provider.endFrame();
+            require(!test.update(&provider.snapshot())&&test.scrolling(),"overflowing title does not scroll");
+            provider.beginFrame(ScreenKind::Select);provider.set(BindingId::SongTitle,std::string("A"));provider.endFrame();
+            require(!test.update(&provider.snapshot())&&!test.scrolling(),"short title scrolls");
+        }
         Surface surface(320,180,driver);SkinRenderer renderer;
         for(int i=0;i<100;++i) {
             require(!renderer.prepare(loaded.package,ScreenKind::Result,surface.target.Get()),"repeat prepare failed");

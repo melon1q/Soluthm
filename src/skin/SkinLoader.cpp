@@ -112,12 +112,14 @@ SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std
     const auto& elements=root[L"elements"];
     if(elements.type!=T::Array||elements.array.size()>limits.elements)fail(ErrorCode::LimitExceeded,path,"elements must be a bounded array");
     for(const auto& e:elements.array) {
-        fields(e,path,{L"id",L"type",L"resource",L"x",L"y",L"width",L"height",L"z",L"opacity",L"text",L"binding",L"sprite",L"extensions",L"rotation",L"tint",L"visible",L"source",L"clip",L"font",L"fontSize",L"align",L"verticalAlign",L"clipText",L"numberFormat",L"default"});
+        fields(e,path,{L"id",L"type",L"resource",L"x",L"y",L"width",L"height",L"z",L"opacity",L"text",L"binding",L"sprite",L"extensions",L"rotation",L"tint",L"visible",L"source",L"clip",L"font",L"fontSize",L"align",L"verticalAlign",L"clipText",L"numberFormat",L"default",L"boxMode"});
         SkinElement item;item.id=string(e[L"id"],path,96);
         const auto type=string(e[L"type"],path);
         if(type=="image")item.kind=ElementKind::Image;else if(type=="text")item.kind=ElementKind::Text;
         else if(type=="number")item.kind=ElementKind::Number;else if(type=="sprite")item.kind=ElementKind::Sprite;
+        else if(type=="box")item.kind=ElementKind::Box;
         else fail(ErrorCode::InvalidScreen,path,"Unsupported element type (no executable/script elements)");
+        if(e.object.contains(L"boxMode"))item.boxMode=string(e[L"boxMode"],path,16);
         item.x=number(e[L"x"],path,-1000000,1000000);item.y=number(e[L"y"],path,-1000000,1000000);
         item.width=number(e[L"width"],path,0.001,1000000);item.height=number(e[L"height"],path,0.001,1000000);
         if(e.object.contains(L"z")) {const double z=number(e[L"z"],path,-1000000,1000000);if(z!=std::floor(z))fail(ErrorCode::InvalidScreen,path,"z must be integer");item.z=static_cast<std::int32_t>(z);}
@@ -261,7 +263,9 @@ void validate(SkinPackage& p,const Limits& l) {
             if(e.text.find('\0')!=std::string::npos||e.binding.find('\0')!=std::string::npos)fail(ErrorCode::InvalidModel,e.id,"NUL in text/binding");
             if(wide(e.text,e.id).size()>4096||wide(e.binding,e.id).size()>128)fail(ErrorCode::LimitExceeded,e.id,"Text/binding character limit exceeded");
             extension(e.extensions,e.id);
-            if(e.kind!=ElementKind::Image&&e.kind!=ElementKind::Sprite&&e.kind!=ElementKind::Text&&e.kind!=ElementKind::Number)fail(ErrorCode::InvalidScreen,e.id,"Unknown element kind");
+            if(e.kind!=ElementKind::Image&&e.kind!=ElementKind::Sprite&&e.kind!=ElementKind::Text&&e.kind!=ElementKind::Number&&e.kind!=ElementKind::Box)fail(ErrorCode::InvalidScreen,e.id,"Unknown element kind");
+            if(e.kind==ElementKind::Box&&(e.boxMode!="solid"&&e.boxMode!="title"&&e.boxMode!="bga"))fail(ErrorCode::InvalidScreen,e.id,"Invalid box mode");
+            if(e.kind==ElementKind::Box&&!e.resource.empty())fail(ErrorCode::InvalidScreen,e.id,"Box cannot use a resource");
             const bool image=e.kind==ElementKind::Image||e.kind==ElementKind::Sprite;
             if(image&&e.resource.empty())fail(ErrorCode::MissingFile,e.id,"Image/sprite needs a resource ID");
             if(!e.resource.empty()) {

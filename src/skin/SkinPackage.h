@@ -11,7 +11,7 @@
 
 namespace sevenmania::skin {
 enum class ScreenKind { Select, Play, Result };
-enum class ElementKind { Image, Text, Number, Sprite };
+enum class ElementKind { Image, Text, Number, Sprite, Box };
 enum class ResourceKind { Png, Jpeg, Font, AnimationData };
 enum class ErrorCode {
     Io, InvalidZip, UnsafePath, LimitExceeded, InvalidJson, InvalidManifest,
@@ -51,6 +51,7 @@ struct SkinTextStyle {
 struct SkinNumberFormat { unsigned decimals{}, minDigits{}; bool grouping{}; };
 struct SkinElement {
     std::string id, resource, text, binding;
+    std::string boxMode = "solid";
     ElementKind kind{};
     double x{}, y{}, width{}, height{}, opacity = 1;
     double rotation{}; // clockwise degrees about destination centre
