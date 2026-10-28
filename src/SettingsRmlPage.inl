@@ -5,7 +5,7 @@ std::string settingsUtf8(const std::wstring& text) {
     return out;
 }
 #include "SettingsRmlBindings.inl"
-constexpr std::array<const char*,5> rmlPageNames{"gameplay","graphics","sound","other","summary"};
+constexpr std::array<const char*,6> rmlPageNames{"gameplay","graphics","sound","other","summary","skin"};
 std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) {
     const int id = bms::SettingsController::canonicalId(command);
     std::vector<std::pair<std::string,std::string>> options;
@@ -105,7 +105,7 @@ bool showRmlSettingsPage() {
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }
                 for(size_t i=0;i<rmlPageNames.size();++i)
                     if(id==std::string("native-")+rmlPageNames[i]) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_NAVIGATE,i,1); return; }
-                for (const auto& [name, category] : {std::pair{"nav-summary",4}, {"nav-gameplay",0}, {"nav-graphics",1}, {"nav-sound",2}, {"nav-other",3}})
+                for (const auto& [name, category] : {std::pair{"nav-summary",4}, {"nav-gameplay",0}, {"nav-graphics",1}, {"nav-sound",2}, {"nav-other",3}, {"nav-skin",5}})
                     if (id == name) { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_NAVIGATE, category, 0); return; }
             };
             const auto failed = [] { if (gSettingsWindow) PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 0, 0); };

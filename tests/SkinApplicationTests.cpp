@@ -101,7 +101,7 @@ int wmain(int argc,wchar_t** argv) {
         gCharts={chart};gActiveChartIndex=0;gSongSelection.rebuild(gCharts);gSongSelection.selectGroup(0);gStartupSplash=false;gLoading=false;
         auto settings=CreateWindowExW(WS_EX_CONTROLPARENT,L"BmsPlayerSettingsWindow",L"Skin settings",WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_VSCROLL|WS_CLIPCHILDREN,
             0,0,780,820,gWindow,nullptr,GetModuleHandleW(nullptr),nullptr);require(settings!=nullptr,"Create settings failed");
-        selectSettingsCategory(0);
+        selectSettingsCategory(5);
         const bool rml=bms::ui::RmlSettingsHost::available();
         if(rml){paintPage();require(gRmlSettingsPageActive,"RmlUi settings failed");}
         else require(!gRmlSettingsPageActive&&IsWindow(gSkinNativeStatus),"Native-only settings failed");

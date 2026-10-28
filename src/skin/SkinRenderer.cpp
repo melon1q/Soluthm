@@ -72,6 +72,7 @@ struct SkinRenderer::Impl {
     std::vector<Layer> layers;
     SkinRenderStats stats;
     ScreenKind screen{};
+    double judgementOffset{};
     std::vector<BindingDiagnostic> diagnostics;
     TextRasterCache textCache;
     std::string scratch;
@@ -177,7 +178,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 if(!next->fonts.contains(key)) {
                     auto font=std::make_shared<Impl::Font>();
                     const auto family=detail::wide(e.textStyle.font,e.id);
-                    font->handle=CreateFontW(-static_cast<int>(e.textStyle.fontSize),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+                    font->handle=CreateFontW(-static_cast<int>(e.textStyle.fontSize),0,0,0,e.binding=="play.judgementCombo"?FW_BOLD:FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
                         OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_DONTCARE,family.c_str());
                     if(!font->handle)detail::fail(ErrorCode::AllocationFailed,e.id,"Cannot create GDI font");
                     next->fonts.emplace(key,std::move(font));
@@ -255,7 +256,8 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     t->PushAxisAlignedClip(D2D1::RectF(ox,oy,ox+vw*scale,oy+vh*scale),D2D1_ANTIALIAS_MODE_ALIASED);
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;if(!layer.bitmap)continue;t->SetTransform(base);
-        double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity;const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
+        double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity;
+        if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){ax=(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
         for(const auto& track:layer.animations)if(track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
 
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
@@ -272,6 +274,7 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     t->PopAxisAlignedClip();t->SetTransform(old);return true;
 }
 void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& layer:impl_->layers)for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
+void SkinRenderer::setJudgementOffset(double offset) noexcept {if(impl_)impl_->judgementOffset=offset;}
 bool SkinRenderer::scrolling() const noexcept {if(impl_)for(const auto& layer:impl_->layers)if(layer.overflow>0)return true;return false;}
 bool SkinRenderer::hasBox(std::string_view mode) const noexcept {if(impl_)for(const auto& layer:impl_->layers)if(layer.element.kind==ElementKind::Box&&layer.element.boxMode==mode)return true;return false;}
 bool SkinRenderer::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept {

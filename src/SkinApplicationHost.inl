@@ -141,6 +141,7 @@ void drawAppliedSkinDc(HDC dc) {
             }
         }
     }
+    gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
     gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
     if(!gPlaying&&!gShowingResult){
         gBrowseTextOverflow=gSkinApplication.scrolling()||gSkinApplication.hasBox("bga");
@@ -151,6 +152,7 @@ void drawAppliedSkinGpu(ID2D1RenderTarget*,int width,int height) {gSkinApplicati
 void prepareAppliedSkinGpu() {
     gCompositionPresenter.setFrameOverlay(nullptr);
     if(!gGpuFrame||!gSkinApplication.active())return;
+    gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
     if(captureSevenManiaSkinData(gSkinData)&&gSkinApplication.prepareGpu(gCompositionPresenter.renderTarget(),gSkinData.snapshot()))
         gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);
 }

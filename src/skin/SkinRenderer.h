@@ -27,6 +27,7 @@ public:
     void emit(std::string_view event) noexcept;
     bool animating() const noexcept;
     bool scrolling() const noexcept;
+    void setJudgementOffset(double offset) noexcept;
     bool hasBox(std::string_view mode) const noexcept;
     bool updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept;
     bool editGeometry(std::string_view id,double x,double y,double width,double height) noexcept;

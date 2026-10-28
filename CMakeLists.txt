@@ -295,6 +295,9 @@ endif()
 bms_finalize_performance()
 
 add_executable(SevenManiaSkinEditor WIN32 src/editor/SkinEditor.cpp)
+add_custom_command(TARGET SevenManiaSkinEditor POST_BUILD
+ COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Fonts"
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/BankGothic-Bold.ttf" "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Fonts/BankGothic-Bold.ttf")
 set_target_properties(SevenManiaSkinEditor PROPERTIES OUTPUT_NAME "SevenMania Skin Editor")
 target_link_libraries(SevenManiaSkinEditor PRIVATE sevenmania_skin_render comdlg32 comctl32 d2d1 ole32)
 target_link_libraries(SevenManiaSkinEditor PRIVATE shell32)

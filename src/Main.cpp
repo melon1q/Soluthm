@@ -247,7 +247,7 @@ HWND gSubpixelChoice{}, gAntialiasChoice{}, gLowLatencyChoice{};
 bool gNoteSubpixel = true, gNoteAntialias = true;
 bool gReflexRequested = false;
 bool gLatencyInputPump = false;
-std::array<HWND, 5> gCategoryButtons{};
+std::array<HWND, 6> gCategoryButtons{};
 std::array<HWND, 4> gVolumeSliders{}, gVolumeValues{};
 std::unordered_map<HWND, int> gSettingsControlCategory;
 std::unordered_map<HWND, RECT> gSettingsControlRects;
@@ -3762,7 +3762,7 @@ void hideRmlSettingsPage();
 void refreshAllNativeSettings();
 void selectSettingsCategory(int category) {
     if (gCapturingBindings) cancelKeyBindingCapture();
-    gSettingsCategory = std::clamp(category, 0, 4);
+    gSettingsCategory = std::clamp(category, 0, 5);
     hideSettingsPreviewOverlay();
     // Prepare the migrated page before replacing the visible native surface.
     if (showRmlSettingsPage()) return;
@@ -3919,15 +3919,15 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSettingsControlCategory.clear();
         gSettingsControlRects.clear();
         gSettingsBody = CreateWindowExW(WS_EX_CONTROLPARENT, L"BmsPlayerSettingsBody", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 96, 740, 600, window, nullptr, GetModuleHandleW(nullptr), nullptr);
-        constexpr std::array<const wchar_t*, 5> categoryNames{L"게임플레이", L"그래픽", L"사운드", L"기타", L"요약"};
-        constexpr std::array<int, 5> categoryOrder{4, 0, 1, 2, 3};
+        constexpr std::array<const wchar_t*, 6> categoryNames{L"게임플레이", L"그래픽", L"사운드", L"기타", L"요약", L"스킨"};
+        constexpr std::array<int, 6> categoryOrder{4, 0, 1, 2, 3, 5};
         for (size_t i = 0; i < categoryOrder.size(); ++i) {
             gCreatingSettingsCategory = -1;
             const int category = categoryOrder[i];
-            const int x = 24 + static_cast<int>(i) * 146;
+            const int x = 24 + static_cast<int>(i) * 118;
             gCategoryButtons[static_cast<size_t>(category)] = settingsControl(window, L"BUTTON", categoryNames[static_cast<size_t>(category)],
                 WS_TABSTOP | (i == 0 ? WS_GROUP : 0) | BS_OWNERDRAW,
-                ID_CATEGORY_BASE + category, x, 52, 138, 34);
+                ID_CATEGORY_BASE + category, x, 52, 110, 34);
         }
         gCreatingSettingsCategory = 1;
         auto heading = [&](const wchar_t* text, int x, int y, int width) {
@@ -4020,16 +4020,18 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gJudgementChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_JUDGEMENT_PROFILE, 400, 298, 330, 170);
         for (const wchar_t* label : {L"BASIC", L"EASY", L"NORMAL", L"HARD"}) SendMessageW(gJudgementChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
         SendMessageW(gJudgementChoice, CB_SETCURSEL, static_cast<int>(gJudgementProfile), 0);
-        heading(L"콤보 · 판정 텍스트 위치", 24, 630, 710);
-        settingsControl(window, L"STATIC", L"판정 / 콤보 텍스트 Y 위치", 0, 0, 24, 672, 600, 24);
-        gJudgementTextYSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_JUDGEMENT_TEXT_Y, 24, 700, 600, 42);
+        gCreatingSettingsCategory = 5;
+        heading(L"콤보 · 판정 텍스트 위치", 24, 270, 710);
+        settingsControl(window, L"STATIC", L"판정 / 콤보 텍스트 Y 위치", 0, 0, 24, 312, 600, 24);
+        gJudgementTextYSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_JUDGEMENT_TEXT_Y, 24, 340, 600, 42);
         SetWindowSubclass(gJudgementTextYSlider, settingsPreviewTrackbarSubclass, 1, 0);
         SendMessageW(gJudgementTextYSlider, TBM_SETRANGE, TRUE, MAKELPARAM(HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX));
         SendMessageW(gJudgementTextYSlider, TBM_SETLINESIZE, 0, 1);
         SendMessageW(gJudgementTextYSlider, TBM_SETPAGESIZE, 0, 16);
         SendMessageW(gJudgementTextYSlider, TBM_SETTICFREQ, 32, 0);
         SendMessageW(gJudgementTextYSlider, TBM_SETPOS, TRUE, gJudgementTextYOffset);
-        gJudgementTextYValue = settingsControl(window, L"STATIC", hudTextYOffsetLabel(gJudgementTextYOffset).c_str(), 0, 0, 650, 708, 90, 24);
+        gJudgementTextYValue = settingsControl(window, L"STATIC", hudTextYOffsetLabel(gJudgementTextYOffset).c_str(), 0, 0, 650, 348, 90, 24);
+        gCreatingSettingsCategory = 0;
         settingsControl(window, L"STATIC", L"기어 위치", 0, 0, 24, 1390, 300, 24);
         gGearChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_GEAR_POSITION, 24, 1420, 300, 140);
         for (const wchar_t* name : {L"왼쪽", L"가운데", L"오른쪽"}) SendMessageW(gGearChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
@@ -4092,10 +4094,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             SendMessageW(button, BM_SETCHECK, gLaneSeparators[i] ? BST_CHECKED : BST_UNCHECKED, 0);
         }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        heading(L"외부 스킨",24,1355,700);
-        gSkinNativeStatus=settingsControl(window,L"STATIC",skinSummary().c_str(),0,0,24,1390,700,55);
-        settingsControl(window,L"BUTTON",L"스킨 불러오기...",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_LOAD,24,1450,220,36);
-        settingsControl(window,L"BUTTON",L"기본 화면으로 복원",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_CLEAR,265,1450,220,36);
+        gCreatingSettingsCategory = 5;
+        heading(L"외부 스킨",24,96,700);
+        gSkinNativeStatus=settingsControl(window,L"STATIC",skinSummary().c_str(),0,0,24,136,700,55);
+        settingsControl(window,L"BUTTON",L"스킨 불러오기...",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_LOAD,24,200,220,36);
+        settingsControl(window,L"BUTTON",L"기본 화면으로 복원",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_CLEAR,265,200,220,36);
 #endif
         gCreatingSettingsCategory = 2;
         heading(L"볼륨", 24, 96, 710);
@@ -4206,7 +4209,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_DRAWITEM: {
         auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-        if (item->CtlID >= ID_CATEGORY_BASE && item->CtlID < ID_CATEGORY_BASE + 5) {
+        if (item->CtlID >= ID_CATEGORY_BASE && item->CtlID < ID_CATEGORY_BASE + 6) {
             const int category = static_cast<int>(item->CtlID - ID_CATEGORY_BASE);
             const bool selected = category == gSettingsCategory;
             fillRect(item->hDC, item->rcItem, selected ? RGB(34, 57, 79) : RGB(25, 32, 43));
@@ -4262,7 +4265,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         int id = LOWORD(wParam);
         if (lParam && (HIWORD(wParam) == BN_CLICKED || HIWORD(wParam) == CBN_SELCHANGE))
             gAudio.triggerEffect(L"click");
-        if (id >= ID_CATEGORY_BASE && id < ID_CATEGORY_BASE + 5) {
+        if (id >= ID_CATEGORY_BASE && id < ID_CATEGORY_BASE + 6) {
             gNativeSettingsFallback = false;
             selectSettingsCategory(id - ID_CATEGORY_BASE);
             return 0;
