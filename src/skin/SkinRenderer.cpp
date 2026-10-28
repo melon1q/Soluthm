@@ -1,5 +1,6 @@
 #include "SkinRenderer.h"
 #include "SkinInternal.h"
+#include "SkinAnimation.h"
 #include "TextRasterCache.h"
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -59,10 +60,11 @@ struct SkinRenderer::Impl {
     struct Layer {
         SkinElement element;ComPtr<ID2D1Bitmap> bitmap;D2D1_RECT_F source{};SkinRect destination;
         CompiledBinding binding;std::string display;std::wstring wide;std::shared_ptr<Font> font;
-        bool text{},initialized{};std::uint64_t bitmapBytes{};
+        std::vector<AnimationTrack> animations;bool text{},initialized{};std::uint64_t bitmapBytes{};
     };
     ComPtr<ID2D1RenderTarget> target;
     Resolution resolution;
+    std::chrono::steady_clock::time_point animationStart=std::chrono::steady_clock::now();
     std::vector<std::unique_ptr<MemoryFont>> memoryFonts;
     std::map<std::tuple<std::string,std::string,unsigned>,std::shared_ptr<Font>> fonts;
     std::vector<Layer> layers;
@@ -210,6 +212,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             Impl::Layer layer;layer.element=e;layer.bitmap=bitmaps.at(key);layer.source=rect(source);layer.destination={e.x,e.y,e.width,e.height};
             next->layers.push_back(std::move(layer));++next->stats.imageLayers;
         }
+        for(auto& layer:next->layers)layer.animations=parseAnimations(layer.element.extensions);
         next->update(nullptr,limits_);impl_=std::move(next);return {};
     } catch(const detail::Failure& e){return e.error;}
       catch(const std::bad_alloc&){return SkinError{ErrorCode::AllocationFailed,"renderer","Skin render allocation failed"};}
@@ -242,17 +245,22 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     t->PushAxisAlignedClip(D2D1::RectF(ox,oy,ox+vw*scale,oy+vh*scale),D2D1_ANTIALIAS_MODE_ALIASED);
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;if(!layer.bitmap)continue;t->SetTransform(base);
+        double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity;const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
+        for(const auto& track:layer.animations)if(track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
+
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
-        if(layer.text&&e.textStyle.clip)t->PushAxisAlignedClip(rect({e.x,e.y,e.width,e.height}),D2D1_ANTIALIAS_MODE_ALIASED);
-        t->SetTransform(D2D1::Matrix3x2F::Rotation(float(std::remainder(e.rotation,360.0)),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*base);
+        if(layer.text&&e.textStyle.clip)t->PushAxisAlignedClip(rect({e.x+ax+e.width*(1-as)/2,e.y+ay+e.height*(1-as)/2,e.width*as,e.height*as}),D2D1_ANTIALIAS_MODE_ALIASED);
+        t->SetTransform(D2D1::Matrix3x2F::Scale(float(as),float(as),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base);
         t->DrawBitmap(layer.bitmap.Get(),rect(layer.destination),
-            float(e.opacity*e.tint.a/255.0),
+            float(ao*e.tint.a/255.0),
             (e.source||e.kind==ElementKind::Sprite)?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,&layer.source);
         if(layer.text&&e.textStyle.clip)t->PopAxisAlignedClip();
         if(e.clip)t->PopAxisAlignedClip();
     }
     t->PopAxisAlignedClip();t->SetTransform(old);return true;
 }
+void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& layer:impl_->layers)for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
+bool SkinRenderer::animating() const noexcept {if(!impl_)return false;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& l:impl_->layers)for(auto& t:l.animations)if(t.active)return true;return false;}
 bool SkinRenderer::editGeometry(std::string_view id,double x,double y,double width,double height) noexcept {
     if(!impl_||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(width)||!std::isfinite(height)||std::abs(x)>1000000||std::abs(y)>1000000||width<=0||height<=0||width>1000000||height>1000000)return false;
     for(auto& layer:impl_->layers)if(layer.element.id==id){auto& e=layer.element;

@@ -52,7 +52,7 @@ struct SkinApplication::Impl {
     std::array<std::unique_ptr<SkinRenderer>,3> renderers;
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
-    bool gpuFailed{},cpuFailed{},cached{};
+    bool gpuFailed{},cpuFailed{},cached{},entered{};
     ScreenKind cachedScreen{};
     std::uint64_t readbacks{};
     int attemptedWidth{},attemptedHeight{};
@@ -70,6 +70,8 @@ struct SkinApplication::Impl {
 SkinApplication::SkinApplication()=default;
 SkinApplication::~SkinApplication()=default;
 void SkinApplication::clear() noexcept {impl_.reset();error_.reset();}
+void SkinApplication::emit(std::string_view event) noexcept {if(!impl_)return;for(auto& r:impl_->renderers)if(r)r->emit(event);impl_->gpu.emit(event);impl_->cached=false;}
+bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
 bool SkinApplication::active() const noexcept {return impl_!=nullptr;}
 const SkinManifest* SkinApplication::manifest() const noexcept {return impl_?&impl_->package->manifest:nullptr;}
 bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
@@ -94,10 +96,11 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
         if(impl_->surface->width!=width||impl_->surface->height!=height)impl_->resize(width,height);
         if(impl_->cpuFailed)return false;
         auto& renderer=*impl_->renderers[static_cast<std::size_t>(snapshot.screen())];
+        if(!impl_->entered||impl_->cachedScreen!=snapshot.screen()){renderer.emit("screen.enter");impl_->entered=true;}
         const auto before=renderer.stats().textChanges;
         if(auto error=renderer.update(&snapshot))throw detail::Failure{*error};
         // Includes transitions to empty text, independently of snapshot producer/revision.
-        const bool changed=!impl_->cached||impl_->cachedScreen!=snapshot.screen()||before!=renderer.stats().textChanges;
+        const bool changed=renderer.animating()||!impl_->cached||impl_->cachedScreen!=snapshot.screen()||before!=renderer.stats().textChanges;
         if(changed) {
             auto* target=impl_->surface->target.Get();target->BeginDraw();target->Clear(D2D1::ColorF(0,0,0,0));
             const bool drawn=renderer.draw(float(width),float(height));const auto result=target->EndDraw();

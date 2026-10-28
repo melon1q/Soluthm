@@ -300,3 +300,6 @@ target_link_libraries(SevenManiaSkinEditor PRIVATE sevenmania_skin_render comdlg
 target_link_libraries(SevenManiaSkinEditor PRIVATE shell32)
 add_test(NAME SevenManiaSkinEditorSmoke COMMAND SevenManiaSkinEditor --smoke)
 set_tests_properties(SevenManiaSkinEditorSmoke PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" TIMEOUT 30 RUN_SERIAL TRUE)
+add_executable(SevenManiaSkinAnimationTests tests/SkinAnimationTests.cpp)
+target_link_libraries(SevenManiaSkinAnimationTests PRIVATE sevenmania_skin)
+add_test(NAME SevenManiaSkinAnimationTests COMMAND SevenManiaSkinAnimationTests)

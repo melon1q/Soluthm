@@ -1,5 +1,5 @@
 // Included inside Main.cpp's UI owner namespace, with BMS_ENABLE_SKIN_BINDINGS.
-constexpr int ID_SKIN_LOAD=1290, ID_SKIN_CLEAR=1291;
+constexpr int ID_SKIN_LOAD=1290, ID_SKIN_CLEAR=1291, ID_SKIN_ANIMATION=1292;
 sevenmania::skin::SkinApplication gSkinApplication;
 sevenmania::skin::SkinDataProvider gSkinData;
 std::filesystem::path gSkinSource;
@@ -55,13 +55,13 @@ bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
         gSkinStatus=L"스킨을 적용하지 못했습니다. 기존 선택을 유지합니다.\n"+skinWide(error->path)+L": "+skinWide(error->message);
         return false;
     }
-    gSkinSource=absolute;gSkinData.clear();
+    gSkinSource=absolute;gSkinData.clear();KillTimer(gWindow,ID_SKIN_ANIMATION);if(gSkinApplication.animating())SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
     gSkinStatus=L"적용 중: "+skinWide(gSkinApplication.manifest()->name);
     if(persist&&!saveSkinSelection())gSkinStatus+=L" (설정을 저장하지 못했습니다.)";
     InvalidateRect(gWindow,nullptr,FALSE);return true;
 }
 void clearSkinSelection(bool persist=true) {
-    gCompositionPresenter.setFrameOverlay(nullptr);gSkinApplication.clear();gSkinData.clear();gSkinSource.clear();
+    if(IsWindow(gWindow))KillTimer(gWindow,ID_SKIN_ANIMATION);gCompositionPresenter.setFrameOverlay(nullptr);gSkinApplication.clear();gSkinData.clear();gSkinSource.clear();
     gSkinStatus=L"기본 화면 사용 중";
     if(persist&&!saveSkinSelection())gSkinStatus+=L" (설정을 저장하지 못했습니다.)";
     InvalidateRect(gWindow,nullptr,FALSE);

@@ -2,6 +2,7 @@
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/SevenManiaSkinData.h"
 #include "skin/SkinApplication.h"
+void emitSevenManiaSkinEvent(std::string_view event);
 #endif
 #include "BmsParser.h"
 #include "SongCatalog.h"
@@ -813,6 +814,9 @@ void setJudgement(const std::wstring& text, COLORREF color) {
     if (alreadyVisible) gJudgementPop.reset();
     else gJudgementPop.start(now);
     gJudgementUntil = now + std::chrono::milliseconds(850);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    emitSevenManiaSkinEvent("judgement");
+#endif
     const bool poor = text.find(L"POOR") != std::wstring::npos || text.find(L"MISS") != std::wstring::npos;
     const bool bad = text.find(L"BAD") != std::wstring::npos;
     if (poor || bad) gFeedback.miss();
@@ -4972,6 +4976,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_ERASEBKGND: return 1;
     case WM_TIMER:
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(wParam==ID_SKIN_ANIMATION){if(!gPlaying)InvalidateRect(window,nullptr,FALSE);return 0;}
+#endif
         if (wParam == ID_RESULT_FADE) {
             if (gResultFade.finished(ResultFade::Clock::now())) {
                 resetResultFade();
@@ -5216,6 +5223,7 @@ int runCatalogCommand(int argumentCount, wchar_t** arguments) {
 
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 namespace { const DWORD gSkinDataOwnerThread=GetCurrentThreadId(); }
+void emitSevenManiaSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
 bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
     if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;
     using namespace sevenmania::skin;

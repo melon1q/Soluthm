@@ -12,6 +12,8 @@ public:
     std::optional<SkinError> load(const std::filesystem::path& file,int width,int height) noexcept;
     void clear() noexcept;
     bool active() const noexcept;
+    bool animating() const noexcept;
+    void emit(std::string_view event) noexcept;
     const SkinManifest* manifest() const noexcept;
     bool supports(ScreenKind screen) const noexcept;
     // GDI paths: transparent cached overlay, readback only on changed content/size/screen.
