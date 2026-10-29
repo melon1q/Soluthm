@@ -253,7 +253,7 @@ std::string_view SkinRenderer::displayText(std::string_view id) const noexcept {
     if(impl_)for(const auto& layer:impl_->layers)if(layer.text&&layer.element.id==id)return layer.display;
     return {};
 }
-bool SkinRenderer::draw(float width,float height) const noexcept {
+bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipForeground) const noexcept {
     if(!impl_||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0)return false;
     const auto size=impl_->target->GetSize();
     if(width>size.width||height>size.height)return false;
@@ -264,7 +264,9 @@ bool SkinRenderer::draw(float width,float height) const noexcept {
     t->SetTransform(D2D1::Matrix3x2F::Identity());
     t->PushAxisAlignedClip(D2D1::RectF(ox,oy,ox+vw*scale,oy+vh*scale),D2D1_ANTIALIAS_MODE_ALIASED);
     for(const auto& layer:impl_->layers) {
-        const auto& e=layer.element;if(!layer.bitmap)continue;t->SetTransform(base);
+        const auto& e=layer.element;
+        const bool foreground=impl_->screen==ScreenKind::Play&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo");
+        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||!layer.bitmap)continue;t->SetTransform(base);
         if(e.extensions[L"nativeGearPart"].boolean&&impl_->gear.active){
             const auto& gear=impl_->gear;
             auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];

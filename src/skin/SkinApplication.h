@@ -29,6 +29,7 @@ public:
     // GPU gameplay path: update before BeginDraw; draw inside the presenter's draw transaction.
     bool prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept;
     bool drawGpu(float width,float height) const noexcept;
+    bool drawGpuForeground(float width,float height) const noexcept;
     void releaseGpu() noexcept;
     const std::optional<SkinError>& error() const noexcept {return error_;}
     std::uint64_t readbacks() const noexcept;

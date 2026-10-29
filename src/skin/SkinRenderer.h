@@ -25,7 +25,7 @@ public:
         ScreenKind screen, ID2D1RenderTarget* target) noexcept;
     // width/height are target DIPs (pixels at 96 DPI). Caller owns draw transaction.
     // Uses contain scaling, preserves target transform, performs no I/O/decoding/allocation.
-    bool draw(float width, float height) const noexcept;
+    bool draw(float width, float height, bool foregroundOnly=false, bool skipForeground=false) const noexcept;
     void emit(std::string_view event) noexcept;
     void setGearState(const SkinGearState& state) noexcept;
     bool animating() const noexcept;

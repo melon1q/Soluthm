@@ -13,7 +13,7 @@ bool gSkinRetryPending=false;
 bool gSkinMirrorUi=false;
 std::filesystem::path defaultSkinPath(){return executableFolder()/L"Assets/Skins/DefaultReference.semaskin";}
 void skinVisibility(bool ready){if(!ready){for(HWND button:gPauseButtons)if(IsWindow(button))ShowWindow(button,SW_HIDE);for(HWND child:{gList,gFolder,gInfo,gStatus,gHiddenSongs,gResultNext})if(IsWindow(child))ShowWindow(child,SW_HIDE);}else{if(IsWindow(gList))ShowWindow(gList,!gPlaying&&!gShowingResult&&!gStartupSplash?SW_SHOWNA:SW_HIDE);updateHiddenSongsVisibility();if(IsWindow(gResultNext))ShowWindow(gResultNext,gShowingResult?SW_SHOWNA:SW_HIDE);for(HWND button:gPauseButtons)if(IsWindow(button))ShowWindow(button,gPlaying&&gPaused?SW_SHOWNA:SW_HIDE);}}
-void unloadSkinSelection(){if(IsWindow(gWindow)){KillTimer(gWindow,ID_SKIN_RETRY);KillTimer(gWindow,ID_SKIN_ANIMATION);}gCompositionPresenter.setFrameOverlay(nullptr);gSkinApplication.clear();gSkinData.clear();gSkinRetryPending=false;gSkinWanted.clear();}
+void unloadSkinSelection(){if(IsWindow(gWindow)){KillTimer(gWindow,ID_SKIN_RETRY);KillTimer(gWindow,ID_SKIN_ANIMATION);}gCompositionPresenter.setFrameOverlay(nullptr);gCompositionPresenter.setFrameForeground(nullptr);gSkinApplication.clear();gSkinData.clear();gSkinRetryPending=false;gSkinWanted.clear();}
 
 
 std::wstring skinWide(const std::string& value) {
@@ -165,12 +165,13 @@ void drawAppliedSkinDc(HDC dc) {
     }
 }
 void drawAppliedSkinGpu(ID2D1RenderTarget*,int width,int height) {gSkinApplication.drawGpu(float(width),float(height));}
+void drawAppliedSkinForeground(ID2D1RenderTarget*,int width,int height) {gSkinApplication.drawGpuForeground(float(width),float(height));}
 void prepareAppliedSkinGpu() {
-    gCompositionPresenter.setFrameOverlay(nullptr);
+    gCompositionPresenter.setFrameOverlay(nullptr);gCompositionPresenter.setFrameForeground(nullptr);
     if(!gGpuFrame||!gSkinApplication.active())return;
     gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);
     updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
     if(captureSevenManiaSkinData(gSkinData)&&gSkinApplication.prepareGpu(gCompositionPresenter.renderTarget(),gSkinData.snapshot()))
-        gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);
+        {gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);gCompositionPresenter.setFrameForeground(drawAppliedSkinForeground);}
 }

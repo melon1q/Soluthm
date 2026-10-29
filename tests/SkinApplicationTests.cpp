@@ -63,6 +63,17 @@ void verifyGpu(const std::filesystem::path& output) {
     save(output/L"applied-gpu.png",pixels,gWindowWidth,gWindowHeight);
     for(int i=0;i<10;++i){gResultScore.apply(TimingJudgement::PGreat);prepareAppliedSkinGpu();require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Live GPU update failed");}
     require(gSkinApplication.readbacks()==readbacks,"Gameplay used CPU overlay readback");
+    showTimingJudgement(TimingJudgement::PGreat);prepareAppliedSkinGpu();
+    gCompositionPresenter.rectangle(0,0,float(gWindowWidth),float(gWindowHeight),RGB(0,0,0));
+    gCompositionPresenter.setFrameForeground(nullptr);
+    require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Occluded judgement reproduction failed");
+    require(gCompositionPresenter.captureLastFrame(captured,gWindowWidth,gWindowHeight),"Occluded capture failed");
+    require(std::all_of(captured.begin(),captured.end(),[](auto pixel){return (pixel&0xffffff)==0;}),"Occlusion test did not cover old overlay stage");
+    prepareAppliedSkinGpu();
+    require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Foreground judgement render failed");
+    require(gCompositionPresenter.captureLastFrame(captured,gWindowWidth,gWindowHeight),"Foreground capture failed");
+    require(std::any_of(captured.begin(),captured.end(),[](auto pixel){return (pixel&0xffffff)!=0;}),"Native draw commands covered skin judgement");
+    save(output/L"judgement-foreground.png",Bytes(reinterpret_cast<BYTE*>(captured.data()),reinterpret_cast<BYTE*>(captured.data())+captured.size()*4),gWindowWidth,gWindowHeight);
     gCompositionPresenter.reset();require(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight),"GPU recreation failed");
     prepareAppliedSkinGpu();require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Recreated GPU skin draw failed");
     gPaused=true;prepareAppliedSkinGpu();require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Paused skin draw failed");

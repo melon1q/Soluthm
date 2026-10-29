@@ -148,5 +148,6 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
     if(auto error=impl_->gpu.update(&snapshot)){error_=*error;impl_->gpuFailed=true;return false;}
     return true;
 }
-bool SkinApplication::drawGpu(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height);}
+bool SkinApplication::drawGpuForeground(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height,true,false);}
+bool SkinApplication::drawGpu(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height,false,true);}
 }
