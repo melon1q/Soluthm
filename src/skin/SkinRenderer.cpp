@@ -64,7 +64,7 @@ struct SkinRenderer::Impl {
         SkinElement element;ComPtr<ID2D1Bitmap> bitmap;D2D1_RECT_F source{};SkinRect destination;
         CompiledBinding binding;std::string display;std::wstring wide;std::shared_ptr<Font> font;
         std::vector<AnimationTrack> animations;bool text{},initialized{};
-        int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
+        COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
     };
     ComPtr<ID2D1RenderTarget> target;
     Resolution resolution;
@@ -91,7 +91,10 @@ struct SkinRenderer::Impl {
             if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
             const bool rainbow=e.binding=="play.judgementCombo"&&judgementRainbow&&!scratch.empty();
             const int phase=rainbow?hudRainbowPhase():-1;
-            if(layer.initialized&&layer.display==scratch&&layer.rainbowPhase==phase)continue;
+            COLORREF displayColor=RGB(e.tint.r,e.tint.g,e.tint.b);
+            if(screen==ScreenKind::Select&&e.binding=="chart.levelText"&&snapshot){if(const auto* color=std::get_if<std::int64_t>(&snapshot->value(BindingId::ChartDifficultyColor));color&&*color>=0&&*color<=0xffffff)displayColor=static_cast<COLORREF>(*color);}
+            if(layer.initialized&&layer.display==scratch&&layer.rainbowPhase==phase&&layer.displayColor==displayColor)continue;
+            layer.displayColor=displayColor;
             layer.rainbowPhase=phase;
             const int count=scratch.empty()?0:MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),nullptr,0);
             if(!scratch.empty()&&!count)detail::fail(ErrorCode::InvalidModel,e.id,"Invalid UTF-8 snapshot value");
@@ -136,7 +139,7 @@ struct SkinRenderer::Impl {
                     layer.destination={e.x+dx,e.y+dy,double(w),double(h)};
                     layer.source=D2D1::RectF(0,0,float(w),float(h));return true;
                 };
-                const auto color=e.binding=="play.judgementCombo"?(phase<0?gear.judgementColor:hudRainbowColor(phase)):RGB(e.tint.r,e.tint.g,e.tint.b);
+                const auto color=e.binding=="play.judgementCombo"?(phase<0?gear.judgementColor:hudRainbowColor(phase)):displayColor;
                 if(!textCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,color,1,raster,false,upload,true))
                     detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize bounded text");
                 ++stats.textLayouts;

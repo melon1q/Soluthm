@@ -60,6 +60,9 @@ function(bms_attach_song_list_ui target)
             "$<TARGET_FILE_DIR:${target}>/Assets/startup-splash.png")
     if(BMS_RMLUI_ACTIVE)
         add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/Assets/Fonts"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/Assets/Fonts/BankGothic-Bold.ttf" "$<TARGET_FILE_DIR:${target}>/Assets/Fonts/BankGothic-Bold.ttf")
+        add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/Assets/UI"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${PROJECT_SOURCE_DIR}/Assets/UI/song-list.rml"

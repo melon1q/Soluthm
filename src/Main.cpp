@@ -5269,6 +5269,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
         provider.setWide(BindingId::SongArtist,chart.artist);
         provider.setWide(BindingId::SongGenre,chart.genre.empty()?L"장르 미표기":chart.genre);
         provider.setWide(BindingId::ChartLevelText,chart.playLevel);
+        if(screen==ScreenKind::Select)provider.set(BindingId::ChartDifficultyColor,static_cast<std::int64_t>(songDifficultyColor(chart)));
         if(const auto level=bms::numericPlayLevel(chart))provider.set(BindingId::ChartLevel,*level);
         double bpm=chart.initialBpm;
         if(screen==ScreenKind::Play) {

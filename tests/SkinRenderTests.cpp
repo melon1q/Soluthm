@@ -84,6 +84,7 @@ int wmain(int argc,wchar_t** argv) {
             SkinScreen select;select.kind=ScreenKind::Select;select.resolution={320,180};
             SkinElement box;box.id="box";box.kind=ElementKind::Box;box.boxMode="title";box.width=100;box.height=100;box.tint={20,30,40,255};select.elements.push_back(box);
             SkinElement title;title.id="title";title.kind=ElementKind::Text;title.binding="song.title";title.width=40;title.height=40;title.textStyle.fontSize=24;select.elements.push_back(title);
+            SkinElement level=title;level.id="level-color";level.binding="chart.levelText";level.x=120;level.width=100;select.elements.push_back(level);
             model.screens[ScreenKind::Select]=select;model.manifest.supportedScreens.push_back(ScreenKind::Select);
             Surface testSurface(320,180,driver);SkinRenderer test;
             require(!test.prepare(std::make_shared<const SkinPackage>(model),ScreenKind::Select,testSurface.target.Get()),"box prepare failed");
@@ -94,6 +95,8 @@ int wmain(int argc,wchar_t** argv) {
             require(!test.update(&provider.snapshot())&&test.scrolling(),"overflowing title does not scroll");
             provider.beginFrame(ScreenKind::Select);provider.set(BindingId::SongTitle,std::string("A"));provider.endFrame();
             require(!test.update(&provider.snapshot())&&!test.scrolling(),"short title scrolls");
+            provider.beginFrame(ScreenKind::Select);provider.set(BindingId::ChartLevelText,std::string("12"));provider.set(BindingId::ChartDifficultyColor,std::int64_t(RGB(96,165,250)));provider.endFrame();require(!test.update(&provider.snapshot()),"Level blue update failed");const auto blue=testSurface.render(test);
+            provider.beginFrame(ScreenKind::Select);provider.set(BindingId::ChartLevelText,std::string("12"));provider.set(BindingId::ChartDifficultyColor,std::int64_t(RGB(251,146,60)));provider.endFrame();require(!test.update(&provider.snapshot()),"Level orange update failed");require(testSurface.render(test)!=blue,"Same level did not change difficulty color");
         }
         Surface surface(320,180,driver);SkinRenderer renderer;
         for(int i=0;i<100;++i) {

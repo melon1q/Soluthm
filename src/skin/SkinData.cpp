@@ -13,6 +13,7 @@ constexpr BindingDefinition definitions[]{
     {BindingId::SongBpm,"song.bpm",BindingType::Real,7},
     {BindingId::ChartLevel,"chart.level",BindingType::Real,7},
     {BindingId::ChartLevelText,"chart.levelText",BindingType::String,7},
+    {BindingId::ChartDifficultyColor,"chart.difficultyColor",BindingType::Integer,1},
     {BindingId::PlayCombo,"play.combo",BindingType::Integer,2},
     {BindingId::PlayScore,"play.score",BindingType::Integer,2},
     {BindingId::PlayGauge,"play.gauge",BindingType::Real,2},
