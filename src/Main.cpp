@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "ControllerDialog.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/SevenManiaSkinData.h"
 #include "skin/SkinApplication.h"
@@ -439,6 +440,12 @@ std::vector<unsigned char> gHit;
 std::array<std::vector<size_t>, 16> gLaneNoteIndices;
 std::vector<bool> gMineHit;
 std::array<bool, 16> gPressed{};
+std::array<bool,16> gKeyboardPressed{};
+std::array<bool,8> gControllerPressed{};
+bms::controller::Device gController;
+bool gControllerConfiguring=false;
+constexpr int ID_CONTROLLER_SETTINGS=1294;
+constexpr UINT_PTR ID_CONTROLLER_POLL=0xB510;
 std::array<LongNoteHold, 16> gHolds{};
 std::wstring gJudgementText;
 bool gJudgementRainbow = false;
@@ -1490,7 +1497,7 @@ void showBrowseView() {
     gTextRaster.clear(); gHudTextRaster.clear();
     releaseBgaBackplate();
     startUiEffects();
-    gPressed.fill(false);
+    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
     gHolds.fill(LongNoteHold{});
     resetMines();
     gBgaEventIndex = 0;
@@ -1614,7 +1621,7 @@ void finishSelectedChart() {
             gLaneNoteIndices[static_cast<size_t>(chartNotes[i].lane)].push_back(i);
     }
     gMissScanIndex = 0;
-    gPressed.fill(false);
+    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
     gHolds.fill(LongNoteHold{});
     resetMines();
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
@@ -1692,7 +1699,7 @@ void finishPlayback() {
     startUiEffects();
     gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
-    gPressed.fill(false);
+    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
     gHolds.fill(LongNoteHold{});
     resetMines();
     ShowWindow(gResultNext, SW_HIDE);
@@ -1751,7 +1758,7 @@ void restartPlayback() {
         gKeyBeams.configure(layout);gFeedback.configure(layout);
     }
     gScratchDisc.reset();
-    gPressed.fill(false);
+    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
     gHolds.fill(LongNoteHold{});
     resetMines();
     gMissScanIndex = 0;
@@ -1882,7 +1889,48 @@ void pressLane(int lane) {
     InvalidateRect(gWindow, nullptr, FALSE);
 }
 
+void releaseLaneInput(int lane) {
+    if(lane<0||lane>=16||!gPressed[lane])return;
+    if(gPlaying&&!gPaused&&gActiveChartIndex>=0){
+        BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyUp);
+        gPlayhead=gAudio.positionSeconds();BMS_PERF_EVENT(2,lane,gPlayhead);
+        showHoldCombo(gHolds[lane].takeComboTicks(gPlayhead));
+        resolveHold(lane,gHolds[lane].release(gPlayhead,currentJudgementWindows().goodMs/1000.0*playbackTimingScale()));
+    }
+    gPressed[lane]=false;
+    if(lane==0)gScratchDisc.update(gPlayhead,false);
+    gKeyBeams.setPressed(lane,false,gPlayhead);
+    InvalidateRect(gWindow,nullptr,FALSE);
+}
+void pollControllerInput() {
+    if(gControllerConfiguring)return;
+    const bool active=GetForegroundWindow()==gWindow&&!gSettingsWindow&&!gLoading&&!gCapturingBindings;
+    gController.poll(active,[&](const bms::controller::State& state){
+        const bool playing=active&&gPlaying&&!gPaused;
+        for(int lane=0;lane<8;++lane){
+            const bool previous=gControllerPressed[lane],next=playing&&state.lanes[lane];
+            gControllerPressed[lane]=next;
+            if(next&&!previous)pressLane(lane);
+            else if(previous&&!next&&!gKeyboardPressed[lane])releaseLaneInput(lane);
+            if(lane==0&&next&&previous&&state.scratchPulse&&!gKeyboardPressed[0]&&!gHolds[0].active()){
+                releaseLaneInput(0);pressLane(0);
+            }
+        }
+        if(state.menuPressed&&active&&gPlaying){if(gPaused)resumePlayback();else pausePlayback();}
+    });
+}
+void openControllerSettings() {
+    if(gCapturingBindings)cancelKeyBindingCapture();
+    gControllerConfiguring=true;
+    for(int lane=0;lane<8;++lane){gControllerPressed[lane]=false;if(!gKeyboardPressed[lane])releaseLaneInput(lane);}
+    bms::controller::SettingsDialog dialog(gController,gSettingsWindow?gSettingsWindow:gWindow,gSettingsFile.wstring());
+    dialog.show(gWindow);
+    SetTimer(gWindow,ID_CONTROLLER_POLL,gController.config.enabled?4:1000,nullptr);
+    gControllerConfiguring=false;
+}
+
 void updatePlaybackFrame() {
+    pollControllerInput();
     BMS_TRACE_ZONE("Playback update");
     BMS_TRACE_FRAME();
     if (!gPlaying) return;
@@ -3312,7 +3360,7 @@ void drawGameScreen(HDC dc) {
         !skinOwnsJudgement() &&
 #endif
         !gChartOptions.crazy.contains(L"hidjudge") && !gJudgementText.empty() && std::chrono::steady_clock::now() < gJudgementUntil) {
-        RECT judgement{fieldX, top + 170 + gJudgementTextYOffset, fieldX + layout.totalWidth() - 2, top + 270 + gJudgementTextYOffset};
+        RECT judgement{fieldX, top + 120 + gJudgementTextYOffset, fieldX + layout.totalWidth() - 2, top + 220 + gJudgementTextYOffset};
         drawAnimatedCenteredText(dc, combinedJudgementText(gJudgementText, gFeedback.combo()), judgement,
             gJudgementFont ? gJudgementFont : gFont, gJudgementColor, gJudgementPop.scale(), gJudgementRainbow);
     }
@@ -3429,8 +3477,8 @@ void drawSettingsGameplayPreview(HDC dc, uint32_t* pixels, int width, int height
         DeleteObject(rim); DeleteObject(disc);
     }
 
-    RECT judgement{fieldX, PLAYFIELD_TOP + 170 + gJudgementTextYOffset,
-        fieldX + gearWidth - 2, PLAYFIELD_TOP + 270 + gJudgementTextYOffset};
+    RECT judgement{fieldX, PLAYFIELD_TOP + 120 + gJudgementTextYOffset,
+        fieldX + gearWidth - 2, PLAYFIELD_TOP + 220 + gJudgementTextYOffset};
     drawAnimatedCenteredText(dc, L"GREAT 123", judgement, gJudgementFont ? gJudgementFont : gFont,
         RGB(255, 214, 20), 1.0, true);
 }
@@ -3855,6 +3903,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         runSettingsImagePicker([](HWND owner) { chooseCustomBackground(owner); });
         return 0;
     case WM_RML_SETTINGS_ACTION:
+        if(wParam==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();syncRmlSettingsState();return 0;}
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(wParam==ID_SKIN_LOAD||wParam==ID_SKIN_CLEAR) {
             if(gCapturingBindings)cancelKeyBindingCapture();
@@ -4094,6 +4143,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             gSeparatorButtons[i] = button;
             SendMessageW(button, BM_SETCHECK, gLaneSeparators[i] ? BST_CHECKED : BST_UNCHECKED, 0);
         }
+        gCreatingSettingsCategory=0;
+        settingsControl(window,L"BUTTON",L"컨트롤러 입력 설정...",WS_TABSTOP|BS_PUSHBUTTON,ID_CONTROLLER_SETTINGS,24,1490,320,36);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         gCreatingSettingsCategory = 5;
         heading(L"외부 스킨",24,96,700);
@@ -4274,6 +4325,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(id==ID_SKIN_LOAD||id==ID_SKIN_CLEAR){if(gCapturingBindings)cancelKeyBindingCapture();hideSettingsPreviewOverlay();runSkinSettingsAction(id);return 0;}
 #endif
+        if(id==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();return 0;}
         if (id == ID_CUSTOM_BACKGROUND) { chooseCustomBackground(window); return 0; }
         if (id == ID_LOW_LATENCY && HIWORD(wParam) == CBN_SELCHANGE) {
             applyNativeSetting(id, int(SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0))); return 0;
@@ -4667,6 +4719,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gDefaultThreadPriority = currentThreadPriority;
         loadKeyBindings();
         loadDisplaySettings();
+        gController.initialize(window);gController.load(gSettingsFile.wstring());
+        SetTimer(window,ID_CONTROLLER_POLL,gController.config.enabled?4:1000,nullptr);
         if (gCpuPerformanceMode && !applyCpuPerformanceMode()) gCpuPerformanceMode = false;
         gControlBrush = CreateSolidBrush(RGB(16, 20, 28));
         gFont = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -4942,7 +4996,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 return 0;
             }
             int lane = keyLane(wParam, lParam);
-            if (lane >= 0) { pressLane(lane); return 0; }
+            if (lane >= 0) { gKeyboardPressed[lane]=true;pressLane(lane); return 0; }
         } else if (gShowingResult) {
             if (gResultFade.active()) return 0;
             if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
@@ -4972,15 +5026,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gPlaying) {
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) {
-                BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyUp);
-                gPlayhead = gAudio.positionSeconds();BMS_PERF_EVENT(2,lane,gPlayhead);
-                showHoldCombo(gHolds[static_cast<size_t>(lane)].takeComboTicks(gPlayhead));
-                const HoldResult result = gHolds[static_cast<size_t>(lane)].release(gPlayhead, currentJudgementWindows().goodMs / 1000.0 * playbackTimingScale());
-                resolveHold(static_cast<size_t>(lane),result);
-                gPressed[static_cast<size_t>(lane)] = false;
-                if (lane == 0) gScratchDisc.update(gPlayhead, false);
-                gKeyBeams.setPressed(lane, false, gPlayhead);
-                InvalidateRect(window, nullptr, FALSE);
+                gKeyboardPressed[lane]=false;
+                if(lane>=8||!gControllerPressed[lane])releaseLaneInput(lane);
                 return 0;
             }
         }
@@ -4999,10 +5046,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_KILLFOCUS:
         if (gCapturingBindings && !gSettingsWindow) cancelKeyBindingCapture();
         if (gPlaying && !gPaused) pausePlayback(false);
-        else if (gShowingResult && GetFocus() != gResultNext) showBrowseView();
+        gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
+        for(int lane=0;lane<16;++lane)releaseLaneInput(lane);
+        if (gShowingResult && GetFocus() != gResultNext) showBrowseView();
         break;
     case WM_ERASEBKGND: return 1;
     case WM_TIMER:
+        if(wParam==ID_CONTROLLER_POLL){pollControllerInput();return 0;}
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(wParam==ID_SKIN_RETRY){retrySkinSelection();return 0;}
         if(wParam==ID_SKIN_ANIMATION){if(!gPlaying)InvalidateRect(window,nullptr,FALSE);return 0;}
@@ -5116,6 +5166,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        KillTimer(window,ID_CONTROLLER_POLL);gController.reconnect(nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         unloadSkinSelection();
 #endif

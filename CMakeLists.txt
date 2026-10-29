@@ -294,6 +294,11 @@ endif()
 
 bms_finalize_performance()
 
+add_executable(BmsControllerTests tests/ControllerTests.cpp)
+target_link_libraries(BmsControllerTests PRIVATE ole32 comctl32)
+add_test(NAME BmsControllerTests COMMAND BmsControllerTests "${CMAKE_BINARY_DIR}/Validation/Controller")
+set_tests_properties(BmsControllerTests PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+
 add_executable(SevenManiaSkinEditor WIN32 src/editor/SkinEditor.cpp)
 add_custom_command(TARGET SevenManiaSkinEditor POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Fonts"

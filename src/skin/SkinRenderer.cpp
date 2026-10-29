@@ -181,7 +181,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 const double x=center[L"x"].num(e.x)+e.width/2,y=center[L"y"].num(e.y);
                 if(x>=682&&x<=1238&&y>=0&&y<1080){e.extensions.type=bms::JsonValue::Type::Object;auto& follow=e.extensions.object[L"followGear"];follow.type=bms::JsonValue::Type::Boolean;follow.boolean=true;}
             }
-            if(e.binding=="play.judgementCombo"){e.width=600;e.height=100;e.x=660;e.y=570;e.rotation=0;e.opacity=1;e.tint={255,255,255,255};e.textStyle.fontSize=80;e.textStyle.align=TextAlign::Center;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.textStyle.clip=true;}
+            if(e.binding=="play.judgementCombo"){e.width=600;e.height=100;e.x=660;e.y=520;e.rotation=0;e.opacity=1;e.tint={255,255,255,255};e.textStyle.fontSize=80;e.textStyle.align=TextAlign::Center;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.textStyle.clip=true;}
             const bool isText=e.kind==ElementKind::Text||e.kind==ElementKind::Number;
             const auto binding=isText?SkinBindingResolver::compile(e,screen,next->diagnostics):CompiledBinding{};
             if(!e.visible||e.opacity==0||e.tint.a==0) {++next->stats.skippedLayers;continue;}

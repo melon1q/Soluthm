@@ -74,6 +74,17 @@ int wmain(int argc,wchar_t** argv) {
         bms::Chart chart;chart.path=L"synthetic.bms";chart.title=L"Phase5";chart.playable=true;chart.initialBpm=120;chart.playLevel=L"9";chart.difficulty=3;
         gCharts={chart};gActiveChartIndex=0;
         HWND settings=createSettings();selectSettingsCategory(0);paintPage();require(gRmlSettingsPageActive,"gameplay page failed");
+        bool controllerOpened=false;
+        const auto controllerTimer=SetTimer(nullptr,0,100,[](HWND,UINT,UINT_PTR,DWORD){
+            if(const auto dialog=FindWindowW(L"SevenManiaControllerSettings",nullptr))
+                PostMessageW(dialog,WM_COMMAND,IDCANCEL,0);
+        });
+        require(controllerTimer!=0,"controller dialog test timer failed");
+        const auto originalController=gController.config;
+        controllerOpened=gRmlSettingsPage.bounds("controller-settings").right>0;
+        click("controller-settings");KillTimer(nullptr,controllerTimer);
+        require(controllerOpened&&!FindWindowW(L"SevenManiaControllerSettings",nullptr)&&!gControllerConfiguring&&IsWindowEnabled(settings),"controller settings did not return to RML page");
+        require(gController.config.enabled==originalController.enabled&&gController.config.keys==originalController.keys,"controller cancel modified mappings");
         gSettingsPreviewOverlay=CreateWindowExW(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,
             L"BmsPlayerSettingsPreviewOverlay",L"",WS_POPUP,0,0,1,1,gWindow,nullptr,GetModuleHandleW(nullptr),nullptr);
         require(gSettingsPreviewOverlay,"preview window creation failed");SetLayeredWindowAttributes(gSettingsPreviewOverlay,0,255,LWA_ALPHA);

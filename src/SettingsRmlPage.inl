@@ -94,6 +94,7 @@ bool showRmlSettingsPage() {
                     return;
                 }
                 if (id == "settings-close") { PostMessageW(gSettingsWindow, WM_CLOSE, 0, 0); return; }
+                if (id == "controller-settings") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_ACTION, ID_CONTROLLER_SETTINGS, 0); return; }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
                 if(id=="skin-load"||id=="skin-clear") {
                     PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,id=="skin-load"?ID_SKIN_LOAD:ID_SKIN_CLEAR,0);return;
