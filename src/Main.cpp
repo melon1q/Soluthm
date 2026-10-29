@@ -291,7 +291,7 @@ TurntableImage gHudSlotImage;
 TurntableImage gHitSplashSheet;
 int gTargetFps = 240;
 int gJudgeLineOffset{};
-int gComboTextYOffset{}, gJudgementTextYOffset{};
+int gComboTextYOffset{}, gJudgementTextYOffset=-100;
 int gLaneTransparency = 34;
 int gBgaDarkness = 50;
 int gLaneCoverPercent{};
@@ -664,7 +664,7 @@ void loadDisplaySettings() {
     gJudgementProfile = static_cast<JudgementProfile>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementProfile", 2, gSettingsFile.c_str())), 0, 3));
     gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, 2));
     gComboTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"ComboTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
-    gJudgementTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
+    gJudgementTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementTextYOffset", -100, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     const int bufferFrames = static_cast<int>(GetPrivateProfileIntW(L"Sound", L"BufferFrames", 256, gSettingsFile.c_str()));
     gSoundBufferFrames = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), bufferFrames) != SOUND_BUFFER_OPTIONS.end() ? bufferFrames : 256;
     gAudio.setBufferFrames(static_cast<uint32_t>(gSoundBufferFrames));

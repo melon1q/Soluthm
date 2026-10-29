@@ -5,7 +5,7 @@
 #include <array>
 
 namespace sevenmania::skin {
-struct SkinGearState { bool active{}; int position=1; bool mirrorUi{}; double centerX{},lineY{},gauge=20,speed=1,rotation{}; std::array<bool,8> pressed{}; };
+struct SkinGearState { bool active{}; int position=1; bool mirrorUi{}; std::uint32_t judgementColor=RGB(74,222,128); double judgementScale=1; double centerX{},lineY{},gauge=20,speed=1,rotation{}; std::array<bool,8> pressed{}; };
 struct SkinRenderStats {
     std::size_t decodedImages{}, uploadedBitmaps{}, imageLayers{}, skippedLayers{};
     std::uint64_t bitmapBytes{};

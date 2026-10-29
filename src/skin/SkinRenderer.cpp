@@ -3,6 +3,7 @@
 #include "SkinAnimation.h"
 #include "TextRasterCache.h"
 #include "TextMarquee.h"
+#include "HudTextStyle.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -88,8 +89,8 @@ struct SkinRenderer::Impl {
             const auto& e=layer.element;
             SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
             if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
-            const bool rainbow=e.binding=="play.judgementCombo"&&judgementRainbow&&e.extensions[L"rainbowPGreat"].boolean&&!scratch.empty();
-            const int phase=rainbow?int(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()/80%6):-1;
+            const bool rainbow=e.binding=="play.judgementCombo"&&judgementRainbow&&!scratch.empty();
+            const int phase=rainbow?hudRainbowPhase():-1;
             if(layer.initialized&&layer.display==scratch&&layer.rainbowPhase==phase)continue;
             layer.rainbowPhase=phase;
             const int count=scratch.empty()?0:MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),nullptr,0);
@@ -106,7 +107,8 @@ struct SkinRenderer::Impl {
                 if(fit>0&&layer.wide[static_cast<std::size_t>(fit)-1]>=0xd800&&layer.wide[static_cast<std::size_t>(fit)-1]<=0xdbff)--fit;
                 layer.wide.resize(static_cast<std::size_t>(fit));
             }
-            const auto raster=[](HDC dc,const std::wstring& text,RECT bounds,HFONT font,COLORREF color) {
+            const auto raster=[&](HDC dc,const std::wstring& text,RECT bounds,HFONT font,COLORREF color) {
+                if(e.binding=="play.judgementCombo"){drawHudTextBody(dc,text,bounds,font,color,phase);return;}
                 const auto oldFont=SelectObject(dc,font);const int mode=SetBkMode(dc,TRANSPARENT);const auto oldColor=SetTextColor(dc,color);
                 DrawTextW(dc,text.c_str(),static_cast<int>(text.size()),&bounds,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_NOPREFIX);
                 SetTextColor(dc,oldColor);SetBkMode(dc,mode);if(oldFont)SelectObject(dc,oldFont);
@@ -134,8 +136,7 @@ struct SkinRenderer::Impl {
                     layer.destination={e.x+dx,e.y+dy,double(w),double(h)};
                     layer.source=D2D1::RectF(0,0,float(w),float(h));return true;
                 };
-                const COLORREF colors[]={RGB(255,80,80),RGB(255,210,30),RGB(100,240,100),RGB(60,210,255),RGB(130,120,255),RGB(255,100,220)};
-                const auto color=phase<0?RGB(e.tint.r,e.tint.g,e.tint.b):colors[phase];
+                const auto color=e.binding=="play.judgementCombo"?(phase<0?gear.judgementColor:hudRainbowColor(phase)):RGB(e.tint.r,e.tint.g,e.tint.b);
                 if(!textCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,color,1,raster,false,upload,true))
                     detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize bounded text");
                 ++stats.textLayouts;
@@ -168,7 +169,8 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         using Key=std::tuple<std::size_t,unsigned,unsigned,unsigned>;
         std::map<Key,ComPtr<ID2D1Bitmap>> bitmaps;
         std::uint64_t decodedBytes=0;
-        for(const auto& e:layout.elements) {
+        for(auto e:layout.elements) {
+            if(e.binding=="play.judgementCombo"){e.width=600;e.height=100;e.x=660;e.y=720;e.rotation=0;e.opacity=1;e.tint={255,255,255,255};e.textStyle.fontSize=80;e.textStyle.align=TextAlign::Center;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.textStyle.clip=true;}
             const bool isText=e.kind==ElementKind::Text||e.kind==ElementKind::Number;
             const auto binding=isText?SkinBindingResolver::compile(e,screen,next->diagnostics):CompiledBinding{};
             if(!e.visible||e.opacity==0||e.tint.a==0) {++next->stats.skippedLayers;continue;}
@@ -282,8 +284,9 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(impl_->screen==ScreenKind::Play&&impl_->gear.active){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
 
         if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const double scale=std::min(impl_->anchorWidth/impl_->resolution.width,impl_->anchorHeight/impl_->resolution.height);const double ox=(impl_->anchorWidth-impl_->resolution.width*scale)/2,oy=(impl_->anchorHeight-impl_->resolution.height*scale)/2;ax=(impl_->anchorX-ox)/scale-e.width/2-e.x;ay=(impl_->anchorY-oy)/scale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
-        for(const auto& track:layer.animations)if(track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
+        for(const auto& track:layer.animations)if(e.binding!="play.judgementCombo"&&track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
 
+        if(e.binding=="play.judgementCombo")as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
         if(layer.text&&e.textStyle.clip)t->PushAxisAlignedClip(rect({e.x+ax+e.width*(1-as)/2,e.y+ay+e.height*(1-as)/2,e.width*as,e.height*as}),D2D1_ANTIALIAS_MODE_ALIASED);
         t->SetTransform(D2D1::Matrix3x2F::Scale(float(as),float(as),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base);

@@ -34,7 +34,7 @@ for i in range(5):
  if i<3:
   select.append(text(f'slot-label-{i}',['SPEED','JUDGE','GAUGE'][i],24+i*112,950,100,30,15,(35,35,35)))
   select.append(text(f'slot-value-{i}',['1.00x','NORMAL','NORMAL'][i],24+i*112,980,100,44,16,(10,10,10)))
-play=[text('title','곡 제목',20,20,580,58,32,binding='song.title'),text('score-label','SCORE',1470,100,400,36,24),text('score','0',1470,140,400,80,48,binding='play.score',kind='number'),dict(id='judgement-combo',type='text',text='',binding='play.judgementCombo',x=660,y=620,width=600,height=100,font='BankGothic',resource='hud-font',fontSize=80,align='center',verticalAlign='center',tint=dict(r=255,g=255,b=255)),text('gauge-label','GAUGE %',1470,520,400,40,24),text('gauge','20',1470,560,400,70,44,binding='play.gauge',kind='number')]
+play=[text('title','곡 제목',20,20,580,58,32,binding='song.title'),text('score-label','SCORE',1470,100,400,36,24),text('score','0',1470,140,400,80,48,binding='play.score',kind='number'),dict(id='judgement-combo',type='text',text='',binding='play.judgementCombo',x=660,y=720,width=600,height=100,font='BankGothic',resource='hud-font',fontSize=80,align='center',verticalAlign='center',tint=dict(r=255,g=255,b=255)),text('gauge-label','GAUGE %',1470,520,400,40,24),text('gauge','20',1470,560,400,70,44,binding='play.gauge',kind='number')]
 # Native 7+1 layout at 1920x1080: 104px scratch, alternating 68/60px keys.
 gear=[]
 def part(element):
