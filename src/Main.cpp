@@ -4,6 +4,7 @@
 #include "skin/SkinApplication.h"
 void emitSevenManiaSkinEvent(std::string_view event);
 bool skinOwnsHud();
+bool skinOwnsJudgement();
 #endif
 #include "BmsParser.h"
 #include "SongCatalog.h"
@@ -2069,7 +2070,7 @@ void drawResourceUsageOverlay(HDC dc) {
 
 bool queueGpuText(const uint32_t* pixels, int width, int height, int left, int top, int drawWidth, int drawHeight, uint64_t id) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gPlaying&&!gPaused&&skinOwnsHud())return true;
+    if(gPlaying&&!gPaused&&skinOwnsHud()&&!(id&(uint64_t{1}<<60)))return true;
 #endif
     return gCompositionPresenter.sprite(pixels, width, height, left, top, drawWidth, drawHeight, id);
 }
@@ -2277,7 +2278,7 @@ void retryPendingGpuOutput() {
 
 void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale, bool rainbow = false) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gPlaying&&!gPaused&&skinOwnsHud())return ;
+    if(gPlaying&&skinOwnsJudgement())return ;
 #endif
     const int phase = rainbow ? hudRainbowPhase() : -1;
     const COLORREF cacheColor = rainbow ? RGB(phase, 1, 2) : color;
@@ -3308,7 +3309,7 @@ void drawGameScreen(HDC dc) {
     BMS_PERF_SCOPE(textMs);
     if (
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        !skinOwnsHud() &&
+        !skinOwnsJudgement() &&
 #endif
         !gChartOptions.crazy.contains(L"hidjudge") && !gJudgementText.empty() && std::chrono::steady_clock::now() < gJudgementUntil) {
         RECT judgement{fieldX, top + 320 + gJudgementTextYOffset, fieldX + layout.totalWidth() - 2, top + 420 + gJudgementTextYOffset};
@@ -5254,6 +5255,7 @@ int runCatalogCommand(int argumentCount, wchar_t** arguments) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 namespace { const DWORD gSkinDataOwnerThread=GetCurrentThreadId(); }
 bool skinOwnsHud(){return gSkinApplication.active()&&!gSkinRetryPending;}
+bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
 void emitSevenManiaSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
 bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
     if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;

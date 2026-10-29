@@ -108,6 +108,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto external=output/L"한글 & 외부 🎵 스킨.semaskin";std::filesystem::copy_file(fixtures/L"data-binding.semaskin",external,std::filesystem::copy_options::overwrite_existing);
         unsigned picks=0;gSkinPicker=[&](HWND owner)->std::optional<std::filesystem::path>{require(owner==settings,"Picker owner incorrect");++picks;return external;};
         activateSkinControl("skin-load");require(picks==1&&gSkinApplication.active()&&gSkinSource==external,"Load button did not apply skin");
+        require(skinOwnsJudgement(),"Skin judgement ownership missing");
         require(savedPath()==external.wstring(),"Skin path not saved");if(rml)require(gRmlSettingsPage.focused()=="skin-load","Picker did not restore focus");
         {std::ifstream file(config,std::ios::binary);const std::string ini{std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};require(ini.find("utf8:")!=std::string::npos,"Unicode path was not stored as ASCII-safe bytes");}
         if(rml)paintPage(output/L"settings-skin.png");verifyDcCache();verifyGpu(output);verifyTransitions();
@@ -118,6 +119,7 @@ int wmain(int argc,wchar_t** argv) {
         gSkinApplication.clear();restoreSkinSelection();require(gSkinApplication.active()&&gSkinSource==external,"Startup restoration failed");
         activateSkinControl("skin-clear");require(gSkinApplication.active()&&gSkinSource==defaultSkinPath()&&savedPath().empty(),"Reset did not load default package");
         const auto partial=fixtures/L"loader-result.semaskin";require(applySkinFile(partial),"Partial skin rejected");
+        require(!skinOwnsJudgement(),"Partial skin hid native judgement");
         require(!gSkinApplication.supports(ScreenKind::Select)&&!gSkinApplication.supports(ScreenKind::Play)&&gSkinApplication.supports(ScreenKind::Result),"Partial screens incorrect");
         const auto reads=gSkinApplication.readbacks();drawBrowseScreen(gBackBufferDc);require(gSkinApplication.readbacks()==reads,"Unsupported screen attempted rendering");
         WritePrivateProfileStringW(L"Skin",L"PackagePath",(output/(L"missing-"+std::to_wstring(GetCurrentProcessId())+L".semaskin")).c_str(),config.c_str());restoreSkinSelection();

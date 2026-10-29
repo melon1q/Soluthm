@@ -54,6 +54,7 @@ int wmain(int argc,wchar_t** argv) {
                     const auto idle=surface.render(renderer);save(output/L"gear-center.png",idle,1920,1080);
                     state.pressed[1]=true;state.gauge=80;state.rotation=90;renderer.setGearState(state);require(!renderer.update(nullptr),"Gear input update failed");
                     const auto changed=surface.render(renderer);require(changed!=idle,"Gear state did not change pixels");save(output/L"gear-active.png",changed,1920,1080);
+                    SkinDataProvider judgement;judgement.beginFrame(ScreenKind::Play);judgement.set(BindingId::PlayJudgementCombo,std::string("GREAT 123"));judgement.endFrame();renderer.setJudgementAnchor(960,720,1920,1080);require(!renderer.update(&judgement.snapshot()),"Judgement update failed");const auto judged=surface.render(renderer);save(output/L"judgement-visible.png",judged,1920,1080);require(judged!=changed,"Judgement text invisible");
                     state.centerX=342;renderer.setGearState(state);const auto moved=surface.render(renderer);require(moved!=changed,"Gear did not follow horizontal position");save(output/L"gear-left.png",moved,1920,1080);
                 }
                 const auto stats=renderer.stats();std::cout<<screenName(screen)<<": "<<stats.imageLayers<<" image layers, "<<stats.decodedImages<<" decodes, "<<stats.uploadedBitmaps<<" bitmaps\n";

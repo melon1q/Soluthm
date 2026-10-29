@@ -84,6 +84,11 @@ bool SkinApplication::hasBox(std::string_view mode) const noexcept {return impl_
 void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept {if(impl_&&impl_->renderers[0]&&impl_->renderers[0]->updateBox(mode,pixels,width,height))impl_->cached=false;}
 bool SkinApplication::active() const noexcept {return impl_!=nullptr;}
 const SkinManifest* SkinApplication::manifest() const noexcept {return impl_?&impl_->package->manifest:nullptr;}
+bool SkinApplication::ownsJudgement() const noexcept {
+    if(!impl_||impl_->gpuFailed||impl_->cpuFailed)return false;
+    const auto screen=impl_->package->screens.find(ScreenKind::Play);if(screen==impl_->package->screens.end())return false;
+    return std::any_of(screen->second.elements.begin(),screen->second.elements.end(),[](const SkinElement& e){return e.visible&&e.opacity>0&&e.tint.a>0&&e.kind==ElementKind::Text&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo");});
+}
 bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
 std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
 std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height) noexcept {
