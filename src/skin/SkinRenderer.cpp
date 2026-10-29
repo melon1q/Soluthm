@@ -170,6 +170,11 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         std::map<Key,ComPtr<ID2D1Bitmap>> bitmaps;
         std::uint64_t decodedBytes=0;
         for(auto e:layout.elements) {
+            if(e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
+                const auto& center=e.extensions[L"gearLayouts"][L"center"];
+                const double x=center[L"x"].num(e.x)+e.width/2,y=center[L"y"].num(e.y);
+                if(x>=682&&x<=1238&&y>=0&&y<1080){e.extensions.type=bms::JsonValue::Type::Object;auto& follow=e.extensions.object[L"followGear"];follow.type=bms::JsonValue::Type::Boolean;follow.boolean=true;}
+            }
             if(e.binding=="play.judgementCombo"){e.width=600;e.height=100;e.x=660;e.y=570;e.rotation=0;e.opacity=1;e.tint={255,255,255,255};e.textStyle.fontSize=80;e.textStyle.align=TextAlign::Center;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.textStyle.clip=true;}
             const bool isText=e.kind==ElementKind::Text||e.kind==ElementKind::Number;
             const auto binding=isText?SkinBindingResolver::compile(e,screen,next->diagnostics):CompiledBinding{};
@@ -269,10 +274,11 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const auto& e=layer.element;
         const bool foreground=impl_->screen==ScreenKind::Play&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo");
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||!layer.bitmap)continue;t->SetTransform(base);
-        if(e.extensions[L"nativeGearPart"].boolean&&impl_->gear.active){
+        if((e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
             const auto& gear=impl_->gear;
             auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];
             if(layout.type==bms::JsonValue::Type::Object){d.x+=layout[L"x"].num(e.x)-e.x;d.y+=layout[L"y"].num(e.y)-e.y;}
+            if(!e.extensions[L"nativeGearPart"].boolean&&e.extensions[L"followGear"].boolean){const auto& center=e.extensions[L"gearLayouts"][L"center"];d.x=layer.destination.x+center[L"x"].num(e.x)-e.x;d.y=layer.destination.y+center[L"y"].num(e.y)-e.y;d.x+=gear.centerX-960;d.y+=gear.lineY-720;t->SetTransform(D2D1::Matrix3x2F::Identity());t->DrawBitmap(layer.bitmap.Get(),rect(d),float(e.opacity*e.tint.a/255.0),D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,&layer.source);continue;}
             const double centers[]={342,960,1578};d.x+=gear.centerX-(layout.type==bms::JsonValue::Type::Object?centers[gear.position]:960);d.y+=gear.lineY-720;
             float opacity=float(e.opacity*e.tint.a/255.0);
             if(e.id=="gear-gauge-fill-reference")d.width=(556-8)*std::clamp(gear.gauge,0.0,100.0)/100;
