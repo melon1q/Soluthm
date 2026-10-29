@@ -2,7 +2,7 @@ include(FetchContent)
 option(BMS_USE_TRACY "Experimental Tracy instrumentation" OFF)
 option(BMS_USE_MIMALLOC "Experimental C++ new/delete allocator" OFF)
 option(BMS_USE_ONETBB "Experimental bounded song-scan scheduler" OFF)
-option(BMS_HYBRID_RENDERER "Experimental retained backdrop and bounded GPU composition" OFF)
+option(BMS_HYBRID_RENDERER "Retain the GPU backdrop and upload only CPU gameplay regions" ON)
 
 add_library(bms_performance INTERFACE)
 if(BMS_HYBRID_RENDERER)

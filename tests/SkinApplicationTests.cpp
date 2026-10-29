@@ -63,6 +63,13 @@ void verifyGpu(const std::filesystem::path& output) {
     save(output/L"applied-gpu.png",pixels,gWindowWidth,gWindowHeight);
     for(int i=0;i<10;++i){gResultScore.apply(TimingJudgement::PGreat);prepareAppliedSkinGpu();require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Live GPU update failed");}
     require(gSkinApplication.readbacks()==readbacks,"Gameplay used CPU overlay readback");
+    // Exercise the real gameplay backdrop together with the applied skin.
+    drawGameScreen(gBackBufferDc);GdiFlush();prepareAppliedSkinGpu();
+    require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Retained gameplay with skin failed");
+    require(gCompositionPresenter.captureLastFrame(captured,gWindowWidth,gWindowHeight),"Retained skin capture failed");
+    require(gSkinApplication.readbacks()==readbacks,"Retained gameplay introduced skin readback");
+    save(output/L"retained-gameplay.png",Bytes(reinterpret_cast<BYTE*>(captured.data()),reinterpret_cast<BYTE*>(captured.data())+captured.size()*4),gWindowWidth,gWindowHeight);
+    require(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight),"Reset gameplay draw commands failed");prepareAppliedSkinGpu();
     showTimingJudgement(TimingJudgement::PGreat);prepareAppliedSkinGpu();
     gCompositionPresenter.rectangle(0,0,float(gWindowWidth),float(gWindowHeight),RGB(0,0,0));
     gCompositionPresenter.setFrameForeground(nullptr);

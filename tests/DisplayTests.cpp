@@ -55,6 +55,24 @@ struct GpuTestAccess {
         renderer.hybridReadyPermit_ = renderer.presentationDeferred_ = renderer.pendingFrame_ = false;
         gPlaying = playing; gCompositionEnabled = composition; gGpuUnavailable = unavailable; gPaused = paused; gOutputWakeReady = false;
     }
+    static void verifyRetainedGameplay() {
+        if (!hybridRendererEnabled) return;
+        auto& renderer = gCompositionPresenter;
+        require(renderer.hybridFrame_, "gameplay did not enable retained backdrop");
+        require(renderer.drawFrame(gBackBufferPixels, gWindowWidth, nullptr, 0, 0, 0), "initial retained gameplay draw failed");
+        const auto before = renderer.uploadedBytes();
+        const auto generation = renderer.uploadedHybridGeneration_;
+        drawGameScreen(gBackBufferDc); GdiFlush();
+        require(renderer.drawFrame(gBackBufferPixels, gWindowWidth, nullptr, 0, 0, 0), "repeated retained gameplay draw failed");
+        uint64_t regionBytes = 0;
+        for (const auto& region : renderer.hybridRegions_)
+            regionBytes += uint64_t(region.rect.right-region.rect.left)*(region.rect.bottom-region.rect.top)*4;
+        const auto uploaded = renderer.uploadedBytes()-before;
+        const auto full = uint64_t(gWindowWidth)*gWindowHeight*4;
+        require(renderer.uploadedHybridGeneration_ == generation, "unchanged gameplay rebuilt the backdrop");
+        require(uploaded == regionBytes && uploaded < full, "unchanged gameplay uploaded a full screen");
+        std::cout << "Retained gameplay upload: " << uploaded << " / " << full << " bytes per unchanged frame\n";
+    }
     static size_t rectangleCount(const CompositionPresenter& renderer) { return renderer.rectangles_.size(); }
     static size_t spriteCount(const CompositionPresenter& renderer) {
         return std::count_if(renderer.rectangles_.begin(), renderer.rectangles_.end(), [](const auto& command) { return command.sprite != nullptr; });
@@ -287,6 +305,7 @@ int wmain(int argc, wchar_t** argv) {
         require(gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight), "gameplay GPU initialization failed");
         gGpuFrame = true;
         drawGameScreen(gBackBufferDc); GdiFlush();
+        GpuTestAccess::verifyRetainedGameplay();
         if (hybridRendererEnabled)
             require((static_cast<uint32_t*>(gBackBufferPixels)[2 * gWindowWidth + originX] & 0xffffffu) == (expectedColor & 0xffffffu),
                 "hybrid gameplay lost CPU-rendered notes");
