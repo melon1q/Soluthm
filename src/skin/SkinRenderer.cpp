@@ -170,7 +170,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         std::map<Key,ComPtr<ID2D1Bitmap>> bitmaps;
         std::uint64_t decodedBytes=0;
         for(auto e:layout.elements) {
-            if(e.binding=="play.judgementCombo"){e.width=600;e.height=100;e.x=660;e.y=720;e.rotation=0;e.opacity=1;e.tint={255,255,255,255};e.textStyle.fontSize=80;e.textStyle.align=TextAlign::Center;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.textStyle.clip=true;}
+            if(e.binding=="play.judgementCombo"){e.width=600;e.height=100;e.x=660;e.y=570;e.rotation=0;e.opacity=1;e.tint={255,255,255,255};e.textStyle.fontSize=80;e.textStyle.align=TextAlign::Center;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.textStyle.clip=true;}
             const bool isText=e.kind==ElementKind::Text||e.kind==ElementKind::Number;
             const auto binding=isText?SkinBindingResolver::compile(e,screen,next->diagnostics):CompiledBinding{};
             if(!e.visible||e.opacity==0||e.tint.a==0) {++next->stats.skippedLayers;continue;}

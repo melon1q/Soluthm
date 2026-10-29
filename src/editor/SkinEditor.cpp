@@ -36,7 +36,7 @@ void prepare(){
  BITMAPINFO b{};b.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);b.bmiHeader.biWidth=vw;b.bmiHeader.biHeight=-vh;b.bmiHeader.biPlanes=1;b.bmiHeader.biBitCount=32;bitmap=CreateDIBSection(memory,&b,DIB_RGB_COLORS,&pixels,nullptr,0);if(!bitmap)throw std::runtime_error("Preview allocation failed");original=SelectObject(memory,bitmap);
  auto props=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);if(FAILED(factory->CreateDCRenderTarget(&props,&target)))throw std::runtime_error("Preview target failed");RECT bounds{0,0,vw,vh};target->BindDC(memory,&bounds);}
  if(auto e=renderer.prepare(loaded.package,kind,target.Get()))throw std::runtime_error(e->message);
- if(kind==ScreenKind::Play){const double centers[]={342,960,1578};renderer.setJudgementAnchor(centers[editorGearPosition(doc)],720,vw,vh);renderer.setJudgementOffset(-100);}
+ if(kind==ScreenKind::Play){const double centers[]={342,960,1578};renderer.setJudgementAnchor(centers[editorGearPosition(doc)],720,vw,vh);renderer.setJudgementOffset(0);}
  SkinDataProvider provider;provider.beginFrame(kind);for(auto& d:SkinBindingRegistry::definitions())if(SkinBindingRegistry::allowed(d.id,kind)){
  if(d.type==BindingType::String)provider.set(d.id,std::string(d.id==BindingId::SongTitle?"Test Song":d.id==BindingId::SongArtist?"Test Artist":d.id==BindingId::ResultRank?"AA":"CLEAR"));
  else if(d.type==BindingType::Integer)provider.set(d.id,std::int64_t(d.id==BindingId::PlayCombo?256:882460));else if(d.type==BindingType::Real)provider.set(d.id,d.id==BindingId::ChartLevel?12.0:150.0);else provider.set(d.id,true);}
