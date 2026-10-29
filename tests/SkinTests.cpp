@@ -154,7 +154,12 @@ int wmain(int argc,wchar_t** argv) {
         entries=normal();entries[0].data=bytes(manifest(R"({"font":"assets/fonts/test.ttf"})"));entries.pop_back();entries.push_back({"assets/fonts/test.ttf",font});
         entries[1].data=bytes(layout(R"([{"id":"text","type":"text","resource":"font","text":"test","x":0,"y":0,"width":10,"height":10}])"));
         require(bool(load("font-metadata",zip(entries))),"font directory metadata rejected");++checks;
+        entries[1].data=bytes(layout(R"([{"id":"text","type":"text","resource":"font","font":"BankGothic-Bold","text":"test","x":0,"y":0,"width":10,"height":10}])"));
+        auto legacyFont=load("legacy-font-alias",zip(entries));require(bool(legacyFont),"Legacy font alias rejected");const auto& legacyElement=legacyFont.package->screens.at(ScreenKind::Result).elements.front();require(legacyElement.textStyle.font=="Michroma"&&legacyElement.resource.empty(),"Legacy font did not resolve to built-in Michroma");
         entries.back().data[23]=255;failure("font-out-of-range",zip(entries),ErrorCode::UnsupportedResource);
+        entries=normal();entries.push_back({"licenses/Michroma-OFL.txt",bytes("SIL OPEN FONT LICENSE Version 1.1")});require(bool(load("font-license",zip(entries))),"Font license text rejected");
+        entries.back().name="assets/images/license.txt";failure("license-outside-notices",zip(entries),ErrorCode::UnsupportedResource);
+
         entries=normal();entries[1].data=bytes(layout(R"([{"id":"bad","type":"script","x":0,"y":0,"width":1,"height":1}])"));failure("script-element",zip(entries),ErrorCode::InvalidScreen);
         entries=normal();entries[0].data=bytes(manifest(R"({"pixel":{"path":"assets/images/missing.png","required":false}})"));entries.pop_back();
         entries[1].data=bytes(layout("[]"));require(bool(load("optional-unused",zip(entries))),"optional unused resource rejected");++checks;

@@ -227,7 +227,7 @@ add_test(NAME BmsFrameStudyRasterTests COMMAND BmsFrameStudyRasterTests)
 foreach(hud_font_target BmsDisplayTests BmsGameplayProfile BmsPlayerProfile BmsRenderTests)
     target_sources(${hud_font_target} PRIVATE src/app.rc)
 endforeach()
-set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/BankGothic-Bold.ttf")
+set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/Michroma-Regular.ttf")
 
 # Rust parser helpers remain opt-in. The song-selection model defaults to Rust
 # outside Debug, and its C++ implementation remains available as a fallback.
@@ -297,7 +297,7 @@ bms_finalize_performance()
 add_executable(SevenManiaSkinEditor WIN32 src/editor/SkinEditor.cpp)
 add_custom_command(TARGET SevenManiaSkinEditor POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Fonts"
- COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/BankGothic-Bold.ttf" "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Fonts/BankGothic-Bold.ttf")
+ COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts" "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Fonts")
 set_target_properties(SevenManiaSkinEditor PROPERTIES OUTPUT_NAME "SevenMania Skin Editor")
 target_link_libraries(SevenManiaSkinEditor PRIVATE sevenmania_skin_render comdlg32 comctl32 d2d1 ole32)
 target_link_libraries(SevenManiaSkinEditor PRIVATE shell32)
@@ -314,3 +314,9 @@ foreach(default_skin_target BmsPlayer SevenManiaSkinApplicationTests)
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins"
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins/DefaultReference.semaskin")
 endforeach()
+
+# Every standalone skin renderer uses the same built-in font faces as the game.
+foreach(font_target SevenManiaSkinRenderTests SevenManiaSkinBindingTests SevenManiaSkinApplicationTests SevenManiaSkinEditor)
+ target_sources(${font_target} PRIVATE src/app.rc)
+endforeach()
+set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/Oxanium-Regular.ttf" "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/Oxanium-Bold.ttf")

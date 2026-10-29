@@ -170,11 +170,13 @@ int wmain(int argc, wchar_t** argv) {
             gBrowseMetadataFont=oldMetadata; gBrowseRankFont=oldRank;
         }
         {
-            EmbeddedHudFont embedded; require(embedded.load(), "embedded BankGothic resource did not load");
+            EmbeddedHudFont embedded; require(embedded.load(), "embedded Michroma resource did not load");
             HFONT bank = CreateFontW(-64,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"BankGothic");
+                OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Michroma");
             const auto old = SelectObject(dc,bank); wchar_t face[LF_FACESIZE]{}; GetTextFaceW(dc,LF_FACESIZE,face); SelectObject(dc,old);
-            require(std::wstring(face)==L"BankGothic", "HUD font silently fell back to a system font");
+            require(std::wstring(face)==L"Michroma", "HUD font silently fell back to a system font");
+            for(int weight:{FW_NORMAL,FW_BOLD}){const auto ox=CreateFontW(-48,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Oxanium");const auto before=SelectObject(dc,ox);wchar_t actual[LF_FACESIZE]{};GetTextFaceW(dc,LF_FACESIZE,actual);TEXTMETRICW metrics{};GetTextMetricsW(dc,&metrics);SelectObject(dc,before);DeleteObject(ox);require(std::wstring(actual).starts_with(L"Oxanium"),"Bundled Oxanium fell back");require(weight!=FW_BOLD||metrics.tmWeight>=FW_BOLD,"Oxanium Bold weight missing");}
+
             constexpr int w=440,h=150; const RECT bounds{0,0,w,h};
             std::vector<uint32_t> background(w*h,0xff404040u), rainbow=background;
             TextRasterCache cache;
@@ -221,7 +223,7 @@ int wmain(int argc, wchar_t** argv) {
             gCompositionPresenter.reset();
             BITMAPFILEHEADER header{}; header.bfType=0x4d42; header.bfOffBits=sizeof(header)+sizeof(BITMAPINFOHEADER); header.bfSize=header.bfOffBits+w*h*4;
             BITMAPINFOHEADER bitmap{}; bitmap.biSize=sizeof(bitmap); bitmap.biWidth=w; bitmap.biHeight=-h; bitmap.biPlanes=1; bitmap.biBitCount=32;
-            std::ofstream preview(std::filesystem::path(argv[1])/L"bankgothic-hud-preview.bmp",std::ios::binary);
+            std::ofstream preview(std::filesystem::path(argv[1])/L"michroma-hud-preview.bmp",std::ios::binary);
             preview.write(reinterpret_cast<const char*>(&header),sizeof(header)); preview.write(reinterpret_cast<const char*>(&bitmap),sizeof(bitmap));
             preview.write(reinterpret_cast<const char*>(rainbow.data()),rainbow.size()*sizeof(uint32_t));
             const auto savedGauge=gGrooveGauge; const auto savedScore=gResultScore;

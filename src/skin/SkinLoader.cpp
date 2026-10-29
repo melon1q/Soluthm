@@ -1,4 +1,5 @@
 #include "SkinInternal.h"
+#include "FontPolicy.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -189,6 +190,11 @@ SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std
     return out;
 }
 void validate(SkinPackage& p,const Limits& l) {
+    for(auto& [kind,screen]:p.screens){(void)kind;for(auto& e:screen.elements){
+        const bool legacy=sevenmania::isLegacyHudFont(e.textStyle.font);
+        if(legacy){e.textStyle.font="Michroma";e.resource.clear();}
+        else if(!e.resource.empty()&&p.resources.contains(e.resource)&&sevenmania::isLegacyHudFont(p.resources.at(e.resource).path)){e.textStyle.font="Michroma";e.resource.clear();}
+    }}
     auto& m=p.manifest;
     if(m.format!="SevenMania.Skin"||m.formatVersion!=1)fail(ErrorCode::UnsupportedVersion,"manifest.json","Unsupported format version");
     identifier(m.id,"manifest.id");
@@ -319,6 +325,7 @@ LoadResult SkinLoader::load(const std::filesystem::path& file) const noexcept {
         // Validate even unused entries; malformed or disguised payloads cannot hide there.
         for(const auto& [path,data]:archive) {
             if(path=="manifest.json")continue;
+            if(path.starts_with("licenses/")&&path.ends_with(".txt")){if(data->size()>65536)fail(ErrorCode::LimitExceeded,path,"License text too long");const std::string notice(data->begin(),data->end());if(notice.find('\0')!=std::string::npos)fail(ErrorCode::UnsupportedResource,path,"License must be UTF-8 text");(void)wide(notice,path);continue;}
             if(path.starts_with("screens/")) {
                 const bool listed=std::any_of(p.manifest.supportedScreens.begin(),p.manifest.supportedScreens.end(),[&](auto kind){return path==std::string("screens/")+screenName(kind)+".json";});
                 if(!listed)fail(ErrorCode::InvalidScreen,path,"Screen file is not declared");

@@ -9,7 +9,7 @@ int main() {
     EmbeddedHudFont embedded;
     if (!embedded.load()) { std::cerr << "Embedded gameplay font unavailable\n"; return 1; }
     HFONT font=CreateFontW(-80,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"BankGothic");
+        OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Michroma");
     TextRasterCache candidate; ReferenceTextRasterCache reference;
     constexpr int width=1100,height=180;
     std::vector<uint32_t> a(width*height),b(width*height);

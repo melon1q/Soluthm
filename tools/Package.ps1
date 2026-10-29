@@ -10,6 +10,9 @@ $destination = [IO.Path]::GetFullPath((Join-Path $projectRoot $DestinationFolder
 # Explicit runtime list: no personal songs, settings, tests or old builds.
 $runtimeFiles = @(
     'BmsPlayer.exe',
+    'Assets/Skins/DefaultReference.semaskin',
+    'Assets/Fonts/Michroma-Regular.ttf', 'Assets/Fonts/Oxanium-Regular.ttf', 'Assets/Fonts/Oxanium-Bold.ttf',
+    'Assets/Fonts/Licenses/Michroma-OFL.txt', 'Assets/Fonts/Licenses/Oxanium-OFL.txt',
     'Assets/turntable.png', 'Assets/blackbutton.png', 'Assets/whitebutton.png',
     'Assets/hud-icon-slot.png', 'Assets/hit-splash.png', 'Assets/startup-splash.png',
     'Assets/levelchange.mp3', 'Assets/click.mp3',

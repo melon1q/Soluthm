@@ -4,6 +4,7 @@
 #include "TextRasterCache.h"
 #include "TextMarquee.h"
 #include "HudTextStyle.h"
+#include "FontPolicy.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -58,6 +59,7 @@ Bytes decode(IWICImagingFactory* factory,const SkinResource& r) {
 }
 }
 struct SkinRenderer::Impl {
+    EmbeddedHudFont bundledFonts;
     struct Font {HFONT handle{};~Font(){if(handle)DeleteObject(handle);}};
     struct MemoryFont {HANDLE handle{};std::shared_ptr<const Bytes> bytes;~MemoryFont(){if(handle)RemoveFontMemResourceEx(handle);}};
     struct Layer {
@@ -161,6 +163,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         package=std::move(valid.package);
         if(!package->screens.contains(screen))detail::fail(ErrorCode::NotFound,"renderer","Skin does not support this screen");
         auto next=std::make_unique<Impl>();next->target=target;
+        if(!next->bundledFonts.load())detail::fail(ErrorCode::UnsupportedResource,"fonts","Cannot register bundled fonts");
         const auto& layout=package->screens.at(screen);next->resolution=layout.resolution;next->screen=screen;next->scratch.reserve(16384);
         const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         check(initialized==RPC_E_CHANGED_MODE?S_OK:initialized,"renderer","Cannot initialize image apartment");
@@ -196,8 +199,9 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 const auto key=std::tuple{e.textStyle.font,e.resource,e.textStyle.fontSize};
                 if(!next->fonts.contains(key)) {
                     auto font=std::make_shared<Impl::Font>();
-                    const auto family=detail::wide(e.textStyle.font,e.id);
-                    font->handle=CreateFontW(-static_cast<int>(e.textStyle.fontSize),0,0,0,e.binding=="play.judgementCombo"?FW_BOLD:FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+                    const bool oxaniumBold=e.textStyle.font=="Oxanium Bold";
+                    const auto family=detail::wide(oxaniumBold?"Oxanium":e.textStyle.font,e.id);
+                    font->handle=CreateFontW(-static_cast<int>(e.textStyle.fontSize),0,0,0,oxaniumBold?FW_BOLD:FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
                         OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH|FF_DONTCARE,family.c_str());
                     if(!font->handle)detail::fail(ErrorCode::AllocationFailed,e.id,"Cannot create GDI font");
                     next->fonts.emplace(key,std::move(font));
@@ -297,7 +301,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
 
         if(e.binding=="play.judgementCombo")as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
-        if(layer.text&&e.textStyle.clip)t->PushAxisAlignedClip(rect({e.x+ax+e.width*(1-as)/2,e.y+ay+e.height*(1-as)/2,e.width*as,e.height*as}),D2D1_ANTIALIAS_MODE_ALIASED);
+        if(layer.text&&e.textStyle.clip){const double clipScale=e.binding=="play.judgementCombo"?1:as;t->PushAxisAlignedClip(rect({e.x+ax+e.width*(1-clipScale)/2,e.y+ay+e.height*(1-clipScale)/2,e.width*clipScale,e.height*clipScale}),D2D1_ANTIALIAS_MODE_ALIASED);}
         t->SetTransform(D2D1::Matrix3x2F::Scale(float(as),float(as),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base);
         auto destination=layer.destination;
         if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count());

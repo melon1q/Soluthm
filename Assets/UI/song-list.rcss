@@ -31,7 +31,7 @@ body {
 .lamp { width: 3px; height: 70%; margin-right: 8px; background-color: #35404e; flex-shrink: 0; }
 .lamp.clear { background-color: #4ade80; }
 .lamp.played { background-color: #f87171; }
-.level { font-family: BankGothic; font-weight: bold; width: 55px; text-align: center; font-size: 24px; flex-shrink: 0; }
+.level { font-family: Michroma; font-weight: normal; width: 55px; text-align: center; font-size: 24px; flex-shrink: 0; }
 .labels { flex-grow: 1; flex-shrink: 1; min-width: 0; margin-left: 10px; }
 .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 20px; }
 .title-text { display: inline-block; white-space: nowrap; position: relative; }

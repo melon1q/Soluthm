@@ -123,6 +123,10 @@ int wmain(int argc,wchar_t** argv) {
             require(!renderer.prepare(std::make_shared<const SkinPackage>(jpeg),ScreenKind::Result,surface.target.Get()),"JPEG render prepare failed");
             surface.render(renderer);renderer.unload();
         }
+        {
+            auto model=*loaded.package;SkinElement text;text.id="bundled-font";text.kind=ElementKind::Text;text.text="HUD 123";text.x=10;text.y=10;text.width=200;text.height=60;
+            for(const char* family:{"Michroma","Oxanium","Oxanium Bold","BankGothic-Bold"}){text.textStyle.font=family;model.screens.at(ScreenKind::Result).elements={text};require(!renderer.prepare(std::make_shared<const SkinPackage>(model),ScreenKind::Result,surface.target.Get()),"Bundled/legacy font renderer failed");surface.render(renderer);renderer.unload();}
+        }
         auto invalid=*loaded.package;
         invalid.screens.at(ScreenKind::Result).elements.front().rotation=std::numeric_limits<double>::infinity();
         require(!SkinLoader{}.prepare(invalid),"nonfinite rotation accepted");

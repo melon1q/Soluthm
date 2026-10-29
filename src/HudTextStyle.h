@@ -5,23 +5,22 @@
 #include <string>
 
 class EmbeddedHudFont {
-    HANDLE handle_{};
+    HANDLE handles_[3]{};
 public:
     EmbeddedHudFont() = default;
     EmbeddedHudFont(const EmbeddedHudFont&) = delete;
     EmbeddedHudFont& operator=(const EmbeddedHudFont&) = delete;
     ~EmbeddedHudFont() { reset(); }
     bool load(HMODULE module = GetModuleHandleW(nullptr)) {
-        if (handle_) return true;
-        const auto resource = FindResourceW(module, MAKEINTRESOURCEW(2001), RT_RCDATA);
-        if (!resource) return false;
-        const auto loaded = LoadResource(module, resource);
-        auto* bytes = loaded ? LockResource(loaded) : nullptr;
-        DWORD fonts{};
-        if (bytes) handle_ = AddFontMemResourceEx(bytes, SizeofResource(module, resource), nullptr, &fonts);
-        return handle_ && fonts;
+        if(handles_[0])return true;
+        for(int i=0;i<3;++i){const auto resource=FindResourceW(module,MAKEINTRESOURCEW(2001+i),RT_RCDATA);
+            const auto loaded=resource?LoadResource(module,resource):nullptr;auto* bytes=loaded?LockResource(loaded):nullptr;DWORD count{};
+            if(bytes)handles_[i]=AddFontMemResourceEx(bytes,SizeofResource(module,resource),nullptr,&count);
+            if(!handles_[i]||!count){reset();return false;}}
+        return true;
     }
-    void reset() { if (handle_) RemoveFontMemResourceEx(handle_); handle_ = nullptr; }
+    void reset() {for(auto& handle:handles_)if(handle){RemoveFontMemResourceEx(handle);handle=nullptr;}}
+
 };
 
 inline int hudRainbowPhase(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {

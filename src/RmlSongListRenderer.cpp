@@ -92,8 +92,10 @@ struct RmlSongListRenderer::Impl {
         const DWORD length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
         if (length == 0 || length >= executable.size()) throw std::runtime_error("Unable to locate song-list assets");
         executable.resize(length);
-        const auto fontPath=std::filesystem::path(executable).parent_path()/L"Assets/Fonts/BankGothic-Bold.ttf";
-        if(!Rml::LoadFontFace(utf8(fontPath.generic_wstring()),"BankGothic",Rml::Style::FontStyle::Normal,Rml::Style::FontWeight::Bold))throw std::runtime_error("Unable to load BankGothic song difficulty font");
+        const auto fontPath=std::filesystem::path(executable).parent_path()/L"Assets/Fonts/Michroma-Regular.ttf";
+        if(!Rml::LoadFontFace(utf8(fontPath.generic_wstring()),"Michroma",Rml::Style::FontStyle::Normal,Rml::Style::FontWeight::Normal))throw std::runtime_error("Unable to load Michroma song difficulty font");
+        for(const auto bold:{false,true}){const auto path=std::filesystem::path(executable).parent_path()/(bold?L"Assets/Fonts/Oxanium-Bold.ttf":L"Assets/Fonts/Oxanium-Regular.ttf");
+            if(!Rml::LoadFontFace(utf8(path.generic_wstring()),"Oxanium",Rml::Style::FontStyle::Normal,bold?Rml::Style::FontWeight::Bold:Rml::Style::FontWeight::Normal))throw std::runtime_error("Unable to load Oxanium font");}
         const auto documentPath = std::filesystem::path(executable).parent_path() / L"Assets/UI/song-list.rml";
         auto* document = context->LoadDocument(utf8(documentPath.generic_wstring()));
         if (!document) throw std::runtime_error("Unable to load Assets/UI/song-list.rml");

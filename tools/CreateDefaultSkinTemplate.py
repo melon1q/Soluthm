@@ -5,7 +5,8 @@ root=Path(__file__).resolve().parents[1]
 def png():
  def c(k,d):return struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d))
  return b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',1,1,8,6,0,0,0))+c(b'IDAT',zlib.compress(b'\0\xff\xff\xff\xff'))+c(b'IEND',b'')
-files={'assets/images/pixel.png':png(),'assets/fonts/BankGothic-Bold.ttf':(root/'Assets/Fonts/BankGothic-Bold.ttf').read_bytes()}
+files={'assets/images/pixel.png':png(),'assets/fonts/Michroma-Regular.ttf':(root/'Assets/Fonts/Michroma-Regular.ttf').read_bytes()}
+files['licenses/Michroma-OFL.txt']=(root/'Assets/Fonts/Licenses/Michroma-OFL.txt').read_bytes()
 for name in ['hud-icon-slot.png','turntable.png','whitebutton.png','blackbutton.png']:
  files['assets/images/'+name]=(root/'Assets'/name).read_bytes()
 # Match KeyDeck's four concentric scratch rims, with transparent centre.
@@ -21,7 +22,7 @@ def scratch_rim():
  def chunk(k,d):return struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d))
  return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,w,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows)))+chunk(b'IEND',b'')
 files['assets/images/scratch-rim.png']=scratch_rim()
-resources={'scratch-rim':'assets/images/scratch-rim.png','hud-font':'assets/fonts/BankGothic-Bold.ttf','pixel':'assets/images/pixel.png','slot':'assets/images/hud-icon-slot.png','disc':'assets/images/turntable.png','white-key':'assets/images/whitebutton.png','black-key':'assets/images/blackbutton.png'}
+resources={'scratch-rim':'assets/images/scratch-rim.png','hud-font':'assets/fonts/Michroma-Regular.ttf','pixel':'assets/images/pixel.png','slot':'assets/images/hud-icon-slot.png','disc':'assets/images/turntable.png','white-key':'assets/images/whitebutton.png','black-key':'assets/images/blackbutton.png'}
 def image(id,x,y,w,h,res='pixel',rgb=(64,64,64),**kw):
  return dict(id=id,type='image',resource=res,x=x,y=y,width=w,height=h,tint=dict(zip(['r','g','b'],rgb)),**kw)
 def text(id,text,x,y,w,h,size=32,rgb=(245,248,252),binding='',kind='text'):
@@ -34,7 +35,7 @@ for i in range(5):
  if i<3:
   select.append(text(f'slot-label-{i}',['SPEED','JUDGE','GAUGE'][i],24+i*112,950,100,30,15,(35,35,35)))
   select.append(text(f'slot-value-{i}',['1.00x','NORMAL','NORMAL'][i],24+i*112,980,100,44,16,(10,10,10)))
-play=[text('title','곡 제목',20,20,580,58,32,binding='song.title'),text('score-label','SCORE',1470,100,400,36,24),text('score','0',1470,140,400,80,48,binding='play.score',kind='number'),dict(id='judgement-combo',type='text',text='',binding='play.judgementCombo',x=660,y=570,width=600,height=100,font='BankGothic',resource='hud-font',fontSize=80,align='center',verticalAlign='center',tint=dict(r=255,g=255,b=255)),text('gauge-label','GAUGE %',1470,520,400,40,24),text('gauge','20',1470,560,400,70,44,binding='play.gauge',kind='number')]
+play=[text('title','곡 제목',20,20,580,58,32,binding='song.title'),text('score-label','SCORE',1470,100,400,36,24),text('score','0',1470,140,400,80,48,binding='play.score',kind='number'),dict(id='judgement-combo',type='text',text='',binding='play.judgementCombo',x=660,y=570,width=600,height=100,font='Michroma',resource='hud-font',fontSize=80,align='center',verticalAlign='center',tint=dict(r=255,g=255,b=255)),text('gauge-label','GAUGE %',1470,520,400,40,24),text('gauge','20',1470,560,400,70,44,binding='play.gauge',kind='number')]
 # Native 7+1 layout at 1920x1080: 104px scratch, alternating 68/60px keys.
 gear=[]
 def part(element):
