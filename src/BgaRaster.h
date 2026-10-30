@@ -1,5 +1,6 @@
 #pragma once
 #include "BmsParser.h"
+#include "VideoFrameScaler.h"
 #include "ChartRules.h"
 #include "ChartOptions.h"
 #include "PerformanceTrace.h"
@@ -212,16 +213,8 @@ public:
         } catch (...) { return false; }
     }
     static bool scaleVideoFrame(int sourceWidth, int sourceHeight, const std::vector<uint32_t>& pixels, int targetWidth, int targetHeight, std::vector<uint32_t>& output) {
-        if (sourceWidth <= 0 || sourceHeight <= 0 || pixels.size() < static_cast<size_t>(sourceWidth) * sourceHeight) return false;
-        if (targetWidth <= 0 || targetHeight <= 0 || static_cast<uint64_t>(targetWidth) * targetHeight * 4 > scaledLimit) return false;
-        try {
-            Image image; image.width = sourceWidth; image.height = sourceHeight; image.opaque = true;
-            image.pixels.assign(pixels.begin(), pixels.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(sourceWidth) * sourceHeight));
-            Scaled scaledFrame; scaledFrame.width = targetWidth; scaledFrame.height = targetHeight; scaledFrame.opaque = true;
-            resize(image, 0, 0, sourceWidth, sourceHeight, scaledFrame);
-            output = std::move(scaledFrame.pixels);
-            return true;
-        } catch (...) { return false; }
+        VideoFrameScaler scaler;
+        return scaler.scale(sourceWidth, sourceHeight, pixels, targetWidth, targetHeight, output);
     }
     bool drawVideoFrame(int sourceWidth, int sourceHeight, const std::vector<uint32_t>& pixels, uint32_t* target) {
         std::vector<uint32_t> scaledFrame;

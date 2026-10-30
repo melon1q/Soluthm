@@ -176,6 +176,10 @@ add_executable(BmsBgaTests tests/BgaTests.cpp)
 target_link_libraries(BmsBgaTests PRIVATE bms_core gdiplus ole32)
 add_test(NAME BmsBgaTests COMMAND BmsBgaTests ${CMAKE_SOURCE_DIR}/Validation/BgaTests)
 
+add_executable(BmsVideoFrameScalerTests tests/VideoFrameScalerTests.cpp)
+target_include_directories(BmsVideoFrameScalerTests PRIVATE src)
+add_test(NAME BmsVideoFrameScalerTests COMMAND BmsVideoFrameScalerTests)
+
 add_executable(BmsVideoTests tests/VideoBgaTests.cpp)
 target_link_libraries(BmsVideoTests PRIVATE bms_core mfplat mfreadwrite mfuuid ole32 gdiplus vfw32)
 add_test(NAME BmsVideoTests COMMAND BmsVideoTests ${CMAKE_CURRENT_BINARY_DIR}/Validation/VideoTests)

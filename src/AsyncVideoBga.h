@@ -39,6 +39,7 @@ public:
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             if (SUCCEEDED(initialized)) try {
                 VideoBga video;
+                VideoFrameScaler scaler;
                 if (video.open(path)) {
                     uint64_t consumed = 0, generation = 0;
                     int scaledWidth = 0, scaledHeight = 0;
@@ -54,7 +55,7 @@ public:
                         std::shared_ptr<Frame> frame;
                         if (video.ready() && (updated || width != scaledWidth || height != scaledHeight)) {
                             frame = std::make_shared<Frame>(); frame->width=width;frame->height=height;frame->sourceWidth=video.width();frame->sourceHeight=video.height();
-                            if (BgaRaster::scaleVideoFrame(video.width(), video.height(), video.pixels(), width, height, frame->pixels)) {
+                            if (scaler.scale(video.width(), video.height(), video.pixels(), width, height, frame->pixels)) {
                                 frame->generation = ++generation;
                                 scaledWidth = width; scaledHeight = height;
                             } else frame.reset();
