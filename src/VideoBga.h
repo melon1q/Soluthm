@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <vector>
+#include "Mpeg1Video.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -19,6 +20,7 @@ class VideoBga {
     static constexpr DWORD mediaSource = static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE);
     struct Frame { LONGLONG time{}; std::vector<uint32_t> pixels; };
     ComPtr<IMFSourceReader> reader_;
+    Mpeg1Video mpeg1_;
     Frame current_, pending_;
     bool hasPending_{};
     UINT32 width_{}, height_{};
@@ -30,6 +32,12 @@ class VideoBga {
 
     bool readFrame(Frame& frame, bool& endOfStream) {
         endOfStream = false;
+        if(mpeg1_.ready()) {
+            double time{};
+            if(!mpeg1_.read(frame.pixels,time)){endOfStream=true;return false;}
+            frame.time=static_cast<LONGLONG>(std::llround(time*10'000'000.0));
+            hasTimestampOrigin_=true;timestampOrigin_=0;return true;
+        }
         for (int attempt = 0; attempt < 8; ++attempt) {
             DWORD flags{};
             LONGLONG timestamp{};
@@ -66,6 +74,7 @@ class VideoBga {
     }
 
     bool seekStart(LONGLONG time = 0) {
+        if(mpeg1_.ready())return mpeg1_.rewind();
         PROPVARIANT position{};
         PropVariantInit(&position);
         position.vt = VT_I8;
@@ -77,41 +86,48 @@ class VideoBga {
 
 public:
     void reset() {
-        reader_.Reset(); current_ = {}; pending_ = {}; hasPending_ = false;
+        reader_.Reset();mpeg1_.reset(); current_ = {}; pending_ = {}; hasPending_ = false;
         width_ = height_ = 0; stride_ = 0; duration_ = 0;
-        timestampOrigin_ = 0; hasTimestampOrigin_ = false;
+        timestampOrigin_ = 0; hasTimestampOrigin_ = false;frameRate_=30;
     }
 
     bool open(const std::filesystem::path& path) {
         reset();
-        ComPtr<IMFAttributes> attributes;
-        if (FAILED(MFCreateAttributes(&attributes, 2)) || FAILED(attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE)) ||
-            FAILED(MFCreateSourceReaderFromURL(path.c_str(), attributes.Get(), &reader_))) { reset(); return false; }
-        if (FAILED(reader_->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE)) ||
-            FAILED(reader_->SetStreamSelection(videoStream, TRUE))) { reset(); return false; }
-        ComPtr<IMFMediaType> output;
-        if (FAILED(MFCreateMediaType(&output)) || FAILED(output->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) ||
-            FAILED(output->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32)) ||
-            FAILED(reader_->SetCurrentMediaType(videoStream, nullptr, output.Get()))) { reset(); return false; }
-        ComPtr<IMFMediaType> actual;
-        if (FAILED(reader_->GetCurrentMediaType(videoStream, &actual)) ||
-            FAILED(MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &width_, &height_)) || width_ == 0 || height_ == 0 ||
-            static_cast<uint64_t>(width_) * height_ * 4 > 256ull * 1024 * 1024) { reset(); return false; }
-        UINT32 numerator{},denominator{};
-        if(SUCCEEDED(MFGetAttributeRatio(actual.Get(),MF_MT_FRAME_RATE,&numerator,&denominator)) && denominator)frameRate_=static_cast<double>(numerator)/denominator;
-        UINT32 stride{};
-        if (SUCCEEDED(actual->GetUINT32(MF_MT_DEFAULT_STRIDE, &stride))) stride_ = static_cast<int32_t>(stride);
-        else stride_ = static_cast<int>(width_ * 4);
-        PROPVARIANT duration{};
-        PropVariantInit(&duration);
-        if (SUCCEEDED(reader_->GetPresentationAttribute(mediaSource, MF_PD_DURATION, &duration)) && duration.vt == VT_UI8)
-            duration_ = static_cast<LONGLONG>(duration.uhVal.QuadPart);
-        PropVariantClear(&duration);
+        const auto native=[&]() -> bool {
+            ComPtr<IMFAttributes> attributes;
+            if (FAILED(MFCreateAttributes(&attributes, 2)) || FAILED(attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE)) ||
+                FAILED(MFCreateSourceReaderFromURL(path.c_str(), attributes.Get(), &reader_))) { reset(); return false; }
+            if (FAILED(reader_->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE)) ||
+                FAILED(reader_->SetStreamSelection(videoStream, TRUE))) { reset(); return false; }
+            ComPtr<IMFMediaType> output;
+            if (FAILED(MFCreateMediaType(&output)) || FAILED(output->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) ||
+                FAILED(output->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32)) ||
+                FAILED(reader_->SetCurrentMediaType(videoStream, nullptr, output.Get()))) { reset(); return false; }
+            ComPtr<IMFMediaType> actual;
+            if (FAILED(reader_->GetCurrentMediaType(videoStream, &actual)) ||
+                FAILED(MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &width_, &height_)) || width_ == 0 || height_ == 0 ||
+                static_cast<uint64_t>(width_) * height_ * 4 > 256ull * 1024 * 1024) { reset(); return false; }
+            UINT32 numerator{},denominator{};
+            if(SUCCEEDED(MFGetAttributeRatio(actual.Get(),MF_MT_FRAME_RATE,&numerator,&denominator)) && numerator&&denominator)frameRate_=static_cast<double>(numerator)/denominator;
+            UINT32 stride{};
+            if (SUCCEEDED(actual->GetUINT32(MF_MT_DEFAULT_STRIDE, &stride))) stride_ = static_cast<int32_t>(stride);
+            else stride_ = static_cast<int>(width_ * 4);
+            PROPVARIANT duration{};
+            PropVariantInit(&duration);
+            if (SUCCEEDED(reader_->GetPresentationAttribute(mediaSource, MF_PD_DURATION, &duration)) && duration.vt == VT_UI8)
+                duration_ = static_cast<LONGLONG>(duration.uhVal.QuadPart);
+            PropVariantClear(&duration);
+            return true;
+        };
+        if(native())return true;
+        reset();
+        if(!mpeg1_.open(path))return false;
+        width_=mpeg1_.width();height_=mpeg1_.height();stride_=int(width_*4);frameRate_=mpeg1_.frameRate();
         return true;
     }
 
     bool update(double seconds, bool loop = true) {
-        if (!reader_) return false;
+        if (!reader_&&!mpeg1_.ready()) return false;
         bool changed = false;
         const bool firstUpdate = !hasTimestampOrigin_;
         // Establish the original stream timestamp before a preview/seek jumps
@@ -138,7 +154,13 @@ public:
             bool eos{};
             Frame next;
             if (readFrame(next, eos)) { pending_ = std::move(next); hasPending_ = true; continue; }
-            if (eos && loop && duration_ <= 0 && !current_.pixels.empty()) duration_ = current_.time + 333'333;
+            if (eos && loop && duration_ <= 0 && !current_.pixels.empty()) {
+                duration_ = current_.time + static_cast<LONGLONG>(std::llround(10'000'000.0/frameRate_));
+                if(target>=duration_&&seekStart()) {
+                    current_={};pending_={};hasPending_=false;
+                    return update(seconds,loop);
+                }
+            }
             break; // The next clock update handles looping through the normal modulo/rewind path.
         }
         return changed;

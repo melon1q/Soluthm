@@ -17,12 +17,47 @@ int wmain(int argc, wchar_t** argv) {
     AVIFileInit();
     int result = 0;
     try {
+        bool longMpeg=false;
+        for(int i=2;i<argc;++i)if(std::wstring_view(argv[i])==L"--long-mpeg")longMpeg=true;
         const auto root = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path(L"Validation/VideoTests");
         std::filesystem::create_directories(root);
         const auto clip = root / L"timing.avi";
         writeVideo(clip);
         const auto offsetClip = root / L"offset.avi";
         writeVideo(offsetClip, 10);
+        {
+            const auto mpeg=std::filesystem::path(BMS_VIDEO_FIXTURE_DIR)/L"colors.m1v";
+            auto red=[](uint32_t p){return ((p>>16)&255)>200&&((p>>8)&255)<40&&(p&255)<40&&(p>>24)==255;};
+            auto green=[](uint32_t p){return ((p>>8)&255)>200&&((p>>16)&255)<40&&(p&255)<40;};
+            auto blue=[](uint32_t p){return (p&255)>200&&((p>>8)&255)<40&&((p>>16)&255)<40;};
+            VideoBga video;
+            require(video.open(mpeg)&&video.update(0)&&video.width()==16&&video.height()==16&&red(video.pixels().front()),"MPEG-1 first frame or BGRA conversion failed");
+            require(video.update(1.1,false)&&green(video.pixels().front()),"MPEG-1 chart clock failed");
+            require(video.update(2.2,false)&&blue(video.pixels().front()),"MPEG-1 final color missing");
+            require(video.update(3.1,true)&&red(video.pixels().front()),"MPEG-1 EOF looping failed");
+            require(video.update(1.2,true)&&green(video.pixels().front()),"MPEG-1 loop clock failed");
+            require(video.update(0)&&red(video.pixels().front()),"MPEG-1 rewind failed");
+            require(video.open(mpeg)&&video.update(1.2,false)&&green(video.pixels().front()),"MPEG-1 initial practice seek failed");
+            video.reset();require(!video.ready(),"MPEG-1 reset retained old frame");
+            const auto unicode=root/L"한글 영상.mpg";
+            std::filesystem::copy_file(mpeg,unicode,std::filesystem::copy_options::overwrite_existing);
+            require(video.open(unicode)&&video.update(0)&&red(video.pixels().front()),"MPEG-1 Unicode path failed");
+            for(int i=0;i<10;++i){require(video.open(unicode)&&video.update(0),"MPEG-1 repeated open failed");video.reset();}
+            const auto broken=root/L"invalid.m1v";{std::ofstream file(broken);file<<"not MPEG";}
+            require(!video.open(broken),"invalid elementary stream accepted");
+            std::ifstream encoded(mpeg,std::ios::binary);
+            std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(encoded),std::istreambuf_iterator<char>()};
+            require(bytes.size()>16&&bytes[3]==0xb3,"MPEG fixture sequence header missing");
+            const auto damaged=root/L"damaged.m1v";
+            auto writeDamaged=[&](const std::vector<unsigned char>& data){std::ofstream file(damaged,std::ios::binary|std::ios::trunc);file.write(reinterpret_cast<const char*>(data.data()),data.size());};
+            Mpeg1Video fallback;
+            auto oversized=bytes;oversized[4]=0xff;oversized[5]|=0xf0;writeDamaged(oversized);
+            require(!fallback.open(damaged),"oversized MPEG-1 header accepted");
+            auto mpeg2=bytes;mpeg2.insert(mpeg2.begin()+12,{0,0,1,0xb5,0x10});writeDamaged(mpeg2);
+            require(!fallback.open(damaged),"MPEG-2 sent to MPEG-1 decoder");
+            bytes.resize(16);writeDamaged(bytes);
+            require(!fallback.open(damaged),"truncated MPEG sequence accepted");
+        }
         {
             VideoBga video;
             require(video.open(offsetClip) && video.update(0) && video.ready(), "video timestamp offset delayed the first frame");
@@ -112,6 +147,7 @@ int wmain(int argc, wchar_t** argv) {
         }
         // Optional, read-only checks against real song video formats.
         for (int argument = 2; argument < argc; ++argument) {
+            if(std::wstring_view(argv[argument])==L"--long-mpeg")continue;
             if(bms::toLower(std::filesystem::path(argv[argument]).extension().wstring())==L".bms")continue;
             {
                 VideoBga probe;
@@ -130,6 +166,13 @@ int wmain(int argc, wchar_t** argv) {
             video.request(0.0, 320, 180);
             require(video.waitUntilPrepared() && video.frame()->pixels == firstFrame->pixels,
                 "real video failed to prepare the original restart frame");
+            if(longMpeg&&std::filesystem::path(argv[argument]).extension()==L".mpg"){
+                for(double time:{10.,65.,120.,134.,0.}){
+                    video.request(time,320,180);require(video.waitUntilPrepared(),"real MPEG-1 later frame or rewind failed");
+                    require(std::abs(video.frame()->timeSeconds-time)<.05,"real MPEG-1 stopped advancing or drifted from chart time");
+                }
+                require(video.frame()->pixels==firstFrame->pixels,"real MPEG-1 late rewind changed first frame");
+            }
         }
         // Optional complete Random chart probe, retaining actual parsed BGA events.
         if(argc>2 && bms::toLower(std::filesystem::path(argv[2]).extension().wstring())==L".bms") {

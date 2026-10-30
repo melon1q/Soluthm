@@ -40,6 +40,7 @@ target_include_directories(BmsPitchStretchTests PRIVATE src)
 add_test(NAME BmsPitchStretchTests COMMAND BmsPitchStretchTests)
 
 add_library(bms_core STATIC src/BmsParser.cpp src/SongLibrary.cpp src/SongCatalog.cpp src/RustBackend.cpp)
+target_sources(bms_core PRIVATE src/Mpeg1Video.cpp)
 include(cmake/SkinSystem.cmake)
 target_include_directories(bms_core PUBLIC src)
 
@@ -181,6 +182,7 @@ target_include_directories(BmsVideoFrameScalerTests PRIVATE src)
 add_test(NAME BmsVideoFrameScalerTests COMMAND BmsVideoFrameScalerTests)
 
 add_executable(BmsVideoTests tests/VideoBgaTests.cpp)
+target_compile_definitions(BmsVideoTests PRIVATE BMS_VIDEO_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/video")
 target_link_libraries(BmsVideoTests PRIVATE bms_core mfplat mfreadwrite mfuuid ole32 gdiplus vfw32)
 add_test(NAME BmsVideoTests COMMAND BmsVideoTests ${CMAKE_CURRENT_BINARY_DIR}/Validation/VideoTests)
 
@@ -323,6 +325,10 @@ foreach(default_skin_target BmsPlayer SevenManiaSkinApplicationTests)
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins"
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins/DefaultReference.semaskin")
 endforeach()
+
+add_custom_command(TARGET BmsPlayer POST_BUILD
+ COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses"
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/pl_mpeg/NOTICE.txt" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/PL_MPEG.txt")
 
 # Every standalone skin renderer uses the same built-in font faces as the game.
 foreach(font_target SevenManiaSkinRenderTests SevenManiaSkinBindingTests SevenManiaSkinApplicationTests SevenManiaSkinEditor)
