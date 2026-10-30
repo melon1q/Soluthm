@@ -200,6 +200,50 @@ ImportedFolder importSongFolder(const fs::path& sourcePath, const fs::path& libr
     }
 }
 
+ImportedSongs importSongSources(const std::vector<fs::path>& sources, const fs::path& libraryRoot,
+    const std::atomic_bool* cancelled, const LibraryProgress& progress) {
+    ImportedSongs result;
+    const auto library=resolvedDirectory(libraryRoot);
+    std::vector<fs::path> folders;
+    for(const auto& source:sources) {
+        checkCancelled(cancelled);
+        try {
+            const bool directory=fs::is_directory(source);
+            if(!directory&&(!fs::is_regular_file(source)||!chartExtension(source)))
+                throw LibraryError(L"지원하는 채보 파일 또는 곡 폴더가 아닙니다: "+source.wstring());
+            const auto folder=resolvedDirectory(directory?source:fs::absolute(source).parent_path());
+            if(within(library,folder)&&!within(folder,library))
+                throw LibraryError(L"Songs 폴더를 포함한 상위 폴더는 추가할 수 없습니다: "+source.wstring());
+            if(std::none_of(folders.begin(),folders.end(),[&](const auto& f){return within(f,folder)&&within(folder,f);}))folders.push_back(folder);
+        } catch(const LibraryError& e){result.errors.push_back(e.message);}
+        catch(const fs::filesystem_error&){result.errors.push_back(L"곡 경로를 확인할 수 없습니다: "+source.wstring());}
+    }
+    // A selected parent already contains its selected child; copy it once.
+    std::vector<fs::path> roots;
+    for(size_t i=0;i<folders.size();++i) {
+        bool covered=false;
+        for(size_t j=0;j<folders.size();++j)if(i!=j&&within(folders[i],folders[j])){covered=true;break;}
+        if(!covered)roots.push_back(folders[i]);
+    }
+    const size_t total=std::max<size_t>(1,roots.size())*1000;
+    if(progress)progress(0,total);
+    for(size_t i=0;i<roots.size();++i) {
+        checkCancelled(cancelled);
+        try {
+            auto imported=importSongFolder(roots[i],library,cancelled,[&](size_t done,size_t count){
+                if(progress)progress(i*1000+(count?done*1000/count:0),total);
+            });
+            ++result.importedFolders;result.copiedFiles+=imported.copiedFiles;result.unchangedFiles+=imported.unchangedFiles;
+            result.skippedFiles.insert(result.skippedFiles.end(),imported.skippedFiles.begin(),imported.skippedFiles.end());
+        } catch(const LibraryError& e){checkCancelled(cancelled);result.errors.push_back(e.message);}
+        catch(const fs::filesystem_error&){result.errors.push_back(L"곡 폴더를 복사하지 못했습니다: "+roots[i].wstring());}
+        if(progress)progress((i+1)*1000,total);
+    }
+    checkCancelled(cancelled);
+    if(progress)progress(total,total);
+    return result;
+}
+
 std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool* cancelled,
     const LibraryProgress& progress, uint64_t seed) {
     BMS_TRACE_ZONE("Song library scan");

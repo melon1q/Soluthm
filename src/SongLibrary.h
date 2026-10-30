@@ -19,6 +19,15 @@ struct ImportedFolder {
 };
 ImportedFolder importSongFolder(const std::filesystem::path& source, const std::filesystem::path& libraryRoot,
     const std::atomic_bool* cancelled = nullptr, const LibraryProgress& progress = {});
+struct ImportedSongs {
+    size_t importedFolders{}, copiedFiles{}, unchangedFiles{};
+    std::vector<std::filesystem::path> skippedFiles;
+    std::vector<std::wstring> errors;
+};
+// Chart selections import their containing folder, including shared media.
+ImportedSongs importSongSources(const std::vector<std::filesystem::path>& sources,
+    const std::filesystem::path& libraryRoot, const std::atomic_bool* cancelled = nullptr,
+    const LibraryProgress& progress = {});
 std::vector<Chart> scanSongFolder(const std::filesystem::path& folder,
     const std::atomic_bool* cancelled = nullptr, const LibraryProgress& progress = {}, uint64_t seed = 0);
 } // namespace bms

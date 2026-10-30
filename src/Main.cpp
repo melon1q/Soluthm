@@ -16,6 +16,7 @@ bool skinOwnsJudgement();
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
 #include "SongLibrary.h"
+#include "SongImportDialog.h"
 #include "SongSelection.h"
 #include "RmlSongListRenderer.h"
 #include "RmlSettingsHost.h"
@@ -269,6 +270,7 @@ bool gLoading{};
 struct LoadResult {
     std::vector<bms::Chart> charts; bms::Chart chart; std::wstring error;
     std::vector<std::filesystem::path> skippedFiles;
+    std::vector<std::wstring> importWarnings;
     std::filesystem::path folder;
     size_t copiedFiles{}, unchangedFiles{};
     double scanSeconds{};
@@ -1325,7 +1327,7 @@ void buildSongGroups() {
     gSongSelection.rebuild(gCharts);
 }
 
-void scanFolder(const std::filesystem::path& folder) {
+void scanFolders(const std::vector<std::filesystem::path>& sources) {
     if (gLoading) return;
     gSongPreview.clearCache();
     gSongPreview.pauseWarmup(true);
@@ -1358,7 +1360,7 @@ void scanFolder(const std::filesystem::path& folder) {
 
     gLoading = true; gLoadCancelled = false;
     gLoadResult = {};
-    gLoadWorker = std::thread([folder, libraryRoot] {
+    gLoadWorker = std::thread([sources, libraryRoot] {
     auto& charts = gLoadResult.charts;
     try {
     const auto progress = [](WPARAM stage) {
@@ -1371,7 +1373,8 @@ void scanFolder(const std::filesystem::path& folder) {
         };
     };
     gLoadResult.folder = libraryRoot;
-    const auto imported = bms::importSongFolder(folder, libraryRoot, &gLoadCancelled, progress(1));
+    const auto imported = bms::importSongSources(sources, libraryRoot, &gLoadCancelled, progress(1));
+    gLoadResult.importWarnings = imported.errors;
     gLoadResult.folder = libraryRoot;
     gLoadResult.copiedFiles = imported.copiedFiles;
     gLoadResult.unchangedFiles = imported.unchangedFiles;
@@ -1416,39 +1419,8 @@ void scanFolder(const std::filesystem::path& folder) {
     });
 }
 
-bool chooseFolder(std::filesystem::path& selected) {
-    IFileOpenDialog* dialog = nullptr;
-    HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog));
-    if (FAILED(hr)) return false;
-    DWORD options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM);
-    dialog->SetTitle(L"BMS 곡 폴더 선택");
-    const auto songsFolder = executableFolder() / L"Songs";
-    std::error_code folderError;
-    std::filesystem::create_directories(songsFolder, folderError);
-    IShellItem* songsItem = nullptr;
-    if (SUCCEEDED(SHCreateItemFromParsingName(songsFolder.c_str(), nullptr, IID_PPV_ARGS(&songsItem)))) {
-        dialog->SetFolder(songsItem);
-        songsItem->Release();
-    }
-    hr = dialog->Show(gWindow);
-    if (SUCCEEDED(hr)) {
-        IShellItem* item = nullptr;
-        if (SUCCEEDED(dialog->GetResult(&item))) {
-            PWSTR path = nullptr;
-            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-                selected = path;
-                CoTaskMemFree(path);
-                item->Release();
-                dialog->Release();
-                return true;
-            }
-            item->Release();
-        }
-    }
-    dialog->Release();
-    return false;
+void scanFolder(const std::filesystem::path& folder) {
+    scanFolders({folder});
 }
 
 void releaseBgaBackplate() {
@@ -4882,6 +4854,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             std::wstring status = std::to_wstring(ListView_GetItemCount(gList)) + L"곡 · " + std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다. 분석 " + number(gLoadResult.scanSeconds, 2) + L"초";
             if (gLoadResult.copiedFiles) status += L" · " + std::to_wstring(gLoadResult.copiedFiles) + L"개 파일을 Songs에 복사했습니다.";
             if (gLoadResult.unchangedFiles) status += L" · 변경 없는 " + std::to_wstring(gLoadResult.unchangedFiles) + L"개 파일은 유지했습니다.";
+            if(!gLoadResult.importWarnings.empty())status+=L" · "+std::to_wstring(gLoadResult.importWarnings.size())+L"개 항목 추가 실패: "+gLoadResult.importWarnings.front();
             setStatus(status);
             startUiEffects();
         }
@@ -4911,7 +4884,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
-        case ID_OPEN: { gAudio.triggerEffect(L"click"); if (gLoading) return 0; std::filesystem::path folder; if (chooseFolder(folder)) scanFolder(folder); return 0; }
+        case ID_OPEN: { gAudio.triggerEffect(L"click"); if (gLoading) return 0; std::vector<std::filesystem::path> sources; if (bms::ui::chooseSongSources(window,executableFolder()/L"Songs",sources)) scanFolders(sources); return 0; }
         case ID_RESCAN: gAudio.triggerEffect(L"click"); if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
         case ID_PLAY: gAudio.triggerEffect(L"click"); beginSelectedChart(); return 0;
         case ID_PRACTICE_PLAY: gAudio.triggerEffect(L"click"); openPracticeSetup(); return 0;

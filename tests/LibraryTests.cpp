@@ -73,6 +73,33 @@ int wmain(int argc, wchar_t** argv) {
         write(otherSource / L"other.bme", header + "#00011:01\n");
         const auto other = bms::importSongFolder(otherSource, library);
         require(other.folder != imported.folder, "same-named source folders collided");
+        const auto batchLibrary=root/L"batch-Songs";
+        size_t batchProgress=0;
+        const auto batch=bms::importSongSources({source/L"normal.bme",source/L"shared.bme",otherSource/L"other.bme"},batchLibrary,nullptr,[&](size_t done,size_t total){
+            require(done>=batchProgress&&done<=total,"batch progress must be monotonic");batchProgress=done;
+        });
+        require(batch.importedFolders==2&&batch.copiedFiles==8&&batch.errors.empty()&&batchProgress==2000,"multi-chart import or shared-folder dedup failed");
+        require(bms::scanSongFolder(batchLibrary).size()==5,"multi-chart import lost charts or companion media");
+        const auto nestedBatch=bms::importSongSources({source/L"하위",source,source/L"normal.bme"},batchLibrary);
+        require(nestedBatch.importedFolders==1&&nestedBatch.copiedFiles==0&&nestedBatch.unchangedFiles==7,"overlapping folders copied twice");
+        const auto partial=bms::importSongSources({root/L"missing.bms",source/L"audio.ogg",otherSource},batchLibrary);
+        require(partial.importedFolders==1&&partial.errors.size()==2&&partial.unchangedFiles==1,"one invalid selection blocked valid songs");
+        const auto parentRejected=bms::importSongSources({root,otherSource},batchLibrary);
+        require(parentRejected.errors.size()==1&&parentRejected.importedFolders==1,"unsafe parent blocked independent valid selection");
+        require(bms::importSongSources({},batchLibrary).importedFolders==0,"empty selection changed library");
+        std::atomic_bool batchCancelled{true};bool batchCancelledThrown=false;
+        try{bms::importSongSources({source,otherSource},batchLibrary,&batchCancelled);}catch(const bms::LibraryError&){batchCancelledThrown=true;}
+        require(batchCancelledThrown,"cancelled batch was imported");
+        const auto cancelBatchLibrary=root/L"cancel-batch-Songs";
+        const auto completedBatchFolder=cancelBatchLibrary/imported.folder.filename();
+        std::atomic_bool stopAfterFirst{false};bool stoppedAfterFirst=false;
+        try {
+            bms::importSongSources({source,otherSource},cancelBatchLibrary,&stopAfterFirst,[&](size_t done,size_t){
+                if(done==1000&&fs::is_directory(completedBatchFolder))stopAfterFirst=true;
+            });
+        } catch(const bms::LibraryError&){stoppedAfterFirst=true;}
+        require(stoppedAfterFirst&&fs::is_regular_file(completedBatchFolder/L"normal.bme")&&
+            !fs::exists(cancelBatchLibrary/other.folder.filename()),"batch cancellation lost completed songs or imported remaining songs");
         fs::remove_all(source);
         size_t completed = 0;
         const auto charts = bms::scanSongFolder(library, nullptr, [&](size_t done, size_t total) {
