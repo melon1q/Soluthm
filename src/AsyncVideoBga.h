@@ -43,17 +43,15 @@ public:
                 if (video.open(path)) {
                     uint64_t consumed = 0, generation = 0;
                     int scaledWidth = 0, scaledHeight = 0;
-                    bool catchingUp=false;
                     for (;;) {
                         double time; int width, height;
                         {
                             std::unique_lock lock(mutex_);
-                            changed_.wait(lock, [&] { return stopping_ || request_ != consumed || catchingUp; });
+                            changed_.wait(lock, [&] { return stopping_ || request_ != consumed; });
                             if (stopping_) break;
                             consumed = request_; time = desiredTime_; width = desiredWidth_; height = desiredHeight_;
                         }
-                        const bool updated = video.update(time*(overrideFps>0?overrideFps/video.frameRate():1),loop,12);
-                        catchingUp=video.needsMore();
+                        const bool updated = video.update(time*(overrideFps>0?overrideFps/video.frameRate():1),loop);
                         std::shared_ptr<Frame> frame;
                         if (video.ready() && (updated || width != scaledWidth || height != scaledHeight)) {
                             frame = std::make_shared<Frame>(); frame->width=width;frame->height=height;frame->sourceWidth=video.width();frame->sourceHeight=video.height();frame->timeSeconds=video.positionSeconds()/(overrideFps>0?overrideFps/video.frameRate():1);frame->requestedSeconds=time;
@@ -66,7 +64,7 @@ public:
                             std::lock_guard lock(mutex_);
                             if (stopping_) break;
                             if (frame) latest_ = std::move(frame);
-                            if(!catchingUp)completed_ = consumed;
+                            completed_ = consumed;
                         }
                         changed_.notify_all();
                     }

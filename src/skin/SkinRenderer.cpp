@@ -63,7 +63,7 @@ struct SkinRenderer::Impl {
     struct Font {HFONT handle{};~Font(){if(handle)DeleteObject(handle);}};
     struct MemoryFont {HANDLE handle{};std::shared_ptr<const Bytes> bytes;~MemoryFont(){if(handle)RemoveFontMemResourceEx(handle);}};
     struct Layer {
-        SkinElement element;ComPtr<ID2D1Bitmap> bitmap;D2D1_RECT_F source{};SkinRect destination;
+        SkinElement element;ComPtr<ID2D1Bitmap> bitmap,fillMask;D2D1_RECT_F source{};SkinRect destination;
         CompiledBinding binding;std::string display;std::wstring wide;std::shared_ptr<Font> font;
         std::vector<AnimationTrack> animations;bool text{},initialized{};
         COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
@@ -80,7 +80,8 @@ struct SkinRenderer::Impl {
     bool judgementRainbow{};
     double judgementOffset{}, anchorX{}, anchorY{}, anchorWidth{}, anchorHeight{};
     std::vector<BindingDiagnostic> diagnostics;
-    TextRasterCache textCache;
+    TextRasterCache textCache,maskCache;
+    ComPtr<ID2D1SolidColorBrush> textBrush;
     std::string scratch;
     HDC measure=CreateCompatibleDC(nullptr);
     ~Impl(){if(measure)DeleteDC(measure);}
@@ -95,7 +96,7 @@ struct SkinRenderer::Impl {
             const int phase=rainbow?hudRainbowPhase():-1;
             COLORREF displayColor=RGB(e.tint.r,e.tint.g,e.tint.b);
             if(screen==ScreenKind::Select&&e.binding=="chart.levelText"&&snapshot){if(const auto* color=std::get_if<std::int64_t>(&snapshot->value(BindingId::ChartDifficultyColor));color&&*color>=0&&*color<=0xffffff)displayColor=static_cast<COLORREF>(*color);}
-            if(layer.initialized&&layer.display==scratch&&layer.rainbowPhase==phase&&layer.displayColor==displayColor)continue;
+            if(layer.initialized&&layer.display==scratch&&(e.binding=="play.judgementCombo"||(layer.rainbowPhase==phase&&layer.displayColor==displayColor)))continue;
             layer.displayColor=displayColor;
             layer.rainbowPhase=phase;
             const int count=scratch.empty()?0:MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),nullptr,0);
@@ -113,16 +114,16 @@ struct SkinRenderer::Impl {
                 layer.wide.resize(static_cast<std::size_t>(fit));
             }
             const auto raster=[&](HDC dc,const std::wstring& text,RECT bounds,HFONT font,COLORREF color) {
-                if(e.binding=="play.judgementCombo"){drawHudTextBody(dc,text,bounds,font,color,phase);return;}
+                if(e.binding=="play.judgementCombo"){drawHudTextBody(dc,text,bounds,font,RGB(0,0,0));return;}
                 const auto oldFont=SelectObject(dc,font);const int mode=SetBkMode(dc,TRANSPARENT);const auto oldColor=SetTextColor(dc,color);
                 DrawTextW(dc,text.c_str(),static_cast<int>(text.size()),&bounds,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_NOPREFIX);
                 SetTextColor(dc,oldColor);SetBkMode(dc,mode);if(oldFont)SelectObject(dc,oldFont);
             };
             if(layer.wide.empty()) {
-                stats.bitmapBytes-=layer.bitmapBytes;layer.bitmapBytes=0;layer.bitmap.Reset();layer.overflow=0;
+                stats.bitmapBytes-=layer.bitmapBytes;layer.bitmapBytes=0;layer.bitmap.Reset();layer.fillMask.Reset();layer.overflow=0;
             } else {
                 const TextRasterCache::GpuDraw upload=[&](const std::uint32_t* pixels,int w,int h,int,int,int,int,std::uint64_t) {
-                    const auto bytes=std::uint64_t(w)*h*4;
+                    const auto bytes=std::uint64_t(w)*h*4*(e.binding=="play.judgementCombo"?2:1);
                     if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");
                     const auto existing=layer.bitmap?layer.bitmap->GetPixelSize():D2D1::SizeU(0,0);
                     if(existing.width==static_cast<UINT>(w)&&existing.height==static_cast<UINT>(h)) {
@@ -141,9 +142,19 @@ struct SkinRenderer::Impl {
                     layer.destination={e.x+dx,e.y+dy,double(w),double(h)};
                     layer.source=D2D1::RectF(0,0,float(w),float(h));return true;
                 };
-                const auto color=e.binding=="play.judgementCombo"?(phase<0?gear.judgementColor:hudRainbowColor(phase)):displayColor;
+                const auto color=e.binding=="play.judgementCombo"?RGB(0,0,0):displayColor;
                 if(!textCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,color,1,raster,false,upload,true))
                     detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize bounded text");
+                if(e.binding=="play.judgementCombo") {
+                    const TextRasterCache::GpuDraw maskUpload=[&](const std::uint32_t* pixels,int w,int h,int,int,int,int,std::uint64_t) {
+                        const auto size=layer.fillMask?layer.fillMask->GetPixelSize():D2D1::SizeU(0,0);
+                        if(size.width==UINT(w)&&size.height==UINT(h))check(layer.fillMask->CopyFromMemory(nullptr,pixels,w*4),e.id,"Cannot update glyph mask");
+                        else {layer.fillMask.Reset();check(target->CreateBitmap(D2D1::SizeU(w,h),pixels,w*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&layer.fillMask),e.id,"Cannot upload glyph mask");}
+                        ++stats.textUploads;return true;
+                    };
+                    if(!maskCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,RGB(255,255,255),1,drawHudGlyphMask,false,maskUpload,true))
+                        detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize glyph mask");
+                }
                 ++stats.textLayouts;
             }
             layer.display.assign(scratch);layer.initialized=true;++stats.textChanges;
@@ -162,7 +173,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         if(!valid)return valid.error;
         package=std::move(valid.package);
         if(!package->screens.contains(screen))detail::fail(ErrorCode::NotFound,"renderer","Skin does not support this screen");
-        auto next=std::make_unique<Impl>();next->target=target;
+        auto next=std::make_unique<Impl>();next->target=target;check(target->CreateSolidColorBrush(D2D1::ColorF(1,1,1),&next->textBrush),"renderer","Cannot create glyph brush");
         if(!next->bundledFonts.load())detail::fail(ErrorCode::UnsupportedResource,"fonts","Cannot register bundled fonts");
         const auto& layout=package->screens.at(screen);next->resolution=layout.resolution;next->screen=screen;next->scratch.reserve(16384);
         const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -281,7 +292,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const auto& e=layer.element;
         const bool foreground=impl_->screen==ScreenKind::Play&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo");
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||!layer.bitmap)continue;t->SetTransform(base);
-        if((e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
+        if(!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
             const auto& gear=impl_->gear;
             auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];
             if(layout.type==bms::JsonValue::Type::Object){d.x+=layout[L"x"].num(e.x)-e.x;d.y+=layout[L"y"].num(e.y)-e.y;}
@@ -308,6 +319,14 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         t->DrawBitmap(layer.bitmap.Get(),rect(destination),
             float(ao*e.tint.a/255.0),
             (e.source||e.kind==ElementKind::Sprite)?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,&layer.source);
+        if(layer.fillMask) {
+            const auto color=impl_->judgementRainbow?hudRainbowColor(hudRainbowPhase()):impl_->gear.judgementColor;
+            impl_->textBrush->SetColor(D2D1::ColorF(GetRValue(color)/255.f,GetGValue(color)/255.f,GetBValue(color)/255.f));
+            impl_->textBrush->SetOpacity(float(ao*e.tint.a/255.0));
+            const auto antialias=t->GetAntialiasMode();t->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+            const auto bounds=rect(destination);t->FillOpacityMask(layer.fillMask.Get(),impl_->textBrush.Get(),D2D1_OPACITY_MASK_CONTENT_GRAPHICS,&bounds,&layer.source);
+            t->SetAntialiasMode(antialias);
+        }
         if(layer.text&&e.textStyle.clip)t->PopAxisAlignedClip();
         if(e.clip)t->PopAxisAlignedClip();
     }

@@ -41,7 +41,7 @@ class CompositionPresenter {
     std::chrono::steady_clock::time_point gpuUsageWindow_{};
     int deckWidth_{}, deckHeight_{};
     bool frameFailed_{}, presentationDeferred_{}, pendingFrame_{};
-    struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; bool clipped{};D2D1_RECT_F clip{}; };
+    struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; bool clipped{};D2D1_RECT_F clip{};bool mask{}; };
     std::vector<Rectangle> rectangles_;
     struct CachedSprite { uint64_t id{}, used{}; Ptr<ID2D1Bitmap> bitmap; };
     std::vector<CachedSprite> sprites_;
@@ -292,6 +292,10 @@ public:
         rectangles_.push_back({D2D1::RectF(static_cast<float>(left), static_cast<float>(top),
             static_cast<float>(left + width), static_cast<float>(top + height)), 0, deck_, 1});
     }
+    bool maskSprite(const uint32_t* pixels,int w,int h,int x,int y,int dw,int dh,uint64_t id,COLORREF color) {
+        if(!sprite(pixels,w,h,x,y,dw,dh,id))return false;
+        auto& command=rectangles_.back();command.mask=true;command.color=color;return true;
+    }
     // Reserve the auto-reset readiness signal before CPU painting, then consume
     // that reservation in present(). Never wait twice for the same frame.
     bool canBeginHybridFrame() {
@@ -442,7 +446,12 @@ private:
         for (const auto& rect : rectangles_) {
             if(rect.clipped)drawingTarget_->PushAxisAlignedClip(rect.clip,D2D1_ANTIALIAS_MODE_ALIASED);
             if (rect.sprite) {
-                drawingTarget_->DrawBitmap(rect.sprite.Get(), rect.bounds, rect.opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                if(rect.mask) {
+                    brush_->SetColor(D2D1::ColorF(GetRValue(rect.color)/255.f,GetGValue(rect.color)/255.f,GetBValue(rect.color)/255.f));brush_->SetOpacity(rect.opacity);
+                    const auto aa=drawingTarget_->GetAntialiasMode();drawingTarget_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+                    drawingTarget_->FillOpacityMask(rect.sprite.Get(),brush_.Get(),D2D1_OPACITY_MASK_CONTENT_GRAPHICS,&rect.bounds,nullptr);
+                    drawingTarget_->SetAntialiasMode(aa);brush_->SetOpacity(1);
+                }else drawingTarget_->DrawBitmap(rect.sprite.Get(), rect.bounds, rect.opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
                 if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
                 continue;
             }

@@ -43,6 +43,7 @@ bool skinOwnsJudgement();
 #include "TextPopAnimation.h"
 #include "TextRasterCache.h"
 #include "HudTextStyle.h"
+#include "TextMask.h"
 #include "GrooveGauge.h"
 #include "ResultScore.h"
 #include "PracticeMode.h"
@@ -302,7 +303,7 @@ int gLaneCoverPercent{};
 int gAuthoredCoverPercent{};
 PlayFeedback gFeedback;
 TextPopAnimation gComboPop, gJudgementPop;
-TextRasterCache gTextRaster, gHudTextRaster;
+TextRasterCache gTextRaster, gHudTextRaster, gHudMaskRaster;
 EmbeddedHudFont gEmbeddedHudFont;
 TextRasterCache gResourceTextRaster;
 GrooveGauge gGrooveGauge;
@@ -1467,7 +1468,7 @@ void showBrowseView() {
     gCaptureAwaitRelease = false;
     gAudio.releaseSong();
     gBgaRaster.reset();
-    gTextRaster.clear(); gHudTextRaster.clear();
+    gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
     releaseBgaBackplate();
     startUiEffects();
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
@@ -1609,7 +1610,7 @@ void finishSelectedChart() {
     gJudgementUntil = {};
     gComboPop.reset();
     gJudgementPop.reset();
-    gTextRaster.clear(); gHudTextRaster.clear();
+    gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
     gMeasuredFps = 0;
@@ -1743,7 +1744,7 @@ void restartPlayback() {
     gJudgementUntil = {};
     gComboPop.reset();
     gJudgementPop.reset();
-    gTextRaster.clear(); gHudTextRaster.clear();
+    gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
     gBgaRaster.start(chart, gWindowWidth, gWindowHeight, gPlayhead);
     if (!chart.fallbackVideo.empty()) {
         gVideoBga.request(std::max(0.0, gPlayhead - gBgaVideoStartSeconds), gWindowWidth, gWindowHeight);
@@ -2303,9 +2304,9 @@ void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
     if(gPlaying&&skinOwnsJudgement())return ;
 #endif
     const int phase = rainbow ? hudRainbowPhase() : -1;
-    const COLORREF cacheColor = rainbow ? RGB(phase, 1, 2) : color;
+    const COLORREF cacheColor = RGB(0,0,0);
     auto render = [&](HDC target, const std::wstring& body, RECT bounds, HFONT face, COLORREF) {
-        drawHudTextBody(target, body, bounds, face, color, phase);
+        drawHudTextBody(target, body, bounds, face, RGB(0,0,0));
     };
     const TextRasterCache::GpuDraw gpuHud = [](const uint32_t* pixels, int w, int h, int x, int y, int dw, int dh, uint64_t id) {
         return queueGpuText(pixels, w, h, x, y, dw, dh, id | (uint64_t{1} << 60));
@@ -2315,8 +2316,15 @@ void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
         try {
         if (gHudTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels),
             gBackBufferWidth, gBackBufferHeight, text, rect, font, cacheColor, scale,
-            render, false, gGpuFrame ? gpuHud : TextRasterCache::GpuDraw{}, false, true)) return;
-        } catch (...) { gHudTextRaster.clear(); }
+            render, false, gGpuFrame ? gpuHud : TextRasterCache::GpuDraw{}, false, true)) {
+            const COLORREF fill=rainbow?hudRainbowColor(phase):color;
+            const TextRasterCache::GpuDraw mask=[&](const uint32_t* pixels,int w,int h,int x,int y,int dw,int dh,uint64_t id){
+                if(gGpuFrame)return gCompositionPresenter.maskSprite(pixels,w,h,x,y,dw,dh,id|(uint64_t{1}<<59),fill);
+                blendTextMask(pixels,w,h,static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,x,y,dw,dh,fill);return true;
+            };
+            if(gHudMaskRaster.draw(nullptr,gBackBufferWidth,gBackBufferHeight,text,rect,font,RGB(255,255,255),scale,drawHudGlyphMask,false,mask,false,true))return;
+        }
+        } catch (...) { gHudTextRaster.clear(); gHudMaskRaster.clear(); }
     }
     const int measured = SaveDC(dc);
     if (font) SelectObject(dc, font);
@@ -2324,7 +2332,7 @@ void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
     RestoreDC(dc, measured);
     scale = std::min(scale, std::max(1L, rect.right - rect.left) / static_cast<double>(std::max(1L, extent.cx) + 16));
     if (scale == 1.0) {
-        render(dc, text, rect, font, color);
+        drawHudTextBody(dc, text, rect, font, color, phase);
         return;
     }
     const int saved = SaveDC(dc);
@@ -2334,7 +2342,7 @@ void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
     XFORM transform{size, 0, 0, size, centerX * (1 - size), centerY * (1 - size)};
     SetGraphicsMode(dc, GM_ADVANCED);
     ModifyWorldTransform(dc, &transform, MWT_LEFTMULTIPLY);
-    render(dc, text, rect, font, color);
+    drawHudTextBody(dc, text, rect, font, color, phase);
     RestoreDC(dc, saved);
 }
 
@@ -5175,7 +5183,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
         restoreFullscreenDisplay();
-        gTextRaster.clear(); gHudTextRaster.clear();
+        gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
         gResourceTextRaster.clear();
         if (gFont) DeleteObject(gFont);
         if (gSmallFont) DeleteObject(gSmallFont);

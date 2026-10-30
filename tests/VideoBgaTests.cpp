@@ -95,13 +95,9 @@ int wmain(int argc, wchar_t** argv) {
             require(held&&held->pixels.front()==0xffff0000u,"pool reset modified a published frame");
         }
         {
-            VideoBga sliced;require(sliced.open(clip)&&sliced.update(0),"budget fixture failed");
-            sliced.update(1.9,false,2);require(sliced.needsMore(),"decoder ignored its catch-up budget");
-            for(int i=0;i<30&&sliced.needsMore();++i)sliced.update(1.9,false,2);
-            require(!sliced.needsMore()&&sliced.pixels().front()==0xff00ff00u,"budgeted decoder never caught up");
-            AsyncVideoBga async;async.open(clip,32,32,false);require(async.waitUntilPrepared(),"budgeted async open failed");
-            async.request(1.9,32,32);require(async.waitUntilPrepared(),"budgeted async did not finish");
-            const auto frame=async.frame();require(frame&&std::abs(frame->timeSeconds-1.9)<.101&&frame->requestedSeconds==1.9,"async wait returned a stale movie frame");
+            VideoBga normal;require(normal.open(clip)&&normal.update(0),"normal video open failed");
+            require(normal.update(1.9,false)&&normal.pixels().front()==0xff00ff00u,"normal clock selection failed");
+            require(normal.update(3.1,true)&&normal.pixels().front()==0xffff0000u,"normal video loop failed");
         }
         {
             bms::Chart layered;for(const auto* id:{L"01",L"02",L"03",L"00"})layered.bitmaps[id]=clip;

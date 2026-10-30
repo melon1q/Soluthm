@@ -5,6 +5,14 @@
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 static void verifyTextMarquee() {
+    const uint32_t mask[]{0u,0x80ffffffu,0xffffffffu};
+    uint32_t colored[]{0xff0000ffu,0xff0000ffu,0xff0000ffu};
+    blendTextMask(mask,3,1,colored,3,1,0,0,3,1,RGB(255,0,0));
+    require(colored[0]==0xff0000ffu&&colored[1]==0xff80007fu&&colored[2]==0xffff0000u,"CPU glyph mask alpha/tint changed");
+    uint32_t clipped[]{0xff0000ffu,0xff0000ffu};
+    blendTextMask(mask+2,1,1,clipped,2,1,-1,0,2,1,RGB(0,255,0));
+    require(clipped[0]==0xff00ff00u&&clipped[1]==0xff0000ffu,"CPU glyph mask clipping changed");
+
     using bms::ui::textMarqueeOffset;
     require(textMarqueeOffset(0, 10) == 0 && textMarqueeOffset(-10, 10) == 0, "fitting text must not move");
     require(textMarqueeOffset(96, 1.0) == 0, "marquee initial hold missing");

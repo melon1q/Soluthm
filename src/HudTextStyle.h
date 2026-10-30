@@ -57,6 +57,12 @@ inline void drawHudTextBody(HDC dc, const std::wstring& text, RECT bounds, HFONT
     RestoreDC(dc,saved);
 }
 
+inline void drawHudGlyphMask(HDC dc,const std::wstring& text,RECT bounds,HFONT font,COLORREF color) {
+    const int saved=SaveDC(dc);if(font)SelectObject(dc,font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,color);
+    SIZE size{};GetTextExtentPoint32W(dc,text.c_str(),static_cast<int>(text.size()),&size);
+    TextOutW(dc,(bounds.left+bounds.right-size.cx)/2,(bounds.top+bounds.bottom-size.cy)/2,text.c_str(),static_cast<int>(text.size()));RestoreDC(dc,saved);
+}
+
 inline std::wstring combinedJudgementText(const std::wstring& judgement, unsigned combo) {
     return judgement.empty() ? L"" : judgement + L" " + std::to_wstring(combo);
 }

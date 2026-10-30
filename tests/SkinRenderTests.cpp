@@ -127,6 +127,28 @@ int wmain(int argc,wchar_t** argv) {
             auto model=*loaded.package;SkinElement text;text.id="bundled-font";text.kind=ElementKind::Text;text.text="HUD 123";text.x=10;text.y=10;text.width=200;text.height=60;
             for(const char* family:{"Michroma","Oxanium","Oxanium Bold","BankGothic-Bold"}){text.textStyle.font=family;model.screens.at(ScreenKind::Result).elements={text};require(!renderer.prepare(std::make_shared<const SkinPackage>(model),ScreenKind::Result,surface.target.Get()),"Bundled/legacy font renderer failed");surface.render(renderer);renderer.unload();}
         }
+        {
+            auto model=*loaded.package;SkinScreen play;play.kind=ScreenKind::Play;play.resolution={1920,1080};
+            SkinElement text;text.id="judgement-mask";text.kind=ElementKind::Text;text.binding="play.judgementCombo";text.width=600;text.height=100;text.textStyle.font="Michroma";
+            play.elements={text};model.screens[ScreenKind::Play]=play;model.manifest.supportedScreens.push_back(ScreenKind::Play);
+            Surface masks(960,540,driver);SkinRenderer glyphs;SkinDataProvider provider;
+            if(const auto error=glyphs.prepare(std::make_shared<const SkinPackage>(model),ScreenKind::Play,masks.target.Get()))throw std::runtime_error("Mask fixture: "+error->path+": "+error->message);
+            provider.beginFrame(ScreenKind::Play);provider.set(BindingId::PlayJudgementCombo,std::string("PGREAT 123"));provider.endFrame();
+            SkinGearState state;state.active=true;state.centerX=960;state.lineY=720;state.judgementColor=RGB(0,0,0);glyphs.setGearState(state);require(!glyphs.update(&provider.snapshot()),"Mask update failed");
+            const auto black=masks.render(glyphs);const auto stats=glyphs.stats();
+            state.judgementColor=RGB(255,255,255);glyphs.setGearState(state);glyphs.update(&provider.snapshot());const auto white=masks.render(glyphs);
+            require(white!=black,"Glyph mask did not color text");
+            for(const auto color:{RGB(255,32,32),RGB(32,255,32),RGB(32,32,255),RGB(255,255,32),RGB(255,32,255),RGB(32,255,255)}){
+                state.judgementColor=color;glyphs.setGearState(state);require(!glyphs.update(&provider.snapshot()),"Mask color update failed");
+                const auto colored=masks.render(glyphs);require(colored!=black&&colored!=white,"Glyph tint invisible");
+                for(size_t pixel=0;pixel<black.size();pixel+=4)if(std::equal(black.begin()+pixel,black.begin()+pixel+4,white.begin()+pixel))
+                    require(std::equal(black.begin()+pixel,black.begin()+pixel+4,colored.begin()+pixel),"Tint changed outline or background");
+            }
+            glyphs.setJudgementRainbow(true);glyphs.update(&provider.snapshot());save(output/L"judgement-mask-color.png",masks.render(glyphs),960,540);
+            require(glyphs.stats().textUploads==stats.textUploads&&glyphs.stats().textLayouts==stats.textLayouts,"Color-only update rerasterized or uploaded text");
+            provider.beginFrame(ScreenKind::Play);provider.set(BindingId::PlayJudgementCombo,std::string("PGREAT 124"));provider.endFrame();glyphs.update(&provider.snapshot());
+            require(glyphs.stats().textUploads>stats.textUploads,"Changed combo did not refresh glyph shape");
+        }
         auto invalid=*loaded.package;
         invalid.screens.at(ScreenKind::Result).elements.front().rotation=std::numeric_limits<double>::infinity();
         require(!SkinLoader{}.prepare(invalid),"nonfinite rotation accepted");
