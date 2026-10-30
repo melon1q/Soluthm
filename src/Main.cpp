@@ -458,9 +458,8 @@ std::chrono::steady_clock::time_point gJudgementUntil{};
 std::chrono::steady_clock::time_point gFpsEpoch{};
 unsigned gFpsFrameCount{};
 unsigned gMeasuredFps{};
-#ifdef BMS_FRAME_DIAGNOSTICS
 FrameStatistics gFrameStatistics;
-#endif
+int gFrameStatisticsView=-1;
 int gWindowWidth = 1240;
 int gWindowHeight = 800;
 
@@ -1614,9 +1613,7 @@ void finishSelectedChart() {
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
     gMeasuredFps = 0;
-#ifdef BMS_FRAME_DIAGNOSTICS
     gFrameStatistics.reset();
-#endif
     BMS_PERF_SESSION(executableFolder() / L"BmsPlayer-performance.csv");
     ShowWindow(gList, SW_HIDE);
     ShowWindow(gFolder, SW_HIDE);
@@ -1699,9 +1696,7 @@ void pausePlayback(bool focusMenu = true) {
 }
 
 void resumePlayback() {
-#ifdef BMS_FRAME_DIAGNOSTICS
     gFrameStatistics.suspend();
-#endif
     if (!gPaused) return;
     if (!gAudio.resume()) {
         showBrowseView();
@@ -1715,9 +1710,7 @@ void resumePlayback() {
 }
 
 void restartPlayback() {
-#ifdef BMS_FRAME_DIAGNOSTICS
     gFrameStatistics.reset();
-#endif
     if (!gPlaying || !gPaused || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     gPaused = false;
@@ -2038,6 +2031,34 @@ std::wstring memoryUsageLabel(const SystemResourceSnapshot& values) {
         std::to_wstring(static_cast<int>(std::lround(values.memoryPercent))) + L"%)";
 }
 
+void recordResourceFrame(double now) {
+    bool enabled=gShowResourceUsage;
+#ifdef BMS_FRAME_DIAGNOSTICS
+    enabled=true;
+#endif
+    if(!enabled){gFrameStatistics.reset();gFrameStatisticsView=-1;return;}
+    if(gPaused||gLoading||gStartupSplash){gFrameStatistics.suspend();return;}
+    const int view=gPlaying?1:gShowingResult?2:0;
+    if(view!=gFrameStatisticsView){gFrameStatistics.reset();gFrameStatisticsView=view;}
+    const bool alarm=gFrameStatistics.record(now);
+#ifdef BMS_FRAME_DIAGNOSTICS
+    if(alarm&&gPlaying)gAudio.triggerEffect(L"fps-drop");
+#else
+    (void)alarm;
+#endif
+}
+std::array<std::wstring,6> resourceUsageLines(const SystemResourceSnapshot& values) {
+    const auto fps=[](const wchar_t* label,double value){return std::wstring(label)+(value>0?std::to_wstring(std::lround(value)):L"--");};
+    return {
+        L"CPU = "+std::to_wstring(values.cpuPercent)+L"%",
+        memoryUsageLabel(values),
+        gCompositionEnabled?L"GPU = "+(values.gpuAvailable?std::to_wstring(values.gpuPercent)+L"%":L"--%"):L"",
+        fps(L"FPS NOW = ",gFrameStatistics.current()),
+        fps(L"FPS AVG = ",gFrameStatistics.average()),
+        fps(L"FPS 1% LOW = ",gFrameStatistics.lowOnePercent())
+    };
+}
+
 void drawResourceUsageOverlay(HDC dc) {
     if (!gShowResourceUsage || !gBackBufferPixels || gBackBufferWidth <= 0 || gBackBufferHeight <= 0) return;
     BMS_PERF_SCOPE(overlayMs);
@@ -2049,21 +2070,21 @@ void drawResourceUsageOverlay(HDC dc) {
             values.gpuAvailable = true;
         }
     }
-    const std::array<std::wstring, 3> lines{
-        L"CPU = " + std::to_wstring(values.cpuPercent) + L"%",
-        memoryUsageLabel(values),
-        gCompositionEnabled ? L"GPU = " + (values.gpuAvailable ? std::to_wstring(values.gpuPercent) + L"%" : L"--%") : L""
-    };
+    const auto lines=resourceUsageLines(values);
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ oldFont = gSmallFont ? SelectObject(dc, gSmallFont) : nullptr;
     const HFONT font = static_cast<HFONT>(GetCurrentObject(dc, OBJ_FONT));
     static HFONT measuredFont{};
-    static std::array<std::wstring, 3> measuredLines;
-    static std::array<int, 3> measuredWidths{};
+    static std::array<std::wstring, 6> measuredLines;
+    static std::array<int, 6> measuredWidths{};
     const bool fontChanged = measuredFont != font;
     measuredFont = font;
     constexpr int lineHeight = 22;
     const int right = gBackBufferWidth - 18;
+    const TextRasterCache::GpuDraw gpuResource=gGpuFrame?TextRasterCache::GpuDraw(
+        [](const uint32_t* pixels,int w,int h,int x,int y,int dw,int dh,uint64_t id){
+            return gCompositionPresenter.sprite(pixels,w,h,x,y,dw,dh,id|(uint64_t{1}<<61));
+        }):TextRasterCache::GpuDraw{};
     GdiFlush(); // Finish the game HUD before compositing cached transparent text.
     int row = gPlaying && gPractice.enabled ? 3 : 0;
     for (size_t i = 0; i < lines.size(); ++i) {
@@ -2079,9 +2100,9 @@ void drawResourceUsageOverlay(HDC dc) {
         const RECT bounds{right - measuredWidths[i], top, right, top + lineHeight};
         bool drawn = false;
         try {
-            drawn = gResourceTextRaster.draw(static_cast<uint32_t*>(gBackBufferPixels),
+            drawn = gResourceTextRaster.draw(gGpuFrame?nullptr:static_cast<uint32_t*>(gBackBufferPixels),
                 gBackBufferWidth, gBackBufferHeight, line, bounds, font, RGB(248, 250, 252), 1.0,
-                drawResourceUsageLine, false);
+                drawResourceUsageLine, false, gpuResource);
         } catch (...) { gResourceTextRaster.clear(); }
         if (!drawn) {
             drawResourceUsageLine(dc, line, bounds, font, RGB(248, 250, 252));
@@ -3119,10 +3140,6 @@ void drawGameScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
     ++gFpsFrameCount;
     const auto fpsNow = std::chrono::steady_clock::now();
-#ifdef BMS_FRAME_DIAGNOSTICS
-    if(!gPlaying || gPaused)gFrameStatistics.suspend();
-    else if(gFrameStatistics.record(std::chrono::duration<double>(fpsNow.time_since_epoch()).count()))gAudio.triggerEffect(L"fps-drop");
-#endif
     const double fpsElapsed = std::chrono::duration<double>(fpsNow - gFpsEpoch).count();
     if (fpsElapsed >= 1.0) {
         gMeasuredFps = static_cast<unsigned>(std::lround(gFpsFrameCount / fpsElapsed));
@@ -5114,6 +5131,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window, &ps);
                 return 0;
             }
+            recordResourceFrame(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             prepareAppliedSkinGpu();
 #endif

@@ -164,7 +164,11 @@ void drawAppliedSkinDc(HDC dc) {
         if(boxResized){gSkinTitleRevision=0;gSkinBgaRevision=0;InvalidateRect(gWindow,nullptr,FALSE);}
     }
 }
-void drawAppliedSkinGpu(ID2D1RenderTarget*,int width,int height) {gSkinApplication.drawGpu(float(width),float(height));}
+void drawAppliedSkinGpu(ID2D1RenderTarget*,int width,int height) {
+    gSkinApplication.drawGpu(float(width),float(height));
+    // Pause commands are queued after this background pass; keep judgement below them.
+    if(gPaused)gSkinApplication.drawGpuForeground(float(width),float(height));
+}
 void drawAppliedSkinForeground(ID2D1RenderTarget*,int width,int height) {gSkinApplication.drawGpuForeground(float(width),float(height));}
 void prepareAppliedSkinGpu() {
     gCompositionPresenter.setFrameOverlay(nullptr);gCompositionPresenter.setFrameForeground(nullptr);
@@ -173,5 +177,5 @@ void prepareAppliedSkinGpu() {
     updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
     if(captureSevenManiaSkinData(gSkinData)&&gSkinApplication.prepareGpu(gCompositionPresenter.renderTarget(),gSkinData.snapshot()))
-        {gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);gCompositionPresenter.setFrameForeground(drawAppliedSkinForeground);}
+        {gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);if(!gPaused)gCompositionPresenter.setFrameForeground(drawAppliedSkinForeground);}
 }

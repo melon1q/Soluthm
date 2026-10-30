@@ -83,7 +83,16 @@ void verifyGpu(const std::filesystem::path& output) {
     save(output/L"judgement-foreground.png",Bytes(reinterpret_cast<BYTE*>(captured.data()),reinterpret_cast<BYTE*>(captured.data())+captured.size()*4),gWindowWidth,gWindowHeight);
     gCompositionPresenter.reset();require(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight),"GPU recreation failed");
     prepareAppliedSkinGpu();require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Recreated GPU skin draw failed");
-    gPaused=true;prepareAppliedSkinGpu();require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Paused skin draw failed");
+    gPaused=true;showTimingJudgement(TimingJudgement::PGreat);prepareAppliedSkinGpu();
+    // An opaque pause/menu surface must cover judgement, unlike live gameplay notes.
+    gCompositionPresenter.rectangle(0,0,float(gWindowWidth),float(gWindowHeight),RGB(0,0,0));
+    require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Paused skin draw failed");
+    require(gCompositionPresenter.captureLastFrame(captured,gWindowWidth,gWindowHeight),"Paused skin capture failed");
+    require(std::all_of(captured.begin(),captured.end(),[](auto pixel){return (pixel&0xffffff)==0;}),"Judgement rendered over pause/menu surface");
+    save(output/L"pause-judgement-layer.png",Bytes(reinterpret_cast<BYTE*>(captured.data()),reinterpret_cast<BYTE*>(captured.data())+captured.size()*4),gWindowWidth,gWindowHeight);
+    gPaused=false;prepareAppliedSkinGpu();require(GpuTestAccess::draw(gCompositionPresenter,base,gWindowWidth),"Resume skin draw failed");
+    require(gCompositionPresenter.captureLastFrame(captured,gWindowWidth,gWindowHeight),"Resume skin capture failed");
+    require(std::any_of(captured.begin(),captured.end(),[](auto pixel){return (pixel&0xffffff)!=0;}),"Resume did not restore judgement foreground");
     gPaused=false;gPlaying=false;gGpuFrame=false;gCompositionPresenter.reset();
     drawBrowseScreen(gBackBufferDc); // drops the obsolete GPU resource domain
 }
@@ -101,6 +110,48 @@ void verifyTransitions() {
     require(!gSkinApplication.drawDc(gBackBufferDc,100000,360,data.snapshot()),"Oversized viewport accepted");
     require(gSkinApplication.drawDc(gBackBufferDc,640,360,data.snapshot()),"Valid viewport did not recover");
     ensureBackBuffer(nullptr,gWindowWidth,gWindowHeight);gShowingResult=false;
+}
+void verifyResourceFps(const std::filesystem::path& output) {
+    const bool oldUsage=gShowResourceUsage,oldPlaying=gPlaying,oldResult=gShowingResult,oldComposition=gCompositionEnabled;
+    gPlaying=true;gShowingResult=false;gPaused=false;gLoading=false;gStartupSplash=false;
+    gShowResourceUsage=false;recordResourceFrame(1000);require(gFrameStatistics.average()==0,"FPS collected while resource overlay disabled");
+    gShowResourceUsage=true;recordResourceFrame(1000);
+    for(int i=1;i<=600;++i)recordResourceFrame(1000+i*.001);
+    require(std::abs(gFrameStatistics.current()-1000)<.01&&std::abs(gFrameStatistics.average()-1000)<.01&&std::abs(gFrameStatistics.lowOnePercent()-1000)<.01,"Normal build FPS statistics not collected");
+    gPaused=true;recordResourceFrame(1100);gPaused=false;recordResourceFrame(1100.001);recordResourceFrame(1100.002);
+    require(std::abs(gFrameStatistics.average()-1000)<.01,"Pause duration affected average FPS");
+    gLoading=true;recordResourceFrame(1200);gLoading=false;recordResourceFrame(1200.001);recordResourceFrame(1200.002);
+    require(std::abs(gFrameStatistics.average()-1000)<.01,"Loading duration affected average FPS");
+    gCompositionEnabled=false;SystemResourceSnapshot values{};values.cpuPercent=12;
+    const auto lines=resourceUsageLines(values);
+    require(lines[0]==L"CPU = 12%"&&lines[1].starts_with(L"Memory = ")&&lines[3]==L"FPS NOW = 1000"&&lines[4]==L"FPS AVG = 1000"&&lines[5]==L"FPS 1% LOW = 1000","Resource FPS labels incorrect");
+    ensureBackBuffer(nullptr,gWindowWidth,gWindowHeight);
+    GdiFlush();auto* pixels=static_cast<std::uint32_t*>(gBackBufferPixels);
+    std::fill_n(pixels,std::size_t(gWindowWidth)*gWindowHeight,0xff000000u);
+    drawResourceUsageOverlay(gBackBufferDc);GdiFlush();
+    bool fpsPixels=false;
+    for(int y=58;y<124;++y)for(int x=gWindowWidth-260;x<gWindowWidth-18;++x)fpsPixels=fpsPixels||(pixels[std::size_t(y)*gWindowWidth+x]&0xffffff)!=0;
+    require(fpsPixels,"FPS text missing below CPU and memory");
+    save(output/L"resource-fps.png",Bytes(reinterpret_cast<BYTE*>(pixels),reinterpret_cast<BYTE*>(pixels)+std::size_t(gWindowWidth)*gWindowHeight*4),gWindowWidth,gWindowHeight);
+    const bool oldPractice=gPractice.enabled;
+    gPractice.enabled=true;gCompositionEnabled=true;gGpuFrame=true;
+    require(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight),"Resource GPU prepare failed");
+    drawResourceUsageOverlay(gBackBufferDc);
+    std::vector<std::uint32_t> black(std::size_t(gWindowWidth)*gWindowHeight,0xff000000u),gpuPixels;
+    require(GpuTestAccess::draw(gCompositionPresenter,black,gWindowWidth)&&gCompositionPresenter.captureLastFrame(gpuPixels,gWindowWidth,gWindowHeight),"Resource GPU capture failed");
+    bool lowVisible=false;
+    for(int y=201;y<213;++y)for(int x=gWindowWidth-260;x<gWindowWidth-18;++x)lowVisible=lowVisible||(gpuPixels[std::size_t(y)*gWindowWidth+x]&0xffffff)!=0;
+    require(lowVisible,"Practice 1% Low clipped outside old CPU upload area");
+    save(output/L"resource-fps-gpu-practice.png",Bytes(reinterpret_cast<BYTE*>(gpuPixels.data()),reinterpret_cast<BYTE*>(gpuPixels.data())+gpuPixels.size()*4),gWindowWidth,gWindowHeight);
+    gCompositionPresenter.reset();gGpuFrame=false;gPractice.enabled=oldPractice;gCompositionEnabled=false;
+    gPlaying=false;gShowingResult=true;recordResourceFrame(1300);require(gFrameStatistics.average()==0,"FPS retained across screen change");
+    recordResourceFrame(1300+1./60);require(std::abs(gFrameStatistics.average()-60)<.01,"Result screen FPS incorrect");
+    gShowResourceUsage=false;recordResourceFrame(1400);
+    require(gFrameStatistics.average()==0,"FPS reset failed when disabled");
+    GdiFlush();std::fill_n(pixels,std::size_t(gWindowWidth)*gWindowHeight,0xff000000u);drawResourceUsageOverlay(gBackBufferDc);
+    require(std::all_of(pixels,pixels+std::size_t(gWindowWidth)*gWindowHeight,[](auto p){return (p&0xffffff)==0;}),"Disabled resource overlay still visible");
+    gShowResourceUsage=oldUsage;gPlaying=oldPlaying;gShowingResult=oldResult;gCompositionEnabled=oldComposition;
+    gFrameStatistics.reset();gFrameStatisticsView=-1;
 }
 }
 int wmain(int argc,wchar_t** argv) {
@@ -129,7 +180,7 @@ int wmain(int argc,wchar_t** argv) {
         require(skinOwnsJudgement(),"Skin judgement ownership missing");
         require(savedPath()==external.wstring(),"Skin path not saved");if(rml)require(gRmlSettingsPage.focused()=="skin-load","Picker did not restore focus");
         {std::ifstream file(config,std::ios::binary);const std::string ini{std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};require(ini.find("utf8:")!=std::string::npos,"Unicode path was not stored as ASCII-safe bytes");}
-        if(rml)paintPage(output/L"settings-skin.png");verifyDcCache();verifyGpu(output);verifyTransitions();
+        if(rml)paintPage(output/L"settings-skin.png");verifyDcCache();verifyGpu(output);verifyTransitions();verifyResourceFps(output);
         const auto bad=output/L"bad.semaskin";{std::ofstream file(bad);file<<"not zip";}
         gSkinPicker=[&](HWND)->std::optional<std::filesystem::path>{return bad;};activateSkinControl("skin-load");
         require(!gSkinApplication.active()&&gSkinRetryPending&&gSkinWanted==bad&&savedPath()==external.wstring(),"Failed load did not enter blank/retry state");
