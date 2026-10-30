@@ -293,6 +293,8 @@ TurntableImage gTurntableImage;
 TurntableImage gBlackKeyImage;
 TurntableImage gWhiteKeyImage;
 TurntableImage gHudSlotImage;
+TurntableImage gHiSpeedSlotImage, gGaugeSlotImage;
+HFONT gGaugeModeFont{};
 TurntableImage gHitSplashSheet;
 int gTargetFps = 240;
 int gJudgeLineOffset{};
@@ -436,6 +438,9 @@ double gNoteSpeed = 1.0;
 int gNoteHeight = 12;
 JudgementProfile gJudgementProfile = JudgementProfile::Normal;
 GrooveGaugeMode gGrooveGaugeMode = GrooveGaugeMode::Normal;
+const wchar_t* activeGaugeModeText() {
+    switch(gGrooveGaugeMode){case GrooveGaugeMode::Easy:return L"EASY";case GrooveGaugeMode::Hard:return L"HARD";default:return L"NORMAL";}
+}
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
 std::array<UINT, 8> gPendingLaneKeys{};
 int gCaptureLane{};
@@ -3347,20 +3352,22 @@ void drawGameScreen(HDC dc) {
     for (int slot = 0; slot < iconCount; ++slot) {
         const int x = iconLeft + slot * (iconSize + iconGap);
         const RECT iconRect{ x, iconTop, x + iconSize, iconTop + iconSize };
-        if (directRaster && gHudSlotImage.loaded()) {
+        const auto& slotImage=slot==0&&gHiSpeedSlotImage.loaded()?gHiSpeedSlotImage:
+            slot==1&&gGaugeSlotImage.loaded()?gGaugeSlotImage:gHudSlotImage;
+        if (directRaster && slotImage.loaded()) {
             GdiFlush();
-            gHudSlotImage.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
+            slotImage.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
                 x + iconSize / 2, iconTop + iconSize / 2, 0.0, iconSize);
         } else {
             fillRect(dc, iconRect, RGB(48, 52, 58));
             frameRect(dc, iconRect, RGB(139, 148, 160));
         }
-        if (slot == 0) {
-            const std::wstring speed = number(gNoteSpeed, 2) + L"x";
-            RECT valueRect{ x + 2, iconTop + 2, x + iconSize - 2, iconTop + iconSize - 2 };
+        if (slot <= 1) {
+            const std::wstring speed = slot==0?number(gNoteSpeed,2)+L"x":activeGaugeModeText();
+            RECT valueRect{ x + 2, iconTop + 12, x + iconSize - 2, iconTop + iconSize - 2 };
             SetTextColor(dc, RGB(24, 28, 33));
             SetBkMode(dc, TRANSPARENT);
-            HGDIOBJ oldValueFont = SelectObject(dc, gHudBoldFont ? gHudBoldFont : gFont);
+            HGDIOBJ oldValueFont = SelectObject(dc, slot==1&&gGaugeModeFont?gGaugeModeFont:gHudBoldFont?gHudBoldFont:gFont);
             DrawTextW(dc, speed.c_str(), static_cast<int>(speed.size()), &valueRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             SelectObject(dc, oldValueFont);
         }
@@ -4749,6 +4756,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gBrowseLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gBrowseMetadataFont = CreateFontW(-30, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gHudBoldFont = CreateFontW(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gGaugeModeFont = CreateFontW(-13,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
         const bool hudFontLoaded = gEmbeddedHudFont.load();
         const auto hudFace = hudFontLoaded ? L"Michroma" : L"Segoe UI";
         gComboFont = CreateFontW(-64, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, hudFace);
@@ -5218,6 +5226,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gBrowseMetadataFont) DeleteObject(gBrowseMetadataFont);
         if (gSongRowImages) ImageList_Destroy(gSongRowImages);
         if (gHudBoldFont) DeleteObject(gHudBoldFont);
+        if (gGaugeModeFont) DeleteObject(gGaugeModeFont);
         if (gComboFont) DeleteObject(gComboFont);
         if (gJudgementFont) DeleteObject(gJudgementFont);
         gEmbeddedHudFont.reset();
@@ -5347,6 +5356,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
             provider.set(BindingId::PlayCombo,static_cast<std::int64_t>(gFeedback.combo()));
             provider.set(BindingId::PlayScore,static_cast<std::int64_t>(gResultScore.value()));
             provider.set(BindingId::PlayGauge,gGrooveGauge.value());
+            provider.setWide(BindingId::PlayGaugeMode,activeGaugeModeText());
             provider.set(BindingId::PlayPaused,gPaused);
             if(!gChartOptions.crazy.contains(L"hidjudge") && !gJudgementText.empty() && std::chrono::steady_clock::now()<gJudgementUntil){provider.setWide(BindingId::PlayJudgement,gJudgementText);provider.setWide(BindingId::PlayJudgementCombo,combinedJudgementText(gJudgementText,gFeedback.combo()));}
         } else if(screen==ScreenKind::Result) {
@@ -5394,6 +5404,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             loadRasterPngFile(whiteKeyPath, gWhiteKeyImage);
             const auto hudSlotPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hud-icon-slot.png";
             loadRasterPngFile(hudSlotPath, gHudSlotImage);
+            loadRasterPngFile(hudSlotPath.parent_path()/L"hud-hi-speed.png",gHiSpeedSlotImage);
+            loadRasterPngFile(hudSlotPath.parent_path()/L"hud-gauge-mode.png",gGaugeSlotImage);
             const auto hitSplashPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hit-splash.png";
             if (loadRasterPngFile(hitSplashPath, gHitSplashSheet))
                 gFeedback.setSpriteSheet(gHitSplashSheet.width(), gHitSplashSheet.height(), gHitSplashSheet.pixels());

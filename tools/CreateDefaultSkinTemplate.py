@@ -7,7 +7,7 @@ def png():
  return b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',1,1,8,6,0,0,0))+c(b'IDAT',zlib.compress(b'\0\xff\xff\xff\xff'))+c(b'IEND',b'')
 files={'assets/images/pixel.png':png(),'assets/fonts/Michroma-Regular.ttf':(root/'Assets/Fonts/Michroma-Regular.ttf').read_bytes()}
 files['licenses/Michroma-OFL.txt']=(root/'Assets/Fonts/Licenses/Michroma-OFL.txt').read_bytes()
-for name in ['hud-icon-slot.png','turntable.png','whitebutton.png','blackbutton.png']:
+for name in ['hud-icon-slot.png','hud-hi-speed.png','hud-gauge-mode.png','turntable.png','whitebutton.png','blackbutton.png']:
  files['assets/images/'+name]=(root/'Assets'/name).read_bytes()
 # Match KeyDeck's four concentric scratch rims, with transparent centre.
 def scratch_rim():
@@ -23,6 +23,7 @@ def scratch_rim():
  return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,w,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows)))+chunk(b'IEND',b'')
 files['assets/images/scratch-rim.png']=scratch_rim()
 resources={'scratch-rim':'assets/images/scratch-rim.png','hud-font':'assets/fonts/Michroma-Regular.ttf','pixel':'assets/images/pixel.png','slot':'assets/images/hud-icon-slot.png','disc':'assets/images/turntable.png','white-key':'assets/images/whitebutton.png','black-key':'assets/images/blackbutton.png'}
+resources.update({'hi-speed-slot':'assets/images/hud-hi-speed.png','gauge-mode-slot':'assets/images/hud-gauge-mode.png'})
 def image(id,x,y,w,h,res='pixel',rgb=(64,64,64),**kw):
  return dict(id=id,type='image',resource=res,x=x,y=y,width=w,height=h,tint=dict(zip(['r','g','b'],rgb)),**kw)
 def text(id,text,x,y,w,h,size=32,rgb=(245,248,252),binding='',kind='text'):
@@ -66,8 +67,10 @@ part(image('gear-gauge-interior',gaugeX+2,gaugeY+2,gaugeW-4,24,rgb=(43,54,65)))
 part(image('gear-gauge-fill-reference',gaugeX+2,gaugeY+2,(gaugeW-4)*.2,24,rgb=(255,255,255)))
 iconX=left+(width-(52*4+7*3))/2
 for i in range(4):
- part(image(f'gear-icon-{i}',iconX+i*59,gaugeY+36,52,52,'slot',(255,255,255)))
-part(text('gear-speed-reference','1.00x',iconX,gaugeY+36,52,52,16,(24,28,33)))
+ part(image(f'gear-icon-{i}',iconX+i*59,gaugeY+36,52,52,'hi-speed-slot' if i==0 else 'gauge-mode-slot' if i==1 else 'slot',(255,255,255)))
+part(text('gear-speed-reference','1.00x',iconX,gaugeY+48,52,40,16,(24,28,33)))
+part(text('gear-gauge-mode','NORMAL',iconX+59,gaugeY+48,52,40,13,(24,28,33),binding='play.gaugeMode'))
+gear[-1]['default']='NORMAL'
 play=gear+play
 result=[image('result-reference-background',0,0,1920,1080,rgb=(10,14,21)),text('title','RESULT',32,44,1856,60,38,binding='song.title'),text('level','12',32,105,1856,40,28,(162,213,236),'chart.levelText'),text('artist','작곡가',32,145,1856,33,24,(218,228,240),'song.artist'),text('rank','AA',0,425,1920,130,112,(255,214,20),'result.rank'),text('score','882460',0,566,1920,69,52,binding='result.score',kind='number'),text('clear','CLEAR',0,638,1920,46,32,(74,222,128),'result.clearType')]
 manifest=dict(format='SevenMania.Skin',formatVersion=1,id='sevenmania.default-reference',name='기본 외형 참고 템플릿',author='SevenMania',skinVersion='1.0.0',description='Editable reference from native layout. Not a complete conversion of native UI. Speed/judge/gauge labels use reference values; native lists, notes and interactions remain engine-owned.',resolution=dict(width=1920,height=1080),supportedScreens=['select','play','result'],resourcePaths=resources)

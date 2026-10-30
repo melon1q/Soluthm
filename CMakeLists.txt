@@ -73,7 +73,7 @@ add_executable(BmsFrameStatisticsTests tests/FrameStatisticsTests.cpp)
 target_include_directories(BmsFrameStatisticsTests PRIVATE src)
 add_test(NAME BmsFrameStatisticsTests COMMAND BmsFrameStatisticsTests)
 
-foreach(test_asset turntable.png blackbutton.png whitebutton.png hud-icon-slot.png hit-splash.png levelchange.mp3 click.mp3)
+foreach(test_asset turntable.png blackbutton.png whitebutton.png hud-icon-slot.png hud-hi-speed.png hud-gauge-mode.png hit-splash.png levelchange.mp3 click.mp3)
     add_custom_command(TARGET BmsPlayerTest POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BmsPlayerTest>/Assets
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/Assets/${test_asset} $<TARGET_FILE_DIR:BmsPlayerTest>/Assets/${test_asset})
@@ -329,6 +329,8 @@ endforeach()
 add_custom_command(TARGET BmsPlayer POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses"
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/pl_mpeg/NOTICE.txt" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/PL_MPEG.txt")
+add_custom_command(TARGET BmsPlayer POST_BUILD
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/hud-hi-speed.png" "${CMAKE_SOURCE_DIR}/Assets/hud-gauge-mode.png" "$<TARGET_FILE_DIR:BmsPlayer>/Assets")
 
 # Every standalone skin renderer uses the same built-in font faces as the game.
 foreach(font_target SevenManiaSkinRenderTests SevenManiaSkinBindingTests SevenManiaSkinApplicationTests SevenManiaSkinEditor)

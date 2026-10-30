@@ -11,7 +11,7 @@ std::string resolve(SkinElement element,const SkinDataSnapshot* snapshot,ScreenK
     std::string output;SkinBindingResolver::resolve(element,binding,snapshot,output);return output;
 }
 void units() {
-    require(SkinBindingRegistry::definitions().size()==18,"Registry count changed");
+    require(SkinBindingRegistry::definitions().size()==19,"Registry count changed");
     require(!SkinBindingRegistry::find("unknown")&&!SkinBindingRegistry::find(BindingId::Invalid),"Unknown key accepted");
     SkinDataProvider provider;provider.beginFrame(ScreenKind::Play);
     require(provider.setWide(BindingId::SongTitle,L"한글 日本語 ABC"),"UTF-16 conversion failed");
@@ -20,9 +20,11 @@ void units() {
     require(!provider.set(BindingId::PlayGauge,std::numeric_limits<double>::infinity()),"Infinity accepted");
     require(!provider.set(BindingId::ResultScore,std::int64_t(1)),"Wrong scope accepted");
     require(!provider.set(BindingId::SongArtist,std::string("\xff")),"Malformed UTF-8 accepted");
+    require(provider.setWide(BindingId::PlayGaugeMode,L"HARD"),"Gauge mode string rejected");
+    require(!provider.set(BindingId::PlayGaugeMode,1.0),"Gauge mode accepted wrong type");
     provider.endFrame();const auto frozen=provider.snapshot();
     const auto revision=provider.snapshot().revision();
-    provider.beginFrame(ScreenKind::Play);provider.setWide(BindingId::SongTitle,L"한글 日本語 ABC");provider.set(BindingId::PlayScore,std::int64_t(882460));provider.endFrame();
+    provider.beginFrame(ScreenKind::Play);provider.setWide(BindingId::SongTitle,L"한글 日本語 ABC");provider.set(BindingId::PlayScore,std::int64_t(882460));provider.setWide(BindingId::PlayGaugeMode,L"HARD");provider.endFrame();
     require(provider.snapshot().revision()==revision,"Unchanged values bumped revision");
     SkinElement e;e.kind=ElementKind::Number;e.binding="play.score";e.numberFormat.grouping=true;
     require(resolve(e,&provider.snapshot())=="882,460","Grouping failed");
@@ -130,6 +132,13 @@ void integration(const std::filesystem::path& packagePath,const std::filesystem:
     const auto score=gResultScore.value();const auto gauge=gGrooveGauge.value();const auto combo=gFeedback.combo();
     captureSevenManiaSkinData(provider);
     require(gResultScore.value()==score&&gGrooveGauge.value()==gauge&&gFeedback.combo()==combo,"Capture mutated gameplay");
+    for(const auto mode:{GrooveGaugeMode::Normal,GrooveGaugeMode::Easy,GrooveGaugeMode::Hard}){
+        gGrooveGaugeMode=mode;captureSevenManiaSkinData(provider);
+        const std::string name=mode==GrooveGaugeMode::Hard?"HARD":mode==GrooveGaugeMode::Easy?"EASY":"NORMAL";
+        require(std::get<std::string>(provider.snapshot().value(BindingId::PlayGaugeMode))==name,"Actual gauge mode capture incorrect");
+        require(gGrooveGauge.value()==gauge,"Gauge label capture changed gauge amount");
+    }
+    gGrooveGaugeMode=GrooveGaugeMode::Normal;
     require(!renderer.prepare(loaded.package,ScreenKind::Play,surface.target.Get())&&!renderer.update(&provider.snapshot()),"Play prepare failed");
     require(renderer.displayText("score")=="0,100,000"&&renderer.displayText("combo")=="1"&&renderer.displayText("judgement")=="GREAT"&&renderer.displayText("bpm")=="180.5","Actual play state mismatch");
     auto playPixels=surface.render(renderer);save(output/L"play-before.png",playPixels,640,360);
@@ -164,12 +173,39 @@ void integration(const std::filesystem::path& packagePath,const std::filesystem:
     gFeedback.reset();gPaused=false;
 }
 }
+void gearIcons(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    auto loaded=SkinLoader{}.load(defaultSkinPath());require(bool(loaded),"Updated gear skin failed validation");
+    const auto& elements=loaded.package->screens.at(ScreenKind::Play).elements;
+    auto element=[&](const std::string& id)->const SkinElement&{
+        const auto found=std::find_if(elements.begin(),elements.end(),[&](const auto& e){return e.id==id;});
+        require(found!=elements.end(),"Gear element missing");return *found;
+    };
+    require(element("gear-icon-0").resource=="hi-speed-slot"&&element("gear-icon-1").resource=="gauge-mode-slot","Gear icons share a generic image");
+    require(loaded.package->resources.at("hi-speed-slot").width==64&&loaded.package->resources.at("gauge-mode-slot").width==64,"Supplied icon images missing");
+    require(element("gear-gauge-mode").binding=="play.gaugeMode","Gauge label not bound");
+    Surface surface(1920,1080,driver);SkinRenderer renderer;SkinDataProvider provider;
+    require(!renderer.prepare(loaded.package,ScreenKind::Play,surface.target.Get()),"Gear renderer preparation failed");
+    SkinGearState gear;gear.active=true;gear.lineY=720;gear.speed=6.5;
+    const double centers[]={342,960,1578};
+    for(int position=0;position<3;++position){
+        gear.position=position;gear.centerX=centers[position];renderer.setGearState(gear);
+        Bytes previous;
+        for(const auto* mode:{"NORMAL","EASY","HARD"}){
+            provider.beginFrame(ScreenKind::Play);provider.set(BindingId::PlayGaugeMode,std::string(mode));provider.endFrame();
+            require(!renderer.update(&provider.snapshot()),"Gauge icon update failed");
+            require(renderer.displayText("gear-gauge-mode")==mode&&renderer.displayText("gear-speed-reference")=="6.50x","Gauge/speed icon text incorrect");
+            const auto pixels=surface.render(renderer);require(previous.empty()||pixels!=previous,"Gauge mode did not change icon pixels");previous=pixels;
+            if(position==1)save(output/(std::string("gear-icons-")+mode+".png"),pixels,1920,1080);
+        }
+    }
+}
 int wmain(int argc,wchar_t** argv) {
     try {
         if(argc<3)return 2;hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
         struct Apartment{~Apartment(){CoUninitialize();}} apartment;
         const auto output=std::filesystem::path(argv[2]);std::filesystem::create_directories(output);
-        units();integration(argv[1],output,argc>3?D3D_DRIVER_TYPE_HARDWARE:D3D_DRIVER_TYPE_WARP);
+        const auto driver=argc>3?D3D_DRIVER_TYPE_HARDWARE:D3D_DRIVER_TYPE_WARP;
+        units();integration(argv[1],output,driver);gearIcons(output,driver);
         std::cout<<"Skin binding checks: "<<checks<<"; actual engine capture, Unicode raster, 50 prepare/update/draw/unload cycles\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

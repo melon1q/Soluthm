@@ -38,7 +38,7 @@ void prepare(){
  if(auto e=renderer.prepare(loaded.package,kind,target.Get()))throw std::runtime_error(e->message);
  if(kind==ScreenKind::Play){const double centers[]={342,960,1578};renderer.setJudgementAnchor(centers[editorGearPosition(doc)],720,vw,vh);renderer.setJudgementOffset(0);}
  SkinDataProvider provider;provider.beginFrame(kind);for(auto& d:SkinBindingRegistry::definitions())if(SkinBindingRegistry::allowed(d.id,kind)){
- if(d.type==BindingType::String)provider.set(d.id,std::string(d.id==BindingId::SongTitle?"Test Song":d.id==BindingId::SongArtist?"Test Artist":d.id==BindingId::ResultRank?"AA":"CLEAR"));
+ if(d.type==BindingType::String)provider.set(d.id,std::string(d.id==BindingId::SongTitle?"Test Song":d.id==BindingId::SongArtist?"Test Artist":d.id==BindingId::ResultRank?"AA":d.id==BindingId::PlayGaugeMode?"NORMAL":"CLEAR"));
  else if(d.type==BindingType::Integer)provider.set(d.id,std::int64_t(d.id==BindingId::PlayCombo?256:882460));else if(d.type==BindingType::Real)provider.set(d.id,d.id==BindingId::ChartLevel?12.0:150.0);else provider.set(d.id,true);}
  provider.endFrame();if(auto e=renderer.update(&provider.snapshot()))throw std::runtime_error(e->message);InvalidateRect(canvas,nullptr,FALSE);
 }

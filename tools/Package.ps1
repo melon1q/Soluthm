@@ -14,7 +14,7 @@ $runtimeFiles = @(
     'Assets/Fonts/Michroma-Regular.ttf', 'Assets/Fonts/Oxanium-Regular.ttf', 'Assets/Fonts/Oxanium-Bold.ttf',
     'Assets/Fonts/Licenses/Michroma-OFL.txt', 'Assets/Fonts/Licenses/Oxanium-OFL.txt',
     'Assets/turntable.png', 'Assets/blackbutton.png', 'Assets/whitebutton.png',
-    'Assets/hud-icon-slot.png', 'Assets/hit-splash.png', 'Assets/startup-splash.png',
+    'Assets/hud-icon-slot.png', 'Assets/hud-hi-speed.png', 'Assets/hud-gauge-mode.png', 'Assets/hit-splash.png', 'Assets/startup-splash.png',
     'Assets/levelchange.mp3', 'Assets/click.mp3',
     'Assets/UI/song-list.rml', 'Assets/UI/song-list.rcss',
     'Assets/UI/settings.rml', 'Assets/UI/settings.rcss', 'Assets/UI/settings-probe.rml',
