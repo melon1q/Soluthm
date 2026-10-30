@@ -337,3 +337,10 @@ foreach(font_target SevenManiaSkinRenderTests SevenManiaSkinBindingTests SevenMa
  target_sources(${font_target} PRIVATE src/app.rc)
 endforeach()
 set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/Oxanium-Regular.ttf" "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/Oxanium-Bold.ttf")
+# Opt-in real-application memory transition diagnostic. Keep settings/assets isolated.
+add_executable(BmsMemoryTransitionTests EXCLUDE_FROM_ALL tests/MemoryTransitionTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+set_target_properties(BmsMemoryTransitionTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/MemoryTransition")
+target_compile_definitions(BmsMemoryTransitionTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
+target_link_libraries(BmsMemoryTransitionTests PRIVATE bms_core bms_song_selection sevenmania_skin_render comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+bms_attach_song_list_ui(BmsMemoryTransitionTests)
+add_custom_command(TARGET BmsMemoryTransitionTests POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets" "$<TARGET_FILE_DIR:BmsMemoryTransitionTests>/Assets")
