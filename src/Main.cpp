@@ -30,6 +30,7 @@ bool skinOwnsJudgement();
 #include "PerformanceTrace.h"
 #include "ExperimentProfile.h"
 #include "BgaRaster.h"
+#include "AsyncBgaRaster.h"
 #include "VideoBga.h"
 #include "AsyncVideoBga.h"
 #include "BgaVideoLayers.h"
@@ -345,7 +346,7 @@ int gBgaBackplateScratchWidth{};
 int gBgaBackplateDarkness = -1, gBgaBackplateTransparency = -1;
 int gBgaBackplateBrightness = -1;
 std::unordered_map<COLORREF, HBRUSH> gBrushCache;
-BgaRaster gBgaRaster;
+AsyncBgaRaster gBgaRaster;
 AsyncVideoBga gVideoBga;
 BgaVideoLayers gBgaVideos;
 double gPoorBgaStart=-1;
@@ -1601,6 +1602,7 @@ void finishSelectedChart() {
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
     gMissBgaUntil = 0;
     gBgaRaster.reset();
+    gBgaRaster.start(gCharts[static_cast<size_t>(index)], gWindowWidth, gWindowHeight, gPlayhead);
     gBgaBackplateDirty = true;
     updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
     gJudgementText.clear();
@@ -1742,7 +1744,7 @@ void restartPlayback() {
     gComboPop.reset();
     gJudgementPop.reset();
     gTextRaster.clear(); gHudTextRaster.clear();
-    gBgaRaster.reset();
+    gBgaRaster.start(chart, gWindowWidth, gWindowHeight, gPlayhead);
     if (!chart.fallbackVideo.empty()) {
         gVideoBga.request(std::max(0.0, gPlayhead - gBgaVideoStartSeconds), gWindowWidth, gWindowHeight);
         gVideoBga.waitUntilPrepared();
@@ -2431,6 +2433,7 @@ bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
     gBgaBackplateBitmap = CreateDIBSection(referenceDc, &info, DIB_RGB_COLORS, &gBgaBackplatePixels, nullptr, 0);
     if (!gBgaBackplateBitmap) return false;
     gBgaBackplateOriginalBitmap = SelectObject(gBgaBackplateDc, gBgaBackplateBitmap);
+    std::fill_n(static_cast<uint32_t*>(gBgaBackplatePixels), static_cast<size_t>(width) * height, 0xff0a0e15u);
     gBgaBackplateWidth = width;
     gBgaBackplateHeight = height;
     gBgaBackplateDirty = true;
@@ -2442,6 +2445,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const auto layout=bms::chartLayout(chart,fieldX,laneWidth,scratchWidth>0?scratchWidth:laneWidth);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
+    gBgaRaster.canvas(width, height);
+    if (gBgaRaster.update(gPlayhead)) gBgaBackplateDirty = true;
     const bool hybrid = hybridRendererEnabled && gGpuFrame && dc == gBackBufferDc && gBackBufferPixels;
     static bool previousHybrid = false;
     static uint64_t backgroundGeneration = 0;
@@ -2500,7 +2505,17 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gBgaDarkness != gBgaBackplateDarkness || gLaneTransparency != gBgaBackplateTransparency || gBgaBrightness != gBgaBackplateBrightness) {
         gBgaBackplateDirty = true;
     }
-    if (gBgaBackplateDirty) {
+    bool imagesPrepared=true;
+    if(gBgaBrightness>0) {
+        for(int layer=0;layer<4;++layer)if(!visibleImages[layer].empty()&&!layerFrames[layer]) {
+            const auto id=bms::assetId(chart,visibleImages[layer]);const auto file=chart.bitmaps.find(id);
+            if(file!=chart.bitmaps.end()&&BgaVideoLayers::isVideo(file->second))continue;
+            imagesPrepared=gBgaRaster.prepared(chart,visibleImages[layer],!chart.bmson&&(layer==2||layer==3),authoredColor[layer]?&colors[layer]:nullptr)&&imagesPrepared;
+        }
+        if(!switchFrame.id.empty())imagesPrepared=gBgaRaster.prepared(chart,switchFrame.id,true,&switchFrame.color)&&imagesPrepared;
+    }
+    // Retain the previous complete backdrop while a cold image is being prepared.
+    if (gBgaBackplateDirty && imagesPrepared) {
         BMS_PERF_SCOPE(backplateBuildMs);
         BMS_PERF_SET(rebuiltBga, true);
         const RECT cacheRect{ 0, 0, width, height };

@@ -21,9 +21,11 @@ class VideoBga {
     ComPtr<IMFSourceReader> reader_;
     Frame current_, pending_;
     bool hasPending_{};
+    bool needsMore_{};
     UINT32 width_{}, height_{};
     int stride_{};
     LONGLONG duration_{};
+    LONGLONG lastCatchupSeek_=-1;
     double frameRate_=30;
     LONGLONG timestampOrigin_{};
     bool hasTimestampOrigin_{};
@@ -77,9 +79,9 @@ class VideoBga {
 
 public:
     void reset() {
-        reader_.Reset(); current_ = {}; pending_ = {}; hasPending_ = false;
+        reader_.Reset(); current_ = {}; pending_ = {}; hasPending_ = needsMore_ = false;
         width_ = height_ = 0; stride_ = 0; duration_ = 0;
-        timestampOrigin_ = 0; hasTimestampOrigin_ = false;
+        timestampOrigin_ = 0; hasTimestampOrigin_ = false; lastCatchupSeek_=-1;
     }
 
     bool open(const std::filesystem::path& path) {
@@ -110,7 +112,8 @@ public:
         return true;
     }
 
-    bool update(double seconds, bool loop = true) {
+    bool update(double seconds, bool loop = true, int decodeBudget = 240) {
+        needsMore_=false;
         if (!reader_) return false;
         bool changed = false;
         const bool firstUpdate = !hasTimestampOrigin_;
@@ -126,12 +129,13 @@ public:
             : static_cast<LONGLONG>(std::max(0.0, seconds) * 10'000'000.0);
         if ((!current_.pixels.empty() && target < current_.time) ||
             (firstUpdate && target > 10'000'000) ||
-            (!current_.pixels.empty() && target - current_.time > 100'000'000)) {
+            (!current_.pixels.empty() && target - current_.time > 20'000'000 && (lastCatchupSeek_<0 || target-lastCatchupSeek_>10'000'000 || target<lastCatchupSeek_))) {
             if (!seekStart(target)) return false;
+            lastCatchupSeek_=target;
             current_ = {};
             pending_ = {}; hasPending_ = false;
         }
-        for (int count = 0; count < 240; ++count) {
+        for (int count = firstUpdate?1:0; count < std::clamp(decodeBudget,2,240); ++count) {
             if (hasPending_) {
                 if (pending_.time > target) break;
                 current_ = std::move(pending_); pending_ = {}; hasPending_ = false; changed = true;
@@ -143,11 +147,14 @@ public:
             if (duration_ <= 0 && !current_.pixels.empty()) duration_ = current_.time + 333'333;
             hasPending_ = false;
         }
+        needsMore_=hasPending_ && pending_.time<=target;
         return changed;
     }
 
     const std::vector<uint32_t>& pixels() const { return current_.pixels; }
     double frameRate() const{return frameRate_;}
+    bool needsMore() const{return needsMore_;}
+    double positionSeconds() const{return current_.time/10'000'000.0;}
     int width() const { return static_cast<int>(width_); }
     int height() const { return static_cast<int>(height_); }
     bool ready() const { return !current_.pixels.empty(); }

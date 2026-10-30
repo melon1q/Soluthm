@@ -18,6 +18,7 @@
 // Decode and resize each asset once, then compose premultiplied pixels without
 // GDI+'s per-event full-screen software DrawImage resampling.
 class BgaRaster {
+    friend class AsyncBgaRaster;
     struct Image {
         int width{}, height{};
         bool opaque = true;
@@ -30,6 +31,7 @@ class BgaRaster {
     size_t sourceBytes_{}, scaledBytes_{};
     int width_{}, height_{};
     unsigned long long clock_{};
+    bool backgroundDecode_{};
     static constexpr size_t sourceLimit = 64ull * 1024 * 1024;
     static constexpr size_t scaledLimit = 256ull * 1024 * 1024;
 
@@ -42,7 +44,11 @@ class BgaRaster {
         }
     }
     Image* source(const std::filesystem::path& path) {
+        if(backgroundDecode_)return decodeSource(path);
         BMS_PERF_SCOPE(decodeMs);
+        return decodeSource(path);
+    }
+    Image* decodeSource(const std::filesystem::path& path) {
         const auto extension = bms::toLower(path.extension().wstring());
         if (extension == L".mp4" || extension == L".mpeg" || extension == L".mpg" || extension == L".wmv" || extension == L".avi" || extension == L".mov" || extension == L".m4v" || extension==L".m1v" || extension==L".m2v") return nullptr;
         const auto key = path.wstring();

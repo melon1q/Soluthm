@@ -81,6 +81,39 @@ int wmain(int argc, wchar_t** argv) {
             const std::atomic_bool cancel{true};layers.prepare(chart,32,32,&cancel);
             require(!layers.declared() && layers.failures()==0,"cancelled video preparation continued");
         }
+        {
+            bms::Chart many;
+            for(int i=0;i<40;++i){const auto id=std::to_wstring(i+100);many.bitmaps[id]=clip;many.bga.push_back({double(i*4),bms::BgaLayer::Base,id});}
+            BgaVideoLayers layers;layers.prepare(many,32,32);
+            require(layers.residentPlayers()<=2,"prepared every movie instead of a bounded window");
+            for(double time:{0.,5.1,81.1,0.}){
+                const auto frame=layers.frame(many,0,time,32,32,true);
+                require(frame&&frame->pixels.front()==(std::fmod(time,4.)>=1.?0xff00ff00u:0xffff0000u),"bounded movie pool changed clock or seek");
+                require(layers.residentPlayers()<=2,"movie pool grew while switching assets");
+            }
+            const auto held=layers.frame(many,0,0,32,32,true);layers.reset();
+            require(held&&held->pixels.front()==0xffff0000u,"pool reset modified a published frame");
+        }
+        {
+            VideoBga sliced;require(sliced.open(clip)&&sliced.update(0),"budget fixture failed");
+            sliced.update(1.9,false,2);require(sliced.needsMore(),"decoder ignored its catch-up budget");
+            for(int i=0;i<30&&sliced.needsMore();++i)sliced.update(1.9,false,2);
+            require(!sliced.needsMore()&&sliced.pixels().front()==0xff00ff00u,"budgeted decoder never caught up");
+            AsyncVideoBga async;async.open(clip,32,32,false);require(async.waitUntilPrepared(),"budgeted async open failed");
+            async.request(1.9,32,32);require(async.waitUntilPrepared(),"budgeted async did not finish");
+            const auto frame=async.frame();require(frame&&std::abs(frame->timeSeconds-1.9)<.101&&frame->requestedSeconds==1.9,"async wait returned a stale movie frame");
+        }
+        {
+            bms::Chart layered;for(const auto* id:{L"01",L"02",L"03",L"00"})layered.bitmaps[id]=clip;
+            layered.bga={{0,bms::BgaLayer::Base,L"01"},{1,bms::BgaLayer::Layer,L"02"},{2,bms::BgaLayer::Layer2,L"03"}};
+            BgaVideoLayers layers;layers.prepare(layered,32,32);
+            const auto base=layers.frame(layered,0,2.1,32,32,true);
+            const auto middle=layers.frame(layered,2,2.1,32,32,true);
+            const auto top=layers.frame(layered,3,2.1,32,32,true);
+            const auto poor=layers.frame(layered,1,2.1,32,32,true,2.0);
+            require(base&&middle&&top&&poor&&base->pixels.front()==0xff0000ffu&&middle->pixels.front()==0xff00ff00u&&top->pixels.front()==0xffff0000u&&poor->pixels.front()==0xffff0000u,"movie pool mixed independent layer clocks or POOR restart");
+            require(layers.residentPlayers()<=8,"layered movie pool exceeded its limit");
+        }
         // Optional, read-only checks against real song video formats.
         for (int argument = 2; argument < argc; ++argument) {
             if(bms::toLower(std::filesystem::path(argv[argument]).extension().wstring())==L".bms")continue;

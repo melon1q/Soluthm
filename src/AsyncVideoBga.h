@@ -12,7 +12,7 @@
 // so video cannot build an unbounded queue or block the note/input loop.
 class AsyncVideoBga {
 public:
-    struct Frame { int width{}, height{},sourceWidth{},sourceHeight{}; uint64_t generation{}; std::vector<uint32_t> pixels; };
+    struct Frame { int width{}, height{},sourceWidth{},sourceHeight{}; uint64_t generation{}; double timeSeconds{},requestedSeconds{}; std::vector<uint32_t> pixels; };
 private:
     mutable std::mutex mutex_;
     std::condition_variable changed_;
@@ -43,18 +43,20 @@ public:
                 if (video.open(path)) {
                     uint64_t consumed = 0, generation = 0;
                     int scaledWidth = 0, scaledHeight = 0;
+                    bool catchingUp=false;
                     for (;;) {
                         double time; int width, height;
                         {
                             std::unique_lock lock(mutex_);
-                            changed_.wait(lock, [&] { return stopping_ || request_ != consumed; });
+                            changed_.wait(lock, [&] { return stopping_ || request_ != consumed || catchingUp; });
                             if (stopping_) break;
                             consumed = request_; time = desiredTime_; width = desiredWidth_; height = desiredHeight_;
                         }
-                        const bool updated = video.update(time*(overrideFps>0?overrideFps/video.frameRate():1),loop);
+                        const bool updated = video.update(time*(overrideFps>0?overrideFps/video.frameRate():1),loop,12);
+                        catchingUp=video.needsMore();
                         std::shared_ptr<Frame> frame;
                         if (video.ready() && (updated || width != scaledWidth || height != scaledHeight)) {
-                            frame = std::make_shared<Frame>(); frame->width=width;frame->height=height;frame->sourceWidth=video.width();frame->sourceHeight=video.height();
+                            frame = std::make_shared<Frame>(); frame->width=width;frame->height=height;frame->sourceWidth=video.width();frame->sourceHeight=video.height();frame->timeSeconds=video.positionSeconds()/(overrideFps>0?overrideFps/video.frameRate():1);frame->requestedSeconds=time;
                             if (scaler.scale(video.width(), video.height(), video.pixels(), width, height, frame->pixels)) {
                                 frame->generation = ++generation;
                                 scaledWidth = width; scaledHeight = height;
@@ -64,7 +66,7 @@ public:
                             std::lock_guard lock(mutex_);
                             if (stopping_) break;
                             if (frame) latest_ = std::move(frame);
-                            completed_ = consumed;
+                            if(!catchingUp)completed_ = consumed;
                         }
                         changed_.notify_all();
                     }
