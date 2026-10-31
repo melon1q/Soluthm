@@ -144,8 +144,14 @@ int wmain(int argc,wchar_t** argv) {
                 for(size_t pixel=0;pixel<black.size();pixel+=4)if(std::equal(black.begin()+pixel,black.begin()+pixel+4,white.begin()+pixel))
                     require(std::equal(black.begin()+pixel,black.begin()+pixel+4,colored.begin()+pixel),"Tint changed outline or background");
             }
-            glyphs.setJudgementRainbow(true);glyphs.update(&provider.snapshot());save(output/L"judgement-mask-color.png",masks.render(glyphs),960,540);
             require(glyphs.stats().textUploads==stats.textUploads&&glyphs.stats().textLayouts==stats.textLayouts,"Color-only update rerasterized or uploaded text");
+            glyphs.setJudgementRainbow(true);require(!glyphs.update(&provider.snapshot()),"Rainbow style update failed");
+            const auto rainbow=masks.render(glyphs);save(output/L"judgement-mask-color.png",rainbow,960,540);
+            const auto baked=glyphs.stats();Sleep(60);require(!glyphs.update(&provider.snapshot()),"Static rainbow update failed");
+            require(masks.render(glyphs)==rainbow,"PGREAT still flashes over time");
+            require(glyphs.stats().textUploads==baked.textUploads&&glyphs.stats().textLayouts==baked.textLayouts,"Static rainbow rerasterized or uploaded text");
+            glyphs.setJudgementRainbow(false);glyphs.update(&provider.snapshot());
+            require(masks.render(glyphs)!=rainbow,"Ordinary judgement retained rainbow");
             provider.beginFrame(ScreenKind::Play);provider.set(BindingId::PlayJudgementCombo,std::string("PGREAT 124"));provider.endFrame();glyphs.update(&provider.snapshot());
             require(glyphs.stats().textUploads>stats.textUploads,"Changed combo did not refresh glyph shape");
         }

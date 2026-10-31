@@ -236,11 +236,11 @@ int wmain(int argc, wchar_t** argv) {
             next.draw(changed.data(),w,h,L"GREAT",bounds,bank,RGB(1,1,2),1.0,
                 [](HDC target,const std::wstring& text,RECT rect,HFONT font,COLORREF) {drawHudTextBody(target,text,rect,font,0,1);},false);
             require(combinedJudgementText(L"GREAT",10)==L"GREAT 10" && combinedJudgementText(L"POOR",0)==L"POOR 0" && combinedJudgementText(L"",10).empty(), "combined judgement/combos formatted incorrectly");
-            for (const auto pixel : rainbow) {
-                const int g=(pixel>>8)&255,b=pixel&255;
-                require(std::abs(g-b)<=1, "PGREAT retained multicolored letters within the same frame");
-            }
-            require(changed!=rainbow && hudRainbowColor(0)!=hudRainbowColor(1), "PGREAT full-text color did not change");
+            bool red=false,green=false,blue=false;
+            for(const auto pixel:rainbow){const int r=(pixel>>16)&255,g=(pixel>>8)&255,b=pixel&255;
+                red|=r>200&&g<100&&b<100;green|=g>200&&r<100&&b<100;blue|=b>200&&r<100&&g<100;}
+            require(red&&green&&blue,"PGREAT spatial rainbow colors missing");
+            require(changed==rainbow,"PGREAT changed colors with obsolete animation phase");
             gCompositionPresenter.reset(); require(gCompositionPresenter.prepare(gWindow,w,h), "HUD GPU setup failed");
             require(cache.draw(nullptr,w,h,L"GREAT",bounds,bank,RGB(0,1,2),1.0,renderer,false,queueGpuText), "HUD GPU sprite failed");
             for(const size_t i : {black,white,colored})

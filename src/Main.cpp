@@ -2347,10 +2347,10 @@ void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gPlaying&&skinOwnsJudgement())return ;
 #endif
-    const int phase = rainbow ? hudRainbowPhase() : -1;
-    const COLORREF cacheColor = RGB(0,0,0);
+    const int phase = rainbow ? 0 : -1;
+    const COLORREF cacheColor = rainbow ? RGB(0,0,1) : RGB(0,0,0);
     auto render = [&](HDC target, const std::wstring& body, RECT bounds, HFONT face, COLORREF) {
-        drawHudTextBody(target, body, bounds, face, RGB(0,0,0));
+        drawHudTextBody(target, body, bounds, face, RGB(0,0,0), phase);
     };
     const TextRasterCache::GpuDraw gpuHud = [](const uint32_t* pixels, int w, int h, int x, int y, int dw, int dh, uint64_t id) {
         return queueGpuText(pixels, w, h, x, y, dw, dh, id | (uint64_t{1} << 60));
@@ -2361,7 +2361,8 @@ void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
         if (gHudTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels),
             gBackBufferWidth, gBackBufferHeight, text, rect, font, cacheColor, scale,
             render, false, gGpuFrame ? gpuHud : TextRasterCache::GpuDraw{}, false, true)) {
-            const COLORREF fill=rainbow?hudRainbowColor(phase):color;
+            if(rainbow)return;
+            const COLORREF fill=color;
             const TextRasterCache::GpuDraw mask=[&](const uint32_t* pixels,int w,int h,int x,int y,int dw,int dh,uint64_t id){
                 if(gGpuFrame)return gCompositionPresenter.maskSprite(pixels,w,h,x,y,dw,dh,id|(uint64_t{1}<<59),fill);
                 blendTextMask(pixels,w,h,static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,x,y,dw,dh,fill);return true;

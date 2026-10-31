@@ -23,11 +23,8 @@ public:
 
 };
 
-inline int hudRainbowPhase(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
-    return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() / 24 % 12);
-}
 inline COLORREF hudRainbowColor(int phase) {
-    const int hue = (phase * 150) % 360;
+    const int hue = (phase * 60) % 360;
     const int segment = hue / 60, fraction = (hue % 60) * 255 / 60;
     const int high = 255, low = 32;
     const int rise = low + (high-low)*fraction/255, fall = high-(high-low)*fraction/255;
@@ -52,8 +49,16 @@ inline void drawHudTextBody(HDC dc, const std::wstring& text, RECT bounds, HFONT
         SelectObject(dc,old); DeleteObject(pen);
     };
     stroke(12,RGB(0,0,0)); stroke(6,RGB(255,255,255));
-    SetTextColor(dc, rainbowPhase < 0 ? color : hudRainbowColor(rainbowPhase));
-    TextOutW(dc,x,y,text.c_str(),static_cast<int>(text.size()));
+    if(rainbowPhase < 0) {
+        SetTextColor(dc,color);TextOutW(dc,x,y,text.c_str(),static_cast<int>(text.size()));
+    } else {
+        // Spatial rainbow is baked into the cached sprite; no time-based recoloring.
+        for(int band=0;band<6;++band){
+            const RECT clip{x+size.cx*band/6,y,x+size.cx*(band+1)/6,y+size.cy};
+            SetTextColor(dc,hudRainbowColor(band));
+            ExtTextOutW(dc,x,y,ETO_CLIPPED,&clip,text.c_str(),static_cast<UINT>(text.size()),nullptr);
+        }
+    }
     RestoreDC(dc,saved);
 }
 

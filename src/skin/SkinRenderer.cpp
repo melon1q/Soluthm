@@ -93,10 +93,10 @@ struct SkinRenderer::Impl {
             SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
             if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
             const bool rainbow=e.binding=="play.judgementCombo"&&judgementRainbow&&!scratch.empty();
-            const int phase=rainbow?hudRainbowPhase():-1;
+            const int phase=rainbow?0:-1;
             COLORREF displayColor=RGB(e.tint.r,e.tint.g,e.tint.b);
             if(screen==ScreenKind::Select&&e.binding=="chart.levelText"&&snapshot){if(const auto* color=std::get_if<std::int64_t>(&snapshot->value(BindingId::ChartDifficultyColor));color&&*color>=0&&*color<=0xffffff)displayColor=static_cast<COLORREF>(*color);}
-            if(layer.initialized&&layer.display==scratch&&(e.binding=="play.judgementCombo"||(layer.rainbowPhase==phase&&layer.displayColor==displayColor)))continue;
+            if(layer.initialized&&layer.display==scratch&&(layer.rainbowPhase==phase&&(e.binding=="play.judgementCombo"||layer.displayColor==displayColor)))continue;
             layer.displayColor=displayColor;
             layer.rainbowPhase=phase;
             const int count=scratch.empty()?0:MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),nullptr,0);
@@ -114,7 +114,7 @@ struct SkinRenderer::Impl {
                 layer.wide.resize(static_cast<std::size_t>(fit));
             }
             const auto raster=[&](HDC dc,const std::wstring& text,RECT bounds,HFONT font,COLORREF color) {
-                if(e.binding=="play.judgementCombo"){drawHudTextBody(dc,text,bounds,font,RGB(0,0,0));return;}
+                if(e.binding=="play.judgementCombo"){drawHudTextBody(dc,text,bounds,font,RGB(0,0,0),phase);return;}
                 const auto oldFont=SelectObject(dc,font);const int mode=SetBkMode(dc,TRANSPARENT);const auto oldColor=SetTextColor(dc,color);
                 DrawTextW(dc,text.c_str(),static_cast<int>(text.size()),&bounds,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_NOPREFIX);
                 SetTextColor(dc,oldColor);SetBkMode(dc,mode);if(oldFont)SelectObject(dc,oldFont);
@@ -142,10 +142,11 @@ struct SkinRenderer::Impl {
                     layer.destination={e.x+dx,e.y+dy,double(w),double(h)};
                     layer.source=D2D1::RectF(0,0,float(w),float(h));return true;
                 };
-                const auto color=e.binding=="play.judgementCombo"?RGB(0,0,0):displayColor;
+                const auto color=e.binding=="play.judgementCombo"?(rainbow?RGB(0,0,1):RGB(0,0,0)):displayColor;
                 if(!textCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,color,1,raster,false,upload,true))
                     detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize bounded text");
-                if(e.binding=="play.judgementCombo") {
+                if(rainbow)layer.fillMask.Reset();
+                if(e.binding=="play.judgementCombo"&&!rainbow) {
                     const TextRasterCache::GpuDraw maskUpload=[&](const std::uint32_t* pixels,int w,int h,int,int,int,int,std::uint64_t) {
                         const auto size=layer.fillMask?layer.fillMask->GetPixelSize():D2D1::SizeU(0,0);
                         if(size.width==UINT(w)&&size.height==UINT(h))check(layer.fillMask->CopyFromMemory(nullptr,pixels,w*4),e.id,"Cannot update glyph mask");
@@ -320,7 +321,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             float(ao*e.tint.a/255.0),
             (e.source||e.kind==ElementKind::Sprite)?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,&layer.source);
         if(layer.fillMask) {
-            const auto color=impl_->judgementRainbow?hudRainbowColor(hudRainbowPhase()):impl_->gear.judgementColor;
+            const auto color=impl_->gear.judgementColor;
             impl_->textBrush->SetColor(D2D1::ColorF(GetRValue(color)/255.f,GetGValue(color)/255.f,GetBValue(color)/255.f));
             impl_->textBrush->SetOpacity(float(ao*e.tint.a/255.0));
             const auto antialias=t->GetAntialiasMode();t->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
