@@ -11,6 +11,7 @@ enum class BindingId : std::uint8_t {
     SongTitle, SongArtist, SongGenre, SongBpm, ChartLevel, ChartLevelText, ChartDifficultyColor,
     PlayCombo, PlayScore, PlayGauge, PlayJudgement, PlayJudgementCombo, PlayPaused,
     ResultScore, ResultRank, ResultClearType, ResultMaxCombo, ResultCleared, PlayGaugeMode,
+    SelectSpeedText, SelectJudgementText, SelectGaugeMode,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

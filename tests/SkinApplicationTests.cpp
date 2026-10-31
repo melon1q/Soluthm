@@ -49,6 +49,45 @@ void verifyDcCache() {
     require(gSkinApplication.readbacks()==first,"Unchanged menu reread GPU surface");
     gCharts[0].title=L"Changed skin title";drawBrowseScreen(gBackBufferDc);require(gSkinApplication.readbacks()>first,"Changed title did not redraw");
 }
+void verifySelectShortcuts(const std::filesystem::path& output) {
+    require(applySkinFile(defaultSkinPath(),false),"Reference skin failed to load");
+    gPlaying=false;gShowingResult=false;gLoading=false;gStartupSplash=false;
+    gCharts[0].title=L"Song"; // Keep marquee animation out of the unchanged-value cache check.
+    auto loaded=SkinLoader{}.load(defaultSkinPath());require(bool(loaded),"Reference data missing");
+    const auto& screen=loaded.package->screens.at(ScreenKind::Select);
+    const auto oldWidth=gWindowWidth,oldHeight=gWindowHeight;
+    for(const auto [width,height]:{std::pair{1920,1080},std::pair{1280,720},std::pair{1024,768},std::pair{2560,1440}}){
+        gWindowWidth=width;gWindowHeight=height;
+        const double scale=std::min(double(width)/screen.resolution.width,double(height)/screen.resolution.height);
+        const double ox=(width-screen.resolution.width*scale)/2,oy=(height-screen.resolution.height*scale)/2;
+        for(int slot=0;slot<3;++slot){
+            const auto found=std::find_if(screen.elements.begin(),screen.elements.end(),[&](const auto& e){return e.id=="slot-"+std::to_string(slot);});
+            require(found!=screen.elements.end(),"Reference slot missing");
+            const int x=int(ox+(found->x+found->width/2)*scale),y=int(oy+(found->y+found->height/2)*scale);
+            require(selectSkinShortcutAt(x,y)==slot,"Scaled skin hit area mismatch");
+            gNoteSpeed=1;gJudgementProfile=JudgementProfile::Normal;gGrooveGaugeMode=GrooveGaugeMode::Normal;
+            SendMessageW(gWindow,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+            require(slot==0?gNoteSpeed==1.25:slot==1?gJudgementProfile==JudgementProfile::Hard:gGrooveGaugeMode==GrooveGaugeMode::Hard,"Left click did not change setting");
+            SkinDataProvider provider;require(captureSevenManiaSkinData(provider),"Shortcut snapshot failed");
+            const auto id=slot==0?BindingId::SelectSpeedText:slot==1?BindingId::SelectJudgementText:BindingId::SelectGaugeMode;
+            require(std::get<std::string>(provider.snapshot().value(id))==(slot==0?"1.25x":"HARD"),"Shortcut display value stale");
+            require(GetPrivateProfileIntW(L"Gameplay",slot==0?L"JudgementProfile":L"GrooveGaugeMode",99,gSettingsFile.c_str())!=99,"Shortcut settings not saved");
+            SendMessageW(gWindow,WM_RBUTTONDOWN,MK_RBUTTON,MAKELPARAM(x,y));
+            require(gNoteSpeed==1&&gJudgementProfile==JudgementProfile::Normal&&gGrooveGaugeMode==GrooveGaugeMode::Normal,"Right click did not decrease setting");
+        }
+        require(selectSkinShortcutAt(width-1,0)==-1,"Outside click selected shortcut");
+    }
+    gWindowWidth=1920;gWindowHeight=1080;ensureBackBuffer(nullptr,1920,1080);
+    drawBrowseScreen(gBackBufferDc);const auto before=gSkinApplication.readbacks();
+    require(adjustBrowseShortcut(74,980,true),"Reference speed click missed");drawBrowseScreen(gBackBufferDc);
+    require(gSkinApplication.readbacks()>before,"Changed speed did not redraw cached overlay");
+    const auto speedRead=gSkinApplication.readbacks();
+    require(adjustBrowseShortcut(298,980,true),"Reference gauge click missed");drawBrowseScreen(gBackBufferDc);
+    require(gSkinApplication.readbacks()>speedRead,"Changed gauge did not redraw cached overlay");
+    GdiFlush();save(output/L"select-shortcuts.png",Bytes(static_cast<BYTE*>(gBackBufferPixels),static_cast<BYTE*>(gBackBufferPixels)+1920*1080*4),1920,1080);
+    const auto stable=gSkinApplication.readbacks();drawBrowseScreen(gBackBufferDc);require(gSkinApplication.readbacks()==stable,"Unchanged shortcut rerendered skin");
+    gWindowWidth=oldWidth;gWindowHeight=oldHeight;
+}
 void verifyGpu(const std::filesystem::path& output) {
     gPlaying=true;gPaused=false;gGpuFrame=true;gActiveChartIndex=0;gResultScore.reset(10);gFeedback.reset();
     require(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight),"GPU presenter failed");prepareAppliedSkinGpu();
@@ -202,7 +241,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto handles=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
-        gSkinPicker=pickSkinFile;SendMessageW(settings,WM_CLOSE,0,0);DestroyWindow(gWindow);gWindow=nullptr;
+        gSkinPicker=pickSkinFile;SendMessageW(settings,WM_CLOSE,0,0);verifySelectShortcuts(output);DestroyWindow(gWindow);gWindow=nullptr;
         std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";result=1;}
     if(IsWindow(gSettingsWindow))DestroyWindow(gSettingsWindow);if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;

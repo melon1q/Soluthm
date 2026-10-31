@@ -32,10 +32,10 @@ def text(id,text,x,y,w,h,size=32,rgb=(245,248,252),binding='',kind='text'):
  return e
 select=[dict(id='info-background',type='box',boxMode='title',x=0,y=0,width=1260,height=830,tint=dict(r=64,g=64,b=64)),text('genre-reference','장르 미표기',24,48,1212,60,48,(168,179,193),'song.genre'),text('song-title','곡 제목',24,108,1212,180,120,binding='song.title'),text('song-artist','작곡가',24,300,1212,60,48,(210,220,232),'song.artist'),text('bpm-label','BPM',310,360,200,64,48,(210,220,232)),text('bpm','150.0',510,360,300,64,48,(210,220,232),'song.bpm','number'),text('level','12',24,424,1212,84,64,(96,165,250),'chart.levelText')]
 for i in range(5):
- select.append(image(f'slot-{i}',24+i*112,930,100,100,'slot',(255,255,255)))
+ select.append(image(f'slot-{i}',24+i*112,930,100,100,'hi-speed-slot' if i==0 else 'gauge-mode-slot' if i==2 else 'slot',(255,255,255)))
  if i<3:
-  select.append(text(f'slot-label-{i}',['SPEED','JUDGE','GAUGE'][i],24+i*112,950,100,30,15,(35,35,35)))
-  select.append(text(f'slot-value-{i}',['1.00x','NORMAL','NORMAL'][i],24+i*112,980,100,44,16,(10,10,10)))
+  if i==1:select.append(text(f'slot-label-{i}',['SPEED','JUDGE','GAUGE'][i],24+i*112,950,100,30,15,(35,35,35)))
+  select.append(text(f'slot-value-{i}',['1.00x','NORMAL','NORMAL'][i],24+i*112,980,100,44,16,(10,10,10),['select.speedText','select.judgementText','select.gaugeMode'][i]))
 play=[text('title','곡 제목',20,20,580,58,32,binding='song.title'),text('score-label','SCORE',1470,100,400,36,24),text('score','0',1470,140,400,80,48,binding='play.score',kind='number'),dict(id='judgement-combo',type='text',text='',binding='play.judgementCombo',x=660,y=520,width=600,height=100,font='Michroma',resource='hud-font',fontSize=80,align='center',verticalAlign='center',tint=dict(r=255,g=255,b=255)),text('gauge-label','GAUGE %',1470,520,400,40,24),text('gauge','20',1470,560,400,70,44,binding='play.gauge',kind='number')]
 # Native 7+1 layout at 1920x1080: 104px scratch, alternating 68/60px keys.
 gear=[]

@@ -6,6 +6,7 @@
 void emitSevenManiaSkinEvent(std::string_view event);
 bool skinOwnsHud();
 bool skinOwnsJudgement();
+int selectSkinShortcutAt(int x,int y);
 #endif
 #include "BmsParser.h"
 #include "SongCatalog.h"
@@ -2683,9 +2684,17 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
     if (gPlaying || gShowingResult || gLoading || gSettingsWindow) return false;
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
     const POINT point{x, y};
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    const bool skinned=skinOwnsHud();
+    const int skinSlot=skinned?selectSkinShortcutAt(x,y):-1;
+#endif
     for (int slot = 0; slot < 3; ++slot) {
         const RECT bounds = panel.slot(slot, gWindowHeight);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(skinned?skinSlot!=slot:!PtInRect(&bounds,point))continue;
+#else
         if (!PtInRect(&bounds, point)) continue;
+#endif
         const int step = increase ? 1 : -1;
         if (slot == 0) gNoteSpeed = std::clamp(gNoteSpeed + step * 0.25, 0.5, 10.0);
         else if (slot == 1) gJudgementProfile = static_cast<JudgementProfile>(std::clamp(static_cast<int>(gJudgementProfile) + step, 0, 3));
@@ -2848,20 +2857,22 @@ void drawBrowseScreen(HDC dc) {
     constexpr std::array<const wchar_t*, 3> labels{L"SPEED", L"JUDGE", L"GAUGE"};
     for (int slot = 0; slot < 5; ++slot) {
         const RECT bounds = panel.slot(slot, gWindowHeight);
-        if (gHudSlotImage.loaded() && dc == gBackBufferDc && gBackBufferPixels) {
+        const auto& slotImage=slot==0&&gHiSpeedSlotImage.loaded()?gHiSpeedSlotImage:
+            slot==2&&gGaugeSlotImage.loaded()?gGaugeSlotImage:gHudSlotImage;
+        if (slotImage.loaded() && dc == gBackBufferDc && gBackBufferPixels) {
             GdiFlush();
-            gHudSlotImage.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
+            slotImage.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
                 bounds.left + panel.slotSize / 2, bounds.top + panel.slotSize / 2, 0, panel.slotSize);
-        } else if (gHudSlotImage.loaded() && gGdiPlusToken) {
-            Gdiplus::Bitmap image(gHudSlotImage.width(), gHudSlotImage.height(), gHudSlotImage.width() * 4,
-                PixelFormat32bppARGB, reinterpret_cast<BYTE*>(const_cast<uint32_t*>(gHudSlotImage.pixels())));
+        } else if (slotImage.loaded() && gGdiPlusToken) {
+            Gdiplus::Bitmap image(slotImage.width(), slotImage.height(), slotImage.width() * 4,
+                PixelFormat32bppARGB, reinterpret_cast<BYTE*>(const_cast<uint32_t*>(slotImage.pixels())));
             Gdiplus::Graphics graphics(dc);
             graphics.DrawImage(&image, Gdiplus::Rect(bounds.left, bounds.top, panel.slotSize, panel.slotSize));
         } else fillRect(dc, bounds, RGB(155, 155, 155));
         if (slot < 3) {
             RECT label{bounds.left, bounds.top + panel.slotSize / 5, bounds.right, bounds.top + panel.slotSize / 2};
             RECT value{bounds.left, bounds.top + panel.slotSize / 2, bounds.right, bounds.bottom - 6};
-            drawTextBody(dc, labels[static_cast<size_t>(slot)], label, gSmallFont, RGB(35, 35, 35));
+            if(slot==1||&slotImage==&gHudSlotImage)drawTextBody(dc, labels[static_cast<size_t>(slot)], label, gSmallFont, RGB(35, 35, 35));
             drawTextBody(dc, values[static_cast<size_t>(slot)], value, gHudBoldFont, RGB(10, 10, 10));
         }
     }
@@ -5362,6 +5373,7 @@ int runCatalogCommand(int argumentCount, wchar_t** arguments) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 namespace { const DWORD gSkinDataOwnerThread=GetCurrentThreadId(); }
 bool skinOwnsHud(){return gSkinApplication.active()&&!gSkinRetryPending;}
+int selectSkinShortcutAt(int x,int y){return gSkinApplication.selectShortcutAt(x,y,gWindowWidth,gWindowHeight);}
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
 void emitSevenManiaSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
 bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
@@ -5369,6 +5381,12 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
     using namespace sevenmania::skin;
     const auto screen=gPlaying?ScreenKind::Play:gShowingResult?ScreenKind::Result:ScreenKind::Select;
     provider.beginFrame(screen);
+    if(screen==ScreenKind::Select){
+        constexpr std::array<const wchar_t*,4> judgementNames{L"BASIC",L"EASY",L"NORMAL",L"HARD"};
+        provider.setWide(BindingId::SelectSpeedText,number(gNoteSpeed,2)+L"x");
+        provider.setWide(BindingId::SelectJudgementText,judgementNames[static_cast<size_t>(gJudgementProfile)]);
+        provider.setWide(BindingId::SelectGaugeMode,activeGaugeModeText());
+    }
     const int index=screen==ScreenKind::Select?selectedIndex():gActiveChartIndex;
     if(!gLoading&&!gStartupSplash&&index>=0&&index<static_cast<int>(gCharts.size())) {
         const auto& chart=gCharts[static_cast<std::size_t>(index)];

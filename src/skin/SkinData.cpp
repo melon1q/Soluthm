@@ -25,7 +25,10 @@ constexpr BindingDefinition definitions[]{
     {BindingId::ResultClearType,"result.clearType",BindingType::String,4},
     {BindingId::ResultMaxCombo,"result.maxCombo",BindingType::Integer,4},
     {BindingId::ResultCleared,"result.cleared",BindingType::Boolean,4},
-    {BindingId::PlayGaugeMode,"play.gaugeMode",BindingType::String,2}
+    {BindingId::PlayGaugeMode,"play.gaugeMode",BindingType::String,2},
+    {BindingId::SelectSpeedText,"select.speedText",BindingType::String,1},
+    {BindingId::SelectJudgementText,"select.judgementText",BindingType::String,1},
+    {BindingId::SelectGaugeMode,"select.gaugeMode",BindingType::String,1}
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));
 static_assert([]{for(std::size_t i=0;i<std::size(definitions);++i)if(static_cast<std::size_t>(definitions[i].id)!=i)return false;return true;}());

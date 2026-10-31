@@ -24,6 +24,8 @@ public:
     const SkinManifest* manifest() const noexcept;
     bool supports(ScreenKind screen) const noexcept;
     bool ownsJudgement() const noexcept;
+    // Reference select slots: speed=0, judgement=1, gauge=2; -1 outside visible slots.
+    int selectShortcutAt(double x,double y,int width,int height) const noexcept;
     // GDI paths: transparent cached overlay, readback only on changed content/size/screen.
     bool drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot) noexcept;
     // GPU gameplay path: update before BeginDraw; draw inside the presenter's draw transaction.

@@ -11,7 +11,7 @@ std::string resolve(SkinElement element,const SkinDataSnapshot* snapshot,ScreenK
     std::string output;SkinBindingResolver::resolve(element,binding,snapshot,output);return output;
 }
 void units() {
-    require(SkinBindingRegistry::definitions().size()==19,"Registry count changed");
+    require(SkinBindingRegistry::definitions().size()==22,"Registry count changed");
     require(!SkinBindingRegistry::find("unknown")&&!SkinBindingRegistry::find(BindingId::Invalid),"Unknown key accepted");
     SkinDataProvider provider;provider.beginFrame(ScreenKind::Play);
     require(provider.setWide(BindingId::SongTitle,L"한글 日本語 ABC"),"UTF-16 conversion failed");
@@ -19,6 +19,7 @@ void units() {
     require(!provider.set(BindingId::PlayScore,1.0),"Wrong numeric type accepted");
     require(!provider.set(BindingId::PlayGauge,std::numeric_limits<double>::infinity()),"Infinity accepted");
     require(!provider.set(BindingId::ResultScore,std::int64_t(1)),"Wrong scope accepted");
+    require(!provider.set(BindingId::SelectSpeedText,std::string("1.00x")),"Select setting leaked into gameplay scope");
     require(!provider.set(BindingId::SongArtist,std::string("\xff")),"Malformed UTF-8 accepted");
     require(provider.setWide(BindingId::PlayGaugeMode,L"HARD"),"Gauge mode string rejected");
     require(!provider.set(BindingId::PlayGaugeMode,1.0),"Gauge mode accepted wrong type");
@@ -112,7 +113,11 @@ void integration(const std::filesystem::path& packagePath,const std::filesystem:
     chart.path=output/L"sample.bms";chart.playLevel=L"13.5";chart.initialBpm=150.25;chart.mode=bms::ChartMode::SevenKey;
     chart.tempos={{0,150.25},{10,180.5}};gCharts.push_back(chart);gSongSelection.rebuild(gCharts);gSongSelection.selectGroup(0);
     gActiveChartIndex=0;gPlaying=false;gShowingResult=false;gLoading=false;gStartupSplash=false;
+    gNoteSpeed=6.25;gGrooveGaugeMode=GrooveGaugeMode::Hard;gJudgementProfile=JudgementProfile::Easy;
     captureSevenManiaSkinData(provider);
+    require(std::get<std::string>(provider.snapshot().value(BindingId::SelectSpeedText))=="6.25x"&&
+        std::get<std::string>(provider.snapshot().value(BindingId::SelectGaugeMode))=="HARD"&&
+        std::get<std::string>(provider.snapshot().value(BindingId::SelectJudgementText))=="EASY","Actual select settings capture stale");
     require(!renderer.prepare(loaded.package,ScreenKind::Select,surface.target.Get()),"Select prepare failed");
     require(!renderer.update(&provider.snapshot()),"Select update failed");
     require(renderer.displayText("title")=="SevenMania 한글 日本語"&&renderer.displayText("level")=="13.5","Actual chart binding failed");

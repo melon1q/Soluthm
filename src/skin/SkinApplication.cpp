@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 #include <array>
 #include <algorithm>
+#include <cmath>
 
 namespace sevenmania::skin {
 using Microsoft::WRL::ComPtr;
@@ -89,6 +90,23 @@ bool SkinApplication::ownsJudgement() const noexcept {
     const auto screen=impl_->package->screens.find(ScreenKind::Play);if(screen==impl_->package->screens.end())return false;
     return std::any_of(screen->second.elements.begin(),screen->second.elements.end(),[](const SkinElement& e){return e.visible&&e.opacity>0&&e.tint.a>0&&e.kind==ElementKind::Text&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo");});
 }
+int SkinApplication::selectShortcutAt(double x,double y,int width,int height) const noexcept {
+    if(!impl_||width<=0||height<=0)return -1;
+    const auto found=impl_->package->screens.find(ScreenKind::Select);if(found==impl_->package->screens.end())return -1;
+    const auto& screen=found->second;
+    const double scale=std::min(double(width)/screen.resolution.width,double(height)/screen.resolution.height);
+    x=(x-(width-screen.resolution.width*scale)/2)/scale;y=(y-(height-screen.resolution.height*scale)/2)/scale;
+    for(auto it=screen.elements.rbegin();it!=screen.elements.rend();++it){const auto& e=*it;
+        const int slot=e.id=="slot-0"?0:e.id=="slot-1"?1:e.id=="slot-2"?2:-1;
+        if(slot<0||!e.visible||e.opacity<=0||e.tint.a==0)continue;
+        if(e.clip&&(x<e.clip->x||x>=e.clip->x+e.clip->width||y<e.clip->y||y>=e.clip->y+e.clip->height))continue;
+        // Undo the element's centre rotation, just as the renderer applies it.
+        const double angle=-e.rotation*3.141592653589793/180,dx=x-e.x-e.width/2,dy=y-e.y-e.height/2;
+        const double px=dx*std::cos(angle)-dy*std::sin(angle)+e.width/2,py=dx*std::sin(angle)+dy*std::cos(angle)+e.height/2;
+        if(px>=0&&px<e.width&&py>=0&&py<e.height)return slot;
+    }
+    return -1;
+}
 bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
 std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
 std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height) noexcept {
@@ -97,6 +115,18 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
         // Editing references are displayed by the editor only; the live engine owns notes and key input.
         auto runtime=std::make_shared<SkinPackage>(*loaded.package);
         for(auto& [kind,screen]:runtime->screens){(void)kind;std::erase_if(screen.elements,[](const auto& element){return element.extensions[L"editorOnly"].boolean;});}
+        // Upgrade only the original reference controls in memory. Never rewrite a user's skin.
+        if(auto select=runtime->screens.find(ScreenKind::Select);select!=runtime->screens.end())for(auto& e:select->second.elements){
+            if(e.binding.empty()){
+                if(e.id=="slot-value-0")e.binding="select.speedText";
+                else if(e.id=="slot-value-1")e.binding="select.judgementText";
+                else if(e.id=="slot-value-2")e.binding="select.gaugeMode";
+            }
+            const auto resource=e.id=="slot-0"?"hi-speed-slot":e.id=="slot-2"?"gauge-mode-slot":"";
+            if(*resource&&e.resource=="slot"&&runtime->resources.contains(resource))e.resource=resource;
+            if(e.id=="slot-label-0"&&runtime->resources.contains("hi-speed-slot"))e.visible=false;
+            if(e.id=="slot-label-2"&&runtime->resources.contains("gauge-mode-slot"))e.visible=false;
+        }
         auto next=std::make_unique<Impl>();next->package=std::move(runtime);next->resize(width,height);
         impl_=std::move(next);error_.reset();return {};
     }catch(const detail::Failure& e){error_=e.error;}
