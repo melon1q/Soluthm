@@ -13,6 +13,8 @@ int main() {
         auto require = [](bool value, const char* message) { if (!value) throw std::runtime_error(message); };
         require(controller.set(1040, 150).value == 100, "percentage clamping failed");
         require(controller.set(1262, 11).value == 11 && actual[1013] == 11, "summary did not resolve to the original setting");
+        require(controller.set(1266,3).value==3&&actual[1049]==3,"summary accuracy limit not synchronized");
+        require(!controller.set(1049,-1).applied&&!controller.set(1049,5).applied,"invalid accuracy limit accepted");
         const auto before = saves;
         require(!controller.set(1012, 123).applied && !controller.set(9999, 1).applied && saves == before, "invalid commands were saved");
         const auto rejected = controller.set(1042, 10);

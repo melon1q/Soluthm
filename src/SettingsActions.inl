@@ -18,6 +18,7 @@ int readSettingValue(int id) {
     case ID_JUDGEMENT_PROFILE: return int(gJudgementProfile);
     case ID_NOTE_HEIGHT: return gNoteHeight;
     case ID_GROOVE_GAUGE: return int(gGrooveGaugeMode);
+    case ID_ACCURACY_LIMIT: return int(gAccuracyLimit);
     case ID_SOUND_BUFFER: return gSoundBufferFrames;
     case ID_BROWSE_BACKGROUND: return gBrowseBackgroundMode;
     case ID_BACKGROUND_BLUR: return gBackgroundBlur;
@@ -55,6 +56,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_SPEED: gNoteSpeed = value / 4.0; break;
     case ID_JUDGEMENT_PROFILE: gJudgementProfile = static_cast<JudgementProfile>(value); break;
     case ID_GROOVE_GAUGE: gGrooveGaugeMode = static_cast<GrooveGaugeMode>(value); break;
+    case ID_ACCURACY_LIMIT: gAccuracyLimit=static_cast<AccuracyLimit>(value);clearAccuracyRestart();break;
     case ID_NOTE_HEIGHT: gNoteHeight = value; break;
     case ID_GEAR_POSITION:
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -134,6 +136,7 @@ HWND settingControl(int id) {
     case ID_COMPOSITION: return gCompositionChoice; case ID_DIRECT_COMPOSITION: return gDirectCompositionChoice;
     case ID_JUDGEMENT_PROFILE: return gJudgementChoice; case ID_NOTE_HEIGHT: return gNoteHeightChoice;
     case ID_GROOVE_GAUGE: return gGrooveGaugeChoice; case ID_SOUND_BUFFER: return gSoundBufferChoice;
+    case ID_ACCURACY_LIMIT: return gAccuracyLimitChoice;
     case ID_BROWSE_BACKGROUND: return gBrowseBackgroundChoice; case ID_BACKGROUND_BLUR: return gBackgroundBlurSlider;
     case ID_BACKGROUND_OPACITY: return gBackgroundOpacitySlider; case ID_SONG_PREVIEW: return gSongPreviewChoice;
     case ID_PREVIEW_VOLUME: return gPreviewVolumeSlider; case ID_CPU_LIMIT: return gCpuLimitSlider;
@@ -194,7 +197,7 @@ void refreshSettingControls(int id) {
         if (id == ID_SOUND_BUFFER) option = int(std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), value) - SOUND_BUFFER_OPTIONS.begin());
         SendMessageW(control, CB_SETCURSEL, option, 0);
         HWND summary = id == ID_FPS ? gSummaryFps : id == ID_SPEED ? gSummarySpeed : id == ID_BGA_DARKNESS ? gSummaryBga :
-            id == ID_JUDGEMENT_PROFILE ? gSummaryJudgement : id == ID_SCREEN_MODE ? gSummaryScreenMode : id == ID_GROOVE_GAUGE ? gSummaryGauge : nullptr;
+            id == ID_JUDGEMENT_PROFILE ? gSummaryJudgement : id == ID_SCREEN_MODE ? gSummaryScreenMode : id == ID_GROOVE_GAUGE ? gSummaryGauge : id == ID_ACCURACY_LIMIT ? gSummaryAccuracyLimit : nullptr;
         if (summary) SendMessageW(summary, CB_SETCURSEL, option, 0);
     }
 }

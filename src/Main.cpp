@@ -27,6 +27,7 @@ bool skinOwnsJudgement();
 #include "FrameStatistics.h"
 #include "LongNoteHold.h"
 #include "Judgement.h"
+#include "AccuracyLimit.h"
 #include "PerformanceTrace.h"
 #include "ExperimentProfile.h"
 #include "BgaRaster.h"
@@ -157,6 +158,7 @@ constexpr UINT WM_RML_SETTINGS_NAVIGATE = WM_APP + 43;
 constexpr UINT WM_RML_SETTINGS_FALLBACK = WM_APP + 44;
 constexpr UINT WM_RML_SETTINGS_PICK_IMAGE = WM_APP + 45;
 constexpr UINT WM_RML_SETTINGS_ACTION = WM_APP + 46;
+constexpr UINT WM_ACCURACY_RESTART=WM_APP+47;
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
 constexpr int ID_RESULT_NEXT = 1250;
@@ -170,6 +172,7 @@ constexpr int ID_SUMMARY_SPEED = 1262;
 constexpr int ID_SUMMARY_JUDGEMENT = 1263;
 constexpr int ID_SUMMARY_SCREEN_MODE = 1264;
 constexpr int ID_SUMMARY_GAUGE = 1265;
+constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
 constexpr int JUDGE_OFFSET_MAX = 4096;
@@ -211,6 +214,7 @@ size_t gPauseSelection{};
 HWND gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gSettingsPreviewOverlay{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{}, gGrooveGaugeChoice{};
+HWND gAccuracyLimitChoice{},gSummaryAccuracyLimit{};
 HWND gSummaryFps{}, gSummaryBga{}, gSummarySpeed{}, gSummaryJudgement{}, gSummaryScreenMode{}, gSummaryGauge{};
 HWND gSoundBufferChoice{};
 HWND gBrowseBackgroundChoice{}, gCustomBackgroundLabel{}, gBackgroundBlurSlider{}, gBackgroundBlurValue{};
@@ -438,6 +442,15 @@ double gNoteSpeed = 1.0;
 int gNoteHeight = 12;
 JudgementProfile gJudgementProfile = JudgementProfile::Normal;
 GrooveGaugeMode gGrooveGaugeMode = GrooveGaugeMode::Normal;
+AccuracyLimit gAccuracyLimit=AccuracyLimit::None;
+bool gAccuracyRestartPending=false;
+std::uint64_t gPlaybackGeneration=0;
+void clearAccuracyRestart(){gAccuracyRestartPending=false;++gPlaybackGeneration;}
+void requestAccuracyRestart(TimingJudgement grade){
+    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||!belowAccuracyLimit(gAccuracyLimit,grade))return;
+    gAccuracyRestartPending=true;
+    if(!PostMessageW(gWindow,WM_ACCURACY_RESTART,static_cast<WPARAM>(gPlaybackGeneration),0))gAccuracyRestartPending=false;
+}
 const wchar_t* activeGaugeModeText() {
     switch(gGrooveGaugeMode){case GrooveGaugeMode::Easy:return L"EASY";case GrooveGaugeMode::Hard:return L"HARD";default:return L"NORMAL";}
 }
@@ -600,7 +613,7 @@ UINT normalizedKey(WPARAM key, LPARAM detail) {
 }
 
 bool reservedBinding(UINT key) {
-    return key == 0 || key == VK_ESCAPE || key == VK_RETURN || key == VK_PRIOR || key == VK_NEXT || key == VK_F1 || key == VK_F2 ||
+    return key == 0 || key == VK_ESCAPE || key == VK_RETURN || key == VK_PRIOR || key == VK_NEXT || key == VK_F1 || key == VK_F2 || key == VK_F5 ||
         key == VK_LWIN || key == VK_RWIN || key == VK_APPS || key == VK_TAB || key == VK_LMENU || key == VK_RMENU;
 }
 
@@ -678,6 +691,7 @@ void loadDisplaySettings() {
     gNoteSpeed = std::clamp(static_cast<double>(speed) / 4.0, 0.5, 10.0);
     gJudgementProfile = static_cast<JudgementProfile>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementProfile", 2, gSettingsFile.c_str())), 0, 3));
     gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, 2));
+    gAccuracyLimit=static_cast<AccuracyLimit>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AccuracyLimit",0,gSettingsFile.c_str())),0,4));
     gComboTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"ComboTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     gJudgementTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     const int bufferFrames = static_cast<int>(GetPrivateProfileIntW(L"Sound", L"BufferFrames", 256, gSettingsFile.c_str()));
@@ -733,6 +747,7 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Display", L"SpeedSteps", speed.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"JudgementProfile", judgementProfile.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"ComboTextYOffset", comboTextYOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"JudgementTextYOffset", judgementTextYOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"NoteHeight", noteHeight.c_str(), gSettingsFile.c_str());
@@ -787,7 +802,7 @@ void cancelKeyBindingCapture() {
 
 void acceptBindingKey(UINT key) {
     if (reservedBinding(key)) {
-        setBindingStatus(L"Enter, Esc, F1/F2, PageUp/PageDown, Tab, Windows 키는 지정할 수 없습니다. 다른 키를 누르세요.");
+        setBindingStatus(L"Enter, Esc, F1/F2/F5, PageUp/PageDown, Tab, Windows 키는 지정할 수 없습니다. 다른 키를 누르세요.");
         return;
     }
     if (std::find(gPendingLaneKeys.begin(), gPendingLaneKeys.begin() + gCaptureLane, key) != gPendingLaneKeys.begin() + gCaptureLane) {
@@ -856,7 +871,7 @@ void resetMines() {
 }
 void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     BMS_PERF_SCOPE(judgeLogicMs);BMS_PERF_COUNT(judgements);BMS_PERF_EVENT(3,static_cast<int>(judgement),gPlayhead);
-    if (gShowingResult) return;
+    if (gShowingResult||gAccuracyRestartPending) return;
     auto gaugeJudgement=judgement;
     if((judgement==TimingJudgement::Good && (gChartOptions.crazy.contains(L"good2bad") || gChartOptions.crazy.contains(L"great2bad"))) ||
        (judgement==TimingJudgement::Great && gChartOptions.crazy.contains(L"great2bad")))gaugeJudgement=TimingJudgement::Bad;
@@ -868,7 +883,8 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     case TimingJudgement::Bad: setJudgement(L"BAD", RGB(251, 146, 60)); break;
     case TimingJudgement::Poor: setJudgement(L"POOR", RGB(248, 113, 113)); break;
     }
-    if (gPlaying && !gPractice.enabled && gGrooveGauge.depleted()) finishPlayback();
+    requestAccuracyRestart(judgement);
+    if (gPlaying && !gAccuracyRestartPending && !gPractice.enabled && gGrooveGauge.depleted()) finishPlayback();
 }
 
 void showHoldJudgement(HoldResult result, int scoreUnits=1) {
@@ -1475,7 +1491,7 @@ void showBrowseView() {
     gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
     releaseBgaBackplate();
     startUiEffects();
-    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
+    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
     resetMines();
     gBgaEventIndex = 0;
@@ -1599,7 +1615,7 @@ void finishSelectedChart() {
             gLaneNoteIndices[static_cast<size_t>(chartNotes[i].lane)].push_back(i);
     }
     gMissScanIndex = 0;
-    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
+    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
     resetMines();
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
@@ -1676,7 +1692,7 @@ void finishPlayback() {
     startUiEffects();
     gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
-    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
+    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
     resetMines();
     ShowWindow(gResultNext, SW_HIDE);
@@ -1716,7 +1732,8 @@ void resumePlayback() {
 
 void restartPlayback() {
     gFrameStatistics.reset();
-    if (!gPlaying || !gPaused || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
+    if (!gPlaying || gLoading || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
+    if(gAudio.isRunning()&&!gAudio.isPaused()&&!gAudio.pause())gAudio.stop();
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     gPaused = false;
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
@@ -1731,7 +1748,7 @@ void restartPlayback() {
         gKeyBeams.configure(layout);gFeedback.configure(layout);
     }
     gScratchDisc.reset();
-    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
+    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
     resetMines();
     gMissScanIndex = 0;
@@ -1792,7 +1809,7 @@ void handlePausedKey(WPARAM key, bool repeated) {
             InvalidateRect(gWindow, nullptr, FALSE);
             UpdateWindow(gWindow);
         }
-    } else if (key == 'R') {
+    } else if (key == 'R' || key == VK_F5) {
         if (!repeated) restartPlayback();
     } else if (key == 'Q') {
         if (!repeated) showBrowseView();
@@ -1816,7 +1833,7 @@ int keyLane(WPARAM key, LPARAM detail) {
 }
 
 void pressLane(int lane) {
-    if (!gPlaying || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
+    if (!gPlaying || gAccuracyRestartPending || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
     BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyDown);
     gPlayhead = gAudio.positionSeconds();BMS_PERF_EVENT(1,lane,gPlayhead);
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
@@ -1834,7 +1851,7 @@ void pressLane(int lane) {
         [](const bms::Note& note, double time) { return note.timeSeconds < time; });
     for (auto it = first; it != notes.end() && it->timeSeconds <= gPlayhead + badWindow; ++it) {
         const size_t index = static_cast<size_t>(it - notes.begin());
-        if (gHit[index] || it->lane != lane) continue;
+        if (gHit[index] || it->lane != lane || (gPractice.enabled&&it->timeSeconds<gPractice.startSeconds)) continue;
         const double delta = std::abs(it->timeSeconds - gPlayhead);
         if (delta <= nearestDelta) { nearest = static_cast<int>(index); nearestDelta = delta; }
     }
@@ -1906,7 +1923,7 @@ void updatePlaybackFrame() {
     pollControllerInput();
     BMS_TRACE_ZONE("Playback update");
     BMS_TRACE_FRAME();
-    if (!gPlaying) return;
+    if (!gPlaying||gAccuracyRestartPending) return;
     BMS_PERF_BEGIN();
     { BMS_PERF_SCOPE(positionMs); gPlayhead = gAudio.positionSeconds(); }
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
@@ -1927,7 +1944,7 @@ void updatePlaybackFrame() {
         if(gGrooveGauge.depleted() && !gPractice.enabled){finishPlayback();return;}
         const HoldResult result=gHolds[lane].update(gPlayhead,gPressed[lane],currentJudgementWindows().goodMs/1000.0*playbackTimingScale());
         resolveHold(lane,result);
-        if (!gPlaying) return;
+        if (!gPlaying||gAccuracyRestartPending) return;
         if (gPressed[lane]) showHoldCombo(gHolds[lane].takeComboTicks(gPlayhead));
     }
     if(gMineHit.size()!=chart.mines.size())gMineHit.assign(chart.mines.size(),false);
@@ -1942,12 +1959,13 @@ void updatePlaybackFrame() {
     }
     const double badWindow = currentJudgementWindows().badMs / 1000.0 * playbackTimingScale();
     while (gMissScanIndex < notes.size() && notes[gMissScanIndex].timeSeconds < gPlayhead - badWindow) {
+        if(gPractice.enabled&&notes[gMissScanIndex].timeSeconds<gPractice.startSeconds){gHit[gMissScanIndex++]=true;continue;}
         if (!gHit[gMissScanIndex]) {
             gHit[gMissScanIndex] = true;
             showTimingJudgement(TimingJudgement::Poor);
         }
         ++gMissScanIndex;
-        if (!gPlaying) return;
+        if (!gPlaying||gAccuracyRestartPending) return;
     }
     InvalidateRect(gWindow, nullptr, FALSE);
     UpdateWindow(gWindow); // Present this frame now, independent of WM_TIMER/paint queue cadence.
@@ -3136,7 +3154,7 @@ void drawPauseOverlay(HDC dc) {
     pauseText(L"MENU", layout.title, gBrowseTitleFont ? gBrowseTitleFont : gResultTitleFont, RGB(245, 248, 252), true);
     pauseText(L"F1 / F2     노트 배속: " + number(gNoteSpeed, 2) + L"x", layout.speedLine, gFont, RGB(235, 240, 246), true);
     pauseText(L"PageUp / PageDown     레인 가드: " + std::to_wstring(gLaneCoverPercent) + L"%", layout.guardLine, gFont, RGB(235, 240, 246), true);
-    pauseText(L"ARROWS: SELECT   ENTER: OK   ESC: RESUME   R: RESTART   Q: QUIT", layout.shortcuts, gSmallFont, RGB(220, 226, 232), true);
+    pauseText(L"ARROWS: SELECT   ENTER: OK   ESC: RESUME   F5/R: RESTART   Q: QUIT", layout.shortcuts, gSmallFont, RGB(220, 226, 232), true);
     if (!gGpuFrame) for (size_t i = 0; i < layout.buttons.size(); ++i) drawButton(layout.buttons[i], i, false);
 }
 
@@ -3960,7 +3978,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         limits->ptMinTrackSize = {780, 400}; return 0;
     }
     case WM_MOUSEWHEEL: {
-        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gGrooveGaugeChoice, gSoundBufferChoice, gBgaDarknessChoice, gScreenModeChoice, gResolutionChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gGrooveGaugeChoice, gAccuracyLimitChoice, gSummaryAccuracyLimit, gSoundBufferChoice, gBgaDarknessChoice, gScreenModeChoice, gResolutionChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         for (HWND combo : gColorChoices) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         scrollSettings(window, gSettingsScroll - GET_WHEEL_DELTA_WPARAM(wParam) * 100 / WHEEL_DELTA);
         return 0;
@@ -4138,6 +4156,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         for (const wchar_t* label : {L"NORMAL", L"EASY", L"HARD"}) SendMessageW(gGrooveGaugeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
         SendMessageW(gGrooveGaugeChoice, CB_SETCURSEL, static_cast<int>(gGrooveGaugeMode), 0);
         settingsControl(window, L"STATIC", L"NORMAL/EASY: 시작 20%, 종료 80% 이상\r\nHARD: 시작 100%, 게이지 0%에서 실패", 0, 0, 400, 580, 330, 38);
+        settingsControl(window,L"STATIC",L"정확도 제한",0,0,400,630,300,24);
+        gAccuracyLimitChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_ACCURACY_LIMIT,400,658,300,180);
+        for(const auto* label:accuracyLimitLabels)SendMessageW(gAccuracyLimitChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+        SendMessageW(gAccuracyLimitChoice,CB_SETCURSEL,static_cast<int>(gAccuracyLimit),0);
+        settingsControl(window,L"STATIC",L"기준 미만 판정 시 자동 재시작 · F5: 재시작",0,0,400,698,330,38);
         heading(L"키 배치", 24, 760, 710);
         gBind = settingsControl(window, L"BUTTON", L"키 배치 변경", WS_TABSTOP | BS_PUSHBUTTON, ID_BIND, 24, 800, 160, 40);
         settingsControl(window, L"BUTTON", L"기본 키로 복원", WS_TABSTOP | BS_PUSHBUTTON, ID_RESET_KEYS, 208, 800, 160, 40);
@@ -4265,6 +4288,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSummaryJudgement = summaryChoice(L"판정", ID_SUMMARY_JUDGEMENT, 400, 246, 330, static_cast<int>(judgementLabels.size()), static_cast<int>(gJudgementProfile), judgementLabels.data());
         gSummaryScreenMode = summaryChoice(L"화면 모드", ID_SUMMARY_SCREEN_MODE, 24, 346, 300, static_cast<int>(screenModeLabels.size()), 2 - gScreenMode, screenModeLabels.data());
         gSummaryGauge = summaryChoice(L"게이지 모드", ID_SUMMARY_GAUGE, 400, 346, 330, static_cast<int>(gaugeLabels.size()), static_cast<int>(gGrooveGaugeMode), gaugeLabels.data());
+        gSummaryAccuracyLimit=summaryChoice(L"정확도 제한",ID_SUMMARY_ACCURACY_LIMIT,24,446,300,int(accuracyLimitLabels.size()),static_cast<int>(gAccuracyLimit),accuracyLimitLabels.data());
         gCreatingSettingsCategory = -1;
         selectSettingsCategory(4);
         if (!gMemoryLimitError.empty()) setText(gSettingsStatus, gMemoryLimitError);
@@ -4428,6 +4452,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 #endif
         gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear(); gSettingsControlRects.clear(); gSettingsBody = nullptr;
         gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gGrooveGaugeChoice = gBind = gHelp = nullptr;
+        gAccuracyLimitChoice=gSummaryAccuracyLimit=nullptr;
         gSummaryFps = gSummaryBga = gSummarySpeed = gSummaryJudgement = gSummaryScreenMode = gSummaryGauge = nullptr;
         gSoundBufferChoice = nullptr;
         gCpuLimitSlider = gCpuLimitValue = gMemoryLimitSlider = gMemoryLimitValue = nullptr;
@@ -4952,7 +4977,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildSongRows(gBrowseSelections[gShowHiddenCharts ? 1 : 0]);
             return 0;
         case ID_HELP:
-            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\n재생 중 Esc: 일시정지 창\r\n일시정지 중 방향키: 메뉴 선택, Enter: 선택, Esc: 재개, R: 재시작, Q: 곡 선택으로\r\n일시정지 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\n일시정지 중 PageDown/PageUp: 레인 가드 낮추기/올리기 (5% 단위)\r\n재생 중 PageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
+            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\n재생 중 F5: 즉시 재시작 / Esc: 일시정지 창\r\n일시정지 중 방향키: 메뉴 선택, Enter: 선택, Esc: 재개, R: 재시작, Q: 곡 선택으로\r\n일시정지 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\n일시정지 중 PageDown/PageUp: 레인 가드 낮추기/올리기 (5% 단위)\r\n재생 중 PageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
             return 0;
         }
         break;
@@ -4998,6 +5023,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
         if (gPlaying) {
+            if(wParam==VK_F5&&!gSettingsWindow){if((lParam&(1LL<<30))==0)restartPlayback();return 0;}
             if (gPaused) { handlePausedKey(wParam, (lParam & (1LL << 30)) != 0); return 0; }
             if (wParam == VK_ESCAPE) { if ((lParam & (1LL << 30)) == 0) pausePlayback(); return 0; }
             if (wParam == VK_RETURN) return 0;
@@ -5017,7 +5043,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 return 0;
             }
             int lane = keyLane(wParam, lParam);
-            if (lane >= 0) { gKeyboardPressed[lane]=true;pressLane(lane); return 0; }
+            if (lane >= 0) { if((lParam&(1LL<<30))!=0)return 0;gKeyboardPressed[lane]=true;pressLane(lane); return 0; }
         } else if (gShowingResult) {
             if (gResultFade.active()) return 0;
             if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
@@ -5071,6 +5097,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         for(int lane=0;lane<16;++lane)releaseLaneInput(lane);
         if (gShowingResult && GetFocus() != gResultNext) showBrowseView();
         break;
+    case WM_ACCURACY_RESTART:
+        if(gAccuracyRestartPending&&wParam==static_cast<WPARAM>(gPlaybackGeneration)){
+            gAccuracyRestartPending=false;
+            if(gPlaying&&!gPaused&&!gLoading&&gAccuracyLimit!=AccuracyLimit::None)restartPlayback();
+        }
+        return 0;
     case WM_ERASEBKGND: return 1;
     case WM_TIMER:
         if(wParam==ID_CONTROLLER_POLL){pollControllerInput();return 0;}
@@ -5502,14 +5534,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (gLoading && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
                 gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); continue;
             }
+            if(gPlaying&&!gLoading&&!gSettingsWindow&&message.message==WM_KEYDOWN&&message.wParam==VK_F5){
+                if((message.lParam&(1LL<<30))==0)restartPlayback();
+                continue;
+            }
             if(gPlaying && !gPaused && message.message==WM_KEYDOWN && gChartOptions.manualHiSpeed &&
                (message.wParam==VK_F1 || message.wParam==VK_F2)) {
                 gChartOptions.hiSpeed=std::clamp((gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed)+(message.wParam==VK_F2?.25:-.25),.25,100.0);
                 continue;
             }
             if(gPlaying && !gPaused && message.message==WM_KEYDOWN && gChartOptions.hidden==L"m-sudden" &&
-               (message.wParam==VK_F3 || message.wParam==VK_F4 || message.wParam==VK_F5)) {
-                gAuthoredCoverPercent=message.wParam==VK_F5?0:std::clamp(gAuthoredCoverPercent+(message.wParam==VK_F3?5:-5),0,100);
+               (message.wParam==VK_F3 || message.wParam==VK_F4)) {
+                gAuthoredCoverPercent=std::clamp(gAuthoredCoverPercent+(message.wParam==VK_F3?5:-5),0,100);
                 continue;
             }
             if (gPaused && message.message == WM_KEYDOWN) {

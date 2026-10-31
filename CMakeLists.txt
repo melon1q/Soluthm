@@ -300,6 +300,12 @@ endif()
 
 bms_finalize_performance()
 
+add_executable(BmsAccuracyRestartTests tests/AccuracyRestartTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+target_link_libraries(BmsAccuracyRestartTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+bms_attach_song_list_ui(BmsAccuracyRestartTests)
+add_test(NAME BmsAccuracyRestartTests COMMAND BmsAccuracyRestartTests "${CMAKE_BINARY_DIR}/Validation/AccuracyRestart")
+set_tests_properties(BmsAccuracyRestartTests PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
+
 add_executable(BmsControllerTests tests/ControllerTests.cpp)
 target_link_libraries(BmsControllerTests PRIVATE ole32 comctl32)
 add_test(NAME BmsControllerTests COMMAND BmsControllerTests "${CMAKE_BINARY_DIR}/Validation/Controller")

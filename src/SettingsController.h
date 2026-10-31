@@ -19,10 +19,11 @@ public:
     SettingsController(Read read, Apply apply, std::function<void()> save)
         : read_(std::move(read)), apply_(std::move(apply)), save_(std::move(save)) {}
     static int canonicalId(int id) {
-        constexpr int originals[]{1012, 1021, 1013, 1026, 1023, 1029};
-        return id >= 1260 && id <= 1265 ? originals[id - 1260] : id;
+        constexpr int originals[]{1012, 1021, 1013, 1026, 1023, 1029, 1049};
+        return id >= 1260 && id <= 1266 ? originals[id - 1260] : id;
     }
     static bool normalize(int id, int& value) {
+        if (id == 1049) return value >= 0 && value <= 4;
         if (id == 1012) return std::find(frameRateValues.begin(), frameRateValues.end(), value) != frameRateValues.end();
         if (id == 1013) { value = std::clamp(value, 2, 40); return true; }
         if (id == 1018) { value = std::clamp(value, -4096, 4096); return true; }
@@ -62,7 +63,7 @@ public:
     void clearPending() { pending_.clear(); }
     std::map<int, int> snapshot() const {
         std::map<int, int> values;
-        for (int id : {1012,1013,1018,1020,1021,1022,1023,1024,1025,1026,1027,1029,1034,1035,1037,1038,1039,1040,1041,1042,1043,1044,1045,1046,1047,1048,1270,1271,1272,1273}) values[id] = read_(id);
+        for (int id : {1012,1013,1018,1020,1021,1022,1023,1024,1025,1026,1027,1029,1034,1035,1037,1038,1039,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1270,1271,1272,1273}) values[id] = read_(id);
         for (const auto& range : {std::pair{1030,1033}, std::pair{1100,1107}, std::pair{1200,1206}})
             for (int id = range.first; id <= range.second; ++id) values[id] = read_(id);
         return values;
