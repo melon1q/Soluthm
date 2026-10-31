@@ -23,6 +23,7 @@ double percentOf(uint64_t value, uint64_t total) {
 }
 
 SystemResources::~SystemResources() {
+    if (gpuSample_.valid()) gpuSample_.wait();
     if (gpuQuery_) PdhCloseQuery(gpuQuery_);
     closeJob();
 }
@@ -80,7 +81,21 @@ SystemResourceSnapshot SystemResources::sample() {
         cached_.memoryPercent = percentOf(memory.WorkingSetSize, totalPhysicalBytes_);
     }
     cached_.totalPhysicalBytes = totalPhysicalBytes_;
-    cached_.gpuAvailable = false;
+    if (gpuSample_.valid() && gpuSample_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        cached_.gpuPercent = gpuSample_.get();
+        cached_.gpuAvailable = cached_.gpuPercent >= 0;
+    }
+    if (gpuQuery_ && !gpuSample_.valid()) {
+        try {
+            gpuSample_ = std::async(std::launch::async, [this] { return collectGpuPercent(); });
+        } catch (const std::system_error&) {
+            cached_.gpuAvailable = false;
+        }
+    }
+    return cached_;
+}
+
+int SystemResources::collectGpuPercent() {
     if (gpuQuery_ && gpuCounter_ && PdhCollectQueryData(gpuQuery_) == ERROR_SUCCESS) {
         DWORD bytes = 0, count = 0;
         PDH_STATUS status = PdhGetFormattedCounterArrayW(gpuCounter_, PDH_FMT_DOUBLE, &bytes, &count, nullptr);
@@ -96,12 +111,11 @@ SystemResourceSnapshot SystemResources::sample() {
                     if (entries[i].FmtValue.CStatus == ERROR_SUCCESS)
                         total += std::max(0.0, entries[i].FmtValue.doubleValue);
                 }
-                cached_.gpuPercent = std::clamp(static_cast<int>(std::lround(total)), 0, 100);
-                cached_.gpuAvailable = true;
+                return std::clamp(static_cast<int>(std::lround(total)), 0, 100);
             }
         }
     }
-    return cached_;
+    return -1;
 }
 
 bool SystemResources::setMemoryLimitPercent(int percent, std::wstring& error) {

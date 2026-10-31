@@ -4,6 +4,7 @@
 #include <pdh.h>
 #include <cstdint>
 #include <string>
+#include <future>
 
 struct SystemResourceSnapshot {
     int cpuPercent{};
@@ -29,6 +30,8 @@ public:
 
 private:
     void closeJob();
+    int collectGpuPercent();
+    std::future<int> gpuSample_;
 
     PDH_HQUERY gpuQuery_{};
     PDH_HCOUNTER gpuCounter_{};
