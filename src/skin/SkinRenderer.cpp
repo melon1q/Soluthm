@@ -5,6 +5,7 @@
 #include "TextMarquee.h"
 #include "HudTextStyle.h"
 #include "FontPolicy.h"
+#include "SkinHudImages.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -63,6 +64,7 @@ struct SkinRenderer::Impl {
     struct Font {HFONT handle{};~Font(){if(handle)DeleteObject(handle);}};
     struct MemoryFont {HANDLE handle{};std::shared_ptr<const Bytes> bytes;~MemoryFont(){if(handle)RemoveFontMemResourceEx(handle);}};
     struct Layer {
+        std::unique_ptr<HudImageAtlas> hud;
         SkinElement element;ComPtr<ID2D1Bitmap> bitmap,fillMask;D2D1_RECT_F source{};SkinRect destination;
         CompiledBinding binding;std::string display;std::wstring wide;std::shared_ptr<Font> font;
         std::vector<AnimationTrack> animations;bool text{},initialized{};
@@ -83,11 +85,12 @@ struct SkinRenderer::Impl {
     TextRasterCache textCache,maskCache;
     ComPtr<ID2D1SolidColorBrush> textBrush;
     std::string scratch;
-    HDC measure=CreateCompatibleDC(nullptr);
+    HDC measure{};
     ~Impl(){if(measure)DeleteDC(measure);}
     void update(const SkinDataSnapshot* snapshot,const Limits& limits) {
         if(snapshot&&(!snapshot->active()||snapshot->screen()!=screen))snapshot=nullptr;
         for(auto& layer:layers) {
+            if(layer.hud){if(layer.hud->update(snapshot,layer.element.hud)){++stats.hudUpdates;++stats.textChanges;}continue;}
             if(!layer.text)continue;
             const auto& e=layer.element;
             SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
@@ -174,8 +177,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         if(!valid)return valid.error;
         package=std::move(valid.package);
         if(!package->screens.contains(screen))detail::fail(ErrorCode::NotFound,"renderer","Skin does not support this screen");
-        auto next=std::make_unique<Impl>();next->target=target;check(target->CreateSolidColorBrush(D2D1::ColorF(1,1,1),&next->textBrush),"renderer","Cannot create glyph brush");
-        if(!next->bundledFonts.load())detail::fail(ErrorCode::UnsupportedResource,"fonts","Cannot register bundled fonts");
+        auto next=std::make_unique<Impl>();next->target=target;
         const auto& layout=package->screens.at(screen);next->resolution=layout.resolution;next->screen=screen;next->scratch.reserve(16384);
         const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         check(initialized==RPC_E_CHANGED_MODE?S_OK:initialized,"renderer","Cannot initialize image apartment");
@@ -183,21 +185,34 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         ComPtr<IWICImagingFactory> factory;
         check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)),"renderer","Cannot create WIC factory");
         struct Decoded {std::shared_ptr<const Bytes> encoded;Bytes pixels;};
-        std::vector<Decoded> decoded;
+        std::vector<Decoded> decoded;decoded.reserve(package->resources.size()); // Keep atlas pixel references stable during preparation.
         using Key=std::tuple<std::size_t,unsigned,unsigned,unsigned>;
         std::map<Key,ComPtr<ID2D1Bitmap>> bitmaps;
         std::uint64_t decodedBytes=0;
+        const auto getPixels=[&](const SkinResource& r)->const Bytes& {
+            auto found=std::find_if(decoded.begin(),decoded.end(),[&](const auto& d){return d.encoded==r.bytes||*d.encoded==*r.bytes;});
+            if(found!=decoded.end())return found->pixels;
+            const auto bytes=std::uint64_t(r.width)*r.height*4;if(bytes>limits_.totalDecodedImageBytes-decodedBytes)detail::fail(ErrorCode::LimitExceeded,r.path,"Decoded image budget exceeded");
+            auto pixels=decode(factory.Get(),r);decodedBytes+=bytes;decoded.push_back({r.bytes,std::move(pixels)});++next->stats.decodedImages;return decoded.back().pixels;
+        };
         for(auto e:layout.elements) {
             if(e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
                 const auto& center=e.extensions[L"gearLayouts"][L"center"];
                 const double x=center[L"x"].num(e.x)+e.width/2,y=center[L"y"].num(e.y);
                 if(x>=682&&x<=1238&&y>=0&&y<1080){e.extensions.type=bms::JsonValue::Type::Object;auto& follow=e.extensions.object[L"followGear"];follow.type=bms::JsonValue::Type::Boolean;follow.boolean=true;}
             }
-            if(e.binding=="play.judgementCombo"){e.width=600;e.height=100;e.x=660;e.y=520;e.rotation=0;e.opacity=1;e.tint={255,255,255,255};e.textStyle.fontSize=80;e.textStyle.align=TextAlign::Center;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.textStyle.clip=true;}
+            if(e.binding=="play.judgementCombo"&&!e.hud.images()){e.width=600;e.height=100;e.x=660;e.y=520;e.rotation=0;e.opacity=1;e.tint={255,255,255,255};e.textStyle.fontSize=80;e.textStyle.align=TextAlign::Center;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.textStyle.clip=true;}
             const bool isText=e.kind==ElementKind::Text||e.kind==ElementKind::Number;
             const auto binding=isText?SkinBindingResolver::compile(e,screen,next->diagnostics):CompiledBinding{};
             if(!e.visible||e.opacity==0||e.tint.a==0) {++next->stats.skippedLayers;continue;}
+            if(e.binding=="play.judgementCombo"&&e.hud.images()){
+                Impl::Layer layer;layer.element=e;layer.destination={e.x,e.y,e.width,e.height};layer.hud=std::make_unique<HudImageAtlas>();
+                layer.hud->prepare(*package,e,target,getPixels,limits_,next->stats,next->diagnostics);next->layers.push_back(std::move(layer));++next->stats.imageLayers;continue;
+            }
             if(isText) {
+                if(!next->bundledFonts.load())detail::fail(ErrorCode::UnsupportedResource,"fonts","Cannot register bundled fonts");
+                if(!next->measure)next->measure=CreateCompatibleDC(nullptr);
+                if(e.binding=="play.judgementCombo"&&!next->textBrush)check(target->CreateSolidColorBrush(D2D1::ColorF(1,1,1),&next->textBrush),e.id,"Cannot create glyph brush");
                 if(!e.resource.empty()) {
                     const auto& resource=package->resources.at(e.resource);
                     const bool registered=std::any_of(next->memoryFonts.begin(),next->memoryFonts.end(),[&](const auto& f){return *f->bytes==*resource.bytes;});
@@ -229,13 +244,9 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 next->layers.push_back(std::move(layer));continue;
             }
             const auto& r=package->resources.at(e.resource);
-            auto found=std::find_if(decoded.begin(),decoded.end(),[&](const auto& d){return d.encoded==r.bytes||*d.encoded==*r.bytes;});
-            std::size_t index=std::size_t(found-decoded.begin());
-            if(found==decoded.end()) {
-                decodedBytes+=std::uint64_t(r.width)*r.height*4;
-                if(decodedBytes>limits_.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,r.path,"Decoded image budget exceeded");
-                decoded.push_back({r.bytes,decode(factory.Get(),r)});++next->stats.decodedImages;
-            }
+            (void)getPixels(r);
+            const auto found=std::find_if(decoded.begin(),decoded.end(),[&](const auto& d){return d.encoded==r.bytes||*d.encoded==*r.bytes;});
+            const auto index=std::size_t(found-decoded.begin());
             const Key key{index,e.tint.r,e.tint.g,e.tint.b};
             if(!bitmaps.contains(key)) {
                 next->stats.bitmapBytes+=std::uint64_t(r.width)*r.height*4;
@@ -289,11 +300,12 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     const auto base=D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(ox,oy);
     t->SetTransform(D2D1::Matrix3x2F::Identity());
     t->PushAxisAlignedClip(D2D1::RectF(ox,oy,ox+vw*scale,oy+vh*scale),D2D1_ANTIALIAS_MODE_ALIASED);
+    impl_->stats.hudDrawCalls=0;
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;
         const bool foreground=impl_->screen==ScreenKind::Play&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo");
-        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||!layer.bitmap)continue;t->SetTransform(base);
-        if(!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
+        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;t->SetTransform(base);
+        if(!layer.hud&&!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
             const auto& gear=impl_->gear;
             auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];
             if(layout.type==bms::JsonValue::Type::Object){d.x+=layout[L"x"].num(e.x)-e.x;d.y+=layout[L"y"].num(e.y)-e.y;}
@@ -306,15 +318,16 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             t->SetTransform(local);t->DrawBitmap(layer.bitmap.Get(),rect(d),opacity,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,&layer.source);continue;
         }
         double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity;
-        if(impl_->screen==ScreenKind::Play&&impl_->gear.active){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
+        if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
 
-        if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const double scale=std::min(impl_->anchorWidth/impl_->resolution.width,impl_->anchorHeight/impl_->resolution.height);const double ox=(impl_->anchorWidth-impl_->resolution.width*scale)/2,oy=(impl_->anchorHeight-impl_->resolution.height*scale)/2;ax=(impl_->anchorX-ox)/scale-e.width/2-e.x;ay=(impl_->anchorY-oy)/scale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
-        for(const auto& track:layer.animations)if(e.binding!="play.judgementCombo"&&track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
+        if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const double scale=std::min(impl_->anchorWidth/impl_->resolution.width,impl_->anchorHeight/impl_->resolution.height);const double ox=(impl_->anchorWidth-impl_->resolution.width*scale)/2,oy=(impl_->anchorHeight-impl_->resolution.height*scale)/2;ax=layer.hud?(impl_->anchorX-ox)/scale-impl_->resolution.width/2:(impl_->anchorX-ox)/scale-e.width/2-e.x;ay=(impl_->anchorY-oy)/scale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
+        for(const auto& track:layer.animations)if((e.binding!="play.judgementCombo"||layer.hud)&&track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
 
-        if(e.binding=="play.judgementCombo")as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
+        if(e.binding=="play.judgementCombo"&&!layer.hud)as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
-        if(layer.text&&e.textStyle.clip){const double clipScale=e.binding=="play.judgementCombo"?1:as;t->PushAxisAlignedClip(rect({e.x+ax+e.width*(1-clipScale)/2,e.y+ay+e.height*(1-clipScale)/2,e.width*clipScale,e.height*clipScale}),D2D1_ANTIALIAS_MODE_ALIASED);}
+        if((layer.text||layer.hud)&&e.textStyle.clip){const double clipScale=e.binding=="play.judgementCombo"?1:as;t->PushAxisAlignedClip(rect({e.x+ax+e.width*(1-clipScale)/2,e.y+ay+e.height*(1-clipScale)/2,e.width*clipScale,e.height*clipScale}),D2D1_ANTIALIAS_MODE_ALIASED);}
         t->SetTransform(D2D1::Matrix3x2F::Scale(float(as),float(as),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base);
+        if(layer.hud){impl_->stats.hudDrawCalls+=layer.hud->draw(t,e,float(ao*e.tint.a/255.0));if(e.textStyle.clip)t->PopAxisAlignedClip();if(e.clip)t->PopAxisAlignedClip();continue;}
         auto destination=layer.destination;
         if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count());
         t->DrawBitmap(layer.bitmap.Get(),rect(destination),
@@ -328,7 +341,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             const auto bounds=rect(destination);t->FillOpacityMask(layer.fillMask.Get(),impl_->textBrush.Get(),D2D1_OPACITY_MASK_CONTENT_GRAPHICS,&bounds,&layer.source);
             t->SetAntialiasMode(antialias);
         }
-        if(layer.text&&e.textStyle.clip)t->PopAxisAlignedClip();
+        if((layer.text||layer.hud)&&e.textStyle.clip)t->PopAxisAlignedClip();
         if(e.clip)t->PopAxisAlignedClip();
     }
     t->PopAxisAlignedClip();t->SetTransform(old);return true;

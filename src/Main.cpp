@@ -7,6 +7,8 @@ void emitSevenManiaSkinEvent(std::string_view event);
 bool skinOwnsHud();
 bool skinOwnsJudgement();
 int selectSkinShortcutAt(int x,int y);
+bool skinNeedsJudgementText();
+void prepareSkinForPlayback();
 #endif
 #include "BmsParser.h"
 #include "SongCatalog.h"
@@ -80,6 +82,7 @@ int selectSkinShortcutAt(int x,int y);
 #include <cwchar>
 #include <cwctype>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <set>
@@ -472,6 +475,11 @@ constexpr UINT_PTR ID_CONTROLLER_POLL=0xB510;
 std::array<LongNoteHold, 16> gHolds{};
 std::wstring gJudgementText;
 bool gJudgementRainbow = false;
+int gSkinJudgementGrade=-1;
+std::chrono::steady_clock::time_point gSkinJudgementAt{};
+int gSkinJudgementMode=-1,gSkinComboMode=-1;
+constexpr int ID_SKIN_JUDGEMENT_MODE=1050,ID_SKIN_COMBO_MODE=1051;
+HWND gSkinJudgementChoice{},gSkinComboChoice{};
 COLORREF gJudgementColor{ RGB(125, 211, 252) };
 std::chrono::steady_clock::time_point gJudgementUntil{};
 std::chrono::steady_clock::time_point gFpsEpoch{};
@@ -693,6 +701,8 @@ void loadDisplaySettings() {
     gJudgementProfile = static_cast<JudgementProfile>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementProfile", 2, gSettingsFile.c_str())), 0, 3));
     gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, 2));
     gAccuracyLimit=static_cast<AccuracyLimit>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AccuracyLimit",0,gSettingsFile.c_str())),0,4));
+    gSkinJudgementMode=std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Skin",L"JudgementMode",-1,gSettingsFile.c_str())),-1,1);
+    gSkinComboMode=std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Skin",L"ComboMode",-1,gSettingsFile.c_str())),-1,1);
     gComboTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"ComboTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     gJudgementTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     const int bufferFrames = static_cast<int>(GetPrivateProfileIntW(L"Sound", L"BufferFrames", 256, gSettingsFile.c_str()));
@@ -749,6 +759,8 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Gameplay", L"JudgementProfile", judgementProfile.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str(),gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Skin",L"JudgementMode",std::to_wstring(gSkinJudgementMode).c_str(),gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Skin",L"ComboMode",std::to_wstring(gSkinComboMode).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"ComboTextYOffset", comboTextYOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"JudgementTextYOffset", judgementTextYOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"NoteHeight", noteHeight.c_str(), gSettingsFile.c_str());
@@ -839,6 +851,7 @@ bool handleSettingsCaptureMessage(UINT message, WPARAM key, LPARAM data) {
 }
 
 void setJudgement(const std::wstring& text, COLORREF color) {
+    gSkinJudgementGrade=text==L"MINE"?5:-1;gSkinJudgementAt=std::chrono::steady_clock::now();
     const auto now = std::chrono::steady_clock::now();
     const bool alreadyVisible = !gJudgementText.empty() && now < gJudgementUntil;
     gJudgementText = text;
@@ -884,6 +897,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     case TimingJudgement::Bad: setJudgement(L"BAD", RGB(251, 146, 60)); break;
     case TimingJudgement::Poor: setJudgement(L"POOR", RGB(248, 113, 113)); break;
     }
+    gSkinJudgementGrade=static_cast<int>(judgement);
     requestAccuracyRestart(judgement);
     if (gPlaying && !gAccuracyRestartPending && !gPractice.enabled && gGrooveGauge.depleted()) finishPlayback();
 }
@@ -918,7 +932,7 @@ void showHoldCombo(unsigned ticks) {
     // Body ticks keep the combined HUD alive; scoring and gauge changes belong
     // only to the existing head/release judgements.
     setJudgement(L"GREAT", RGB(255, 214, 20));
-    gJudgementRainbow = true;
+    gJudgementRainbow = true;gSkinJudgementGrade=0;
 }
 
 int bgaLayerIndex(bms::BgaLayer layer) {
@@ -1648,6 +1662,9 @@ void finishSelectedChart() {
     gPlaybackLoadReady = false;
     gTitleFadeOutStarted = {};
     std::wstring error;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    prepareSkinForPlayback();
+#endif
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
         setStatus(error);
         MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
@@ -1720,6 +1737,9 @@ void pausePlayback(bool focusMenu = true) {
 void resumePlayback() {
     gFrameStatistics.suspend();
     if (!gPaused) return;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    prepareSkinForPlayback();
+#endif
     if (!gAudio.resume()) {
         showBrowseView();
         return;
@@ -1769,6 +1789,9 @@ void restartPlayback() {
     releaseBgaBackplate();
     updateBgaState(chart, gPlayhead);
     std::wstring error;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    prepareSkinForPlayback();
+#endif
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
         showBrowseView();
         MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
@@ -3990,7 +4013,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         limits->ptMinTrackSize = {780, 400}; return 0;
     }
     case WM_MOUSEWHEEL: {
-        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gGrooveGaugeChoice, gAccuracyLimitChoice, gSummaryAccuracyLimit, gSoundBufferChoice, gBgaDarknessChoice, gScreenModeChoice, gResolutionChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
+        for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gGrooveGaugeChoice, gAccuracyLimitChoice, gSummaryAccuracyLimit, gSkinJudgementChoice, gSkinComboChoice, gSoundBufferChoice, gBgaDarknessChoice, gScreenModeChoice, gResolutionChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         for (HWND combo : gColorChoices) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
         scrollSettings(window, gSettingsScroll - GET_WHEEL_DELTA_WPARAM(wParam) * 100 / WHEEL_DELTA);
         return 0;
@@ -4205,6 +4228,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSkinNativeStatus=settingsControl(window,L"STATIC",skinSummary().c_str(),0,0,24,136,700,55);
         settingsControl(window,L"BUTTON",L"스킨 불러오기...",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_LOAD,24,200,220,36);
         settingsControl(window,L"BUTTON",L"기본 화면으로 복원",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_CLEAR,265,200,220,36);
+        for(int i=0;i<2;++i){settingsControl(window,L"STATIC",i?L"콤보 렌더링":L"판정 렌더링",0,0,24,430+i*85,220,24);
+            HWND choice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,i?ID_SKIN_COMBO_MODE:ID_SKIN_JUDGEMENT_MODE,260,430+i*85,260,150);
+            for(const auto* label:{L"스킨 설정",L"폰트",L"이미지"})SendMessageW(choice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+            SendMessageW(choice,CB_SETCURSEL,(i?gSkinComboMode:gSkinJudgementMode)+1,0);(i?gSkinComboChoice:gSkinJudgementChoice)=choice;}
+
 #endif
         gCreatingSettingsCategory = 2;
         heading(L"볼륨", 24, 96, 710);
@@ -4413,6 +4441,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
                 if (selection >= int(frameRateValues.size())) return 0;
                 value = frameRateValues[selection];
             } else if (id == ID_SPEED) value = selection + 2;
+            else if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE)value=selection-1;
             else if (id == ID_NOTE_HEIGHT) value = 4 + selection * 2;
             else if (id == ID_BGA_DARKNESS) value = selection * 10;
             else if (id == ID_SCREEN_MODE) value = 2 - selection;
@@ -4464,7 +4493,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 #endif
         gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear(); gSettingsControlRects.clear(); gSettingsBody = nullptr;
         gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gGrooveGaugeChoice = gBind = gHelp = nullptr;
-        gAccuracyLimitChoice=gSummaryAccuracyLimit=nullptr;
+        gAccuracyLimitChoice=gSummaryAccuracyLimit=nullptr;gSkinJudgementChoice=gSkinComboChoice=nullptr;
         gSummaryFps = gSummaryBga = gSummarySpeed = gSummaryJudgement = gSummaryScreenMode = gSummaryGauge = nullptr;
         gSoundBufferChoice = nullptr;
         gCpuLimitSlider = gCpuLimitValue = gMemoryLimitSlider = gMemoryLimitValue = nullptr;
@@ -5374,6 +5403,15 @@ int runCatalogCommand(int argumentCount, wchar_t** arguments) {
 namespace { const DWORD gSkinDataOwnerThread=GetCurrentThreadId(); }
 bool skinOwnsHud(){return gSkinApplication.active()&&!gSkinRetryPending;}
 int selectSkinShortcutAt(int x,int y){return gSkinApplication.selectShortcutAt(x,y,gWindowWidth,gWindowHeight);}
+bool skinNeedsJudgementText(){return gSkinApplication.needsJudgementText();}
+void prepareSkinForPlayback(){
+    if(!gPlaying||!gSkinApplication.hasImageHud()||!gCompositionEnabled||gGpuUnavailable)return;
+    gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);gCompositionPresenter.setVsync(gTargetFps==vsyncFps);gCompositionPresenter.setAntialias(gNoteAntialias);
+    const bool previous=gGpuFrame;
+    if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}
+    else gGpuUnavailable=true;
+    gGpuFrame=previous;
+}
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
 void emitSevenManiaSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
 bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
@@ -5409,7 +5447,10 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
             provider.set(BindingId::PlayGauge,gGrooveGauge.value());
             provider.setWide(BindingId::PlayGaugeMode,activeGaugeModeText());
             provider.set(BindingId::PlayPaused,gPaused);
-            if(!gChartOptions.crazy.contains(L"hidjudge") && !gJudgementText.empty() && std::chrono::steady_clock::now()<gJudgementUntil){provider.setWide(BindingId::PlayJudgement,gJudgementText);provider.setWide(BindingId::PlayJudgementCombo,combinedJudgementText(gJudgementText,gFeedback.combo()));}
+            if(!gChartOptions.crazy.contains(L"hidjudge")&&!gJudgementText.empty()&&gSkinJudgementGrade>=0){
+                provider.set(BindingId::PlayJudgementGrade,static_cast<std::int64_t>(gSkinJudgementGrade));
+                provider.set(BindingId::PlayJudgementAge,std::chrono::duration<double>(std::chrono::steady_clock::now()-gSkinJudgementAt).count());}
+            if(skinNeedsJudgementText()&&!gChartOptions.crazy.contains(L"hidjudge") && !gJudgementText.empty() && std::chrono::steady_clock::now()<gJudgementUntil){provider.setWide(BindingId::PlayJudgement,gJudgementText);provider.setWide(BindingId::PlayJudgementCombo,combinedJudgementText(gJudgementText,gFeedback.combo()));}
         } else if(screen==ScreenKind::Result) {
             provider.set(BindingId::ResultScore,static_cast<std::int64_t>(gResultScore.value()));
             provider.setWide(BindingId::ResultRank,gResultScore.rank());

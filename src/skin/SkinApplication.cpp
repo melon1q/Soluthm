@@ -48,14 +48,14 @@ struct Surface {
 };
 }
 struct SkinApplication::Impl {
-    std::shared_ptr<const SkinPackage> package;
+    std::shared_ptr<const SkinPackage> package,source;
     SkinGearState gear;
     std::unique_ptr<Surface> surface;
     std::array<std::unique_ptr<SkinRenderer>,3> renderers;
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
     bool gpuFailed{},cpuFailed{},cached{},entered{};
-    bool judgementRainbow{};
+    bool judgementRainbow{},needsText=true,imageHud{};
     double judgementOffset{},anchorX{},anchorY{},anchorWidth{},anchorHeight{};
     ScreenKind cachedScreen{};
     std::uint64_t readbacks{};
@@ -68,6 +68,10 @@ struct SkinApplication::Impl {
             if(auto error=renderer->prepare(package,kind,next->target.Get()))throw detail::Failure{*error};
             prepared[static_cast<std::size_t>(kind)]=std::move(renderer);
         }
+        needsText=false;imageHud=false;
+        const auto play=package->screens.find(ScreenKind::Play);
+        if(play==package->screens.end())needsText=true;
+        else for(const auto& e:play->second.elements)if(e.visible){if(e.binding=="play.judgement"||(e.binding=="play.judgementCombo"&&!e.hud.images()))needsText=true;if(e.binding=="play.judgementCombo"&&e.hud.images())imageHud=true;}
         renderers=std::move(prepared);surface=std::move(next);cached=false;cpuFailed=false;
     }
 };
@@ -88,7 +92,7 @@ const SkinManifest* SkinApplication::manifest() const noexcept {return impl_?&im
 bool SkinApplication::ownsJudgement() const noexcept {
     if(!impl_||impl_->gpuFailed||impl_->cpuFailed)return false;
     const auto screen=impl_->package->screens.find(ScreenKind::Play);if(screen==impl_->package->screens.end())return false;
-    return std::any_of(screen->second.elements.begin(),screen->second.elements.end(),[](const SkinElement& e){return e.visible&&e.opacity>0&&e.tint.a>0&&e.kind==ElementKind::Text&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo");});
+    return std::any_of(screen->second.elements.begin(),screen->second.elements.end(),[](const SkinElement& e){return e.kind==ElementKind::Text&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo")&&(e.hud.images()||(e.visible&&e.opacity>0&&e.tint.a>0));});
 }
 int SkinApplication::selectShortcutAt(double x,double y,int width,int height) const noexcept {
     if(!impl_||width<=0||height<=0)return -1;
@@ -106,6 +110,27 @@ int SkinApplication::selectShortcutAt(double x,double y,int width,int height) co
         if(px>=0&&px<e.width&&py>=0&&py<e.height)return slot;
     }
     return -1;
+}
+bool SkinApplication::needsJudgementText() const noexcept {return !impl_||impl_->needsText;}
+bool SkinApplication::hasImageHud() const noexcept {return impl_&&impl_->imageHud;}
+SkinRenderStats SkinApplication::gpuStats() const noexcept {return impl_?impl_->gpu.stats():SkinRenderStats{};}
+std::span<const BindingDiagnostic> SkinApplication::diagnostics() const noexcept {
+    if(impl_&&impl_->renderers[static_cast<size_t>(ScreenKind::Play)])return impl_->renderers[static_cast<size_t>(ScreenKind::Play)]->diagnostics();return {};
+}
+std::optional<SkinError> SkinApplication::setHudModes(int judgement,int combo) noexcept {
+    try {
+        if(judgement < -1||judgement>1||combo < -1||combo>1)detail::fail(ErrorCode::InvalidModel,"HUD modes","Invalid mode override");
+        if(judgement==judgementMode_&&combo==comboMode_)return {};
+        if(impl_){
+            auto package=std::make_shared<SkinPackage>(*impl_->source);
+            for(auto& [kind,screen]:package->screens)if(kind==ScreenKind::Play)for(auto& e:screen.elements)if(e.binding=="play.judgementCombo"){
+                if(judgement>=0)e.hud.judgementMode=judgement?"image":"font";if(combo>=0)e.hud.comboMode=combo?"image":"font";}
+            auto next=std::make_unique<Impl>();next->source=impl_->source;next->package=std::move(package);next->gear=impl_->gear;
+            next->judgementOffset=impl_->judgementOffset;next->judgementRainbow=impl_->judgementRainbow;next->anchorX=impl_->anchorX;next->anchorY=impl_->anchorY;next->anchorWidth=impl_->anchorWidth;next->anchorHeight=impl_->anchorHeight;
+            next->resize(impl_->surface->width,impl_->surface->height);impl_=std::move(next);
+        }
+        judgementMode_=judgement;comboMode_=combo;return {};
+    }catch(const detail::Failure& e){return e.error;}catch(...){return SkinError{ErrorCode::AllocationFailed,"HUD modes","Cannot prepare HUD mode"};}
 }
 bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
 std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
@@ -127,7 +152,10 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
             if(e.id=="slot-label-0"&&runtime->resources.contains("hi-speed-slot"))e.visible=false;
             if(e.id=="slot-label-2"&&runtime->resources.contains("gauge-mode-slot"))e.visible=false;
         }
-        auto next=std::make_unique<Impl>();next->package=std::move(runtime);next->resize(width,height);
+        auto source=std::make_shared<const SkinPackage>(*runtime);
+        for(auto& [kind,screen]:runtime->screens)if(kind==ScreenKind::Play)for(auto& e:screen.elements)if(e.binding=="play.judgementCombo"){
+            if(judgementMode_>=0)e.hud.judgementMode=judgementMode_?"image":"font";if(comboMode_>=0)e.hud.comboMode=comboMode_?"image":"font";}
+        auto next=std::make_unique<Impl>();next->source=std::move(source);next->package=std::move(runtime);next->resize(width,height);
         impl_=std::move(next);error_.reset();return {};
     }catch(const detail::Failure& e){error_=e.error;}
      catch(const std::bad_alloc&){error_=SkinError{ErrorCode::AllocationFailed,"skin application","Skin allocation failed"};}

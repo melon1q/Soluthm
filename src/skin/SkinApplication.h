@@ -24,6 +24,12 @@ public:
     const SkinManifest* manifest() const noexcept;
     bool supports(ScreenKind screen) const noexcept;
     bool ownsJudgement() const noexcept;
+    bool needsJudgementText() const noexcept;
+    bool hasImageHud() const noexcept;
+    SkinRenderStats gpuStats() const noexcept;
+    std::span<const BindingDiagnostic> diagnostics() const noexcept;
+    // -1: package mode, 0: font, 1: image. Rebuild only while changing settings.
+    std::optional<SkinError> setHudModes(int judgement,int combo) noexcept;
     // Reference select slots: speed=0, judgement=1, gauge=2; -1 outside visible slots.
     int selectShortcutAt(double x,double y,int width,int height) const noexcept;
     // GDI paths: transparent cached overlay, readback only on changed content/size/screen.
@@ -39,5 +45,6 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::optional<SkinError> error_;
+    int judgementMode_=-1,comboMode_=-1;
 };
 }

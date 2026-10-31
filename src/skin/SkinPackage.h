@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include "JsonValue.h"
 #include <cstdint>
 #include <filesystem>
@@ -49,6 +50,14 @@ struct SkinTextStyle {
     bool clip = true;
 };
 struct SkinNumberFormat { unsigned decimals{}, minDigits{}; bool grouping{}; };
+// Optional combined HUD style. Resource IDs resolve only inside the package.
+struct SkinHudStyle {
+    std::string judgementMode="font",comboMode="font";
+    std::array<std::string,6> judgements; // PGREAT, GREAT, GOOD, BAD, POOR, existing MINE display
+    std::array<std::string,10> digits;
+    double judgementWidth=320,judgementHeight=80,digitWidth=48,digitHeight=80,spacing=0,gap=16,displayMs=850;
+    bool images() const noexcept {return judgementMode=="image"||comboMode=="image";}
+};
 struct SkinElement {
     std::string id, resource, text, binding;
     std::string boxMode = "solid";
@@ -61,6 +70,7 @@ struct SkinElement {
     std::optional<SkinRect> clip;   // unrotated screen design coordinates
     SkinTextStyle textStyle;
     SkinNumberFormat numberFormat;
+    SkinHudStyle hud;
     SkinValue defaultValue;
     std::int32_t z{};
     std::optional<SpriteGrid> sprite;

@@ -62,7 +62,11 @@ bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
     std::error_code ec;const auto absolute=std::filesystem::absolute(file,ec);
     if(ec){gSkinStatus=L"스킨 경로를 읽을 수 없습니다. 기존 선택을 유지합니다.";return false;}
     gSkinWanted=absolute;
-    if(auto error=gSkinApplication.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight))) {
+    auto error=gSkinApplication.setHudModes(gSkinJudgementMode,gSkinComboMode);
+    if(!error)error=gSkinApplication.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight));
+    if(error) {
+        static std::string lastLoggedError;const auto message=error->path+": "+error->message;
+        if(message!=lastLoggedError){std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);log<<message<<'\n';OutputDebugStringA(message.c_str());lastLoggedError=message;}
         gSkinApplication.clear();gSkinRetryPending=true;skinVisibility(false);SetTimer(gWindow,ID_SKIN_RETRY,1000,nullptr);InvalidateRect(gWindow,nullptr,FALSE);
         gSkinStatus=L"스킨을 불러오지 못했습니다. 빈 화면에서 1초 간격으로 재시도합니다.\n"+skinWide(error->path)+L": "+skinWide(error->message);
         return false;
@@ -70,6 +74,11 @@ bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
     gSkinRetryPending=false;gSkinTitleRevision=0;gSkinBgaRevision=0;gSkinBoxWidth=0;gSkinBoxHeight=0;KillTimer(gWindow,ID_SKIN_RETRY);skinVisibility(true);
     gSkinSource=absolute;gSkinData.clear();KillTimer(gWindow,ID_SKIN_ANIMATION);if(gSkinApplication.animating())SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
     gSkinStatus=L"적용 중: "+skinWide(gSkinApplication.manifest()->name);
+    if(!gSkinApplication.diagnostics().empty()){
+        std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
+        for(const auto& warning:gSkinApplication.diagnostics())log<<warning.element<<" / "<<warning.binding<<": "<<warning.message<<'\n';
+        gSkinStatus+=L" (리소스 경고: skin-render.log 확인)";
+    }
     if(persist&&!saveSkinSelection())gSkinStatus+=L" (설정을 저장하지 못했습니다.)";
     InvalidateRect(gWindow,nullptr,FALSE);return true;
 }

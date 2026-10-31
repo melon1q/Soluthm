@@ -49,6 +49,27 @@ void verifyDcCache() {
     require(gSkinApplication.readbacks()==first,"Unchanged menu reread GPU surface");
     gCharts[0].title=L"Changed skin title";drawBrowseScreen(gBackBufferDc);require(gSkinApplication.readbacks()>first,"Changed title did not redraw");
 }
+void verifyImagePipeline(const std::filesystem::path& fixture,const std::filesystem::path& output){
+    gPlaying=true;gPaused=false;gShowingResult=false;gGpuFrame=true;gActiveChartIndex=0;gResultScore.reset(10);gGrooveGauge.configure(10,GrooveGaugeMode::Normal);gFeedback.reset();
+    require(applySkinFile(fixture,false),"Image HUD fixture load failed");require(!skinNeedsJudgementText(),"Image HUD still requests combined text");
+    require(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight),"Image pipeline prepare failed");
+    const bool compositionBefore=gCompositionEnabled;gCompositionEnabled=true;prepareSkinForPlayback();gCompositionEnabled=compositionBefore;
+    const auto warmed=gSkinApplication.gpuStats();require(warmed.hudAtlases==1&&warmed.uploadedBitmaps==1,"Image GPU resources not prepared before playback");
+    std::vector<std::uint32_t> background(std::size_t(gWindowWidth)*gWindowHeight,0xff000000u),captured,previous;
+    const auto readbacks=gSkinApplication.readbacks();
+    for(const auto grade:{TimingJudgement::PGreat,TimingJudgement::Great,TimingJudgement::Good,TimingJudgement::Bad,TimingJudgement::Poor}){
+        showTimingJudgement(grade,0);gFeedback.addCombo(1);prepareAppliedSkinGpu();
+        require(std::holds_alternative<std::monostate>(gSkinData.snapshot().value(BindingId::PlayJudgementCombo)),"Image pipeline generated a combined string");
+        require(std::get<std::int64_t>(gSkinData.snapshot().value(BindingId::PlayJudgementGrade))==int(grade),"Image pipeline used wrong grade");
+        require(GpuTestAccess::draw(gCompositionPresenter,background,gWindowWidth)&&gCompositionPresenter.captureLastFrame(captured,gWindowWidth,gWindowHeight),"Applied HUD image draw failed");
+        require(previous.empty()||previous!=captured,"Applied judgement image did not change");previous=captured;
+        require(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight),"Reset draw commands failed");
+    }
+    require(gSkinApplication.readbacks()==readbacks,"Image gameplay performed CPU readback");
+    require(gSkinApplication.gpuStats().uploadedBitmaps==warmed.uploadedBitmaps&&gSkinApplication.gpuStats().decodedImages==warmed.decodedImages,"Actual judgement uploaded/decoded image resources");
+    save(output/L"applied-image-hud.png",Bytes(reinterpret_cast<BYTE*>(captured.data()),reinterpret_cast<BYTE*>(captured.data())+captured.size()*4),gWindowWidth,gWindowHeight);
+    gPlaying=false;gGpuFrame=false;gCompositionPresenter.reset();clearSkinSelection(false);
+}
 void verifySelectShortcuts(const std::filesystem::path& output) {
     require(applySkinFile(defaultSkinPath(),false),"Reference skin failed to load");
     gPlaying=false;gShowingResult=false;gLoading=false;gStartupSplash=false;
@@ -238,10 +259,21 @@ int wmain(int argc,wchar_t** argv) {
         SendMessageW(settings,WM_RML_SETTINGS_NAVIGATE,0,1);require(!gRmlSettingsPageActive&&IsWindow(gSkinNativeStatus),"Native skin fallback controls missing");
         gSkinPicker=[&](HWND)->std::optional<std::filesystem::path>{return external;};SendMessageW(settings,WM_COMMAND,ID_SKIN_LOAD,0);require(gSkinApplication.active(),"Native load failed");
         SendMessageW(settings,WM_COMMAND,ID_SKIN_CLEAR,0);require(gSkinApplication.active()&&gSkinSource==defaultSkinPath(),"Native default restore failed");
+        selectSettingsCategory(5);
+        require(gSettingsControlRects.at(gSkinJudgementChoice).top>gSettingsControlRects.at(gJudgementTextYSlider).bottom,"HUD mode selector overlaps offset slider");
+        for(int mode:{1,0,-1}){
+            require(postSetting(ID_SKIN_JUDGEMENT_MODE,mode)&&postSetting(ID_SKIN_COMBO_MODE,mode),"HUD settings enqueue failed");SendMessageW(gWindow,WM_APPLY_SETTINGS,0,0);syncRmlSettingsState();
+            require(gSkinJudgementMode==mode&&gSkinComboMode==mode,"HUD settings did not apply");
+            require(int(GetPrivateProfileIntW(L"Skin",L"JudgementMode",99,config.c_str()))==mode&&int(GetPrivateProfileIntW(L"Skin",L"ComboMode",99,config.c_str()))==mode,"HUD modes not persisted");
+            if(rml)require(gRmlSettingsPage.value("skin-judgement-mode")==std::to_string(mode)&&gRmlSettingsPage.value("skin-combo-mode")==std::to_string(mode),"HUD RML settings stale");
+        }
+        SendMessageW(settings,WM_RML_SETTINGS_NAVIGATE,0,1);SendMessageW(gSkinJudgementChoice,CB_SETCURSEL,1,0);
+        SendMessageW(settings,WM_COMMAND,MAKEWPARAM(ID_SKIN_JUDGEMENT_MODE,CBN_SELCHANGE),reinterpret_cast<LPARAM>(gSkinJudgementChoice));
+        require(gSkinJudgementMode==0,"Native HUD mode selection failed");require(applyNativeSetting(ID_SKIN_JUDGEMENT_MODE,-1),"Restore package mode failed");
         const auto handles=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
-        gSkinPicker=pickSkinFile;SendMessageW(settings,WM_CLOSE,0,0);verifySelectShortcuts(output);DestroyWindow(gWindow);gWindow=nullptr;
+        gSkinPicker=pickSkinFile;SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);DestroyWindow(gWindow);gWindow=nullptr;
         std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";result=1;}
     if(IsWindow(gSettingsWindow))DestroyWindow(gSettingsWindow);if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;

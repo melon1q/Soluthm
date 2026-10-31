@@ -60,6 +60,9 @@
 <div class="footnote">설정은 변경 즉시 적용되고 저장됩니다.</div></div>
 <div id="page-skin" style="display:none"><h2>스킨</h2><div class="card"><h3>외부 스킨</h3>
 <div id="skin-state" class="description">기본 화면 사용 중</div>
+<div class="form-row"><label for="skin-judgement-mode">판정 렌더링</label><select id="skin-judgement-mode"></select></div>
+<div class="form-row"><label for="skin-combo-mode">콤보 렌더링</label><select id="skin-combo-mode"></select></div>
+<div class="description">스킨 설정을 따르거나 폰트·이미지를 각각 선택합니다. 지정되지 않은 이미지는 미리 준비한 폰트로 표시합니다.</div>
 <div id="skin-path" class="skin-path"></div>
 <div class="form-row"><button id="skin-load">스킨 불러오기...</button><button id="skin-clear" class="secondary-button">기본 화면으로 복원</button></div>
 <div class="description">.semaskin 파일의 이미지·텍스트를 지원 화면에 적용합니다. 선택한 외부 파일을 그대로 사용하므로 파일을 이동하거나 삭제하지 마세요.</div>

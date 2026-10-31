@@ -350,3 +350,8 @@ target_compile_definitions(BmsMemoryTransitionTests PRIVATE BMS_ENABLE_SKIN_BIND
 target_link_libraries(BmsMemoryTransitionTests PRIVATE bms_core bms_song_selection sevenmania_skin_render comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 bms_attach_song_list_ui(BmsMemoryTransitionTests)
 add_custom_command(TARGET BmsMemoryTransitionTests POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets" "$<TARGET_FILE_DIR:BmsMemoryTransitionTests>/Assets")
+
+add_executable(SevenManiaSkinHudImageTests tests/SkinHudImageTests.cpp src/app.rc)
+target_link_libraries(SevenManiaSkinHudImageTests PRIVATE sevenmania_skin_render d3d11 d2d1 windowscodecs ole32 comdlg32 psapi)
+add_test(NAME SevenManiaSkinHudImageTests COMMAND SevenManiaSkinHudImageTests "${CMAKE_SOURCE_DIR}/tests/fixtures/skins/hud-images.semaskin" "${CMAKE_BINARY_DIR}/Validation/SkinHudImages")
+set_tests_properties(SevenManiaSkinHudImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)

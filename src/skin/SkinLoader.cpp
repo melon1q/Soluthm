@@ -113,7 +113,7 @@ SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std
     const auto& elements=root[L"elements"];
     if(elements.type!=T::Array||elements.array.size()>limits.elements)fail(ErrorCode::LimitExceeded,path,"elements must be a bounded array");
     for(const auto& e:elements.array) {
-        fields(e,path,{L"id",L"type",L"resource",L"x",L"y",L"width",L"height",L"z",L"opacity",L"text",L"binding",L"sprite",L"extensions",L"rotation",L"tint",L"visible",L"source",L"clip",L"font",L"fontSize",L"align",L"verticalAlign",L"clipText",L"numberFormat",L"default",L"boxMode"});
+        fields(e,path,{L"id",L"type",L"resource",L"x",L"y",L"width",L"height",L"z",L"opacity",L"text",L"binding",L"sprite",L"extensions",L"rotation",L"tint",L"visible",L"source",L"clip",L"font",L"fontSize",L"align",L"verticalAlign",L"clipText",L"numberFormat",L"default",L"boxMode",L"hud"});
         SkinElement item;item.id=string(e[L"id"],path,96);
         const auto type=string(e[L"type"],path);
         if(type=="image")item.kind=ElementKind::Image;else if(type=="text")item.kind=ElementKind::Text;
@@ -176,6 +176,16 @@ SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std
                 if(n==std::floor(n)&&std::abs(n)<=9007199254740991.0)item.defaultValue=static_cast<std::int64_t>(n);
                 else item.defaultValue=n;
             } else if(v.type!=T::Null)fail(ErrorCode::InvalidScreen,path,"default must be a scalar");
+        }
+        if(e.object.contains(L"hud")) {
+            const auto& h=e[L"hud"];fields(h,path,{L"judgementMode",L"comboMode",L"judgements",L"digits",L"judgementWidth",L"judgementHeight",L"digitWidth",L"digitHeight",L"spacing",L"gap",L"displayMs"});
+            if(h.object.contains(L"judgementMode"))item.hud.judgementMode=string(h[L"judgementMode"],path,16);
+            if(h.object.contains(L"comboMode"))item.hud.comboMode=string(h[L"comboMode"],path,16);
+            const wchar_t* names[]={L"pgreat",L"great",L"good",L"bad",L"poor",L"mine"};
+            if(h.object.contains(L"judgements")){const auto& j=h[L"judgements"];fields(j,path,{L"pgreat",L"great",L"good",L"bad",L"poor",L"mine"});for(int k=0;k<6;++k)if(j.object.contains(names[k]))item.hud.judgements[k]=string(j[names[k]],path,96,true);}
+            if(h.object.contains(L"digits")){const auto& d=h[L"digits"];if(d.type!=T::Array||d.array.size()!=10)fail(ErrorCode::InvalidScreen,path,"hud.digits needs ten resource IDs");for(int k=0;k<10;++k)item.hud.digits[k]=string(d.array[k],path,96,true);}
+            for(auto entry:{std::pair{L"judgementWidth",&item.hud.judgementWidth},std::pair{L"judgementHeight",&item.hud.judgementHeight},std::pair{L"digitWidth",&item.hud.digitWidth},std::pair{L"digitHeight",&item.hud.digitHeight},std::pair{L"spacing",&item.hud.spacing},std::pair{L"gap",&item.hud.gap},std::pair{L"displayMs",&item.hud.displayMs}})
+                if(h.object.contains(entry.first))*entry.second=number(h[entry.first],path,0,10000);
         }
         if(e.object.contains(L"resource"))item.resource=string(e[L"resource"],path,96);
         if(e.object.contains(L"text"))item.text=string(e[L"text"],path,4096,true);
@@ -268,6 +278,13 @@ void validate(SkinPackage& p,const Limits& l) {
             if(e.text.size()>16384||e.binding.size()>512)fail(ErrorCode::LimitExceeded,e.id,"Text/binding too long");
             if(e.text.find('\0')!=std::string::npos||e.binding.find('\0')!=std::string::npos)fail(ErrorCode::InvalidModel,e.id,"NUL in text/binding");
             if(wide(e.text,e.id).size()>4096||wide(e.binding,e.id).size()>128)fail(ErrorCode::LimitExceeded,e.id,"Text/binding character limit exceeded");
+            const auto& hud=e.hud;
+            if((hud.judgementMode!="font"&&hud.judgementMode!="image")||(hud.comboMode!="font"&&hud.comboMode!="image"))fail(ErrorCode::InvalidScreen,e.id,"HUD modes must be font or image");
+            for(double n:{hud.judgementWidth,hud.judgementHeight,hud.digitWidth,hud.digitHeight,hud.spacing,hud.gap,hud.displayMs})if(!std::isfinite(n)||n<0||n>10000)fail(ErrorCode::InvalidScreen,e.id,"Invalid HUD dimensions/time");
+            if(hud.judgementWidth<=0||hud.judgementHeight<=0||hud.digitWidth<=0||hud.digitHeight<=0||hud.displayMs<=0)fail(ErrorCode::InvalidScreen,e.id,"HUD size/time must be positive");
+            if(hud.images()&&(e.kind!=ElementKind::Text||e.binding!="play.judgementCombo"||kind!=ScreenKind::Play))fail(ErrorCode::InvalidScreen,e.id,"HUD images need a play.judgementCombo text element");
+            for(const auto& id:hud.judgements)if(!id.empty())identifier(id,e.id);
+            for(const auto& id:hud.digits)if(!id.empty())identifier(id,e.id);
             extension(e.extensions,e.id);
             if(e.kind!=ElementKind::Image&&e.kind!=ElementKind::Sprite&&e.kind!=ElementKind::Text&&e.kind!=ElementKind::Number&&e.kind!=ElementKind::Box)fail(ErrorCode::InvalidScreen,e.id,"Unknown element kind");
             if(e.kind==ElementKind::Box&&(e.boxMode!="solid"&&e.boxMode!="title"&&e.boxMode!="bga"))fail(ErrorCode::InvalidScreen,e.id,"Invalid box mode");

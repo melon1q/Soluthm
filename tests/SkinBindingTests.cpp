@@ -11,7 +11,7 @@ std::string resolve(SkinElement element,const SkinDataSnapshot* snapshot,ScreenK
     std::string output;SkinBindingResolver::resolve(element,binding,snapshot,output);return output;
 }
 void units() {
-    require(SkinBindingRegistry::definitions().size()==22,"Registry count changed");
+    require(SkinBindingRegistry::definitions().size()==24,"Registry count changed");
     require(!SkinBindingRegistry::find("unknown")&&!SkinBindingRegistry::find(BindingId::Invalid),"Unknown key accepted");
     SkinDataProvider provider;provider.beginFrame(ScreenKind::Play);
     require(provider.setWide(BindingId::SongTitle,L"한글 日本語 ABC"),"UTF-16 conversion failed");
@@ -147,6 +147,10 @@ void integration(const std::filesystem::path& packagePath,const std::filesystem:
     require(!renderer.prepare(loaded.package,ScreenKind::Play,surface.target.Get())&&!renderer.update(&provider.snapshot()),"Play prepare failed");
     require(renderer.displayText("score")=="0,100,000"&&renderer.displayText("combo")=="1"&&renderer.displayText("judgement")=="GREAT"&&renderer.displayText("bpm")=="180.5","Actual play state mismatch");
     auto playPixels=surface.render(renderer);save(output/L"play-before.png",playPixels,640,360);
+    showTimingJudgement(TimingJudgement::PGreat,0);captureSevenManiaSkinData(provider);
+    require(std::get<std::int64_t>(provider.snapshot().value(BindingId::PlayJudgementGrade))==0&&std::get<double>(provider.snapshot().value(BindingId::PlayJudgementAge))>=0,"Raw PGREAT/age capture failed");
+    showTimingJudgement(TimingJudgement::Great,0);captureSevenManiaSkinData(provider);
+    require(std::get<std::int64_t>(provider.snapshot().value(BindingId::PlayJudgementGrade))==1,"PGREAT/GREAT images cannot distinguish actual grade");
     showTimingJudgement(TimingJudgement::Good);gFeedback.addCombo(1);gPaused=true;captureSevenManiaSkinData(provider);
     require(!renderer.update(&provider.snapshot()),"Changed play update failed");
     require(renderer.displayText("score")=="0,150,000"&&renderer.displayText("paused")=="true"&&renderer.displayText("judgement")=="GOOD","Score update not reflected");

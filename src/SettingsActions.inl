@@ -7,6 +7,8 @@ int readSettingValue(int id) {
     switch (id) {
     case ID_FPS: return gTargetFps;
     case ID_SPEED: return int(std::lround(gNoteSpeed * 4));
+    case ID_SKIN_JUDGEMENT_MODE:return gSkinJudgementMode;
+    case ID_SKIN_COMBO_MODE:return gSkinComboMode;
     case ID_JUDGE_POSITION: return gJudgeLineOffset;
     case ID_LANE_TRANSPARENCY: return gLaneTransparency;
     case ID_BGA_DARKNESS: return gBgaBrightness;
@@ -54,6 +56,11 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     switch (id) {
     case ID_FPS: gTargetFps = value; gFramePacer.reset(value); break;
     case ID_SPEED: gNoteSpeed = value / 4.0; break;
+    case ID_SKIN_JUDGEMENT_MODE:case ID_SKIN_COMBO_MODE:
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(auto failure=gSkinApplication.setHudModes(id==ID_SKIN_JUDGEMENT_MODE?value:gSkinJudgementMode,id==ID_SKIN_COMBO_MODE?value:gSkinComboMode)){error=skinWide(failure->message);return false;}
+#endif
+        (id==ID_SKIN_JUDGEMENT_MODE?gSkinJudgementMode:gSkinComboMode)=value;break;
     case ID_JUDGEMENT_PROFILE: gJudgementProfile = static_cast<JudgementProfile>(value); break;
     case ID_GROOVE_GAUGE: gGrooveGaugeMode = static_cast<GrooveGaugeMode>(value); break;
     case ID_ACCURACY_LIMIT: gAccuracyLimit=static_cast<AccuracyLimit>(value);clearAccuracyRestart();break;
@@ -137,6 +144,8 @@ HWND settingControl(int id) {
     case ID_JUDGEMENT_PROFILE: return gJudgementChoice; case ID_NOTE_HEIGHT: return gNoteHeightChoice;
     case ID_GROOVE_GAUGE: return gGrooveGaugeChoice; case ID_SOUND_BUFFER: return gSoundBufferChoice;
     case ID_ACCURACY_LIMIT: return gAccuracyLimitChoice;
+    case ID_SKIN_JUDGEMENT_MODE:return gSkinJudgementChoice;
+    case ID_SKIN_COMBO_MODE:return gSkinComboChoice;
     case ID_BROWSE_BACKGROUND: return gBrowseBackgroundChoice; case ID_BACKGROUND_BLUR: return gBackgroundBlurSlider;
     case ID_BACKGROUND_OPACITY: return gBackgroundOpacitySlider; case ID_SONG_PREVIEW: return gSongPreviewChoice;
     case ID_PREVIEW_VOLUME: return gPreviewVolumeSlider; case ID_CPU_LIMIT: return gCpuLimitSlider;
@@ -191,6 +200,7 @@ void refreshSettingControls(int id) {
         int option = value;
         if (id == ID_FPS) option = frameRateIndex(value);
         if (id == ID_SPEED) option = value - 2;
+        if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE)option=value+1;
         if (id == ID_BGA_DARKNESS) option = value / 10;
         if (id == ID_NOTE_HEIGHT) option = (value - 4) / 2;
         if (id == ID_SCREEN_MODE) option = 2 - value;
