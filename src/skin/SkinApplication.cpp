@@ -1,4 +1,5 @@
 #include "SkinApplication.h"
+#include "HudFrameProbe.h"
 #include "SkinInternal.h"
 #include <d3d11.h>
 #include <wrl/client.h>
@@ -40,6 +41,7 @@ struct Surface {
         original=SelectObject(dc,bitmap);width=w;height=h;
     }
     void readback() {
+        HUD_SCOPE(Readback);HUD_COUNT(Readbacks);
         GdiFlush();context->CopyResource(staging.Get(),texture.Get());D3D11_MAPPED_SUBRESOURCE mapped{};
         check(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped),"Cannot read overlay surface");
         for(int y=0;y<height;++y)std::copy_n(static_cast<const BYTE*>(mapped.pData)+std::size_t(y)*mapped.RowPitch,std::size_t(width)*4,pixels+std::size_t(y)*width*4);
@@ -113,6 +115,18 @@ int SkinApplication::selectShortcutAt(double x,double y,int width,int height) co
 }
 bool SkinApplication::needsJudgementText() const noexcept {return !impl_||impl_->needsText;}
 bool SkinApplication::hasImageHud() const noexcept {return impl_&&impl_->imageHud;}
+bool SkinApplication::coversLegacySlots(double left,double top,double right,double bottom) const noexcept {
+    if(!impl_||!impl_->gear.active||impl_->gpuFailed||impl_->cpuFailed)return false;
+    if(impl_->anchorWidth<=0||impl_->anchorHeight<=0)return false;
+    const auto found=impl_->package->screens.find(ScreenKind::Play);
+    if(found==impl_->package->screens.end())return false;
+    const auto& screen=found->second;
+    const double scale=std::min(impl_->anchorWidth/screen.resolution.width,impl_->anchorHeight/screen.resolution.height);
+    const double ox=(impl_->anchorWidth-screen.resolution.width*scale)/2,oy=(impl_->anchorHeight-screen.resolution.height*scale)/2;
+    if(left<ox||top<oy||right>impl_->anchorWidth-ox||bottom>impl_->anchorHeight-oy)return false;
+    const auto& renderer=impl_->renderers[static_cast<size_t>(ScreenKind::Play)];
+    return renderer&&renderer->coversLegacySlots(impl_->gear.position,left-impl_->gear.centerX,top-impl_->gear.lineY,right-impl_->gear.centerX,bottom-impl_->gear.lineY);
+}
 SkinRenderStats SkinApplication::gpuStats() const noexcept {return impl_?impl_->gpu.stats():SkinRenderStats{};}
 std::span<const BindingDiagnostic> SkinApplication::diagnostics() const noexcept {
     if(impl_&&impl_->renderers[static_cast<size_t>(ScreenKind::Play)])return impl_->renderers[static_cast<size_t>(ScreenKind::Play)]->diagnostics();return {};
@@ -193,8 +207,10 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
     impl_->cpuFailed=true;return false;
 }
 bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept {
+    HUD_SCOPE(PrepareCheck);
     if(!target||!snapshot.active()||snapshot.screen()!=ScreenKind::Play||!supports(ScreenKind::Play))return false;
     if(impl_->gpuTarget.Get()!=target) {
+        HUD_COUNT(PrepareTargetChanges);
         impl_->gpu.unload();impl_->gpuTarget=target;impl_->gpuFailed=false;
         if(auto error=impl_->gpu.prepare(impl_->package,ScreenKind::Play,target)){error_=*error;impl_->gpuFailed=true;}
     }

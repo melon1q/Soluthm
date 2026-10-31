@@ -1,4 +1,5 @@
 #pragma once
+#include "HudFrameProbe.h"
 // Prepared once per render target. Runtime state is integers and a fixed digit buffer.
 #include <wrl/client.h>
 #include "SkinInternal.h"
@@ -31,6 +32,7 @@ struct HudImageAtlas {
     }
     template<class Pixels> void prepare(const SkinPackage& package,const SkinElement& e,ID2D1RenderTarget* target,
         Pixels getPixels,const Limits& limits,SkinRenderStats& stats,std::vector<BindingDiagnostic>& diagnostics) {
+        HUD_COUNT(AtlasBuilds);
         struct Image{unsigned width{},height{};Bytes fallback;const Bytes* pixels{};};std::array<Image,16> images;
         EmbeddedHudFont embedded;HFONT font{};HANDLE privateFont{};
         struct Cleanup{HFONT& font;HANDLE& memory;~Cleanup(){if(font)DeleteObject(font);if(memory)RemoveFontMemResourceEx(memory);}} cleanup{font,privateFont};
@@ -84,6 +86,7 @@ struct HudImageAtlas {
     }
     unsigned draw(ID2D1RenderTarget* target,const SkinElement& e,float opacity) const noexcept {
         if(grade<0||!bitmap)return 0;
+        HUD_SCOPE(HudBitmapGroup);HUD_BITMAP(bitmap.Get(),1+digitCount);
         const auto& h=e.hud;const double width=h.judgementWidth+h.gap+digitCount*h.digitWidth+(digitCount-1)*h.spacing;
         const double fit=std::min(1.0,e.width/std::max(1.0,width));
         double x=e.x+(e.textStyle.align==TextAlign::Left?0:e.textStyle.align==TextAlign::Center?(e.width-width*fit)/2:e.width-width*fit);

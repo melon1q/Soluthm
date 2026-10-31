@@ -355,3 +355,14 @@ add_executable(SevenManiaSkinHudImageTests tests/SkinHudImageTests.cpp src/app.r
 target_link_libraries(SevenManiaSkinHudImageTests PRIVATE sevenmania_skin_render d3d11 d2d1 windowscodecs ole32 comdlg32 psapi)
 add_test(NAME SevenManiaSkinHudImageTests COMMAND SevenManiaSkinHudImageTests "${CMAKE_SOURCE_DIR}/tests/fixtures/skins/hud-images.semaskin" "${CMAKE_BINARY_DIR}/Validation/SkinHudImages")
 set_tests_properties(SevenManiaSkinHudImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
+# Isolated diagnostic build: probes never run in the default player.
+add_library(sevenmania_skin_render_hud_probe STATIC EXCLUDE_FROM_ALL src/skin/SkinRenderer.cpp src/skin/SkinApplication.cpp)
+target_compile_definitions(sevenmania_skin_render_hud_probe PRIVATE BMS_HUD_FRAME_PROBE)
+target_link_libraries(sevenmania_skin_render_hud_probe PUBLIC sevenmania_skin PRIVATE sevenmania_skin_inflate d3d11 d2d1 msimg32 windowscodecs ole32 gdi32 user32)
+add_executable(BmsHudFrameProfile EXCLUDE_FROM_ALL tests/HudFrameProfile.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+set_target_properties(BmsHudFrameProfile PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/HudProbe")
+target_compile_definitions(BmsHudFrameProfile PRIVATE BMS_ENABLE_SKIN_BINDINGS BMS_HUD_FRAME_PROBE)
+target_link_libraries(BmsHudFrameProfile PRIVATE sevenmania_skin_render_hud_probe bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+bms_attach_song_list_ui(BmsHudFrameProfile)
+add_custom_command(TARGET BmsHudFrameProfile POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets" "$<TARGET_FILE_DIR:BmsHudFrameProfile>/Assets")

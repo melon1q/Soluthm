@@ -1,5 +1,6 @@
 #pragma once
 #include "PerformanceTrace.h"
+#include "HudFrameProbe.h"
 #include "LowLatency.h"
 #include "ReflexBackend.h"
 #include <d3d11.h>
@@ -32,6 +33,9 @@ class CompositionPresenter {
     struct GpuTimingSlot {
         Ptr<ID3D11Query> disjoint, start, end;
         bool pending{};
+#ifdef BMS_HUD_FRAME_PROBE
+        uint64_t serial{};
+#endif
     };
     std::array<GpuTimingSlot, 4> gpuTiming_{};
     size_t nextGpuTiming_{};
@@ -179,6 +183,7 @@ public:
                     D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
                         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingTarget_)) ||
                 FAILED(drawingTarget_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) { reset(); return false; }
+            HUD_COUNT(TargetChanges);
             D3D11_QUERY_DESC queryDesc{};
             queryDesc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
             bool timingCreated = true;
@@ -316,7 +321,7 @@ public:
         // Check before uploading/drawing in both rendering modes. Retain only
         // the latest CPU frame while the output queue is occupied.
         const DWORD ready = hybridReadyPermit_ ? WAIT_OBJECT_0 : WaitForSingleObject(presentationReady_, 0);
-        if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; ++deferredFrames_; return true; }
+        if (ready == WAIT_TIMEOUT) { HUD_COUNT(QueueDeferred);presentationDeferred_ = true; ++deferredFrames_; return true; }
         if (ready != WAIT_OBJECT_0) { reset(); return false; }
         hybridReadyPermit_ = true;
         GpuTimingSlot* timing = beginGpuTiming();
@@ -328,12 +333,13 @@ public:
         BMS_PERF_SCOPE(gpuQueueMs);
         Ptr<ID3D11Texture2D> buffer;
         if (FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)))) { reset(); return false; }
-        context_->CopyResource(buffer.Get(), frame_.Get());
+        {HUD_SCOPE(Copy);context_->CopyResource(buffer.Get(), frame_.Get());}
         lowLatency_.renderEnd();
         lowLatency_.presentStart();
         // Synchronization is opt-in; numeric/unlimited limits submit the newest
         // frame without requesting an additional vertical-blank interval.
-        const HRESULT shown = swap_->Present(vsync_ ? 1 : 0, DXGI_PRESENT_DO_NOT_WAIT);
+        HUD_COUNT(PresentCalls);
+        HRESULT shown;{HUD_SCOPE(Present);shown = swap_->Present(vsync_ ? 1 : 0, DXGI_PRESENT_DO_NOT_WAIT);}
         lowLatency_.presentEnd();
         return finishPresentation(shown);
     }
@@ -342,11 +348,14 @@ public:
 private:
     bool finishPresentation(HRESULT shown) {
         presentationDeferred_ = false;
-        if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { presentationDeferred_ = true; ++deferredFrames_; }
+        if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { HUD_COUNT(QueueDeferred);presentationDeferred_ = true; ++deferredFrames_; }
         else if (SUCCEEDED(shown)) {
             hybridReadyPermit_ = false; pendingFrame_ = false;
         }
         if (shown == S_OK) {
+#ifdef BMS_HUD_FRAME_PROBE
+            hudprobe::recorder.submit();
+#endif
             BMS_PERF_EVENT(4,0,0); // Accepted submission, not physical scanout.
             ++submittedFrames_;
             const auto now = std::chrono::steady_clock::now();
@@ -386,6 +395,9 @@ private:
         if (!device_ || !context_) return nullptr;
         GpuTimingSlot& slot = gpuTiming_[nextGpuTiming_++ % gpuTiming_.size()];
         if (!slot.disjoint || !slot.start || !slot.end || slot.pending) return nullptr;
+#ifdef BMS_HUD_FRAME_PROBE
+        slot.serial=hudprobe::recorder.active?hudprobe::recorder.row.serial:0;
+#endif
         context_->Begin(slot.disjoint.Get());
         context_->End(slot.start.Get());
         if (gpuUsageWindow_.time_since_epoch().count() == 0) gpuUsageWindow_ = std::chrono::steady_clock::now();
@@ -405,11 +417,22 @@ private:
             uint64_t start = 0, end = 0;
             const HRESULT ready = context_->GetData(slot.disjoint.Get(), &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH);
             if (ready == S_FALSE) continue;
+#ifdef BMS_HUD_FRAME_PROBE
+            if(FAILED(ready)||disjoint.Disjoint||!disjoint.Frequency){slot.pending=false;continue;}
+            const auto sr=context_->GetData(slot.start.Get(),&start,sizeof(start),D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            const auto er=context_->GetData(slot.end.Get(),&end,sizeof(end),D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            if(sr==S_FALSE||er==S_FALSE)continue;
+            slot.pending=false;if(sr!=S_OK||er!=S_OK||end<start)continue;
+#else
             slot.pending = false;
             if (FAILED(ready) || disjoint.Disjoint || disjoint.Frequency == 0 ||
                 FAILED(context_->GetData(slot.start.Get(), &start, sizeof(start), D3D11_ASYNC_GETDATA_DONOTFLUSH)) ||
                 FAILED(context_->GetData(slot.end.Get(), &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH)) || end < start) continue;
+#endif
             const double elapsed = static_cast<double>(end - start) * 1000.0 / static_cast<double>(disjoint.Frequency);
+#ifdef BMS_HUD_FRAME_PROBE
+            hudprobe::recorder.gpuSample(slot.serial,elapsed);
+#endif
             pendingGpuMilliseconds_ += elapsed; totalGpuMilliseconds_ += elapsed;
             ++gpuSamples_;
             gpuTimingReady_ = true;
@@ -427,8 +450,11 @@ private:
     bool drawFrame(const void* pixels, int width, const uint32_t* foreground, int fw, int fh, int foregroundX) {
         if (hybridFrame_) { if (!uploadHybrid(static_cast<const uint32_t*>(pixels), width)) return false; }
         else { BMS_PERF_SCOPE(uploadMs); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
-        BMS_PERF_SCOPE(gpuDrawMs);
-        drawingTarget_->BeginDraw();
+        BMS_PERF_SCOPE(gpuDrawMs);HUD_SCOPE(CompositionDraw);
+#ifdef BMS_HUD_FRAME_PROBE
+        hudprobe::recorder.lastBitmap=nullptr;
+#endif
+        {HUD_SCOPE(D2DBegin);drawingTarget_->BeginDraw();}
         drawingTarget_->SetAntialiasMode(antialias_ ? D2D1_ANTIALIAS_MODE_PER_PRIMITIVE : D2D1_ANTIALIAS_MODE_ALIASED);
         if (hybridFrame_) {
             drawingTarget_->DrawBitmap(hybridBackdrop_.Get());
@@ -475,7 +501,7 @@ private:
                 D2D1::RectF(static_cast<float>(foregroundX), 0, static_cast<float>(foregroundX + fw), static_cast<float>(fh)),
                 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
-        const HRESULT drawn = drawingTarget_->EndDraw();
+        HRESULT drawn;{HUD_SCOPE(D2DEnd);drawn = drawingTarget_->EndDraw();}
         return SUCCEEDED(uploaded) && SUCCEEDED(drawn);
     }
 };

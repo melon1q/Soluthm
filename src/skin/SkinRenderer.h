@@ -35,6 +35,7 @@ public:
     void setJudgementRainbow(bool enabled) noexcept;
     void setJudgementAnchor(double centerX,double lineY,double width,double height) noexcept;
     bool hasBox(std::string_view mode) const noexcept;
+    bool coversLegacySlots(int gearPosition,double left,double top,double right,double bottom) const noexcept;
     bool updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept;
     bool editGeometry(std::string_view id,double x,double y,double width,double height) noexcept;
     // Capture/update before BeginDraw. nullptr or another screen clears dynamic values.

@@ -248,6 +248,9 @@ int wmain(int argc,wchar_t** argv) {
         gSkinApplication.clear();restoreSkinSelection();require(gSkinApplication.active()&&gSkinSource==external,"Startup restoration failed");
         activateSkinControl("skin-clear");require(gSkinApplication.active()&&gSkinSource==defaultSkinPath()&&savedPath().empty(),"Reset did not load default package");
         const auto partial=fixtures/L"loader-result.semaskin";require(applySkinFile(partial),"Partial skin rejected");
+        {SkinGearState gear;gear.active=true;gear.centerX=960;gear.lineY=720;gSkinApplication.setGearState(gear);
+        gSkinApplication.setJudgementAnchor(960,720,1920,1080);
+        require(!gSkinApplication.coversLegacySlots(845,877,1074,929),"Partial skin suppressed legacy icons");}
         require(!skinOwnsJudgement(),"Partial skin hid native judgement");
         require(!gSkinApplication.supports(ScreenKind::Select)&&!gSkinApplication.supports(ScreenKind::Play)&&gSkinApplication.supports(ScreenKind::Result),"Partial screens incorrect");
         const auto reads=gSkinApplication.readbacks();drawBrowseScreen(gBackBufferDc);require(gSkinApplication.readbacks()==reads,"Unsupported screen attempted rendering");

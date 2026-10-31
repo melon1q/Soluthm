@@ -50,6 +50,25 @@ int wmain(int argc,wchar_t** argv) {
                 if(error)throw std::runtime_error(error->path+": "+error->message);
                 save(output/(std::string(screenName(screen))+".png"),surface.render(renderer),1920,1080);
                 if(screen==ScreenKind::Play){
+                    const auto panel=std::find_if(layout.elements.begin(),layout.elements.end(),[](const auto& e){return e.id=="gear-panel";});
+                    if(panel!=layout.elements.end()) {
+                        for(int position=0;position<3;++position)
+                            require(renderer.coversLegacySlots(position,-115,157,114,209),"Opaque default panel did not cover legacy slots");
+                        require(!renderer.coversLegacySlots(1,-10000,157,114,209),"Uncovered rectangle was suppressed");
+                        for(int variant=0;variant<6;++variant) {
+                            auto model=*loaded.package;
+                            auto& elements=model.screens.at(ScreenKind::Play).elements;
+                            auto& changed=*std::find_if(elements.begin(),elements.end(),[](const auto& e){return e.id=="gear-panel";});
+                            if(variant==0)changed.opacity=.5;
+                            if(variant==1)changed.visible=false;
+                            if(variant==2)changed.clip=SkinRect{0,0,1,1};
+                            if(variant==3)changed.extensions.object[L"nativeGearPart"].boolean=false;
+                            if(variant==4)changed.source=SkinRect{0,0,1,1};
+                            if(variant==5){auto& a=changed.extensions.object[L"animations"];a.type=bms::JsonValue::Type::Array;}
+                            SkinRenderer partial;require(!partial.prepare(std::make_shared<const SkinPackage>(model),screen,surface.target.Get()),"Partial panel prepare failed");
+                            require(!partial.coversLegacySlots(1,-115,157,114,209),"Unproven panel suppressed legacy UI");
+                        }
+                    }
                     SkinGearState state;state.active=true;state.centerX=960;state.lineY=720;state.speed=6;renderer.setGearState(state);require(!renderer.update(nullptr),"Gear update failed");require(renderer.displayText("gear-speed-reference")=="6.00x","Live gear speed stale");
                     const auto idle=surface.render(renderer);save(output/L"gear-center.png",idle,1920,1080);
                     state.pressed[1]=true;state.gauge=80;state.rotation=90;renderer.setGearState(state);require(!renderer.update(nullptr),"Gear input update failed");

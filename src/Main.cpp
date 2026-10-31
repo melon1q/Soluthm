@@ -9,6 +9,7 @@ bool skinOwnsJudgement();
 int selectSkinShortcutAt(int x,int y);
 bool skinNeedsJudgementText();
 void prepareSkinForPlayback();
+bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 #endif
 #include "BmsParser.h"
 #include "SongCatalog.h"
@@ -32,6 +33,7 @@ void prepareSkinForPlayback();
 #include "Judgement.h"
 #include "AccuracyLimit.h"
 #include "PerformanceTrace.h"
+#include "HudFrameProbe.h"
 #include "ExperimentProfile.h"
 #include "BgaRaster.h"
 #include "AsyncBgaRaster.h"
@@ -1948,7 +1950,7 @@ void updatePlaybackFrame() {
     BMS_TRACE_ZONE("Playback update");
     BMS_TRACE_FRAME();
     if (!gPlaying||gAccuracyRestartPending) return;
-    BMS_PERF_BEGIN();
+    BMS_PERF_BEGIN();HUD_FRAME_BEGIN();
     { BMS_PERF_SCOPE(positionMs); gPlayhead = gAudio.positionSeconds(); }
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
     const int index = gActiveChartIndex;
@@ -1993,7 +1995,7 @@ void updatePlaybackFrame() {
     }
     InvalidateRect(gWindow, nullptr, FALSE);
     UpdateWindow(gWindow); // Present this frame now, independent of WM_TIMER/paint queue cadence.
-    BMS_PERF_FINISH(gPlayhead);
+    BMS_PERF_FINISH(gPlayhead);HUD_FRAME_END(gPlayhead);
 }
 
 void drawText(HDC dc, const std::wstring& text, int x, int y, COLORREF color, HFONT font = nullptr) {
@@ -3194,6 +3196,7 @@ void drawPauseOverlay(HDC dc) {
 }
 
 void drawGameScreen(HDC dc) {
+    HUD_SCOPE(GamePaint);
     BMS_TRACE_ZONE("Game render CPU and GPU submission");
     RECT client{}; GetClientRect(gWindow, &client);
     ++gFpsFrameCount;
@@ -3225,7 +3228,7 @@ void drawGameScreen(HDC dc) {
     const bool reverse=gChartOptions.crazy.contains(L"reverse");
     const auto noteY=[&](double distance){return judgeY+(reverse?distance:-distance);};
     const int fieldBottom=reverse?gWindowHeight:judgeY+38;
-    { BMS_PERF_SCOPE(bgaMs); drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth); }
+    { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth); }
     if (dc == gBackBufferDc && gBackBufferPixels) {
         BMS_PERF_SCOPE(beamsMs);
         GdiFlush();
@@ -3258,7 +3261,7 @@ void drawGameScreen(HDC dc) {
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
     gGpuNotePass = gGpuFrame && directRaster && !hybridRendererEnabled;
     int noteClip = 0;
-    if (directRaster) { BMS_PERF_SCOPE(syncMs); GdiFlush(); }
+    if (directRaster) { BMS_PERF_SCOPE(syncMs);HUD_SCOPE(GdiSync); GdiFlush(); }
     else {
         noteClip = SaveDC(dc);
         IntersectClipRect(dc, noteBounds.left, noteBounds.top, noteBounds.right, noteBounds.bottom);
@@ -3341,7 +3344,7 @@ void drawGameScreen(HDC dc) {
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
     if (directRaster && !gChartOptions.crazy.contains(L"dark2")) {
-        BMS_PERF_SCOPE(deckMs);
+        BMS_PERF_SCOPE(deckMs);HUD_SCOPE(LegacyDeck);
         if((chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)) {
             for(int lane=0;lane<layout.laneCount();++lane) {
                 if(layout.width(lane)<=0)continue;
@@ -3402,6 +3405,14 @@ void drawGameScreen(HDC dc) {
     constexpr int iconRowWidth = iconSize * iconCount + iconGap * (iconCount - 1);
     const int iconLeft = fieldX + (layout.totalWidth() - iconRowWidth) / 2;
     const int iconTop = gaugeY + gaugeHeight + 8;
+    bool drawLegacySlots=true;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    drawLegacySlots=!skinCoversLegacySlots(iconLeft,iconTop,iconLeft+iconRowWidth,iconTop+iconSize);
+#endif
+#ifdef BMS_HUD_FRAME_PROBE
+    if(hudprobe::recorder.forceLegacyIcons)drawLegacySlots=true;
+#endif
+    if(drawLegacySlots){ HUD_SCOPE(LegacyIcons);
     for (int slot = 0; slot < iconCount; ++slot) {
         const int x = iconLeft + slot * (iconSize + iconGap);
         const RECT iconRect{ x, iconTop, x + iconSize, iconTop + iconSize };
@@ -3424,6 +3435,7 @@ void drawGameScreen(HDC dc) {
             DrawTextW(dc, speed.c_str(), static_cast<int>(speed.size()), &valueRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             SelectObject(dc, oldValueFont);
         }
+    }
     }
     {
     BMS_PERF_SCOPE(textMs);
@@ -5404,6 +5416,7 @@ namespace { const DWORD gSkinDataOwnerThread=GetCurrentThreadId(); }
 bool skinOwnsHud(){return gSkinApplication.active()&&!gSkinRetryPending;}
 int selectSkinShortcutAt(int x,int y){return gSkinApplication.selectShortcutAt(x,y,gWindowWidth,gWindowHeight);}
 bool skinNeedsJudgementText(){return gSkinApplication.needsJudgementText();}
+bool skinCoversLegacySlots(int left,int top,int right,int bottom){return gSkinApplication.coversLegacySlots(left,top,right,bottom);}
 void prepareSkinForPlayback(){
     if(!gPlaying||!gSkinApplication.hasImageHud()||!gCompositionEnabled||gGpuUnavailable)return;
     gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);gCompositionPresenter.setVsync(gTargetFps==vsyncFps);gCompositionPresenter.setAntialias(gNoteAntialias);

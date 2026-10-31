@@ -26,6 +26,7 @@ public:
     bool ownsJudgement() const noexcept;
     bool needsJudgementText() const noexcept;
     bool hasImageHud() const noexcept;
+    bool coversLegacySlots(double left,double top,double right,double bottom) const noexcept;
     SkinRenderStats gpuStats() const noexcept;
     std::span<const BindingDiagnostic> diagnostics() const noexcept;
     // -1: package mode, 0: font, 1: image. Rebuild only while changing settings.

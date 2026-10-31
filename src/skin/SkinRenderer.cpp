@@ -1,4 +1,5 @@
 #include "SkinRenderer.h"
+#include "HudFrameProbe.h"
 #include "SkinInternal.h"
 #include "SkinAnimation.h"
 #include "TextRasterCache.h"
@@ -73,6 +74,8 @@ struct SkinRenderer::Impl {
     ComPtr<ID2D1RenderTarget> target;
     Resolution resolution;
     SkinGearState gear;
+    std::array<bool,3> legacySlotsCovered{};
+    std::array<std::array<double,4>,3> legacyPanelBounds{};
     std::chrono::steady_clock::time_point animationStart=std::chrono::steady_clock::now();
     std::vector<std::unique_ptr<MemoryFont>> memoryFonts;
     std::map<std::tuple<std::string,std::string,unsigned>,std::shared_ptr<Font>> fonts;
@@ -90,8 +93,11 @@ struct SkinRenderer::Impl {
     void update(const SkinDataSnapshot* snapshot,const Limits& limits) {
         if(snapshot&&(!snapshot->active()||snapshot->screen()!=screen))snapshot=nullptr;
         for(auto& layer:layers) {
+            HUD_SCOPE_IF(HudUpdate,layer.element.binding=="play.judgementCombo");
             if(layer.hud){if(layer.hud->update(snapshot,layer.element.hud)){++stats.hudUpdates;++stats.textChanges;}continue;}
             if(!layer.text)continue;
+            HUD_SCOPE_IF(ScoreUpdate,layer.element.binding=="play.score");
+            HUD_SCOPE_IF(GaugeUpdate,layer.element.binding=="play.gauge");
             const auto& e=layer.element;
             SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
             if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
@@ -137,7 +143,7 @@ struct SkinRenderer::Impl {
                             D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&next),e.id,"Cannot upload text bitmap");
                         layer.bitmap=std::move(next);
                     }
-                    stats.bitmapBytes=stats.bitmapBytes-layer.bitmapBytes+bytes;layer.bitmapBytes=bytes;++stats.textUploads;
+                    stats.bitmapBytes=stats.bitmapBytes-layer.bitmapBytes+bytes;layer.bitmapBytes=bytes;++stats.textUploads;HUD_COUNT(TextUploads);if(e.binding=="play.judgementCombo")HUD_COUNT(HudTextUploads);
                     layer.overflow=screen==ScreenKind::Select&&e.binding=="song.title"&&e.textStyle.clip?std::max(0.0,double(w-16)-e.width):0;
                     layer.marqueeStart=std::chrono::steady_clock::now();
                     const double dx=layer.overflow>0?0:e.textStyle.align==TextAlign::Left?0:e.textStyle.align==TextAlign::Center?(e.width-(w-16))/2:e.width-(w-16);
@@ -154,7 +160,7 @@ struct SkinRenderer::Impl {
                         const auto size=layer.fillMask?layer.fillMask->GetPixelSize():D2D1::SizeU(0,0);
                         if(size.width==UINT(w)&&size.height==UINT(h))check(layer.fillMask->CopyFromMemory(nullptr,pixels,w*4),e.id,"Cannot update glyph mask");
                         else {layer.fillMask.Reset();check(target->CreateBitmap(D2D1::SizeU(w,h),pixels,w*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&layer.fillMask),e.id,"Cannot upload glyph mask");}
-                        ++stats.textUploads;return true;
+                        ++stats.textUploads;HUD_COUNT(TextUploads);if(e.binding=="play.judgementCombo")HUD_COUNT(HudTextUploads);return true;
                     };
                     if(!maskCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,RGB(255,255,255),1,drawHudGlyphMask,false,maskUpload,true))
                         detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize glyph mask");
@@ -170,6 +176,7 @@ SkinRenderer::~SkinRenderer()=default;
 void SkinRenderer::unload() noexcept {impl_.reset();}
 SkinRenderStats SkinRenderer::stats() const noexcept {return impl_?impl_->stats:SkinRenderStats{};}
 std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage> package,ScreenKind screen,ID2D1RenderTarget* target) noexcept {
+    HUD_SCOPE(ResourcePrepare);HUD_COUNT(SkinPrepares);
     try {
         if(!package||!target)detail::fail(ErrorCode::InvalidModel,"renderer","Package and target are required");
         // Also validates models constructed directly by future converters/callers.
@@ -247,6 +254,18 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             (void)getPixels(r);
             const auto found=std::find_if(decoded.begin(),decoded.end(),[&](const auto& d){return d.encoded==r.bytes||*d.encoded==*r.bytes;});
             const auto index=std::size_t(found-decoded.begin());
+            // A uniform opaque native gear panel is composited after the CPU regions.
+            // Prove coverage once; do not parse layout JSON or inspect pixels in the hot path.
+            if(e.id=="gear-panel"&&e.extensions[L"nativeGearPart"].boolean&&e.opacity==1&&e.tint.a==255&&e.rotation==0&&!e.clip&&
+               e.kind==ElementKind::Image&&!e.source&&r.width==1&&r.height==1&&decoded[index].pixels[3]==255&&e.extensions[L"animations"].type==bms::JsonValue::Type::Null){
+                const double centers[]={342,960,1578};const wchar_t* names[]={L"left",L"center",L"right"};
+                for(int position=0;position<3;++position){const auto& positionLayout=e.extensions[L"gearLayouts"][names[position]];const bool custom=positionLayout.type==bms::JsonValue::Type::Object;
+                    const double x=custom?positionLayout[L"x"].num(e.x):e.x,y=custom?positionLayout[L"y"].num(e.y):e.y;
+                    const double left=x-(custom?centers[position]:960),top=y-720;
+                    next->legacyPanelBounds[position]={left,top,left+e.width,top+e.height};
+                    next->legacySlotsCovered[position]=std::isfinite(left)&&std::isfinite(top)&&left<=-115&&left+e.width>=114&&top<=157&&top+e.height>=209;
+                }
+            }
             const Key key{index,e.tint.r,e.tint.g,e.tint.b};
             if(!bitmaps.contains(key)) {
                 next->stats.bitmapBytes+=std::uint64_t(r.width)*r.height*4;
@@ -291,6 +310,7 @@ std::string_view SkinRenderer::displayText(std::string_view id) const noexcept {
     return {};
 }
 bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipForeground) const noexcept {
+    HUD_SCOPE(SkinDraw);
     if(!impl_||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0)return false;
     const auto size=impl_->target->GetSize();
     if(width>size.width||height>size.height)return false;
@@ -305,6 +325,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const auto& e=layer.element;
         const bool foreground=impl_->screen==ScreenKind::Play&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo");
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;t->SetTransform(base);
+        HUD_SCOPE_IF(HudLayer,foreground);
         if(!layer.hud&&!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
             const auto& gear=impl_->gear;
             auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];
@@ -321,8 +342,10 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
 
         if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const double scale=std::min(impl_->anchorWidth/impl_->resolution.width,impl_->anchorHeight/impl_->resolution.height);const double ox=(impl_->anchorWidth-impl_->resolution.width*scale)/2,oy=(impl_->anchorHeight-impl_->resolution.height*scale)/2;ax=layer.hud?(impl_->anchorX-ox)/scale-impl_->resolution.width/2:(impl_->anchorX-ox)/scale-e.width/2-e.x;ay=(impl_->anchorY-oy)/scale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
+        { HUD_SCOPE_IF(Animations,foreground);
         for(const auto& track:layer.animations)if((e.binding!="play.judgementCombo"||layer.hud)&&track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
 
+        }
         if(e.binding=="play.judgementCombo"&&!layer.hud)as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
         if((layer.text||layer.hud)&&e.textStyle.clip){const double clipScale=e.binding=="play.judgementCombo"?1:as;t->PushAxisAlignedClip(rect({e.x+ax+e.width*(1-clipScale)/2,e.y+ay+e.height*(1-clipScale)/2,e.width*clipScale,e.height*clipScale}),D2D1_ANTIALIAS_MODE_ALIASED);}
@@ -330,10 +353,12 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(layer.hud){impl_->stats.hudDrawCalls+=layer.hud->draw(t,e,float(ao*e.tint.a/255.0));if(e.textStyle.clip)t->PopAxisAlignedClip();if(e.clip)t->PopAxisAlignedClip();continue;}
         auto destination=layer.destination;
         if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count());
+        { HUD_SCOPE_IF(HudBitmapGroup,foreground);if(foreground)HUD_BITMAP(layer.bitmap.Get(),1);
         t->DrawBitmap(layer.bitmap.Get(),rect(destination),
             float(ao*e.tint.a/255.0),
-            (e.source||e.kind==ElementKind::Sprite)?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,&layer.source);
+            (e.source||e.kind==ElementKind::Sprite)?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,&layer.source); }
         if(layer.fillMask) {
+            HUD_SCOPE_IF(HudMask,foreground);if(foreground)HUD_COUNT(HudMasks);
             const auto color=impl_->gear.judgementColor;
             impl_->textBrush->SetColor(D2D1::ColorF(GetRValue(color)/255.f,GetGValue(color)/255.f,GetBValue(color)/255.f));
             impl_->textBrush->SetOpacity(float(ao*e.tint.a/255.0));
@@ -345,6 +370,11 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(e.clip)t->PopAxisAlignedClip();
     }
     t->PopAxisAlignedClip();t->SetTransform(old);return true;
+}
+bool SkinRenderer::coversLegacySlots(int position,double left,double top,double right,double bottom) const noexcept {
+    if(!impl_||position<0||position>2||!impl_->legacySlotsCovered[position])return false;
+    const auto& bounds=impl_->legacyPanelBounds[position];
+    return bounds[0]<=left&&bounds[1]<=top&&bounds[2]>=right&&bounds[3]>=bottom;
 }
 void SkinRenderer::setGearState(const SkinGearState& state) noexcept {if(impl_)impl_->gear=state;}
 void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& layer:impl_->layers)for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
