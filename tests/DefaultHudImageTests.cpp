@@ -1,0 +1,40 @@
+#include "SkinRenderTestSupport.h"
+#include "editor/EditorDocument.h"
+#include <algorithm>
+#include <iostream>
+
+using namespace skin_test;
+using namespace sevenmania::skin;
+
+int wmain(int argc,wchar_t** argv) {
+    try {
+        if(argc<3||argc>4)return 2;
+        hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
+        struct Apartment {~Apartment(){CoUninitialize();}} apartment;
+        const auto output=std::filesystem::path(argv[2]);std::filesystem::create_directories(output);
+        auto loaded=SkinLoader{}.load(argv[1]);require(bool(loaded),"Default package failed to load");
+        const auto& elements=loaded.package->screens.at(ScreenKind::Play).elements;
+        const auto hud=std::find_if(elements.begin(),elements.end(),[](const auto& e){return e.binding=="play.judgementCombo";});
+        require(hud!=elements.end()&&hud->hud.judgementMode=="image"&&hud->hud.comboMode=="image","Default HUD is not image/image");
+        for(const auto& id:hud->hud.judgements)require(!id.empty()&&loaded.package->resources.at(id).kind==ResourceKind::Png,"Judgement PNG missing");
+        for(const auto& id:hud->hud.digits)require(!id.empty()&&loaded.package->resources.at(id).kind==ResourceKind::Png,"Digit PNG missing");
+        Surface surface(1920,1080,argc>3?D3D_DRIVER_TYPE_HARDWARE:D3D_DRIVER_TYPE_WARP);SkinRenderer renderer;
+        require(!renderer.prepare(loaded.package,ScreenKind::Play,surface.target.Get()),"Default HUD GPU prepare failed");
+        const auto prepared=renderer.stats();require(prepared.hudAtlases==1&&prepared.hudFontGlyphs==0,"Default HUD fell back to font glyphs");
+        SkinDataProvider data;
+        const auto update=[&](int grade,int combo){data.beginFrame(ScreenKind::Play);data.set(BindingId::PlayJudgementGrade,std::int64_t(grade));data.set(BindingId::PlayJudgementAge,0.0);data.set(BindingId::PlayCombo,std::int64_t(combo));data.endFrame();require(!renderer.update(&data.snapshot()),"Default HUD update failed");};
+        update(-1,0);const auto blank=surface.render(renderer);Bytes previous;
+        for(int grade=0;grade<6;++grade){update(grade,123);auto pixels=surface.render(renderer);require(pixels!=blank,"Default judgement invisible");require(previous.empty()||pixels!=previous,"Default judgement PNG did not change");previous=pixels;save(output/("grade-"+std::to_string(grade)+".png"),pixels,1920,1080);}
+        for(const auto combo:{0,9,10,99,100,999,1000}){update(0,combo);auto pixels=surface.render(renderer);require(pixels!=previous,"Combo digits did not change");previous=pixels;}
+        for(int i=0;i<256;++i){update(0,i);surface.render(renderer);}
+        require(renderer.stats().decodedImages==prepared.decodedImages&&renderer.stats().uploadedBitmaps==prepared.uploadedBitmaps,"Gameplay rebuilt default HUD images");
+        require(renderer.stats().hudFontGlyphs==0,"Default HUD used font fallback during playback");
+        sevenmania::editor::Document document;
+        document.open(argv[1]);document.save(output/L"roundtrip.semaskin");
+        auto roundtrip=SkinLoader{}.load(output/L"roundtrip.semaskin");require(bool(roundtrip),"Default editor roundtrip failed");
+        SkinRenderer restored;require(!restored.prepare(roundtrip.package,ScreenKind::Play,surface.target.Get()),"Saved default HUD failed to render");
+        require(restored.stats().hudAtlases==1&&restored.stats().hudFontGlyphs==0,"Editor lost default image references");
+        std::cout<<checks<<" default image HUD checks passed; one atlas, zero font fallback glyphs\n";
+        return 0;
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}

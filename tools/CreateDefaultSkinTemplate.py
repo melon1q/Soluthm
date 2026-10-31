@@ -81,3 +81,6 @@ for name,elements in [('select',select),('play',play),('result',result)]:
 with zipfile.ZipFile(root/'Assets/Skins/DefaultReference.semaskin','w',zipfile.ZIP_STORED) as z:
  for name,data in files.items():
   info=zipfile.ZipInfo(name,(2026,10,28,0,0,0));info.external_attr=0o100644<<16;z.writestr(info,data)
+# Only used when intentionally regenerating the entire native reference layout.
+from UpdateDefaultHudImages import update
+update(root/'Assets/Skins/DefaultReference.semaskin', root/'Assets/Skins/DefaultHudImages')

@@ -323,13 +323,14 @@ set_tests_properties(SevenManiaSkinEditorSmoke PROPERTIES WORKING_DIRECTORY "${C
 add_executable(SevenManiaSkinAnimationTests tests/SkinAnimationTests.cpp)
 target_link_libraries(SevenManiaSkinAnimationTests PRIVATE sevenmania_skin)
 add_test(NAME SevenManiaSkinAnimationTests COMMAND SevenManiaSkinAnimationTests)
-add_custom_command(TARGET SevenManiaSkinEditor POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Skins"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Skins/DefaultReference.semaskin")
-foreach(default_skin_target BmsPlayer SevenManiaSkinApplicationTests)
- add_custom_command(TARGET ${default_skin_target} POST_BUILD
+foreach(default_skin_target BmsPlayer SevenManiaSkinApplicationTests SevenManiaSkinEditor)
+ # Run even when the executable is already up to date: skin-only edits must ship.
+ add_custom_target(${default_skin_target}DefaultSkinAssets
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins"
- COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins/DefaultReference.semaskin")
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins/DefaultReference.semaskin"
+ DEPENDS "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin"
+ VERBATIM)
+ add_dependencies(${default_skin_target} ${default_skin_target}DefaultSkinAssets)
 endforeach()
 
 add_custom_command(TARGET BmsPlayer POST_BUILD
@@ -355,6 +356,11 @@ add_executable(SevenManiaSkinHudImageTests tests/SkinHudImageTests.cpp src/app.r
 target_link_libraries(SevenManiaSkinHudImageTests PRIVATE sevenmania_skin_render d3d11 d2d1 windowscodecs ole32 comdlg32 psapi)
 add_test(NAME SevenManiaSkinHudImageTests COMMAND SevenManiaSkinHudImageTests "${CMAKE_SOURCE_DIR}/tests/fixtures/skins/hud-images.semaskin" "${CMAKE_BINARY_DIR}/Validation/SkinHudImages")
 set_tests_properties(SevenManiaSkinHudImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
+add_executable(SevenManiaDefaultHudImageTests tests/DefaultHudImageTests.cpp src/app.rc)
+target_link_libraries(SevenManiaDefaultHudImageTests PRIVATE sevenmania_skin_render d3d11 d2d1 windowscodecs ole32 comdlg32)
+add_test(NAME SevenManiaDefaultHudImageTests COMMAND SevenManiaDefaultHudImageTests "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "${CMAKE_BINARY_DIR}/Validation/DefaultHudImages")
+set_tests_properties(SevenManiaDefaultHudImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 # Isolated diagnostic build: probes never run in the default player.
 add_library(sevenmania_skin_render_hud_probe STATIC EXCLUDE_FROM_ALL src/skin/SkinRenderer.cpp src/skin/SkinApplication.cpp)
