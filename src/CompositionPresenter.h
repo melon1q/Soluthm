@@ -8,6 +8,8 @@
 #include <dcomp.h>
 #include <wrl/client.h>
 #include <d2d1.h>
+#include <memory>
+#include <cstring>
 #include <vector>
 #include <algorithm>
 #include <cstdint>
@@ -82,7 +84,9 @@ class CompositionPresenter {
     latency::Controller lowLatency_;
     int overlayWidth_{}, overlayHeight_{};
     int width_{}, height_{};
-    Ptr<ID2D1Bitmap> hybridBackdrop_;
+    Ptr<ID2D1Bitmap> hybridBackdrop_, hybridLayer_;
+    std::shared_ptr<const uint32_t> hybridLayerPixels_, uploadedLayerPixels_;
+    std::shared_ptr<const uint32_t> hybridPixelOwner_, uploadedPixels_;
     const uint32_t* hybridPixels_{};
     uint64_t hybridGeneration_{}, uploadedHybridGeneration_{};
     bool hybridFrame_{};
@@ -115,7 +119,8 @@ public:
     void reset() {
         frameOverlay_=nullptr;frameForeground_=nullptr;
         lowLatency_.detach();
-        hybridBackdrop_.Reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
+        hybridLayer_.Reset(); hybridLayerPixels_.reset(); uploadedLayerPixels_.reset();
+        hybridBackdrop_.Reset(); hybridPixelOwner_.reset(); uploadedPixels_.reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
         hybridRegions_.clear(); uploadedHybridGeneration_ = 0;
         hybridReadyPermit_ = false;
         presentationWindow_ = {}; presentationWindowFrames_ = 0; presentationFps_ = 0;
@@ -206,7 +211,10 @@ public:
         return true;
     }
     void hybridBackground(const uint32_t* pixels, uint64_t generation, int darkness,
-        RECT lane, int laneOpacity, const std::vector<RECT>& regions) {
+        RECT lane, int laneOpacity, const std::vector<RECT>& regions, std::shared_ptr<const uint32_t> owner = {},
+        std::shared_ptr<const uint32_t> layer = {}) {
+        hybridLayerPixels_ = std::move(layer);
+        hybridPixelOwner_ = std::move(owner);
         hybridFrame_ = true; hybridPixels_ = pixels; hybridGeneration_ = generation;
         hybridDarkness_ = std::clamp(darkness, 0, 100) / 100.0f;
         hybridLane_ = lane; hybridLaneOpacity_ = std::clamp(laneOpacity, 0, 100) / 100.0f;
@@ -373,10 +381,36 @@ private:
         if (!hybridBackdrop_) {
             if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(width_, height_), hybridPixels_, width_ * 4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &hybridBackdrop_))) return false;
+            uploadedPixels_ = hybridPixelOwner_;
             uploadedHybridGeneration_ = hybridGeneration_; uploadedBytes_ += uint64_t(width_) * height_ * 4;
         } else if (uploadedHybridGeneration_ != hybridGeneration_) {
-            if (FAILED(hybridBackdrop_->CopyFromMemory(nullptr, hybridPixels_, width_ * 4))) return false;
-            uploadedHybridGeneration_ = hybridGeneration_; uploadedBytes_ += uint64_t(width_) * height_ * 4;
+            int top = 0, bottom = height_;
+            // Compare with the last successful upload, even when presentation skipped generations.
+            if (uploadedPixels_ && hybridPixelOwner_) {
+                const auto sameRow = [&](int y) {
+                    const size_t offset = static_cast<size_t>(y) * width_;
+                    return std::memcmp(uploadedPixels_.get() + offset, hybridPixels_ + offset, width_ * 4) == 0;
+                };
+                while (top < bottom && sameRow(top)) ++top;
+                while (bottom > top && sameRow(bottom - 1)) --bottom;
+            }
+            if (top < bottom) {
+                const auto rect = D2D1::RectU(0, top, width_, bottom);
+                if (FAILED(hybridBackdrop_->CopyFromMemory(&rect, hybridPixels_ + static_cast<size_t>(top) * width_, width_ * 4))) return false;
+                uploadedBytes_ += uint64_t(width_) * (bottom - top) * 4;
+            }
+            BMS_PERF_SET(backdropSavedBytes, uint64_t(width_) * (height_ - bottom + top) * 4);
+            uploadedPixels_ = hybridPixelOwner_;
+            uploadedHybridGeneration_ = hybridGeneration_;
+        }
+        if (hybridLayerPixels_ != uploadedLayerPixels_) {
+            if (!hybridLayerPixels_) hybridLayer_.Reset();
+            else if (!hybridLayer_) {
+                if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(width_,height_),hybridLayerPixels_.get(),width_*4,
+                    D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)), &hybridLayer_))) return false;
+            } else if (FAILED(hybridLayer_->CopyFromMemory(nullptr,hybridLayerPixels_.get(),width_*4))) return false;
+            if (hybridLayerPixels_) uploadedBytes_ += uint64_t(width_)*height_*4;
+            uploadedLayerPixels_=hybridLayerPixels_;
         }
         for (auto& region : hybridRegions_) {
             const auto& r = region.rect;
@@ -458,6 +492,7 @@ private:
         drawingTarget_->SetAntialiasMode(antialias_ ? D2D1_ANTIALIAS_MODE_PER_PRIMITIVE : D2D1_ANTIALIAS_MODE_ALIASED);
         if (hybridFrame_) {
             drawingTarget_->DrawBitmap(hybridBackdrop_.Get());
+            if (hybridLayer_) drawingTarget_->DrawBitmap(hybridLayer_.Get());
             brush_->SetColor(D2D1::ColorF(0, 0, 0)); brush_->SetOpacity(hybridDarkness_);
             drawingTarget_->FillRectangle(D2D1::RectF(0, 0, static_cast<float>(width_), static_cast<float>(height_)), brush_.Get());
             brush_->SetOpacity(hybridLaneOpacity_);

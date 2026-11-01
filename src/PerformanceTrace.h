@@ -21,6 +21,7 @@ struct Frame {
     double inputMs{},judgeLogicMs{},triggerLockMs{},waitMs{},latencyWaitMs{};
     size_t keyDown{},keyUp{},judgements{},textMisses{};
     size_t visibleNotes{};
+    uint64_t backdropSavedBytes{};
     bool rebuiltBga{};
     bool presentDeferred{};
 };
@@ -57,12 +58,12 @@ struct Trace {
     }
     void save(){
         if(!file.is_open())return;
-        file<<"playhead_s,interval_ms,frame_ms,position_ms,bga_ms,hud_ms,sync_ms,notes_ms,judgement_ms,present_ms,visible_notes,bga_rebuilt,decode_ms,image_ms,shade_ms,tint_ms,video_ms,raw_position_s,resource_ms,overlay_ms,deck_ms,beams_ms,feedback_ms,text_ms,bga_copy_ms,backplate_build_ms,upload_ms,gpu_draw_ms,gpu_queue_ms,present_deferred,input_ms,judge_logic_ms,trigger_lock_ms,wait_ms,latency_wait_ms,key_down,key_up,judgements,text_misses,cpp_allocations,cpp_bytes,cpp_frees,audio_mix_ms,audio_lock_ms,audio_calls,wall_s\n";
+        file<<"playhead_s,interval_ms,frame_ms,position_ms,bga_ms,hud_ms,sync_ms,notes_ms,judgement_ms,present_ms,visible_notes,bga_rebuilt,decode_ms,image_ms,shade_ms,tint_ms,video_ms,raw_position_s,resource_ms,overlay_ms,deck_ms,beams_ms,feedback_ms,text_ms,bga_copy_ms,backplate_build_ms,upload_ms,gpu_draw_ms,gpu_queue_ms,present_deferred,input_ms,judge_logic_ms,trigger_lock_ms,wait_ms,latency_wait_ms,key_down,key_up,judgements,text_misses,cpp_allocations,cpp_bytes,cpp_frees,audio_mix_ms,audio_lock_ms,audio_calls,wall_s,backdrop_saved_bytes\n";
         file.precision(12);
         for(const auto& r:rows){const auto& f=r.frame;
             file<<r.playhead<<','<<f.intervalMs<<','<<r.duration<<','<<f.positionMs<<','<<f.bgaMs<<','<<f.hudMs<<','<<f.syncMs<<','<<f.notesMs<<','<<f.judgementMs<<','<<f.presentMs<<','<<f.visibleNotes<<','<<f.rebuiltBga
                 <<','<<f.decodeMs<<','<<f.imageMs<<','<<f.shadeMs<<','<<f.tintMs<<','<<f.videoMs<<','<<f.rawPositionSeconds<<','<<f.resourceMs<<','<<f.overlayMs<<','<<f.deckMs<<','<<f.beamsMs<<','<<f.feedbackMs<<','<<f.textMs<<','<<f.bgaCopyMs<<','<<f.backplateBuildMs<<','<<f.uploadMs<<','<<f.gpuDrawMs<<','<<f.gpuQueueMs<<','<<f.presentDeferred
-                <<','<<f.inputMs<<','<<f.judgeLogicMs<<','<<f.triggerLockMs<<','<<f.waitMs<<','<<f.latencyWaitMs<<','<<f.keyDown<<','<<f.keyUp<<','<<f.judgements<<','<<f.textMisses<<','<<r.allocations<<','<<r.bytes<<','<<r.frees<<','<<r.audioNs/1e6<<','<<r.audioLock/1e6<<','<<r.audioCount<<','<<r.wall<<'\n';
+                <<','<<f.inputMs<<','<<f.judgeLogicMs<<','<<f.triggerLockMs<<','<<f.waitMs<<','<<f.latencyWaitMs<<','<<f.keyDown<<','<<f.keyUp<<','<<f.judgements<<','<<f.textMisses<<','<<r.allocations<<','<<r.bytes<<','<<r.frees<<','<<r.audioNs/1e6<<','<<r.audioLock/1e6<<','<<r.audioCount<<','<<r.wall<<','<<f.backdropSavedBytes<<'\n';
         }file.close();
         std::ofstream eventFile(path.wstring()+L".events.csv");eventFile.precision(12);eventFile<<"wall_s,chart_s,kind,value\n";for(const auto&e:events)eventFile<<e.wall<<','<<e.chart<<','<<e.kind<<','<<e.value<<'\n';
     }

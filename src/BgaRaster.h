@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <vector>
 #include <emmintrin.h>
+#include <memory>
 
 // Decode and resize each asset once, then compose premultiplied pixels without
 // GDI+'s per-event full-screen software DrawImage resampling.
@@ -27,7 +28,7 @@ class BgaRaster {
     };
     struct Scaled : Image { int x{}, y{}; };
     std::unordered_map<std::wstring, Image> sources_;
-    std::unordered_map<std::wstring, Scaled> scaled_;
+    std::unordered_map<std::wstring, std::shared_ptr<Scaled>> scaled_;
     size_t sourceBytes_{}, scaledBytes_{};
     int width_{}, height_{};
     unsigned long long clock_{};
@@ -35,11 +36,13 @@ class BgaRaster {
     static constexpr size_t sourceLimit = 64ull * 1024 * 1024;
     static constexpr size_t scaledLimit = 256ull * 1024 * 1024;
 
+    static const Image& cacheImage(const Image& image) { return image; }
+    static const Image& cacheImage(const std::shared_ptr<Scaled>& image) { return *image; }
     template<class Cache> static void makeRoom(Cache& cache, size_t& bytes, size_t needed, size_t limit) {
         while (!cache.empty() && bytes + needed > limit) {
             const auto oldest = std::min_element(cache.begin(), cache.end(),
-                [](const auto& a, const auto& b) { return a.second.lastUsed < b.second.lastUsed; });
-            bytes -= oldest->second.pixels.size() * sizeof(uint32_t);
+                [](const auto& a, const auto& b) { return cacheImage(a.second).lastUsed < cacheImage(b.second).lastUsed; });
+            bytes -= cacheImage(oldest->second).pixels.size() * sizeof(uint32_t);
             cache.erase(oldest);
         }
     }
@@ -128,7 +131,7 @@ class BgaRaster {
         if(color)blackKey=true;
         const auto key=id+(blackKey?L"|black":L"")+(color?L"|"+std::to_wstring(color->red)+L","+std::to_wstring(color->green)+L","+std::to_wstring(color->blue):L"");
         if (auto found = scaled_.find(key); found != scaled_.end()) {
-            found->second.lastUsed = ++clock_; return &found->second;
+            found->second->lastUsed = ++clock_; return found->second.get();
         }
         const auto clip = chart.bgaClips.find(id);
         const auto bitmapId = clip == chart.bgaClips.end() ? id : bms::assetId(chart,clip->second.bitmapId);
@@ -162,12 +165,14 @@ class BgaRaster {
             Image transparent=*image;transparent.opaque=false;
             for(auto& pixel:transparent.pixels)if(
                 int((pixel>>16)&255)<=(color?color->red:0) && int((pixel>>8)&255)<=(color?color->green:0) && int(pixel&255)<=(color?color->blue:0))pixel=0;
-            result.opaque=false;resize(transparent,sx,sy,sw,sh,result);
+            resize(transparent,sx,sy,sw,sh,result);
+            result.opaque = std::all_of(result.pixels.begin(),result.pixels.end(),
+                [](uint32_t pixel) { return (pixel >> 24) == 255; });
         } else resize(*image,sx,sy,sw,sh,result);
         result.lastUsed = ++clock_;
         makeRoom(scaled_, scaledBytes_, static_cast<size_t>(bytes), scaledLimit);
         scaledBytes_ += static_cast<size_t>(bytes);
-        return &scaled_.emplace(key, std::move(result)).first->second;
+        return scaled_.emplace(key, std::make_shared<Scaled>(std::move(result))).first->second.get();
     }
 public:
     void reset() { sources_.clear(); scaled_.clear(); sourceBytes_ = scaledBytes_ = 0; width_ = height_ = 0; }

@@ -351,6 +351,7 @@ HDC gBgaBackplateDc{};
 HBITMAP gBgaBackplateBitmap{};
 HGDIOBJ gBgaBackplateOriginalBitmap{};
 void* gBgaBackplatePixels{};
+std::shared_ptr<const uint32_t> gDirectBgaFrame, gDirectBgaOverlay;
 int gBgaBackplateWidth{}, gBgaBackplateHeight{};
 bool gBgaBackplateDirty{ true };
 bool gBgaBackplateMissState{};
@@ -1467,6 +1468,7 @@ void releaseBgaBackplate() {
     if (gBgaBackplateBitmap) DeleteObject(gBgaBackplateBitmap);
     if (gBgaBackplateDc) DeleteDC(gBgaBackplateDc);
     gBgaBackplateDc = nullptr; gBgaBackplateBitmap = nullptr; gBgaBackplateOriginalBitmap = nullptr;
+    gDirectBgaFrame.reset(); gDirectBgaOverlay.reset();
     gBgaBackplatePixels = nullptr; gBgaBackplateWidth = gBgaBackplateHeight = 0;
     gBgaBackplateDirty = true;
 }
@@ -2500,6 +2502,7 @@ bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
         SelectObject(gBgaBackplateDc, gBgaBackplateOriginalBitmap);
         DeleteObject(gBgaBackplateBitmap);
         gBgaBackplateBitmap = nullptr;
+        gDirectBgaFrame.reset(); gDirectBgaOverlay.reset();
         gBgaBackplatePixels = nullptr;
     }
     BITMAPINFO info{};
@@ -2528,7 +2531,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     if (gBgaRaster.update(gPlayhead)) gBgaBackplateDirty = true;
     const bool hybrid = hybridRendererEnabled && gGpuFrame && dc == gBackBufferDc && gBackBufferPixels;
     static bool previousHybrid = false;
-    static uint64_t backgroundGeneration = 0;
+    static uint64_t backgroundGeneration = 0, backdropRevision = 0;
     if (previousHybrid != hybrid) { gBgaBackplateDirty = true; previousHybrid = hybrid; }
     const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
     if(bgaTime>=0 && (!hybridRendererEnabled || gBgaBrightness>0)) {
@@ -2593,49 +2596,99 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         }
         if(!switchFrame.id.empty())imagesPrepared=gBgaRaster.prepared(chart,switchFrame.id,true,&switchFrame.color)&&imagesPrepared;
     }
+    // A cold overlay may delay rebuilding even while falling back to CPU painting.
+    if (!hybrid && gDirectBgaFrame) {
+        if (!imagesPrepared) {
+            auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
+            GdiFlush();
+            std::copy_n(gDirectBgaFrame.get(), static_cast<size_t>(width) * height, pixels);
+            const RECT canvas{0,0,width,height};
+            if (gDirectBgaOverlay) videoComposite::over(gDirectBgaOverlay.get(),pixels,width,canvas);
+            BgaRaster::tint(pixels,width,height,canvas,0xff000000u,gBgaBackplateDarkness*255/100);
+            const RECT lane{fieldX,0,fieldX+layout.totalWidth(),height};
+            BgaRaster::tint(pixels,width,height,lane,0xff000000u,(100-gBgaBackplateTransparency)*255/100);
+        }
+        gDirectBgaFrame.reset(); gDirectBgaOverlay.reset();
+    }
     // Retain the previous complete backdrop while a cold image is being prepared.
     if (gBgaBackplateDirty && imagesPrepared) {
         BMS_PERF_SCOPE(backplateBuildMs);
         BMS_PERF_SET(rebuiltBga, true);
-        const RECT cacheRect{ 0, 0, width, height };
-        GdiFlush();
-        std::fill_n(static_cast<uint32_t*>(gBgaBackplatePixels), static_cast<size_t>(width) * height, 0xff0a0e15u);
-        auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
-        gBgaRaster.canvas(width, height);
-        bool drewImage = false;
-        if (gGdiPlusToken && gBgaBrightness > 0) {
-            BMS_PERF_SCOPE(imageMs);
-            if(!opaqueMiss && videoFrame) {
-                const auto& f=*videoFrame;const int left=(width-f.width)/2;
-                for(int y=0;y<std::min(height,f.height);++y)for(int x=std::max(0,left);x<std::min(width,left+f.width);++x)
-                    pixels[y*width+x]=f.pixels[y*f.width+x-left];
-                drewImage=true;
+        const auto previousFrame = std::move(gDirectBgaFrame);
+        gDirectBgaOverlay.reset();
+        if (hybrid && gGdiPlusToken && gBgaBrightness > 0 && switchFrame.id.empty()) {
+            // The topmost visible layer alone can supply the backdrop if it covers
+            // every pixel opaquely. Leave transparency and partial layers to the compositor.
+            bool foundLayer = false;
+            for (int layer : {1, 3, 2, 0}) {
+                if ((layer == 1 && !missActive) || (opaqueMiss && layer != 1)) continue;
+                if (visibleImages[layer].empty() && !layerFrames[layer]) continue;
+                foundLayer = true;
+                const bool blackKey = !chart.bmson && (layer == 2 || layer == 3);
+                if (!authoredColor[layer] && !chart.bitmapColors.contains(bms::assetId(chart,visibleImages[layer])) &&
+                    bms::valueAt(chart.bgaOpacity[layer],gPlayhead,1) >= 1) {
+                    const auto& frame = layerFrames[layer];
+                    if (frame && (chart.bmson || layer == 0) && frame->width == width && frame->height == height)
+                        gDirectBgaFrame = {frame, frame->pixels.data()};
+                    if (!frame) gDirectBgaFrame = gBgaRaster.canvasFrame(chart,visibleImages[layer],blackKey,true);
+                }
+                break;
             }
-            for(int layer:{0,2,3,1}) {
-                if((layer==1 && !missActive) || (opaqueMiss && layer!=1))continue;
-                const unsigned alpha=static_cast<unsigned>(std::clamp(bms::valueAt(chart.bgaOpacity[layer],gPlayhead,1),0.0,1.0)*255);
-                if(layerFrames[layer]) {
-                    const auto& f=*layerFrames[layer];
-                    const auto defined=chart.bitmapColors.find(bms::assetId(chart,visibleImages[layer]));
-                    const bms::BgaColor blackKey{};
-                    const auto* key=authoredColor[layer]?&colors[layer]:defined!=chart.bitmapColors.end()?&defined->second:
-                        (!chart.bmson && layer!=0)?&blackKey:nullptr;
-                    const unsigned effectiveAlpha=alpha*(authoredColor[layer]?colors[layer].alpha:255)/255*
-                        (defined!=chart.bitmapColors.end()?defined->second.alpha:255)/255;
-                    videoComposite::blend(f.pixels.data(),f.width,f.height,pixels,width,height,(width-f.width)/2,effectiveAlpha,key);
+            // Keep a fullscreen keyed still on a separate GPU surface over an opaque video.
+            const auto& base = layerFrames[0];
+            if (!gDirectBgaFrame && base && base->width == width && base->height == height &&
+                !missActive && !layerFrames[2] && !layerFrames[3] && visibleImages[3].empty() &&
+                !visibleImages[2].empty() && !authoredColor[0] && !authoredColor[2] &&
+                !chart.bitmapColors.contains(bms::assetId(chart,visibleImages[0])) &&
+                !chart.bitmapColors.contains(bms::assetId(chart,visibleImages[2])) &&
+                bms::valueAt(chart.bgaOpacity[0],gPlayhead,1)>=1 && bms::valueAt(chart.bgaOpacity[2],gPlayhead,1)>=1) {
+                gDirectBgaOverlay=gBgaRaster.canvasFrame(chart,visibleImages[2],!chart.bmson,false);
+                if (gDirectBgaOverlay) gDirectBgaFrame={base,base->pixels.data()};
+            }
+            if (!foundLayer && !opaqueMiss && videoFrame && videoFrame->width == width && videoFrame->height == height)
+                gDirectBgaFrame = {videoFrame, videoFrame->pixels.data()};
+        }
+        if (!gDirectBgaFrame) {
+            const RECT cacheRect{ 0, 0, width, height };
+            GdiFlush();
+            std::fill_n(static_cast<uint32_t*>(gBgaBackplatePixels), static_cast<size_t>(width) * height, 0xff0a0e15u);
+            auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
+            gBgaRaster.canvas(width, height);
+            bool drewImage = false;
+            if (gGdiPlusToken && gBgaBrightness > 0) {
+                BMS_PERF_SCOPE(imageMs);
+                if(!opaqueMiss && videoFrame) {
+                    const auto& f=*videoFrame;const int left=(width-f.width)/2;
+                    for(int y=0;y<std::min(height,f.height);++y)for(int x=std::max(0,left);x<std::min(width,left+f.width);++x)
+                        pixels[y*width+x]=f.pixels[y*f.width+x-left];
                     drewImage=true;
-                } else drewImage|=gBgaRaster.draw(chart,visibleImages[layer],pixels,alpha,!chart.bmson && (layer==2 || layer==3),authoredColor[layer]?&colors[layer]:nullptr);
+                }
+                for(int layer:{0,2,3,1}) {
+                    if((layer==1 && !missActive) || (opaqueMiss && layer!=1))continue;
+                    const unsigned alpha=static_cast<unsigned>(std::clamp(bms::valueAt(chart.bgaOpacity[layer],gPlayhead,1),0.0,1.0)*255);
+                    if(layerFrames[layer]) {
+                        const auto& f=*layerFrames[layer];
+                        const auto defined=chart.bitmapColors.find(bms::assetId(chart,visibleImages[layer]));
+                        const bms::BgaColor blackKey{};
+                        const auto* key=authoredColor[layer]?&colors[layer]:defined!=chart.bitmapColors.end()?&defined->second:
+                            (!chart.bmson && layer!=0)?&blackKey:nullptr;
+                        const unsigned effectiveAlpha=alpha*(authoredColor[layer]?colors[layer].alpha:255)/255*
+                            (defined!=chart.bitmapColors.end()?defined->second.alpha:255)/255;
+                        videoComposite::blend(f.pixels.data(),f.width,f.height,pixels,width,height,(width-f.width)/2,effectiveAlpha,key);
+                        drewImage=true;
+                    } else drewImage|=gBgaRaster.draw(chart,visibleImages[layer],pixels,alpha,!chart.bmson && (layer==2 || layer==3),authoredColor[layer]?&colors[layer]:nullptr);
+                }
+                if(!switchFrame.id.empty())drewImage|=gBgaRaster.draw(chart,switchFrame.id,pixels,255,true,&switchFrame.color);
             }
-            if(!switchFrame.id.empty())drewImage|=gBgaRaster.draw(chart,switchFrame.id,pixels,255,true,&switchFrame.color);
-        }
-        if (!hybrid && gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
-            BMS_PERF_SCOPE(shadeMs);
-            if (gBgaDarkness > 0) BgaRaster::tint(pixels, width, height, cacheRect, 0xff000000u, static_cast<unsigned>(gBgaDarkness * 255 / 100));
-        }
-        if (!hybrid) {
-            BMS_PERF_SCOPE(tintMs);
-            const RECT laneField{ fieldX, 0, fieldX + layout.totalWidth(), height };
-            BgaRaster::tint(pixels, width, height, laneField, 0xff000000u, static_cast<unsigned>((100 - gLaneTransparency) * 255 / 100));
+            if (!hybrid && gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
+                BMS_PERF_SCOPE(shadeMs);
+                if (gBgaDarkness > 0) BgaRaster::tint(pixels, width, height, cacheRect, 0xff000000u, static_cast<unsigned>(gBgaDarkness * 255 / 100));
+            }
+            if (!hybrid) {
+                BMS_PERF_SCOPE(tintMs);
+                const RECT laneField{ fieldX, 0, fieldX + layout.totalWidth(), height };
+                BgaRaster::tint(pixels, width, height, laneField, 0xff000000u, static_cast<unsigned>((100 - gLaneTransparency) * 255 / 100));
+            }
         }
         gBgaBackplateFieldX = fieldX;
         gBgaBackplateLaneWidth = laneWidth;
@@ -2649,18 +2702,39 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gBgaBackplateJudgeY = judgeY;
         gBgaBackplateMissState = missActive;
         gBgaBackplateDirty = false;
-        ++backgroundGeneration;
+        ++backdropRevision;
+        if (!gDirectBgaFrame || gDirectBgaFrame != previousFrame) ++backgroundGeneration;
     }
     if (hybrid) {
         const auto regions = hybridCpuRegions(width, height, fieldX, layout.totalWidth());
+        static uint64_t preparedRevision = 0;
+        static std::array<int,4> preparedGeometry{};
+        const std::array<int,4> geometry{width,height,fieldX,layout.totalWidth()};
+        if (gDirectBgaOverlay && (preparedRevision != backdropRevision || geometry != preparedGeometry)) {
+            preparedRevision = backdropRevision;
+            preparedGeometry = geometry;
+            // CPU-drawn HUD regions need the composited colors too. Prepare them
+            // once per changed backdrop, then reuse them for subsequent HUD paints.
+            GdiFlush();
+            auto* prepared = static_cast<uint32_t*>(gBgaBackplatePixels);
+            for (const RECT& rect : regions) {
+                for (int y=rect.top;y<rect.bottom;++y) {
+                    const size_t start=static_cast<size_t>(y)*width+rect.left;
+                    std::copy_n(gDirectBgaFrame.get()+start, rect.right-rect.left, prepared+start);
+                }
+                videoComposite::over(gDirectBgaOverlay.get(),prepared,width,rect);
+            }
+        }
         const RECT lane{fieldX, 0, fieldX + layout.totalWidth(), height};
         const int darkness = gBgaBrightness > 0 ? gBgaDarkness : 0;
-        gCompositionPresenter.hybridBackground(static_cast<const uint32_t*>(gBgaBackplatePixels), backgroundGeneration,
-            darkness, lane, 100 - gLaneTransparency, regions);
+        const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
+            static_cast<const uint32_t*>(gBgaBackplatePixels);
+        gCompositionPresenter.hybridBackground(gpuSource, backgroundGeneration,
+            darkness, lane, 100 - gLaneTransparency, regions, gDirectBgaFrame, gDirectBgaOverlay);
         BMS_PERF_SCOPE(bgaCopyMs);
         GdiFlush();
         auto* destination = static_cast<uint32_t*>(gBackBufferPixels);
-        const auto* source = static_cast<const uint32_t*>(gBgaBackplatePixels);
+        const auto* source = gDirectBgaOverlay ? static_cast<const uint32_t*>(gBgaBackplatePixels) : gpuSource;
         for (const auto& region : regions) {
             RECT overlap{};
             const bool intersects = IntersectRect(&overlap, &region, &lane) != FALSE;

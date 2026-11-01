@@ -143,6 +143,25 @@ int main() {
             pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
             require(((pixels[2 * size + 2] >> 16) & 255) <= 17, "moving hybrid CPU region left stale pixels");
             require((pixels[2 * size + 26] & 0xffffffu) == 0x204080u, "moved hybrid CPU region disappeared");
+            auto first = std::make_shared<std::vector<uint32_t>>(size * size,0xff556677u);
+            auto last = std::make_shared<std::vector<uint32_t>>(*first);
+            (*last)[31 * size + 5] = 0xff00ff00u;
+            renderer.hybridBackground(first->data(),3,0,{},0,{}, {first,first->data()});
+            GpuTestAccess::renderAndRead(renderer,cpu,empty,size);
+            const auto priorBytes = renderer.uploadedBytes();
+            renderer.hybridBackground(last->data(),5,0,{},0,{}, {last,last->data()});
+            pixels = GpuTestAccess::renderAndRead(renderer,cpu,empty,size);
+            // The swap target ignores alpha. Compare every displayed RGB channel.
+            require(std::equal(pixels.begin(), pixels.end(), last->begin(),
+                [](uint32_t a,uint32_t b){return ((a^b)&0xffffffu)==0;}),
+                "partial upload changed an unchanged pixel or missed the new pixel");
+            require(renderer.uploadedBytes() - priorBytes == size * 4,"partial upload did not isolate one changed row");
+            auto overlay = std::make_shared<std::vector<uint32_t>>(size * size,0x80800000u);
+            renderer.hybridBackground(last->data(),5,0,{},0,{}, {last,last->data()},{overlay,overlay->data()});
+            pixels=GpuTestAccess::renderAndRead(renderer,cpu,empty,size);
+            const uint32_t mixed=pixels[31*size+5];
+            require(((mixed>>16)&255)==128 && ((mixed>>8)&255)==127 && (mixed&255)==0,
+                "GPU layer premultiplication differs from CPU blending");
         }
         {
             std::vector<uint32_t> reflexBase(64*64, 0xff202020u);

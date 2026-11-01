@@ -96,7 +96,7 @@ public:
             const auto bytes=item.image.pixels.size()*4;
             if(scaled_.contains(item.job.key))continue;
             makeRoom(scaled_,scaledBytes_,bytes,scaledLimit);scaledBytes_+=bytes;item.image.lastUsed=++clock_;
-            scaled_.emplace(std::move(item.job.key),std::move(item.image));changed=true;
+            scaled_.emplace(std::move(item.job.key),std::make_shared<Scaled>(std::move(item.image)));changed=true;
         }return changed;
     }
     bool update(double time) {
@@ -130,6 +130,15 @@ public:
     bool draw(const bms::Chart& chart,const std::wstring& id,uint32_t* target,unsigned opacity=255,bool black=false,const bms::BgaColor* color=nullptr) {
         if(chart_&&!synchronousOverflow_&&!scaled_.contains(keyFor(chart,id,black,color))){request(id,black,color);return false;}
         return BgaRaster::draw(chart,id,target,opacity,black,color);
+    }
+    std::shared_ptr<const uint32_t> canvasFrame(const bms::Chart& chart, const std::wstring& id, bool blackKey, bool requireOpaque) {
+        if (id.empty()) return {};
+        const auto entry = scaled_.find(keyFor(chart,id,blackKey,nullptr));
+        if (entry == scaled_.end()) return {};
+        const auto& image = entry->second;
+        if ((requireOpaque && !image->opaque) || image->x || image->y || image->width != width_ || image->height != height_) return {};
+        image->lastUsed = ++clock_;
+        return {image, image->pixels.data()};
     }
     bool coversCanvas(const bms::Chart& chart,const std::wstring& id){
         if(chart_&&!synchronousOverflow_&&!scaled_.contains(keyFor(chart,id,false,nullptr))){request(id,false,nullptr);return false;}

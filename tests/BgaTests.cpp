@@ -129,11 +129,16 @@ int wmain(int argc, wchar_t** argv) {
             BgaRaster baseline;baseline.canvas(7,5);
             std::vector<uint32_t> expected(35,0xff123456u),actual=expected;
             require(baseline.draw(asyncChart,L"01",expected.data())&&background.draw(asyncChart,L"01",actual.data())&&actual==expected,"async first image pixels changed");
+            auto retained = background.canvasFrame(asyncChart,L"01",false,true);
+            require(retained && std::equal(expected.begin(),expected.end(),retained.get()),"direct image differs from CPU composition");
+            require(!background.canvasFrame(asyncChart,L"02",true,true),"transparent layer incorrectly occludes the backdrop");
+            const auto oldPixels = expected;
             require(baseline.draw(asyncChart,L"02",expected.data(),128,true)&&background.draw(asyncChart,L"02",actual.data(),128,true)&&actual==expected,"async keyed layer pixels changed");
             // A cache hit must survive source removal; resize must obtain a new worker result.
             background.canvas(9,7);background.update(0);
             for(int attempt=0;attempt<1000;++attempt){background.update(0);actual.assign(63,0xff000000);if(background.draw(asyncChart,L"01",actual.data()))break;std::this_thread::sleep_for(std::chrono::milliseconds(1));}
             baseline.canvas(9,7);expected.assign(63,0xff000000);require(baseline.draw(asyncChart,L"01",expected.data())&&actual==expected,"async resize failed");
+            require(std::equal(oldPixels.begin(),oldPixels.end(),retained.get()),"resize invalidated retained backdrop");
             background.reset();background.start(asyncChart,2,2,1);background.reset();
         }
         std::cout << "BGA colors, bilinear resize, cached frames, alpha layers, crop, bounds, missing assets, tint, reset: passed\n";

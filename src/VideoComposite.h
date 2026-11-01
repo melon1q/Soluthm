@@ -1,10 +1,25 @@
 #pragma once
 #include "BmsParser.h"
+#include <windows.h>
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 
 namespace videoComposite {
+// Both buffers use the canvas stride. The overlay already contains premultiplied BGRA.
+inline void over(const uint32_t* overlay, uint32_t* dest, int stride, const RECT& area) {
+    for (int y=area.top;y<area.bottom;++y) for (int x=area.left;x<area.right;++x) {
+        const size_t i=static_cast<size_t>(y)*stride+x;
+        const uint32_t src=overlay[i], alpha=src>>24;
+        if (alpha==255) { dest[i]=src; continue; }
+        if (!alpha) continue;
+        const uint32_t old=dest[i], inverse=255-alpha;
+        const auto channel=[&](int shift) {
+            return ((src>>shift)&255)+((((old>>shift)&255)*inverse+127)/255);
+        };
+        dest[i]=0xff000000u | (channel(16)<<16) | (channel(8)<<8) | channel(0);
+    }
+}
 // VideoBga produces opaque ARGB. Asset lookup and effective opacity belong to
 // the caller, once per layer, never to this pixel loop.
 inline void blend(const uint32_t* source,int sw,int sh,uint32_t* target,int tw,int th,
