@@ -304,6 +304,8 @@ TurntableImage gBlackKeyImage;
 TurntableImage gWhiteKeyImage;
 TurntableImage gHudSlotImage;
 TurntableImage gHiSpeedSlotImage, gGaugeSlotImage;
+TurntableImage gFastHintImage,gSlowHintImage;
+int gTimingHint=0;double gTimingHintX=0,gTimingHintY=0,gTimingHintScale=1;
 HFONT gGaugeModeFont{};
 TurntableImage gHitSplashSheet;
 int gTargetFps = 240;
@@ -854,6 +856,7 @@ bool handleSettingsCaptureMessage(UINT message, WPARAM key, LPARAM data) {
 }
 
 void setJudgement(const std::wstring& text, COLORREF color) {
+    gTimingHint=0;
     gSkinJudgementGrade=text==L"MINE"?5:-1;gSkinJudgementAt=std::chrono::steady_clock::now();
     const auto now = std::chrono::steady_clock::now();
     const bool alreadyVisible = !gJudgementText.empty() && now < gJudgementUntil;
@@ -1893,6 +1896,8 @@ void pressLane(int lane) {
             gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,gPlayhead,note.mode,bms::judgeChartOffset(chart,gPlayhead,(gPlayhead-note.timeSeconds)/playbackTimingScale(),gJudgementProfile));
         }
         showTimingJudgement(bms::judgeChartOffset(chart,gPlayhead,(gPlayhead-note.timeSeconds)/playbackTimingScale(),gJudgementProfile),note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
+        const double signedOffset=gPlayhead-note.timeSeconds;
+        gTimingHint=signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
     } else {
         const auto& indices = gLaneNoteIndices[static_cast<size_t>(lane)];
         if (!indices.empty()) {
@@ -3558,6 +3563,7 @@ void drawGameScreen(HDC dc) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     drawAppliedSkinDc(dc);
 #endif
+    if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
     if (gPaused) drawPauseOverlay(dc);
 }
 
@@ -5590,6 +5596,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             const auto hudSlotPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hud-icon-slot.png";
             loadRasterPngFile(hudSlotPath, gHudSlotImage);
             loadRasterPngFile(hudSlotPath.parent_path()/L"hud-hi-speed.png",gHiSpeedSlotImage);
+            loadRasterPngFile(hudSlotPath.parent_path()/L"hud-fast.png",gFastHintImage);
+            loadRasterPngFile(hudSlotPath.parent_path()/L"hud-slow.png",gSlowHintImage);
             loadRasterPngFile(hudSlotPath.parent_path()/L"hud-gauge-mode.png",gGaugeSlotImage);
             const auto hitSplashPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hit-splash.png";
             if (loadRasterPngFile(hitSplashPath, gHitSplashSheet))

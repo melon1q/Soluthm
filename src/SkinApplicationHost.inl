@@ -137,6 +137,7 @@ void updateSkinJudgementAnchor() {
     const int available=std::max(0,gWindowWidth-width),edge=std::min(64,available/2);
     const int left=gGearPosition==0?edge:gGearPosition==2?std::max(edge,available-edge):available/2;
     const int line=bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight),gWindowHeight);
+    gTimingHintScale=std::min(gWindowWidth/1920.0,gWindowHeight/1080.0);gTimingHintX=left+width/2.0;gTimingHintY=line+(-200+gJudgementTextYOffset-24)*gTimingHintScale;
     gSkinApplication.setJudgementAnchor(left+width/2.0,line,gWindowWidth,gWindowHeight);
     sevenmania::skin::SkinGearState gear;gear.judgementColor=gJudgementColor;gear.judgementScale=gJudgementPop.scale();gear.position=gGearPosition;gear.mirrorUi=gSkinMirrorUi;gear.active=chart.mode==bms::ChartMode::SevenKey||chart.mode==bms::ChartMode::Unknown;gear.centerX=left+width/2.0;gear.lineY=line;gear.gauge=gGrooveGauge.value();gear.speed=gNoteSpeed;gear.rotation=gScratchDisc.angle()*180/3.141592653589793;gear.pressed=primaryPressed();gSkinApplication.setGearState(gear);
 }
@@ -178,7 +179,16 @@ void drawAppliedSkinGpu(ID2D1RenderTarget*,int width,int height) {
     // Pause commands are queued after this background pass; keep judgement below them.
     if(gPaused)gSkinApplication.drawGpuForeground(float(width),float(height));
 }
-void drawAppliedSkinForeground(ID2D1RenderTarget*,int width,int height) {gSkinApplication.drawGpuForeground(float(width),float(height));}
+void drawAppliedSkinForeground(ID2D1RenderTarget* target,int width,int height) {
+    gSkinApplication.drawGpuForeground(float(width),float(height));
+    static Microsoft::WRL::ComPtr<ID2D1RenderTarget> owner;
+    static Microsoft::WRL::ComPtr<ID2D1Bitmap> fast,slow;
+    if(owner.Get()!=target){owner=target;fast.Reset();slow.Reset();
+        const auto load=[&](const TurntableImage& image,Microsoft::WRL::ComPtr<ID2D1Bitmap>& bitmap){if(image.loaded())target->CreateBitmap(D2D1::SizeU(image.width(),image.height()),image.pixels(),image.width()*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&bitmap);};
+        load(gFastHintImage,fast);load(gSlowHintImage,slow);
+    }
+    if(!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){auto* bitmap=gTimingHint<0?fast.Get():slow.Get();if(bitmap){const float w=float(90*gTimingHintScale),h=float(32*gTimingHintScale);target->DrawBitmap(bitmap,D2D1::RectF(float(gTimingHintX)-w/2,float(gTimingHintY)-h/2,float(gTimingHintX)+w/2,float(gTimingHintY)+h/2));}}
+}
 void prepareAppliedSkinGpu() {
     gCompositionPresenter.setFrameOverlay(nullptr);gCompositionPresenter.setFrameForeground(nullptr);
     if(!gGpuFrame||!gSkinApplication.active())return;

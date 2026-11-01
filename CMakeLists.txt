@@ -372,3 +372,5 @@ target_compile_definitions(BmsHudFrameProfile PRIVATE BMS_ENABLE_SKIN_BINDINGS B
 target_link_libraries(BmsHudFrameProfile PRIVATE sevenmania_skin_render_hud_probe bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 bms_attach_song_list_ui(BmsHudFrameProfile)
 add_custom_command(TARGET BmsHudFrameProfile POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets" "$<TARGET_FILE_DIR:BmsHudFrameProfile>/Assets")
+
+add_custom_command(TARGET BmsPlayer POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/hud-fast.png" "${CMAKE_SOURCE_DIR}/Assets/hud-slow.png" "$<TARGET_FILE_DIR:BmsPlayer>/Assets")
