@@ -1922,6 +1922,7 @@ void releaseLaneInput(int lane) {
 }
 void pollControllerInput() {
     if(gControllerConfiguring)return;
+    const bool wasEnabled=gController.config.enabled;
     const bool active=GetForegroundWindow()==gWindow&&!gSettingsWindow&&!gLoading&&!gCapturingBindings;
     gController.poll(active,[&](const bms::controller::State& state){
         const bool playing=active&&gPlaying&&!gPaused;
@@ -1936,6 +1937,10 @@ void pollControllerInput() {
         }
         if(state.menuPressed&&active&&gPlaying){if(gPaused)resumePlayback();else pausePlayback();}
     });
+    if(wasEnabled&&!gController.config.enabled){
+        WritePrivateProfileStringW(L"Controller",L"Enabled",L"0",gSettingsFile.c_str());
+        SetTimer(gWindow,ID_CONTROLLER_POLL,1000,nullptr);
+    }
 }
 void openControllerSettings() {
     if(gCapturingBindings)cancelKeyBindingCapture();
@@ -4891,6 +4896,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         loadKeyBindings();
         loadDisplaySettings();
         gController.initialize(window);gController.load(gSettingsFile.wstring());
+        if(gController.disableIfUnavailable())WritePrivateProfileStringW(L"Controller",L"Enabled",L"0",gSettingsFile.c_str());
         SetTimer(window,ID_CONTROLLER_POLL,gController.config.enabled?4:1000,nullptr);
         if (gCpuPerformanceMode && !applyCpuPerformanceMode()) gCpuPerformanceMode = false;
         gControlBrush = CreateSolidBrush(RGB(16, 20, 28));

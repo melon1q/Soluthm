@@ -23,6 +23,25 @@ void mapping(){
     c.keys[0]=128;c.axis=8;c.menu=128;read();require(true,"invalid mapping safe");
     c.enabled=false;require(!read().lanes[1],"disabled release");
     require(laneHeld(true,false)&&laneHeld(false,true)&&laneHeld(true,true)&&!laneHeld(false,false),"keyboard/controller union");
+    for(const int interval:{0,1,4,16}){
+        Config rotary;rotary.enabled=true;Mapper turntable;Sample input;input.connected=true;input.axes[0]=65500;
+        std::uint64_t now=1000;turntable.update(rotary,input,now,true);
+        int pulses=0,attacks=0;bool down=false;
+        const auto tick=[&](){const auto state=turntable.update(rotary,input,now,true);pulses+=state.scratchPulse;
+            if(state.lanes[0]&&(!down||state.scratchPulse))++attacks;down=state.lanes[0];return state;};
+        // One full wrapped rotation, including multiple buffered events at one timestamp.
+        for(int i=0;i<64;++i){now+=interval;input.axes[0]=(input.axes[0]+1024)%65536;require(tick().lanes[0],"continuous rotation lost hold");}
+        require(pulses==1&&attacks==1,"one rotation repeatedly pressed scratch");
+        now+=1;input.axes[0]=(input.axes[0]+65536-1024)%65536;require(tick().scratchPulse,"qualified reversal did not retrigger");
+        require(attacks==2,"reversal emitted wrong number of attacks");
+        for(int i=0;i<20;++i){now+=1;input.axes[0]=(input.axes[0]+65536-1024)%65536;require(!tick().scratchPulse,"continued reverse rotation retriggered");}
+        now+=rotary.holdMs;require(!tick().lanes[0],"stopped rotation did not release");
+        now+=1;input.axes[0]=(input.axes[0]+1024)%65536;require(tick().scratchPulse&&attacks==3,"new gesture did not rearm");
+    }
+    {Config rotary;rotary.enabled=true;Mapper slow;Sample input;input.connected=true;input.axes[0]=1000;
+    slow.update(rotary,input,0,true);int pulses=0;
+    for(int i=1;i<=1024;++i){++input.axes[0];const auto state=slow.update(rotary,input,i*4,true);pulses+=state.scratchPulse;if(i>=rotary.threshold)require(state.lanes[0],"slow continuous rotation timed out");}
+    require(pulses==1,"slow rotation repeatedly pressed scratch");require(!slow.update(rotary,input,4096+rotary.holdMs,true).lanes[0],"slow rotation never released");}
 }
 bool saveDialog=false,dialogSeen=false;
 void CALLBACK operateDialog(HWND,UINT,UINT_PTR,DWORD){
@@ -44,7 +63,18 @@ void native(const std::filesystem::path& folder){
     SettingsDialog cancel(device,owner,ini);require(!cancel.show(owner)&&dialogSeen,"dialog cancel and controls");
     require(!device.config.enabled&&device.config.keys[0]==23&&IsWindowEnabled(owner),"cancel restores state and owner");
     saveDialog=true;SettingsDialog save(device,owner,ini);require(save.show(owner),"dialog save");KillTimer(nullptr,timer);
-    restored.load(ini);require(restored.config.enabled&&restored.config.keys[0]==41,"dialog persisted mappings");
+    restored.load(ini);require(restored.config.enabled==device.config.enabled&&restored.config.keys[0]==41,"dialog persisted mappings");
+    // A nonexistent saved GUID must turn off even if unrelated controllers exist.
+    device.config.enabled=true;device.deviceId=L"{00000000-0000-0000-0000-000000000000}";
+    require(device.disableIfUnavailable()&&!device.config.enabled,"missing registered controller stayed enabled");
+    require(!device.disableIfUnavailable(),"disabled controller repeated availability transition");
+    require(device.save(ini),"auto-disabled controller save failed");restored.load(ini);
+    require(!restored.config.enabled&&restored.config.keys[0]==41,"auto-disable lost persistence/mappings");
+    device.config.enabled=true;device.reconnect(owner);int releases=0;
+    const auto missing=device.poll(true,[&](const State& state){++releases;require(std::none_of(state.lanes.begin(),state.lanes.end(),[](bool held){return held;}),"missing device retained a pressed lane");});
+    require(!missing.connected&&!device.config.enabled&&releases==1,"poll did not disable missing device and release inputs");
+    Device uninitialized;uninitialized.config.enabled=true;
+    require(uninitialized.disableIfUnavailable()&&!uninitialized.config.enabled,"uninitialized controller stayed enabled");
     device.config.enabled=false;require(!device.poll(false,[](const State&){}).connected,"disabled device safe");
     device.reconnect(nullptr);DestroyWindow(owner);DeleteFileW(ini.c_str());
 }

@@ -20,10 +20,10 @@ struct State {std::array<bool,8> lanes{};bool scratchPulse=false,menuPressed=fal
 class Mapper {
     bool initialized_=false,menuBefore_=false,menuBlocked_=false;
     std::array<bool,8> blocked_{};
-    int lastAxis_=0,travel_=0;
+    int lastAxis_=0,travel_=0,rotationDirection_=0;
     std::uint64_t movingUntil_=0;
 public:
-    void reset() noexcept {initialized_=false;blocked_.fill(false);travel_=0;movingUntil_=0;menuBefore_=false;}
+    void reset() noexcept {initialized_=false;blocked_.fill(false);travel_=0;rotationDirection_=0;movingUntil_=0;menuBefore_=false;}
     State update(const Config& config,const Sample& sample,std::uint64_t now,bool active) noexcept {
         State out;
         if(!config.enabled||!sample.connected||!active){reset();return out;}
@@ -37,9 +37,18 @@ public:
         if(!initialized_){initialized_=true;lastAxis_=axis;if(hasAxis&&config.mode==2)held[0]=held[0]||std::abs(axis-32767)>=std::clamp(config.threshold,1,32767);blocked_=held;menuBlocked_=menu;menuBefore_=menu;return out;}
         bool moving=false;
         if(hasAxis&&config.mode==1){
+            if(rotationDirection_&&now>=movingUntil_){rotationDirection_=0;travel_=0;}
             int delta=axis-lastAxis_;if(delta>32767)delta-=65536;else if(delta< -32768)delta+=65536;
             lastAxis_=axis;travel_=std::clamp(travel_+delta,-65536,65536);
-            if(std::abs(travel_)>=std::clamp(config.threshold,1,8192)){out.scratchPulse=true;movingUntil_=now+std::clamp(config.holdMs,20,250);travel_=0;}
+            // Slow continuous movement must not time out between threshold crossings.
+            if(rotationDirection_&&delta)movingUntil_=now+std::clamp(config.holdMs,20,250);
+            if(std::abs(travel_)>=std::clamp(config.threshold,1,8192)){
+                const int direction=travel_>0?1:-1;
+                // Continued rotation extends the hold, not another key press.
+                // A new gesture or a qualified reversal emits one edge.
+                out.scratchPulse=direction!=rotationDirection_;rotationDirection_=direction;
+                movingUntil_=now+std::clamp(config.holdMs,20,250);travel_=0;
+            }
             moving=now<movingUntil_;
         } else if(hasAxis&&config.mode==2){moving=std::abs(axis-32767)>=std::clamp(config.threshold,1,32767);}
         held[0]=held[0]||moving;

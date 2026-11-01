@@ -56,6 +56,7 @@ class SettingsDialog {
         BOOL validThreshold{},validHold{};draft.threshold=int(GetDlgItemInt(window_,132,&validThreshold,FALSE));draft.holdMs=int(GetDlgItemInt(window_,133,&validHold,FALSE));
         if(!validThreshold||draft.threshold<1||draft.threshold>8192||!validHold||draft.holdMs<20||draft.holdMs>250){MessageBoxW(window_,L"축 감도와 유지시간을 표시된 범위로 입력해 주세요.",L"컨트롤러 설정",MB_OK|MB_ICONINFORMATION);return;}
         device_.config=draft;
+        device_.disableIfUnavailable();
         if(!device_.save(ini_)){device_.config=original_;MessageBoxW(window_,L"컨트롤러 설정을 저장하지 못했습니다.",L"컨트롤러 설정",MB_OK|MB_ICONERROR);return;}
         saved_=true;DestroyWindow(window_);
     }

@@ -40,7 +40,13 @@ public:
     Device& operator=(const Device&)=delete;
     ~Device(){closeDevice();if(input_)input_->Release();}
     bool initialize(HWND owner){owner_=owner;if(!input_&&FAILED(DirectInput8Create(GetModuleHandleW(nullptr),DIRECTINPUT_VERSION,IID_IDirectInput8W,reinterpret_cast<void**>(&input_),nullptr)))return false;return true;}
-    void scan(){devices.clear();if(input_)input_->EnumDevices(DI8DEVCLASS_GAMECTRL,enumerate,&devices,DIEDFL_ATTACHEDONLY);}
+    bool scan(){devices.clear();return input_&&SUCCEEDED(input_->EnumDevices(DI8DEVCLASS_GAMECTRL,enumerate,&devices,DIEDFL_ATTACHEDONLY));}
+    bool disableIfUnavailable(){
+        if(!config.enabled)return false;
+        if(!scan()&&input_)return false; // An enumeration failure is not proof of removal.
+        if(std::any_of(devices.begin(),devices.end(),[&](const auto& d){return deviceId.empty()||deviceId==d.id;}))return false;
+        config.enabled=false;closeDevice();mapper.reset();return true;
+    }
     void reconnect(HWND owner){closeDevice();mapper.reset();owner_=owner;retryAt_=0;}
     bool open(){
         if(!input_||!owner_)return false;scan();
@@ -55,15 +61,18 @@ public:
         const auto now=milliseconds();
         if(!config.enabled&&!monitor){mapper.reset();consume(State{});return {};}
         if(!active&&!monitor){mapper.reset();sample_={};consume(State{});return {};}
-        if(!device_&&now>=retryAt_){retryAt_=now+1000;open();}
+        if(!device_&&now>=retryAt_){retryAt_=now+1000;if(!open())disableIfUnavailable();}
         if(!device_){sample_={};consume(mapper.update(config,sample_,now,false));return sample_;}
-        device_->Poll();DIJOYSTATE2 state{};
-        auto result=device_->GetDeviceState(sizeof(state),&state);
-        if(FAILED(result)){device_->Acquire();device_->Poll();result=device_->GetDeviceState(sizeof(state),&state);}
-        if(FAILED(result)){closeDevice();consume(mapper.update(config,sample_,now,false));return sample_;}
-        // Retain intermediate button edges (including a press/release between frames).
+        device_->Poll();
+        // Drain buffered events before reading the final state. An older snapshot
+        // applied after newer axis events would look like a spurious reversal.
         DIDEVICEOBJECTDATA events[128]{};DWORD count=128;
         const auto buffered=device_->GetDeviceData(sizeof(events[0]),events,&count,0);
+        DIJOYSTATE2 state{};
+        auto result=device_->GetDeviceState(sizeof(state),&state);
+        if(FAILED(result)){count=0;device_->Acquire();device_->Poll();result=device_->GetDeviceState(sizeof(state),&state);}
+        if(FAILED(result)){closeDevice();disableIfUnavailable();consume(mapper.update(config,sample_,now,false));return sample_;}
+        // Retain intermediate button edges (including a press/release between frames).
         if(SUCCEEDED(buffered)&&buffered!=DI_BUFFEROVERFLOW&&sample_.connected){
             for(DWORD i=0;i<count;++i){const auto& e=events[i];if(e.dwOfs>=DIJOFS_BUTTON(0)&&e.dwOfs<=DIJOFS_BUTTON(127))sample_.buttons[e.dwOfs-DIJOFS_BUTTON(0)]=(e.dwData&0x80)!=0;
                 else if(const int axis=axisIndex(e.dwOfs);axis>=0)sample_.axes[axis]=static_cast<int>(e.dwData);
