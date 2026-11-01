@@ -20,6 +20,7 @@ int readSettingValue(int id) {
     case ID_JUDGEMENT_PROFILE: return int(gJudgementProfile);
     case ID_NOTE_HEIGHT: return gNoteHeight;
     case ID_GROOVE_GAUGE: return int(gGrooveGaugeMode);
+    case ID_TIMING_HINT: return gTimingHintCondition;
     case ID_ACCURACY_LIMIT: return int(gAccuracyLimit);
     case ID_SOUND_BUFFER: return gSoundBufferFrames;
     case ID_BROWSE_BACKGROUND: return gBrowseBackgroundMode;
@@ -63,6 +64,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         (id==ID_SKIN_JUDGEMENT_MODE?gSkinJudgementMode:gSkinComboMode)=value;break;
     case ID_JUDGEMENT_PROFILE: gJudgementProfile = static_cast<JudgementProfile>(value); break;
     case ID_GROOVE_GAUGE: gGrooveGaugeMode = static_cast<GrooveGaugeMode>(value); break;
+    case ID_TIMING_HINT: gTimingHintCondition=value;gTimingHint=0;break;
     case ID_ACCURACY_LIMIT: gAccuracyLimit=static_cast<AccuracyLimit>(value);clearAccuracyRestart();break;
     case ID_NOTE_HEIGHT: gNoteHeight = value; break;
     case ID_GEAR_POSITION:
@@ -143,6 +145,7 @@ HWND settingControl(int id) {
     case ID_COMPOSITION: return gCompositionChoice; case ID_DIRECT_COMPOSITION: return gDirectCompositionChoice;
     case ID_JUDGEMENT_PROFILE: return gJudgementChoice; case ID_NOTE_HEIGHT: return gNoteHeightChoice;
     case ID_GROOVE_GAUGE: return gGrooveGaugeChoice; case ID_SOUND_BUFFER: return gSoundBufferChoice;
+    case ID_TIMING_HINT: return gTimingHintChoice;
     case ID_ACCURACY_LIMIT: return gAccuracyLimitChoice;
     case ID_SKIN_JUDGEMENT_MODE:return gSkinJudgementChoice;
     case ID_SKIN_COMBO_MODE:return gSkinComboChoice;

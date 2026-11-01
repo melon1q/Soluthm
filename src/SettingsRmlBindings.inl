@@ -14,6 +14,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"game-brightness",ID_BGA_DARKNESS,RmlSettingBinding::Range},
         {"game-judgement",ID_JUDGEMENT_PROFILE,RmlSettingBinding::Select},
         {"game-gauge",ID_GROOVE_GAUGE,RmlSettingBinding::Select},
+        {"game-timing-hint",ID_TIMING_HINT,RmlSettingBinding::Select},
         {"game-accuracy",ID_ACCURACY_LIMIT,RmlSettingBinding::Select},
         {"game-height",ID_NOTE_HEIGHT,RmlSettingBinding::Select},
         {"lane-opacity",ID_LANE_TRANSPARENCY,RmlSettingBinding::Range},

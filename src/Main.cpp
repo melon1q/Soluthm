@@ -178,6 +178,7 @@ constexpr int ID_SUMMARY_SPEED = 1262;
 constexpr int ID_SUMMARY_JUDGEMENT = 1263;
 constexpr int ID_SUMMARY_SCREEN_MODE = 1264;
 constexpr int ID_SUMMARY_GAUGE = 1265;
+constexpr int ID_TIMING_HINT=1052;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -220,6 +221,7 @@ size_t gPauseSelection{};
 HWND gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gSettingsPreviewOverlay{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{}, gGrooveGaugeChoice{};
+HWND gTimingHintChoice{};
 HWND gAccuracyLimitChoice{},gSummaryAccuracyLimit{};
 HWND gSummaryFps{}, gSummaryBga{}, gSummarySpeed{}, gSummaryJudgement{}, gSummaryScreenMode{}, gSummaryGauge{};
 HWND gSoundBufferChoice{};
@@ -525,6 +527,7 @@ void setText(HWND control, const std::wstring& text) {
         }
     }
 }
+int gTimingHintCondition=0;
 
 void setStatus(const std::wstring& text) {
     setText(gStatus, text);
@@ -779,6 +782,7 @@ void saveDisplaySettings() {
     const std::wstring resolutionWidth = gResolutionConfigured ? std::to_wstring(gResolutionWidth) : L"0";
     const std::wstring resolutionHeight = gResolutionConfigured ? std::to_wstring(gResolutionHeight) : L"0";
     WritePrivateProfileStringW(L"Display", L"ResolutionWidth", resolutionWidth.c_str(), gSettingsFile.c_str());
+    gTimingHintCondition=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"TimingHintCondition",0,gSettingsFile.c_str())),0,2);
     WritePrivateProfileStringW(L"Display", L"ResolutionHeight", resolutionHeight.c_str(), gSettingsFile.c_str());
     const std::wstring cover = std::to_wstring(gLaneCoverPercent);
     WritePrivateProfileStringW(L"Display", L"LaneCover", cover.c_str(), gSettingsFile.c_str());
@@ -837,6 +841,7 @@ void acceptBindingKey(UINT key) {
     if (!applyLaneKeys(gPendingLaneKeys)) { cancelKeyBindingCapture(); return; }
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
+    WritePrivateProfileStringW(L"Gameplay",L"TimingHintCondition",std::to_wstring(gTimingHintCondition).c_str(),gSettingsFile.c_str());
     setBindingStatus(L"키 배치를 저장했습니다.");
     setText(gSettingsKeys, keySummary());
     updateSelection();
@@ -1897,7 +1902,7 @@ void pressLane(int lane) {
         }
         showTimingJudgement(bms::judgeChartOffset(chart,gPlayhead,(gPlayhead-note.timeSeconds)/playbackTimingScale(),gJudgementProfile),note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
         const double signedOffset=gPlayhead-note.timeSeconds;
-        gTimingHint=signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
+        gTimingHint=static_cast<int>(bms::judgeChartOffset(chart,gPlayhead,signedOffset/playbackTimingScale(),gJudgementProfile))<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
     } else {
         const auto& indices = gLaneNoteIndices[static_cast<size_t>(lane)];
         if (!indices.empty()) {
@@ -4580,6 +4585,10 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         saveDisplaySettings();
         DestroyWindow(window);
         return 0;
+        settingsControl(window,L"STATIC",L"FAST / SLOW 표시 조건",0,0,24,630,300,24);
+        gTimingHintChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_TIMING_HINT,24,658,300,180);
+        for(const auto* label:{L"PGREAT 미만",L"GREAT 미만",L"GOOD 미만"})SendMessageW(gTimingHintChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+        SendMessageW(gTimingHintChoice,CB_SETCURSEL,gTimingHintCondition,0);
     case WM_DESTROY:
         if(gCapturingBindings) cancelKeyBindingCapture();
         releaseSettingsPreviewResources();
@@ -4590,7 +4599,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 #endif
         gCategoryButtons.fill(nullptr); gVolumeSliders.fill(nullptr); gVolumeValues.fill(nullptr); gSettingsControlCategory.clear(); gSettingsControlRects.clear(); gSettingsBody = nullptr;
         gSettingsStatus = gSettingsKeys = gFpsChoice = gSpeedChoice = gJudgementChoice = gNoteHeightChoice = gGrooveGaugeChoice = gBind = gHelp = nullptr;
-        gAccuracyLimitChoice=gSummaryAccuracyLimit=nullptr;gSkinJudgementChoice=gSkinComboChoice=nullptr;
+        gTimingHintChoice=nullptr;gAccuracyLimitChoice=gSummaryAccuracyLimit=nullptr;gSkinJudgementChoice=gSkinComboChoice=nullptr;
         gSummaryFps = gSummaryBga = gSummarySpeed = gSummaryJudgement = gSummaryScreenMode = gSummaryGauge = nullptr;
         gSoundBufferChoice = nullptr;
         gCpuLimitSlider = gCpuLimitValue = gMemoryLimitSlider = gMemoryLimitValue = nullptr;
