@@ -71,7 +71,22 @@ for i in range(4):
 part(text('gear-speed-reference','1.00x',iconX,gaugeY+48,52,40,16,(24,28,33)))
 part(text('gear-gauge-mode','NORMAL',iconX+59,gaugeY+48,52,40,13,(24,28,33),binding='play.gaugeMode'))
 gear[-1]['default']='NORMAL'
+part(text('gear-judgement-mode','NORMAL',iconX+118,gaugeY+48,52,40,13,(24,28,33),binding='play.judgementProfile'))
+part(text('gear-judgement-label','JUDGE',iconX+118,gaugeY+37,52,12,7,(24,28,33)))
 play=gear+play
+# Same normalized slot layout as SelectionSlotLayout.h; retain selection area scale.
+models={e['id']:e for e in play};targets={e['id']:e for e in select}
+sx=targets['slot-0']['width']/models['gear-icon-0']['width'];sy=targets['slot-0']['height']/models['gear-icon-0']['height']
+baseX,baseY=models['gear-icon-0']['x'],models['gear-icon-0']['y'];originX,originY=targets['slot-0']['x'],targets['slot-0']['y']
+for slot,semantic in enumerate([0,2,1]):
+ pairs=[(f'slot-{semantic}',f'gear-icon-{slot}'),(f'slot-value-{semantic}',['gear-speed-reference','gear-gauge-mode','gear-judgement-mode'][slot])]
+ if slot==2:pairs.append((f'slot-label-{semantic}','gear-judgement-label'))
+ for target,source in pairs:
+  out=targets[target];model=models[source];out.update(x=originX+(model['x']-baseX)*sx,y=originY+(model['y']-baseY)*sy,width=model['width']*sx,height=model['height']*sy)
+  for key in ['resource','tint','font','align','verticalAlign']:
+   if key in model:out[key]=model[key]
+  if 'fontSize' in model:out['fontSize']=round(model['fontSize']*min(sx,sy))
+
 result=[image('result-reference-background',0,0,1920,1080,rgb=(10,14,21)),text('title','RESULT',32,44,1856,60,38,binding='song.title'),text('level','12',32,105,1856,40,28,(162,213,236),'chart.levelText'),text('artist','작곡가',32,145,1856,33,24,(218,228,240),'song.artist'),text('rank','AA',0,425,1920,130,112,(255,214,20),'result.rank'),text('score','882460',0,566,1920,69,52,binding='result.score',kind='number'),text('clear','CLEAR',0,638,1920,46,32,(74,222,128),'result.clearType')]
 manifest=dict(format='SevenMania.Skin',formatVersion=1,id='sevenmania.default-reference',name='기본 외형 참고 템플릿',author='SevenMania',skinVersion='1.0.0',description='Editable reference from native layout. Not a complete conversion of native UI. Speed/judge/gauge labels use reference values; native lists, notes and interactions remain engine-owned.',resolution=dict(width=1920,height=1080),supportedScreens=['select','play','result'],resourcePaths=resources)
 files['manifest.json']=json.dumps(manifest,ensure_ascii=False).encode()

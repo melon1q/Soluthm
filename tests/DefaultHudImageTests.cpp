@@ -1,5 +1,6 @@
 #include "SkinRenderTestSupport.h"
 #include "editor/EditorDocument.h"
+#include "skin/SelectionSlotLayout.h"
 #include <algorithm>
 #include <iostream>
 
@@ -13,6 +14,14 @@ int wmain(int argc,wchar_t** argv) {
         struct Apartment {~Apartment(){CoUninitialize();}} apartment;
         const auto output=std::filesystem::path(argv[2]);std::filesystem::create_directories(output);
         auto loaded=SkinLoader{}.load(argv[1]);require(bool(loaded),"Default package failed to load");
+        {auto synchronized=*loaded.package;synchronizeSelectionSlots(synchronized);
+        const auto& select=synchronized.screens.at(ScreenKind::Select).elements;
+        const auto find=[&](const char* id)->const SkinElement&{return *std::find_if(select.begin(),select.end(),[&](const auto& e){return e.id==id;});};
+        require(find("slot-0").x<find("slot-2").x&&find("slot-2").x<find("slot-1").x,"Selection speed/gauge/judgement order differs from play");
+        require(find("slot-0").resource=="hi-speed-slot"&&find("slot-2").resource=="gauge-mode-slot","Selection images do not match gameplay");
+        require(find("slot-value-2").x==find("slot-2").x&&find("slot-value-1").x==find("slot-1").x,"Selection text detached from icon");
+        auto& play=synchronized.screens.at(ScreenKind::Play).elements;auto image=std::find_if(play.begin(),play.end(),[](const auto& e){return e.id=="gear-icon-1";});image->resource="slot";
+        synchronizeSelectionSlots(synchronized);require(find("slot-2").resource=="slot","Edited gameplay image did not propagate");}
         const auto& elements=loaded.package->screens.at(ScreenKind::Play).elements;
         const auto hud=std::find_if(elements.begin(),elements.end(),[](const auto& e){return e.binding=="play.judgementCombo";});
         require(hud!=elements.end()&&hud->hud.judgementMode=="image"&&hud->hud.comboMode=="image","Default HUD is not image/image");

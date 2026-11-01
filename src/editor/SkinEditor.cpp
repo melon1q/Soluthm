@@ -3,6 +3,7 @@
 #include "GearLayouts.h"
 #include "skin/SkinRenderer.h"
 #include "skin/SkinData.h"
+#include "skin/SelectionSlotLayout.h"
 #include <commdlg.h>
 #include <windowsx.h>
 #include <shlobj.h>
@@ -31,6 +32,17 @@ void prepare(){
  storeGearLayout(doc);
  auto temp=(wcsstr(GetCommandLineW(),L"--smoke")?std::filesystem::current_path():std::filesystem::temp_directory_path())/(L"SevenManiaEditor-"+std::to_wstring(GetCurrentProcessId())+L".semaskin");
  doc.save(temp);auto loaded=SkinLoader{}.load(temp);std::error_code ec;std::filesystem::remove(temp,ec);if(!loaded)throw std::runtime_error(loaded.error->message);
+ auto synchronized=std::make_shared<SkinPackage>(*loaded.package);synchronizeSelectionSlots(*synchronized);loaded.package=synchronized;
+ if(auto found=synchronized->screens.find(ScreenKind::Select);found!=synchronized->screens.end())for(const auto& e:found->second.elements)if(e.id.starts_with("slot-")){
+  auto& elements=doc.screens.at("select").object[L"elements"].array;
+  auto item=std::find_if(elements.begin(),elements.end(),[&](const auto& v){return detail::utf8(v[L"id"].str())==e.id;});if(item==elements.end())continue;
+  for(auto field:{std::pair{L"x",e.x},std::pair{L"y",e.y},std::pair{L"width",e.width},std::pair{L"height",e.height}})item->object[field.first]=num(field.second);
+  item->object[L"visible"]=jsonBool(e.visible);item->object[L"opacity"]=num(e.opacity);item->object[L"rotation"]=num(e.rotation);
+  auto& tint=item->object[L"tint"];tint.type=T::Object;tint.object={{L"r",num(e.tint.r)},{L"g",num(e.tint.g)},{L"b",num(e.tint.b)},{L"a",num(e.tint.a)}};
+  if(e.source){auto& source=item->object[L"source"];source.type=T::Object;source.object={{L"x",num(e.source->x)},{L"y",num(e.source->y)},{L"width",num(e.source->width)},{L"height",num(e.source->height)}};}else item->object.erase(L"source");
+  if(e.kind==ElementKind::Image)item->object[L"resource"]=str(detail::wide(e.resource,"slot"));
+  else {item->object[L"font"]=str(detail::wide(e.textStyle.font,"slot"));item->object[L"fontSize"]=num(e.textStyle.fontSize);}
+ }
  auto kind=doc.screen=="select"?ScreenKind::Select:doc.screen=="play"?ScreenKind::Play:ScreenKind::Result;
  auto r=loaded.package->screens.at(kind).resolution;
  if(!target||vw!=int(r.width)||vh!=int(r.height)){
@@ -41,7 +53,7 @@ void prepare(){
  if(auto e=renderer.prepare(loaded.package,kind,target.Get()))throw std::runtime_error(e->message);
  if(kind==ScreenKind::Play){const double centers[]={342,960,1578};renderer.setJudgementAnchor(centers[editorGearPosition(doc)],720,vw,vh);renderer.setJudgementOffset(0);}
  SkinDataProvider provider;provider.beginFrame(kind);for(auto& d:SkinBindingRegistry::definitions())if(SkinBindingRegistry::allowed(d.id,kind)){
- if(d.id==BindingId::PlayJudgementGrade)provider.set(d.id,std::int64_t(0));else if(d.id==BindingId::PlayJudgementAge)provider.set(d.id,0.0);else if(d.type==BindingType::String)provider.set(d.id,std::string(d.id==BindingId::SongTitle?"Test Song":d.id==BindingId::SongArtist?"Test Artist":d.id==BindingId::ResultRank?"AA":d.id==BindingId::SelectSpeedText?"1.00x":(d.id==BindingId::PlayGaugeMode||d.id==BindingId::SelectGaugeMode||d.id==BindingId::SelectJudgementText)?"NORMAL":"CLEAR"));
+ if(d.id==BindingId::PlayJudgementGrade)provider.set(d.id,std::int64_t(0));else if(d.id==BindingId::PlayJudgementAge)provider.set(d.id,0.0);else if(d.type==BindingType::String)provider.set(d.id,std::string(d.id==BindingId::SongTitle?"Test Song":d.id==BindingId::SongArtist?"Test Artist":d.id==BindingId::ResultRank?"AA":d.id==BindingId::SelectSpeedText?"1.00x":(d.id==BindingId::PlayJudgementProfile||d.id==BindingId::PlayGaugeMode||d.id==BindingId::SelectGaugeMode||d.id==BindingId::SelectJudgementText)?"NORMAL":"CLEAR"));
  else if(d.type==BindingType::Integer)provider.set(d.id,std::int64_t(d.id==BindingId::PlayCombo?256:882460));else if(d.type==BindingType::Real)provider.set(d.id,d.id==BindingId::ChartLevel?12.0:150.0);else provider.set(d.id,true);}
  provider.endFrame();editorPreviewData=provider;editorPreviewAt=std::chrono::steady_clock::now();renderer.emit("judgement");editorPreviewSeconds=0;for(const auto& element:loaded.package->screens.at(kind).elements)if(element.hud.images())editorPreviewSeconds=std::max(editorPreviewSeconds,element.hud.displayMs/1000);KillTimer(mainWindow,777);if(editorPreviewSeconds>0||renderer.animating())SetTimer(mainWindow,777,16,nullptr);if(auto e=renderer.update(&provider.snapshot()))throw std::runtime_error(e->message);InvalidateRect(canvas,nullptr,FALSE);
 }

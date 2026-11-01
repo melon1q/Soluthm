@@ -5533,6 +5533,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
         provider.setWide(BindingId::SelectJudgementText,judgementNames[static_cast<size_t>(gJudgementProfile)]);
         provider.setWide(BindingId::SelectGaugeMode,activeGaugeModeText());
     }
+    if(screen==ScreenKind::Play){constexpr std::array<const wchar_t*,4> names{L"BASIC",L"EASY",L"NORMAL",L"HARD"};provider.setWide(BindingId::PlayJudgementProfile,names[static_cast<size_t>(gJudgementProfile)]);}
     const int index=screen==ScreenKind::Select?selectedIndex():gActiveChartIndex;
     if(!gLoading&&!gStartupSplash&&index>=0&&index<static_cast<int>(gCharts.size())) {
         const auto& chart=gCharts[static_cast<std::size_t>(index)];

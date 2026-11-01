@@ -30,7 +30,8 @@ constexpr BindingDefinition definitions[]{
     {BindingId::SelectJudgementText,"select.judgementText",BindingType::String,1},
     {BindingId::SelectGaugeMode,"select.gaugeMode",BindingType::String,1},
     {BindingId::PlayJudgementGrade,"play.judgementGrade",BindingType::Integer,2},
-    {BindingId::PlayJudgementAge,"play.judgementAge",BindingType::Real,2}
+    {BindingId::PlayJudgementAge,"play.judgementAge",BindingType::Real,2},
+    {BindingId::PlayJudgementProfile,"play.judgementProfile",BindingType::String,2}
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));
 static_assert([]{for(std::size_t i=0;i<std::size(definitions);++i)if(static_cast<std::size_t>(definitions[i].id)!=i)return false;return true;}());

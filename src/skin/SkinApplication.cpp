@@ -1,4 +1,5 @@
 #include "SkinApplication.h"
+#include "SelectionSlotLayout.h"
 #include "HudFrameProbe.h"
 #include "SkinInternal.h"
 #include <d3d11.h>
@@ -166,6 +167,7 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
             if(e.id=="slot-label-0"&&runtime->resources.contains("hi-speed-slot"))e.visible=false;
             if(e.id=="slot-label-2"&&runtime->resources.contains("gauge-mode-slot"))e.visible=false;
         }
+        synchronizeSelectionSlots(*runtime);
         auto source=std::make_shared<const SkinPackage>(*runtime);
         for(auto& [kind,screen]:runtime->screens)if(kind==ScreenKind::Play)for(auto& e:screen.elements)if(e.binding=="play.judgementCombo"){
             if(judgementMode_>=0)e.hud.judgementMode=judgementMode_?"image":"font";if(comboMode_>=0)e.hud.comboMode=comboMode_?"image":"font";}
