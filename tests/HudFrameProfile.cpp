@@ -39,7 +39,7 @@ namespace {
 std::filesystem::path profileChart, profileCsv;
 double profileStart = 30, profileDuration = 10;
 int profileFps{};
-std::filesystem::path profileSkin;int judgementMode{},comboMode{};bool probeDetailed=true;bool verifyPixels=false;
+std::filesystem::path profileSkin;int judgementMode{},comboMode{};bool probeDetailed=true;bool verifyPixels=false;bool focusProbe=false,focusPosted=false;
 bool profileGpu{}, profileStarted{}, profileLoading{}, profileReflex{}, profileQuitCheck{};
 size_t profileNextNote{};
 struct ReplayEvent {double time{};int lane{};bool down{};};
@@ -70,7 +70,7 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         beginSelectedChart(); profileLoading = true; return;
     }
     if (!gPlaying) return;
-    if (gPaused) resumePlayback();
+    if (gPaused) {HUD_COUNT(AutoResumes);resumePlayback();}
     if (!profileStarted) {
         std::wstring error;
         if (!gAudio.startAt(profileStart, error)) { std::wcerr << error; KillTimer(nullptr, timer); DestroyWindow(gWindow); return; }
@@ -110,6 +110,7 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
             report<<"passed="<<ok<<"\n";profileResult=ok?0:1;KillTimer(nullptr,timer);DestroyWindow(gWindow);return;
         }
         GpuTestAccess::adapter(profileCsv);
+        SetForegroundWindow(gWindow);SetFocus(gWindow);
         hudprobe::recorder.start(probeDetailed);profileStarted = true;
         processCpuStart=processCpu();
         audioCpuStart = AudioEngineTestAccess::cpuTicks(gAudio);
@@ -120,6 +121,7 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
             << L" size=" << gWindowWidth << L"x" << gWindowHeight << L" buffer=" << gSoundBufferFrames << L" fps_setting=" << profileFps << L'\n';
     }
     const double position = gAudio.positionSeconds();
+    if(focusProbe&&!focusPosted&&position>=profileStart+4){focusPosted=true;PostMessageW(gWindow,WM_KILLFOCUS,0,0);}
     // Post the exact same authored schedule through the application's message
     // pump and KEYDOWN/KEYUP handlers. Dispatch jitter is recorded, not hidden.
     while(replayEnabled && replayCursor<replay.size() && replay[replayCursor].time<=position) {
@@ -182,6 +184,7 @@ int wmain(int argc, wchar_t** argv) {
     verifyPixels=argc==10&&std::wstring(argv[9])==L"verify";
     profileReflex=argc==10&&std::wstring(argv[9]).starts_with(L"reflex");
     hudprobe::recorder.legacyReflex=argc==10&&std::wstring(argv[9]).find(L"before")!=std::wstring::npos;
+    focusProbe=argc==10&&std::wstring(argv[9])==L"reflex-focus";
     hudprobe::recorder.allocate();
     const auto timer = SetTimer(nullptr, 0, 10, profileTick);
     wWinMain(GetModuleHandleW(nullptr), nullptr, nullptr, SW_SHOWNORMAL);

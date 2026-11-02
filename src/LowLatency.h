@@ -34,6 +34,7 @@ class Controller {
     bool emit(Marker marker) noexcept {
         // Markers remain available with Reflex OFF for comparable measurements.
         if (status(Mode::Reflex) != Status::Ready) return false;
+        HUD_MARKER(marker);
         if (backends_[0]->marker(frame_, marker)) return true;
         failSession(Mode::Reflex); return false;
     }
@@ -63,6 +64,7 @@ public:
         return capabilities_[i].supported ? Status::Ready : Status::Unsupported;
     }
     bool request(Mode mode, uint32_t intervalUs = 0) noexcept {
+        HUD_SCOPE(LatencyRequest);
         if (mode != Mode::Off && (!selectable(mode) || mode != Mode::Reflex)) return false;
         if (mode == active_ && (mode == Mode::Off || intervalUs == interval_)) return true;
         if (status(Mode::Reflex) == Status::Ready && !backends_[0]->configure(mode == Mode::Reflex, mode == Mode::Reflex ? intervalUs : 0)) {

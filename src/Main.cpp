@@ -1734,6 +1734,7 @@ void finishPlayback() {
 }
 
 void pausePlayback(bool focusMenu = true) {
+    HUD_SCOPE(PauseTransition);
     if (!gPlaying || gPaused || !gAudio.pause()) return;
     gPlayhead = gAudio.positionSeconds();
     gPaused = true;
@@ -1747,6 +1748,7 @@ void pausePlayback(bool focusMenu = true) {
 }
 
 void resumePlayback() {
+    HUD_SCOPE(ResumeTransition);
     gFrameStatistics.suspend();
     if (!gPaused) return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -1869,6 +1871,7 @@ int keyLane(WPARAM key, LPARAM detail) {
 }
 
 void pressLane(int lane) {
+    HUD_SCOPE(InputDown);
     if (!gPlaying || gAccuracyRestartPending || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
     BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyDown);
     gPlayhead = gAudio.positionSeconds();BMS_PERF_EVENT(1,lane,gPlayhead);
@@ -1918,6 +1921,7 @@ void pressLane(int lane) {
 }
 
 void releaseLaneInput(int lane) {
+    HUD_SCOPE(InputUp);
     if(lane<0||lane>=16||!gPressed[lane])return;
     if(gPlaying&&!gPaused&&gActiveChartIndex>=0){
         BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyUp);
@@ -1968,7 +1972,7 @@ void updatePlaybackFrame() {
     BMS_TRACE_FRAME();
     if (!gPlaying||gAccuracyRestartPending) return;
     BMS_PERF_BEGIN();HUD_FRAME_BEGIN();
-    { BMS_PERF_SCOPE(positionMs); gPlayhead = gAudio.positionSeconds(); }
+    { BMS_PERF_SCOPE(positionMs);HUD_SCOPE(AudioPosition); gPlayhead = gAudio.positionSeconds(); }
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
     const int index = gActiveChartIndex;
     const double endSeconds = gPractice.enabled ? gPractice.endSeconds : gAudio.durationSeconds();
@@ -1979,8 +1983,9 @@ void updatePlaybackFrame() {
     const auto& notes = gCharts[static_cast<size_t>(index)].notes;
     const auto& chart = gCharts[static_cast<size_t>(index)];
     const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
-    { BMS_PERF_SCOPE(videoMs); if (bgaTime >= 0 && (!hybridRendererEnabled || gBgaBrightness > 0)) gVideoBga.update(bgaTime); }
-    updateBgaState(chart, gPlayhead);
+    { BMS_PERF_SCOPE(videoMs);HUD_SCOPE(VideoUpdate); if (bgaTime >= 0 && (!hybridRendererEnabled || gBgaBrightness > 0)) gVideoBga.update(bgaTime); }
+    {HUD_SCOPE(BgaStateUpdate);updateBgaState(chart, gPlayhead);}
+    {HUD_SCOPE(GameLogic);
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
         const unsigned ticks=gHolds[lane].takeGaugeTicks(gPlayhead);
         for(unsigned tick=0;tick<ticks;++tick)gGrooveGauge.holdTick(gPressed[lane]);
@@ -2011,7 +2016,8 @@ void updatePlaybackFrame() {
         if (!gPlaying||gAccuracyRestartPending) return;
     }
     InvalidateRect(gWindow, nullptr, FALSE);
-    UpdateWindow(gWindow); // Present this frame now, independent of WM_TIMER/paint queue cadence.
+    }
+    {HUD_SCOPE(PaintDispatch);UpdateWindow(gWindow);} // Present this frame now, independent of WM_TIMER/paint queue cadence.
     BMS_PERF_FINISH(gPlayhead);HUD_FRAME_END(gPlayhead);
 }
 
@@ -5279,7 +5285,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
     case WM_PAINT: {
+        HUD_SCOPE(WindowPaint);
+#ifdef BMS_HUD_FRAME_PROBE
+        if(gLatencyInputPump)HUD_COUNT(InputPaint);if(gPaused)HUD_COUNT(PausedPaint);if(GetForegroundWindow()!=gWindow)HUD_COUNT(UnfocusedPaint);
+#endif
         if (gPlaying && !gPaused && gLatencyInputPump) {
+            HUD_COUNT(DeferredInputPaint);
             PAINTSTRUCT deferred{}; BeginPaint(window, &deferred); EndPaint(window, &deferred);
             return 0; // The simulation update below re-invalidates after input sampling.
         }
@@ -5319,7 +5330,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window, &ps);
                 return 0;
             }
-            recordResourceFrame(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            {HUD_SCOPE(ResourceStats);recordResourceFrame(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());}
             if (!HUD_LEGACY_REFLEX()&&gPlaying && !gPaused && gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             prepareAppliedSkinGpu();
@@ -5332,7 +5343,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             else drawBrowseScreen(gBackBufferDc);
             if (!gStartupSplash) drawResourceUsageOverlay(gBackBufferDc);
             if (gShowingResult) drawResultFade(gBackBufferDc);
-            GdiFlush(); // Complete GDI writes before the D3D texture upload reads the DIB.
+            {HUD_SCOPE(FinalGdiFlush);GdiFlush();} // Complete GDI writes before the D3D texture upload reads the DIB.
             bool pauseFrameDeferred = false;
             { BMS_PERF_SCOPE(presentMs);
                 const bool presented = gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height);
@@ -5524,6 +5535,7 @@ void prepareSkinForPlayback(){
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
 void emitSevenManiaSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
 bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
+    HUD_SCOPE(Snapshot);
     if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;
     using namespace sevenmania::skin;
     const auto screen=gPlaying?ScreenKind::Play:gShowingResult?ScreenKind::Result:ScreenKind::Select;
@@ -5689,6 +5701,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             latencyFrame = latencyControl.beginFrame();
         }
         gLatencyInputPump = latencyFrame;
+        {HUD_SCOPE_IF(InputPump,latencyFrame);
         // Bound message processing so continuous input cannot starve a due frame.
         for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
             if (message.message == WM_QUIT) { running = false; break; }
@@ -5759,6 +5772,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (gSettingsWindow && !gCapturingBindings && IsDialogMessageW(gSettingsWindow, &message)) continue;
             TranslateMessage(&message);
             DispatchMessageW(&message);
+        }
         }
         gLatencyInputPump = false;
         if (!running) { latencyControl.endFrame(); break; }
