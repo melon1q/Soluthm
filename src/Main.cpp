@@ -2832,20 +2832,19 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
     return false;
 }
 
+std::wstring browseRecordSummary(const PlayRecord* record) {
+    if(!record)return L"NO RECORD";
+    return L"BEST  " + std::to_wstring(record->bestAccuracyScore) + L"   RANK  " +
+        std::wstring(ResultScore::rankForScore(record->bestAccuracyScore)) +
+        (record->cleared?L"   CLEAR":L"   FAILED") + L"\nMAX COMBO  " + std::to_wstring(record->maxCombo);
+}
 void drawBrowsePlayRecord(HDC dc, const PlayRecord* record, const BrowsePanelLayout& panel) {
-    if (!record) return;
-    const std::wstring recordText = L"최대 콤보  " + std::to_wstring(record->maxCombo) +
-        L"\r\n" + recordAccuracyText(record->bestAccuracyScore);
-    const int recordRight = 24 + panel.width * 2 / 3;
-    RECT recordRect{24, panel.startY, recordRight, panel.infoY};
-    const auto recordFont = SelectObject(dc, gBrowseMetadataFont ? gBrowseMetadataFont : gFont);
-    SetTextColor(dc, RGB(226, 232, 240)); SetBkMode(dc, TRANSPARENT);
-    DrawTextW(dc, recordText.c_str(), -1, &recordRect, DT_LEFT | DT_VCENTER | DT_NOPREFIX);
-    if (recordFont) SelectObject(dc, recordFont);
-    const std::wstring rankText(ResultScore::rankForScore(record->bestAccuracyScore));
-    RECT rankRect{recordRight, panel.startY, 24 + panel.width, panel.infoY};
-    drawTextBody(dc, rankText, rankRect, gBrowseRankFont ? gBrowseRankFont : gFont,
-        RGB(255, 214, 20));
+    const auto text=browseRecordSummary(record);
+    RECT bounds{24,panel.startY,24+panel.width,panel.infoY};
+    const int saved=SaveDC(dc);
+    SelectObject(dc,gSmallFont?gSmallFont:gFont);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(226,232,240));
+    DrawTextW(dc,text.c_str(),-1,&bounds,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
+    if(saved)RestoreDC(dc,saved);
 }
 
 void drawBrowseBackground(HDC dc, const RECT* sourceRegion = nullptr) {
@@ -2906,13 +2905,18 @@ void drawStartupSplash(HDC dc) {
 }
 
 COLORREF songDifficultyColor(const bms::Chart& chart);
+
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "SkinApplicationHost.inl"
 #endif
 
 void drawBrowseScreen(HDC dc) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    drawSkinOnly(dc);return;
+    if(drawSkinOnly(dc)&&!gLoading&&!gStartupSplash){
+        const int index=selectedIndex();
+        if(index>=0&&index<int(gCharts.size()))drawBrowsePlayRecord(dc,playRecordForChart(size_t(index)),BrowsePanelLayout(gWindowWidth,gWindowHeight));
+    }
+    return;
 #endif
     gBrowseTextOverflow = false;
     drawBrowseBackground(dc);

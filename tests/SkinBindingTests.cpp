@@ -214,6 +214,18 @@ int wmain(int argc,wchar_t** argv) {
         struct Apartment{~Apartment(){CoUninitialize();}} apartment;
         const auto output=std::filesystem::path(argv[2]);std::filesystem::create_directories(output);
         const auto driver=argc>3?D3D_DRIVER_TYPE_HARDWARE:D3D_DRIVER_TYPE_WARP;
+        gPlayRecordsFile=output/L"isolated-records.ini";DeleteFileW(gPlayRecordsFile.c_str());
+        gCharts.resize(2);gCharts[0].path=output/L"a.bms";gCharts[1].path=output/L"b.bms";rebuildChartRecordKeys();gPlayRecords.clear();
+        require(browseRecordSummary(playRecordForChart(0))==L"NO RECORD","Missing record was displayed as zero");
+        savePlayRecord(gCharts[0].path,true,123,900000);
+        require(playRecordForChart(0)&&playRecordForChart(0)->bestAccuracyScore==900000,"Saved key differs from lookup key");
+        require(!playRecordForChart(1),"Records leaked to another chart");
+        savePlayRecord(gCharts[0].path,false,90,950000);
+        require(playRecordForChart(0)->cleared&&playRecordForChart(0)->maxCombo==123,"Independent record fields regressed");
+        require(browseRecordSummary(playRecordForChart(0)).find(L"950000   RANK  S   CLEAR")!=std::wstring::npos,"Best score/rank/clear summary incorrect");
+        gPlayRecords.clear();loadPlayRecords();rebuildChartRecordKeys();
+        require(playRecordForChart(0)&&playRecordForChart(0)->bestAccuracyScore==950000&&!playRecordForChart(1),"Restart or chart switch lost records");
+        gPlayRecordsFile.clear();gPlayRecords.clear();gCharts.clear();
         units();integration(argv[1],output,driver);gearIcons(output,driver);
         std::cout<<"Skin binding checks: "<<checks<<"; actual engine capture, Unicode raster, 50 prepare/update/draw/unload cycles\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
