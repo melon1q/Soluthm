@@ -18,6 +18,7 @@ bms::Chart chart(const wchar_t* title, const wchar_t* directory, const wchar_t* 
     result.path = std::filesystem::path(L"C:/Songs") / directory / filename;
     result.title = title;
     result.artist = L"Test Artist";
+    result.samples[L"01"]=result.path.parent_path()/L"song.wav";
     result.playable = playable;
     result.playLevel = level;
     result.subtitle = subtitle;
@@ -133,6 +134,10 @@ int main() {
         require(bms::ui::compareTitleText(L"あ", L"い", 2) < 0,
             "other-script title comparison should preserve current Japanese collation");
 
+        auto independent=chart(L"Other song",L"Alpha",L"other.bms",true,L"4",L"");
+        charts.push_back(independent);auto sameTitle=chart(L"Alpha",L"Alpha",L"unrelated.bms",true,L"4",L"");sameTitle.samples[L"01"]=L"C:/Songs/Alpha/unrelated.wav";charts.push_back(sameTitle);
+        model.rebuild(charts);require(model.groups().size()==7,"independent title/audio were incorrectly merged");
+        size_t total=0;for(const auto& g:model.groups())total+=g.chartIndices.size();require(total==charts.size(),"grouping dropped a chart");
         std::cout << "Song selection behavior contract passed.\n";
         return 0;
     } catch (const std::exception& error) {

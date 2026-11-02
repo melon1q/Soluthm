@@ -64,7 +64,7 @@ void SongSelectionModel::rebuild(std::vector<Chart>& charts) {
             SongGroup group;
             group.title = baseTitles[chartIndex];
             group.artist = chart.artist;
-            group.directory = songDirectoryIdentity(chart);
+            group.directory = entry->first;
             group.mode = chart.mode;
             groups_.push_back(std::move(group));
         }
@@ -134,8 +134,10 @@ bool SongSelectionModel::cycleSelectedVariant(int delta) {
     auto& group = groups_[static_cast<size_t>(groupIndex)];
     if (group.chartIndices.size() < 2) return false;
     const auto count = static_cast<long long>(group.chartIndices.size());
-    const auto current = static_cast<long long>(group.selectedVariant);
-    group.selectedVariant = static_cast<size_t>((current + delta + count) % count);
+    const auto current = std::min(static_cast<long long>(group.selectedVariant), count - 1);
+    const auto next = ((current + static_cast<long long>(delta)) % count + count) % count;
+    if (next == current) return false;
+    group.selectedVariant = static_cast<size_t>(next);
     return true;
 }
 

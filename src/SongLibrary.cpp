@@ -311,6 +311,7 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
 #endif
     if (failure) std::rethrow_exception(failure);
     checkCancelled(cancelled);
+    if(cache)cache->prune(charts);
     return charts;
 }
 } // namespace bms

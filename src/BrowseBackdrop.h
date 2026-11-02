@@ -1,9 +1,11 @@
 #pragma once
 #include "AsyncVideoBga.h"
+#include "SelectedBgaMetadata.h"
 #include <array>
 
 class BrowseBackdrop {
     BgaRaster raster_;
+    SelectedBgaMetadata metadata_;
     AsyncVideoBga video_;
     std::filesystem::path chartPath_, videoPath_;
     std::vector<uint32_t> small_, pixels_;
@@ -16,13 +18,15 @@ class BrowseBackdrop {
     }
 public:
     uint64_t revision() const noexcept { return revision_; }
-    void reset() { ++revision_; video_.reset(); raster_.reset(); chartPath_.clear(); videoPath_.clear(); cacheKey_.clear();
+    void reset() { metadata_.reset(); ++revision_; video_.reset(); raster_.reset(); chartPath_.clear(); videoPath_.clear(); cacheKey_.clear();
         std::vector<uint32_t>().swap(pixels_); std::vector<uint32_t>().swap(small_); }
     const std::vector<uint32_t>& render(const bms::Chart* chart, int mode, const std::filesystem::path& custom,
         int blur, int opacity, int width, int height, double time) {
         if (mode == 0 || width <= 0 || height <= 0) { if (!videoPath_.empty()) reset(); return empty(); }
         const auto chartPath = chart ? chart->path : std::filesystem::path{};
         if (chartPath != chartPath_) { reset(); chartPath_ = chartPath; }
+        std::shared_ptr<const bms::Chart> enriched;
+        if(chart&&chart->catalogOnly&&mode==1){enriched=metadata_.get(chart->path);if(enriched)chart=enriched.get();}
         bms::Chart imageChart;
         std::array<std::wstring, 4> layers{};
         auto desiredVideo = std::filesystem::path{};

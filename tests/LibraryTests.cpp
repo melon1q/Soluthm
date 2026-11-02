@@ -1,5 +1,9 @@
 #include "SongLibrary.h"
 #include "SongMetadataCache.h"
+#include "SongIndexWorker.h"
+#include "SelectedBgaMetadata.h"
+#include <condition_variable>
+#include <psapi.h>
 #include "SongFolderNavigation.h"
 #include <windows.h>
 #include <algorithm>
@@ -19,6 +23,18 @@ std::string read(const fs::path& file) {
     return {(std::istreambuf_iterator<char>(input)), {}};
 }
 int wmain(int argc, wchar_t** argv) {
+    if(argc==3&&std::wstring(argv[1])==L"--index-profile"){
+        const auto directory=fs::absolute(argv[2]);bms::SongMetadataCache cache(directory,0);cache.invalidate();
+        const auto measure=[](auto action){const auto start=std::chrono::steady_clock::now();action();return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();};
+        std::vector<bms::Chart> cold,warm,fast;
+        const double coldMs=measure([&]{cold=bms::scanSongFolder(directory,nullptr,{},0,true);});
+        const double snapshotMs=measure([&]{fast=cache.snapshot();});
+        const double warmMs=measure([&]{warm=bms::scanSongFolder(directory,nullptr,{},0,true);});
+        bms::ui::SongFolderNavigation navigation;navigation.root(directory);
+        const double navigationMs=measure([&]{for(int i=0;i<100;++i){navigation.build(warm);if(!navigation.folders.empty()){navigation.enter(-3);navigation.build(warm);navigation.back();}}});
+        PROCESS_MEMORY_COUNTERS_EX m{};m.cb=sizeof(m);GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&m),sizeof(m));
+        std::cout<<"charts="<<warm.size()<<" cold_index_ms="<<coldMs<<" cache_snapshot_ms="<<snapshotMs<<" incremental_verify_ms="<<warmMs<<" folder_roundtrip_mean_ms="<<navigationMs/100<<" private_MiB="<<m.PrivateUsage/1048576.0<<" peak_working_set_MiB="<<m.PeakWorkingSetSize/1048576.0<<'\n';return cold.size()==warm.size()&&fast.size()==warm.size()?0:1;
+    }
     if (argc == 2 || (argc == 4 && std::wstring(argv[1]) == L"--verify-import")) {
         try {
             const auto start = std::chrono::steady_clock::now();
@@ -173,18 +189,37 @@ int wmain(int argc, wchar_t** argv) {
         const auto cachedRoot=root/L"cache-fixture";
         write(cachedRoot/L"root.bms",header+"#00011:01\n");
         write(cachedRoot/L"A"/L"B"/L"nested.bms",header+"#00011:01\n");
+        require(bms::libraryCacheStartAllowed({cachedRoot},cachedRoot)&&!bms::libraryCacheStartAllowed({source},cachedRoot),"startup root refresh did not allow cache-first loading");
         auto initial=bms::scanSongFolder(cachedRoot,nullptr,{},19,true);
         require(initial.size()==2&&initial[0].catalogOnly&&initial[0].notes.empty(),"metadata scan retained gameplay events");
         bms::SongMetadataCache cache(cachedRoot,19);bms::Chart metaChart;
         require(cache.load(cachedRoot/L"A"/L"B"/L"nested.bms",metaChart),"persistent metadata cache missed unchanged nested file");
-        write(cachedRoot/L"A"/L"B"/L"nested.bms",header+"#SUBTITLE changed-size\n#00011:01\n");
+        write(cachedRoot/L"A"/L"B"/L"nested.bms",header+"#SUBTITLE changed-size\n#BMP01 still.png\n#00004:01\n#00011:01\n");
         require(!cache.load(cachedRoot/L"A"/L"B"/L"nested.bms",metaChart),"edited chart reused stale metadata");
+        require(cache.snapshot().size()==2,"cache-first snapshot failed");
+        write(cachedRoot/L"A"/L"B"/L"still.png","image fixture");
         auto changed=bms::scanSongFolder(cachedRoot,nullptr,{},19,true);
         require(std::any_of(changed.begin(),changed.end(),[](auto& c){return c.subtitle==L"changed-size";}),"incremental reparse missed changed metadata");
         fs::remove(cachedRoot/L"root.bms");
+        require(cache.snapshot().size()==2,"snapshot incorrectly required source files before validation");
         require(bms::scanSongFolder(cachedRoot,nullptr,{},19,true).size()==1,"deleted chart remained in index");
         for(const auto& e:fs::directory_iterator(cachedRoot/L".sevenmania-index"))write(e.path(),"broken cache");
         require(bms::scanSongFolder(cachedRoot,nullptr,{},19,true).size()==1,"corrupt cache failed recovery");
+        SelectedBgaMetadata selectedMetadata;
+        selectedMetadata.get(cachedRoot/L"A"/L"B"/L"nested.bms");std::shared_ptr<const bms::Chart> enriched;
+        for(int attempt=0;attempt<1000&&!enriched;++attempt){std::this_thread::sleep_for(std::chrono::milliseconds(1));enriched=selectedMetadata.get(cachedRoot/L"A"/L"B"/L"nested.bms");}
+        const auto originalBga=bms::BmsParser().parse(cachedRoot/L"A"/L"B"/L"nested.bms").chart;
+        require(enriched&&enriched->notes.empty()&&enriched->samples.empty()&&!enriched->bga.empty()&&enriched->bga.size()==originalBga.bga.size()&&enriched->bitmaps==originalBga.bitmaps,"selected BGA metadata worker failed or retained gameplay resources");
+        for(size_t i=0;i<originalBga.bga.size();++i)require(enriched->bga[i].imageId==originalBga.bga[i].imageId&&enriched->bga[i].layer==originalBga.bga[i].layer&&enriched->bga[i].timeSeconds==originalBga.bga[i].timeSeconds,"BGA metadata changed authored event timing");
+        selectedMetadata.reset();
+        size_t metaCount=0;for(const auto& e:fs::directory_iterator(cachedRoot/L".sevenmania-index"))if(e.path().extension()==L".meta")++metaCount;
+        require(metaCount==1,"deleted metadata was not pruned");
+        fs::create_directories(cachedRoot/L"empty-빈폴더");
+        bms::SongIndexWorker indexWorker;std::mutex doneMutex;std::condition_variable doneCv;bool done=false;
+        indexWorker.start(cachedRoot,[&]{std::lock_guard lock(doneMutex);done=true;doneCv.notify_one();});
+        {std::unique_lock lock(doneMutex);require(doneCv.wait_for(lock,std::chrono::seconds(10),[&]{return done;}),"background index did not finish");}
+        auto update=indexWorker.take();require(update&&update->charts.size()==1&&std::find(update->folders.begin(),update->folders.end(),cachedRoot/L"empty-빈폴더")!=update->folders.end(),"background update or empty folder missing");
+        indexWorker.cancel();indexWorker.start(cachedRoot,[]{});indexWorker.cancel();require(!indexWorker.take(),"cancelled worker published a stale result");
         bms::ui::SongFolderNavigation navigation;navigation.root(cachedRoot);navigation.build(initial);
         require(navigation.folders.size()==1&&navigation.accepts(cachedRoot/L"root.bms"),"root folder index incorrect");
         navigation.remember(2);navigation.enter(-3);navigation.build(initial);
@@ -193,6 +228,12 @@ int wmain(int argc, wchar_t** argv) {
         require(navigation.back()&&navigation.back()&&navigation.cursor()==2,"parent/cursor restoration failed");
         navigation.enter(-2);require(navigation.accepts(cachedRoot/L"root.bms")&&navigation.accepts(cachedRoot/L"A"/L"B"/L"nested.bms"),"ALL SONGS omitted a chart");
         require(navigation.back()&&navigation.isRoot()&&!navigation.back(),"virtual folder back handling incorrect");
+        navigation.root(cachedRoot);navigation.knownFolders=update->folders;navigation.build(initial);
+        require(std::find(navigation.folders.begin(),navigation.folders.end(),cachedRoot/L"empty-빈폴더")!=navigation.folders.end(),"empty directory was not navigable");
+        navigation.restore(cachedRoot/L"empty-빈폴더",initial);navigation.save(cachedRoot/L"A"/L"B"/L"nested.bms");
+        bms::ui::SongFolderNavigation reopened;reopened.root(cachedRoot);reopened.knownFolders=update->folders;
+        require(reopened.restoreSaved(initial)==cachedRoot/L"A"/L"B"/L"nested.bms"&&reopened.location()==cachedRoot/L"empty-빈폴더","navigation state did not survive reload");
+        reopened.restore(root/L"missing",initial);require(reopened.location()==cachedRoot/L"empty-빈폴더","unknown navigation path was accepted");
         std::cout << "Library: complete and partial media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
     } catch (const bms::LibraryError& error) {
         const int length = WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, nullptr, 0, nullptr, nullptr);

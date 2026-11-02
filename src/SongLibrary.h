@@ -6,6 +6,9 @@
 #include <vector>
 
 namespace bms {
+inline bool libraryCacheStartAllowed(const std::vector<std::filesystem::path>& sources,const std::filesystem::path& root){
+    return sources.empty()||(sources.size()==1&&toLower(std::filesystem::absolute(sources.front()).lexically_normal().wstring())==toLower(std::filesystem::absolute(root).lexically_normal().wstring()));
+}
 using LibraryProgress = std::function<void(size_t completed, size_t total)>;
 class LibraryError : public std::runtime_error {
 public:

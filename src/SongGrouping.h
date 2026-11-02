@@ -1,4 +1,5 @@
 #pragma once
+#include "SongResourceIdentity.h"
 
 #include "BmsParser.h"
 #include "RustBackend.h"
@@ -139,10 +140,8 @@ inline std::vector<std::wstring> canonicalSongTitles(const std::vector<Chart>& c
     return titles;
 }
 
-inline std::wstring songGroupIdentity(const Chart& chart, const std::wstring&) {
-    // The containing folder defines a song, regardless of title, author or key mode.
-    // Do not use a Songs collection root: it can contain many unrelated song folders.
-    return songDirectoryIdentity(chart);
+inline std::wstring songGroupIdentity(const Chart& chart, const std::wstring& title) {
+    return songDirectoryIdentity(chart)+L"|"+toLower(title)+L"|"+songResourceIdentity(chart);
 }
 
-} // namespace bms
+} // namespace bms::ui

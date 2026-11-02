@@ -150,7 +150,7 @@ void SongSelectionModel::rebuild(std::vector<Chart>& charts) {
             !wideToUtf8(chart.subtitle, values[2]) ||
             !wideToUtf8(chart.artist, values[3]) ||
             !wideToUtf8(chart.playLevel, values[4]) ||
-            !wideToUtf8(songDirectoryIdentity(chart), values[5])) {
+            !wideToUtf8(songGroupIdentity(chart,baseTitles[index]), values[5])) {
             clear();
             return;
         }

@@ -23,6 +23,11 @@ bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 #include "SongImportDialog.h"
 #include "SongSelection.h"
 #include "SongFolderNavigation.h"
+#include "SongMetadataCache.h"
+#include "SongIndexWorker.h"
+bms::SongIndexWorker gSongIndexWorker;
+constexpr UINT WM_LIBRARY_INDEX=WM_APP+95;
+bool gForceLibraryRescan{};
 bms::ui::SongFolderNavigation gSongFolders;
 #include "RmlSongListRenderer.h"
 #include "RmlSettingsHost.h"
@@ -290,7 +295,7 @@ struct LoadResult {
     std::filesystem::path folder;
     size_t copiedFiles{}, unchangedFiles{};
     double scanSeconds{};
-    int index = -1; bool playback{};
+    int index = -1; bool playback{},cachedIndex{};
 };
 LoadResult gLoadResult;
 int gScreenMode{}, gAppliedScreenMode{}, gSettingsScroll{};
@@ -1116,6 +1121,10 @@ int selectedIndex() {
     return gSongSelection.selectedChartIndex();
 }
 
+void saveLibraryNavigation(){const int i=selectedIndex();gSongFolders.save(i>=0&&i<int(gCharts.size())?gCharts[size_t(i)].path:std::filesystem::path{});}
+int restoreLibraryChart(const std::filesystem::path& selected){
+    const auto& groups=gSongSelection.groups();for(size_t i=0;i<groups.size();++i)for(size_t v=0;v<groups[i].chartIndices.size();++v)if(gCharts[groups[i].chartIndices[v]].path==selected){gSongSelection.selectGroup(int(i));gSongSelection.cycleSelectedVariant(int(v)-int(groups[i].selectedVariant));return int(i);}return -1;
+}
 void insertSongRow(size_t index);
 void refreshSongRow(size_t index);
 bool cycleSelectedVariant(int delta);
@@ -1146,6 +1155,7 @@ void updateBrowseMedia() {
 }
 
 void tickBrowseMedia() {
+    if(!gPracticeWindow&&!gSettingsWindow&&!gPlaying&&!gLoading&&gSongIndexWorker.hasPending())PostMessageW(gWindow,WM_LIBRARY_INDEX,0,0);
     if (gPracticeWindow) return;
     updateBrowseMedia();
     // Debounce rapid navigation; do not decode all the songs passed by the cursor.
@@ -1327,7 +1337,7 @@ bool navigateSongFolder(bool back=false) {
     if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
     gSongFolders.remember(std::max(0,row));
     if(back){if(!gSongFolders.back())return false;}else gSongFolders.enter(int(item.lParam));
-    rebuildSongRows();return true;
+    rebuildSongRows();saveLibraryNavigation();return true;
 }
 
 void beginSongListScroll(int row) {
@@ -1397,6 +1407,7 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     if (gLoading) return;
     gSongPreview.clearCache();
     gSongPreview.pauseWarmup(true);
+    saveLibraryNavigation();gSongIndexWorker.cancel();
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gAudio.stop();
     gPlaying = false;
@@ -1426,7 +1437,8 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
 
     gLoading = true; gLoadCancelled = false;
     gLoadResult = {};
-    gLoadWorker = std::thread([sources, libraryRoot] {
+    const bool force=gForceLibraryRescan;gForceLibraryRescan=false;
+    gLoadWorker = std::thread([sources, libraryRoot,force] {
     auto& charts = gLoadResult.charts;
     try {
     const auto progress = [](WPARAM stage) {
@@ -1446,7 +1458,10 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     gLoadResult.unchangedFiles = imported.unchangedFiles;
     gLoadResult.skippedFiles = imported.skippedFiles;
     const auto start = std::chrono::steady_clock::now();
-    charts = bms::scanSongFolder(libraryRoot, &gLoadCancelled, progress(2),0,true);
+    bms::SongMetadataCache cache(libraryRoot,0);if(force)cache.invalidate();
+    if(!force&&bms::libraryCacheStartAllowed(sources,libraryRoot))charts=cache.snapshot(&gLoadCancelled);
+    gLoadResult.cachedIndex=!charts.empty();
+    if(charts.empty())charts = bms::scanSongFolder(libraryRoot, &gLoadCancelled, progress(2),0,true);
     const auto pathIsWithin = [](const std::filesystem::path& parent, const std::filesystem::path& child) {
         const auto normalizedParent = std::filesystem::absolute(parent).lexically_normal();
         const auto normalizedChild = std::filesystem::absolute(child).lexically_normal();
@@ -1558,10 +1573,12 @@ void showBrowseView() {
         ListView_RedrawItems(gList, 0, ListView_GetItemCount(gList) - 1);
     updateSelection();
     focusBrowseInput();
+    if(!gCurrentFolder.empty())gSongIndexWorker.start(gCurrentFolder,[target=gWindow]{PostMessageW(target,WM_LIBRARY_INDEX,0,0);});
     RedrawWindow(gWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 void beginSelectedChart(bool practice) {
+    if(selectedIndex()>=0)gSongIndexWorker.cancel();
     if(navigateSongFolder())return;
     if (gSettingsWindow || gLoading) return;
     const int index = selectedIndex();
@@ -5042,6 +5059,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             setStatus((wParam == 1 ? L"곡 폴더 복사 중... " : L"채보 분석 중... ") + std::to_wstring(lParam) + L"%");
         }
         return 0;
+    case WM_LIBRARY_INDEX: {
+        if(gPlaying||gShowingResult||gLoading||gSettingsWindow||gPracticeWindow)return 0;
+        auto update=gSongIndexWorker.take();if(!update)return 0;
+        const int oldIndex=selectedIndex();const auto selected=oldIndex>=0&&oldIndex<int(gCharts.size())?gCharts[size_t(oldIndex)].path:std::filesystem::path{};
+        gSongFolders.remember(std::max(0,ListView_GetNextItem(gList,-1,LVNI_SELECTED)));
+        gCharts=std::move(update->charts);gSongFolders.knownFolders=std::move(update->folders);
+        rebuildPartialLoadSummary();rebuildChartRecordKeys();buildSongGroups();int preferred=restoreLibraryChart(selected);
+        if(selected.empty())preferred=restoreLibraryChart(gSongFolders.restoreSaved(gCharts));
+        rebuildSongRows(preferred);setStatus(L"곡 라이브러리 확인 완료");return 0;
+    }
     case WM_LOAD_FINISHED:
         if (gLoadWorker.joinable()) gLoadWorker.join();
         if (gLoadResult.playback && !gLoadCancelled && gLoadResult.error.empty()) {
@@ -5100,11 +5127,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 previews.back().bitmaps.clear(); previews.back().bga.clear(); previews.back().bgaClips.clear(); previews.back().tempos.clear();
             }
             gSongPreview.prewarm(std::move(previews));
-            rebuildSongRows();
+            gSongFolders.root(gCurrentFolder);const auto restored=gSongFolders.restoreSaved(gCharts);
+            rebuildSongRows(restoreLibraryChart(restored));
+            gSongIndexWorker.start(gCurrentFolder,[window]{PostMessageW(window,WM_LIBRARY_INDEX,0,0);});
             std::wstring status = std::to_wstring(ListView_GetItemCount(gList)) + L"곡 · " + std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다. 분석 " + number(gLoadResult.scanSeconds, 2) + L"초";
             if (gLoadResult.copiedFiles) status += L" · " + std::to_wstring(gLoadResult.copiedFiles) + L"개 파일을 Songs에 복사했습니다.";
             if (gLoadResult.unchangedFiles) status += L" · 변경 없는 " + std::to_wstring(gLoadResult.unchangedFiles) + L"개 파일은 유지했습니다.";
             if(!gLoadResult.importWarnings.empty())status+=L" · "+std::to_wstring(gLoadResult.importWarnings.size())+L"개 항목 추가 실패: "+gLoadResult.importWarnings.front();
+            if(gLoadResult.cachedIndex)status+=L" · 캐시 확인 중";
             setStatus(status);
             startUiEffects();
         }
@@ -5135,7 +5165,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case ID_OPEN: { gAudio.triggerEffect(L"click"); if (gLoading) return 0; std::vector<std::filesystem::path> sources; if (bms::ui::chooseSongSources(window,executableFolder()/L"Songs",sources)) scanFolders(sources); return 0; }
-        case ID_RESCAN: gAudio.triggerEffect(L"click"); if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
+        case ID_RESCAN: gForceLibraryRescan=true;gAudio.triggerEffect(L"click"); if (!gCurrentFolder.empty()) scanFolder(gCurrentFolder); return 0;
         case ID_PLAY: gAudio.triggerEffect(L"click"); beginSelectedChart(); return 0;
         case ID_PRACTICE_PLAY: gAudio.triggerEffect(L"click"); openPracticeSetup(); return 0;
         case ID_RESULT_NEXT: if (gResultFade.active()) return 0; gAudio.triggerEffect(L"click"); if (gShowingResult) showBrowseView(); return 0;
@@ -5405,6 +5435,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        saveLibraryNavigation();gSongIndexWorker.cancel();
         KillTimer(window,ID_CONTROLLER_POLL);gController.reconnect(nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         unloadSkinSelection();

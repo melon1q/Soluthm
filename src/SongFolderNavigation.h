@@ -2,6 +2,8 @@
 #include "SongSelection.h"
 #include <map>
 #include <set>
+#include <fstream>
+#include <windows.h>
 namespace bms::ui {
 class SongFolderNavigation {
     std::filesystem::path root_,current_;
@@ -10,13 +12,31 @@ class SongFolderNavigation {
     std::wstring key()const{return all_?L"ALL SONGS":current_.wstring();}
 public:
     std::vector<std::filesystem::path> folders;
-    void root(const std::filesystem::path& p){if(root_!=p){root_=current_=p;all_=false;cursors_.clear();}}
+    std::vector<std::filesystem::path> knownFolders;
+    std::filesystem::path location()const{return all_?std::filesystem::path(L"ALL SONGS"):current_;}
+    void restore(const std::filesystem::path& p,const std::vector<Chart>& charts){if(p==L"ALL SONGS"){all_=true;return;}if(p==root_){current_=root_;return;}
+        bool known=std::find(knownFolders.begin(),knownFolders.end(),p)!=knownFolders.end();
+        for(const auto& c:charts){auto d=c.path.parent_path();while(!d.empty()&&d!=root_){if(d==p)known=true;auto parent=d.parent_path();if(parent==d)break;d=parent;}}
+        if(known){current_=p;all_=false;}}
+    void root(const std::filesystem::path& p){if(root_!=p){root_=current_=p;all_=false;cursors_.clear();knownFolders.clear();}}
     void remember(int row){cursors_[key()]=row;}
     int cursor()const{auto i=cursors_.find(key());return i==cursors_.end()?0:i->second;}
+    void save(const std::filesystem::path& selected)const{if(root_.empty())return;try{
+        auto file=root_/L".sevenmania-index"/L"navigation.bin",temp=file;temp+=L".tmp";
+        {std::ofstream f(temp,std::ios::binary|std::ios::trunc);for(const auto& p:{location(),selected}){auto value=p.wstring();uint32_t n=uint32_t(value.size());if(n>32768)return;f.write(reinterpret_cast<const char*>(&n),4);f.write(reinterpret_cast<const char*>(value.data()),n*sizeof(wchar_t));}f.flush();if(!f)return;}
+        MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+    }catch(...){}}
+    std::filesystem::path restoreSaved(const std::vector<Chart>& charts){try{
+        std::ifstream f(root_/L".sevenmania-index"/L"navigation.bin",std::ios::binary);std::filesystem::path values[2];
+        for(auto& p:values){uint32_t n{};f.read(reinterpret_cast<char*>(&n),4);if(!f||n>32768)return {};std::wstring value(n,L'\0');f.read(reinterpret_cast<char*>(value.data()),n*sizeof(wchar_t));if(!f)return {};p=value;}
+        restore(values[0],charts);return values[1];
+    }catch(...){return {};}}
     bool accepts(const std::filesystem::path& p)const{return all_||toLower(p.parent_path().lexically_normal().wstring())==toLower(current_.lexically_normal().wstring());}
     void build(const std::vector<Chart>& charts){
         std::set<std::filesystem::path> children;
         if(!all_)for(const auto& c:charts){auto d=c.path.parent_path();while(!d.empty()&&d!=root_&&d!=current_){auto parent=d.parent_path();if(parent==current_){children.insert(d);break;}if(parent==d)break;d=parent;}}
+        if(!all_)for(const auto& d:knownFolders)if(d.parent_path()==current_)children.insert(d);
+        if(current_!=root_&&!all_){bool present=false;for(const auto& d:knownFolders)if(d==current_)present=true;for(const auto& c:charts)if(c.path.parent_path()==current_)present=true;if(!present&&children.empty()){current_=root_;build(charts);return;}}
         folders.assign(children.begin(),children.end());
     }
     bool isRoot()const{return !all_&&current_==root_;}

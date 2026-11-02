@@ -879,8 +879,12 @@ pub unsafe extern "C" fn bms_song_selection_model_cycle_selected_variant(
             return OK;
         }
         let count = count as i64;
-        group.selected_variant =
-            (group.selected_variant as i64 + i64::from(delta)).rem_euclid(count) as usize;
+        let current = (group.selected_variant as i64).clamp(0, count - 1);
+        let next = (current + i64::from(delta)).rem_euclid(count);
+        if next == current {
+            return OK;
+        }
+        group.selected_variant = next as usize;
         unsafe { out_changed.write(1) };
         OK
     })

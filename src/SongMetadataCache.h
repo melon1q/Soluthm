@@ -1,9 +1,12 @@
 #pragma once
 #include "BmsParser.h"
+#include "SongResourceIdentity.h"
 #include <windows.h>
 #include <fstream>
 #include <limits>
 #include <cmath>
+#include <set>
+#include <atomic>
 
 namespace bms {
 // Disposable selection metadata only. Never deserialize notes or executable data.
@@ -27,15 +30,15 @@ class SongMetadataCache {
         for(auto c:toLower(std::filesystem::absolute(p).lexically_normal().wstring()))h=(h^uint16_t(c))*1099511628211ull;
         return directory_/(std::to_wstring(h)+L".meta");
     }
-    void transfer(std::iostream& f,Chart& c,bool w){
-        uint64_t magic=0x534D434143480001ull,seed=seed_,size=std::filesystem::file_size(c.path);
-        int64_t time=std::filesystem::last_write_time(c.path).time_since_epoch().count();
-        int64_t parent=std::filesystem::last_write_time(c.path.parent_path()).time_since_epoch().count();
+    void transfer(std::iostream& f,Chart& c,bool w,bool validate=true){
+        uint64_t magic=0x534D434143480002ull,seed=seed_,size=(w||validate)?std::filesystem::file_size(c.path):0;
+        int64_t time=(w||validate)?std::filesystem::last_write_time(c.path).time_since_epoch().count():0;
+        int64_t parent=(w||validate)?std::filesystem::last_write_time(c.path.parent_path()).time_since_epoch().count():0;
         const auto expectedMagic=magic,expectedSeed=seed_,expectedSize=size;
         const auto expectedTime=time,expectedParent=parent;auto expectedPath=c.path;
         io(f,magic,w);io(f,seed,w);io(f,size,w);io(f,time,w);io(f,parent,w);path(f,c.path,w);
-        if(!w&&(magic!=expectedMagic||seed!=expectedSeed||size!=expectedSize||time!=expectedTime||parent!=expectedParent||c.path!=expectedPath))throw std::runtime_error("stale cache");
-        for(auto* s:{&c.title,&c.subtitle,&c.artist,&c.genre,&c.playLevel,&c.subartist,&c.comment,&c.blockReason,&c.partialLoadReason})text(f,*s,w);
+        if(!w&&(magic!=expectedMagic||seed!=expectedSeed||(validate&&(size!=expectedSize||time!=expectedTime||parent!=expectedParent||c.path!=expectedPath))))throw std::runtime_error("stale cache");
+        for(auto* s:{&c.title,&c.subtitle,&c.artist,&c.genre,&c.playLevel,&c.subartist,&c.comment,&c.blockReason,&c.partialLoadReason,&c.catalogGroupKey})text(f,*s,w);
         for(auto* p:{&c.banner,&c.titleImage,&c.previewAudio,&c.fallbackVideo,&c.finishImage})path(f,*p,w);
         int mode=int(c.mode),play=c.playable,partial=c.partialLoad,defined=c.previewStartDefined;
         io(f,mode,w);io(f,play,w);io(f,partial,w);io(f,defined,w);
@@ -46,8 +49,24 @@ class SongMetadataCache {
 public:
     SongMetadataCache(const std::filesystem::path& root,uint64_t seed):directory_(root/L".sevenmania-index"),seed_(seed){std::error_code ec;std::filesystem::create_directory(directory_,ec);}
     bool load(const std::filesystem::path& p,Chart& out){try{Chart c;c.path=p;std::fstream f(entry(p),std::ios::binary|std::ios::in);if(!f)return false;transfer(f,c,false);c.catalogOnly=true;out=std::move(c);return true;}catch(...){return false;}}
+    std::vector<Chart> snapshot(const std::atomic_bool* cancel=nullptr){
+        std::vector<Chart> out;std::error_code ec;
+        for(std::filesystem::directory_iterator it(directory_,ec),end;!ec&&it!=end;it.increment(ec)){
+            if(cancel&&cancel->load())break;
+            if(it->path().extension()!=L".meta")continue;
+            try{Chart c;std::fstream f(it->path(),std::ios::binary|std::ios::in);transfer(f,c,false,false);
+                const auto relative=c.path.lexically_relative(directory_.parent_path());
+                if(relative.empty()||*relative.begin()==L".."||!c.path.is_absolute())continue;
+                c.catalogOnly=true;out.push_back(std::move(c));
+            }catch(...){}
+        }return out;
+    }
+    void prune(const std::vector<Chart>& charts){std::set<std::filesystem::path> keep;for(const auto& c:charts)keep.insert(entry(c.path));std::error_code ec;
+        for(std::filesystem::directory_iterator it(directory_,ec),end;!ec&&it!=end;it.increment(ec))if(it->path().extension()==L".meta"&&!keep.contains(it->path())){std::error_code ignored;std::filesystem::remove(it->path(),ignored);}}
+    void invalidate(){prune({});}
     static Chart metadata(const Chart& x){Chart c;c.catalogOnly=true;
 #define META(field) c.field=x.field;
+        c.catalogGroupKey=songResourceIdentity(x);
         META(path) META(title) META(subtitle) META(artist) META(genre) META(playLevel) META(subartist) META(comment) META(blockReason) META(partialLoadReason)
         META(banner) META(titleImage) META(previewAudio) META(fallbackVideo) META(finishImage) META(mode) META(playable) META(partialLoad) META(previewStartDefined)
         META(difficulty) META(initialBpm) META(durationSeconds) META(previewStartSeconds) META(previewDurationSeconds)
