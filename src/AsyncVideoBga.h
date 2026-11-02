@@ -7,12 +7,43 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <array>
+#include "HudFrameProbe.h"
+
+#ifdef BMS_HUD_FRAME_PROBE
+// Cross-thread totals only; the per-frame recorder belongs to the UI thread.
+struct VideoFrameMetrics {
+    inline static std::atomic<uint64_t> created{}, reused{}, overflow{}, pixelAllocations{}, liveBytes{}, peakBytes{}, destroyed{};
+    inline static std::atomic<DWORD> uiThread{};
+    static void capacity(size_t before, size_t after) {
+        if (after <= before) return;
+        ++pixelAllocations;
+        const auto bytes=liveBytes.fetch_add((after-before)*4)+(after-before)*4;
+        auto peak=peakBytes.load();while(peak<bytes&&!peakBytes.compare_exchange_weak(peak,bytes)){}
+    }
+};
+#endif
 
 // Decode and scale off the UI thread. Only the latest completed frame is kept,
 // so video cannot build an unbounded queue or block the note/input loop.
 class AsyncVideoBga {
 public:
-    struct Frame { int width{}, height{},sourceWidth{},sourceHeight{}; uint64_t generation{}; double timeSeconds{},requestedSeconds{}; std::vector<uint32_t> pixels; };
+    struct Frame {
+        int width{}, height{},sourceWidth{},sourceHeight{}; uint64_t generation{}; double timeSeconds{},requestedSeconds{}; std::vector<uint32_t> pixels;
+#ifdef BMS_HUD_FRAME_PROBE
+        Frame(){++VideoFrameMetrics::created;}
+        ~Frame(){
+            const auto bytes=pixels.capacity()*4;
+            if(GetCurrentThreadId()==VideoFrameMetrics::uiThread.load()){
+                HUD_SCOPE(VideoFrameFree);
+                hudprobe::recorder.count(hudprobe::VideoFrameFrees);
+                hudprobe::recorder.count(hudprobe::VideoFrameFreedBytes,unsigned(bytes));
+                std::vector<uint32_t>().swap(pixels); // Measure the actual vector deallocation, not only refcount decrement.
+            }
+            VideoFrameMetrics::liveBytes.fetch_sub(bytes);++VideoFrameMetrics::destroyed;
+        }
+#endif
+    };
 private:
     mutable std::mutex mutex_;
     std::condition_variable changed_;
@@ -41,6 +72,18 @@ public:
                 VideoBga video;
                 VideoFrameScaler scaler;
                 if (video.open(path)) {
+                    // Worker-owned strong references keep normal frame destruction
+                    // off the rendering thread. Never write into a published frame:
+                    // use_count==1 means this worker's pool is the only owner.
+                    // Three slots, at most 8MiB each. Larger frames and exhausted
+                    // slots retain the old allocation path; no wait or stale frame.
+                    std::array<std::shared_ptr<Frame>,3> frames;
+                    constexpr size_t slotBytes=8*1024*1024;
+#ifdef BMS_HUD_FRAME_PROBE
+                    const bool legacyFrames=GetEnvironmentVariableW(L"BMS_PROBE_LEGACY_VIDEO_FRAMES",nullptr,0)!=0;
+#else
+                    constexpr bool legacyFrames=false;
+#endif
                     uint64_t consumed = 0, generation = 0;
                     int scaledWidth = 0, scaledHeight = 0;
                     for (;;) {
@@ -54,8 +97,41 @@ public:
                         const bool updated = video.update(time*(overrideFps>0?overrideFps/video.frameRate():1),loop);
                         std::shared_ptr<Frame> frame;
                         if (video.ready() && (updated || width != scaledWidth || height != scaledHeight)) {
-                            frame = std::make_shared<Frame>(); frame->width=width;frame->height=height;frame->sourceWidth=video.width();frame->sourceHeight=video.height();frame->timeSeconds=video.positionSeconds()/(overrideFps>0?overrideFps/video.frameRate():1);frame->requestedSeconds=time;
-                            if (scaler.scale(video.width(), video.height(), video.pixels(), width, height, frame->pixels)) {
+                            if(!legacyFrames&&width>0&&height>0&&uint64_t(width)*height*4<=slotBytes){
+                                for(auto& slot:frames){
+                                    if(slot&&slot.use_count()!=1)continue;
+                                    // Pair the observed final consumer refcount
+                                    // release with an acquire before overwriting.
+                                    // MSVC's count read itself is not acquire.
+                                    if(slot)std::atomic_thread_fence(std::memory_order_acquire);
+                                    // Discard an exclusive old-size slot on this worker;
+                                    // vector growth cannot inflate retained pool capacity.
+                                    if(slot&&(slot->width!=width||slot->height!=height))slot.reset();
+#ifdef BMS_HUD_FRAME_PROBE
+                                    if(slot)++VideoFrameMetrics::reused;
+#endif
+                                    if(!slot)slot=std::make_shared<Frame>();
+                                    frame=slot;break;
+                                }
+                            }
+                            if(!frame){
+#ifdef BMS_HUD_FRAME_PROBE
+                                if(!legacyFrames)++VideoFrameMetrics::overflow;
+#endif
+                                frame=std::make_shared<Frame>();
+                            }
+                            frame->width=width;frame->height=height;frame->sourceWidth=video.width();frame->sourceHeight=video.height();frame->timeSeconds=video.positionSeconds()/(overrideFps>0?overrideFps/video.frameRate():1);frame->requestedSeconds=time;
+#ifdef BMS_HUD_FRAME_PROBE
+                            const auto oldCapacity=frame->pixels.capacity();
+#endif
+                            const bool scaled=scaler.scale(video.width(), video.height(), video.pixels(), width, height, frame->pixels);
+#ifdef BMS_HUD_FRAME_PROBE
+                            VideoFrameMetrics::capacity(oldCapacity,frame->pixels.capacity());
+#endif
+                            // Enforce the retention limit even if a library's vector
+                            // implementation reserves more than the requested size.
+                            if(frame->pixels.capacity()*4>slotBytes)for(auto& slot:frames)if(slot==frame)slot.reset();
+                            if (scaled) {
                                 frame->generation = ++generation;
                                 scaledWidth = width; scaledHeight = height;
                             } else frame.reset();

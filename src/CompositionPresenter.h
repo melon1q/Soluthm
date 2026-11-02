@@ -406,6 +406,9 @@ private:
                 HUD_SCOPE(BackdropCopy);HUD_COUNT(BackdropCopyCalls);
                 if (FAILED(hybridBackdrop_->CopyFromMemory(&rect, hybridPixels_ + static_cast<size_t>(top) * width_, width_ * 4))) return false;
                 uploadedBytes_ += uint64_t(width_) * (bottom - top) * 4;
+#ifdef BMS_HUD_FRAME_PROBE
+                hudprobe::recorder.count(hudprobe::BackdropUploadBytes,unsigned(width_*(bottom-top)*4));
+#endif
             }
             BMS_PERF_SET(backdropSavedBytes, uint64_t(width_) * (height_ - bottom + top) * 4);
             {HUD_SCOPE(BackdropRetain);uploadedPixels_ = hybridPixelOwner_;}

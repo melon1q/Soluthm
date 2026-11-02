@@ -139,6 +139,25 @@ int wmain(int argc,wchar_t** argv){
             check(gCompositionPresenter.present(gWindow,gBackBufferPixels,gWindowWidth,gWindowHeight),"GPU compatibility presentation failed");gGpuFrame=false;gCompositionPresenter.reset();
         }
         gCharts={bga.chart};gActiveChartIndex=0;gBgaVideos.prepare(bga.chart,gWindowWidth,gWindowHeight);gHit.assign(bga.chart.notes.size(),false);gPlayhead=4;gBgaEventIndex=0;gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";updateBgaState(bga.chart,4);gBgaBackplateDirty=true;drawGameScreen(gBackBufferDc);snapshot(root/L"bga-gameplay-cpu.bmp");
+        {
+            // Feed actual reusable decoder frames through uploadHybrid and D2D,
+            // then read the GPU result. Hold the previous upload owner exactly
+            // as the game does, including repeated rewind and pool reuse.
+            AsyncVideoBga video;video.open(root/L"movie.avi",64,64);
+            check(video.waitUntilPrepared(),"GPU pool fixture could not prepare");
+            CompositionPresenter presenter;check(presenter.prepare(gWindow,64,64),"GPU pool target failed");
+            std::vector<uint32_t> empty(64*64,0);
+            for(int i=0;i<12;++i){
+                video.request((i%3)*1.1,64,64);check(video.waitUntilPrepared(),"GPU pool frame missing");
+                const auto frame=video.frame();
+                presenter.hybridBackground(frame->pixels.data(),frame->generation,0,RECT{},0,{},
+                    std::shared_ptr<const uint32_t>(frame,frame->pixels.data()));
+                const auto output=GpuTestAccess::read(presenter,empty.data(),64,64);
+                const uint32_t color=i%3==0?0xffff0000u:i%3==1?0xff00ff00u:0xff0000ffu;
+                // The render target uses D2D1_ALPHA_MODE_IGNORE; only RGB is defined.
+                check((output[32*64+32]&0xffffffu)==(color&0xffffffu),"GPU uploadHybrid showed stale or damaged reused pixels");
+            }
+        }
         gBgaVideos.reset();gCharts.clear();gAudio.releaseSong();gCompositionPresenter.reset();DestroyWindow(gWindow);gWindow=nullptr;
         if(argc>2) {
             size_t verified=0;

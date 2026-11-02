@@ -52,6 +52,10 @@ uint64_t gpuUploadStart{}, gpuSubmitStart{};
 uint64_t gpuSamplesStart{};
 double gpuBusyStart{};
 uint64_t audioEmptyStart{}, audioFailuresStart{};
+uint64_t framesCreatedStart{},framesReusedStart{},framesOverflowStart{},pixelAllocationsStart{},framesDestroyedStart{};
+struct MemorySample {double wall{};SIZE_T privateBytes{},workingSet{};uint64_t frameBytes{},allocations{};};
+std::array<MemorySample,128> memorySamples;size_t memoryCount{};
+std::chrono::steady_clock::time_point nextMemorySample{};
 void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
     if (!gWindow) return;
     if (std::chrono::steady_clock::now() - profileBegan > std::chrono::seconds(90)) {
@@ -72,6 +76,25 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
     if (!gPlaying) return;
     if (gPaused) {HUD_COUNT(AutoResumes);resumePlayback();}
     if (!profileStarted) {
+        wchar_t bgaCase[32]{};GetEnvironmentVariableW(L"BMS_PROBE_BGA_CASE",bgaCase,32);
+        if(std::wstring_view(bgaCase)==L"off")gBgaBrightness=0;
+        if(std::wstring_view(bgaCase)==L"still"||std::wstring_view(bgaCase)==L"switch"){
+            auto& chart=gCharts[0];auto movie=chart.fallbackVideo;
+            if(movie.empty())for(const auto& [id,path]:chart.bitmaps)if(BgaVideoLayers::isVideo(path)){movie=path;break;}
+            gVideoBga.reset();gBgaVideos.reset();gBgaRaster.reset();
+            chart.fallbackVideo.clear();chart.bitmaps.clear();chart.bitmaps[L"zz"]=std::filesystem::absolute(L"Assets/startup-splash.png");
+            chart.bga={{0,bms::BgaLayer::Base,L"zz"}};
+            if(std::wstring_view(bgaCase)==L"switch"){
+                if(movie.empty()){std::cerr<<"No movie for transition probe\n";DestroyWindow(gWindow);return;}
+                chart.bitmaps[L"zy"]=movie;
+                chart.bga.insert(chart.bga.end(),{{profileStart+4,bms::BgaLayer::Base,L"zy"},{profileStart+8,bms::BgaLayer::Base,L"zz"},{profileStart+12,bms::BgaLayer::Base,L"zy"}});
+            }
+            if(!std::filesystem::is_regular_file(chart.bitmaps.at(L"zz"))||!chart.bitmaps.contains(bms::assetId(chart,chart.bga.front().imageId))){std::cerr<<"Invalid still fixture resource\n";DestroyWindow(gWindow);return;}
+            gBgaVideos.prepare(chart,gWindowWidth,gWindowHeight);gBgaBackplateDirty=true;
+            if(std::wstring_view(bgaCase)==L"switch"&&!gBgaVideos.declared()){std::cerr<<"Transition fixture did not register video\n";DestroyWindow(gWindow);return;}
+            std::cout<<"bga_fixture_valid=1\n";
+        }
+        std::cout<<"bga_case="<<settingsUtf8(bgaCase)<<" brightness="<<gBgaBrightness<<" declared_movies="<<gBgaVideos.declared()<<"\n";
         std::wstring error;
         if (!gAudio.startAt(profileStart, error)) { std::wcerr << error; KillTimer(nullptr, timer); DestroyWindow(gWindow); return; }
         gPlayhead = profileStart; gBgaEventIndex = 0; gBgaActiveImages.fill(L"");
@@ -112,6 +135,8 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         GpuTestAccess::adapter(profileCsv);
         SetForegroundWindow(gWindow);SetFocus(gWindow);
         hudprobe::recorder.start(probeDetailed);profileStarted = true;
+        framesCreatedStart=VideoFrameMetrics::created.load();framesReusedStart=VideoFrameMetrics::reused.load();framesOverflowStart=VideoFrameMetrics::overflow.load();pixelAllocationsStart=VideoFrameMetrics::pixelAllocations.load();framesDestroyedStart=VideoFrameMetrics::destroyed.load();
+        nextMemorySample=std::chrono::steady_clock::now();
         processCpuStart=processCpu();
         audioCpuStart = AudioEngineTestAccess::cpuTicks(gAudio);
         gpuUploadStart = gCompositionPresenter.uploadedBytes(); gpuSubmitStart = gCompositionPresenter.submittedFrames();
@@ -121,6 +146,12 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
             << L" size=" << gWindowWidth << L"x" << gWindowHeight << L" buffer=" << gSoundBufferFrames << L" fps_setting=" << profileFps << L'\n';
     }
     const double position = gAudio.positionSeconds();
+    const auto sampleNow=std::chrono::steady_clock::now();
+    if(sampleNow>=nextMemorySample&&memoryCount<memorySamples.size()){
+        PROCESS_MEMORY_COUNTERS_EX m{};m.cb=sizeof(m);
+        if(GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&m),sizeof(m)))memorySamples[memoryCount++]={std::chrono::duration<double>(sampleNow-hudprobe::recorder.origin).count(),m.PrivateUsage,m.WorkingSetSize,VideoFrameMetrics::liveBytes.load(),VideoFrameMetrics::pixelAllocations.load()-pixelAllocationsStart};
+        nextMemorySample=sampleNow+std::chrono::seconds(1);
+    }
     if(focusProbe&&!focusPosted&&position>=profileStart+4){focusPosted=true;PostMessageW(gWindow,WM_KILLFOCUS,0,0);}
     // Post the exact same authored schedule through the application's message
     // pump and KEYDOWN/KEYUP handlers. Dispatch jitter is recorded, not hidden.
@@ -143,6 +174,9 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         std::cout<<"peak_working_set_MiB="<<memory.PeakWorkingSetSize/(1024.0*1024)<<" trace_rows="<<hudprobe::recorder.size<<" trace_dropped="<<hudprobe::recorder.dropped<<" replay_events="<<replayCursor<<" score="<<gResultScore.value()<<'\n';
         hudprobe::recorder.enabled=false;gAudio.pause();
         hudprobe::recorder.save(profileCsv);GpuTestAccess::latencyReport(profileCsv);
+        std::ofstream frameMemory(profileCsv.wstring()+L".memory.csv");frameMemory<<"wall_s,private_bytes,working_set_bytes,video_frame_capacity_bytes,pixel_allocations\n";
+        for(size_t i=0;i<memoryCount;++i){const auto& m=memorySamples[i];frameMemory<<m.wall<<','<<m.privateBytes<<','<<m.workingSet<<','<<m.frameBytes<<','<<m.allocations<<'\n';}
+        std::cout<<"video_frames_created="<<VideoFrameMetrics::created.load()-framesCreatedStart<<" reused="<<VideoFrameMetrics::reused.load()-framesReusedStart<<" overflow="<<VideoFrameMetrics::overflow.load()-framesOverflowStart<<" pixel_allocations="<<VideoFrameMetrics::pixelAllocations.load()-pixelAllocationsStart<<" destroyed="<<VideoFrameMetrics::destroyed.load()-framesDestroyedStart<<" live_frame_bytes="<<VideoFrameMetrics::liveBytes.load()<<" peak_frame_bytes="<<VideoFrameMetrics::peakBytes.load()<<'\n';
         const auto hud=gSkinApplication.gpuStats();std::ofstream metadata(profileCsv.wstring()+L".meta.json");
         metadata<<"{\"width\":"<<gWindowWidth<<",\"height\":"<<gWindowHeight<<",\"gpu_fallback\":"<<gGpuUnavailable<<",\"rows\":"<<hudprobe::recorder.size<<",\"dropped\":"<<hudprobe::recorder.dropped<<",\"atlas_count\":"<<hud.hudAtlases<<",\"font_glyphs\":"<<hud.hudFontGlyphs<<",\"judgement_mode\":"<<judgementMode<<",\"combo_mode\":"<<comboMode<<",\"score\":"<<gResultScore.value()<<",\"replay_events\":"<<replayCursor<<",\"submits\":"<<hudprobe::recorder.submitSize<<",\"gpu_samples\":"<<hudprobe::recorder.gpuSize<<"}";
 
@@ -185,6 +219,7 @@ int wmain(int argc, wchar_t** argv) {
     profileReflex=argc==10&&std::wstring(argv[9]).starts_with(L"reflex");
     hudprobe::recorder.legacyReflex=argc==10&&std::wstring(argv[9]).find(L"before")!=std::wstring::npos;
     focusProbe=argc==10&&std::wstring(argv[9])==L"reflex-focus";
+    VideoFrameMetrics::uiThread=GetCurrentThreadId();
     hudprobe::recorder.allocate();
     const auto timer = SetTimer(nullptr, 0, 10, profileTick);
     wWinMain(GetModuleHandleW(nullptr), nullptr, nullptr, SW_SHOWNORMAL);

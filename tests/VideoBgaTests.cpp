@@ -94,6 +94,40 @@ int wmain(int argc, wchar_t** argv) {
             require(!video.ready(), "old video survived reset");
         }
         {
+            // Hold more generations than the bounded pool, forcing its overflow
+            // path. Published pixels and metadata must remain immutable even
+            // across resize, seek, decoder shutdown and reopening.
+            AsyncVideoBga video;video.open(clip,64,64);
+            require(video.waitUntilPrepared(),"pool first frame unavailable");
+            std::vector<std::shared_ptr<const AsyncVideoBga::Frame>> held;
+            std::vector<std::vector<uint32_t>> expected;
+            for(int i=0;i<8;++i){
+                video.request((i%3)*1.1,64+i,64+i);
+                require(video.waitUntilPrepared(),"pool overflow stalled publication");
+                auto f=video.frame();held.push_back(f);expected.push_back(f->pixels);
+            }
+            for(size_t i=0;i<held.size();++i)require(held[i]->pixels==expected[i]&&held[i]->width==64+int(i),"pool overwrote a published frame");
+            held.clear();expected.clear();
+            std::vector<const void*> addresses;
+            for(int i=0;i<90;++i){
+                video.request((i%3)*1.1,64,64);
+                require(video.waitUntilPrepared(),"pool reuse failed to publish");
+                const auto f=video.frame();
+                const uint32_t color=i%3==0?0xffff0000u:i%3==1?0xff00ff00u:0xff0000ffu;
+                require(f->pixels.front()==color,"pool exposed old or partially written pixels");
+                if(i>6&&std::find(addresses.begin(),addresses.end(),f.get())==addresses.end())addresses.push_back(f.get());
+            }
+            require(addresses.size()<=3,"pool did not reuse its bounded slots");
+            auto retained=video.frame();const auto pixels=retained->pixels;
+            video.reset();require(retained->pixels==pixels&&!video.ready(),"reset invalidated an external frame");
+            video.open(clip,32,32);require(video.waitUntilPrepared()&&retained->pixels==pixels,"reopen reused a live old frame");
+            // Above the per-slot retention budget the original allocation path
+            // must still publish correct images and retain old external owners.
+            video.open(clip,2048,1080);require(video.waitUntilPrepared(),"large frame fallback failed");
+            const auto large=video.frame();require(large->pixels.front()==0xffff0000u,"large first frame incorrect");
+            video.request(1.1,2048,1080);require(video.waitUntilPrepared()&&video.frame()->pixels.front()==0xff00ff00u&&large->pixels.front()==0xffff0000u,"large frame fallback overwrote old pixels");
+        }
+        {
             // Present but broken original + a playable, same-stem conversion.
             const auto broken=root/L"converted.mpeg";
             {std::ofstream file(broken,std::ios::binary);file<<"not a playable MPEG";}
