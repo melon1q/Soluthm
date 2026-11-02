@@ -223,9 +223,9 @@ int wmain(int argc, wchar_t** argv) {
         bms::ui::SongFolderNavigation navigation;navigation.root(cachedRoot);navigation.build(initial);
         require(navigation.folders.size()==1&&navigation.accepts(cachedRoot/L"root.bms"),"root folder index incorrect");
         navigation.remember(2);navigation.enter(-3);navigation.build(initial);
-        require(navigation.folders.size()==1&&!navigation.accepts(cachedRoot/L"root.bms"),"nested folder filtering failed");
+        require(navigation.folders.empty()&&!navigation.accepts(cachedRoot/L"root.bms")&&navigation.accepts(cachedRoot/L"A"/L"B"/L"nested.bms"),"leaf song folder was not flattened");
         navigation.enter(-3);require(navigation.accepts(cachedRoot/L"A"/L"B"/L"nested.bms"),"deep chart inaccessible");
-        require(navigation.back()&&navigation.back()&&navigation.cursor()==2,"parent/cursor restoration failed");
+        require(navigation.back()&&navigation.cursor()==2,"parent/cursor restoration failed");
         navigation.enter(-2);require(navigation.accepts(cachedRoot/L"root.bms")&&navigation.accepts(cachedRoot/L"A"/L"B"/L"nested.bms"),"ALL SONGS omitted a chart");
         require(navigation.back()&&navigation.isRoot()&&!navigation.back(),"virtual folder back handling incorrect");
         navigation.root(cachedRoot);navigation.knownFolders=update->folders;navigation.build(initial);
@@ -234,6 +234,15 @@ int wmain(int argc, wchar_t** argv) {
         bms::ui::SongFolderNavigation reopened;reopened.root(cachedRoot);reopened.knownFolders=update->folders;
         require(reopened.restoreSaved(initial)==cachedRoot/L"A"/L"B"/L"nested.bms"&&reopened.location()==cachedRoot/L"empty-빈폴더","navigation state did not survive reload");
         reopened.restore(root/L"missing",initial);require(reopened.location()==cachedRoot/L"empty-빈폴더","unknown navigation path was accepted");
+        std::vector<bms::Chart> layout;
+        for(const auto& path:{cachedRoot/L"Event"/L"Song A"/L"normal.bms",cachedRoot/L"Event"/L"Song A"/L"another.bms",cachedRoot/L"Event"/L"Song B"/L"hyper.bms",cachedRoot/L"Mixed"/L"own.bms",cachedRoot/L"Mixed"/L"Child"/L"song.bms"}){bms::Chart c;c.path=path;layout.push_back(c);}
+        bms::ui::SongFolderNavigation organized;organized.root(cachedRoot);organized.knownFolders={cachedRoot/L"Event"/L"Song A"/L"Audio"};organized.build(layout);
+        require(organized.folders.size()==2,"classification folders disappeared");organized.restore(cachedRoot/L"Event",layout);organized.build(layout);
+        require(organized.folders.empty()&&organized.accepts(layout[0].path)&&organized.accepts(layout[1].path)&&organized.accepts(layout[2].path),"song folders or their variants were not exposed directly");
+        organized.restore(cachedRoot/L"Mixed",layout);organized.build(layout);require(organized.accepts(layout[3].path)&&organized.accepts(layout[4].path),"mixed direct and nested songs were lost");
+        layout.push_back(bms::Chart{});layout.back().path=cachedRoot/L"Event"/L"Song A"/L"Subgroup"/L"other.bms";organized.restore(cachedRoot/L"Event",layout);organized.build(layout);
+        require(organized.folders.size()==1&&!organized.accepts(layout[0].path),"mixed folder did not fall back to navigable classification");
+        layout.pop_back();organized.build(layout);require(organized.folders.empty()&&organized.accepts(layout[0].path),"folder classification did not refresh after deletion");
         std::cout << "Library: complete and partial media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
     } catch (const bms::LibraryError& error) {
         const int length = WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, nullptr, 0, nullptr, nullptr);

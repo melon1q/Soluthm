@@ -8,6 +8,7 @@ namespace bms::ui {
 class SongFolderNavigation {
     std::filesystem::path root_,current_;
     bool all_{};
+    std::set<std::filesystem::path> visibleDirectories_;
     std::map<std::wstring,int> cursors_;
     std::wstring key()const{return all_?L"ALL SONGS":current_.wstring();}
 public:
@@ -31,12 +32,20 @@ public:
         for(auto& p:values){uint32_t n{};f.read(reinterpret_cast<char*>(&n),4);if(!f||n>32768)return {};std::wstring value(n,L'\0');f.read(reinterpret_cast<char*>(value.data()),n*sizeof(wchar_t));if(!f)return {};p=value;}
         restore(values[0],charts);return values[1];
     }catch(...){return {};}}
-    bool accepts(const std::filesystem::path& p)const{return all_||toLower(p.parent_path().lexically_normal().wstring())==toLower(current_.lexically_normal().wstring());}
+    bool accepts(const std::filesystem::path& p)const{return all_||visibleDirectories_.contains(p.parent_path());}
     void build(const std::vector<Chart>& charts){
-        std::set<std::filesystem::path> children;
+        std::set<std::filesystem::path> children,chartDirectories,hasNestedCharts;
+        visibleDirectories_.clear();visibleDirectories_.insert(current_);
+        for(const auto& c:charts)chartDirectories.insert(c.path.parent_path());
+        for(const auto& directory:chartDirectories){auto d=directory;while(!d.empty()&&d!=root_){auto parent=d.parent_path();if(parent==d)break;hasNestedCharts.insert(parent);d=parent;}}
+
         if(!all_)for(const auto& c:charts){auto d=c.path.parent_path();while(!d.empty()&&d!=root_&&d!=current_){auto parent=d.parent_path();if(parent==current_){children.insert(d);break;}if(parent==d)break;d=parent;}}
         if(!all_)for(const auto& d:knownFolders)if(d.parent_path()==current_)children.insert(d);
         if(current_!=root_&&!all_){bool present=false;for(const auto& d:knownFolders)if(d==current_)present=true;for(const auto& c:charts)if(c.path.parent_path()==current_)present=true;if(!present&&children.empty()){current_=root_;build(charts);return;}}
+        // Asset-only subdirectories do not make a song into a classification folder.
+        for(auto it=children.begin();it!=children.end();){
+            if(chartDirectories.contains(*it)&&!hasNestedCharts.contains(*it)){visibleDirectories_.insert(*it);it=children.erase(it);}else ++it;
+        }
         folders.assign(children.begin(),children.end());
     }
     bool isRoot()const{return !all_&&current_==root_;}

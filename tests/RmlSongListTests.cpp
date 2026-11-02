@@ -134,6 +134,18 @@ int wmain(int argc, wchar_t** argv) {
             require(reopened.paint(empty.dc, 480, 240, {}), "empty list or repeated RmlUi lifecycle failed");
             require(empty.snapshot().back() == 0xff503020, "empty list painted an opaque viewport");
         }
+        {
+            const auto output=argc>1?std::filesystem::path(argv[1]):std::filesystem::path(L"Validation/RmlUi");std::filesystem::create_directories(output);
+            bms::ui::RmlSongListRenderer types;Surface surface(520,100);bms::ui::SongListVisualRow row;row.height=58;row.title=L"Folder navigation";row.level=L"DIR";
+            std::vector<std::uint32_t> ordinary,parent;
+            for(auto kind:{bms::ui::SongEntryKind::Song,bms::ui::SongEntryKind::Folder,bms::ui::SongEntryKind::ParentFolder})for(bool selected:{false,true}){
+                row.kind=kind;row.selected=selected;surface.clear(0xff202020);require(types.paint(surface.dc,520,100,{row}),"entry state rendering failed");auto pixels=surface.snapshot();
+                const auto name=std::to_wstring(int(kind))+(selected?L"-selected.png":L"-normal.png");saveImage(surface,output/(L"entry-"+name));
+                if(kind==bms::ui::SongEntryKind::Song&&!selected)ordinary=pixels;
+                if(kind==bms::ui::SongEntryKind::ParentFolder&&!selected){parent=pixels;require(parent!=ordinary,"parent folder used ordinary song styling");}
+                if(kind==bms::ui::SongEntryKind::ParentFolder&&selected)require(pixels!=parent&&pixels!=ordinary,"parent selection lost its distinct styling");
+            }
+        }
         std::cout << "RmlUi song-list rendering, caching, selection, resizing and lifetime checks passed.\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n'; result = 1;

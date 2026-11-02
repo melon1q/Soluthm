@@ -4802,6 +4802,7 @@ bool paintRmlSongList(HWND window, HDC dc) {
         row.alternate = rowIndex % 2 != 0;
         const int groupIndex = static_cast<int>(item.lParam);
         if (groupIndex < 0 || groupIndex >= static_cast<int>(groups.size()) || groups[static_cast<size_t>(groupIndex)].chartIndices.empty()) {
+            row.kind=groupIndex==-1?bms::ui::SongEntryKind::ParentFolder:groupIndex==-2?bms::ui::SongEntryKind::AllSongs:bms::ui::SongEntryKind::Folder;
             wchar_t label[1024]{};ListView_GetItemText(window,rowIndex,1,label,1024);row.title = label[0]?label:L"불러오는 중..."; row.level = L"DIR"; row.difficultyColor = RGB(173, 215, 238);
         } else {
             const auto& group = groups[static_cast<size_t>(groupIndex)];
@@ -4908,7 +4909,14 @@ LRESULT handleCustomDraw(LPARAM lParam) {
             RECT loading = bounds;
             loading.left += 10;
             SelectObject(dc, gListFont); SetTextColor(dc, RGB(173, 215, 238));
-            DrawTextW(dc, L"Loading...", -1, &loading, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+            if(groupIndex==-1){
+                const int h=std::max(1L,bounds.bottom-bounds.top);
+                for(int y=bounds.top;y<bounds.bottom;++y){const double t=double(y-bounds.top)/h;fillRect(dc,{bounds.left,y,bounds.right,y+1},RGB(int(139*(1-t)+37*t),int(168*(1-t)+59*t),int(186*(1-t)+78*t)));}
+                if(selected){fillRect(dc,{bounds.left,bounds.top,bounds.right,bounds.top+2},RGB(195,223,239));fillRect(dc,{bounds.left,bounds.bottom-2,bounds.right,bounds.bottom},RGB(82,121,149));}
+                SetTextColor(dc,RGB(242,246,250));
+            }
+            wchar_t text[1024]{};ListView_GetItemText(gList,row,1,text,1024);
+            DrawTextW(dc,text[0]?text:L"Loading...",-1,&loading,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
         } else {
             const auto& group = groups[static_cast<size_t>(groupIndex)];
             const size_t chartIndex = group.chartIndices[std::min(group.selectedVariant, group.chartIndices.size() - 1)];

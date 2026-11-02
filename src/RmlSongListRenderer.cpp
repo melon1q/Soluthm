@@ -137,12 +137,17 @@ struct RmlSongListRenderer::Impl {
                 char color[8]{};
                 std::snprintf(color, sizeof(color), "#%02x%02x%02x", GetRValue(row.difficultyColor), GetGValue(row.difficultyColor), GetBValue(row.difficultyColor));
                 markup += "<div class=\"row";
+                if(row.kind==SongEntryKind::ParentFolder)markup+=" parent-folder";
+                else if(row.kind==SongEntryKind::Folder)markup+=" folder-entry";
+                else if(row.kind==SongEntryKind::AllSongs)markup+=" all-songs";
                 if (row.selected) markup += " selected";
                 if (row.blocked) markup += " blocked";
                 if (row.alternate) markup += " alternate";
                 markup += "\" style=\"top:" + std::to_string(row.top) + "px;height:" + std::to_string(row.height) + "px\">";
                 markup += "<div class=\"lamp" + std::string(row.lamp == 1 ? " clear" : row.lamp == 2 ? " played" : "") + "\"></div>";
-                markup += "<div class=\"level\" style=\"color:" + std::string(color) + "\">" + escaped(row.level) + "</div>";
+                markup += "<div class=\"level\"";
+                if(row.kind==SongEntryKind::Song)markup+=" style=\"color:"+std::string(color)+"\"";
+                markup+=">"+escaped(row.level)+"</div>";
                 markup += "<div class=\"labels\"><div class=\"title\">";
                 if (row.selected) markup += "<span class=\"title-text\" id=\"scrolling-title\">" + escaped(row.title) + "</span>";
                 else markup += escaped(row.title);

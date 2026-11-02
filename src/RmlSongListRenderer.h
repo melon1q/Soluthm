@@ -10,7 +10,9 @@ namespace bms::ui {
 
 // Value-only view data. Row bounds come from ListView so painting and native
 // hit testing continue to agree during scrolling and resolution changes.
+enum class SongEntryKind { Song, Folder, ParentFolder, AllSongs };
 struct SongListVisualRow {
+    SongEntryKind kind{SongEntryKind::Song};
     int top{}, height{};
     std::wstring title, artist, level, variant, banner;
     COLORREF difficultyColor{};

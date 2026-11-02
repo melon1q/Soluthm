@@ -48,3 +48,19 @@ body {
     .variant { margin-left: 4px; font-size: 10px; }
 }
 .empty { margin: 24px 16px; font-size: 18px; color: #8fa8bd; }
+
+/* Optional entry classes: old skin/package schemas need no new fields. */
+.row.parent-folder, .row.parent-folder.alternate {
+    background-color: #456780;
+    decorator: linear-gradient(to bottom, #8ba8ba, #456780, #253b4e);
+    border-top: 1px #8ba8ba;
+    border-bottom: 1px #253b4e;
+}
+.row.parent-folder.selected {
+    background-color: #527995;
+    decorator: linear-gradient(to bottom, #a3c0d1, #527995, #304d65);
+    border-top: 1px #c3dfef;
+    border-bottom: 1px #304d65;
+}
+.parent-folder .title, .parent-folder .level { color: #f2f6fa; }
+.folder-entry .level, .all-songs .level { color: #ced8e0; }
