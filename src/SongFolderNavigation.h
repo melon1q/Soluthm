@@ -33,18 +33,20 @@ public:
         restore(values[0],charts);return values[1];
     }catch(...){return {};}}
     bool accepts(const std::filesystem::path& p)const{return all_||visibleDirectories_.contains(p.parent_path());}
-    void build(const std::vector<Chart>& charts){
+    void build(const std::vector<Chart>& charts,const std::vector<SongGroup>* groups=nullptr){
         std::set<std::filesystem::path> children,chartDirectories,hasNestedCharts;
+        std::map<std::filesystem::path,size_t> groupCounts;
+        if(groups)for(const auto& group:*groups)if(!group.chartIndices.empty()&&group.chartIndices.front()<charts.size())++groupCounts[charts[group.chartIndices.front()].path.parent_path()];
         visibleDirectories_.clear();visibleDirectories_.insert(current_);
         for(const auto& c:charts)chartDirectories.insert(c.path.parent_path());
         for(const auto& directory:chartDirectories){auto d=directory;while(!d.empty()&&d!=root_){auto parent=d.parent_path();if(parent==d)break;hasNestedCharts.insert(parent);d=parent;}}
 
         if(!all_)for(const auto& c:charts){auto d=c.path.parent_path();while(!d.empty()&&d!=root_&&d!=current_){auto parent=d.parent_path();if(parent==current_){children.insert(d);break;}if(parent==d)break;d=parent;}}
         if(!all_)for(const auto& d:knownFolders)if(d.parent_path()==current_)children.insert(d);
-        if(current_!=root_&&!all_){bool present=false;for(const auto& d:knownFolders)if(d==current_)present=true;for(const auto& c:charts)if(c.path.parent_path()==current_)present=true;if(!present&&children.empty()){current_=root_;build(charts);return;}}
+        if(current_!=root_&&!all_){bool present=false;for(const auto& d:knownFolders)if(d==current_)present=true;for(const auto& c:charts)if(c.path.parent_path()==current_)present=true;if(!present&&children.empty()){current_=root_;build(charts,groups);return;}}
         // Asset-only subdirectories do not make a song into a classification folder.
         for(auto it=children.begin();it!=children.end();){
-            if(chartDirectories.contains(*it)&&!hasNestedCharts.contains(*it)){visibleDirectories_.insert(*it);it=children.erase(it);}else ++it;
+            if(chartDirectories.contains(*it)&&!hasNestedCharts.contains(*it)&&(!groups||groupCounts[*it]==1)){visibleDirectories_.insert(*it);it=children.erase(it);}else ++it;
         }
         folders.assign(children.begin(),children.end());
     }

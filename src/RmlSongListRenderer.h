@@ -1,6 +1,7 @@
 #pragma once
 
 #include <windows.h>
+#include "SongEntryPresentation.h"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -10,7 +11,6 @@ namespace bms::ui {
 
 // Value-only view data. Row bounds come from ListView so painting and native
 // hit testing continue to agree during scrolling and resolution changes.
-enum class SongEntryKind { Song, Folder, ParentFolder, AllSongs };
 struct SongListVisualRow {
     SongEntryKind kind{SongEntryKind::Song};
     int top{}, height{};

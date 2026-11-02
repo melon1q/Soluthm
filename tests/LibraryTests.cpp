@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <psapi.h>
 #include "SongFolderNavigation.h"
+#include "SongEntryPresentation.h"
 #include <windows.h>
 #include <algorithm>
 #include <chrono>
@@ -243,6 +244,22 @@ int wmain(int argc, wchar_t** argv) {
         layout.push_back(bms::Chart{});layout.back().path=cachedRoot/L"Event"/L"Song A"/L"Subgroup"/L"other.bms";organized.restore(cachedRoot/L"Event",layout);organized.build(layout);
         require(organized.folders.size()==1&&!organized.accepts(layout[0].path),"mixed folder did not fall back to navigable classification");
         layout.pop_back();organized.build(layout);require(organized.folders.empty()&&organized.accepts(layout[0].path),"folder classification did not refresh after deletion");
+        const auto graphDirectory=root/L"navigation-fixture";
+        std::vector<bms::Chart> graph;
+        for(const auto& relative:{L"Event/Song A/normal.bms",L"Event/Song A/another.bme",L"Event/Song B/song.bml",L"Mixed/own.bms",L"Mixed/Child/song.bms",L"Misc/A.bms",L"Misc/B.bms",L"Misc/C.bms",L"root.bms",L"大会/Team/曲/song.bms"}){bms::Chart c;c.path=graphDirectory/relative;graph.push_back(c);write(c.path,header+"#00011:01\n");}
+        fs::create_directories(graphDirectory/L"empty");fs::create_directories(graphDirectory/L"Event"/L"Song A"/L"audio");
+        std::vector<bms::ui::SongGroup> graphGroups;for(const auto& indices:std::vector<std::vector<size_t>>{{0,1},{2},{3},{4},{5},{6},{7},{8},{9}}){bms::ui::SongGroup group;group.chartIndices=indices;graphGroups.push_back(group);}
+        bms::ui::SongFolderNavigation graphRoot;graphRoot.root(graphDirectory);graphRoot.knownFolders={graphDirectory/L"empty",graphDirectory/L"Event"/L"Song A"/L"audio"};graphRoot.build(graph,&graphGroups);
+        require(std::find(graphRoot.folders.begin(),graphRoot.folders.end(),graphDirectory/L"Misc")!=graphRoot.folders.end(),"multi-song Misc folder was incorrectly flattened");
+        std::map<fs::path,int> reachable;std::vector<bms::ui::SongFolderNavigation> pending{graphRoot};size_t visits=0;
+        while(!pending.empty()){auto node=std::move(pending.back());pending.pop_back();node.build(graph,&graphGroups);require(++visits<100,"folder cycle detected");
+            for(const auto& c:graph)if(node.accepts(c.path))++reachable[c.path];
+            for(size_t i=0;i<node.folders.size();++i){auto child=node;child.enter(-3-int(i));pending.push_back(std::move(child));}}
+        require(reachable.size()==graph.size(),"automatic folder traversal lost charts");for(const auto& [path,count]:reachable){(void)path;require(count==1,"automatic folder traversal duplicated charts");}
+        auto metadataGraph=graph;for(auto& c:metadataGraph)c=bms::SongMetadataCache::metadata(c);
+        auto cachedView=graphRoot;cachedView.build(metadataGraph,&graphGroups);require(cachedView.folders==graphRoot.folders,"cache metadata changed folder classification");
+        graphRoot.enter(-2);for(const auto& c:graph)require(graphRoot.accepts(c.path),"ALL SONGS lost an automatically exposed chart");
+        require(std::wstring(bms::ui::entryTypeLabel(bms::ui::SongEntryKind::Folder))==L"DIR"&&std::wstring(bms::ui::entryTypeLabel(bms::ui::SongEntryKind::AllSongs)).empty(),"entry label/type separation regressed");
         std::cout << "Library: complete and partial media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
     } catch (const bms::LibraryError& error) {
         const int length = WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, nullptr, 0, nullptr, nullptr);
