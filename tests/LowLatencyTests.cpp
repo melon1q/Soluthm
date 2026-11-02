@@ -32,8 +32,9 @@ int main() {
         int device{}; c.attach({&device,0x10de});
         require(c.selectable(Mode::Reflex) && !c.selectable(Mode::AntiLag2), "vendor capability leaked");
         require(c.beginFrame(), "OFF markers unavailable");
+        require(!c.beginFrame()&&s.waits==1,"OFF duplicated SDK sleep");
         c.renderStart(); c.renderEnd(); c.presentStart(); c.presentEnd(); c.endFrame();
-        require(s.waits==0, "OFF called SDK sleep");
+        require(s.waits==1, "OFF skipped SDK sleep");
         const std::vector<Marker> expected{Marker::SimulationStart,Marker::InputSample,Marker::SimulationEnd,
             Marker::RenderStart,Marker::RenderEnd,Marker::PresentStart,Marker::PresentEnd};
         require(s.markers.size()==expected.size(), "marker count incorrect");
@@ -41,10 +42,10 @@ int main() {
         require(c.request(Mode::Reflex,667) && s.enabled && s.interval==667 && c.waitOwner()==WaitOwner::Reflex, "Reflex did not take wait ownership");
         const int configurations=s.configurations;
         require(c.request(Mode::Reflex,667) && s.configurations==configurations, "unchanged settings reconfigured SDK");
-        require(c.beginFrame() && !c.beginFrame() && s.waits==1, "duplicate Sleep within frame");
+        require(c.beginFrame() && !c.beginFrame() && s.waits==2, "duplicate Sleep within frame");
         c.renderStart(); c.renderEnd(); c.endFrame(); // busy presentation queue: no Present/retry/sleep.
         require(s.markers.back().second==Marker::RenderEnd, "deferred frame fabricated Present");
-        require(c.beginFrame() && c.frameId()==3 && s.waits==2, "deferred frame reused ID");
+        require(c.beginFrame() && c.frameId()==3 && s.waits==3, "deferred frame reused ID");
         c.endFrame();
         require(c.request(Mode::Off) && !s.enabled && c.waitOwner()==WaitOwner::ExistingFramePacer, "OFF did not restore pacing");
         require(c.request(Mode::Reflex,4167), "could not re-enable");
@@ -58,6 +59,8 @@ int main() {
             else require(!broken.beginFrame(), "marker failure ignored");
             require(broken.status(Mode::Reflex)==Status::SessionDisabled && broken.waitOwner()==WaitOwner::ExistingFramePacer, "failure retained wait ownership");
         }
+        {State failed;Controller fallback;fallback.install(Mode::Reflex,std::make_unique<ProbeBackend>(failed));fallback.attach({&device,0x10de});failed.failSleep=true;
+        require(!fallback.beginFrame()&&fallback.status(Mode::Reflex)==Status::SessionDisabled&&fallback.waitOwner()==WaitOwner::ExistingFramePacer,"OFF SDK Sleep failure did not fall back safely");}
         // Stage 5: FPS changes never add a second wait; OFF restores ordinary pacing.
         State recovery; Controller recovered;
         recovered.install(Mode::Reflex, std::make_unique<ProbeBackend>(recovery));
@@ -68,7 +71,7 @@ int main() {
             require(recovered.beginFrame() && recovery.waits == waits+1, "FPS change duplicated/skipped SDK wait");
             recovered.endFrame();
             require(recovered.request(Mode::Off) && recovery.interval == 0, "OFF retained SDK FPS cap");
-            require(recovered.beginFrame() && recovery.waits == waits+1, "OFF retained SDK wait");
+            require(recovered.beginFrame() && recovery.waits == waits+2, "OFF skipped SDK sleep");
             recovered.endFrame();
         }
         // Stage 6: pause/OFF, resume/ON, device teardown, recreation, then CPU fallback.

@@ -2358,7 +2358,7 @@ HANDLE pendingGpuOutputHandle() {
 }
 
 DWORD waitForPlaybackWork(HANDLE timer, DWORD timeout) {
-    BMS_PERF_SCOPE(waitMs);
+    BMS_PERF_SCOPE(waitMs);HUD_SCOPE(PacerWait);
     std::array<HANDLE, 2> handles{};
     DWORD count = 0;
     if (timer) handles[count++] = timer;
@@ -5320,10 +5320,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 return 0;
             }
             recordResourceFrame(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            if (!HUD_LEGACY_REFLEX()&&gPlaying && !gPaused && gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             prepareAppliedSkinGpu();
 #endif
-            if (gPlaying && !gPaused && gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
+            if (HUD_LEGACY_REFLEX()&&gPlaying&&!gPaused&&gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
             if (gPlaying) drawGameScreen(gBackBufferDc);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
             else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc);

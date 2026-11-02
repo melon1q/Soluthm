@@ -1,4 +1,5 @@
 #pragma once
+#include "HudFrameProbe.h"
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -77,8 +78,8 @@ public:
     }
     bool beginFrame() noexcept {
         if (phase_ != Phase::Idle) return false; // Never sleep twice for a retry/paint.
-        if (active_ == Mode::Reflex && !backends_[0]->sleep()) { failSession(Mode::Reflex); return false; }
         if (status(Mode::Reflex) != Status::Ready) return false;
+        {HUD_SCOPE(ReflexSleep);if ((!HUD_LEGACY_REFLEX()||active_==Mode::Reflex)&&!backends_[0]->sleep()) { failSession(Mode::Reflex); return false; }}
         ++frame_;
         if (!emit(Marker::SimulationStart)) return false;
         phase_ = Phase::Simulation;

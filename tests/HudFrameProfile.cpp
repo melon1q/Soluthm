@@ -19,6 +19,17 @@ struct GpuTestAccess {
         gGpuFrame=true;prepareAppliedSkinGpu();drawGameScreen(gBackBufferDc);GdiFlush();
         return gCompositionPresenter.drawFrame(gBackBufferPixels,gBackBufferWidth,nullptr,0,0,0)&&gCompositionPresenter.captureLastFrame(pixels,gWindowWidth,gWindowHeight);
     }
+    static void latencyReport(const std::filesystem::path& path){
+#ifndef BMS_DISABLE_NVIDIA_REFLEX
+        std::ofstream file(path.wstring()+L".latency.csv");
+        using Query=void*(__cdecl*)(unsigned);auto module=GetModuleHandleW(L"nvapi64.dll");auto query=module?reinterpret_cast<Query>(GetProcAddress(module,"nvapi_QueryInterface")):nullptr;
+        decltype(&NvAPI_D3D_GetLatency) get{};if(query)for(const auto& entry:nvapi_interface_table)if(std::strcmp(entry.func,"NvAPI_D3D_GetLatency")==0)get=reinterpret_cast<decltype(get)>(query(entry.id));
+        NV_LATENCY_RESULT_PARAMS data{};data.version=NV_LATENCY_RESULT_PARAMS_VER;
+        const int status=get?get(gCompositionPresenter.device_.Get(),&data):NVAPI_NO_IMPLEMENTATION;
+        file<<"status,"<<status<<"\nframe,input_to_gpu_end_ms,render_submit_ms\n";
+        if(status==NVAPI_OK)for(const auto& r:data.frameReport)if(r.inputSampleTime&&r.gpuRenderEndTime>=r.inputSampleTime)file<<r.frameID<<','<<(r.gpuRenderEndTime-r.inputSampleTime)/1000.0<<','<<(r.renderSubmitEndTime-r.renderSubmitStartTime)/1000.0<<'\n';
+#endif
+    }
     static void adapter(const std::filesystem::path& path){
         Microsoft::WRL::ComPtr<IDXGIDevice> dxgi;Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;DXGI_ADAPTER_DESC d{};
         if(SUCCEEDED(gCompositionPresenter.device_.As(&dxgi))&&SUCCEEDED(dxgi->GetAdapter(&adapter))&&SUCCEEDED(adapter->GetDesc(&d))){std::ofstream file(path.wstring()+L".adapter.txt");file<<"vendor_id="<<d.VendorId<<"\ndevice_id="<<d.DeviceId<<"\ndescription="<<settingsUtf8(d.Description)<<"\n";}
@@ -35,7 +46,8 @@ struct ReplayEvent {double time{};int lane{};bool down{};};
 std::vector<ReplayEvent> replay;size_t replayCursor{};bool replayEnabled=true;
 std::chrono::steady_clock::time_point profileBegan = std::chrono::steady_clock::now();
 int profileResult = 1;
-uint64_t audioCpuStart{};
+uint64_t audioCpuStart{},processCpuStart{};
+uint64_t processCpu(){FILETIME a{},b{},k{},u{};GetProcessTimes(GetCurrentProcess(),&a,&b,&k,&u);return (uint64_t(k.dwHighDateTime)<<32|k.dwLowDateTime)+(uint64_t(u.dwHighDateTime)<<32|u.dwLowDateTime);}
 uint64_t gpuUploadStart{}, gpuSubmitStart{};
 uint64_t gpuSamplesStart{};
 double gpuBusyStart{};
@@ -99,6 +111,7 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         }
         GpuTestAccess::adapter(profileCsv);
         hudprobe::recorder.start(probeDetailed);profileStarted = true;
+        processCpuStart=processCpu();
         audioCpuStart = AudioEngineTestAccess::cpuTicks(gAudio);
         gpuUploadStart = gCompositionPresenter.uploadedBytes(); gpuSubmitStart = gCompositionPresenter.submittedFrames();
         gpuBusyStart = gCompositionPresenter.gpuMilliseconds();
@@ -123,10 +136,11 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
             << " submitted_frames=" << gCompositionPresenter.submittedFrames() - gpuSubmitStart
             << " gpu_timestamp_bracket_ms=" << gCompositionPresenter.gpuMilliseconds() - gpuBusyStart
             << " gpu_samples=" << gCompositionPresenter.gpuSamples() - gpuSamplesStart << '\n';
+        std::cout<<"process_cpu_ms="<<(processCpu()-processCpuStart)/10000.0<<" wall_duration_s="<<profileDuration<<"\n";
         PROCESS_MEMORY_COUNTERS memory{};memory.cb=sizeof(memory);GetProcessMemoryInfo(GetCurrentProcess(),&memory,sizeof(memory));
         std::cout<<"peak_working_set_MiB="<<memory.PeakWorkingSetSize/(1024.0*1024)<<" trace_rows="<<hudprobe::recorder.size<<" trace_dropped="<<hudprobe::recorder.dropped<<" replay_events="<<replayCursor<<" score="<<gResultScore.value()<<'\n';
         hudprobe::recorder.enabled=false;gAudio.pause();
-        hudprobe::recorder.save(profileCsv);
+        hudprobe::recorder.save(profileCsv);GpuTestAccess::latencyReport(profileCsv);
         const auto hud=gSkinApplication.gpuStats();std::ofstream metadata(profileCsv.wstring()+L".meta.json");
         metadata<<"{\"width\":"<<gWindowWidth<<",\"height\":"<<gWindowHeight<<",\"gpu_fallback\":"<<gGpuUnavailable<<",\"rows\":"<<hudprobe::recorder.size<<",\"dropped\":"<<hudprobe::recorder.dropped<<",\"atlas_count\":"<<hud.hudAtlases<<",\"font_glyphs\":"<<hud.hudFontGlyphs<<",\"judgement_mode\":"<<judgementMode<<",\"combo_mode\":"<<comboMode<<",\"score\":"<<gResultScore.value()<<",\"replay_events\":"<<replayCursor<<",\"submits\":"<<hudprobe::recorder.submitSize<<",\"gpu_samples\":"<<hudprobe::recorder.gpuSize<<"}";
 
@@ -166,6 +180,8 @@ int wmain(int argc, wchar_t** argv) {
     judgementMode=std::stoi(argv[4]);comboMode=std::stoi(argv[5]);profileDuration=std::stod(argv[6]);probeDetailed=std::stoi(argv[7])!=0;profileFps=std::stoi(argv[8]);profileGpu=true;profileStart=30;
     hudprobe::recorder.forceLegacyIcons=argc==10&&std::wstring(argv[9])==L"legacy";
     verifyPixels=argc==10&&std::wstring(argv[9])==L"verify";
+    profileReflex=argc==10&&std::wstring(argv[9]).starts_with(L"reflex");
+    hudprobe::recorder.legacyReflex=argc==10&&std::wstring(argv[9]).find(L"before")!=std::wstring::npos;
     hudprobe::recorder.allocate();
     const auto timer = SetTimer(nullptr, 0, 10, profileTick);
     wWinMain(GetModuleHandleW(nullptr), nullptr, nullptr, SW_SHOWNORMAL);

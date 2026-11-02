@@ -9,6 +9,10 @@ void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 struct FramePacerTestAccess {
+    static void verifyExpensiveCappedFrame(int fps){
+        FramePacer p;p.reset(fps);p.frameStarted_=std::chrono::steady_clock::now()-std::chrono::milliseconds(3);p.deadline_=p.frameStarted_;p.advance();require(p.due(),"Over-budget capped frame skipped another grid slot");
+        p.advance();require(!p.due(),"Capped frame bypassed minimum start interval");
+    }
     static void verifyExpensiveUnlimitedFrame() {
         FramePacer pacer;
         pacer.reset(0);
@@ -27,6 +31,7 @@ int main() {
     int result = 0;
     try {
         FramePacerTestAccess::verifyExpensiveUnlimitedFrame();
+        for(int fps:{600,1000})FramePacerTestAccess::verifyExpensiveCappedFrame(fps);
         AudioPositionClock clock;
         require(clock.update(0.0, 10.0) == 0.0, "clock started before audio output");
         double previous = 0;
