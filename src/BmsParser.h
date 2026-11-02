@@ -78,6 +78,7 @@ struct BgaClip {
 };
 
 struct Chart {
+    bool catalogOnly{}; // Selection metadata; reparse before preview/gameplay.
     std::filesystem::path path;
     std::wstring title;
     std::wstring subtitle;

@@ -22,6 +22,8 @@ bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 #include "SongLibrary.h"
 #include "SongImportDialog.h"
 #include "SongSelection.h"
+#include "SongFolderNavigation.h"
+bms::ui::SongFolderNavigation gSongFolders;
 #include "RmlSongListRenderer.h"
 #include "RmlSettingsHost.h"
 #include "SettingsController.h"
@@ -1105,7 +1107,9 @@ bool selectSongGroupFromListRow(int row) {
     LVITEMW item{};
     item.mask = LVIF_PARAM;
     item.iItem = row;
-    return ListView_GetItem(gList, &item) && gSongSelection.selectGroup(static_cast<int>(item.lParam));
+    if(!ListView_GetItem(gList,&item))return false;
+    if(item.lParam<0){gSongSelection.clearSelection();return true;}
+    return gSongSelection.selectGroup(static_cast<int>(item.lParam));
 }
 
 int selectedIndex() {
@@ -1285,17 +1289,21 @@ void rebuildSongRows(int preferred = -1) {
     if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
     SendMessageW(gList, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(gList);
+    gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
+    const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(L"DIR");item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
+    if(!gSongFolders.isRoot())folderRow(-1,L"[..] UP");else folderRow(-2,L"[ALL SONGS]");
+    for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),L"[DIR] "+gSongFolders.folders[i].filename().wstring());
     int selectedRow = -1;
     size_t hiddenCount = 0;
     for (const auto& chart : gCharts) if (!chart.playable) ++hiddenCount;
     const auto& groups = gSongSelection.groups();
     for (size_t i = 0; i < groups.size(); ++i) {
         const auto& group = groups[i];
-        if (group.chartIndices.empty() || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
+        if (group.chartIndices.empty() || !gSongFolders.accepts(gCharts[group.chartIndices.front()].path) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
         if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
         insertSongRow(i);
     }
-    if (selectedRow < 0 && ListView_GetItemCount(gList) > 0) selectedRow = 0;
+    if (selectedRow < 0 && ListView_GetItemCount(gList) > 0) selectedRow = std::clamp(gSongFolders.cursor(),0,ListView_GetItemCount(gList)-1);
     if (selectedRow >= 0) {
         ListView_SetItemState(gList, selectedRow, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         ListView_EnsureVisible(gList, selectedRow, FALSE);
@@ -1310,6 +1318,16 @@ void rebuildSongRows(int preferred = -1) {
     SetFocus(gList);
     InvalidateRect(gList, nullptr, TRUE);
     InvalidateRect(gWindow, nullptr, FALSE);
+}
+
+bool navigateSongFolder(bool back=false) {
+    if(gPlaying||gShowingResult||gLoading)return false;
+    const int row=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
+    LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
+    if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
+    gSongFolders.remember(std::max(0,row));
+    if(back){if(!gSongFolders.back())return false;}else gSongFolders.enter(int(item.lParam));
+    rebuildSongRows();return true;
 }
 
 void beginSongListScroll(int row) {
@@ -1428,7 +1446,7 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     gLoadResult.unchangedFiles = imported.unchangedFiles;
     gLoadResult.skippedFiles = imported.skippedFiles;
     const auto start = std::chrono::steady_clock::now();
-    charts = bms::scanSongFolder(libraryRoot, &gLoadCancelled, progress(2));
+    charts = bms::scanSongFolder(libraryRoot, &gLoadCancelled, progress(2),0,true);
     const auto pathIsWithin = [](const std::filesystem::path& parent, const std::filesystem::path& child) {
         const auto normalizedParent = std::filesystem::absolute(parent).lexically_normal();
         const auto normalizedChild = std::filesystem::absolute(child).lexically_normal();
@@ -1544,6 +1562,7 @@ void showBrowseView() {
 }
 
 void beginSelectedChart(bool practice) {
+    if(navigateSongFolder())return;
     if (gSettingsWindow || gLoading) return;
     const int index = selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
@@ -4766,7 +4785,7 @@ bool paintRmlSongList(HWND window, HDC dc) {
         row.alternate = rowIndex % 2 != 0;
         const int groupIndex = static_cast<int>(item.lParam);
         if (groupIndex < 0 || groupIndex >= static_cast<int>(groups.size()) || groups[static_cast<size_t>(groupIndex)].chartIndices.empty()) {
-            row.title = L"불러오는 중..."; row.level = L"…"; row.difficultyColor = RGB(173, 215, 238);
+            wchar_t label[1024]{};ListView_GetItemText(window,rowIndex,1,label,1024);row.title = label[0]?label:L"불러오는 중..."; row.level = L"DIR"; row.difficultyColor = RGB(173, 215, 238);
         } else {
             const auto& group = groups[static_cast<size_t>(groupIndex)];
             const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
@@ -5163,6 +5182,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         if (header->hwndFrom == gList && header->code == LVN_KEYDOWN) {
             const auto key = reinterpret_cast<NMLVKEYDOWN*>(lParam)->wVKey;
+            if((key==VK_BACK||key==VK_ESCAPE)&&navigateSongFolder(true))return 0;
             if (key == VK_UP || key == VK_DOWN) gAudio.triggerEffect(L"click");
             if (key == VK_RETURN) { if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup(); else beginSelectedChart(); return 0; }
             if (key == VK_LEFT && cycleSelectedVariant(-1)) return 0;
@@ -5172,6 +5192,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     }
     case WM_KEYDOWN:
+        if((wParam==VK_BACK||wParam==VK_ESCAPE)&&navigateSongFolder(true))return 0;
         if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gLoading) { if (wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); } return 0; }
         if (gCapturingBindings) {

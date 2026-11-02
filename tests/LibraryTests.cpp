@@ -1,4 +1,6 @@
 #include "SongLibrary.h"
+#include "SongMetadataCache.h"
+#include "SongFolderNavigation.h"
 #include <windows.h>
 #include <algorithm>
 #include <chrono>
@@ -168,6 +170,29 @@ int wmain(int argc, wchar_t** argv) {
         const auto longRefresh = bms::importSongFolder(longSource, root / L"long-library");
         require(longRefresh.unchangedFiles == 2 && longRefresh.copiedFiles == 0,
             "long-path incremental import did not reuse existing files");
+        const auto cachedRoot=root/L"cache-fixture";
+        write(cachedRoot/L"root.bms",header+"#00011:01\n");
+        write(cachedRoot/L"A"/L"B"/L"nested.bms",header+"#00011:01\n");
+        auto initial=bms::scanSongFolder(cachedRoot,nullptr,{},19,true);
+        require(initial.size()==2&&initial[0].catalogOnly&&initial[0].notes.empty(),"metadata scan retained gameplay events");
+        bms::SongMetadataCache cache(cachedRoot,19);bms::Chart metaChart;
+        require(cache.load(cachedRoot/L"A"/L"B"/L"nested.bms",metaChart),"persistent metadata cache missed unchanged nested file");
+        write(cachedRoot/L"A"/L"B"/L"nested.bms",header+"#SUBTITLE changed-size\n#00011:01\n");
+        require(!cache.load(cachedRoot/L"A"/L"B"/L"nested.bms",metaChart),"edited chart reused stale metadata");
+        auto changed=bms::scanSongFolder(cachedRoot,nullptr,{},19,true);
+        require(std::any_of(changed.begin(),changed.end(),[](auto& c){return c.subtitle==L"changed-size";}),"incremental reparse missed changed metadata");
+        fs::remove(cachedRoot/L"root.bms");
+        require(bms::scanSongFolder(cachedRoot,nullptr,{},19,true).size()==1,"deleted chart remained in index");
+        for(const auto& e:fs::directory_iterator(cachedRoot/L".sevenmania-index"))write(e.path(),"broken cache");
+        require(bms::scanSongFolder(cachedRoot,nullptr,{},19,true).size()==1,"corrupt cache failed recovery");
+        bms::ui::SongFolderNavigation navigation;navigation.root(cachedRoot);navigation.build(initial);
+        require(navigation.folders.size()==1&&navigation.accepts(cachedRoot/L"root.bms"),"root folder index incorrect");
+        navigation.remember(2);navigation.enter(-3);navigation.build(initial);
+        require(navigation.folders.size()==1&&!navigation.accepts(cachedRoot/L"root.bms"),"nested folder filtering failed");
+        navigation.enter(-3);require(navigation.accepts(cachedRoot/L"A"/L"B"/L"nested.bms"),"deep chart inaccessible");
+        require(navigation.back()&&navigation.back()&&navigation.cursor()==2,"parent/cursor restoration failed");
+        navigation.enter(-2);require(navigation.accepts(cachedRoot/L"root.bms")&&navigation.accepts(cachedRoot/L"A"/L"B"/L"nested.bms"),"ALL SONGS omitted a chart");
+        require(navigation.back()&&navigation.isRoot()&&!navigation.back(),"virtual folder back handling incorrect");
         std::cout << "Library: complete and partial media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
     } catch (const bms::LibraryError& error) {
         const int length = WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, nullptr, 0, nullptr, nullptr);

@@ -63,6 +63,7 @@ class SongPreview {
             }
             std::wstring error;
             try {
+                if(chart.catalogOnly)chart=bms::BmsParser().parse(chart.path).chart;
                 Prepared result; result.audio = std::make_unique<AudioEngine>(); result.cancellation = cancellation;
                 result.start = chart.previewStartSeconds; result.length = chart.previewDurationSeconds;
                 auto candidates = chart.previewAudioCandidates;

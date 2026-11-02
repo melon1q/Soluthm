@@ -1,4 +1,5 @@
 #include "SongLibrary.h"
+#include "SongMetadataCache.h"
 #include "RustBackend.h"
 #include "ExperimentProfile.h"
 #ifdef BMS_USE_ONETBB
@@ -13,6 +14,7 @@
 #include <mutex>
 #include <sstream>
 #include <thread>
+#include <optional>
 
 namespace bms {
 namespace {
@@ -245,7 +247,7 @@ ImportedSongs importSongSources(const std::vector<fs::path>& sources, const fs::
 }
 
 std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool* cancelled,
-    const LibraryProgress& progress, uint64_t seed) {
+    const LibraryProgress& progress, uint64_t seed, bool metadataOnly) {
     BMS_TRACE_ZONE("Song library scan");
     if (!fs::is_directory(folder)) throw LibraryError(L"곡 폴더를 찾을 수 없습니다: " + folder.wstring());
     std::vector<fs::path> paths;
@@ -265,6 +267,7 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
     std::vector<std::vector<size_t>> groups;
     for (auto& [directory, indices] : grouped) groups.push_back(std::move(indices));
     std::vector<Chart> charts(paths.size());
+    std::optional<SongMetadataCache> cache;if(metadataOnly)cache.emplace(folder,seed);
     std::atomic_size_t nextGroup{}, completed{};
     std::atomic_bool failed{};
     std::mutex mutex;
@@ -280,7 +283,7 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
                 BmsParser parser(true, seed);
                 for (size_t index : groups[group]) {
                     if (isCancelled(cancelled) || failed) break;
-                    try { charts[index] = parser.parse(paths[index]).chart; }
+                    try { if(!cache||!cache->load(paths[index],charts[index])) { charts[index] = parser.parse(paths[index]).chart; if(cache){cache->save(charts[index]);charts[index]=SongMetadataCache::metadata(charts[index]);} } }
                     catch (...) {
                         charts[index].path = paths[index]; charts[index].title = paths[index].stem().wstring();
                         charts[index].blockReason = L"채보 분석 중 오류가 발생했습니다.";
