@@ -39,7 +39,7 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     SendMessageW(window,WM_COMMAND,42,0);require(gameProcess,"launcher did not create game process");childPid=GetProcessId(gameProcess);DuplicateHandle(GetCurrentProcess(),gameProcess,GetCurrentProcess(),&child,0,FALSE,DUPLICATE_SAME_ACCESS);
     WaitForInputIdle(child,10000);Sleep(1000);require(WaitForSingleObject(child,0)==WAIT_TIMEOUT,"game exited at startup");
     require(!save(),"launcher modified settings while game was running");
-    DestroyWindow(window);require(WaitForSingleObject(child,0)==WAIT_TIMEOUT,"closing launcher terminated game");
+    SendMessageW(window,WM_CLOSE,0,0);require(!IsWindow(window),"launcher close confirmation was not removed");require(WaitForSingleObject(child,0)==WAIT_TIMEOUT,"closing launcher terminated game");
     std::cout<<"Native launcher Apply/conflict, Unicode paths, async cache reuse, unregister, actual SevenMania launch and launcher-independent child lifetime passed.\n";
     EnumWindows([](HWND h,LPARAM pid)->BOOL{DWORD owner{};GetWindowThreadProcessId(h,&owner);if(owner==DWORD(pid))PostMessageW(h,WM_CLOSE,0,0);return TRUE;},childPid);
     for(int i=0;i<500&&WaitForSingleObject(child,0)==WAIT_TIMEOUT;++i){confirmTestClose(childPid);Sleep(20);}

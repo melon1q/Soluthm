@@ -4903,11 +4903,13 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
         if (next >= 0 && next != current) {
             ListView_SetItemState(window, current, 0, LVIS_SELECTED | LVIS_FOCUSED);
             ListView_SetItemState(window, next, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-            gAudio.triggerEffect(L"click");
+            gAudio.triggerEffect(L"songlistscroll");
             beginSongListScroll(next);
         }
         return 0;
     }
+    if(message==WM_MOUSEWHEEL&&!gLoading&&!gPlaying&&!gShowingResult&&ListView_GetItemCount(window)>1&&GET_WHEEL_DELTA_WPARAM(wParam)!=0)
+        gAudio.triggerEffect(L"songlistscroll");
     if (message == WM_NCCALCSIZE || message == WM_NCPAINT) return 0;
     if (message == WM_NCHITTEST) return HTCLIENT;
     if (message == WM_NCDESTROY) RemoveWindowSubclass(window, songListSubclass, id);
@@ -4928,28 +4930,18 @@ LRESULT handleCustomDraw(LPARAM lParam) {
         HDC dc = draw->nmcd.hdc;
         const int saved = SaveDC(dc);
         SetBkMode(dc, TRANSPARENT);
-        // Restore the song-row bar styling while keeping every row at a fixed position.
-        fillRect(dc, bounds, row % 2 ? RGB(19, 23, 31) : RGB(25, 29, 37));
-        if (selected) {
-            const int height = std::max(1L, bounds.bottom - bounds.top);
-            for (int y = bounds.top; y < bounds.bottom; ++y) {
-                const int shade = (bounds.bottom - y) * 100 / height;
-                fillRect(dc, {bounds.left, y, bounds.right, y + 1}, RGB(10 + shade / 4, 36 + shade / 2, 65 + shade / 2));
-            }
-            fillRect(dc, {bounds.left, bounds.top, bounds.right, bounds.top + 2}, RGB(92, 210, 255));
-            fillRect(dc, {bounds.left, bounds.bottom - 2, bounds.right, bounds.bottom}, RGB(36, 125, 180));
-        } else {
-            fillRect(dc, {bounds.left, bounds.bottom - 1, bounds.right, bounds.bottom}, RGB(50, 56, 64));
-        }
+        // Keep native fallback geometry and flat colors aligned with RmlUi.
+        fillRect(dc,bounds,RGB(32,32,32));
+        bounds.left+=selected?4:20;bounds.right-=4;
+        fillRect(dc,bounds,selected?RGB(220,226,232):RGB(188,194,201));
+        SetTextColor(dc,RGB(35,42,51));
         const auto& groups = gSongSelection.groups();
         if (groupIndex < 0 || groupIndex >= static_cast<int>(groups.size())) {
             RECT loading = bounds;
             loading.left += 10;
-            SelectObject(dc, gListFont); SetTextColor(dc, RGB(173, 215, 238));
+            SelectObject(dc, gListFont); SetTextColor(dc, RGB(35, 42, 51));
             if(groupIndex==-1&&!gLoading){
-                const int h=std::max(1L,bounds.bottom-bounds.top);
-                for(int y=bounds.top;y<bounds.bottom;++y){const double t=double(y-bounds.top)/h;fillRect(dc,{bounds.left,y,bounds.right,y+1},RGB(int(139*(1-t)+37*t),int(168*(1-t)+59*t),int(186*(1-t)+78*t)));}
-                if(selected){fillRect(dc,{bounds.left,bounds.top,bounds.right,bounds.top+2},RGB(195,223,239));fillRect(dc,{bounds.left,bounds.bottom-2,bounds.right,bounds.bottom},RGB(82,121,149));}
+                fillRect(dc,bounds,selected?RGB(82,121,149):RGB(69,103,128));
                 SetTextColor(dc,RGB(242,246,250));
             }
             wchar_t text[1024]{};ListView_GetItemText(gList,row,1,text,1024);
@@ -4977,7 +4969,7 @@ LRESULT handleCustomDraw(LPARAM lParam) {
                     (selected ? gListSelectedFont : gListFont));
                 SetTextColor(dc, column == 0 ? songDifficultyColor(chart) :
                     !chart.playable ? RGB(128, 134, 145) : column == 1 ?
-                    (selected ? RGB(255, 255, 255) : RGB(151, 217, 242)) : RGB(192, 205, 218));
+                    (selected ? RGB(21, 28, 36) : RGB(35, 42, 51)) : RGB(35, 42, 51));
                 DrawTextW(dc, labels[static_cast<size_t>(column)].c_str(), -1, &cell,
                     DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | (column == 0 ? DT_CENTER : DT_LEFT));
                 x += width;
@@ -5288,8 +5280,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (header->hwndFrom == gList && header->code == LVN_KEYDOWN) {
             const auto key = reinterpret_cast<NMLVKEYDOWN*>(lParam)->wVKey;
             if((key==VK_BACK||key==VK_ESCAPE)&&navigateSongFolder(true))return 0;
-            if (key == VK_UP || key == VK_DOWN) gAudio.triggerEffect(L"click");
-            if (key == VK_RETURN) { if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup(); else beginSelectedChart(); return 0; }
+            if (key == VK_UP || key == VK_DOWN) gAudio.triggerEffect(L"songlistscroll");
+            if (key == VK_RETURN) { gAudio.triggerEffect(L"click"); if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup(); else beginSelectedChart(); return 0; }
             if (key == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (key == VK_RIGHT && cycleSelectedVariant(1)) return 0;
         }
@@ -5339,7 +5331,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             if (wParam == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (wParam == VK_RIGHT && cycleSelectedVariant(1)) return 0;
-            if (wParam == VK_RETURN) { if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup(); else beginSelectedChart(); return 0; }
+            if (wParam == VK_RETURN) { gAudio.triggerEffect(L"click"); if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup(); else beginSelectedChart(); return 0; }
         }
         break;
     case WM_SYSKEYDOWN:
@@ -5775,6 +5767,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     gAudio.loadEffect(L"levelchange", effectAssets / L"levelchange.mp3", effectLoadError);
     effectLoadError.clear();
     gAudio.loadEffect(L"click", effectAssets / L"click.mp3", effectLoadError);
+    gAudio.loadEffect(L"songlistscroll", effectAssets / L"songlistscroll.mp3", effectLoadError);
 #ifdef BMS_FRAME_DIAGNOSTICS
     gAudio.loadDiagnosticBeep();
 #endif
@@ -5886,6 +5879,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (!gPlaying && !gShowingResult && !gSettingsWindow && !gPracticeWindow && !gLoading &&
                 message.message == WM_KEYDOWN && message.wParam == VK_RETURN) {
                 if ((message.lParam & (1LL << 30)) == 0) {
+                    gAudio.triggerEffect(L"click");
                     if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup();
                     else beginSelectedChart();
                 }

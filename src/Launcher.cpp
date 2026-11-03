@@ -139,7 +139,7 @@ case WM_COMMAND:{int id=LOWORD(w);if(id==10&&HIWORD(w)==CBN_SELCHANGE)refreshRes
     if(id==40){select(modeChoice,0);select(fpsChoice,2);select(bufferChoice,3);select(resolutionChoice,0);SendMessageW(bgaCheck,BM_SETCHECK,BST_CHECKED,0);}
     if(id==41)save();if(id==42)launch();return 0;}
 case complete:{if(scanning)return 0;if(worker.joinable())worker.join();std::lock_guard lock(resultMutex);message(resultText);return 0;}
-case WM_CLOSE:if(MessageBoxW(hwnd,L"적용하지 않은 변경 사항은 저장되지 않습니다. 런처를 종료할까요?",L"SevenMania Launcher",MB_YESNO|MB_ICONQUESTION)==IDYES)DestroyWindow(hwnd);return 0;
+case WM_CLOSE:DestroyWindow(hwnd);return 0;
 case WM_DESTROY:cancelScan=true;if(worker.joinable())worker.join();if(gameProcess)CloseHandle(gameProcess);if(launcherFont)DeleteObject(launcherFont);PostQuitMessage(0);return 0;
 }return DefWindowProcW(hwnd,msg,w,l);}
 }

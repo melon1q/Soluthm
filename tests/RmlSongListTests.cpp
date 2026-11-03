@@ -140,6 +140,11 @@ int wmain(int argc, wchar_t** argv) {
             std::vector<std::uint32_t> ordinary,parent;
             for(auto kind:{bms::ui::SongEntryKind::Song,bms::ui::SongEntryKind::Folder,bms::ui::SongEntryKind::ParentFolder})for(bool selected:{false,true}){
                 row.kind=kind;row.selected=selected;surface.clear(0xff202020);require(types.paint(surface.dc,520,100,{row}),"entry state rendering failed");auto pixels=surface.snapshot();
+                const int left=selected?4:20;
+                require((pixels[30*520+left-1]&0xffffffu)==0x202020u,"song bar extends past its specified edge");
+                require((pixels[left]&0xffffffu)!=0x202020u,"song bar corner is still rounded");
+                const unsigned expected=kind==bms::ui::SongEntryKind::ParentFolder?(selected?0x527995u:0x456780u):(selected?0xdce2e8u:0xbcc2c9u);
+                for(int y=2;y<56;++y)require((pixels[y*520+500]&0xffffffu)==expected,"song bar background is not the expected flat color");
                 const auto name=std::to_wstring(int(kind))+(selected?L"-selected.png":L"-normal.png");saveImage(surface,output/(L"entry-"+name));
                 if(kind==bms::ui::SongEntryKind::Song&&!selected)ordinary=pixels;
                 if(kind==bms::ui::SongEntryKind::ParentFolder&&!selected){parent=pixels;require(parent!=ordinary,"parent folder used ordinary song styling");}

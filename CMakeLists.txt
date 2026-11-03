@@ -398,3 +398,7 @@ add_executable(SevenManiaStartupIntegrationTests tests/StartupSettingsIntegratio
 target_link_libraries(SevenManiaStartupIntegrationTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 bms_attach_song_list_ui(SevenManiaStartupIntegrationTests)
 add_test(NAME SevenManiaStartupIntegrationTests COMMAND SevenManiaStartupIntegrationTests "${CMAKE_BINARY_DIR}/Validation/LauncherEngine")
+
+# Optional user-provided navigation sound; missing assets never fail the build.
+add_custom_command(TARGET BmsPlayer POST_BUILD
+    COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_SOURCE_DIR}/Assets/songlistscroll.mp3" "-DDEST=$<TARGET_FILE_DIR:BmsPlayer>/Assets/songlistscroll.mp3" -P "${CMAKE_SOURCE_DIR}/cmake/CopyOptionalAsset.cmake")
