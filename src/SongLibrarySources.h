@@ -51,10 +51,11 @@ class SongLibrarySources {
     }
 public:
     std::vector<std::filesystem::path> roots;
-    bool originalFolders{}, individualCharts{};
+    bool originalFolders{}, individualCharts{}, collectVariants{};
     void initialize(const std::filesystem::path& primary,const std::filesystem::path& settings) {
         settings_=settings;roots={libraryResolvedPath(primary)};
         originalFolders=GetPrivateProfileIntW(L"SongLibrary",L"OriginalFolders",0,settings.c_str())!=0;
+        collectVariants=GetPrivateProfileIntW(L"SongLibrary",L"CollectVariants",0,settings.c_str())!=0;
         individualCharts=GetPrivateProfileIntW(L"SongLibrary",L"IndividualCharts",0,settings.c_str())!=0;
         // Enumerate a variable-size INI section; no fixed source-count limit.
         std::vector<wchar_t> section(4096);
@@ -82,7 +83,8 @@ public:
         section.push_back(0);if(section.size()==1)section.push_back(0);
         return WritePrivateProfileSectionW(L"SongLibrarySources",section.data(),settings_.c_str()) &&
             WritePrivateProfileStringW(L"SongLibrary",L"OriginalFolders",originalFolders?L"1":L"0",settings_.c_str()) &&
-            WritePrivateProfileStringW(L"SongLibrary",L"IndividualCharts",individualCharts?L"1":L"0",settings_.c_str());
+            WritePrivateProfileStringW(L"SongLibrary",L"IndividualCharts",individualCharts?L"1":L"0",settings_.c_str()) &&
+            WritePrivateProfileStringW(L"SongLibrary",L"CollectVariants",collectVariants?L"1":L"0",settings_.c_str());
     }
     std::filesystem::path cacheDirectory(const std::filesystem::path& root)const {
         if(libraryPathKey(root)==libraryPathKey(roots.front()))return roots.front()/L".sevenmania-index";

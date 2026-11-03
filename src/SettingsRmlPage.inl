@@ -14,8 +14,8 @@ void syncLibrarySettings() {
     gRmlSettingsPage.setValue("library-sources",std::to_string(gLibrarySourceSelection));
     gRmlSettingsPage.setOptions("library-navigation",{{"0","스마트 탐색"},{"1","원본 폴더 탐색"}});
     gRmlSettingsPage.setValue("library-navigation",gLibrarySources.originalFolders?"1":"0");
-    gRmlSettingsPage.setOptions("library-grouping",{{"0","그룹 보기"},{"1","개별 채보 보기"}});
-    gRmlSettingsPage.setValue("library-grouping",gLibrarySources.individualCharts?"1":"0");
+    gRmlSettingsPage.setOptions("library-grouping",{{"0","그룹 보기 (음원 기준)"},{"1","개별 채보 보기"},{"2","같은 곡 차분 모아 보기 (SP / DP)"}});
+    gRmlSettingsPage.setValue("library-grouping",gLibrarySources.individualCharts?"1":gLibrarySources.collectVariants?"2":"0");
     const bool allowed=!gPlaying&&!gShowingResult&&!gLoading;
     for(auto id:{"library-add","library-refresh","library-rescan","library-navigation","library-grouping"})gRmlSettingsPage.setEnabled(id,allowed);
     gRmlSettingsPage.setEnabled("library-remove",allowed&&gLibrarySourceSelection>0);
@@ -109,7 +109,7 @@ bool showRmlSettingsPage() {
                     if(id=="library-sources"){try{gLibrarySourceSelection=std::stoull(value);}catch(...){}PostMessageW(gWindow,WM_LIBRARY_ACTION,7,0);return;}
                     if(gPlaying||gShowingResult||gLoading)return;
                     if(id=="library-navigation"&&(value=="0"||value=="1")){gLibrarySources.originalFolders=value=="1";PostMessageW(gWindow,WM_LIBRARY_ACTION,5,0);return;}
-                    if(id=="library-grouping"&&(value=="0"||value=="1")){gLibrarySources.individualCharts=value=="1";PostMessageW(gWindow,WM_LIBRARY_ACTION,6,0);return;}
+                    if(id=="library-grouping"&&(value=="0"||value=="1"||value=="2")){gLibrarySources.individualCharts=value=="1";gLibrarySources.collectVariants=value=="2";PostMessageW(gWindow,WM_LIBRARY_ACTION,6,0);return;}
                     for(const auto& [name,action]:{std::pair{"library-add",1},{"library-remove",2},{"library-rescan",3},{"library-refresh",4}})
                         if(id==name){PostMessageW(gWindow,WM_LIBRARY_ACTION,action,0);return;}
                 }

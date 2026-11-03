@@ -1401,6 +1401,7 @@ void toggleSongSort() {
 }
 
 void buildSongGroups() {
+    gSongSelection.setCollectVariants(gLibrarySources.collectVariants);
     gSongSelection.setIndividualCharts(gLibrarySources.individualCharts);
     gSongSelection.rebuild(gCharts);
 }

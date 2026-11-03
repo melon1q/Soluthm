@@ -146,6 +146,21 @@ int main() {
         require(individualIndices.size()==charts.size(),"individual view lost or duplicated a chart");
         model.setIndividualCharts(false);model.rebuild(charts);
         require(model.groups().size()==7,"group view did not restore after individual view");
+        std::vector<bms::Chart> variants;
+        int serial=0;
+        for(auto title:{L"Oekaki [DP Another]",L"Oekaki [DP Hyper]",L"Oekaki [DP Normal]",L"Oekaki [SP Another]",L"Oekaki [SP Hyper]",L"Oekaki [SP Normal]"}){
+            const bool dp=serial<3;auto c=chart(title,L"Oekaki",(std::to_wstring(serial++)+L".bms").c_str(),true,L"9",L"",dp?bms::ChartMode::FourteenKey:bms::ChartMode::SevenKey);
+            c.catalogOnly=true;c.catalogGroupKey=dp?L"audio:1258:dp":L"audio:1259:sp";variants.push_back(c);
+        }
+        variants.push_back(chart(L"Other song",L"Oekaki",L"other.bms",true,L"3",L""));
+        variants.push_back(chart(L"Oekaki [SP Hyper]",L"Separate",L"separate.bms",true,L"3",L""));
+        model.setIndividualCharts(false);model.setCollectVariants(false);model.rebuild(variants);require(model.groups().size()==4,"strict resource grouping changed");
+        model.setCollectVariants(true);model.rebuild(variants);require(model.groups().size()==3,"collect mode merged different titles/directories or split SP/DP");
+        std::set<size_t> collected;int found=-1;
+        for(size_t i=0;i<model.groups().size();++i){const auto& g=model.groups()[i];if(g.chartIndices.size()==6)found=int(i);for(auto index:g.chartIndices)require(collected.insert(index).second,"collect mode duplicated a chart");}
+        require(found>=0&&collected.size()==variants.size(),"collect mode lost a variant");model.selectGroup(found);const int firstVariant=model.selectedChartIndex();
+        for(int i=0;i<6;++i)require(model.cycleSelectedVariant(1),"collected variant selection failed");require(model.selectedChartIndex()==firstVariant,"collected variants did not wrap");
+        model.setIndividualCharts(true);model.rebuild(variants);require(model.groups().size()==variants.size(),"individual mode no longer overrides collection");
         std::cout << "Song selection behavior contract passed.\n";
         return 0;
     } catch (const std::exception& error) {

@@ -140,8 +140,9 @@ inline std::vector<std::wstring> canonicalSongTitles(const std::vector<Chart>& c
     return titles;
 }
 
-inline std::wstring songGroupIdentity(const Chart& chart, const std::wstring& title) {
-    return songDirectoryIdentity(chart)+L"|"+toLower(title)+L"|"+songResourceIdentity(chart);
+inline std::wstring songGroupIdentity(const Chart& chart, const std::wstring& title, bool collectVariants=false) {
+    const auto song=songDirectoryIdentity(chart)+L"|"+toLower(title);
+    return collectVariants?song:song+L"|"+songResourceIdentity(chart);
 }
 
 } // namespace bms::ui

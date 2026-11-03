@@ -24,6 +24,13 @@ std::string read(const fs::path& file) {
     return {(std::istreambuf_iterator<char>(input)), {}};
 }
 int wmain(int argc, wchar_t** argv) {
+    if(argc==3&&std::wstring(argv[1])==L"--collect-variants"){
+        auto charts=bms::SongMetadataCache(fs::absolute(argv[2]),0).snapshot();bms::ui::SongSelectionModel model;model.setCollectVariants(true);model.rebuild(charts);
+        std::set<size_t> seen;std::map<fs::path,size_t> expected,actual;size_t oekakiGroups=0;
+        for(const auto& c:charts)if(bms::toLower(c.title).starts_with(L"oekaki"))++expected[c.path.parent_path()];
+        for(const auto& group:model.groups()){for(auto index:group.chartIndices)require(seen.insert(index).second,"collection duplicated cached chart");if(bms::toLower(group.title)==L"oekaki"){++oekakiGroups;const auto parent=charts[group.chartIndices.front()].path.parent_path();require(!actual.contains(parent),"Oekaki is still split within a directory");actual[parent]=group.chartIndices.size();std::cout<<"Oekaki variants="<<group.chartIndices.size()<<'\n';}}
+        require(!expected.empty()&&expected==actual&&seen.size()==charts.size(),"cached Oekaki grouping lost charts");std::cout<<"cached charts="<<charts.size()<<" Oekaki groups="<<oekakiGroups<<"; same-directory variants consolidated, all chart indices retained\n";return 0;
+    }
     if(argc==3&&std::wstring(argv[1])==L"--root-policy"){
         const auto root=fs::absolute(argv[2]);auto charts=bms::SongMetadataCache(root,0).snapshot();require(!charts.empty(),"real cache fixture empty");
         for(bool original:{false,true}){bms::ui::SongFolderNavigation home;home.configure({root},original);home.build(charts);
@@ -353,8 +360,8 @@ int wmain(int argc, wchar_t** argv) {
         bms::ui::SongFolderNavigation switched;switched.configure(sources.roots,true);switched.restore(primary/L"Event"/L"Song A",multi.charts);switched.build(multi.charts);
         switched.configure(sources.roots,false);switched.build(multi.charts);require(switched.location()==primary/L"Event"&&switched.accepts(primary/L"Event"/L"Song A"/L"normal.bms"),"mode switch left cursor inside a hidden song directory");
         bms::SongIndexWorker multiWorker;multiWorker.start(sources,[]{});multiWorker.cancel();require(!multiWorker.take()&&!multiWorker.running(),"cancelled multi-root scan leaked publication/thread");
-        sources.originalFolders=true;sources.individualCharts=true;require(sources.save(),"view preferences save failed");
-        restored.initialize(primary,config);require(restored.originalFolders&&restored.individualCharts,"view preferences lost on restart");
+        sources.originalFolders=true;sources.individualCharts=true;sources.collectVariants=true;require(sources.save(),"view preferences save failed");
+        restored.initialize(primary,config);require(restored.originalFolders&&restored.individualCharts&&restored.collectVariants,"view preferences lost on restart");
         std::cout << "Library: complete and partial media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
     } catch (const bms::LibraryError& error) {
         const int length = WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, nullptr, 0, nullptr, nullptr);

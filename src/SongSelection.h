@@ -32,6 +32,7 @@ public:
 
     void clear();
     void rebuild(std::vector<Chart>& charts);
+    void setCollectVariants(bool enabled) noexcept { collectVariants_=enabled; }
     void setIndividualCharts(bool enabled) noexcept { individualCharts_=enabled; }
     void sort();
     void toggleSort();
@@ -45,6 +46,7 @@ public:
 
 private:
     bool individualCharts_{};
+    bool collectVariants_{};
     void rebuildGroupIndex();
     bool refreshRustProjection(std::vector<Chart>* charts = nullptr);
 

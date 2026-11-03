@@ -58,7 +58,7 @@ void SongSelectionModel::rebuild(std::vector<Chart>& charts) {
 
     for (size_t chartIndex = 0; chartIndex < charts.size(); ++chartIndex) {
         const auto& chart = charts[chartIndex];
-        auto identity = individualCharts_ ? toLower(chart.path.lexically_normal().generic_wstring()) : songGroupIdentity(chart, baseTitles[chartIndex]);
+        auto identity = individualCharts_ ? toLower(chart.path.lexically_normal().generic_wstring()) : songGroupIdentity(chart, baseTitles[chartIndex],collectVariants_);
         auto [entry, inserted] = byIdentity.try_emplace(std::move(identity), groups_.size());
         if (inserted) {
             SongGroup group;

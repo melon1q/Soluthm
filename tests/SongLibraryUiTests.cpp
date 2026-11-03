@@ -44,6 +44,9 @@ int wmain(int argc,wchar_t** argv){
         for(auto id:{"library-sources","library-add","library-remove","library-rescan","library-refresh","library-navigation","library-grouping","library-status"}){auto r=gRmlSettingsPage.bounds(id);require(r.right>r.left&&r.bottom>r.top,"library UI control has no layout");}
         selectLast("library-navigation");require(gLibrarySources.originalFolders,"original mode selection event did not apply");
         selectLast("library-grouping");require(gLibrarySources.individualCharts&&gSongSelection.groups().size()==3,"individual mode selection event did not apply");
+        selectLast("library-grouping");require(gLibrarySources.collectVariants&&!gLibrarySources.individualCharts&&gSongSelection.groups().size()==2,"collect mode event did not rebuild groups");
+        bms::SongLibrarySources collectedSettings;collectedSettings.initialize(primary,gSettingsFile);require(collectedSettings.collectVariants&&!collectedSettings.individualCharts,"collection preference did not persist");
+        gLibrarySources.individualCharts=true;gLibrarySources.collectVariants=false;applyLibraryView();syncLibrarySettings();
         gRmlSettingsPage.focus("library-refresh");paint();
         paint(output/L"library-management.png");
         // A completed worker must not replace charts under an open settings UI.
