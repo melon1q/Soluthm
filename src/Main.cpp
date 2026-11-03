@@ -20,6 +20,7 @@ bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
 #include "SongLibrary.h"
+#include "SharedStartupSettings.h"
 #include "SongImportDialog.h"
 #include "SongSelection.h"
 #include "SongFolderNavigation.h"
@@ -675,6 +676,7 @@ bool applyLaneKeys(const std::array<UINT, 8>& keys) {
 
 void loadDisplaySettings() {
     if (gSettingsFile.empty()) return;
+    const auto startup=sevenmania::readStartupSettings(gSettingsFile);
     gBrowseBackgroundMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Background", 2, gSettingsFile.c_str())), 0, 3);
     gBackgroundBlur = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Blur", 20, gSettingsFile.c_str())), 0, 100);
     gBackgroundOpacity = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Opacity", 10, gSettingsFile.c_str())), 0, 100);
@@ -701,14 +703,13 @@ void loadDisplaySettings() {
     for (size_t i = 0; i < volumeKeys.size(); ++i)
         gVolumes[i] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", volumeKeys[i], 100, gSettingsFile.c_str())), 0, 100);
     gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]);
-    const int fps = static_cast<int>(GetPrivateProfileIntW(L"Display", L"FPS", 240, gSettingsFile.c_str()));
+    const int fps = startup.fps;
     if (std::find(frameRateValues.begin(), frameRateValues.end(), fps) != frameRateValues.end()) gTargetFps = fps;
     gJudgeLineOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"JudgeLineOffset", 0, gSettingsFile.c_str())), JUDGE_OFFSET_MIN, JUDGE_OFFSET_MAX);
     gLaneTransparency = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneTransparency", 34, gSettingsFile.c_str())), 0, 100);
-    const int oldDarkness = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"BGADarkness", 50, gSettingsFile.c_str())), 0, 100);
-    const int brightness = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"Brightness", 100 - oldDarkness, gSettingsFile.c_str())), 0, 100);
+    const int brightness = startup.brightness;
     gBgaBrightness = (brightness + 5) / 10 * 10; gBgaDarkness = 100 - gBgaBrightness;
-    gScreenMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"ScreenMode", 0, gSettingsFile.c_str())), 0, 2);
+    gScreenMode = startup.mode;
     gLaneCoverPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneCover", 0, gSettingsFile.c_str())), 0, 100);
     for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
         const std::wstring key = L"Separator" + std::to_wstring(i);
@@ -725,7 +726,7 @@ void loadDisplaySettings() {
     gSkinComboMode=std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Skin",L"ComboMode",-1,gSettingsFile.c_str())),-1,1);
     gComboTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"ComboTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     gJudgementTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
-    const int bufferFrames = static_cast<int>(GetPrivateProfileIntW(L"Sound", L"BufferFrames", 256, gSettingsFile.c_str()));
+    const int bufferFrames = startup.buffer;
     gSoundBufferFrames = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), bufferFrames) != SOUND_BUFFER_OPTIONS.end() ? bufferFrames : 256;
     gAudio.setBufferFrames(static_cast<uint32_t>(gSoundBufferFrames));
     gNoteHeight = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"NoteHeight", 12, gSettingsFile.c_str())), 4, 32);
@@ -735,8 +736,8 @@ void loadDisplaySettings() {
         const UINT value = GetPrivateProfileIntW(L"NoteColors", key.c_str(), gLaneColors[lane%8], gSettingsFile.c_str());
         if (value < gPalette.size()) gLaneColors[lane%8] = static_cast<int>(value);
     }
-    const int resolutionWidth = static_cast<int>(GetPrivateProfileIntW(L"Display", L"ResolutionWidth", 0, gSettingsFile.c_str()));
-    const int resolutionHeight = static_cast<int>(GetPrivateProfileIntW(L"Display", L"ResolutionHeight", 0, gSettingsFile.c_str()));
+    const int resolutionWidth = startup.width;
+    const int resolutionHeight = startup.height;
     gResolutionConfigured = resolutionWidth > 0 && resolutionHeight > 0;
     gResolutionWidth = gResolutionConfigured ? resolutionWidth : 0;
     gResolutionHeight = gResolutionConfigured ? resolutionHeight : 0;
@@ -1009,14 +1010,7 @@ void initializeSettingsPath() {
     gSettingsFile = executableFolder() / L"BmsPlayer-profile.ini";
     return;
 #endif
-    std::wstring appData(32768, L'\0');
-    const DWORD length = GetEnvironmentVariableW(L"APPDATA", appData.data(), static_cast<DWORD>(appData.size()));
-    if (length == 0 || length >= appData.size()) return;
-    appData.resize(length);
-    const auto folder = std::filesystem::path(appData) / L"BmsPlayer";
-    std::error_code ec;
-    std::filesystem::create_directories(folder, ec);
-    if (!ec) gSettingsFile = folder / L"keybindings.ini";
+    try { gSettingsFile=sevenmania::settingsPath(); } catch(...) { gSettingsFile.clear(); }
 }
 
 std::wstring normalizedRecordPath(const std::filesystem::path& path) {
@@ -5738,6 +5732,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (arguments) LocalFree(arguments);
 
     initializeSettingsPath();
+    sevenmania::SettingsGate settingsGate(gSettingsFile);
+    if(!settingsGate.acquire()){MessageBoxW(nullptr,L"게임 또는 런처의 설정/캐시 작업이 실행 중입니다.",L"SevenMania",MB_ICONINFORMATION);return 0;}
     gLibrarySources.initialize(executableFolder()/L"Songs",gSettingsFile);
     gPlayRecordsFile = gSettingsFile.empty() ? executableFolder() / L"BmsPlayer-records.ini" :
         gSettingsFile.parent_path() / L"BmsPlayer-records.ini";
@@ -5823,6 +5819,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         MFShutdown(); if (gTimerResolutionRequested) timeEndPeriod(1); CoUninitialize(); return 1;
     }
     setStatus(L"곡 라이브러리를 준비하고 있습니다...");
+    sevenmania::placeConfiguredMonitor(window,gSettingsFile);
     ShowWindow(window, show);
     applyScreenMode(true);
     UpdateWindow(window);

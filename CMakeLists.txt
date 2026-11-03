@@ -379,3 +379,22 @@ bms_attach_song_list_ui(BmsHudFrameProfile)
 add_custom_command(TARGET BmsHudFrameProfile POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets" "$<TARGET_FILE_DIR:BmsHudFrameProfile>/Assets")
 
 add_custom_command(TARGET BmsPlayer POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/hud-fast.png" "${CMAKE_SOURCE_DIR}/Assets/hud-slow.png" "$<TARGET_FILE_DIR:BmsPlayer>/Assets")
+
+# Launcher shares the existing native engine's configuration and metadata cache.
+add_executable(SevenManiaLauncher WIN32 src/Launcher.cpp src/app.rc)
+target_link_libraries(SevenManiaLauncher PRIVATE bms_core comctl32 shell32 ole32)
+add_custom_command(TARGET BmsPlayer POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:BmsPlayer> $<TARGET_FILE_DIR:BmsPlayer>/SevenMania.exe)
+add_executable(SevenManiaLauncherTests tests/LauncherTests.cpp)
+target_link_libraries(SevenManiaLauncherTests PRIVATE bms_core)
+add_test(NAME SevenManiaLauncherTests COMMAND SevenManiaLauncherTests "${CMAKE_BINARY_DIR}/Validation/Launcher")
+
+add_executable(SevenManiaLauncherUiTests tests/LauncherUiTests.cpp)
+target_link_libraries(SevenManiaLauncherUiTests PRIVATE bms_core comctl32 shell32 ole32 gdiplus)
+add_dependencies(SevenManiaLauncherUiTests BmsPlayer)
+add_test(NAME SevenManiaLauncherUiTests COMMAND SevenManiaLauncherUiTests "${CMAKE_BINARY_DIR}/Validation/LauncherUI" "$<TARGET_FILE_DIR:BmsPlayer>")
+set_tests_properties(SevenManiaLauncherUiTests PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+add_executable(SevenManiaStartupIntegrationTests tests/StartupSettingsIntegrationTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+target_link_libraries(SevenManiaStartupIntegrationTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+bms_attach_song_list_ui(SevenManiaStartupIntegrationTests)
+add_test(NAME SevenManiaStartupIntegrationTests COMMAND SevenManiaStartupIntegrationTests "${CMAKE_BINARY_DIR}/Validation/LauncherEngine")
