@@ -24,6 +24,17 @@ std::string read(const fs::path& file) {
     return {(std::istreambuf_iterator<char>(input)), {}};
 }
 int wmain(int argc, wchar_t** argv) {
+    if(argc==3&&std::wstring(argv[1])==L"--root-policy"){
+        const auto root=fs::absolute(argv[2]);auto charts=bms::SongMetadataCache(root,0).snapshot();require(!charts.empty(),"real cache fixture empty");
+        for(bool original:{false,true}){bms::ui::SongFolderNavigation home;home.configure({root},original);home.build(charts);
+            for(const auto& c:charts)require(!home.accepts(c.path),"ROOT exposed a song");
+            std::vector<bms::ui::SongFolderNavigation> pending{home};std::map<fs::path,int> paths;size_t visits=0;
+            while(!pending.empty()){auto n=std::move(pending.back());pending.pop_back();n.build(charts);require(++visits<10000,"navigation cycle");for(const auto& c:charts)if(n.accepts(c.path))++paths[c.path];for(size_t i=0;i<n.folders.size();++i){auto child=n;child.enter(-3-int(i));pending.push_back(std::move(child));}}
+            require(paths.size()==charts.size(),"ROOT policy lost real chart paths");for(const auto& [path,count]:paths)require(count==1,"ROOT policy duplicated charts");
+            std::cout<<"original="<<original<<" root_songs=0 reachable="<<paths.size()<<" visits="<<visits<<'\n';
+            if(!original){std::set<fs::path> printed;for(const auto& c:charts){auto title=bms::toLower(c.title);if((title.find(L"freedom dive")!=std::wstring::npos||title.find(L"cat rotation")!=std::wstring::npos||title.find(L"cutter")!=std::wstring::npos)&&printed.insert(c.path.parent_path()).second)std::wcout<<L"path="<<c.path.wstring()<<L" display="<<home.displayParent(c.path).wstring()<<L"\n";}}
+        }return 0;
+    }
     if(argc==4&&std::wstring(argv[1])==L"--library2-profile"){
         const auto directory=fs::absolute(argv[2]),output=fs::absolute(argv[3]);fs::create_directories(output);
         const auto storage=output/(L"cache-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
@@ -241,8 +252,15 @@ int wmain(int argc, wchar_t** argv) {
         auto update=indexWorker.take();require(update&&update->charts.size()==1&&std::find(update->folders.begin(),update->folders.end(),cachedRoot/L"empty-빈폴더")!=update->folders.end(),"background update or empty folder missing");
         indexWorker.cancel();indexWorker.start(cachedRoot,[]{});indexWorker.cancel();require(!indexWorker.take(),"cancelled worker published a stale result");
         bms::ui::SongFolderNavigation navigation;navigation.root(cachedRoot);navigation.build(initial);
-        require(navigation.folders.size()==1&&navigation.accepts(cachedRoot/L"root.bms"),"root folder index incorrect");
-        navigation.remember(2);navigation.enter(-3);navigation.build(initial);
+        require(navigation.folders.size()==2&&!navigation.accepts(cachedRoot/L"root.bms"),"ROOT must contain folders only");
+        const auto rootSongs=std::find(navigation.folders.begin(),navigation.folders.end(),fs::path(L"ROOT SONGS"));
+        require(rootSongs!=navigation.folders.end(),"direct root charts have no virtual folder");
+        navigation.enter(-3-int(rootSongs-navigation.folders.begin()));navigation.build(initial);
+        require(navigation.accepts(cachedRoot/L"root.bms")&&!navigation.accepts(cachedRoot/L"A"/L"B"/L"nested.bms"),"ROOT SONGS is not isolated");
+        navigation.save(cachedRoot/L"root.bms");bms::ui::SongFolderNavigation restoredRoot;restoredRoot.root(cachedRoot);restoredRoot.restoreSaved(initial);restoredRoot.build(initial);
+        require(restoredRoot.location()==L"ROOT SONGS"&&restoredRoot.accepts(cachedRoot/L"root.bms"),"ROOT SONGS restoration failed");
+        require(navigation.back()&&navigation.isRoot(),"ROOT SONGS back failed");navigation.build(initial);
+        navigation.remember(2);navigation.enter(-3-int(std::find(navigation.folders.begin(),navigation.folders.end(),cachedRoot/L"A")-navigation.folders.begin()));navigation.build(initial);
         require(navigation.folders.empty()&&!navigation.accepts(cachedRoot/L"root.bms")&&navigation.accepts(cachedRoot/L"A"/L"B"/L"nested.bms"),"leaf song folder was not flattened");
         navigation.enter(-3);require(navigation.accepts(cachedRoot/L"A"/L"B"/L"nested.bms"),"deep chart inaccessible");
         require(navigation.back()&&navigation.cursor()==2,"parent/cursor restoration failed");
@@ -269,9 +287,9 @@ int wmain(int argc, wchar_t** argv) {
         fs::create_directories(graphDirectory/L"empty");fs::create_directories(graphDirectory/L"Event"/L"Song A"/L"audio");
         std::vector<bms::ui::SongGroup> graphGroups;for(const auto& indices:std::vector<std::vector<size_t>>{{0,1},{2},{3},{4},{5},{6},{7},{8},{9}}){bms::ui::SongGroup group;group.chartIndices=indices;graphGroups.push_back(group);}
         bms::ui::SongFolderNavigation graphRoot;graphRoot.root(graphDirectory);graphRoot.knownFolders={graphDirectory/L"empty",graphDirectory/L"Event"/L"Song A"/L"audio"};graphRoot.build(graph,&graphGroups);
-        require(std::find(graphRoot.folders.begin(),graphRoot.folders.end(),graphDirectory/L"Misc")==graphRoot.folders.end()&&graphRoot.accepts(graph[5].path),"group count incorrectly prevented a leaf directory from flattening");
+        require(std::find(graphRoot.folders.begin(),graphRoot.folders.end(),graphDirectory/L"Misc")!=graphRoot.folders.end()&&!graphRoot.accepts(graph[5].path),"ROOT leaf directory must remain navigable");
         std::map<fs::path,int> reachable;std::vector<bms::ui::SongFolderNavigation> pending{graphRoot};size_t visits=0;
-        while(!pending.empty()){auto node=std::move(pending.back());pending.pop_back();node.build(graph,&graphGroups);require(++visits<100,"folder cycle detected");
+        while(!pending.empty()){auto node=std::move(pending.back());pending.pop_back();node.build(graph,&graphGroups);if(node.isRoot())for(const auto& c:graph)require(!node.accepts(c.path),"ROOT contains music");require(++visits<100,"folder cycle detected");
             for(const auto& c:graph)if(node.accepts(c.path))++reachable[c.path];
             for(size_t i=0;i<node.folders.size();++i){auto child=node;child.enter(-3-int(i));pending.push_back(std::move(child));}}
         require(reachable.size()==graph.size(),"automatic folder traversal lost charts");for(const auto& [path,count]:reachable){(void)path;require(count==1,"automatic folder traversal duplicated charts");}
