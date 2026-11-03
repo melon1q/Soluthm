@@ -32,7 +32,8 @@ inline std::filesystem::path libraryResolvedPath(const std::filesystem::path& pa
     return result;
 }
 class SongLibrarySources {
-    std::filesystem::path settings_;
+    std::filesystem::path settings_,cacheRoot_;
+    bool initialized_{};
     // INI files may already be ANSI. ASCII encoding preserves every UTF-16
     // path without changing the user's existing settings-file encoding.
     static std::wstring encodePath(const std::filesystem::path& path) {
@@ -53,7 +54,8 @@ public:
     std::vector<std::filesystem::path> roots;
     bool originalFolders{}, individualCharts{}, collectVariants{};
     void initialize(const std::filesystem::path& primary,const std::filesystem::path& settings) {
-        settings_=settings;roots={libraryResolvedPath(primary)};
+        settings_=settings;initialized_=true;roots.clear();
+        cacheRoot_=settings.empty()?libraryResolvedPath(primary).parent_path()/L".sevenmania-index"/L"libraries":std::filesystem::absolute(settings).parent_path()/L".sevenmania-index"/L"libraries";
         originalFolders=GetPrivateProfileIntW(L"SongLibrary",L"OriginalFolders",0,settings.c_str())!=0;
         collectVariants=GetPrivateProfileIntW(L"SongLibrary",L"CollectVariants",0,settings.c_str())!=0;
         individualCharts=GetPrivateProfileIntW(L"SongLibrary",L"IndividualCharts",0,settings.c_str())!=0;
@@ -75,22 +77,27 @@ public:
         roots.push_back(std::move(value));return true;
         }catch(const std::filesystem::filesystem_error&){return false;}
     }
-    bool remove(size_t index) {if(index==0||index>=roots.size())return false;roots.erase(roots.begin()+index);return true;}
+    bool remove(size_t index) {if(index>=roots.size())return false;roots.erase(roots.begin()+index);return true;}
     bool save()const {
         if(settings_.empty())return false;
         std::wstring section;
-        for(size_t i=1;i<roots.size();++i){section+=L"Root"+std::to_wstring(i)+L"="+encodePath(roots[i]);section.push_back(0);}
+        for(size_t i=0;i<roots.size();++i){section+=L"Root"+std::to_wstring(i+1)+L"="+encodePath(roots[i]);section.push_back(0);}
         section.push_back(0);if(section.size()==1)section.push_back(0);
         return WritePrivateProfileSectionW(L"SongLibrarySources",section.data(),settings_.c_str()) &&
             WritePrivateProfileStringW(L"SongLibrary",L"OriginalFolders",originalFolders?L"1":L"0",settings_.c_str()) &&
             WritePrivateProfileStringW(L"SongLibrary",L"IndividualCharts",individualCharts?L"1":L"0",settings_.c_str()) &&
             WritePrivateProfileStringW(L"SongLibrary",L"CollectVariants",collectVariants?L"1":L"0",settings_.c_str());
     }
+    bool configured()const{return initialized_;}
+    std::vector<std::filesystem::path> navigationRoots()const{
+        if(roots.empty())return {};
+        std::vector<std::filesystem::path> out{cacheRoot_/L"Navigation"};out.insert(out.end(),roots.begin(),roots.end());return out;
+    }
     std::filesystem::path cacheDirectory(const std::filesystem::path& root)const {
-        if(libraryPathKey(root)==libraryPathKey(roots.front()))return roots.front()/L".sevenmania-index";
+        if(cacheRoot_.empty())return root/L".sevenmania-index"; // Explicit low-level scanner compatibility.
         uint64_t hash=14695981039346656037ull;
         for(auto c:libraryPathKey(root))hash=(hash^uint16_t(c))*1099511628211ull;
-        return roots.front()/L".sevenmania-index"/L"sources"/std::to_wstring(hash);
+        return cacheRoot_/std::to_wstring(hash);
     }
     std::vector<std::filesystem::path> scanRoots()const {
         std::vector<std::filesystem::path> out;

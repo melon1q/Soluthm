@@ -313,7 +313,10 @@ int wmain(int argc, wchar_t** argv) {
         write(external/L"大会"/L"曲 !"/L"song.bms",header+"#00011:01\n");
         const auto config=root/L"library2.ini";
         bms::SongLibrarySources sources;sources.initialize(primary,config);
-        require(sources.roots.size()==1&&sources.add(external),"external library registration failed");
+        require(sources.roots.empty()&&bms::snapshotSongLibraries(sources).empty()&&bms::scanSongLibraries(sources).charts.empty(),"Songs was implicitly registered");
+        bms::ui::SongFolderNavigation emptyNavigation;emptyNavigation.configure(sources.navigationRoots(),false);emptyNavigation.build(graph);
+        for(const auto& c:graph)require(!emptyNavigation.accepts(c.path),"empty sources exposed unrelated charts");
+        require(sources.add(primary)&&sources.add(external),"explicit library registration failed");
         require(!sources.add(external/L".")&&!sources.add(fs::path(bms::toLower(external.wstring()))),"case/normalized source duplicate registered");
         require(sources.add(external/L"大会")&&sources.scanRoots().size()==2,"overlapping roots were not collapsed for scanning");
         require(sources.save(),"source settings could not be saved");
@@ -341,7 +344,8 @@ int wmain(int argc, wchar_t** argv) {
         require(sources.add(primary.parent_path()),"ancestor root registration failed");
         multi=bms::scanSongLibraries(sources);require(multi.charts.size()==5,"ancestor root caused duplicate charts");
         require(traverse(false)==traverse(true),"overlapping source topology lost charts");
-        require(sources.remove(sources.roots.size()-1)&&sources.remove(2)&&sources.remove(1)&&!sources.remove(0),"source removal/default protection failed");
+        require(sources.remove(sources.roots.size()-1)&&sources.remove(2)&&sources.remove(1),"source removal failed");
+        auto emptySources=sources;require(emptySources.remove(0)&&emptySources.roots.empty(),"first registered root could not be removed");
         require(fs::is_regular_file(external/L"大会"/L"曲 !"/L"song.bms"),"unregister deleted original files");
         sources.add(external);sources.add(root/L"disconnected");
         multi=bms::scanSongLibraries(sources);require(multi.charts.size()==5&&multi.warnings.size()==1,"missing external root was not safely reported");

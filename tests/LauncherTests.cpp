@@ -16,7 +16,7 @@ int wmain(int argc,wchar_t** argv){if(argc!=2)return 2;try{
     std::atomic_bool ready{},finish{},acquired{};std::thread game([&]{sevenmania::SettingsGate gate(file);acquired=gate.acquire();ready=true;while(!finish)std::this_thread::yield();});
     while(!ready)std::this_thread::yield();bool blocked=!sevenmania::atomicSettingsUpdate(file,[](auto){return true;});finish=true;game.join();require(acquired&&blocked,"game/launcher concurrency gate failed");
     require(sevenmania::atomicSettingsUpdate(file,[&](auto temp){bms::SongLibrarySources sources;sources.initialize(folder/L"Songs",temp);sources.add(folder/L"外部 曲");return sources.save();}),"source transaction failed");
-    bms::SongLibrarySources sources;sources.initialize(folder/L"Songs",file);require(sources.roots.size()==2,"shared sources lost after restart");
+    bms::SongLibrarySources sources;sources.initialize(folder/L"Songs",file);require(sources.roots.size()==1,"shared sources lost after restart");
     SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",file.c_str());require(sevenmania::settingsPath()==file,"game/launcher config resolution differs");
     require(sevenmania::iniText(file,L"Unknown",L"Keep")==L"original","source save overwrote existing keys");
     std::cout<<"Shared launcher settings: legacy defaults, VSync, atomic rollback, game exclusion, Unicode source persistence and shared path passed.\n";return 0;

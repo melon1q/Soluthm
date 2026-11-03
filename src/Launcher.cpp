@@ -36,7 +36,7 @@ void select(HWND c,int i){SendMessageW(c,CB_SETCURSEL,i,0);}
 void message(const std::wstring& text){SetWindowTextW(statusText,text.c_str());}
 void showPage(){int n=TabCtrl_GetCurSel(tab);for(auto [c,p]:pages)ShowWindow(c,p==n?SW_SHOW:SW_HIDE);}
 void label(const wchar_t* text,int y,int page){control(L"STATIC",text,35,y+4,215,24,0,page);}
-void refreshRoots(){SendMessageW(rootList,LB_RESETCONTENT,0,0);for(size_t i=0;i<sources.roots.size();++i){std::error_code ec;auto text=(i?L"":L"[기본] ")+sources.roots[i].wstring()+(std::filesystem::is_directory(sources.roots[i],ec)?L"":L" [연결 끊김]");SendMessageW(rootList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));}SendMessageW(rootList,LB_SETHORIZONTALEXTENT,4000,0);}
+void refreshRoots(){SendMessageW(rootList,LB_RESETCONTENT,0,0);if(sources.roots.empty())SendMessageW(rootList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"(없음)"));EnableWindow(GetDlgItem(window,32),!sources.roots.empty());EnableWindow(GetDlgItem(window,33),!sources.roots.empty());for(size_t i=0;i<sources.roots.size();++i){std::error_code ec;auto text=sources.roots[i].wstring()+(std::filesystem::is_directory(sources.roots[i],ec)?L"":L" [연결 끊김]");SendMessageW(rootList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));}SendMessageW(rootList,LB_SETHORIZONTALEXTENT,4000,0);}
 void refreshResolutions(int width=0,int height=0){
     resolutions={{0,0}};SendMessageW(resolutionChoice,CB_RESETCONTENT,0,0);add(resolutionChoice,L"자동 (모니터 기본값)");
     const int m=selected(monitorChoice);std::set<std::pair<int,int>> modes;
@@ -133,8 +133,8 @@ case WM_VSCROLL:{SCROLLINFO info{sizeof(info),SIF_ALL};GetScrollInfo(hwnd,SB_VER
 case WM_MOUSEWHEEL:{SCROLLINFO info{sizeof(info),SIF_POS};GetScrollInfo(hwnd,SB_VERT,&info);scrollTo(info.nPos-GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA*scaled(60));return 0;}
 case WM_NOTIFY:if(reinterpret_cast<NMHDR*>(l)->hwndFrom==tab){showPage();return 0;}break;
 case WM_COMMAND:{int id=LOWORD(w);if(id==10&&HIWORD(w)==CBN_SELCHANGE)refreshResolutions();
-    if(id==31&&!scanning){std::vector<std::filesystem::path> paths;if(bms::ui::chooseSongSources(window,base/L"Songs",paths)){for(auto path:paths){std::error_code ec;if(!std::filesystem::is_directory(path,ec))path=path.parent_path();sources.add(path);}refreshRoots();}}
-    if(id==32&&!scanning){int index=int(SendMessageW(rootList,LB_GETCURSEL,0,0));if(index>0)sources.remove(size_t(index));refreshRoots();}
+    if(id==31&&!scanning){std::vector<std::filesystem::path> paths;if(bms::ui::chooseSongSources(window,base,paths)){for(auto path:paths){std::error_code ec;if(!std::filesystem::is_directory(path,ec))path=path.parent_path();sources.add(path);}refreshRoots();}}
+    if(id==32&&!scanning){int index=int(SendMessageW(rootList,LB_GETCURSEL,0,0));if(index>=0)sources.remove(size_t(index));refreshRoots();}
     if(id==33||id==34)scan(id==34);
     if(id==40){select(modeChoice,0);select(fpsChoice,2);select(bufferChoice,3);select(resolutionChoice,0);SendMessageW(bgaCheck,BM_SETCHECK,BST_CHECKED,0);}
     if(id==41)save();if(id==42)launch();return 0;}

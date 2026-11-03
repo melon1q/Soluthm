@@ -1299,10 +1299,10 @@ void rebuildSongRows(int preferred = -1) {
     if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
     SendMessageW(gList, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(gList);
-    gSongFolders.configure(gLibrarySources.roots,gLibrarySources.originalFolders);gSongFolders.build(gCharts);
-    if(!gLibrarySources.roots.empty())setText(gFolder,L"곡 폴더: "+gSongFolders.location().wstring());
+    if(gLibrarySources.configured())gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);else gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
+    if(gLibrarySources.configured())setText(gFolder,gLibrarySources.roots.empty()?L"곡 폴더: (없음)":gSongFolders.isRoot()?L"곡 폴더: ROOT":L"곡 폴더: "+gSongFolders.location().wstring());
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
-    if(!gLibrarySources.roots.empty()||!gCurrentFolder.empty()){if(!gSongFolders.isRoot())folderRow(-1,L"UP");else folderRow(-2,L"ALL SONGS");}
+    if(gLibrarySources.configured()?!gLibrarySources.roots.empty():!gCurrentFolder.empty()){if(!gSongFolders.isRoot())folderRow(-1,L"UP");else folderRow(-2,L"ALL SONGS");}
     for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
     int selectedRow = -1;
     size_t hiddenCount = 0;
@@ -1423,7 +1423,7 @@ void startLibraryValidation(const std::filesystem::path& target={}) {
 void applyLibraryView() {
     const int index=selectedIndex();const auto selected=index>=0&&index<int(gCharts.size())?gCharts[size_t(index)].path:std::filesystem::path{};
     gLibrarySources.save();buildSongGroups();
-    gSongFolders.configure(gLibrarySources.roots,gLibrarySources.originalFolders);
+    gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);
     // A flattened directory need not be a destination in smart mode. Return to
     // the selected chart's new display parent when changing topology.
     gSongFolders.build(gCharts);
@@ -1440,14 +1440,14 @@ bool registerLibraryPaths(const std::vector<std::filesystem::path>& paths) {
         }
         if(gLibrarySources.add(path))added.push_back(gLibrarySources.roots.back());
     }
-    if(!added.empty()){gLibrarySources.save();gSongFolders.configure(gLibrarySources.roots,gLibrarySources.originalFolders);startLibraryValidation(added.size()==1?added.front():std::filesystem::path{});}
+    if(!added.empty()){gLibrarySources.save();gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);startLibraryValidation(added.size()==1?added.front():std::filesystem::path{});}
     else setStatus(L"이미 등록된 경로이거나 지원하지 않는 항목입니다.");
     return !added.empty();
 }
 
 void scanFolders(const std::vector<std::filesystem::path>& sources) {
     if (gLoading) return;
-    for(const auto& source:sources)if(bms::libraryPathKey(source)!=bms::libraryPathKey(executableFolder()/L"Songs"))gLibrarySources.add(source);
+    for(const auto& source:sources)gLibrarySources.add(source);
     gLibrarySources.save();
     gSongPreview.clearCache();
     gSongPreview.pauseWarmup(true);
@@ -1455,17 +1455,11 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gAudio.stop();
     gPlaying = false;
-    const auto libraryRoot = executableFolder() / L"Songs";
-    std::error_code directoryError;
-    std::filesystem::create_directories(libraryRoot, directoryError);
-    if (directoryError) {
-        setStatus(L"Songs 폴더를 만들 수 없습니다: " + libraryRoot.wstring());
-        return;
-    }
+    const auto libraryRoot = gLibrarySources.roots.empty()?std::filesystem::path{}:gLibrarySources.roots.front();
     gCurrentFolder = libraryRoot;
     gHasPartialLoadCharts = false;
     gPartialLoadSummary.clear();
-    setText(gFolder, L"곡 폴더: " + libraryRoot.wstring());
+    setText(gFolder, L"곡 폴더: " + (libraryRoot.empty()?std::wstring(L"(없음)"):libraryRoot.wstring()));
     if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", libraryRoot.c_str(), gSettingsFile.c_str());
     gSongSelection.clear();
     ListView_DeleteAllItems(gList);
@@ -1614,7 +1608,7 @@ void showBrowseView() {
         ListView_RedrawItems(gList, 0, ListView_GetItemCount(gList) - 1);
     updateSelection();
     focusBrowseInput();
-    if(!gCurrentFolder.empty())startLibraryValidation();
+    if(gLibrarySources.configured())startLibraryValidation();
     RedrawWindow(gWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
@@ -5119,8 +5113,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_LIBRARY_ACTION: {
         if(gPlaying||gShowingResult||gLoading){setStatus(L"곡 선택 화면에서 라이브러리를 관리하세요.");return 0;}
-        if(wParam==1){std::vector<std::filesystem::path> paths;if(bms::ui::chooseSongSources(gSettingsWindow?gSettingsWindow:window,executableFolder()/L"Songs",paths))registerLibraryPaths(paths);}
-        else if(wParam==2&&gLibrarySourceSelection<gLibrarySources.roots.size()&&gLibrarySourceSelection>0){
+        if(wParam==1){std::vector<std::filesystem::path> paths;if(bms::ui::chooseSongSources(gSettingsWindow?gSettingsWindow:window,gCurrentFolder.empty()?executableFolder():gCurrentFolder,paths))registerLibraryPaths(paths);}
+        else if(wParam==2&&gLibrarySourceSelection<gLibrarySources.roots.size()){
             gSongIndexWorker.cancel();gLibrarySources.remove(gLibrarySourceSelection);gLibrarySourceSelection=0;gLibrarySources.save();startLibraryValidation();
         } else if(wParam==3&&gLibrarySourceSelection<gLibrarySources.roots.size())startLibraryValidation(gLibrarySources.roots[gLibrarySourceSelection]);
         else if(wParam==4){gSongPreview.clearCache();gBrowseAudioKey.clear();startLibraryValidation();}
@@ -5145,9 +5139,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if(!update->complete){gLibraryIndexStatus=update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;}
         const int oldIndex=selectedIndex();const auto selected=oldIndex>=0&&oldIndex<int(gCharts.size())?gCharts[size_t(oldIndex)].path:std::filesystem::path{};
         gSongFolders.remember(std::max(0,ListView_GetNextItem(gList,-1,LVNI_SELECTED)));
+        gCurrentFolder=gLibrarySources.roots.empty()?std::filesystem::path{}:gLibrarySources.roots.front();
         gCharts=std::move(update->charts);gSongFolders.knownFolders=std::move(update->folders);
         rebuildPartialLoadSummary();rebuildChartRecordKeys();buildSongGroups();int preferred=restoreLibraryChart(selected);
-        rebuildSongRows(preferred);gLibraryIndexStatus=update->warnings.empty()?L"곡 라이브러리 확인 완료":update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;
+        rebuildSongRows(preferred);gLibraryIndexStatus=gLibrarySources.roots.empty()?L"곡 폴더: (없음) · F2 또는 기타 설정에서 폴더를 등록하세요.":update->warnings.empty()?L"곡 라이브러리 확인 완료":update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;
     }
     case WM_LOAD_FINISHED:
         if (gLoadWorker.joinable()) gLoadWorker.join();
@@ -5207,7 +5202,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 previews.back().bitmaps.clear(); previews.back().bga.clear(); previews.back().bgaClips.clear(); previews.back().tempos.clear();
             }
             gSongPreview.prewarm(std::move(previews));
-            gSongFolders.configure(gLibrarySources.roots,gLibrarySources.originalFolders);const auto restored=gSongFolders.restoreSaved(gCharts);
+            gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);const auto restored=gSongFolders.restoreSaved(gCharts);
             rebuildSongRows(restoreLibraryChart(restored));
             startLibraryValidation();
             std::wstring status = std::to_wstring(ListView_GetItemCount(gList)) + L"곡 · " + std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다. 분석 " + number(gLoadResult.scanSeconds, 2) + L"초";
@@ -5824,11 +5819,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     ShowWindow(window, show);
     applyScreenMode(true);
     UpdateWindow(window);
-    auto startupFolder = loadLastLibraryFolder();
-    std::error_code startupFolderError;
-    if (startupFolder.empty() || !std::filesystem::is_directory(startupFolder, startupFolderError))
-        startupFolder = executableFolder() / L"Songs";
-    scanFolder(startupFolder);
+    scanFolders({}); // Only explicitly registered sources; LastFolder is not a source.
     if (!gLoading) finishStartupSplash();
     MSG message{};
     bool running = true;

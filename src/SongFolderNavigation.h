@@ -9,6 +9,7 @@ namespace bms::ui {
 class SongFolderNavigation {
     std::filesystem::path root_,current_;
     bool all_{};
+    bool configuredEmpty_{};
     bool rootSongs_{};
     bool original_{};
     std::vector<std::filesystem::path> roots_;
@@ -29,21 +30,22 @@ public:
         bool known=isLibraryFolder(p)||std::find(knownFolders.begin(),knownFolders.end(),p)!=knownFolders.end();
         for(const auto& c:charts){auto d=c.path.parent_path();while(!d.empty()&&d!=root_){if(d==p)known=true;auto parent=d.parent_path();if(parent==d)break;d=parent;}}
         if(known&&!owner(p).empty()){current_=p;all_=false;}}
-    void root(const std::filesystem::path& p){if(root_!=p){root_=current_=p;all_=false;rootSongs_=false;cursors_.clear();knownFolders.clear();}}
+    void root(const std::filesystem::path& p){configuredEmpty_=false;if(root_!=p){root_=current_=p;all_=false;rootSongs_=false;cursors_.clear();knownFolders.clear();}}
     void remember(int row){cursors_[key()]=row;}
     int cursor()const{auto i=cursors_.find(key());return i==cursors_.end()?0:i->second;}
     void save(const std::filesystem::path& selected)const{if(root_.empty())return;try{
-        auto file=root_/L".sevenmania-index"/L"navigation.bin",temp=file;temp+=L".tmp";
+        auto file=root_/L".sevenmania-index"/L"navigation.bin",temp=file;temp+=L".tmp";std::filesystem::create_directories(file.parent_path());
         {std::ofstream f(temp,std::ios::binary|std::ios::trunc);for(const auto& p:{location(),selected}){auto value=p.wstring();uint32_t n=uint32_t(value.size());if(n>32768)return;f.write(reinterpret_cast<const char*>(&n),4);f.write(reinterpret_cast<const char*>(value.data()),n*sizeof(wchar_t));}f.flush();if(!f)return;}
         MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
     }catch(...){}}
-    std::filesystem::path restoreSaved(const std::vector<Chart>& charts){try{
+    std::filesystem::path restoreSaved(const std::vector<Chart>& charts){if(root_.empty())return {};try{
         std::ifstream f(root_/L".sevenmania-index"/L"navigation.bin",std::ios::binary);std::filesystem::path values[2];
         for(auto& p:values){uint32_t n{};f.read(reinterpret_cast<char*>(&n),4);if(!f||n>32768)return {};std::wstring value(n,L'\0');f.read(reinterpret_cast<char*>(value.data()),n*sizeof(wchar_t));if(!f)return {};p=value;}
         restore(values[0],charts);return values[1];
     }catch(...){return {};}}
     void configure(const std::vector<std::filesystem::path>& roots,bool original) {
-        if(roots.empty())return;
+        if(roots.empty()){root_.clear();current_.clear();roots_.clear();folders.clear();knownFolders.clear();visibleDirectories_.clear();displayParents_.clear();all_=rootSongs_=false;configuredEmpty_=true;return;}
+        configuredEmpty_=false;
         root(roots.front());original_=original;roots_.clear();
         for(size_t i=1;i<roots.size();++i) {
             if(libraryContains(root_,roots[i]))continue;
@@ -58,7 +60,7 @@ public:
         auto it=displayParents_.find(libraryPathKey(chart.parent_path()));
         return it==displayParents_.end()?std::filesystem::path{}:it->second;
     }
-    bool accepts(const std::filesystem::path& p)const{return all_||root_.empty()||(!isRoot()&&visibleDirectories_.contains(p.parent_path()));}
+    bool accepts(const std::filesystem::path& p)const{return !configuredEmpty_&&(all_||root_.empty()||(!isRoot()&&visibleDirectories_.contains(p.parent_path())));}
     void build(const std::vector<Chart>& charts,const std::vector<SongGroup>* =nullptr){
         if(root_.empty()){folders.clear();return;} // Unconfigured/embedded menu compatibility.
         std::set<std::filesystem::path> children,chartDirectories,hasNestedCharts;

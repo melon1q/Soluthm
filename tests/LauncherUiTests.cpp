@@ -14,9 +14,10 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     config=base/L"settings.ini";SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",config.c_str());
     WritePrivateProfileStringW(L"Sound",L"SongPreview",L"0",config.c_str());WritePrivateProfileStringW(L"Unknown",L"Keep",L"yes",config.c_str());
     {std::ofstream f(base/L"Songs"/L"test.bms");f<<"#PLAYER 1\n#TITLE launcher fixture\n#BPM 120\n#00011:01\n";}
-    initial=sevenmania::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;
+    initial=sevenmania::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;require(sources.roots.empty(),"launcher automatically registered Songs");
     INITCOMMONCONTROLSEX init{sizeof(init),ICC_TAB_CLASSES};InitCommonControlsEx(&init);WNDCLASSW cls{};cls.lpfnWndProc=proc;cls.hInstance=GetModuleHandleW(nullptr);cls.lpszClassName=L"LauncherTest";RegisterClassW(&cls);
     window=CreateWindowExW(0,cls.lpszClassName,L"Launcher test",WS_OVERLAPPEDWINDOW,0,0,950,700,nullptr,nullptr,cls.hInstance,nullptr);require(window,"launcher native window failed");
+    wchar_t emptyLabel[128]{};SendMessageW(rootList,LB_GETTEXT,0,reinterpret_cast<LPARAM>(emptyLabel));require(std::wstring(emptyLabel)==L"(없음)","launcher empty default label missing");
     select(fpsChoice,0);select(modeChoice,0);select(resolutionChoice,0);SendMessageW(bgaCheck,BM_SETCHECK,BST_UNCHECKED,0);select(bufferChoice,4);
     SendMessageW(window,WM_COMMAND,41,0);auto read=sevenmania::readStartupSettings(config);require(read.fps==60&&read.brightness==0&&read.buffer==512,"GUI changes not persisted to engine schema");
     WritePrivateProfileStringW(L"Sound",L"BufferFrames",L"1024",config.c_str());
@@ -25,6 +26,7 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     // must be detected, rather than silently overwritten.
     select(fpsChoice,1);WritePrivateProfileStringW(L"Display",L"FPS",L"400",config.c_str());require(!save(),"same-key conflict overwrote another window");
     initial=sevenmania::readStartupSettings(config);select(fpsChoice,frameRateIndex(initial.fps));captureBaseline();
+    sources.add(base/L"Songs"); // Explicit registration, never a startup default.
     auto external=base/L"外部 曲";std::filesystem::create_directory(external);{std::ofstream f(external/L"other.bms");f<<"#TITLE external\n#BPM 120\n#00011:01\n";}
     sources.add(external);require(save(),"external root save failed");refreshRoots();SendMessageW(window,WM_COMMAND,34,0);
     for(int i=0;i<3000&&scanning;++i){pump();Sleep(2);}pump();require(!scanning,"launcher indexing did not complete");
@@ -41,5 +43,16 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     std::cout<<"Native launcher Apply/conflict, Unicode paths, async cache reuse, unregister, actual SevenMania launch and launcher-independent child lifetime passed.\n";
     EnumWindows([](HWND h,LPARAM pid)->BOOL{DWORD owner{};GetWindowThreadProcessId(h,&owner);if(owner==DWORD(pid))PostMessageW(h,WM_CLOSE,0,0);return TRUE;},childPid);
     for(int i=0;i<500&&WaitForSingleObject(child,0)==WAIT_TIMEOUT;++i){confirmTestClose(childPid);Sleep(20);}
-    require(WaitForSingleObject(child,0)==WAIT_OBJECT_0,"test game did not close normally");CloseHandle(child);return 0;
+    require(WaitForSingleObject(child,0)==WAIT_OBJECT_0,"test game did not close normally");CloseHandle(child);child=nullptr;
+    bms::SongLibrarySources cleared;cleared.initialize(base/L"Songs",config);while(!cleared.roots.empty())require(cleared.remove(0),"cannot clear final root");require(cleared.save(),"cannot persist empty roots");
+    require(std::filesystem::exists(base/L"Songs"/L"test.bms"),"unregister deleted original chart");
+    std::wstring command=L"\""+(base/L"SevenMania.exe").wstring()+L"\"";STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_HIDE;PROCESS_INFORMATION pi{};
+    require(CreateProcessW((base/L"SevenMania.exe").c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,base.c_str(),&si,&pi),"standalone empty game launch failed");CloseHandle(pi.hThread);child=pi.hProcess;childPid=pi.dwProcessId;
+    WaitForInputIdle(child,10000);Sleep(1000);
+    struct Probe{DWORD pid;HWND list{};};Probe probe{childPid};
+    EnumWindows([](HWND h,LPARAM data)->BOOL{auto& p=*reinterpret_cast<Probe*>(data);DWORD pid{};GetWindowThreadProcessId(h,&pid);if(pid==p.pid){p.list=FindWindowExW(h,nullptr,L"SysListView32",nullptr);if(p.list)return FALSE;}return TRUE;},reinterpret_cast<LPARAM>(&probe));
+    const bool emptyGame=WaitForSingleObject(child,0)==WAIT_TIMEOUT&&probe.list&&SendMessageW(probe.list,LVM_GETITEMCOUNT,0,0)==0;
+    EnumWindows([](HWND h,LPARAM pid)->BOOL{DWORD owner{};GetWindowThreadProcessId(h,&owner);if(owner==DWORD(pid))PostMessageW(h,WM_CLOSE,0,0);return TRUE;},childPid);
+    for(int i=0;i<500&&WaitForSingleObject(child,0)==WAIT_TIMEOUT;++i){confirmTestClose(childPid);Sleep(20);}require(WaitForSingleObject(child,0)==WAIT_OBJECT_0,"empty game did not close");CloseHandle(child);child=nullptr;
+    require(emptyGame,"game automatically loaded existing Songs after all roots were removed");std::cout<<"Standalone empty-library game: zero song rows despite an existing Songs chart; final root removal and original file preservation passed.\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';if(childPid)EnumWindows([](HWND h,LPARAM pid)->BOOL{DWORD owner{};GetWindowThreadProcessId(h,&owner);if(owner==DWORD(pid))PostMessageW(h,WM_CLOSE,0,0);return TRUE;},childPid);if(child)CloseHandle(child);if(window&&IsWindow(window))DestroyWindow(window);return 1;}}

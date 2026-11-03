@@ -33,7 +33,7 @@ int wmain(int argc,wchar_t** argv){
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);Gdiplus::GdiplusStartupInput input;Gdiplus::GdiplusStartup(&gGdiPlusToken,&input,nullptr);
     int result=0;
     try{
-        gSettingsFile=output/L"profile.ini";gLibrarySources.initialize(primary,gSettingsFile);gLibrarySources.originalFolders=false;gLibrarySources.individualCharts=false;
+        gSettingsFile=output/(L"profile-"+std::to_wstring(GetCurrentProcessId())+L".ini");gLibrarySources.initialize(primary,gSettingsFile);gLibrarySources.add(primary);gLibrarySources.originalFolders=false;gLibrarySources.individualCharts=false;
         gLibrarySources.add(external);gLibrarySources.save();gCurrentFolder=primary;
         INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_LISTVIEW_CLASSES|ICC_BAR_CLASSES};InitCommonControlsEx(&controls);
         registerType(L"Library2Owner",windowProc);registerType(L"BmsPlayerSettingsWindow",settingsProc);registerType(L"BmsPlayerSettingsBody",settingsBodyProc);registerType(L"BmsPlayerSettingsPreviewOverlay",settingsPreviewOverlayProc);
@@ -64,6 +64,10 @@ int wmain(int argc,wchar_t** argv){
         startLibraryValidation();gSongFolders.restore(primary/L"Event",gCharts);rebuildSongRows();waitIndex();
         require(gSongFolders.location()==primary/L"Event","background publication lost navigation performed during scan");
         bms::SongLibrarySources restored;restored.initialize(primary,gSettingsFile);require(restored.roots.size()==2&&restored.originalFolders&&restored.individualCharts,"UI settings failed restart roundtrip");
+        while(!gLibrarySources.roots.empty()){gLibrarySourceSelection=0;SendMessageW(gWindow,WM_LIBRARY_ACTION,2,0);waitIndex();}
+        require(gCharts.empty()&&ListView_GetItemCount(gList)==0,"last source removal exposed cached songs");
+        bms::SongLibrarySources noSources;noSources.initialize(primary,gSettingsFile);require(noSources.roots.empty(),"empty state did not persist");
+        require(std::filesystem::exists(primary/L"Event"/L"Song A"/L"normal.bms"),"last source removal deleted files");
         std::cout<<"Library UI: real RML mode events, worker deferral/publication, unregister, Explorer folder/chart drops and persisted settings passed.\n";
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';result=1;}
     gSongIndexWorker.cancel();if(gSettingsWindow)SendMessageW(gSettingsWindow,WM_CLOSE,0,0);if(gWindow)DestroyWindow(gWindow);

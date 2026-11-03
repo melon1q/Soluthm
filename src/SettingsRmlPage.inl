@@ -8,17 +8,19 @@ void syncLibrarySettings() {
     if(!gRmlSettingsPage.window())return;
     std::vector<std::pair<std::string,std::string>> options;
     for(size_t i=0;i<gLibrarySources.roots.size();++i){std::error_code ec;const auto& root=gLibrarySources.roots[i];
-        options.emplace_back(std::to_string(i),settingsUtf8((i==0?L"[기본] ":L"")+root.filename().wstring()+L" · "+root.wstring()+(std::filesystem::is_directory(root,ec)?L"":L" [연결 끊김]")));}
-    if(gLibrarySourceSelection>=options.size())gLibrarySourceSelection=0;
+        options.emplace_back(std::to_string(i),settingsUtf8(root.filename().wstring()+L" · "+root.wstring()+(std::filesystem::is_directory(root,ec)?L"":L" [연결 끊김]")));}
+    if(options.empty())options.emplace_back("none","(없음)");
+    if(gLibrarySourceSelection>=gLibrarySources.roots.size())gLibrarySourceSelection=0;
     gRmlSettingsPage.setOptions("library-sources",options);
-    gRmlSettingsPage.setValue("library-sources",std::to_string(gLibrarySourceSelection));
+    gRmlSettingsPage.setValue("library-sources",gLibrarySources.roots.empty()?"none":std::to_string(gLibrarySourceSelection));
     gRmlSettingsPage.setOptions("library-navigation",{{"0","스마트 탐색"},{"1","원본 폴더 탐색"}});
     gRmlSettingsPage.setValue("library-navigation",gLibrarySources.originalFolders?"1":"0");
     gRmlSettingsPage.setOptions("library-grouping",{{"0","그룹 보기 (음원 기준)"},{"1","개별 채보 보기"},{"2","같은 곡 차분 모아 보기 (SP / DP)"}});
     gRmlSettingsPage.setValue("library-grouping",gLibrarySources.individualCharts?"1":gLibrarySources.collectVariants?"2":"0");
     const bool allowed=!gPlaying&&!gShowingResult&&!gLoading;
     for(auto id:{"library-add","library-refresh","library-rescan","library-navigation","library-grouping"})gRmlSettingsPage.setEnabled(id,allowed);
-    gRmlSettingsPage.setEnabled("library-remove",allowed&&gLibrarySourceSelection>0);
+    gRmlSettingsPage.setEnabled("library-remove",allowed&&gLibrarySourceSelection<gLibrarySources.roots.size());
+    gRmlSettingsPage.setEnabled("library-rescan",allowed&&!gLibrarySources.roots.empty());
     gRmlSettingsPage.setText("library-status",settingsUtf8(gLibraryIndexStatus));
 }
 #include "SettingsRmlBindings.inl"
