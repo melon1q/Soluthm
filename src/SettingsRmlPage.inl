@@ -4,6 +4,23 @@ std::string settingsUtf8(const std::wstring& text) {
     std::string out(length, '\0'); WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), length, nullptr, nullptr);
     return out;
 }
+void syncLibrarySettings() {
+    if(!gRmlSettingsPage.window())return;
+    std::vector<std::pair<std::string,std::string>> options;
+    for(size_t i=0;i<gLibrarySources.roots.size();++i){std::error_code ec;const auto& root=gLibrarySources.roots[i];
+        options.emplace_back(std::to_string(i),settingsUtf8((i==0?L"[기본] ":L"")+root.filename().wstring()+L" · "+root.wstring()+(std::filesystem::is_directory(root,ec)?L"":L" [연결 끊김]")));}
+    if(gLibrarySourceSelection>=options.size())gLibrarySourceSelection=0;
+    gRmlSettingsPage.setOptions("library-sources",options);
+    gRmlSettingsPage.setValue("library-sources",std::to_string(gLibrarySourceSelection));
+    gRmlSettingsPage.setOptions("library-navigation",{{"0","스마트 탐색"},{"1","원본 폴더 탐색"}});
+    gRmlSettingsPage.setValue("library-navigation",gLibrarySources.originalFolders?"1":"0");
+    gRmlSettingsPage.setOptions("library-grouping",{{"0","그룹 보기"},{"1","개별 채보 보기"}});
+    gRmlSettingsPage.setValue("library-grouping",gLibrarySources.individualCharts?"1":"0");
+    const bool allowed=!gPlaying&&!gShowingResult&&!gLoading;
+    for(auto id:{"library-add","library-refresh","library-rescan","library-navigation","library-grouping"})gRmlSettingsPage.setEnabled(id,allowed);
+    gRmlSettingsPage.setEnabled("library-remove",allowed&&gLibrarySourceSelection>0);
+    gRmlSettingsPage.setText("library-status",settingsUtf8(gLibraryIndexStatus));
+}
 #include "SettingsRmlBindings.inl"
 constexpr std::array<const char*,6> rmlPageNames{"gameplay","graphics","sound","other","summary","skin"};
 std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) {
@@ -37,6 +54,7 @@ void refreshAllNativeSettings() {
 }
 void syncRmlSettingsState(const std::wstring& status = L"") {
     if (!gRmlSettingsPage.window()) return;
+    syncLibrarySettings();
     const int nominal=int(std::lround(gWindowHeight*2.0/3.0));
     gRmlSettingsPage.setRange("judge-position",40-nominal,std::max(40,gWindowHeight-112)-nominal);
     const auto snapshot = settingsController().snapshot();
@@ -87,6 +105,14 @@ bool showRmlSettingsPage() {
             std::error_code ec;
             if (!std::filesystem::is_regular_file(root / L"settings.rcss", ec)) throw std::runtime_error("Missing settings.rcss");
             const auto changed = [](const std::string& id, const std::string& value) {
+                if(id.starts_with("library-")) {
+                    if(id=="library-sources"){try{gLibrarySourceSelection=std::stoull(value);}catch(...){}PostMessageW(gWindow,WM_LIBRARY_ACTION,7,0);return;}
+                    if(gPlaying||gShowingResult||gLoading)return;
+                    if(id=="library-navigation"&&(value=="0"||value=="1")){gLibrarySources.originalFolders=value=="1";PostMessageW(gWindow,WM_LIBRARY_ACTION,5,0);return;}
+                    if(id=="library-grouping"&&(value=="0"||value=="1")){gLibrarySources.individualCharts=value=="1";PostMessageW(gWindow,WM_LIBRARY_ACTION,6,0);return;}
+                    for(const auto& [name,action]:{std::pair{"library-add",1},{"library-remove",2},{"library-rescan",3},{"library-refresh",4}})
+                        if(id==name){PostMessageW(gWindow,WM_LIBRARY_ACTION,action,0);return;}
+                }
                 for(const auto& binding:rmlSettingBindings()) if(id==binding.element) {
                     if(gCapturingBindings) cancelKeyBindingCapture();
                     try {

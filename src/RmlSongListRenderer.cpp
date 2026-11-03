@@ -140,6 +140,7 @@ struct RmlSongListRenderer::Impl {
                 if(row.kind==SongEntryKind::ParentFolder)markup+=" parent-folder";
                 else if(row.kind==SongEntryKind::Folder)markup+=" folder-entry";
                 else if(row.kind==SongEntryKind::AllSongs)markup+=" all-songs";
+                else if(row.kind==SongEntryKind::LibraryRoot)markup+=" library-root";
                 if (row.selected) markup += " selected";
                 if (row.blocked) markup += " blocked";
                 if (row.alternate) markup += " alternate";

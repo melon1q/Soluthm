@@ -247,7 +247,7 @@ ImportedSongs importSongSources(const std::vector<fs::path>& sources, const fs::
 }
 
 std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool* cancelled,
-    const LibraryProgress& progress, uint64_t seed, bool metadataOnly) {
+    const LibraryProgress& progress, uint64_t seed, bool metadataOnly, const fs::path& cacheDirectory) {
     BMS_TRACE_ZONE("Song library scan");
     if (!fs::is_directory(folder)) throw LibraryError(L"곡 폴더를 찾을 수 없습니다: " + folder.wstring());
     std::vector<fs::path> paths;
@@ -257,7 +257,13 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
              it != end; it.increment(ec)) {
             checkCancelled(cancelled);
             if (ec) { ec.clear(); continue; }
-            if (chartExtension(it->path()) && it->is_regular_file(ec) && !ec) paths.push_back(it->path());
+            if(it->is_directory(ec)) {
+                const auto attributes=GetFileAttributesW(it->path().c_str());
+                if(it->path().filename()==L".sevenmania-index" || (attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT)))it.disable_recursion_pending();
+            } else if(chartExtension(it->path())) {
+                const auto attributes=GetFileAttributesW(it->path().c_str());
+                if(attributes!=INVALID_FILE_ATTRIBUTES&&!(attributes&FILE_ATTRIBUTE_REPARSE_POINT)&&it->is_regular_file(ec)&&!ec)paths.push_back(it->path());
+            }
             ec.clear();
         }
     }
@@ -267,7 +273,7 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
     std::vector<std::vector<size_t>> groups;
     for (auto& [directory, indices] : grouped) groups.push_back(std::move(indices));
     std::vector<Chart> charts(paths.size());
-    std::optional<SongMetadataCache> cache;if(metadataOnly)cache.emplace(folder,seed);
+    std::optional<SongMetadataCache> cache;if(metadataOnly)cache.emplace(folder,seed,cacheDirectory);
     std::atomic_size_t nextGroup{}, completed{};
     std::atomic_bool failed{};
     std::mutex mutex;

@@ -102,6 +102,14 @@
 <div class="form-row"><label for="bg-blur">배경 블러 강도</label><div class="range-row"><input id="bg-blur" type="range" min="0" max="100" step="1" value="0" /><div id="bg-blur-value" class="range-value">0%</div></div></div>
 <div class="form-row"><label for="bg-opacity">배경 불투명도</label><div class="range-row"><input id="bg-opacity" type="range" min="0" max="100" step="1" value="0" /><div id="bg-opacity-value" class="range-value">0%</div></div></div>
 </div>
+<div class="card"><h3>곡 라이브러리</h3>
+<div class="description">외부 BMS 폴더를 복사 없이 등록합니다. 등록 해제해도 원본 파일은 보존됩니다.<br/>Explorer의 폴더 또는 BMS 파일을 곡 선택 화면으로 드롭해도 등록할 수 있습니다.</div>
+<div class="form-row"><label for="library-sources">등록된 폴더</label><select id="library-sources" style="white-space: nowrap; overflow: hidden;"></select></div>
+<div class="form-row"><button id="library-add">BMS 폴더 추가</button><button id="library-remove">등록 해제</button></div>
+<div class="form-row"><button id="library-rescan">선택한 폴더 재검색</button><button id="library-refresh">전체 새로고침</button></div>
+<div class="form-row"><label for="library-navigation">폴더 탐색</label><select id="library-navigation"></select></div>
+<div class="form-row"><label for="library-grouping">채보 표시</label><select id="library-grouping"></select></div>
+<div id="library-status" class="description">대기 중</div></div>
 <div class="card secondary"><h3>사용자 배경 이미지</h3><div id="background-name" class="description">선택된 이미지 없음</div><button id="browse-image" class="secondary-button">이미지 선택</button></div>
 <div class="card"><h3>상세 설정</h3>
 <div class="form-row"><label for="cpu-performance">CPU 성능 우선</label><input id="cpu-performance" type="checkbox" /></div>

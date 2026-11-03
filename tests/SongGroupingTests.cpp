@@ -43,8 +43,9 @@ int wmain(int argc, wchar_t** argv) {
         const auto first = bms::songGroupIdentity(fixtures[0], bases[0]);
         for (size_t i = 1; i <= 5; ++i)
             require(bms::songGroupIdentity(fixtures[i], bases[i]) == first, "chart title and author variations did not merge");
-        for (size_t i = 6; i <= 8; ++i)
-            require(bms::songGroupIdentity(fixtures[i], bases[i]) == first, "same-folder charts were split by title or mode");
+        for (size_t i = 6; i <= 7; ++i)
+            require(bms::songGroupIdentity(fixtures[i], bases[i]) != first, "independent songs in the same folder were merged");
+        require(bms::songGroupIdentity(fixtures[8],bases[8])==first,"a key-mode variant of the same song was split");
         require(bms::songGroupIdentity(fixtures[9], bases[9]) != first, "different song folders were merged");
         require(bms::songGroupIdentity(fixtures[10], bases[10]) == bms::songGroupIdentity(fixtures[11], bases[11]), "subtitle-based grouping regressed");
         require(fixtures[0].title == L"FREEDOM DiVE [LIGHT 7]" && fixtures[1].artist == L"xi / obj: other", "original metadata was modified");

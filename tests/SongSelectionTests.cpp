@@ -1,4 +1,5 @@
 #include "SongSelection.h"
+#include <set>
 
 #include <iostream>
 #include <stdexcept>
@@ -138,6 +139,13 @@ int main() {
         charts.push_back(independent);auto sameTitle=chart(L"Alpha",L"Alpha",L"unrelated.bms",true,L"4",L"");sameTitle.samples[L"01"]=L"C:/Songs/Alpha/unrelated.wav";charts.push_back(sameTitle);
         model.rebuild(charts);require(model.groups().size()==7,"independent title/audio were incorrectly merged");
         size_t total=0;for(const auto& g:model.groups())total+=g.chartIndices.size();require(total==charts.size(),"grouping dropped a chart");
+        model.setIndividualCharts(true);model.rebuild(charts);
+        require(model.groups().size()==charts.size(),"individual view merged charts");
+        std::set<size_t> individualIndices;
+        for(const auto& g:model.groups()){require(g.chartIndices.size()==1,"individual view retained variants");individualIndices.insert(g.chartIndices.front());}
+        require(individualIndices.size()==charts.size(),"individual view lost or duplicated a chart");
+        model.setIndividualCharts(false);model.rebuild(charts);
+        require(model.groups().size()==7,"group view did not restore after individual view");
         std::cout << "Song selection behavior contract passed.\n";
         return 0;
     } catch (const std::exception& error) {

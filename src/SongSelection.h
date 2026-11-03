@@ -32,6 +32,7 @@ public:
 
     void clear();
     void rebuild(std::vector<Chart>& charts);
+    void setIndividualCharts(bool enabled) noexcept { individualCharts_=enabled; }
     void sort();
     void toggleSort();
 
@@ -43,6 +44,7 @@ public:
     bool cycleSelectedVariant(int delta);
 
 private:
+    bool individualCharts_{};
     void rebuildGroupIndex();
     bool refreshRustProjection(std::vector<Chart>* charts = nullptr);
 

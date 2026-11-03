@@ -374,7 +374,15 @@ fn scan(root: &[u16], cancel: Cancel, context: *const c_void) -> Result<Vec<u8>>
         let Ok(kind) = entry.file_type() else {
             continue;
         };
+        // Match the native scanner: never follow Windows junctions/reparse
+        // directories or scan our disposable metadata store.
+        use std::os::windows::fs::MetadataExt;
         if kind.is_dir() && !kind.is_symlink() {
+            if entry.file_name() == ".sevenmania-index"
+                || entry.metadata().is_ok_and(|m| m.file_attributes() & 0x400 != 0)
+            {
+                continue;
+            }
             if let Ok(child) = fs::read_dir(entry.path()) {
                 stack.push(child);
             }
@@ -386,7 +394,9 @@ fn scan(root: &[u16], cancel: Cancel, context: *const c_void) -> Result<Vec<u8>>
                 .iter()
                 .any(|e| s.eq_ignore_ascii_case(e))
         });
-        if chart && path.is_file() {
+        if chart && !kind.is_symlink()
+            && entry.metadata().is_ok_and(|m| m.file_attributes() & 0x400 == 0)
+            && path.is_file() {
             paths.push(path.as_os_str().encode_wide().collect::<Vec<_>>());
         }
         if paths.len() > MAX_NODES {

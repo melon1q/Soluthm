@@ -32,5 +32,6 @@ ImportedSongs importSongSources(const std::vector<std::filesystem::path>& source
     const std::filesystem::path& libraryRoot, const std::atomic_bool* cancelled = nullptr,
     const LibraryProgress& progress = {});
 std::vector<Chart> scanSongFolder(const std::filesystem::path& folder,
-    const std::atomic_bool* cancelled = nullptr, const LibraryProgress& progress = {}, uint64_t seed = 0, bool metadataOnly = false);
+    const std::atomic_bool* cancelled = nullptr, const LibraryProgress& progress = {}, uint64_t seed = 0, bool metadataOnly = false,
+    const std::filesystem::path& cacheDirectory = {});
 } // namespace bms

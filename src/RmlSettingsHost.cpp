@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cstring>
 #include <set>
+#include <map>
+#include <RmlUi/Core/Elements/ElementFormControlSelect.h>
 #include <stdexcept>
 
 namespace bms::ui {
@@ -26,6 +28,7 @@ struct RmlSettingsHost::Impl : Rml::EventListener {
     bool embedded{}, synchronizing{}, faulted{};
     Metrics stats;
     std::set<int> keys;
+    std::map<std::string,std::vector<std::pair<std::string,std::string>>> optionSets;
     bool dirty = true;
     bool releasingCapture{};
     unsigned surrogate{};
@@ -292,11 +295,19 @@ bool RmlSettingsHost::setRange(const std::string& id,int minimum,int maximum) {
     return impl_ && impl_->edit(id,[&](Rml::Element* e){e->SetAttribute("min",minimum);e->SetAttribute("max",maximum);});
 }
 bool RmlSettingsHost::setOptions(const std::string& id,const std::vector<std::pair<std::string,std::string>>& options) {
-    return impl_ && impl_->edit(id,[&](Rml::Element* e){
+    if(!impl_)return false;
+    impl_->runtime->requireThread();
+    if(const auto it=impl_->optionSets.find(id);it!=impl_->optionSets.end()&&it->second==options)return true;
+    const bool applied=impl_->edit(id,[&](Rml::Element* e){
+        // Select options live inside the widget, not the element's normal child
+        // list. Replacing inner RML alone appends duplicate options.
+        if(auto* select=dynamic_cast<Rml::ElementFormControlSelect*>(e))select->RemoveAll();
         std::string markup;
         for(const auto& [value,label]:options)markup+="<option value=\""+Rml::StringUtilities::EncodeRml(value)+"\">"+Rml::StringUtilities::EncodeRml(label)+"</option>";
         e->SetInnerRML(markup);
     });
+    if(applied)impl_->optionSets[id]=options;
+    return applied;
 }
 bool RmlSettingsHost::setVisible(const std::string& id,bool visible) {
     return impl_ && impl_->edit(id,[&](Rml::Element* e){e->SetProperty("display",visible?"block":"none");});

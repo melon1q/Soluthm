@@ -146,11 +146,11 @@ void SongSelectionModel::rebuild(std::vector<Chart>& charts) {
         const auto& chart = charts[index];
         ChartStrings values;
         if (!wideToUtf8(chart.path.wstring(), values[0]) ||
-            !wideToUtf8(baseTitles[index], values[1]) ||
+            !wideToUtf8(individualCharts_ ? chart.title : baseTitles[index], values[1]) ||
             !wideToUtf8(chart.subtitle, values[2]) ||
             !wideToUtf8(chart.artist, values[3]) ||
             !wideToUtf8(chart.playLevel, values[4]) ||
-            !wideToUtf8(songGroupIdentity(chart,baseTitles[index]), values[5])) {
+            !wideToUtf8(individualCharts_ ? toLower(chart.path.lexically_normal().generic_wstring()) : songGroupIdentity(chart,baseTitles[index]), values[5])) {
             clear();
             return;
         }

@@ -74,6 +74,11 @@ int wmain(int argc, wchar_t** argv) {
         require(host.focus("probe-select"), "select focus failed"); key(host.window(), VK_DOWN); key(host.window(), VK_RETURN); surface.paint(host);
         require(host.value("probe-select") == "144", "select did not accept keyboard selection");
         require(eventValues["probe-select"] == "144", "selected option did not reach the value callback");
+        require(host.setOptions("probe-select",{{"10","New first"},{"20","New last"}}),"replace options failed");
+        require(host.setOptions("probe-select",{{"10","New first"},{"20","New last"}}),"repeat options failed");
+        host.setValue("probe-select","20");require(host.focus("probe-select"),"replaced select focus failed");
+        key(host.window(),VK_UP);key(host.window(),VK_RETURN);surface.paint(host);
+        require(host.value("probe-select")=="10","replacing select options retained old/duplicate entries");
         require(host.focus("probe-text"), "text focus failed");
         SendMessageW(host.window(), WM_CHAR, L'한', 0); SendMessageW(host.window(), WM_CHAR, 0xd83d, 0); SendMessageW(host.window(), WM_CHAR, 0xde03, 0);
         require(host.value("probe-text") == "한😃", "Unicode text or surrogate input was lost");

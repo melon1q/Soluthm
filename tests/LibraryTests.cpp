@@ -24,6 +24,25 @@ std::string read(const fs::path& file) {
     return {(std::istreambuf_iterator<char>(input)), {}};
 }
 int wmain(int argc, wchar_t** argv) {
+    if(argc==4&&std::wstring(argv[1])==L"--library2-profile"){
+        const auto directory=fs::absolute(argv[2]),output=fs::absolute(argv[3]);fs::create_directories(output);
+        const auto storage=output/(L"cache-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+        const auto measure=[](auto action){const auto start=std::chrono::steady_clock::now();action();return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();};
+        std::vector<bms::Chart> cold,warm,fast;
+        const double coldMs=measure([&]{cold=bms::scanSongFolder(directory,nullptr,{},0,true,storage);});
+        bms::SongMetadataCache cache(directory,0,storage);
+        const double snapshotMs=measure([&]{fast=cache.snapshot();});
+        const double warmMs=measure([&]{warm=bms::scanSongFolder(directory,nullptr,{},0,true,storage);});
+        bms::ui::SongFolderNavigation navigation;navigation.configure({directory},false);
+        const double navigationMs=measure([&]{for(int i=0;i<100;++i){navigation.build(warm);if(!navigation.folders.empty()){navigation.enter(-3);navigation.build(warm);navigation.back();}}});
+        const double modeMs=measure([&]{for(int i=0;i<100;++i){navigation.configure({directory},i%2!=0);navigation.build(warm);}});
+        bms::ui::SongSelectionModel model;
+        const double groupMs=measure([&]{model.setIndividualCharts(false);model.rebuild(warm);});const auto groupCount=model.groups().size();
+        const double individualMs=measure([&]{model.setIndividualCharts(true);model.rebuild(warm);});
+        PROCESS_MEMORY_COUNTERS_EX m{};m.cb=sizeof(m);GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&m),sizeof(m));
+        std::cout<<"charts="<<warm.size()<<" groups="<<groupCount<<" cold_metadata_index_ms="<<coldMs<<" cache_snapshot_ms="<<snapshotMs<<" incremental_verify_ms="<<warmMs<<" folder_roundtrip_mean_ms="<<navigationMs/100<<" navigation_mode_switch_mean_ms="<<modeMs/100<<" grouped_rebuild_ms="<<groupMs<<" individual_rebuild_ms="<<individualMs<<" process_private_MiB="<<m.PrivateUsage/1048576.0<<" process_peak_working_set_MiB="<<m.PeakWorkingSetSize/1048576.0<<'\n';
+        return cold.size()==warm.size()&&fast.size()==warm.size()&&model.groups().size()==warm.size()?0:1;
+    }
     if(argc==3&&std::wstring(argv[1])==L"--index-profile"){
         const auto directory=fs::absolute(argv[2]);bms::SongMetadataCache cache(directory,0);cache.invalidate();
         const auto measure=[](auto action){const auto start=std::chrono::steady_clock::now();action();return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();};
@@ -250,7 +269,7 @@ int wmain(int argc, wchar_t** argv) {
         fs::create_directories(graphDirectory/L"empty");fs::create_directories(graphDirectory/L"Event"/L"Song A"/L"audio");
         std::vector<bms::ui::SongGroup> graphGroups;for(const auto& indices:std::vector<std::vector<size_t>>{{0,1},{2},{3},{4},{5},{6},{7},{8},{9}}){bms::ui::SongGroup group;group.chartIndices=indices;graphGroups.push_back(group);}
         bms::ui::SongFolderNavigation graphRoot;graphRoot.root(graphDirectory);graphRoot.knownFolders={graphDirectory/L"empty",graphDirectory/L"Event"/L"Song A"/L"audio"};graphRoot.build(graph,&graphGroups);
-        require(std::find(graphRoot.folders.begin(),graphRoot.folders.end(),graphDirectory/L"Misc")!=graphRoot.folders.end(),"multi-song Misc folder was incorrectly flattened");
+        require(std::find(graphRoot.folders.begin(),graphRoot.folders.end(),graphDirectory/L"Misc")==graphRoot.folders.end()&&graphRoot.accepts(graph[5].path),"group count incorrectly prevented a leaf directory from flattening");
         std::map<fs::path,int> reachable;std::vector<bms::ui::SongFolderNavigation> pending{graphRoot};size_t visits=0;
         while(!pending.empty()){auto node=std::move(pending.back());pending.pop_back();node.build(graph,&graphGroups);require(++visits<100,"folder cycle detected");
             for(const auto& c:graph)if(node.accepts(c.path))++reachable[c.path];
@@ -260,6 +279,64 @@ int wmain(int argc, wchar_t** argv) {
         auto cachedView=graphRoot;cachedView.build(metadataGraph,&graphGroups);require(cachedView.folders==graphRoot.folders,"cache metadata changed folder classification");
         graphRoot.enter(-2);for(const auto& c:graph)require(graphRoot.accepts(c.path),"ALL SONGS lost an automatically exposed chart");
         require(std::wstring(bms::ui::entryTypeLabel(bms::ui::SongEntryKind::Folder))==L"DIR"&&std::wstring(bms::ui::entryTypeLabel(bms::ui::SongEntryKind::AllSongs)).empty(),"entry label/type separation regressed");
+        // Real paths, source registration and navigation are independent views.
+        const auto primary=root/L"Library2"/L"Songs",external=root/L"外部 音楽";
+        write(primary/L"Event"/L"Song A"/L"normal.bms",header+"#00011:01\n");
+        write(primary/L"Event"/L"Song A"/L"another.bms",header+"#SUBTITLE ANOTHER\n#00011:01\n");
+        write(primary/L"Mixed"/L"direct.bms",header+"#00011:01\n");
+        write(primary/L"Mixed"/L"Child"/L"nested.bms",header+"#00011:01\n");
+        write(external/L"大会"/L"曲 !"/L"song.bms",header+"#00011:01\n");
+        const auto config=root/L"library2.ini";
+        bms::SongLibrarySources sources;sources.initialize(primary,config);
+        require(sources.roots.size()==1&&sources.add(external),"external library registration failed");
+        require(!sources.add(external/L".")&&!sources.add(fs::path(bms::toLower(external.wstring()))),"case/normalized source duplicate registered");
+        require(sources.add(external/L"大会")&&sources.scanRoots().size()==2,"overlapping roots were not collapsed for scanning");
+        require(sources.save(),"source settings could not be saved");
+        bms::SongLibrarySources restored;restored.initialize(primary,config);
+        require(restored.roots==sources.roots,"source registration did not survive restart");
+        auto multi=bms::scanSongLibraries(sources);
+        require(multi.charts.size()==5&&multi.warnings.empty(),"multi-root index lost/duplicated charts");
+        require(!fs::exists(external/L".sevenmania-index")&&!fs::exists(primary/L"外部 音楽"),"external source was modified/copied");
+        auto fast=bms::snapshotSongLibraries(sources);require(fast.size()==5,"multi-root cache snapshot lost charts");
+        const auto traverse=[&](bool original){
+            bms::ui::SongFolderNavigation nav;nav.configure(sources.roots,original);nav.knownFolders=multi.folders;
+            std::vector<bms::ui::SongFolderNavigation> queue{nav};std::map<std::wstring,int> paths;size_t nodes=0;
+            while(!queue.empty()){auto n=std::move(queue.back());queue.pop_back();n.build(multi.charts);require(++nodes<100,"multi-root navigation cycle");
+                for(const auto& c:multi.charts)if(n.accepts(c.path))++paths[bms::libraryPathKey(c.path)];
+                for(size_t i=0;i<n.folders.size();++i){auto child=n;child.enter(-3-int(i));queue.push_back(std::move(child));}}
+            require(paths.size()==multi.charts.size(),"navigation view lost a chart");for(auto [path,count]:paths)require(count==1,"navigation view duplicated a chart");return paths;
+        };
+        require(traverse(false)==traverse(true),"smart and original folder views disagree on chart paths");
+        bms::ui::SongFolderNavigation smart;smart.configure(sources.roots,false);smart.build(multi.charts);
+        require(smart.displayParent(primary/L"Event"/L"Song A"/L"normal.bms")==primary/L"Event","actual/display parent separation failed");
+        require(smart.displayParent(primary/L"Mixed"/L"direct.bms")==primary/L"Mixed","mixed directory lost safe parent");
+        smart.restore(external,multi.charts);require(smart.back()&&smart.isRoot(),"external root back escaped library home");
+        // An external ancestor of the built-in root is indexed once, with the
+        // built-in root retaining its normal home presentation.
+        require(sources.add(primary.parent_path()),"ancestor root registration failed");
+        multi=bms::scanSongLibraries(sources);require(multi.charts.size()==5,"ancestor root caused duplicate charts");
+        require(traverse(false)==traverse(true),"overlapping source topology lost charts");
+        require(sources.remove(sources.roots.size()-1)&&sources.remove(2)&&sources.remove(1)&&!sources.remove(0),"source removal/default protection failed");
+        require(fs::is_regular_file(external/L"大会"/L"曲 !"/L"song.bms"),"unregister deleted original files");
+        sources.add(external);sources.add(root/L"disconnected");
+        multi=bms::scanSongLibraries(sources);require(multi.charts.size()==5&&multi.warnings.size()==1,"missing external root was not safely reported");
+        write(external/L"大会"/L"曲 !"/L"new.bms",header+"#TITLE new song\n#00011:01\n");
+        const auto selected=bms::scanSongLibraries(sources,nullptr,{},external,multi.charts,multi.folders);
+        require(std::find(selected.folders.begin(),selected.folders.end(),primary/L"Event")!=selected.folders.end(),"targeted refresh discarded another source folder index");
+        require(selected.charts.size()==6,"targeted source refresh discarded other source charts");
+        fs::remove(external/L"大会"/L"曲 !"/L"new.bms");
+        auto deleted=bms::scanSongLibraries(sources,nullptr,{},external,selected.charts);
+        require(deleted.charts.size()==5,"targeted refresh retained deleted chart");
+        bms::SongMetadataCache extCache(external,0,sources.cacheDirectory(external));
+        for(const auto& e:fs::directory_iterator(sources.cacheDirectory(external)))if(e.path().extension()==L".meta")write(e.path(),"invalid metadata");
+        require(bms::scanSongLibraries(sources).charts.size()==5,"external corrupt cache recovery failed");
+        const auto blockedCache=root/L"cache-location-is-a-file";write(blockedCache,"not a directory");
+        require(bms::scanSongFolder(external,nullptr,{},0,true,blockedCache).size()==1,"cache write failure prevented chart indexing");
+        bms::ui::SongFolderNavigation switched;switched.configure(sources.roots,true);switched.restore(primary/L"Event"/L"Song A",multi.charts);switched.build(multi.charts);
+        switched.configure(sources.roots,false);switched.build(multi.charts);require(switched.location()==primary/L"Event"&&switched.accepts(primary/L"Event"/L"Song A"/L"normal.bms"),"mode switch left cursor inside a hidden song directory");
+        bms::SongIndexWorker multiWorker;multiWorker.start(sources,[]{});multiWorker.cancel();require(!multiWorker.take()&&!multiWorker.running(),"cancelled multi-root scan leaked publication/thread");
+        sources.originalFolders=true;sources.individualCharts=true;require(sources.save(),"view preferences save failed");
+        restored.initialize(primary,config);require(restored.originalFolders&&restored.individualCharts,"view preferences lost on restart");
         std::cout << "Library: complete and partial media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
     } catch (const bms::LibraryError& error) {
         const int length = WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, nullptr, 0, nullptr, nullptr);

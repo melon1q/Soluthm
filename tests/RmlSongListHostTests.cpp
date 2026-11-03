@@ -143,6 +143,8 @@ int wmain(int argc, wchar_t** argv) {
                     (std::to_wstring(variant) + L".bms");
                 chart.title = L"곡 제목 <&> " + std::to_wstring(song);
                 chart.artist = L"Test 작곡가"; chart.subtitle = variant ? L"ANOTHER" : L"NORMAL";
+                // Variants share an audio set; empty resource sets intentionally remain independent.
+                chart.samples[L"01"]=chart.path.parent_path()/L"shared.wav";
                 chart.genre = L"ARTCORE";
                 chart.playLevel = variant ? L"12" : L"5";
                 chart.playable = true; chart.mode = bms::ChartMode::SevenKey;

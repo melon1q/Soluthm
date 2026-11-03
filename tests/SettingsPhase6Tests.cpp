@@ -53,13 +53,14 @@ void paintPage(const std::filesystem::path& output) {
 }
 }
 int wmain(int argc,wchar_t** argv) {
-    if(argc!=3)return 2;
+    if(argc!=3&&argc!=4)return 2;
     const auto output=std::filesystem::absolute(argv[2]);std::filesystem::create_directories(output);
     const auto config=output/(L"phase6-"+std::to_wstring(GetCurrentProcessId())+L".ini");
     Gdiplus::GdiplusStartupInput input;Gdiplus::GdiplusStartup(&gGdiPlusToken,&input,nullptr);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     int result=0;
     try {
         std::filesystem::copy_file(argv[1],config);gSettingsFile=config;
+        if(argc==4)gRmlSettingsAssetRoot=std::filesystem::absolute(argv[3]);
         INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_LISTVIEW_CLASSES|ICC_BAR_CLASSES};InitCommonControlsEx(&controls);
         registerType(L"Phase6Owner",windowProc);registerType(L"BmsPlayerSettingsWindow",settingsProc);
         registerType(L"BmsPlayerSettingsBody",settingsBodyProc);registerType(L"BmsPlayerSettingsPreviewOverlay",settingsPreviewOverlayProc);

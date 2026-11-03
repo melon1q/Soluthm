@@ -12,6 +12,7 @@ namespace bms {
 // Disposable selection metadata only. Never deserialize notes or executable data.
 class SongMetadataCache {
     std::filesystem::path directory_;
+    std::filesystem::path sourceRoot_;
     uint64_t seed_;
     template<class T> static void io(std::iostream& f,T& v,bool write) {
         if(write)f.write(reinterpret_cast<const char*>(&v),sizeof(v));
@@ -47,7 +48,7 @@ class SongMetadataCache {
         c.mode=static_cast<ChartMode>(mode);c.playable=play!=0;c.partialLoad=partial!=0;c.previewStartDefined=defined!=0;
     }
 public:
-    SongMetadataCache(const std::filesystem::path& root,uint64_t seed):directory_(root/L".sevenmania-index"),seed_(seed){std::error_code ec;std::filesystem::create_directory(directory_,ec);}
+    SongMetadataCache(const std::filesystem::path& root,uint64_t seed,const std::filesystem::path& storage={}):directory_(storage.empty()?root/L".sevenmania-index":storage),sourceRoot_(root),seed_(seed){std::error_code ec;std::filesystem::create_directories(directory_,ec);}
     bool load(const std::filesystem::path& p,Chart& out){try{Chart c;c.path=p;std::fstream f(entry(p),std::ios::binary|std::ios::in);if(!f)return false;transfer(f,c,false);c.catalogOnly=true;out=std::move(c);return true;}catch(...){return false;}}
     std::vector<Chart> snapshot(const std::atomic_bool* cancel=nullptr){
         std::vector<Chart> out;std::error_code ec;
@@ -55,7 +56,7 @@ public:
             if(cancel&&cancel->load())break;
             if(it->path().extension()!=L".meta")continue;
             try{Chart c;std::fstream f(it->path(),std::ios::binary|std::ios::in);transfer(f,c,false,false);
-                const auto relative=c.path.lexically_relative(directory_.parent_path());
+                const auto relative=c.path.lexically_relative(sourceRoot_);
                 if(relative.empty()||*relative.begin()==L".."||!c.path.is_absolute())continue;
                 c.catalogOnly=true;out.push_back(std::move(c));
             }catch(...){}

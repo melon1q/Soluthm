@@ -47,7 +47,7 @@ inline bool chooseSongSources(HWND owner,const std::filesystem::path& initial,st
         flags|=FOS_ALLOWMULTISELECT|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_NOCHANGEDIR;
         flags|=folders?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST;
         if(FAILED(dialog->SetOptions(flags)))return false;
-        dialog->SetTitle(folders?L"곡 폴더 여러 개 선택 (Ctrl / Shift) — 아래에서 채보 파일 선택으로 전환 가능":L"채보 파일 여러 개 선택 (Ctrl / Shift) — 음원·이미지를 포함한 곡 폴더를 함께 가져옵니다");
+        dialog->SetTitle(folders?L"곡 폴더 여러 개 선택 (Ctrl / Shift) — 아래에서 채보 파일 선택으로 전환 가능":L"채보 파일 여러 개 선택 (Ctrl / Shift) — 채보가 있는 폴더를 복사 없이 등록합니다");
         dialog->SetOkButtonLabel(L"곡 추가");
         const COMDLG_FILTERSPEC filter{L"BMS 채보 (*.bms;*.bme;*.bml;*.pms;*.bmson;*.mbm)",L"*.bms;*.bme;*.bml;*.pms;*.bmson;*.mbm"};
         if(!folders)dialog->SetFileTypes(1,&filter);
