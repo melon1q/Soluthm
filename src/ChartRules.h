@@ -1,6 +1,7 @@
 #pragma once
 #include "BmsParser.h"
 #include "Judgement.h"
+#include "OfficialJudgement.h"
 #include "LaneLayout.h"
 #include <algorithm>
 #include <cmath>
@@ -37,6 +38,41 @@ inline TimingJudgement judgeChartOffset(const Chart& chart,double time,double of
     if(ms<=w.goodMs)return TimingJudgement::Good;
     if(ms<=w.badMs)return TimingJudgement::Bad;
     return TimingJudgement::Poor;
+}
+inline bool usesOfficialJudgement(const Chart& chart) {
+    return chart.extendedRank<=0 && chart.judgeRanks.empty() && !chart.halfJudgement;
+}
+inline bool isScratchLane(const Chart& chart,int lane) {
+    return chart.mode!=ChartMode::PopnNine && (lane==0 || lane==8);
+}
+inline bool usesOfficialLane(const Chart& chart,int lane) {
+    return usesOfficialJudgement(chart) && !isScratchLane(chart,lane);
+}
+inline double laneBadMilliseconds(const Chart& chart,double time,int lane,bool slow,JudgementProfile profile) {
+    if(!usesOfficialLane(chart,lane))return chartJudgementWindows(chart,time,profile).badMs;
+    const auto& w=officialJudgeWindow(chart.rank);return slow?w.badSlow:w.badFast;
+}
+inline std::optional<TimingJudgement> judgeLaneOffset(const Chart& chart,double time,int lane,double seconds,JudgementProfile profile) {
+    if(usesOfficialLane(chart,lane))return judgeOfficialMilliseconds(seconds*1000,chart.rank);
+    const auto grade=judgeChartOffset(chart,time,seconds,profile);
+    return grade==TimingJudgement::Poor?std::nullopt:std::optional{grade};
+}
+inline int nearestLaneNote(const Chart& chart,const std::vector<uint8_t>& hit,int lane,double time,double timingScale,JudgementProfile profile,double start=0) {
+    const double slow=laneBadMilliseconds(chart,time,lane,true,profile)/1000*timingScale;
+    const double fast=laneBadMilliseconds(chart,time,lane,false,profile)/1000*timingScale;
+    auto first=std::lower_bound(chart.notes.begin(),chart.notes.end(),time-slow,[](const Note& n,double t){return n.timeSeconds<t;});
+    int nearest=-1;double distance=std::max(slow,fast)+.000001;
+    for(auto it=first;it!=chart.notes.end() && it->timeSeconds<=time+fast;++it) {
+        const auto i=static_cast<size_t>(it-chart.notes.begin());
+        if(i>=hit.size() || hit[i] || it->lane!=lane || it->timeSeconds<start)continue;
+        if(!judgeLaneOffset(chart,time,lane,(time-it->timeSeconds)/timingScale,profile))continue;
+        const double delta=std::abs(time-it->timeSeconds);
+        if(delta<=distance){nearest=static_cast<int>(i);distance=delta;}
+    }
+    return nearest;
+}
+inline bool laneNoteExpired(const Chart& chart,const Note& note,double time,double timingScale,JudgementProfile profile) {
+    return (time-note.timeSeconds)/timingScale*1000>laneBadMilliseconds(chart,time,note.lane,true,profile);
 }
 inline size_t judgementNoteCount(const Chart& chart) {
     size_t count=0;for(const auto& n:chart.notes)count+=n.longNote() && n.mode!=LongNoteMode::LN?2:1;return count;

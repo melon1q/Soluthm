@@ -361,6 +361,13 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         std::wstring value = split == std::wstring::npos ? L"" : trim(line.substr(split + 1));
         if (control.consume(key,value,result.errors)) continue;
         if (!control.active()) continue;
+        if (key == L"rank") {
+            int rank{};
+            if(parseInt(value,rank) && rank>=0 && rank<=3) {chart.rank=rank;chart.rankDefaulted=false;}
+            else {result.warnings.push_back(std::to_wstring(lineNumber)+L"행: 잘못된 #RANK (0~3 정수만 지원), 이전 유효값을 유지합니다.");
+                OutputDebugStringW((result.warnings.back()+L"\n").c_str());}
+            continue;
+        }
         const auto originalKey = line.substr(1, split == std::wstring::npos ? split : split-1);
         const auto suffix = [&](size_t prefix) { return idKey(originalKey.substr(prefix)); };
         if (key == L"base") {
@@ -473,8 +480,6 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     chart.objectBase=objectBase;
     chart.subartist=headers[L"subartist"]; chart.comment=headers[L"comment"]; chart.charset=headers[L"charset"];
     parseInt(headers[L"difficulty"],chart.difficulty);
-    parseInt(headers[L"rank"],chart.rank);
-    if(chart.rank<0 || chart.rank>4){result.errors.push_back(L"RANK 값은 0부터 4까지여야 합니다.");chart.rank=2;}
     parseDouble(headers.contains(L"defexrank")?headers[L"defexrank"]:headers[L"exrank"],chart.extendedRank);
     parseDouble(headers[L"total"],chart.total); parseDouble(headers[L"basebpm"],chart.referenceBpm);
     parseDouble(headers[L"volwav"],chart.wavVolume); chart.wavVolume=std::max(0.0,chart.wavVolume);
@@ -971,6 +976,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         }
     }
     chart.blockReason = chart.playable ? L"" : modeError.empty() ? L"플레이 가능한 노트가 없습니다." : modeError;
+    if(chart.extendedRank>0 || !chart.judgeRanks.empty() || chart.halfJudgement)chart.judgementSpec=L"LEGACY-EXTENDED";
     return result;
 }
 

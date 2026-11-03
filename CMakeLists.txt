@@ -402,3 +402,14 @@ add_test(NAME SevenManiaStartupIntegrationTests COMMAND SevenManiaStartupIntegra
 # Optional user-provided navigation sound; missing assets never fail the build.
 add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_SOURCE_DIR}/Assets/songlistscroll.mp3" "-DDEST=$<TARGET_FILE_DIR:BmsPlayer>/Assets/songlistscroll.mp3" -P "${CMAKE_SOURCE_DIR}/cmake/CopyOptionalAsset.cmake")
+
+add_executable(SevenManiaOfficialJudgementTests tests/OfficialJudgementTests.cpp)
+target_include_directories(SevenManiaOfficialJudgementTests PRIVATE src)
+add_test(NAME SevenManiaOfficialJudgementTests COMMAND SevenManiaOfficialJudgementTests)
+add_executable(SevenManiaOfficialJudgementIntegrationTests tests/OfficialJudgementIntegrationTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
+target_compile_definitions(SevenManiaOfficialJudgementIntegrationTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
+target_link_libraries(SevenManiaOfficialJudgementIntegrationTests PRIVATE sevenmania_skin_render bms_core bms_song_selection
+    comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh d3d11 d2d1 windowscodecs)
+bms_attach_song_list_ui(SevenManiaOfficialJudgementIntegrationTests)
+add_test(NAME SevenManiaOfficialJudgementIntegrationTests COMMAND SevenManiaOfficialJudgementIntegrationTests "${CMAKE_BINARY_DIR}/Validation/OfficialJudge")
+set_tests_properties(SevenManiaOfficialJudgementIntegrationTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)

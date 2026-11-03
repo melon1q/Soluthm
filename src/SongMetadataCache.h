@@ -32,7 +32,7 @@ class SongMetadataCache {
         return directory_/(std::to_wstring(h)+L".meta");
     }
     void transfer(std::iostream& f,Chart& c,bool w,bool validate=true){
-        uint64_t magic=0x534D434143480002ull,seed=seed_,size=(w||validate)?std::filesystem::file_size(c.path):0;
+        uint64_t magic=0x534D434143480003ull,seed=seed_,size=(w||validate)?std::filesystem::file_size(c.path):0;
         int64_t time=(w||validate)?std::filesystem::last_write_time(c.path).time_since_epoch().count():0;
         int64_t parent=(w||validate)?std::filesystem::last_write_time(c.path.parent_path()).time_since_epoch().count():0;
         const auto expectedMagic=magic,expectedSeed=seed_,expectedSize=size;
@@ -43,6 +43,9 @@ class SongMetadataCache {
         for(auto* p:{&c.banner,&c.titleImage,&c.previewAudio,&c.fallbackVideo,&c.finishImage})path(f,*p,w);
         int mode=int(c.mode),play=c.playable,partial=c.partialLoad,defined=c.previewStartDefined;
         io(f,mode,w);io(f,play,w);io(f,partial,w);io(f,defined,w);
+        io(f,c.rank,w);int rankDefault=c.rankDefaulted;io(f,rankDefault,w);text(f,c.judgementSpec,w);
+        if(c.rank<0||c.rank>3||rankDefault<0||rankDefault>1)throw std::runtime_error("invalid rank cache");
+        c.rankDefaulted=rankDefault!=0;
         io(f,c.difficulty,w);io(f,c.initialBpm,w);io(f,c.durationSeconds,w);io(f,c.previewStartSeconds,w);io(f,c.previewDurationSeconds,w);
         if(!f||mode<0||mode>int(ChartMode::Other)||!std::isfinite(c.initialBpm)||!std::isfinite(c.durationSeconds)||!std::isfinite(c.previewStartSeconds)||!std::isfinite(c.previewDurationSeconds)||c.durationSeconds<0||c.previewStartSeconds<0||c.previewDurationSeconds<0||c.durationSeconds>1e9||c.previewStartSeconds>1e9||c.previewDurationSeconds>1e9||play<0||play>1||partial<0||partial>1||defined<0||defined>1)throw std::runtime_error("invalid cache");
         c.mode=static_cast<ChartMode>(mode);c.playable=play!=0;c.partialLoad=partial!=0;c.previewStartDefined=defined!=0;
@@ -70,7 +73,7 @@ public:
         c.catalogGroupKey=songResourceIdentity(x);
         META(path) META(title) META(subtitle) META(artist) META(genre) META(playLevel) META(subartist) META(comment) META(blockReason) META(partialLoadReason)
         META(banner) META(titleImage) META(previewAudio) META(fallbackVideo) META(finishImage) META(mode) META(playable) META(partialLoad) META(previewStartDefined)
-        META(difficulty) META(initialBpm) META(durationSeconds) META(previewStartSeconds) META(previewDurationSeconds)
+        META(rank) META(rankDefaulted) META(judgementSpec) META(difficulty) META(initialBpm) META(durationSeconds) META(previewStartSeconds) META(previewDurationSeconds)
 #undef META
         return c;}
     void save(const Chart& chart){try{auto c=metadata(chart);auto target=entry(c.path),temp=target;temp+=L"."+std::to_wstring(GetCurrentProcessId())+L".tmp";

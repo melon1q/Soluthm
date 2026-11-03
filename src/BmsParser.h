@@ -89,6 +89,8 @@ struct Chart {
     std::wstring subartist, comment, charset;
     std::filesystem::path banner;
     int difficulty{}, objectBase = 36, rank = 2;
+    bool rankDefaulted = true;
+    std::wstring judgementSpec = L"SM-JUDGE-1";
     double extendedRank = -1, total = -1, referenceBpm{}, wavVolume = 100;
     LongNoteMode longNoteMode = LongNoteMode::LN;
     std::vector<int> randomSelections;
@@ -140,6 +142,7 @@ struct Chart {
 struct ParseResult {
     Chart chart;
     std::vector<std::wstring> errors;
+    std::vector<std::wstring> warnings;
 };
 
 class BmsParser {

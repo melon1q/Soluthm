@@ -398,11 +398,13 @@ bms::ui::RmlSettingsHost gRmlSettingsPage;
 bool gRmlSettingsPageEnabled = bms::ui::RmlSettingsHost::available();
 bool gRmlSettingsPageActive{}, gRmlSettingsPageFailed{}, gNativeSettingsFallback{};
 std::filesystem::path gRmlSettingsAssetRoot;
+struct RecordJudgement {std::wstring spec=L"LEGACY";int rank=-1;};
 struct PlayRecord {
     bool played{};
     bool cleared{};
     unsigned maxCombo{};
     int bestAccuracyScore{};
+    RecordJudgement scoreJudgement,comboJudgement,clearJudgement;
 };
 std::unordered_map<std::wstring, PlayRecord> gPlayRecords;
 std::vector<std::wstring> gChartRecordKeys;
@@ -1063,6 +1065,12 @@ void loadPlayRecords() {
         record.cleared = GetPrivateProfileIntW(section.c_str(), L"Cleared", 0, gPlayRecordsFile.c_str()) != 0;
         record.maxCombo = static_cast<unsigned>(std::max(0, static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"MaxCombo", 0, gPlayRecordsFile.c_str()))));
         record.bestAccuracyScore = std::clamp(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"AccuracyScore", 0, gPlayRecordsFile.c_str())), 0, 1'000'000);
+        for(auto pair:{std::pair{L"Score",&record.scoreJudgement},std::pair{L"Combo",&record.comboJudgement},std::pair{L"Clear",&record.clearJudgement}}) {
+            wchar_t value[128]{};const std::wstring prefix=pair.first;
+            GetPrivateProfileStringW(section.c_str(),(prefix+L"JudgeSpec").c_str(),L"LEGACY",value,128,gPlayRecordsFile.c_str());
+            pair.second->spec=value;
+            pair.second->rank=static_cast<int>(GetPrivateProfileIntW(section.c_str(),(prefix+L"JudgeRank").c_str(),-1,gPlayRecordsFile.c_str()));
+        }
         gPlayRecords[key] = record;
     }
 }
@@ -1078,10 +1086,14 @@ const PlayRecord* playRecordForChart(size_t chartIndex) {
     return found == gPlayRecords.end() || !found->second.played ? nullptr : &found->second;
 }
 
-void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore) {
+void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
     const auto key = normalizedRecordPath(chartPath);
     if (key.empty() || gPlayRecordsFile.empty()) return;
     auto& record = gPlayRecords[key];
+    const RecordJudgement provenance{spec,rank};
+    if(!record.played || accuracyScore>record.bestAccuracyScore)record.scoreJudgement=provenance;
+    if(!record.played || maxCombo>record.maxCombo)record.comboJudgement=provenance;
+    if(!record.played || (cleared&&!record.cleared))record.clearJudgement=provenance;
     record.played = true;
     record.cleared = record.cleared || cleared;
     record.maxCombo = std::max(record.maxCombo, maxCombo);
@@ -1092,6 +1104,11 @@ void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsign
     WritePrivateProfileStringW(section.c_str(), L"Cleared", record.cleared ? L"1" : L"0", gPlayRecordsFile.c_str());
     WritePrivateProfileStringW(section.c_str(), L"MaxCombo", std::to_wstring(record.maxCombo).c_str(), gPlayRecordsFile.c_str());
     WritePrivateProfileStringW(section.c_str(), L"AccuracyScore", std::to_wstring(record.bestAccuracyScore).c_str(), gPlayRecordsFile.c_str());
+    for(auto pair:{std::pair{L"Score",&record.scoreJudgement},std::pair{L"Combo",&record.comboJudgement},std::pair{L"Clear",&record.clearJudgement}}) {
+        const std::wstring prefix=pair.first;
+        WritePrivateProfileStringW(section.c_str(),(prefix+L"JudgeSpec").c_str(),pair.second->spec.c_str(),gPlayRecordsFile.c_str());
+        WritePrivateProfileStringW(section.c_str(),(prefix+L"JudgeRank").c_str(),std::to_wstring(pair.second->rank).c_str(),gPlayRecordsFile.c_str());
+    }
     if (gList) InvalidateRect(gList, nullptr, FALSE);
 }
 
@@ -1786,7 +1803,7 @@ void finishPlayback() {
     gResultGaugeFailed = gGrooveGauge.depleted();
     if (!gPractice.enabled && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
         savePlayRecord(gCharts[static_cast<size_t>(gActiveChartIndex)].path, gResultGaugeCleared,
-            gFeedback.maxCombo(), gResultScore.value());
+            gFeedback.maxCombo(), gResultScore.value(), gCharts[gActiveChartIndex].judgementSpec,gCharts[gActiveChartIndex].rank);
     }
     gAudio.releaseSong();
     gBgaRaster.reset();
@@ -1955,30 +1972,21 @@ void pressLane(int lane) {
     if (lane == 0) gScratchDisc.update(gPlayhead, true);
     gKeyBeams.setPressed(lane, true, gPlayhead);
     if(gHolds[lane].active() && chart.notes[gHolds[lane].noteIndex()].mode==bms::LongNoteMode::HCN) return;
-    int nearest = -1;
-    const double badWindow = currentJudgementWindows().badMs / 1000.0 * playbackTimingScale();
-    double nearestDelta = badWindow + 0.000001;
-    const auto& notes = gCharts[static_cast<size_t>(gActiveChartIndex)].notes;
-    const auto first = std::lower_bound(notes.begin(), notes.end(), gPlayhead - badWindow,
-        [](const bms::Note& note, double time) { return note.timeSeconds < time; });
-    for (auto it = first; it != notes.end() && it->timeSeconds <= gPlayhead + badWindow; ++it) {
-        const size_t index = static_cast<size_t>(it - notes.begin());
-        if (gHit[index] || it->lane != lane || (gPractice.enabled&&it->timeSeconds<gPractice.startSeconds)) continue;
-        const double delta = std::abs(it->timeSeconds - gPlayhead);
-        if (delta <= nearestDelta) { nearest = static_cast<int>(index); nearestDelta = delta; }
-    }
+    const auto& notes=chart.notes;
+    const int nearest=bms::nearestLaneNote(chart,gHit,lane,gPlayhead,playbackTimingScale(),gJudgementProfile,gPractice.enabled?gPractice.startSeconds:0);
     if (nearest >= 0) {
         gFeedback.hit(lane, gPlayhead);
         gComboPop.start();
         gHit[static_cast<size_t>(nearest)] = true;
         const auto& note = notes[static_cast<size_t>(nearest)];
+        const auto grade=*bms::judgeLaneOffset(chart,gPlayhead,lane,(gPlayhead-note.timeSeconds)/playbackTimingScale(),gJudgementProfile);
         if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
         if (note.longNote()) {
-            gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,gPlayhead,note.mode,bms::judgeChartOffset(chart,gPlayhead,(gPlayhead-note.timeSeconds)/playbackTimingScale(),gJudgementProfile));
+            gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,gPlayhead,note.mode,grade);
         }
-        showTimingJudgement(bms::judgeChartOffset(chart,gPlayhead,(gPlayhead-note.timeSeconds)/playbackTimingScale(),gJudgementProfile),note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
+        showTimingJudgement(grade,note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
         const double signedOffset=gPlayhead-note.timeSeconds;
-        gTimingHint=static_cast<int>(bms::judgeChartOffset(chart,gPlayhead,signedOffset/playbackTimingScale(),gJudgementProfile))<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
+        gTimingHint=static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
     } else {
         const auto& indices = gLaneNoteIndices[static_cast<size_t>(lane)];
         if (!indices.empty()) {
@@ -2078,16 +2086,18 @@ void updatePlaybackFrame() {
             if(gGrooveGauge.depleted() && !gPractice.enabled){finishPlayback();return;}
         }
     }
-    const double badWindow = currentJudgementWindows().badMs / 1000.0 * playbackTimingScale();
-    while (gMissScanIndex < notes.size() && notes[gMissScanIndex].timeSeconds < gPlayhead - badWindow) {
-        if(gPractice.enabled&&notes[gMissScanIndex].timeSeconds<gPractice.startSeconds){gHit[gMissScanIndex++]=true;continue;}
-        if (!gHit[gMissScanIndex]) {
-            gHit[gMissScanIndex] = true;
-            showTimingJudgement(TimingJudgement::Poor);
+    // A scratch may have a longer legacy deadline than a following key note.
+    // Expire each eligible note independently; advance only over resolved heads.
+    const double legacySlow=currentJudgementWindows().badMs;
+    const double minimumSlow=bms::usesOfficialJudgement(chart)?std::min(legacySlow,double(bms::officialJudgeWindow(chart.rank).badSlow)):legacySlow;
+    for(size_t i=gMissScanIndex;i<notes.size() && notes[i].timeSeconds<gPlayhead-minimumSlow/1000*playbackTimingScale();++i) {
+        if(gPractice.enabled&&notes[i].timeSeconds<gPractice.startSeconds){gHit[i]=true;continue;}
+        if(!gHit[i] && bms::laneNoteExpired(chart,notes[i],gPlayhead,playbackTimingScale(),gJudgementProfile)) {
+            gHit[i]=true;showTimingJudgement(TimingJudgement::Poor);
+            if(!gPlaying||gAccuracyRestartPending)return;
         }
-        ++gMissScanIndex;
-        if (!gPlaying||gAccuracyRestartPending) return;
     }
+    while(gMissScanIndex<notes.size() && gHit[gMissScanIndex])++gMissScanIndex;
     InvalidateRect(gWindow, nullptr, FALSE);
     }
     {HUD_SCOPE(PaintDispatch);UpdateWindow(gWindow);} // Present this frame now, independent of WM_TIMER/paint queue cadence.
