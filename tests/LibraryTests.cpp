@@ -46,8 +46,31 @@ void phaseNavigationTests(){
     charts[0].path=root/L"NewPackage/NewSong/chart.bms";nav.invalidate();nav.build(charts);
     require(nav.displayParent(charts[0].path)!=fs::path{},"same-size refresh lost chart");
 }
+void wrapperTests(){
+    const auto root=fs::absolute(L"Validation/Wrappers");
+    for(const auto& paths:std::vector<std::vector<std::wstring>>{
+        {L"Wrapper/Inner/a.bms",L"Wrapper/Inner/b.bms"},
+        {L"Wrapper/Inner/normal.bms",L"Wrapper/Inner/hyper.bms"},
+        {L"Package/Wrapper/Inner/a.bms",L"Package/Wrapper/Inner/b.bms",L"Package/Other/c.bms"},
+        {L"Wrapper/One/Two/Inner/a.bms",L"Wrapper/One/Two/Inner/b.bms"},
+        {L"Wrapper/Inner/a.bms",L"Wrapper/Inner/classic/b.bms"}}){
+        std::vector<bms::Chart> charts;for(const auto& p:paths){bms::Chart c;c.path=root/p;c.title=paths[0].find(L"normal.bms")!=std::wstring::npos?L"Same Song":c.path.stem().wstring();c.catalogGroupKey=L"shared";charts.push_back(c);}
+        bms::ui::SongFolderNavigation nav;nav.configure({root},false);nav.build(charts);
+        size_t entries=0;while(!nav.accepts(charts[0].path)){require(nav.folders.size()==1,"wrapper introduced extra UI folder");nav.enter(-3);nav.build(charts);require(++entries<=2,"wrapper not compressed");}
+        require(entries==1,"unexpected actual folder entry count");
+        require(nav.accepts(charts[1].path),"wrapper discarded second independent group");
+        require(nav.folders.empty(),"redundant nested UI folder remains");
+    }
+}
 int wmain(int argc, wchar_t** argv) {
-    phaseNavigationTests();
+    if(argc==3&&std::wstring(argv[1])==L"--navigation-trace"){
+        const auto library=fs::absolute(argv[2]);std::vector<bms::Chart> charts;
+        for(const auto& e:fs::recursive_directory_iterator(library/L"yamajet_is_sugoi"))if(e.is_regular_file()&&(e.path().extension()==L".bms"||e.path().extension()==L".bme"||e.path().extension()==L".bml"))charts.push_back(bms::BmsParser().parse(e.path()).chart);
+        bms::ui::SongFolderNavigation nav;nav.configure({library.parent_path()/L"NavigationHome",library},false);nav.restore(library,charts);nav.build(charts);
+        std::wostringstream out;nav.trace(out,charts);for(size_t i=0;i<nav.folders.size();++i)if(nav.folders[i].filename()==L"yamajet_is_sugoi"){nav.enter(-3-int(i));nav.build(charts);out<<L"AFTER ENTER\n";nav.trace(out,charts);break;}
+        const auto w=out.str();int n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string u(n,0);WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),u.data(),n,nullptr,nullptr);std::cout<<u;return 0;
+    }
+    wrapperTests();phaseNavigationTests();
     if(argc==3&&std::wstring(argv[1])==L"--collect-variants"){
         auto charts=bms::SongMetadataCache(fs::absolute(argv[2]),0).snapshot();bms::ui::SongSelectionModel model;model.setCollectVariants(true);model.rebuild(charts);
         std::set<size_t> seen;std::map<fs::path,size_t> expected,actual;size_t oekakiGroups=0;
