@@ -14,6 +14,7 @@ enum class BindingId : std::uint8_t {
     SelectSpeedText, SelectJudgementText, SelectGaugeMode,
     PlayJudgementGrade, PlayJudgementAge,
     PlayJudgementProfile,
+    InfoNormalNotes, InfoLongNotes, InfoDuration,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

@@ -35,6 +35,7 @@ Resolution resolution(const J& j,const std::string& path) {
     return {integer(j[L"width"],path,1,16384),integer(j[L"height"],path,1,16384)};
 }
 ScreenKind screen(const std::string& name,const std::string& path) {
+    if(name=="songinformation")return ScreenKind::SongInformation;
     if(name=="select")return ScreenKind::Select;if(name=="play")return ScreenKind::Play;if(name=="result")return ScreenKind::Result;
     fail(ErrorCode::InvalidScreen,path,"Unknown screen name");
 }
@@ -83,7 +84,7 @@ SkinManifest manifest(const J& root) {
     m.skinVersion=string(root[L"skinVersion"],path,64);m.description=string(root[L"description"],path,4096,true);
     if(root.object.contains(L"resolution"))m.resolution=resolution(root[L"resolution"],path);
     const auto& screens=root[L"supportedScreens"];
-    if(screens.type!=T::Array||screens.array.empty()||screens.array.size()>3)fail(ErrorCode::InvalidManifest,path,"supportedScreens must list 1..3 screens");
+    if(screens.type!=T::Array||screens.array.empty()||screens.array.size()>4)fail(ErrorCode::InvalidManifest,path,"supportedScreens must list 1..4 screens");
     for(const auto& value:screens.array)m.supportedScreens.push_back(screen(string(value,path),path));
     object(root[L"resourcePaths"],path);
     for(const auto& [key,value]:root[L"resourcePaths"].object) {
@@ -214,7 +215,7 @@ void validate(SkinPackage& p,const Limits& l) {
         if(wide(*s,"manifest.json").size()>max||s->find('\0')!=std::string::npos)fail(ErrorCode::InvalidManifest,"manifest.json","Metadata string limit or NUL violation");
     }
     const auto validResolution=[](const Resolution& r){return r.width&&r.height&&r.width<=16384&&r.height<=16384;};
-    if(!validResolution(m.resolution)||m.supportedScreens.empty()||m.supportedScreens.size()>3)fail(ErrorCode::InvalidManifest,"manifest.json","Invalid resolution/screens");
+    if(!validResolution(m.resolution)||m.supportedScreens.empty()||m.supportedScreens.size()>4)fail(ErrorCode::InvalidManifest,"manifest.json","Invalid resolution/screens");
     std::set<ScreenKind> declared;
     for(const auto s:m.supportedScreens)if(!screenName(s)||!declared.insert(s).second)fail(ErrorCode::InvalidManifest,"manifest.json","Duplicate/invalid supported screen");
     if(p.screens.size()!=declared.size())fail(ErrorCode::MissingFile,"screens/","Declared screen is missing or extra screen is present");
@@ -321,7 +322,7 @@ template<class Work> LoadResult guarded(Work work) noexcept {
 }
 }
 const char* screenName(ScreenKind kind) noexcept {
-    switch(kind){case ScreenKind::Select:return "select";case ScreenKind::Play:return "play";case ScreenKind::Result:return "result";default:return nullptr;}
+    switch(kind){case ScreenKind::SongInformation:return "songinformation";case ScreenKind::Select:return "select";case ScreenKind::Play:return "play";case ScreenKind::Result:return "result";default:return nullptr;}
 }
 LoadResult SkinLoader::load(const std::filesystem::path& file) const noexcept {
     return guarded([&] {

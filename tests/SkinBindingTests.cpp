@@ -56,6 +56,12 @@ void units() {
     require(std::get<std::string>(provider.snapshot().value(BindingId::SongTitle))=="first","Mixed string setters stale");
     provider.beginFrame(ScreenKind::Select);provider.set(BindingId::SongTitle,std::string("second"));provider.setWide(BindingId::SongTitle,L"");provider.endFrame();
     require(std::get<std::string>(provider.snapshot().value(BindingId::SongTitle)).empty(),"Empty wide text retained old string");
+    provider.beginFrame(ScreenKind::SongInformation);
+    require(provider.setWide(BindingId::SongTitle,L"Information title"),"Info title scope rejected");
+    require(provider.set(BindingId::InfoNormalNotes,std::int64_t(123)),"Info count rejected");
+    require(!provider.set(BindingId::PlayScore,std::int64_t(1)),"Play value leaked into info screen");provider.endFrame();
+    e.kind=ElementKind::Number;e.binding="songinformation.normalNotes";e.numberFormat={};
+    require(resolve(e,&provider.snapshot(),ScreenKind::SongInformation)=="123","Info count binding failed");
     provider.clear();require(!provider.snapshot().active(),"Clear did not deactivate snapshot");
 }
 void styles(const SkinPackage& source,Surface& surface,const std::filesystem::path& output) {
@@ -192,6 +198,9 @@ void gearIcons(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
         require(!gSkinApplication.load(defaultSkinPath(),1920,1080),"information panel skin preparation failed");
         const auto& es=loaded.package->screens.at(ScreenKind::Select).elements;auto button=std::find_if(es.begin(),es.end(),[](const auto& e){return e.id=="select-info";});
         require(adjustBrowseShortcut(int(button->x+button->width/2),int(button->y+button->height/2),true)&&gSongInfoVisible,"information panel did not open");require(gSongInfoText.find(L"일반 노트  2")!=std::wstring::npos&&gSongInfoText.find(L"롱노트  1")!=std::wstring::npos,"information panel note counts incorrect");
+        require(std::get<std::int64_t>(gSongInformationData.snapshot().value(BindingId::InfoNormalNotes))==2&&std::get<std::int64_t>(gSongInformationData.snapshot().value(BindingId::InfoLongNotes))==1,"Info snapshot counts incorrect");
+        HDC infoDc=CreateCompatibleDC(nullptr);BITMAPINFO infoBitmap{};infoBitmap.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);infoBitmap.bmiHeader.biWidth=1920;infoBitmap.bmiHeader.biHeight=-1080;infoBitmap.bmiHeader.biPlanes=1;infoBitmap.bmiHeader.biBitCount=32;void* infoPixels{};HBITMAP infoDib=CreateDIBSection(infoDc,&infoBitmap,DIB_RGB_COLORS,&infoPixels,nullptr,0);auto oldInfo=SelectObject(infoDc,infoDib);
+        const bool infoDrawn=gSkinApplication.drawDc(infoDc,1920,1080,gSongInformationData.snapshot());const auto infoColor=GetPixel(infoDc,170,220);SelectObject(infoDc,oldInfo);DeleteObject(infoDib);DeleteDC(infoDc);require(infoDrawn&&infoColor==RGB(28,30,34),"Info overlay render failed");
         require(adjustBrowseShortcut(0,0,true)&&!gSongInfoVisible,"information panel did not close");gSkinApplication.clear();gCharts.clear();gSongSelection.clear();
     }
     const auto& elements=loaded.package->screens.at(ScreenKind::Play).elements;

@@ -54,7 +54,7 @@ struct SkinApplication::Impl {
     std::shared_ptr<const SkinPackage> package,source;
     SkinGearState gear;
     std::unique_ptr<Surface> surface;
-    std::array<std::unique_ptr<SkinRenderer>,3> renderers;
+    std::array<std::unique_ptr<SkinRenderer>,4> renderers;
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
     bool gpuFailed{},cpuFailed{},cached{},entered{};
@@ -65,7 +65,7 @@ struct SkinApplication::Impl {
     int attemptedWidth{},attemptedHeight{};
     void resize(int w,int h) {
         auto next=std::make_unique<Surface>();next->create(w,h);
-        std::array<std::unique_ptr<SkinRenderer>,3> prepared;
+        std::array<std::unique_ptr<SkinRenderer>,4> prepared;
         for(const auto& [kind,screen]:package->screens) {
             (void)screen;auto renderer=std::make_unique<SkinRenderer>();
             if(auto error=renderer->prepare(package,kind,next->target.Get()))throw detail::Failure{*error};

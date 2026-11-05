@@ -292,6 +292,9 @@ bool gDirectCompositionEnabled = true;
 CompositionPresenter gCompositionPresenter;
 SystemResources gSystemResources;
 bool gSongInfoVisible{};std::wstring gSongInfoText;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+sevenmania::skin::SkinDataProvider gSongInformationData;
+#endif
 bool gGpuFrame{}, gGpuNotePass{}, gGpuUnavailable{};
 int gGpuFrameAccumulator = 100;
 std::thread gLoadWorker;
@@ -2911,6 +2914,9 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
         const int i=selectedIndex();if(i<0||i>=int(gCharts.size()))return true;
         auto chart=gCharts[i];if(chart.catalogOnly)chart=bms::BmsParser().parse(chart.path).chart;
         size_t normal=0,holds=0;for(const auto& n:chart.notes)(n.longNote()?holds:normal)++;
+        using namespace sevenmania::skin;gSongInformationData.beginFrame(ScreenKind::SongInformation);
+        gSongInformationData.setWide(BindingId::SongTitle,chart.title);gSongInformationData.setWide(BindingId::SongArtist,chart.artist);gSongInformationData.setWide(BindingId::SongGenre,chart.genre);gSongInformationData.setWide(BindingId::ChartLevelText,chart.playLevel);
+        gSongInformationData.set(BindingId::SongBpm,chart.initialBpm);gSongInformationData.set(BindingId::InfoNormalNotes,std::int64_t(normal));gSongInformationData.set(BindingId::InfoLongNotes,std::int64_t(holds));gSongInformationData.set(BindingId::InfoDuration,chart.durationSeconds);gSongInformationData.endFrame();
         gSongInfoText=chart.title+L"\n\n"+chart.artist+L"\n"+chart.genre+L"\nBPM  "+number(chart.initialBpm,1)+L"\n"+bms::BmsParser::modeLabel(chart.mode)+L"   LEVEL "+chart.playLevel+L"\n일반 노트  "+std::to_wstring(normal)+L"   롱노트  "+std::to_wstring(holds)+L"\n채보 길이  "+number(chart.durationSeconds,1)+L"초\n\nEsc 또는 클릭으로 닫기";
         gSongInfoVisible=true;ShowWindow(gList,SW_HIDE);InvalidateRect(gWindow,nullptr,FALSE);return true;
     }catch(...){setStatus(L"곡 정보를 읽을 수 없습니다. 파일 경로와 채보를 확인하세요.");return true;}}
@@ -3023,7 +3029,7 @@ void drawBrowseScreen(HDC dc) {
         const int index=selectedIndex();
         if(index>=0&&index<int(gCharts.size()))drawBrowsePlayRecord(dc,playRecordForChart(size_t(index)),BrowsePanelLayout(gWindowWidth,gWindowHeight));
     }
-    if(gSongInfoVisible){
+    if(gSongInfoVisible&&!(gSkinApplication.supports(sevenmania::skin::ScreenKind::SongInformation)&&gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSongInformationData.snapshot()))){
         RECT box{gWindowWidth/6,gWindowHeight/5,gWindowWidth*5/6,gWindowHeight*4/5};fillRect(dc,box,RGB(28,30,34));
         InflateRect(&box,-28,-20);SetTextColor(dc,RGB(240,240,240));SetBkMode(dc,TRANSPARENT);
         auto old=SelectObject(dc,gFont);DrawTextW(dc,gSongInfoText.c_str(),-1,&box,DT_LEFT|DT_TOP|DT_WORDBREAK|DT_NOPREFIX);SelectObject(dc,old);
