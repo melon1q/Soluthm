@@ -138,6 +138,10 @@ void integration(const std::filesystem::path& packagePath,const std::filesystem:
     gCharts[0].playLevel=L"unranked";captureSevenManiaSkinData(provider);renderer.update(&provider.snapshot());
     require(renderer.displayText("level")=="--"&&renderer.displayText("level-raw")=="unranked","Nonnumeric level synthesized");
     gCharts[0].playLevel=L"13.5";
+    gPlaybackLoad.begin();gPlaybackLoad.resourcesLoaded();require(gPlaybackLoad.beginPreparation(),"Skin preparation transition");
+    captureSevenManiaSkinData(provider);require(provider.snapshot().screen()==ScreenKind::Play&&!gPlaying,"Preparation skin used select snapshot");
+    require(!renderer.prepare(loaded.package,ScreenKind::Play,surface.target.Get())&&!renderer.update(&provider.snapshot()),"Preparation skin invalid");
+    surface.render(renderer);require(gPlaybackLoad.ready(),"Skin ready transition");captureSevenManiaSkinData(provider);require(provider.snapshot().screen()==ScreenKind::Play&&!gPlaying,"Ready skin used select snapshot");gPlaybackLoad.reset();
     gPlaying=true;gPaused=false;gPlayhead=12;gResultScore.reset(10);gFeedback.reset();gGrooveGauge.configure(10,GrooveGaugeMode::Normal);
     showTimingJudgement(TimingJudgement::PGreat);gFeedback.addCombo(1);
     const auto score=gResultScore.value();const auto gauge=gGrooveGauge.value();const auto combo=gFeedback.combo();

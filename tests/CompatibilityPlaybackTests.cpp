@@ -72,6 +72,31 @@ int wmain(int argc,wchar_t** argv){
         check(raster.draw(bga.chart,L"02",pixels.data(),255,true,&layerColor) && ((pixels[192]>>16)&255)>=127 && (pixels[64]&255)==255,"ARGB keyed alpha draw failed");
         AsyncVideoBga authoredFps;authoredFps.open(root/L"movie.avi",16,16,false,20);check(authoredFps.waitUntilPrepared(),"VIDEO F/S setup failed");
         authoredFps.request(.55,16,16);check(authoredFps.waitUntilPrepared() && authoredFps.frame()->pixels.front()==0xff00ff00,"VIDEO F/S did not change frame clock");authoredFps.reset();
+        // The real preparation function must not activate transport or judgement.
+        {
+            using Phase=bms::PlaybackLoadPhase;bms::PlaybackLoadState state;
+            check(!state.started()&&!state.beginPreparation(),"idle load transition accepted");
+            for(int repeat=0;repeat<20;++repeat){state.begin();check(!state.ready(),"ready before preparation");state.resourcesLoaded();check(state.beginPreparation()&&state.phase()==Phase::PreparingPlay,"preparation transition");check(state.ready()&&state.canStart()&&state.started(),"start transition");check(!state.started(),"duplicate start accepted");state.reset();}
+            state.begin();state.cancel();state.resourcesLoaded();check(!state.beginPreparation(),"cancelled completion accepted");state.begin();state.fail();check(!state.canStart(),"failed load start accepted");
+            const auto path=root/L"load-boundary.bms";writeChart(path,prefix+"#00011:01\n#00118:01\n");
+            const auto source=bms::BmsParser().parse(path).chart;check(bms::gameplayModeAllowed(source),"load fixture mode");
+            for(int repeat=0;repeat<3;++repeat){
+                gAudio.releaseSong();gCharts={source};gLoadResult={};gLoadResult.chart=source;gLoadResult.index=0;gLoadResult.playback=true;gLoadCancelled=false;gLoading=true;gPlaying=false;gPaused=false;gPractice.enabled=false;
+                std::wstring prepError;check(gAudio.prepare(source,prepError),"boundary audio decode");
+                gPlaybackLoad.begin();gPlaybackLoad.resourcesLoaded();check(gPlaybackLoad.beginPreparation(),"boundary preparing");check(prepareSelectedChartData(),"boundary data preparation");
+                const double frozen=gPlayhead;const auto misses=gMissScanIndex;const auto score=gResultScore.value();
+                Sleep(25);updatePlaybackFrame();pressLane(1);
+                check(!gAudio.isRunning()&&!gPlaying&&gPlayhead==frozen&&gMissScanIndex==misses&&gResultScore.value()==score&&AudioEngineTestAccess::lastTrigger(gAudio).empty(),"preparing advanced audio or judgement");
+                check(gPlaybackLoad.ready(),"boundary ready");Sleep(25);updatePlaybackFrame();pressLane(1);
+                check(!gAudio.isRunning()&&!gPlaying&&gPlayhead==frozen&&!gHit[0],"ready advanced time or judged note");
+                if(repeat==0){
+                    const bool started=startPreparedChart(false);
+                    if(started){check(gPlaying&&!gLoading&&gPlaybackLoad.phase()==Phase::Playing&&gAudio.isRunning(),"start boundary not committed");Sleep(10);check(gAudio.positionSeconds()>0,"started transport frozen");gAudio.stop();AudioEngineTestAccess::clock(gAudio,source.notes.front().timeSeconds);pressLane(source.notes.front().lane);check(gHit.front()&&gResultScore.value()>0&&AudioEngineTestAccess::lastTrigger(gAudio)==source.notes.front().sampleId,"first note judgement/keysound regressed");const auto mixed=AudioEngineTestAccess::mix(gAudio,0,256);check(std::any_of(mixed.begin(),mixed.end(),[](auto sample){return sample!=0;}),"first keysound silent in mixer");gAudio.stop();gPlaying=false;gPlaybackLoad.reset();std::cout<<"Load boundary: real WASAPI start passed.\n";}
+                    else std::cout<<"Load boundary: WASAPI start unavailable; state failure path exercised.\n";
+                }else{gLoadCancelled=true;check(!startPreparedChart(false)&&!gAudio.isRunning(),"cancelled ready state started");gPlaybackLoad.cancel();gLoading=false;showBrowseView();check(gPlaybackLoad.phase()==Phase::Cancelled,"cancel terminal state lost");}
+            }
+            gAudio.releaseSong();gBgaRaster.reset();gCharts.clear();gPlaybackLoad.reset();gLoadCancelled=false;gLoading=false;gPlaying=false;gActiveChartIndex=-1;
+        }
         auto nativeChart=bga.chart;nativeChart.options={L"charatbeatHDX:bgamode 1"};BgaVideoLayers nativeVideo;nativeVideo.prepare(nativeChart,32,32);
         check(nativeVideo.frame(nativeChart,0,4,32,32,true)->width==16,"native BGA size was ignored");nativeVideo.reset();
         wchar_t module[32768]{};GetModuleFileNameW(nullptr,module,32768);

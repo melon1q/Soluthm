@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "PlaybackLoadState.h"
 #include "ControllerDialog.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/SevenManiaSkinData.h"
@@ -466,7 +467,7 @@ bool gCaptureAwaitRelease = false;
 bool gTimerResolutionRequested = false;
 int gActiveChartIndex = -1;
 double gPlayhead = 0;
-bool gPlaybackLoadReady{};
+bms::PlaybackLoadState gPlaybackLoad;
 std::chrono::steady_clock::time_point gPlaybackLoadStarted{};
 std::chrono::steady_clock::time_point gTitleFadeOutStarted{};
 constexpr auto titleFadeDuration = std::chrono::milliseconds(250);
@@ -1588,7 +1589,7 @@ void focusBrowseInput(bool activateWindow = false) {
 }
 
 void showBrowseView() {
-    if (gLoading) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
+    if (gLoading) { if(gLoadResult.playback)gPlaybackLoad.cancel();gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
     gPlaying = false;
     gPaused = false;
     gGpuFrame = false;
@@ -1601,7 +1602,8 @@ void showBrowseView() {
         gKeyBeams.configure(layout);gFeedback.configure(layout);
     }
     gScratchDisc.reset();
-    gPlaybackLoadReady = false;
+    if(gPlaybackLoad.phase()==bms::PlaybackLoadPhase::Playing)gPlaybackLoad.reset();
+    else if(gPlaybackLoad.preparing())gPlaybackLoad.cancel();
     gTitleFadeOutStarted = {};
     resetResultFade();
     gShowingResult = false;
@@ -1662,7 +1664,7 @@ void beginSelectedChart(bool practice) {
     gBgaVideos.reset();gBgaSwitch.reset();
     gLoadResult = {}; gLoadResult.playback = true; gLoadResult.index = index;
     gLoading = true; gLoadCancelled = false;
-    gPlaybackLoadReady = false;
+    gPlaybackLoad.begin();
     gPlaybackLoadStarted = std::chrono::steady_clock::now();
     gTitleFadeOutStarted = {};
     for (HWND control : {gList, gFolder, gStatus, gInfo, gHiddenSongs})
@@ -1708,94 +1710,7 @@ void beginSelectedChart(bool practice) {
     });
 }
 
-void finishSelectedChart() {
-    if(!bms::gameplayModeAllowed(gLoadResult.chart)){
-        const auto reason=bms::gameplayModeBlockReason(gLoadResult.chart);
-        gAudio.releaseSong();gVideoBga.reset();showBrowseView();setStatus(reason);return;
-    }
-    const int index = gLoadResult.index;
-    gActiveChartIndex = index;
-    gLoadResult.chart.partialLoad = gLoadResult.chart.partialLoad || gCharts[static_cast<size_t>(index)].partialLoad;
-    appendPartialLoadReason(gLoadResult.chart, gCharts[static_cast<size_t>(index)].partialLoadReason);
-    gLoadResult.chart.previewStartSeconds = gCharts[static_cast<size_t>(index)].previewStartSeconds;
-    gLoadResult.chart.previewDurationSeconds = gCharts[static_cast<size_t>(index)].previewDurationSeconds;
-    gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
-    auto& playingChart = gCharts[static_cast<size_t>(index)];
-    gChartOptions=bms::forcedOptions(playingChart);gAuthoredCoverPercent=0;
-    gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
-    if (gPractice.enabled) {
-        gPracticeNotesChartIndex = index;
-        gPracticeOriginalDuration = playingChart.durationSeconds;
-        gPracticeOriginalNotes = std::move(playingChart.notes);
-        playingChart.notes = gPractice.notesFor(gPracticeOriginalNotes);
-    }
-    rebuildPartialLoadSummary();
-    gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
-    gResultScore.reset(static_cast<int>(bms::judgementNoteCount(gCharts[index])));
-    gFeedback.reset();
-    gGrooveGauge.configure(bms::judgementNoteCount(gCharts[index]),gGrooveGaugeMode,bms::chartTotal(gCharts[index],bms::judgementNoteCount(gCharts[index])));
-    if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
-    gKeyBeams.reset();
-    if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
-        const auto layout=bms::chartLayout(gCharts[gActiveChartIndex],0,68,104);
-        gKeyBeams.configure(layout);gFeedback.configure(layout);
-    }
-    gScratchDisc.reset();
-    for (auto& indices : gLaneNoteIndices) indices.clear();
-    const auto& chartNotes = gCharts[static_cast<size_t>(index)].notes;
-    for (size_t i = 0; i < chartNotes.size(); ++i) {
-        if (chartNotes[i].lane >= 0 && chartNotes[i].lane < 16)
-            gLaneNoteIndices[static_cast<size_t>(chartNotes[i].lane)].push_back(i);
-    }
-    gMissScanIndex = 0;
-    gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
-    gHolds.fill(LongNoteHold{});
-    resetMines();
-    gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
-    gBgaEventIndex = 0;
-    gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
-    gMissBgaUntil = 0;
-    gBgaRaster.reset();
-    gBgaRaster.start(gCharts[static_cast<size_t>(index)], gWindowWidth, gWindowHeight, gPlayhead);
-    gBgaBackplateDirty = true;
-    updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
-    gJudgementText.clear();
-    gJudgementUntil = {};
-    gComboPop.reset();
-    gJudgementPop.reset();
-    gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
-    gFpsEpoch = std::chrono::steady_clock::now();
-    gFpsFrameCount = 0;
-    gMeasuredFps = 0;
-    gFrameStatistics.reset();
-    BMS_PERF_SESSION(executableFolder() / L"BmsPlayer-performance.csv");
-    ShowWindow(gList, SW_HIDE);
-    ShowWindow(gFolder, SW_HIDE);
-    ShowWindow(gStatus, SW_HIDE);
-    ShowWindow(gInfo, SW_HIDE);
-    ShowWindow(gHiddenSongs, SW_HIDE);
-    ShowWindow(gResultNext, SW_HIDE);
-    SetFocus(gWindow);
-    gPlaying = true;
-    gPlaybackLoadReady = false;
-    gTitleFadeOutStarted = {};
-    std::wstring error;
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-    prepareSkinForPlayback();
-#endif
-    if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
-        setStatus(error);
-        MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
-        showBrowseView();
-        return;
-    }
-    gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
-    gBgaEventIndex = 0;
-    gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
-    updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
-    gFramePacer.reset(gTargetFps);
-    InvalidateRect(gWindow, nullptr, TRUE);
-}
+#include "PlaybackLoading.inl"
 
 void finishPlayback() {
     if (!gPlaying) return; // Finalize scores and capture the frame only once.
@@ -1813,6 +1728,7 @@ void finishPlayback() {
     // Cover any synchronous repaint caused by tearing down the GPU child window.
     gResultFade.start();
     gPlaying = false;
+    gPlaybackLoad.reset();
     gPaused = false;
     gShowingResult = true;
     gResultGaugeCleared = gGrooveGauge.clearConditionMet();
@@ -5186,15 +5102,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     case WM_LOAD_FINISHED:
         if (gLoadWorker.joinable()) gLoadWorker.join();
+        if(gLoadResult.playback){if(gLoadCancelled)gPlaybackLoad.cancel();else if(!gLoadResult.error.empty())gPlaybackLoad.fail();else gPlaybackLoad.resourcesLoaded();}
         if (gLoadResult.playback && !gLoadCancelled && gLoadResult.error.empty()) {
             const bool hasTitle = gLoadResult.index >= 0 && gLoadResult.index < static_cast<int>(gCharts.size()) &&
                 !gCharts[static_cast<size_t>(gLoadResult.index)].titleImage.empty();
             if (!hasTitle) {
-                gLoading = false;
                 finishSelectedChart();
                 return 0;
             }
-            gPlaybackLoadReady = true;
             gTitleFadeOutStarted = std::max(std::chrono::steady_clock::now(), gPlaybackLoadStarted + titleFadeDuration);
             InvalidateRect(window, nullptr, FALSE);
             return 0;
@@ -5568,7 +5483,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gStartupSplashImage.reset();
         BufferedPaintUnInit();
         resetResultFade();
-        gLoadCancelled = true;
+        gLoadCancelled = true;gPlaybackLoad.cancel();
         gPauseButtons.fill(nullptr);
         if (gLoadWorker.joinable()) gLoadWorker.join();
         gCompositionPresenter.reset();
@@ -5702,7 +5617,7 @@ int selectSkinShortcutAt(int x,int y){return gSkinApplication.selectShortcutAt(x
 bool skinNeedsJudgementText(){return gSkinApplication.needsJudgementText();}
 bool skinCoversLegacySlots(int left,int top,int right,int bottom){return gSkinApplication.coversLegacySlots(left,top,right,bottom);}
 void prepareSkinForPlayback(){
-    if(!gPlaying||!gSkinApplication.hasImageHud()||!gCompositionEnabled||gGpuUnavailable)return;
+    if((!gPlaying&&!gPlaybackLoad.preparing())||!gSkinApplication.hasImageHud()||!gCompositionEnabled||gGpuUnavailable)return;
     gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);gCompositionPresenter.setVsync(gTargetFps==vsyncFps);gCompositionPresenter.setAntialias(gNoteAntialias);
     const bool previous=gGpuFrame;
     if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}
@@ -5715,7 +5630,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
     HUD_SCOPE(Snapshot);
     if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;
     using namespace sevenmania::skin;
-    const auto screen=gPlaying?ScreenKind::Play:gShowingResult?ScreenKind::Result:ScreenKind::Select;
+    const auto screen=(gPlaying||gPlaybackLoad.preparing())?ScreenKind::Play:gShowingResult?ScreenKind::Result:ScreenKind::Select;
     provider.beginFrame(screen);
     if(screen==ScreenKind::Select){
         constexpr std::array<const wchar_t*,4> judgementNames{L"BASIC",L"EASY",L"NORMAL",L"HARD"};
@@ -6000,9 +5915,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             waitForPlaybackWork(timer, timer ? INFINITE : 1);
         } else if (gLoading && gLoadResult.playback) {
             const auto now = std::chrono::steady_clock::now();
-            if (gPlaybackLoadReady && now >= gTitleFadeOutStarted + titleFadeDuration) {
-                gLoading = false;
-                gPlaybackLoadReady = false;
+            if (gPlaybackLoad.awaitingPreparation() && now >= gTitleFadeOutStarted + titleFadeDuration) {
                 finishSelectedChart();
                 continue;
             }
