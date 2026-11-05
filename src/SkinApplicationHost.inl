@@ -2,8 +2,8 @@
 constexpr int ID_SKIN_LOAD=1290, ID_SKIN_CLEAR=1291, ID_SKIN_ANIMATION=1292, ID_SKIN_RETRY=1293;
 sevenmania::skin::SkinApplication gSkinApplication;
 sevenmania::skin::SkinDataProvider gSkinData;
-BrowseBackdrop gSkinTitleBackdrop, gSkinBgaBackdrop;
-uint64_t gSkinTitleRevision=0, gSkinBgaRevision=0;
+BrowseBackdrop gSkinTitleBackdrop, gSkinBgaBackdrop, gSkinHybridBackdrop;
+uint64_t gSkinTitleRevision=0, gSkinBgaRevision=0, gSkinHybridRevision=0;
 int gSkinBoxWidth=0, gSkinBoxHeight=0;
 std::filesystem::path gSkinSource;
 std::wstring gSkinStatus=L"기본 화면 사용 중";
@@ -154,10 +154,10 @@ void drawAppliedSkinDc(HDC dc) {
         time=gSongPreview.chartTime(time);
         const int w=std::clamp(gWindowWidth,1,1920),h=std::clamp(gWindowHeight,1,1080);
         if(gSkinBoxWidth!=gWindowWidth||gSkinBoxHeight!=gWindowHeight){gSkinTitleRevision=0;gSkinBgaRevision=0;gSkinBoxWidth=gWindowWidth;gSkinBoxHeight=gWindowHeight;}
-        for(auto mode:{std::string_view("title"),std::string_view("bga")})if(gSkinApplication.hasBox(mode)) {
-            auto& backdrop=mode=="title"?gSkinTitleBackdrop:gSkinBgaBackdrop;
-            const auto& pixels=backdrop.render(chart,mode=="title"?2:1,{},gBackgroundBlur,gBackgroundOpacity,w,h,time);
-            auto& revision=mode=="title"?gSkinTitleRevision:gSkinBgaRevision;
+        for(auto mode:{std::string_view("title"),std::string_view("bga"),std::string_view("hybrid")})if(gSkinApplication.hasBox(mode)) {
+            auto& backdrop=mode=="title"?gSkinTitleBackdrop:mode=="hybrid"?gSkinHybridBackdrop:gSkinBgaBackdrop;
+            const auto& pixels=backdrop.render(chart,mode=="hybrid"?gBrowseBackgroundMode:mode=="title"?2:1,mode=="hybrid"&&!gCustomBackgroundName.empty()?executableFolder()/L"Assets"/gCustomBackgroundName:std::filesystem::path{},gBackgroundBlur,gBackgroundOpacity,w,h,time);
+            auto& revision=mode=="title"?gSkinTitleRevision:mode=="hybrid"?gSkinHybridRevision:gSkinBgaRevision;
             if(revision!=backdrop.revision()){
                 if(!pixels.empty())gSkinApplication.updateBox(mode,pixels.data(),w,h);
                 else {const std::uint32_t gray=0xff404040;gSkinApplication.updateBox(mode,&gray,1,1);}
@@ -170,7 +170,7 @@ void drawAppliedSkinDc(HDC dc) {
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
     gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
     if(!gPlaying&&!gShowingResult){
-        gBrowseTextOverflow=gSkinApplication.scrolling()||gSkinApplication.hasBox("bga");
+        gBrowseTextOverflow=gSkinApplication.scrolling()||(gSkinApplication.hasBox("bga")||gSkinApplication.hasBox("hybrid"));
         if(boxResized){gSkinTitleRevision=0;gSkinBgaRevision=0;InvalidateRect(gWindow,nullptr,FALSE);}
     }
 }

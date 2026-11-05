@@ -13,6 +13,7 @@ bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 #endif
 #include "BmsParser.h"
 #include "GameplayModePolicy.h"
+#include "KeyProfiles.h"
 #include "SongCatalog.h"
 #include "ChartRules.h"
 #include "ChartOptions.h"
@@ -278,7 +279,7 @@ HWND gSubpixelChoice{}, gAntialiasChoice{}, gLowLatencyChoice{};
 bool gNoteSubpixel = true, gNoteAntialias = true;
 bool gReflexRequested = false;
 bool gLatencyInputPump = false;
-std::array<HWND, 6> gCategoryButtons{};
+std::array<HWND, 7> gCategoryButtons{};
 std::array<HWND, 4> gVolumeSliders{}, gVolumeValues{};
 std::unordered_map<HWND, int> gSettingsControlCategory;
 std::unordered_map<HWND, RECT> gSettingsControlRects;
@@ -290,6 +291,7 @@ bool gCompositionEnabled{};
 bool gDirectCompositionEnabled = true;
 CompositionPresenter gCompositionPresenter;
 SystemResources gSystemResources;
+bool gSongInfoVisible{};std::wstring gSongInfoText;
 bool gGpuFrame{}, gGpuNotePass{}, gGpuUnavailable{};
 int gGpuFrameAccumulator = 100;
 std::thread gLoadWorker;
@@ -482,7 +484,8 @@ const wchar_t* activeGaugeModeText() {
     switch(gGrooveGaugeMode){case GrooveGaugeMode::Easy:return L"EASY";case GrooveGaugeMode::Hard:return L"HARD";default:return L"NORMAL";}
 }
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
-std::array<UINT, 8> gPendingLaneKeys{};
+std::array<UINT, 16> gPendingLaneKeys{};
+bms::KeyProfiles gKeyProfiles;int gBindingMode=1;
 int gCaptureLane{};
 size_t gMissScanIndex{};
 std::vector<unsigned char> gHit;
@@ -660,6 +663,8 @@ void loadKeyBindings() {
         loaded[i] = value;
     }
     gLaneKeys = loaded;
+    std::copy(gLaneKeys.begin(),gLaneKeys.end(),gKeyProfiles.keys[1].begin());gKeyProfiles.load(gSettingsFile);
+    std::copy_n(gKeyProfiles.keys[1].begin(),8,gLaneKeys.begin());
 }
 
 void saveKeyBindings() {
@@ -674,7 +679,7 @@ void saveKeyBindings() {
 bool applyLaneKeys(const std::array<UINT, 8>& keys) {
     for (size_t i = 0; i < keys.size(); ++i)
         if (keys[i] > 255 || reservedBinding(keys[i]) || std::find(keys.begin(), keys.begin()+i, keys[i]) != keys.begin()+i) return false;
-    gLaneKeys = keys; saveKeyBindings(); return true;
+    gLaneKeys = keys; saveKeyBindings();std::copy(keys.begin(),keys.end(),gKeyProfiles.keys[1].begin());gKeyProfiles.save(gSettingsFile,1);return true;
 }
 
 void loadDisplaySettings() {
@@ -707,7 +712,7 @@ void loadDisplaySettings() {
         gVolumes[i] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", volumeKeys[i], 100, gSettingsFile.c_str())), 0, 100);
     gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]);
     const int fps = startup.fps;
-    if (std::find(frameRateValues.begin(), frameRateValues.end(), fps) != frameRateValues.end()) gTargetFps = fps;
+    if (fps==vsyncFps||(fps>=0&&fps<=1500)) gTargetFps = fps;
     gJudgeLineOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"JudgeLineOffset", 0, gSettingsFile.c_str())), JUDGE_OFFSET_MIN, JUDGE_OFFSET_MAX);
     gLaneTransparency = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneTransparency", 34, gSettingsFile.c_str())), 0, 100);
     const int brightness = startup.brightness;
@@ -722,11 +727,11 @@ void loadDisplaySettings() {
     // to the supported 0.50x–10.00x range.
     const UINT speed = GetPrivateProfileIntW(L"Display", L"SpeedSteps", 4, gSettingsFile.c_str());
     gNoteSpeed = std::clamp(static_cast<double>(speed) / 4.0, 0.5, 10.0);
-    gJudgementProfile = static_cast<JudgementProfile>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementProfile", 2, gSettingsFile.c_str())), 0, 3));
+    gJudgementProfile = JudgementProfile::Normal;
     gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, 2));
     gAccuracyLimit=static_cast<AccuracyLimit>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AccuracyLimit",0,gSettingsFile.c_str())),0,4));
-    gSkinJudgementMode=std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Skin",L"JudgementMode",-1,gSettingsFile.c_str())),-1,1);
-    gSkinComboMode=std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Skin",L"ComboMode",-1,gSettingsFile.c_str())),-1,1);
+    gSkinJudgementMode=1;
+    gSkinComboMode=1;
     gComboTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"ComboTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     gJudgementTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     const int bufferFrames = startup.buffer;
@@ -820,7 +825,7 @@ bool applyCpuPerformanceMode() {
 
 void updateBindingCaptureStatus() {
     constexpr std::array<const wchar_t*, 8> laneNames{ L"스크래치", L"1번 건반", L"2번 건반", L"3번 건반", L"4번 건반", L"5번 건반", L"6번 건반", L"7번 건반" };
-    setBindingStatus(L"키 배치 설정: " + std::wstring(laneNames[static_cast<size_t>(gCaptureLane)]) + L" 키를 누르세요 (Esc 취소)");
+    setBindingStatus(L"키 배치 설정: " + std::to_wstring(gCaptureLane+1)+L"번 입력" + L" 키를 누르세요 (Esc 취소)");
 }
 
 void beginKeyBindingCapture() {
@@ -850,11 +855,12 @@ void acceptBindingKey(UINT key) {
     gPendingLaneKeys[static_cast<size_t>(gCaptureLane)] = key;
     gCaptureAwaitRelease = true;
     ++gCaptureLane;
-    if (gCaptureLane < static_cast<int>(gPendingLaneKeys.size())) {
+    if (gCaptureLane < bms::KeyProfiles::counts[gBindingMode]) {
         updateBindingCaptureStatus();
         return;
     }
-    if (!applyLaneKeys(gPendingLaneKeys)) { cancelKeyBindingCapture(); return; }
+    if(gBindingMode==1){std::array<UINT,8> seven;std::copy_n(gPendingLaneKeys.begin(),8,seven.begin());if(!applyLaneKeys(seven)){cancelKeyBindingCapture();return;}}
+    gKeyProfiles.keys[gBindingMode]=gPendingLaneKeys;gKeyProfiles.save(gSettingsFile,gBindingMode);
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
     WritePrivateProfileStringW(L"Gameplay",L"TimingHintCondition",std::to_wstring(gTimingHintCondition).c_str(),gSettingsFile.c_str());
@@ -2898,6 +2904,17 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
     const bool skinned=skinOwnsHud();
     const int skinSlot=skinned?selectSkinShortcutAt(x,y):-1;
 #endif
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gSongInfoVisible){gSongInfoVisible=false;ShowWindow(gList,SW_SHOWNA);InvalidateRect(gWindow,nullptr,FALSE);return true;}
+    if(skinSlot==3){openSettings();return true;}
+    if(skinSlot==4){try{
+        const int i=selectedIndex();if(i<0||i>=int(gCharts.size()))return true;
+        auto chart=gCharts[i];if(chart.catalogOnly)chart=bms::BmsParser().parse(chart.path).chart;
+        size_t normal=0,holds=0;for(const auto& n:chart.notes)(n.longNote()?holds:normal)++;
+        gSongInfoText=chart.title+L"\n\n"+chart.artist+L"\n"+chart.genre+L"\nBPM  "+number(chart.initialBpm,1)+L"\n"+bms::BmsParser::modeLabel(chart.mode)+L"   LEVEL "+chart.playLevel+L"\n일반 노트  "+std::to_wstring(normal)+L"   롱노트  "+std::to_wstring(holds)+L"\n채보 길이  "+number(chart.durationSeconds,1)+L"초\n\nEsc 또는 클릭으로 닫기";
+        gSongInfoVisible=true;ShowWindow(gList,SW_HIDE);InvalidateRect(gWindow,nullptr,FALSE);return true;
+    }catch(...){setStatus(L"곡 정보를 읽을 수 없습니다. 파일 경로와 채보를 확인하세요.");return true;}}
+#endif
     for (int slot = 0; slot < 3; ++slot) {
         const RECT bounds = panel.slot(slot, gWindowHeight);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2907,7 +2924,7 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
 #endif
         const int step = increase ? 1 : -1;
         if (slot == 0) gNoteSpeed = std::clamp(gNoteSpeed + step * 0.25, 0.5, 10.0);
-        else if (slot == 1) gJudgementProfile = static_cast<JudgementProfile>(std::clamp(static_cast<int>(gJudgementProfile) + step, 0, 3));
+        else if (slot == 1) return false;
         else {
             constexpr std::array<GrooveGaugeMode, 3> modes{GrooveGaugeMode::Easy, GrooveGaugeMode::Normal, GrooveGaugeMode::Hard};
             const int current = static_cast<int>(std::find(modes.begin(), modes.end(), gGrooveGaugeMode) - modes.begin());
@@ -3005,6 +3022,11 @@ void drawBrowseScreen(HDC dc) {
     if(drawSkinOnly(dc)&&!gLoading&&!gStartupSplash){
         const int index=selectedIndex();
         if(index>=0&&index<int(gCharts.size()))drawBrowsePlayRecord(dc,playRecordForChart(size_t(index)),BrowsePanelLayout(gWindowWidth,gWindowHeight));
+    }
+    if(gSongInfoVisible){
+        RECT box{gWindowWidth/6,gWindowHeight/5,gWindowWidth*5/6,gWindowHeight*4/5};fillRect(dc,box,RGB(28,30,34));
+        InflateRect(&box,-28,-20);SetTextColor(dc,RGB(240,240,240));SetBkMode(dc,TRANSPARENT);
+        auto old=SelectObject(dc,gFont);DrawTextW(dc,gSongInfoText.c_str(),-1,&box,DT_LEFT|DT_TOP|DT_WORDBREAK|DT_NOPREFIX);SelectObject(dc,old);
     }
     return;
 #endif
@@ -4085,7 +4107,7 @@ void hideRmlSettingsPage();
 void refreshAllNativeSettings();
 void selectSettingsCategory(int category) {
     if (gCapturingBindings) cancelKeyBindingCapture();
-    gSettingsCategory = std::clamp(category, 0, 5);
+    gSettingsCategory = std::clamp(category, 0, 6);
     hideSettingsPreviewOverlay();
     // Prepare the migrated page before replacing the visible native surface.
     if (showRmlSettingsPage()) return;
@@ -4190,7 +4212,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         else if (wParam==IDCANCEL) { if(gCapturingBindings) cancelKeyBindingCapture(); }
         else if (wParam==ID_RESET_KEYS) {
             if(gCapturingBindings) cancelKeyBindingCapture();
-            applyLaneKeys(DEFAULT_KEYS);setText(gSettingsKeys,keySummary());updateSelection();setBindingStatus(L"기본 키 배치로 복원했습니다.");
+            if(gBindingMode==1)applyLaneKeys(DEFAULT_KEYS);else {bms::KeyProfiles defaults;gKeyProfiles.keys[gBindingMode]=defaults.keys[gBindingMode];gKeyProfiles.save(gSettingsFile,gBindingMode);}setText(gSettingsKeys,keySummary());updateSelection();setBindingStatus(L"기본 키 배치로 복원했습니다.");
         } else if(wParam==1) {
             if(gCapturingBindings) cancelKeyBindingCapture();
             if(gSettingsPreviewShowing) hideSettingsPreviewOverlay();else showSettingsPreviewOverlay();
@@ -4243,8 +4265,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSettingsControlCategory.clear();
         gSettingsControlRects.clear();
         gSettingsBody = CreateWindowExW(WS_EX_CONTROLPARENT, L"BmsPlayerSettingsBody", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 96, 740, 600, window, nullptr, GetModuleHandleW(nullptr), nullptr);
-        constexpr std::array<const wchar_t*, 6> categoryNames{L"게임플레이", L"그래픽", L"사운드", L"기타", L"요약", L"스킨"};
-        constexpr std::array<int, 6> categoryOrder{4, 0, 1, 2, 3, 5};
+        constexpr std::array<const wchar_t*, 7> categoryNames{L"게임플레이", L"그래픽", L"사운드", L"기타", L"요약", L"스킨", L"키 설정"};
+        constexpr std::array<int, 6> categoryOrder{4, 0, 1, 2, 3, 6};
         for (size_t i = 0; i < categoryOrder.size(); ++i) {
             gCreatingSettingsCategory = -1;
             const int category = categoryOrder[i];
@@ -4340,10 +4362,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             SendMessageW(gNoteHeightChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
         }
         SendMessageW(gNoteHeightChoice, CB_SETCURSEL, (gNoteHeight - 4) / 2, 0);
-        settingsControl(window, L"STATIC", L"판정", 0, 0, 400, 272, 330, 24);
-        gJudgementChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_JUDGEMENT_PROFILE, 400, 298, 330, 170);
-        for (const wchar_t* label : {L"BASIC", L"EASY", L"NORMAL", L"HARD"}) SendMessageW(gJudgementChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-        SendMessageW(gJudgementChoice, CB_SETCURSEL, static_cast<int>(gJudgementProfile), 0);
         gCreatingSettingsCategory = 5;
         heading(L"콤보 · 판정 텍스트 위치", 24, 270, 710);
         settingsControl(window, L"STATIC", L"판정 / 콤보 텍스트 Y 위치", 0, 0, 24, 312, 600, 24);
@@ -4398,11 +4416,15 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         for(const auto* label:accuracyLimitLabels)SendMessageW(gAccuracyLimitChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
         SendMessageW(gAccuracyLimitChoice,CB_SETCURSEL,static_cast<int>(gAccuracyLimit),0);
         settingsControl(window,L"STATIC",L"기준 미만 판정 시 자동 재시작 · F5: 재시작",0,0,400,698,330,38);
-        heading(L"키 배치", 24, 760, 710);
-        gBind = settingsControl(window, L"BUTTON", L"키 배치 변경", WS_TABSTOP | BS_PUSHBUTTON, ID_BIND, 24, 800, 160, 40);
-        settingsControl(window, L"BUTTON", L"기본 키로 복원", WS_TABSTOP | BS_PUSHBUTTON, ID_RESET_KEYS, 208, 800, 160, 40);
-        gHelp = settingsControl(window, L"BUTTON", L"사용법", WS_TABSTOP | BS_PUSHBUTTON, ID_HELP, 392, 800, 130, 40);
-        gSettingsKeys = settingsControl(window, L"STATIC", keySummary().c_str(), 0, ID_SETTINGS_KEYS, 24, 860, 706, 48);
+        gCreatingSettingsCategory=6;
+        heading(L"키 배치", 24, 96, 710);
+        auto keyMode=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,1299,24,132,300,160);
+        for(auto label:{L"5키",L"7키",L"9키",L"10키",L"14키"})SendMessageW(keyMode,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));SendMessageW(keyMode,CB_SETCURSEL,gBindingMode,0);
+        gBind = settingsControl(window, L"BUTTON", L"키 배치 변경", WS_TABSTOP | BS_PUSHBUTTON, ID_BIND, 24, 190, 160, 40);
+        settingsControl(window, L"BUTTON", L"기본 키로 복원", WS_TABSTOP | BS_PUSHBUTTON, ID_RESET_KEYS, 208, 190, 160, 40);
+        gHelp = settingsControl(window, L"BUTTON", L"사용법", WS_TABSTOP | BS_PUSHBUTTON, ID_HELP, 392, 190, 130, 40);
+        gSettingsKeys = settingsControl(window, L"STATIC", keySummary().c_str(), 0, ID_SETTINGS_KEYS, 24, 245, 706, 48);
+        gCreatingSettingsCategory=0;
         heading(L"레인별 노트 색상", 24, 940, 490);
         heading(L"구분선", 570, 940, 160);
         for (int lane = 0; lane < 8; ++lane) {
@@ -4527,7 +4549,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         gSummarySpeed = summaryChoice(L"노트 배속", ID_SUMMARY_SPEED, 24, 246, 300, static_cast<int>(speedLabels.size()),
             std::clamp(static_cast<int>(std::lround(gNoteSpeed * 4)) - 2, 0, 38), speedLabels.data());
-        gSummaryJudgement = summaryChoice(L"판정", ID_SUMMARY_JUDGEMENT, 400, 246, 330, static_cast<int>(judgementLabels.size()), static_cast<int>(gJudgementProfile), judgementLabels.data());
         gSummaryScreenMode = summaryChoice(L"화면 모드", ID_SUMMARY_SCREEN_MODE, 24, 346, 300, static_cast<int>(screenModeLabels.size()), 2 - gScreenMode, screenModeLabels.data());
         gSummaryGauge = summaryChoice(L"게이지 모드", ID_SUMMARY_GAUGE, 400, 346, 330, static_cast<int>(gaugeLabels.size()), static_cast<int>(gGrooveGaugeMode), gaugeLabels.data());
         gSummaryAccuracyLimit=summaryChoice(L"정확도 제한",ID_SUMMARY_ACCURACY_LIMIT,24,446,300,int(accuracyLimitLabels.size()),static_cast<int>(gAccuracyLimit),accuracyLimitLabels.data());
@@ -4546,7 +4567,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_DRAWITEM: {
         auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-        if (item->CtlID >= ID_CATEGORY_BASE && item->CtlID < ID_CATEGORY_BASE + 6) {
+        if (item->CtlID >= ID_CATEGORY_BASE && item->CtlID < ID_CATEGORY_BASE + 7) {
             const int category = static_cast<int>(item->CtlID - ID_CATEGORY_BASE);
             const bool selected = category == gSettingsCategory;
             fillRect(item->hDC, item->rcItem, selected ? RGB(34, 57, 79) : RGB(25, 32, 43));
@@ -4602,7 +4623,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         int id = LOWORD(wParam);
         if (lParam && (HIWORD(wParam) == BN_CLICKED || HIWORD(wParam) == CBN_SELCHANGE))
             gAudio.triggerEffect(L"click");
-        if (id >= ID_CATEGORY_BASE && id < ID_CATEGORY_BASE + 6) {
+        if (id >= ID_CATEGORY_BASE && id < ID_CATEGORY_BASE + 7) {
             gNativeSettingsFallback = false;
             selectSettingsCategory(id - ID_CATEGORY_BASE);
             return 0;
@@ -4628,7 +4649,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (gCapturingBindings && (id == ID_HELP || id == ID_RESET_KEYS || HIWORD(wParam) == CBN_SELCHANGE)) cancelKeyBindingCapture();
         if (id == ID_HELP) { SendMessageW(gWindow, WM_COMMAND, ID_HELP, 0); return 0; }
         if (id == ID_RESET_KEYS) {
-            applyLaneKeys(DEFAULT_KEYS);
+            if(gBindingMode==1)applyLaneKeys(DEFAULT_KEYS);else {bms::KeyProfiles defaults;gKeyProfiles.keys[gBindingMode]=defaults.keys[gBindingMode];gKeyProfiles.save(gSettingsFile,gBindingMode);}
             setText(gSettingsKeys, keySummary());
             setBindingStatus(L"기본 키 배치로 복원했습니다.");
             updateSelection();
@@ -4636,6 +4657,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         if (HIWORD(wParam) == CBN_SELCHANGE) {
             const int selection = int(SendMessageW(reinterpret_cast<HWND>(lParam), CB_GETCURSEL, 0, 0));
+            if(id==1299){if(gCapturingBindings)cancelKeyBindingCapture();gBindingMode=std::clamp(selection,0,4);return 0;}
             if (selection < 0) return 0;
             id = bms::SettingsController::canonicalId(id);
             int value = selection;
@@ -4892,6 +4914,9 @@ bool paintRmlSongList(HWND window, HDC dc) {
 }
 
 LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR) {
+    if(message==WM_MOUSEWHEEL&&!gSongInfoVisible&&!gPlaying&&!gShowingResult&&!gLoading){static int remainder=0;remainder+=GET_WHEEL_DELTA_WPARAM(wParam);const int notches=remainder/WHEEL_DELTA;remainder-=notches*WHEEL_DELTA;for(int i=0;i<std::abs(notches);++i)SendMessageW(window,WM_KEYDOWN,notches>0?VK_UP:VK_DOWN,0);return 0;}
+    if(gSongInfoVisible&&(message==WM_KEYDOWN||message==WM_LBUTTONDOWN||message==WM_MOUSEWHEEL)){if(message==WM_KEYDOWN&&wParam==VK_ESCAPE){gSongInfoVisible=false;ShowWindow(gList,SW_SHOWNA);InvalidateRect(gWindow,nullptr,FALSE);}return 0;}
+
     if (handleBrowseShortcut(message, wParam, lParam)) return 0;
     if (gRmlSongList.enabled() && message == WM_ERASEBKGND) return 1;
     if (gRmlSongList.enabled() && message == WM_PAINT) {
@@ -5306,6 +5331,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     }
     case WM_KEYDOWN:
+        if(gSongInfoVisible){if(wParam==VK_ESCAPE){gSongInfoVisible=false;ShowWindow(gList,SW_SHOWNA);InvalidateRect(window,nullptr,FALSE);}return 0;}
         if((wParam==VK_BACK||wParam==VK_ESCAPE)&&navigateSongFolder(true))return 0;
         if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gLoading) { if (wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); } return 0; }
@@ -5319,6 +5345,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if(wParam==VK_F5&&!gSettingsWindow){if((lParam&(1LL<<30))==0)restartPlayback();return 0;}
             if (gPaused) { handlePausedKey(wParam, (lParam & (1LL << 30)) != 0); return 0; }
             if (wParam == VK_ESCAPE) { if ((lParam & (1LL << 30)) == 0) pausePlayback(); return 0; }
+            if((GetKeyState(VK_RETURN)&0x8000)&&(wParam==VK_PRIOR||wParam==VK_NEXT||wParam==VK_UP||wParam==VK_DOWN)){
+                if(wParam==VK_PRIOR||wParam==VK_NEXT)gLaneCoverPercent=std::clamp(gLaneCoverPercent+(wParam==VK_PRIOR?1:-1),0,100);
+                else gJudgeLineOffset=std::clamp(gJudgeLineOffset+(wParam==VK_UP?-1:1),-4096,4096);
+                gBgaBackplateDirty=true;saveDisplaySettings();InvalidateRect(window,nullptr,FALSE);return 0;
+            }
             if (wParam == VK_RETURN) return 0;
             if (wParam == VK_F1 || wParam == VK_F2) {
                 const double delta = (wParam == VK_F2) ? 0.25 : -0.25;

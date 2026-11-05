@@ -58,11 +58,12 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_FPS: gTargetFps = value; gFramePacer.reset(value); break;
     case ID_SPEED: gNoteSpeed = value / 4.0; break;
     case ID_SKIN_JUDGEMENT_MODE:case ID_SKIN_COMBO_MODE:
+        value=1;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(auto failure=gSkinApplication.setHudModes(id==ID_SKIN_JUDGEMENT_MODE?value:gSkinJudgementMode,id==ID_SKIN_COMBO_MODE?value:gSkinComboMode)){error=skinWide(failure->message);return false;}
 #endif
         (id==ID_SKIN_JUDGEMENT_MODE?gSkinJudgementMode:gSkinComboMode)=value;break;
-    case ID_JUDGEMENT_PROFILE: gJudgementProfile = static_cast<JudgementProfile>(value); break;
+    case ID_JUDGEMENT_PROFILE: gJudgementProfile = JudgementProfile::Normal; break;
     case ID_GROOVE_GAUGE: gGrooveGaugeMode = static_cast<GrooveGaugeMode>(value); break;
     case ID_TIMING_HINT: gTimingHintCondition=value;gTimingHint=0;break;
     case ID_ACCURACY_LIMIT: gAccuracyLimit=static_cast<AccuracyLimit>(value);clearAccuracyRestart();break;

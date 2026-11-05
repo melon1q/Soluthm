@@ -184,6 +184,16 @@ void integration(const std::filesystem::path& packagePath,const std::filesystem:
 }
 void gearIcons(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
     auto loaded=SkinLoader{}.load(defaultSkinPath());require(bool(loaded),"Updated gear skin failed validation");
+    {SkinApplication buttons;require(!buttons.load(defaultSkinPath(),1920,1080),"selection buttons skin load failed");
+        for(auto pair:{std::pair{"select-settings",3},std::pair{"select-info",4}}){const auto& es=loaded.package->screens.at(ScreenKind::Select).elements;auto e=std::find_if(es.begin(),es.end(),[&](const auto& item){return item.id==pair.first;});require(e!=es.end()&&e->kind==ElementKind::Image,"image action button missing");require(buttons.selectShortcutAt(e->x+e->width/2,e->y+e->height/2,1920,1080)==pair.second,"image action hit test mismatch");}
+    }
+    {gPlaying=false;gShowingResult=false;gLoading=false;gSettingsWindow=nullptr;gWindowWidth=1920;gWindowHeight=1080;
+        bms::Chart chart;chart.path=output/L"info.bme";chart.title=L"Information panel test";chart.artist=L"Composer";chart.playable=true;chart.mode=bms::ChartMode::SevenKey;chart.notes.resize(3);chart.notes[2].lengthSeconds=1;gCharts={chart};buildSongGroups();gSongSelection.selectGroup(0);
+        require(!gSkinApplication.load(defaultSkinPath(),1920,1080),"information panel skin preparation failed");
+        const auto& es=loaded.package->screens.at(ScreenKind::Select).elements;auto button=std::find_if(es.begin(),es.end(),[](const auto& e){return e.id=="select-info";});
+        require(adjustBrowseShortcut(int(button->x+button->width/2),int(button->y+button->height/2),true)&&gSongInfoVisible,"information panel did not open");require(gSongInfoText.find(L"일반 노트  2")!=std::wstring::npos&&gSongInfoText.find(L"롱노트  1")!=std::wstring::npos,"information panel note counts incorrect");
+        require(adjustBrowseShortcut(0,0,true)&&!gSongInfoVisible,"information panel did not close");gSkinApplication.clear();gCharts.clear();gSongSelection.clear();
+    }
     const auto& elements=loaded.package->screens.at(ScreenKind::Play).elements;
     auto element=[&](const std::string& id)->const SkinElement&{
         const auto found=std::find_if(elements.begin(),elements.end(),[&](const auto& e){return e.id==id;});

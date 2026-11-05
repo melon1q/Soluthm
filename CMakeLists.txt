@@ -413,3 +413,6 @@ target_link_libraries(SevenManiaOfficialJudgementIntegrationTests PRIVATE sevenm
 bms_attach_song_list_ui(SevenManiaOfficialJudgementIntegrationTests)
 add_test(NAME SevenManiaOfficialJudgementIntegrationTests COMMAND SevenManiaOfficialJudgementIntegrationTests "${CMAKE_BINARY_DIR}/Validation/OfficialJudge")
 set_tests_properties(SevenManiaOfficialJudgementIntegrationTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+
+target_link_libraries(SevenManiaLauncher PRIVATE sevenmania_skin gdiplus)
+target_link_libraries(SevenManiaLauncherUiTests PRIVATE sevenmania_skin)

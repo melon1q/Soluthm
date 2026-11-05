@@ -104,7 +104,7 @@ int SkinApplication::selectShortcutAt(double x,double y,int width,int height) co
     const double scale=std::min(double(width)/screen.resolution.width,double(height)/screen.resolution.height);
     x=(x-(width-screen.resolution.width*scale)/2)/scale;y=(y-(height-screen.resolution.height*scale)/2)/scale;
     for(auto it=screen.elements.rbegin();it!=screen.elements.rend();++it){const auto& e=*it;
-        const int slot=e.id=="slot-0"?0:e.id=="slot-1"?1:e.id=="slot-2"?2:-1;
+        const int slot=e.id=="slot-0"?0:e.id=="slot-1"?1:e.id=="slot-2"?2:e.id=="select-settings"?3:e.id=="select-info"?4:-1;
         if(slot<0||!e.visible||e.opacity<=0||e.tint.a==0)continue;
         if(e.clip&&(x<e.clip->x||x>=e.clip->x+e.clip->width||y<e.clip->y||y>=e.clip->y+e.clip->height))continue;
         // Undo the element's centre rotation, just as the renderer applies it.

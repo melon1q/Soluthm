@@ -26,7 +26,7 @@ public:
         if(id==1052)return value>=0&&value<=2;
         if(id==1050||id==1051)return value>=-1&&value<=1;
         if (id == 1049) return value >= 0 && value <= 4;
-        if (id == 1012) return std::find(frameRateValues.begin(), frameRateValues.end(), value) != frameRateValues.end();
+        if (id == 1012) return value==vsyncFps||(value>=0&&value<=1500);
         if (id == 1013) { value = std::clamp(value, 2, 40); return true; }
         if (id == 1018) { value = std::clamp(value, -4096, 4096); return true; }
         if (id == 1045 || id == 1046) { value = std::clamp(value, -256, 256); return true; }
