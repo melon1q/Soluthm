@@ -128,7 +128,7 @@ void runSkinSettingsAction(int action) {
     setBindingStatus(gSkinStatus);
 }
 void updateSkinJudgementAnchor() {
-    if(!gPlaying || gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
+    if((!gPlaying&&!gPlaybackLoad.preparing()) || gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
     const auto& chart=gCharts[static_cast<size_t>(gActiveChartIndex)];
     const bool dp=chart.mode==bms::ChartMode::TenKey||chart.mode==bms::ChartMode::FourteenKey;
     const int lane=dp?std::max(28,LaneLayout::defaultKeyWidth*2/3):LaneLayout::defaultKeyWidth;
@@ -142,6 +142,10 @@ void updateSkinJudgementAnchor() {
     sevenmania::skin::SkinGearState gear;gear.judgementColor=gJudgementColor;gear.judgementScale=gJudgementPop.scale();gear.position=gGearPosition;gear.mirrorUi=gSkinMirrorUi;gear.active=chart.mode==bms::ChartMode::SevenKey||chart.mode==bms::ChartMode::Unknown;gear.centerX=left+width/2.0;gear.lineY=line;gear.gauge=gGrooveGauge.value();gear.speed=gNoteSpeed;gear.rotation=gScratchDisc.angle()*180/3.141592653589793;gear.pressed=primaryPressed();gSkinApplication.setGearState(gear);
 }
 void drawAppliedSkinDc(HDC dc) {
+    if(gPlaybackLoad.preparing()){
+        if(captureSevenManiaSkinData(gSkinData))gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
+        return; // Keep prepared GPU resources; do not run browse-media decoders here.
+    }
     if(gGpuFrame||gLoading||gStartupSplash||!gSkinApplication.active())return;
     gSkinApplication.releaseGpu();
     if(!captureSevenManiaSkinData(gSkinData))return;

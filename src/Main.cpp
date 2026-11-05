@@ -1,5 +1,7 @@
 #include "AudioEngine.h"
 #include "PlaybackLoadState.h"
+#include "PlaybackLoadJob.h"
+#include <psapi.h>
 #include "ControllerDialog.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/SevenManiaSkinData.h"
@@ -10,6 +12,8 @@ bool skinOwnsJudgement();
 int selectSkinShortcutAt(int x,int y);
 bool skinNeedsJudgementText();
 void prepareSkinForPlayback();
+bool preparingSkinAnimated();
+bool drawPreparingSkin(HDC);
 bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 #endif
 #include "BmsParser.h"
@@ -173,6 +177,7 @@ constexpr int ID_CPU_PERFORMANCE = 1047;
 constexpr int ID_PRACTICE_PLAY = 1048;
 constexpr int ID_CATEGORY_BASE = 1060;
 constexpr int ID_VOLUME_BASE = 1030;
+constexpr UINT WM_PLAY_CHART_READY=WM_APP+48;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
 constexpr UINT WM_LOAD_PROGRESS = WM_APP + 21;
 constexpr UINT WM_APPLY_SETTINGS = WM_APP + 42;
@@ -468,6 +473,7 @@ bool gTimerResolutionRequested = false;
 int gActiveChartIndex = -1;
 double gPlayhead = 0;
 bms::PlaybackLoadState gPlaybackLoad;
+PlaybackLoadJob gPlaybackJob;
 std::chrono::steady_clock::time_point gPlaybackLoadStarted{};
 std::chrono::steady_clock::time_point gTitleFadeOutStarted{};
 constexpr auto titleFadeDuration = std::chrono::milliseconds(250);
@@ -564,6 +570,7 @@ void openSettings();
 void layoutControls();
 void saveDisplaySettings();
 void beginSelectedChart(bool practice = false);
+void beginPlaybackLoadWorker(const std::filesystem::path&,int,int,PracticeMode);
 void openPracticeSetup();
 
 std::wstring practiceTime(double seconds) {
@@ -1673,44 +1680,12 @@ void beginSelectedChart(bool practice) {
     UpdateWindow(gWindow);
     const int videoWidth = gWindowWidth, videoHeight = gWindowHeight;
     const auto practiceSettings = gPractice;
-    gLoadWorker = std::thread([path, videoWidth, videoHeight, practiceSettings] {
-        const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        try {
-        #ifdef BMS_PERF_DIAGNOSTICS
-            gLoadResult.chart=bms::BmsParser(false,0x20261024).parse(path).chart;
-#else
-            gLoadResult.chart = bms::BmsParser().parse(path).chart;
-#endif
-            if(!bms::gameplayModeAllowed(gLoadResult.chart))gLoadResult.error=bms::gameplayModeBlockReason(gLoadResult.chart);
-            else if (!gLoadResult.chart.playable) gLoadResult.error = gLoadResult.chart.blockReason;
-            else if (!gLoadCancelled) {
-                gBgaVideos.prepare(gLoadResult.chart,videoWidth,videoHeight,&gLoadCancelled);
-                if(gBgaVideos.failures()) {
-                    gLoadResult.chart.partialLoad=true;
-                    appendPartialLoadReason(gLoadResult.chart,L"디코딩할 수 없는 BGA 영상 "+std::to_wstring(gBgaVideos.failures())+L"개");
-                }
-                    if(!gBgaVideos.declared() && !gLoadResult.chart.fallbackVideo.empty())gVideoBga.open(gLoadResult.chart.fallbackVideo,videoWidth,videoHeight,true,gLoadResult.chart.videoFps);
-                size_t decodeFailures{};
-                if (gAudio.prepare(gLoadResult.chart, gLoadResult.error, &gLoadCancelled, true, &decodeFailures) && decodeFailures) {
-                    gLoadResult.chart.partialLoad = true;
-                    appendPartialLoadReason(gLoadResult.chart,
-                        L"디코딩할 수 없는 음원 " + std::to_wstring(decodeFailures) + L"개");
-                }
-                if(gLoadResult.error.empty() && !gLoadCancelled)
-                    gAudio.preparePlaybackRate((practiceSettings.enabled?practiceSettings.rate():1.0)*bms::forcedOptions(gLoadResult.chart).rate,gLoadResult.error,&gLoadCancelled);
-                if (gLoadResult.error.empty() && !gLoadCancelled && !gLoadResult.chart.fallbackVideo.empty()) {
-                    if (practiceSettings.enabled)
-                        gVideoBga.request(std::max(0.0, practiceSettings.startSeconds - bms::bgaVideoStartSeconds(gLoadResult.chart)), videoWidth, videoHeight);
-                    gVideoBga.waitUntilPrepared(&gLoadCancelled);
-                }
-            }
-        } catch (...) { gLoadResult.error = L"채보나 음원 준비 중 오류가 발생했습니다."; }
-        if (SUCCEEDED(initialized)) CoUninitialize();
-        PostMessageW(gWindow, WM_LOAD_FINISHED, 0, 0);
-    });
+    beginPlaybackLoadWorker(path,videoWidth,videoHeight,practiceSettings);
 }
 
+#include "PlaybackLoadWorker.inl"
 #include "PlaybackLoading.inl"
+#include "PlaybackLoadRuntime.inl"
 
 void finishPlayback() {
     if (!gPlaying) return; // Finalize scores and capture the frame only once.
@@ -2560,6 +2535,7 @@ bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
 
 void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     int fieldX, int laneWidth, int top, int judgeY, int scratchWidth = 0) {
+    if(gPlaybackLoad.preparing()){FillRect(dc,&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));return;}
     const auto layout=bms::chartLayout(chart,fieldX,laneWidth,scratchWidth>0?scratchWidth:laneWidth);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
@@ -5100,7 +5076,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         rebuildPartialLoadSummary();rebuildChartRecordKeys();buildSongGroups();int preferred=restoreLibraryChart(selected);
         rebuildSongRows(preferred);gLibraryIndexStatus=gLibrarySources.roots.empty()?L"곡 폴더: (없음) · F2 또는 기타 설정에서 폴더를 등록하세요.":update->warnings.empty()?L"곡 라이브러리 확인 완료":update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;
     }
+    case WM_PLAY_CHART_READY: acceptPlaybackChart(static_cast<std::uintptr_t>(wParam));return 0;
     case WM_LOAD_FINISHED:
+        if(wParam){completePlaybackWorker(static_cast<std::uintptr_t>(wParam));return 0;}
         if (gLoadWorker.joinable()) gLoadWorker.join();
         if(gLoadResult.playback){if(gLoadCancelled)gPlaybackLoad.cancel();else if(!gLoadResult.error.empty())gPlaybackLoad.fail();else gPlaybackLoad.resourcesLoaded();}
         if (gLoadResult.playback && !gLoadCancelled && gLoadResult.error.empty()) {
@@ -5429,7 +5407,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (HUD_LEGACY_REFLEX()&&gPlaying&&!gPaused&&gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
             if (gPlaying) drawGameScreen(gBackBufferDc);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
-            else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(gBackBufferDc);
+            else if (gLoading && gLoadResult.playback) drawPreparingPlayback(gBackBufferDc);
             else if (gStartupSplash) drawStartupSplash(gBackBufferDc);
             else drawBrowseScreen(gBackBufferDc);
             if (!gStartupSplash) drawResourceUsageOverlay(gBackBufferDc);
@@ -5459,7 +5437,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         } else {
             if (gPlaying) drawGameScreen(dc);
             else if (gShowingResult) { drawResultScreen(dc); drawResultFade(dc); }
-            else if (gLoading && gLoadResult.playback) drawPlaybackLoadingScreen(dc);
+            else if (gLoading && gLoadResult.playback) drawPreparingPlayback(dc);
             else if (gStartupSplash) drawStartupSplash(dc);
             else drawBrowseScreen(dc);
         }
@@ -5486,6 +5464,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gLoadCancelled = true;gPlaybackLoad.cancel();
         gPauseButtons.fill(nullptr);
         if (gLoadWorker.joinable()) gLoadWorker.join();
+        if(gPlaybackJob.active){samplePlaybackLoadMemory();reportPlaybackLoad("shutdown");gPlaybackJob.releaseChart();gPlaybackJob.active=false;}
         gCompositionPresenter.reset();
         gAudio.stop();
         gSongPreview.shutdown();
@@ -5617,13 +5596,20 @@ int selectSkinShortcutAt(int x,int y){return gSkinApplication.selectShortcutAt(x
 bool skinNeedsJudgementText(){return gSkinApplication.needsJudgementText();}
 bool skinCoversLegacySlots(int left,int top,int right,int bottom){return gSkinApplication.coversLegacySlots(left,top,right,bottom);}
 void prepareSkinForPlayback(){
-    if((!gPlaying&&!gPlaybackLoad.preparing())||!gSkinApplication.hasImageHud()||!gCompositionEnabled||gGpuUnavailable)return;
+    if((!gPlaying&&!gPlaybackLoad.preparing())||(!gPlaybackLoad.preparing()&&!gSkinApplication.hasImageHud())||!gCompositionEnabled||gGpuUnavailable)return;
     gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);gCompositionPresenter.setVsync(gTargetFps==vsyncFps);gCompositionPresenter.setAntialias(gNoteAntialias);
     const bool previous=gGpuFrame;
     if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}
     else gGpuUnavailable=true;
     gGpuFrame=previous;
 }
+bool drawPreparingSkin(HDC dc){
+    if(!gSkinApplication.active()||!gSkinApplication.supports(sevenmania::skin::ScreenKind::Play))return false;
+    RECT bounds{0,0,gWindowWidth,gWindowHeight};FillRect(dc,&bounds,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    updateSkinJudgementAnchor();
+    return captureSevenManiaSkinData(gSkinData)&&gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
+}
+bool preparingSkinAnimated(){return gSkinApplication.animating()||gSkinApplication.scrolling();}
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
 void emitSevenManiaSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
 bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
@@ -5640,7 +5626,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
     }
     if(screen==ScreenKind::Play){constexpr std::array<const wchar_t*,4> names{L"BASIC",L"EASY",L"NORMAL",L"HARD"};provider.setWide(BindingId::PlayJudgementProfile,names[static_cast<size_t>(gJudgementProfile)]);}
     const int index=screen==ScreenKind::Select?selectedIndex():gActiveChartIndex;
-    if(!gLoading&&!gStartupSplash&&index>=0&&index<static_cast<int>(gCharts.size())) {
+    if((!gLoading||gPlaybackLoad.preparing())&&!gStartupSplash&&index>=0&&index<static_cast<int>(gCharts.size())) {
         const auto& chart=gCharts[static_cast<std::size_t>(index)];
         provider.setWide(BindingId::SongTitle,chart.title);
         provider.setWide(BindingId::SongArtist,chart.artist);
@@ -5914,14 +5900,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             HANDLE timer = gFramePacer.arm();
             waitForPlaybackWork(timer, timer ? INFINITE : 1);
         } else if (gLoading && gLoadResult.playback) {
-            const auto now = std::chrono::steady_clock::now();
-            if (gPlaybackLoad.awaitingPreparation() && now >= gTitleFadeOutStarted + titleFadeDuration) {
-                finishSelectedChart();
-                continue;
-            }
-            InvalidateRect(gWindow, nullptr, FALSE);
-            UpdateWindow(gWindow);
-            MsgWaitForMultipleObjectsEx(0, nullptr, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            pollPreparingPlayback();
+            InvalidateRect(gWindow,nullptr,FALSE);UpdateWindow(gWindow);
+            MsgWaitForMultipleObjectsEx(0,nullptr,16,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
         } else {
             const bool hasPeriodicBrowseWork = gBrowseBackgroundMode == 1 || gSongPreviewEnabled ||
                 gBrowseTextOverflow || gRmlSongList.needsAnimation();

@@ -1,5 +1,5 @@
 ﻿// Included after loading worker setup; shares the existing UI-owned engine state.
-bool prepareSelectedChartData() {
+bool prepareSelectedChartData(bool deferred=false) {
     if(gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::PreparingPlay)return false;
     if(!bms::gameplayModeAllowed(gLoadResult.chart)){
         const auto reason=bms::gameplayModeBlockReason(gLoadResult.chart);
@@ -49,7 +49,8 @@ bool prepareSelectedChartData() {
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
     gMissBgaUntil = 0;
     gBgaRaster.reset();
-    gBgaRaster.start(gCharts[static_cast<size_t>(index)], gWindowWidth, gWindowHeight, gPlayhead);
+    if(deferred)gBgaRaster.begin(gCharts[static_cast<size_t>(index)],gWindowWidth,gWindowHeight,gPlayhead);
+    else gBgaRaster.start(gCharts[static_cast<size_t>(index)], gWindowWidth, gWindowHeight, gPlayhead);
     gBgaBackplateDirty = true;
     updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
     gJudgementText.clear();
@@ -67,13 +68,14 @@ bool prepareSelectedChartData() {
     // gPlaying stays false until audio output has successfully started.
     gTitleFadeOutStarted = {};
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    prepareSkinForPlayback();
+    if(!deferred)prepareSkinForPlayback();
 #endif
     return true;
 }
 
 bool startPreparedChart(bool notifyFailure=true) {
     if(!gPlaybackLoad.canStart()||gLoadCancelled)return false;
+    if(gPlaybackJob.active&&(!gPlaybackJob.consumed||!gPlaybackJob.gpuReady||!gBgaRaster.initialPrepared()))return false;
     const int index=gActiveChartIndex;
     std::wstring error;
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {

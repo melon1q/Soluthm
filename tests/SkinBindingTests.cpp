@@ -4,6 +4,7 @@
 
 using namespace sevenmania::skin;
 using namespace skin_test;
+#include "AsyncPlaybackIntegration.inl"
 namespace {
 std::string resolve(SkinElement element,const SkinDataSnapshot* snapshot,ScreenKind screen=ScreenKind::Play) {
     std::vector<BindingDiagnostic> diagnostic;
@@ -254,6 +255,7 @@ int wmain(int argc,wchar_t** argv) {
         require(playRecordForChart(0)&&playRecordForChart(0)->bestAccuracyScore==950000&&!playRecordForChart(1),"Restart or chart switch lost records");
         gPlayRecordsFile.clear();gPlayRecords.clear();gCharts.clear();
         units();integration(argv[1],output,driver);gearIcons(output,driver);
+        {auto loaded=gSkinApplication.load(defaultSkinPath(),1280,720);require(!loaded,"async skin fixture");asyncPlaybackIntegration(output,require,false);gSkinApplication.clear();}
         std::cout<<"Skin binding checks: "<<checks<<"; actual engine capture, Unicode raster, 50 prepare/update/draw/unload cycles\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

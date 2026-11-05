@@ -6,6 +6,7 @@
 
 static void check(bool value,const char* text){if(!value)throw std::runtime_error(text);}
 static void writeChart(const std::filesystem::path& path,const std::string& text){std::ofstream out(path,std::ios::binary);out<<text;}
+#include "AsyncPlaybackIntegration.inl"
 struct AudioEngineTestAccess {
     static void clock(AudioEngine& audio,double time){audio.paused_=true;audio.pausedPositionSeconds_=time;audio.running_=true;}
     static std::wstring lastTrigger(AudioEngine& audio){return audio.pendingTriggers_.empty()?L"":audio.pendingTriggers_.back();}
@@ -210,6 +211,7 @@ int wmain(int argc,wchar_t** argv){
             }
             check(verified>=35,"exported sample collection incomplete");std::cout<<"Exported sample charts decoded successfully: "<<verified<<"\n";
         }
+        asyncPlaybackIntegration(root,check,true);
         std::cout<<"Compatibility playback: actual input/judgement/gauge/mixer, bmson slices, BMP layers, video restart/layers, CPU and GPU key modes passed.\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';status=1;gAudio.stop();gBgaVideos.reset();gCompositionPresenter.reset();}
     AVIFileExit();MFShutdown();Gdiplus::GdiplusShutdown(gGdiPlusToken);gGdiPlusToken=0;CoUninitialize();return status;
