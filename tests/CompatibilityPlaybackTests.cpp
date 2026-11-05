@@ -41,6 +41,16 @@ static void snapshot(const std::filesystem::path& path){
     std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<char*>(&file),sizeof(file));out.write(reinterpret_cast<char*>(&info),sizeof(info));out.write(static_cast<char*>(gBackBufferPixels),gWindowWidth*gWindowHeight*4);
 }
 int wmain(int argc,wchar_t** argv){
+    for(const auto mode:{bms::ChartMode::Unknown,bms::ChartMode::FiveKey,bms::ChartMode::SevenKey,bms::ChartMode::TenKey,bms::ChartMode::FourteenKey,bms::ChartMode::PopnNine,bms::ChartMode::Other}){
+        bms::Chart c;c.mode=mode;check(bms::gameplayModeAllowed(c)==(mode==bms::ChartMode::SevenKey),"only 7+1 gameplay policy");
+    }
+    if(argc==3&&std::wstring(argv[1])==L"--real-modes"){
+        unsigned count=0;for(const auto& e:std::filesystem::recursive_directory_iterator(argv[2]))if(e.is_regular_file()&&e.path().extension()==L".bms"){
+            const auto c=bms::BmsParser().parse(e.path()).chart;
+            check(!bms::gameplayModeAllowed(c),"unexpected 7-key chart in yamajet fixture");
+            std::cout<<c.path.filename().string()<<" mode="<<static_cast<int>(c.mode)<<" blocked=1\n";++count;
+        }check(count==4,"yamajet chart count changed");return 0;
+    }
     if(argc<2)return 2;CoInitializeEx(nullptr,COINIT_MULTITHREADED);MFStartup(MF_VERSION);AVIFileInit();
     Gdiplus::GdiplusStartupInput input;Gdiplus::GdiplusStartup(&gGdiPlusToken,&input,nullptr);
     int status=0;

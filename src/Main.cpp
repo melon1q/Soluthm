@@ -12,6 +12,7 @@ void prepareSkinForPlayback();
 bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 #endif
 #include "BmsParser.h"
+#include "GameplayModePolicy.h"
 #include "SongCatalog.h"
 #include "ChartRules.h"
 #include "ChartOptions.h"
@@ -1635,6 +1636,7 @@ void beginSelectedChart(bool practice) {
     if (gSettingsWindow || gLoading) return;
     const int index = selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
+    if(!bms::gameplayModeAllowed(gCharts[index])){setStatus(bms::gameplayModeBlockReason(gCharts[index]));return;}
     const auto path = gCharts[static_cast<size_t>(index)].path;
     std::error_code sourceError;
     if(!std::filesystem::is_regular_file(path,sourceError)){setStatus(L"채보가 이동되었거나 라이브러리가 연결되지 않았습니다. F5로 새로고침하세요.");return;}
@@ -1668,7 +1670,8 @@ void beginSelectedChart(bool practice) {
 #else
             gLoadResult.chart = bms::BmsParser().parse(path).chart;
 #endif
-            if (!gLoadResult.chart.playable) gLoadResult.error = gLoadResult.chart.blockReason;
+            if(!bms::gameplayModeAllowed(gLoadResult.chart))gLoadResult.error=bms::gameplayModeBlockReason(gLoadResult.chart);
+            else if (!gLoadResult.chart.playable) gLoadResult.error = gLoadResult.chart.blockReason;
             else if (!gLoadCancelled) {
                 gBgaVideos.prepare(gLoadResult.chart,videoWidth,videoHeight,&gLoadCancelled);
                 if(gBgaVideos.failures()) {
@@ -1697,6 +1700,10 @@ void beginSelectedChart(bool practice) {
 }
 
 void finishSelectedChart() {
+    if(!bms::gameplayModeAllowed(gLoadResult.chart)){
+        const auto reason=bms::gameplayModeBlockReason(gLoadResult.chart);
+        gAudio.releaseSong();gVideoBga.reset();showBrowseView();setStatus(reason);return;
+    }
     const int index = gLoadResult.index;
     gActiveChartIndex = index;
     gLoadResult.chart.partialLoad = gLoadResult.chart.partialLoad || gCharts[static_cast<size_t>(index)].partialLoad;
@@ -4862,7 +4869,7 @@ bool paintRmlSongList(HWND window, HDC dc) {
             row.banner = chart.banner.generic_wstring();
             row.level = chart.playLevel.empty() ? L"-" : chart.playLevel;
             row.variant = std::to_wstring(variant + 1) + L" / " + std::to_wstring(group.chartIndices.size());
-            row.difficultyColor = songDifficultyColor(chart); row.blocked = !chart.playable;
+            row.difficultyColor = songDifficultyColor(chart); row.blocked = !chart.playable || !bms::gameplayModeAllowed(chart);
             if (const auto* record = playRecordForChart(chartIndex)) row.lamp = record->cleared ? 1 : 2;
         }
         rows.push_back(std::move(row));

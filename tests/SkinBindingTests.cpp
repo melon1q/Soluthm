@@ -195,9 +195,13 @@ void gearIcons(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
     Surface surface(1920,1080,driver);SkinRenderer renderer;SkinDataProvider provider;
     require(!renderer.prepare(loaded.package,ScreenKind::Play,surface.target.Get()),"Gear renderer preparation failed");
     SkinGearState gear;gear.active=true;gear.lineY=720;gear.speed=6.5;
+    for(int lane=1;lane<=7;++lane){const auto& key=element("gear-key-"+std::to_string(lane));require(key.kind==ElementKind::Image&&loaded.package->resources.contains(key.resource),"7-key image asset missing");}
     const double centers[]={342,960,1578};
     for(int position=0;position<3;++position){
         gear.position=position;gear.centerX=centers[position];renderer.setGearState(gear);
+        auto released=surface.render(renderer);
+        for(int lane=1;lane<=7;++lane){gear.pressed[lane]=true;renderer.setGearState(gear);require(surface.render(renderer)!=released,"7-key texture did not respond to pressed state");gear.pressed[lane]=false;renderer.setGearState(gear);}
+
         Bytes previous;
         for(const auto* mode:{"NORMAL","EASY","HARD"}){
             provider.beginFrame(ScreenKind::Play);provider.set(BindingId::PlayGaugeMode,std::string(mode));provider.endFrame();
