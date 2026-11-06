@@ -116,7 +116,7 @@ SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std
     const auto& elements=root[L"elements"];
     if(elements.type!=T::Array||elements.array.size()>limits.elements)fail(ErrorCode::LimitExceeded,path,"elements must be a bounded array");
     for(const auto& e:elements.array) {
-        fields(e,path,{L"id",L"type",L"resource",L"x",L"y",L"width",L"height",L"z",L"opacity",L"text",L"binding",L"sprite",L"extensions",L"rotation",L"tint",L"visible",L"source",L"clip",L"font",L"fontSize",L"align",L"verticalAlign",L"clipText",L"numberFormat",L"default",L"boxMode",L"hud"});
+        fields(e,path,{L"id",L"type",L"resource",L"x",L"y",L"width",L"height",L"z",L"opacity",L"text",L"binding",L"sprite",L"extensions",L"rotation",L"tint",L"visible",L"source",L"clip",L"font",L"fontSize",L"align",L"verticalAlign",L"clipText",L"numberFormat",L"default",L"boxMode",L"hud",L"cornerRadius"});
         SkinElement item;item.id=string(e[L"id"],path,96);
         const auto type=string(e[L"type"],path);
         if(type=="image")item.kind=ElementKind::Image;else if(type=="text")item.kind=ElementKind::Text;
@@ -128,6 +128,7 @@ SkinScreen layout(const J& root,ScreenKind kind,const Resolution& base,const std
         item.width=number(e[L"width"],path,0.001,1000000);item.height=number(e[L"height"],path,0.001,1000000);
         if(e.object.contains(L"z")) {const double z=number(e[L"z"],path,-1000000,1000000);if(z!=std::floor(z))fail(ErrorCode::InvalidScreen,path,"z must be integer");item.z=static_cast<std::int32_t>(z);}
         if(e.object.contains(L"opacity"))item.opacity=number(e[L"opacity"],path,0,1);
+        if(e.object.contains(L"cornerRadius"))item.cornerRadius=number(e[L"cornerRadius"],path,0,1000000);
         if(e.object.contains(L"rotation"))item.rotation=number(e[L"rotation"],path,-360000,360000);
         if(e.object.contains(L"visible")) {
             if(e[L"visible"].type!=T::Boolean)fail(ErrorCode::InvalidScreen,path,"visible must be boolean");
@@ -259,9 +260,10 @@ void validate(SkinPackage& p,const Limits& l) {
         std::set<std::string> ids;
         for(const auto& e:s.elements) {
             identifier(e.id,screenName(kind));if(!ids.insert(e.id).second)fail(ErrorCode::DuplicateId,e.id,"Duplicate element ID");
-            for(double n:{e.x,e.y,e.width,e.height,e.opacity,e.rotation})if(!std::isfinite(n))fail(ErrorCode::InvalidScreen,e.id,"Nonfinite element geometry");
+            for(double n:{e.x,e.y,e.width,e.height,e.opacity,e.rotation,e.cornerRadius})if(!std::isfinite(n))fail(ErrorCode::InvalidScreen,e.id,"Nonfinite element geometry");
             if(std::abs(e.x)>1000000||std::abs(e.y)>1000000||e.width<=0||e.height<=0||e.width>1000000||e.height>1000000||e.opacity<0||e.opacity>1||std::abs(std::int64_t(e.z))>1000000)
                 fail(ErrorCode::InvalidScreen,e.id,"Invalid element geometry/layer/opacity");
+            if(e.cornerRadius<0||e.cornerRadius>1000000)fail(ErrorCode::InvalidScreen,e.id,"Invalid corner radius");
             if(std::abs(e.rotation)>360000)fail(ErrorCode::InvalidScreen,e.id,"Rotation out of range");
             for(const auto* rect:{&e.source,&e.clip})if(*rect) {
                 const auto& r=**rect;

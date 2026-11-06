@@ -63,6 +63,7 @@ struct SkinElement {
     std::string boxMode = "solid";
     ElementKind kind{};
     double x{}, y{}, width{}, height{}, opacity = 1;
+    double cornerRadius{}; // design pixels; zero keeps square corners
     double rotation{}; // clockwise degrees about destination centre
     SkinTint tint;
     bool visible = true;
