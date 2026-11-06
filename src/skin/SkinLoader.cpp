@@ -1,4 +1,5 @@
 #include "SkinInternal.h"
+#include "SkinEntrance.h"
 #include "FontPolicy.h"
 #include <algorithm>
 #include <cmath>
@@ -290,7 +291,7 @@ void validate(SkinPackage& p,const Limits& l) {
             if(hud.images()&&(e.kind!=ElementKind::Text||e.binding!="play.judgementCombo"||kind!=ScreenKind::Play))fail(ErrorCode::InvalidScreen,e.id,"HUD images need a play.judgementCombo text element");
             for(const auto& id:hud.judgements)if(!id.empty())identifier(id,e.id);
             for(const auto& id:hud.digits)if(!id.empty())identifier(id,e.id);
-            extension(e.extensions,e.id);
+            extension(e.extensions,e.id);(void)Entrance::parse(e.extensions);
             if(e.kind!=ElementKind::Image&&e.kind!=ElementKind::Sprite&&e.kind!=ElementKind::Text&&e.kind!=ElementKind::Number&&e.kind!=ElementKind::Box)fail(ErrorCode::InvalidScreen,e.id,"Unknown element kind");
             if(e.kind==ElementKind::Box&&(e.boxMode!="solid"&&e.boxMode!="title"&&e.boxMode!="bga"&&e.boxMode!="hybrid"))fail(ErrorCode::InvalidScreen,e.id,"Invalid box mode");
             if(e.kind==ElementKind::Box&&!e.resource.empty())fail(ErrorCode::InvalidScreen,e.id,"Box cannot use a resource");

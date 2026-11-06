@@ -2,6 +2,7 @@
 #include "HudFrameProbe.h"
 #include "SkinInternal.h"
 #include "SkinAnimation.h"
+#include "SkinEntrance.h"
 #include "TextRasterCache.h"
 #include "TextMarquee.h"
 #include "HudTextStyle.h"
@@ -65,6 +66,7 @@ struct SkinRenderer::Impl {
     struct Font {HFONT handle{};~Font(){if(handle)DeleteObject(handle);}};
     struct MemoryFont {HANDLE handle{};std::shared_ptr<const Bytes> bytes;~MemoryFont(){if(handle)RemoveFontMemResourceEx(handle);}};
     struct Layer {
+        Entrance entrance;double entranceStart{};mutable bool entrancePending{};
         ComPtr<ID2D1RoundedRectangleGeometry> rounded;ComPtr<ID2D1Layer> roundedLayer;double roundedWidth{},roundedHeight{};
         std::unique_ptr<HudImageAtlas> hud;
         SkinElement element;ComPtr<ID2D1Bitmap> bitmap,fillMask;D2D1_RECT_F source{};SkinRect destination;
@@ -292,6 +294,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         }
         for(auto& layer:next->layers){
             layer.animations=parseAnimations(layer.element.extensions);
+            layer.entrance=Entrance::parse(layer.element.extensions);layer.entrancePending=layer.entrance.preset!=0;
             const auto& e=layer.element;
             if(e.cornerRadius>0&&layer.bitmap&&(e.kind==ElementKind::Image||e.kind==ElementKind::Box)){
                 ComPtr<ID2D1Factory> geometryFactory;target->GetFactory(&geometryFactory);
@@ -332,12 +335,29 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     t->SetTransform(D2D1::Matrix3x2F::Identity());
     t->PushAxisAlignedClip(D2D1::RectF(ox,oy,ox+vw*scale,oy+vh*scale),D2D1_ANTIALIAS_MODE_ALIASED);
     impl_->stats.hudDrawCalls=0;
+    const double entranceNow=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;
+        const double entryAge=entranceNow-layer.entranceStart;
+        const auto entry=layer.entrance.sample(entryAge,e.height);
+        if(entryAge>=layer.entrance.delay+layer.entrance.duration)layer.entrancePending=false;
+        const auto drawEntrance=[&](const SkinRect& d,float opacity,auto paint){
+            if(!layer.entrance.preset||entryAge>=layer.entrance.delay+layer.entrance.duration){paint(opacity);return;}
+            D2D1_MATRIX_3X2_F previous;t->GetTransform(&previous);
+            const auto center=D2D1::Point2F(float(d.x+d.width/2),float(d.y+d.height/2));
+            const auto transform=D2D1::Matrix3x2F::Scale(float(entry.scale),float(entry.scale),center)*D2D1::Matrix3x2F::Rotation(float(entry.rotation),center)*D2D1::Matrix3x2F::Translation(0,float(entry.y))*previous;
+            t->SetTransform(transform);
+            if(entry.wipe<1)t->PushAxisAlignedClip(D2D1::RectF(float(d.x),float(d.y),float(d.x+d.width*entry.wipe),float(d.y+d.height)),D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            if(entry.blur>.1){for(int iy=-1;iy<=1;++iy)for(int ix=-1;ix<=1;++ix){t->SetTransform(D2D1::Matrix3x2F::Translation(float(ix*entry.blur),float(iy*entry.blur))*transform);paint(float(opacity*entry.opacity/9));}}
+            else paint(float(opacity*entry.opacity));
+            if(entry.wipe<1)t->PopAxisAlignedClip();t->SetTransform(previous);
+        };
         const auto drawBitmap=[&](const SkinRect& destination,float opacity,D2D1_BITMAP_INTERPOLATION_MODE interpolation){
-            if(layer.rounded){auto params=D2D1::LayerParameters();params.geometricMask=layer.rounded.Get();params.maskTransform=D2D1::Matrix3x2F::Scale(float(destination.width/layer.roundedWidth),float(destination.height/layer.roundedHeight))*D2D1::Matrix3x2F::Translation(float(destination.x),float(destination.y));t->PushLayer(params,layer.roundedLayer.Get());}
-            t->DrawBitmap(layer.bitmap.Get(),rect(destination),opacity,interpolation,&layer.source);
-            if(layer.rounded)t->PopLayer();
+            drawEntrance(destination,opacity,[&](float alpha){
+                if(layer.rounded){auto params=D2D1::LayerParameters();params.geometricMask=layer.rounded.Get();params.maskTransform=D2D1::Matrix3x2F::Scale(float(destination.width/layer.roundedWidth),float(destination.height/layer.roundedHeight))*D2D1::Matrix3x2F::Translation(float(destination.x),float(destination.y));t->PushLayer(params,layer.roundedLayer.Get());}
+                t->DrawBitmap(layer.bitmap.Get(),rect(destination),alpha,interpolation,&layer.source);
+                if(layer.rounded)t->PopLayer();
+            });
         };
         const bool foreground=impl_->screen==ScreenKind::Play&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo");
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;t->SetTransform(base);
@@ -366,7 +386,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
         if((layer.text||layer.hud)&&e.textStyle.clip){const double clipScale=e.binding=="play.judgementCombo"?1:as;t->PushAxisAlignedClip(rect({e.x+ax+e.width*(1-clipScale)/2,e.y+ay+e.height*(1-clipScale)/2,e.width*clipScale,e.height*clipScale}),D2D1_ANTIALIAS_MODE_ALIASED);}
         t->SetTransform(D2D1::Matrix3x2F::Scale(float(as),float(as),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base);
-        if(layer.hud){impl_->stats.hudDrawCalls+=layer.hud->draw(t,e,float(ao*e.tint.a/255.0));if(e.textStyle.clip)t->PopAxisAlignedClip();if(e.clip)t->PopAxisAlignedClip();continue;}
+        if(layer.hud){drawEntrance({e.x,e.y,e.width,e.height},float(ao*e.tint.a/255.0),[&](float alpha){impl_->stats.hudDrawCalls+=layer.hud->draw(t,e,alpha);});if(e.textStyle.clip)t->PopAxisAlignedClip();if(e.clip)t->PopAxisAlignedClip();continue;}
         auto destination=layer.destination;
         if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count());
         { HUD_SCOPE_IF(HudBitmapGroup,foreground);if(foreground)HUD_BITMAP(layer.bitmap.Get(),1);
@@ -391,7 +411,7 @@ bool SkinRenderer::coversLegacySlots(int position,double left,double top,double 
     return bounds[0]<=left&&bounds[1]<=top&&bounds[2]>=right&&bounds[3]>=bottom;
 }
 void SkinRenderer::setGearState(const SkinGearState& state) noexcept {if(impl_)impl_->gear=state;}
-void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& layer:impl_->layers)for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
+void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& layer:impl_->layers)if(event=="screen.enter"){layer.entranceStart=now;layer.entrancePending=layer.entrance.preset!=0;}for(auto& layer:impl_->layers)for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
 void SkinRenderer::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinRenderer::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;}}
 void SkinRenderer::setJudgementOffset(double offset) noexcept {if(impl_)impl_->judgementOffset=offset;}
@@ -404,7 +424,7 @@ bool SkinRenderer::updateBox(std::string_view mode,const std::uint32_t* pixels,u
  if(FAILED(impl_->target->CreateBitmap(D2D1::SizeU(width,height),pixels,width*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap)))return false;
  layer.bitmap=std::move(bitmap);layer.source=D2D1::RectF(0,0,float(width),float(height));}else if(FAILED(layer.bitmap->CopyFromMemory(nullptr,pixels,width*4)))return false;updated=true;}return updated;
 }
-bool SkinRenderer::animating() const noexcept {if(!impl_)return false;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& l:impl_->layers)for(auto& t:l.animations)if(t.active)return true;return false;}
+bool SkinRenderer::animating() const noexcept {if(!impl_)return false;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& l:impl_->layers){if(l.entrancePending)return true;for(auto& t:l.animations)if(t.active)return true;}return false;}
 bool SkinRenderer::editGeometry(std::string_view id,double x,double y,double width,double height) noexcept {
     if(!impl_||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(width)||!std::isfinite(height)||std::abs(x)>1000000||std::abs(y)>1000000||width<=0||height<=0||width>1000000||height>1000000)return false;
     for(auto& layer:impl_->layers)if(layer.element.id==id){auto& e=layer.element;
