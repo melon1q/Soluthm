@@ -1,0 +1,25 @@
+﻿bool previewKey(WPARAM key){
+ if(key==VK_RETURN){gPlayPreview.requested=true;return true;}
+ if(key==VK_F1||key==VK_F2)gNoteSpeed=std::clamp(gNoteSpeed+(key==VK_F2?.25:-.25),.5,10.);
+ else if(key==VK_PRIOR||key==VK_NEXT)gLaneCoverPercent=std::clamp(gLaneCoverPercent+(key==VK_PRIOR?1:-1),0,100);
+ else if(key==VK_UP||key==VK_DOWN)gJudgeLineOffset=std::clamp(gJudgeLineOffset+(key==VK_UP?-1:1),-4096,4096);
+ else if(key==VK_LEFT||key==VK_RIGHT)gGearPosition=std::clamp(gGearPosition+(key==VK_LEFT?-1:1),0,2);
+ else return false;
+ gPlayPreview.touched();gPlayPreview.requested=false;gPlaybackJob.previewDirty=true;saveDisplaySettings();return true;
+}
+void drawPreviewNotes(HDC dc){
+ const int w=LaneLayout::defaultKeyWidth,scratch=LaneLayout::defaultScratchWidth;
+ const auto base=bms::chartLayout(gCharts[gActiveChartIndex],0,w,scratch);const int available=std::max(0,gWindowWidth-base.totalWidth()),edge=std::min(64,available/2);
+ const int left=gGearPosition==0?edge:gGearPosition==2?available-edge:available/2;
+ const auto lanes=bms::chartLayout(gCharts[gActiveChartIndex],left,w,scratch);
+ const int judge=bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight),gWindowHeight),guard=judge*gLaneCoverPercent/100;
+ const RECT clip{left,std::max(PLAYFIELD_TOP,guard),left+lanes.totalWidth(),judge};
+ const double speed=270*(gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed)*bms::speedAt(gCharts[gActiveChartIndex],gPlayhead),time=gPlayPreview.seconds();
+ for(int lane=0;lane<8;++lane)for(int n=0;n<32;++n){
+  const double phase=std::fmod(time+lane*.125,8.0);const double y=judge-std::fmod(n*.25-phase+8.0,8.0)*speed;
+  if(y+gNoteHeight<clip.top||y>=judge)continue;
+  fillGameRectSubpixel(dc,lanes.left(lane),y,lanes.right(lane),y+gNoteHeight,gPalette[gLaneColors[lane%8]].color,clip);
+ }
+ RECT info{16,64,gWindowWidth-16,100};SetTextColor(dc,RGB(230,230,230));SetBkMode(dc,TRANSPARENT);
+ const wchar_t* text=L"F1/F2: 배속 · PgUp/PgDn: 가드 · ↑/↓: 판정선 · ←/→: 기어 · Enter: 시작";DrawTextW(dc,text,-1,&info,DT_SINGLELINE);
+}

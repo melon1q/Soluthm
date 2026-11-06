@@ -27,7 +27,7 @@ void acceptPlaybackChart(std::uintptr_t generation){
         gLoadResult.chart=*chart;gPlaybackLoad.resourcesLoaded();
         j.imageStarted=PlaybackLoadJob::Clock::now();
         if(!gPlaybackLoad.beginPreparation()||!prepareSelectedChartData(true)){gLoadCancelled=true;return;}
-        j.assetWidth=gWindowWidth;j.assetHeight=gWindowHeight;j.applied=true;j.preparing=PlaybackLoadJob::Clock::now();
+        j.assetWidth=gWindowWidth;j.assetHeight=gWindowHeight;gPlayPreview.reset();j.applied=true;j.preparing=PlaybackLoadJob::Clock::now();
         samplePlaybackLoadMemory();InvalidateRect(gWindow,nullptr,FALSE);
     }catch(...){gLoadCancelled=true;gPlaybackLoad.fail();}
 }
@@ -43,7 +43,7 @@ void completePlaybackWorker(std::uintptr_t generation){
     }
     const auto error=j.error;const bool cancelled=gLoadCancelled&&gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::LoadFailed;
     if(cancelled&&gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::LoadFailed)gPlaybackLoad.cancel();else gPlaybackLoad.fail();
-    samplePlaybackLoadMemory();reportPlaybackLoad(cancelled?"cancelled":"failed");j.active=false;j.releaseChart();
+    samplePlaybackLoadMemory();reportPlaybackLoad(cancelled?"cancelled":"failed");j.active=false;std::vector<uint32_t>().swap(gPlayPreview.background);j.releaseChart();
     gLoading=false;showBrowseView();setStatus(cancelled?L"불러오기를 취소했습니다.":error.empty()?L"플레이 준비에 실패했습니다.":error);
 }
 void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
@@ -68,9 +68,9 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
     if(images&&!j.imageMs)j.imageMs=PlaybackLoadJob::elapsed(j.imageStarted);
     if(j.consumed&&j.gpuReady&&j.painted&&images){
         if(gPlaybackLoad.phase()==bms::PlaybackLoadPhase::PreparingPlay&&gPlaybackLoad.ready()){j.ready=PlaybackLoadJob::Clock::now();samplePlaybackLoadMemory();}
-        if(automaticStart&&gPlaybackLoad.canStart()){
+        if(automaticStart&&gPlaybackLoad.canStart()&&gPlayPreview.startAllowed(gPreviewStartMode)){
             const bool started=startPreparedChart(notifyFailure);if(started)j.playing=PlaybackLoadJob::Clock::now();
-            samplePlaybackLoadMemory();reportPlaybackLoad(started?"playing":"failed");j.active=false;
+            samplePlaybackLoadMemory();reportPlaybackLoad(started?"playing":"failed");j.active=false;std::vector<uint32_t>().swap(gPlayPreview.background);
         }
     }
 }
@@ -95,6 +95,12 @@ void drawPreparingPlayback(HDC dc){
         drawGameScreen(dc);
         j.renderMaxMs=std::max(j.renderMaxMs,PlaybackLoadJob::elapsed(paint));++j.renders;
         j.lastSceneRender=now;j.sceneSignature=signature;j.previewDirty=false;
+    }
+    if(dc==gBackBufferDc&&gBackBufferPixels){
+        const size_t count=size_t(gBackBufferWidth)*gBackBufferHeight;GdiFlush();
+        if(gPlayPreview.background.size()!=count||gPlayPreview.revision!=j.renders){gPlayPreview.background.assign(static_cast<uint32_t*>(gBackBufferPixels),static_cast<uint32_t*>(gBackBufferPixels)+count);gPlayPreview.revision=j.renders;}
+        else std::copy(gPlayPreview.background.begin(),gPlayPreview.background.end(),static_cast<uint32_t*>(gBackBufferPixels));
+        drawPreviewNotes(dc);
     }
     j.painted=true;
     RECT label{16,16,gWindowWidth-16,60};SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(230,230,230));

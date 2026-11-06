@@ -200,6 +200,7 @@ constexpr int ID_SUMMARY_JUDGEMENT = 1263;
 constexpr int ID_SUMMARY_SCREEN_MODE = 1264;
 constexpr int ID_SUMMARY_GAUGE = 1265;
 constexpr int ID_TIMING_HINT=1052;
+constexpr int ID_PREVIEW_START=1099;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -570,6 +571,8 @@ void openSettings();
 void layoutControls();
 void saveDisplaySettings();
 void beginSelectedChart(bool practice = false);
+void drawPreviewNotes(HDC);
+bool previewKey(WPARAM);
 void beginPlaybackLoadWorker(const std::filesystem::path&,int,int,PracticeMode);
 void openPracticeSetup();
 
@@ -694,6 +697,12 @@ bool applyLaneKeys(const std::array<UINT, 8>& keys) {
 }
 
 void loadDisplaySettings() {
+#include "PlayPreview.h"
+PlayPreview gPlayPreview;
+int gPreviewStartMode{};
+
+    gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
+
     if (gSettingsFile.empty()) return;
     const auto startup=sevenmania::readStartupSettings(gSettingsFile);
     gBrowseBackgroundMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Background", 2, gSettingsFile.c_str())), 0, 3);
@@ -763,6 +772,8 @@ void loadDisplaySettings() {
 }
 
 void saveDisplaySettings() {
+    WritePrivateProfileStringW(L"Gameplay",L"PreviewStart",std::to_wstring(gPreviewStartMode).c_str(),gSettingsFile.c_str());
+
     if (gSettingsFile.empty()) return;
     WritePrivateProfileStringW(L"Browse", L"Background", std::to_wstring(gBrowseBackgroundMode).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"Blur", std::to_wstring(gBackgroundBlur).c_str(), gSettingsFile.c_str());
@@ -1925,8 +1936,14 @@ void releaseLaneInput(int lane) {
 void pollControllerInput() {
     if(gControllerConfiguring)return;
     const bool wasEnabled=gController.config.enabled;
-    const bool active=GetForegroundWindow()==gWindow&&!gSettingsWindow&&!gLoading&&!gCapturingBindings;
+    const bool active=GetForegroundWindow()==gWindow&&!gSettingsWindow&&(!gLoading||gPlaybackLoad.preparing())&&!gCapturingBindings;
     gController.poll(active,[&](const bms::controller::State& state){
+        if(active&&gPlaybackLoad.preparing()){
+            constexpr WPARAM keys[]{VK_LEFT,VK_F1,VK_F2,VK_NEXT,VK_PRIOR,VK_UP,VK_DOWN,VK_RIGHT};
+            for(int lane=0;lane<8;++lane){if(state.lanes[lane]&&!gPlayPreview.held[lane])previewKey(keys[lane]);gPlayPreview.held[lane]=state.lanes[lane];}
+            if(std::any_of(state.lanes.begin(),state.lanes.end(),[](bool held){return held;}))gPlayPreview.touched();
+            if(state.menuPressed)previewKey(VK_RETURN);return;
+        }
         const bool playing=active&&gPlaying&&!gPaused;
         for(int lane=0;lane<8;++lane){
             const bool previous=gControllerPressed[lane],next=playing&&state.lanes[lane];
@@ -3591,6 +3608,8 @@ void drawGameScreen(HDC dc) {
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
     if (gPaused) drawPauseOverlay(dc);
 }
+
+#include "PlayPreviewRender.inl"
 
 void ensureSettingsPreviewBuffer(HDC referenceDc, int width, int height) {
     if (!gSettingsPreviewDc) gSettingsPreviewDc = CreateCompatibleDC(referenceDc);
@@ -5795,6 +5814,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 if (message.message == WM_KEYDOWN) SendMessageW(gPracticeWindow, WM_KEYDOWN, message.wParam, message.lParam);
                 continue;
             }
+            if(gLoading&&gPlaybackLoad.preparing()&&message.message==WM_KEYDOWN&&previewKey(message.wParam))continue;
             if (gLoading && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
                 gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); continue;
             }

@@ -45,7 +45,7 @@ template<class Check> void asyncPlaybackIntegration(const std::filesystem::path&
                 check(!gPlaying&&!gAudio.isRunning()&&gPlayhead==frozen&&gResultScore.value()==score,"async preparation advanced game state");
                 if(cancelStage==2)windowProc(gWindow,WM_KEYDOWN,VK_ESCAPE,0);
             }
-            if(gPlaybackLoad.canStart()&&!cancelStage)pollPreparingPlayback(true,false);
+            if(gPlaybackLoad.canStart()&&!cancelStage){if(gPreviewStartMode==2&&PlaybackLoadJob::elapsed(gPlaybackJob.ready)>50)gPlayPreview.requested=true;pollPreparingPlayback(true,false);}
             if(gPlaying)break;Sleep(2);
         }
         check(!gLoading,"async load timed out");
@@ -61,7 +61,7 @@ template<class Check> void asyncPlaybackIntegration(const std::filesystem::path&
         std::cout<<"AsyncLoad "<<path.filename().string()<<" serial="<<serial<<" cancel="<<cancelStage<<" overlap="<<observedOverlap<<" preparing_ms="<<(gPlaybackJob.preparing==PlaybackLoadJob::Clock::time_point{}?-1:PlaybackLoadJob::elapsed(gPlaybackJob.selected,gPlaybackJob.preparing))<<"\n";
     };
     for(const auto& path:cases){run(path,false,0);if(extended)run(path,true,0);}
-    if(extended){for(int repeat=0;repeat<2;++repeat){run(cases[3],true,0);run(cases[3],false,0);}
+    if(extended){gPreviewStartMode=1;run(normal,false,0);gPreviewStartMode=2;run(normal,false,0);gPreviewStartMode=0;for(int repeat=0;repeat<2;++repeat){run(cases[3],true,0);run(cases[3],false,0);}
         const auto invalid=write(L"async-invalid.bms","#PLAYER 2\n#BPM 120\n#00121:01\n");run(invalid,false,-1);run(cases[3],false,1);run(normal,false,0);run(cases[3],false,2);run(normal,false,0);run(normal,false,0);
         // Same ownership order as WM_DESTROY: cancel, join, then free media.
         gLoadResult.index=0;gCharts[0].path=cases[3];gLoadCancelled=false;gLoading=true;gPlaybackLoad.begin();gPlaybackLoadStarted=PlaybackLoadJob::Clock::now();beginPlaybackLoadWorker(cases[3],1280,720,gPractice);gLoadCancelled=true;if(gLoadWorker.joinable())gLoadWorker.join();check(gPlaybackJob.complete(),"shutdown worker not retired");}

@@ -211,6 +211,7 @@ int wmain(int argc,wchar_t** argv){
             }
             check(verified>=35,"exported sample collection incomplete");std::cout<<"Exported sample charts decoded successfully: "<<verified<<"\n";
         }
+        {PlayPreview preview;check(preview.startAllowed(0)&&!preview.startAllowed(1)&&!preview.startAllowed(2),"preview initial modes");preview.epoch-=std::chrono::seconds(3);preview.last-=std::chrono::seconds(3);check(preview.startAllowed(1),"preview delayed start");preview.touched();check(!preview.startAllowed(1),"preview interaction did not delay");preview.requested=true;check(preview.startAllowed(2),"preview manual start");}
         asyncPlaybackIntegration(root,check,true);
         std::cout<<"Compatibility playback: actual input/judgement/gauge/mixer, bmson slices, BMP layers, video restart/layers, CPU and GPU key modes passed.\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';status=1;gAudio.stop();gBgaVideos.reset();gCompositionPresenter.reset();}
