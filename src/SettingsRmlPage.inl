@@ -31,6 +31,8 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     auto add = [&](int value, const std::wstring& label) { options.emplace_back(std::to_string(value), settingsUtf8(label)); };
     if (id == ID_FPS) {for (size_t i=0;i<frameRateValues.size();++i) add(frameRateValues[i],frameRateLabels[i]);if(gTargetFps>0&&std::find(frameRateValues.begin(),frameRateValues.end(),gTargetFps)==frameRateValues.end())add(gTargetFps,L"사용자 설정: "+std::to_wstring(gTargetFps)+L" FPS");}
     else if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE){add(-1,L"스킨 설정");add(0,L"폰트");add(1,L"이미지");}
+    else if(id==ID_INTRO_ENABLE){add(0,L"Off");add(1,L"On");}
+    else if(id==ID_INTRO_DURATION){for(int ms=800;ms<=1500;ms+=100)add(ms,std::to_wstring(ms)+L" ms");}
     else if(id==ID_PREVIEW_START){add(0,L"즉시 자동 시작");add(1,L"프리뷰 자동 시작");add(2,L"수동 시작");}
     else if (id == ID_SPEED) for(int i=2;i<=40;++i) add(i,number(i/4.0,2)+L"x");
     else if (id == ID_BGA_DARKNESS) for(int i=0;i<=100;i+=10) add(i,std::to_wstring(i)+L"%");

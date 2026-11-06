@@ -23,6 +23,9 @@ public:
         return id >= 1260 && id <= 1266 ? originals[id - 1260] : id;
     }
     static bool normalize(int id, int& value) {
+        if(id==1097)return value==0||value==1;
+        if(id==1098)return value>=800&&value<=1500;
+
         if(id==1099)return value>=0&&value<=2;
 
         if(id==1052)return value>=0&&value<=2;
@@ -71,6 +74,7 @@ public:
         for (const auto& range : {std::pair{1030,1033}, std::pair{1100,1107}, std::pair{1200,1206}})
             for (int id = range.first; id <= range.second; ++id) values[id] = read_(id);
         values[1099]=read_(1099);
+        values[1097]=read_(1097);values[1098]=read_(1098);
         return values;
     }
 private:

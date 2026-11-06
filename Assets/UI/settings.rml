@@ -28,7 +28,7 @@
 <div class="form-row"><label for="game-brightness">BGA 밝기</label><div class="range-row"><input id="game-brightness" type="range" min="0" max="100" step="10" value="0" /><div id="game-brightness-value" class="range-value">0%</div></div></div>
 <div class="form-row"><label for="game-gauge">게이지 모드</label><select id="game-gauge"></select></div>
 <div class="form-row"><label for="game-timing-hint">FAST / SLOW 표시 조건</label><select id="game-timing-hint"></select></div>
-<div class="form-row"><label for="preview-start">플레이 준비 시작 방식</label><select id="preview-start"></select></div><div class="form-row"><label for="game-accuracy">정확도 제한</label><select id="game-accuracy"></select></div>
+<div class="form-row"><label for="intro-enabled">곡 진입 연출</label><select id="intro-enabled"></select></div><div class="form-row"><label for="intro-duration">연출 시간</label><select id="intro-duration"></select></div><div class="form-row"><label for="preview-start">플레이 준비 시작 방식</label><select id="preview-start"></select></div><div class="form-row"><label for="game-accuracy">정확도 제한</label><select id="game-accuracy"></select></div>
 <div class="description">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다. F5로도 재시작할 수 있습니다.</div>
 <div class="form-row"><label for="game-height">노트 높이</label><select id="game-height"></select></div>
 <div class="form-row"><label for="lane-opacity">레인 투명도</label><div class="range-row"><input id="lane-opacity" type="range" min="0" max="100" step="1" value="0" /><div id="lane-opacity-value" class="range-value">0%</div></div></div>

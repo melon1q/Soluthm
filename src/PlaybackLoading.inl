@@ -77,6 +77,7 @@ bool startPreparedChart(bool notifyFailure=true) {
     if(!gPlaybackLoad.canStart()||gLoadCancelled)return false;
     if(gPlaybackJob.active&&(!gPlaybackJob.consumed||!gPlaybackJob.gpuReady||!gBgaRaster.initialPrepared()))return false;
     const int index=gActiveChartIndex;
+    prepareSongIntro();
     std::wstring error;
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
         setStatus(error);
@@ -84,7 +85,7 @@ bool startPreparedChart(bool notifyFailure=true) {
         gPlaybackLoad.fail();gLoading=false;showBrowseView();
         return false;
     }
-    gPlaybackLoad.started();gPlaying=true;gLoading=false;
+    gSongIntro.start();gPlaybackLoad.started();gPlaying=true;gLoading=false;
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
     gMeasuredFps = 0;

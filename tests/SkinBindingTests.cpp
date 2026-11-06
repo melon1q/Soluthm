@@ -116,6 +116,9 @@ void styles(const SkinPackage& source,Surface& surface,const std::filesystem::pa
 void integration(const std::filesystem::path& packagePath,const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
     auto loaded=SkinLoader{}.load(packagePath);require(bool(loaded),"Binding fixture load failed");
     Surface surface(640,360,driver);SkinRenderer renderer;SkinDataProvider provider;
+    {SongIntroOverlay intro;bms::Chart song;song.title=L"Intro 日本語 한글";song.subtitle=L"Subtitle";intro.prepare(song,RECT{10,10,310,350},1100,surface.target.Get());intro.start();surface.target->BeginDraw();surface.target->Clear(D2D1::ColorF(0,0,0));intro.draw(surface.target.Get());hr(surface.target->EndDraw());require(intro.alpha()>0,"GPU intro inactive");}
+
+
     gCharts.clear();bms::Chart chart;chart.title=L"SevenMania 한글 日本語";chart.artist=L"작곡가 / Artist";
     chart.path=output/L"sample.bms";chart.playLevel=L"13.5";chart.initialBpm=150.25;chart.mode=bms::ChartMode::SevenKey;
     chart.tempos={{0,150.25},{10,180.5}};gCharts.push_back(chart);gSongSelection.rebuild(gCharts);gSongSelection.selectGroup(0);

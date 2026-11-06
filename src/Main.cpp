@@ -200,6 +200,7 @@ constexpr int ID_SUMMARY_JUDGEMENT = 1263;
 constexpr int ID_SUMMARY_SCREEN_MODE = 1264;
 constexpr int ID_SUMMARY_GAUGE = 1265;
 constexpr int ID_TIMING_HINT=1052;
+constexpr int ID_INTRO_ENABLE=1097,ID_INTRO_DURATION=1098;
 constexpr int ID_PREVIEW_START=1099;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
@@ -475,6 +476,9 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 bms::PlaybackLoadState gPlaybackLoad;
 PlaybackLoadJob gPlaybackJob;
+#include "SongIntroOverlay.h"
+SongIntroOverlay gSongIntro;int gIntroEnabled=1,gIntroDuration=1100;
+
 std::chrono::steady_clock::time_point gPlaybackLoadStarted{};
 std::chrono::steady_clock::time_point gTitleFadeOutStarted{};
 constexpr auto titleFadeDuration = std::chrono::milliseconds(250);
@@ -571,6 +575,8 @@ void openSettings();
 void layoutControls();
 void saveDisplaySettings();
 void beginSelectedChart(bool practice = false);
+void prepareSongIntro();
+void drawSongIntroGpu(ID2D1RenderTarget*,int,int);
 void drawPreviewNotes(HDC);
 bool previewKey(WPARAM);
 void beginPlaybackLoadWorker(const std::filesystem::path&,int,int,PracticeMode);
@@ -701,6 +707,8 @@ void loadDisplaySettings() {
 PlayPreview gPlayPreview;
 int gPreviewStartMode{};
 
+    gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
+    gIntroDuration=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"SongIntroMs",1100,gSettingsFile.c_str())),800,1500);
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
 
     if (gSettingsFile.empty()) return;
@@ -772,6 +780,8 @@ int gPreviewStartMode{};
 }
 
 void saveDisplaySettings() {
+    WritePrivateProfileStringW(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str(),gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Gameplay",L"SongIntroMs",std::to_wstring(gIntroDuration).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay",L"PreviewStart",std::to_wstring(gPreviewStartMode).c_str(),gSettingsFile.c_str());
 
     if (gSettingsFile.empty()) return;
@@ -1608,6 +1618,7 @@ void focusBrowseInput(bool activateWindow = false) {
 
 void showBrowseView() {
     if (gLoading) { if(gLoadResult.playback)gPlaybackLoad.cancel();gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
+    gSongIntro.reset();
     gPlaying = false;
     gPaused = false;
     gGpuFrame = false;
@@ -1695,6 +1706,7 @@ void beginSelectedChart(bool practice) {
 }
 
 #include "PlaybackLoadWorker.inl"
+#include "SongIntroHost.inl"
 #include "PlaybackLoading.inl"
 #include "PlaybackLoadRuntime.inl"
 
@@ -1814,11 +1826,13 @@ void restartPlayback() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     prepareSkinForPlayback();
 #endif
+    prepareSongIntro();
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
         showBrowseView();
         MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         return;
     }
+    gSongIntro.start();
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetFocus(gWindow);
     gFramePacer.reset(gTargetFps);
@@ -3322,6 +3336,7 @@ void drawPauseOverlay(HDC dc) {
 }
 
 void drawGameScreen(HDC dc) {
+    gCompositionPresenter.setFrameIntro(gPlaying?drawSongIntroGpu:nullptr);
     HUD_SCOPE(GamePaint);
     BMS_TRACE_ZONE("Game render CPU and GPU submission");
     RECT client{}; GetClientRect(gWindow, &client);
@@ -3606,6 +3621,7 @@ void drawGameScreen(HDC dc) {
     drawAppliedSkinDc(dc);
 #endif
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
+    if(gPlaying&&!gPaused&&!gGpuFrame)gSongIntro.draw(dc);
     if (gPaused) drawPauseOverlay(dc);
 }
 
@@ -5026,6 +5042,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     }
     case WM_SIZE:
+        gSongIntro.reset();
         hideSettingsPreviewOverlay();
         gWindowWidth = LOWORD(lParam); gWindowHeight = HIWORD(lParam); layoutControls();
         if(gRmlSettingsPageActive) syncRmlSettingsState();

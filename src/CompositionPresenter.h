@@ -59,7 +59,7 @@ class CompositionPresenter {
     bool directComposition_ = true;
     HWND outputWindow_{};
     using FrameOverlay = void (*)(ID2D1RenderTarget*,int,int);
-    FrameOverlay frameOverlay_{}, frameForeground_{};
+    FrameOverlay frameOverlay_{}, frameForeground_{},frameIntro_{};
     static LRESULT CALLBACK outputProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
         if (message == WM_NCHITTEST) return HTTRANSPARENT;
         if (message == WM_ERASEBKGND) return 1;
@@ -103,6 +103,7 @@ class CompositionPresenter {
 public:
     // Generic UI overlay, prepared by the owner before drawing. Native notes/HUD stay above it.
     ID2D1RenderTarget* renderTarget() const noexcept {return drawingTarget_.Get();}
+    void setFrameIntro(FrameOverlay overlay) noexcept {frameIntro_=overlay;}
     void setFrameOverlay(FrameOverlay overlay) noexcept {frameOverlay_=overlay;}
     void setFrameForeground(FrameOverlay overlay) noexcept {frameForeground_=overlay;}
     CompositionPresenter() { lowLatency_.install(latency::Mode::Reflex, std::make_unique<latency::ReflexBackend>()); }
@@ -117,7 +118,7 @@ public:
     const latency::Controller& lowLatency() const { return lowLatency_; }
     latency::Controller& lowLatency() { return lowLatency_; }
     void reset() {
-        frameOverlay_=nullptr;frameForeground_=nullptr;
+        frameOverlay_=nullptr;frameForeground_=nullptr;frameIntro_=nullptr;
         lowLatency_.detach();
         hybridLayer_.Reset(); hybridLayerPixels_.reset(); uploadedLayerPixels_.reset();
         hybridBackdrop_.Reset(); hybridPixelOwner_.reset(); uploadedPixels_.reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
@@ -543,6 +544,7 @@ private:
             if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
         }
         if(frameForeground_)frameForeground_(drawingTarget_.Get(),width_,height_);
+        if(frameIntro_)frameIntro_(drawingTarget_.Get(),width_,height_);
         HRESULT uploaded = S_OK;
         if (foreground && fw > 0 && fh > 0) {
             if (!overlay_ || fw != overlayWidth_ || fh != overlayHeight_) {

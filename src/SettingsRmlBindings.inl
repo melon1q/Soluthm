@@ -8,6 +8,8 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"sfx-volume",ID_VOLUME_BASE+3,RmlSettingBinding::Range},
         {"song-preview",ID_SONG_PREVIEW,RmlSettingBinding::Check},
         {"preview-volume",ID_PREVIEW_VOLUME,RmlSettingBinding::Range},
+        {"intro-enabled",ID_INTRO_ENABLE,RmlSettingBinding::Select},
+        {"intro-duration",ID_INTRO_DURATION,RmlSettingBinding::Select},
         {"preview-start",ID_PREVIEW_START,RmlSettingBinding::Select},
         {"game-speed",ID_SPEED,RmlSettingBinding::Select},
         {"game-brightness",ID_BGA_DARKNESS,RmlSettingBinding::Range},
