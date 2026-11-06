@@ -22,6 +22,7 @@ public:
     void emit(std::string_view event) noexcept;
     void setGearState(const SkinGearState& state) noexcept;
     const SkinManifest* manifest() const noexcept;
+    const SkinScreen* screenLayout(ScreenKind screen) const noexcept;
     bool supports(ScreenKind screen) const noexcept;
     bool ownsJudgement() const noexcept;
     bool needsJudgementText() const noexcept;

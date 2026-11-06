@@ -572,6 +572,7 @@ void updateBrowseMedia();
 void stopBrowseMedia();
 std::filesystem::path executableFolder();
 void openSettings();
+void openFullSettings();
 void layoutControls();
 void saveDisplaySettings();
 void beginSelectedChart(bool practice = false);
@@ -4109,6 +4110,7 @@ std::wstring hudTextYOffsetLabel(int offset) {
 }
 
 #include "SettingsActions.inl"
+#include "SettingsSummaryOverlay.inl"
 #include "SettingsRmlPage.inl"
 
 void openRmlSettingsProbe() {
@@ -4679,7 +4681,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-void openSettings() {
+void openFullSettings() {
     if (gPlaying || gPracticeWindow || (gLoading && gLoadResult.playback)) return;
     if (gSettingsWindow) { selectSettingsCategory(4); SetForegroundWindow(gSettingsWindow); return; }
     RECT owner{}, work{};
@@ -4697,10 +4699,19 @@ void openSettings() {
         if (gSettingsPreviewOverlay) SetLayeredWindowAttributes(gSettingsPreviewOverlay, 0, 255, LWA_ALPHA);
     }
     EnableWindow(gWindow, FALSE);
+    if(gList)ShowWindow(gList,SW_SHOWNA);
+    InvalidateRect(gWindow,nullptr,FALSE);
     ShowWindow(settings, SW_SHOW);
     // All categories are connected; open the summary by default. Keep native fallback.
     selectSettingsCategory(4);
     if (!gRmlSettingsPageActive && gCategoryButtons[4]) SetFocus(gCategoryButtons[4]);
+}
+
+void openSettings() {
+    if(gPlaying||gPracticeWindow||gLoading)return;
+    if(gSummaryVisible){toggleSummary();openFullSettings();}
+    else if(gSettingsWindow)SetForegroundWindow(gSettingsWindow);
+    else toggleSummary();
 }
 
 COLORREF songDifficultyColor(const bms::Chart& chart) {
@@ -4852,6 +4863,7 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
     if(message==WM_MOUSEWHEEL&&!gSongInfoVisible&&!gPlaying&&!gShowingResult&&!gLoading){static int remainder=0;remainder+=GET_WHEEL_DELTA_WPARAM(wParam);const int notches=remainder/WHEEL_DELTA;remainder-=notches*WHEEL_DELTA;for(int i=0;i<std::abs(notches);++i)SendMessageW(window,WM_KEYDOWN,notches>0?VK_UP:VK_DOWN,0);return 0;}
     if(gSongInfoVisible&&(message==WM_KEYDOWN||message==WM_LBUTTONDOWN||message==WM_MOUSEWHEEL)){if(message==WM_KEYDOWN&&wParam==VK_ESCAPE){gSongInfoVisible=false;ShowWindow(gList,SW_SHOWNA);InvalidateRect(gWindow,nullptr,FALSE);}return 0;}
 
+    if(summaryInput(message,wParam,lParam,window))return 0;
     if (handleBrowseShortcut(message, wParam, lParam)) return 0;
     if (gRmlSongList.enabled() && message == WM_ERASEBKGND) return 1;
     if (gRmlSongList.enabled() && message == WM_PAINT) {
@@ -4960,6 +4972,7 @@ LRESULT handleCustomDraw(LPARAM lParam) {
 }
 
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if(summaryInput(message,wParam,lParam,window))return 0;
     switch (message) {
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
         if (gStartupSplash) return 0;
@@ -5270,7 +5283,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_KEYDOWN:
         if(gSongInfoVisible){if(wParam==VK_ESCAPE){gSongInfoVisible=false;ShowWindow(gList,SW_SHOWNA);InvalidateRect(window,nullptr,FALSE);}return 0;}
         if((wParam==VK_BACK||wParam==VK_ESCAPE)&&navigateSongFolder(true))return 0;
-        if (handleBrowseShortcut(message, wParam, lParam)) return 0;
+        if(summaryInput(message,wParam,lParam,window))return 0;
+    if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gLoading) { if (wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); } return 0; }
         if (gCapturingBindings) {
             if (wParam == VK_ESCAPE) { cancelKeyBindingCapture(); return 0; }
@@ -5326,7 +5340,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
     case WM_KEYUP:
-        if (handleBrowseShortcut(message, wParam, lParam)) return 0;
+        if(summaryInput(message,wParam,lParam,window))return 0;
+    if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gCapturingBindings) {
             gCaptureAwaitRelease = false;
             return 0;
@@ -5450,6 +5465,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             else drawBrowseScreen(gBackBufferDc);
             if (!gStartupSplash&&!songEntryActive()) drawResourceUsageOverlay(gBackBufferDc);
             if (gShowingResult) drawResultFade(gBackBufferDc);
+            drawSummary(gBackBufferDc);
             {HUD_SCOPE(FinalGdiFlush);GdiFlush();} // Complete GDI writes before the D3D texture upload reads the DIB.
             bool pauseFrameDeferred = false;
             { BMS_PERF_SCOPE(presentMs);
@@ -5478,6 +5494,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(dc);
             else if (gStartupSplash) drawStartupSplash(dc);
             else drawBrowseScreen(dc);
+            drawSummary(dc);
         }
         EndPaint(window, &ps); return 0;
     }

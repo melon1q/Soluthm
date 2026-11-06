@@ -36,6 +36,11 @@ constexpr BindingDefinition definitions[]{
     {BindingId::InfoLongNotes,"songinformation.longNotes",BindingType::Integer,8},
     {BindingId::InfoDuration,"songinformation.duration",BindingType::Real,8},
     {BindingId::SongSubtitle,"song.subtitle",BindingType::String,16},
+    {BindingId::SummarySpeed,"summary.speed",BindingType::String,32},
+    {BindingId::SummaryGauge,"summary.gauge",BindingType::String,32},
+    {BindingId::SummaryAccuracy,"summary.accuracy",BindingType::String,32},
+    {BindingId::SummaryVolume,"summary.volume",BindingType::String,32},
+
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));
 static_assert([]{for(std::size_t i=0;i<std::size(definitions);++i)if(static_cast<std::size_t>(definitions[i].id)!=i)return false;return true;}());
@@ -83,7 +88,7 @@ const BindingDefinition* SkinBindingRegistry::find(BindingId id) noexcept {
 }
 bool SkinBindingRegistry::allowed(BindingId id,ScreenKind screen) noexcept {
     const auto* d=find(id);const unsigned s=static_cast<unsigned>(screen);
-    return d&&s<5&&(d->screens&(1u<<s));
+    return d&&s<6&&(d->screens&(1u<<s));
 }
 const SkinValue& SkinDataSnapshot::value(BindingId id) const noexcept {
     static const SkinValue absent;

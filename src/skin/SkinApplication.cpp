@@ -54,7 +54,7 @@ struct SkinApplication::Impl {
     std::shared_ptr<const SkinPackage> package,source;
     SkinGearState gear;
     std::unique_ptr<Surface> surface;
-    std::array<std::unique_ptr<SkinRenderer>,5> renderers;
+    std::array<std::unique_ptr<SkinRenderer>,6> renderers;
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
     bool gpuFailed{},cpuFailed{},cached{},entered{};
@@ -65,7 +65,7 @@ struct SkinApplication::Impl {
     int attemptedWidth{},attemptedHeight{};
     void resize(int w,int h) {
         auto next=std::make_unique<Surface>();next->create(w,h);
-        std::array<std::unique_ptr<SkinRenderer>,5> prepared;
+        std::array<std::unique_ptr<SkinRenderer>,6> prepared;
         for(const auto& [kind,screen]:package->screens) {
             (void)screen;auto renderer=std::make_unique<SkinRenderer>();
             if(auto error=renderer->prepare(package,kind,next->target.Get()))throw detail::Failure{*error};
@@ -147,6 +147,7 @@ std::optional<SkinError> SkinApplication::setHudModes(int judgement,int combo) n
         judgementMode_=judgement;comboMode_=combo;return {};
     }catch(const detail::Failure& e){return e.error;}catch(...){return SkinError{ErrorCode::AllocationFailed,"HUD modes","Cannot prepare HUD mode"};}
 }
+const SkinScreen* SkinApplication::screenLayout(ScreenKind screen) const noexcept {if(!supports(screen))return nullptr;return &impl_->package->screens.at(screen);}
 bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
 std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
 std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height) noexcept {
