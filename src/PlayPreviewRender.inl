@@ -15,9 +15,13 @@ void drawPreviewNotes(HDC dc){
  const int judge=bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight),gWindowHeight),guard=judge*gLaneCoverPercent/100;
  const RECT clip{left,std::max(PLAYFIELD_TOP,guard),left+lanes.totalWidth(),judge};
  const double speed=270*(gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed)*bms::speedAt(gCharts[gActiveChartIndex],gPlayhead),time=gPlayPreview.seconds();
- for(int lane=0;lane<8;++lane)for(int n=0;n<32;++n){
-  const double phase=std::fmod(time+lane*.125,8.0);const double y=judge-std::fmod(n*.25-phase+8.0,8.0)*speed;
-  if(y+gNoteHeight<clip.top||y>=judge)continue;
+ // One whole chord traverses the field, followed by a short empty interval.
+ const double travel=std::max(0,judge-PLAYFIELD_TOP)+gNoteHeight*2;
+ const double duration=travel/std::max(.001,speed);
+ const double phase=std::fmod(time,duration+.35);
+ const double y=PLAYFIELD_TOP-gNoteHeight+phase*speed;
+ if(phase<=duration)for(int lane=0;lane<8;++lane){
+  if(!gPlayPreview.group[lane]||y+gNoteHeight<clip.top||y>=judge)continue;
   fillGameRectSubpixel(dc,lanes.left(lane),y,lanes.right(lane),y+gNoteHeight,gPalette[gLaneColors[lane%8]].color,clip);
  }
  RECT info{16,64,gWindowWidth-16,100};SetTextColor(dc,RGB(230,230,230));SetBkMode(dc,TRANSPARENT);

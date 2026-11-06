@@ -212,6 +212,9 @@ int wmain(int argc,wchar_t** argv){
             check(verified>=35,"exported sample collection incomplete");std::cout<<"Exported sample charts decoded successfully: "<<verified<<"\n";
         }
         {PlayPreview preview;check(preview.startAllowed(0)&&!preview.startAllowed(1)&&!preview.startAllowed(2),"preview initial modes");preview.epoch-=std::chrono::seconds(3);preview.last-=std::chrono::seconds(3);check(preview.startAllowed(1),"preview delayed start");preview.touched();check(!preview.startAllowed(1),"preview interaction did not delay");preview.requested=true;check(preview.startAllowed(2),"preview manual start");}
+        {PlayPreview preview;bms::Chart chart;chart.notes.resize(4);chart.notes[0].lane=1;chart.notes[0].timeSeconds=10;chart.notes[1].lane=2;chart.notes[1].timeSeconds=11;chart.notes[2].lane=3;chart.notes[2].timeSeconds=12;chart.notes[3].lane=0;chart.notes[3].timeSeconds=13;
+        for(int count=1;count<=4;++count){for(int i=0;i<4;++i)chart.notes[i].timeSeconds=i<count?10:11+i;preview.extract(chart);check(std::count(preview.group.begin(),preview.group.end(),true)==count,"first chord size");}
+        chart.notes[1].timeSeconds=std::nextafter(10.,11.);chart.notes[2].timeSeconds=12;chart.notes[3].timeSeconds=13;chart.notes[0].lengthSeconds=2;preview.extract(chart);check(preview.group[1]&&!preview.group[2],"distinct timestamps merged or LN head excluded");chart.notes.clear();preview.extract(chart);check(std::none_of(preview.group.begin(),preview.group.end(),[](bool v){return v;}),"empty chart retained preview");}
         asyncPlaybackIntegration(root,check,true);
         std::cout<<"Compatibility playback: actual input/judgement/gauge/mixer, bmson slices, BMP layers, video restart/layers, CPU and GPU key modes passed.\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';status=1;gAudio.stop();gBgaVideos.reset();gCompositionPresenter.reset();}
