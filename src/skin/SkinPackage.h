@@ -11,7 +11,7 @@
 #include <variant>
 
 namespace sevenmania::skin {
-enum class ScreenKind { Select, Play, Result, SongInformation };
+enum class ScreenKind { Select, Play, Result, SongInformation, SongIntro };
 enum class ElementKind { Image, Text, Number, Sprite, Box };
 enum class ResourceKind { Png, Jpeg, Font, AnimationData };
 enum class ErrorCode {

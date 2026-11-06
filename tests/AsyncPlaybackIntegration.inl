@@ -29,12 +29,14 @@ template<class Check> void asyncPlaybackIntegration(const std::filesystem::path&
         gCharts={};bms::Chart catalog;catalog.path=path;catalog.mode=bms::ChartMode::SevenKey;catalog.playable=true;gCharts.push_back(catalog);
         gLoadResult={};gLoadResult.index=0;gLoadResult.playback=true;gLoadCancelled=false;gPlaying=gPaused=gShowingResult=false;gLoading=true;gGpuUnavailable=false;gCompositionEnabled=true;gPractice.enabled=false;gStartupSplash=false;
         gPlaybackLoad.begin();gPlaybackLoadStarted=PlaybackLoadJob::Clock::now();const auto stale=gPlaybackJob.generation;beginPlaybackLoadWorker(path,gWindowWidth,gWindowHeight,gPractice);
+        beginSongEntry(gCharts[0]);check(songEntryActive(),"selection intro not immediate");check(!gPlaying&&!gAudio.isRunning(),"intro started audio");
         acceptPlaybackChart(stale);completePlaybackWorker(stale);check(!gPlaybackJob.applied&&!gPlaybackJob.consumed,"stale generation accepted");
         if(cancelStage==1)windowProc(gWindow,WM_KEYDOWN,VK_ESCAPE,0);
         bool observedOverlap=false,observedPreparation=false,captured=false;
         const auto deadline=PlaybackLoadJob::Clock::now()+std::chrono::seconds(25);
         while(gLoading&&PlaybackLoadJob::Clock::now()<deadline){
-            pollPreparingPlayback(false,false);
+            const bool introBefore=songEntryActive();pollPreparingPlayback(false,false);
+            if(introBefore){check(!gPlaying&&!startPreparedChart(false),"intro allowed premature start");drawPreparingPlayback(gBackBufferDc);}
             if(gPlaybackLoad.preparing()){
                 observedPreparation=true;observedOverlap|=!gPlaybackJob.complete();
                 const auto frozen=gPlayhead;const auto score=gResultScore.value();drawPreparingPlayback(gBackBufferDc);

@@ -54,7 +54,7 @@ struct SkinApplication::Impl {
     std::shared_ptr<const SkinPackage> package,source;
     SkinGearState gear;
     std::unique_ptr<Surface> surface;
-    std::array<std::unique_ptr<SkinRenderer>,4> renderers;
+    std::array<std::unique_ptr<SkinRenderer>,5> renderers;
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
     bool gpuFailed{},cpuFailed{},cached{},entered{};
@@ -65,7 +65,7 @@ struct SkinApplication::Impl {
     int attemptedWidth{},attemptedHeight{};
     void resize(int w,int h) {
         auto next=std::make_unique<Surface>();next->create(w,h);
-        std::array<std::unique_ptr<SkinRenderer>,4> prepared;
+        std::array<std::unique_ptr<SkinRenderer>,5> prepared;
         for(const auto& [kind,screen]:package->screens) {
             (void)screen;auto renderer=std::make_unique<SkinRenderer>();
             if(auto error=renderer->prepare(package,kind,next->target.Get()))throw detail::Failure{*error};
@@ -88,8 +88,8 @@ void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_
 void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->cached=false;}}
 void SkinApplication::setJudgementOffset(double offset) noexcept {if(impl_&&impl_->judgementOffset!=offset){impl_->judgementOffset=offset;impl_->cached=false;}}
 bool SkinApplication::scrolling() const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->scrolling();}
-bool SkinApplication::hasBox(std::string_view mode) const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->hasBox(mode);}
-void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept {if(impl_&&impl_->renderers[0]&&impl_->renderers[0]->updateBox(mode,pixels,width,height))impl_->cached=false;}
+bool SkinApplication::hasBox(std::string_view mode,ScreenKind screen) const noexcept {return supports(screen)&&impl_->renderers[static_cast<std::size_t>(screen)]->hasBox(mode);}
+void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height,ScreenKind screen) noexcept {if(supports(screen)&&impl_->renderers[static_cast<std::size_t>(screen)]->updateBox(mode,pixels,width,height))impl_->cached=false;}
 bool SkinApplication::active() const noexcept {return impl_!=nullptr;}
 const SkinManifest* SkinApplication::manifest() const noexcept {return impl_?&impl_->package->manifest:nullptr;}
 bool SkinApplication::ownsJudgement() const noexcept {

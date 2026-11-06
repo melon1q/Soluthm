@@ -7,12 +7,12 @@
 namespace sevenmania::skin {
 namespace {
 constexpr BindingDefinition definitions[]{
-    {BindingId::SongTitle,"song.title",BindingType::String,15},
-    {BindingId::SongArtist,"song.artist",BindingType::String,15},
-    {BindingId::SongGenre,"song.genre",BindingType::String,15},
-    {BindingId::SongBpm,"song.bpm",BindingType::Real,15},
-    {BindingId::ChartLevel,"chart.level",BindingType::Real,15},
-    {BindingId::ChartLevelText,"chart.levelText",BindingType::String,15},
+    {BindingId::SongTitle,"song.title",BindingType::String,31},
+    {BindingId::SongArtist,"song.artist",BindingType::String,31},
+    {BindingId::SongGenre,"song.genre",BindingType::String,31},
+    {BindingId::SongBpm,"song.bpm",BindingType::Real,31},
+    {BindingId::ChartLevel,"chart.level",BindingType::Real,31},
+    {BindingId::ChartLevelText,"chart.levelText",BindingType::String,31},
     {BindingId::ChartDifficultyColor,"chart.difficultyColor",BindingType::Integer,1},
     {BindingId::PlayCombo,"play.combo",BindingType::Integer,2},
     {BindingId::PlayScore,"play.score",BindingType::Integer,2},
@@ -35,6 +35,7 @@ constexpr BindingDefinition definitions[]{
     {BindingId::InfoNormalNotes,"songinformation.normalNotes",BindingType::Integer,8},
     {BindingId::InfoLongNotes,"songinformation.longNotes",BindingType::Integer,8},
     {BindingId::InfoDuration,"songinformation.duration",BindingType::Real,8},
+    {BindingId::SongSubtitle,"song.subtitle",BindingType::String,16},
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));
 static_assert([]{for(std::size_t i=0;i<std::size(definitions);++i)if(static_cast<std::size_t>(definitions[i].id)!=i)return false;return true;}());
@@ -82,7 +83,7 @@ const BindingDefinition* SkinBindingRegistry::find(BindingId id) noexcept {
 }
 bool SkinBindingRegistry::allowed(BindingId id,ScreenKind screen) noexcept {
     const auto* d=find(id);const unsigned s=static_cast<unsigned>(screen);
-    return d&&s<4&&(d->screens&(1u<<s));
+    return d&&s<5&&(d->screens&(1u<<s));
 }
 const SkinValue& SkinDataSnapshot::value(BindingId id) const noexcept {
     static const SkinValue absent;

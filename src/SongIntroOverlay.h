@@ -24,7 +24,8 @@ public:
   SelectObject(dc_,previous);DeleteObject(font);GdiFlush();auto p=static_cast<uint32_t*>(pixels_);for(size_t i=0;i<size_t(w_)*h_;++i)p[i]|=0xff000000;
   if(target)target->CreateBitmap(D2D1::SizeU(w_,h_),pixels_,w_*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&gpu_);
  }
- void start(){if(dc_)started_=std::chrono::steady_clock::now();}
+ void start(){started_=std::chrono::steady_clock::now();}
+ bool active()const{return started_!=std::chrono::steady_clock::time_point{}&&std::chrono::duration<double>(std::chrono::steady_clock::now()-started_).count()<duration_;}
  double alpha()const{return started_==std::chrono::steady_clock::time_point{}?0:opacity(std::chrono::duration<double>(std::chrono::steady_clock::now()-started_).count(),duration_);}
  void draw(HDC target){const auto a=alpha();if(a>0)AlphaBlend(target,x_,y_,w_,h_,dc_,0,0,w_,h_,{AC_SRC_OVER,0,BYTE(a*255),AC_SRC_ALPHA});}
  void draw(ID2D1RenderTarget* target){const auto a=alpha();if(a>0&&gpu_)target->DrawBitmap(gpu_.Get(),D2D1::RectF(float(x_),float(y_),float(x_+w_),float(y_+h_)),float(a));}

@@ -575,8 +575,10 @@ void openSettings();
 void layoutControls();
 void saveDisplaySettings();
 void beginSelectedChart(bool practice = false);
-void prepareSongIntro();
-void drawSongIntroGpu(ID2D1RenderTarget*,int,int);
+void beginSongEntry(const bms::Chart&);
+bool songEntryActive();
+void drawSongEntry(HDC);
+
 void drawPreviewNotes(HDC);
 bool previewKey(WPARAM);
 void beginPlaybackLoadWorker(const std::filesystem::path&,int,int,PracticeMode);
@@ -1703,10 +1705,12 @@ void beginSelectedChart(bool practice) {
     const int videoWidth = gWindowWidth, videoHeight = gWindowHeight;
     const auto practiceSettings = gPractice;
     beginPlaybackLoadWorker(path,videoWidth,videoHeight,practiceSettings);
+    beginSongEntry(gCharts[index]);
+    InvalidateRect(gWindow,nullptr,FALSE);UpdateWindow(gWindow);
 }
 
 #include "PlaybackLoadWorker.inl"
-#include "SongIntroHost.inl"
+
 #include "PlaybackLoading.inl"
 #include "PlaybackLoadRuntime.inl"
 
@@ -1826,13 +1830,11 @@ void restartPlayback() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     prepareSkinForPlayback();
 #endif
-    prepareSongIntro();
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
         showBrowseView();
         MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         return;
     }
-    gSongIntro.start();
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetFocus(gWindow);
     gFramePacer.reset(gTargetFps);
@@ -2945,6 +2947,7 @@ COLORREF songDifficultyColor(const bms::Chart& chart);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "SkinApplicationHost.inl"
 #endif
+#include "SongIntroHost.inl"
 
 void drawBrowseScreen(HDC dc) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -3336,7 +3339,7 @@ void drawPauseOverlay(HDC dc) {
 }
 
 void drawGameScreen(HDC dc) {
-    gCompositionPresenter.setFrameIntro(gPlaying?drawSongIntroGpu:nullptr);
+    gCompositionPresenter.setFrameIntro(nullptr);
     HUD_SCOPE(GamePaint);
     BMS_TRACE_ZONE("Game render CPU and GPU submission");
     RECT client{}; GetClientRect(gWindow, &client);
@@ -3621,7 +3624,6 @@ void drawGameScreen(HDC dc) {
     drawAppliedSkinDc(dc);
 #endif
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
-    if(gPlaying&&!gPaused&&!gGpuFrame)gSongIntro.draw(dc);
     if (gPaused) drawPauseOverlay(dc);
 }
 
@@ -5042,7 +5044,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     }
     case WM_SIZE:
-        gSongIntro.reset();
+        if(!songEntryActive()&&(gWindowWidth!=LOWORD(lParam)||gWindowHeight!=HIWORD(lParam)))gSongIntro.reset();
         hideSettingsPreviewOverlay();
         gWindowWidth = LOWORD(lParam); gWindowHeight = HIWORD(lParam); layoutControls();
         if(gRmlSettingsPageActive) syncRmlSettingsState();
@@ -5446,7 +5448,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(gBackBufferDc);
             else if (gStartupSplash) drawStartupSplash(gBackBufferDc);
             else drawBrowseScreen(gBackBufferDc);
-            if (!gStartupSplash) drawResourceUsageOverlay(gBackBufferDc);
+            if (!gStartupSplash&&!songEntryActive()) drawResourceUsageOverlay(gBackBufferDc);
             if (gShowingResult) drawResultFade(gBackBufferDc);
             {HUD_SCOPE(FinalGdiFlush);GdiFlush();} // Complete GDI writes before the D3D texture upload reads the DIB.
             bool pauseFrameDeferred = false;
