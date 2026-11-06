@@ -1,5 +1,6 @@
 ﻿bool previewKey(WPARAM key){
- if(key==VK_RETURN){gPlayPreview.requested=true;return true;}
+ if(key==VK_RETURN){gPlayPreview.requested=gPlaybackLoad.canStart();return true;}
+ if((key==VK_PRIOR||key==VK_NEXT||key==VK_UP||key==VK_DOWN)&&!(GetKeyState(VK_CONTROL)&0x8000))return false;
  if(key==VK_F1||key==VK_F2)gNoteSpeed=std::clamp(gNoteSpeed+(key==VK_F2?.25:-.25),.5,10.);
  else if(key==VK_PRIOR||key==VK_NEXT)gLaneCoverPercent=std::clamp(gLaneCoverPercent+(key==VK_PRIOR?1:-1),0,100);
  else if(key==VK_UP||key==VK_DOWN)gJudgeLineOffset=std::clamp(gJudgeLineOffset+(key==VK_UP?-1:1),-4096,4096);
@@ -13,6 +14,7 @@ void drawPreviewNotes(HDC dc){
  const int left=gGearPosition==0?edge:gGearPosition==2?available-edge:available/2;
  const auto lanes=bms::chartLayout(gCharts[gActiveChartIndex],left,w,scratch);
  const int judge=bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight),gWindowHeight),guard=judge*gLaneCoverPercent/100;
+ for(int i=0;i<7;++i)if(gLaneSeparators[i]){const int x=lanes.left(i+1);drawLaneSeparator(dc,{x,0,x+1,judge});}
  const RECT clip{left,std::max(PLAYFIELD_TOP,guard),left+lanes.totalWidth(),judge};
  const double speed=270*(gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed)*bms::speedAt(gCharts[gActiveChartIndex],gPlayhead),time=gPlayPreview.seconds();
  // One whole chord traverses the field, followed by a short empty interval.

@@ -10,7 +10,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"preview-volume",ID_PREVIEW_VOLUME,RmlSettingBinding::Range},
         {"intro-enabled",ID_INTRO_ENABLE,RmlSettingBinding::Select},
         {"intro-duration",ID_INTRO_DURATION,RmlSettingBinding::Select},
-        {"preview-start",ID_PREVIEW_START,RmlSettingBinding::Select},
+        {"separator-opacity",ID_SEPARATOR_OPACITY,RmlSettingBinding::Range},
         {"game-speed",ID_SPEED,RmlSettingBinding::Select},
         {"game-brightness",ID_BGA_DARKNESS,RmlSettingBinding::Range},
         {"game-gauge",ID_GROOVE_GAUGE,RmlSettingBinding::Select},

@@ -68,7 +68,7 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
     if(images&&!j.imageMs)j.imageMs=PlaybackLoadJob::elapsed(j.imageStarted);
     if(j.consumed&&j.gpuReady&&j.painted&&images){
         if(gPlaybackLoad.phase()==bms::PlaybackLoadPhase::PreparingPlay&&gPlaybackLoad.ready()){j.ready=PlaybackLoadJob::Clock::now();samplePlaybackLoadMemory();}
-        if(automaticStart&&!songEntryActive()&&gPlaybackLoad.canStart()&&gPlayPreview.startAllowed(gPreviewStartMode)){
+        if(automaticStart&&!songEntryActive()&&gPlaybackLoad.canStart()&&(gPlayPreview.requested||PlaybackLoadJob::elapsed(j.ready)>=3000)){
             const bool started=startPreparedChart(notifyFailure);if(started)j.playing=PlaybackLoadJob::Clock::now();
             samplePlaybackLoadMemory();reportPlaybackLoad(started?"playing":"failed");j.active=false;gPlayPreview.group.fill(false);std::vector<uint32_t>().swap(gPlayPreview.background);
         }

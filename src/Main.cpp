@@ -188,6 +188,8 @@ constexpr UINT WM_RML_SETTINGS_ACTION = WM_APP + 46;
 constexpr UINT WM_ACCURACY_RESTART=WM_APP+47;
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
+constexpr int ID_SEPARATOR_OPACITY=1096;
+int gSeparatorOpacity=100;
 constexpr int ID_RESULT_NEXT = 1250;
 constexpr int ID_PAUSE_RESUME = 1251;
 constexpr int ID_PAUSE_RESTART = 1252;
@@ -751,6 +753,7 @@ int gPreviewStartMode{};
     gBgaBrightness = (brightness + 5) / 10 * 10; gBgaDarkness = 100 - gBgaBrightness;
     gScreenMode = startup.mode;
     gLaneCoverPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneCover", 0, gSettingsFile.c_str())), 0, 100);
+    gSeparatorOpacity=std::clamp(int(GetPrivateProfileIntW(L"Display",L"SeparatorOpacity",100,gSettingsFile.c_str())),0,100);
     for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
         const std::wstring key = L"Separator" + std::to_wstring(i);
         gLaneSeparators[i] = GetPrivateProfileIntW(L"Display", key.c_str(), i == 0 ? 1 : 0, gSettingsFile.c_str()) != 0;
@@ -823,6 +826,7 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Display", L"SpeedSteps", speed.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"JudgementProfile", judgementProfile.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Skin",L"JudgementMode",std::to_wstring(gSkinJudgementMode).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Skin",L"ComboMode",std::to_wstring(gSkinComboMode).c_str(),gSettingsFile.c_str());
@@ -2477,6 +2481,7 @@ void frameRect(HDC dc, RECT rect, COLORREF color) {
     if (found->second) FrameRect(dc, &rect, found->second);
 }
 
+#include "LaneSeparator.inl"
 void fillGameRect(HDC dc, RECT rect, COLORREF color, const RECT& clip) {
     if (gGpuNotePass) {
         gCompositionPresenter.rectangle(static_cast<float>(std::max(rect.left, clip.left)), static_cast<float>(std::max(rect.top, clip.top)),
@@ -3400,7 +3405,7 @@ void drawGameScreen(HDC dc) {
         if (!gLaneSeparators[i]) continue;
         const int x = layout.left(static_cast<int>(i + 1));
         const RECT separator{ x, 0, x + 1, gWindowHeight };
-        fillRect(dc, separator, RGB(255, 255, 255));
+        drawLaneSeparator(dc,separator);
     }
     RECT judge{ fieldX, judgeY, fieldX + layout.totalWidth(), judgeY + 3 };
     fillRect(dc, judge, RGB(248, 250, 252));
@@ -3684,7 +3689,7 @@ void drawSettingsGameplayPreview(HDC dc, uint32_t* pixels, int width, int height
     for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
         if (!gLaneSeparators[i]) continue;
         const int x = layout.left(static_cast<int>(i + 1));
-        fillRect(dc, {x, 0, x + 1, height}, RGB(255, 255, 255));
+        drawLaneSeparator(dc,{x,0,x+1,height});
     }
     if (gLaneCoverPercent > 0) {
         const int coverBottom = judgeY * gLaneCoverPercent / 100;
@@ -5309,7 +5314,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if(wParam==VK_F5&&!gSettingsWindow){if((lParam&(1LL<<30))==0)restartPlayback();return 0;}
             if (gPaused) { handlePausedKey(wParam, (lParam & (1LL << 30)) != 0); return 0; }
             if (wParam == VK_ESCAPE) { if ((lParam & (1LL << 30)) == 0) pausePlayback(); return 0; }
-            if((GetKeyState(VK_RETURN)&0x8000)&&(wParam==VK_PRIOR||wParam==VK_NEXT||wParam==VK_UP||wParam==VK_DOWN)){
+            if((GetKeyState(VK_CONTROL)&0x8000)&&(wParam==VK_PRIOR||wParam==VK_NEXT||wParam==VK_UP||wParam==VK_DOWN)){
                 if(wParam==VK_PRIOR||wParam==VK_NEXT)gLaneCoverPercent=std::clamp(gLaneCoverPercent+(wParam==VK_PRIOR?1:-1),0,100);
                 else gJudgeLineOffset=std::clamp(gJudgeLineOffset+(wParam==VK_UP?-1:1),-4096,4096);
                 gBgaBackplateDirty=true;saveDisplaySettings();InvalidateRect(window,nullptr,FALSE);return 0;

@@ -1,6 +1,7 @@
 // Included by Main.cpp inside its application namespace. Device operations
 // remain here; their inputs and SettingsController contain no UI handles.
 int readSettingValue(int id) {
+    if(id==ID_SEPARATOR_OPACITY)return gSeparatorOpacity;
     if (id >= ID_VOLUME_BASE && id < ID_VOLUME_BASE + 4) return gVolumes[id - ID_VOLUME_BASE];
     if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8) return gLaneColors[id - ID_COLOR_BASE];
     if (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7) return gLaneSeparators[id - ID_SEPARATOR_BASE];
@@ -51,6 +52,7 @@ int readSettingValue(int id) {
 }
 
 bool applySettingValue(int id, int value, std::wstring& error) {
+    if(id==ID_SEPARATOR_OPACITY){gSeparatorOpacity=value;gPlaybackJob.previewDirty=true;return true;}
     if (id >= ID_VOLUME_BASE && id < ID_VOLUME_BASE + 4) {
         gVolumes[id - ID_VOLUME_BASE] = value;
         gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]); return true;
