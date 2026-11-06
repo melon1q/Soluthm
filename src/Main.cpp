@@ -573,6 +573,7 @@ void stopBrowseMedia();
 std::filesystem::path executableFolder();
 void openSettings();
 void openFullSettings();
+RECT playBgaViewport();
 void layoutControls();
 void saveDisplaySettings();
 void beginSelectedChart(bool practice = false);
@@ -2569,6 +2570,8 @@ bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
 
 void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     int fieldX, int laneWidth, int top, int judgeY, int scratchWidth = 0) {
+    const RECT bgaViewport=playBgaViewport();
+    const bool customViewport=bgaViewport.left!=0||bgaViewport.top!=0||bgaViewport.right!=client.right||bgaViewport.bottom!=client.bottom;
     if(gPlaybackLoad.preparing()){FillRect(dc,&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));return;}
     const auto layout=bms::chartLayout(chart,fieldX,laneWidth,scratchWidth>0?scratchWidth:laneWidth);
     const int width = client.right - client.left;
@@ -2730,7 +2733,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                 BMS_PERF_SCOPE(shadeMs);
                 if (gBgaDarkness > 0) BgaRaster::tint(pixels, width, height, cacheRect, 0xff000000u, static_cast<unsigned>(gBgaDarkness * 255 / 100));
             }
-            if (!hybrid) {
+            if (!hybrid&&!customViewport) {
                 BMS_PERF_SCOPE(tintMs);
                 const RECT laneField{ fieldX, 0, fieldX + layout.totalWidth(), height };
                 BgaRaster::tint(pixels, width, height, laneField, 0xff000000u, static_cast<unsigned>((100 - gLaneTransparency) * 255 / 100));
@@ -2752,6 +2755,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         if (!gDirectBgaFrame || gDirectBgaFrame != previousFrame) ++backgroundGeneration;
     }
     if (hybrid) {
+        gCompositionPresenter.setBgaViewport(bgaViewport);
         const auto regions = hybridCpuRegions(width, height, fieldX, layout.totalWidth());
         static uint64_t preparedRevision = 0;
         static std::array<int,4> preparedGeometry{};
@@ -2789,16 +2793,24 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                     std::fill_n(destination + static_cast<size_t>(y) * width + region.left, region.right - region.left, 0xff000000u);
                 continue;
             }
-            for (int y = region.top; y < region.bottom; ++y)
-                std::copy_n(source + static_cast<size_t>(y) * width + region.left, region.right - region.left,
-                    destination + static_cast<size_t>(y) * width + region.left);
+            for (int y = region.top; y < region.bottom; ++y){
+                if(!customViewport)std::copy_n(source+static_cast<size_t>(y)*width+region.left,region.right-region.left,destination+static_cast<size_t>(y)*width+region.left);
+                else for(int x=region.left;x<region.right;++x){
+                    const int sx=int((int64_t(x)-bgaViewport.left)*width/std::max(1L,bgaViewport.right-bgaViewport.left));
+                    const int sy=int((int64_t(y)-bgaViewport.top)*height/std::max(1L,bgaViewport.bottom-bgaViewport.top));
+                    destination[size_t(y)*width+x]=x>=bgaViewport.left&&x<bgaViewport.right&&y>=bgaViewport.top&&y<bgaViewport.bottom&&sx>=0&&sx<width&&sy>=0&&sy<height?source[size_t(sy)*width+sx]:0xff000000u;
+                }
+            }
             BgaRaster::tint(destination, width, height, region, 0xff000000u, static_cast<unsigned>(darkness * 255 / 100));
             if (intersects)
                 BgaRaster::tint(destination, width, height, overlap, 0xff000000u, static_cast<unsigned>((100 - gLaneTransparency) * 255 / 100));
         }
         return;
     }
-    { BMS_PERF_SCOPE(bgaCopyMs); BitBlt(dc, client.left, client.top, width, height, gBgaBackplateDc, 0, 0, SRCCOPY); }
+    { BMS_PERF_SCOPE(bgaCopyMs);
+      if(customViewport){FillRect(dc,&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));SetStretchBltMode(dc,HALFTONE);StretchBlt(dc,bgaViewport.left,bgaViewport.top,bgaViewport.right-bgaViewport.left,bgaViewport.bottom-bgaViewport.top,gBgaBackplateDc,0,0,width,height,SRCCOPY);if(dc==gBackBufferDc&&gBackBufferPixels){GdiFlush();const RECT laneField{fieldX,0,fieldX+layout.totalWidth(),height};BgaRaster::tint(static_cast<uint32_t*>(gBackBufferPixels),width,height,laneField,0xff000000u,static_cast<unsigned>((100-gLaneTransparency)*255/100));}}
+      else BitBlt(dc,client.left,client.top,width,height,gBgaBackplateDc,0,0,SRCCOPY);
+    }
 }
 
 struct BrowsePanelLayout {
@@ -2949,6 +2961,7 @@ COLORREF songDifficultyColor(const bms::Chart& chart);
 #include "SkinApplicationHost.inl"
 #endif
 #include "SongIntroHost.inl"
+#include "PlayBgaViewport.inl"
 
 void drawBrowseScreen(HDC dc) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS

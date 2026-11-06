@@ -212,6 +212,8 @@ public:
         hybridFrame_ = false;
         return true;
     }
+    RECT bgaViewport_{};
+    void setBgaViewport(RECT area){bgaViewport_=area;}
     void hybridBackground(const uint32_t* pixels, uint64_t generation, int darkness,
         RECT lane, int laneOpacity, const std::vector<RECT>& regions, std::shared_ptr<const uint32_t> owner = {},
         std::shared_ptr<const uint32_t> layer = {}) {
@@ -511,8 +513,10 @@ private:
         {HUD_SCOPE(D2DBegin);drawingTarget_->BeginDraw();}
         drawingTarget_->SetAntialiasMode(antialias_ ? D2D1_ANTIALIAS_MODE_PER_PRIMITIVE : D2D1_ANTIALIAS_MODE_ALIASED);
         if (hybridFrame_) {
-            drawingTarget_->DrawBitmap(hybridBackdrop_.Get());
-            if (hybridLayer_) drawingTarget_->DrawBitmap(hybridLayer_.Get());
+            drawingTarget_->Clear(D2D1::ColorF(0,0,0));
+            const auto area=bgaViewport_.right>bgaViewport_.left&&bgaViewport_.bottom>bgaViewport_.top?D2D1::RectF(float(bgaViewport_.left),float(bgaViewport_.top),float(bgaViewport_.right),float(bgaViewport_.bottom)):D2D1::RectF(0,0,float(width_),float(height_));
+            drawingTarget_->DrawBitmap(hybridBackdrop_.Get(),area);
+            if (hybridLayer_) drawingTarget_->DrawBitmap(hybridLayer_.Get(),area);
             brush_->SetColor(D2D1::ColorF(0, 0, 0)); brush_->SetOpacity(hybridDarkness_);
             drawingTarget_->FillRectangle(D2D1::RectF(0, 0, static_cast<float>(width_), static_cast<float>(height_)), brush_.Get());
             brush_->SetOpacity(hybridLaneOpacity_);

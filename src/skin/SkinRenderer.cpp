@@ -203,6 +203,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             auto pixels=decode(factory.Get(),r);decodedBytes+=bytes;decoded.push_back({r.bytes,std::move(pixels)});++next->stats.decodedImages;return decoded.back().pixels;
         };
         for(auto e:layout.elements) {
+            if(screen==ScreenKind::Play&&e.id=="play-bga-viewport")continue;
             if(e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
                 const auto& center=e.extensions[L"gearLayouts"][L"center"];
                 const double x=center[L"x"].num(e.x)+e.width/2,y=center[L"y"].num(e.y);
