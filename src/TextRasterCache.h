@@ -9,6 +9,9 @@
 #include <functional>
 #include <memory>
 
+// Process-wide miss counter for presentation hitch diagnostics (UI thread only).
+inline std::uint64_t gTextRasterCacheMisses = 0;
+
 // Cache GDI glyphs with the same 24-offset thick outline; compose premultiplied
 // sprites on subsequent frames, including the existing size animation.
 class TextRasterCache {
@@ -72,7 +75,7 @@ public:
         if ((!target && !gpu) || text.empty() || width <= 0 || height <= 0 || scale <= 0) return false;
         auto found = std::find_if(sprites_.begin(), sprites_.end(), [&](const Sprite& item) { return item.text == text && item.font == font && item.color == color && item.outlined == outlined && item.leftAligned == leftAligned; });
         if (found == sprites_.end()) {
-            BMS_PERF_COUNT(textMisses);
+            BMS_PERF_COUNT(textMisses); ++gTextRasterCacheMisses;
             if(!measure_) measure_=CreateCompatibleDC(nullptr);
             HDC measure=measure_; if(!measure) return false;
             const auto oldFont=font?SelectObject(measure,font):nullptr;

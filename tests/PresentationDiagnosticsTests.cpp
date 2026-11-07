@@ -32,6 +32,27 @@ int main() { try {
     paused.gap(); t += std::chrono::seconds(5);
     for (int i = 0; i < 100; ++i) { t += microseconds(6944); paused.submitted(true, t); }
     check(paused.finish(0, t).maxMs < 8, "pause gap counted as a frame interval");
+    check(missed.hitches.size() == 99 && missed.hitchCount("gpu-or-compositor") == 99, "hitches without CPU work must be gpu-or-compositor");
+    {   // Attribute hitches to the CPU work recorded since the previous submission.
+        presentdiag::Config c = vsync; c.width = 100; c.height = 100;
+        presentdiag::Session s; auto now = Clock::time_point{} + std::chrono::seconds(1); s.begin(c, 0, now);
+        const auto step = [&](int us, presentdiag::FrameWork w) { s.work(w); now += microseconds(us); s.submitted(true, now); };
+        step(6944, {});
+        step(6944, {});
+        presentdiag::FrameWork bga; bga.paintMs = 12; bga.bgaRebuilt = true; step(13888, bga);
+        presentdiag::FrameWork text; text.paintMs = 9; text.textMisses = 3; step(13888, text);
+        presentdiag::FrameWork upload; upload.presentMs = 8; upload.uploadBytes = 40000; step(13888, upload);
+        presentdiag::FrameWork present; present.presentMs = 8; step(13888, present);
+        presentdiag::FrameWork stall; stall.paintMs = 1; stall.loopGapMs = 12; step(13888, stall);
+        presentdiag::FrameWork cheap; cheap.paintMs = 1; step(6944, cheap);
+        const auto r = s.finish(0, now);
+        check(r.hitches.size() == 5, "hitch count wrong");
+        check(r.hitchCount("cpu-bga-rebuild") == 1 && r.hitchCount("cpu-text-miss") == 1 && r.hitchCount("cpu-upload") == 1 &&
+            r.hitchCount("cpu-present") == 1 && r.hitchCount("loop-stall") == 1, "hitch causes misattributed");
+        check(r.hitches[0].bgaRebuilds == 1 && r.hitches[0].cpuFrames == 1, "pending work not reset per submission");
+        const auto line = presentdiag::hitchRow("x.bms", r.hitches[0]);
+        check(line.find(",cpu-bga-rebuild,") != std::string::npos, "hitch row malformed");
+    }
     const auto row = presentdiag::csvRow("a\"b.bms", gdi);
     check(row.rfind("\"a\"\"b.bms\",", 0) == 0 && row.find("gdi-fallback") != std::string::npos && row.back() == '\n', "csv row malformed");
     std::cout << "presentation diagnostics tests passed\n"; return 0;

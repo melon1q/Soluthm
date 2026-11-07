@@ -2534,6 +2534,11 @@ bool shouldRenderGpuFrame() {
 
 // Per-play presentation diagnostics (%APPDATA%\BmsPlayer\presentation-diagnostics.csv).
 presentdiag::Session gPresentDiag;
+// Per-frame CPU work for hitch attribution. Timestamps are set in WM_PAINT.
+std::chrono::steady_clock::time_point gDiagPaintStart{}, gDiagPresentStart{}, gDiagLastPaintEntry{};
+double gDiagLoopGapMs = 0;
+uint64_t gDiagUploadBase = 0, gDiagTextBase = 0;
+bool gDiagBgaRebuilt = false;
 presentdiag::Config currentPresentConfig() {
     presentdiag::Config c;
     c.vsync = gTargetFps == vsyncFps; c.targetFps = gTargetFps < 0 ? 0 : gTargetFps;
@@ -2549,7 +2554,11 @@ presentdiag::Config currentPresentConfig() {
     }
     return c;
 }
-void beginPresentDiagnostics() { gPresentDiag.begin(currentPresentConfig(), gCompositionPresenter.deferredFrames()); }
+void beginPresentDiagnostics() {
+    gPresentDiag.begin(currentPresentConfig(), gCompositionPresenter.deferredFrames());
+    gDiagLastPaintEntry = {}; gDiagLoopGapMs = 0; gDiagBgaRebuilt = false;
+    gDiagUploadBase = gCompositionPresenter.uploadedBytes(); gDiagTextBase = gTextRasterCacheMisses;
+}
 void finishPresentDiagnostics() {
     if (!gPresentDiag.active()) return;
     const auto summary = gPresentDiag.finish(gCompositionPresenter.deferredFrames());
@@ -2561,6 +2570,28 @@ void finishPresentDiagnostics() {
 }
 void notePresentFallback() { gPresentDiag.fallback(gCompositionPresenter.lastFailureStage(), gCompositionPresenter.lastFailureResult()); }
 void notePresentSubmitted(bool gpu) { if (gPaused) gPresentDiag.gap(); else if (gPlaying) gPresentDiag.submitted(gpu); }
+void notePaintEntry() {
+    const auto now = std::chrono::steady_clock::now();
+    if (gPlaying && !gPaused && gDiagLastPaintEntry != std::chrono::steady_clock::time_point{})
+        gDiagLoopGapMs = std::max(gDiagLoopGapMs, std::chrono::duration<double, std::milli>(now - gDiagLastPaintEntry).count());
+    gDiagLastPaintEntry = gPlaying && !gPaused ? now : std::chrono::steady_clock::time_point{};
+    gDiagPaintStart = now;
+}
+void notePresentWork() {
+    const uint64_t upload = gCompositionPresenter.uploadedBytes(), text = gTextRasterCacheMisses;
+    if (gPlaying && !gPaused) {
+        const auto now = std::chrono::steady_clock::now();
+        presentdiag::FrameWork work;
+        work.paintMs = std::chrono::duration<double, std::milli>(gDiagPresentStart - gDiagPaintStart).count();
+        work.presentMs = std::chrono::duration<double, std::milli>(now - gDiagPresentStart).count();
+        work.loopGapMs = gDiagLoopGapMs;
+        work.uploadBytes = upload >= gDiagUploadBase ? upload - gDiagUploadBase : 0;
+        work.textMisses = text >= gDiagTextBase ? text - gDiagTextBase : 0;
+        work.bgaRebuilt = gDiagBgaRebuilt;
+        gPresentDiag.work(work);
+    }
+    gDiagLoopGapMs = 0; gDiagUploadBase = upload; gDiagTextBase = text; gDiagBgaRebuilt = false;
+}
 
 HANDLE pendingGpuOutputHandle() {
     return gPlaying && gCompositionEnabled && !gGpuUnavailable ? gCompositionPresenter.presentationWaitHandle() : nullptr;
@@ -2845,7 +2876,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     // Retain the previous complete backdrop while a cold image is being prepared.
     if (gBgaBackplateDirty && imagesPrepared) {
         BMS_PERF_SCOPE(backplateBuildMs);
-        BMS_PERF_SET(rebuiltBga, true);
+        BMS_PERF_SET(rebuiltBga, true); gDiagBgaRebuilt = true;
         const auto previousFrame = std::move(gDirectBgaFrame);
         gDirectBgaOverlay.reset();
         if (hybrid && gGdiPlusToken && gBgaBrightness > 0 && switchFrame.id.empty()) {
@@ -5776,6 +5807,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_PAINT: {
         HUD_SCOPE(WindowPaint);
+        notePaintEntry();
 #ifdef BMS_HUD_FRAME_PROBE
         if(gLatencyInputPump)HUD_COUNT(InputPaint);if(gPaused)HUD_COUNT(PausedPaint);if(GetForegroundWindow()!=gWindow)HUD_COUNT(UnfocusedPaint);
 #endif
@@ -5838,7 +5870,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             bool pauseFrameDeferred = false;
             { BMS_PERF_SCOPE(presentMs);
                 const uint64_t submittedBefore = gCompositionPresenter.submittedFrames();
+                gDiagPresentStart = std::chrono::steady_clock::now();
                 const bool presented = gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height);
+                if (presented) notePresentWork();
                 if (presented && gCompositionPresenter.submittedFrames() != submittedBefore) notePresentSubmitted(true);
                 BMS_PERF_SET(presentDeferred, presented && gCompositionPresenter.presentationDeferred());
                 pauseFrameDeferred = presented && gPaused && gCompositionPresenter.presentationDeferred();
