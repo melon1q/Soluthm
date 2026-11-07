@@ -152,6 +152,10 @@ add_executable(BmsResultScoreTests tests/ResultScoreTests.cpp)
 target_include_directories(BmsResultScoreTests PRIVATE src)
 add_test(NAME BmsResultScoreTests COMMAND BmsResultScoreTests)
 
+add_executable(BmsPlayRecordStoreTests tests/PlayRecordStoreTests.cpp)
+target_include_directories(BmsPlayRecordStoreTests PRIVATE src)
+add_test(NAME BmsPlayRecordStoreTests COMMAND BmsPlayRecordStoreTests ${CMAKE_CURRENT_BINARY_DIR}/Validation/PlayRecordStore)
+
 add_executable(BmsPracticeTests tests/PracticeTests.cpp)
 target_include_directories(BmsPracticeTests PRIVATE src)
 add_test(NAME BmsPracticeTests COMMAND BmsPracticeTests)
