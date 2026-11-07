@@ -79,6 +79,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "KeyDeck.h"
 #include "TurntableImage.h"
 #include "CompositionPresenter.h"
+#include "PresentationDiagnostics.h"
 #include "HybridFrame.h"
 #include "SystemResources.h"
 #include <thread>
@@ -127,6 +128,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #pragma comment(lib, "comctl32.lib")
 
 namespace {
+void beginPresentDiagnostics();void finishPresentDiagnostics();
 
 constexpr int ID_OPEN = 1001;
 constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [Shift + Enter] 연습모드   [Space] 설정   [F2] 곡 폴더 열기   [F5] 다시 검색";
@@ -1643,6 +1645,7 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     saveLibraryNavigation();gSongIndexWorker.cancel();
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gAudio.stop();
+    finishPresentDiagnostics();
     gPlaying = false;
     const auto libraryRoot = gLibrarySources.roots.empty()?std::filesystem::path{}:gLibrarySources.roots.front();
     gCurrentFolder = libraryRoot;
@@ -1752,6 +1755,7 @@ void focusBrowseInput(bool activateWindow = false) {
 void showBrowseView() {
     if (gLoading) { if(gLoadResult.playback)gPlaybackLoad.cancel();gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
     gSongIntro.reset();
+    finishPresentDiagnostics();
     gPlaying = false;
     gPaused = false;
     gGpuFrame = false;
@@ -1870,6 +1874,7 @@ void finishPlayback() {
     }
     // Cover any synchronous repaint caused by tearing down the GPU child window.
     gResultFade.start();
+    finishPresentDiagnostics();
     gPlaying = false;
     gPlaybackLoad.reset();
     gPaused = false;
@@ -2527,6 +2532,36 @@ bool shouldRenderGpuFrame() {
     return true;
 }
 
+// Per-play presentation diagnostics (%APPDATA%\BmsPlayer\presentation-diagnostics.csv).
+presentdiag::Session gPresentDiag;
+presentdiag::Config currentPresentConfig() {
+    presentdiag::Config c;
+    c.vsync = gTargetFps == vsyncFps; c.targetFps = gTargetFps < 0 ? 0 : gTargetFps;
+    c.composition = gCompositionEnabled; c.directComposition = gDirectCompositionEnabled; c.hybrid = hybridRendererEnabled;
+    c.width = gWindowWidth; c.height = gWindowHeight;
+    MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
+    if (GetMonitorInfoW(MonitorFromWindow(gWindow, MONITOR_DEFAULTTONEAREST), &monitor)) {
+        DEVMODEW mode{}; mode.dmSize = sizeof(mode);
+        if (EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
+            c.refreshHz = int(mode.dmDisplayFrequency);
+        RECT window{};
+        c.coversMonitor = GetWindowRect(gWindow, &window) && EqualRect(&window, &monitor.rcMonitor);
+    }
+    return c;
+}
+void beginPresentDiagnostics() { gPresentDiag.begin(currentPresentConfig(), gCompositionPresenter.deferredFrames()); }
+void finishPresentDiagnostics() {
+    if (!gPresentDiag.active()) return;
+    const auto summary = gPresentDiag.finish(gCompositionPresenter.deferredFrames());
+    std::string chart;
+    if (gActiveChartIndex >= 0 && gActiveChartIndex < int(gCharts.size())) {
+        const auto name = gCharts[gActiveChartIndex].path.filename().u8string(); chart.assign(name.begin(), name.end());
+    }
+    try { presentdiag::append(sevenmania::settingsPath().parent_path() / L"presentation-diagnostics.csv", chart, summary); } catch (...) {}
+}
+void notePresentFallback() { gPresentDiag.fallback(gCompositionPresenter.lastFailureStage(), gCompositionPresenter.lastFailureResult()); }
+void notePresentSubmitted(bool gpu) { if (gPaused) gPresentDiag.gap(); else if (gPlaying) gPresentDiag.submitted(gpu); }
+
 HANDLE pendingGpuOutputHandle() {
     return gPlaying && gCompositionEnabled && !gGpuUnavailable ? gCompositionPresenter.presentationWaitHandle() : nullptr;
 }
@@ -2550,10 +2585,14 @@ void retryPendingGpuOutput() {
     if (gCompositionPresenter.hasPendingFrame()) {
         // Submit the newest already-painted frame. Do not run input, judgement,
         // audio or the CPU render loop again, or bypass its FPS ceiling.
+        const uint64_t submittedBefore = gCompositionPresenter.submittedFrames();
         if (!gCompositionPresenter.present(gWindow, gBackBufferPixels, gBackBufferWidth, gBackBufferHeight)) {
-            gGpuUnavailable = true;
+            gGpuUnavailable = true; notePresentFallback();
             InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
-        } else if (!gCompositionPresenter.presentationDeferred()) KillTimer(gWindow, ID_PAUSE_PRESENT_RETRY);
+        } else {
+            if (gCompositionPresenter.submittedFrames() != submittedBefore) notePresentSubmitted(true);
+            if (!gCompositionPresenter.presentationDeferred()) KillTimer(gWindow, ID_PAUSE_PRESENT_RETRY);
+        }
     } else if (gPaused || gTargetFps == vsyncFps) {
         // VSync may have skipped painting entirely while the output was busy.
         InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
@@ -3860,7 +3899,8 @@ void drawGameScreen(HDC dc) {
 #else
     const auto fpsText = hybridRendererEnabled && gGpuFrame ? L"FPS  " + std::to_wstring(gMeasuredFps) + L" / OUTPUT  " + std::to_wstring(gCompositionPresenter.presentationFps()) :
         L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == vsyncFps ? std::wstring(L"VSYNC") :
-            gTargetFps == 0 ? std::wstring(L"UNLIMITED (MAX 1500)") : std::to_wstring(gTargetFps));
+            gTargetFps == 0 ? std::wstring(L"UNLIMITED (MAX 1500)") : std::to_wstring(gTargetFps)) +
+        (gGpuUnavailable || !gCompositionEnabled ? std::wstring(L"  [GDI]") : std::wstring{});
     drawText(dc, fpsText, 26, infoTop, infoColor, gSmallFont);
 #endif
     drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
@@ -5760,7 +5800,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);
             gCompositionPresenter.setVsync(gTargetFps == vsyncFps);
             gCompositionPresenter.setAntialias(gNoteAntialias);
-            if (gGpuFrame && !gCompositionPresenter.prepare(window, width, height)) { gGpuFrame = false; gGpuUnavailable = true; }
+            if (gGpuFrame && !gCompositionPresenter.prepare(window, width, height)) { gGpuFrame = false; gGpuUnavailable = true; notePresentFallback(); }
             if (gGpuFrame) {
                 const int limit = gTargetFps > 0 ? gTargetFps : unlimitedFpsLimit;
                 gCompositionPresenter.lowLatency().request(gReflexRequested && !gPaused ? latency::Mode::Reflex : latency::Mode::Off,
@@ -5797,16 +5837,19 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             {HUD_SCOPE(FinalGdiFlush);GdiFlush();} // Complete GDI writes before the D3D texture upload reads the DIB.
             bool pauseFrameDeferred = false;
             { BMS_PERF_SCOPE(presentMs);
+                const uint64_t submittedBefore = gCompositionPresenter.submittedFrames();
                 const bool presented = gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height);
+                if (presented && gCompositionPresenter.submittedFrames() != submittedBefore) notePresentSubmitted(true);
                 BMS_PERF_SET(presentDeferred, presented && gCompositionPresenter.presentationDeferred());
                 pauseFrameDeferred = presented && gPaused && gCompositionPresenter.presentationDeferred();
                 if (!presented) {
                     if (gGpuFrame) {
-                        gGpuFrame = false; gGpuUnavailable = true;
+                        gGpuFrame = false; gGpuUnavailable = true; notePresentFallback();
                         drawGameScreen(gBackBufferDc); GdiFlush();
                     }
                     gCompositionPresenter.reset();
                     BitBlt(dc, 0, 0, width, height, gBackBufferDc, 0, 0, SRCCOPY);
+                    notePresentSubmitted(false);
                     if (gPlaying && !gPaused && gTargetFps == vsyncFps) {
                         GdiFlush();
                         DwmFlush();
@@ -5984,7 +6027,7 @@ void prepareSkinForPlayback(){
     gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);gCompositionPresenter.setVsync(gTargetFps==vsyncFps);gCompositionPresenter.setAntialias(gNoteAntialias);
     const bool previous=gGpuFrame;
     if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}
-    else gGpuUnavailable=true;
+    else {gGpuUnavailable=true;notePresentFallback();}
     gGpuFrame=previous;
 }
 bool drawPreparingSkin(HDC dc){

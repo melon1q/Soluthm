@@ -72,6 +72,9 @@ target_link_libraries(BmsPlayerTest PRIVATE bms_core bms_song_selection comctl32
 add_executable(BmsFrameStatisticsTests tests/FrameStatisticsTests.cpp)
 target_include_directories(BmsFrameStatisticsTests PRIVATE src)
 add_test(NAME BmsFrameStatisticsTests COMMAND BmsFrameStatisticsTests)
+add_executable(BmsPresentationDiagnosticsTests tests/PresentationDiagnosticsTests.cpp)
+target_include_directories(BmsPresentationDiagnosticsTests PRIVATE src)
+add_test(NAME BmsPresentationDiagnosticsTests COMMAND BmsPresentationDiagnosticsTests)
 
 foreach(test_asset turntable.png blackbutton.png whitebutton.png hud-icon-slot.png hud-hi-speed.png hud-gauge-mode.png hit-splash.png levelchange.mp3 click.mp3)
     add_custom_command(TARGET BmsPlayerTest POST_BUILD

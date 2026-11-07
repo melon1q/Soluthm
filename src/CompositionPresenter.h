@@ -150,7 +150,7 @@ public:
                 &device_, nullptr, &context_);
             Ptr<IDXGIDevice> dxgi; Ptr<IDXGIAdapter> adapter; Ptr<IDXGIFactory2> factory;
             if (FAILED(hr) || FAILED(device_.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)) ||
-                FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) { reset(); return false; }
+                FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) { fail("device", FAILED(hr) ? hr : E_FAIL); reset(); return false; }
             DXGI_SWAP_CHAIN_DESC1 desc{};
             desc.Width = width; desc.Height = height; desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
             desc.SampleDesc.Count = 1; desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -162,11 +162,11 @@ public:
                     FAILED(DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&composition_))) ||
                     FAILED(composition_->CreateTargetForHwnd(window, TRUE, &target_)) ||
                     FAILED(composition_->CreateVisual(&visual_)) || FAILED(visual_->SetContent(swap_.Get())) ||
-                    FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())) { reset(); return false; }
+                    FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())) { fail("swapchain-dcomp", E_FAIL); reset(); return false; }
             } else {
                 if (!createOutputWindow(window, width, height) ||
                     FAILED(factory->CreateSwapChainForHwnd(device_.Get(), outputWindow_, &desc, nullptr, nullptr, &swap_))) {
-                    reset(); return false;
+                    fail("swapchain-hwnd", E_FAIL); reset(); return false;
                 }
             }
             factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
@@ -176,7 +176,7 @@ public:
             lowLatency_.attach({device_.Get(), adapterInfo.VendorId});
             Ptr<IDXGISwapChain2> latencySwap;
             if (FAILED(swap_.As(&latencySwap)) || FAILED(latencySwap->SetMaximumFrameLatency(1)) ||
-                !(presentationReady_ = latencySwap->GetFrameLatencyWaitableObject())) { reset(); return false; }
+                !(presentationReady_ = latencySwap->GetFrameLatencyWaitableObject())) { fail("latency", E_FAIL); reset(); return false; }
             // Draw into our own texture, which the compositor never holds. Updating a
             // displayed backbuffer can otherwise stall even when Present uses interval 0.
             D3D11_TEXTURE2D_DESC texture{};
@@ -189,7 +189,7 @@ public:
                 FAILED(drawingFactory_->CreateDxgiSurfaceRenderTarget(surface.Get(),
                     D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
                         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingTarget_)) ||
-                FAILED(drawingTarget_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) { reset(); return false; }
+                FAILED(drawingTarget_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) { fail("d2d", E_FAIL); reset(); return false; }
             HUD_COUNT(TargetChanges);
             D3D11_QUERY_DESC queryDesc{};
             queryDesc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
@@ -327,7 +327,7 @@ public:
         HUD_SCOPE(PresenterTotal);
         if (!pixels || width <= 0 || height <= 0) return false;
         if ((!swap_ || width != width_ || height != height_) && !prepare(window, width, height)) return false;
-        if (frameFailed_) { reset(); return false; }
+        if (frameFailed_) { fail("frame-resource", deviceStatus()); reset(); return false; }
         presentationDeferred_ = false;
         pendingFrame_ = true;
         collectGpuTiming();
@@ -335,17 +335,17 @@ public:
         // the latest CPU frame while the output queue is occupied.
         const DWORD ready = hybridReadyPermit_ ? WAIT_OBJECT_0 : WaitForSingleObject(presentationReady_, 0);
         if (ready == WAIT_TIMEOUT) { HUD_COUNT(QueueDeferred);presentationDeferred_ = true; ++deferredFrames_; return true; }
-        if (ready != WAIT_OBJECT_0) { reset(); return false; }
+        if (ready != WAIT_OBJECT_0) { fail("wait", HRESULT_FROM_WIN32(GetLastError())); reset(); return false; }
         hybridReadyPermit_ = true;
         GpuTimingSlot* timing = beginGpuTiming();
         const bool drawn = drawFrame(pixels, width, foreground, fw, fh, foregroundX);
         finishGpuTiming(timing);
-        if (!drawn) { reset(); return false; }
+        if (!drawn) { fail("draw", deviceStatus()); reset(); return false; }
         // A full presentation queue is normal, not a lost device. Keep drawing the
         // newest frame and submit only when there is room; never wait for a refresh.
         BMS_PERF_SCOPE(gpuQueueMs);
         Ptr<ID3D11Texture2D> buffer;
-        {HUD_SCOPE(SwapBufferGet);if (FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)))) { reset(); return false; }}
+        {HUD_SCOPE(SwapBufferGet);if (const HRESULT got = swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)); FAILED(got)) { fail("getbuffer", got); reset(); return false; }}
         {HUD_SCOPE(Copy);context_->CopyResource(buffer.Get(), frame_.Get());}
         lowLatency_.renderEnd();
         lowLatency_.presentStart();
@@ -358,7 +358,14 @@ public:
     }
     int gpuUtilizationPercent() const { return gpuTimingReady_ ? gpuUsagePercent_ : -1; }
     bool presentationDeferred() const { return presentationDeferred_; }
+    // Why the last GPU frame/prepare failed (kept across reset() for diagnostics).
+    const char* lastFailureStage() const { return failStage_; }
+    HRESULT lastFailureResult() const { return failHr_; }
 private:
+    const char* failStage_ = "none";
+    HRESULT failHr_ = S_OK;
+    void fail(const char* stage, HRESULT hr) { failStage_ = stage; failHr_ = hr; }
+    HRESULT deviceStatus() const { return device_ ? device_->GetDeviceRemovedReason() : E_FAIL; }
     bool finishPresentation(HRESULT shown) {
         presentationDeferred_ = false;
         if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { HUD_COUNT(QueueDeferred);presentationDeferred_ = true; ++deferredFrames_; }
@@ -377,7 +384,10 @@ private:
             const double elapsed = std::chrono::duration<double>(now - presentationWindow_).count();
             if (elapsed >= 1) { presentationFps_ = static_cast<unsigned>(presentationWindowFrames_ / elapsed + 0.5); presentationWindowFrames_ = 0; presentationWindow_ = now; }
         }
-        if (shown != DXGI_ERROR_WAS_STILL_DRAWING && FAILED(shown)) { reset(); return false; }
+        if (shown != DXGI_ERROR_WAS_STILL_DRAWING && FAILED(shown)) {
+            fail(shown == DXGI_ERROR_DEVICE_REMOVED ? "present-device-removed" : "present", shown == DXGI_ERROR_DEVICE_REMOVED ? deviceStatus() : shown);
+            reset(); return false;
+        }
         return true;
     }
     bool uploadHybrid(const uint32_t* pixels, int width) {

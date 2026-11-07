@@ -87,7 +87,7 @@ bool startPreparedChart(bool notifyFailure=true) {
         gPlaybackLoad.fail();gLoading=false;showBrowseView();
         return false;
     }
-    gPlaybackLoad.started();gPlaying=true;gLoading=false;
+    gPlaybackLoad.started();gPlaying=true;gLoading=false;beginPresentDiagnostics();
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
     gMeasuredFps = 0;
