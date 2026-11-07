@@ -104,8 +104,5 @@ void drawPreparingPlayback(HDC dc){
         drawPreviewNotes(dc);
     }
     j.painted=true;
-    RECT label{16,16,gWindowWidth-16,60};SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(230,230,230));
-    const wchar_t* text=gLoadCancelled?L"불러오기를 취소하고 있습니다...":L"플레이 준비 중 · 키음과 BGA 준비가 끝나면 시작합니다. (Esc: 취소)";
-    DrawTextW(dc,text,-1,&label,DT_LEFT|DT_SINGLELINE);
     if(j.frameTotal%16==0)samplePlaybackLoadMemory();
 }

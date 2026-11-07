@@ -1,4 +1,4 @@
-std::string settingsUtf8(const std::wstring& text) {
+﻿std::string settingsUtf8(const std::wstring& text) {
     if (text.empty()) return {};
     const int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
     std::string out(length, '\0'); WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), length, nullptr, nullptr);
@@ -31,15 +31,15 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     auto add = [&](int value, const std::wstring& label) { options.emplace_back(std::to_string(value), settingsUtf8(label)); };
     if (id == ID_FPS) {for (size_t i=0;i<frameRateValues.size();++i) add(frameRateValues[i],frameRateLabels[i]);if(gTargetFps>0&&std::find(frameRateValues.begin(),frameRateValues.end(),gTargetFps)==frameRateValues.end())add(gTargetFps,L"사용자 설정: "+std::to_wstring(gTargetFps)+L" FPS");}
     else if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE){add(-1,L"스킨 설정");add(0,L"폰트");add(1,L"이미지");}
-    else if(id==ID_INTRO_ENABLE){add(0,L"Off");add(1,L"On");}
-    else if(id==ID_INTRO_DURATION){for(int ms=800;ms<=1500;ms+=100)add(ms,std::to_wstring(ms)+L" ms");}
-    else if(id==ID_PREVIEW_START){add(0,L"즉시 자동 시작");add(1,L"프리뷰 자동 시작");add(2,L"수동 시작");}
     else if (id == ID_SPEED) for(int i=2;i<=40;++i) add(i,number(i/4.0,2)+L"x");
     else if (id == ID_BGA_DARKNESS) for(int i=0;i<=100;i+=10) add(i,std::to_wstring(i)+L"%");
     else if (id == ID_NOTE_HEIGHT) for(int i=4;i<=32;i+=2) add(i,std::to_wstring(i)+L" px");
     else if (id == ID_JUDGEMENT_PROFILE) { int i=0; for(auto s:{L"BASIC",L"EASY",L"NORMAL",L"HARD"}) add(i++,s); }
     else if (id == ID_GROOVE_GAUGE) { int i=0; for(auto s:{L"NORMAL",L"EASY",L"HARD"}) add(i++,s); }
-    else if(id==ID_TIMING_HINT){add(0,L"PGREAT 미만");add(1,L"GREAT 미만");add(2,L"GOOD 미만");}
+    else if(id==ID_INTRO_ENABLE){add(0,L"Off");add(1,L"On");}
+    else if(id==ID_INTRO_DURATION){for(int ms=800;ms<=1500;ms+=100)add(ms,std::to_wstring(ms)+L" ms");}
+    else if(id==ID_PREVIEW_START){add(0,L"즉시 자동 시작");add(1,L"프리뷰 자동 시작");add(2,L"수동 시작");}
+    else if(id==ID_TIMING_HINT){add(0,L"PGREAT 미만");add(1,L"GREAT 미만");add(2,L"GOOD 미만");add(3,L"없음");}
     else if (id == ID_ACCURACY_LIMIT) { for(int i=0;i<int(accuracyLimitLabels.size());++i)add(i,accuracyLimitLabels[i]); }
     else if (id == ID_BROWSE_BACKGROUND) { int i=0; for(auto s:{L"단색",L"BGA",L"타이틀 이미지",L"사용자 이미지"}) add(i++,s); }
     else if (id == ID_SCREEN_MODE) { add(0,L"창화면");add(1,L"보더리스 창화면");add(2,L"전체화면"); }
@@ -49,6 +49,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     }
     else if (id == ID_GEAR_POSITION) { add(0,L"왼쪽");add(1,L"가운데");add(2,L"오른쪽"); }
     else if (id == ID_SOUND_BUFFER) for(int frames:SOUND_BUFFER_OPTIONS) add(frames,std::to_wstring(frames)+L" frames");
+    else if (id == ID_AUDIO_OUTPUT_MODE) { add(0,L"WASAPI 공유 모드");add(1,L"WASAPI 독점 모드"); }
     else if (id == ID_LOW_LATENCY) { add(0,L"끔");add(1,L"NVIDIA Reflex"); }
     else if (id>=ID_COLOR_BASE && id<ID_COLOR_BASE+8) for(int i=0;i<int(gPalette.size());++i) add(i,gPalette[i].name);
     return options;

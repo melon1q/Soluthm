@@ -1,4 +1,4 @@
-#include "SkinData.h"
+﻿#include "SkinData.h"
 #include <windows.h>
 #include <charconv>
 #include <cmath>
@@ -32,6 +32,10 @@ constexpr BindingDefinition definitions[]{
     {BindingId::PlayJudgementGrade,"play.judgementGrade",BindingType::Integer,2},
     {BindingId::PlayJudgementAge,"play.judgementAge",BindingType::Real,2},
     {BindingId::PlayJudgementProfile,"play.judgementProfile",BindingType::String,2},
+    {BindingId::SelectRecordBestScore,"select.record.bestScore",BindingType::String,1},
+    {BindingId::SelectRecordBestRank,"select.record.bestRank",BindingType::String,1},
+    {BindingId::SelectRecordClearType,"select.record.clearType",BindingType::String,1},
+    {BindingId::SelectRecordMaxCombo,"select.record.maxCombo",BindingType::String,1},
     {BindingId::InfoNormalNotes,"songinformation.normalNotes",BindingType::Integer,8},
     {BindingId::InfoLongNotes,"songinformation.longNotes",BindingType::Integer,8},
     {BindingId::InfoDuration,"songinformation.duration",BindingType::Real,8},

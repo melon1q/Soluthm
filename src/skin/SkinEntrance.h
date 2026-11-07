@@ -4,6 +4,8 @@
 #include <cmath>
 namespace sevenmania::skin {
 inline constexpr const char* entrancePresets[]{"None","Zoom In","Zoom Out","Drop In","Bounce In","Rotate In","Wipe In","Blur In","Elastic In"};
+inline constexpr int gameplayEntranceDurationMs=3000;
+inline constexpr double gameplayEntranceDurationSeconds=gameplayEntranceDurationMs/1000.0;
 struct EntranceFrame {double scale=1,y=0,rotation=0,opacity=1,wipe=1,blur=0;};
 struct Entrance {
  int preset{};double duration=.6,delay{};

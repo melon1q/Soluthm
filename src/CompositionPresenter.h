@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "PerformanceTrace.h"
 #include "HudFrameProbe.h"
 #include "LowLatency.h"
@@ -548,7 +548,6 @@ private:
             if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
         }
         if(frameForeground_)frameForeground_(drawingTarget_.Get(),width_,height_);
-        if(frameIntro_)frameIntro_(drawingTarget_.Get(),width_,height_);
         HRESULT uploaded = S_OK;
         if (foreground && fw > 0 && fh > 0) {
             if (!overlay_ || fw != overlayWidth_ || fh != overlayHeight_) {
@@ -561,6 +560,7 @@ private:
                 D2D1::RectF(static_cast<float>(foregroundX), 0, static_cast<float>(foregroundX + fw), static_cast<float>(fh)),
                 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
+        if(frameIntro_)frameIntro_(drawingTarget_.Get(),width_,height_); // Above the full-frame CPU foreground too.
         HRESULT drawn;{HUD_SCOPE(D2DEnd);drawn = drawingTarget_->EndDraw();}
         return SUCCEEDED(uploaded) && SUCCEEDED(drawn);
     }

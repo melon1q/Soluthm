@@ -78,7 +78,7 @@ int wmain(int argc,wchar_t** argv) {
         ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(6);paintPage(output/L"keys.png");selectSettingsCategory(4);paintPage();
         for(const auto& [id,value]:settingsController().snapshot()) {
             (void)value;
-            if(id==ID_JUDGEMENT_PROFILE||id==ID_COMBO_TEXT_Y||id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE)continue; // removed user controls; legacy keys retained
+            if(id==ID_BROWSE_BACKGROUND||id==ID_PREVIEW_START||id==ID_JUDGEMENT_PROFILE||id==ID_COMBO_TEXT_Y||id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE)continue; // removed user controls; legacy keys retained
             require(std::any_of(rmlSettingBindings().begin(),rmlSettingBindings().end(),[&](const auto& binding){return bms::SettingsController::canonicalId(binding.command)==id;}),"snapshot contains an unmapped setting");
         }
         require(postSetting(ID_SPEED,13),"close queue fixture failed");

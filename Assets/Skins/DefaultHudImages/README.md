@@ -13,5 +13,5 @@ Oxanium Regular로 만든 투명 PNG다. 글꼴 라이선스는
 곡 선택·기어·리절트 배치는 재생성하지 않는다. 제작 도구에만 Pillow가
 필요하며, 빌드와 게임 실행에는 Python/Pillow가 필요하지 않다.
 
-빌드 시 게임과 에디터의 `Assets/Skins/DefaultReference.semaskin`을 동기화한다.
+빌드 시 게임과 에디터의 `Assets/Skins/DefaultSkin/DefaultReference.semaskin`을 동기화한다.
 PNG는 패키지 안에서 읽으므로 배포 폴더에 이 원본 디렉터리를 별도로 넣을 필요는 없다.

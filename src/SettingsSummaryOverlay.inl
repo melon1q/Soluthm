@@ -58,3 +58,14 @@ void drawSummary(HDC dc){
 #endif
  drawSummaryFallback(dc);
 }
+
+// Consume the whole Esc press so key-repeat cannot fall through to exit confirmation.
+bool handleOverlayEscape(UINT message,WPARAM key){
+ static bool consumed=false;if(key!=VK_ESCAPE)return false;
+ if(message==WM_KEYUP){const bool result=consumed;consumed=false;return result;}
+ if(message!=WM_KEYDOWN)return false;
+ if(consumed)return true;
+ if(gSummaryVisible){toggleSummary();consumed=true;return true;}
+ if(gSongInfoVisible){gSongInfoVisible=false;InvalidateRect(gWindow,nullptr,FALSE);consumed=true;return true;}
+ return false;
+}

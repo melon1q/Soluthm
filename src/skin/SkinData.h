@@ -14,6 +14,7 @@ enum class BindingId : std::uint8_t {
     SelectSpeedText, SelectJudgementText, SelectGaugeMode,
     PlayJudgementGrade, PlayJudgementAge,
     PlayJudgementProfile,
+    SelectRecordBestScore, SelectRecordBestRank, SelectRecordClearType, SelectRecordMaxCombo,
     InfoNormalNotes, InfoLongNotes, InfoDuration,
     SongSubtitle,
     SummarySpeed, SummaryGauge, SummaryAccuracy, SummaryVolume,

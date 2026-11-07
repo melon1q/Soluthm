@@ -1,4 +1,4 @@
-// Included by Main.cpp inside its application namespace. Device operations
+﻿// Included by Main.cpp inside its application namespace. Device operations
 // remain here; their inputs and SettingsController contain no UI handles.
 int readSettingValue(int id) {
     if(id==ID_SEPARATOR_OPACITY)return gSeparatorOpacity;
@@ -27,6 +27,7 @@ int readSettingValue(int id) {
     case ID_TIMING_HINT: return gTimingHintCondition;
     case ID_ACCURACY_LIMIT: return int(gAccuracyLimit);
     case ID_SOUND_BUFFER: return gSoundBufferFrames;
+    case ID_AUDIO_OUTPUT_MODE: return gAudioOutputMode;
     case ID_BROWSE_BACKGROUND: return gBrowseBackgroundMode;
     case ID_BACKGROUND_BLUR: return gBackgroundBlur;
     case ID_BACKGROUND_OPACITY: return gBackgroundOpacity;
@@ -108,6 +109,16 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         break;
     }
     case ID_SOUND_BUFFER: gSoundBufferFrames = value; gAudio.setBufferFrames(value); startUiEffects(); break;
+    case ID_AUDIO_OUTPUT_MODE:
+        if (value < 0 || value > 1) { error = L"지원하지 않는 WASAPI 출력 모드입니다."; return false; }
+        gAudioOutputMode = value;
+        gAudio.setWasapiExclusiveEnabled(value == 1);
+        if (!gPlaying && !gLoading && !gShowingResult) {
+            gSongPreview.reset();
+            gBrowseAudioKey.clear();
+            gBrowseSelectedAt = std::chrono::steady_clock::now();
+        }
+        break;
     case ID_NOTE_SUBPIXEL: gNoteSubpixel = value != 0; break;
     case ID_NOTE_ANTIALIAS: gNoteAntialias = value != 0; break;
     case ID_LOW_LATENCY:
@@ -154,6 +165,7 @@ HWND settingControl(int id) {
     case ID_COMPOSITION: return gCompositionChoice; case ID_DIRECT_COMPOSITION: return gDirectCompositionChoice;
     case ID_JUDGEMENT_PROFILE: return gJudgementChoice; case ID_NOTE_HEIGHT: return gNoteHeightChoice;
     case ID_GROOVE_GAUGE: return gGrooveGaugeChoice; case ID_SOUND_BUFFER: return gSoundBufferChoice;
+    case ID_AUDIO_OUTPUT_MODE: return gAudioOutputModeChoice;
     case ID_TIMING_HINT: return gTimingHintChoice;
     case ID_ACCURACY_LIMIT: return gAccuracyLimitChoice;
     case ID_SKIN_JUDGEMENT_MODE:return gSkinJudgementChoice;

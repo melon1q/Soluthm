@@ -16,7 +16,7 @@ int main() {
         require(controller.set(1266,3).value==3&&actual[1049]==3,"summary accuracy limit not synchronized");
         require(!controller.set(1049,-1).applied&&!controller.set(1049,5).applied,"invalid accuracy limit accepted");
         const auto before = saves;
-        require(!controller.set(1012, 123).applied && !controller.set(9999, 1).applied && saves == before, "invalid commands were saved");
+        require(!controller.set(1012, 1501).applied && !controller.set(9999, 1).applied && saves == before, "invalid commands were saved");
         const auto rejected = controller.set(1042, 10);
         require(!rejected.applied && rejected.value == 100 && !rejected.error.empty() && saves == before, "device failure changed or persisted actual state");
         const auto oldApplications = applications;
@@ -26,8 +26,8 @@ int main() {
         require(controller.enqueue(1012, 400), "queue failed"); controller.clearPending(); controller.drain();
         require(actual[1012] == 144, "cancelled queued command ran");
         const auto snapshot = controller.snapshot(); require(snapshot.at(1012) == 144 && snapshot.at(1013) == 11, "snapshot differs from actual state");
-        for(int condition=0;condition<3;++condition)require(controller.set(1052,condition).applied&&controller.snapshot().at(1052)==condition,"timing hint condition failed");
-        require(!controller.set(1052,-1).applied&&!controller.set(1052,3).applied,"invalid timing hint condition accepted");
+        for(int condition=0;condition<4;++condition)require(controller.set(1052,condition).applied&&controller.snapshot().at(1052)==condition,"timing hint condition failed");
+        require(!controller.set(1052,-1).applied&&!controller.set(1052,4).applied,"invalid timing hint condition accepted");
         std::cout << "Settings controller: units, validation, summary mapping, failures, persistence and deferred commands passed.\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

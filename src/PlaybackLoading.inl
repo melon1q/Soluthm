@@ -24,6 +24,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     }
     rebuildPartialLoadSummary();
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
+    gLingeringLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(gCharts[index])));
     gFeedback.reset();
     gGrooveGauge.configure(bms::judgementNoteCount(gCharts[index]),gGrooveGaugeMode,bms::chartTotal(gCharts[index],bms::judgementNoteCount(gCharts[index])));
@@ -79,6 +80,7 @@ bool startPreparedChart(bool notifyFailure=true) {
     const int index=gActiveChartIndex;
     std::wstring error;
     gSelectionAudio.stopDecision();
+    gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
         setStatus(error);
         if(notifyFailure)MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);

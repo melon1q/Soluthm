@@ -10,12 +10,12 @@ void createSkinSettings(){
     skinEdit(L"스킨 패키지",65,60,L"Skin",L"PackagePath",L"",true);
     control(L"BUTTON",L"스킨 선택...",255,100,190,30,61,2,WS_TABSTOP);control(L"BUTTON",L"기본 스킨",460,100,190,30,62,2,WS_TABSTOP);
     skinEdit(L"판정 세로 위치 (px)",145,63,L"Gameplay",L"JudgementTextYOffset",L"0");
-    skinEdit(L"곡 선택 배경",190,64,L"Browse",L"Background",L"2");
+    skinEdit(L"hybrid 박스 배경",190,64,L"Browse",L"Background",L"2");
     skinEdit(L"배경 블러 (0~100)",235,65,L"Browse",L"Blur",L"20");
     skinEdit(L"배경 불투명도 (0~100)",280,66,L"Browse",L"Opacity",L"10");
     skinEdit(L"사용자 이미지",325,67,L"Browse",L"CustomBackground",L"");
     control(L"BUTTON",L"사용자 이미지 선택...",255,365,300,32,68,2,WS_TABSTOP);
-    control(L"STATIC",L"판정·콤보는 이미지 모드입니다. 없는 이미지는 기존 폰트로 안전하게 대체합니다.\n하이브리드 박스는 위 배경 설정을 따릅니다. 변경은 적용 또는 게임 시작 때 저장합니다.",35,410,830,60,0,2);
+    control(L"STATIC",L"판정·콤보는 이미지 모드입니다. 없는 이미지는 기존 폰트로 안전하게 대체합니다.\nboxMode가 hybrid인 박스에만 이 배경 종류를 적용합니다. 변경은 적용 또는 게임 시작 때 저장합니다.",35,410,830,60,0,2);
 }
 void pickSkinAsset(bool skin){
     Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return;

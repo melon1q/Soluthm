@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+﻿cmake_minimum_required(VERSION 3.24)
 cmake_policy(SET CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 project(BmsPlayerCpp LANGUAGES CXX)
@@ -331,9 +331,9 @@ add_test(NAME SevenManiaSkinAnimationTests COMMAND SevenManiaSkinAnimationTests)
 foreach(default_skin_target BmsPlayer SevenManiaSkinApplicationTests SevenManiaSkinEditor)
  # Run even when the executable is already up to date: skin-only edits must ship.
  add_custom_target(${default_skin_target}DefaultSkinAssets
- COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins"
- COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins/DefaultReference.semaskin"
- DEPENDS "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin"
+ COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins/DefaultSkin"
+ COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultSkin" "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins/DefaultSkin"
+ DEPENDS "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultSkin/DefaultReference.semaskin"
  VERBATIM)
  add_dependencies(${default_skin_target} ${default_skin_target}DefaultSkinAssets)
 endforeach()
@@ -343,6 +343,9 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/pl_mpeg/NOTICE.txt" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/PL_MPEG.txt")
 add_custom_command(TARGET BmsPlayer POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/hud-hi-speed.png" "${CMAKE_SOURCE_DIR}/Assets/hud-gauge-mode.png" "$<TARGET_FILE_DIR:BmsPlayer>/Assets")
+add_custom_command(TARGET BmsPlayer POST_BUILD
+ COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/UI"
+ COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/UI/song-list.rml" "${CMAKE_SOURCE_DIR}/Assets/UI/song-list.rcss" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/UI")
 
 # Every standalone skin renderer uses the same built-in font faces as the game.
 foreach(font_target SevenManiaSkinRenderTests SevenManiaSkinBindingTests SevenManiaSkinApplicationTests SevenManiaSkinEditor)
@@ -364,7 +367,7 @@ set_tests_properties(SevenManiaSkinHudImageTests PROPERTIES TIMEOUT 120 RUN_SERI
 
 add_executable(SevenManiaDefaultHudImageTests tests/DefaultHudImageTests.cpp src/app.rc)
 target_link_libraries(SevenManiaDefaultHudImageTests PRIVATE sevenmania_skin_render d3d11 d2d1 windowscodecs ole32 comdlg32)
-add_test(NAME SevenManiaDefaultHudImageTests COMMAND SevenManiaDefaultHudImageTests "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "${CMAKE_BINARY_DIR}/Validation/DefaultHudImages")
+add_test(NAME SevenManiaDefaultHudImageTests COMMAND SevenManiaDefaultHudImageTests "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultSkin/DefaultReference.semaskin" "${CMAKE_BINARY_DIR}/Validation/DefaultHudImages")
 set_tests_properties(SevenManiaDefaultHudImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 # Isolated diagnostic build: probes never run in the default player.
@@ -415,6 +418,7 @@ add_test(NAME SevenManiaOfficialJudgementIntegrationTests COMMAND SevenManiaOffi
 set_tests_properties(SevenManiaOfficialJudgementIntegrationTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 target_link_libraries(SevenManiaLauncher PRIVATE sevenmania_skin gdiplus)
+
 target_link_libraries(SevenManiaLauncherUiTests PRIVATE sevenmania_skin)
 
 foreach(selection_asset decide.mp3 select.mp3)

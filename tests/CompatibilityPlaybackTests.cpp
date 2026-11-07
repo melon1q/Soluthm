@@ -1,4 +1,4 @@
-#include "../src/Main.cpp"
+﻿#include "../src/Main.cpp"
 #include "VideoFixtures.h"
 #include <fstream>
 #include <iostream>
@@ -17,8 +17,17 @@ struct AudioEngineTestAccess {
     }
 };
 struct GpuTestAccess {
-    static std::vector<uint32_t> read(CompositionPresenter& r,const void* pixels,int width,int height) {
-        check(r.drawFrame(pixels,width,nullptr,0,0,0),"GPU frame composition failed");
+    static void checkSeparator(int judge,int opacity){
+        gCompositionPresenter.rectangles_.clear();gGpuFrame=true;gSeparatorOpacity=opacity;
+        drawLaneSeparator(nullptr,RECT{2,-10,3,1000},judge);
+        const auto& commands=gCompositionPresenter.rectangles_;
+        check(commands.size()==size_t(judge>0&&opacity>0),"GPU separator visibility mismatch");
+        if(!commands.empty())check(commands[0].bounds.top==0&&commands[0].bounds.bottom==judge,"GPU separator extends below judge line");
+        gGpuFrame=false;
+    }
+
+    static std::vector<uint32_t> read(CompositionPresenter& r,const void* pixels,int width,int height,bool opaqueForeground=false) {
+        check(r.drawFrame(pixels,width,opaqueForeground?static_cast<const uint32_t*>(pixels):nullptr,opaqueForeground?width:0,opaqueForeground?height:0,0),"GPU frame composition failed");
         Microsoft::WRL::ComPtr<ID3D11Texture2D> staging;
         D3D11_TEXTURE2D_DESC desc{};r.frame_->GetDesc(&desc);desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;desc.MiscFlags=0;
         check(SUCCEEDED(r.device_->CreateTexture2D(&desc,nullptr,&staging)),"GPU readback allocation failed");
@@ -42,6 +51,20 @@ static void snapshot(const std::filesystem::path& path){
     std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<char*>(&file),sizeof(file));out.write(reinterpret_cast<char*>(&info),sizeof(info));out.write(static_cast<char*>(gBackBufferPixels),gWindowWidth*gWindowHeight*4);
 }
 int wmain(int argc,wchar_t** argv){
+    if(argc==2&&std::wstring(argv[1])==L"--separator-only"){
+      try{
+        HDC screen=GetDC(nullptr);ensureBackBuffer(screen,64,96);ReleaseDC(nullptr,screen);
+        for(int judge:{-10,0,1,32,64,95})for(int opacity:{0,50,100}){
+          gGpuFrame=false;gSeparatorOpacity=opacity;auto* pixels=static_cast<uint32_t*>(gBackBufferPixels);std::fill_n(pixels,64*96,0xff102030u);
+          drawLaneSeparator(gBackBufferDc,{2,-20,3,1000},judge);
+          for(int y=0;y<96;++y){const auto pixel=pixels[y*64+2];if(y>=std::max(0,judge)||opacity==0)check(pixel==0xff102030u,"CPU separator wrote at/below judge line");else check(pixel!=0xff102030u,"CPU separator missing above judge line");check(pixels[y*64+3]==0xff102030u,"separator wrote outside column");}
+          GpuTestAccess::checkSeparator(judge,opacity);
+        }
+        HDC dc=CreateCompatibleDC(nullptr);BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=8;bi.bmiHeader.biHeight=-32;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;void* pixels{};auto bitmap=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&pixels,nullptr,0);auto old=SelectObject(dc,bitmap);PatBlt(dc,0,0,8,32,BLACKNESS);gGpuFrame=false;gSeparatorOpacity=100;drawLaneSeparator(dc,{2,0,3,32},16);GdiFlush();check(GetPixel(dc,2,15)==RGB(255,255,255)&&GetPixel(dc,2,16)==RGB(0,0,0)&&GetPixel(dc,2,31)==RGB(0,0,0),"GDI separator boundary failed");SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);
+        std::cout<<"PASS: 18 CPU/GPU separator clipping cases, 3456 pixel checks, GDI boundary; negative/zero/moved judge and opacity 0/50/100\n";return 0;
+      }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
+    }
+
     for(const auto mode:{bms::ChartMode::Unknown,bms::ChartMode::FiveKey,bms::ChartMode::SevenKey,bms::ChartMode::TenKey,bms::ChartMode::FourteenKey,bms::ChartMode::PopnNine,bms::ChartMode::Other}){
         bms::Chart c;c.mode=mode;check(bms::gameplayModeAllowed(c)==(mode==bms::ChartMode::SevenKey),"only 7+1 gameplay policy");
     }
@@ -182,6 +205,9 @@ int wmain(int argc,wchar_t** argv){
             AsyncVideoBga video;video.open(root/L"movie.avi",64,64);
             check(video.waitUntilPrepared(),"GPU pool fixture could not prepare");
             CompositionPresenter presenter;check(presenter.prepare(gWindow,64,64),"GPU pool target failed");
+            presenter.setFrameIntro([](ID2D1RenderTarget* target,int,int){Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;target->CreateSolidColorBrush(D2D1::ColorF(0,1,0),&brush);if(brush)target->FillRectangle(D2D1::RectF(0,0,64,64),brush.Get());});
+            const std::vector<uint32_t> opaque(64*64,0xff0000ff);const auto introPixel=GpuTestAccess::read(presenter,opaque.data(),64,64,true);check(introPixel[0]==0xff00ff00,"intro hidden by CPU foreground");presenter.setFrameIntro(nullptr);
+
             std::vector<uint32_t> empty(64*64,0);
             for(int i=0;i<12;++i){
                 video.request((i%3)*1.1,64,64);check(video.waitUntilPrepared(),"GPU pool frame missing");

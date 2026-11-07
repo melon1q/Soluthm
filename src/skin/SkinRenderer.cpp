@@ -196,7 +196,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)),"renderer","Cannot create WIC factory");
         struct Decoded {std::shared_ptr<const Bytes> encoded;Bytes pixels;};
         std::vector<Decoded> decoded;decoded.reserve(package->resources.size()); // Keep atlas pixel references stable during preparation.
-        using Key=std::tuple<std::size_t,unsigned,unsigned,unsigned>;
+        using Key=std::tuple<std::size_t,unsigned,unsigned,unsigned,unsigned>;
         std::map<Key,ComPtr<ID2D1Bitmap>> bitmaps;
         std::uint64_t decodedBytes=0;
         const auto getPixels=[&](const SkinResource& r)->const Bytes& {
@@ -207,7 +207,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         };
         for(auto e:layout.elements) {
             if(screen==ScreenKind::Play&&e.id=="play-bga-viewport")continue;
-            if(e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
+            if(screen==ScreenKind::Play&&e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
                 const auto& center=e.extensions[L"gearLayouts"][L"center"];
                 const double x=center[L"x"].num(e.x)+e.width/2,y=center[L"y"].num(e.y);
                 if(x>=682&&x<=1238&&y>=0&&y<1080){e.extensions.type=bms::JsonValue::Type::Object;auto& follow=e.extensions.object[L"followGear"];follow.type=bms::JsonValue::Type::Boolean;follow.boolean=true;}
@@ -270,9 +270,11 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                     next->legacySlotsCovered[position]=std::isfinite(left)&&std::isfinite(top)&&left<=-115&&left+e.width>=114&&top<=157&&top+e.height>=209;
                 }
             }
-            const Key key{index,e.tint.r,e.tint.g,e.tint.b};
+            const bool icon=e.id.starts_with("gear-icon-")||(e.id.starts_with("slot-")&&e.kind==ElementKind::Image);
+            const unsigned rasterScale=icon&&r.width<=target->GetMaximumBitmapSize()/2&&r.height<=target->GetMaximumBitmapSize()/2?2:1;
+            const Key key{index,e.tint.r,e.tint.g,e.tint.b,rasterScale};
             if(!bitmaps.contains(key)) {
-                next->stats.bitmapBytes+=std::uint64_t(r.width)*r.height*4;
+                next->stats.bitmapBytes+=std::uint64_t(r.width)*r.height*4*rasterScale*rasterScale;
                 if(next->stats.bitmapBytes>limits_.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,r.path,"Tint bitmap budget exceeded");
                 // Tint RGB is baked once; alpha remains a draw-time multiplier.
                 auto pixels=decoded[index].pixels;
@@ -281,9 +283,18 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                     pixels[i+1]=std::uint8_t((unsigned(pixels[i+1])*e.tint.g+127)/255);
                     pixels[i+2]=std::uint8_t((unsigned(pixels[i+2])*e.tint.r+127)/255);
                 }
+                const unsigned pixelWidth=r.width*rasterScale,pixelHeight=r.height*rasterScale;
+                if(rasterScale==2){
+                    ComPtr<IWICBitmap> sourceBitmap;ComPtr<IWICBitmapScaler> scaler;
+                    check(factory->CreateBitmapFromMemory(r.width,r.height,GUID_WICPixelFormat32bppPBGRA,r.width*4,UINT(pixels.size()),pixels.data(),&sourceBitmap),r.path,"Cannot prepare icon raster");
+                    check(factory->CreateBitmapScaler(&scaler),r.path,"Cannot create icon scaler");
+                    check(scaler->Initialize(sourceBitmap.Get(),pixelWidth,pixelHeight,WICBitmapInterpolationModeCubic),r.path,"Cannot scale icon raster");
+                    Bytes enlarged(std::size_t(pixelWidth)*pixelHeight*4);
+                    check(scaler->CopyPixels(nullptr,pixelWidth*4,UINT(enlarged.size()),enlarged.data()),r.path,"Cannot read scaled icon raster");pixels=std::move(enlarged);
+                }
                 ComPtr<ID2D1Bitmap> bitmap;
-                check(target->CreateBitmap(D2D1::SizeU(r.width,r.height),pixels.data(),r.width*4,
-                    D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap),r.path,"Cannot upload skin bitmap");
+                check(target->CreateBitmap(D2D1::SizeU(pixelWidth,pixelHeight),pixels.data(),pixelWidth*4,
+                    D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96.f*rasterScale,96.f*rasterScale),&bitmap),r.path,"Cannot upload skin bitmap");
                 bitmaps.emplace(key,std::move(bitmap));++next->stats.uploadedBitmaps;
             }
             SkinRect source{0,0,double(r.width),double(r.height)};
@@ -362,7 +373,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const bool foreground=impl_->screen==ScreenKind::Play&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo");
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;t->SetTransform(base);
         HUD_SCOPE_IF(HudLayer,foreground);
-        if(!layer.hud&&!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
+        if(impl_->screen==ScreenKind::Play&&!layer.hud&&!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
             const auto& gear=impl_->gear;
             auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];
             if(layout.type==bms::JsonValue::Type::Object){d.x+=layout[L"x"].num(e.x)-e.x;d.y+=layout[L"y"].num(e.y)-e.y;}
@@ -411,6 +422,10 @@ bool SkinRenderer::coversLegacySlots(int position,double left,double top,double 
     return bounds[0]<=left&&bounds[1]<=top&&bounds[2]>=right&&bounds[3]>=bottom;
 }
 void SkinRenderer::setGearState(const SkinGearState& state) noexcept {if(impl_)impl_->gear=state;}
+void SkinRenderer::forceEntranceDuration(double seconds) noexcept {
+    if(!impl_||impl_->screen!=ScreenKind::Play||!std::isfinite(seconds)||seconds<=0)return;
+    for(auto& layer:impl_->layers)if(layer.entrance.preset){layer.entrance.duration=seconds;layer.entrance.delay=0;}
+}
 void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();for(auto& layer:impl_->layers)if(event=="screen.enter"){layer.entranceStart=now;layer.entrancePending=layer.entrance.preset!=0;}for(auto& layer:impl_->layers)for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
 void SkinRenderer::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinRenderer::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;}}

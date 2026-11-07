@@ -1,4 +1,4 @@
-// Value commands shared by the migrated pages. Summary entries resolve to the same canonical keys.
+﻿// Value commands shared by the migrated pages. Summary entries resolve to the same canonical keys.
 struct RmlSettingBinding { const char* element; int command; enum Kind { Range, Select, Check } kind; };
 const std::vector<RmlSettingBinding>& rmlSettingBindings() {
     static const std::vector<RmlSettingBinding> bindings{
@@ -40,7 +40,6 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"note-antialias",ID_NOTE_ANTIALIAS,RmlSettingBinding::Check},
         {"gpu-limit",ID_GPU_LIMIT,RmlSettingBinding::Range},
         {"resource-usage",ID_RESOURCE_USAGE,RmlSettingBinding::Check},
-        {"browse-background",ID_BROWSE_BACKGROUND,RmlSettingBinding::Select},
         {"bg-blur",ID_BACKGROUND_BLUR,RmlSettingBinding::Range},
         {"bg-opacity",ID_BACKGROUND_OPACITY,RmlSettingBinding::Range},
         {"summary-fps",ID_SUMMARY_FPS,RmlSettingBinding::Select},
@@ -58,6 +57,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"direct-composition",ID_DIRECT_COMPOSITION,RmlSettingBinding::Check},
         {"low-latency",ID_LOW_LATENCY,RmlSettingBinding::Select},
         {"sound-buffer",ID_SOUND_BUFFER,RmlSettingBinding::Select},
+        {"audio-output",ID_AUDIO_OUTPUT_MODE,RmlSettingBinding::Select},
         {"cpu-performance",ID_CPU_PERFORMANCE,RmlSettingBinding::Check},
         {"cpu-limit",ID_CPU_LIMIT,RmlSettingBinding::Range},
         {"memory-limit",ID_MEMORY_LIMIT,RmlSettingBinding::Range},

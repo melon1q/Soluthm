@@ -1,5 +1,6 @@
-#include "SkinApplication.h"
+﻿#include "SkinApplication.h"
 #include "SelectionSlotLayout.h"
+#include "SkinEntrance.h"
 #include "HudFrameProbe.h"
 #include "SkinInternal.h"
 #include <d3d11.h>
@@ -11,6 +12,26 @@
 namespace sevenmania::skin {
 using Microsoft::WRL::ComPtr;
 namespace {
+void ensureSelectionRecordElements(SkinScreen& screen) {
+    struct Definition { const char* id; const char* binding; const char* text; double y; };
+    constexpr Definition definitions[]{
+        {"record-best-score","select.record.bestScore","NO RECORD",540},
+        {"record-best-rank","select.record.bestRank","",584},
+        {"record-clear-type","select.record.clearType","",628},
+        {"record-max-combo","select.record.maxCombo","",672}
+    };
+    for(const auto& definition:definitions) {
+        const bool exists=std::any_of(screen.elements.begin(),screen.elements.end(),[&](const SkinElement& e){
+            return e.id==definition.id||e.binding==definition.binding;
+        });
+        if(exists)continue;
+        SkinElement e;e.id=definition.id;e.kind=ElementKind::Text;e.binding=definition.binding;e.text=definition.text;e.defaultValue=std::string(definition.text);
+        e.x=24;e.y=definition.y;e.width=1212;e.height=40;e.z=100+static_cast<std::int32_t>(&definition-definitions);
+        e.textStyle.fontSize=28;e.textStyle.align=TextAlign::Left;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.tint={226,232,240,255};
+        screen.elements.push_back(std::move(e));
+    }
+    std::stable_sort(screen.elements.begin(),screen.elements.end(),[](const SkinElement& a,const SkinElement& b){return a.z<b.z;});
+}
 void check(HRESULT value,const char* message) {
     if(FAILED(value))detail::fail(ErrorCode::InvalidImage,"skin application",message);
 }
@@ -71,6 +92,7 @@ struct SkinApplication::Impl {
         for(const auto& [kind,screen]:package->screens) {
             (void)screen;auto renderer=std::make_unique<SkinRenderer>();
             if(auto error=renderer->prepare(package,kind,next->target.Get()))throw detail::Failure{*error};
+            if(kind==ScreenKind::Play)renderer->forceEntranceDuration(gameplayEntranceDurationSeconds);
             prepared[static_cast<std::size_t>(kind)]=std::move(renderer);
         }
         needsText=false;imageHud=false;
@@ -164,6 +186,7 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
         // Editing references are displayed by the editor only; the live engine owns notes and key input.
         auto runtime=std::make_shared<SkinPackage>(*loaded.package);
         for(auto& [kind,screen]:runtime->screens){(void)kind;std::erase_if(screen.elements,[](const auto& element){return element.extensions[L"editorOnly"].boolean;});}
+        if(auto select=runtime->screens.find(ScreenKind::Select);select!=runtime->screens.end())ensureSelectionRecordElements(select->second);
         // Upgrade only the original reference controls in memory. Never rewrite a user's skin.
         if(auto select=runtime->screens.find(ScreenKind::Select);select!=runtime->screens.end())for(auto& e:select->second.elements){
             if(e.binding.empty()){
@@ -225,6 +248,7 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
         HUD_COUNT(PrepareTargetChanges);
         impl_->gpu.unload();impl_->gpuTarget=target;impl_->gpuFailed=false;
         if(auto error=impl_->gpu.prepare(impl_->package,ScreenKind::Play,target)){error_=*error;impl_->gpuFailed=true;}
+        else impl_->gpu.forceEntranceDuration(gameplayEntranceDurationSeconds);
     }
     if(impl_->gpuFailed)return false;
     if(impl_->scene!=ScreenKind::Play){impl_->gpu.emit("screen.enter");impl_->scene=ScreenKind::Play;}

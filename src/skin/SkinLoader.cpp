@@ -1,4 +1,4 @@
-#include "SkinInternal.h"
+﻿#include "SkinInternal.h"
 #include "SkinEntrance.h"
 #include "FontPolicy.h"
 #include <algorithm>

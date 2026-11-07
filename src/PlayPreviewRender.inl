@@ -14,7 +14,7 @@ void drawPreviewNotes(HDC dc){
  const int left=gGearPosition==0?edge:gGearPosition==2?available-edge:available/2;
  const auto lanes=bms::chartLayout(gCharts[gActiveChartIndex],left,w,scratch);
  const int judge=bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight),gWindowHeight),guard=judge*gLaneCoverPercent/100;
- for(int i=0;i<7;++i)if(gLaneSeparators[i]){const int x=lanes.left(i+1);drawLaneSeparator(dc,{x,0,x+1,judge});}
+ for(int i=0;i<7;++i)if(gLaneSeparators[i]){const int x=lanes.left(i+1);drawLaneSeparator(dc,{x,0,x+1,judge},judge);}
  const RECT clip{left,std::max(PLAYFIELD_TOP,guard),left+lanes.totalWidth(),judge};
  const double speed=270*(gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed)*bms::speedAt(gCharts[gActiveChartIndex],gPlayhead),time=gPlayPreview.seconds();
  // One whole chord traverses the field, followed by a short empty interval.
@@ -26,6 +26,9 @@ void drawPreviewNotes(HDC dc){
   if(!gPlayPreview.group[lane]||y+gNoteHeight<clip.top||y>=judge)continue;
   fillGameRectSubpixel(dc,lanes.left(lane),y,lanes.right(lane),y+gNoteHeight,gPalette[gLaneColors[lane%8]].color,clip);
  }
- RECT info{16,64,gWindowWidth-16,100};SetTextColor(dc,RGB(230,230,230));SetBkMode(dc,TRANSPARENT);
- const wchar_t* text=L"F1/F2: 배속 · PgUp/PgDn: 가드 · ↑/↓: 판정선 · ←/→: 기어 · Enter: 시작";DrawTextW(dc,text,-1,&info,DT_SINGLELINE);
+ if(!gPlaybackLoad.canStart()){
+  RECT info{left,std::max(0,judge-48),left+lanes.totalWidth(),judge-8};
+  SetTextColor(dc,RGB(230,230,230));SetBkMode(dc,TRANSPARENT);
+  DrawTextW(dc,L"LOADING...",-1,&info,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+ }
 }

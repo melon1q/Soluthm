@@ -1,4 +1,4 @@
-#include "../src/Main.cpp"
+﻿#include "../src/Main.cpp"
 #include "SkinRenderTestSupport.h"
 #include "skin/SevenManiaSkinData.h"
 
@@ -14,6 +14,8 @@ std::string resolve(SkinElement element,const SkinDataSnapshot* snapshot,ScreenK
 void units() {
     require(SkinBindingRegistry::definitions().size()==static_cast<size_t>(BindingId::Count),"Registry count changed");
     require(!SkinBindingRegistry::find("unknown")&&!SkinBindingRegistry::find(BindingId::Invalid),"Unknown key accepted");
+    require(SkinBindingRegistry::find("select.record.bestScore")&&SkinBindingRegistry::find("select.record.bestRank")&&
+        SkinBindingRegistry::find("select.record.clearType")&&SkinBindingRegistry::find("select.record.maxCombo"),"Selection record bindings missing");
     SkinDataProvider provider;provider.beginFrame(ScreenKind::Play);
     require(provider.setWide(BindingId::SongTitle,L"한글 日本語 ABC"),"UTF-16 conversion failed");
     require(provider.set(BindingId::PlayScore,std::int64_t(882460)),"Integer rejected");
@@ -116,15 +118,25 @@ void styles(const SkinPackage& source,Surface& surface,const std::filesystem::pa
 void integration(const std::filesystem::path& packagePath,const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
     auto loaded=SkinLoader{}.load(packagePath);require(bool(loaded),"Binding fixture load failed");
     Surface surface(640,360,driver);SkinRenderer renderer;SkinDataProvider provider;
-    {SongIntroOverlay intro;bms::Chart song;song.title=L"Intro 日本語 한글";song.subtitle=L"Subtitle";intro.prepare(song,RECT{10,10,310,350},1100,surface.target.Get());intro.start();surface.target->BeginDraw();surface.target->Clear(D2D1::ColorF(0,0,0));intro.draw(surface.target.Get());hr(surface.target->EndDraw());require(intro.alpha()>0,"GPU intro inactive");}
+    {SongIntroOverlay intro;bms::Chart song;song.title=L"Intro 日本語 한글";song.subtitle=L"Subtitle";intro.prepare(song,RECT{10,10,310,350},1100,nullptr);intro.start();surface.target->BeginDraw();surface.target->Clear(D2D1::ColorF(0,0,0));intro.draw(surface.target.Get());hr(surface.target->EndDraw());surface.context->CopyResource(surface.staging.Get(),surface.texture.Get());D3D11_MAPPED_SUBRESOURCE mapped{};hr(surface.context->Map(surface.staging.Get(),0,D3D11_MAP_READ,0,&mapped));const auto pixel=*reinterpret_cast<const uint32_t*>(static_cast<const BYTE*>(mapped.pData)+20*mapped.RowPitch+20*4);surface.context->Unmap(surface.staging.Get(),0);require(pixel==0xff12171e,"Deferred intro GPU upload missing");require(intro.alpha()>0,"GPU intro inactive");}
 
-
+    gPlayRecordsFile=output/L"capture-records.ini";DeleteFileW(gPlayRecordsFile.c_str());gPlayRecords.clear();
     gCharts.clear();bms::Chart chart;chart.title=L"SevenMania 한글 日本語";chart.artist=L"작곡가 / Artist";
     chart.path=output/L"sample.bms";chart.playLevel=L"13.5";chart.initialBpm=150.25;chart.mode=bms::ChartMode::SevenKey;
-    chart.tempos={{0,150.25},{10,180.5}};gCharts.push_back(chart);gSongSelection.rebuild(gCharts);gSongSelection.selectGroup(0);
+    chart.tempos={{0,150.25},{10,180.5}};gCharts.push_back(chart);rebuildChartRecordKeys();gSongSelection.rebuild(gCharts);gSongSelection.selectGroup(0);
     gActiveChartIndex=0;gPlaying=false;gShowingResult=false;gLoading=false;gStartupSplash=false;
     gNoteSpeed=6.25;gGrooveGaugeMode=GrooveGaugeMode::Hard;gJudgementProfile=JudgementProfile::Easy;
     captureSevenManiaSkinData(provider);
+    require(std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordBestScore))=="NO RECORD"&&
+        std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordBestRank)).empty()&&
+        std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordClearType)).empty()&&
+        std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordMaxCombo)).empty(),"No-record selection preview is not clean");
+    savePlayRecord(chart.path,true,184,934382);captureSevenManiaSkinData(provider);
+    require(std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordBestScore))=="BEST 934,382"&&
+        std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordBestRank))=="RANK AAA"&&
+        std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordClearType))=="CLEAR"&&
+        std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordMaxCombo))=="MAX COMBO 184","Selection record fields were not split correctly");
+    gPlayRecords.erase(normalizedRecordPath(chart.path));captureSevenManiaSkinData(provider);
     require(std::get<std::string>(provider.snapshot().value(BindingId::SelectSpeedText))=="6.25x"&&
         std::get<std::string>(provider.snapshot().value(BindingId::SelectGaugeMode))=="HARD"&&
         std::get<std::string>(provider.snapshot().value(BindingId::SelectJudgementText))=="EASY","Actual select settings capture stale");

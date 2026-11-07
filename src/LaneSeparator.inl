@@ -1,5 +1,7 @@
 // Shared by gameplay and the frozen preparation preview. No per-frame allocation.
-void drawLaneSeparator(HDC dc,RECT r){
+void drawLaneSeparator(HDC dc,RECT r,int judgeY){
+ r.top=std::max(0L,r.top);r.bottom=std::min(r.bottom,LONG(std::max(0,judgeY)));
+ if(r.left>=r.right||r.top>=r.bottom)return;
  if(gSeparatorOpacity<=0)return;
  if(gGpuFrame){gCompositionPresenter.rectangle(float(r.left),float(r.top),float(r.right),float(r.bottom),RGB(255,255,255),gSeparatorOpacity/100.f);return;}
  if(dc==gBackBufferDc&&gBackBufferPixels){

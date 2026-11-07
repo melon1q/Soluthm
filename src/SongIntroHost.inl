@@ -1,4 +1,4 @@
-// Selection-time foreground. The UI owns this snapshot; no decoder-owned PCM/video is touched.
+﻿// Selection-time foreground. The UI owns this snapshot; no decoder-owned PCM/video is touched.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 sevenmania::skin::SkinDataProvider gSongEntryData;
 #endif
