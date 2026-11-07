@@ -80,6 +80,7 @@ bool startPreparedChart(bool notifyFailure=true) {
     const int index=gActiveChartIndex;
     std::wstring error;
     gSelectionAudio.stopDecision();
+    prewarmPlayText(); // loading is over; rasterize judgement glyphs before the clock starts
     gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
         setStatus(error);

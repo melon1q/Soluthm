@@ -75,6 +75,10 @@ add_test(NAME BmsFrameStatisticsTests COMMAND BmsFrameStatisticsTests)
 add_executable(BmsPresentationDiagnosticsTests tests/PresentationDiagnosticsTests.cpp)
 target_include_directories(BmsPresentationDiagnosticsTests PRIVATE src)
 add_test(NAME BmsPresentationDiagnosticsTests COMMAND BmsPresentationDiagnosticsTests)
+add_executable(BmsDirtyRectTests tests/DirtyRectTests.cpp)
+target_include_directories(BmsDirtyRectTests PRIVATE src)
+target_link_libraries(BmsDirtyRectTests PRIVATE gdi32)
+add_test(NAME BmsDirtyRectTests COMMAND BmsDirtyRectTests)
 
 foreach(test_asset turntable.png blackbutton.png whitebutton.png hud-icon-slot.png hud-hi-speed.png hud-gauge-mode.png hit-splash.png levelchange.mp3 click.mp3)
     add_custom_command(TARGET BmsPlayerTest POST_BUILD

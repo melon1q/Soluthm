@@ -3,6 +3,7 @@
 #include "HudFrameProbe.h"
 #include "LowLatency.h"
 #include "ReflexBackend.h"
+#include "DirtyRect.h"
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dcomp.h>
@@ -92,7 +93,8 @@ class CompositionPresenter {
     bool hybridFrame_{};
     float hybridDarkness_{}, hybridLaneOpacity_{};
     RECT hybridLane_{};
-    struct CpuRegion { RECT rect{}; Ptr<ID2D1Bitmap> bitmap; };
+    // snapshot mirrors the bitmap contents so unchanged HUD pixels are not re-uploaded.
+    struct CpuRegion { RECT rect{}; Ptr<ID2D1Bitmap> bitmap; std::vector<uint32_t> snapshot; };
     std::vector<CpuRegion> hybridRegions_;
     uint64_t submittedFrames_{}, deferredFrames_{}, uploadedBytes_{};
     double totalGpuMilliseconds_{};
@@ -224,7 +226,7 @@ public:
         hybridLane_ = lane; hybridLaneOpacity_ = std::clamp(laneOpacity, 0, 100) / 100.0f;
         if (hybridRegions_.size() != regions.size()) hybridRegions_.resize(regions.size());
         for (size_t i = 0; i < regions.size(); ++i) {
-            if (!EqualRect(&hybridRegions_[i].rect, &regions[i])) hybridRegions_[i].bitmap.Reset();
+            if (!EqualRect(&hybridRegions_[i].rect, &regions[i])) { hybridRegions_[i].bitmap.Reset(); hybridRegions_[i].snapshot.clear(); }
             hybridRegions_[i].rect = regions[i];
         }
     }
@@ -402,28 +404,23 @@ private:
             {HUD_SCOPE(BackdropRetain);uploadedPixels_ = hybridPixelOwner_;}
             uploadedHybridGeneration_ = hybridGeneration_; uploadedBytes_ += uint64_t(width_) * height_ * 4;
         } else if (uploadedHybridGeneration_ != hybridGeneration_) {
-            int top = 0, bottom = height_;
+            RECT dirty{0, 0, width_, height_};
             // Compare with the last successful upload, even when presentation skipped generations.
+            // Rows and columns: a BGA viewport change no longer uploads the full-width band.
             if (uploadedPixels_ && hybridPixelOwner_) {
                 HUD_SCOPE(BackdropCompare);
-                const auto sameRow = [&](int y) {
-                    HUD_COUNT(BackdropComparedRows);
-                    const size_t offset = static_cast<size_t>(y) * width_;
-                    return std::memcmp(uploadedPixels_.get() + offset, hybridPixels_ + offset, width_ * 4) == 0;
-                };
-                while (top < bottom && sameRow(top)) ++top;
-                while (bottom > top && sameRow(bottom - 1)) --bottom;
+                dirty = dirtyrect::find(uploadedPixels_.get(), size_t(width_), hybridPixels_, size_t(width_), width_, height_);
             }
-            if (top < bottom) {
-                const auto rect = D2D1::RectU(0, top, width_, bottom);
+            if (!dirtyrect::empty(dirty)) {
+                const auto rect = D2D1::RectU(dirty.left, dirty.top, dirty.right, dirty.bottom);
                 HUD_SCOPE(BackdropCopy);HUD_COUNT(BackdropCopyCalls);
-                if (FAILED(hybridBackdrop_->CopyFromMemory(&rect, hybridPixels_ + static_cast<size_t>(top) * width_, width_ * 4))) return false;
-                uploadedBytes_ += uint64_t(width_) * (bottom - top) * 4;
+                if (FAILED(hybridBackdrop_->CopyFromMemory(&rect, hybridPixels_ + static_cast<size_t>(dirty.top) * width_ + dirty.left, width_ * 4))) return false;
+                uploadedBytes_ += dirtyrect::bytes(dirty);
 #ifdef BMS_HUD_FRAME_PROBE
-                hudprobe::recorder.count(hudprobe::BackdropUploadBytes,unsigned(width_*(bottom-top)*4));
+                hudprobe::recorder.count(hudprobe::BackdropUploadBytes,unsigned(dirtyrect::bytes(dirty)));
 #endif
             }
-            BMS_PERF_SET(backdropSavedBytes, uint64_t(width_) * (height_ - bottom + top) * 4);
+            BMS_PERF_SET(backdropSavedBytes, uint64_t(width_) * height_ * 4 - dirtyrect::bytes(dirty));
             {HUD_SCOPE(BackdropRetain);uploadedPixels_ = hybridPixelOwner_;}
             uploadedHybridGeneration_ = hybridGeneration_;
         }
@@ -434,8 +431,17 @@ private:
             else if (!hybridLayer_) {
                 if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(width_,height_),hybridLayerPixels_.get(),width_*4,
                     D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)), &hybridLayer_))) return false;
-            } else if (FAILED(hybridLayer_->CopyFromMemory(nullptr,hybridLayerPixels_.get(),width_*4))) return false;
-            if (hybridLayerPixels_) uploadedBytes_ += uint64_t(width_)*height_*4;
+                uploadedBytes_ += uint64_t(width_)*height_*4;
+            } else {
+                // Layer buffers are immutable once published; compare with the uploaded one.
+                const RECT dirty = uploadedLayerPixels_ ? dirtyrect::find(uploadedLayerPixels_.get(), size_t(width_),
+                    hybridLayerPixels_.get(), size_t(width_), width_, height_) : RECT{0, 0, width_, height_};
+                if (!dirtyrect::empty(dirty)) {
+                    const auto rect = D2D1::RectU(dirty.left, dirty.top, dirty.right, dirty.bottom);
+                    if (FAILED(hybridLayer_->CopyFromMemory(&rect, hybridLayerPixels_.get() + static_cast<size_t>(dirty.top) * width_ + dirty.left, width_ * 4))) return false;
+                }
+                uploadedBytes_ += dirtyrect::bytes(dirty);
+            }
             uploadedLayerPixels_=hybridLayerPixels_;
         }
         }
@@ -447,12 +453,27 @@ private:
             const int rw = r.right - r.left, rh = r.bottom - r.top;
             const auto* source = pixels + static_cast<size_t>(r.top) * width + r.left;
             HUD_REGION(probeRegion,unsigned(rw*rh*4));
-            HRESULT result;
+            if (rw <= 0 || rh <= 0) continue;
+            HRESULT result = S_OK;
+            const size_t area = static_cast<size_t>(rw) * rh;
+            RECT dirty{0, 0, rw, rh};
             if (!region.bitmap) result = drawingTarget_->CreateBitmap(D2D1::SizeU(rw, rh), source, width * 4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &region.bitmap);
-            else result = region.bitmap->CopyFromMemory(nullptr, source, width * 4);
-            if (FAILED(result)) return false;
-            uploadedBytes_ += uint64_t(rw) * rh * 4;
+            else {
+                if (region.snapshot.size() == area) dirty = dirtyrect::find(region.snapshot.data(), size_t(rw), source, size_t(width), rw, rh);
+                if (!dirtyrect::empty(dirty)) {
+                    const auto rect = D2D1::RectU(dirty.left, dirty.top, dirty.right, dirty.bottom);
+                    result = region.bitmap->CopyFromMemory(&rect, source + static_cast<size_t>(dirty.top) * width + dirty.left, width * 4);
+                }
+            }
+            if (FAILED(result)) { region.snapshot.clear(); return false; }
+            if (!dirtyrect::empty(dirty)) {
+                region.snapshot.resize(area);
+                for (int y = dirty.top; y < dirty.bottom; ++y)
+                    std::memcpy(region.snapshot.data() + static_cast<size_t>(y) * rw + dirty.left,
+                        source + static_cast<size_t>(y) * width + dirty.left, static_cast<size_t>(dirty.right - dirty.left) * 4);
+                uploadedBytes_ += dirtyrect::bytes(dirty);
+            }
         }
         return true;
     }

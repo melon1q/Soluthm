@@ -128,7 +128,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #pragma comment(lib, "comctl32.lib")
 
 namespace {
-void beginPresentDiagnostics();void finishPresentDiagnostics();
+void beginPresentDiagnostics();void finishPresentDiagnostics();void prewarmPlayText();bool gPrewarmTextPending=false;
 
 constexpr int ID_OPEN = 1001;
 constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [Shift + Enter] 연습모드   [Space] 설정   [F2] 곡 폴더 열기   [F5] 다시 검색";
@@ -1983,6 +1983,7 @@ void restartPlayback() {
         MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         return;
     }
+    gPrewarmTextPending = true; // first gameplay frame; never between pause and audio restart
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetFocus(gWindow);
     gFramePacer.reset(gTargetFps);
@@ -2627,6 +2628,23 @@ void retryPendingGpuOutput() {
     } else if (gPaused || gTargetFps == vsyncFps) {
         // VSync may have skipped painting entirely while the output was busy.
         InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
+    }
+}
+
+// Load judgement glyphs and grow raster surfaces before the first note, not on it.
+void prewarmPlayText() {
+    gPrewarmTextPending = false;
+    const HFONT font = gJudgementFont ? gJudgementFont : gFont;
+    if (!font) return;
+    for (const wchar_t* word : {L"GREAT", L"GOOD", L"BAD", L"POOR", L"MINE"}) {
+        const std::wstring text = std::wstring(word) + L" 0123456789";
+        const bool rainbowWord = std::wstring_view(word) == L"GREAT"; // PGREAT uses the rainbow phase
+        for (const int phase : {-1, 0}) {
+            if (phase == 0 && !rainbowWord) continue;
+            gHudTextRaster.prewarm(text, font, phase < 0 ? RGB(0,0,0) : RGB(0,0,1),
+                [phase](HDC dc, const std::wstring& body, RECT bounds, HFONT face, COLORREF) { drawHudTextBody(dc, body, bounds, face, RGB(0,0,0), phase); });
+        }
+        gHudMaskRaster.prewarm(text, font, RGB(255,255,255), drawHudGlyphMask);
     }
 }
 
@@ -5858,6 +5876,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             prepareAppliedSkinGpu();
 #endif
             if (HUD_LEGACY_REFLEX()&&gPlaying&&!gPaused&&gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
+            if (gPlaying && gPrewarmTextPending) prewarmPlayText();
             if (gPlaying) drawGameScreen(gBackBufferDc);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(gBackBufferDc);

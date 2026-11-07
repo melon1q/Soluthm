@@ -30,7 +30,9 @@ struct GpuTestAccess {
             readyFramesUploaded &= renderer.canBeginHybridFrame() && renderer.canBeginHybridFrame();
             readyFramesUploaded &= WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
             const auto previousBytes = renderer.uploadedBytes();
-            readyFramesUploaded &= renderer.present(nullptr, base.data(), size, size) && renderer.uploadedBytes() > previousBytes;
+            // Change a CPU-region pixel: unchanged pixels are no longer re-uploaded.
+            auto frame = base; frame[0] ^= 0x00010101u * static_cast<uint32_t>(i + 1);
+            readyFramesUploaded &= renderer.present(nullptr, frame.data(), size, size) && renderer.uploadedBytes() > previousBytes;
             ResetEvent(renderer.presentationReady_);
         }
         CloseHandle(renderer.presentationReady_); renderer.presentationReady_ = real;
@@ -135,7 +137,16 @@ int main() {
             renderer.hybridBackground(background.data(), 1, 50, {8, 0, 16, size}, 100, {{0, 0, 8, size}});
             pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
             require(((pixels[2 * size + 20] >> 16) & 255) >= 63, "unchanged generation reuploaded the background");
-            require(renderer.uploadedBytes() - bytes == 8 * size * 4, "hybrid frame uploaded more than its CPU region");
+            require(renderer.uploadedBytes() == bytes, "unchanged hybrid CPU region was uploaded again");
+            // A changed CPU pixel uploads only its dirty rectangle, and still reaches the screen.
+            const auto unchanged = renderer.uploadedBytes();
+            cpu[5 * size + 3] = 0xff00ff00u;
+            require(renderer.prepare(window, size, size), "hybrid dirty reuse failed");
+            renderer.hybridBackground(background.data(), 1, 50, {8, 0, 16, size}, 100, {{0, 0, 8, size}});
+            pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+            require((pixels[5 * size + 3] & 0xffffffu) == 0x00ff00u, "dirty hybrid CPU pixel was not uploaded");
+            require((pixels[2 * size + 2] & 0xffffffu) == 0x204080u, "dirty upload damaged the rest of the CPU region");
+            require(renderer.uploadedBytes() - unchanged == 4, "hybrid frame uploaded more than its dirty CPU pixels");
             GpuTestAccess::verifyHybridDeferral(renderer, cpu, size);
             GpuTestAccess::verifyPendingRetry(renderer);
             require(renderer.prepare(window, size, size), "hybrid invalidation failed");
@@ -155,7 +166,7 @@ int main() {
             require(std::equal(pixels.begin(), pixels.end(), last->begin(),
                 [](uint32_t a,uint32_t b){return ((a^b)&0xffffffu)==0;}),
                 "partial upload changed an unchanged pixel or missed the new pixel");
-            require(renderer.uploadedBytes() - priorBytes == size * 4,"partial upload did not isolate one changed row");
+            require(renderer.uploadedBytes() - priorBytes == 4,"partial upload did not isolate one changed pixel");
             auto overlay = std::make_shared<std::vector<uint32_t>>(size * size,0x80800000u);
             renderer.hybridBackground(last->data(),5,0,{},0,{}, {last,last->data()},{overlay,overlay->data()});
             pixels=GpuTestAccess::renderAndRead(renderer,cpu,empty,size);
