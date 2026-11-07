@@ -53,6 +53,11 @@ int main() { try {
         const auto line = presentdiag::hitchRow("x.bms", r.hitches[0]);
         check(line.find(",cpu-bga-rebuild,") != std::string::npos, "hitch row malformed");
     }
+    {   // A play that never showed a frame (tests, aborted starts) writes nothing.
+        const auto file = std::filesystem::temp_directory_path() / L"sevenmania-presentdiag-empty-test.csv";
+        std::error_code error; std::filesystem::remove(file, error);
+        check(presentdiag::append(file, "empty.bms", presentdiag::Summary{}) && !std::filesystem::exists(file), "empty play was recorded");
+    }
     const auto row = presentdiag::csvRow("a\"b.bms", gdi);
     check(row.rfind("\"a\"\"b.bms\",", 0) == 0 && row.find("gdi-fallback") != std::string::npos && row.back() == '\n', "csv row malformed");
     std::cout << "presentation diagnostics tests passed\n"; return 0;

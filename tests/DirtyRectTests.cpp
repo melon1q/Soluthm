@@ -27,6 +27,12 @@ int main() { try {
     r = dirtyrect::find(region.data(), w, wide.data(), 128, w, h);
     check(r.left == 63 && r.right == 64 && r.top == 3 && r.bottom == 4, "pitch handling wrong");
 
+    b = a; b[7 * w + 30] = 3;
+    r = dirtyrect::rows(a.data(), w, b.data(), w, w, h);
+    check(r.left == 0 && r.right == w && r.top == 7 && r.bottom == 8, "row band must stay full width");
+    check(dirtyrect::empty(dirtyrect::rows(a.data(), w, a.data(), w, w, h)), "identical rows must be clean");
+    check(!dirtyrect::same(a.data(), w, b.data(), w, w, h) && dirtyrect::same(a.data(), w, a.data(), w, w, h), "same() wrong");
+    check(dirtyrect::same(region.data(), w, wide.data() + 64, 128, 64, h), "same() pitch handling wrong");
     // Text cache: prewarmed text is a hit, and does not count as a gameplay miss.
     HFONT font = CreateFontW(-40, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Segoe UI");
     TextRasterCache cache;

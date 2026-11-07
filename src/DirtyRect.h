@@ -34,6 +34,27 @@ inline RECT find(const uint32_t* previous, size_t previousPitch, const uint32_t*
     return {left, top, right, bottom};
 }
 
+// Full-width band of differing rows (left = 0, right = width). Empty when identical.
+inline RECT rows(const uint32_t* previous, size_t previousPitch, const uint32_t* current, size_t currentPitch,
+    int width, int height) {
+    if (!previous || !current || width <= 0 || height <= 0) return {0, 0, width, height};
+    const size_t bytes = static_cast<size_t>(width) * 4;
+    const auto same = [&](int y) { return std::memcmp(previous + y * previousPitch, current + y * currentPitch, bytes) == 0; };
+    int top = 0, bottom = height;
+    while (top < bottom && same(top)) ++top;
+    if (top == bottom) return {};
+    while (bottom > top && same(bottom - 1)) --bottom;
+    return {0, top, width, bottom};
+}
+
+inline bool same(const uint32_t* previous, size_t previousPitch, const uint32_t* current, size_t currentPitch,
+    int width, int height) {
+    const size_t bytes = static_cast<size_t>(width) * 4;
+    for (int y = 0; y < height; ++y)
+        if (std::memcmp(previous + y * previousPitch, current + y * currentPitch, bytes) != 0) return false;
+    return true;
+}
+
 inline bool empty(const RECT& r) { return r.right <= r.left || r.bottom <= r.top; }
 inline uint64_t bytes(const RECT& r) { return empty(r) ? 0 : uint64_t(r.right - r.left) * uint64_t(r.bottom - r.top) * 4; }
 

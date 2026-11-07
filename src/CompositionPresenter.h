@@ -406,10 +406,11 @@ private:
         } else if (uploadedHybridGeneration_ != hybridGeneration_) {
             RECT dirty{0, 0, width_, height_};
             // Compare with the last successful upload, even when presentation skipped generations.
-            // Rows and columns: a BGA viewport change no longer uploads the full-width band.
+            // Full-width row band only: narrow partial updates of a bitmap the GPU may still
+            // read cost more in GPU synchronization than the bytes they save (measured).
             if (uploadedPixels_ && hybridPixelOwner_) {
                 HUD_SCOPE(BackdropCompare);
-                dirty = dirtyrect::find(uploadedPixels_.get(), size_t(width_), hybridPixels_, size_t(width_), width_, height_);
+                dirty = dirtyrect::rows(uploadedPixels_.get(), size_t(width_), hybridPixels_, size_t(width_), width_, height_);
             }
             if (!dirtyrect::empty(dirty)) {
                 const auto rect = D2D1::RectU(dirty.left, dirty.top, dirty.right, dirty.bottom);
@@ -433,14 +434,14 @@ private:
                     D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)), &hybridLayer_))) return false;
                 uploadedBytes_ += uint64_t(width_)*height_*4;
             } else {
-                // Layer buffers are immutable once published; compare with the uploaded one.
-                const RECT dirty = uploadedLayerPixels_ ? dirtyrect::find(uploadedLayerPixels_.get(), size_t(width_),
-                    hybridLayerPixels_.get(), size_t(width_), width_, height_) : RECT{0, 0, width_, height_};
-                if (!dirtyrect::empty(dirty)) {
-                    const auto rect = D2D1::RectU(dirty.left, dirty.top, dirty.right, dirty.bottom);
-                    if (FAILED(hybridLayer_->CopyFromMemory(&rect, hybridLayerPixels_.get() + static_cast<size_t>(dirty.top) * width_ + dirty.left, width_ * 4))) return false;
+                // Layer buffers are immutable once published. Skip an identical one; otherwise
+                // overwrite the whole bitmap so the driver need not wait for the GPU.
+                const bool same = uploadedLayerPixels_ && dirtyrect::same(uploadedLayerPixels_.get(), size_t(width_),
+                    hybridLayerPixels_.get(), size_t(width_), width_, height_);
+                if (!same) {
+                    if (FAILED(hybridLayer_->CopyFromMemory(nullptr, hybridLayerPixels_.get(), width_ * 4))) return false;
+                    uploadedBytes_ += uint64_t(width_) * height_ * 4;
                 }
-                uploadedBytes_ += dirtyrect::bytes(dirty);
             }
             uploadedLayerPixels_=hybridLayerPixels_;
         }
@@ -456,24 +457,18 @@ private:
             if (rw <= 0 || rh <= 0) continue;
             HRESULT result = S_OK;
             const size_t area = static_cast<size_t>(rw) * rh;
-            RECT dirty{0, 0, rw, rh};
+            // Skip an unchanged region; otherwise overwrite it whole (no partial-update GPU sync).
+            const bool same = region.bitmap && region.snapshot.size() == area &&
+                dirtyrect::same(region.snapshot.data(), size_t(rw), source, size_t(width), rw, rh);
+            if (same) continue;
             if (!region.bitmap) result = drawingTarget_->CreateBitmap(D2D1::SizeU(rw, rh), source, width * 4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &region.bitmap);
-            else {
-                if (region.snapshot.size() == area) dirty = dirtyrect::find(region.snapshot.data(), size_t(rw), source, size_t(width), rw, rh);
-                if (!dirtyrect::empty(dirty)) {
-                    const auto rect = D2D1::RectU(dirty.left, dirty.top, dirty.right, dirty.bottom);
-                    result = region.bitmap->CopyFromMemory(&rect, source + static_cast<size_t>(dirty.top) * width + dirty.left, width * 4);
-                }
-            }
+            else result = region.bitmap->CopyFromMemory(nullptr, source, width * 4);
             if (FAILED(result)) { region.snapshot.clear(); return false; }
-            if (!dirtyrect::empty(dirty)) {
-                region.snapshot.resize(area);
-                for (int y = dirty.top; y < dirty.bottom; ++y)
-                    std::memcpy(region.snapshot.data() + static_cast<size_t>(y) * rw + dirty.left,
-                        source + static_cast<size_t>(y) * width + dirty.left, static_cast<size_t>(dirty.right - dirty.left) * 4);
-                uploadedBytes_ += dirtyrect::bytes(dirty);
-            }
+            region.snapshot.resize(area);
+            for (int y = 0; y < rh; ++y)
+                std::memcpy(region.snapshot.data() + static_cast<size_t>(y) * rw, source + static_cast<size_t>(y) * width, static_cast<size_t>(rw) * 4);
+            uploadedBytes_ += uint64_t(rw) * rh * 4;
         }
         return true;
     }

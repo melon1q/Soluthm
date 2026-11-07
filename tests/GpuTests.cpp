@@ -138,7 +138,7 @@ int main() {
             pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
             require(((pixels[2 * size + 20] >> 16) & 255) >= 63, "unchanged generation reuploaded the background");
             require(renderer.uploadedBytes() == bytes, "unchanged hybrid CPU region was uploaded again");
-            // A changed CPU pixel uploads only its dirty rectangle, and still reaches the screen.
+            // A changed CPU pixel uploads its region once (whole, no partial-update sync).
             const auto unchanged = renderer.uploadedBytes();
             cpu[5 * size + 3] = 0xff00ff00u;
             require(renderer.prepare(window, size, size), "hybrid dirty reuse failed");
@@ -146,7 +146,7 @@ int main() {
             pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
             require((pixels[5 * size + 3] & 0xffffffu) == 0x00ff00u, "dirty hybrid CPU pixel was not uploaded");
             require((pixels[2 * size + 2] & 0xffffffu) == 0x204080u, "dirty upload damaged the rest of the CPU region");
-            require(renderer.uploadedBytes() - unchanged == 4, "hybrid frame uploaded more than its dirty CPU pixels");
+            require(renderer.uploadedBytes() - unchanged == 8 * size * 4, "changed hybrid CPU region was not uploaded whole");
             GpuTestAccess::verifyHybridDeferral(renderer, cpu, size);
             GpuTestAccess::verifyPendingRetry(renderer);
             require(renderer.prepare(window, size, size), "hybrid invalidation failed");
@@ -166,7 +166,7 @@ int main() {
             require(std::equal(pixels.begin(), pixels.end(), last->begin(),
                 [](uint32_t a,uint32_t b){return ((a^b)&0xffffffu)==0;}),
                 "partial upload changed an unchanged pixel or missed the new pixel");
-            require(renderer.uploadedBytes() - priorBytes == 4,"partial upload did not isolate one changed pixel");
+            require(renderer.uploadedBytes() - priorBytes == size * 4,"partial upload did not isolate one changed row");
             auto overlay = std::make_shared<std::vector<uint32_t>>(size * size,0x80800000u);
             renderer.hybridBackground(last->data(),5,0,{},0,{}, {last,last->data()},{overlay,overlay->data()});
             pixels=GpuTestAccess::renderAndRead(renderer,cpu,empty,size);

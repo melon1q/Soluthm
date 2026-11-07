@@ -217,6 +217,7 @@ inline bool appendCsv(const std::filesystem::path& file, const std::string& head
 
 // Summary goes to `file`; per-hitch details to <stem>-hitches.csv beside it.
 inline bool append(const std::filesystem::path& file, const std::string& chartUtf8, const Summary& s) {
+    if (s.gpuSubmits + s.gdiFrames == 0) return true; // nothing was shown (tests, aborted starts)
     bool ok = appendCsv(file, csvHeader(), csvRow(chartUtf8, s));
     if (!s.hitches.empty()) {
         std::string rows;
