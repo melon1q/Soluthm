@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "PresentationDiagnostics.h"
 #include <iostream>
 #include <stdexcept>
@@ -59,6 +60,16 @@ int main() { try {
         check(presentdiag::append(file, "empty.bms", presentdiag::Summary{}) && !std::filesystem::exists(file), "empty play was recorded");
     }
     const auto row = presentdiag::csvRow("a\"b.bms", gdi);
+    {   presentdiag::Summary labeled = gdi; labeled.config.variant = "B"; labeled.runId = 42;
+        const auto r = presentdiag::csvRow("x.bms", labeled);
+        check(r.size() > 8 && r.compare(r.size() - 8, 8, ",\"B\",42\n") == 0, "variant/run_id columns missing");
+        presentdiag::Hitch h; h.cause = "loop-stall";
+        const auto hr = presentdiag::hitchRow("x.bms", h, 42);
+        check(hr.size() > 4 && hr.compare(hr.size() - 4, 4, ",42\n") == 0, "hitch run_id missing");
+        check(std::count(hr.begin(), hr.end(), ',') == 11, "hitch column count wrong");
+        const auto header = presentdiag::csvHeader();
+        check(std::count(header.begin(), header.end(), ',') == std::count(r.begin(), r.end(), ','), "column count mismatch");
+    }
     check(row.rfind("\"a\"\"b.bms\",", 0) == 0 && row.find("gdi-fallback") != std::string::npos && row.back() == '\n', "csv row malformed");
     std::cout << "presentation diagnostics tests passed\n"; return 0;
 } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; } }

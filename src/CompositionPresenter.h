@@ -112,6 +112,10 @@ public:
     ~CompositionPresenter() { reset(); }
     void setVsync(bool enabled) { vsync_ = enabled; }
     void setAntialias(bool enabled) { antialias_ = enabled; }
+    // A/B switch: false restores the previous behaviour (always upload HUD regions and
+    // the overlay layer whole, without comparing).
+    void setSkipUnchangedUploads(bool enabled) { skipUnchangedUploads_ = enabled; }
+    bool skipUnchangedUploads() const { return skipUnchangedUploads_; }
     void setDirectComposition(bool enabled) {
         if (directComposition_ == enabled) return;
         reset(); directComposition_ = enabled;
@@ -364,6 +368,7 @@ public:
     const char* lastFailureStage() const { return failStage_; }
     HRESULT lastFailureResult() const { return failHr_; }
 private:
+    bool skipUnchangedUploads_ = true;
     const char* failStage_ = "none";
     HRESULT failHr_ = S_OK;
     void fail(const char* stage, HRESULT hr) { failStage_ = stage; failHr_ = hr; }
@@ -436,7 +441,7 @@ private:
             } else {
                 // Layer buffers are immutable once published. Skip an identical one; otherwise
                 // overwrite the whole bitmap so the driver need not wait for the GPU.
-                const bool same = uploadedLayerPixels_ && dirtyrect::same(uploadedLayerPixels_.get(), size_t(width_),
+                const bool same = skipUnchangedUploads_ && uploadedLayerPixels_ && dirtyrect::same(uploadedLayerPixels_.get(), size_t(width_),
                     hybridLayerPixels_.get(), size_t(width_), width_, height_);
                 if (!same) {
                     if (FAILED(hybridLayer_->CopyFromMemory(nullptr, hybridLayerPixels_.get(), width_ * 4))) return false;
@@ -458,13 +463,14 @@ private:
             HRESULT result = S_OK;
             const size_t area = static_cast<size_t>(rw) * rh;
             // Skip an unchanged region; otherwise overwrite it whole (no partial-update GPU sync).
-            const bool same = region.bitmap && region.snapshot.size() == area &&
+            const bool same = skipUnchangedUploads_ && region.bitmap && region.snapshot.size() == area &&
                 dirtyrect::same(region.snapshot.data(), size_t(rw), source, size_t(width), rw, rh);
             if (same) continue;
             if (!region.bitmap) result = drawingTarget_->CreateBitmap(D2D1::SizeU(rw, rh), source, width * 4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &region.bitmap);
             else result = region.bitmap->CopyFromMemory(nullptr, source, width * 4);
             if (FAILED(result)) { region.snapshot.clear(); return false; }
+            if (!skipUnchangedUploads_) { region.snapshot.clear(); uploadedBytes_ += uint64_t(rw) * rh * 4; continue; }
             region.snapshot.resize(area);
             for (int y = 0; y < rh; ++y)
                 std::memcpy(region.snapshot.data() + static_cast<size_t>(y) * rw, source + static_cast<size_t>(y) * width, static_cast<size_t>(rw) * 4);

@@ -138,6 +138,19 @@ int main() {
             pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
             require(((pixels[2 * size + 20] >> 16) & 255) >= 63, "unchanged generation reuploaded the background");
             require(renderer.uploadedBytes() == bytes, "unchanged hybrid CPU region was uploaded again");
+            {   // A/B switch off: the unchanged region is uploaded whole again (previous behaviour).
+                renderer.setSkipUnchangedUploads(false);
+                const auto before = renderer.uploadedBytes();
+                require(renderer.prepare(window, size, size), "hybrid A/B reuse failed");
+                renderer.hybridBackground(background.data(), 1, 50, {8, 0, 16, size}, 100, {{0, 0, 8, size}});
+                GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+                require(renderer.uploadedBytes() - before == 8 * size * 4, "disabled skip did not re-upload the CPU region");
+                renderer.setSkipUnchangedUploads(true);
+                // Snapshot was dropped while disabled: the first frame back uploads once.
+                require(renderer.prepare(window, size, size), "hybrid A/B restore failed");
+                renderer.hybridBackground(background.data(), 1, 50, {8, 0, 16, size}, 100, {{0, 0, 8, size}});
+                GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+            }
             // A changed CPU pixel uploads its region once (whole, no partial-update sync).
             const auto unchanged = renderer.uploadedBytes();
             cpu[5 * size + 3] = 0xff00ff00u;

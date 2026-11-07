@@ -2545,6 +2545,14 @@ presentdiag::Config currentPresentConfig() {
     c.vsync = gTargetFps == vsyncFps; c.targetFps = gTargetFps < 0 ? 0 : gTargetFps;
     c.composition = gCompositionEnabled; c.directComposition = gDirectCompositionEnabled; c.hybrid = hybridRendererEnabled;
     c.width = gWindowWidth; c.height = gWindowHeight;
+    {
+        wchar_t label[128]{};
+        const DWORD n = GetEnvironmentVariableW(L"SEVENMANIA_DIAG_VARIANT", label, 128);
+        std::string variant;
+        if (n && n < 128) for (const wchar_t* p = label; *p; ++p) if (*p < 128 && *p != L'"' && *p != L',') variant += char(*p);
+        c.variant = (variant.empty() ? std::string("default") : variant) +
+            (gCompositionPresenter.skipUnchangedUploads() ? "" : "+full-hud-upload");
+    }
     MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
     if (GetMonitorInfoW(MonitorFromWindow(gWindow, MONITOR_DEFAULTTONEAREST), &monitor)) {
         DEVMODEW mode{}; mode.dmSize = sizeof(mode);
@@ -2556,6 +2564,10 @@ presentdiag::Config currentPresentConfig() {
     return c;
 }
 void beginPresentDiagnostics() {
+    // SEVENMANIA_SKIP_UNCHANGED_UPLOADS=0 restores always-upload HUD/overlay for A/B runs.
+    wchar_t skip[8]{};
+    const DWORD skipLength = GetEnvironmentVariableW(L"SEVENMANIA_SKIP_UNCHANGED_UPLOADS", skip, 8);
+    gCompositionPresenter.setSkipUnchangedUploads(!(skipLength && skip[0] == L'0'));
     gPresentDiag.begin(currentPresentConfig(), gCompositionPresenter.deferredFrames());
     gDiagLastPaintEntry = {}; gDiagLoopGapMs = 0; gDiagBgaRebuilt = false;
     gDiagUploadBase = gCompositionPresenter.uploadedBytes(); gDiagTextBase = gTextRasterCacheMisses;
