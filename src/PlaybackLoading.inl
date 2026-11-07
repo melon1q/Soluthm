@@ -78,6 +78,7 @@ bool startPreparedChart(bool notifyFailure=true) {
     if(gPlaybackJob.active&&(!gPlaybackJob.consumed||!gPlaybackJob.gpuReady||!gBgaRaster.initialPrepared()))return false;
     const int index=gActiveChartIndex;
     std::wstring error;
+    gSelectionAudio.stopDecision();
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
         setStatus(error);
         if(notifyFailure)MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);

@@ -416,3 +416,7 @@ set_tests_properties(SevenManiaOfficialJudgementIntegrationTests PROPERTIES TIME
 
 target_link_libraries(SevenManiaLauncher PRIVATE sevenmania_skin gdiplus)
 target_link_libraries(SevenManiaLauncherUiTests PRIVATE sevenmania_skin)
+
+foreach(selection_asset decide.mp3 select.mp3)
+ add_custom_command(TARGET BmsPlayer POST_BUILD COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_SOURCE_DIR}/Assets/${selection_asset}" "-DDEST=$<TARGET_FILE_DIR:BmsPlayer>/Assets/${selection_asset}" -P "${CMAKE_SOURCE_DIR}/cmake/CopyOptionalAsset.cmake")
+endforeach()

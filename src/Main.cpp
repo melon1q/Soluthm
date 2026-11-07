@@ -263,7 +263,9 @@ int gDefaultThreadPriority = THREAD_PRIORITY_NORMAL;
 std::wstring gCustomBackgroundName, gBrowseMediaKey, gBrowseAudioKey, gBrowseAudioError;
 std::wstring gMemoryLimitError;
 BrowseBackdrop gBrowseBackdrop;
+#include "SelectionAudio.h"
 SongPreview gSongPreview;
+SelectionAudio gSelectionAudio;
 std::chrono::steady_clock::time_point gBrowseSelectedAt{};
 std::chrono::steady_clock::time_point gBrowseTextStartedAt = std::chrono::steady_clock::now();
 std::wstring gBrowseTextKey;
@@ -1220,7 +1222,7 @@ void updateBrowseMedia() {
 
 void tickBrowseMedia() {
     if(!gPracticeWindow&&!gSettingsWindow&&!gPlaying&&!gLoading&&gSongIndexWorker.hasPending())PostMessageW(gWindow,WM_LIBRARY_INDEX,0,0);
-    if (gPracticeWindow) return;
+    if (gPracticeWindow) {gSelectionAudio.stopMusic();return;}
     updateBrowseMedia();
     // Debounce rapid navigation; do not decode all the songs passed by the cursor.
     const int groupIndex = selectedGroupIndex();
@@ -1232,6 +1234,7 @@ void tickBrowseMedia() {
         gSongPreview.select(gCharts[static_cast<size_t>(index)]); gBrowseAudioKey = gBrowseMediaKey;
     }
     gSongPreview.tick(gVolumes[0], gPreviewVolume, gSoundBufferFrames);
+    if(!gStartupSplash)gSelectionAudio.tickMusic(gVolumes[0],gVolumes[1],gSongPreview.playing(),gSoundBufferFrames);
     const auto error = gSongPreview.lastError();
     if (!error.empty() && error != gBrowseAudioError) {
         gBrowseAudioError = error; setStatus(L"미리보기: " + error);
@@ -1691,6 +1694,7 @@ void beginSelectedChart(bool practice) {
     if(!std::filesystem::is_regular_file(path,sourceError)){setStatus(L"채보가 이동되었거나 라이브러리가 연결되지 않았습니다. F5로 새로고침하세요.");return;}
     if (!gCharts[static_cast<size_t>(index)].playable) { setStatus(gCharts[static_cast<size_t>(index)].blockReason); return; }
     gPractice.enabled = practice;
+    gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
     captureBrowseBackdrop();
     gGpuUnavailable = false;
     stopBrowseMedia();
@@ -5542,6 +5546,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gCompositionPresenter.reset();
         gAudio.stop();
         gSongPreview.shutdown();
+        gSelectionAudio.shutdown();
         gBrowseBackdrop.reset();
         gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
@@ -5797,6 +5802,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     effectLoadError.clear();
     gAudio.loadEffect(L"click", effectAssets / L"click.mp3", effectLoadError);
     gAudio.loadEffect(L"songlistscroll", effectAssets / L"songlistscroll.mp3", effectLoadError);
+    gSelectionAudio.initialize(effectAssets);
 #ifdef BMS_FRAME_DIAGNOSTICS
     gAudio.loadDiagnosticBeep();
 #endif
@@ -5853,6 +5859,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             BMS_PERF_SCOPE(latencyWaitMs);
             latencyFrame = latencyControl.beginFrame();
         }
+        gSelectionAudio.tickDecision();
         gLatencyInputPump = latencyFrame;
         {HUD_SCOPE_IF(InputPump,latencyFrame);
         // Bound message processing so continuous input cannot starve a due frame.
@@ -5943,7 +5950,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()) {
                 InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
             }
-        } else if (!gBrowseMediaKey.empty()) stopBrowseMedia();
+        } else {gSelectionAudio.stopMusic();if(!gBrowseMediaKey.empty())stopBrowseMedia();}
         if (gPlaying && gPaused) {
             const DWORD waitResult = waitForPlaybackWork(nullptr, gShowResourceUsage ? 500 : INFINITE);
             if (gShowResourceUsage && waitResult == WAIT_TIMEOUT) {

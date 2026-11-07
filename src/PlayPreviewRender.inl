@@ -22,7 +22,7 @@ void drawPreviewNotes(HDC dc){
  const double duration=travel/std::max(.001,speed);
  const double phase=std::fmod(time,duration+.35);
  const double y=PLAYFIELD_TOP-gNoteHeight+phase*speed;
- if(phase<=duration)for(int lane=0;lane<8;++lane){
+ if((GetKeyState(VK_CONTROL)&0x8000)&&phase<=duration)for(int lane=0;lane<8;++lane){
   if(!gPlayPreview.group[lane]||y+gNoteHeight<clip.top||y>=judge)continue;
   fillGameRectSubpixel(dc,lanes.left(lane),y,lanes.right(lane),y+gNoteHeight,gPalette[gLaneColors[lane%8]].color,clip);
  }
