@@ -2,6 +2,7 @@
 constexpr int ID_SKIN_LOAD=1290, ID_SKIN_CLEAR=1291, ID_SKIN_ANIMATION=1292, ID_SKIN_RETRY=1293;
 sevenmania::skin::SkinApplication gSkinApplication;
 sevenmania::skin::SkinDataProvider gSkinData;
+void restartSongInformationEntrance(){gSkinApplication.enterScreen(sevenmania::skin::ScreenKind::SongInformation);}
 BrowseBackdrop gSkinTitleBackdrop, gSkinBgaBackdrop, gSkinHybridBackdrop;
 uint64_t gSkinTitleRevision=0, gSkinBgaRevision=0, gSkinHybridRevision=0;
 int gSkinBoxWidth=0, gSkinBoxHeight=0;

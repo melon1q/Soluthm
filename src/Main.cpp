@@ -575,6 +575,7 @@ void stopBrowseMedia();
 std::filesystem::path executableFolder();
 void openSettings();
 void openFullSettings();
+void restartSongInformationEntrance();
 RECT playBgaViewport();
 void layoutControls();
 void saveDisplaySettings();
@@ -2861,7 +2862,7 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
         gSongInformationData.setWide(BindingId::SongTitle,chart.title);gSongInformationData.setWide(BindingId::SongArtist,chart.artist);gSongInformationData.setWide(BindingId::SongGenre,chart.genre);gSongInformationData.setWide(BindingId::ChartLevelText,chart.playLevel);
         gSongInformationData.set(BindingId::SongBpm,chart.initialBpm);gSongInformationData.set(BindingId::InfoNormalNotes,std::int64_t(normal));gSongInformationData.set(BindingId::InfoLongNotes,std::int64_t(holds));gSongInformationData.set(BindingId::InfoDuration,chart.durationSeconds);gSongInformationData.endFrame();
         gSongInfoText=chart.title+L"\n\n"+chart.artist+L"\n"+chart.genre+L"\nBPM  "+number(chart.initialBpm,1)+L"\n"+bms::BmsParser::modeLabel(chart.mode)+L"   LEVEL "+chart.playLevel+L"\n일반 노트  "+std::to_wstring(normal)+L"   롱노트  "+std::to_wstring(holds)+L"\n채보 길이  "+number(chart.durationSeconds,1)+L"초\n\nEsc 또는 클릭으로 닫기";
-        gSongInfoVisible=true;ShowWindow(gList,SW_HIDE);InvalidateRect(gWindow,nullptr,FALSE);return true;
+        restartSongInformationEntrance();gSongInfoVisible=true;ShowWindow(gList,SW_HIDE);InvalidateRect(gWindow,nullptr,FALSE);return true;
     }catch(...){setStatus(L"곡 정보를 읽을 수 없습니다. 파일 경로와 채보를 확인하세요.");return true;}}
 #endif
     for (int slot = 0; slot < 3; ++slot) {

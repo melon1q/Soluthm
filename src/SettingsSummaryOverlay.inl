@@ -15,7 +15,11 @@ RECT summaryElement(const char* id,RECT fallback){
  return fallback;
 }
 RECT summaryRowBounds(int i){auto r=summaryBounds();return summaryElement(("summary-row-"+std::to_string(i)).c_str(),{r.left+16,r.top+64+i*48,r.right-16,r.top+108+i*48});}
-void toggleSummary(){gSummaryVisible=!gSummaryVisible;gSummaryError.clear();SetFocus(gWindow);InvalidateRect(gWindow,nullptr,FALSE);}
+void toggleSummary(){gSummaryVisible=!gSummaryVisible;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+ if(gSummaryVisible)gSkinApplication.enterScreen(sevenmania::skin::ScreenKind::SettingsSummary);
+#endif
+gSummaryError.clear();SetFocus(gWindow);InvalidateRect(gWindow,nullptr,FALSE);}
 void changeSummary(int direction){int id=summaryCommands[gSummaryRow],v=readSettingValue(id);if(id==ID_SPEED)v=std::clamp(v+direction,2,40);else if(id==ID_VOLUME_BASE)v=std::clamp(v+direction*5,0,100);else {int count=id==ID_GROOVE_GAUGE?3:5;v=(v+direction+count)%count;}auto result=settingsController().set(id,v);gSummaryError=result.error;InvalidateRect(gWindow,nullptr,FALSE);}
 bool summaryInput(UINT message,WPARAM key,LPARAM data,HWND source=nullptr){if(!gSummaryVisible)return false;
  if(message==WM_KEYDOWN){if(key==VK_ESCAPE||key==VK_SPACE){if(!(data&(1LL<<30))){toggleSummary();if(key==VK_SPACE)openFullSettings();}}else if(key==VK_UP)gSummaryRow=(gSummaryRow+3)%4;else if(key==VK_DOWN)gSummaryRow=(gSummaryRow+1)%4;else if(key==VK_LEFT||key==VK_RIGHT)changeSummary(key==VK_RIGHT?1:-1);InvalidateRect(gWindow,nullptr,FALSE);return true;}

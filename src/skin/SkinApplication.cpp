@@ -57,7 +57,9 @@ struct SkinApplication::Impl {
     std::array<std::unique_ptr<SkinRenderer>,6> renderers;
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
-    bool gpuFailed{},cpuFailed{},cached{},entered{};
+    bool gpuFailed{},cpuFailed{},cached{};
+    std::array<bool,6> entered{};
+    std::optional<ScreenKind> scene;
     bool judgementRainbow{},needsText=true,imageHud{};
     double judgementOffset{},anchorX{},anchorY{},anchorWidth{},anchorHeight{};
     ScreenKind cachedScreen{};
@@ -75,7 +77,7 @@ struct SkinApplication::Impl {
         const auto play=package->screens.find(ScreenKind::Play);
         if(play==package->screens.end())needsText=true;
         else for(const auto& e:play->second.elements)if(e.visible){if(e.binding=="play.judgement"||(e.binding=="play.judgementCombo"&&!e.hud.images()))needsText=true;if(e.binding=="play.judgementCombo"&&e.hud.images())imageHud=true;}
-        renderers=std::move(prepared);surface=std::move(next);cached=false;cpuFailed=false;
+        renderers=std::move(prepared);surface=std::move(next);cached=false;cpuFailed=false;entered.fill(false);scene.reset();
     }
 };
 SkinApplication::SkinApplication()=default;
@@ -90,6 +92,12 @@ void SkinApplication::setJudgementOffset(double offset) noexcept {if(impl_&&impl
 bool SkinApplication::scrolling() const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->scrolling();}
 bool SkinApplication::hasBox(std::string_view mode,ScreenKind screen) const noexcept {return supports(screen)&&impl_->renderers[static_cast<std::size_t>(screen)]->hasBox(mode);}
 void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height,ScreenKind screen) noexcept {if(supports(screen)&&impl_->renderers[static_cast<std::size_t>(screen)]->updateBox(mode,pixels,width,height))impl_->cached=false;}
+void SkinApplication::enterScreen(ScreenKind screen) noexcept {
+    if(!supports(screen))return;
+    const auto index=static_cast<std::size_t>(screen);
+    impl_->renderers[index]->emit("screen.enter");impl_->entered[index]=true;impl_->cached=false;
+    if(screen!=ScreenKind::SongInformation&&screen!=ScreenKind::SettingsSummary)impl_->scene=screen;
+}
 bool SkinApplication::active() const noexcept {return impl_!=nullptr;}
 const SkinManifest* SkinApplication::manifest() const noexcept {return impl_?&impl_->package->manifest:nullptr;}
 bool SkinApplication::ownsJudgement() const noexcept {
@@ -189,7 +197,8 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
         if(impl_->surface->width!=width||impl_->surface->height!=height)impl_->resize(width,height);
         if(impl_->cpuFailed)return false;
         auto& renderer=*impl_->renderers[static_cast<std::size_t>(snapshot.screen())];
-        if(!impl_->entered||impl_->cachedScreen!=snapshot.screen()){renderer.emit("screen.enter");impl_->entered=true;}
+        const auto screen=snapshot.screen();const bool overlay=screen==ScreenKind::SongInformation||screen==ScreenKind::SettingsSummary;
+        if(!impl_->entered[static_cast<std::size_t>(screen)]||(!overlay&&impl_->scene!=screen))enterScreen(screen);
         renderer.setGearState(impl_->gear);
         renderer.setJudgementRainbow(impl_->judgementRainbow);
         renderer.setJudgementOffset(impl_->judgementOffset);
@@ -218,6 +227,7 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
         if(auto error=impl_->gpu.prepare(impl_->package,ScreenKind::Play,target)){error_=*error;impl_->gpuFailed=true;}
     }
     if(impl_->gpuFailed)return false;
+    if(impl_->scene!=ScreenKind::Play){impl_->gpu.emit("screen.enter");impl_->scene=ScreenKind::Play;}
     impl_->gpu.setGearState(impl_->gear);
     impl_->gpu.setJudgementRainbow(impl_->judgementRainbow);
     impl_->gpu.setJudgementOffset(impl_->judgementOffset);
