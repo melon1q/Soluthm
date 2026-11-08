@@ -98,6 +98,7 @@ int wmain(int argc,wchar_t** argv) {
         for(int category=0;category<5;++category) {
             selectSettingsCategory(category); paintPage(output/(L"settings-category-"+std::to_wstring(category)+L".png"));
             require(gRmlSettingsPageActive,"migrated category failed");
+            {RECT c{};GetClientRect(gRmlSettingsPage.window(),&c);const auto shell=gRmlSettingsPage.bounds("settings-shell");require(shell.top==0&&shell.bottom<=c.bottom,"settings shell is offset or taller than the viewport (stray text before the root?)");}
             const auto snapshot=settingsController().snapshot();
             for(const auto& binding:rmlSettingBindings()) {
                 const auto expected=std::to_string(snapshot.at(bms::SettingsController::canonicalId(binding.command)));
