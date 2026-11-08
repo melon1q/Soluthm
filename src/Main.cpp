@@ -129,6 +129,8 @@ bms::ui::SongFolderNavigation gSongFolders;
 
 namespace {
 void beginPresentDiagnostics();void finishPresentDiagnostics();void prewarmPlayText();bool gPrewarmTextPending=false;
+void applyPresentTuning();void updateVblankAlignment();
+bool gVblankPacing = false;std::chrono::nanoseconds gVblankLead{std::chrono::microseconds(2000)};
 
 constexpr int ID_OPEN = 1001;
 constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [Shift + Enter] 연습모드   [Space] 설정   [F2] 곡 폴더 열기   [F5] 다시 검색";
@@ -2551,7 +2553,9 @@ presentdiag::Config currentPresentConfig() {
         std::string variant;
         if (n && n < 128) for (const wchar_t* p = label; *p; ++p) if (*p < 128 && *p != L'"' && *p != L',') variant += char(*p);
         c.variant = (variant.empty() ? std::string("default") : variant) +
-            (gCompositionPresenter.skipUnchangedUploads() ? "+skip-hud-upload" : "");
+            (gCompositionPresenter.skipUnchangedUploads() ? "+skip-hud-upload" : "") +
+            (gVblankPacing ? "+vblank" + std::to_string(gVblankLead.count() / 1000) + "us" : "") +
+            (gCompositionPresenter.frameLatency() != 1 ? "+latency" + std::to_string(gCompositionPresenter.frameLatency()) : "");
     }
     MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
     if (GetMonitorInfoW(MonitorFromWindow(gWindow, MONITOR_DEFAULTTONEAREST), &monitor)) {
@@ -2562,6 +2566,35 @@ presentdiag::Config currentPresentConfig() {
         c.coversMonitor = GetWindowRect(gWindow, &window) && EqualRect(&window, &monitor.rcMonitor);
     }
     return c;
+}
+// Experimental pacing switches, read once at startup (A/B runs via tools/Start-PresentVariant.ps1).
+//   SEVENMANIA_VBLANK_PACING=1      align frame starts to DWM vblanks (VSync, or cap <= refresh)
+//   SEVENMANIA_VBLANK_LEAD_US=2000  start that long before the target vblank
+//   SEVENMANIA_FRAME_LATENCY=2      output queue depth (default 1)
+long long environmentInteger(const wchar_t* name, long long fallback) {
+    wchar_t text[32]{};
+    const DWORD n = GetEnvironmentVariableW(name, text, 32);
+    if (!n || n >= 32) return fallback;
+    wchar_t* end{}; const long long value = std::wcstoll(text, &end, 10);
+    return end != text ? value : fallback;
+}
+void applyPresentTuning() {
+    gVblankPacing = environmentInteger(L"SEVENMANIA_VBLANK_PACING", 0) == 1;
+    gVblankLead = std::chrono::microseconds(std::clamp<long long>(environmentInteger(L"SEVENMANIA_VBLANK_LEAD_US", 2000), 200, 8000));
+    gCompositionPresenter.setFrameLatency(static_cast<unsigned>(std::clamp<long long>(environmentInteger(L"SEVENMANIA_FRAME_LATENCY", 1), 1, 3)));
+}
+void updateVblankAlignment() {
+    if (!gVblankPacing) { gFramePacer.clearVblank(); return; }
+    DWM_TIMING_INFO info{}; info.cbSize = sizeof(info);
+    LARGE_INTEGER now{}, frequency{};
+    if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || !info.qpcRefreshPeriod || !info.qpcVBlank ||
+        !QueryPerformanceCounter(&now) || !QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) {
+        gFramePacer.clearVblank(); return;
+    }
+    const auto steadyNow = std::chrono::steady_clock::now();
+    const auto toNs = [&](long long ticks) { return std::chrono::nanoseconds(static_cast<long long>(static_cast<double>(ticks) * 1e9 / static_cast<double>(frequency.QuadPart))); };
+    const auto vblank = steadyNow - toNs(static_cast<long long>(now.QuadPart) - static_cast<long long>(info.qpcVBlank));
+    gFramePacer.alignToVblank(vblank, toNs(static_cast<long long>(info.qpcRefreshPeriod)), gVblankLead);
 }
 void beginPresentDiagnostics() {
     // SEVENMANIA_SKIP_UNCHANGED_UPLOADS=1 opts into skipping unchanged HUD/overlay uploads (A/B runs).
@@ -6278,6 +6311,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     UpdateWindow(window);
     scanFolders({}); // Only explicitly registered sources; LastFolder is not a source.
     if (!gLoading) finishStartupSplash();
+    applyPresentTuning();
     MSG message{};
     bool running = true;
     while (running) {
@@ -6398,6 +6432,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                     MsgWaitForMultipleObjectsEx(0, nullptr, static_cast<DWORD>(cpuWait), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                 updatePlaybackFrame();
                 latencyControl.endFrame();
+                updateVblankAlignment();
                 gFramePacer.advance();
                 continue;
             }

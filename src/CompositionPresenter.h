@@ -115,6 +115,13 @@ public:
     // A/B switch (default off): true skips HUD region/overlay uploads whose pixels did not
     // change. Measured on dive_l7 (cap 600, 240Hz) it raised missed intervals, so it is opt-in.
     void setSkipUnchangedUploads(bool enabled) { skipUnchangedUploads_ = enabled; }
+    // Output queue depth (1 = lowest latency). 2 absorbs VSync jitter at +1 refresh latency.
+    void setFrameLatency(unsigned frames) {
+        frames = std::clamp(frames, 1u, 3u);
+        if (frames == frameLatency_) return;
+        reset(); frameLatency_ = frames;
+    }
+    unsigned frameLatency() const { return frameLatency_; }
     bool skipUnchangedUploads() const { return skipUnchangedUploads_; }
     void setDirectComposition(bool enabled) {
         if (directComposition_ == enabled) return;
@@ -181,7 +188,7 @@ public:
             adapter->GetDesc(&adapterInfo);
             lowLatency_.attach({device_.Get(), adapterInfo.VendorId});
             Ptr<IDXGISwapChain2> latencySwap;
-            if (FAILED(swap_.As(&latencySwap)) || FAILED(latencySwap->SetMaximumFrameLatency(1)) ||
+            if (FAILED(swap_.As(&latencySwap)) || FAILED(latencySwap->SetMaximumFrameLatency(frameLatency_)) ||
                 !(presentationReady_ = latencySwap->GetFrameLatencyWaitableObject())) { fail("latency", E_FAIL); reset(); return false; }
             // Draw into our own texture, which the compositor never holds. Updating a
             // displayed backbuffer can otherwise stall even when Present uses interval 0.
@@ -368,6 +375,7 @@ public:
     const char* lastFailureStage() const { return failStage_; }
     HRESULT lastFailureResult() const { return failHr_; }
 private:
+    unsigned frameLatency_ = 1;
     bool skipUnchangedUploads_ = false; // off by default: skipping measured 340-467 vs 128 hitches
     const char* failStage_ = "none";
     HRESULT failHr_ = S_OK;

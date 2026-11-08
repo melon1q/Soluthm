@@ -5,14 +5,23 @@
   -Variant labels the run (CSV "variant" column). HUD/overlay regions are uploaded whole
   every frame by default. -SkipUnchanged opts into skipping unchanged uploads
   (SEVENMANIA_SKIP_UNCHANGED_UPLOADS=1) and appends "+skip-hud-upload" to the label.
+  -VblankPacing aligns frame starts to DWM vblanks (VSync, or a cap at 1x/2x.. the refresh);
+  -VblankLeadUs sets how early before the vblank a frame starts (default 2000).
+  -FrameLatency sets the output queue depth (default 1; 2 adds one refresh of latency).
+  Each switch is appended to the CSV variant label automatically.
   FPS mode (VSYNC / cap 240 / cap 600) is the in-game setting and is recorded separately.
 .EXAMPLE
   .\tools\Start-PresentVariant.ps1 -Variant full
   .\tools\Start-PresentVariant.ps1 -Variant skip -SkipUnchanged
+  .\tools\Start-PresentVariant.ps1 -Variant pace -VblankPacing
+  .\tools\Start-PresentVariant.ps1 -Variant pace -VblankPacing -FrameLatency 2
 #>
 param(
     [Parameter(Mandatory)][string]$Variant,
     [switch]$SkipUnchanged,
+    [switch]$VblankPacing,
+    [ValidateRange(200, 8000)][int]$VblankLeadUs = 2000,
+    [ValidateRange(1, 3)][int]$FrameLatency = 1,
     [string]$Exe
 )
 $root = Split-Path -Parent $PSScriptRoot
@@ -20,5 +29,8 @@ if (-not $Exe) { $Exe = Join-Path $root 'build-rmlui-song-list\Release\BmsPlayer
 if (-not (Test-Path $Exe)) { throw "BmsPlayer.exe not found: $Exe" }
 $env:SEVENMANIA_DIAG_VARIANT = $Variant
 $env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS = if ($SkipUnchanged) { '1' } else { '0' }
+$env:SEVENMANIA_VBLANK_PACING = if ($VblankPacing) { '1' } else { '0' }
+$env:SEVENMANIA_VBLANK_LEAD_US = "$VblankLeadUs"
+$env:SEVENMANIA_FRAME_LATENCY = "$FrameLatency"
 Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe)
-Write-Host "Started $Exe  variant=$Variant  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)"
+Write-Host "Started $Exe  variant=$Variant  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)  vblank=$($env:SEVENMANIA_VBLANK_PACING) lead=${VblankLeadUs}us  latency=$FrameLatency"
