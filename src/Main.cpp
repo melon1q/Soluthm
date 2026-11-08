@@ -130,7 +130,16 @@ bms::ui::SongFolderNavigation gSongFolders;
 namespace {
 void beginPresentDiagnostics();void finishPresentDiagnostics();void prewarmPlayText();bool gPrewarmTextPending=false;
 void applyPresentTuning();void updateVblankAlignment();
-bool gVblankPacing = false;std::chrono::nanoseconds gVblankLead{std::chrono::microseconds(2000)};
+// Pacing toggles (env, read at startup):
+//   SEVENMANIA_CAP_VBLANK_PACING=0/1    FPS caps at a refresh multiple (default 1)
+//   SEVENMANIA_VSYNC_VBLANK_PACING=0/1  VSync mode (default 0)
+//   SEVENMANIA_VSYNC_READY_WAKE=0/1     VSync+aligned: on a busy queue, fall back to ready-signal
+//                                       painting for a while instead of waiting a refresh (default 1)
+//   SEVENMANIA_ALIGNED_STALL_CLASSIFIER=0/1  diagnostics: aligned loop-stall threshold (default 1)
+//   SEVENMANIA_VBLANK_PACING=1/0        legacy: both pacing toggles on/off
+bool gCapVblankPacing = true, gVsyncVblankPacing = false, gVsyncReadyWake = true, gAlignedStallClassifier = true;
+std::chrono::nanoseconds gVblankLead{std::chrono::microseconds(2000)};
+bool vblankPacingForMode();
 // No-input benchmark (SEVENMANIA_NO_INPUT_BENCHMARK=1): lane input ignored, every note MISS,
 // keysounds triggered at note time, gauge never ends the play, nothing is saved.
 bool gNoInputBenchmark = false;size_t gBenchmarkSoundIndex = 0;
@@ -2583,7 +2592,10 @@ presentdiag::Config currentPresentConfig() {
         if (n && n < 128) for (const wchar_t* p = label; *p; ++p) if (*p < 128 && *p != L'"' && *p != L',') variant += char(*p);
         c.variant = (variant.empty() ? std::string("default") : variant) +
             (gCompositionPresenter.skipUnchangedUploads() ? "+skip-hud-upload" : "") +
-            (gVblankPacing ? "+vblank" + std::to_string(gVblankLead.count() / 1000) + "us" : "") +
+            (gCapVblankPacing ? "+cap-vblank" : "") + (gVsyncVblankPacing ? "+vsync-vblank" : "") +
+            (gVsyncVblankPacing && gVsyncReadyWake ? "+ready-wake" : "") +
+            (gVblankLead != std::chrono::microseconds(2000) ? "+lead" + std::to_string(gVblankLead.count() / 1000) + "us" : "") +
+            (gAlignedStallClassifier ? "" : "+raw-stall") +
             (gCompositionPresenter.frameLatency() != 1 ? "+latency" + std::to_string(gCompositionPresenter.frameLatency()) : "") +
             (gNoInputBenchmark ? "+noinput" : "");
     }
@@ -2594,6 +2606,15 @@ presentdiag::Config currentPresentConfig() {
             c.refreshHz = int(mode.dmDisplayFrequency);
         RECT window{};
         c.coversMonitor = GetWindowRect(gWindow, &window) && EqualRect(&window, &monitor.rcMonitor);
+    }
+    {   // Mirrors FramePacer: VSync, or a cap within 5% of an integer multiple of the refresh period.
+        bool multiple = false;
+        if (c.refreshHz > 0 && c.targetFps > 0 && c.targetFps * 20 <= c.refreshHz * 21) {
+            const double ratio = double(c.refreshHz) / c.targetFps; const double step = std::max(1.0, std::round(ratio));
+            multiple = std::abs(ratio - step) <= 0.05 * step;
+        }
+        c.vblankAligned = vblankPacingForMode() && c.refreshHz > 0 && (c.vsync || multiple);
+        c.alignedStallClassifier = gAlignedStallClassifier;
     }
     return c;
 }
@@ -2608,14 +2629,19 @@ long long environmentInteger(const wchar_t* name, long long fallback) {
     wchar_t* end{}; const long long value = std::wcstoll(text, &end, 10);
     return end != text ? value : fallback;
 }
+bool vblankPacingForMode() { return gTargetFps == vsyncFps ? gVsyncVblankPacing : gCapVblankPacing; }
 void applyPresentTuning() {
-    gVblankPacing = environmentInteger(L"SEVENMANIA_VBLANK_PACING", 0) == 1;
+    const long long legacy = environmentInteger(L"SEVENMANIA_VBLANK_PACING", -1);
+    gCapVblankPacing = environmentInteger(L"SEVENMANIA_CAP_VBLANK_PACING", legacy >= 0 ? legacy : 1) == 1;
+    gVsyncVblankPacing = environmentInteger(L"SEVENMANIA_VSYNC_VBLANK_PACING", legacy >= 0 ? legacy : 0) == 1;
+    gVsyncReadyWake = environmentInteger(L"SEVENMANIA_VSYNC_READY_WAKE", 1) == 1;
+    gAlignedStallClassifier = environmentInteger(L"SEVENMANIA_ALIGNED_STALL_CLASSIFIER", 1) == 1;
     gNoInputBenchmark = environmentInteger(L"SEVENMANIA_NO_INPUT_BENCHMARK", 0) == 1;
     gVblankLead = std::chrono::microseconds(std::clamp<long long>(environmentInteger(L"SEVENMANIA_VBLANK_LEAD_US", 2000), 200, 8000));
     gCompositionPresenter.setFrameLatency(static_cast<unsigned>(std::clamp<long long>(environmentInteger(L"SEVENMANIA_FRAME_LATENCY", 1), 1, 3)));
 }
 void updateVblankAlignment() {
-    if (!gVblankPacing) { gFramePacer.clearVblank(); return; }
+    if (!vblankPacingForMode()) { gFramePacer.clearVblank(); return; }
     DWM_TIMING_INFO info{}; info.cbSize = sizeof(info);
     LARGE_INTEGER now{}, frequency{};
     if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || !info.qpcRefreshPeriod || !info.qpcVBlank ||
@@ -5946,6 +5972,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 return 0;
             }
             if (hybridRendererEnabled && gGpuFrame && gTargetFps == vsyncFps && !gCompositionPresenter.canBeginHybridFrame()) {
+                // Aligned VSync found the queue still busy: paint on the ready signal (the
+                // pre-alignment behaviour) for ~0.25 s rather than waiting for the next slot.
+                if (gVsyncReadyWake && gFramePacer.vblankAligned()) gFramePacer.suspendVblank(60);
                 // Keep audio/input/judgement updates running, but avoid painting
                 // CPU gear/HUD frames the compositor cannot accept yet.
                 BMS_PERF_SET(presentDeferred, true);

@@ -40,6 +40,11 @@ struct FramePacerTestAccess {
         FramePacer f; f.reset(600); f.alignToVblank(vblank, refresh, lead); f.advance(); require(!f.vblankAligned(), "cap above refresh was aligned");
         f.clearVblank(); FramePacer n; n.reset(-1); n.advance(); require(!n.vblankAligned(), "alignment active without vblank data");
         require(c.pollBeforeDeadline() == (c.deadline_ - steady_clock::now() < microseconds(500)), "aligned poll window wrong");
+        // Ready-wake fallback: suspended alignment resumes after the requested frames.
+        FramePacer s; s.reset(-1); s.alignToVblank(vblank, refresh, lead); s.advance(); require(s.vblankAligned(), "VSync did not align");
+        s.suspendVblank(2); s.advance(); require(!s.vblankAligned(), "suspended pacer stayed aligned");
+        s.advance(); require(s.vblankAligned(), "pacer did not resume alignment after suspension");
+        s.reset(-1); require(s.suspendedFrames() == 0, "reset kept a suspension");
     }
 };
 

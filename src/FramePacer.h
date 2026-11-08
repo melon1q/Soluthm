@@ -25,7 +25,7 @@ public:
         const int limit = fps <= 0 ? unlimitedFpsLimit : fps;
         cappedUnlimited_ = fps == 0;
         vsyncMode_ = fps < 0;
-        alignedActive_ = false; lastVblankTarget_ = {};
+        alignedActive_ = false; lastVblankTarget_ = {}; suspendedFrames_ = 0;
         minimumStartInterval_ = fps == 0 || fps >= 500;
         period_ = std::chrono::nanoseconds((1'000'000'000LL + limit - 1) / limit);
         deadline_ = Clock::now();
@@ -43,9 +43,13 @@ public:
         vblank_ = vblank; refresh_ = refresh; lead_ = lead; hasVblank_ = refresh.count() > 0;
     }
     void clearVblank() { hasVblank_ = false; alignedActive_ = false; lastVblankTarget_ = {}; }
+    // Fall back to the free-running grid (and ready-signal painting) for `frames` frames.
+    void suspendVblank(int frames) { suspendedFrames_ = std::max(suspendedFrames_, frames); lastVblankTarget_ = {}; }
+    int suspendedFrames() const { return suspendedFrames_; }
     bool vblankAligned() const { return alignedActive_; }
     void advance() {
-        alignedActive_ = hasVblank_ && (vsyncMode_ || nearRefreshMultiple());
+        if (suspendedFrames_ > 0) --suspendedFrames_;
+        alignedActive_ = hasVblank_ && suspendedFrames_ == 0 && (vsyncMode_ || nearRefreshMultiple());
         if (alignedActive_) { advanceToVblank(Clock::now()); return; }
         if (HUD_LEGACY_REFLEX()?cappedUnlimited_:minimumStartInterval_) {
             // A ceiling is a minimum start-to-start interval, not a fixed grid.
@@ -101,6 +105,7 @@ private:
     HANDLE timer_{};
     bool cappedUnlimited_{},minimumStartInterval_{},vsyncMode_{};
     bool hasVblank_{},alignedActive_{};
+    int suspendedFrames_{};
     Clock::time_point vblank_{}, lastVblankTarget_{};
     std::chrono::nanoseconds refresh_{}, lead_{};
     Clock::time_point deadline_{ Clock::now() };

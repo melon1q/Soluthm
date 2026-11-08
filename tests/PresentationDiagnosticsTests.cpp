@@ -59,6 +59,19 @@ int main() { try {
         std::error_code error; std::filesystem::remove(file, error);
         check(presentdiag::append(file, "empty.bms", presentdiag::Summary{}) && !std::filesystem::exists(file), "empty play was recorded");
     }
+    {   // Aligned pacing wakes once per refresh: a 4.17 ms loop gap is not a stall.
+        presentdiag::Hitch h; h.maxPaintMs = 0.3; h.maxLoopGapMs = 4.17;
+        check(std::string_view(presentdiag::hitchCause(h, 4.1667, 0)) == "loop-stall", "raw classifier changed");
+        check(std::string_view(presentdiag::hitchCause(h, 4.1667, 0, 4.1667 * 1.4)) == "gpu-or-compositor", "aligned gap misread as stall");
+        h.maxLoopGapMs = 7.0;
+        check(std::string_view(presentdiag::hitchCause(h, 4.1667, 0, 4.1667 * 1.4)) == "loop-stall", "real aligned stall missed");
+        presentdiag::Config c; c.vsync = true; c.refreshHz = 240; c.vblankAligned = true;
+        presentdiag::Session s; auto t = Clock::time_point{} + std::chrono::seconds(1); s.begin(c, 0, t);
+        presentdiag::FrameWork w; w.paintMs = 0.3; w.loopGapMs = 4.17;
+        s.work({}); t += microseconds(4167); s.submitted(true, t);
+        s.work(w); t += microseconds(8334); s.submitted(true, t);
+        check(s.finish(0, t).hitchCount("gpu-or-compositor") == 1, "session ignored aligned classifier");
+    }
     const auto row = presentdiag::csvRow("a\"b.bms", gdi);
     {   presentdiag::Summary labeled = gdi; labeled.config.variant = "B"; labeled.runId = 42;
         const auto r = presentdiag::csvRow("x.bms", labeled);

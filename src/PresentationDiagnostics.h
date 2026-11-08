@@ -24,6 +24,8 @@ struct Config {
     int refreshHz{};          // 0 = unknown
     int width{}, height{};
     bool coversMonitor{};     // borderless/fullscreen candidate for independent flip
+    bool vblankAligned{};     // frame starts aligned to vblanks (one wake per refresh)
+    bool alignedStallClassifier{true}; // with vblankAligned: loop-stall needs > 1.4x the interval
     std::string variant{"default"}; // A/B label (SEVENMANIA_DIAG_VARIANT and switches)
 };
 
@@ -43,14 +45,14 @@ struct Hitch {
 };
 
 // Most likely reason a submission gap exceeded 1.5x the expected interval.
-inline const char* hitchCause(const Hitch& h, double expectedMs, uint64_t frameBytes) {
+inline const char* hitchCause(const Hitch& h, double expectedMs, uint64_t frameBytes, double loopStallMs = 0) {
     if (h.maxPaintMs + h.maxPresentMs >= expectedMs * 0.75) {
         if (h.bgaRebuilds) return "cpu-bga-rebuild";
         if (h.textMisses) return "cpu-text-miss";
         if (frameBytes && h.uploadBytes >= frameBytes / 2) return "cpu-upload";
         return h.maxPresentMs > h.maxPaintMs ? "cpu-present" : "cpu-paint";
     }
-    if (h.maxLoopGapMs >= expectedMs) return "loop-stall";
+    if (h.maxLoopGapMs >= (loopStallMs > 0 ? loopStallMs : expectedMs)) return "loop-stall";
     return "gpu-or-compositor";
 }
 
@@ -121,7 +123,8 @@ public:
                 if (intervals_.size() < intervals_.capacity()) intervals_.push_back(interval);
                 if (expectedMs_ > 0 && interval > expectedMs_ * 1.5 && hitches_.size() < 4096) {
                     Hitch h = pending_; h.atSeconds = seconds(now); h.intervalMs = interval;
-                    h.cause = hitchCause(h, expectedMs_, uint64_t(config_.width) * config_.height * 4);
+                    const double stallMs = config_.vblankAligned && config_.alignedStallClassifier ? expectedMs_ * 1.4 : expectedMs_;
+                    h.cause = hitchCause(h, expectedMs_, uint64_t(config_.width) * config_.height * 4, stallMs);
                     hitches_.push_back(h);
                 }
             }

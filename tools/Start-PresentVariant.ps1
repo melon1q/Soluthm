@@ -2,28 +2,40 @@
 .SYNOPSIS
   Launch SevenMania with an A/B presentation label for presentation-diagnostics.csv.
 .DESCRIPTION
-  -Variant labels the run (CSV "variant" column). HUD/overlay regions are uploaded whole
-  every frame by default. -SkipUnchanged opts into skipping unchanged uploads
-  (SEVENMANIA_SKIP_UNCHANGED_UPLOADS=1) and appends "+skip-hud-upload" to the label.
-  -VblankPacing aligns frame starts to DWM vblanks (VSync, or a cap at 1x/2x.. the refresh);
-  -VblankLeadUs sets how early before the vblank a frame starts (default 2000).
-  -FrameLatency sets the output queue depth (default 1; 2 adds one refresh of latency).
-  -NoInputBenchmark plays without input: every note MISS, keysounds at note time, BGA and
-  notes rendered normally, gauge never fails, no play record is saved, keeps running when the
-  window loses focus ("BENCH · NO INPUT" badge at the top-left).
-  Close any running BmsPlayer first: switches are read once at startup.
-  Each switch is appended to the CSV variant label automatically.
-  FPS mode (VSYNC / cap 240 / cap 600) is the in-game setting and is recorded separately.
+  Every switch is read once at startup (close any running BmsPlayer first) and is appended
+  to the CSV "variant" label automatically. FPS mode (VSYNC / cap 240 / cap 600) is the
+  in-game setting and is recorded separately.
+
+  Upload
+    -SkipUnchanged      skip unchanged HUD/overlay uploads (default off; measured worse)
+  Pacing
+    -CapPacing On|Off   FPS caps at a refresh multiple start each frame before a vblank (default On)
+    -VsyncPacing        same alignment in VSync mode (default off)
+    -NoReadyWake        VSync+aligned: do NOT fall back to ready-signal painting when the
+                        output queue is still busy (default: fallback on)
+    -VblankPacing       legacy: turn both cap and VSync alignment on
+    -VblankLeadUs N     how early before the vblank a frame starts (default 2000)
+    -FrameLatency N     output queue depth (default 1; 2 adds one refresh of latency)
+  Diagnostics
+    -RawStallClassifier with aligned pacing, keep the old loop-stall threshold (1.0x interval)
+  Benchmark
+    -NoInputBenchmark   every note MISS, keysounds at note time, BGA/notes rendered, no miss
+                        layer, gauge never fails, no record saved, keeps running without focus
+                        ("BENCH · NO INPUT" badge at the top-left)
 .EXAMPLE
-  .\tools\Start-PresentVariant.ps1 -Variant full
-  .\tools\Start-PresentVariant.ps1 -Variant skip -SkipUnchanged
-  .\tools\Start-PresentVariant.ps1 -Variant pace -VblankPacing
-  .\tools\Start-PresentVariant.ps1 -Variant pace -VblankPacing -FrameLatency 2
+  .\tools\Start-PresentVariant.ps1 -Variant base -CapPacing Off -NoInputBenchmark
+  .\tools\Start-PresentVariant.ps1 -Variant pace -NoInputBenchmark
+  .\tools\Start-PresentVariant.ps1 -Variant vsync -VsyncPacing -NoInputBenchmark
+  .\tools\Start-PresentVariant.ps1 -Variant vsync -VsyncPacing -NoReadyWake -NoInputBenchmark
 #>
 param(
     [Parameter(Mandatory)][string]$Variant,
     [switch]$SkipUnchanged,
+    [ValidateSet('On', 'Off')][string]$CapPacing = 'On',
+    [switch]$VsyncPacing,
+    [switch]$NoReadyWake,
     [switch]$VblankPacing,
+    [switch]$RawStallClassifier,
     [switch]$NoInputBenchmark,
     [ValidateRange(200, 8000)][int]$VblankLeadUs = 2000,
     [ValidateRange(1, 3)][int]$FrameLatency = 1,
@@ -32,11 +44,18 @@ param(
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Exe) { $Exe = Join-Path $root 'build-rmlui-song-list\Release\BmsPlayer.exe' }
 if (-not (Test-Path $Exe)) { throw "BmsPlayer.exe not found: $Exe" }
+$on = { param($value) if ($value) { '1' } else { '0' } }
+Remove-Item Env:SEVENMANIA_VBLANK_PACING -ErrorAction SilentlyContinue
 $env:SEVENMANIA_DIAG_VARIANT = $Variant
-$env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS = if ($SkipUnchanged) { '1' } else { '0' }
-$env:SEVENMANIA_VBLANK_PACING = if ($VblankPacing) { '1' } else { '0' }
+$env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS = & $on $SkipUnchanged
+$env:SEVENMANIA_CAP_VBLANK_PACING = & $on ($VblankPacing -or $CapPacing -eq 'On')
+$env:SEVENMANIA_VSYNC_VBLANK_PACING = & $on ($VblankPacing -or $VsyncPacing)
+$env:SEVENMANIA_VSYNC_READY_WAKE = & $on (-not $NoReadyWake)
+$env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER = & $on (-not $RawStallClassifier)
 $env:SEVENMANIA_VBLANK_LEAD_US = "$VblankLeadUs"
 $env:SEVENMANIA_FRAME_LATENCY = "$FrameLatency"
-$env:SEVENMANIA_NO_INPUT_BENCHMARK = if ($NoInputBenchmark) { '1' } else { '0' }
+$env:SEVENMANIA_NO_INPUT_BENCHMARK = & $on $NoInputBenchmark
 Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe)
-Write-Host "Started $Exe  variant=$Variant  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)  vblank=$($env:SEVENMANIA_VBLANK_PACING) lead=${VblankLeadUs}us  latency=$FrameLatency  noinput=$($env:SEVENMANIA_NO_INPUT_BENCHMARK)"
+Write-Host ("Started $Exe`n  variant=$Variant  cap-vblank=$($env:SEVENMANIA_CAP_VBLANK_PACING)  vsync-vblank=$($env:SEVENMANIA_VSYNC_VBLANK_PACING)" +
+    "  ready-wake=$($env:SEVENMANIA_VSYNC_READY_WAKE)  lead=${VblankLeadUs}us  latency=$FrameLatency" +
+    "`n  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER)  noinput=$($env:SEVENMANIA_NO_INPUT_BENCHMARK)")
