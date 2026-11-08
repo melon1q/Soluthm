@@ -112,8 +112,8 @@ public:
     ~CompositionPresenter() { reset(); }
     void setVsync(bool enabled) { vsync_ = enabled; }
     void setAntialias(bool enabled) { antialias_ = enabled; }
-    // A/B switch: false restores the previous behaviour (always upload HUD regions and
-    // the overlay layer whole, without comparing).
+    // A/B switch (default off): true skips HUD region/overlay uploads whose pixels did not
+    // change. Measured on dive_l7 (cap 600, 240Hz) it raised missed intervals, so it is opt-in.
     void setSkipUnchangedUploads(bool enabled) { skipUnchangedUploads_ = enabled; }
     bool skipUnchangedUploads() const { return skipUnchangedUploads_; }
     void setDirectComposition(bool enabled) {
@@ -368,7 +368,7 @@ public:
     const char* lastFailureStage() const { return failStage_; }
     HRESULT lastFailureResult() const { return failHr_; }
 private:
-    bool skipUnchangedUploads_ = true;
+    bool skipUnchangedUploads_ = false; // off by default: skipping measured 340-467 vs 128 hitches
     const char* failStage_ = "none";
     HRESULT failHr_ = S_OK;
     void fail(const char* stage, HRESULT hr) { failStage_ = stage; failHr_ = hr; }

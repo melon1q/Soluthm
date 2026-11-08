@@ -124,6 +124,8 @@ int main() {
         {
             constexpr int size = 64;
             std::vector<uint32_t> background(size * size, 0xff804020u), cpu(size * size, 0xff204080u), empty(size * size, 0);
+            require(!CompositionPresenter{}.skipUnchangedUploads(), "unchanged-upload skipping must be off by default");
+            renderer.setSkipUnchangedUploads(true); // opt-in path
             require(renderer.prepare(window, size, size), "hybrid setup failed");
             renderer.hybridBackground(background.data(), 1, 50, {8, 0, 16, size}, 100, {{0, 0, 8, size}});
             auto pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
