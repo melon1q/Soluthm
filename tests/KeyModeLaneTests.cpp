@@ -2,6 +2,7 @@
 #include "BmsParser.h"
 #include "ChartOptions.h"
 #include "ChartRules.h"
+#include "ControllerModel.h"
 #include "KeyLaneMap.h"
 #include "KeyProfiles.h"
 
@@ -189,6 +190,67 @@ void testLaneKeyMapping() {
     }
 }
 
+void testControllerSlots() {
+    using bms::ChartMode;
+    // 7K/5K: 슬롯 = 레인, 2P 슬롯은 사용되지 않는다.
+    check(bms::controllerSlotLane(ChartMode::SevenKey, 0) == 0 && bms::controllerSlotLane(ChartMode::SevenKey, 7) == 7, "7K slots 0..7");
+    check(bms::controllerSlotLane(ChartMode::SevenKey, 8) == -1 && bms::controllerSlotLane(ChartMode::SevenKey, 15) == -1, "7K has no 2P slots");
+    check(bms::controllerSlotLane(ChartMode::FiveKey, 5) == 5 && bms::controllerSlotLane(ChartMode::FiveKey, 6) == -1, "5K slots 0..5");
+    // DP: 슬롯 = 레인. 10K의 빈 레인(6,7,14,15)은 사용되지 않는다.
+    check(bms::controllerSlotLane(ChartMode::FourteenKey, 8) == 8 && bms::controllerSlotLane(ChartMode::FourteenKey, 15) == 15, "14K 2P slots map to lanes 8..15");
+    check(bms::controllerSlotLane(ChartMode::TenKey, 13) == 13 && bms::controllerSlotLane(ChartMode::TenKey, 14) == -1 && bms::controllerSlotLane(ChartMode::TenKey, 7) == -1, "10K unused slots");
+    // PMS: 스크래치 없음. 1P 건반 1-7 -> 레인 0-6, 2P 건반 1-2 -> 레인 7-8.
+    check(bms::controllerSlotLane(ChartMode::PopnNine, 0) == -1 && bms::controllerSlotLane(ChartMode::PopnNine, 8) == -1, "PMS ignores scratch slots");
+    check(bms::controllerSlotLane(ChartMode::PopnNine, 1) == 0 && bms::controllerSlotLane(ChartMode::PopnNine, 7) == 6, "PMS 1P keys -> lanes 0..6");
+    check(bms::controllerSlotLane(ChartMode::PopnNine, 9) == 7 && bms::controllerSlotLane(ChartMode::PopnNine, 10) == 8 && bms::controllerSlotLane(ChartMode::PopnNine, 11) == -1, "PMS 2P keys -> lanes 7,8");
+    std::set<int> lanes;
+    for (int slot = 0; slot < 16; ++slot) if (const int lane = bms::controllerSlotLane(ChartMode::PopnNine, slot); lane >= 0) check(lanes.insert(lane).second, "PMS slot->lane is injective");
+    check(lanes.size() == 9, "PMS covers all nine lanes");
+
+    bms::controller::Config config;
+    config.enabled = true;
+    config.keys2p[0] = 20;
+    config.scratch2pCw = 30;
+    bms::controller::Mapper mapper;
+    bms::controller::Sample sample;
+    sample.connected = true;
+    sample.axes.fill(32767);
+    mapper.update(config, sample, 0, true);
+    sample.buttons[20] = true;
+    sample.buttons[30] = true;
+    const auto state = mapper.update(config, sample, 5, true);
+    check(state.lanes[9] && state.lanes[8], "controller 2P key and scratch buttons map to slots 9 and 8");
+    check(!state.lanes[1] && !state.lanes[0], "2P buttons do not leak into 1P slots");
+}
+
+void testKeyProfileLoad() {
+    const auto ini = std::filesystem::temp_directory_path() / L"BmsKeyModeLaneTests-keys.ini";
+    std::filesystem::remove(ini);
+    bms::KeyProfiles defaults;
+    check(defaults.keys[4][8] == VK_RSHIFT && defaults.keys[3][6] == VK_RSHIFT, "DP 2P scratch defaults to RShift");
+    check(defaults.keys[4][0] == VK_LSHIFT && defaults.keys[0][0] == VK_LSHIFT, "1P scratch defaults to LShift");
+
+    // 잘못된 레인 하나는 그 레인만 기본값으로 되돌리고 나머지 사용자 설정은 유지한다.
+    WritePrivateProfileStringW(L"KeyBindings14", L"Lane1", L"27", ini.c_str());   // VK_ESCAPE: 예약키
+    WritePrivateProfileStringW(L"KeyBindings14", L"Lane4", L"81", ini.c_str());   // 'Q'
+    bms::KeyProfiles partial;
+    partial.load(ini);
+    check(partial.keys[4][1] == defaults.keys[4][1], "invalid lane falls back to its default only");
+    check(partial.keys[4][4] == 'Q', "other custom lanes are kept");
+    check(!partial.warnings.empty(), "fallback leaves a warning");
+
+    // 기본값과 충돌하면 해당 모드만 전체 기본값으로 되돌린다.
+    WritePrivateProfileStringW(L"KeyBindings14", L"Lane1", nullptr, ini.c_str());
+    WritePrivateProfileStringW(L"KeyBindings14", L"Lane4", nullptr, ini.c_str());
+    WritePrivateProfileStringW(L"KeyBindings14", L"Lane2", L"88", ini.c_str());   // 'X'는 Lane3 기본값
+    WritePrivateProfileStringW(L"KeyBindings5", L"Lane5", L"75", ini.c_str());    // 'K'
+    bms::KeyProfiles collide;
+    collide.load(ini);
+    check(collide.keys[4] == defaults.keys[4], "colliding profile resets that mode to defaults");
+    check(collide.keys[0][5] == 'K', "other modes are unaffected by the collision");
+    std::filesystem::remove(ini);
+}
+
 void testKeyProfiles() {
     bms::KeyProfiles profiles;
     const std::set<UINT> reserved{VK_ESCAPE, VK_RETURN, VK_PRIOR, VK_NEXT, VK_F1, VK_F2, VK_F5, VK_TAB, VK_LWIN, VK_RWIN, VK_LMENU, VK_RMENU};
@@ -213,6 +275,8 @@ int main() {
         testOptions();
         testKeyProfiles();
         testLaneKeyMapping();
+        testControllerSlots();
+        testKeyProfileLoad();
     } catch (const std::exception& e) {
         std::cerr << "exception: " << e.what() << "\n";
         ++failures;

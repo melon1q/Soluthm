@@ -33,4 +33,17 @@ inline UINT laneKeyFor(const KeyProfiles& profiles, ChartMode mode, int lane) {
     return slot < 0 ? 0 : profiles.keys[keyProfileIndex(mode)][slot];
 }
 
+// Controller slots use DP numbering (0 = 1P scratch, 1-7 = 1P keys, 8 = 2P scratch, 9-15 = 2P keys).
+// Returns the chart lane that slot drives in this mode, or -1 if the slot is unused.
+inline int controllerSlotLane(ChartMode mode, int slot) {
+    if (slot < 0 || slot > 15) return -1;
+    if (mode == ChartMode::PopnNine) {
+        // PMS has no scratch: 1P keys 1-7 -> lanes 0-6, 2P keys 1-2 -> lanes 7-8.
+        if (slot >= 1 && slot <= 7) return slot - 1;
+        if (slot == 9 || slot == 10) return slot - 2;
+        return -1;
+    }
+    return keyProfileSlot(mode, slot) < 0 ? -1 : slot;
+}
+
 }  // namespace bms

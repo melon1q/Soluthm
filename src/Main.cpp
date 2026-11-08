@@ -628,7 +628,7 @@ std::array<std::vector<size_t>, 16> gLaneNoteIndices;
 std::vector<bool> gMineHit;
 std::array<bool, 16> gPressed{};
 std::array<bool,16> gKeyboardPressed{};
-std::array<bool,8> gControllerPressed{};
+std::array<bool,16> gControllerPressed{};
 bms::controller::Device gController;
 bool gControllerConfiguring=false;
 constexpr int ID_CONTROLLER_SETTINGS=1294;
@@ -2250,8 +2250,12 @@ void pollControllerInput() {
             if(state.menuPressed)previewKey(VK_RETURN);return;
         }
         const bool playing=active&&gPlaying&&!gPaused;
-        for(int lane=0;lane<8;++lane){
-            const bool previous=gControllerPressed[lane],next=playing&&state.lanes[lane];
+        auto mode=bms::ChartMode::SevenKey;
+        if(gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size()))mode=gCharts[gActiveChartIndex].mode;
+        for(int slot=0;slot<16;++slot){
+            const int lane=bms::controllerSlotLane(mode,slot);
+            if(lane<0)continue;
+            const bool previous=gControllerPressed[lane],next=playing&&state.lanes[slot];
             gControllerPressed[lane]=next;
             if(next&&!previous)pressLane(lane);
             else if(previous&&!next&&!gKeyboardPressed[lane])releaseLaneInput(lane);
@@ -2269,7 +2273,7 @@ void pollControllerInput() {
 void openControllerSettings() {
     if(gCapturingBindings)cancelKeyBindingCapture();
     gControllerConfiguring=true;
-    for(int lane=0;lane<8;++lane){gControllerPressed[lane]=false;if(!gKeyboardPressed[lane])releaseLaneInput(lane);}
+    for(int lane=0;lane<16;++lane){gControllerPressed[lane]=false;if(!gKeyboardPressed[lane])releaseLaneInput(lane);}
     bms::controller::SettingsDialog dialog(gController,gSettingsWindow?gSettingsWindow:gWindow,gSettingsFile.wstring());
     dialog.show(gWindow);
     SetTimer(gWindow,ID_CONTROLLER_POLL,gController.config.enabled?4:1000,nullptr);
@@ -6039,7 +6043,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             int lane = keyLane(wParam, lParam);
             if (lane >= 0) {
                 gKeyboardPressed[lane]=false;
-                if(lane>=8||!gControllerPressed[lane])releaseLaneInput(lane);
+                if(!gControllerPressed[lane])releaseLaneInput(lane);
                 return 0;
             }
         }
