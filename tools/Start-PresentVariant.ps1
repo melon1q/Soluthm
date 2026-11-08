@@ -21,7 +21,10 @@
   Benchmark
     -NoInputBenchmark   every note MISS, keysounds at note time, BGA/notes rendered, no miss
                         layer, gauge never fails, no record saved, keeps running without focus
-                        ("BENCH · NO INPUT" badge at the top-left)
+                        ("BENCH · NO INPUT · n/N" badge at the top-left)
+    -BenchRepeat N      with -NoInputBenchmark: the chart you start is played N times in a row
+                        (default 2, 0 = off), then the game closes itself
+    -NoBenchExit        stay open after the last benchmark play
 .EXAMPLE
   .\tools\Start-PresentVariant.ps1 -Variant base -CapPacing Off -NoInputBenchmark
   .\tools\Start-PresentVariant.ps1 -Variant pace -NoInputBenchmark
@@ -37,6 +40,8 @@ param(
     [switch]$VblankPacing,
     [switch]$RawStallClassifier,
     [switch]$NoInputBenchmark,
+    [ValidateRange(0, 100)][int]$BenchRepeat = 2,
+    [switch]$NoBenchExit,
     [ValidateRange(200, 8000)][int]$VblankLeadUs = 2000,
     [ValidateRange(1, 3)][int]$FrameLatency = 1,
     [string]$Exe
@@ -55,7 +60,9 @@ $env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER = & $on (-not $RawStallClassifier)
 $env:SEVENMANIA_VBLANK_LEAD_US = "$VblankLeadUs"
 $env:SEVENMANIA_FRAME_LATENCY = "$FrameLatency"
 $env:SEVENMANIA_NO_INPUT_BENCHMARK = & $on $NoInputBenchmark
+$env:SEVENMANIA_BENCH_REPEAT = "$BenchRepeat"
+$env:SEVENMANIA_BENCH_EXIT = & $on (-not $NoBenchExit)
 Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe)
 Write-Host ("Started $Exe`n  variant=$Variant  cap-vblank=$($env:SEVENMANIA_CAP_VBLANK_PACING)  vsync-vblank=$($env:SEVENMANIA_VSYNC_VBLANK_PACING)" +
     "  ready-wake=$($env:SEVENMANIA_VSYNC_READY_WAKE)  lead=${VblankLeadUs}us  latency=$FrameLatency" +
-    "`n  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER)  noinput=$($env:SEVENMANIA_NO_INPUT_BENCHMARK)")
+    "`n  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER)  noinput=$($env:SEVENMANIA_NO_INPUT_BENCHMARK) repeat=$BenchRepeat exit=$($env:SEVENMANIA_BENCH_EXIT)")

@@ -143,6 +143,10 @@ bool vblankPacingForMode();
 // No-input benchmark (SEVENMANIA_NO_INPUT_BENCHMARK=1): lane input ignored, every note MISS,
 // keysounds triggered at note time, gauge never ends the play, nothing is saved.
 bool gNoInputBenchmark = false;size_t gBenchmarkSoundIndex = 0;
+// Benchmark repeat: a chart the user starts is played SEVENMANIA_BENCH_REPEAT times in a row
+// (default 2, 0 = off), then the game closes itself (SEVENMANIA_BENCH_EXIT, default 1).
+int gBenchmarkRepeat = 2, gBenchmarkPlays = 0;bool gBenchmarkExit = true, gBenchmarkAutoStarting = false;
+std::filesystem::path gBenchmarkChart;
 
 constexpr int ID_OPEN = 1001;
 constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [Shift + Enter] 연습모드   [Space] 설정   [F2] 곡 폴더 열기   [F5] 다시 검색";
@@ -470,6 +474,7 @@ std::filesystem::path gCurrentFolder;
 std::filesystem::path gSettingsFile;
 constexpr UINT_PTR ID_SONG_LIST_ANIMATION = 0xB501;
 constexpr UINT_PTR ID_PAUSE_PRESENT_RETRY = 0xB502;
+constexpr UINT_PTR ID_BENCHMARK_NEXT = 0xB50F;
 constexpr auto songListRepeatInitialDelay = std::chrono::milliseconds(220);
 constexpr auto songListRepeatInterval = std::chrono::milliseconds(50);
 constexpr double songListSpringOmega = 75.0;
@@ -1843,6 +1848,7 @@ void beginSelectedChart(bool practice) {
     std::error_code sourceError;
     if(!std::filesystem::is_regular_file(path,sourceError)){setStatus(L"채보가 이동되었거나 라이브러리가 연결되지 않았습니다. F5로 새로고침하세요.");return;}
     if (!gCharts[static_cast<size_t>(index)].playable) { setStatus(gCharts[static_cast<size_t>(index)].blockReason); return; }
+    if (gNoInputBenchmark && !gBenchmarkAutoStarting) { gBenchmarkPlays = 0; gBenchmarkChart = path; }
     gPractice.enabled = practice;
     gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
     captureBrowseBackdrop();
@@ -1918,6 +1924,29 @@ void finishPlayback() {
     SetTimer(gWindow, ID_RESULT_FADE, 4, nullptr);
     SetFocus(gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
+    if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty() && !gPractice.enabled) {
+        ++gBenchmarkPlays;
+        SetTimer(gWindow, ID_BENCHMARK_NEXT, 3000, nullptr); // let the result fade and CSV writes finish
+    }
+}
+
+// Next benchmark play of the same chart, or close the game after the last one.
+void continueBenchmarkSeries() {
+    if (!gNoInputBenchmark || gPlaying || gLoading) return;
+    if (gBenchmarkPlays >= gBenchmarkRepeat) {
+        gBenchmarkChart.clear();
+        if (gBenchmarkExit && gWindow) DestroyWindow(gWindow);
+        return;
+    }
+    if (gShowingResult) showBrowseView();
+    const int index = selectedIndex();
+    if (index < 0 || index >= static_cast<int>(gCharts.size()) || gCharts[static_cast<size_t>(index)].path != gBenchmarkChart) {
+        setStatus(L"벤치마크 반복: 선택된 곡이 바뀌어 반복을 중단했습니다.");
+        gBenchmarkChart.clear(); return;
+    }
+    gBenchmarkAutoStarting = true;
+    beginSelectedChart();
+    gBenchmarkAutoStarting = false;
 }
 
 void pausePlayback(bool focusMenu = true) {
@@ -2400,7 +2429,9 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
 // Always-visible marker for no-input benchmark plays (independent of the FPS/resource line and skins).
 void drawBenchmarkBadge(HDC dc) {
     if (!gNoInputBenchmark || !gPlaying) return;
-    static const std::wstring text = L"BENCH  ·  NO INPUT";
+    std::wstring text = L"BENCH  ·  NO INPUT";
+    if (gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
+        text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
     const RECT bounds{18, 14, 18 + 420, 40};
     if (dc == gBackBufferDc && gBackBufferPixels) {
@@ -2637,6 +2668,8 @@ void applyPresentTuning() {
     gVsyncReadyWake = environmentInteger(L"SEVENMANIA_VSYNC_READY_WAKE", 1) == 1;
     gAlignedStallClassifier = environmentInteger(L"SEVENMANIA_ALIGNED_STALL_CLASSIFIER", 1) == 1;
     gNoInputBenchmark = environmentInteger(L"SEVENMANIA_NO_INPUT_BENCHMARK", 0) == 1;
+    gBenchmarkRepeat = static_cast<int>(std::clamp<long long>(environmentInteger(L"SEVENMANIA_BENCH_REPEAT", 2), 0, 100));
+    gBenchmarkExit = environmentInteger(L"SEVENMANIA_BENCH_EXIT", 1) == 1;
     gVblankLead = std::chrono::microseconds(std::clamp<long long>(environmentInteger(L"SEVENMANIA_VBLANK_LEAD_US", 2000), 200, 8000));
     gCompositionPresenter.setFrameLatency(static_cast<unsigned>(std::clamp<long long>(environmentInteger(L"SEVENMANIA_FRAME_LATENCY", 1), 1, 3)));
 }
@@ -5924,6 +5957,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
         if (wParam == ID_SONG_LIST_ANIMATION) { tickSongListAnimations(); return 0; }
+        if (wParam == ID_BENCHMARK_NEXT) { KillTimer(window, ID_BENCHMARK_NEXT); continueBenchmarkSeries(); return 0; }
         if (wParam == ID_PAUSE_PRESENT_RETRY) {
             KillTimer(window, ID_PAUSE_PRESENT_RETRY);
             if (gPlaying && gPaused && gCompositionEnabled && !gGpuUnavailable) {
