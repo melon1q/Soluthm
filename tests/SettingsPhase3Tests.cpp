@@ -135,6 +135,12 @@ int wmain(int argc,wchar_t** argv) {
         SendMessageW(gRmlSettingsPage.window(),WM_KEYUP,VK_ESCAPE,0);pump();paintPage();
         selectSettingsCategory(4);paintPage();
         require(gRmlSettingsPage.value("summary-speed")==changedSpeed,"summary speed diverged");
+        selectSettingsCategory(0);paintPage();
+        const int speedBefore=std::stoi(gRmlSettingsPage.value("game-speed"));
+        click("game-speed-inc");require(std::stoi(gRmlSettingsPage.value("game-speed"))==speedBefore+1,"speed stepper + failed");
+        click("game-speed-dec");require(std::stoi(gRmlSettingsPage.value("game-speed"))==speedBefore,"speed stepper - failed");
+        click("game-gauge:2");require(gRmlSettingsPage.value("game-gauge")=="2","gauge segment did not apply");
+        selectSettingsCategory(4);paintPage();require(gRmlSettingsPage.value("summary-gauge")=="2","summary gauge segment diverged");
         selectSettingsCategory(3);paintPage();
         const auto fixedNav=gRmlSettingsPage.bounds("nav-other"),fixedClose=gRmlSettingsPage.bounds("settings-close");
         gRmlSettingsPage.focus("library-refresh");paintPage();

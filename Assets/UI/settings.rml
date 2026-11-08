@@ -11,25 +11,25 @@
 
 <div id="page-summary" style="display:none"><h2>빠른 설정</h2>
 <h3>자주 쓰는 설정</h3>
-<div class="row"><label for="summary-speed">노트 배속</label><div class="ctl"><select id="summary-speed"></select></div></div>
-<div class="row"><label for="summary-gauge">게이지 모드</label><div class="ctl"><select id="summary-gauge"></select></div></div>
+<div class="row"><label for="summary-speed">노트 배속</label><div class="ctl stepper"><select id="summary-speed"></select><button id="summary-speed-dec" class="step">−</button><button id="summary-speed-inc" class="step">+</button></div></div>
+<div class="row"><label>게이지 모드</label><div class="ctl"><select id="summary-gauge" style="display:none"></select><div class="seg"><button id="summary-gauge:0">NORMAL</button><button id="summary-gauge:1">EASY</button><button id="summary-gauge:2">HARD</button></div></div></div>
 <div class="row"><label for="summary-accuracy">정확도 제한</label><div class="ctl"><select id="summary-accuracy"></select></div></div>
 <div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다. F5로도 재시작할 수 있습니다.</div>
 <div class="row"><label for="summary-brightness">BGA 밝기</label><div class="ctl"><select id="summary-brightness"></select></div></div>
 <div class="row"><label for="summary-master">마스터 음량</label><div class="ctl"><input id="summary-master" type="range" min="0" max="100" step="1" value="0" /><div id="summary-master-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="summary-fps">프레임 목표</label><div class="ctl"><select id="summary-fps"></select></div></div>
-<div class="row"><label for="summary-screen">화면 모드</label><div class="ctl"><select id="summary-screen"></select></div></div>
+<div class="row"><label>화면 모드</label><div class="ctl"><select id="summary-screen" style="display:none"></select><div class="seg"><button id="summary-screen:0">창화면</button><button id="summary-screen:1">보더리스</button><button id="summary-screen:2">전체화면</button></div></div></div>
 </div>
 
 <div id="page-gameplay" style="display:none"><h2>플레이</h2>
 <h3>판정 · 속도</h3>
-<div class="row"><label for="game-speed">노트 배속</label><div class="ctl"><select id="game-speed"></select></div></div>
-<div class="row"><label for="game-gauge">게이지 모드</label><div class="ctl"><select id="game-gauge"></select></div></div>
+<div class="row"><label for="game-speed">노트 배속</label><div class="ctl stepper"><select id="game-speed"></select><button id="game-speed-dec" class="step">−</button><button id="game-speed-inc" class="step">+</button></div></div>
+<div class="row"><label>게이지 모드</label><div class="ctl"><select id="game-gauge" style="display:none"></select><div class="seg"><button id="game-gauge:0">NORMAL</button><button id="game-gauge:1">EASY</button><button id="game-gauge:2">HARD</button></div></div></div>
 <div class="row"><label for="game-accuracy">정확도 제한</label><div class="ctl"><select id="game-accuracy"></select></div></div>
 <div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다. F5로도 재시작할 수 있습니다.</div>
 <div class="row"><label for="game-timing-hint">FAST / SLOW 표시</label><div class="ctl"><select id="game-timing-hint"></select></div></div>
 <h3>화면 배치</h3>
-<div class="row"><label for="gear-position">기어 위치</label><div class="ctl"><select id="gear-position"></select></div></div>
+<div class="row"><label>기어 위치</label><div class="ctl"><select id="gear-position" style="display:none"></select><div class="seg"><button id="gear-position:0">왼쪽</button><button id="gear-position:1">가운데</button><button id="gear-position:2">오른쪽</button></div></div></div>
 <div class="row"><label for="judge-position">판정선 위치</label><div class="ctl"><input id="judge-position" type="range" min="-4096" max="4096" step="1" /><div class="range-value" id="judge-position-value"></div></div></div>
 <div class="row"><label for="lane-cover">레인 커버</label><div class="ctl"><input id="lane-cover" type="range" min="0" max="100" step="1" value="0" /><div id="lane-cover-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="game-height">노트 높이</label><div class="ctl"><select id="game-height"></select></div></div>
@@ -59,7 +59,7 @@
 <div class="cell"><label for="color-7">7번 건반</label><select id="color-7"></select></div>
 </div>
 <h3>곡 진입 연출</h3>
-<div class="row"><label for="intro-enabled">연출 사용</label><div class="ctl"><select id="intro-enabled"></select></div></div>
+<div class="row"><label>연출 사용</label><div class="ctl"><select id="intro-enabled" style="display:none"></select><div class="seg"><button id="intro-enabled:0">Off</button><button id="intro-enabled:1">On</button></div></div></div>
 <div class="row"><label for="intro-duration">연출 시간</label><div class="ctl"><select id="intro-duration"></select></div></div>
 <h3>미리보기</h3>
 <div class="actions"><button id="game-preview">플레이 화면 미리보기 켜기 / 끄기</button></div>
@@ -68,11 +68,11 @@
 
 <div id="page-graphics" style="display:none"><h2>화면</h2>
 <h3>출력</h3>
-<div class="row"><label for="screen-mode">화면 모드</label><div class="ctl"><select id="screen-mode"></select></div></div>
+<div class="row"><label>화면 모드</label><div class="ctl"><select id="screen-mode" style="display:none"></select><div class="seg"><button id="screen-mode:0">창화면</button><button id="screen-mode:1">보더리스</button><button id="screen-mode:2">전체화면</button></div></div></div>
 <div class="row"><label for="resolution">해상도</label><div class="ctl"><select id="resolution"></select></div></div>
 <div class="row"><label for="graphics-fps">프레임 목표</label><div class="ctl"><select id="graphics-fps"></select></div></div>
 <div class="row"><label for="custom-fps">직접 지정 (1~1500)</label><div class="ctl"><input id="custom-fps" type="range" min="1" max="1500" step="1" /><div id="custom-fps-value" class="range-value"></div></div></div>
-<div class="row"><label for="low-latency">저지연 기능</label><div class="ctl"><select id="low-latency"></select></div></div>
+<div class="row"><label>저지연 기능</label><div class="ctl"><select id="low-latency" style="display:none"></select><div class="seg"><button id="low-latency:0">끔</button><button id="low-latency:1">NVIDIA Reflex</button></div></div></div>
 <h3>렌더링</h3>
 <div class="row"><label for="gpu-enabled">GPU 사용</label><div class="ctl"><input id="gpu-enabled" type="checkbox" /></div></div>
 <div class="row"><label for="gpu-limit">GPU 사용 상한</label><div class="ctl"><input id="gpu-limit" type="range" min="10" max="100" step="1" value="0" /><div id="gpu-limit-value" class="range-value">0%</div></div></div>
@@ -94,7 +94,7 @@
 <div class="row"><label for="song-preview">하이라이트 재생</label><div class="ctl"><input id="song-preview" type="checkbox" /></div></div>
 <div class="row"><label for="preview-volume">미리듣기 음량</label><div class="ctl"><input id="preview-volume" type="range" min="0" max="100" step="1" value="0" /><div id="preview-volume-value" class="range-value">0%</div></div></div>
 <h3>출력 장치</h3>
-<div class="row"><label for="audio-output">WASAPI 출력 모드</label><div class="ctl"><select id="audio-output"></select></div></div>
+<div class="row"><label>WASAPI 출력 모드</label><div class="ctl"><select id="audio-output" style="display:none"></select><div class="seg"><button id="audio-output:0">공유</button><button id="audio-output:1">독점</button></div></div></div>
 <div class="row"><label for="sound-buffer">출력 버퍼</label><div class="ctl"><select id="sound-buffer"></select></div></div>
 <div class="hint">독점 모드는 게임 중 지연 감소를 시도합니다. 다른 앱 소리가 중단될 수 있으며, 장치가 지원하지 않으면 공유 모드로 전환합니다.</div>
 </div>

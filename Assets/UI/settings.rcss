@@ -51,6 +51,17 @@ input[type=checkbox]:checked { background-color: #ff9d2e; border-color: #ff9d2e;
 input[type=checkbox]:focus { border-color: #ffffff; }
 #resource-state { margin-left: 12px; font-size: 13px; color: #8d9399; }
 
+/* segmented choice (backed by a hidden select) and speed stepper */
+.seg { display: flex; flex-grow: 1; }
+.seg button { flex-grow: 1; margin: 0; padding: 6px 8px; text-align: center; border-radius: 0; border-left: 0px; background-color: #1f2225; color: #8d9399; }
+.seg button:first-child { border-left: 1px #343a3f; border-radius: 3px 0px 0px 3px; }
+.seg button:last-child { border-radius: 0px 3px 3px 0px; }
+.seg button:hover { color: #e8e8e5; background-color: #2a2e32; }
+.seg button.on { background-color: #ff9d2e; border-color: #ff9d2e; color: #1a1004; }
+.seg button.disabled { opacity: 0.4; }
+.stepper select { width: auto; flex-grow: 1; }
+.step { flex-shrink: 0; width: 32px; margin-left: 6px; padding: 5px 0; text-align: center; }
+
 /* compact grids (lane colours, lane separators) */
 .grid { display: flex; flex-wrap: wrap; margin: 8px 0 0; }
 .cell { width: 50%; box-sizing: border-box; padding: 0 12px 10px 0; }
