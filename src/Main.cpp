@@ -1020,7 +1020,8 @@ void setJudgement(const std::wstring& text, COLORREF color) {
     const bool poor = text.find(L"POOR") != std::wstring::npos || text.find(L"MISS") != std::wstring::npos;
     const bool bad = text.find(L"BAD") != std::wstring::npos;
     if (poor || bad) gFeedback.miss();
-    if (poor) {gMissBgaUntil=gPlayhead+2.5;gPoorBgaStart=gPlayhead;}
+    // No-input benchmark: every note misses; keep the normal BGA layers (closer to real play).
+    if (poor && !gNoInputBenchmark) {gMissBgaUntil=gPlayhead+2.5;gPoorBgaStart=gPlayhead;}
 }
 
 void finishPlayback();
