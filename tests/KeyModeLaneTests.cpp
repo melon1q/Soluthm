@@ -2,6 +2,7 @@
 #include "BmsParser.h"
 #include "ChartOptions.h"
 #include "ChartRules.h"
+#include "KeyLaneMap.h"
 #include "KeyProfiles.h"
 
 #include <algorithm>
@@ -157,6 +158,37 @@ void testOptions() {
     check(copy7.mode == ChartMode::FourteenKey, "7K notes_copy becomes 14K");
 }
 
+// ChartMode 숫자값은 메타데이터 캐시와 Rust FFI에 저장되므로 바뀌면 안 된다.
+static_assert(static_cast<int>(bms::ChartMode::Unknown) == 0 && static_cast<int>(bms::ChartMode::FiveKey) == 1 &&
+              static_cast<int>(bms::ChartMode::SevenKey) == 2 && static_cast<int>(bms::ChartMode::TenKey) == 3 &&
+              static_cast<int>(bms::ChartMode::FourteenKey) == 4 && static_cast<int>(bms::ChartMode::PopnNine) == 5 &&
+              static_cast<int>(bms::ChartMode::Other) == 6, "ChartMode values are persisted; do not renumber");
+
+void testLaneKeyMapping() {
+    using bms::ChartMode;
+    check(bms::keyProfileSlot(ChartMode::TenKey, 0) == 0 && bms::keyProfileSlot(ChartMode::TenKey, 5) == 5, "10K 1P slots 0..5");
+    check(bms::keyProfileSlot(ChartMode::TenKey, 8) == 6 && bms::keyProfileSlot(ChartMode::TenKey, 13) == 11, "10K 2P lanes 8..13 -> slots 6..11");
+    for (int lane : {6, 7, 14, 15}) check(bms::keyProfileSlot(ChartMode::TenKey, lane) == -1, "10K empty lane " + std::to_string(lane) + " has no key");
+    check(bms::keyProfileSlot(ChartMode::FiveKey, 5) == 5 && bms::keyProfileSlot(ChartMode::FiveKey, 6) == -1, "5K has six keys");
+    check(bms::keyProfileSlot(ChartMode::PopnNine, 8) == 8 && bms::keyProfileSlot(ChartMode::PopnNine, 9) == -1, "PMS has nine keys");
+    check(bms::keyProfileSlot(ChartMode::FourteenKey, 15) == 15, "14K lane 15 -> slot 15");
+
+    // 보이는 모든 레인은 서로 다른 키를 가져야 하고, 보이지 않는 레인은 키가 없어야 한다.
+    bms::KeyProfiles profiles;
+    for (auto mode : {ChartMode::FiveKey, ChartMode::SevenKey, ChartMode::TenKey, ChartMode::FourteenKey, ChartMode::PopnNine}) {
+        bms::Chart chart;
+        chart.mode = mode;
+        const auto layout = bms::chartLayout(chart, 0, 68, 104);
+        std::set<UINT> keys;
+        for (int lane = 0; lane < bms::chartLanes(chart); ++lane) {
+            const UINT key = bms::laneKeyFor(profiles, mode, lane);
+            const bool visible = lane < layout.laneCount() && layout.width(lane) > 0;
+            check(visible == (key != 0), "mode " + std::to_string(int(mode)) + " lane " + std::to_string(lane) + " visibility matches key assignment");
+            if (key) check(keys.insert(key).second, "mode " + std::to_string(int(mode)) + " lane " + std::to_string(lane) + " key is unique");
+        }
+    }
+}
+
 void testKeyProfiles() {
     bms::KeyProfiles profiles;
     const std::set<UINT> reserved{VK_ESCAPE, VK_RETURN, VK_PRIOR, VK_NEXT, VK_F1, VK_F2, VK_F5, VK_TAB, VK_LWIN, VK_RWIN, VK_LMENU, VK_RMENU};
@@ -180,6 +212,7 @@ int main() {
         testLayoutConsistency();
         testOptions();
         testKeyProfiles();
+        testLaneKeyMapping();
     } catch (const std::exception& e) {
         std::cerr << "exception: " << e.what() << "\n";
         ++failures;

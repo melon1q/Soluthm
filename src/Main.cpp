@@ -20,6 +20,7 @@ bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 #include "GameplayModePolicy.h"
 #include "KeyModeFilter.h"
 #include "KeyProfiles.h"
+#include "KeyLaneMap.h"
 #include "SongCatalog.h"
 #include "ChartRules.h"
 #include "ChartOptions.h"
@@ -2168,13 +2169,7 @@ void handlePausedKey(WPARAM key, bool repeated) {
 UINT laneKey(int lane) {
     auto mode=bms::ChartMode::SevenKey;
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size()))mode=gCharts[gActiveChartIndex].mode;
-    int profile=1;
-    switch(mode){case bms::ChartMode::FiveKey:profile=0;break;case bms::ChartMode::PopnNine:profile=2;break;case bms::ChartMode::TenKey:profile=3;break;case bms::ChartMode::FourteenKey:profile=4;break;default:break;}
-    int slot=lane;
-    // 10K profile slots are 6 + 6; the parser places the second player at lanes 8-13.
-    if(profile==3){if(lane>=8&&lane<14)slot=lane-2;else if(lane>=6)return 0;}
-    if(slot<0||slot>=bms::KeyProfiles::counts[profile])return 0;
-    return gKeyProfiles.keys[profile][slot];
+    return bms::laneKeyFor(gKeyProfiles,mode,lane);
 }
 int keyLane(WPARAM key, LPARAM detail) {
     if(key==VK_SHIFT)key=MapVirtualKeyW((static_cast<UINT>(detail)>>16)&0xff,MAPVK_VSC_TO_VK_EX);
