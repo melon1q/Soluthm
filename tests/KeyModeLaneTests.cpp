@@ -223,6 +223,62 @@ void testControllerSlots() {
     check(!state.lanes[1] && !state.lanes[0], "2P buttons do not leak into 1P slots");
 }
 
+void testLaneGeometry() {
+    using bms::ChartMode;
+    // 보이는 레인은 겹치지 않고 [0,totalWidth)를 빈틈없이 채워야 한다.
+    for (auto mode : {ChartMode::FiveKey, ChartMode::SevenKey, ChartMode::TenKey, ChartMode::FourteenKey, ChartMode::PopnNine}) {
+        bms::Chart chart;
+        chart.mode = mode;
+        const auto layout = bms::chartLayout(chart, 100, 68, 104);
+        std::vector<std::pair<int, int>> spans;
+        for (int lane = 0; lane < layout.laneCount(); ++lane)
+            if (layout.width(lane) > 0) spans.push_back({layout.left(lane), layout.right(lane)});
+        std::sort(spans.begin(), spans.end());
+        int x = 100;
+        bool tiled = !spans.empty();
+        for (const auto& span : spans) { tiled = tiled && span.first == x; x = span.second; }
+        check(tiled && x == 100 + layout.totalWidth(), "lanes tile the field without gaps, mode " + std::to_string(int(mode)));
+    }
+
+    bms::Chart dp;
+    dp.mode = ChartMode::FourteenKey;
+    const auto layout = bms::chartLayout(dp, 0, 68, 104);
+    check(layout.left(0) == 0, "14K 1P scratch is leftmost");
+    check(layout.right(8) == layout.totalWidth(), "14K 2P scratch is on the right edge");
+    check(layout.left(9) == layout.right(7), "14K 2P key 1 directly follows 1P key 7");
+    for (int lane = 9; lane < 15; ++lane) check(layout.right(lane) == layout.left(lane + 1), "14K 2P keys are contiguous left to right");
+    check(layout.right(15) == layout.left(8), "14K 2P scratch follows 2P key 7");
+    for (int position = 0; position < 16; ++position) check(layout.position(layout.laneAt(position)) == position, "laneAt/position are inverse");
+
+    bms::Chart ten;
+    ten.mode = ChartMode::TenKey;
+    const auto tenLayout = bms::chartLayout(ten, 0, 68, 104);
+    check(tenLayout.right(8) == tenLayout.totalWidth() && tenLayout.left(9) == tenLayout.right(5), "10K: 2P scratch on the right, 2P keys follow 1P key 5");
+
+    // 구분선: 5K는 가장자리를 그리지 않고, 7K는 기존과 같고, DP는 플레이어 경계와 2P 스크래치를 포함한다.
+    auto separators = [](const bms::Chart& chart) {
+        const auto l = bms::chartLayout(chart, 0, 68, 104);
+        std::vector<int> out;
+        for (int lane = 0; lane < l.laneCount(); ++lane) out.push_back(l.separatorIndex(lane));
+        return out;
+    };
+    bms::Chart five, seven, pms;
+    five.mode = ChartMode::FiveKey; seven.mode = ChartMode::SevenKey; pms.mode = ChartMode::PopnNine;
+    check((separators(seven) == std::vector<int>{-1, 0, 1, 2, 3, 4, 5, 6}), "7K separator indices unchanged");
+    check((separators(five) == std::vector<int>{-1, 0, 1, 2, 3, 4}), "5K has no separators past its last key");
+    check((separators(pms) == std::vector<int>{-1, 0, 1, 2, 3, 4, 5, 6, 6}), "PMS separators between all nine buttons");
+    const auto dpSeparators = separators(dp);
+    check(dpSeparators[8] == 0 && dpSeparators[9] == 0 && dpSeparators[15] == 6 && dpSeparators[0] == -1, "14K separators cover both sides");
+    const auto tenSeparators = separators(ten);
+    check(tenSeparators[6] == -1 && tenSeparators[7] == -1 && tenSeparators[14] == -1 && tenSeparators[15] == -1, "10K empty lanes have no separator");
+
+    // 색: PMS는 스크래치 색이 중앙 버튼에만 쓰이고 양끝이 같은 색이다.
+    check(layout.colorSlot(0) == 0 && layout.colorSlot(8) == 0, "DP scratch lanes share the scratch color slot");
+    const auto pmsLayout = bms::chartLayout(pms, 0, 68, 104);
+    check(pmsLayout.colorSlot(4) == 0 && pmsLayout.colorSlot(0) == pmsLayout.colorSlot(8) && pmsLayout.colorSlot(0) != 0, "PMS colors mirror around the center button");
+    for (int lane = 0; lane < 9; ++lane) check(pmsLayout.colorSlot(lane) == pmsLayout.colorSlot(8 - lane), "PMS colors are symmetric");
+}
+
 void testKeyProfileLoad() {
     const auto ini = std::filesystem::temp_directory_path() / L"BmsKeyModeLaneTests-keys.ini";
     std::filesystem::remove(ini);
@@ -277,6 +333,7 @@ int main() {
         testLaneKeyMapping();
         testControllerSlots();
         testKeyProfileLoad();
+        testLaneGeometry();
     } catch (const std::exception& e) {
         std::cerr << "exception: " << e.what() << "\n";
         ++failures;

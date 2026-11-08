@@ -3962,9 +3962,10 @@ void drawGameScreen(HDC dc) {
     for (const auto& item : chart.tempos) { if (item.timeSeconds <= gPlayhead) tempo = &item; else break; }
     {
     BMS_PERF_SCOPE(hudMs);
-    for (size_t i = 0; !gChartOptions.crazy.contains(L"dark") && !gChartOptions.crazy.contains(L"dark2") && i < gLaneSeparators.size(); ++i) {
-        if (!gLaneSeparators[i]) continue;
-        const int x = layout.left(static_cast<int>(i + 1));
+    for (int lane = 0; !gChartOptions.crazy.contains(L"dark") && !gChartOptions.crazy.contains(L"dark2") && lane < layout.laneCount(); ++lane) {
+        const int index = layout.separatorIndex(lane);
+        if (index < 0 || !gLaneSeparators[static_cast<size_t>(index)]) continue;
+        const int x = layout.left(lane);
         const RECT separator{ x, 0, x + 1, gWindowHeight };
         drawLaneSeparator(dc,separator,judgeY);
     }
@@ -4011,7 +4012,7 @@ void drawGameScreen(HDC dc) {
         const double drawBottom=note.longNote()?std::max(headY+noteHeight,tailY):headY+noteHeight;
         if(drawBottom<top || drawTop>fieldBottom)return false;
         if(visibility<=0)return true;
-        COLORREF color = gPalette[gLaneColors[static_cast<size_t>(note.lane)%8]].color;
+        COLORREF color = gPalette[gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))]].color;
         if(gChartOptions.crazy.contains(L"star"))color=RGB(static_cast<int>((std::sin(gPlayhead*12)+1)*127),static_cast<int>((std::sin(gPlayhead*12+2)+1)*127),static_cast<int>((std::sin(gPlayhead*12+4)+1)*127));
         if(gChartOptions.crazy.contains(L"clone") || gChartOptions.crazy.contains(L"clone2") || gChartOptions.crazy.contains(L"s-clone")) {
             const auto shadow=RGB(GetRValue(color)/3,GetGValue(color)/3,GetBValue(color)/3);
@@ -4059,7 +4060,7 @@ void drawGameScreen(HDC dc) {
         const int x = layout.left(note.lane);
         const int right = layout.right(note.lane);
         const double tailY=std::clamp(noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond),static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
-        const COLORREF color = gPalette[gLaneColors[lane%8]].color;
+        const COLORREF color = gPalette[gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))]].color;
         fillGameRectSubpixel(dc, x, std::min(tailY,double(judgeY)), right, std::max(tailY,double(judgeY)), RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
         RECT head{ x, judgeY, right, judgeY + gNoteHeight };
         fillGameRect(dc, head, color, noteBounds);
@@ -4085,7 +4086,11 @@ void drawGameScreen(HDC dc) {
             for(int lane=0;lane<layout.laneCount();++lane) {
                 if(layout.width(lane)<=0)continue;
                 RECT key{layout.left(lane)+2,judgeY+8,layout.right(lane)-2,std::min(gWindowHeight,judgeY+75)};
-                fillRect(dc,key,gPressed[lane]?RGB(56,189,248):(lane%2?RGB(220,220,220):RGB(70,70,70)));
+                // Buttons take the lane's note color (dim when idle, bright when pressed) so scratch,
+                // white/black keys and PMS buttons stay distinguishable without the 7K skin deck.
+                const COLORREF base=gPalette[gLaneColors[static_cast<size_t>(layout.colorSlot(lane))]].color;
+                const auto scale=[&](int percent){return RGB(std::min(255,GetRValue(base)*percent/100),std::min(255,GetGValue(base)*percent/100),std::min(255,GetBValue(base)*percent/100));};
+                fillRect(dc,key,gPressed[static_cast<size_t>(lane)]?scale(135):scale(45));
             }
         } else if (hybridRendererEnabled && gGpuFrame)
             KeyDeck::drawCached(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
