@@ -18,6 +18,7 @@ bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 #endif
 #include "BmsParser.h"
 #include "GameplayModePolicy.h"
+#include "KeyModeFilter.h"
 #include "KeyProfiles.h"
 #include "SongCatalog.h"
 #include "ChartRules.h"
@@ -259,6 +260,7 @@ HWND gList{}, gFolder{}, gStatus{}, gInfo{};
 HWND gHiddenSongs{};
 HIMAGELIST gSongRowImages{};
 bool gShowHiddenCharts{};
+bms::KeyModeFilter gKeyModeFilter{ bms::KeyModeFilter::Key7 };
 bool gHasPartialLoadCharts{};
 std::wstring gPartialLoadSummary;
 std::array<int, 2> gBrowseSelections{ -1, -1 };
@@ -836,6 +838,7 @@ void loadDisplaySettings() {
     if (gSettingsFile.empty()) return;
     const auto startup=sevenmania::readStartupSettings(gSettingsFile);
     gBrowseBackgroundMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Background", 2, gSettingsFile.c_str())), 0, 3);
+    gKeyModeFilter = bms::keyModeFilterFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"KeyMode", 0, gSettingsFile.c_str())));
     gBackgroundBlur = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Blur", 20, gSettingsFile.c_str())), 0, 100);
     gBackgroundOpacity = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Opacity", 10, gSettingsFile.c_str())), 0, 100);
     gSongPreviewEnabled = GetPrivateProfileIntW(L"Sound", L"SongPreview", 1, gSettingsFile.c_str()) != 0;
@@ -917,6 +920,7 @@ void loadDisplaySettings() {
 void saveDisplaySettings() {
     if (gSettingsFile.empty()) return;
     WritePrivateProfileStringW(L"Browse", L"Background", std::to_wstring(gBrowseBackgroundMode).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Browse", L"KeyMode", std::to_wstring(static_cast<int>(gKeyModeFilter)).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"Blur", std::to_wstring(gBackgroundBlur).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"Opacity", std::to_wstring(gBackgroundOpacity).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"CustomBackground", gCustomBackgroundName.c_str(), gSettingsFile.c_str());
@@ -1441,6 +1445,23 @@ void refreshSongRow(size_t index) {
 }
 
 bms::ui::SongEntryKind navigationKind(int id);
+bool chartMatchesKeyMode(size_t chartIndex) {
+    return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode);
+}
+bool groupMatchesKeyMode(const bms::ui::SongGroup& group) {
+    for (const size_t c : group.chartIndices) if (chartMatchesKeyMode(c)) return true;
+    return false;
+}
+// Moves the group's displayed variant onto a chart that matches the key mode filter.
+void normalizeGroupVariantForKeyMode(size_t index) {
+    const auto& groups = gSongSelection.groups();
+    if (index >= groups.size() || !groupMatchesKeyMode(groups[index])) return;
+    const auto current = [&] { const auto& g = gSongSelection.groups()[index]; return g.chartIndices[std::min(g.selectedVariant, g.chartIndices.size() - 1)]; };
+    if (chartMatchesKeyMode(current())) return;
+    if (!gSongSelection.selectGroup(static_cast<int>(index))) return;
+    for (size_t i = 0, n = groups[index].chartIndices.size(); i < n && !chartMatchesKeyMode(current()); ++i)
+        if (!gSongSelection.cycleSelectedVariant(1)) break;
+}
 void rebuildSongRows(int preferred = -1) {
     clearSongListHeldKey();
     if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
@@ -1461,6 +1482,8 @@ void rebuildSongRows(int preferred = -1) {
     for (size_t i = 0; i < groups.size(); ++i) {
         const auto& group = groups[i];
         if (group.chartIndices.empty() || !gSongFolders.accepts(gCharts[group.chartIndices.front()].path) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
+        if (!groupMatchesKeyMode(group)) continue;
+        normalizeGroupVariantForKeyMode(i);
         if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
         insertSongRow(i);
     }
@@ -1623,7 +1646,18 @@ void tickSongListAnimations() {
 
 bool cycleSelectedVariant(int delta) {
     const int groupIndex = selectedGroupIndex();
-    if (!gSongSelection.cycleSelectedVariant(delta)) return false;
+    if (groupIndex < 0) return false;
+    {
+        // Skip variants that the key mode filter hides.
+        const auto currentChart = [&] { const auto& g = gSongSelection.groups()[static_cast<size_t>(groupIndex)]; return g.chartIndices[std::min(g.selectedVariant, g.chartIndices.size() - 1)]; };
+        const size_t startChart = currentChart();
+        bool moved = false;
+        for (size_t i = 0, n = gSongSelection.groups()[static_cast<size_t>(groupIndex)].chartIndices.size(); i < n; ++i) {
+            if (!gSongSelection.cycleSelectedVariant(delta)) break;
+            if (chartMatchesKeyMode(currentChart())) { moved = currentChart() != startChart; break; }
+        }
+        if (!moved) return false;
+    }
     gAudio.triggerEffect(L"levelchange");
     refreshSongRow(static_cast<size_t>(groupIndex));
     updateSelection();
@@ -1647,6 +1681,17 @@ void toggleSongSort() {
     gBrowseSelections[gShowHiddenCharts ? 1 : 0] = preferred;
     rebuildSongRows(preferred);
     setStatus(gSongSelection.sortDescending() ? L"곡 정렬: Z-A" : L"곡 정렬: A-Z");
+}
+
+void cycleKeyModeFilter() {
+    if (gPlaying || gShowingResult || gLoading) return;
+    const int previous = gSongSelection.selectedGroupIndex();
+    gKeyModeFilter = bms::nextKeyModeFilter(gKeyModeFilter);
+    gBrowseSelections.fill(-1);
+    gBrowseSelections[gShowHiddenCharts ? 1 : 0] = previous;
+    rebuildSongRows(previous);
+    saveDisplaySettings();
+    setStatus(std::wstring(L"키 모드: ") + bms::keyModeFilterLabel(gKeyModeFilter));
 }
 
 void buildSongGroups() {
@@ -2121,11 +2166,15 @@ void handlePausedKey(WPARAM key, bool repeated) {
 }
 
 UINT laneKey(int lane) {
-    if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size()) && gCharts[gActiveChartIndex].mode==bms::ChartMode::PopnNine) {
-        constexpr UINT popn[]{'Z','S','X','D','C','F','V','G','B'};return lane<9?popn[lane]:0;
-    }
-    constexpr UINT second[]{VK_RSHIFT,'Q','W','E','R','T','Y','U'};
-    return lane<8?gLaneKeys[lane]:second[lane-8];
+    auto mode=bms::ChartMode::SevenKey;
+    if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size()))mode=gCharts[gActiveChartIndex].mode;
+    int profile=1;
+    switch(mode){case bms::ChartMode::FiveKey:profile=0;break;case bms::ChartMode::PopnNine:profile=2;break;case bms::ChartMode::TenKey:profile=3;break;case bms::ChartMode::FourteenKey:profile=4;break;default:break;}
+    int slot=lane;
+    // 10K profile slots are 6 + 6; the parser places the second player at lanes 8-13.
+    if(profile==3){if(lane>=8&&lane<14)slot=lane-2;else if(lane>=6)return 0;}
+    if(slot<0||slot>=bms::KeyProfiles::counts[profile])return 0;
+    return gKeyProfiles.keys[profile][slot];
 }
 int keyLane(WPARAM key, LPARAM detail) {
     if(key==VK_SHIFT)key=MapVirtualKeyW((static_cast<UINT>(detail)>>16)&0xff,MAPVK_VSC_TO_VK_EX);
@@ -5501,6 +5550,10 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
         }
     }
     // Give the list the full client width without a scrollbar gutter.
+    if (message == WM_KEYDOWN && !gLoading && wParam == VK_TAB) {
+        if ((lParam & (1LL << 30)) == 0) cycleKeyModeFilter();
+        return 0;
+    }
     if (message == WM_KEYDOWN && !gLoading && wParam == 'S') {
         if ((lParam & (1LL << 30)) == 0) toggleSongSort();
         return 0;
@@ -5961,6 +6014,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
             return 0;
         } else {
+            if (wParam == VK_TAB) {
+                if ((lParam & (1LL << 30)) == 0) cycleKeyModeFilter();
+                return 0;
+            }
             if (wParam == 'S') {
                 if ((lParam & (1LL << 30)) == 0) toggleSongSort();
                 return 0;
@@ -6328,6 +6385,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
         provider.setWide(BindingId::SelectSpeedText,number(gNoteSpeed,2)+L"x");
         provider.setWide(BindingId::SelectJudgementText,judgementNames[static_cast<size_t>(gJudgementProfile)]);
         provider.setWide(BindingId::SelectGaugeMode,activeGaugeModeText());
+        provider.setWide(BindingId::SelectKeyMode,bms::keyModeFilterLabel(gKeyModeFilter));
         const int selected=selectedIndex();
         const PlayRecord* record=selected>=0&&selected<static_cast<int>(gCharts.size())?playRecordForChart(static_cast<size_t>(selected)):nullptr;
         provider.setWide(BindingId::SelectRecordBestScore,record?L"BEST "+groupedRecordScore(record->bestAccuracyScore):L"NO RECORD");
