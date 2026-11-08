@@ -210,16 +210,28 @@ int main() {
                 const auto before = renderer.uploadedBytes();
                 renderer.hybridBackground(full->data(), 9, 0, {}, 0, {}, {full, full->data()}, {}, {}, view);
                 pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
-                if (GpuTestAccess::videoFailed(renderer)) std::cout << "NV12 video processor unavailable; RGB fallback used\n";
-                else {
+                if (GpuTestAccess::videoFailed(renderer)) { char hr[64]; std::snprintf(hr, sizeof hr, " hr=0x%08lX support=0x%X", (unsigned long)renderer.videoFailResult(), renderer.videoFormatSupport()); throw std::runtime_error(std::string("NV12 video path failed at ") + renderer.videoFailStage() + hr); }
+                {
                     require(renderer.uploadedBytes() - before == nv12::bytes(size, size), "NV12 upload size wrong");
                     const auto p = pixels[40 * size + 40];
-                    uint32_t expected = 0; nv12::toBgra(frame->data(), size, size, nv12::Matrix::Bt709, false, &expected);
+                    std::vector<uint32_t> converted(size_t(size) * size);
+                    nv12::toBgra(frame->data(), size, size, nv12::Matrix::Bt709, false, converted.data());
+                    const uint32_t expected = converted[40 * size + 40];
                     for (int shift : {0, 8, 16}) require(std::abs(int((p >> shift) & 255) - int((expected >> shift) & 255)) <= 4, "NV12 GPU color differs from CPU conversion");
                     const auto again = renderer.uploadedBytes();
                     renderer.hybridBackground(full->data(), 9, 0, {}, 0, {}, {full, full->data()}, {}, {}, view);
                     GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
                     require(renderer.uploadedBytes() == again, "unchanged NV12 frame uploaded again");
+                    // A real 1080p frame (the size BGA videos actually use).
+                    auto hd = std::make_shared<std::vector<uint8_t>>(nv12::bytes(1920, 1080), uint8_t(128));
+                    std::fill_n(hd->begin(), 1920 * 1080, uint8_t(180));
+                    nv12::View big = view; big.width = 1920; big.height = 1080; big.generation = 2; big.data = hd->data(); big.owner = hd;
+                    const auto beforeHd = renderer.uploadedBytes();
+                    renderer.hybridBackground(full->data(), 9, 0, {}, 0, {}, {full, full->data()}, {}, {}, big);
+                    pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+                    if (GpuTestAccess::videoFailed(renderer)) throw std::runtime_error(std::string("1080p NV12 failed at ") + renderer.videoFailStage());
+                    require(renderer.uploadedBytes() - beforeHd == nv12::bytes(1920, 1080), "1080p NV12 upload size wrong");
+                    for (int shift : {0, 8, 16}) require(std::abs(int((pixels[40 * size + 40] >> shift) & 255) - int((expected >> shift) & 255)) <= 4, "1080p NV12 GPU color wrong");
                 }
             }
             auto overlay = std::make_shared<std::vector<uint32_t>>(size * size,0x80800000u);
