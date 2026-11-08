@@ -131,6 +131,9 @@ namespace {
 void beginPresentDiagnostics();void finishPresentDiagnostics();void prewarmPlayText();bool gPrewarmTextPending=false;
 void applyPresentTuning();void updateVblankAlignment();
 bool gVblankPacing = false;std::chrono::nanoseconds gVblankLead{std::chrono::microseconds(2000)};
+// No-input benchmark (SEVENMANIA_NO_INPUT_BENCHMARK=1): lane input ignored, every note MISS,
+// keysounds triggered at note time, gauge never ends the play, nothing is saved.
+bool gNoInputBenchmark = false;size_t gBenchmarkSoundIndex = 0;
 
 constexpr int ID_OPEN = 1001;
 constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [Shift + Enter] 연습모드   [Space] 설정   [F2] 곡 폴더 열기   [F5] 다시 검색";
@@ -573,7 +576,7 @@ bool gAccuracyRestartPending=false;
 std::uint64_t gPlaybackGeneration=0;
 void clearAccuracyRestart(){gAccuracyRestartPending=false;++gPlaybackGeneration;}
 void requestAccuracyRestart(TimingJudgement grade){
-    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||!belowAccuracyLimit(gAccuracyLimit,grade))return;
+    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||!belowAccuracyLimit(gAccuracyLimit,grade))return;
     gAccuracyRestartPending=true;
     if(!PostMessageW(gWindow,WM_ACCURACY_RESTART,static_cast<WPARAM>(gPlaybackGeneration),0))gAccuracyRestartPending=false;
 }
@@ -1050,7 +1053,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     }
     gSkinJudgementGrade=static_cast<int>(judgement);
     requestAccuracyRestart(judgement);
-    if (gPlaying && !gAccuracyRestartPending && !gPractice.enabled && gGrooveGauge.depleted()) finishPlayback();
+    if (gPlaying && !gAccuracyRestartPending && !gPractice.enabled && !gNoInputBenchmark && gGrooveGauge.depleted()) finishPlayback();
 }
 
 void showHoldJudgement(HoldResult result, int scoreUnits=1) {
@@ -1154,6 +1157,7 @@ const PlayRecord* playRecordForChart(size_t chartIndex) {
 }
 
 void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
+    if (gNoInputBenchmark) return; // benchmark plays are not records
     if (gPlayRecordStore.save(chartPath, cleared, maxCombo, accuracyScore, spec, rank) && gList) InvalidateRect(gList, nullptr, FALSE);
 }
 
@@ -1961,6 +1965,7 @@ void restartPlayback() {
     gHolds.fill(LongNoteHold{});
     resetMines();
     gMissScanIndex = 0;
+    gBenchmarkSoundIndex = 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
     gMissBgaUntil = 0;
@@ -2047,7 +2052,7 @@ int keyLane(WPARAM key, LPARAM detail) {
 
 void pressLane(int lane) {
     HUD_SCOPE(InputDown);
-    if (!gPlaying || gAccuracyRestartPending || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
+    if (!gPlaying || gAccuracyRestartPending || gNoInputBenchmark || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
     BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyDown);
     gPlayhead = gAudio.positionSeconds();BMS_PERF_EVENT(1,lane,gPlayhead);
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
@@ -2161,7 +2166,7 @@ void updatePlaybackFrame() {
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
         const unsigned ticks=gHolds[lane].takeGaugeTicks(gPlayhead);
         for(unsigned tick=0;tick<ticks;++tick)gGrooveGauge.holdTick(gPressed[lane]);
-        if(gGrooveGauge.depleted() && !gPractice.enabled){finishPlayback();return;}
+        if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return;}
         const HoldResult result=gHolds[lane].update(gPlayhead,gPressed[lane],currentJudgementWindows().goodMs/1000.0*playbackTimingScale());
         resolveHold(lane,result);
         if (!gPlaying||gAccuracyRestartPending) return;
@@ -2174,7 +2179,15 @@ void updatePlaybackFrame() {
         if(n.timeSeconds<(gPractice.enabled?gPractice.startSeconds:0))continue;
         if(n.lane>=0 && n.lane<16 && gPressed[n.lane]) {
             gGrooveGauge.damage(n.damage);gAudio.trigger(L"00");setJudgement(L"MINE",RGB(255,64,64));
-            if(gGrooveGauge.depleted() && !gPractice.enabled){finishPlayback();return;}
+            if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return;}
+        }
+    }
+    if (gNoInputBenchmark) {
+        HUD_SCOPE(BenchmarkKeysounds);
+        for (; gBenchmarkSoundIndex < notes.size() && notes[gBenchmarkSoundIndex].timeSeconds <= gPlayhead; ++gBenchmarkSoundIndex) {
+            const auto& note = notes[gBenchmarkSoundIndex];
+            if (gPractice.enabled && note.timeSeconds < gPractice.startSeconds) continue;
+            if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
         }
     }
     // A scratch may have a longer legacy deadline than a following key note.
@@ -2555,7 +2568,8 @@ presentdiag::Config currentPresentConfig() {
         c.variant = (variant.empty() ? std::string("default") : variant) +
             (gCompositionPresenter.skipUnchangedUploads() ? "+skip-hud-upload" : "") +
             (gVblankPacing ? "+vblank" + std::to_string(gVblankLead.count() / 1000) + "us" : "") +
-            (gCompositionPresenter.frameLatency() != 1 ? "+latency" + std::to_string(gCompositionPresenter.frameLatency()) : "");
+            (gCompositionPresenter.frameLatency() != 1 ? "+latency" + std::to_string(gCompositionPresenter.frameLatency()) : "") +
+            (gNoInputBenchmark ? "+noinput" : "");
     }
     MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
     if (GetMonitorInfoW(MonitorFromWindow(gWindow, MONITOR_DEFAULTTONEAREST), &monitor)) {
@@ -2580,6 +2594,7 @@ long long environmentInteger(const wchar_t* name, long long fallback) {
 }
 void applyPresentTuning() {
     gVblankPacing = environmentInteger(L"SEVENMANIA_VBLANK_PACING", 0) == 1;
+    gNoInputBenchmark = environmentInteger(L"SEVENMANIA_NO_INPUT_BENCHMARK", 0) == 1;
     gVblankLead = std::chrono::microseconds(std::clamp<long long>(environmentInteger(L"SEVENMANIA_VBLANK_LEAD_US", 2000), 200, 8000));
     gCompositionPresenter.setFrameLatency(static_cast<unsigned>(std::clamp<long long>(environmentInteger(L"SEVENMANIA_FRAME_LATENCY", 1), 1, 3)));
 }
@@ -2597,6 +2612,11 @@ void updateVblankAlignment() {
     gFramePacer.alignToVblank(vblank, toNs(static_cast<long long>(info.qpcRefreshPeriod)), gVblankLead);
 }
 void beginPresentDiagnostics() {
+    gBenchmarkSoundIndex = 0; // play start: no keysound has been triggered yet
+    if (gActiveChartIndex >= 0 && gActiveChartIndex < int(gCharts.size())) {
+        const auto& notes = gCharts[gActiveChartIndex].notes; // skip notes before the start (practice)
+        while (gBenchmarkSoundIndex < notes.size() && notes[gBenchmarkSoundIndex].timeSeconds < gPlayhead - 0.05) ++gBenchmarkSoundIndex;
+    }
     // SEVENMANIA_SKIP_UNCHANGED_UPLOADS=1 opts into skipping unchanged HUD/overlay uploads (A/B runs).
     wchar_t skip[8]{};
     const DWORD skipLength = GetEnvironmentVariableW(L"SEVENMANIA_SKIP_UNCHANGED_UPLOADS", skip, 8);
@@ -3994,7 +4014,8 @@ void drawGameScreen(HDC dc) {
     const auto fpsText = hybridRendererEnabled && gGpuFrame ? L"FPS  " + std::to_wstring(gMeasuredFps) + L" / OUTPUT  " + std::to_wstring(gCompositionPresenter.presentationFps()) :
         L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == vsyncFps ? std::wstring(L"VSYNC") :
             gTargetFps == 0 ? std::wstring(L"UNLIMITED (MAX 1500)") : std::to_wstring(gTargetFps)) +
-        (gGpuUnavailable || !gCompositionEnabled ? std::wstring(L"  [GDI]") : std::wstring{});
+        (gGpuUnavailable || !gCompositionEnabled ? std::wstring(L"  [GDI]") : std::wstring{}) +
+        (gNoInputBenchmark ? std::wstring(L"  [BENCH]") : std::wstring{});
     drawText(dc, fpsText, 26, infoTop, infoColor, gSmallFont);
 #endif
     drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
