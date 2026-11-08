@@ -182,6 +182,24 @@ int main() {
                 [](uint32_t a,uint32_t b){return ((a^b)&0xffffffu)==0;}),
                 "partial upload changed an unchanged pixel or missed the new pixel");
             require(renderer.uploadedBytes() - priorBytes == size * 4,"partial upload did not isolate one changed row");
+            {   // GPU-scaled BGA still: only the small source is uploaded, and it covers the area.
+                auto source = std::make_shared<BgaSourceImage>();
+                source->width = 4; source->height = 4; source->pixels.assign(16, 0xff00c000u);
+                auto full = std::make_shared<std::vector<uint32_t>>(size * size, 0xff00c000u);
+                const auto before = renderer.uploadedBytes();
+                renderer.hybridBackground(full->data(), 7, 0, {}, 0, {}, {full, full->data()}, {}, source);
+                pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+                require(renderer.uploadedBytes() - before == 4 * 4 * 4, "GPU-scaled BGA uploaded more than its source");
+                require(((pixels[40 * size + 40] >> 8) & 255) >= 0xbe && (pixels[40 * size + 40] & 0xff0000u) == 0, "GPU-scaled BGA not drawn");
+                const auto again = renderer.uploadedBytes();
+                renderer.hybridBackground(full->data(), 7, 0, {}, 0, {}, {full, full->data()}, {}, source);
+                GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+                require(renderer.uploadedBytes() == again, "unchanged GPU-scaled BGA was uploaded again");
+                // Back to a CPU-scaled frame: the full backdrop must be refreshed whole.
+                renderer.hybridBackground(full->data(), 8, 0, {}, 0, {}, {full, full->data()});
+                GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+                require(renderer.uploadedBytes() - again == uint64_t(size) * size * 4, "CPU backdrop not refreshed after GPU-scaled frames");
+            }
             auto overlay = std::make_shared<std::vector<uint32_t>>(size * size,0x80800000u);
             renderer.hybridBackground(last->data(),5,0,{},0,{}, {last,last->data()},{overlay,overlay->data()});
             pixels=GpuTestAccess::renderAndRead(renderer,cpu,empty,size);

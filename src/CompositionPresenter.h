@@ -4,6 +4,7 @@
 #include "LowLatency.h"
 #include "ReflexBackend.h"
 #include "DirtyRect.h"
+#include "BgaSourceImage.h"
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dcomp.h>
@@ -86,6 +87,9 @@ class CompositionPresenter {
     int overlayWidth_{}, overlayHeight_{};
     int width_{}, height_{};
     Ptr<ID2D1Bitmap> hybridBackdrop_, hybridLayer_;
+    // GPU-scaled BGA still: small source bitmap drawn into the BGA area with linear filtering.
+    Ptr<ID2D1Bitmap> sourceBackdrop_;
+    std::shared_ptr<const BgaSourceImage> hybridSource_, uploadedSource_;
     std::shared_ptr<const uint32_t> hybridLayerPixels_, uploadedLayerPixels_;
     std::shared_ptr<const uint32_t> hybridPixelOwner_, uploadedPixels_;
     const uint32_t* hybridPixels_{};
@@ -134,6 +138,7 @@ public:
         frameOverlay_=nullptr;frameForeground_=nullptr;frameIntro_=nullptr;
         lowLatency_.detach();
         hybridLayer_.Reset(); hybridLayerPixels_.reset(); uploadedLayerPixels_.reset();
+        sourceBackdrop_.Reset(); hybridSource_.reset(); uploadedSource_.reset();
         hybridBackdrop_.Reset(); hybridPixelOwner_.reset(); uploadedPixels_.reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
         hybridRegions_.clear(); uploadedHybridGeneration_ = 0;
         hybridReadyPermit_ = false;
@@ -229,7 +234,9 @@ public:
     void setBgaViewport(RECT area){bgaViewport_=area;}
     void hybridBackground(const uint32_t* pixels, uint64_t generation, int darkness,
         RECT lane, int laneOpacity, const std::vector<RECT>& regions, std::shared_ptr<const uint32_t> owner = {},
-        std::shared_ptr<const uint32_t> layer = {}) {
+        std::shared_ptr<const uint32_t> layer = {}, std::shared_ptr<const BgaSourceImage> source = {}) {
+        hybridSource_ = source && source->width > 0 && source->height > 0 &&
+            source->pixels.size() == static_cast<size_t>(source->width) * source->height ? std::move(source) : nullptr;
         hybridLayerPixels_ = std::move(layer);
         hybridPixelOwner_ = std::move(owner);
         hybridFrame_ = true; hybridPixels_ = pixels; hybridGeneration_ = generation;
@@ -410,7 +417,27 @@ private:
         BMS_PERF_SCOPE(uploadMs);
         if (!hybridPixels_) return false;
         {HUD_SCOPE(UploadBackdrop);
-        if (!hybridBackdrop_) {
+        if (hybridSource_) {
+            HUD_SCOPE(UploadSourceBackdrop);
+            if (hybridSource_ != uploadedSource_) {
+                const auto& source = *hybridSource_;
+                const auto size = sourceBackdrop_ ? sourceBackdrop_->GetPixelSize() : D2D1::SizeU(0, 0);
+                HRESULT uploaded;
+                if (size.width == UINT(source.width) && size.height == UINT(source.height))
+                    uploaded = sourceBackdrop_->CopyFromMemory(nullptr, source.pixels.data(), source.width * 4);
+                else {
+                    sourceBackdrop_.Reset();
+                    uploaded = drawingTarget_->CreateBitmap(D2D1::SizeU(source.width, source.height), source.pixels.data(), source.width * 4,
+                        D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &sourceBackdrop_);
+                }
+                if (FAILED(uploaded)) return false;
+                uploadedBytes_ += uint64_t(source.width) * source.height * 4;
+                uploadedSource_ = hybridSource_;
+            }
+            // The full-size backdrop bitmap no longer matches uploadedPixels_: the next
+            // CPU-scaled frame must be uploaded whole.
+            uploadedPixels_.reset(); uploadedHybridGeneration_ = ~uint64_t{};
+        } else if (!hybridBackdrop_) {
             HUD_SCOPE(BackdropCreate);
             if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(width_, height_), hybridPixels_, width_ * 4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &hybridBackdrop_))) return false;
@@ -555,7 +582,8 @@ private:
         if (hybridFrame_) {
             drawingTarget_->Clear(D2D1::ColorF(0,0,0));
             const auto area=bgaViewport_.right>bgaViewport_.left&&bgaViewport_.bottom>bgaViewport_.top?D2D1::RectF(float(bgaViewport_.left),float(bgaViewport_.top),float(bgaViewport_.right),float(bgaViewport_.bottom)):D2D1::RectF(0,0,float(width_),float(height_));
-            drawingTarget_->DrawBitmap(hybridBackdrop_.Get(),area);
+            if (hybridSource_ && sourceBackdrop_) drawingTarget_->DrawBitmap(sourceBackdrop_.Get(), area, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            else drawingTarget_->DrawBitmap(hybridBackdrop_.Get(),area);
             if (hybridLayer_) drawingTarget_->DrawBitmap(hybridLayer_.Get(),area);
             brush_->SetColor(D2D1::ColorF(0, 0, 0)); brush_->SetOpacity(hybridDarkness_);
             drawingTarget_->FillRectangle(D2D1::RectF(0, 0, static_cast<float>(width_), static_cast<float>(height_)), brush_.Get());

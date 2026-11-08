@@ -16,6 +16,9 @@
     -VblankPacing       legacy: turn both cap and VSync alignment on
     -VblankLeadUs N     how early before the vblank a frame starts (default 2000)
     -FrameLatency N     output queue depth (default 1; 2 adds one refresh of latency)
+  BGA
+    -BgaGpuScale        upload plain full-screen BGA stills at source resolution and scale
+                        them on the GPU (default off)
   Diagnostics
     -RawStallClassifier with aligned pacing, keep the old loop-stall threshold (1.0x interval)
   Benchmark
@@ -39,6 +42,7 @@ param(
     [switch]$NoReadyWake,
     [switch]$VblankPacing,
     [switch]$RawStallClassifier,
+    [switch]$BgaGpuScale,
     [switch]$NoInputBenchmark,
     [ValidateRange(0, 100)][int]$BenchRepeat = 2,
     [switch]$NoBenchExit,
@@ -59,10 +63,11 @@ $env:SEVENMANIA_VSYNC_READY_WAKE = & $on (-not $NoReadyWake)
 $env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER = & $on (-not $RawStallClassifier)
 $env:SEVENMANIA_VBLANK_LEAD_US = "$VblankLeadUs"
 $env:SEVENMANIA_FRAME_LATENCY = "$FrameLatency"
+$env:SEVENMANIA_BGA_GPU_SCALE = & $on $BgaGpuScale
 $env:SEVENMANIA_NO_INPUT_BENCHMARK = & $on $NoInputBenchmark
 $env:SEVENMANIA_BENCH_REPEAT = "$BenchRepeat"
 $env:SEVENMANIA_BENCH_EXIT = & $on (-not $NoBenchExit)
 Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe)
 Write-Host ("Started $Exe`n  variant=$Variant  cap-vblank=$($env:SEVENMANIA_CAP_VBLANK_PACING)  vsync-vblank=$($env:SEVENMANIA_VSYNC_VBLANK_PACING)" +
     "  ready-wake=$($env:SEVENMANIA_VSYNC_READY_WAKE)  lead=${VblankLeadUs}us  latency=$FrameLatency" +
-    "`n  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER)  noinput=$($env:SEVENMANIA_NO_INPUT_BENCHMARK) repeat=$BenchRepeat exit=$($env:SEVENMANIA_BENCH_EXIT)")
+    "`n  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER)  bga-gpu-scale=$($env:SEVENMANIA_BGA_GPU_SCALE)  noinput=$($env:SEVENMANIA_NO_INPUT_BENCHMARK) repeat=$BenchRepeat exit=$($env:SEVENMANIA_BENCH_EXIT)")
