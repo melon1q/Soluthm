@@ -64,6 +64,8 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "BgaSwitchState.h"
 #include "BrowseBackdrop.h"
 #include "SongPreview.h"
+#include "TimingOffsets.h"
+#include "TimingCalibration.h"
 #include "UserBackground.h"
 #include "PlayFeedback.h"
 #include "TextPopAnimation.h"
@@ -181,6 +183,11 @@ constexpr int ID_HIDDEN_SONGS = 1028;
 constexpr int ID_GROOVE_GAUGE = 1029;
 constexpr int ID_SOUND_BUFFER = 1034;
 constexpr int ID_AUDIO_OUTPUT_MODE = 1053;
+constexpr int ID_SELECT_BGM_VOLUME = 1054;
+constexpr int ID_AUDIO_LATENCY = 1055;
+constexpr int ID_NOTE_DISPLAY_OFFSET = 1056;
+constexpr int ID_JUDGE_TIMING_OFFSET = 1057;
+constexpr int ID_AUTO_JUDGE_MODE = 1058;
 constexpr int ID_BROWSE_BACKGROUND = 1035;
 constexpr int ID_CUSTOM_BACKGROUND = 1036;
 constexpr int ID_BACKGROUND_BLUR = 1037;
@@ -201,6 +208,7 @@ constexpr int ID_PRACTICE_PLAY = 1048;
 constexpr int ID_CATEGORY_BASE = 1060;
 constexpr int ID_VOLUME_BASE = 1030;
 constexpr UINT WM_PLAY_CHART_READY=WM_APP+48;
+constexpr UINT WM_AUTO_JUDGE_SUGGEST=WM_APP+110;
 constexpr UINT WM_LOAD_FINISHED = WM_APP + 20;
 constexpr UINT WM_LOAD_PROGRESS = WM_APP + 21;
 constexpr UINT WM_APPLY_SETTINGS = WM_APP + 42;
@@ -277,7 +285,7 @@ HWND gBrowseBackgroundChoice{}, gCustomBackgroundLabel{}, gBackgroundBlurSlider{
 HWND gBackgroundOpacitySlider{}, gBackgroundOpacityValue{}, gSongPreviewChoice{}, gPreviewVolumeSlider{}, gPreviewVolumeValue{};
 HWND gCpuLimitSlider{}, gCpuLimitValue{}, gMemoryLimitSlider{}, gMemoryLimitValue{}, gGpuLimitSlider{}, gGpuLimitValue{}, gResourceUsageChoice{}, gCpuPerformanceChoice{};
 HWND gComboTextYSlider{}, gComboTextYValue{}, gJudgementTextYSlider{}, gJudgementTextYValue{};
-int gBrowseBackgroundMode{2}, gBackgroundBlur = 20, gBackgroundOpacity = 10, gPreviewVolume = 50;
+int gBrowseBackgroundMode{2}, gBackgroundBlur = 20, gBackgroundOpacity = 10, gPreviewVolume = 50, gSelectBgmVolume = 100;
 int gCpuLimitPercent = 100, gMemoryLimitPercent = 100, gGpuLimitPercent = 100;
 bool gSongPreviewEnabled{true};
 bool gShowResourceUsage{};
@@ -703,6 +711,15 @@ std::wstring practiceTime(double seconds) {
 }
 
 double playbackTimingScale() {return (gPractice.enabled?gPractice.rate():1.0)*gChartOptions.rate;}
+// gPlayhead is the "heard" time: the device clock minus the user's audio-latency correction.
+bms::TimingOffsets gTimingOffsets;
+double heardPlayhead() {return bms::heardSeconds(gAudio.positionSeconds(),gTimingOffsets,playbackTimingScale());}
+// Judgement time = heard time minus the judge offset (manual or auto). Notes are drawn from gPlayhead, never from this.
+double judgePlayhead() {return bms::judgeSeconds(gPlayhead,gTimingOffsets,playbackTimingScale());}
+bms::AutoJudgeAdjuster gAutoJudge;
+int gAutoJudgeMode{bms::AutoJudgeAdjuster::Suggest};
+bool gAutoJudgeUsedThisPlay{};
+int gAutoJudgeSuggestion{};
 
 void restorePracticeNotes() {
     if (gPracticeNotesChartIndex >= 0 && gPracticeNotesChartIndex < static_cast<int>(gCharts.size())) {
@@ -846,6 +863,12 @@ void loadDisplaySettings() {
     for (size_t i = 0; i < volumeKeys.size(); ++i)
         gVolumes[i] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", volumeKeys[i], 100, gSettingsFile.c_str())), 0, 100);
     gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]);
+    // Older configs shared MusicVolume with the select-screen BGM; keep their loudness until the new key is saved.
+    gSelectBgmVolume = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"SelectBgmVolume", gVolumes[1], gSettingsFile.c_str())), 0, 100);
+    gTimingOffsets.audioMs = bms::clampOffsetMs(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"AudioLatencyMs", 0, gSettingsFile.c_str())));
+    gTimingOffsets.displayMs = bms::clampOffsetMs(static_cast<int>(GetPrivateProfileIntW(L"Display", L"NoteDisplayOffsetMs", 0, gSettingsFile.c_str())));
+    gTimingOffsets.judgeMs = bms::clampOffsetMs(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgeOffsetMs", 0, gSettingsFile.c_str())), bms::TimingOffsets::judgeLimitMs);
+    gAutoJudgeMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"AutoJudgeMode", bms::AutoJudgeAdjuster::Suggest, gSettingsFile.c_str())), 0, 2);
     const int fps = startup.fps;
     if (fps==vsyncFps||(fps>=0&&fps<=1500)) gTargetFps = fps;
     gJudgeLineOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"JudgeLineOffset", 0, gSettingsFile.c_str())), JUDGE_OFFSET_MIN, JUDGE_OFFSET_MAX);
@@ -912,6 +935,11 @@ void saveDisplaySettings() {
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
     for (size_t i = 0; i < volumeKeys.size(); ++i)
         WritePrivateProfileStringW(L"Sound", volumeKeys[i], std::to_wstring(gVolumes[i]).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Sound", L"SelectBgmVolume", std::to_wstring(gSelectBgmVolume).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Sound", L"AudioLatencyMs", std::to_wstring(gTimingOffsets.audioMs).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"NoteDisplayOffsetMs", std::to_wstring(gTimingOffsets.displayMs).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Gameplay", L"JudgeOffsetMs", std::to_wstring(gTimingOffsets.judgeMs).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Gameplay", L"AutoJudgeMode", std::to_wstring(gAutoJudgeMode).c_str(), gSettingsFile.c_str());
     const std::wstring fps = std::to_wstring(gTargetFps);
     const std::wstring judgeOffset = std::to_wstring(gJudgeLineOffset);
     const std::wstring speed = std::to_wstring(static_cast<int>(std::lround(gNoteSpeed * 4)));
@@ -1100,7 +1128,7 @@ void resolveHold(size_t lane,HoldResult result) {
         // HoldResult marks an accepted release; its exact grade must still use
         // the authored rank and the player's real release offset.
         const auto grade=bms::judgeChartOffset(gCharts[gActiveChartIndex],gPlayhead,
-            (gPlayhead-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),gJudgementProfile);
+            (judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),gJudgementProfile);
         if(grade<=TimingJudgement::Good)gFeedback.addCombo(1);
         showTimingJudgement(grade,2);
     } else {if(result==HoldResult::PGreat)gFeedback.addCombo(1);showHoldJudgement(result,2);}
@@ -1257,7 +1285,7 @@ void tickBrowseMedia() {
         gSongPreview.select(gCharts[static_cast<size_t>(index)]); gBrowseAudioKey = gBrowseMediaKey;
     }
     gSongPreview.tick(gVolumes[0], gPreviewVolume, gSoundBufferFrames, SongPreview::fadeDurationMs);
-    if(!gStartupSplash)gSelectionAudio.tickMusic(gVolumes[0],gVolumes[1],gSongPreview.playing(),gSoundBufferFrames);
+    if(!gStartupSplash)gSelectionAudio.tickMusic(gVolumes[0],gSelectBgmVolume,gSongPreview.playing(),gSoundBufferFrames);
     const auto error = gSongPreview.lastError();
     if (!error.empty() && error != gBrowseAudioError) {
         gBrowseAudioError = error; setStatus(L"미리보기: " + error);
@@ -1912,6 +1940,13 @@ void finishPlayback() {
     gShowingResult = true;
     gResultGaugeCleared = gGrooveGauge.clearConditionMet();
     gResultGaugeFailed = gGrooveGauge.depleted();
+    if (gAutoJudgeUsedThisPlay) {saveDisplaySettings(); gAutoJudgeUsedThisPlay = false;} // realtime mode moved the offset
+    if (gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled && !gNoInputBenchmark) {
+        if (const auto suggestion = gAutoJudge.suggestion(gTimingOffsets.judgeMs)) {
+            gAutoJudgeSuggestion = *suggestion;
+            PostMessageW(gWindow, WM_AUTO_JUDGE_SUGGEST, 0, 0); // asked outside this update frame
+        }
+    }
     if (!gPractice.enabled && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
         savePlayRecord(gCharts[static_cast<size_t>(gActiveChartIndex)].path, gResultGaugeCleared,
             gFeedback.maxCombo(), gResultScore.value(), gCharts[gActiveChartIndex].judgementSpec,gCharts[gActiveChartIndex].rank);
@@ -1961,7 +1996,7 @@ void continueBenchmarkSeries() {
 void pausePlayback(bool focusMenu = true) {
     HUD_SCOPE(PauseTransition);
     if (!gPlaying || gPaused || !gAudio.pause()) return;
-    gPlayhead = gAudio.positionSeconds();
+    gPlayhead = heardPlayhead();
     gPaused = true;
     gCompositionPresenter.lowLatency().endFrame();
     gCompositionPresenter.lowLatency().request(latency::Mode::Off);
@@ -2013,6 +2048,7 @@ void restartPlayback() {
     gHolds.fill(LongNoteHold{});
     resetMines();
     gMissScanIndex = 0;
+    gAutoJudge.reset();
     gBenchmarkSoundIndex = 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
@@ -2102,7 +2138,7 @@ void pressLane(int lane) {
     HUD_SCOPE(InputDown);
     if (!gPlaying || gAccuracyRestartPending || gNoInputBenchmark || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
     BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyDown);
-    gPlayhead = gAudio.positionSeconds();BMS_PERF_EVENT(1,lane,gPlayhead);
+    gPlayhead = heardPlayhead();BMS_PERF_EVENT(1,lane,gPlayhead);
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     updateBgaState(chart, gPlayhead);
     gPressed[static_cast<size_t>(lane)] = true;
@@ -2111,19 +2147,23 @@ void pressLane(int lane) {
     gKeyBeams.setPressed(lane, true, gPlayhead);
     if(gHolds[lane].active() && chart.notes[gHolds[lane].noteIndex()].mode==bms::LongNoteMode::HCN) return;
     const auto& notes=chart.notes;
-    const int nearest=bms::nearestLaneNote(chart,gHit,lane,gPlayhead,playbackTimingScale(),gJudgementProfile,gPractice.enabled?gPractice.startSeconds:0);
+    const double judgeT=judgePlayhead();
+    const int nearest=bms::nearestLaneNote(chart,gHit,lane,judgeT,playbackTimingScale(),gJudgementProfile,gPractice.enabled?gPractice.startSeconds:0);
     if (nearest >= 0) {
         gFeedback.hit(lane, gPlayhead);
         gComboPop.start();
         gHit[static_cast<size_t>(nearest)] = true;
         const auto& note = notes[static_cast<size_t>(nearest)];
-        const auto grade=*bms::judgeLaneOffset(chart,gPlayhead,lane,(gPlayhead-note.timeSeconds)/playbackTimingScale(),gJudgementProfile);
+        const auto grade=*bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/playbackTimingScale(),gJudgementProfile);
         if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
         if (note.longNote()) {
-            gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,gPlayhead,note.mode,grade);
+            gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,judgeT,note.mode,grade);
         }
         showTimingJudgement(grade,note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
-        const double signedOffset=gPlayhead-note.timeSeconds;
+        // Auto-adjust learns from the raw offset (before the judge offset) so the correction cannot feed back into itself.
+        if (gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off && !gPractice.enabled && !bms::isScratchLane(chart,lane) && static_cast<int>(grade)<=static_cast<int>(TimingJudgement::Good))
+            gAutoJudge.feed((gPlayhead-note.timeSeconds)/playbackTimingScale()*1000.0);
+        const double signedOffset=judgeT-note.timeSeconds;
         gTimingHint=gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
     } else {
         const auto& indices = gLaneNoteIndices[static_cast<size_t>(lane)];
@@ -2144,9 +2184,10 @@ void releaseLaneInput(int lane) {
     if(lane<0||lane>=16||!gPressed[lane])return;
     if(gPlaying&&!gPaused&&gActiveChartIndex>=0){
         BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyUp);
-        gPlayhead=gAudio.positionSeconds();BMS_PERF_EVENT(2,lane,gPlayhead);
-        showHoldCombo(gHolds[lane].takeComboTicks(gPlayhead));
-        resolveHold(lane,gHolds[lane].release(gPlayhead,currentJudgementWindows().goodMs/1000.0*playbackTimingScale()));
+        gPlayhead=heardPlayhead();BMS_PERF_EVENT(2,lane,gPlayhead);
+        const double judgeT=judgePlayhead();
+        showHoldCombo(gHolds[lane].takeComboTicks(judgeT));
+        resolveHold(lane,gHolds[lane].release(judgeT,currentJudgementWindows().goodMs/1000.0*playbackTimingScale()));
     }
     gPressed[lane]=false;
     if(lane==0)gScratchDisc.update(gPlayhead,false);
@@ -2197,7 +2238,7 @@ void updatePlaybackFrame() {
     BMS_TRACE_FRAME();
     if (!gPlaying||gAccuracyRestartPending) return;
     BMS_PERF_BEGIN();HUD_FRAME_BEGIN();
-    { BMS_PERF_SCOPE(positionMs);HUD_SCOPE(AudioPosition); gPlayhead = gAudio.positionSeconds(); }
+    { BMS_PERF_SCOPE(positionMs);HUD_SCOPE(AudioPosition); gPlayhead = heardPlayhead(); }
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
     const int index = gActiveChartIndex;
     const double endSeconds = gPractice.enabled ? gPractice.endSeconds : gAudio.durationSeconds();
@@ -2211,18 +2252,24 @@ void updatePlaybackFrame() {
     { BMS_PERF_SCOPE(videoMs);HUD_SCOPE(VideoUpdate); if (bgaTime >= 0 && (!hybridRendererEnabled || gBgaBrightness > 0)) gVideoBga.update(bgaTime); }
     {HUD_SCOPE(BgaStateUpdate);updateBgaState(chart, gPlayhead);}
     {HUD_SCOPE(GameLogic);
+    // Realtime auto-adjust only moves the judge offset here (never in the input path), a couple of ms at a time.
+    if(gAutoJudgeMode==bms::AutoJudgeAdjuster::Realtime && !gPractice.enabled){
+        const int next=gAutoJudge.step(gTimingOffsets.judgeMs);
+        if(next!=gTimingOffsets.judgeMs){gTimingOffsets.judgeMs=next;gAutoJudgeUsedThisPlay=true;}
+    }
+    const double judgeT=judgePlayhead();
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
-        const unsigned ticks=gHolds[lane].takeGaugeTicks(gPlayhead);
+        const unsigned ticks=gHolds[lane].takeGaugeTicks(judgeT);
         for(unsigned tick=0;tick<ticks;++tick)gGrooveGauge.holdTick(gPressed[lane]);
         if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return;}
-        const HoldResult result=gHolds[lane].update(gPlayhead,gPressed[lane],currentJudgementWindows().goodMs/1000.0*playbackTimingScale());
+        const HoldResult result=gHolds[lane].update(judgeT,gPressed[lane],currentJudgementWindows().goodMs/1000.0*playbackTimingScale());
         resolveHold(lane,result);
         if (!gPlaying||gAccuracyRestartPending) return;
-        if (gPressed[lane]) showHoldCombo(gHolds[lane].takeComboTicks(gPlayhead));
+        if (gPressed[lane]) showHoldCombo(gHolds[lane].takeComboTicks(judgeT));
     }
     if(gMineHit.size()!=chart.mines.size())gMineHit.assign(chart.mines.size(),false);
     for(size_t mine=0;mine<chart.mines.size();++mine) {
-        const auto& n=chart.mines[mine];if(gMineHit[mine] || n.timeSeconds>gPlayhead)continue;
+        const auto& n=chart.mines[mine];if(gMineHit[mine] || n.timeSeconds>judgeT)continue;
         gMineHit[mine]=true;
         if(n.timeSeconds<(gPractice.enabled?gPractice.startSeconds:0))continue;
         if(n.lane>=0 && n.lane<16 && gPressed[n.lane]) {
@@ -2242,9 +2289,9 @@ void updatePlaybackFrame() {
     // Expire each eligible note independently; advance only over resolved heads.
     const double legacySlow=currentJudgementWindows().badMs;
     const double minimumSlow=bms::usesOfficialJudgement(chart)?std::min(legacySlow,double(bms::officialJudgeWindow(chart.rank).badSlow)):legacySlow;
-    for(size_t i=gMissScanIndex;i<notes.size() && notes[i].timeSeconds<gPlayhead-minimumSlow/1000*playbackTimingScale();++i) {
+    for(size_t i=gMissScanIndex;i<notes.size() && notes[i].timeSeconds<judgeT-minimumSlow/1000*playbackTimingScale();++i) {
         if(gPractice.enabled&&notes[i].timeSeconds<gPractice.startSeconds){gHit[i]=true;continue;}
-        if(!gHit[i] && bms::laneNoteExpired(chart,notes[i],gPlayhead,playbackTimingScale(),gJudgementProfile)) {
+        if(!gHit[i] && bms::laneNoteExpired(chart,notes[i],judgeT,playbackTimingScale(),gJudgementProfile)) {
             gHit[i]=true;
             if(notes[i].longNote())gLingeringLongNotes.push_back(i);
             showTimingJudgement(TimingJudgement::Poor);
@@ -3878,7 +3925,7 @@ void drawGameScreen(HDC dc) {
     }
 
     const double pixelsPerSecond = 270.0 * (gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed) * bms::speedAt(chart,gPlayhead);
-    const double scrollPosition = bms::scrollPositionSeconds(chart, gPlayhead);
+    const double scrollPosition = bms::scrollPositionSeconds(chart, bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale()));
     const double visibleBehind = 42.0 / std::max(0.001,std::abs(pixelsPerSecond));
     const double visibleAhead = (std::max(judgeY-top,fieldBottom-judgeY) + gNoteHeight) / std::max(0.001,std::abs(pixelsPerSecond));
     const double firstVisiblePosition = scrollPosition - visibleBehind - 0.01;
@@ -5706,6 +5753,17 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         rebuildSongRows(preferred);gLibraryIndexStatus=gLibrarySources.roots.empty()?L"곡 폴더: (없음) · F2 또는 기타 설정에서 폴더를 등록하세요.":update->warnings.empty()?L"곡 라이브러리 확인 완료":update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;
     }
     case WM_PLAY_CHART_READY: acceptPlaybackChart(static_cast<std::uintptr_t>(wParam));return 0;
+    case WM_AUTO_JUDGE_SUGGEST: {
+        const int current = gTimingOffsets.judgeMs, suggested = gAutoJudgeSuggestion;
+        const std::wstring text = L"이번 플레이의 FAST/SLOW 경향을 분석했습니다.\n\n판정 타이밍 보정을 " + std::to_wstring(current) +
+            L" ms에서 " + std::to_wstring(suggested) + L" ms로 바꾸면 편향이 줄어듭니다.\n적용할까요? (노트 표시 위치는 바뀌지 않습니다)";
+        if (MessageBoxW(gWindow, text.c_str(), L"자동 판정 타이밍 보정", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+            gTimingOffsets.judgeMs = bms::clampOffsetMs(suggested, bms::TimingOffsets::judgeLimitMs);
+            saveDisplaySettings();
+        }
+        gAutoJudge.reset();
+        return 0;
+    }
     case WM_LOAD_FINISHED:
         if(wParam){completePlaybackWorker(static_cast<std::uintptr_t>(wParam));return 0;}
         if (gLoadWorker.joinable()) gLoadWorker.join();

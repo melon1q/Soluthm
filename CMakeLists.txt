@@ -150,6 +150,10 @@ add_executable(BmsJudgementTests tests/JudgementTests.cpp)
 target_include_directories(BmsJudgementTests PRIVATE src)
 add_test(NAME BmsJudgementTests COMMAND BmsJudgementTests)
 
+add_executable(BmsTimingCalibrationTests tests/TimingCalibrationTests.cpp)
+target_include_directories(BmsTimingCalibrationTests PRIVATE src)
+add_test(NAME BmsTimingCalibrationTests COMMAND BmsTimingCalibrationTests)
+
 add_executable(BmsFeedbackTests tests/FeedbackTests.cpp)
 target_include_directories(BmsFeedbackTests PRIVATE src)
 add_test(NAME BmsFeedbackTests COMMAND BmsFeedbackTests ${CMAKE_SOURCE_DIR}/Validation/splash-preview.bmp ${CMAKE_SOURCE_DIR}/Assets/hit-splash.png)
