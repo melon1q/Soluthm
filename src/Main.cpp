@@ -5289,7 +5289,7 @@ void openFullSettings() {
     const int width = 780, height = std::min(820, static_cast<int>(work.bottom - work.top) - 30);
     const int x = std::clamp((owner.left + owner.right - width) / 2, work.left, std::max(work.left, work.right - width));
     const int y = std::clamp((owner.top + owner.bottom - height) / 2, work.top, std::max(work.top, work.bottom - height));
-    HWND settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"BMS Player 설정",
+    HWND settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"SETTINGS",
         WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!settings) return;
     if (!gSettingsPreviewOverlay) {
@@ -6205,7 +6205,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         EndPaint(window, &ps); return 0;
     }
     case WM_CLOSE:
-        if (!gPlaying && MessageBoxW(window, L"BMS Player를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
+        if (!gPlaying && MessageBoxW(window, L"SevenMania를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
         if (gLoading) gLoadCancelled = true;
         DestroyWindow(window);
         return 0;
@@ -6481,7 +6481,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     HRESULT mf = MFStartup(MF_VERSION, MFSTARTUP_LITE);
     if (FAILED(mf)) {
-        MessageBoxW(nullptr, L"Windows Media Foundation을 초기화하지 못했습니다.", L"BMS Player", MB_ICONERROR | MB_OK);
+        MessageBoxW(nullptr, L"Windows Media Foundation을 초기화하지 못했습니다.", L"SevenMania", MB_ICONERROR | MB_OK);
         if (gTimerResolutionRequested) timeEndPeriod(1);
         CoUninitialize();
         return 1;
@@ -6535,7 +6535,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     gStartupProgress = 0;
     gStartupSplashImage.reset(Gdiplus::Bitmap::FromFile((executableFolder() / L"Assets/startup-splash.png").c_str()));
     if (gStartupSplashImage && gStartupSplashImage->GetLastStatus() != Gdiplus::Ok) gStartupSplashImage.reset();
-    HWND window = CreateWindowExW(0, cls.lpszClassName, L"BMS Player — 7+1 Key", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
+    HWND window = CreateWindowExW(0, cls.lpszClassName, L"SEVENMANIA", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
 #ifdef BMS_FRAME_DIAGNOSTICS
     if(window)SetWindowTextW(window,L"BMS Player — TEST / FPS Diagnostics");
 #endif
@@ -6627,7 +6627,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             if (handleBrowseShortcut(message.message, message.wParam, message.lParam)) continue;
             if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
                 if (!gLoading && (message.lParam & (1LL << 30)) == 0) {
-                    if (MessageBoxW(gWindow, L"BMS Player를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
+                    if (MessageBoxW(gWindow, L"SevenMania를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
                         DestroyWindow(gWindow);
                 }
                 continue;
