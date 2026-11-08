@@ -101,6 +101,8 @@ class CompositionPresenter {
     Ptr<ID2D1Bitmap> videoBitmap_;
     int videoWidth_{}, videoHeight_{};
     bool videoFailed_{}, videoActive_{};
+    uint64_t videoOffered_{}, videoUploads_{};
+    const char* videoFailStage_ = "";
     void releaseVideo() {
         videoBitmap_.Reset(); videoOutput_.Reset(); videoInput_.Reset(); videoRgb_.Reset(); videoNv12_.Reset();
         videoProcessor_.Reset(); videoEnumerator_.Reset(); videoContext_.Reset(); videoDevice_.Reset();
@@ -109,28 +111,28 @@ class CompositionPresenter {
     bool prepareVideo(int width, int height) {
         if (videoProcessor_ && width == videoWidth_ && height == videoHeight_) return true;
         releaseVideo();
-        if (FAILED(device_.As(&videoDevice_)) || FAILED(context_.As(&videoContext_))) return false;
+        if (FAILED(device_.As(&videoDevice_)) || FAILED(context_.As(&videoContext_))) { videoFailStage_ = "video-interfaces"; return false; }
         D3D11_VIDEO_PROCESSOR_CONTENT_DESC content{};
         content.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
         content.InputWidth = content.OutputWidth = UINT(width); content.InputHeight = content.OutputHeight = UINT(height);
         content.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
         if (FAILED(videoDevice_->CreateVideoProcessorEnumerator(&content, &videoEnumerator_)) ||
-            FAILED(videoDevice_->CreateVideoProcessor(videoEnumerator_.Get(), 0, &videoProcessor_))) return false;
+            FAILED(videoDevice_->CreateVideoProcessor(videoEnumerator_.Get(), 0, &videoProcessor_))) { videoFailStage_ = "video-processor"; return false; }
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = UINT(width); desc.Height = UINT(height); desc.MipLevels = 1; desc.ArraySize = 1; desc.SampleDesc.Count = 1;
         desc.Format = DXGI_FORMAT_NV12; desc.Usage = D3D11_USAGE_DYNAMIC; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE; desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-        if (FAILED(device_->CreateTexture2D(&desc, nullptr, &videoNv12_))) return false;
+        if (FAILED(device_->CreateTexture2D(&desc, nullptr, &videoNv12_))) { videoFailStage_ = "nv12-texture"; return false; }
         desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM; desc.Usage = D3D11_USAGE_DEFAULT; desc.CPUAccessFlags = 0;
         desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-        if (FAILED(device_->CreateTexture2D(&desc, nullptr, &videoRgb_))) return false;
+        if (FAILED(device_->CreateTexture2D(&desc, nullptr, &videoRgb_))) { videoFailStage_ = "rgb-texture"; return false; }
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC input{}; input.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
         D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC output{}; output.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
         if (FAILED(videoDevice_->CreateVideoProcessorInputView(videoNv12_.Get(), videoEnumerator_.Get(), &input, &videoInput_)) ||
-            FAILED(videoDevice_->CreateVideoProcessorOutputView(videoRgb_.Get(), videoEnumerator_.Get(), &output, &videoOutput_))) return false;
+            FAILED(videoDevice_->CreateVideoProcessorOutputView(videoRgb_.Get(), videoEnumerator_.Get(), &output, &videoOutput_))) { videoFailStage_ = "processor-views"; return false; }
         Ptr<IDXGISurface> surface;
-        if (FAILED(videoRgb_.As(&surface))) return false;
+        if (FAILED(videoRgb_.As(&surface))) { videoFailStage_ = "rgb-surface"; return false; }
         const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-        if (FAILED(drawingTarget_->CreateSharedBitmap(__uuidof(IDXGISurface), surface.Get(), &props, &videoBitmap_))) return false;
+        if (FAILED(drawingTarget_->CreateSharedBitmap(__uuidof(IDXGISurface), surface.Get(), &props, &videoBitmap_))) { videoFailStage_ = "shared-bitmap"; return false; }
         videoContext_->VideoProcessorSetStreamAutoProcessingMode(videoProcessor_.Get(), 0, FALSE);
         videoContext_->VideoProcessorSetStreamFrameFormat(videoProcessor_.Get(), 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
         D3D11_VIDEO_PROCESSOR_COLOR_SPACE out{}; out.RGB_Range = 0; // full-range RGB
@@ -144,7 +146,7 @@ class CompositionPresenter {
         if (!prepareVideo(v.width, v.height)) return false;
         if (v.owner == uploadedVideoOwner_ && v.generation == uploadedVideoGeneration_) return true;
         D3D11_MAPPED_SUBRESOURCE mapped{};
-        if (FAILED(context_->Map(videoNv12_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false; // renamed: no GPU wait
+        if (FAILED(context_->Map(videoNv12_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) { videoFailStage_ = "nv12-map"; return false; } // renamed: no GPU wait
         auto* target = static_cast<uint8_t*>(mapped.pData);
         for (int y = 0; y < v.height; ++y) std::memcpy(target + size_t(y) * mapped.RowPitch, v.data + size_t(y) * v.width, size_t(v.width));
         const uint8_t* uv = v.data + size_t(v.width) * v.height;
@@ -156,8 +158,8 @@ class CompositionPresenter {
         in.Nominal_Range = v.fullRange ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255 : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
         videoContext_->VideoProcessorSetStreamColorSpace(videoProcessor_.Get(), 0, &in);
         D3D11_VIDEO_PROCESSOR_STREAM stream{}; stream.Enable = TRUE; stream.pInputSurface = videoInput_.Get();
-        if (FAILED(videoContext_->VideoProcessorBlt(videoProcessor_.Get(), videoOutput_.Get(), 0, 1, &stream))) return false;
-        uploadedBytes_ += nv12::bytes(v.width, v.height);
+        if (FAILED(videoContext_->VideoProcessorBlt(videoProcessor_.Get(), videoOutput_.Get(), 0, 1, &stream))) { videoFailStage_ = "processor-blt"; return false; }
+        uploadedBytes_ += nv12::bytes(v.width, v.height); ++videoUploads_;
         uploadedVideoOwner_ = v.owner; uploadedVideoGeneration_ = v.generation;
         return true;
     }
@@ -324,6 +326,9 @@ public:
         }
     }
     uint64_t submittedFrames() const { return submittedFrames_; }
+    uint64_t videoOffered() const { return videoOffered_; }
+    uint64_t videoUploads() const { return videoUploads_; }
+    const char* videoFailStage() const { return videoFailStage_; }
     uint64_t deferredFrames() const { return deferredFrames_; }
     uint64_t uploadedBytes() const { return uploadedBytes_; }
     double gpuMilliseconds() const { return totalGpuMilliseconds_; }
@@ -493,6 +498,7 @@ private:
         if (!hybridPixels_) return false;
         {HUD_SCOPE(UploadBackdrop);
         videoActive_ = false;
+        if (hybridVideo_) ++videoOffered_;
         if (hybridVideo_ && !videoFailed_) {
             // Any failure (no video processor, driver quirk) falls back to the RGB upload for good.
             if (uploadVideo()) videoActive_ = true; else { videoFailed_ = true; releaseVideo(); }

@@ -75,7 +75,7 @@ int main() { try {
     const auto row = presentdiag::csvRow("a\"b.bms", gdi);
     {   presentdiag::Summary labeled = gdi; labeled.config.variant = "B"; labeled.runId = 42;
         const auto r = presentdiag::csvRow("x.bms", labeled);
-        check(r.size() > 8 && r.compare(r.size() - 8, 8, ",\"B\",42\n") == 0, "variant/run_id columns missing");
+        check(r.find(",\"B\",42,0,0,-\n") != std::string::npos, "variant/run_id/video columns missing");
         presentdiag::Hitch h; h.cause = "loop-stall";
         const auto hr = presentdiag::hitchRow("x.bms", h, 42);
         check(hr.size() > 4 && hr.compare(hr.size() - 4, 4, ",42\n") == 0, "hitch run_id missing");

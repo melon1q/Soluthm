@@ -2698,7 +2698,9 @@ void updateVblankAlignment() {
     const auto vblank = steadyNow - toNs(static_cast<long long>(now.QuadPart) - static_cast<long long>(info.qpcVBlank));
     gFramePacer.alignToVblank(vblank, toNs(static_cast<long long>(info.qpcRefreshPeriod)), gVblankLead);
 }
+uint64_t gDiagVideoOfferedBase = 0, gDiagVideoUploadsBase = 0;
 void beginPresentDiagnostics() {
+    gDiagVideoOfferedBase = gCompositionPresenter.videoOffered(); gDiagVideoUploadsBase = gCompositionPresenter.videoUploads();
     gBenchmarkSoundIndex = 0; // play start: no keysound has been triggered yet
     if (gActiveChartIndex >= 0 && gActiveChartIndex < int(gCharts.size())) {
         const auto& notes = gCharts[gActiveChartIndex].notes; // skip notes before the start (practice)
@@ -2714,7 +2716,10 @@ void beginPresentDiagnostics() {
 }
 void finishPresentDiagnostics() {
     if (!gPresentDiag.active()) return;
-    const auto summary = gPresentDiag.finish(gCompositionPresenter.deferredFrames());
+    auto summary = gPresentDiag.finish(gCompositionPresenter.deferredFrames());
+    summary.videoNv12Offered = gCompositionPresenter.videoOffered() - gDiagVideoOfferedBase;
+    summary.videoNv12Uploads = gCompositionPresenter.videoUploads() - gDiagVideoUploadsBase;
+    summary.videoNv12Fail = gCompositionPresenter.videoFailStage();
     std::string chart;
     if (gActiveChartIndex >= 0 && gActiveChartIndex < int(gCharts.size())) {
         const auto name = gCharts[gActiveChartIndex].path.filename().u8string(); chart.assign(name.begin(), name.end());

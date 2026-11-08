@@ -68,6 +68,7 @@ struct Summary {
     uint64_t missedIntervals{}; // submit gap > 1.5 refresh periods
     std::string classification;
     std::vector<Hitch> hitches;
+    uint64_t videoNv12Offered{}, videoNv12Uploads{}; std::string videoNv12Fail;
     uint64_t hitchCount(const char* cause) const {
         return uint64_t(std::count_if(hitches.begin(), hitches.end(), [&](const Hitch& h) { return std::string_view(h.cause) == cause; }));
     }
@@ -164,7 +165,7 @@ inline std::string csvHeader() {
            "covers_monitor,gpu_submits,gdi_frames,deferred,fallbacks,first_fallback_stage,first_fallback_hr,"
            "first_fallback_seconds,interval_p50_ms,interval_p99_ms,interval_max_ms,missed_intervals,"
            "hitch_cpu_paint,hitch_cpu_present,hitch_cpu_bga_rebuild,hitch_cpu_text_miss,hitch_cpu_upload,hitch_loop_stall,hitch_gpu_or_compositor,"
-           "variant,run_id\n";
+           "variant,run_id,video_nv12_offered,video_nv12_uploads,video_nv12_fail\n";
 }
 
 inline std::string quoted(const std::string& text) {
@@ -191,7 +192,8 @@ inline std::string csvRow(const std::string& chartUtf8, const Summary& s) {
         (unsigned long long)s.hitchCount("gpu-or-compositor"));
     std::string row = name + buffer;
     row.pop_back(); // newline
-    return row + ',' + quoted(c.variant) + ',' + std::to_string(s.runId) + '\n';
+    return row + ',' + quoted(c.variant) + ',' + std::to_string(s.runId) + ',' + std::to_string(s.videoNv12Offered) + ',' +
+        std::to_string(s.videoNv12Uploads) + ',' + (s.videoNv12Fail.empty() ? std::string("-") : s.videoNv12Fail) + '\n';
 }
 
 inline std::string hitchHeader() {
