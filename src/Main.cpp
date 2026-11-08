@@ -2387,6 +2387,21 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
     if (old) SelectObject(dc, old);
 }
 
+// Always-visible marker for no-input benchmark plays (independent of the FPS/resource line and skins).
+void drawBenchmarkBadge(HDC dc) {
+    if (!gNoInputBenchmark || !gPlaying) return;
+    static const std::wstring text = L"BENCH  ·  NO INPUT";
+    const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
+    const RECT bounds{18, 14, 18 + 420, 40};
+    if (dc == gBackBufferDc && gBackBufferPixels) {
+        GdiFlush();
+        if (gTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
+            text, bounds, font, RGB(255, 214, 20), 1.0, drawLeftTextBody, false,
+            gGpuFrame ? TextRasterCache::GpuDraw(queueGpuText) : TextRasterCache::GpuDraw{}, true)) return;
+    }
+    drawLeftTextBody(dc, text, bounds, font, RGB(255, 214, 20));
+}
+
 void drawPracticeHud(HDC dc) {
     if (!gPractice.enabled) return;
     const std::array<std::wstring, 2> lines{L"배속: " + number(gPractice.rate(), 2) + L"x",
@@ -4027,6 +4042,7 @@ void drawGameScreen(HDC dc) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     drawAppliedSkinDc(dc);
 #endif
+    drawBenchmarkBadge(dc);
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
     if (gPaused) drawPauseOverlay(dc);
 }
@@ -5851,7 +5867,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_KILLFOCUS:
         if (gCapturingBindings && !gSettingsWindow) cancelKeyBindingCapture();
-        if (gPlaying && !gPaused) pausePlayback(false);
+        // A no-input benchmark keeps running in the background (nothing to pause for).
+        if (gPlaying && !gPaused && !gNoInputBenchmark) pausePlayback(false);
         gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
         for(int lane=0;lane<16;++lane)releaseLaneInput(lane);
         if (gShowingResult && GetFocus() != gResultNext) showBrowseView();

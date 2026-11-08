@@ -9,7 +9,9 @@
   -VblankLeadUs sets how early before the vblank a frame starts (default 2000).
   -FrameLatency sets the output queue depth (default 1; 2 adds one refresh of latency).
   -NoInputBenchmark plays without input: every note MISS, keysounds at note time, BGA and
-  notes rendered normally, gauge never fails, no play record is saved ([BENCH] on the HUD).
+  notes rendered normally, gauge never fails, no play record is saved, keeps running when the
+  window loses focus ("BENCH · NO INPUT" badge at the top-left).
+  Close any running BmsPlayer first: switches are read once at startup.
   Each switch is appended to the CSV variant label automatically.
   FPS mode (VSYNC / cap 240 / cap 600) is the in-game setting and is recorded separately.
 .EXAMPLE
