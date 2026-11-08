@@ -5,6 +5,7 @@
 #include "ReflexBackend.h"
 #include "DirtyRect.h"
 #include "BgaSourceImage.h"
+#include "VideoNv12.h"
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dcomp.h>
@@ -90,6 +91,76 @@ class CompositionPresenter {
     // GPU-scaled BGA still: small source bitmap drawn into the BGA area with linear filtering.
     Ptr<ID2D1Bitmap> sourceBackdrop_;
     std::shared_ptr<const BgaSourceImage> hybridSource_, uploadedSource_;
+    // NV12 video BGA: dynamic NV12 texture -> D3D11 video processor -> BGRA texture -> D2D.
+    nv12::View hybridVideo_;
+    std::shared_ptr<const void> uploadedVideoOwner_; uint64_t uploadedVideoGeneration_{};
+    Ptr<ID3D11VideoDevice> videoDevice_; Ptr<ID3D11VideoContext> videoContext_;
+    Ptr<ID3D11VideoProcessorEnumerator> videoEnumerator_; Ptr<ID3D11VideoProcessor> videoProcessor_;
+    Ptr<ID3D11Texture2D> videoNv12_, videoRgb_;
+    Ptr<ID3D11VideoProcessorInputView> videoInput_; Ptr<ID3D11VideoProcessorOutputView> videoOutput_;
+    Ptr<ID2D1Bitmap> videoBitmap_;
+    int videoWidth_{}, videoHeight_{};
+    bool videoFailed_{}, videoActive_{};
+    void releaseVideo() {
+        videoBitmap_.Reset(); videoOutput_.Reset(); videoInput_.Reset(); videoRgb_.Reset(); videoNv12_.Reset();
+        videoProcessor_.Reset(); videoEnumerator_.Reset(); videoContext_.Reset(); videoDevice_.Reset();
+        videoWidth_ = videoHeight_ = 0; uploadedVideoOwner_.reset(); uploadedVideoGeneration_ = 0; videoActive_ = false;
+    }
+    bool prepareVideo(int width, int height) {
+        if (videoProcessor_ && width == videoWidth_ && height == videoHeight_) return true;
+        releaseVideo();
+        if (FAILED(device_.As(&videoDevice_)) || FAILED(context_.As(&videoContext_))) return false;
+        D3D11_VIDEO_PROCESSOR_CONTENT_DESC content{};
+        content.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+        content.InputWidth = content.OutputWidth = UINT(width); content.InputHeight = content.OutputHeight = UINT(height);
+        content.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
+        if (FAILED(videoDevice_->CreateVideoProcessorEnumerator(&content, &videoEnumerator_)) ||
+            FAILED(videoDevice_->CreateVideoProcessor(videoEnumerator_.Get(), 0, &videoProcessor_))) return false;
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = UINT(width); desc.Height = UINT(height); desc.MipLevels = 1; desc.ArraySize = 1; desc.SampleDesc.Count = 1;
+        desc.Format = DXGI_FORMAT_NV12; desc.Usage = D3D11_USAGE_DYNAMIC; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE; desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        if (FAILED(device_->CreateTexture2D(&desc, nullptr, &videoNv12_))) return false;
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM; desc.Usage = D3D11_USAGE_DEFAULT; desc.CPUAccessFlags = 0;
+        desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device_->CreateTexture2D(&desc, nullptr, &videoRgb_))) return false;
+        D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC input{}; input.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+        D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC output{}; output.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+        if (FAILED(videoDevice_->CreateVideoProcessorInputView(videoNv12_.Get(), videoEnumerator_.Get(), &input, &videoInput_)) ||
+            FAILED(videoDevice_->CreateVideoProcessorOutputView(videoRgb_.Get(), videoEnumerator_.Get(), &output, &videoOutput_))) return false;
+        Ptr<IDXGISurface> surface;
+        if (FAILED(videoRgb_.As(&surface))) return false;
+        const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+        if (FAILED(drawingTarget_->CreateSharedBitmap(__uuidof(IDXGISurface), surface.Get(), &props, &videoBitmap_))) return false;
+        videoContext_->VideoProcessorSetStreamAutoProcessingMode(videoProcessor_.Get(), 0, FALSE);
+        videoContext_->VideoProcessorSetStreamFrameFormat(videoProcessor_.Get(), 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+        D3D11_VIDEO_PROCESSOR_COLOR_SPACE out{}; out.RGB_Range = 0; // full-range RGB
+        videoContext_->VideoProcessorSetOutputColorSpace(videoProcessor_.Get(), &out);
+        videoWidth_ = width; videoHeight_ = height;
+        return true;
+    }
+    bool uploadVideo() {
+        HUD_SCOPE(UploadVideoNv12);
+        const auto& v = hybridVideo_;
+        if (!prepareVideo(v.width, v.height)) return false;
+        if (v.owner == uploadedVideoOwner_ && v.generation == uploadedVideoGeneration_) return true;
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context_->Map(videoNv12_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false; // renamed: no GPU wait
+        auto* target = static_cast<uint8_t*>(mapped.pData);
+        for (int y = 0; y < v.height; ++y) std::memcpy(target + size_t(y) * mapped.RowPitch, v.data + size_t(y) * v.width, size_t(v.width));
+        const uint8_t* uv = v.data + size_t(v.width) * v.height;
+        auto* uvTarget = target + size_t(mapped.RowPitch) * v.height;
+        for (int y = 0; y < v.height / 2; ++y) std::memcpy(uvTarget + size_t(y) * mapped.RowPitch, uv + size_t(y) * v.width, size_t(v.width));
+        context_->Unmap(videoNv12_.Get(), 0);
+        D3D11_VIDEO_PROCESSOR_COLOR_SPACE in{};
+        in.YCbCr_Matrix = v.matrix == nv12::Matrix::Bt709 ? 1 : 0;
+        in.Nominal_Range = v.fullRange ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255 : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+        videoContext_->VideoProcessorSetStreamColorSpace(videoProcessor_.Get(), 0, &in);
+        D3D11_VIDEO_PROCESSOR_STREAM stream{}; stream.Enable = TRUE; stream.pInputSurface = videoInput_.Get();
+        if (FAILED(videoContext_->VideoProcessorBlt(videoProcessor_.Get(), videoOutput_.Get(), 0, 1, &stream))) return false;
+        uploadedBytes_ += nv12::bytes(v.width, v.height);
+        uploadedVideoOwner_ = v.owner; uploadedVideoGeneration_ = v.generation;
+        return true;
+    }
     std::shared_ptr<const uint32_t> hybridLayerPixels_, uploadedLayerPixels_;
     std::shared_ptr<const uint32_t> hybridPixelOwner_, uploadedPixels_;
     const uint32_t* hybridPixels_{};
@@ -139,6 +210,7 @@ public:
         lowLatency_.detach();
         hybridLayer_.Reset(); hybridLayerPixels_.reset(); uploadedLayerPixels_.reset();
         sourceBackdrop_.Reset(); hybridSource_.reset(); uploadedSource_.reset();
+        releaseVideo(); hybridVideo_ = {}; videoFailed_ = false;
         hybridBackdrop_.Reset(); hybridPixelOwner_.reset(); uploadedPixels_.reset(); hybridPixels_ = nullptr; hybridFrame_ = false;
         hybridRegions_.clear(); uploadedHybridGeneration_ = 0;
         hybridReadyPermit_ = false;
@@ -164,8 +236,10 @@ public:
         if (!swap_ || width != width_ || height != height_) {
             reset();
             HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
                 &device_, nullptr, &context_);
+            if (FAILED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, // no video support: NV12 path stays off
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device_, nullptr, &context_);
             Ptr<IDXGIDevice> dxgi; Ptr<IDXGIAdapter> adapter; Ptr<IDXGIFactory2> factory;
             if (FAILED(hr) || FAILED(device_.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)) ||
                 FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) { fail("device", FAILED(hr) ? hr : E_FAIL); reset(); return false; }
@@ -234,7 +308,8 @@ public:
     void setBgaViewport(RECT area){bgaViewport_=area;}
     void hybridBackground(const uint32_t* pixels, uint64_t generation, int darkness,
         RECT lane, int laneOpacity, const std::vector<RECT>& regions, std::shared_ptr<const uint32_t> owner = {},
-        std::shared_ptr<const uint32_t> layer = {}, std::shared_ptr<const BgaSourceImage> source = {}) {
+        std::shared_ptr<const uint32_t> layer = {}, std::shared_ptr<const BgaSourceImage> source = {}, nv12::View video = {}) {
+        hybridVideo_ = video && !(video.width & 1) && !(video.height & 1) ? std::move(video) : nv12::View{};
         hybridSource_ = source && source->width > 0 && source->height > 0 &&
             source->pixels.size() == static_cast<size_t>(source->width) * source->height ? std::move(source) : nullptr;
         hybridLayerPixels_ = std::move(layer);
@@ -417,7 +492,14 @@ private:
         BMS_PERF_SCOPE(uploadMs);
         if (!hybridPixels_) return false;
         {HUD_SCOPE(UploadBackdrop);
-        if (hybridSource_) {
+        videoActive_ = false;
+        if (hybridVideo_ && !videoFailed_) {
+            // Any failure (no video processor, driver quirk) falls back to the RGB upload for good.
+            if (uploadVideo()) videoActive_ = true; else { videoFailed_ = true; releaseVideo(); }
+        }
+        if (videoActive_) {
+            uploadedPixels_.reset(); uploadedHybridGeneration_ = ~uint64_t{}; // full RGB refresh when leaving video
+        } else if (hybridSource_) {
             HUD_SCOPE(UploadSourceBackdrop);
             if (hybridSource_ != uploadedSource_) {
                 const auto& source = *hybridSource_;
@@ -582,7 +664,8 @@ private:
         if (hybridFrame_) {
             drawingTarget_->Clear(D2D1::ColorF(0,0,0));
             const auto area=bgaViewport_.right>bgaViewport_.left&&bgaViewport_.bottom>bgaViewport_.top?D2D1::RectF(float(bgaViewport_.left),float(bgaViewport_.top),float(bgaViewport_.right),float(bgaViewport_.bottom)):D2D1::RectF(0,0,float(width_),float(height_));
-            if (hybridSource_ && sourceBackdrop_) drawingTarget_->DrawBitmap(sourceBackdrop_.Get(), area, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            if (videoActive_ && videoBitmap_) drawingTarget_->DrawBitmap(videoBitmap_.Get(), area, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            else if (hybridSource_ && sourceBackdrop_) drawingTarget_->DrawBitmap(sourceBackdrop_.Get(), area, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             else drawingTarget_->DrawBitmap(hybridBackdrop_.Get(),area);
             if (hybridLayer_) drawingTarget_->DrawBitmap(hybridLayer_.Get(),area);
             brush_->SetColor(D2D1::ColorF(0, 0, 0)); brush_->SetOpacity(hybridDarkness_);

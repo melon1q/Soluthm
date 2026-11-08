@@ -437,6 +437,14 @@ HGDIOBJ gBgaBackplateOriginalBitmap{};
 void* gBgaBackplatePixels{};
 std::shared_ptr<const uint32_t> gDirectBgaFrame, gDirectBgaOverlay;
 std::shared_ptr<const BgaSourceImage> gDirectBgaSource; // GPU-scaled still (SEVENMANIA_BGA_GPU_SCALE)
+nv12::View gDirectBgaVideo; // NV12 video backdrop (SEVENMANIA_VIDEO_NV12)
+template<class VideoFrame> nv12::View nv12ViewOf(const std::shared_ptr<VideoFrame>& frame) {
+    nv12::View view;
+    if (!frame || frame->nv12.size() != nv12::bytes(frame->sourceWidth, frame->sourceHeight)) return view;
+    view.width = frame->sourceWidth; view.height = frame->sourceHeight; view.matrix = frame->nv12Matrix;
+    view.fullRange = frame->nv12FullRange; view.generation = frame->generation; view.data = frame->nv12.data(); view.owner = frame;
+    return view;
+}
 int gBgaBackplateWidth{}, gBgaBackplateHeight{};
 bool gBgaBackplateDirty{ true };
 bool gBgaBackplateMissState{};
@@ -1758,7 +1766,7 @@ void releaseBgaBackplate() {
     if (gBgaBackplateBitmap) DeleteObject(gBgaBackplateBitmap);
     if (gBgaBackplateDc) DeleteDC(gBgaBackplateDc);
     gBgaBackplateDc = nullptr; gBgaBackplateBitmap = nullptr; gBgaBackplateOriginalBitmap = nullptr;
-    gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset();
+    gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
     gBgaBackplatePixels = nullptr; gBgaBackplateWidth = gBgaBackplateHeight = 0;
     gBgaBackplateDirty = true;
 }
@@ -2629,7 +2637,7 @@ presentdiag::Config currentPresentConfig() {
             (gVblankLead != std::chrono::microseconds(2000) ? "+lead" + std::to_string(gVblankLead.count() / 1000) + "us" : "") +
             (gAlignedStallClassifier ? "" : "+raw-stall") +
             (gCompositionPresenter.frameLatency() != 1 ? "+latency" + std::to_string(gCompositionPresenter.frameLatency()) : "") +
-            (BgaRaster::gpuSourceEnabled ? "+bga-gpu-scale" : "") +
+            (BgaRaster::gpuSourceEnabled ? "+bga-gpu-scale" : "") + (VideoBga::nv12Output ? "+video-nv12" : "") +
             (gNoInputBenchmark ? "+noinput" : "");
     }
     MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
@@ -2671,6 +2679,7 @@ void applyPresentTuning() {
     gAlignedStallClassifier = environmentInteger(L"SEVENMANIA_ALIGNED_STALL_CLASSIFIER", 1) == 1;
     gNoInputBenchmark = environmentInteger(L"SEVENMANIA_NO_INPUT_BENCHMARK", 0) == 1;
     BgaRaster::gpuSourceEnabled = environmentInteger(L"SEVENMANIA_BGA_GPU_SCALE", 0) == 1;
+    VideoBga::nv12Output = environmentInteger(L"SEVENMANIA_VIDEO_NV12", 0) == 1;
     gBenchmarkRepeat = static_cast<int>(std::clamp<long long>(environmentInteger(L"SEVENMANIA_BENCH_REPEAT", 2), 0, 100));
     gBenchmarkExit = environmentInteger(L"SEVENMANIA_BENCH_EXIT", 1) == 1;
     gVblankLead = std::chrono::microseconds(std::clamp<long long>(environmentInteger(L"SEVENMANIA_VBLANK_LEAD_US", 2000), 200, 8000));
@@ -2923,7 +2932,7 @@ bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
         SelectObject(gBgaBackplateDc, gBgaBackplateOriginalBitmap);
         DeleteObject(gBgaBackplateBitmap);
         gBgaBackplateBitmap = nullptr;
-        gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset();
+        gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
         gBgaBackplatePixels = nullptr;
     }
     BITMAPINFO info{};
@@ -3032,14 +3041,14 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             const RECT lane{fieldX,0,fieldX+layout.totalWidth(),height};
             BgaRaster::tint(pixels,width,height,lane,0xff000000u,(100-gBgaBackplateTransparency)*255/100);
         }
-        gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset();
+        gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
     }
     // Retain the previous complete backdrop while a cold image is being prepared.
     if (gBgaBackplateDirty && imagesPrepared) {
         BMS_PERF_SCOPE(backplateBuildMs);
         BMS_PERF_SET(rebuiltBga, true); gDiagBgaRebuilt = true;
         const auto previousFrame = std::move(gDirectBgaFrame);
-        gDirectBgaOverlay.reset(); gDirectBgaSource.reset();
+        gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
         if (hybrid && gGdiPlusToken && gBgaBrightness > 0 && switchFrame.id.empty()) {
             // The topmost visible layer alone can supply the backdrop if it covers
             // every pixel opaquely. Leave transparency and partial layers to the compositor.
@@ -3053,7 +3062,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                     bms::valueAt(chart.bgaOpacity[layer],gPlayhead,1) >= 1) {
                     const auto& frame = layerFrames[layer];
                     if (frame && (chart.bmson || layer == 0) && frame->width == width && frame->height == height)
-                        gDirectBgaFrame = {frame, frame->pixels.data()};
+                        { gDirectBgaFrame = {frame, frame->pixels.data()}; gDirectBgaVideo = nv12ViewOf(frame); }
                     if (!frame) {
                         gDirectBgaFrame = gBgaRaster.canvasFrame(chart,visibleImages[layer],blackKey,true);
                         if (gDirectBgaFrame) gDirectBgaSource = gBgaRaster.gpuSourceFrame(chart,visibleImages[layer],blackKey);
@@ -3070,10 +3079,10 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                 !chart.bitmapColors.contains(bms::assetId(chart,visibleImages[2])) &&
                 bms::valueAt(chart.bgaOpacity[0],gPlayhead,1)>=1 && bms::valueAt(chart.bgaOpacity[2],gPlayhead,1)>=1) {
                 gDirectBgaOverlay=gBgaRaster.canvasFrame(chart,visibleImages[2],!chart.bmson,false);
-                if (gDirectBgaOverlay) gDirectBgaFrame={base,base->pixels.data()};
+                if (gDirectBgaOverlay) { gDirectBgaFrame={base,base->pixels.data()}; gDirectBgaVideo = nv12ViewOf(base); }
             }
             if (!foundLayer && !opaqueMiss && videoFrame && videoFrame->width == width && videoFrame->height == height)
-                gDirectBgaFrame = {videoFrame, videoFrame->pixels.data()};
+                { gDirectBgaFrame = {videoFrame, videoFrame->pixels.data()}; gDirectBgaVideo = nv12ViewOf(videoFrame); }
         }
         if (!gDirectBgaFrame) {
             const RECT cacheRect{ 0, 0, width, height };
@@ -3158,7 +3167,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
             static_cast<const uint32_t*>(gBgaBackplatePixels);
         gCompositionPresenter.hybridBackground(gpuSource, backgroundGeneration,
-            darkness, lane, 100 - gLaneTransparency, regions, gDirectBgaFrame, gDirectBgaOverlay, gDirectBgaSource);
+            darkness, lane, 100 - gLaneTransparency, regions, gDirectBgaFrame, gDirectBgaOverlay, gDirectBgaSource, gDirectBgaVideo);
         BMS_PERF_SCOPE(bgaCopyMs);
         GdiFlush();
         auto* destination = static_cast<uint32_t*>(gBackBufferPixels);

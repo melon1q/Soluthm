@@ -79,6 +79,9 @@ add_executable(BmsDirtyRectTests tests/DirtyRectTests.cpp)
 target_include_directories(BmsDirtyRectTests PRIVATE src)
 target_link_libraries(BmsDirtyRectTests PRIVATE gdi32)
 add_test(NAME BmsDirtyRectTests COMMAND BmsDirtyRectTests)
+add_executable(BmsVideoNv12Tests tests/VideoNv12Tests.cpp)
+target_include_directories(BmsVideoNv12Tests PRIVATE src)
+add_test(NAME BmsVideoNv12Tests COMMAND BmsVideoNv12Tests)
 
 foreach(test_asset turntable.png blackbutton.png whitebutton.png hud-icon-slot.png hud-hi-speed.png hud-gauge-mode.png hit-splash.png levelchange.mp3 click.mp3)
     add_custom_command(TARGET BmsPlayerTest POST_BUILD

@@ -9,6 +9,7 @@
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 struct GpuTestAccess {
+    static bool videoFailed(const CompositionPresenter& renderer) { return renderer.videoFailed_; }
     static HWND outputHwnd(CompositionPresenter& renderer) {
         HWND result{}; if (renderer.swap_) renderer.swap_->GetHwnd(&result); return result;
     }
@@ -199,6 +200,27 @@ int main() {
                 renderer.hybridBackground(full->data(), 8, 0, {}, 0, {}, {full, full->data()});
                 GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
                 require(renderer.uploadedBytes() - again == uint64_t(size) * size * 4, "CPU backdrop not refreshed after GPU-scaled frames");
+            }
+            {   // NV12 video backdrop: 1.5 bytes/pixel upload, converted by the D3D11 video processor.
+                auto frame = std::make_shared<std::vector<uint8_t>>(nv12::bytes(size, size), uint8_t(128));
+                std::fill_n(frame->begin(), size * size, uint8_t(180)); // light gray (limited range)
+                auto full = std::make_shared<std::vector<uint32_t>>(size * size, 0xff000000u);
+                nv12::View view; view.width = size; view.height = size; view.matrix = nv12::Matrix::Bt709;
+                view.generation = 1; view.data = frame->data(); view.owner = frame;
+                const auto before = renderer.uploadedBytes();
+                renderer.hybridBackground(full->data(), 9, 0, {}, 0, {}, {full, full->data()}, {}, {}, view);
+                pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+                if (GpuTestAccess::videoFailed(renderer)) std::cout << "NV12 video processor unavailable; RGB fallback used\n";
+                else {
+                    require(renderer.uploadedBytes() - before == nv12::bytes(size, size), "NV12 upload size wrong");
+                    const auto p = pixels[40 * size + 40];
+                    uint32_t expected = 0; nv12::toBgra(frame->data(), size, size, nv12::Matrix::Bt709, false, &expected);
+                    for (int shift : {0, 8, 16}) require(std::abs(int((p >> shift) & 255) - int((expected >> shift) & 255)) <= 4, "NV12 GPU color differs from CPU conversion");
+                    const auto again = renderer.uploadedBytes();
+                    renderer.hybridBackground(full->data(), 9, 0, {}, 0, {}, {full, full->data()}, {}, {}, view);
+                    GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+                    require(renderer.uploadedBytes() == again, "unchanged NV12 frame uploaded again");
+                }
             }
             auto overlay = std::make_shared<std::vector<uint32_t>>(size * size,0x80800000u);
             renderer.hybridBackground(last->data(),5,0,{},0,{}, {last,last->data()},{overlay,overlay->data()});

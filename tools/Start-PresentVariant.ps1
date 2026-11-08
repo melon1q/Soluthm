@@ -19,6 +19,8 @@
   BGA
     -BgaGpuScale        upload plain full-screen BGA stills at source resolution and scale
                         them on the GPU (default off)
+    -VideoNv12          decode BGA video as NV12 and convert/scale it on the GPU
+                        (1.5 bytes/pixel upload instead of 4; default off)
   Diagnostics
     -RawStallClassifier with aligned pacing, keep the old loop-stall threshold (1.0x interval)
   Benchmark
@@ -43,6 +45,7 @@ param(
     [switch]$VblankPacing,
     [switch]$RawStallClassifier,
     [switch]$BgaGpuScale,
+    [switch]$VideoNv12,
     [switch]$NoInputBenchmark,
     [ValidateRange(0, 100)][int]$BenchRepeat = 2,
     [switch]$NoBenchExit,
@@ -64,10 +67,11 @@ $env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER = & $on (-not $RawStallClassifier)
 $env:SEVENMANIA_VBLANK_LEAD_US = "$VblankLeadUs"
 $env:SEVENMANIA_FRAME_LATENCY = "$FrameLatency"
 $env:SEVENMANIA_BGA_GPU_SCALE = & $on $BgaGpuScale
+$env:SEVENMANIA_VIDEO_NV12 = & $on $VideoNv12
 $env:SEVENMANIA_NO_INPUT_BENCHMARK = & $on $NoInputBenchmark
 $env:SEVENMANIA_BENCH_REPEAT = "$BenchRepeat"
 $env:SEVENMANIA_BENCH_EXIT = & $on (-not $NoBenchExit)
 Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe)
 Write-Host ("Started $Exe`n  variant=$Variant  cap-vblank=$($env:SEVENMANIA_CAP_VBLANK_PACING)  vsync-vblank=$($env:SEVENMANIA_VSYNC_VBLANK_PACING)" +
     "  ready-wake=$($env:SEVENMANIA_VSYNC_READY_WAKE)  lead=${VblankLeadUs}us  latency=$FrameLatency" +
-    "`n  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER)  bga-gpu-scale=$($env:SEVENMANIA_BGA_GPU_SCALE)  noinput=$($env:SEVENMANIA_NO_INPUT_BENCHMARK) repeat=$BenchRepeat exit=$($env:SEVENMANIA_BENCH_EXIT)")
+    "`n  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER)  bga-gpu-scale=$($env:SEVENMANIA_BGA_GPU_SCALE)  video-nv12=$($env:SEVENMANIA_VIDEO_NV12)  noinput=$($env:SEVENMANIA_NO_INPUT_BENCHMARK) repeat=$BenchRepeat exit=$($env:SEVENMANIA_BENCH_EXIT)")
