@@ -265,6 +265,10 @@ add_executable(BmsKeyModeFilterTests tests/KeyModeFilterTests.cpp)
 target_link_libraries(BmsKeyModeFilterTests PRIVATE bms_core)
 add_test(NAME BmsKeyModeFilterTests COMMAND BmsKeyModeFilterTests)
 
+add_executable(BmsKeyModeLaneTests tests/KeyModeLaneTests.cpp)
+target_link_libraries(BmsKeyModeLaneTests PRIVATE bms_core)
+add_test(NAME BmsKeyModeLaneTests COMMAND BmsKeyModeLaneTests)
+
 add_executable(SevenManiaSkinBindingTests tests/SkinBindingTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
 target_compile_definitions(SevenManiaSkinBindingTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
 target_link_libraries(SevenManiaSkinBindingTests PRIVATE sevenmania_skin_render bms_core bms_song_selection
