@@ -22,6 +22,8 @@ public:
     void emit(std::string_view event) noexcept;
     void enterScreen(ScreenKind screen) noexcept;
     void setGearState(const SkinGearState& state) noexcept;
+    // True if the active skin has a native gear for this key mode (0 = 7K).
+    bool supportsGearMode(int mode) const noexcept;
     const SkinManifest* manifest() const noexcept;
     const SkinScreen* screenLayout(ScreenKind screen) const noexcept;
     bool supports(ScreenKind screen) const noexcept;

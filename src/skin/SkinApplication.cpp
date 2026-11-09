@@ -105,7 +105,13 @@ struct SkinApplication::Impl {
 SkinApplication::SkinApplication()=default;
 SkinApplication::~SkinApplication()=default;
 void SkinApplication::clear() noexcept {impl_.reset();error_.reset();}
-void SkinApplication::setGearState(const SkinGearState& state) noexcept {if(impl_){impl_->gear=state;if(state.active)impl_->cached=false;}}
+void SkinApplication::setGearState(const SkinGearState& state) noexcept {if(impl_){impl_->gear=state;if(state.active||state.suppressNativeGear)impl_->cached=false;}}
+bool SkinApplication::supportsGearMode(int mode) const noexcept {
+    if(mode<=0)return impl_!=nullptr;
+    if(!impl_)return false;
+    const auto& renderer=impl_->renderers[static_cast<size_t>(ScreenKind::Play)];
+    return renderer&&renderer->supportsGearMode(mode);
+}
 void SkinApplication::emit(std::string_view event) noexcept {if(!impl_)return;for(auto& r:impl_->renderers)if(r)r->emit(event);impl_->gpu.emit(event);impl_->cached=false;}
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
 void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}

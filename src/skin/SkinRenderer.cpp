@@ -239,7 +239,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             if(e.binding=="play.judgementCombo"&&!e.hud.images()){e.width=600;e.height=100;e.x=660;e.y=520;e.rotation=0;e.opacity=1;e.tint={255,255,255,255};e.textStyle.fontSize=80;e.textStyle.align=TextAlign::Center;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.textStyle.clip=true;}
             const bool isText=e.kind==ElementKind::Text||e.kind==ElementKind::Number;
             const auto binding=isText?SkinBindingResolver::compile(e,screen,next->diagnostics):CompiledBinding{};
-            if(!e.visible||e.opacity==0||e.tint.a==0) {++next->stats.skippedLayers;continue;}
+            if((!e.visible||e.opacity==0||e.tint.a==0)&&e.extensions[L"gearModes"].type!=bms::JsonValue::Type::Object) {++next->stats.skippedLayers;continue;}
             if(e.binding=="play.judgementCombo"&&e.hud.images()){
                 Impl::Layer layer;layer.element=e;layer.destination={e.x,e.y,e.width,e.height};layer.hud=std::make_unique<HudImageAtlas>();
                 layer.hud->prepare(*package,e,target,getPixels,limits_,next->stats,next->diagnostics);next->layers.push_back(std::move(layer));++next->stats.imageLayers;continue;
@@ -395,22 +395,31 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             });
         };
         const bool foreground=impl_->screen==ScreenKind::Play&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo");
-        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;t->SetTransform(base);
+        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;
+        // Per key mode geometry/visibility (extensions.gearModes.<mode>); elements hidden in the base layout stay hidden unless a mode shows them.
+        const bool gearModeActive=impl_->screen==ScreenKind::Play&&impl_->gear.active&&impl_->gear.mode>0;
+        const auto& modeGeometry=e.extensions[L"gearModes"][gearModeName(gearModeActive?impl_->gear.mode:0)];
+        const bool hasModeGeometry=gearModeActive&&modeGeometry.type==bms::JsonValue::Type::Object;
+        const bool shown=hasModeGeometry&&modeGeometry[L"visible"].type==bms::JsonValue::Type::Boolean?modeGeometry[L"visible"].boolean:(e.visible&&e.opacity>0&&e.tint.a>0);
+        if(!shown)continue;
+        if(impl_->screen==ScreenKind::Play&&!impl_->gear.active&&impl_->gear.suppressNativeGear&&e.extensions[L"nativeGearPart"].boolean)continue;
+        t->SetTransform(base);
         HUD_SCOPE_IF(HudLayer,foreground);
         if(impl_->screen==ScreenKind::Play&&!layer.hud&&!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
             const auto& gear=impl_->gear;
             auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];
             if(layout.type==bms::JsonValue::Type::Object){d.x+=layout[L"x"].num(e.x)-e.x;d.y+=layout[L"y"].num(e.y)-e.y;}
-            if(!e.extensions[L"nativeGearPart"].boolean&&e.extensions[L"followGear"].boolean){const auto& center=e.extensions[L"gearLayouts"][L"center"];d.x=layer.destination.x+center[L"x"].num(e.x)-e.x;d.y=layer.destination.y+center[L"y"].num(e.y)-e.y;d.x+=gear.centerX-960;d.y+=gear.lineY-720;t->SetTransform(D2D1::Matrix3x2F::Identity());drawBitmap(d,float(e.opacity*e.tint.a/255.0),D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);continue;}
+            if(hasModeGeometry){d.x+=modeGeometry[L"x"].num(e.x)-e.x;d.y+=modeGeometry[L"y"].num(e.y)-e.y;if(e.width>0)d.width*=modeGeometry[L"width"].num(e.width)/e.width;if(e.height>0)d.height*=modeGeometry[L"height"].num(e.height)/e.height;}
+            if(!e.extensions[L"nativeGearPart"].boolean&&e.extensions[L"followGear"].boolean){const auto& center=e.extensions[L"gearLayouts"][L"center"];d.x=layer.destination.x+center[L"x"].num(e.x)-e.x;d.y=layer.destination.y+center[L"y"].num(e.y)-e.y;if(hasModeGeometry){d.x+=modeGeometry[L"x"].num(e.x)-e.x;d.y+=modeGeometry[L"y"].num(e.y)-e.y;}d.x+=gear.centerX-960;d.y+=gear.lineY-720;t->SetTransform(D2D1::Matrix3x2F::Identity());drawBitmap(d,float(e.opacity*e.tint.a/255.0),D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);continue;}
             const double centers[]={342,960,1578};d.x+=gear.centerX-(layout.type==bms::JsonValue::Type::Object?centers[gear.position]:960);d.y+=gear.lineY-720;
             float opacity=float(e.opacity*e.tint.a/255.0);
-            if(e.id=="gear-gauge-fill-reference")d.width=(556-8)*std::clamp(gear.gauge,0.0,100.0)/100;
-            if(e.id.starts_with("gear-key-")&&!e.id.starts_with("gear-key-guide-")){const auto lane=e.id.back()-'0';if(lane>=0&&lane<8&&gear.pressed[lane])opacity*=.6f;}
-            const auto local=e.id=="gear-scratch-disc"?D2D1::Matrix3x2F::Rotation(float(gear.rotation),D2D1::Point2F(float(d.x+d.width/2),float(d.y+d.height/2))):D2D1::Matrix3x2F::Identity();
+            if(e.id=="gear-gauge-fill-reference")d.width=(hasModeGeometry?modeGeometry[L"fullWidth"].num(556-8):556-8)*std::clamp(gear.gauge,0.0,100.0)/100;
+            if(e.id.starts_with("gear-key-")&&!e.id.starts_with("gear-key-guide-")){const int lane=gearKeyLane(e.id,gear.mode);if(lane>=0&&lane<16&&gear.pressed[static_cast<size_t>(lane)])opacity*=.6f;}
+            const auto local=(e.id=="gear-scratch-disc"||e.id=="gear-scratch-disc-p2")?D2D1::Matrix3x2F::Rotation(float(gear.rotation),D2D1::Point2F(float(d.x+d.width/2),float(d.y+d.height/2))):D2D1::Matrix3x2F::Identity();
             t->SetTransform(local);drawBitmap(d,opacity,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);continue;
         }
         double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity;
-        if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
+        if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(hasModeGeometry){ax+=modeGeometry[L"x"].num(e.x)-e.x;ay+=modeGeometry[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
 
         if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const double scale=std::min(impl_->anchorWidth/impl_->resolution.width,impl_->anchorHeight/impl_->resolution.height);const double ox=(impl_->anchorWidth-impl_->resolution.width*scale)/2,oy=(impl_->anchorHeight-impl_->resolution.height*scale)/2;ax=layer.hud?(impl_->anchorX-ox)/scale-impl_->resolution.width/2:(impl_->anchorX-ox)/scale-e.width/2-e.x;ay=(impl_->anchorY-oy)/scale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}const double now=std::chrono::duration<double>(std::chrono::steady_clock::now()-impl_->animationStart).count();
         { HUD_SCOPE_IF(Animations,foreground);
@@ -446,6 +455,12 @@ bool SkinRenderer::coversLegacySlots(int position,double left,double top,double 
     return bounds[0]<=left&&bounds[1]<=top&&bounds[2]>=right&&bounds[3]>=bottom;
 }
 void SkinRenderer::setGearState(const SkinGearState& state) noexcept {if(impl_)impl_->gear=state;}
+bool SkinRenderer::supportsGearMode(int mode) const noexcept {
+    if(mode<=0)return true;
+    if(!impl_)return false;
+    for(const auto& layer:impl_->layers)if(layer.element.extensions[L"nativeGearPart"].boolean&&layer.element.extensions[L"gearModes"][gearModeName(mode)].type==bms::JsonValue::Type::Object)return true;
+    return false;
+}
 void SkinRenderer::forceEntranceDuration(double seconds) noexcept {
     if(!impl_||impl_->screen!=ScreenKind::Play||!std::isfinite(seconds)||seconds<=0)return;
     for(auto& layer:impl_->layers)if(layer.entrance.preset){layer.entrance.duration=seconds;layer.entrance.delay=0;}

@@ -33,6 +33,17 @@ inline UINT laneKeyFor(const KeyProfiles& profiles, ChartMode mode, int lane) {
     return slot < 0 ? 0 : profiles.keys[keyProfileIndex(mode)][slot];
 }
 
+// Gear mode index used by skins (see skin/GearMode.h): 0 = 7K, 1 = 5K, 2 = 10K, 3 = 14K, 4 = PMS.
+inline int gearModeIndex(ChartMode mode) {
+    switch (mode) {
+    case ChartMode::FiveKey: return 1;
+    case ChartMode::TenKey: return 2;
+    case ChartMode::FourteenKey: return 3;
+    case ChartMode::PopnNine: return 4;
+    default: return 0;
+    }
+}
+
 // Controller slots use DP numbering (0 = 1P scratch, 1-7 = 1P keys, 8 = 2P scratch, 9-15 = 2P keys).
 // Returns the chart lane that slot drives in this mode, or -1 if the slot is unused.
 inline int controllerSlotLane(ChartMode mode, int slot) {
