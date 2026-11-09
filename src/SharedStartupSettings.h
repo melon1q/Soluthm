@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "FrameRateSettings.h"
 #include <filesystem>
 #include <functional>

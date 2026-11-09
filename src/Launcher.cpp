@@ -1,4 +1,4 @@
-#include "SharedStartupSettings.h"
+﻿#include "SharedStartupSettings.h"
 #include "skin/SkinPackage.h"
 #include "UserBackground.h"
 #include <wrl/client.h>
