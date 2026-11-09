@@ -307,6 +307,20 @@ void testKeyProfileLoad() {
     std::filesystem::remove(ini);
 }
 
+void testDeckWidths() {
+    using bms::ChartMode;
+    // The loading preview, gameplay and the skin gear share these widths; the default skin's gear
+    // panels (tools/generate-gear-modes.py) are 428 / 556 / 554 / 718 / 612 px wide.
+    const struct { ChartMode mode; int total; } cases[] = {{ChartMode::FiveKey, 428}, {ChartMode::SevenKey, 556}, {ChartMode::TenKey, 554},
+                                                           {ChartMode::FourteenKey, 718}, {ChartMode::PopnNine, 612}};
+    for (const auto& c : cases) {
+        bms::Chart chart;
+        chart.mode = c.mode;
+        const auto widths = bms::chartDeckWidths(chart);
+        check(bms::chartLayout(chart, 0, widths.key, widths.scratch).totalWidth() == c.total, "deck width of mode " + std::to_string(int(c.mode)));
+    }
+}
+
 void testCaptureOrder() {
     using bms::ChartMode;
     // Binding capture follows the screen: slots form a permutation and their lanes run left to right.
@@ -362,6 +376,7 @@ int main() {
         testKeyProfileLoad();
         testLaneGeometry();
         testCaptureOrder();
+        testDeckWidths();
     } catch (const std::exception& e) {
         std::cerr << "exception: " << e.what() << "\n";
         ++failures;

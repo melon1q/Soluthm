@@ -3941,9 +3941,8 @@ void drawGameScreen(HDC dc) {
         return;
     }
     const auto& chart = gCharts[static_cast<size_t>(selected)];
-    const bool doublePlay=chart.mode==bms::ChartMode::TenKey || chart.mode==bms::ChartMode::FourteenKey;
-    const int laneWidth=doublePlay?std::max(28,LaneLayout::defaultKeyWidth*2/3):LaneLayout::defaultKeyWidth;
-    const int scratchWidth=doublePlay?68:LaneLayout::defaultScratchWidth;
+    const int laneWidth=bms::chartDeckWidths(chart).key;
+    const int scratchWidth=bms::chartDeckWidths(chart).scratch;
     const auto gearLayout=bms::chartLayout(chart,0,laneWidth,scratchWidth);
     const int gearWidth = gearLayout.totalWidth();
     const int edgeInset = std::min(64, std::max(0, (gWindowWidth - gearWidth) / 2));

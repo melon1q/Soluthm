@@ -9,7 +9,7 @@
  gPlayPreview.touched();gPlayPreview.requested=false;gPlaybackJob.previewDirty=true;saveDisplaySettings();return true;
 }
 void drawPreviewNotes(HDC dc){
- const int w=LaneLayout::defaultKeyWidth,scratch=LaneLayout::defaultScratchWidth;
+ const auto widths=bms::chartDeckWidths(gCharts[gActiveChartIndex]);const int w=widths.key,scratch=widths.scratch;
  const auto base=bms::chartLayout(gCharts[gActiveChartIndex],0,w,scratch);const int available=std::max(0,gWindowWidth-base.totalWidth()),edge=std::min(64,available/2);
  const int left=gGearPosition==0?edge:gGearPosition==2?available-edge:available/2;
  const auto lanes=bms::chartLayout(gCharts[gActiveChartIndex],left,w,scratch);

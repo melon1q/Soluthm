@@ -160,9 +160,8 @@ std::shared_ptr<const std::array<std::string,16>> skinKeyLabels(bms::ChartMode m
 void updateSkinJudgementAnchor() {
     if((!gPlaying&&!gPlaybackLoad.preparing()) || gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
     const auto& chart=gCharts[static_cast<size_t>(gActiveChartIndex)];
-    const bool dp=chart.mode==bms::ChartMode::TenKey||chart.mode==bms::ChartMode::FourteenKey;
-    const int lane=dp?std::max(28,LaneLayout::defaultKeyWidth*2/3):LaneLayout::defaultKeyWidth;
-    const int scratch=dp?68:LaneLayout::defaultScratchWidth;
+    const auto widths=bms::chartDeckWidths(chart);
+    const int lane=widths.key,scratch=widths.scratch;
     const int width=bms::chartLayout(chart,0,lane,scratch).totalWidth();
     const int available=std::max(0,gWindowWidth-width),edge=std::min(64,available/2);
     const int left=gGearPosition==0?edge:gGearPosition==2?std::max(edge,available-edge):available/2;
