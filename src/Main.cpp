@@ -726,6 +726,7 @@ int gAutoJudgeMode{bms::AutoJudgeAdjuster::Suggest};
 bool gAutoJudgeUsedThisPlay{};
 int gAutoJudgeSuggestion{};
 
+bool gAutoJudgePending{};
 void restorePracticeNotes() {
     if (gPracticeNotesChartIndex >= 0 && gPracticeNotesChartIndex < static_cast<int>(gCharts.size())) {
         auto& chart = gCharts[static_cast<size_t>(gPracticeNotesChartIndex)];
@@ -1867,6 +1868,8 @@ void showBrowseView() {
     gPlaying = false;
     gPaused = false;
     gGpuFrame = false;
+    // Ask about the auto-adjust suggestion only after the player has seen the result and left it.
+    if (gAutoJudgePending) { gAutoJudgePending = false; PostMessageW(gWindow, WM_AUTO_JUDGE_SUGGEST, 0, 0); }
     gCompositionPresenter.reset();
     gFeedback.reset();
     gGrooveGauge.reset();
@@ -1994,7 +1997,7 @@ void finishPlayback() {
     if (gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled && !gNoInputBenchmark) {
         if (const auto suggestion = gAutoJudge.suggestion(gTimingOffsets.judgeMs)) {
             gAutoJudgeSuggestion = *suggestion;
-            PostMessageW(gWindow, WM_AUTO_JUDGE_SUGGEST, 0, 0); // asked outside this update frame
+            gAutoJudgePending = true; // asked when the player leaves the result screen
         }
     }
     if (!gPractice.enabled && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
