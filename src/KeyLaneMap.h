@@ -33,6 +33,23 @@ inline UINT laneKeyFor(const KeyProfiles& profiles, ChartMode mode, int lane) {
     return slot < 0 ? 0 : profiles.keys[keyProfileIndex(mode)][slot];
 }
 
+// Key binding capture/listing follows the on-screen left-to-right order (DP: SC 1-7 | 1-7 SC), while
+// KeyProfiles keeps slots in lane order. Returns the profile slot captured at position `index`.
+inline int keyProfileCaptureSlot(int profile, int index) {
+    if (profile == 4) return index < 8 ? index : index < 15 ? index + 1 : 8;    // 14K
+    if (profile == 3) return index < 6 ? index : index < 11 ? index + 1 : 6;    // 10K
+    return index;
+}
+// Short Korean label of a profile slot for capture prompts, e.g. "2P 3번 건반", "1P 스크래치", "5번 버튼".
+inline std::wstring keyProfileSlotName(int profile, int slot) {
+    const bool dual = profile == 3 || profile == 4;
+    const int side = dual ? slot / (profile == 4 ? 8 : 6) : 0;
+    const int local = dual ? slot % (profile == 4 ? 8 : 6) : slot;
+    const std::wstring prefix = dual ? (side == 0 ? L"1P " : L"2P ") : L"";
+    if (profile == 2) return std::to_wstring(slot + 1) + L"번 버튼";
+    return prefix + (local == 0 ? std::wstring(L"스크래치") : std::to_wstring(local) + L"번 건반");
+}
+
 // Gear mode index used by skins (see skin/GearMode.h): 0 = 7K, 1 = 5K, 2 = 10K, 3 = 14K, 4 = PMS.
 inline int gearModeIndex(ChartMode mode) {
     switch (mode) {

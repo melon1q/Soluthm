@@ -307,6 +307,33 @@ void testKeyProfileLoad() {
     std::filesystem::remove(ini);
 }
 
+void testCaptureOrder() {
+    using bms::ChartMode;
+    // Binding capture follows the screen: slots form a permutation and their lanes run left to right.
+    const struct { int profile; ChartMode mode; } cases[] = {{0, ChartMode::FiveKey}, {1, ChartMode::SevenKey}, {2, ChartMode::PopnNine},
+                                                             {3, ChartMode::TenKey}, {4, ChartMode::FourteenKey}};
+    for (const auto& c : cases) {
+        bms::Chart chart;
+        chart.mode = c.mode;
+        const auto layout = bms::chartLayout(chart, 0, 68, 104);
+        std::set<int> slots;
+        int previousLeft = -1;
+        for (int index = 0; index < bms::KeyProfiles::counts[c.profile]; ++index) {
+            const int slot = bms::keyProfileCaptureSlot(c.profile, index);
+            check(slot >= 0 && slot < bms::KeyProfiles::counts[c.profile] && slots.insert(slot).second, "capture order is a permutation, profile " + std::to_string(c.profile));
+            int lane = -1;
+            for (int candidate = 0; candidate < bms::chartLanes(chart); ++candidate)
+                if (bms::keyProfileSlot(c.mode, candidate) == slot) lane = candidate;
+            check(lane >= 0, "capture slot maps to a lane, profile " + std::to_string(c.profile));
+            if (lane < 0) continue;
+            check(layout.left(lane) > previousLeft, "capture order runs left to right, profile " + std::to_string(c.profile) + " index " + std::to_string(index));
+            previousLeft = layout.left(lane);
+        }
+    }
+    check(bms::keyProfileSlotName(4, 8) == L"2P 스크래치" && bms::keyProfileSlotName(4, 9) == L"2P 1번 건반" && bms::keyProfileSlotName(1, 0) == L"스크래치" &&
+          bms::keyProfileSlotName(3, 7) == L"2P 1번 건반" && bms::keyProfileSlotName(2, 8) == L"9번 버튼", "capture prompt names");
+}
+
 void testKeyProfiles() {
     bms::KeyProfiles profiles;
     const std::set<UINT> reserved{VK_ESCAPE, VK_RETURN, VK_PRIOR, VK_NEXT, VK_F1, VK_F2, VK_F5, VK_TAB, VK_LWIN, VK_RWIN, VK_LMENU, VK_RMENU};
@@ -334,6 +361,7 @@ int main() {
         testControllerSlots();
         testKeyProfileLoad();
         testLaneGeometry();
+        testCaptureOrder();
     } catch (const std::exception& e) {
         std::cerr << "exception: " << e.what() << "\n";
         ++failures;

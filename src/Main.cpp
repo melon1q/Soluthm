@@ -16,6 +16,7 @@ bool preparingSkinAnimated();
 bool drawPreparingSkin(HDC);
 bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 bool skinDrawsKeyGuides(int gearMode);
+bool skinGearForMode(int gearMode);
 #endif
 #include "BmsParser.h"
 #include "GameplayModePolicy.h"
@@ -1004,7 +1005,7 @@ bool applyCpuPerformanceMode() {
 
 void updateBindingCaptureStatus() {
     constexpr std::array<const wchar_t*, 8> laneNames{ L"스크래치", L"1번 건반", L"2번 건반", L"3번 건반", L"4번 건반", L"5번 건반", L"6번 건반", L"7번 건반" };
-    setBindingStatus(L"키 배치 설정: " + std::to_wstring(gCaptureLane+1)+L"번 입력" + L" 키를 누르세요 (Esc 취소)");
+    setBindingStatus(L"키 배치 설정: " + bms::keyProfileSlotName(gBindingMode,bms::keyProfileCaptureSlot(gBindingMode,gCaptureLane)) + L" (" + std::to_wstring(gCaptureLane+1) + L"/" + std::to_wstring(bms::KeyProfiles::counts[gBindingMode]) + L") 키를 누르세요 (Esc 취소)");
 }
 
 void beginKeyBindingCapture() {
@@ -1027,11 +1028,13 @@ void acceptBindingKey(UINT key) {
         setBindingStatus(L"Enter, Esc, F1/F2/F5, PageUp/PageDown, Tab, Windows 키는 지정할 수 없습니다. 다른 키를 누르세요.");
         return;
     }
-    if (std::find(gPendingLaneKeys.begin(), gPendingLaneKeys.begin() + gCaptureLane, key) != gPendingLaneKeys.begin() + gCaptureLane) {
-        setBindingStatus(L"이미 다른 레인에 지정한 키입니다. 각 레인은 서로 다른 키를 사용해야 합니다.");
-        return;
+    for (int captured = 0; captured < gCaptureLane; ++captured) {
+        if (gPendingLaneKeys[static_cast<size_t>(bms::keyProfileCaptureSlot(gBindingMode, captured))] == key) {
+            setBindingStatus(L"이미 다른 레인에 지정한 키입니다. 각 레인은 서로 다른 키를 사용해야 합니다.");
+            return;
+        }
     }
-    gPendingLaneKeys[static_cast<size_t>(gCaptureLane)] = key;
+    gPendingLaneKeys[static_cast<size_t>(bms::keyProfileCaptureSlot(gBindingMode, gCaptureLane))] = key;
     gCaptureAwaitRelease = true;
     ++gCaptureLane;
     if (gCaptureLane < bms::KeyProfiles::counts[gBindingMode]) {
@@ -4081,9 +4084,15 @@ void drawGameScreen(HDC dc) {
             static_cast<float>(coverRect.right), static_cast<float>(coverRect.bottom), RGB(12, 12, 12));
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
+    // Non-7K modes: when the skin provides the gear, its 7K button textures are the deck; the plain engine deck would cover them.
+    bool skinGearDeck=false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    skinGearDeck=skinGearForMode(bms::gearModeIndex(chart.mode));
+#endif
+    const bool plainDeck=(chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)&&!skinGearDeck;
     if (directRaster && !gChartOptions.crazy.contains(L"dark2")) {
         BMS_PERF_SCOPE(deckMs);HUD_SCOPE(LegacyDeck);
-        if((chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)) {
+        if(plainDeck) {
             for(int lane=0;lane<layout.laneCount();++lane) {
                 if(layout.width(lane)<=0)continue;
                 RECT key{layout.left(lane)+2,judgeY+8,layout.right(lane)-2,std::min(gWindowHeight,judgeY+75)};
@@ -4093,6 +4102,8 @@ void drawGameScreen(HDC dc) {
                 const auto scale=[&](int percent){return RGB(std::min(255,GetRValue(base)*percent/100),std::min(255,GetGValue(base)*percent/100),std::min(255,GetBValue(base)*percent/100));};
                 fillRect(dc,key,gPressed[static_cast<size_t>(lane)]?scale(135):scale(45));
             }
+        } else if (chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown) {
+            // skin gear draws the buttons
         } else if (hybridRendererEnabled && gGpuFrame)
             KeyDeck::drawCached(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
         else KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
@@ -4102,7 +4113,7 @@ void drawGameScreen(HDC dc) {
     if (gGpuFrame) {
         const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + 4, 0, gWindowHeight);
         GdiFlush();
-        if (!hybridRendererEnabled || (chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
+        if (!hybridRendererEnabled || plainDeck) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
             std::max(0, std::min(gWindowWidth, fieldX + gearWidth) - left), std::min(108, gWindowHeight - deckTop), gBackBufferWidth, left, deckTop);
         gFeedback.drawSprites(fieldX, laneWidth, judgeY, gPlayhead, scratchWidth,
             [](const uint32_t* pixels, int width, int height, int left, int top, int dw, int dh, uint64_t id, float opacity) {
@@ -6367,6 +6378,8 @@ int selectSkinShortcutAt(int x,int y){return gSkinApplication.selectShortcutAt(x
 bool skinNeedsJudgementText(){return gSkinApplication.needsJudgementText();}
 bool skinCoversLegacySlots(int left,int top,int right,int bottom){return gSkinApplication.coversLegacySlots(left,top,right,bottom);}
 // The skin shows the (live) key names itself when its gear has guide elements for this key mode.
+// The skin has a native gear for this key mode, so it (not the engine deck) draws the buttons.
+bool skinGearForMode(int gearMode){return gSkinApplication.active()&&gSkinApplication.supports(sevenmania::skin::ScreenKind::Play)&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 bool skinDrawsKeyGuides(int gearMode){return gSkinApplication.hasKeyGuides()&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 void prepareSkinForPlayback(){
     if((!gPlaying&&!gPlaybackLoad.preparing())||(!gPlaybackLoad.preparing()&&!gSkinApplication.hasImageHud())||!gCompositionEnabled||gGpuUnavailable)return;
