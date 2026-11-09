@@ -1,4 +1,4 @@
-﻿#include "AudioEngine.h"
+#include "AudioEngine.h"
 #include "PlaybackLoadState.h"
 #include "PlaybackLoadJob.h"
 #include <psapi.h>
@@ -29,6 +29,8 @@ bool skinGearForMode(int gearMode);
 #include "ChartOptions.h"
 #include "NoteEffects.h"
 #include "skin/NoteImages.h"
+#include "SkinHitEffectFiles.h"
+#include "SkinRasterImage.h"
 #include "ScrollTimeline.h"
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
@@ -222,7 +224,6 @@ constexpr UINT WM_LOAD_PROGRESS = WM_APP + 21;
 constexpr UINT WM_APPLY_SETTINGS = WM_APP + 42;
 constexpr UINT WM_RML_SETTINGS_NAVIGATE = WM_APP + 43;
 constexpr UINT WM_RML_SETTINGS_FALLBACK = WM_APP + 44;
-constexpr UINT WM_RML_SETTINGS_PICK_IMAGE = WM_APP + 45;
 constexpr UINT WM_RML_SETTINGS_ACTION = WM_APP + 46;
 constexpr UINT WM_ACCURACY_RESTART=WM_APP+47;
 constexpr int ID_COLOR_BASE = 1100;
@@ -365,6 +366,7 @@ HWND gSettingsBody{};
 int gSettingsCategory{}, gCreatingSettingsCategory{};
 std::array<int, 4> gVolumes{100, 100, 100, 100};
 int gGearPosition = 1;
+bool gSkinMirrorUi = false;
 bool gCompositionEnabled{};
 bool gDirectCompositionEnabled = true;
 CompositionPresenter gCompositionPresenter;
@@ -867,6 +869,7 @@ void loadDisplaySettings() {
     GetPrivateProfileStringW(L"Browse", L"CustomBackground", L"", backgroundName.data(), static_cast<DWORD>(backgroundName.size()), gSettingsFile.c_str());
     gCustomBackgroundName = std::filesystem::path(backgroundName.data()).filename().wstring();
     gGearPosition = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"GearPosition", 1, gSettingsFile.c_str())), 0, 2);
+    gSkinMirrorUi = GetPrivateProfileIntW(L"Skin", L"MirrorGearUi", 0, gSettingsFile.c_str()) != 0;
     const UINT legacyComposition = GetPrivateProfileIntW(L"Display", L"DirectComposition", 1, gSettingsFile.c_str());
     gDirectCompositionEnabled = legacyComposition != 0;
     gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"GpuRendering", legacyComposition, gSettingsFile.c_str()) != 0;
@@ -907,8 +910,8 @@ void loadDisplaySettings() {
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
     gTimingHintCondition=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"TimingHintCondition",0,gSettingsFile.c_str())),0,3);
     gAccuracyLimit=static_cast<AccuracyLimit>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AccuracyLimit",0,gSettingsFile.c_str())),0,4));
-    gSkinJudgementMode=1;
-    gSkinComboMode=1;
+    gSkinJudgementMode=std::clamp(int(GetPrivateProfileIntW(L"Skin",L"JudgementMode",1,gSettingsFile.c_str())),-1,1);
+    gSkinComboMode=std::clamp(int(GetPrivateProfileIntW(L"Skin",L"ComboMode",1,gSettingsFile.c_str())),-1,1);
     gComboTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"ComboTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     gJudgementTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     const int bufferFrames = startup.buffer;
@@ -1312,31 +1315,6 @@ void tickBrowseMedia() {
     if (!error.empty() && error != gBrowseAudioError) {
         gBrowseAudioError = error; setStatus(L"미리보기: " + error);
     }
-}
-
-void chooseCustomBackground(HWND owner) {
-    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return;
-    const COMDLG_FILTERSPEC filters[]{{L"이미지 파일", L"*.png;*.jpg;*.jpeg;*.bmp;*.gif"}};
-    dialog->SetFileTypes(1, filters);
-    dialog->SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
-    dialog->SetTitle(L"곡 선택 배경 이미지");
-    if (FAILED(dialog->Show(owner))) return;
-    Microsoft::WRL::ComPtr<IShellItem> item;
-    PWSTR name{};
-    if (FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &name))) return;
-    const std::filesystem::path source(name); CoTaskMemFree(name);
-    std::wstring message;
-    if (!copyUserBackgroundImage(source, executableFolder() / L"Assets", gCustomBackgroundName, message)) {
-        MessageBoxW(owner, message.c_str(), L"배경 이미지", MB_ICONERROR); return;
-    }
-    gBrowseBackgroundMode = 3;
-    if (!gRmlSettingsPageActive) {
-        SendMessageW(gBrowseBackgroundChoice, CB_SETCURSEL, 3, 0);
-        setText(gCustomBackgroundLabel, gCustomBackgroundName);
-    }
-    gBrowseBackdrop.reset(); updateBrowseMedia(); saveDisplaySettings();
-    InvalidateRect(gWindow, nullptr, FALSE);
 }
 
 void updateHiddenSongsVisibility() {
@@ -3588,8 +3566,6 @@ void drawBrowseDifficultyCarousel(HDC dc, const BrowsePanelLayout& panel, const 
     if (saved) RestoreDC(dc, saved);
 }
 
-bool loadRasterPngFile(const std::filesystem::path&, TurntableImage&, UINT = 0, UINT = 0);
-bool loadRasterBitmap(Gdiplus::Bitmap&, TurntableImage&, UINT, UINT);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "SkinApplicationHost.inl"
 #endif
@@ -4838,25 +4814,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         selectSettingsCategory(int(wParam));
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         return 0;
-    case WM_RML_SETTINGS_PICK_IMAGE:
-        runSettingsImagePicker([](HWND owner) { chooseCustomBackground(owner); });
-        return 0;
     case WM_RML_SETTINGS_ACTION:
         if(wParam==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();syncRmlSettingsState();return 0;}
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(wParam==ID_SKIN_LOAD||wParam==ID_SKIN_CLEAR) {
-            if(gCapturingBindings)cancelKeyBindingCapture();
-            hideSettingsPreviewOverlay();runSkinSettingsAction(static_cast<int>(wParam));
-            if(gRmlSettingsPageActive){SetFocus(gRmlSettingsPage.window());gRmlSettingsPage.focus(wParam==ID_SKIN_LOAD?"skin-load":"skin-clear");}
-            return 0;
-        }
-        if (wParam == ID_SKIN_HIT_EFFECT) {
-            saveSkinHitEffect(static_cast<int>(lParam));
-            refreshNativeHitEffects();
-            syncRmlSettingsState();
-            return 0;
-        }
-#endif
         if (wParam==ID_BIND) { hideSettingsPreviewOverlay(); beginKeyBindingCapture(); }
         else if (wParam==IDCANCEL) { if(gCapturingBindings) cancelKeyBindingCapture(); }
         else if (wParam==ID_RESET_KEYS) {
@@ -5004,35 +4963,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             SendMessageW(gSpeedChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
         }
         SendMessageW(gSpeedChoice, CB_SETCURSEL, std::clamp(static_cast<int>(std::lround(gNoteSpeed * 4)) - 2, 0, 38), 0);
-        settingsControl(window, L"STATIC", L"노트 세로 크기", 0, 0, 24, 272, 330, 24);
-        gNoteHeightChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_NOTE_HEIGHT, 24, 298, 250, 220);
-        for (int height = 4; height <= 32; height += 2) {
-            const std::wstring label = std::to_wstring(height) + L" px";
-            SendMessageW(gNoteHeightChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
-        }
-        SendMessageW(gNoteHeightChoice, CB_SETCURSEL, (gNoteHeight - 4) / 2, 0);
-        gCreatingSettingsCategory = 5;
-        heading(L"콤보 · 판정 텍스트 위치", 24, 270, 710);
-        settingsControl(window, L"STATIC", L"판정 / 콤보 텍스트 Y 위치", 0, 0, 24, 312, 600, 24);
-        gJudgementTextYSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_JUDGEMENT_TEXT_Y, 24, 340, 600, 42);
-        SetWindowSubclass(gJudgementTextYSlider, settingsPreviewTrackbarSubclass, 1, 0);
-        SendMessageW(gJudgementTextYSlider, TBM_SETRANGE, TRUE, MAKELPARAM(HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX));
-        SendMessageW(gJudgementTextYSlider, TBM_SETLINESIZE, 0, 1);
-        SendMessageW(gJudgementTextYSlider, TBM_SETPAGESIZE, 0, 16);
-        SendMessageW(gJudgementTextYSlider, TBM_SETTICFREQ, 32, 0);
-        SendMessageW(gJudgementTextYSlider, TBM_SETPOS, TRUE, gJudgementTextYOffset);
-        gJudgementTextYValue = settingsControl(window, L"STATIC", hudTextYOffsetLabel(gJudgementTextYOffset).c_str(), 0, 0, 650, 348, 90, 24);
-        gCreatingSettingsCategory = 0;
-        settingsControl(window, L"STATIC", L"기어 위치", 0, 0, 24, 1390, 300, 24);
-        gGearChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_GEAR_POSITION, 24, 1420, 300, 140);
-        for (const wchar_t* name : {L"왼쪽", L"가운데", L"오른쪽"}) SendMessageW(gGearChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
-        SendMessageW(gGearChoice, CB_SETCURSEL, gGearPosition, 0);
-        settingsControl(window, L"STATIC", L"레인 투명도", 0, 0, 24, 330, 300, 24);
-        gLaneTransparencySlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_LANE_TRANSPARENCY, 24, 360, 270, 42);
-        SendMessageW(gLaneTransparencySlider, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
-        SendMessageW(gLaneTransparencySlider, TBM_SETTICFREQ, 10, 0);
-        SendMessageW(gLaneTransparencySlider, TBM_SETPOS, TRUE, gLaneTransparency);
-        gLaneTransparencyValue = settingsControl(window, L"STATIC", (std::to_wstring(gLaneTransparency) + L"%").c_str(), 0, 0, 310, 369, 65, 24);
         settingsControl(window, L"STATIC", L"레인 커버", 0, 0, 400, 330, 330, 24);
         gLaneCoverSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_LANE_COVER, 400, 360, 270, 42);
         SetWindowSubclass(gLaneCoverSlider, settingsPreviewTrackbarSubclass, 1, 0);
@@ -5078,42 +5008,13 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gHelp = settingsControl(window, L"BUTTON", L"사용법", WS_TABSTOP | BS_PUSHBUTTON, ID_HELP, 392, 190, 130, 40);
         gSettingsKeys = settingsControl(window, L"STATIC", keySummary().c_str(), 0, ID_SETTINGS_KEYS, 24, 245, 706, 48);
         gCreatingSettingsCategory=0;
-        heading(L"레인별 노트 색상", 24, 940, 490);
-        heading(L"구분선", 570, 940, 160);
-        for (int lane = 0; lane < 8; ++lane) {
-            const int y = 992 + lane * 44;
-            const std::wstring label = lane == 0 ? L"스크래치" : std::to_wstring(lane) + L"번 건반";
-            settingsControl(window, L"STATIC", label.c_str(), 0, 0, 32, y + 5, 120, 26);
-            HWND combo = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL, ID_COLOR_BASE + lane, 174, y, 320, 330);
-            gColorChoices[static_cast<size_t>(lane)] = combo;
-            SendMessageW(combo, CB_SETITEMHEIGHT, 0, 24);
-            SendMessageW(combo, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), 24);
-            const auto colors = noteColors(lane);
-            for (int color : colors) SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(gPalette[color].name));
-            SendMessageW(combo, CB_SETCURSEL, gLaneColors[lane] == colors[1] ? 1 : 0, 0);
-        }
-        for (size_t i = 0; i < gSeparatorButtons.size(); ++i) {
-            const std::wstring label = i == 0 ? L"SCR | 1" : std::to_wstring(i) + L" | " + std::to_wstring(i + 1);
-            HWND button = settingsControl(window, L"BUTTON", label.c_str(), WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, ID_SEPARATOR_BASE + static_cast<int>(i), 570, 992 + static_cast<int>(i) * 44, 150, 28);
-            gSeparatorButtons[i] = button;
-            SendMessageW(button, BM_SETCHECK, gLaneSeparators[i] ? BST_CHECKED : BST_UNCHECKED, 0);
-        }
         gCreatingSettingsCategory=0;
         settingsControl(window,L"BUTTON",L"컨트롤러 입력 설정...",WS_TABSTOP|BS_PUSHBUTTON,ID_CONTROLLER_SETTINGS,24,1490,320,36);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         gCreatingSettingsCategory = 5;
         heading(L"외부 스킨",24,96,700);
         gSkinNativeStatus=settingsControl(window,L"STATIC",skinSummary().c_str(),0,0,24,136,700,55);
-        settingsControl(window,L"BUTTON",L"스킨 불러오기...",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_LOAD,24,200,220,36);
-        settingsControl(window,L"BUTTON",L"기본 화면으로 복원",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_CLEAR,265,200,220,36);
-        settingsControl(window,L"STATIC",L"히트 이펙트",0,0,24,252,220,24);
-        gSkinHitEffectChoice = settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,
-            ID_SKIN_HIT_EFFECT,260,248,260,150);
-        refreshNativeHitEffects();
-        for(int i=0;i<2;++i){settingsControl(window,L"STATIC",i?L"콤보 렌더링":L"판정 렌더링",0,0,24,430+i*85,220,24);
-            HWND choice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,i?ID_SKIN_COMBO_MODE:ID_SKIN_JUDGEMENT_MODE,260,430+i*85,260,150);
-            for(const auto* label:{L"스킨 설정",L"폰트",L"이미지"})SendMessageW(choice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
-            SendMessageW(choice,CB_SETCURSEL,(i?gSkinComboMode:gSkinJudgementMode)+1,0);(i?gSkinComboChoice:gSkinJudgementChoice)=choice;}
+        settingsControl(window,L"STATIC",L"스킨 변경은 SevenMania 런처의 스킨 탭에서 할 수 있습니다.",0,0,24,205,700,45);
 
 #endif
         gCreatingSettingsCategory = 2;
@@ -5150,10 +5051,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         percentageSetting(L"미리보기 음악 볼륨", ID_PREVIEW_VOLUME, 570, gPreviewVolume, gPreviewVolumeSlider, gPreviewVolumeValue);
         gCreatingSettingsCategory = 3;
         heading(L"기타", 24, 96, 710);
-        settingsControl(window, L"BUTTON", L"배경 이미지 불러오기", WS_TABSTOP | BS_PUSHBUTTON, ID_CUSTOM_BACKGROUND, 24, 224, 240, 40);
-        gCustomBackgroundLabel = settingsControl(window, L"STATIC", gCustomBackgroundName.c_str(), 0, 0, 24, 274, 706, 28);
-        percentageSetting(L"배경 블러 강도", ID_BACKGROUND_BLUR, 326, gBackgroundBlur, gBackgroundBlurSlider, gBackgroundBlurValue);
-        percentageSetting(L"배경 불투명도", ID_BACKGROUND_OPACITY, 424, gBackgroundOpacity, gBackgroundOpacitySlider, gBackgroundOpacityValue);
         heading(L"시스템 자원 사용량", 24, 520, 710);
         gResourceUsageChoice = settingsControl(window, L"BUTTON", L"시스템 자원 사용량 보기", WS_TABSTOP | BS_AUTOCHECKBOX,
             ID_RESOURCE_USAGE, 24, 556, 420, 32);
@@ -5290,10 +5187,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             return 0;
         }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(id==ID_SKIN_LOAD||id==ID_SKIN_CLEAR){if(gCapturingBindings)cancelKeyBindingCapture();hideSettingsPreviewOverlay();runSkinSettingsAction(id);return 0;}
 #endif
         if(id==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();return 0;}
-        if (id == ID_CUSTOM_BACKGROUND) { chooseCustomBackground(window); return 0; }
         if (id == ID_LOW_LATENCY && HIWORD(wParam) == CBN_SELCHANGE) {
             applyNativeSetting(id, int(SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0))); return 0;
         }
@@ -5318,13 +5213,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         if (HIWORD(wParam) == CBN_SELCHANGE) {
             const int selection = int(SendMessageW(reinterpret_cast<HWND>(lParam), CB_GETCURSEL, 0, 0));
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-            if (id == ID_SKIN_HIT_EFFECT) {
-                if (selection >= 0)
-                    saveSkinHitEffect(static_cast<int>(SendMessageW(gSkinHitEffectChoice, CB_GETITEMDATA, selection, 0)));
-                return 0;
-            }
-#endif
             if(id==1299){if(gCapturingBindings)cancelKeyBindingCapture();gBindingMode=std::clamp(selection,0,4);return 0;}
             if (selection < 0) return 0;
             id = bms::SettingsController::canonicalId(id);
@@ -6406,28 +6294,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(window, message, wParam, lParam);
-}
-
-bool loadRasterBitmap(Gdiplus::Bitmap& bitmap, TurntableImage& image, UINT expectedWidth, UINT expectedHeight) {
-    const UINT width = bitmap.GetWidth(), height = bitmap.GetHeight();
-    if (bitmap.GetLastStatus() != Gdiplus::Ok || width == 0 || height == 0 || width > 4096 || height > 4096 ||
-        (expectedWidth && width != expectedWidth) || (expectedHeight && height != expectedHeight)) return false;
-    Gdiplus::Rect bounds(0, 0, static_cast<INT>(width), static_cast<INT>(height));
-    Gdiplus::BitmapData data{};
-    if (bitmap.LockBits(&bounds, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &data) != Gdiplus::Ok) return false;
-    std::vector<uint32_t> pixels(static_cast<size_t>(width) * height);
-    const auto* bytes = static_cast<const uint8_t*>(data.Scan0);
-    for (UINT y = 0; y < height; ++y) {
-        const auto* row = reinterpret_cast<const uint32_t*>(bytes + static_cast<ptrdiff_t>(y) * data.Stride);
-        std::copy_n(row, width, pixels.data() + static_cast<size_t>(y) * width);
-    }
-    bitmap.UnlockBits(&data);
-    return image.setPixels(static_cast<int>(width), static_cast<int>(height), pixels.data());
-}
-
-bool loadRasterPngFile(const std::filesystem::path& path, TurntableImage& image, UINT expectedWidth, UINT expectedHeight) {
-    Gdiplus::Bitmap bitmap(path.c_str());
-    return loadRasterBitmap(bitmap, image, expectedWidth, expectedHeight);
 }
 
 bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& image) {

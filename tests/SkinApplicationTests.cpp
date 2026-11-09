@@ -35,10 +35,6 @@ void click(const std::string& id) {
     const auto point=MAKELPARAM((r.left+r.right)/2,(r.top+r.bottom)/2);const auto window=gRmlSettingsPage.window();
     SendMessageW(window,WM_MOUSEMOVE,0,point);SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(window,WM_LBUTTONUP,0,point);pump();
 }
-void activateSkinControl(const std::string& id) {
-    if(gRmlSettingsPageActive)click(id);
-    else {SendMessageW(gSettingsWindow,WM_COMMAND,id=="skin-load"?ID_SKIN_LOAD:ID_SKIN_CLEAR,0);pump();}
-}
 std::wstring savedPath() {
     const auto path=readSkinSelection();require(path.has_value(),"Saved path decoding failed");return *path;
 }
@@ -206,7 +202,7 @@ void verifyExternalSkinAssets(const std::filesystem::path& output) {
     std::vector<int> ids;
     for (const auto& [number,image] : gSkinHitEffects) ids.push_back(number);
     require(ids == std::vector<int>{1,2,10} && gSkinHitEffect == 1, "Hit effect ordering/default incorrect");
-    saveSkinHitEffect(10);
+    WritePrivateProfileStringW(L"Skin",L"HitEffect",L"10",gSettingsFile.c_str());
     require(applySkinFile(skin,false) && gSkinHitEffect == 10, "Hit effect selection was not persisted");
     std::filesystem::copy_file(encoded, second, std::filesystem::copy_options::overwrite_existing);
     require(std::filesystem::remove(effects / L"10.png"), "Cannot remove cached hit effect");
@@ -232,14 +228,15 @@ void verifySelectShortcuts(const std::filesystem::path& output) {
     require(applySkinFile(defaultSkinPath(),false),"Reference skin failed to load");
     gPlaying=false;gShowingResult=false;gLoading=false;gStartupSplash=false;
     gCharts[0].title=L"Song"; // Keep marquee animation out of the unchanged-value cache check.
-    auto loaded=SkinLoader{}.load(defaultSkinPath());require(bool(loaded),"Reference data missing");
-    const auto& screen=loaded.package->screens.at(ScreenKind::Select);
+    const auto* activeScreen=gSkinApplication.screenLayout(ScreenKind::Select);
+    require(activeScreen,"Reference data missing");
+    const auto& screen=*activeScreen;
     const auto oldWidth=gWindowWidth,oldHeight=gWindowHeight;
     for(const auto [width,height]:{std::pair{1920,1080},std::pair{1280,720},std::pair{1024,768},std::pair{2560,1440}}){
         gWindowWidth=width;gWindowHeight=height;
         const double scale=std::min(double(width)/screen.resolution.width,double(height)/screen.resolution.height);
         const double ox=(width-screen.resolution.width*scale)/2,oy=(height-screen.resolution.height*scale)/2;
-        for(int slot=0;slot<3;++slot){
+        for(int slot:{0,2}){
             const auto found=std::find_if(screen.elements.begin(),screen.elements.end(),[&](const auto& e){return e.id=="slot-"+std::to_string(slot);});
             require(found!=screen.elements.end(),"Reference slot missing");
             const int x=int(ox+(found->x+found->width/2)*scale),y=int(oy+(found->y+found->height/2)*scale);
@@ -250,18 +247,23 @@ void verifySelectShortcuts(const std::filesystem::path& output) {
             SkinDataProvider provider;require(captureSevenManiaSkinData(provider),"Shortcut snapshot failed");
             const auto id=slot==0?BindingId::SelectSpeedText:slot==1?BindingId::SelectJudgementText:BindingId::SelectGaugeMode;
             require(std::get<std::string>(provider.snapshot().value(id))==(slot==0?"1.25x":"HARD"),"Shortcut display value stale");
-            require(GetPrivateProfileIntW(L"Gameplay",slot==0?L"JudgementProfile":L"GrooveGaugeMode",99,gSettingsFile.c_str())!=99,"Shortcut settings not saved");
+            require(slot==0?GetPrivateProfileIntW(L"Display",L"SpeedSteps",99,gSettingsFile.c_str())==5:
+                GetPrivateProfileIntW(L"Gameplay",L"GrooveGaugeMode",99,gSettingsFile.c_str())!=99,"Shortcut settings not saved");
             SendMessageW(gWindow,WM_RBUTTONDOWN,MK_RBUTTON,MAKELPARAM(x,y));
             require(gNoteSpeed==1&&gJudgementProfile==JudgementProfile::Normal&&gGrooveGaugeMode==GrooveGaugeMode::Normal,"Right click did not decrease setting");
         }
         require(selectSkinShortcutAt(width-1,0)==-1,"Outside click selected shortcut");
     }
     gWindowWidth=1920;gWindowHeight=1080;ensureBackBuffer(nullptr,1920,1080);
+    const auto activate=[&](std::string_view id) {
+        const auto found=std::find_if(screen.elements.begin(),screen.elements.end(),[&](const auto& e){return e.id==id;});
+        return found!=screen.elements.end()&&adjustBrowseShortcut(int(found->x+found->width/2),int(found->y+found->height/2),true);
+    };
     drawBrowseScreen(gBackBufferDc);const auto before=gSkinApplication.readbacks();
-    require(adjustBrowseShortcut(74,980,true),"Reference speed click missed");drawBrowseScreen(gBackBufferDc);
+    require(activate("slot-0"),"Reference speed click missed");drawBrowseScreen(gBackBufferDc);
     require(gSkinApplication.readbacks()>before,"Changed speed did not redraw cached overlay");
     const auto speedRead=gSkinApplication.readbacks();
-    require(adjustBrowseShortcut(298,980,true),"Reference gauge click missed");drawBrowseScreen(gBackBufferDc);
+    require(activate("slot-2"),"Reference gauge click missed");drawBrowseScreen(gBackBufferDc);
     require(gSkinApplication.readbacks()>speedRead,"Changed gauge did not redraw cached overlay");
     GdiFlush();save(output/L"select-shortcuts.png",Bytes(static_cast<BYTE*>(gBackBufferPixels),static_cast<BYTE*>(gBackBufferPixels)+1920*1080*4),1920,1080);
     const auto stable=gSkinApplication.readbacks();drawBrowseScreen(gBackBufferDc);require(gSkinApplication.readbacks()==stable,"Unchanged shortcut rerendered skin");
@@ -404,18 +406,26 @@ int wmain(int argc,wchar_t** argv) {
         if(rml){paintPage();require(gRmlSettingsPageActive,"RmlUi settings failed");}
         else require(!gRmlSettingsPageActive&&IsWindow(gSkinNativeStatus),"Native-only settings failed");
         const auto external=output/L"한글 & 외부 🎵 스킨.semaskin";std::filesystem::copy_file(fixtures/L"data-binding.semaskin",external,std::filesystem::copy_options::overwrite_existing);
-        unsigned picks=0;gSkinPicker=[&](HWND owner)->std::optional<std::filesystem::path>{require(owner==settings,"Picker owner incorrect");++picks;return external;};
-        activateSkinControl("skin-load");require(picks==1&&gSkinApplication.active()&&gSkinSource==external,"Load button did not apply skin");
+        WritePrivateProfileStringW(L"Skin",L"JudgementMode",L"0",config.c_str());
+        WritePrivateProfileStringW(L"Skin",L"ComboMode",L"-1",config.c_str());
+        WritePrivateProfileStringW(L"Skin",L"MirrorGearUi",L"1",config.c_str());
+        loadDisplaySettings();
+        require(gSkinJudgementMode==0&&gSkinComboMode==-1&&gSkinMirrorUi,"Launcher skin modes were ignored at startup");
+        WritePrivateProfileStringW(L"Skin",L"JudgementMode",L"1",config.c_str());
+        WritePrivateProfileStringW(L"Skin",L"ComboMode",L"1",config.c_str());
+        WritePrivateProfileStringW(L"Skin",L"MirrorGearUi",L"0",config.c_str());
+        loadDisplaySettings();
+        require(applySkinFile(external)&&gSkinApplication.active()&&gSkinSource==external,"Skin application failed");
         require(skinOwnsJudgement(),"Skin judgement ownership missing");
-        require(savedPath()==external.wstring(),"Skin path not saved");if(rml)require(gRmlSettingsPage.focused()=="skin-load","Picker did not restore focus");
+        require(savedPath()==external.wstring(),"Skin path not saved");
         {std::ifstream file(config,std::ios::binary);const std::string ini{std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};require(ini.find("utf8:")!=std::string::npos,"Unicode path was not stored as ASCII-safe bytes");}
         if(rml)paintPage(output/L"settings-skin.png");verifyDcCache();verifyGpu(output);verifyTransitions();verifyResourceFps(output);
         const auto bad=output/L"bad.semaskin";{std::ofstream file(bad);file<<"not zip";}
-        gSkinPicker=[&](HWND)->std::optional<std::filesystem::path>{return bad;};activateSkinControl("skin-load");
+        require(!applySkinFile(bad,false),"Invalid package loaded");
         require(!gSkinApplication.active()&&gSkinRetryPending&&gSkinWanted==bad&&savedPath()==external.wstring(),"Failed load did not enter blank/retry state");
-        gSkinPicker=[](HWND)->std::optional<std::filesystem::path>{return {};};activateSkinControl("skin-load");require(gSkinRetryPending&&gSkinWanted==bad,"Cancel changed retry target");
         gSkinApplication.clear();restoreSkinSelection();require(gSkinApplication.active()&&gSkinSource==external,"Startup restoration failed");
-        activateSkinControl("skin-clear");require(gSkinApplication.active()&&gSkinSource==defaultSkinPath()&&savedPath().empty(),"Reset did not load default package");
+        WritePrivateProfileStringW(L"Skin",L"PackagePath",L"",config.c_str());restoreSkinSelection();
+        require(gSkinApplication.active()&&gSkinSource==defaultSkinPath()&&savedPath().empty(),"Reset did not load default package");
         const auto partial=fixtures/L"loader-result.semaskin";require(applySkinFile(partial),"Partial skin rejected");
         {SkinGearState gear;gear.active=true;gear.centerX=960;gear.lineY=720;gSkinApplication.setGearState(gear);
         gSkinApplication.setJudgementAnchor(960,720,1920,1080);
@@ -427,25 +437,14 @@ int wmain(int argc,wchar_t** argv) {
         require(!gSkinApplication.active()&&gSkinRetryPending,"Missing startup skin did not stay blank");
         drawSkinOnly(gBackBufferDc);GdiFlush();require((static_cast<const std::uint32_t*>(gBackBufferPixels)[0]&0xffffff)==0,"Missing skin showed native background");
         std::filesystem::copy_file(external,output/(L"missing-"+std::to_wstring(GetCurrentProcessId())+L".semaskin"),std::filesystem::copy_options::overwrite_existing);
-        SendMessageW(gWindow,WM_TIMER,ID_SKIN_RETRY,0);require(gSkinApplication.active()&&!gSkinRetryPending,"Retry did not recover restored package");activateSkinControl("skin-clear");require(savedPath().empty(),"Missing saved skin could not be reset");
+        SendMessageW(gWindow,WM_TIMER,ID_SKIN_RETRY,0);require(gSkinApplication.active()&&!gSkinRetryPending,"Retry did not recover restored package");
+        WritePrivateProfileStringW(L"Skin",L"PackagePath",L"",config.c_str());restoreSkinSelection();
         SendMessageW(settings,WM_RML_SETTINGS_NAVIGATE,0,1);require(!gRmlSettingsPageActive&&IsWindow(gSkinNativeStatus),"Native skin fallback controls missing");
-        gSkinPicker=[&](HWND)->std::optional<std::filesystem::path>{return external;};SendMessageW(settings,WM_COMMAND,ID_SKIN_LOAD,0);require(gSkinApplication.active(),"Native load failed");
-        SendMessageW(settings,WM_COMMAND,ID_SKIN_CLEAR,0);require(gSkinApplication.active()&&gSkinSource==defaultSkinPath(),"Native default restore failed");
-        selectSettingsCategory(5);
-        require(gSettingsControlRects.at(gSkinJudgementChoice).top>gSettingsControlRects.at(gJudgementTextYSlider).bottom,"HUD mode selector overlaps offset slider");
-        for(int mode:{1,0,-1}){
-            require(postSetting(ID_SKIN_JUDGEMENT_MODE,mode)&&postSetting(ID_SKIN_COMBO_MODE,mode),"HUD settings enqueue failed");SendMessageW(gWindow,WM_APPLY_SETTINGS,0,0);syncRmlSettingsState();
-            require(gSkinJudgementMode==mode&&gSkinComboMode==mode,"HUD settings did not apply");
-            require(int(GetPrivateProfileIntW(L"Skin",L"JudgementMode",99,config.c_str()))==mode&&int(GetPrivateProfileIntW(L"Skin",L"ComboMode",99,config.c_str()))==mode,"HUD modes not persisted");
-            if(rml)require(gRmlSettingsPage.value("skin-judgement-mode")==std::to_string(mode)&&gRmlSettingsPage.value("skin-combo-mode")==std::to_string(mode),"HUD RML settings stale");
-        }
-        SendMessageW(settings,WM_RML_SETTINGS_NAVIGATE,0,1);SendMessageW(gSkinJudgementChoice,CB_SETCURSEL,1,0);
-        SendMessageW(settings,WM_COMMAND,MAKEWPARAM(ID_SKIN_JUDGEMENT_MODE,CBN_SELCHANGE),reinterpret_cast<LPARAM>(gSkinJudgementChoice));
-        require(gSkinJudgementMode==0,"Native HUD mode selection failed");require(applyNativeSetting(ID_SKIN_JUDGEMENT_MODE,-1),"Restore package mode failed");
+        require(!gSkinJudgementChoice&&!gSkinComboChoice,"Game exposed launcher-owned HUD controls");
         const auto handles=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
-        gSkinPicker=pickSkinFile;SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);DestroyWindow(gWindow);gWindow=nullptr;
+        SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);DestroyWindow(gWindow);gWindow=nullptr;
         std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";result=1;}
     if(IsWindow(gSettingsWindow))DestroyWindow(gSettingsWindow);if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;

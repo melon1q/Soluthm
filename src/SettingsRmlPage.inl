@@ -60,16 +60,6 @@ void refreshAllNativeSettings() {
 }
 void syncRmlSettingsState(const std::wstring& status = L"") {
     if (!gRmlSettingsPage.window()) return;
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-    std::vector<std::pair<std::string,std::string>> hitEffects;
-    for (const auto& [number, image] : gSkinHitEffects)
-        hitEffects.emplace_back(std::to_string(number), std::to_string(number) + ".png");
-    gRmlSettingsPage.setOptions("skin-hit-effect", hitEffects);
-    gRmlSettingsPage.setEnabled("skin-hit-effect", !hitEffects.empty());
-    gRmlSettingsPage.setValue("skin-hit-effect", std::to_string(gSkinHitEffect));
-#else
-    gRmlSettingsPage.setEnabled("skin-hit-effect", false);
-#endif
     syncLibrarySettings();
     const int nominal=int(std::lround(gWindowHeight*2.0/3.0));
     gRmlSettingsPage.setRange("judge-position",40-nominal,std::max(40,gWindowHeight-112)-nominal);
@@ -101,22 +91,14 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     gRmlSettingsPage.setEnabled("bind-keys",!gCapturingBindings);
     gRmlSettingsPage.setEnabled("cancel-keys",gCapturingBindings);
     gRmlSettingsPage.setText("game-preview",gSettingsPreviewShowing?"플레이 화면 미리보기 끄기":"플레이 화면 미리보기 켜기");
-    gRmlSettingsPage.setText("background-name",gCustomBackgroundName.empty()?"선택된 이미지 없음":settingsUtf8(gCustomBackgroundName));
     gRmlSettingsPage.setText("resource-state", gShowResourceUsage ? "켜짐" : "꺼짐");
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gRmlSettingsPage.setText("skin-state",settingsUtf8(skinSummary()));
     gRmlSettingsPage.setText("skin-path",settingsUtf8(gSkinSource.wstring()));
-    gRmlSettingsPage.setEnabled("skin-clear",true);
 #else
     gRmlSettingsPage.setText("skin-state","이 빌드에서는 외부 스킨을 지원하지 않습니다.");
-    gRmlSettingsPage.setEnabled("skin-load",false);gRmlSettingsPage.setEnabled("skin-clear",false);gRmlSettingsPage.setEnabled("skin-judgement-mode",false);gRmlSettingsPage.setEnabled("skin-combo-mode",false);
 #endif
     gRmlSettingsPage.setText("settings-status", status.empty() ? "변경사항이 자동으로 저장됩니다." : settingsUtf8(status));
-}
-void runSettingsImagePicker(const std::function<void(HWND)>& picker) {
-    picker(gSettingsWindow);
-    syncRmlSettingsState();
-    if(gRmlSettingsPageActive) { SetFocus(gRmlSettingsPage.window()); gRmlSettingsPage.focus("browse-image"); }
 }
 void hideRmlSettingsPage() {
     if (gRmlSettingsPage.window()) ShowWindow(gRmlSettingsPage.window(), SW_HIDE);
@@ -142,13 +124,6 @@ bool showRmlSettingsPage() {
                         return;
                     }
                 }
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-                if (id == "skin-hit-effect") {
-                    try { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_ACTION, ID_SKIN_HIT_EFFECT, std::stoi(value)); }
-                    catch (const std::exception&) {}
-                    return;
-                }
-#endif
                 if(id=="key-mode"){if(gCapturingBindings)cancelKeyBindingCapture();try{gBindingMode=std::clamp(std::stoi(value),0,4);}catch(...){}syncRmlSettingsState();return;}
                 if(id.starts_with("library-")) {
                     if(id=="library-sources"){try{gLibrarySourceSelection=std::stoull(value);}catch(...){}PostMessageW(gWindow,WM_LIBRARY_ACTION,7,0);return;}
@@ -171,14 +146,8 @@ bool showRmlSettingsPage() {
                 if(id=="graphics-fps"&&value=="-2"){return;}
                 if (id == "settings-close") { PostMessageW(gSettingsWindow, WM_CLOSE, 0, 0); return; }
                 if (id == "controller-settings") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_ACTION, ID_CONTROLLER_SETTINGS, 0); return; }
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-                if(id=="skin-load"||id=="skin-clear") {
-                    PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,id=="skin-load"?ID_SKIN_LOAD:ID_SKIN_CLEAR,0);return;
-                }
-#endif
                 for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"game-preview",1},{"settings-help",ID_HELP}})
                     if(id==name) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return; }
-                if (id == "browse-image") { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_PICK_IMAGE,0,0); return; }
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }
                 for(size_t i=0;i<rmlPageNames.size();++i)
                     if(id==std::string("native-")+rmlPageNames[i]) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_NAVIGATE,i,1); return; }

@@ -1,22 +1,7 @@
 ﻿// Included inside Main.cpp's UI owner namespace, with BMS_ENABLE_SKIN_BINDINGS.
-constexpr int ID_SKIN_LOAD=1290, ID_SKIN_CLEAR=1291, ID_SKIN_ANIMATION=1292, ID_SKIN_RETRY=1293;
-constexpr int ID_SKIN_HIT_EFFECT = 1294;
+constexpr int ID_SKIN_ANIMATION=1292, ID_SKIN_RETRY=1293;
 std::map<int, TurntableImage> gSkinHitEffects;
 int gSkinHitEffect{};
-HWND gSkinHitEffectChoice{};
-
-void refreshNativeHitEffects() {
-    if (!IsWindow(gSkinHitEffectChoice)) return;
-    SendMessageW(gSkinHitEffectChoice, CB_RESETCONTENT, 0, 0);
-    for (const auto& [number, image] : gSkinHitEffects) {
-        const auto label = std::to_wstring(number) + L".png";
-        const auto index = SendMessageW(gSkinHitEffectChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
-        if (index < 0) continue;
-        SendMessageW(gSkinHitEffectChoice, CB_SETITEMDATA, index, number);
-        if (number == gSkinHitEffect) SendMessageW(gSkinHitEffectChoice, CB_SETCURSEL, index, 0);
-    }
-    EnableWindow(gSkinHitEffectChoice, !gSkinHitEffects.empty());
-}
 
 bool selectSkinHitEffect(int number) {
     const auto found = gSkinHitEffects.find(number);
@@ -27,27 +12,15 @@ bool selectSkinHitEffect(int number) {
     return true;
 }
 
-void saveSkinHitEffect(int number) {
-    if (selectSkinHitEffect(number))
-        WritePrivateProfileStringW(L"Skin", L"HitEffect", std::to_wstring(number).c_str(), gSettingsFile.c_str());
-}
 
 void loadSkinHitEffects(const std::filesystem::path& root, const std::shared_ptr<const sevenmania::skin::Bytes>& packaged = {}) {
     gSkinHitEffects.clear();
     gSkinHitEffect = 0;
-    std::error_code ec;
     if (!root.empty() && gGdiPlusToken) {
-        for (std::filesystem::directory_iterator it(root / L"HitEffects", ec), end; !ec && it != end; it.increment(ec)) {
-            auto extension = it->path().extension().wstring();
-            if (_wcsicmp(extension.c_str(), L".png") != 0 || !it->is_regular_file(ec)) continue;
-            const auto stem = it->path().stem().wstring();
-            if (stem.empty() || stem.front() == L'0' || stem.find_first_not_of(L"0123456789") != std::wstring::npos) continue;
-            wchar_t* tail{};
-            const auto number = std::wcstoll(stem.c_str(), &tail, 10);
-            if (*tail || number < 1 || number > INT_MAX) continue;
+        for (const auto& [number,path] : skinHitEffectFiles(root)) {
             TurntableImage image;
-            if (loadRasterPngFile(it->path(), image) && image.width() % 6 == 0)
-                gSkinHitEffects.emplace(static_cast<int>(number), std::move(image));
+            if (loadRasterPngFile(path, image) && image.width()%6==0)
+                gSkinHitEffects.emplace(number, std::move(image));
         }
     }
     if (!gSkinHitEffects.empty()) {
@@ -67,7 +40,6 @@ void loadSkinHitEffects(const std::filesystem::path& root, const std::shared_ptr
             !gFeedback.setSpriteSheet(gHitSplashSheet.width(), gHitSplashSheet.height(), gHitSplashSheet.pixels()))
             gFeedback.useDefaultSprites();
     }
-    refreshNativeHitEffects();
 }
 sevenmania::skin::SkinApplication gSkinApplication;
 sevenmania::skin::SkinDataProvider gSkinData;
@@ -80,7 +52,6 @@ std::wstring gSkinStatus=L"기본 화면 사용 중";
 HWND gSkinNativeStatus{};
 std::filesystem::path gSkinWanted;
 bool gSkinRetryPending=false;
-bool gSkinMirrorUi=false;
 std::filesystem::path defaultSkinPath(){
     const auto skins=executableFolder()/L"Assets/Skins";
     const auto current=skins/L"DefaultSkin/DefaultReference.semaskin";
@@ -178,35 +149,6 @@ bool drawSkinOnly(HDC dc){
     fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
     if(gSkinRetryPending||!gSkinApplication.active())return false;
     drawAppliedSkinDc(dc);return true;
-}
-std::optional<std::filesystem::path> pickSkinFile(HWND owner) {
-    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
-    if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog)))) {
-        gSkinStatus=L"스킨 파일 선택창을 열지 못했습니다.";return {};
-    }
-    const COMDLG_FILTERSPEC filters[]{{L"SevenMania 스킨",L"*.semaskin"}};
-    dialog->SetFileTypes(1,filters);dialog->SetDefaultExtension(L"semaskin");dialog->SetTitle(L"SevenMania 스킨 불러오기");
-    dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_PATHMUSTEXIST|FOS_NOCHANGEDIR|FOS_DONTADDTORECENT);
-    const auto shown=dialog->Show(owner);
-    if(shown==HRESULT_FROM_WIN32(ERROR_CANCELLED))return {};
-    if(FAILED(shown)){gSkinStatus=L"스킨 파일 선택창에 오류가 발생했습니다.";return {};}
-    Microsoft::WRL::ComPtr<IShellItem> item;PWSTR name{};
-    if(FAILED(dialog->GetResult(&item))||FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&name))) {
-        gSkinStatus=L"선택한 스킨 경로를 읽지 못했습니다.";return {};
-    }
-    // Keep the shell allocation safe even if constructing a path throws.
-    struct Name {PWSTR p;~Name(){CoTaskMemFree(p);}} cleanup{name};
-    return std::filesystem::path(name);
-}
-using SkinPicker=std::function<std::optional<std::filesystem::path>(HWND)>;
-SkinPicker gSkinPicker=pickSkinFile;
-void runSkinSettingsAction(int action) {
-    try {
-        if(action==ID_SKIN_LOAD) {if(const auto path=gSkinPicker(gSettingsWindow))applySkinFile(*path);}
-        else if(action==ID_SKIN_CLEAR)clearSkinSelection();
-    }catch(...){gSkinStatus=L"스킨을 불러오지 못했습니다. 기존 선택을 유지합니다.";}
-    if(IsWindow(gSkinNativeStatus))SetWindowTextW(gSkinNativeStatus,skinSummary().c_str());
-    setBindingStatus(gSkinStatus);
 }
 // Key names the skin's gear-key-guide elements show; rebuilt only when the mode or a binding changes.
 std::shared_ptr<const std::array<std::string,16>> skinKeyLabels(bms::ChartMode mode) {
