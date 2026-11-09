@@ -70,6 +70,89 @@ void verifyImagePipeline(const std::filesystem::path& fixture,const std::filesys
     save(output/L"applied-image-hud.png",Bytes(reinterpret_cast<BYTE*>(captured.data()),reinterpret_cast<BYTE*>(captured.data())+captured.size()*4),gWindowWidth,gWindowHeight);
     gPlaying=false;gGpuFrame=false;gCompositionPresenter.reset();clearSkinSelection(false);
 }
+void verifyNoteImages(const std::filesystem::path& fixture, const std::filesystem::path& output) {
+    const auto root = output / L"note-images";
+    const auto notes = root / L"Assets/Notes";
+    const auto skin = root / L"play.semaskin";
+    std::filesystem::create_directories(notes);
+    std::filesystem::copy_file(fixture, skin, std::filesystem::copy_options::overwrite_existing);
+    save(notes / L"normal.png", Bytes{0, 0, 255, 255, 0, 0, 0, 0}, 2, 1);
+    save(notes / L"scratch.png", Bytes{255, 0, 0, 255}, 1, 1);
+    save(notes / L"long-start.png", Bytes{0, 255, 0, 255}, 1, 1);
+    save(notes / L"long-body.png", Bytes{255, 255, 0, 255}, 1, 1);
+    save(notes / L"long-end.png", Bytes{0, 255, 255, 255}, 1, 1);
+    save(notes / L"mine.png", Bytes{255, 0, 255, 255}, 1, 1);
+    { std::ofstream invalid(notes / L"scratch-long-start.png"); invalid << "invalid PNG"; }
+    require(applySkinFile(skin, false), "Note images rejected the skin");
+    require(gNoteImages.find(NotePart::LongStart, true) == gNoteImages.find(NotePart::LongStart, false),
+        "Invalid scratch image did not fall back to the shared image");
+    require(std::filesystem::remove(notes / L"normal.png"), "Cached PNG still open");
+
+    auto& chart = gCharts[0];
+    chart.notes = {{0, 0.25}, {1, 0.25}, {2, 0.25, 0.5}};
+    chart.mines = {{3, 0.5, 1}};
+    gHit.assign(chart.notes.size(), 0);
+    gMineHit.assign(chart.mines.size(), 0);
+    gPlaying = true;
+    gPlayhead = 0;
+    gNoteSpeed = 1;
+    gNoteHeight = 12;
+    gTimingOffsets = {};
+    gChartOptions = {};
+    gLaneCoverPercent = 0;
+    gGearPosition = 1;
+    const auto widths = bms::chartDeckWidths(chart);
+    auto layout = bms::chartLayout(chart, 0, widths.key, widths.scratch);
+    layout.fieldX = std::max(0, gWindowWidth - layout.totalWidth()) / 2;
+    const int judge = judgementLineY(gWindowHeight);
+    const auto at = [&](int lane, int x, int y) {
+        return static_cast<const uint32_t*>(gBackBufferPixels)[size_t(y) * gBackBufferWidth + layout.left(lane) + x] & 0xffffffu;
+    };
+    ensureBackBuffer(nullptr, gWindowWidth, gWindowHeight);
+    drawGameScreen(gBackBufferDc);
+    GdiFlush();
+    require(at(0, 8, judge - 62) == 0x0000ff && at(1, 8, judge - 62) == 0xff0000, "Tap or scratch sprite missing");
+    require(at(1, layout.width(1) - 8, judge - 62) != 0xff0000, "Transparent PNG pixel painted opaque");
+    require(at(2, 8, judge - 62) == 0x00ff00 && at(2, 8, judge - 135) == 0x00ffff &&
+        at(2, 8, judge - 197) == 0xffff00, "Long-note start, body, or end sprite missing");
+    require(at(3, 8, judge - 130) == 0xff00ff, "Mine sprite missing");
+
+    gHit[2] = 1;
+    gHolds[2].start(2, 0.75);
+    drawGameScreen(gBackBufferDc);
+    GdiFlush();
+    require(at(2, 8, judge + 2) == 0x00ff00 && at(2, 8, judge - 135) == 0x00ffff &&
+        at(2, 8, judge - 197) == 0xffff00, "Held long-note sprites missing");
+    gHolds[2] = {};
+
+    require(applySkinFile(skin, false), "Reloading note images failed");
+    require(gNoteImages.find(NotePart::Tap, false) == nullptr, "Removed tap image survived reload");
+    drawGameScreen(gBackBufferDc);
+    GdiFlush();
+    const auto color = gPalette[gLaneColors[1]].color;
+    const uint32_t expected = (uint32_t(GetRValue(color)) << 16) | (uint32_t(GetGValue(color)) << 8) | GetBValue(color);
+    require(at(1, 8, judge - 62) == expected, "Missing tap image did not restore legacy rendering");
+
+    require(gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight), "Note GPU prepare failed");
+    gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
+    const RECT clip{12, 12, 24, 24};
+    gGpuNotePass = true;
+    const bool queued = drawNoteImage(gBackBufferDc, gNoteImages.find(NotePart::Tap, true), 8, 8, 28, 28, clip);
+    gGpuNotePass = false;
+    require(queued, "Note sprite submission failed");
+    std::vector<uint32_t> black(size_t(gWindowWidth) * gWindowHeight, 0xff000000u), captured;
+    require(GpuTestAccess::draw(gCompositionPresenter, black, gWindowWidth) &&
+        gCompositionPresenter.captureLastFrame(captured, gWindowWidth, gWindowHeight), "Note GPU capture failed");
+    require((captured[16 * size_t(gWindowWidth) + 16] & 0xffffffu) == 0x0000ff &&
+        (captured[16 * size_t(gWindowWidth) + 10] & 0xffffffu) == 0, "GPU sprite or clip incorrect");
+    gCompositionPresenter.reset();
+    gPlaying = false;
+    chart.notes.clear();
+    chart.mines.clear();
+    gHit.clear();
+    gMineHit.clear();
+    clearSkinSelection(false);
+}
 void verifySelectShortcuts(const std::filesystem::path& output) {
     require(applySkinFile(defaultSkinPath(),false),"Reference skin failed to load");
     gPlaying=false;gShowingResult=false;gLoading=false;gStartupSplash=false;
@@ -215,7 +298,8 @@ void verifyResourceFps(const std::filesystem::path& output) {
 }
 }
 int wmain(int argc,wchar_t** argv) {
-    if(argc!=3)return 2;
+    const bool noteImagesOnly = argc == 4 && std::wstring_view(argv[3]) == L"--note-images";
+    if(argc!=3 && !noteImagesOnly)return 2;
     const auto fixtures=std::filesystem::absolute(argv[1]);const auto output=std::filesystem::absolute(argv[2]);std::filesystem::create_directories(output);
     const auto config=output/(L"skin-"+std::to_wstring(GetCurrentProcessId())+L".ini");
     Gdiplus::GdiplusStartupInput startup;Gdiplus::GdiplusStartup(&gGdiPlusToken,&startup,nullptr);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -228,6 +312,15 @@ int wmain(int argc,wchar_t** argv) {
         gWindow=CreateWindowW(L"SkinApplicationOwner",L"Skin test",WS_OVERLAPPEDWINDOW,0,0,1280,860,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);require(gWindow!=nullptr,"Create owner failed");
         bms::Chart chart;chart.path=output/L"sample.bms";chart.title=L"Actual song";chart.artist=L"Artist";chart.playLevel=L"9";chart.initialBpm=120;chart.playable=true;chart.mode=bms::ChartMode::SevenKey;
         gCharts={chart};gActiveChartIndex=0;gSongSelection.rebuild(gCharts);gSongSelection.selectGroup(0);gStartupSplash=false;gLoading=false;
+        if (noteImagesOnly) {
+            verifyNoteImages(fixtures/L"loader-result.semaskin", output);
+            std::cout << "Note image checks: " << checks << "\n";
+            DestroyWindow(gWindow);
+            gWindow=nullptr;
+            Gdiplus::GdiplusShutdown(gGdiPlusToken);
+            CoUninitialize();
+            return 0;
+        }
         auto settings=CreateWindowExW(WS_EX_CONTROLPARENT,L"BmsPlayerSettingsWindow",L"Skin settings",WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_VSCROLL|WS_CLIPCHILDREN,
             0,0,780,820,gWindow,nullptr,GetModuleHandleW(nullptr),nullptr);require(settings!=nullptr,"Create settings failed");
         selectSettingsCategory(5);

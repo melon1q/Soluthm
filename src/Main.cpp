@@ -28,6 +28,7 @@ bool skinGearForMode(int gearMode);
 #include "ChartRules.h"
 #include "ChartOptions.h"
 #include "NoteEffects.h"
+#include "skin/NoteImages.h"
 #include "ScrollTimeline.h"
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
@@ -100,6 +101,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include <windows.h>
 #include <uxtheme.h>
 #pragma comment(lib, "uxtheme.lib")
+#pragma comment(lib, "msimg32.lib")
 #include <gdiplus.h>
 #include <mmsystem.h>
 #include <algorithm>
@@ -2985,6 +2987,36 @@ void frameRect(HDC dc, RECT rect, COLORREF color) {
 }
 
 #include "LaneSeparator.inl"
+using sevenmania::skin::NotePart;
+sevenmania::skin::NoteImages gNoteImages;
+
+bool drawNoteImage(HDC dc, const sevenmania::skin::NoteImages::Image* image,
+    int left, double top, int right, double bottom, const RECT& clip, float opacity = 1.0f) {
+    if (!image) return false;
+    const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
+    if (!directRaster || !gNoteSubpixel || !gNoteAntialias) {
+        top = std::round(top);
+        bottom = std::round(bottom);
+    }
+    if (left >= right || top >= bottom || left >= clip.right || right <= clip.left ||
+        top >= clip.bottom || bottom <= clip.top) return true;
+    if (gGpuNotePass) {
+        return gCompositionPresenter.bitmapSprite(image->gpuBitmap.Get(),
+            D2D1::RectF(static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom)),
+            opacity, &clip);
+    }
+    if (directRaster) {
+        image->drawRaster(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
+            left, top, right, bottom, clip, opacity);
+        return true;
+    }
+    constexpr double coordinateLimit = std::numeric_limits<int>::max();
+    if (top < -coordinateLimit || bottom > coordinateLimit || bottom - top > coordinateLimit) return false;
+    const BLENDFUNCTION blend{AC_SRC_OVER, 0, static_cast<BYTE>(std::lround(opacity * 255)), AC_SRC_ALPHA};
+    return AlphaBlend(dc, left, static_cast<int>(top), right - left, static_cast<int>(bottom - top),
+        image->dc, 0, 0, image->width, image->height, blend) != FALSE;
+}
+
 void fillGameRect(HDC dc, RECT rect, COLORREF color, const RECT& clip) {
     if (gGpuNotePass) {
         gCompositionPresenter.rectangle(static_cast<float>(std::max(rect.left, clip.left)), static_cast<float>(std::max(rect.top, clip.top)),
@@ -4017,6 +4049,25 @@ void drawGameScreen(HDC dc) {
     {
     BMS_PERF_SCOPE(notesMs);
     size_t visibleNotes = 0;
+    const bool useNoteImages = !gNoteImages.empty();
+    const bool star = gChartOptions.crazy.contains(L"star");
+    const bool dark = gChartOptions.crazy.contains(L"dark2");
+    const auto drawLongNote = [&](int x, int right, double headY, double tailY, int height,
+        double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, float opacity, bool held = false) {
+        const auto image = [&](NotePart part) { return textured ? gNoteImages.find(part, scratch) : nullptr; };
+        if (!drawNoteImage(dc, image(NotePart::LongBody), x, std::min(headY, tailY), right,
+            std::max(headY, tailY), noteBounds, opacity)) {
+            fillGameRectSubpixel(dc, x, fallbackTop, right, fallbackBottom,
+                RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
+        }
+        if (textured && tailY != headY) {
+            const double tailTop = tailY < headY ? tailY : std::max(headY, tailY - height);
+            drawNoteImage(dc, image(NotePart::LongEnd), x, tailTop, right, tailTop + height, noteBounds, opacity);
+        }
+        if (drawNoteImage(dc, image(NotePart::LongStart), x, headY, right, headY + height, noteBounds, opacity)) return;
+        if (held) fillGameRect(dc, {x, static_cast<LONG>(headY), right, static_cast<LONG>(headY) + height}, color, noteBounds);
+        else fillGameRectSubpixel(dc, x, headY, right, headY + height, color, noteBounds);
+    };
     auto drawNote = [&](size_t noteIndex) {
         const auto& note = chart.notes[noteIndex];
         const double notePosition = bms::scrollPositionSeconds(chart, note.timeSeconds);
@@ -4036,22 +4087,28 @@ void drawGameScreen(HDC dc) {
         if(drawBottom<top || drawTop>fieldBottom)return false;
         if(visibility<=0)return true;
         COLORREF color = gPalette[gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))]].color;
-        if(gChartOptions.crazy.contains(L"star"))color=RGB(static_cast<int>((std::sin(gPlayhead*12)+1)*127),static_cast<int>((std::sin(gPlayhead*12+2)+1)*127),static_cast<int>((std::sin(gPlayhead*12+4)+1)*127));
+        if(star)color=RGB(static_cast<int>((std::sin(gPlayhead*12)+1)*127),static_cast<int>((std::sin(gPlayhead*12+2)+1)*127),static_cast<int>((std::sin(gPlayhead*12+4)+1)*127));
         if(gChartOptions.crazy.contains(L"clone") || gChartOptions.crazy.contains(L"clone2") || gChartOptions.crazy.contains(L"s-clone")) {
             const auto shadow=RGB(GetRValue(color)/3,GetGValue(color)/3,GetBValue(color)/3);
             const int copies=gChartOptions.crazy.contains(L"s-clone")?6:gChartOptions.crazy.contains(L"clone2")?3:1;
             for(int copy=0;copy<copies;++copy){const int dx=copy==0?0:(copy%2?1:-1)*(right-x)/2;const double y=headY-(reverse?-1:1)*(24+copy*12);fillGameRectSubpixel(dc,x+dx,y,right+dx,y+noteHeight,shadow,noteBounds);}
         }
-        if(gChartOptions.crazy.contains(L"dark2") || visibility<1)color=RGB(GetRValue(color)*visibility*(gChartOptions.crazy.contains(L"dark2")?.5:1),GetGValue(color)*visibility*(gChartOptions.crazy.contains(L"dark2")?.5:1),GetBValue(color)*visibility*(gChartOptions.crazy.contains(L"dark2")?.5:1));
+        const double intensity = visibility * (dark ? 0.5 : 1.0);
+        if(dark || visibility<1)color=RGB(GetRValue(color)*intensity,GetGValue(color)*intensity,GetBValue(color)*intensity);
+        const bool textured = useNoteImages && !star;
+        const bool scratch = textured && bms::isScratchLane(chart, note.lane);
+        const float opacity = static_cast<float>(std::clamp(intensity, 0.0, 1.0));
         if(note.longNote()) {
-            fillGameRectSubpixel(dc, x, drawTop, right, drawBottom, RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
-            fillGameRectSubpixel(dc, x, headY, right, headY + noteHeight, color, noteBounds);
+            drawLongNote(x, right, headY, tailY, noteHeight, drawTop, drawBottom, color, textured, scratch, opacity);
         } else if(gChartOptions.crazy.contains(L"spin")) {
             const auto& rotated=noteEffects::rotated(right-x,noteHeight,gPlayhead,color);
             const int left=x+(right-x-rotated.size)/2,topY=static_cast<int>(std::lround(headY))+(noteHeight-rotated.size)/2;
             if(gGpuFrame)gCompositionPresenter.sprite(rotated.pixels.data(),rotated.size,rotated.size,left,topY,rotated.size,rotated.size,rotated.id,1,true,&noteBounds);
             else if(directRaster)noteEffects::draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,rotated,left,topY,noteBounds);
-        } else fillGameRectSubpixel(dc,x,headY,right,headY+noteHeight,color,noteBounds);
+        } else if (!textured || !drawNoteImage(dc, gNoteImages.find(NotePart::Tap, scratch),
+            x, headY, right, headY + noteHeight, noteBounds, opacity)) {
+            fillGameRectSubpixel(dc,x,headY,right,headY+noteHeight,color,noteBounds);
+        }
         return true;
     };
     for (auto it = firstNote; it != chart.notes.end(); ++it) {
@@ -4072,7 +4129,10 @@ void drawGameScreen(HDC dc) {
         const auto& mine=chart.mines[i];if(i<gMineHit.size() && gMineHit[i])continue;
         const double y=noteY((bms::scrollPositionSeconds(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);
         if(y+gNoteHeight<top || y>fieldBottom)continue;
-        fillGameRectSubpixel(dc,layout.left(mine.lane),y,layout.right(mine.lane),y+gNoteHeight,RGB(255,48,96),noteBounds);
+        if (!useNoteImages || !drawNoteImage(dc, gNoteImages.find(NotePart::Mine, false),
+            layout.left(mine.lane), y, layout.right(mine.lane), y + gNoteHeight, noteBounds)) {
+            fillGameRectSubpixel(dc,layout.left(mine.lane),y,layout.right(mine.lane),y+gNoteHeight,RGB(255,48,96),noteBounds);
+        }
     }
     // Held notes must be drawn independently of the start-time visibility range:
     // their head can be many seconds in the past while the tail is still above us.
@@ -4082,11 +4142,12 @@ void drawGameScreen(HDC dc) {
         const auto& note = chart.notes[hold.noteIndex()];
         const int x = layout.left(note.lane);
         const int right = layout.right(note.lane);
-        const double tailY=std::clamp(noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond),static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
+        const double tailY=noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
+        const double clippedTail=std::clamp(tailY,static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
         const COLORREF color = gPalette[gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))]].color;
-        fillGameRectSubpixel(dc, x, std::min(tailY,double(judgeY)), right, std::max(tailY,double(judgeY)), RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
-        RECT head{ x, judgeY, right, judgeY + gNoteHeight };
-        fillGameRect(dc, head, color, noteBounds);
+        const double imageTail = reverse ? std::max(tailY, double(judgeY)) : std::min(tailY, double(judgeY));
+        drawLongNote(x, right, judgeY, imageTail, gNoteHeight, std::min(clippedTail, double(judgeY)),
+            std::max(clippedTail, double(judgeY)), color, useNoteImages, useNoteImages && bms::isScratchLane(chart, note.lane), 1.0f, true);
     }
     if (noteClip) RestoreDC(dc, noteClip);
     gGpuNotePass = false;
@@ -6401,7 +6462,8 @@ bool skinCoversLegacySlots(int left,int top,int right,int bottom){return gSkinAp
 bool skinGearForMode(int gearMode){return gSkinApplication.active()&&gSkinApplication.supports(sevenmania::skin::ScreenKind::Play)&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 bool skinDrawsKeyGuides(int gearMode){return gSkinApplication.hasKeyGuides()&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 void prepareSkinForPlayback(){
-    if((!gPlaying&&!gPlaybackLoad.preparing())||(!gPlaybackLoad.preparing()&&!gSkinApplication.hasImageHud())||!gCompositionEnabled||gGpuUnavailable)return;
+    const bool gpuNotes = !hybridRendererEnabled && !gNoteImages.empty();
+    if((!gPlaying&&!gPlaybackLoad.preparing())||(!gPlaybackLoad.preparing()&&!gSkinApplication.hasImageHud()&&!gpuNotes)||!gCompositionEnabled||gGpuUnavailable)return;
     gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);gCompositionPresenter.setVsync(gTargetFps==vsyncFps);gCompositionPresenter.setAntialias(gNoteAntialias);
     const bool previous=gGpuFrame;
     if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}

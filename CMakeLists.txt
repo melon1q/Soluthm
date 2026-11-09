@@ -286,6 +286,9 @@ bms_attach_song_list_ui(SevenManiaSkinApplicationTests)
 add_test(NAME SevenManiaSkinApplicationTests COMMAND SevenManiaSkinApplicationTests
     "${CMAKE_SOURCE_DIR}/tests/fixtures/skins" "${CMAKE_BINARY_DIR}/Validation/SkinApplication")
 set_tests_properties(SevenManiaSkinApplicationTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+add_test(NAME SevenManiaNoteImageTests COMMAND SevenManiaSkinApplicationTests
+    "${CMAKE_SOURCE_DIR}/tests/fixtures/skins" "${CMAKE_BINARY_DIR}/Validation/NoteImages" --note-images)
+set_tests_properties(SevenManiaNoteImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 if(BMS_ENABLE_RMLUI AND BMS_ENABLE_RMLUI_SONG_LIST)
     add_executable(BmsRmlSongListTests tests/RmlSongListTests.cpp)
