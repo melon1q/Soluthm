@@ -63,7 +63,12 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         gVolumes[id - ID_VOLUME_BASE] = value;
         gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]); return true;
     }
-    if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8) { gLaneColors[id - ID_COLOR_BASE] = value; return true; }
+    if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8) {
+        const auto colors = noteColors(id - ID_COLOR_BASE);
+        if (value != colors[0] && value != colors[1]) return false;
+        gLaneColors[id - ID_COLOR_BASE] = value;
+        return true;
+    }
     if (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7) { gLaneSeparators[id - ID_SEPARATOR_BASE] = value != 0; return true; }
     switch (id) {
     case ID_FPS: gTargetFps = value; gFramePacer.reset(value); break;
@@ -232,6 +237,7 @@ void refreshSettingControls(int id) {
     else if (_wcsicmp(type, L"Button") == 0) SendMessageW(control, BM_SETCHECK, value ? BST_CHECKED : BST_UNCHECKED, 0);
     else {
         int option = value;
+        if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8) option = value == noteColors(id - ID_COLOR_BASE)[1] ? 1 : 0;
         if (id == ID_FPS) option = frameRateIndex(value);
         if (id == ID_SPEED) option = value - 2;
         if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE)option=value+1;

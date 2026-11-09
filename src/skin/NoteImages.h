@@ -87,11 +87,29 @@ public:
             std::array<const wchar_t*, 5>{L"normal.png", L"long-start.png", L"long-body.png", L"long-end.png", L"mine.png"},
             std::array<const wchar_t*, 5>{L"scratch.png", L"scratch-long-start.png", L"scratch-long-body.png", L"scratch-long-end.png", nullptr}
         };
-        const auto notes = skinFile.parent_path() / L"Assets" / L"Notes";
+        const auto notes = skinFile.parent_path() / L"Notes";
         decltype(images_) next;
         for (size_t row = 0; row < names.size(); ++row) {
             for (size_t part = 0; part < names[row].size(); ++part) {
                 if (const auto* name = names[row][part]) next[row][part] = decode(notes / name);
+            }
+        }
+        // ModernChic 324x360 sheet. Use the first frame of the LN body.
+        constexpr std::array xs{0, 108, 216, 276};
+        constexpr std::array widths{108, 108, 60, 48};
+        constexpr std::array ys{0, 72, 144, 36};
+        constexpr std::array prefixes{L"scratch", L"scratch", L"normal", L"normal"};
+        constexpr std::array colors{L"green", L"red", L"white", L"blue"};
+        constexpr std::array suffixes{L"", L"-long-start", L"-long-body", L"-long-end"};
+        Gdiplus::Bitmap group((notes / L"NoteGroup.png").c_str(), FALSE);
+        const bool validGroup = group.GetLastStatus() == Gdiplus::Ok && group.GetWidth() == 324 && group.GetHeight() == 360;
+        for (size_t column = 0; column < xs.size(); ++column) {
+            for (size_t part = 0; part < ys.size(); ++part) {
+                const auto name = std::wstring(prefixes[column]) + suffixes[part] + L"-" + colors[column] + L".png";
+                auto& image = next[column + 2][part];
+                image = decode(notes / name);
+                if (!image && validGroup)
+                    image = decodePixels(group, Gdiplus::Rect(xs[column], ys[part], widths[column], 36));
             }
         }
         images_ = std::move(next);
@@ -128,8 +146,12 @@ public:
         return true;
     }
 
-    const Image* find(NotePart part, bool scratch) const {
+    const Image* find(NotePart part, bool scratch, int color = -1) const {
         const auto index = static_cast<size_t>(part);
+        if (color >= 0) {
+            const auto row = scratch ? (color == 3 ? 2 : 3) : (color == 2 ? 5 : 4);
+            if (images_[row][index]) return images_[row][index].get();
+        }
         if (scratch && images_[1][index]) return images_[1][index].get();
         return images_[0][index].get();
     }
@@ -143,9 +165,13 @@ private:
         const UINT width = file.GetWidth(), height = file.GetHeight();
         if (file.GetLastStatus() != Gdiplus::Ok || !width || !height || width > maxSide || height > maxSide) return {};
 
+        return decodePixels(file, Gdiplus::Rect(0, 0, static_cast<int>(width), static_cast<int>(height)));
+    }
+
+    static std::unique_ptr<Image> decodePixels(Gdiplus::Bitmap& file, const Gdiplus::Rect& bounds) {
         auto image = std::make_unique<Image>();
-        image->width = static_cast<int>(width);
-        image->height = static_cast<int>(height);
+        image->width = bounds.Width;
+        image->height = bounds.Height;
         image->dc = CreateCompatibleDC(nullptr);
         if (!image->dc) return {};
 
@@ -163,19 +189,18 @@ private:
         if (!image->previous) return {};
 
         Gdiplus::BitmapData data{};
-        const Gdiplus::Rect bounds(0, 0, image->width, image->height);
         if (file.LockBits(&bounds, Gdiplus::ImageLockModeRead, PixelFormat32bppPARGB, &data) != Gdiplus::Ok) return {};
         for (int y = 0; y < image->height; ++y) {
             const auto* row = reinterpret_cast<const uint32_t*>(static_cast<const BYTE*>(data.Scan0) + static_cast<ptrdiff_t>(y) * data.Stride);
-            std::copy_n(row, width, image->pixels + static_cast<size_t>(y) * width);
+            std::copy_n(row, image->width, image->pixels + static_cast<size_t>(y) * image->width);
         }
         file.UnlockBits(&data);
-        image->opaque = std::all_of(image->pixels, image->pixels + static_cast<size_t>(width) * height,
+        image->opaque = std::all_of(image->pixels, image->pixels + static_cast<size_t>(image->width) * image->height,
             [](uint32_t pixel) { return (pixel >> 24) == 255; });
         return image;
     }
 
-    std::array<std::array<std::unique_ptr<Image>, 5>, 2> images_{};
+    std::array<std::array<std::unique_ptr<Image>, 5>, 6> images_{};
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> gpuTarget_;
 };
 } // namespace sevenmania::skin

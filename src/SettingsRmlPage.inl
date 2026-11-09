@@ -51,7 +51,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     else if (id == ID_SOUND_BUFFER) for(int frames:SOUND_BUFFER_OPTIONS) add(frames,std::to_wstring(frames)+L" frames");
     else if (id == ID_AUDIO_OUTPUT_MODE) { add(0,L"WASAPI 공유 모드");add(1,L"WASAPI 독점 모드"); }
     else if (id == ID_LOW_LATENCY) { add(0,L"끔");add(1,L"NVIDIA Reflex"); }
-    else if (id>=ID_COLOR_BASE && id<ID_COLOR_BASE+8) for(int i=0;i<int(gPalette.size());++i) add(i,gPalette[i].name);
+    else if (id>=ID_COLOR_BASE && id<ID_COLOR_BASE+8) for(int color : noteColors(id-ID_COLOR_BASE)) add(color,gPalette[color].name);
     return options;
 }
 void refreshAllNativeSettings() {

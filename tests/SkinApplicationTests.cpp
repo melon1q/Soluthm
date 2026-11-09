@@ -72,12 +72,12 @@ void verifyImagePipeline(const std::filesystem::path& fixture,const std::filesys
 }
 void verifyNoteImages(const std::filesystem::path& fixture, const std::filesystem::path& output) {
     const auto root = output / L"note-images";
-    const auto notes = root / L"Assets/Notes";
+    const auto notes = root / L"Notes";
     const auto skin = root / L"play.semaskin";
     std::filesystem::create_directories(notes);
     std::filesystem::copy_file(fixture, skin, std::filesystem::copy_options::overwrite_existing);
-    save(notes / L"normal.png", Bytes{0, 0, 255, 255, 0, 0, 0, 0}, 2, 1);
-    save(notes / L"scratch.png", Bytes{255, 0, 0, 255}, 1, 1);
+    save(notes / L"normal-white.png", Bytes{0, 0, 255, 255, 0, 0, 0, 0}, 2, 1);
+    save(notes / L"scratch-red.png", Bytes{255, 0, 0, 255}, 1, 1);
     save(notes / L"long-start.png", Bytes{0, 255, 0, 255}, 1, 1);
     save(notes / L"long-body.png", Bytes{255, 255, 0, 255}, 1, 1);
     save(notes / L"long-end.png", Bytes{0, 255, 255, 255}, 1, 1);
@@ -86,7 +86,7 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     require(applySkinFile(skin, false), "Note images rejected the skin");
     require(gNoteImages.find(NotePart::LongStart, true) == gNoteImages.find(NotePart::LongStart, false),
         "Invalid scratch image did not fall back to the shared image");
-    require(std::filesystem::remove(notes / L"normal.png"), "Cached PNG still open");
+    require(std::filesystem::remove(notes / L"normal-white.png"), "Cached PNG still open");
 
     auto& chart = gCharts[0];
     chart.notes = {{0, 0.25}, {1, 0.25}, {2, 0.25, 0.5}};
@@ -126,7 +126,7 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     gHolds[2] = {};
 
     require(applySkinFile(skin, false), "Reloading note images failed");
-    require(gNoteImages.find(NotePart::Tap, false) == nullptr, "Removed tap image survived reload");
+    require(gNoteImages.find(NotePart::Tap, false, 7) == nullptr, "Removed tap image survived reload");
     drawGameScreen(gBackBufferDc);
     GdiFlush();
     const auto color = gPalette[gLaneColors[1]].color;
@@ -137,7 +137,7 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
     const RECT clip{12, 12, 24, 24};
     gGpuNotePass = true;
-    const bool queued = drawNoteImage(gBackBufferDc, gNoteImages.find(NotePart::Tap, true), 8, 8, 28, 28, clip);
+    const bool queued = drawNoteImage(gBackBufferDc, gNoteImages.find(NotePart::Tap, true, 4), 8, 8, 28, 28, clip);
     gGpuNotePass = false;
     require(queued, "Note sprite submission failed");
     std::vector<uint32_t> black(size_t(gWindowWidth) * gWindowHeight, 0xff000000u), captured;
@@ -146,6 +146,25 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     require((captured[16 * size_t(gWindowWidth) + 16] & 0xffffffu) == 0x0000ff &&
         (captured[16 * size_t(gWindowWidth) + 10] & 0xffffffu) == 0, "GPU sprite or clip incorrect");
     gCompositionPresenter.reset();
+    Bytes atlas(324 * 360 * 4);
+    for (int y = 0; y < 360; ++y) {
+        for (int x = 0; x < 324; ++x) {
+            const size_t i = (y * 324 + x) * 4;
+            atlas[i] = static_cast<BYTE>(x / 2);
+            atlas[i + 1] = static_cast<BYTE>(y / 2);
+            atlas[i + 3] = 255;
+        }
+    }
+    save(notes / L"NoteGroup.png", atlas, 324, 360);
+    require(applySkinFile(skin, false), "NoteGroup skin load failed");
+    const auto* green = gNoteImages.find(NotePart::Tap, true, 3);
+    const auto* white = gNoteImages.find(NotePart::Tap, false, 7);
+    const auto* blueBody = gNoteImages.find(NotePart::LongBody, false, 2);
+    const auto* red = gNoteImages.find(NotePart::Tap, true, 4);
+    require(green && green->width == 108 && white && white->pixels[0] == 0xff00006c &&
+        blueBody && blueBody->pixels[0] == 0xff00488a && red && red->width == 1,
+        "NoteGroup crop or individual image priority incorrect");
+    std::filesystem::remove(notes / L"NoteGroup.png");
     gPlaying = false;
     chart.notes.clear();
     chart.mines.clear();

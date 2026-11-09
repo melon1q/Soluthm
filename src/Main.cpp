@@ -422,6 +422,9 @@ GrooveGauge gGrooveGauge;
 bool gResultGaugeCleared = true;
 bool gResultGaugeFailed{};
 std::array<int, 8> gLaneColors{ 4, 7, 2, 7, 2, 7, 2, 7 };
+constexpr std::array<int, 2> noteColors(int lane) {
+    return lane == 0 ? std::array{3, 4} : std::array{7, 2};
+}
 FramePacer gFramePacer;
 bool gOutputWakeReady{};
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{}, gListSelectedFont{}, gListLevelFont{}, gListSelectedLevelFont{};
@@ -915,7 +918,9 @@ void loadDisplaySettings() {
     for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
         const std::wstring key = L"Lane" + std::to_wstring(lane);
         const UINT value = GetPrivateProfileIntW(L"NoteColors", key.c_str(), gLaneColors[lane%8], gSettingsFile.c_str());
-        if (value < gPalette.size()) gLaneColors[lane%8] = static_cast<int>(value);
+        const auto allowed = noteColors(static_cast<int>(lane));
+        if (value == static_cast<UINT>(allowed[0]) || value == static_cast<UINT>(allowed[1]))
+            gLaneColors[lane] = static_cast<int>(value);
     }
     const int resolutionWidth = startup.width;
     const int resolutionHeight = startup.height;
@@ -4053,8 +4058,8 @@ void drawGameScreen(HDC dc) {
     const bool star = gChartOptions.crazy.contains(L"star");
     const bool dark = gChartOptions.crazy.contains(L"dark2");
     const auto drawLongNote = [&](int x, int right, double headY, double tailY, int height,
-        double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, float opacity, bool held = false) {
-        const auto image = [&](NotePart part) { return textured ? gNoteImages.find(part, scratch) : nullptr; };
+        double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, int colorIndex, float opacity, bool held = false) {
+        const auto image = [&](NotePart part) { return textured ? gNoteImages.find(part, scratch, colorIndex) : nullptr; };
         if (!drawNoteImage(dc, image(NotePart::LongBody), x, std::min(headY, tailY), right,
             std::max(headY, tailY), noteBounds, opacity)) {
             fillGameRectSubpixel(dc, x, fallbackTop, right, fallbackBottom,
@@ -4086,7 +4091,8 @@ void drawGameScreen(HDC dc) {
         const double drawBottom=note.longNote()?std::max(headY+noteHeight,tailY):headY+noteHeight;
         if(drawBottom<top || drawTop>fieldBottom)return false;
         if(visibility<=0)return true;
-        COLORREF color = gPalette[gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))]].color;
+        const int colorIndex = gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
+        COLORREF color = gPalette[colorIndex].color;
         if(star)color=RGB(static_cast<int>((std::sin(gPlayhead*12)+1)*127),static_cast<int>((std::sin(gPlayhead*12+2)+1)*127),static_cast<int>((std::sin(gPlayhead*12+4)+1)*127));
         if(gChartOptions.crazy.contains(L"clone") || gChartOptions.crazy.contains(L"clone2") || gChartOptions.crazy.contains(L"s-clone")) {
             const auto shadow=RGB(GetRValue(color)/3,GetGValue(color)/3,GetBValue(color)/3);
@@ -4099,13 +4105,13 @@ void drawGameScreen(HDC dc) {
         const bool scratch = textured && bms::isScratchLane(chart, note.lane);
         const float opacity = static_cast<float>(std::clamp(intensity, 0.0, 1.0));
         if(note.longNote()) {
-            drawLongNote(x, right, headY, tailY, noteHeight, drawTop, drawBottom, color, textured, scratch, opacity);
+            drawLongNote(x, right, headY, tailY, noteHeight, drawTop, drawBottom, color, textured, scratch, colorIndex, opacity);
         } else if(gChartOptions.crazy.contains(L"spin")) {
             const auto& rotated=noteEffects::rotated(right-x,noteHeight,gPlayhead,color);
             const int left=x+(right-x-rotated.size)/2,topY=static_cast<int>(std::lround(headY))+(noteHeight-rotated.size)/2;
             if(gGpuFrame)gCompositionPresenter.sprite(rotated.pixels.data(),rotated.size,rotated.size,left,topY,rotated.size,rotated.size,rotated.id,1,true,&noteBounds);
             else if(directRaster)noteEffects::draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,rotated,left,topY,noteBounds);
-        } else if (!textured || !drawNoteImage(dc, gNoteImages.find(NotePart::Tap, scratch),
+        } else if (!textured || !drawNoteImage(dc, gNoteImages.find(NotePart::Tap, scratch, colorIndex),
             x, headY, right, headY + noteHeight, noteBounds, opacity)) {
             fillGameRectSubpixel(dc,x,headY,right,headY+noteHeight,color,noteBounds);
         }
@@ -4144,10 +4150,11 @@ void drawGameScreen(HDC dc) {
         const int right = layout.right(note.lane);
         const double tailY=noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
         const double clippedTail=std::clamp(tailY,static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
-        const COLORREF color = gPalette[gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))]].color;
+        const int colorIndex = gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
+        const COLORREF color = gPalette[colorIndex].color;
         const double imageTail = reverse ? std::max(tailY, double(judgeY)) : std::min(tailY, double(judgeY));
         drawLongNote(x, right, judgeY, imageTail, gNoteHeight, std::min(clippedTail, double(judgeY)),
-            std::max(clippedTail, double(judgeY)), color, useNoteImages, useNoteImages && bms::isScratchLane(chart, note.lane), 1.0f, true);
+            std::max(clippedTail, double(judgeY)), color, useNoteImages, useNoteImages && bms::isScratchLane(chart, note.lane), colorIndex, 1.0f, true);
     }
     if (noteClip) RestoreDC(dc, noteClip);
     gGpuNotePass = false;
@@ -5071,8 +5078,9 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             gColorChoices[static_cast<size_t>(lane)] = combo;
             SendMessageW(combo, CB_SETITEMHEIGHT, 0, 24);
             SendMessageW(combo, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), 24);
-            for (const auto& color : gPalette) SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(color.name));
-            SendMessageW(combo, CB_SETCURSEL, gLaneColors[static_cast<size_t>(lane)], 0);
+            const auto colors = noteColors(lane);
+            for (int color : colors) SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(gPalette[color].name));
+            SendMessageW(combo, CB_SETCURSEL, gLaneColors[lane] == colors[1] ? 1 : 0, 0);
         }
         for (size_t i = 0; i < gSeparatorButtons.size(); ++i) {
             const std::wstring label = i == 0 ? L"SCR | 1" : std::to_wstring(i) + L" | " + std::to_wstring(i + 1);
@@ -5224,8 +5232,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             if (item->itemState & ODS_FOCUS) DrawFocusRect(item->hDC, &item->rcItem);
             return TRUE;
         }
-        if (item->CtlID >= ID_COLOR_BASE && item->CtlID < ID_COLOR_BASE + 8 && item->itemID < gPalette.size()) {
-            const auto& color = gPalette[item->itemID];
+        if (item->CtlID >= ID_COLOR_BASE && item->CtlID < ID_COLOR_BASE + 8 && item->itemID < 2) {
+            const auto& color = gPalette[noteColors(item->CtlID - ID_COLOR_BASE)[item->itemID]];
             fillRect(item->hDC, item->rcItem, (item->itemState & ODS_SELECTED) ? RGB(34, 57, 79) : RGB(25, 32, 43));
             RECT swatch{ item->rcItem.left + 8, item->rcItem.top + 4, item->rcItem.left + 66, item->rcItem.bottom - 4 };
             fillRect(item->hDC, swatch, color.color);
@@ -5300,6 +5308,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             if (selection < 0) return 0;
             id = bms::SettingsController::canonicalId(id);
             int value = selection;
+            if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8 && selection < 2)
+                value = noteColors(id - ID_COLOR_BASE)[selection];
             if (id == ID_FPS) {
                 if (selection >= int(frameRateValues.size())) return 0;
                 value = frameRateValues[selection];
