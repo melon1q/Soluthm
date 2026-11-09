@@ -28,6 +28,8 @@ public:
     // True if the Play screen has gear-key-guide elements (the skin then shows the key names itself).
     bool hasKeyGuides() const noexcept;
     const SkinManifest* manifest() const noexcept;
+    std::shared_ptr<const Bytes> hitSplash() const noexcept;
+    bool hasExternalGear() const noexcept;
     const SkinScreen* screenLayout(ScreenKind screen) const noexcept;
     bool supports(ScreenKind screen) const noexcept;
     bool ownsJudgement() const noexcept;

@@ -16,10 +16,13 @@ class PlayFeedback {
     size_t next_{};
     unsigned combo_{};
     unsigned maxCombo_{};
+    uint64_t spriteRevision_{};
     int keys_=7,players_=1;bool popn_{};
 public:
     void configure(const LaneLayout& layout){keys_=layout.keys;players_=layout.players;popn_=layout.popn;}
-    PlayFeedback() {
+    PlayFeedback() { useDefaultSprites(); }
+    void useDefaultSprites() {
+        ++spriteRevision_;
         for (int y = 0; y < spriteHeight; ++y) for (int x = 0; x < spriteWidth; ++x) {
             const double nx = (x + 0.5 - spriteWidth / 2.0) / (spriteWidth / 2.0);
             const double ny = (y + 0.5 - spriteHeight / 2.0) / (spriteHeight / 2.0);
@@ -36,6 +39,7 @@ public:
     }
     bool setSpriteSheet(int width, int height, const uint32_t* pixels) {
         if (!pixels || width <= 0 || height <= 0 || width % spriteFrameCount != 0) return false;
+        ++spriteRevision_;
         const int frameWidth = width / spriteFrameCount;
         for (int frame = 0; frame < spriteFrameCount; ++frame) {
             for (int y = 0; y < spriteHeight; ++y) {
@@ -87,7 +91,7 @@ public:
             const int top = judgeY + 1 - extent / 2;
             const size_t frame = std::min<size_t>(spriteFrameCount - 1, static_cast<size_t>(age / 0.18 * spriteFrameCount));
             draw(sprites_[frame].data(), spriteWidth, spriteHeight, left, top, extent, extent,
-                (1ull << 63) | frame, static_cast<float>(opacity(age)));
+                (1ull << 63) | (spriteRevision_ << 3) | frame, static_cast<float>(opacity(age)));
         }
     }
     void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, double time, int scratchWidth = 0) const {

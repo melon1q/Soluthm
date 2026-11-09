@@ -122,6 +122,7 @@
 <div id="skin-state" class="hint">기본 화면 사용 중</div>
 <div id="skin-path" class="hint"></div>
 <div class="actions"><button id="skin-load">스킨 불러오기...</button><button id="skin-clear">기본 화면으로 복원</button></div>
+<div class="row"><label for="skin-hit-effect">히트 이펙트</label><select id="skin-hit-effect"></select></div>
 <h3>판정과 콤보</h3>
 <div class="row"><label for="judgement-y">판정 텍스트 위치</label><div class="ctl"><input id="judgement-y" type="range" min="-256" max="256" step="1" /><div class="range-value" id="judgement-y-value"></div></div></div>
 </div>

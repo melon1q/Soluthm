@@ -60,6 +60,12 @@ Bytes decode(IWICImagingFactory* factory,const SkinResource& r) {
     return pixels;
 }
 }
+void detail::verifyRenderableImage(const SkinResource& resource) {
+    ComPtr<IWICImagingFactory> factory;
+    check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)),
+        resource.path,"Cannot create WIC factory");
+    (void)decode(factory.Get(),resource);
+}
 struct SkinRenderer::Impl {
     EmbeddedHudFont bundledFonts;
     struct Font {HFONT handle{};~Font(){if(handle)DeleteObject(handle);}};

@@ -98,6 +98,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include <commdlg.h>
 #include <shellapi.h>
 #include <shobjidl.h>
+#include <shlwapi.h>
 #include <windows.h>
 #include <uxtheme.h>
 #pragma comment(lib, "uxtheme.lib")
@@ -3587,6 +3588,8 @@ void drawBrowseDifficultyCarousel(HDC dc, const BrowsePanelLayout& panel, const 
     if (saved) RestoreDC(dc, saved);
 }
 
+bool loadRasterPngFile(const std::filesystem::path&, TurntableImage&, UINT = 0, UINT = 0);
+bool loadRasterBitmap(Gdiplus::Bitmap&, TurntableImage&, UINT, UINT);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "SkinApplicationHost.inl"
 #endif
@@ -4172,12 +4175,13 @@ void drawGameScreen(HDC dc) {
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
     // Non-7K modes: when the skin provides the gear, its 7K button textures are the deck; the plain engine deck would cover them.
-    bool skinGearDeck=false;
+    bool skinGearDeck=false, externalGearDeck=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     skinGearDeck=skinGearForMode(bms::gearModeIndex(chart.mode));
+    externalGearDeck=skinGearDeck&&gSkinApplication.hasExternalGear();
 #endif
     const bool plainDeck=(chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)&&!skinGearDeck;
-    if (directRaster && !gChartOptions.crazy.contains(L"dark2")) {
+    if (directRaster && !externalGearDeck && !gChartOptions.crazy.contains(L"dark2")) {
         BMS_PERF_SCOPE(deckMs);HUD_SCOPE(LegacyDeck);
         if(plainDeck) {
             for(int lane=0;lane<layout.laneCount();++lane) {
@@ -4200,7 +4204,7 @@ void drawGameScreen(HDC dc) {
     if (gGpuFrame) {
         const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + 4, 0, gWindowHeight);
         GdiFlush();
-        if (!hybridRendererEnabled || plainDeck) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
+        if (!externalGearDeck && (!hybridRendererEnabled || plainDeck)) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
             std::max(0, std::min(gWindowWidth, fieldX + gearWidth) - left), std::min(108, gWindowHeight - deckTop), gBackBufferWidth, left, deckTop);
         gFeedback.drawSprites(fieldX, laneWidth, judgeY, gPlayhead, scratchWidth,
             [](const uint32_t* pixels, int width, int height, int left, int top, int dw, int dh, uint64_t id, float opacity) {
@@ -4846,6 +4850,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             if(gRmlSettingsPageActive){SetFocus(gRmlSettingsPage.window());gRmlSettingsPage.focus(wParam==ID_SKIN_LOAD?"skin-load":"skin-clear");}
             return 0;
         }
+        if (wParam == ID_SKIN_HIT_EFFECT) {
+            saveSkinHitEffect(static_cast<int>(lParam));
+            refreshNativeHitEffects();
+            syncRmlSettingsState();
+            return 0;
+        }
 #endif
         if (wParam==ID_BIND) { hideSettingsPreviewOverlay(); beginKeyBindingCapture(); }
         else if (wParam==IDCANCEL) { if(gCapturingBindings) cancelKeyBindingCapture(); }
@@ -5096,6 +5106,10 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSkinNativeStatus=settingsControl(window,L"STATIC",skinSummary().c_str(),0,0,24,136,700,55);
         settingsControl(window,L"BUTTON",L"스킨 불러오기...",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_LOAD,24,200,220,36);
         settingsControl(window,L"BUTTON",L"기본 화면으로 복원",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_CLEAR,265,200,220,36);
+        settingsControl(window,L"STATIC",L"히트 이펙트",0,0,24,252,220,24);
+        gSkinHitEffectChoice = settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,
+            ID_SKIN_HIT_EFFECT,260,248,260,150);
+        refreshNativeHitEffects();
         for(int i=0;i<2;++i){settingsControl(window,L"STATIC",i?L"콤보 렌더링":L"판정 렌더링",0,0,24,430+i*85,220,24);
             HWND choice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,i?ID_SKIN_COMBO_MODE:ID_SKIN_JUDGEMENT_MODE,260,430+i*85,260,150);
             for(const auto* label:{L"스킨 설정",L"폰트",L"이미지"})SendMessageW(choice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
@@ -5304,6 +5318,13 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         if (HIWORD(wParam) == CBN_SELCHANGE) {
             const int selection = int(SendMessageW(reinterpret_cast<HWND>(lParam), CB_GETCURSEL, 0, 0));
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            if (id == ID_SKIN_HIT_EFFECT) {
+                if (selection >= 0)
+                    saveSkinHitEffect(static_cast<int>(SendMessageW(gSkinHitEffectChoice, CB_GETITEMDATA, selection, 0)));
+                return 0;
+            }
+#endif
             if(id==1299){if(gCapturingBindings)cancelKeyBindingCapture();gBindingMode=std::clamp(selection,0,4);return 0;}
             if (selection < 0) return 0;
             id = bms::SettingsController::canonicalId(id);
@@ -6387,8 +6408,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-bool loadRasterPngFile(const std::filesystem::path& path, TurntableImage& image, UINT expectedWidth = 0, UINT expectedHeight = 0) {
-    Gdiplus::Bitmap bitmap(path.c_str());
+bool loadRasterBitmap(Gdiplus::Bitmap& bitmap, TurntableImage& image, UINT expectedWidth, UINT expectedHeight) {
     const UINT width = bitmap.GetWidth(), height = bitmap.GetHeight();
     if (bitmap.GetLastStatus() != Gdiplus::Ok || width == 0 || height == 0 || width > 4096 || height > 4096 ||
         (expectedWidth && width != expectedWidth) || (expectedHeight && height != expectedHeight)) return false;
@@ -6403,6 +6423,11 @@ bool loadRasterPngFile(const std::filesystem::path& path, TurntableImage& image,
     }
     bitmap.UnlockBits(&data);
     return image.setPixels(static_cast<int>(width), static_cast<int>(height), pixels.data());
+}
+
+bool loadRasterPngFile(const std::filesystem::path& path, TurntableImage& image, UINT expectedWidth, UINT expectedHeight) {
+    Gdiplus::Bitmap bitmap(path.c_str());
+    return loadRasterBitmap(bitmap, image, expectedWidth, expectedHeight);
 }
 
 bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& image) {

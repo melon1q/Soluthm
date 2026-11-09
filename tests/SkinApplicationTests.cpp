@@ -172,6 +172,62 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     gMineHit.clear();
     clearSkinSelection(false);
 }
+void verifyExternalSkinAssets(const std::filesystem::path& output) {
+    const auto root = output / L"external-assets";
+    const auto gear = root / L"Gear";
+    const auto effects = root / L"HitEffects";
+    const auto skin = root / L"test.semaskin";
+    for (const auto* name : {L"Buttons-Black", L"Buttons-White", L"Scratch"})
+        std::filesystem::create_directories(gear / name);
+    std::filesystem::create_directories(effects);
+    std::filesystem::copy_file(defaultSkinPath(), skin, std::filesystem::copy_options::overwrite_existing);
+    const Bytes blue{255,0,0,255};
+    const auto arbitrary = gear / L"Buttons-Black" / L"arbitrary.texture";
+    const auto second = gear / L"Buttons-Black" / L"duplicate.png";
+    const auto encoded = root / L"source.png";
+    save(encoded, blue, 1, 1);
+    std::filesystem::copy_file(encoded, arbitrary, std::filesystem::copy_options::overwrite_existing);
+    { std::ofstream invalid(gear / L"Buttons-White" / L"broken.png"); invalid << "bad image"; }
+    save(gear / L"Scratch" / L"custom.png", blue, 1, 1);
+    for (int number : {10,2,1}) {
+        Bytes pixels(24, static_cast<BYTE>(number));
+        for (size_t i=3; i<pixels.size(); i+=4) pixels[i] = 255;
+        save(effects / (std::to_wstring(number) + L".png"), pixels, 6, 1);
+    }
+    save(effects / L"3.png", blue, 1, 1);
+    require(applySkinFile(skin,false), "External asset skin load failed");
+    const auto resource = [](std::string_view id) {
+        const auto* screen = gSkinApplication.screenLayout(ScreenKind::Play);
+        for (const auto& element : screen->elements) if (element.id == id) return element.resource;
+        return std::string{};
+    };
+    require(resource("gear-key-2") == "external-black-key" && resource("gear-key-1") == "white-key" &&
+        resource("gear-scratch-disc") == "external-disc", "Gear override or per-part fallback incorrect");
+    std::vector<int> ids;
+    for (const auto& [number,image] : gSkinHitEffects) ids.push_back(number);
+    require(ids == std::vector<int>{1,2,10} && gSkinHitEffect == 1, "Hit effect ordering/default incorrect");
+    saveSkinHitEffect(10);
+    require(applySkinFile(skin,false) && gSkinHitEffect == 10, "Hit effect selection was not persisted");
+    std::filesystem::copy_file(encoded, second, std::filesystem::copy_options::overwrite_existing);
+    require(std::filesystem::remove(effects / L"10.png"), "Cannot remove cached hit effect");
+    require(applySkinFile(skin,false) && resource("gear-key-2") == "black-key" && gSkinHitEffect == 1,
+        "Duplicate Gear candidate or absent saved number did not fall back");
+    auto packaged = std::make_shared<Bytes>();
+    {
+        std::ifstream png(effects / L"2.png", std::ios::binary);
+        packaged->assign(std::istreambuf_iterator<char>(png), {});
+    }
+    for (const auto* name : {L"1.png", L"2.png"}) std::filesystem::remove(effects / name);
+    std::filesystem::remove(second);
+    loadSkinHitEffects(root, packaged);
+    uint32_t spritePixel{};
+    gFeedback.hit(1, 0);
+    gFeedback.drawSprites(0, 68, 300, 0.1, 104,
+        [&](const uint32_t* pixels, int, int, int, int, int, int, uint64_t, float) { spritePixel = pixels[0]; });
+    require(gSkinHitEffects.empty() && gSkinHitEffect == 0 && spritePixel == 0xff020202, "Packaged hit effect fallback failed");
+    gFeedback.reset();
+    clearSkinSelection(false);
+}
 void verifySelectShortcuts(const std::filesystem::path& output) {
     require(applySkinFile(defaultSkinPath(),false),"Reference skin failed to load");
     gPlaying=false;gShowingResult=false;gLoading=false;gStartupSplash=false;
@@ -333,6 +389,7 @@ int wmain(int argc,wchar_t** argv) {
         gCharts={chart};gActiveChartIndex=0;gSongSelection.rebuild(gCharts);gSongSelection.selectGroup(0);gStartupSplash=false;gLoading=false;
         if (noteImagesOnly) {
             verifyNoteImages(fixtures/L"loader-result.semaskin", output);
+            verifyExternalSkinAssets(output);
             std::cout << "Note image checks: " << checks << "\n";
             DestroyWindow(gWindow);
             gWindow=nullptr;

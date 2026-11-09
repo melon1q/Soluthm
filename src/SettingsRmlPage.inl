@@ -60,6 +60,16 @@ void refreshAllNativeSettings() {
 }
 void syncRmlSettingsState(const std::wstring& status = L"") {
     if (!gRmlSettingsPage.window()) return;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    std::vector<std::pair<std::string,std::string>> hitEffects;
+    for (const auto& [number, image] : gSkinHitEffects)
+        hitEffects.emplace_back(std::to_string(number), std::to_string(number) + ".png");
+    gRmlSettingsPage.setOptions("skin-hit-effect", hitEffects);
+    gRmlSettingsPage.setEnabled("skin-hit-effect", !hitEffects.empty());
+    gRmlSettingsPage.setValue("skin-hit-effect", std::to_string(gSkinHitEffect));
+#else
+    gRmlSettingsPage.setEnabled("skin-hit-effect", false);
+#endif
     syncLibrarySettings();
     const int nominal=int(std::lround(gWindowHeight*2.0/3.0));
     gRmlSettingsPage.setRange("judge-position",40-nominal,std::max(40,gWindowHeight-112)-nominal);
@@ -132,6 +142,13 @@ bool showRmlSettingsPage() {
                         return;
                     }
                 }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+                if (id == "skin-hit-effect") {
+                    try { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_ACTION, ID_SKIN_HIT_EFFECT, std::stoi(value)); }
+                    catch (const std::exception&) {}
+                    return;
+                }
+#endif
                 if(id=="key-mode"){if(gCapturingBindings)cancelKeyBindingCapture();try{gBindingMode=std::clamp(std::stoi(value),0,4);}catch(...){}syncRmlSettingsState();return;}
                 if(id.starts_with("library-")) {
                     if(id=="library-sources"){try{gLibrarySourceSelection=std::stoull(value);}catch(...){}PostMessageW(gWindow,WM_LIBRARY_ACTION,7,0);return;}
