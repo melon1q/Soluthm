@@ -17,7 +17,7 @@ DefaultReference의 play 화면에서 건반, 턴테이블/테두리, 게이지,
 기어 요소(`nativeGearPart`)는 7K 배치를 기본값으로 가지며, 5K·10K·14K·PMS는 요소마다 `extensions.gearModes.<5k|10k|14k|pms>`에 `{x, y, width, height, visible}`로 저장합니다. 좌표는 기본 배치와 같이 기어 중심 X=342(왼쪽 위치)를 기준으로 하며, 위치별 이동량(`gearLayouts`)은 모드와 무관하게 그대로 적용됩니다. 게이지 채움 요소는 `fullWidth`(게이지 100%일 때 폭)를 추가로 가집니다. 모드별 값이 있으면 런타임이 그 값으로 위치·크기·표시 여부를 바꿔 그리고, 7K에서는 `gearModes`를 읽지 않습니다.
 
 - 건반 이미지는 7K의 `white-key`/`black-key` 리소스를 그대로 씁니다. 1P는 `gear-key-1~7`, 2P는 `gear-key-p2-1~7`, 2P 스크래치는 `gear-scratch-rim-p2`/`gear-scratch-disc-p2`이며 눌림·회전 연결은 요소 ID로 합니다(`src/skin/GearMode.h`의 `gearKeyLane`). PMS는 1P 건반 7개와 `gear-key-p2-2`(검은 건반), `gear-key-p2-3`(흰 건반)을 레인 0-6, 7, 8에 씁니다.
-- DP의 2P 스크래치는 오른쪽 끝(`SC 1-7 | 1-7 SC`)입니다. 레인·키 가이드 요소는 7K 글자(S D F …)가 고정되어 있어 7K 밖에서는 숨기고, 키 글자는 게임이 그립니다.
+- DP의 2P 스크래치는 오른쪽 끝(`SC 1-7 | 1-7 SC`)입니다. 키 가이드 텍스트(`gear-key-guide-N`, 2P는 `gear-key-guide-p2-N`)는 레인을 따라가며, 게임이 플레이 중 그 레인에 지정된 키 이름(`SkinGearState.keyLabels`)으로 항상 채웁니다. 7K 포함 모든 모드에서 스킨에 적힌 글자는 무시되고, 키 설정을 바꾸면 곧바로 반영됩니다. 스킨에 가이드 요소가 있으면 게임 자체의 초반 2초 키 표시는 그리지 않습니다.
 - 에디터 play 화면의 `기어 7K / 5K / 10K / 14K / PMS` 버튼으로 편집할 모드를 고릅니다. 모드를 바꾸면 기어 요소가 그 모드의 배치로 바뀌고, 저장하면 7K 배치는 기본 위치에, 나머지는 `gearModes`에 기록됩니다. `기어 왼쪽/가운데/오른쪽` 전환은 7K 모드에서만 할 수 있습니다.
 - 기본 스킨의 모드별 값은 `tools/generate-gear-modes.py`가 만듭니다. 레인 폭은 게임의 `LaneLayout`(DP는 건반 45/스크래치 68)과 같게 맞춥니다.
 

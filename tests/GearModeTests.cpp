@@ -1,8 +1,12 @@
 // 5K / 10K / 14K / PMS skin gear: runtime rendering from extensions.gearModes and the editor's
 // per-mode editing. Argument 1: DefaultReference.semaskin.
 #include "SkinRenderTestSupport.h"
+#include "skin/SkinApplication.h"
 #include "editor/GearLayouts.h"
+#include <array>
 #include <cmath>
+#include <memory>
+#include <string>
 #include <filesystem>
 #include <iostream>
 
@@ -86,9 +90,35 @@ void testRenderer(const std::filesystem::path& skin, const std::filesystem::path
     raw.suppressNativeGear = true;
     renderer.setGearState(raw);
     require(brightness(surface.render(renderer), 200, 760) < 100, "suppressed native gear is still drawn");
+    // Key guide texts show the lane's bound key name in every mode.
+    auto labels = std::make_shared<std::array<std::string, 16>>();
+    for (int lane = 0; lane < 16; ++lane) (*labels)[size_t(lane)] = "K" + std::to_string(lane);
+    const auto labelled = [&](int mode, const char* id) {
+        auto gear = state(mode);
+        gear.keyLabels = labels;
+        renderer.setGearState(gear);
+        require(!renderer.update(nullptr), "label update failed");
+        return std::string(renderer.displayText(id));
+    };
+    require(labelled(0, "gear-key-guide-0") == "K0" && labelled(0, "gear-key-guide-7") == "K7", "7K guides do not show bound keys");
+    require(labelled(1, "gear-key-guide-5") == "K5", "5K guide label wrong");
+    require(labelled(3, "gear-key-guide-1") == "K1" && labelled(3, "gear-key-guide-p2-0") == "K8" && labelled(3, "gear-key-guide-p2-7") == "K15", "14K guide labels wrong");
+    require(labelled(4, "gear-key-guide-1") == "K0" && labelled(4, "gear-key-guide-7") == "K6" &&
+            labelled(4, "gear-key-guide-p2-2") == "K7" && labelled(4, "gear-key-guide-p2-3") == "K8", "PMS guide labels wrong");
+    renderer.setGearState(state(0));
+    require(!renderer.update(nullptr), "state reset failed");
     // The 7K gear is unchanged by the new data (no 2P parts leak in).
     renderer.setGearState(state(0));
     require(surface.render(renderer) == sevenKey, "7K rendering changed");
+}
+
+void testApplication(const std::filesystem::path& skin) {
+    // The game goes through SkinApplication (runtime copy of the package), not the bare renderer.
+    SkinApplication app;
+    require(!app.load(skin, 1920, 1080), "SkinApplication load failed");
+    require(app.supportsGearMode(0), "7K unsupported by the application");
+    require(app.hasKeyGuides(), "application reports no key guide elements");
+    for (const auto& spec : specs) require(app.supportsGearMode(spec.mode), "application reports no gear for a key mode");
 }
 
 void testEditor(const std::filesystem::path& skin) {
@@ -105,7 +135,7 @@ void testEditor(const std::filesystem::path& skin) {
     ed::switchGearMode(doc, 3);
     require(ed::editorGearMode(doc) == 3 && panelWidth() == 718 && panelX() == -17, "switching to 14K did not apply its geometry");
     require(get(L"gear-key-p2-1", L"visible").boolean, "14K should show 2P keys");
-    require(!get(L"gear-key-guide-1", L"visible").boolean, "key guides are engine-drawn outside 7K");
+    require(get(L"gear-key-guide-1", L"visible").boolean && get(L"gear-key-guide-p2-1", L"visible").boolean, "14K should show key guides for both sides");
     // Edit the 14K gear, go to 5K and come back: the edit is remembered, 5K is untouched.
     findElement(doc.elements(), L"gear-panel")->object[L"width"] = ed::num(730);
     ed::switchGearMode(doc, 1);
@@ -138,6 +168,7 @@ int wmain(int argc, wchar_t** argv) {
         hr(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
         struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
         testRenderer(argv[1], argc > 2 ? std::filesystem::path(argv[2]) : std::filesystem::path());
+        testApplication(argv[1]);
         testEditor(argv[1]);
         std::cout << "SevenManiaGearModeTests passed (" << checks << " checks)\n";
         return 0;

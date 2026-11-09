@@ -24,4 +24,17 @@ inline int gearKeyLane(std::string_view id, int mode) noexcept {
     if(mode==4)return second?(n==2?7:n==3?8:-1):n-1;
     return second?8+n:n;
 }
+// Lane whose key label a gear-key-guide element shows, or -1.
+//   gear-key-guide-N     : lane N (N = 0 is the scratch)  (PMS: lane N-1, N = 1..7)
+//   gear-key-guide-p2-N  : lane 8+N                        (PMS: N=2 -> lane 7, N=3 -> lane 8)
+inline int gearGuideLane(std::string_view id, int mode) noexcept {
+    constexpr std::string_view p1="gear-key-guide-",p2="gear-key-guide-p2-";
+    const bool second=id.starts_with(p2);
+    if(!second&&!id.starts_with(p1))return -1;
+    const auto digits=id.substr(second?p2.size():p1.size());
+    if(digits.size()!=1||digits[0]<'0'||digits[0]>'7')return -1;
+    const int n=digits[0]-'0';
+    if(mode==4)return second?(n==2?7:n==3?8:-1):(n>=1?n-1:-1);
+    return second?8+n:n;
+}
 }

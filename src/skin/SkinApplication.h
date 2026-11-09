@@ -24,6 +24,8 @@ public:
     void setGearState(const SkinGearState& state) noexcept;
     // True if the active skin has a native gear for this key mode (0 = 7K).
     bool supportsGearMode(int mode) const noexcept;
+    // True if the Play screen has gear-key-guide elements (the skin then shows the key names itself).
+    bool hasKeyGuides() const noexcept;
     const SkinManifest* manifest() const noexcept;
     const SkinScreen* screenLayout(ScreenKind screen) const noexcept;
     bool supports(ScreenKind screen) const noexcept;

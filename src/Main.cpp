@@ -15,6 +15,7 @@ void prepareSkinForPlayback();
 bool preparingSkinAnimated();
 bool drawPreparingSkin(HDC);
 bool skinCoversLegacySlots(int left,int top,int right,int bottom);
+bool skinDrawsKeyGuides(int gearMode);
 #endif
 #include "BmsParser.h"
 #include "GameplayModePolicy.h"
@@ -4109,7 +4110,11 @@ void drawGameScreen(HDC dc) {
             });
     } else if (directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
     }
-    if (keyGuideVisible((gPlayhead - (gPractice.enabled ? gPractice.startSeconds : 0)) / playbackTimingScale())) {
+    bool skinGuides=false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    skinGuides=skinDrawsKeyGuides(bms::gearModeIndex(chart.mode));
+#endif
+    if (!skinGuides && keyGuideVisible((gPlayhead - (gPractice.enabled ? gPractice.startSeconds : 0)) / playbackTimingScale())) {
         for (int lane = 0; lane < layout.laneCount(); ++lane) {
             if(layout.width(lane)==0)continue;
             const std::wstring label = keyName(laneKey(lane));
@@ -6361,6 +6366,8 @@ bool skinOwnsHud(){return gSkinApplication.active()&&!gSkinRetryPending;}
 int selectSkinShortcutAt(int x,int y){return gSkinApplication.selectShortcutAt(x,y,gWindowWidth,gWindowHeight);}
 bool skinNeedsJudgementText(){return gSkinApplication.needsJudgementText();}
 bool skinCoversLegacySlots(int left,int top,int right,int bottom){return gSkinApplication.coversLegacySlots(left,top,right,bottom);}
+// The skin shows the (live) key names itself when its gear has guide elements for this key mode.
+bool skinDrawsKeyGuides(int gearMode){return gSkinApplication.hasKeyGuides()&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 void prepareSkinForPlayback(){
     if((!gPlaying&&!gPlaybackLoad.preparing())||(!gPlaybackLoad.preparing()&&!gSkinApplication.hasImageHud())||!gCompositionEnabled||gGpuUnavailable)return;
     gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);gCompositionPresenter.setVsync(gTargetFps==vsyncFps);gCompositionPresenter.setAntialias(gNoteAntialias);

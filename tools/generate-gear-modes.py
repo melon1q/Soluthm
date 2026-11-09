@@ -5,7 +5,8 @@ The 7K gear in screens/play.json is the base. For every native gear part this sc
 extensions.gearModes.<mode> = {x, y, width, height, visible} (plus fullWidth on the gauge fill),
 authored with the gear centered at the left layout position (x center 342) exactly like the base
 geometry, and adds the second-player parts (gear-*-p2-*) that DP / PMS need. Key textures are the
-skin's own 7K white-key / black-key resources, so every mode uses the 7K button textures.
+skin's own 7K white-key / black-key resources, so every mode uses the 7K button textures. Key guide
+text elements follow their lanes; the game fills them with the lane's bound key name at run time.
 
 Lane widths mirror LaneLayout (src/LaneLayout.h) and Main.cpp's DP sizing (key 45 / scratch 68),
 so the skin gear lines up with the engine's notes. Idempotent: re-running replaces generated data.
@@ -106,6 +107,7 @@ def generate(play):
     additions = []   # (after_id, element)
     for i in range(0, 8):
         additions.append((f"gear-lane-{i}", clone(f"gear-lane-{i}", f"gear-lane-p2-{i}")))
+        additions.append((f"gear-key-guide-{i}", clone(f"gear-key-guide-{i}", f"gear-key-guide-p2-{i}")))
     for i in range(1, 8):
         additions.append((f"gear-separator-{i}", clone(f"gear-separator-{i}", f"gear-separator-p2-{i}")))
         additions.append((f"gear-key-{i}", clone(f"gear-key-{i}", f"gear-key-p2-{i}")))
@@ -226,8 +228,8 @@ def mode_entry(e, mode, layout, left, width):
     for prefix, kind in (("gear-lane-", "lane"), ("gear-separator-", "separator"), ("gear-key-guide-", "guide"), ("gear-key-", "key")):
         if ident.startswith(prefix):
             lane = lane_for(kind, mode, ident)
-            if lane is None or kind == "guide" or layout.width(lane) <= 0 or (kind == "separator" and layout.position(lane) == 0):
-                return hidden(e)   # key guides stay engine-drawn (static 7K letters would be wrong)
+            if lane is None or layout.width(lane) <= 0 or (kind == "separator" and layout.position(lane) == 0):
+                return hidden(e)
             probe = copy.deepcopy(e)
             apply_geometry(probe, kind, layout, left, lane)
             return entry(probe["x"], probe["y"], probe["width"], probe["height"], True)

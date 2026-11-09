@@ -106,6 +106,11 @@ SkinApplication::SkinApplication()=default;
 SkinApplication::~SkinApplication()=default;
 void SkinApplication::clear() noexcept {impl_.reset();error_.reset();}
 void SkinApplication::setGearState(const SkinGearState& state) noexcept {if(impl_){impl_->gear=state;if(state.active||state.suppressNativeGear)impl_->cached=false;}}
+bool SkinApplication::hasKeyGuides() const noexcept {
+    if(!impl_)return false;
+    const auto& renderer=impl_->renderers[static_cast<size_t>(ScreenKind::Play)];
+    return renderer&&renderer->hasKeyGuides();
+}
 bool SkinApplication::supportsGearMode(int mode) const noexcept {
     if(mode<=0)return impl_!=nullptr;
     if(!impl_)return false;

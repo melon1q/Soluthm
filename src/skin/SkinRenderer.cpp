@@ -128,6 +128,7 @@ struct SkinRenderer::Impl {
             const auto& e=layer.element;
             SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
             if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
+            else if(gear.active&&gear.keyLabels&&e.id.starts_with("gear-key-guide-")){const int lane=gearGuideLane(e.id,gear.mode);if(lane>=0&&lane<16)scratch=(*gear.keyLabels)[static_cast<size_t>(lane)];}
             const bool rainbow=e.binding=="play.judgementCombo"&&judgementRainbow&&!scratch.empty();
             const int phase=rainbow?0:-1;
             COLORREF displayColor=RGB(e.tint.r,e.tint.g,e.tint.b);
@@ -455,6 +456,11 @@ bool SkinRenderer::coversLegacySlots(int position,double left,double top,double 
     return bounds[0]<=left&&bounds[1]<=top&&bounds[2]>=right&&bounds[3]>=bottom;
 }
 void SkinRenderer::setGearState(const SkinGearState& state) noexcept {if(impl_)impl_->gear=state;}
+bool SkinRenderer::hasKeyGuides() const noexcept {
+    if(!impl_)return false;
+    for(const auto& layer:impl_->layers)if(layer.element.id.starts_with("gear-key-guide-"))return true;
+    return false;
+}
 bool SkinRenderer::supportsGearMode(int mode) const noexcept {
     if(mode<=0)return true;
     if(!impl_)return false;
