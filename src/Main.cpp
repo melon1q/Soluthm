@@ -7,6 +7,7 @@
 #include "skin/SevenManiaSkinData.h"
 #include "skin/SkinApplication.h"
 void emitSevenManiaSkinEvent(std::string_view event);
+void setSevenManiaSkinAnimationPaused(bool paused);
 bool skinOwnsHud();
 bool skinOwnsJudgement();
 int selectSkinShortcutAt(int x,int y);
@@ -725,8 +726,8 @@ bms::AutoJudgeAdjuster gAutoJudge;
 int gAutoJudgeMode{bms::AutoJudgeAdjuster::Suggest};
 bool gAutoJudgeUsedThisPlay{};
 int gAutoJudgeSuggestion{};
-
 bool gAutoJudgePending{};
+
 void restorePracticeNotes() {
     if (gPracticeNotesChartIndex >= 0 && gPracticeNotesChartIndex < static_cast<int>(gCharts.size())) {
         auto& chart = gCharts[static_cast<size_t>(gPracticeNotesChartIndex)];
@@ -1079,6 +1080,9 @@ void setJudgement(const std::wstring& text, COLORREF color) {
     emitSevenManiaSkinEvent("judgement");
 #endif
     const bool poor = text.find(L"POOR") != std::wstring::npos || text.find(L"MISS") != std::wstring::npos;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (poor) emitSevenManiaSkinEvent("combo.break");
+#endif
     const bool bad = text.find(L"BAD") != std::wstring::npos;
     if (poor || bad) gFeedback.miss();
     // No-input benchmark: every note misses; keep the normal BGA layers (closer to real play).
@@ -1864,12 +1868,16 @@ void focusBrowseInput(bool activateWindow = false) {
 void showBrowseView() {
     if (gLoading) { if(gLoadResult.playback)gPlaybackLoad.cancel();gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
     gSongIntro.reset();
+    // Ask about the auto-adjust suggestion only after the player has seen the result and left it.
+    if (gAutoJudgePending) { gAutoJudgePending = false; PostMessageW(gWindow, WM_AUTO_JUDGE_SUGGEST, 0, 0); }
     finishPresentDiagnostics();
     gPlaying = false;
     gPaused = false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // Quitting from the pause menu must not leave the skin animations frozen on the select screen.
+    setSevenManiaSkinAnimationPaused(false);
+#endif
     gGpuFrame = false;
-    // Ask about the auto-adjust suggestion only after the player has seen the result and left it.
-    if (gAutoJudgePending) { gAutoJudgePending = false; PostMessageW(gWindow, WM_AUTO_JUDGE_SUGGEST, 0, 0); }
     gCompositionPresenter.reset();
     gFeedback.reset();
     gGrooveGauge.reset();
@@ -2051,6 +2059,9 @@ void pausePlayback(bool focusMenu = true) {
     if (!gPlaying || gPaused || !gAudio.pause()) return;
     gPlayhead = heardPlayhead();
     gPaused = true;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    setSevenManiaSkinAnimationPaused(true);
+#endif
     gCompositionPresenter.lowLatency().endFrame();
     gCompositionPresenter.lowLatency().request(latency::Mode::Off);
     gPauseSelection = 0;
@@ -2072,6 +2083,9 @@ void resumePlayback() {
         return;
     }
     gPaused = false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    setSevenManiaSkinAnimationPaused(false);
+#endif
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetFocus(gWindow);
     gFramePacer.reset(gTargetFps);
@@ -2084,6 +2098,9 @@ void restartPlayback() {
     if(gAudio.isRunning()&&!gAudio.isPaused()&&!gAudio.pause())gAudio.stop();
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     gPaused = false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    setSevenManiaSkinAnimationPaused(false);
+#endif
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
     gHit.assign(chart.notes.size(), false);
     gLingeringLongNotes.clear();
@@ -6400,6 +6417,7 @@ bool drawPreparingSkin(HDC dc){
 bool preparingSkinAnimated(){return gSkinApplication.animating()||gSkinApplication.scrolling();}
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
 void emitSevenManiaSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
+void setSevenManiaSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
 bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
     HUD_SCOPE(Snapshot);
     if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;
