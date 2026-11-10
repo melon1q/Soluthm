@@ -6,6 +6,8 @@ Windows-only (MSVC, Win32, D3D11/WASAPI) C++20 BMS rhythm-game player, product n
 
 ## Build and test
 
+> The commands below still name `build-rmlui-song-list` (frozen, see Repo rules); substitute the build folder the user designates.
+
 ```powershell
 git submodule update --init --recursive      # third_party/RmlUi and freetype are required by default
 cmake -S . -B build-rmlui-song-list -G "Visual Studio 18 2026" -A x64
@@ -21,7 +23,7 @@ ctest --test-dir build-rmlui-song-list -C Release --output-on-failure
 
 ## Repo rules (from AGENTS.md)
 
-- The deliverable build is `build-rmlui-song-list/Release/BmsPlayer.exe`; update that, don't create feature-named executables. If it is locked by a running process, do not kill it or ship under another name — tell the user. Scratch build dirs and test exes are exempt.
+- `build-rmlui-song-list/` is FROZEN as of 2026-11-09: do not build into it or overwrite its `BmsPlayer.exe`. The new deliverable build folder is not decided yet — ask the user before choosing one, and don't create feature-named executables. If the deliverable exe is locked by a running process, do not kill it or ship under another name — tell the user. Scratch build dirs and test exes are exempt.
 - Small edits: don't auto-commit. Medium+ work (features, structural or multi-file changes): after implementing and verifying, commit only the related changes. Check `git status` and the staged diff first; never commit build outputs, distribution ZIPs, personal song folders (`Songs/`), or temp test output.
 - Summarize what you changed in the reply.
 
