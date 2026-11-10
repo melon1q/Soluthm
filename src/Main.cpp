@@ -4037,8 +4037,12 @@ void drawGameScreen(HDC dc) {
     const bool dark = gChartOptions.crazy.contains(L"dark2");
     const auto drawLongNote = [&](int x, int right, double headY, double tailY, int height,
         double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, int colorIndex, float opacity, bool held = false) {
-        const auto bodyTick = static_cast<long long>(std::floor(gPlayhead * gNoteImages.bodyFps()));
-        const auto image = [&](NotePart part) { return textured ? gNoteImages.find(part, scratch, colorIndex, bodyTick) : nullptr; };
+        // While held, the long note uses its held images (they fall back to the normal ones).
+        const auto bodyTick = static_cast<long long>(std::floor(gPlayhead * gNoteImages.bodyFps(held)));
+        const auto image = [&](NotePart part) {
+            if (held) part = part == NotePart::LongBody ? NotePart::HeldBody : part == NotePart::LongEnd ? NotePart::HeldEnd : NotePart::HeldStart;
+            return textured ? gNoteImages.find(part, scratch, colorIndex, bodyTick) : nullptr;
+        };
         if (!drawNoteImage(dc, image(NotePart::LongBody), x, std::min(headY, tailY), right,
             std::max(headY, tailY), noteBounds, opacity)) {
             fillGameRectSubpixel(dc, x, fallbackTop, right, fallbackBottom,

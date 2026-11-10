@@ -15,7 +15,9 @@
 #include "../SkinNoteGroupFiles.h"
 
 namespace sevenmania::skin {
-enum class NotePart { Tap, LongStart, LongBody, LongEnd, Mine };
+// HeldStart/HeldBody/HeldEnd are the long-note images shown while the key is held; they fall back to
+// the normal long-note images when a skin has none.
+enum class NotePart { Tap, LongStart, LongBody, LongEnd, Mine, HeldStart, HeldBody, HeldEnd };
 
 class NoteImages {
 public:
@@ -83,7 +85,7 @@ public:
     void clear() {
         images_ = {};
         bodyExtra_ = {};
-        bodyFps_ = 12;
+        bodyFps_ = {12, 12};
         gpuTarget_.Reset();
     }
 
@@ -93,8 +95,10 @@ public:
     std::vector<std::wstring> load(const std::filesystem::path& skinFile, const std::wstring& sheetName = {}) {
         std::vector<std::wstring> warnings;
         constexpr std::array names{
-            std::array<const wchar_t*, 5>{L"normal.png", L"long-start.png", L"long-body.png", L"long-end.png", L"mine.png"},
-            std::array<const wchar_t*, 5>{L"scratch.png", L"scratch-long-start.png", L"scratch-long-body.png", L"scratch-long-end.png", nullptr}
+            std::array<const wchar_t*, kPartCount>{L"normal.png", L"long-start.png", L"long-body.png", L"long-end.png", L"mine.png",
+                L"held-long-start.png", L"held-long-body.png", L"held-long-end.png"},
+            std::array<const wchar_t*, kPartCount>{L"scratch.png", L"scratch-long-start.png", L"scratch-long-body.png", L"scratch-long-end.png", nullptr,
+                L"scratch-held-long-start.png", L"scratch-held-long-body.png", L"scratch-held-long-end.png"}
         };
         std::error_code ec;
         const auto notes = std::filesystem::absolute(skinFile, ec).parent_path() / L"Notes";
@@ -142,12 +146,14 @@ public:
         for (size_t column = 0; column < layout.columns.size(); ++column) {
             const auto& slot = layout.columns[column];
             for (size_t part = 0; part < layout.partY.size(); ++part) {
+                if (part == static_cast<size_t>(NotePart::Mine)) continue;   // the mine has no sheet cell
                 const auto name = std::wstring(slot.prefix) + kSuffixes[part] + L"-" + slot.color + L".png";
                 auto& image = next[column + 2][part];
                 image = decode(notes / name);
                 if (image || !validGroup || slot.width <= 0) continue;
                 const int sheetWidth = static_cast<int>(group->GetWidth()), sheetHeight = static_cast<int>(group->GetHeight());
                 const int y = layout.partY[part];
+                if (y < 0 && part >= static_cast<size_t>(NotePart::HeldStart)) continue;   // held cell not declared
                 if (slot.x < 0 || y < 0 || slot.x + slot.width > sheetWidth || y + layout.cellHeight > sheetHeight) {
                     warnings.push_back(L"NoteGroup cell " + std::wstring(slot.prefix) + kSuffixes[part] + L"-" + slot.color +
                         L" lies outside the sheet and was skipped.");
@@ -155,23 +161,24 @@ public:
                 }
                 image = decodePixels(*group, Gdiplus::Rect(slot.x, y, slot.width, layout.cellHeight));
                 // Long-note body animation: further frames follow the first one downwards.
-                if (part == 2 && image) {
-                    for (int frame = 1; frame < layout.bodyFrames; ++frame) {
+                const bool heldBody = part == static_cast<size_t>(NotePart::HeldBody);
+                if ((part == static_cast<size_t>(NotePart::LongBody) || heldBody) && image) {
+                    for (int frame = 1; frame < (heldBody ? layout.heldBodyFrames : layout.bodyFrames); ++frame) {
                         const int frameY = y + frame * layout.cellHeight;
                         if (frameY + layout.cellHeight > sheetHeight) {
-                            warnings.push_back(L"NoteGroup body frame " + std::to_wstring(frame + 1) + L" of " +
+                            warnings.push_back(L"NoteGroup " + std::wstring(heldBody ? L"held " : L"") + L"body frame " + std::to_wstring(frame + 1) + L" of " +
                                 std::wstring(slot.prefix) + L"-" + slot.color + L" lies outside the sheet; only " +
                                 std::to_wstring(frame) + L" frame(s) are used.");
                             break;
                         }
                         if (auto extra = decodePixels(*group, Gdiplus::Rect(slot.x, frameY, slot.width, layout.cellHeight)))
-                            nextExtra[column + 2].push_back(std::move(extra));
+                            nextExtra[heldBody][column + 2].push_back(std::move(extra));
                         else break;
                     }
                 }
             }
         }
-        bodyFps_ = layout.bodyFps;
+        bodyFps_ = {static_cast<double>(layout.bodyFps), static_cast<double>(layout.heldBodyFps)};
         bodyExtra_ = std::move(nextExtra);
         images_ = std::move(next);
         gpuTarget_.Reset();
@@ -191,10 +198,11 @@ public:
                     properties, &image->gpuBitmap);
             }
         }
-        for (const auto& frames : bodyExtra_)
-            for (const auto& image : frames)
-                target->CreateBitmap(D2D1::SizeU(image->width, image->height), image->pixels, image->width * 4,
-                    properties, &image->gpuBitmap);
+        for (const auto& kind : bodyExtra_)
+            for (const auto& frames : kind)
+                for (const auto& image : frames)
+                    target->CreateBitmap(D2D1::SizeU(image->width, image->height), image->pixels, image->width * 4,
+                        properties, &image->gpuBitmap);
     }
 
     void releaseGpu() {
@@ -202,12 +210,13 @@ public:
         for (const auto& group : images_)
             for (const auto& image : group)
                 if (image) image->gpuBitmap.Reset();
-        for (const auto& frames : bodyExtra_)
-            for (const auto& image : frames) image->gpuBitmap.Reset();
+        for (const auto& kind : bodyExtra_)
+            for (const auto& frames : kind)
+                for (const auto& image : frames) image->gpuBitmap.Reset();
         gpuTarget_.Reset();
     }
 
-    double bodyFps() const { return bodyFps_; }
+    double bodyFps(bool held = false) const { return bodyFps_[held ? 1 : 0]; }
 
     bool empty() const {
         for (const auto& group : images_)
@@ -218,31 +227,48 @@ public:
 
     // "tick" selects the animation frame of a long-note body (frame = tick modulo frame count).
     const Image* find(NotePart part, bool scratch, int color = -1, long long tick = 0) const {
+        if (part >= NotePart::HeldStart) {
+            if (const auto* held = findPart(part, scratch, color, tick)) return held;
+            // Fall back to the matching normal part (HeldStart -> LongStart, HeldBody -> LongBody, HeldEnd -> LongEnd).
+            part = static_cast<NotePart>(static_cast<int>(part) - static_cast<int>(NotePart::HeldStart) + 1);
+        }
+        return findPart(part, scratch, color, tick);
+    }
+
+private:
+    const Image* findPart(NotePart part, bool scratch, int color, long long tick) const {
         const auto index = static_cast<size_t>(part);
         size_t row = 0;
         if (color >= 0 && images_[scratch ? (color == 3 ? 2 : 3) : (color == 2 ? 5 : 4)][index])
             row = scratch ? (color == 3 ? 2 : 3) : (color == 2 ? 5 : 4);
         else if (scratch && images_[1][index]) row = 1;
-        if (part == NotePart::LongBody && !bodyExtra_[row].empty()) {
-            const auto count = static_cast<long long>(bodyExtra_[row].size()) + 1;
-            const auto frame = ((tick % count) + count) % count;
-            if (frame > 0) return bodyExtra_[row][static_cast<size_t>(frame - 1)].get();
+        if (part == NotePart::LongBody || part == NotePart::HeldBody) {
+            const auto& extra = bodyExtra_[part == NotePart::HeldBody][row];
+            if (!extra.empty()) {
+                const auto count = static_cast<long long>(extra.size()) + 1;
+                const auto frame = ((tick % count) + count) % count;
+                if (frame > 0) return extra[static_cast<size_t>(frame - 1)].get();
+            }
         }
         return images_[row][index].get();
     }
 
-private:
+    static constexpr size_t kPartCount = 8;
     struct SheetColumn { const wchar_t* prefix; const wchar_t* color; int x, width; };
     struct SheetLayout {
         int width = 324, height = 360, cellHeight = 36;   // width 0 = do not check the sheet size
-        std::array<int, 4> partY{0, 72, 144, 36};          // Tap, LongStart, LongBody, LongEnd
+        // Tap, LongStart, LongBody, LongEnd, (mine: not in the sheet), HeldStart, HeldBody, HeldEnd
+        std::array<int, kPartCount> partY{0, 72, 144, 36, -1, 252, 288, 216};
+        int heldBodyFrames = 2;                            // ModernChic: the held glow alternates y288 / y324
+        int heldBodyFps = 12;
         int bodyFrames = 2;                                // ModernChic: glow cells at y144 and y180 (y108 and y216+ are not body frames)
         int bodyFps = 12;
         std::array<SheetColumn, 4> columns{{{L"scratch", L"green", 0, 108}, {L"scratch", L"red", 108, 108},
             {L"normal", L"white", 216, 60}, {L"normal", L"blue", 276, 48}}};
         bool declared = false;
     };
-    static constexpr std::array<const wchar_t*, 4> kSuffixes{L"", L"-long-start", L"-long-body", L"-long-end"};
+    static constexpr std::array<const wchar_t*, kPartCount> kSuffixes{L"", L"-long-start", L"-long-body", L"-long-end", L"",
+        L"-held-long-start", L"-held-long-body", L"-held-long-end"};
 
     static SheetLayout readSheetLayout(const std::filesystem::path& ini) {
         SheetLayout layout;
@@ -256,12 +282,19 @@ private:
         layout.width = read(L"Sheet", L"Width", 0);
         layout.height = read(L"Sheet", L"Height", 0);
         layout.cellHeight = std::max(1, read(L"Sheet", L"CellHeight", layout.cellHeight));
-        constexpr std::array<const wchar_t*, 4> partKeys{L"Tap", L"LongStart", L"LongBody", L"LongEnd"};
-        for (size_t part = 0; part < partKeys.size(); ++part)
-            layout.partY[part] = read(L"Parts", partKeys[part], layout.partY[part]);
+        constexpr std::array<const wchar_t*, kPartCount> partKeys{L"Tap", L"LongStart", L"LongBody", L"LongEnd", nullptr,
+            L"HeldLongStart", L"HeldLongBody", L"HeldLongEnd"};
+        for (size_t part = 0; part < partKeys.size(); ++part) {
+            if (!partKeys[part]) continue;
+            // With a manifest the held cells are off unless declared (the defaults belong to the ModernChic sheet).
+            const int fallback = part >= static_cast<size_t>(NotePart::HeldStart) ? -1 : layout.partY[part];
+            layout.partY[part] = read(L"Parts", partKeys[part], fallback);
+        }
         // With a manifest the body is a single frame unless declared.
         layout.bodyFrames = std::clamp(read(L"Parts", L"LongBodyFrames", 1), 1, 64);
         layout.bodyFps = std::clamp(read(L"Parts", L"LongBodyFps", layout.bodyFps), 1, 120);
+        layout.heldBodyFrames = std::clamp(read(L"Parts", L"HeldLongBodyFrames", 1), 1, 64);
+        layout.heldBodyFps = std::clamp(read(L"Parts", L"HeldLongBodyFps", layout.heldBodyFps), 1, 120);
         for (auto& column : layout.columns) {
             const auto section = std::wstring(column.prefix) + L"-" + column.color;
             // With a manifest, a column that is not declared is off (no ModernChic defaults).
@@ -314,9 +347,9 @@ private:
         return image;
     }
 
-    std::array<std::array<std::unique_ptr<Image>, 5>, 6> images_{};
-    std::array<std::vector<std::unique_ptr<Image>>, 6> bodyExtra_{};   // body frames 2..n per row
-    double bodyFps_ = 12;
+    std::array<std::array<std::unique_ptr<Image>, kPartCount>, 6> images_{};
+    std::array<std::array<std::vector<std::unique_ptr<Image>>, 6>, 2> bodyExtra_{};   // [held][row]: body frames 2..n
+    std::array<double, 2> bodyFps_{12, 12};
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> gpuTarget_;
 };
 } // namespace sevenmania::skin

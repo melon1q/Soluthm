@@ -78,9 +78,17 @@ Width=10
 - 프레임이 시트 밖으로 나가면 거기까지만 쓰고 로그에 남깁니다.
 - 개별 파일(`*-long-body-*.png`)은 항상 한 장입니다.
 
+### 누르고 있는 롱노트 (held)
+
+롱노트를 누르고 있는 동안에는 머리·몸통·꼬리가 눌린 상태의 이미지로 바뀌고, 몸통은 위아래 칸이 반복해서 바뀝니다. 눌린 이미지가 없으면 일반 롱노트 이미지를 그대로 씁니다.
+
+- 기본 ModernChic 시트: 머리 y252, 꼬리 y216, 몸통 y288·y324(2프레임, 12fps). 장식은 일반 롱노트처럼 두 칸(y216~288)에 걸쳐 있습니다.
+- `NoteGroup.ini`의 `[Parts]`에 `HeldLongStart`, `HeldLongBody`, `HeldLongEnd`(y 좌표), `HeldLongBodyFrames`(기본 1), `HeldLongBodyFps`(기본 12)를 적습니다. 적지 않은 눌린 칸은 꺼지고 일반 이미지를 씁니다.
+- 개별 파일: `held-long-start.png`, `held-long-body.png`, `held-long-end.png`, 스크래치는 `scratch-held-long-*.png`, 색별은 `normal-held-long-body-white.png`처럼 색을 끝에 붙입니다. 개별 파일은 몸통도 한 장입니다.
+
 ### 아직 쓰지 않는 부분
 
-누르는 중 상태와 지뢰 칸은 시트에서 읽지 않습니다(지뢰는 `mine.png` 개별 파일만).
+시트의 지뢰 칸은 읽지 않습니다(지뢰는 `mine.png` 개별 파일만).
 
 ## Gear/
 

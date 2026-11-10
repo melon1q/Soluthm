@@ -164,6 +164,14 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     require(blueBodyGlow && blueBodyGlow->pixels[0] == 0xff005a8a &&
         gNoteImages.find(NotePart::LongBody, false, 2, 2)->pixels[0] == 0xff00488a,
         "Default sheet body must alternate the y144 and y180 cells only");
+    // The held state reads the lower blocks of the default sheet: head y252, tail y216, body y288/y324.
+    const auto heldPixel = [&](NotePart part, long long tick) {
+        const auto* image = gNoteImages.find(part, false, 2, tick);
+        return image ? image->pixels[0] : 0u;
+    };
+    require(heldPixel(NotePart::HeldStart, 0) == 0xff007e8au && heldPixel(NotePart::HeldEnd, 0) == 0xff006c8au &&
+        heldPixel(NotePart::HeldBody, 0) == 0xff00908au && heldPixel(NotePart::HeldBody, 1) == 0xff00a28au &&
+        heldPixel(NotePart::HeldBody, 2) == 0xff00908au, "Default sheet held long-note cells incorrect");
     std::filesystem::remove(notes / L"NoteGroup.png");
 
     // A NoteGroup.ini declares a different sheet layout; cells with Width=0 are disabled.
@@ -213,6 +221,10 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     };
     writeBodyIni(3, 24);
     warnings = gNoteImages.load(skin);
+    const auto heldPixelAt = [&](long long tick) {
+        const auto* body = gNoteImages.find(NotePart::HeldBody, false, 7, tick);
+        return body ? body->pixels[0] : 0u;
+    };
     const auto bodyAt = [&](long long tick) {
         const auto* body = gNoteImages.find(NotePart::LongBody, false, 7, tick);
         return body ? body->pixels[0] : 0u;
@@ -227,6 +239,20 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     writeBodyIni(1, 12);
     gNoteImages.load(skin);
     require(bodyAt(1) == bodyAt(0), "A single-frame body must stay static");
+    // A manifest declares no held cells by default: the held parts then fall back to the normal ones.
+    require(gNoteImages.find(NotePart::HeldStart, false, 7) == gNoteImages.find(NotePart::LongStart, false, 7) &&
+        gNoteImages.find(NotePart::HeldBody, false, 7, 3) == gNoteImages.find(NotePart::LongBody, false, 7, 3),
+        "Undeclared held cells must fall back to the normal long-note images");
+    {
+        std::ofstream ini(notes / L"NoteGroup.ini");
+        ini << "[Sheet]\nWidth=100\nHeight=108\nCellHeight=36\n[Parts]\nLongBody=0\nLongBodyFrames=1\nHeldLongBody=36\n"
+               "HeldLongBodyFrames=2\nHeldLongBodyFps=30\n[normal-white]\nX=10\nWidth=20\n";
+    }
+    warnings = gNoteImages.load(skin);
+    require(warnings.empty() && gNoteImages.bodyFps(true) == 30 && gNoteImages.bodyFps(false) == 12, "Held body manifest not read");
+    require(heldPixelAt(0) == 0xff00240au && heldPixelAt(1) == 0xff00480au && heldPixelAt(2) == 0xff00240au,
+        "Held body frames were not read from the declared cells");
+    require(bodyAt(0) == 0xff00000au && bodyAt(1) == 0xff00000au, "The normal body changed when a held body was declared");
     std::filesystem::remove(notes / L"NoteGroup.ini");
     std::filesystem::remove(notes / L"NoteGroup.png");
 
