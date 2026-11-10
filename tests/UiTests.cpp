@@ -165,6 +165,8 @@ int wmain(int argc, wchar_t** argv) {
         const std::filesystem::path sourceExe = std::filesystem::absolute(argv[1]), validation = std::filesystem::absolute(argv[2]);
         std::filesystem::create_directories(validation);
         const auto appRoot = validation / (L"ui-app-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+        // The app remembers the last browse location (ROOT / ALL SONGS / folder); start every run at the root.
+        { std::error_code ignored; std::filesystem::remove_all(validation / L".sevenmania-index" / L"libraries" / L"Navigation", ignored); }
         std::filesystem::create_directories(appRoot);
         const auto exe = appRoot / L"BmsPlayer.exe";
         std::filesystem::copy_file(sourceExe, exe, std::filesystem::copy_options::overwrite_existing);
@@ -236,15 +238,23 @@ int wmain(int argc, wchar_t** argv) {
         if (std::abs((listRect.right - listRect.left) - clientRect.right / 3) > 1)
             throw std::runtime_error("song list width must be one third of client width: list=" + std::to_string(listRect.right - listRect.left) +
                 " client=" + std::to_string(clientRect.right));
+        // The library root only lists folders: enter ALL SONGS (UP + every chart) before using the hidden view.
+        postKey(list, VK_HOME);
+        postKey(list, VK_RETURN);
+        require(waitUntil([&] { return SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 3; }), "ALL SONGS did not list the UP row and both charts");
         SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
-        waitUntil([&] { return SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1; });
-        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1, "hidden unsupported test charts missing");
+        require(waitUntil([&] { return SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 2; }), "hidden unsupported test charts missing");
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
         require((GetWindowLongPtrW(list, GWL_STYLE) & WS_VISIBLE) != 0, "hidden chart started via direct play command");
         SendMessageW(GetDlgItem(app.main, 1028), BM_CLICK, 0, 0);
-        require(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 2, "normal list did not return with all Songs entries");
+        // Leaving the hidden view returns to the library root (folders only); enter ALL SONGS again.
+        if (SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 2) { postKey(list, VK_HOME); postKey(list, VK_RETURN); }
+        require(waitUntil([&] { return SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 3; }), "normal list did not return with all Songs entries");
         postKey(list, VK_HOME);
-        require(waitUntil([&] { return SendMessageW(list, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; }), "test chart selection");
+        waitUntil([&] { return SendMessageW(list, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 0; });
+        postKey(list, VK_DOWN);   // row 0 is the UP row
+        if (!waitUntil([&] { return SendMessageW(list, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED) == 1; }))
+            throw std::runtime_error("test chart selection: selected=" + std::to_string(SendMessageW(list, LVM_GETNEXTITEM, static_cast<WPARAM>(-1), LVNI_SELECTED)) + " rows=" + std::to_string(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0)));
         SendMessageW(app.main, WM_COMMAND, MAKEWPARAM(1013, CBN_SELCHANGE), reinterpret_cast<LPARAM>(GetDlgItem(app.main, 1013)));
         SendMessageW(app.main, WM_COMMAND, 1003, 0);
         require(waitUntil([&] {
