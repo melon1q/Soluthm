@@ -482,3 +482,7 @@ if(WIN32)
         endforeach()
     endforeach()
 endif()
+
+add_executable(SevenManiaGaugeCompatibilityTests tests/GaugeCompatibilityTests.cpp)
+target_include_directories(SevenManiaGaugeCompatibilityTests PRIVATE src)
+add_test(NAME SevenManiaGaugeCompatibilityTests COMMAND SevenManiaGaugeCompatibilityTests)

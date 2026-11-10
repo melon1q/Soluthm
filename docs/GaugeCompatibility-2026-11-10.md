@@ -1,0 +1,55 @@
+# 게이지 호환 계산기 작업 상태 (2026-11-10)
+
+이 변경은 **독립 계산기와 단위 테스트만** 추가한다. 실제 게임은 기존
+`GrooveGauge`를 계속 사용한다. 설정, 판정 이벤트, 결과, 기록에는 아직
+연결되지 않았으며 아래의 미구현 항목을 완료하기 전에는 호환성을 주장할 수 없다.
+
+## 조사 결과
+
+- 기존 `src/GrooveGauge.h`는 NORMAL/EASY/HARD 및 별도 확장 규칙을 사용한다.
+- `src/Main.cpp`의 `showTimingJudgement`와 HCN 처리, 지뢰 피해 경로가
+  게이지에 각각 연결되어 있다. 판정의 EMPTY_POOR 구분과 롱노트 이벤트를
+  먼저 대조해야 새 계산기로 안전하게 교체할 수 있다.
+- `src/ChartRules.h`는 명시된 양수 TOTAL을 우선하고, 나머지는 노트 수에
+  따른 기본값을 사용한다. BMSON 상대 TOTAL은 `src/BmsonParser.h`에서
+  이미 변환되므로 새 계산기에서 다시 변환하면 안 된다.
+- 기록과 클리어 램프는 기존 경로를 유지한다. 마이그레이션이나 램프 우선순위는
+  아직 검증하지 않았다.
+
+## 추가한 계산기
+
+`src/GaugeCompatibility.h`의 `Bank`는 beatoraja의 7KEYS와 그 내장 LR2
+프로필의 표를 사용하며 6개 일반 게이지와 3개 코스 게이지의 값을 독립적으로
+보관한다. 각 판정은 배열에 적용되며, HARD의 감소 보정은 감소 직전 값에
+대한 엄격한 미만 비교를 사용한다. 해당 구동기의 LR2 프로필은 HARD의
+30% 미만 보정을 사용하며, 이것을 LR2oraja의 32% 규칙과 동일하다고
+취급하지 않는다. LR2oraja의 실제 구현은 아직 확인하지 못했다.
+
+계산기는 이미 해석된 양수 TOTAL과 양수 노트 수를 받는다. 비정상 TOTAL이나
+0노트는 `configure`가 `false`를 반환하므로 호출자는 결과를 확인해야 한다.
+이 계산기는 미기입 TOTAL을 결정하지 않으며, 실패한 설정 뒤의 이전 상태를
+사용해서도 안 된다. 계산 결과의 완전한 참조 구동기 일치는 검증되지 않았다.
+
+## 참조 및 라이선스
+
+수치와 계산 순서는 2026-11-10에 확인한 beatoraja master의
+[GaugeProperty.java](https://github.com/exch-bms2/beatoraja/blob/master/src/bms/player/beatoraja/play/GaugeProperty.java),
+[GrooveGauge.java](https://github.com/exch-bms2/beatoraja/blob/master/src/bms/player/beatoraja/play/GrooveGauge.java)를
+기반으로 했다. 참조 리비전은 고정하지 못했으므로 재현 가능한 원본 대조에는
+커밋 고정이 필요하다. 계산기는 해당 구현을 변형한 코드이며 GPL-3.0-only
+표시와 원본 라이선스 사본 `docs/licenses/beatoraja-GPL-3.0.txt`를 포함한다.
+배포 또는 통합 전에 SevenMania 전체의 라이선스 호환성과 소스 제공 의무를
+확인해야 한다. 이 문서는 프로젝트 전체의 라이선스를 지정하지 않는다.
+
+## 수행한 검증과 남은 작업
+
+Release 단위 테스트에서 0노트 및 잘못된 TOTAL 거부, NORMAL 증감과
+EMPTY_POOR 구분, 최대·최소값, 생존형 실패 후 회복 불가, HARD의
+10/20/30/40/50% 경계를 검사한다. 기준 구현을 실행하여 동일 이벤트
+시퀀스의 값을 비교한 테스트는 아직 없다. 실제 게임 플레이와 성능 측정도
+실시하지 않았다.
+
+남은 작업: 판정별 이벤트와 LN/CN/HCN·지뢰의 의미 비교 및 연결, 전체
+TOTAL 처리, LR2oraja 검증, Gauge Auto Shift 선택 정책, 플레이 실패와
+코스 진행, 스킨/UI, 결과·기록 마이그레이션, 기준 구동기와의 이벤트별
+대조 및 회귀 테스트. 이 항목은 구현된 것으로 간주하지 않는다.
