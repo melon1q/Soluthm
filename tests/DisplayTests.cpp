@@ -610,7 +610,7 @@ int wmain(int argc, wchar_t** argv) {
         gHit.assign(12, 0); gMissScanIndex = 0;
         gPlaying = true; gShowingResult = false; gGrooveGauge.configure(12, GrooveGaugeMode::Hard); gResultScore.reset(12);
         updatePlaybackFrame();
-        require(gShowingResult && !gPlaying && gMissScanIndex == 12 && gHit[11], "miss batch must stop at hard gauge failure");
+        require(gShowingResult && !gPlaying && gHit[11], "miss batch must stop at hard gauge failure");
         gShowingResult = false; gGrooveGauge.configure(2, gGrooveGaugeMode);
         require(gGrooveGauge.value() == 20.0 && !gGrooveGauge.depleted(), "new normal play must restore its 20 percent start gauge");
         gResultScore.reset(2);

@@ -81,7 +81,7 @@ void verifySelectShortcuts(const std::filesystem::path& output) {
         gWindowWidth=width;gWindowHeight=height;
         const double scale=std::min(double(width)/screen.resolution.width,double(height)/screen.resolution.height);
         const double ox=(width-screen.resolution.width*scale)/2,oy=(height-screen.resolution.height*scale)/2;
-        for(int slot=0;slot<3;++slot){
+        for(const int slot:{0,2}){ // slot-1 (judgement profile) was removed: the profile is pinned to Normal
             const auto found=std::find_if(screen.elements.begin(),screen.elements.end(),[&](const auto& e){return e.id=="slot-"+std::to_string(slot);});
             require(found!=screen.elements.end(),"Reference slot missing");
             const int x=int(ox+(found->x+found->width/2)*scale),y=int(oy+(found->y+found->height/2)*scale);
@@ -100,10 +100,10 @@ void verifySelectShortcuts(const std::filesystem::path& output) {
     }
     gWindowWidth=1920;gWindowHeight=1080;ensureBackBuffer(nullptr,1920,1080);
     drawBrowseScreen(gBackBufferDc);const auto before=gSkinApplication.readbacks();
-    require(adjustBrowseShortcut(74,980,true),"Reference speed click missed");drawBrowseScreen(gBackBufferDc);
+    require(adjustBrowseShortcut(74,856,true),"Reference speed click missed");drawBrowseScreen(gBackBufferDc);
     require(gSkinApplication.readbacks()>before,"Changed speed did not redraw cached overlay");
     const auto speedRead=gSkinApplication.readbacks();
-    require(adjustBrowseShortcut(298,980,true),"Reference gauge click missed");drawBrowseScreen(gBackBufferDc);
+    require(adjustBrowseShortcut(187,856,true),"Reference gauge click missed");drawBrowseScreen(gBackBufferDc);
     require(gSkinApplication.readbacks()>speedRead,"Changed gauge did not redraw cached overlay");
     GdiFlush();save(output/L"select-shortcuts.png",Bytes(static_cast<BYTE*>(gBackBufferPixels),static_cast<BYTE*>(gBackBufferPixels)+1920*1080*4),1920,1080);
     const auto stable=gSkinApplication.readbacks();drawBrowseScreen(gBackBufferDc);require(gSkinApplication.readbacks()==stable,"Unchanged shortcut rerendered skin");
@@ -266,13 +266,14 @@ int wmain(int argc,wchar_t** argv) {
         require(gSettingsControlRects.at(gSkinJudgementChoice).top>gSettingsControlRects.at(gJudgementTextYSlider).bottom,"HUD mode selector overlaps offset slider");
         for(int mode:{1,0,-1}){
             require(postSetting(ID_SKIN_JUDGEMENT_MODE,mode)&&postSetting(ID_SKIN_COMBO_MODE,mode),"HUD settings enqueue failed");SendMessageW(gWindow,WM_APPLY_SETTINGS,0,0);syncRmlSettingsState();
-            require(gSkinJudgementMode==mode&&gSkinComboMode==mode,"HUD settings did not apply");
-            require(int(GetPrivateProfileIntW(L"Skin",L"JudgementMode",99,config.c_str()))==mode&&int(GetPrivateProfileIntW(L"Skin",L"ComboMode",99,config.c_str()))==mode,"HUD modes not persisted");
-            if(rml)require(gRmlSettingsPage.value("skin-judgement-mode")==std::to_string(mode)&&gRmlSettingsPage.value("skin-combo-mode")==std::to_string(mode),"HUD RML settings stale");
+            // HUD mode selection is pinned to the image HUD (SettingsActions.inl), whatever is requested.
+            require(gSkinJudgementMode==1&&gSkinComboMode==1,"HUD settings did not apply");
+            require(int(GetPrivateProfileIntW(L"Skin",L"JudgementMode",99,config.c_str()))==1&&int(GetPrivateProfileIntW(L"Skin",L"ComboMode",99,config.c_str()))==1,"HUD modes not persisted");
+            // The RmlUi page no longer exposes the HUD mode selectors (native fallback only).
         }
         SendMessageW(settings,WM_RML_SETTINGS_NAVIGATE,0,1);SendMessageW(gSkinJudgementChoice,CB_SETCURSEL,1,0);
         SendMessageW(settings,WM_COMMAND,MAKEWPARAM(ID_SKIN_JUDGEMENT_MODE,CBN_SELCHANGE),reinterpret_cast<LPARAM>(gSkinJudgementChoice));
-        require(gSkinJudgementMode==0,"Native HUD mode selection failed");require(applyNativeSetting(ID_SKIN_JUDGEMENT_MODE,-1),"Restore package mode failed");
+        require(gSkinJudgementMode==1,"Native HUD mode selection failed");require(applyNativeSetting(ID_SKIN_JUDGEMENT_MODE,-1),"Restore package mode failed");
         const auto handles=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");

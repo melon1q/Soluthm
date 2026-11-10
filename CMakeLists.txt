@@ -399,7 +399,7 @@ set_tests_properties(SevenManiaSkinHudImageTests PROPERTIES TIMEOUT 120 RUN_SERI
 
 add_executable(SevenManiaDefaultHudImageTests tests/DefaultHudImageTests.cpp src/app.rc)
 target_link_libraries(SevenManiaDefaultHudImageTests PRIVATE sevenmania_skin_render d3d11 d2d1 windowscodecs ole32 comdlg32)
-add_test(NAME SevenManiaDefaultHudImageTests COMMAND SevenManiaDefaultHudImageTests "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultSkin/DefaultReference.semaskin" "${CMAKE_BINARY_DIR}/Validation/DefaultHudImages")
+add_test(NAME SevenManiaDefaultHudImageTests COMMAND SevenManiaDefaultHudImageTests "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "${CMAKE_BINARY_DIR}/Validation/DefaultHudImages")
 set_tests_properties(SevenManiaDefaultHudImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 # Isolated diagnostic build: probes never run in the default player.
