@@ -6027,7 +6027,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 return 0;
             }
             int lane = keyLane(wParam, lParam);
-            if (lane >= 0) { if((lParam&(1LL<<30))!=0)return 0;gKeyboardPressed[lane]=true;pressLane(lane); return 0; }
+            // Bit 30 is the state of the side-less VK_SHIFT, so pressing Right Shift while Left Shift is
+            // held looks like an auto-repeat. Only ignore it when this lane is already down.
+            if (lane >= 0) { if((lParam&(1LL<<30))!=0&&gKeyboardPressed[lane])return 0;gKeyboardPressed[lane]=true;pressLane(lane); return 0; }
         } else if (gShowingResult) {
             if (gResultFade.active()) return 0;
             if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
