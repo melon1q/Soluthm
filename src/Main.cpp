@@ -640,6 +640,10 @@ std::vector<size_t> gLingeringLongNotes;
 // Long notes released shortly before their tail (accepted as a clean release): their remaining body stays
 // visible, inactive, until the tail reaches the judgement line.
 std::vector<size_t> gReleasedLongNotes;
+// Indices of the long notes of the active chart (ascending). The note scan starts near the playhead by head
+// time, so a long note whose head has scrolled far past the line is drawn from this list while its body is visible.
+struct LongNoteIndex { const bms::Note* data{}; size_t size{}; std::vector<size_t> indices; };
+LongNoteIndex gLongNoteIndex;
 std::array<std::vector<size_t>, 16> gLaneNoteIndices;
 std::vector<bool> gMineHit;
 std::array<bool, 16> gPressed{};
@@ -4111,6 +4115,21 @@ void drawGameScreen(HDC dc) {
         if (gHit[i]) continue;
         ++visibleNotes;
         drawNote(i);
+    }
+    if (!fullScan) {
+        if (gLongNoteIndex.data != chart.notes.data() || gLongNoteIndex.size != chart.notes.size()) {
+            gLongNoteIndex = {chart.notes.data(), chart.notes.size(), {}};
+            for (size_t i = 0; i < chart.notes.size(); ++i) if (chart.notes[i].longNote()) gLongNoteIndex.indices.push_back(i);
+        }
+        const size_t firstIndex = static_cast<size_t>(firstNote - chart.notes.begin());
+        for (const size_t i : gLongNoteIndex.indices) {
+            if (i >= firstIndex) break;
+            if (gHit[i]) continue;
+            const auto& note = chart.notes[i];
+            if (bms::scrollPositionSeconds(chart, note.timeSeconds + note.lengthSeconds) < firstVisiblePosition) continue;
+            ++visibleNotes;
+            drawNote(i);
+        }
     }
     // Missed or released long notes remain visible until their body has scrolled
     // out of the playfield; their judgement and score are already finalized.

@@ -121,6 +121,21 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
         at(2, 8, judge - 197) == 0xffff00, "Held long-note sprites missing");
     gHolds[2] = {};
 
+    // A long note nobody pressed keeps its remaining body on screen long after its head scrolled past the line.
+    gLongNoteIndex = {};
+    chart.notes[2].lengthSeconds = 6.0;
+    gHit[2] = 0;
+    for (const double playhead : {0.4, 1.0, 3.0}) {
+        gPlayhead = playhead;
+        drawGameScreen(gBackBufferDc);
+        GdiFlush();
+        require(at(2, 8, judge - 50) != 0x010203, "An unpressed long note vanished while its body was still above the line");
+    }
+    chart.notes[2].lengthSeconds = 0.5;
+    gLongNoteIndex = {};
+    gHit[2] = 1;
+    gPlayhead = 0;
+
     // Releasing a held long note early leaves it on screen (inactive); it must not vanish for any frame.
     gPlayhead = 0.4;
     gHolds[2].start(2, 0.75, 0.25);
