@@ -258,10 +258,12 @@ private:
     struct SheetLayout {
         int width = 324, height = 360, cellHeight = 36;   // width 0 = do not check the sheet size
         // Tap, LongStart, LongBody, LongEnd, (mine: not in the sheet), HeldStart, HeldBody, HeldEnd
-        std::array<int, kPartCount> partY{0, 72, 144, 36, -1, 252, 288, 216};
-        int heldBodyFrames = 2;                            // ModernChic: the held glow alternates y288 / y324
+        // ModernChic: the idle body is the empty y108 cell; the held body alternates the glowing y144 / y180
+        // cells. The sheet's lower blocks (y216 and below) are not used. Held head/tail use the normal ones.
+        std::array<int, kPartCount> partY{0, 72, 108, 36, -1, -1, 144, -1};
+        int heldBodyFrames = 2;
         int heldBodyFps = 12;
-        int bodyFrames = 2;                                // ModernChic: glow cells at y144 and y180 (y108 and y216+ are not body frames)
+        int bodyFrames = 1;
         int bodyFps = 12;
         std::array<SheetColumn, 4> columns{{{L"scratch", L"green", 0, 108}, {L"scratch", L"red", 108, 108},
             {L"normal", L"white", 216, 60}, {L"normal", L"blue", 276, 48}}};

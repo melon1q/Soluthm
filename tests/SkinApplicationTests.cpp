@@ -158,20 +158,20 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     const auto* blueBody = gNoteImages.find(NotePart::LongBody, false, 2);
     const auto* red = gNoteImages.find(NotePart::Tap, true, 4);
     require(green && green->width == 108 && white && white->pixels[0] == 0xff00006c &&
-        blueBody && blueBody->pixels[0] == 0xff00488a && red && red->width == 1,
+        blueBody && blueBody->pixels[0] == 0xff00368a && red && red->width == 1,
         "NoteGroup crop or individual image priority incorrect");
-    const auto* blueBodyGlow = gNoteImages.find(NotePart::LongBody, false, 2, 1);
-    require(blueBodyGlow && blueBodyGlow->pixels[0] == 0xff005a8a &&
-        gNoteImages.find(NotePart::LongBody, false, 2, 2)->pixels[0] == 0xff00488a,
-        "Default sheet body must alternate the y144 and y180 cells only");
-    // The held state reads the lower blocks of the default sheet: head y252, tail y216, body y288/y324.
+    // Idle body: the empty y108 cell, never animated. Held body: the glowing y144 and y180 cells alternate.
+    require(gNoteImages.find(NotePart::LongBody, false, 2, 1) == blueBody && gNoteImages.find(NotePart::LongBody, false, 2, 7) == blueBody,
+        "The default sheet's idle long-note body must not animate");
     const auto heldPixel = [&](NotePart part, long long tick) {
         const auto* image = gNoteImages.find(part, false, 2, tick);
         return image ? image->pixels[0] : 0u;
     };
-    require(heldPixel(NotePart::HeldStart, 0) == 0xff007e8au && heldPixel(NotePart::HeldEnd, 0) == 0xff006c8au &&
-        heldPixel(NotePart::HeldBody, 0) == 0xff00908au && heldPixel(NotePart::HeldBody, 1) == 0xff00a28au &&
-        heldPixel(NotePart::HeldBody, 2) == 0xff00908au, "Default sheet held long-note cells incorrect");
+    require(heldPixel(NotePart::HeldBody, 0) == 0xff00488au && heldPixel(NotePart::HeldBody, 1) == 0xff005a8au &&
+        heldPixel(NotePart::HeldBody, 2) == 0xff00488au, "Default sheet held body must alternate the y144 and y180 cells");
+    require(gNoteImages.find(NotePart::HeldStart, false, 2) == gNoteImages.find(NotePart::LongStart, false, 2) &&
+        gNoteImages.find(NotePart::HeldEnd, false, 2) == gNoteImages.find(NotePart::LongEnd, false, 2),
+        "The default sheet's held head and tail must use the normal ones");
     std::filesystem::remove(notes / L"NoteGroup.png");
 
     // A NoteGroup.ini declares a different sheet layout; cells with Width=0 are disabled.
