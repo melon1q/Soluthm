@@ -321,6 +321,16 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     std::filesystem::remove(notes / L"001-NoteGroup.png");
     std::filesystem::remove(notes / L"000-NoteGroup.ini");
     std::filesystem::remove(notes / L"001-NoteGroup.ini");
+    // The default skin ships its own 324x360 note sheet (Assets/Skins/DefaultSkin/Notes/NoteGroup.png).
+    warnings = gNoteImages.load(defaultSkinPath());
+    require(warnings.empty(), "The default skin's note sheet was rejected");
+    require(gNoteImages.find(NotePart::Tap, false, 2) && gNoteImages.find(NotePart::Tap, false, 7) &&
+        gNoteImages.find(NotePart::Tap, true, 3) && gNoteImages.find(NotePart::Tap, true, 4) &&
+        gNoteImages.find(NotePart::LongStart, false, 7) && gNoteImages.find(NotePart::LongEnd, false, 7),
+        "The default skin's note sheet lacks tap or long-note cells");
+    require(gNoteImages.find(NotePart::HeldBody, false, 2, 0) != gNoteImages.find(NotePart::HeldBody, false, 2, 1) &&
+        gNoteImages.find(NotePart::LongBody, false, 2, 0) == gNoteImages.find(NotePart::LongBody, false, 2, 1),
+        "The default skin's held body must alternate while the idle body stays still");
     gPlaying = false;
     chart.notes.clear();
     chart.mines.clear();

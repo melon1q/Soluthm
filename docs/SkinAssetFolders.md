@@ -4,6 +4,8 @@
 폴더 에셋은 `.semaskin` 안에 들어가지 않으므로, 배포할 때는 폴더째로 함께 전달해야 합니다.
 로드 중 무시된 파일의 이유는 설정 폴더의 `skin-render.log`에 기록됩니다(노트 시트와 히트 이펙트).
 
+기본 스킨은 소스의 `Assets/Skins/DefaultSkin/Notes/NoteGroup.png`(324×360 ModernChic 시트)를 함께 배포합니다. 빌드할 때 `Assets/Skins/DefaultSkin/` 폴더 전체가 실행 파일 옆 `Assets/Skins/DefaultSkin/`으로 복사되므로, 기본 스킨의 노트·기어·히트 이펙트 에셋은 이 소스 폴더에 넣어 두어야 새 빌드 폴더에도 들어갑니다.
+
 ## Notes/
 
 노트 하나는 아래 순서로 찾으며, 먼저 있는 것이 이깁니다.
