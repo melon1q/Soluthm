@@ -219,7 +219,7 @@ private:
     struct SheetLayout {
         int width = 324, height = 360, cellHeight = 36;   // width 0 = do not check the sheet size
         std::array<int, 4> partY{0, 72, 144, 36};          // Tap, LongStart, LongBody, LongEnd
-        int bodyFrames = 6;                                // long-note body frames (ModernChic has 6)
+        int bodyFrames = 2;                                // ModernChic: glow cells at y144 and y180 (y108 and y216+ are not body frames)
         int bodyFps = 12;
         std::array<SheetColumn, 4> columns{{{L"scratch", L"green", 0, 108}, {L"scratch", L"red", 108, 108},
             {L"normal", L"white", 216, 60}, {L"normal", L"blue", 276, 48}}};

@@ -160,6 +160,10 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     require(green && green->width == 108 && white && white->pixels[0] == 0xff00006c &&
         blueBody && blueBody->pixels[0] == 0xff00488a && red && red->width == 1,
         "NoteGroup crop or individual image priority incorrect");
+    const auto* blueBodyGlow = gNoteImages.find(NotePart::LongBody, false, 2, 1);
+    require(blueBodyGlow && blueBodyGlow->pixels[0] == 0xff005a8a &&
+        gNoteImages.find(NotePart::LongBody, false, 2, 2)->pixels[0] == 0xff00488a,
+        "Default sheet body must alternate the y144 and y180 cells only");
     std::filesystem::remove(notes / L"NoteGroup.png");
 
     // A NoteGroup.ini declares a different sheet layout; cells with Width=0 are disabled.
