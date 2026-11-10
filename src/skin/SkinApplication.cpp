@@ -7,36 +7,45 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <fstream>
+#include <string>
+#include <vector>
 
 namespace sevenmania::skin {
 using Microsoft::WRL::ComPtr;
 namespace {
+// Every valid image in the folder is a candidate; the first by case-insensitive file name wins, so
+// extra files no longer disable the whole part. Decoding is by content, so the extension is immaterial.
 std::optional<SkinResource> externalGearImage(const std::filesystem::path& folder, const std::string& id) {
-    std::optional<SkinResource> result;
+    std::vector<std::filesystem::path> files;
     std::error_code ec;
     for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-        const auto path = it->path();
-        if (!it->is_regular_file(ec)) { if (ec) return {}; continue; }
-        const auto size = it->file_size(ec);
+        if (it->is_regular_file(ec)) files.push_back(it->path());
+        if (ec) return {};
+    }
+    if (ec) return {};
+    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) {
+        return _wcsicmp(a.filename().c_str(), b.filename().c_str()) < 0;
+    });
+    for (const auto& path : files) {
+        const auto size = std::filesystem::file_size(path, ec);
         if (ec || !size || size > 16u * 1024 * 1024) continue;
         auto bytes = std::make_shared<Bytes>(static_cast<size_t>(size));
         std::ifstream file(path, std::ios::binary);
         if (!file.read(reinterpret_cast<char*>(bytes->data()), static_cast<std::streamsize>(size))) continue;
-        // Determine the format from the bytes so the file name is immaterial.
         const bool png = bytes->size() >= 8 && (*bytes)[0] == 0x89 && (*bytes)[1] == 'P';
         SkinResource image{id, "assets/images/" + id + (png ? ".png" : ".jpg"), {}, std::move(bytes)};
         try {
             detail::imageInfo(image, Limits{});
             detail::verifyRenderableImage(image);
         } catch (const detail::Failure&) { continue; }
-        if (result) return {};
-        result = std::move(image);
+        return image;
     }
-    return ec ? std::nullopt : result;
+    return std::nullopt;
 }
 
-bool applyExternalGear(SkinPackage& package, const std::filesystem::path& root) {
+bool applyExternalGear(SkinPackage& package, const std::filesystem::path& root, std::vector<std::wstring>& warnings) {
     if (!package.screens.contains(ScreenKind::Play)) return false;
     bool applied = false;
     for (const auto& [role, directory] : {
@@ -57,7 +66,11 @@ bool applyExternalGear(SkinPackage& package, const std::filesystem::path& root) 
             element.sprite.reset();
             changed = true;
         }
-        if (!changed) continue;
+        if (!changed) {
+            warnings.push_back(L"Gear/" + std::wstring(directory) + L" was ignored: the skin's play screen has no "
+                L"nativeGearPart image element for '" + std::wstring(role, role + std::strlen(role)) + L"'.");
+            continue;
+        }
         candidate.manifest.resourcePaths.emplace(id, ResourcePath{image->path});
         candidate.resources.emplace(id, std::move(*image));
         if (auto valid = SkinLoader{}.prepare(std::move(candidate)); valid) {
@@ -257,7 +270,8 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
         // Editing references are displayed by the editor only; the live engine owns notes and key input.
         auto runtime=std::make_shared<SkinPackage>(*loaded.package);
         for(auto& [kind,screen]:runtime->screens){(void)kind;std::erase_if(screen.elements,[](const auto& element){return element.extensions[L"editorOnly"].boolean;});}
-        const bool externalGear = applyExternalGear(*runtime, file.parent_path());
+        warnings_.clear();
+        const bool externalGear = applyExternalGear(*runtime, file.parent_path(), warnings_);
         if(auto select=runtime->screens.find(ScreenKind::Select);select!=runtime->screens.end())ensureSelectionRecordElements(select->second);
         // Upgrade only the original reference controls in memory. Never rewrite a user's skin.
         if(auto select=runtime->screens.find(ScreenKind::Select);select!=runtime->screens.end())for(auto& e:select->second.elements){

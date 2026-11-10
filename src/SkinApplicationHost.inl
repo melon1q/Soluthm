@@ -1,13 +1,22 @@
 ﻿// Included inside Main.cpp's UI owner namespace, with BMS_ENABLE_SKIN_BINDINGS.
 constexpr int ID_SKIN_ANIMATION=1292, ID_SKIN_RETRY=1293;
+void logSkinWarning(const std::wstring& text) {
+    const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string line(static_cast<std::size_t>(std::max(size, 0)), '\0');
+    if (size > 0) WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), line.data(), size, nullptr, nullptr);
+    std::ofstream log(gSettingsFile.parent_path() / L"skin-render.log", std::ios::app);
+    log << line << '\n';
+    OutputDebugStringA((line + "\n").c_str());
+}
 std::map<int, TurntableImage> gSkinHitEffects;
+std::map<int, int> gSkinHitEffectFrames;
 int gSkinHitEffect{};
 
 bool selectSkinHitEffect(int number) {
     const auto found = gSkinHitEffects.find(number);
     if (found == gSkinHitEffects.end()) return false;
     const auto& image = found->second;
-    if (!gFeedback.setSpriteSheet(image.width(), image.height(), image.pixels())) return false;
+    if (!gFeedback.setSpriteSheet(image.width(), image.height(), image.pixels(), gSkinHitEffectFrames[number])) return false;
     gSkinHitEffect = number;
     return true;
 }
@@ -15,13 +24,27 @@ bool selectSkinHitEffect(int number) {
 
 void loadSkinHitEffects(const std::filesystem::path& root, const std::shared_ptr<const sevenmania::skin::Bytes>& packaged = {}) {
     gSkinHitEffects.clear();
+    gSkinHitEffectFrames.clear();
     gSkinHitEffect = 0;
     if (!root.empty() && gGdiPlusToken) {
-        for (const auto& [number,path] : skinHitEffectFiles(root)) {
+        std::vector<std::wstring> issues;
+        for (const auto& [number,path] : skinHitEffectFiles(root, &issues)) {
+            const auto name = L"HitEffects/" + path.filename().wstring();
+            const int frames = skinHitEffectFrames(path);
             TurntableImage image;
-            if (loadRasterPngFile(path, image) && image.width()%6==0)
+            if (frames < 1 || frames > PlayFeedback::maxSpriteFrames) {
+                issues.push_back(name + L" ignored: Frames must be 1-" + std::to_wstring(PlayFeedback::maxSpriteFrames) + L".");
+            } else if (!loadRasterPngFile(path, image)) {
+                issues.push_back(name + L" ignored: the PNG could not be decoded.");
+            } else if (image.width() % frames != 0) {
+                issues.push_back(name + L" ignored: the width (" + std::to_wstring(image.width()) +
+                    L") must be a multiple of the frame count (" + std::to_wstring(frames) + L").");
+            } else {
                 gSkinHitEffects.emplace(number, std::move(image));
+                gSkinHitEffectFrames[number] = frames;
+            }
         }
+        for (const auto& issue : issues) logSkinWarning(issue);
     }
     if (!gSkinHitEffects.empty()) {
         const int saved = static_cast<int>(GetPrivateProfileIntW(L"Skin", L"HitEffect", 0, gSettingsFile.c_str()));
@@ -117,7 +140,8 @@ bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
         gSkinStatus=L"스킨을 불러오지 못했습니다. 빈 화면에서 1초 간격으로 재시도합니다.\n"+skinWide(error->path)+L": "+skinWide(error->message);
         return false;
     }
-    if (gGdiPlusToken) gNoteImages.load(absolute);
+    if (gGdiPlusToken) for (const auto& warning : gNoteImages.load(absolute)) logSkinWarning(warning);
+    for (const auto& warning : gSkinApplication.warnings()) logSkinWarning(warning);
     loadSkinHitEffects(absolute.parent_path(), gSkinApplication.hitSplash());
     gSkinRetryPending=false;gSkinTitleRevision=0;gSkinBgaRevision=0;gSkinBoxWidth=0;gSkinBoxHeight=0;KillTimer(gWindow,ID_SKIN_RETRY);skinVisibility(true);
     gSkinSource=absolute;gSkinData.clear();KillTimer(gWindow,ID_SKIN_ANIMATION);if(gSkinApplication.animating())SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);

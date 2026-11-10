@@ -62,7 +62,8 @@ void refreshLauncherHitEffects() {
     if (Gdiplus::GdiplusStartup(&token,&startup,nullptr) == Gdiplus::Ok) {
         for (const auto& [number,file] : skinHitEffectFiles(skin.parent_path())) {
             TurntableImage image;
-            if (loadRasterPngFile(file,image) && image.width()%6==0)
+            const int frames = skinHitEffectFrames(file);
+            if (frames >= 1 && frames <= 32 && loadRasterPngFile(file,image) && image.width()%frames==0)
                 addSkinChoice(hitEffectChoice,number,std::to_wstring(number)+L".png");
         }
         Gdiplus::GdiplusShutdown(token);

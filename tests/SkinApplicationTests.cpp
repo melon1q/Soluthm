@@ -161,6 +161,70 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
         blueBody && blueBody->pixels[0] == 0xff00488a && red && red->width == 1,
         "NoteGroup crop or individual image priority incorrect");
     std::filesystem::remove(notes / L"NoteGroup.png");
+
+    // A NoteGroup.ini declares a different sheet layout; cells with Width=0 are disabled.
+    Bytes sheet(100 * 72 * 4);
+    for (int y = 0; y < 72; ++y) {
+        for (int x = 0; x < 100; ++x) {
+            const size_t i = (y * 100 + x) * 4;
+            sheet[i] = static_cast<BYTE>(x);
+            sheet[i + 1] = static_cast<BYTE>(y);
+            sheet[i + 3] = 255;
+        }
+    }
+    save(notes / L"NoteGroup.png", sheet, 100, 72);
+    {
+        std::ofstream ini(notes / L"NoteGroup.ini");
+        ini << "[Sheet]\nWidth=100\nHeight=72\nCellHeight=36\n[Parts]\nTap=0\nLongStart=36\nLongBody=0\nLongEnd=36\n"
+               "[normal-white]\nX=10\nWidth=20\n[normal-blue]\nWidth=0\n[scratch-green]\nX=0\nWidth=10\n";
+    }
+    auto warnings = gNoteImages.load(skin);
+    const auto* declaredWhite = gNoteImages.find(NotePart::Tap, false, 7);
+    const auto* declaredGreen = gNoteImages.find(NotePart::Tap, true, 3);
+    require(warnings.empty(), "NoteGroup.ini layout produced warnings");
+    require(declaredWhite && declaredWhite->width == 20 && declaredWhite->height == 36,
+        "NoteGroup.ini white cell size not honoured");
+    require(declaredWhite->pixels[0] == 0xff00000au, "NoteGroup.ini white cell offset not honoured");
+    require(declaredGreen && declaredGreen->width == 10, "NoteGroup.ini scratch cell not honoured");
+    require(!gNoteImages.find(NotePart::Tap, false, 2), "NoteGroup.ini Width=0 did not disable the cell");
+    // Without a manifest a sheet of another size is ignored, and the host is told why.
+    std::filesystem::remove(notes / L"NoteGroup.ini");
+    warnings = gNoteImages.load(skin);
+    require(warnings.size() == 1 && !gNoteImages.find(NotePart::Tap, false, 7), "Mismatched NoteGroup size was not reported");
+    // Long-note body animation: LongBodyFrames cells follow the body cell downwards.
+    Bytes tall(100 * 108 * 4);
+    for (int y = 0; y < 108; ++y) {
+        for (int x = 0; x < 100; ++x) {
+            const size_t i = (y * 100 + x) * 4;
+            tall[i] = static_cast<BYTE>(x);
+            tall[i + 1] = static_cast<BYTE>(y);
+            tall[i + 3] = 255;
+        }
+    }
+    save(notes / L"NoteGroup.png", tall, 100, 108);
+    const auto writeBodyIni = [&](int frames, int fps) {
+        std::ofstream ini(notes / L"NoteGroup.ini");
+        ini << "[Sheet]\nWidth=100\nHeight=108\nCellHeight=36\n[Parts]\nLongBody=0\nLongBodyFrames=" << frames
+            << "\nLongBodyFps=" << fps << "\n[normal-white]\nX=10\nWidth=20\n";
+    };
+    writeBodyIni(3, 24);
+    warnings = gNoteImages.load(skin);
+    const auto bodyAt = [&](long long tick) {
+        const auto* body = gNoteImages.find(NotePart::LongBody, false, 7, tick);
+        return body ? body->pixels[0] : 0u;
+    };
+    require(warnings.empty() && gNoteImages.bodyFps() == 24, "Body animation manifest produced warnings or ignored the fps");
+    require(bodyAt(0) == 0xff00000au && bodyAt(1) == 0xff00240au && bodyAt(2) == 0xff00480au,
+        "Body animation frames were not read from the sheet");
+    require(bodyAt(3) == bodyAt(0) && bodyAt(-1) == bodyAt(2), "Body animation frame index does not wrap");
+    writeBodyIni(4, 12);
+    warnings = gNoteImages.load(skin);
+    require(warnings.size() == 1 && bodyAt(3) == bodyAt(0), "Body frame outside the sheet was not reported or truncated");
+    writeBodyIni(1, 12);
+    gNoteImages.load(skin);
+    require(bodyAt(1) == bodyAt(0), "A single-frame body must stay static");
+    std::filesystem::remove(notes / L"NoteGroup.ini");
+    std::filesystem::remove(notes / L"NoteGroup.png");
     gPlaying = false;
     chart.notes.clear();
     chart.mines.clear();
@@ -191,6 +255,12 @@ void verifyExternalSkinAssets(const std::filesystem::path& output) {
         save(effects / (std::to_wstring(number) + L".png"), pixels, 6, 1);
     }
     save(effects / L"3.png", blue, 1, 1);
+    // Frame count comes from an optional <number>.ini: 4.png has 4 frames, 5.png asks for an invalid 7 (6 px wide).
+    save(effects / L"4.png", Bytes(16, 255), 4, 1);
+    { std::ofstream ini(effects / L"4.ini"); ini << "[HitEffect]\nFrames=4\n"; }
+    save(effects / L"5.png", Bytes(24, 255), 6, 1);
+    { std::ofstream ini(effects / L"5.ini"); ini << "[HitEffect]\nFrames=7\n"; }
+    save(effects / L"01.png", Bytes(24, 255), 6, 1);
     require(applySkinFile(skin,false), "External asset skin load failed");
     const auto resource = [](std::string_view id) {
         const auto* screen = gSkinApplication.screenLayout(ScreenKind::Play);
@@ -201,19 +271,20 @@ void verifyExternalSkinAssets(const std::filesystem::path& output) {
         resource("gear-scratch-disc") == "external-disc", "Gear override or per-part fallback incorrect");
     std::vector<int> ids;
     for (const auto& [number,image] : gSkinHitEffects) ids.push_back(number);
-    require(ids == std::vector<int>{1,2,10} && gSkinHitEffect == 1, "Hit effect ordering/default incorrect");
+    require(ids == std::vector<int>{1,2,4,10} && gSkinHitEffect == 1, "Hit effect ordering/default incorrect");
+    require(gSkinHitEffectFrames.at(1) == 6 && gSkinHitEffectFrames.at(4) == 4, "Hit effect frame count not read");
     WritePrivateProfileStringW(L"Skin",L"HitEffect",L"10",gSettingsFile.c_str());
     require(applySkinFile(skin,false) && gSkinHitEffect == 10, "Hit effect selection was not persisted");
     std::filesystem::copy_file(encoded, second, std::filesystem::copy_options::overwrite_existing);
     require(std::filesystem::remove(effects / L"10.png"), "Cannot remove cached hit effect");
-    require(applySkinFile(skin,false) && resource("gear-key-2") == "black-key" && gSkinHitEffect == 1,
-        "Duplicate Gear candidate or absent saved number did not fall back");
+    require(applySkinFile(skin,false) && resource("gear-key-2") == "external-black-key" && gSkinHitEffect == 1,
+        "Extra Gear candidate disabled the part, or absent saved number did not fall back");
     auto packaged = std::make_shared<Bytes>();
     {
         std::ifstream png(effects / L"2.png", std::ios::binary);
         packaged->assign(std::istreambuf_iterator<char>(png), {});
     }
-    for (const auto* name : {L"1.png", L"2.png"}) std::filesystem::remove(effects / name);
+    for (const auto* name : {L"1.png", L"2.png", L"4.png"}) std::filesystem::remove(effects / name);
     std::filesystem::remove(second);
     loadSkinHitEffects(root, packaged);
     uint32_t spritePixel{};
