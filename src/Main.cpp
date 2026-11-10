@@ -4025,7 +4025,6 @@ void drawGameScreen(HDC dc) {
     const auto firstNote = fullScan?chart.notes.begin():std::lower_bound(chart.notes.begin(), chart.notes.end(), firstVisiblePosition,
         [&](const bms::Note& note, double position) { return bms::scrollPositionSeconds(chart, note.timeSeconds) < position; });
     const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), fieldBottom };
-    const RECT lingerBounds{ fieldX, top, fieldX + layout.totalWidth(), reverse ? fieldBottom : gWindowHeight };
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
     gGpuNotePass = gGpuFrame && directRaster && !hybridRendererEnabled;
     int noteClip = 0;
@@ -4041,9 +4040,7 @@ void drawGameScreen(HDC dc) {
     const bool star = gChartOptions.crazy.contains(L"star");
     const bool dark = gChartOptions.crazy.contains(L"dark2");
     const auto drawLongNote = [&](int x, int right, double headY, double tailY, int height,
-        double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, int colorIndex, float opacity, bool held = false,
-        const RECT* clipOverride = nullptr) {
-        const RECT& clip = clipOverride ? *clipOverride : noteBounds;
+        double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, int colorIndex, float opacity, bool held = false) {
         // While held, the long note uses its held images (they fall back to the normal ones).
         const auto bodyTick = static_cast<long long>(std::floor(gPlayhead * gNoteImages.bodyFps(held)));
         const auto image = [&](NotePart part) {
@@ -4051,19 +4048,19 @@ void drawGameScreen(HDC dc) {
             return textured ? gNoteImages.find(part, scratch, colorIndex, bodyTick) : nullptr;
         };
         if (!drawNoteImage(dc, image(NotePart::LongBody), x, std::min(headY, tailY), right,
-            std::max(headY, tailY), clip, opacity)) {
+            std::max(headY, tailY), noteBounds, opacity)) {
             fillGameRectSubpixel(dc, x, fallbackTop, right, fallbackBottom,
-                RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), clip);
+                RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
         }
         if (textured && tailY != headY) {
             const double tailTop = tailY < headY ? tailY : std::max(headY, tailY - height);
-            drawNoteImage(dc, image(NotePart::LongEnd), x, tailTop, right, tailTop + height, clip, opacity);
+            drawNoteImage(dc, image(NotePart::LongEnd), x, tailTop, right, tailTop + height, noteBounds, opacity);
         }
-        if (drawNoteImage(dc, image(NotePart::LongStart), x, headY, right, headY + height, clip, opacity)) return;
-        if (held) fillGameRect(dc, {x, static_cast<LONG>(headY), right, static_cast<LONG>(headY) + height}, color, clip);
-        else fillGameRectSubpixel(dc, x, headY, right, headY + height, color, clip);
+        if (drawNoteImage(dc, image(NotePart::LongStart), x, headY, right, headY + height, noteBounds, opacity)) return;
+        if (held) fillGameRect(dc, {x, static_cast<LONG>(headY), right, static_cast<LONG>(headY) + height}, color, noteBounds);
+        else fillGameRectSubpixel(dc, x, headY, right, headY + height, color, noteBounds);
     };
-    auto drawNote = [&](size_t noteIndex, bool lingering = false) {
+    auto drawNote = [&](size_t noteIndex) {
         const auto& note = chart.notes[noteIndex];
         const double notePosition = bms::scrollPositionSeconds(chart, note.timeSeconds);
         double distance=(notePosition-scrollPosition)*pixelsPerSecond;
@@ -4079,8 +4076,7 @@ void drawGameScreen(HDC dc) {
         if(note.longNote())tailY=noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
         const double drawTop=note.longNote()?std::min(headY,tailY):headY;
         const double drawBottom=note.longNote()?std::max(headY+noteHeight,tailY):headY+noteHeight;
-        // Missed or released long notes keep scrolling past the line, so they are only dropped at the window bottom.
-        if(drawBottom<top || drawTop>(lingering&&!reverse?gWindowHeight:fieldBottom))return false;
+        if(drawBottom<top || drawTop>fieldBottom)return false;
         if(visibility<=0)return true;
         const int colorIndex = gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
         COLORREF color = gPalette[colorIndex].color;
@@ -4096,8 +4092,7 @@ void drawGameScreen(HDC dc) {
         const bool scratch = textured && bms::isScratchLane(chart, note.lane);
         const float opacity = static_cast<float>(std::clamp(intensity, 0.0, 1.0));
         if(note.longNote()) {
-            drawLongNote(x, right, headY, tailY, noteHeight, drawTop, drawBottom, color, textured, scratch, colorIndex, opacity, false,
-                lingering ? &lingerBounds : nullptr);
+            drawLongNote(x, right, headY, tailY, noteHeight, drawTop, drawBottom, color, textured, scratch, colorIndex, opacity);
         } else if(gChartOptions.crazy.contains(L"spin")) {
             const auto& rotated=noteEffects::rotated(right-x,noteHeight,gPlayhead,color);
             const int left=x+(right-x-rotated.size)/2,topY=static_cast<int>(std::lround(headY))+(noteHeight-rotated.size)/2;
@@ -4119,15 +4114,10 @@ void drawGameScreen(HDC dc) {
     }
     // Missed or released long notes remain visible until their body has scrolled
     // out of the playfield; their judgement and score are already finalized.
-    // They are queued on the GPU frame when there is one, so they pass over the skin gear instead of being
-    // covered by it at the judgement line.
-    const bool notePass = gGpuNotePass;
-    gGpuNotePass = gGpuFrame && directRaster;
     for(auto it=gLingeringLongNotes.begin();it!=gLingeringLongNotes.end();) {
-        if(*it>=chart.notes.size() || !drawNote(*it,true))it=gLingeringLongNotes.erase(it);
+        if(*it>=chart.notes.size() || !drawNote(*it))it=gLingeringLongNotes.erase(it);
         else {++visibleNotes;++it;}
     }
-    gGpuNotePass = notePass;
     for(size_t i=0;i<chart.mines.size();++i) {
         const auto& mine=chart.mines[i];if(i<gMineHit.size() && gMineHit[i])continue;
         const double y=noteY((bms::scrollPositionSeconds(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);

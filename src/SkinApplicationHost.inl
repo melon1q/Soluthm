@@ -275,7 +275,7 @@ void prepareAppliedSkinGpu() {
     HUD_SCOPE(SkinHostPrepare);
     gCompositionPresenter.setFrameOverlay(nullptr);gCompositionPresenter.setFrameForeground(nullptr);
     if(!gGpuFrame||!gSkinApplication.active())return;
-    gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());   // also in hybrid mode: lingering long notes are GPU sprites
+    if (!hybridRendererEnabled) gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
     gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);
     updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
