@@ -78,6 +78,13 @@ void testRenderer(const std::filesystem::path& skin, const std::filesystem::path
     stray.pressed[9] = true;
     renderer.setGearState(stray);
     require(surface.render(renderer) == fiveIdle, "5K reacted to a 2P lane");
+    // Elements bound to play.keyGuide (the default skin's key guides) disappear once the song starts.
+    auto started = state(0);
+    started.keyGuide = false;
+    renderer.setGearState(started);
+    require(surface.render(renderer) != sevenKey, "play.keyGuide elements stayed visible after the song started");
+    renderer.setGearState(state(0));
+    require(surface.render(renderer) == sevenKey, "play.keyGuide elements did not come back");
     // Different modes never share a rendering.
     renderer.setGearState(state(3));
     const auto dp = surface.render(renderer);

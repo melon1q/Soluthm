@@ -135,6 +135,7 @@ struct SkinRenderer::Impl {
             HUD_SCOPE_IF(GaugeUpdate,layer.element.binding=="play.gauge");
             const auto& e=layer.element;
             SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
+            if(e.binding=="play.keyGuide")scratch=e.text;   // key guides keep their own text (the lane's key name below)
             if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
             else if(gear.active&&gear.keyLabels&&e.id.starts_with("gear-key-guide-")){const int lane=gearGuideLane(e.id,gear.mode);if(lane>=0&&lane<16)scratch=(*gear.keyLabels)[static_cast<size_t>(lane)];}
             const bool rainbow=e.binding=="play.judgementCombo"&&judgementRainbow&&!scratch.empty();
@@ -393,6 +394,8 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const bool hasModeGeometry=gearModeActive&&modeGeometry.type==bms::JsonValue::Type::Object;
         const bool shown=hasModeGeometry&&modeGeometry[L"visible"].type==bms::JsonValue::Type::Boolean?modeGeometry[L"visible"].boolean:(e.visible&&e.opacity>0&&e.tint.a>0);
         if(!shown)continue;
+        // Elements bound to play.keyGuide are only shown until the song starts.
+        if(impl_->screen==ScreenKind::Play&&e.binding=="play.keyGuide"&&!impl_->gear.keyGuide)continue;
         if(impl_->screen==ScreenKind::Play&&!impl_->gear.active&&impl_->gear.suppressNativeGear&&e.extensions[L"nativeGearPart"].boolean)continue;
         t->SetTransform(base);
         HUD_SCOPE_IF(HudLayer,foreground);

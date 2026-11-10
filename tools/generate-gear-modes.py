@@ -95,6 +95,11 @@ def generate(play):
     elements = play["elements"]
     by_id = {e["id"]: e for e in elements}
 
+    # key guides are hidden once the song starts (play.keyGuide, see docs/SevenManiaSkin-Phase3-Implementation.md)
+    for e in elements:
+        if e["id"].startswith("gear-key-guide-"):
+            e["binding"] = "play.keyGuide"
+
     # 1. second-player parts (hidden in the 7K base)
     def clone(source, new_id, **changes):
         e = copy.deepcopy(by_id[source])

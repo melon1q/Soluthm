@@ -10,7 +10,7 @@
 namespace sevenmania::skin {
 // suppressNativeGear: the skin has no gear for this key mode; hide its (7K) native gear parts instead of
 // drawing them unattached, so the engine deck is shown alone.
-struct SkinGearState { bool active{}; bool suppressNativeGear{}; int mode{}; int position=1; bool mirrorUi{}; std::uint32_t judgementColor=RGB(74,222,128); double judgementScale=1; double centerX{},lineY{},gauge=20,speed=1,rotation{}; std::array<bool,16> pressed{};
+struct SkinGearState { bool active{}; bool suppressNativeGear{}; int mode{}; int position=1; bool mirrorUi{}; std::uint32_t judgementColor=RGB(74,222,128); double judgementScale=1; double centerX{},lineY{},gauge=20,speed=1,rotation{}; bool keyGuide=true; std::array<bool,16> pressed{};
     // UTF-8 key names per lane (parser numbering) shown by gear-key-guide elements; null keeps the skin text.
     std::shared_ptr<const std::array<std::string,16>> keyLabels; };
 struct SkinRenderStats {

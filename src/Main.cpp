@@ -637,6 +637,9 @@ int gCaptureLane{};
 size_t gMissScanIndex{};
 std::vector<unsigned char> gHit;
 std::vector<size_t> gLingeringLongNotes;
+// Long notes released shortly before their tail (accepted as a clean release): their remaining body stays
+// visible, inactive, until the tail reaches the judgement line.
+std::vector<size_t> gReleasedLongNotes;
 std::array<std::vector<size_t>, 16> gLaneNoteIndices;
 std::vector<bool> gMineHit;
 std::array<bool, 16> gPressed{};
@@ -1146,6 +1149,7 @@ void resolveHold(size_t lane,HoldResult result) {
     const auto& notes=gCharts[gActiveChartIndex].notes;const auto index=gHolds[lane].noteIndex();
     if(index>=notes.size())return;const auto& note=notes[index];
     if(result!=HoldResult::PGreat && note.longNote())gLingeringLongNotes.push_back(index);
+    else if(result==HoldResult::PGreat && note.longNote() && judgePlayhead()<note.timeSeconds+note.lengthSeconds)gReleasedLongNotes.push_back(index);
     if(result==HoldResult::PGreat && !note.endSampleId.empty())gAudio.trigger(note.endSampleId);
     if(note.mode==bms::LongNoteMode::LN)showTimingJudgement(result==HoldResult::PGreat?gHolds[lane].headJudgement():TimingJudgement::Poor,2);
     else if(note.mode==bms::LongNoteMode::CN && result==HoldResult::PGreat) {
@@ -1892,7 +1896,7 @@ void showBrowseView() {
     startUiEffects();
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
-    gLingeringLongNotes.clear();
+    gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     resetMines();
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
@@ -2006,7 +2010,7 @@ void finishPlayback() {
     gBgaVideos.reset();gBgaSwitch.reset();
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
-    gLingeringLongNotes.clear();
+    gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     resetMines();
     ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
@@ -2088,7 +2092,7 @@ void restartPlayback() {
 #endif
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
     gHit.assign(chart.notes.size(), false);
-    gLingeringLongNotes.clear();
+    gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(chart)));
     gFeedback.reset();
     gGrooveGauge.configure(bms::judgementNoteCount(chart),gGrooveGaugeMode,bms::chartTotal(chart,bms::judgementNoteCount(chart)));
@@ -4138,6 +4142,18 @@ void drawGameScreen(HDC dc) {
         const double imageTail = reverse ? std::max(tailY, double(judgeY)) : std::min(tailY, double(judgeY));
         drawLongNote(x, right, judgeY, imageTail, gNoteHeight, std::min(clippedTail, double(judgeY)),
             std::max(clippedTail, double(judgeY)), color, useNoteImages, useNoteImages && bms::isScratchLane(chart, note.lane), colorIndex, 1.0f, true);
+    }
+    // A cleanly released long note keeps its remaining body, inactive, until the tail reaches the line.
+    for(auto it=gReleasedLongNotes.begin();it!=gReleasedLongNotes.end();) {
+        if(*it>=chart.notes.size()){it=gReleasedLongNotes.erase(it);continue;}
+        const auto& note=chart.notes[*it];
+        const double tailY=noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
+        if(reverse?tailY<=judgeY:tailY>=judgeY){it=gReleasedLongNotes.erase(it);continue;}
+        const int colorIndex=gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
+        const double clippedTail=std::clamp(tailY,static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
+        drawLongNote(layout.left(note.lane),layout.right(note.lane),judgeY,tailY,gNoteHeight,std::min(clippedTail,double(judgeY)),std::max(clippedTail,double(judgeY)),
+            gPalette[colorIndex].color,useNoteImages,useNoteImages&&bms::isScratchLane(chart,note.lane),colorIndex,1.0f,false);
+        ++it;
     }
     if (noteClip) RestoreDC(dc, noteClip);
     gGpuNotePass = false;
@@ -6428,7 +6444,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
             provider.set(BindingId::PlayScore,static_cast<std::int64_t>(gResultScore.value()));
             provider.set(BindingId::PlayGauge,gGrooveGauge.value());
             provider.setWide(BindingId::PlayGaugeMode,activeGaugeModeText());
-            provider.set(BindingId::PlayPaused,gPaused);
+            provider.set(BindingId::PlayPaused,gPaused);provider.set(BindingId::PlayKeyGuide,skinKeyGuideShown());
             if(!gChartOptions.crazy.contains(L"hidjudge")&&!gJudgementText.empty()&&gSkinJudgementGrade>=0){
                 provider.set(BindingId::PlayJudgementGrade,static_cast<std::int64_t>(gSkinJudgementGrade));
                 provider.set(BindingId::PlayJudgementAge,std::chrono::duration<double>(std::chrono::steady_clock::now()-gSkinJudgementAt).count());}

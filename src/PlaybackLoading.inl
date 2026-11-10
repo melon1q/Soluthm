@@ -24,7 +24,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     }
     rebuildPartialLoadSummary();
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
-    gLingeringLongNotes.clear();
+    gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(gCharts[index])));
     gFeedback.reset();
     gGrooveGauge.configure(bms::judgementNoteCount(gCharts[index]),gGrooveGaugeMode,bms::chartTotal(gCharts[index],bms::judgementNoteCount(gCharts[index])));

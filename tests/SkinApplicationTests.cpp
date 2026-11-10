@@ -121,6 +121,33 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
         at(2, 8, judge - 197) == 0xffff00, "Held long-note sprites missing");
     gHolds[2] = {};
 
+    // Releasing a held long note early leaves it on screen (inactive); it must not vanish for any frame.
+    gPlayhead = 0.4;
+    gHolds[2].start(2, 0.75, 0.25);
+    drawGameScreen(gBackBufferDc);
+    GdiFlush();
+    const auto heldBody = at(2, 8, judge - 50), heldBodyHigh = at(2, 8, judge - 20);
+    require(heldBody != 0x010203 && heldBodyHigh != 0x010203, "Held long-note body missing before the release");
+    resolveHold(2, gHolds[2].release(0.4, 0.1));
+    require(!gHolds[2].active() && !gLingeringLongNotes.empty(), "Early release did not keep the note on screen");
+    drawGameScreen(gBackBufferDc);
+    GdiFlush();
+    require(at(2, 8, judge - 50) == heldBody && at(2, 8, judge - 20) == heldBodyHigh, "Released long-note body vanished");
+    gLingeringLongNotes.clear();
+    // A clean release a moment before the tail keeps the remaining body until the tail reaches the line.
+    gHolds[2].start(2, 0.75, 0.25);
+    resolveHold(2, gHolds[2].release(0.7, 0.1));
+    require(gLingeringLongNotes.empty() && !gReleasedLongNotes.empty(), "Clean early release did not keep the remaining body");
+    drawGameScreen(gBackBufferDc);
+    GdiFlush();
+    require(at(2, 8, judge - 50) == heldBody && at(2, 8, judge - 20) == heldBodyHigh, "Cleanly released long-note body vanished");
+    gPlayhead = 0.76;
+    drawGameScreen(gBackBufferDc);
+    GdiFlush();
+    require(gReleasedLongNotes.empty(), "Released remnant stayed after the tail reached the line");
+    gReleasedLongNotes.clear();
+    gPlayhead = 0;
+
     require(applySkinFile(skin, false), "Reloading note images failed");
     require(gNoteImages.find(NotePart::Tap, false, 7) == nullptr, "Removed tap image survived reload");
     drawGameScreen(gBackBufferDc);
