@@ -1,4 +1,4 @@
-﻿#include "AudioEngine.h"
+#include "AudioEngine.h"
 #include "PlaybackLoadState.h"
 #include "PlaybackLoadJob.h"
 #include <psapi.h>
@@ -28,6 +28,9 @@ bool skinGearForMode(int gearMode);
 #include "ChartRules.h"
 #include "ChartOptions.h"
 #include "NoteEffects.h"
+#include "skin/NoteImages.h"
+#include "SkinHitEffectFiles.h"
+#include "SkinRasterImage.h"
 #include "ScrollTimeline.h"
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
@@ -97,9 +100,11 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include <commdlg.h>
 #include <shellapi.h>
 #include <shobjidl.h>
+#include <shlwapi.h>
 #include <windows.h>
 #include <uxtheme.h>
 #pragma comment(lib, "uxtheme.lib")
+#pragma comment(lib, "msimg32.lib")
 #include <gdiplus.h>
 #include <mmsystem.h>
 #include <algorithm>
@@ -219,7 +224,6 @@ constexpr UINT WM_LOAD_PROGRESS = WM_APP + 21;
 constexpr UINT WM_APPLY_SETTINGS = WM_APP + 42;
 constexpr UINT WM_RML_SETTINGS_NAVIGATE = WM_APP + 43;
 constexpr UINT WM_RML_SETTINGS_FALLBACK = WM_APP + 44;
-constexpr UINT WM_RML_SETTINGS_PICK_IMAGE = WM_APP + 45;
 constexpr UINT WM_RML_SETTINGS_ACTION = WM_APP + 46;
 constexpr UINT WM_ACCURACY_RESTART=WM_APP+47;
 constexpr int ID_COLOR_BASE = 1100;
@@ -362,6 +366,7 @@ HWND gSettingsBody{};
 int gSettingsCategory{}, gCreatingSettingsCategory{};
 std::array<int, 4> gVolumes{100, 100, 100, 100};
 int gGearPosition = 1;
+bool gSkinMirrorUi = false;
 bool gCompositionEnabled{};
 bool gDirectCompositionEnabled = true;
 CompositionPresenter gCompositionPresenter;
@@ -420,6 +425,9 @@ GrooveGauge gGrooveGauge;
 bool gResultGaugeCleared = true;
 bool gResultGaugeFailed{};
 std::array<int, 8> gLaneColors{ 4, 7, 2, 7, 2, 7, 2, 7 };
+constexpr std::array<int, 2> noteColors(int lane) {
+    return lane == 0 ? std::array{3, 4} : std::array{7, 2};
+}
 FramePacer gFramePacer;
 bool gOutputWakeReady{};
 HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{}, gListSelectedFont{}, gListLevelFont{}, gListSelectedLevelFont{};
@@ -604,7 +612,9 @@ std::chrono::steady_clock::time_point gPlaybackLoadStarted{};
 std::chrono::steady_clock::time_point gTitleFadeOutStarted{};
 constexpr auto titleFadeDuration = std::chrono::milliseconds(250);
 double gNoteSpeed = 1.0;
-int gNoteHeight = 12;
+// Test: the note height is fixed to the NoteGroup sheet cell height (36px); it is no longer a setting.
+constexpr int kFixedNoteHeight = 36;
+int gNoteHeight = kFixedNoteHeight;
 JudgementProfile gJudgementProfile = JudgementProfile::Normal;
 GrooveGaugeMode gGrooveGaugeMode = GrooveGaugeMode::Normal;
 int gTimingHintCondition=0;
@@ -861,6 +871,7 @@ void loadDisplaySettings() {
     GetPrivateProfileStringW(L"Browse", L"CustomBackground", L"", backgroundName.data(), static_cast<DWORD>(backgroundName.size()), gSettingsFile.c_str());
     gCustomBackgroundName = std::filesystem::path(backgroundName.data()).filename().wstring();
     gGearPosition = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"GearPosition", 1, gSettingsFile.c_str())), 0, 2);
+    gSkinMirrorUi = GetPrivateProfileIntW(L"Skin", L"MirrorGearUi", 0, gSettingsFile.c_str()) != 0;
     const UINT legacyComposition = GetPrivateProfileIntW(L"Display", L"DirectComposition", 1, gSettingsFile.c_str());
     gDirectCompositionEnabled = legacyComposition != 0;
     gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"GpuRendering", legacyComposition, gSettingsFile.c_str()) != 0;
@@ -901,19 +912,20 @@ void loadDisplaySettings() {
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
     gTimingHintCondition=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"TimingHintCondition",0,gSettingsFile.c_str())),0,3);
     gAccuracyLimit=static_cast<AccuracyLimit>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AccuracyLimit",0,gSettingsFile.c_str())),0,4));
-    gSkinJudgementMode=1;
-    gSkinComboMode=1;
+    gSkinJudgementMode=std::clamp(int(GetPrivateProfileIntW(L"Skin",L"JudgementMode",1,gSettingsFile.c_str())),-1,1);
+    gSkinComboMode=std::clamp(int(GetPrivateProfileIntW(L"Skin",L"ComboMode",1,gSettingsFile.c_str())),-1,1);
     gComboTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"ComboTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     gJudgementTextYOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgementTextYOffset", 0, gSettingsFile.c_str())), HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX);
     const int bufferFrames = startup.buffer;
     gSoundBufferFrames = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), bufferFrames) != SOUND_BUFFER_OPTIONS.end() ? bufferFrames : 256;
     gAudio.setBufferFrames(static_cast<uint32_t>(gSoundBufferFrames));
-    gNoteHeight = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"NoteHeight", 12, gSettingsFile.c_str())), 4, 32);
-    gNoteHeight = std::clamp(((gNoteHeight + 1) / 2) * 2, 4, 32);
+    gNoteHeight = kFixedNoteHeight;
     for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
         const std::wstring key = L"Lane" + std::to_wstring(lane);
         const UINT value = GetPrivateProfileIntW(L"NoteColors", key.c_str(), gLaneColors[lane%8], gSettingsFile.c_str());
-        if (value < gPalette.size()) gLaneColors[lane%8] = static_cast<int>(value);
+        const auto allowed = noteColors(static_cast<int>(lane));
+        if (value == static_cast<UINT>(allowed[0]) || value == static_cast<UINT>(allowed[1]))
+            gLaneColors[lane] = static_cast<int>(value);
     }
     const int resolutionWidth = startup.width;
     const int resolutionHeight = startup.height;
@@ -956,7 +968,6 @@ void saveDisplaySettings() {
     const std::wstring grooveGaugeMode = std::to_wstring(static_cast<int>(gGrooveGaugeMode));
     const std::wstring comboTextYOffset = std::to_wstring(gComboTextYOffset);
     const std::wstring judgementTextYOffset = std::to_wstring(gJudgementTextYOffset);
-    const std::wstring noteHeight = std::to_wstring(gNoteHeight);
     WritePrivateProfileStringW(L"Display", L"FPS", fps.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"NoteSubpixel", gNoteSubpixel ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"NvidiaReflex", gReflexRequested ? L"1" : L"0", gSettingsFile.c_str());
@@ -975,7 +986,6 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Skin",L"ComboMode",std::to_wstring(gSkinComboMode).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"ComboTextYOffset", comboTextYOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"JudgementTextYOffset", judgementTextYOffset.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"NoteHeight", noteHeight.c_str(), gSettingsFile.c_str());
     const std::wstring transparency = std::to_wstring(gLaneTransparency);
     WritePrivateProfileStringW(L"Display", L"LaneTransparency", transparency.c_str(), gSettingsFile.c_str());
     const std::wstring darkness = std::to_wstring(gBgaDarkness);
@@ -1304,31 +1314,6 @@ void tickBrowseMedia() {
     if (!error.empty() && error != gBrowseAudioError) {
         gBrowseAudioError = error; setStatus(L"미리보기: " + error);
     }
-}
-
-void chooseCustomBackground(HWND owner) {
-    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return;
-    const COMDLG_FILTERSPEC filters[]{{L"이미지 파일", L"*.png;*.jpg;*.jpeg;*.bmp;*.gif"}};
-    dialog->SetFileTypes(1, filters);
-    dialog->SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
-    dialog->SetTitle(L"곡 선택 배경 이미지");
-    if (FAILED(dialog->Show(owner))) return;
-    Microsoft::WRL::ComPtr<IShellItem> item;
-    PWSTR name{};
-    if (FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &name))) return;
-    const std::filesystem::path source(name); CoTaskMemFree(name);
-    std::wstring message;
-    if (!copyUserBackgroundImage(source, executableFolder() / L"Assets", gCustomBackgroundName, message)) {
-        MessageBoxW(owner, message.c_str(), L"배경 이미지", MB_ICONERROR); return;
-    }
-    gBrowseBackgroundMode = 3;
-    if (!gRmlSettingsPageActive) {
-        SendMessageW(gBrowseBackgroundChoice, CB_SETCURSEL, 3, 0);
-        setText(gCustomBackgroundLabel, gCustomBackgroundName);
-    }
-    gBrowseBackdrop.reset(); updateBrowseMedia(); saveDisplaySettings();
-    InvalidateRect(gWindow, nullptr, FALSE);
 }
 
 void updateHiddenSongsVisibility() {
@@ -2985,6 +2970,36 @@ void frameRect(HDC dc, RECT rect, COLORREF color) {
 }
 
 #include "LaneSeparator.inl"
+using sevenmania::skin::NotePart;
+sevenmania::skin::NoteImages gNoteImages;
+
+bool drawNoteImage(HDC dc, const sevenmania::skin::NoteImages::Image* image,
+    int left, double top, int right, double bottom, const RECT& clip, float opacity = 1.0f) {
+    if (!image) return false;
+    const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
+    if (!directRaster || !gNoteSubpixel || !gNoteAntialias) {
+        top = std::round(top);
+        bottom = std::round(bottom);
+    }
+    if (left >= right || top >= bottom || left >= clip.right || right <= clip.left ||
+        top >= clip.bottom || bottom <= clip.top) return true;
+    if (gGpuNotePass) {
+        return gCompositionPresenter.bitmapSprite(image->gpuBitmap.Get(),
+            D2D1::RectF(static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom)),
+            opacity, &clip);
+    }
+    if (directRaster) {
+        image->drawRaster(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
+            left, top, right, bottom, clip, opacity);
+        return true;
+    }
+    constexpr double coordinateLimit = std::numeric_limits<int>::max();
+    if (top < -coordinateLimit || bottom > coordinateLimit || bottom - top > coordinateLimit) return false;
+    const BLENDFUNCTION blend{AC_SRC_OVER, 0, static_cast<BYTE>(std::lround(opacity * 255)), AC_SRC_ALPHA};
+    return AlphaBlend(dc, left, static_cast<int>(top), right - left, static_cast<int>(bottom - top),
+        image->dc, 0, 0, image->width, image->height, blend) != FALSE;
+}
+
 void fillGameRect(HDC dc, RECT rect, COLORREF color, const RECT& clip) {
     if (gGpuNotePass) {
         gCompositionPresenter.rectangle(static_cast<float>(std::max(rect.left, clip.left)), static_cast<float>(std::max(rect.top, clip.top)),
@@ -4017,6 +4032,26 @@ void drawGameScreen(HDC dc) {
     {
     BMS_PERF_SCOPE(notesMs);
     size_t visibleNotes = 0;
+    const bool useNoteImages = !gNoteImages.empty();
+    const bool star = gChartOptions.crazy.contains(L"star");
+    const bool dark = gChartOptions.crazy.contains(L"dark2");
+    const auto drawLongNote = [&](int x, int right, double headY, double tailY, int height,
+        double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, int colorIndex, float opacity, bool held = false) {
+        const auto bodyTick = static_cast<long long>(std::floor(gPlayhead * gNoteImages.bodyFps()));
+        const auto image = [&](NotePart part) { return textured ? gNoteImages.find(part, scratch, colorIndex, bodyTick) : nullptr; };
+        if (!drawNoteImage(dc, image(NotePart::LongBody), x, std::min(headY, tailY), right,
+            std::max(headY, tailY), noteBounds, opacity)) {
+            fillGameRectSubpixel(dc, x, fallbackTop, right, fallbackBottom,
+                RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
+        }
+        if (textured && tailY != headY) {
+            const double tailTop = tailY < headY ? tailY : std::max(headY, tailY - height);
+            drawNoteImage(dc, image(NotePart::LongEnd), x, tailTop, right, tailTop + height, noteBounds, opacity);
+        }
+        if (drawNoteImage(dc, image(NotePart::LongStart), x, headY, right, headY + height, noteBounds, opacity)) return;
+        if (held) fillGameRect(dc, {x, static_cast<LONG>(headY), right, static_cast<LONG>(headY) + height}, color, noteBounds);
+        else fillGameRectSubpixel(dc, x, headY, right, headY + height, color, noteBounds);
+    };
     auto drawNote = [&](size_t noteIndex) {
         const auto& note = chart.notes[noteIndex];
         const double notePosition = bms::scrollPositionSeconds(chart, note.timeSeconds);
@@ -4035,23 +4070,30 @@ void drawGameScreen(HDC dc) {
         const double drawBottom=note.longNote()?std::max(headY+noteHeight,tailY):headY+noteHeight;
         if(drawBottom<top || drawTop>fieldBottom)return false;
         if(visibility<=0)return true;
-        COLORREF color = gPalette[gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))]].color;
-        if(gChartOptions.crazy.contains(L"star"))color=RGB(static_cast<int>((std::sin(gPlayhead*12)+1)*127),static_cast<int>((std::sin(gPlayhead*12+2)+1)*127),static_cast<int>((std::sin(gPlayhead*12+4)+1)*127));
+        const int colorIndex = gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
+        COLORREF color = gPalette[colorIndex].color;
+        if(star)color=RGB(static_cast<int>((std::sin(gPlayhead*12)+1)*127),static_cast<int>((std::sin(gPlayhead*12+2)+1)*127),static_cast<int>((std::sin(gPlayhead*12+4)+1)*127));
         if(gChartOptions.crazy.contains(L"clone") || gChartOptions.crazy.contains(L"clone2") || gChartOptions.crazy.contains(L"s-clone")) {
             const auto shadow=RGB(GetRValue(color)/3,GetGValue(color)/3,GetBValue(color)/3);
             const int copies=gChartOptions.crazy.contains(L"s-clone")?6:gChartOptions.crazy.contains(L"clone2")?3:1;
             for(int copy=0;copy<copies;++copy){const int dx=copy==0?0:(copy%2?1:-1)*(right-x)/2;const double y=headY-(reverse?-1:1)*(24+copy*12);fillGameRectSubpixel(dc,x+dx,y,right+dx,y+noteHeight,shadow,noteBounds);}
         }
-        if(gChartOptions.crazy.contains(L"dark2") || visibility<1)color=RGB(GetRValue(color)*visibility*(gChartOptions.crazy.contains(L"dark2")?.5:1),GetGValue(color)*visibility*(gChartOptions.crazy.contains(L"dark2")?.5:1),GetBValue(color)*visibility*(gChartOptions.crazy.contains(L"dark2")?.5:1));
+        const double intensity = visibility * (dark ? 0.5 : 1.0);
+        if(dark || visibility<1)color=RGB(GetRValue(color)*intensity,GetGValue(color)*intensity,GetBValue(color)*intensity);
+        const bool textured = useNoteImages && !star;
+        const bool scratch = textured && bms::isScratchLane(chart, note.lane);
+        const float opacity = static_cast<float>(std::clamp(intensity, 0.0, 1.0));
         if(note.longNote()) {
-            fillGameRectSubpixel(dc, x, drawTop, right, drawBottom, RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
-            fillGameRectSubpixel(dc, x, headY, right, headY + noteHeight, color, noteBounds);
+            drawLongNote(x, right, headY, tailY, noteHeight, drawTop, drawBottom, color, textured, scratch, colorIndex, opacity);
         } else if(gChartOptions.crazy.contains(L"spin")) {
             const auto& rotated=noteEffects::rotated(right-x,noteHeight,gPlayhead,color);
             const int left=x+(right-x-rotated.size)/2,topY=static_cast<int>(std::lround(headY))+(noteHeight-rotated.size)/2;
             if(gGpuFrame)gCompositionPresenter.sprite(rotated.pixels.data(),rotated.size,rotated.size,left,topY,rotated.size,rotated.size,rotated.id,1,true,&noteBounds);
             else if(directRaster)noteEffects::draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,rotated,left,topY,noteBounds);
-        } else fillGameRectSubpixel(dc,x,headY,right,headY+noteHeight,color,noteBounds);
+        } else if (!textured || !drawNoteImage(dc, gNoteImages.find(NotePart::Tap, scratch, colorIndex),
+            x, headY, right, headY + noteHeight, noteBounds, opacity)) {
+            fillGameRectSubpixel(dc,x,headY,right,headY+noteHeight,color,noteBounds);
+        }
         return true;
     };
     for (auto it = firstNote; it != chart.notes.end(); ++it) {
@@ -4072,7 +4114,10 @@ void drawGameScreen(HDC dc) {
         const auto& mine=chart.mines[i];if(i<gMineHit.size() && gMineHit[i])continue;
         const double y=noteY((bms::scrollPositionSeconds(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);
         if(y+gNoteHeight<top || y>fieldBottom)continue;
-        fillGameRectSubpixel(dc,layout.left(mine.lane),y,layout.right(mine.lane),y+gNoteHeight,RGB(255,48,96),noteBounds);
+        if (!useNoteImages || !drawNoteImage(dc, gNoteImages.find(NotePart::Mine, false),
+            layout.left(mine.lane), y, layout.right(mine.lane), y + gNoteHeight, noteBounds)) {
+            fillGameRectSubpixel(dc,layout.left(mine.lane),y,layout.right(mine.lane),y+gNoteHeight,RGB(255,48,96),noteBounds);
+        }
     }
     // Held notes must be drawn independently of the start-time visibility range:
     // their head can be many seconds in the past while the tail is still above us.
@@ -4082,11 +4127,13 @@ void drawGameScreen(HDC dc) {
         const auto& note = chart.notes[hold.noteIndex()];
         const int x = layout.left(note.lane);
         const int right = layout.right(note.lane);
-        const double tailY=std::clamp(noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond),static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
-        const COLORREF color = gPalette[gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))]].color;
-        fillGameRectSubpixel(dc, x, std::min(tailY,double(judgeY)), right, std::max(tailY,double(judgeY)), RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
-        RECT head{ x, judgeY, right, judgeY + gNoteHeight };
-        fillGameRect(dc, head, color, noteBounds);
+        const double tailY=noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
+        const double clippedTail=std::clamp(tailY,static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
+        const int colorIndex = gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
+        const COLORREF color = gPalette[colorIndex].color;
+        const double imageTail = reverse ? std::max(tailY, double(judgeY)) : std::min(tailY, double(judgeY));
+        drawLongNote(x, right, judgeY, imageTail, gNoteHeight, std::min(clippedTail, double(judgeY)),
+            std::max(clippedTail, double(judgeY)), color, useNoteImages, useNoteImages && bms::isScratchLane(chart, note.lane), colorIndex, 1.0f, true);
     }
     if (noteClip) RestoreDC(dc, noteClip);
     gGpuNotePass = false;
@@ -4104,12 +4151,13 @@ void drawGameScreen(HDC dc) {
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
     // Non-7K modes: when the skin provides the gear, its 7K button textures are the deck; the plain engine deck would cover them.
-    bool skinGearDeck=false;
+    bool skinGearDeck=false, externalGearDeck=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     skinGearDeck=skinGearForMode(bms::gearModeIndex(chart.mode));
+    externalGearDeck=skinGearDeck&&gSkinApplication.hasExternalGear();
 #endif
     const bool plainDeck=(chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)&&!skinGearDeck;
-    if (directRaster && !gChartOptions.crazy.contains(L"dark2")) {
+    if (directRaster && !externalGearDeck && !gChartOptions.crazy.contains(L"dark2")) {
         BMS_PERF_SCOPE(deckMs);HUD_SCOPE(LegacyDeck);
         if(plainDeck) {
             for(int lane=0;lane<layout.laneCount();++lane) {
@@ -4132,7 +4180,7 @@ void drawGameScreen(HDC dc) {
     if (gGpuFrame) {
         const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + 4, 0, gWindowHeight);
         GdiFlush();
-        if (!hybridRendererEnabled || plainDeck) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
+        if (!externalGearDeck && (!hybridRendererEnabled || plainDeck)) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
             std::max(0, std::min(gWindowWidth, fieldX + gearWidth) - left), std::min(108, gWindowHeight - deckTop), gBackBufferWidth, left, deckTop);
         gFeedback.drawSprites(fieldX, laneWidth, judgeY, gPlayhead, scratchWidth,
             [](const uint32_t* pixels, int width, int height, int left, int top, int dw, int dh, uint64_t id, float opacity) {
@@ -4766,19 +4814,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         selectSettingsCategory(int(wParam));
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         return 0;
-    case WM_RML_SETTINGS_PICK_IMAGE:
-        runSettingsImagePicker([](HWND owner) { chooseCustomBackground(owner); });
-        return 0;
     case WM_RML_SETTINGS_ACTION:
         if(wParam==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();syncRmlSettingsState();return 0;}
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(wParam==ID_SKIN_LOAD||wParam==ID_SKIN_CLEAR) {
-            if(gCapturingBindings)cancelKeyBindingCapture();
-            hideSettingsPreviewOverlay();runSkinSettingsAction(static_cast<int>(wParam));
-            if(gRmlSettingsPageActive){SetFocus(gRmlSettingsPage.window());gRmlSettingsPage.focus(wParam==ID_SKIN_LOAD?"skin-load":"skin-clear");}
-            return 0;
-        }
-#endif
         if (wParam==ID_BIND) { hideSettingsPreviewOverlay(); beginKeyBindingCapture(); }
         else if (wParam==IDCANCEL) { if(gCapturingBindings) cancelKeyBindingCapture(); }
         else if (wParam==ID_RESET_KEYS) {
@@ -4926,35 +4963,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             SendMessageW(gSpeedChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
         }
         SendMessageW(gSpeedChoice, CB_SETCURSEL, std::clamp(static_cast<int>(std::lround(gNoteSpeed * 4)) - 2, 0, 38), 0);
-        settingsControl(window, L"STATIC", L"노트 세로 크기", 0, 0, 24, 272, 330, 24);
-        gNoteHeightChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_NOTE_HEIGHT, 24, 298, 250, 220);
-        for (int height = 4; height <= 32; height += 2) {
-            const std::wstring label = std::to_wstring(height) + L" px";
-            SendMessageW(gNoteHeightChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
-        }
-        SendMessageW(gNoteHeightChoice, CB_SETCURSEL, (gNoteHeight - 4) / 2, 0);
-        gCreatingSettingsCategory = 5;
-        heading(L"콤보 · 판정 텍스트 위치", 24, 270, 710);
-        settingsControl(window, L"STATIC", L"판정 / 콤보 텍스트 Y 위치", 0, 0, 24, 312, 600, 24);
-        gJudgementTextYSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_JUDGEMENT_TEXT_Y, 24, 340, 600, 42);
-        SetWindowSubclass(gJudgementTextYSlider, settingsPreviewTrackbarSubclass, 1, 0);
-        SendMessageW(gJudgementTextYSlider, TBM_SETRANGE, TRUE, MAKELPARAM(HUD_TEXT_Y_MIN, HUD_TEXT_Y_MAX));
-        SendMessageW(gJudgementTextYSlider, TBM_SETLINESIZE, 0, 1);
-        SendMessageW(gJudgementTextYSlider, TBM_SETPAGESIZE, 0, 16);
-        SendMessageW(gJudgementTextYSlider, TBM_SETTICFREQ, 32, 0);
-        SendMessageW(gJudgementTextYSlider, TBM_SETPOS, TRUE, gJudgementTextYOffset);
-        gJudgementTextYValue = settingsControl(window, L"STATIC", hudTextYOffsetLabel(gJudgementTextYOffset).c_str(), 0, 0, 650, 348, 90, 24);
-        gCreatingSettingsCategory = 0;
-        settingsControl(window, L"STATIC", L"기어 위치", 0, 0, 24, 1390, 300, 24);
-        gGearChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_GEAR_POSITION, 24, 1420, 300, 140);
-        for (const wchar_t* name : {L"왼쪽", L"가운데", L"오른쪽"}) SendMessageW(gGearChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
-        SendMessageW(gGearChoice, CB_SETCURSEL, gGearPosition, 0);
-        settingsControl(window, L"STATIC", L"레인 투명도", 0, 0, 24, 330, 300, 24);
-        gLaneTransparencySlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_LANE_TRANSPARENCY, 24, 360, 270, 42);
-        SendMessageW(gLaneTransparencySlider, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
-        SendMessageW(gLaneTransparencySlider, TBM_SETTICFREQ, 10, 0);
-        SendMessageW(gLaneTransparencySlider, TBM_SETPOS, TRUE, gLaneTransparency);
-        gLaneTransparencyValue = settingsControl(window, L"STATIC", (std::to_wstring(gLaneTransparency) + L"%").c_str(), 0, 0, 310, 369, 65, 24);
         settingsControl(window, L"STATIC", L"레인 커버", 0, 0, 400, 330, 330, 24);
         gLaneCoverSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_LANE_COVER, 400, 360, 270, 42);
         SetWindowSubclass(gLaneCoverSlider, settingsPreviewTrackbarSubclass, 1, 0);
@@ -5000,37 +5008,13 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gHelp = settingsControl(window, L"BUTTON", L"사용법", WS_TABSTOP | BS_PUSHBUTTON, ID_HELP, 392, 190, 130, 40);
         gSettingsKeys = settingsControl(window, L"STATIC", keySummary().c_str(), 0, ID_SETTINGS_KEYS, 24, 245, 706, 48);
         gCreatingSettingsCategory=0;
-        heading(L"레인별 노트 색상", 24, 940, 490);
-        heading(L"구분선", 570, 940, 160);
-        for (int lane = 0; lane < 8; ++lane) {
-            const int y = 992 + lane * 44;
-            const std::wstring label = lane == 0 ? L"스크래치" : std::to_wstring(lane) + L"번 건반";
-            settingsControl(window, L"STATIC", label.c_str(), 0, 0, 32, y + 5, 120, 26);
-            HWND combo = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL, ID_COLOR_BASE + lane, 174, y, 320, 330);
-            gColorChoices[static_cast<size_t>(lane)] = combo;
-            SendMessageW(combo, CB_SETITEMHEIGHT, 0, 24);
-            SendMessageW(combo, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), 24);
-            for (const auto& color : gPalette) SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(color.name));
-            SendMessageW(combo, CB_SETCURSEL, gLaneColors[static_cast<size_t>(lane)], 0);
-        }
-        for (size_t i = 0; i < gSeparatorButtons.size(); ++i) {
-            const std::wstring label = i == 0 ? L"SCR | 1" : std::to_wstring(i) + L" | " + std::to_wstring(i + 1);
-            HWND button = settingsControl(window, L"BUTTON", label.c_str(), WS_TABSTOP | BS_AUTOCHECKBOX | BS_PUSHLIKE, ID_SEPARATOR_BASE + static_cast<int>(i), 570, 992 + static_cast<int>(i) * 44, 150, 28);
-            gSeparatorButtons[i] = button;
-            SendMessageW(button, BM_SETCHECK, gLaneSeparators[i] ? BST_CHECKED : BST_UNCHECKED, 0);
-        }
         gCreatingSettingsCategory=0;
         settingsControl(window,L"BUTTON",L"컨트롤러 입력 설정...",WS_TABSTOP|BS_PUSHBUTTON,ID_CONTROLLER_SETTINGS,24,1490,320,36);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         gCreatingSettingsCategory = 5;
         heading(L"외부 스킨",24,96,700);
         gSkinNativeStatus=settingsControl(window,L"STATIC",skinSummary().c_str(),0,0,24,136,700,55);
-        settingsControl(window,L"BUTTON",L"스킨 불러오기...",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_LOAD,24,200,220,36);
-        settingsControl(window,L"BUTTON",L"기본 화면으로 복원",WS_TABSTOP|BS_PUSHBUTTON,ID_SKIN_CLEAR,265,200,220,36);
-        for(int i=0;i<2;++i){settingsControl(window,L"STATIC",i?L"콤보 렌더링":L"판정 렌더링",0,0,24,430+i*85,220,24);
-            HWND choice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,i?ID_SKIN_COMBO_MODE:ID_SKIN_JUDGEMENT_MODE,260,430+i*85,260,150);
-            for(const auto* label:{L"스킨 설정",L"폰트",L"이미지"})SendMessageW(choice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
-            SendMessageW(choice,CB_SETCURSEL,(i?gSkinComboMode:gSkinJudgementMode)+1,0);(i?gSkinComboChoice:gSkinJudgementChoice)=choice;}
+        settingsControl(window,L"STATIC",L"스킨 변경은 SevenMania 런처의 스킨 탭에서 할 수 있습니다.",0,0,24,205,700,45);
 
 #endif
         gCreatingSettingsCategory = 2;
@@ -5067,10 +5051,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         percentageSetting(L"미리보기 음악 볼륨", ID_PREVIEW_VOLUME, 570, gPreviewVolume, gPreviewVolumeSlider, gPreviewVolumeValue);
         gCreatingSettingsCategory = 3;
         heading(L"기타", 24, 96, 710);
-        settingsControl(window, L"BUTTON", L"배경 이미지 불러오기", WS_TABSTOP | BS_PUSHBUTTON, ID_CUSTOM_BACKGROUND, 24, 224, 240, 40);
-        gCustomBackgroundLabel = settingsControl(window, L"STATIC", gCustomBackgroundName.c_str(), 0, 0, 24, 274, 706, 28);
-        percentageSetting(L"배경 블러 강도", ID_BACKGROUND_BLUR, 326, gBackgroundBlur, gBackgroundBlurSlider, gBackgroundBlurValue);
-        percentageSetting(L"배경 불투명도", ID_BACKGROUND_OPACITY, 424, gBackgroundOpacity, gBackgroundOpacitySlider, gBackgroundOpacityValue);
         heading(L"시스템 자원 사용량", 24, 520, 710);
         gResourceUsageChoice = settingsControl(window, L"BUTTON", L"시스템 자원 사용량 보기", WS_TABSTOP | BS_AUTOCHECKBOX,
             ID_RESOURCE_USAGE, 24, 556, 420, 32);
@@ -5163,8 +5143,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             if (item->itemState & ODS_FOCUS) DrawFocusRect(item->hDC, &item->rcItem);
             return TRUE;
         }
-        if (item->CtlID >= ID_COLOR_BASE && item->CtlID < ID_COLOR_BASE + 8 && item->itemID < gPalette.size()) {
-            const auto& color = gPalette[item->itemID];
+        if (item->CtlID >= ID_COLOR_BASE && item->CtlID < ID_COLOR_BASE + 8 && item->itemID < 2) {
+            const auto& color = gPalette[noteColors(item->CtlID - ID_COLOR_BASE)[item->itemID]];
             fillRect(item->hDC, item->rcItem, (item->itemState & ODS_SELECTED) ? RGB(34, 57, 79) : RGB(25, 32, 43));
             RECT swatch{ item->rcItem.left + 8, item->rcItem.top + 4, item->rcItem.left + 66, item->rcItem.bottom - 4 };
             fillRect(item->hDC, swatch, color.color);
@@ -5207,10 +5187,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             return 0;
         }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(id==ID_SKIN_LOAD||id==ID_SKIN_CLEAR){if(gCapturingBindings)cancelKeyBindingCapture();hideSettingsPreviewOverlay();runSkinSettingsAction(id);return 0;}
 #endif
         if(id==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();return 0;}
-        if (id == ID_CUSTOM_BACKGROUND) { chooseCustomBackground(window); return 0; }
         if (id == ID_LOW_LATENCY && HIWORD(wParam) == CBN_SELCHANGE) {
             applyNativeSetting(id, int(SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0))); return 0;
         }
@@ -5239,12 +5217,14 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             if (selection < 0) return 0;
             id = bms::SettingsController::canonicalId(id);
             int value = selection;
+            if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8 && selection < 2)
+                value = noteColors(id - ID_COLOR_BASE)[selection];
             if (id == ID_FPS) {
                 if (selection >= int(frameRateValues.size())) return 0;
                 value = frameRateValues[selection];
             } else if (id == ID_SPEED) value = selection + 2;
             else if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE)value=selection-1;
-            else if (id == ID_NOTE_HEIGHT) value = 4 + selection * 2;
+            else if (id == ID_NOTE_HEIGHT) value = kFixedNoteHeight;
             else if (id == ID_BGA_DARKNESS) value = selection * 10;
             else if (id == ID_SCREEN_MODE) value = 2 - selection;
             else if (id == ID_SOUND_BUFFER) {
@@ -6047,7 +6027,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 return 0;
             }
             int lane = keyLane(wParam, lParam);
-            if (lane >= 0) { if((lParam&(1LL<<30))!=0)return 0;gKeyboardPressed[lane]=true;pressLane(lane); return 0; }
+            // Bit 30 is the state of the side-less VK_SHIFT, so pressing Right Shift while Left Shift is
+            // held looks like an auto-repeat. Only ignore it when this lane is already down.
+            if (lane >= 0) { if((lParam&(1LL<<30))!=0&&gKeyboardPressed[lane])return 0;gKeyboardPressed[lane]=true;pressLane(lane); return 0; }
         } else if (gShowingResult) {
             if (gResultFade.active()) return 0;
             if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
@@ -6316,24 +6298,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-bool loadRasterPngFile(const std::filesystem::path& path, TurntableImage& image, UINT expectedWidth = 0, UINT expectedHeight = 0) {
-    Gdiplus::Bitmap bitmap(path.c_str());
-    const UINT width = bitmap.GetWidth(), height = bitmap.GetHeight();
-    if (bitmap.GetLastStatus() != Gdiplus::Ok || width == 0 || height == 0 || width > 4096 || height > 4096 ||
-        (expectedWidth && width != expectedWidth) || (expectedHeight && height != expectedHeight)) return false;
-    Gdiplus::Rect bounds(0, 0, static_cast<INT>(width), static_cast<INT>(height));
-    Gdiplus::BitmapData data{};
-    if (bitmap.LockBits(&bounds, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &data) != Gdiplus::Ok) return false;
-    std::vector<uint32_t> pixels(static_cast<size_t>(width) * height);
-    const auto* bytes = static_cast<const uint8_t*>(data.Scan0);
-    for (UINT y = 0; y < height; ++y) {
-        const auto* row = reinterpret_cast<const uint32_t*>(bytes + static_cast<ptrdiff_t>(y) * data.Stride);
-        std::copy_n(row, width, pixels.data() + static_cast<size_t>(y) * width);
-    }
-    bitmap.UnlockBits(&data);
-    return image.setPixels(static_cast<int>(width), static_cast<int>(height), pixels.data());
-}
-
 bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& image) {
     return loadRasterPngFile(path, image, 64, 64);
 }
@@ -6401,7 +6365,8 @@ bool skinCoversLegacySlots(int left,int top,int right,int bottom){return gSkinAp
 bool skinGearForMode(int gearMode){return gSkinApplication.active()&&gSkinApplication.supports(sevenmania::skin::ScreenKind::Play)&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 bool skinDrawsKeyGuides(int gearMode){return gSkinApplication.hasKeyGuides()&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 void prepareSkinForPlayback(){
-    if((!gPlaying&&!gPlaybackLoad.preparing())||(!gPlaybackLoad.preparing()&&!gSkinApplication.hasImageHud())||!gCompositionEnabled||gGpuUnavailable)return;
+    const bool gpuNotes = !hybridRendererEnabled && !gNoteImages.empty();
+    if((!gPlaying&&!gPlaybackLoad.preparing())||(!gPlaybackLoad.preparing()&&!gSkinApplication.hasImageHud()&&!gpuNotes)||!gCompositionEnabled||gGpuUnavailable)return;
     gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);gCompositionPresenter.setVsync(gTargetFps==vsyncFps);gCompositionPresenter.setAntialias(gNoteAntialias);
     const bool previous=gGpuFrame;
     if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}

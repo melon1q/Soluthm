@@ -63,7 +63,12 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         gVolumes[id - ID_VOLUME_BASE] = value;
         gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]); return true;
     }
-    if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8) { gLaneColors[id - ID_COLOR_BASE] = value; return true; }
+    if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8) {
+        const auto colors = noteColors(id - ID_COLOR_BASE);
+        if (value != colors[0] && value != colors[1]) return false;
+        gLaneColors[id - ID_COLOR_BASE] = value;
+        return true;
+    }
     if (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7) { gLaneSeparators[id - ID_SEPARATOR_BASE] = value != 0; return true; }
     switch (id) {
     case ID_FPS: gTargetFps = value; gFramePacer.reset(value); break;
@@ -81,7 +86,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_PREVIEW_START: gPreviewStartMode=std::clamp(value,0,2);break;
     case ID_TIMING_HINT: gTimingHintCondition=value;gTimingHint=0;break;
     case ID_ACCURACY_LIMIT: gAccuracyLimit=static_cast<AccuracyLimit>(value);clearAccuracyRestart();break;
-    case ID_NOTE_HEIGHT: gNoteHeight = value; break;
+    case ID_NOTE_HEIGHT: gNoteHeight = kFixedNoteHeight; break;   // fixed, not a setting
     case ID_GEAR_POSITION:
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if((gGearPosition==0&&value==2)||(gGearPosition==2&&value==0)){const int choice=MessageBoxW(gSettingsWindow,L"주변 UI 사물의 위치를 좌우 반전해 배치할까요?",L"기어 배치 전환",MB_YESNOCANCEL|MB_ICONQUESTION);if(choice==IDCANCEL)return false;gSkinMirrorUi=choice==IDYES;}
@@ -232,11 +237,12 @@ void refreshSettingControls(int id) {
     else if (_wcsicmp(type, L"Button") == 0) SendMessageW(control, BM_SETCHECK, value ? BST_CHECKED : BST_UNCHECKED, 0);
     else {
         int option = value;
+        if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8) option = value == noteColors(id - ID_COLOR_BASE)[1] ? 1 : 0;
         if (id == ID_FPS) option = frameRateIndex(value);
         if (id == ID_SPEED) option = value - 2;
         if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE)option=value+1;
         if (id == ID_BGA_DARKNESS) option = value / 10;
-        if (id == ID_NOTE_HEIGHT) option = (value - 4) / 2;
+        if (id == ID_NOTE_HEIGHT) option = 0;
         if (id == ID_SCREEN_MODE) option = 2 - value;
         if (id == ID_SOUND_BUFFER) option = int(std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), value) - SOUND_BUFFER_OPTIONS.begin());
         SendMessageW(control, CB_SETCURSEL, option, 0);

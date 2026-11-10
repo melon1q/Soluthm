@@ -388,6 +388,17 @@ public:
     void rectangle(float left, float top, float right, float bottom, COLORREF color, float opacity = 1.0f) {
         if (left < right && top < bottom) rectangles_.push_back({{left, top, right, bottom}, color, {}, std::clamp(opacity, 0.0f, 1.0f)});
     }
+    bool bitmapSprite(ID2D1Bitmap* bitmap, D2D1_RECT_F bounds, float opacity, const RECT* clip = nullptr) {
+        if (!bitmap) return false;
+        rectangles_.push_back({bounds, 0, Ptr<ID2D1Bitmap>(bitmap), opacity});
+        if (clip) {
+            auto& rectangle = rectangles_.back();
+            rectangle.clipped = true;
+            rectangle.clip = D2D1::RectF(static_cast<float>(clip->left), static_cast<float>(clip->top),
+                static_cast<float>(clip->right), static_cast<float>(clip->bottom));
+        }
+        return true;
+    }
     bool sprite(const uint32_t* pixels, int width, int height, int left, int top, int drawWidth, int drawHeight,
         uint64_t id, float opacity = 1, bool premultiplied = true, const RECT* clip = nullptr) {
         if (!drawingTarget_ || !pixels || width <= 0 || height <= 0) return false;
@@ -413,10 +424,8 @@ public:
             sprites_.push_back(std::move(entry)); found = std::prev(sprites_.end());
         }
         found->used = ++spriteClock_;
-        rectangles_.push_back({D2D1::RectF(static_cast<float>(left), static_cast<float>(top),
-            static_cast<float>(left + drawWidth), static_cast<float>(top + drawHeight)), 0, found->bitmap, opacity});
-        if(clip && !rectangles_.empty()){auto& rectangle=rectangles_.back();rectangle.clipped=true;rectangle.clip=D2D1::RectF(static_cast<float>(clip->left),static_cast<float>(clip->top),static_cast<float>(clip->right),static_cast<float>(clip->bottom));}
-        return true;
+        return bitmapSprite(found->bitmap.Get(), D2D1::RectF(static_cast<float>(left), static_cast<float>(top),
+            static_cast<float>(left + drawWidth), static_cast<float>(top + drawHeight)), opacity, clip);
     }
     void deck(const uint32_t* pixels, int width, int height, int stride, int left, int top) {
         if (width <= 0 || height <= 0) return;

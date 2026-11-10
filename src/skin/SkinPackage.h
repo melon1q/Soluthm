@@ -89,6 +89,7 @@ struct SkinPackage {
     SkinManifest manifest;
     std::map<std::string, SkinResource> resources;
     std::map<ScreenKind, SkinScreen> screens;
+    std::shared_ptr<const Bytes> hitSplash;
 };
 struct Limits {
     std::uint64_t archiveBytes = 64ull << 20, totalBytes = 128ull << 20;

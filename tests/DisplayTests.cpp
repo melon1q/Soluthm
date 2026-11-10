@@ -299,14 +299,14 @@ int wmain(int argc, wchar_t** argv) {
         gCharts.push_back(std::move(noteChart)); gActiveChartIndex = 0; gHit.assign(2, 0);
         gNoteSpeed = 1; gPlayhead = 0; gBgaActiveImages.fill(L""); gBgaBackplateDirty = true;
         drawGameScreen(gBackBufferDc); GdiFlush();
-        const LaneLayout gameLayout{ (gWindowWidth - 556) / 2, 68, 104 };
+        const LaneLayout gameLayout{ (gWindowWidth - 492) / 2, 60, 108 };
         const int originX = gameLayout.left(3) + 20;
         require(gGrooveGauge.value() == 20.0 &&
             (static_cast<const uint32_t*>(gBackBufferPixels)[(judgementLineY(gWindowHeight) + 126) * gWindowWidth + gameLayout.left(0) + 6] & 0xffffffu) == 0xffffffu,
             "gauge must start full and render white");
-        require(gameLayout.width(0) == 104 && gameLayout.width(1) == 68 && gameLayout.width(2) == 60 &&
-            gameLayout.width(3) == 68 && gameLayout.width(4) == 60 && gameLayout.width(5) == 68 &&
-            gameLayout.width(6) == 60 && gameLayout.width(7) == 68 && gameLayout.totalWidth() == 556 &&
+        require(gameLayout.width(0) == 108 && gameLayout.width(1) == 60 && gameLayout.width(2) == 48 &&
+            gameLayout.width(3) == 60 && gameLayout.width(4) == 48 && gameLayout.width(5) == 60 &&
+            gameLayout.width(6) == 48 && gameLayout.width(7) == 60 && gameLayout.totalWidth() == 492 &&
             gameLayout.right(0) == gameLayout.left(1) && gameLayout.width(1) < 74,
             "narrow white-key geometry and lane alignment");
         const COLORREF noteColor = gPalette[gLaneColors[3]].color;
@@ -357,11 +357,12 @@ int wmain(int argc, wchar_t** argv) {
         gCharts[0].scroll.clear();
         gCharts[0].notes = originalNotes; gPlayhead = 0;
         gGpuFrame = false; gCompositionPresenter.reset();
+        gNoteHeight = 12;   // the game fixes 36 px; this check measures a 12 px note
         drawGameScreen(gBackBufferDc); GdiFlush();
         const auto* notePixels = static_cast<const uint32_t*>(gBackBufferPixels);
         require((notePixels[10 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu) &&
             (notePixels[18 * gWindowWidth + originX] & 0x00ffffffu) != (expectedColor & 0x00ffffffu),
-            "default note height should remain 12 pixels");
+            "note height 12 pixels were not rendered");
         gNoteHeight = 20;
         drawGameScreen(gBackBufferDc); GdiFlush();
         require((static_cast<const uint32_t*>(gBackBufferPixels)[18 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu),
@@ -498,8 +499,8 @@ int wmain(int argc, wchar_t** argv) {
         }
         gSettingsFile = std::filesystem::path(argv[1]) / L"display-note-height.ini";
         gNoteHeight = 22; saveDisplaySettings();
-        gNoteHeight = 12; loadDisplaySettings();
-        require(gNoteHeight == 22, "note height setting was not persisted and restored");
+        loadDisplaySettings();
+        require(gNoteHeight == kFixedNoteHeight, "note height must stay fixed regardless of saved settings");
         const bool compositionBefore = gCompositionEnabled, directCompositionBefore = gDirectCompositionEnabled;
         WritePrivateProfileStringW(L"Display", L"GpuRendering", nullptr, gSettingsFile.c_str());
         WritePrivateProfileStringW(L"Display", L"DirectComposition", L"0", gSettingsFile.c_str());

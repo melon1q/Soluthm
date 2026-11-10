@@ -8,7 +8,7 @@ geometry, and adds the second-player parts (gear-*-p2-*) that DP / PMS need. Key
 skin's own 7K white-key / black-key resources, so every mode uses the 7K button textures. Key guide
 text elements follow their lanes; the game fills them with the lane's bound key name at run time.
 
-Lane widths mirror LaneLayout (src/LaneLayout.h) and Main.cpp's DP sizing (key 45 / scratch 68),
+Lane widths mirror LaneLayout (src/LaneLayout.h) and Main.cpp's DP sizing (key 40 / scratch 68),
 so the skin gear lines up with the engine's notes. Idempotent: re-running replaces generated data.
 
 Usage: python tools/generate-gear-modes.py <skin.semaskin> [output.semaskin]
@@ -19,17 +19,17 @@ import sys
 import zipfile
 
 CENTER = 342.0           # gear center at the left layout position
-BASE_WIDTH = 556.0       # 7K gear panel width
-BASE_LEFT = CENTER - BASE_WIDTH / 2   # 64
+BASE_WIDTH = 492.0       # 7K gear panel width: 108 + 4*60 + 3*48
+BASE_LEFT = CENTER - BASE_WIDTH / 2   # 96
 KEY_Y, KEY_H = 731, 63
 RIM_CENTER_Y = 719 + 47  # vertical center of the scratch rim
 
 MODES = {
     # name: (players, keys, popn, key width, scratch width)
-    "5k": (1, 5, False, 68, 104),
-    "10k": (2, 5, False, 45, 68),
-    "14k": (2, 7, False, 45, 68),
-    "pms": (1, 7, True, 68, 68),
+    "5k": (1, 5, False, 60, 108),
+    "10k": (2, 5, False, 40, 68),
+    "14k": (2, 7, False, 40, 68),
+    "pms": (1, 7, True, 60, 60),
 }
 
 
@@ -46,7 +46,7 @@ class Layout:
         key = lane % 8
         if lane >= 8 and self.players == 1 or key > self.keys:
             return 0
-        return self.sw if key == 0 else self.kw + (0 if key % 2 == 1 else -8)
+        return self.sw if key == 0 else self.kw if key % 2 == 1 else self.kw * 4 // 5
 
     def position(self, lane):
         if self.popn or self.players != 2:
