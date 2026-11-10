@@ -1,6 +1,7 @@
 ﻿#include "SharedStartupSettings.h"
 #include "skin/SkinPackage.h"
 #include "SkinHitEffectFiles.h"
+#include "SkinNoteGroupFiles.h"
 #include "SkinRasterImage.h"
 #include "UserBackground.h"
 #include <wrl/client.h>

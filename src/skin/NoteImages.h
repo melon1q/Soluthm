@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "../SkinNoteGroupFiles.h"
 
 namespace sevenmania::skin {
 enum class NotePart { Tap, LongStart, LongBody, LongEnd, Mine };
@@ -87,7 +88,9 @@ public:
     }
 
     // Returns human-readable warnings (ignored sheet, bad manifest values) for the host to log.
-    std::vector<std::wstring> load(const std::filesystem::path& skinFile) {
+    // "sheetName" picks Notes/<sheetName>-NoteGroup.png; empty means Notes/NoteGroup.png, or else the
+    // first <name>-NoteGroup.png in name order.
+    std::vector<std::wstring> load(const std::filesystem::path& skinFile, const std::wstring& sheetName = {}) {
         std::vector<std::wstring> warnings;
         constexpr std::array names{
             std::array<const wchar_t*, 5>{L"normal.png", L"long-start.png", L"long-body.png", L"long-end.png", L"mine.png"},
@@ -104,8 +107,21 @@ public:
         }
         // Without Notes/NoteGroup.ini the sheet is the 324x360 ModernChic layout. The ini can
         // declare any other layout; see docs/SkinAssetFolders.md.
-        const auto layout = readSheetLayout(notes / L"NoteGroup.ini");
-        const auto sheetPath = notes / L"NoteGroup.png";
+        auto sheetPath = notes / L"NoteGroup.png";
+        const auto namedSheets = skinNoteGroupFiles(notes.parent_path());
+        bool chosen = false;
+        if (!sheetName.empty()) {
+            const auto found = std::find_if(namedSheets.begin(), namedSheets.end(),
+                [&](const auto& sheet) { return _wcsicmp(sheet.first.c_str(), sheetName.c_str()) == 0; });
+            if (found != namedSheets.end()) { sheetPath = found->second; chosen = true; }
+            else warnings.push_back(L"Notes/" + sheetName + L"-NoteGroup.png was selected but does not exist; using the automatic sheet.");
+        }
+        if (!chosen && !std::filesystem::is_regular_file(sheetPath, ec) && !namedSheets.empty())
+            sheetPath = namedSheets.front().second;
+        const auto sheetLabel = L"Notes/" + sheetPath.filename().wstring();
+        auto iniPath = sheetPath;
+        iniPath.replace_extension(L".ini");
+        const auto layout = readSheetLayout(iniPath);
         const bool hasSheet = std::filesystem::is_regular_file(sheetPath, ec);
         std::unique_ptr<Gdiplus::Bitmap> group;
         bool validGroup = false;
@@ -113,11 +129,12 @@ public:
             group = std::make_unique<Gdiplus::Bitmap>(sheetPath.c_str(), FALSE);
             const int width = static_cast<int>(group->GetWidth()), height = static_cast<int>(group->GetHeight());
             if (group->GetLastStatus() != Gdiplus::Ok) {
-                warnings.push_back(L"Notes/NoteGroup.png could not be decoded and was ignored.");
+                warnings.push_back(sheetLabel + L" could not be decoded and was ignored.");
             } else if (layout.width > 0 && (width != layout.width || height != layout.height)) {
-                warnings.push_back(L"Notes/NoteGroup.png is " + std::to_wstring(width) + L"x" + std::to_wstring(height) +
+                warnings.push_back(sheetLabel + L" is " + std::to_wstring(width) + L"x" + std::to_wstring(height) +
                     L" but the layout expects " + std::to_wstring(layout.width) + L"x" + std::to_wstring(layout.height) +
-                    (layout.declared ? L" (Notes/NoteGroup.ini)." : L". Add Notes/NoteGroup.ini to declare a different layout."));
+                    (layout.declared ? L" (" + iniPath.filename().wstring() + L")." :
+                        L". Add " + iniPath.filename().wstring() + L" next to the sheet to declare a different layout."));
             } else {
                 validGroup = true;
             }

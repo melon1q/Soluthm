@@ -4,9 +4,11 @@ struct SkinField {
     std::wstring key, fallback, baseline, initial;
     bool path{}, choice{}, numeric{}, check{};
     int minimum{}, maximum{};
+    bool named{};   // value is a name from launcherNoteGroups (item data 0 = automatic)
 };
 std::vector<SkinField> skinFields;
-HWND customFps{}, hitEffectChoice{};
+HWND customFps{}, hitEffectChoice{}, noteGroupChoice{};
+std::vector<std::wstring> launcherNoteGroups;
 
 
 std::wstring skinPathEncode(const std::wstring& path){int n=WideCharToMultiByte(CP_UTF8,0,path.data(),int(path.size()),nullptr,0,nullptr,nullptr);std::string bytes(n,0);WideCharToMultiByte(CP_UTF8,0,path.data(),int(path.size()),bytes.data(),n,nullptr,nullptr);std::wstring out=L"utf8:";for(unsigned char c:bytes){out+=L"0123456789abcdef"[c>>4];out+=L"0123456789abcdef"[c&15];}return out;}
@@ -21,6 +23,11 @@ bool validSkinNumber(const std::wstring& value, int minimum, int maximum) {
 }
 std::wstring skinFieldValue(const SkinField& field) {
     if (field.check) return SendMessageW(field.control, BM_GETCHECK, 0, 0) == BST_CHECKED ? L"1" : L"0";
+    if (field.named) {
+        const int index = selected(field.control);
+        const auto item = index < 0 ? 0 : static_cast<size_t>(SendMessageW(field.control, CB_GETITEMDATA, index, 0));
+        return item > 0 && item <= launcherNoteGroups.size() ? skinSettingEncode(launcherNoteGroups[item - 1]) : std::wstring();
+    }
     if (field.choice) {
         const int index = selected(field.control);
         return index < 0 ? field.fallback : std::to_wstring(SendMessageW(field.control, CB_GETITEMDATA, index, 0));
@@ -42,7 +49,41 @@ void selectSkinChoice(HWND control, const std::wstring& value, const std::wstrin
     }
     select(control, fallbackIndex);
 }
+std::filesystem::path launcherSkinFile() {
+    wchar_t path[32768]{};
+    GetWindowTextW(GetDlgItem(window,60), path, 32768);
+    auto skin = std::filesystem::path(path);
+    if (skin.empty()) {
+        const auto skins = base / L"Assets/Skins";
+        skin = skins / L"DefaultSkin/DefaultReference.semaskin";
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(skin,error)) skin = skins / L"DefaultReference.semaskin";
+    }
+    return skin;
+}
+// Lists Notes/<name>-NoteGroup.png of the selected skin folder; the label is the name before "-NoteGroup".
+void refreshLauncherNoteGroups(const std::wstring* wanted = nullptr) {
+    std::wstring name;
+    if (wanted) name = *wanted;
+    else {
+        const auto old = selected(noteGroupChoice);
+        const auto item = old < 0 ? 0 : static_cast<size_t>(SendMessageW(noteGroupChoice, CB_GETITEMDATA, old, 0));
+        name = old < 0 ? skinSettingDecode(sevenmania::iniText(config,L"Skin",L"NoteGroup"))
+            : item > 0 && item <= launcherNoteGroups.size() ? launcherNoteGroups[item - 1] : std::wstring();
+    }
+    launcherNoteGroups.clear();
+    for (auto& entry : skinNoteGroupFiles(launcherSkinFile().parent_path())) launcherNoteGroups.push_back(entry.first);
+    SendMessageW(noteGroupChoice,CB_RESETCONTENT,0,0);
+    addSkinChoice(noteGroupChoice,0,L"자동 / 기본");
+    int chosen = 0;
+    for (size_t i = 0; i < launcherNoteGroups.size(); ++i) {
+        addSkinChoice(noteGroupChoice,int(i + 1),launcherNoteGroups[i]);
+        if (_wcsicmp(launcherNoteGroups[i].c_str(), name.c_str()) == 0) chosen = int(i + 1);
+    }
+    select(noteGroupChoice, chosen);
+}
 void refreshLauncherHitEffects() {
+    refreshLauncherNoteGroups();
     const auto old = selected(hitEffectChoice);
     const auto value = old < 0 ? sevenmania::iniText(config,L"Skin",L"HitEffect") :
         std::to_wstring(SendMessageW(hitEffectChoice, CB_GETITEMDATA, old, 0));
@@ -77,6 +118,9 @@ void reloadSkinFields() {
         if (field.control == hitEffectChoice) {
             refreshLauncherHitEffects();
             selectSkinChoice(field.control,value,field.fallback);
+        } else if (field.named) {
+            const auto name = skinSettingDecode(value);
+            refreshLauncherNoteGroups(&name);
         } else if (field.choice) selectSkinChoice(field.control,value,field.fallback);
         else if (field.check) SendMessageW(field.control,BM_SETCHECK,value==L"0"?BST_UNCHECKED:BST_CHECKED,0);
         else SetWindowTextW(field.control,(field.path ? skinPathDecode(value) : value).c_str());
@@ -137,6 +181,9 @@ void createSkinSettings() {
         addSkinChoice(input,lane==0?4:2,lane==0?L"빨강":L"파랑");
         skinFields.push_back({input,L"NoteColors",L"Lane"+std::to_wstring(lane),lane==0?L"4":lane%2?L"7":L"2",{},{},false,true});
     }
+    caption(L"노트 이미지",35,482);
+    noteGroupChoice=control(L"COMBOBOX",L"",210,482,220,180,79,2,CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);
+    skinFields.push_back({noteGroupChoice,L"Skin",L"NoteGroup",L"",{},{},false,false,false,false,0,0,true});
     reloadSkinFields();
 }
 void pickSkinAsset(bool skin){

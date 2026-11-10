@@ -229,6 +229,30 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     require(bodyAt(1) == bodyAt(0), "A single-frame body must stay static");
     std::filesystem::remove(notes / L"NoteGroup.ini");
     std::filesystem::remove(notes / L"NoteGroup.png");
+
+    // Named sheets: <name>-NoteGroup.png with its own <name>-NoteGroup.ini.
+    save(notes / L"000-NoteGroup.png", sheet, 100, 72);
+    save(notes / L"001-NoteGroup.png", sheet, 100, 72);
+    for (const auto* name : {"000", "001"}) {
+        std::ofstream ini(notes / (std::wstring(name, name + 3) + L"-NoteGroup.ini"));
+        ini << "[Sheet]\nWidth=100\nHeight=72\nCellHeight=36\n[Parts]\nLongStart=36\nLongBody=0\nLongEnd=36\n[normal-white]\nX=" << (name[2] == '0' ? 10 : 30) << "\nWidth=20\n";
+    }
+    const auto names = skinNoteGroupFiles(skin.parent_path());
+    require(names.size() == 2 && names[0].first == L"000" && names[1].first == L"001", "Named sheets were not listed by name");
+    warnings = gNoteImages.load(skin);
+    const auto* automatic = gNoteImages.find(NotePart::Tap, false, 7);
+    require(warnings.empty() && automatic && automatic->pixels[0] == 0xff00000au, "Automatic selection did not use the first named sheet");
+    warnings = gNoteImages.load(skin, L"001");
+    require(warnings.empty() && gNoteImages.find(NotePart::Tap, false, 7)->pixels[0] == 0xff00001eu,
+        "Selected named sheet or its own ini was not used");
+    warnings = gNoteImages.load(skin, L"nope");
+    require(warnings.size() == 1 && gNoteImages.find(NotePart::Tap, false, 7), "Missing selected sheet was not reported");
+    require(skinSettingDecode(skinSettingEncode(L"한글-1")) == L"한글-1" && skinSettingEncode(L"").empty(),
+        "Sheet name setting round trip failed");
+    std::filesystem::remove(notes / L"000-NoteGroup.png");
+    std::filesystem::remove(notes / L"001-NoteGroup.png");
+    std::filesystem::remove(notes / L"000-NoteGroup.ini");
+    std::filesystem::remove(notes / L"001-NoteGroup.ini");
     gPlaying = false;
     chart.notes.clear();
     chart.mines.clear();

@@ -140,7 +140,11 @@ bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
         gSkinStatus=L"스킨을 불러오지 못했습니다. 빈 화면에서 1초 간격으로 재시도합니다.\n"+skinWide(error->path)+L": "+skinWide(error->message);
         return false;
     }
-    if (gGdiPlusToken) for (const auto& warning : gNoteImages.load(absolute)) logSkinWarning(warning);
+    if (gGdiPlusToken) {
+        wchar_t sheet[1024]{};
+        GetPrivateProfileStringW(L"Skin", L"NoteGroup", L"", sheet, 1024, gSettingsFile.c_str());
+        for (const auto& warning : gNoteImages.load(absolute, skinSettingDecode(sheet))) logSkinWarning(warning);
+    }
     for (const auto& warning : gSkinApplication.warnings()) logSkinWarning(warning);
     loadSkinHitEffects(absolute.parent_path(), gSkinApplication.hitSplash());
     gSkinRetryPending=false;gSkinTitleRevision=0;gSkinBgaRevision=0;gSkinBoxWidth=0;gSkinBoxHeight=0;KillTimer(gWindow,ID_SKIN_RETRY);skinVisibility(true);
