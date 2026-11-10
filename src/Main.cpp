@@ -612,7 +612,9 @@ std::chrono::steady_clock::time_point gPlaybackLoadStarted{};
 std::chrono::steady_clock::time_point gTitleFadeOutStarted{};
 constexpr auto titleFadeDuration = std::chrono::milliseconds(250);
 double gNoteSpeed = 1.0;
-int gNoteHeight = 12;
+// Test: the note height is fixed to the NoteGroup sheet cell height (36px); it is no longer a setting.
+constexpr int kFixedNoteHeight = 36;
+int gNoteHeight = kFixedNoteHeight;
 JudgementProfile gJudgementProfile = JudgementProfile::Normal;
 GrooveGaugeMode gGrooveGaugeMode = GrooveGaugeMode::Normal;
 int gTimingHintCondition=0;
@@ -917,8 +919,7 @@ void loadDisplaySettings() {
     const int bufferFrames = startup.buffer;
     gSoundBufferFrames = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), bufferFrames) != SOUND_BUFFER_OPTIONS.end() ? bufferFrames : 256;
     gAudio.setBufferFrames(static_cast<uint32_t>(gSoundBufferFrames));
-    gNoteHeight = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"NoteHeight", 12, gSettingsFile.c_str())), 4, 32);
-    gNoteHeight = std::clamp(((gNoteHeight + 1) / 2) * 2, 4, 32);
+    gNoteHeight = kFixedNoteHeight;
     for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
         const std::wstring key = L"Lane" + std::to_wstring(lane);
         const UINT value = GetPrivateProfileIntW(L"NoteColors", key.c_str(), gLaneColors[lane%8], gSettingsFile.c_str());
@@ -967,7 +968,6 @@ void saveDisplaySettings() {
     const std::wstring grooveGaugeMode = std::to_wstring(static_cast<int>(gGrooveGaugeMode));
     const std::wstring comboTextYOffset = std::to_wstring(gComboTextYOffset);
     const std::wstring judgementTextYOffset = std::to_wstring(gJudgementTextYOffset);
-    const std::wstring noteHeight = std::to_wstring(gNoteHeight);
     WritePrivateProfileStringW(L"Display", L"FPS", fps.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"NoteSubpixel", gNoteSubpixel ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"NvidiaReflex", gReflexRequested ? L"1" : L"0", gSettingsFile.c_str());
@@ -986,7 +986,6 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Skin",L"ComboMode",std::to_wstring(gSkinComboMode).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"ComboTextYOffset", comboTextYOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"JudgementTextYOffset", judgementTextYOffset.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"NoteHeight", noteHeight.c_str(), gSettingsFile.c_str());
     const std::wstring transparency = std::to_wstring(gLaneTransparency);
     WritePrivateProfileStringW(L"Display", L"LaneTransparency", transparency.c_str(), gSettingsFile.c_str());
     const std::wstring darkness = std::to_wstring(gBgaDarkness);
@@ -5225,7 +5224,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
                 value = frameRateValues[selection];
             } else if (id == ID_SPEED) value = selection + 2;
             else if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE)value=selection-1;
-            else if (id == ID_NOTE_HEIGHT) value = 4 + selection * 2;
+            else if (id == ID_NOTE_HEIGHT) value = kFixedNoteHeight;
             else if (id == ID_BGA_DARKNESS) value = selection * 10;
             else if (id == ID_SCREEN_MODE) value = 2 - selection;
             else if (id == ID_SOUND_BUFFER) {

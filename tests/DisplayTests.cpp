@@ -357,11 +357,12 @@ int wmain(int argc, wchar_t** argv) {
         gCharts[0].scroll.clear();
         gCharts[0].notes = originalNotes; gPlayhead = 0;
         gGpuFrame = false; gCompositionPresenter.reset();
+        gNoteHeight = 12;   // the game fixes 36 px; this check measures a 12 px note
         drawGameScreen(gBackBufferDc); GdiFlush();
         const auto* notePixels = static_cast<const uint32_t*>(gBackBufferPixels);
         require((notePixels[10 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu) &&
             (notePixels[18 * gWindowWidth + originX] & 0x00ffffffu) != (expectedColor & 0x00ffffffu),
-            "default note height should remain 12 pixels");
+            "note height 12 pixels were not rendered");
         gNoteHeight = 20;
         drawGameScreen(gBackBufferDc); GdiFlush();
         require((static_cast<const uint32_t*>(gBackBufferPixels)[18 * gWindowWidth + originX] & 0x00ffffffu) == (expectedColor & 0x00ffffffu),
@@ -498,8 +499,8 @@ int wmain(int argc, wchar_t** argv) {
         }
         gSettingsFile = std::filesystem::path(argv[1]) / L"display-note-height.ini";
         gNoteHeight = 22; saveDisplaySettings();
-        gNoteHeight = 12; loadDisplaySettings();
-        require(gNoteHeight == 22, "note height setting was not persisted and restored");
+        loadDisplaySettings();
+        require(gNoteHeight == kFixedNoteHeight, "note height must stay fixed regardless of saved settings");
         const bool compositionBefore = gCompositionEnabled, directCompositionBefore = gDirectCompositionEnabled;
         WritePrivateProfileStringW(L"Display", L"GpuRendering", nullptr, gSettingsFile.c_str());
         WritePrivateProfileStringW(L"Display", L"DirectComposition", L"0", gSettingsFile.c_str());

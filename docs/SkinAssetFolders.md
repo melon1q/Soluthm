@@ -55,6 +55,10 @@ Width=10
 
 열은 `scratch-green`, `scratch-red`, `normal-white`, `normal-blue` 네 개로 고정이고, 칸이 시트 밖이면 그 칸만 건너뛰며 로그에 남깁니다.
 
+### 노트 크기
+
+노트 높이는 36px로 고정이며(설정 없음) 시트 칸 높이와 같습니다. 기본 레인 폭도 시트 칸 폭과 같아서 노트가 원본 비율로 그려집니다: 스크래치 108, 흰 건반 60, 파란 건반 48(2·4·6번). 그에 맞춰 기본 스킨의 7K 기어를 다시 배치했고(`tools/retarget-7k-gear.py`), 다른 키 모드는 `tools/generate-gear-modes.py`로 다시 만듭니다.
+
 ### 이름 붙은 시트 (`000-NoteGroup.png`)
 
 `Notes/` 안에 `<이름>-NoteGroup.png`를 여러 개 둘 수 있습니다(예: `000-NoteGroup.png`, `001-NoteGroup.png`). 이름은 파일 이름에서 `-NoteGroup`을 뺀 부분이고, 런처의 **노트 이미지** 목록에 그 이름만 표시됩니다. 선택한 이름은 설정 파일의 `[Skin] NoteGroup`에 저장됩니다.

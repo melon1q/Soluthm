@@ -310,9 +310,9 @@ void testKeyProfileLoad() {
 void testDeckWidths() {
     using bms::ChartMode;
     // The loading preview, gameplay and the skin gear share these widths; the default skin's gear
-    // panels (tools/generate-gear-modes.py) are 428 / 556 / 554 / 718 / 612 px wide.
-    const struct { ChartMode mode; int total; } cases[] = {{ChartMode::FiveKey, 428}, {ChartMode::SevenKey, 556}, {ChartMode::TenKey, 554},
-                                                           {ChartMode::FourteenKey, 718}, {ChartMode::PopnNine, 612}};
+    // panels (tools/generate-gear-modes.py) are 384 / 492 / 504 / 648 / 540 px wide.
+    const struct { ChartMode mode; int total; } cases[] = {{ChartMode::FiveKey, 384}, {ChartMode::SevenKey, 492}, {ChartMode::TenKey, 504},
+                                                           {ChartMode::FourteenKey, 648}, {ChartMode::PopnNine, 540}};
     for (const auto& c : cases) {
         bms::Chart chart;
         chart.mode = c.mode;

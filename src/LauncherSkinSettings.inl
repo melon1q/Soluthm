@@ -159,8 +159,9 @@ void createSkinSettings() {
     combo(L"콤보 표시",470,213,220,71,L"Skin",L"ComboMode",L"1",modes);
     edit(L"판정·콤보 세로 위치",35,252,220,63,L"Gameplay",L"JudgementTextYOffset",L"0",-256,256);
     hitEffectChoice=combo(L"히트 이펙트",470,252,220,72,L"Skin",L"HitEffect",L"0",{});
-    auto heights=combo(L"노트 높이",35,291,220,73,L"Gameplay",L"NoteHeight",L"12",{});
-    for(int height=4;height<=32;height+=2)addSkinChoice(heights,height,std::to_wstring(height)+L" px");
+    caption(L"노트 이미지",35,291);
+    noteGroupChoice=control(L"COMBOBOX",L"",210,291,220,180,79,2,CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);
+    skinFields.push_back({noteGroupChoice,L"Skin",L"NoteGroup",L"",{},{},false,false,false,false,0,0,true});
     combo(L"기어 위치",470,291,103,74,L"Display",L"GearPosition",L"1",{{0,L"왼쪽"},{1,L"가운데"},{2,L"오른쪽"}});
     auto mirror=control(L"BUTTON",L"UI 좌우 반전",753,291,112,28,77,2,BS_AUTOCHECKBOX|WS_TABSTOP);
     skinFields.push_back({mirror,L"Skin",L"MirrorGearUi",L"0",{},{},false,false,false,true});
@@ -181,9 +182,6 @@ void createSkinSettings() {
         addSkinChoice(input,lane==0?4:2,lane==0?L"빨강":L"파랑");
         skinFields.push_back({input,L"NoteColors",L"Lane"+std::to_wstring(lane),lane==0?L"4":lane%2?L"7":L"2",{},{},false,true});
     }
-    caption(L"노트 이미지",35,482);
-    noteGroupChoice=control(L"COMBOBOX",L"",210,482,220,180,79,2,CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP);
-    skinFields.push_back({noteGroupChoice,L"Skin",L"NoteGroup",L"",{},{},false,false,false,false,0,0,true});
     reloadSkinFields();
 }
 void pickSkinAsset(bool skin){

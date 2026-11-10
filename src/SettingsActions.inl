@@ -86,7 +86,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_PREVIEW_START: gPreviewStartMode=std::clamp(value,0,2);break;
     case ID_TIMING_HINT: gTimingHintCondition=value;gTimingHint=0;break;
     case ID_ACCURACY_LIMIT: gAccuracyLimit=static_cast<AccuracyLimit>(value);clearAccuracyRestart();break;
-    case ID_NOTE_HEIGHT: gNoteHeight = value; break;
+    case ID_NOTE_HEIGHT: gNoteHeight = kFixedNoteHeight; break;   // fixed, not a setting
     case ID_GEAR_POSITION:
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if((gGearPosition==0&&value==2)||(gGearPosition==2&&value==0)){const int choice=MessageBoxW(gSettingsWindow,L"주변 UI 사물의 위치를 좌우 반전해 배치할까요?",L"기어 배치 전환",MB_YESNOCANCEL|MB_ICONQUESTION);if(choice==IDCANCEL)return false;gSkinMirrorUi=choice==IDYES;}
@@ -242,7 +242,7 @@ void refreshSettingControls(int id) {
         if (id == ID_SPEED) option = value - 2;
         if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE)option=value+1;
         if (id == ID_BGA_DARKNESS) option = value / 10;
-        if (id == ID_NOTE_HEIGHT) option = (value - 4) / 2;
+        if (id == ID_NOTE_HEIGHT) option = 0;
         if (id == ID_SCREEN_MODE) option = 2 - value;
         if (id == ID_SOUND_BUFFER) option = int(std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), value) - SOUND_BUFFER_OPTIONS.begin());
         SendMessageW(control, CB_SETCURSEL, option, 0);

@@ -349,11 +349,8 @@ int wmain(int argc, wchar_t** argv) {
         require(GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 40, "10.00x speed selection not saved");
         choose(settings, 1013, 6);
         HWND noteHeight = settingsItem(settings, 1027);
-        require(noteHeight && SendMessageW(noteHeight, CB_GETCOUNT, 0, 0) == 15 && SendMessageW(noteHeight, CB_GETCURSEL, 0, 0) == 4,
-            "note height choices or default value missing");
-        choose(settings, 1027, 8);
-        require(GetPrivateProfileIntW(L"Gameplay", L"NoteHeight", 0, config.c_str()) == 20, "note height selection not saved");
-        choose(settings, 1027, 4);
+        require(noteHeight && SendMessageW(noteHeight, CB_GETCOUNT, 0, 0) == 1 && SendMessageW(noteHeight, CB_GETCURSEL, 0, 0) == 0,
+            "the note height must be the single fixed 36 px choice");
         HWND transparency = settingsItem(settings, 1020);
         require(transparency && SendMessageW(transparency, TBM_GETPOS, 0, 0) == 34, "default lane transparency");
         for (int percent : {0, 100, 60}) {
@@ -436,7 +433,6 @@ int wmain(int argc, wchar_t** argv) {
         require(SendMessageW(settingsItem(settings, 1012), CB_GETCURSEL, 0, 0) == 5, "VSync did not survive restart");
         choose(settings, 1012, 2);
         require(SendMessageW(settingsItem(settings, 1013), CB_GETCURSEL, 0, 0) == 6, "speed did not survive restart");
-        require(SendMessageW(settingsItem(settings, 1027), CB_GETCURSEL, 0, 0) == 4, "note height did not survive restart");
         require(SendMessageW(settingsItem(settings, 1029), CB_GETCURSEL, 0, 0) == 2, "gauge mode did not survive restart");
         require(SendMessageW(settingsItem(settings, 1024), CB_GETCURSEL, 0, 0) == 1, "gear did not survive restart");
         require(SendMessageW(settingsItem(settings, 1025), BM_GETCHECK, 0, 0) == BST_CHECKED, "composition did not survive restart");

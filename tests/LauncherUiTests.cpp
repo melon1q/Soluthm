@@ -33,13 +33,11 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     select(hitEffectChoice,2);
     selectSkinChoice(GetDlgItem(window,70),L"0",L"1");
     selectSkinChoice(GetDlgItem(window,71),L"-1",L"1");
-    selectSkinChoice(GetDlgItem(window,73),L"24",L"12");
     selectSkinChoice(GetDlgItem(window,100),L"3",L"4");
     require(save()&&skinPathDecode(sevenmania::iniText(config,L"Skin",L"PackagePath"))==externalSkin.wstring() &&
         sevenmania::iniText(config,L"Skin",L"JudgementMode")==L"0" &&
         sevenmania::iniText(config,L"Skin",L"ComboMode")==L"-1" &&
         sevenmania::iniText(config,L"Skin",L"HitEffect")==L"10" &&
-        sevenmania::iniText(config,L"Gameplay",L"NoteHeight")==L"24" &&
         sevenmania::iniText(config,L"NoteColors",L"Lane0")==L"3","Launcher did not save skin settings");
     wchar_t emptyLabel[128]{};SendMessageW(rootList,LB_GETTEXT,0,reinterpret_cast<LPARAM>(emptyLabel));require(std::wstring(emptyLabel)==L"(없음)","launcher empty default label missing");
     select(fpsChoice,0);select(modeChoice,0);select(resolutionChoice,0);SendMessageW(bgaCheck,BM_SETCHECK,BST_UNCHECKED,0);select(bufferChoice,4);
