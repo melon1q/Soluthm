@@ -134,6 +134,29 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     GdiFlush();
     require(at(2, 8, judge - 50) == heldBody && at(2, 8, judge - 20) == heldBodyHigh, "Released long-note body vanished");
     gLingeringLongNotes.clear();
+    // The same with a long hold (the head is far below the line when the key is released) and subpixel notes.
+    chart.notes[2].lengthSeconds = 6.0;
+    for (const auto [subpixel, speed] : {std::pair{false, 1.0}, {true, 1.0}, {true, 6.0}, {false, 6.0}}) {
+        gNoteSubpixel = gNoteAntialias = subpixel;
+        gNoteSpeed = speed;
+        gHit[2] = 1;
+        gPlayhead = 3.0;
+        gHolds[2] = {};
+        gHolds[2].start(2, 6.25, 0.25);
+        drawGameScreen(gBackBufferDc);
+        GdiFlush();
+        const auto longHeld = at(2, 8, judge - 50);
+        require(longHeld != 0x010203, "Long hold body missing while held");
+        resolveHold(2, gHolds[2].release(3.0, 0.1));
+        drawGameScreen(gBackBufferDc);
+        GdiFlush();
+        require(at(2, 8, judge - 50) != 0x010203 && at(2, 8, judge - 20) != 0x010203, "Long released body vanished");
+        gLingeringLongNotes.clear();
+    }
+    chart.notes[2].lengthSeconds = 0.5;
+    gNoteSubpixel = gNoteAntialias = true;
+    gNoteSpeed = 1;
+    gPlayhead = 0.4;
     // A clean release a moment before the tail keeps the remaining body until the tail reaches the line.
     gHolds[2].start(2, 0.75, 0.25);
     resolveHold(2, gHolds[2].release(0.7, 0.1));
@@ -168,6 +191,22 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
         gCompositionPresenter.captureLastFrame(captured, gWindowWidth, gWindowHeight), "Note GPU capture failed");
     require((captured[16 * size_t(gWindowWidth) + 16] & 0xffffffu) == 0x0000ff &&
         (captured[16 * size_t(gWindowWidth) + 10] & 0xffffffu) == 0, "GPU sprite or clip incorrect");
+    // A missed or released long note keeps scrolling past the judgement line, over the gear, on the GPU frame.
+    gCompositionPresenter.reset();
+    require(gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight), "Lingering GPU prepare failed");
+    gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
+    gHit[2] = 1;
+    gLingeringLongNotes.assign(1, 2);
+    gPlayhead = 0.9;
+    gGpuFrame = true;
+    drawGameScreen(gBackBufferDc);
+    gGpuFrame = false;
+    require(GpuTestAccess::draw(gCompositionPresenter, black, gWindowWidth) &&
+        gCompositionPresenter.captureLastFrame(captured, gWindowWidth, gWindowHeight), "Lingering GPU capture failed");
+    require((captured[size_t(judge + 100) * size_t(gWindowWidth) + size_t(layout.left(2) + 8)] & 0xffffffu) == 0x00ffffu,   // body sprite (the test PNGs are BGRA)
+        "A released long note was cut off at the judgement line");
+    gLingeringLongNotes.clear();
+    gPlayhead = 0;
     gCompositionPresenter.reset();
     Bytes atlas(324 * 360 * 4);
     for (int y = 0; y < 360; ++y) {
