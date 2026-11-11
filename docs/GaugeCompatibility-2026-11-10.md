@@ -35,8 +35,8 @@
 수치와 계산 순서는 2026-11-10에 확인한 beatoraja master의
 [GaugeProperty.java](https://github.com/exch-bms2/beatoraja/blob/master/src/bms/player/beatoraja/play/GaugeProperty.java),
 [GrooveGauge.java](https://github.com/exch-bms2/beatoraja/blob/master/src/bms/player/beatoraja/play/GrooveGauge.java)를
-기반으로 했다. 참조 리비전은 고정하지 못했으므로 재현 가능한 원본 대조에는
-커밋 고정이 필요하다. 계산기는 해당 구현을 변형한 코드이며 GPL-3.0-only
+기반으로 했다. 2026-11-11 확인한 참조 커밋은
+`43073536893d7a95be42a85044ffa91143c053a9`이다. 계산기는 해당 구현을 변형한 코드이며 GPL-3.0-only
 표시와 원본 라이선스 사본 `docs/licenses/beatoraja-GPL-3.0.txt`를 포함한다.
 배포 또는 통합 전에 SevenMania 전체의 라이선스 호환성과 소스 제공 의무를
 확인해야 한다. 이 문서는 프로젝트 전체의 라이선스를 지정하지 않는다.
@@ -49,7 +49,23 @@ EMPTY_POOR 구분, 최대·최소값, 생존형 실패 후 회복 불가, HARD�
 시퀀스의 값을 비교한 테스트는 아직 없다. 실제 게임 플레이와 성능 측정도
 실시하지 않았다.
 
-남은 작업: 판정별 이벤트와 LN/CN/HCN·지뢰의 의미 비교 및 연결, 전체
-TOTAL 처리, LR2oraja 검증, Gauge Auto Shift 선택 정책, 플레이 실패와
+## 2026-11-11 독립 계산기 확장
+
+- `Bank::mineDamage`는 살아 있는 각 게이지에 지뢰의 피해량을 직접 적용한다.
+  판정표와 GUTS는 적용하지 않고 게이지별 최소치를 지킨다.
+- `Bank::hcnTick`은 한 번의 HCN 몸통 틱을 GREAT 또는 BAD의 0.5배로
+  적용한다. 틱 발생 시점과 누르고 있는 상태의 판단은 호출자의 책임이다.
+  기준은 고정한 참조 커밋의 `JudgeManager.java`이다.
+- `GaugeAutoShift.h`는 참조 `BMSPlayer.java`의 NONE, CONTINUE,
+  SURVIVAL TO GROOVE, BEST CLEAR, SELECT TO UNDER의 선택 로직을
+  독립 계산기에 추가한다. 표시 게이지 변경과 실패 신호만 처리하며,
+  각 게이지 값은 이벤트 발생 시점부터 독립적으로 누적한다.
+- 유효하지 않은 채보로 `configure`에 실패한 경우 이전 곡 값이 남지 않도록
+  계산기 상태를 비운다.
+- 해당 기능은 테스트 전용이며 실제 게임 판정, HCN 스케줄러, 설정, 기록에는
+  아직 연결되지 않았다. 원본 Java 실행 결과와의 비교도 수행하지 않았다.
+
+남은 작업: 판정별 이벤트와 LN/CN/HCN·지뢰의 의미 비교 및 게임 연결, 전체
+TOTAL 처리, LR2oraja 검증, Gauge Auto Shift의 게임 연결, 플레이 실패와
 코스 진행, 스킨/UI, 결과·기록 마이그레이션, 기준 구동기와의 이벤트별
 대조 및 회귀 테스트. 이 항목은 구현된 것으로 간주하지 않는다.

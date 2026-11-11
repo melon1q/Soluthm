@@ -42,7 +42,7 @@ class Bank {
 public:
  // Returns false for invalid charts; avoids division by zero and inventing a TOTAL.
  bool configure(Profile profile,double total,std::size_t notes) noexcept {
-  if(!std::isfinite(total)||total<=0||notes==0)return false;
+  if(!std::isfinite(total)||total<=0||notes==0){def_={};values_={};return false;}
   profile_=profile;def_=profile==Profile::SevenKeys?seven:lr2;
   const float cap=static_cast<float>(std::clamp((2*total-320)/notes,0.,static_cast<double>(.15f)));
   const float damage=profile==Profile::BeatorajaLR2?damageFactor(total,notes):1;
@@ -60,6 +60,14 @@ public:
    values_[k]=std::clamp(values_[k]+change,def_[k].minimum,100.f);
   }
  }
+ // Mine damage bypasses judgement modifiers and GUTS (GrooveGauge.addValue).
+ void mineDamage(float damage) noexcept {
+  if(!std::isfinite(damage)||damage<0)return;
+  for(std::size_t k=0;k<values_.size();++k)
+   if(values_[k]>0)values_[k]=std::clamp(values_[k]-damage,def_[k].minimum,100.f);
+ }
+ // A single HCN body tick; scheduling is the responsibility of the caller.
+ void hcnTick(bool held) noexcept {apply(held?Event::Great:Event::Bad,.5f);}
  void setValue(Kind kind,float value) noexcept {const auto k=static_cast<unsigned>(kind);if(k<values_.size()&&values_[k]>0&&std::isfinite(value))values_[k]=std::clamp(value,def_[k].minimum,100.f);}
  float value(Kind kind) const noexcept{return values_[static_cast<unsigned>(kind)];}
  bool qualified(Kind kind) const noexcept{auto k=static_cast<unsigned>(kind);return values_[k]>0&&values_[k]>=def_[k].border;}
