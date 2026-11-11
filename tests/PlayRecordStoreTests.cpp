@@ -52,13 +52,39 @@ int main(int argc, char** argv) {
         require(loaded->cleared && loaded->maxCombo == 20 && loaded->bestAccuracyScore == 1'000'000, "reload values");
         require(loaded->scoreJudgement.spec == L"SM-JUDGE-1" && loaded->scoreJudgement.rank == 1, "reload score provenance");
         require(loaded->comboJudgement.rank == 3 && loaded->clearJudgement.rank == 3, "reload combo/clear provenance");
+        require(loaded->legacyClearUnknown && !loaded->bestKnownClear, "old boolean clear must remain unclassified");
+
+        // Known lamps and score records advance independently; an older boolean
+        // clear stays unknown even after a later, fully classified clear.
+        const RecordClearInfo easy{RecordClearLamp::Easy,L"7KEYS",L"EASY"};
+        require(reloaded.save(chart,true,8,500000,L"SM-JUDGE-1",2,easy), "classified legacy record save");
+        loaded=reloaded.findPlayed(key);
+        require(loaded->legacyClearUnknown && loaded->bestKnownClear && loaded->bestKnownClear->lamp==RecordClearLamp::Easy,
+                "classified clear must not erase unknown legacy clear");
+        const auto typedChart=root/L"Typed.bms";
+        const auto typedKey=normalizedRecordPath(typedChart);
+        const RecordClearInfo hard{RecordClearLamp::Hard,L"7KEYS",L"HARD"};
+        require(reloaded.save(typedChart,true,10,400000,L"SM-JUDGE-1",2,hard),"hard clear save");
+        require(reloaded.save(typedChart,true,20,900000,L"SM-JUDGE-1",2,easy),"easier higher score save");
+        const auto* typed=reloaded.findPlayed(typedKey);
+        require(typed && typed->bestAccuracyScore==900000 && typed->bestKnownClear &&
+                typed->bestKnownClear->lamp==RecordClearLamp::Hard && typed->bestKnownClear->gauge==L"HARD" &&
+                !typed->legacyClearUnknown,"score and lamp must update independently");
+        const RecordClearInfo perfect{RecordClearLamp::Perfect,L"7KEYS",L"NORMAL"};
+        require(reloaded.save(typedChart,true,20,800000,L"SM-JUDGE-1",2,perfect),"perfect save");
+        reloaded.load();typed=reloaded.findPlayed(typedKey);loaded=reloaded.findPlayed(key);
+        require(typed && typed->bestAccuracyScore==900000 && typed->bestKnownClear &&
+                typed->bestKnownClear->lamp==RecordClearLamp::Perfect && typed->bestKnownClear->profile==L"7KEYS",
+                "lamp and provenance must survive restart");
+        require(loaded && loaded->legacyClearUnknown && loaded->bestKnownClear &&
+                loaded->bestKnownClear->lamp==RecordClearLamp::Easy,"legacy and known clear must survive restart");
 
         // Sections whose hash does not match their path, or that are not Play_ sections, are ignored.
         WritePrivateProfileStringW(L"Play_1", L"Path", key.c_str(), file.c_str());
         WritePrivateProfileStringW(L"Play_1", L"Played", L"1", file.c_str());
         WritePrivateProfileStringW(L"Practice_x", L"Path", key.c_str(), file.c_str());
         reloaded.load();
-        require(reloaded.records.size() == 1, "mismatched or foreign sections must be ignored");
+        require(reloaded.records.size() == 2, "mismatched or foreign sections must be ignored");
 
         // A stored but never-played record is not reported, and load() replaces previous contents.
         const auto other = root / L"Other.bms";

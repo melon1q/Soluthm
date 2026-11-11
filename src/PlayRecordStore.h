@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cwctype>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <unordered_map>
@@ -14,12 +15,18 @@
 #include <vector>
 
 struct RecordJudgement {std::wstring spec=L"LEGACY";int rank=-1;};
+// A legacy boolean clear has no recoverable lamp or gauge provenance. Keep it
+// independently from bestKnownClear rather than assigning it a guessed rank.
+enum class RecordClearLamp : int { Failed, AssistEasy, Easy, Normal, Hard, ExHard, FullCombo, Perfect, Max };
+struct RecordClearInfo { RecordClearLamp lamp{RecordClearLamp::Failed}; std::wstring profile, gauge; };
 struct PlayRecord {
     bool played{};
     bool cleared{};
     unsigned maxCombo{};
     int bestAccuracyScore{};
     RecordJudgement scoreJudgement,comboJudgement,clearJudgement;
+    bool legacyClearUnknown{};
+    std::optional<RecordClearInfo> bestKnownClear;
 };
 
 // Case-insensitive absolute path used as the record key.
@@ -79,6 +86,15 @@ struct PlayRecordStore {
             record.cleared = GetPrivateProfileIntW(section.c_str(), L"Cleared", 0, file.c_str()) != 0;
             record.maxCombo = static_cast<unsigned>(std::max(0, static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"MaxCombo", 0, file.c_str()))));
             record.bestAccuracyScore = std::clamp(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"AccuracyScore", 0, file.c_str())), 0, 1'000'000);
+            const int lamp=static_cast<int>(GetPrivateProfileIntW(section.c_str(),L"BestClearLamp",-1,file.c_str()));
+            if(lamp>=static_cast<int>(RecordClearLamp::Failed) && lamp<=static_cast<int>(RecordClearLamp::Max)) {
+                wchar_t profile[128]{},gauge[128]{};
+                GetPrivateProfileStringW(section.c_str(),L"BestClearProfile",L"",profile,128,file.c_str());
+                GetPrivateProfileStringW(section.c_str(),L"BestClearGauge",L"",gauge,128,file.c_str());
+                record.bestKnownClear=RecordClearInfo{static_cast<RecordClearLamp>(lamp),profile,gauge};
+            }
+            const int unknown=static_cast<int>(GetPrivateProfileIntW(section.c_str(),L"LegacyClearUnknown",-1,file.c_str()));
+            record.legacyClearUnknown=unknown<0?(record.cleared&&!record.bestKnownClear):unknown!=0;
             for(auto pair:{std::pair{L"Score",&record.scoreJudgement},std::pair{L"Combo",&record.comboJudgement},std::pair{L"Clear",&record.clearJudgement}}) {
                 wchar_t value[128]{};const std::wstring prefix=pair.first;
                 GetPrivateProfileStringW(section.c_str(),(prefix+L"JudgeSpec").c_str(),L"LEGACY",value,128,file.c_str());
@@ -98,10 +114,16 @@ struct PlayRecordStore {
     // Merges a finished play into the best record and writes it through.
     // Returns false (and changes nothing) when there is no key or no file.
     bool save(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore,
-        const std::wstring& spec=L"LEGACY", int rank=-1) {
+        const std::wstring& spec=L"LEGACY", int rank=-1, const std::optional<RecordClearInfo>& clearInfo=std::nullopt) {
         const auto key = normalizedRecordPath(chartPath);
         if (key.empty() || file.empty()) return false;
         auto& record = records[key];
+        const bool validLamp=clearInfo && static_cast<int>(clearInfo->lamp)>=static_cast<int>(RecordClearLamp::Failed)
+            && static_cast<int>(clearInfo->lamp)<=static_cast<int>(RecordClearLamp::Max)
+            && (cleared==(clearInfo->lamp!=RecordClearLamp::Failed));
+        if(cleared&&!validLamp)record.legacyClearUnknown=true;
+        if(validLamp && (!record.bestKnownClear || static_cast<int>(clearInfo->lamp)>static_cast<int>(record.bestKnownClear->lamp)))
+            record.bestKnownClear=*clearInfo;
         const RecordJudgement provenance{spec,rank};
         if(!record.played || accuracyScore>record.bestAccuracyScore)record.scoreJudgement=provenance;
         if(!record.played || maxCombo>record.maxCombo)record.comboJudgement=provenance;
@@ -116,6 +138,12 @@ struct PlayRecordStore {
         WritePrivateProfileStringW(section.c_str(), L"Cleared", record.cleared ? L"1" : L"0", file.c_str());
         WritePrivateProfileStringW(section.c_str(), L"MaxCombo", std::to_wstring(record.maxCombo).c_str(), file.c_str());
         WritePrivateProfileStringW(section.c_str(), L"AccuracyScore", std::to_wstring(record.bestAccuracyScore).c_str(), file.c_str());
+        WritePrivateProfileStringW(section.c_str(),L"LegacyClearUnknown",record.legacyClearUnknown?L"1":L"0",file.c_str());
+        if(record.bestKnownClear) {
+            WritePrivateProfileStringW(section.c_str(),L"BestClearLamp",std::to_wstring(static_cast<int>(record.bestKnownClear->lamp)).c_str(),file.c_str());
+            WritePrivateProfileStringW(section.c_str(),L"BestClearProfile",record.bestKnownClear->profile.c_str(),file.c_str());
+            WritePrivateProfileStringW(section.c_str(),L"BestClearGauge",record.bestKnownClear->gauge.c_str(),file.c_str());
+        }
         for(auto pair:{std::pair{L"Score",&record.scoreJudgement},std::pair{L"Combo",&record.comboJudgement},std::pair{L"Clear",&record.clearJudgement}}) {
             const std::wstring prefix=pair.first;
             WritePrivateProfileStringW(section.c_str(),(prefix+L"JudgeSpec").c_str(),pair.second->spec.c_str(),file.c_str());
