@@ -422,6 +422,7 @@ TextRasterCache gTextRaster, gHudTextRaster, gHudMaskRaster;
 EmbeddedHudFont gEmbeddedHudFont;
 TextRasterCache gResourceTextRaster;
 GrooveGauge gGrooveGauge;
+bool gGaugeCompatibilityTest = false;
 bool gResultGaugeCleared = true;
 bool gResultGaugeFailed{};
 std::array<int, 8> gLaneColors{ 4, 7, 2, 7, 2, 7, 2, 7 };
@@ -1241,7 +1242,7 @@ const PlayRecord* playRecordForChart(size_t chartIndex) {
 }
 
 void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
-    if (gNoInputBenchmark) return; // benchmark plays are not records
+    if (gNoInputBenchmark || gGaugeCompatibilityTest) return; // diagnostic plays are not records
     if (gPlayRecordStore.save(chartPath, cleared, maxCombo, accuracyScore, spec, rank) && gList) InvalidateRect(gList, nullptr, FALSE);
 }
 
@@ -6489,7 +6490,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         LocalFree(arguments);
         return result;
     }
+    for(int i=1;arguments && i<argumentCount;++i)
+        if(std::wcscmp(arguments[i],L"--gauge-compat-test")==0)gGaugeCompatibilityTest=true;
     if (arguments) LocalFree(arguments);
+
+    if(gGaugeCompatibilityTest) {
+        gGrooveGauge.setCompatibilityEnabled(true);
+        MessageBoxW(nullptr,L"게이지 호환 시험 모드입니다. NORMAL / EASY / HARD에만 적용되며 플레이 기록은 저장되지 않습니다. 채보 전용 게이지 설정이 있는 곡에는 기존 규칙이 적용됩니다.",L"SevenMania 게이지 시험",MB_OK | MB_ICONINFORMATION);
+    }
 
     initializeSettingsPath();
     sevenmania::SettingsGate settingsGate(gSettingsFile);

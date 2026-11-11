@@ -1,5 +1,6 @@
 #pragma once
 #include "Judgement.h"
+#include "GaugeCompatibility.h"
 #include <algorithm>
 #include <cstddef>
 #include <array>
@@ -15,7 +16,15 @@ class GrooveGauge {
     double total_ = 200;
     bool authored_{},failAtZero_{};double initial_=20,clear_=80;
     std::array<double,5> awards_{};
+    sevenmania::gauge::Bank compat_{};
+    bool compatEnabled_{}, compatActive_{};
+    sevenmania::gauge::Kind compatKind() const {
+        using sevenmania::gauge::Kind;
+        return mode_==GrooveGaugeMode::Easy?Kind::Easy:mode_==GrooveGaugeMode::Hard?Kind::Hard:Kind::Normal;
+    }
 public:
+    void setCompatibilityEnabled(bool enabled) { compatEnabled_=enabled; }
+    bool compatibilityActive() const { return compatActive_; }
     void configure(size_t noteCount, GrooveGaugeMode mode, double total = 200) {
         authored_=false;
         noteCount_ = noteCount; total_=total>0?total:200;
@@ -32,7 +41,7 @@ public:
         } else if(level==L"gtp-10miss") {
             level=L"danger";extra=extra==L"easy"?L"off":extra==L"off"?L"hard":extra;
         }
-        authored_=true;initial_=25;clear_=80;failAtZero_=false;awards_={1,1,.5,-3,-5};
+        authored_=true;compatActive_=false;initial_=25;clear_=80;failAtZero_=false;awards_={1,1,.5,-3,-5};
         if(level==L"beginner") {initial_=30;clear_=70;awards_={1.2,1.2,.6,-2.4,-4};}
         if(level==L"hyper") {initial_=50;clear_=90;failAtZero_=true;awards_={1,.9,0,-4.5,-7.5};}
         if(level==L"danger") {initial_=100;clear_=0;failAtZero_=true;awards_={0,0,0,-20,-20};}
@@ -52,8 +61,23 @@ public:
         }
         reset();
     }
-    void reset() {value_=authored_?initial_:(mode_==GrooveGaugeMode::Hard?100.0:20.0);failed_=false;}
+    void reset() {
+        value_=authored_?initial_:(mode_==GrooveGaugeMode::Hard?100.0:20.0);failed_=false;
+        compatActive_=!authored_ && compatEnabled_ && compat_.configure(sevenmania::gauge::Profile::SevenKeys,total_,noteCount_);
+    }
     void apply(TimingJudgement judgement,double weight=1) {
+        if(compatActive_) {
+            using sevenmania::gauge::Event;
+            Event event=Event::Poor;
+            switch(judgement) {
+            case TimingJudgement::PGreat:event=Event::PGreat;break;
+            case TimingJudgement::Great:event=Event::Great;break;
+            case TimingJudgement::Good:event=Event::Good;break;
+            case TimingJudgement::Bad:event=Event::Bad;break;
+            case TimingJudgement::Poor:break;
+            }
+            compat_.apply(event,static_cast<float>(weight));return;
+        }
         if (failed_) return;
         const double noteGain = total_ / static_cast<double>(std::max<size_t>(1, noteCount_));
         double delta = 0.0;
@@ -76,13 +100,14 @@ public:
         value_=std::clamp(value_+delta*weight,0.0,100.0);
         failed_=(authored_?failAtZero_:mode_==GrooveGaugeMode::Hard) && value_<=0;
     }
-    void damage(double amount) { value_=std::max(0.0,value_-std::max(0.0,amount)); failed_=(authored_?failAtZero_:mode_==GrooveGaugeMode::Hard) && value_<=0; }
-    void holdTick(bool pressed) {apply(pressed?TimingJudgement::PGreat:TimingJudgement::Poor,0.5);}
-    double value() const { return value_; }
+    void damage(double amount) { if(compatActive_){compat_.mineDamage(static_cast<float>(amount));return;} value_=std::max(0.0,value_-std::max(0.0,amount)); failed_=(authored_?failAtZero_:mode_==GrooveGaugeMode::Hard) && value_<=0; }
+    void holdTick(bool pressed) {if(compatActive_)compat_.hcnTick(pressed);else apply(pressed?TimingJudgement::PGreat:TimingJudgement::Poor,0.5);}
+    double value() const { return compatActive_?compat_.value(compatKind()):value_; }
     GrooveGaugeMode mode() const { return mode_; }
     size_t noteCount() const { return noteCount_; }
-    bool depleted() const { return failed_; }
+    bool depleted() const { return compatActive_?mode_==GrooveGaugeMode::Hard && value()<=0:failed_; }
     bool clearConditionMet() const {
+        if(compatActive_)return compat_.qualified(compatKind());
         return authored_?!failed_ && value_>=clear_:mode_==GrooveGaugeMode::Hard?value_>0:value_>=80;
     }
 };
