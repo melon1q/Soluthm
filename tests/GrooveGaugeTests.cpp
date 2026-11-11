@@ -2,6 +2,7 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 void expectNear(double actual, double expected, const char* message) {
@@ -80,6 +81,37 @@ int main() {
         require(!gauge.compatibilityActive(), "authored gauge must retain its own rules");
         gauge.configure(0, GrooveGaugeMode::Normal, 300);
         require(!gauge.compatibilityActive(), "zero notes must safely fall back");
+        using sevenmania::gauge::Kind;
+        using sevenmania::gauge::AutoShiftMode;
+        for(const auto& fixture : std::array<std::pair<Kind,double>,6>{{
+            {Kind::AssistEasy,18.5},{Kind::Easy,18.5},{Kind::Normal,17},
+            {Kind::Hard,95},{Kind::ExHard,92},{Kind::Hazard,0}}}) {
+            gauge.setCompatibilityTrialOptions(fixture.first,AutoShiftMode::None,Kind::AssistEasy);
+            gauge.configure(1000,GrooveGaugeMode::Normal,300);
+            require(gauge.compatibilityKind()==fixture.first,"selected trial gauge mismatch");
+            gauge.apply(TimingJudgement::Bad);
+            expectNear(gauge.value(),fixture.second,"trial gauge BAD value");
+            require(gauge.depleted()==(fixture.first==Kind::Hazard),"trial gauge failure mismatch");
+        }
+        gauge.setCompatibilityTrialOptions(Kind::Hard,AutoShiftMode::SurvivalToGroove,Kind::AssistEasy);
+        gauge.configure(1000,GrooveGaugeMode::Normal,300);
+        for(int i=0;i<30;++i)gauge.apply(TimingJudgement::Poor);
+        require(gauge.compatibilityKind()==Kind::Normal && !gauge.depleted(), "auto shift should continue with normal gauge");
+        expectNear(gauge.value(),2,"normal gauge must be updated from the beginning");
+        gauge.setCompatibilityTrialOptions(Kind::Hazard,AutoShiftMode::Continue,Kind::AssistEasy);
+        gauge.configure(1000,GrooveGaugeMode::Normal,300);gauge.apply(TimingJudgement::Bad);
+        require(!gauge.depleted() && !gauge.clearConditionMet() && gauge.value()==0,"continue mode must not fail or revive hazard");
+        gauge.setCompatibilityTrialOptions(Kind::Normal,AutoShiftMode::BestClear,Kind::Normal);
+        gauge.configure(1000,GrooveGaugeMode::Normal,300);
+        require(gauge.compatibilityKind()==Kind::Hazard,"best clear must choose highest qualified gauge");
+        gauge.apply(TimingJudgement::Bad);
+        require(gauge.compatibilityKind()==Kind::ExHard,"best clear must update display after hazard fails");
+        gauge.setCompatibilityTrialOptions(Kind::ExHard,AutoShiftMode::SelectToUnder,Kind::Easy);
+        gauge.configure(1000,GrooveGaugeMode::Normal,300);
+        for(int i=0;i<7;++i)gauge.apply(TimingJudgement::Poor);
+        require(gauge.compatibilityKind()==Kind::Hard && !gauge.depleted(),"select-to-under must use the surviving HARD gauge");
+        expectNear(gauge.value(),32,"shifted HARD must retain its accumulated value");
+        gauge.setCompatibilityTrialOptions(std::nullopt,AutoShiftMode::None,Kind::AssistEasy);
         gauge.setCompatibilityEnabled(false);gauge.configure(200, GrooveGaugeMode::Normal);
         gauge.apply(TimingJudgement::Bad);expectNear(gauge.value(),18, "normal mode must retain legacy rules");
         std::cout << "Groove gauge: legacy and experimental compatibility paths passed.\n";

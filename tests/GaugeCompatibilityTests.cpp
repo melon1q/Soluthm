@@ -1,5 +1,6 @@
 ﻿#include "GaugeCompatibility.h"
 #include "GaugeAutoShift.h"
+#include "GaugeTrialOptions.h"
 #include <stdexcept>
 #define VERIFY(condition) do { if(!(condition)) throw std::runtime_error(#condition); } while(false)
 #include <cmath>
@@ -71,4 +72,10 @@ int main(){Bank b;VERIFY(!b.configure(Profile::SevenKeys,200,0));VERIFY(!b.confi
   VERIFY(!shift.failed() && shift.current()==Kind::Normal && b.value(Kind::Normal)==20);
  }
  VERIFY(!shift.configure(Kind::Count,AutoShiftMode::None,Kind::Normal));
+ TrialOptions options;
+ VERIFY(parseTrialOption(L"--gauge-kind=ex-hard",options)==TrialOptionResult::Applied && options.selected==Kind::ExHard);
+ VERIFY(parseTrialOption(L"--gauge-bottom=easy",options)==TrialOptionResult::Applied && options.bottom==Kind::Easy);
+ VERIFY(parseTrialOption(L"--gauge-auto-shift=survival-to-groove",options)==TrialOptionResult::Applied && options.shift==AutoShiftMode::SurvivalToGroove);
+ VERIFY(parseTrialOption(L"--gauge-kind=unknown",options)==TrialOptionResult::Invalid && options.selected==Kind::ExHard);
+ VERIFY(parseTrialOption(L"--unrelated",options)==TrialOptionResult::Unrecognized);
  std::cout<<"PASS: gauge events, HCN, mine damage and auto shift\n";}

@@ -81,6 +81,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "HudTextStyle.h"
 #include "TextMask.h"
 #include "GrooveGauge.h"
+#include "GaugeTrialOptions.h"
 #include "ResultScore.h"
 #include "PlayRecordStore.h"
 #include "PracticeMode.h"
@@ -629,6 +630,8 @@ void requestAccuracyRestart(TimingJudgement grade){
     if(!PostMessageW(gWindow,WM_ACCURACY_RESTART,static_cast<WPARAM>(gPlaybackGeneration),0))gAccuracyRestartPending=false;
 }
 const wchar_t* activeGaugeModeText() {
+    if(gGaugeCompatibilityTest && ((gPlaying||gShowingResult)?gGrooveGauge.compatibilityActive():gGrooveGauge.hasCompatibilityOverride()))
+        return sevenmania::gauge::trialKindName(gGrooveGauge.compatibilityKind());
     switch(gGrooveGaugeMode){case GrooveGaugeMode::Easy:return L"EASY";case GrooveGaugeMode::Hard:return L"HARD";default:return L"NORMAL";}
 }
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
@@ -3648,8 +3651,7 @@ void drawBrowseScreen(HDC dc) {
     } else drawText(dc, L"곡을 선택하세요", 24, panel.titleY, RGB(245, 248, 252), gBrowseSongTitleFont ? gBrowseSongTitleFont : gBrowseTitleFont);
     if (saved) RestoreDC(dc, saved);
     constexpr std::array<const wchar_t*, 4> judgementNames{L"BASIC", L"EASY", L"NORMAL", L"HARD"};
-    constexpr std::array<const wchar_t*, 3> gaugeNames{L"NORMAL", L"EASY", L"HARD"};
-    const std::array<std::wstring, 3> values{number(gNoteSpeed, 2) + L"x", judgementNames[static_cast<size_t>(gJudgementProfile)], gaugeNames[static_cast<size_t>(gGrooveGaugeMode)]};
+    const std::array<std::wstring, 3> values{number(gNoteSpeed, 2) + L"x", judgementNames[static_cast<size_t>(gJudgementProfile)], activeGaugeModeText()};
     constexpr std::array<const wchar_t*, 3> labels{L"SPEED", L"JUDGE", L"GAUGE"};
     for (int slot = 0; slot < 5; ++slot) {
         const RECT bounds = panel.slot(slot, gWindowHeight);
@@ -6490,13 +6492,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         LocalFree(arguments);
         return result;
     }
-    for(int i=1;arguments && i<argumentCount;++i)
+    sevenmania::gauge::TrialOptions gaugeTrialOptions;
+    bool hasGaugeTrialOption=false,invalidGaugeTrialOption=false;
+    for(int i=1;arguments && i<argumentCount;++i) {
         if(std::wcscmp(arguments[i],L"--gauge-compat-test")==0)gGaugeCompatibilityTest=true;
+        const auto result=sevenmania::gauge::parseTrialOption(arguments[i],gaugeTrialOptions);
+        hasGaugeTrialOption|=result!=sevenmania::gauge::TrialOptionResult::Unrecognized;
+        invalidGaugeTrialOption|=result==sevenmania::gauge::TrialOptionResult::Invalid;
+    }
     if (arguments) LocalFree(arguments);
 
+    if(invalidGaugeTrialOption || (hasGaugeTrialOption && !gGaugeCompatibilityTest)) {
+        MessageBoxW(nullptr,L"게이지 시험 옵션이 잘못되었거나 --gauge-compat-test가 없습니다.",L"SevenMania 게이지 시험",MB_OK | MB_ICONERROR);
+        return 1;
+    }
     if(gGaugeCompatibilityTest) {
         gGrooveGauge.setCompatibilityEnabled(true);
-        MessageBoxW(nullptr,L"게이지 호환 시험 모드입니다. NORMAL / EASY / HARD에만 적용되며 플레이 기록은 저장되지 않습니다. 채보 전용 게이지 설정이 있는 곡에는 기존 규칙이 적용됩니다.",L"SevenMania 게이지 시험",MB_OK | MB_ICONINFORMATION);
+        gGrooveGauge.setCompatibilityTrialOptions(gaugeTrialOptions.selected,gaugeTrialOptions.shift,gaugeTrialOptions.bottom);
+        MessageBoxW(nullptr,L"게이지 호환 시험 모드입니다. 플레이 기록은 저장되지 않습니다. 채보 전용 게이지 설정이 있는 곡에는 기존 규칙이 적용됩니다.",L"SevenMania 게이지 시험",MB_OK | MB_ICONINFORMATION);
     }
 
     initializeSettingsPath();

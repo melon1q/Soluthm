@@ -68,15 +68,32 @@ EMPTY_POOR 구분, 최대·최소값, 생존형 실패 후 회복 불가, HARD�
 ## 실플레이 시험 경로
 
 `BmsPlayer.exe --gauge-compat-test`로 시작하면 기존 NORMAL/EASY/HARD
-선택에 한해 7KEYS 계산기를 사용한다. 일반 판정, 지뢰 피해, 기존 HCN 틱,
+선택에 7KEYS 계산기를 사용한다. 시험 실행 시 다음 옵션으로 6종을 직접
+선택하고 자동 전환을 설정할 수도 있다.
+
+```text
+--gauge-kind=assist-easy|easy|normal|hard|ex-hard|hazard
+--gauge-auto-shift=none|continue|survival-to-groove|best-clear|select-to-under
+--gauge-bottom=assist-easy|easy|normal|hard|ex-hard|hazard
+```
+
+예: `BmsPlayer.exe --gauge-compat-test --gauge-kind=hard --gauge-auto-shift=survival-to-groove`.
+이 값들은 설정 파일에 쓰지 않으며 지정한 경우 선곡 화면의 기존 게이지
+선택보다 우선한다. `--gauge-kind`를 생략하면 기존 선택값을 사용한다.
+자동 전환은 모든 게이지가 곡 시작부터 같은 이벤트를 받는 은행을 사용하고,
+실제 표시 게이지와 클리어·실패 판정도 전환된 값을 사용한다.
+시험 경로에서는 각 판정·지뢰·HCN 틱 직후 전환을 평가한다. 참조 구현의
+프레임 처리 시점과 차이가 있으므로 동시 입력에서의 완전 일치는 미검증이다.
+
+일반 판정, 지뢰 피해, 기존 HCN 틱,
 게이지 고갈 및 클리어 표시가 기존 게임 경로를 통해 연결된다. 결과 기록은
 시험 모드에서 저장하지 않는다. 선택한 채보의 전용 게이지 규칙은 기존대로
 우선하며, 노트 수가 0이라 새 계산기를 설정할 수 없는 경우 기존 계산으로
 돌아간다. 실행 옵션 없이 시작하면 기존 동작을 유지한다.
 
 이 경로는 검증용이며 아직 EMPTY_POOR 입력 이벤트, HCN 판정 상태별 시간
-누적의 원본 일치, LR2 프로필 선택, GAS, 나머지 3종 일반 게이지, 클리어
-램프를 지원하지 않는다. HCN 틱 발생은 기존 스케줄러를 그대로 사용하므로
+누적의 원본 일치, LR2 프로필 선택, 6종 및 GAS의 설정 UI, 클리어 램프와
+기록 연동을 지원하지 않는다. HCN 틱 발생은 기존 스케줄러를 그대로 사용하므로
 beatoraja와 완전히 동일하다고 보장하지 않는다.
 
 `build-note-image` Release 빌드 및 게이지·판정·기록·롱노트 관련 8개

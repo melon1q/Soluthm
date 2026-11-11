@@ -37,6 +37,13 @@ int main(int argc,char** argv){try {
     pressLane(1);check(gHit[0]&&gSkinJudgementGrade==int(TimingJudgement::Great)&&gTimingHint==-1&&gResultScore.value()==800000,"actual key/FAST/score path");
     check(gGrooveGauge.compatibilityActive()&&std::abs(gGrooveGauge.value()-20.3)<.00001,"actual key path compatibility gauge");
     pressLane(1);check(gResultScore.value()==800000,"held key repeated judgement");
+    gGaugeCompatibilityTest=true;gPractice.enabled=false;
+    gGrooveGauge.setCompatibilityTrialOptions(sevenmania::gauge::Kind::Hazard,sevenmania::gauge::AutoShiftMode::SurvivalToGroove,sevenmania::gauge::Kind::AssistEasy);
+    gGrooveGauge.configure(1000,GrooveGaugeMode::Normal,300);
+    showTimingJudgement(TimingJudgement::Bad);
+    check(gPlaying && !gGrooveGauge.depleted() && std::wstring(activeGaugeModeText())==L"NORMAL" && std::abs(gGrooveGauge.value()-17)<.00001,"actual judgement path auto shift and label");
+    gGaugeCompatibilityTest=false;gPractice.enabled=true;
+    gGrooveGauge.setCompatibilityTrialOptions(std::nullopt,sevenmania::gauge::AutoShiftMode::None,sevenmania::gauge::Kind::AssistEasy);
     gGrooveGauge.setCompatibilityEnabled(false);gGrooveGauge.configure(1,GrooveGaugeMode::Normal);
     gPressed.fill(false);gHit.assign(1,0);gResultScore.reset(1);gFeedback.reset();
     gCharts[0].notes[0].timeSeconds=0;gCharts[0].notes[0].lengthSeconds=1;gCharts[0].notes[0].mode=bms::LongNoteMode::LN;
