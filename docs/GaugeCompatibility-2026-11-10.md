@@ -73,6 +73,7 @@ EMPTY_POOR 구분, 최대·최소값, 생존형 실패 후 회복 불가, HARD�
 
 ```text
 --gauge-kind=assist-easy|easy|normal|hard|ex-hard|hazard
+--gauge-profile=7keys|lr2
 --gauge-auto-shift=none|continue|survival-to-groove|best-clear|select-to-under
 --gauge-bottom=assist-easy|easy|normal|hard|ex-hard|hazard
 ```
@@ -82,6 +83,9 @@ EMPTY_POOR 구분, 최대·최소값, 생존형 실패 후 회복 불가, HARD�
 선택보다 우선한다. `--gauge-kind`를 생략하면 기존 선택값을 사용한다.
 자동 전환은 모든 게이지가 곡 시작부터 같은 이벤트를 받는 은행을 사용하고,
 실제 표시 게이지와 클리어·실패 판정도 전환된 값을 사용한다.
+시험 모드의 `lr2`는 beatoraja 내장 LR2 테이블을 뜻한다. LR2oraja와
+동일하다는 의미가 아니다. 미기입 TOTAL은 기존 SevenMania 계산을 사용하며
+LR2 전용 기본 TOTAL이나 BMSON 호환성은 아직 검증되지 않았다.
 시험 경로에서는 각 판정·지뢰·HCN 틱 직후 전환을 평가한다. 참조 구현의
 프레임 처리 시점과 차이가 있으므로 동시 입력에서의 완전 일치는 미검증이다.
 
@@ -92,7 +96,7 @@ EMPTY_POOR 구분, 최대·최소값, 생존형 실패 후 회복 불가, HARD�
 돌아간다. 실행 옵션 없이 시작하면 기존 동작을 유지한다.
 
 이 경로는 검증용이며 아직 EMPTY_POOR 입력 이벤트, HCN 판정 상태별 시간
-누적의 원본 일치, LR2 프로필 선택, 6종 및 GAS의 설정 UI, 클리어 램프와
+누적의 원본 일치, LR2oraja 프로필, 6종 및 GAS의 설정 UI, 클리어 램프와
 기록 연동을 지원하지 않는다. HCN 틱 발생은 기존 스케줄러를 그대로 사용하므로
 beatoraja와 완전히 동일하다고 보장하지 않는다.
 

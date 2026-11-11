@@ -1,13 +1,17 @@
 #pragma once
-#include "GaugeAutoShift.h"
+#include "IndependentGaugeShift.h"
 #include <optional>
 #include <string_view>
 
-namespace sevenmania::gauge {
+namespace sevenmania::gauge_trial {
+using independent_gauge::Kind;
+using independent_gauge::Profile;
+using AutoShiftMode = independent_gauge::Mode;
 struct TrialOptions {
     std::optional<Kind> selected;
     AutoShiftMode shift{AutoShiftMode::None};
     Kind bottom{Kind::AssistEasy};
+    Profile profile{Profile::SevenKeys};
 };
 enum class TrialOptionResult { Unrecognized, Applied, Invalid };
 inline std::optional<Kind> parseTrialKind(std::wstring_view value) noexcept {
@@ -20,7 +24,14 @@ inline std::optional<Kind> parseTrialKind(std::wstring_view value) noexcept {
     return std::nullopt;
 }
 inline TrialOptionResult parseTrialOption(std::wstring_view argument,TrialOptions& options) noexcept {
-    constexpr std::wstring_view kind=L"--gauge-kind=",bottom=L"--gauge-bottom=",shift=L"--gauge-auto-shift=";
+    constexpr std::wstring_view kind=L"--gauge-kind=",bottom=L"--gauge-bottom=",shift=L"--gauge-auto-shift=",profile=L"--gauge-profile=";
+    if(argument.starts_with(profile)) {
+        const auto value=argument.substr(profile.size());
+        if(value==L"7keys")options.profile=Profile::SevenKeys;
+        else if(value==L"lr2")options.profile=Profile::BeatorajaLR2;
+        else return TrialOptionResult::Invalid;
+        return TrialOptionResult::Applied;
+    }
     if(argument.starts_with(kind)||argument.starts_with(bottom)) {
         const bool isBottom=argument.starts_with(bottom);
         const auto parsed=parseTrialKind(argument.substr(isBottom?bottom.size():kind.size()));

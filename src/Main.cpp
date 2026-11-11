@@ -631,7 +631,7 @@ void requestAccuracyRestart(TimingJudgement grade){
 }
 const wchar_t* activeGaugeModeText() {
     if(gGaugeCompatibilityTest && ((gPlaying||gShowingResult)?gGrooveGauge.compatibilityActive():gGrooveGauge.hasCompatibilityOverride()))
-        return sevenmania::gauge::trialKindName(gGrooveGauge.compatibilityKind());
+        return sevenmania::gauge_trial::trialKindName(gGrooveGauge.compatibilityKind());
     switch(gGrooveGaugeMode){case GrooveGaugeMode::Easy:return L"EASY";case GrooveGaugeMode::Hard:return L"HARD";default:return L"NORMAL";}
 }
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
@@ -6492,13 +6492,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         LocalFree(arguments);
         return result;
     }
-    sevenmania::gauge::TrialOptions gaugeTrialOptions;
+    sevenmania::gauge_trial::TrialOptions gaugeTrialOptions;
     bool hasGaugeTrialOption=false,invalidGaugeTrialOption=false;
     for(int i=1;arguments && i<argumentCount;++i) {
         if(std::wcscmp(arguments[i],L"--gauge-compat-test")==0)gGaugeCompatibilityTest=true;
-        const auto result=sevenmania::gauge::parseTrialOption(arguments[i],gaugeTrialOptions);
-        hasGaugeTrialOption|=result!=sevenmania::gauge::TrialOptionResult::Unrecognized;
-        invalidGaugeTrialOption|=result==sevenmania::gauge::TrialOptionResult::Invalid;
+        const auto result=sevenmania::gauge_trial::parseTrialOption(arguments[i],gaugeTrialOptions);
+        hasGaugeTrialOption|=result!=sevenmania::gauge_trial::TrialOptionResult::Unrecognized;
+        invalidGaugeTrialOption|=result==sevenmania::gauge_trial::TrialOptionResult::Invalid;
     }
     if (arguments) LocalFree(arguments);
 
@@ -6508,7 +6508,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     }
     if(gGaugeCompatibilityTest) {
         gGrooveGauge.setCompatibilityEnabled(true);
-        gGrooveGauge.setCompatibilityTrialOptions(gaugeTrialOptions.selected,gaugeTrialOptions.shift,gaugeTrialOptions.bottom);
+        gGrooveGauge.setCompatibilityTrialOptions(gaugeTrialOptions.selected,gaugeTrialOptions.shift,gaugeTrialOptions.bottom,gaugeTrialOptions.profile);
         MessageBoxW(nullptr,L"게이지 호환 시험 모드입니다. 플레이 기록은 저장되지 않습니다. 채보 전용 게이지 설정이 있는 곡에는 기존 규칙이 적용됩니다.",L"SevenMania 게이지 시험",MB_OK | MB_ICONINFORMATION);
     }
 
