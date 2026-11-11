@@ -2366,6 +2366,7 @@ void updatePlaybackFrame() {
             if(notes[i].longNote())gLingeringLongNotes.push_back(i);
             showTimingJudgement(TimingJudgement::Poor);
             if(!gPlaying||gAccuracyRestartPending)return;
+            if(bms::applyMissedChargeTail(gGrooveGauge,notes[i]) && gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return;}
         }
     }
     while(gMissScanIndex<notes.size() && gHit[gMissScanIndex])++gMissScanIndex;
