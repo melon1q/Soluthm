@@ -189,24 +189,36 @@ int wmain(int argc,wchar_t** argv){
         // Exercise the real miss scan, not just the standalone calculator.
         // A missed charge head consumes two compatibility gauge units, while
         // ordinary LN and the existing non-trial path retain one.
-        for(const auto& [mode,trial,expected]:{
-                std::tuple{bms::LongNoteMode::LN,true,14.0},
-                std::tuple{bms::LongNoteMode::CN,true,8.0},
-                std::tuple{bms::LongNoteMode::HCN,true,8.0},
-                std::tuple{bms::LongNoteMode::CN,false,14.0}}) {
+        using GaugeProfile=sevenmania::independent_gauge::Profile;
+        for(const auto& [mode,trial,profile]:{
+                std::tuple{bms::LongNoteMode::LN,true,GaugeProfile::SevenKeys},
+                std::tuple{bms::LongNoteMode::CN,true,GaugeProfile::SevenKeys},
+                std::tuple{bms::LongNoteMode::HCN,true,GaugeProfile::SevenKeys},
+                std::tuple{bms::LongNoteMode::CN,true,GaugeProfile::BeatorajaLR2},
+                std::tuple{bms::LongNoteMode::HCN,true,GaugeProfile::BeatorajaLR2},
+                std::tuple{bms::LongNoteMode::CN,true,GaugeProfile::LR2oraja},
+                std::tuple{bms::LongNoteMode::HCN,true,GaugeProfile::LR2oraja},
+                std::tuple{bms::LongNoteMode::CN,false,GaugeProfile::SevenKeys}}) {
             auto typed=gameplay.chart;typed.notes={{1,1,1,L"01",L"02",mode}};typed.mines.clear();typed.invisible.clear();
             gCharts={typed};gActiveChartIndex=0;gPlaying=true;gShowingResult=gPaused=false;gAccuracyRestartPending=false;gPractice.enabled=false;
             gHit.assign(1,false);gHolds.fill(LongNoteHold{});gPressed.fill(false);gMineHit.clear();gMissScanIndex=0;gLingeringLongNotes.clear();
             gGrooveGauge.setCompatibilityEnabled(trial);
             gGrooveGauge.setCompatibilityTrialOptions(sevenmania::independent_gauge::Kind::Normal,sevenmania::independent_gauge::Mode::None,
-                sevenmania::independent_gauge::Kind::AssistEasy,sevenmania::independent_gauge::Profile::SevenKeys);
+                sevenmania::independent_gauge::Kind::AssistEasy,profile);
             gGrooveGauge.configure(2,GrooveGaugeMode::Normal,200);gResultScore.reset(1);
+            double expected=14.0;
+            if(trial){
+                sevenmania::independent_gauge::Bank reference;check(reference.configure(profile,200,2),"missed charge reference setup");
+                reference.apply(sevenmania::independent_gauge::Event::Poor);
+                if(mode!=bms::LongNoteMode::LN)reference.apply(sevenmania::independent_gauge::Event::Poor);
+                expected=reference.value(sevenmania::independent_gauge::Kind::Normal);
+            }
             check(gAudio.prepare(typed,error),"missed charge audio prepare failed");AudioEngineTestAccess::clock(gAudio,1.5);updatePlaybackFrame();
             check(gHit[0] && std::abs(gGrooveGauge.value()-expected)<.0001 && gResultScore.value()==0,"missed charge gauge or score mismatch");
             updatePlaybackFrame();check(std::abs(gGrooveGauge.value()-expected)<.0001,"missed charge applied more than once");gAudio.stop();
         }
         gGrooveGauge.setCompatibilityEnabled(false);
-        std::cout<<"Missed charge: LN/CN/HCN trial and legacy paths passed.\n";
+        std::cout<<"Missed charge: LN/CN/HCN across three trial profiles and legacy path passed.\n";
         gPlaying=false;
 
         for(const auto& [extension,mode,channels]:{std::tuple{L"13-five.bms",bms::ChartMode::FiveKey,"#00011:01\n#00115:01\n"},std::tuple{L"14-ten.bms",bms::ChartMode::TenKey,"#00011:01\n#00125:01\n"},std::tuple{L"15-double.bme",bms::ChartMode::FourteenKey,"#00019:01\n#00129:01\n"},std::tuple{L"16-popn.pms",bms::ChartMode::PopnNine,"#00011:01\n#00125:01\n#001D1:0A\n#001E5:0A\n"}}){
