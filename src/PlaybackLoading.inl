@@ -27,7 +27,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(gCharts[index])));
     gFeedback.reset();
-    gGrooveGauge.configure(bms::judgementNoteCount(gCharts[index]),gGrooveGaugeMode,bms::chartTotal(gCharts[index],bms::judgementNoteCount(gCharts[index])));
+    bms::configurePlaybackGauge(gGrooveGauge,gCharts[index],gGrooveGaugeMode,gPractice.enabled);
     if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {

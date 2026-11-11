@@ -38,8 +38,12 @@ LR2oraja의 저노트 수 피해 보정은 beatoraja 내장 LR2와 다르다.
 `--gauge-profile=7keys`, `--gauge-profile=lr2` 또는
 `--gauge-profile=lr2oraja`로 시험할 수 있고, `lr2`는 beatoraja 내장
 LR2 표를 의미한다. 해당 경로는 플레이 기록을
-저장하지 않으며, 기본 실행은 기존 게이지를 계속 사용한다. 미기입 TOTAL,
-EMPTY_POOR 판정 발생, HCN 스케줄러 및 설정·기록 UI는 아직 완료되지 않았다.
+저장하지 않으며, 기본 실행은 기존 게이지를 계속 사용한다. 일반 플레이의
+LR2oraja 시험에서는 고정한 원본 `BMSPlayerRule.java`의 기본 TOTAL을
+사용한다. BMSON 1.0은 파싱 시 보존한 원래 상대 비율을 적용하며, 변환된
+기존 TOTAL을 다시 비율로 해석하지 않는다. 연습 모드는 기존 TOTAL 처리를
+유지하므로 LR2oraja의 연습 모드 TOTAL 호환성은 미검증이다. EMPTY_POOR
+판정 발생, HCN 스케줄러 및 설정·기록 UI는 아직 완료되지 않았다.
 
 ## 기존 재생 호환성 테스트의 픽셀 불일치
 

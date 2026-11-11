@@ -104,10 +104,18 @@ int wmain(int argc,wchar_t** argv){
             state.begin();state.cancel();state.resourcesLoaded();check(!state.beginPreparation(),"cancelled completion accepted");state.begin();state.fail();check(!state.canStart(),"failed load start accepted");
             const auto path=root/L"load-boundary.bms";writeChart(path,prefix+"#00011:01\n#00118:01\n");
             const auto source=bms::BmsParser().parse(path).chart;check(bms::gameplayModeAllowed(source),"load fixture mode");
+            gGrooveGauge.setCompatibilityEnabled(true);
+            gGrooveGauge.setCompatibilityTrialOptions(sevenmania::independent_gauge::Kind::Normal,sevenmania::independent_gauge::Mode::None,
+                sevenmania::independent_gauge::Kind::AssistEasy,sevenmania::independent_gauge::Profile::LR2oraja);
             for(int repeat=0;repeat<3;++repeat){
                 gAudio.releaseSong();gCharts={source};gLoadResult={};gLoadResult.chart=source;gLoadResult.index=0;gLoadResult.playback=true;gLoadCancelled=false;gLoading=true;gPlaying=false;gPaused=false;gPractice.enabled=false;
                 std::wstring prepError;check(gAudio.prepare(source,prepError),"boundary audio decode");
                 gPlaybackLoad.begin();gPlaybackLoad.resourcesLoaded();check(gPlaybackLoad.beginPreparation(),"boundary preparing");check(prepareSelectedChartData(),"boundary data preparation");
+                const auto totalNotes=bms::judgementNoteCount(source);
+                check(totalNotes>0 && gGrooveGauge.compatibilityActive(),"LR2oraja preparation inactive");
+                gGrooveGauge.apply(TimingJudgement::PGreat,.01);
+                check(std::abs(gGrooveGauge.value()-(20+bms::lr2orajaChartTotal(source,totalNotes)/totalNotes*.01))<.0001,"LR2oraja preparation TOTAL mismatch");
+                gGrooveGauge.reset();
                 const double frozen=gPlayhead;const auto misses=gMissScanIndex;const auto score=gResultScore.value();
                 Sleep(25);updatePlaybackFrame();pressLane(1);
                 check(!gAudio.isRunning()&&!gPlaying&&gPlayhead==frozen&&gMissScanIndex==misses&&gResultScore.value()==score&&AudioEngineTestAccess::lastTrigger(gAudio).empty(),"preparing advanced audio or judgement");
@@ -119,6 +127,8 @@ int wmain(int argc,wchar_t** argv){
                     else std::cout<<"Load boundary: WASAPI start unavailable; state failure path exercised.\n";
                 }else{gLoadCancelled=true;check(!startPreparedChart(false)&&!gAudio.isRunning(),"cancelled ready state started");gPlaybackLoad.cancel();gLoading=false;showBrowseView();check(gPlaybackLoad.phase()==Phase::Cancelled,"cancel terminal state lost");}
             }
+            std::cout<<"LR2oraja TOTAL: three preparation cycles passed.\n";
+            gGrooveGauge.setCompatibilityEnabled(false);gGrooveGauge.configure(1,GrooveGaugeMode::Normal);
             gAudio.releaseSong();gBgaRaster.reset();gCharts.clear();gPlaybackLoad.reset();gLoadCancelled=false;gLoading=false;gPlaying=false;gActiveChartIndex=-1;
         }
         auto nativeChart=bga.chart;nativeChart.options={L"charatbeatHDX:bgamode 1"};BgaVideoLayers nativeVideo;nativeVideo.prepare(nativeChart,32,32);

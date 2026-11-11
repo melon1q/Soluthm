@@ -81,6 +81,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "HudTextStyle.h"
 #include "TextMask.h"
 #include "GrooveGauge.h"
+#include "PlaybackGauge.h"
 #include "GaugeTrialOptions.h"
 #include "ResultScore.h"
 #include "PlayRecordStore.h"
@@ -2103,7 +2104,7 @@ void restartPlayback() {
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(chart)));
     gFeedback.reset();
-    gGrooveGauge.configure(bms::judgementNoteCount(chart),gGrooveGaugeMode,bms::chartTotal(chart,bms::judgementNoteCount(chart)));
+    bms::configurePlaybackGauge(gGrooveGauge,chart,gGrooveGaugeMode,gPractice.enabled);
     if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {

@@ -37,6 +37,7 @@ public:
         compatOverride_=selected;compatShiftMode_=mode;compatBottom_=bottom;compatProfile_=profile;
     }
     bool compatibilityActive() const { return compatActive_; }
+    bool usesLr2orajaTrial() const {return compatEnabled_ && compatProfile_==sevenmania::independent_gauge::Profile::LR2oraja;}
     bool hasCompatibilityOverride() const {return compatOverride_.has_value();}
     sevenmania::independent_gauge::Kind compatibilityKind() const {return compatActive_?compatShift_.current():selectedCompatKind();}
     void configure(size_t noteCount, GrooveGaugeMode mode, double total = 200) {
