@@ -109,8 +109,10 @@ void postKey(HWND target, UINT key) {
     DWORD pid{};
     const DWORD thread = GetWindowThreadProcessId(target, &pid);
     require(thread != 0, "key target thread missing");
-    PostThreadMessageW(thread, WM_KEYDOWN, key, 0);
-    PostThreadMessageW(thread, WM_KEYUP, key, (1LL << 31) | (1LL << 30));
+    // Thread messages (no window) are dropped by DispatchMessage, so list keys such as Up/Down never reached the
+    // song list; post to the window itself. The app loop still sees these before dispatching them.
+    PostMessageW(target, WM_KEYDOWN, key, 1);
+    PostMessageW(target, WM_KEYUP, key, (1LL << 31) | (1LL << 30) | 1);
 }
 void screenshot(HWND window, const std::filesystem::path& file) {
     RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
@@ -211,6 +213,7 @@ int wmain(int argc, wchar_t** argv) {
         // the RmlUi settings page is covered by BmsSettingsPhase*Tests / BmsRmlSettingsHostTests.
         app.stop();
         WritePrivateProfileStringW(L"Display", L"SpeedSteps", L"28", config.c_str());
+        WritePrivateProfileStringW(L"Display", L"LaneCover", L"35", config.c_str());   // the removed native settings steps used to set this
         // Songs next to the executable is the managed library; LastFolder is no longer imported on startup.
         playbackSource = exe.parent_path() / L"Songs" / L"ui-playback-fixture";
         std::filesystem::create_directories(playbackSource);
@@ -327,9 +330,15 @@ int wmain(int argc, wchar_t** argv) {
         app.stop();
         std::filesystem::remove_all(playbackCopy);
         // Settings changed from the pause menu must have been persisted (checked in the config file).
-        require(GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 27, "pause speed setting was not persisted");
+        require(GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 29, "pause speed setting was not persisted");
         require(GetPrivateProfileIntW(L"Display", L"LaneCover", 0, config.c_str()) == 40, "pause lane guard setting was not persisted");
+        // Escape goes up one browse level first; make sure this run starts at the library root.
+        { std::error_code ignored; std::filesystem::remove_all(validation / L".sevenmania-index" / L"libraries" / L"Navigation", ignored); }
         app.start(exe);
+        // Wait for the startup splash/library load to finish: Escape cancels a load instead of asking to quit.
+        require(waitUntil([&] { return (GetWindowLongPtrW(GetDlgItem(app.main, 1005), GWL_STYLE) & WS_VISIBLE) != 0 &&
+            IsWindowEnabled(GetDlgItem(app.main, 1005)); }), "song list did not become ready");
+        Sleep(1500);
         postKey(app.main, VK_ESCAPE);
         HWND confirm{};
         require(waitUntil([&] { confirm = FindWindowW(L"#32770", L"종료 확인"); return confirm != nullptr; }), "Escape did not show exit confirmation");
