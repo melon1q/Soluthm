@@ -193,7 +193,10 @@ int wmain(int argc,wchar_t** argv){
             check(keyLane(laneKey(parsed.chart.notes.back().lane),0)==parsed.chart.notes.back().lane,"2P/PMS key input mapping failed");
             check(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight),"GPU compatibility render initialization failed");gGpuFrame=true;drawGameScreen(gBackBufferDc);
             const auto gpu=GpuTestAccess::read(gCompositionPresenter,gBackBufferPixels,gWindowWidth,gWindowHeight);
-            check((gpu[py*gWindowWidth+px]&0xffffffu)==expected,"CPU/GPU note coordinates or colors differ");
+            const auto gpuPixel=gpu[py*gWindowWidth+px]&0xffffffu;
+            if(gpuPixel!=expected)throw std::runtime_error("CPU/GPU note pixel differs: mode="+
+                std::to_string(static_cast<int>(mode))+" x="+std::to_string(px)+" y="+std::to_string(py)+
+                " CPU="+std::to_string(expected)+" GPU="+std::to_string(gpuPixel));
             std::copy(gpu.begin(),gpu.end(),static_cast<uint32_t*>(gBackBufferPixels));snapshot(root/(std::wstring(extension)+L"-gpu.bmp"));
             check(gCompositionPresenter.present(gWindow,gBackBufferPixels,gWindowWidth,gWindowHeight),"GPU compatibility presentation failed");gGpuFrame=false;gCompositionPresenter.reset();
         }
