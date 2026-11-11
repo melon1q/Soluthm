@@ -486,3 +486,11 @@ endif()
 add_executable(SevenManiaGaugeCompatibilityTests tests/GaugeCompatibilityTests.cpp)
 target_include_directories(SevenManiaGaugeCompatibilityTests PRIVATE src)
 add_test(NAME SevenManiaGaugeCompatibilityTests COMMAND SevenManiaGaugeCompatibilityTests)
+
+add_executable(SevenManiaIndependentGaugeTests tests/IndependentGaugeTests.cpp)
+target_include_directories(SevenManiaIndependentGaugeTests PRIVATE src)
+add_test(NAME SevenManiaIndependentGaugeTests COMMAND SevenManiaIndependentGaugeTests)
+add_executable(SevenManiaIndependentGaugeOracleTests tests/IndependentGaugeOracleTests.cpp)
+target_include_directories(SevenManiaIndependentGaugeOracleTests PRIVATE src)
+add_test(NAME SevenManiaIndependentGaugeOracleTests COMMAND SevenManiaIndependentGaugeOracleTests
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/beatoraja-gauge-4307353.csv)
