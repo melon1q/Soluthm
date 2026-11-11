@@ -103,6 +103,10 @@ struct AudioEngineTestAccess {
     static uint64_t nextFrame(const AudioEngine& audio) { return audio.nextFrame_.load(); }
 };
 
+// Keysound-heavy charts such as [EBIMAYO]GOODRUSH decode to ~563MB of PCM and must still load on x64.
+static_assert(sizeof(void*) < 8 || AudioEngine::kChartDecodeLimitBytes >= 1024ull * 1024ull * 1024ull,
+    "x64 per-chart keysound decode budget must admit keysound-heavy charts above 512MB");
+
 int main(int argc, char** argv) {
     if(argc==2&&std::string(argv[1])=="--selection-policy"){
         for(int configured=0;configured<=100;++configured){if(SelectionAudio::musicVolume(configured,false)!=configured||SelectionAudio::musicVolume(configured,true)!=std::min(configured,5)||SelectionAudio::musicVolume(configured,false)!=configured)return 30;}

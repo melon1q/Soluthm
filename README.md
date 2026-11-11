@@ -56,7 +56,7 @@ BGA 애니메이션은 원본 픽셀과 부드럽게 확대된 이미지별 결�
 
 이전 버전의 `SetTimer(4ms)` 방식은 Windows의 최소 10ms 간격에 제한되었습니다. 현재 버전은 그 방식을 제거했습니다. [SetTimer 문서](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-settimer), [고해상도 waitable timer 문서](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw)
 
-샘플 정의(`#WAVxx`)가 현재 채보에 없으면 같은 폴더의 다른 BMS 채보에서 빠진 정의를 보완하며, 채보에 이미 정의된 샘플을 우선합니다. 다른 채보에도 정의가 없는 ID는 BMS의 무음 오브젝트로 처리하며 노트·롱노트와 BGM 시각을 유지합니다. 정의된 파일이 없으면 같은 폴더에서 같은 기본 이름의 WAV·OGG·MP3를 찾아 연결합니다. WAV와 MP3는 Windows Media Foundation으로, OGG Vorbis는 포함된 공개 도메인 `stb_vorbis` 디코더로 재생 전에 PCM으로 변환합니다. OGG 재생에 별도 Windows 코덱을 요구하지 않습니다. 사전 디코딩 메모리는 채보당 512MB로 제한합니다. 디코더 원본과 라이선스 표기는 `third_party/stb_vorbis.c`에 포함되어 있습니다.
+샘플 정의(`#WAVxx`)가 현재 채보에 없으면 같은 폴더의 다른 BMS 채보에서 빠진 정의를 보완하며, 채보에 이미 정의된 샘플을 우선합니다. 다른 채보에도 정의가 없는 ID는 BMS의 무음 오브젝트로 처리하며 노트·롱노트와 BGM 시각을 유지합니다. 정의된 파일이 없으면 같은 폴더에서 같은 기본 이름의 WAV·OGG·MP3를 찾아 연결합니다. WAV와 MP3는 Windows Media Foundation으로, OGG Vorbis는 포함된 공개 도메인 `stb_vorbis` 디코더로 재생 전에 PCM으로 변환합니다. OGG 재생에 별도 Windows 코덱을 요구하지 않습니다. 사전 디코딩 메모리는 채보당 2GB(32비트 빌드는 512MB)로 제한합니다. 디코더 원본과 라이선스 표기는 `third_party/stb_vorbis.c`에 포함되어 있습니다.
 
 ### 스킨 노트 이미지
 

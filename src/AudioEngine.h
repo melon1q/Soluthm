@@ -20,6 +20,11 @@
 
 class AudioEngine {
 public:
+    // Per-chart budget for pre-decoded keysound PCM. Keysound-heavy charts (e.g. ~750 one-second
+    // OGG slices) legitimately exceed 512MB once decoded to 16-bit stereo, so x64 builds allow 2GB.
+    static constexpr size_t kChartDecodeLimitBytes =
+        (sizeof(void*) >= 8 ? 2048ull : 512ull) * 1024ull * 1024ull;
+
     AudioEngine() = default;
     ~AudioEngine();
     AudioEngine(const AudioEngine&) = delete;
