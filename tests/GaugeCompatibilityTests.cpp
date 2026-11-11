@@ -79,7 +79,8 @@ int main(){Bank b;VERIFY(!b.configure(Profile::SevenKeys,200,0));VERIFY(!b.confi
  VERIFY(parseTrialOption(L"--gauge-bottom=easy",options)==TrialOptionResult::Applied && options.bottom==sevenmania::independent_gauge::Kind::Easy);
  VERIFY(parseTrialOption(L"--gauge-auto-shift=survival-to-groove",options)==TrialOptionResult::Applied && options.shift==sevenmania::independent_gauge::Mode::SurvivalToGroove);
  VERIFY(parseTrialOption(L"--gauge-profile=lr2",options)==TrialOptionResult::Applied && options.profile==sevenmania::independent_gauge::Profile::BeatorajaLR2);
- VERIFY(parseTrialOption(L"--gauge-profile=lr2oraja",options)==TrialOptionResult::Invalid && options.profile==sevenmania::independent_gauge::Profile::BeatorajaLR2);
+ VERIFY(parseTrialOption(L"--gauge-profile=lr2oraja",options)==TrialOptionResult::Applied && options.profile==sevenmania::independent_gauge::Profile::LR2oraja);
+ VERIFY(parseTrialOption(L"--gauge-profile=unknown",options)==TrialOptionResult::Invalid && options.profile==sevenmania::independent_gauge::Profile::LR2oraja);
  VERIFY(parseTrialOption(L"--gauge-kind=unknown",options)==TrialOptionResult::Invalid && options.selected==sevenmania::independent_gauge::Kind::ExHard);
  VERIFY(parseTrialOption(L"--unrelated",options)==TrialOptionResult::Unrecognized);
  std::cout<<"PASS: gauge events, HCN, mine damage and auto shift\n";}

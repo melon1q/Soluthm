@@ -23,13 +23,21 @@
 `tests/fixtures/beatoraja-gauge-4307353.csv`는 이 실행의 4,536개 경계
 사례이며 CTest에서 재검증한다.
 
+LR2oraja 브랜치 `c1c8e4e0148abd318a9375de1631227cc383d0e4`의
+`GaugeProperty.java`와 `GrooveGauge.java`도 같은 방식으로 실행했다. 9종
+게이지의 TOTAL·노트 수·32% GUTS·2% 실패 경계를 포함한 456,192개
+단일 판정 조건에서 같은 허용 오차로 차이 0건이었고, 그중 11,340개를
+`tests/fixtures/lr2oraja-gauge-c1c8e4e.csv`에 보관해 회귀 검증한다.
+LR2oraja의 저노트 수 피해 보정은 beatoraja 내장 LR2와 다르다.
+
 이 검증은 계산기 비교다. 실제 채보 파싱, LN/CN/HCN 시간 누적, 스크래치,
-자동 전환 순서, 플레이 기록, LR2oraja 및 실제 게임 프레임 성능의 일치를
+자동 전환 순서, 플레이 기록, LR2oraja의 판정 타이밍 및 실제 게임 프레임 성능의 일치를
 보장하지 않는다. 지뢰와 HCN 틱은 별도의 독립 단위 테스트로 검증했다.
 
 독립 계산기와 전환기는 `--gauge-compat-test` 게임 경로에서 사용된다.
-`--gauge-profile=7keys` 또는 `--gauge-profile=lr2`로 시험할 수 있고,
-`lr2`는 beatoraja 내장 LR2 표를 의미한다. 해당 경로는 플레이 기록을
+`--gauge-profile=7keys`, `--gauge-profile=lr2` 또는
+`--gauge-profile=lr2oraja`로 시험할 수 있고, `lr2`는 beatoraja 내장
+LR2 표를 의미한다. 해당 경로는 플레이 기록을
 저장하지 않으며, 기본 실행은 기존 게이지를 계속 사용한다. 미기입 TOTAL,
 EMPTY_POOR 판정 발생, HCN 스케줄러 및 설정·기록 UI는 아직 완료되지 않았다.
 

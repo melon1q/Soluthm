@@ -497,3 +497,5 @@ add_executable(SevenManiaIndependentGaugeOracleTests tests/IndependentGaugeOracl
 target_include_directories(SevenManiaIndependentGaugeOracleTests PRIVATE src)
 add_test(NAME SevenManiaIndependentGaugeOracleTests COMMAND SevenManiaIndependentGaugeOracleTests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/beatoraja-gauge-4307353.csv)
+add_test(NAME SevenManiaLR2orajaGaugeOracleTests COMMAND SevenManiaIndependentGaugeOracleTests
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/lr2oraja-gauge-c1c8e4e.csv)

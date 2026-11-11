@@ -29,6 +29,7 @@ inline TrialOptionResult parseTrialOption(std::wstring_view argument,TrialOption
         const auto value=argument.substr(profile.size());
         if(value==L"7keys")options.profile=Profile::SevenKeys;
         else if(value==L"lr2")options.profile=Profile::BeatorajaLR2;
+        else if(value==L"lr2oraja")options.profile=Profile::LR2oraja;
         else return TrialOptionResult::Invalid;
         return TrialOptionResult::Applied;
     }

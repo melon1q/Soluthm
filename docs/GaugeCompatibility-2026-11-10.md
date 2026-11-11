@@ -23,7 +23,8 @@
 보관한다. 각 판정은 배열에 적용되며, HARD의 감소 보정은 감소 직전 값에
 대한 엄격한 미만 비교를 사용한다. 해당 구동기의 LR2 프로필은 HARD의
 30% 미만 보정을 사용하며, 이것을 LR2oraja의 32% 규칙과 동일하다고
-취급하지 않는다. LR2oraja의 실제 구현은 아직 확인하지 못했다.
+취급하지 않는다. 이후 고정된 LR2oraja 소스의 계산을 실행해 독립
+프로필과 대조했으며 상세 범위는 `GaugeIndependentComparison-2026-11-11.md`에 기록한다.
 
 계산기는 이미 해석된 양수 TOTAL과 양수 노트 수를 받는다. 비정상 TOTAL이나
 0노트는 `configure`가 `false`를 반환하므로 호출자는 결과를 확인해야 한다.
@@ -73,7 +74,7 @@ EMPTY_POOR 구분, 최대·최소값, 생존형 실패 후 회복 불가, HARD�
 
 ```text
 --gauge-kind=assist-easy|easy|normal|hard|ex-hard|hazard
---gauge-profile=7keys|lr2
+--gauge-profile=7keys|lr2|lr2oraja
 --gauge-auto-shift=none|continue|survival-to-groove|best-clear|select-to-under
 --gauge-bottom=assist-easy|easy|normal|hard|ex-hard|hazard
 ```
@@ -84,7 +85,8 @@ EMPTY_POOR 구분, 최대·최소값, 생존형 실패 후 회복 불가, HARD�
 자동 전환은 모든 게이지가 곡 시작부터 같은 이벤트를 받는 은행을 사용하고,
 실제 표시 게이지와 클리어·실패 판정도 전환된 값을 사용한다.
 시험 모드의 `lr2`는 beatoraja 내장 LR2 테이블을 뜻한다. LR2oraja와
-동일하다는 의미가 아니다. 미기입 TOTAL은 기존 SevenMania 계산을 사용하며
+동일하다는 의미가 아니다. `lr2oraja`는 독립적으로 검증된 세 번째 계산
+프로필이다. 미기입 TOTAL은 기존 SevenMania 계산을 사용하며
 LR2 전용 기본 TOTAL이나 BMSON 호환성은 아직 검증되지 않았다.
 시험 경로에서는 각 판정·지뢰·HCN 틱 직후 전환을 평가한다. 참조 구현의
 프레임 처리 시점과 차이가 있으므로 동시 입력에서의 완전 일치는 미검증이다.
@@ -96,7 +98,7 @@ LR2 전용 기본 TOTAL이나 BMSON 호환성은 아직 검증되지 않았다.
 돌아간다. 실행 옵션 없이 시작하면 기존 동작을 유지한다.
 
 이 경로는 검증용이며 아직 EMPTY_POOR 입력 이벤트, HCN 판정 상태별 시간
-누적의 원본 일치, LR2oraja 프로필, 6종 및 GAS의 설정 UI, 클리어 램프와
+누적의 원본 일치, 6종 및 GAS의 설정 UI, 클리어 램프와
 기록 연동을 지원하지 않는다. HCN 틱 발생은 기존 스케줄러를 그대로 사용하므로
 beatoraja와 완전히 동일하다고 보장하지 않는다.
 

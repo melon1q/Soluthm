@@ -114,6 +114,12 @@ int main() {
         gauge.setCompatibilityTrialOptions(Kind::Normal,AutoShiftMode::None,Kind::AssistEasy,sevenmania::independent_gauge::Profile::BeatorajaLR2);
         gauge.configure(1000,GrooveGaugeMode::Normal,300);gauge.apply(TimingJudgement::Bad);
         expectNear(gauge.value(),16,"LR2 trial must use LR2 NORMAL BAD damage");
+        gauge.setCompatibilityTrialOptions(Kind::Hard,AutoShiftMode::None,Kind::AssistEasy,sevenmania::independent_gauge::Profile::LR2oraja);
+        gauge.configure(1000,GrooveGaugeMode::Normal,300);gauge.damage(69);gauge.apply(TimingJudgement::Bad);
+        expectNear(gauge.value(),27.4,"LR2oraja HARD must reduce damage below 32 percent");
+        gauge.configure(1000,GrooveGaugeMode::Normal,300);gauge.damage(98);
+        require(!gauge.depleted() && gauge.value()==2,"LR2oraja HARD must survive at exactly 2 percent");
+        gauge.damage(.1);require(gauge.depleted() && gauge.value()==0,"LR2oraja HARD must fail below 2 percent");
         gauge.setCompatibilityTrialOptions(std::nullopt,AutoShiftMode::None,Kind::AssistEasy);
         gauge.setCompatibilityEnabled(false);gauge.configure(200, GrooveGaugeMode::Normal);
         gauge.apply(TimingJudgement::Bad);expectNear(gauge.value(),18, "normal mode must retain legacy rules");
