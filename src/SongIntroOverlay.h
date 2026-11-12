@@ -4,14 +4,15 @@ class SongIntroOverlay {
  HDC dc_{};HBITMAP bitmap_{};HGDIOBJ old_{};void* pixels_{};
  Microsoft::WRL::ComPtr<ID2D1Bitmap> gpu_;
  Microsoft::WRL::ComPtr<ID2D1RenderTarget> owner_;
- std::chrono::steady_clock::time_point started_{};double duration_=1.1;
+ std::chrono::steady_clock::time_point started_{};double duration_=2.0;
  int x_{},y_{},w_{},h_{};
 public:
+ static constexpr int kFixedMilliseconds=2000; // fixed intro length (ms)
  ~SongIntroOverlay(){reset();}
  void reset(){gpu_.Reset();owner_.Reset();if(dc_){SelectObject(dc_,old_);DeleteObject(bitmap_);DeleteDC(dc_);}dc_=nullptr;bitmap_=nullptr;pixels_=nullptr;started_={};}
  static double opacity(double age,double duration){return age<0||age>=duration?0:std::min(1.0,(duration-age)/.2);}
  void prepare(const bms::Chart& chart,RECT area,int milliseconds,ID2D1RenderTarget* target){
-  reset();w_=area.right-area.left;h_=area.bottom-area.top;x_=area.left;y_=area.top;duration_=std::clamp(milliseconds,800,1500)/1000.;
+  reset();w_=area.right-area.left;h_=area.bottom-area.top;x_=area.left;y_=area.top;duration_=kFixedMilliseconds/1000.;(void)milliseconds;
   if(w_<180||h_<150)return;
   dc_=CreateCompatibleDC(nullptr);BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=w_;info.bmiHeader.biHeight=-h_;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
   bitmap_=CreateDIBSection(dc_,&info,DIB_RGB_COLORS,&pixels_,nullptr,0);if(!bitmap_){DeleteDC(dc_);dc_=nullptr;return;}old_=SelectObject(dc_,bitmap_);

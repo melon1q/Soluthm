@@ -33,7 +33,6 @@
 <div class="row"><label for="game-brightness">BGA 밝기</label><div class="ctl"><input id="game-brightness" type="range" min="0" max="100" step="10" value="0" /><div id="game-brightness-value" class="range-value">0%</div></div></div>
 <h3>곡 진입 연출</h3>
 <div class="row"><label>연출 사용</label><div class="ctl"><select id="intro-enabled" style="display:none"></select><div class="seg"><button id="intro-enabled:0">Off</button><button id="intro-enabled:1">On</button></div></div></div>
-<div class="row"><label for="intro-duration">연출 시간</label><div class="ctl"><select id="intro-duration"></select></div></div>
 <h3>미리보기</h3>
 <div class="actions"><button id="game-preview">플레이 화면 미리보기 켜기 / 끄기</button></div>
 <div class="hint">설정 창을 옆으로 이동하면 미리보기를 함께 볼 수 있습니다.</div>
