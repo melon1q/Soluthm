@@ -1,4 +1,5 @@
 #include "skin/lr2/Lr2Parser.h"
+#include "skin/lr2/Lr2ImageModel.h"
 #include <windows.h>
 #include <filesystem>
 #include <fstream>
@@ -43,6 +44,7 @@ int wmain(int argc,wchar_t** argv){
     check(d.header.options.size()==1&&d.header.options[0].choices.size()==2&&d.header.options[0].choices[1]=="右","custom option fields");
     check(d.header.files.size()==1&&d.header.offsets.size()==1&&!d.header.offsets[0].enabled[1],"custom file/offset");
     const auto& img=find(d,"SRC_IMAGE");check(img.enabled&&img.line==1&&img.source.filename()==L"first.csv"&&img.fields.size()==6&&img.fields[5].empty(),"included command or trailing empty field");
+    auto model=imageModel(d);check(model&&model->sources.size()==1&&model->sources[0].destinations.size()==1,"image source/destination model");
     check(find(d,"SRC_SELECTED").enabled&&!find(d,"SRC_FALSE").enabled&&!find(d,"SRC_BAD").enabled,"conditional branch");
     check(find(d,"UNKNOWN_FUTURE").fields.size()==4&&!r.diagnostics.empty(),"unsupported command must be retained and diagnosed");
     auto alternateSkin=root/L"alternate.lr2skin";write(alternateSkin,L"#INFORMATION,0,T,A\n#CUSTOMOPTION,Side,900,LEFT,RIGHT\n#IF,900\n#SRC_LEFT\n#ELSE\n#SRC_RIGHT\n#ENDIF\n#IF,!900\n#SRC_NEGATIVE_UNKNOWN\n#ENDIF\n");
