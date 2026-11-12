@@ -21,6 +21,11 @@ add_executable(SevenManiaSkinTests "${PROJECT_SOURCE_DIR}/tests/SkinTests.cpp")
 target_link_libraries(SevenManiaSkinTests PRIVATE sevenmania_skin)
 add_test(NAME SevenManiaSkinTests COMMAND SevenManiaSkinTests "${CMAKE_BINARY_DIR}/Validation/Skins" "${PROJECT_SOURCE_DIR}/tests/fixtures/skins/loader-result.semaskin")
 set_tests_properties(SevenManiaSkinTests PROPERTIES TIMEOUT 60)
+# Resolution-independent layout: height-based design scale and skin screen anchors.
+add_executable(SevenManiaResolutionScaleTests "${PROJECT_SOURCE_DIR}/tests/ResolutionScaleTests.cpp")
+target_link_libraries(SevenManiaResolutionScaleTests PRIVATE sevenmania_skin)
+add_test(NAME SevenManiaResolutionScaleTests COMMAND SevenManiaResolutionScaleTests)
+set_tests_properties(SevenManiaResolutionScaleTests PROPERTIES TIMEOUT 30)
 
 # Optional screen renderer uses the same Direct2D-on-D3D11 path as CompositionPresenter.
 add_library(sevenmania_skin_render STATIC "${PROJECT_SOURCE_DIR}/src/skin/SkinRenderer.cpp" "${PROJECT_SOURCE_DIR}/src/skin/SkinApplication.cpp")

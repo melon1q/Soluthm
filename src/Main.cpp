@@ -6,6 +6,7 @@
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/SevenManiaSkinData.h"
 #include "skin/SkinApplication.h"
+#include "skin/SkinAnchors.h"
 void emitSevenManiaSkinEvent(std::string_view event);
 void setSevenManiaSkinAnimationPaused(bool paused);
 bool skinOwnsHud();
@@ -26,6 +27,7 @@ bool skinGearForMode(int gearMode);
 #include "KeyLaneMap.h"
 #include "SongCatalog.h"
 #include "ChartRules.h"
+#include "ResolutionScale.h"
 #include "ChartOptions.h"
 #include "NoteEffects.h"
 #include "skin/NoteImages.h"
@@ -437,6 +439,8 @@ HFONT gFont{}, gSmallFont{}, gHudBoldFont{}, gListFont{}, gListSelectedFont{}, g
 HFONT gBrowseTitleFont{}, gBrowseLevelFont{}, gBrowseMetadataFont{}, gBrowseRankFont{};
 HFONT gBrowseSongTitleFont{}, gBrowseSongInfoFont{};
 HFONT gComboFont{}, gJudgementFont{};
+// Scaled copies of gFont/gSmallFont for gameplay drawing; the originals stay fixed for native controls.
+HFONT gPlayFont{}, gPlaySmallFont{};
 HFONT gResultRankFont{}, gResultScoreFont{};
 HFONT gResultTitleFont{}, gResultDetailsFont{}, gResultNextFont{};
 HBRUSH gControlBrush{};
@@ -675,12 +679,25 @@ FrameStatistics gFrameStatistics;
 int gFrameStatisticsView=-1;
 int gWindowWidth = 1240;
 int gWindowHeight = 800;
+// Window pixels per 1920x1080 design pixel (height based, limited by the width; ResolutionScale.h).
+// Engine geometry, fonts and scroll speed are authored at FHD and multiplied by this.
+double gUiScale = 1.0;
+int ui(int designPixels) { return bms::ui::scaled(designPixels, gUiScale); }
+// The game window is per-monitor DPI aware (true pixels; gUiScale does the scaling). Native popup
+// dialogs keep their fixed pixel layouts, so they are created DPI unaware and Windows scales them.
+struct DpiContextScope {
+    DPI_AWARENESS_CONTEXT previous{};
+    explicit DpiContextScope(DPI_AWARENESS_CONTEXT context) : previous(SetThreadDpiAwarenessContext(context)) {}
+    ~DpiContextScope() { if (previous) SetThreadDpiAwarenessContext(previous); }
+    DpiContextScope(const DpiContextScope&) = delete;
+    DpiContextScope& operator=(const DpiContextScope&) = delete;
+};
 
 int judgementLineY(int height) {
     const int nominal = static_cast<int>(std::lround(height * 2.0 / 3.0));
-    const int upper = 40;
-    const int lower = std::max(upper, height - 112);
-    return std::clamp(nominal + gJudgeLineOffset, upper, lower);
+    const int upper = ui(40);
+    const int lower = std::max(upper, height - ui(112));
+    return std::clamp(nominal + ui(gJudgeLineOffset), upper, lower);
 }
 
 bool keyGuideVisible(double playhead) {
@@ -931,7 +948,7 @@ void loadDisplaySettings() {
     const int bufferFrames = startup.buffer;
     gSoundBufferFrames = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), bufferFrames) != SOUND_BUFFER_OPTIONS.end() ? bufferFrames : 256;
     gAudio.setBufferFrames(static_cast<uint32_t>(gSoundBufferFrames));
-    gNoteHeight = kFixedNoteHeight;
+    gNoteHeight = ui(kFixedNoteHeight);
     for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
         const std::wstring key = L"Lane" + std::to_wstring(lane);
         const UINT value = GetPrivateProfileIntW(L"NoteColors", key.c_str(), gLaneColors[lane%8], gSettingsFile.c_str());
@@ -2716,9 +2733,11 @@ void openPracticeSetup() {
     type.lpszClassName = L"BmsPlayerPracticeSetup"; type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     type.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)); RegisterClassW(&type);
     RECT owner{}; GetWindowRect(gWindow, &owner);
-    gPracticeWindow = CreateWindowExW(WS_EX_DLGMODALFRAME, type.lpszClassName, L"연습 모드 설정", WS_POPUP | WS_CAPTION | WS_SYSMENU,
-        std::max(0L, (owner.left + owner.right - 600) / 2), std::max(0L, (owner.top + owner.bottom - 370) / 2), 600, 370,
-        gWindow, nullptr, type.hInstance, nullptr);
+    {   DpiContextScope unaware(DPI_AWARENESS_CONTEXT_UNAWARE);
+        GetWindowRect(gWindow, &owner);   // owner position in the dialog's (unaware) coordinates
+        gPracticeWindow = CreateWindowExW(WS_EX_DLGMODALFRAME, type.lpszClassName, L"연습 모드 설정", WS_POPUP | WS_CAPTION | WS_SYSMENU,
+            std::max(0L, (owner.left + owner.right - 600) / 2), std::max(0L, (owner.top + owner.bottom - 370) / 2), 600, 370,
+            gWindow, nullptr, type.hInstance, nullptr); }
     if (!gPracticeWindow) return;
     EnableWindow(gWindow, FALSE); ShowWindow(gPracticeWindow, SW_SHOW); SetFocus(gPracticeWindow);
 }
@@ -3867,17 +3886,17 @@ void drawResultScreen(HDC dc) {
     const std::wstring level = chart && !chart->playLevel.empty() ? chart->playLevel : L"--";
     const std::wstring artist = chart && !chart->artist.empty() ? chart->artist : L"--";
     const std::wstring bpm = chart ? number(chart->initialBpm, 1) : L"--";
-    RECT titleRect{ 32, 44, width - 32, 104 };
-    RECT levelRect{ 32, 105, width - 32, 145 };
-    RECT detailsRect{ 32, 145, width - 32, 178 };
-    RECT rankRect{ 0, height / 2 - 115, width, height / 2 + 15 };
-    RECT scoreRect{ 0, height / 2 + 26, width, height / 2 + 95 };
+    RECT titleRect{ ui(32), ui(44), width - ui(32), ui(104) };
+    RECT levelRect{ ui(32), ui(105), width - ui(32), ui(145) };
+    RECT detailsRect{ ui(32), ui(145), width - ui(32), ui(178) };
+    RECT rankRect{ 0, height / 2 - ui(115), width, height / 2 + ui(15) };
+    RECT scoreRect{ 0, height / 2 + ui(26), width, height / 2 + ui(95) };
     drawShadowedCenteredText(dc, title, titleRect, gResultTitleFont ? gResultTitleFont : gFont, RGB(245, 248, 252), false);
     drawShadowedCenteredText(dc, L"LV " + level, levelRect, gResultDetailsFont ? gResultDetailsFont : gFont, RGB(162, 213, 236), false);
     drawShadowedCenteredText(dc, L"BPM: " + bpm + L"    composer: " + artist, detailsRect, gResultDetailsFont ? gResultDetailsFont : gSmallFont, RGB(218, 228, 240), false);
     drawShadowedCenteredText(dc, std::wstring(gResultScore.rank()), rankRect, gResultRankFont ? gResultRankFont : gFont, RGB(255, 214, 20));
     drawShadowedCenteredText(dc, std::to_wstring(gResultScore.value()), scoreRect, gResultScoreFont ? gResultScoreFont : gFont, RGB(245, 248, 252));
-    RECT clearRect{ 0, height / 2 + 98, width, height / 2 + 144 };
+    RECT clearRect{ 0, height / 2 + ui(98), width, height / 2 + ui(144) };
     const wchar_t* gaugeOutcome = gPractice.enabled ? L"PRACTICE" : gResultGaugeFailed ? L"FAILED" : gResultGaugeCleared ? L"CLEAR" : L"NO CLEAR";
     const COLORREF gaugeOutcomeColor = gPractice.enabled ? RGB(255, 255, 255) : gResultGaugeFailed ? RGB(248, 113, 113) :
         gResultGaugeCleared ? RGB(74, 222, 128) : RGB(251, 191, 36);
@@ -3898,16 +3917,16 @@ struct PauseMenuLayout {
 
 PauseMenuLayout pauseMenuLayout(int width, int height) {
     PauseMenuLayout layout{};
-    layout.title = {24, 16, width - 24, 96};
-    layout.speedLine = {24, 104, width - 24, 134};
-    layout.guardLine = {24, 138, width - 24, 168};
-    layout.shortcuts = {24, std::max(0, height - 28), width - 24, height - 8};
-    const int buttonWidth = std::min(std::clamp(width * 34 / 100, 280, 560), std::max(1, width - 48));
-    const int buttonGap = std::max(12, height * 2 / 100);
+    layout.title = {ui(24), ui(16), width - ui(24), ui(96)};
+    layout.speedLine = {ui(24), ui(104), width - ui(24), ui(134)};
+    layout.guardLine = {ui(24), ui(138), width - ui(24), ui(168)};
+    layout.shortcuts = {ui(24), std::max(0, height - ui(28)), width - ui(24), height - ui(8)};
+    const int buttonWidth = std::min(std::clamp(width * 34 / 100, ui(280), ui(560)), std::max(1, width - ui(48)));
+    const int buttonGap = std::max(ui(12), height * 2 / 100);
     const int left = (width - buttonWidth) / 2;
-    const int top = std::min(std::max(184, height * 18 / 100), std::max(160, height / 2));
-    const int availableHeight = std::max(0, (height - top - 32 - 3 * buttonGap) / 4);
-    const int buttonHeight = std::max(32, std::min(144, availableHeight));
+    const int top = std::min(std::max(ui(184), height * 18 / 100), std::max(ui(160), height / 2));
+    const int availableHeight = std::max(0, (height - top - ui(32) - 3 * buttonGap) / 4);
+    const int buttonHeight = std::max(ui(32), std::min(ui(144), availableHeight));
     for (size_t i = 0; i < layout.buttons.size(); ++i) {
         const int buttonTop = top + static_cast<int>(i) * (buttonHeight + buttonGap);
         layout.buttons[i] = {left, buttonTop, left + buttonWidth, buttonTop + buttonHeight};
@@ -3989,11 +4008,11 @@ void drawGameScreen(HDC dc) {
         return;
     }
     const auto& chart = gCharts[static_cast<size_t>(selected)];
-    const int laneWidth=bms::chartDeckWidths(chart).key;
-    const int scratchWidth=bms::chartDeckWidths(chart).scratch;
+    const int laneWidth=bms::chartDeckWidths(chart,gUiScale).key;
+    const int scratchWidth=bms::chartDeckWidths(chart,gUiScale).scratch;
     const auto gearLayout=bms::chartLayout(chart,0,laneWidth,scratchWidth);
     const int gearWidth = gearLayout.totalWidth();
-    const int edgeInset = std::min(64, std::max(0, (gWindowWidth - gearWidth) / 2));
+    const int edgeInset = std::min(ui(64), std::max(0, (gWindowWidth - gearWidth) / 2));
     const int available = std::max(0, gWindowWidth - gearWidth);
     const int fieldX = gGearPosition == 0 ? edgeInset : gGearPosition == 2 ? std::max(edgeInset, available - edgeInset) : available / 2;
     const auto layout=bms::chartLayout(chart,fieldX,laneWidth,scratchWidth);
@@ -4002,7 +4021,7 @@ void drawGameScreen(HDC dc) {
     const int judgeY=bms::optionJudgeLine(gChartOptions,gPlayhead,normalJudgeY,gWindowHeight);
     const bool reverse=gChartOptions.crazy.contains(L"reverse");
     const auto noteY=[&](double distance){return judgeY+(reverse?distance:-distance);};
-    const int fieldBottom=reverse?gWindowHeight:judgeY+38;
+    const int fieldBottom=reverse?gWindowHeight:judgeY+ui(38);
     { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth); }
     if (dc == gBackBufferDc && gBackBufferPixels) {
         BMS_PERF_SCOPE(beamsMs);
@@ -4024,9 +4043,10 @@ void drawGameScreen(HDC dc) {
     fillRect(dc, judge, RGB(248, 250, 252));
     }
 
-    const double pixelsPerSecond = 270.0 * (gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed) * bms::speedAt(chart,gPlayhead);
+    // Scroll speed is FHD pixels per second: scaling it keeps the note travel time identical at every resolution.
+    const double pixelsPerSecond = 270.0 * gUiScale * (gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed) * bms::speedAt(chart,gPlayhead);
     const double scrollPosition = bms::scrollPositionSeconds(chart, bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale()));
-    const double visibleBehind = 42.0 / std::max(0.001,std::abs(pixelsPerSecond));
+    const double visibleBehind = 42.0 * gUiScale / std::max(0.001,std::abs(pixelsPerSecond));
     const double visibleAhead = (std::max(judgeY-top,fieldBottom-judgeY) + gNoteHeight) / std::max(0.001,std::abs(pixelsPerSecond));
     const double firstVisiblePosition = scrollPosition - visibleBehind - 0.01;
     const double lastVisiblePosition = scrollPosition + visibleAhead;
@@ -4093,7 +4113,7 @@ void drawGameScreen(HDC dc) {
         if(gChartOptions.crazy.contains(L"clone") || gChartOptions.crazy.contains(L"clone2") || gChartOptions.crazy.contains(L"s-clone")) {
             const auto shadow=RGB(GetRValue(color)/3,GetGValue(color)/3,GetBValue(color)/3);
             const int copies=gChartOptions.crazy.contains(L"s-clone")?6:gChartOptions.crazy.contains(L"clone2")?3:1;
-            for(int copy=0;copy<copies;++copy){const int dx=copy==0?0:(copy%2?1:-1)*(right-x)/2;const double y=headY-(reverse?-1:1)*(24+copy*12);fillGameRectSubpixel(dc,x+dx,y,right+dx,y+noteHeight,shadow,noteBounds);}
+            for(int copy=0;copy<copies;++copy){const int dx=copy==0?0:(copy%2?1:-1)*(right-x)/2;const double y=headY-(reverse?-1:1)*(24+copy*12)*gUiScale;fillGameRectSubpixel(dc,x+dx,y,right+dx,y+noteHeight,shadow,noteBounds);}
         }
         const double intensity = visibility * (dark ? 0.5 : 1.0);
         if(dark || visibility<1)color=RGB(GetRValue(color)*intensity,GetGValue(color)*intensity,GetBValue(color)*intensity);
@@ -4206,7 +4226,7 @@ void drawGameScreen(HDC dc) {
         if(plainDeck) {
             for(int lane=0;lane<layout.laneCount();++lane) {
                 if(layout.width(lane)<=0)continue;
-                RECT key{layout.left(lane)+2,judgeY+8,layout.right(lane)-2,std::min(gWindowHeight,judgeY+75)};
+                RECT key{layout.left(lane)+ui(2),judgeY+ui(8),layout.right(lane)-ui(2),std::min(gWindowHeight,judgeY+ui(75))};
                 // Buttons take the lane's note color (dim when idle, bright when pressed) so scratch,
                 // white/black keys and PMS buttons stay distinguishable without the 7K skin deck.
                 const COLORREF base=gPalette[gLaneColors[static_cast<size_t>(layout.colorSlot(lane))]].color;
@@ -4215,6 +4235,9 @@ void drawGameScreen(HDC dc) {
             }
         } else if (chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown) {
             // skin gear draws the buttons
+        } else if (std::abs(gUiScale - 1.0) > 1e-6) {
+            const auto design=bms::chartDeckWidths(chart);
+            KeyDeck::drawScaled(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, design.key, design.scratch, gUiScale, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
         } else if (hybridRendererEnabled && gGpuFrame)
             KeyDeck::drawCached(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
         else KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
@@ -4222,10 +4245,10 @@ void drawGameScreen(HDC dc) {
     {
     BMS_PERF_SCOPE(feedbackMs);
     if (gGpuFrame) {
-        const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + 4, 0, gWindowHeight);
+        const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + ui(4), 0, gWindowHeight);
         GdiFlush();
         if (!externalGearDeck && (!hybridRendererEnabled || plainDeck)) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
-            std::max(0, std::min(gWindowWidth, fieldX + gearWidth) - left), std::min(108, gWindowHeight - deckTop), gBackBufferWidth, left, deckTop);
+            std::max(0, std::min(gWindowWidth, fieldX + gearWidth) - left), std::min(ui(108), gWindowHeight - deckTop), gBackBufferWidth, left, deckTop);
         gFeedback.drawSprites(fieldX, laneWidth, judgeY, gPlayhead, scratchWidth,
             [](const uint32_t* pixels, int width, int height, int left, int top, int dw, int dh, uint64_t id, float opacity) {
                 gCompositionPresenter.sprite(pixels, width, height, left, top, dw, dh, id, opacity, false);
@@ -4240,39 +4263,40 @@ void drawGameScreen(HDC dc) {
         for (int lane = 0; lane < layout.laneCount(); ++lane) {
             if(layout.width(lane)==0)continue;
             const std::wstring label = keyName(laneKey(lane));
-            RECT keyLabel{ layout.left(lane) + 3, judgeY - 30, layout.right(lane) - 3, judgeY - 6 };
+            RECT keyLabel{ layout.left(lane) + ui(3), judgeY - ui(30), layout.right(lane) - ui(3), judgeY - ui(6) };
             if (gGpuFrame) {
                 gTextRaster.draw(nullptr, gBackBufferWidth, gBackBufferHeight,
-                    label, keyLabel, gSmallFont, RGB(235, 235, 235), 1.0, drawTextBody, false, queueGpuText);
+                    label, keyLabel, gPlaySmallFont, RGB(235, 235, 235), 1.0, drawTextBody, false, queueGpuText);
                 continue;
             }
             SetTextColor(dc, RGB(235, 235, 235)); SetBkMode(dc, TRANSPARENT);
-            HGDIOBJ oldFont = SelectObject(dc, gSmallFont);
+            HGDIOBJ oldFont = SelectObject(dc, gPlaySmallFont);
             DrawTextW(dc, label.c_str(), static_cast<int>(label.size()), &keyLabel, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             SelectObject(dc, oldFont);
         }
     }
-    const int gaugeX = fieldX + 2;
-    const int gaugeY = normalJudgeY + 121;
-    const int gaugeWidth = std::max(1, layout.totalWidth() - 4);
-    constexpr int gaugeHeight = 28;
+    const int gaugeX = fieldX + ui(2);
+    const int gaugeY = normalJudgeY + ui(121);
+    const int gaugeWidth = std::max(1, layout.totalWidth() - ui(4));
+    const int gaugeHeight = ui(28), gaugeBorder = ui(2);
     const RECT gaugeBackground{ gaugeX, gaugeY, gaugeX + gaugeWidth, gaugeY + gaugeHeight };
     fillRect(dc, gaugeBackground, RGB(25, 32, 42));
-    const RECT gaugeInterior{ gaugeX + 2, gaugeY + 2, gaugeX + gaugeWidth - 2, gaugeY + gaugeHeight - 2 };
+    const RECT gaugeInterior{ gaugeX + gaugeBorder, gaugeY + gaugeBorder, gaugeX + gaugeWidth - gaugeBorder, gaugeY + gaugeHeight - gaugeBorder };
     fillRect(dc, gaugeInterior, RGB(43, 54, 65));
-    const int gaugeFillWidth = static_cast<int>(std::lround((gaugeWidth - 4) * gGrooveGauge.value() / 100.0));
+    const int gaugeFillWidth = static_cast<int>(std::lround((gaugeWidth - gaugeBorder * 2) * gGrooveGauge.value() / 100.0));
     if (gaugeFillWidth > 0) {
         const RECT gaugeFill{ gaugeInterior.left, gaugeInterior.top, gaugeInterior.left + gaugeFillWidth, gaugeInterior.bottom };
         fillRect(dc, gaugeFill, RGB(255, 255, 255));
-        const RECT gaugeHighlight{ gaugeFill.left, gaugeFill.top, gaugeFill.right, gaugeFill.top + 2 };
+        const RECT gaugeHighlight{ gaugeFill.left, gaugeFill.top, gaugeFill.right, gaugeFill.top + gaugeBorder };
         fillRect(dc, gaugeHighlight, RGB(255, 255, 255));
     }
     frameRect(dc, gaugeBackground, RGB(157, 178, 193));
 
-    constexpr int iconSize = 52, iconGap = 7, iconCount = 4;
-    constexpr int iconRowWidth = iconSize * iconCount + iconGap * (iconCount - 1);
+    const int iconSize = ui(52), iconGap = ui(7);
+    constexpr int iconCount = 4;
+    const int iconRowWidth = iconSize * iconCount + iconGap * (iconCount - 1);
     const int iconLeft = fieldX + (layout.totalWidth() - iconRowWidth) / 2;
-    const int iconTop = gaugeY + gaugeHeight + 8;
+    const int iconTop = gaugeY + gaugeHeight + ui(8);
     bool drawLegacySlots=true;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     drawLegacySlots=!skinCoversLegacySlots(iconLeft,iconTop,iconLeft+iconRowWidth,iconTop+iconSize);
@@ -4296,7 +4320,7 @@ void drawGameScreen(HDC dc) {
         }
         if (slot <= 1) {
             const std::wstring speed = slot==0?number(gNoteSpeed,2)+L"x":activeGaugeModeText();
-            RECT valueRect{ x + 2, iconTop + 12, x + iconSize - 2, iconTop + iconSize - 2 };
+            RECT valueRect{ x + ui(2), iconTop + ui(12), x + iconSize - ui(2), iconTop + iconSize - ui(2) };
             SetTextColor(dc, RGB(24, 28, 33));
             SetBkMode(dc, TRANSPARENT);
             HGDIOBJ oldValueFont = SelectObject(dc, slot==1&&gGaugeModeFont?gGaugeModeFont:gHudBoldFont?gHudBoldFont:gFont);
@@ -4312,15 +4336,15 @@ void drawGameScreen(HDC dc) {
         !skinOwnsJudgement() &&
 #endif
         !gChartOptions.crazy.contains(L"hidjudge") && !gJudgementText.empty() && std::chrono::steady_clock::now() < gJudgementUntil) {
-        RECT judgement{fieldX, top + 120 + gJudgementTextYOffset, fieldX + layout.totalWidth() - 2, top + 220 + gJudgementTextYOffset};
+        RECT judgement{fieldX, top + ui(120 + gJudgementTextYOffset), fieldX + layout.totalWidth() - ui(2), top + ui(220 + gJudgementTextYOffset)};
         drawAnimatedCenteredText(dc, combinedJudgementText(gJudgementText, gFeedback.combo()), judgement,
             gJudgementFont ? gJudgementFont : gFont, gJudgementColor, gJudgementPop.scale(), gJudgementRainbow);
     }
-    const int infoLine = 16;
-    const int infoTop = std::max(judgeY + 116, gWindowHeight - 64);
+    const int infoLine = ui(16), infoX = ui(26);
+    const int infoTop = std::max(judgeY + ui(116), gWindowHeight - ui(64));
     const COLORREF infoColor = RGB(255, 255, 255);
     const auto chartText=bms::textAt(chart,gPlayhead);
-    if(!chartText.empty())drawText(dc,chartText,26,infoTop-32,RGB(255,255,255),gFont);
+    if(!chartText.empty())drawText(dc,chartText,infoX,infoTop-ui(32),RGB(255,255,255),gPlayFont);
     if (gShowResourceUsage) {
 #ifdef BMS_FRAME_DIAGNOSTICS
     static std::wstring diagnosticFps;
@@ -4331,17 +4355,17 @@ void drawGameScreen(HDC dc) {
             (gGpuFrame?L"  OUTPUT "+std::to_wstring(gCompositionPresenter.presentationFps()):std::wstring{});
         diagnosticTextTime=fpsNow;
     }
-    drawText(dc,diagnosticFps,26,infoTop,infoColor,gSmallFont);
+    drawText(dc,diagnosticFps,infoX,infoTop,infoColor,gPlaySmallFont);
 #else
     const auto fpsText = hybridRendererEnabled && gGpuFrame ? L"FPS  " + std::to_wstring(gMeasuredFps) + L" / OUTPUT  " + std::to_wstring(gCompositionPresenter.presentationFps()) :
         L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == vsyncFps ? std::wstring(L"VSYNC") :
             gTargetFps == 0 ? std::wstring(L"UNLIMITED (MAX 1500)") : std::to_wstring(gTargetFps)) +
         (gGpuUnavailable || !gCompositionEnabled ? std::wstring(L"  [GDI]") : std::wstring{}) +
         (gNoInputBenchmark ? std::wstring(L"  [BENCH]") : std::wstring{});
-    drawText(dc, fpsText, 26, infoTop, infoColor, gSmallFont);
+    drawText(dc, fpsText, infoX, infoTop, infoColor, gPlaySmallFont);
 #endif
-    drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), 26, infoTop + infoLine, infoColor, gSmallFont);
-    drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", 26, infoTop + infoLine * 2, infoColor, gSmallFont);
+    drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), infoX, infoTop + infoLine, infoColor, gPlaySmallFont);
+    drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", infoX, infoTop + infoLine * 2, infoColor, gPlaySmallFont);
     }
     }
     }
@@ -4443,6 +4467,7 @@ void drawSettingsGameplayPreview(HDC dc, uint32_t* pixels, int width, int height
 
 void showSettingsPreviewOverlay() {
     if (!gWindow || !gSettingsWindow || !gSettingsPreviewOverlay) return;
+    DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);   // overlay matches the game window in true pixels
     RECT client{};
     GetClientRect(gWindow, &client);
     POINT origin{};
@@ -4527,6 +4552,61 @@ LRESULT CALLBACK settingsPreviewTrackbarSubclass(HWND control, UINT message, WPA
     return DefSubclassProc(control, message, wParam, lParam);
 }
 
+// Drawing fonts are authored at FHD sizes and recreated when the window scale changes.
+void createScaledFonts() {
+    for (HFONT* font : {&gPracticeHudFont, &gListSelectedFont, &gListLevelFont, &gListSelectedLevelFont, &gBrowseTitleFont, &gBrowseSongTitleFont,
+        &gBrowseSongInfoFont, &gBrowseRankFont, &gBrowseLevelFont, &gBrowseMetadataFont, &gHudBoldFont, &gGaugeModeFont, &gComboFont, &gJudgementFont,
+        &gResultRankFont, &gResultScoreFont, &gResultTitleFont, &gResultDetailsFont, &gPlayFont, &gPlaySmallFont, &gResultNextFont, &gListFont}) if (*font) { DeleteObject(*font); *font = nullptr; }
+    gListFont = CreateFontW(-ui(25), 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    // Raster caches are keyed by HFONT handle, and GDI may reuse a deleted handle value.
+    gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear(); gResourceTextRaster.clear();
+    gPlayFont = CreateFontW(-ui(20), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gResultNextFont = CreateFontW(-ui(22), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gPlaySmallFont = CreateFontW(-ui(15), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gPracticeHudFont = CreateFontW(-ui(18), 0, 0, 0, FW_LIGHT, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gListSelectedFont = CreateFontW(-ui(28), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gListLevelFont = CreateFontW(-ui(25), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gListSelectedLevelFont = CreateFontW(-ui(28), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gBrowseTitleFont = CreateFontW(-ui(80), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gBrowseSongTitleFont = CreateFontW(-ui(120), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gBrowseSongInfoFont = CreateFontW(-ui(48), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gBrowseRankFont = CreateFontW(-ui(64), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    gBrowseLevelFont = CreateFontW(-ui(28), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gBrowseMetadataFont = CreateFontW(-ui(30), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gHudBoldFont = CreateFontW(-ui(16), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gGaugeModeFont = CreateFontW(-ui(13),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
+    const bool hudFontLoaded = gEmbeddedHudFont.load();
+    const auto hudFace = hudFontLoaded ? L"Michroma" : L"Segoe UI";
+    gComboFont = CreateFontW(-ui(64), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, hudFace);
+    gJudgementFont = CreateFontW(-ui(80), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, hudFace);
+    gResultRankFont = CreateFontW(-ui(112), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gResultScoreFont = CreateFontW(-ui(52), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gResultTitleFont = CreateFontW(-ui(34), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gResultDetailsFont = CreateFontW(-ui(20), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+}
+double gFontScale = 0;
+// Recomputes the design scale from the client size; recreates scaled resources when it changed.
+void refreshUiScale() {
+    gUiScale = bms::ui::viewport(gWindowWidth, gWindowHeight).scale;
+    gTimingHintScale = gUiScale;
+    gNoteHeight = ui(kFixedNoteHeight);
+    if (gFontScale > 0 && std::abs(gFontScale - gUiScale) < 0.005) return;
+    gFontScale = gUiScale;
+    createScaledFonts();
+    // Main-window controls (all children of the true-pixel game window) follow the scale.
+    if (gResultNext) SendMessageW(gResultNext, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
+    for (HWND button : gPauseButtons) if (button) SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
+    if (gList) {
+        SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
+        // ListView rows take the image height; the song list (and its RmlUi rows) scale with it.
+        if (HIMAGELIST rows = ImageList_Create(1, ui(songListFallbackRowHeight), ILC_COLOR32, 1, 1)) {
+            ListView_SetImageList(gList, rows, LVSIL_SMALL);
+            if (gSongRowImages) ImageList_Destroy(gSongRowImages);
+            gSongRowImages = rows;
+        }
+    }
+}
+
 void layoutControls() {
     if (!gList) return;
     RECT client{};
@@ -4534,6 +4614,7 @@ void layoutControls() {
         gWindowWidth = client.right;
         gWindowHeight = client.bottom;
     }
+    refreshUiScale();
     const int margin = 24;
     const int top = 104;
     const int totalWidth = gWindowWidth - 2 * margin;
@@ -4545,7 +4626,7 @@ void layoutControls() {
     MoveWindow(gList, rightX, top, listWidth, gWindowHeight - top - 116, TRUE);
     MoveWindow(gInfo, margin, panel.infoY, leftWidth, panel.infoHeight, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
-    if (gResultNext) MoveWindow(gResultNext, std::max(12, gWindowWidth - 196), std::max(12, gWindowHeight - 82), 164, 52, TRUE);
+    if (gResultNext) MoveWindow(gResultNext, std::max(12, gWindowWidth - ui(196)), std::max(12, gWindowHeight - ui(82)), ui(164), ui(52), TRUE);
     const PauseMenuLayout pauseLayout = pauseMenuLayout(gWindowWidth, gWindowHeight);
     for (size_t i = 0; i < gPauseButtons.size(); ++i) {
         const RECT button = pauseLayout.buttons[i];
@@ -5346,16 +5427,19 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 void openFullSettings() {
     if (gPlaying || gPracticeWindow || (gLoading && gLoadResult.playback)) return;
     if (gSettingsWindow) { selectSettingsCategory(4); SetForegroundWindow(gSettingsWindow); return; }
-    RECT owner{}, work{};
-    GetWindowRect(gWindow, &owner);
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    const int width = 780, height = std::min(820, static_cast<int>(work.bottom - work.top) - 30);
-    const int x = std::clamp((owner.left + owner.right - width) / 2, work.left, std::max(work.left, work.right - width));
-    const int y = std::clamp((owner.top + owner.bottom - height) / 2, work.top, std::max(work.top, work.bottom - height));
-    HWND settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"SETTINGS",
-        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
+    HWND settings{};
+    {   DpiContextScope unaware(DPI_AWARENESS_CONTEXT_UNAWARE);
+        RECT owner{}, work{};
+        GetWindowRect(gWindow, &owner);
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        const int width = 780, height = std::min(820, static_cast<int>(work.bottom - work.top) - 30);
+        const int x = std::clamp((owner.left + owner.right - width) / 2, work.left, std::max(work.left, work.right - width));
+        const int y = std::clamp((owner.top + owner.bottom - height) / 2, work.top, std::max(work.top, work.bottom - height));
+        settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"SETTINGS",
+            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr); }
     if (!settings) return;
     if (!gSettingsPreviewOverlay) {
+        DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         gSettingsPreviewOverlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
             L"BmsPlayerSettingsPreviewOverlay", L"", WS_POPUP, 0, 0, 1, 1, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (gSettingsPreviewOverlay) SetLayeredWindowAttributes(gSettingsPreviewOverlay, 0, 255, LWA_ALPHA);
@@ -5551,7 +5635,7 @@ bool paintRmlSongList(HWND window, HDC dc) {
     }
     const bool painted = gRmlSongList.paint(composedDc, client.right, client.bottom, rows,
         std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseTextStartedAt).count(),
-        trackTop, guideTop, rowHeight);
+        trackTop, guideTop, rowHeight, static_cast<float>(gUiScale));
     const HRESULT presented = EndBufferedPaint(buffer, painted ? TRUE : FALSE);
     return painted && SUCCEEDED(presented);
 }
@@ -5735,35 +5819,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gControlBrush = CreateSolidBrush(RGB(16, 20, 28));
         gFont = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gSmallFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gPracticeHudFont = CreateFontW(-18, 0, 0, 0, FW_LIGHT, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gListFont = CreateFontW(-25, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gListSelectedFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gListLevelFont = CreateFontW(-25, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gListSelectedLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gBrowseTitleFont = CreateFontW(-80, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gBrowseSongTitleFont = CreateFontW(-120, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gBrowseSongInfoFont = CreateFontW(-48, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gBrowseRankFont = CreateFontW(-64, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-        gBrowseLevelFont = CreateFontW(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gBrowseMetadataFont = CreateFontW(-30, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gHudBoldFont = CreateFontW(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gGaugeModeFont = CreateFontW(-13,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
-        const bool hudFontLoaded = gEmbeddedHudFont.load();
-        const auto hudFace = hudFontLoaded ? L"Michroma" : L"Segoe UI";
-        gComboFont = CreateFontW(-64, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, hudFace);
-        gJudgementFont = CreateFontW(-80, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, hudFace);
-        gResultRankFont = CreateFontW(-112, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gResultScoreFont = CreateFontW(-52, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gResultTitleFont = CreateFontW(-34, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gResultDetailsFont = CreateFontW(-20, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-        gResultNextFont = CreateFontW(-22, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        refreshUiScale();
         gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하세요.", WS_CHILD | SS_ENDELLIPSIS | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
         gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
         SetWindowSubclass(gList, songListSubclass, 1, 0);
         ListView_SetExtendedListViewStyle(gList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         ListView_SetBkColor(gList, RGB(64, 64, 64));
         ListView_SetTextBkColor(gList, RGB(64, 64, 64));
-        gSongRowImages = ImageList_Create(1, 58, ILC_COLOR32, 1, 1);
+        gSongRowImages = ImageList_Create(1, ui(songListFallbackRowHeight), ILC_COLOR32, 1, 1);
         if (gSongRowImages) ListView_SetImageList(gList, gSongRowImages, LVSIL_SMALL);
         const std::array<std::pair<const wchar_t*, int>, 2> columns{ {{L"레벨", 72}, {L"곡명 / 채보", 380}} };
         for (int i = 0; i < static_cast<int>(columns.size()); ++i) {
@@ -5803,10 +5866,19 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gWindowWidth = LOWORD(lParam); gWindowHeight = HIWORD(lParam); layoutControls();
         if(gRmlSettingsPageActive) syncRmlSettingsState();
         return 0;
+    case WM_DPICHANGED: {
+        // Windowed: take the suggested rectangle. Borderless/fullscreen re-fit the monitor in true pixels.
+        const auto* suggested = reinterpret_cast<const RECT*>(lParam);
+        if (gScreenMode == 0 && suggested) SetWindowPos(window, nullptr, suggested->left, suggested->top,
+            suggested->right - suggested->left, suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        else applyScreenMode(true);
+        return 0;
+    }
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
-        limits->ptMinTrackSize.x = 960;
-        limits->ptMinTrackSize.y = 680;
+        const UINT dpi = std::max(96u, GetDpiForWindow(window));
+        limits->ptMinTrackSize.x = MulDiv(960, static_cast<int>(dpi), 96);
+        limits->ptMinTrackSize.y = MulDiv(680, static_cast<int>(dpi), 96);
         return 0;
     }
     case WM_CTLCOLORSTATIC: {
@@ -6325,6 +6397,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gResultTitleFont) DeleteObject(gResultTitleFont);
         if (gResultDetailsFont) DeleteObject(gResultDetailsFont);
         if (gResultNextFont) DeleteObject(gResultNextFont);
+        if (gPlayFont) DeleteObject(gPlayFont);
+        if (gPlaySmallFont) DeleteObject(gPlaySmallFont);
         releaseSettingsPreviewResources();
         if (gControlBrush) DeleteObject(gControlBrush);
         if (gBackBufferDc && gBackBufferOriginalBitmap) SelectObject(gBackBufferDc, gBackBufferOriginalBitmap);
@@ -6606,6 +6680,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     gStartupProgress = 0;
     gStartupSplashImage.reset(Gdiplus::Bitmap::FromFile((executableFolder() / L"Assets/startup-splash.png").c_str()));
     if (gStartupSplashImage && gStartupSplashImage->GetLastStatus() != Gdiplus::Ok) gStartupSplashImage.reset();
+    // The main thread works in true pixels; popups opt out with DpiContextScope (see above).
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HWND window = CreateWindowExW(0, cls.lpszClassName, L"SEVENMANIA", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
 #ifdef BMS_FRAME_DIAGNOSTICS
     if(window)SetWindowTextW(window,L"BMS Player — TEST / FPS Diagnostics");

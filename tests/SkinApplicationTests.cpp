@@ -1,5 +1,6 @@
 #include "../src/Main.cpp"
 #include "SkinRenderTestSupport.h"
+#include "../src/skin/SkinAnchors.h"
 using namespace skin_test;
 using namespace sevenmania::skin;
 
@@ -84,6 +85,10 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
         "Invalid scratch image did not fall back to the shared image");
     require(std::filesystem::remove(notes / L"normal-white.png"), "Cached PNG still open");
 
+    // Pixel offsets below are FHD values: render at the design size (scale 1).
+    const int savedWidth = gWindowWidth, savedHeight = gWindowHeight;
+    gWindowWidth = 1920; gWindowHeight = 1080; refreshUiScale();
+    require(gUiScale == 1.0, "FHD window did not keep the design scale");
     auto& chart = gCharts[0];
     chart.notes = {{0, 0.25}, {1, 0.25}, {2, 0.25, 0.5}};
     chart.mines = {{3, 0.5, 1}};
@@ -333,6 +338,40 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
         "The default skin's held body must alternate while the idle body stays still");
     gPlaying = false;
     chart.notes.clear();
+    {   // 1280x720: lanes, note height and scroll distance scale by 2/3, so notes keep their travel time.
+        // The game keeps its back buffer at the client size; match the test window to it.
+        RECT savedWindow{}; GetWindowRect(gWindow, &savedWindow);
+        RECT frame{0, 0, 1280, 720}; AdjustWindowRect(&frame, static_cast<DWORD>(GetWindowLongPtrW(gWindow, GWL_STYLE)), FALSE);
+        SetWindowPos(gWindow, nullptr, 0, 0, frame.right - frame.left, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        RECT client{}; GetClientRect(gWindow, &client);
+        require(client.right == 1280 && client.bottom == 720, "Test window did not take the 720p client size");
+        gWindowWidth = 1280; gWindowHeight = 720; refreshUiScale();
+        require(std::abs(gUiScale - 2.0 / 3.0) < 1e-9 && gNoteHeight == 24, "720p scale or note height mismatch");
+        const auto scaledWidths = bms::chartDeckWidths(chart, gUiScale);
+        require(scaledWidths.key == 40 && scaledWidths.scratch == 72, "Lane widths did not scale");
+        chart.notes = {{0, 0.25}, {1, 0.25}};chart.mines.clear();
+        gHit.assign(chart.notes.size(), 0);gMineHit.clear();for (auto& hold : gHolds) hold = {};gLingeringLongNotes.clear();gReleasedLongNotes.clear();gLongNoteIndex = {};
+        gPlayhead = 0; gNoteHeight = 12;
+        auto scaledLayout = bms::chartLayout(chart, 0, scaledWidths.key, scaledWidths.scratch);
+        scaledLayout.fieldX = std::max(0, gWindowWidth - scaledLayout.totalWidth()) / 2;
+        const int scaledJudge = judgementLineY(gWindowHeight);
+        ensureBackBuffer(nullptr, gWindowWidth, gWindowHeight);
+        drawGameScreen(gBackBufferDc);
+        GdiFlush();
+        const auto scaledAt = [&](int lane, int x, int y) {
+            return static_cast<const uint32_t*>(gBackBufferPixels)[size_t(y) * gBackBufferWidth + scaledLayout.left(lane) + x] & 0xffffffu;
+        };
+        // 270 * 2/3 px/s * 0.25 s = 45px above the line (FHD: 67.5px). Something must be drawn in each lane
+        // within the scaled band and nothing at the unscaled distance.
+        const auto drawnBetween = [&](int lane, int from, int to) {
+            for (int y = from; y <= to; ++y) if (scaledAt(lane, 6, scaledJudge - y) != 0x010203) return true;
+            return false;
+        };
+        require(drawnBetween(0, 33, 46) && drawnBetween(1, 33, 46), "Scaled tap note missing at the scaled distance");
+        require(!drawnBetween(0, 55, 70) && !drawnBetween(1, 55, 70), "Scaled note drawn at the FHD distance");
+        SetWindowPos(gWindow, nullptr, 0, 0, savedWindow.right - savedWindow.left, savedWindow.bottom - savedWindow.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    gWindowWidth = savedWidth; gWindowHeight = savedHeight; refreshUiScale();
     chart.mines.clear();
     gHit.clear();
     gMineHit.clear();
@@ -409,14 +448,15 @@ void verifySelectShortcuts(const std::filesystem::path& output) {
     require(activeScreen,"Reference data missing");
     const auto& screen=*activeScreen;
     const auto oldWidth=gWindowWidth,oldHeight=gWindowHeight;
-    for(const auto [width,height]:{std::pair{1920,1080},std::pair{1280,720},std::pair{1024,768},std::pair{2560,1440}}){
+    for(const auto [width,height]:{std::pair{1920,1080},std::pair{1280,720},std::pair{1024,768},std::pair{2560,1440},std::pair{2560,1080}}){
         gWindowWidth=width;gWindowHeight=height;
-        const double scale=std::min(double(width)/screen.resolution.width,double(height)/screen.resolution.height);
-        const double ox=(width-screen.resolution.width*scale)/2,oy=(height-screen.resolution.height*scale)/2;
+        const auto view=bms::ui::viewport(width,height,screen.resolution.width,screen.resolution.height);
+        const auto anchors=sevenmania::skin::computeAnchors(screen.elements,screen.resolution);
         for(const int slot:{0,2}){ // slot-1 (judgement profile) was removed: the profile is pinned to Normal
             const auto found=std::find_if(screen.elements.begin(),screen.elements.end(),[&](const auto& e){return e.id=="slot-"+std::to_string(slot);});
             require(found!=screen.elements.end(),"Reference slot missing");
-            const int x=int(ox+(found->x+found->width/2)*scale),y=int(oy+(found->y+found->height/2)*scale);
+            const auto mapped=bms::ui::mapRect(view,{found->x,found->y,found->width,found->height},anchors[std::size_t(found-screen.elements.begin())]);
+            const int x=int(mapped.x+mapped.width/2),y=int(mapped.y+mapped.height/2);
             require(selectSkinShortcutAt(x,y)==slot,"Scaled skin hit area mismatch");
             gNoteSpeed=1;gJudgementProfile=JudgementProfile::Normal;gGrooveGaugeMode=GrooveGaugeMode::Normal;
             SendMessageW(gWindow,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));

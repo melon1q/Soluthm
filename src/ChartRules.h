@@ -110,10 +110,14 @@ inline LaneLayout chartLayout(const Chart& chart,int x,int width,int scratch) {
 }
 // Key / scratch lane widths of the play field: DP charts use narrower lanes so both sides fit.
 // Every screen that lays out lanes (gameplay, loading preview, skin gear anchor) must use these.
+// `scale` is the window/design (1920x1080) scale: widths are authored at FHD and scale with the window.
 struct DeckWidths { int key; int scratch; };
-inline DeckWidths chartDeckWidths(const Chart& chart) {
+inline DeckWidths chartDeckWidths(const Chart& chart,double scale=1.0) {
     const bool dual=chart.mode==ChartMode::TenKey || chart.mode==ChartMode::FourteenKey;
-    return dual?DeckWidths{std::max(28,LaneLayout::defaultKeyWidth*2/3),68}:DeckWidths{LaneLayout::defaultKeyWidth,LaneLayout::defaultScratchWidth};
+    const DeckWidths design=dual?DeckWidths{std::max(28,LaneLayout::defaultKeyWidth*2/3),68}:DeckWidths{LaneLayout::defaultKeyWidth,LaneLayout::defaultScratchWidth};
+    if(scale==1.0)return design;
+    const auto scaled=[scale](int pixels){return std::max(1,static_cast<int>(std::lround(pixels*scale)));};
+    return {scaled(design.key),scaled(design.scratch)};
 }
 inline int chartLanes(const Chart& chart) {
     switch(chart.mode) {

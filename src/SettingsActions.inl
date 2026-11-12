@@ -19,7 +19,7 @@ int readSettingValue(int id) {
     case ID_COMPOSITION: return gCompositionEnabled;
     case ID_DIRECT_COMPOSITION: return gDirectCompositionEnabled;
     case ID_JUDGEMENT_PROFILE: return int(gJudgementProfile);
-    case ID_NOTE_HEIGHT: return gNoteHeight;
+    case ID_NOTE_HEIGHT: return kFixedNoteHeight;
     case ID_GROOVE_GAUGE: return int(gGrooveGaugeMode);
     case ID_INTRO_ENABLE: return gIntroEnabled;
     case ID_INTRO_DURATION: return gIntroDuration;
@@ -86,7 +86,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_PREVIEW_START: gPreviewStartMode=std::clamp(value,0,2);break;
     case ID_TIMING_HINT: gTimingHintCondition=value;gTimingHint=0;break;
     case ID_ACCURACY_LIMIT: gAccuracyLimit=static_cast<AccuracyLimit>(value);clearAccuracyRestart();break;
-    case ID_NOTE_HEIGHT: gNoteHeight = kFixedNoteHeight; break;   // fixed, not a setting
+    case ID_NOTE_HEIGHT: gNoteHeight = ui(kFixedNoteHeight); break;   // fixed (FHD size, scaled), not a setting
     case ID_GEAR_POSITION:
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if((gGearPosition==0&&value==2)||(gGearPosition==2&&value==0)){const int choice=MessageBoxW(gSettingsWindow,L"주변 UI 사물의 위치를 좌우 반전해 배치할까요?",L"기어 배치 전환",MB_YESNOCANCEL|MB_ICONQUESTION);if(choice==IDCANCEL)return false;gSkinMirrorUi=choice==IDYES;}

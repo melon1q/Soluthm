@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <utility>
+#include "../src/ResolutionScale.h"
 
 void require(bool condition, const char* text) { if (!condition) throw std::runtime_error(text); }
 void writeWave(const std::filesystem::path& path, uint32_t frames = 2205) {
@@ -161,6 +162,8 @@ std::filesystem::path chartFolderContaining(const std::filesystem::path& root, c
     return {};
 }
 int wmain(int argc, wchar_t** argv) {
+    // The player's game window works in true pixels; measure it in the same units.
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     try {
         require(argc == 3 || argc == 4, "expected player path, validation directory and optional actual song folder or --settings-only");
         const bool settingsOnly = argc == 4 && std::wstring(argv[3]) == L"--settings-only";
@@ -192,8 +195,10 @@ int wmain(int argc, wchar_t** argv) {
         // Selection shortcuts are skin slots (1920x1080 reference): 0 = speed, 2 = gauge.
         // The judgement-profile slot was removed; the profile is pinned to Normal.
         RECT client{}; GetClientRect(app.main, &client);
-        const double shortcutScale = std::min(client.right / 1920.0, client.bottom / 1080.0);
-        const double shortcutX = (client.right - 1920 * shortcutScale) / 2, shortcutY = (client.bottom - 1080 * shortcutScale) / 2;
+        // Slots sit in the left half (start anchor) and are vertically centred (ResolutionScale.h).
+        const auto shortcutView = bms::ui::viewport(client.right, client.bottom);
+        const double shortcutScale = shortcutView.scale;
+        const double shortcutX = 0, shortcutY = shortcutView.extraY / 2;
         const auto clickShortcut = [&](int slot, bool increase) {
             const double referenceX = slot == 0 ? 74 : 187;
             SendMessageW(app.main, increase ? WM_LBUTTONDOWN : WM_RBUTTONDOWN, 0,
@@ -295,12 +300,14 @@ int wmain(int argc, wchar_t** argv) {
             MapWindowPoints(nullptr, app.main, reinterpret_cast<POINT*>(&pauseRects[i]), 2);
             const int buttonWidth = pauseRects[i].right - pauseRects[i].left;
             const int clientWidth = static_cast<int>(pauseClient.right);
-            const int expectedButtonWidth = std::min(std::clamp(clientWidth * 34 / 100, 280, 560), clientWidth - 48);
+            // FHD pixel limits scale with the window (ResolutionScale.h).
+            const double pauseScale = bms::ui::viewport(pauseClient.right, pauseClient.bottom).scale;
+            const int expectedButtonWidth = std::min(std::clamp(clientWidth * 34 / 100, bms::ui::scaled(280, pauseScale), bms::ui::scaled(560, pauseScale)), clientWidth - bms::ui::scaled(48, pauseScale));
             require(std::abs(buttonWidth - expectedButtonWidth) <= 2,
                 "pause menu buttons do not use the reduced layout");
             require(std::abs(pauseRects[i].left - (pauseClient.right - buttonWidth) / 2) <= 2,
                 "pause menu buttons are not horizontally centered");
-            require(pauseRects[i].bottom - pauseRects[i].top <= 144,
+            require(pauseRects[i].bottom - pauseRects[i].top <= bms::ui::scaled(144, pauseScale),
                 "pause menu buttons are taller than intended");
             if (i > 0) require(pauseRects[i].top > pauseRects[i - 1].bottom,
                 "pause menu buttons do not form a vertical stack");

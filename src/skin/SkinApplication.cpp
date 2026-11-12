@@ -2,6 +2,7 @@
 #include "SelectionSlotLayout.h"
 #include "HudFrameProbe.h"
 #include "SkinInternal.h"
+#include "SkinAnchors.h"
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <array>
@@ -147,6 +148,7 @@ struct SkinApplication::Impl {
     std::array<std::unique_ptr<SkinRenderer>,6> renderers;
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
+    float gpuWidth{},gpuHeight{};
     bool gpuFailed{},cpuFailed{},cached{};
     std::array<bool,6> entered{};
     std::optional<ScreenKind> scene;
@@ -215,11 +217,14 @@ int SkinApplication::selectShortcutAt(double x,double y,int width,int height) co
     if(!impl_||width<=0||height<=0)return -1;
     const auto found=impl_->package->screens.find(ScreenKind::Select);if(found==impl_->package->screens.end())return -1;
     const auto& screen=found->second;
-    const double scale=std::min(double(width)/screen.resolution.width,double(height)/screen.resolution.height);
-    x=(x-(width-screen.resolution.width*scale)/2)/scale;y=(y-(height-screen.resolution.height*scale)/2)/scale;
-    for(auto it=screen.elements.rbegin();it!=screen.elements.rend();++it){const auto& e=*it;
+    // Same height-based scale and anchors as the renderer, undone per element.
+    const auto view=bms::ui::viewport(width,height,screen.resolution.width,screen.resolution.height);
+    const auto anchors=computeAnchors(screen.elements,screen.resolution);
+    const double windowX=x,windowY=y;
+    for(std::size_t index=screen.elements.size();index-->0;){const auto& e=screen.elements[index];
         const int slot=e.id=="slot-0"?0:e.id=="slot-1"?1:e.id=="slot-2"?2:e.id=="select-settings"?3:e.id=="select-info"?4:-1;
         if(slot<0||!e.visible||e.opacity<=0||e.tint.a==0)continue;
+        x=windowX;y=windowY;bms::ui::unmapPoint(view,{e.x,e.y,e.width,e.height},anchors[index],x,y);
         if(e.clip&&(x<e.clip->x||x>=e.clip->x+e.clip->width||y<e.clip->y||y>=e.clip->y+e.clip->height))continue;
         // Undo the element's centre rotation, just as the renderer applies it.
         const double angle=-e.rotation*3.141592653589793/180,dx=x-e.x-e.width/2,dy=y-e.y-e.height/2;
@@ -235,12 +240,12 @@ bool SkinApplication::coversLegacySlots(double left,double top,double right,doub
     if(impl_->anchorWidth<=0||impl_->anchorHeight<=0)return false;
     const auto found=impl_->package->screens.find(ScreenKind::Play);
     if(found==impl_->package->screens.end())return false;
-    const auto& screen=found->second;
-    const double scale=std::min(impl_->anchorWidth/screen.resolution.width,impl_->anchorHeight/screen.resolution.height);
-    const double ox=(impl_->anchorWidth-screen.resolution.width*scale)/2,oy=(impl_->anchorHeight-screen.resolution.height*scale)/2;
-    if(left<ox||top<oy||right>impl_->anchorWidth-ox||bottom>impl_->anchorHeight-oy)return false;
+    (void)found;
+    if(left<0||top<0||right>impl_->anchorWidth||bottom>impl_->anchorHeight)return false;
     const auto& renderer=impl_->renderers[static_cast<size_t>(ScreenKind::Play)];
-    return renderer&&renderer->coversLegacySlots(impl_->gear.position,left-impl_->gear.centerX,top-impl_->gear.lineY,right-impl_->gear.centerX,bottom-impl_->gear.lineY);
+    // Panel bounds are gear design pixels around the gear anchor; the engine slots are window pixels.
+    const double s=impl_->gear.scale>0?impl_->gear.scale:1.0;
+    return renderer&&renderer->coversLegacySlots(impl_->gear.position,(left-impl_->gear.centerX)/s,(top-impl_->gear.lineY)/s,(right-impl_->gear.centerX)/s,(bottom-impl_->gear.lineY)/s);
 }
 SkinRenderStats SkinApplication::gpuStats() const noexcept {return impl_?impl_->gpu.stats():SkinRenderStats{};}
 std::span<const BindingDiagnostic> SkinApplication::diagnostics() const noexcept {
@@ -330,7 +335,9 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
 bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept {
     HUD_SCOPE(PrepareCheck);
     if(!target||!snapshot.active()||snapshot.screen()!=ScreenKind::Play||!supports(ScreenKind::Play))return false;
-    if(impl_->gpuTarget.Get()!=target) {
+    const auto targetSize=target->GetSize();
+    if(impl_->gpuTarget.Get()!=target||impl_->gpuWidth!=targetSize.width||impl_->gpuHeight!=targetSize.height) {
+        impl_->gpuWidth=targetSize.width;impl_->gpuHeight=targetSize.height;
         HUD_COUNT(PrepareTargetChanges);
         impl_->gpu.unload();impl_->gpuTarget=target;impl_->gpuFailed=false;
         if(auto error=impl_->gpu.prepare(impl_->package,ScreenKind::Play,target)){error_=*error;impl_->gpuFailed=true;}
