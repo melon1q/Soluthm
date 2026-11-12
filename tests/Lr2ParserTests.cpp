@@ -45,6 +45,11 @@ int wmain(int argc,wchar_t** argv){
     check(d.header.files.size()==1&&d.header.offsets.size()==1&&!d.header.offsets[0].enabled[1],"custom file/offset");
     const auto& img=find(d,"SRC_IMAGE");check(img.enabled&&img.line==1&&img.source.filename()==L"first.csv"&&img.fields.size()==6&&img.fields[5].empty(),"included command or trailing empty field");
     auto model=imageModel(d);check(model&&model->sources.size()==1&&model->sources[0].destinations.size()==1,"image source/destination model");
+    ImageSource sample;sample.values={0,0,0,0,100,40,2,1,1000,0};
+    std::array<int,19> a{},b{};a[3]=100;a[4]=50;a[6]=255;b=a;b[0]=1000;b[1]=100;sample.destinations={a,b};
+    auto frame=sampleImage(sample,100,40,500,1280,960,640,480);
+    check(frame&&frame->x==100&&frame->y==860&&frame->sourceX==50&&frame->sourceWidth==50&&frame->alpha==1,"image interpolation, coordinates, sprite frame");
+    check(!sampleImage(sample,99,40,500,1280,960,640,480),"invalid source region accepted");
     check(find(d,"SRC_SELECTED").enabled&&!find(d,"SRC_FALSE").enabled&&!find(d,"SRC_BAD").enabled,"conditional branch");
     check(find(d,"UNKNOWN_FUTURE").fields.size()==4&&!r.diagnostics.empty(),"unsupported command must be retained and diagnosed");
     auto alternateSkin=root/L"alternate.lr2skin";write(alternateSkin,L"#INFORMATION,0,T,A\n#CUSTOMOPTION,Side,900,LEFT,RIGHT\n#IF,900\n#SRC_LEFT\n#ELSE\n#SRC_RIGHT\n#ENDIF\n#IF,!900\n#SRC_NEGATIVE_UNKNOWN\n#ENDIF\n");
