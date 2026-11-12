@@ -11,6 +11,7 @@
 #include <dcomp.h>
 #include <wrl/client.h>
 #include <d2d1.h>
+#include <d2d1_1.h>
 #include <memory>
 #include <cstring>
 #include <vector>
@@ -60,6 +61,7 @@ class CompositionPresenter {
     bool vsync_{};
     bool antialias_ = true;
     bool directComposition_ = true;
+    bool overlayOnly_{};
     HWND outputWindow_{};
     using FrameOverlay = void (*)(ID2D1RenderTarget*,int,int);
     FrameOverlay frameOverlay_{}, frameForeground_{},frameIntro_{};
@@ -205,7 +207,9 @@ public:
     void setFrameIntro(FrameOverlay overlay) noexcept {frameIntro_=overlay;}
     void setFrameOverlay(FrameOverlay overlay) noexcept {frameOverlay_=overlay;}
     void setFrameForeground(FrameOverlay overlay) noexcept {frameForeground_=overlay;}
-    CompositionPresenter() { lowLatency_.install(latency::Mode::Reflex, std::make_unique<latency::ReflexBackend>()); }
+    explicit CompositionPresenter(bool overlayOnly = false) : overlayOnly_(overlayOnly) {
+        if (!overlayOnly_) lowLatency_.install(latency::Mode::Reflex, std::make_unique<latency::ReflexBackend>());
+    }
     ~CompositionPresenter() { reset(); }
     void setVsync(bool enabled) { vsync_ = enabled; }
     void setAntialias(bool enabled) { antialias_ = enabled; }
@@ -262,6 +266,8 @@ public:
                 &device_, nullptr, &context_);
             if (FAILED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, // no video support: NV12 path stays off
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device_, nullptr, &context_);
+            if (FAILED(hr) && overlayOnly_) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device_, nullptr, &context_);
             Ptr<IDXGIDevice> dxgi; Ptr<IDXGIAdapter> adapter; Ptr<IDXGIFactory2> factory;
             if (FAILED(hr) || FAILED(device_.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)) ||
                 FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) { fail("device", FAILED(hr) ? hr : E_FAIL); reset(); return false; }
@@ -298,11 +304,27 @@ public:
             texture.Format = desc.Format; texture.SampleDesc.Count = 1;
             texture.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
             Ptr<IDXGISurface> surface;
-            if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawingFactory_.GetAddressOf())) ||
-                FAILED(device_->CreateTexture2D(&texture, nullptr, &frame_)) || FAILED(frame_.As(&surface)) ||
-                FAILED(drawingFactory_->CreateDxgiSurfaceRenderTarget(surface.Get(),
+            if (SUCCEEDED(device_->CreateTexture2D(&texture, nullptr, &frame_)) && SUCCEEDED(frame_.As(&surface))) {
+                if (overlayOnly_) {
+                    Ptr<ID2D1Device> drawingDevice;
+                    Ptr<ID2D1DeviceContext> drawingContext;
+                    Ptr<ID2D1Bitmap1> drawingBitmap;
+                    if (SUCCEEDED(D2D1CreateDevice(dxgi.Get(), nullptr, &drawingDevice)) &&
+                        SUCCEEDED(drawingDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &drawingContext)) &&
+                        SUCCEEDED(drawingContext->CreateBitmapFromDxgiSurface(surface.Get(),
+                            D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                                D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingBitmap))) {
+                        drawingContext->SetDpi(96, 96);
+                        drawingContext->SetTarget(drawingBitmap.Get());
+                        drawingTarget_ = drawingContext;
+                    }
+                } else if (SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawingFactory_.GetAddressOf()))) {
+                    drawingFactory_->CreateDxgiSurfaceRenderTarget(surface.Get(),
                     D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
-                        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingTarget_)) ||
+                        D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingTarget_);
+                }
+            }
+            if (!drawingTarget_ ||
                 FAILED(drawingTarget_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) { fail("d2d", E_FAIL); reset(); return false; }
             HUD_COUNT(TargetChanges);
             D3D11_QUERY_DESC queryDesc{};
@@ -453,10 +475,15 @@ public:
         if (ready == WAIT_TIMEOUT) { presentationDeferred_ = true; ++deferredFrames_; }
         return ready != WAIT_TIMEOUT; // present() handles invalid/device-lost state.
     }
+    struct OverlayDraw {
+        void (*draw)(void*, ID2D1RenderTarget*, int, int);
+        void* data;
+    };
     bool present(HWND window, const void* pixels, int width, int height,
-        const uint32_t* foreground = nullptr, int fw = 0, int fh = 0, int foregroundX = 0) {
+        const uint32_t* foreground = nullptr, int fw = 0, int fh = 0, int foregroundX = 0,
+        OverlayDraw overlay = {nullptr, nullptr}) {
         HUD_SCOPE(PresenterTotal);
-        if (!pixels || width <= 0 || height <= 0) return false;
+        if ((!pixels && !overlayOnly_) || width <= 0 || height <= 0) return false;
         if ((!swap_ || width != width_ || height != height_) && !prepare(window, width, height)) return false;
         if (frameFailed_) { fail("frame-resource", deviceStatus()); reset(); return false; }
         presentationDeferred_ = false;
@@ -469,7 +496,7 @@ public:
         if (ready != WAIT_OBJECT_0) { fail("wait", HRESULT_FROM_WIN32(GetLastError())); reset(); return false; }
         hybridReadyPermit_ = true;
         GpuTimingSlot* timing = beginGpuTiming();
-        const bool drawn = drawFrame(pixels, width, foreground, fw, fh, foregroundX);
+        const bool drawn = drawFrame(pixels, width, foreground, fw, fh, foregroundX, overlay);
         finishGpuTiming(timing);
         if (!drawn) { fail("draw", deviceStatus()); reset(); return false; }
         // A full presentation queue is normal, not a lost device. Keep drawing the
@@ -689,14 +716,17 @@ private:
             gpuUsageWindow_ = now;
         }
     }
-    bool drawFrame(const void* pixels, int width, const uint32_t* foreground, int fw, int fh, int foregroundX) {
+    bool drawFrame(const void* pixels, int width, const uint32_t* foreground, int fw, int fh, int foregroundX,
+                   OverlayDraw overlay = {nullptr, nullptr}) {
         if (hybridFrame_) { if (!uploadHybrid(static_cast<const uint32_t*>(pixels), width)) return false; }
-        else { BMS_PERF_SCOPE(uploadMs);HUD_SCOPE(UploadFrame); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
+        else if (!overlayOnly_) { BMS_PERF_SCOPE(uploadMs);HUD_SCOPE(UploadFrame); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
         BMS_PERF_SCOPE(gpuDrawMs);HUD_SCOPE(CompositionDraw);
 #ifdef BMS_HUD_FRAME_PROBE
         hudprobe::recorder.lastBitmap=nullptr;
 #endif
         {HUD_SCOPE(D2DBegin);drawingTarget_->BeginDraw();}
+        if (overlayOnly_) drawingTarget_->Clear(D2D1::ColorF(0, 0, 0));
+        if (overlay.draw) overlay.draw(overlay.data, drawingTarget_.Get(), width_, height_);
         drawingTarget_->SetAntialiasMode(antialias_ ? D2D1_ANTIALIAS_MODE_PER_PRIMITIVE : D2D1_ANTIALIAS_MODE_ALIASED);
         if (hybridFrame_) {
             drawingTarget_->Clear(D2D1::ColorF(0,0,0));

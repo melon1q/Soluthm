@@ -93,6 +93,9 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "KeyDeck.h"
 #include "TurntableImage.h"
 #include "CompositionPresenter.h"
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+#include "skin/lr2/Lr2PreviewWindow.inl"
+#endif
 #include "PresentationDiagnostics.h"
 #include "HybridFrame.h"
 #include "SystemResources.h"
@@ -6563,6 +6566,24 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     int argumentCount{};
     wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (arguments && argumentCount > 1 && std::wcscmp(arguments[1], L"--lr2-preview") == 0) {
+        const auto file = argumentCount >= 3 ? std::filesystem::path(arguments[2]) : std::filesystem::path{};
+        const std::wstring_view resolution = argumentCount == 5 && std::wcscmp(arguments[3], L"--resolution") == 0 ?
+            std::wstring_view(arguments[4]) : std::wstring_view{};
+        unsigned width{}, height{};
+        if (resolution == L"640x480") { width=640; height=480; }
+        if (resolution == L"1280x720") { width=1280; height=720; }
+        if (resolution == L"1920x1080") { width=1920; height=1080; }
+        if (resolution == L"3840x2160") { width=3840; height=2160; }
+        LocalFree(arguments);
+        if (!file.empty() && (argumentCount == 3 || width))
+            return sevenmania::skin::lr2::runPreview(file,width,height);
+        MessageBoxW(nullptr, L"BmsPlayer.exe --lr2-preview \"path\\play.lr2skin\" [--resolution 1920x1080]",
+            L"SevenMania LR2 Preview", MB_ICONERROR);
+        return 1;
+    }
+#endif
     if (arguments && argumentCount > 1 && std::wcscmp(arguments[1], L"--catalog") == 0) {
         const int result = runCatalogCommand(argumentCount, arguments);
         LocalFree(arguments);

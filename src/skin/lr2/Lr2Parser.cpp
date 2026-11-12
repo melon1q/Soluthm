@@ -11,6 +11,7 @@
 namespace sevenmania::skin::lr2 {
 namespace {
 struct Failure : std::runtime_error { using std::runtime_error::runtime_error; };
+struct MissingAsset : Failure { using Failure::Failure; };
 std::string utf8(std::wstring_view value) {
     if(value.empty())return {};
     int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0,nullptr,nullptr);
@@ -50,15 +51,43 @@ std::vector<std::string> split(const std::string& line) {
 }
 bool inside(const std::filesystem::path& root,const std::filesystem::path& path) {
     auto r=root.begin(),p=path.begin();
-    for(;r!=root.end();++r,++p)if(p==path.end()||_wcsicmp(r->c_str(),p->c_str())!=0)return false;
+    for(;r!=root.end();++r,++p)if(p==path.end()||*r!=*p)return false;
     return true;
 }
 bool componentEqual(const std::filesystem::path& p,const wchar_t* name){return _wcsicmp(p.c_str(),name)==0;}
+std::filesystem::path canonicalAssetPath(const std::filesystem::path& root,
+                                         const std::filesystem::path& declaringFile,
+                                         const std::string& value,bool directory=false) {
+    auto name=wide(value);
+    std::replace(name.begin(),name.end(),L'\\',L'/');
+    if(name.empty()||name.find_first_of(L":*?")!=name.npos||name.starts_with(L'/'))
+        throw Failure("Expected a relative literal path");
+    const auto relative=std::filesystem::path(name).lexically_normal();
+    auto it=relative.begin();
+    auto candidate=declaringFile.parent_path()/relative;
+    if(it!=relative.end()&&componentEqual(*it,L"LR2files")) {
+        candidate=componentEqual(root.filename(),L"LR2files")?root:root/L"LR2files";
+        for(++it;it!=relative.end();++it)candidate/=*it;
+    }
+    std::error_code ec;
+    const auto canonical=std::filesystem::canonical(candidate,ec);
+    if(ec==std::errc::no_such_file_or_directory) {
+        const auto parent=std::filesystem::weakly_canonical(candidate,ec);
+        if(ec||root.empty()||!inside(root,parent))throw Failure("Path is outside permitted root");
+        throw MissingAsset("File or directory is missing");
+    }
+    if(ec)throw Failure("File or directory is inaccessible");
+    if(root.empty()||!inside(root,canonical))throw Failure("Path is outside permitted root");
+    if(!(directory?std::filesystem::is_directory(canonical,ec):std::filesystem::is_regular_file(canonical,ec)))
+        throw Failure(directory?"Expected a directory":"Expected a regular file");
+    return canonical;
+}
 class Parser {
     Options options_;Document document_;std::filesystem::path root_;
     std::map<int,bool> values_;std::set<int> unknown_;std::set<std::string> unknownWords_;
     std::vector<std::filesystem::path> stack_;std::size_t bytes_{};
-    bool inIf_{},matched_{},skip_{},sawElse_{},collectWarnings_{};
+    struct Branch { bool inIf{}, matched{}, skip{}, sawElse{}; };
+    bool collectWarnings_{};
     void fail(const std::filesystem::path& file,std::size_t line,const std::string& message) {
         document_.diagnostics.push_back({file,line,message,true});throw Failure(message);
     }
@@ -99,18 +128,20 @@ class Parser {
         }
         return true;
     }
-    void control(const Command& c) {
+    void control(const Command& c,Branch& branch) {
         if(c.name=="IF"){
-            if(inIf_)fail(c.source,c.line,"Nested IF is unsupported; reference semantics are not established");
-            inIf_=true;sawElse_=false;matched_=evaluate(c);skip_=!matched_;
+            if(branch.inIf)fail(c.source,c.line,"Nested IF in one file is unsupported; reference semantics are not established");
+            branch.inIf=true;branch.sawElse=false;branch.matched=evaluate(c);branch.skip=!branch.matched;
         } else if(c.name=="ELSEIF") {
-            if(!inIf_||sawElse_)fail(c.source,c.line,"Unexpected ELSEIF");
-            if(matched_)skip_=true;else {matched_=evaluate(c);skip_=!matched_;}
+            if(!branch.inIf||branch.sawElse)fail(c.source,c.line,"Unexpected ELSEIF");
+            if(branch.matched)branch.skip=true;else {branch.matched=evaluate(c);branch.skip=!branch.matched;}
         } else if(c.name=="ELSE") {
-            if(!inIf_||sawElse_)fail(c.source,c.line,"Unexpected ELSE");sawElse_=true;skip_=matched_;
+            if(!branch.inIf||branch.sawElse)fail(c.source,c.line,"Unexpected ELSE");
+            branch.sawElse=true;branch.skip=branch.matched;
         } else if(c.name=="ENDIF") {
-            if(!inIf_)fail(c.source,c.line,"Unexpected ENDIF");inIf_=matched_=skip_=sawElse_=false;
-        } else if(c.name=="SETOPTION"&&!skip_) {
+            if(!branch.inIf)fail(c.source,c.line,"Unexpected ENDIF");
+            branch={};
+        } else if(c.name=="SETOPTION"&&!branch.skip) {
             if(c.fields.size()<3)fail(c.source,c.line,"SETOPTION needs ID and value");
             try{values_[number(c.fields[1])]=number(c.fields[2])>=1;}catch(const Failure& e){fail(c.source,c.line,e.what());}
         }
@@ -127,32 +158,54 @@ class Parser {
     }
     std::filesystem::path includePath(const Command& c) {
         if(c.fields.size()<2||c.fields[1].empty())fail(c.source,c.line,"INCLUDE needs a path");
-        auto s=wide(c.fields[1]);std::replace(s.begin(),s.end(),L'\\',L'/');
-        if(s.find(L':')!=s.npos||s.starts_with(L'/'))fail(c.source,c.line,"Absolute or device INCLUDE path is forbidden");
-        std::filesystem::path rel=std::filesystem::path(s).lexically_normal(),candidate;
-        auto it=rel.begin();
-        if(it!=rel.end()&&componentEqual(*it,L"LR2files")){
-            ++it;std::filesystem::path suffix;for(;it!=rel.end();++it)suffix/=*it;
-            candidate=(componentEqual(root_.filename(),L"LR2files")?root_:root_/L"LR2files")/suffix;
-        }else candidate=c.source.parent_path()/rel;
-        std::error_code ec;candidate=std::filesystem::canonical(candidate,ec);
-        if(ec||!inside(root_,candidate))fail(c.source,c.line,"INCLUDE not found or outside permitted root");
-        return candidate;
+        const auto& name=c.fields[1];
+        try {
+            const auto star=name.find('*');
+            if(!options_.previewIncludes||star==name.npos)return resolveAssetPath(root_,c.source,name);
+            const auto prefix=name.substr(0,star);
+            if((!prefix.empty()&&prefix.back()!='/'&&prefix.back()!='\\')||upper(name.substr(star))!="*.CSV")
+                throw Failure("Unsupported INCLUDE wildcard pattern");
+            const auto directory=canonicalAssetPath(root_,c.source,prefix.empty()?".":prefix,true);
+            std::filesystem::path selected;
+            std::size_t entries=0;
+            for(const auto& entry:std::filesystem::directory_iterator(directory)) {
+                if(++entries>options_.limits.commands)throw Failure("INCLUDE wildcard entry limit exceeded");
+                if(!componentEqual(entry.path().extension(),L".csv"))continue;
+                const auto filename=entry.path().filename();
+                if(selected.empty()||filename<selected)selected=filename;
+            }
+            if(selected.empty())throw MissingAsset("INCLUDE wildcard has no matching CSV");
+            const auto selectedName=utf8(selected.wstring());
+            const auto path=resolveAssetPath(root_,c.source,prefix+selectedName);
+            warning(c,"INCLUDE wildcard preview selected "+selectedName);
+            return path;
+        }
+        catch(const MissingAsset& e) {
+            if(!options_.previewIncludes)fail(c.source,c.line,std::string("INCLUDE: ")+e.what());
+            warning(c,std::string("INCLUDE skipped (")+e.what()+"): "+name);
+            return {};
+        }
+        catch(const Failure& e){fail(c.source,c.line,std::string("INCLUDE: ")+e.what());}
     }
-    void body(const std::vector<Command>& lines) {
+    void body(const std::vector<Command>& lines,const std::filesystem::path& file) {
+        // INCLUDE enters only from an active branch. Its CSV has its own IF/ENDIF pairs.
+        Branch branch;
         for(auto c:lines){
             const bool isControl=c.name=="IF"||c.name=="ELSEIF"||c.name=="ELSE"||c.name=="ENDIF";
-            control(c);c.enabled=isControl||!skip_;
+            control(c,branch);c.enabled=isControl||!branch.skip;
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);
             if(c.name=="INCLUDE"&&c.enabled){
-                auto path=includePath(c);if(stack_.size()>=options_.limits.includeDepth)fail(c.source,c.line,"INCLUDE depth limit exceeded");
+                auto path=includePath(c);
+                if(path.empty())continue;
+                if(stack_.size()>=options_.limits.includeDepth)fail(c.source,c.line,"INCLUDE depth limit exceeded");
                 if(std::any_of(stack_.begin(),stack_.end(),[&](const auto& p){return _wcsicmp(p.c_str(),path.c_str())==0;}))fail(c.source,c.line,"INCLUDE cycle detected");
-                stack_.push_back(path);auto nested=read(path);body(nested);stack_.pop_back();
-            } else if(c.enabled&&!isControl&&c.name!="SETOPTION"&&c.name!="INCLUDE"&&c.name!="INFORMATION"&&c.name!="RESOLUTION"&&c.name!="CUSTOMOPTION"&&c.name!="CUSTOMFILE"&&c.name!="CUSTOMOFFSET") {
+                stack_.push_back(path);auto nested=read(path);body(nested,path);stack_.pop_back();
+            } else if(c.enabled&&!isControl&&c.name!="SETOPTION"&&c.name!="INCLUDE"&&c.name!="INFORMATION"&&c.name!="RESOLUTION"&&c.name!="CUSTOMOPTION"&&c.name!="CUSTOMFILE"&&c.name!="CUSTOMOFFSET"&&c.name!="IMAGE"&&c.name!="SRC_IMAGE"&&c.name!="DST_IMAGE") {
                 if(unknownWords_.insert(c.name).second)warning(c,"Command preserved for later phases: "+c.name);
             }
         }
+        if(branch.inIf)fail(file,0,"Unclosed IF");
     }
 public:
     explicit Parser(Options options):options_(std::move(options)),values_(options_.initialOptions){}
@@ -164,8 +217,9 @@ public:
             else {root_=path.parent_path();for(auto p=root_;!p.empty();p=p.parent_path()){if(componentEqual(p.filename(),L"LR2files")){root_=p;break;}if(p==p.root_path())break;}}
             stack_.push_back(path);const auto lines=read(path);
             // Header discovery is a separate pass: INCLUDE contents are body data.
-            for(const auto& c:lines){control(c);if(!skip_)header(c);}
-            if(inIf_)fail(path,0,"Unclosed IF in header pass");
+            Branch headerBranch;
+            for(const auto& c:lines){control(c,headerBranch);if(!headerBranch.skip)header(c);}
+            if(headerBranch.inIf)fail(path,0,"Unclosed IF in header pass");
             if(document_.header.type!=0)fail(path,0,"Expected INFORMATION for a 7KEY play skin (type 0)");
             values_=options_.initialOptions;
             // The CSV loader publishes the selected option, not an assumed
@@ -176,8 +230,9 @@ public:
                 for(std::size_t i=0;i<o.choices.size();++i){auto it=values_.find(o.firstId+static_cast<int>(i));if(it!=values_.end()&&it->second)selected=true;}
                 if(!selected&&!o.choices.empty())values_.try_emplace(o.firstId,true);
             }
-            inIf_=matched_=skip_=sawElse_=false;collectWarnings_=true;body(lines);
-            if(inIf_)fail(path,0,"Unclosed IF");
+            collectWarnings_=true;body(lines,path);
+            document_.root=root_;
+            document_.optionValues=std::move(values_);
             Result out;out.diagnostics=document_.diagnostics;out.document=std::move(document_);return out;
         } catch(const std::exception& e) {
             if(document_.diagnostics.empty()||!document_.diagnostics.back().error)document_.diagnostics.push_back({input,0,e.what(),true});
@@ -185,6 +240,11 @@ public:
         return {std::nullopt,std::move(document_.diagnostics)};
     }
 };
+}
+std::filesystem::path resolveAssetPath(const std::filesystem::path& root,
+                                       const std::filesystem::path& declaringFile,
+                                       const std::string& value) {
+    return canonicalAssetPath(root,declaringFile,value);
 }
 Result parse(const std::filesystem::path& file,const Options& options) noexcept {
     try{return Parser(options).run(file);}catch(...){return {};}

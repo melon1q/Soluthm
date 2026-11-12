@@ -13,7 +13,7 @@
 namespace sevenmania::skin {
 enum class ScreenKind { Select, Play, Result, SongInformation, SongIntro, SettingsSummary };
 enum class ElementKind { Image, Text, Number, Sprite, Box };
-enum class ResourceKind { Png, Jpeg, Font, AnimationData };
+enum class ResourceKind { Png, Jpeg, Font, AnimationData, Bmp };
 enum class ErrorCode {
     Io, InvalidZip, UnsafePath, LimitExceeded, InvalidJson, InvalidManifest,
     UnsupportedVersion, MissingFile, UnsupportedResource, InvalidImage,

@@ -26,7 +26,8 @@ void check(HRESULT hr,const std::string& path,const char* message) {
 D2D1_RECT_F rect(const SkinRect& r) noexcept {
     return D2D1::RectF(float(r.x),float(r.y),float(r.x+r.width),float(r.y+r.height));
 }
-Bytes decode(IWICImagingFactory* factory,const SkinResource& r) {
+}
+Bytes detail::decodeImage(IWICImagingFactory* factory,const SkinResource& r) {
     if(std::uint64_t(r.width)*r.height*4>std::numeric_limits<UINT>::max())
         detail::fail(ErrorCode::LimitExceeded,r.path,"Pixel buffer exceeds WIC addressable size");
     if(r.kind==ResourceKind::Png) {
@@ -49,7 +50,9 @@ Bytes decode(IWICImagingFactory* factory,const SkinResource& r) {
     ComPtr<IWICBitmapFrameDecode> frame;ComPtr<IWICFormatConverter> converter;
     check(factory->CreateStream(&stream),r.path,"Cannot create image stream");
     check(stream->InitializeFromMemory(const_cast<BYTE*>(r.bytes->data()),static_cast<DWORD>(r.bytes->size())),r.path,"Cannot open image bytes");
-    check(factory->CreateDecoder(r.kind==ResourceKind::Png?GUID_ContainerFormatPng:GUID_ContainerFormatJpeg,nullptr,&decoder),r.path,"Cannot create image decoder");
+    const auto& format=r.kind==ResourceKind::Bmp?GUID_ContainerFormatBmp:
+        r.kind==ResourceKind::Png?GUID_ContainerFormatPng:GUID_ContainerFormatJpeg;
+    check(factory->CreateDecoder(format,nullptr,&decoder),r.path,"Cannot create image decoder");
     check(decoder->Initialize(stream.Get(),WICDecodeMetadataCacheOnDemand),r.path,"Cannot decode image");
     check(decoder->GetFrame(0,&frame),r.path,"Cannot read image frame");
     UINT w{},h{};check(frame->GetSize(&w,&h),r.path,"Cannot read image dimensions");
@@ -60,12 +63,11 @@ Bytes decode(IWICImagingFactory* factory,const SkinResource& r) {
     check(converter->CopyPixels(nullptr,w*4,static_cast<UINT>(pixels.size()),pixels.data()),r.path,"Invalid image pixel data");
     return pixels;
 }
-}
 void detail::verifyRenderableImage(const SkinResource& resource) {
     ComPtr<IWICImagingFactory> factory;
     check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)),
         resource.path,"Cannot create WIC factory");
-    (void)decode(factory.Get(),resource);
+    (void)decodeImage(factory.Get(),resource);
 }
 struct SkinRenderer::Impl {
     EmbeddedHudFont bundledFonts;
@@ -249,7 +251,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             auto found=std::find_if(decoded.begin(),decoded.end(),[&](const auto& d){return d.encoded==r.bytes||*d.encoded==*r.bytes;});
             if(found!=decoded.end())return found->pixels;
             const auto bytes=std::uint64_t(r.width)*r.height*4;if(bytes>limits_.totalDecodedImageBytes-decodedBytes)detail::fail(ErrorCode::LimitExceeded,r.path,"Decoded image budget exceeded");
-            auto pixels=decode(factory.Get(),r);decodedBytes+=bytes;decoded.push_back({r.bytes,std::move(pixels)});++next->stats.decodedImages;return decoded.back().pixels;
+            auto pixels=detail::decodeImage(factory.Get(),r);decodedBytes+=bytes;decoded.push_back({r.bytes,std::move(pixels)});++next->stats.decodedImages;return decoded.back().pixels;
         };
         for(std::size_t elementIndex=0;elementIndex<layout.elements.size();++elementIndex) {
             auto e=layout.elements[elementIndex];

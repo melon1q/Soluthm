@@ -29,7 +29,13 @@ struct Header {
     std::vector<CustomOffset> offsets;
 };
 struct Diagnostic { std::filesystem::path source; std::size_t line{}; std::string message; bool error{}; };
-struct Document { Header header; std::vector<Command> commands; std::vector<Diagnostic> diagnostics; };
+struct Document {
+    Header header;
+    std::vector<Command> commands;
+    std::vector<Diagnostic> diagnostics;
+    std::filesystem::path root;
+    std::map<int,bool> optionValues;
+};
 struct Limits {
     std::size_t fileBytes = 4u<<20, totalBytes = 32u<<20, commands = 100000, includeDepth = 16;
 };
@@ -41,6 +47,9 @@ struct Options {
     // The signed condition ID is passed unchanged to the game-state provider.
     std::function<std::optional<bool>(int)> condition;
     Limits limits;
+    // The preview can display available layers when a skin distribution omits
+    // an include. It also picks a stable match for a single-directory *.csv.
+    bool previewIncludes{};
 };
 struct Result {
     std::optional<Document> document;
@@ -48,4 +57,8 @@ struct Result {
     explicit operator bool() const noexcept { return document.has_value(); }
 };
 Result parse(const std::filesystem::path& file,const Options& options = {}) noexcept;
+// Resolves a literal path using the same containment policy as INCLUDE.
+std::filesystem::path resolveAssetPath(const std::filesystem::path& root,
+                                       const std::filesystem::path& declaringFile,
+                                       const std::string& value);
 }

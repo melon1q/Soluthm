@@ -1,58 +1,162 @@
 #pragma once
 #include "Lr2Parser.h"
+#include <algorithm>
 #include <array>
 #include <charconv>
-#include <string>
-#include <vector>
-#include <algorithm>
 #include <cmath>
+#include <string_view>
 
 namespace sevenmania::skin::lr2 {
-struct ImageSource { std::array<int,10> values{}; std::vector<std::array<int,19>> destinations; };
-struct ImageModel { std::vector<std::string> images; std::vector<ImageSource> sources; };
-struct ImageFrame { float x{},y{},width{},height{},alpha{}; int sourceX{},sourceY{},sourceWidth{},sourceHeight{}; };
-// A preview can evaluate an already parsed image without reading or decoding a file.
-// This first evaluator covers linear destination interpolation and a sprite grid.
+using Destination = std::array<int,19>;
+struct ImageSource {
+    std::array<int,10> values{};
+    std::vector<Destination> destinations;
+    std::size_t imageCount{};
+    Diagnostic location;
+    int acceleration{}, blend{}, filter{}, center{}, loop{}, timer{};
+    std::array<int,3> conditions{};
+};
+struct ImageModel {
+    std::vector<std::string> images;
+    std::vector<Diagnostic> imageLocations;
+    std::vector<ImageSource> sources;
+};
+struct ImageGrid { int x, y, width, height, columns, rows; };
+struct ImageFrame {
+    float x{}, y{}, width{}, height{}, alpha{};
+    int sourceX{}, sourceY{}, sourceWidth{}, sourceHeight{};
+    float red{}, green{}, blue{}, angle{}, pivotX{}, pivotY{};
+};
+
+inline std::optional<ImageGrid> imageGrid(const ImageSource& source,int imageWidth,int imageHeight) noexcept {
+    const auto& v=source.values;
+    const int x=v[2], y=v[3], w=v[4]==-1?imageWidth:v[4], h=v[5]==-1?imageHeight:v[5];
+    const int columns=std::max(1,v[6]), rows=std::max(1,v[7]);
+    if(imageWidth<=0||imageHeight<=0||x<0||y<0||w<=0||h<=0||x>imageWidth-w||y>imageHeight-h||
+       w<columns||h<rows||columns>4096||rows>4096)return std::nullopt;
+    return ImageGrid{x,y,w/columns,h/rows,columns,rows};
+}
+
+inline std::optional<ImageFrame> sampleImage(const ImageSource& source,const ImageGrid& grid,
+                                             double milliseconds,float outputWidth,float outputHeight,
+                                             unsigned designWidth,unsigned designHeight) noexcept {
+    const auto& keys=source.destinations;
+    if(keys.empty()||!designWidth||!designHeight||!std::isfinite(milliseconds)||milliseconds<0||
+       outputWidth<=0||outputHeight<=0)return std::nullopt;
+    double time=milliseconds;
+    const double end=keys.back()[0];
+    if(source.loop<0 && time>end)return std::nullopt;
+    if(source.loop>=0 && end>0 && time>source.loop && end>=source.loop)
+        time=end==source.loop?end:source.loop+std::fmod(time-source.loop,end-source.loop);
+    if(time<keys.front()[0])return std::nullopt;
+
+    const auto next=std::upper_bound(keys.begin(),keys.end(),time,
+        [](double value,const Destination& key){return value<key[0];});
+    const auto& a=*(next-1);
+    const auto& b=next==keys.end()?a:*next;
+    float t=next==keys.end()?0.f:float((time-a[0])/(double(b[0])-a[0]));
+    switch(source.acceleration) {
+        case 1: t*=t; break;
+        case 2: t=1-(1-t)*(1-t); break;
+        case 3: t=0; break;
+    }
+    const auto lerp=[&](std::size_t i){return std::lerp(float(a[i]),float(b[i]),t);};
+    const auto channel=[&](std::size_t i){return std::clamp(lerp(i)/255.f,0.f,1.f);};
+    // The CSV stores a top-left position. Normalize signed sizes per key before interpolating.
+    const auto position=[&](std::size_t i) {
+        return std::lerp(float(a[i])+float(std::min(0,a[i+2])),
+                         float(b[i])+float(std::min(0,b[i+2])),t);
+    };
+    const auto size=[&](std::size_t i){return std::lerp(std::abs(float(a[i])),std::abs(float(b[i])),t);};
+    const int cycle=source.values[8], count=grid.columns*grid.rows;
+    const int frame=cycle>0?std::min(count-1,int(std::fmod(milliseconds,double(cycle))*count/cycle)):0;
+    constexpr float pivotX[]{.5f,0,.5f,1,0,.5f,1,0,.5f,1};
+    constexpr float pivotY[]{.5f,1,1,1,.5f,.5f,.5f,0,0,0};
+    const int center=std::clamp(source.center,0,9);
+    return ImageFrame{position(1)*outputWidth/designWidth,position(2)*outputHeight/designHeight,
+        size(3)*outputWidth/designWidth,size(4)*outputHeight/designHeight,channel(6),
+        grid.x+frame%grid.columns*grid.width,grid.y+frame/grid.columns*grid.height,grid.width,grid.height,
+        channel(7),channel(8),channel(9),-std::trunc(lerp(12)),pivotX[center],pivotY[center]};
+}
+
 inline std::optional<ImageFrame> sampleImage(const ImageSource& source,int imageWidth,int imageHeight,
                                              double milliseconds,float outputWidth,float outputHeight,
                                              unsigned designWidth,unsigned designHeight) noexcept {
-    if(source.destinations.empty()||imageWidth<=0||imageHeight<=0||!designWidth||!designHeight||!std::isfinite(milliseconds)||milliseconds<0||outputWidth<=0||outputHeight<=0)return std::nullopt;
-    const auto& v=source.values;int x=v[2],y=v[3],w=v[4]==-1?imageWidth:v[4],h=v[5]==-1?imageHeight:v[5];
-    const int cols=std::max(1,v[6]),rows=std::max(1,v[7]);
-    if(x<0||y<0||w<=0||h<=0||x>imageWidth-w||y>imageHeight-h||w%cols||h%rows||cols>4096||rows>4096)return std::nullopt;
-    const auto* a=&source.destinations.front();const auto* b=a;
-    for(const auto& d:source.destinations){if(d[0]<=milliseconds)a=&d;else {b=&d;break;}b=a;}
-    float t=0;if(b!=a&&b->at(0)>a->at(0))t=float(std::clamp((milliseconds-a->at(0))/double(b->at(0)-a->at(0)),0.0,1.0));
-    auto lerp=[&](int i){return float(a->at(i))+(float(b->at(i))-float(a->at(i)))*t;};
-    float dx=lerp(1),dy=lerp(2),dw=lerp(3),dh=lerp(4);
-    if(dw<0){dx+=dw;dw=-dw;}if(dh<0){dy+=dh;dh=-dh;}
-    const auto count=cols*rows;int frame=0;if(v[8]>0)frame=int(std::fmod(milliseconds,double(v[8]))*count/v[8]);
-    const int fw=w/cols,fh=h/rows;
-    return ImageFrame{dx*outputWidth/designWidth,(float(designHeight)-dy-dh)*outputHeight/designHeight,
-        dw*outputWidth/designWidth,dh*outputHeight/designHeight,std::clamp(lerp(6)/255.0f,0.0f,1.0f),
-        x+(frame%cols)*fw,y+(frame/cols)*fh,fw,fh};
+    const auto grid=imageGrid(source,imageWidth,imageHeight);
+    if(!grid)return std::nullopt;
+    return sampleImage(source,*grid,milliseconds,outputWidth,outputHeight,designWidth,designHeight);
 }
-// Preserves declaration order and all numeric SOURCE/DESTINATION slots.
-// Image files and GPU resources are deliberately not opened here.
-inline std::optional<ImageModel> imageModel(const Document& document) {
+
+// Preserve image slots and source order, including missing or malformed image declarations.
+inline std::optional<ImageModel> imageModel(const Document& document,std::vector<Diagnostic>* diagnostics=nullptr) {
     ImageModel out;
-    auto read=[](const Command& c,std::size_t index,int& value){
-        if(index>=c.fields.size()||c.fields[index].empty()){value=0;return true;}
-        const auto& s=c.fields[index];auto [p,e]=std::from_chars(s.data(),s.data()+s.size(),value);
+    const auto location=[](const Command& c){return Diagnostic{c.source,c.line,{},false};};
+    const auto warn=[&](const Command& c,const char* message) {
+        if(diagnostics)diagnostics->push_back({c.source,c.line,message,false});
+    };
+    const auto read=[](const Command& c,std::size_t index,int& value) {
+        if(index>=c.fields.size())return true;
+        std::string_view s=c.fields[index];
+        const auto first=s.find_first_not_of(" \t");
+        if(first==s.npos)return true;
+        s=s.substr(first,s.find_last_not_of(" \t")-first+1);
+        if(s.front()=='!') {
+            s.remove_prefix(1);
+            const auto [p,e]=std::from_chars(s.data(),s.data()+s.size(),value);
+            if(e!=std::errc{}||p!=s.data()+s.size()||value<0)return false;
+            value=-value;
+            return true;
+        }
+        if(s.front()=='+')s.remove_prefix(1);
+        const auto [p,e]=std::from_chars(s.data(),s.data()+s.size(),value);
         return e==std::errc{}&&p==s.data()+s.size();
     };
-    bool current=false;
-    for(const auto& c:document.commands){
+    ImageSource* current=nullptr;
+    for(const auto& c:document.commands) {
         if(!c.enabled)continue;
-        if(c.name=="IMAGE") {if(c.fields.size()<2)return std::nullopt;out.images.push_back(c.fields[1]);}
-        else if(c.name=="SRC_IMAGE") {
-            ImageSource source;for(std::size_t i=0;i<source.values.size();++i)if(!read(c,i+1,source.values[i]))return std::nullopt;
-            out.sources.push_back(std::move(source));current=true;
-        } else if(c.name=="DST_IMAGE"&&current) {
-            std::array<int,19> destination{};for(std::size_t i=0;i<destination.size();++i)if(!read(c,i+2,destination[i]))return std::nullopt;
-            out.sources.back().destinations.push_back(destination);
+        if(c.name=="IMAGE") {
+            if(!diagnostics&&c.fields.size()<2)return std::nullopt;
+            out.images.push_back(c.fields.size()>1?c.fields[1]:std::string{});
+            out.imageLocations.push_back(location(c));
+        } else if(c.name=="SRC_IMAGE") {
+            current=nullptr;
+            ImageSource source;
+            bool valid=c.fields.size()>2 && !c.fields[2].empty();
+            for(std::size_t i=0;i<source.values.size();++i)valid=read(c,i+1,source.values[i])&&valid;
+            if(!valid) {
+                if(!diagnostics)return std::nullopt;
+                warn(c,"Invalid SRC_IMAGE fields"); continue;
+            }
+            source.imageCount=out.images.size();
+            source.location=location(c);
+            current=&out.sources.emplace_back(std::move(source));
+        } else if(c.name=="SRC_IMAGESET") {
+            current=nullptr;
+        } else if(c.name=="DST_IMAGE") {
+            if(!current) {warn(c,"DST_IMAGE has no supported SRC_IMAGE"); continue;}
+            Destination key{};
+            bool valid=c.fields.size()>2;
+            for(std::size_t i=0;i<key.size();++i)valid=read(c,i+2,key[i])&&valid;
+            if(!valid) {
+                if(!diagnostics)return std::nullopt;
+                warn(c,"Invalid DST_IMAGE fields"); continue;
+            }
+            if(!current->acceleration)current->acceleration=key[5];
+            if(!current->blend)current->blend=key[10];
+            if(!current->filter)current->filter=key[11];
+            if(!current->center && key[13]>=0 && key[13]<=9)current->center=key[13];
+            if(!current->loop)current->loop=key[14];
+            if(!current->timer)current->timer=key[15];
+            if(current->conditions==std::array<int,3>{})current->conditions={key[16],key[17],key[18]};
+            current->destinations.push_back(key);
+            if(c.fields.size()>21 && std::any_of(c.fields.begin()+21,c.fields.end(),
+                [](const auto& field){return field.find_first_not_of(" \t0")!=std::string::npos;}))
+                warn(c,"DST_IMAGE custom offsets are ignored in preview");
         }
     }
+    for(auto& source:out.sources)
+        std::stable_sort(source.destinations.begin(),source.destinations.end(),
+                         [](const Destination& a,const Destination& b){return a[0]<b[0];});
     return out;
 }
 }
