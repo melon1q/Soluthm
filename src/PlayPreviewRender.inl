@@ -16,7 +16,7 @@ void drawPreviewNotes(HDC dc){
  const int judge=bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight),gWindowHeight),guard=judge*gLaneCoverPercent/100;
  for(int lane=0;lane<lanes.laneCount();++lane){const int index=lanes.separatorIndex(lane);if(index>=0&&gLaneSeparators[static_cast<size_t>(index)]){const int x=lanes.left(lane);drawLaneSeparator(dc,{x,0,x+1,judge},judge);}}
  const RECT clip{left,std::max(PLAYFIELD_TOP,guard),left+lanes.totalWidth(),judge};
- const double speed=270*gUiScale*(gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed)*bms::speedAt(gCharts[gActiveChartIndex],gPlayhead),time=gPlayPreview.seconds();
+ const double speed=270*bms::ui::scrollScale(gWindowHeight)*(gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed)*bms::speedAt(gCharts[gActiveChartIndex],gPlayhead),time=gPlayPreview.seconds();
  // One whole chord traverses the field, followed by a short empty interval.
  const double travel=std::max(0,judge-PLAYFIELD_TOP)+gNoteHeight*2;
  const double duration=travel/std::max(.001,speed);

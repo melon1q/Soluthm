@@ -4043,8 +4043,9 @@ void drawGameScreen(HDC dc) {
     fillRect(dc, judge, RGB(248, 250, 252));
     }
 
-    // Scroll speed is FHD pixels per second: scaling it keeps the note travel time identical at every resolution.
-    const double pixelsPerSecond = 270.0 * gUiScale * (gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed) * bms::speedAt(chart,gPlayhead);
+    // Scroll speed is FHD pixels per second scaled by the window height (the lane length), so the note
+    // travel time matches FHD at every resolution, including 5:4/4:3 where gUiScale is width-limited.
+    const double pixelsPerSecond = 270.0 * bms::ui::scrollScale(gWindowHeight) * (gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed) * bms::speedAt(chart,gPlayhead);
     const double scrollPosition = bms::scrollPositionSeconds(chart, bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale()));
     const double visibleBehind = 42.0 * gUiScale / std::max(0.001,std::abs(pixelsPerSecond));
     const double visibleAhead = (std::max(judgeY-top,fieldBottom-judgeY) + gNoteHeight) / std::max(0.001,std::abs(pixelsPerSecond));

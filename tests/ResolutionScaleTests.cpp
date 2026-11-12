@@ -5,6 +5,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace {
 int checks = 0;
@@ -64,6 +65,13 @@ void engineHelpers() {
     require(bms::ui::scaled(-30, 0.5) == -15, "negative offsets scale");
     require(near(bms::ui::rasterScale(1.0), 1.0) && near(bms::ui::rasterScale(2.0 / 3.0), 0.75) && near(bms::ui::rasterScale(4.0 / 3.0), 1.5) &&
         near(bms::ui::rasterScale(0.1), 0.5) && near(bms::ui::rasterScale(9), 4.0), "raster density steps");
+    // Lane length = 2/3 of the window height, so the scroll scale must follow height even when the layout
+    // scale is width-limited (5:4, 4:3): travel time (lane length / speed) has to equal FHD's.
+    for (const auto size : {std::pair{1920.0, 1080.0}, {1280.0, 720.0}, {1280.0, 1024.0}, {1440.0, 1080.0}, {2560.0, 1080.0}, {3840.0, 2160.0}}) {
+        const double laneLength = size.second * 2.0 / 3.0, travel = laneLength / (270.0 * bms::ui::scrollScale(size.second));
+        require(near(travel, 720.0 / 270.0, 1e-9), "note travel time matches FHD at " + std::to_string(int(size.first)) + "x" + std::to_string(int(size.second)));
+    }
+    require(near(bms::ui::scrollScale(0), 1.0) && near(bms::ui::scrollScale(std::nan("")), 1.0), "invalid height falls back to FHD speed");
 }
 
 void inferenceCases() {

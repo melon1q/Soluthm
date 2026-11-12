@@ -294,7 +294,7 @@ int wmain(int argc, wchar_t** argv) {
         }
         gNoteSubpixel = gNoteAntialias = true;
         bms::Chart noteChart; noteChart.initialBpm = 120;
-        noteChart.notes.push_back({3, judgementLineY(gWindowHeight) / 270.0, 0.0, L""});
+        noteChart.notes.push_back({3, judgementLineY(gWindowHeight) / (270.0 * bms::ui::scrollScale(gWindowHeight)), 0.0, L""});
         noteChart.notes.push_back({5, 0.5, 0.5, L""});
         gCharts.push_back(std::move(noteChart)); gActiveChartIndex = 0; gHit.assign(2, 0);
         gNoteSpeed = 1; gPlayhead = 0; gBgaActiveImages.fill(L""); gBgaBackplateDirty = true;
@@ -329,7 +329,7 @@ int wmain(int argc, wchar_t** argv) {
         const auto originalNotes = gCharts[0].notes;
         gCharts[0].notes = {{3, 3, 0, L""}, {5, 3, 2, L""}};
         for (int distance : {96, 64, 32, 16, 8, 4, 1, 0}) {
-            gPlayhead = 3 - distance / 270.0;
+            gPlayhead = 3 - distance / (270.0 * bms::ui::scrollScale(gWindowHeight));
             require(gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight), "moving note GPU preparation failed");
             drawGameScreen(gBackBufferDc); GdiFlush();
             const int row = judgementLineY(gWindowHeight) - distance + 1;
@@ -349,7 +349,7 @@ int wmain(int argc, wchar_t** argv) {
             if (gpu) require(gCompositionPresenter.prepare(gWindow, gWindowWidth, gWindowHeight), "STOP GPU preparation failed");
             drawGameScreen(gBackBufferDc); GdiFlush();
             const double position = time < 1 ? time : time < 2 ? 1 : time - 1;
-            const int row = static_cast<int>(std::ceil(judgementLineY(gWindowHeight) - (2 - position) * 270)) + 1;
+            const int row = static_cast<int>(std::ceil(judgementLineY(gWindowHeight) - (2 - position) * 270 * bms::ui::scrollScale(gWindowHeight))) + 1;
             const auto pixel = gpu ? GpuTestAccess::pixel(gCompositionPresenter, gBackBufferPixels, gWindowWidth, originX, row) :
                 static_cast<uint32_t*>(gBackBufferPixels)[row * gWindowWidth + originX];
             require((pixel & 0xffffffu) == (expectedColor & 0xffffffu), "STOP scroll freeze/resume differs between CPU and GPU");
@@ -369,7 +369,7 @@ int wmain(int argc, wchar_t** argv) {
             "increased note height was not rendered");
         gNoteHeight = 12;
         drawGameScreen(gBackBufferDc); GdiFlush();
-        const int bodyY = 300;
+        const int bodyY = judgementLineY(gWindowHeight) - static_cast<int>(0.75 * 270 * bms::ui::scrollScale(gWindowHeight)); // mid-body of the 0.5..1.0 s long note
         const int bodyLeft = gameLayout.left(5);
         const int bodyRight = gameLayout.right(5) - 1;
         notePixels = static_cast<const uint32_t*>(gBackBufferPixels);

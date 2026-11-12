@@ -101,4 +101,13 @@ inline double rasterScale(double scale) noexcept {
     if (!std::isfinite(scale) || scale <= 0) return 1.0;
     return std::clamp(std::ceil(scale * 4 - 1e-6) / 4, 0.5, 4.0);
 }
+
+// Note scroll speed scale. The lane runs from the top of the window to a judgement line placed at a
+// fixed fraction of the window height, so its length follows the height alone, even on screens
+// narrower than 16:9 where the layout scale is limited by width. Scaling the speed by height keeps
+// the note travel time identical to FHD at every window size and aspect ratio.
+inline double scrollScale(double windowHeight, double designHeight = 1080) noexcept {
+    if (!std::isfinite(windowHeight) || windowHeight <= 0 || !std::isfinite(designHeight) || designHeight <= 0) return 1.0;
+    return windowHeight / designHeight;
+}
 }
