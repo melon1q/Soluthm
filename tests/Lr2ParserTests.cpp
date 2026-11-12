@@ -1,0 +1,73 @@
+#include "skin/lr2/Lr2Parser.h"
+#include <windows.h>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <tuple>
+
+using namespace sevenmania::skin::lr2;
+static void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
+static std::string ms932(const std::wstring& s){
+    BOOL fallback=FALSE;int n=WideCharToMultiByte(932,WC_NO_BEST_FIT_CHARS,s.data(),static_cast<int>(s.size()),nullptr,0,nullptr,&fallback);
+    check(n>0&&!fallback,"cannot encode fixture");std::string out(static_cast<std::size_t>(n),'\0');
+    check(WideCharToMultiByte(932,WC_NO_BEST_FIT_CHARS,s.data(),static_cast<int>(s.size()),out.data(),n,nullptr,&fallback)>0&&!fallback,"cannot encode fixture");return out;
+}
+static void write(const std::filesystem::path& path,const std::wstring& text){
+    std::filesystem::create_directories(path.parent_path());std::ofstream out(path,std::ios::binary);const auto bytes=ms932(text);out.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));check(bool(out),"fixture write failed");
+}
+static const Command& find(const Document& doc,const std::string& name){for(const auto& c:doc.commands)if(c.name==name)return c;throw std::runtime_error("command missing: "+name);}
+int wmain(int argc,wchar_t** argv){
+ try{
+    if(argc==3&&std::wstring(argv[1])==L"--real"){
+        const auto result=parse(argv[2]);if(!result){for(const auto& d:result.diagnostics)std::cerr<<d.message<<" line "<<d.line<<"\n";return 1;}
+        std::size_t active=0;for(const auto& c:result.document->commands)if(c.enabled)++active;
+        std::cout<<"7KEY: "<<result.document->header.width<<"x"<<result.document->header.height<<", "<<result.document->commands.size()<<" commands, "<<active<<" enabled, "<<result.diagnostics.size()<<" warnings\n";return 0;
+    }
+    if(argc==3&&std::wstring(argv[1])==L"--real-all"){
+        for(int side:{900,901})for(int scratch:{905,906})for(int size:{910,911,912}){
+            Options o;o.initialOptions={{side,true},{scratch,true},{size,true}};const auto result=parse(argv[2],o);
+            if(!result){for(const auto& d:result.diagnostics)if(d.error)std::cerr<<d.message<<" line "<<d.line<<"\n";return 1;}
+            bool included=false;for(const auto& c:result.document->commands)if(c.source!=std::filesystem::canonical(argv[2]))included=true;
+            check(included,"selected branch did not include its CSV");
+        }
+        std::cout<<"7KEY: all 12 side/scratch/size combinations parsed\n";return 0;
+    }
+    check(argc==2,"expected test directory");const auto root=std::filesystem::path(argv[1])/L"lr2-phase1";
+    const auto main=root/L"LR2files/Theme/Test/play.lr2skin";
+    write(main,L"#INFORMATION,0,日本語,作者,\n#RESOLUTION,2\n#CUSTOMOPTION,配置,900,左,,右,,\n#CUSTOMFILE,画像,*.png,default\n#CUSTOMOFFSET,位置,42,1,0,1,0,1,0\n#IF,900\n#INCLUDE,.\\LR2files\\Theme\\Test\\parts\\first.csv\n#ELSE\n#SRC_BAD,0\n#ENDIF\n#SETOPTION,901,1\n#IF,901,!900\n#SRC_FALSE\n#ELSEIF,901,900\n#SRC_SELECTED,alpha,,\n#ELSE\n#SRC_OTHER\n#ENDIF\n#UNKNOWN_FUTURE,1,,\n");
+    write(main.parent_path()/L"parts/first.csv",L"#SRC_IMAGE,1,2,,,\n#DST_IMAGE,0,0,1,2,\n");
+    auto r=parse(main);check(bool(r),"valid skin rejected");const auto& d=*r.document;
+    check(d.header.type==0&&d.header.name=="日本語"&&d.header.author=="作者","MS932 header");
+    check(d.header.width==1920&&d.header.height==1080,"FHD resolution");
+    check(d.header.options.size()==1&&d.header.options[0].choices.size()==2&&d.header.options[0].choices[1]=="右","custom option fields");
+    check(d.header.files.size()==1&&d.header.offsets.size()==1&&!d.header.offsets[0].enabled[1],"custom file/offset");
+    const auto& img=find(d,"SRC_IMAGE");check(img.enabled&&img.line==1&&img.source.filename()==L"first.csv"&&img.fields.size()==6&&img.fields[5].empty(),"included command or trailing empty field");
+    check(find(d,"SRC_SELECTED").enabled&&!find(d,"SRC_FALSE").enabled&&!find(d,"SRC_BAD").enabled,"conditional branch");
+    check(find(d,"UNKNOWN_FUTURE").fields.size()==4&&!r.diagnostics.empty(),"unsupported command must be retained and diagnosed");
+    auto alternateSkin=root/L"alternate.lr2skin";write(alternateSkin,L"#INFORMATION,0,T,A\n#CUSTOMOPTION,Side,900,LEFT,RIGHT\n#IF,900\n#SRC_LEFT\n#ELSE\n#SRC_RIGHT\n#ENDIF\n#IF,!900\n#SRC_NEGATIVE_UNKNOWN\n#ENDIF\n");
+    Options chooseRight;chooseRight.initialOptions[901]=true;auto alternate=parse(alternateSkin,chooseRight);
+    check(alternate&&!find(*alternate.document,"SRC_LEFT").enabled&&find(*alternate.document,"SRC_RIGHT").enabled&&!find(*alternate.document,"SRC_NEGATIVE_UNKNOWN").enabled,"explicit option selection or unknown negative condition");
+    for(const auto& [index,w,h]:{std::tuple{0,640u,480u},std::tuple{1,1280u,720u},std::tuple{2,1920u,1080u},std::tuple{3,3840u,2160u}}){
+        auto p=root/L"resolution.lr2skin";write(p,L"#INFORMATION,0,Test,Author\n#RESOLUTION,"+std::to_wstring(index)+L"\n");auto t=parse(p);check(t&&t.document->header.width==w&&t.document->header.height==h,"resolution variant");
+    }
+    auto skin=root/L"invalid.lr2skin";write(skin,L"#INFORMATION,1,Other,Author\n");check(!parse(skin),"non-7KEY accepted");
+    write(skin,L"#INFORMATION,+0,T,A\n#RESOLUTION,+1\n");check(bool(parse(skin)),"explicit positive integer rejected");
+    write(skin,L"#INFORMATION,0,T,A\r#RESOLUTION,1\r#SRC_CR,1\r");auto cr=parse(skin);check(cr&&cr.document->header.width==1280&&find(*cr.document,"SRC_CR").line==3,"CR-only line handling");
+    write(skin,L"#INFORMATION,0,T,A\n#RESOLUTION,9\n");check(!parse(skin),"invalid resolution accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#IF,1\n#IF,2\n#ENDIF\n#ENDIF\n");check(!parse(skin),"nested IF accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#IF,no-number\n#ENDIF\n");check(!parse(skin),"invalid condition accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,不存在.csv\n");check(!parse(skin),"missing include accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,日本語.csv\n");write(root/L"日本語.csv",L"#SRC_IMAGE,日本語,,\n");
+    auto japanese=parse(skin);check(japanese&&find(*japanese.document,"SRC_IMAGE").fields[1]=="日本語","MS932 include path/content");
+    write(root.parent_path()/L"outside.csv",L"#SRC_IMAGE,1\n");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,../outside.csv\n");check(!parse(skin),"existing path escape accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,C:\\outside.csv\n");check(!parse(skin),"absolute path accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,cycle.csv\n");write(root/L"cycle.csv",L"#INCLUDE,invalid.lr2skin\n");check(!parse(skin),"include cycle accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,cycle.csv\n");write(root/L"cycle.csv",L"#INCLUDE,third.csv\n");write(root/L"third.csv",L"#SRC_IMAGE,1\n");Options limited;limited.limits.includeDepth=2;check(!parse(skin,limited),"include depth not enforced");
+    limited={};limited.limits.fileBytes=4;check(!parse(skin,limited),"file size not enforced");limited={};limited.limits.commands=1;check(!parse(skin,limited),"command limit not enforced");
+    {std::ofstream bad(skin,std::ios::binary);bad<<"#INFORMATION,0,T,A\n";bad.put(static_cast<char>(0x81));}check(!parse(skin),"invalid MS932 accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#IF,123\n#SRC_DYNAMIC\n#ENDIF\n");Options dynamic;dynamic.condition=[](int id)->std::optional<bool>{return id==123?std::optional<bool>{true}:std::nullopt;};auto t=parse(skin,dynamic);check(t&&find(*t.document,"SRC_DYNAMIC").enabled,"condition provider");
+    std::cout<<"LR2 Phase 1 parser tests passed\n";return 0;
+ }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
+}

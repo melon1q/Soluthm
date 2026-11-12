@@ -13,7 +13,8 @@ add_library(sevenmania_skin STATIC
     "${PROJECT_SOURCE_DIR}/src/skin/SkinJson.cpp"
     "${PROJECT_SOURCE_DIR}/src/skin/SkinImage.cpp"
     "${PROJECT_SOURCE_DIR}/src/skin/SkinLoader.cpp"
-    "${PROJECT_SOURCE_DIR}/src/skin/SkinManager.cpp")
+    "${PROJECT_SOURCE_DIR}/src/skin/SkinManager.cpp"
+    "${PROJECT_SOURCE_DIR}/src/skin/lr2/Lr2Parser.cpp")
 target_sources(sevenmania_skin PRIVATE "${PROJECT_SOURCE_DIR}/src/skin/SkinData.cpp")
 target_include_directories(sevenmania_skin PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(sevenmania_skin PRIVATE sevenmania_skin_inflate windowscodecs ole32)
@@ -21,6 +22,10 @@ add_executable(SevenManiaSkinTests "${PROJECT_SOURCE_DIR}/tests/SkinTests.cpp")
 target_link_libraries(SevenManiaSkinTests PRIVATE sevenmania_skin)
 add_test(NAME SevenManiaSkinTests COMMAND SevenManiaSkinTests "${CMAKE_BINARY_DIR}/Validation/Skins" "${PROJECT_SOURCE_DIR}/tests/fixtures/skins/loader-result.semaskin")
 set_tests_properties(SevenManiaSkinTests PROPERTIES TIMEOUT 60)
+add_executable(SevenManiaLr2ParserTests "${PROJECT_SOURCE_DIR}/tests/Lr2ParserTests.cpp")
+target_link_libraries(SevenManiaLr2ParserTests PRIVATE sevenmania_skin)
+add_test(NAME SevenManiaLr2ParserTests COMMAND SevenManiaLr2ParserTests "${CMAKE_BINARY_DIR}/Validation")
+set_tests_properties(SevenManiaLr2ParserTests PROPERTIES TIMEOUT 60)
 # Resolution-independent layout: height-based design scale and skin screen anchors.
 add_executable(SevenManiaResolutionScaleTests "${PROJECT_SOURCE_DIR}/tests/ResolutionScaleTests.cpp")
 target_link_libraries(SevenManiaResolutionScaleTests PRIVATE sevenmania_skin)

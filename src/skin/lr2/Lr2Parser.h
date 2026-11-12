@@ -1,0 +1,51 @@
+#pragma once
+#include <array>
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace sevenmania::skin::lr2 {
+// Strings are UTF-8 after strict Windows-31J decoding; fields include the #word.
+struct Command {
+    std::filesystem::path source;
+    std::size_t line{};
+    std::string name;
+    std::vector<std::string> fields;
+    bool enabled{};
+};
+struct CustomOption { std::string name; int firstId{}; std::vector<std::string> choices; };
+struct CustomFile { std::string name, pattern, defaultName; };
+struct CustomOffset { std::string name; int id{}; std::array<bool,6> enabled{true,true,true,true,true,true}; };
+struct Header {
+    int type = -1;
+    std::string name, author;
+    unsigned width = 640, height = 480;
+    std::vector<CustomOption> options;
+    std::vector<CustomFile> files;
+    std::vector<CustomOffset> offsets;
+};
+struct Diagnostic { std::filesystem::path source; std::size_t line{}; std::string message; bool error{}; };
+struct Document { Header header; std::vector<Command> commands; std::vector<Diagnostic> diagnostics; };
+struct Limits {
+    std::size_t fileBytes = 4u<<20, totalBytes = 32u<<20, commands = 100000, includeDepth = 16;
+};
+struct Options {
+    // Permitted root containing LR2files; empty discovers the LR2files ancestor
+    // or restricts all files to the input file's directory.
+    std::filesystem::path root;
+    std::map<int,bool> initialOptions;
+    // The signed condition ID is passed unchanged to the game-state provider.
+    std::function<std::optional<bool>(int)> condition;
+    Limits limits;
+};
+struct Result {
+    std::optional<Document> document;
+    std::vector<Diagnostic> diagnostics;
+    explicit operator bool() const noexcept { return document.has_value(); }
+};
+Result parse(const std::filesystem::path& file,const Options& options = {}) noexcept;
+}
