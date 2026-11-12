@@ -4,7 +4,7 @@ sevenmania::skin::SkinDataProvider gSongEntryData;
 #endif
 void beginSongEntry(const bms::Chart& chart){
  gSongIntro.reset();if(!gIntroEnabled)return;
- gSongIntro.prepare(chart,RECT{0,0,gWindowWidth,gWindowHeight},gIntroDuration,nullptr);
+ gSongIntro.prepare(chart,RECT{0,0,gWindowWidth,gWindowHeight},SongIntroOverlay::kFixedMilliseconds,nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
  using namespace sevenmania::skin;
  gSongEntryData.beginFrame(ScreenKind::SongIntro);

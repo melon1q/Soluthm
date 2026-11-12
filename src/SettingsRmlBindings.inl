@@ -14,7 +14,6 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"judge-timing-offset",ID_JUDGE_TIMING_OFFSET,RmlSettingBinding::Range},
         {"auto-judge-mode",ID_AUTO_JUDGE_MODE,RmlSettingBinding::Select},
         {"intro-enabled",ID_INTRO_ENABLE,RmlSettingBinding::Select},
-        {"intro-duration",ID_INTRO_DURATION,RmlSettingBinding::Select},
         {"game-speed",ID_SPEED,RmlSettingBinding::Select},
         {"game-brightness",ID_BGA_DARKNESS,RmlSettingBinding::Range},
         {"game-gauge",ID_GROOVE_GAUGE,RmlSettingBinding::Select},
