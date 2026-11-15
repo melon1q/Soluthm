@@ -27,9 +27,10 @@ D2D1_RECT_F rect(const SkinRect& r) noexcept {
     return D2D1::RectF(float(r.x),float(r.y),float(r.x+r.width),float(r.y+r.height));
 }
 }
-Bytes detail::decodeImage(IWICImagingFactory* factory,const SkinResource& r) {
+Bytes detail::decodeImage(IWICImagingFactory* factory,const SkinResource& r,bool* hasAlpha) {
     if(std::uint64_t(r.width)*r.height*4>std::numeric_limits<UINT>::max())
         detail::fail(ErrorCode::LimitExceeded,r.path,"Pixel buffer exceeds WIC addressable size");
+    if(hasAlpha)*hasAlpha=false;
     if(r.kind==ResourceKind::Png) {
         // WIC can tolerate damaged PNG chunks; reject their CRC/bounds first.
         const auto& b=*r.bytes;
@@ -41,20 +42,40 @@ Bytes detail::decodeImage(IWICImagingFactory* factory,const SkinResource& r) {
             if(count>b.size()-at-12)detail::fail(ErrorCode::InvalidImage,r.path,"PNG chunk exceeds resource");
             if(crc32(0,b.data()+at+4,count+4)!=u32(at+8+count))detail::fail(ErrorCode::InvalidImage,r.path,"PNG chunk CRC mismatch");
             const auto type=u32(at+4);at+=std::size_t(count)+12;
+            if(hasAlpha&&type==0x74524e53)*hasAlpha=true; // PNG tRNS
             if(type==0x49444154)data=true;
             if(type==0x49454e44) {end=count==0&&at==b.size();break;}
         }
         if(!end||!data)detail::fail(ErrorCode::InvalidImage,r.path,"Missing PNG image data/end");
+        if(hasAlpha)*hasAlpha=*hasAlpha||b[25]==4||b[25]==6;
     }
     ComPtr<IWICStream> stream;ComPtr<IWICBitmapDecoder> decoder;
     ComPtr<IWICBitmapFrameDecode> frame;ComPtr<IWICFormatConverter> converter;
     check(factory->CreateStream(&stream),r.path,"Cannot create image stream");
     check(stream->InitializeFromMemory(const_cast<BYTE*>(r.bytes->data()),static_cast<DWORD>(r.bytes->size())),r.path,"Cannot open image bytes");
-    const auto& format=r.kind==ResourceKind::Bmp?GUID_ContainerFormatBmp:
+    const auto& format=r.kind==ResourceKind::Dds?GUID_ContainerFormatDds:r.kind==ResourceKind::Bmp?GUID_ContainerFormatBmp:
         r.kind==ResourceKind::Png?GUID_ContainerFormatPng:GUID_ContainerFormatJpeg;
     check(factory->CreateDecoder(format,nullptr,&decoder),r.path,"Cannot create image decoder");
     check(decoder->Initialize(stream.Get(),WICDecodeMetadataCacheOnDemand),r.path,"Cannot decode image");
     check(decoder->GetFrame(0,&frame),r.path,"Cannot read image frame");
+    if(hasAlpha&&r.kind==ResourceKind::Bmp) {
+        WICPixelFormatGUID pixelFormat{};
+        ComPtr<IWICComponentInfo> component;
+        ComPtr<IWICPixelFormatInfo2> info;
+        BOOL alpha{};
+        check(frame->GetPixelFormat(&pixelFormat),r.path,"Cannot read BMP pixel format");
+        check(factory->CreateComponentInfo(pixelFormat,&component),r.path,"Cannot inspect BMP pixel format");
+        check(component.As(&info),r.path,"Cannot inspect BMP transparency");
+        check(info->SupportsTransparency(&alpha),r.path,"Cannot read BMP alpha support");
+        if(pixelFormat==GUID_WICPixelFormat1bppIndexed||pixelFormat==GUID_WICPixelFormat2bppIndexed||
+           pixelFormat==GUID_WICPixelFormat4bppIndexed||pixelFormat==GUID_WICPixelFormat8bppIndexed) {
+            ComPtr<IWICPalette> palette;
+            check(factory->CreatePalette(&palette),r.path,"Cannot create BMP palette");
+            check(frame->CopyPalette(palette.Get()),r.path,"Cannot read BMP palette");
+            check(palette->HasAlpha(&alpha),r.path,"Cannot read BMP palette transparency");
+        }
+        *hasAlpha=alpha!=FALSE;
+    }
     UINT w{},h{};check(frame->GetSize(&w,&h),r.path,"Cannot read image dimensions");
     if(w!=r.width||h!=r.height)detail::fail(ErrorCode::InvalidImage,r.path,"Image dimensions changed");
     check(factory->CreateFormatConverter(&converter),r.path,"Cannot create pixel converter");

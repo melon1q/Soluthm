@@ -113,6 +113,150 @@ void fixture(const std::filesystem::path& path) {
         "#SRC_IMAGE,0,99,0,0,1,1\n"
         "#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255\n";
 }
+
+void compressedDds(const std::filesystem::path& path,char format,bool truncated=false) {
+    std::array<unsigned char,160> dds{};
+    const bool mipmapped=format=='5'&&!truncated;
+    const unsigned blockBytes=format=='1'?8:16;
+    const auto field=[&](unsigned offset,std::uint32_t value) {
+        for(unsigned i=0;i<4;++i)dds[offset+i]=static_cast<unsigned char>(value>>(i*8));
+    };
+    field(0,0x20534444); field(4,124); field(8,0x81007); field(12,4); field(16,4); field(20,blockBytes);
+    field(76,32); field(80,4); field(84,0x00545844|(std::uint32_t(format)<<24)); field(108,0x1000);
+    if(mipmapped) {
+        field(8,0xa1007); field(28,2); field(108,0x401008);
+        dds[144]=255;
+        field(152,0x001f);
+    }
+    if(format=='1') {
+        // RGB565 black then green, with a transparent first column in each row.
+        field(128,0x07e00000); field(132,0x57575757);
+    } else {
+        if(format=='3')std::fill_n(dds.begin()+128,8,BYTE{0x88});
+        else dds[128]=128;
+        field(136,0xf800);
+    }
+    std::ofstream(path,std::ios::binary).write(reinterpret_cast<const char*>(dds.data()),
+        128+blockBytes*(mipmapped?2:1)-(truncated?1:0));
+}
+
+void saveRaster(const std::filesystem::path& path,const GUID& container,const GUID& pixelFormat,
+                UINT width,BYTE* row,UINT rowBytes,IWICPalette* palette=nullptr) {
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapEncoder> encoder;
+    ComPtr<IWICBitmapFrameEncode> frame;
+    hr(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
+    hr(factory->CreateStream(&stream));
+    hr(stream->InitializeFromFilename(path.c_str(),GENERIC_WRITE));
+    hr(factory->CreateEncoder(container,nullptr,&encoder));
+    hr(encoder->Initialize(stream.Get(),WICBitmapEncoderNoCache));
+    hr(encoder->CreateNewFrame(&frame,nullptr));
+    hr(frame->Initialize(nullptr));
+    hr(frame->SetSize(width,1));
+    auto format=pixelFormat;
+    hr(frame->SetPixelFormat(&format));
+    require(format==pixelFormat,"fixture pixel format");
+    if(palette)hr(frame->SetPalette(palette));
+    hr(frame->WritePixels(1,rowBytes,rowBytes,row));
+    hr(frame->Commit());
+    hr(encoder->Commit());
+}
+
+void colorKeyRenders(const std::filesystem::path& dir) {
+    std::filesystem::create_directories(dir);
+    compressedDds(dir/"bc1.dds",'1');
+    compressedDds(dir/"bc2.dds",'3');
+    compressedDds(dir/"bc3.dds",'5');
+    compressedDds(dir/"broken.dds",'5',true);
+    BYTE rgb[]{0,255,0, 0,0,255, 0,254,0};
+    saveRaster(dir/"key.png",GUID_ContainerFormatPng,GUID_WICPixelFormat24bppBGR,3,rgb,sizeof(rgb));
+    saveRaster(dir/"key.bmp",GUID_ContainerFormatBmp,GUID_WICPixelFormat24bppBGR,3,rgb,sizeof(rgb));
+    BYTE black[]{0,0,0};
+    saveRaster(dir/"key.jpg",GUID_ContainerFormatJpeg,GUID_WICPixelFormat24bppBGR,1,black,sizeof(black));
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IWICPalette> palette;
+    hr(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
+    hr(factory->CreatePalette(&palette));
+    WICColor colors[]{0xff00ff00,0x80ff0000};
+    hr(palette->InitializeCustom(colors,2));
+    BYTE indices[]{0,1};
+    saveRaster(dir/"palette.png",GUID_ContainerFormatPng,GUID_WICPixelFormat8bppIndexed,2,indices,sizeof(indices),palette.Get());
+    save(dir/"alpha.png",Bytes{0,0,255,128},1,1);
+    const auto path=dir/"compat.lr2skin";
+    std::ofstream(path,std::ios::binary)<<
+        "#INFORMATION,0,DDS and color-key test,SevenMania\n"
+        "#IMAGE,key.png\n"
+        "#IF,999\n"
+        "#TRANSCOLOR,255,0,0\n"
+        "#ENDIF\n"
+        "#IMAGE,./key.png\n"
+        "#INCLUDE,colors.csv\n"
+        "#TRANSCOLOR,256,0,0\n"
+        "#TRANSCOLOR,255,,0\n"
+        "#IMAGE,./key.png\n"
+        "#IMAGE,alpha.png\n"
+        "#IMAGE,bc1.dds\n"
+        "#IMAGE,bc2.dds\n"
+        "#IMAGE,bc3.dds\n"
+        "#IMAGE,broken.dds\n"
+        "#TRANSCOLOR,0,255,0\n"
+        "#IMAGE,bc1.dds\n"
+        "#IMAGE,alpha.png\n"
+        "#IMAGE,key.bmp\n"
+        "#IMAGE,palette.png\n"
+        "#TRANSCOLOR,0,0,0\n"
+        "#IMAGE,key.jpg\n"
+        "#INCLUDE,layers.csv\n";
+    std::ofstream(dir/"colors.csv",std::ios::binary)<<"#TRANSCOLOR,255,0,0\n#IMAGE,key.png\n";
+    {
+        std::ofstream layers(dir/"layers.csv",std::ios::binary);
+        layers<<"#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,640,480,0,255,0,0,255\n";
+        for(int i=0;i<14;++i) {
+            layers<<"#SRC_IMAGE,0,"<<i<<",0,0,-1,-1\n"
+                  <<"#DST_IMAGE,0,0,"<<(i%5)*125+10<<','<<(i/5)*120+20<<",120,100,0,255,255,255,255\n";
+        }
+    }
+
+    auto result=parse(path);
+    require(bool(result),"DDS/color-key fixture parse");
+    PreviewScene scene;
+    require(scene.load(*result.document,result.diagnostics),"DDS/color-key fixture load");
+    require(scene.imageCount()==10&&scene.layerCount()==14,"key variants shared by path and alpha images shared across keys");
+    require(std::count_if(result.diagnostics.begin(),result.diagnostics.end(),[](const auto& d){
+        return d.line&&d.message.starts_with("Invalid TRANSCOLOR");})==2,"invalid color-key diagnostics");
+    require(std::any_of(result.diagnostics.begin(),result.diagnostics.end(),[](const auto& d){
+        return d.line&&d.message.find("Truncated DDS block data")!=std::string::npos;}),"truncated DDS diagnostic");
+    PreviewSurface output;
+    require(scene.prepare(output.drawing.Get()),"DDS/color-key fixture upload");
+    output.render(scene,0);
+    output.pixel(20,50,0,0,255,"default green key reveals background");
+    output.pixel(65,50,255,0,0,"other RGB color survives default key");
+    output.pixel(110,50,0,254,0,"near match survives exact color key");
+    output.pixel(145,50,0,0,255,"disabled TRANSCOLOR leaves default active");
+    output.pixel(270,50,0,255,0,"same texture with red key preserves original green");
+    output.pixel(315,50,0,0,255,"included TRANSCOLOR keys red");
+    output.pixel(440,50,0,0,255,"invalid declarations leave red key active");
+    output.pixel(535,50,128,0,127,"PNG alpha survives a matching key");
+    output.pixel(20,170,0,0,255,"DXT1 transparent texel");
+    output.pixel(75,170,0,255,0,"DXT1 opaque green texel");
+    output.pixel(150,170,136,0,119,"DXT3 straight color and partial alpha");
+    output.pixel(275,170,128,0,127,"DXT5 straight color and partial alpha");
+    output.pixel(400,170,0,0,255,"broken DDS leaves underlying layer");
+    output.pixel(585,170,0,255,0,"DXT1 alpha overrides the green key");
+    output.pixel(20,285,128,0,127,"valid alpha layer draws after broken DDS");
+    output.pixel(145,285,0,0,255,"RGB BMP uses the default key");
+    output.pixel(190,285,255,0,0,"RGB BMP retains the other color");
+    output.pixel(285,285,0,255,0,"opaque palette green survives when palette has alpha");
+    output.pixel(355,285,128,0,127,"PNG palette alpha survives");
+    output.pixel(400,285,0,0,255,"black JPEG pixel uses the explicit key");
+    scene.releaseDevice();
+    PreviewSurface recreated;
+    require(scene.prepare(recreated.drawing.Get()),"recreate DDS/color-key textures");
+    recreated.render(scene,0);
+    recreated.pixel(270,50,0,255,0,"key variant survives recreation");
+    recreated.pixel(275,170,128,0,127,"compressed source survives recreation");
+}
 }
 
 int wmain(int argc,wchar_t** argv) try {
@@ -181,6 +325,7 @@ int wmain(int argc,wchar_t** argv) try {
     require(scene.prepare(recreated.drawing.Get()),"reloaded upload");
     recreated.render(scene,0);
     recreated.pixel(50,50,0,255,0,"reloaded scene render");
+    colorKeyRenders(std::filesystem::path(argv[1])/"ImageCompatibility");
     std::cout<<checks<<" LR2 preview checks passed\n";
     return 0;
 } catch(const std::exception& e) {

@@ -15,6 +15,6 @@ bms::JsonValue json(const Bytes& data, const std::string& path, const Limits& li
 using Archive = std::map<std::string, std::shared_ptr<const Bytes>>;
 Archive readZip(const std::filesystem::path& file, const Limits& limits);
 void imageInfo(SkinResource& resource, const Limits& limits, bool allowBmp=false);
-Bytes decodeImage(IWICImagingFactory* factory,const SkinResource& resource);
+Bytes decodeImage(IWICImagingFactory* factory,const SkinResource& resource,bool* hasAlpha=nullptr);
 void verifyRenderableImage(const SkinResource& resource);
 }

@@ -16,9 +16,14 @@ struct ImageSource {
     int acceleration{}, blend{}, filter{}, center{}, loop{}, timer{};
     std::array<int,3> conditions{};
 };
+using ColorKey = std::array<int,3>;
+struct ImageDeclaration {
+    std::string path;
+    Diagnostic location;
+    ColorKey colorKey;
+};
 struct ImageModel {
-    std::vector<std::string> images;
-    std::vector<Diagnostic> imageLocations;
+    std::vector<ImageDeclaration> images;
     std::vector<ImageSource> sources;
 };
 struct ImageGrid { int x, y, width, height, columns, rows; };
@@ -111,13 +116,23 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
         const auto [p,e]=std::from_chars(s.data(),s.data()+s.size(),value);
         return e==std::errc{}&&p==s.data()+s.size();
     };
+    ColorKey colorKey{0,255,0};
     ImageSource* current=nullptr;
     for(const auto& c:document.commands) {
         if(!c.enabled)continue;
-        if(c.name=="IMAGE") {
+        if(c.name=="TRANSCOLOR") {
+            ColorKey next{};
+            bool valid=c.fields.size()>=4;
+            for(std::size_t i=0;valid&&i<next.size();++i) {
+                const auto& field=c.fields[i+1];
+                valid=field.find_first_not_of(" \t")!=field.npos && field.find('!')==field.npos &&
+                    read(c,i+1,next[i]) && next[i]>=0 && next[i]<=255;
+            }
+            if(valid)colorKey=next;
+            else warn(c,"Invalid TRANSCOLOR; expected three RGB values from 0 through 255");
+        } else if(c.name=="IMAGE") {
             if(!diagnostics&&c.fields.size()<2)return std::nullopt;
-            out.images.push_back(c.fields.size()>1?c.fields[1]:std::string{});
-            out.imageLocations.push_back(location(c));
+            out.images.push_back({c.fields.size()>1?c.fields[1]:std::string{},location(c),colorKey});
         } else if(c.name=="SRC_IMAGE") {
             current=nullptr;
             ImageSource source;

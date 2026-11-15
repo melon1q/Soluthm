@@ -5,6 +5,7 @@
 #include <d2d1effects.h>
 #include <wincodec.h>
 #include <wrl/client.h>
+#include <bit>
 #include <fstream>
 #include <limits>
 
@@ -39,9 +40,7 @@ std::filesystem::path resolveImagePath(const Document& document,const Diagnostic
     throw std::runtime_error("IMAGE wildcard has no matching CUSTOMFILE default");
 }
 
-// Legacy 2D A8R8G8B8 DDS, as used by LR2 themes such as LITONE5 PLAYAC.
-// Use the first mip level and convert straight alpha to the renderer's PBGRA.
-Bytes decodeDds(SkinResource& resource,const skin::Limits& limits,std::uint64_t remaining) {
+Bytes decodeDds(IWICImagingFactory* factory,SkinResource& resource,const skin::Limits& limits,std::uint64_t remaining) {
     const auto& bytes=*resource.bytes;
     const auto u32=[&](std::size_t p) {
         return std::uint32_t(bytes[p]) | std::uint32_t(bytes[p+1])<<8 |
@@ -49,15 +48,39 @@ Bytes decodeDds(SkinResource& resource,const skin::Limits& limits,std::uint64_t 
     };
     if(bytes.size()<128||u32(0)!=0x20534444||u32(4)!=124||u32(76)!=32)
         throw std::runtime_error("Invalid DDS header");
-    if(u32(80)!=0x41||u32(88)!=32||u32(92)!=0x00ff0000||u32(96)!=0x0000ff00||
-       u32(100)!=0x000000ff||u32(104)!=0xff000000||u32(112)!=0)
-        throw std::runtime_error("Unsupported DDS layout (expected 2D A8R8G8B8)");
+    if(u32(112)!=0||u32(24)>1||(u32(8)&0x00800000))
+        throw std::runtime_error("Unsupported DDS layout (expected a 2D texture)");
     resource.height=u32(12);
     resource.width=u32(16);
     const auto pixels=std::uint64_t(resource.width)*resource.height;
     if(!pixels||resource.width>limits.imageDimension||resource.height>limits.imageDimension||
        pixels>limits.imagePixels||pixels*4>remaining)
         throw std::runtime_error("DDS image dimensions or decoded byte limit exceeded");
+    if(u32(80)&0x4) {
+        constexpr std::uint32_t dxt1=0x31545844,dxt3=0x33545844,dxt5=0x35545844;
+        const auto format=u32(84);
+        if(format!=dxt1&&format!=dxt3&&format!=dxt5)
+            throw std::runtime_error("Unsupported DDS FourCC (expected DXT1, DXT3 or DXT5)");
+        const unsigned mipCount=(u32(8)&0x00020000)?u32(28):1;
+        const auto maxMips=static_cast<unsigned>(std::bit_width(std::max(resource.width,resource.height)));
+        if(!mipCount||mipCount>maxMips)
+            throw std::runtime_error("Invalid DDS mip count");
+        const std::size_t blockBytes=format==dxt1?8:16;
+        std::size_t available=bytes.size()-128;
+        for(unsigned mip=0;mip<mipCount;++mip) {
+            const auto w=std::max(1u,resource.width>>mip);
+            const auto h=std::max(1u,resource.height>>mip);
+            const auto levelBytes=((w+3)/4)*((h+3)/4)*blockBytes;
+            if(levelBytes>available)throw std::runtime_error("Truncated DDS block data");
+            available-=levelBytes;
+        }
+        resource.kind=ResourceKind::Dds;
+        return detail::decodeImage(factory,resource);
+    }
+    // Legacy A8R8G8B8 uses straight alpha. Only the first mip is needed.
+    if(u32(80)!=0x41||u32(88)!=32||u32(92)!=0x00ff0000||u32(96)!=0x0000ff00||
+       u32(100)!=0x000000ff||u32(104)!=0xff000000)
+        throw std::runtime_error("Unsupported DDS layout (expected 2D A8R8G8B8)");
     const std::size_t rowBytes=resource.width*4;
     const std::size_t pitch=(u32(8)&0x8)?u32(20):rowBytes;
     if(pitch<rowBytes||pitch>(bytes.size()-128)/resource.height)
@@ -73,6 +96,20 @@ Bytes decodeDds(SkinResource& resource,const skin::Limits& limits,std::uint64_t 
         }
     }
     return output;
+}
+
+void applyColorKey(Bytes& pixels,const ColorKey& key,const ColorKey* previous=nullptr) {
+    for(std::size_t i=0;i<pixels.size();i+=4) {
+        auto* p=pixels.data()+i;
+        if(previous&&p[3]==0) {
+            // The cached RGB variant lost only the exact color it keyed out.
+            p[0]=static_cast<BYTE>((*previous)[2]);
+            p[1]=static_cast<BYTE>((*previous)[1]);
+            p[2]=static_cast<BYTE>((*previous)[0]);
+            p[3]=255;
+        }
+        if(p[2]==key[0]&&p[1]==key[1]&&p[0]==key[2])std::fill_n(p,4,BYTE{0});
+    }
 }
 }
 
@@ -117,18 +154,27 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     const skin::Limits limits;
     std::uint64_t encodedBytes=0, decodedBytes=0;
     // A failed image still owns its index. Cache failures as well as successful decodes.
-    std::map<std::filesystem::path,std::optional<std::size_t>> paths;
+    struct CachedImage {
+        std::optional<std::size_t> first;
+        std::map<ColorKey,std::size_t> keyed;
+    };
+    std::map<std::filesystem::path,CachedImage> paths;
     struct Slot {bool visited{}; std::optional<std::size_t> image;};
     std::vector<Slot> slots(model->images.size());
     auto loadImage=[&](std::size_t index)->std::optional<std::size_t> {
         auto& slot=slots[index];
         if(slot.visited)return slot.image;
         slot.visited=true;
-        const auto& location=model->imageLocations[index];
-        const auto& name=model->images[index];
+        const auto& [name,location,key]=model->images[index];
         try {
             const auto path=resolveImagePath(document,location,name);
             auto [entry,inserted]=paths.try_emplace(path);
+            auto& cached=entry->second;
+            const auto checkBudget=[&](std::uint64_t size) {
+                if(next->images.size()>=limits.files)throw std::runtime_error("Image count limit exceeded");
+                if(size>limits.totalDecodedImageBytes-decodedBytes)
+                    throw std::runtime_error("Decoded image budget exceeded");
+            };
             if(inserted) {
                 auto extension=path.extension().wstring();
                 for(auto& c:extension)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
@@ -138,7 +184,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                 const auto size=std::filesystem::file_size(path,ec);
                 if(ec||size==0||size>limits.fileBytes||size>limits.totalBytes-encodedBytes)
                     throw std::runtime_error("Image file is empty, unreadable or exceeds byte limits");
-                if(next->images.size()>=limits.files)throw std::runtime_error("Image count limit exceeded");
+                checkBudget(0);
                 auto bytes=std::make_shared<Bytes>(static_cast<std::size_t>(size));
                 std::ifstream input(path,std::ios::binary);
                 if(!input.read(reinterpret_cast<char*>(bytes->data()),static_cast<std::streamsize>(size)))
@@ -148,18 +194,35 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                 resource.path=detail::utf8(path.stem().wstring()+extension);
                 resource.bytes=std::move(bytes);
                 Bytes pixels;
-                if(extension==L".dds")pixels=decodeDds(resource,limits,limits.totalDecodedImageBytes-decodedBytes);
+                bool hasAlpha=true;
+                if(extension==L".dds")pixels=decodeDds(factory.Get(),resource,limits,limits.totalDecodedImageBytes-decodedBytes);
                 else {
                     detail::imageInfo(resource,limits,true);
-                    if(std::uint64_t(resource.width)*resource.height*4>limits.totalDecodedImageBytes-decodedBytes)
-                        throw std::runtime_error("Decoded image budget exceeded");
-                    pixels=detail::decodeImage(factory.Get(),resource);
+                    checkBudget(std::uint64_t(resource.width)*resource.height*4);
+                    pixels=detail::decodeImage(factory.Get(),resource,&hasAlpha);
+                    if(!hasAlpha)applyColorKey(pixels,key);
                 }
-                decodedBytes+=pixels.size();
+                const auto imageIndex=next->images.size();
+                if(!hasAlpha)cached.keyed.emplace(key,imageIndex);
                 next->images.push_back({resource.width,resource.height,std::move(pixels),{}});
-                entry->second=next->images.size()-1;
+                decodedBytes+=next->images.back().pixels.size();
+                cached.first=imageIndex;
             }
-            slot.image=entry->second;
+            if(!cached.first)return std::nullopt;
+            if(cached.keyed.empty())slot.image=cached.first;
+            else if(const auto variant=cached.keyed.find(key);variant!=cached.keyed.end())slot.image=variant->second;
+            else {
+                const auto& [previous,baseIndex]=*cached.keyed.begin();
+                const auto& base=next->images[baseIndex];
+                checkBudget(base.pixels.size());
+                auto pixels=base.pixels;
+                applyColorKey(pixels,key,&previous);
+                const auto imageIndex=next->images.size();
+                next->images.push_back({base.width,base.height,std::move(pixels),{}});
+                decodedBytes+=next->images.back().pixels.size();
+                cached.keyed.emplace(key,imageIndex);
+                slot.image=imageIndex;
+            }
         } catch(const detail::Failure& error) {
             warn(location,"IMAGE "+std::to_string(index)+" ("+name+"): "+error.error.message);
         } catch(const std::exception& error) {
