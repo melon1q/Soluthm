@@ -211,6 +211,19 @@ int main(int argc, char** argv) {
         auto sjis = bms::BmsParser().parse(sjisPath);
         require(sjis.chart.playable && sjis.chart.title == L"日本語タイトル", "Shift-JIS 채보 읽기 실패");
 
+        // 가나 없이 한자/전각 기호뿐인 Shift-JIS 메타데이터는 CP949로도 유효하게 풀리지만
+        // 전부 확장 영역의 희귀 한글이 되므로 한국어로 판정하면 안 된다.
+        const auto kanjiPath = root / L"shift-jis-kanji.bme";
+        writeEncoded(kanjiPath, L"#PLAYER 1\n#GENRE ART CORE\n#TITLE -零-［HYPER］\n#ARTIST SOMON\n#SUBARTIST obj:大我大和\n#BPM 142\n#WAV01 click.wav\n#00019:01\n", 932);
+        auto kanji = bms::BmsParser().parse(kanjiPath);
+        require(kanji.chart.title == L"-零-［HYPER］" && kanji.chart.subartist == L"obj:大我大和", "한자뿐인 Shift-JIS 제목이 CP949로 오판됨");
+        const auto mixedPath = root / L"shift-jis-mixed.bme";
+        writeEncoded(mixedPath, L"#PLAYER 1\n#TITLE 果て前の花\n#ARTIST noyrfa\n#SUBARTIST obj 四馬鉐屋\n#BPM 120\n#WAV01 click.wav\n#00019:01\n", 932);
+        require(bms::BmsParser().parse(mixedPath).chart.title == L"果て前の花", "가나가 적은 Shift-JIS 제목이 CP949로 오판됨");
+        const auto koreanPath = root / L"cp949-title.bme";
+        writeEncoded(koreanPath, L"#PLAYER 1\n#TITLE 한국어 제목 테스트\n#ARTIST 작곡가\n#BPM 120\n#WAV01 click.wav\n#00019:01\n", 949);
+        require(bms::BmsParser().parse(koreanPath).chart.title == L"한국어 제목 테스트", "선언 없는 CP949 채보가 한국어로 판정되지 않음");
+
         const auto unknownPath = root / L"unknown.bms";
         writeChart(unknownPath, L"#PLAYER 1\n#TITLE Unknown\n#BPM 120\n");
         auto unknown = bms::BmsParser().parse(unknownPath);
