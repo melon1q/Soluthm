@@ -13,6 +13,7 @@
 #include <d2d1.h>
 #include <d2d1_1.h>
 #include <memory>
+#include <optional>
 #include <cstring>
 #include <vector>
 #include <algorithm>
@@ -51,7 +52,7 @@ class CompositionPresenter {
     std::chrono::steady_clock::time_point gpuUsageWindow_{};
     int deckWidth_{}, deckHeight_{};
     bool frameFailed_{}, presentationDeferred_{}, pendingFrame_{};
-    struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; bool clipped{};D2D1_RECT_F clip{};bool mask{}; };
+    struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; bool clipped{};D2D1_RECT_F clip{};bool mask{}; std::optional<D2D1_RECT_F> source; };
     std::vector<Rectangle> rectangles_;
     struct CachedSprite { uint64_t id{}, used{}; Ptr<ID2D1Bitmap> bitmap; };
     std::vector<CachedSprite> sprites_;
@@ -62,6 +63,7 @@ class CompositionPresenter {
     bool antialias_ = true;
     bool directComposition_ = true;
     bool overlayOnly_{};
+    bool modernDrawing_{};
     HWND outputWindow_{};
     using FrameOverlay = void (*)(ID2D1RenderTarget*,int,int);
     FrameOverlay frameOverlay_{}, frameForeground_{},frameIntro_{};
@@ -213,6 +215,11 @@ public:
     ~CompositionPresenter() { reset(); }
     void setVsync(bool enabled) { vsync_ = enabled; }
     void setAntialias(bool enabled) { antialias_ = enabled; }
+    void setModernDrawing(bool enabled) {
+        if(modernDrawing_==enabled)return;
+        reset();
+        modernDrawing_=enabled;
+    }
     // A/B switch (default off): true skips HUD region/overlay uploads whose pixels did not
     // change. Measured on dive_l7 (cap 600, 240Hz) it raised missed intervals, so it is opt-in.
     void setSkipUnchangedUploads(bool enabled) { skipUnchangedUploads_ = enabled; }
@@ -305,7 +312,7 @@ public:
             texture.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
             Ptr<IDXGISurface> surface;
             if (SUCCEEDED(device_->CreateTexture2D(&texture, nullptr, &frame_)) && SUCCEEDED(frame_.As(&surface))) {
-                if (overlayOnly_) {
+                if (overlayOnly_ || modernDrawing_) {
                     Ptr<ID2D1Device> drawingDevice;
                     Ptr<ID2D1DeviceContext> drawingContext;
                     Ptr<ID2D1Bitmap1> drawingBitmap;
@@ -410,9 +417,11 @@ public:
     void rectangle(float left, float top, float right, float bottom, COLORREF color, float opacity = 1.0f) {
         if (left < right && top < bottom) rectangles_.push_back({{left, top, right, bottom}, color, {}, std::clamp(opacity, 0.0f, 1.0f)});
     }
-    bool bitmapSprite(ID2D1Bitmap* bitmap, D2D1_RECT_F bounds, float opacity, const RECT* clip = nullptr) {
+    bool bitmapSprite(ID2D1Bitmap* bitmap, D2D1_RECT_F bounds, float opacity, const RECT* clip = nullptr,
+                      std::optional<D2D1_RECT_F> source = std::nullopt) {
         if (!bitmap) return false;
         rectangles_.push_back({bounds, 0, Ptr<ID2D1Bitmap>(bitmap), opacity});
+        rectangles_.back().source=source;
         if (clip) {
             auto& rectangle = rectangles_.back();
             rectangle.clipped = true;
@@ -754,7 +763,9 @@ private:
                     const auto aa=drawingTarget_->GetAntialiasMode();drawingTarget_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
                     drawingTarget_->FillOpacityMask(rect.sprite.Get(),brush_.Get(),D2D1_OPACITY_MASK_CONTENT_GRAPHICS,&rect.bounds,nullptr);
                     drawingTarget_->SetAntialiasMode(aa);brush_->SetOpacity(1);
-                }else drawingTarget_->DrawBitmap(rect.sprite.Get(), rect.bounds, rect.opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                }else drawingTarget_->DrawBitmap(rect.sprite.Get(), &rect.bounds, rect.opacity,
+                    rect.source?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                    rect.source?&*rect.source:nullptr);
                 if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
                 continue;
             }

@@ -25,6 +25,8 @@ struct ImageDeclaration {
 struct ImageModel {
     std::vector<ImageDeclaration> images;
     std::vector<ImageSource> sources;
+    std::array<std::optional<ImageSource>,8> tapSources;
+    std::array<std::optional<Destination>,8> tapDestinations;
 };
 struct ImageGrid { int x, y, width, height, columns, rows; };
 struct ImageFrame {
@@ -93,7 +95,8 @@ inline std::optional<ImageFrame> sampleImage(const ImageSource& source,int image
 }
 
 // Preserve image slots and source order, including missing or malformed image declarations.
-inline std::optional<ImageModel> imageModel(const Document& document,std::vector<Diagnostic>* diagnostics=nullptr) {
+inline std::optional<ImageModel> imageModel(const Document& document,std::vector<Diagnostic>* diagnostics=nullptr,
+                                           bool play=false) {
     ImageModel out;
     const auto location=[](const Command& c){return Diagnostic{c.source,c.line,{},false};};
     const auto warn=[&](const Command& c,const char* message) {
@@ -133,8 +136,17 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
         } else if(c.name=="IMAGE") {
             if(!diagnostics&&c.fields.size()<2)return std::nullopt;
             out.images.push_back({c.fields.size()>1?c.fields[1]:std::string{},location(c),colorKey});
-        } else if(c.name=="SRC_IMAGE") {
-            current=nullptr;
+        } else if(play&&c.name=="DST_NOTE") {
+            int lane=-1;
+            Destination key{};
+            bool valid=c.fields.size()>6 && c.fields[1].find_first_not_of(" \t")!=std::string::npos &&
+                read(c,1,lane) && lane>=0 && lane<8;
+            for(std::size_t i=0;valid&&i<=4;++i)valid=read(c,i+2,key[i]);
+            if(!valid||key[3]<=0||key[4]<=0)warn(c,"Invalid 7KEY DST_NOTE geometry");
+            else if(!out.tapDestinations[lane])out.tapDestinations[lane]=key;
+        } else if(c.name=="SRC_IMAGE"||(play&&c.name=="SRC_NOTE")) {
+            const bool note=c.name=="SRC_NOTE";
+            if(!note)current=nullptr;
             ImageSource source;
             bool valid=c.fields.size()>2 && !c.fields[2].empty();
             for(std::size_t i=0;i<source.values.size();++i)valid=read(c,i+1,source.values[i])&&valid;
@@ -144,7 +156,12 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             }
             source.imageCount=out.images.size();
             source.location=location(c);
-            current=&out.sources.emplace_back(std::move(source));
+            if(note) {
+                const int lane=source.values[0];
+                if(c.fields[1].find_first_not_of(" \t")!=std::string::npos&&lane>=0&&lane<8)
+                    out.tapSources[lane]=std::move(source);
+                else warn(c,"Invalid 7KEY SRC_NOTE lane");
+            } else current=&out.sources.emplace_back(std::move(source));
         } else if(c.name=="SRC_IMAGESET") {
             current=nullptr;
         } else if(c.name=="DST_IMAGE") {

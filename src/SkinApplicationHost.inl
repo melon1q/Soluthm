@@ -276,6 +276,10 @@ void drawAppliedSkinForeground(ID2D1RenderTarget* target,int width,int height) {
 void prepareAppliedSkinGpu() {
     HUD_SCOPE(SkinHostPrepare);
     gCompositionPresenter.setFrameOverlay(nullptr);gCompositionPresenter.setFrameForeground(nullptr);
+    if(gGpuFrame&&gPlaying&&gLr2PlayScene&&!gLr2GpuFailed&&gLr2PlayScene->playLanes(gWindowWidth,gWindowHeight)) {
+        gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
+        return;
+    }
     if(!gGpuFrame||!gSkinApplication.active())return;
     if (!hybridRendererEnabled) gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
     gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);

@@ -15,6 +15,9 @@ bool prepareSelectedChartData(bool deferred=false) {
     gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
     auto& playingChart = gCharts[static_cast<size_t>(index)];
     gChartOptions=bms::forcedOptions(playingChart);gAuthoredCoverPercent=0;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    loadLr2PlaySkin(playingChart);
+#endif
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
     if (gPractice.enabled) {
         gPracticeNotesChartIndex = index;

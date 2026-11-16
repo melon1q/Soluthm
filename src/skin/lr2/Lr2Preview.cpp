@@ -126,6 +126,9 @@ struct PreviewScene::Impl {
         ComPtr<ID2D1Effect> color;
     };
     unsigned width{}, height{};
+    struct Tap { std::size_t image; ImageGrid grid; int cycle; };
+    std::optional<std::array<PlayLane,8>> lanes;
+    std::array<std::optional<Tap>,8> taps;
     std::vector<Image> images;
     std::vector<Layer> layers;
     ComPtr<ID2D1DeviceContext> context;
@@ -136,12 +139,12 @@ PreviewScene::~PreviewScene() = default;
 std::size_t PreviewScene::imageCount() const noexcept {return impl_->images.size();}
 std::size_t PreviewScene::layerCount() const noexcept {return impl_->layers.size();}
 
-bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagnostics) {
+bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagnostics,bool play) {
     auto next=std::make_unique<Impl>();
     next->width=document.header.width;
     next->height=document.header.height;
     if(!next->width||!next->height)return false;
-    auto model=imageModel(document,&diagnostics);
+    auto model=imageModel(document,&diagnostics,play);
     if(!model)return false;
     const auto warn=[&](const Diagnostic& location,std::string message) {
         diagnostics.push_back({location.source,location.line,std::move(message),false});
@@ -284,12 +287,68 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             warn(location,"Gameplay timer simulated with the preview clock");
         next->layers.push_back({*image,std::move(source),*grid,{}});
     }
-    if(next->layers.empty()) {
+    if(play) {
+        std::array<PlayLane,8> lanes{};
+        for(std::size_t lane=0;lane<lanes.size();++lane) {
+            const auto& dst=model->tapDestinations[lane];
+            if(!dst||(*dst)[1]<0||(*dst)[2]<0||
+                std::int64_t((*dst)[1])+(*dst)[3]>next->width||
+                std::int64_t((*dst)[2])+(*dst)[4]>next->height) {
+                diagnostics.push_back({{},0,"Missing or out-of-bounds DST_NOTE lane "+std::to_string(lane),true});
+                return false;
+            }
+            const auto& key=*dst;
+            lanes[lane]={key[1],key[1]+key[3],key[2]+key[4],key[4]};
+        }
+        next->lanes=lanes;
+        for(std::size_t lane=0;lane<lanes.size();++lane) {
+            const auto& source=model->tapSources[lane];
+            std::optional<std::size_t> image;
+            if(source&&source->values[1]>=0&&source->values[1]<100&&
+                std::size_t(source->values[1])<source->imageCount)
+                image=loadImage(static_cast<std::size_t>(source->values[1]));
+            if(image) {
+                const auto& asset=next->images[*image];
+                if(const auto grid=imageGrid(*source,int(asset.width),int(asset.height))) {
+                    next->taps[lane]=Impl::Tap{*image,*grid,source->values[9]<=0?source->values[8]:0};
+                    continue;
+                }
+            }
+            warn(source?source->location:Diagnostic{},"Using native note for LR2 lane "+std::to_string(lane));
+        }
+    }
+    if(next->layers.empty()&&!play) {
         diagnostics.push_back({{},0,"No supported IMAGE/SRC_IMAGE/DST_IMAGE layers were loaded",true});
         return false;
     }
     impl_=std::move(next);
     return true;
+}
+
+std::optional<std::array<PlayLane,8>> PreviewScene::playLanes(int width,int height) const noexcept {
+    if(!impl_->lanes||width<=0||height<=0)return std::nullopt;
+    auto lanes=*impl_->lanes;
+    const float scale=std::min(float(width)/impl_->width,float(height)/impl_->height);
+    const float dx=(width-impl_->width*scale)*.5f,dy=(height-impl_->height*scale)*.5f;
+    for(auto& lane:lanes) {
+        lane.left=int(std::lround(dx+lane.left*scale));
+        lane.right=int(std::lround(dx+lane.right*scale));
+        lane.noteBottom=int(std::lround(dy+lane.noteBottom*scale));
+        lane.noteHeight=std::max(1,int(std::lround(lane.noteHeight*scale)));
+        if(lane.right<=lane.left)return std::nullopt;
+    }
+    return lanes;
+}
+
+NoteSprite PreviewScene::noteSprite(int lane,double milliseconds) const noexcept {
+    if(lane<0||lane>=8||!impl_->taps[lane])return {};
+    const auto& tap=*impl_->taps[lane];
+    const auto& grid=tap.grid;
+    const int count=grid.columns*grid.rows;
+    const int frame=tap.cycle>0&&milliseconds>=0&&std::isfinite(milliseconds)?
+        std::min(count-1,int(std::fmod(milliseconds,double(tap.cycle))*count/tap.cycle)):0;
+    return {impl_->images[tap.image].bitmap.Get(),float(grid.x+frame%grid.columns*grid.width),
+        float(grid.y+frame/grid.columns*grid.height),float(grid.width),float(grid.height)};
 }
 
 void PreviewScene::releaseDevice() {

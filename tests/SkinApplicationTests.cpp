@@ -14,6 +14,95 @@ void registerType(const wchar_t* name,WNDPROC proc) {
     WNDCLASSW type{};type.lpfnWndProc=proc;type.hInstance=GetModuleHandleW(nullptr);type.lpszClassName=name;
     type.hbrBackground=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));require(RegisterClassW(&type)!=0,"Register class failed");
 }
+void verifyLr2Play(const std::filesystem::path& output) {
+    const auto dir=output/L"lr2-play";
+    std::filesystem::create_directories(dir);
+    gLr2PlayFile=dir/L"play.lr2skin";
+    Bytes pixels;
+    std::array<std::uint32_t,8> colors{};
+    for(unsigned lane=0;lane<8;++lane) {
+        const BYTE red=static_cast<BYTE>(100+lane*19);
+        colors[lane]=std::uint32_t(red)<<16;
+        pixels.insert(pixels.end(),{0,0,red,255});
+    }
+    save(dir/L"notes.png",pixels,8,1);
+    const auto writeSkin=[&](bool missing) {
+        std::ofstream skin(gLr2PlayFile);
+        skin<<"#INFORMATION,0,LR2 play test,SevenMania\n#IMAGE,notes.png\n#IMAGE,missing.png\n"
+            "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,640,480,0,255,0,0,60\n";
+        for(int lane=0;lane<8;++lane) {
+            skin<<"#SRC_NOTE,"<<lane<<','<<(missing&&lane==7?1:0)<<','<<lane<<",0,1,1\n";
+            skin<<"#DST_NOTE,"<<lane<<",0,"<<20+lane*45<<",330,"<<25+lane<<",20\n";
+        }
+    };
+    writeSkin(false);
+    const int savedWidth=gWindowWidth,savedHeight=gWindowHeight;
+    const bool savedComposition=gCompositionEnabled;
+    const auto savedChart=gCharts[0];
+    auto chart=savedChart;
+    chart.notes.clear();
+    for(int lane=0;lane<8;++lane)chart.notes.push_back({lane,1.0});
+    gCharts[0]=chart;
+    gWindowWidth=640;gWindowHeight=480;refreshUiScale();
+    ensureBackBuffer(nullptr,640,480);
+    gCompositionEnabled=true;
+    loadLr2PlaySkin(chart);
+    require(gLr2PlayScene!=nullptr,"7KEY LR2 play skin failed to load");
+    const auto lanes=gLr2PlayScene->playLanes(640,480);
+    require(lanes&&(*lanes)[0].left==20&&(*lanes)[7].right==367&&(*lanes)[0].noteBottom==350,"authored lane geometry");
+    const auto wide=gLr2PlayScene->playLanes(800,480);
+    require(wide&&(*wide)[0].left==100,"letterboxed lane geometry");
+    gHit.assign(8,false);
+    gNoteSpeed=1;gLaneCoverPercent=0;gTimingOffsets={};gChartOptions={};
+    gPlaying=true;gGpuFrame=true;
+    const auto render=[&](double time) {
+        gPlayhead=time;
+        gCompositionPresenter.setModernDrawing(true);
+        require(gCompositionPresenter.prepare(gWindow,640,480),"LR2 gameplay target");
+        require(gLr2PlayScene->prepare(static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget())),
+            "LR2 gameplay textures");
+        prepareAppliedSkinGpu();
+        drawGameScreen(gBackBufferDc);
+        GdiFlush();
+        const auto* base=static_cast<const std::uint32_t*>(gBackBufferPixels);
+        require(GpuTestAccess::draw(gCompositionPresenter,{base,base+640*480},640),"draw LR2 gameplay");
+        std::vector<std::uint32_t> captured;
+        require(gCompositionPresenter.captureLastFrame(captured,640,480),"capture LR2 gameplay");
+        return captured;
+    };
+    auto capture=render(1.0);
+    for(int lane=0;lane<8;++lane) {
+        require((capture[340*640+(*lanes)[lane].left+5]&0xffffff)==colors[lane],"LR2 note sprite did not reach its authored lane");
+        require(gLr2PlayScene->noteSprite(lane,1000).bitmap!=nullptr,"LR2 note atlas missing");
+    }
+    require((capture[350*640+25]&0xffffff)==60,"note bottom did not meet the LR2 judgement baseline");
+    capture=render(1.05);
+    require((capture[345*640+25]&0xffffff)==colors[0]&&(capture[352*640+25]&0xffffff)==60,
+        "late tap should be clipped at the LR2 judgement baseline");
+    gLr2PlayScene->releaseDevice();
+    gCompositionPresenter.reset();
+    capture=render(.75);
+    require((capture[340*640+25]&0xffffff)==60,"scroll did not move away from judgement baseline");
+    require(std::count_if(capture.begin(),capture.end(),[&](auto pixel){return (pixel&0xffffff)==colors[0];})>0,
+        "GPU recreation lost the moving note");
+    writeSkin(true);
+    loadLr2PlaySkin(chart);
+    require(gLr2PlayScene!=nullptr,"missing image prevented LR2 layout");
+    capture=render(1.0);
+    require((capture[340*640+(*lanes)[7].left+5]&0xffffff)!=60&&
+        !gLr2PlayScene->noteSprite(7,1000).bitmap,"missing note image did not use native fallback");
+    auto other=chart;other.mode=bms::ChartMode::FiveKey;
+    loadLr2PlaySkin(other);
+    require(!gLr2PlayScene,"LR2 7KEY skin leaked into 5KEY");
+    std::ofstream(gLr2PlayFile)<<"#INFORMATION,0,Invalid,SevenMania\n#DST_NOTE,0,0,20,330,25,20\n";
+    loadLr2PlaySkin(chart);
+    require(!gLr2PlayScene,"incomplete LR2 layout should use native gameplay");
+
+    gPlaying=false;gGpuFrame=false;gLr2PlayFile.clear();
+    gCompositionPresenter.setModernDrawing(false);
+    gCharts[0]=savedChart;gHit.clear();gPlayhead=0;
+    gCompositionEnabled=savedComposition;gWindowWidth=savedWidth;gWindowHeight=savedHeight;refreshUiScale();
+}
 void pump() {
     MSG message{};unsigned count=0;
     while(count++<400&&PeekMessageW(&message,nullptr,0,0,PM_REMOVE))if(message.message!=WM_QUIT){TranslateMessage(&message);DispatchMessageW(&message);}
@@ -661,7 +750,8 @@ int wmain(int argc,wchar_t** argv) {
         const auto handles=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
-        SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);DestroyWindow(gWindow);gWindow=nullptr;
+        SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);
+        verifyLr2Play(output);DestroyWindow(gWindow);gWindow=nullptr;
         std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";result=1;}
     if(IsWindow(gSettingsWindow))DestroyWindow(gSettingsWindow);if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;

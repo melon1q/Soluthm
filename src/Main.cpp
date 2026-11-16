@@ -377,6 +377,12 @@ bool gSkinMirrorUi = false;
 bool gCompositionEnabled{};
 bool gDirectCompositionEnabled = true;
 CompositionPresenter gCompositionPresenter;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+std::filesystem::path gLr2PlayFile;
+unsigned gLr2PlayWidth{},gLr2PlayHeight{};
+std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
+bool gLr2GpuFailed{};
+#endif
 SystemResources gSystemResources;
 bool gSongInfoVisible{};std::wstring gSongInfoText;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -1895,6 +1901,9 @@ void showBrowseView() {
     setSevenManiaSkinAnimationPaused(false);
 #endif
     gGpuFrame = false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gLr2PlayScene.reset();
+#endif
     gCompositionPresenter.reset();
     gFeedback.reset();
     gGrooveGauge.reset();
@@ -1993,6 +2002,37 @@ void beginSelectedChart(bool practice) {
 
 #include "PlaybackLoadWorker.inl"
 
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+void loadLr2PlaySkin(const bms::Chart& chart) {
+    using namespace sevenmania::skin::lr2;
+    gLr2PlayScene.reset();
+    gLr2GpuFailed=false;
+    if(gLr2PlayFile.empty()||chart.mode!=bms::ChartMode::SevenKey)return;
+    if(!gCompositionEnabled) {
+        OutputDebugStringW(L"LR2 play skin requires GPU rendering. Using SevenMania skin.\n");
+        return;
+    }
+    try {
+        Options options;
+        options.previewIncludes=true;
+        auto result=parse(gLr2PlayFile,options);
+        auto scene=std::make_unique<PreviewScene>();
+        if(result&&gLr2PlayWidth) {
+            result.document->header.width=gLr2PlayWidth;
+            result.document->header.height=gLr2PlayHeight;
+        }
+        if(result&&scene->load(*result.document,result.diagnostics,true))gLr2PlayScene=std::move(scene);
+        for(const auto& diagnostic:result.diagnostics) {
+            const auto message=diagnostic.source.wstring()+L":"+std::to_wstring(diagnostic.line)+
+                L" "+std::filesystem::path(std::u8string(diagnostic.message.begin(),diagnostic.message.end())).wstring()+L"\n";
+            OutputDebugStringW(message.c_str());
+        }
+    } catch(const std::exception&) {
+        gLr2PlayScene.reset();
+    }
+    if(!gLr2PlayScene)OutputDebugStringW(L"LR2 play skin preparation failed. Using SevenMania skin.\n");
+}
+#endif
 #include "PlaybackLoading.inl"
 #include "PlaybackLoadRuntime.inl"
 
@@ -2031,6 +2071,9 @@ void finishPlayback() {
     }
     gAudio.releaseSong();
     gBgaRaster.reset();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gLr2PlayScene.reset();
+#endif
     gCompositionPresenter.reset();
     releaseBgaBackplate();
     startUiEffects();
@@ -4016,16 +4059,47 @@ void drawGameScreen(HDC dc) {
     const int gearWidth = gearLayout.totalWidth();
     const int edgeInset = std::min(ui(64), std::max(0, (gWindowWidth - gearWidth) / 2));
     const int available = std::max(0, gWindowWidth - gearWidth);
-    const int fieldX = gGearPosition == 0 ? edgeInset : gGearPosition == 2 ? std::max(edgeInset, available - edgeInset) : available / 2;
-    const auto layout=bms::chartLayout(chart,fieldX,laneWidth,scratchWidth);
+    int fieldX = gGearPosition == 0 ? edgeInset : gGearPosition == 2 ? std::max(edgeInset, available - edgeInset) : available / 2;
+    struct RenderLayout : LaneLayout {
+        std::array<std::pair<int,int>,8> edges{};
+        bool authored{};
+        int extent{};
+        int left(int lane) const {return authored&&lane>=0&&lane<8?edges[lane].first:LaneLayout::left(lane);}
+        int right(int lane) const {return authored&&lane>=0&&lane<8?edges[lane].second:LaneLayout::right(lane);}
+        int width(int lane) const {return right(lane)-left(lane);}
+        int totalWidth() const {return authored?extent:LaneLayout::totalWidth();}
+    } layout{bms::chartLayout(chart,fieldX,laneWidth,scratchWidth)};
+    bool lr2Play=false;
+    int normalJudgeY=judgementLineY(gWindowHeight);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    const auto lr2Lanes=gGpuFrame&&gLr2PlayScene&&!gLr2GpuFailed?
+        gLr2PlayScene->playLanes(gWindowWidth,gWindowHeight):std::nullopt;
+    if(lr2Lanes) {
+        lr2Play=layout.authored=true;
+        fieldX=gWindowWidth;
+        int right=0;
+        normalJudgeY=(*lr2Lanes)[0].noteBottom;
+        for(std::size_t lane=0;lane<lr2Lanes->size();++lane) {
+            const auto& edge=(*lr2Lanes)[lane];
+            layout.edges[lane]={edge.left,edge.right};
+            fieldX=std::min(fieldX,edge.left);
+            right=std::max(right,edge.right);
+        }
+        layout.extent=right-fieldX;
+        gCompositionPresenter.setFrameForeground(nullptr);
+        gCompositionPresenter.setFrameOverlay([](ID2D1RenderTarget* target,int width,int height) {
+            gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),std::max(0.,gPlayhead*1000),width,height);
+        });
+    }
+#endif
     const int top = PLAYFIELD_TOP;
-    const int normalJudgeY=judgementLineY(gWindowHeight);
     const int judgeY=bms::optionJudgeLine(gChartOptions,gPlayhead,normalJudgeY,gWindowHeight);
     const bool reverse=gChartOptions.crazy.contains(L"reverse");
     const auto noteY=[&](double distance){return judgeY+(reverse?distance:-distance);};
     const int fieldBottom=reverse?gWindowHeight:judgeY+ui(38);
-    { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth); }
-    if (dc == gBackBufferDc && gBackBufferPixels) {
+    if(lr2Play)fillRect(dc,client,RGB(0,0,0));
+    else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth); }
+    if (!lr2Play && dc == gBackBufferDc && gBackBufferPixels) {
         BMS_PERF_SCOPE(beamsMs);
         GdiFlush();
         gKeyBeams.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
@@ -4034,7 +4108,7 @@ void drawGameScreen(HDC dc) {
     for (const auto& item : chart.tempos) { if (item.timeSeconds <= gPlayhead) tempo = &item; else break; }
     {
     BMS_PERF_SCOPE(hudMs);
-    for (int lane = 0; !gChartOptions.crazy.contains(L"dark") && !gChartOptions.crazy.contains(L"dark2") && lane < layout.laneCount(); ++lane) {
+    for (int lane = 0; !lr2Play && !gChartOptions.crazy.contains(L"dark") && !gChartOptions.crazy.contains(L"dark2") && lane < layout.laneCount(); ++lane) {
         const int index = layout.separatorIndex(lane);
         if (index < 0 || !gLaneSeparators[static_cast<size_t>(index)]) continue;
         const int x = layout.left(lane);
@@ -4042,7 +4116,7 @@ void drawGameScreen(HDC dc) {
         drawLaneSeparator(dc,separator,judgeY);
     }
     RECT judge{ fieldX, judgeY, fieldX + layout.totalWidth(), judgeY + 3 };
-    fillRect(dc, judge, RGB(248, 250, 252));
+    if(!lr2Play)fillRect(dc, judge, RGB(248, 250, 252));
     }
 
     // Scroll speed is FHD pixels per second scaled by the window height (the lane length), so the note
@@ -4058,7 +4132,7 @@ void drawGameScreen(HDC dc) {
         [&](const bms::Note& note, double position) { return bms::scrollPositionSeconds(chart, note.timeSeconds) < position; });
     const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), fieldBottom };
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
-    gGpuNotePass = gGpuFrame && directRaster && !hybridRendererEnabled;
+    gGpuNotePass = gGpuFrame && directRaster && (!hybridRendererEnabled || lr2Play);
     int noteClip = 0;
     if (directRaster) { BMS_PERF_SCOPE(syncMs);HUD_SCOPE(GdiSync); GdiFlush(); }
     else {
@@ -4102,8 +4176,19 @@ void drawGameScreen(HDC dc) {
         int x=layout.left(note.lane),right=layout.right(note.lane);
         const int shift=static_cast<int>(visual.shift*layout.width(note.lane));x+=shift;right+=shift;
         const int inset=static_cast<int>((right-x)*(1-visual.scale)/2);x+=inset;right-=inset;
-        const int noteHeight=std::max(1,static_cast<int>(gNoteHeight*visual.scale));
-        const double headY=noteY(distance);
+        int baseNoteHeight=gNoteHeight;
+        double headY=noteY(distance);
+        RECT tapBounds=noteBounds;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(lr2Lanes&&!note.longNote()&&note.lane>=0&&note.lane<8) {
+            const auto& lane=(*lr2Lanes)[note.lane];
+            baseNoteHeight=lane.noteHeight;
+            headY+=lane.noteBottom-normalJudgeY-lane.noteHeight;
+            if(!reverse)tapBounds.bottom=std::min(tapBounds.bottom,
+                static_cast<LONG>(judgeY+lane.noteBottom-normalJudgeY));
+        }
+#endif
+        const int noteHeight=std::max(1,static_cast<int>(baseNoteHeight*visual.scale));
         double tailY=headY;
         if(note.longNote())tailY=noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
         const double drawTop=note.longNote()?std::min(headY,tailY):headY;
@@ -4123,6 +4208,14 @@ void drawGameScreen(HDC dc) {
         const bool textured = useNoteImages && !star;
         const bool scratch = textured && bms::isScratchLane(chart, note.lane);
         const float opacity = static_cast<float>(std::clamp(intensity, 0.0, 1.0));
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(lr2Play&&!note.longNote()&&!star&&!gChartOptions.crazy.contains(L"spin")) {
+            const auto sprite=gLr2PlayScene->noteSprite(note.lane,std::max(0.,gPlayhead*1000));
+            if(sprite.bitmap&&right>x&&gCompositionPresenter.bitmapSprite(sprite.bitmap,
+                D2D1::RectF(float(x),float(headY),float(right),float(headY+noteHeight)),opacity,&tapBounds,
+                D2D1::RectF(sprite.x,sprite.y,sprite.x+sprite.width,sprite.y+sprite.height)))return true;
+        }
+#endif
         if(note.longNote()) {
             drawLongNote(x, right, headY, tailY, noteHeight, drawTop, drawBottom, color, textured, scratch, colorIndex, opacity);
         } else if(gChartOptions.crazy.contains(L"spin")) {
@@ -4131,8 +4224,8 @@ void drawGameScreen(HDC dc) {
             if(gGpuFrame)gCompositionPresenter.sprite(rotated.pixels.data(),rotated.size,rotated.size,left,topY,rotated.size,rotated.size,rotated.id,1,true,&noteBounds);
             else if(directRaster)noteEffects::draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,rotated,left,topY,noteBounds);
         } else if (!textured || !drawNoteImage(dc, gNoteImages.find(NotePart::Tap, scratch, colorIndex),
-            x, headY, right, headY + noteHeight, noteBounds, opacity)) {
-            fillGameRectSubpixel(dc,x,headY,right,headY+noteHeight,color,noteBounds);
+            x, headY, right, headY + noteHeight, tapBounds, opacity)) {
+            fillGameRectSubpixel(dc,x,headY,right,headY+noteHeight,color,tapBounds);
         }
         return true;
     };
@@ -4224,7 +4317,7 @@ void drawGameScreen(HDC dc) {
     externalGearDeck=skinGearDeck&&gSkinApplication.hasExternalGear();
 #endif
     const bool plainDeck=(chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)&&!skinGearDeck;
-    if (directRaster && !externalGearDeck && !gChartOptions.crazy.contains(L"dark2")) {
+    if (!lr2Play && directRaster && !externalGearDeck && !gChartOptions.crazy.contains(L"dark2")) {
         BMS_PERF_SCOPE(deckMs);HUD_SCOPE(LegacyDeck);
         if(plainDeck) {
             for(int lane=0;lane<layout.laneCount();++lane) {
@@ -4247,7 +4340,7 @@ void drawGameScreen(HDC dc) {
     }
     {
     BMS_PERF_SCOPE(feedbackMs);
-    if (gGpuFrame) {
+    if (gGpuFrame && !lr2Play) {
         const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + ui(4), 0, gWindowHeight);
         GdiFlush();
         if (!externalGearDeck && (!hybridRendererEnabled || plainDeck)) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
@@ -4256,7 +4349,7 @@ void drawGameScreen(HDC dc) {
             [](const uint32_t* pixels, int width, int height, int left, int top, int dw, int dh, uint64_t id, float opacity) {
                 gCompositionPresenter.sprite(pixels, width, height, left, top, dw, dh, id, opacity, false);
             });
-    } else if (directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
+    } else if (!lr2Play && directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
     }
     bool skinGuides=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -6269,7 +6362,24 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);
             gCompositionPresenter.setVsync(gTargetFps == vsyncFps);
             gCompositionPresenter.setAntialias(gNoteAntialias);
-            if (gGpuFrame && !gCompositionPresenter.prepare(window, width, height)) { gGpuFrame = false; gGpuUnavailable = true; notePresentFallback(); }
+            if(gGpuFrame) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+                const bool lr2=gLr2PlayScene&&!gLr2GpuFailed;
+                gCompositionPresenter.setModernDrawing(lr2);
+                bool prepared=gCompositionPresenter.prepare(window,width,height);
+                if(lr2&&width>0&&height>0&&(!prepared||!gLr2PlayScene->prepare(
+                    static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget())))) {
+                    gLr2PlayScene->releaseDevice();
+                    gLr2GpuFailed=true;
+                    OutputDebugStringW(L"LR2 play skin GPU preparation failed. Using SevenMania skin.\n");
+                    gCompositionPresenter.setModernDrawing(false);
+                    prepared=gCompositionPresenter.prepare(window,width,height);
+                }
+#else
+                const bool prepared=gCompositionPresenter.prepare(window,width,height);
+#endif
+                if(!prepared) { gGpuFrame=false; gGpuUnavailable=true; notePresentFallback(); }
+            }
             if (gGpuFrame) {
                 const int limit = gTargetFps > 0 ? gTargetFps : unlimitedFpsLimit;
                 gCompositionPresenter.lowLatency().request(gReflexRequested && !gPaused ? latency::Mode::Reflex : latency::Mode::Off,
@@ -6319,6 +6429,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 pauseFrameDeferred = presented && gPaused && gCompositionPresenter.presentationDeferred();
                 if (!presented) {
                     if (gGpuFrame) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+                        if(gLr2PlayScene)gLr2PlayScene->releaseDevice();
+#endif
                         gGpuFrame = false; gGpuUnavailable = true; notePresentFallback();
                         drawGameScreen(gBackBufferDc); GdiFlush();
                     }
@@ -6366,6 +6479,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gPauseButtons.fill(nullptr);
         if (gLoadWorker.joinable()) gLoadWorker.join();
         if(gPlaybackJob.active){samplePlaybackLoadMemory();reportPlaybackLoad("shutdown");gPlaybackJob.releaseChart();gPlaybackJob.active=false;}
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        gLr2PlayScene.reset();
+#endif
         gCompositionPresenter.reset();
         gAudio.stop();
         gSongPreview.shutdown();
@@ -6567,7 +6683,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     int argumentCount{};
     wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if (arguments && argumentCount > 1 && std::wcscmp(arguments[1], L"--lr2-preview") == 0) {
+    const bool lr2Preview=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-preview")==0;
+    const bool lr2Play=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-play-skin")==0;
+    if (lr2Preview || lr2Play) {
         const auto file = argumentCount >= 3 ? std::filesystem::path(arguments[2]) : std::filesystem::path{};
         const std::wstring_view resolution = argumentCount == 5 && std::wcscmp(arguments[3], L"--resolution") == 0 ?
             std::wstring_view(arguments[4]) : std::wstring_view{};
@@ -6577,11 +6695,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         if (resolution == L"1920x1080") { width=1920; height=1080; }
         if (resolution == L"3840x2160") { width=3840; height=2160; }
         LocalFree(arguments);
-        if (!file.empty() && (argumentCount == 3 || width))
-            return sevenmania::skin::lr2::runPreview(file,width,height);
-        MessageBoxW(nullptr, L"BmsPlayer.exe --lr2-preview \"path\\play.lr2skin\" [--resolution 1920x1080]",
-            L"SevenMania LR2 Preview", MB_ICONERROR);
-        return 1;
+        arguments=nullptr;
+        if(file.empty()||(argumentCount!=3&&!width)) {
+            MessageBoxW(nullptr,L"BmsPlayer.exe --lr2-play-skin or --lr2-preview \"path\\play.lr2skin\" [--resolution 1920x1080]",
+                L"SevenMania LR2 Skin",MB_ICONERROR);
+            return 1;
+        }
+        if(lr2Preview)return sevenmania::skin::lr2::runPreview(file,width,height);
+        gLr2PlayFile=file;
+        gLr2PlayWidth=width;
+        gLr2PlayHeight=height;
     }
 #endif
     if (arguments && argumentCount > 1 && std::wcscmp(arguments[1], L"--catalog") == 0) {
