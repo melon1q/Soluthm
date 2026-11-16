@@ -4145,26 +4145,59 @@ void drawGameScreen(HDC dc) {
     const bool useNoteImages = !gNoteImages.empty();
     const bool star = gChartOptions.crazy.contains(L"star");
     const bool dark = gChartOptions.crazy.contains(L"dark2");
-    const auto drawLongNote = [&](int x, int right, double headY, double tailY, int height,
-        double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, int colorIndex, float opacity, bool held = false) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    using sevenmania::skin::lr2::PlayNotePart;
+    const auto lr2Note=[&](int lane,PlayNotePart part,int x,double y,int right,double bottom,
+                           const RECT& bounds,float opacity,double heldMs=-1) {
+        if(!lr2Play||star||right<=x||bottom<=y)return false;
+        const auto sprite=gLr2PlayScene->noteSprite(lane,std::max(0.,gPlayhead*1000),part,heldMs);
+        return sprite.bitmap&&gCompositionPresenter.bitmapSprite(sprite.bitmap,
+            D2D1::RectF(float(x),float(y),float(right),float(bottom)),opacity,&bounds,
+            D2D1::RectF(sprite.x,sprite.y,sprite.x+sprite.width,sprite.y+sprite.height));
+    };
+#endif
+    const auto drawLongNote = [&](int lane,int x, int right, double headY, double tailY, int height,
+        double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, int colorIndex,
+        float opacity, const LongNoteHold* hold = nullptr) {
+        const bool held=hold!=nullptr;
+        RECT clip=noteBounds;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(lr2Lanes&&lane>=0&&lane<8) {
+            const auto& geometry=(*lr2Lanes)[lane];
+            height=geometry.noteHeight;
+            const auto shift=geometry.noteBottom-normalJudgeY-height;
+            headY+=shift;tailY+=shift;fallbackTop+=shift;fallbackBottom+=shift;
+            if(!reverse)clip.bottom=std::min(clip.bottom,static_cast<LONG>(judgeY+geometry.noteBottom-normalJudgeY));
+        }
+#else
+        (void)lane;
+#endif
         // While held, the long note uses its held images (they fall back to the normal ones).
         const auto bodyTick = static_cast<long long>(std::floor(gPlayhead * gNoteImages.bodyFps(held)));
         const auto image = [&](NotePart part) {
             if (held) part = part == NotePart::LongBody ? NotePart::HeldBody : part == NotePart::LongEnd ? NotePart::HeldEnd : NotePart::HeldStart;
             return textured ? gNoteImages.find(part, scratch, colorIndex, bodyTick) : nullptr;
         };
-        if (!drawNoteImage(dc, image(NotePart::LongBody), x, std::min(headY, tailY), right,
-            std::max(headY, tailY), noteBounds, opacity)) {
+        const auto drawPart=[&](NotePart part,double y,double bottom) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            const auto lr2Part=part==NotePart::LongBody?(held?PlayNotePart::HeldBody:PlayNotePart::Body):
+                part==NotePart::LongEnd?PlayNotePart::End:PlayNotePart::Start;
+            const double heldMs=held?std::max(0.,(judgePlayhead()-hold->startSeconds())*1000):-1;
+            if(lr2Note(lane,lr2Part,x,y,right,bottom,clip,opacity,heldMs))return true;
+#endif
+            return drawNoteImage(dc,image(part),x,y,right,bottom,clip,opacity);
+        };
+        if (!drawPart(NotePart::LongBody,std::min(headY,tailY),std::max(headY,tailY))) {
             fillGameRectSubpixel(dc, x, fallbackTop, right, fallbackBottom,
-                RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), noteBounds);
+                RGB(GetRValue(color) / 2, GetGValue(color) / 2, GetBValue(color) / 2), clip);
         }
-        if (textured && tailY != headY) {
+        if ((textured||lr2Play) && tailY != headY) {
             const double tailTop = tailY < headY ? tailY : std::max(headY, tailY - height);
-            drawNoteImage(dc, image(NotePart::LongEnd), x, tailTop, right, tailTop + height, noteBounds, opacity);
+            drawPart(NotePart::LongEnd,tailTop,tailTop+height);
         }
-        if (drawNoteImage(dc, image(NotePart::LongStart), x, headY, right, headY + height, noteBounds, opacity)) return;
-        if (held) fillGameRect(dc, {x, static_cast<LONG>(headY), right, static_cast<LONG>(headY) + height}, color, noteBounds);
-        else fillGameRectSubpixel(dc, x, headY, right, headY + height, color, noteBounds);
+        if (drawPart(NotePart::LongStart,headY,headY+height))return;
+        if (held) fillGameRect(dc, {x, static_cast<LONG>(headY), right, static_cast<LONG>(headY) + height}, color, clip);
+        else fillGameRectSubpixel(dc, x, headY, right, headY + height, color, clip);
     };
     auto drawNote = [&](size_t noteIndex) {
         const auto& note = chart.notes[noteIndex];
@@ -4209,15 +4242,11 @@ void drawGameScreen(HDC dc) {
         const bool scratch = textured && bms::isScratchLane(chart, note.lane);
         const float opacity = static_cast<float>(std::clamp(intensity, 0.0, 1.0));
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(lr2Play&&!note.longNote()&&!star&&!gChartOptions.crazy.contains(L"spin")) {
-            const auto sprite=gLr2PlayScene->noteSprite(note.lane,std::max(0.,gPlayhead*1000));
-            if(sprite.bitmap&&right>x&&gCompositionPresenter.bitmapSprite(sprite.bitmap,
-                D2D1::RectF(float(x),float(headY),float(right),float(headY+noteHeight)),opacity,&tapBounds,
-                D2D1::RectF(sprite.x,sprite.y,sprite.x+sprite.width,sprite.y+sprite.height)))return true;
-        }
+        if(!note.longNote()&&!gChartOptions.crazy.contains(L"spin")&&
+            lr2Note(note.lane,PlayNotePart::Tap,x,headY,right,headY+noteHeight,tapBounds,opacity))return true;
 #endif
         if(note.longNote()) {
-            drawLongNote(x, right, headY, tailY, noteHeight, drawTop, drawBottom, color, textured, scratch, colorIndex, opacity);
+            drawLongNote(note.lane,x, right, headY, tailY, noteHeight, drawTop, drawBottom, color, textured, scratch, colorIndex, opacity);
         } else if(gChartOptions.crazy.contains(L"spin")) {
             const auto& rotated=noteEffects::rotated(right-x,noteHeight,gPlayhead,color);
             const int left=x+(right-x-rotated.size)/2,topY=static_cast<int>(std::lround(headY))+(noteHeight-rotated.size)/2;
@@ -4260,11 +4289,25 @@ void drawGameScreen(HDC dc) {
     }
     for(size_t i=0;i<chart.mines.size();++i) {
         const auto& mine=chart.mines[i];if(i<gMineHit.size() && gMineHit[i])continue;
-        const double y=noteY((bms::scrollPositionSeconds(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);
-        if(y+gNoteHeight<top || y>fieldBottom)continue;
+        double y=noteY((bms::scrollPositionSeconds(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);
+        int height=gNoteHeight;
+        RECT clip=noteBounds;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(lr2Lanes&&mine.lane>=0&&mine.lane<8) {
+            const auto& geometry=(*lr2Lanes)[mine.lane];
+            height=geometry.noteHeight;
+            y+=geometry.noteBottom-normalJudgeY-height;
+            if(!reverse)clip.bottom=std::min(clip.bottom,static_cast<LONG>(judgeY+geometry.noteBottom-normalJudgeY));
+        }
+#endif
+        if(y+height<top || y>fieldBottom)continue;
+        const int left=layout.left(mine.lane),right=layout.right(mine.lane);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(lr2Note(mine.lane,PlayNotePart::Mine,left,y,right,y+height,clip,1))continue;
+#endif
         if (!useNoteImages || !drawNoteImage(dc, gNoteImages.find(NotePart::Mine, false),
-            layout.left(mine.lane), y, layout.right(mine.lane), y + gNoteHeight, noteBounds)) {
-            fillGameRectSubpixel(dc,layout.left(mine.lane),y,layout.right(mine.lane),y+gNoteHeight,RGB(255,48,96),noteBounds);
+            left,y,right,y+height,clip)) {
+            fillGameRectSubpixel(dc,left,y,right,y+height,RGB(255,48,96),clip);
         }
     }
     // Held notes must be drawn independently of the start-time visibility range:
@@ -4280,8 +4323,8 @@ void drawGameScreen(HDC dc) {
         const int colorIndex = gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
         const COLORREF color = gPalette[colorIndex].color;
         const double imageTail = reverse ? std::max(tailY, double(judgeY)) : std::min(tailY, double(judgeY));
-        drawLongNote(x, right, judgeY, imageTail, gNoteHeight, std::min(clippedTail, double(judgeY)),
-            std::max(clippedTail, double(judgeY)), color, useNoteImages, useNoteImages && bms::isScratchLane(chart, note.lane), colorIndex, 1.0f, true);
+        drawLongNote(note.lane,x, right, judgeY, imageTail, gNoteHeight, std::min(clippedTail, double(judgeY)),
+            std::max(clippedTail, double(judgeY)), color, useNoteImages, useNoteImages && bms::isScratchLane(chart, note.lane), colorIndex, 1.0f, &hold);
     }
     // A cleanly released long note keeps its remaining body, inactive, until the tail reaches the line.
     for(auto it=gReleasedLongNotes.begin();it!=gReleasedLongNotes.end();) {
@@ -4291,8 +4334,8 @@ void drawGameScreen(HDC dc) {
         if(reverse?tailY<=judgeY:tailY>=judgeY){it=gReleasedLongNotes.erase(it);continue;}
         const int colorIndex=gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
         const double clippedTail=std::clamp(tailY,static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
-        drawLongNote(layout.left(note.lane),layout.right(note.lane),judgeY,tailY,gNoteHeight,std::min(clippedTail,double(judgeY)),std::max(clippedTail,double(judgeY)),
-            gPalette[colorIndex].color,useNoteImages,useNoteImages&&bms::isScratchLane(chart,note.lane),colorIndex,1.0f,false);
+        drawLongNote(note.lane,layout.left(note.lane),layout.right(note.lane),judgeY,tailY,gNoteHeight,std::min(clippedTail,double(judgeY)),std::max(clippedTail,double(judgeY)),
+            gPalette[colorIndex].color,useNoteImages,useNoteImages&&bms::isScratchLane(chart,note.lane),colorIndex,1.0f);
         ++it;
     }
     if (noteClip) RestoreDC(dc, noteClip);

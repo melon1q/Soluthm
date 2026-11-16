@@ -1,5 +1,5 @@
 #pragma once
-#include "Lr2Parser.h"
+#include "Lr2ImageModel.h"
 #include <memory>
 
 struct ID2D1DeviceContext;
@@ -19,7 +19,8 @@ public:
     std::size_t imageCount() const noexcept;
     std::size_t layerCount() const noexcept;
     std::optional<std::array<PlayLane,8>> playLanes(int width,int height) const noexcept;
-    NoteSprite noteSprite(int lane,double milliseconds) const noexcept;
+    NoteSprite noteSprite(int lane,double milliseconds,PlayNotePart part=PlayNotePart::Tap,
+                          double heldMilliseconds=-1) const noexcept;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

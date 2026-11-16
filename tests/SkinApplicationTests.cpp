@@ -34,6 +34,8 @@ void verifyLr2Play(const std::filesystem::path& output) {
             skin<<"#SRC_NOTE,"<<lane<<','<<(missing&&lane==7?1:0)<<','<<lane<<",0,1,1\n";
             skin<<"#DST_NOTE,"<<lane<<",0,"<<20+lane*45<<",330,"<<25+lane<<",20\n";
         }
+        skin<<"#SRC_LN_START,1,0,2,0,1,1\n#SRC_LN_END,1,0,3,0,1,1\n"
+            "#SRC_LN_BODY,1,0,4,0,2,1,2,1,300,71\n#SRC_MINE,2,0,6,0,1,1\n";
     };
     writeSkin(false);
     const int savedWidth=gWindowWidth,savedHeight=gWindowHeight;
@@ -85,6 +87,19 @@ void verifyLr2Play(const std::filesystem::path& output) {
     require((capture[340*640+25]&0xffffff)==60,"scroll did not move away from judgement baseline");
     require(std::count_if(capture.begin(),capture.end(),[&](auto pixel){return (pixel&0xffffff)==colors[0];})>0,
         "GPU recreation lost the moving note");
+    gCharts[0].notes={{1,1.0,.75}};
+    gCharts[0].mines={{2,1.0,1}};
+    gHit.assign(1,false);gMineHit.assign(1,false);
+    const auto at=[&](int lane,int y){return capture[y*640+(*lanes)[lane].left+5]&0xffffff;};
+    capture=render(1.);
+    require(at(1,340)==colors[2]&&at(1,280)==colors[4]&&at(1,250)==colors[3],
+        "LR2 long-note head, idle body or tail missing");
+    require(at(2,340)==colors[6],"LR2 mine sprite missing");
+    gMineHit[0]=true;gHit[0]=true;gHolds[1].start(0,1.75,.8);
+    capture=render(1.);
+    require(at(1,280)==colors[5]&&at(2,340)==60,"held-body timer or consumed mine mismatch");
+    gHolds[1]={};gMineHit.clear();
+    gCharts[0]=chart;gHit.assign(8,false);
     writeSkin(true);
     loadLr2PlaySkin(chart);
     require(gLr2PlayScene!=nullptr,"missing image prevented LR2 layout");

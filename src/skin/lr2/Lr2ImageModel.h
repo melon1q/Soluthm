@@ -17,6 +17,17 @@ struct ImageSource {
     std::array<int,3> conditions{};
 };
 using ColorKey = std::array<int,3>;
+enum class PlayNotePart { Tap, Start, Body, End, HeldBody, Mine, Count };
+inline constexpr std::size_t playNoteParts=static_cast<std::size_t>(PlayNotePart::Count);
+inline std::optional<PlayNotePart> playNotePart(std::string_view name) noexcept {
+    if(name=="SRC_NOTE")return PlayNotePart::Tap;
+    if(name=="SRC_LN_START")return PlayNotePart::Start;
+    if(name=="SRC_LN_END")return PlayNotePart::End;
+    if(name=="SRC_LN_BODY"||name=="SRC_LN_BODY_INACTIVE")return PlayNotePart::Body;
+    if(name=="SRC_LN_BODY_ACTIVE")return PlayNotePart::HeldBody;
+    if(name=="SRC_MINE")return PlayNotePart::Mine;
+    return std::nullopt;
+}
 struct ImageDeclaration {
     std::string path;
     Diagnostic location;
@@ -25,7 +36,7 @@ struct ImageDeclaration {
 struct ImageModel {
     std::vector<ImageDeclaration> images;
     std::vector<ImageSource> sources;
-    std::array<std::optional<ImageSource>,8> tapSources;
+    std::array<std::array<std::optional<ImageSource>,playNoteParts>,8> noteSources;
     std::array<std::optional<Destination>,8> tapDestinations;
 };
 struct ImageGrid { int x, y, width, height, columns, rows; };
@@ -144,8 +155,8 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             for(std::size_t i=0;valid&&i<=4;++i)valid=read(c,i+2,key[i]);
             if(!valid||key[3]<=0||key[4]<=0)warn(c,"Invalid 7KEY DST_NOTE geometry");
             else if(!out.tapDestinations[lane])out.tapDestinations[lane]=key;
-        } else if(c.name=="SRC_IMAGE"||(play&&c.name=="SRC_NOTE")) {
-            const bool note=c.name=="SRC_NOTE";
+        } else if(const auto part=play?playNotePart(c.name):std::nullopt;c.name=="SRC_IMAGE"||part) {
+            const bool note=part.has_value();
             if(!note)current=nullptr;
             ImageSource source;
             bool valid=c.fields.size()>2 && !c.fields[2].empty();
@@ -158,9 +169,18 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             source.location=location(c);
             if(note) {
                 const int lane=source.values[0];
-                if(c.fields[1].find_first_not_of(" \t")!=std::string::npos&&lane>=0&&lane<8)
-                    out.tapSources[lane]=std::move(source);
-                else warn(c,"Invalid 7KEY SRC_NOTE lane");
+                if(c.fields[1].find_first_not_of(" \t")==std::string::npos||lane<0||lane>=8) {
+                    warn(c,"Invalid 7KEY note source lane");
+                    continue;
+                }
+                auto& parts=out.noteSources[lane];
+                if(c.name=="SRC_LN_BODY") {
+                    auto& held=parts[static_cast<std::size_t>(PlayNotePart::HeldBody)];
+                    if(!held)held=source;
+                    source.values[8]=source.values[9]=0;
+                }
+                auto& entry=parts[static_cast<std::size_t>(*part)];
+                if(!entry)entry=std::move(source);
             } else current=&out.sources.emplace_back(std::move(source));
         } else if(c.name=="SRC_IMAGESET") {
             current=nullptr;

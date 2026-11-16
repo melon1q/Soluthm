@@ -1,5 +1,4 @@
 #include "Lr2Preview.h"
-#include "Lr2ImageModel.h"
 #include "skin/SkinInternal.h"
 #include <d2d1_1.h>
 #include <d2d1effects.h>
@@ -126,9 +125,9 @@ struct PreviewScene::Impl {
         ComPtr<ID2D1Effect> color;
     };
     unsigned width{}, height{};
-    struct Tap { std::size_t image; ImageGrid grid; int cycle; };
+    struct Note { std::size_t image; ImageGrid grid; int cycle,timer; };
     std::optional<std::array<PlayLane,8>> lanes;
-    std::array<std::optional<Tap>,8> taps;
+    std::array<std::array<std::optional<Note>,playNoteParts>,8> notes;
     std::vector<Image> images;
     std::vector<Layer> layers;
     ComPtr<ID2D1DeviceContext> context;
@@ -302,7 +301,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         next->lanes=lanes;
         for(std::size_t lane=0;lane<lanes.size();++lane) {
-            const auto& source=model->tapSources[lane];
+          for(std::size_t part=0;part<playNoteParts;++part) {
+            const auto& source=model->noteSources[lane][part];
+            if(!source&&part!=static_cast<std::size_t>(PlayNotePart::Tap))continue;
             std::optional<std::size_t> image;
             if(source&&source->values[1]>=0&&source->values[1]<100&&
                 std::size_t(source->values[1])<source->imageCount)
@@ -310,11 +311,12 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             if(image) {
                 const auto& asset=next->images[*image];
                 if(const auto grid=imageGrid(*source,int(asset.width),int(asset.height))) {
-                    next->taps[lane]=Impl::Tap{*image,*grid,source->values[9]<=0?source->values[8]:0};
+                    next->notes[lane][part]=Impl::Note{*image,*grid,source->values[8],source->values[9]};
                     continue;
                 }
             }
             warn(source?source->location:Diagnostic{},"Using native note for LR2 lane "+std::to_string(lane));
+          }
         }
     }
     if(next->layers.empty()&&!play) {
@@ -340,14 +342,19 @@ std::optional<std::array<PlayLane,8>> PreviewScene::playLanes(int width,int heig
     return lanes;
 }
 
-NoteSprite PreviewScene::noteSprite(int lane,double milliseconds) const noexcept {
-    if(lane<0||lane>=8||!impl_->taps[lane])return {};
-    const auto& tap=*impl_->taps[lane];
-    const auto& grid=tap.grid;
+NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart part,double heldMilliseconds) const noexcept {
+    const auto index=static_cast<std::size_t>(part);
+    if(lane<0||lane>=8||index>=playNoteParts)return {};
+    const auto& parts=impl_->notes[lane];
+    const auto& note=parts[index]||part!=PlayNotePart::HeldBody?parts[index]:parts[static_cast<std::size_t>(PlayNotePart::Body)];
+    if(!note)return {};
+    // 7KEY hold timers are 70 (scratch) through 77 (key 7).
+    const double elapsed=note->timer<=0?milliseconds:note->timer==70+lane?heldMilliseconds:-1;
+    const auto& grid=note->grid;
     const int count=grid.columns*grid.rows;
-    const int frame=tap.cycle>0&&milliseconds>=0&&std::isfinite(milliseconds)?
-        std::min(count-1,int(std::fmod(milliseconds,double(tap.cycle))*count/tap.cycle)):0;
-    return {impl_->images[tap.image].bitmap.Get(),float(grid.x+frame%grid.columns*grid.width),
+    const int frame=note->cycle>0&&elapsed>=0&&std::isfinite(elapsed)?
+        std::min(count-1,int(std::fmod(elapsed,double(note->cycle))*count/note->cycle)):0;
+    return {impl_->images[note->image].bitmap.Get(),float(grid.x+frame%grid.columns*grid.width),
         float(grid.y+frame/grid.columns*grid.height),float(grid.width),float(grid.height)};
 }
 
