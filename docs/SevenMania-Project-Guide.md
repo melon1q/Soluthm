@@ -268,6 +268,7 @@ ctest --test-dir build-rmlui-song-list -C Release --output-on-failure
 - [기본 스킨 런타임](DefaultSkinRuntime.md), [기본 스킨 템플릿](DefaultSkinTemplate.md)
 - [SevenMania 스킨 형식](SevenManiaSkinFormat-v1.md), [스킨 디자인](SevenManiaSkin-Design.md), [스킨 에디터 MVP](SevenManiaSkinEditor-MVP.md)
 - `SevenManiaSkin-Phase*-Implementation.md`와 `SevenManiaSkin-Phase4-Progress.md`는 단계별 구현 범위를 담는다.
+- [LR2 스킨 호환 현황](Lr2SkinCompatibility.md), [LR2 파서 규칙](Lr2SkinPhase1.md)
 - [런처](Launcher-2026-11-03.md), [결과 기록 표시](PreviousRecordDisplayFix-2026-11-02.md)
 
 ## 11. 확인이 필요한 항목과 운영 원칙

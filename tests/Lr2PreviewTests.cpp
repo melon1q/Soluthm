@@ -1,4 +1,5 @@
 #include "skin/lr2/Lr2Preview.h"
+#include "skin/lr2/Lr2Diagnostics.h"
 #include "SkinRenderTestSupport.h"
 #include <d2d1_1.h>
 #include <array>
@@ -291,6 +292,50 @@ int wmain(int argc,wchar_t** argv) try {
     const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     hr(initialized);
     struct Apartment {~Apartment(){CoUninitialize();}} apartment;
+    if(argc==3&&std::wstring_view(argv[1])==L"--report") {
+        // Compatibility report: which commands, timers, options and assets a skin loses on load.
+        Result result;
+        ScreenType type{};
+        bool otherScreen=false;
+        for(const auto screen:{ScreenType::Play7Key,ScreenType::Select,ScreenType::Decide,ScreenType::Result}) {
+            Options options;
+            options.previewIncludes=true;
+            options.screen=type=screen;
+            // One representative game state per screen: a selected song, a stage image, a cleared result.
+            if(screen==ScreenType::Select)options.initialOptions={{0,false},{3,false},{21,false},{22,false},{23,false},
+                {24,false},{25,false},{26,false},{30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
+            if(screen==ScreenType::Decide)options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
+            if(screen==ScreenType::Result)options.initialOptions={{90,true},{91,false},{80,false},{81,true}};
+            if(screen==ScreenType::Play7Key)options.condition=[](int id)->std::optional<bool> {
+                if(const auto enabled=PlayFrame{}.option(std::abs(id)))return *enabled==(id>0);
+                return std::nullopt;
+            };
+            result=parse(argv[2],options);
+            otherScreen=std::any_of(result.diagnostics.begin(),result.diagnostics.end(),
+                [](const auto& d){return d.error&&d.message.starts_with("Unexpected INFORMATION screen type");});
+            if(result||!otherScreen)break;
+        }
+        if(otherScreen) {
+            std::cout<<"unsupported screen type: only 7KEY play (0), select (5), decide (6) and result (7) skins load\n";
+            return 1;
+        }
+        std::size_t textures{},layers{};
+        bool loaded=false;
+        if(result) {
+            PreviewScene scene;
+            ScreenData song;
+            song.songText.fill(L"Text");
+            loaded=scene.load(*result.document,result.diagnostics,type==ScreenType::Play7Key,&song);
+            textures=scene.imageCount();layers=scene.layerCount();
+            const auto& header=result.document->header;
+            std::cout<<"type "<<header.type<<", "<<header.width<<"x"<<header.height<<", "
+                <<header.options.size()<<" custom options, "<<header.files.size()<<" custom files, "
+                <<header.offsets.size()<<" custom offsets\n";
+        }
+        std::cout<<(loaded?"loaded: ":result?"scene failed: ":"parse failed: ")<<textures<<" textures, "<<layers<<" layers, "
+            <<result.diagnostics.size()<<" diagnostics\n"<<formatDiagnosticSummary(summarizeDiagnostics(result.diagnostics));
+        return loaded?0:1;
+    }
     if(argc==3) {
         const std::wstring_view mode=argv[1];
         const bool play=mode==L"--real-play"||mode==L"--real-play-fhd";
@@ -380,7 +425,15 @@ int wmain(int argc,wchar_t** argv) try {
         "#DST_BAR_BODY_OFF,1,0,290,120,200,30,0,255,255,255,255\n"
         "#DST_BAR_BODY_ON,2,0,270,160,200,30,0,255,255,255,255\n"
         "#SRC_BAR_LAMP,1,0,0,0,1,1\n#DST_BAR_LAMP,1,0,3,4,10,10,0,255,255,255,255\n"
-        "#SRC_IMAGE,0,102,0,0,-1,-1\n#DST_IMAGE,0,0,20,20,80,40,0,255,255,255,255\n";
+        "#SRC_IMAGE,0,102,0,0,-1,-1\n#DST_IMAGE,0,0,20,20,80,40,0,255,255,255,255\n"
+        // Two-cell buttons: green when off, white when on. Panel 1, then key mode with a left/right split.
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,1,1,0,0\n#DST_BUTTON,0,0,400,300,40,20,0,255,255,255,255\n"
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,11,1,0,1\n#DST_BUTTON,0,0,400,340,40,20,0,255,255,255,255\n"
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,99,1,0,0\n#DST_BUTTON,0,0,400,380,40,20,0,255,255,255,255\n"
+        // Master volume moves right over 100 px; the list position moves down over 50 px.
+        "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,1,100,17,0\n#DST_SLIDER,0,0,100,400,10,10,0,255,255,255,255\n"
+        "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,2,50,1,0\n#DST_SLIDER,0,0,600,100,10,10,0,255,255,255,255\n"
+        "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,1,100,99,0\n#DST_SLIDER,0,0,100,440,10,10,0,255,255,255,255\n";
     Options selectOptions;selectOptions.screen=ScreenType::Select;
     auto selectDocument=parse(selectPath,selectOptions);
     require(selectDocument&&!parse(selectPath),"select skin type validation");
@@ -402,6 +455,58 @@ int wmain(int argc,wchar_t** argv) try {
     selectScene.updateSelectBanner({});
     first.render(selectScene,0,nullptr,&selection);
     first.pixel(50,30,0,0,0,"clear banner when leaving the song");
+
+    first.pixel(410,310,0,255,0,"closed panel button shows its first state");
+    first.pixel(410,350,0,255,0,"key mode button shows the first filter cell");
+    first.pixel(410,390,0,0,0,"unsupported button is not drawn");
+    first.pixel(105,405,255,255,255,"volume slider at zero");
+    first.pixel(605,105,255,255,255,"list slider at the top");
+    const auto panelButton=selectScene.selectControlAt(410,310);
+    require(panelButton&&panelButton->button==1&&!panelButton->slider,"panel button hit test");
+    require(!selectScene.selectControlAt(445,310)&&!selectScene.selectControlAt(410,390),"no control outside supported buttons");
+    const auto keyModeButton=selectScene.selectControlAt(410,350);
+    require(keyModeButton&&keyModeButton->button==11&&!keyModeButton->increment(405,350)&&keyModeButton->increment(435,350),
+        "split button decrements on the left half and increments on the right");
+    const auto volume=selectScene.selectControlAt(105,405);
+    require(volume&&volume->slider==17&&selectScene.selectControlAt(205,405)&&!selectScene.selectControlAt(215,405),
+        "slider hit area covers its travel");
+    require(volume->sliderPosition(155,405)==.5f&&volume->sliderPosition(0,405)==0.f&&volume->sliderPosition(600,405)==1.f,
+        "slider position follows the thumb centre and clamps");
+    require(!selectScene.selectControlAt(605,105)&&!selectScene.selectControlAt(105,445),
+        "list slider is inert without rows and unsupported sliders are not controls");
+    for(const auto token:{"Unsupported select button: 99","Unsupported select slider: 99"})
+        require(std::any_of(selectDocument.diagnostics.begin(),selectDocument.diagnostics.end(),
+            [&](const auto& d){return d.message==token;}),"unsupported select control diagnostic");
+
+    selection.panel=1;selection.keyMode=1;selection.volumes[0]=.5f;selection.canScroll=true;selection.listPosition=1;
+    first.render(selectScene,0,nullptr,&selection);
+    first.pixel(410,310,255,255,255,"open panel button shows its second state");
+    first.pixel(410,350,255,255,255,"key mode button follows the filter");
+    first.pixel(105,405,0,0,0,"volume thumb left its origin");
+    first.pixel(155,405,255,255,255,"volume thumb at half travel");
+    first.pixel(605,155,255,255,255,"list thumb at the bottom");
+    const auto list=selectScene.selectControlAt(605,105);
+    require(list&&list->slider==1&&list->sliderPosition(605,130)==.5f,"vertical list slider position");
+    selection.keyMode=2;
+    first.render(selectScene,0,nullptr,&selection);
+    require(!selectScene.selectControlAt(410,350),"button without a cell for its state is hidden");
+    selectScene.releaseDevice();
+    require(!selectScene.selectControlAt(410,310),"controls are dropped with the device");
+
+    const auto groups=summarizeDiagnostics({
+        {{},3,"Unsupported destination timer: 3",false},{{},4,"Unsupported destination timer: 3",false},
+        {{},5,"Unsupported destination timer: 140",false},{{},6,"DST_IMAGE condition unavailable in preview: -32",false},
+        {{},7,"Command preserved for later phases: SRC_BAR_TITLE",false},{{},8,"IMAGE 4 (a.gif): Unsupported image format",false},
+        {{},9,"IMAGE 7 (b.gif): Unsupported image format",false},{{},0,"Missing or out-of-bounds DST_NOTE lane 2",true}});
+    require(groups.size()==5&&groups[0].error&&groups[0].ids.contains(2)&&
+        groups[1].category=="Unsupported destination timer"&&groups[1].count==3&&groups[1].ids.at(3)==2&&groups[1].ids.at(140)==1,
+        "diagnostics grouped by category with errors first and IDs counted");
+    require(std::any_of(groups.begin(),groups.end(),[](const auto& g){return g.ids.contains(-32);})&&
+        std::any_of(groups.begin(),groups.end(),[](const auto& g){return g.names.contains("SRC_BAR_TITLE");})&&
+        std::any_of(groups.begin(),groups.end(),[](const auto& g){return g.category=="IMAGE: Unsupported image format"&&g.count==2;}),
+        "negative IDs, command names and per-file image failures are grouped");
+    require(formatDiagnosticSummary(groups).find("warning 3x  Unsupported destination timer  [3x2 140]\n")!=std::string::npos,
+        "summary line format");
     std::cout<<checks<<" LR2 preview checks passed\n";
     return 0;
 } catch(const std::exception& e) {

@@ -1,0 +1,58 @@
+# LR2 스킨 호환 현황
+
+기준: 2026-11-16, `codex/lr2-skin-phase2`. 파서 규칙은 [Lr2SkinPhase1.md](Lr2SkinPhase1.md)에 있다.
+이 문서는 "지금 무엇이 그려지고 무엇이 빠지는가"를 기록하며, 단계가 끝날 때마다 갱신한다.
+
+## 범위
+
+- 불러올 수 있는 화면: 7KEY 플레이(type 0), 선곡(5), 결정(6), 결과(7). 다른 type은 파서가 거부한다.
+- 스킨 지정은 명령줄 인자뿐이다: `--lr2-play-skin`, `--lr2-select-skin`, `--lr2-decide-skin`,
+  `--lr2-result-skin`, 그리고 단독 미리보기 `--lr2-preview`(플레이 스킨 전용).
+- GPU(컴포지션) 경로가 필요하다. 준비에 실패하면 SevenMania 스킨으로 되돌아간다.
+- `CUSTOMOPTION`은 첫 선택지(또는 호스트가 정한 값), `CUSTOMFILE`은 기본 파일명만 쓴다.
+  `CUSTOMOFFSET`은 읽기만 하고 적용하지 않는다.
+
+## 화면별 지원
+
+| 화면 | 그리는 것 | 상태 연결 |
+|---|---|---|
+| 공통 | `IMAGE`(PNG/JPG/BMP/TGA/DDS), `TRANSCOLOR`, `SRC/DST_IMAGE`(이동·크기·색·회전·가속·루프, 블렌드 0~2), 단색 110/111 | 타이머 0·1·40·41 |
+| 플레이 | `NOTE`/`LN_*`/`MINE`, `JUDGELINE`, `LINE`, `NOWJUDGE_1P`, `NOWCOMBO_1P`, `GROOVEGAUGE`, `NUMBER`, `BGA` | 타이머 42·44·46·446, 50~57(폭발), 70~77(홀드), 100~107/120~127(키) |
+| 선곡 | `BAR_BODY`, `BAR_LAMP`, `BAR_CENTER`, `BAR_AVAILABLE`, 배너(102), `TEXT` 10~16, `NUMBER`, `BUTTON`, `SLIDER` | 타이머 11(선택 변경), 21~26/31~36(패널) |
+| 결정 | `IMAGE`, `TEXT` 10~16, 스테이지 이미지(100), `SCENETIME` | 옵션 52/53, 150~155, 190/191 |
+| 결과 | `IMAGE`, `TEXT`, `NUMBER` | 옵션 90/91(클리어·실패), 300번대(랭크) |
+
+선곡 화면에서 동작하는 조작: 버튼 1~6(패널 열기·닫기), 11(키 모드 필터), 12(정렬), 15(곡 시작),
+슬라이더 1(목록 위치), 17~19(마스터·키음·BGM 볼륨). 바 제목·레벨은 스킨 폰트가 아니라 DirectWrite로 그린다.
+
+## 기본 테마 기준 누락 (경고 집계)
+
+`SevenManiaLr2PreviewTests.exe --report <파일.lr2skin>`의 출력이다. 호스트와 같은 대표 상태(곡 선택됨,
+스테이지 이미지 있음, 클리어)를 가정하므로 실제 게임 중 상태에 따라 수치가 조금 달라진다.
+
+| 화면 | 레이어 | 경고 | 가장 큰 누락 |
+|---|---|---|---|
+| `Play/play_7.lr2skin` | 97 | 52 | 타이머 3(실패)·2(페이드아웃)·140(리듬), 옵션 200~207·220~222(랭크), 숫자 108·151, `BARGRAPH`, `SLIDER`, `AUTO_*` 노트 |
+| `Select/select.lr2skin` | 70 | 423 | 조건 166건(624/625가 57건), 숫자 99건, 버튼 71건, 타이머 17(12건)·101~117, 슬라이더 14건, 블렌드 10 |
+| `Decide/decide.lr2skin` | 13 | 39 | 옵션 151~155가 로드 시점에 확정되지 않아 난이도별 레이어 25건이 빠짐 |
+| `Result/result.lr2skin` | 59 | 104 | 타이머 151(49건)·152(20건), 숫자 120~134·170~180, `GAUGECHART` |
+
+모든 화면에서 아직 다루지 않는 명령: `FONT`/`LR2FONT`, `STARTINPUT`, `FADEOUT`, `LOADSTART`/`LOADEND`,
+`PLAYSTART`, `CLOSE`, `SKIP`, `SCRATCHSIDE`.
+선곡 전용: `BAR_TITLE`, `BAR_LEVEL`, `BAR_FLASH`, `BAR_RANK`, `BAR_MY_LAMP`, `BAR_RIVAL*`, `ONMOUSE`,
+`MOUSECURSOR`, `README`, `HELPFILE`, `RELOADBANNER`.
+
+## 알려진 구조적 한계
+
+- 한 파일 안의 중첩 `IF`는 오류로 거부한다.
+- `INCLUDE` 와일드카드는 미리보기 옵션에서 `폴더/*.csv`만, `IMAGE` 와일드카드는 `CUSTOMFILE` 기본값
+  또는 플레이 스킨의 단일 매치만 지원한다.
+- 조건(옵션) 대부분은 로드 시점에 한 번 평가한다. 프레임마다 바뀌는 것은 플레이의
+  `PlayFrame::option` 목록과 선곡의 1/2, 21~26, 150~155, 192/193뿐이다.
+- 선곡·결정·결과 화면은 로드 진단을 어디에도 남기지 않는다(플레이만 디버그 출력).
+
+## 진단 도구
+
+- `--report`: 위 표의 형식으로 종류별 경고 수와 ID 목록을 출력한다. 종료 코드는 씬 로드 성공 여부다.
+- `--lr2-preview` 창의 F1: 같은 요약을 먼저 보여 주고 이어서 앞쪽 경고 30줄을 보여 준다.
+- 집계 규칙은 `src/skin/lr2/Lr2Diagnostics.h`에 있다. 끝의 숫자나 `: ` 뒤의 이름을 떼어 종류별로 묶는다.

@@ -1,4 +1,5 @@
 #include "Lr2Preview.h"
+#include "Lr2Diagnostics.h"
 #include "CompositionPresenter.h"
 #include "skin/SkinInternal.h"
 #include <chrono>
@@ -12,7 +13,9 @@ using Clock=std::chrono::steady_clock;
 
 std::wstring diagnosticText(const std::vector<Diagnostic>& diagnostics) {
     constexpr std::size_t maxLines=30;
-    std::wstring text;
+    // The grouped summary comes first: it stays readable when a skin emits hundreds of warnings.
+    std::wstring text=detail::wide(formatDiagnosticSummary(summarizeDiagnostics(diagnostics)),"LR2 diagnostic");
+    if(!text.empty())text+=L"\n";
     for(std::size_t i=0;i<std::min(maxLines,diagnostics.size());++i) {
         const auto& d=diagnostics[i];
         if(!d.source.empty())text+=d.source.filename().wstring()+L":"+std::to_wstring(d.line)+L" ";
