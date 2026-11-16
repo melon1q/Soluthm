@@ -122,6 +122,7 @@ struct Chart {
     std::vector<Note> notes;
     std::vector<BgmEvent> bgm;
     std::vector<TempoEvent> tempos;
+    std::vector<double> measureTimes;
     std::vector<ScrollEvent> scroll;
     std::vector<BgaEvent> bga;
     std::array<std::vector<ValueEvent>,4> bgaOpacity;

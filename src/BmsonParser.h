@@ -68,6 +68,8 @@ inline ParseResult parseBmson(const std::filesystem::path& path,const std::wstri
             const auto& p=next==clock.begin()?clock.front():*std::prev(next);
             return p.after+(y-p.pulse)*60/p.bpm/resolution;
         };
+        for(const auto& line:root[L"lines"].array)c.measureTimes.push_back(timeAt(line[L"y"].num()));
+        std::sort(c.measureTimes.begin(),c.measureTimes.end());
         const auto lane=[&](int x){
             if(x<=0)return -1;
             if(c.mode==ChartMode::PopnNine)return x<=9?x-1:-1;

@@ -77,6 +77,11 @@ int main(int argc, char** argv) {
         require(result.chart.playable, "정상 7+1 채보가 실행 가능 상태가 아님");
         require(result.chart.title == L"타임라인 확인", "UTF-8 메타데이터 읽기 실패");
         require(result.chart.genre == L"테스트 장르", "#GENRE must be preserved exactly");
+        require(result.chart.measureTimes.size()==3 &&
+            std::abs(result.chart.measureTimes[0])<1e-9 &&
+            std::abs(result.chart.measureTimes[1]-2)<1e-9 &&
+            std::abs(result.chart.measureTimes[2]-5)<1e-9,
+            "Measure boundaries must follow the meter, BPM and STOP timeline");
         require(result.chart.playLevel == L"3", "#DIFFICULTY chart category must not override #PLAYLEVEL");
         require(result.chart.bgm.size() == 1 && std::abs(result.chart.bgm.front().timeSeconds) < 0.001, "BGM 이벤트 시간 실패");
         bms::Chart delayedMusic;

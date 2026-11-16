@@ -67,6 +67,7 @@ class CompositionPresenter {
     HWND outputWindow_{};
     using FrameOverlay = void (*)(ID2D1RenderTarget*,int,int);
     FrameOverlay frameOverlay_{}, frameForeground_{},frameIntro_{};
+    std::optional<std::size_t> foregroundBoundary_;
     static LRESULT CALLBACK outputProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
         if (message == WM_NCHITTEST) return HTTRANSPARENT;
         if (message == WM_ERASEBKGND) return 1;
@@ -208,7 +209,8 @@ public:
     ID2D1RenderTarget* renderTarget() const noexcept {return drawingTarget_.Get();}
     void setFrameIntro(FrameOverlay overlay) noexcept {frameIntro_=overlay;}
     void setFrameOverlay(FrameOverlay overlay) noexcept {frameOverlay_=overlay;}
-    void setFrameForeground(FrameOverlay overlay) noexcept {frameForeground_=overlay;}
+    void setFrameForeground(FrameOverlay overlay) noexcept {frameForeground_=overlay;foregroundBoundary_.reset();}
+    void markFrameForegroundBoundary() noexcept {foregroundBoundary_=rectangles_.size();}
     explicit CompositionPresenter(bool overlayOnly = false) : overlayOnly_(overlayOnly) {
         if (!overlayOnly_) lowLatency_.install(latency::Mode::Reflex, std::make_unique<latency::ReflexBackend>());
     }
@@ -755,7 +757,9 @@ private:
                     static_cast<float>(region.rect.right), static_cast<float>(region.rect.bottom)), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
         if(frameOverlay_)frameOverlay_(drawingTarget_.Get(),width_,height_);
-        for (const auto& rect : rectangles_) {
+        for (std::size_t i=0;i<rectangles_.size();++i) {
+            if(frameForeground_&&foregroundBoundary_==i)frameForeground_(drawingTarget_.Get(),width_,height_);
+            const auto& rect=rectangles_[i];
             if(rect.clipped)drawingTarget_->PushAxisAlignedClip(rect.clip,D2D1_ANTIALIAS_MODE_ALIASED);
             if (rect.sprite) {
                 if(rect.mask) {
@@ -776,7 +780,8 @@ private:
             brush_->SetOpacity(1.0f);
             if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
         }
-        if(frameForeground_)frameForeground_(drawingTarget_.Get(),width_,height_);
+        if(frameForeground_&&(!foregroundBoundary_||*foregroundBoundary_>=rectangles_.size()))
+            frameForeground_(drawingTarget_.Get(),width_,height_);
         HRESULT uploaded = S_OK;
         if (foreground && fw > 0 && fh > 0) {
             if (!overlay_ || fw != overlayWidth_ || fh != overlayHeight_) {

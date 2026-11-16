@@ -24,10 +24,10 @@ struct PreviewSurface : Surface {
         drawing->SetTarget(bitmap.Get());
         drawing->SetDpi(96,96);
     }
-    void render(const PreviewScene& scene,double time) {
+    void render(const PreviewScene& scene,double time,const PlayFrame* play=nullptr) {
         drawing->BeginDraw();
         drawing->Clear(D2D1::ColorF(0,0,0));
-        scene.draw(drawing.Get(),time,width,height);
+        scene.draw(drawing.Get(),time,width,height,play);
         hr(drawing->EndDraw());
         context->CopyResource(staging.Get(),texture.Get());
     }
@@ -292,15 +292,16 @@ int wmain(int argc,wchar_t** argv) try {
     hr(initialized);
     struct Apartment {~Apartment(){CoUninitialize();}} apartment;
     if(argc==3) {
-        const bool play=std::wstring_view(argv[1])==L"--real-play";
-        require(play||std::wstring_view(argv[1])==L"--real-fhd","expected --real-fhd or --real-play");
+        const std::wstring_view mode=argv[1];
+        const bool play=mode==L"--real-play"||mode==L"--real-play-fhd";
+        require(play||mode==L"--real-fhd","expected --real-fhd, --real-play or --real-play-fhd");
         Options options;
         options.previewIncludes=true;
         auto result=parse(argv[2],options);
         if(!result)for(const auto& diagnostic:result.diagnostics)
             if(diagnostic.error)std::cerr<<diagnostic.line<<": "<<diagnostic.message<<"\n";
         require(bool(result),"real LR2 parse failed");
-        if(!play) {
+        if(mode==L"--real-fhd"||mode==L"--real-play-fhd") {
             result.document->header.width=1920;
             result.document->header.height=1080;
         }
@@ -315,15 +316,27 @@ int wmain(int argc,wchar_t** argv) try {
             require(scene.layerCount()>0&&scene.playLanes(640,480).has_value(),"real LR2 playfield layout");
             for(int lane=0;lane<8;++lane)require(scene.noteSprite(lane,0).bitmap!=nullptr,"real LR2 tap sprite missing");
         }
-        output.render(scene,750);
+        PlayFrame frame;
+        frame.readyAge=frame.playAge=750;
+        frame.bgaEnabled=true;
+        frame.judge=5;frame.judgementAge=80;frame.combo=12;frame.gauge=82;frame.bpm=140;
+        frame.keyOn[1]=100;frame.bomb[1]=80;
+        output.render(scene,750,play?&frame:nullptr);
         const auto early=output.frameSignature();
-        output.render(scene,1250);
+        frame.readyAge=frame.playAge=1250;
+        frame.judgementAge=150;frame.gauge=84;
+        frame.keyOn[1]=-1;frame.keyOff[1]=30;
+        output.render(scene,1250,play?&frame:nullptr);
         const auto later=output.frameSignature();
         require(early&&later&&early!=later,"real LR2 animation changes rendered pixels");
         std::cout<<scene.imageCount()<<" textures, "<<scene.layerCount()<<" layers\n";
         return 0;
     }
     const auto path=std::filesystem::path(argv[1])/"LR2files"/"Play"/"play.lr2skin";
+    ImageSource digitSheet;
+    digitSheet.values={0,0,0,0,464,31,11,1,0,0};
+    require(imageGrid(digitSheet,462,31).has_value(),"Unused grid remainder must not reject LITONE5's BPM atlas");
+    require(!imageGrid(digitSheet,461,31),"A sampled grid cell must stay inside the bitmap");
     fixture(path);
     auto result=parse(path);
     require(bool(result),"fixture parse");

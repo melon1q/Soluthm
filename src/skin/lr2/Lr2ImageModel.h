@@ -8,6 +8,7 @@
 
 namespace sevenmania::skin::lr2 {
 using Destination = std::array<int,19>;
+enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Count };
 struct ImageSource {
     std::array<int,10> values{};
     std::vector<Destination> destinations;
@@ -15,7 +16,21 @@ struct ImageSource {
     Diagnostic location;
     int acceleration{}, blend{}, filter{}, center{}, loop{}, timer{};
     std::array<int,3> conditions{};
+    LayerKind kind{};
+    std::array<int,5> parameters{};
 };
+inline std::optional<LayerKind> layerKind(std::string_view name,bool play) noexcept {
+    if(name=="IMAGE")return LayerKind::Image;
+    if(name=="JUDGELINE")return LayerKind::JudgeLine;
+    if(!play)return std::nullopt;
+    if(name=="LINE")return LayerKind::MeasureLine;
+    if(name=="NOWJUDGE_1P")return LayerKind::Judge;
+    if(name=="NOWCOMBO_1P")return LayerKind::Combo;
+    if(name=="NUMBER")return LayerKind::Number;
+    if(name=="GROOVEGAUGE")return LayerKind::Gauge;
+    if(name=="BGA")return LayerKind::Bga;
+    return std::nullopt;
+}
 using ColorKey = std::array<int,3>;
 enum class PlayNotePart { Tap, Start, Body, End, HeldBody, Mine, Count };
 inline constexpr std::size_t playNoteParts=static_cast<std::size_t>(PlayNotePart::Count);
@@ -38,6 +53,7 @@ struct ImageModel {
     std::vector<ImageSource> sources;
     std::array<std::array<std::optional<ImageSource>,playNoteParts>,8> noteSources;
     std::array<std::optional<Destination>,8> tapDestinations;
+    std::optional<std::size_t> noteOrder;
 };
 struct ImageGrid { int x, y, width, height, columns, rows; };
 struct ImageFrame {
@@ -50,14 +66,17 @@ inline std::optional<ImageGrid> imageGrid(const ImageSource& source,int imageWid
     const auto& v=source.values;
     const int x=v[2], y=v[3], w=v[4]==-1?imageWidth:v[4], h=v[5]==-1?imageHeight:v[5];
     const int columns=std::max(1,v[6]), rows=std::max(1,v[7]);
-    if(imageWidth<=0||imageHeight<=0||x<0||y<0||w<=0||h<=0||x>imageWidth-w||y>imageHeight-h||
-       w<columns||h<rows||columns>4096||rows>4096)return std::nullopt;
+    if(imageWidth<=0||imageHeight<=0||x<0||y<0||w<columns||h<rows||columns>4096||rows>4096)return std::nullopt;
+    // A divisible grid samples only complete cells. Some skins include unused
+    // remainder pixels in the declared rectangle beyond the atlas edge.
+    if(x>imageWidth-w/columns*columns||y>imageHeight-h/rows*rows)return std::nullopt;
     return ImageGrid{x,y,w/columns,h/rows,columns,rows};
 }
 
 inline std::optional<ImageFrame> sampleImage(const ImageSource& source,const ImageGrid& grid,
                                              double milliseconds,float outputWidth,float outputHeight,
-                                             unsigned designWidth,unsigned designHeight) noexcept {
+                                             unsigned designWidth,unsigned designHeight,
+                                             std::optional<double> spriteMilliseconds=std::nullopt) noexcept {
     const auto& keys=source.destinations;
     if(keys.empty()||!designWidth||!designHeight||!std::isfinite(milliseconds)||milliseconds<0||
        outputWidth<=0||outputHeight<=0)return std::nullopt;
@@ -87,7 +106,8 @@ inline std::optional<ImageFrame> sampleImage(const ImageSource& source,const Ima
     };
     const auto size=[&](std::size_t i){return std::lerp(std::abs(float(a[i])),std::abs(float(b[i])),t);};
     const int cycle=source.values[8], count=grid.columns*grid.rows;
-    const int frame=cycle>0?std::min(count-1,int(std::fmod(milliseconds,double(cycle))*count/cycle)):0;
+    const double spriteTime=spriteMilliseconds.value_or(milliseconds);
+    const int frame=cycle>0&&spriteTime>=0?std::min(count-1,int(std::fmod(spriteTime,double(cycle))*count/cycle)):0;
     constexpr float pivotX[]{.5f,0,.5f,1,0,.5f,1,0,.5f,1};
     constexpr float pivotY[]{.5f,1,1,1,.5f,.5f,.5f,0,0,0};
     const int center=std::clamp(source.center,0,9);
@@ -131,9 +151,16 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
         return e==std::errc{}&&p==s.data()+s.size();
     };
     ColorKey colorKey{0,255,0};
-    std::optional<std::size_t> currentImage,currentJudgeLine;
+    std::array<std::optional<std::size_t>,static_cast<std::size_t>(LayerKind::Count)> currentLayers{};
+    std::array<std::optional<std::size_t>,6> currentJudges{},currentCombos{};
+    const auto currentLayer=[&](LayerKind kind,int id)->std::optional<std::size_t>& {
+        if(kind==LayerKind::Judge)return currentJudges[id];
+        if(kind==LayerKind::Combo)return currentCombos[id];
+        return currentLayers[static_cast<std::size_t>(kind)];
+    };
     for(const auto& c:document.commands) {
         if(!c.enabled)continue;
+        const auto kind=c.name.size()>4?layerKind(std::string_view(c.name).substr(4),play):std::nullopt;
         if(c.name=="TRANSCOLOR") {
             ColorKey next{};
             bool valid=c.fields.size()>=4;
@@ -154,16 +181,22 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
                 read(c,1,lane) && lane>=0 && lane<8;
             for(std::size_t i=0;valid&&i<=4;++i)valid=read(c,i+2,key[i]);
             if(!valid||key[3]<=0||key[4]<=0)warn(c,"Invalid 7KEY DST_NOTE geometry");
-            else if(!out.tapDestinations[lane])out.tapDestinations[lane]=key;
+            else if(!out.tapDestinations[lane]) {
+                out.tapDestinations[lane]=key;
+                if(!out.noteOrder)out.noteOrder=out.sources.size();
+            }
         } else if(const auto part=play?playNotePart(c.name):std::nullopt;
-                  c.name=="SRC_IMAGE"||c.name=="SRC_JUDGELINE"||part) {
+                  (kind&&c.name.starts_with("SRC_"))||part) {
             const bool note=part.has_value();
-            const bool judgeLine=c.name=="SRC_JUDGELINE";
-            auto& current=judgeLine?currentJudgeLine:currentImage;
-            if(!note)current.reset();
             ImageSource source;
-            bool valid=c.fields.size()>2 && !c.fields[2].empty();
+            int id=0;
+            if(kind&&(*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&
+               (!read(c,1,id)||id<0||id>5)) {warn(c,"Invalid LR2 judgement index");continue;}
+            if(!note)currentLayer(*kind,id).reset();
+            bool valid=kind==LayerKind::Bga||(c.fields.size()>2 && !c.fields[2].empty());
             for(std::size_t i=0;i<source.values.size();++i)valid=read(c,i+1,source.values[i])&&valid;
+            if(kind==LayerKind::Number||kind==LayerKind::Combo||kind==LayerKind::Gauge||kind==LayerKind::Judge)
+                for(std::size_t i=0;i<source.parameters.size();++i)valid=read(c,i+11,source.parameters[i])&&valid;
             if(!valid) {
                 if(!diagnostics)return std::nullopt;
                 warn(c,"Invalid SRC_IMAGE fields"); continue;
@@ -184,16 +217,20 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
                 }
                 auto& entry=parts[static_cast<std::size_t>(*part)];
                 if(!entry)entry=std::move(source);
-            } else if(!judgeLine||source.values[0]==0) {
-                current=out.sources.size();
+            } else if((*kind!=LayerKind::JudgeLine&&*kind!=LayerKind::MeasureLine)||source.values[0]==0) {
+                source.kind=*kind;
+                currentLayer(*kind,id)=out.sources.size();
                 out.sources.push_back(std::move(source));
             } else warn(c,"Unsupported SRC_JUDGELINE player index");
         } else if(c.name=="SRC_IMAGESET") {
-            currentImage.reset();
-        } else if(c.name=="DST_IMAGE"||c.name=="DST_JUDGELINE") {
-            const auto index=c.name=="DST_JUDGELINE"?currentJudgeLine:currentImage;
+            currentLayer(LayerKind::Image,0).reset();
+        } else if(kind&&c.name.starts_with("DST_")) {
+            int id=0;
+            if((*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&
+               (!read(c,1,id)||id<0||id>5)) {warn(c,"Invalid LR2 judgement index");continue;}
+            const auto index=currentLayer(*kind,id);
             if(!index) {warn(c,"Image destination has no supported source"); continue;}
-            if(c.name=="DST_JUDGELINE") {
+            if(*kind==LayerKind::JudgeLine||*kind==LayerKind::MeasureLine) {
                 int player=-1;
                 if(c.fields.size()<2||!read(c,1,player)||player!=0) {
                     warn(c,"Unsupported DST_JUDGELINE player index"); continue;

@@ -54,8 +54,9 @@ bool prepareSelectedChartData(bool deferred=false) {
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
     gMissBgaUntil = 0;
     gBgaRaster.reset();
-    if(deferred)gBgaRaster.begin(gCharts[static_cast<size_t>(index)],gWindowWidth,gWindowHeight,gPlayhead);
-    else gBgaRaster.start(gCharts[static_cast<size_t>(index)], gWindowWidth, gWindowHeight, gPlayhead);
+    const auto bgaCanvas=playBgaCanvas();
+    if(deferred)gBgaRaster.begin(gCharts[static_cast<size_t>(index)],bgaCanvas.right,bgaCanvas.bottom,gPlayhead);
+    else gBgaRaster.start(gCharts[static_cast<size_t>(index)],bgaCanvas.right,bgaCanvas.bottom,gPlayhead);
     gBgaBackplateDirty = true;
     updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
     gJudgementText.clear();

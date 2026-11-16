@@ -26,16 +26,35 @@ void verifyLr2Play(const std::filesystem::path& output) {
         pixels.insert(pixels.end(),{0,0,red,255});
     }
     save(dir/L"notes.png",pixels,8,1);
+    Bytes digits;
+    for(BYTE i=0;i<10;++i)digits.insert(digits.end(),{0,BYTE(50+20*i),0,255});
+    save(dir/L"digits.png",digits,10,1);
+    save(dir/L"bga.png",Bytes{255,0,0,255},1,1);
     const auto writeSkin=[&](bool missing) {
         std::ofstream skin(gLr2PlayFile);
-        skin<<"#INFORMATION,0,LR2 play test,SevenMania\n#IMAGE,notes.png\n#IMAGE,missing.png\n"
-            "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,640,480,0,255,0,0,60\n";
+        skin<<"#INFORMATION,0,LR2 play test,SevenMania\n#IMAGE,notes.png\n#IMAGE,missing.png\n#IMAGE,digits.png\n"
+            "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,640,480,0,255,0,0,60\n"
+            "#SRC_BGA,0,0\n#DST_BGA,0,0,460,10,100,100,0,255,255,255,255,1,0,0,0,0,0,41\n"
+            "#SRC_LINE,0,111,0,0,1,1,1,1\n#DST_LINE,0,0,20,350,350,1,0,255,255,255,255\n"
+            "#SRC_IMAGE,0,0,4,0,1,1\n#DST_IMAGE,0,0,20,250,25,100,0,255,255,255,255,1,0,0,0,0,100\n"
+            "#SRC_IMAGE,0,0,5,0,1,1\n#DST_IMAGE,0,0,60,250,5,100,0,255,255,255,255,1,0,0,0,-1,120\n"
+            "#DST_IMAGE,0,100,60,250,5,100,0,0,255,255,255\n";
         for(int lane=0;lane<8;++lane) {
             skin<<"#SRC_NOTE,"<<lane<<','<<(missing&&lane==7?1:0)<<','<<lane<<",0,1,1\n";
             skin<<"#DST_NOTE,"<<lane<<",0,"<<20+lane*45<<",330,"<<25+lane<<",20\n";
         }
         skin<<"#SRC_LN_START,1,0,2,0,1,1\n#SRC_LN_END,1,0,3,0,1,1\n"
-            "#SRC_LN_BODY,1,0,4,0,2,1,2,1,300,71\n#SRC_MINE,2,0,6,0,1,1\n";
+            "#SRC_LN_BODY,1,0,4,0,2,1,2,1,300,71\n#SRC_MINE,2,0,6,0,1,1\n"
+            "#SRC_NOWJUDGE_1P,5,0,2,0,1,1,1,1\n"
+            "#DST_NOWJUDGE_1P,5,0,25,335,8,8,0,255,255,255,255,1,0,0,0,-1,46\n"
+            "#DST_NOWJUDGE_1P,5,250,25,335,8,8,0,255,255,255,255\n"
+            "#SRC_NOWCOMBO_1P,5,2,0,0,10,1,10,1,0,0,0,0,1\n"
+            "#DST_NOWCOMBO_1P,5,0,20,0,8,8,0,255,255,255,255,1,0,0,0,-1,46\n"
+            "#DST_NOWCOMBO_1P,5,250,20,0,8,8,0,255,255,255,255\n"
+            "#SRC_NUMBER,0,2,0,0,10,1,10,1,0,0,101,1,2\n"
+            "#DST_NUMBER,0,0,470,130,8,8,0,255,255,255,255\n"
+            "#SRC_GROOVEGAUGE,0,0,0,0,4,1,4,1,0,0,4\n"
+            "#DST_GROOVEGAUGE,0,0,420,160,4,8,0,255,255,255,255\n";
     };
     writeSkin(false);
     const int savedWidth=gWindowWidth,savedHeight=gWindowHeight;
@@ -44,6 +63,7 @@ void verifyLr2Play(const std::filesystem::path& output) {
     auto chart=savedChart;
     chart.notes.clear();
     for(int lane=0;lane<8;++lane)chart.notes.push_back({lane,1.0});
+    chart.measureTimes={2};
     gCharts[0]=chart;
     gWindowWidth=640;gWindowHeight=480;refreshUiScale();
     ensureBackBuffer(nullptr,640,480);
@@ -78,6 +98,7 @@ void verifyLr2Play(const std::filesystem::path& output) {
         require(gLr2PlayScene->noteSprite(lane,1000).bitmap!=nullptr,"LR2 note atlas missing");
     }
     require((capture[350*640+25]&0xffffff)==60,"note bottom did not meet the LR2 judgement baseline");
+    require((capture[230*640+25]&0xffffff)==0xffffff,"LR2 measure line does not use note scroll position");
     capture=render(1.05);
     require((capture[345*640+25]&0xffffff)==colors[0]&&(capture[352*640+25]&0xffffff)==60,
         "late tap should be clipped at the LR2 judgement baseline");
@@ -100,6 +121,41 @@ void verifyLr2Play(const std::filesystem::path& output) {
     require(at(1,280)==colors[5]&&at(2,340)==60,"held-body timer or consumed mine mismatch");
     gHolds[1]={};gMineHit.clear();
     gCharts[0]=chart;gHit.assign(8,false);
+    gLr2Play.keyOn[0]=.9;gPressed[0]=true;
+    gLr2Play.judge=5;gLr2Play.judgeAt=.9;gLr2Play.counts={2,2,0,0,0};
+    gFeedback.reset();gFeedback.addCombo(1);
+    const auto savedGaugeMode=gGrooveGaugeMode;
+    gGrooveGaugeMode=GrooveGaugeMode::Normal;
+    gGrooveGauge.configure(8,GrooveGaugeMode::Normal);
+    const int savedBgaBrightness=gBgaBrightness,savedBgaDarkness=gBgaDarkness;
+    gBgaBrightness=100;gBgaDarkness=0;
+    auto& playChart=gCharts[0];
+    playChart.bitmaps[L"01"]=dir/L"bga.png";
+    playChart.bga={{0,bms::BgaLayer::Base,L"01"}};
+    gBgaActiveImages={L"01",L"",L"",L""};
+    gBgaRaster.start(playChart,480,480,1);
+    gBgaBackplateDirty=true;
+    const auto pixel=[&](int x,int y){return capture[y*640+x]&0xffffff;};
+    capture=render(1.0);
+    require(pixel(25,270)==colors[4]&&pixel(25,338)==colors[2],"key beam or judgement layer order");
+    if(pixel(47,338)!=0x004600||pixel(472,132)!=0x006e00)
+        std::cerr<<"combo="<<pixel(47,338)<<", EX="<<pixel(472,132)<<"\n";
+    require(pixel(47,338)==0x004600,"combo atlas digit");
+    require(pixel(472,132)==0x006e00,"EX score atlas digit");
+    if(pixel(422,162)!=colors[1]||pixel(462,162)!=colors[3])
+        std::cerr<<"gauge="<<gLr2Play.frame.gauge<<", pixels="<<pixel(422,162)<<","<<pixel(462,162)<<"\n";
+    require(pixel(422,162)==colors[1]&&pixel(462,162)==colors[3],"filled and empty groove gauge segments");
+    require(pixel(510,50)==0x0000ff&&pixel(459,50)==60,"chart BGA must be clipped to its authored destination");
+    gPressed[0]=false;gLr2Play.keyOff[0]=1;
+    gBgaBrightness=0;
+    capture=render(1.05);
+    require(pixel(25,270)==60&&pixel(62,270)!=60&&pixel(510,50)==60,"release timer and BGA off option");
+    capture=render(1.3);
+    require(pixel(62,270)==60&&pixel(25,338)!=colors[2],"release and judgement animation did not expire");
+    gBgaBrightness=savedBgaBrightness;gBgaDarkness=savedBgaDarkness;
+    gGrooveGaugeMode=savedGaugeMode;
+    gBgaRaster.reset();gBgaActiveImages={};gBgaBackplateDirty=true;gFeedback.reset();
+    gCharts[0]=chart;
     writeSkin(true);
     loadLr2PlaySkin(chart);
     require(gLr2PlayScene!=nullptr,"missing image prevented LR2 layout");

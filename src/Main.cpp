@@ -381,6 +381,23 @@ CompositionPresenter gCompositionPresenter;
 std::filesystem::path gLr2PlayFile;
 unsigned gLr2PlayWidth{},gLr2PlayHeight{};
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
+struct Lr2PlayState {
+    std::array<double,8> keyOn{},keyOff{},bomb{};
+    std::array<int,5> counts{};
+    std::vector<double> measurePositions;
+    std::vector<float> visibleMeasures;
+    sevenmania::skin::lr2::PlayFrame frame;
+    double judgeAt=-1, start{}, gaugeUpAt=-1, gaugeFullAt=-1, previousGauge=-1;
+    double minBpm{},maxBpm{};
+    int judge=-1,noteCount{};
+    bool hasLongNotes{};
+    void resetTimers(double time) {
+        keyOn.fill(-1);keyOff.fill(-1);bomb.fill(-1);counts.fill(0);
+        judge=-1;judgeAt=gaugeUpAt=gaugeFullAt=previousGauge=-1;start=time;
+        frame={};visibleMeasures.clear();
+    }
+    Lr2PlayState() {resetTimers(0);}
+} gLr2Play;
 bool gLr2GpuFailed{};
 #endif
 SystemResources gSystemResources;
@@ -1115,6 +1132,9 @@ bool handleSettingsCaptureMessage(UINT message, WPARAM key, LPARAM data) {
 void setJudgement(const std::wstring& text, COLORREF color) {
     gTimingHint=0;
     gSkinJudgementGrade=text==L"MINE"?5:-1;gSkinJudgementAt=std::chrono::steady_clock::now();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2PlayScene){gLr2Play.judge=text==L"MINE"?0:-1;gLr2Play.judgeAt=gPlayhead;}
+#endif
     const auto now = std::chrono::steady_clock::now();
     const bool alreadyVisible = !gJudgementText.empty() && now < gJudgementUntil;
     gJudgementText = text;
@@ -1150,7 +1170,7 @@ void resetMines() {
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size()))
         gMineHit.resize(gCharts[gActiveChartIndex].mines.size());
 }
-void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
+void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2, bool missed=false) {
     BMS_PERF_SCOPE(judgeLogicMs);BMS_PERF_COUNT(judgements);BMS_PERF_EVENT(3,static_cast<int>(judgement),gPlayhead);
     if (gShowingResult||gAccuracyRestartPending) return;
     auto gaugeJudgement=judgement;
@@ -1165,6 +1185,14 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     case TimingJudgement::Poor: setJudgement(L"POOR", RGB(248, 113, 113)); break;
     }
     gSkinJudgementGrade=static_cast<int>(judgement);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2PlayScene) {
+        gLr2Play.judge=missed?0:5-static_cast<int>(judgement);
+        if(scoreUnits>0)gLr2Play.counts[static_cast<std::size_t>(judgement)]+=scoreUnits;
+    }
+#else
+    (void)missed;
+#endif
     requestAccuracyRestart(judgement);
     if (gPlaying && !gAccuracyRestartPending && !gPractice.enabled && !gNoInputBenchmark && gGrooveGauge.depleted()) finishPlayback();
 }
@@ -1202,6 +1230,9 @@ void showHoldCombo(unsigned ticks) {
     // only to the existing head/release judgements.
     setJudgement(L"GREAT", RGB(255, 214, 20));
     gJudgementRainbow = true;gSkinJudgementGrade=0;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2PlayScene)gLr2Play.judge=5;
+#endif
 }
 
 int bgaLayerIndex(bms::BgaLayer layer) {
@@ -2006,6 +2037,7 @@ void beginSelectedChart(bool practice) {
 void loadLr2PlaySkin(const bms::Chart& chart) {
     using namespace sevenmania::skin::lr2;
     gLr2PlayScene.reset();
+    gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;
     if(gLr2PlayFile.empty()||chart.mode!=bms::ChartMode::SevenKey)return;
     if(!gCompositionEnabled) {
@@ -2015,13 +2047,38 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     try {
         Options options;
         options.previewIncludes=true;
+        PlayFrame initial;
+        initial.bgaEnabled=gBgaBrightness>0;
+        initial.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
+        initial.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
+        initial.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
+        initial.difficulty=chart.difficulty;
+        initial.minBpm=initial.maxBpm=chart.initialBpm;
+        for(const auto& event:chart.tempos) {
+            initial.minBpm=std::min(initial.minBpm,event.bpm);
+            initial.maxBpm=std::max(initial.maxBpm,event.bpm);
+        }
+        options.condition=[&](int id)->std::optional<bool> {
+            if(const auto enabled=initial.option(std::abs(id)))return *enabled==(id>0);
+            return std::nullopt;
+        };
         auto result=parse(gLr2PlayFile,options);
         auto scene=std::make_unique<PreviewScene>();
         if(result&&gLr2PlayWidth) {
             result.document->header.width=gLr2PlayWidth;
             result.document->header.height=gLr2PlayHeight;
         }
-        if(result&&scene->load(*result.document,result.diagnostics,true))gLr2PlayScene=std::move(scene);
+        if(result&&scene->load(*result.document,result.diagnostics,true)) {
+            gLr2Play.start=gPractice.enabled?gPractice.startSeconds:0;
+            gLr2Play.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
+            gLr2Play.hasLongNotes=initial.hasLongNotes;
+            gLr2Play.minBpm=initial.minBpm;gLr2Play.maxBpm=initial.maxBpm;
+            auto& positions=gLr2Play.measurePositions;
+            positions.reserve(chart.measureTimes.size());
+            for(double seconds:chart.measureTimes)positions.push_back(bms::scrollPositionSeconds(chart,seconds));
+            std::sort(positions.begin(),positions.end());
+            gLr2PlayScene=std::move(scene);
+        }
         for(const auto& diagnostic:result.diagnostics) {
             const auto message=diagnostic.source.wstring()+L":"+std::to_wstring(diagnostic.line)+
                 L" "+std::filesystem::path(std::u8string(diagnostic.message.begin(),diagnostic.message.end())).wstring()+L"\n";
@@ -2033,6 +2090,15 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     if(!gLr2PlayScene)OutputDebugStringW(L"LR2 play skin preparation failed. Using SevenMania skin.\n");
 }
 #endif
+RECT playBgaCanvas() noexcept {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2PlayScene&&!gLr2GpuFailed&&gLr2PlayScene->hasBga()) {
+        const int size=std::min(gWindowWidth,gWindowHeight);
+        return {0,0,size,size};
+    }
+#endif
+    return {0,0,gWindowWidth,gWindowHeight};
+}
 #include "PlaybackLoading.inl"
 #include "PlaybackLoadRuntime.inl"
 
@@ -2162,6 +2228,9 @@ void restartPlayback() {
     setSevenManiaSkinAnimationPaused(false);
 #endif
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2PlayScene)gLr2Play.resetTimers(gPlayhead);
+#endif
     gHit.assign(chart.notes.size(), false);
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(chart)));
@@ -2188,7 +2257,8 @@ void restartPlayback() {
     gComboPop.reset();
     gJudgementPop.reset();
     gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
-    gBgaRaster.start(chart, gWindowWidth, gWindowHeight, gPlayhead);
+    const auto bgaCanvas=playBgaCanvas();
+    gBgaRaster.start(chart,bgaCanvas.right,bgaCanvas.bottom,gPlayhead);
     if (!chart.fallbackVideo.empty()) {
         gVideoBga.request(std::max(0.0, gPlayhead - gBgaVideoStartSeconds), gWindowWidth, gWindowHeight);
         gVideoBga.waitUntilPrepared();
@@ -2270,6 +2340,9 @@ void pressLane(int lane) {
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     updateBgaState(chart, gPlayhead);
     gPressed[static_cast<size_t>(lane)] = true;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2PlayScene&&lane<8) {gLr2Play.keyOn[lane]=gPlayhead;gLr2Play.keyOff[lane]=-1;}
+#endif
     gBgaSwitch.press(chart,lane,gPlayhead);
     if (lane == 0) gScratchDisc.update(gPlayhead, true);
     gKeyBeams.setPressed(lane, true, gPlayhead);
@@ -2283,6 +2356,9 @@ void pressLane(int lane) {
         gHit[static_cast<size_t>(nearest)] = true;
         const auto& note = notes[static_cast<size_t>(nearest)];
         const auto grade=*bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/playbackTimingScale(),gJudgementProfile);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(gLr2PlayScene&&lane<8&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
+#endif
         if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
         if (note.longNote()) {
             gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,judgeT,note.mode,grade);
@@ -2318,6 +2394,9 @@ void releaseLaneInput(int lane) {
         resolveHold(lane,gHolds[lane].release(judgeT,currentJudgementWindows().goodMs/1000.0*playbackTimingScale()));
     }
     gPressed[lane]=false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2PlayScene&&lane<8) {gLr2Play.keyOff[lane]=gPlayhead;gLr2Play.keyOn[lane]=-1;}
+#endif
     if(lane==0)gScratchDisc.update(gPlayhead,false);
     gKeyBeams.setPressed(lane,false,gPlayhead);
     InvalidateRect(gWindow,nullptr,FALSE);
@@ -2426,7 +2505,7 @@ void updatePlaybackFrame() {
         if(!gHit[i] && bms::laneNoteExpired(chart,notes[i],judgeT,playbackTimingScale(),gJudgementProfile)) {
             gHit[i]=true;
             if(notes[i].longNote())gLingeringLongNotes.push_back(i);
-            showTimingJudgement(TimingJudgement::Poor);
+            showTimingJudgement(TimingJudgement::Poor,2,true);
             if(!gPlaying||gAccuracyRestartPending)return;
             if(bms::applyMissedChargeTail(gGrooveGauge,notes[i]) && gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return;}
         }
@@ -3170,19 +3249,22 @@ bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
 }
 
 void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
-    int fieldX, int laneWidth, int top, int judgeY, int scratchWidth = 0) {
+    int fieldX, int laneWidth, int top, int judgeY, int scratchWidth = 0,
+    std::uint64_t* lr2Revision = nullptr) {
     const RECT bgaViewport=playBgaViewport();
-    const bool customViewport=bgaViewport.left!=0||bgaViewport.top!=0||bgaViewport.right!=client.right||bgaViewport.bottom!=client.bottom;
-    if(gPlaybackLoad.preparing()){FillRect(dc,&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));return;}
+    const bool customViewport=lr2Revision||bgaViewport.left!=0||bgaViewport.top!=0||bgaViewport.right!=client.right||bgaViewport.bottom!=client.bottom;
+    if(gPlaybackLoad.preparing()){if(!lr2Revision)FillRect(dc,&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));return;}
     const auto layout=bms::chartLayout(chart,fieldX,laneWidth,scratchWidth>0?scratchWidth:laneWidth);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
     gBgaRaster.canvas(width, height);
     if (gBgaRaster.update(gPlayhead)) gBgaBackplateDirty = true;
-    const bool hybrid = hybridRendererEnabled && gGpuFrame && dc == gBackBufferDc && gBackBufferPixels;
+    const bool hybrid = !lr2Revision && hybridRendererEnabled && gGpuFrame && dc == gBackBufferDc && gBackBufferPixels;
     static bool previousHybrid = false;
+    static bool previousLr2 = false;
     static uint64_t backgroundGeneration = 0, backdropRevision = 0;
     if (previousHybrid != hybrid) { gBgaBackplateDirty = true; previousHybrid = hybrid; }
+    if(previousLr2!=(lr2Revision!=nullptr)) {previousLr2=lr2Revision!=nullptr;gBgaBackplateDirty=true;}
     const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
     if(bgaTime>=0 && (!hybridRendererEnabled || gBgaBrightness>0)) {
         int videoWidth=width,videoHeight=height;
@@ -3219,7 +3301,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     if(previousSwitch!=switchFrame.id){gBgaBackplateDirty=true;previousSwitch=switchFrame.id;}
 
     if (!ensureBgaBackplate(dc, width, height)) {
-        fillRect(dc, client, RGB(10, 14, 21));
+        if(!lr2Revision)fillRect(dc, client, RGB(10, 14, 21));
         return;
     }
 
@@ -3304,7 +3386,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         if (!gDirectBgaFrame) {
             const RECT cacheRect{ 0, 0, width, height };
             GdiFlush();
-            std::fill_n(static_cast<uint32_t*>(gBgaBackplatePixels), static_cast<size_t>(width) * height, 0xff0a0e15u);
+            std::fill_n(static_cast<uint32_t*>(gBgaBackplatePixels), static_cast<size_t>(width) * height,
+                lr2Revision?0xff000000u:0xff0a0e15u);
             auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
             gBgaRaster.canvas(width, height);
             bool drewImage = false;
@@ -3358,6 +3441,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         ++backdropRevision;
         if (!gDirectBgaFrame || gDirectBgaFrame != previousFrame) ++backgroundGeneration;
     }
+    if(lr2Revision){*lr2Revision=backdropRevision;return;}
     if (hybrid) {
         gCompositionPresenter.setBgaViewport(bgaViewport);
         const auto regions = hybridCpuRegions(width, height, fieldX, layout.totalWidth());
@@ -4086,9 +4170,13 @@ void drawGameScreen(HDC dc) {
             right=std::max(right,edge.right);
         }
         layout.extent=right-fieldX;
-        gCompositionPresenter.setFrameForeground(nullptr);
         gCompositionPresenter.setFrameOverlay([](ID2D1RenderTarget* target,int width,int height) {
-            gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),std::max(0.,gPlayhead*1000),width,height);
+            if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge,
+                width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::BeforeNotes);
+        });
+        gCompositionPresenter.setFrameForeground([](ID2D1RenderTarget* target,int width,int height) {
+            if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge,
+                width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::AfterNotes);
         });
     }
 #endif
@@ -4127,6 +4215,67 @@ void drawGameScreen(HDC dc) {
     const double visibleAhead = (std::max(judgeY-top,fieldBottom-judgeY) + gNoteHeight) / std::max(0.001,std::abs(pixelsPerSecond));
     const double firstVisiblePosition = scrollPosition - visibleBehind - 0.01;
     const double lastVisiblePosition = scrollPosition + visibleAhead;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(lr2Play) {
+        auto& state=gLr2Play;
+        auto& frame=state.frame;
+        const auto age=[](double since){return since<0?-1.:std::max(0.,(gPlayhead-since)*1000);};
+        frame.elapsed=std::max(0.,gPlayhead-state.start);
+        frame.remaining=std::max(0.,chart.durationSeconds-gPlayhead);
+        frame.playAge=frame.elapsed*1000;
+        frame.readyAge=frame.playAge;
+        frame.judge=gChartOptions.crazy.contains(L"hidjudge")?-1:state.judge;
+        frame.judgementAge=frame.judge<0?-1:age(state.judgeAt);
+        for(std::size_t lane=0;lane<8;++lane) {
+            frame.keyOn[lane]=gPressed[lane]?age(state.keyOn[lane]):-1;
+            frame.keyOff[lane]=gPressed[lane]?-1:age(state.keyOff[lane]);
+            frame.bomb[lane]=age(state.bomb[lane]);
+            frame.hold[lane]=gHolds[lane].active()?std::max(0.,(judgePlayhead()-gHolds[lane].startSeconds())*1000):-1;
+        }
+        frame.combo=static_cast<int>(gFeedback.combo());
+        frame.maxCombo=static_cast<int>(gFeedback.maxCombo());
+        for(std::size_t grade=0;grade<frame.judgementCounts.size();++grade)
+            frame.judgementCounts[grade]=state.counts[grade]/2;
+        frame.noteCount=state.noteCount;
+        frame.exScore=state.counts[0]+state.counts[1]/2;
+        frame.points=gResultScore.value()/5;
+        frame.bpm=tempo?tempo->bpm:chart.initialBpm;
+        frame.minBpm=state.minBpm;
+        frame.maxBpm=state.maxBpm;
+        frame.hiSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
+        frame.laneCover=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
+        frame.gauge=gGrooveGauge.value();
+        if(state.previousGauge>=0&&frame.gauge>state.previousGauge)state.gaugeUpAt=gPlayhead;
+        if(frame.gauge>=100&&state.previousGauge<100)state.gaugeFullAt=gPlayhead;
+        if(frame.gauge<100)state.gaugeFullAt=-1;
+        state.previousGauge=frame.gauge;
+        frame.gaugeIncreaseAge=age(state.gaugeUpAt);
+        frame.gaugeMaxAge=age(state.gaugeFullAt);
+        frame.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
+        frame.judgeLineOffset=float(judgeY-normalJudgeY);
+        frame.hasLongNotes=state.hasLongNotes;
+        frame.difficulty=chart.difficulty;
+        frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
+        frame.bgaEnabled=gBgaBrightness>0;
+        frame.bga=nullptr;
+        if(frame.hasBga&&frame.bgaEnabled&&gLr2PlayScene->hasBga()) {
+            const auto canvas=playBgaCanvas();
+            std::uint64_t revision=0;
+            drawBgaBackplate(dc,chart,canvas,fieldX,laneWidth,top,judgeY,scratchWidth,&revision);
+            if(revision)frame.bga=gLr2PlayScene->updateBga(static_cast<const uint32_t*>(gBgaBackplatePixels),
+                canvas.right,canvas.bottom,revision);
+        }
+        state.visibleMeasures.clear();
+        const auto& positions=state.measurePositions;
+        for(auto bar=std::lower_bound(positions.begin(),positions.end(),firstVisiblePosition);
+            bar!=positions.end()&&*bar<=lastVisiblePosition;++bar) {
+            const double offset=noteY((*bar-scrollPosition)*pixelsPerSecond)-judgeY;
+            if(judgeY+offset>=top&&judgeY+offset<=(reverse?fieldBottom:judgeY))
+                state.visibleMeasures.push_back(static_cast<float>(offset));
+        }
+        frame.measureOffsets=state.visibleMeasures;
+    }
+#endif
     const bool fullScan=chart.nonMonotonicScroll || pixelsPerSecond<=0 || gChartOptions.speedEffect!=L"off";
     const auto firstNote = fullScan?chart.notes.begin():std::lower_bound(chart.notes.begin(), chart.notes.end(), firstVisiblePosition,
         [&](const bms::Note& note, double position) { return bms::scrollPositionSeconds(chart, note.timeSeconds) < position; });
@@ -4514,6 +4663,7 @@ void drawGameScreen(HDC dc) {
 #endif
     drawBenchmarkBadge(dc);
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
+    if(lr2Play)gCompositionPresenter.markFrameForegroundBoundary();
     if (gPaused) drawPauseOverlay(dc);
 }
 

@@ -192,6 +192,8 @@ class Parser {
         Branch branch;
         for(auto c:lines){
             const bool isControl=c.name=="IF"||c.name=="ELSEIF"||c.name=="ELSE"||c.name=="ENDIF";
+            const std::string_view name=c.name;
+            const bool isLayer=(name.starts_with("SRC_")||name.starts_with("DST_"))&&layerKind(name.substr(4),true).has_value();
             control(c,branch);c.enabled=isControl||!branch.skip;
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);
@@ -201,7 +203,7 @@ class Parser {
                 if(stack_.size()>=options_.limits.includeDepth)fail(c.source,c.line,"INCLUDE depth limit exceeded");
                 if(std::any_of(stack_.begin(),stack_.end(),[&](const auto& p){return _wcsicmp(p.c_str(),path.c_str())==0;}))fail(c.source,c.line,"INCLUDE cycle detected");
                 stack_.push_back(path);auto nested=read(path);body(nested,path);stack_.pop_back();
-            } else if(c.enabled&&!isControl&&c.name!="SETOPTION"&&c.name!="INCLUDE"&&c.name!="INFORMATION"&&c.name!="RESOLUTION"&&c.name!="CUSTOMOPTION"&&c.name!="CUSTOMFILE"&&c.name!="CUSTOMOFFSET"&&c.name!="IMAGE"&&c.name!="SRC_IMAGE"&&c.name!="DST_IMAGE"&&c.name!="TRANSCOLOR"&&!playNotePart(c.name)&&c.name!="DST_NOTE"&&c.name!="SRC_JUDGELINE"&&c.name!="DST_JUDGELINE") {
+            } else if(c.enabled&&!isControl&&!isLayer&&c.name!="SETOPTION"&&c.name!="INCLUDE"&&c.name!="INFORMATION"&&c.name!="RESOLUTION"&&c.name!="CUSTOMOPTION"&&c.name!="CUSTOMFILE"&&c.name!="CUSTOMOFFSET"&&c.name!="IMAGE"&&c.name!="TRANSCOLOR"&&!playNotePart(c.name)&&c.name!="DST_NOTE") {
                 if(unknownWords_.insert(c.name).second)warning(c,"Command preserved for later phases: "+c.name);
             }
         }
@@ -245,6 +247,11 @@ std::filesystem::path resolveAssetPath(const std::filesystem::path& root,
                                        const std::filesystem::path& declaringFile,
                                        const std::string& value) {
     return canonicalAssetPath(root,declaringFile,value);
+}
+std::filesystem::path resolveAssetDirectory(const std::filesystem::path& root,
+                                            const std::filesystem::path& declaringFile,
+                                            const std::string& value) {
+    return canonicalAssetPath(root,declaringFile,value,true);
 }
 Result parse(const std::filesystem::path& file,const Options& options) noexcept {
     try{return Parser(options).run(file);}catch(...){return {};}

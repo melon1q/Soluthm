@@ -61,4 +61,7 @@ Result parse(const std::filesystem::path& file,const Options& options = {}) noex
 std::filesystem::path resolveAssetPath(const std::filesystem::path& root,
                                        const std::filesystem::path& declaringFile,
                                        const std::string& value);
+std::filesystem::path resolveAssetDirectory(const std::filesystem::path& root,
+                                            const std::filesystem::path& declaringFile,
+                                            const std::string& value);
 }

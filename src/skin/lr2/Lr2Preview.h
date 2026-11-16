@@ -1,6 +1,7 @@
 #pragma once
 #include "Lr2ImageModel.h"
 #include <memory>
+#include <span>
 
 struct ID2D1DeviceContext;
 struct ID2D1Bitmap;
@@ -8,6 +9,22 @@ struct ID2D1Bitmap;
 namespace sevenmania::skin::lr2 {
 struct PlayLane { int left{}, right{}, noteBottom{}, noteHeight{}; };
 struct NoteSprite { ID2D1Bitmap* bitmap{}; float x{}, y{}, width{}, height{}; };
+struct PlayFrame {
+    std::array<double,8> keyOn{}, keyOff{}, hold{}, bomb{};
+    std::array<int,5> judgementCounts{};
+    std::span<const float> measureOffsets;
+    double judgementAge=-1, readyAge=-1, playAge=-1, gaugeIncreaseAge=-1, gaugeMaxAge=-1;
+    double gauge{}, bpm{}, minBpm{}, maxBpm{}, elapsed{}, remaining{}, hiSpeed{};
+    int judge=-1, combo{}, maxCombo{}, points{}, exScore{}, noteCount{}, laneCover{}, difficulty{};
+    float judgeLineOffset{};
+    bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, hasBga{}, hasLongNotes{};
+    ID2D1Bitmap* bga{};
+    PlayFrame() {keyOn.fill(-1);keyOff.fill(-1);hold.fill(-1);bomb.fill(-1);}
+    double timer(int id,double sceneMilliseconds) const noexcept;
+    std::optional<bool> option(int id) const noexcept;
+    std::optional<int> number(int id) const noexcept;
+};
+enum class DrawPass { All, BeforeNotes, AfterNotes };
 class PreviewScene {
 public:
     PreviewScene();
@@ -15,7 +32,10 @@ public:
     bool load(const Document& document, std::vector<Diagnostic>& diagnostics, bool play=false);
     bool prepare(ID2D1DeviceContext* target);
     void releaseDevice();
-    void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height) const;
+    void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height,
+              const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All) const;
+    bool hasBga() const noexcept;
+    ID2D1Bitmap* updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision);
     std::size_t imageCount() const noexcept;
     std::size_t layerCount() const noexcept;
     std::optional<std::array<PlayLane,8>> playLanes(int width,int height) const noexcept;

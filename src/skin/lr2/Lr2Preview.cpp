@@ -16,13 +16,18 @@ bool usesPreviewClock(int timer) {
     // Fadeout, failed and key-triggered timers need a game event.
     return timer<=0||timer==1||timer==40||timer==41;
 }
+bool usesPlayClock(int timer) {
+    return usesPreviewClock(timer)||timer==42||timer==44||timer==46||timer==446||
+        (timer>=50&&timer<=57)||(timer>=70&&timer<=77)||
+        (timer>=100&&timer<=107)||(timer>=120&&timer<=127);
+}
 
 std::filesystem::path assetPattern(std::string value) {
     std::replace(value.begin(),value.end(),'\\','/');
     return std::filesystem::path(detail::wide(value,"LR2 asset path")).lexically_normal();
 }
 
-std::filesystem::path resolveImagePath(const Document& document,const Diagnostic& location,const std::string& name) {
+std::filesystem::path resolveImagePath(const Document& document,const Diagnostic& location,const std::string& name,bool play) {
     const auto wildcard=name.find('*');
     if(wildcard==name.npos)return resolveAssetPath(document.root,location.source,name);
     if(name.find('*',wildcard+1)!=name.npos||name.find_first_of("/\\",wildcard)!=name.npos)
@@ -36,7 +41,29 @@ std::filesystem::path resolveImagePath(const Document& document,const Diagnostic
         resolved.replace(wildcard,1,file.defaultName);
         return resolveAssetPath(document.root,location.source,resolved);
     }
-    throw std::runtime_error("IMAGE wildcard has no matching CUSTOMFILE default");
+    if(!play)throw std::runtime_error("IMAGE wildcard has no matching CUSTOMFILE default");
+    // Some play skins ship a single mine atlas under a wildcard with no CUSTOMFILE.
+    const auto separator=name.find_last_of("/\\",wildcard);
+    const auto directoryName=separator==name.npos?std::string{}:name.substr(0,separator+1);
+    const auto directory=resolveAssetDirectory(document.root,location.source,directoryName.empty()?".":directoryName);
+    const auto filename=pattern.filename().wstring();
+    const auto star=filename.find(L'*');
+    const auto prefix=filename.substr(0,star),suffix=filename.substr(star+1);
+    std::filesystem::path match;
+    std::size_t entries=0;
+    for(const auto& entry:std::filesystem::directory_iterator(directory)) {
+        if(++entries>lr2::Limits{}.commands)throw std::runtime_error("IMAGE wildcard entry limit exceeded");
+        const auto candidate=entry.path().filename().wstring();
+        if(candidate.size()<prefix.size()+suffix.size()||
+           _wcsnicmp(candidate.c_str(),prefix.c_str(),prefix.size())||
+           _wcsicmp(candidate.c_str()+candidate.size()-suffix.size(),suffix.c_str())||
+           !entry.is_regular_file())continue;
+        if(!match.empty())throw std::runtime_error("IMAGE wildcard matches multiple assets without a CUSTOMFILE default");
+        match=entry.path().filename();
+    }
+    if(match.empty())throw std::runtime_error("IMAGE wildcard has no matching asset");
+    const auto utf8=match.u8string();
+    return resolveAssetPath(document.root,location.source,directoryName+std::string(utf8.begin(),utf8.end()));
 }
 
 Bytes decodeDds(IWICImagingFactory* factory,SkinResource& resource,const skin::Limits& limits,std::uint64_t remaining) {
@@ -172,6 +199,10 @@ struct PreviewScene::Impl {
         ComPtr<ID2D1Effect> color;
     };
     unsigned width{}, height{};
+    std::size_t noteOrder{};
+    bool hasBga{};
+    ComPtr<ID2D1Bitmap> bga;
+    std::uint64_t bgaRevision{};
     struct Note { std::size_t image; ImageGrid grid; int cycle,timer; };
     std::optional<std::array<PlayLane,8>> lanes;
     std::array<std::array<std::optional<Note>,playNoteParts>,8> notes;
@@ -184,6 +215,78 @@ PreviewScene::PreviewScene() : impl_(std::make_unique<Impl>()) {}
 PreviewScene::~PreviewScene() = default;
 std::size_t PreviewScene::imageCount() const noexcept {return impl_->images.size();}
 std::size_t PreviewScene::layerCount() const noexcept {return impl_->layers.size();}
+bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
+
+double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
+    if(id<=0)return sceneMilliseconds;
+    switch(id) {
+        case 1: return sceneMilliseconds;
+        case 40: return readyAge;
+        case 41: return playAge;
+        case 42: return gaugeIncreaseAge;
+        case 44: return gaugeMaxAge;
+        case 46: return judgementAge;
+        case 446: return combo>0?judgementAge:-1;
+    }
+    if(id>=50&&id<=57)return bomb[id-50];
+    if(id>=70&&id<=77)return hold[id-70];
+    if(id>=100&&id<=107)return keyOn[id-100];
+    if(id>=120&&id<=127)return keyOff[id-120];
+    return -1;
+}
+
+std::optional<bool> PlayFrame::option(int id) const noexcept {
+    if(id>=150&&id<=155)return difficulty==id-150;
+    if(id>=230&&id<=240)return static_cast<int>(std::clamp(gauge,0.,100.)/10)==id-230;
+    switch(id) {
+        case 30: return !bgaExtended;
+        case 31: return bgaExtended;
+        case 32: return !autoplay;
+        case 33: return autoplay;
+        case 34: case 38: case 50: case 81: case 82: case 160: return true;
+        case 35: case 36: case 37: case 39: case 51: case 80: case 83: case 84: return false;
+        case 40: return !bgaEnabled;
+        case 41: return bgaEnabled;
+        case 42: return !hardGauge;
+        case 43: return hardGauge;
+        case 170: return !hasBga;
+        case 171: return hasBga;
+        case 172: return !hasLongNotes;
+        case 173: return hasLongNotes;
+        case 176: return minBpm==maxBpm;
+        case 177: return minBpm!=maxBpm;
+        case 241: case 242: case 243: case 244: case 245: case 246: return judge==246-id;
+        case 270: return false;
+    }
+    return std::nullopt;
+}
+
+std::optional<int> PlayFrame::number(int id) const noexcept {
+    switch(id) {
+        case 10: return static_cast<int>(hiSpeed*100+.5);
+        case 14: return laneCover*10;
+        case 90: return static_cast<int>(maxBpm+.5);
+        case 91: return static_cast<int>(minBpm+.5);
+        case 71: case 101: return exScore;
+        case 72: return noteCount*2;
+        case 100: return points;
+        case 102: case 103: {
+            const int rate=noteCount?static_cast<int>(10000LL*exScore/(2LL*noteCount)):0;
+            return id==102?rate/100:rate%100;
+        }
+        case 104: return combo;
+        case 75: case 105: return maxCombo;
+        case 74: case 106: return noteCount;
+        case 107: return static_cast<int>(gauge/2)*2;
+        case 110: case 111: case 112: case 113: case 114: return judgementCounts[id-110];
+        case 160: return static_cast<int>(bpm+.5);
+        case 161: return static_cast<int>(elapsed)/60;
+        case 162: return static_cast<int>(elapsed)%60;
+        case 163: return static_cast<int>(remaining)/60;
+        case 164: return static_cast<int>(remaining)%60;
+    }
+    return std::nullopt;
+}
 
 bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagnostics,bool play) {
     auto next=std::make_unique<Impl>();
@@ -216,7 +319,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         slot.visited=true;
         const auto& [name,location,key]=model->images[index];
         try {
-            const auto path=resolveImagePath(document,location,name);
+            const auto path=resolveImagePath(document,location,name,play);
             auto [entry,inserted]=paths.try_emplace(path);
             auto& cached=entry->second;
             const auto checkBudget=[&](std::uint64_t size) {
@@ -282,24 +385,31 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     };
 
     std::optional<std::size_t> solidImages[2];
-    for(auto& source:model->sources) {
+    for(std::size_t order=0;order<model->sources.size();++order) {
+        auto& source=model->sources[order];
+        if(model->noteOrder==order)next->noteOrder=next->layers.size();
         const auto& location=source.location;
         const int index=source.values[1];
+        const bool bga=source.kind==LayerKind::Bga;
         const bool solid=index==110||index==111;
         if(source.destinations.empty()) {warn(location,"SRC_IMAGE has no valid DST_IMAGE"); continue;}
-        if(!solid&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
+        if(source.kind==LayerKind::Number&&!PlayFrame{}.number(source.parameters[0])) {
+            warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
+        }
+        if(!bga&&!solid&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
             warn(location,"Unsupported or undeclared SRC_IMAGE index: "+std::to_string(index)); continue;
         }
         if(source.blend<0||source.blend>2) {
             warn(location,"Unsupported DST_IMAGE blend: "+std::to_string(source.blend)); continue;
         }
-        if(!usesPreviewClock(source.timer)) {
-            warn(location,"DST_IMAGE gameplay timer is inactive in preview: "+std::to_string(source.timer)); continue;
+        if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))) {
+            warn(location,"Unsupported destination timer: "+std::to_string(source.timer)); continue;
         }
         bool visible=true;
         for(const int condition:source.conditions) {
             if(!condition)continue;
             if(condition==std::numeric_limits<int>::min()) {visible=false; break;}
+            if(play&&PlayFrame{}.option(std::abs(condition)).has_value())continue;
             const auto found=document.optionValues.find(std::abs(condition));
             if(found==document.optionValues.end()) {
                 warn(location,"DST_IMAGE condition unavailable in preview: "+std::to_string(condition));
@@ -312,6 +422,11 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             break;
         }
         std::optional<std::size_t> image;
+        if(bga) {
+            next->hasBga=true;
+            next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{}});
+            continue;
+        }
         if(solid) {
             auto& slot=solidImages[index-110];
             if(!slot) {
@@ -327,13 +442,14 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const auto grid=solid?std::optional(ImageGrid{0,0,1,1,1,1}):
             imageGrid(source,static_cast<int>(pixels.width),static_cast<int>(pixels.height));
         if(!grid) {warn(location,"SRC_IMAGE rectangle or sprite grid exceeds image bounds"); continue;}
-        if(!usesPreviewClock(source.values[9])) {
+        if(!(play?usesPlayClock(source.values[9]):usesPreviewClock(source.values[9]))) {
             warn(location,"SRC_IMAGE gameplay timer is inactive; showing its first sprite frame");
             source.values[8]=0;
-        } else if(source.timer>0||source.values[9]>0)
+        } else if(!play&&(source.timer>0||source.values[9]>0))
             warn(location,"Gameplay timer simulated with the preview clock");
         next->layers.push_back({*image,std::move(source),*grid,{}});
     }
+    if(!model->noteOrder||model->noteOrder==model->sources.size())next->noteOrder=next->layers.size();
     if(play) {
         std::array<PlayLane,8> lanes{};
         for(std::size_t lane=0;lane<lanes.size();++lane) {
@@ -407,9 +523,29 @@ NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart pa
 }
 
 void PreviewScene::releaseDevice() {
+    impl_->bga.Reset();
     for(auto& layer:impl_->layers)layer.color.Reset();
     for(auto& image:impl_->images)image.bitmap.Reset();
     impl_->context.Reset();
+}
+
+ID2D1Bitmap* PreviewScene::updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision) {
+    if(!impl_->context||!pixels||width<=0||height<=0)return nullptr;
+    const auto size=D2D1::SizeU(width,height);
+    if(impl_->bga) {
+        const auto oldSize=impl_->bga->GetPixelSize();
+        if(oldSize.width!=size.width||oldSize.height!=size.height)impl_->bga.Reset();
+    }
+    HRESULT result=S_OK;
+    if(!impl_->bga) {
+        result=impl_->context->CreateBitmap(size,pixels,size.width*4,
+            D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE)),
+            &impl_->bga);
+    } else if(revision!=impl_->bgaRevision)
+        result=impl_->bga->CopyFromMemory(nullptr,pixels,size.width*4);
+    if(FAILED(result))return nullptr;
+    impl_->bgaRevision=revision;
+    return impl_->bga.Get();
 }
 
 bool PreviewScene::prepare(ID2D1DeviceContext* target) {
@@ -426,6 +562,7 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
         }
     }
     for(auto& layer:impl_->layers) {
+        if(layer.source.kind==LayerKind::Bga)continue;
         const bool colored=std::any_of(layer.source.destinations.begin(),layer.source.destinations.end(),
             [](const Destination& key){return key[7]!=255||key[8]!=255||key[9]!=255;});
         if(!colored && layer.source.blend!=2)continue;
@@ -440,7 +577,8 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
     return true;
 }
 
-void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width,int height) const {
+void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width,int height,
+                        const PlayFrame* play,DrawPass pass) const {
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
     const float scale=std::min(float(width)/impl_->width,float(height)/impl_->height);
     const float w=impl_->width*scale, h=impl_->height*scale;
@@ -450,20 +588,52 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     using D2D1::Matrix3x2F;
     target->SetTransform(Matrix3x2F::Identity());
     target->PushAxisAlignedClip(D2D1::RectF(offsetX,offsetY,offsetX+w,offsetY+h),D2D1_ANTIALIAS_MODE_ALIASED);
-    for(const auto& layer:impl_->layers) {
-        const auto frame=sampleImage(layer.source,layer.grid,milliseconds,w,h,impl_->width,impl_->height);
+    const auto visible=[&](const ImageSource& source) {
+        if(!play)return true;
+        for(int id:source.conditions) {
+            if(const auto value=play->option(std::abs(id));value&&*value!=(id>0))return false;
+        }
+        return true;
+    };
+    const auto sample=[&](const Impl::Layer& layer) {
+        const auto& source=layer.source;
+        const bool judge=source.kind==LayerKind::Judge||source.kind==LayerKind::Combo;
+        const double time=play?(judge&&source.timer<=0?play->judgementAge:play->timer(source.timer,milliseconds)):milliseconds;
+        const double spriteTime=play?(judge&&source.values[9]<=0?play->judgementAge:play->timer(source.values[9],milliseconds)):milliseconds;
+        return sampleImage(source,layer.grid,time,w,h,impl_->width,impl_->height,spriteTime);
+    };
+    const auto begin=pass==DrawPass::AfterNotes?impl_->noteOrder:0;
+    const auto end=pass==DrawPass::BeforeNotes?impl_->noteOrder:impl_->layers.size();
+    for(std::size_t i=begin;i<end;++i) {
+        const auto& layer=impl_->layers[i];
+        const auto& source=layer.source;
+        if(!visible(source))continue;
+        if((source.kind==LayerKind::Judge||source.kind==LayerKind::Combo)&&
+           (!play||play->judge!=source.values[0]))continue;
+        const auto frame=sample(layer);
         if(!frame||frame->alpha==0||frame->width<=0||frame->height<=0)continue;
-        const float x=offsetX+frame->x, y=offsetY+frame->y;
-        const auto rotation=Matrix3x2F::Rotation(frame->angle,
-            D2D1::Point2F(x+frame->width*frame->pivotX,y+frame->height*frame->pivotY));
-        const auto src=D2D1::RectF(float(frame->sourceX),float(frame->sourceY),
-            float(frame->sourceX+frame->sourceWidth),float(frame->sourceY+frame->sourceHeight));
-        if(!layer.color) {
+        float left=offsetX+frame->x, top=offsetY+frame->y;
+        if(play&&source.kind==LayerKind::JudgeLine)top+=play->judgeLineOffset;
+        if(source.kind==LayerKind::Bga) {
+            if(!play||!play->bgaEnabled||!play->bga)continue;
+            const auto rotation=Matrix3x2F::Rotation(frame->angle,
+                D2D1::Point2F(left+frame->width*frame->pivotX,top+frame->height*frame->pivotY));
             target->SetTransform(rotation);
-            target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
-                D2D1::RectF(x,y,x+frame->width,y+frame->height),frame->alpha,
-                layer.source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,src);
-        } else {
+            target->DrawBitmap(play->bga,D2D1::RectF(left,top,left+frame->width,top+frame->height),frame->alpha,
+                source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+            continue;
+        }
+        const auto sprite=[&](float x,float y,int sx,int sy) {
+            const auto rotation=Matrix3x2F::Rotation(frame->angle,
+                D2D1::Point2F(x+frame->width*frame->pivotX,y+frame->height*frame->pivotY));
+            const auto src=D2D1::RectF(float(sx),float(sy),float(sx+frame->sourceWidth),float(sy+frame->sourceHeight));
+            if(!layer.color) {
+                target->SetTransform(rotation);
+                target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
+                    D2D1::RectF(x,y,x+frame->width,y+frame->height),frame->alpha,
+                    source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,src);
+                return;
+            }
             // The effect applies the matrix in straight alpha and premultiplies the result.
             const D2D1_MATRIX_5X4_F color{
                 frame->red,0,0,0, 0,frame->green,0,0, 0,0,frame->blue,0, 0,0,0,frame->alpha, 0,0,0,0};
@@ -474,6 +644,63 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             target->DrawImage(layer.color.Get(),&origin,&src,
                 layer.source.filter?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
                 layer.source.blend==2?D2D1_COMPOSITE_MODE_PLUS:D2D1_COMPOSITE_MODE_SOURCE_OVER);
+        };
+        const auto cell=[&](float x,float y,int index) {
+            const auto& g=layer.grid;
+            sprite(x,y,g.x+index%g.columns*g.width,g.y+index/g.columns*g.height);
+        };
+        if(source.kind==LayerKind::MeasureLine) {
+            if(!play)continue;
+            for(float offset:play->measureOffsets)
+                sprite(left,top+offset+play->judgeLineOffset,frame->sourceX,frame->sourceY);
+        } else if(source.kind==LayerKind::Gauge) {
+            if(!play)continue;
+            const int count=layer.grid.columns*layer.grid.rows;
+            if(count<4)continue;
+            const int lit=static_cast<int>(std::clamp(play->gauge,0.,100.)/2);
+            for(int segment=0;segment<50;++segment) {
+                const int color=play->hardGauge||segment>=40?0:1;
+                cell(left+segment*source.parameters[0]*scale,top,color+(segment<lit?0:2));
+            }
+        } else if(source.kind==LayerKind::Number||source.kind==LayerKind::Combo) {
+            if(!play)continue;
+            const bool combo=source.kind==LayerKind::Combo;
+            const auto value=combo?std::optional(play->combo):play->number(source.parameters[0]);
+            if(!value||(combo&&!*value))continue;
+            const int count=layer.grid.columns*layer.grid.rows;
+            const int setSize=!combo&&count%24==0?24:count%10==0?10:count%11==0?11:0;
+            if(!setSize)continue;
+            const int sets=count/setSize;
+            const int cycle=source.values[8];
+            const double age=source.values[9]>0?play->timer(source.values[9],milliseconds):combo?play->judgementAge:milliseconds;
+            int base=cycle>0&&age>=0?setSize*std::min(sets-1,int(std::fmod(age,double(cycle))*sets/cycle)):0;
+            if(setSize==24&&*value<0)base+=12;
+            const int digits=std::clamp(source.parameters[2],1,15)+(setSize==24?1:0);
+            const float spacing=frame->width+source.parameters[4]*scale;
+            int align=source.parameters[1];
+            if(combo) {
+                const auto judge=std::find_if(impl_->layers.begin(),impl_->layers.end(),[&](const auto& candidate){
+                    return candidate.source.kind==LayerKind::Judge&&candidate.source.values[0]==play->judge&&visible(candidate.source);
+                });
+                if(judge==impl_->layers.end())continue;
+                const auto anchor=sample(*judge);
+                if(!anchor)continue;
+                left+=anchor->x;top+=anchor->y;
+                if(align==1){align=2;left-=digits*spacing*.5f;}
+            }
+            std::array<int,16> glyphs{};
+            auto magnitude=std::abs(static_cast<long long>(*value));
+            int first=digits-1;
+            for(int slot=digits-1;slot>=(setSize==24?1:0);--slot) {
+                if(slot==digits-1||magnitude){glyphs[slot]=int(magnitude%10);first=slot;magnitude/=10;}
+                else if(setSize!=10){glyphs[slot]=source.parameters[3]==1?0:10;first=slot;}
+                else if(source.parameters[3]==1){glyphs[slot]=0;first=slot;}
+            }
+            if(setSize==24){first=0;glyphs[0]=11;}
+            const float shift=align==1?first*spacing:align==2?first*spacing*.5f:0;
+            for(int slot=first;slot<digits;++slot)cell(left+slot*spacing-shift,top,base+glyphs[slot]);
+        } else {
+            sprite(left,top,frame->sourceX,frame->sourceY);
         }
     }
     target->PopAxisAlignedClip();
