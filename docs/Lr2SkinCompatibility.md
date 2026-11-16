@@ -25,7 +25,7 @@
 | 결과 | `IMAGE`, `TEXT`, `NUMBER` | 옵션 90/91(클리어·실패), 300번대(랭크) |
 
 선곡 화면에서 동작하는 조작: 버튼 1~6(패널 열기·닫기), 11(키 모드 필터), 12(정렬), 15(곡 시작),
-슬라이더 1(목록 위치), 17~19(마스터·키음·BGM 볼륨). 바 제목·레벨은 스킨 폰트가 아니라 DirectWrite로 그린다.
+슬라이더 1(목록 위치), 17~19(마스터·키음·BGM 볼륨). 바 제목은 `BAR_TITLE`의 폰트와 위치로 그리고, 바 레벨은 아직 시스템 글꼴로 그린다.
 
 ## 기본 테마 기준 누락 (경고 집계)
 
@@ -39,10 +39,23 @@
 | `Decide/decide.lr2skin` | 13 | 39 | 옵션 151~155가 로드 시점에 확정되지 않아 난이도별 레이어 25건이 빠짐 |
 | `Result/result.lr2skin` | 59 | 104 | 타이머 151(49건)·152(20건), 숫자 120~134·170~180, `GAUGECHART` |
 
-모든 화면에서 아직 다루지 않는 명령: `FONT`/`LR2FONT`, `STARTINPUT`, `FADEOUT`, `LOADSTART`/`LOADEND`,
+모든 화면에서 아직 다루지 않는 명령: `FONT`(시스템 글꼴 지정), `STARTINPUT`, `FADEOUT`, `LOADSTART`/`LOADEND`,
 `PLAYSTART`, `CLOSE`, `SKIP`, `SCRATCHSIDE`.
-선곡 전용: `BAR_TITLE`, `BAR_LEVEL`, `BAR_FLASH`, `BAR_RANK`, `BAR_MY_LAMP`, `BAR_RIVAL*`, `ONMOUSE`,
+선곡 전용: `BAR_LEVEL`, `BAR_FLASH`, `BAR_RANK`, `BAR_MY_LAMP`, `BAR_RIVAL*`, `ONMOUSE`,
 `MOUSECURSOR`, `README`, `HELPFILE`, `RELOADBANNER`.
+
+## 글자
+
+- `LR2FONT`가 가리키는 비트맵 폰트(`.lr2font`와 글리프 시트)를 읽어 `SRC_TEXT`와 `SRC_BAR_TITLE`에 쓴다.
+  폰트 번호는 `LR2FONT` 선언 순서다. 코드는 `src/skin/lr2/Lr2Font.h`.
+- `<폴더>\font.lr2font`가 디스크에 없으면 같은 위치의 `<폴더>.dxa`에서 꺼낸다. LR2 기본 테마의 폰트가
+  이 형태다. DX Library 보관 파일 버전 3, 기본 키만 읽으며 폰트 외의 용도(이미지 등)로는 쓰지 않는다.
+- 글자 크기는 `DST`의 size ÷ 폰트 크기, 글자 간격은 글리프 폭 + 폰트의 margin이다. 정렬 기준점은
+  0 왼쪽, 1 가운데, 2 오른쪽이고, 상자 폭보다 긴 글은 LR2처럼 가로로 좁혀 넣는다. `DST`의 색을 곱한다.
+- LR2 폰트는 Shift_JIS 범위의 글자만 가진다. 한글처럼 폰트에 없는 글자가 하나라도 있으면 그 문자열
+  전체를 시스템 글꼴(Segoe UI)로 그린다. 폰트를 읽지 못했을 때도 같다.
+- 글리프 시트는 그 글자를 처음 그릴 때 올린다. 한 화면에서 96장을 넘으면 모두 비우고 다시 채운다.
+- 텍스트 참조는 10~16(제목, 부제, 전체 제목, 장르, 아티스트, 부아티스트, 전체 아티스트)만 지원한다.
 
 ## 알려진 구조적 한계
 

@@ -1,5 +1,6 @@
 #include "skin/lr2/Lr2Preview.h"
 #include "skin/lr2/Lr2Diagnostics.h"
+#include "skin/lr2/Lr2Font.h"
 #include "SkinRenderTestSupport.h"
 #include <d2d1_1.h>
 #include <array>
@@ -167,6 +168,126 @@ void saveRaster(const std::filesystem::path& path,const GUID& container,const GU
     hr(frame->WritePixels(1,rowBytes,rowBytes,row));
     hr(frame->Commit());
     hr(encoder->Commit());
+}
+
+// Writes a DX Library archive (version 3, default key) holding root-level files.
+// `packed` entries carry an already compressed stream and its unpacked size.
+struct ArchiveFile { std::string name; Bytes data; std::uint32_t unpacked{}; };
+void writeArchive(const std::filesystem::path& path,const std::vector<ArchiveFile>& files) {
+    const auto put32=[](Bytes& out,std::uint32_t value){for(int i=0;i<4;++i)out.push_back(static_cast<BYTE>(value>>(i*8)));};
+    const auto putName=[&](Bytes& out,const std::string& name) {
+        const std::size_t units=(name.size()+4)/4;
+        out.push_back(static_cast<BYTE>(units));out.push_back(0);out.push_back(0);out.push_back(0);
+        std::string upper=name;
+        for(char& c:upper)if(c>='a'&&c<='z')c=static_cast<char>(c-'a'+'A');
+        for(const auto& text:{upper,name}) {
+            out.insert(out.end(),text.begin(),text.end());
+            out.insert(out.end(),units*4-text.size(),0);
+        }
+    };
+    Bytes data,names,table;
+    std::vector<std::uint32_t> nameOffsets{0};
+    putName(names,"");
+    for(const auto& file:files){nameOffsets.push_back(static_cast<std::uint32_t>(names.size()));putName(names,file.name);}
+    const auto record=[&](std::uint32_t name,std::uint32_t attributes,std::uint32_t address,std::uint32_t size,std::uint32_t stored) {
+        put32(table,name);put32(table,attributes);
+        table.insert(table.end(),24,0);
+        put32(table,address);put32(table,size);put32(table,stored);
+    };
+    record(0,0x10,0,0,0xffffffffu);
+    for(std::size_t i=0;i<files.size();++i) {
+        const auto& file=files[i];
+        record(nameOffsets[i+1],0x20,static_cast<std::uint32_t>(data.size()),
+            file.unpacked?file.unpacked:static_cast<std::uint32_t>(file.data.size()),
+            file.unpacked?static_cast<std::uint32_t>(file.data.size()):0xffffffffu);
+        data.insert(data.end(),file.data.begin(),file.data.end());
+    }
+    const auto fileTable=static_cast<std::uint32_t>(names.size());
+    const auto directoryTable=static_cast<std::uint32_t>(fileTable+table.size());
+    put32(table,0);put32(table,0xffffffffu);put32(table,static_cast<std::uint32_t>(files.size()));put32(table,44);
+    Bytes out;
+    out.push_back('D');out.push_back('X');out.push_back(3);out.push_back(0);
+    put32(out,static_cast<std::uint32_t>(names.size()+table.size()));
+    put32(out,24);put32(out,static_cast<std::uint32_t>(24+data.size()));put32(out,fileTable);put32(out,directoryTable);
+    out.insert(out.end(),data.begin(),data.end());
+    out.insert(out.end(),names.begin(),names.end());
+    out.insert(out.end(),table.begin(),table.end());
+    constexpr BYTE key[12]{0x55,0xaa,0x20,0x55,0x55,0x06,0x55,0xaa,0x55,0xd5,0x7c,0x66};
+    for(std::size_t i=0;i<out.size();++i)out[i]^=key[i%12];
+    std::ofstream(path,std::ios::binary).write(reinterpret_cast<const char*>(out.data()),static_cast<std::streamsize>(out.size()));
+}
+
+void fontRenders(const std::filesystem::path& dir) {
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir/"loose");
+    // 4x2 glyphSheet, top-left origin: a red 2x2 cell for 'A' and a blue one for 'B'.
+    Bytes glyphSheet(18);
+    glyphSheet[2]=2;glyphSheet[12]=4;glyphSheet[14]=2;glyphSheet[16]=32;glyphSheet[17]=0x28;
+    for(int row=0;row<2;++row)for(const BYTE blue:{BYTE{0},BYTE{0},BYTE{255},BYTE{255}}) {
+        glyphSheet.push_back(blue);glyphSheet.push_back(0);glyphSheet.push_back(static_cast<BYTE>(255-blue));glyphSheet.push_back(255);
+    }
+    const std::string definition="//comment\n#S,10,\n#M,1,\n#T,0,font.tga\n#T,1,..\\escape.tga\n#R,65,0,0,0,2,2,\n#R,66,0,2,0,2,2,\n"
+        "#R,288,0,0,0,2,2,\n#R,608,0,2,0,2,2,\n#R,67,1,0,0,2,2,\n#R,68,0,0,0,0,2,\n";
+    // "ABCABCABC" as three literals and one back-reference of length 6 at distance 3.
+    const Bytes packed{9,0,0,0, 15,0,0,0, 0xff, 'A','B','C', 0xff,0x10,0x02};
+    writeArchive(dir/"fnt.dxa",{{"font.lr2font",Bytes(definition.begin(),definition.end())},{"font.tga",glyphSheet},{"packed.bin",packed,9}});
+    auto archive=DxArchive::open(dir/"fnt.dxa");
+    require(archive&&archive->entryCount()==3,"archive directory");
+    const auto unpacked=archive->read("PACKED.bin");
+    require(unpacked&&std::string(unpacked->begin(),unpacked->end())=="ABCABCABC"&&archive->read("font.tga")==glyphSheet&&!archive->read("absent"),
+        "stored and compressed archive entries");
+    {
+        std::ofstream broken(dir/"broken.dxa",std::ios::binary);
+        broken<<"not an archive at all, just text long enough";
+    }
+    require(!DxArchive::open(dir/"broken.dxa")&&!DxArchive::open(dir/"absent.dxa"),"invalid archives are rejected");
+    writeArchive(dir/"truncated.dxa",{{"packed.bin",Bytes{9,0,0,0, 13,0,0,0, 0xff, 'A', 0xff,0x10,0x02},9}});
+    require(!DxArchive::open(dir/"truncated.dxa")->read("packed.bin"),"a back-reference before the start of the output is refused");
+
+    const auto skin=dir/"decide.lr2skin";
+    std::ofstream(skin,std::ios::binary)<<"#INFORMATION,6,Font test,SevenMania\n#LR2FONT,fnt\\font.lr2font\n#LR2FONT,missing\\font.lr2font\n"
+        "#SRC_TEXT,0,0,10,0\n#DST_TEXT,0,0,100,100,200,20,0,255,255,255,255\n"
+        "#SRC_TEXT,0,0,11,2\n#DST_TEXT,0,0,300,200,6,20,0,255,255,255,255\n"
+        "#SRC_TEXT,0,0,12,1\n#DST_TEXT,0,0,400,300,200,20,0,255,0,255,0\n"
+        "#SRC_TEXT,0,1,13,0\n#DST_TEXT,0,0,100,400,200,20,0,255,255,255,255\n";
+    auto font=loadFont(dir,skin,"fnt\\font.lr2font");
+    require(font&&font->archive&&font->size==10&&font->margin==1&&font->covers(L"AB〜～あ")&&!font->covers(L"AZ")&&
+        !font->glyph(L'C')&&!font->glyph(L'D'),"font table from an archive: Shift_JIS codes, both wave dashes, invalid rows dropped");
+    std::ofstream(dir/"loose/font.lr2font",std::ios::binary)<<definition;
+    std::ofstream(dir/"loose/font.tga",std::ios::binary).write(reinterpret_cast<const char*>(glyphSheet.data()),static_cast<std::streamsize>(glyphSheet.size()));
+    auto loose=loadFont(dir,skin,"loose/font.lr2font");
+    require(loose&&!loose->archive&&loose->textureFile(0)==glyphSheet&&!loose->textureFile(1)&&!loose->textureFile(7)&&
+        !loadFont(dir,skin,"missing\\font.lr2font")&&!loadFont(dir,skin,"..\\font.lr2font"),"loose font files and unusable declarations");
+
+    Options options;options.screen=ScreenType::Decide;
+    auto result=parse(skin,options);
+    require(bool(result),"font fixture parse");
+    ScreenData song;
+    song.songText={L"AB",L"AB",L"A",L"AB",L"",L"",L""};
+    PreviewScene scene;
+    require(scene.load(*result.document,result.diagnostics,false,&song)&&scene.layerCount()==4,"font fixture load");
+    require(std::count_if(result.diagnostics.begin(),result.diagnostics.end(),[](const auto& d){
+        return d.message.starts_with("LR2FONT unavailable");})==1,"a font that cannot be read is reported once");
+    PreviewSurface output;
+    require(scene.prepare(output.drawing.Get()),"font fixture upload");
+    output.render(scene,0);
+    // Size 20 over a size-10 font doubles each 2x2 glyph; the advance is (2 + margin 1) * 2.
+    output.pixel(102,102,255,0,0,"first glyph at the text origin");
+    output.pixel(108,102,0,0,255,"second glyph after width plus margin");
+    output.pixel(105,102,0,0,0,"margin between glyphs is empty");
+    output.pixel(102,105,0,0,0,"glyph height follows the text size");
+    // Right-aligned text wider than its 6 px box is narrowed to fit it: glyphs become 2 px wide.
+    output.pixel(295,202,255,0,0,"narrowed text starts at the left edge of its box");
+    output.pixel(298,202,0,0,255,"narrowed second glyph");
+    output.pixel(292,202,0,0,0,"right-aligned text ends at its anchor");
+    output.pixel(301,202,0,0,0,"nothing is drawn right of the anchor");
+    // Centred with its 6 px advance, tinted by the destination colour (red x green = black).
+    output.pixel(399,302,0,0,0,"tint multiplies the glyph colour");
+    scene.releaseDevice();
+    PreviewSurface recreated;
+    require(scene.prepare(recreated.drawing.Get()),"font fixture re-upload");
+    recreated.render(scene,0);
+    recreated.pixel(108,102,0,0,255,"glyph glyphSheets are rebuilt for a new device");
 }
 
 void colorKeyRenders(const std::filesystem::path& dir) {
@@ -434,6 +555,7 @@ int wmain(int argc,wchar_t** argv) try {
     recreated.render(scene,0);
     recreated.pixel(50,50,0,255,0,"reloaded scene render");
     colorKeyRenders(std::filesystem::path(argv[1])/"ImageCompatibility");
+    fontRenders(std::filesystem::path(argv[1])/"Fonts");
     const auto selectPath=path.parent_path()/"select.lr2skin";
     std::ofstream(selectPath)<<"#INFORMATION,5,Select test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
         "#SRC_BAR_BODY,0,0,0,0,1,1\n#SRC_BAR_BODY,1,0,3,0,1,1\n"

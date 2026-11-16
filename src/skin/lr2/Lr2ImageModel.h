@@ -54,8 +54,20 @@ struct ImageDeclaration {
     Diagnostic location;
     ColorKey colorKey;
 };
+struct FontDeclaration {
+    std::string path;
+    Diagnostic location;
+};
+// Bar title text: an #LR2FONT index and a position relative to the bar.
+struct BarTitle {
+    int font=-1;
+    std::optional<Destination> destination;
+};
 struct ImageModel {
     std::vector<ImageDeclaration> images;
+    // #LR2FONT declarations in order; SRC_TEXT and SRC_BAR_TITLE refer to them by index.
+    std::vector<FontDeclaration> fonts;
+    std::array<BarTitle,2> barTitles;
     std::vector<ImageSource> sources;
     std::array<std::array<std::optional<ImageSource>,playNoteParts>,8> noteSources;
     std::array<std::optional<Destination>,8> tapDestinations;
@@ -204,6 +216,22 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             }
             if(valid)colorKey=next;
             else warn(c,"Invalid TRANSCOLOR; expected three RGB values from 0 through 255");
+        } else if(c.name=="LR2FONT") {
+            out.fonts.push_back({c.fields.size()>1?c.fields[1]:std::string{},location(c)});
+        } else if(select&&(c.name=="SRC_BAR_TITLE"||c.name=="DST_BAR_TITLE")) {
+            int type=-1;
+            if(!read(c,1,type)||type<0||type>1)continue;
+            auto& title=out.barTitles[static_cast<std::size_t>(type)];
+            if(c.name=="SRC_BAR_TITLE") {
+                if(!read(c,2,title.font))title.font=-1;
+            } else if(!title.destination) {
+                // time, x, y, width, size, acceleration, alpha, red, green, blue
+                Destination key{};
+                bool valid=c.fields.size()>6;
+                for(std::size_t i=0;valid&&i<10;++i)valid=read(c,i+2,key[i]);
+                if(valid&&key[4]>0)title.destination=key;
+                else warn(c,"Invalid bar title destination");
+            }
         } else if(c.name=="IMAGE") {
             if(!diagnostics&&c.fields.size()<2)return std::nullopt;
             out.images.push_back({c.fields.size()>1?c.fields[1]:std::string{},location(c),colorKey});

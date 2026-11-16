@@ -1,4 +1,5 @@
 #include "Lr2Preview.h"
+#include "Lr2Font.h"
 #include "skin/SkinInternal.h"
 #include <d2d1_1.h>
 #include <d2d1effects.h>
@@ -8,6 +9,7 @@
 #include <bit>
 #include <fstream>
 #include <limits>
+#include <unordered_set>
 
 namespace sevenmania::skin::lr2 {
 using Microsoft::WRL::ComPtr;
@@ -160,7 +162,21 @@ struct PreviewScene::Impl {
         ImageGrid grid;
         ComPtr<ID2D1Effect> color;
         ComPtr<IDWriteTextFormat> textFormat;
+        int font=-1; // Loaded #LR2FONT for a text layer, or -1 for the system font.
     };
+    // Glyph sheets are decoded and uploaded the first time a character on them is drawn.
+    struct LoadedFont {
+        Font font;
+        std::unordered_map<int,ComPtr<ID2D1Bitmap1>> sheets;
+        std::unordered_set<int> unusable;
+        ComPtr<ID2D1Effect> tint;
+    };
+    static constexpr std::size_t maxFontSheets=96;
+    std::vector<std::optional<LoadedFont>> fonts;
+    std::size_t fontSheets{};
+    struct BarTitleLayout { int font=-1; Destination key{}; };
+    std::array<std::optional<BarTitleLayout>,2> barTitles;
+    ID2D1Bitmap1* fontSheet(LoadedFont& loaded,int index);
     unsigned width{}, height{};
     int sceneMilliseconds{};
     std::size_t noteOrder{};
@@ -185,6 +201,46 @@ struct PreviewScene::Impl {
     std::vector<Layer> layers;
     ComPtr<ID2D1DeviceContext> context;
 };
+
+ID2D1Bitmap1* PreviewScene::Impl::fontSheet(LoadedFont& loaded,int index) {
+    if(const auto found=loaded.sheets.find(index);found!=loaded.sheets.end())return found->second.Get();
+    if(!context||loaded.unusable.contains(index))return nullptr;
+    loaded.unusable.insert(index); // Cleared below on success, so a bad sheet is tried once.
+    try {
+        auto file=loaded.font.textureFile(index);
+        if(!file)return nullptr;
+        const skin::Limits limits;
+        SkinResource resource;
+        resource.path=loaded.font.textures[static_cast<std::size_t>(index)];
+        resource.bytes=std::make_shared<Bytes>(std::move(*file));
+        std::string extension=resource.path.size()>=4?resource.path.substr(resource.path.size()-4):std::string{};
+        for(char& c:extension)if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');
+        Bytes pixels;
+        bool hasAlpha=true;
+        if(extension==".tga")pixels=decodeTga(resource,limits,limits.totalDecodedImageBytes,hasAlpha);
+        else {
+            ComPtr<IWICImagingFactory> factory;
+            if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))return nullptr;
+            detail::imageInfo(resource,limits,true);
+            pixels=detail::decodeImage(factory.Get(),resource,&hasAlpha);
+        }
+        if(!resource.width||!resource.height||pixels.size()<std::size_t(resource.width)*resource.height*4)return nullptr;
+        // A long song list can touch many sheets of a CJK font; start over rather than grow without bound.
+        if(fontSheets>=maxFontSheets) {
+            for(auto& font:fonts)if(font)font->sheets.clear();
+            fontSheets=0;
+        }
+        const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+        ComPtr<ID2D1Bitmap1> bitmap;
+        if(FAILED(context->CreateBitmap(D2D1::SizeU(resource.width,resource.height),pixels.data(),resource.width*4,&properties,&bitmap)))return nullptr;
+        loaded.unusable.erase(index);
+        ++fontSheets;
+        return loaded.sheets.emplace(index,std::move(bitmap)).first->second.Get();
+    } catch(const std::exception&) {
+        return nullptr;
+    }
+}
 
 PreviewScene::PreviewScene() : impl_(std::make_unique<Impl>()) {}
 PreviewScene::~PreviewScene() = default;
@@ -392,6 +448,21 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         return format;
     };
+    // Fonts are read only when a text object uses them: a title font archive is several megabytes.
+    next->fonts.resize(model->fonts.size());
+    std::vector<bool> fontTried(model->fonts.size());
+    const auto useFont=[&](int index) {
+        if(index<0||static_cast<std::size_t>(index)>=model->fonts.size())return -1;
+        const auto slot=static_cast<std::size_t>(index);
+        if(!fontTried[slot]) {
+            fontTried[slot]=true;
+            const auto& declaration=model->fonts[slot];
+            if(auto font=loadFont(document.root,declaration.location.source,declaration.path))
+                next->fonts[slot]=Impl::LoadedFont{std::move(*font),{},{},{}};
+            else warn(declaration.location,"LR2FONT unavailable; using the system font: "+declaration.path);
+        }
+        return next->fonts[slot]?index:-1;
+    };
     for(std::size_t order=0;order<model->sources.size();++order) {
         auto& source=model->sources[order];
         if(model->noteOrder==order)next->noteOrder=next->layers.size();
@@ -457,7 +528,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             auto format=makeTextFormat(source.values[3]==1?DWRITE_TEXT_ALIGNMENT_CENTER:
                 source.values[3]==2?DWRITE_TEXT_ALIGNMENT_TRAILING:DWRITE_TEXT_ALIGNMENT_LEADING);
             if(!format)continue;
+            const int font=useFont(source.values[1]);
             next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{},std::move(format)});
+            next->layers.back().font=font;
             continue;
         }
         if(bga||banner) {
@@ -496,6 +569,11 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
            !next->barBodies[0])return false;
         next->barText=makeTextFormat(DWRITE_TEXT_ALIGNMENT_LEADING);
         if(!next->barText)return false;
+        for(std::size_t type=0;type<model->barTitles.size();++type) {
+            const auto& title=model->barTitles[type];
+            if(!title.destination)continue;
+            if(const int font=useFont(title.font);font>=0)next->barTitles[type]=Impl::BarTitleLayout{font,*title.destination};
+        }
         ComPtr<IDWriteInlineObject> ellipsis;
         if(SUCCEEDED(textFactory->CreateEllipsisTrimmingSign(next->barText.Get(),&ellipsis))) {
             const DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};
@@ -578,6 +656,8 @@ NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart pa
 
 void PreviewScene::releaseDevice() {
     impl_->controls.clear();
+    for(auto& font:impl_->fonts)if(font){font->sheets.clear();font->unusable.clear();font->tint.Reset();}
+    impl_->fontSheets=0;
     impl_->bga.Reset();
     impl_->banner.Reset();
     impl_->bannerPath.clear();
@@ -792,6 +872,47 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     }
     const auto begin=pass==DrawPass::AfterNotes?impl_->noteOrder:0;
     const auto end=pass==DrawPass::BeforeNotes?impl_->noteOrder:impl_->layers.size();
+    // Draws with an LR2 bitmap font. Returns false, drawing nothing, when the font lacks a
+    // character (LR2 fonts cover Shift_JIS only) so the caller can use the system font.
+    const auto drawFontText=[&](int fontIndex,std::wstring_view text,float anchorX,float y,float maxWidth,
+                                float size,int align,const D2D1_COLOR_F& color) {
+        if(fontIndex<0||static_cast<std::size_t>(fontIndex)>=impl_->fonts.size()||!impl_->fonts[static_cast<std::size_t>(fontIndex)]||
+           text.empty()||text.size()>512||size<=0)return false;
+        auto& loaded=*impl_->fonts[static_cast<std::size_t>(fontIndex)];
+        const auto& font=loaded.font;
+        const float glyphScale=size/font.size;
+        float total=0;
+        for(const wchar_t character:text) {
+            const auto* glyph=font.glyph(character);
+            if(!glyph||!impl_->fontSheet(loaded,glyph->texture))return false;
+            total+=(glyph->width+font.margin)*glyphScale;
+        }
+        // LR2 narrows text that is wider than its box instead of clipping it.
+        const float squeeze=maxWidth>0&&total>maxWidth?maxWidth/total:1.f;
+        float x=align==1?anchorX-total*squeeze*.5f:align==2?anchorX-total*squeeze:anchorX;
+        const bool tinted=color.r<.999f||color.g<.999f||color.b<.999f;
+        if(tinted&&!loaded.tint&&(FAILED(target->CreateEffect(CLSID_D2D1ColorMatrix,&loaded.tint))||
+            FAILED(loaded.tint->SetValue(D2D1_COLORMATRIX_PROP_ALPHA_MODE,D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED))))loaded.tint.Reset();
+        for(const wchar_t character:text) {
+            const auto& glyph=*font.glyph(character);
+            auto* sheet=impl_->fontSheet(loaded,glyph.texture);
+            const float width=glyph.width*glyphScale*squeeze,height=glyph.height*glyphScale;
+            const auto source=D2D1::RectF(float(glyph.x),float(glyph.y),float(glyph.x+glyph.width),float(glyph.y+glyph.height));
+            if(sheet&&tinted&&loaded.tint) {
+                const D2D1_MATRIX_5X4_F matrix{color.r,0,0,0, 0,color.g,0,0, 0,0,color.b,0, 0,0,0,color.a, 0,0,0,0};
+                loaded.tint->SetInput(0,sheet);
+                loaded.tint->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX,matrix);
+                target->SetTransform(Matrix3x2F::Scale(width/glyph.width,height/glyph.height)*Matrix3x2F::Translation(x,y));
+                const auto origin=D2D1::Point2F();
+                target->DrawImage(loaded.tint.Get(),&origin,&source,D2D1_INTERPOLATION_MODE_LINEAR,D2D1_COMPOSITE_MODE_SOURCE_OVER);
+            } else if(sheet) {
+                target->SetTransform(Matrix3x2F::Identity());
+                target->DrawBitmap(sheet,D2D1::RectF(x,y,x+width,y+height),color.a,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,source);
+            }
+            x+=(glyph.width+font.margin)*glyphScale*squeeze;
+        }
+        return true;
+    };
     const auto drawBarText=[&](std::wstring_view text,float x,float y,float textWidth,float em,D2D1_COLOR_F color) {
         if(text.empty()||textWidth<=0||em<=0)return;
         const float glyphScale=em/32.f;
@@ -835,7 +956,17 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             drawBarText(row.level,bar->x+4*scale,bar->y+bar->height*.25f,28*scale,bar->height*.43f,color);
             const float titleLeft=bar->x+34*scale;
             const float titleWidth=std::min(bar->x+bar->width,offsetX+w)-titleLeft-5*scale;
-            drawBarText(row.title,titleLeft,bar->y+bar->height*.18f,titleWidth,bar->height*.55f,color);
+            // The skin's own title font and position when it can spell the title, else the system font.
+            const auto& title=impl_->barTitles[0]?impl_->barTitles[0]:impl_->barTitles[1];
+            bool drawn=false;
+            if(title) {
+                const auto& key=title->key;
+                const float x=bar->x+key[1]*scale;
+                const float room=std::min({key[3]*scale,bar->x+bar->width-x,offsetX+w-x})-5*scale;
+                drawn=room>0&&drawFontText(title->font,row.title,x,bar->y+key[2]*scale,room,key[4]*scale,0,
+                    D2D1::ColorF(key[7]/255.f,key[8]/255.f,key[9]/255.f,std::clamp(key[6]/255.f,0.f,1.f)));
+            }
+            if(!drawn)drawBarText(row.title,titleLeft,bar->y+bar->height*.18f,titleWidth,bar->height*.55f,color);
         }
     };
     for(std::size_t i=begin;i<end;++i) {
@@ -860,6 +991,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(layer.textFormat) {
             if(!select&&!impl_->screen)continue;
             const auto& text=(select?select->song:*impl_->screen).songText[source.values[2]-10];
+            if(drawFontText(layer.font,text,left,top,frame->width,frame->height,source.values[3],
+                D2D1::ColorF(frame->red,frame->green,frame->blue,frame->alpha)))continue;
             auto* brush=impl_->textBrush.Get();
             const float glyphScale=frame->height/32.f;
             const float textAnchor=source.values[3]==1?.5f:source.values[3]==2?1.f:0.f;
