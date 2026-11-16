@@ -4266,8 +4266,13 @@ void drawGameScreen(HDC dc) {
             frame.judgementCounts[grade]=state.counts[grade]/2;
         frame.noteCount=state.noteCount;
         frame.exScore=state.counts[0]+state.counts[1]/2;
+        frame.judgedNotes=0;
+        for(const int units:state.counts)frame.judgedNotes+=units/2;
         frame.points=gResultScore.value()/5;
         frame.bpm=tempo?tempo->bpm:chart.initialBpm;
+        // The beat phase follows the current tempo only; it is not re-anchored at tempo changes.
+        const double beat=frame.bpm>0?60000./frame.bpm:0;
+        frame.rhythmAge=beat>0?std::fmod(frame.playAge,beat):-1;
         frame.minBpm=state.minBpm;
         frame.maxBpm=state.maxBpm;
         frame.hiSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;

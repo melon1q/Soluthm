@@ -7,6 +7,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <bit>
+#include <ctime>
 #include <fstream>
 #include <limits>
 #include <unordered_set>
@@ -24,8 +25,12 @@ bool panelTimer(int timer) {
 }
 bool selectPanelButton(int id) {return id>=1&&id<=6;}
 bool selectVolumeSlider(int id) {return id>=17&&id<=19;}
+bool resultTimer(int timer) {return timer>=150&&timer<=152;}
+bool selectButton(int id) {return selectPanelButton(id)||id==11||id==12||id==15||id==40;}
+// Numbers that do not depend on a song: the clock and the three volume sliders.
+bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
 bool usesPlayClock(int timer) {
-    return usesPreviewClock(timer)||timer==42||timer==44||timer==46||timer==446||
+    return usesPreviewClock(timer)||timer==42||timer==44||timer==46||timer==446||timer==140||
         (timer>=50&&timer<=57)||(timer>=70&&timer<=77)||
         (timer>=100&&timer<=107)||(timer>=120&&timer<=127);
 }
@@ -259,6 +264,8 @@ double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
         case 44: return gaugeMaxAge;
         case 46: return judgementAge;
         case 446: return combo>0?judgementAge:-1;
+        case 140: return rhythmAge;
+        case 150: case 151: case 152: return result?sceneMilliseconds:-1;
     }
     if(id>=50&&id<=57)return bomb[id-50];
     if(id>=70&&id<=77)return hold[id-70];
@@ -269,6 +276,20 @@ double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
 
 std::optional<bool> PlayFrame::option(int id) const noexcept {
     if(id>=150&&id<=155)return difficulty==id-150;
+    // Rank bands are ninths of the maximum, counted in 27ths: F below 6, then E, D, C, B, A, AA, AAA.
+    if((id>=200&&id<=207)||(id>=340&&id<=347)) {
+        // Rank of the score so far, measured against the notes already judged.
+        constexpr int bounds[]{0,6,9,12,15,18,21,24,28};
+        const int rank=7-(id>=340?id-340:id-200);
+        const long long earned=27LL*exScore,possible=2LL*judgedNotes;
+        if(possible<=0)return rank==0;
+        return earned>=bounds[rank]*possible&&earned<bounds[rank+1]*possible;
+    }
+    if(id>=220&&id<=227) {
+        // Rank already secured even if every remaining note is missed.
+        constexpr int bounds[]{24,21,18,15,12,9,6,0};
+        return noteCount>0&&27LL*exScore>=bounds[id-220]*2LL*noteCount;
+    }
     if(id>=230&&id<=240)return static_cast<int>(std::clamp(gauge,0.,100.)/10)==id-230;
     switch(id) {
         case 30: return !bgaExtended;
@@ -277,6 +298,7 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 33: return autoplay;
         case 34: case 38: case 50: case 81: case 82: case 160: return true;
         case 35: case 36: case 37: case 39: case 51: case 80: case 83: case 84: return false;
+        case 161: case 162: case 163: case 164: return false; // Only 7KEY charts use an LR2 play skin.
         case 40: return !bgaEnabled;
         case 41: return bgaEnabled;
         case 42: return !hardGauge;
@@ -293,8 +315,52 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
     return std::nullopt;
 }
 
-std::optional<int> PlayFrame::number(int id) const noexcept {
+std::optional<bool> SelectFrame::option(int id) const noexcept {
+    if(id>=21&&id<=26)return panel==id-20;
+    if(id>=100&&id<=105)return songSelected&&clearLamp==id-100;
+    if(id>=150&&id<=155)return songSelected&&difficulty==id-150;
+    if(id>=160&&id<=164) {
+        constexpr int keyCounts[]{7,5,14,10,9};
+        return songSelected&&keys==keyCounts[id-160];
+    }
+    if(id>=180&&id<=183)return songSelected&&judgeRank==id-180;
+    // No internet ranking and no rival: the "idle" side of each pair is the true one.
+    if(id>=601&&id<=608)return false;
     switch(id) {
+        case 1: return !songSelected;
+        case 2: case 5: return songSelected;
+        case 3: return false;
+        case 170: return !(songSelected&&hasBga);
+        case 171: return songSelected&&hasBga;
+        case 172: return !(songSelected&&hasLongNotes);
+        case 173: return songSelected&&hasLongNotes;
+        case 176: return !(songSelected&&bpmChange);
+        case 177: return songSelected&&bpmChange;
+        case 184: return false;
+        case 192: return !hasBanner;
+        case 193: return hasBanner;
+        case 624: return true;
+        case 625: return false;
+    }
+    return std::nullopt;
+}
+
+std::optional<int> PlayFrame::number(int id) const noexcept {
+    if(id>=21&&id<=26) {
+        const std::time_t now=std::time(nullptr);
+        std::tm local{};
+        if(localtime_s(&local,&now))return std::nullopt;
+        const int parts[]{local.tm_year+1900,local.tm_mon+1,local.tm_mday,local.tm_hour,local.tm_min,local.tm_sec};
+        return parts[id-21];
+    }
+    switch(id) {
+        case 76: case 177: return judgementCounts[3]+judgementCounts[4];
+        case 115: case 116: {
+            const int rate=noteCount?static_cast<int>(10000LL*exScore/(2LL*noteCount)):0;
+            return id==115?rate/100:rate%100;
+        }
+        case 171: return exScore;
+        case 174: return maxCombo;
         case 10: return static_cast<int>(hiSpeed*100+.5);
         case 14: return laneCover*10;
         case 90: return static_cast<int>(maxBpm+.5);
@@ -477,12 +543,13 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const bool banner=select&&source.kind==LayerKind::Image&&index==102;
         const bool stage=source.kind==LayerKind::Image&&index==100&&screen&&stageIndex<slots.size();
         if(source.destinations.empty()&&!body) {warn(location,"SRC_IMAGE has no valid DST_IMAGE"); continue;}
-        if(source.kind==LayerKind::Number&&!(select&&source.parameters[0]==96)&&!PlayFrame{}.number(source.parameters[0])) {
+        if(source.kind==LayerKind::Number&&!(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])))&&
+           !PlayFrame{}.number(source.parameters[0])) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
         if(source.kind==LayerKind::Button) {
             const int id=source.parameters[0];
-            if(!selectPanelButton(id)&&id!=11&&id!=12&&id!=15) {
+            if(!selectButton(id)) {
                 warn(location,"Unsupported select button: "+std::to_string(id));continue;
             }
         }
@@ -498,17 +565,16 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(source.blend<0||source.blend>2) {
             warn(location,"Unsupported DST_IMAGE blend: "+std::to_string(source.blend)); continue;
         }
+        const bool resultScreen=document.header.type==static_cast<int>(ScreenType::Result);
         if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))&&
-           !(select&&(source.timer==11||panelTimer(source.timer)))) {
+           !(select&&(source.timer==11||panelTimer(source.timer)))&&!(resultScreen&&resultTimer(source.timer))) {
             warn(location,"Unsupported destination timer: "+std::to_string(source.timer)); continue;
         }
         bool visible=true;
         for(const int condition:source.conditions) {
             if(!condition)continue;
             if(condition==std::numeric_limits<int>::min()) {visible=false; break;}
-            if(select&&(std::abs(condition)==1||std::abs(condition)==2||
-                       (std::abs(condition)>=21&&std::abs(condition)<=26)||
-                       (std::abs(condition)>=150&&std::abs(condition)<=155)||std::abs(condition)==192||std::abs(condition)==193))continue;
+            if(select&&SelectFrame{}.option(std::abs(condition)).has_value())continue;
             if(play&&PlayFrame{}.option(std::abs(condition)).has_value())continue;
             const auto found=document.optionValues.find(std::abs(condition));
             if(found==document.optionValues.end()) {
@@ -554,7 +620,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             imageGrid(source,static_cast<int>(pixels.width),static_cast<int>(pixels.height));
         if(!grid) {warn(location,"SRC_IMAGE rectangle or sprite grid exceeds image bounds"); continue;}
         if(!(play?usesPlayClock(source.values[9]):usesPreviewClock(source.values[9]))&&
-           !(select&&(source.values[9]==11||panelTimer(source.values[9])))) {
+           !(select&&(source.values[9]==11||panelTimer(source.values[9])))&&!(resultScreen&&resultTimer(source.values[9]))) {
             warn(location,"SRC_IMAGE gameplay timer is inactive; showing its first sprite frame");
             source.values[8]=0;
         } else if(!play&&!select&&(source.timer>0||source.values[9]>0))
@@ -818,13 +884,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 if(const auto value=play->option(option);value&&*value!=(id>0))return false;
             }
             if(select) {
-                std::optional<bool> enabled;
-                if(option==1)enabled=!select->songSelected;
-                else if(option==2)enabled=select->songSelected;
-                else if(option>=21&&option<=26)enabled=select->panel==option-20;
-                else if(option>=150&&option<=155)enabled=select->songSelected&&select->difficulty==option-150;
-                else if(option==192||option==193)enabled=select->hasBanner==(option==193);
-                if(enabled&&*enabled!=(id>0))return false;
+                if(const auto enabled=select->option(option);enabled&&*enabled!=(id>0))return false;
             }
         }
         return true;
@@ -1043,7 +1103,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(select&&source.kind==LayerKind::Button) {
             const int id=source.parameters[0];
             const bool panel=selectPanelButton(id);
-            const int state=panel?(select->panel==id?1:0):id==11?select->keyMode:0;
+            const int state=panel?(select->panel==id?1:0):id==11?select->keyMode:id==40?select->gaugeCell:0;
             const int count=layer.grid.columns*layer.grid.rows;
             const int states=source.parameters[4]>0?source.parameters[4]:count;
             const int cellsPerState=count/states;
@@ -1052,7 +1112,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const int animation=(frame->sourceY-grid.y)/grid.height*grid.columns+(frame->sourceX-grid.x)/grid.width;
             const int animationCell=static_cast<int>(static_cast<std::int64_t>(animation)*cellsPerState/count);
             cell(left,top,state*cellsPerState+animationCell);
-            if(source.parameters[1]==1&&(panel||id==11||id==12||(id==15&&select->songSelected))) {
+            if(source.parameters[1]==1&&(panel||id==11||id==12||id==40||(id==15&&select->songSelected))) {
                 impl_->controls.push_back({id,0,source.parameters[3],left,top,frame->width,frame->height,0,0,
                     frame->angle,left+frame->width*frame->pivotX,top+frame->height*frame->pivotY});
             }
@@ -1087,11 +1147,15 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const auto* numbers=play?play:select?&select->song.numbers:impl_->screen?&impl_->screen->numbers:nullptr;
             if(!numbers)continue;
             auto value=combo?std::optional(numbers->combo):numbers->number(source.parameters[0]);
-            if(select) {
+            if(select&&source.parameters[0]>=57&&source.parameters[0]<=59)
+                value=static_cast<int>(std::lround(select->volumes[static_cast<std::size_t>(source.parameters[0]-57)]*100));
+            else if(select&&!selectSystemNumber(source.parameters[0])) {
                 if(!select->songSelected)continue;
                 if(source.parameters[0]==96&&select->level>=0)value=select->level;
-                if(source.parameters[0]==71||source.parameters[0]==101||
-                   (source.parameters[0]>=110&&source.parameters[0]<=114))continue;
+                // Play-time counters mean "best record" here, and the record keeps only the max combo.
+                const int id=source.parameters[0];
+                if(id==71||id==76||(id>=100&&id<=104)||id==107||(id>=110&&id<=116)||id==171||id==174||id==177)continue;
+                if((id==75||id==105)&&select->clearLamp==0)continue;
             }
             if(!value||(combo&&!*value))continue;
             const int count=layer.grid.columns*layer.grid.rows;

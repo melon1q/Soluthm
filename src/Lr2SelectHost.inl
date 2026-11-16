@@ -31,6 +31,13 @@ std::map<int,bool> lr2SelectLoadOptions() {
         {30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
 }
 
+bool postSetting(int id, int value);
+
+// LR2's gauge button cells: groove, survival, death, easy, p-attack, g-attack.
+int lr2GaugeCell() {
+    return gGrooveGaugeMode==GrooveGaugeMode::Hard?1:gGrooveGaugeMode==GrooveGaugeMode::Easy?3:0;
+}
+
 sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2::PreviewScene& scene,int width,int height) {
     using namespace sevenmania::skin::lr2;
     SelectFrame frame;
@@ -42,13 +49,36 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         frame.difficulty=chart.difficulty;
         if(const auto level=bms::numericPlayLevel(chart))frame.level=static_cast<int>(std::clamp(double(*level),0.,9999.));
         frame.banner=chart.banner;
+        constexpr std::array<int,7> keyCounts{0,5,7,10,14,9,0}; // Indexed by bms::ChartMode.
+        frame.keys=keyCounts[std::min<std::size_t>(static_cast<std::size_t>(chart.mode),keyCounts.size()-1)];
+        frame.judgeRank=chart.rankDefaulted?-1:chart.rank;
+        frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
+        // Scanning the notes is too slow to repeat every frame; the answer only changes with the selection.
+        static const bms::Chart* scanned=nullptr;
+        static std::size_t scannedNotes=0;
+        static bool scannedLongNotes=false;
+        if(scanned!=&chart||scannedNotes!=chart.notes.size()) {
+            scanned=&chart;
+            scannedNotes=chart.notes.size();
+            scannedLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
+        }
+        frame.hasLongNotes=scannedLongNotes;
         frame.song.numbers.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
         frame.song.numbers.minBpm=frame.song.numbers.maxBpm=chart.initialBpm;
         for(const auto& tempo:chart.tempos) {
             frame.song.numbers.minBpm=std::min(frame.song.numbers.minBpm,tempo.bpm);
             frame.song.numbers.maxBpm=std::max(frame.song.numbers.maxBpm,tempo.bpm);
         }
+        frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
         if(const auto* record=playRecordForChart(index)) {
+            // LR2 lamps: failed, easy, normal, hard, full combo. A clear of unknown gauge counts as normal.
+            if(record->played||record->cleared) {
+                frame.clearLamp=record->cleared?3:1;
+                if(record->bestKnownClear) {
+                    constexpr std::array<int,9> lamps{1,2,2,3,4,4,5,5,5}; // Indexed by RecordClearLamp.
+                    frame.clearLamp=lamps[std::min<std::size_t>(static_cast<std::size_t>(record->bestKnownClear->lamp),lamps.size()-1)];
+                }
+            }
             frame.song.numbers.maxCombo=static_cast<int>(record->maxCombo);
             frame.record=L"BEST "+std::to_wstring(record->bestAccuracyScore)+L"  "+
                 std::wstring(ResultScore::rankForScore(record->bestAccuracyScore))+L"  MAX COMBO "+std::to_wstring(record->maxCombo);
@@ -67,6 +97,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     }
     constexpr std::array<int,6> keyCells{2,1,4,3,5,0}; // Same order as KeyModeFilter.
     frame.keyMode=keyCells[static_cast<std::size_t>(gKeyModeFilter)];
+    frame.gaugeCell=lr2GaugeCell();
     for(std::size_t i=0;i<lr2VolumeChannels.size();++i)frame.volumes[i]=gVolumes[lr2VolumeChannels[i]]/100.f;
     const int count=ListView_GetItemCount(gList);
     const int selected=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
@@ -200,6 +231,12 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
                 }
             } else if(id==11)cycleKeyModeFilter(control->increment(float(point.x),float(point.y)));
             else if(id==12)toggleSongSort();
+            else if(id==40) {
+                // Same order as LR2 shows them, limited to the gauges this player has.
+                const int next=gGrooveGaugeMode==GrooveGaugeMode::Normal?static_cast<int>(GrooveGaugeMode::Hard):
+                    gGrooveGaugeMode==GrooveGaugeMode::Hard?static_cast<int>(GrooveGaugeMode::Easy):static_cast<int>(GrooveGaugeMode::Normal);
+                postSetting(ID_GROOVE_GAUGE,next);
+            }
             else if(id==15)beginSelectedChart();
             InvalidateRect(gWindow,nullptr,FALSE);
         }

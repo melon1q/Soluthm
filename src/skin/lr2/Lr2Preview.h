@@ -14,6 +14,12 @@ struct PlayFrame {
     std::array<int,5> judgementCounts{};
     std::span<const float> measureOffsets;
     double judgementAge=-1, readyAge=-1, playAge=-1, gaugeIncreaseAge=-1, gaugeMaxAge=-1;
+    // Milliseconds since the last beat, or -1 outside play.
+    double rhythmAge=-1;
+    // Notes judged so far; the "current rank" options rate the score against these only.
+    int judgedNotes{};
+    // A result screen: its graph and score-update timers run from the start of the scene.
+    bool result{};
     double gauge{}, bpm{}, minBpm{}, maxBpm{}, elapsed{}, remaining{}, hiSpeed{};
     int judge=-1, combo{}, maxCombo{}, points{}, exScore{}, noteCount{}, laneCover{}, difficulty{};
     float judgeLineOffset{};
@@ -41,6 +47,14 @@ struct SelectFrame {
     std::wstring record;
     bool songSelected{},hasBanner{};
     int difficulty{},level=-1;
+    // State of the selected chart. keys is 5, 7, 9, 10 or 14; judgeRank is #RANK (0 very hard .. 3 easy)
+    // or -1; clearLamp is 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
+    int keys{},judgeRank=-1,clearLamp{};
+    bool hasBga{},hasLongNotes{},bpmChange{};
+    // Cell of the gauge button: LR2 orders groove, survival, death, easy, p-attack, g-attack.
+    int gaugeCell{};
+    // Conditions this frame can answer; anything else is decided when the skin loads.
+    std::optional<bool> option(int id) const noexcept;
     double selectionAge{};
     int panel{},keyMode{};
     float listPosition{};

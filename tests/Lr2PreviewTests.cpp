@@ -568,6 +568,9 @@ int wmain(int argc,wchar_t** argv) try {
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,1,1,0,0\n#DST_BUTTON,0,0,400,300,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,11,1,0,1\n#DST_BUTTON,0,0,400,340,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,99,1,0,0\n#DST_BUTTON,0,0,400,380,40,20,0,255,255,255,255\n"
+        // Gauge button with cells for groove and survival only, and a layer shown for hard-cleared songs.
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,40,1,0,0\n#DST_BUTTON,0,0,400,420,40,20,0,255,255,255,255\n"
+        "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,500,420,20,20,0,255,255,255,255,0,0,0,0,0,0,104,160,-625\n"
         // Master volume moves right over 100 px; the list position moves down over 50 px.
         "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,1,100,17,0\n#DST_SLIDER,0,0,100,400,10,10,0,255,255,255,255\n"
         "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,2,50,1,0\n#DST_SLIDER,0,0,600,100,10,10,0,255,255,255,255\n"
@@ -630,6 +633,65 @@ int wmain(int argc,wchar_t** argv) try {
     require(!selectScene.selectControlAt(410,350),"button without a cell for its state is hidden");
     selectScene.releaseDevice();
     require(!selectScene.selectControlAt(410,310),"controls are dropped with the device");
+
+    // State IDs: ranks, timers and numbers answered by a play or result frame.
+    PlayFrame rated;
+    rated.noteCount=100;rated.judgedNotes=100;rated.exScore=180;
+    require(*rated.option(200)&&!*rated.option(201)&&*rated.option(340)&&*rated.option(220)&&*rated.option(221),
+        "0.9 of the maximum is AAA now and secures AAA");
+    rated.judgedNotes=50;rated.exScore=100;
+    require(*rated.option(200)&&!*rated.option(223)&&*rated.option(224)&&*rated.option(227),
+        "a perfect first half is AAA now but secures only C");
+    rated.judgedNotes=0;rated.exScore=0;
+    require(*rated.option(207)&&!*rated.option(206)&&!*rated.option(220),"nothing judged yet is rank F");
+    rated.rhythmAge=120;
+    require(rated.timer(140,999)==120&&rated.timer(151,500)==-1&&!*rated.option(161),"beat timer and inactive result timer");
+    rated.result=true;
+    require(rated.timer(150,500)==500&&rated.timer(152,500)==500,"result timers run with the scene");
+    rated.noteCount=100;rated.exScore=150;rated.maxCombo=42;rated.judgementCounts={1,2,3,4,5};
+    require(rated.number(76)==9&&rated.number(177)==9&&rated.number(115)==75&&rated.number(116)==0&&rated.number(171)==150&&
+        rated.number(174)==42&&*rated.number(22)>=1&&*rated.number(22)<=12&&*rated.number(21)>=2026&&!rated.number(30),
+        "miss count, total rate, result score and clock numbers");
+    SelectFrame songState;
+    require(*songState.option(624)&&!*songState.option(625)&&!*songState.option(601)&&!*songState.option(100)&&
+        *songState.option(170)&&*songState.option(1)&&!songState.option(999),"select conditions without a song");
+    songState.songSelected=true;songState.clearLamp=4;songState.keys=7;songState.judgeRank=1;songState.hasLongNotes=true;songState.bpmChange=true;
+    require(*songState.option(104)&&!*songState.option(103)&&*songState.option(160)&&!*songState.option(161)&&*songState.option(181)&&
+        *songState.option(173)&&!*songState.option(172)&&*songState.option(177)&&*songState.option(170)&&*songState.option(5),
+        "select conditions follow the selected chart");
+
+    // The same conditions and the gauge button on screen.
+    require(selectScene.prepare(first.drawing.Get()),"select scene re-upload");
+    selection.keyMode=0;selection.panel=0;
+    first.render(selectScene,0,nullptr,&selection);
+    first.pixel(410,430,0,255,0,"gauge button shows the groove cell");
+    first.pixel(510,430,0,0,0,"hard-clear layer is hidden without a selected hard clear");
+    const auto gaugeButton=selectScene.selectControlAt(410,430);
+    require(gaugeButton&&gaugeButton->button==40,"gauge button is clickable");
+    selection.gaugeCell=1;selection.songSelected=true;selection.clearLamp=4;selection.keys=7;
+    first.render(selectScene,0,nullptr,&selection);
+    first.pixel(410,430,255,255,255,"gauge button follows the gauge mode");
+    first.pixel(510,430,255,255,255,"layer conditions are evaluated every frame");
+    selection.gaugeCell=3;
+    first.render(selectScene,0,nullptr,&selection);
+    require(!selectScene.selectControlAt(410,430),"gauge without a cell in this skin is not offered");
+    selectScene.releaseDevice();
+
+    const auto resultPath=path.parent_path()/"result.lr2skin";
+    std::ofstream(resultPath)<<"#INFORMATION,7,Result test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+        "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255,0,0,0,0,0,151\n"
+        "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,20,0,10,10,0,255,255,255,255,0,0,0,0,0,3\n";
+    Options resultOptions;resultOptions.screen=ScreenType::Result;
+    auto resultDocument=parse(resultPath,resultOptions);
+    PreviewScene resultScene;
+    require(resultDocument&&resultScene.load(*resultDocument.document,resultDocument.diagnostics)&&resultScene.layerCount()==1,
+        "result graph timer is accepted on a result skin");
+    require(std::count_if(resultDocument.diagnostics.begin(),resultDocument.diagnostics.end(),[](const auto& d){
+        return d.message.starts_with("Unsupported destination timer");})==1,"timers without a source are still reported");
+    require(resultScene.prepare(first.drawing.Get()),"result scene upload");
+    first.render(resultScene,100);
+    first.pixel(5,5,0,255,0,"result timer layer is drawn");
+    resultScene.releaseDevice();
 
     const auto groups=summarizeDiagnostics({
         {{},3,"Unsupported destination timer: 3",false},{{},4,"Unsupported destination timer: 3",false},

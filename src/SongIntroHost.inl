@@ -95,6 +95,8 @@ void loadLr2Result() {
  stats.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
  stats.points=gResultScore.value()/5;
  stats.exScore=gLr2Play.counts[0]+gLr2Play.counts[1]/2;
+ stats.judgedNotes=stats.noteCount;
+ stats.result=true;
  stats.maxCombo=static_cast<int>(gFeedback.maxCombo());
  for(std::size_t grade=0;grade<stats.judgementCounts.size();++grade)
   stats.judgementCounts[grade]=gLr2Play.counts[grade]/2;
