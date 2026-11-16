@@ -25,6 +25,12 @@ void resetLr2SelectControls() {
     gLr2PanelClosed={};
 }
 
+// Song-select state the skin's IF blocks see at load time.
+std::map<int,bool> lr2SelectLoadOptions() {
+    return {{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},
+        {30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
+}
+
 sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2::PreviewScene& scene,int width,int height) {
     using namespace sevenmania::skin::lr2;
     SelectFrame frame;
@@ -115,8 +121,7 @@ bool presentLr2Select(int width,int height) {
         gLr2SelectAttempted=true;
         Options options;
         options.screen=ScreenType::Select;
-        options.initialOptions={{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},
-            {30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
+        options.initialOptions=lr2SelectLoadOptions();
         gLr2SelectScene=loadLr2Screen(gLr2SelectFile,options,{});
     }
     if(!gLr2SelectScene)return false;

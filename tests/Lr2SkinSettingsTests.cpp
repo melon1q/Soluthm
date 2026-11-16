@@ -87,6 +87,11 @@ int wmain(int argc,wchar_t** argv) {
         require(handleLr2SkinSetting("lr2-play7",playIndex)&&samePath(gLr2PlayFile,play),"play skin selection");
         require(value("lr2-play7")==playIndex,"play skin selection is shown");
         require(samePath(readLr2IniPath(L"Play7"),play)&&samePath(readLr2IniPath(L"Root"),gLr2SkinRoot),"selection was not written to the settings file");
+        // The fixture skins have headers only, so each is reported as unusable instead of failing silently.
+        require(gLr2SlotError[2].find(L"DST_NOTE")!=std::wstring::npos&&gLr2SlotError[0].empty(),"unloadable play skin must be reported");
+        handleLr2SkinSetting("lr2-play7","none");
+        require(gLr2SlotError[2].empty(),"an unassigned screen must not keep an error");
+        handleLr2SkinSetting("lr2-play7",playIndex);
         gLr2SelectAttempted=true;
         require(handleLr2SkinSetting("lr2-select",skinIndex(select))&&samePath(gLr2SelectFile,select)&&!gLr2SelectAttempted,
             "changing the select skin must schedule a reload");

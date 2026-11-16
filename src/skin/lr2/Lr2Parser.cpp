@@ -66,7 +66,16 @@ std::filesystem::path canonicalAssetPath(const std::filesystem::path& root,
     auto it=relative.begin();
     auto candidate=declaringFile.parent_path()/relative;
     if(it!=relative.end()&&componentEqual(*it,L"LR2files")) {
-        candidate=componentEqual(root.filename(),L"LR2files")?root:root/L"LR2files";
+        std::error_code probe;
+        const bool installed=componentEqual(root.filename(),L"LR2files");
+        auto next=std::next(it);
+        if(!installed&&!std::filesystem::is_directory(root/L"LR2files",probe)&&
+           next!=relative.end()&&componentEqual(*next,L"Theme")&&std::next(next)!=relative.end()) {
+            // A theme copied out of its LR2 install: the root is the theme folder
+            // itself, standing in for "LR2files\Theme\<name>".
+            candidate=root;
+            it=std::next(next);
+        } else candidate=installed?root:root/L"LR2files";
         for(++it;it!=relative.end();++it)candidate/=*it;
     }
     std::error_code ec;
@@ -141,6 +150,40 @@ std::filesystem::path wildcardAssetPath(const std::filesystem::path& root,
     const auto matches=wildcardMatches(root,declaringFile,parts);
     if(matches.empty())throw MissingAsset("Wildcard has no matching file");
     return canonicalAssetPath(root,declaringFile,parts.directoryName+utf8(matches.front()));
+}
+// For a skin with no LR2files ancestor, finds the folder its "LR2files\Theme\<name>\..."
+// paths are relative to: the nearest ancestor under which one of those paths exists.
+std::filesystem::path detachedThemeFolder(const std::filesystem::path& skin,const std::vector<Command>& lines) {
+    constexpr std::string_view prefix="LR2FILES/THEME/";
+    for(const auto& command:lines) {
+        for(std::size_t i=1;i<command.fields.size();++i) {
+            auto text=command.fields[i];
+            std::replace(text.begin(),text.end(),'\\','/');
+            if(text.starts_with("./"))text.erase(0,2);
+            if(text.size()<=prefix.size()||upper(text.substr(0,prefix.size()))!=prefix)continue;
+            const auto name=text.find('/',prefix.size());
+            if(name==text.npos)continue;
+            auto rest=text.substr(name+1);
+            // A wildcard names a file, so only its directory can be probed.
+            const bool pattern=rest.find('*')!=rest.npos;
+            if(pattern) {
+                const auto slash=rest.find_last_of('/');
+                if(slash==rest.npos)continue;
+                rest.resize(slash);
+            }
+            if(rest.empty()||rest.find_first_of("*?:")!=rest.npos)continue;
+            std::filesystem::path relative;
+            try{relative=std::filesystem::path(wide(rest)).lexically_normal();}catch(const Failure&){continue;}
+            if(relative.empty()||*relative.begin()==L"..")continue;
+            auto folder=skin.parent_path();
+            for(int depth=0;depth<4&&!folder.empty();++depth,folder=folder.parent_path()) {
+                std::error_code ec;
+                if(pattern?std::filesystem::is_directory(folder/relative,ec):std::filesystem::is_regular_file(folder/relative,ec))return folder;
+                if(folder==folder.root_path())break;
+            }
+        }
+    }
+    return {};
 }
 class Parser {
     Options options_;Document document_;std::filesystem::path root_;
@@ -271,6 +314,8 @@ public:
             if(!options_.root.empty()){root_=std::filesystem::canonical(options_.root,ec);if(ec||!inside(root_,path))fail(path,0,"Input is outside permitted root");}
             else {root_=path.parent_path();for(auto p=root_;!p.empty();p=p.parent_path()){if(componentEqual(p.filename(),L"LR2files")){root_=p;break;}if(p==p.root_path())break;}}
             stack_.push_back(path);const auto lines=read(path);
+            if(options_.root.empty()&&!componentEqual(root_.filename(),L"LR2files"))
+                if(const auto theme=detachedThemeFolder(path,lines);!theme.empty())root_=theme;
             // Header discovery is a separate pass: INCLUDE contents are body data.
             Branch headerBranch;
             for(const auto& c:lines){control(c,headerBranch);if(!headerBranch.skip)header(c);}

@@ -77,8 +77,50 @@ void loadLr2SkinSettings() {
         *slot.file=!path.empty()&&std::filesystem::is_regular_file(path,error)?path:std::filesystem::path{};
     }
 }
+// Why each assigned skin cannot be drawn, or empty. Checked once per file and choice set.
+std::array<std::filesystem::path,4> gLr2CheckedFile;
+std::array<std::wstring,4> gLr2SlotError;
+
+// Loads the skin the way the game will, without a GPU device, and reports the first fatal problem.
+std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
+    using namespace sevenmania::skin::lr2;
+    try {
+        Options options;
+        options.screen=slot.type;
+        options.previewIncludes=true;
+        options.choices=lr2SkinChoices(*slot.file);
+        const bool play=slot.type==ScreenType::Play7Key;
+        // One representative game state per screen: a selected song, a stage image, a cleared result.
+        if(slot.type==ScreenType::Select)options.initialOptions=lr2SelectLoadOptions();
+        else if(slot.type==ScreenType::Decide)options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
+        else if(slot.type==ScreenType::Result)options.initialOptions={{90,true},{91,false},{80,false},{81,true}};
+        else options.condition=[](int id)->std::optional<bool> {
+            if(const auto enabled=PlayFrame{}.option(std::abs(id)))return *enabled==(id>0);
+            return std::nullopt;
+        };
+        auto result=parse(*slot.file,options);
+        ScreenData song;
+        song.songText.fill(L"Text");
+        PreviewScene scene;
+        if(result&&scene.load(*result.document,result.diagnostics,play,&song))return {};
+        std::string reason="스킨을 읽을 수 없습니다";
+        for(const auto& diagnostic:result.diagnostics)if(diagnostic.error){reason=diagnostic.message;break;}
+        // A missing include is the usual cause: the theme is not where its paths say it is.
+        for(const auto& diagnostic:result.diagnostics)
+            if(diagnostic.message.starts_with("INCLUDE skipped")) {
+                const auto name=diagnostic.message.find("): ");
+                if(name!=std::string::npos)reason+=" · 찾지 못한 파일: "+diagnostic.message.substr(name+3);
+                break;
+            }
+        return skinWide(reason);
+    } catch(const std::exception&) {
+        return L"스킨을 읽는 중 오류가 발생했습니다";
+    }
+}
+
 // The next paint or play start loads the newly chosen files.
 void applyLr2SkinSettings() {
+    gLr2CheckedFile={};
     if(gLr2SelectScene) {
         gLr2SelectActive=false;
         resetLr2SelectControls();
@@ -132,7 +174,15 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
         gRmlSettingsPage.setValue(slot.element,selected);
         gRmlSettingsPage.setEnabled(slot.element,allowed);
         if(!slot.file->empty())assigned.emplace_back(std::to_string(index),lr2Utf8(slot.label));
+        if(slot.file->empty())gLr2SlotError[index].clear();
+        else if(gLr2CheckedFile[index].empty()||!sameLr2SkinFile(gLr2CheckedFile[index],*slot.file)) {
+            gLr2CheckedFile[index]=*slot.file;
+            gLr2SlotError[index]=lr2SkinLoadError(slot);
+        }
     }
+    std::wstring failures;
+    for(std::size_t index=0;index<slots.size();++index)
+        if(!gLr2SlotError[index].empty())failures+=std::wstring(L"  [")+slots[index].label+L"] "+gLr2SlotError[index];
     // Options of one assigned skin at a time: screen, then item, then its value.
     Options items,values;
     std::string value="none";
@@ -178,6 +228,7 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
     gRmlSettingsPage.setEnabled("lr2-custom-value",allowed&&value!="none");
     const std::wstring state=!status.empty()?status:gLr2CommandLine?L"명령줄 인자로 지정한 LR2 스킨을 사용 중입니다. 이번 실행에서는 여기서 바꿀 수 없습니다.":
         !gCompositionEnabled?L"LR2 스킨은 GPU 렌더링이 켜져 있어야 표시됩니다.":
+        !failures.empty()?L"불러올 수 없는 스킨이 있습니다. 해당 화면은 SevenMania 스킨으로 표시됩니다."+failures:
         gLr2SkinRoot.empty()?L"LR2files 폴더(또는 스킨이 든 폴더)를 지정하면 화면별로 스킨을 고를 수 있습니다.":
         L"스킨 "+std::to_wstring(gLr2Skins.size())+L"개를 찾았습니다. 지원 화면: 선곡, 곡 시작, 7KEY 플레이, 결과.";
     gRmlSettingsPage.setText("lr2-status",lr2Utf8(state));

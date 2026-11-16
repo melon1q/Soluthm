@@ -196,6 +196,25 @@ int wmain(int argc,wchar_t** argv){
     check(listWildcardChoices(library,playFile,"LR2files\\Theme\\B\\absent\\*.png").empty()&&
         listWildcardChoices(library,playFile,"..\\..\\..\\..\\*.png").empty()&&listWildcardChoices(library,playFile,"plain.png").empty(),
         "unusable CUSTOMFILE patterns list nothing");
+    // A theme folder copied out of an LR2 install still resolves its "LR2files\Theme\<name>\" paths.
+    const auto detached=root/L"detached/MyTheme";
+    std::filesystem::remove_all(root/L"detached");
+    write(detached/L"Select/select.lr2skin",L"#INFORMATION,5,Detached,Author\n#CUSTOMFILE,Frame,LR2files\\Theme\\LR2\\Select\\frame\\*.png,one\n"
+        L"#INCLUDE,LR2files\\Theme\\LR2\\Select\\parts\\select.csv\n#INCLUDE,.\\LR2files\\Theme\\LR2\\Shared\\common.csv\n#INCLUDE,LR2files\\WallPaper\\wall.csv\n");
+    write(detached/L"Select/parts/select.csv",L"#SRC_DETACHED_SELECT\n");
+    write(detached/L"Shared/common.csv",L"#SRC_DETACHED_SHARED\n");
+    write(detached/L"Select/frame/one.png",L"x");
+    write(root/L"detached/outside.csv",L"#SRC_OUTSIDE\n");
+    Options detachedOptions;detachedOptions.screen=ScreenType::Select;detachedOptions.previewIncludes=true;
+    auto loose=parse(detached/L"Select/select.lr2skin",detachedOptions);
+    check(loose&&loose.document->root==std::filesystem::canonical(detached)&&find(*loose.document,"SRC_DETACHED_SELECT").enabled&&
+        find(*loose.document,"SRC_DETACHED_SHARED").enabled,"detached theme folder resolves LR2files\\Theme paths");
+    check(std::any_of(loose.diagnostics.begin(),loose.diagnostics.end(),[](const auto& d){return d.message.find("INCLUDE skipped")!=std::string::npos;}),
+        "paths outside the theme, such as WallPaper, stay missing");
+    check(listWildcardChoices(loose.document->root,detached/L"Select/select.lr2skin",loose.document->header.files[0].pattern)==std::vector<std::string>{"one"},
+        "detached theme CUSTOMFILE candidates");
+    write(detached/L"Select/escape.lr2skin",L"#INFORMATION,5,Escape,Author\n#INCLUDE,LR2files\\Theme\\LR2\\Select\\parts\\select.csv\n#INCLUDE,LR2files\\Theme\\LR2\\..\\outside.csv\n");
+    check(!parse(detached/L"Select/escape.lr2skin",detachedOptions),"detached theme root must still contain every include");
     std::cout<<"LR2 Phase 1 parser tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }
