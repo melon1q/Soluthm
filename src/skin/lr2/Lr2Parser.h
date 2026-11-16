@@ -9,6 +9,7 @@
 #include <vector>
 
 namespace sevenmania::skin::lr2 {
+enum class ScreenType { Play7Key=0, Decide=6, Result=7 };
 // Strings are UTF-8 after strict Windows-31J decoding; fields include the #word.
 struct Command {
     std::filesystem::path source;
@@ -50,6 +51,7 @@ struct Options {
     // The preview can display available layers when a skin distribution omits
     // an include. It also picks a stable match for a single-directory *.csv.
     bool previewIncludes{};
+    ScreenType screen=ScreenType::Play7Key;
 };
 struct Result {
     std::optional<Document> document;

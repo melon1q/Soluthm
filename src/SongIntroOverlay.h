@@ -27,7 +27,9 @@ public:
   owner_=target;if(target)target->CreateBitmap(D2D1::SizeU(w_,h_),pixels_,w_*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&gpu_);
  }
  void start(){started_=std::chrono::steady_clock::now();}
- bool active()const{return started_!=std::chrono::steady_clock::time_point{}&&std::chrono::duration<double>(std::chrono::steady_clock::now()-started_).count()<duration_;}
+ double elapsedMilliseconds()const{return started_==std::chrono::steady_clock::time_point{}?-1:
+     std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started_).count();}
+ bool active()const{const auto elapsed=elapsedMilliseconds();return elapsed>=0&&elapsed<duration_*1000;}
  double alpha()const{return started_==std::chrono::steady_clock::time_point{}?0:opacity(std::chrono::duration<double>(std::chrono::steady_clock::now()-started_).count(),duration_);}
  void draw(HDC target){const auto a=alpha();if(a>0)AlphaBlend(target,x_,y_,w_,h_,dc_,0,0,w_,h_,{AC_SRC_OVER,0,BYTE(a*255),AC_SRC_ALPHA});}
  void draw(ID2D1RenderTarget* target){const auto a=alpha();if(a<=0||!target||!pixels_)return;

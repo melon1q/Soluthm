@@ -379,6 +379,8 @@ bool gDirectCompositionEnabled = true;
 CompositionPresenter gCompositionPresenter;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 std::filesystem::path gLr2PlayFile;
+std::filesystem::path gLr2DecideFile;
+std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2DecideScene;
 unsigned gLr2PlayWidth{},gLr2PlayHeight{};
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
 struct Lr2PlayState {
@@ -6550,6 +6552,17 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if(gSkinRetryPending||!gSkinApplication.active()){gCompositionPresenter.reset();fillRect(dc,client,RGB(0,0,0));skinVisibility(false);EndPaint(window,&ps);return 0;}
 #endif
         ensureBackBuffer(dc, width, height);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(gLr2DecideScene) {
+            if(gLoading&&!gLoadCancelled&&songEntryActive()&&width>0&&height>0&&
+               gBackBufferDc&&gBackBufferPixels&&presentLr2Decide(width,height)) {
+                EndPaint(window,&ps);
+                return 0;
+            }
+            gLr2DecideScene.reset();
+            gCompositionPresenter.reset();
+        }
+#endif
         if (gBackBufferDc && gBackBufferBitmap) {
             gGpuFrame = gPlaying && gCompositionEnabled && !gGpuUnavailable;
             gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);
@@ -6674,6 +6687,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if(gPlaybackJob.active){samplePlaybackLoadMemory();reportPlaybackLoad("shutdown");gPlaybackJob.releaseChart();gPlaybackJob.active=false;}
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         gLr2PlayScene.reset();
+        gLr2DecideScene.reset();
 #endif
         gCompositionPresenter.reset();
         gAudio.stop();
@@ -6878,26 +6892,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const bool lr2Preview=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-preview")==0;
     const bool lr2Play=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-play-skin")==0;
-    if (lr2Preview || lr2Play) {
-        const auto file = argumentCount >= 3 ? std::filesystem::path(arguments[2]) : std::filesystem::path{};
-        const std::wstring_view resolution = argumentCount == 5 && std::wcscmp(arguments[3], L"--resolution") == 0 ?
-            std::wstring_view(arguments[4]) : std::wstring_view{};
-        unsigned width{}, height{};
-        if (resolution == L"640x480") { width=640; height=480; }
-        if (resolution == L"1280x720") { width=1280; height=720; }
-        if (resolution == L"1920x1080") { width=1920; height=1080; }
-        if (resolution == L"3840x2160") { width=3840; height=2160; }
+    const bool lr2Decide=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-decide-skin")==0;
+    if(lr2Preview||lr2Play||lr2Decide) {
+        const auto options=parseLr2LaunchOptions(argumentCount,arguments);
         LocalFree(arguments);
         arguments=nullptr;
-        if(file.empty()||(argumentCount!=3&&!width)) {
-            MessageBoxW(nullptr,L"BmsPlayer.exe --lr2-play-skin or --lr2-preview \"path\\play.lr2skin\" [--resolution 1920x1080]",
+        if(!options) {
+            MessageBoxW(nullptr,L"BmsPlayer.exe --lr2-preview \"play.lr2skin\" [--resolution 1920x1080]\n"
+                L"BmsPlayer.exe --lr2-play-skin \"play.lr2skin\" [--resolution 1920x1080] [--lr2-decide-skin \"decide.lr2skin\"]\n"
+                L"BmsPlayer.exe --lr2-decide-skin \"decide.lr2skin\"",
                 L"SevenMania LR2 Skin",MB_ICONERROR);
             return 1;
         }
-        if(lr2Preview)return sevenmania::skin::lr2::runPreview(file,width,height);
-        gLr2PlayFile=file;
-        gLr2PlayWidth=width;
-        gLr2PlayHeight=height;
+        if(lr2Preview)return sevenmania::skin::lr2::runPreview(options->play,options->width,options->height);
+        gLr2PlayFile=options->play;
+        gLr2DecideFile=options->decide;
+        gLr2PlayWidth=options->width;
+        gLr2PlayHeight=options->height;
     }
 #endif
     if (arguments && argumentCount > 1 && std::wcscmp(arguments[1], L"--catalog") == 0) {

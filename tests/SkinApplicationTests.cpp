@@ -51,6 +51,12 @@ void verifyLr2Play(const std::filesystem::path& output) {
             "#SRC_NOWCOMBO_1P,5,2,0,0,10,1,10,1,0,0,0,0,1\n"
             "#DST_NOWCOMBO_1P,5,0,20,0,8,8,0,255,255,255,255,1,0,0,0,-1,46\n"
             "#DST_NOWCOMBO_1P,5,250,20,0,8,8,0,255,255,255,255\n"
+            "#SRC_NOWJUDGE_1P,4,0,2,0,1,1,1,1\n"
+            "#DST_NOWJUDGE_1P,4,0,180,190,100,12,0,255,255,255,255,1,0,0,0,-1,46\n"
+            "#DST_NOWJUDGE_1P,4,250,180,190,100,12,0,255,255,255,255\n"
+            "#SRC_NOWCOMBO_1P,4,2,0,0,10,1,10,1,0,0,0,1,5\n"
+            "#DST_NOWCOMBO_1P,4,0,100,0,10,12,0,255,255,255,255,1,0,0,0,-1,46\n"
+            "#DST_NOWCOMBO_1P,4,250,100,0,10,12,0,255,255,255,255\n"
             "#SRC_NUMBER,0,2,0,0,10,1,10,1,0,0,101,1,2\n"
             "#DST_NUMBER,0,0,470,130,8,8,0,255,255,255,255\n"
             "#SRC_GROOVEGAUGE,0,0,0,0,4,1,4,1,0,0,4\n"
@@ -146,6 +152,17 @@ void verifyLr2Play(const std::filesystem::path& output) {
         std::cerr<<"gauge="<<gLr2Play.frame.gauge<<", pixels="<<pixel(422,162)<<","<<pixel(462,162)<<"\n";
     require(pixel(422,162)==colors[1]&&pixel(462,162)==colors[3],"filled and empty groove gauge segments");
     require(pixel(510,50)==0x0000ff&&pixel(459,50)==60,"chart BGA must be clipped to its authored destination");
+    gLr2Play.judge=4;
+    gFeedback.reset();gFeedback.addCombo(150);
+    capture=render(1.0);
+    require(pixel(164,194)==60&&pixel(165,194)==colors[2]&&pixel(264,194)==colors[2],
+        "judgement must shift left by half the visible combo width");
+    require(pixel(265,194)==0x004600&&pixel(275,194)==0x009600&&pixel(285,194)==0x003200,
+        "three-digit combo must meet the judgement at its right edge");
+    gFeedback.reset();
+    capture=render(1.0);
+    require(pixel(165,194)==60&&pixel(180,194)==colors[2]&&pixel(280,194)==60,
+        "a hidden combo must leave the judgement at its authored position");
     gPressed[0]=false;gLr2Play.keyOff[0]=1;
     gBgaBrightness=0;
     capture=render(1.05);
@@ -173,6 +190,28 @@ void verifyLr2Play(const std::filesystem::path& output) {
     gCompositionPresenter.setModernDrawing(false);
     gCharts[0]=savedChart;gHit.clear();gPlayhead=0;
     gCompositionEnabled=savedComposition;gWindowWidth=savedWidth;gWindowHeight=savedHeight;refreshUiScale();
+}
+void verifyLr2Decide(const std::filesystem::path& output) {
+    const auto dir=output/L"lr2-play";
+    gLr2DecideFile=dir/L"decide.lr2skin";
+    std::ofstream(gLr2DecideFile)<<"#INFORMATION,6,Decide test,SevenMania\n#IMAGE,bga.png\n"
+        "#SRC_IMAGE,0,0,-1,-1,-1,-1,1,1\n#DST_IMAGE,0,0,20,20,80,80,0,255,255,255,255\n";
+    const bool composition=gCompositionEnabled,unavailable=gGpuUnavailable;
+    const int intro=gIntroEnabled;
+    gCompositionEnabled=true;gGpuUnavailable=false;gIntroEnabled=1;
+    beginSongEntry(gCharts[0]);
+    require(songEntryActive()&&gLr2DecideScene,"type 6 LR2 scene must load for song entry");
+    ensureBackBuffer(nullptr,640,480);
+    require(presentLr2Decide(640,480),"LR2 Decide presenter");
+    std::vector<std::uint32_t> pixels;
+    require(gCompositionPresenter.captureLastFrame(pixels,640,480)&&
+        (pixels[40*640+40]&0xffffff)==0xff&&(pixels[110*640+110]&0xffffff)==0,
+        "LR2 Decide image did not reach the GPU frame at its authored coordinates");
+    gLr2DecideFile=dir/L"play.lr2skin";
+    beginSongEntry(gCharts[0]);
+    require(songEntryActive()&&!gLr2DecideScene,"wrong screen type must fall back to the normal song intro");
+    gSongIntro.reset();gCompositionPresenter.reset();gLr2DecideFile.clear();
+    gCompositionEnabled=composition;gGpuUnavailable=unavailable;gIntroEnabled=intro;
 }
 void pump() {
     MSG message{};unsigned count=0;
@@ -822,7 +861,7 @@ int wmain(int argc,wchar_t** argv) {
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
         SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);
-        verifyLr2Play(output);DestroyWindow(gWindow);gWindow=nullptr;
+        verifyLr2Play(output);verifyLr2Decide(output);DestroyWindow(gWindow);gWindow=nullptr;
         std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";result=1;}
     if(IsWindow(gSettingsWindow))DestroyWindow(gSettingsWindow);if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;

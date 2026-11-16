@@ -64,7 +64,8 @@ struct ImageFrame {
 
 inline std::optional<ImageGrid> imageGrid(const ImageSource& source,int imageWidth,int imageHeight) noexcept {
     const auto& v=source.values;
-    const int x=v[2], y=v[3], w=v[4]==-1?imageWidth:v[4], h=v[5]==-1?imageHeight:v[5];
+    const int x=v[2]==-1&&v[4]==-1?0:v[2], y=v[3]==-1&&v[5]==-1?0:v[3];
+    const int w=v[4]==-1?imageWidth:v[4], h=v[5]==-1?imageHeight:v[5];
     const int columns=std::max(1,v[6]), rows=std::max(1,v[7]);
     if(imageWidth<=0||imageHeight<=0||x<0||y<0||w<columns||h<rows||columns>4096||rows>4096)return std::nullopt;
     // A divisible grid samples only complete cells. Some skins include unused

@@ -602,6 +602,34 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         const double spriteTime=play?(judge&&source.values[9]<=0?play->judgementAge:play->timer(source.values[9],milliseconds)):milliseconds;
         return sampleImage(source,layer.grid,time,w,h,impl_->width,impl_->height,spriteTime);
     };
+    const auto judgeLayer=[&](LayerKind kind) -> const Impl::Layer* {
+        if(!play||play->judge<0)return nullptr;
+        const auto match=std::find_if(impl_->layers.begin(),impl_->layers.end(),[&](const auto& layer){
+            return layer.source.kind==kind&&layer.source.values[0]==play->judge&&visible(layer.source);
+        });
+        return match==impl_->layers.end()?nullptr:&*match;
+    };
+    const auto drawable=[](const std::optional<ImageFrame>& frame){
+        return frame&&frame->alpha>0&&frame->width>0&&frame->height>0;
+    };
+    const auto digitCount=[](long long value,int limit){
+        int count=1;
+        for(value=std::abs(value);value>=10&&count<limit;value/=10)++count;
+        return count;
+    };
+    const auto* judge=judgeLayer(LayerKind::Judge);
+    const auto anchor=judge?sample(*judge):std::nullopt;
+    float judgeShift=0;
+    if(drawable(anchor)&&judge->source.parameters[0]!=1&&play->combo>0) {
+        if(const auto* combo=judgeLayer(LayerKind::Combo)) {
+            const auto frame=sample(*combo);
+            const int cells=combo->grid.columns*combo->grid.rows;
+            if(drawable(frame)&&(cells%10==0||cells%11==0)) {
+                const int digits=digitCount(play->combo,std::clamp(combo->source.parameters[2],1,15));
+                judgeShift=std::max(0.f,(frame->width+combo->source.parameters[4]*scale)*digits)*.5f;
+            }
+        }
+    }
     const auto begin=pass==DrawPass::AfterNotes?impl_->noteOrder:0;
     const auto end=pass==DrawPass::BeforeNotes?impl_->noteOrder:impl_->layers.size();
     for(std::size_t i=begin;i<end;++i) {
@@ -611,8 +639,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if((source.kind==LayerKind::Judge||source.kind==LayerKind::Combo)&&
            (!play||play->judge!=source.values[0]))continue;
         const auto frame=sample(layer);
-        if(!frame||frame->alpha==0||frame->width<=0||frame->height<=0)continue;
+        if(!drawable(frame))continue;
         float left=offsetX+frame->x, top=offsetY+frame->y;
+        if(&layer==judge)left-=judgeShift;
         if(play&&source.kind==LayerKind::JudgeLine)top+=play->judgeLineOffset;
         if(source.kind==LayerKind::Bga) {
             if(!play||!play->bgaEnabled||!play->bga)continue;
@@ -677,16 +706,10 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             if(setSize==24&&*value<0)base+=12;
             const int digits=std::clamp(source.parameters[2],1,15)+(setSize==24?1:0);
             const float spacing=frame->width+source.parameters[4]*scale;
-            int align=source.parameters[1];
+            const int align=source.parameters[1];
             if(combo) {
-                const auto judge=std::find_if(impl_->layers.begin(),impl_->layers.end(),[&](const auto& candidate){
-                    return candidate.source.kind==LayerKind::Judge&&candidate.source.values[0]==play->judge&&visible(candidate.source);
-                });
-                if(judge==impl_->layers.end())continue;
-                const auto anchor=sample(*judge);
-                if(!anchor)continue;
+                if(!drawable(anchor))continue;
                 left+=anchor->x;top+=anchor->y;
-                if(align==1){align=2;left-=digits*spacing*.5f;}
             }
             std::array<int,16> glyphs{};
             auto magnitude=std::abs(static_cast<long long>(*value));
@@ -697,7 +720,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 else if(source.parameters[3]==1){glyphs[slot]=0;first=slot;}
             }
             if(setSize==24){first=0;glyphs[0]=11;}
-            const float shift=align==1?first*spacing:align==2?first*spacing*.5f:0;
+            const float shift=combo&&align==1?(digits+first)*spacing*.5f:
+                align==1?first*spacing:align==2?first*spacing*.5f:0;
             for(int slot=first;slot<digits;++slot)cell(left+slot*spacing-shift,top,base+glyphs[slot]);
         } else {
             sprite(left,top,frame->sourceX,frame->sourceY);

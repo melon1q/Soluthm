@@ -222,7 +222,8 @@ public:
             Branch headerBranch;
             for(const auto& c:lines){control(c,headerBranch);if(!headerBranch.skip)header(c);}
             if(headerBranch.inIf)fail(path,0,"Unclosed IF in header pass");
-            if(document_.header.type!=0)fail(path,0,"Expected INFORMATION for a 7KEY play skin (type 0)");
+            if(document_.header.type!=static_cast<int>(options_.screen))
+                fail(path,0,"Unexpected INFORMATION screen type; expected "+std::to_string(static_cast<int>(options_.screen)));
             values_=options_.initialOptions;
             // The CSV loader publishes the selected option, not an assumed
             // false value for every unselected option. Explicit caller values

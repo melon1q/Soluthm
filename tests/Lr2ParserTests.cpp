@@ -59,6 +59,12 @@ int wmain(int argc,wchar_t** argv){
         auto p=root/L"resolution.lr2skin";write(p,L"#INFORMATION,0,Test,Author\n#RESOLUTION,"+std::to_wstring(index)+L"\n");auto t=parse(p);check(t&&t.document->header.width==w&&t.document->header.height==h,"resolution variant");
     }
     auto skin=root/L"invalid.lr2skin";write(skin,L"#INFORMATION,1,Other,Author\n");check(!parse(skin),"non-7KEY accepted");
+    Options decide;decide.screen=ScreenType::Decide;
+    Options result;result.screen=ScreenType::Result;
+    write(skin,L"#INFORMATION,6,Decide,Author\n");
+    check(bool(parse(skin,decide))&&!parse(skin)&&!parse(skin,result),"Decide type validation");
+    write(skin,L"#INFORMATION,7,Result,Author\n");
+    check(bool(parse(skin,result))&&!parse(skin,decide),"Result type validation");
     write(skin,L"#INFORMATION,+0,T,A\n#RESOLUTION,+1\n");check(bool(parse(skin)),"explicit positive integer rejected");
     write(skin,L"#INFORMATION,0,T,A\r#RESOLUTION,1\r#SRC_CR,1\r");auto cr=parse(skin);check(cr&&cr.document->header.width==1280&&find(*cr.document,"SRC_CR").line==3,"CR-only line handling");
     write(skin,L"#INFORMATION,0,T,A\n#RESOLUTION,9\n");check(!parse(skin),"invalid resolution accepted");
