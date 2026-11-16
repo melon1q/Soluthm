@@ -1,6 +1,7 @@
 #include "skin/lr2/Lr2Parser.h"
 #include "skin/lr2/Lr2ImageModel.h"
 #include "skin/lr2/Lr2SkinConfig.h"
+#include "skin/lr2/Lr2SkinLibrary.h"
 #include <windows.h>
 #include <cwctype>
 #include <algorithm>
@@ -170,6 +171,31 @@ int wmain(int argc,wchar_t** argv){
     {std::ofstream junk(store,std::ios::binary|std::ios::app);junk<<"["<<std::string(config_detail::skinKey(skin))<<"]\noffset\tPos\t1,2,3\noffset\tPos2\t1,2,3,4,5,6,7\nnonsense\noption\tA\tB\n";}
     const auto partial=loadSkinChoices(store,skin);
     check(partial.offsets.empty()&&partial.options.at("A")=="B","malformed rows are skipped");
+    // Settings model: header-only reads of any screen type, CUSTOMFILE candidates and a folder scan.
+    const auto library=root/L"library";
+    std::filesystem::remove_all(library);
+    write(library/L"LR2files/Theme/A/select.lr2skin",L"#INFORMATION,5,Beta Select,Author\n#CUSTOMOPTION,Mode,900,One,Two\n#INCLUDE,missing.csv\n");
+    write(library/L"LR2files/Theme/A/play9.lr2skin",L"#INFORMATION,4,Alpha Nine,Author\n");
+    write(library/L"LR2files/Theme/B/deep/play.LR2SKIN",L"#INFORMATION,0,Alpha Play,Author\n#CUSTOMFILE,Frame,LR2files\\Theme\\B\\frame\\f*.png,one\n");
+    write(library/L"LR2files/Theme/B/broken.lr2skin",L"#RESOLUTION,9\n");
+    write(library/L"LR2files/Theme/B/notes.txt",L"#INFORMATION,0,Not a skin,Author\n");
+    for(const auto* name:{L"fTwo.png",L"fone.PNG",L"other.png",L"f.txt"})write(library/L"LR2files/Theme/B/frame"/name,L"x");
+    Options headerOptions;headerOptions.headerOnly=true;headerOptions.choices.options["Mode"]="Two";
+    const auto selectFile=library/L"LR2files/Theme/A/select.lr2skin";
+    auto headerOnly=parse(selectFile,headerOptions);
+    check(headerOnly&&headerOnly.document->header.type==5&&headerOnly.document->commands.empty()&&
+        headerOnly.document->header.options[0].selected==1&&!parse(selectFile),"header-only read ignores the screen type and the body");
+    const auto skins=findSkins(library);
+    check(skins.size()==3&&skins[0].header.name=="Alpha Nine"&&skins[0].header.type==4&&skins[1].header.name=="Alpha Play"&&
+        skins[2].header.name=="Beta Select"&&skins[1].header.files.size()==1,"skin scan lists every readable header in name order");
+    SkinSearchLimits shallow;shallow.depth=3;
+    check(findSkins(library,shallow).size()==2&&findSkins(library/L"absent").empty(),"skin scan depth limit and missing folder");
+    const auto playFile=skins[1].file;
+    const auto stems=listWildcardChoices(library,playFile,skins[1].header.files[0].pattern);
+    check(stems==std::vector<std::string>{"one","Two"},"CUSTOMFILE candidates are stems in case-insensitive order");
+    check(listWildcardChoices(library,playFile,"LR2files\\Theme\\B\\absent\\*.png").empty()&&
+        listWildcardChoices(library,playFile,"..\\..\\..\\..\\*.png").empty()&&listWildcardChoices(library,playFile,"plain.png").empty(),
+        "unusable CUSTOMFILE patterns list nothing");
     std::cout<<"LR2 Phase 1 parser tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }

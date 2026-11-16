@@ -64,6 +64,8 @@ struct Options {
     // The preview can display available layers when a skin distribution omits
     // an include. It also picks a stable match for a single-directory *.csv.
     bool previewIncludes{};
+    // Read the header of any screen type and stop: no body commands, no INCLUDE files.
+    bool headerOnly{};
     ScreenType screen=ScreenType::Play7Key;
 };
 struct Result {
@@ -81,6 +83,10 @@ std::filesystem::path resolveAssetPath(const std::filesystem::path& root,
 std::filesystem::path resolveWildcardAsset(const std::filesystem::path& root,
                                            const std::filesystem::path& declaringFile,
                                            const std::string& value,const std::vector<CustomFile>& files);
+// Filename stems a CUSTOMFILE pattern can take, in case-insensitive name order.
+std::vector<std::string> listWildcardChoices(const std::filesystem::path& root,
+                                             const std::filesystem::path& declaringFile,
+                                             const std::string& pattern);
 std::filesystem::path resolveAssetDirectory(const std::filesystem::path& root,
                                             const std::filesystem::path& declaringFile,
                                             const std::string& value);

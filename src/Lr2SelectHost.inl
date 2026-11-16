@@ -110,10 +110,9 @@ bool presentLr2Select(int width,int height) {
         }
         return false;
     }
-    static bool attempted=false;
     static auto started=std::chrono::steady_clock::now();
-    if(!attempted) {
-        attempted=true;
+    if(!gLr2SelectAttempted) {
+        gLr2SelectAttempted=true;
         Options options;
         options.screen=ScreenType::Select;
         options.initialOptions={{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},

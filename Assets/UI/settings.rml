@@ -5,6 +5,7 @@
 <button id="nav-graphics">화면</button>
 <button id="nav-sound">소리</button>
 <button id="nav-keys">키 · 입력</button>
+<button id="nav-skin">스킨</button>
 <button id="nav-other">시스템</button>
 </div><div class="content" id="settings-content">
 
@@ -92,6 +93,19 @@
 <div id="skin-state" class="hint">기본 화면 사용 중</div>
 <div id="skin-path" class="hint"></div>
 <div class="hint">스킨 변경은 SevenMania 런처의 스킨 탭에서 할 수 있습니다.</div>
+<h3>LR2 스킨</h3>
+<div class="row"><div class="name">스킨 폴더</div><div id="lr2-root" class="hint">지정되지 않음</div></div>
+<div class="actions"><button id="lr2-root-browse">폴더 선택</button><button id="lr2-rescan">다시 검색</button><button id="lr2-root-clear">LR2 스킨 사용 안 함</button></div>
+<div class="row"><label for="lr2-select">선곡</label><div class="ctl"><select id="lr2-select" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><label for="lr2-decide">곡 시작</label><div class="ctl"><select id="lr2-decide" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><label for="lr2-play7">7KEY 플레이</label><div class="ctl"><select id="lr2-play7" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><label for="lr2-result">결과</label><div class="ctl"><select id="lr2-result" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="hint">지정한 화면만 LR2 스킨으로 그리고, 나머지 화면과 7KEY 외의 플레이는 SevenMania 스킨을 씁니다.</div>
+<h3>LR2 스킨 옵션</h3>
+<div class="row"><label for="lr2-custom-screen">대상 스킨</label><div class="ctl"><select id="lr2-custom-screen"></select></div></div>
+<div class="row"><label for="lr2-custom-item">항목</label><div class="ctl"><select id="lr2-custom-item" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><label for="lr2-custom-value">값</label><div class="ctl"><select id="lr2-custom-value" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div id="lr2-status" class="hint"></div>
 </div>
 
 <div id="page-other" style="display:none"><h2>시스템</h2>

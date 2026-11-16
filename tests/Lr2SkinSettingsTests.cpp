@@ -1,0 +1,140 @@
+#include "../src/Main.cpp"
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+// Drives the LR2 section of the settings skin page: folder scan, per-screen selection,
+// CUSTOMOPTION/CUSTOMFILE choices, persistence across a restart and the guarded states.
+namespace {
+void require(bool v, const char* message) { if (!v) throw std::runtime_error(message); }
+void registerType(const wchar_t* name, WNDPROC proc) {
+    WNDCLASSW type{}; type.lpfnWndProc = proc; type.hInstance = GetModuleHandleW(nullptr); type.lpszClassName = name;
+    type.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    require(RegisterClassW(&type), "window registration failed");
+}
+void pump() {
+    MSG message{}; unsigned count = 0;
+    while (count++ < 300 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        if (message.message != WM_QUIT) { TranslateMessage(&message); DispatchMessageW(&message); }
+    }
+    require(count < 300, "settings synchronization created a message feedback loop");
+}
+void paintPage(const std::filesystem::path& output) {
+    RECT client{}; GetClientRect(gRmlSettingsPage.window(), &client);
+    HDC dc = CreateCompatibleDC(nullptr); BITMAPINFO info{}; info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth=client.right; info.bmiHeader.biHeight=-client.bottom;
+    info.bmiHeader.biPlanes=1; info.bmiHeader.biBitCount=32;
+    void* pixels{}; HBITMAP bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
+    require(bitmap && pixels,"settings capture allocation failed"); const auto old=SelectObject(dc,bitmap);
+    SendMessageW(gRmlSettingsPage.window(),WM_PRINTCLIENT,reinterpret_cast<WPARAM>(dc),0); GdiFlush();
+    const CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0x00,0x00,0xf8,0x1e,0xf3,0x2e}};
+    Gdiplus::Bitmap image(bitmap,nullptr); require(image.Save(output.c_str(),&png)==Gdiplus::Ok,"settings capture save failed");
+    SelectObject(dc,old); DeleteObject(bitmap); DeleteDC(dc);
+}
+void writeText(const std::filesystem::path& path,const char* text) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path,std::ios::binary)<<text;
+}
+std::string skinIndex(const std::filesystem::path& file) {
+    for(std::size_t i=0;i<gLr2Skins.size();++i)if(gLr2Skins[i].file==file)return std::to_string(i);
+    throw std::runtime_error("fixture skin was not found by the scan");
+}
+bool samePath(const std::filesystem::path& a,const std::filesystem::path& b) {return sameLr2SkinFile(a,b);}
+}
+int wmain(int argc,wchar_t** argv) {
+    if(argc!=3&&argc!=4)return 2;
+    const auto output=std::filesystem::absolute(argv[2]);
+    std::filesystem::remove_all(output);std::filesystem::create_directories(output);
+    const auto config=output/L"lr2-settings.ini";
+    Gdiplus::GdiplusStartupInput input;Gdiplus::GdiplusStartup(&gGdiPlusToken,&input,nullptr);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    int result=0;
+    try {
+        std::filesystem::copy_file(argv[1],config);gSettingsFile=config;
+        const auto theme=output/L"skins/LR2files/Theme/T";
+        writeText(theme/L"play.lr2skin","#INFORMATION,0,Test Play,Author\n#CUSTOMOPTION,Side,900,Left,Right\n"
+            "#CUSTOMFILE,Frame,LR2files\\Theme\\T\\frame\\*.png,a\n");
+        writeText(theme/L"select.lr2skin","#INFORMATION,5,Test Select,Author\n");
+        writeText(theme/L"decide.lr2skin","#INFORMATION,6,Test Decide,Author\n");
+        writeText(theme/L"result.lr2skin","#INFORMATION,7,Test Result,Author\n");
+        writeText(theme/L"play9.lr2skin","#INFORMATION,4,Test Nine,Author\n");
+        writeText(theme/L"frame/a.png","x");writeText(theme/L"frame/b.png","x");
+        const auto play=theme/L"play.lr2skin",select=theme/L"select.lr2skin",decide=theme/L"decide.lr2skin",resultSkin=theme/L"result.lr2skin";
+
+        if(argc==4)gRmlSettingsAssetRoot=std::filesystem::absolute(argv[3]);
+        INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_LISTVIEW_CLASSES|ICC_BAR_CLASSES};InitCommonControlsEx(&controls);
+        registerType(L"Lr2SettingsOwner",windowProc);registerType(L"BmsPlayerSettingsWindow",settingsProc);
+        registerType(L"BmsPlayerSettingsBody",settingsBodyProc);registerType(L"BmsPlayerSettingsPreviewOverlay",settingsPreviewOverlayProc);
+        gWindow=CreateWindowW(L"Lr2SettingsOwner",L"Lr2Settings",WS_OVERLAPPEDWINDOW,0,0,1280,860,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        require(gWindow&&bms::ui::RmlSettingsHost::available(),"default RML host unavailable");
+        bms::Chart chart;chart.path=L"synthetic.bms";chart.title=L"Lr2Settings";chart.playable=true;chart.initialBpm=120;
+        gCharts={chart};gActiveChartIndex=0;buildSongGroups();rebuildSongRows();
+
+        loadLr2SkinSettings();
+        require(gLr2SkinRoot.empty()&&gLr2PlayFile.empty(),"fresh settings must not select an LR2 skin");
+        openSettings();require(gSettingsWindow&&gRmlSettingsPageActive,"settings did not open");
+        ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(5);
+        const auto value=[](const char* id){return gRmlSettingsPage.value(id);};
+        require(value("lr2-play7")=="none"&&value("lr2-custom-screen")=="none"&&value("lr2-custom-value")=="none","empty LR2 section state");
+        paintPage(output/L"lr2-skin-page-empty.png");
+
+        // The folder dialog itself is modal; the test supplies its result.
+        gLr2SkinRoot=output/L"skins";gLr2SkinsScanned=false;saveLr2SkinSettings();syncLr2SkinSettings();
+        require(gLr2Skins.size()==5,"scan must list every skin header under the folder");
+        const auto playIndex=skinIndex(play);
+        require(handleLr2SkinSetting("lr2-play7",skinIndex(select))&&gLr2PlayFile.empty()&&value("lr2-play7")=="none",
+            "a skin of another screen type must be refused");
+        require(handleLr2SkinSetting("lr2-play7","4096")&&gLr2PlayFile.empty(),"out-of-range skin index accepted");
+        require(handleLr2SkinSetting("lr2-play7",playIndex)&&samePath(gLr2PlayFile,play),"play skin selection");
+        require(value("lr2-play7")==playIndex,"play skin selection is shown");
+        require(samePath(readLr2IniPath(L"Play7"),play)&&samePath(readLr2IniPath(L"Root"),gLr2SkinRoot),"selection was not written to the settings file");
+        gLr2SelectAttempted=true;
+        require(handleLr2SkinSetting("lr2-select",skinIndex(select))&&samePath(gLr2SelectFile,select)&&!gLr2SelectAttempted,
+            "changing the select skin must schedule a reload");
+        handleLr2SkinSetting("lr2-decide",skinIndex(decide));handleLr2SkinSetting("lr2-result",skinIndex(resultSkin));
+        require(samePath(gLr2DecideFile,decide)&&samePath(gLr2ResultFile,resultSkin),"decide and result selection");
+
+        // Options of the play skin: the select skin has none, so the play slot is the one with items.
+        require(handleLr2SkinSetting("lr2-custom-screen","2")&&value("lr2-custom-screen")=="2"&&value("lr2-custom-item")=="o0"&&
+            value("lr2-custom-value")=="0","custom option defaults to the first choice");
+        const auto store=output/L"lr2-skins.txt";
+        require(handleLr2SkinSetting("lr2-custom-value","1")&&value("lr2-custom-value")=="1"&&
+            sevenmania::skin::lr2::loadSkinChoices(store,play).options.at("Side")=="Right","custom option choice was not saved");
+        require(handleLr2SkinSetting("lr2-custom-value","9")&&value("lr2-custom-value")=="1","out-of-range option choice accepted");
+        require(handleLr2SkinSetting("lr2-custom-item","f0")&&value("lr2-custom-value")=="0","custom file shows the skin default");
+        require(handleLr2SkinSetting("lr2-custom-value","1")&&value("lr2-custom-value")=="1"&&
+            sevenmania::skin::lr2::loadSkinChoices(store,play).files.at("Frame")=="b"&&
+            sevenmania::skin::lr2::loadSkinChoices(store,play).options.at("Side")=="Right","custom file choice must keep the option choice");
+        require(handleLr2SkinSetting("lr2-custom-screen","0")&&value("lr2-custom-item")=="none"&&value("lr2-custom-value")=="none",
+            "a skin without options lists nothing");
+        handleLr2SkinSetting("lr2-custom-screen","2");
+        paintPage(output/L"lr2-skin-page-selected.png");
+
+        // Guards: nothing changes during play, and command-line skins are neither edited nor saved.
+        gPlaying=true;
+        require(handleLr2SkinSetting("lr2-play7","none")&&samePath(gLr2PlayFile,play),"selection changed during play");
+        gPlaying=false;gLr2CommandLine=true;
+        require(handleLr2SkinSetting("lr2-play7","none")&&samePath(gLr2PlayFile,play),"command-line selection was editable");
+        gLr2PlayFile.clear();saveLr2SkinSettings();
+        require(samePath(readLr2IniPath(L"Play7"),play),"command-line run overwrote the saved selection");
+        gLr2CommandLine=false;
+
+        // Restart: saved files come back; a missing one falls back for that screen only.
+        SendMessageW(gSettingsWindow,WM_CLOSE,0,0);pump();
+        for(const auto& slot:lr2ScreenSlots())slot.file->clear();
+        gLr2SkinRoot.clear();loadLr2SkinSettings();
+        require(samePath(gLr2PlayFile,play)&&samePath(gLr2SelectFile,select)&&samePath(gLr2DecideFile,decide)&&
+            samePath(gLr2ResultFile,resultSkin)&&samePath(gLr2SkinRoot,output/L"skins"),"selection was not restored");
+        std::filesystem::remove(play);loadLr2SkinSettings();
+        require(gLr2PlayFile.empty()&&samePath(gLr2SelectFile,select),"a missing skin file must only disable its own screen");
+
+        openSettings();ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(5);
+        require(value("lr2-play7")=="none"&&value("lr2-select")==skinIndex(select),"reopened page did not reflect the restored state");
+        require(handleLr2SkinSetting("lr2-root-clear","")&&gLr2SkinRoot.empty()&&gLr2SelectFile.empty()&&gLr2ResultFile.empty()&&
+            readLr2IniPath(L"Select").empty()&&value("lr2-select")=="none","clearing must disable every LR2 screen");
+        require(!handleLr2SkinSetting("key-mode","1"),"non-LR2 controls must pass through");
+        SendMessageW(gSettingsWindow,WM_CLOSE,0,0);pump();
+        std::cout<<"LR2 skin settings: scan, per-screen selection, custom choices, guards and restart passed.\n";
+    } catch(const std::exception& e){std::cerr<<e.what()<<'\n';result=1;}
+    if(gSettingsWindow)SendMessageW(gSettingsWindow,WM_CLOSE,0,0);if(gWindow)DestroyWindow(gWindow);
+    CoUninitialize();Gdiplus::GdiplusShutdown(gGdiPlusToken);return result;
+}

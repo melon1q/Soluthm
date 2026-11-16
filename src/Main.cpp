@@ -95,6 +95,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "CompositionPresenter.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/lr2/Lr2PreviewWindow.inl"
+#include "skin/lr2/Lr2SkinLibrary.h"
 #endif
 #include "PresentationDiagnostics.h"
 #include "HybridFrame.h"
@@ -389,6 +390,8 @@ std::chrono::steady_clock::time_point gLr2ResultStart;
 constexpr UINT_PTR ID_LR2_RESULT_ANIMATION=0xB58A;
 void loadLr2Result();
 sevenmania::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin);
+bool gLr2CommandLine{};      // LR2 skins came from the command line: this run only, not saved.
+bool gLr2SelectAttempted{};  // Cleared when the select skin or its options change.
 unsigned gLr2PlayWidth{},gLr2PlayHeight{};
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
 struct Lr2PlayState {
@@ -5232,6 +5235,7 @@ std::wstring hudTextYOffsetLabel(int offset) {
 
 #include "SettingsActions.inl"
 #include "SettingsSummaryOverlay.inl"
+#include "Lr2SkinSettings.inl"
 #include "SettingsRmlPage.inl"
 
 void openRmlSettingsProbe() {
@@ -5254,6 +5258,9 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         return 0;
     case WM_RML_SETTINGS_ACTION:
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(wParam==ID_LR2_ROOT_BROWSE){chooseLr2SkinRoot();return 0;}
+#endif
         if(wParam==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();syncRmlSettingsState();return 0;}
         if (wParam==ID_BIND) { hideSettingsPreviewOverlay(); beginKeyBindingCapture(); }
         else if (wParam==IDCANCEL) { if(gCapturingBindings) cancelKeyBindingCapture(); }
@@ -6956,6 +6963,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             return 1;
         }
         if(lr2Preview)return sevenmania::skin::lr2::runPreview(options->play,options->width,options->height);
+        gLr2CommandLine=true;
         gLr2PlayFile=options->play;
         gLr2DecideFile=options->decide;
         gLr2ResultFile=options->result;
@@ -6992,6 +7000,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     initializeSettingsPath();
     sevenmania::SettingsGate settingsGate(gSettingsFile);
     if(!settingsGate.acquire()){MessageBoxW(nullptr,L"게임 또는 런처의 설정/캐시 작업이 실행 중입니다.",L"SevenMania",MB_ICONINFORMATION);return 0;}
+    loadLr2SkinSettings();
     gLibrarySources.initialize(executableFolder()/L"Songs",gSettingsFile);
     gPlayRecordsFile = gSettingsFile.empty() ? executableFolder() / L"BmsPlayer-records.ini" :
         gSettingsFile.parent_path() / L"BmsPlayer-records.ini";
