@@ -388,6 +388,7 @@ std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2ResultScene;
 std::chrono::steady_clock::time_point gLr2ResultStart;
 constexpr UINT_PTR ID_LR2_RESULT_ANIMATION=0xB58A;
 void loadLr2Result();
+sevenmania::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin);
 unsigned gLr2PlayWidth{},gLr2PlayHeight{};
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
 struct Lr2PlayState {
@@ -2079,6 +2080,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             if(const auto enabled=initial.option(std::abs(id)))return *enabled==(id>0);
             return std::nullopt;
         };
+        options.choices=lr2SkinChoices(gLr2PlayFile);
         auto result=parse(gLr2PlayFile,options);
         auto scene=std::make_unique<PreviewScene>();
         if(result&&gLr2PlayWidth) {

@@ -1,5 +1,6 @@
 #include "Lr2Preview.h"
 #include "Lr2Diagnostics.h"
+#include "Lr2SkinConfig.h"
 #include "CompositionPresenter.h"
 #include "skin/SkinInternal.h"
 #include <chrono>

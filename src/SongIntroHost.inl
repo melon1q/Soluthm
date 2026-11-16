@@ -45,12 +45,23 @@ sevenmania::skin::lr2::ScreenData lr2SongData(const bms::Chart& chart) {
  return data;
 }
 
+// The user's CUSTOMOPTION/CUSTOMFILE/CUSTOMOFFSET selections for one skin file.
+sevenmania::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin) {
+ try {
+  if(!gSettingsFile.empty())
+   return sevenmania::skin::lr2::loadSkinChoices(gSettingsFile.parent_path()/L"lr2-skins.txt",skin);
+ } catch(const std::exception&) {
+ }
+ return {};
+}
+
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> loadLr2Screen(const std::filesystem::path& path,
     sevenmania::skin::lr2::Options options,const sevenmania::skin::lr2::ScreenData& data) {
  using namespace sevenmania::skin::lr2;
  if(path.empty()||!gCompositionEnabled||gGpuUnavailable)return {};
  try {
   options.previewIncludes=true;
+  options.choices=lr2SkinChoices(path);
   auto result=parse(path,options);
   auto scene=std::make_unique<PreviewScene>();
   if(result&&scene->load(*result.document,result.diagnostics,false,&data))return scene;

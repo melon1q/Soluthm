@@ -336,6 +336,16 @@ int wmain(int argc,wchar_t** argv) try {
             std::cout<<"type "<<header.type<<", "<<header.width<<"x"<<header.height<<", "
                 <<header.options.size()<<" custom options, "<<header.files.size()<<" custom files, "
                 <<header.offsets.size()<<" custom offsets\n";
+            // The names below are the keys of lr2-skins.txt. Console output is raw UTF-8.
+            for(const auto& option:header.options) {
+                std::cout<<"option\t"<<option.name<<"\t";
+                for(std::size_t i=0;i<option.choices.size();++i)
+                    std::cout<<(i?" | ":"")<<(static_cast<int>(i)==option.selected?"*":"")<<option.choices[i];
+                std::cout<<"\n";
+            }
+            for(const auto& file:header.files)
+                std::cout<<"file\t"<<file.name<<"\t"<<file.pattern<<" (default "<<file.defaultName<<")\n";
+            for(const auto& offset:header.offsets)std::cout<<"offset\t"<<offset.name<<"\tid "<<offset.id<<"\n";
         }
         std::cout<<(loaded?"loaded: ":result?"scene failed: ":"parse failed: ")<<textures<<" textures, "<<layers<<" layers, "
             <<result.diagnostics.size()<<" diagnostics\n"<<formatDiagnosticSummary(summarizeDiagnostics(result.diagnostics));

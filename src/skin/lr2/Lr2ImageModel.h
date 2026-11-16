@@ -19,6 +19,8 @@ struct ImageSource {
     std::array<int,3> conditions{};
     LayerKind kind{};
     std::array<int,5> parameters{};
+    // Sum of the CUSTOMOFFSET values named by this object's first offset list: x, y, w, h, r, a.
+    std::optional<std::array<int,6>> offset;
 };
 inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool screen=false,bool select=false) noexcept {
     if(name=="IMAGE")return LayerKind::Image;
@@ -286,9 +288,31 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             if(!current->timer)current->timer=key[15];
             if(current->conditions==std::array<int,3>{})current->conditions={key[16],key[17],key[18]};
             current->destinations.push_back(key);
-            if(c.fields.size()>21 && std::any_of(c.fields.begin()+21,c.fields.end(),
-                [](const auto& field){return field.find_first_not_of(" \t0")!=std::string::npos;}))
-                warn(c,"Image destination custom offsets are ignored");
+            // Offset IDs follow the three conditions. They belong to the object, so the
+            // first DST line that names any applies to every keyframe.
+            std::array<int,6> offset{};
+            bool named=false;
+            for(std::size_t i=21;i<c.fields.size();++i) {
+                int offsetId=0;
+                if(!read(c,i,offsetId)||!offsetId)continue;
+                const auto found=document.offsetValues.find(offsetId);
+                if(found==document.offsetValues.end()) {
+                    const auto message="Unsupported destination offset: "+std::to_string(offsetId);
+                    warn(c,message.c_str());
+                    continue;
+                }
+                named=true;
+                for(std::size_t axis=0;axis<offset.size();++axis)offset[axis]+=found->second[axis];
+            }
+            if(named&&!current->offset)current->offset=offset;
+        }
+    }
+    for(auto& source:out.sources) {
+        if(!source.offset)continue;
+        const auto& offset=*source.offset;
+        for(auto& key:source.destinations) {
+            key[1]+=offset[0];key[2]+=offset[1];key[3]+=offset[2];key[4]+=offset[3];
+            key[12]+=offset[4];key[6]+=offset[5];
         }
     }
     for(auto& source:out.sources)

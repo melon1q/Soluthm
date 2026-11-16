@@ -96,14 +96,17 @@ std::filesystem::path wildcardAssetPath(const std::filesystem::path& root,
     };
     const auto pattern=normalized(value);
     for(const auto& file:files) {
-        // A CUSTOMFILE with the same pattern names the selected file; its default stands in until the user chooses.
-        if(file.defaultName.empty()||file.defaultName.find_first_of("/\\:*?|")!=file.defaultName.npos)continue;
+        // A CUSTOMFILE with the same pattern names the file: the user's selection, then the skin's default.
         std::filesystem::path candidate;
         try{candidate=normalized(file.pattern);}catch(const Failure&){continue;}
         if(_wcsicmp(pattern.c_str(),candidate.c_str())!=0)continue;
-        auto chosen=value;
-        chosen.replace(star,1,file.defaultName);
-        try{return canonicalAssetPath(root,declaringFile,chosen);}catch(const MissingAsset&){break;}
+        for(const auto* stem:{&file.selected,&file.defaultName}) {
+            if(stem->empty()||stem->find_first_of("/\\:*?|")!=stem->npos)continue;
+            auto chosen=value;
+            chosen.replace(star,1,*stem);
+            try{return canonicalAssetPath(root,declaringFile,chosen);}catch(const MissingAsset&){}
+        }
+        break;
     }
     // LR2 picks a matching file at random. The first name in case-insensitive order keeps loads repeatable.
     const auto directoryName=separator==value.npos?std::string{}:value.substr(0,separator+1);
@@ -262,10 +265,26 @@ public:
             // The CSV loader publishes the selected option, not an assumed
             // false value for every unselected option. Explicit caller values
             // remain authoritative, including explicit false values.
-            for(const auto& o:document_.header.options){
+            for(auto& o:document_.header.options){
+                const auto choice=options_.choices.options.find(o.name);
+                const auto named=choice==options_.choices.options.end()?o.choices.end():std::find(o.choices.begin(),o.choices.end(),choice->second);
+                if(named!=o.choices.end()) {
+                    // A user choice sets every ID of the group, so the skin's other branches are known false.
+                    o.selected=static_cast<int>(named-o.choices.begin());
+                    for(std::size_t i=0;i<o.choices.size();++i)values_[o.firstId+static_cast<int>(i)]=static_cast<int>(i)==o.selected;
+                    continue;
+                }
                 bool selected=false;
-                for(std::size_t i=0;i<o.choices.size();++i){auto it=values_.find(o.firstId+static_cast<int>(i));if(it!=values_.end()&&it->second)selected=true;}
+                for(std::size_t i=0;i<o.choices.size();++i){auto it=values_.find(o.firstId+static_cast<int>(i));if(it!=values_.end()&&it->second&&!selected){selected=true;o.selected=static_cast<int>(i);}}
                 if(!selected&&!o.choices.empty())values_.try_emplace(o.firstId,true);
+            }
+            for(auto& file:document_.header.files)
+                if(const auto choice=options_.choices.files.find(file.name);choice!=options_.choices.files.end())file.selected=choice->second;
+            for(auto& offset:document_.header.offsets) {
+                if(const auto choice=options_.choices.offsets.find(offset.name);choice!=options_.choices.offsets.end())
+                    for(std::size_t i=0;i<offset.values.size();++i)offset.values[i]=offset.enabled[i]?choice->second[i]:0;
+                auto& total=document_.offsetValues[offset.id];
+                for(std::size_t i=0;i<total.size();++i)total[i]+=offset.values[i];
             }
             collectWarnings_=true;body(lines,path);
             document_.root=root_;

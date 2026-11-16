@@ -1,6 +1,8 @@
 #include "skin/lr2/Lr2Parser.h"
 #include "skin/lr2/Lr2ImageModel.h"
+#include "skin/lr2/Lr2SkinConfig.h"
 #include <windows.h>
+#include <cwctype>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -117,6 +119,57 @@ int wmain(int argc,wchar_t** argv){
     limited={};limited.limits.fileBytes=4;check(!parse(skin,limited),"file size not enforced");limited={};limited.limits.commands=1;check(!parse(skin,limited),"command limit not enforced");
     {std::ofstream bad(skin,std::ios::binary);bad<<"#INFORMATION,0,T,A\n";bad.put(static_cast<char>(0x81));}check(!parse(skin),"invalid MS932 accepted");
     write(skin,L"#INFORMATION,0,T,A\n#IF,123\n#SRC_DYNAMIC\n#ENDIF\n");Options dynamic;dynamic.condition=[](int id)->std::optional<bool>{return id==123?std::optional<bool>{true}:std::nullopt;};auto t=parse(skin,dynamic);check(t&&find(*t.document,"SRC_DYNAMIC").enabled,"condition provider");
+    // User selections: a named option choice, a CUSTOMFILE stem and CUSTOMOFFSET values.
+    write(skin,L"#INFORMATION,0,T,A\n#CUSTOMOPTION,配置,900,左,,右\n#CUSTOMFILE,Parts,wildcard/*.csv,a\n#CUSTOMOFFSET,Pos,42,1,1,0,0,0,1\n"
+        L"#IF,900\n#SRC_LEFT\n#ENDIF\n#IF,901\n#SRC_RIGHT\n#ENDIF\n#IF,!900\n#SRC_NOT_LEFT\n#ENDIF\n#INCLUDE,wildcard/*.csv\n"
+        L"#SRC_IMAGE,0,0,0,0,1,1,1,1,0,0\n#DST_IMAGE,0,0,100,100,10,10,0,255,255,255,255,0,0,0,0,0,0,0,0,0,42,77\n"
+        L"#DST_IMAGE,0,1000,200,100,10,10,0,255,255,255,255\n");
+    Options chosenOptions;
+    chosenOptions.choices.options["配置"]="右";
+    chosenOptions.choices.files["Parts"]="b";
+    chosenOptions.choices.offsets["Pos"]={10,20,30,40,50,-55};
+    chosenOptions.initialOptions[900]=true; // A named user choice outranks the host's value for the same group.
+    auto custom=parse(skin,chosenOptions);
+    check(custom&&custom.document->header.options[0].selected==1&&find(*custom.document,"SRC_RIGHT").enabled&&
+        !find(*custom.document,"SRC_LEFT").enabled&&find(*custom.document,"SRC_NOT_LEFT").enabled,"named CUSTOMOPTION choice");
+    check(find(*custom.document,"SRC_SECOND").enabled&&custom.document->header.files[0].selected=="b","CUSTOMFILE selection");
+    check(custom.document->offsetValues.at(42)==std::array<int,6>{10,20,0,0,0,-55},"CUSTOMOFFSET keeps only enabled components");
+    std::vector<Diagnostic> modelDiagnostics;
+    auto shifted=imageModel(*custom.document,&modelDiagnostics);
+    check(shifted&&shifted->sources.size()==1&&shifted->sources[0].destinations.size()==2,"offset fixture model");
+    const auto& moved=shifted->sources[0].destinations;
+    check(moved[0][1]==110&&moved[0][2]==120&&moved[0][3]==10&&moved[0][6]==200&&moved[1][1]==210&&moved[1][2]==120&&moved[1][6]==200,
+        "object offset applies to every keyframe");
+    check(std::any_of(modelDiagnostics.begin(),modelDiagnostics.end(),[](const auto& d){return d.message=="Unsupported destination offset: 77";}),
+        "undeclared offset ID diagnostic");
+    Options staleChoices;
+    staleChoices.choices.options["配置"]="削除済み";
+    staleChoices.choices.files["Parts"]="absent";
+    auto stale=parse(skin,staleChoices);
+    check(stale&&stale.document->header.options[0].selected==0&&find(*stale.document,"SRC_LEFT").enabled&&
+        find(*stale.document,"SRC_FIRST").enabled&&stale.document->offsetValues.at(42)==std::array<int,6>{},
+        "stale selections fall back to the skin defaults");
+    auto unshifted=imageModel(*stale.document);
+    check(unshifted&&unshifted->sources[0].destinations[0][1]==100,"declared offset without a value leaves geometry unchanged");
+
+    const auto store=root/L"lr2-skins.txt";
+    std::filesystem::remove(store);
+    check(loadSkinChoices(store,skin).options.empty(),"missing choice store");
+    SkinChoices saved=chosenOptions.choices;
+    saved.options["bad\tname"]="x";
+    check(saveSkinChoices(store,skin,saved),"save skin choices");
+    SkinChoices other;other.files["背景"]="夜空";
+    check(saveSkinChoices(store,main,other),"save a second skin");
+    auto upperCase=skin.wstring();for(auto& ch:upperCase)ch=static_cast<wchar_t>(towupper(ch));
+    const auto loaded=loadSkinChoices(store,upperCase);
+    check(loaded.options==chosenOptions.choices.options&&loaded.files==chosenOptions.choices.files&&
+        loaded.offsets==chosenOptions.choices.offsets,"choices round-trip by case-insensitive skin path without unsafe names");
+    check(loadSkinChoices(store,main).files.at("背景")=="夜空"&&loadSkinChoices(store,main).options.empty(),"choices are kept per skin");
+    check(saveSkinChoices(store,skin,{})&&loadSkinChoices(store,skin).files.empty()&&
+        loadSkinChoices(store,main).files.size()==1,"clearing one skin keeps the others");
+    {std::ofstream junk(store,std::ios::binary|std::ios::app);junk<<"["<<std::string(config_detail::skinKey(skin))<<"]\noffset\tPos\t1,2,3\noffset\tPos2\t1,2,3,4,5,6,7\nnonsense\noption\tA\tB\n";}
+    const auto partial=loadSkinChoices(store,skin);
+    check(partial.offsets.empty()&&partial.options.at("A")=="B","malformed rows are skipped");
     std::cout<<"LR2 Phase 1 parser tests passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }
