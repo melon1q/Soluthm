@@ -3,7 +3,7 @@
 sevenmania::skin::SkinDataProvider gSongEntryData;
 
 struct Lr2LaunchOptions {
- std::filesystem::path play,decide;
+ std::filesystem::path play,decide,result;
  unsigned width{},height{};
 };
 std::optional<Lr2LaunchOptions> parseLr2LaunchOptions(int count,wchar_t* const* args) {
@@ -19,6 +19,8 @@ std::optional<Lr2LaunchOptions> parseLr2LaunchOptions(int count,wchar_t* const* 
    options.play=value;
   else if(!preview&&flag==L"--lr2-decide-skin"&&options.decide.empty())
    options.decide=value;
+  else if(!preview&&flag==L"--lr2-result-skin"&&options.result.empty())
+   options.result=value;
   else if(flag==L"--resolution"&&!options.width) {
    if(value==L"640x480"){options.width=640;options.height=480;}
    else if(value==L"1280x720"){options.width=1280;options.height=720;}
@@ -27,49 +29,106 @@ std::optional<Lr2LaunchOptions> parseLr2LaunchOptions(int count,wchar_t* const* 
    else return std::nullopt;
   } else return std::nullopt;
  }
- if(options.play.empty()&&(options.decide.empty()||options.width))return std::nullopt;
+ if(options.play.empty()&&((options.decide.empty()&&options.result.empty())||options.width))return std::nullopt;
  return options;
 }
 
-void loadLr2Decide() {
- using namespace sevenmania::skin::lr2;
- gLr2DecideScene.reset();
- if(gLr2DecideFile.empty()||!gCompositionEnabled||gGpuUnavailable)return;
- try {
-  Options options;
-  options.screen=ScreenType::Decide;
-  options.previewIncludes=true;
-  // Use the stock skin's compatible wallpaper path. Stage-file references are
-  // song assets and are not resolved as files under the skin's permitted root.
-  options.initialOptions={{52,true},{53,false},{190,true},{191,false}};
-  auto result=parse(gLr2DecideFile,options);
-  auto scene=std::make_unique<PreviewScene>();
-  if(result&&scene->load(*result.document,result.diagnostics))gLr2DecideScene=std::move(scene);
- } catch(const std::exception&) {
-  gLr2DecideScene.reset();
- }
- if(!gLr2DecideScene)OutputDebugStringW(L"LR2 Decide skin could not be loaded. Using the configured song intro.\n");
+sevenmania::skin::lr2::ScreenData lr2SongData(const bms::Chart& chart) {
+ const auto join=[](const std::wstring& first,const std::wstring& second) {
+  return first.empty()?second:second.empty()?first:first+L" "+second;
+ };
+ sevenmania::skin::lr2::ScreenData data;
+ data.songText={chart.title,chart.subtitle,join(chart.title,chart.subtitle),chart.genre,
+     chart.artist,chart.subartist,join(chart.artist,chart.subartist)};
+ return data;
 }
 
-bool presentLr2Decide(int width,int height) {
+std::unique_ptr<sevenmania::skin::lr2::PreviewScene> loadLr2Screen(const std::filesystem::path& path,
+    sevenmania::skin::lr2::Options options,const sevenmania::skin::lr2::ScreenData& data) {
+ using namespace sevenmania::skin::lr2;
+ if(path.empty()||!gCompositionEnabled||gGpuUnavailable)return {};
+ try {
+  options.previewIncludes=true;
+  auto result=parse(path,options);
+  auto scene=std::make_unique<PreviewScene>();
+  if(result&&scene->load(*result.document,result.diagnostics,false,&data))return scene;
+ } catch(const std::exception&) {
+ }
+ OutputDebugStringW(L"LR2 screen could not be loaded. Using the configured SevenMania skin.\n");
+ return {};
+}
+
+void loadLr2Decide(const bms::Chart& chart) {
+ using namespace sevenmania::skin::lr2;
+ if(gLr2DecideFile.empty())return;
+ auto data=lr2SongData(chart);
+ std::error_code error;
+ const bool stage=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error);
+ if(stage)data.stageImage=chart.titleImage;
+ Options options;
+ options.screen=ScreenType::Decide;
+ options.initialOptions={{52,true},{53,false},{190,!stage},{191,stage}};
+ for(int difficulty=0;difficulty<=5;++difficulty)options.initialOptions[150+difficulty]=chart.difficulty==difficulty;
+ gLr2DecideScene=loadLr2Screen(gLr2DecideFile,options,data);
+}
+
+void loadLr2Result() {
+ using namespace sevenmania::skin::lr2;
+ gLr2ResultScene.reset();
+ if(gLr2ResultFile.empty()||gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
+ const auto& chart=gCharts[gActiveChartIndex];
+ auto data=lr2SongData(chart);
+ auto& stats=data.numbers;
+ stats.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
+ stats.points=gResultScore.value()/5;
+ stats.exScore=gLr2Play.counts[0]+gLr2Play.counts[1]/2;
+ stats.maxCombo=static_cast<int>(gFeedback.maxCombo());
+ for(std::size_t grade=0;grade<stats.judgementCounts.size();++grade)
+  stats.judgementCounts[grade]=gLr2Play.counts[grade]/2;
+ const int tier=stats.noteCount?static_cast<int>(9LL*stats.exScore/(2LL*stats.noteCount)):0;
+ const int rank=std::clamp(8-tier,0,7);
+ Options options;
+ options.screen=ScreenType::Result;
+ options.initialOptions={{90,gResultGaugeCleared},{91,!gResultGaugeCleared},{80,false},{81,true},{318,true},
+     {308,stats.exScore==0},{13,false}};
+ for(int i=0;i<8;++i) {
+  options.initialOptions[300+i]=(i==rank&&stats.exScore>0);
+  options.initialOptions[340+i]=(i==rank);
+  options.initialOptions[310+i]=options.initialOptions[320+i]=false;
+ }
+ gLr2ResultScene=loadLr2Screen(gLr2ResultFile,options,data);
+ gLr2ResultStart={};
+ if(gLr2ResultScene)SetTimer(gWindow,ID_LR2_RESULT_ANIMATION,33,nullptr);
+}
+
+bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,int width,int height,
+    bool showNativeControls=false) {
  gCompositionPresenter.setModernDrawing(true);
- gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);
+ // The topmost DirectComposition target covers child controls. A sibling
+ // output surface leaves the native result navigation button visible.
+ gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled&&!showNativeControls);
  gCompositionPresenter.setVsync(gTargetFps==vsyncFps);
  if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
  auto* target=static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget());
- if(!gLr2DecideScene->prepare(target))return false;
+ if(!scene.prepare(target))return false;
  gCompositionPresenter.setFrameOverlay(nullptr);
  gCompositionPresenter.setFrameForeground(nullptr);
  gCompositionPresenter.setFrameIntro(nullptr);
- double elapsed=gSongIntro.elapsedMilliseconds();
+ struct DrawData {sevenmania::skin::lr2::PreviewScene& scene;double elapsed;};
+ DrawData data{scene,elapsed};
  return gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
-  {[](void* time,ID2D1RenderTarget* drawing,int w,int h) {
+  {[](void* payload,ID2D1RenderTarget* drawing,int w,int h) {
+   const auto& frame=*static_cast<DrawData*>(payload);
    drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
-   gLr2DecideScene->draw(static_cast<ID2D1DeviceContext*>(drawing),*static_cast<const double*>(time),w,h);
-  },&elapsed});
+   frame.scene.draw(static_cast<ID2D1DeviceContext*>(drawing),frame.elapsed,w,h);
+  },&data});
+}
+bool presentLr2Decide(int width,int height) {
+ return presentLr2Screen(*gLr2DecideScene,gSongIntro.elapsedMilliseconds(),width,height);
 }
 #endif
 void beginSongEntry(const bms::Chart& chart){
+ int duration=SongIntroOverlay::kFixedMilliseconds;
  gSongIntro.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
  gLr2DecideScene.reset();
@@ -77,7 +136,8 @@ void beginSongEntry(const bms::Chart& chart){
  if(!gIntroEnabled)return;
  gSongIntro.prepare(chart,RECT{0,0,gWindowWidth,gWindowHeight},SongIntroOverlay::kFixedMilliseconds,nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
- loadLr2Decide();
+ loadLr2Decide(chart);
+ if(gLr2DecideScene&&gLr2DecideScene->sceneMilliseconds()>0)duration=gLr2DecideScene->sceneMilliseconds();
  using namespace sevenmania::skin;
  gSongEntryData.beginFrame(ScreenKind::SongIntro);
  gSongEntryData.setWide(BindingId::SongTitle,chart.title);gSongEntryData.setWide(BindingId::SongSubtitle,chart.subtitle);
@@ -94,7 +154,7 @@ void beginSongEntry(const bms::Chart& chart){
   gSkinTitleRevision=0; // Browse refresh must restore its own selected image.
  }
 #endif
- gSongIntro.start();
+ gSongIntro.start(duration);
 }
 bool songEntryActive(){return gSongIntro.active();}
 void drawSongEntry(HDC dc){

@@ -380,7 +380,12 @@ CompositionPresenter gCompositionPresenter;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 std::filesystem::path gLr2PlayFile;
 std::filesystem::path gLr2DecideFile;
+std::filesystem::path gLr2ResultFile;
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2DecideScene;
+std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2ResultScene;
+std::chrono::steady_clock::time_point gLr2ResultStart;
+constexpr UINT_PTR ID_LR2_RESULT_ANIMATION=0xB58A;
+void loadLr2Result();
 unsigned gLr2PlayWidth{},gLr2PlayHeight{};
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
 struct Lr2PlayState {
@@ -1188,7 +1193,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2, bool mis
     }
     gSkinJudgementGrade=static_cast<int>(judgement);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gLr2PlayScene) {
+    if(gLr2PlayScene||!gLr2ResultFile.empty()) {
         gLr2Play.judge=missed?0:5-static_cast<int>(judgement);
         if(scoreUnits>0)gLr2Play.counts[static_cast<std::size_t>(judgement)]+=scoreUnits;
     }
@@ -1924,6 +1929,10 @@ void focusBrowseInput(bool activateWindow = false) {
 void showBrowseView() {
     if (gLoading) { if(gLoadResult.playback)gPlaybackLoad.cancel();gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
     gSongIntro.reset();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gLr2ResultScene.reset();
+    KillTimer(gWindow,ID_LR2_RESULT_ANIMATION);
+#endif
     // Ask about the auto-adjust suggestion only after the player has seen the result and left it.
     if (gAutoJudgePending) { gAutoJudgePending = false; PostMessageW(gWindow, WM_AUTO_JUDGE_SUGGEST, 0, 0); }
     finishPresentDiagnostics();
@@ -2126,6 +2135,9 @@ void finishPlayback() {
     gShowingResult = true;
     gResultGaugeCleared = gGrooveGauge.clearConditionMet();
     gResultGaugeFailed = gGrooveGauge.depleted();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    loadLr2Result();
+#endif
     if (gAutoJudgeUsedThisPlay) {saveDisplaySettings(); gAutoJudgeUsedThisPlay = false;} // realtime mode moved the offset
     if (gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled && !gNoInputBenchmark) {
         if (const auto suggestion = gAutoJudge.suggestion(gTimingOffsets.judgeMs)) {
@@ -2231,7 +2243,7 @@ void restartPlayback() {
 #endif
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gLr2PlayScene)gLr2Play.resetTimers(gPlayhead);
+    if(gLr2PlayScene||!gLr2ResultFile.empty())gLr2Play.resetTimers(gPlayhead);
 #endif
     gHit.assign(chart.notes.size(), false);
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
@@ -6508,6 +6520,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(wParam==ID_SKIN_RETRY){retrySkinSelection();return 0;}
         if(wParam==ID_SKIN_ANIMATION){if(!gPlaying)InvalidateRect(window,nullptr,FALSE);return 0;}
+        if(wParam==ID_LR2_RESULT_ANIMATION){if(gShowingResult&&gLr2ResultScene)InvalidateRect(window,nullptr,FALSE);return 0;}
 #endif
         if (wParam == ID_RESULT_FADE) {
             if (gResultFade.finished(ResultFade::Clock::now())) {
@@ -6560,6 +6573,18 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 return 0;
             }
             gLr2DecideScene.reset();
+            gCompositionPresenter.reset();
+        }
+        if(gShowingResult&&gLr2ResultScene&&!gResultFade.active()&&width>0&&height>0&&gBackBufferPixels) {
+            const auto now=std::chrono::steady_clock::now();
+            if(gLr2ResultStart==std::chrono::steady_clock::time_point{})gLr2ResultStart=now;
+            if(presentLr2Screen(*gLr2ResultScene,
+                std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count(),width,height,true)) {
+                EndPaint(window,&ps);
+                return 0;
+            }
+            gLr2ResultScene.reset();
+            KillTimer(window,ID_LR2_RESULT_ANIMATION);
             gCompositionPresenter.reset();
         }
 #endif
@@ -6688,6 +6713,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         gLr2PlayScene.reset();
         gLr2DecideScene.reset();
+        gLr2ResultScene.reset();
+        KillTimer(window,ID_LR2_RESULT_ANIMATION);
 #endif
         gCompositionPresenter.reset();
         gAudio.stop();
@@ -6893,20 +6920,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     const bool lr2Preview=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-preview")==0;
     const bool lr2Play=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-play-skin")==0;
     const bool lr2Decide=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-decide-skin")==0;
-    if(lr2Preview||lr2Play||lr2Decide) {
+    const bool lr2Result=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-result-skin")==0;
+    if(lr2Preview||lr2Play||lr2Decide||lr2Result) {
         const auto options=parseLr2LaunchOptions(argumentCount,arguments);
         LocalFree(arguments);
         arguments=nullptr;
         if(!options) {
             MessageBoxW(nullptr,L"BmsPlayer.exe --lr2-preview \"play.lr2skin\" [--resolution 1920x1080]\n"
                 L"BmsPlayer.exe --lr2-play-skin \"play.lr2skin\" [--resolution 1920x1080] [--lr2-decide-skin \"decide.lr2skin\"]\n"
-                L"BmsPlayer.exe --lr2-decide-skin \"decide.lr2skin\"",
+                L"BmsPlayer.exe --lr2-decide-skin \"decide.lr2skin\" [--lr2-result-skin \"result.lr2skin\"]",
                 L"SevenMania LR2 Skin",MB_ICONERROR);
             return 1;
         }
         if(lr2Preview)return sevenmania::skin::lr2::runPreview(options->play,options->width,options->height);
         gLr2PlayFile=options->play;
         gLr2DecideFile=options->decide;
+        gLr2ResultFile=options->result;
         gLr2PlayWidth=options->width;
         gLr2PlayHeight=options->height;
     }

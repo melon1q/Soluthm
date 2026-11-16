@@ -193,7 +193,7 @@ class Parser {
         for(auto c:lines){
             const bool isControl=c.name=="IF"||c.name=="ELSEIF"||c.name=="ELSE"||c.name=="ENDIF";
             const std::string_view name=c.name;
-            const bool isLayer=(name.starts_with("SRC_")||name.starts_with("DST_"))&&layerKind(name.substr(4),true).has_value();
+            const bool isLayer=(name.starts_with("SRC_")||name.starts_with("DST_"))&&layerKind(name.substr(4),true,true).has_value();
             control(c,branch);c.enabled=isControl||!branch.skip;
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);

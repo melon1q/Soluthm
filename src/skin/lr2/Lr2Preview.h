@@ -25,16 +25,22 @@ struct PlayFrame {
     std::optional<int> number(int id) const noexcept;
 };
 enum class DrawPass { All, BeforeNotes, AfterNotes };
+struct ScreenData {
+    std::array<std::wstring,7> songText; // LR2 string references 10 through 16.
+    std::filesystem::path stageImage;
+    PlayFrame numbers;
+};
 class PreviewScene {
 public:
     PreviewScene();
     ~PreviewScene();
-    bool load(const Document& document, std::vector<Diagnostic>& diagnostics, bool play=false);
+    bool load(const Document& document, std::vector<Diagnostic>& diagnostics, bool play=false,const ScreenData* screen=nullptr);
     bool prepare(ID2D1DeviceContext* target);
     void releaseDevice();
     void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height,
               const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All) const;
     bool hasBga() const noexcept;
+    int sceneMilliseconds() const noexcept;
     ID2D1Bitmap* updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision);
     std::size_t imageCount() const noexcept;
     std::size_t layerCount() const noexcept;

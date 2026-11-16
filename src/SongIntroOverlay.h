@@ -26,7 +26,7 @@ public:
   SelectObject(dc_,previous);DeleteObject(font);GdiFlush();auto p=static_cast<uint32_t*>(pixels_);for(size_t i=0;i<size_t(w_)*h_;++i)p[i]|=0xff000000;
   owner_=target;if(target)target->CreateBitmap(D2D1::SizeU(w_,h_),pixels_,w_*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&gpu_);
  }
- void start(){started_=std::chrono::steady_clock::now();}
+ void start(int milliseconds=kFixedMilliseconds){duration_=milliseconds/1000.;started_=std::chrono::steady_clock::now();}
  double elapsedMilliseconds()const{return started_==std::chrono::steady_clock::time_point{}?-1:
      std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started_).count();}
  bool active()const{const auto elapsed=elapsedMilliseconds();return elapsed>=0&&elapsed<duration_*1000;}

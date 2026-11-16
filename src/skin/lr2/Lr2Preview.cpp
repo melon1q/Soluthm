@@ -2,6 +2,7 @@
 #include "skin/SkinInternal.h"
 #include <d2d1_1.h>
 #include <d2d1effects.h>
+#include <dwrite.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <bit>
@@ -197,10 +198,14 @@ struct PreviewScene::Impl {
         ImageSource source;
         ImageGrid grid;
         ComPtr<ID2D1Effect> color;
+        ComPtr<IDWriteTextFormat> textFormat;
     };
     unsigned width{}, height{};
+    int sceneMilliseconds{};
     std::size_t noteOrder{};
     bool hasBga{};
+    std::optional<ScreenData> screen;
+    ComPtr<ID2D1SolidColorBrush> textBrush;
     ComPtr<ID2D1Bitmap> bga;
     std::uint64_t bgaRevision{};
     struct Note { std::size_t image; ImageGrid grid; int cycle,timer; };
@@ -216,6 +221,7 @@ PreviewScene::~PreviewScene() = default;
 std::size_t PreviewScene::imageCount() const noexcept {return impl_->images.size();}
 std::size_t PreviewScene::layerCount() const noexcept {return impl_->layers.size();}
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
+int PreviewScene::sceneMilliseconds() const noexcept {return impl_->sceneMilliseconds;}
 
 double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
     if(id<=0)return sceneMilliseconds;
@@ -288,8 +294,16 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
     return std::nullopt;
 }
 
-bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagnostics,bool play) {
+bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagnostics,bool play,const ScreenData* screen) {
     auto next=std::make_unique<Impl>();
+    if(screen)next->screen=*screen;
+    if(document.header.type==static_cast<int>(ScreenType::Decide))for(const auto& command:document.commands) {
+        if(!command.enabled||command.name!="SCENETIME"||command.fields.size()<2)continue;
+        const auto& field=command.fields[1];
+        int value{};
+        const auto [end,error]=std::from_chars(field.data(),field.data()+field.size(),value);
+        if(error==std::errc{}&&end==field.data()+field.size()&&value>0&&value<=30000)next->sceneMilliseconds=value;
+    }
     next->width=document.header.width;
     next->height=document.header.height;
     if(!next->width||!next->height)return false;
@@ -310,8 +324,10 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         std::optional<std::size_t> first;
         std::map<ColorKey,std::size_t> keyed;
     };
-    std::map<std::filesystem::path,CachedImage> paths;
+    std::map<std::pair<std::filesystem::path,bool>,CachedImage> paths;
     struct Slot {bool visited{}; std::optional<std::size_t> image;};
+    const auto stageIndex=model->images.size();
+    if(screen&&!screen->stageImage.empty())model->images.push_back({"Stage image",{}, {}});
     std::vector<Slot> slots(model->images.size());
     auto loadImage=[&](std::size_t index)->std::optional<std::size_t> {
         auto& slot=slots[index];
@@ -319,8 +335,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         slot.visited=true;
         const auto& [name,location,key]=model->images[index];
         try {
-            const auto path=resolveImagePath(document,location,name,play);
-            auto [entry,inserted]=paths.try_emplace(path);
+            const bool stage=index==stageIndex;
+            const auto path=stage?screen->stageImage:resolveImagePath(document,location,name,play);
+            auto [entry,inserted]=paths.try_emplace(std::pair{path,stage});
             auto& cached=entry->second;
             const auto checkBudget=[&](std::uint64_t size) {
                 if(next->images.size()>=limits.files)throw std::runtime_error("Image count limit exceeded");
@@ -354,6 +371,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                     checkBudget(std::uint64_t(resource.width)*resource.height*4);
                     pixels=detail::decodeImage(factory.Get(),resource,&hasAlpha);
                 }
+                if(stage)hasAlpha=true;
                 if(!hasAlpha)applyColorKey(pixels,key);
                 const auto imageIndex=next->images.size();
                 if(!hasAlpha)cached.keyed.emplace(key,imageIndex);
@@ -385,6 +403,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     };
 
     std::optional<std::size_t> solidImages[2];
+    ComPtr<IDWriteFactory> textFactory;
     for(std::size_t order=0;order<model->sources.size();++order) {
         auto& source=model->sources[order];
         if(model->noteOrder==order)next->noteOrder=next->layers.size();
@@ -392,11 +411,13 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const int index=source.values[1];
         const bool bga=source.kind==LayerKind::Bga;
         const bool solid=index==110||index==111;
+        const bool text=source.kind==LayerKind::Text;
+        const bool stage=source.kind==LayerKind::Image&&index==100&&screen&&stageIndex<slots.size();
         if(source.destinations.empty()) {warn(location,"SRC_IMAGE has no valid DST_IMAGE"); continue;}
         if(source.kind==LayerKind::Number&&!PlayFrame{}.number(source.parameters[0])) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
-        if(!bga&&!solid&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
+        if(!bga&&!solid&&!text&&!stage&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
             warn(location,"Unsupported or undeclared SRC_IMAGE index: "+std::to_string(index)); continue;
         }
         if(source.blend<0||source.blend>2) {
@@ -422,6 +443,19 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             break;
         }
         std::optional<std::size_t> image;
+        if(text) {
+            if(!screen||source.values[2]<10||source.values[2]>16||screen->songText[source.values[2]-10].empty())continue;
+            if(!textFactory&&FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
+                       reinterpret_cast<IUnknown**>(textFactory.GetAddressOf()))))continue;
+            ComPtr<IDWriteTextFormat> format;
+            if(FAILED(textFactory->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,32.f,L"",&format)))continue;
+            format->SetTextAlignment(source.values[3]==1?DWRITE_TEXT_ALIGNMENT_CENTER:
+                source.values[3]==2?DWRITE_TEXT_ALIGNMENT_TRAILING:DWRITE_TEXT_ALIGNMENT_LEADING);
+            format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{},std::move(format)});
+            continue;
+        }
         if(bga) {
             next->hasBga=true;
             next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{}});
@@ -436,7 +470,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             }
             image=slot;
             source.values[8]=source.values[9]=0;
-        } else image=loadImage(static_cast<std::size_t>(index));
+        } else image=loadImage(stage?stageIndex:static_cast<std::size_t>(index));
         if(!image) {warn(location,"SRC_IMAGE refers to unavailable IMAGE "+std::to_string(index)); continue;}
         const auto& pixels=next->images[*image];
         const auto grid=solid?std::optional(ImageGrid{0,0,1,1,1,1}):
@@ -524,6 +558,7 @@ NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart pa
 
 void PreviewScene::releaseDevice() {
     impl_->bga.Reset();
+    impl_->textBrush.Reset();
     for(auto& layer:impl_->layers)layer.color.Reset();
     for(auto& image:impl_->images)image.bitmap.Reset();
     impl_->context.Reset();
@@ -563,6 +598,13 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
     }
     for(auto& layer:impl_->layers) {
         if(layer.source.kind==LayerKind::Bga)continue;
+        if(layer.textFormat) {
+            if(!impl_->textBrush&&FAILED(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),&impl_->textBrush))) {
+                releaseDevice();
+                return false;
+            }
+            continue;
+        }
         const bool colored=std::any_of(layer.source.destinations.begin(),layer.source.destinations.end(),
             [](const Destination& key){return key[7]!=255||key[8]!=255||key[9]!=255;});
         if(!colored && layer.source.blend!=2)continue;
@@ -641,6 +683,18 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         const auto frame=sample(layer);
         if(!drawable(frame))continue;
         float left=offsetX+frame->x, top=offsetY+frame->y;
+        if(layer.textFormat) {
+            const auto& text=impl_->screen->songText[source.values[2]-10];
+            auto* brush=impl_->textBrush.Get();
+            const float glyphScale=frame->height/32.f;
+            const float textAnchor=source.values[3]==1?.5f:source.values[3]==2?1.f:0.f;
+            target->SetTransform(Matrix3x2F::Scale(glyphScale,glyphScale)*
+                Matrix3x2F::Translation(left-frame->width*textAnchor,top));
+            brush->SetColor(D2D1::ColorF(frame->red,frame->green,frame->blue,frame->alpha));
+            target->DrawText(text.data(),static_cast<UINT32>(text.size()),layer.textFormat.Get(),
+                D2D1::RectF(0,0,frame->width/glyphScale,48.f),brush,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            continue;
+        }
         if(&layer==judge)left-=judgeShift;
         if(play&&source.kind==LayerKind::JudgeLine)top+=play->judgeLineOffset;
         if(source.kind==LayerKind::Bga) {
@@ -692,16 +746,17 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 cell(left+segment*source.parameters[0]*scale,top,color+(segment<lit?0:2));
             }
         } else if(source.kind==LayerKind::Number||source.kind==LayerKind::Combo) {
-            if(!play)continue;
             const bool combo=source.kind==LayerKind::Combo;
-            const auto value=combo?std::optional(play->combo):play->number(source.parameters[0]);
+            const auto* numbers=play?play:impl_->screen?&impl_->screen->numbers:nullptr;
+            if(!numbers)continue;
+            const auto value=combo?std::optional(numbers->combo):numbers->number(source.parameters[0]);
             if(!value||(combo&&!*value))continue;
             const int count=layer.grid.columns*layer.grid.rows;
             const int setSize=!combo&&count%24==0?24:count%10==0?10:count%11==0?11:0;
             if(!setSize)continue;
             const int sets=count/setSize;
             const int cycle=source.values[8];
-            const double age=source.values[9]>0?play->timer(source.values[9],milliseconds):combo?play->judgementAge:milliseconds;
+            const double age=play&&source.values[9]>0?play->timer(source.values[9],milliseconds):combo?numbers->judgementAge:milliseconds;
             int base=cycle>0&&age>=0?setSize*std::min(sets-1,int(std::fmod(age,double(cycle))*sets/cycle)):0;
             if(setSize==24&&*value<0)base+=12;
             const int digits=std::clamp(source.parameters[2],1,15)+(setSize==24?1:0);

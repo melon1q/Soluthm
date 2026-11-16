@@ -8,7 +8,7 @@
 
 namespace sevenmania::skin::lr2 {
 using Destination = std::array<int,19>;
-enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Count };
+enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Text, Count };
 struct ImageSource {
     std::array<int,10> values{};
     std::vector<Destination> destinations;
@@ -19,14 +19,15 @@ struct ImageSource {
     LayerKind kind{};
     std::array<int,5> parameters{};
 };
-inline std::optional<LayerKind> layerKind(std::string_view name,bool play) noexcept {
+inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool screen=false) noexcept {
     if(name=="IMAGE")return LayerKind::Image;
     if(name=="JUDGELINE")return LayerKind::JudgeLine;
+    if(screen&&name=="TEXT")return LayerKind::Text;
+    if((play||screen)&&name=="NUMBER")return LayerKind::Number;
     if(!play)return std::nullopt;
     if(name=="LINE")return LayerKind::MeasureLine;
     if(name=="NOWJUDGE_1P")return LayerKind::Judge;
     if(name=="NOWCOMBO_1P")return LayerKind::Combo;
-    if(name=="NUMBER")return LayerKind::Number;
     if(name=="GROOVEGAUGE")return LayerKind::Gauge;
     if(name=="BGA")return LayerKind::Bga;
     return std::nullopt;
@@ -161,7 +162,8 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
     };
     for(const auto& c:document.commands) {
         if(!c.enabled)continue;
-        const auto kind=c.name.size()>4?layerKind(std::string_view(c.name).substr(4),play):std::nullopt;
+        const auto kind=c.name.size()>4?layerKind(std::string_view(c.name).substr(4),play,
+            document.header.type==static_cast<int>(ScreenType::Decide)||document.header.type==static_cast<int>(ScreenType::Result)):std::nullopt;
         if(c.name=="TRANSCOLOR") {
             ColorKey next{};
             bool valid=c.fields.size()>=4;

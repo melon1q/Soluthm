@@ -194,24 +194,63 @@ void verifyLr2Play(const std::filesystem::path& output) {
 void verifyLr2Decide(const std::filesystem::path& output) {
     const auto dir=output/L"lr2-play";
     gLr2DecideFile=dir/L"decide.lr2skin";
-    std::ofstream(gLr2DecideFile)<<"#INFORMATION,6,Decide test,SevenMania\n#IMAGE,bga.png\n"
-        "#SRC_IMAGE,0,0,-1,-1,-1,-1,1,1\n#DST_IMAGE,0,0,20,20,80,80,0,255,255,255,255\n";
+    std::ofstream(gLr2DecideFile)<<"#INFORMATION,6,Decide test,SevenMania\n#SCENETIME,3000\n"
+        "#SRC_IMAGE,0,100,-1,-1,-1,-1,1,1\n#DST_IMAGE,0,0,20,20,80,80,0,255,255,255,255,0,0,0,0,0,0,191\n"
+        "#SRC_TEXT,0,0,10,0\n#DST_TEXT,0,0,120,30,200,30,0,255,255,255,255\n";
     const bool composition=gCompositionEnabled,unavailable=gGpuUnavailable;
     const int intro=gIntroEnabled;
     gCompositionEnabled=true;gGpuUnavailable=false;gIntroEnabled=1;
-    beginSongEntry(gCharts[0]);
-    require(songEntryActive()&&gLr2DecideScene,"type 6 LR2 scene must load for song entry");
+    auto chart=gCharts[0];
+    chart.title=L"LR2 ENTRY";chart.titleImage=dir/L"bga.png";
+    beginSongEntry(chart);
+    require(songEntryActive()&&gLr2DecideScene&&gLr2DecideScene->sceneMilliseconds()==3000,
+        "type 6 LR2 scene and SCENETIME must load for song entry");
     ensureBackBuffer(nullptr,640,480);
     require(presentLr2Decide(640,480),"LR2 Decide presenter");
     std::vector<std::uint32_t> pixels;
     require(gCompositionPresenter.captureLastFrame(pixels,640,480)&&
         (pixels[40*640+40]&0xffffff)==0xff&&(pixels[110*640+110]&0xffffff)==0,
         "LR2 Decide image did not reach the GPU frame at its authored coordinates");
+    require(std::any_of(pixels.begin()+30*640,pixels.begin()+75*640,[](auto pixel) {
+        return (pixel&0xffffff)==0xffffff;
+    }),"LR2 Decide did not render the song title");
     gLr2DecideFile=dir/L"play.lr2skin";
     beginSongEntry(gCharts[0]);
     require(songEntryActive()&&!gLr2DecideScene,"wrong screen type must fall back to the normal song intro");
     gSongIntro.reset();gCompositionPresenter.reset();gLr2DecideFile.clear();
     gCompositionEnabled=composition;gGpuUnavailable=unavailable;gIntroEnabled=intro;
+}
+void verifyLr2Result(const std::filesystem::path& output) {
+    const auto dir=output/L"lr2-play";
+    gLr2ResultFile=dir/L"result.lr2skin";
+    std::ofstream(gLr2ResultFile)<<"#INFORMATION,7,Result test,SevenMania\n#IMAGE,digits.png\n"
+        "#SRC_NUMBER,0,0,0,0,10,1,10,1,0,0,110,1,3\n"
+        "#DST_NUMBER,0,0,20,20,20,20,0,255,255,255,255\n"
+        "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,80,20,20,20,0,255,255,255,255,0,0,0,0,0,0,90,300\n"
+        "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,120,20,20,20,0,255,255,255,255,0,0,0,0,0,0,91\n";
+    const auto savedChart=gCharts[0];
+    const int savedIndex=gActiveChartIndex;
+    const bool composition=gCompositionEnabled,unavailable=gGpuUnavailable,cleared=gResultGaugeCleared;
+    gActiveChartIndex=0;gCharts[0].notes={{1,1.0},{2,2.0}};
+    gLr2Play.counts={4,0,0,0,0};
+    gCompositionEnabled=true;gGpuUnavailable=false;gResultGaugeCleared=true;
+    ensureBackBuffer(nullptr,640,480);
+    for(bool clear:{true,false}) {
+        gResultGaugeCleared=clear;
+        gCompositionPresenter.reset();
+        loadLr2Result();
+        require(gLr2ResultScene&&presentLr2Screen(*gLr2ResultScene,1000,640,480,true)
+            &&!gCompositionPresenter.usesDirectComposition(),"LR2 Result presenter must leave native controls visible");
+        std::vector<std::uint32_t> pixels;
+        require(gCompositionPresenter.captureLastFrame(pixels,640,480),"LR2 Result readback");
+        require((pixels[30*640+30]&0xffffff)==0x005a00,"LR2 Result judgement count");
+        require((pixels[30*640+90]&0xffffff)==(clear?0xffffffu:0u)&&
+            (pixels[30*640+130]&0xffffff)==(clear?0u:0xffffffu),"LR2 Result rank and clear/fail options");
+    }
+    gLr2ResultScene.reset();KillTimer(gWindow,ID_LR2_RESULT_ANIMATION);
+    gLr2ResultFile.clear();gCompositionPresenter.reset();gLr2Play.resetTimers(0);
+    gActiveChartIndex=savedIndex;gCharts[0]=savedChart;
+    gCompositionEnabled=composition;gGpuUnavailable=unavailable;gResultGaugeCleared=cleared;
 }
 void pump() {
     MSG message{};unsigned count=0;
@@ -861,7 +900,7 @@ int wmain(int argc,wchar_t** argv) {
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
         SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);
-        verifyLr2Play(output);verifyLr2Decide(output);DestroyWindow(gWindow);gWindow=nullptr;
+        verifyLr2Play(output);verifyLr2Decide(output);verifyLr2Result(output);DestroyWindow(gWindow);gWindow=nullptr;
         std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";result=1;}
     if(IsWindow(gSettingsWindow))DestroyWindow(gSettingsWindow);if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;
