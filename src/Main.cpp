@@ -1756,10 +1756,14 @@ void toggleSongSort() {
     setStatus(gSongSelection.sortDescending() ? L"곡 정렬: Z-A" : L"곡 정렬: A-Z");
 }
 
-void cycleKeyModeFilter() {
+void cycleKeyModeFilter(bool forward = true) {
     if (gPlaying || gShowingResult || gLoading) return;
     const int previous = gSongSelection.selectedGroupIndex();
-    gKeyModeFilter = bms::nextKeyModeFilter(gKeyModeFilter);
+    auto next = bms::nextKeyModeFilter(gKeyModeFilter);
+    if (!forward) {
+        while (bms::nextKeyModeFilter(next) != gKeyModeFilter) next = bms::nextKeyModeFilter(next);
+    }
+    gKeyModeFilter = next;
     gBrowseSelections.fill(-1);
     gBrowseSelections[gShowHiddenCharts ? 1 : 0] = previous;
     rebuildSongRows(previous);

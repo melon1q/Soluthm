@@ -17,6 +17,11 @@ bool usesPreviewClock(int timer) {
     // Fadeout, failed and key-triggered timers need a game event.
     return timer<=0||timer==1||timer==40||timer==41;
 }
+bool panelTimer(int timer) {
+    return (timer>=21&&timer<=26)||(timer>=31&&timer<=36);
+}
+bool selectPanelButton(int id) {return id>=1&&id<=6;}
+bool selectVolumeSlider(int id) {return id>=17&&id<=19;}
 bool usesPlayClock(int timer) {
     return usesPreviewClock(timer)||timer==42||timer==44||timer==46||timer==446||
         (timer>=50&&timer<=57)||(timer>=70&&timer<=77)||
@@ -210,6 +215,8 @@ struct PreviewScene::Impl {
     std::array<std::array<std::optional<Destination>,maxSelectBars>,2> barPositions{};
     int barCenter=-1,firstClickable{},lastClickable{};
     std::size_t barOrder{};
+    std::vector<SelectControl> controls;
+    SelectBar controlClip;
     ComPtr<IDWriteTextFormat> barText;
     ComPtr<ID2D1Bitmap1> banner;
     std::filesystem::path bannerPath;
@@ -446,13 +453,26 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(source.kind==LayerKind::Number&&!(select&&source.parameters[0]==96)&&!PlayFrame{}.number(source.parameters[0])) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
+        if(source.kind==LayerKind::Button) {
+            const int id=source.parameters[0];
+            if(!selectPanelButton(id)&&id!=11&&id!=12&&id!=15) {
+                warn(location,"Unsupported select button: "+std::to_string(id));continue;
+            }
+        }
+        if(source.kind==LayerKind::Slider) {
+            const int id=source.parameters[2];
+            if(id!=1&&!selectVolumeSlider(id)) {
+                warn(location,"Unsupported select slider: "+std::to_string(id));continue;
+            }
+        }
         if(!bga&&!solid&&!text&&!stage&&!banner&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
             warn(location,"Unsupported or undeclared SRC_IMAGE index: "+std::to_string(index)); continue;
         }
         if(source.blend<0||source.blend>2) {
             warn(location,"Unsupported DST_IMAGE blend: "+std::to_string(source.blend)); continue;
         }
-        if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))&&!(select&&source.timer==11)) {
+        if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))&&
+           !(select&&(source.timer==11||panelTimer(source.timer)))) {
             warn(location,"Unsupported destination timer: "+std::to_string(source.timer)); continue;
         }
         bool visible=true;
@@ -460,6 +480,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             if(!condition)continue;
             if(condition==std::numeric_limits<int>::min()) {visible=false; break;}
             if(select&&(std::abs(condition)==1||std::abs(condition)==2||
+                       (std::abs(condition)>=21&&std::abs(condition)<=26)||
                        (std::abs(condition)>=150&&std::abs(condition)<=155)||std::abs(condition)==192||std::abs(condition)==193))continue;
             if(play&&PlayFrame{}.option(std::abs(condition)).has_value())continue;
             const auto found=document.optionValues.find(std::abs(condition));
@@ -503,10 +524,11 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const auto grid=solid?std::optional(ImageGrid{0,0,1,1,1,1}):
             imageGrid(source,static_cast<int>(pixels.width),static_cast<int>(pixels.height));
         if(!grid) {warn(location,"SRC_IMAGE rectangle or sprite grid exceeds image bounds"); continue;}
-        if(!(play?usesPlayClock(source.values[9]):usesPreviewClock(source.values[9]))) {
+        if(!(play?usesPlayClock(source.values[9]):usesPreviewClock(source.values[9]))&&
+           !(select&&(source.values[9]==11||panelTimer(source.values[9])))) {
             warn(location,"SRC_IMAGE gameplay timer is inactive; showing its first sprite frame");
             source.values[8]=0;
-        } else if(!play&&(source.timer>0||source.values[9]>0))
+        } else if(!play&&!select&&(source.timer>0||source.values[9]>0))
             warn(location,"Gameplay timer simulated with the preview clock");
         if((body||lamp)&&source.values[0]>=0&&source.values[0]<10)
             (body?next->barBodies:next->barLamps)[source.values[0]]=next->layers.size();
@@ -599,6 +621,7 @@ NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart pa
 }
 
 void PreviewScene::releaseDevice() {
+    impl_->controls.clear();
     impl_->bga.Reset();
     impl_->banner.Reset();
     impl_->bannerPath.clear();
@@ -609,6 +632,40 @@ void PreviewScene::releaseDevice() {
 }
 
 int PreviewScene::selectCenter() const noexcept {return impl_->barCenter;}
+
+void SelectControl::unrotate(float& px,float& py) const noexcept {
+    const auto inverse=D2D1::Matrix3x2F::Rotation(-angle,D2D1::Point2F(pivotX,pivotY));
+    const auto point=inverse.TransformPoint(D2D1::Point2F(px,py));
+    px=point.x;
+    py=point.y;
+}
+
+bool SelectControl::contains(float px,float py) const noexcept {
+    unrotate(px,py);
+    return px>=x+std::min(0.f,dx)&&px<x+width+std::max(0.f,dx)&&
+           py>=y+std::min(0.f,dy)&&py<y+height+std::max(0.f,dy);
+}
+
+float SelectControl::sliderPosition(float px,float py) const noexcept {
+    unrotate(px,py);
+    const float position=dx!=0.f?(px-x-width*.5f)/dx:dy!=0.f?(py-y-height*.5f)/dy:0.f;
+    return std::clamp(position,0.f,1.f);
+}
+
+bool SelectControl::increment(float px,float py) const noexcept {
+    unrotate(px,py);
+    if(clickMode>0)return px>=x+width*.5f;
+    if(clickMode<0)return py<y+height*.5f;
+    return true;
+}
+
+std::optional<SelectControl> PreviewScene::selectControlAt(float x,float y) const noexcept {
+    const auto& clip=impl_->controlClip;
+    if(x<clip.x||y<clip.y||x>=clip.x+clip.width||y>=clip.y+clip.height)return std::nullopt;
+    for(auto it=impl_->controls.rbegin();it!=impl_->controls.rend();++it)
+        if(it->contains(x,y))return *it;
+    return std::nullopt;
+}
 
 std::optional<SelectBar> PreviewScene::selectBar(int slot,int width,int height) const noexcept {
     if(impl_->barCenter<0||slot<0||slot>=maxSelectBars||width<=0||height<=0)return std::nullopt;
@@ -707,10 +764,12 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
 
 void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width,int height,
                         const PlayFrame* play,DrawPass pass,const SelectFrame* select) const {
+    if(select)impl_->controls.clear();
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
     const float scale=std::min(float(width)/impl_->width,float(height)/impl_->height);
     const float w=impl_->width*scale, h=impl_->height*scale;
     const float offsetX=(width-w)*.5f, offsetY=(height-h)*.5f;
+    if(select)impl_->controlClip={offsetX,offsetY,w,h};
     D2D1_MATRIX_3X2_F previous{};
     target->GetTransform(&previous);
     using D2D1::Matrix3x2F;
@@ -726,6 +785,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 std::optional<bool> enabled;
                 if(option==1)enabled=!select->songSelected;
                 else if(option==2)enabled=select->songSelected;
+                else if(option>=21&&option<=26)enabled=select->panel==option-20;
                 else if(option>=150&&option<=155)enabled=select->songSelected&&select->difficulty==option-150;
                 else if(option==192||option==193)enabled=select->hasBanner==(option==193);
                 if(enabled&&*enabled!=(id>0))return false;
@@ -733,12 +793,17 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         }
         return true;
     };
+    const auto selectTimer=[&](int timer) {
+        if(select&&panelTimer(timer))return timer<30?select->panelOn[timer-21]:select->panelOff[timer-31];
+        if(select&&timer==11)return select->selectionAge;
+        return milliseconds;
+    };
     const auto sample=[&](const Impl::Layer& layer) {
         const auto& source=layer.source;
         const bool judge=source.kind==LayerKind::Judge||source.kind==LayerKind::Combo;
         const double time=play?(judge&&source.timer<=0?play->judgementAge:play->timer(source.timer,milliseconds)):
-            select&&source.timer==11?select->selectionAge:milliseconds;
-        const double spriteTime=play?(judge&&source.values[9]<=0?play->judgementAge:play->timer(source.values[9],milliseconds)):milliseconds;
+            selectTimer(source.timer);
+        const double spriteTime=play?(judge&&source.values[9]<=0?play->judgementAge:play->timer(source.values[9],milliseconds)):selectTimer(source.values[9]);
         return sampleImage(source,layer.grid,time,w,h,impl_->width,impl_->height,spriteTime);
     };
     const auto judgeLayer=[&](LayerKind kind) -> const Impl::Layer* {
@@ -886,7 +951,36 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const auto& g=layer.grid;
             sprite(x,y,g.x+index%g.columns*g.width,g.y+index/g.columns*g.height);
         };
-        if(source.kind==LayerKind::MeasureLine) {
+        if(select&&source.kind==LayerKind::Button) {
+            const int id=source.parameters[0];
+            const bool panel=selectPanelButton(id);
+            const int state=panel?(select->panel==id?1:0):id==11?select->keyMode:0;
+            const int count=layer.grid.columns*layer.grid.rows;
+            const int states=source.parameters[4]>0?source.parameters[4]:count;
+            const int cellsPerState=count/states;
+            if(!cellsPerState||state>=states)continue;
+            const auto& grid=layer.grid;
+            const int animation=(frame->sourceY-grid.y)/grid.height*grid.columns+(frame->sourceX-grid.x)/grid.width;
+            const int animationCell=static_cast<int>(static_cast<std::int64_t>(animation)*cellsPerState/count);
+            cell(left,top,state*cellsPerState+animationCell);
+            if(source.parameters[1]==1&&(panel||id==11||id==12||(id==15&&select->songSelected))) {
+                impl_->controls.push_back({id,0,source.parameters[3],left,top,frame->width,frame->height,0,0,
+                    frame->angle,left+frame->width*frame->pivotX,top+frame->height*frame->pivotY});
+            }
+        } else if(select&&source.kind==LayerKind::Slider) {
+            constexpr std::array<float,4> horizontal{0,1,0,-1},vertical{-1,0,1,0};
+            const int direction=source.parameters[0], id=source.parameters[2];
+            const float range=source.parameters[1]*scale;
+            if(direction<0||direction>=4||range<0)continue;
+            const bool volume=selectVolumeSlider(id);
+            const float value=volume?select->volumes[id-17]:select->listPosition;
+            const float dx=horizontal[direction]*range,dy=vertical[direction]*range;
+            sprite(left+dx*value,top+dy*value,frame->sourceX,frame->sourceY);
+            if(range>0&&(volume||(id==1&&select->canScroll))&&source.parameters[3]==0) {
+                impl_->controls.push_back({0,id,0,left,top,frame->width,frame->height,dx,dy,
+                    0,0,0});
+            }
+        } else if(source.kind==LayerKind::MeasureLine) {
             if(!play)continue;
             for(float offset:play->measureOffsets)
                 sprite(left,top+offset+play->judgeLineOffset,frame->sourceX,frame->sourceY);

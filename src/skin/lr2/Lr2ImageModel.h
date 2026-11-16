@@ -8,7 +8,7 @@
 
 namespace sevenmania::skin::lr2 {
 using Destination = std::array<int,19>;
-enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Text, BarBody, BarLamp, Count };
+enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Text, BarBody, BarLamp, Button, Slider, Count };
 inline constexpr int maxSelectBars=64;
 struct ImageSource {
     std::array<int,10> values{};
@@ -20,10 +20,12 @@ struct ImageSource {
     LayerKind kind{};
     std::array<int,5> parameters{};
 };
-inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool screen=false) noexcept {
+inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool screen=false,bool select=false) noexcept {
     if(name=="IMAGE")return LayerKind::Image;
     if(name=="JUDGELINE")return LayerKind::JudgeLine;
     if(screen&&name=="TEXT")return LayerKind::Text;
+    if(select&&name=="BUTTON")return LayerKind::Button;
+    if(select&&name=="SLIDER")return LayerKind::Slider;
     if((play||screen)&&name=="NUMBER")return LayerKind::Number;
     if(!play)return std::nullopt;
     if(name=="LINE")return LayerKind::MeasureLine;
@@ -170,7 +172,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
     for(const auto& c:document.commands) {
         if(!c.enabled)continue;
         auto kind=c.name.size()>4?layerKind(std::string_view(c.name).substr(4),play,select||
-            document.header.type==static_cast<int>(ScreenType::Decide)||document.header.type==static_cast<int>(ScreenType::Result)):std::nullopt;
+            document.header.type==static_cast<int>(ScreenType::Decide)||document.header.type==static_cast<int>(ScreenType::Result),select):std::nullopt;
         if(select&&(c.name=="SRC_BAR_LAMP"||c.name=="DST_BAR_LAMP"))kind=LayerKind::BarLamp;
         if(select&&c.name=="SRC_BAR_BODY")kind=LayerKind::BarBody;
         if(select&&c.name=="BAR_CENTER") {
@@ -225,7 +227,8 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             if(!note)currentLayer(*kind,id).reset();
             bool valid=kind==LayerKind::Bga||(c.fields.size()>2 && !c.fields[2].empty());
             for(std::size_t i=0;i<source.values.size();++i)valid=read(c,i+1,source.values[i])&&valid;
-            if(kind==LayerKind::Number||kind==LayerKind::Combo||kind==LayerKind::Gauge||kind==LayerKind::Judge)
+            if(kind==LayerKind::Number||kind==LayerKind::Combo||kind==LayerKind::Gauge||kind==LayerKind::Judge||
+               kind==LayerKind::Button||kind==LayerKind::Slider)
                 for(std::size_t i=0;i<source.parameters.size();++i)valid=read(c,i+11,source.parameters[i])&&valid;
             if(!valid) {
                 if(!diagnostics)return std::nullopt;

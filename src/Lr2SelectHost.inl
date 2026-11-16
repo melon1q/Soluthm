@@ -1,5 +1,29 @@
 // The native list remains the navigation and accessibility model.
 bool gLr2SelectActive{};
+int gLr2SelectPanel{};
+using Lr2SelectClock=std::chrono::steady_clock;
+std::array<Lr2SelectClock::time_point,6> gLr2PanelOpened{},gLr2PanelClosed{};
+std::optional<sevenmania::skin::lr2::SelectControl> gLr2SliderDrag;
+bool gLr2SliderVolumeChanged{};
+
+constexpr std::array<int,3> lr2VolumeChannels{0,2,1}; // LR2 master, keys, BGM.
+
+void finishLr2SliderDrag() {
+    if(!gLr2SliderDrag)return;
+    gLr2SliderDrag.reset();
+    if(gLr2SliderVolumeChanged) {
+        gLr2SliderVolumeChanged=false;
+        saveDisplaySettings();
+    }
+    if(GetCapture()==gWindow)ReleaseCapture();
+}
+
+void resetLr2SelectControls() {
+    finishLr2SliderDrag();
+    gLr2SelectPanel=0;
+    gLr2PanelOpened={};
+    gLr2PanelClosed={};
+}
 
 sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2::PreviewScene& scene,int width,int height) {
     using namespace sevenmania::skin::lr2;
@@ -24,10 +48,24 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
                 std::wstring(ResultScore::rankForScore(record->bestAccuracyScore))+L"  MAX COMBO "+std::to_wstring(record->maxCombo);
         }
     }
-    frame.selectionAge=std::max(0.,std::chrono::duration<double,std::milli>(
-        std::chrono::steady_clock::now()-gBrowseSelectedAt).count());
+    const auto now=Lr2SelectClock::now();
+    const auto age=[now](Lr2SelectClock::time_point started) {
+        return started==Lr2SelectClock::time_point{}?-1.:
+            std::chrono::duration<double,std::milli>(now-started).count();
+    };
+    frame.selectionAge=std::max(0.,age(gBrowseSelectedAt));
+    frame.panel=gLr2SelectPanel;
+    for(std::size_t panel=0;panel<frame.panelOn.size();++panel) {
+        frame.panelOn[panel]=age(gLr2PanelOpened[panel]);
+        frame.panelOff[panel]=age(gLr2PanelClosed[panel]);
+    }
+    constexpr std::array<int,6> keyCells{2,1,4,3,5,0}; // Same order as KeyModeFilter.
+    frame.keyMode=keyCells[static_cast<std::size_t>(gKeyModeFilter)];
+    for(std::size_t i=0;i<lr2VolumeChannels.size();++i)frame.volumes[i]=gVolumes[lr2VolumeChannels[i]]/100.f;
     const int count=ListView_GetItemCount(gList);
     const int selected=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
+    frame.canScroll=count>1;
+    if(count>1&&selected>=0)frame.listPosition=float(selected)/(count-1);
     if(count<=0||selected<0)return frame;
     const auto& groups=gSongSelection.groups();
     for(int slot=0;slot<maxSelectBars;++slot) {
@@ -66,6 +104,7 @@ bool presentLr2Select(int width,int height) {
        !gList||!gBackBufferPixels||width<=0||height<=0||!gCompositionEnabled) {
         if(gLr2SelectActive) {
             gLr2SelectActive=false;
+            resetLr2SelectControls();
             gLr2SelectScene->releaseDevice();
             gCompositionPresenter.reset();
         }
@@ -87,13 +126,36 @@ bool presentLr2Select(int width,int height) {
     const double elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
     gLr2SelectActive=presentLr2Screen(*gLr2SelectScene,elapsed,width,height,false,&frame);
     if(!gLr2SelectActive) {
+        resetLr2SelectControls();
         gLr2SelectScene.reset();
         gCompositionPresenter.reset();
     }
     return gLr2SelectActive;
 }
 
+void updateLr2Slider(const sevenmania::skin::lr2::SelectControl& control,POINT point) {
+    const float value=control.sliderPosition(float(point.x),float(point.y));
+    if(control.slider==1) {
+        const int count=ListView_GetItemCount(gList);
+        if(count<=1)return;
+        const int row=static_cast<int>(std::lround(double(value)*(count-1)));
+        if(row!=ListView_GetNextItem(gList,-1,LVNI_SELECTED))selectSongListRow(row,row,false);
+    } else {
+        const int channel=lr2VolumeChannels[control.slider-17];
+        const int percent=static_cast<int>(std::lround(value*100.f));
+        if(gVolumes[channel]==percent)return;
+        gVolumes[channel]=percent;
+        gAudio.setVolumes(gVolumes[0],gVolumes[1],gVolumes[2],gVolumes[3]);
+        gLr2SliderVolumeChanged=true;
+    }
+    InvalidateRect(gWindow,nullptr,FALSE);
+}
+
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
+    if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
+        finishLr2SliderDrag();
+        return false;
+    }
     if(!gLr2SelectActive||!gLr2SelectScene||gLoading||gPlaying||gShowingResult||gSongInfoVisible||gSettingsWindow)return false;
     if(message==WM_MOUSEWHEEL) {
         gSongListWheelRemainder+=GET_WHEEL_DELTA_WPARAM(wParam);
@@ -102,9 +164,43 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         if(notches)navigateSongList(notches>0?-1:1,std::abs(notches));
         return true;
     }
-    if(message!=WM_LBUTTONDOWN&&message!=WM_LBUTTONDBLCLK)return false;
+    const bool press=message==WM_LBUTTONDOWN||message==WM_LBUTTONDBLCLK;
+    if(!press&&(!gLr2SliderDrag||(message!=WM_MOUSEMOVE&&message!=WM_LBUTTONUP)))return false;
     POINT point{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
     if(window!=gWindow)MapWindowPoints(window,gWindow,&point,1);
+    if(!press) {
+        updateLr2Slider(*gLr2SliderDrag,point);
+        if(message==WM_LBUTTONUP)finishLr2SliderDrag();
+        return true;
+    }
+    if(const auto control=gLr2SelectScene->selectControlAt(float(point.x),float(point.y))) {
+        SetFocus(gList);
+        if(control->slider) {
+            SetCapture(gWindow);
+            gLr2SliderDrag=control;
+            updateLr2Slider(*control,point);
+            if(GetCapture()!=gWindow)finishLr2SliderDrag();
+        } else if(message==WM_LBUTTONDOWN) {
+            const int id=control->button;
+            if(id>=1&&id<=6) {
+                const auto now=Lr2SelectClock::now();
+                const int old=gLr2SelectPanel;
+                if(old) {
+                    gLr2PanelOpened[old-1]={};
+                    gLr2PanelClosed[old-1]=now;
+                }
+                gLr2SelectPanel=old==id?0:id;
+                if(gLr2SelectPanel) {
+                    gLr2PanelClosed[id-1]={};
+                    gLr2PanelOpened[id-1]=now;
+                }
+            } else if(id==11)cycleKeyModeFilter(control->increment(float(point.x),float(point.y)));
+            else if(id==12)toggleSongSort();
+            else if(id==15)beginSelectedChart();
+            InvalidateRect(gWindow,nullptr,FALSE);
+        }
+        return true;
+    }
     const int count=ListView_GetItemCount(gList),current=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     if(count<=0||current<0)return false;
     for(int slot=0;slot<sevenmania::skin::lr2::maxSelectBars;++slot) {

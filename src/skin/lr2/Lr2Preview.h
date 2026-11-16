@@ -42,8 +42,22 @@ struct SelectFrame {
     bool songSelected{},hasBanner{};
     int difficulty{},level=-1;
     double selectionAge{};
+    int panel{},keyMode{};
+    float listPosition{};
+    bool canScroll{};
+    std::array<float,3> volumes{};
+    std::array<double,6> panelOn{-1,-1,-1,-1,-1,-1},panelOff{-1,-1,-1,-1,-1,-1};
 };
 struct SelectBar {float x{},y{},width{},height{};bool clickable{};};
+struct SelectControl {
+    int button{},slider{},clickMode{};
+    float x{},y{},width{},height{},dx{},dy{},angle{},pivotX{},pivotY{};
+    bool contains(float x,float y) const noexcept;
+    float sliderPosition(float x,float y) const noexcept;
+    bool increment(float x,float y) const noexcept;
+private:
+    void unrotate(float& x,float& y) const noexcept;
+};
 class PreviewScene {
 public:
     PreviewScene();
@@ -55,6 +69,7 @@ public:
               const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All,const SelectFrame* select=nullptr) const;
     int selectCenter() const noexcept;
     std::optional<SelectBar> selectBar(int slot,int width,int height) const noexcept;
+    std::optional<SelectControl> selectControlAt(float x,float y) const noexcept;
     bool updateSelectBanner(const std::filesystem::path& path);
     bool hasBga() const noexcept;
     int sceneMilliseconds() const noexcept;
