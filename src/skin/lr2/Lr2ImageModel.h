@@ -8,7 +8,8 @@
 
 namespace sevenmania::skin::lr2 {
 using Destination = std::array<int,19>;
-enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Text, Count };
+enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Text, BarBody, BarLamp, Count };
+inline constexpr int maxSelectBars=64;
 struct ImageSource {
     std::array<int,10> values{};
     std::vector<Destination> destinations;
@@ -55,6 +56,9 @@ struct ImageModel {
     std::array<std::array<std::optional<ImageSource>,playNoteParts>,8> noteSources;
     std::array<std::optional<Destination>,8> tapDestinations;
     std::optional<std::size_t> noteOrder;
+    std::array<std::array<std::optional<Destination>,maxSelectBars>,2> selectBarPositions;
+    int barCenter=-1,firstClickable=0,lastClickable=maxSelectBars-1;
+    std::optional<std::size_t> barOrder;
 };
 struct ImageGrid { int x, y, width, height, columns, rows; };
 struct ImageFrame {
@@ -155,16 +159,38 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
     ColorKey colorKey{0,255,0};
     std::array<std::optional<std::size_t>,static_cast<std::size_t>(LayerKind::Count)> currentLayers{};
     std::array<std::optional<std::size_t>,6> currentJudges{},currentCombos{};
+    std::array<std::optional<std::size_t>,10> currentBarLamps{};
+    const bool select=document.header.type==static_cast<int>(ScreenType::Select);
     const auto currentLayer=[&](LayerKind kind,int id)->std::optional<std::size_t>& {
         if(kind==LayerKind::Judge)return currentJudges[id];
         if(kind==LayerKind::Combo)return currentCombos[id];
+        if(kind==LayerKind::BarLamp)return currentBarLamps[id];
         return currentLayers[static_cast<std::size_t>(kind)];
     };
     for(const auto& c:document.commands) {
         if(!c.enabled)continue;
-        const auto kind=c.name.size()>4?layerKind(std::string_view(c.name).substr(4),play,
+        auto kind=c.name.size()>4?layerKind(std::string_view(c.name).substr(4),play,select||
             document.header.type==static_cast<int>(ScreenType::Decide)||document.header.type==static_cast<int>(ScreenType::Result)):std::nullopt;
-        if(c.name=="TRANSCOLOR") {
+        if(select&&(c.name=="SRC_BAR_LAMP"||c.name=="DST_BAR_LAMP"))kind=LayerKind::BarLamp;
+        if(select&&c.name=="SRC_BAR_BODY")kind=LayerKind::BarBody;
+        if(select&&c.name=="BAR_CENTER") {
+            int center=-1;
+            if(read(c,1,center)&&center>=0&&center<maxSelectBars)out.barCenter=center;
+        } else if(select&&c.name=="BAR_AVAILABLE") {
+            int first=-1,last=-1;
+            if(read(c,1,first)&&read(c,2,last)&&first>=0&&first<=last&&last<maxSelectBars) {
+                out.firstClickable=first;out.lastClickable=last;
+            }
+        } else if(select&&(c.name=="DST_BAR_BODY_ON"||c.name=="DST_BAR_BODY_OFF")) {
+            int slot=-1; Destination key{};
+            bool valid=c.fields.size()>6&&read(c,1,slot)&&slot>=0&&slot<maxSelectBars;
+            for(std::size_t i=0;valid&&i<key.size();++i)valid=read(c,i+2,key[i]);
+            if(valid) {
+                if(!out.barOrder)out.barOrder=out.sources.size();
+                auto& position=out.selectBarPositions[c.name=="DST_BAR_BODY_ON"][slot];
+                if(!position||key[0]>=(*position)[0])position=key;
+            } else warn(c,"Invalid select bar position");
+        } else if(c.name=="TRANSCOLOR") {
             ColorKey next{};
             bool valid=c.fields.size()>=4;
             for(std::size_t i=0;valid&&i<next.size();++i) {
@@ -193,6 +219,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             const bool note=part.has_value();
             ImageSource source;
             int id=0;
+            if(kind==LayerKind::BarLamp&&(!read(c,1,id)||id<0||id>=10))continue;
             if(kind&&(*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&
                (!read(c,1,id)||id<0||id>5)) {warn(c,"Invalid LR2 judgement index");continue;}
             if(!note)currentLayer(*kind,id).reset();
@@ -229,6 +256,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             currentLayer(LayerKind::Image,0).reset();
         } else if(kind&&c.name.starts_with("DST_")) {
             int id=0;
+            if(kind==LayerKind::BarLamp&&(!read(c,1,id)||id<0||id>=10))continue;
             if((*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&
                (!read(c,1,id)||id<0||id>5)) {warn(c,"Invalid LR2 judgement index");continue;}
             const auto index=currentLayer(*kind,id);

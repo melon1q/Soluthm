@@ -24,10 +24,10 @@ struct PreviewSurface : Surface {
         drawing->SetTarget(bitmap.Get());
         drawing->SetDpi(96,96);
     }
-    void render(const PreviewScene& scene,double time,const PlayFrame* play=nullptr) {
+    void render(const PreviewScene& scene,double time,const PlayFrame* play=nullptr,const SelectFrame* select=nullptr) {
         drawing->BeginDraw();
         drawing->Clear(D2D1::ColorF(0,0,0));
-        scene.draw(drawing.Get(),time,width,height,play);
+        scene.draw(drawing.Get(),time,width,height,play,DrawPass::All,select);
         hr(drawing->EndDraw());
         context->CopyResource(staging.Get(),texture.Get());
     }
@@ -373,6 +373,35 @@ int wmain(int argc,wchar_t** argv) try {
     recreated.render(scene,0);
     recreated.pixel(50,50,0,255,0,"reloaded scene render");
     colorKeyRenders(std::filesystem::path(argv[1])/"ImageCompatibility");
+    const auto selectPath=path.parent_path()/"select.lr2skin";
+    std::ofstream(selectPath)<<"#INFORMATION,5,Select test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+        "#SRC_BAR_BODY,0,0,0,0,1,1\n#SRC_BAR_BODY,1,0,3,0,1,1\n"
+        "#BAR_CENTER,2\n#BAR_AVAILABLE,1,2\n"
+        "#DST_BAR_BODY_OFF,1,0,290,120,200,30,0,255,255,255,255\n"
+        "#DST_BAR_BODY_ON,2,0,270,160,200,30,0,255,255,255,255\n"
+        "#SRC_BAR_LAMP,1,0,0,0,1,1\n#DST_BAR_LAMP,1,0,3,4,10,10,0,255,255,255,255\n"
+        "#SRC_IMAGE,0,102,0,0,-1,-1\n#DST_IMAGE,0,0,20,20,80,40,0,255,255,255,255\n";
+    Options selectOptions;selectOptions.screen=ScreenType::Select;
+    auto selectDocument=parse(selectPath,selectOptions);
+    require(selectDocument&&!parse(selectPath),"select skin type validation");
+    PreviewScene selectScene;
+    require(selectScene.load(*selectDocument.document,selectDocument.diagnostics),"select scene load");
+    require(selectScene.selectCenter()==2&&selectScene.selectBar(1,1280,960)->x==580&&
+        selectScene.selectBar(2,640,480)->clickable,"authored bar coordinates and click bounds");
+    SelectFrame selection;
+    selection.rows[1]={L"Folder",L"",1,1};
+    selection.rows[2]={L"Selected song",L"9",0,0};
+    require(selectScene.prepare(first.drawing.Get())&&selectScene.updateSelectBanner(path.parent_path().parent_path()/"Shared"/"bg.BMP"),
+        "select atlas and banner upload");
+    first.render(selectScene,0,nullptr,&selection);
+    first.pixel(460,135,255,255,255,"folder bar texture");
+    first.pixel(297,129,0,255,0,"folder lamp texture");
+    first.pixel(460,175,0,255,0,"song bar texture");
+    first.pixel(270,175,255,242,191,"selected bar highlight");
+    first.pixel(50,30,16,32,64,"selected song banner");
+    selectScene.updateSelectBanner({});
+    first.render(selectScene,0,nullptr,&selection);
+    first.pixel(50,30,0,0,0,"clear banner when leaving the song");
     std::cout<<checks<<" LR2 preview checks passed\n";
     return 0;
 } catch(const std::exception& e) {

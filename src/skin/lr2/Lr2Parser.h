@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace sevenmania::skin::lr2 {
-enum class ScreenType { Play7Key=0, Decide=6, Result=7 };
+enum class ScreenType { Play7Key=0, Select=5, Decide=6, Result=7 };
 // Strings are UTF-8 after strict Windows-31J decoding; fields include the #word.
 struct Command {
     std::filesystem::path source;

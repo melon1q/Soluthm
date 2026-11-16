@@ -206,6 +206,13 @@ struct PreviewScene::Impl {
     bool hasBga{};
     std::optional<ScreenData> screen;
     ComPtr<ID2D1SolidColorBrush> textBrush;
+    std::array<std::optional<std::size_t>,10> barBodies{},barLamps{};
+    std::array<std::array<std::optional<Destination>,maxSelectBars>,2> barPositions{};
+    int barCenter=-1,firstClickable{},lastClickable{};
+    std::size_t barOrder{};
+    ComPtr<IDWriteTextFormat> barText;
+    ComPtr<ID2D1Bitmap1> banner;
+    std::filesystem::path bannerPath;
     ComPtr<ID2D1Bitmap> bga;
     std::uint64_t bgaRevision{};
     struct Note { std::size_t image; ImageGrid grid; int cycle,timer; };
@@ -327,6 +334,13 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     std::map<std::pair<std::filesystem::path,bool>,CachedImage> paths;
     struct Slot {bool visited{}; std::optional<std::size_t> image;};
     const auto stageIndex=model->images.size();
+    const bool select=document.header.type==static_cast<int>(ScreenType::Select);
+    if(select) {
+        next->barCenter=model->barCenter;
+        next->firstClickable=model->firstClickable;
+        next->lastClickable=model->lastClickable;
+        next->barPositions=model->selectBarPositions;
+    }
     if(screen&&!screen->stageImage.empty())model->images.push_back({"Stage image",{}, {}});
     std::vector<Slot> slots(model->images.size());
     auto loadImage=[&](std::size_t index)->std::optional<std::size_t> {
@@ -404,32 +418,49 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
 
     std::optional<std::size_t> solidImages[2];
     ComPtr<IDWriteFactory> textFactory;
+    const auto makeTextFormat=[&](DWRITE_TEXT_ALIGNMENT align) {
+        ComPtr<IDWriteTextFormat> format;
+        if(!textFactory&&FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
+                    reinterpret_cast<IUnknown**>(textFactory.GetAddressOf()))))return format;
+        if(SUCCEEDED(textFactory->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,32.f,L"",&format))) {
+            format->SetTextAlignment(align);
+            format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
+        return format;
+    };
     for(std::size_t order=0;order<model->sources.size();++order) {
         auto& source=model->sources[order];
         if(model->noteOrder==order)next->noteOrder=next->layers.size();
+        if(model->barOrder==order)next->barOrder=next->layers.size();
         const auto& location=source.location;
         const int index=source.values[1];
         const bool bga=source.kind==LayerKind::Bga;
         const bool solid=index==110||index==111;
         const bool text=source.kind==LayerKind::Text;
+        const bool body=source.kind==LayerKind::BarBody;
+        const bool lamp=source.kind==LayerKind::BarLamp;
+        const bool banner=select&&source.kind==LayerKind::Image&&index==102;
         const bool stage=source.kind==LayerKind::Image&&index==100&&screen&&stageIndex<slots.size();
-        if(source.destinations.empty()) {warn(location,"SRC_IMAGE has no valid DST_IMAGE"); continue;}
-        if(source.kind==LayerKind::Number&&!PlayFrame{}.number(source.parameters[0])) {
+        if(source.destinations.empty()&&!body) {warn(location,"SRC_IMAGE has no valid DST_IMAGE"); continue;}
+        if(source.kind==LayerKind::Number&&!(select&&source.parameters[0]==96)&&!PlayFrame{}.number(source.parameters[0])) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
-        if(!bga&&!solid&&!text&&!stage&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
+        if(!bga&&!solid&&!text&&!stage&&!banner&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
             warn(location,"Unsupported or undeclared SRC_IMAGE index: "+std::to_string(index)); continue;
         }
         if(source.blend<0||source.blend>2) {
             warn(location,"Unsupported DST_IMAGE blend: "+std::to_string(source.blend)); continue;
         }
-        if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))) {
+        if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))&&!(select&&source.timer==11)) {
             warn(location,"Unsupported destination timer: "+std::to_string(source.timer)); continue;
         }
         bool visible=true;
         for(const int condition:source.conditions) {
             if(!condition)continue;
             if(condition==std::numeric_limits<int>::min()) {visible=false; break;}
+            if(select&&(std::abs(condition)==1||std::abs(condition)==2||
+                       (std::abs(condition)>=150&&std::abs(condition)<=155)||std::abs(condition)==192||std::abs(condition)==193))continue;
             if(play&&PlayFrame{}.option(std::abs(condition)).has_value())continue;
             const auto found=document.optionValues.find(std::abs(condition));
             if(found==document.optionValues.end()) {
@@ -444,20 +475,16 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         std::optional<std::size_t> image;
         if(text) {
-            if(!screen||source.values[2]<10||source.values[2]>16||screen->songText[source.values[2]-10].empty())continue;
-            if(!textFactory&&FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
-                       reinterpret_cast<IUnknown**>(textFactory.GetAddressOf()))))continue;
-            ComPtr<IDWriteTextFormat> format;
-            if(FAILED(textFactory->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,
-                DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,32.f,L"",&format)))continue;
-            format->SetTextAlignment(source.values[3]==1?DWRITE_TEXT_ALIGNMENT_CENTER:
+            if(source.values[2]<10||source.values[2]>16||
+               (!select&&(!screen||screen->songText[source.values[2]-10].empty())))continue;
+            auto format=makeTextFormat(source.values[3]==1?DWRITE_TEXT_ALIGNMENT_CENTER:
                 source.values[3]==2?DWRITE_TEXT_ALIGNMENT_TRAILING:DWRITE_TEXT_ALIGNMENT_LEADING);
-            format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            if(!format)continue;
             next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{},std::move(format)});
             continue;
         }
-        if(bga) {
-            next->hasBga=true;
+        if(bga||banner) {
+            if(bga)next->hasBga=true;
             next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{}});
             continue;
         }
@@ -481,7 +508,22 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             source.values[8]=0;
         } else if(!play&&(source.timer>0||source.values[9]>0))
             warn(location,"Gameplay timer simulated with the preview clock");
+        if((body||lamp)&&source.values[0]>=0&&source.values[0]<10)
+            (body?next->barBodies:next->barLamps)[source.values[0]]=next->layers.size();
         next->layers.push_back({*image,std::move(source),*grid,{}});
+    }
+    if(select) {
+        if(next->barCenter<0||!model->barOrder||
+           (!next->barPositions[0][next->barCenter]&&!next->barPositions[1][next->barCenter])||
+           !next->barBodies[0])return false;
+        next->barText=makeTextFormat(DWRITE_TEXT_ALIGNMENT_LEADING);
+        if(!next->barText)return false;
+        ComPtr<IDWriteInlineObject> ellipsis;
+        if(SUCCEEDED(textFactory->CreateEllipsisTrimmingSign(next->barText.Get(),&ellipsis))) {
+            const DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};
+            next->barText->SetTrimming(&trimming,ellipsis.Get());
+        }
+        if(model->barOrder==model->sources.size())next->barOrder=next->layers.size();
     }
     if(!model->noteOrder||model->noteOrder==model->sources.size())next->noteOrder=next->layers.size();
     if(play) {
@@ -558,10 +600,47 @@ NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart pa
 
 void PreviewScene::releaseDevice() {
     impl_->bga.Reset();
+    impl_->banner.Reset();
+    impl_->bannerPath.clear();
     impl_->textBrush.Reset();
     for(auto& layer:impl_->layers)layer.color.Reset();
     for(auto& image:impl_->images)image.bitmap.Reset();
     impl_->context.Reset();
+}
+
+int PreviewScene::selectCenter() const noexcept {return impl_->barCenter;}
+
+std::optional<SelectBar> PreviewScene::selectBar(int slot,int width,int height) const noexcept {
+    if(impl_->barCenter<0||slot<0||slot>=maxSelectBars||width<=0||height<=0)return std::nullopt;
+    const auto& active=impl_->barPositions[slot==impl_->barCenter][slot];
+    const auto& key=active?active:impl_->barPositions[slot!=impl_->barCenter][slot];
+    if(!key||(*key)[3]<=0||(*key)[4]<=0)return std::nullopt;
+    const float scale=std::min(float(width)/impl_->width,float(height)/impl_->height);
+    return SelectBar{(width-impl_->width*scale)*.5f+(*key)[1]*scale,
+        (height-impl_->height*scale)*.5f+(*key)[2]*scale,(*key)[3]*scale,(*key)[4]*scale,
+        slot>=impl_->firstClickable&&slot<=impl_->lastClickable};
+}
+
+bool PreviewScene::updateSelectBanner(const std::filesystem::path& path) {
+    if(path==impl_->bannerPath)return impl_->banner!=nullptr;
+    impl_->bannerPath=path;
+    impl_->banner.Reset();
+    if(!impl_->context||path.empty())return false;
+    std::error_code error;
+    const auto bytes=std::filesystem::file_size(path,error);
+    if(error||!bytes||bytes>skin::Limits{}.fileBytes)return false;
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICFormatConverter> pixels;
+    UINT width{},height{};
+    if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))||
+       FAILED(factory->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,&decoder))||
+       FAILED(decoder->GetFrame(0,&frame))||FAILED(frame->GetSize(&width,&height))||
+       !width||!height||width>2048||height>2048||
+       FAILED(factory->CreateFormatConverter(&pixels))||
+       FAILED(pixels->Initialize(frame.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return false;
+    return SUCCEEDED(impl_->context->CreateBitmapFromWicBitmap(pixels.Get(),nullptr,&impl_->banner));
 }
 
 ID2D1Bitmap* PreviewScene::updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision) {
@@ -597,7 +676,9 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
         }
     }
     for(auto& layer:impl_->layers) {
-        if(layer.source.kind==LayerKind::Bga)continue;
+        if(layer.source.kind==LayerKind::Bga||
+           (impl_->barCenter>=0&&layer.source.kind==LayerKind::Image&&layer.source.values[1]==102)||
+           layer.source.kind==LayerKind::BarBody||layer.source.kind==LayerKind::BarLamp)continue;
         if(layer.textFormat) {
             if(!impl_->textBrush&&FAILED(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),&impl_->textBrush))) {
                 releaseDevice();
@@ -615,12 +696,17 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
         }
         layer.color->SetInput(0,impl_->images[layer.image].bitmap.Get());
     }
+    if(impl_->barText&&!impl_->textBrush&&
+       FAILED(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),&impl_->textBrush))) {
+        releaseDevice();
+        return false;
+    }
     impl_->context=target;
     return true;
 }
 
 void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width,int height,
-                        const PlayFrame* play,DrawPass pass) const {
+                        const PlayFrame* play,DrawPass pass,const SelectFrame* select) const {
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
     const float scale=std::min(float(width)/impl_->width,float(height)/impl_->height);
     const float w=impl_->width*scale, h=impl_->height*scale;
@@ -631,16 +717,27 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     target->SetTransform(Matrix3x2F::Identity());
     target->PushAxisAlignedClip(D2D1::RectF(offsetX,offsetY,offsetX+w,offsetY+h),D2D1_ANTIALIAS_MODE_ALIASED);
     const auto visible=[&](const ImageSource& source) {
-        if(!play)return true;
         for(int id:source.conditions) {
-            if(const auto value=play->option(std::abs(id));value&&*value!=(id>0))return false;
+            const int option=std::abs(id);
+            if(play) {
+                if(const auto value=play->option(option);value&&*value!=(id>0))return false;
+            }
+            if(select) {
+                std::optional<bool> enabled;
+                if(option==1)enabled=!select->songSelected;
+                else if(option==2)enabled=select->songSelected;
+                else if(option>=150&&option<=155)enabled=select->songSelected&&select->difficulty==option-150;
+                else if(option==192||option==193)enabled=select->hasBanner==(option==193);
+                if(enabled&&*enabled!=(id>0))return false;
+            }
         }
         return true;
     };
     const auto sample=[&](const Impl::Layer& layer) {
         const auto& source=layer.source;
         const bool judge=source.kind==LayerKind::Judge||source.kind==LayerKind::Combo;
-        const double time=play?(judge&&source.timer<=0?play->judgementAge:play->timer(source.timer,milliseconds)):milliseconds;
+        const double time=play?(judge&&source.timer<=0?play->judgementAge:play->timer(source.timer,milliseconds)):
+            select&&source.timer==11?select->selectionAge:milliseconds;
         const double spriteTime=play?(judge&&source.values[9]<=0?play->judgementAge:play->timer(source.values[9],milliseconds)):milliseconds;
         return sampleImage(source,layer.grid,time,w,h,impl_->width,impl_->height,spriteTime);
     };
@@ -674,17 +771,74 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     }
     const auto begin=pass==DrawPass::AfterNotes?impl_->noteOrder:0;
     const auto end=pass==DrawPass::BeforeNotes?impl_->noteOrder:impl_->layers.size();
+    const auto drawBarText=[&](std::wstring_view text,float x,float y,float textWidth,float em,D2D1_COLOR_F color) {
+        if(text.empty()||textWidth<=0||em<=0)return;
+        const float glyphScale=em/32.f;
+        target->SetTransform(Matrix3x2F::Scale(glyphScale,glyphScale)*Matrix3x2F::Translation(x,y));
+        impl_->textBrush->SetColor(color);
+        target->DrawText(text.data(),static_cast<UINT32>(text.size()),impl_->barText.Get(),
+            D2D1::RectF(0,0,textWidth/glyphScale,44),impl_->textBrush.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    };
+    const auto drawBars=[&]() {
+        if(!select||!impl_->barText)return;
+        for(int slot=0;slot<maxSelectBars;++slot) {
+            const auto& row=select->rows[slot];
+            const auto bar=selectBar(slot,width,height);
+            if(!bar||row.title.empty())continue;
+            const int body=std::clamp(row.body,0,9);
+            const auto asset=impl_->barBodies[body].value_or(*impl_->barBodies[0]);
+            const auto& layer=impl_->layers[asset];
+            const auto& grid=layer.grid;
+            target->SetTransform(Matrix3x2F::Identity());
+            target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
+                D2D1::RectF(bar->x,bar->y,bar->x+bar->width,bar->y+bar->height),1,
+                D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                D2D1::RectF(float(grid.x),float(grid.y),float(grid.x+grid.width),float(grid.y+grid.height)));
+            if(const auto index=impl_->barLamps[std::clamp(row.lamp,0,9)]) {
+                const auto& lamp=impl_->layers[*index];
+                if(const auto frame=sample(lamp);drawable(frame))target->DrawBitmap(impl_->images[lamp.image].bitmap.Get(),
+                    D2D1::RectF(bar->x+frame->x,bar->y+frame->y,bar->x+frame->x+frame->width,bar->y+frame->y+frame->height),
+                    frame->alpha,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                    D2D1::RectF(float(frame->sourceX),float(frame->sourceY),float(frame->sourceX+frame->sourceWidth),
+                        float(frame->sourceY+frame->sourceHeight)));
+            }
+            const bool selected=slot==impl_->barCenter;
+            const auto color=selected?D2D1::ColorF(1.f,.95f,.75f):D2D1::ColorF(D2D1::ColorF::White);
+            if(selected) {
+                impl_->textBrush->SetColor(color);
+                const float stroke=std::min({std::max(1.f,scale),bar->width,bar->height});
+                const float inset=stroke*.5f;
+                target->DrawRectangle(D2D1::RectF(bar->x+inset,bar->y+inset,bar->x+bar->width-inset,bar->y+bar->height-inset),
+                    impl_->textBrush.Get(),stroke);
+            }
+            drawBarText(row.level,bar->x+4*scale,bar->y+bar->height*.25f,28*scale,bar->height*.43f,color);
+            const float titleLeft=bar->x+34*scale;
+            const float titleWidth=std::min(bar->x+bar->width,offsetX+w)-titleLeft-5*scale;
+            drawBarText(row.title,titleLeft,bar->y+bar->height*.18f,titleWidth,bar->height*.55f,color);
+        }
+    };
     for(std::size_t i=begin;i<end;++i) {
+        if(select&&i==impl_->barOrder)drawBars();
         const auto& layer=impl_->layers[i];
         const auto& source=layer.source;
+        if(source.kind==LayerKind::BarBody||source.kind==LayerKind::BarLamp)continue;
         if(!visible(source))continue;
         if((source.kind==LayerKind::Judge||source.kind==LayerKind::Combo)&&
            (!play||play->judge!=source.values[0]))continue;
         const auto frame=sample(layer);
         if(!drawable(frame))continue;
         float left=offsetX+frame->x, top=offsetY+frame->y;
+        if(select&&source.kind==LayerKind::Image&&source.values[1]==102) {
+            if(impl_->banner) {
+                target->SetTransform(Matrix3x2F::Identity());
+                target->DrawBitmap(impl_->banner.Get(),D2D1::RectF(left,top,left+frame->width,top+frame->height),
+                    frame->alpha,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            }
+            continue;
+        }
         if(layer.textFormat) {
-            const auto& text=impl_->screen->songText[source.values[2]-10];
+            if(!select&&!impl_->screen)continue;
+            const auto& text=(select?select->song:*impl_->screen).songText[source.values[2]-10];
             auto* brush=impl_->textBrush.Get();
             const float glyphScale=frame->height/32.f;
             const float textAnchor=source.values[3]==1?.5f:source.values[3]==2?1.f:0.f;
@@ -747,9 +901,15 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             }
         } else if(source.kind==LayerKind::Number||source.kind==LayerKind::Combo) {
             const bool combo=source.kind==LayerKind::Combo;
-            const auto* numbers=play?play:impl_->screen?&impl_->screen->numbers:nullptr;
+            const auto* numbers=play?play:select?&select->song.numbers:impl_->screen?&impl_->screen->numbers:nullptr;
             if(!numbers)continue;
-            const auto value=combo?std::optional(numbers->combo):numbers->number(source.parameters[0]);
+            auto value=combo?std::optional(numbers->combo):numbers->number(source.parameters[0]);
+            if(select) {
+                if(!select->songSelected)continue;
+                if(source.parameters[0]==96&&select->level>=0)value=select->level;
+                if(source.parameters[0]==71||source.parameters[0]==101||
+                   (source.parameters[0]>=110&&source.parameters[0]<=114))continue;
+            }
             if(!value||(combo&&!*value))continue;
             const int count=layer.grid.columns*layer.grid.rows;
             const int setSize=!combo&&count%24==0?24:count%10==0?10:count%11==0?11:0;
@@ -782,6 +942,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             sprite(left,top,frame->sourceX,frame->sourceY);
         }
     }
+    if(select&&impl_->barOrder==end)drawBars();
+    if(select&&impl_->barText)drawBarText(select->record,offsetX+33*scale,offsetY+h-42*scale,w*.5f,
+        12*scale,D2D1::ColorF(D2D1::ColorF::White));
     target->PopAxisAlignedClip();
     target->SetTransform(previous);
 }

@@ -381,6 +381,8 @@ CompositionPresenter gCompositionPresenter;
 std::filesystem::path gLr2PlayFile;
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
+std::filesystem::path gLr2SelectFile;
+std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2SelectScene;
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2DecideScene;
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2ResultScene;
 std::chrono::steady_clock::time_point gLr2ResultStart;
@@ -3745,6 +3747,9 @@ void drawBrowseDifficultyCarousel(HDC dc, const BrowsePanelLayout& panel, const 
 #include "SkinApplicationHost.inl"
 #endif
 #include "SongIntroHost.inl"
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+#include "Lr2SelectHost.inl"
+#endif
 #include "PlayBgaViewport.inl"
 
 void drawBrowseScreen(HDC dc) {
@@ -5947,6 +5952,9 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
     if(gSongInfoVisible&&(message==WM_KEYDOWN||message==WM_LBUTTONDOWN||message==WM_MOUSEWHEEL)){if(message==WM_KEYDOWN&&wParam==VK_ESCAPE){gSongInfoVisible=false;ShowWindow(gList,SW_SHOWNA);InvalidateRect(gWindow,nullptr,FALSE);}return 0;}
 
     if(summaryInput(message,wParam,lParam,window))return 0;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(lr2SelectInput(window,message,wParam,lParam))return 0;
+#endif
     if (handleBrowseShortcut(message, wParam, lParam)) return 0;
     if (gRmlSongList.enabled() && message == WM_ERASEBKGND) return 1;
     if (gRmlSongList.enabled() && message == WM_PAINT) {
@@ -6101,6 +6109,9 @@ LRESULT handleCustomDraw(LPARAM lParam) {
 
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     if(summaryInput(message,wParam,lParam,window))return 0;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(lr2SelectInput(window,message,wParam,lParam))return 0;
+#endif
     switch (message) {
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
         if (gStartupSplash) return 0;
@@ -6566,6 +6577,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #endif
         ensureBackBuffer(dc, width, height);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(presentLr2Select(width,height)) {
+            EndPaint(window,&ps);
+            return 0;
+        }
         if(gLr2DecideScene) {
             if(gLoading&&!gLoadCancelled&&songEntryActive()&&width>0&&height>0&&
                gBackBufferDc&&gBackBufferPixels&&presentLr2Decide(width,height)) {
@@ -6714,6 +6729,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gLr2PlayScene.reset();
         gLr2DecideScene.reset();
         gLr2ResultScene.reset();
+        gLr2SelectScene.reset();
         KillTimer(window,ID_LR2_RESULT_ANIMATION);
 #endif
         gCompositionPresenter.reset();
@@ -6921,14 +6937,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     const bool lr2Play=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-play-skin")==0;
     const bool lr2Decide=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-decide-skin")==0;
     const bool lr2Result=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-result-skin")==0;
-    if(lr2Preview||lr2Play||lr2Decide||lr2Result) {
+    const bool lr2Select=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-select-skin")==0;
+    if(lr2Preview||lr2Play||lr2Decide||lr2Result||lr2Select) {
         const auto options=parseLr2LaunchOptions(argumentCount,arguments);
         LocalFree(arguments);
         arguments=nullptr;
         if(!options) {
             MessageBoxW(nullptr,L"BmsPlayer.exe --lr2-preview \"play.lr2skin\" [--resolution 1920x1080]\n"
                 L"BmsPlayer.exe --lr2-play-skin \"play.lr2skin\" [--resolution 1920x1080] [--lr2-decide-skin \"decide.lr2skin\"]\n"
-                L"BmsPlayer.exe --lr2-decide-skin \"decide.lr2skin\" [--lr2-result-skin \"result.lr2skin\"]",
+                L"BmsPlayer.exe --lr2-select-skin \"select.lr2skin\" [--lr2-decide-skin \"decide.lr2skin\"] [--lr2-result-skin \"result.lr2skin\"]",
                 L"SevenMania LR2 Skin",MB_ICONERROR);
             return 1;
         }
@@ -6936,6 +6953,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         gLr2PlayFile=options->play;
         gLr2DecideFile=options->decide;
         gLr2ResultFile=options->result;
+        gLr2SelectFile=options->select;
         gLr2PlayWidth=options->width;
         gLr2PlayHeight=options->height;
     }
@@ -7031,6 +7049,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES };
     InitCommonControlsEx(&controls);
     WNDCLASSEXW cls{ sizeof(cls) };
+    cls.style = CS_DBLCLKS;
     cls.lpfnWndProc = windowProc;
     cls.hInstance = instance;
     cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -7173,7 +7192,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         if (!gPlaying && !gShowingResult && !gLoading) {
             tickBrowseMedia();
-            if (gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()) {
+            if (gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+                || gLr2SelectActive
+#endif
+            ) {
                 InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
             }
         } else {gSelectionAudio.stopMusic();if(!gBrowseMediaKey.empty())stopBrowseMedia();}
@@ -7214,7 +7237,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             MsgWaitForMultipleObjectsEx(0,nullptr,16,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
         } else {
             const bool hasPeriodicBrowseWork = gBrowseBackgroundMode == 1 || gSongPreviewEnabled ||
-                gBrowseTextOverflow || gRmlSongList.needsAnimation();
+                gBrowseTextOverflow || gRmlSongList.needsAnimation()
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+                || gLr2SelectActive
+#endif
+                ;
             const DWORD waitMs = hasPeriodicBrowseWork ? 33 : gShowResourceUsage ? 500 : INFINITE;
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (gShowResourceUsage && !hasPeriodicBrowseWork && waitResult == WAIT_TIMEOUT) {

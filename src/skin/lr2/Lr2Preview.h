@@ -30,6 +30,20 @@ struct ScreenData {
     std::filesystem::path stageImage;
     PlayFrame numbers;
 };
+struct SelectRow {
+    std::wstring title,level;
+    int body{},lamp{};
+};
+struct SelectFrame {
+    ScreenData song;
+    std::filesystem::path banner;
+    std::array<SelectRow,maxSelectBars> rows;
+    std::wstring record;
+    bool songSelected{},hasBanner{};
+    int difficulty{},level=-1;
+    double selectionAge{};
+};
+struct SelectBar {float x{},y{},width{},height{};bool clickable{};};
 class PreviewScene {
 public:
     PreviewScene();
@@ -38,7 +52,10 @@ public:
     bool prepare(ID2D1DeviceContext* target);
     void releaseDevice();
     void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height,
-              const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All) const;
+              const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All,const SelectFrame* select=nullptr) const;
+    int selectCenter() const noexcept;
+    std::optional<SelectBar> selectBar(int slot,int width,int height) const noexcept;
+    bool updateSelectBanner(const std::filesystem::path& path);
     bool hasBga() const noexcept;
     int sceneMilliseconds() const noexcept;
     ID2D1Bitmap* updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision);

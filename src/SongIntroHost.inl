@@ -3,7 +3,7 @@
 sevenmania::skin::SkinDataProvider gSongEntryData;
 
 struct Lr2LaunchOptions {
- std::filesystem::path play,decide,result;
+ std::filesystem::path play,decide,result,select;
  unsigned width{},height{};
 };
 std::optional<Lr2LaunchOptions> parseLr2LaunchOptions(int count,wchar_t* const* args) {
@@ -21,6 +21,8 @@ std::optional<Lr2LaunchOptions> parseLr2LaunchOptions(int count,wchar_t* const* 
    options.decide=value;
   else if(!preview&&flag==L"--lr2-result-skin"&&options.result.empty())
    options.result=value;
+  else if(!preview&&flag==L"--lr2-select-skin"&&options.select.empty())
+   options.select=value;
   else if(flag==L"--resolution"&&!options.width) {
    if(value==L"640x480"){options.width=640;options.height=480;}
    else if(value==L"1280x720"){options.width=1280;options.height=720;}
@@ -29,7 +31,7 @@ std::optional<Lr2LaunchOptions> parseLr2LaunchOptions(int count,wchar_t* const* 
    else return std::nullopt;
   } else return std::nullopt;
  }
- if(options.play.empty()&&((options.decide.empty()&&options.result.empty())||options.width))return std::nullopt;
+ if(options.play.empty()&&((options.decide.empty()&&options.result.empty()&&options.select.empty())||options.width))return std::nullopt;
  return options;
 }
 
@@ -102,25 +104,27 @@ void loadLr2Result() {
 }
 
 bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,int width,int height,
-    bool showNativeControls=false) {
+    bool showNativeControls=false,sevenmania::skin::lr2::SelectFrame* select=nullptr) {
  gCompositionPresenter.setModernDrawing(true);
  // The topmost DirectComposition target covers child controls. A sibling
  // output surface leaves the native result navigation button visible.
- gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled&&!showNativeControls);
+ gCompositionPresenter.setDirectComposition(select||(gDirectCompositionEnabled&&!showNativeControls));
  gCompositionPresenter.setVsync(gTargetFps==vsyncFps);
  if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
  auto* target=static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget());
  if(!scene.prepare(target))return false;
+ if(select)select->hasBanner=scene.updateSelectBanner(select->banner);
  gCompositionPresenter.setFrameOverlay(nullptr);
  gCompositionPresenter.setFrameForeground(nullptr);
  gCompositionPresenter.setFrameIntro(nullptr);
- struct DrawData {sevenmania::skin::lr2::PreviewScene& scene;double elapsed;};
- DrawData data{scene,elapsed};
+ struct DrawData {sevenmania::skin::lr2::PreviewScene& scene;double elapsed;sevenmania::skin::lr2::SelectFrame* select;};
+ DrawData data{scene,elapsed,select};
  return gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
   {[](void* payload,ID2D1RenderTarget* drawing,int w,int h) {
    const auto& frame=*static_cast<DrawData*>(payload);
    drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
-   frame.scene.draw(static_cast<ID2D1DeviceContext*>(drawing),frame.elapsed,w,h);
+   frame.scene.draw(static_cast<ID2D1DeviceContext*>(drawing),frame.elapsed,w,h,nullptr,
+       sevenmania::skin::lr2::DrawPass::All,frame.select);
   },&data});
 }
 bool presentLr2Decide(int width,int height) {
