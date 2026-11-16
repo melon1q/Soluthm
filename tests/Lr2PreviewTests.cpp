@@ -183,6 +183,18 @@ void colorKeyRenders(const std::filesystem::path& dir) {
     BYTE indices[]{0,1};
     saveRaster(dir/"palette.png",GUID_ContainerFormatPng,GUID_WICPixelFormat8bppIndexed,2,indices,sizeof(indices),palette.Get());
     save(dir/"alpha.png",Bytes{0,0,255,128},1,1);
+    const auto tga=[&](const char* name,BYTE type,BYTE depth,BYTE descriptor,const Bytes& data) {
+        Bytes header(18);
+        header[2]=type;header[12]=header[14]=2;header[16]=depth;header[17]=descriptor;
+        std::ofstream file(dir/name,std::ios::binary);
+        file.write(reinterpret_cast<const char*>(header.data()),header.size());
+        file.write(reinterpret_cast<const char*>(data.data()),data.size());
+    };
+    // Bottom-right origin, one literal packet. Green is keyed, the other texels retain their positions.
+    tga("key.tga",10,24,0x10,{3, 0,255,0, 0,0,255, 0,255,255, 255,255,255});
+    tga("alpha.tga",2,32,0x28,{0,255,0,128, 0,255,0,128, 0,0,255,0, 0,0,255,0});
+    tga("run.tga",10,32,0x20,{0x83, 0,0,255,0});
+    tga("broken.tga",10,32,0x28,{0x84, 0,0,255,255});
     const auto path=dir/"compat.lr2skin";
     std::ofstream(path,std::ios::binary)<<
         "#INFORMATION,0,DDS and color-key test,SevenMania\n"
@@ -207,26 +219,32 @@ void colorKeyRenders(const std::filesystem::path& dir) {
         "#IMAGE,palette.png\n"
         "#TRANSCOLOR,0,0,0\n"
         "#IMAGE,key.jpg\n"
+        "#TRANSCOLOR,0,255,0\n"
+        "#IMAGE,key.tga\n#IMAGE,alpha.tga\n#IMAGE,run.tga\n#IMAGE,broken.tga\n"
         "#INCLUDE,layers.csv\n";
     std::ofstream(dir/"colors.csv",std::ios::binary)<<"#TRANSCOLOR,255,0,0\n#IMAGE,key.png\n";
     {
         std::ofstream layers(dir/"layers.csv",std::ios::binary);
         layers<<"#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,640,480,0,255,0,0,255\n";
-        for(int i=0;i<14;++i) {
+        for(int i=0;i<18;++i) {
             layers<<"#SRC_IMAGE,0,"<<i<<",0,0,-1,-1\n"
                   <<"#DST_IMAGE,0,0,"<<(i%5)*125+10<<','<<(i/5)*120+20<<",120,100,0,255,255,255,255\n";
         }
+        layers<<"#SRC_JUDGELINE,0,111,0,0,1,1\n"
+              <<"#DST_JUDGELINE,0,0,20,370,30,4,0,255,255,255,255\n";
     }
 
     auto result=parse(path);
     require(bool(result),"DDS/color-key fixture parse");
     PreviewScene scene;
     require(scene.load(*result.document,result.diagnostics),"DDS/color-key fixture load");
-    require(scene.imageCount()==10&&scene.layerCount()==14,"key variants shared by path and alpha images shared across keys");
+    require(scene.imageCount()==13&&scene.layerCount()==18,"key variants shared by path and alpha images shared across keys");
     require(std::count_if(result.diagnostics.begin(),result.diagnostics.end(),[](const auto& d){
         return d.line&&d.message.starts_with("Invalid TRANSCOLOR");})==2,"invalid color-key diagnostics");
     require(std::any_of(result.diagnostics.begin(),result.diagnostics.end(),[](const auto& d){
         return d.line&&d.message.find("Truncated DDS block data")!=std::string::npos;}),"truncated DDS diagnostic");
+    require(std::any_of(result.diagnostics.begin(),result.diagnostics.end(),[](const auto& d){
+        return d.line&&d.message.find("Invalid or truncated TGA pixel packet")!=std::string::npos;}),"invalid TGA packet diagnostic");
     PreviewSurface output;
     require(scene.prepare(output.drawing.Get()),"DDS/color-key fixture upload");
     output.render(scene,0);
@@ -250,6 +268,15 @@ void colorKeyRenders(const std::filesystem::path& dir) {
     output.pixel(285,285,0,255,0,"opaque palette green survives when palette has alpha");
     output.pixel(355,285,128,0,127,"PNG palette alpha survives");
     output.pixel(400,285,0,0,255,"black JPEG pixel uses the explicit key");
+    output.pixel(525,290,255,255,255,"TGA origin top left");
+    output.pixel(605,290,255,255,0,"TGA origin top right");
+    output.pixel(525,355,255,0,0,"TGA origin bottom left");
+    output.pixel(605,355,0,0,255,"RGB TGA honors TRANSCOLOR");
+    output.pixel(25,372,255,255,255,"LR2 judge line layer");
+    output.pixel(25,400,0,128,127,"raw TGA alpha");
+    output.pixel(25,460,0,0,255,"raw TGA transparent pixel");
+    output.pixel(150,400,255,0,0,"TGA repeated packet without specified alpha");
+    output.pixel(275,400,0,0,255,"malformed TGA skipped");
     scene.releaseDevice();
     PreviewSurface recreated;
     require(scene.prepare(recreated.drawing.Get()),"recreate DDS/color-key textures");
@@ -265,22 +292,29 @@ int wmain(int argc,wchar_t** argv) try {
     hr(initialized);
     struct Apartment {~Apartment(){CoUninitialize();}} apartment;
     if(argc==3) {
-        require(std::wstring_view(argv[1])==L"--real-fhd","expected --real-fhd");
+        const bool play=std::wstring_view(argv[1])==L"--real-play";
+        require(play||std::wstring_view(argv[1])==L"--real-fhd","expected --real-fhd or --real-play");
         Options options;
         options.previewIncludes=true;
         auto result=parse(argv[2],options);
         if(!result)for(const auto& diagnostic:result.diagnostics)
             if(diagnostic.error)std::cerr<<diagnostic.line<<": "<<diagnostic.message<<"\n";
         require(bool(result),"real LR2 parse failed");
-        result.document->header.width=1920;
-        result.document->header.height=1080;
+        if(!play) {
+            result.document->header.width=1920;
+            result.document->header.height=1080;
+        }
         PreviewScene scene;
-        const bool loaded=scene.load(*result.document,result.diagnostics);
+        const bool loaded=scene.load(*result.document,result.diagnostics,play);
         for(const auto& diagnostic:result.diagnostics)
             std::cout<<diagnostic.line<<": "<<diagnostic.message<<"\n";
         require(loaded,"real LR2 scene failed");
-        PreviewSurface output(960,540);
+        PreviewSurface output(play?640:960,play?480:540);
         require(scene.prepare(output.drawing.Get()),"real LR2 upload failed");
+        if(play) {
+            require(scene.layerCount()>0&&scene.playLanes(640,480).has_value(),"real LR2 playfield layout");
+            for(int lane=0;lane<8;++lane)require(scene.noteSprite(lane,0).bitmap!=nullptr,"real LR2 tap sprite missing");
+        }
         output.render(scene,750);
         const auto early=output.frameSignature();
         output.render(scene,1250);

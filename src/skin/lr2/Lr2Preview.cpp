@@ -97,6 +97,53 @@ Bytes decodeDds(IWICImagingFactory* factory,SkinResource& resource,const skin::L
     return output;
 }
 
+Bytes decodeTga(SkinResource& resource,const skin::Limits& limits,std::uint64_t remaining,bool& hasAlpha) {
+    const auto& bytes=*resource.bytes;
+    constexpr std::size_t headerSize=18;
+    if(bytes.size()<headerSize)throw std::runtime_error("Truncated TGA header");
+    const unsigned depth=bytes[16], descriptor=bytes[17], attributes=descriptor&15;
+    const bool rle=bytes[2]==10;
+    if(bytes[1]!=0||(bytes[2]!=2&&!rle)||(depth!=24&&depth!=32)||(descriptor&0xc0)||
+       (attributes!=0&&(depth!=32||attributes!=8)))
+        throw std::runtime_error("Unsupported TGA layout (expected 24-bit or 32-bit true color)");
+    hasAlpha=attributes==8;
+    resource.width=unsigned(bytes[12])|(unsigned(bytes[13])<<8);
+    resource.height=unsigned(bytes[14])|(unsigned(bytes[15])<<8);
+    const auto count=std::uint64_t(resource.width)*resource.height;
+    if(!count||resource.width>limits.imageDimension||resource.height>limits.imageDimension||
+       count>limits.imagePixels||count*4>remaining)
+        throw std::runtime_error("TGA image dimensions or decoded byte limit exceeded");
+    const std::size_t pixelBytes=depth/8;
+    std::size_t input=headerSize+bytes[0];
+    if(input>bytes.size()||(!rle&&count>(bytes.size()-input)/pixelBytes))
+        throw std::runtime_error("Truncated TGA image data");
+    Bytes output(static_cast<std::size_t>(count)*4);
+    for(std::size_t pixel=0;pixel<count;) {
+        unsigned packet=0;
+        if(rle) {
+            if(input==bytes.size())throw std::runtime_error("Truncated TGA packet header");
+            packet=bytes[input++];
+        }
+        const auto length=rle?std::size_t((packet&127)+1):static_cast<std::size_t>(count);
+        const bool repeated=(packet&128)!=0;
+        const auto stored=(repeated?1:length)*pixelBytes;
+        if(length>count-pixel||stored>bytes.size()-input)
+            throw std::runtime_error("Invalid or truncated TGA pixel packet");
+        for(std::size_t i=0;i<length;++i,++pixel) {
+            const auto* source=bytes.data()+input+(repeated?0:i*pixelBytes);
+            const auto column=pixel%resource.width,row=pixel/resource.width;
+            const auto x=(descriptor&0x10)?resource.width-1-column:column;
+            const auto y=(descriptor&0x20)?row:resource.height-1-row;
+            auto* dest=output.data()+(y*resource.width+x)*4;
+            const unsigned alpha=hasAlpha?source[3]:255;
+            for(std::size_t c=0;c<3;++c)dest[c]=static_cast<BYTE>((source[c]*alpha+127)/255);
+            dest[3]=static_cast<BYTE>(alpha);
+        }
+        input+=stored;
+    }
+    return output;
+}
+
 void applyColorKey(Bytes& pixels,const ColorKey& key,const ColorKey* previous=nullptr) {
     for(std::size_t i=0;i<pixels.size();i+=4) {
         auto* p=pixels.data()+i;
@@ -180,8 +227,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             if(inserted) {
                 auto extension=path.extension().wstring();
                 for(auto& c:extension)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
-                if(extension!=L".png"&&extension!=L".jpg"&&extension!=L".jpeg"&&extension!=L".bmp"&&extension!=L".dds")
-                    throw std::runtime_error("Unsupported image format (expected PNG, JPEG, BMP or DDS)");
+                if(extension!=L".png"&&extension!=L".jpg"&&extension!=L".jpeg"&&extension!=L".bmp"&&extension!=L".dds"&&extension!=L".tga")
+                    throw std::runtime_error("Unsupported image format (expected PNG, JPEG, BMP, DDS or TGA)");
                 std::error_code ec;
                 const auto size=std::filesystem::file_size(path,ec);
                 if(ec||size==0||size>limits.fileBytes||size>limits.totalBytes-encodedBytes)
@@ -198,12 +245,13 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                 Bytes pixels;
                 bool hasAlpha=true;
                 if(extension==L".dds")pixels=decodeDds(factory.Get(),resource,limits,limits.totalDecodedImageBytes-decodedBytes);
+                else if(extension==L".tga")pixels=decodeTga(resource,limits,limits.totalDecodedImageBytes-decodedBytes,hasAlpha);
                 else {
                     detail::imageInfo(resource,limits,true);
                     checkBudget(std::uint64_t(resource.width)*resource.height*4);
                     pixels=detail::decodeImage(factory.Get(),resource,&hasAlpha);
-                    if(!hasAlpha)applyColorKey(pixels,key);
                 }
+                if(!hasAlpha)applyColorKey(pixels,key);
                 const auto imageIndex=next->images.size();
                 if(!hasAlpha)cached.keyed.emplace(key,imageIndex);
                 next->images.push_back({resource.width,resource.height,std::move(pixels),{}});

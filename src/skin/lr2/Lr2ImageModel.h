@@ -131,7 +131,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
         return e==std::errc{}&&p==s.data()+s.size();
     };
     ColorKey colorKey{0,255,0};
-    ImageSource* current=nullptr;
+    std::optional<std::size_t> currentImage,currentJudgeLine;
     for(const auto& c:document.commands) {
         if(!c.enabled)continue;
         if(c.name=="TRANSCOLOR") {
@@ -155,9 +155,12 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             for(std::size_t i=0;valid&&i<=4;++i)valid=read(c,i+2,key[i]);
             if(!valid||key[3]<=0||key[4]<=0)warn(c,"Invalid 7KEY DST_NOTE geometry");
             else if(!out.tapDestinations[lane])out.tapDestinations[lane]=key;
-        } else if(const auto part=play?playNotePart(c.name):std::nullopt;c.name=="SRC_IMAGE"||part) {
+        } else if(const auto part=play?playNotePart(c.name):std::nullopt;
+                  c.name=="SRC_IMAGE"||c.name=="SRC_JUDGELINE"||part) {
             const bool note=part.has_value();
-            if(!note)current=nullptr;
+            const bool judgeLine=c.name=="SRC_JUDGELINE";
+            auto& current=judgeLine?currentJudgeLine:currentImage;
+            if(!note)current.reset();
             ImageSource source;
             bool valid=c.fields.size()>2 && !c.fields[2].empty();
             for(std::size_t i=0;i<source.values.size();++i)valid=read(c,i+1,source.values[i])&&valid;
@@ -181,17 +184,28 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
                 }
                 auto& entry=parts[static_cast<std::size_t>(*part)];
                 if(!entry)entry=std::move(source);
-            } else current=&out.sources.emplace_back(std::move(source));
+            } else if(!judgeLine||source.values[0]==0) {
+                current=out.sources.size();
+                out.sources.push_back(std::move(source));
+            } else warn(c,"Unsupported SRC_JUDGELINE player index");
         } else if(c.name=="SRC_IMAGESET") {
-            current=nullptr;
-        } else if(c.name=="DST_IMAGE") {
-            if(!current) {warn(c,"DST_IMAGE has no supported SRC_IMAGE"); continue;}
+            currentImage.reset();
+        } else if(c.name=="DST_IMAGE"||c.name=="DST_JUDGELINE") {
+            const auto index=c.name=="DST_JUDGELINE"?currentJudgeLine:currentImage;
+            if(!index) {warn(c,"Image destination has no supported source"); continue;}
+            if(c.name=="DST_JUDGELINE") {
+                int player=-1;
+                if(c.fields.size()<2||!read(c,1,player)||player!=0) {
+                    warn(c,"Unsupported DST_JUDGELINE player index"); continue;
+                }
+            }
+            auto* current=&out.sources[*index];
             Destination key{};
             bool valid=c.fields.size()>2;
             for(std::size_t i=0;i<key.size();++i)valid=read(c,i+2,key[i])&&valid;
             if(!valid) {
                 if(!diagnostics)return std::nullopt;
-                warn(c,"Invalid DST_IMAGE fields"); continue;
+                warn(c,"Invalid image destination fields"); continue;
             }
             if(!current->acceleration)current->acceleration=key[5];
             if(!current->blend)current->blend=key[10];
@@ -203,7 +217,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             current->destinations.push_back(key);
             if(c.fields.size()>21 && std::any_of(c.fields.begin()+21,c.fields.end(),
                 [](const auto& field){return field.find_first_not_of(" \t0")!=std::string::npos;}))
-                warn(c,"DST_IMAGE custom offsets are ignored in preview");
+                warn(c,"Image destination custom offsets are ignored");
         }
     }
     for(auto& source:out.sources)

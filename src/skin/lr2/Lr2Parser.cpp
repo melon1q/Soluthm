@@ -201,7 +201,7 @@ class Parser {
                 if(stack_.size()>=options_.limits.includeDepth)fail(c.source,c.line,"INCLUDE depth limit exceeded");
                 if(std::any_of(stack_.begin(),stack_.end(),[&](const auto& p){return _wcsicmp(p.c_str(),path.c_str())==0;}))fail(c.source,c.line,"INCLUDE cycle detected");
                 stack_.push_back(path);auto nested=read(path);body(nested,path);stack_.pop_back();
-            } else if(c.enabled&&!isControl&&c.name!="SETOPTION"&&c.name!="INCLUDE"&&c.name!="INFORMATION"&&c.name!="RESOLUTION"&&c.name!="CUSTOMOPTION"&&c.name!="CUSTOMFILE"&&c.name!="CUSTOMOFFSET"&&c.name!="IMAGE"&&c.name!="SRC_IMAGE"&&c.name!="DST_IMAGE"&&c.name!="TRANSCOLOR"&&!playNotePart(c.name)&&c.name!="DST_NOTE") {
+            } else if(c.enabled&&!isControl&&c.name!="SETOPTION"&&c.name!="INCLUDE"&&c.name!="INFORMATION"&&c.name!="RESOLUTION"&&c.name!="CUSTOMOPTION"&&c.name!="CUSTOMFILE"&&c.name!="CUSTOMOFFSET"&&c.name!="IMAGE"&&c.name!="SRC_IMAGE"&&c.name!="DST_IMAGE"&&c.name!="TRANSCOLOR"&&!playNotePart(c.name)&&c.name!="DST_NOTE"&&c.name!="SRC_JUDGELINE"&&c.name!="DST_JUDGELINE") {
                 if(unknownWords_.insert(c.name).second)warning(c,"Command preserved for later phases: "+c.name);
             }
         }
