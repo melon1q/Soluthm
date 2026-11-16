@@ -63,6 +63,11 @@ Result parse(const std::filesystem::path& file,const Options& options = {}) noex
 std::filesystem::path resolveAssetPath(const std::filesystem::path& root,
                                        const std::filesystem::path& declaringFile,
                                        const std::string& value);
+// Also accepts one '*' in the filename: a CUSTOMFILE with the same pattern selects
+// its default, otherwise the first match in case-insensitive name order is used.
+std::filesystem::path resolveWildcardAsset(const std::filesystem::path& root,
+                                           const std::filesystem::path& declaringFile,
+                                           const std::string& value,const std::vector<CustomFile>& files);
 std::filesystem::path resolveAssetDirectory(const std::filesystem::path& root,
                                             const std::filesystem::path& declaringFile,
                                             const std::string& value);

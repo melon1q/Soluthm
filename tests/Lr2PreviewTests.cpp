@@ -67,6 +67,7 @@ void fixture(const std::filesystem::path& path) {
     std::filesystem::create_directories(assets);
     std::filesystem::create_directories(path.parent_path());
     save(assets/"sheet.png",sheet,4,2);
+    save(assets/"sheet2.png",Bytes{255,0,0,255},1,1);
     // 1x1 24-bit BMP with padded row, BGRA blue-gray.
     const unsigned char bmp[]{
         'B','M',58,0,0,0,0,0,0,0,54,0,0,0, 40,0,0,0,1,0,0,0,1,0,0,0,
@@ -92,6 +93,7 @@ void fixture(const std::filesystem::path& path) {
         "#IMAGE,LR2files\\Shared\\unsupported.gif\n"
         "#IMAGE,C:\\forbidden.png\n"
         "#IMAGE,LR2files\\Shared\\red.dds\n"
+        "#IMAGE,LR2files\\Shared\\S*.PNG\n"
         "#INCLUDE,parts.csv\n";
     std::ofstream(path.parent_path()/"parts.csv",std::ios::binary)<<
         "#SRC_IMAGE,0,0,0,0,-1,-1,1,1,0,0\n"
@@ -112,7 +114,10 @@ void fixture(const std::filesystem::path& path) {
         "#SRC_IMAGE,0,2,4,0,1,1\n"
         "#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255\n"
         "#SRC_IMAGE,0,99,0,0,1,1\n"
-        "#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255\n";
+        "#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255\n"
+        // Two files match S*.PNG and no CUSTOMFILE names one: the first in name order is the sheet.
+        "#SRC_IMAGE,0,7,2,0,2,2,1,1,0,0\n"
+        "#DST_IMAGE,0,0,500,300,20,20,0,255,255,255,255\n";
 }
 
 void compressedDds(const std::filesystem::path& path,char format,bool truncated=false) {
@@ -387,7 +392,7 @@ int wmain(int argc,wchar_t** argv) try {
     require(bool(result),"fixture parse");
     PreviewScene scene;
     require(scene.load(*result.document,result.diagnostics),"fixture image load");
-    require(scene.imageCount()==3&&scene.layerCount()==4,"deduplicated images and valid layers");
+    require(scene.imageCount()==3&&scene.layerCount()==5,"deduplicated images and valid layers");
     for(const auto token:{"missing.png","Unsupported image format","relative literal path","index: 99","exceeds image bounds"})
         require(std::any_of(result.diagnostics.begin(),result.diagnostics.end(),
             [&](const auto& d){return d.line!=0&&d.message.find(token)!=std::string::npos;}),"expected diagnostic with line number");
@@ -400,6 +405,7 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(195,60,16,32,192,"rotated additive tinted cropped sprite");
     first.pixel(215,45,16,32,64,"unrotated destination must be empty");
     first.pixel(310,50,136,16,32,"premultiplied DDS over BMP");
+    first.pixel(510,310,255,255,255,"wildcard image without CUSTOMFILE uses the first match");
     first.render(scene,500);
     first.pixel(90,50,136,80,32,"second sprite with interpolated position, RGB and opacity");
     first.pixel(50,50,16,32,64,"sprite moved away");

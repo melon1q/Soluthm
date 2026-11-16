@@ -19,8 +19,15 @@
   `Options.condition`은 게임 상태 조건을 읽기 전용으로 제공할 수 있다.
   알 수 없는 조건은 거짓으로 처리하고 경고한다.
 - `IF`, `ELSEIF`, `ELSE`, `ENDIF`, `SETOPTION`, `INCLUDE`를 처리한다.
-  중첩 IF는 참조 구현의 동작을 보장할 수 없어 오류로 거부한다. 숫자 형식
-  오류, 잘못된 분기, 누락 INCLUDE 역시 안전하게 오류를 반환한다.
+  조건 상태는 LR2·참조 구현처럼 파일마다 하나뿐이다. IF 안의 IF는 중첩되지
+  않고 열려 있던 IF를 대체하며, 첫 ENDIF가 전체를 닫는다. 짝이 맞지 않는
+  ELSEIF/ELSE/ENDIF, 닫지 않은 IF, 읽을 수 없는 조건 ID(거짓으로 처리),
+  잘못된 SETOPTION은 경고만 남기고 계속 읽는다. INCLUDE된 파일은 자기 조건
+  상태를 따로 가지며 바깥 파일의 IF에 영향을 주지 않는다.
+- INCLUDE와 IMAGE 경로는 파일명에 `*` 하나를 쓸 수 있다. 같은 패턴의
+  CUSTOMFILE이 있으면 그 기본 파일명을 쓰고, 없거나 그 파일이 없으면 대소문자
+  구분 없는 이름순 첫 매치를 쓴다(LR2는 무작위). 폴더 부분의 `*`와 `*` 두 개는
+  오류다. 누락 INCLUDE는 `previewIncludes`가 꺼져 있을 때만 오류다.
 - 경로는 입력의 `LR2files` 상위 폴더 또는 명시적으로 지정한 `Options.root`
   안에서만 해석한다. Windows 절대·드라이브 경로를 차단하고 정규화된 실제
   경로를 확인해 이탈을 막는다. 순환 및 깊이·파일 크기·총 크기·명령 수,
@@ -34,5 +41,5 @@
 [`LR2SkinLoader`](https://github.com/exch-bms2/beatoraja/blob/master/src/bms/player/beatoraja/skin/lr2/LR2SkinLoader.java),
 [`LR2SkinHeaderLoader`](https://github.com/exch-bms2/beatoraja/blob/master/src/bms/player/beatoraja/skin/lr2/LR2SkinHeaderLoader.java),
 [`LR2SkinCSVLoader`](https://github.com/exch-bms2/beatoraja/blob/master/src/bms/player/beatoraja/skin/lr2/LR2SkinCSVLoader.java)를
-기준으로 한다. 안전을 위해 INCLUDE 순환·경로 이탈·중첩 IF·잘못된 문법은
-명확한 오류로 처리한다. 모든 LR2 스킨과의 완전 호환을 의미하지 않는다.
+기준으로 한다. 안전을 위해 INCLUDE 순환·경로 이탈·크기 제한 초과는 명확한
+오류로 처리하고, 조건문 문법 오류는 참조 구현처럼 경고로 넘긴다. 모든 LR2 스킨과의 완전 호환을 의미하지 않는다.

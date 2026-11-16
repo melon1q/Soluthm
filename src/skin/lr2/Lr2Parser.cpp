@@ -82,6 +82,48 @@ std::filesystem::path canonicalAssetPath(const std::filesystem::path& root,
         throw Failure(directory?"Expected a directory":"Expected a regular file");
     return canonical;
 }
+std::filesystem::path wildcardAssetPath(const std::filesystem::path& root,
+                                        const std::filesystem::path& declaringFile,
+                                        const std::string& value,const std::vector<CustomFile>& files) {
+    const auto star=value.find('*');
+    if(star==value.npos)return canonicalAssetPath(root,declaringFile,value);
+    const auto separator=value.find_last_of("/\\");
+    if(value.find('*',star+1)!=value.npos||(separator!=value.npos&&star<separator))
+        throw Failure("Unsupported wildcard pattern");
+    const auto normalized=[](std::string text) {
+        std::replace(text.begin(),text.end(),'\\','/');
+        return std::filesystem::path(wide(text)).lexically_normal();
+    };
+    const auto pattern=normalized(value);
+    for(const auto& file:files) {
+        // A CUSTOMFILE with the same pattern names the selected file; its default stands in until the user chooses.
+        if(file.defaultName.empty()||file.defaultName.find_first_of("/\\:*?|")!=file.defaultName.npos)continue;
+        std::filesystem::path candidate;
+        try{candidate=normalized(file.pattern);}catch(const Failure&){continue;}
+        if(_wcsicmp(pattern.c_str(),candidate.c_str())!=0)continue;
+        auto chosen=value;
+        chosen.replace(star,1,file.defaultName);
+        try{return canonicalAssetPath(root,declaringFile,chosen);}catch(const MissingAsset&){break;}
+    }
+    // LR2 picks a matching file at random. The first name in case-insensitive order keeps loads repeatable.
+    const auto directoryName=separator==value.npos?std::string{}:value.substr(0,separator+1);
+    const auto directory=canonicalAssetPath(root,declaringFile,directoryName.empty()?".":directoryName,true);
+    const auto filename=wide(value.substr(directoryName.size()));
+    const auto at=filename.find(L'*');
+    const auto prefix=filename.substr(0,at),suffix=filename.substr(at+1);
+    std::wstring match;
+    std::size_t entries=0;
+    std::error_code ec;
+    for(const auto& entry:std::filesystem::directory_iterator(directory,ec)) {
+        if(++entries>Limits{}.commands)throw Failure("Wildcard entry limit exceeded");
+        const auto name=entry.path().filename().wstring();
+        if(name.size()<prefix.size()+suffix.size()||_wcsnicmp(name.c_str(),prefix.c_str(),prefix.size())||
+           _wcsicmp(name.c_str()+name.size()-suffix.size(),suffix.c_str())||!entry.is_regular_file(ec))continue;
+        if(match.empty()||_wcsicmp(name.c_str(),match.c_str())<0)match=name;
+    }
+    if(match.empty())throw MissingAsset("Wildcard has no matching file");
+    return canonicalAssetPath(root,declaringFile,directoryName+utf8(match));
+}
 class Parser {
     Options options_;Document document_;std::filesystem::path root_;
     std::map<int,bool> values_;std::set<int> unknown_;std::set<std::string> unknownWords_;
@@ -117,8 +159,9 @@ class Parser {
         for(std::size_t i=1;i<c.fields.size();++i){
             if(c.fields[i].empty())continue;
             std::string filtered;for(char ch:c.fields[i]){if(ch=='!')filtered+='-';else if((ch>='0'&&ch<='9')||ch=='-')filtered+=ch;}
-            int id{};try{id=number(filtered);}catch(const Failure&){fail(c.source,c.line,"Invalid condition ID");}
-            if(id==std::numeric_limits<int>::min())fail(c.source,c.line,"Condition ID out of range");
+            // LR2 treats an unreadable condition as false instead of rejecting the skin.
+            int id=std::numeric_limits<int>::min();try{id=number(filtered);}catch(const Failure&){}
+            if(id==std::numeric_limits<int>::min()){if(collectWarnings_)warning(c,"Invalid condition ID treated as false");return false;}
             const auto found=values_.find(id<0?-id:id);
             bool enabled=false;
             if(found!=values_.end())enabled=id<0?!found->second:found->second;
@@ -128,22 +171,28 @@ class Parser {
         }
         return true;
     }
+    // LR2 keeps a single condition state: IF does not nest, and unbalanced
+    // control words adjust that state instead of stopping the load.
     void control(const Command& c,Branch& branch) {
+        const auto note=[&](const char* message){if(collectWarnings_)warning(c,message);};
         if(c.name=="IF"){
-            if(branch.inIf)fail(c.source,c.line,"Nested IF in one file is unsupported; reference semantics are not established");
+            if(branch.inIf)note("Nested IF replaces the open IF");
             branch.inIf=true;branch.sawElse=false;branch.matched=evaluate(c);branch.skip=!branch.matched;
         } else if(c.name=="ELSEIF") {
-            if(!branch.inIf||branch.sawElse)fail(c.source,c.line,"Unexpected ELSEIF");
+            if(!branch.inIf||branch.sawElse)note("ELSEIF without an open IF");
+            branch.inIf=true;
             if(branch.matched)branch.skip=true;else {branch.matched=evaluate(c);branch.skip=!branch.matched;}
         } else if(c.name=="ELSE") {
-            if(!branch.inIf||branch.sawElse)fail(c.source,c.line,"Unexpected ELSE");
-            branch.sawElse=true;branch.skip=branch.matched;
+            if(!branch.inIf||branch.sawElse)note("ELSE without an open IF");
+            branch.inIf=branch.sawElse=true;branch.skip=branch.matched;
         } else if(c.name=="ENDIF") {
-            if(!branch.inIf)fail(c.source,c.line,"Unexpected ENDIF");
+            if(!branch.inIf)note("ENDIF without an open IF");
             branch={};
         } else if(c.name=="SETOPTION"&&!branch.skip) {
-            if(c.fields.size()<3)fail(c.source,c.line,"SETOPTION needs ID and value");
-            try{values_[number(c.fields[1])]=number(c.fields[2])>=1;}catch(const Failure& e){fail(c.source,c.line,e.what());}
+            try {
+                if(c.fields.size()<3)throw Failure("needs ID and value");
+                values_[number(c.fields[1])]=number(c.fields[2])>=1;
+            } catch(const Failure&){note("Invalid SETOPTION ignored");}
         }
     }
     void header(const Command& c) {
@@ -160,24 +209,9 @@ class Parser {
         if(c.fields.size()<2||c.fields[1].empty())fail(c.source,c.line,"INCLUDE needs a path");
         const auto& name=c.fields[1];
         try {
-            const auto star=name.find('*');
-            if(!options_.previewIncludes||star==name.npos)return resolveAssetPath(root_,c.source,name);
-            const auto prefix=name.substr(0,star);
-            if((!prefix.empty()&&prefix.back()!='/'&&prefix.back()!='\\')||upper(name.substr(star))!="*.CSV")
-                throw Failure("Unsupported INCLUDE wildcard pattern");
-            const auto directory=canonicalAssetPath(root_,c.source,prefix.empty()?".":prefix,true);
-            std::filesystem::path selected;
-            std::size_t entries=0;
-            for(const auto& entry:std::filesystem::directory_iterator(directory)) {
-                if(++entries>options_.limits.commands)throw Failure("INCLUDE wildcard entry limit exceeded");
-                if(!componentEqual(entry.path().extension(),L".csv"))continue;
-                const auto filename=entry.path().filename();
-                if(selected.empty()||filename<selected)selected=filename;
-            }
-            if(selected.empty())throw MissingAsset("INCLUDE wildcard has no matching CSV");
-            const auto selectedName=utf8(selected.wstring());
-            const auto path=resolveAssetPath(root_,c.source,prefix+selectedName);
-            warning(c,"INCLUDE wildcard preview selected "+selectedName);
+            if(name.find('*')==name.npos)return resolveAssetPath(root_,c.source,name);
+            const auto path=wildcardAssetPath(root_,c.source,name,document_.header.files);
+            warning(c,"INCLUDE wildcard selected: "+utf8(path.filename().wstring()));
             return path;
         }
         catch(const MissingAsset& e) {
@@ -208,7 +242,7 @@ class Parser {
                 if(unknownWords_.insert(c.name).second)warning(c,"Command preserved for later phases: "+c.name);
             }
         }
-        if(branch.inIf)fail(file,0,"Unclosed IF");
+        if(branch.inIf)document_.diagnostics.push_back({file,0,"Unclosed IF",false});
     }
 public:
     explicit Parser(Options options):options_(std::move(options)),values_(options_.initialOptions){}
@@ -222,7 +256,6 @@ public:
             // Header discovery is a separate pass: INCLUDE contents are body data.
             Branch headerBranch;
             for(const auto& c:lines){control(c,headerBranch);if(!headerBranch.skip)header(c);}
-            if(headerBranch.inIf)fail(path,0,"Unclosed IF in header pass");
             if(document_.header.type!=static_cast<int>(options_.screen))
                 fail(path,0,"Unexpected INFORMATION screen type; expected "+std::to_string(static_cast<int>(options_.screen)));
             values_=options_.initialOptions;
@@ -249,6 +282,11 @@ std::filesystem::path resolveAssetPath(const std::filesystem::path& root,
                                        const std::filesystem::path& declaringFile,
                                        const std::string& value) {
     return canonicalAssetPath(root,declaringFile,value);
+}
+std::filesystem::path resolveWildcardAsset(const std::filesystem::path& root,
+                                           const std::filesystem::path& declaringFile,
+                                           const std::string& value,const std::vector<CustomFile>& files) {
+    return wildcardAssetPath(root,declaringFile,value,files);
 }
 std::filesystem::path resolveAssetDirectory(const std::filesystem::path& root,
                                             const std::filesystem::path& declaringFile,

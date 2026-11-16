@@ -1,6 +1,7 @@
 #include "skin/lr2/Lr2Parser.h"
 #include "skin/lr2/Lr2ImageModel.h"
 #include <windows.h>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -68,8 +69,20 @@ int wmain(int argc,wchar_t** argv){
     write(skin,L"#INFORMATION,+0,T,A\n#RESOLUTION,+1\n");check(bool(parse(skin)),"explicit positive integer rejected");
     write(skin,L"#INFORMATION,0,T,A\r#RESOLUTION,1\r#SRC_CR,1\r");auto cr=parse(skin);check(cr&&cr.document->header.width==1280&&find(*cr.document,"SRC_CR").line==3,"CR-only line handling");
     write(skin,L"#INFORMATION,0,T,A\n#RESOLUTION,9\n");check(!parse(skin),"invalid resolution accepted");
-    write(skin,L"#INFORMATION,0,T,A\n#IF,1\n#IF,2\n#ENDIF\n#ENDIF\n");check(!parse(skin),"nested IF accepted");
-    write(skin,L"#INFORMATION,0,T,A\n#IF,no-number\n#ENDIF\n");check(!parse(skin),"invalid condition accepted");
+    // LR2 has one condition state: the inner IF replaces the outer one and the first ENDIF closes both.
+    write(skin,L"#INFORMATION,0,T,A\n#SETOPTION,900,1\n#IF,900\n#SRC_OUTER\n#IF,999\n#SRC_INNER\n#ENDIF\n#SRC_AFTER\n#ENDIF\n#SRC_TAIL\n");
+    auto nested=parse(skin);
+    check(nested&&find(*nested.document,"SRC_OUTER").enabled&&!find(*nested.document,"SRC_INNER").enabled&&
+        find(*nested.document,"SRC_AFTER").enabled&&find(*nested.document,"SRC_TAIL").enabled,"nested IF must follow LR2's flat condition state");
+    const auto warned=[](const Result& r,const char* text){return std::any_of(r.diagnostics.begin(),r.diagnostics.end(),
+        [&](const auto& d){return !d.error&&d.message.find(text)!=std::string::npos;});};
+    check(warned(nested,"Nested IF")&&warned(nested,"ENDIF without"),"nested IF and stray ENDIF diagnostics");
+    write(skin,L"#INFORMATION,0,T,A\n#IF,no-number\n#SRC_BAD_ID\n#ELSE\n#SRC_FALLBACK\n#ENDIF\n#ELSE\n#SRC_STRAY_ELSE\n#ENDIF\n#SETOPTION,x\n#IF,999\n#SRC_OPEN\n");
+    auto tolerant=parse(skin);
+    check(tolerant&&!find(*tolerant.document,"SRC_BAD_ID").enabled&&find(*tolerant.document,"SRC_FALLBACK").enabled&&
+        find(*tolerant.document,"SRC_STRAY_ELSE").enabled&&!find(*tolerant.document,"SRC_OPEN").enabled,"unbalanced control words must not reject the skin");
+    check(warned(tolerant,"Invalid condition ID")&&warned(tolerant,"ELSE without")&&warned(tolerant,"Invalid SETOPTION")&&warned(tolerant,"Unclosed IF"),
+        "tolerated control errors are diagnosed");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,不存在.csv\n");check(!parse(skin),"missing include accepted");
     Options preview;preview.previewIncludes=true;
     auto missing=parse(skin,preview);
@@ -79,6 +92,19 @@ int wmain(int argc,wchar_t** argv){
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,wildcard/*.csv\n");
     auto wildcard=parse(skin,preview);
     check(wildcard&&find(*wildcard.document,"SRC_FIRST").enabled,"preview wildcard order");
+    auto strictWildcard=parse(skin);
+    check(strictWildcard&&find(*strictWildcard.document,"SRC_FIRST").enabled&&warned(strictWildcard,"INCLUDE wildcard selected: a.csv"),
+        "wildcard include outside preview mode");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,wildcard\\B*.CSV\n");
+    auto prefixed=parse(skin);check(prefixed&&find(*prefixed.document,"SRC_SECOND").enabled,"wildcard filename prefix and case");
+    write(skin,L"#INFORMATION,0,T,A\n#CUSTOMFILE,Parts,.\\wildcard\\*.csv,b\n#INCLUDE,wildcard/*.csv\n");
+    auto chosen=parse(skin);check(chosen&&find(*chosen.document,"SRC_SECOND").enabled,"CUSTOMFILE default selects the wildcard include");
+    write(skin,L"#INFORMATION,0,T,A\n#CUSTOMFILE,Parts,wildcard/*.csv,absent\n#INCLUDE,wildcard/*.csv\n");
+    auto fallback=parse(skin);check(fallback&&find(*fallback.document,"SRC_FIRST").enabled,"missing CUSTOMFILE default falls back to the first match");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,*/a.csv\n");check(!parse(skin,preview),"directory wildcard accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,wildcard/*.txt\n");
+    check(!parse(skin)&&bool(parse(skin,preview)),"unmatched wildcard is a missing include");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,../*.csv\n");check(!parse(skin,preview),"wildcard escaped the root");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,../absent.csv\n");
     check(!parse(skin,preview),"preview tolerated an out-of-root missing include");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,日本語.csv\n");write(root/L"日本語.csv",L"#SRC_IMAGE,日本語,,\n");

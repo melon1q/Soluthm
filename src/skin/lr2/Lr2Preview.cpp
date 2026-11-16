@@ -28,50 +28,6 @@ bool usesPlayClock(int timer) {
         (timer>=100&&timer<=107)||(timer>=120&&timer<=127);
 }
 
-std::filesystem::path assetPattern(std::string value) {
-    std::replace(value.begin(),value.end(),'\\','/');
-    return std::filesystem::path(detail::wide(value,"LR2 asset path")).lexically_normal();
-}
-
-std::filesystem::path resolveImagePath(const Document& document,const Diagnostic& location,const std::string& name,bool play) {
-    const auto wildcard=name.find('*');
-    if(wildcard==name.npos)return resolveAssetPath(document.root,location.source,name);
-    if(name.find('*',wildcard+1)!=name.npos||name.find_first_of("/\\",wildcard)!=name.npos)
-        throw std::runtime_error("Unsupported IMAGE wildcard pattern");
-    const auto pattern=assetPattern(name);
-    for(const auto& file:document.header.files) {
-        if(file.defaultName.empty()||_wcsicmp(pattern.c_str(),assetPattern(file.pattern).c_str())!=0)continue;
-        if(file.defaultName.find_first_of("/\\:*?|")!=file.defaultName.npos)
-            throw std::runtime_error("CUSTOMFILE default must be a filename stem");
-        auto resolved=name;
-        resolved.replace(wildcard,1,file.defaultName);
-        return resolveAssetPath(document.root,location.source,resolved);
-    }
-    if(!play)throw std::runtime_error("IMAGE wildcard has no matching CUSTOMFILE default");
-    // Some play skins ship a single mine atlas under a wildcard with no CUSTOMFILE.
-    const auto separator=name.find_last_of("/\\",wildcard);
-    const auto directoryName=separator==name.npos?std::string{}:name.substr(0,separator+1);
-    const auto directory=resolveAssetDirectory(document.root,location.source,directoryName.empty()?".":directoryName);
-    const auto filename=pattern.filename().wstring();
-    const auto star=filename.find(L'*');
-    const auto prefix=filename.substr(0,star),suffix=filename.substr(star+1);
-    std::filesystem::path match;
-    std::size_t entries=0;
-    for(const auto& entry:std::filesystem::directory_iterator(directory)) {
-        if(++entries>lr2::Limits{}.commands)throw std::runtime_error("IMAGE wildcard entry limit exceeded");
-        const auto candidate=entry.path().filename().wstring();
-        if(candidate.size()<prefix.size()+suffix.size()||
-           _wcsnicmp(candidate.c_str(),prefix.c_str(),prefix.size())||
-           _wcsicmp(candidate.c_str()+candidate.size()-suffix.size(),suffix.c_str())||
-           !entry.is_regular_file())continue;
-        if(!match.empty())throw std::runtime_error("IMAGE wildcard matches multiple assets without a CUSTOMFILE default");
-        match=entry.path().filename();
-    }
-    if(match.empty())throw std::runtime_error("IMAGE wildcard has no matching asset");
-    const auto utf8=match.u8string();
-    return resolveAssetPath(document.root,location.source,directoryName+std::string(utf8.begin(),utf8.end()));
-}
-
 Bytes decodeDds(IWICImagingFactory* factory,SkinResource& resource,const skin::Limits& limits,std::uint64_t remaining) {
     const auto& bytes=*resource.bytes;
     const auto u32=[&](std::size_t p) {
@@ -357,7 +313,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const auto& [name,location,key]=model->images[index];
         try {
             const bool stage=index==stageIndex;
-            const auto path=stage?screen->stageImage:resolveImagePath(document,location,name,play);
+            const auto path=stage?screen->stageImage:resolveWildcardAsset(document.root,location.source,name,document.header.files);
             auto [entry,inserted]=paths.try_emplace(std::pair{path,stage});
             auto& cached=entry->second;
             const auto checkBudget=[&](std::uint64_t size) {
