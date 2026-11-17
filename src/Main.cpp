@@ -83,6 +83,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "HudTextStyle.h"
 #include "TextMask.h"
 #include "GrooveGauge.h"
+#include "PlayOutcome.h"
 #include "PlaybackGauge.h"
 #include "GaugeTrialOptions.h"
 #include "ResultScore.h"
@@ -533,6 +534,8 @@ GrooveGauge gGrooveGauge;
 bool gGaugeCompatibilityTest = false;
 bool gResultGaugeCleared = true;
 bool gResultGaugeFailed{};
+// Set when the player picks QUIT in the pause menu: the play then ends as a failure.
+bool gPlayAbandoned{};
 std::array<int, 8> gLaneColors{ 4, 7, 2, 7, 2, 7, 2, 7 };
 constexpr std::array<int, 2> noteColors(int lane) {
     return lane == 0 ? std::array{3, 4} : std::array{7, 2};
@@ -2051,6 +2054,7 @@ void showBrowseView() {
     gCompositionPresenter.reset();
     gFeedback.reset();
     gGrooveGauge.reset();
+    gPlayAbandoned = false;
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
         const auto layout=bms::chartLayout(gCharts[gActiveChartIndex],0,68,104);
@@ -2287,7 +2291,7 @@ bool lr2HoldFinish() {
     auto& state=gLr2Play;
     const auto now=std::chrono::steady_clock::now();
     if(state.endingAt==std::chrono::steady_clock::time_point{}) {
-        state.endingFailed=gGrooveGauge.depleted();
+        state.endingFailed=gGrooveGauge.depleted()||gPlayAbandoned;
         state.endingMilliseconds=state.endingFailed?gLr2PlayScene->closeMilliseconds():gLr2PlayScene->fadeoutMilliseconds();
         if(state.endingMilliseconds<=0)return false;
         state.endingAt=now;
@@ -2320,8 +2324,12 @@ void finishPlayback() {
     gPlaybackLoad.reset();
     gPaused = false;
     gShowingResult = true;
-    gResultGaugeCleared = gGrooveGauge.clearConditionMet();
-    gResultGaugeFailed = gGrooveGauge.depleted();
+    {
+        const auto outcome = bms::playOutcome(gGrooveGauge.clearConditionMet(), gGrooveGauge.depleted(), gPlayAbandoned);
+        gResultGaugeCleared = outcome.cleared;
+        gResultGaugeFailed = outcome.failed;
+        gPlayAbandoned = false;
+    }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     loadLr2Result();
 #endif
@@ -2426,6 +2434,19 @@ void resumePlayback() {
     InvalidateRect(gWindow, nullptr, TRUE);
 }
 
+// QUIT in the pause menu: a scored play ends like an empty gauge (LR2 skins run their #CLOSE shutters,
+// the default skin its result fade) and is recorded as FAILED. Practice and benchmarks just leave.
+void quitPausedPlayback() {
+    if (bms::pauseQuitAction(gPlaying, gPractice.enabled, gNoInputBenchmark) == bms::PauseQuitAction::ReturnToSelect) {
+        showBrowseView();
+        return;
+    }
+    resumePlayback();
+    if (!gPlaying || gPaused) return; // resume failed and already left for song select
+    gPlayAbandoned = true;
+    finishPlayback();
+}
+
 void restartPlayback() {
     gFrameStatistics.reset();
     if (!gPlaying || gLoading || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
@@ -2447,6 +2468,7 @@ void restartPlayback() {
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(chart)));
     gFeedback.reset();
+    gPlayAbandoned=false;
     bms::configurePlaybackGauge(gGrooveGauge,chart,gGrooveGaugeMode,gPractice.enabled);
     if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
     gKeyBeams.reset();
@@ -2526,7 +2548,7 @@ void handlePausedKey(WPARAM key, bool repeated) {
     } else if (key == 'R' || key == VK_F5) {
         if (!repeated) restartPlayback();
     } else if (key == 'Q') {
-        if (!repeated) showBrowseView();
+        if (!repeated) quitPausedPlayback();
     } else if (key == VK_F1 || key == VK_F2 || key == VK_PRIOR || key == VK_NEXT) {
         adjustPausedSetting(key);
     }
@@ -6645,7 +6667,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case ID_RESULT_NEXT: requestResultExit(true); return 0;
         case ID_PAUSE_RESUME: resumePlayback(); return 0;
         case ID_PAUSE_RESTART: restartPlayback(); return 0;
-        case ID_PAUSE_QUIT: showBrowseView(); return 0;
+        case ID_PAUSE_QUIT: quitPausedPlayback(); return 0;
         case ID_PAUSE_PRACTICE:
             if (gPlaying && gPaused) { showBrowseView(); openPracticeSetup(); }
             return 0;

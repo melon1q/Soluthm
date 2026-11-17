@@ -150,6 +150,10 @@ add_executable(BmsJudgementTests tests/JudgementTests.cpp)
 target_include_directories(BmsJudgementTests PRIVATE src)
 add_test(NAME BmsJudgementTests COMMAND BmsJudgementTests)
 
+add_executable(BmsPlayOutcomeTests tests/PlayOutcomeTests.cpp)
+target_include_directories(BmsPlayOutcomeTests PRIVATE src)
+add_test(NAME BmsPlayOutcomeTests COMMAND BmsPlayOutcomeTests)
+
 add_executable(BmsTimingCalibrationTests tests/TimingCalibrationTests.cpp)
 target_include_directories(BmsTimingCalibrationTests PRIVATE src)
 add_test(NAME BmsTimingCalibrationTests COMMAND BmsTimingCalibrationTests)
