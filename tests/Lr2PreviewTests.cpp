@@ -502,10 +502,12 @@ int wmain(int argc,wchar_t** argv) try {
         for(const auto& diagnostic:result.diagnostics)
             std::cout<<diagnostic.line<<": "<<diagnostic.message<<"\n";
         require(loaded,"real LR2 scene failed");
-        PreviewSurface output(play?640:960,play?480:540);
+        const auto& header=result.document->header;
+        const auto renderWidth=std::min(header.width,1920u);
+        PreviewSurface output(renderWidth,header.height*renderWidth/header.width);
         require(scene.prepare(output.drawing.Get()),"real LR2 upload failed");
         if(play) {
-            require(scene.layerCount()>0&&scene.playLanes(640,480).has_value(),"real LR2 playfield layout");
+            require(scene.layerCount()>0&&scene.playLanes(output.width,output.height).has_value(),"real LR2 playfield layout");
             for(int lane=0;lane<8;++lane)require(scene.noteSprite(lane,0).bitmap!=nullptr,"real LR2 tap sprite missing");
         }
         PlayFrame frame;

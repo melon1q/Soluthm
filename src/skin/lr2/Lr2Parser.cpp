@@ -12,6 +12,7 @@ namespace sevenmania::skin::lr2 {
 namespace {
 struct Failure : std::runtime_error { using std::runtime_error::runtime_error; };
 struct MissingAsset : Failure { using Failure::Failure; };
+constexpr std::array<std::pair<unsigned,unsigned>,4> canvasSizes{{{640,480},{1280,720},{1920,1080},{3840,2160}}};
 std::string utf8(std::wstring_view value) {
     if(value.empty())return {};
     int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0,nullptr,nullptr);
@@ -195,6 +196,44 @@ class Parser {
         document_.diagnostics.push_back({file,line,message,true});throw Failure(message);
     }
     void warning(const Command& c,const std::string& message){document_.diagnostics.push_back({c.source,c.line,message,false});}
+    bool resolutionDeclared_{};
+    void readResolution(const Command& c) {
+        try {
+            if(c.fields.size()<2)throw Failure("RESOLUTION needs index");
+            const int index=number(c.fields[1]);
+            if(index<0||static_cast<std::size_t>(index)>=canvasSizes.size())throw Failure("Unsupported resolution index");
+            const auto [width,height]=canvasSizes[index];
+            document_.header.width=width;
+            document_.header.height=height;
+            resolutionDeclared_=true;
+        } catch(const Failure& e){fail(c.source,c.line,e.what());}
+    }
+    void inferResolution() {
+        if(resolutionDeclared_)return;
+        const Command* evidence=nullptr;
+        std::pair<unsigned,unsigned> inferred{};
+        for(const auto& command:document_.commands) {
+            if(!command.enabled||command.name!="DST_IMAGE"||command.fields.size()<7)continue;
+            std::array<int,4> rect{};
+            bool valid=true;
+            for(std::size_t i=0;i<rect.size();++i) {
+                const auto& field=command.fields[i+3];
+                const auto [end,error]=std::from_chars(field.data(),field.data()+field.size(),rect[i]);
+                valid=valid&&error==std::errc{}&&end==field.data()+field.size();
+            }
+            if(!valid||rect[0]!=0||rect[1]!=0||rect[2]<=0||rect[3]<=0)continue;
+            const auto size=std::pair{unsigned(rect[2]),unsigned(rect[3])};
+            if(std::find(canvasSizes.begin(),canvasSizes.end(),size)==canvasSizes.end())continue;
+            if(evidence&&inferred!=size)return;
+            evidence=&command;
+            inferred=size;
+        }
+        if(evidence&&inferred!=canvasSizes.front()) {
+            document_.header.width=inferred.first;
+            document_.header.height=inferred.second;
+            warning(*evidence,"Inferred LR2 canvas: "+std::to_string(inferred.first)+"x"+std::to_string(inferred.second));
+        }
+    }
     std::vector<Command> read(const std::filesystem::path& path) {
         std::error_code ec;const auto size=std::filesystem::file_size(path,ec);
         if(ec||size>static_cast<std::uintmax_t>(std::numeric_limits<int>::max())||size>options_.limits.fileBytes||size>options_.limits.totalBytes||bytes_>options_.limits.totalBytes-size)fail(path,0,"Cannot read file or input size limit exceeded");
@@ -260,7 +299,6 @@ class Parser {
         auto& h=document_.header;const auto& f=c.fields;
         try {
             if(c.name=="INFORMATION") {if(f.size()<4)throw Failure("INFORMATION needs type, name and author");h.type=number(f[1]);h.name=f[2];h.author=f[3];}
-            else if(c.name=="RESOLUTION") {if(f.size()<2)throw Failure("RESOLUTION needs index");const int i=number(f[1]);constexpr unsigned w[]{640,1280,1920,3840},ht[]{480,720,1080,2160};if(i<0||i>3)throw Failure("Unsupported resolution index");h.width=w[i];h.height=ht[i];}
             else if(c.name=="CUSTOMOPTION") {if(f.size()<3)throw Failure("CUSTOMOPTION needs name and ID");CustomOption o{f[1],number(f[2]),{}};for(std::size_t i=3;i<f.size();++i)if(!f[i].empty())o.choices.push_back(f[i]);if(o.firstId<0||o.choices.size()>static_cast<std::size_t>(std::numeric_limits<int>::max()-o.firstId))throw Failure("CUSTOMOPTION ID range invalid");h.options.push_back(std::move(o));}
             else if(c.name=="CUSTOMFILE") {if(f.size()<3)throw Failure("CUSTOMFILE needs name and pattern");h.files.push_back({f[1],f[2],f.size()>3?f[3]:std::string{}});}
             else if(c.name=="CUSTOMOFFSET") {if(f.size()<3)throw Failure("CUSTOMOFFSET needs name and ID");CustomOffset o;o.name=f[1];o.id=number(f[2]);for(std::size_t i=0;i<6&&i+3<f.size();++i)o.enabled[i]=number(f[i+3])>0;h.offsets.push_back(std::move(o));}
@@ -276,7 +314,8 @@ class Parser {
             return path;
         }
         catch(const MissingAsset& e) {
-            if(!options_.previewIncludes)fail(c.source,c.line,std::string("INCLUDE: ")+e.what());
+            if(!options_.previewIncludes&&stack_.size()==1)
+                fail(c.source,c.line,std::string("INCLUDE: ")+e.what()+": "+name);
             warning(c,std::string("INCLUDE skipped (")+e.what()+"): "+name);
             return {};
         }
@@ -295,6 +334,7 @@ class Parser {
             control(c,branch);c.enabled=isControl||!branch.skip;
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);
+            if(c.enabled&&c.name=="RESOLUTION")readResolution(c);
             if(c.name=="INCLUDE"&&c.enabled){
                 auto path=includePath(c);
                 if(path.empty())continue;
@@ -320,7 +360,14 @@ public:
                 if(const auto theme=detachedThemeFolder(path,lines);!theme.empty())root_=theme;
             // Header discovery is a separate pass: INCLUDE contents are body data.
             Branch headerBranch;
-            for(const auto& c:lines){control(c,headerBranch);if(!headerBranch.skip)header(c);}
+            for(const auto& c:lines) {
+                control(c,headerBranch);
+                if(!headerBranch.skip) {
+                    if(c.name=="RESOLUTION") {
+                        if(options_.headerOnly)readResolution(c);
+                    } else header(c);
+                }
+            }
             if(!options_.headerOnly&&document_.header.type!=static_cast<int>(options_.screen))
                 fail(path,0,"Unexpected INFORMATION screen type; expected "+std::to_string(static_cast<int>(options_.screen)));
             values_=options_.initialOptions;
@@ -349,7 +396,10 @@ public:
                 for(std::size_t i=0;i<total.size();++i)total[i]+=offset.values[i];
             }
             collectWarnings_=true;
-            if(!options_.headerOnly)body(lines,path);
+            if(!options_.headerOnly) {
+                body(lines,path);
+                inferResolution();
+            }
             document_.root=root_;
             document_.optionValues=std::move(values_);
             Result out;out.diagnostics=document_.diagnostics;out.document=std::move(document_);return out;

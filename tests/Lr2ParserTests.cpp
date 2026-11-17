@@ -72,6 +72,22 @@ int wmain(int argc,wchar_t** argv){
     write(skin,L"#INFORMATION,+0,T,A\n#RESOLUTION,+1\n");check(bool(parse(skin)),"explicit positive integer rejected");
     write(skin,L"#INFORMATION,0,T,A\r#RESOLUTION,1\r#SRC_CR,1\r");auto cr=parse(skin);check(cr&&cr.document->header.width==1280&&find(*cr.document,"SRC_CR").line==3,"CR-only line handling");
     write(skin,L"#INFORMATION,0,T,A\n#RESOLUTION,9\n");check(!parse(skin),"invalid resolution accepted");
+    const auto resolutionBody=root/L"resolution-body.csv";
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,resolution-body.csv\n");
+    write(resolutionBody,L"#RESOLUTION,1\n#DST_IMAGE,0,0,0,0,1920,1080\n");
+    auto includedResolution=parse(skin);
+    check(includedResolution&&includedResolution.document->header.width==1280,"included resolution overrides canvas inference");
+    write(resolutionBody,L"#INCLUDE,missing-effect.csv\n#DST_IMAGE,0,0,0,0,1920,1080\n"
+        L"#IF,999\n#DST_IMAGE,0,0,0,0,1280,720\n#ENDIF\n#DST_IMAGE,0,0,-1,0,3840,2160\n");
+    auto inferredResolution=parse(skin);
+    check(inferredResolution&&inferredResolution.document->header.width==1920&&inferredResolution.document->header.height==1080,
+        "an unambiguous full-canvas image in an included CSV supplies the missing resolution");
+    check(std::any_of(inferredResolution.diagnostics.begin(),inferredResolution.diagnostics.end(),[](const auto& diagnostic){
+        return !diagnostic.error&&diagnostic.message.find("missing-effect.csv")!=std::string::npos;
+    }),"missing nested effect include is reported without aborting the core scene");
+    write(resolutionBody,L"#DST_IMAGE,0,0,0,0,1920,1080\n#DST_IMAGE,0,0,0,0,1280,720\n");
+    inferredResolution=parse(skin);
+    check(inferredResolution&&inferredResolution.document->header.width==640,"ambiguous image sizes preserve the SD default");
     // LR2 has one condition state: the inner IF replaces the outer one and the first ENDIF closes both.
     write(skin,L"#INFORMATION,0,T,A\n#SETOPTION,900,1\n#IF,900\n#SRC_OUTER\n#IF,999\n#SRC_INNER\n#ENDIF\n#SRC_AFTER\n#ENDIF\n#SRC_TAIL\n");
     auto nested=parse(skin);
