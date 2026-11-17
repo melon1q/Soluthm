@@ -10,7 +10,8 @@ namespace sevenmania::skin::lr2 {
 struct PlayLane { int left{}, right{}, noteBottom{}, noteHeight{}; };
 struct NoteSprite { ID2D1Bitmap* bitmap{}; float x{}, y{}, width{}, height{}; };
 struct PlayFrame {
-    std::array<double,8> keyOn{}, keyOff{}, hold{}, bomb{};
+    // Indexed by LR2 lane (0-9 1P, 10-19 2P), matching timers 50-69, 70-89, 100-119 and 120-139.
+    std::array<double,maxPlayLanes> keyOn{}, keyOff{}, hold{}, bomb{};
     std::array<int,5> judgementCounts{};
     std::span<const float> measureOffsets;
     double judgementAge=-1, readyAge=-1, playAge=-1, gaugeIncreaseAge=-1, gaugeMaxAge=-1;
@@ -31,7 +32,10 @@ struct PlayFrame {
     std::optional<float> graph(int type) const noexcept;
     double gauge{}, bpm{}, minBpm{}, maxBpm{}, elapsed{}, remaining{}, hiSpeed{};
     int judge=-1, combo{}, maxCombo{}, points{}, exScore{}, noteCount{}, laneCover{}, difficulty{};
-    // Keys of the chart being played: 7 or 5.
+    // The 2P side of a double play skin: its latest judgement and milliseconds since it.
+    int judge2P=-1;
+    double judgementAge2P=-1;
+    // Keys of the chart being played: 7, 5, 14, 10 or 9.
     int keys=7;
     float judgeLineOffset{};
     bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, hasBga{}, hasLongNotes{};
@@ -125,7 +129,8 @@ public:
     ID2D1Bitmap* updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision);
     std::size_t imageCount() const noexcept;
     std::size_t layerCount() const noexcept;
-    std::optional<std::array<PlayLane,8>> playLanes(int width,int height) const noexcept;
+    // Indexed by SevenMania lane (see lr2Lane); lanes the key mode lacks have zero width.
+    std::optional<std::array<PlayLane,16>> playLanes(int width,int height) const noexcept;
     NoteSprite noteSprite(int lane,double milliseconds,PlayNotePart part=PlayNotePart::Tap,
                           double heldMilliseconds=-1) const noexcept;
 private:
