@@ -130,12 +130,14 @@
 | `Play/play_5.lr2skin` | 118 | 24 | `play_7`과 같음 |
 | `Play_half/play_5_half.lr2skin` | 65 | 48 | 2P 쪽 노트 선언 30건, 조건 247·248, `AUTO_*` 노트 |
 | `Play_half/play_7_half.lr2skin` | 73 | 58 | 2P 쪽 노트 선언 40건(7KEY에서는 쓰지 않음), 조건 247·248, `AUTO_*` 노트 |
-| `Select/select.lr2skin` | 229 | 301 | 패널 설정 상태, 기록 숫자, 버튼·슬라이더 일부, 타이머 17·101~117, 블렌드 10 |
+| `Select/select.lr2skin` | 244 | 283 | 패널 설정 상태(조건 60~66·118~145·580~657), 기록 숫자(점수·판정 수·플레이 횟수 등, 기록 저장 확장 필요), 버튼 70건·슬라이더 14건, 타이머 17·101~117, 블렌드 10 |
 | `Decide/decide.lr2skin` | 18 | 13 | 대표 난이도는 HYPER로 지정하며, 채보의 실제 스테이지 이미지 없이 집계 |
 | `Result/result.lr2skin` | 82 | 53 | 목표 점수, 이전 미스 기록 등 일부 비교 숫자 |
 
 모든 화면에서 아직 다루지 않는 명령: `FONT`(시스템 글꼴 지정), `LOADSTART`/`LOADEND`,
 `PLAYSTART`, `SKIP`, `SCRATCHSIDE`. 블렌드 3 이상(감산·곱셈 등)은 그리지 않는다.
+선곡 화면의 조건 110~117(최고 기록 랭크 AAA~F)은 정확도 기록에서 계산한 랭크로 답한다. 고르지 않은
+`#CUSTOMOPTION`은 첫 선택지로 보고 나머지 ID는 거짓으로 둔다(호출자가 지정한 값은 그대로).
 선곡 전용: `BAR_MY_LAMP`, `BAR_RIVAL*`(라이벌), `MOUSECURSOR`(시스템 커서를 그대로 씀), `README`(곡 폴더의
 텍스트 보기), `HELPFILE`, `RELOADBANNER`.
 

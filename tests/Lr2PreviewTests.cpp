@@ -752,7 +752,14 @@ int wmain(int argc,wchar_t** argv) try {
     SelectFrame songState;
     require(*songState.option(624)&&!*songState.option(625)&&!*songState.option(601)&&!*songState.option(100)&&
         *songState.option(170)&&*songState.option(1)&&!songState.option(999),"select conditions without a song");
+    require(!*songState.option(110)&&!*songState.option(117),"select rank conditions are false without a song");
     songState.songSelected=true;songState.clearLamp=4;songState.keys=7;songState.judgeRank=1;songState.hasLongNotes=true;songState.bpmChange=true;
+    songState.rank=8;
+    require(*songState.option(110)&&!*songState.option(111),"select rank AAA condition");
+    songState.rank=1;
+    require(*songState.option(117)&&!*songState.option(110),"select rank F condition");
+    songState.rank=0;
+    require(!*songState.option(117),"select rank conditions are false without a score");
     require(*songState.option(104)&&!*songState.option(103)&&*songState.option(160)&&!*songState.option(161)&&*songState.option(181)&&
         *songState.option(173)&&!*songState.option(172)&&*songState.option(177)&&*songState.option(170)&&*songState.option(5),
         "select conditions follow the selected chart");

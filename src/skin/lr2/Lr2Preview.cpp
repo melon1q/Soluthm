@@ -378,6 +378,8 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         return songSelected&&keys==keyCounts[id-160];
     }
     if(id>=180&&id<=183)return songSelected&&judgeRank==id-180;
+    // 110 AAA down to 117 F: the best score rank; a chart without a score has none of them.
+    if(id>=110&&id<=117)return songSelected&&rank==118-id;
     // 70-74: that difficulty's level fits the level graph; 75-79: it is beyond the graph.
     if(id>=70&&id<=79) {
         const bool beyond=songSelected&&folderLevels[static_cast<std::size_t>((id-70)%5)]>levelLimit();

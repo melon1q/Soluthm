@@ -65,6 +65,8 @@ struct SelectFrame {
     // State of the selected chart. keys is 5, 7, 9, 10 or 14; judgeRank is #RANK (0 very hard .. 3 easy)
     // or -1; clearLamp is 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
     int keys{},judgeRank=-1,clearLamp{};
+    // Best score rank of the selected chart: 0 no score, then 1 F up to 8 AAA.
+    int rank{};
     bool hasBga{},hasLongNotes{},bpmChange{};
     // Cell of the gauge button: LR2 orders groove, survival, death, easy, p-attack, g-attack.
     int gaugeCell{};

@@ -385,7 +385,10 @@ public:
                 }
                 bool selected=false;
                 for(std::size_t i=0;i<o.choices.size();++i){auto it=values_.find(o.firstId+static_cast<int>(i));if(it!=values_.end()&&it->second&&!selected){selected=true;o.selected=static_cast<int>(i);}}
-                if(!selected&&!o.choices.empty())values_.try_emplace(o.firstId,true);
+                if(selected||o.choices.empty())continue;
+                // Nothing chosen: LR2 shows the first choice, so the group's other IDs are false unless a caller set them.
+                values_.try_emplace(o.firstId,true);
+                for(std::size_t i=1;i<o.choices.size();++i)values_.try_emplace(o.firstId+static_cast<int>(i),false);
             }
             for(auto& file:document_.header.files)
                 if(const auto choice=options_.choices.files.find(file.name);choice!=options_.choices.files.end())file.selected=choice->second;

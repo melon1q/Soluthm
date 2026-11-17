@@ -123,6 +123,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
         if(const auto* record=playRecordForChart(index)) {
             frame.clearLamp=lr2ClearLamp(record);
+            frame.rank=lr2BarRank(record);
             frame.song.numbers.maxCombo=static_cast<int>(record->maxCombo);
         }
     }
