@@ -8,7 +8,8 @@
 
 namespace sevenmania::skin::lr2 {
 using Destination = std::array<int,19>;
-enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Text, BarBody, BarLamp, Button, Slider, Count };
+enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Text, BarBody, BarLamp, Button, Slider,
+    BarLevel, BarRank, BarFlash, BarGraph, OnMouse, Count };
 inline constexpr int maxSelectBars=64;
 struct ImageSource {
     std::array<int,10> values{};
@@ -28,6 +29,8 @@ inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool s
     if(screen&&name=="TEXT")return LayerKind::Text;
     if(select&&name=="BUTTON")return LayerKind::Button;
     if(select&&name=="SLIDER")return LayerKind::Slider;
+    if(select&&name=="ONMOUSE")return LayerKind::OnMouse;
+    if((play||screen)&&name=="BARGRAPH")return LayerKind::BarGraph;
     if((play||screen)&&name=="NUMBER")return LayerKind::Number;
     if(!play)return std::nullopt;
     if(name=="LINE")return LayerKind::MeasureLine;
@@ -36,6 +39,23 @@ inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool s
     if(name=="GROOVEGAUGE")return LayerKind::Gauge;
     if(name=="BGA")return LayerKind::Bga;
     return std::nullopt;
+}
+// Parts drawn on every song bar, relative to the bar. Lamps, levels and ranks come in numbered variants.
+inline std::optional<LayerKind> barPartKind(std::string_view name) noexcept {
+    if(name=="BAR_LAMP")return LayerKind::BarLamp;
+    if(name=="BAR_LEVEL")return LayerKind::BarLevel;
+    if(name=="BAR_RANK")return LayerKind::BarRank;
+    if(name=="BAR_FLASH")return LayerKind::BarFlash;
+    return std::nullopt;
+}
+inline int barPartVariants(std::optional<LayerKind> kind) noexcept {
+    return kind==LayerKind::BarLamp?10:kind==LayerKind::BarLevel?7:kind==LayerKind::BarRank?9:0;
+}
+// Song-bar commands the select screen understands.
+inline bool selectBarWord(std::string_view name) noexcept {
+    if(name=="BAR_CENTER"||name=="BAR_AVAILABLE"||name=="SRC_BAR_BODY"||name=="DST_BAR_BODY_ON"||name=="DST_BAR_BODY_OFF"||
+       name=="SRC_BAR_TITLE"||name=="DST_BAR_TITLE")return true;
+    return (name.starts_with("SRC_")||name.starts_with("DST_"))&&barPartKind(name.substr(4)).has_value();
 }
 using ColorKey = std::array<int,3>;
 enum class PlayNotePart { Tap, Start, Body, End, HeldBody, Mine, Count };
@@ -175,19 +195,20 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
     ColorKey colorKey{0,255,0};
     std::array<std::optional<std::size_t>,static_cast<std::size_t>(LayerKind::Count)> currentLayers{};
     std::array<std::optional<std::size_t>,6> currentJudges{},currentCombos{};
-    std::array<std::optional<std::size_t>,10> currentBarLamps{};
+    std::array<std::array<std::optional<std::size_t>,10>,3> currentBarParts{};
     const bool select=document.header.type==static_cast<int>(ScreenType::Select);
     const auto currentLayer=[&](LayerKind kind,int id)->std::optional<std::size_t>& {
         if(kind==LayerKind::Judge)return currentJudges[id];
         if(kind==LayerKind::Combo)return currentCombos[id];
-        if(kind==LayerKind::BarLamp)return currentBarLamps[id];
+        if(barPartVariants(kind))return currentBarParts[kind==LayerKind::BarLamp?0:kind==LayerKind::BarLevel?1:2][id];
         return currentLayers[static_cast<std::size_t>(kind)];
     };
     for(const auto& c:document.commands) {
         if(!c.enabled)continue;
         auto kind=c.name.size()>4?layerKind(std::string_view(c.name).substr(4),play,select||
             document.header.type==static_cast<int>(ScreenType::Decide)||document.header.type==static_cast<int>(ScreenType::Result),select):std::nullopt;
-        if(select&&(c.name=="SRC_BAR_LAMP"||c.name=="DST_BAR_LAMP"))kind=LayerKind::BarLamp;
+        if(select&&c.name.size()>4&&(c.name.starts_with("SRC_")||c.name.starts_with("DST_")))
+            if(const auto part=barPartKind(std::string_view(c.name).substr(4)))kind=part;
         if(select&&c.name=="SRC_BAR_BODY")kind=LayerKind::BarBody;
         if(select&&c.name=="BAR_CENTER") {
             int center=-1;
@@ -251,14 +272,15 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             const bool note=part.has_value();
             ImageSource source;
             int id=0;
-            if(kind==LayerKind::BarLamp&&(!read(c,1,id)||id<0||id>=10))continue;
+            if(const int variants=barPartVariants(kind);variants&&(!read(c,1,id)||id<0||id>=variants))continue;
             if(kind&&(*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&
                (!read(c,1,id)||id<0||id>5)) {warn(c,"Invalid LR2 judgement index");continue;}
             if(!note)currentLayer(*kind,id).reset();
             bool valid=kind==LayerKind::Bga||(c.fields.size()>2 && !c.fields[2].empty());
             for(std::size_t i=0;i<source.values.size();++i)valid=read(c,i+1,source.values[i])&&valid;
             if(kind==LayerKind::Number||kind==LayerKind::Combo||kind==LayerKind::Gauge||kind==LayerKind::Judge||
-               kind==LayerKind::Button||kind==LayerKind::Slider)
+               kind==LayerKind::Button||kind==LayerKind::Slider||kind==LayerKind::BarLevel||kind==LayerKind::BarGraph||
+               kind==LayerKind::OnMouse)
                 for(std::size_t i=0;i<source.parameters.size();++i)valid=read(c,i+11,source.parameters[i])&&valid;
             if(!valid) {
                 if(!diagnostics)return std::nullopt;
@@ -289,7 +311,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             currentLayer(LayerKind::Image,0).reset();
         } else if(kind&&c.name.starts_with("DST_")) {
             int id=0;
-            if(kind==LayerKind::BarLamp&&(!read(c,1,id)||id<0||id>=10))continue;
+            if(const int variants=barPartVariants(kind);variants&&(!read(c,1,id)||id<0||id>=variants))continue;
             if((*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&
                (!read(c,1,id)||id<0||id>5)) {warn(c,"Invalid LR2 judgement index");continue;}
             const auto index=currentLayer(*kind,id);

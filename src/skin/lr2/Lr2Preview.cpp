@@ -29,6 +29,8 @@ bool resultTimer(int timer) {return timer>=150&&timer<=152;}
 bool selectButton(int id) {return selectPanelButton(id)||id==11||id==12||id==15||id==40;}
 // Numbers that do not depend on a song: the clock and the three volume sliders.
 bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
+// Levels of the other difficulties filed with the selected chart.
+bool selectFolderNumber(int id) {return id>=45&&id<=49;}
 bool usesPlayClock(int timer) {
     return usesPreviewClock(timer)||timer==42||timer==44||timer==46||timer==446||timer==140||
         (timer>=50&&timer<=57)||(timer>=70&&timer<=77)||
@@ -188,7 +190,8 @@ struct PreviewScene::Impl {
     bool hasBga{};
     std::optional<ScreenData> screen;
     ComPtr<ID2D1SolidColorBrush> textBrush;
-    std::array<std::optional<std::size_t>,10> barBodies{},barLamps{};
+    std::array<std::optional<std::size_t>,10> barBodies{},barLamps{},barLevels{},barRanks{};
+    std::vector<std::size_t> barFlashes;
     std::array<std::array<std::optional<Destination>,maxSelectBars>,2> barPositions{};
     int barCenter=-1,firstClickable{},lastClickable{};
     std::size_t barOrder{};
@@ -324,12 +327,28 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         return songSelected&&keys==keyCounts[id-160];
     }
     if(id>=180&&id<=183)return songSelected&&judgeRank==id-180;
+    // 70-74: that difficulty's level fits the level graph; 75-79: it is beyond the graph.
+    if(id>=70&&id<=79) {
+        const bool beyond=songSelected&&folderLevels[static_cast<std::size_t>((id-70)%5)]>levelLimit();
+        return beyond==(id>=75);
+    }
+    // Charts of each difficulty beside the selected one: none, any, exactly one, several.
+    if(id>=500&&id<=519) {
+        const int count=songSelected?folderCharts[static_cast<std::size_t>((id-500)%5)]:0;
+        switch((id-500)/5) {
+            case 0: return count==0;
+            case 1: return count>0;
+            case 2: return count==1;
+            default: return count>1;
+        }
+    }
     // No internet ranking and no rival: the "idle" side of each pair is the true one.
     if(id>=601&&id<=608)return false;
     switch(id) {
         case 1: return !songSelected;
         case 2: case 5: return songSelected;
-        case 3: return false;
+        case 3: case 4: return false; // Courses.
+        case 10: case 11: case 12: case 13: return false; // Double and battle play.
         case 170: return !(songSelected&&hasBga);
         case 171: return songSelected&&hasBga;
         case 172: return !(songSelected&&hasLongNotes);
@@ -339,10 +358,19 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         case 184: return false;
         case 192: return !hasBanner;
         case 193: return hasBanner;
-        case 624: return true;
-        case 625: return false;
+        case 620: case 624: return true;
+        case 621: case 625: return false;
     }
     return std::nullopt;
+}
+
+std::optional<float> SelectFrame::graph(int type) const noexcept {
+    int value=-1;
+    if(type==3)value=level;
+    else if(type>=5&&type<=9)value=folderLevels[static_cast<std::size_t>(type-5)];
+    else return std::nullopt;
+    if(!songSelected||value<=0)return 0.f;
+    return float(std::min(value,levelLimit()))/float(levelLimit());
 }
 
 std::optional<int> PlayFrame::number(int id) const noexcept {
@@ -543,7 +571,11 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const bool banner=select&&source.kind==LayerKind::Image&&index==102;
         const bool stage=source.kind==LayerKind::Image&&index==100&&screen&&stageIndex<slots.size();
         if(source.destinations.empty()&&!body) {warn(location,"SRC_IMAGE has no valid DST_IMAGE"); continue;}
-        if(source.kind==LayerKind::Number&&!(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])))&&
+        if(source.kind==LayerKind::BarGraph&&!(select&&SelectFrame{}.graph(source.parameters[0]))) {
+            warn(location,"Unsupported bar graph: "+std::to_string(source.parameters[0]));continue;
+        }
+        if(source.kind==LayerKind::Number&&!(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])||
+                                                      selectFolderNumber(source.parameters[0])))&&
            !PlayFrame{}.number(source.parameters[0])) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
@@ -627,6 +659,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             warn(location,"Gameplay timer simulated with the preview clock");
         if((body||lamp)&&source.values[0]>=0&&source.values[0]<10)
             (body?next->barBodies:next->barLamps)[source.values[0]]=next->layers.size();
+        if(source.kind==LayerKind::BarLevel||source.kind==LayerKind::BarRank)
+            (source.kind==LayerKind::BarLevel?next->barLevels:next->barRanks)[static_cast<std::size_t>(source.values[0])]=next->layers.size();
+        if(source.kind==LayerKind::BarFlash)next->barFlashes.push_back(next->layers.size());
         next->layers.push_back({*image,std::move(source),*grid,{}});
     }
     if(select) {
@@ -837,7 +872,7 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
     for(auto& layer:impl_->layers) {
         if(layer.source.kind==LayerKind::Bga||
            (impl_->barCenter>=0&&layer.source.kind==LayerKind::Image&&layer.source.values[1]==102)||
-           layer.source.kind==LayerKind::BarBody||layer.source.kind==LayerKind::BarLamp)continue;
+           layer.source.kind==LayerKind::BarBody)continue;
         if(layer.textFormat) {
             if(!impl_->textBrush&&FAILED(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),&impl_->textBrush))) {
                 releaseDevice();
@@ -981,11 +1016,90 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         target->DrawText(text.data(),static_cast<UINT32>(text.size()),impl_->barText.Get(),
             D2D1::RectF(0,0,textWidth/glyphScale,44),impl_->textBrush.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
     };
+    // One sprite of a layer, stretched to the given size, with the layer's tint, blend and rotation.
+    const auto drawSprite=[&](const Impl::Layer& layer,const ImageFrame& frame,float x,float y,float spriteWidth,float spriteHeight,
+                              const D2D1_RECT_F& src) {
+        if(spriteWidth<=0||spriteHeight<=0||src.right<=src.left||src.bottom<=src.top)return;
+        const auto rotation=Matrix3x2F::Rotation(frame.angle,
+            D2D1::Point2F(x+spriteWidth*frame.pivotX,y+spriteHeight*frame.pivotY));
+        if(!layer.color) {
+            target->SetTransform(rotation);
+            target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
+                D2D1::RectF(x,y,x+spriteWidth,y+spriteHeight),frame.alpha,
+                layer.source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,src);
+            return;
+        }
+        // The effect applies the matrix in straight alpha and premultiplies the result.
+        const D2D1_MATRIX_5X4_F color{
+            frame.red,0,0,0, 0,frame.green,0,0, 0,0,frame.blue,0, 0,0,0,frame.alpha, 0,0,0,0};
+        layer.color->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX,color);
+        target->SetTransform(Matrix3x2F::Scale(spriteWidth/(src.right-src.left),spriteHeight/(src.bottom-src.top))*
+                             Matrix3x2F::Translation(x,y)*rotation);
+        const auto origin=D2D1::Point2F();
+        target->DrawImage(layer.color.Get(),&origin,&src,
+            layer.source.filter?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+            layer.source.blend==2?D2D1_COMPOSITE_MODE_PLUS:D2D1_COMPOSITE_MODE_SOURCE_OVER);
+    };
+    const auto frameSource=[](const ImageFrame& frame) {
+        return D2D1::RectF(float(frame.sourceX),float(frame.sourceY),float(frame.sourceX+frame.sourceWidth),
+            float(frame.sourceY+frame.sourceHeight));
+    };
+    // A number from a digit sheet: 10 digits, 11 with a blank, or 24 with signs. age picks the animated set.
+    const auto drawDigits=[&](const Impl::Layer& layer,const ImageFrame& frame,float left,float top,long long number,
+                              double age,bool combo) {
+        const auto& source=layer.source;
+        const auto& grid=layer.grid;
+        const int count=grid.columns*grid.rows;
+        const int setSize=!combo&&count%24==0?24:count%10==0?10:count%11==0?11:0;
+        if(!setSize)return;
+        const int sets=count/setSize;
+        const int cycle=source.values[8];
+        int base=cycle>0&&age>=0?setSize*std::min(sets-1,int(std::fmod(age,double(cycle))*sets/cycle)):0;
+        if(setSize==24&&number<0)base+=12;
+        const int digits=std::clamp(source.parameters[2],1,15)+(setSize==24?1:0);
+        const float spacing=frame.width+source.parameters[4]*scale;
+        const int align=source.parameters[1];
+        std::array<int,16> glyphs{};
+        auto magnitude=std::abs(number);
+        int first=digits-1;
+        for(int slot=digits-1;slot>=(setSize==24?1:0);--slot) {
+            if(slot==digits-1||magnitude){glyphs[slot]=int(magnitude%10);first=slot;magnitude/=10;}
+            else if(setSize!=10){glyphs[slot]=source.parameters[3]==1?0:10;first=slot;}
+            else if(source.parameters[3]==1){glyphs[slot]=0;first=slot;}
+        }
+        if(setSize==24){first=0;glyphs[0]=11;}
+        const float shift=combo&&align==1?(digits+first)*spacing*.5f:
+            align==1?first*spacing:align==2?first*spacing*.5f:0;
+        for(int slot=first;slot<digits;++slot) {
+            const int index=base+glyphs[slot];
+            const float sx=float(grid.x+index%grid.columns*grid.width),sy=float(grid.y+index/grid.columns*grid.height);
+            drawSprite(layer,frame,left+slot*spacing-shift,top,frame.width,frame.height,
+                D2D1::RectF(sx,sy,sx+grid.width,sy+grid.height));
+        }
+    };
     const auto drawBars=[&]() {
         if(!select||!impl_->barText)return;
+        // While the list is moving, each bar is on its way from the neighbouring slot.
+        const auto movingBar=[&](int slot) {
+            auto bar=selectBar(slot,width,height);
+            if(!bar||select->scroll==0)return bar;
+            const auto from=selectBar(slot+(select->scroll>0?1:-1),width,height);
+            if(!from)return bar;
+            const float travelled=std::min(1.f,std::abs(select->scroll));
+            bar->x=std::lerp(bar->x,from->x,travelled);
+            bar->y=std::lerp(bar->y,from->y,travelled);
+            return bar;
+        };
+        // A part placed relative to its bar.
+        const auto drawPart=[&](std::size_t index,const SelectBar& bar) {
+            const auto& part=impl_->layers[index];
+            if(!visible(part.source))return;
+            if(const auto frame=sample(part);drawable(frame))
+                drawSprite(part,*frame,bar.x+frame->x,bar.y+frame->y,frame->width,frame->height,frameSource(*frame));
+        };
         for(int slot=0;slot<maxSelectBars;++slot) {
             const auto& row=select->rows[slot];
-            const auto bar=selectBar(slot,width,height);
+            const auto bar=movingBar(slot);
             if(!bar||row.title.empty())continue;
             const int body=std::clamp(row.body,0,9);
             const auto asset=impl_->barBodies[body].value_or(*impl_->barBodies[0]);
@@ -996,24 +1110,30 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 D2D1::RectF(bar->x,bar->y,bar->x+bar->width,bar->y+bar->height),1,
                 D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
                 D2D1::RectF(float(grid.x),float(grid.y),float(grid.x+grid.width),float(grid.y+grid.height)));
-            if(const auto index=impl_->barLamps[std::clamp(row.lamp,0,9)]) {
-                const auto& lamp=impl_->layers[*index];
-                if(const auto frame=sample(lamp);drawable(frame))target->DrawBitmap(impl_->images[lamp.image].bitmap.Get(),
-                    D2D1::RectF(bar->x+frame->x,bar->y+frame->y,bar->x+frame->x+frame->width,bar->y+frame->y+frame->height),
-                    frame->alpha,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-                    D2D1::RectF(float(frame->sourceX),float(frame->sourceY),float(frame->sourceX+frame->sourceWidth),
-                        float(frame->sourceY+frame->sourceHeight)));
-            }
             const bool selected=slot==impl_->barCenter;
+            if(selected)for(const auto flash:impl_->barFlashes)drawPart(flash,*bar);
+            if(const auto index=impl_->barLamps[std::clamp(row.lamp,0,9)])drawPart(*index,*bar);
             const auto color=selected?D2D1::ColorF(1.f,.95f,.75f):D2D1::ColorF(D2D1::ColorF::White);
-            if(selected) {
+            // The skin's own highlight replaces the outline.
+            if(selected&&impl_->barFlashes.empty()) {
                 impl_->textBrush->SetColor(color);
                 const float stroke=std::min({std::max(1.f,scale),bar->width,bar->height});
                 const float inset=stroke*.5f;
                 target->DrawRectangle(D2D1::RectF(bar->x+inset,bar->y+inset,bar->x+bar->width-inset,bar->y+bar->height-inset),
                     impl_->textBrush.Get(),stroke);
             }
-            drawBarText(row.level,bar->x+4*scale,bar->y+bar->height*.25f,28*scale,bar->height*.43f,color);
+            // The skin's level digits for the chart's difficulty, else its "no difficulty" digits, else text.
+            bool levelDrawn=false;
+            if(row.levelValue>=0) {
+                const auto difficulty=static_cast<std::size_t>(std::clamp(row.difficulty,0,6));
+                if(const auto index=impl_->barLevels[difficulty]?impl_->barLevels[difficulty]:impl_->barLevels[0]) {
+                    const auto& digits=impl_->layers[*index];
+                    levelDrawn=true;
+                    if(const auto frame=sample(digits);drawable(frame)&&visible(digits.source))
+                        drawDigits(digits,*frame,bar->x+frame->x,bar->y+frame->y,row.levelValue,milliseconds,false);
+                }
+            }
+            if(!levelDrawn)drawBarText(row.level,bar->x+4*scale,bar->y+bar->height*.25f,28*scale,bar->height*.43f,color);
             const float titleLeft=bar->x+34*scale;
             const float titleWidth=std::min(bar->x+bar->width,offsetX+w)-titleLeft-5*scale;
             // The skin's own title font and position when it can spell the title, else the system font.
@@ -1027,13 +1147,16 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                     D2D1::ColorF(key[7]/255.f,key[8]/255.f,key[9]/255.f,std::clamp(key[6]/255.f,0.f,1.f)));
             }
             if(!drawn)drawBarText(row.title,titleLeft,bar->y+bar->height*.18f,titleWidth,bar->height*.55f,color);
+            // Over the title: a long title runs underneath the rank.
+            if(const auto index=impl_->barRanks[std::clamp(row.rank,0,8)];index&&row.rank>0)drawPart(*index,*bar);
         }
     };
     for(std::size_t i=begin;i<end;++i) {
         if(select&&i==impl_->barOrder)drawBars();
         const auto& layer=impl_->layers[i];
         const auto& source=layer.source;
-        if(source.kind==LayerKind::BarBody||source.kind==LayerKind::BarLamp)continue;
+        if(source.kind==LayerKind::BarBody||source.kind==LayerKind::BarLamp||source.kind==LayerKind::BarLevel||
+           source.kind==LayerKind::BarRank||source.kind==LayerKind::BarFlash)continue;
         if(!visible(source))continue;
         if((source.kind==LayerKind::Judge||source.kind==LayerKind::Combo)&&
            (!play||play->judge!=source.values[0]))continue;
@@ -1075,26 +1198,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             continue;
         }
         const auto sprite=[&](float x,float y,int sx,int sy) {
-            const auto rotation=Matrix3x2F::Rotation(frame->angle,
-                D2D1::Point2F(x+frame->width*frame->pivotX,y+frame->height*frame->pivotY));
-            const auto src=D2D1::RectF(float(sx),float(sy),float(sx+frame->sourceWidth),float(sy+frame->sourceHeight));
-            if(!layer.color) {
-                target->SetTransform(rotation);
-                target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
-                    D2D1::RectF(x,y,x+frame->width,y+frame->height),frame->alpha,
-                    source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,src);
-                return;
-            }
-            // The effect applies the matrix in straight alpha and premultiplies the result.
-            const D2D1_MATRIX_5X4_F color{
-                frame->red,0,0,0, 0,frame->green,0,0, 0,0,frame->blue,0, 0,0,0,frame->alpha, 0,0,0,0};
-            layer.color->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX,color);
-            target->SetTransform(Matrix3x2F::Scale(frame->width/frame->sourceWidth,frame->height/frame->sourceHeight)*
-                                 Matrix3x2F::Translation(x,y)*rotation);
-            const auto origin=D2D1::Point2F();
-            target->DrawImage(layer.color.Get(),&origin,&src,
-                layer.source.filter?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-                layer.source.blend==2?D2D1_COMPOSITE_MODE_PLUS:D2D1_COMPOSITE_MODE_SOURCE_OVER);
+            drawSprite(layer,*frame,x,y,frame->width,frame->height,
+                D2D1::RectF(float(sx),float(sy),float(sx+frame->sourceWidth),float(sy+frame->sourceHeight)));
         };
         const auto cell=[&](float x,float y,int index) {
             const auto& g=layer.grid;
@@ -1129,6 +1234,28 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 impl_->controls.push_back({0,id,0,left,top,frame->width,frame->height,dx,dy,
                     0,0,0});
             }
+        } else if(source.kind==LayerKind::BarGraph) {
+            // The filled part of the picture, stretched over the same share of the destination.
+            const auto value=select?select->graph(source.parameters[0]):std::nullopt;
+            if(!value||*value<=0)continue;
+            const float filled=std::min(1.f,*value);
+            auto src=frameSource(*frame);
+            if(source.parameters[1]==1) {
+                src.top=src.bottom-float(frame->sourceHeight)*filled;
+                drawSprite(layer,*frame,left,top,frame->width,frame->height*filled,src);
+            } else {
+                src.right=src.left+float(frame->sourceWidth)*filled;
+                drawSprite(layer,*frame,left,top,frame->width*filled,frame->height,src);
+            }
+        } else if(source.kind==LayerKind::OnMouse) {
+            // Shown while the cursor is inside a rectangle given relative to the picture.
+            // Panel -1 means "no panel open", 0 any state, otherwise that panel.
+            const int panel=source.parameters[0];
+            if(!select||(panel<0?select->panel!=0:panel>0&&select->panel!=panel))continue;
+            const float hoverX=left+source.parameters[1]*scale,hoverY=top+source.parameters[2]*scale;
+            if(select->mouseX<hoverX||select->mouseY<hoverY||select->mouseX>=hoverX+source.parameters[3]*scale||
+               select->mouseY>=hoverY+source.parameters[4]*scale)continue;
+            sprite(left,top,frame->sourceX,frame->sourceY);
         } else if(source.kind==LayerKind::MeasureLine) {
             if(!play)continue;
             for(float offset:play->measureOffsets)
@@ -1149,7 +1276,11 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             auto value=combo?std::optional(numbers->combo):numbers->number(source.parameters[0]);
             if(select&&source.parameters[0]>=57&&source.parameters[0]<=59)
                 value=static_cast<int>(std::lround(select->volumes[static_cast<std::size_t>(source.parameters[0]-57)]*100));
-            else if(select&&!selectSystemNumber(source.parameters[0])) {
+            else if(select&&selectFolderNumber(source.parameters[0])) {
+                const int folderLevel=select->folderLevels[static_cast<std::size_t>(source.parameters[0]-45)];
+                if(!select->songSelected||folderLevel<0)continue;
+                value=folderLevel;
+            } else if(select&&!selectSystemNumber(source.parameters[0])) {
                 if(!select->songSelected)continue;
                 if(source.parameters[0]==96&&select->level>=0)value=select->level;
                 // Play-time counters mean "best record" here, and the record keeps only the max combo.
@@ -1158,33 +1289,12 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 if((id==75||id==105)&&select->clearLamp==0)continue;
             }
             if(!value||(combo&&!*value))continue;
-            const int count=layer.grid.columns*layer.grid.rows;
-            const int setSize=!combo&&count%24==0?24:count%10==0?10:count%11==0?11:0;
-            if(!setSize)continue;
-            const int sets=count/setSize;
-            const int cycle=source.values[8];
             const double age=play&&source.values[9]>0?play->timer(source.values[9],milliseconds):combo?numbers->judgementAge:milliseconds;
-            int base=cycle>0&&age>=0?setSize*std::min(sets-1,int(std::fmod(age,double(cycle))*sets/cycle)):0;
-            if(setSize==24&&*value<0)base+=12;
-            const int digits=std::clamp(source.parameters[2],1,15)+(setSize==24?1:0);
-            const float spacing=frame->width+source.parameters[4]*scale;
-            const int align=source.parameters[1];
             if(combo) {
                 if(!drawable(anchor))continue;
                 left+=anchor->x;top+=anchor->y;
             }
-            std::array<int,16> glyphs{};
-            auto magnitude=std::abs(static_cast<long long>(*value));
-            int first=digits-1;
-            for(int slot=digits-1;slot>=(setSize==24?1:0);--slot) {
-                if(slot==digits-1||magnitude){glyphs[slot]=int(magnitude%10);first=slot;magnitude/=10;}
-                else if(setSize!=10){glyphs[slot]=source.parameters[3]==1?0:10;first=slot;}
-                else if(source.parameters[3]==1){glyphs[slot]=0;first=slot;}
-            }
-            if(setSize==24){first=0;glyphs[0]=11;}
-            const float shift=combo&&align==1?(digits+first)*spacing*.5f:
-                align==1?first*spacing:align==2?first*spacing*.5f:0;
-            for(int slot=first;slot<digits;++slot)cell(left+slot*spacing-shift,top,base+glyphs[slot]);
+            drawDigits(layer,*frame,left,top,*value,age,combo);
         } else {
             sprite(left,top,frame->sourceX,frame->sourceY);
         }

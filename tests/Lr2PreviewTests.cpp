@@ -634,6 +634,77 @@ int wmain(int argc,wchar_t** argv) try {
     selectScene.releaseDevice();
     require(!selectScene.selectControlAt(410,310),"controls are dropped with the device");
 
+    // Bar parts, level graphs, hover layers and the bar slide.
+    Bytes levelDigits;
+    for(int digit=0;digit<10;++digit)levelDigits.insert(levelDigits.end(),{static_cast<BYTE>(digit*25),0,100,255}); // BGRA
+    save(path.parent_path().parent_path()/"Shared"/"digits.png",levelDigits,10,1);
+    const auto barPath=path.parent_path()/"bars.lr2skin";
+    std::ofstream(barPath)<<"#INFORMATION,5,Bar test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
+        "#SRC_BAR_BODY,0,0,0,0,1,1\n#BAR_CENTER,1\n"
+        "#DST_BAR_BODY_OFF,0,0,100,100,200,30,0,255,255,255,255\n"
+        "#DST_BAR_BODY_OFF,1,0,100,200,200,30,0,255,255,255,255\n"
+        "#DST_BAR_BODY_OFF,2,0,100,300,200,30,0,255,255,255,255\n"
+        // Positions are relative to the bar: flash to its left, the rest to its right.
+        "#SRC_BAR_FLASH,0,0,2,0,1,1,1,1,0,0\n#DST_BAR_FLASH,0,0,-20,0,10,30,0,255,255,255,255\n"
+        "#SRC_BAR_RANK,8,0,2,0,1,1,1,1,0,0\n#DST_BAR_RANK,8,0,210,0,10,10,0,255,255,255,255\n"
+        "#SRC_BAR_LEVEL,0,1,0,0,10,1,10,1,0,0,0,0,2\n#DST_BAR_LEVEL,0,0,220,10,10,10,0,255,255,255,255\n"
+        "#SRC_BAR_LAMP,5,0,2,0,1,1,1,1,0,0\n#DST_BAR_LAMP,5,0,250,0,10,10,0,255,255,255,255\n"
+        // Level of the hyper chart growing right, of the another chart growing down, and an unknown type.
+        "#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,7,0\n#DST_BARGRAPH,0,0,400,100,120,10,0,255,255,255,255,0,0,0,0,0,0,507\n"
+        "#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,8,1\n#DST_BARGRAPH,0,0,400,200,10,120,0,255,255,255,255\n"
+        "#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,77,0\n#DST_BARGRAPH,0,0,400,400,10,10,0,255,255,255,255\n"
+        // Shown while no panel is open and the cursor is in the 10x20 strip 10 px into the picture.
+        "#SRC_ONMOUSE,0,0,2,0,1,1,1,1,0,0,-1,10,0,10,20\n#DST_ONMOUSE,0,0,500,400,40,20,0,255,255,255,255\n"
+        "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,47,0,2\n#DST_NUMBER,0,0,550,100,10,10,0,255,255,255,255\n";
+    auto barDocument=parse(barPath,selectOptions);
+    PreviewScene barScene;
+    require(barDocument&&barScene.load(*barDocument.document,barDocument.diagnostics),"bar part scene load");
+    require(std::none_of(barDocument.diagnostics.begin(),barDocument.diagnostics.end(),
+        [](const auto& d){return d.message.starts_with("Command preserved");}),"bar parts, graphs and hover layers are understood");
+    require(std::count_if(barDocument.diagnostics.begin(),barDocument.diagnostics.end(),
+        [](const auto& d){return d.message=="Unsupported bar graph: 77";})==1,"unknown graph type is reported");
+    SelectFrame bars;
+    bars.rows[0].title=L"Above";
+    bars.rows[1].title=L"Selected";bars.rows[1].lamp=5;bars.rows[1].difficulty=3;bars.rows[1].levelValue=37;bars.rows[1].rank=8;
+    bars.rows[2].title=L"Below";
+    bars.songSelected=true;bars.keys=7;bars.folderCharts[2]=1;bars.folderLevels[2]=6;bars.folderCharts[3]=2;bars.folderLevels[3]=3;
+    require(*bars.option(507)&&!*bars.option(502)&&*bars.option(512)&&!*bars.option(517)&&*bars.option(518)&&*bars.option(500)&&
+        *bars.option(72)&&!*bars.option(77)&&*bars.option(620)&&!*bars.option(621),"folder difficulty conditions");
+    require(*bars.graph(7)==.5f&&*bars.graph(8)==.25f&&*bars.graph(5)==0.f&&!bars.graph(77),"level graphs are a share of the level limit");
+    require(barScene.prepare(first.drawing.Get()),"bar part upload");
+    first.render(barScene,0,nullptr,&bars);
+    first.pixel(85,215,255,255,255,"flash on the selected bar");
+    first.pixel(85,115,0,0,0,"no flash on other bars");
+    first.pixel(101,215,0,255,0,"the skin's flash replaces the outline");
+    first.pixel(315,205,255,255,255,"rank on a bar with a score");
+    first.pixel(315,305,0,0,0,"no rank without a score");
+    first.pixel(355,205,255,255,255,"full combo lamp");
+    first.pixel(325,215,100,0,75,"level tens digit");
+    first.pixel(335,215,100,0,175,"level ones digit");
+    first.pixel(335,315,0,0,0,"no level digits without a numeric level");
+    first.pixel(455,105,255,255,255,"horizontal level graph, filled half");
+    first.pixel(465,105,0,0,0,"horizontal level graph, empty half");
+    first.pixel(405,225,255,255,255,"vertical level graph, filled quarter");
+    first.pixel(405,235,0,0,0,"vertical level graph, empty part");
+    first.pixel(405,405,0,0,0,"unknown graph is not drawn");
+    first.pixel(505,405,0,0,0,"hover layer hidden without the cursor");
+    first.pixel(565,105,100,0,150,"level number of a sibling difficulty");
+    bars.mouseX=515;bars.mouseY=410;bars.scroll=.5f;
+    first.render(barScene,0,nullptr,&bars);
+    first.pixel(505,405,255,255,255,"hover layer under the cursor");
+    first.pixel(110,265,0,255,0,"bar half way from the slot below");
+    first.pixel(110,205,0,0,0,"bar has not reached its slot");
+    first.pixel(85,265,255,255,255,"flash travels with the bar");
+    require(barScene.selectBar(1,640,480)->y==200,"hit testing uses the resting position");
+    bars.scroll=-.5f;bars.panel=1;bars.mouseX=505;bars.folderCharts[2]=0;bars.folderLevels[3]=20;
+    first.render(barScene,0,nullptr,&bars);
+    first.pixel(110,165,0,255,0,"bar half way from the slot above");
+    first.pixel(505,405,0,0,0,"hover layer needs its panel state and its own rectangle");
+    first.pixel(455,105,0,0,0,"graph condition follows the folder");
+    first.pixel(405,315,255,255,255,"level beyond the limit fills the graph");
+    require(*bars.option(78)&&!*bars.option(73),"level beyond the graph");
+    barScene.releaseDevice();
+
     // State IDs: ranks, timers and numbers answered by a play or result frame.
     PlayFrame rated;
     rated.noteCount=100;rated.judgedNotes=100;rated.exScore=180;

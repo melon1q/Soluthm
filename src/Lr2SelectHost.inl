@@ -38,6 +38,57 @@ int lr2GaugeCell() {
     return gGrooveGaugeMode==GrooveGaugeMode::Hard?1:gGrooveGaugeMode==GrooveGaugeMode::Easy?3:0;
 }
 
+// LR2 lamps: 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
+// A clear whose gauge is unknown counts as normal.
+int lr2ClearLamp(const PlayRecord* record) {
+    if(!record||(!record->played&&!record->cleared))return 0;
+    if(record->bestKnownClear) {
+        constexpr std::array<int,9> lamps{1,2,2,3,4,4,5,5,5}; // Indexed by RecordClearLamp.
+        return lamps[std::min<std::size_t>(static_cast<std::size_t>(record->bestKnownClear->lamp),lamps.size()-1)];
+    }
+    return record->cleared?3:1;
+}
+
+// Bar rank: 0 without a score, then 1 F up to 8 AAA in ninths of the maximum. The record keeps the
+// accuracy score rather than an EX score, so that score's share of its maximum stands in for the rate.
+int lr2BarRank(const PlayRecord* record) {
+    if(!record||!record->played||record->bestAccuracyScore<=0)return 0;
+    int rank=1;
+    for(const int bound:{6,9,12,15,18,21,24})
+        if(27LL*record->bestAccuracyScore>=bound*1'000'000LL)++rank;
+    return rank;
+}
+
+int lr2ChartLevel(const bms::Chart& chart) {
+    const auto level=bms::numericPlayLevel(chart);
+    return level?static_cast<int>(std::clamp(double(*level),0.,9999.)):-1;
+}
+
+// Rows the list still has to travel after the selection moved, for the bar slide.
+float lr2SelectScroll(int selected,int count) {
+    constexpr double slideMilliseconds=120;
+    static int lastSelected=-1,lastCount=0;
+    static float from=0;
+    static Lr2SelectClock::time_point moved{};
+    const auto now=Lr2SelectClock::now();
+    const auto remaining=[&] {
+        const double age=std::chrono::duration<double,std::milli>(now-moved).count();
+        return moved==Lr2SelectClock::time_point{}||age>=slideMilliseconds?0.f:from*float(1-age/slideMilliseconds);
+    };
+    if(count!=lastCount||lastSelected<0||selected<0) {
+        // A different list, not a move within it.
+        from=0;moved={};
+    } else if(selected!=lastSelected) {
+        int delta=selected-lastSelected;
+        if(delta>count/2)delta-=count;
+        else if(delta<-count/2)delta+=count;
+        from=std::clamp(remaining()+float(delta),-1.f,1.f);
+        moved=now;
+    }
+    lastSelected=selected;lastCount=count;
+    return remaining();
+}
+
 sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2::PreviewScene& scene,int width,int height) {
     using namespace sevenmania::skin::lr2;
     SelectFrame frame;
@@ -47,7 +98,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         frame.song=lr2SongData(chart);
         frame.songSelected=true;
         frame.difficulty=chart.difficulty;
-        if(const auto level=bms::numericPlayLevel(chart))frame.level=static_cast<int>(std::clamp(double(*level),0.,9999.));
+        frame.level=lr2ChartLevel(chart);
         frame.banner=chart.banner;
         constexpr std::array<int,7> keyCounts{0,5,7,10,14,9,0}; // Indexed by bms::ChartMode.
         frame.keys=keyCounts[std::min<std::size_t>(static_cast<std::size_t>(chart.mode),keyCounts.size()-1)];
@@ -71,14 +122,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         }
         frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
         if(const auto* record=playRecordForChart(index)) {
-            // LR2 lamps: failed, easy, normal, hard, full combo. A clear of unknown gauge counts as normal.
-            if(record->played||record->cleared) {
-                frame.clearLamp=record->cleared?3:1;
-                if(record->bestKnownClear) {
-                    constexpr std::array<int,9> lamps{1,2,2,3,4,4,5,5,5}; // Indexed by RecordClearLamp.
-                    frame.clearLamp=lamps[std::min<std::size_t>(static_cast<std::size_t>(record->bestKnownClear->lamp),lamps.size()-1)];
-                }
-            }
+            frame.clearLamp=lr2ClearLamp(record);
             frame.song.numbers.maxCombo=static_cast<int>(record->maxCombo);
             frame.record=L"BEST "+std::to_wstring(record->bestAccuracyScore)+L"  "+
                 std::wstring(ResultScore::rankForScore(record->bestAccuracyScore))+L"  MAX COMBO "+std::to_wstring(record->maxCombo);
@@ -102,9 +146,25 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     const int count=ListView_GetItemCount(gList);
     const int selected=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     frame.canScroll=count>1;
+    frame.scroll=lr2SelectScroll(selected,count);
+    POINT cursor{};
+    RECT client{};
+    if(GetForegroundWindow()==gWindow&&GetCursorPos(&cursor)&&ScreenToClient(gWindow,&cursor)&&
+       GetClientRect(gWindow,&client)&&PtInRect(&client,cursor)) {
+        frame.mouseX=float(cursor.x);frame.mouseY=float(cursor.y);
+    }
     if(count>1&&selected>=0)frame.listPosition=float(selected)/(count-1);
     if(count<=0||selected<0)return frame;
     const auto& groups=gSongSelection.groups();
+    if(const int group=selectedGroupIndex();frame.songSelected&&group>=0&&group<static_cast<int>(groups.size())) {
+        for(const auto chartIndex:groups[static_cast<std::size_t>(group)].chartIndices) {
+            if(chartIndex>=gCharts.size())continue;
+            const auto& sibling=gCharts[chartIndex];
+            if(sibling.difficulty<1||sibling.difficulty>5)continue;
+            const auto difficulty=static_cast<std::size_t>(sibling.difficulty-1);
+            if(!frame.folderCharts[difficulty]++)frame.folderLevels[difficulty]=lr2ChartLevel(sibling);
+        }
+    }
     for(int slot=0;slot<maxSelectBars;++slot) {
         const auto bar=scene.selectBar(slot,width,height);
         if(!bar||bar->y>=height||bar->y+bar->height<=0||bar->x>=width||bar->x+bar->width<=0)continue;
@@ -120,7 +180,11 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
             const auto& chart=gCharts[chartIndex];
             visual.title=chart.title+(chart.subtitle.empty()?L"":L" "+chart.subtitle);
             visual.level=chart.playLevel;
-            if(const auto* record=playRecordForChart(chartIndex))visual.lamp=record->cleared?3:1;
+            visual.difficulty=chart.difficulty;
+            visual.levelValue=lr2ChartLevel(chart);
+            const auto* record=playRecordForChart(chartIndex);
+            visual.lamp=lr2ClearLamp(record);
+            visual.rank=lr2BarRank(record);
         } else {
             wchar_t label[1024]{};
             ListView_GetItemText(gList,row,1,label,1024);

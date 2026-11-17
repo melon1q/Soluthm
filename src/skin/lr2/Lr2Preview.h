@@ -38,7 +38,11 @@ struct ScreenData {
 };
 struct SelectRow {
     std::wstring title,level;
+    // lamp is 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
     int body{},lamp{};
+    // difficulty is 0 (unset) to 5; levelValue is the numeric play level or -1;
+    // rank is 0 (no score), then 1 F up to 8 AAA.
+    int difficulty{},levelValue=-1,rank{};
 };
 struct SelectFrame {
     ScreenData song;
@@ -53,8 +57,18 @@ struct SelectFrame {
     bool hasBga{},hasLongNotes{},bpmChange{};
     // Cell of the gauge button: LR2 orders groove, survival, death, easy, p-attack, g-attack.
     int gaugeCell{};
+    // The charts filed with the selected one, by difficulty 1 to 5: how many, and the level of the first.
+    std::array<int,5> folderCharts{},folderLevels{-1,-1,-1,-1,-1};
+    // Rows the list still has to travel after a move: 1 right after moving down one row, easing to 0.
+    float scroll{};
+    // Cursor in window pixels; negative when it is not over the window.
+    float mouseX=-1,mouseY=-1;
     // Conditions this frame can answer; anything else is decided when the skin loads.
     std::optional<bool> option(int id) const noexcept;
+    // Fill ratio of a BARGRAPH type, or nothing when the type is not a select-screen graph.
+    std::optional<float> graph(int type) const noexcept;
+    // Highest level a level graph can show for the selected chart's key mode.
+    int levelLimit() const noexcept {return keys==5||keys==10?9:keys==9?42:12;}
     double selectionAge{};
     int panel{},keyMode{};
     float listPosition{};
