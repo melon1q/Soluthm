@@ -618,7 +618,7 @@ int wmain(int argc,wchar_t** argv) try {
         "#SRC_IMAGE,0,102,0,0,-1,-1\n#DST_IMAGE,0,0,20,20,80,40,0,255,255,255,255\n"
         // Two-cell buttons: green when off, white when on. Panel 1, then key mode with a left/right split.
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,1,1,0,0\n#DST_BUTTON,0,0,400,300,40,20,0,255,255,255,255\n"
-        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,11,1,0,1\n#DST_BUTTON,0,0,400,340,40,20,0,255,255,255,255\n"
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,11,1,0,0\n#DST_BUTTON,0,0,400,340,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,99,1,0,0\n#DST_BUTTON,0,0,400,380,40,20,0,255,255,255,255\n"
         // Gauge button with cells for groove and survival only, and a layer shown for hard-cleared songs.
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,40,1,0,0\n#DST_BUTTON,0,0,400,420,40,20,0,255,255,255,255\n"
@@ -838,6 +838,106 @@ int wmain(int argc,wchar_t** argv) try {
     first.render(selectScene,0,nullptr,&selection);
     require(!selectScene.selectControlAt(410,430),"gauge without a cell in this skin is not offered");
     selectScene.releaseDevice();
+
+    // Option panel: buttons, conditions, labels, setting numbers, key timers and fixed sliders.
+    const auto panelPath=path.parent_path()/"panel.lr2skin";
+    std::ofstream(panelPath)<<"#INFORMATION,5,Panel test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
+        "#SRC_BAR_BODY,0,0,0,0,1,1\n#BAR_CENTER,0\n#BAR_AVAILABLE,0,0\n"
+        "#DST_BAR_BODY_OFF,0,0,600,460,10,10,0,255,255,255,255\n"
+        // Hi-speed: no picture and fully transparent, shown with panel 1, clickable only while panel 1 is open.
+        "#SRC_BUTTON,0,0,0,0,0,0,0,0,0,0,57,1,1\n#DST_BUTTON,0,0,100,100,40,20,0,0,255,255,255,0,0,0,0,0,21\n"
+        // Judge timing on a 1-pixel placeholder with two cells, plus-only.
+        "#SRC_BUTTON,0,0,0,0,1,1,1,2,0,0,74,1,0,1\n#DST_BUTTON,0,0,100,140,40,20,0,255,255,255,255\n"
+        // Random (SevenMania has none) and lane cover off/on; autoplay stays unsupported.
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,42,1,0,0\n#DST_BUTTON,0,0,200,100,40,20,0,255,255,255,255\n"
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,46,1,0,0\n#DST_BUTTON,0,0,200,140,40,20,0,255,255,255,255\n"
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,16,1,0,0\n#DST_BUTTON,0,0,200,180,40,20,0,255,255,255,255\n"
+        // 1P key 1 held, the course editor, score saved and BGA off.
+        "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,300,100,10,10,0,255,255,255,255,0,0,0,0,0,101\n"
+        "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,320,100,10,10,0,255,255,255,255,0,0,0,0,0,17\n"
+        "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,340,100,10,10,0,255,255,255,255,0,0,0,0,0,0,61\n"
+        "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,360,100,10,10,0,255,255,255,255,0,0,0,0,0,0,40\n"
+        // An EQ band over 100 px, the gauge label and the hi-speed number.
+        "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,1,100,10,0\n#DST_SLIDER,0,0,100,300,10,10,0,255,255,255,255\n"
+        "#SRC_TEXT,0,0,65,0\n#DST_TEXT,0,0,100,200,100,20,0,255,255,255,255\n"
+        "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,10,0,3\n#DST_NUMBER,0,0,100,250,10,10,0,255,255,255,255\n";
+    auto panelDocument=parse(panelPath,selectOptions);
+    PreviewScene panelScene;
+    require(panelDocument&&panelScene.load(*panelDocument.document,panelDocument.diagnostics),"panel scene load");
+    for(const auto& d:panelDocument.diagnostics)
+        if(d.message!="Unsupported select button: 16")require(!d.message.starts_with("Unsupported")&&
+            !d.message.starts_with("DST_IMAGE condition")&&!d.message.starts_with("SRC_IMAGE rectangle"),d.message.c_str());
+    require(std::any_of(panelDocument.diagnostics.begin(),panelDocument.diagnostics.end(),
+        [](const auto& d){return d.message=="Unsupported select button: 16";}),"autoplay launcher stays unsupported");
+    require(panelScene.prepare(first.drawing.Get()),"panel scene upload");
+    SelectFrame options;
+    options.hiSpeed=2.5;options.panelOn[0]=100;
+    first.render(panelScene,0,nullptr,&options);
+    first.pixel(210,110,0,255,0,"a missing feature shows its first cell");
+    first.pixel(210,150,0,255,0,"lane cover off cell");
+    first.pixel(305,105,0,0,0,"key timer waits for the key");
+    first.pixel(325,105,0,0,0,"the course editor timer never starts");
+    first.pixel(345,105,255,255,255,"score saved condition");
+    first.pixel(365,105,0,0,0,"BGA on hides the BGA-off layer");
+    first.pixel(155,305,255,255,255,"EQ slider rests at its centre");
+    first.pixel(105,255,100,0,50,"hi-speed hundreds digit");
+    first.pixel(115,255,100,0,125,"hi-speed tens digit");
+    require(!panelScene.selectControlAt(210,110)&&!panelScene.selectControlAt(150,305),"missing features are not controls");
+    require(!panelScene.selectControlAt(110,110),"panel-1 button is inert while panel 1 is closed");
+    const auto judgeButton=panelScene.selectControlAt(110,150);
+    require(judgeButton&&judgeButton->button==74&&judgeButton->increment(102,150)&&judgeButton->increment(138,150),
+        "plus-only button on a placeholder picture");
+    const auto laneCoverButton=panelScene.selectControlAt(210,150);
+    require(laneCoverButton&&laneCoverButton->button==46,"lane cover button is clickable");
+    const auto normalLabel=first.frameSignature();
+    options.gaugeCell=1;
+    first.render(panelScene,0,nullptr,&options);
+    require(first.frameSignature()!=normalLabel,"gauge label follows the gauge");
+    options.panel=1;options.keyOn[1]=50;options.laneCover=30;options.bgaEnabled=false;
+    first.render(panelScene,0,nullptr,&options);
+    const auto hsButton=panelScene.selectControlAt(110,110);
+    require(hsButton&&hsButton->button==57&&!hsButton->increment(105,110)&&hsButton->increment(135,110),
+        "invisible hi-speed button splits left and right while its panel is open");
+    first.pixel(110,110,0,0,0,"invisible button draws nothing");
+    first.pixel(210,150,255,255,255,"lane cover on cell");
+    first.pixel(305,105,255,255,255,"key timer runs while the key is held");
+    first.pixel(365,105,255,255,255,"BGA-off layer follows the setting every frame");
+    panelScene.releaseDevice();
+
+    SelectFrame panelState;
+    require(panelState.optionText(65)==L"NORMAL"&&panelState.optionText(63)==L"OFF"&&panelState.optionText(1)==L"MY BEST"&&
+        panelState.optionText(76)==L"ON"&&panelState.optionText(84)==L"OFF"&&panelState.optionText(60)==L"ALL"&&
+        panelState.optionText(80)==L"OFF"&&panelState.optionText(99).empty()&&!SelectFrame::isOptionText(69),"default panel labels");
+    panelState.gaugeCell=3;panelState.laneCover=10;panelState.keyMode=2;panelState.autoJudge=1;panelState.screenMode=2;
+    require(panelState.optionText(65)==L"EASY"&&panelState.optionText(84)==L"SUDDEN"&&panelState.optionText(73)==L"ON"&&
+        panelState.optionText(60)==L"7KEYS"&&panelState.optionText(80)==L"SUGGEST"&&panelState.optionText(79)==L"FULLSCREEN",
+        "panel labels follow the settings");
+    require(panelState.buttonState(50)==2&&panelState.buttonState(46)==1&&panelState.buttonState(72)==0&&
+        panelState.buttonState(75)==1&&panelState.buttonState(42)==0&&panelState.buttonState(260)==0&&
+        !panelState.buttonState(16)&&!panelState.buttonState(200)&&!panelState.buttonState(99),"button cells");
+    require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(42)&&
+        !SelectFrame::clickableButton(80),"only connected buttons take clicks");
+    panelState.judgeTiming=-12;panelState.hiSpeed=1.75;
+    require(panelState.settingNumber(12)==-12&&panelState.settingNumber(10)==175&&!panelState.settingNumber(11),"setting numbers");
+    require(SelectFrame::fixedSlider(16)==.5f&&SelectFrame::fixedSlider(20)==0.f&&!SelectFrame::fixedSlider(17),"fixed sliders");
+    // Clear saving follows the gauge; the score is always saved.
+    require(*panelState.option(61)&&!*panelState.option(60)&&*panelState.option(63)&&!*panelState.option(64)&&
+        !*panelState.option(62)&&!*panelState.option(66),"save conditions with the easy gauge");
+    panelState.gaugeCell=1;
+    require(*panelState.option(65)&&*panelState.option(43)&&!*panelState.option(42),"save and gauge conditions with the hard gauge");
+    panelState.scoreGraph=false;panelState.bgaEnabled=false;
+    require(*panelState.option(38)&&!*panelState.option(39)&&*panelState.option(40)&&!*panelState.option(41),
+        "score graph and BGA conditions");
+    // Options of the best play: none without a play, normal random and no lane effect with one.
+    require(!*panelState.option(118)&&!*panelState.option(126)&&!*panelState.option(134),"no best-play options without a song");
+    panelState.songSelected=true;panelState.clearLamp=4;panelState.bestGauge=1;
+    require(*panelState.option(119)&&!*panelState.option(118)&&*panelState.option(126)&&!*panelState.option(127)&&
+        *panelState.option(134)&&!*panelState.option(136)&&!*panelState.option(143),"best-play options");
+    panelState.bestGauge=-1;
+    require(!*panelState.option(118)&&!*panelState.option(119)&&!*panelState.option(121),"unknown best gauge");
+    require(*panelState.option(174)&&!*panelState.option(175)&&*panelState.option(196)&&!*panelState.option(197)&&
+        !*panelState.option(580)&&!*panelState.option(590)&&!*panelState.option(640)&&!*panelState.option(657),
+        "missing features answer on their none side");
 
     // Play endings, score graph and song-position slider.
     const auto endingPath=path.parent_path()/"ending.lr2skin";

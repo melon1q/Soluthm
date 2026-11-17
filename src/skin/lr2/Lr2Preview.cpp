@@ -39,7 +39,12 @@ bool resultTimer(int timer) {return timer==2||(timer>=150&&timer<=152);}
 bool resultExComparison(int id) {return id==150||id==152||id==170||id==172;}
 // MY BEST target numbers and the previous min BP, which depend on the record.
 bool resultTargetNumber(int id) {return (id>=120&&id<=123)||id==125||id==126||(id>=130&&id<=134)||id==176;}
-bool selectButton(int id) {return selectPanelButton(id)||id==11||id==12||id==15||id==40;}
+bool selectButton(int id) {return SelectFrame{}.buttonState(id).has_value();}
+// Select timers 100-119: an LR2 key held (1P 0-9, 2P 10-19). 17 and 18 open and close the course editor,
+// which SevenMania lacks, so they never start.
+bool selectKeyTimer(int timer) {return timer>=100&&timer<=119;}
+bool selectCourseTimer(int timer) {return timer==17||timer==18;}
+bool selectTimer(int timer) {return timer==11||panelTimer(timer)||selectKeyTimer(timer)||selectCourseTimer(timer);}
 // Numbers that do not depend on a song: the clock and the three volume sliders.
 bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
 // Levels of the other difficulties filed with the selected chart.
@@ -184,6 +189,8 @@ struct PreviewScene::Impl {
         ComPtr<ID2D1Effect> color;
         ComPtr<IDWriteTextFormat> textFormat;
         int font=-1; // Loaded #LR2FONT for a text layer, or -1 for the system font.
+        // A select button without a picture: only its click area and state matter.
+        bool transparent=false;
     };
     // Glyph sheets are decoded and uploaded the first time a character on them is drawn.
     struct LoadedFont {
@@ -424,7 +431,34 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
     }
     // No internet ranking and no rival: the "idle" side of each pair is the true one.
     if(id>=601&&id<=608)return false;
+    // Rival lamps and ranks, and the course stages: SevenMania has neither.
+    if((id>=640&&id<=645)||(id>=650&&id<=657)||(id>=580&&id<=584)||(id>=590&&id<=594))return false;
+    // Options of the best play. SevenMania has no random, assist or lane effect choice to record, so a
+    // played chart was played without them; the gauge is the best clear's when it is known.
+    if(id>=118&&id<=123)return songSelected&&bestGauge==id-118; // Groove, survival, death, easy, p-attack, g-attack.
+    if(id>=126&&id<=131)return songSelected&&clearLamp>0&&id==126;
+    if(id>=134&&id<=137)return songSelected&&clearLamp>0&&id==134;
+    if(id>=143&&id<=145)return false; // Extra mode, double battle, SP to DP.
+    // The score is always saved; the clear lamp a clear could reach follows the gauge.
+    if(id>=60&&id<=66) {
+        switch(id) {
+            case 61: return true;
+            case 63: return gaugeCell==3;
+            case 64: return gaugeCell==0;
+            case 65: return gaugeCell==1;
+            default: return false;
+        }
+    }
     switch(id) {
+        case 38: return !scoreGraph;
+        case 39: return scoreGraph;
+        case 40: return !bgaEnabled;
+        case 41: return bgaEnabled;
+        case 42: return gaugeCell!=1;
+        case 43: return gaugeCell==1;
+        // No song text viewer and no replays.
+        case 174: case 196: return true;
+        case 175: case 197: return false;
         case 1: return !songSelected;
         case 2: case 5: return songSelected;
         case 3: case 4: return false; // Courses.
@@ -460,6 +494,76 @@ std::optional<int> SelectFrame::recordNumber(int id) const noexcept {
         const int count=(*record.judgements)[static_cast<std::size_t>((id-80)%5)];
         return id<85?std::optional(count):rate(count);
     }
+    return std::nullopt;
+}
+
+std::optional<int> SelectFrame::buttonState(int id) const noexcept {
+    if(selectPanelButton(id))return panel==id?1:0;
+    switch(id) {
+        case 11: return keyMode;
+        case 40: return gaugeCell;
+        case 46: return laneCover>0?1:0;     // Lane cover off / on.
+        case 50: return laneCover>0?2:0;     // Off, hidden, sudden, hidden+sudden: the cover is a sudden.
+        case 70: return scoreGraph?1:0;
+        case 72: return bgaEnabled?0:2;      // On, autoplay only, off.
+        case 75: return autoJudge?1:0;
+        case 80: return screenMode?1:0;      // Window, fullscreen.
+        case 12: case 13: case 14: case 15: case 57: case 74: return 0;
+    }
+    // Features SevenMania lacks, held at their first ("none") cell: difficulty filter, text viewer,
+    // tag reset, replay, effects/EQ/pitch, 2P and battle options, random, assist, flip, HS-FIX,
+    // turntable side, ghost, BGA size, targets, replay saving, IR, help pages and the course editor.
+    // The autoplay (16) and main help (200) launchers stay unsupported: their pictures look usable.
+    if(id==10||(id>=17&&id<=29)||id==32||id==33||(id>=41&&id<=45)||id==51||(id>=54&&id<=56)||id==58||
+       id==71||id==73||id==76||id==77||id==83||(id>=92&&id<=96)||(id>=201&&id<=206)||id==210||
+       (id>=230&&id<=234)||(id>=240&&id<=243)||id==253||(id>=260&&id<=268))
+        return 0;
+    return std::nullopt;
+}
+
+bool SelectFrame::clickableButton(int id) noexcept {
+    return selectPanelButton(id)||id==11||id==12||id==13||id==14||id==15||id==40||id==46||id==50||
+        id==57||id==70||id==72||id==74||id==75;
+}
+
+bool SelectFrame::isOptionText(int ref) noexcept {
+    return ref==1||ref==60||(ref>=63&&ref<=68)||(ref>=70&&ref<=76)||ref==79||ref==80||ref==84||ref==85;
+}
+
+std::wstring SelectFrame::optionText(int ref) const {
+    const auto pick=[](int index,std::initializer_list<const wchar_t*> names) {
+        return index>=0&&static_cast<std::size_t>(index)<names.size()?std::wstring(names.begin()[index]):std::wstring();
+    };
+    switch(ref) {
+        case 1: return L"MY BEST"; // The target is the best score.
+        case 60: return pick(keyMode,{L"ALL",L"5KEYS",L"7KEYS",L"10KEYS",L"14KEYS",L"9KEYS"});
+        case 65: case 66: return gaugeCell==1?L"HARD":gaugeCell==3?L"EASY":L"NORMAL";
+        case 71: return scoreGraph?L"ON":L"OFF";
+        case 73: return laneCover>0?L"ON":L"OFF";
+        case 75: return L"NORMAL";
+        case 76: return bgaEnabled?L"ON":L"OFF";
+        case 79: return pick(screenMode,{L"WINDOW",L"BORDERLESS",L"FULLSCREEN"});
+        case 80: return pick(autoJudge,{L"OFF",L"SUGGEST",L"REALTIME"});
+        case 84: return laneCover>0?L"SUDDEN":L"OFF";
+    }
+    // Random, assist, flip, ghost and HS-FIX for either side: SevenMania has none of them.
+    return isOptionText(ref)?L"OFF":L"";
+}
+
+std::wstring SelectFrame::text(int ref) const {
+    if(ref>=10&&ref<=16)return song.songText[static_cast<std::size_t>(ref-10)];
+    return optionText(ref);
+}
+
+std::optional<int> SelectFrame::settingNumber(int id) const noexcept {
+    if(id==10)return static_cast<int>(std::lround(hiSpeed*100));
+    if(id==12)return judgeTiming;
+    return std::nullopt;
+}
+
+std::optional<float> SelectFrame::fixedSlider(int id) noexcept {
+    if((id>=10&&id<=16)||id==26)return .5f; // EQ bands and pitch at their centre.
+    if(id>=20&&id<=25)return 0.f;          // Effect parameters.
     return std::nullopt;
 }
 
@@ -741,12 +845,16 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const bool lamp=source.kind==LayerKind::BarLamp;
         const bool banner=select&&source.kind==LayerKind::Image&&index==102;
         const bool stage=source.kind==LayerKind::Image&&index==100&&screen&&stageIndex<slots.size();
+        // No picture: an empty rectangle, or a 1-pixel placeholder too small for its cells.
+        const bool transparent=select&&source.kind==LayerKind::Button&&(source.values[4]==0||source.values[5]==0||
+            (source.values[4]==1&&source.values[6]>1)||(source.values[5]==1&&source.values[7]>1));
         if(source.destinations.empty()&&!body) {warn(location,"SRC_IMAGE has no valid DST_IMAGE"); continue;}
         if(source.kind==LayerKind::BarGraph&&!(select&&SelectFrame{}.graph(source.parameters[0]))&&
            !(play&&PlayFrame{}.graph(source.parameters[0]))) {
             warn(location,"Unsupported bar graph: "+std::to_string(source.parameters[0]));continue;
         }
         if(source.kind==LayerKind::Number&&!(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])||
+                                                      SelectFrame::isSettingNumber(source.parameters[0])||
                                                       selectFolderNumber(source.parameters[0])||
                                                       SelectFrame::isRecordNumber(source.parameters[0])))&&
            !(resultScreen&&(resultExComparison(source.parameters[0])||resultTargetNumber(source.parameters[0])))&&
@@ -762,18 +870,18 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(source.kind==LayerKind::Slider) {
             const int id=source.parameters[2];
             // In play only the song position moves a slider; the lane cover is drawn by the player itself.
-            if(play?id!=6:id!=1&&!selectVolumeSlider(id)) {
+            if(play?id!=6:id!=1&&!selectVolumeSlider(id)&&!SelectFrame::fixedSlider(id)) {
                 warn(location,std::string(play?"Unsupported play slider: ":"Unsupported select slider: ")+std::to_string(id));continue;
             }
         }
-        if(!bga&&!solid&&!text&&!stage&&!banner&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
+        if(!bga&&!solid&&!transparent&&!text&&!stage&&!banner&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
             warn(location,"Unsupported or undeclared SRC_IMAGE index: "+std::to_string(index)); continue;
         }
         if(!supportedBlend(source.blend)) {
             warn(location,"Unsupported DST_IMAGE blend: "+std::to_string(source.blend)); continue;
         }
         if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))&&
-           !(select&&(source.timer==11||panelTimer(source.timer)))&&!(resultScreen&&resultTimer(source.timer))) {
+           !(select&&selectTimer(source.timer))&&!(resultScreen&&resultTimer(source.timer))) {
             warn(location,"Unsupported destination timer: "+std::to_string(source.timer)); continue;
         }
         bool visible=true;
@@ -795,8 +903,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         std::optional<std::size_t> image;
         if(text) {
-            if(source.values[2]<10||source.values[2]>16||
-               (!select&&(!screen||screen->songText[source.values[2]-10].empty())))continue;
+            const int ref=source.values[2];
+            if(!((ref>=10&&ref<=16)||(select&&SelectFrame::isOptionText(ref)))||
+               (!select&&(!screen||screen->songText[ref-10].empty())))continue;
             const int font=useFont(source.values[1]);
             const int fontIndex=source.values[1];
             const auto* declared=font<0&&fontIndex>=0&&std::size_t(fontIndex)<model->systemFonts.size()?&model->systemFonts[std::size_t(fontIndex)]:nullptr;
@@ -820,10 +929,10 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{}});
             continue;
         }
-        if(solid) {
-            auto& slot=solidImages[index-110];
+        if(solid||transparent) {
+            auto& slot=solidImages[transparent?1:index-110];
             if(!slot) {
-                const BYTE gray=index==110?0:255;
+                const BYTE gray=!transparent&&index==110?0:255;
                 next->images.push_back({1,1,{gray,gray,gray,255},{}});
                 slot=next->images.size()-1;
             }
@@ -832,11 +941,11 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         } else image=loadImage(stage?stageIndex:static_cast<std::size_t>(index));
         if(!image) {warn(location,"SRC_IMAGE refers to unavailable IMAGE "+std::to_string(index)); continue;}
         const auto& pixels=next->images[*image];
-        const auto grid=solid?std::optional(ImageGrid{0,0,1,1,1,1}):
+        const auto grid=solid||transparent?std::optional(ImageGrid{0,0,1,1,1,1}):
             imageGrid(source,static_cast<int>(pixels.width),static_cast<int>(pixels.height));
         if(!grid) {warn(location,"SRC_IMAGE rectangle or sprite grid exceeds image bounds"); continue;}
         if(!(play?usesPlayClock(source.values[9]):usesPreviewClock(source.values[9]))&&
-           !(select&&(source.values[9]==11||panelTimer(source.values[9])))&&!(resultScreen&&resultTimer(source.values[9]))) {
+           !(select&&selectTimer(source.values[9]))&&!(resultScreen&&resultTimer(source.values[9]))) {
             warn(location,"SRC_IMAGE gameplay timer is inactive; showing its first sprite frame");
             source.values[8]=0;
         } else if(!play&&!select&&(source.timer>0||source.values[9]>0))
@@ -847,6 +956,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             (source.kind==LayerKind::BarLevel?next->barLevels:next->barRanks)[static_cast<std::size_t>(source.values[0])]=next->layers.size();
         if(source.kind==LayerKind::BarFlash)next->barFlashes.push_back(next->layers.size());
         next->layers.push_back({*image,std::move(source),*grid,{}});
+        next->layers.back().transparent=transparent;
     }
     if(select) {
         if(next->barCenter<0||!model->barOrder||
@@ -1020,9 +1130,10 @@ float SelectControl::sliderPosition(float px,float py) const noexcept {
 
 bool SelectControl::increment(float px,float py) const noexcept {
     unrotate(px,py);
-    if(clickMode>0)return px>=x+width*.5f;
+    // LR2's "plusonly" field: 1 always adds; 0 subtracts on the left half and adds on the right.
+    if(clickMode>0)return true;
     if(clickMode<0)return py<y+height*.5f;
-    return true;
+    return px>=x+width*.5f;
 }
 
 std::optional<SelectControl> PreviewScene::selectControlAt(float x,float y) const noexcept {
@@ -1203,6 +1314,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     const auto screenTimer=[&](int timer) {
         if(impl_->resultScreen&&timer==2)return resultExitAge;
         if(select&&panelTimer(timer))return timer<30?select->panelOn[timer-21]:select->panelOff[timer-31];
+        if(select&&selectKeyTimer(timer))return select->keyOn[static_cast<std::size_t>(timer-100)];
+        if(select&&selectCourseTimer(timer))return -1.;
         if(select&&timer==11)return select->selectionAge;
         return milliseconds;
     };
@@ -1498,7 +1611,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if((source.kind==LayerKind::Judge||source.kind==LayerKind::Combo)&&
            sideJudge(source.side)!=source.values[0])continue;
         auto frame=sample(layer);
-        if(!drawable(frame))continue;
+        // A select button keeps its click area while fully transparent, as skins use invisible buttons.
+        const bool clickArea=select&&source.kind==LayerKind::Button&&frame&&frame->width>0&&frame->height>0;
+        if(!drawable(frame)&&!clickArea)continue;
         if(play&&source.turntable)frame->angle+=play->turntableAngle[static_cast<std::size_t>(source.turntable-1)];
         float left=offsetX+frame->x, top=offsetY+frame->y;
         if(select&&source.kind==LayerKind::Image&&source.values[1]==102) {
@@ -1511,7 +1626,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         }
         if(layer.textFormat) {
             if(!select&&!impl_->screen)continue;
-            const auto& text=(select?select->song:*impl_->screen).songText[source.values[2]-10];
+            const auto text=select?select->text(source.values[2]):impl_->screen->songText[source.values[2]-10];
             if(drawFontText(layer.font,text,left,top,frame->width,frame->height,source.values[3],
                 D2D1::ColorF(frame->red,frame->green,frame->blue,frame->alpha)))continue;
             auto* brush=impl_->textBrush.Get();
@@ -1545,17 +1660,20 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         };
         if(select&&source.kind==LayerKind::Button) {
             const int id=source.parameters[0];
-            const bool panel=selectPanelButton(id);
-            const int state=panel?(select->panel==id?1:0):id==11?select->keyMode:id==40?select->gaugeCell:0;
             const int count=layer.grid.columns*layer.grid.rows;
+            // A single picture serves every state.
+            const int state=count==1?0:select->buttonState(id).value_or(0);
             const int states=source.parameters[4]>0?source.parameters[4]:count;
             const int cellsPerState=count/states;
             if(!cellsPerState||state>=states)continue;
             const auto& grid=layer.grid;
             const int animation=(frame->sourceY-grid.y)/grid.height*grid.columns+(frame->sourceX-grid.x)/grid.width;
             const int animationCell=static_cast<int>(static_cast<std::int64_t>(animation)*cellsPerState/count);
-            cell(left,top,state*cellsPerState+animationCell);
-            if(source.parameters[1]==1&&(panel||id==11||id==12||id==40||(id==15&&select->songSelected))) {
+            if(!layer.transparent&&frame->alpha>0)cell(left,top,state*cellsPerState+animationCell);
+            // The panel field: 0 always, -1 only while no panel is open, 1 or more only with that panel open.
+            const int panelField=source.parameters[2];
+            const bool panelAllows=panelField==0||(panelField<0?select->panel==0:select->panel==panelField);
+            if(source.parameters[1]==1&&panelAllows&&SelectFrame::clickableButton(id)&&(id!=15||select->songSelected)) {
                 impl_->controls.push_back({id,0,source.parameters[3],left,top,frame->width,frame->height,0,0,
                     frame->angle,left+frame->width*frame->pivotX,top+frame->height*frame->pivotY});
             }
@@ -1565,7 +1683,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const float range=source.parameters[1]*scale;
             if(direction<0||direction>=4||range<0)continue;
             const bool volume=select&&selectVolumeSlider(id);
-            const float value=play?play->graph(1).value_or(0.f):volume?select->volumes[id-17]:select->listPosition;
+            const auto fixed=select?SelectFrame::fixedSlider(id):std::nullopt;
+            const float value=play?play->graph(1).value_or(0.f):volume?select->volumes[id-17]:fixed?*fixed:select->listPosition;
             const float dx=horizontal[direction]*range,dy=vertical[direction]*range;
             sprite(left+dx*value,top+dy*value,frame->sourceX,frame->sourceY);
             if(select&&range>0&&(volume||(id==1&&select->canScroll))&&source.parameters[3]==0) {
@@ -1636,7 +1755,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const auto* numbers=play?play:select?&select->song.numbers:impl_->screen?&impl_->screen->numbers:nullptr;
             if(!numbers)continue;
             auto value=combo?std::optional(numbers->combo):numbers->number(source.parameters[0]);
-            if(select&&source.parameters[0]>=57&&source.parameters[0]<=59)
+            if(select&&SelectFrame::isSettingNumber(source.parameters[0]))
+                value=select->settingNumber(source.parameters[0]);
+            else if(select&&source.parameters[0]>=57&&source.parameters[0]<=59)
                 value=static_cast<int>(std::lround(select->volumes[static_cast<std::size_t>(source.parameters[0]-57)]*100));
             else if(select&&selectFolderNumber(source.parameters[0])) {
                 const int folderLevel=select->folderLevels[static_cast<std::size_t>(source.parameters[0]-45)];

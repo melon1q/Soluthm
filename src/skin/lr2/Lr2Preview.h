@@ -122,6 +122,31 @@ struct SelectFrame {
     bool canScroll{};
     std::array<float,3> volumes{};
     std::array<double,6> panelOn{-1,-1,-1,-1,-1,-1},panelOff{-1,-1,-1,-1,-1,-1};
+    // Play settings the option panels show and change. hiSpeed is the note speed multiplier, judgeTiming
+    // the judge offset in milliseconds, laneCover the lane cover percent (0 is off), autoJudge 0 off,
+    // 1 suggest, 2 realtime, and screenMode 0 window, 1 borderless, 2 fullscreen.
+    double hiSpeed=1;
+    int judgeTiming{},laneCover{},autoJudge{},screenMode{};
+    bool bgaEnabled=true,scoreGraph=true;
+    // Gauge of the selected chart's best clear as a gauge cell (0 groove, 1 survival, 3 easy), or -1.
+    int bestGauge=-1;
+    // Milliseconds each LR2 key (0-9 1P, 10-19 2P) has been held, or -1: timers 100-119.
+    std::array<double,20> keyOn{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+    // Cell of a select button: the setting it shows, or the "none" cell of a feature SevenMania lacks.
+    // Nothing for buttons this player does not understand.
+    std::optional<int> buttonState(int id) const noexcept;
+    // Buttons a click acts on; the others only show their state.
+    static bool clickableButton(int id) noexcept;
+    // Option panel labels (LR2 string references 1, 60-85); empty for references without a label.
+    std::wstring optionText(int ref) const;
+    static bool isOptionText(int ref) noexcept;
+    // String reference 10-16 (the song) or an option label.
+    std::wstring text(int ref) const;
+    // Setting numbers: 10 hi-speed x100, 12 judge timing.
+    std::optional<int> settingNumber(int id) const noexcept;
+    static bool isSettingNumber(int id) noexcept {return id==10||id==12;}
+    // Sliders of features SevenMania lacks (EQ, effects, pitch), held at their neutral position.
+    static std::optional<float> fixedSlider(int id) noexcept;
 };
 struct SelectBar {float x{},y{},width{},height{};bool clickable{};};
 struct SelectControl {

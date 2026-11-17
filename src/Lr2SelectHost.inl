@@ -7,6 +7,9 @@ std::optional<sevenmania::skin::lr2::SelectControl> gLr2SliderDrag;
 bool gLr2SliderVolumeChanged{};
 
 constexpr std::array<int,3> lr2VolumeChannels{0,2,1}; // LR2 master, keys, BGM.
+// When each LR2 key (1P 0-9, 2P 10-19) went down on the select screen, and its virtual key.
+std::array<Lr2SelectClock::time_point,20> gLr2KeyDown{};
+std::array<UINT,20> gLr2KeyVk{};
 
 void finishLr2SliderDrag() {
     if(!gLr2SliderDrag)return;
@@ -23,6 +26,38 @@ void resetLr2SelectControls() {
     gLr2SelectPanel=0;
     gLr2PanelOpened={};
     gLr2PanelClosed={};
+    gLr2KeyDown={};
+}
+
+// The LR2 key a lane key stands for: the 7KEY lanes are 1P scratch and keys 1-7, the 14KEY 2P lanes
+// are 2P 10-17. -1 for any other key.
+int lr2SelectKey(WPARAM key,LPARAM detail) {
+    if(key==VK_SHIFT)key=MapVirtualKeyW((static_cast<UINT>(detail)>>16)&0xff,MAPVK_VSC_TO_VK_EX);
+    for(int lane=0;lane<8;++lane)if(bms::laneKeyFor(gKeyProfiles,bms::ChartMode::SevenKey,lane)==key)return lane;
+    for(int lane=8;lane<16;++lane)if(bms::laneKeyFor(gKeyProfiles,bms::ChartMode::FourteenKey,lane)==key)return lane+2;
+    return -1;
+}
+
+// [LR2Skin] ScoreGraph, which LR2 play skins read for options 38/39; read once and kept here.
+bool lr2ScoreGraph(std::optional<bool> set=std::nullopt) {
+    static std::optional<bool> shown;
+    if(set) {
+        shown=*set;
+        WritePrivateProfileStringW(L"LR2Skin",L"ScoreGraph",*set?L"1":L"0",gSettingsFile.c_str());
+    }
+    if(!shown)shown=GetPrivateProfileIntW(L"LR2Skin",L"ScoreGraph",1,gSettingsFile.c_str())!=0;
+    return *shown;
+}
+
+// Gauge cell (0 groove, 1 survival, 3 easy) of the chart's best known clear, or -1.
+int lr2BestGauge(const PlayRecord* record) {
+    if(!record||!record->bestKnownClear)return -1;
+    switch(record->bestKnownClear->lamp) {
+        case RecordClearLamp::AssistEasy: case RecordClearLamp::Easy: return 3;
+        case RecordClearLamp::Normal: return 0;
+        case RecordClearLamp::Hard: case RecordClearLamp::ExHard: return 1;
+        default: return -1; // A full combo does not tell the gauge.
+    }
 }
 
 // Song-select state the skin's IF blocks see at load time.
@@ -163,6 +198,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
             frame.rank=lr2BarRank(record,notes);
             frame.song.numbers.maxCombo=static_cast<int>(record->maxCombo);
             frame.record=lr2SelectRecord(record,notes);
+            frame.bestGauge=lr2BestGauge(record);
         }
     }
     const auto now=Lr2SelectClock::now();
@@ -180,6 +216,20 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     frame.keyMode=keyCells[static_cast<std::size_t>(gKeyModeFilter)];
     frame.gaugeCell=lr2GaugeCell();
     for(std::size_t i=0;i<lr2VolumeChannels.size();++i)frame.volumes[i]=gVolumes[lr2VolumeChannels[i]]/100.f;
+    frame.hiSpeed=gNoteSpeed;
+    frame.judgeTiming=gTimingOffsets.judgeMs;
+    frame.laneCover=gLaneCoverPercent;
+    frame.autoJudge=gAutoJudgeMode;
+    frame.screenMode=gScreenMode;
+    frame.bgaEnabled=gBgaBrightness>0;
+    frame.scoreGraph=lr2ScoreGraph();
+    // A key released while another window had focus never sent its key-up.
+    const bool foreground=GetForegroundWindow()==gWindow;
+    for(std::size_t key=0;key<gLr2KeyDown.size();++key) {
+        if(gLr2KeyDown[key]!=Lr2SelectClock::time_point{}&&(!foreground||!(GetAsyncKeyState(static_cast<int>(gLr2KeyVk[key]))&0x8000)))
+            gLr2KeyDown[key]={};
+        frame.keyOn[key]=age(gLr2KeyDown[key]);
+    }
     const int count=ListView_GetItemCount(gList);
     const int selected=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     frame.canScroll=count>1;
@@ -304,12 +354,58 @@ void updateLr2Slider(const sevenmania::skin::lr2::SelectControl& control,POINT p
     InvalidateRect(gWindow,nullptr,FALSE);
 }
 
+// An option panel button: the value moves through the settings controller, which applies and saves it
+// like the settings screen. Off/on toggles remember the last "on" value for this run.
+void pressLr2OptionButton(int id,bool increment) {
+    static int laneCoverOn=0,bgaOn=0,autoJudgeOn=0;
+    switch(id) {
+        case 40: {
+            // Same order as LR2 shows them, limited to the gauges this player has.
+            constexpr std::array order{GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::Easy};
+            const auto at=std::find(order.begin(),order.end(),gGrooveGaugeMode);
+            const std::size_t index=at==order.end()?0:static_cast<std::size_t>(at-order.begin());
+            postSetting(ID_GROOVE_GAUGE,static_cast<int>(order[(index+(increment?1:order.size()-1))%order.size()]));
+            break;
+        }
+        case 57: postSetting(ID_SPEED,static_cast<int>(std::lround(gNoteSpeed*4))+(increment?1:-1));break;
+        case 74: postSetting(ID_JUDGE_TIMING_OFFSET,gTimingOffsets.judgeMs+(increment?1:-1));break;
+        case 46: case 50:
+            if(gLaneCoverPercent>0)laneCoverOn=gLaneCoverPercent;
+            postSetting(ID_LANE_COVER,gLaneCoverPercent>0?0:laneCoverOn>0?laneCoverOn:20);
+            break;
+        case 72:
+            if(gBgaBrightness>0)bgaOn=gBgaBrightness;
+            postSetting(ID_BGA_DARKNESS,gBgaBrightness>0?0:bgaOn>0?bgaOn:50);
+            break;
+        case 75:
+            if(gAutoJudgeMode)autoJudgeOn=gAutoJudgeMode;
+            postSetting(ID_AUTO_JUDGE_MODE,gAutoJudgeMode?0:autoJudgeOn?autoJudgeOn:static_cast<int>(bms::AutoJudgeAdjuster::Suggest));
+            break;
+        case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
+    }
+}
+
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
         finishLr2SliderDrag();
         return false;
     }
     if(!gLr2SelectActive||!gLr2SelectScene||gLoading||gPlaying||gShowingResult||gSongInfoVisible||gSettingsWindow)return false;
+    // Lane keys only light the skin's key timers; the keys keep their usual meaning.
+    if(message==WM_KEYDOWN||message==WM_KEYUP) {
+        const int key=lr2SelectKey(wParam,lParam);
+        if(key>=0) {
+            auto& down=gLr2KeyDown[static_cast<std::size_t>(key)];
+            if(message==WM_KEYUP)down={};
+            else if(down==Lr2SelectClock::time_point{}) {
+                down=Lr2SelectClock::now();
+                gLr2KeyVk[static_cast<std::size_t>(key)]=wParam==VK_SHIFT?
+                    MapVirtualKeyW((static_cast<UINT>(lParam)>>16)&0xff,MAPVK_VSC_TO_VK_EX):static_cast<UINT>(wParam);
+            }
+            InvalidateRect(gWindow,nullptr,FALSE);
+        }
+        return false;
+    }
     if(message==WM_MOUSEWHEEL) {
         gSongListWheelRemainder+=GET_WHEEL_DELTA_WPARAM(wParam);
         const int notches=gSongListWheelRemainder/WHEEL_DELTA;
@@ -354,13 +450,13 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
                 }
             } else if(id==11)cycleKeyModeFilter(control->increment(float(point.x),float(point.y)));
             else if(id==12)toggleSongSort();
-            else if(id==40) {
-                // Same order as LR2 shows them, limited to the gauges this player has.
-                const int next=gGrooveGaugeMode==GrooveGaugeMode::Normal?static_cast<int>(GrooveGaugeMode::Hard):
-                    gGrooveGaugeMode==GrooveGaugeMode::Hard?static_cast<int>(GrooveGaugeMode::Easy):static_cast<int>(GrooveGaugeMode::Normal);
-                postSetting(ID_GROOVE_GAUGE,next);
-            }
             else if(id==15)beginSelectedChart();
+            else if(id==13||id==14) {
+                // Skin and key settings live in the SevenMania settings window.
+                resetLr2SelectControls();
+                openSettings();
+                return true;
+            } else pressLr2OptionButton(id,control->increment(float(point.x),float(point.y)));
             InvalidateRect(gWindow,nullptr,FALSE);
         }
         return true;
