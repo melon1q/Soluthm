@@ -8,12 +8,12 @@
 class ResultScore {
     static constexpr int maximumScore_ = 1'000'000;
     int score_ = 0;
-    int64_t totalUnits_{}, processedUnits_{}, earnedWeight_{};
+    int64_t totalUnits_{}, processedUnits_{}, earnedWeight_{}, exHalfUnits_{};
 public:
     // Every note has two units. Ordinary notes earn both at the head;
     // long notes split them equally between head and release.
     void reset(int totalNotes) {
-        score_ = 0; processedUnits_ = earnedWeight_ = 0;
+        score_ = 0; processedUnits_ = earnedWeight_ = exHalfUnits_ = 0;
         totalUnits_ = static_cast<int64_t>(std::max(0, totalNotes)) * 2;
     }
     void apply(TimingJudgement judgement, int units = 2) {
@@ -21,8 +21,8 @@ public:
         const int64_t acceptedUnits = std::min<int64_t>(units, totalUnits_ - processedUnits_);
         int accuracy = 0;
         switch (judgement) {
-        case TimingJudgement::PGreat: accuracy = 100; break;
-        case TimingJudgement::Great: accuracy = 80; break;
+        case TimingJudgement::PGreat: accuracy = 100; exHalfUnits_ += 2 * acceptedUnits; break;
+        case TimingJudgement::Great: accuracy = 80; exHalfUnits_ += acceptedUnits; break;
         case TimingJudgement::Good: accuracy = 50; break;
         case TimingJudgement::Bad:
         case TimingJudgement::Poor: break;
@@ -33,6 +33,7 @@ public:
         score_ = static_cast<int>(earnedWeight_ * maximumScore_ / (totalUnits_ * 100));
     }
     int value() const { return score_; }
+    int exScore() const { return static_cast<int>(std::min<int64_t>(exHalfUnits_ / 2, INT32_MAX)); }
     static std::wstring_view rankForScore(int score) {
         if (score >= 950'000) return L"S";
         if (score >= 900'000) return L"AAA";

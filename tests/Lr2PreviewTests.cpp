@@ -849,14 +849,16 @@ int wmain(int argc,wchar_t** argv) try {
         // the normal gauge, green for the hard gauge.
         "#SRC_GAUGECHART_1P,0,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,0,0,100,300,4,4,0,255,255,0,0\n"
         "#SRC_GAUGECHART_1P,1,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,1,0,100,300,4,4,0,255,0,255,0\n"
-        "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,173,0,2\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255\n";
+        "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,173,0,2\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255\n"
+        "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,170,0,2\n#DST_NUMBER,0,0,500,120,10,10,0,255,255,255,255\n"
+        "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,152,0,2\n#DST_NUMBER,0,0,500,140,10,10,0,255,255,255,255\n";
     Options chartOptions;chartOptions.screen=ScreenType::Result;
     auto chartDocument=parse(chartPath,chartOptions);
     ScreenData played;
     played.numbers.result=true;played.numbers.bestMaxCombo=42;
     played.numbers.gaugeHistory={0,100,100,-1}; // Rises, holds, and stops before the last quarter.
     PreviewScene chartScene;
-    require(chartDocument&&chartScene.load(*chartDocument.document,chartDocument.diagnostics,false,&played)&&chartScene.layerCount()==3,
+    require(chartDocument&&chartScene.load(*chartDocument.document,chartDocument.diagnostics,false,&played)&&chartScene.layerCount()==5,
         "gauge chart scene load");
     require(chartScene.prepare(first.drawing.Get()),"gauge chart upload");
     first.render(chartScene,1000);
@@ -864,8 +866,20 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(280,200,0,0,0,"no line where the play never got to");
     first.pixel(200,280,0,0,0,"nothing under the line");
     first.pixel(515,105,100,0,50,"best max combo before this play");
+    first.pixel(515,125,0,0,0,"legacy records leave previous EX hidden");
     first.render(chartScene,500);
     first.pixel(200,200,0,0,0,"gauge line is revealed over time");
+    chartScene.releaseDevice();
+    played.numbers.bestExScore=42;
+    played.numbers.exScore=45;
+    require(played.numbers.number(150)==42&&played.numbers.number(172)==3,"result EX comparison aliases");
+    require(chartScene.load(*chartDocument.document,chartDocument.diagnostics,false,&played)&&
+        chartScene.prepare(first.drawing.Get()),"result with a previous EX score");
+    first.render(chartScene,1000);
+    first.pixel(515,125,100,0,50,"best EX digits are drawn");
+    first.pixel(515,145,100,0,75,"EX comparison digits are drawn");
+    played.numbers.exScore=39;
+    require(played.numbers.number(152)==-3,"EX difference remains signed");
     chartScene.releaseDevice();
 
     const auto resultPath=path.parent_path()/"result.lr2skin";

@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cwctype>
+#include <cwchar>
+#include <limits>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -24,6 +26,7 @@ struct PlayRecord {
     bool cleared{};
     unsigned maxCombo{};
     int bestAccuracyScore{};
+    std::optional<int> bestExScore;
     RecordJudgement scoreJudgement,comboJudgement,clearJudgement;
     bool legacyClearUnknown{};
     std::optional<RecordClearInfo> bestKnownClear;
@@ -86,6 +89,12 @@ struct PlayRecordStore {
             record.cleared = GetPrivateProfileIntW(section.c_str(), L"Cleared", 0, file.c_str()) != 0;
             record.maxCombo = static_cast<unsigned>(std::max(0, static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"MaxCombo", 0, file.c_str()))));
             record.bestAccuracyScore = std::clamp(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"AccuracyScore", 0, file.c_str())), 0, 1'000'000);
+            wchar_t exScore[16]{};
+            const DWORD exLength=GetPrivateProfileStringW(section.c_str(),L"BestExScore",L"",exScore,16,file.c_str());
+            if(exLength>0&&exLength<=10&&std::all_of(exScore,exScore+exLength,[](wchar_t digit){return digit>=L'0'&&digit<=L'9';})) {
+                const auto value=std::wcstoll(exScore,nullptr,10);
+                if(value<=std::numeric_limits<int>::max())record.bestExScore=static_cast<int>(value);
+            }
             const int lamp=static_cast<int>(GetPrivateProfileIntW(section.c_str(),L"BestClearLamp",-1,file.c_str()));
             if(lamp>=static_cast<int>(RecordClearLamp::Failed) && lamp<=static_cast<int>(RecordClearLamp::Max)) {
                 wchar_t profile[128]{},gauge[128]{};
@@ -114,7 +123,8 @@ struct PlayRecordStore {
     // Merges a finished play into the best record and writes it through.
     // Returns false (and changes nothing) when there is no key or no file.
     bool save(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore,
-        const std::wstring& spec=L"LEGACY", int rank=-1, const std::optional<RecordClearInfo>& clearInfo=std::nullopt) {
+        const std::wstring& spec=L"LEGACY", int rank=-1, const std::optional<RecordClearInfo>& clearInfo=std::nullopt,
+        std::optional<int> exScore=std::nullopt) {
         const auto key = normalizedRecordPath(chartPath);
         if (key.empty() || file.empty()) return false;
         auto& record = records[key];
@@ -132,12 +142,15 @@ struct PlayRecordStore {
         record.cleared = record.cleared || cleared;
         record.maxCombo = std::max(record.maxCombo, maxCombo);
         record.bestAccuracyScore = std::max(record.bestAccuracyScore, std::clamp(accuracyScore, 0, 1'000'000));
+        if(exScore&&*exScore>=0)record.bestExScore=std::max(record.bestExScore.value_or(0),*exScore);
         const auto section = recordSectionForPath(key);
         WritePrivateProfileStringW(section.c_str(), L"Path", key.c_str(), file.c_str());
         WritePrivateProfileStringW(section.c_str(), L"Played", L"1", file.c_str());
         WritePrivateProfileStringW(section.c_str(), L"Cleared", record.cleared ? L"1" : L"0", file.c_str());
         WritePrivateProfileStringW(section.c_str(), L"MaxCombo", std::to_wstring(record.maxCombo).c_str(), file.c_str());
         WritePrivateProfileStringW(section.c_str(), L"AccuracyScore", std::to_wstring(record.bestAccuracyScore).c_str(), file.c_str());
+        if(record.bestExScore)
+            WritePrivateProfileStringW(section.c_str(),L"BestExScore",std::to_wstring(*record.bestExScore).c_str(),file.c_str());
         WritePrivateProfileStringW(section.c_str(),L"LegacyClearUnknown",record.legacyClearUnknown?L"1":L"0",file.c_str());
         if(record.bestKnownClear) {
             WritePrivateProfileStringW(section.c_str(),L"BestClearLamp",std::to_wstring(static_cast<int>(record.bestKnownClear->lamp)).c_str(),file.c_str());

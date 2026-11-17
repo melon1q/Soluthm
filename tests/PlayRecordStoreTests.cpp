@@ -53,6 +53,7 @@ int main(int argc, char** argv) {
         require(loaded->scoreJudgement.spec == L"SM-JUDGE-1" && loaded->scoreJudgement.rank == 1, "reload score provenance");
         require(loaded->comboJudgement.rank == 3 && loaded->clearJudgement.rank == 3, "reload combo/clear provenance");
         require(loaded->legacyClearUnknown && !loaded->bestKnownClear, "old boolean clear must remain unclassified");
+        require(!loaded->bestExScore,"legacy accuracy is not an EX score");
 
         // Known lamps and score records advance independently; an older boolean
         // clear stays unknown even after a later, fully classified clear.
@@ -64,16 +65,18 @@ int main(int argc, char** argv) {
         const auto typedChart=root/L"Typed.bms";
         const auto typedKey=normalizedRecordPath(typedChart);
         const RecordClearInfo hard{RecordClearLamp::Hard,L"7KEYS",L"HARD"};
-        require(reloaded.save(typedChart,true,10,400000,L"SM-JUDGE-1",2,hard),"hard clear save");
-        require(reloaded.save(typedChart,true,20,900000,L"SM-JUDGE-1",2,easy),"easier higher score save");
+        require(reloaded.save(typedChart,true,10,400000,L"SM-JUDGE-1",2,hard,0),"hard clear save");
+        require(reloaded.findPlayed(typedKey)->bestExScore==0,"zero is a known EX score");
+        require(reloaded.save(typedChart,true,20,900000,L"SM-JUDGE-1",2,easy,120),"easier higher score save");
         const auto* typed=reloaded.findPlayed(typedKey);
         require(typed && typed->bestAccuracyScore==900000 && typed->bestKnownClear &&
                 typed->bestKnownClear->lamp==RecordClearLamp::Hard && typed->bestKnownClear->gauge==L"HARD" &&
                 !typed->legacyClearUnknown,"score and lamp must update independently");
         const RecordClearInfo perfect{RecordClearLamp::Perfect,L"7KEYS",L"NORMAL"};
-        require(reloaded.save(typedChart,true,20,800000,L"SM-JUDGE-1",2,perfect),"perfect save");
+        require(reloaded.save(typedChart,true,20,800000,L"SM-JUDGE-1",2,perfect,150),"perfect save");
+        require(reloaded.save(typedChart,true,20,800000,L"SM-JUDGE-1",2,perfect,149),"lower EX save");
         reloaded.load();typed=reloaded.findPlayed(typedKey);loaded=reloaded.findPlayed(key);
-        require(typed && typed->bestAccuracyScore==900000 && typed->bestKnownClear &&
+        require(typed && typed->bestAccuracyScore==900000 && typed->bestExScore==150 && typed->bestKnownClear &&
                 typed->bestKnownClear->lamp==RecordClearLamp::Perfect && typed->bestKnownClear->profile==L"7KEYS",
                 "lamp and provenance must survive restart");
         require(loaded && loaded->legacyClearUnknown && loaded->bestKnownClear &&

@@ -26,6 +26,7 @@ bool panelTimer(int timer) {
 bool selectPanelButton(int id) {return id>=1&&id<=6;}
 bool selectVolumeSlider(int id) {return id>=17&&id<=19;}
 bool resultTimer(int timer) {return timer==2||(timer>=150&&timer<=152);}
+bool resultExComparison(int id) {return id==150||id==152||id==170||id==172;}
 bool selectButton(int id) {return selectPanelButton(id)||id==11||id==12||id==15||id==40;}
 // Numbers that do not depend on a song: the clock and the three volume sliders.
 bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
@@ -421,6 +422,10 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
             const int rate=noteCount?static_cast<int>(10000LL*exScore/(2LL*noteCount)):0;
             return id==115?rate/100:rate%100;
         }
+        case 150: case 170: return result?bestExScore:std::nullopt;
+        case 152: case 172:
+            if(result&&bestExScore)return exScore-*bestExScore;
+            return std::nullopt;
         case 171: return exScore;
         case 173: return bestMaxCombo;
         case 174: return maxCombo;
@@ -624,6 +629,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         if(source.kind==LayerKind::Number&&!(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])||
                                                       selectFolderNumber(source.parameters[0])))&&
+           !(resultScreen&&resultExComparison(source.parameters[0]))&&
            !PlayFrame{}.number(source.parameters[0])) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
@@ -1408,6 +1414,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             }
             if(!combo&&(source.parameters[0]==173||source.parameters[0]==175)&&numbers->bestMaxCombo<0)continue;
             if(!value||(combo&&!*value))continue;
+            if(*value<0&&(source.parameters[0]==152||source.parameters[0]==172)&&
+               (layer.grid.columns*layer.grid.rows)%24!=0)continue;
             const double age=play&&source.values[9]>0?play->timer(source.values[9],milliseconds):combo?numbers->judgementAge:milliseconds;
             if(combo) {
                 if(!drawable(anchor))continue;

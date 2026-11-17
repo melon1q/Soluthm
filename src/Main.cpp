@@ -1366,7 +1366,8 @@ const PlayRecord* playRecordForChart(size_t chartIndex) {
 
 void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
     if (gNoInputBenchmark || gGaugeCompatibilityTest) return; // diagnostic plays are not records
-    if (gPlayRecordStore.save(chartPath, cleared, maxCombo, accuracyScore, spec, rank) && gList) InvalidateRect(gList, nullptr, FALSE);
+    if (gPlayRecordStore.save(chartPath, cleared, maxCombo, accuracyScore, spec, rank, std::nullopt, gResultScore.exScore()) && gList)
+        InvalidateRect(gList, nullptr, FALSE);
 }
 
 std::wstring recordAccuracyText(int score) {
@@ -4418,7 +4419,7 @@ void drawGameScreen(HDC dc) {
         for(std::size_t grade=0;grade<frame.judgementCounts.size();++grade)
             frame.judgementCounts[grade]=state.counts[grade]/2;
         frame.noteCount=state.noteCount;
-        frame.exScore=state.counts[0]+state.counts[1]/2;
+        frame.exScore=gResultScore.exScore();
         frame.judgedNotes=0;
         for(const int units:state.counts)frame.judgedNotes+=units/2;
         if(state.fullComboAt<0&&frame.noteCount>0&&frame.judgedNotes>=frame.noteCount&&

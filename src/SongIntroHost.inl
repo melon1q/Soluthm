@@ -100,7 +100,7 @@ void loadLr2Result() {
  auto& stats=data.numbers;
  stats.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
  stats.points=gResultScore.value()/5;
- stats.exScore=gLr2Play.counts[0]+gLr2Play.counts[1]/2;
+ stats.exScore=gResultScore.exScore();
  stats.judgedNotes=stats.noteCount;
  stats.result=true;
  stats.maxCombo=static_cast<int>(gFeedback.maxCombo());
@@ -113,8 +113,10 @@ void loadLr2Result() {
   std::copy_n(gLr2Play.gaugeHistory.begin(),gLr2Play.gaugeSamples,stats.gaugeHistory.begin());
  }
  // The record is saved after this, so it still holds the best before this play.
- if(const auto* record=playRecordForChart(static_cast<std::size_t>(gActiveChartIndex));record&&record->played)
+ if(const auto* record=playRecordForChart(static_cast<std::size_t>(gActiveChartIndex));record&&record->played) {
   stats.bestMaxCombo=static_cast<int>(record->maxCombo);
+  if(record->bestExScore&&*record->bestExScore<=2LL*stats.noteCount)stats.bestExScore=record->bestExScore;
+ }
  const int tier=stats.noteCount?static_cast<int>(9LL*stats.exScore/(2LL*stats.noteCount)):0;
  const int rank=std::clamp(8-tier,0,7);
  Options options;

@@ -26,6 +26,7 @@ struct PlayFrame {
     // the play never got to; and the best max combo before this play, or -1.
     std::vector<float> gaugeHistory;
     int bestMaxCombo=-1;
+    std::optional<int> bestExScore;
     // Fill ratio of a BARGRAPH type, or nothing when the type is not a play-screen graph.
     std::optional<float> graph(int type) const noexcept;
     double gauge{}, bpm{}, minBpm{}, maxBpm{}, elapsed{}, remaining{}, hiSpeed{};
