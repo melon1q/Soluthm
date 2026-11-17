@@ -167,11 +167,12 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     }
     for(int slot=0;slot<maxSelectBars;++slot) {
         const auto bar=scene.selectBar(slot,width,height);
-        if(!bar||bar->y>=height||bar->y+bar->height<=0||bar->x>=width||bar->x+bar->width<=0)continue;
+        if(!bar)continue;
         const int row=wrapSongListRow(selected+slot-scene.selectCenter(),count);
         LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
         if(!ListView_GetItem(gList,&item))continue;
         auto& visual=frame.rows[slot];
+        visual.row=row;
         const auto group=static_cast<int>(item.lParam);
         if(group>=0&&group<static_cast<int>(groups.size())&&!groups[group].chartIndices.empty()) {
             const auto& charts=groups[group];
@@ -203,6 +204,7 @@ bool presentLr2Select(int width,int height) {
     if(gLr2SelectFile.empty())return false;
     if(gPlaying||gShowingResult||gLoading||gStartupSplash||gSongInfoVisible||gSettingsWindow||
        !gList||!gBackBufferPixels||width<=0||height<=0||!gCompositionEnabled) {
+        gLr2SelectGpuFailed=false;
         if(gLr2SelectActive) {
             gLr2SelectActive=false;
             resetLr2SelectControls();
@@ -211,6 +213,7 @@ bool presentLr2Select(int width,int height) {
         }
         return false;
     }
+    if(gLr2SelectGpuFailed)return false;
     static auto started=std::chrono::steady_clock::now();
     if(!gLr2SelectAttempted) {
         gLr2SelectAttempted=true;
@@ -226,8 +229,12 @@ bool presentLr2Select(int width,int height) {
     gLr2SelectActive=presentLr2Screen(*gLr2SelectScene,elapsed,width,height,false,&frame);
     if(!gLr2SelectActive) {
         resetLr2SelectControls();
-        gLr2SelectScene.reset();
+        gLr2SelectScene->releaseDevice();
+        gLr2SelectGpuFailed=true;
+        reportLr2Failure(ScreenType::Select,gLr2SelectFile,L"GPU 출력 실패");
         gCompositionPresenter.reset();
+    } else {
+        gLr2RuntimeErrors[static_cast<std::size_t>(ScreenType::Select)].clear();
     }
     return gLr2SelectActive;
 }
@@ -274,7 +281,12 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     }
     if(const auto control=gLr2SelectScene->selectControlAt(float(point.x),float(point.y))) {
         SetFocus(gList);
-        if(control->slider) {
+        if(control->row>=0) {
+            if(selectSongListRow(control->row,control->row)) {
+                if(message==WM_LBUTTONDBLCLK)beginSelectedChart();
+                else InvalidateRect(gWindow,nullptr,FALSE);
+            }
+        } else if(control->slider) {
             SetCapture(gWindow);
             gLr2SliderDrag=control;
             updateLr2Slider(*control,point);
@@ -302,21 +314,6 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
                 postSetting(ID_GROOVE_GAUGE,next);
             }
             else if(id==15)beginSelectedChart();
-            InvalidateRect(gWindow,nullptr,FALSE);
-        }
-        return true;
-    }
-    const int count=ListView_GetItemCount(gList),current=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
-    if(count<=0||current<0)return false;
-    for(int slot=0;slot<sevenmania::skin::lr2::maxSelectBars;++slot) {
-        const auto bar=gLr2SelectScene->selectBar(slot,gWindowWidth,gWindowHeight);
-        if(!bar||!bar->clickable||point.x<bar->x||point.x>=bar->x+bar->width||
-           point.y<bar->y||point.y>=bar->y+bar->height)continue;
-        SetFocus(gList);
-        if(message==WM_LBUTTONDBLCLK)beginSelectedChart();
-        else {
-            const auto row=static_cast<std::int64_t>(current)+slot-gLr2SelectScene->selectCenter();
-            selectSongListRow(wrapSongListRow(row,count),row);
             InvalidateRect(gWindow,nullptr,FALSE);
         }
         return true;

@@ -137,6 +137,26 @@ int wmain(int argc,wchar_t** argv) {
         require(handleLr2SkinSetting("lr2-root-clear","")&&gLr2SkinRoot.empty()&&gLr2SelectFile.empty()&&gLr2ResultFile.empty()&&
             readLr2IniPath(L"Select").empty()&&value("lr2-select")=="none","clearing must disable every LR2 screen");
         require(!handleLr2SkinSetting("key-mode","1"),"non-LR2 controls must pass through");
+        using sevenmania::skin::lr2::ScreenType;
+        const auto missingInclude=output/L"missing-include.lr2skin";
+        writeText(missingInclude,"#INFORMATION,5,Missing include,Test\n#INCLUDE,absent.csv\n");
+        sevenmania::skin::lr2::Options includeOptions;
+        includeOptions.screen=ScreenType::Select;
+        const auto failed=inspectLr2Scene(missingInclude,includeOptions);
+        require(!failed.scene&&!failed.diagnostics.empty()&&failed.diagnostics.back().error&&
+            failed.diagnostics.back().line==2,"runtime load treats missing INCLUDE as fatal and retains the source line");
+        gLr2ResultFile=resultSkin;
+        gLr2PlayScene.reset();
+        gCharts.emplace_back();
+        gActiveChartIndex=static_cast<int>(gCharts.size()-1);
+        gCharts.back().durationSeconds=10.;
+        gLr2Play.resetTimers(0.);
+        gPlayhead=5.;
+        sampleLr2ResultGauge();
+        require(gLr2Play.gaugeSamples==128&&gLr2Play.gaugeHistory[127]==static_cast<float>(gGrooveGauge.value()),
+            "result gauge history is available without an LR2 play skin");
+        gLr2Play.resetTimers(0.);
+        require(gLr2Play.gaugeSamples==0,"restarting clears the result gauge history");
         SendMessageW(gSettingsWindow,WM_CLOSE,0,0);pump();
         std::cout<<"LR2 skin settings: scan, per-screen selection, custom choices, guards and restart passed.\n";
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';result=1;}

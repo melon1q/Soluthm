@@ -58,16 +58,22 @@ sevenmania::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& s
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> loadLr2Screen(const std::filesystem::path& path,
     sevenmania::skin::lr2::Options options,const sevenmania::skin::lr2::ScreenData& data) {
  using namespace sevenmania::skin::lr2;
- if(path.empty()||!gCompositionEnabled||gGpuUnavailable)return {};
- try {
-  options.previewIncludes=true;
-  options.choices=lr2SkinChoices(path);
-  auto result=parse(path,options);
-  auto scene=std::make_unique<PreviewScene>();
-  if(result&&scene->load(*result.document,result.diagnostics,false,&data))return scene;
- } catch(const std::exception&) {
+ if(path.empty())return {};
+ if(!gCompositionEnabled) {
+  reportLr2Failure(options.screen,path,L"GPU 렌더링을 사용할 수 없습니다");
+  return {};
  }
- OutputDebugStringW(L"LR2 screen could not be loaded. Using the configured SevenMania skin.\n");
+ try {
+  options.choices=lr2SkinChoices(path);
+  auto result=inspectLr2Scene(path,options,&data);
+  if(result.scene) {
+   gLr2RuntimeErrors[static_cast<std::size_t>(options.screen)].clear();
+   return std::move(result.scene);
+  }
+  reportLr2Failure(options.screen,path,result.failure,result.diagnostics);
+ } catch(const std::exception&) {
+  reportLr2Failure(options.screen,path,L"스킨 로드 예외");
+ }
  return {};
 }
 
@@ -100,7 +106,7 @@ void loadLr2Result() {
  stats.maxCombo=static_cast<int>(gFeedback.maxCombo());
  for(std::size_t grade=0;grade<stats.judgementCounts.size();++grade)
   stats.judgementCounts[grade]=gLr2Play.counts[grade]/2;
- // The gauge is only recorded while an LR2 play skin is on screen. Slots the play never reached stay -1.
+ // Slots the play never reached stay -1.
  stats.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
  if(gLr2Play.gaugeSamples>1) {
   stats.gaugeHistory.assign(gLr2Play.gaugeHistory.size(),-1.f);

@@ -174,13 +174,13 @@ struct PreviewScene::Impl {
     // Glyph sheets are decoded and uploaded the first time a character on them is drawn.
     struct LoadedFont {
         Font font;
-        std::unordered_map<int,ComPtr<ID2D1Bitmap1>> sheets;
+        std::unordered_map<int,Image> sheets;
         std::unordered_set<int> unusable;
         ComPtr<ID2D1Effect> tint;
     };
     static constexpr std::size_t maxFontSheets=96;
     std::vector<std::optional<LoadedFont>> fonts;
-    std::size_t fontSheets{};
+    std::size_t fontSheets{},fontBytes{};
     struct BarTitleLayout { int font=-1; Destination key{}; };
     std::array<std::optional<BarTitleLayout>,2> barTitles;
     ID2D1Bitmap1* fontSheet(LoadedFont& loaded,int index);
@@ -199,6 +199,9 @@ struct PreviewScene::Impl {
     SelectBar controlClip;
     ComPtr<IDWriteTextFormat> barText;
     ComPtr<ID2D1Bitmap1> banner;
+    Bytes bannerPixels;
+    UINT bannerWidth{},bannerHeight{};
+    bool bannerUploadFailed{};
     std::filesystem::path bannerPath;
     ComPtr<ID2D1Bitmap> bga;
     std::uint64_t bgaRevision{};
@@ -212,8 +215,16 @@ struct PreviewScene::Impl {
 };
 
 ID2D1Bitmap1* PreviewScene::Impl::fontSheet(LoadedFont& loaded,int index) {
-    if(const auto found=loaded.sheets.find(index);found!=loaded.sheets.end())return found->second.Get();
     if(!context||loaded.unusable.contains(index))return nullptr;
+    const auto upload=[&](Image& image) -> ID2D1Bitmap1* {
+        if(image.bitmap)return image.bitmap.Get();
+        const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+        if(FAILED(context->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels.data(),
+            image.width*4,&properties,&image.bitmap)))loaded.unusable.insert(index);
+        return image.bitmap.Get();
+    };
+    if(const auto found=loaded.sheets.find(index);found!=loaded.sheets.end())return upload(found->second);
     loaded.unusable.insert(index); // Cleared below on success, so a bad sheet is tried once.
     try {
         auto file=loaded.font.textureFile(index);
@@ -235,17 +246,17 @@ ID2D1Bitmap1* PreviewScene::Impl::fontSheet(LoadedFont& loaded,int index) {
         }
         if(!resource.width||!resource.height||pixels.size()<std::size_t(resource.width)*resource.height*4)return nullptr;
         // A long song list can touch many sheets of a CJK font; start over rather than grow without bound.
-        if(fontSheets>=maxFontSheets) {
+        constexpr std::size_t fontBudget=32u<<20;
+        if(pixels.size()>fontBudget)return nullptr;
+        if(fontSheets>=maxFontSheets||fontBytes>fontBudget-pixels.size()) {
             for(auto& font:fonts)if(font)font->sheets.clear();
-            fontSheets=0;
+            fontSheets=fontBytes=0;
         }
-        const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
-        ComPtr<ID2D1Bitmap1> bitmap;
-        if(FAILED(context->CreateBitmap(D2D1::SizeU(resource.width,resource.height),pixels.data(),resource.width*4,&properties,&bitmap)))return nullptr;
+        auto& sheet=loaded.sheets.emplace(index,Image{resource.width,resource.height,std::move(pixels),{}}).first->second;
         loaded.unusable.erase(index);
+        fontBytes+=sheet.pixels.size();
         ++fontSheets;
-        return loaded.sheets.emplace(index,std::move(bitmap)).first->second.Get();
+        return upload(sheet);
     } catch(const std::exception&) {
         return nullptr;
     }
@@ -709,7 +720,10 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     if(select) {
         if(next->barCenter<0||!model->barOrder||
            (!next->barPositions[0][next->barCenter]&&!next->barPositions[1][next->barCenter])||
-           !next->barBodies[0])return false;
+           !next->barBodies[0]) {
+            diagnostics.push_back({{},0,"Missing required select bar body, center or destination",true});
+            return false;
+        }
         next->barText=makeTextFormat(DWRITE_TEXT_ALIGNMENT_LEADING);
         if(!next->barText)return false;
         for(std::size_t type=0;type<model->barTitles.size();++type) {
@@ -808,11 +822,14 @@ NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart pa
 
 void PreviewScene::releaseDevice() {
     impl_->controls.clear();
-    for(auto& font:impl_->fonts)if(font){font->sheets.clear();font->unusable.clear();font->tint.Reset();}
-    impl_->fontSheets=0;
+    for(auto& font:impl_->fonts)if(font){
+        for(auto& entry:font->sheets)entry.second.bitmap.Reset();
+        font->unusable.clear();
+        font->tint.Reset();
+    }
     impl_->bga.Reset();
     impl_->banner.Reset();
-    impl_->bannerPath.clear();
+    impl_->bannerUploadFailed=false;
     impl_->textBrush.Reset();
     for(auto& layer:impl_->layers)layer.color.Reset();
     for(auto& image:impl_->images)image.bitmap.Reset();
@@ -867,10 +884,21 @@ std::optional<SelectBar> PreviewScene::selectBar(int slot,int width,int height) 
 }
 
 bool PreviewScene::updateSelectBanner(const std::filesystem::path& path) {
-    if(path==impl_->bannerPath)return impl_->banner!=nullptr;
+    if(!impl_->context)return false;
+    const auto upload=[&]{
+        if(impl_->bannerPixels.empty()||impl_->bannerUploadFailed)return false;
+        const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+        impl_->bannerUploadFailed=FAILED(impl_->context->CreateBitmap(D2D1::SizeU(impl_->bannerWidth,impl_->bannerHeight),
+            impl_->bannerPixels.data(),impl_->bannerWidth*4,&properties,&impl_->banner));
+        return !impl_->bannerUploadFailed;
+    };
+    if(path==impl_->bannerPath)return impl_->banner!=nullptr||upload();
     impl_->bannerPath=path;
     impl_->banner.Reset();
-    if(!impl_->context||path.empty())return false;
+    impl_->bannerUploadFailed=false;
+    impl_->bannerPixels.clear();
+    if(path.empty())return false;
     std::error_code error;
     const auto bytes=std::filesystem::file_size(path,error);
     if(error||!bytes||bytes>skin::Limits{}.fileBytes)return false;
@@ -885,7 +913,13 @@ bool PreviewScene::updateSelectBanner(const std::filesystem::path& path) {
        !width||!height||width>2048||height>2048||
        FAILED(factory->CreateFormatConverter(&pixels))||
        FAILED(pixels->Initialize(frame.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return false;
-    return SUCCEEDED(impl_->context->CreateBitmapFromWicBitmap(pixels.Get(),nullptr,&impl_->banner));
+    impl_->bannerPixels.resize(std::size_t(width)*height*4);
+    if(FAILED(pixels->CopyPixels(nullptr,width*4,static_cast<UINT>(impl_->bannerPixels.size()),impl_->bannerPixels.data()))) {
+        impl_->bannerPixels.clear();
+        return false;
+    }
+    impl_->bannerWidth=width;impl_->bannerHeight=height;
+    return upload();
 }
 
 ID2D1Bitmap* PreviewScene::updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision) {
@@ -1152,6 +1186,13 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const auto& row=select->rows[slot];
             const auto bar=movingBar(slot);
             if(!bar||row.title.empty())continue;
+            if(bar->clickable&&row.row>=0) {
+                SelectControl control;
+                control.x=bar->x;control.y=bar->y;
+                control.width=bar->width;control.height=bar->height;
+                control.row=row.row;
+                impl_->controls.push_back(control);
+            }
             const int body=std::clamp(row.body,0,9);
             const auto asset=impl_->barBodies[body].value_or(*impl_->barBodies[0]);
             const auto& layer=impl_->layers[asset];

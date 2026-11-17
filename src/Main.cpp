@@ -390,9 +390,48 @@ std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2ResultScene;
 std::chrono::steady_clock::time_point gLr2ResultStart;
 constexpr UINT_PTR ID_LR2_RESULT_ANIMATION=0xB58A;
 void loadLr2Result();
+std::array<std::wstring,8> gLr2RuntimeErrors;
+struct Lr2SceneLoad {
+    std::unique_ptr<sevenmania::skin::lr2::PreviewScene> scene;
+    std::vector<sevenmania::skin::lr2::Diagnostic> diagnostics;
+    std::wstring_view failure;
+};
+Lr2SceneLoad inspectLr2Scene(const std::filesystem::path& path,const sevenmania::skin::lr2::Options& options,
+    const sevenmania::skin::lr2::ScreenData* data=nullptr,unsigned width=0,unsigned height=0) {
+    using namespace sevenmania::skin::lr2;
+    try {
+        auto result=parse(path,options);
+        if(!result)return {{},std::move(result.diagnostics),L"스킨 파싱 실패"};
+        if(width&&height) {
+            result.document->header.width=width;
+            result.document->header.height=height;
+        }
+        auto scene=std::make_unique<PreviewScene>();
+        if(!scene->load(*result.document,result.diagnostics,playLaneCount(static_cast<int>(options.screen))>0,data))
+            return {{},std::move(result.diagnostics),L"화면 구성 실패"};
+        return {std::move(scene),std::move(result.diagnostics),{}};
+    } catch(const std::exception&) {
+        return {{},{},L"스킨 로드 예외"};
+    }
+}
+void reportLr2Failure(sevenmania::skin::lr2::ScreenType screen,const std::filesystem::path& path,
+                      std::wstring_view stage,const std::vector<sevenmania::skin::lr2::Diagnostic>& diagnostics={}) {
+    auto message=path.wstring()+L" · "+std::wstring(stage);
+    for(const auto& diagnostic:diagnostics) {
+        if(!diagnostic.error&&!diagnostic.message.starts_with("INCLUDE skipped"))continue;
+        message+=L" · "+diagnostic.source.wstring()+L":"+std::to_wstring(diagnostic.line)+L" "+
+            std::filesystem::path(std::u8string(diagnostic.message.begin(),diagnostic.message.end())).wstring();
+        break;
+    }
+    auto& previous=gLr2RuntimeErrors[static_cast<std::size_t>(screen)];
+    if(previous==message)return;
+    previous=message;
+    OutputDebugStringW((message+L"\n").c_str());
+}
 sevenmania::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin);
 bool gLr2CommandLine{};      // LR2 skins came from the command line: this run only, not saved.
 bool gLr2SelectAttempted{};  // Cleared when the select skin or its options change.
+bool gLr2SelectGpuFailed{};
 unsigned gLr2PlayWidth{},gLr2PlayHeight{};
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
 struct Lr2PlayState {
@@ -2074,12 +2113,11 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     const auto& skinFile=fiveKey?gLr2Play5File:gLr2PlayFile;
     if(skinFile.empty()||(!fiveKey&&chart.mode!=bms::ChartMode::SevenKey))return;
     if(!gCompositionEnabled) {
-        OutputDebugStringW(L"LR2 play skin requires GPU rendering. Using SevenMania skin.\n");
+        reportLr2Failure(fiveKey?ScreenType::Play5Key:ScreenType::Play7Key,skinFile,L"GPU 렌더링을 사용할 수 없습니다");
         return;
     }
     try {
         Options options;
-        options.previewIncludes=true;
         options.screen=fiveKey?ScreenType::Play5Key:ScreenType::Play7Key;
         PlayFrame initial;
         initial.keys=fiveKey?5:7;
@@ -2098,13 +2136,8 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             return std::nullopt;
         };
         options.choices=lr2SkinChoices(skinFile);
-        auto result=parse(skinFile,options);
-        auto scene=std::make_unique<PreviewScene>();
-        if(result&&gLr2PlayWidth) {
-            result.document->header.width=gLr2PlayWidth;
-            result.document->header.height=gLr2PlayHeight;
-        }
-        if(result&&scene->load(*result.document,result.diagnostics,true)) {
+        auto result=inspectLr2Scene(skinFile,options,nullptr,gLr2PlayWidth,gLr2PlayHeight);
+        if(result.scene) {
             gLr2Play.start=gPractice.enabled?gPractice.startSeconds:0;
             gLr2Play.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
             gLr2Play.hasLongNotes=initial.hasLongNotes;
@@ -2113,7 +2146,10 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             positions.reserve(chart.measureTimes.size());
             for(double seconds:chart.measureTimes)positions.push_back(bms::scrollPositionSeconds(chart,seconds));
             std::sort(positions.begin(),positions.end());
-            gLr2PlayScene=std::move(scene);
+            gLr2PlayScene=std::move(result.scene);
+            gLr2RuntimeErrors[static_cast<std::size_t>(options.screen)].clear();
+        } else {
+            reportLr2Failure(options.screen,skinFile,result.failure,result.diagnostics);
         }
         for(const auto& diagnostic:result.diagnostics) {
             const auto message=diagnostic.source.wstring()+L":"+std::to_wstring(diagnostic.line)+
@@ -2122,8 +2158,8 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         }
     } catch(const std::exception&) {
         gLr2PlayScene.reset();
+        reportLr2Failure(fiveKey?ScreenType::Play5Key:ScreenType::Play7Key,skinFile,L"스킨 로드 예외");
     }
-    if(!gLr2PlayScene)OutputDebugStringW(L"LR2 play skin preparation failed. Using SevenMania skin.\n");
 }
 #endif
 RECT playBgaCanvas() noexcept {
@@ -2145,6 +2181,29 @@ bool lr2PlayEnding() {
 
 // An LR2 play skin shows its own ending before the result: the fail shutters for #CLOSE milliseconds,
 // or a fade for #FADEOUT. True while that is still running; the play is frozen meanwhile.
+sevenmania::skin::lr2::ScreenType currentLr2PlayScreen() {
+    using sevenmania::skin::lr2::ScreenType;
+    return gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())&&
+           gCharts[gActiveChartIndex].mode==bms::ChartMode::FiveKey?ScreenType::Play5Key:ScreenType::Play7Key;
+}
+
+void reportLr2PlayGpuFailure(std::wstring_view stage) {
+    const auto screen=currentLr2PlayScreen();
+    reportLr2Failure(screen,screen==sevenmania::skin::lr2::ScreenType::Play5Key?gLr2Play5File:gLr2PlayFile,stage);
+}
+
+void sampleLr2ResultGauge() {
+    if(gLr2ResultFile.empty()||gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
+    auto& state=gLr2Play;
+    const double start=gPractice.enabled?gPractice.startSeconds:0.;
+    const double end=gPractice.enabled?gPractice.endSeconds:gCharts[gActiveChartIndex].durationSeconds;
+    if(end<=start||!std::isfinite(gPlayhead))return;
+    const auto slot=static_cast<std::size_t>(std::clamp((gPlayhead-start)/(end-start),0.,1.)*(state.gaugeHistory.size()-1));
+    const auto gauge=static_cast<float>(gGrooveGauge.value());
+    while(state.gaugeSamples<=slot)state.gaugeHistory[state.gaugeSamples++]=gauge;
+    state.gaugeHistory[slot]=gauge;
+}
+
 bool lr2HoldFinish() {
     if(!gPlaying||!gLr2PlayScene||gLr2GpuFailed||gPractice.enabled||gNoInputBenchmark||gAccuracyRestartPending)return false;
     auto& state=gLr2Play;
@@ -2162,6 +2221,7 @@ bool lr2HoldFinish() {
 void finishPlayback() {
     if (!gPlaying) return; // Finalize scores and capture the frame only once.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(!lr2PlayEnding())sampleLr2ResultGauge();
     if(lr2HoldFinish())return;
 #endif
     resetResultFade();
@@ -2293,6 +2353,10 @@ void restartPlayback() {
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene||!gLr2ResultFile.empty())gLr2Play.resetTimers(gPlayhead);
+    if(gLr2PlayScene&&gLr2GpuFailed&&gCompositionEnabled) {
+        gLr2GpuFailed=false;
+        gGpuUnavailable=false;
+    }
 #endif
     gHit.assign(chart.notes.size(), false);
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
@@ -2529,6 +2593,7 @@ void updatePlaybackFrame() {
         if(gPlaying)InvalidateRect(gWindow,nullptr,FALSE);
         return;
     }
+    sampleLr2ResultGauge();
 #endif
     const int index = gActiveChartIndex;
     const double endSeconds = gPractice.enabled ? gPractice.endSeconds : gAudio.durationSeconds();
@@ -4343,10 +4408,6 @@ void drawGameScreen(HDC dc) {
         if(frame.gauge>=100&&state.previousGauge<100)state.gaugeFullAt=gPlayhead;
         if(frame.gauge<100)state.gaugeFullAt=-1;
         state.previousGauge=frame.gauge;
-        if(const double span=chart.durationSeconds-state.start;span>0) {
-            const auto slot=static_cast<std::size_t>(std::clamp(frame.elapsed/span,0.,1.)*double(state.gaugeHistory.size()-1));
-            while(state.gaugeSamples<=slot)state.gaugeHistory[state.gaugeSamples++]=float(frame.gauge);
-        }
         frame.gaugeIncreaseAge=age(state.gaugeUpAt);
         frame.gaugeMaxAge=age(state.gaugeFullAt);
         frame.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
@@ -6666,13 +6727,20 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
         if(gLr2DecideScene) {
-            if(gLoading&&!gLoadCancelled&&songEntryActive()&&width>0&&height>0&&
-               gBackBufferDc&&gBackBufferPixels&&presentLr2Decide(width,height)) {
-                EndPaint(window,&ps);
-                return 0;
+            if(gLoading&&!gLoadCancelled&&songEntryActive()) {
+                if(width>0&&height>0&&gBackBufferDc&&gBackBufferPixels) {
+                    if(presentLr2Decide(width,height)) {
+                        EndPaint(window,&ps);
+                        return 0;
+                    }
+                    reportLr2Failure(sevenmania::skin::lr2::ScreenType::Decide,gLr2DecideFile,L"GPU 출력 실패");
+                    gLr2DecideScene.reset();
+                    gCompositionPresenter.reset();
+                }
+            } else {
+                gLr2DecideScene.reset();
+                gCompositionPresenter.reset();
             }
-            gLr2DecideScene.reset();
-            gCompositionPresenter.reset();
         }
         if(gShowingResult&&gLr2ResultScene&&!gResultFade.active()&&width>0&&height>0&&gBackBufferPixels) {
             const auto now=std::chrono::steady_clock::now();
@@ -6682,6 +6750,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window,&ps);
                 return 0;
             }
+            reportLr2Failure(sevenmania::skin::lr2::ScreenType::Result,gLr2ResultFile,L"GPU 출력 실패");
             gLr2ResultScene.reset();
             KillTimer(window,ID_LR2_RESULT_ANIMATION);
             gCompositionPresenter.reset();
@@ -6701,9 +6770,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                     static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget())))) {
                     gLr2PlayScene->releaseDevice();
                     gLr2GpuFailed=true;
-                    OutputDebugStringW(L"LR2 play skin GPU preparation failed. Using SevenMania skin.\n");
+                    reportLr2PlayGpuFailure(L"GPU 준비 실패");
                     gCompositionPresenter.setModernDrawing(false);
                     prepared=gCompositionPresenter.prepare(window,width,height);
+                } else if(lr2&&prepared) {
+                    gLr2RuntimeErrors[static_cast<std::size_t>(currentLr2PlayScreen())].clear();
                 }
 #else
                 const bool prepared=gCompositionPresenter.prepare(window,width,height);
@@ -6760,7 +6831,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 if (!presented) {
                     if (gGpuFrame) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-                        if(gLr2PlayScene)gLr2PlayScene->releaseDevice();
+                        if(gLr2PlayScene&&!gLr2GpuFailed) {
+                            gLr2PlayScene->releaseDevice();
+                            gLr2GpuFailed=true;
+                            reportLr2PlayGpuFailure(L"GPU 출력 실패");
+                        }
 #endif
                         gGpuFrame = false; gGpuUnavailable = true; notePresentFallback();
                         drawGameScreen(gBackBufferDc); GdiFlush();

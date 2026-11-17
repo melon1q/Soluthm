@@ -53,6 +53,7 @@ struct SelectRow {
     // difficulty is 0 (unset) to 5; levelValue is the numeric play level or -1;
     // rank is 0 (no score), then 1 F up to 8 AAA.
     int difficulty{},levelValue=-1,rank{};
+    int row=-1;
 };
 struct SelectFrame {
     ScreenData song;
@@ -90,6 +91,7 @@ struct SelectBar {float x{},y{},width{},height{};bool clickable{};};
 struct SelectControl {
     int button{},slider{},clickMode{};
     float x{},y{},width{},height{},dx{},dy{},angle{},pivotX{},pivotY{};
+    int row=-1;
     bool contains(float x,float y) const noexcept;
     float sliderPosition(float x,float y) const noexcept;
     bool increment(float x,float y) const noexcept;

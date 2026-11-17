@@ -284,6 +284,7 @@ void fontRenders(const std::filesystem::path& dir) {
     // Centred with its 6 px advance, tinted by the destination colour (red x green = black).
     output.pixel(399,302,0,0,0,"tint multiplies the glyph colour");
     scene.releaseDevice();
+    std::filesystem::remove(dir/"loose/font.tga");
     PreviewSurface recreated;
     require(scene.prepare(recreated.drawing.Get()),"font fixture re-upload");
     recreated.render(scene,0);
@@ -425,13 +426,21 @@ int wmain(int argc,wchar_t** argv) try {
         bool otherScreen=false;
         for(const auto screen:{ScreenType::Play7Key,ScreenType::Play5Key,ScreenType::Select,ScreenType::Decide,ScreenType::Result}) {
             Options options;
-            options.previewIncludes=true;
             options.screen=type=screen;
             // One representative game state per screen: a selected song, a stage image, a cleared result.
             if(screen==ScreenType::Select)options.initialOptions={{0,false},{3,false},{21,false},{22,false},{23,false},
                 {24,false},{25,false},{26,false},{30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
-            if(screen==ScreenType::Decide)options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
-            if(screen==ScreenType::Result)options.initialOptions={{90,true},{91,false},{80,false},{81,true}};
+            if(screen==ScreenType::Decide) {
+                options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
+                for(int i=0;i<=5;++i)options.initialOptions[150+i]=i==3;
+            }
+            if(screen==ScreenType::Result) {
+                options.initialOptions={{90,true},{91,false},{80,false},{81,true},{318,true},{308,false},{13,false}};
+                for(int i=0;i<8;++i) {
+                    options.initialOptions[300+i]=options.initialOptions[340+i]=i==0;
+                    options.initialOptions[310+i]=options.initialOptions[320+i]=false;
+                }
+            }
             if(playLaneCount(static_cast<int>(screen)))options.condition=[screen](int id)->std::optional<bool> {
                 PlayFrame state;
                 state.keys=screen==ScreenType::Play5Key?5:7;
@@ -642,7 +651,7 @@ int wmain(int argc,wchar_t** argv) try {
     save(path.parent_path().parent_path()/"Shared"/"digits.png",levelDigits,10,1);
     const auto barPath=path.parent_path()/"bars.lr2skin";
     std::ofstream(barPath)<<"#INFORMATION,5,Bar test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
-        "#SRC_BAR_BODY,0,0,0,0,1,1\n#BAR_CENTER,1\n"
+        "#SRC_BAR_BODY,0,0,0,0,1,1\n#BAR_CENTER,1\n#BAR_AVAILABLE,0,2\n"
         "#DST_BAR_BODY_OFF,0,0,100,100,200,30,0,255,255,255,255\n"
         "#DST_BAR_BODY_OFF,1,0,100,200,200,30,0,255,255,255,255\n"
         "#DST_BAR_BODY_OFF,2,0,100,300,200,30,0,255,255,255,255\n"
@@ -667,7 +676,7 @@ int wmain(int argc,wchar_t** argv) try {
         [](const auto& d){return d.message=="Unsupported bar graph: 77";})==1,"unknown graph type is reported");
     SelectFrame bars;
     bars.rows[0].title=L"Above";
-    bars.rows[1].title=L"Selected";bars.rows[1].lamp=5;bars.rows[1].difficulty=3;bars.rows[1].levelValue=37;bars.rows[1].rank=8;
+    bars.rows[1].title=L"Selected";bars.rows[1].lamp=5;bars.rows[1].difficulty=3;bars.rows[1].levelValue=37;bars.rows[1].rank=8;bars.rows[1].row=42;
     bars.rows[2].title=L"Below";
     bars.songSelected=true;bars.keys=7;bars.folderCharts[2]=1;bars.folderLevels[2]=6;bars.folderCharts[3]=2;bars.folderLevels[3]=3;
     require(*bars.option(507)&&!*bars.option(502)&&*bars.option(512)&&!*bars.option(517)&&*bars.option(518)&&*bars.option(500)&&
@@ -697,7 +706,8 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(110,265,0,255,0,"bar half way from the slot below");
     first.pixel(110,205,0,0,0,"bar has not reached its slot");
     first.pixel(85,265,255,255,255,"flash travels with the bar");
-    require(barScene.selectBar(1,640,480)->y==200,"hit testing uses the resting position");
+    const auto movingHit=barScene.selectControlAt(110,265);
+    require(movingHit&&movingHit->row==42&&!barScene.selectControlAt(110,205),"hit testing follows the moving bar");
     bars.scroll=-.5f;bars.panel=1;bars.mouseX=505;bars.folderCharts[2]=0;bars.folderLevels[3]=20;
     first.render(barScene,0,nullptr,&bars);
     first.pixel(110,165,0,255,0,"bar half way from the slot above");

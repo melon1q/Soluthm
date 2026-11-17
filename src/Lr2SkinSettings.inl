@@ -89,9 +89,7 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
     try {
         Options options;
         options.screen=slot.type;
-        options.previewIncludes=true;
         options.choices=lr2SkinChoices(*slot.file);
-        const bool play=playLaneCount(static_cast<int>(slot.type))>0;
         // One representative game state per screen: a selected song, a stage image, a cleared result.
         if(slot.type==ScreenType::Select)options.initialOptions=lr2SelectLoadOptions();
         else if(slot.type==ScreenType::Decide)options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
@@ -102,13 +100,14 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
             if(const auto enabled=state.option(std::abs(id)))return *enabled==(id>0);
             return std::nullopt;
         };
-        auto result=parse(*slot.file,options);
         ScreenData song;
         song.songText.fill(L"Text");
-        PreviewScene scene;
-        if(result&&scene.load(*result.document,result.diagnostics,play,&song))return {};
+        auto result=inspectLr2Scene(*slot.file,options,&song);
+        if(result.scene)return {};
         std::string reason="스킨을 읽을 수 없습니다";
-        for(const auto& diagnostic:result.diagnostics)if(diagnostic.error){reason=diagnostic.message;break;}
+        for(const auto& diagnostic:result.diagnostics)if(diagnostic.error){
+            return diagnostic.source.wstring()+L":"+std::to_wstring(diagnostic.line)+L" "+skinWide(diagnostic.message);
+        }
         // A missing include is the usual cause: the theme is not where its paths say it is.
         for(const auto& diagnostic:result.diagnostics)
             if(diagnostic.message.starts_with("INCLUDE skipped")) {
@@ -125,6 +124,7 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
 // The next paint or play start loads the newly chosen files.
 void applyLr2SkinSettings() {
     gLr2CheckedFile={};
+    gLr2RuntimeErrors={};
     if(gLr2SelectScene) {
         gLr2SelectActive=false;
         resetLr2SelectControls();
@@ -132,6 +132,7 @@ void applyLr2SkinSettings() {
         gCompositionPresenter.reset();
     }
     gLr2SelectAttempted=false;
+    gLr2SelectGpuFailed=false;
     gLr2DecideScene.reset();
     if(gWindow)InvalidateRect(gWindow,nullptr,FALSE);
 }
@@ -185,8 +186,11 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
         }
     }
     std::wstring failures;
-    for(std::size_t index=0;index<slots.size();++index)
-        if(!gLr2SlotError[index].empty())failures+=std::wstring(L"  [")+slots[index].label+L"] "+gLr2SlotError[index];
+    for(std::size_t index=0;index<slots.size();++index) {
+        if(!gLr2SlotError[index].empty())failures+=std::wstring(L"  [")+slots[index].label+L" 사전 검사] "+gLr2SlotError[index];
+        if(const auto& runtime=gLr2RuntimeErrors[static_cast<std::size_t>(slots[index].type)];!runtime.empty())
+            failures+=std::wstring(L"  [")+slots[index].label+L" 실행 중] "+runtime;
+    }
     // Options of one assigned skin at a time: screen, then item, then its value.
     Options items,values;
     std::string value="none";
