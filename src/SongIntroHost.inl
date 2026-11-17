@@ -148,11 +148,9 @@ void beginLr2ResultExit(std::chrono::steady_clock::time_point now) {
 }
 
 bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,int width,int height,
-    bool showNativeControls=false,sevenmania::skin::lr2::SelectFrame* select=nullptr,double resultExitAge=-1.) {
+    sevenmania::skin::lr2::SelectFrame* select=nullptr,double resultExitAge=-1.) {
  gCompositionPresenter.setModernDrawing(true);
- // The topmost DirectComposition target covers child controls. A sibling
- // output surface leaves the native result navigation button visible.
- gCompositionPresenter.setDirectComposition(select||(gDirectCompositionEnabled&&!showNativeControls));
+ gCompositionPresenter.setDirectComposition(select||gDirectCompositionEnabled);
  gCompositionPresenter.setVsync(gTargetFps==vsyncFps);
  if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
  auto* target=static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget());

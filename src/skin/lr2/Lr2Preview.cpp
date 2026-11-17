@@ -1252,14 +1252,6 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             if(selected)for(const auto flash:impl_->barFlashes)drawPart(flash,*bar);
             if(const auto index=impl_->barLamps[std::clamp(row.lamp,0,9)])drawPart(*index,*bar);
             const auto color=selected?D2D1::ColorF(1.f,.95f,.75f):D2D1::ColorF(D2D1::ColorF::White);
-            // The skin's own highlight replaces the outline.
-            if(selected&&impl_->barFlashes.empty()) {
-                impl_->textBrush->SetColor(color);
-                const float stroke=std::min({std::max(1.f,scale),bar->width,bar->height});
-                const float inset=stroke*.5f;
-                target->DrawRectangle(D2D1::RectF(bar->x+inset,bar->y+inset,bar->x+bar->width-inset,bar->y+bar->height-inset),
-                    impl_->textBrush.Get(),stroke);
-            }
             // The skin's level digits for the chart's difficulty, else its "no difficulty" digits, else text.
             bool levelDrawn=false;
             if(row.levelValue>=0) {
@@ -1465,8 +1457,6 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         }
     }
     if(select&&impl_->barOrder==end)drawBars();
-    if(select&&impl_->barText)drawBarText(select->record,offsetX+33*scale,offsetY+h-42*scale,w*.5f,
-        12*scale,D2D1::ColorF(D2D1::ColorF::White));
     if(select&&impl_->stretch)for(auto& control:impl_->controls) {
         control.viewportScaleX=viewport.stretchX;control.viewportScaleY=viewport.stretchY;
         control.viewportOffsetX=translateX;control.viewportOffsetY=translateY;

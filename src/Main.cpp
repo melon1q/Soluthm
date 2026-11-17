@@ -677,6 +677,16 @@ void resetResultFade() {
     if (gWindow) KillTimer(gWindow, ID_RESULT_FADE);
 }
 
+void syncNativeResultNext() {
+    if(!IsWindow(gResultNext))return;
+    bool visible=gShowingResult&&!gResultFade.active();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    visible=visible&&!gLr2ResultScene;
+#endif
+    if(visible)SetWindowPos(gResultNext,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    else ShowWindow(gResultNext,SW_HIDE);
+}
+
 void drawResultFade(HDC dc) {
     if (!gResultFade.active()) return;
     const auto now = ResultFade::Clock::now();
@@ -2294,7 +2304,6 @@ void finishPlayback() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2ResultScene) {
         resetResultFade();
-        SetWindowPos(gResultNext, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     } else
 #endif
     {
@@ -4745,6 +4754,7 @@ void drawGameScreen(HDC dc) {
             });
     } else if (!lr2Play && directRaster) gFeedback.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
     }
+    if(!lr2Play) {
     bool skinGuides=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     skinGuides=skinDrawsKeyGuides(bms::gearModeIndex(chart.mode));
@@ -4829,6 +4839,7 @@ void drawGameScreen(HDC dc) {
         RECT judgement{fieldX, top + ui(120 + gJudgementTextYOffset), fieldX + layout.totalWidth() - ui(2), top + ui(220 + gJudgementTextYOffset)};
         drawAnimatedCenteredText(dc, combinedJudgementText(gJudgementText, gFeedback.combo()), judgement,
             gJudgementFont ? gJudgementFont : gFont, gJudgementColor, gJudgementPop.scale(), gJudgementRainbow);
+    }
     }
     const int infoLine = ui(16), infoX = ui(26);
     const int infoTop = std::max(judgeY + ui(116), gWindowHeight - ui(64));
@@ -6747,8 +6758,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (wParam == ID_RESULT_FADE) {
             if (gResultFade.finished(ResultFade::Clock::now())) {
                 resetResultFade();
-                if (gShowingResult) SetWindowPos(gResultNext, HWND_TOP, 0, 0, 0, 0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                syncNativeResultNext();
             }
             InvalidateRect(window, nullptr, FALSE);
             UpdateWindow(window);
@@ -6822,7 +6832,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             const double exitAge=gLr2ResultExitStart==std::chrono::steady_clock::time_point{}?-1.:
                 std::chrono::duration<double,std::milli>(now-gLr2ResultExitStart).count();
             if(presentLr2Screen(*gLr2ResultScene,
-                std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count(),width,height,true,nullptr,exitAge)) {
+                std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count(),width,height,nullptr,exitAge)) {
                 EndPaint(window,&ps);
                 return 0;
             }
@@ -6835,6 +6845,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 showBrowseView();
                 return 0;
             }
+            syncNativeResultNext();
         }
         const bool lr2PlayPending=gPlaying&&gLr2PlayScene&&!gLr2GpuFailed;
         if(lr2PlayPending&&(!gBackBufferDc||!gBackBufferBitmap)) {

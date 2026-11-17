@@ -180,10 +180,14 @@ int wmain(int argc,wchar_t** argv) {
             "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255\n");
         sevenmania::skin::lr2::Options exitOptions;
         exitOptions.screen=ScreenType::Result;
+        gShowingResult=true;
+        syncNativeResultNext();
+        require((GetWindowLongPtrW(gResultNext,GWL_STYLE)&WS_VISIBLE)!=0,"native result shows Next");
         gLr2ResultScene=inspectLr2Scene(exitSkin,exitOptions).scene;
         require(bool(gLr2ResultScene),"result exit fixture loads");
+        skinVisibility(true);
+        require((GetWindowLongPtrW(gResultNext,GWL_STYLE)&WS_VISIBLE)==0,"LR2 result hides the native Next button");
         using namespace std::chrono;
-        gShowingResult=true;
         gLr2ResultStart=steady_clock::now();
         requestResultExit();
         require(gLr2ResultExitStart==steady_clock::time_point{},"early input leaves the result open");

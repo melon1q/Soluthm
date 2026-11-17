@@ -124,8 +124,6 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         if(const auto* record=playRecordForChart(index)) {
             frame.clearLamp=lr2ClearLamp(record);
             frame.song.numbers.maxCombo=static_cast<int>(record->maxCombo);
-            frame.record=L"BEST "+std::to_wstring(record->bestAccuracyScore)+L"  "+
-                std::wstring(ResultScore::rankForScore(record->bestAccuracyScore))+L"  MAX COMBO "+std::to_wstring(record->maxCombo);
         }
     }
     const auto now=Lr2SelectClock::now();
@@ -226,7 +224,7 @@ bool presentLr2Select(int width,int height) {
     if(!gLr2SelectActive)started=std::chrono::steady_clock::now();
     auto frame=captureLr2Select(*gLr2SelectScene,width,height);
     const double elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
-    gLr2SelectActive=presentLr2Screen(*gLr2SelectScene,elapsed,width,height,false,&frame);
+    gLr2SelectActive=presentLr2Screen(*gLr2SelectScene,elapsed,width,height,&frame);
     if(!gLr2SelectActive) {
         resetLr2SelectControls();
         gLr2SelectScene->releaseDevice();

@@ -60,7 +60,6 @@ struct SelectFrame {
     ScreenData song;
     std::filesystem::path banner;
     std::array<SelectRow,maxSelectBars> rows;
-    std::wstring record;
     bool songSelected{},hasBanner{};
     int difficulty{},level=-1;
     // State of the selected chart. keys is 5, 7, 9, 10 or 14; judgeRank is #RANK (0 very hard .. 3 easy)

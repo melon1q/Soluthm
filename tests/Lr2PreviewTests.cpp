@@ -604,7 +604,7 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(460,135,255,255,255,"folder bar texture");
     first.pixel(297,129,0,255,0,"folder lamp texture");
     first.pixel(460,175,0,255,0,"song bar texture");
-    first.pixel(270,175,255,242,191,"selected bar highlight");
+    first.pixel(270,175,0,255,0,"selected bar keeps its authored edge without a synthetic outline");
     first.pixel(50,30,16,32,64,"selected song banner");
     selectScene.updateSelectBanner({});
     first.render(selectScene,0,nullptr,&selection);
