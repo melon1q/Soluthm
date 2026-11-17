@@ -30,6 +30,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(gCharts[index])));
     gFeedback.reset();
+    gPlayAbandoned=false;
     bms::configurePlaybackGauge(gGrooveGauge,gCharts[index],gGrooveGaugeMode,gPractice.enabled);
     if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
     gKeyBeams.reset();
