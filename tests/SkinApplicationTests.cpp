@@ -129,6 +129,8 @@ void verifyLr2Play(const std::filesystem::path& output) {
     gCharts[0]=chart;gHit.assign(8,false);
     gLr2Play.keyOn[0]=.9;gPressed[0]=true;
     gLr2Play.judge=5;gLr2Play.judgeAt=.9;gLr2Play.counts={2,2,0,0,0};
+    // EX 3 (1 PG + 1 GR) to match counts: since e7484132 the LR2 EX number comes from gResultScore.
+    gResultScore.reset(8);gResultScore.apply(TimingJudgement::PGreat);gResultScore.apply(TimingJudgement::Great);
     gFeedback.reset();gFeedback.addCombo(1);
     const auto savedGaugeMode=gGrooveGaugeMode;
     gGrooveGaugeMode=GrooveGaugeMode::Normal;
@@ -230,17 +232,19 @@ void verifyLr2Result(const std::filesystem::path& output) {
         "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,120,20,20,20,0,255,255,255,255,0,0,0,0,0,0,91\n";
     const auto savedChart=gCharts[0];
     const int savedIndex=gActiveChartIndex;
-    const bool composition=gCompositionEnabled,unavailable=gGpuUnavailable,cleared=gResultGaugeCleared;
+    const bool composition=gCompositionEnabled,unavailable=gGpuUnavailable,cleared=gResultGaugeCleared,directComposition=gDirectCompositionEnabled;
     gActiveChartIndex=0;gCharts[0].notes={{1,1.0},{2,2.0}};
     gLr2Play.counts={4,0,0,0,0};
-    gCompositionEnabled=true;gGpuUnavailable=false;gResultGaugeCleared=true;
+    // Rank comes from gResultScore's EX score since e7484132: 2 PG on 2 notes is AAA.
+    gResultScore.reset(2);gResultScore.apply(TimingJudgement::PGreat);gResultScore.apply(TimingJudgement::PGreat);
+    gCompositionEnabled=true;gDirectCompositionEnabled=false;gGpuUnavailable=false;gResultGaugeCleared=true;
     ensureBackBuffer(nullptr,640,480);
     for(bool clear:{true,false}) {
         gResultGaugeCleared=clear;
         gCompositionPresenter.reset();
         loadLr2Result();
-        require(gLr2ResultScene&&presentLr2Screen(*gLr2ResultScene,1000,640,480,true)
-            &&!gCompositionPresenter.usesDirectComposition(),"LR2 Result presenter must leave native controls visible");
+        require(gLr2ResultScene&&presentLr2Screen(*gLr2ResultScene,1000,640,480)
+            &&!gCompositionPresenter.usesDirectComposition(),"LR2 Result presenter must follow the DirectComposition setting");
         std::vector<std::uint32_t> pixels;
         require(gCompositionPresenter.captureLastFrame(pixels,640,480),"LR2 Result readback");
         require((pixels[30*640+30]&0xffffff)==0x005a00,"LR2 Result judgement count");
@@ -250,7 +254,7 @@ void verifyLr2Result(const std::filesystem::path& output) {
     gLr2ResultScene.reset();KillTimer(gWindow,ID_LR2_RESULT_ANIMATION);
     gLr2ResultFile.clear();gCompositionPresenter.reset();gLr2Play.resetTimers(0);
     gActiveChartIndex=savedIndex;gCharts[0]=savedChart;
-    gCompositionEnabled=composition;gGpuUnavailable=unavailable;gResultGaugeCleared=cleared;
+    gCompositionEnabled=composition;gGpuUnavailable=unavailable;gResultGaugeCleared=cleared;gDirectCompositionEnabled=directComposition;
 }
 void pump() {
     MSG message{};unsigned count=0;
