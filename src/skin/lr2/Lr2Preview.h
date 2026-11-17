@@ -131,6 +131,14 @@ public:
     bool hasBga() const noexcept;
     int sceneMilliseconds() const noexcept;
     int startInputMilliseconds() const noexcept;
+    // Decide #SKIP: milliseconds after which a key ends the screen early; 0 if not declared.
+    int skipMilliseconds() const noexcept;
+    // Play #LOADSTART, #LOADEND, #PLAYSTART in milliseconds; 0 if not declared.
+    int loadStartMilliseconds() const noexcept;
+    int loadEndMilliseconds() const noexcept;
+    int playStartMilliseconds() const noexcept;
+    // Play #SCRATCHSIDE for player 0 (1P) or 1 (2P): 0 left, 1 right.
+    int scratchSide(int player) const noexcept;
     // Play #CLOSE and play/result #FADEOUT, or 0.
     int closeMilliseconds() const noexcept;
     int fadeoutMilliseconds() const noexcept;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cctype>
+#include <cwctype>
 #include <fstream>
 #include <limits>
 #include <set>
@@ -92,8 +93,12 @@ std::filesystem::path canonicalAssetPath(const std::filesystem::path& root,
         throw Failure(directory?"Expected a directory":"Expected a regular file");
     return canonical;
 }
-struct WildcardParts { std::string directoryName; std::wstring prefix, suffix; };
-WildcardParts wildcardParts(const std::string& value) {
+struct WildcardParts { std::string directoryName; std::wstring prefix, suffix; std::vector<std::wstring> excluded; };
+// "pattern|a|b": the text before the first '|' is the pattern; each later non-empty part
+// excludes the files whose name contains it (case-insensitive).
+std::string wildcardPattern(const std::string& value) {return value.substr(0,value.find('|'));}
+WildcardParts wildcardParts(const std::string& full) {
+    const auto value=wildcardPattern(full);
     const auto star=value.find('*');
     const auto separator=value.find_last_of("/\\");
     if(star==value.npos||value.find('*',star+1)!=value.npos||(separator!=value.npos&&star<separator))
@@ -104,6 +109,15 @@ WildcardParts wildcardParts(const std::string& value) {
     const auto at=filename.find(L'*');
     parts.prefix=filename.substr(0,at);
     parts.suffix=filename.substr(at+1);
+    for(auto bar=full.find('|');bar!=full.npos;) {
+        const auto next=full.find('|',bar+1);
+        auto part=wide(full.substr(bar+1,next==full.npos?full.npos:next-bar-1));
+        if(!part.empty()) {
+            for(auto& ch:part)ch=static_cast<wchar_t>(towlower(ch));
+            parts.excluded.push_back(std::move(part));
+        }
+        bar=next;
+    }
     return parts;
 }
 // Matching regular files in case-insensitive name order.
@@ -118,6 +132,10 @@ std::vector<std::wstring> wildcardMatches(const std::filesystem::path& root,cons
         const auto name=entry.path().filename().wstring();
         if(name.size()<parts.prefix.size()+parts.suffix.size()||_wcsnicmp(name.c_str(),parts.prefix.c_str(),parts.prefix.size())||
            _wcsicmp(name.c_str()+name.size()-parts.suffix.size(),parts.suffix.c_str())||!entry.is_regular_file(ec))continue;
+        auto lower=name;
+        for(auto& ch:lower)ch=static_cast<wchar_t>(towlower(ch));
+        if(std::any_of(parts.excluded.begin(),parts.excluded.end(),
+            [&](const std::wstring& part){return lower.find(part)!=lower.npos;}))continue;
         matches.push_back(name);
     }
     std::sort(matches.begin(),matches.end(),[](const std::wstring& a,const std::wstring& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
@@ -125,10 +143,11 @@ std::vector<std::wstring> wildcardMatches(const std::filesystem::path& root,cons
 }
 std::filesystem::path wildcardAssetPath(const std::filesystem::path& root,
                                         const std::filesystem::path& declaringFile,
-                                        const std::string& value,const std::vector<CustomFile>& files) {
+                                        const std::string& full,const std::vector<CustomFile>& files) {
+    const auto value=wildcardPattern(full);
     const auto star=value.find('*');
     if(star==value.npos)return canonicalAssetPath(root,declaringFile,value);
-    const auto parts=wildcardParts(value);
+    const auto parts=wildcardParts(full);
     const auto normalized=[](std::string text) {
         std::replace(text.begin(),text.end(),'\\','/');
         return std::filesystem::path(wide(text)).lexically_normal();
@@ -137,7 +156,7 @@ std::filesystem::path wildcardAssetPath(const std::filesystem::path& root,
     for(const auto& file:files) {
         // A CUSTOMFILE with the same pattern names the file: the user's selection, then the skin's default.
         std::filesystem::path candidate;
-        try{candidate=normalized(file.pattern);}catch(const Failure&){continue;}
+        try{candidate=normalized(wildcardPattern(file.pattern));}catch(const Failure&){continue;}
         if(_wcsicmp(pattern.c_str(),candidate.c_str())!=0)continue;
         for(const auto* stem:{&file.selected,&file.defaultName}) {
             if(stem->empty()||stem->find_first_of("/\\:*?|")!=stem->npos)continue;
@@ -186,11 +205,24 @@ std::filesystem::path detachedThemeFolder(const std::filesystem::path& skin,cons
     }
     return {};
 }
+// Scene words the loader reads in PreviewScene::load: play loading and start timing,
+// the play scratch side and the decide screen's skip time.
+bool sceneWord(int type,const std::string& name) {
+    if(isPlayScreen(type))return name=="LOADSTART"||name=="LOADEND"||name=="PLAYSTART"||name=="SCRATCHSIDE";
+    return type==static_cast<int>(ScreenType::Decide)&&name=="SKIP";
+}
 class Parser {
     Options options_;Document document_;std::filesystem::path root_;
     std::map<int,bool> values_;std::set<int> unknown_;std::set<std::string> unknownWords_;
     std::vector<std::filesystem::path> stack_;std::size_t bytes_{};
-    struct Branch { bool inIf{}, matched{}, skip{}, sawElse{}; };
+    struct Frame { bool matched{}, skip{}, sawElse{}; };
+    struct Branch {
+        std::vector<Frame> open;
+        bool skip() const noexcept {return !open.empty()&&open.back().skip;}
+    };
+    // Shared by the main file and every INCLUDE, as in LR2: an included CSV sees the
+    // enclosing IF and may close or open blocks for the file that included it.
+    Branch branch_;
     bool collectWarnings_{};
     void fail(const std::filesystem::path& file,std::size_t line,const std::string& message) {
         document_.diagnostics.push_back({file,line,message,true});throw Failure(message);
@@ -271,24 +303,31 @@ class Parser {
         }
         return true;
     }
-    // LR2 keeps a single condition state: IF does not nest, and unbalanced
-    // control words adjust that state instead of stopping the load.
+    // IF blocks nest. A block inside a skipped branch is skipped whole and does not evaluate its
+    // conditions. Unbalanced control words adjust the state with a warning instead of stopping the load.
     void control(const Command& c,Branch& branch) {
         const auto note=[&](const char* message){if(collectWarnings_)warning(c,message);};
+        auto& open=branch.open;
+        const auto outerSkip=[&]{return open.size()>1&&open[open.size()-2].skip;};
+        const auto take=[&](Frame& frame) {
+            frame.matched=evaluate(c);frame.skip=!frame.matched;
+        };
         if(c.name=="IF"){
-            if(branch.inIf)note("Nested IF replaces the open IF");
-            branch.inIf=true;branch.sawElse=false;branch.matched=evaluate(c);branch.skip=!branch.matched;
+            const bool parentSkip=branch.skip();
+            open.push_back({});
+            if(parentSkip){open.back().matched=true;open.back().skip=true;}
+            else take(open.back());
         } else if(c.name=="ELSEIF") {
-            if(!branch.inIf||branch.sawElse)note("ELSEIF without an open IF");
-            branch.inIf=true;
-            if(branch.matched)branch.skip=true;else {branch.matched=evaluate(c);branch.skip=!branch.matched;}
+            if(open.empty()||open.back().sawElse){note("ELSEIF without an open IF");if(open.empty())open.push_back({});}
+            auto& frame=open.back();
+            if(outerSkip()||frame.matched)frame.skip=true;else take(frame);
         } else if(c.name=="ELSE") {
-            if(!branch.inIf||branch.sawElse)note("ELSE without an open IF");
-            branch.inIf=branch.sawElse=true;branch.skip=branch.matched;
+            if(open.empty()||open.back().sawElse){note("ELSE without an open IF");if(open.empty())open.push_back({});}
+            auto& frame=open.back();
+            frame.sawElse=true;frame.skip=outerSkip()||frame.matched;
         } else if(c.name=="ENDIF") {
-            if(!branch.inIf)note("ENDIF without an open IF");
-            branch={};
-        } else if(c.name=="SETOPTION"&&!branch.skip) {
+            if(open.empty())note("ENDIF without an open IF");else open.pop_back();
+        } else if(c.name=="SETOPTION"&&!branch.skip()) {
             try {
                 if(c.fields.size()<3)throw Failure("needs ID and value");
                 values_[number(c.fields[1])]=number(c.fields[2])>=1;
@@ -308,7 +347,8 @@ class Parser {
         if(c.fields.size()<2||c.fields[1].empty())fail(c.source,c.line,"INCLUDE needs a path");
         const auto& name=c.fields[1];
         try {
-            if(name.find('*')==name.npos)return resolveAssetPath(root_,c.source,name);
+            if(name.find_first_of("*|")==name.npos)return resolveAssetPath(root_,c.source,name);
+            if(wildcardPattern(name).find('*')==name.npos)return wildcardAssetPath(root_,c.source,name,document_.header.files);
             const auto path=wildcardAssetPath(root_,c.source,name,document_.header.files);
             warning(c,"INCLUDE wildcard selected: "+utf8(path.filename().wstring()));
             return path;
@@ -322,8 +362,8 @@ class Parser {
         catch(const Failure& e){fail(c.source,c.line,std::string("INCLUDE: ")+e.what());}
     }
     void body(const std::vector<Command>& lines,const std::filesystem::path& file) {
-        // INCLUDE enters only from an active branch. Its CSV has its own IF/ENDIF pairs.
-        Branch branch;
+        // INCLUDE enters only from an active branch and shares its condition state.
+        auto& branch=branch_;
         for(auto c:lines){
             const bool isControl=c.name=="IF"||c.name=="ELSEIF"||c.name=="ELSE"||c.name=="ENDIF";
             const std::string_view name=c.name;
@@ -331,7 +371,7 @@ class Parser {
                 layerKind(name.substr(4),true,true,document_.header.type==static_cast<int>(ScreenType::Select)).has_value();
             const bool resultTiming=document_.header.type==static_cast<int>(ScreenType::Result)&&
                 (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT");
-            control(c,branch);c.enabled=isControl||!branch.skip;
+            control(c,branch);c.enabled=isControl||!branch.skip();
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);
             if(c.enabled&&c.name=="RESOLUTION")readResolution(c);
@@ -341,11 +381,11 @@ class Parser {
                 if(stack_.size()>=options_.limits.includeDepth)fail(c.source,c.line,"INCLUDE depth limit exceeded");
                 if(std::any_of(stack_.begin(),stack_.end(),[&](const auto& p){return _wcsicmp(p.c_str(),path.c_str())==0;}))fail(c.source,c.line,"INCLUDE cycle detected");
                 stack_.push_back(path);auto nested=read(path);body(nested,path);stack_.pop_back();
-            } else if(c.enabled&&!isControl&&!isLayer&&!resultTiming&&c.name!="SETOPTION"&&c.name!="INCLUDE"&&c.name!="INFORMATION"&&c.name!="RESOLUTION"&&c.name!="CUSTOMOPTION"&&c.name!="CUSTOMFILE"&&c.name!="CUSTOMOFFSET"&&c.name!="IMAGE"&&c.name!="LR2FONT"&&!(document_.header.type==static_cast<int>(ScreenType::Select)&&selectBarWord(c.name))&&!(playLaneCount(document_.header.type)&&(c.name=="FADEOUT"||c.name=="CLOSE"))&&c.name!="TRANSCOLOR"&&!playNotePart(c.name)&&c.name!="DST_NOTE") {
+            } else if(c.enabled&&!isControl&&!isLayer&&!resultTiming&&c.name!="SETOPTION"&&c.name!="INCLUDE"&&c.name!="INFORMATION"&&c.name!="RESOLUTION"&&c.name!="CUSTOMOPTION"&&c.name!="CUSTOMFILE"&&c.name!="CUSTOMOFFSET"&&c.name!="IMAGE"&&c.name!="LR2FONT"&&c.name!="FONT"&&c.name!="ENDOFHEADER"&&!sceneWord(document_.header.type,c.name)&&!(document_.header.type==static_cast<int>(ScreenType::Select)&&selectBarWord(c.name))&&!(playLaneCount(document_.header.type)&&(c.name=="FADEOUT"||c.name=="CLOSE"))&&c.name!="TRANSCOLOR"&&!playNotePart(c.name)&&c.name!="DST_NOTE") {
                 if(unknownWords_.insert(c.name).second)warning(c,"Command preserved for later phases: "+c.name);
             }
         }
-        if(branch.inIf)document_.diagnostics.push_back({file,0,"Unclosed IF",false});
+        if(stack_.size()==1&&!branch.open.empty())document_.diagnostics.push_back({file,0,"Unclosed IF",false});
     }
 public:
     explicit Parser(Options options):options_(std::move(options)),values_(options_.initialOptions){}
@@ -362,7 +402,7 @@ public:
             Branch headerBranch;
             for(const auto& c:lines) {
                 control(c,headerBranch);
-                if(!headerBranch.skip) {
+                if(!headerBranch.skip()) {
                     if(c.name=="RESOLUTION") {
                         if(options_.headerOnly)readResolution(c);
                     } else header(c);

@@ -213,6 +213,18 @@ void beginSongEntry(const bms::Chart& chart){
  gSongIntro.start(duration);
 }
 bool songEntryActive(){return gSongIntro.active();}
+// An LR2 decide screen with #SKIP ends early on a key once that many milliseconds have passed.
+bool skipSongEntry(){
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+ if(!gSongIntro.active()||!gLr2DecideScene)return false;
+ const int skip=gLr2DecideScene->skipMilliseconds();
+ if(skip<=0||gSongIntro.elapsedMilliseconds()<skip)return false;
+ gSongIntro.reset();
+ return true;
+#else
+ return false;
+#endif
+}
 void drawSongEntry(HDC dc){
  RECT all{0,0,gWindowWidth,gWindowHeight};FillRect(dc,&all,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
 #ifdef BMS_ENABLE_SKIN_BINDINGS

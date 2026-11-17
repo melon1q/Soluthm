@@ -88,14 +88,25 @@ int wmain(int argc,wchar_t** argv){
     write(resolutionBody,L"#DST_IMAGE,0,0,0,0,1920,1080\n#DST_IMAGE,0,0,0,0,1280,720\n");
     inferredResolution=parse(skin);
     check(inferredResolution&&inferredResolution.document->header.width==640,"ambiguous image sizes preserve the SD default");
-    // LR2 has one condition state: the inner IF replaces the outer one and the first ENDIF closes both.
-    write(skin,L"#INFORMATION,0,T,A\n#SETOPTION,900,1\n#IF,900\n#SRC_OUTER\n#IF,999\n#SRC_INNER\n#ENDIF\n#SRC_AFTER\n#ENDIF\n#SRC_TAIL\n");
+    // IF nests: an inner block only narrows the outer one, and each ENDIF closes its own block.
+    write(skin,L"#INFORMATION,0,T,A\n#SETOPTION,900,1\n#IF,900\n#SRC_OUTER\n#IF,999\n#SRC_INNER\n#ELSE\n#SRC_INNER_ELSE\n#ENDIF\n#SRC_AFTER\n#ENDIF\n#SRC_TAIL\n"
+        L"#IF,999\n#SRC_SKIPPED\n#IF,900\n#SRC_SKIPPED_INNER\n#ELSE\n#SRC_SKIPPED_ELSE\n#ENDIF\n#SRC_SKIPPED_AFTER\n#ELSE\n#SRC_OUTER_ELSE\n#ENDIF\n");
     auto nested=parse(skin);
-    check(nested&&find(*nested.document,"SRC_OUTER").enabled&&!find(*nested.document,"SRC_INNER").enabled&&
-        find(*nested.document,"SRC_AFTER").enabled&&find(*nested.document,"SRC_TAIL").enabled,"nested IF must follow LR2's flat condition state");
+    const auto on=[](const Result& r,const char* name){return find(*r.document,name).enabled;};
+    check(nested&&on(nested,"SRC_OUTER")&&!on(nested,"SRC_INNER")&&on(nested,"SRC_INNER_ELSE")&&on(nested,"SRC_AFTER")&&on(nested,"SRC_TAIL"),
+        "nested IF inside a true block");
+    check(!on(nested,"SRC_SKIPPED")&&!on(nested,"SRC_SKIPPED_INNER")&&!on(nested,"SRC_SKIPPED_ELSE")&&!on(nested,"SRC_SKIPPED_AFTER")&&
+        on(nested,"SRC_OUTER_ELSE"),"nested IF inside a false block stays skipped, including its ELSE");
     const auto warned=[](const Result& r,const char* text){return std::any_of(r.diagnostics.begin(),r.diagnostics.end(),
         [&](const auto& d){return !d.error&&d.message.find(text)!=std::string::npos;});};
-    check(warned(nested,"Nested IF")&&warned(nested,"ENDIF without"),"nested IF and stray ENDIF diagnostics");
+    check(!warned(nested,"ENDIF without")&&!warned(nested,"Unclosed IF"),"balanced nesting has no control warnings");
+    // An INCLUDE shares the condition state: its ENDIF may close the including file's IF.
+    write(root/L"shared/close.csv",L"#SRC_INSIDE\n#ENDIF\n");
+    write(root/L"shared/open.csv",L"#IF,999\n");
+    write(skin,L"#INFORMATION,0,T,A\n#SETOPTION,900,1\n#IF,900\n#INCLUDE,shared/close.csv\n#SRC_CLOSED\n#INCLUDE,shared/open.csv\n#SRC_OPENED\n#ENDIF\n#SRC_END\n");
+    auto shared=parse(skin);
+    check(shared&&on(shared,"SRC_INSIDE")&&on(shared,"SRC_CLOSED")&&!on(shared,"SRC_OPENED")&&on(shared,"SRC_END")&&
+        !warned(shared,"ENDIF without")&&!warned(shared,"Unclosed IF"),"INCLUDE shares the IF state with the including file");
     write(skin,L"#INFORMATION,0,T,A\n#IF,no-number\n#SRC_BAD_ID\n#ELSE\n#SRC_FALLBACK\n#ENDIF\n#ELSE\n#SRC_STRAY_ELSE\n#ENDIF\n#SETOPTION,x\n#IF,999\n#SRC_OPEN\n");
     auto tolerant=parse(skin);
     check(tolerant&&!find(*tolerant.document,"SRC_BAD_ID").enabled&&find(*tolerant.document,"SRC_FALLBACK").enabled&&
@@ -120,6 +131,18 @@ int wmain(int argc,wchar_t** argv){
     auto chosen=parse(skin);check(chosen&&find(*chosen.document,"SRC_SECOND").enabled,"CUSTOMFILE default selects the wildcard include");
     write(skin,L"#INFORMATION,0,T,A\n#CUSTOMFILE,Parts,wildcard/*.csv,absent\n#INCLUDE,wildcard/*.csv\n");
     auto fallback=parse(skin);check(fallback&&find(*fallback.document,"SRC_FIRST").enabled,"missing CUSTOMFILE default falls back to the first match");
+    // "pattern|a|b" leaves out names containing a or b.
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,wildcard/*.csv|A|\n");
+    auto excluded=parse(skin);check(excluded&&find(*excluded.document,"SRC_SECOND").enabled,"wildcard exclusion skips a.csv");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,wildcard/*.csv|a|b\n");check(!parse(skin),"wildcard exclusion of every match is a missing include");
+    check(listWildcardChoices(root,skin,"wildcard/*.csv|b")==std::vector<std::string>{"a"},"wildcard choices honour exclusions");
+    write(skin,L"#INFORMATION,0,T,A\n#CUSTOMFILE,Parts,wildcard/*.csv|a,b\n#INCLUDE,wildcard/*.csv|a\n");
+    auto excludedChoice=parse(skin);check(excludedChoice&&find(*excludedChoice.document,"SRC_SECOND").enabled,"CUSTOMFILE pattern with exclusions matches the include");
+    write(skin,L"#INFORMATION,0,T,A\n#FONT,18,3,3,MS Gothic\n#LOADSTART,2200\n#LOADEND,2800\n#PLAYSTART,1000\n#SCRATCHSIDE,1,0\n#SKIP,250\n");
+    auto sceneWords=parse(skin);
+    check(sceneWords&&!warned(sceneWords,"FONT")&&!warned(sceneWords,"LOADSTART")&&!warned(sceneWords,"LOADEND")&&
+        !warned(sceneWords,"PLAYSTART")&&!warned(sceneWords,"SCRATCHSIDE"),"play scene words and FONT are read without warnings");
+    check(warned(sceneWords,"preserved for later phases: SKIP"),"SKIP outside the decide screen stays reported");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,*/a.csv\n");check(!parse(skin,preview),"directory wildcard accepted");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,wildcard/*.txt\n");
     check(!parse(skin)&&bool(parse(skin,preview)),"unmatched wildcard is a missing include");

@@ -198,11 +198,17 @@ struct PreviewScene::Impl {
     ID2D1Bitmap1* fontSheet(LoadedFont& loaded,int index);
     unsigned width{}, height{};
     int sceneMilliseconds{},startInputMilliseconds{},closeMilliseconds{},fadeoutMilliseconds{};
+    int skipMilliseconds{},loadStartMilliseconds{},loadEndMilliseconds{},playStartMilliseconds{};
+    std::array<int,2> scratchSide{};
     bool resultScreen{};
     std::size_t noteOrder{};
     bool hasBga{};
     std::optional<ScreenData> screen;
     ComPtr<ID2D1SolidColorBrush> textBrush;
+    // Blend 3 and above: a white texel inverts the target under a sprite; blend 4 multiplies
+    // the sprite with a copy of the target.
+    ComPtr<ID2D1Bitmap1> white, backdrop;
+    ComPtr<ID2D1Effect> placement, multiply;
     std::array<std::optional<std::size_t>,10> barBodies{},barLamps{},barLevels{},barRanks{};
     std::vector<std::size_t> barFlashes;
     std::array<std::array<std::optional<Destination>,maxSelectBars>,2> barPositions{};
@@ -290,6 +296,11 @@ void PreviewScene::setStretch(bool stretch) noexcept {
 }
 int PreviewScene::sceneMilliseconds() const noexcept {return impl_->sceneMilliseconds;}
 int PreviewScene::startInputMilliseconds() const noexcept {return impl_->startInputMilliseconds;}
+int PreviewScene::skipMilliseconds() const noexcept {return impl_->skipMilliseconds;}
+int PreviewScene::loadStartMilliseconds() const noexcept {return impl_->loadStartMilliseconds;}
+int PreviewScene::loadEndMilliseconds() const noexcept {return impl_->loadEndMilliseconds;}
+int PreviewScene::playStartMilliseconds() const noexcept {return impl_->playStartMilliseconds;}
+int PreviewScene::scratchSide(int player) const noexcept {return player==0||player==1?impl_->scratchSide[std::size_t(player)]:0;}
 int PreviewScene::closeMilliseconds() const noexcept {return impl_->closeMilliseconds;}
 int PreviewScene::fadeoutMilliseconds() const noexcept {return impl_->fadeoutMilliseconds;}
 
@@ -490,6 +501,10 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
     return std::nullopt;
 }
 
+namespace {
+// LR2 blends: 0 and 1 alpha, 2 add, 3 subtract, 4 multiply, 9 and 10 invert what is under the sprite.
+constexpr bool supportedBlend(int blend) noexcept {return (blend>=0&&blend<=4)||blend==9||blend==10;}
+}
 bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagnostics,bool play,const ScreenData* screen) {
     auto next=std::make_unique<Impl>();
     next->stretch=impl_->stretch;
@@ -505,6 +520,22 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         else if(resultScreen&&command.name=="STARTINPUT")duration=&next->startInputMilliseconds;
         else if((play||resultScreen)&&command.name=="FADEOUT") {duration=&next->fadeoutMilliseconds;limit=10000;}
         else if(play&&command.name=="CLOSE") {duration=&next->closeMilliseconds;limit=10000;}
+        else if(decide&&command.name=="SKIP")duration=&next->skipMilliseconds;
+        else if(play&&command.name=="LOADSTART")duration=&next->loadStartMilliseconds;
+        else if(play&&command.name=="LOADEND")duration=&next->loadEndMilliseconds;
+        else if(play&&command.name=="PLAYSTART")duration=&next->playStartMilliseconds;
+        else if(play&&command.name=="SCRATCHSIDE") {
+            // 1P and 2P scratch side: 0 left, 1 right. Empty fields keep the left side.
+            for(std::size_t player=0;player<2&&player+1<command.fields.size();++player) {
+                const auto& field=command.fields[player+1];
+                if(field.empty())continue;
+                int value{};
+                const auto [end,error]=std::from_chars(field.data(),field.data()+field.size(),value);
+                if(error==std::errc{}&&end==field.data()+field.size()&&(value==0||value==1))next->scratchSide[player]=value;
+                else diagnostics.push_back({command.source,command.line,"Invalid SCRATCHSIDE value",false});
+            }
+            continue;
+        }
         if(!duration)continue;
         const auto& field=command.fields[1];
         int value{};
@@ -619,11 +650,30 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
 
     std::optional<std::size_t> solidImages[2];
     ComPtr<IDWriteFactory> textFactory;
-    const auto makeTextFormat=[&](DWRITE_TEXT_ALIGNMENT align) {
+    ComPtr<IDWriteFontCollection> systemFonts;
+    // A #FONT declaration picks the face and weight: its first installed face, else Segoe UI.
+    const auto makeTextFormat=[&](DWRITE_TEXT_ALIGNMENT align,const SystemFontDeclaration* declared=nullptr) {
         ComPtr<IDWriteTextFormat> format;
         if(!textFactory&&FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
                     reinterpret_cast<IUnknown**>(textFactory.GetAddressOf()))))return format;
-        if(SUCCEEDED(textFactory->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_NORMAL,
+        std::wstring face=L"Segoe UI";
+        auto weight=DWRITE_FONT_WEIGHT_NORMAL;
+        if(declared) {
+            if(!systemFonts)textFactory->GetSystemFontCollection(&systemFonts);
+            for(const auto& name:declared->faces) {
+                const int n=MultiByteToWideChar(CP_UTF8,0,name.data(),int(name.size()),nullptr,0);
+                if(n<=0)continue;
+                std::wstring candidate(std::size_t(n),L'\0');
+                MultiByteToWideChar(CP_UTF8,0,name.data(),int(name.size()),candidate.data(),n);
+                UINT32 at{};BOOL exists=FALSE;
+                if(systemFonts&&SUCCEEDED(systemFonts->FindFamilyName(candidate.c_str(),&at,&exists))&&exists){face=candidate;break;}
+            }
+            // DX Library thickness 0-9; -1 is its default (6).
+            const int thickness=declared->thickness<0?6:std::clamp(declared->thickness,0,9);
+            weight=static_cast<DWRITE_FONT_WEIGHT>(std::clamp(thickness*100,100,900));
+            if(thickness==6)weight=DWRITE_FONT_WEIGHT_NORMAL;
+        }
+        if(SUCCEEDED(textFactory->CreateTextFormat(face.c_str(),nullptr,weight,
             DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,32.f,L"",&format))) {
             format->SetTextAlignment(align);
             format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -685,7 +735,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(!bga&&!solid&&!text&&!stage&&!banner&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
             warn(location,"Unsupported or undeclared SRC_IMAGE index: "+std::to_string(index)); continue;
         }
-        if(source.blend<0||source.blend>2) {
+        if(!supportedBlend(source.blend)) {
             warn(location,"Unsupported DST_IMAGE blend: "+std::to_string(source.blend)); continue;
         }
         if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))&&
@@ -713,10 +763,12 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(text) {
             if(source.values[2]<10||source.values[2]>16||
                (!select&&(!screen||screen->songText[source.values[2]-10].empty())))continue;
-            auto format=makeTextFormat(source.values[3]==1?DWRITE_TEXT_ALIGNMENT_CENTER:
-                source.values[3]==2?DWRITE_TEXT_ALIGNMENT_TRAILING:DWRITE_TEXT_ALIGNMENT_LEADING);
-            if(!format)continue;
             const int font=useFont(source.values[1]);
+            const int fontIndex=source.values[1];
+            const auto* declared=font<0&&fontIndex>=0&&std::size_t(fontIndex)<model->systemFonts.size()?&model->systemFonts[std::size_t(fontIndex)]:nullptr;
+            auto format=makeTextFormat(source.values[3]==1?DWRITE_TEXT_ALIGNMENT_CENTER:
+                source.values[3]==2?DWRITE_TEXT_ALIGNMENT_TRAILING:DWRITE_TEXT_ALIGNMENT_LEADING,declared);
+            if(!format)continue;
             next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{},std::move(format)});
             next->layers.back().font=font;
             continue;
@@ -900,6 +952,10 @@ void PreviewScene::releaseDevice() {
     impl_->banner.Reset();
     impl_->bannerUploadFailed=false;
     impl_->textBrush.Reset();
+    impl_->white.Reset();
+    impl_->backdrop.Reset();
+    impl_->placement.Reset();
+    impl_->multiply.Reset();
     for(auto& layer:impl_->layers)layer.color.Reset();
     for(auto& image:impl_->images)image.bitmap.Reset();
     impl_->context.Reset();
@@ -1050,7 +1106,7 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
         }
         const bool colored=std::any_of(layer.source.destinations.begin(),layer.source.destinations.end(),
             [](const Destination& key){return key[7]!=255||key[8]!=255||key[9]!=255;});
-        if(!colored && layer.source.blend!=2)continue;
+        if(!colored&&layer.source.blend<=1)continue;
         if(FAILED(target->CreateEffect(CLSID_D2D1ColorMatrix,&layer.color)) ||
            FAILED(layer.color->SetValue(D2D1_COLORMATRIX_PROP_ALPHA_MODE,D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED))) {
             releaseDevice();
@@ -1062,6 +1118,20 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
        FAILED(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),&impl_->textBrush))) {
         releaseDevice();
         return false;
+    }
+    const bool blends=std::any_of(impl_->layers.begin(),impl_->layers.end(),[](const Impl::Layer& layer){return layer.source.blend>=3;});
+    if(blends) {
+        const std::uint32_t texel=0xffffffffu;
+        const auto opaque=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+        if(FAILED(target->CreateBitmap(D2D1::SizeU(1,1),&texel,4,&opaque,&impl_->white))||
+           FAILED(target->CreateEffect(CLSID_D2D12DAffineTransform,&impl_->placement))||
+           FAILED(target->CreateEffect(CLSID_D2D1Blend,&impl_->multiply))||
+           FAILED(impl_->multiply->SetValue(D2D1_BLEND_PROP_MODE,D2D1_BLEND_MODE_MULTIPLY))) {
+            releaseDevice();
+            return false;
+        }
+        impl_->multiply->SetInputEffect(1,impl_->placement.Get());
     }
     impl_->context=target;
     return true;
@@ -1200,6 +1270,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(spriteWidth<=0||spriteHeight<=0||src.right<=src.left||src.bottom<=src.top)return;
         const auto rotation=Matrix3x2F::Rotation(frame.angle,
             D2D1::Point2F(x+spriteWidth*frame.pivotX,y+spriteHeight*frame.pivotY));
+        const int blend=layer.source.blend;
+        const auto interpolation=layer.source.filter?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
         if(!layer.color) {
             transform(rotation);
             target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
@@ -1211,12 +1283,66 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         const D2D1_MATRIX_5X4_F color{
             frame.red,0,0,0, 0,frame.green,0,0, 0,0,frame.blue,0, 0,0,0,frame.alpha, 0,0,0,0};
         layer.color->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX,color);
-        transform(Matrix3x2F::Scale(spriteWidth/(src.right-src.left),spriteHeight/(src.bottom-src.top))*
-                             Matrix3x2F::Translation(x,y)*rotation);
+        const auto placed=Matrix3x2F::Scale(spriteWidth/(src.right-src.left),spriteHeight/(src.bottom-src.top))*
+                             Matrix3x2F::Translation(x,y)*rotation;
         const auto origin=D2D1::Point2F();
-        target->DrawImage(layer.color.Get(),&origin,&src,
-            layer.source.filter?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-            layer.source.blend==2?D2D1_COMPOSITE_MODE_PLUS:D2D1_COMPOSITE_MODE_SOURCE_OVER);
+        // Inverts the target under the sprite's rectangle; done twice it restores the pixels exactly.
+        const auto invert=[&]{
+            transform(Matrix3x2F::Scale(spriteWidth,spriteHeight)*Matrix3x2F::Translation(x,y)*rotation);
+            const auto unit=D2D1::RectF(0,0,1,1);
+            target->DrawImage(impl_->white.Get(),&origin,&unit,D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,D2D1_COMPOSITE_MODE_MASK_INVERT);
+        };
+        if(blend==4&&impl_->multiply) {
+            // Multiply: the blend effect reads a copy of the target, so the sprite's color scales what is under it.
+            ComPtr<ID2D1Image> current;
+            ComPtr<ID2D1Bitmap1> drawn;
+            target->GetTarget(&current);
+            if(current&&SUCCEEDED(current.As(&drawn))) {
+                const auto size=drawn->GetPixelSize();
+                if(!impl_->backdrop||impl_->backdrop->GetPixelSize().width!=size.width||impl_->backdrop->GetPixelSize().height!=size.height) {
+                    impl_->backdrop.Reset();
+                    const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+                        drawn->GetPixelFormat(),96,96);
+                    target->CreateBitmap(size,nullptr,0,&properties,&impl_->backdrop);
+                }
+                target->Flush();
+                if(impl_->backdrop&&SUCCEEDED(impl_->backdrop->CopyFromBitmap(nullptr,drawn.Get(),nullptr))) {
+                    // Only the sprite's source rectangle enters the effect graph.
+                    ComPtr<ID2D1Effect> crop;
+                    if(SUCCEEDED(target->CreateEffect(CLSID_D2D1Crop,&crop))) {
+                        crop->SetInputEffect(0,layer.color.Get());
+                        crop->SetValue(D2D1_CROP_PROP_RECT,D2D1::Vector4F(src.left,src.top,src.right,src.bottom));
+                        impl_->placement->SetInputEffect(0,crop.Get());
+                        impl_->placement->SetValue(D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX,
+                            static_cast<D2D1_MATRIX_3X2_F>(Matrix3x2F::Translation(-src.left,-src.top)*placed*output));
+                        impl_->placement->SetValue(D2D1_2DAFFINETRANSFORM_PROP_INTERPOLATION_MODE,
+                            layer.source.filter?D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_LINEAR:D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+                        impl_->multiply->SetInput(0,impl_->backdrop.Get());
+                        // Only the device-pixel bounds of the placed sprite are written back.
+                        const auto device=placed*output;
+                        float left=1e9f,top=1e9f,right=-1e9f,bottom=-1e9f;
+                        for(const auto corner:{D2D1::Point2F(x,y),D2D1::Point2F(x+spriteWidth,y),D2D1::Point2F(x,y+spriteHeight),D2D1::Point2F(x+spriteWidth,y+spriteHeight)}) {
+                            const auto local=D2D1::Point2F(src.left+(corner.x-x)*(src.right-src.left)/spriteWidth,src.top+(corner.y-y)*(src.bottom-src.top)/spriteHeight);
+                            const auto point=device.TransformPoint(local);
+                            left=std::min(left,point.x);top=std::min(top,point.y);right=std::max(right,point.x);bottom=std::max(bottom,point.y);
+                        }
+                        const auto bounds=D2D1::RectF(std::floor(left),std::floor(top),std::ceil(right),std::ceil(bottom));
+                        const auto corner=D2D1::Point2F(bounds.left,bounds.top);
+                        target->SetTransform(Matrix3x2F::Identity());
+                        target->DrawImage(impl_->multiply.Get(),&corner,&bounds,D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,D2D1_COMPOSITE_MODE_SOURCE_OVER);
+                        impl_->multiply->SetInput(0,nullptr);
+                        impl_->placement->SetInputEffect(0,nullptr);
+                        return;
+                    }
+                }
+            }
+        }
+        if(blend==3)invert();
+        transform(placed);
+        const auto mode=blend==2||blend==3?D2D1_COMPOSITE_MODE_PLUS:
+            blend==9||blend==10?D2D1_COMPOSITE_MODE_MASK_INVERT:D2D1_COMPOSITE_MODE_SOURCE_OVER;
+        target->DrawImage(layer.color.Get(),&origin,&src,interpolation,mode);
+        if(blend==3)invert();
     };
     const auto frameSource=[](const ImageFrame& frame) {
         return D2D1::RectF(float(frame.sourceX),float(frame.sourceY),float(frame.sourceX+frame.sourceWidth),

@@ -87,6 +87,11 @@ struct FontDeclaration {
     std::string path;
     Diagnostic location;
 };
+// #FONT: a system font (DX Library: size, thickness 0-9, font type, face names to try).
+struct SystemFontDeclaration {
+    int size{}, thickness=-1, type{};
+    std::vector<std::string> faces;
+};
 // Bar title text: an #LR2FONT index and a position relative to the bar.
 struct BarTitle {
     int font=-1;
@@ -96,6 +101,9 @@ struct ImageModel {
     std::vector<ImageDeclaration> images;
     // #LR2FONT declarations in order; SRC_TEXT and SRC_BAR_TITLE refer to them by index.
     std::vector<FontDeclaration> fonts;
+    // #FONT declarations in order. A text layer whose LR2FONT is unavailable draws with the
+    // system font of the same index when one is declared.
+    std::vector<SystemFontDeclaration> systemFonts;
     std::array<BarTitle,2> barTitles;
     std::vector<ImageSource> sources;
     // Indexed by LR2 lane (see playLaneUsed).
@@ -253,6 +261,13 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             }
             if(valid)colorKey=next;
             else warn(c,"Invalid TRANSCOLOR; expected three RGB values from 0 through 255");
+        } else if(c.name=="FONT") {
+            SystemFontDeclaration font;
+            if(c.fields.size()>1&&!read(c,1,font.size))font.size=0;
+            if(c.fields.size()>2&&!read(c,2,font.thickness))font.thickness=-1;
+            if(c.fields.size()>3&&!read(c,3,font.type))font.type=0;
+            for(std::size_t i=4;i<c.fields.size();++i)if(!c.fields[i].empty())font.faces.push_back(c.fields[i]);
+            out.systemFonts.push_back(std::move(font));
         } else if(c.name=="LR2FONT") {
             out.fonts.push_back({c.fields.size()>1?c.fields[1]:std::string{},location(c)});
         } else if(select&&(c.name=="SRC_BAR_TITLE"||c.name=="DST_BAR_TITLE")) {

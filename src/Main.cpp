@@ -855,6 +855,7 @@ void saveDisplaySettings();
 void beginSelectedChart(bool practice = false);
 void beginSongEntry(const bms::Chart&);
 bool songEntryActive();
+bool skipSongEntry();
 void drawSongEntry(HDC);
 
 void drawPreviewNotes(HDC);
@@ -6700,7 +6701,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if((wParam==VK_BACK||wParam==VK_ESCAPE)&&navigateSongFolder(true))return 0;
         if(summaryInput(message,wParam,lParam,window))return 0;
     if (handleBrowseShortcut(message, wParam, lParam)) return 0;
-        if (gLoading) { if (wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); } return 0; }
+        if (gLoading) {
+            if (wParam == VK_ESCAPE) { gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); }
+            else if (wParam == VK_RETURN && (lParam & (1LL << 30)) == 0 && skipSongEntry()) InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
         if (gCapturingBindings) {
             if (wParam == VK_ESCAPE) { cancelKeyBindingCapture(); return 0; }
             if (gCaptureAwaitRelease || (lParam & (1LL << 30)) != 0) return 0;

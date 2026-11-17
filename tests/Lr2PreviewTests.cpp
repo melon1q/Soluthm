@@ -551,6 +551,44 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(215,45,16,32,64,"unrotated destination must be empty");
     first.pixel(310,50,136,16,32,"premultiplied DDS over BMP");
     first.pixel(510,310,255,255,255,"wildcard image without CUSTOMFILE uses the first match");
+    {
+        // LR2 blends 3 (subtract), 4 (multiply), 9 and 10 (invert) over the 16,32,64 background.
+        const auto blendPath=std::filesystem::path(argv[1])/"LR2files"/"Blend"/"blend.lr2skin";
+        std::filesystem::create_directories(blendPath.parent_path());
+        std::ofstream(blendPath,std::ios::binary)<<
+            "#INFORMATION,0,Blend Test,SevenMania\n"
+            "#IMAGE,LR2files\\Shared\\bg.BMP\n"
+            "#IMAGE,LR2files\\Shared\\sheet.png\n"
+            "#IMAGE,LR2files\\Shared\\sheet2.png\n"
+            "#SRC_IMAGE,0,0,0,0,-1,-1\n"
+            "#DST_IMAGE,0,0,0,0,640,480,0,255,255,255,255,1\n"
+            "#SRC_IMAGE,0,1,2,0,2,2\n"
+            "#DST_IMAGE,0,0,0,100,40,40,0,255,8,16,32,3\n"
+            "#SRC_IMAGE,0,2,0,0,1,1\n"
+            "#DST_IMAGE,0,0,100,100,40,40,0,255,255,255,255,4\n"
+            "#SRC_IMAGE,0,1,2,0,2,2\n"
+            "#DST_IMAGE,0,0,200,100,40,40,0,255,255,255,255,9\n"
+            "#SRC_IMAGE,0,1,2,0,2,2\n"
+            "#DST_IMAGE,0,0,300,100,40,40,0,255,255,255,255,10\n"
+            "#SRC_IMAGE,0,1,2,0,2,2\n"
+            "#DST_IMAGE,0,0,400,100,40,40,0,255,255,255,255,7\n";
+        auto blendSkin=parse(blendPath);
+        require(bool(blendSkin),"blend fixture parse");
+        PreviewScene blends;
+        require(blends.load(*blendSkin.document,blendSkin.diagnostics),"blend fixture load");
+        const auto blendWarnings=std::count_if(blendSkin.diagnostics.begin(),blendSkin.diagnostics.end(),
+            [](const auto& d){return d.message.find("Unsupported DST_IMAGE blend")!=std::string::npos;});
+        require(blendWarnings==1,"only the undefined blend 7 is reported");
+        PreviewSurface surface;
+        require(blends.prepare(surface.drawing.Get()),"blend upload");
+        surface.render(blends,0);
+        surface.pixel(20,120,8,16,32,"blend 3 subtracts the tinted sprite");
+        surface.pixel(120,120,0,0,64,"blend 4 multiplies the blue sprite with the target");
+        surface.pixel(220,120,239,223,191,"blend 9 inverts the target");
+        surface.pixel(320,120,239,223,191,"blend 10 inverts the target");
+        surface.pixel(60,120,16,32,64,"subtract leaves pixels outside the sprite unchanged");
+        surface.pixel(160,120,16,32,64,"multiply leaves pixels outside the sprite unchanged");
+    }
     first.render(scene,500);
     first.pixel(90,50,136,80,32,"second sprite with interpolated position, RGB and opacity");
     first.pixel(50,50,16,32,64,"sprite moved away");
