@@ -218,6 +218,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     for(std::size_t i=0;i<lr2VolumeChannels.size();++i)frame.volumes[i]=gVolumes[lr2VolumeChannels[i]]/100.f;
     frame.hiSpeed=gNoteSpeed;
     frame.judgeTiming=gTimingOffsets.judgeMs;
+    frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
     frame.laneCover=gLaneCoverPercent;
     frame.autoJudge=gAutoJudgeMode;
     frame.screenMode=gScreenMode;
@@ -369,6 +370,7 @@ void pressLr2OptionButton(int id,bool increment) {
         }
         case 57: postSetting(ID_SPEED,static_cast<int>(std::lround(gNoteSpeed*4))+(increment?1:-1));break;
         case 74: postSetting(ID_JUDGE_TIMING_OFFSET,gTimingOffsets.judgeMs+(increment?1:-1));break;
+        case 55: postSetting(ID_HI_SPEED_FIX,(static_cast<int>(gHiSpeedFix)+(increment?1:bms::hiSpeedFixCount-1))%bms::hiSpeedFixCount);break;
         case 46: case 50:
             if(gLaneCoverPercent>0)laneCoverOn=gLaneCoverPercent;
             postSetting(ID_LANE_COVER,gLaneCoverPercent>0?0:laneCoverOn>0?laneCoverOn:20);
@@ -384,6 +386,9 @@ void pressLr2OptionButton(int id,bool increment) {
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
     }
 }
+
+// Buttons that step through values, which a right click steps backwards.
+bool lr2SteppingButton(int id) {return id==11||id==40||id==55||id==57||id==74;}
 
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
@@ -411,6 +416,18 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         const int notches=gSongListWheelRemainder/WHEEL_DELTA;
         gSongListWheelRemainder%=WHEEL_DELTA;
         if(notches)navigateSongList(notches>0?-1:1,std::abs(notches));
+        return true;
+    }
+    // Right click turns a stepping button the other way (hi-speed down, the previous gauge, ...).
+    if((message==WM_RBUTTONDOWN||message==WM_RBUTTONDBLCLK)&&!gLr2SliderDrag) {
+        POINT point{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
+        if(window!=gWindow)MapWindowPoints(window,gWindow,&point,1);
+        const auto control=gLr2SelectScene->selectControlAt(float(point.x),float(point.y));
+        if(!control||!lr2SteppingButton(control->button))return false;
+        SetFocus(gList);
+        if(control->button==11)cycleKeyModeFilter(false);
+        else pressLr2OptionButton(control->button,false);
+        InvalidateRect(gWindow,nullptr,FALSE);
         return true;
     }
     const bool press=message==WM_LBUTTONDOWN||message==WM_LBUTTONDBLCLK;
@@ -456,7 +473,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
                 resetLr2SelectControls();
                 openSettings();
                 return true;
-            } else pressLr2OptionButton(id,control->increment(float(point.x),float(point.y)));
+            } else pressLr2OptionButton(id,id==57||control->increment(float(point.x),float(point.y)));
             InvalidateRect(gWindow,nullptr,FALSE);
         }
         return true;

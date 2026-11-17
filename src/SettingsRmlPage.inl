@@ -32,6 +32,8 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     if (id == ID_FPS) {for (size_t i=0;i<frameRateValues.size();++i) add(frameRateValues[i],frameRateLabels[i]);if(gTargetFps>0&&std::find(frameRateValues.begin(),frameRateValues.end(),gTargetFps)==frameRateValues.end())add(gTargetFps,L"사용자 설정: "+std::to_wstring(gTargetFps)+L" FPS");}
     else if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE){add(-1,L"스킨 설정");add(0,L"폰트");add(1,L"이미지");}
     else if (id == ID_SPEED) for(int i=2;i<=40;++i) add(i,number(i/4.0,2)+L"x");
+    else if (id == ID_HI_SPEED_FIX) { int i=0; for(auto s:{L"끔",L"시작 BPM",L"최대 BPM",L"주 BPM",L"최소 BPM",L"일정 (BPM 변화 무시)"}) add(i++,s); }
+    else if (id == ID_SELECT_FPS) { add(60,L"60 FPS"); add(120,L"120 FPS"); }
     else if (id == ID_BGA_DARKNESS) for(int i=0;i<=100;i+=10) add(i,std::to_wstring(i)+L"%");
     else if (id == ID_NOTE_HEIGHT) add(36,L"36 px");
     else if (id == ID_JUDGEMENT_PROFILE) { int i=0; for(auto s:{L"BASIC",L"EASY",L"NORMAL",L"HARD"}) add(i++,s); }

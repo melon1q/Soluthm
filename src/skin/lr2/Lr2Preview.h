@@ -127,6 +127,8 @@ struct SelectFrame {
     // 1 suggest, 2 realtime, and screenMode 0 window, 1 borderless, 2 fullscreen.
     double hiSpeed=1;
     int judgeTiming{},laneCover{},autoJudge{},screenMode{};
+    // HI-SPEED FIX: 0 off, 1 start, 2 max, 3 main, 4 min BPM, 5 constant.
+    int hiSpeedFix{};
     bool bgaEnabled=true,scoreGraph=true;
     // Gauge of the selected chart's best clear as a gauge cell (0 groove, 1 survival, 3 easy), or -1.
     int bestGauge=-1;

@@ -24,6 +24,7 @@
 <div id="page-gameplay" style="display:none"><h2>플레이</h2>
 <h3>판정 · 속도</h3>
 <div class="row"><label for="game-speed">노트 배속</label><div class="ctl stepper"><select id="game-speed"></select><button id="game-speed-dec" class="step">−</button><button id="game-speed-inc" class="step">+</button></div></div>
+<div class="row"><label for="game-hs-fix">HI-SPEED FIX</label><div class="ctl"><select id="game-hs-fix"></select></div></div>
 <div class="row"><label>게이지 모드</label><div class="ctl"><select id="game-gauge" style="display:none"></select><div class="seg"><button id="game-gauge:0">NORMAL</button><button id="game-gauge:1">EASY</button><button id="game-gauge:2">HARD</button></div></div></div>
 <div class="row"><label for="game-accuracy">정확도 제한</label><div class="ctl"><select id="game-accuracy"></select></div></div>
 <div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다. F5로도 재시작할 수 있습니다.</div>
@@ -45,6 +46,7 @@
 <div class="row"><label for="resolution">해상도</label><div class="ctl"><select id="resolution"></select></div></div>
 <div class="row"><label for="display-lr2-aspect">LR2 스킨 화면 비율</label><div class="ctl"><select id="display-lr2-aspect"></select></div></div>
 <div class="row"><label for="graphics-fps">프레임 목표</label><div class="ctl"><select id="graphics-fps"></select></div></div>
+<div class="row"><label for="select-fps">선곡 화면 프레임</label><div class="ctl"><select id="select-fps"></select></div></div>
 <div class="row"><label for="custom-fps">직접 지정 (1~1500)</label><div class="ctl"><input id="custom-fps" type="range" min="1" max="1500" step="1" /><div id="custom-fps-value" class="range-value"></div></div></div>
 <div class="row"><label>저지연 기능</label><div class="ctl"><select id="low-latency" style="display:none"></select><div class="seg"><button id="low-latency:0">끔</button><button id="low-latency:1">NVIDIA Reflex</button></div></div></div>
 <h3>렌더링</h3>

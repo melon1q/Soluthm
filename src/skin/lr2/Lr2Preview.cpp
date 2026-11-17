@@ -508,13 +508,14 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 72: return bgaEnabled?0:2;      // On, autoplay only, off.
         case 75: return autoJudge?1:0;
         case 80: return screenMode?1:0;      // Window, fullscreen.
+        case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then SevenMania's constant.
         case 12: case 13: case 14: case 15: case 57: case 74: return 0;
     }
     // Features SevenMania lacks, held at their first ("none") cell: difficulty filter, text viewer,
     // tag reset, replay, effects/EQ/pitch, 2P and battle options, random, assist, flip, HS-FIX,
     // turntable side, ghost, BGA size, targets, replay saving, IR, help pages and the course editor.
     // The autoplay (16) and main help (200) launchers stay unsupported: their pictures look usable.
-    if(id==10||(id>=17&&id<=29)||id==32||id==33||(id>=41&&id<=45)||id==51||(id>=54&&id<=56)||id==58||
+    if(id==10||(id>=17&&id<=29)||id==32||id==33||(id>=41&&id<=45)||id==51||id==54||id==56||id==58||
        id==71||id==73||id==76||id==77||id==83||(id>=92&&id<=96)||(id>=201&&id<=206)||id==210||
        (id>=230&&id<=234)||(id>=240&&id<=243)||id==253||(id>=260&&id<=268))
         return 0;
@@ -523,7 +524,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 
 bool SelectFrame::clickableButton(int id) noexcept {
     return selectPanelButton(id)||id==11||id==12||id==13||id==14||id==15||id==40||id==46||id==50||
-        id==57||id==70||id==72||id==74||id==75;
+        id==55||id==57||id==70||id==72||id==74||id==75;
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
@@ -545,8 +546,9 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 79: return pick(screenMode,{L"WINDOW",L"BORDERLESS",L"FULLSCREEN"});
         case 80: return pick(autoJudge,{L"OFF",L"SUGGEST",L"REALTIME"});
         case 84: return laneCover>0?L"SUDDEN":L"OFF";
+        case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
     }
-    // Random, assist, flip, ghost and HS-FIX for either side: SevenMania has none of them.
+    // Random, assist, flip and ghost for either side: SevenMania has none of them.
     return isOptionText(ref)?L"OFF":L"";
 }
 

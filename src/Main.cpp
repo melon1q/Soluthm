@@ -57,6 +57,8 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "SettingsController.h"
 #include "TextMarquee.h"
 #include "FramePacer.h"
+#include "HiSpeedFix.h"
+#include "SelectFrameClock.h"
 #include "ResultFade.h"
 #include "FrameStatistics.h"
 #include "LongNoteHold.h"
@@ -254,6 +256,7 @@ constexpr int ID_SUMMARY_GAUGE = 1265;
 constexpr int ID_TIMING_HINT=1052;
 constexpr int ID_INTRO_ENABLE=1097;
 constexpr int ID_PREVIEW_START=1099;
+constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -736,6 +739,17 @@ std::chrono::steady_clock::time_point gPlaybackLoadStarted{};
 std::chrono::steady_clock::time_point gTitleFadeOutStarted{};
 constexpr auto titleFadeDuration = std::chrono::milliseconds(250);
 double gNoteSpeed = 1.0;
+bms::HiSpeedFix gHiSpeedFix{bms::HiSpeedFix::Off};
+SelectFrameClock gSelectFrameClock;
+// Hi-speed of the play: the practice override or the setting, times the HI-SPEED FIX scale of the chart.
+double playHiSpeedScale(const bms::Chart& chart) {
+    static const bms::Chart* cached{};static std::size_t cachedNotes{};static bms::HiSpeedFix cachedFix{};static double scale=1;
+    if(cached!=&chart||cachedNotes!=chart.notes.size()||cachedFix!=gHiSpeedFix){
+        cached=&chart;cachedNotes=chart.notes.size();cachedFix=gHiSpeedFix;scale=bms::hiSpeedFixScale(chart,gHiSpeedFix);
+    }
+    return scale;
+}
+double playScrollPosition(const bms::Chart& chart,double seconds){return bms::fixedScrollPosition(chart,seconds,gHiSpeedFix);}
 // Test: the note height is fixed to the NoteGroup sheet cell height (36px); it is no longer a setting.
 constexpr int kFixedNoteHeight = 36;
 int gNoteHeight = kFixedNoteHeight;
@@ -1053,6 +1067,8 @@ void loadDisplaySettings() {
     // to the supported 0.50x–10.00x range.
     const UINT speed = GetPrivateProfileIntW(L"Display", L"SpeedSteps", 4, gSettingsFile.c_str());
     gNoteSpeed = std::clamp(static_cast<double>(speed) / 4.0, 0.5, 10.0);
+    gHiSpeedFix = static_cast<bms::HiSpeedFix>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"HiSpeedFix", 0, gSettingsFile.c_str())), 0, bms::hiSpeedFixCount - 1));
+    gSelectFrameClock.setFps(static_cast<int>(GetPrivateProfileIntW(L"Display", L"SelectFPS", SelectFrameClock::defaultFps, gSettingsFile.c_str())));
     gJudgementProfile = JudgementProfile::Normal;
     gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, 2));
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
@@ -1122,6 +1138,8 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Display", L"NoteAntialias", gNoteAntialias ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"JudgeLineOffset", judgeOffset.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"SpeedSteps", speed.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"HiSpeedFix", std::to_wstring(static_cast<int>(gHiSpeedFix)).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"SelectFPS", std::to_wstring(gSelectFrameClock.fps()).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"JudgementProfile", judgementProfile.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str(),gSettingsFile.c_str());
@@ -2227,7 +2245,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
                 gLr2Play.bestExScore=static_cast<int>(*record->bestExScore);
             auto& positions=gLr2Play.measurePositions;
             positions.reserve(chart.measureTimes.size());
-            for(double seconds:chart.measureTimes)positions.push_back(bms::scrollPositionSeconds(chart,seconds));
+            for(double seconds:chart.measureTimes)positions.push_back(playScrollPosition(chart,seconds));
             std::sort(positions.begin(),positions.end());
             gLr2PlayScene=std::move(result.scene);
             gLr2RuntimeErrors[static_cast<std::size_t>(options.screen)].clear();
@@ -4484,8 +4502,9 @@ void drawGameScreen(HDC dc) {
 
     // Scroll speed is FHD pixels per second scaled by the window height (the lane length), so the note
     // travel time matches FHD at every resolution, including 5:4/4:3 where gUiScale is width-limited.
-    const double pixelsPerSecond = 270.0 * bms::ui::scrollScale(gWindowHeight) * (gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed) * bms::speedAt(chart,gPlayhead);
-    const double scrollPosition = bms::scrollPositionSeconds(chart, bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale()));
+    const double pixelsPerSecond = 270.0 * bms::ui::scrollScale(gWindowHeight) * (gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed) *
+        playHiSpeedScale(chart) * (gHiSpeedFix==bms::HiSpeedFix::Constant?1.0:bms::speedAt(chart,gPlayhead));
+    const double scrollPosition = playScrollPosition(chart, bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale()));
     const double visibleBehind = 42.0 * gUiScale / std::max(0.001,std::abs(pixelsPerSecond));
     const double visibleAhead = (std::max(judgeY-top,fieldBottom-judgeY) + gNoteHeight) / std::max(0.001,std::abs(pixelsPerSecond));
     const double firstVisiblePosition = scrollPosition - visibleBehind - 0.01;
@@ -4586,7 +4605,7 @@ void drawGameScreen(HDC dc) {
 #endif
     const bool fullScan=chart.nonMonotonicScroll || pixelsPerSecond<=0 || gChartOptions.speedEffect!=L"off";
     const auto firstNote = fullScan?chart.notes.begin():std::lower_bound(chart.notes.begin(), chart.notes.end(), firstVisiblePosition,
-        [&](const bms::Note& note, double position) { return bms::scrollPositionSeconds(chart, note.timeSeconds) < position; });
+        [&](const bms::Note& note, double position) { return playScrollPosition(chart, note.timeSeconds) < position; });
     const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), fieldBottom };
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
     gGpuNotePass = gGpuFrame && directRaster && (!hybridRendererEnabled || lr2Play);
@@ -4658,7 +4677,7 @@ void drawGameScreen(HDC dc) {
     };
     auto drawNote = [&](size_t noteIndex) {
         const auto& note = chart.notes[noteIndex];
-        const double notePosition = bms::scrollPositionSeconds(chart, note.timeSeconds);
+        const double notePosition = playScrollPosition(chart, note.timeSeconds);
         double distance=(notePosition-scrollPosition)*pixelsPerSecond;
         distance*=bms::optionVisualSpeed(gChartOptions,note,gPlayhead,gFeedback.combo(),distance);
         const auto visual=bms::optionNoteVisual(gChartOptions,note,gPlayhead,distance);distance=visual.distance;
@@ -4680,7 +4699,7 @@ void drawGameScreen(HDC dc) {
 #endif
         const int noteHeight=std::max(1,static_cast<int>(baseNoteHeight*visual.scale));
         double tailY=headY;
-        if(note.longNote())tailY=noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
+        if(note.longNote())tailY=noteY((playScrollPosition(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
         const double drawTop=note.longNote()?std::min(headY,tailY):headY;
         const double drawBottom=note.longNote()?std::max(headY+noteHeight,tailY):headY+noteHeight;
         if(drawBottom<top || drawTop>fieldBottom)return false;
@@ -4716,7 +4735,7 @@ void drawGameScreen(HDC dc) {
         return true;
     };
     for (auto it = firstNote; it != chart.notes.end(); ++it) {
-        const double notePosition = bms::scrollPositionSeconds(chart, it->timeSeconds);
+        const double notePosition = playScrollPosition(chart, it->timeSeconds);
         if (!fullScan && notePosition > lastVisiblePosition) break;
         const size_t i = static_cast<size_t>(it - chart.notes.begin());
         if (gHit[i]) continue;
@@ -4733,7 +4752,7 @@ void drawGameScreen(HDC dc) {
             if (i >= firstIndex) break;
             if (gHit[i]) continue;
             const auto& note = chart.notes[i];
-            if (bms::scrollPositionSeconds(chart, note.timeSeconds + note.lengthSeconds) < firstVisiblePosition) continue;
+            if (playScrollPosition(chart, note.timeSeconds + note.lengthSeconds) < firstVisiblePosition) continue;
             ++visibleNotes;
             drawNote(i);
         }
@@ -4746,7 +4765,7 @@ void drawGameScreen(HDC dc) {
     }
     for(size_t i=0;i<chart.mines.size();++i) {
         const auto& mine=chart.mines[i];if(i<gMineHit.size() && gMineHit[i])continue;
-        double y=noteY((bms::scrollPositionSeconds(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);
+        double y=noteY((playScrollPosition(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);
         int height=gNoteHeight;
         RECT clip=noteBounds;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -4775,7 +4794,7 @@ void drawGameScreen(HDC dc) {
         const auto& note = chart.notes[hold.noteIndex()];
         const int x = layout.left(note.lane);
         const int right = layout.right(note.lane);
-        const double tailY=noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
+        const double tailY=noteY((playScrollPosition(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
         const double clippedTail=std::clamp(tailY,static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
         const int colorIndex = gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
         const COLORREF color = gPalette[colorIndex].color;
@@ -4787,7 +4806,7 @@ void drawGameScreen(HDC dc) {
     for(auto it=gReleasedLongNotes.begin();it!=gReleasedLongNotes.end();) {
         if(*it>=chart.notes.size()){it=gReleasedLongNotes.erase(it);continue;}
         const auto& note=chart.notes[*it];
-        const double tailY=noteY((bms::scrollPositionSeconds(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
+        const double tailY=noteY((playScrollPosition(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
         if(reverse?tailY<=judgeY:tailY>=judgeY){it=gReleasedLongNotes.erase(it);continue;}
         const int colorIndex=gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
         const double clippedTail=std::clamp(tailY,static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
@@ -7572,11 +7591,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         if (!gPlaying && !gShowingResult && !gLoading) {
             tickBrowseMedia();
-            if (gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()
+            // Animated select frames follow the select FPS setting (60 or 120), not the play frame target.
+            if ((gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()
 #ifdef BMS_ENABLE_SKIN_BINDINGS
                 || gLr2SelectActive
 #endif
-            ) {
+                ) && gSelectFrameClock.due(SelectFrameClock::Clock::now())) {
+                gSelectFrameClock.advance(SelectFrameClock::Clock::now());
                 InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
             }
         } else {gSelectionAudio.stopMusic();if(!gBrowseMediaKey.empty())stopBrowseMedia();}
@@ -7622,7 +7643,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 || gLr2SelectActive
 #endif
                 ;
-            const DWORD waitMs = hasPeriodicBrowseWork ? 33 : gShowResourceUsage ? 500 : INFINITE;
+            const DWORD waitMs = hasPeriodicBrowseWork ? std::min<DWORD>(33, gSelectFrameClock.waitMilliseconds(SelectFrameClock::Clock::now())) :
+                gShowResourceUsage ? 500 : INFINITE;
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (gShowResourceUsage && !hasPeriodicBrowseWork && waitResult == WAIT_TIMEOUT) {
                 gSystemResources.sample();
