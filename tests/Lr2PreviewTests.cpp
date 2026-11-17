@@ -26,10 +26,10 @@ struct PreviewSurface : Surface {
         drawing->SetTarget(bitmap.Get());
         drawing->SetDpi(96,96);
     }
-    void render(const PreviewScene& scene,double time,const PlayFrame* play=nullptr,const SelectFrame* select=nullptr) {
+    void render(const PreviewScene& scene,double time,const PlayFrame* play=nullptr,const SelectFrame* select=nullptr,double resultExitAge=-1.) {
         drawing->BeginDraw();
         drawing->Clear(D2D1::ColorF(0,0,0));
-        scene.draw(drawing.Get(),time,width,height,play,DrawPass::All,select);
+        scene.draw(drawing.Get(),time,width,height,play,DrawPass::All,select,resultExitAge);
         hr(drawing->EndDraw());
         context->CopyResource(staging.Get(),texture.Get());
     }
@@ -870,16 +870,28 @@ int wmain(int argc,wchar_t** argv) try {
 
     const auto resultPath=path.parent_path()/"result.lr2skin";
     std::ofstream(resultPath)<<"#INFORMATION,7,Result test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+        "#STARTINPUT,500,1600,500\n#SCENETIME,3000\n#FADEOUT,550\n"
         "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255,0,0,0,0,0,151\n"
+        "#SRC_IMAGE,0,111,0,0,1,1\n"
+        "#DST_IMAGE,0,0,40,0,10,10,0,0,255,255,255,1,0,0,0,500,2\n"
+        "#DST_IMAGE,0,500,40,0,10,10,0,255,255,255,255\n"
         "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,20,0,10,10,0,255,255,255,255,0,0,0,0,0,3\n";
     Options resultOptions;resultOptions.screen=ScreenType::Result;
     auto resultDocument=parse(resultPath,resultOptions);
     PreviewScene resultScene;
-    require(resultDocument&&resultScene.load(*resultDocument.document,resultDocument.diagnostics)&&resultScene.layerCount()==1,
-        "result graph timer is accepted on a result skin");
+    require(resultDocument&&resultScene.load(*resultDocument.document,resultDocument.diagnostics)&&resultScene.layerCount()==2,
+        "result graph and fadeout timers are accepted on a result skin");
+    require(resultScene.startInputMilliseconds()==500&&resultScene.sceneMilliseconds()==3000&&
+        resultScene.fadeoutMilliseconds()==550,"result timing declarations");
     require(std::count_if(resultDocument.diagnostics.begin(),resultDocument.diagnostics.end(),[](const auto& d){
         return d.message.starts_with("Unsupported destination timer");})==1,"timers without a source are still reported");
     require(resultScene.prepare(first.drawing.Get()),"result scene upload");
+    first.render(resultScene,2000);
+    first.pixel(45,5,0,0,0,"result exit layer is hidden before exit");
+    first.render(resultScene,2000,nullptr,nullptr,250);
+    first.pixel(45,5,128,128,128,"result exit uses its own elapsed time");
+    first.render(resultScene,2000,nullptr,nullptr,520);
+    first.pixel(45,5,255,255,255,"result exit holds the last frame");
     first.render(resultScene,100);
     first.pixel(5,5,0,255,0,"result timer layer is drawn");
     resultScene.releaseDevice();

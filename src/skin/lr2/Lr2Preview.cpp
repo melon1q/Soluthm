@@ -25,7 +25,7 @@ bool panelTimer(int timer) {
 }
 bool selectPanelButton(int id) {return id>=1&&id<=6;}
 bool selectVolumeSlider(int id) {return id>=17&&id<=19;}
-bool resultTimer(int timer) {return timer>=150&&timer<=152;}
+bool resultTimer(int timer) {return timer==2||(timer>=150&&timer<=152);}
 bool selectButton(int id) {return selectPanelButton(id)||id==11||id==12||id==15||id==40;}
 // Numbers that do not depend on a song: the clock and the three volume sliders.
 bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
@@ -185,7 +185,8 @@ struct PreviewScene::Impl {
     std::array<std::optional<BarTitleLayout>,2> barTitles;
     ID2D1Bitmap1* fontSheet(LoadedFont& loaded,int index);
     unsigned width{}, height{};
-    int sceneMilliseconds{},closeMilliseconds{},fadeoutMilliseconds{};
+    int sceneMilliseconds{},startInputMilliseconds{},closeMilliseconds{},fadeoutMilliseconds{};
+    bool resultScreen{};
     std::size_t noteOrder{};
     bool hasBga{};
     std::optional<ScreenData> screen;
@@ -268,6 +269,7 @@ std::size_t PreviewScene::imageCount() const noexcept {return impl_->images.size
 std::size_t PreviewScene::layerCount() const noexcept {return impl_->layers.size();}
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
 int PreviewScene::sceneMilliseconds() const noexcept {return impl_->sceneMilliseconds;}
+int PreviewScene::startInputMilliseconds() const noexcept {return impl_->startInputMilliseconds;}
 int PreviewScene::closeMilliseconds() const noexcept {return impl_->closeMilliseconds;}
 int PreviewScene::fadeoutMilliseconds() const noexcept {return impl_->fadeoutMilliseconds;}
 
@@ -451,21 +453,23 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
 bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagnostics,bool play,const ScreenData* screen) {
     auto next=std::make_unique<Impl>();
     if(screen)next->screen=*screen;
-    if(document.header.type==static_cast<int>(ScreenType::Decide))for(const auto& command:document.commands) {
-        if(!command.enabled||command.name!="SCENETIME"||command.fields.size()<2)continue;
+    const bool decide=document.header.type==static_cast<int>(ScreenType::Decide);
+    const bool resultScreen=document.header.type==static_cast<int>(ScreenType::Result);
+    next->resultScreen=resultScreen;
+    for(const auto& command:document.commands) {
+        if(!command.enabled||command.fields.size()<2)continue;
+        int* duration=nullptr;
+        int limit=30000;
+        if((decide||resultScreen)&&command.name=="SCENETIME")duration=&next->sceneMilliseconds;
+        else if(resultScreen&&command.name=="STARTINPUT")duration=&next->startInputMilliseconds;
+        else if((play||resultScreen)&&command.name=="FADEOUT") {duration=&next->fadeoutMilliseconds;limit=10000;}
+        else if(play&&command.name=="CLOSE") {duration=&next->closeMilliseconds;limit=10000;}
+        if(!duration)continue;
         const auto& field=command.fields[1];
         int value{};
         const auto [end,error]=std::from_chars(field.data(),field.data()+field.size(),value);
-        if(error==std::errc{}&&end==field.data()+field.size()&&value>0&&value<=30000)next->sceneMilliseconds=value;
-    }
-    if(play)for(const auto& command:document.commands) {
-        const bool close=command.name=="CLOSE";
-        if(!command.enabled||(!close&&command.name!="FADEOUT")||command.fields.size()<2)continue;
-        const auto& field=command.fields[1];
-        int value{};
-        const auto [end,error]=std::from_chars(field.data(),field.data()+field.size(),value);
-        if(error==std::errc{}&&end==field.data()+field.size()&&value>0&&value<=10000)
-            (close?next->closeMilliseconds:next->fadeoutMilliseconds)=value;
+        if(error==std::errc{}&&end==field.data()+field.size()&&value>=0&&value<=limit)*duration=value;
+        else diagnostics.push_back({command.source,command.line,"Invalid "+command.name+" duration",false});
     }
     next->width=document.header.width;
     next->height=document.header.height;
@@ -642,7 +646,6 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(source.blend<0||source.blend>2) {
             warn(location,"Unsupported DST_IMAGE blend: "+std::to_string(source.blend)); continue;
         }
-        const bool resultScreen=document.header.type==static_cast<int>(ScreenType::Result);
         if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))&&
            !(select&&(source.timer==11||panelTimer(source.timer)))&&!(resultScreen&&resultTimer(source.timer))) {
             warn(location,"Unsupported destination timer: "+std::to_string(source.timer)); continue;
@@ -985,7 +988,7 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
 }
 
 void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width,int height,
-                        const PlayFrame* play,DrawPass pass,const SelectFrame* select) const {
+                        const PlayFrame* play,DrawPass pass,const SelectFrame* select,double resultExitAge) const {
     if(select)impl_->controls.clear();
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
     const float scale=std::min(float(width)/impl_->width,float(height)/impl_->height);
@@ -1009,7 +1012,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         }
         return true;
     };
-    const auto selectTimer=[&](int timer) {
+    const auto screenTimer=[&](int timer) {
+        if(impl_->resultScreen&&timer==2)return resultExitAge;
         if(select&&panelTimer(timer))return timer<30?select->panelOn[timer-21]:select->panelOff[timer-31];
         if(select&&timer==11)return select->selectionAge;
         return milliseconds;
@@ -1018,8 +1022,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         const auto& source=layer.source;
         const bool judge=source.kind==LayerKind::Judge||source.kind==LayerKind::Combo;
         const double time=play?(judge&&source.timer<=0?play->judgementAge:play->timer(source.timer,milliseconds)):
-            selectTimer(source.timer);
-        const double spriteTime=play?(judge&&source.values[9]<=0?play->judgementAge:play->timer(source.values[9],milliseconds)):selectTimer(source.values[9]);
+            screenTimer(source.timer);
+        const double spriteTime=play?(judge&&source.values[9]<=0?play->judgementAge:play->timer(source.values[9],milliseconds)):screenTimer(source.values[9]);
         return sampleImage(source,layer.grid,time,w,h,impl_->width,impl_->height,spriteTime);
     };
     const auto judgeLayer=[&](LayerKind kind) -> const Impl::Layer* {

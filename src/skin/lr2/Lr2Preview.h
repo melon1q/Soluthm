@@ -106,14 +106,16 @@ public:
     bool prepare(ID2D1DeviceContext* target);
     void releaseDevice();
     void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height,
-              const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All,const SelectFrame* select=nullptr) const;
+              const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All,const SelectFrame* select=nullptr,
+              double resultExitAge=-1.) const;
     int selectCenter() const noexcept;
     std::optional<SelectBar> selectBar(int slot,int width,int height) const noexcept;
     std::optional<SelectControl> selectControlAt(float x,float y) const noexcept;
     bool updateSelectBanner(const std::filesystem::path& path);
     bool hasBga() const noexcept;
     int sceneMilliseconds() const noexcept;
-    // A play skin's #CLOSE (time the failure animation takes) and #FADEOUT, or 0.
+    int startInputMilliseconds() const noexcept;
+    // Play #CLOSE and play/result #FADEOUT, or 0.
     int closeMilliseconds() const noexcept;
     int fadeoutMilliseconds() const noexcept;
     ID2D1Bitmap* updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision);

@@ -388,6 +388,7 @@ std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2SelectScene;
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2DecideScene;
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2ResultScene;
 std::chrono::steady_clock::time_point gLr2ResultStart;
+std::chrono::steady_clock::time_point gLr2ResultExitStart;
 constexpr UINT_PTR ID_LR2_RESULT_ANIMATION=0xB58A;
 void loadLr2Result();
 std::array<std::wstring,8> gLr2RuntimeErrors;
@@ -1990,6 +1991,7 @@ void showBrowseView() {
     gSongIntro.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gLr2ResultScene.reset();
+    gLr2ResultExitStart={};
     KillTimer(gWindow,ID_LR2_RESULT_ANIMATION);
 #endif
     // Ask about the auto-adjust suggestion only after the player has seen the result and left it.
@@ -3875,6 +3877,23 @@ void drawBrowseDifficultyCarousel(HDC dc, const BrowsePanelLayout& panel, const 
 #include "SkinApplicationHost.inl"
 #endif
 #include "SongIntroHost.inl"
+void requestResultExit(bool clickSound=false) {
+    if(!gShowingResult||gResultFade.active())return;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2ResultScene) {
+        const auto now=std::chrono::steady_clock::now();
+        if(gLr2ResultExitStart==std::chrono::steady_clock::time_point{}&&
+           gLr2ResultStart!=std::chrono::steady_clock::time_point{}&&
+           now-gLr2ResultStart>=std::chrono::milliseconds(gLr2ResultScene->startInputMilliseconds())) {
+            if(clickSound)gAudio.triggerEffect(L"click");
+            beginLr2ResultExit(now);
+        }
+        return;
+    }
+#endif
+    if(clickSound)gAudio.triggerEffect(L"click");
+    showBrowseView();
+}
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "Lr2SelectHost.inl"
 #endif
@@ -6510,7 +6529,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case ID_RESCAN: gAudio.triggerEffect(L"click"); if(!gLoading&&!gPlaying){gSongPreview.clearCache();gBrowseAudioKey.clear();startLibraryValidation();} return 0;
         case ID_PLAY: gAudio.triggerEffect(L"click"); beginSelectedChart(); return 0;
         case ID_PRACTICE_PLAY: gAudio.triggerEffect(L"click"); openPracticeSetup(); return 0;
-        case ID_RESULT_NEXT: if (gResultFade.active()) return 0; gAudio.triggerEffect(L"click"); if (gShowingResult) showBrowseView(); return 0;
+        case ID_RESULT_NEXT: requestResultExit(true); return 0;
         case ID_PAUSE_RESUME: resumePlayback(); return 0;
         case ID_PAUSE_RESTART: restartPlayback(); return 0;
         case ID_PAUSE_QUIT: showBrowseView(); return 0;
@@ -6607,7 +6626,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (lane >= 0) { if((lParam&(1LL<<30))!=0&&gKeyboardPressed[lane])return 0;gKeyboardPressed[lane]=true;pressLane(lane); return 0; }
         } else if (gShowingResult) {
             if (gResultFade.active()) return 0;
-            if (wParam == VK_RETURN || wParam == VK_ESCAPE) { showBrowseView(); return 0; }
+            if (wParam == VK_RETURN || wParam == VK_ESCAPE) { requestResultExit(); return 0; }
             return 0;
         } else {
             if (wParam == VK_TAB) {
@@ -6662,7 +6681,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gPlaying && !gPaused && !gNoInputBenchmark) pausePlayback(false);
         gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
         for(int lane=0;lane<16;++lane)releaseLaneInput(lane);
-        if (gShowingResult && GetFocus() != gResultNext) showBrowseView();
+        if (gShowingResult && GetFocus() != gResultNext) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            if(!gLr2ResultScene)
+#endif
+                showBrowseView();
+        }
         break;
     case WM_ACCURACY_RESTART:
         if(gAccuracyRestartPending&&wParam==static_cast<WPARAM>(gPlaybackGeneration)){
@@ -6676,7 +6700,21 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(wParam==ID_SKIN_RETRY){retrySkinSelection();return 0;}
         if(wParam==ID_SKIN_ANIMATION){if(!gPlaying)InvalidateRect(window,nullptr,FALSE);return 0;}
-        if(wParam==ID_LR2_RESULT_ANIMATION){if(gShowingResult&&gLr2ResultScene)InvalidateRect(window,nullptr,FALSE);return 0;}
+        if(wParam==ID_LR2_RESULT_ANIMATION) {
+            if(gShowingResult&&gLr2ResultScene) {
+                using namespace std::chrono;
+                const auto now=steady_clock::now();
+                if(gLr2ResultExitStart!=steady_clock::time_point{}&&
+                   now-gLr2ResultExitStart>=milliseconds(gLr2ResultScene->fadeoutMilliseconds())) {
+                    showBrowseView();
+                } else if(gLr2ResultStart!=steady_clock::time_point{}&&gLr2ResultScene->sceneMilliseconds()>0&&
+                          now-gLr2ResultStart>=milliseconds(gLr2ResultScene->sceneMilliseconds())) {
+                    beginLr2ResultExit(now);
+                }
+                if(gShowingResult)InvalidateRect(window,nullptr,FALSE);
+            }
+            return 0;
+        }
 #endif
         if (wParam == ID_RESULT_FADE) {
             if (gResultFade.finished(ResultFade::Clock::now())) {
@@ -6745,8 +6783,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if(gShowingResult&&gLr2ResultScene&&!gResultFade.active()&&width>0&&height>0&&gBackBufferPixels) {
             const auto now=std::chrono::steady_clock::now();
             if(gLr2ResultStart==std::chrono::steady_clock::time_point{})gLr2ResultStart=now;
+            const double exitAge=gLr2ResultExitStart==std::chrono::steady_clock::time_point{}?-1.:
+                std::chrono::duration<double,std::milli>(now-gLr2ResultExitStart).count();
             if(presentLr2Screen(*gLr2ResultScene,
-                std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count(),width,height,true)) {
+                std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count(),width,height,true,nullptr,exitAge)) {
                 EndPaint(window,&ps);
                 return 0;
             }
@@ -6754,6 +6794,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gLr2ResultScene.reset();
             KillTimer(window,ID_LR2_RESULT_ANIMATION);
             gCompositionPresenter.reset();
+            if(exitAge>=0) {
+                EndPaint(window,&ps);
+                showBrowseView();
+                return 0;
+            }
         }
 #endif
         if (gBackBufferDc && gBackBufferBitmap) {
@@ -7311,7 +7356,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             // Browse shortcuts also work while the list or hidden-files control owns focus.
             if (gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN &&
                 (message.wParam == VK_RETURN || message.wParam == VK_ESCAPE)) {
-                if (!gResultFade.active()) showBrowseView();
+                requestResultExit();
                 continue;
             }
             if (!gPlaying && !gShowingResult && !gSettingsWindow && !gPracticeWindow && !gLoading &&

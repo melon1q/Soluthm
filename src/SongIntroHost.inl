@@ -128,11 +128,25 @@ void loadLr2Result() {
  }
  gLr2ResultScene=loadLr2Screen(gLr2ResultFile,options,data);
  gLr2ResultStart={};
- if(gLr2ResultScene)SetTimer(gWindow,ID_LR2_RESULT_ANIMATION,33,nullptr);
+ gLr2ResultExitStart={};
+ if(gLr2ResultScene&&!SetTimer(gWindow,ID_LR2_RESULT_ANIMATION,33,nullptr)) {
+  reportLr2Failure(ScreenType::Result,gLr2ResultFile,L"결과 애니메이션 타이머 시작 실패");
+  gLr2ResultScene.reset();
+ }
+}
+
+void beginLr2ResultExit(std::chrono::steady_clock::time_point now) {
+ if(gLr2ResultExitStart!=std::chrono::steady_clock::time_point{})return;
+ if(gLr2ResultScene->fadeoutMilliseconds()==0) {
+  showBrowseView();
+  return;
+ }
+ gLr2ResultExitStart=now;
+ InvalidateRect(gWindow,nullptr,FALSE);
 }
 
 bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,int width,int height,
-    bool showNativeControls=false,sevenmania::skin::lr2::SelectFrame* select=nullptr) {
+    bool showNativeControls=false,sevenmania::skin::lr2::SelectFrame* select=nullptr,double resultExitAge=-1.) {
  gCompositionPresenter.setModernDrawing(true);
  // The topmost DirectComposition target covers child controls. A sibling
  // output surface leaves the native result navigation button visible.
@@ -145,14 +159,14 @@ bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,
  gCompositionPresenter.setFrameOverlay(nullptr);
  gCompositionPresenter.setFrameForeground(nullptr);
  gCompositionPresenter.setFrameIntro(nullptr);
- struct DrawData {sevenmania::skin::lr2::PreviewScene& scene;double elapsed;sevenmania::skin::lr2::SelectFrame* select;};
- DrawData data{scene,elapsed,select};
+ struct DrawData {sevenmania::skin::lr2::PreviewScene& scene;double elapsed;sevenmania::skin::lr2::SelectFrame* select;double resultExitAge;};
+ DrawData data{scene,elapsed,select,resultExitAge};
  return gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
   {[](void* payload,ID2D1RenderTarget* drawing,int w,int h) {
    const auto& frame=*static_cast<DrawData*>(payload);
    drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
    frame.scene.draw(static_cast<ID2D1DeviceContext*>(drawing),frame.elapsed,w,h,nullptr,
-       sevenmania::skin::lr2::DrawPass::All,frame.select);
+       sevenmania::skin::lr2::DrawPass::All,frame.select,frame.resultExitAge);
   },&data});
 }
 bool presentLr2Decide(int width,int height) {

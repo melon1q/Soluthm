@@ -290,6 +290,8 @@ class Parser {
             const std::string_view name=c.name;
             const bool isLayer=(name.starts_with("SRC_")||name.starts_with("DST_"))&&
                 layerKind(name.substr(4),true,true,document_.header.type==static_cast<int>(ScreenType::Select)).has_value();
+            const bool resultTiming=document_.header.type==static_cast<int>(ScreenType::Result)&&
+                (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT");
             control(c,branch);c.enabled=isControl||!branch.skip;
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);
@@ -299,7 +301,7 @@ class Parser {
                 if(stack_.size()>=options_.limits.includeDepth)fail(c.source,c.line,"INCLUDE depth limit exceeded");
                 if(std::any_of(stack_.begin(),stack_.end(),[&](const auto& p){return _wcsicmp(p.c_str(),path.c_str())==0;}))fail(c.source,c.line,"INCLUDE cycle detected");
                 stack_.push_back(path);auto nested=read(path);body(nested,path);stack_.pop_back();
-            } else if(c.enabled&&!isControl&&!isLayer&&c.name!="SETOPTION"&&c.name!="INCLUDE"&&c.name!="INFORMATION"&&c.name!="RESOLUTION"&&c.name!="CUSTOMOPTION"&&c.name!="CUSTOMFILE"&&c.name!="CUSTOMOFFSET"&&c.name!="IMAGE"&&c.name!="LR2FONT"&&!(document_.header.type==static_cast<int>(ScreenType::Select)&&selectBarWord(c.name))&&!(playLaneCount(document_.header.type)&&(c.name=="FADEOUT"||c.name=="CLOSE"))&&c.name!="TRANSCOLOR"&&!playNotePart(c.name)&&c.name!="DST_NOTE") {
+            } else if(c.enabled&&!isControl&&!isLayer&&!resultTiming&&c.name!="SETOPTION"&&c.name!="INCLUDE"&&c.name!="INFORMATION"&&c.name!="RESOLUTION"&&c.name!="CUSTOMOPTION"&&c.name!="CUSTOMFILE"&&c.name!="CUSTOMOFFSET"&&c.name!="IMAGE"&&c.name!="LR2FONT"&&!(document_.header.type==static_cast<int>(ScreenType::Select)&&selectBarWord(c.name))&&!(playLaneCount(document_.header.type)&&(c.name=="FADEOUT"||c.name=="CLOSE"))&&c.name!="TRANSCOLOR"&&!playNotePart(c.name)&&c.name!="DST_NOTE") {
                 if(unknownWords_.insert(c.name).second)warning(c,"Command preserved for later phases: "+c.name);
             }
         }

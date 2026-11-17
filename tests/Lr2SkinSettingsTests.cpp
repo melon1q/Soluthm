@@ -158,6 +158,27 @@ int wmain(int argc,wchar_t** argv) {
         gLr2Play.resetTimers(0.);
         require(gLr2Play.gaugeSamples==0,"restarting clears the result gauge history");
         SendMessageW(gSettingsWindow,WM_CLOSE,0,0);pump();
+        const auto exitSkin=output/L"result-exit.lr2skin";
+        writeText(exitSkin,"#INFORMATION,7,Result exit,Test\n#STARTINPUT,500\n#FADEOUT,550\n"
+            "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255\n");
+        sevenmania::skin::lr2::Options exitOptions;
+        exitOptions.screen=ScreenType::Result;
+        gLr2ResultScene=inspectLr2Scene(exitSkin,exitOptions).scene;
+        require(bool(gLr2ResultScene),"result exit fixture loads");
+        using namespace std::chrono;
+        gShowingResult=true;
+        gLr2ResultStart=steady_clock::now();
+        requestResultExit();
+        require(gLr2ResultExitStart==steady_clock::time_point{},"early input leaves the result open");
+        gLr2ResultStart-=seconds(1);
+        requestResultExit();
+        const auto exitStart=gLr2ResultExitStart;
+        require(exitStart!=steady_clock::time_point{}&&gShowingResult,"accepted input starts the exit animation");
+        requestResultExit();
+        require(gLr2ResultExitStart==exitStart,"repeated input does not restart the exit animation");
+        gLr2ResultExitStart-=seconds(1);
+        SendMessageW(gWindow,WM_TIMER,ID_LR2_RESULT_ANIMATION,0);
+        require(!gShowingResult&&!gLr2ResultScene,"completed fade returns to song selection");
         std::cout<<"LR2 skin settings: scan, per-screen selection, custom choices, guards and restart passed.\n";
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';result=1;}
     if(gSettingsWindow)SendMessageW(gSettingsWindow,WM_CLOSE,0,0);if(gWindow)DestroyWindow(gWindow);

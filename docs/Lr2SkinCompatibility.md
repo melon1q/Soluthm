@@ -22,7 +22,7 @@
 | 플레이 | `NOTE`/`LN_*`/`MINE`, `JUDGELINE`, `LINE`, `NOWJUDGE_1P`, `NOWCOMBO_1P`, `GROOVEGAUGE`, `NUMBER`, `BGA`, `BARGRAPH`(진행도·점수), `SLIDER` 6(곡 위치), `FADEOUT`, `CLOSE` | 타이머 2(종료 페이드)·3(실패)·48(풀콤보), 42·44·46·446, 50~57(폭발), 70~77(홀드), 100~107/120~127(키), 140(박자). 옵션 200~207(현재 랭크), 220~227(확정 랭크) |
 | 선곡 | `BAR_BODY`, `BAR_TITLE`, `BAR_LEVEL`, `BAR_LAMP`, `BAR_RANK`, `BAR_FLASH`, `BAR_CENTER`, `BAR_AVAILABLE`, 배너(102), `TEXT` 10~16, `NUMBER`, `BUTTON`, `SLIDER`, `BARGRAPH`(레벨), `ONMOUSE` | 타이머 11(선택 변경), 21~26/31~36(패널). 옵션은 아래 "선곡 화면의 조건" |
 | 결정 | `IMAGE`, `TEXT` 10~16, 스테이지 이미지(100), `SCENETIME` | 옵션 52/53, 150~155, 190/191 |
-| 결과 | `IMAGE`, `TEXT`, `NUMBER`, `GAUGECHART_1P` | 타이머 150~152(화면 시작부터 진행). 옵션 90/91(클리어·실패), 300번대(랭크) |
+| 결과 | `IMAGE`, `TEXT`, `NUMBER`, `GAUGECHART_1P`, `STARTINPUT`, `SCENETIME`, `FADEOUT` | 타이머 2(선곡 복귀 페이드), 150~152(화면 시작부터 진행). 옵션 90/91(클리어·실패), 300번대(랭크) |
 
 선곡 화면에서 동작하는 조작: 버튼 1~6(패널 열기·닫기), 11(키 모드 필터), 12(정렬), 15(곡 시작),
 40(게이지: 노멀 → 하드 → 이지 순환),
@@ -98,6 +98,8 @@
   시작~끝 시간에 걸쳐 왼쪽부터 드러나고, 중간에 실패하면 거기서 끊긴다. 결과 스킨이 지정돼 있으면
   SevenMania 기본 플레이 스킨을 사용해도 게이지를 기록한다. `GAUGECHART_2P`는 읽지 않는다.
 - 결과의 숫자 173(이전 최고 콤보)과 175(최고 콤보와의 차이)는 이번 플레이 전 기록이 있을 때만 그린다.
+- 결과 화면은 `STARTINPUT`의 첫 시간 값 이후에 복귀 입력을 받는다. `SCENETIME`이 양수면 시간이 지나면
+  자동으로 복귀를 시작한다. `FADEOUT` 동안 타이머 2 레이어를 그리고 그 뒤 선곡으로 이동한다.
 
 ### 키 모드
 
@@ -122,10 +124,10 @@
 | `Play_half/play_7_half.lr2skin` | 73 | 58 | 2P 쪽 노트 선언 40건(7KEY에서는 쓰지 않음), 조건 247·248, `AUTO_*` 노트 |
 | `Select/select.lr2skin` | 229 | 301 | 패널 설정 상태, 기록 숫자, 버튼·슬라이더 일부, 타이머 17·101~117, 블렌드 10 |
 | `Decide/decide.lr2skin` | 18 | 13 | 대표 난이도는 HYPER로 지정하며, 채보의 실제 스테이지 이미지 없이 집계 |
-| `Result/result.lr2skin` | 80 | 55 | 목표·최고 기록 비교 숫자, 타이머 2(페이드아웃) |
+| `Result/result.lr2skin` | 81 | 53 | 목표·최고 기록 비교 숫자 |
 
-모든 화면에서 아직 다루지 않는 명령: `FONT`(시스템 글꼴 지정), `STARTINPUT`, `LOADSTART`/`LOADEND`,
-`PLAYSTART`, `SKIP`, `SCRATCHSIDE`. `FADEOUT`은 플레이 화면에서만 쓴다. 블렌드 3 이상(감산·곱셈 등)은 그리지 않는다.
+모든 화면에서 아직 다루지 않는 명령: `FONT`(시스템 글꼴 지정), `LOADSTART`/`LOADEND`,
+`PLAYSTART`, `SKIP`, `SCRATCHSIDE`. 블렌드 3 이상(감산·곱셈 등)은 그리지 않는다.
 선곡 전용: `BAR_MY_LAMP`, `BAR_RIVAL*`(라이벌), `MOUSECURSOR`(시스템 커서를 그대로 씀), `README`(곡 폴더의
 텍스트 보기), `HELPFILE`, `RELOADBANNER`.
 
