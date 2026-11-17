@@ -50,7 +50,7 @@ int wmain(int argc,wchar_t** argv) {
     int result=0;
     try {
         std::filesystem::copy_file(argv[1],config);gSettingsFile=config;
-        const auto theme=output/L"skins/LR2files/Theme/T";
+        const auto theme=output/L"Theme/T";
         writeText(theme/L"play.lr2skin","#INFORMATION,0,Test Play,Author\n#CUSTOMOPTION,Side,900,Left,Right\n"
             "#CUSTOMFILE,Frame,LR2files\\Theme\\T\\frame\\*.png,a\n");
         writeText(theme/L"select.lr2skin","#INFORMATION,5,Test Select,Author\n");
@@ -69,8 +69,11 @@ int wmain(int argc,wchar_t** argv) {
         bms::Chart chart;chart.path=L"synthetic.bms";chart.title=L"Lr2Settings";chart.playable=true;chart.initialBpm=120;
         gCharts={chart};gActiveChartIndex=0;buildSongGroups();rebuildSongRows();
 
-        loadLr2SkinSettings();
-        require(gLr2SkinRoot.empty()&&gLr2PlayFile.empty(),"fresh settings must not select an LR2 skin");
+        const auto oldRoot=output/L"external";
+        writeText(oldRoot/L"outside.lr2skin","#INFORMATION,5,Outside,Author\n");
+        writeLr2IniPath(L"Root",oldRoot);
+        loadLr2SkinSettings(output);
+        require(sameLr2SkinFile(gLr2SkinRoot,output/L"Theme")&&gLr2PlayFile.empty(),"default search folder near the executable");
         openSettings();require(gSettingsWindow&&gRmlSettingsPageActive,"settings did not open");
         ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(5);
         const auto value=[](const char* id){return gRmlSettingsPage.value(id);};
@@ -89,16 +92,18 @@ int wmain(int argc,wchar_t** argv) {
         require(value("lr2-play7")=="none"&&value("lr2-custom-screen")=="none"&&value("lr2-custom-value")=="none","empty LR2 section state");
         paintPage(output/L"lr2-skin-page-empty.png");
 
-        // The folder dialog itself is modal; the test supplies its result.
-        gLr2SkinRoot=output/L"skins";gLr2SkinsScanned=false;saveLr2SkinSettings();syncLr2SkinSettings();
-        require(gLr2Skins.size()==5,"scan must list every skin header under the folder");
+        require(gLr2Skins.size()==5,"the skin page automatically scans Theme instead of the old folder");
+        writeText(theme/L"play5.lr2skin","#INFORMATION,1,Test Five,Author\n");
+        selectSettingsCategory(1);
+        selectSettingsCategory(5);
+        require(gLr2Skins.size()==6,"reopening the skin tab discovers newly installed skins");
         const auto playIndex=skinIndex(play);
         require(handleLr2SkinSetting("lr2-play7",skinIndex(select))&&gLr2PlayFile.empty()&&value("lr2-play7")=="none",
             "a skin of another screen type must be refused");
         require(handleLr2SkinSetting("lr2-play7","4096")&&gLr2PlayFile.empty(),"out-of-range skin index accepted");
         require(handleLr2SkinSetting("lr2-play7",playIndex)&&samePath(gLr2PlayFile,play),"play skin selection");
         require(value("lr2-play7")==playIndex,"play skin selection is shown");
-        require(samePath(readLr2IniPath(L"Play7"),play)&&samePath(readLr2IniPath(L"Root"),gLr2SkinRoot),"selection was not written to the settings file");
+        require(samePath(readLr2IniPath(L"Play7"),play)&&samePath(readLr2IniPath(L"Root"),oldRoot),"only the screen assignment is saved");
         // The fixture skins have headers only, so each is reported as unusable instead of failing silently.
         require(gLr2SlotError[2].find(L"DST_NOTE")!=std::wstring::npos&&gLr2SlotError[0].empty(),"unloadable play skin must be reported");
         handleLr2SkinSetting("lr2-play7","none");
@@ -138,15 +143,15 @@ int wmain(int argc,wchar_t** argv) {
         // Restart: saved files come back; a missing one falls back for that screen only.
         SendMessageW(gSettingsWindow,WM_CLOSE,0,0);pump();
         for(const auto& slot:lr2ScreenSlots())slot.file->clear();
-        gLr2SkinRoot.clear();loadLr2SkinSettings();
+        loadLr2SkinSettings(output);
         require(samePath(gLr2PlayFile,play)&&samePath(gLr2SelectFile,select)&&samePath(gLr2DecideFile,decide)&&
-            samePath(gLr2ResultFile,resultSkin)&&samePath(gLr2SkinRoot,output/L"skins"),"selection was not restored");
-        std::filesystem::remove(play);loadLr2SkinSettings();
+            samePath(gLr2ResultFile,resultSkin)&&samePath(gLr2SkinRoot,output/L"Theme"),"selection was not restored");
+        std::filesystem::remove(play);loadLr2SkinSettings(output);
         require(gLr2PlayFile.empty()&&samePath(gLr2SelectFile,select),"a missing skin file must only disable its own screen");
 
         openSettings();ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(5);
         require(value("lr2-play7")=="none"&&value("lr2-select")==skinIndex(select),"reopened page did not reflect the restored state");
-        require(handleLr2SkinSetting("lr2-root-clear","")&&gLr2SkinRoot.empty()&&gLr2SelectFile.empty()&&gLr2ResultFile.empty()&&
+        require(handleLr2SkinSetting("lr2-clear","")&&gLr2Skins.size()==5&&gLr2SelectFile.empty()&&gLr2ResultFile.empty()&&
             readLr2IniPath(L"Select").empty()&&value("lr2-select")=="none","clearing must disable every LR2 screen");
         require(!handleLr2SkinSetting("key-mode","1"),"non-LR2 controls must pass through");
         using sevenmania::skin::lr2::ScreenType;

@@ -95,8 +95,8 @@
 <div id="skin-path" class="hint"></div>
 <div class="hint">스킨 변경은 SevenMania 런처의 스킨 탭에서 할 수 있습니다.</div>
 <h3>LR2 스킨</h3>
-<div class="row"><div class="name">스킨 폴더</div><div id="lr2-root" class="hint">지정되지 않음</div></div>
-<div class="actions"><button id="lr2-root-browse">폴더 선택</button><button id="lr2-rescan">다시 검색</button><button id="lr2-root-clear">LR2 스킨 사용 안 함</button></div>
+<div class="row"><div class="name">자동 검색 폴더</div><div id="lr2-root" class="hint"></div></div>
+<div class="actions"><button id="lr2-rescan">다시 검색</button><button id="lr2-clear">LR2 스킨 사용 안 함</button></div>
 <div class="row"><label for="lr2-select">선곡</label><div class="ctl"><select id="lr2-select" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-decide">곡 시작</label><div class="ctl"><select id="lr2-decide" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-play7">7KEY 플레이</label><div class="ctl"><select id="lr2-play7" style="white-space: nowrap; overflow: hidden;"></select></div></div>

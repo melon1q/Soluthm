@@ -1,7 +1,6 @@
 // LR2 skin selection on the settings skin page. Included by Main.cpp before SettingsRmlPage.inl.
 // The command line still overrides these values for one run and is never written back.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-constexpr int ID_LR2_ROOT_BROWSE=1295;
 struct Lr2ScreenSlot {
     const char* element;
     const wchar_t* iniKey;
@@ -20,7 +19,6 @@ std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
 }
 std::filesystem::path gLr2SkinRoot;
 std::vector<sevenmania::skin::lr2::SkinEntry> gLr2Skins;
-bool gLr2SkinsScanned{};
 int gLr2CustomScreen{};
 std::string gLr2CustomItem;
 
@@ -66,13 +64,13 @@ std::filesystem::path readLr2IniPath(const wchar_t* key) {
 }
 void saveLr2SkinSettings() {
     if(gLr2CommandLine)return;
-    writeLr2IniPath(L"Root",gLr2SkinRoot);
     for(const auto& slot:lr2ScreenSlots())writeLr2IniPath(slot.iniKey,*slot.file);
 }
 // A screen whose file is gone keeps using the SevenMania skin; the others are unaffected.
-void loadLr2SkinSettings() {
+void loadLr2SkinSettings(const std::filesystem::path& executableDirectory=executableFolder()) {
+    gLr2SkinRoot=executableDirectory/L"Theme";
+    gLr2SkinsScanned=false;
     if(gLr2CommandLine||gSettingsFile.empty())return;
-    gLr2SkinRoot=readLr2IniPath(L"Root");
     for(const auto& slot:lr2ScreenSlots()) {
         const auto path=readLr2IniPath(slot.iniKey);
         std::error_code error;
@@ -155,8 +153,8 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
         gLr2Skins=gLr2SkinRoot.empty()?std::vector<sevenmania::skin::lr2::SkinEntry>{}:sevenmania::skin::lr2::findSkins(gLr2SkinRoot);
     }
     const bool allowed=!gLr2CommandLine&&!gPlaying&&!gShowingResult&&!gLoading;
-    gRmlSettingsPage.setText("lr2-root",gLr2SkinRoot.empty()?"지정되지 않음":lr2Utf8(gLr2SkinRoot.wstring()));
-    for(const char* id:{"lr2-root-browse","lr2-root-clear","lr2-rescan"})gRmlSettingsPage.setEnabled(id,allowed);
+    gRmlSettingsPage.setText("lr2-root",lr2Utf8(gLr2SkinRoot.wstring()));
+    for(const char* id:{"lr2-clear","lr2-rescan"})gRmlSettingsPage.setEnabled(id,allowed);
     const auto slots=lr2ScreenSlots();
     Options assigned;
     for(std::size_t index=0;index<slots.size();++index) {
@@ -237,25 +235,9 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
     const std::wstring state=!status.empty()?status:gLr2CommandLine?L"명령줄 인자로 지정한 LR2 스킨을 사용 중입니다. 이번 실행에서는 여기서 바꿀 수 없습니다.":
         !gCompositionEnabled?L"LR2 스킨은 GPU 렌더링이 켜져 있어야 표시됩니다.":
         !failures.empty()?L"불러올 수 없는 스킨이 있습니다. 해당 화면은 SevenMania 스킨으로 표시됩니다."+failures:
-        gLr2SkinRoot.empty()?L"LR2files 폴더(또는 스킨이 든 폴더)를 지정하면 화면별로 스킨을 고를 수 있습니다.":
-        L"스킨 "+std::to_wstring(gLr2Skins.size())+L"개를 찾았습니다. 지원 화면: 선곡, 곡 시작, 7KEY 플레이, 결과.";
+        gLr2Skins.empty()?L"실행 파일 옆 Theme 폴더에 LR2 스킨 폴더를 넣어 주세요.":
+        L"스킨 "+std::to_wstring(gLr2Skins.size())+L"개를 찾았습니다.";
     gRmlSettingsPage.setText("lr2-status",lr2Utf8(state));
-}
-
-void chooseLr2SkinRoot() {
-    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
-    DWORD flags{};
-    if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog)))||FAILED(dialog->GetOptions(&flags)))return;
-    dialog->SetOptions(flags|FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_NOCHANGEDIR);
-    dialog->SetTitle(L"LR2files 폴더 또는 LR2 스킨이 들어 있는 폴더 선택");
-    Microsoft::WRL::ComPtr<IShellItem> item;
-    PWSTR text{};
-    if(FAILED(dialog->Show(gSettingsWindow))||FAILED(dialog->GetResult(&item))||FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&text)))return;
-    gLr2SkinRoot=text;
-    CoTaskMemFree(text);
-    gLr2SkinsScanned=false;
-    saveLr2SkinSettings();
-    syncLr2SkinSettings();
 }
 
 // Returns true when the element belongs to this section, handled or not.
@@ -270,12 +252,9 @@ bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
     if(id=="lr2-custom-item"){gLr2CustomItem=value=="none"?std::string{}:value;syncLr2SkinSettings();return true;}
     if(gLr2CommandLine){syncLr2SkinSettings();return true;}
     if(gPlaying||gShowingResult||gLoading){syncLr2SkinSettings(L"곡 선택 화면에서 변경하세요.");return true;}
-    if(id=="lr2-root-browse"){PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,ID_LR2_ROOT_BROWSE,0);return true;}
     if(id=="lr2-rescan"){gLr2SkinsScanned=false;syncLr2SkinSettings();return true;}
     const auto slots=lr2ScreenSlots();
-    if(id=="lr2-root-clear") {
-        gLr2SkinRoot.clear();
-        gLr2SkinsScanned=false;
+    if(id=="lr2-clear") {
         for(const auto& slot:slots)slot.file->clear();
         saveLr2SkinSettings();
         applyLr2SkinSettings();

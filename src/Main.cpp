@@ -436,6 +436,7 @@ void reportLr2Failure(sevenmania::skin::lr2::ScreenType screen,const std::filesy
 sevenmania::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin);
 bool gLr2CommandLine{};      // LR2 skins came from the command line: this run only, not saved.
 bool gLr2SelectAttempted{};  // Cleared when the select skin or its options change.
+bool gLr2SkinsScanned{};
 bool gLr2SelectGpuFailed{};
 unsigned gLr2PlayWidth{},gLr2PlayHeight{};
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
@@ -5341,6 +5342,9 @@ void refreshAllNativeSettings();
 void selectSettingsCategory(int category) {
     if (gCapturingBindings) cancelKeyBindingCapture();
     gSettingsCategory = std::clamp(category, 0, 6);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gSettingsCategory==5)gLr2SkinsScanned=false;
+#endif
     hideSettingsPreviewOverlay();
     // Prepare the migrated page before replacing the visible native surface.
     if (showRmlSettingsPage()) return;
@@ -5431,9 +5435,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         return 0;
     case WM_RML_SETTINGS_ACTION:
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(wParam==ID_LR2_ROOT_BROWSE){chooseLr2SkinRoot();return 0;}
-#endif
         if(wParam==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();syncRmlSettingsState();return 0;}
         if (wParam==ID_BIND) { hideSettingsPreviewOverlay(); beginKeyBindingCapture(); }
         else if (wParam==IDCANCEL) { if(gCapturingBindings) cancelKeyBindingCapture(); }
