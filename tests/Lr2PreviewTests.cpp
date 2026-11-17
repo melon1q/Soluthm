@@ -716,16 +716,16 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(405,315,255,255,255,"level beyond the limit fills the graph");
     require(*bars.option(78)&&!*bars.option(73),"level beyond the graph");
     barScene.releaseDevice();
-    PreviewSurface wide(1280,720);
+    PreviewSurface wide(1920,1080);
     bars.scroll=0;
     require(barScene.prepare(wide.drawing.Get()),"wide select upload");
     wide.render(barScene,0,nullptr,&bars);
-    wide.pixel(205,310,0,0,0,"letterbox leaves the bar centered");
-    require(!barScene.selectControlAt(205,310),"letterbox hit testing uses the centered canvas");
+    wide.pixel(305,460,0,0,0,"letterbox leaves the bar centered at FHD");
+    require(!barScene.selectControlAt(305,460),"letterbox hit testing uses the centered canvas");
     barScene.setStretch(true);
     wide.render(barScene,0,nullptr,&bars);
-    wide.pixel(205,310,0,255,0,"stretch expands the bar across the wider canvas");
-    const auto stretchedHit=barScene.selectControlAt(205,310);
+    wide.pixel(305,460,0,255,0,"stretch expands the bar across the FHD canvas");
+    const auto stretchedHit=barScene.selectControlAt(305,460);
     require(stretchedHit&&stretchedHit->row==42,"stretched hit testing matches the pixels");
     barScene.releaseDevice();
 

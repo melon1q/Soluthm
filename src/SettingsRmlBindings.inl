@@ -35,7 +35,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"judge-position",ID_JUDGE_POSITION,RmlSettingBinding::Range},
         {"screen-mode",ID_SCREEN_MODE,RmlSettingBinding::Select},
         {"resolution",ID_RESOLUTION,RmlSettingBinding::Select},
-        {"lr2-aspect",ID_LR2_ASPECT,RmlSettingBinding::Select},
+        {"display-lr2-aspect",ID_LR2_ASPECT,RmlSettingBinding::Select},
         {"gpu-enabled",ID_COMPOSITION,RmlSettingBinding::Check},
         {"direct-composition",ID_DIRECT_COMPOSITION,RmlSettingBinding::Check},
         {"low-latency",ID_LOW_LATENCY,RmlSettingBinding::Select},

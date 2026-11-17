@@ -75,10 +75,14 @@ int wmain(int argc,wchar_t** argv) {
         ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(5);
         const auto value=[](const char* id){return gRmlSettingsPage.value(id);};
         selectSettingsCategory(1);
-        require(value("lr2-aspect")=="0","display page defaults to the original LR2 aspect ratio");
-        require(settingsController().set(ID_LR2_ASPECT,1).applied&&gLr2Stretch,"stretch applies");
-        syncRmlSettingsState();
-        require(value("lr2-aspect")=="1"&&
+        const auto aspectBinding=std::find_if(rmlSettingBindings().begin(),rmlSettingBindings().end(),
+            [](const auto& binding){return binding.command==ID_LR2_ASPECT;});
+        require(aspectBinding!=rmlSettingBindings().end(),"display page binds the LR2 aspect setting");
+        require(value(aspectBinding->element)=="0","display page defaults to the original LR2 aspect ratio");
+        require(!handleLr2SkinSetting(aspectBinding->element,"1"),"the skin page must let the display setting reach its binding");
+        require(postSetting(aspectBinding->command,1),"stretch setting queued");
+        pump();
+        require(gLr2Stretch&&value(aspectBinding->element)=="1"&&
             GetPrivateProfileIntW(L"Display",L"Lr2Stretch",0,gSettingsFile.c_str())==1,"stretch is shown and saved");
         require(settingsController().set(ID_LR2_ASPECT,0).applied&&!gLr2Stretch,"letterbox applies again");
         selectSettingsCategory(5);
