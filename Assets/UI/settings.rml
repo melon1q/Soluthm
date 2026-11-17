@@ -67,6 +67,12 @@
 <h3>곡 미리듣기</h3>
 <div class="row"><label for="song-preview">하이라이트 재생</label><div class="ctl"><input id="song-preview" type="checkbox" /></div></div>
 <div class="row"><label for="preview-volume">미리듣기 음량</label><div class="ctl"><input id="preview-volume" type="range" min="0" max="100" step="1" value="0" /><div id="preview-volume-value" class="range-value">0%</div></div></div>
+<h3>시스템 사운드</h3>
+<div class="row"><div class="name">효과음 폴더</div><div id="system-sound-folder" class="hint">기본 효과음</div></div>
+<div class="actions"><button id="system-sound-pick">효과음 폴더 선택...</button><button id="system-sound-clear">기본 효과음 사용</button></div>
+<div class="row"><div class="name">음악(BGM) 폴더</div><div id="system-bgm-folder" class="hint">기본 선곡 음악</div></div>
+<div class="actions"><button id="system-bgm-pick">음악 폴더 선택...</button><button id="system-bgm-clear">기본 선곡 음악 사용</button></div>
+<div class="hint">beatoraja 사운드 세트와 같은 이름을 씁니다. 음악: select(선곡 반복), decide. 효과음: scratch, f-open, f-close, o-open, o-close, o-change, playready, playstop, clear, fail, resultclose, click, levelchange. 확장자는 wav · flac · ogg · mp3 순서로 찾고, 없는 소리는 기본 소리(또는 무음)를 씁니다. 선곡 음악은 곡 미리듣기가 나오는 동안 5% 이하로 줄어듭니다.</div>
 <h3>소리 보정</h3>
 <div class="row"><label for="audio-latency">오디오 레이턴시</label><div class="ctl"><input id="audio-latency" type="range" min="-200" max="200" step="1" value="0" /><div id="audio-latency-value" class="range-value">0 ms</div></div></div>
 <div class="hint">소리가 화면보다 늦게 들리면 + 값을 올립니다. 노트 화면, 판정, BGA가 함께 이동하며 키음 재생 시점은 바뀌지 않습니다.</div>

@@ -101,6 +101,12 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     gRmlSettingsPage.setText("skin-state","이 빌드에서는 외부 스킨을 지원하지 않습니다.");
 #endif
     syncLr2SkinSettings();
+    const auto folderText=[](const std::filesystem::path& folder,const char* fallback){
+        if(folder.empty())return std::string(fallback);std::error_code ec;
+        return settingsUtf8(folder.wstring()+(std::filesystem::is_directory(folder,ec)?L"":L" [찾을 수 없음]"));};
+    gRmlSettingsPage.setText("system-sound-folder",folderText(gSystemSoundFolders.sound,"기본 효과음"));
+    gRmlSettingsPage.setText("system-bgm-folder",folderText(gSystemSoundFolders.bgm,"기본 선곡 음악"));
+    for(auto id:{"system-sound-pick","system-sound-clear","system-bgm-pick","system-bgm-clear"})gRmlSettingsPage.setEnabled(id,!gPlaying&&!gLoading);
     gRmlSettingsPage.setText("settings-status", status.empty() ? "변경사항이 자동으로 저장됩니다." : settingsUtf8(status));
 }
 void hideRmlSettingsPage() {
@@ -149,6 +155,9 @@ bool showRmlSettingsPage() {
                 }
                 if(id=="graphics-fps"&&value=="-2"){return;}
                 if (id == "settings-close") { PostMessageW(gSettingsWindow, WM_CLOSE, 0, 0); return; }
+                for(const auto& [name,action]:{std::pair{"system-sound-pick",RML_ACTION_PICK_SOUND_FOLDER},{"system-sound-clear",RML_ACTION_CLEAR_SOUND_FOLDER},
+                        {"system-bgm-pick",RML_ACTION_PICK_BGM_FOLDER},{"system-bgm-clear",RML_ACTION_CLEAR_BGM_FOLDER}})
+                    if(id==name){PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return;}
                 if (id == "controller-settings") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_ACTION, ID_CONTROLLER_SETTINGS, 0); return; }
                 for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"game-preview",1},{"settings-help",ID_HELP}})
                     if(id==name) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return; }

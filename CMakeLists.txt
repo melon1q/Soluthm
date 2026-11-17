@@ -138,6 +138,10 @@ target_include_directories(BmsFrameTests PRIVATE src)
 target_link_libraries(BmsFrameTests PRIVATE winmm)
 add_test(NAME BmsFrameTests COMMAND BmsFrameTests)
 
+add_executable(BmsSystemSoundTests tests/SystemSoundTests.cpp)
+target_include_directories(BmsSystemSoundTests PRIVATE src)
+add_test(NAME BmsSystemSoundTests COMMAND BmsSystemSoundTests)
+
 add_executable(BmsLatestEffectTests tests/LatestEffectTests.cpp)
 target_include_directories(BmsLatestEffectTests PRIVATE src)
 add_test(NAME BmsLatestEffectTests COMMAND BmsLatestEffectTests)

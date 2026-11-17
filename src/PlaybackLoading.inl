@@ -95,6 +95,7 @@ bool startPreparedChart(bool notifyFailure=true) {
         return false;
     }
     gPlaybackLoad.started();gPlaying=true;gLoading=false;beginPresentDiagnostics();
+    triggerSystemSound(bms::SystemSound::PlayReady);
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
     gMeasuredFps = 0;

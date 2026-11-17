@@ -39,6 +39,7 @@ bool skinGearForMode(int gearMode);
 #include "SongLibrary.h"
 #include "SharedStartupSettings.h"
 #include "SongImportDialog.h"
+#include "SystemSoundSet.h"
 #include "SongSelection.h"
 #include "SongFolderNavigation.h"
 #include "SongMetadataCache.h"
@@ -1275,6 +1276,64 @@ void finishPlayback();
 void captureBrowseBackdrop();
 void startUiEffects() { gAudio.setWasapiExclusiveEnabled(false); std::wstring ignored; gAudio.startEffectsOnly(ignored); }
 
+// System sounds (beatoraja names, see SystemSoundSet.h). User folders win over the skin "sounds" folder
+// and Assets; a sound with no file stays silent. Reloading stops UI output because the render thread reads
+// the effect bank without a lock, so it is refused during play / loading.
+bms::SystemSoundFolders gSystemSoundFolders;
+std::filesystem::path gSystemSoundAssets, gSystemSoundSkin;
+bool reloadSystemSounds(bool restartOutput) {
+    if (gPlaying || gLoading) return false;
+    if (restartOutput) gAudio.stop();
+    for (const auto& info : bms::systemSoundTable) {
+        if (info.bgm) continue;
+        gAudio.unloadEffect(info.effectId);
+        const auto file = bms::resolveSystemSound(info.sound, gSystemSoundFolders, gSystemSoundSkin, gSystemSoundAssets);
+        std::wstring error;
+        if (!file.empty()) gAudio.loadEffect(info.effectId, file, error);
+    }
+    gSelectionAudio.initialize(gSystemSoundAssets, gSystemSoundSkin, gSystemSoundFolders);
+    if (restartOutput) startUiEffects();
+    return true;
+}
+bool triggerSystemSound(bms::SystemSound sound) { return gAudio.triggerEffect(bms::systemSoundInfo(sound).effectId); }
+constexpr WPARAM RML_ACTION_PICK_SOUND_FOLDER = 0x7101, RML_ACTION_CLEAR_SOUND_FOLDER = 0x7102,
+    RML_ACTION_PICK_BGM_FOLDER = 0x7103, RML_ACTION_CLEAR_BGM_FOLDER = 0x7104;
+bool pickSystemSoundFolder(HWND owner, const std::filesystem::path& initial, const wchar_t* title, std::filesystem::path& selected) {
+    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return false;
+    DWORD flags{}; if (FAILED(dialog->GetOptions(&flags))) return false;
+    if (FAILED(dialog->SetOptions(flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR))) return false;
+    dialog->SetTitle(title);
+    Microsoft::WRL::ComPtr<IShellItem> initialItem;
+    if (!initial.empty() && SUCCEEDED(SHCreateItemFromParsingName(initial.c_str(), nullptr, IID_PPV_ARGS(&initialItem)))) dialog->SetFolder(initialItem.Get());
+    if (dialog->Show(owner) != S_OK) return false;
+    Microsoft::WRL::ComPtr<IShellItem> item; PWSTR value{};
+    if (FAILED(dialog->GetResult(&item)) || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &value))) return false;
+    selected = value; CoTaskMemFree(value);
+    return true;
+}
+// Returns the status line for the settings page.
+std::wstring applySystemSoundFolderAction(HWND owner, WPARAM action) {
+    if (gPlaying || gLoading) return L"플레이 중에는 사운드 폴더를 바꿀 수 없습니다.";
+    auto folders = gSystemSoundFolders;
+    const bool bgm = action == RML_ACTION_PICK_BGM_FOLDER || action == RML_ACTION_CLEAR_BGM_FOLDER;
+    auto& target = bgm ? folders.bgm : folders.sound;
+    if (action == RML_ACTION_PICK_SOUND_FOLDER || action == RML_ACTION_PICK_BGM_FOLDER) {
+        std::filesystem::path picked;
+        if (!pickSystemSoundFolder(owner, target, bgm ? L"음악(BGM) 폴더 선택 — select / decide" : L"효과음 폴더 선택 — scratch, f-open, clear, fail …", picked)) return {};
+        target = picked;
+    } else target.clear();
+    if (folders == gSystemSoundFolders) return {};
+    gSystemSoundFolders = folders;
+    bms::saveSystemSoundFolders(gSettingsFile, gSystemSoundFolders);
+    reloadSystemSounds(true);
+    if (target.empty()) return bgm ? L"기본 선곡 음악을 사용합니다." : L"기본 효과음을 사용합니다.";
+    const auto set = bms::resolveSystemSoundSet(target, bgm);
+    if (set.empty()) return bgm ? L"select / decide 파일이 없는 폴더입니다. 없는 소리는 기본 소리를 사용합니다."
+                                : L"clear 파일이 없는 폴더입니다. 있는 파일만 사용하고 나머지는 기본 소리를 사용합니다.";
+    return (bgm ? L"음악 폴더 적용: " : L"효과음 폴더 적용: ") + set.wstring();
+}
+
 JudgementWindows currentJudgementWindows() {
     if(gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size())) return judgementWindows(gJudgementProfile);
     return bms::chartJudgementWindows(gCharts[gActiveChartIndex],gPlayhead,gJudgementProfile);
@@ -1701,7 +1760,9 @@ bool navigateSongFolder(bool back=false) {
     if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
     gSongFolders.remember(std::max(0,row));
     if(back){if(!gSongFolders.back())return false;}else gSongFolders.enter(int(item.lParam));
-    rebuildSongRows();saveLibraryNavigation();return true;
+    rebuildSongRows();saveLibraryNavigation();
+    triggerSystemSound(back||item.lParam==-1?bms::SystemSound::FolderClose:bms::SystemSound::FolderOpen);
+    return true;
 }
 
 UINT songListAnimationIntervalMs() {
@@ -2050,6 +2111,7 @@ void focusBrowseInput(bool activateWindow = false) {
 
 void showBrowseView() {
     if (gLoading) { if(gLoadResult.playback)gPlaybackLoad.cancel();gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
+    const bool leavingResult = gShowingResult;
     gShowingResult = false;
     gSongIntro.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2097,6 +2159,7 @@ void showBrowseView() {
     gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
     releaseBgaBackplate();
     startUiEffects();
+    if (leavingResult) triggerSystemSound(bms::SystemSound::ResultClose);
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
@@ -2343,10 +2406,13 @@ void finishPlayback() {
     gPlaybackLoad.reset();
     gPaused = false;
     gShowingResult = true;
+    // beatoraja: playstop when the play is quit, otherwise clear / fail as the result opens.
+    auto resultSound = bms::SystemSound::ResultFail;
     {
         const auto outcome = bms::playOutcome(gGrooveGauge.clearConditionMet(), gGrooveGauge.depleted(), gPlayAbandoned);
         gResultGaugeCleared = outcome.cleared;
         gResultGaugeFailed = outcome.failed;
+        resultSound = gPlayAbandoned ? bms::SystemSound::PlayStop : outcome.cleared ? bms::SystemSound::ResultClear : bms::SystemSound::ResultFail;
         gPlayAbandoned = false;
     }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2371,6 +2437,7 @@ void finishPlayback() {
     gCompositionPresenter.reset();
     releaseBgaBackplate();
     startUiEffects();
+    triggerSystemSound(resultSound);
     gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
@@ -5562,6 +5629,13 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         return 0;
     case WM_RML_SETTINGS_ACTION:
+        if (wParam >= RML_ACTION_PICK_SOUND_FOLDER && wParam <= RML_ACTION_CLEAR_BGM_FOLDER) {
+            hideSettingsPreviewOverlay();
+            const auto status = applySystemSoundFolderAction(window, wParam);
+            syncRmlSettingsState(status);
+            if (gRmlSettingsPageActive) SetFocus(gRmlSettingsPage.window());
+            return 0;
+        }
         if(wParam==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();syncRmlSettingsState();return 0;}
         if (wParam==ID_BIND) { hideSettingsPreviewOverlay(); beginKeyBindingCapture(); }
         else if (wParam==IDCANCEL) { if(gCapturingBindings) cancelKeyBindingCapture(); }
@@ -7431,17 +7505,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 #else
     const std::filesystem::path skinSounds = effectAssets;
 #endif
-    const auto resolveUiSound = [&](const wchar_t* name) {
-        const auto skinSound = skinSounds / name;
-        std::error_code ec;
-        return std::filesystem::is_regular_file(skinSound, ec) ? skinSound : effectAssets / name;
-    };
-    std::wstring effectLoadError;
-    gAudio.loadEffect(L"levelchange", effectAssets / L"levelchange.mp3", effectLoadError);
-    effectLoadError.clear();
-    gAudio.loadEffect(L"click", resolveUiSound(L"click.mp3"), effectLoadError);
-    gAudio.loadEffect(L"songlistscroll", resolveUiSound(L"songlistscroll.mp3"), effectLoadError);
-    gSelectionAudio.initialize(effectAssets, skinSounds);
+    gSystemSoundAssets = effectAssets;
+    gSystemSoundSkin = skinSounds;
+    gSystemSoundFolders = bms::loadSystemSoundFolders(gSettingsFile);
+    reloadSystemSounds(false);
 #ifdef BMS_FRAME_DIAGNOSTICS
     gAudio.loadDiagnosticBeep();
 #endif

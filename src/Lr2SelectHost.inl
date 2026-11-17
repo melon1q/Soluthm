@@ -427,6 +427,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         SetFocus(gList);
         if(control->button==11)cycleKeyModeFilter(false);
         else pressLr2OptionButton(control->button,false);
+        triggerSystemSound(bms::SystemSound::OptionChange);
         InvalidateRect(gWindow,nullptr,FALSE);
         return true;
     }
@@ -465,15 +466,16 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
                     gLr2PanelClosed[id-1]={};
                     gLr2PanelOpened[id-1]=now;
                 }
-            } else if(id==11)cycleKeyModeFilter(control->increment(float(point.x),float(point.y)));
-            else if(id==12)toggleSongSort();
+                triggerSystemSound(gLr2SelectPanel?bms::SystemSound::OptionOpen:bms::SystemSound::OptionClose);
+            } else if(id==11){cycleKeyModeFilter(control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
+            else if(id==12){toggleSongSort();triggerSystemSound(bms::SystemSound::OptionChange);}
             else if(id==15)beginSelectedChart();
             else if(id==13||id==14) {
                 // Skin and key settings live in the SevenMania settings window.
                 resetLr2SelectControls();
                 openSettings();
                 return true;
-            } else pressLr2OptionButton(id,id==57||control->increment(float(point.x),float(point.y)));
+            } else {pressLr2OptionButton(id,id==57||control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             InvalidateRect(gWindow,nullptr,FALSE);
         }
         return true;
