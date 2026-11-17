@@ -400,17 +400,26 @@ struct Lr2PlayState {
     std::vector<double> measurePositions;
     std::vector<float> visibleMeasures;
     sevenmania::skin::lr2::PlayFrame frame;
-    double judgeAt=-1, start{}, gaugeUpAt=-1, gaugeFullAt=-1, previousGauge=-1;
+    double judgeAt=-1, start{}, gaugeUpAt=-1, gaugeFullAt=-1, previousGauge=-1, fullComboAt=-1;
     double minBpm{},maxBpm{};
+    // The gauge at even intervals over the song, for the result screen's chart.
+    std::array<float,256> gaugeHistory{};
+    std::size_t gaugeSamples{};
+    // Set once the play is over and the skin's own ending (fail shutters or fade) is running.
+    std::chrono::steady_clock::time_point endingAt{};
+    int endingMilliseconds{};
+    bool endingFailed{};
     int judge=-1,noteCount{};
     bool hasLongNotes{};
     void resetTimers(double time) {
         keyOn.fill(-1);keyOff.fill(-1);bomb.fill(-1);counts.fill(0);
-        judge=-1;judgeAt=gaugeUpAt=gaugeFullAt=previousGauge=-1;start=time;
+        judge=-1;judgeAt=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
+        gaugeSamples=0;endingAt={};endingMilliseconds=0;endingFailed=false;
         frame={};visibleMeasures.clear();
     }
     Lr2PlayState() {resetTimers(0);}
 } gLr2Play;
+bool lr2PlayEnding();
 bool gLr2GpuFailed{};
 #endif
 SystemResources gSystemResources;
@@ -2124,8 +2133,32 @@ RECT playBgaCanvas() noexcept {
 #include "PlaybackLoading.inl"
 #include "PlaybackLoadRuntime.inl"
 
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+bool lr2PlayEnding() {
+    return gPlaying&&gLr2PlayScene&&gLr2Play.endingAt!=std::chrono::steady_clock::time_point{};
+}
+
+// An LR2 play skin shows its own ending before the result: the fail shutters for #CLOSE milliseconds,
+// or a fade for #FADEOUT. True while that is still running; the play is frozen meanwhile.
+bool lr2HoldFinish() {
+    if(!gPlaying||!gLr2PlayScene||gLr2GpuFailed||gPractice.enabled||gNoInputBenchmark||gAccuracyRestartPending)return false;
+    auto& state=gLr2Play;
+    const auto now=std::chrono::steady_clock::now();
+    if(state.endingAt==std::chrono::steady_clock::time_point{}) {
+        state.endingFailed=gGrooveGauge.depleted();
+        state.endingMilliseconds=state.endingFailed?gLr2PlayScene->closeMilliseconds():gLr2PlayScene->fadeoutMilliseconds();
+        if(state.endingMilliseconds<=0)return false;
+        state.endingAt=now;
+    }
+    return now-state.endingAt<std::chrono::milliseconds(state.endingMilliseconds);
+}
+#endif
+
 void finishPlayback() {
     if (!gPlaying) return; // Finalize scores and capture the frame only once.
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(lr2HoldFinish())return;
+#endif
     resetResultFade();
     gResultFadeWidth = gBackBufferWidth; gResultFadeHeight = gBackBufferHeight;
     if (gBackBufferWidth > 0 && gBackBufferHeight > 0) {
@@ -2360,6 +2393,9 @@ int keyLane(WPARAM key, LPARAM detail) {
 void pressLane(int lane) {
     HUD_SCOPE(InputDown);
     if (!gPlaying || gAccuracyRestartPending || gNoInputBenchmark || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(lr2PlayEnding())return;
+#endif
     BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyDown);
     gPlayhead = heardPlayhead();BMS_PERF_EVENT(1,lane,gPlayhead);
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
@@ -2411,7 +2447,12 @@ void pressLane(int lane) {
 void releaseLaneInput(int lane) {
     HUD_SCOPE(InputUp);
     if(lane<0||lane>=16||!gPressed[lane])return;
-    if(gPlaying&&!gPaused&&gActiveChartIndex>=0){
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    const bool frozen=lr2PlayEnding(); // A release during the skin's ending is not judged.
+#else
+    const bool frozen=false;
+#endif
+    if(gPlaying&&!gPaused&&!frozen&&gActiveChartIndex>=0){
         BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyUp);
         gPlayhead=heardPlayhead();BMS_PERF_EVENT(2,lane,gPlayhead);
         const double judgeT=judgePlayhead();
@@ -2476,6 +2517,14 @@ void updatePlaybackFrame() {
     BMS_PERF_BEGIN();HUD_FRAME_BEGIN();
     { BMS_PERF_SCOPE(positionMs);HUD_SCOPE(AudioPosition); gPlayhead = heardPlayhead(); }
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // Nothing is judged while the skin's ending runs; only the picture moves.
+    if(lr2PlayEnding()) {
+        finishPlayback();
+        if(gPlaying)InvalidateRect(gWindow,nullptr,FALSE);
+        return;
+    }
+#endif
     const int index = gActiveChartIndex;
     const double endSeconds = gPractice.enabled ? gPractice.endSeconds : gAudio.durationSeconds();
     if (index < 0 || index >= static_cast<int>(gCharts.size()) || gPlayhead >= endSeconds + 0.25 * (gPractice.enabled ? gPractice.rate() : 1.0)) {
@@ -4268,6 +4317,13 @@ void drawGameScreen(HDC dc) {
         frame.exScore=state.counts[0]+state.counts[1]/2;
         frame.judgedNotes=0;
         for(const int units:state.counts)frame.judgedNotes+=units/2;
+        if(state.fullComboAt<0&&frame.noteCount>0&&frame.judgedNotes>=frame.noteCount&&
+           frame.judgementCounts[3]+frame.judgementCounts[4]==0)state.fullComboAt=gPlayhead;
+        frame.fullComboAge=age(state.fullComboAt);
+        frame.failedAge=frame.fadeoutAge=-1;
+        if(state.endingAt!=std::chrono::steady_clock::time_point{})
+            (state.endingFailed?frame.failedAge:frame.fadeoutAge)=
+                std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-state.endingAt).count();
         frame.points=gResultScore.value()/5;
         frame.bpm=tempo?tempo->bpm:chart.initialBpm;
         // The beat phase follows the current tempo only; it is not re-anchored at tempo changes.
@@ -4282,6 +4338,10 @@ void drawGameScreen(HDC dc) {
         if(frame.gauge>=100&&state.previousGauge<100)state.gaugeFullAt=gPlayhead;
         if(frame.gauge<100)state.gaugeFullAt=-1;
         state.previousGauge=frame.gauge;
+        if(const double span=chart.durationSeconds-state.start;span>0) {
+            const auto slot=static_cast<std::size_t>(std::clamp(frame.elapsed/span,0.,1.)*double(state.gaugeHistory.size()-1));
+            while(state.gaugeSamples<=slot)state.gaugeHistory[state.gaugeSamples++]=float(frame.gauge);
+        }
         frame.gaugeIncreaseAge=age(state.gaugeUpAt);
         frame.gaugeMaxAge=age(state.gaugeFullAt);
         frame.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;

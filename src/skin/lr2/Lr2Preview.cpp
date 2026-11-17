@@ -32,7 +32,7 @@ bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
 // Levels of the other difficulties filed with the selected chart.
 bool selectFolderNumber(int id) {return id>=45&&id<=49;}
 bool usesPlayClock(int timer) {
-    return usesPreviewClock(timer)||timer==42||timer==44||timer==46||timer==446||timer==140||
+    return usesPreviewClock(timer)||timer==2||timer==3||timer==48||timer==42||timer==44||timer==46||timer==446||timer==140||
         (timer>=50&&timer<=57)||(timer>=70&&timer<=77)||
         (timer>=100&&timer<=107)||(timer>=120&&timer<=127);
 }
@@ -185,7 +185,7 @@ struct PreviewScene::Impl {
     std::array<std::optional<BarTitleLayout>,2> barTitles;
     ID2D1Bitmap1* fontSheet(LoadedFont& loaded,int index);
     unsigned width{}, height{};
-    int sceneMilliseconds{};
+    int sceneMilliseconds{},closeMilliseconds{},fadeoutMilliseconds{};
     std::size_t noteOrder{};
     bool hasBga{};
     std::optional<ScreenData> screen;
@@ -256,11 +256,16 @@ std::size_t PreviewScene::imageCount() const noexcept {return impl_->images.size
 std::size_t PreviewScene::layerCount() const noexcept {return impl_->layers.size();}
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
 int PreviewScene::sceneMilliseconds() const noexcept {return impl_->sceneMilliseconds;}
+int PreviewScene::closeMilliseconds() const noexcept {return impl_->closeMilliseconds;}
+int PreviewScene::fadeoutMilliseconds() const noexcept {return impl_->fadeoutMilliseconds;}
 
 double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
     if(id<=0)return sceneMilliseconds;
     switch(id) {
         case 1: return sceneMilliseconds;
+        case 2: return fadeoutAge;
+        case 3: return failedAge;
+        case 48: return fullComboAge;
         case 40: return readyAge;
         case 41: return playAge;
         case 42: return gaugeIncreaseAge;
@@ -275,6 +280,19 @@ double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
     if(id>=100&&id<=107)return keyOn[id-100];
     if(id>=120&&id<=127)return keyOff[id-120];
     return -1;
+}
+
+std::optional<float> PlayFrame::graph(int type) const noexcept {
+    const auto share=[](double part,double whole){return whole>0?float(std::clamp(part/whole,0.,1.)):0.f;};
+    switch(type) {
+        case 1: return share(elapsed,elapsed+remaining); // Position in the song.
+        case 2: return 1.f; // Loading has finished by the time the skin is on screen.
+        case 10: return share(exScore,2.*noteCount); // Score so far against the song's maximum.
+        case 11: return share(exScore,2.*judgedNotes); // The same pace kept to the end.
+        // Best and target scores: the play record keeps no EX score to compare with.
+        case 12: case 13: case 14: case 15: return 0.f;
+    }
+    return std::nullopt;
 }
 
 std::optional<bool> PlayFrame::option(int id) const noexcept {
@@ -388,7 +406,9 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
             return id==115?rate/100:rate%100;
         }
         case 171: return exScore;
+        case 173: return bestMaxCombo;
         case 174: return maxCombo;
+        case 175: return maxCombo-std::max(0,bestMaxCombo);
         case 10: return static_cast<int>(hiSpeed*100+.5);
         case 14: return laneCover*10;
         case 90: return static_cast<int>(maxBpm+.5);
@@ -423,6 +443,15 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         int value{};
         const auto [end,error]=std::from_chars(field.data(),field.data()+field.size(),value);
         if(error==std::errc{}&&end==field.data()+field.size()&&value>0&&value<=30000)next->sceneMilliseconds=value;
+    }
+    if(play)for(const auto& command:document.commands) {
+        const bool close=command.name=="CLOSE";
+        if(!command.enabled||(!close&&command.name!="FADEOUT")||command.fields.size()<2)continue;
+        const auto& field=command.fields[1];
+        int value{};
+        const auto [end,error]=std::from_chars(field.data(),field.data()+field.size(),value);
+        if(error==std::errc{}&&end==field.data()+field.size()&&value>0&&value<=10000)
+            (close?next->closeMilliseconds:next->fadeoutMilliseconds)=value;
     }
     next->width=document.header.width;
     next->height=document.header.height;
@@ -571,7 +600,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const bool banner=select&&source.kind==LayerKind::Image&&index==102;
         const bool stage=source.kind==LayerKind::Image&&index==100&&screen&&stageIndex<slots.size();
         if(source.destinations.empty()&&!body) {warn(location,"SRC_IMAGE has no valid DST_IMAGE"); continue;}
-        if(source.kind==LayerKind::BarGraph&&!(select&&SelectFrame{}.graph(source.parameters[0]))) {
+        if(source.kind==LayerKind::BarGraph&&!(select&&SelectFrame{}.graph(source.parameters[0]))&&
+           !(play&&PlayFrame{}.graph(source.parameters[0]))) {
             warn(location,"Unsupported bar graph: "+std::to_string(source.parameters[0]));continue;
         }
         if(source.kind==LayerKind::Number&&!(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])||
@@ -587,8 +617,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         if(source.kind==LayerKind::Slider) {
             const int id=source.parameters[2];
-            if(id!=1&&!selectVolumeSlider(id)) {
-                warn(location,"Unsupported select slider: "+std::to_string(id));continue;
+            // In play only the song position moves a slider; the lane cover is drawn by the player itself.
+            if(play?id!=6:id!=1&&!selectVolumeSlider(id)) {
+                warn(location,std::string(play?"Unsupported play slider: ":"Unsupported select slider: ")+std::to_string(id));continue;
             }
         }
         if(!bga&&!solid&&!text&&!stage&&!banner&&(index<0||index>=100||std::size_t(index)>=source.imageCount)) {
@@ -629,6 +660,14 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             const int font=useFont(source.values[1]);
             next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{},std::move(format)});
             next->layers.back().font=font;
+            continue;
+        }
+        if(source.kind==LayerKind::GaugeChart) {
+            // A line drawn from the recorded gauge; the picture only gives its thickness.
+            if(document.header.type!=static_cast<int>(ScreenType::Result)||source.parameters[0]<=0||source.parameters[1]<=0) {
+                warn(location,"Unsupported gauge chart");continue;
+            }
+            next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{}});
             continue;
         }
         if(bga||banner) {
@@ -873,7 +912,7 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
         if(layer.source.kind==LayerKind::Bga||
            (impl_->barCenter>=0&&layer.source.kind==LayerKind::Image&&layer.source.values[1]==102)||
            layer.source.kind==LayerKind::BarBody)continue;
-        if(layer.textFormat) {
+        if(layer.textFormat||layer.source.kind==LayerKind::GaugeChart) {
             if(!impl_->textBrush&&FAILED(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),&impl_->textBrush))) {
                 releaseDevice();
                 return false;
@@ -1221,32 +1260,54 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 impl_->controls.push_back({id,0,source.parameters[3],left,top,frame->width,frame->height,0,0,
                     frame->angle,left+frame->width*frame->pivotX,top+frame->height*frame->pivotY});
             }
-        } else if(select&&source.kind==LayerKind::Slider) {
+        } else if((select||play)&&source.kind==LayerKind::Slider) {
             constexpr std::array<float,4> horizontal{0,1,0,-1},vertical{-1,0,1,0};
             const int direction=source.parameters[0], id=source.parameters[2];
             const float range=source.parameters[1]*scale;
             if(direction<0||direction>=4||range<0)continue;
-            const bool volume=selectVolumeSlider(id);
-            const float value=volume?select->volumes[id-17]:select->listPosition;
+            const bool volume=select&&selectVolumeSlider(id);
+            const float value=play?play->graph(1).value_or(0.f):volume?select->volumes[id-17]:select->listPosition;
             const float dx=horizontal[direction]*range,dy=vertical[direction]*range;
             sprite(left+dx*value,top+dy*value,frame->sourceX,frame->sourceY);
-            if(range>0&&(volume||(id==1&&select->canScroll))&&source.parameters[3]==0) {
+            if(select&&range>0&&(volume||(id==1&&select->canScroll))&&source.parameters[3]==0) {
                 impl_->controls.push_back({0,id,0,left,top,frame->width,frame->height,dx,dy,
                     0,0,0});
             }
         } else if(source.kind==LayerKind::BarGraph) {
             // The filled part of the picture, stretched over the same share of the destination.
-            const auto value=select?select->graph(source.parameters[0]):std::nullopt;
+            const auto value=select?select->graph(source.parameters[0]):play?play->graph(source.parameters[0]):std::nullopt;
             if(!value||*value<=0)continue;
             const float filled=std::min(1.f,*value);
             auto src=frameSource(*frame);
+            // A negative size in the skin means the bar grows back from the far edge: up, or to the left.
+            const auto& last=source.destinations.back();
             if(source.parameters[1]==1) {
                 src.top=src.bottom-float(frame->sourceHeight)*filled;
-                drawSprite(layer,*frame,left,top,frame->width,frame->height*filled,src);
+                const float length=frame->height*filled;
+                drawSprite(layer,*frame,left,last[4]<0?top+frame->height-length:top,frame->width,length,src);
             } else {
                 src.right=src.left+float(frame->sourceWidth)*filled;
-                drawSprite(layer,*frame,left,top,frame->width*filled,frame->height,src);
+                const float length=frame->width*filled;
+                drawSprite(layer,*frame,last[3]<0?left+frame->width-length:left,top,length,frame->height,src);
             }
+        } else if(source.kind==LayerKind::GaugeChart) {
+            const auto* numbers=impl_->screen?&impl_->screen->numbers:nullptr;
+            if(!numbers||numbers->gaugeHistory.size()<2||(source.values[0]==1)!=numbers->hardGauge||!impl_->textBrush)continue;
+            const auto& history=numbers->gaugeHistory;
+            // The line is revealed from left to right between the two times the skin gives.
+            const double start=source.parameters[2],finish=source.parameters[3];
+            const double shown=finish>start?std::clamp((milliseconds-start)/(finish-start),0.,1.):1.;
+            const auto lastPoint=static_cast<std::size_t>(double(history.size()-1)*shown);
+            const float fieldWidth=source.parameters[0]*scale,fieldHeight=source.parameters[1]*scale;
+            // The destination is the chart's bottom-left corner.
+            const auto point=[&](std::size_t index) {
+                return D2D1::Point2F(left+fieldWidth*float(index)/float(history.size()-1),
+                    top-fieldHeight*std::clamp(history[index],0.f,100.f)/100.f);
+            };
+            impl_->textBrush->SetColor(D2D1::ColorF(frame->red,frame->green,frame->blue,frame->alpha));
+            target->SetTransform(Matrix3x2F::Identity());
+            for(std::size_t index=1;index<=lastPoint&&history[index]>=0;++index)
+                target->DrawLine(point(index-1),point(index),impl_->textBrush.Get(),std::max(1.f,frame->width));
         } else if(source.kind==LayerKind::OnMouse) {
             // Shown while the cursor is inside a rectangle given relative to the picture.
             // Panel -1 means "no panel open", 0 any state, otherwise that panel.
@@ -1288,6 +1349,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 if(id==71||id==76||(id>=100&&id<=104)||id==107||(id>=110&&id<=116)||id==171||id==174||id==177)continue;
                 if((id==75||id==105)&&select->clearLamp==0)continue;
             }
+            if(!combo&&(source.parameters[0]==173||source.parameters[0]==175)&&numbers->bestMaxCombo<0)continue;
             if(!value||(combo&&!*value))continue;
             const double age=play&&source.values[9]>0?play->timer(source.values[9],milliseconds):combo?numbers->judgementAge:milliseconds;
             if(combo) {

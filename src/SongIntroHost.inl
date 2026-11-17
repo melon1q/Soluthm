@@ -100,6 +100,15 @@ void loadLr2Result() {
  stats.maxCombo=static_cast<int>(gFeedback.maxCombo());
  for(std::size_t grade=0;grade<stats.judgementCounts.size();++grade)
   stats.judgementCounts[grade]=gLr2Play.counts[grade]/2;
+ // The gauge is only recorded while an LR2 play skin is on screen. Slots the play never reached stay -1.
+ stats.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
+ if(gLr2Play.gaugeSamples>1) {
+  stats.gaugeHistory.assign(gLr2Play.gaugeHistory.size(),-1.f);
+  std::copy_n(gLr2Play.gaugeHistory.begin(),gLr2Play.gaugeSamples,stats.gaugeHistory.begin());
+ }
+ // The record is saved after this, so it still holds the best before this play.
+ if(const auto* record=playRecordForChart(static_cast<std::size_t>(gActiveChartIndex));record&&record->played)
+  stats.bestMaxCombo=static_cast<int>(record->maxCombo);
  const int tier=stats.noteCount?static_cast<int>(9LL*stats.exScore/(2LL*stats.noteCount)):0;
  const int rank=std::clamp(8-tier,0,7);
  Options options;

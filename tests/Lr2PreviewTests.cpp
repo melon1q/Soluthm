@@ -748,6 +748,83 @@ int wmain(int argc,wchar_t** argv) try {
     require(!selectScene.selectControlAt(410,430),"gauge without a cell in this skin is not offered");
     selectScene.releaseDevice();
 
+    // Play endings, score graph and song-position slider.
+    const auto endingPath=path.parent_path()/"ending.lr2skin";
+    {
+        std::ofstream ending(endingPath);
+        ending<<"#INFORMATION,0,Ending test,SevenMania\n#IMAGE,../Shared/sheet.png\n#FADEOUT,550\n#CLOSE,2050\n";
+        for(int lane=0;lane<8;++lane)ending<<"#DST_NOTE,"<<lane<<",0,"<<10+lane*12<<",400,10,5\n";
+        // Failed, fading out and full combo, left to right.
+        for(const auto [x,timer]:{std::pair{300,3},{320,2},{340,48}})
+            ending<<"#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,"<<x<<",0,10,10,0,255,255,255,255,0,0,0,0,0,"<<timer<<"\n";
+        // The score graph grows up from y=300; a best-score graph has nothing to show; 99 is unknown.
+        ending<<"#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,10,1\n#DST_BARGRAPH,0,0,400,300,10,-200,0,255,255,255,255\n"
+            "#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,12,1\n#DST_BARGRAPH,0,0,420,300,10,-200,0,255,255,255,255\n"
+            "#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,99,1\n#DST_BARGRAPH,0,0,440,300,10,-200,0,255,255,255,255\n"
+            // Song position moves down over 100 px; the lane cover slider is left to the player.
+            "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,2,100,6,1\n#DST_SLIDER,0,0,500,100,10,10,0,255,255,255,255\n"
+            "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,2,100,4,1\n#DST_SLIDER,0,0,520,100,10,10,0,255,255,255,255\n";
+    }
+    auto endingDocument=parse(endingPath);
+    PreviewScene endingScene;
+    require(endingDocument&&endingScene.load(*endingDocument.document,endingDocument.diagnostics,true),"play ending scene load");
+    require(endingScene.closeMilliseconds()==2050&&endingScene.fadeoutMilliseconds()==550,"closing times are read from the skin");
+    const auto reported=[&](std::string_view message) {
+        return std::count_if(endingDocument.diagnostics.begin(),endingDocument.diagnostics.end(),
+            [&](const auto& d){return d.message==message;});
+    };
+    require(reported("Unsupported bar graph: 99")==1&&reported("Unsupported play slider: 4")==1&&
+        !reported("Command preserved for later phases: FADEOUT")&&!reported("Command preserved for later phases: CLOSE")&&
+        !reported("Unsupported destination timer: 3"),"play ending diagnostics");
+    PlayFrame ending;
+    ending.playAge=1000;ending.noteCount=100;ending.judgedNotes=50;ending.exScore=100;ending.elapsed=30;ending.remaining=30;
+    require(*ending.graph(1)==.5f&&*ending.graph(10)==.5f&&*ending.graph(11)==1.f&&*ending.graph(13)==0.f&&!ending.graph(99)&&
+        ending.timer(3,0)==-1&&ending.timer(2,0)==-1&&ending.timer(48,0)==-1,"play graphs and idle ending timers");
+    require(endingScene.prepare(first.drawing.Get()),"play ending upload");
+    first.render(endingScene,1000,&ending);
+    first.pixel(305,5,0,0,0,"no failure layer during play");
+    first.pixel(405,250,255,255,255,"score graph filled from the bottom");
+    first.pixel(405,150,0,0,0,"score graph empty above the score");
+    first.pixel(425,250,0,0,0,"best-score graph has no record to show");
+    first.pixel(505,155,255,255,255,"song position slider half way");
+    first.pixel(505,105,0,0,0,"song position slider left its origin");
+    first.pixel(525,105,0,0,0,"lane cover slider is not drawn");
+    ending.failedAge=100;
+    first.render(endingScene,1000,&ending);
+    first.pixel(305,5,255,255,255,"failure layer");
+    first.pixel(325,5,0,0,0,"no fade on failure");
+    ending.failedAge=-1;ending.fadeoutAge=100;ending.fullComboAge=100;
+    first.render(endingScene,1000,&ending);
+    first.pixel(325,5,255,255,255,"closing fade layer");
+    first.pixel(345,5,255,255,255,"full combo layer");
+    endingScene.releaseDevice();
+
+    // The result screen's gauge chart and the previous best combo.
+    const auto chartPath=path.parent_path()/"chart.lr2skin";
+    std::ofstream(chartPath)<<"#INFORMATION,7,Chart test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
+        // A 200x100 field whose bottom-left corner is (100,300), revealed over the first second. Red for
+        // the normal gauge, green for the hard gauge.
+        "#SRC_GAUGECHART_1P,0,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,0,0,100,300,4,4,0,255,255,0,0\n"
+        "#SRC_GAUGECHART_1P,1,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,1,0,100,300,4,4,0,255,0,255,0\n"
+        "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,173,0,2\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255\n";
+    Options chartOptions;chartOptions.screen=ScreenType::Result;
+    auto chartDocument=parse(chartPath,chartOptions);
+    ScreenData played;
+    played.numbers.result=true;played.numbers.bestMaxCombo=42;
+    played.numbers.gaugeHistory={0,100,100,-1}; // Rises, holds, and stops before the last quarter.
+    PreviewScene chartScene;
+    require(chartDocument&&chartScene.load(*chartDocument.document,chartDocument.diagnostics,false,&played)&&chartScene.layerCount()==3,
+        "gauge chart scene load");
+    require(chartScene.prepare(first.drawing.Get()),"gauge chart upload");
+    first.render(chartScene,1000);
+    first.pixel(200,200,255,0,0,"gauge line at full for the normal gauge");
+    first.pixel(280,200,0,0,0,"no line where the play never got to");
+    first.pixel(200,280,0,0,0,"nothing under the line");
+    first.pixel(515,105,100,0,50,"best max combo before this play");
+    first.render(chartScene,500);
+    first.pixel(200,200,0,0,0,"gauge line is revealed over time");
+    chartScene.releaseDevice();
+
     const auto resultPath=path.parent_path()/"result.lr2skin";
     std::ofstream(resultPath)<<"#INFORMATION,7,Result test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
         "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255,0,0,0,0,0,151\n"

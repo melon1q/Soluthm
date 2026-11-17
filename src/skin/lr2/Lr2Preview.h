@@ -20,6 +20,14 @@ struct PlayFrame {
     int judgedNotes{};
     // A result screen: its graph and score-update timers run from the start of the scene.
     bool result{};
+    // Milliseconds since the play failed, since the closing fade began and since the full combo; -1 before.
+    double failedAge=-1, fadeoutAge=-1, fullComboAge=-1;
+    // For the result screen: the gauge over the whole song at even intervals, 0 to 100, with -1 where
+    // the play never got to; and the best max combo before this play, or -1.
+    std::vector<float> gaugeHistory;
+    int bestMaxCombo=-1;
+    // Fill ratio of a BARGRAPH type, or nothing when the type is not a play-screen graph.
+    std::optional<float> graph(int type) const noexcept;
     double gauge{}, bpm{}, minBpm{}, maxBpm{}, elapsed{}, remaining{}, hiSpeed{};
     int judge=-1, combo{}, maxCombo{}, points{}, exScore{}, noteCount{}, laneCover{}, difficulty{};
     float judgeLineOffset{};
@@ -101,6 +109,9 @@ public:
     bool updateSelectBanner(const std::filesystem::path& path);
     bool hasBga() const noexcept;
     int sceneMilliseconds() const noexcept;
+    // A play skin's #CLOSE (time the failure animation takes) and #FADEOUT, or 0.
+    int closeMilliseconds() const noexcept;
+    int fadeoutMilliseconds() const noexcept;
     ID2D1Bitmap* updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision);
     std::size_t imageCount() const noexcept;
     std::size_t layerCount() const noexcept;

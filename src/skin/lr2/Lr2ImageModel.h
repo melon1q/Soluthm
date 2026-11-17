@@ -9,7 +9,7 @@
 namespace sevenmania::skin::lr2 {
 using Destination = std::array<int,19>;
 enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Text, BarBody, BarLamp, Button, Slider,
-    BarLevel, BarRank, BarFlash, BarGraph, OnMouse, Count };
+    BarLevel, BarRank, BarFlash, BarGraph, OnMouse, GaugeChart, Count };
 inline constexpr int maxSelectBars=64;
 struct ImageSource {
     std::array<int,10> values{};
@@ -28,7 +28,8 @@ inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool s
     if(name=="JUDGELINE")return LayerKind::JudgeLine;
     if(screen&&name=="TEXT")return LayerKind::Text;
     if(select&&name=="BUTTON")return LayerKind::Button;
-    if(select&&name=="SLIDER")return LayerKind::Slider;
+    if((select||play)&&name=="SLIDER")return LayerKind::Slider;
+    if(screen&&name=="GAUGECHART_1P")return LayerKind::GaugeChart;
     if(select&&name=="ONMOUSE")return LayerKind::OnMouse;
     if((play||screen)&&name=="BARGRAPH")return LayerKind::BarGraph;
     if((play||screen)&&name=="NUMBER")return LayerKind::Number;
@@ -280,7 +281,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             for(std::size_t i=0;i<source.values.size();++i)valid=read(c,i+1,source.values[i])&&valid;
             if(kind==LayerKind::Number||kind==LayerKind::Combo||kind==LayerKind::Gauge||kind==LayerKind::Judge||
                kind==LayerKind::Button||kind==LayerKind::Slider||kind==LayerKind::BarLevel||kind==LayerKind::BarGraph||
-               kind==LayerKind::OnMouse)
+               kind==LayerKind::OnMouse||kind==LayerKind::GaugeChart)
                 for(std::size_t i=0;i<source.parameters.size();++i)valid=read(c,i+11,source.parameters[i])&&valid;
             if(!valid) {
                 if(!diagnostics)return std::nullopt;
