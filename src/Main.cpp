@@ -7204,16 +7204,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const bool lr2Preview=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-preview")==0;
     const bool lr2Play=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-play-skin")==0;
+    const bool lr2Play5=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-play5-skin")==0;
     const bool lr2Decide=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-decide-skin")==0;
     const bool lr2Result=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-result-skin")==0;
     const bool lr2Select=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-select-skin")==0;
-    if(lr2Preview||lr2Play||lr2Decide||lr2Result||lr2Select) {
+    if(lr2Preview||lr2Play||lr2Play5||lr2Decide||lr2Result||lr2Select) {
         const auto options=parseLr2LaunchOptions(argumentCount,arguments);
         LocalFree(arguments);
         arguments=nullptr;
         if(!options) {
             MessageBoxW(nullptr,L"BmsPlayer.exe --lr2-preview \"play.lr2skin\" [--resolution 1920x1080]\n"
-                L"BmsPlayer.exe --lr2-play-skin \"play.lr2skin\" [--resolution 1920x1080] [--lr2-decide-skin \"decide.lr2skin\"]\n"
+                L"BmsPlayer.exe --lr2-play-skin \"play.lr2skin\" [--lr2-play5-skin \"play5.lr2skin\"] [--resolution 1920x1080] [--lr2-decide-skin \"decide.lr2skin\"]\n"
                 L"BmsPlayer.exe --lr2-select-skin \"select.lr2skin\" [--lr2-decide-skin \"decide.lr2skin\"] [--lr2-result-skin \"result.lr2skin\"]",
                 L"SevenMania LR2 Skin",MB_ICONERROR);
             return 1;
@@ -7221,6 +7222,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         if(lr2Preview)return sevenmania::skin::lr2::runPreview(options->play,options->width,options->height);
         gLr2CommandLine=true;
         gLr2PlayFile=options->play;
+        gLr2Play5File=options->play5;
         gLr2DecideFile=options->decide;
         gLr2ResultFile=options->result;
         gLr2SelectFile=options->select;

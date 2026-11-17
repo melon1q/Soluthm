@@ -163,10 +163,20 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
             if(!frame.folderCharts[difficulty]++)frame.folderLevels[difficulty]=lr2ChartLevel(sibling);
         }
     }
-    for(int slot=0;slot<maxSelectBars;++slot) {
+    // Slots nearest the cursor claim their row first, so a list shorter than the bar column is drawn
+    // once instead of the same rows cycling through every remaining bar.
+    std::array<int,maxSelectBars> slots{};
+    for(int slot=0;slot<maxSelectBars;++slot)slots[slot]=slot;
+    std::stable_sort(slots.begin(),slots.end(),[center=scene.selectCenter()](int a,int b) {
+        return std::abs(a-center)<std::abs(b-center);
+    });
+    std::vector<bool> shown(static_cast<std::size_t>(count));
+    for(const int slot:slots) {
         const auto bar=scene.selectBar(slot,width,height);
         if(!bar)continue;
         const int row=wrapSongListRow(selected+slot-scene.selectCenter(),count);
+        if(row<0||row>=count||shown[static_cast<std::size_t>(row)])continue;
+        shown[static_cast<std::size_t>(row)]=true;
         LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
         if(!ListView_GetItem(gList,&item))continue;
         auto& visual=frame.rows[slot];

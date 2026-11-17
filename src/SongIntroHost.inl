@@ -3,7 +3,7 @@
 sevenmania::skin::SkinDataProvider gSongEntryData;
 
 struct Lr2LaunchOptions {
- std::filesystem::path play,decide,result,select;
+ std::filesystem::path play,play5,decide,result,select;
  unsigned width{},height{};
 };
 std::optional<Lr2LaunchOptions> parseLr2LaunchOptions(int count,wchar_t* const* args) {
@@ -17,6 +17,8 @@ std::optional<Lr2LaunchOptions> parseLr2LaunchOptions(int count,wchar_t* const* 
   if(value.empty()||value.starts_with(L"--"))return std::nullopt;
   if(((preview&&i==1)||(!preview&&flag==L"--lr2-play-skin"))&&options.play.empty())
    options.play=value;
+  else if(!preview&&flag==L"--lr2-play5-skin"&&options.play5.empty())
+   options.play5=value;
   else if(!preview&&flag==L"--lr2-decide-skin"&&options.decide.empty())
    options.decide=value;
   else if(!preview&&flag==L"--lr2-result-skin"&&options.result.empty())
@@ -31,7 +33,7 @@ std::optional<Lr2LaunchOptions> parseLr2LaunchOptions(int count,wchar_t* const* 
    else return std::nullopt;
   } else return std::nullopt;
  }
- if(options.play.empty()&&((options.decide.empty()&&options.result.empty()&&options.select.empty())||options.width))return std::nullopt;
+ if(options.play.empty()&&options.play5.empty()&&((options.decide.empty()&&options.result.empty()&&options.select.empty())||options.width))return std::nullopt;
  return options;
 }
 
