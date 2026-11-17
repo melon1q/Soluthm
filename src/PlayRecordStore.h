@@ -4,6 +4,7 @@
 // The host maps chart indices to normalized keys and repaints after a save.
 #include <windows.h>
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cwctype>
 #include <cwchar>
@@ -27,6 +28,12 @@ struct PlayRecord {
     unsigned maxCombo{};
     int bestAccuracyScore{};
     std::optional<int> bestExScore;
+    // Fields added after the first record format. Records written before them leave the field empty
+    // ("not recorded") rather than guessing. bestJudgements are PG, GR, GD, BD, PR of the play that set
+    // bestExScore; minMissCount is the lowest BD+PR (plus unreached notes) of any play since. Play and
+    // clear counts start with the first play saved in this format; noteCount is the chart's notes then.
+    std::optional<std::array<int,5>> bestJudgements;
+    std::optional<int> minMissCount, playCount, clearCount, noteCount;
     RecordJudgement scoreJudgement,comboJudgement,clearJudgement;
     bool legacyClearUnknown{};
     std::optional<RecordClearInfo> bestKnownClear;
@@ -89,12 +96,13 @@ struct PlayRecordStore {
             record.cleared = GetPrivateProfileIntW(section.c_str(), L"Cleared", 0, file.c_str()) != 0;
             record.maxCombo = static_cast<unsigned>(std::max(0, static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"MaxCombo", 0, file.c_str()))));
             record.bestAccuracyScore = std::clamp(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"AccuracyScore", 0, file.c_str())), 0, 1'000'000);
-            wchar_t exScore[16]{};
-            const DWORD exLength=GetPrivateProfileStringW(section.c_str(),L"BestExScore",L"",exScore,16,file.c_str());
-            if(exLength>0&&exLength<=10&&std::all_of(exScore,exScore+exLength,[](wchar_t digit){return digit>=L'0'&&digit<=L'9';})) {
-                const auto value=std::wcstoll(exScore,nullptr,10);
-                if(value<=std::numeric_limits<int>::max())record.bestExScore=static_cast<int>(value);
-            }
+            record.bestExScore=readCount(section,L"BestExScore");
+            record.minMissCount=readCount(section,L"MinMissCount");
+            record.playCount=readCount(section,L"PlayCount");
+            record.clearCount=readCount(section,L"ClearCount");
+            record.noteCount=readCount(section,L"NoteCount");
+            if(record.clearCount&&(!record.playCount||*record.clearCount>*record.playCount))record.clearCount.reset();
+            record.bestJudgements=readJudgements(section);
             const int lamp=static_cast<int>(GetPrivateProfileIntW(section.c_str(),L"BestClearLamp",-1,file.c_str()));
             if(lamp>=static_cast<int>(RecordClearLamp::Failed) && lamp<=static_cast<int>(RecordClearLamp::Max)) {
                 wchar_t profile[128]{},gauge[128]{};
@@ -114,6 +122,36 @@ struct PlayRecordStore {
         }
     }
 
+    // A non-negative decimal value, or nothing when the key is missing or malformed.
+    std::optional<int> readCount(const std::wstring& section,const wchar_t* key) const {
+        wchar_t text[16]{};
+        const DWORD length=GetPrivateProfileStringW(section.c_str(),key,L"",text,16,file.c_str());
+        if(length==0||length>10||!std::all_of(text,text+length,[](wchar_t digit){return digit>=L'0'&&digit<=L'9';}))
+            return std::nullopt;
+        const auto value=std::wcstoll(text,nullptr,10);
+        if(value>std::numeric_limits<int>::max())return std::nullopt;
+        return static_cast<int>(value);
+    }
+    // Five comma-separated counts; anything else is treated as not recorded.
+    std::optional<std::array<int,5>> readJudgements(const std::wstring& section) const {
+        wchar_t text[64]{};
+        const DWORD length=GetPrivateProfileStringW(section.c_str(),L"BestJudgements",L"",text,64,file.c_str());
+        if(length==0||length>=63)return std::nullopt;
+        std::array<int,5> counts{};
+        const wchar_t* cursor=text;
+        for(std::size_t grade=0;grade<counts.size();++grade) {
+            const wchar_t* start=cursor;
+            while(*cursor>=L'0'&&*cursor<=L'9')++cursor;
+            if(cursor==start||cursor-start>10)return std::nullopt;
+            const auto value=std::wcstoll(start,nullptr,10);
+            if(value>std::numeric_limits<int>::max())return std::nullopt;
+            counts[grade]=static_cast<int>(value);
+            if(grade+1<counts.size()&&*cursor++!=L',')return std::nullopt;
+        }
+        if(*cursor)return std::nullopt;
+        return counts;
+    }
+
     // Returns the record only when it has been played at least once.
     const PlayRecord* findPlayed(const std::wstring& key) const {
         const auto found = records.find(key);
@@ -124,7 +162,8 @@ struct PlayRecordStore {
     // Returns false (and changes nothing) when there is no key or no file.
     bool save(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore,
         const std::wstring& spec=L"LEGACY", int rank=-1, const std::optional<RecordClearInfo>& clearInfo=std::nullopt,
-        std::optional<int> exScore=std::nullopt) {
+        std::optional<int> exScore=std::nullopt,const std::optional<std::array<int,5>>& judgements=std::nullopt,
+        std::optional<int> missCount=std::nullopt,std::optional<int> noteCount=std::nullopt) {
         const auto key = normalizedRecordPath(chartPath);
         if (key.empty() || file.empty()) return false;
         auto& record = records[key];
@@ -142,15 +181,34 @@ struct PlayRecordStore {
         record.cleared = record.cleared || cleared;
         record.maxCombo = std::max(record.maxCombo, maxCombo);
         record.bestAccuracyScore = std::max(record.bestAccuracyScore, std::clamp(accuracyScore, 0, 1'000'000));
+        const auto previousBestEx=record.bestExScore;
         if(exScore&&*exScore>=0)record.bestExScore=std::max(record.bestExScore.value_or(0),*exScore);
+        // The judgements follow the play that set the best EX score. An equal score fills them in only when
+        // the best was recorded without them, so they never come from a different play than the score.
+        const bool validJudgements=judgements&&std::all_of(judgements->begin(),judgements->end(),[](int count){return count>=0;});
+        if(validJudgements&&exScore&&*exScore>=0&&
+           (!previousBestEx||*exScore>*previousBestEx||(!record.bestJudgements&&*exScore==*previousBestEx)))
+            record.bestJudgements=*judgements;
+        if(missCount&&*missCount>=0)record.minMissCount=std::min(record.minMissCount.value_or(*missCount),*missCount);
+        if(noteCount&&*noteCount>=0)record.noteCount=*noteCount;
+        // A record from before these counts starts counting here; its earlier plays stay unknown.
+        record.playCount=record.playCount.value_or(0)+1;
+        record.clearCount=record.clearCount.value_or(0)+(cleared?1:0);
         const auto section = recordSectionForPath(key);
         WritePrivateProfileStringW(section.c_str(), L"Path", key.c_str(), file.c_str());
         WritePrivateProfileStringW(section.c_str(), L"Played", L"1", file.c_str());
         WritePrivateProfileStringW(section.c_str(), L"Cleared", record.cleared ? L"1" : L"0", file.c_str());
         WritePrivateProfileStringW(section.c_str(), L"MaxCombo", std::to_wstring(record.maxCombo).c_str(), file.c_str());
         WritePrivateProfileStringW(section.c_str(), L"AccuracyScore", std::to_wstring(record.bestAccuracyScore).c_str(), file.c_str());
-        if(record.bestExScore)
-            WritePrivateProfileStringW(section.c_str(),L"BestExScore",std::to_wstring(*record.bestExScore).c_str(),file.c_str());
+        for(auto pair:{std::pair{L"BestExScore",&record.bestExScore},std::pair{L"MinMissCount",&record.minMissCount},
+                       std::pair{L"PlayCount",&record.playCount},std::pair{L"ClearCount",&record.clearCount},
+                       std::pair{L"NoteCount",&record.noteCount}})
+            if(*pair.second)WritePrivateProfileStringW(section.c_str(),pair.first,std::to_wstring(**pair.second).c_str(),file.c_str());
+        if(record.bestJudgements) {
+            std::wstring counts;
+            for(const int count:*record.bestJudgements)counts+=(counts.empty()?L"":L",")+std::to_wstring(count);
+            WritePrivateProfileStringW(section.c_str(),L"BestJudgements",counts.c_str(),file.c_str());
+        }
         WritePrivateProfileStringW(section.c_str(),L"LegacyClearUnknown",record.legacyClearUnknown?L"1":L"0",file.c_str());
         if(record.bestKnownClear) {
             WritePrivateProfileStringW(section.c_str(),L"BestClearLamp",std::to_wstring(static_cast<int>(record.bestKnownClear->lamp)).c_str(),file.c_str());

@@ -799,6 +799,25 @@ int wmain(int argc,wchar_t** argv) try {
     require(*songState.option(117)&&!*songState.option(110),"select rank F condition");
     songState.rank=0;
     require(!*songState.option(117),"select rank conditions are false without a score");
+    // Record numbers: an empty field is not drawn, and old records leave every new field empty.
+    require(!songState.recordNumber(71)&&!songState.recordNumber(77)&&!songState.recordNumber(80)&&!songState.recordNumber(73),
+        "an old record has no EX, count or judgement numbers");
+    songState.record.noteCount=200;songState.record.exScore=300;songState.record.missCount=7;
+    songState.record.playCount=5;songState.record.clearCount=3;songState.record.maxCombo=150;
+    songState.record.judgements=std::array{120,60,10,4,6};
+    require(songState.recordNumber(71)==300&&songState.recordNumber(73)==75&&songState.recordNumber(75)==150&&
+        songState.recordNumber(76)==7&&songState.recordNumber(77)==5&&songState.recordNumber(78)==3&&songState.recordNumber(79)==2&&
+        songState.recordNumber(80)==120&&songState.recordNumber(84)==6&&songState.recordNumber(85)==60&&songState.recordNumber(87)==5&&
+        !songState.recordNumber(90),"select record numbers");
+    songState.record.noteCount=0;
+    require(!songState.recordNumber(73)&&!songState.recordNumber(85)&&songState.recordNumber(80)==120,"rates need a note count");
+    songState.songSelected=false;
+    require(!songState.recordNumber(71),"no record numbers without a song");
+    songState.songSelected=true;
+    // BAR_RANK and the rank conditions rank EX score in ninths of the maximum, as LR2 does.
+    require(exScoreRank(0,100)==0&&exScoreRank(10,0)==0&&exScoreRank(201,100)==0&&exScoreRank(1,100)==1&&
+        exScoreRank(44,100)==1&&exScoreRank(45,100)==2&&exScoreRank(177,100)==7&&exScoreRank(178,100)==8&&exScoreRank(200,100)==8,
+        "EX score rank ninths");
     require(*songState.option(104)&&!*songState.option(103)&&*songState.option(160)&&!*songState.option(161)&&*songState.option(181)&&
         *songState.option(173)&&!*songState.option(172)&&*songState.option(177)&&*songState.option(170)&&*songState.option(5),
         "select conditions follow the selected chart");
@@ -1021,6 +1040,18 @@ int wmain(int argc,wchar_t** argv) try {
     played.numbers.bestExScore=42;
     played.numbers.exScore=45;
     require(played.numbers.number(150)==42&&played.numbers.number(172)==3,"result EX comparison aliases");
+    {
+        PlayFrame target=played.numbers;
+        target.noteCount=40;
+        require(!target.number(120)&&!target.number(130)&&!target.number(176)&&target.number(121)==42&&
+            target.number(122)==52&&target.number(123)==50&&target.number(125)==42&&target.number(126)==40,
+            "target numbers of a record saved before judgements were kept");
+        target.bestPoints=150000;target.bestMissCount=3;target.bestJudgements=std::array{20,2,1,1,2};
+        require(target.number(120)==150000&&target.number(130)==20&&target.number(134)==2&&target.number(176)==3,
+            "MY BEST target judgements and previous min BP");
+        target.result=false;
+        require(!target.number(121)&&!target.number(176),"target numbers are result-only");
+    }
     require(chartScene.load(*chartDocument.document,chartDocument.diagnostics,false,&played)&&
         chartScene.prepare(first.drawing.Get()),"result with a previous EX score");
     first.render(chartScene,1000);

@@ -49,14 +49,50 @@ int lr2ClearLamp(const PlayRecord* record) {
     return record->cleared?3:1;
 }
 
-// Bar rank: 0 without a score, then 1 F up to 8 AAA in ninths of the maximum. The record keeps the
-// accuracy score rather than an EX score, so that score's share of its maximum stands in for the rate.
-int lr2BarRank(const PlayRecord* record) {
-    if(!record||!record->played||record->bestAccuracyScore<=0)return 0;
+// Notes the record's EX score is out of: the count saved with the record, else (older records) the
+// chart's when its notes are loaded. Library rows may hold only metadata, and the bars ask every frame,
+// so the notes are scanned only for an older record with an EX score. 0 when unknown.
+int lr2RecordNotes(const PlayRecord* record,const bms::Chart& chart) {
+    if(!record)return 0;
+    if(record->noteCount)return *record->noteCount;
+    if(!record->bestExScore)return 0;
+    return static_cast<int>(std::min<std::size_t>(bms::judgementNoteCount(chart),INT32_MAX));
+}
+
+// Bar rank: 0 without a score, then 1 F up to 8 AAA in ninths of the maximum EX score, as LR2 ranks it.
+// A record saved before EX scores were kept (or without a known note count) falls back to the
+// accuracy score's share of its maximum.
+int lr2BarRank(const PlayRecord* record,int notes) {
+    if(!record||!record->played)return 0;
     int rank=1;
+    if(record->bestExScore&&notes>0&&*record->bestExScore<=2LL*notes)
+        return sevenmania::skin::lr2::exScoreRank(*record->bestExScore,notes);
+    if(record->bestAccuracyScore<=0)return 0;
     for(const int bound:{6,9,12,15,18,21,24})
         if(27LL*record->bestAccuracyScore>=bound*1'000'000LL)++rank;
     return rank;
+}
+
+// The selected chart's best record for the record numbers.
+sevenmania::skin::lr2::SelectRecord lr2SelectRecord(const PlayRecord* record,int notes) {
+    sevenmania::skin::lr2::SelectRecord out;
+    out.noteCount=notes;
+    if(!record||!record->played)return out;
+    // A score or count beyond the chart's notes belongs to a different version of the chart.
+    const auto fits=[notes](const std::optional<int>& value,long long limit) {
+        return value&&(notes<=0||*value<=limit)?value:std::nullopt;
+    };
+    out.exScore=fits(record->bestExScore,2LL*notes);
+    out.missCount=fits(record->minMissCount,notes);
+    out.playCount=record->playCount;
+    out.clearCount=record->clearCount;
+    out.maxCombo=static_cast<int>(std::min<unsigned>(record->maxCombo,INT32_MAX));
+    if(record->bestJudgements) {
+        long long total=0;
+        for(const int count:*record->bestJudgements)total+=count;
+        if(notes<=0||total<=notes)out.judgements=record->bestJudgements;
+    }
+    return out;
 }
 
 int lr2ChartLevel(const bms::Chart& chart) {
@@ -122,9 +158,11 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         }
         frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
         if(const auto* record=playRecordForChart(index)) {
+            const int notes=lr2RecordNotes(record,chart);
             frame.clearLamp=lr2ClearLamp(record);
-            frame.rank=lr2BarRank(record);
+            frame.rank=lr2BarRank(record,notes);
             frame.song.numbers.maxCombo=static_cast<int>(record->maxCombo);
+            frame.record=lr2SelectRecord(record,notes);
         }
     }
     const auto now=Lr2SelectClock::now();
@@ -194,7 +232,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
             visual.levelValue=lr2ChartLevel(chart);
             const auto* record=playRecordForChart(chartIndex);
             visual.lamp=lr2ClearLamp(record);
-            visual.rank=lr2BarRank(record);
+            visual.rank=lr2BarRank(record,lr2RecordNotes(record,chart));
         } else {
             wchar_t label[1024]{};
             ListView_GetItemText(gList,row,1,label,1024);

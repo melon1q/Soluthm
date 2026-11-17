@@ -1,4 +1,5 @@
 #include "PlayRecordStore.h"
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -81,6 +82,68 @@ int main(int argc, char** argv) {
                 "lamp and provenance must survive restart");
         require(loaded && loaded->legacyClearUnknown && loaded->bestKnownClear &&
                 loaded->bestKnownClear->lamp==RecordClearLamp::Easy,"legacy and known clear must survive restart");
+
+        // Judgements, miss count, play and clear counts. The judgements follow the best EX play only.
+        const auto statsChart=root/L"Stats.bms";
+        const auto statsKey=normalizedRecordPath(statsChart);
+        require(reloaded.save(statsChart,false,30,600000,L"SM-JUDGE-1",2,std::nullopt,100,std::array{40,20,10,5,25},40,100),"stats first play");
+        require(reloaded.save(statsChart,true,50,700000,L"SM-JUDGE-1",2,std::nullopt,150,std::array{60,30,5,3,2},5,100),"stats best play");
+        require(reloaded.save(statsChart,true,60,650000,L"SM-JUDGE-1",2,std::nullopt,140,std::array{55,30,10,3,1},4,100),"stats lower EX play");
+        require(reloaded.save(statsChart,false,10,100000,L"SM-JUDGE-1",2,std::nullopt,150,std::array{70,10,0,0,0},80,100),
+                "equal EX does not replace known judgements");
+        reloaded.load();
+        const auto* stats=reloaded.findPlayed(statsKey);
+        require(stats&&stats->bestExScore==150&&stats->bestJudgements==std::array{60,30,5,3,2},"best judgements follow the best EX play");
+        require(stats->minMissCount==4&&stats->playCount==4&&stats->clearCount==2&&stats->noteCount==100&&stats->maxCombo==60,
+                "miss, play and clear counts survive restart");
+
+        // A record in the format before these fields (written as the old build wrote it) loads them as
+        // not recorded, keeps its other values, and starts counting with the next play.
+        const auto oldChart=root/L"Old.bms";
+        const auto oldKey=normalizedRecordPath(oldChart);
+        const auto oldSection=recordSectionForPath(oldKey);
+        for(const auto& [name,value]:{std::pair{L"Path",oldKey.c_str()},std::pair{L"Played",L"1"},std::pair{L"Cleared",L"1"},
+                                      std::pair{L"MaxCombo",L"77"},std::pair{L"AccuracyScore",L"812345"},std::pair{L"BestExScore",L"321"}})
+            WritePrivateProfileStringW(oldSection.c_str(),name,value,file.c_str());
+        reloaded.load();
+        const auto* old=reloaded.findPlayed(oldKey);
+        require(old&&old->cleared&&old->legacyClearUnknown&&old->maxCombo==77&&old->bestAccuracyScore==812345&&old->bestExScore==321,
+                "old format values load unchanged");
+        require(!old->bestJudgements&&!old->minMissCount&&!old->playCount&&!old->clearCount&&!old->noteCount,
+                "fields the old format lacks are not recorded");
+        require(reloaded.save(oldChart,false,20,300000,L"SM-JUDGE-1",2,std::nullopt,200,std::array{90,20,30,40,20},70,200),"old record played again");
+        reloaded.load();old=reloaded.findPlayed(oldKey);
+        require(old&&old->bestExScore==321&&!old->bestJudgements,"a lower play never lends its judgements to the old best");
+        require(old->minMissCount==70&&old->playCount==1&&old->clearCount==0&&old->cleared&&old->legacyClearUnknown&&old->maxCombo==77,
+                "old record starts counting and keeps its clear");
+        require(reloaded.save(oldChart,true,90,900000,L"SM-JUDGE-1",2,std::nullopt,350,std::array{160,30,5,3,2},5,200),"old record beaten");
+        old=reloaded.findPlayed(oldKey);
+        require(old->bestExScore==350&&old->bestJudgements==std::array{160,30,5,3,2}&&old->minMissCount==5&&
+                old->playCount==2&&old->clearCount==1,"beating the old best records its judgements");
+
+        // Malformed new fields are treated as not recorded instead of being misread.
+        const auto badChart=root/L"Bad.bms";
+        const auto badKey=normalizedRecordPath(badChart);
+        const auto badSection=recordSectionForPath(badKey);
+        for(const auto& [name,value]:{std::pair{L"Path",badKey.c_str()},std::pair{L"Played",L"1"},std::pair{L"PlayCount",L"-3"},
+                                      std::pair{L"ClearCount",L"2"},std::pair{L"MinMissCount",L"9999999999"},
+                                      std::pair{L"NoteCount",L"12x"},std::pair{L"BestJudgements",L"1,2,3,4"}})
+            WritePrivateProfileStringW(badSection.c_str(),name,value,file.c_str());
+        reloaded.load();
+        const auto* bad=reloaded.findPlayed(badKey);
+        require(bad&&!bad->playCount&&!bad->clearCount&&!bad->minMissCount&&!bad->noteCount&&!bad->bestJudgements,
+                "malformed counts are not recorded");
+        for(const wchar_t* text:{L"1,2,3,4,5,6",L"1,2,,4,5",L"1,2,3,4,5,",L"1;2;3;4;5"}) {
+            WritePrivateProfileStringW(badSection.c_str(),L"BestJudgements",text,file.c_str());
+            reloaded.load();
+            require(!reloaded.findPlayed(badKey)->bestJudgements,"malformed judgements are not recorded");
+        }
+        WritePrivateProfileStringW(badSection.c_str(),L"BestJudgements",L"0,0,0,0,4294967296",file.c_str());
+        reloaded.load();
+        require(!reloaded.findPlayed(badKey)->bestJudgements,"judgements beyond int are not recorded");
+        WritePrivateProfileStringW(badSection.c_str(),nullptr,nullptr,file.c_str());
+        for(const auto& removed:{statsKey,oldKey})WritePrivateProfileStringW(recordSectionForPath(removed).c_str(),nullptr,nullptr,file.c_str());
+        reloaded.load();
 
         // Sections whose hash does not match their path, or that are not Play_ sections, are ignored.
         WritePrivateProfileStringW(L"Play_1", L"Path", key.c_str(), file.c_str());

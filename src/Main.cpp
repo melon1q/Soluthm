@@ -1408,7 +1408,8 @@ const PlayRecord* playRecordForChart(size_t chartIndex) {
 
 void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
     if (gNoInputBenchmark || gGaugeCompatibilityTest) return; // diagnostic plays are not records
-    if (gPlayRecordStore.save(chartPath, cleared, maxCombo, accuracyScore, spec, rank, std::nullopt, gResultScore.exScore()) && gList)
+    if (gPlayRecordStore.save(chartPath, cleared, maxCombo, accuracyScore, spec, rank, std::nullopt, gResultScore.exScore(),
+            gResultScore.judgementCounts(), gResultScore.missCount(), gResultScore.noteCount()) && gList)
         InvalidateRect(gList, nullptr, FALSE);
 }
 

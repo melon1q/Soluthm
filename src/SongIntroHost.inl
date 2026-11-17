@@ -125,6 +125,14 @@ void loadLr2Result() {
   stats.bestMaxCombo=static_cast<int>(record->maxCombo);
   if(record->bestExScore&&*record->bestExScore<=2LL*stats.noteCount)stats.bestExScore=record->bestExScore;
   stats.targetExScore=stats.bestExScore.value_or(0);
+  stats.bestPoints=record->bestAccuracyScore/5;
+  // Counts beyond this chart's notes belong to a different version of it; leave them unrecorded.
+  if(record->minMissCount&&*record->minMissCount<=stats.noteCount)stats.bestMissCount=record->minMissCount;
+  if(record->bestJudgements) {
+   long long total=0;
+   for(const int count:*record->bestJudgements)total+=count;
+   if(total<=stats.noteCount)stats.bestJudgements=record->bestJudgements;
+  }
  }
  const int tier=stats.noteCount?static_cast<int>(9LL*stats.exScore/(2LL*stats.noteCount)):0;
  const int rank=std::clamp(8-tier,0,7);

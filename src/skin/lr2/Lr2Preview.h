@@ -28,6 +28,10 @@ struct PlayFrame {
     std::vector<float> gaugeHistory;
     int bestMaxCombo=-1;
     std::optional<int> bestExScore;
+    // MY BEST before this play for the result's target numbers (120-134) and previous min BP (176):
+    // its score points, judgements and lowest miss count. Empty when the record does not hold them.
+    std::optional<int> bestPoints, bestMissCount;
+    std::optional<std::array<int,5>> bestJudgements;
     // EX score the play aims at (LR2's MY BEST target): the best before this play, or 0 without one.
     int targetExScore{};
     // Option 39 (score graph shown) and 38 (hidden).
@@ -68,8 +72,23 @@ struct SelectRow {
     int difficulty{},levelValue=-1,rank{};
     int row=-1;
 };
+// LR2 rank of an EX score out of notes*2, in ninths: 1 F (below 2/9) up to 8 AAA (8/9 and above);
+// 0 for no score or a score that does not fit the note count.
+constexpr int exScoreRank(long long exScore,long long notes) noexcept {
+    if(exScore<=0||notes<=0||exScore>2*notes)return 0;
+    const long long tier=9*exScore/(2*notes);
+    return static_cast<int>(tier<1?1:tier>8?8:tier);
+}
+// The best record of the selected chart. A field the record does not hold is empty and is not drawn.
+struct SelectRecord {
+    std::optional<int> exScore, missCount, playCount, clearCount, maxCombo;
+    std::optional<std::array<int,5>> judgements;
+    // Notes the rates divide by: the chart's when known, else the count saved with the record.
+    int noteCount{};
+};
 struct SelectFrame {
     ScreenData song;
+    SelectRecord record;
     std::filesystem::path banner;
     std::array<SelectRow,maxSelectBars> rows;
     bool songSelected{},hasBanner{};
@@ -90,6 +109,9 @@ struct SelectFrame {
     float mouseX=-1,mouseY=-1;
     // Conditions this frame can answer; anything else is decided when the skin loads.
     std::optional<bool> option(int id) const noexcept;
+    // Record numbers 71, 73 and 75-89; nothing for other IDs or when the record lacks the value.
+    std::optional<int> recordNumber(int id) const noexcept;
+    static bool isRecordNumber(int id) noexcept {return id==71||id==73||(id>=75&&id<=89);}
     // Fill ratio of a BARGRAPH type, or nothing when the type is not a select-screen graph.
     std::optional<float> graph(int type) const noexcept;
     // Highest level a level graph can show for the selected chart's key mode.

@@ -37,6 +37,8 @@ bool selectPanelButton(int id) {return id>=1&&id<=6;}
 bool selectVolumeSlider(int id) {return id>=17&&id<=19;}
 bool resultTimer(int timer) {return timer==2||(timer>=150&&timer<=152);}
 bool resultExComparison(int id) {return id==150||id==152||id==170||id==172;}
+// MY BEST target numbers and the previous min BP, which depend on the record.
+bool resultTargetNumber(int id) {return (id>=120&&id<=123)||id==125||id==126||(id>=130&&id<=134)||id==176;}
 bool selectButton(int id) {return selectPanelButton(id)||id==11||id==12||id==15||id==40;}
 // Numbers that do not depend on a song: the clock and the three volume sliders.
 bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
@@ -442,6 +444,25 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
     return std::nullopt;
 }
 
+std::optional<int> SelectFrame::recordNumber(int id) const noexcept {
+    if(!songSelected)return std::nullopt;
+    const auto rate=[this](int value) {return record.noteCount>0?std::optional(static_cast<int>(100LL*value/record.noteCount)):std::nullopt;};
+    switch(id) {
+        case 71: return record.exScore;
+        case 73: return record.exScore&&record.noteCount>0?std::optional(static_cast<int>(100LL*(*record.exScore)/(2LL*record.noteCount))):std::nullopt;
+        case 75: return record.maxCombo;
+        case 76: return record.missCount;
+        case 77: return record.playCount;
+        case 78: return record.clearCount;
+        case 79: return record.playCount&&record.clearCount?std::optional(*record.playCount-*record.clearCount):std::nullopt;
+    }
+    if(id>=80&&id<=89&&record.judgements) {
+        const int count=(*record.judgements)[static_cast<std::size_t>((id-80)%5)];
+        return id<85?std::optional(count):rate(count);
+    }
+    return std::nullopt;
+}
+
 std::optional<float> SelectFrame::graph(int type) const noexcept {
     int value=-1;
     if(type==3)value=level;
@@ -461,6 +482,18 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
     }
     switch(id) {
         case 76: case 177: return judgementCounts[3]+judgementCounts[4];
+        case 120: return result?bestPoints:std::nullopt;
+        case 121: return result?bestExScore:std::nullopt;
+        case 122: case 123: {
+            if(!result||!bestExScore)return std::nullopt;
+            const int rate=noteCount?static_cast<int>(10000LL*(*bestExScore)/(2LL*noteCount)):0;
+            return id==122?rate/100:rate%100;
+        }
+        case 125: return result&&bestMaxCombo>=0?std::optional(bestMaxCombo):std::nullopt;
+        case 126: return result&&bestMaxCombo>=0?std::optional(noteCount):std::nullopt;
+        case 130: case 131: case 132: case 133: case 134:
+            return result&&bestJudgements?std::optional((*bestJudgements)[static_cast<std::size_t>(id-130)]):std::nullopt;
+        case 176: return result?bestMissCount:std::nullopt;
         case 115: case 116: {
             const int rate=noteCount?static_cast<int>(10000LL*exScore/(2LL*noteCount)):0;
             return id==115?rate/100:rate%100;
@@ -714,8 +747,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             warn(location,"Unsupported bar graph: "+std::to_string(source.parameters[0]));continue;
         }
         if(source.kind==LayerKind::Number&&!(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])||
-                                                      selectFolderNumber(source.parameters[0])))&&
-           !(resultScreen&&resultExComparison(source.parameters[0]))&&
+                                                      selectFolderNumber(source.parameters[0])||
+                                                      SelectFrame::isRecordNumber(source.parameters[0])))&&
+           !(resultScreen&&(resultExComparison(source.parameters[0])||resultTargetNumber(source.parameters[0])))&&
            !PlayFrame{}.number(source.parameters[0])) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
@@ -1611,10 +1645,14 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             } else if(select&&!selectSystemNumber(source.parameters[0])) {
                 if(!select->songSelected)continue;
                 if(source.parameters[0]==96&&select->level>=0)value=select->level;
-                // Play-time counters mean "best record" here, and the record keeps only the max combo.
+                // The best record's numbers come from the record; play-time counters have no meaning here.
                 const int id=source.parameters[0];
-                if(id==71||id==76||(id>=100&&id<=104)||id==107||(id>=110&&id<=116)||id==171||id==174||id==177)continue;
-                if((id==75||id==105)&&select->clearLamp==0)continue;
+                if(SelectFrame::isRecordNumber(id)) {
+                    value=select->recordNumber(id);
+                    if(!value)continue;
+                }
+                if((id>=100&&id<=104)||id==107||(id>=110&&id<=116)||id==171||id==174||id==177)continue;
+                if(id==105&&select->clearLamp==0)continue;
             }
             if(!combo&&(source.parameters[0]==173||source.parameters[0]==175)&&numbers->bestMaxCombo<0)continue;
             if(!value||(combo&&!*value))continue;
