@@ -5,9 +5,9 @@
 
 ## 범위
 
-- 불러올 수 있는 화면: 7KEY 플레이(type 0), 5KEY 플레이(1), 선곡(5), 결정(6), 결과(7). 다른 type은 파서가 거부한다.
+- 불러올 수 있는 화면: 7KEY 플레이(type 0), 5KEY 플레이(1), 14KEY 플레이(2), 10KEY 플레이(3), 9KEY 플레이(4), 선곡(5), 결정(6), 결과(7). 다른 type은 파서가 거부한다.
 - 스킨은 게임 설정의 "스킨" 페이지에서 화면별로 고른다(아래 "설정 화면"). 명령줄 인자
-  `--lr2-play-skin`(7KEY), `--lr2-play5-skin`(5KEY), `--lr2-select-skin`, `--lr2-decide-skin`, `--lr2-result-skin`은 그 실행에만 적용되고
+  `--lr2-play-skin`(7KEY), `--lr2-play5-skin`(5KEY), `--lr2-play14-skin`, `--lr2-play10-skin`, `--lr2-play9-skin`, `--lr2-select-skin`, `--lr2-decide-skin`, `--lr2-result-skin`은 그 실행에만 적용되고
   저장되지 않는다. `--lr2-preview`는 플레이 스킨 전용 단독 미리보기다.
 - GPU(컴포지션) 경로가 필요하다. 준비에 실패하면 SevenMania 스킨으로 되돌아간다.
 - `CUSTOMOPTION`·`CUSTOMFILE`·`CUSTOMOFFSET`은 스킨별 선택값 파일에서 읽는다(아래 "스킨별 선택값").
@@ -19,7 +19,7 @@
 | 화면 | 그리는 것 | 상태 연결 |
 |---|---|---|
 | 공통 | `IMAGE`(PNG/JPG/BMP/TGA/DDS), `TRANSCOLOR`, `SRC/DST_IMAGE`(이동·크기·색·회전·가속·루프, 블렌드 0~2), 단색 110/111 | 타이머 0·1·40·41 |
-| 플레이 | `NOTE`/`LN_*`/`MINE`, `JUDGELINE`, `LINE`, `NOWJUDGE_1P`, `NOWCOMBO_1P`, `GROOVEGAUGE`, `NUMBER`, `BGA`, `BARGRAPH`(진행도·점수), `SLIDER` 6(곡 위치), `FADEOUT`, `CLOSE` | 타이머 2(종료 페이드)·3(실패)·48(풀콤보), 42·44·46·446, 50~57(폭발), 70~77(홀드), 100~107/120~127(키), 140(박자). 옵션 200~207(현재 랭크), 220~227(확정 랭크) |
+| 플레이 | `NOTE`/`LN_*`/`MINE`, `JUDGELINE`, `LINE`, `NOWJUDGE_1P/2P`, `NOWCOMBO_1P/2P`(2P는 14·10KEY만), `GROOVEGAUGE`, `NUMBER`, `BGA`, `BARGRAPH`(진행도·점수), `SLIDER` 6(곡 위치), `FADEOUT`, `CLOSE` | 타이머 2(종료 페이드)·3(실패)·48(풀콤보), 42·44·46·47·446·447, 50~69(폭발), 70~89(홀드), 100~119/120~139(키), 140(박자). 옵션 200~207(현재 랭크), 220~227(확정 랭크), 241~246/247~252(1P/2P 현재 판정) |
 | 선곡 | `BAR_BODY`, `BAR_TITLE`, `BAR_LEVEL`, `BAR_LAMP`, `BAR_RANK`, `BAR_FLASH`, `BAR_CENTER`, `BAR_AVAILABLE`, 배너(102), `TEXT` 10~16, `NUMBER`, `BUTTON`, `SLIDER`, `BARGRAPH`(레벨), `ONMOUSE` | 타이머 11(선택 변경), 21~26/31~36(패널). 옵션은 아래 "선곡 화면의 조건" |
 | 결정 | `IMAGE`, `TEXT` 10~16, 스테이지 이미지(100), `SCENETIME` | 옵션 52/53, 150~155, 190/191 |
 | 결과 | `IMAGE`, `TEXT`, `NUMBER`, `GAUGECHART_1P`, `STARTINPUT`, `SCENETIME`, `FADEOUT` | 타이머 2(선곡 복귀 페이드), 150~152(화면 시작부터 진행). 옵션 90/91(클리어·실패), 300번대(랭크) |
@@ -111,13 +111,21 @@
 
 ### 키 모드
 
-- 플레이 스킨은 채보의 키 모드로 고른다. 7KEY 채보는 "7KEY 플레이" 슬롯, 5KEY 채보는 "5KEY 플레이" 슬롯
-  (`[LR2Skin] Play5`)의 스킨을 쓰고, 슬롯이 비어 있으면 그 모드는 SevenMania 스킨으로 플레이한다.
-- 5KEY 스킨은 스크래치와 건반 5개(`DST_NOTE` 0~5)만 배치하면 된다. 없는 두 레인은 오른쪽 끝에 폭 0으로 둔다.
-  옵션 160(7키)/161(5키)은 플레이 중인 채보를 따른다.
-- 명령줄 `--lr2-play-skin`은 7KEY 슬롯, `--lr2-play5-skin`은 5KEY 슬롯을 그 실행에만 덮어쓴다. 둘 중 하나만 주면 나머지 슬롯은 비어 SevenMania 스킨을 쓴다.
-- 14KEY(type 2), 10KEY(3), 9KEY(4), 배틀 스킨은 아직 불러오지 않는다. 레인 배열이 8칸 고정이고 2P 쪽
-  판정·콤보·노트(`*_2P`, 레인 10 이상)를 읽지 않기 때문이다.
+- 플레이 스킨은 채보의 키 모드로 고른다. 7KEY·5KEY·14KEY·10KEY·9KEY(PMS) 채보가 각각 같은 이름의 슬롯
+  (`[LR2Skin] Play7`/`Play5`/`Play14`/`Play10`/`Play9`)의 스킨을 쓰고, 슬롯이 비어 있으면 그 모드는 SevenMania 스킨으로 플레이한다.
+- 스킨이 배치해야 하는 `DST_NOTE` 레인: 7KEY 0~7, 5KEY 0~5, 14KEY 0~7·10~17, 10KEY 0~5·10~15, 9KEY 1~9.
+  SevenMania 레인 8~15(2P 스크래치·건반)는 LR2 레인 10~17, PMS 버튼 1~9는 레인 1~9에 대응한다.
+  키 모드에 없는 레인(5KEY의 건반 6·7, 10KEY의 2P 건반 6·7 등)은 배치된 레인 중 가장 오른쪽 끝에 폭 0으로 둔다.
+  키 모드가 쓰지 않는 레인의 `SRC_NOTE`/`DST_NOTE`(예: 7KEY 스킨의 2P 쪽 선언)는 경고만 남기고 무시한다.
+- 옵션 160~164(7/5/14/10/9키)는 플레이 중인 채보를 따른다.
+- 14KEY·10KEY 스킨은 `NOWJUDGE_2P`/`NOWCOMBO_2P`와 2P 쪽 `JUDGELINE`/`LINE`(플레이어 1)을 읽는다.
+  2P 판정은 2P 쪽 레인(스크래치 포함)의 판정만 보여 주고, 콤보 수는 양쪽이 공유한다(타이머 47/447, 옵션 247~252).
+  1P용(7·5·9KEY) 스킨의 `*_2P` 판정·콤보는 경고 후 무시한다. 9KEY의 판정은 모두 1P 쪽이다.
+- 타이머 50~69(폭발), 70~89(홀드), 100~119/120~139(키 누름/뗌)는 LR2 레인 번호를 그대로 더한 값이다(1P 0~9, 2P 10~19).
+- 명령줄 `--lr2-play-skin`(7KEY), `--lr2-play5-skin`, `--lr2-play14-skin`, `--lr2-play10-skin`, `--lr2-play9-skin`은
+  해당 슬롯을 그 실행에만 덮어쓴다. 주지 않은 슬롯은 비어 SevenMania 스킨을 쓴다.
+- 배틀(같은 채보를 1P·2P가 함께 치는 모드)은 SevenMania에 그 플레이 모드가 없어 지원하지 않는다.
+  9KEY 레인 1~9 대응은 기본 테마 `play_9.lr2skin`의 `DST_NOTE` 1~9 배치로 확인했다. `play_7_battle`·`play_5_battle`은 `--report`가 "unsupported screen type"으로 거부한다.
 
 ## 기본 테마 기준 누락 (경고 집계)
 
@@ -128,6 +136,11 @@
 |---|---|---|---|
 | `Play/play_7.lr2skin` | 127 | 24 | 숫자 108·151(목표 점수), `SLIDER` 4(레인 커버), `AUTO_*` 노트, 조건 55·916, 오프셋 1(턴테이블) |
 | `Play/play_5.lr2skin` | 118 | 24 | `play_7`과 같음 |
+| `Play/play_14.lr2skin` | 191 | 24 | `play_7`과 같음(2P 쪽 오프셋 2·조건 57 포함), 조건 902 |
+| `Play/play_10.lr2skin` | 169 | 24 | `play_14`와 같음 |
+| `Play/play_9.lr2skin` | 131 | 12 | 숫자 108·151, `SLIDER` 4 |
+| `Play_half/play_14_half.lr2skin` | 122 | 13 | 조건 901, `AUTO_*` 노트 |
+| `Play_half/play_10_half.lr2skin` | 106 | 13 | 조건 901, `AUTO_*` 노트 |
 | `Play_half/play_5_half.lr2skin` | 65 | 48 | 2P 쪽 노트 선언 30건, 조건 247·248, `AUTO_*` 노트 |
 | `Play_half/play_7_half.lr2skin` | 73 | 58 | 2P 쪽 노트 선언 40건(7KEY에서는 쓰지 않음), 조건 247·248, `AUTO_*` 노트 |
 | `Select/select.lr2skin` | 244 | 283 | 패널 설정 상태(조건 60~66·118~145·580~657), 기록 숫자(점수·판정 수·플레이 횟수 등, 기록 저장 확장 필요), 버튼 70건·슬라이더 14건, 타이머 17·101~117, 블렌드 10 |
@@ -198,10 +211,10 @@ offset	Judge Position	0,-20,0,0,0,0
 
 - **자동 검색 폴더**: 게임 실행 파일 옆의 `Theme`. 스킨 폴더를 통째로 넣고 스킨 탭을 열면 하위의
   `.lr2skin` 헤더를 검색해 화면 종류별로 나눈다. 탭을 다시 열거나 **다시 검색**을 눌러 목록을 갱신한다.
-- **화면별 스킨**: 선곡, 곡 시작, 7KEY 플레이, 5KEY 플레이, 결과. "사용 안 함"이면 그 화면은 SevenMania 스킨을 쓴다.
+- **화면별 스킨**: 선곡, 곡 시작, 7KEY·5KEY·14KEY·10KEY·9KEY 플레이, 결과. "사용 안 함"이면 그 화면은 SevenMania 스킨을 쓴다.
   저장된 파일이 사라졌으면 그 화면만 SevenMania 스킨으로 돌아간다.
 - **스킨 옵션**: 지정한 스킨 하나를 골라 `CUSTOMOPTION` 선택지와 `CUSTOMFILE` 파일을 바꾼다.
-- 화면별 선택은 설정 파일의 `[LR2Skin]` 구역(`Select`, `Decide`, `Play7`, `Play5`, `Result`)에 저장된다.
+- 화면별 선택은 설정 파일의 `[LR2Skin]` 구역(`Select`, `Decide`, `Play7`, `Play5`, `Play14`, `Play10`, `Play9`, `Result`)에 저장된다.
   기존에 지정한 파일이 여전히 있으면 해당 화면에서 계속 사용한다. 예전 `Root` 값은 새 스킨 검색에 사용하지 않는다.
   선곡 스킨은 설정을 닫을 때, 나머지는 다음 곡 시작부터 반영된다.
 - 플레이·로딩·결과 화면 중에는 바꿀 수 없고, 명령줄로 스킨을 지정한 실행에서는 표시만 한다.

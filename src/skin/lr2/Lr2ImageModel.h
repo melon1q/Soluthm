@@ -17,6 +17,8 @@ struct ImageSource {
     std::size_t imageCount{};
     Diagnostic location;
     int acceleration{}, blend{}, filter{}, center{}, loop{}, timer{};
+    // Player of a judgement, combo, judge line or measure line: 0 is 1P, 1 is 2P.
+    int side{};
     std::array<int,3> conditions{};
     LayerKind kind{};
     std::array<int,5> parameters{};
@@ -35,8 +37,8 @@ inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool s
     if((play||screen)&&name=="NUMBER")return LayerKind::Number;
     if(!play)return std::nullopt;
     if(name=="LINE")return LayerKind::MeasureLine;
-    if(name=="NOWJUDGE_1P")return LayerKind::Judge;
-    if(name=="NOWCOMBO_1P")return LayerKind::Combo;
+    if(name=="NOWJUDGE_1P"||name=="NOWJUDGE_2P")return LayerKind::Judge;
+    if(name=="NOWCOMBO_1P"||name=="NOWCOMBO_2P")return LayerKind::Combo;
     if(name=="GROOVEGAUGE")return LayerKind::Gauge;
     if(name=="BGA")return LayerKind::Bga;
     return std::nullopt;
@@ -90,8 +92,9 @@ struct ImageModel {
     std::vector<FontDeclaration> fonts;
     std::array<BarTitle,2> barTitles;
     std::vector<ImageSource> sources;
-    std::array<std::array<std::optional<ImageSource>,playNoteParts>,8> noteSources;
-    std::array<std::optional<Destination>,8> tapDestinations;
+    // Indexed by LR2 lane (see playLaneUsed).
+    std::array<std::array<std::optional<ImageSource>,playNoteParts>,maxPlayLanes> noteSources;
+    std::array<std::optional<Destination>,maxPlayLanes> tapDestinations;
     std::optional<std::size_t> noteOrder;
     std::array<std::array<std::optional<Destination>,maxSelectBars>,2> selectBarPositions;
     int barCenter=-1,firstClickable=0,lastClickable=maxSelectBars-1;
@@ -195,12 +198,16 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
     };
     ColorKey colorKey{0,255,0};
     std::array<std::optional<std::size_t>,static_cast<std::size_t>(LayerKind::Count)> currentLayers{};
-    std::array<std::optional<std::size_t>,6> currentJudges{},currentCombos{};
+    std::array<std::optional<std::size_t>,12> currentJudges{},currentCombos{}; // 1P 0-5, 2P 6-11
+    // Double play reads the 2P judgement, combo and lines; the other play types keep 1P only.
+    const bool doublePlay=document.header.type==static_cast<int>(ScreenType::Play14Key)||
+                          document.header.type==static_cast<int>(ScreenType::Play10Key);
+    const auto commandSide=[](const Command& c){return c.name.ends_with("_2P")?1:0;};
     std::array<std::array<std::optional<std::size_t>,10>,3> currentBarParts{};
     const bool select=document.header.type==static_cast<int>(ScreenType::Select);
     const auto currentLayer=[&](LayerKind kind,int id)->std::optional<std::size_t>& {
-        if(kind==LayerKind::Judge)return currentJudges[id];
-        if(kind==LayerKind::Combo)return currentCombos[id];
+        if(kind==LayerKind::Judge)return currentJudges[static_cast<std::size_t>(id)];
+        if(kind==LayerKind::Combo)return currentCombos[static_cast<std::size_t>(id)];
         if(barPartVariants(kind))return currentBarParts[kind==LayerKind::BarLamp?0:kind==LayerKind::BarLevel?1:2][id];
         return currentLayers[static_cast<std::size_t>(kind)];
     };
@@ -261,9 +268,10 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             int lane=-1;
             Destination key{};
             bool valid=c.fields.size()>6 && c.fields[1].find_first_not_of(" \t")!=std::string::npos &&
-                read(c,1,lane) && lane>=0 && lane<8;
+                read(c,1,lane) && lane>=0 && lane<maxPlayLanes;
             for(std::size_t i=0;valid&&i<=4;++i)valid=read(c,i+2,key[i]);
-            if(!valid||key[3]<=0||key[4]<=0)warn(c,"Invalid 7KEY DST_NOTE geometry");
+            if(!valid||key[3]<=0||key[4]<=0)warn(c,"Invalid DST_NOTE geometry");
+            else if(!playLaneUsed(document.header.type,lane))warn(c,("DST_NOTE lane "+std::to_string(lane)+" is not used by this key mode").c_str());
             else if(!out.tapDestinations[lane]) {
                 out.tapDestinations[lane]=key;
                 if(!out.noteOrder)out.noteOrder=out.sources.size();
@@ -276,6 +284,10 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             if(const int variants=barPartVariants(kind);variants&&(!read(c,1,id)||id<0||id>=variants))continue;
             if(kind&&(*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&
                (!read(c,1,id)||id<0||id>5)) {warn(c,"Invalid LR2 judgement index");continue;}
+            if(kind&&(*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&commandSide(c)) {
+                if(!doublePlay) {warn(c,"2P judgement is only drawn by 14KEY and 10KEY skins");continue;}
+                id+=6;
+            }
             if(!note)currentLayer(*kind,id).reset();
             bool valid=kind==LayerKind::Bga||(c.fields.size()>2 && !c.fields[2].empty());
             for(std::size_t i=0;i<source.values.size();++i)valid=read(c,i+1,source.values[i])&&valid;
@@ -291,8 +303,12 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             source.location=location(c);
             if(note) {
                 const int lane=source.values[0];
-                if(c.fields[1].find_first_not_of(" \t")==std::string::npos||lane<0||lane>=8) {
-                    warn(c,"Invalid 7KEY note source lane");
+                if(c.fields[1].find_first_not_of(" \t")==std::string::npos||lane<0||lane>=maxPlayLanes) {
+                    warn(c,"Invalid note source lane");
+                    continue;
+                }
+                if(!playLaneUsed(document.header.type,lane)) {
+                    warn(c,("Note source lane "+std::to_string(lane)+" is not used by this key mode").c_str());
                     continue;
                 }
                 auto& parts=out.noteSources[lane];
@@ -303,8 +319,11 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
                 }
                 auto& entry=parts[static_cast<std::size_t>(*part)];
                 if(!entry)entry=std::move(source);
-            } else if((*kind!=LayerKind::JudgeLine&&*kind!=LayerKind::MeasureLine)||source.values[0]==0) {
+            } else if((*kind!=LayerKind::JudgeLine&&*kind!=LayerKind::MeasureLine)||source.values[0]==0||
+                      (doublePlay&&source.values[0]==1)) {
                 source.kind=*kind;
+                if(*kind==LayerKind::JudgeLine||*kind==LayerKind::MeasureLine)source.side=source.values[0];
+                else if(*kind==LayerKind::Judge||*kind==LayerKind::Combo)source.side=id>=6;
                 currentLayer(*kind,id)=out.sources.size();
                 out.sources.push_back(std::move(source));
             } else warn(c,"Unsupported SRC_JUDGELINE player index");
@@ -315,14 +334,22 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             if(const int variants=barPartVariants(kind);variants&&(!read(c,1,id)||id<0||id>=variants))continue;
             if((*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&
                (!read(c,1,id)||id<0||id>5)) {warn(c,"Invalid LR2 judgement index");continue;}
-            const auto index=currentLayer(*kind,id);
-            if(!index) {warn(c,"Image destination has no supported source"); continue;}
+            if((*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&commandSide(c)) {
+                if(!doublePlay) {warn(c,"2P judgement is only drawn by 14KEY and 10KEY skins");continue;}
+                id+=6;
+            }
             if(*kind==LayerKind::JudgeLine||*kind==LayerKind::MeasureLine) {
                 int player=-1;
-                if(c.fields.size()<2||!read(c,1,player)||player!=0) {
+                if(c.fields.size()<2||!read(c,1,player)||player<0||player>(doublePlay?1:0)) {
                     warn(c,"Unsupported DST_JUDGELINE player index"); continue;
                 }
+                // Each player's DST follows the most recent SRC, which must be for the same player.
+                if(const auto& line=currentLayer(*kind,0);line&&out.sources[*line].side!=player) {
+                    warn(c,"Image destination has no supported source"); continue;
+                }
             }
+            const auto index=currentLayer(*kind,id);
+            if(!index) {warn(c,"Image destination has no supported source"); continue;}
             auto* current=&out.sources[*index];
             Destination key{};
             bool valid=c.fields.size()>2;

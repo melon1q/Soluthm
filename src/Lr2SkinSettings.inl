@@ -8,13 +8,16 @@ struct Lr2ScreenSlot {
     sevenmania::skin::lr2::ScreenType type;
     std::filesystem::path* file;
 };
-constexpr std::size_t lr2ScreenSlotCount=5;
+constexpr std::size_t lr2ScreenSlotCount=8;
 std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
     using sevenmania::skin::lr2::ScreenType;
     return {{{"lr2-select",L"Select",L"선곡",ScreenType::Select,&gLr2SelectFile},
              {"lr2-decide",L"Decide",L"곡 시작",ScreenType::Decide,&gLr2DecideFile},
              {"lr2-play7",L"Play7",L"7KEY 플레이",ScreenType::Play7Key,&gLr2PlayFile},
              {"lr2-play5",L"Play5",L"5KEY 플레이",ScreenType::Play5Key,&gLr2Play5File},
+             {"lr2-play14",L"Play14",L"14KEY 플레이",ScreenType::Play14Key,&gLr2Play14File},
+             {"lr2-play10",L"Play10",L"10KEY 플레이",ScreenType::Play10Key,&gLr2Play10File},
+             {"lr2-play9",L"Play9",L"9KEY 플레이",ScreenType::Play9Key,&gLr2Play9File},
              {"lr2-result",L"Result",L"결과",ScreenType::Result,&gLr2ResultFile}}};
 }
 std::filesystem::path gLr2SkinRoot;
@@ -92,9 +95,9 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
         if(slot.type==ScreenType::Select)options.initialOptions=lr2SelectLoadOptions();
         else if(slot.type==ScreenType::Decide)options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
         else if(slot.type==ScreenType::Result)options.initialOptions={{90,true},{91,false},{80,false},{81,true}};
-        else options.condition=[five=slot.type==ScreenType::Play5Key](int id)->std::optional<bool> {
+        else options.condition=[keys=playKeys(static_cast<int>(slot.type))](int id)->std::optional<bool> {
             PlayFrame state;
-            state.keys=five?5:7;
+            state.keys=keys;
             if(const auto enabled=state.option(std::abs(id)))return *enabled==(id>0);
             return std::nullopt;
         };

@@ -424,7 +424,8 @@ int wmain(int argc,wchar_t** argv) try {
         Result result;
         ScreenType type{};
         bool otherScreen=false;
-        for(const auto screen:{ScreenType::Play7Key,ScreenType::Play5Key,ScreenType::Select,ScreenType::Decide,ScreenType::Result}) {
+        for(const auto screen:{ScreenType::Play7Key,ScreenType::Play5Key,ScreenType::Play14Key,ScreenType::Play10Key,ScreenType::Play9Key,
+                                ScreenType::Select,ScreenType::Decide,ScreenType::Result}) {
             Options options;
             options.screen=type=screen;
             // One representative game state per screen: a selected song, a stage image, a cleared result.
@@ -443,7 +444,7 @@ int wmain(int argc,wchar_t** argv) try {
             }
             if(playLaneCount(static_cast<int>(screen)))options.condition=[screen](int id)->std::optional<bool> {
                 PlayFrame state;
-                state.keys=screen==ScreenType::Play5Key?5:7;
+                state.keys=playKeys(static_cast<int>(screen));
                 if(const auto enabled=state.option(std::abs(id)))return *enabled==(id>0);
                 return std::nullopt;
             };
@@ -453,7 +454,7 @@ int wmain(int argc,wchar_t** argv) try {
             if(result||!otherScreen)break;
         }
         if(otherScreen) {
-            std::cout<<"unsupported screen type: only 7KEY play (0), 5KEY play (1), select (5), decide (6) and result (7) skins load\n";
+            std::cout<<"unsupported screen type: only play (0-4), select (5), decide (6) and result (7) skins load\n";
             return 1;
         }
         std::size_t textures{},layers{};
@@ -868,6 +869,52 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(305,5,255,255,255,"5KEY layer");
     first.pixel(325,5,0,0,0,"7KEY layer hidden");
     fiveKeyScene.releaseDevice();
+
+    // A 14KEY skin places LR2 lanes 0-7 and 10-17, and draws each side's judgement.
+    const auto doublePath=path.parent_path()/"double.lr2skin";
+    {
+        std::ofstream dp(doublePath);
+        dp<<"#INFORMATION,2,Double test,SevenMania\n#IMAGE,../Shared/sheet.png\n";
+        for(int lane:{0,1,2,3,4,5,6,7,10,11,12,13,14,15,16,17})
+            dp<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<(lane<10?20+lane*20:360+(lane-10)*20)<<",400,20,5\n";
+        dp<<"#SRC_NOWJUDGE_1P,5,0,2,0,1,1,1,1\n#DST_NOWJUDGE_1P,5,0,100,100,10,10,0,255,255,255,255\n"
+            "#SRC_NOWJUDGE_2P,5,0,2,0,1,1,1,1\n#DST_NOWJUDGE_2P,5,0,400,100,10,10,0,255,255,255,255\n"
+            "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,300,0,10,10,0,255,255,255,255,0,0,0,0,0,0,162\n";
+    }
+    Options doubleOptions;doubleOptions.screen=ScreenType::Play14Key;
+    auto doubleDocument=parse(doublePath,doubleOptions);
+    PreviewScene doubleScene;
+    require(doubleDocument&&doubleScene.load(*doubleDocument.document,doubleDocument.diagnostics,true),"14KEY play scene loads");
+    const auto doubleLanes=doubleScene.playLanes(640,480);
+    require(doubleLanes&&(*doubleLanes)[0].left==20&&(*doubleLanes)[7].left==160&&(*doubleLanes)[8].left==360&&
+        (*doubleLanes)[15].left==500,"SevenMania lanes 8-15 use LR2 lanes 10-17");
+    PlayFrame doubleFrame;
+    doubleFrame.keys=14;doubleFrame.judge2P=5;doubleFrame.judgementAge2P=0;doubleFrame.playAge=0;
+    require(*doubleFrame.option(162)&&!*doubleFrame.option(160)&&*doubleFrame.option(247)&&!*doubleFrame.option(241),
+        "14KEY and 2P judgement conditions");
+    require(doubleScene.prepare(first.drawing.Get()),"14KEY upload");
+    first.render(doubleScene,0,&doubleFrame);
+    first.pixel(305,5,255,255,255,"14KEY layer");
+    first.pixel(405,105,255,255,255,"2P judgement");
+    first.pixel(105,105,0,0,0,"1P judgement stays hidden");
+    doubleScene.releaseDevice();
+    require(lr2Lane(2,8)==10&&lr2Lane(3,6)==-1&&lr2Lane(3,13)==15&&lr2Lane(4,0)==1&&lr2Lane(4,8)==9&&lr2Lane(0,8)==-1&&
+        lr2Side(2,9)==1&&lr2Side(4,8)==0,"lane mapping");
+
+    // 9KEY uses LR2 lanes 1-9.
+    const auto nineSkinPath=path.parent_path()/"nine.lr2skin";
+    {
+        std::ofstream nine(nineSkinPath);
+        nine<<"#INFORMATION,4,Nine test,SevenMania\n#IMAGE,../Shared/sheet.png\n";
+        for(int lane=1;lane<=9;++lane)nine<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<lane*30<<",400,20,5\n";
+    }
+    Options nineOptions;nineOptions.screen=ScreenType::Play9Key;
+    auto nineDocument=parse(nineSkinPath,nineOptions);
+    PreviewScene nineScene;
+    require(nineDocument&&nineScene.load(*nineDocument.document,nineDocument.diagnostics,true),"9KEY play scene loads");
+    const auto nineLanes=nineScene.playLanes(640,480);
+    require(nineLanes&&(*nineLanes)[0].left==30&&(*nineLanes)[8].left==270&&(*nineLanes)[9].left==290&&(*nineLanes)[9].right==290,
+        "9KEY buttons use LR2 lanes 1-9");
 
     // The result screen's gauge chart and the previous best combo.
     const auto chartPath=path.parent_path()/"chart.lr2skin";

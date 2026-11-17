@@ -43,9 +43,9 @@ bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
 // Levels of the other difficulties filed with the selected chart.
 bool selectFolderNumber(int id) {return id>=45&&id<=49;}
 bool usesPlayClock(int timer) {
-    return usesPreviewClock(timer)||timer==2||timer==3||timer==48||timer==42||timer==44||timer==46||timer==446||timer==140||
-        (timer>=50&&timer<=57)||(timer>=70&&timer<=77)||
-        (timer>=100&&timer<=107)||(timer>=120&&timer<=127);
+    return usesPreviewClock(timer)||timer==2||timer==3||timer==48||timer==42||timer==44||timer==46||timer==47||timer==446||timer==447||timer==140||
+        (timer>=50&&timer<=69)||(timer>=70&&timer<=89)||
+        (timer>=100&&timer<=119)||(timer>=120&&timer<=139);
 }
 
 Bytes decodeDds(IWICImagingFactory* factory,SkinResource& resource,const skin::Limits& limits,std::uint64_t remaining) {
@@ -219,9 +219,11 @@ struct PreviewScene::Impl {
     ComPtr<ID2D1Bitmap> bga;
     std::uint64_t bgaRevision{};
     struct Note { std::size_t image; ImageGrid grid; int cycle,timer; };
-    std::optional<std::array<PlayLane,8>> lanes;
-    std::size_t usedLanes=8; // Lanes the skin places; the rest are empty.
-    std::array<std::array<std::optional<Note>,playNoteParts>,8> notes;
+    // Indexed by SevenMania lane; lanes the key mode lacks are empty.
+    std::optional<std::array<PlayLane,16>> lanes;
+    std::array<bool,16> usedLanes{};
+    int playType=0;
+    std::array<std::array<std::optional<Note>,playNoteParts>,16> notes;
     std::vector<Image> images;
     std::vector<Layer> layers;
     ComPtr<ID2D1DeviceContext> context;
@@ -302,14 +304,16 @@ double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
         case 42: return gaugeIncreaseAge;
         case 44: return gaugeMaxAge;
         case 46: return judgementAge;
+        case 47: return judgementAge2P;
         case 446: return combo>0?judgementAge:-1;
+        case 447: return combo>0?judgementAge2P:-1;
         case 140: return rhythmAge;
         case 150: case 151: case 152: return result?sceneMilliseconds:-1;
     }
-    if(id>=50&&id<=57)return bomb[id-50];
-    if(id>=70&&id<=77)return hold[id-70];
-    if(id>=100&&id<=107)return keyOn[id-100];
-    if(id>=120&&id<=127)return keyOff[id-120];
+    if(id>=50&&id<=69)return bomb[id-50];
+    if(id>=70&&id<=89)return hold[id-70];
+    if(id>=100&&id<=119)return keyOn[id-100];
+    if(id>=120&&id<=139)return keyOff[id-120];
     return -1;
 }
 
@@ -349,10 +353,12 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 32: return !autoplay;
         case 33: return autoplay;
         case 34: case 38: case 50: case 81: case 82: return true;
+        case 35: case 36: case 37: case 39: case 51: case 80: case 83: case 84: return false;
         case 160: return keys==7;
         case 161: return keys==5;
-        case 35: case 36: case 37: case 39: case 51: case 80: case 83: case 84: return false;
-        case 162: case 163: case 164: return false; // No LR2 play skin for 14, 10 and 9 keys yet.
+        case 162: return keys==14;
+        case 163: return keys==10;
+        case 164: return keys==9;
         case 40: return !bgaEnabled;
         case 41: return bgaEnabled;
         case 42: return !hardGauge;
@@ -364,6 +370,7 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 176: return minBpm==maxBpm;
         case 177: return minBpm!=maxBpm;
         case 241: case 242: case 243: case 244: case 245: case 246: return judge==246-id;
+        case 247: case 248: case 249: case 250: case 251: case 252: return judge2P==252-id;
         case 270: return false;
     }
     return std::nullopt;
@@ -768,30 +775,38 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     }
     if(!model->noteOrder||model->noteOrder==model->sources.size())next->noteOrder=next->layers.size();
     if(play) {
-        std::array<PlayLane,8> lanes{};
-        // A 5KEY skin places the scratch and five keys; the two lanes it lacks stay empty at its right edge.
-        const auto used=static_cast<std::size_t>(std::max(1,playLaneCount(document.header.type)));
+        const int type=document.header.type;
+        std::array<PlayLane,16> lanes{};
+        // Lanes the key mode lacks (5KEY's last two keys, 7KEY's 2P side) stay empty at the right edge.
+        std::optional<PlayLane> edge;
         for(std::size_t lane=0;lane<lanes.size();++lane) {
-            if(lane>=used) {
-                const auto& edge=lanes[used-1];
-                lanes[lane]={edge.right,edge.right,edge.noteBottom,edge.noteHeight};
-                continue;
-            }
-            const auto& dst=model->tapDestinations[lane];
+            const int mapped=lr2Lane(type,static_cast<int>(lane));
+            if(mapped<0)continue;
+            const auto& dst=model->tapDestinations[static_cast<std::size_t>(mapped)];
             if(!dst||(*dst)[1]<0||(*dst)[2]<0||
                 std::int64_t((*dst)[1])+(*dst)[3]>next->width||
                 std::int64_t((*dst)[2])+(*dst)[4]>next->height) {
-                diagnostics.push_back({{},0,"Missing or out-of-bounds DST_NOTE lane "+std::to_string(lane),true});
+                diagnostics.push_back({{},0,"Missing or out-of-bounds DST_NOTE lane "+std::to_string(mapped),true});
                 return false;
             }
             const auto& key=*dst;
             lanes[lane]={key[1],key[1]+key[3],key[2]+key[4],key[4]};
+            next->usedLanes[lane]=true;
+            if(!edge||lanes[lane].right>=edge->right)edge=lanes[lane];
         }
+        if(!edge) {
+            diagnostics.push_back({{},0,"Unsupported play screen type "+std::to_string(type),true});
+            return false;
+        }
+        for(std::size_t lane=0;lane<lanes.size();++lane)
+            if(!next->usedLanes[lane])lanes[lane]={edge->right,edge->right,edge->noteBottom,edge->noteHeight};
         next->lanes=lanes;
-        next->usedLanes=used;
-        for(std::size_t lane=0;lane<used;++lane) {
+        next->playType=type;
+        for(std::size_t lane=0;lane<lanes.size();++lane) {
+          if(!next->usedLanes[lane])continue;
+          const auto mapped=static_cast<std::size_t>(lr2Lane(type,static_cast<int>(lane)));
           for(std::size_t part=0;part<playNoteParts;++part) {
-            const auto& source=model->noteSources[lane][part];
+            const auto& source=model->noteSources[mapped][part];
             if(!source&&part!=static_cast<std::size_t>(PlayNotePart::Tap))continue;
             std::optional<std::size_t> image;
             if(source&&source->values[1]>=0&&source->values[1]<100&&
@@ -804,7 +819,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                     continue;
                 }
             }
-            warn(source?source->location:Diagnostic{},"Using native note for LR2 lane "+std::to_string(lane));
+            warn(source?source->location:Diagnostic{},"Using native note for LR2 lane "+std::to_string(mapped));
           }
         }
     }
@@ -816,7 +831,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     return true;
 }
 
-std::optional<std::array<PlayLane,8>> PreviewScene::playLanes(int width,int height) const noexcept {
+std::optional<std::array<PlayLane,16>> PreviewScene::playLanes(int width,int height) const noexcept {
     if(!impl_->lanes||width<=0||height<=0)return std::nullopt;
     auto lanes=*impl_->lanes;
     const auto viewport=skinViewport(width,height,impl_->width,impl_->height,impl_->stretch);
@@ -828,19 +843,19 @@ std::optional<std::array<PlayLane,8>> PreviewScene::playLanes(int width,int heig
         lane.right=int(std::lround(dx+lane.right*sx));
         lane.noteBottom=int(std::lround(dy+lane.noteBottom*sy));
         lane.noteHeight=std::max(1,int(std::lround(lane.noteHeight*sy)));
-        if(index<impl_->usedLanes&&lane.right<=lane.left)return std::nullopt;
+        if(impl_->usedLanes[index]&&lane.right<=lane.left)return std::nullopt;
     }
     return lanes;
 }
 
 NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart part,double heldMilliseconds) const noexcept {
     const auto index=static_cast<std::size_t>(part);
-    if(lane<0||lane>=8||index>=playNoteParts)return {};
+    if(lane<0||lane>=16||index>=playNoteParts)return {};
     const auto& parts=impl_->notes[lane];
     const auto& note=parts[index]||part!=PlayNotePart::HeldBody?parts[index]:parts[static_cast<std::size_t>(PlayNotePart::Body)];
     if(!note)return {};
-    // 7KEY hold timers are 70 (scratch) through 77 (key 7).
-    const double elapsed=note->timer<=0?milliseconds:note->timer==70+lane?heldMilliseconds:-1;
+    // Hold timers are 70 plus the LR2 lane (70-79 1P, 80-89 2P).
+    const double elapsed=note->timer<=0?milliseconds:note->timer==70+lr2Lane(impl_->playType,lane)?heldMilliseconds:-1;
     const auto& grid=note->grid;
     const int count=grid.columns*grid.rows;
     const int frame=note->cycle>0&&elapsed>=0&&std::isfinite(elapsed)?
@@ -1065,15 +1080,17 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     const auto sample=[&](const Impl::Layer& layer) {
         const auto& source=layer.source;
         const bool judge=source.kind==LayerKind::Judge||source.kind==LayerKind::Combo;
-        const double time=play?(judge&&source.timer<=0?play->judgementAge:play->timer(source.timer,milliseconds)):
+        const double judgeAge=play?(source.side?play->judgementAge2P:play->judgementAge):-1;
+        const double time=play?(judge&&source.timer<=0?judgeAge:play->timer(source.timer,milliseconds)):
             screenTimer(source.timer);
-        const double spriteTime=play?(judge&&source.values[9]<=0?play->judgementAge:play->timer(source.values[9],milliseconds)):screenTimer(source.values[9]);
+        const double spriteTime=play?(judge&&source.values[9]<=0?judgeAge:play->timer(source.values[9],milliseconds)):screenTimer(source.values[9]);
         return sampleImage(source,layer.grid,time,w,h,impl_->width,impl_->height,spriteTime);
     };
-    const auto judgeLayer=[&](LayerKind kind) -> const Impl::Layer* {
-        if(!play||play->judge<0)return nullptr;
+    const auto sideJudge=[&](int side){return !play?-1:side?play->judge2P:play->judge;};
+    const auto judgeLayer=[&](LayerKind kind,int side) -> const Impl::Layer* {
+        if(sideJudge(side)<0)return nullptr;
         const auto match=std::find_if(impl_->layers.begin(),impl_->layers.end(),[&](const auto& layer){
-            return layer.source.kind==kind&&layer.source.values[0]==play->judge&&visible(layer.source);
+            return layer.source.kind==kind&&layer.source.side==side&&layer.source.values[0]==sideJudge(side)&&visible(layer.source);
         });
         return match==impl_->layers.end()?nullptr:&*match;
     };
@@ -1085,16 +1102,19 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         for(value=std::abs(value);value>=10&&count<limit;value/=10)++count;
         return count;
     };
-    const auto* judge=judgeLayer(LayerKind::Judge);
-    const auto anchor=judge?sample(*judge):std::nullopt;
-    float judgeShift=0;
-    if(drawable(anchor)&&judge->source.parameters[0]!=1&&play->combo>0) {
-        if(const auto* combo=judgeLayer(LayerKind::Combo)) {
+    std::array<const Impl::Layer*,2> judges{};
+    std::array<std::optional<ImageFrame>,2> anchors{};
+    std::array<float,2> judgeShifts{};
+    for(int side=0;side<2;++side) {
+        const auto* judge=judges[static_cast<std::size_t>(side)]=judgeLayer(LayerKind::Judge,side);
+        const auto& anchor=anchors[static_cast<std::size_t>(side)]=judge?sample(*judge):std::nullopt;
+        if(!drawable(anchor)||judge->source.parameters[0]==1||play->combo<=0)continue;
+        if(const auto* combo=judgeLayer(LayerKind::Combo,side)) {
             const auto frame=sample(*combo);
             const int cells=combo->grid.columns*combo->grid.rows;
             if(drawable(frame)&&(cells%10==0||cells%11==0)) {
                 const int digits=digitCount(play->combo,std::clamp(combo->source.parameters[2],1,15));
-                judgeShift=std::max(0.f,(frame->width+combo->source.parameters[4]*scale)*digits)*.5f;
+                judgeShifts[static_cast<std::size_t>(side)]=std::max(0.f,(frame->width+combo->source.parameters[4]*scale)*digits)*.5f;
             }
         }
     }
@@ -1291,7 +1311,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
            source.kind==LayerKind::BarRank||source.kind==LayerKind::BarFlash)continue;
         if(!visible(source))continue;
         if((source.kind==LayerKind::Judge||source.kind==LayerKind::Combo)&&
-           (!play||play->judge!=source.values[0]))continue;
+           sideJudge(source.side)!=source.values[0])continue;
         const auto frame=sample(layer);
         if(!drawable(frame))continue;
         float left=offsetX+frame->x, top=offsetY+frame->y;
@@ -1318,7 +1338,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 D2D1::RectF(0,0,frame->width/glyphScale,48.f),brush,D2D1_DRAW_TEXT_OPTIONS_CLIP);
             continue;
         }
-        if(&layer==judge)left-=judgeShift;
+        for(std::size_t side=0;side<judges.size();++side)if(&layer==judges[side])left-=judgeShifts[side];
         if(play&&source.kind==LayerKind::JudgeLine)top+=play->judgeLineOffset/viewport.stretchY;
         if(source.kind==LayerKind::Bga) {
             if(!play||!play->bgaEnabled||!play->bga)continue;
@@ -1448,8 +1468,10 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             if(!value||(combo&&!*value))continue;
             if(*value<0&&(source.parameters[0]==152||source.parameters[0]==172)&&
                (layer.grid.columns*layer.grid.rows)%24!=0)continue;
-            const double age=play&&source.values[9]>0?play->timer(source.values[9],milliseconds):combo?numbers->judgementAge:milliseconds;
+            const double age=play&&source.values[9]>0?play->timer(source.values[9],milliseconds):
+                combo?(source.side?numbers->judgementAge2P:numbers->judgementAge):milliseconds;
             if(combo) {
+                const auto& anchor=anchors[static_cast<std::size_t>(source.side)];
                 if(!drawable(anchor))continue;
                 left+=anchor->x;top+=anchor->y;
             }

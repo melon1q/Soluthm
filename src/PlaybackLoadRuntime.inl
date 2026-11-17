@@ -4,9 +4,8 @@ bool waitingForLr2Play() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gPlaybackJob.active&&gPlaybackJob.applied)return gLr2PlayScene!=nullptr;
     if(!gCompositionEnabled||gLoadResult.index<0||gLoadResult.index>=static_cast<int>(gCharts.size()))return false;
-    const auto mode=gCharts[gLoadResult.index].mode;
-    return (mode==bms::ChartMode::FiveKey&&!gLr2Play5File.empty())||
-           (mode==bms::ChartMode::SevenKey&&!gLr2PlayFile.empty());
+    const auto screen=lr2PlayScreen(gCharts[gLoadResult.index].mode);
+    return screen&&!lr2PlayFile(*screen).empty();
 #else
     return false;
 #endif

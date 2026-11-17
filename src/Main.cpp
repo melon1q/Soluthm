@@ -384,6 +384,7 @@ CompositionPresenter gCompositionPresenter;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 std::filesystem::path gLr2PlayFile;
 std::filesystem::path gLr2Play5File; // 5KEY charts; gLr2PlayFile is for 7KEY.
+std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
 std::filesystem::path gLr2SelectFile;
@@ -441,12 +442,16 @@ bool gLr2SelectGpuFailed{};
 unsigned gLr2PlayWidth{},gLr2PlayHeight{};
 std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
 struct Lr2PlayState {
-    std::array<double,8> keyOn{},keyOff{},bomb{};
+    // Indexed by SevenMania lane.
+    std::array<double,16> keyOn{},keyOff{},bomb{};
     std::array<int,5> counts{};
     std::vector<double> measurePositions;
     std::vector<float> visibleMeasures;
     sevenmania::skin::lr2::PlayFrame frame;
     double judgeAt=-1, start{}, gaugeUpAt=-1, gaugeFullAt=-1, previousGauge=-1, fullComboAt=-1;
+    // The 2P side of a double play skin; judgeSide is the side of the lane being judged.
+    double judgeAt2P=-1;
+    int judge2P=-1,judgeSide{},type{};
     double minBpm{},maxBpm{};
     // The gauge at even intervals over the song, for the result screen's chart.
     std::array<float,256> gaugeHistory{};
@@ -459,7 +464,7 @@ struct Lr2PlayState {
     bool hasLongNotes{};
     void resetTimers(double time) {
         keyOn.fill(-1);keyOff.fill(-1);bomb.fill(-1);counts.fill(0);
-        judge=-1;judgeAt=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
+        judge=judge2P=-1;judgeSide=0;judgeAt=judgeAt2P=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
         gaugeSamples=0;endingAt={};endingMilliseconds=0;endingFailed=false;
         frame={};visibleMeasures.clear();
     }
@@ -1213,7 +1218,10 @@ void setJudgement(const std::wstring& text, COLORREF color) {
     gTimingHint=0;
     gSkinJudgementGrade=text==L"MINE"?5:-1;gSkinJudgementAt=std::chrono::steady_clock::now();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gLr2PlayScene){gLr2Play.judge=text==L"MINE"?0:-1;gLr2Play.judgeAt=gPlayhead;}
+    if(gLr2PlayScene){
+        (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=text==L"MINE"?0:-1;
+        (gLr2Play.judgeSide?gLr2Play.judgeAt2P:gLr2Play.judgeAt)=gPlayhead;
+    }
 #endif
     const auto now = std::chrono::steady_clock::now();
     const bool alreadyVisible = !gJudgementText.empty() && now < gJudgementUntil;
@@ -1267,7 +1275,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2, bool mis
     gSkinJudgementGrade=static_cast<int>(judgement);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene||!gLr2ResultFile.empty()) {
-        gLr2Play.judge=missed?0:5-static_cast<int>(judgement);
+        (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=missed?0:5-static_cast<int>(judgement);
         if(scoreUnits>0)gLr2Play.counts[static_cast<std::size_t>(judgement)]+=scoreUnits;
     }
 #else
@@ -1286,8 +1294,16 @@ void showHoldJudgement(HoldResult result, int scoreUnits=1) {
     }
 }
 
+void lr2JudgeLane(std::size_t lane) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gLr2Play.judgeSide=sevenmania::skin::lr2::lr2Side(gLr2Play.type,static_cast<int>(lane));
+#else
+    (void)lane;
+#endif
+}
 void resolveHold(size_t lane,HoldResult result) {
     if(result==HoldResult::None || gActiveChartIndex<0)return;
+    lr2JudgeLane(lane);
     const auto& notes=gCharts[gActiveChartIndex].notes;const auto index=gHolds[lane].noteIndex();
     if(index>=notes.size())return;const auto& note=notes[index];
     if(result!=HoldResult::PGreat && note.longNote())gLingeringLongNotes.push_back(index);
@@ -1311,7 +1327,7 @@ void showHoldCombo(unsigned ticks) {
     setJudgement(L"GREAT", RGB(255, 214, 20));
     gJudgementRainbow = true;gSkinJudgementGrade=0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gLr2PlayScene)gLr2Play.judge=5;
+    if(gLr2PlayScene)(gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=5;
 #endif
 }
 
@@ -2131,23 +2147,46 @@ void beginSelectedChart(bool practice) {
 #include "PlaybackLoadWorker.inl"
 
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+// The LR2 play screen for a chart's key mode, or nothing (battle and other modes have none).
+std::optional<sevenmania::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mode) {
+    using sevenmania::skin::lr2::ScreenType;
+    switch(mode) {
+        case bms::ChartMode::SevenKey: return ScreenType::Play7Key;
+        case bms::ChartMode::FiveKey: return ScreenType::Play5Key;
+        case bms::ChartMode::FourteenKey: return ScreenType::Play14Key;
+        case bms::ChartMode::TenKey: return ScreenType::Play10Key;
+        case bms::ChartMode::PopnNine: return ScreenType::Play9Key;
+        default: return std::nullopt;
+    }
+}
+std::filesystem::path& lr2PlayFile(sevenmania::skin::lr2::ScreenType screen) {
+    using sevenmania::skin::lr2::ScreenType;
+    switch(screen) {
+        case ScreenType::Play5Key: return gLr2Play5File;
+        case ScreenType::Play14Key: return gLr2Play14File;
+        case ScreenType::Play10Key: return gLr2Play10File;
+        case ScreenType::Play9Key: return gLr2Play9File;
+        default: return gLr2PlayFile;
+    }
+}
 void loadLr2PlaySkin(const bms::Chart& chart) {
     using namespace sevenmania::skin::lr2;
     gLr2PlayScene.reset();
     gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;
-    const bool fiveKey=chart.mode==bms::ChartMode::FiveKey;
-    const auto& skinFile=fiveKey?gLr2Play5File:gLr2PlayFile;
-    if(skinFile.empty()||(!fiveKey&&chart.mode!=bms::ChartMode::SevenKey))return;
+    const auto screen=lr2PlayScreen(chart.mode);
+    if(!screen)return;
+    const auto& skinFile=lr2PlayFile(*screen);
+    if(skinFile.empty())return;
     if(!gCompositionEnabled) {
-        reportLr2Failure(fiveKey?ScreenType::Play5Key:ScreenType::Play7Key,skinFile,L"GPU 렌더링을 사용할 수 없습니다");
+        reportLr2Failure(*screen,skinFile,L"GPU 렌더링을 사용할 수 없습니다");
         return;
     }
     try {
         Options options;
-        options.screen=fiveKey?ScreenType::Play5Key:ScreenType::Play7Key;
+        options.screen=*screen;
         PlayFrame initial;
-        initial.keys=fiveKey?5:7;
+        initial.keys=playKeys(static_cast<int>(*screen));
         initial.bgaEnabled=gBgaBrightness>0;
         initial.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
         initial.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
@@ -2166,6 +2205,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         auto result=inspectLr2Scene(skinFile,options,nullptr,gLr2PlayWidth,gLr2PlayHeight);
         if(result.scene) {
             gLr2Play.start=gPractice.enabled?gPractice.startSeconds:0;
+            gLr2Play.type=static_cast<int>(*screen);
             gLr2Play.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
             gLr2Play.hasLongNotes=initial.hasLongNotes;
             gLr2Play.minBpm=initial.minBpm;gLr2Play.maxBpm=initial.maxBpm;
@@ -2185,7 +2225,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         }
     } catch(const std::exception&) {
         gLr2PlayScene.reset();
-        reportLr2Failure(fiveKey?ScreenType::Play5Key:ScreenType::Play7Key,skinFile,L"스킨 로드 예외");
+        reportLr2Failure(*screen,skinFile,L"스킨 로드 예외");
     }
 }
 #endif
@@ -2210,13 +2250,13 @@ bool lr2PlayEnding() {
 // or a fade for #FADEOUT. True while that is still running; the play is frozen meanwhile.
 sevenmania::skin::lr2::ScreenType currentLr2PlayScreen() {
     using sevenmania::skin::lr2::ScreenType;
-    return gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())&&
-           gCharts[gActiveChartIndex].mode==bms::ChartMode::FiveKey?ScreenType::Play5Key:ScreenType::Play7Key;
+    if(gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return ScreenType::Play7Key;
+    return lr2PlayScreen(gCharts[gActiveChartIndex].mode).value_or(ScreenType::Play7Key);
 }
 
 void reportLr2PlayGpuFailure(std::wstring_view stage) {
     const auto screen=currentLr2PlayScreen();
-    reportLr2Failure(screen,screen==sevenmania::skin::lr2::ScreenType::Play5Key?gLr2Play5File:gLr2PlayFile,stage);
+    reportLr2Failure(screen,lr2PlayFile(screen),stage);
 }
 
 void sampleLr2ResultGauge() {
@@ -2505,8 +2545,9 @@ void pressLane(int lane) {
     updateBgaState(chart, gPlayhead);
     gPressed[static_cast<size_t>(lane)] = true;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gLr2PlayScene&&lane<8) {gLr2Play.keyOn[lane]=gPlayhead;gLr2Play.keyOff[lane]=-1;}
+    if(gLr2PlayScene) {gLr2Play.keyOn[lane]=gPlayhead;gLr2Play.keyOff[lane]=-1;}
 #endif
+    lr2JudgeLane(static_cast<std::size_t>(lane));
     gBgaSwitch.press(chart,lane,gPlayhead);
     if (lane == 0) gScratchDisc.update(gPlayhead, true);
     gKeyBeams.setPressed(lane, true, gPlayhead);
@@ -2521,7 +2562,7 @@ void pressLane(int lane) {
         const auto& note = notes[static_cast<size_t>(nearest)];
         const auto grade=*bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/playbackTimingScale(),gJudgementProfile);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(gLr2PlayScene&&lane<8&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
+        if(gLr2PlayScene&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
 #endif
         if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
         if (note.longNote()) {
@@ -2559,12 +2600,13 @@ void releaseLaneInput(int lane) {
         BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyUp);
         gPlayhead=heardPlayhead();BMS_PERF_EVENT(2,lane,gPlayhead);
         const double judgeT=judgePlayhead();
+        lr2JudgeLane(static_cast<std::size_t>(lane));
         showHoldCombo(gHolds[lane].takeComboTicks(judgeT));
         resolveHold(lane,gHolds[lane].release(judgeT,currentJudgementWindows().goodMs/1000.0*playbackTimingScale()));
     }
     gPressed[lane]=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gLr2PlayScene&&lane<8) {gLr2Play.keyOff[lane]=gPlayhead;gLr2Play.keyOn[lane]=-1;}
+    if(gLr2PlayScene) {gLr2Play.keyOff[lane]=gPlayhead;gLr2Play.keyOn[lane]=-1;}
 #endif
     if(lane==0)gScratchDisc.update(gPlayhead,false);
     gKeyBeams.setPressed(lane,false,gPlayhead);
@@ -2683,6 +2725,7 @@ void updatePlaybackFrame() {
         if(!gHit[i] && bms::laneNoteExpired(chart,notes[i],judgeT,playbackTimingScale(),gJudgementProfile)) {
             gHit[i]=true;
             if(notes[i].longNote())gLingeringLongNotes.push_back(i);
+            lr2JudgeLane(static_cast<std::size_t>(std::max(0,notes[i].lane)));
             showTimingJudgement(TimingJudgement::Poor,2,true);
             if(!gPlaying||gAccuracyRestartPending)return;
             if(bms::applyMissedChargeTail(gGrooveGauge,notes[i]) && gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return;}
@@ -4343,11 +4386,11 @@ void drawGameScreen(HDC dc) {
     const int available = std::max(0, gWindowWidth - gearWidth);
     int fieldX = gGearPosition == 0 ? edgeInset : gGearPosition == 2 ? std::max(edgeInset, available - edgeInset) : available / 2;
     struct RenderLayout : LaneLayout {
-        std::array<std::pair<int,int>,8> edges{};
+        std::array<std::pair<int,int>,16> edges{};
         bool authored{};
         int extent{};
-        int left(int lane) const {return authored&&lane>=0&&lane<8?edges[lane].first:LaneLayout::left(lane);}
-        int right(int lane) const {return authored&&lane>=0&&lane<8?edges[lane].second:LaneLayout::right(lane);}
+        int left(int lane) const {return authored&&lane>=0&&lane<16?edges[lane].first:LaneLayout::left(lane);}
+        int right(int lane) const {return authored&&lane>=0&&lane<16?edges[lane].second:LaneLayout::right(lane);}
         int width(int lane) const {return right(lane)-left(lane);}
         int totalWidth() const {return authored?extent:LaneLayout::totalWidth();}
     } layout{bms::chartLayout(chart,fieldX,laneWidth,scratchWidth)};
@@ -4422,13 +4465,19 @@ void drawGameScreen(HDC dc) {
         frame.remaining=std::max(0.,chart.durationSeconds-gPlayhead);
         frame.playAge=frame.elapsed*1000;
         frame.readyAge=frame.playAge;
-        frame.judge=gChartOptions.crazy.contains(L"hidjudge")?-1:state.judge;
+        const bool hideJudge=gChartOptions.crazy.contains(L"hidjudge");
+        frame.judge=hideJudge?-1:state.judge;
         frame.judgementAge=frame.judge<0?-1:age(state.judgeAt);
-        for(std::size_t lane=0;lane<8;++lane) {
-            frame.keyOn[lane]=gPressed[lane]?age(state.keyOn[lane]):-1;
-            frame.keyOff[lane]=gPressed[lane]?-1:age(state.keyOff[lane]);
-            frame.bomb[lane]=age(state.bomb[lane]);
-            frame.hold[lane]=gHolds[lane].active()?std::max(0.,(judgePlayhead()-gHolds[lane].startSeconds())*1000):-1;
+        frame.judge2P=hideJudge?-1:state.judge2P;
+        frame.judgementAge2P=frame.judge2P<0?-1:age(state.judgeAt2P);
+        for(std::size_t lane=0;lane<state.keyOn.size();++lane) {
+            const int mapped=sevenmania::skin::lr2::lr2Lane(state.type,static_cast<int>(lane));
+            if(mapped<0)continue;
+            const auto skin=static_cast<std::size_t>(mapped);
+            frame.keyOn[skin]=gPressed[lane]?age(state.keyOn[lane]):-1;
+            frame.keyOff[skin]=gPressed[lane]?-1:age(state.keyOff[lane]);
+            frame.bomb[skin]=age(state.bomb[lane]);
+            frame.hold[skin]=gHolds[lane].active()?std::max(0.,(judgePlayhead()-gHolds[lane].startSeconds())*1000):-1;
         }
         frame.combo=static_cast<int>(gFeedback.combo());
         frame.maxCombo=static_cast<int>(gFeedback.maxCombo());
@@ -4465,7 +4514,7 @@ void drawGameScreen(HDC dc) {
         frame.judgeLineOffset=float(judgeY-normalJudgeY);
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;
-        frame.keys=chart.mode==bms::ChartMode::FiveKey?5:7;
+        frame.keys=sevenmania::skin::lr2::playKeys(state.type);
         frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
         frame.bgaEnabled=gBgaBrightness>0;
         frame.bga=nullptr;
@@ -4522,7 +4571,7 @@ void drawGameScreen(HDC dc) {
         const bool held=hold!=nullptr;
         RECT clip=noteBounds;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(lr2Lanes&&lane>=0&&lane<8) {
+        if(lr2Lanes&&lane>=0&&lane<16) {
             const auto& geometry=(*lr2Lanes)[lane];
             height=geometry.noteHeight;
             const auto shift=geometry.noteBottom-normalJudgeY-height;
@@ -7204,7 +7253,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const bool lr2Preview=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-preview")==0;
     const bool lr2Play=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-play-skin")==0;
-    const bool lr2Play5=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-play5-skin")==0;
+    const bool lr2Play5=arguments&&argumentCount>1&&(std::wcscmp(arguments[1],L"--lr2-play5-skin")==0||
+        std::wcscmp(arguments[1],L"--lr2-play14-skin")==0||std::wcscmp(arguments[1],L"--lr2-play10-skin")==0||
+        std::wcscmp(arguments[1],L"--lr2-play9-skin")==0);
     const bool lr2Decide=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-decide-skin")==0;
     const bool lr2Result=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-result-skin")==0;
     const bool lr2Select=arguments&&argumentCount>1&&std::wcscmp(arguments[1],L"--lr2-select-skin")==0;
@@ -7214,7 +7265,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         arguments=nullptr;
         if(!options) {
             MessageBoxW(nullptr,L"BmsPlayer.exe --lr2-preview \"play.lr2skin\" [--resolution 1920x1080]\n"
-                L"BmsPlayer.exe --lr2-play-skin \"play.lr2skin\" [--lr2-play5-skin \"play5.lr2skin\"] [--resolution 1920x1080] [--lr2-decide-skin \"decide.lr2skin\"]\n"
+                L"BmsPlayer.exe --lr2-play-skin \"play.lr2skin\" [--lr2-play5-skin|--lr2-play14-skin|--lr2-play10-skin|--lr2-play9-skin \"play.lr2skin\"] [--resolution 1920x1080] [--lr2-decide-skin \"decide.lr2skin\"]\n"
                 L"BmsPlayer.exe --lr2-select-skin \"select.lr2skin\" [--lr2-decide-skin \"decide.lr2skin\"] [--lr2-result-skin \"result.lr2skin\"]",
                 L"SevenMania LR2 Skin",MB_ICONERROR);
             return 1;
@@ -7223,6 +7274,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         gLr2CommandLine=true;
         gLr2PlayFile=options->play;
         gLr2Play5File=options->play5;
+        gLr2Play14File=options->play14;
+        gLr2Play10File=options->play10;
+        gLr2Play9File=options->play9;
         gLr2DecideFile=options->decide;
         gLr2ResultFile=options->result;
         gLr2SelectFile=options->select;
