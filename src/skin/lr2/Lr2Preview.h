@@ -28,6 +28,14 @@ struct PlayFrame {
     std::vector<float> gaugeHistory;
     int bestMaxCombo=-1;
     std::optional<int> bestExScore;
+    // EX score the play aims at (LR2's MY BEST target): the best before this play, or 0 without one.
+    int targetExScore{};
+    // Option 39 (score graph shown) and 38 (hidden).
+    bool scoreGraph=true;
+    // Built-in offsets 1 and 2: the 1P and 2P turntable rotation in degrees.
+    std::array<float,2> turntableAngle{};
+    // Part of the chart judged so far, 0 to 1: the "now" graphs and the target difference scale by it.
+    double judgedShare() const noexcept {return noteCount>0?std::clamp(double(judgedNotes)/noteCount,0.,1.):0.;}
     // Fill ratio of a BARGRAPH type, or nothing when the type is not a play-screen graph.
     std::optional<float> graph(int type) const noexcept;
     double gauge{}, bpm{}, minBpm{}, maxBpm{}, elapsed{}, remaining{}, hiSpeed{};
@@ -131,6 +139,8 @@ public:
     std::size_t layerCount() const noexcept;
     // Indexed by SevenMania lane (see lr2Lane); lanes the key mode lacks have zero width.
     std::optional<std::array<PlayLane,16>> playLanes(int width,int height) const noexcept;
+    // Draw the skin's SRC_AUTO_* notes, where it has them, instead of its usual notes.
+    void setAutoplay(bool autoplay) noexcept;
     NoteSprite noteSprite(int lane,double milliseconds,PlayNotePart part=PlayNotePart::Tap,
                           double heldMilliseconds=-1) const noexcept;
 private:

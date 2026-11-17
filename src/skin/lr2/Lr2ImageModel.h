@@ -24,6 +24,8 @@ struct ImageSource {
     std::array<int,5> parameters{};
     // Sum of the CUSTOMOFFSET values named by this object's first offset list: x, y, w, h, r, a.
     std::optional<std::array<int,6>> offset;
+    // Built-in offset 1 or 2: the 1P or 2P turntable's rotation, added while drawing; 0 for none.
+    int turntable{};
 };
 inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool screen=false,bool select=false) noexcept {
     if(name=="IMAGE")return LayerKind::Image;
@@ -63,13 +65,17 @@ inline bool selectBarWord(std::string_view name) noexcept {
 using ColorKey = std::array<int,3>;
 enum class PlayNotePart { Tap, Start, Body, End, HeldBody, Mine, Count };
 inline constexpr std::size_t playNoteParts=static_cast<std::size_t>(PlayNotePart::Count);
+// SRC_AUTO_* declares the same parts for autoplay; autoNoteWord tells them apart.
+inline bool autoNoteWord(std::string_view name) noexcept {return name.starts_with("SRC_AUTO_");}
 inline std::optional<PlayNotePart> playNotePart(std::string_view name) noexcept {
-    if(name=="SRC_NOTE")return PlayNotePart::Tap;
-    if(name=="SRC_LN_START")return PlayNotePart::Start;
-    if(name=="SRC_LN_END")return PlayNotePart::End;
-    if(name=="SRC_LN_BODY"||name=="SRC_LN_BODY_INACTIVE")return PlayNotePart::Body;
-    if(name=="SRC_LN_BODY_ACTIVE")return PlayNotePart::HeldBody;
-    if(name=="SRC_MINE")return PlayNotePart::Mine;
+    if(!name.starts_with("SRC_"))return std::nullopt;
+    name.remove_prefix(autoNoteWord(name)?9:4);
+    if(name=="NOTE")return PlayNotePart::Tap;
+    if(name=="LN_START")return PlayNotePart::Start;
+    if(name=="LN_END")return PlayNotePart::End;
+    if(name=="LN_BODY"||name=="LN_BODY_INACTIVE")return PlayNotePart::Body;
+    if(name=="LN_BODY_ACTIVE")return PlayNotePart::HeldBody;
+    if(name=="MINE")return PlayNotePart::Mine;
     return std::nullopt;
 }
 struct ImageDeclaration {
@@ -94,6 +100,8 @@ struct ImageModel {
     std::vector<ImageSource> sources;
     // Indexed by LR2 lane (see playLaneUsed).
     std::array<std::array<std::optional<ImageSource>,playNoteParts>,maxPlayLanes> noteSources;
+    // SRC_AUTO_* parts, drawn instead of noteSources while autoplay is on.
+    std::array<std::array<std::optional<ImageSource>,playNoteParts>,maxPlayLanes> autoNoteSources;
     std::array<std::optional<Destination>,maxPlayLanes> tapDestinations;
     std::optional<std::size_t> noteOrder;
     std::array<std::array<std::optional<Destination>,maxSelectBars>,2> selectBarPositions;
@@ -311,8 +319,8 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
                     warn(c,("Note source lane "+std::to_string(lane)+" is not used by this key mode").c_str());
                     continue;
                 }
-                auto& parts=out.noteSources[lane];
-                if(c.name=="SRC_LN_BODY") {
+                auto& parts=(autoNoteWord(c.name)?out.autoNoteSources:out.noteSources)[lane];
+                if(c.name=="SRC_LN_BODY"||c.name=="SRC_AUTO_LN_BODY") {
                     auto& held=parts[static_cast<std::size_t>(PlayNotePart::HeldBody)];
                     if(!held)held=source;
                     source.values[8]=source.values[9]=0;
@@ -374,6 +382,10 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
                 int offsetId=0;
                 if(!read(c,i,offsetId)||!offsetId)continue;
                 const auto found=document.offsetValues.find(offsetId);
+                if(found==document.offsetValues.end()&&play&&(offsetId==1||offsetId==2)) {
+                    if(!current->turntable)current->turntable=offsetId;
+                    continue;
+                }
                 if(found==document.offsetValues.end()) {
                     const auto message="Unsupported destination offset: "+std::to_string(offsetId);
                     warn(c,message.c_str());

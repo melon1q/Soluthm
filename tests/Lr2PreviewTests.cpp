@@ -797,7 +797,14 @@ int wmain(int argc,wchar_t** argv) try {
             "#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,99,1\n#DST_BARGRAPH,0,0,440,300,10,-200,0,255,255,255,255\n"
             // Song position moves down over 100 px; the lane cover slider is left to the player.
             "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,2,100,6,1\n#DST_SLIDER,0,0,500,100,10,10,0,255,255,255,255\n"
-            "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,2,100,4,1\n#DST_SLIDER,0,0,520,100,10,10,0,255,255,255,255\n";
+            "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,2,100,4,1\n#DST_SLIDER,0,0,520,100,10,10,0,255,255,255,255\n"
+            // The target graph at the end of the song; score-graph and auto-scratch conditions.
+            "#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,15,1\n#DST_BARGRAPH,0,0,460,300,10,-200,0,255,255,255,255\n"
+            "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,560,0,10,10,0,255,255,255,255,0,0,0,0,0,0,39\n"
+            "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,580,0,10,10,0,255,255,255,255,0,0,0,0,0,0,55\n"
+            // The 1P turntable: a 40x4 bar turned by built-in offset 1, and autoplay notes for lane 1.
+            "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,560,100,40,4,0,255,255,255,255,0,0,0,5,0,0,0,0,0,1\n"
+            "#SRC_AUTO_NOTE,1,0,2,0,1,1\n#SRC_AUTO_LN_BODY,1,0,2,0,1,1\n#SRC_AUTO_MINE,1,0,2,0,1,1\n";
     }
     auto endingDocument=parse(endingPath);
     PreviewScene endingScene;
@@ -809,9 +816,23 @@ int wmain(int argc,wchar_t** argv) try {
     };
     require(reported("Unsupported bar graph: 99")==1&&reported("Unsupported play slider: 4")==1&&
         !reported("Command preserved for later phases: FADEOUT")&&!reported("Command preserved for later phases: CLOSE")&&
-        !reported("Unsupported destination timer: 3"),"play ending diagnostics");
+        !reported("Unsupported destination timer: 3")&&!reported("Unsupported destination offset: 1")&&
+        !reported("Command preserved for later phases: SRC_AUTO_NOTE")&&
+        !reported("DST_IMAGE condition unavailable in preview: 39")&&
+        !reported("DST_IMAGE condition unavailable in preview: 55"),"play ending diagnostics");
     PlayFrame ending;
     ending.playAge=1000;ending.noteCount=100;ending.judgedNotes=50;ending.exScore=100;ending.elapsed=30;ending.remaining=30;
+    {
+        PlayFrame target=ending;
+        require(*target.graph(12)==0.f&&*target.graph(15)==0.f&&*target.number(151)==0&&*target.number(108)==100,
+            "no best score: target graphs empty, difference is the score itself");
+        target.bestExScore=160;target.targetExScore=160;
+        require(*target.graph(12)==.4f&&*target.graph(13)==.8f&&*target.graph(14)==.4f&&*target.graph(15)==.8f&&
+            *target.number(151)==160&&*target.number(108)==20,"best and target graphs follow the song's progress");
+        require(*target.option(39)&&!*target.option(38)&&!*target.option(55)&&*target.option(54),"score graph shown, no auto scratch");
+        target.scoreGraph=false;
+        require(!*target.option(39)&&*target.option(38),"score graph hidden");
+    }
     require(*ending.graph(1)==.5f&&*ending.graph(10)==.5f&&*ending.graph(11)==1.f&&*ending.graph(13)==0.f&&!ending.graph(99)&&
         ending.timer(3,0)==-1&&ending.timer(2,0)==-1&&ending.timer(48,0)==-1,"play graphs and idle ending timers");
     require(endingScene.prepare(first.drawing.Get()),"play ending upload");
@@ -823,6 +844,21 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(505,155,255,255,255,"song position slider half way");
     first.pixel(505,105,0,0,0,"song position slider left its origin");
     first.pixel(525,105,0,0,0,"lane cover slider is not drawn");
+    first.pixel(565,5,255,255,255,"score graph option is on");
+    first.pixel(585,5,0,0,0,"auto scratch option is off");
+    first.pixel(575,101,255,255,255,"turntable bar lies flat");
+    first.pixel(580,115,0,0,0,"turntable bar not yet turned");
+    ending.turntableAngle[0]=90;
+    first.render(endingScene,1000,&ending);
+    first.pixel(575,101,0,0,0,"turned turntable leaves its flat position");
+    first.pixel(580,115,255,255,255,"turntable bar turned upright about its centre");
+    ending.turntableAngle[0]=0;
+    ending.bestExScore=160;ending.targetExScore=160;
+    first.render(endingScene,1000,&ending);
+    first.pixel(465,250,255,255,255,"target graph filled to the target");
+    first.pixel(465,135,0,0,0,"target graph empty above the target");
+    first.pixel(425,250,255,255,255,"best-score graph at the best's pace");
+    ending.bestExScore.reset();ending.targetExScore=0;
     ending.failedAge=100;
     first.render(endingScene,1000,&ending);
     first.pixel(305,5,255,255,255,"failure layer");

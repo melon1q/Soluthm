@@ -461,7 +461,12 @@ struct Lr2PlayState {
     int endingMilliseconds{};
     bool endingFailed{};
     int judge=-1,noteCount{};
-    bool hasLongNotes{};
+    bool hasLongNotes{},scoreGraph=true;
+    // The best EX score before this play, which is also the target score (LR2's MY BEST target).
+    std::optional<int> bestExScore;
+    // Turntable rotation in degrees for 1P and 2P, and the playhead it was last advanced at.
+    std::array<float,2> turntableAngle{};
+    double turntableAt=-1;
     void resetTimers(double time) {
         keyOn.fill(-1);keyOff.fill(-1);bomb.fill(-1);counts.fill(0);
         judge=judge2P=-1;judgeSide=0;judgeAt=judgeAt2P=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
@@ -2192,6 +2197,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         initial.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
         initial.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
         initial.difficulty=chart.difficulty;
+        initial.scoreGraph=GetPrivateProfileIntW(L"LR2Skin",L"ScoreGraph",1,gSettingsFile.c_str())!=0;
         initial.minBpm=initial.maxBpm=chart.initialBpm;
         for(const auto& event:chart.tempos) {
             initial.minBpm=std::min(initial.minBpm,event.bpm);
@@ -2209,6 +2215,10 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             gLr2Play.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
             gLr2Play.hasLongNotes=initial.hasLongNotes;
             gLr2Play.minBpm=initial.minBpm;gLr2Play.maxBpm=initial.maxBpm;
+            gLr2Play.scoreGraph=initial.scoreGraph;
+            if(const auto* record=gActiveChartIndex>=0?playRecordForChart(static_cast<std::size_t>(gActiveChartIndex)):nullptr;
+               record&&record->played&&record->bestExScore&&*record->bestExScore<=2LL*gLr2Play.noteCount)
+                gLr2Play.bestExScore=static_cast<int>(*record->bestExScore);
             auto& positions=gLr2Play.measurePositions;
             positions.reserve(chart.measureTimes.size());
             for(double seconds:chart.measureTimes)positions.push_back(bms::scrollPositionSeconds(chart,seconds));
@@ -4487,6 +4497,20 @@ void drawGameScreen(HDC dc) {
         frame.exScore=gResultScore.exScore();
         frame.judgedNotes=0;
         for(const int units:state.counts)frame.judgedNotes+=units/2;
+        frame.bestExScore=state.bestExScore;
+        frame.targetExScore=state.bestExScore.value_or(0);
+        frame.scoreGraph=state.scoreGraph;
+        frame.autoplay=false; // SevenMania has no autoplay; SRC_AUTO_* notes are kept for when it does.
+        gLr2PlayScene->setAutoplay(frame.autoplay);
+        // Turntables turn steadily, a turn every two seconds, and three times as fast while scratched.
+        if(state.turntableAt>=0&&gPlayhead>state.turntableAt)
+            for(std::size_t side=0;side<state.turntableAngle.size();++side) {
+                const bool scratched=frame.keyOn[side*10]>=0;
+                state.turntableAngle[side]=static_cast<float>(std::fmod(state.turntableAngle[side]+
+                    (gPlayhead-state.turntableAt)*180.*(scratched?3:1),360.));
+            }
+        state.turntableAt=gPlayhead;
+        frame.turntableAngle=state.turntableAngle;
         if(state.fullComboAt<0&&frame.noteCount>0&&frame.judgedNotes>=frame.noteCount&&
            frame.judgementCounts[3]+frame.judgementCounts[4]==0)state.fullComboAt=gPlayhead;
         frame.fullComboAge=age(state.fullComboAt);

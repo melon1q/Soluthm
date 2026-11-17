@@ -124,6 +124,7 @@ void loadLr2Result() {
  if(const auto* record=playRecordForChart(static_cast<std::size_t>(gActiveChartIndex));record&&record->played) {
   stats.bestMaxCombo=static_cast<int>(record->maxCombo);
   if(record->bestExScore&&*record->bestExScore<=2LL*stats.noteCount)stats.bestExScore=record->bestExScore;
+  stats.targetExScore=stats.bestExScore.value_or(0);
  }
  const int tier=stats.noteCount?static_cast<int>(9LL*stats.exScore/(2LL*stats.noteCount)):0;
  const int rank=std::clamp(8-tier,0,7);

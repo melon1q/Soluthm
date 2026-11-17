@@ -223,7 +223,8 @@ struct PreviewScene::Impl {
     std::optional<std::array<PlayLane,16>> lanes;
     std::array<bool,16> usedLanes{};
     int playType=0;
-    std::array<std::array<std::optional<Note>,playNoteParts>,16> notes;
+    std::array<std::array<std::optional<Note>,playNoteParts>,16> notes,autoNotes;
+    bool autoplay{};
     std::vector<Image> images;
     std::vector<Layer> layers;
     ComPtr<ID2D1DeviceContext> context;
@@ -324,8 +325,11 @@ std::optional<float> PlayFrame::graph(int type) const noexcept {
         case 2: return 1.f; // Loading has finished by the time the skin is on screen.
         case 10: return share(exScore,2.*noteCount); // Score so far against the song's maximum.
         case 11: return share(exScore,2.*judgedNotes); // The same pace kept to the end.
-        // Best and target scores: the play record keeps no EX score to compare with.
-        case 12: case 13: case 14: case 15: return 0.f;
+        // Best and target scores: 12/14 where they stand at this point of the song, 13/15 at the end.
+        case 12: return share(bestExScore.value_or(0)*judgedShare(),2.*noteCount);
+        case 13: return share(bestExScore.value_or(0),2.*noteCount);
+        case 14: return share(targetExScore*judgedShare(),2.*noteCount);
+        case 15: return share(targetExScore,2.*noteCount);
     }
     return std::nullopt;
 }
@@ -352,8 +356,11 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 31: return bgaExtended;
         case 32: return !autoplay;
         case 33: return autoplay;
-        case 34: case 38: case 50: case 81: case 82: return true;
-        case 35: case 36: case 37: case 39: case 51: case 80: case 83: case 84: return false;
+        case 38: return !scoreGraph;
+        case 39: return scoreGraph;
+        // 54/55 and 56/57: auto scratch off/on for 1P and 2P; SevenMania has no auto scratch.
+        case 34: case 50: case 54: case 56: case 81: case 82: return true;
+        case 35: case 36: case 37: case 51: case 55: case 57: case 80: case 83: case 84: return false;
         case 160: return keys==7;
         case 161: return keys==5;
         case 162: return keys==14;
@@ -452,6 +459,9 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
             if(result&&bestExScore)return exScore-*bestExScore;
             return std::nullopt;
         case 171: return exScore;
+        // The target score, and how far the score so far is ahead of the target's pace.
+        case 151: return targetExScore;
+        case 108: return exScore-static_cast<int>(std::lround(targetExScore*judgedShare()));
         case 173: return bestMaxCombo;
         case 174: return maxCombo;
         case 175: return maxCombo-std::max(0,bestMaxCombo);
@@ -806,6 +816,15 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
           if(!next->usedLanes[lane])continue;
           const auto mapped=static_cast<std::size_t>(lr2Lane(type,static_cast<int>(lane)));
           for(std::size_t part=0;part<playNoteParts;++part) {
+            // Autoplay parts are optional; a missing or unusable one falls back to the usual part.
+            if(const auto& source=model->autoNoteSources[mapped][part];source&&source->values[1]>=0&&
+               source->values[1]<100&&std::size_t(source->values[1])<source->imageCount) {
+                if(const auto image=loadImage(static_cast<std::size_t>(source->values[1]))) {
+                    const auto& asset=next->images[*image];
+                    if(const auto grid=imageGrid(*source,int(asset.width),int(asset.height)))
+                        next->autoNotes[lane][part]=Impl::Note{*image,*grid,source->values[8],source->values[9]};
+                }
+            }
             const auto& source=model->noteSources[mapped][part];
             if(!source&&part!=static_cast<std::size_t>(PlayNotePart::Tap))continue;
             std::optional<std::size_t> image;
@@ -851,7 +870,11 @@ std::optional<std::array<PlayLane,16>> PreviewScene::playLanes(int width,int hei
 NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart part,double heldMilliseconds) const noexcept {
     const auto index=static_cast<std::size_t>(part);
     if(lane<0||lane>=16||index>=playNoteParts)return {};
-    const auto& parts=impl_->notes[lane];
+    const auto& usual=impl_->notes[lane];
+    const auto& automatic=impl_->autoNotes[lane];
+    const bool useAuto=impl_->autoplay&&(automatic[index]||(part==PlayNotePart::HeldBody&&
+        automatic[static_cast<std::size_t>(PlayNotePart::Body)]));
+    const auto& parts=useAuto?automatic:usual;
     const auto& note=parts[index]||part!=PlayNotePart::HeldBody?parts[index]:parts[static_cast<std::size_t>(PlayNotePart::Body)];
     if(!note)return {};
     // Hold timers are 70 plus the LR2 lane (70-79 1P, 80-89 2P).
@@ -863,6 +886,8 @@ NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart pa
     return {impl_->images[note->image].bitmap.Get(),float(grid.x+frame%grid.columns*grid.width),
         float(grid.y+frame/grid.columns*grid.height),float(grid.width),float(grid.height)};
 }
+
+void PreviewScene::setAutoplay(bool autoplay) noexcept {impl_->autoplay=autoplay;}
 
 void PreviewScene::releaseDevice() {
     impl_->controls.clear();
@@ -1312,8 +1337,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(!visible(source))continue;
         if((source.kind==LayerKind::Judge||source.kind==LayerKind::Combo)&&
            sideJudge(source.side)!=source.values[0])continue;
-        const auto frame=sample(layer);
+        auto frame=sample(layer);
         if(!drawable(frame))continue;
+        if(play&&source.turntable)frame->angle+=play->turntableAngle[static_cast<std::size_t>(source.turntable-1)];
         float left=offsetX+frame->x, top=offsetY+frame->y;
         if(select&&source.kind==LayerKind::Image&&source.values[1]==102) {
             if(impl_->banner) {
