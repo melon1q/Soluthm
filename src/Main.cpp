@@ -195,6 +195,7 @@ constexpr int ID_SCREEN_MODE = 1023;
 constexpr int ID_GEAR_POSITION = 1024;
 constexpr int ID_COMPOSITION = 1025;
 constexpr int ID_DIRECT_COMPOSITION = 1273;
+constexpr int ID_LR2_ASPECT = 1274;
 constexpr int ID_JUDGEMENT_PROFILE = 1026;
 constexpr int ID_NOTE_HEIGHT = 1027;
 constexpr int ID_HIDDEN_SONGS = 1028;
@@ -362,6 +363,7 @@ int gResolutionWidth{}, gResolutionHeight{};
 bool gResolutionConfigured{};
 std::vector<DisplayResolution> gResolutionOptions;
 HWND gGearChoice{}, gCompositionChoice{}, gDirectCompositionChoice{};
+HWND gLr2AspectChoice{};
 HWND gSubpixelChoice{}, gAntialiasChoice{}, gLowLatencyChoice{};
 bool gNoteSubpixel = true, gNoteAntialias = true;
 bool gReflexRequested = false;
@@ -377,6 +379,7 @@ int gGearPosition = 1;
 bool gSkinMirrorUi = false;
 bool gCompositionEnabled{};
 bool gDirectCompositionEnabled = true;
+bool gLr2Stretch{};
 CompositionPresenter gCompositionPresenter;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 std::filesystem::path gLr2PlayFile;
@@ -408,6 +411,7 @@ Lr2SceneLoad inspectLr2Scene(const std::filesystem::path& path,const sevenmania:
             result.document->header.height=height;
         }
         auto scene=std::make_unique<PreviewScene>();
+        scene->setStretch(gLr2Stretch);
         if(!scene->load(*result.document,result.diagnostics,playLaneCount(static_cast<int>(options.screen))>0,data))
             return {{},std::move(result.diagnostics),L"화면 구성 실패"};
         return {std::move(scene),std::move(result.diagnostics),{}};
@@ -992,6 +996,7 @@ void loadDisplaySettings() {
     gSkinMirrorUi = GetPrivateProfileIntW(L"Skin", L"MirrorGearUi", 0, gSettingsFile.c_str()) != 0;
     const UINT legacyComposition = GetPrivateProfileIntW(L"Display", L"DirectComposition", 1, gSettingsFile.c_str());
     gDirectCompositionEnabled = legacyComposition != 0;
+    gLr2Stretch = GetPrivateProfileIntW(L"Display",L"Lr2Stretch",0,gSettingsFile.c_str()) == 1;
     gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"GpuRendering", legacyComposition, gSettingsFile.c_str()) != 0;
     gNoteSubpixel = GetPrivateProfileIntW(L"Display", L"NoteSubpixel", 1, gSettingsFile.c_str()) != 0;
     gReflexRequested = GetPrivateProfileIntW(L"Display", L"NvidiaReflex", 0, gSettingsFile.c_str()) != 0;
@@ -1069,6 +1074,7 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"System", L"CpuPerformanceMode", gCpuPerformanceMode ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"DirectComposition", gDirectCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display",L"Lr2Stretch",gLr2Stretch?L"1":L"0",gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"GpuRendering", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
     for (size_t i = 0; i < volumeKeys.size(); ++i)
@@ -5560,6 +5566,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         for (const wchar_t* name : {L"끔", L"NVIDIA Reflex"}) SendMessageW(gLowLatencyChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
         SendMessageW(gLowLatencyChoice, CB_SETCURSEL, gReflexRequested ? 1 : 0, 0);
         EnableWindow(gLowLatencyChoice, reflexAvailable);
+        settingsControl(window,L"STATIC",L"LR2 스킨 화면 비율",0,0,400,414,330,24);
+        gLr2AspectChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_LR2_ASPECT,400,442,330,120);
+        for(const auto* label:{L"비율 유지 (레터박스)",L"화면 채우기 (스트레치)"})
+            SendMessageW(gLr2AspectChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+        SendMessageW(gLr2AspectChoice,CB_SETCURSEL,gLr2Stretch,0);
         gCreatingSettingsCategory = 0;
         heading(L"게임플레이", 24, 96, 710);
         settingsControl(window, L"STATIC", L"BGA 밝기", 0, 0, 24, 194, 250, 24);
@@ -5899,7 +5910,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gLaneTransparencySlider = gLaneTransparencyValue = nullptr;
         gBgaDarknessChoice = nullptr;
         gLaneCoverSlider = gLaneCoverValue = nullptr;
-        gScreenModeChoice = gResolutionChoice = gGearChoice = gCompositionChoice = gDirectCompositionChoice = nullptr; gResolutionOptions.clear(); gSettingsScroll = 0;
+        gScreenModeChoice = gResolutionChoice = gGearChoice = gCompositionChoice = gDirectCompositionChoice = gLr2AspectChoice = nullptr; gResolutionOptions.clear(); gSettingsScroll = 0;
         gSubpixelChoice = gAntialiasChoice = gLowLatencyChoice = nullptr;
         gColorChoices.fill(nullptr);
         gSeparatorButtons.fill(nullptr);

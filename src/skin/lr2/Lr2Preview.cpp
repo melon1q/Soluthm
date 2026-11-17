@@ -15,6 +15,16 @@
 namespace sevenmania::skin::lr2 {
 using Microsoft::WRL::ComPtr;
 namespace {
+struct SkinViewport {
+    float scale,x,y,width,height,stretchX,stretchY;
+    float translationX() const noexcept {return -x*stretchX;}
+    float translationY() const noexcept {return -y*stretchY;}
+};
+SkinViewport skinViewport(int width,int height,unsigned designWidth,unsigned designHeight,bool stretch) noexcept {
+    const float scale=std::min(float(width)/designWidth,float(height)/designHeight);
+    const float w=designWidth*scale,h=designHeight*scale;
+    return {scale,(width-w)*.5f,(height-h)*.5f,w,h,stretch?width/w:1.f,stretch?height/h:1.f};
+}
 bool usesPreviewClock(int timer) {
     // Start input, ready and play can run from preview time zero.
     // Fadeout, failed and key-triggered timers need a game event.
@@ -159,6 +169,7 @@ void applyColorKey(Bytes& pixels,const ColorKey& key,const ColorKey* previous=nu
 }
 
 struct PreviewScene::Impl {
+    bool stretch{};
     struct Image {
         unsigned width, height;
         Bytes pixels;
@@ -269,6 +280,11 @@ PreviewScene::~PreviewScene() = default;
 std::size_t PreviewScene::imageCount() const noexcept {return impl_->images.size();}
 std::size_t PreviewScene::layerCount() const noexcept {return impl_->layers.size();}
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
+void PreviewScene::setStretch(bool stretch) noexcept {
+    if(impl_->stretch==stretch)return;
+    impl_->stretch=stretch;
+    impl_->controls.clear();
+}
 int PreviewScene::sceneMilliseconds() const noexcept {return impl_->sceneMilliseconds;}
 int PreviewScene::startInputMilliseconds() const noexcept {return impl_->startInputMilliseconds;}
 int PreviewScene::closeMilliseconds() const noexcept {return impl_->closeMilliseconds;}
@@ -457,6 +473,7 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
 
 bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagnostics,bool play,const ScreenData* screen) {
     auto next=std::make_unique<Impl>();
+    next->stretch=impl_->stretch;
     if(screen)next->screen=*screen;
     const bool decide=document.header.type==static_cast<int>(ScreenType::Decide);
     const bool resultScreen=document.header.type==static_cast<int>(ScreenType::Result);
@@ -800,14 +817,15 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
 std::optional<std::array<PlayLane,8>> PreviewScene::playLanes(int width,int height) const noexcept {
     if(!impl_->lanes||width<=0||height<=0)return std::nullopt;
     auto lanes=*impl_->lanes;
-    const float scale=std::min(float(width)/impl_->width,float(height)/impl_->height);
-    const float dx=(width-impl_->width*scale)*.5f,dy=(height-impl_->height*scale)*.5f;
+    const auto viewport=skinViewport(width,height,impl_->width,impl_->height,impl_->stretch);
+    const float sx=viewport.scale*viewport.stretchX,sy=viewport.scale*viewport.stretchY;
+    const float dx=impl_->stretch?0.f:viewport.x,dy=impl_->stretch?0.f:viewport.y;
     for(std::size_t index=0;index<lanes.size();++index) {
         auto& lane=lanes[index];
-        lane.left=int(std::lround(dx+lane.left*scale));
-        lane.right=int(std::lround(dx+lane.right*scale));
-        lane.noteBottom=int(std::lround(dy+lane.noteBottom*scale));
-        lane.noteHeight=std::max(1,int(std::lround(lane.noteHeight*scale)));
+        lane.left=int(std::lround(dx+lane.left*sx));
+        lane.right=int(std::lround(dx+lane.right*sx));
+        lane.noteBottom=int(std::lround(dy+lane.noteBottom*sy));
+        lane.noteHeight=std::max(1,int(std::lround(lane.noteHeight*sy)));
         if(index<impl_->usedLanes&&lane.right<=lane.left)return std::nullopt;
     }
     return lanes;
@@ -848,6 +866,8 @@ void PreviewScene::releaseDevice() {
 int PreviewScene::selectCenter() const noexcept {return impl_->barCenter;}
 
 void SelectControl::unrotate(float& px,float& py) const noexcept {
+    px=(px-viewportOffsetX)/viewportScaleX;
+    py=(py-viewportOffsetY)/viewportScaleY;
     const auto inverse=D2D1::Matrix3x2F::Rotation(-angle,D2D1::Point2F(pivotX,pivotY));
     const auto point=inverse.TransformPoint(D2D1::Point2F(px,py));
     px=point.x;
@@ -881,7 +901,7 @@ std::optional<SelectControl> PreviewScene::selectControlAt(float x,float y) cons
     return std::nullopt;
 }
 
-std::optional<SelectBar> PreviewScene::selectBar(int slot,int width,int height) const noexcept {
+std::optional<SelectBar> PreviewScene::fittedSelectBar(int slot,int width,int height) const noexcept {
     if(impl_->barCenter<0||slot<0||slot>=maxSelectBars||width<=0||height<=0)return std::nullopt;
     const auto& active=impl_->barPositions[slot==impl_->barCenter][slot];
     const auto& key=active?active:impl_->barPositions[slot!=impl_->barCenter][slot];
@@ -890,6 +910,18 @@ std::optional<SelectBar> PreviewScene::selectBar(int slot,int width,int height) 
     return SelectBar{(width-impl_->width*scale)*.5f+(*key)[1]*scale,
         (height-impl_->height*scale)*.5f+(*key)[2]*scale,(*key)[3]*scale,(*key)[4]*scale,
         slot>=impl_->firstClickable&&slot<=impl_->lastClickable};
+}
+
+std::optional<SelectBar> PreviewScene::selectBar(int slot,int width,int height) const noexcept {
+    auto bar=fittedSelectBar(slot,width,height);
+    if(bar&&impl_->stretch) {
+        const auto viewport=skinViewport(width,height,impl_->width,impl_->height,true);
+        bar->x=(bar->x-viewport.x)*viewport.stretchX;
+        bar->y=(bar->y-viewport.y)*viewport.stretchY;
+        bar->width*=viewport.stretchX;
+        bar->height*=viewport.stretchY;
+    }
+    return bar;
 }
 
 bool PreviewScene::updateSelectBanner(const std::filesystem::path& path) {
@@ -997,14 +1029,18 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                         const PlayFrame* play,DrawPass pass,const SelectFrame* select,double resultExitAge) const {
     if(select)impl_->controls.clear();
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
-    const float scale=std::min(float(width)/impl_->width,float(height)/impl_->height);
-    const float w=impl_->width*scale, h=impl_->height*scale;
-    const float offsetX=(width-w)*.5f, offsetY=(height-h)*.5f;
-    if(select)impl_->controlClip={offsetX,offsetY,w,h};
+    const auto viewport=skinViewport(width,height,impl_->width,impl_->height,impl_->stretch);
+    const float scale=viewport.scale,w=viewport.width,h=viewport.height;
+    const float offsetX=viewport.x,offsetY=viewport.y;
+    const float translateX=impl_->stretch?viewport.translationX():0.f;
+    const float translateY=impl_->stretch?viewport.translationY():0.f;
+    if(select)impl_->controlClip=impl_->stretch?SelectBar{0,0,float(width),float(height)}:SelectBar{offsetX,offsetY,w,h};
     D2D1_MATRIX_3X2_F previous{};
     target->GetTransform(&previous);
     using D2D1::Matrix3x2F;
-    target->SetTransform(Matrix3x2F::Identity());
+    const auto output=Matrix3x2F::Scale(viewport.stretchX,viewport.stretchY)*Matrix3x2F::Translation(translateX,translateY);
+    const auto transform=[&](const Matrix3x2F& matrix) {target->SetTransform(matrix*output);};
+    transform(Matrix3x2F::Identity());
     target->PushAxisAlignedClip(D2D1::RectF(offsetX,offsetY,offsetX+w,offsetY+h),D2D1_ANTIALIAS_MODE_ALIASED);
     const auto visible=[&](const ImageSource& source) {
         for(int id:source.conditions) {
@@ -1092,11 +1128,11 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 const D2D1_MATRIX_5X4_F matrix{color.r,0,0,0, 0,color.g,0,0, 0,0,color.b,0, 0,0,0,color.a, 0,0,0,0};
                 loaded.tint->SetInput(0,sheet);
                 loaded.tint->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX,matrix);
-                target->SetTransform(Matrix3x2F::Scale(width/glyph.width,height/glyph.height)*Matrix3x2F::Translation(x,y));
+                transform(Matrix3x2F::Scale(width/glyph.width,height/glyph.height)*Matrix3x2F::Translation(x,y));
                 const auto origin=D2D1::Point2F();
                 target->DrawImage(loaded.tint.Get(),&origin,&source,D2D1_INTERPOLATION_MODE_LINEAR,D2D1_COMPOSITE_MODE_SOURCE_OVER);
             } else if(sheet) {
-                target->SetTransform(Matrix3x2F::Identity());
+                transform(Matrix3x2F::Identity());
                 target->DrawBitmap(sheet,D2D1::RectF(x,y,x+width,y+height),color.a,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,source);
             }
             x+=(glyph.width+font.margin)*glyphScale*squeeze;
@@ -1106,7 +1142,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     const auto drawBarText=[&](std::wstring_view text,float x,float y,float textWidth,float em,D2D1_COLOR_F color) {
         if(text.empty()||textWidth<=0||em<=0)return;
         const float glyphScale=em/32.f;
-        target->SetTransform(Matrix3x2F::Scale(glyphScale,glyphScale)*Matrix3x2F::Translation(x,y));
+        transform(Matrix3x2F::Scale(glyphScale,glyphScale)*Matrix3x2F::Translation(x,y));
         impl_->textBrush->SetColor(color);
         target->DrawText(text.data(),static_cast<UINT32>(text.size()),impl_->barText.Get(),
             D2D1::RectF(0,0,textWidth/glyphScale,44),impl_->textBrush.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -1118,7 +1154,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         const auto rotation=Matrix3x2F::Rotation(frame.angle,
             D2D1::Point2F(x+spriteWidth*frame.pivotX,y+spriteHeight*frame.pivotY));
         if(!layer.color) {
-            target->SetTransform(rotation);
+            transform(rotation);
             target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
                 D2D1::RectF(x,y,x+spriteWidth,y+spriteHeight),frame.alpha,
                 layer.source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,src);
@@ -1128,7 +1164,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         const D2D1_MATRIX_5X4_F color{
             frame.red,0,0,0, 0,frame.green,0,0, 0,0,frame.blue,0, 0,0,0,frame.alpha, 0,0,0,0};
         layer.color->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX,color);
-        target->SetTransform(Matrix3x2F::Scale(spriteWidth/(src.right-src.left),spriteHeight/(src.bottom-src.top))*
+        transform(Matrix3x2F::Scale(spriteWidth/(src.right-src.left),spriteHeight/(src.bottom-src.top))*
                              Matrix3x2F::Translation(x,y)*rotation);
         const auto origin=D2D1::Point2F();
         target->DrawImage(layer.color.Get(),&origin,&src,
@@ -1176,9 +1212,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(!select||!impl_->barText)return;
         // While the list is moving, each bar is on its way from the neighbouring slot.
         const auto movingBar=[&](int slot) {
-            auto bar=selectBar(slot,width,height);
+            auto bar=fittedSelectBar(slot,width,height);
             if(!bar||select->scroll==0)return bar;
-            const auto from=selectBar(slot+(select->scroll>0?1:-1),width,height);
+            const auto from=fittedSelectBar(slot+(select->scroll>0?1:-1),width,height);
             if(!from)return bar;
             const float travelled=std::min(1.f,std::abs(select->scroll));
             bar->x=std::lerp(bar->x,from->x,travelled);
@@ -1207,7 +1243,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const auto asset=impl_->barBodies[body].value_or(*impl_->barBodies[0]);
             const auto& layer=impl_->layers[asset];
             const auto& grid=layer.grid;
-            target->SetTransform(Matrix3x2F::Identity());
+            transform(Matrix3x2F::Identity());
             target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
                 D2D1::RectF(bar->x,bar->y,bar->x+bar->width,bar->y+bar->height),1,
                 D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
@@ -1267,7 +1303,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         float left=offsetX+frame->x, top=offsetY+frame->y;
         if(select&&source.kind==LayerKind::Image&&source.values[1]==102) {
             if(impl_->banner) {
-                target->SetTransform(Matrix3x2F::Identity());
+                transform(Matrix3x2F::Identity());
                 target->DrawBitmap(impl_->banner.Get(),D2D1::RectF(left,top,left+frame->width,top+frame->height),
                     frame->alpha,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             }
@@ -1281,7 +1317,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             auto* brush=impl_->textBrush.Get();
             const float glyphScale=frame->height/32.f;
             const float textAnchor=source.values[3]==1?.5f:source.values[3]==2?1.f:0.f;
-            target->SetTransform(Matrix3x2F::Scale(glyphScale,glyphScale)*
+            transform(Matrix3x2F::Scale(glyphScale,glyphScale)*
                 Matrix3x2F::Translation(left-frame->width*textAnchor,top));
             brush->SetColor(D2D1::ColorF(frame->red,frame->green,frame->blue,frame->alpha));
             target->DrawText(text.data(),static_cast<UINT32>(text.size()),layer.textFormat.Get(),
@@ -1289,12 +1325,12 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             continue;
         }
         if(&layer==judge)left-=judgeShift;
-        if(play&&source.kind==LayerKind::JudgeLine)top+=play->judgeLineOffset;
+        if(play&&source.kind==LayerKind::JudgeLine)top+=play->judgeLineOffset/viewport.stretchY;
         if(source.kind==LayerKind::Bga) {
             if(!play||!play->bgaEnabled||!play->bga)continue;
             const auto rotation=Matrix3x2F::Rotation(frame->angle,
                 D2D1::Point2F(left+frame->width*frame->pivotX,top+frame->height*frame->pivotY));
-            target->SetTransform(rotation);
+            transform(rotation);
             target->DrawBitmap(play->bga,D2D1::RectF(left,top,left+frame->width,top+frame->height),frame->alpha,
                 source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
             continue;
@@ -1368,7 +1404,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                     top-fieldHeight*std::clamp(history[index],0.f,100.f)/100.f);
             };
             impl_->textBrush->SetColor(D2D1::ColorF(frame->red,frame->green,frame->blue,frame->alpha));
-            target->SetTransform(Matrix3x2F::Identity());
+            transform(Matrix3x2F::Identity());
             for(std::size_t index=1;index<=lastPoint&&history[index]>=0;++index)
                 target->DrawLine(point(index-1),point(index),impl_->textBrush.Get(),std::max(1.f,frame->width));
         } else if(source.kind==LayerKind::OnMouse) {
@@ -1377,13 +1413,15 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const int panel=source.parameters[0];
             if(!select||(panel<0?select->panel!=0:panel>0&&select->panel!=panel))continue;
             const float hoverX=left+source.parameters[1]*scale,hoverY=top+source.parameters[2]*scale;
-            if(select->mouseX<hoverX||select->mouseY<hoverY||select->mouseX>=hoverX+source.parameters[3]*scale||
-               select->mouseY>=hoverY+source.parameters[4]*scale)continue;
+            const float mouseX=(select->mouseX-translateX)/viewport.stretchX;
+            const float mouseY=(select->mouseY-translateY)/viewport.stretchY;
+            if(mouseX<hoverX||mouseY<hoverY||mouseX>=hoverX+source.parameters[3]*scale||
+               mouseY>=hoverY+source.parameters[4]*scale)continue;
             sprite(left,top,frame->sourceX,frame->sourceY);
         } else if(source.kind==LayerKind::MeasureLine) {
             if(!play)continue;
             for(float offset:play->measureOffsets)
-                sprite(left,top+offset+play->judgeLineOffset,frame->sourceX,frame->sourceY);
+                sprite(left,top+(offset+play->judgeLineOffset)/viewport.stretchY,frame->sourceX,frame->sourceY);
         } else if(source.kind==LayerKind::Gauge) {
             if(!play)continue;
             const int count=layer.grid.columns*layer.grid.rows;
@@ -1429,6 +1467,10 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     if(select&&impl_->barOrder==end)drawBars();
     if(select&&impl_->barText)drawBarText(select->record,offsetX+33*scale,offsetY+h-42*scale,w*.5f,
         12*scale,D2D1::ColorF(D2D1::ColorF::White));
+    if(select&&impl_->stretch)for(auto& control:impl_->controls) {
+        control.viewportScaleX=viewport.stretchX;control.viewportScaleY=viewport.stretchY;
+        control.viewportOffsetX=translateX;control.viewportOffsetY=translateY;
+    }
     target->PopAxisAlignedClip();
     target->SetTransform(previous);
 }

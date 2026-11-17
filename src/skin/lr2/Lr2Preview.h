@@ -93,6 +93,7 @@ struct SelectControl {
     int button{},slider{},clickMode{};
     float x{},y{},width{},height{},dx{},dy{},angle{},pivotX{},pivotY{};
     int row=-1;
+    float viewportScaleX=1.f,viewportScaleY=1.f,viewportOffsetX{},viewportOffsetY{};
     bool contains(float x,float y) const noexcept;
     float sliderPosition(float x,float y) const noexcept;
     bool increment(float x,float y) const noexcept;
@@ -106,6 +107,7 @@ public:
     bool load(const Document& document, std::vector<Diagnostic>& diagnostics, bool play=false,const ScreenData* screen=nullptr);
     bool prepare(ID2D1DeviceContext* target);
     void releaseDevice();
+    void setStretch(bool stretch) noexcept;
     void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height,
               const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All,const SelectFrame* select=nullptr,
               double resultExitAge=-1.) const;
@@ -126,6 +128,7 @@ public:
     NoteSprite noteSprite(int lane,double milliseconds,PlayNotePart part=PlayNotePart::Tap,
                           double heldMilliseconds=-1) const noexcept;
 private:
+    std::optional<SelectBar> fittedSelectBar(int slot,int width,int height) const noexcept;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

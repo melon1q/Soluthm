@@ -74,6 +74,14 @@ int wmain(int argc,wchar_t** argv) {
         openSettings();require(gSettingsWindow&&gRmlSettingsPageActive,"settings did not open");
         ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(5);
         const auto value=[](const char* id){return gRmlSettingsPage.value(id);};
+        selectSettingsCategory(1);
+        require(value("lr2-aspect")=="0","display page defaults to the original LR2 aspect ratio");
+        require(settingsController().set(ID_LR2_ASPECT,1).applied&&gLr2Stretch,"stretch applies");
+        syncRmlSettingsState();
+        require(value("lr2-aspect")=="1"&&
+            GetPrivateProfileIntW(L"Display",L"Lr2Stretch",0,gSettingsFile.c_str())==1,"stretch is shown and saved");
+        require(settingsController().set(ID_LR2_ASPECT,0).applied&&!gLr2Stretch,"letterbox applies again");
+        selectSettingsCategory(5);
         require(value("lr2-play7")=="none"&&value("lr2-custom-screen")=="none"&&value("lr2-custom-value")=="none","empty LR2 section state");
         paintPage(output/L"lr2-skin-page-empty.png");
 

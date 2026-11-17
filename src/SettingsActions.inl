@@ -18,6 +18,7 @@ int readSettingValue(int id) {
     case ID_GEAR_POSITION: return gGearPosition;
     case ID_COMPOSITION: return gCompositionEnabled;
     case ID_DIRECT_COMPOSITION: return gDirectCompositionEnabled;
+    case ID_LR2_ASPECT: return gLr2Stretch;
     case ID_JUDGEMENT_PROFILE: return int(gJudgementProfile);
     case ID_NOTE_HEIGHT: return kFixedNoteHeight;
     case ID_GROOVE_GAUGE: return int(gGrooveGaugeMode);
@@ -134,6 +135,14 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         break;
     case ID_NOTE_SUBPIXEL: gNoteSubpixel = value != 0; break;
     case ID_NOTE_ANTIALIAS: gNoteAntialias = value != 0; break;
+    case ID_LR2_ASPECT:
+        if(value!=0&&value!=1)return false;
+        gLr2Stretch=value==1;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        for(auto* scene:{gLr2SelectScene.get(),gLr2DecideScene.get(),gLr2PlayScene.get(),gLr2ResultScene.get()})
+            if(scene)scene->setStretch(gLr2Stretch);
+#endif
+        break;
     case ID_LOW_LATENCY:
         gReflexRequested = value != 0;
         if (!gReflexRequested) gCompositionPresenter.lowLatency().request(latency::Mode::Off);
@@ -176,6 +185,7 @@ HWND settingControl(int id) {
     case ID_BGA_DARKNESS: return gBgaDarknessChoice; case ID_LANE_COVER: return gLaneCoverSlider;
     case ID_SCREEN_MODE: return gScreenModeChoice; case ID_GEAR_POSITION: return gGearChoice;
     case ID_COMPOSITION: return gCompositionChoice; case ID_DIRECT_COMPOSITION: return gDirectCompositionChoice;
+    case ID_LR2_ASPECT: return gLr2AspectChoice;
     case ID_JUDGEMENT_PROFILE: return gJudgementChoice; case ID_NOTE_HEIGHT: return gNoteHeightChoice;
     case ID_GROOVE_GAUGE: return gGrooveGaugeChoice; case ID_SOUND_BUFFER: return gSoundBufferChoice;
     case ID_AUDIO_OUTPUT_MODE: return gAudioOutputModeChoice;

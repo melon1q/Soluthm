@@ -716,6 +716,18 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(405,315,255,255,255,"level beyond the limit fills the graph");
     require(*bars.option(78)&&!*bars.option(73),"level beyond the graph");
     barScene.releaseDevice();
+    PreviewSurface wide(1280,720);
+    bars.scroll=0;
+    require(barScene.prepare(wide.drawing.Get()),"wide select upload");
+    wide.render(barScene,0,nullptr,&bars);
+    wide.pixel(205,310,0,0,0,"letterbox leaves the bar centered");
+    require(!barScene.selectControlAt(205,310),"letterbox hit testing uses the centered canvas");
+    barScene.setStretch(true);
+    wide.render(barScene,0,nullptr,&bars);
+    wide.pixel(205,310,0,255,0,"stretch expands the bar across the wider canvas");
+    const auto stretchedHit=barScene.selectControlAt(205,310);
+    require(stretchedHit&&stretchedHit->row==42,"stretched hit testing matches the pixels");
+    barScene.releaseDevice();
 
     // State IDs: ranks, timers and numbers answered by a play or result frame.
     PlayFrame rated;
@@ -833,6 +845,12 @@ int wmain(int argc,wchar_t** argv) try {
     const auto fiveLanes=fiveKeyScene.playLanes(640,480);
     require(fiveLanes&&(*fiveLanes)[0].left==100&&(*fiveLanes)[5].right==220&&(*fiveLanes)[6].left==220&&(*fiveLanes)[7].right==220&&
         (*fiveLanes)[7].noteBottom==(*fiveLanes)[5].noteBottom,"unused lanes collapse onto the right edge");
+    const auto fittedLanes=fiveKeyScene.playLanes(1280,720);
+    fiveKeyScene.setStretch(true);
+    const auto stretchedLanes=fiveKeyScene.playLanes(1280,720);
+    require(fittedLanes&&stretchedLanes&&(*fittedLanes)[0].left==310&&(*stretchedLanes)[0].left==200&&
+        (*stretchedLanes)[0].noteBottom==(*fittedLanes)[0].noteBottom,"wide output stretches note lanes horizontally");
+    fiveKeyScene.setStretch(false);
     PlayFrame fiveKeyFrame;
     fiveKeyFrame.keys=5;fiveKeyFrame.playAge=0;
     require(*fiveKeyFrame.option(161)&&!*fiveKeyFrame.option(160)&&*PlayFrame{}.option(160),"key mode conditions");
