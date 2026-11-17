@@ -204,6 +204,7 @@ struct PreviewScene::Impl {
     std::uint64_t bgaRevision{};
     struct Note { std::size_t image; ImageGrid grid; int cycle,timer; };
     std::optional<std::array<PlayLane,8>> lanes;
+    std::size_t usedLanes=8; // Lanes the skin places; the rest are empty.
     std::array<std::array<std::optional<Note>,playNoteParts>,8> notes;
     std::vector<Image> images;
     std::vector<Layer> layers;
@@ -317,9 +318,11 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 31: return bgaExtended;
         case 32: return !autoplay;
         case 33: return autoplay;
-        case 34: case 38: case 50: case 81: case 82: case 160: return true;
+        case 34: case 38: case 50: case 81: case 82: return true;
+        case 160: return keys==7;
+        case 161: return keys==5;
         case 35: case 36: case 37: case 39: case 51: case 80: case 83: case 84: return false;
-        case 161: case 162: case 163: case 164: return false; // Only 7KEY charts use an LR2 play skin.
+        case 162: case 163: case 164: return false; // No LR2 play skin for 14, 10 and 9 keys yet.
         case 40: return !bgaEnabled;
         case 41: return bgaEnabled;
         case 42: return !hardGauge;
@@ -724,7 +727,14 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     if(!model->noteOrder||model->noteOrder==model->sources.size())next->noteOrder=next->layers.size();
     if(play) {
         std::array<PlayLane,8> lanes{};
+        // A 5KEY skin places the scratch and five keys; the two lanes it lacks stay empty at its right edge.
+        const auto used=static_cast<std::size_t>(std::max(1,playLaneCount(document.header.type)));
         for(std::size_t lane=0;lane<lanes.size();++lane) {
+            if(lane>=used) {
+                const auto& edge=lanes[used-1];
+                lanes[lane]={edge.right,edge.right,edge.noteBottom,edge.noteHeight};
+                continue;
+            }
             const auto& dst=model->tapDestinations[lane];
             if(!dst||(*dst)[1]<0||(*dst)[2]<0||
                 std::int64_t((*dst)[1])+(*dst)[3]>next->width||
@@ -736,7 +746,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             lanes[lane]={key[1],key[1]+key[3],key[2]+key[4],key[4]};
         }
         next->lanes=lanes;
-        for(std::size_t lane=0;lane<lanes.size();++lane) {
+        next->usedLanes=used;
+        for(std::size_t lane=0;lane<used;++lane) {
           for(std::size_t part=0;part<playNoteParts;++part) {
             const auto& source=model->noteSources[lane][part];
             if(!source&&part!=static_cast<std::size_t>(PlayNotePart::Tap))continue;
@@ -768,12 +779,13 @@ std::optional<std::array<PlayLane,8>> PreviewScene::playLanes(int width,int heig
     auto lanes=*impl_->lanes;
     const float scale=std::min(float(width)/impl_->width,float(height)/impl_->height);
     const float dx=(width-impl_->width*scale)*.5f,dy=(height-impl_->height*scale)*.5f;
-    for(auto& lane:lanes) {
+    for(std::size_t index=0;index<lanes.size();++index) {
+        auto& lane=lanes[index];
         lane.left=int(std::lround(dx+lane.left*scale));
         lane.right=int(std::lround(dx+lane.right*scale));
         lane.noteBottom=int(std::lround(dy+lane.noteBottom*scale));
         lane.noteHeight=std::max(1,int(std::lround(lane.noteHeight*scale)));
-        if(lane.right<=lane.left)return std::nullopt;
+        if(index<impl_->usedLanes&&lane.right<=lane.left)return std::nullopt;
     }
     return lanes;
 }

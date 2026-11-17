@@ -30,6 +30,8 @@ struct PlayFrame {
     std::optional<float> graph(int type) const noexcept;
     double gauge{}, bpm{}, minBpm{}, maxBpm{}, elapsed{}, remaining{}, hiSpeed{};
     int judge=-1, combo{}, maxCombo{}, points{}, exScore{}, noteCount{}, laneCover{}, difficulty{};
+    // Keys of the chart being played: 7 or 5.
+    int keys=7;
     float judgeLineOffset{};
     bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, hasBga{}, hasLongNotes{};
     ID2D1Bitmap* bga{};

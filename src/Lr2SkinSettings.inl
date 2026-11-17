@@ -9,11 +9,13 @@ struct Lr2ScreenSlot {
     sevenmania::skin::lr2::ScreenType type;
     std::filesystem::path* file;
 };
-std::array<Lr2ScreenSlot,4> lr2ScreenSlots() {
+constexpr std::size_t lr2ScreenSlotCount=5;
+std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
     using sevenmania::skin::lr2::ScreenType;
     return {{{"lr2-select",L"Select",L"선곡",ScreenType::Select,&gLr2SelectFile},
              {"lr2-decide",L"Decide",L"곡 시작",ScreenType::Decide,&gLr2DecideFile},
              {"lr2-play7",L"Play7",L"7KEY 플레이",ScreenType::Play7Key,&gLr2PlayFile},
+             {"lr2-play5",L"Play5",L"5KEY 플레이",ScreenType::Play5Key,&gLr2Play5File},
              {"lr2-result",L"Result",L"결과",ScreenType::Result,&gLr2ResultFile}}};
 }
 std::filesystem::path gLr2SkinRoot;
@@ -78,8 +80,8 @@ void loadLr2SkinSettings() {
     }
 }
 // Why each assigned skin cannot be drawn, or empty. Checked once per file and choice set.
-std::array<std::filesystem::path,4> gLr2CheckedFile;
-std::array<std::wstring,4> gLr2SlotError;
+std::array<std::filesystem::path,lr2ScreenSlotCount> gLr2CheckedFile;
+std::array<std::wstring,lr2ScreenSlotCount> gLr2SlotError;
 
 // Loads the skin the way the game will, without a GPU device, and reports the first fatal problem.
 std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
@@ -89,13 +91,15 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
         options.screen=slot.type;
         options.previewIncludes=true;
         options.choices=lr2SkinChoices(*slot.file);
-        const bool play=slot.type==ScreenType::Play7Key;
+        const bool play=playLaneCount(static_cast<int>(slot.type))>0;
         // One representative game state per screen: a selected song, a stage image, a cleared result.
         if(slot.type==ScreenType::Select)options.initialOptions=lr2SelectLoadOptions();
         else if(slot.type==ScreenType::Decide)options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
         else if(slot.type==ScreenType::Result)options.initialOptions={{90,true},{91,false},{80,false},{81,true}};
-        else options.condition=[](int id)->std::optional<bool> {
-            if(const auto enabled=PlayFrame{}.option(std::abs(id)))return *enabled==(id>0);
+        else options.condition=[five=slot.type==ScreenType::Play5Key](int id)->std::optional<bool> {
+            PlayFrame state;
+            state.keys=five?5:7;
+            if(const auto enabled=state.option(std::abs(id)))return *enabled==(id>0);
             return std::nullopt;
         };
         auto result=parse(*slot.file,options);
@@ -254,7 +258,7 @@ void chooseLr2SkinRoot() {
 bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
     if(!id.starts_with("lr2-"))return false;
     if(id=="lr2-custom-screen") {
-        try{gLr2CustomScreen=std::clamp(std::stoi(value),0,3);}catch(const std::exception&){}
+        try{gLr2CustomScreen=std::clamp(std::stoi(value),0,static_cast<int>(lr2ScreenSlotCount)-1);}catch(const std::exception&){}
         gLr2CustomItem.clear();
         syncLr2SkinSettings();
         return true;
@@ -288,7 +292,7 @@ bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
         syncLr2SkinSettings();
         return true;
     }
-    if(id=="lr2-custom-value"&&value!="none"&&!gLr2CustomItem.empty()&&gLr2CustomScreen>=0&&gLr2CustomScreen<4) {
+    if(id=="lr2-custom-value"&&value!="none"&&!gLr2CustomItem.empty()&&gLr2CustomScreen>=0&&gLr2CustomScreen<static_cast<int>(lr2ScreenSlotCount)) {
         const auto& file=*slots[static_cast<std::size_t>(gLr2CustomScreen)].file;
         const auto document=file.empty()?std::nullopt:lr2SkinHeader(file);
         bool saved=false;

@@ -423,7 +423,7 @@ int wmain(int argc,wchar_t** argv) try {
         Result result;
         ScreenType type{};
         bool otherScreen=false;
-        for(const auto screen:{ScreenType::Play7Key,ScreenType::Select,ScreenType::Decide,ScreenType::Result}) {
+        for(const auto screen:{ScreenType::Play7Key,ScreenType::Play5Key,ScreenType::Select,ScreenType::Decide,ScreenType::Result}) {
             Options options;
             options.previewIncludes=true;
             options.screen=type=screen;
@@ -432,8 +432,10 @@ int wmain(int argc,wchar_t** argv) try {
                 {24,false},{25,false},{26,false},{30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
             if(screen==ScreenType::Decide)options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
             if(screen==ScreenType::Result)options.initialOptions={{90,true},{91,false},{80,false},{81,true}};
-            if(screen==ScreenType::Play7Key)options.condition=[](int id)->std::optional<bool> {
-                if(const auto enabled=PlayFrame{}.option(std::abs(id)))return *enabled==(id>0);
+            if(playLaneCount(static_cast<int>(screen)))options.condition=[screen](int id)->std::optional<bool> {
+                PlayFrame state;
+                state.keys=screen==ScreenType::Play5Key?5:7;
+                if(const auto enabled=state.option(std::abs(id)))return *enabled==(id>0);
                 return std::nullopt;
             };
             result=parse(argv[2],options);
@@ -442,7 +444,7 @@ int wmain(int argc,wchar_t** argv) try {
             if(result||!otherScreen)break;
         }
         if(otherScreen) {
-            std::cout<<"unsupported screen type: only 7KEY play (0), select (5), decide (6) and result (7) skins load\n";
+            std::cout<<"unsupported screen type: only 7KEY play (0), 5KEY play (1), select (5), decide (6) and result (7) skins load\n";
             return 1;
         }
         std::size_t textures{},layers{};
@@ -451,7 +453,7 @@ int wmain(int argc,wchar_t** argv) try {
             PreviewScene scene;
             ScreenData song;
             song.songText.fill(L"Text");
-            loaded=scene.load(*result.document,result.diagnostics,type==ScreenType::Play7Key,&song);
+            loaded=scene.load(*result.document,result.diagnostics,playLaneCount(static_cast<int>(type))>0,&song);
             textures=scene.imageCount();layers=scene.layerCount();
             const auto& header=result.document->header;
             std::cout<<"type "<<header.type<<", "<<header.width<<"x"<<header.height<<", "
@@ -798,6 +800,37 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(325,5,255,255,255,"closing fade layer");
     first.pixel(345,5,255,255,255,"full combo layer");
     endingScene.releaseDevice();
+
+    // A 5KEY play skin places the scratch and five keys only.
+    const auto fiveKeyPath=path.parent_path()/"five.lr2skin";
+    {
+        std::ofstream five(fiveKeyPath);
+        five<<"#INFORMATION,1,Five key test,SevenMania\n#IMAGE,../Shared/sheet.png\n#CLOSE,1000\n";
+        for(int lane=0;lane<6;++lane)five<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<100+lane*20<<",400,20,5\n";
+        // Shown for 5KEY charts, and hidden for 7KEY ones.
+        five<<"#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,300,0,10,10,0,255,255,255,255,0,0,0,0,0,0,161\n"
+            "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,320,0,10,10,0,255,255,255,255,0,0,0,0,0,0,160\n";
+    }
+    Options fiveKeyOptions;fiveKeyOptions.screen=ScreenType::Play5Key;
+    auto fiveKeyDocument=parse(fiveKeyPath,fiveKeyOptions);
+    require(fiveKeyDocument&&!parse(fiveKeyPath),"a 5KEY skin is not accepted as a 7KEY one");
+    PreviewScene fiveKeyScene;
+    require(fiveKeyScene.load(*fiveKeyDocument.document,fiveKeyDocument.diagnostics,true)&&fiveKeyScene.closeMilliseconds()==1000,
+        "5KEY play scene loads with six lanes");
+    require(std::none_of(fiveKeyDocument.diagnostics.begin(),fiveKeyDocument.diagnostics.end(),
+        [](const auto& d){return d.message.starts_with("Using native note")||d.message.starts_with("Command preserved");}),
+        "lanes a 5KEY skin lacks are not reported");
+    const auto fiveLanes=fiveKeyScene.playLanes(640,480);
+    require(fiveLanes&&(*fiveLanes)[0].left==100&&(*fiveLanes)[5].right==220&&(*fiveLanes)[6].left==220&&(*fiveLanes)[7].right==220&&
+        (*fiveLanes)[7].noteBottom==(*fiveLanes)[5].noteBottom,"unused lanes collapse onto the right edge");
+    PlayFrame fiveKeyFrame;
+    fiveKeyFrame.keys=5;fiveKeyFrame.playAge=0;
+    require(*fiveKeyFrame.option(161)&&!*fiveKeyFrame.option(160)&&*PlayFrame{}.option(160),"key mode conditions");
+    require(fiveKeyScene.prepare(first.drawing.Get()),"5KEY upload");
+    first.render(fiveKeyScene,0,&fiveKeyFrame);
+    first.pixel(305,5,255,255,255,"5KEY layer");
+    first.pixel(325,5,0,0,0,"7KEY layer hidden");
+    fiveKeyScene.releaseDevice();
 
     // The result screen's gauge chart and the previous best combo.
     const auto chartPath=path.parent_path()/"chart.lr2skin";

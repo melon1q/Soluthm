@@ -380,6 +380,7 @@ bool gDirectCompositionEnabled = true;
 CompositionPresenter gCompositionPresenter;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 std::filesystem::path gLr2PlayFile;
+std::filesystem::path gLr2Play5File; // 5KEY charts; gLr2PlayFile is for 7KEY.
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
 std::filesystem::path gLr2SelectFile;
@@ -2069,7 +2070,9 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     gLr2PlayScene.reset();
     gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;
-    if(gLr2PlayFile.empty()||chart.mode!=bms::ChartMode::SevenKey)return;
+    const bool fiveKey=chart.mode==bms::ChartMode::FiveKey;
+    const auto& skinFile=fiveKey?gLr2Play5File:gLr2PlayFile;
+    if(skinFile.empty()||(!fiveKey&&chart.mode!=bms::ChartMode::SevenKey))return;
     if(!gCompositionEnabled) {
         OutputDebugStringW(L"LR2 play skin requires GPU rendering. Using SevenMania skin.\n");
         return;
@@ -2077,7 +2080,9 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     try {
         Options options;
         options.previewIncludes=true;
+        options.screen=fiveKey?ScreenType::Play5Key:ScreenType::Play7Key;
         PlayFrame initial;
+        initial.keys=fiveKey?5:7;
         initial.bgaEnabled=gBgaBrightness>0;
         initial.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
         initial.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
@@ -2092,8 +2097,8 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             if(const auto enabled=initial.option(std::abs(id)))return *enabled==(id>0);
             return std::nullopt;
         };
-        options.choices=lr2SkinChoices(gLr2PlayFile);
-        auto result=parse(gLr2PlayFile,options);
+        options.choices=lr2SkinChoices(skinFile);
+        auto result=parse(skinFile,options);
         auto scene=std::make_unique<PreviewScene>();
         if(result&&gLr2PlayWidth) {
             result.document->header.width=gLr2PlayWidth;
@@ -4348,6 +4353,7 @@ void drawGameScreen(HDC dc) {
         frame.judgeLineOffset=float(judgeY-normalJudgeY);
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;
+        frame.keys=chart.mode==bms::ChartMode::FiveKey?5:7;
         frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
         frame.bgaEnabled=gBgaBrightness>0;
         frame.bga=nullptr;
