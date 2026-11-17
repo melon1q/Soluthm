@@ -1,5 +1,16 @@
 ﻿// UI-only publication, readiness and diagnostics. No decoder runs in these functions.
 void drawGameScreen(HDC);void drawPlaybackLoadingScreen(HDC);
+bool waitingForLr2Play() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gPlaybackJob.active&&gPlaybackJob.applied)return gLr2PlayScene!=nullptr;
+    if(!gCompositionEnabled||gLoadResult.index<0||gLoadResult.index>=static_cast<int>(gCharts.size()))return false;
+    const auto mode=gCharts[gLoadResult.index].mode;
+    return (mode==bms::ChartMode::FiveKey&&!gLr2Play5File.empty())||
+           (mode==bms::ChartMode::SevenKey&&!gLr2PlayFile.empty());
+#else
+    return false;
+#endif
+}
 void samplePlaybackLoadMemory(){
     PROCESS_MEMORY_COUNTERS_EX memory{};memory.cb=sizeof(memory);
     if(GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),sizeof(memory))){gPlaybackJob.peakWorkingSet=std::max(gPlaybackJob.peakWorkingSet,size_t(memory.WorkingSetSize));gPlaybackJob.peakPrivate=std::max(gPlaybackJob.peakPrivate,size_t(memory.PrivateUsage));}
@@ -75,6 +86,14 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
     }
 }
 void drawPreparingPlayback(HDC dc){
+    if(waitingForLr2Play()) {
+        RECT bounds{};
+        GetClientRect(gWindow,&bounds);
+        FillRect(dc,&bounds,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        // The loader waits for a paint before preparing GPU resources.
+        if(gPlaybackJob.applied)gPlaybackJob.painted=true;
+        return;
+    }
     if(songEntryActive()){drawSongEntry(dc);return;}
     auto& j=gPlaybackJob;
     if(!gPlaybackLoad.preparing()||!j.applied){drawPlaybackLoadingScreen(dc);return;}

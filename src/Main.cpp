@@ -1988,6 +1988,7 @@ void focusBrowseInput(bool activateWindow = false) {
 
 void showBrowseView() {
     if (gLoading) { if(gLoadResult.playback)gPlaybackLoad.cancel();gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
+    gShowingResult = false;
     gSongIntro.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gLr2ResultScene.reset();
@@ -2020,7 +2021,6 @@ void showBrowseView() {
     else if(gPlaybackLoad.preparing())gPlaybackLoad.cancel();
     gTitleFadeOutStarted = {};
     resetResultFade();
-    gShowingResult = false;
     clearSongListHeldKey();
     gSongListScroll.snap(static_cast<double>(std::max(0, ListView_GetNextItem(gList, -1, LVNI_SELECTED))));
     gSongListRenderWindowStart = songListInvalidRenderWindow;
@@ -2092,6 +2092,13 @@ void beginSelectedChart(bool practice) {
     gPlaybackLoad.begin();
     gPlaybackLoadStarted = std::chrono::steady_clock::now();
     gTitleFadeOutStarted = {};
+    bool entryStarted=false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gIntroEnabled&&!gLr2DecideFile.empty()) {
+        beginSongEntry(gCharts[index]);
+        entryStarted=true;
+    }
+#endif
     for (HWND control : {gList, gFolder, gStatus, gInfo, gHiddenSongs})
         if (control) ShowWindow(control, SW_HIDE);
     setStatus(L"음원을 미리 디코딩하고 있습니다. 파일 수에 따라 잠시 걸릴 수 있습니다.");
@@ -2099,7 +2106,7 @@ void beginSelectedChart(bool practice) {
     const int videoWidth = gWindowWidth, videoHeight = gWindowHeight;
     const auto practiceSettings = gPractice;
     beginPlaybackLoadWorker(path,videoWidth,videoHeight,practiceSettings);
-    beginSongEntry(gCharts[index]);
+    if(!entryStarted)beginSongEntry(gCharts[index]);
     InvalidateRect(gWindow,nullptr,FALSE);UpdateWindow(gWindow);
 }
 
@@ -2276,8 +2283,16 @@ void finishPlayback() {
     resetMines();
     ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
-    gResultFade.start();
-    SetTimer(gWindow, ID_RESULT_FADE, 4, nullptr);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2ResultScene) {
+        resetResultFade();
+        SetWindowPos(gResultNext, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    } else
+#endif
+    {
+        gResultFade.start();
+        SetTimer(gWindow, ID_RESULT_FADE, 4, nullptr);
+    }
     SetFocus(gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty() && !gPractice.enabled) {
@@ -4838,7 +4853,7 @@ void drawGameScreen(HDC dc) {
     }
     drawPracticeHud(dc);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    drawAppliedSkinDc(dc);
+    if(!lr2Play)drawAppliedSkinDc(dc);
 #endif
     drawBenchmarkBadge(dc);
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
@@ -6755,9 +6770,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         GetClientRect(window, &client);
         const int width = client.right - client.left;
         const int height = client.bottom - client.top;
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(gSkinRetryPending||!gSkinApplication.active()){gCompositionPresenter.reset();fillRect(dc,client,RGB(0,0,0));skinVisibility(false);EndPaint(window,&ps);return 0;}
-#endif
         ensureBackBuffer(dc, width, height);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(presentLr2Select(width,height)) {
@@ -6774,13 +6786,24 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                     reportLr2Failure(sevenmania::skin::lr2::ScreenType::Decide,gLr2DecideFile,L"GPU 출력 실패");
                     gLr2DecideScene.reset();
                     gCompositionPresenter.reset();
+                } else {
+                    fillRect(dc,client,RGB(0,0,0));
+                    EndPaint(window,&ps);
+                    return 0;
                 }
             } else {
                 gLr2DecideScene.reset();
                 gCompositionPresenter.reset();
             }
         }
-        if(gShowingResult&&gLr2ResultScene&&!gResultFade.active()&&width>0&&height>0&&gBackBufferPixels) {
+        if(gShowingResult&&gLr2ResultScene&&
+           (gResultFade.active()||width<=0||height<=0||!gBackBufferPixels)) {
+            // Presenter teardown can synchronously repaint before the LR2 result is ready.
+            fillRect(dc,client,RGB(0,0,0));
+            EndPaint(window,&ps);
+            return 0;
+        }
+        if(gShowingResult&&gLr2ResultScene&&width>0&&height>0&&gBackBufferPixels) {
             const auto now=std::chrono::steady_clock::now();
             if(gLr2ResultStart==std::chrono::steady_clock::time_point{})gLr2ResultStart=now;
             const double exitAge=gLr2ResultExitStart==std::chrono::steady_clock::time_point{}?-1.:
@@ -6799,6 +6822,18 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 showBrowseView();
                 return 0;
             }
+        }
+        const bool lr2PlayPending=gPlaying&&gLr2PlayScene&&!gLr2GpuFailed;
+        if(lr2PlayPending&&(!gBackBufferDc||!gBackBufferBitmap)) {
+            fillRect(dc,client,RGB(0,0,0));
+            EndPaint(window,&ps);
+            return 0;
+        }
+        if((gSkinRetryPending||!gSkinApplication.active())&&!lr2PlayPending&&
+           !(gLoading&&gLoadResult.playback&&waitingForLr2Play())) {
+            gCompositionPresenter.reset();fillRect(dc,client,RGB(0,0,0));skinVisibility(false);
+            EndPaint(window,&ps);
+            return 0;
         }
 #endif
         if (gBackBufferDc && gBackBufferBitmap) {
@@ -6860,7 +6895,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(gBackBufferDc);
             else if (gStartupSplash) drawStartupSplash(gBackBufferDc);
             else drawBrowseScreen(gBackBufferDc);
-            if (!gStartupSplash&&!songEntryActive()) drawResourceUsageOverlay(gBackBufferDc);
+            if (!gStartupSplash&&!songEntryActive()&&!(gLoading&&gLoadResult.playback&&waitingForLr2Play()))
+                drawResourceUsageOverlay(gBackBufferDc);
             if (gShowingResult) drawResultFade(gBackBufferDc);
             drawSummary(gBackBufferDc);
             {HUD_SCOPE(FinalGdiFlush);GdiFlush();} // Complete GDI writes before the D3D texture upload reads the DIB.
@@ -7060,7 +7096,12 @@ void prepareSkinForPlayback(){
     if((!gPlaying&&!gPlaybackLoad.preparing())||(!gPlaybackLoad.preparing()&&!gSkinApplication.hasImageHud()&&!gpuNotes)||!gCompositionEnabled||gGpuUnavailable)return;
     gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);gCompositionPresenter.setVsync(gTargetFps==vsyncFps);gCompositionPresenter.setAntialias(gNoteAntialias);
     const bool previous=gGpuFrame;
-    if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}
+    if(gLr2PlayScene) {
+        gCompositionPresenter.setModernDrawing(true);
+        if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight))
+            gLr2PlayScene->prepare(static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget()));
+    }
+    else if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}
     else {gGpuUnavailable=true;notePresentFallback();}
     gGpuFrame=previous;
 }

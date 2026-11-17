@@ -179,6 +179,31 @@ int wmain(int argc,wchar_t** argv) {
         gLr2ResultExitStart-=seconds(1);
         SendMessageW(gWindow,WM_TIMER,ID_LR2_RESULT_ANIMATION,0);
         require(!gShowingResult&&!gLr2ResultScene,"completed fade returns to song selection");
+        gCompositionEnabled=true;
+        gLoadResult.index=gActiveChartIndex=static_cast<int>(gCharts.size()-1);
+        gCharts.back().mode=bms::ChartMode::SevenKey;
+        gLr2PlayFile=play;
+        gPlaybackJob.active=true;
+        gPlaybackJob.applied=false;
+        require(waitingForLr2Play(),"an assigned LR2 play skin owns the loading transition before decode");
+        gPlaybackJob.applied=true;
+        require(!waitingForLr2Play(),"the native loading preview is available after LR2 load failure");
+        gLr2PlayScene=std::make_unique<sevenmania::skin::lr2::PreviewScene>();
+        HDC windowDc=GetDC(gWindow);
+        RECT windowBounds{};
+        GetClientRect(gWindow,&windowBounds);
+        const HDC memoryDc=CreateCompatibleDC(windowDc);
+        const HBITMAP bitmap=CreateCompatibleBitmap(windowDc,windowBounds.right,windowBounds.bottom);
+        const auto oldBitmap=SelectObject(memoryDc,bitmap);
+        PatBlt(memoryDc,0,0,windowBounds.right,windowBounds.bottom,WHITENESS);
+        gPlaybackJob.painted=false;
+        drawPreparingPlayback(memoryDc);
+        const auto loadingPixel=GetPixel(memoryDc,0,0);
+        SelectObject(memoryDc,oldBitmap);DeleteObject(bitmap);DeleteDC(memoryDc);ReleaseDC(gWindow,windowDc);
+        require(loadingPixel==RGB(0,0,0)&&gPlaybackJob.painted,
+            "the LR2 transition clears the native preview and still lets playback preparation continue");
+        gPlaybackJob.active=false;
+        gLr2PlayScene.reset();
         std::cout<<"LR2 skin settings: scan, per-screen selection, custom choices, guards and restart passed.\n";
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';result=1;}
     if(gSettingsWindow)SendMessageW(gSettingsWindow,WM_CLOSE,0,0);if(gWindow)DestroyWindow(gWindow);
