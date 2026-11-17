@@ -131,7 +131,8 @@ void loadLr2Result() {
  gLr2ResultScene=loadLr2Screen(gLr2ResultFile,options,data);
  gLr2ResultStart={};
  gLr2ResultExitStart={};
- if(gLr2ResultScene&&!SetTimer(gWindow,ID_LR2_RESULT_ANIMATION,33,nullptr)) {
+ constexpr UINT resultFrameIntervalMs=(1000+30)/60;
+ if(gLr2ResultScene&&!SetTimer(gWindow,ID_LR2_RESULT_ANIMATION,resultFrameIntervalMs,nullptr)) {
   reportLr2Failure(ScreenType::Result,gLr2ResultFile,L"결과 애니메이션 타이머 시작 실패");
   gLr2ResultScene.reset();
  }
