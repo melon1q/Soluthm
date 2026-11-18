@@ -2390,6 +2390,13 @@ void sampleLr2ResultGauge() {
     state.gaugeHistory[slot]=gauge;
 }
 
+// The lane cover as drawn for this frame (0-1). Display only: the setting is read, never written.
+float lr2LaneCoverShare(int settingPercent) {
+    const auto& state=gLr2Play;
+    const double age=state.endingAt==std::chrono::steady_clock::time_point{}?-1.:
+        std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-state.endingAt).count();
+    return sevenmania::skin::lr2::laneCoverDisplay(settingPercent,age,state.endingMilliseconds);
+}
 bool lr2HoldFinish() {
     if(!gPlaying||!gLr2PlayScene||gLr2GpuFailed||gPractice.enabled||gNoInputBenchmark||gAccuracyRestartPending)return false;
     auto& state=gLr2Play;
@@ -4660,6 +4667,7 @@ void drawGameScreen(HDC dc) {
         frame.maxBpm=state.maxBpm;
         frame.hiSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
         frame.laneCover=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
+        frame.laneCoverShare=lr2LaneCoverShare(frame.laneCover);
         frame.gauge=gGrooveGauge.value();
         if(state.previousGauge>=0&&frame.gauge>state.previousGauge)state.gaugeUpAt=gPlayhead;
         if(frame.gauge>=100&&state.previousGauge<100)state.gaugeFullAt=gPlayhead;
@@ -4910,9 +4918,14 @@ void drawGameScreen(HDC dc) {
     }
     {
     BMS_PERF_SCOPE(judgementMs);
-    const int coverPercent=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
-    if (coverPercent > 0) {
-        const int coverBottom = judgeY * coverPercent / 100;
+    const int coverSetting=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
+    double coverShare=coverSetting/100.;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // An LR2 skin with its own cover slider draws it; otherwise the cover also closes during the LR2 ending.
+    if(gLr2PlayScene&&!gLr2GpuFailed)coverShare=gLr2PlayScene->hasLaneCover()?0.:lr2LaneCoverShare(coverSetting);
+#endif
+    if (coverShare > 0) {
+        const int coverBottom = static_cast<int>(judgeY * coverShare);
         const RECT coverRect{ fieldX, 0, fieldX + layout.totalWidth(), coverBottom };
         fillGameRect(dc, coverRect, RGB(12, 12, 12), client);
         if (gGpuFrame) gCompositionPresenter.rectangle(static_cast<float>(coverRect.left), 0,

@@ -18,6 +18,8 @@ struct PlayFrame {
     // Before the song: false while loading (option 80/81), and the load bar (graph 2).
     bool loaded=true;
     float loadProgress=1.f;
+    // The drawn lane cover, 0 open to 1 closed (sliders 4 and 5). laneCover stays the setting.
+    float laneCoverShare{};
     // Milliseconds since the last beat, or -1 outside play.
     double rhythmAge=-1;
     // Notes judged so far; the "current rank" options rate the score against these only.
@@ -181,6 +183,8 @@ public:
     std::optional<SelectControl> selectControlAt(float x,float y) const noexcept;
     bool updateSelectBanner(const std::filesystem::path& path);
     bool hasBga() const noexcept;
+    // The skin draws the lane cover itself (play slider 4 or 5), so the player's own cover stays off.
+    bool hasLaneCover() const noexcept;
     int sceneMilliseconds() const noexcept;
     int startInputMilliseconds() const noexcept;
     // Decide #SKIP: milliseconds after which a key ends the screen early; 0 if not declared.

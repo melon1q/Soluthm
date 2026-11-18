@@ -211,7 +211,7 @@ struct PreviewScene::Impl {
     std::array<int,2> scratchSide{};
     bool resultScreen{};
     std::size_t noteOrder{};
-    bool hasBga{};
+    bool hasBga{},hasLaneCover{};
     std::optional<ScreenData> screen;
     ComPtr<ID2D1SolidColorBrush> textBrush;
     // Blend 3 and above: a white texel inverts the target under a sprite; blend 4 multiplies
@@ -298,6 +298,7 @@ PreviewScene::~PreviewScene() = default;
 std::size_t PreviewScene::imageCount() const noexcept {return impl_->images.size();}
 std::size_t PreviewScene::layerCount() const noexcept {return impl_->layers.size();}
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
+bool PreviewScene::hasLaneCover() const noexcept {return impl_->hasLaneCover;}
 void PreviewScene::setStretch(bool stretch) noexcept {
     if(impl_->stretch==stretch)return;
     impl_->stretch=stretch;
@@ -873,8 +874,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         if(source.kind==LayerKind::Slider) {
             const int id=source.parameters[2];
-            // In play only the song position moves a slider; the lane cover is drawn by the player itself.
-            if(play?id!=6:id!=1&&!selectVolumeSlider(id)&&!SelectFrame::fixedSlider(id)) {
+            // In play the song position (6) and the 1P/2P lane cover (4/5) move a slider.
+            if(play?id!=6&&id!=4&&id!=5:id!=1&&!selectVolumeSlider(id)&&!SelectFrame::fixedSlider(id)) {
                 warn(location,std::string(play?"Unsupported play slider: ":"Unsupported select slider: ")+std::to_string(id));continue;
             }
         }
@@ -959,6 +960,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(source.kind==LayerKind::BarLevel||source.kind==LayerKind::BarRank)
             (source.kind==LayerKind::BarLevel?next->barLevels:next->barRanks)[static_cast<std::size_t>(source.values[0])]=next->layers.size();
         if(source.kind==LayerKind::BarFlash)next->barFlashes.push_back(next->layers.size());
+        if(play&&source.kind==LayerKind::Slider&&(source.parameters[2]==4||source.parameters[2]==5))next->hasLaneCover=true;
         next->layers.push_back({*image,std::move(source),*grid,{}});
         next->layers.back().transparent=transparent;
     }
@@ -1688,7 +1690,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             if(direction<0||direction>=4||range<0)continue;
             const bool volume=select&&selectVolumeSlider(id);
             const auto fixed=select?SelectFrame::fixedSlider(id):std::nullopt;
-            const float value=play?play->graph(1).value_or(0.f):volume?select->volumes[id-17]:fixed?*fixed:select->listPosition;
+            const float value=play?(id==4||id==5?std::clamp(play->laneCoverShare,0.f,1.f):play->graph(1).value_or(0.f)):volume?select->volumes[id-17]:fixed?*fixed:select->listPosition;
             const float dx=horizontal[direction]*range,dy=vertical[direction]*range;
             sprite(left+dx*value,top+dy*value,frame->sourceX,frame->sourceY);
             if(select&&range>0&&(volume||(id==1&&select->canScroll))&&source.parameters[3]==0) {

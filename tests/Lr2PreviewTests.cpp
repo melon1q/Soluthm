@@ -573,6 +573,16 @@ int wmain(int argc,wchar_t** argv) try {
         require(at.loaded&&at.readyAge==1500&&at.start,"READY follows a slow load");
         at=playLeadIn(PlayLeadInTimes{},0,0);
         require(at.loaded&&at.readyAge==0&&at.start,"a skin without lead-in commands starts at once");
+        // Lane cover: the setting while playing, closing smoothly during the ending; the setting never changes.
+        const int setting=30;
+        int stored=setting;
+        require(laneCoverDisplay(stored,-1,1000)==.3f,"the drawn cover is the setting during the song");
+        const float early=laneCoverDisplay(stored,100,1000),middle=laneCoverDisplay(stored,250,1000);
+        require(early>.3f&&early<middle&&middle<1.f,"the cover lowers smoothly while the song ends");
+        require(laneCoverDisplay(stored,500,1000)==1.f&&laneCoverDisplay(stored,5000,1000)==1.f,"the cover is closed by half the ending");
+        require(laneCoverDisplay(stored,800,100000)==1.f&&laneCoverDisplay(stored,100,0)<1.f,"the closing time stays within 200-800 ms");
+        require(laneCoverDisplay(150,-1,0)==1.f&&laneCoverDisplay(-5,-1,0)==0.f,"out-of-range settings are clamped");
+        require(stored==setting,"the lane cover setting is never written");
         PlayFrame loading;
         loading.loaded=false;loading.loadProgress=.25f;
         require(loading.option(80)==true&&loading.option(81)==false&&loading.graph(2)==.25f,"loading options and bar graph");
@@ -983,7 +993,7 @@ int wmain(int argc,wchar_t** argv) try {
         ending<<"#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,10,1\n#DST_BARGRAPH,0,0,400,300,10,-200,0,255,255,255,255\n"
             "#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,12,1\n#DST_BARGRAPH,0,0,420,300,10,-200,0,255,255,255,255\n"
             "#SRC_BARGRAPH,0,0,2,0,1,1,1,1,0,0,99,1\n#DST_BARGRAPH,0,0,440,300,10,-200,0,255,255,255,255\n"
-            // Song position moves down over 100 px; the lane cover slider is left to the player.
+            // Song position moves down over 100 px; slider 4 is the skin's lane cover, moved by the drawn cover share.
             "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,2,100,6,1\n#DST_SLIDER,0,0,500,100,10,10,0,255,255,255,255\n"
             "#SRC_SLIDER,0,0,2,0,1,1,1,1,0,0,2,100,4,1\n#DST_SLIDER,0,0,520,100,10,10,0,255,255,255,255\n"
             // The target graph at the end of the song; score-graph and auto-scratch conditions.
@@ -1002,7 +1012,7 @@ int wmain(int argc,wchar_t** argv) try {
         return std::count_if(endingDocument.diagnostics.begin(),endingDocument.diagnostics.end(),
             [&](const auto& d){return d.message==message;});
     };
-    require(reported("Unsupported bar graph: 99")==1&&reported("Unsupported play slider: 4")==1&&
+    require(reported("Unsupported bar graph: 99")==1&&!reported("Unsupported play slider: 4")&&endingScene.hasLaneCover()&&
         !reported("Command preserved for later phases: FADEOUT")&&!reported("Command preserved for later phases: CLOSE")&&
         !reported("Unsupported destination timer: 3")&&!reported("Unsupported destination offset: 1")&&
         !reported("Command preserved for later phases: SRC_AUTO_NOTE")&&
@@ -1024,6 +1034,11 @@ int wmain(int argc,wchar_t** argv) try {
     require(*ending.graph(1)==.5f&&*ending.graph(10)==.5f&&*ending.graph(11)==1.f&&*ending.graph(13)==0.f&&!ending.graph(99)&&
         ending.timer(3,0)==-1&&ending.timer(2,0)==-1&&ending.timer(48,0)==-1,"play graphs and idle ending timers");
     require(endingScene.prepare(first.drawing.Get()),"play ending upload");
+    ending.laneCoverShare=.5f;
+    first.render(endingScene,1000,&ending);
+    first.pixel(525,155,255,255,255,"half-closed lane cover slider moves half its range");
+    first.pixel(525,105,0,0,0,"lane cover slider left its open position");
+    ending.laneCoverShare=0;
     first.render(endingScene,1000,&ending);
     first.pixel(305,5,0,0,0,"no failure layer during play");
     first.pixel(405,250,255,255,255,"score graph filled from the bottom");
@@ -1031,7 +1046,7 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(425,250,0,0,0,"best-score graph has no record to show");
     first.pixel(505,155,255,255,255,"song position slider half way");
     first.pixel(505,105,0,0,0,"song position slider left its origin");
-    first.pixel(525,105,0,0,0,"lane cover slider is not drawn");
+    first.pixel(525,105,255,255,255,"an open lane cover slider stays at its position");
     first.pixel(565,5,255,255,255,"score graph option is on");
     first.pixel(585,5,0,0,0,"auto scratch option is off");
     first.pixel(575,101,255,255,255,"turntable bar lies flat");

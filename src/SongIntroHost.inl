@@ -198,6 +198,8 @@ bool presentLr2PlayLeadIn(int width,int height) {
  auto frame=state.frame;
  frame.loaded=lead.loaded;frame.loadProgress=lead.progress;
  frame.readyAge=lead.readyAge;frame.playAge=-1;frame.elapsed=0;
+ frame.laneCover=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
+ frame.laneCoverShare=sevenmania::skin::lr2::laneCoverDisplay(frame.laneCover,-1,0);
  if(!presentLr2Screen(*gLr2PlayScene,lead.sceneAge,width,height,nullptr,-1.,&frame)) {
   state.leadInFailed=true;
   return false;
