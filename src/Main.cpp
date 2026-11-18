@@ -92,6 +92,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "ResultScore.h"
 #include "PlayRecordStore.h"
 #include "PracticeMode.h"
+#include "AutoPlay.h"
 #include "PracticePreview.h"
 #include "KeyBeams.h"
 #include "KeyDeck.h"
@@ -174,7 +175,7 @@ int gBenchmarkRepeat = 2, gBenchmarkPlays = 0;bool gBenchmarkExit = true, gBench
 std::filesystem::path gBenchmarkChart;
 
 constexpr int ID_OPEN = 1001;
-constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [Shift + Enter] 연습모드   [Space] 설정   [F2] 곡 폴더 열기   [F5] 다시 검색";
+constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [Shift + Enter] 연습모드   [Ctrl + Enter] 오토플레이   [Space] 설정   [F2] 곡 폴더 열기   [F5] 다시 검색";
 constexpr int IDI_APP_ICON = 1;
 constexpr int ID_PLAY = 1003;
 constexpr int ID_RESCAN = 1004;
@@ -291,6 +292,10 @@ HWND gHelp{}, gBind{};
 HWND gPracticeWindow{}, gPracticeNext{}, gPracticeBack{};
 HFONT gPracticeHudFont{};
 PracticeMode gPractice;
+// Autoplay (Ctrl+Enter, or the LR2 select button 16): every note is pressed for the player and nothing is
+// recorded. Set when a play starts and kept through restarts and onto its result screen.
+bool gAutoplay{};
+bms::AutoPlayCursor gAutoPlayCursor;
 PracticePreview gPracticePreview;
 int gPracticeStage{}, gPracticeBoundary{}, gPracticeNotesChartIndex = -1;
 std::vector<bms::Note> gPracticeOriginalNotes;
@@ -404,7 +409,7 @@ constexpr UINT_PTR ID_LR2_RESULT_ANIMATION=0xB58A;
 constexpr UINT_PTR ID_LR2_SELECT_FADE=0xB58B;
 std::chrono::steady_clock::time_point gLr2SelectFadeAt;
 int gLr2SelectFadeIndex=-1;
-bool gLr2SelectFadePractice{},gLr2SelectFadeFinishing{};
+bool gLr2SelectFadePractice{},gLr2SelectFadeAutoplay{},gLr2SelectFadeFinishing{};
 extern bool gLr2SelectActive;
 void loadLr2Result();
 std::array<std::wstring,8> gLr2RuntimeErrors;
@@ -754,6 +759,17 @@ bool gCaptureAwaitRelease = false;
 bool gTimerResolutionRequested = false;
 int gActiveChartIndex = -1;
 double gPlayhead = 0;
+// Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
+bms::PlayRecordExclusions playRecordExclusions() {
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay};
+}
+bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
+// The autoplay schedule for the chart being played, from where the play starts.
+void resetAutoPlay() {
+    if (!gAutoplay || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) { gAutoPlayCursor.clear(); return; }
+    gAutoPlayCursor.reset(bms::buildAutoPlayEvents(gCharts[static_cast<size_t>(gActiveChartIndex)]),
+        gPractice.enabled ? gPractice.startSeconds : 0);
+}
 bms::PlaybackLoadState gPlaybackLoad;
 PlaybackLoadJob gPlaybackJob;
 #include "SongIntroOverlay.h"
@@ -895,7 +911,7 @@ void restartSongInformationEntrance();
 RECT playBgaViewport();
 void layoutControls();
 void saveDisplaySettings();
-void beginSelectedChart(bool practice = false);
+void beginSelectedChart(bool practice = false, bool autoplay = false);
 void beginSongEntry(const bms::Chart&);
 bool songEntryActive();
 bool skipSongEntry();
@@ -1424,7 +1440,8 @@ void resolveHold(size_t lane,HoldResult result) {
     else if(note.mode==bms::LongNoteMode::CN && result==HoldResult::PGreat) {
         // HoldResult marks an accepted release; its exact grade must still use
         // the authored rank and the player's real release offset.
-        const auto grade=bms::judgeChartOffset(gCharts[gActiveChartIndex],gPlayhead,
+        // Autoplay releases on the tail itself.
+        const auto grade=gAutoplay?TimingJudgement::PGreat:bms::judgeChartOffset(gCharts[gActiveChartIndex],gPlayhead,
             (judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),gJudgementProfile);
         if(grade<=TimingJudgement::Good)gFeedback.addCombo(1);
         showTimingJudgement(grade,2);
@@ -1509,7 +1526,7 @@ const PlayRecord* playRecordForChart(size_t chartIndex) {
 }
 
 void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
-    if (gNoInputBenchmark || gGaugeCompatibilityTest) return; // diagnostic plays are not records
+    if (!playSavesRecord()) return; // practice, diagnostic and autoplay plays are not records
     if (gPlayRecordStore.save(chartPath, cleared, maxCombo, accuracyScore, spec, rank, std::nullopt, gResultScore.exScore(),
             gResultScore.judgementCounts(), gResultScore.missCount(), gResultScore.noteCount()) && gList)
         InvalidateRect(gList, nullptr, FALSE);
@@ -2212,7 +2229,13 @@ void showBrowseView() {
     RedrawWindow(gWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
-void beginSelectedChart(bool practice) {
+// Enter starts the selected chart, Shift+Enter opens practice and Ctrl+Enter starts it as autoplay.
+void startSelectedChartFromEnter() {
+    if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup();
+    else beginSelectedChart(false, (GetKeyState(VK_CONTROL) & 0x8000) != 0);
+}
+
+void beginSelectedChart(bool practice, bool autoplay) {
     if(selectedIndex()>=0)gSongIndexWorker.cancel();
     if(navigateSongFolder())return;
     if (gSettingsWindow || gLoading) return;
@@ -2238,6 +2261,7 @@ void beginSelectedChart(bool practice) {
         gLr2SelectFadeAt=std::chrono::steady_clock::now();
         gLr2SelectFadeIndex=index;
         gLr2SelectFadePractice=practice;
+        gLr2SelectFadeAutoplay=autoplay;
         gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
         InvalidateRect(gWindow,nullptr,FALSE);
         return;
@@ -2245,6 +2269,8 @@ void beginSelectedChart(bool practice) {
 #endif
     if (gNoInputBenchmark && !gBenchmarkAutoStarting) { gBenchmarkPlays = 0; gBenchmarkChart = path; }
     gPractice.enabled = practice;
+    // Practice has its own start and speed; the no-input benchmark keeps its own note handling.
+    gAutoplay = autoplay && !practice && !gNoInputBenchmark;
     if(!decided)gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
     captureBrowseBackdrop();
     gGpuUnavailable = false;
@@ -2479,13 +2505,13 @@ void finishPlayback() {
     loadLr2Result();
 #endif
     if (gAutoJudgeUsedThisPlay) {saveDisplaySettings(); gAutoJudgeUsedThisPlay = false;} // realtime mode moved the offset
-    if (gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled && !gNoInputBenchmark) {
+    if (gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled && !gNoInputBenchmark && !gAutoplay) {
         if (const auto suggestion = gAutoJudge.suggestion(gTimingOffsets.judgeMs)) {
             gAutoJudgeSuggestion = *suggestion;
             gAutoJudgePending = true; // asked when the player leaves the result screen
         }
     }
-    if (!gPractice.enabled && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
+    if (playSavesRecord() && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
         savePlayRecord(gCharts[static_cast<size_t>(gActiveChartIndex)].path, gResultGaugeCleared,
             gFeedback.maxCombo(), gResultScore.value(), gCharts[gActiveChartIndex].judgementSpec,gCharts[gActiveChartIndex].rank);
     }
@@ -2502,6 +2528,7 @@ void finishPlayback() {
     gBgaVideos.reset();gBgaSwitch.reset();
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
+    gAutoPlayCursor.clear();
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     resetMines();
     ShowWindow(gResultNext, SW_HIDE);
@@ -2583,7 +2610,7 @@ void resumePlayback() {
 // QUIT in the pause menu: a scored play ends like an empty gauge (LR2 skins run their #CLOSE shutters,
 // the default skin its result fade) and is recorded as FAILED. Practice and benchmarks just leave.
 void quitPausedPlayback() {
-    if (bms::pauseQuitAction(gPlaying, gPractice.enabled, gNoInputBenchmark) == bms::PauseQuitAction::ReturnToSelect) {
+    if (bms::pauseQuitAction(gPlaying, gPractice.enabled, gNoInputBenchmark, gAutoplay) == bms::PauseQuitAction::ReturnToSelect) {
         showBrowseView();
         return;
     }
@@ -2626,6 +2653,7 @@ void restartPlayback() {
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
     resetMines();
+    resetAutoPlay();
     gMissScanIndex = 0;
     gAutoJudge.reset();
     gBenchmarkSoundIndex = 0;
@@ -2712,9 +2740,12 @@ int keyLane(WPARAM key, LPARAM detail) {
     return -1;
 }
 
-void pressLane(int lane) {
+// autoNote >= 0 is an autoplay press: it judges that note as PGREAT whatever the frame's exact time.
+// The player's own keys do nothing during autoplay.
+void pressLane(int lane, int autoNote = -1) {
     HUD_SCOPE(InputDown);
-    if (!gPlaying || gAccuracyRestartPending || gNoInputBenchmark || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
+    const bool automatic = autoNote >= 0;
+    if (!gPlaying || gAccuracyRestartPending || gNoInputBenchmark || gAutoplay != automatic || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(lr2PlayEnding())return;
 #endif
@@ -2733,13 +2764,15 @@ void pressLane(int lane) {
     if(gHolds[lane].active() && chart.notes[gHolds[lane].noteIndex()].mode==bms::LongNoteMode::HCN) return;
     const auto& notes=chart.notes;
     const double judgeT=judgePlayhead();
-    const int nearest=bms::nearestLaneNote(chart,gHit,lane,judgeT,playbackTimingScale(),gJudgementProfile,gPractice.enabled?gPractice.startSeconds:0);
+    const int nearest=automatic ? (static_cast<size_t>(autoNote)<gHit.size()&&!gHit[static_cast<size_t>(autoNote)]?autoNote:-1)
+        : bms::nearestLaneNote(chart,gHit,lane,judgeT,playbackTimingScale(),gJudgementProfile,gPractice.enabled?gPractice.startSeconds:0);
     if (nearest >= 0) {
         gFeedback.hit(lane, gPlayhead);
         gComboPop.start();
         gHit[static_cast<size_t>(nearest)] = true;
         const auto& note = notes[static_cast<size_t>(nearest)];
-        const auto grade=*bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/playbackTimingScale(),gJudgementProfile);
+        const auto grade=automatic ? TimingJudgement::PGreat
+            : *bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/playbackTimingScale(),gJudgementProfile);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(gLr2PlayScene&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
 #endif
@@ -2749,10 +2782,10 @@ void pressLane(int lane) {
         }
         showTimingJudgement(grade,note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
         // Auto-adjust learns from the raw offset (before the judge offset) so the correction cannot feed back into itself.
-        if (gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off && !gPractice.enabled && !bms::isScratchLane(chart,lane) && static_cast<int>(grade)<=static_cast<int>(TimingJudgement::Good))
+        if (!automatic && gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off && !gPractice.enabled && !bms::isScratchLane(chart,lane) && static_cast<int>(grade)<=static_cast<int>(TimingJudgement::Good))
             gAutoJudge.feed((gPlayhead-note.timeSeconds)/playbackTimingScale()*1000.0);
         const double signedOffset=judgeT-note.timeSeconds;
-        gTimingHint=gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
+        gTimingHint=automatic||gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
     } else {
         const auto& indices = gLaneNoteIndices[static_cast<size_t>(lane)];
         if (!indices.empty()) {
@@ -2767,9 +2800,12 @@ void pressLane(int lane) {
     InvalidateRect(gWindow, nullptr, FALSE);
 }
 
-void releaseLaneInput(int lane) {
+// automatic marks autoplay's own release. During autoplay the player's releases (and the release of every
+// lane when the window loses focus) leave autoplay's keys down.
+void releaseLaneInput(int lane, bool automatic = false) {
     HUD_SCOPE(InputUp);
     if(lane<0||lane>=16||!gPressed[lane])return;
+    if(gPlaying&&gAutoplay&&!automatic)return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const bool frozen=lr2PlayEnding(); // A release during the skin's ending is not judged.
 #else
@@ -2781,7 +2817,9 @@ void releaseLaneInput(int lane) {
         const double judgeT=judgePlayhead();
         lr2JudgeLane(static_cast<std::size_t>(lane));
         showHoldCombo(gHolds[lane].takeComboTicks(judgeT));
-        resolveHold(lane,gHolds[lane].release(judgeT,currentJudgementWindows().goodMs/1000.0*playbackTimingScale()));
+        // Autoplay lets go exactly at the tail, so a late frame still ends the hold as a clean release.
+        resolveHold(lane,gHolds[lane].release(judgeT,automatic?std::numeric_limits<double>::max():
+            currentJudgementWindows().goodMs/1000.0*playbackTimingScale()));
     }
     gPressed[lane]=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2868,6 +2906,15 @@ void updatePlaybackFrame() {
         if(next!=gTimingOffsets.judgeMs){gTimingOffsets.judgeMs=next;gAutoJudgeUsedThisPlay=true;}
     }
     const double judgeT=judgePlayhead();
+    // Autoplay's presses and releases come before holds, mines and misses are judged at this time.
+    if (gAutoplay) {
+        gAutoPlayCursor.due(judgeT, [](const bms::AutoPlayEvent& event) {
+            if (!gPlaying || gAccuracyRestartPending) return;
+            if (event.press) pressLane(event.lane, static_cast<int>(event.noteIndex));
+            else releaseLaneInput(event.lane, true);
+        });
+        if (!gPlaying || gAccuracyRestartPending) return;
+    }
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
         const unsigned ticks=gHolds[lane].takeGaugeTicks(judgeT);
         for(unsigned tick=0;tick<ticks;++tick)gGrooveGauge.holdTick(gPressed[lane]);
@@ -2882,7 +2929,8 @@ void updatePlaybackFrame() {
         const auto& n=chart.mines[mine];if(gMineHit[mine] || n.timeSeconds>judgeT)continue;
         gMineHit[mine]=true;
         if(n.timeSeconds<(gPractice.enabled?gPractice.startSeconds:0))continue;
-        if(n.lane>=0 && n.lane<16 && gPressed[n.lane]) {
+        // Autoplay steps around mines; one inside a long note it must hold, or on a note's own time, is ignored.
+        if(n.lane>=0 && n.lane<16 && gPressed[n.lane] && !gAutoplay) {
             gGrooveGauge.damage(n.damage);gAudio.trigger(L"00");setJudgement(L"MINE",RGB(255,64,64));
             if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return;}
         }
@@ -3094,11 +3142,12 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
     if (old) SelectObject(dc, old);
 }
 
-// Always-visible marker for no-input benchmark plays (independent of the FPS/resource line and skins).
+// Always-visible marker for no-input benchmark and autoplay plays (independent of the FPS/resource line
+// and skins; an LR2 skin shows autoplay through its own option 33 instead).
 void drawBenchmarkBadge(HDC dc) {
-    if (!gNoInputBenchmark || !gPlaying) return;
-    std::wstring text = L"BENCH  ·  NO INPUT";
-    if (gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
+    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay)) return;
+    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : L"AUTO PLAY  ·  기록되지 않음";
+    if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
     const RECT bounds{18, 14, 18 + 420, 40};
@@ -4456,8 +4505,8 @@ void drawResultScreen(HDC dc) {
     drawShadowedCenteredText(dc, std::wstring(gResultScore.rank()), rankRect, gResultRankFont ? gResultRankFont : gFont, RGB(255, 214, 20));
     drawShadowedCenteredText(dc, std::to_wstring(gResultScore.value()), scoreRect, gResultScoreFont ? gResultScoreFont : gFont, RGB(245, 248, 252));
     RECT clearRect{ 0, height / 2 + ui(98), width, height / 2 + ui(144) };
-    const wchar_t* gaugeOutcome = gPractice.enabled ? L"PRACTICE" : gResultGaugeFailed ? L"FAILED" : gResultGaugeCleared ? L"CLEAR" : L"NO CLEAR";
-    const COLORREF gaugeOutcomeColor = gPractice.enabled ? RGB(255, 255, 255) : gResultGaugeFailed ? RGB(248, 113, 113) :
+    const wchar_t* gaugeOutcome = gPractice.enabled ? L"PRACTICE" : gAutoplay ? L"AUTO PLAY" : gResultGaugeFailed ? L"FAILED" : gResultGaugeCleared ? L"CLEAR" : L"NO CLEAR";
+    const COLORREF gaugeOutcomeColor = gPractice.enabled ? RGB(255, 255, 255) : gAutoplay ? RGB(56, 189, 248) : gResultGaugeFailed ? RGB(248, 113, 113) :
         gResultGaugeCleared ? RGB(74, 222, 128) : RGB(251, 191, 36);
     drawShadowedCenteredText(dc, gaugeOutcome, clearRect,
         gResultDetailsFont ? gResultDetailsFont : gFont, gaugeOutcomeColor, false);
@@ -4681,7 +4730,7 @@ void drawGameScreen(HDC dc) {
         frame.bestExScore=state.bestExScore;
         frame.targetExScore=state.bestExScore.value_or(0);
         frame.scoreGraph=state.scoreGraph;
-        frame.autoplay=false; // SevenMania has no autoplay; SRC_AUTO_* notes are kept for when it does.
+        frame.autoplay=gAutoplay; // Options 32/33 and the skin's SRC_AUTO_* notes.
         gLr2PlayScene->setAutoplay(frame.autoplay);
         // Turntables turn steadily, a turn every two seconds, and three times as fast while scratched.
         if(state.turntableAt>=0&&gPlayhead>state.turntableAt)
@@ -5137,7 +5186,7 @@ void drawGameScreen(HDC dc) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(!lr2Play)drawAppliedSkinDc(dc);
 #endif
-    drawBenchmarkBadge(dc);
+    if (!(gAutoplay && lr2Play)) drawBenchmarkBadge(dc);
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
     if(lr2Play)gCompositionPresenter.markFrameForegroundBoundary();
     if (gPaused) drawPauseOverlay(dc);
@@ -6885,7 +6934,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             const auto key = reinterpret_cast<NMLVKEYDOWN*>(lParam)->wVKey;
             if((key==VK_BACK||key==VK_ESCAPE)&&navigateSongFolder(true))return 0;
             if (key == VK_UP || key == VK_DOWN) gAudio.triggerEffect(L"songlistscroll");
-            if (key == VK_RETURN) { gAudio.triggerEffect(L"click"); if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup(); else beginSelectedChart(); return 0; }
+            if (key == VK_RETURN) { gAudio.triggerEffect(L"click"); startSelectedChartFromEnter(); return 0; }
             if (key == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (key == VK_RIGHT && cycleSelectedVariant(1)) return 0;
         }
@@ -6954,7 +7003,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             if (wParam == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (wParam == VK_RIGHT && cycleSelectedVariant(1)) return 0;
-            if (wParam == VK_RETURN) { gAudio.triggerEffect(L"click"); if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup(); else beginSelectedChart(); return 0; }
+            if (wParam == VK_RETURN) { gAudio.triggerEffect(L"click"); startSelectedChartFromEnter(); return 0; }
         }
         break;
     case WM_SYSKEYDOWN:
@@ -7021,7 +7070,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if(gLr2SelectFadeAt!=std::chrono::steady_clock::time_point{}&&selectedIndex()==gLr2SelectFadeIndex&&
                !gPlaying&&!gLoading&&!gShowingResult&&!gSettingsWindow) {
                 gLr2SelectFadeFinishing=true;
-                beginSelectedChart(gLr2SelectFadePractice);
+                beginSelectedChart(gLr2SelectFadePractice,gLr2SelectFadeAutoplay);
                 gLr2SelectFadeFinishing=false;
             }
             gLr2SelectFadeAt={};
@@ -7487,7 +7536,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
         } else if(screen==ScreenKind::Result) {
             provider.set(BindingId::ResultScore,static_cast<std::int64_t>(gResultScore.value()));
             provider.setWide(BindingId::ResultRank,gResultScore.rank());
-            provider.setWide(BindingId::ResultClearType,gPractice.enabled?L"PRACTICE":gResultGaugeFailed?L"FAILED":gResultGaugeCleared?L"CLEAR":L"NO CLEAR");
+            provider.setWide(BindingId::ResultClearType,gPractice.enabled?L"PRACTICE":gAutoplay?L"AUTO PLAY":gResultGaugeFailed?L"FAILED":gResultGaugeCleared?L"CLEAR":L"NO CLEAR");
             provider.set(BindingId::ResultMaxCombo,static_cast<std::int64_t>(gFeedback.maxCombo()));
             provider.set(BindingId::ResultCleared,gResultGaugeCleared);
         }

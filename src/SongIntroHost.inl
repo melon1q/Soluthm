@@ -128,7 +128,8 @@ void loadLr2Result() {
  state.noteCount=stats.noteCount;
  state.maxCombo=stats.maxCombo;
  state.missCount=gResultScore.missCount();
- state.recordSaved=!gPractice.enabled&&!gNoInputBenchmark&&!gGaugeCompatibilityTest;
+ state.recordSaved=playSavesRecord();
+ state.autoplay=gAutoplay;
  if(gLr2Play.gaugeSamples>1) {
   stats.gaugeHistory.assign(gLr2Play.gaugeHistory.size(),-1.f);
   std::copy_n(gLr2Play.gaugeHistory.begin(),gLr2Play.gaugeSamples,stats.gaugeHistory.begin());

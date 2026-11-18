@@ -158,6 +158,10 @@ add_executable(BmsPlayOutcomeTests tests/PlayOutcomeTests.cpp)
 target_include_directories(BmsPlayOutcomeTests PRIVATE src)
 add_test(NAME BmsPlayOutcomeTests COMMAND BmsPlayOutcomeTests)
 
+add_executable(BmsAutoPlayTests tests/AutoPlayTests.cpp)
+target_include_directories(BmsAutoPlayTests PRIVATE src)
+add_test(NAME BmsAutoPlayTests COMMAND BmsAutoPlayTests)
+
 add_executable(BmsTimingCalibrationTests tests/TimingCalibrationTests.cpp)
 target_include_directories(BmsTimingCalibrationTests PRIVATE src)
 add_test(NAME BmsTimingCalibrationTests COMMAND BmsTimingCalibrationTests)

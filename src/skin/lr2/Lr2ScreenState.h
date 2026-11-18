@@ -59,8 +59,10 @@ constexpr bool decideCanSkip(int skip,int input,int scene,double elapsed,double 
 struct ResultState {
     bool cleared{};
     int exScore{},noteCount{},maxCombo{},missCount{};
-    // False in practice and diagnostic runs, whose plays are not saved: nothing counts as updated.
+    // False in practice, diagnostic and autoplay runs, whose plays are not saved: nothing counts as updated.
     bool recordSaved=true;
+    // The play was autoplay (options 32 off / 33 on).
+    bool autoplay{};
     // The chart had been played before. The best values may still be unknown for an old record.
     bool played{};
     std::optional<int> bestExScore,bestMaxCombo,bestMissCount;
@@ -70,7 +72,7 @@ struct ResultState {
 inline std::map<int,bool> resultOptions(const ResultState& state) {
     std::map<int,bool> options{
         {90,state.cleared},{91,!state.cleared},
-        {80,false},{81,true},
+        {80,false},{81,true},{32,!state.autoplay},{33,state.autoplay},
         // No internet ranking (50 offline, 51 online), no battle or double play (11, 13), no result flip
         // (350 off, 351 on), no rival to win, lose or draw against (352-354), no dan trial (333) and no IR
         // rank (334).

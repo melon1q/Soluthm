@@ -898,7 +898,7 @@ int wmain(int argc,wchar_t** argv) try {
         "#SRC_BUTTON,0,0,0,0,0,0,0,0,0,0,57,1,1\n#DST_BUTTON,0,0,100,100,40,20,0,0,255,255,255,0,0,0,0,0,21\n"
         // Judge timing on a 1-pixel placeholder with two cells, plus-only.
         "#SRC_BUTTON,0,0,0,0,1,1,1,2,0,0,74,1,0,1\n#DST_BUTTON,0,0,100,140,40,20,0,255,255,255,255\n"
-        // Random (SevenMania has none) and lane cover off/on; autoplay stays unsupported.
+        // Random (SevenMania has none), lane cover off/on and the autoplay launcher.
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,42,1,0,0\n#DST_BUTTON,0,0,200,100,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,46,1,0,0\n#DST_BUTTON,0,0,200,140,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,16,1,0,0\n#DST_BUTTON,0,0,200,180,40,20,0,255,255,255,255\n"
@@ -915,10 +915,9 @@ int wmain(int argc,wchar_t** argv) try {
     PreviewScene panelScene;
     require(panelDocument&&panelScene.load(*panelDocument.document,panelDocument.diagnostics),"panel scene load");
     for(const auto& d:panelDocument.diagnostics)
-        if(d.message!="Unsupported select button: 16")require(!d.message.starts_with("Unsupported")&&
+        require(!d.message.starts_with("Unsupported")&&
             !d.message.starts_with("DST_IMAGE condition")&&!d.message.starts_with("SRC_IMAGE rectangle"),d.message.c_str());
-    require(std::any_of(panelDocument.diagnostics.begin(),panelDocument.diagnostics.end(),
-        [](const auto& d){return d.message=="Unsupported select button: 16";}),"autoplay launcher stays unsupported");
+    require(SelectFrame::clickableButton(16)&&SelectFrame{}.buttonState(16)==0,"autoplay launcher is a plain clickable button");
     require(panelScene.prepare(first.drawing.Get()),"panel scene upload");
     SelectFrame options;
     options.hiSpeed=2.5;options.panelOn[0]=100;
@@ -964,7 +963,7 @@ int wmain(int argc,wchar_t** argv) try {
         "panel labels follow the settings");
     require(panelState.buttonState(50)==2&&panelState.buttonState(46)==1&&panelState.buttonState(72)==0&&
         panelState.buttonState(75)==1&&panelState.buttonState(42)==0&&panelState.buttonState(260)==0&&
-        !panelState.buttonState(16)&&!panelState.buttonState(200)&&!panelState.buttonState(99),"button cells");
+        panelState.buttonState(16)==0&&!panelState.buttonState(200)&&!panelState.buttonState(99),"button cells");
     panelState.hiSpeedFix=5;
     require(panelState.buttonState(55)==5&&panelState.optionText(74)==L"CONSTANT"&&SelectFrame::clickableButton(55),
         "HI-SPEED FIX button and label");
@@ -1014,7 +1013,9 @@ int wmain(int argc,wchar_t** argv) try {
             "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,580,0,10,10,0,255,255,255,255,0,0,0,0,0,0,55\n"
             // The 1P turntable: a 40x4 bar turned by built-in offset 1, and autoplay notes for lane 1.
             "#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,560,100,40,4,0,255,255,255,255,0,0,0,5,0,0,0,0,0,1\n"
-            "#SRC_AUTO_NOTE,1,0,2,0,1,1\n#SRC_AUTO_LN_BODY,1,0,2,0,1,1\n#SRC_AUTO_MINE,1,0,2,0,1,1\n";
+            "#SRC_AUTO_NOTE,1,0,2,0,1,1\n#SRC_AUTO_LN_BODY,1,0,2,0,1,1\n#SRC_AUTO_MINE,1,0,2,0,1,1\n"
+            // Usual notes for lanes 1 and 2 from another cell; lane 2 has no autoplay parts.
+            "#SRC_NOTE,1,0,3,0,1,1\n#SRC_NOTE,2,0,3,0,1,1\n#SRC_MINE,2,0,3,0,1,1\n";
     }
     auto endingDocument=parse(endingPath);
     PreviewScene endingScene;
@@ -1046,6 +1047,24 @@ int wmain(int argc,wchar_t** argv) try {
     require(*ending.graph(1)==.5f&&*ending.graph(10)==.5f&&*ending.graph(11)==1.f&&*ending.graph(13)==0.f&&!ending.graph(99)&&
         ending.timer(3,0)==-1&&ending.timer(2,0)==-1&&ending.timer(48,0)==-1,"play graphs and idle ending timers");
     require(endingScene.prepare(first.drawing.Get()),"play ending upload");
+    {
+        // SRC_AUTO_* replace the usual parts only during autoplay, and only the parts the skin declares.
+        using sevenmania::skin::lr2::PlayNotePart;
+        require(endingScene.noteSprite(1,0).bitmap&&endingScene.noteSprite(1,0).x==3&&
+            !endingScene.noteSprite(1,0,PlayNotePart::Mine).bitmap,"usual notes outside autoplay");
+        endingScene.setAutoplay(true);
+        require(endingScene.noteSprite(1,0).x==2&&endingScene.noteSprite(1,0,PlayNotePart::Mine).x==2&&
+            endingScene.noteSprite(1,0,PlayNotePart::Body).x==2&&endingScene.noteSprite(1,0,PlayNotePart::HeldBody).x==2,
+            "autoplay draws SRC_AUTO_NOTE, LN body (also held) and mine");
+        require(endingScene.noteSprite(2,0).x==3&&endingScene.noteSprite(2,0,PlayNotePart::Mine).x==3,
+            "a lane without autoplay parts keeps its usual notes");
+        PlayFrame automatic;
+        automatic.autoplay=true;
+        require(*automatic.option(33)&&!*automatic.option(32)&&*PlayFrame{}.option(32)&&!*PlayFrame{}.option(33),
+            "autoplay options 32/33");
+        endingScene.setAutoplay(false);
+        require(endingScene.noteSprite(1,0).x==3,"usual notes again after autoplay");
+    }
     ending.laneCoverShare=.5f;
     first.render(endingScene,1000,&ending);
     first.pixel(525,155,255,255,255,"half-closed lane cover slider moves half its range");
@@ -1309,6 +1328,12 @@ int wmain(int argc,wchar_t** argv) try {
         state.played=false;state.recordSaved=false;
         conditions=sevenmania::skin::lr2::resultOptions(state);
         require(!conditions[330]&&!conditions[331]&&!conditions[332]&&!conditions[335],"practice plays set no record");
+        require(conditions[32]&&!conditions[33],"a played result is not autoplay");
+        state.autoplay=true;
+        conditions=sevenmania::skin::lr2::resultOptions(state);
+        require(conditions[33]&&!conditions[32]&&!conditions[330]&&!conditions[331]&&!conditions[332]&&!conditions[335]&&!conditions[336],
+            "an autoplay result shows option 33 and sets no record");
+        state.autoplay=false;
         state.exScore=0;
         conditions=sevenmania::skin::lr2::resultOptions(state);
         require(conditions[308]&&conditions[347]&&std::none_of(conditions.begin(),conditions.end(),[](const auto& o){return o.first>=300&&o.first<=307&&o.second;}),

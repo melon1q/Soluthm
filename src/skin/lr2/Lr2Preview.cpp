@@ -535,12 +535,12 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 75: return autoJudge?1:0;
         case 80: return screenMode?1:0;      // Window, fullscreen.
         case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then SevenMania's constant.
-        case 12: case 13: case 14: case 15: case 57: case 74: return 0;
+        case 12: case 13: case 14: case 15: case 16: case 57: case 74: return 0;
     }
     // Features SevenMania lacks, held at their first ("none") cell: difficulty filter, text viewer,
     // tag reset, replay, effects/EQ/pitch, 2P and battle options, random, assist, flip, HS-FIX,
     // turntable side, ghost, BGA size, targets, replay saving, IR, help pages and the course editor.
-    // The autoplay (16) and main help (200) launchers stay unsupported: their pictures look usable.
+    // The main help (200) launcher stays unsupported: its picture looks usable.
     if(id==10||(id>=17&&id<=29)||id==32||id==33||(id>=41&&id<=45)||id==51||id==54||id==56||id==58||
        id==71||id==73||id==76||id==77||id==83||(id>=92&&id<=96)||(id>=201&&id<=206)||id==210||
        (id>=230&&id<=234)||(id>=240&&id<=243)||id==253||(id>=260&&id<=268))
@@ -549,7 +549,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||id==11||id==12||id==13||id==14||id==15||id==40||id==46||id==50||
+    return selectPanelButton(id)||id==11||id==12||id==13||id==14||id==15||id==16||id==40||id==46||id==50||
         id==55||id==57||id==70||id==72||id==74||id==75;
 }
 
@@ -1727,7 +1727,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             // The panel field: 0 always, -1 only while no panel is open, 1 or more only with that panel open.
             const int panelField=source.parameters[2];
             const bool panelAllows=panelField==0||(panelField<0?select->panel==0:select->panel==panelField);
-            if(source.parameters[1]==1&&panelAllows&&SelectFrame::clickableButton(id)&&(id!=15||select->songSelected)) {
+            if(source.parameters[1]==1&&panelAllows&&SelectFrame::clickableButton(id)&&((id!=15&&id!=16)||select->songSelected)) {
                 impl_->controls.push_back({id,0,source.parameters[3],left,top,frame->width,frame->height,0,0,
                     frame->angle,left+frame->width*frame->pivotX,top+frame->height*frame->pivotY});
             }

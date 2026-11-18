@@ -474,6 +474,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
             } else if(id==11){cycleKeyModeFilter(control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             else if(id==12){toggleSongSort();triggerSystemSound(bms::SystemSound::OptionChange);}
             else if(id==15)beginSelectedChart();
+            else if(id==16)beginSelectedChart(false,true); // Autoplay.
             else if(id==13||id==14) {
                 // Skin and key settings live in the SevenMania settings window.
                 resetLr2SelectControls();

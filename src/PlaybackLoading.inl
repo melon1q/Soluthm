@@ -50,6 +50,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
     resetMines();
+    resetAutoPlay();
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
