@@ -78,8 +78,23 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
     if(images&&!j.imageMs)j.imageMs=PlaybackLoadJob::elapsed(j.imageStarted);
     if(j.consumed&&j.gpuReady&&j.painted&&images){
         if(gPlaybackLoad.phase()==bms::PlaybackLoadPhase::PreparingPlay&&gPlaybackLoad.ready()){j.ready=PlaybackLoadJob::Clock::now();samplePlaybackLoadMemory();}
-        if(automaticStart&&!songEntryActive()&&gPlaybackLoad.canStart()&&(gPlayPreview.requested||PlaybackLoadJob::elapsed(j.ready)>=3000)){
+        // An LR2 play scene on screen starts the song from its own timeline: READY after
+        // LOADSTART+LOADEND (or the load, if later), then the song PLAYSTART later.
+        bool lr2LeadIn=false,lr2Due=false;
+        double lr2Scene=0,lr2Ready=0;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(gLr2PlayScene&&!gLr2GpuFailed&&!gLr2Play.leadInFailed&&gLr2Play.leadInAge()>=0) {
+            if(gLr2Play.loadedAt<0&&gPlaybackLoad.canStart())gLr2Play.loadedAt=gLr2Play.leadInAge();
+            const auto lead=sevenmania::skin::lr2::playLeadIn(gLr2Play.leadInTimes,gLr2Play.leadInAge(),gLr2Play.loadedAt);
+            lr2LeadIn=true;lr2Due=lead.start;lr2Scene=lead.sceneAge;lr2Ready=std::max(0.,lead.readyAge);
+        }
+#endif
+        const bool due=gPlayPreview.requested||(lr2LeadIn?lr2Due:PlaybackLoadJob::elapsed(j.ready)>=3000);
+        if(automaticStart&&!songEntryActive()&&gPlaybackLoad.canStart()&&due){
             const bool started=startPreparedChart(notifyFailure);if(started)j.playing=PlaybackLoadJob::Clock::now();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            if(started&&lr2LeadIn){gLr2Play.sceneLead=lr2Scene;gLr2Play.readyLead=lr2Ready;}
+#endif
             samplePlaybackLoadMemory();reportPlaybackLoad(started?"playing":"failed");j.active=false;gPlayPreview.group.fill(false);std::vector<uint32_t>().swap(gPlayPreview.background);
         }
     }

@@ -100,6 +100,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/lr2/Lr2PreviewWindow.inl"
 #include "skin/lr2/Lr2SkinLibrary.h"
+#include "skin/lr2/Lr2PlayTimeline.h"
 #endif
 #include "PresentationDiagnostics.h"
 #include "HybridFrame.h"
@@ -472,10 +473,25 @@ struct Lr2PlayState {
     // Turntable rotation in degrees for 1P and 2P, and the playhead it was last advanced at.
     std::array<float,2> turntableAngle{};
     double turntableAt=-1;
+    // Before the song the scene is shown while the chart loads (LR2's LOADSTART/LOADEND/PLAYSTART).
+    // leadInStart is when it first appeared, loadedAt the scene milliseconds at which loading ended.
+    // sceneLead and readyLead carry timer 0 and READY (40) into the song: they are its scene and
+    // READY milliseconds at the moment the song started.
+    std::chrono::steady_clock::time_point leadInStart{};
+    double loadedAt=-1, sceneLead{}, readyLead{};
+    bool leadInFailed{};
+    sevenmania::skin::lr2::PlayLeadInTimes leadInTimes;
+    double leadInAge() const {
+        return leadInStart==std::chrono::steady_clock::time_point{}?-1.:
+            std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-leadInStart).count();
+    }
+    void resetLeadIn() {leadInStart={};loadedAt=-1;sceneLead=readyLead=0;leadInFailed=false;}
     void resetTimers(double time) {
         keyOn.fill(-1);keyOff.fill(-1);bomb.fill(-1);counts.fill(0);
         judge=judge2P=-1;judgeSide=0;judgeAt=judgeAt2P=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
         gaugeSamples=0;endingAt={};endingMilliseconds=0;endingFailed=false;
+        // A restart begins at the song itself: timers 0, 40 and 41 start together again.
+        sceneLead=readyLead=0;
         frame={};visibleMeasures.clear();
     }
     Lr2PlayState() {resetTimers(0);}
@@ -2310,6 +2326,12 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             positions.reserve(chart.measureTimes.size());
             for(double seconds:chart.measureTimes)positions.push_back(playScrollPosition(chart,seconds));
             std::sort(positions.begin(),positions.end());
+            gLr2Play.resetLeadIn();
+            gLr2Play.leadInTimes={result.scene->loadStartMilliseconds(),result.scene->loadEndMilliseconds(),
+                result.scene->playStartMilliseconds()};
+            // The lead-in draws with the chart's static state until the song's frames take over.
+            gLr2Play.frame=initial;
+            gLr2Play.frame.remaining=chart.durationSeconds;
             gLr2PlayScene=std::move(result.scene);
             gLr2RuntimeErrors[static_cast<std::size_t>(options.screen)].clear();
         } else {
@@ -4531,11 +4553,11 @@ void drawGameScreen(HDC dc) {
         }
         layout.extent=right-fieldX;
         gCompositionPresenter.setFrameOverlay([](ID2D1RenderTarget* target,int width,int height) {
-            if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge,
+            if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
                 width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::BeforeNotes);
         });
         gCompositionPresenter.setFrameForeground([](ID2D1RenderTarget* target,int width,int height) {
-            if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge,
+            if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
                 width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::AfterNotes);
         });
     }
@@ -4584,7 +4606,8 @@ void drawGameScreen(HDC dc) {
         frame.elapsed=std::max(0.,gPlayhead-state.start);
         frame.remaining=std::max(0.,chart.durationSeconds-gPlayhead);
         frame.playAge=frame.elapsed*1000;
-        frame.readyAge=frame.playAge;
+        frame.readyAge=frame.playAge+state.readyLead;
+        frame.loaded=true;frame.loadProgress=1.f;
         const bool hideJudge=gChartOptions.crazy.contains(L"hidjudge");
         frame.judge=hideJudge?-1:state.judge;
         frame.judgementAge=frame.judge<0?-1:age(state.judgeAt);
@@ -7013,6 +7036,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 gLr2DecideScene.reset();
                 gCompositionPresenter.reset();
             }
+        }
+        // The LR2 play screen is on while the chart loads; its gear slides in on timers 0 and 40.
+        if(gLoading&&!gLoadCancelled&&gLoadResult.playback&&width>0&&height>0&&gBackBufferPixels&&
+           presentLr2PlayLeadIn(width,height)) {
+            EndPaint(window,&ps);
+            return 0;
         }
         if(gShowingResult&&gLr2ResultScene&&
            (gResultFade.active()||width<=0||height<=0||!gBackBufferPixels)) {

@@ -166,7 +166,8 @@ void beginLr2ResultExit(std::chrono::steady_clock::time_point now) {
 }
 
 bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,int width,int height,
-    sevenmania::skin::lr2::SelectFrame* select=nullptr,double resultExitAge=-1.) {
+    sevenmania::skin::lr2::SelectFrame* select=nullptr,double resultExitAge=-1.,
+    const sevenmania::skin::lr2::PlayFrame* play=nullptr) {
  gCompositionPresenter.setModernDrawing(true);
  gCompositionPresenter.setDirectComposition(select||gDirectCompositionEnabled);
  gCompositionPresenter.setVsync(gTargetFps==vsyncFps);
@@ -177,15 +178,33 @@ bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,
  gCompositionPresenter.setFrameOverlay(nullptr);
  gCompositionPresenter.setFrameForeground(nullptr);
  gCompositionPresenter.setFrameIntro(nullptr);
- struct DrawData {sevenmania::skin::lr2::PreviewScene& scene;double elapsed;sevenmania::skin::lr2::SelectFrame* select;double resultExitAge;};
- DrawData data{scene,elapsed,select,resultExitAge};
+ struct DrawData {sevenmania::skin::lr2::PreviewScene& scene;double elapsed;sevenmania::skin::lr2::SelectFrame* select;double resultExitAge;
+  const sevenmania::skin::lr2::PlayFrame* play;};
+ DrawData data{scene,elapsed,select,resultExitAge,play};
  return gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
   {[](void* payload,ID2D1RenderTarget* drawing,int w,int h) {
    const auto& frame=*static_cast<DrawData*>(payload);
    drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
-   frame.scene.draw(static_cast<ID2D1DeviceContext*>(drawing),frame.elapsed,w,h,nullptr,
+   frame.scene.draw(static_cast<ID2D1DeviceContext*>(drawing),frame.elapsed,w,h,frame.play,
        sevenmania::skin::lr2::DrawPass::All,frame.select,frame.resultExitAge);
   },&data});
+}
+// The LR2 play scene before the song, while the chart loads. False leaves the black loading screen.
+bool presentLr2PlayLeadIn(int width,int height) {
+ auto& state=gLr2Play;
+ if(!gPlaybackJob.active||!gPlaybackJob.applied||!gLr2PlayScene||gLr2GpuFailed||state.leadInFailed||songEntryActive())return false;
+ if(state.leadInStart==std::chrono::steady_clock::time_point{})state.leadInStart=std::chrono::steady_clock::now();
+ const auto lead=sevenmania::skin::lr2::playLeadIn(state.leadInTimes,state.leadInAge(),state.loadedAt);
+ auto frame=state.frame;
+ frame.loaded=lead.loaded;frame.loadProgress=lead.progress;
+ frame.readyAge=lead.readyAge;frame.playAge=-1;frame.elapsed=0;
+ if(!presentLr2Screen(*gLr2PlayScene,lead.sceneAge,width,height,nullptr,-1.,&frame)) {
+  state.leadInFailed=true;
+  return false;
+ }
+ // The loader waits for a paint before preparing GPU resources.
+ gPlaybackJob.painted=true;
+ return true;
 }
 bool presentLr2Decide(int width,int height) {
  return presentLr2Screen(*gLr2DecideScene,gSongIntro.elapsedMilliseconds(),width,height);

@@ -342,7 +342,7 @@ std::optional<float> PlayFrame::graph(int type) const noexcept {
     const auto share=[](double part,double whole){return whole>0?float(std::clamp(part/whole,0.,1.)):0.f;};
     switch(type) {
         case 1: return share(elapsed,elapsed+remaining); // Position in the song.
-        case 2: return 1.f; // Loading has finished by the time the skin is on screen.
+        case 2: return loadProgress; // Loading before the song; 1 once it is over.
         case 10: return share(exScore,2.*noteCount); // Score so far against the song's maximum.
         case 11: return share(exScore,2.*judgedNotes); // The same pace kept to the end.
         // Best and target scores: 12/14 where they stand at this point of the song, 13/15 at the end.
@@ -379,8 +379,10 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 38: return !scoreGraph;
         case 39: return scoreGraph;
         // 54/55 and 56/57: auto scratch off/on for 1P and 2P; SevenMania has no auto scratch.
-        case 34: case 50: case 54: case 56: case 81: case 82: return true;
-        case 35: case 36: case 37: case 51: case 55: case 57: case 80: case 83: case 84: return false;
+        case 80: return !loaded;
+        case 81: return loaded;
+        case 34: case 50: case 54: case 56: case 82: return true;
+        case 35: case 36: case 37: case 51: case 55: case 57: case 83: case 84: return false;
         case 160: return keys==7;
         case 161: return keys==5;
         case 162: return keys==14;

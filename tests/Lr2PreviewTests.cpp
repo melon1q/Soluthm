@@ -1,6 +1,7 @@
 #include "skin/lr2/Lr2Preview.h"
 #include "skin/lr2/Lr2Diagnostics.h"
 #include "skin/lr2/Lr2Font.h"
+#include "skin/lr2/Lr2PlayTimeline.h"
 #include "SkinRenderTestSupport.h"
 #include <d2d1_1.h>
 #include <array>
@@ -551,6 +552,33 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(215,45,16,32,64,"unrotated destination must be empty");
     first.pixel(310,50,136,16,32,"premultiplied DDS over BMP");
     first.pixel(510,310,255,255,255,"wildcard image without CUSTOMFILE uses the first match");
+    {
+        // Play lead-in: scene (timer 0) first, READY (40) after LOADSTART+LOADEND or the load, song PLAYSTART later.
+        const PlayLeadInTimes times{2200,2800,1000};
+        auto at=playLeadIn(times,0,-1);
+        require(at.sceneAge==0&&!at.loaded&&at.readyAge<0&&!at.start&&at.progress==0.f,"scene starts before loading");
+        at=playLeadIn(times,3600,-1);
+        require(!at.loaded&&at.progress>.49f&&at.progress<.51f&&at.readyAge<0,"load bar follows LOADSTART/LOADEND");
+        at=playLeadIn(times,9000,-1);
+        require(!at.loaded&&at.progress<1.f&&!at.start,"an unfinished load holds READY and the bar short of the end");
+        at=playLeadIn(times,4000,300);
+        require(!at.loaded&&at.readyAge<0,"a fast load still waits for the skin's minimum");
+        at=playLeadIn(times,5500,300);
+        require(at.loaded&&at.progress==1.f&&at.readyAge==500&&!at.start,"READY starts at LOADSTART+LOADEND");
+        at=playLeadIn(times,6000,300);
+        require(at.loaded&&at.readyAge==1000&&at.start,"the song starts PLAYSTART after READY");
+        at=playLeadIn(times,6400,-1);
+        require(!at.loaded&&at.readyAge<0,"a slow load delays READY");
+        at=playLeadIn(times,8000,6500);
+        require(at.loaded&&at.readyAge==1500&&at.start,"READY follows a slow load");
+        at=playLeadIn(PlayLeadInTimes{},0,0);
+        require(at.loaded&&at.readyAge==0&&at.start,"a skin without lead-in commands starts at once");
+        PlayFrame loading;
+        loading.loaded=false;loading.loadProgress=.25f;
+        require(loading.option(80)==true&&loading.option(81)==false&&loading.graph(2)==.25f,"loading options and bar graph");
+        PlayFrame playing;
+        require(playing.option(80)==false&&playing.option(81)==true&&playing.graph(2)==1.f,"loaded by default during the song");
+    }
     {
         // LR2 blends 3 (subtract), 4 (multiply), 9 and 10 (invert) over the 16,32,64 background.
         const auto blendPath=std::filesystem::path(argv[1])/"LR2files"/"Blend"/"blend.lr2skin";

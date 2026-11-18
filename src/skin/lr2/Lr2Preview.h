@@ -15,6 +15,9 @@ struct PlayFrame {
     std::array<int,5> judgementCounts{};
     std::span<const float> measureOffsets;
     double judgementAge=-1, readyAge=-1, playAge=-1, gaugeIncreaseAge=-1, gaugeMaxAge=-1;
+    // Before the song: false while loading (option 80/81), and the load bar (graph 2).
+    bool loaded=true;
+    float loadProgress=1.f;
     // Milliseconds since the last beat, or -1 outside play.
     double rhythmAge=-1;
     // Notes judged so far; the "current rank" options rate the score against these only.
