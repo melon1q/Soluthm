@@ -1071,7 +1071,7 @@ void loadDisplaySettings() {
     gTimingOffsets.judgeMs = bms::clampOffsetMs(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgeOffsetMs", 0, gSettingsFile.c_str())), bms::TimingOffsets::judgeLimitMs);
     gAutoJudgeMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"AutoJudgeMode", bms::AutoJudgeAdjuster::Suggest, gSettingsFile.c_str())), 0, 2);
     const int fps = startup.fps;
-    if (fps==vsyncFps||(fps>=0&&fps<=1500)) gTargetFps = fps;
+    if (validFpsSetting(fps)) gTargetFps = fps;
     gJudgeLineOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"JudgeLineOffset", 0, gSettingsFile.c_str())), JUDGE_OFFSET_MIN, JUDGE_OFFSET_MAX);
     gLaneTransparency = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneTransparency", 34, gSettingsFile.c_str())), 0, 100);
     const int brightness = startup.brightness;
@@ -5090,7 +5090,7 @@ void drawGameScreen(HDC dc) {
 #else
     const auto fpsText = hybridRendererEnabled && gGpuFrame ? L"FPS  " + std::to_wstring(gMeasuredFps) + L" / OUTPUT  " + std::to_wstring(gCompositionPresenter.presentationFps()) :
         L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == vsyncFps ? std::wstring(L"VSYNC") :
-            gTargetFps == 0 ? std::wstring(L"UNLIMITED (MAX 1500)") : std::to_wstring(gTargetFps)) +
+            gTargetFps == 0 ? std::wstring(L"UNLIMITED (MAX 1500)") : gTargetFps == uncappedFps ? std::wstring(L"UNCAPPED (TEST)") : std::to_wstring(gTargetFps)) +
         (gGpuUnavailable || !gCompositionEnabled ? std::wstring(L"  [GDI]") : std::wstring{}) +
         (gNoInputBenchmark ? std::wstring(L"  [BENCH]") : std::wstring{});
     drawText(dc, fpsText, infoX, infoTop, infoColor, gPlaySmallFont);
@@ -7136,7 +7136,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (gGpuFrame) {
                 const int limit = gTargetFps > 0 ? gTargetFps : unlimitedFpsLimit;
                 gCompositionPresenter.lowLatency().request(gReflexRequested && !gPaused ? latency::Mode::Reflex : latency::Mode::Off,
-                    static_cast<uint32_t>((1'000'000 + limit - 1) / limit));
+                    gTargetFps == uncappedFps ? 0u : static_cast<uint32_t>((1'000'000 + limit - 1) / limit));
             }
             if (gGpuFrame && !shouldRenderGpuFrame()) {
                 gGpuFrame = false;
