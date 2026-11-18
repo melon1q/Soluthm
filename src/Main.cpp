@@ -479,6 +479,8 @@ struct Lr2PlayState {
     // READY milliseconds at the moment the song started.
     std::chrono::steady_clock::time_point leadInStart{};
     double loadedAt=-1, sceneLead{}, readyLead{};
+    // Playhead seconds at which the last note (a long note's tail included) was judged, or -1.
+    double allJudgedAt=-1;
     bool leadInFailed{};
     sevenmania::skin::lr2::PlayLeadInTimes leadInTimes;
     double leadInAge() const {
@@ -492,6 +494,7 @@ struct Lr2PlayState {
         gaugeSamples=0;endingAt={};endingMilliseconds=0;endingFailed=false;
         // A restart begins at the song itself: timers 0, 40 and 41 start together again.
         sceneLead=readyLead=0;
+        allJudgedAt=-1;
         frame={};visibleMeasures.clear();
     }
     Lr2PlayState() {resetTimers(0);}
@@ -2391,11 +2394,16 @@ void sampleLr2ResultGauge() {
 }
 
 // The lane cover as drawn for this frame (0-1). Display only: the setting is read, never written.
+// It starts closing 500 ms after the last note is judged, or when the ending (FADEOUT, CLOSE, QUIT)
+// starts if that is earlier.
 float lr2LaneCoverShare(int settingPercent) {
     const auto& state=gLr2Play;
-    const double age=state.endingAt==std::chrono::steady_clock::time_point{}?-1.:
-        std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-state.endingAt).count();
-    return sevenmania::skin::lr2::laneCoverDisplay(settingPercent,age,state.endingMilliseconds);
+    const bool ending=state.endingAt!=std::chrono::steady_clock::time_point{};
+    const double endingAge=ending?std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-state.endingAt).count():-1.;
+    const double judgedAge=state.allJudgedAt<0?-1.:(gPlayhead-state.allJudgedAt)*1000;
+    const int duration=ending?state.endingMilliseconds:gLr2PlayScene?gLr2PlayScene->fadeoutMilliseconds():0;
+    return sevenmania::skin::lr2::laneCoverDisplay(settingPercent,
+        sevenmania::skin::lr2::laneCoverClosingAge(judgedAge,endingAge),duration);
 }
 bool lr2HoldFinish() {
     if(!gPlaying||!gLr2PlayScene||gLr2GpuFailed||gPractice.enabled||gNoInputBenchmark||gAccuracyRestartPending)return false;
@@ -4667,6 +4675,9 @@ void drawGameScreen(HDC dc) {
         frame.maxBpm=state.maxBpm;
         frame.hiSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
         frame.laneCover=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
+        if(state.allJudgedAt<0&&frame.noteCount>0&&frame.judgedNotes>=frame.noteCount&&
+           std::none_of(std::begin(gHolds),std::end(gHolds),[](const auto& hold){return hold.active();}))
+            state.allJudgedAt=gPlayhead;
         frame.laneCoverShare=lr2LaneCoverShare(frame.laneCover);
         frame.gauge=gGrooveGauge.value();
         if(state.previousGauge>=0&&frame.gauge>state.previousGauge)state.gaugeUpAt=gPlayhead;

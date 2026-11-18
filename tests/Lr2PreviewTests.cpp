@@ -582,6 +582,11 @@ int wmain(int argc,wchar_t** argv) try {
         require(laneCoverDisplay(stored,500,1000)==1.f&&laneCoverDisplay(stored,5000,1000)==1.f,"the cover is closed by half the ending");
         require(laneCoverDisplay(stored,800,100000)==1.f&&laneCoverDisplay(stored,100,0)<1.f,"the closing time stays within 200-800 ms");
         require(laneCoverDisplay(150,-1,0)==1.f&&laneCoverDisplay(-5,-1,0)==0.f,"out-of-range settings are clamped");
+        require(laneCoverClosingAge(-1,-1)<0&&laneCoverClosingAge(400,-1)<0&&laneCoverClosingAge(500,-1)==0&&
+            laneCoverClosingAge(800,-1)==300,"the cover starts closing 500 ms after the last judgement");
+        require(laneCoverClosingAge(100,250)==250&&laneCoverClosingAge(-1,40)==40,"an earlier FADEOUT, CLOSE or QUIT closes it at once");
+        require(laneCoverClosingAge(2000,100)==1500,"the earlier start wins");
+        require(laneCoverDisplay(stored,laneCoverClosingAge(450,-1),1000)==.3f,"still open just before 500 ms");
         require(stored==setting,"the lane cover setting is never written");
         PlayFrame loading;
         loading.loaded=false;loading.loadProgress=.25f;

@@ -14,8 +14,16 @@ struct PlayLeadIn {
     bool start{};            // The song may start now.
 };
 // The lane cover as drawn, 0 (open) to 1 (closed). It is the player's setting during the song and
-// slides down to closed while the song ends (FADEOUT, CLOSE or QUIT): half the ending, 200-800 ms,
+// slides down to closed once it starts closing (see laneCoverClosingAge): half the ending, 200-800 ms,
 // eased at both ends. Only the picture moves; the setting is an input and is never written.
+// Milliseconds the cover has been closing: from 500 ms after the last judgement (judgedAge, -1 before
+// it) or from the start of the ending (endingAge, -1 before it), whichever comes first; -1 if neither.
+inline constexpr double laneCoverCloseDelay=500;
+inline double laneCoverClosingAge(double judgedAge,double endingAge) noexcept {
+    const double afterNotes=judgedAge<0?-1.:judgedAge-laneCoverCloseDelay;
+    const double age=std::max(afterNotes,endingAge);
+    return age<0?-1.:age;
+}
 inline float laneCoverDisplay(int settingPercent,double endingAge,int endingMilliseconds) noexcept {
     const double base=std::clamp(settingPercent,0,100)/100.;
     if(endingAge<0)return static_cast<float>(base);
