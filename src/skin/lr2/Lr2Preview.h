@@ -1,5 +1,6 @@
 #pragma once
 #include "Lr2ImageModel.h"
+#include "Lr2ScreenState.h"
 #include <memory>
 #include <span>
 
@@ -77,19 +78,24 @@ struct SelectRow {
     int difficulty{},levelValue=-1,rank{};
     int row=-1;
 };
-// LR2 rank of an EX score out of notes*2, in ninths: 1 F (below 2/9) up to 8 AAA (8/9 and above);
-// 0 for no score or a score that does not fit the note count.
-constexpr int exScoreRank(long long exScore,long long notes) noexcept {
-    if(exScore<=0||notes<=0||exScore>2*notes)return 0;
-    const long long tier=9*exScore/(2*notes);
-    return static_cast<int>(tier<1?1:tier>8?8:tier);
-}
 // The best record of the selected chart. A field the record does not hold is empty and is not drawn.
 struct SelectRecord {
     std::optional<int> exScore, missCount, playCount, clearCount, maxCombo;
     std::optional<std::array<int,5>> judgements;
     // Notes the rates divide by: the chart's when known, else the count saved with the record.
     int noteCount{};
+};
+// Every saved play added up (select numbers 30-37).
+struct SelectTotals {
+    long long playCount{},clearCount{};
+    std::array<long long,5> judgements{};
+};
+// Event timers of the select, decide and result screens in milliseconds since each began, or -1.
+struct ScreenTimers {
+    double fadeout=-1;  // Timer 2: the closing fade.
+    double skip=-1;     // Timer 3 on the decide screen: a key skipped it.
+    // Timer 152 on the result screen (score update shown). Empty follows the scene clock (preview).
+    std::optional<double> updateScore;
 };
 struct SelectFrame {
     ScreenData song;
@@ -117,6 +123,12 @@ struct SelectFrame {
     // Record numbers 71, 73 and 75-89; nothing for other IDs or when the record lacks the value.
     std::optional<int> recordNumber(int id) const noexcept;
     static bool isRecordNumber(int id) noexcept {return id==71||id==73||(id>=75&&id<=89);}
+    // Totals of every record: 30 plays, 31 clears, 32 failures, 33-37 PG GR GD BD PR. Drawn with or without a song.
+    SelectTotals totals;
+    std::optional<int> totalNumber(int id) const noexcept;
+    static bool isTotalNumber(int id) noexcept {return id>=30&&id<=37;}
+    // Timer 2: milliseconds since a song was chosen and the screen began to fade out, or -1.
+    double fadeoutAge=-1;
     // Fill ratio of a BARGRAPH type, or nothing when the type is not a select-screen graph.
     std::optional<float> graph(int type) const noexcept;
     // Highest level a level graph can show for the selected chart's key mode.
@@ -177,7 +189,7 @@ public:
     void setStretch(bool stretch) noexcept;
     void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height,
               const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All,const SelectFrame* select=nullptr,
-              double resultExitAge=-1.) const;
+              const ScreenTimers& timers={}) const;
     int selectCenter() const noexcept;
     std::optional<SelectBar> selectBar(int slot,int width,int height) const noexcept;
     std::optional<SelectControl> selectControlAt(float x,float y) const noexcept;
@@ -187,6 +199,8 @@ public:
     bool hasLaneCover() const noexcept;
     int sceneMilliseconds() const noexcept;
     int startInputMilliseconds() const noexcept;
+    // Result #STARTINPUT with its rank and update times.
+    ResultInput resultInput() const noexcept;
     // Decide #SKIP: milliseconds after which a key ends the screen early; 0 if not declared.
     int skipMilliseconds() const noexcept;
     // Play #LOADSTART, #LOADEND, #PLAYSTART in milliseconds; 0 if not declared.
@@ -195,7 +209,7 @@ public:
     int playStartMilliseconds() const noexcept;
     // Play #SCRATCHSIDE for player 0 (1P) or 1 (2P): 0 left, 1 right.
     int scratchSide(int player) const noexcept;
-    // Play #CLOSE and play/result #FADEOUT, or 0.
+    // Play #CLOSE and #FADEOUT of play, select, decide and result, or 0.
     int closeMilliseconds() const noexcept;
     int fadeoutMilliseconds() const noexcept;
     ID2D1Bitmap* updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision);

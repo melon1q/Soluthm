@@ -207,6 +207,10 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
             std::chrono::duration<double,std::milli>(now-started).count();
     };
     frame.selectionAge=std::max(0.,age(gBrowseSelectedAt));
+    frame.fadeoutAge=age(gLr2SelectFadeAt);
+    // Summed once per change of the records, not every frame.
+    const auto& totals=gPlayRecordStore.totals();
+    frame.totals={totals.playCount,totals.clearCount,totals.judgements};
     frame.panel=gLr2SelectPanel;
     for(std::size_t panel=0;panel<frame.panelOn.size();++panel) {
         frame.panelOn[panel]=age(gLr2PanelOpened[panel]);

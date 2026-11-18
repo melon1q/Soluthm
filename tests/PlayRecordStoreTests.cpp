@@ -162,6 +162,38 @@ int main(int argc, char** argv) {
         PlayRecordStore empty; empty.records[otherKey] = PlayRecord{}; empty.load();
         require(empty.records.empty(), "load without file must clear records");
 
+        // Totals of every record (LR2 select numbers 30-37): summed once, again only after a save or load.
+        {
+            const auto totalsFile=root/L"totals.ini";
+            std::filesystem::remove(totalsFile);
+            PlayRecordStore totals;totals.file=totalsFile;
+            const auto first=root/L"TotalsA.bms",second=root/L"TotalsB.bms";
+            require(totals.totals().playCount==0&&totals.totalsComputed()==1,"empty store has no plays");
+            require(totals.save(first,true,10,500000,L"LEGACY",-1,std::nullopt,20,std::array{8,2,1,1,0},1,12),"totals first play");
+            require(totals.save(first,false,4,100000,L"LEGACY",-1,std::nullopt,6,std::array{2,2,1,3,4},7,12),"totals second play");
+            require(totals.save(second,true,3,900000,L"LEGACY",-1,std::nullopt,6,std::array{3,0,0,0,0},0,3),"totals other chart");
+            const auto& sum=totals.totals();
+            require(sum.playCount==3&&sum.clearCount==2&&sum.judgements==std::array<long long,5>{13,4,2,4,4},
+                "totals add up every play of every chart");
+            const auto computed=totals.totalsComputed();
+            (void)totals.totals();(void)totals.totals();
+            require(totals.totalsComputed()==computed,"totals are cached between record changes");
+            const auto* firstRecord=totals.findPlayed(normalizedRecordPath(first));
+            require(firstRecord&&firstRecord->totalJudgements==std::array{10,4,2,4,4}&&firstRecord->bestJudgements==std::array{8,2,1,1,0},
+                "a chart keeps its own judgement totals beside the best play's");
+            PlayRecordStore reread;reread.file=totalsFile;reread.load();
+            require(reread.totals().playCount==3&&reread.totals().judgements[0]==13,"totals survive a reload");
+            // An old record without the new counts adds nothing to them.
+            const auto legacy=root/L"TotalsOld.bms";
+            const auto legacySection=recordSectionForPath(normalizedRecordPath(legacy));
+            WritePrivateProfileStringW(legacySection.c_str(),L"Path",normalizedRecordPath(legacy).c_str(),totalsFile.c_str());
+            WritePrivateProfileStringW(legacySection.c_str(),L"Played",L"1",totalsFile.c_str());
+            reread.load();
+            require(reread.records.size()==3&&reread.totals().playCount==3&&reread.totals().judgements[1]==4,
+                "legacy records add nothing to the totals");
+            std::filesystem::remove(totalsFile);
+        }
+
         std::filesystem::remove(file);
         std::cout << "PlayRecordStore tests passed\n";
         return EXIT_SUCCESS;

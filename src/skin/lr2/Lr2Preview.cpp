@@ -35,7 +35,11 @@ bool panelTimer(int timer) {
 }
 bool selectPanelButton(int id) {return id>=1&&id<=6;}
 bool selectVolumeSlider(int id) {return id>=17&&id<=19;}
+// Result timers: 2 the closing fade; 150 and 151 the graph (beatoraja TIMER_RESULTGRAPH_BEGIN/END, both on
+// from the start); 152 the score update (TIMER_RESULT_UPDATESCORE).
 bool resultTimer(int timer) {return timer==2||(timer>=150&&timer<=152);}
+// Decide timers: 2 the closing fade, 3 a key skipped the screen.
+bool decideTimer(int timer) {return timer==2||timer==3;}
 bool resultExComparison(int id) {return id==150||id==152||id==170||id==172;}
 // MY BEST target numbers and the previous min BP, which depend on the record.
 bool resultTargetNumber(int id) {return (id>=120&&id<=123)||id==125||id==126||(id>=130&&id<=134)||id==176;}
@@ -44,7 +48,10 @@ bool selectButton(int id) {return SelectFrame{}.buttonState(id).has_value();}
 // which SevenMania lacks, so they never start.
 bool selectKeyTimer(int timer) {return timer>=100&&timer<=119;}
 bool selectCourseTimer(int timer) {return timer==17||timer==18;}
-bool selectTimer(int timer) {return timer==11||panelTimer(timer)||selectKeyTimer(timer)||selectCourseTimer(timer);}
+// 15 and 16 open and close the song's text viewer (TIMER_README_BEGIN/END), which SevenMania lacks.
+bool selectReadmeTimer(int timer) {return timer==15||timer==16;}
+// 2 is the fade after a song is chosen.
+bool selectTimer(int timer) {return timer==2||timer==11||panelTimer(timer)||selectKeyTimer(timer)||selectCourseTimer(timer)||selectReadmeTimer(timer);}
 // Numbers that do not depend on a song: the clock and the three volume sliders.
 bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
 // Levels of the other difficulties filed with the selected chart.
@@ -207,9 +214,11 @@ struct PreviewScene::Impl {
     ID2D1Bitmap1* fontSheet(LoadedFont& loaded,int index);
     unsigned width{}, height{};
     int sceneMilliseconds{},startInputMilliseconds{},closeMilliseconds{},fadeoutMilliseconds{};
+    // Result #STARTINPUT's second and third values.
+    int resultRankMilliseconds{},resultUpdateMilliseconds{};
     int skipMilliseconds{},loadStartMilliseconds{},loadEndMilliseconds{},playStartMilliseconds{};
     std::array<int,2> scratchSide{};
-    bool resultScreen{};
+    bool resultScreen{},decideScreen{};
     std::size_t noteOrder{};
     bool hasBga{},hasLaneCover{};
     std::optional<ScreenData> screen;
@@ -306,6 +315,9 @@ void PreviewScene::setStretch(bool stretch) noexcept {
 }
 int PreviewScene::sceneMilliseconds() const noexcept {return impl_->sceneMilliseconds;}
 int PreviewScene::startInputMilliseconds() const noexcept {return impl_->startInputMilliseconds;}
+ResultInput PreviewScene::resultInput() const noexcept {
+    return {impl_->startInputMilliseconds,impl_->resultRankMilliseconds,impl_->resultUpdateMilliseconds};
+}
 int PreviewScene::skipMilliseconds() const noexcept {return impl_->skipMilliseconds;}
 int PreviewScene::loadStartMilliseconds() const noexcept {return impl_->loadStartMilliseconds;}
 int PreviewScene::loadEndMilliseconds() const noexcept {return impl_->loadEndMilliseconds;}
@@ -500,6 +512,17 @@ std::optional<int> SelectFrame::recordNumber(int id) const noexcept {
     return std::nullopt;
 }
 
+std::optional<int> SelectFrame::totalNumber(int id) const noexcept {
+    const auto clamp=[](long long value){return static_cast<int>(std::clamp<long long>(value,0,std::numeric_limits<int>::max()));};
+    switch(id) {
+        case 30: return clamp(totals.playCount);
+        case 31: return clamp(totals.clearCount);
+        case 32: return clamp(totals.playCount-totals.clearCount);
+    }
+    if(id>=33&&id<=37)return clamp(totals.judgements[static_cast<std::size_t>(id-33)]);
+    return std::nullopt;
+}
+
 std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     if(selectPanelButton(id))return panel==id?1:0;
     switch(id) {
@@ -654,13 +677,28 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     const bool decide=document.header.type==static_cast<int>(ScreenType::Decide);
     const bool resultScreen=document.header.type==static_cast<int>(ScreenType::Result);
     next->resultScreen=resultScreen;
+    next->decideScreen=decide;
     for(const auto& command:document.commands) {
         if(!command.enabled||command.fields.size()<2)continue;
         int* duration=nullptr;
         int limit=30000;
         if((decide||resultScreen)&&command.name=="SCENETIME")duration=&next->sceneMilliseconds;
-        else if(resultScreen&&command.name=="STARTINPUT")duration=&next->startInputMilliseconds;
-        else if((play||resultScreen)&&command.name=="FADEOUT") {duration=&next->fadeoutMilliseconds;limit=10000;}
+        else if((decide||resultScreen)&&command.name=="STARTINPUT") {
+            duration=&next->startInputMilliseconds;
+            // Result: when the score update shows and how long it stays before a key leaves. Empty is 0.
+            for(std::size_t field=2;resultScreen&&field<=3&&field<command.fields.size();++field) {
+                const auto& text=command.fields[field];
+                if(text.empty())continue;
+                int value{};
+                const auto [end,error]=std::from_chars(text.data(),text.data()+text.size(),value);
+                if(error==std::errc{}&&end==text.data()+text.size()&&value>=0&&value<=limit)
+                    (field==2?next->resultRankMilliseconds:next->resultUpdateMilliseconds)=value;
+                else diagnostics.push_back({command.source,command.line,"Invalid STARTINPUT duration",false});
+            }
+        }
+        else if(command.name=="FADEOUT"&&(play||resultScreen||decide||document.header.type==static_cast<int>(ScreenType::Select))) {
+            duration=&next->fadeoutMilliseconds;limit=10000;
+        }
         else if(play&&command.name=="CLOSE") {duration=&next->closeMilliseconds;limit=10000;}
         else if(decide&&command.name=="SKIP")duration=&next->skipMilliseconds;
         else if(play&&command.name=="LOADSTART")duration=&next->loadStartMilliseconds;
@@ -861,7 +899,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(source.kind==LayerKind::Number&&!(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])||
                                                       SelectFrame::isSettingNumber(source.parameters[0])||
                                                       selectFolderNumber(source.parameters[0])||
-                                                      SelectFrame::isRecordNumber(source.parameters[0])))&&
+                                                      SelectFrame::isRecordNumber(source.parameters[0])||
+                                                      SelectFrame::isTotalNumber(source.parameters[0])))&&
            !(resultScreen&&(resultExComparison(source.parameters[0])||resultTargetNumber(source.parameters[0])))&&
            !PlayFrame{}.number(source.parameters[0])) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
@@ -886,7 +925,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             warn(location,"Unsupported DST_IMAGE blend: "+std::to_string(source.blend)); continue;
         }
         if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))&&
-           !(select&&selectTimer(source.timer))&&!(resultScreen&&resultTimer(source.timer))) {
+           !(select&&selectTimer(source.timer))&&!(resultScreen&&resultTimer(source.timer))&&!(decide&&decideTimer(source.timer))) {
             warn(location,"Unsupported destination timer: "+std::to_string(source.timer)); continue;
         }
         bool visible=true;
@@ -950,11 +989,15 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             imageGrid(source,static_cast<int>(pixels.width),static_cast<int>(pixels.height));
         if(!grid) {warn(location,"SRC_IMAGE rectangle or sprite grid exceeds image bounds"); continue;}
         if(!(play?usesPlayClock(source.values[9]):usesPreviewClock(source.values[9]))&&
-           !(select&&selectTimer(source.values[9]))&&!(resultScreen&&resultTimer(source.values[9]))) {
+           !(select&&selectTimer(source.values[9]))&&!(resultScreen&&resultTimer(source.values[9]))&&
+           !(decide&&decideTimer(source.values[9]))) {
             warn(location,"SRC_IMAGE gameplay timer is inactive; showing its first sprite frame");
             source.values[8]=0;
-        } else if(!play&&!select&&(source.timer>0||source.values[9]>0))
-            warn(location,"Gameplay timer simulated with the preview clock");
+        } else if(!play&&!select) {
+            // Decide and result timers the screen really runs; any other (1, 40, 41) follows the scene clock.
+            const auto screenTimer=[&](int timer){return timer<=0||(resultScreen&&resultTimer(timer))||(decide&&decideTimer(timer));};
+            if(!screenTimer(source.timer)||!screenTimer(source.values[9]))warn(location,"Gameplay timer simulated with the preview clock");
+        }
         if((body||lamp)&&source.values[0]>=0&&source.values[0]<10)
             (body?next->barBodies:next->barLamps)[source.values[0]]=next->layers.size();
         if(source.kind==LayerKind::BarLevel||source.kind==LayerKind::BarRank)
@@ -1289,7 +1332,7 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
 }
 
 void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width,int height,
-                        const PlayFrame* play,DrawPass pass,const SelectFrame* select,double resultExitAge) const {
+                        const PlayFrame* play,DrawPass pass,const SelectFrame* select,const ScreenTimers& timers) const {
     if(select)impl_->controls.clear();
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
     const auto viewport=skinViewport(width,height,impl_->width,impl_->height,impl_->stretch);
@@ -1318,7 +1361,12 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         return true;
     };
     const auto screenTimer=[&](int timer) {
-        if(impl_->resultScreen&&timer==2)return resultExitAge;
+        if(impl_->resultScreen&&timer==2)return timers.fadeout;
+        if(impl_->resultScreen&&timer==152)return timers.updateScore.value_or(milliseconds);
+        if(impl_->decideScreen&&timer==2)return timers.fadeout;
+        if(impl_->decideScreen&&timer==3)return timers.skip;
+        if(select&&timer==2)return select->fadeoutAge;
+        if(select&&selectReadmeTimer(timer))return -1.;
         if(select&&panelTimer(timer))return timer<30?select->panelOn[timer-21]:select->panelOff[timer-31];
         if(select&&selectKeyTimer(timer))return select->keyOn[static_cast<std::size_t>(timer-100)];
         if(select&&selectCourseTimer(timer))return -1.;
@@ -1763,6 +1811,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             auto value=combo?std::optional(numbers->combo):numbers->number(source.parameters[0]);
             if(select&&SelectFrame::isSettingNumber(source.parameters[0]))
                 value=select->settingNumber(source.parameters[0]);
+            else if(select&&SelectFrame::isTotalNumber(source.parameters[0]))
+                value=select->totalNumber(source.parameters[0]);
             else if(select&&source.parameters[0]>=57&&source.parameters[0]<=59)
                 value=static_cast<int>(std::lround(select->volumes[static_cast<std::size_t>(source.parameters[0]-57)]*100));
             else if(select&&selectFolderNumber(source.parameters[0])) {

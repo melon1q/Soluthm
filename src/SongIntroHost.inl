@@ -99,6 +99,11 @@ void loadLr2Decide(const bms::Chart& chart) {
  gLr2DecideScene=loadLr2Screen(gLr2DecideFile,options,data);
 }
 
+// Scene time of the first key on the LR2 decide screen that skipped it, and of the first key on the
+// result screen (it shows the score update early); -1 before.
+double gLr2DecideSkipAt=-1;
+double gLr2ResultKeyAt=-1;
+
 void loadLr2Result() {
  using namespace sevenmania::skin::lr2;
  gLr2ResultScene.reset();
@@ -116,6 +121,14 @@ void loadLr2Result() {
   stats.judgementCounts[grade]=gLr2Play.counts[grade]/2;
  // Slots the play never reached stay -1.
  stats.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
+ // The record as it was before this play, for the new-record conditions.
+ ResultState state;
+ state.cleared=gResultGaugeCleared;
+ state.exScore=stats.exScore;
+ state.noteCount=stats.noteCount;
+ state.maxCombo=stats.maxCombo;
+ state.missCount=gResultScore.missCount();
+ state.recordSaved=!gPractice.enabled&&!gNoInputBenchmark&&!gGaugeCompatibilityTest;
  if(gLr2Play.gaugeSamples>1) {
   stats.gaugeHistory.assign(gLr2Play.gaugeHistory.size(),-1.f);
   std::copy_n(gLr2Play.gaugeHistory.begin(),gLr2Play.gaugeSamples,stats.gaugeHistory.begin());
@@ -126,28 +139,25 @@ void loadLr2Result() {
   if(record->bestExScore&&*record->bestExScore<=2LL*stats.noteCount)stats.bestExScore=record->bestExScore;
   stats.targetExScore=stats.bestExScore.value_or(0);
   stats.bestPoints=record->bestAccuracyScore/5;
+  state.played=true;
+  state.bestExScore=stats.bestExScore;
+  state.bestMaxCombo=stats.bestMaxCombo;
   // Counts beyond this chart's notes belong to a different version of it; leave them unrecorded.
   if(record->minMissCount&&*record->minMissCount<=stats.noteCount)stats.bestMissCount=record->minMissCount;
+  state.bestMissCount=stats.bestMissCount;
   if(record->bestJudgements) {
    long long total=0;
    for(const int count:*record->bestJudgements)total+=count;
    if(total<=stats.noteCount)stats.bestJudgements=record->bestJudgements;
   }
  }
- const int tier=stats.noteCount?static_cast<int>(9LL*stats.exScore/(2LL*stats.noteCount)):0;
- const int rank=std::clamp(8-tier,0,7);
  Options options;
  options.screen=ScreenType::Result;
- options.initialOptions={{90,gResultGaugeCleared},{91,!gResultGaugeCleared},{80,false},{81,true},{318,true},
-     {308,stats.exScore==0},{13,false}};
- for(int i=0;i<8;++i) {
-  options.initialOptions[300+i]=(i==rank&&stats.exScore>0);
-  options.initialOptions[340+i]=(i==rank);
-  options.initialOptions[310+i]=options.initialOptions[320+i]=false;
- }
+ options.initialOptions=resultOptions(state);
  gLr2ResultScene=loadLr2Screen(gLr2ResultFile,options,data);
  gLr2ResultStart={};
  gLr2ResultExitStart={};
+ gLr2ResultKeyAt=-1;
  constexpr UINT resultFrameIntervalMs=(1000+30)/60;
  if(gLr2ResultScene&&!SetTimer(gWindow,ID_LR2_RESULT_ANIMATION,resultFrameIntervalMs,nullptr)) {
   reportLr2Failure(ScreenType::Result,gLr2ResultFile,L"결과 애니메이션 타이머 시작 실패");
@@ -166,7 +176,7 @@ void beginLr2ResultExit(std::chrono::steady_clock::time_point now) {
 }
 
 bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,int width,int height,
-    sevenmania::skin::lr2::SelectFrame* select=nullptr,double resultExitAge=-1.,
+    sevenmania::skin::lr2::SelectFrame* select=nullptr,const sevenmania::skin::lr2::ScreenTimers& timers={},
     const sevenmania::skin::lr2::PlayFrame* play=nullptr) {
  gCompositionPresenter.setModernDrawing(true);
  gCompositionPresenter.setDirectComposition(select||gDirectCompositionEnabled);
@@ -178,15 +188,16 @@ bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,
  gCompositionPresenter.setFrameOverlay(nullptr);
  gCompositionPresenter.setFrameForeground(nullptr);
  gCompositionPresenter.setFrameIntro(nullptr);
- struct DrawData {sevenmania::skin::lr2::PreviewScene& scene;double elapsed;sevenmania::skin::lr2::SelectFrame* select;double resultExitAge;
+ struct DrawData {sevenmania::skin::lr2::PreviewScene& scene;double elapsed;sevenmania::skin::lr2::SelectFrame* select;
+  const sevenmania::skin::lr2::ScreenTimers& timers;
   const sevenmania::skin::lr2::PlayFrame* play;};
- DrawData data{scene,elapsed,select,resultExitAge,play};
+ DrawData data{scene,elapsed,select,timers,play};
  return gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
   {[](void* payload,ID2D1RenderTarget* drawing,int w,int h) {
    const auto& frame=*static_cast<DrawData*>(payload);
    drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
    frame.scene.draw(static_cast<ID2D1DeviceContext*>(drawing),frame.elapsed,w,h,frame.play,
-       sevenmania::skin::lr2::DrawPass::All,frame.select,frame.resultExitAge);
+       sevenmania::skin::lr2::DrawPass::All,frame.select,frame.timers);
   },&data});
 }
 // The LR2 play scene before the song, while the chart loads. False leaves the black loading screen.
@@ -200,7 +211,7 @@ bool presentLr2PlayLeadIn(int width,int height) {
  frame.readyAge=lead.readyAge;frame.playAge=-1;frame.elapsed=0;
  frame.laneCover=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
  frame.laneCoverShare=sevenmania::skin::lr2::laneCoverDisplay(frame.laneCover,-1,0);
- if(!presentLr2Screen(*gLr2PlayScene,lead.sceneAge,width,height,nullptr,-1.,&frame)) {
+ if(!presentLr2Screen(*gLr2PlayScene,lead.sceneAge,width,height,nullptr,{},&frame)) {
   state.leadInFailed=true;
   return false;
  }
@@ -209,7 +220,11 @@ bool presentLr2PlayLeadIn(int width,int height) {
  return true;
 }
 bool presentLr2Decide(int width,int height) {
- return presentLr2Screen(*gLr2DecideScene,gSongIntro.elapsedMilliseconds(),width,height);
+ const double elapsed=gSongIntro.elapsedMilliseconds();
+ sevenmania::skin::lr2::ScreenTimers timers;
+ timers.fadeout=sevenmania::skin::lr2::decideFadeoutAge(gLr2DecideScene->sceneMilliseconds(),elapsed,gLr2DecideSkipAt);
+ timers.skip=sevenmania::skin::lr2::decideSkipAge(elapsed,gLr2DecideSkipAt);
+ return presentLr2Screen(*gLr2DecideScene,elapsed,width,height,nullptr,timers);
 }
 #endif
 void beginSongEntry(const bms::Chart& chart){
@@ -222,7 +237,10 @@ void beginSongEntry(const bms::Chart& chart){
  gSongIntro.prepare(chart,RECT{0,0,gWindowWidth,gWindowHeight},SongIntroOverlay::kFixedMilliseconds,nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
  loadLr2Decide(chart);
- if(gLr2DecideScene&&gLr2DecideScene->sceneMilliseconds()>0)duration=gLr2DecideScene->sceneMilliseconds();
+ gLr2DecideSkipAt=-1;
+ // #SCENETIME, then timer 2 for #FADEOUT.
+ if(gLr2DecideScene&&gLr2DecideScene->sceneMilliseconds()>0)
+  duration=sevenmania::skin::lr2::decideDuration(gLr2DecideScene->sceneMilliseconds(),gLr2DecideScene->fadeoutMilliseconds());
  using namespace sevenmania::skin;
  gSongEntryData.beginFrame(ScreenKind::SongIntro);
  gSongEntryData.setWide(BindingId::SongTitle,chart.title);gSongEntryData.setWide(BindingId::SongSubtitle,chart.subtitle);
@@ -242,13 +260,21 @@ void beginSongEntry(const bms::Chart& chart){
  gSongIntro.start(duration);
 }
 bool songEntryActive(){return gSongIntro.active();}
-// An LR2 decide screen with #SKIP ends early on a key once that many milliseconds have passed.
+// An LR2 decide screen with #SKIP ends early on a key once that many milliseconds (and #STARTINPUT) have
+// passed: timer 3 starts and the screen closes #FADEOUT later.
 bool skipSongEntry(){
 #ifdef BMS_ENABLE_SKIN_BINDINGS
  if(!gSongIntro.active()||!gLr2DecideScene)return false;
- const int skip=gLr2DecideScene->skipMilliseconds();
- if(skip<=0||gSongIntro.elapsedMilliseconds()<skip)return false;
- gSongIntro.reset();
+ const auto& scene=*gLr2DecideScene;
+ const double elapsed=gSongIntro.elapsedMilliseconds();
+ if(!sevenmania::skin::lr2::decideCanSkip(scene.skipMilliseconds(),scene.startInputMilliseconds(),scene.sceneMilliseconds(),elapsed,gLr2DecideSkipAt))
+  return false;
+ if(scene.fadeoutMilliseconds()<=0) {
+  gSongIntro.reset();
+  return true;
+ }
+ gLr2DecideSkipAt=elapsed;
+ gSongIntro.shorten(elapsed+scene.fadeoutMilliseconds());
  return true;
 #else
  return false;

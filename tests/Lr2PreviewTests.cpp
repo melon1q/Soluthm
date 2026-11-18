@@ -27,10 +27,10 @@ struct PreviewSurface : Surface {
         drawing->SetTarget(bitmap.Get());
         drawing->SetDpi(96,96);
     }
-    void render(const PreviewScene& scene,double time,const PlayFrame* play=nullptr,const SelectFrame* select=nullptr,double resultExitAge=-1.) {
+    void render(const PreviewScene& scene,double time,const PlayFrame* play=nullptr,const SelectFrame* select=nullptr,const ScreenTimers& timers={}) {
         drawing->BeginDraw();
         drawing->Clear(D2D1::ColorF(0,0,0));
-        scene.draw(drawing.Get(),time,width,height,play,DrawPass::All,select,resultExitAge);
+        scene.draw(drawing.Get(),time,width,height,play,DrawPass::All,select,timers);
         hr(drawing->EndDraw());
         context->CopyResource(staging.Get(),texture.Get());
     }
@@ -437,11 +437,11 @@ int wmain(int argc,wchar_t** argv) try {
                 for(int i=0;i<=5;++i)options.initialOptions[150+i]=i==3;
             }
             if(screen==ScreenType::Result) {
-                options.initialOptions={{90,true},{91,false},{80,false},{81,true},{318,true},{308,false},{13,false}};
-                for(int i=0;i<8;++i) {
-                    options.initialOptions[300+i]=options.initialOptions[340+i]=i==0;
-                    options.initialOptions[310+i]=options.initialOptions[320+i]=false;
-                }
+                // A cleared AAA play that beats an earlier best, as the host would describe it.
+                ResultState state;
+                state.cleared=true;state.exScore=190;state.noteCount=100;state.maxCombo=100;
+                state.played=true;state.bestExScore=150;state.bestMaxCombo=80;state.bestMissCount=5;
+                options.initialOptions=resultOptions(state);
             }
             if(playLaneCount(static_cast<int>(screen)))options.condition=[screen](int id)->std::optional<bool> {
                 PlayFrame state;
@@ -464,6 +464,13 @@ int wmain(int argc,wchar_t** argv) try {
             PreviewScene scene;
             ScreenData song;
             song.songText.fill(L"Text");
+            // The decide screen shows the chart's stage image; stand in a small picture for it.
+            if(type==ScreenType::Decide) {
+                song.stageImage=std::filesystem::temp_directory_path()/L"SevenManiaLr2ReportStage.png";
+                Bytes stage(640u*480u*4u,0);
+                for(std::size_t alpha=3;alpha<stage.size();alpha+=4)stage[alpha]=255;
+                save(song.stageImage,stage,640,480); // The size of a usual STAGEFILE.
+            }
             loaded=scene.load(*result.document,result.diagnostics,playLaneCount(static_cast<int>(type))>0,&song);
             textures=scene.imageCount();layers=scene.layerCount();
             const auto& header=result.document->header;
@@ -1232,13 +1239,127 @@ int wmain(int argc,wchar_t** argv) try {
     require(resultScene.prepare(first.drawing.Get()),"result scene upload");
     first.render(resultScene,2000);
     first.pixel(45,5,0,0,0,"result exit layer is hidden before exit");
-    first.render(resultScene,2000,nullptr,nullptr,250);
+    first.render(resultScene,2000,nullptr,nullptr,ScreenTimers{250});
     first.pixel(45,5,128,128,128,"result exit uses its own elapsed time");
-    first.render(resultScene,2000,nullptr,nullptr,520);
+    first.render(resultScene,2000,nullptr,nullptr,ScreenTimers{520});
     first.pixel(45,5,255,255,255,"result exit holds the last frame");
     first.render(resultScene,100);
     first.pixel(5,5,0,255,0,"result timer layer is drawn");
     resultScene.releaseDevice();
+    require(std::none_of(resultDocument.diagnostics.begin(),resultDocument.diagnostics.end(),[](const auto& d){
+        return d.message=="Gameplay timer simulated with the preview clock";}),"result timers 2 and 151 are real screen timers");
+
+    // Result #STARTINPUT,500,1600,500: input from 500 ms; the score update (timer 152) at 1600 ms or at the
+    // first key; a key leaves 500 ms after the update.
+    {
+        const auto input=resultScene.resultInput();
+        require(input.input==500&&input.rank==1600&&input.update==500,"result STARTINPUT rank and update times");
+        require(resultKey(input,400,-1)==ResultKey::Ignored&&resultKey(input,600,-1)==ResultKey::ShowUpdate&&
+            resultUpdateStart(input,600)==600&&resultUpdateAge(input,700,600)==100&&
+            resultKey(input,900,600)==ResultKey::Ignored&&resultKey(input,1100,600)==ResultKey::Leave,
+            "a key shows the update early and a later key leaves");
+        require(resultUpdateAge(input,1500,-1)<0&&resultUpdateAge(input,1700,-1)==100&&
+            resultKey(input,2000,-1)==ResultKey::Ignored&&resultKey(input,2100,-1)==ResultKey::Leave,
+            "without a key the update shows at the rank time");
+        const ResultInput immediate{500,0,0};
+        require(resultUpdateAge(immediate,0,-1)==0&&resultKey(immediate,500,-1)==ResultKey::Leave,
+            "a skin without a rank time shows the update at once, as before");
+    }
+    const auto updatePath=path.parent_path()/"result-update.lr2skin";
+    std::ofstream(updatePath)<<"#INFORMATION,7,Update test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+        "#STARTINPUT,500,1600,500\n"
+        "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255,0,0,0,0,0,152\n";
+    auto updateDocument=parse(updatePath,resultOptions);
+    PreviewScene updateScene;
+    require(updateDocument&&updateScene.load(*updateDocument.document,updateDocument.diagnostics)&&updateScene.prepare(first.drawing.Get()),
+        "result update scene");
+    ScreenTimers hidden;hidden.updateScore=-1;
+    first.render(updateScene,1000,nullptr,nullptr,hidden);
+    first.pixel(5,5,0,0,0,"timer 152 layer waits for the score update");
+    ScreenTimers shown;shown.updateScore=10;
+    first.render(updateScene,1000,nullptr,nullptr,shown);
+    first.pixel(5,5,0,255,0,"timer 152 layer appears with the score update");
+    first.render(updateScene,1000);
+    first.pixel(5,5,0,255,0,"without a host clock timer 152 follows the scene");
+    updateScene.releaseDevice();
+
+    // Result conditions from the record before the play.
+    {
+        ResultState state;
+        state.cleared=true;state.exScore=170;state.noteCount=100;state.maxCombo=90;state.missCount=4;
+        state.played=true;state.bestExScore=150;state.bestMaxCombo=95;state.bestMissCount=6;
+        auto conditions=sevenmania::skin::lr2::resultOptions(state);
+        // 170/200 is AA (7/9 <= 0.85 < 8/9); 150/200 is A.
+        require(conditions[90]&&!conditions[91]&&conditions[301]&&!conditions[300]&&conditions[341]&&conditions[322]&&!conditions[321],
+            "this play's rank and the best rank before it");
+        require(conditions[330]&&conditions[336]&&!conditions[331]&&conditions[332]&&conditions[335],"score, miss and rank updates");
+        require(conditions[50]&&!conditions[51]&&!conditions[333]&&!conditions[334]&&!conditions[352]&&!conditions[353]&&!conditions[354]&&
+            conditions[350]&&!conditions[351]&&!conditions[11]&&!conditions[13],"IR, trial, battle and flip are fixed to none");
+        state.exScore=150;state.maxCombo=96;state.missCount=6;
+        conditions=sevenmania::skin::lr2::resultOptions(state);
+        require(!conditions[330]&&conditions[331]&&!conditions[332]&&!conditions[335],"an equal score or miss count is not a new record");
+        state.played=false;state.bestExScore.reset();state.bestMaxCombo.reset();state.bestMissCount.reset();
+        conditions=sevenmania::skin::lr2::resultOptions(state);
+        require(conditions[330]&&conditions[331]&&conditions[332]&&conditions[335]&&
+            std::none_of(conditions.begin(),conditions.end(),[](const auto& o){return o.first>=320&&o.first<=327&&o.second;}),
+            "a first play sets every record and has no best rank before it");
+        state.played=true;
+        conditions=sevenmania::skin::lr2::resultOptions(state);
+        require(!conditions[330]&&!conditions[331]&&!conditions[332]&&!conditions[335],"an old record without the values updates nothing");
+        state.played=false;state.recordSaved=false;
+        conditions=sevenmania::skin::lr2::resultOptions(state);
+        require(!conditions[330]&&!conditions[331]&&!conditions[332]&&!conditions[335],"practice plays set no record");
+        state.exScore=0;
+        conditions=sevenmania::skin::lr2::resultOptions(state);
+        require(conditions[308]&&conditions[347]&&std::none_of(conditions.begin(),conditions.end(),[](const auto& o){return o.first>=300&&o.first<=307&&o.second;}),
+            "no score has no result rank");
+    }
+
+    // Decide: #SCENETIME then timer 2 for #FADEOUT; a key after #SKIP starts timer 3 instead.
+    {
+        require(decideDuration(3000,550)==3550&&decideDuration(0,550)==0,"decide length includes the fade");
+        require(decideFadeoutAge(3000,2999,-1)<0&&decideFadeoutAge(3000,3100,-1)==100&&decideFadeoutAge(3000,3100,1000)<0,
+            "decide timer 2 runs after the scene time unless skipped");
+        require(decideSkipAge(1100,1000)==100&&decideSkipAge(1100,-1)<0,"decide timer 3 runs from the skip");
+        require(!decideCanSkip(250,300,3000,280,-1)&&decideCanSkip(250,300,3000,300,-1)&&!decideCanSkip(250,300,3000,400,350)&&
+            !decideCanSkip(250,300,3000,3100,-1)&&!decideCanSkip(0,300,3000,1000,-1),"decide skip window");
+        const auto decidePath=path.parent_path()/"decide-timers.lr2skin";
+        std::ofstream(decidePath)<<"#INFORMATION,6,Decide test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+            "#STARTINPUT,300\n#SCENETIME,3000\n#FADEOUT,550\n#SKIP,250\n"
+            "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255,0,0,0,0,0,2\n"
+            "#SRC_IMAGE,0,0,1,0,1,1\n#DST_IMAGE,0,0,20,0,10,10,0,255,255,255,255,0,0,0,0,0,3\n"
+            "#IF,990\n#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,40,0,10,10,0,255,255,255,255\n#ENDIF\n";
+        Options decideOptions;decideOptions.screen=ScreenType::Decide;
+        auto decideDocument=parse(decidePath,decideOptions);
+        PreviewScene decideScene;
+        require(decideDocument&&decideScene.load(*decideDocument.document,decideDocument.diagnostics)&&decideScene.layerCount()==2&&
+            decideScene.fadeoutMilliseconds()==550&&decideScene.startInputMilliseconds()==300,"decide timers and timing load");
+        require(std::none_of(decideDocument.diagnostics.begin(),decideDocument.diagnostics.end(),[](const auto& d){
+            return d.message.starts_with("Unsupported destination timer")||d.message.starts_with("Command preserved")||
+                d.message.starts_with("Unknown condition ID")||d.message=="Gameplay timer simulated with the preview clock";}),
+            "decide timers, timing commands and an unset skin option raise no warning");
+        require(decideScene.prepare(first.drawing.Get()),"decide upload");
+        first.render(decideScene,1000);
+        first.pixel(5,5,0,0,0,"decide fade waits for the scene time");
+        first.pixel(25,5,0,0,0,"decide skip layer waits for a skip");
+        ScreenTimers fading;fading.fadeout=10;
+        first.render(decideScene,3010,nullptr,nullptr,fading);
+        first.pixel(5,5,0,255,0,"decide fade layer");
+        ScreenTimers skipped;skipped.skip=10;
+        first.render(decideScene,1010,nullptr,nullptr,skipped);
+        first.pixel(25,5,0,255,0,"decide skip layer");
+        decideScene.releaseDevice();
+    }
+
+    // Select numbers 30-37: every record added up.
+    {
+        SelectFrame totals;
+        totals.totals={12,9,{1000,200,30,4,5000000000LL}};
+        require(totals.totalNumber(30)==12&&totals.totalNumber(31)==9&&totals.totalNumber(32)==3&&totals.totalNumber(33)==1000&&
+            totals.totalNumber(36)==4&&totals.totalNumber(37)==std::numeric_limits<int>::max()&&!totals.totalNumber(38)&&
+            SelectFrame::isTotalNumber(30)&&SelectFrame::isTotalNumber(37)&&!SelectFrame::isTotalNumber(29),
+            "total play numbers, saturating instead of wrapping");
+    }
 
     const auto groups=summarizeDiagnostics({
         {{},3,"Unsupported destination timer: 3",false},{{},4,"Unsupported destination timer: 3",false},

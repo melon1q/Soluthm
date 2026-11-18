@@ -297,6 +297,9 @@ class Parser {
             const auto found=values_.find(id<0?-id:id);
             bool enabled=false;
             if(found!=values_.end())enabled=id<0?!found->second:found->second;
+            // 900-999 belong to the skin (#CUSTOMOPTION, #SETOPTION). One that is never set is false like any
+            // unknown ID (also when negated), but it is the skin's own and not a gap in the player: no warning.
+            else if((id<0?-id:id)>=900&&(id<0?-id:id)<=999)enabled=false;
             else if(options_.condition){auto v=options_.condition(id);enabled=v.value_or(false);if(!v && collectWarnings_ && unknown_.insert(id).second)warning(c,"Unknown condition ID: "+std::to_string(id));}
             else if(collectWarnings_ && unknown_.insert(id).second)warning(c,"Unknown condition ID: "+std::to_string(id));
             if(!enabled)return false;
@@ -369,8 +372,10 @@ class Parser {
             const std::string_view name=c.name;
             const bool isLayer=(name.starts_with("SRC_")||name.starts_with("DST_"))&&
                 layerKind(name.substr(4),true,true,document_.header.type==static_cast<int>(ScreenType::Select)).has_value();
-            const bool resultTiming=document_.header.type==static_cast<int>(ScreenType::Result)&&
-                (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT");
+            // Screen timing the host uses: result and decide #STARTINPUT/#SCENETIME/#FADEOUT, select #FADEOUT.
+            const int screenType=document_.header.type;
+            const bool resultTiming=((screenType==static_cast<int>(ScreenType::Result)||screenType==static_cast<int>(ScreenType::Decide))&&
+                (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT"))||(screenType==static_cast<int>(ScreenType::Select)&&name=="FADEOUT");
             control(c,branch);c.enabled=isControl||!branch.skip();
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);

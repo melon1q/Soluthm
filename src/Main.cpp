@@ -400,6 +400,12 @@ std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2ResultScene;
 std::chrono::steady_clock::time_point gLr2ResultStart;
 std::chrono::steady_clock::time_point gLr2ResultExitStart;
 constexpr UINT_PTR ID_LR2_RESULT_ANIMATION=0xB58A;
+// LR2 select #FADEOUT: a chosen song waits while timer 2 fades the select screen out.
+constexpr UINT_PTR ID_LR2_SELECT_FADE=0xB58B;
+std::chrono::steady_clock::time_point gLr2SelectFadeAt;
+int gLr2SelectFadeIndex=-1;
+bool gLr2SelectFadePractice{},gLr2SelectFadeFinishing{};
+extern bool gLr2SelectActive;
 void loadLr2Result();
 std::array<std::wstring,8> gLr2RuntimeErrors;
 struct Lr2SceneLoad {
@@ -2220,9 +2226,26 @@ void beginSelectedChart(bool practice) {
     std::error_code sourceError;
     if(!std::filesystem::is_regular_file(path,sourceError)){setStatus(L"채보가 이동되었거나 라이브러리가 연결되지 않았습니다. F5로 새로고침하세요.");return;}
     if (!gCharts[static_cast<size_t>(index)].playable) { setStatus(gCharts[static_cast<size_t>(index)].blockReason); return; }
+    bool decided=false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // An LR2 select skin with #FADEOUT fades out (timer 2) first; the song starts when the fade ends.
+    if(gLr2SelectFadeAt!=std::chrono::steady_clock::time_point{}) {
+        if(!gLr2SelectFadeFinishing)return; // Already fading toward a song.
+        gLr2SelectFadeAt={};
+        decided=true;
+    } else if(gLr2SelectActive&&gLr2SelectScene&&gLr2SelectScene->fadeoutMilliseconds()>0&&!gNoInputBenchmark&&
+              SetTimer(gWindow,ID_LR2_SELECT_FADE,static_cast<UINT>(gLr2SelectScene->fadeoutMilliseconds()),nullptr)) {
+        gLr2SelectFadeAt=std::chrono::steady_clock::now();
+        gLr2SelectFadeIndex=index;
+        gLr2SelectFadePractice=practice;
+        gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
+        InvalidateRect(gWindow,nullptr,FALSE);
+        return;
+    }
+#endif
     if (gNoInputBenchmark && !gBenchmarkAutoStarting) { gBenchmarkPlays = 0; gBenchmarkChart = path; }
     gPractice.enabled = practice;
-    gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
+    if(!decided)gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
     captureBrowseBackdrop();
     gGpuUnavailable = false;
     stopBrowseMedia();
@@ -4113,11 +4136,21 @@ void requestResultExit(bool clickSound=false) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2ResultScene) {
         const auto now=std::chrono::steady_clock::now();
-        if(gLr2ResultExitStart==std::chrono::steady_clock::time_point{}&&
-           gLr2ResultStart!=std::chrono::steady_clock::time_point{}&&
-           now-gLr2ResultStart>=std::chrono::milliseconds(gLr2ResultScene->startInputMilliseconds())) {
-            if(clickSound)gAudio.triggerEffect(L"click");
-            beginLr2ResultExit(now);
+        if(gLr2ResultExitStart!=std::chrono::steady_clock::time_point{}||gLr2ResultStart==std::chrono::steady_clock::time_point{})return;
+        // The first key shows the score update (timer 152) early; once it has been up long enough a key leaves.
+        using sevenmania::skin::lr2::ResultKey;
+        const double elapsed=std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count();
+        switch(sevenmania::skin::lr2::resultKey(gLr2ResultScene->resultInput(),elapsed,gLr2ResultKeyAt)) {
+            case ResultKey::ShowUpdate:
+                if(clickSound)gAudio.triggerEffect(L"click");
+                gLr2ResultKeyAt=elapsed;
+                InvalidateRect(gWindow,nullptr,FALSE);
+                break;
+            case ResultKey::Leave:
+                if(clickSound)gAudio.triggerEffect(L"click");
+                beginLr2ResultExit(now);
+                break;
+            case ResultKey::Ignored: break;
         }
         return;
     }
@@ -6907,7 +6940,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (lane >= 0) { if((lParam&(1LL<<30))!=0&&(wParam!=VK_SHIFT||gKeyboardPressed[lane]))return 0;gKeyboardPressed[lane]=true;pressLane(lane); return 0; }
         } else if (gShowingResult) {
             if (gResultFade.active()) return 0;
-            if (wParam == VK_RETURN || wParam == VK_ESCAPE) { requestResultExit(); return 0; }
+            // A held key's repeats are ignored: on an LR2 result the first press only shows the score update.
+            if ((wParam == VK_RETURN || wParam == VK_ESCAPE) && (lParam & (1LL << 30)) == 0) { requestResultExit(); return 0; }
             return 0;
         } else {
             if (wParam == VK_TAB) {
@@ -6981,6 +7015,20 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(wParam==ID_SKIN_RETRY){retrySkinSelection();return 0;}
         if(wParam==ID_SKIN_ANIMATION){if(!gPlaying)InvalidateRect(window,nullptr,FALSE);return 0;}
+        if(wParam==ID_LR2_SELECT_FADE) {
+            KillTimer(window,ID_LR2_SELECT_FADE);
+            // The song starts only if it is still the one chosen; otherwise the select screen comes back.
+            if(gLr2SelectFadeAt!=std::chrono::steady_clock::time_point{}&&selectedIndex()==gLr2SelectFadeIndex&&
+               !gPlaying&&!gLoading&&!gShowingResult&&!gSettingsWindow) {
+                gLr2SelectFadeFinishing=true;
+                beginSelectedChart(gLr2SelectFadePractice);
+                gLr2SelectFadeFinishing=false;
+            }
+            gLr2SelectFadeAt={};
+            gLr2SelectFadeIndex=-1;
+            InvalidateRect(window,nullptr,FALSE);
+            return 0;
+        }
         if(wParam==ID_LR2_RESULT_ANIMATION) {
             if(gShowingResult&&gLr2ResultScene) {
                 using namespace std::chrono;
@@ -7079,8 +7127,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if(gLr2ResultStart==std::chrono::steady_clock::time_point{})gLr2ResultStart=now;
             const double exitAge=gLr2ResultExitStart==std::chrono::steady_clock::time_point{}?-1.:
                 std::chrono::duration<double,std::milli>(now-gLr2ResultExitStart).count();
-            if(presentLr2Screen(*gLr2ResultScene,
-                std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count(),width,height,nullptr,exitAge)) {
+            const double resultElapsed=std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count();
+            sevenmania::skin::lr2::ScreenTimers resultTimers;
+            resultTimers.fadeout=exitAge;
+            resultTimers.updateScore=sevenmania::skin::lr2::resultUpdateAge(gLr2ResultScene->resultInput(),resultElapsed,gLr2ResultKeyAt);
+            if(presentLr2Screen(*gLr2ResultScene,resultElapsed,width,height,nullptr,resultTimers)) {
                 EndPaint(window,&ps);
                 return 0;
             }
@@ -7669,7 +7720,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             // Browse shortcuts also work while the list or hidden-files control owns focus.
             if (gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN &&
                 (message.wParam == VK_RETURN || message.wParam == VK_ESCAPE)) {
-                requestResultExit();
+                if ((message.lParam & (1LL << 30)) == 0) requestResultExit();
                 continue;
             }
             if (!gPlaying && !gShowingResult && !gSettingsWindow && !gPracticeWindow && !gLoading &&

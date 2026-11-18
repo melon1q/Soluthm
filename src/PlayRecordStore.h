@@ -33,6 +33,8 @@ struct PlayRecord {
     // bestExScore; minMissCount is the lowest BD+PR (plus unreached notes) of any play since. Play and
     // clear counts start with the first play saved in this format; noteCount is the chart's notes then.
     std::optional<std::array<int,5>> bestJudgements;
+    // PG, GR, GD, BD, PR of every play saved since this field was added, added up (LR2 select numbers 33-37).
+    std::optional<std::array<int,5>> totalJudgements;
     std::optional<int> minMissCount, playCount, clearCount, noteCount;
     RecordJudgement scoreJudgement,comboJudgement,clearJudgement;
     bool legacyClearUnknown{};
@@ -64,12 +66,39 @@ inline std::wstring recordSectionForPath(const std::wstring& path) {
     return L"Play_" + std::to_wstring(hash);
 }
 
+// Every record added up: LR2 select numbers 30-37 (beatoraja player_playcount .. player_poor).
+// Records written before a count existed add nothing to it.
+struct PlayRecordTotals {
+    long long playCount{}, clearCount{};
+    std::array<long long,5> judgements{};
+};
+
 struct PlayRecordStore {
     std::filesystem::path file;
     std::unordered_map<std::wstring, PlayRecord> records;
 
+    // Sums every record once and keeps the answer until the records change (load or save).
+    const PlayRecordTotals& totals() const {
+        if(!cachedTotals_) {
+            PlayRecordTotals sum;
+            for(const auto& [key,record]:records) {
+                if(!record.played)continue;
+                sum.playCount+=record.playCount.value_or(0);
+                sum.clearCount+=record.clearCount.value_or(0);
+                if(record.totalJudgements)
+                    for(std::size_t grade=0;grade<sum.judgements.size();++grade)sum.judgements[grade]+=(*record.totalJudgements)[grade];
+            }
+            cachedTotals_=sum;
+            ++totalsComputed_;
+        }
+        return *cachedTotals_;
+    }
+    // Number of times totals() summed the records; lets tests see the cache at work.
+    std::size_t totalsComputed() const noexcept {return totalsComputed_;}
+
     void load() {
         records.clear();
+        cachedTotals_.reset();
         if (file.empty()) return;
         DWORD capacity = 4096;
         std::vector<wchar_t> sections;
@@ -103,6 +132,7 @@ struct PlayRecordStore {
             record.noteCount=readCount(section,L"NoteCount");
             if(record.clearCount&&(!record.playCount||*record.clearCount>*record.playCount))record.clearCount.reset();
             record.bestJudgements=readJudgements(section);
+            record.totalJudgements=readJudgements(section,L"TotalJudgements");
             const int lamp=static_cast<int>(GetPrivateProfileIntW(section.c_str(),L"BestClearLamp",-1,file.c_str()));
             if(lamp>=static_cast<int>(RecordClearLamp::Failed) && lamp<=static_cast<int>(RecordClearLamp::Max)) {
                 wchar_t profile[128]{},gauge[128]{};
@@ -133,9 +163,9 @@ struct PlayRecordStore {
         return static_cast<int>(value);
     }
     // Five comma-separated counts; anything else is treated as not recorded.
-    std::optional<std::array<int,5>> readJudgements(const std::wstring& section) const {
+    std::optional<std::array<int,5>> readJudgements(const std::wstring& section,const wchar_t* key=L"BestJudgements") const {
         wchar_t text[64]{};
-        const DWORD length=GetPrivateProfileStringW(section.c_str(),L"BestJudgements",L"",text,64,file.c_str());
+        const DWORD length=GetPrivateProfileStringW(section.c_str(),key,L"",text,64,file.c_str());
         if(length==0||length>=63)return std::nullopt;
         std::array<int,5> counts{};
         const wchar_t* cursor=text;
@@ -166,6 +196,7 @@ struct PlayRecordStore {
         std::optional<int> missCount=std::nullopt,std::optional<int> noteCount=std::nullopt) {
         const auto key = normalizedRecordPath(chartPath);
         if (key.empty() || file.empty()) return false;
+        cachedTotals_.reset();
         auto& record = records[key];
         const bool validLamp=clearInfo && static_cast<int>(clearInfo->lamp)>=static_cast<int>(RecordClearLamp::Failed)
             && static_cast<int>(clearInfo->lamp)<=static_cast<int>(RecordClearLamp::Max)
@@ -189,6 +220,13 @@ struct PlayRecordStore {
         if(validJudgements&&exScore&&*exScore>=0&&
            (!previousBestEx||*exScore>*previousBestEx||(!record.bestJudgements&&*exScore==*previousBestEx)))
             record.bestJudgements=*judgements;
+        // Totals saturate at the largest int instead of wrapping.
+        if(validJudgements) {
+            auto total=record.totalJudgements.value_or(std::array<int,5>{});
+            for(std::size_t grade=0;grade<total.size();++grade)
+                total[grade]=static_cast<int>(std::min<long long>(std::numeric_limits<int>::max(),(long long)total[grade]+(*judgements)[grade]));
+            record.totalJudgements=total;
+        }
         if(missCount&&*missCount>=0)record.minMissCount=std::min(record.minMissCount.value_or(*missCount),*missCount);
         if(noteCount&&*noteCount>=0)record.noteCount=*noteCount;
         // A record from before these counts starts counting here; its earlier plays stay unknown.
@@ -204,10 +242,11 @@ struct PlayRecordStore {
                        std::pair{L"PlayCount",&record.playCount},std::pair{L"ClearCount",&record.clearCount},
                        std::pair{L"NoteCount",&record.noteCount}})
             if(*pair.second)WritePrivateProfileStringW(section.c_str(),pair.first,std::to_wstring(**pair.second).c_str(),file.c_str());
-        if(record.bestJudgements) {
+        for(auto pair:{std::pair{L"BestJudgements",&record.bestJudgements},std::pair{L"TotalJudgements",&record.totalJudgements}}) {
+            if(!*pair.second)continue;
             std::wstring counts;
-            for(const int count:*record.bestJudgements)counts+=(counts.empty()?L"":L",")+std::to_wstring(count);
-            WritePrivateProfileStringW(section.c_str(),L"BestJudgements",counts.c_str(),file.c_str());
+            for(const int count:**pair.second)counts+=(counts.empty()?L"":L",")+std::to_wstring(count);
+            WritePrivateProfileStringW(section.c_str(),pair.first,counts.c_str(),file.c_str());
         }
         WritePrivateProfileStringW(section.c_str(),L"LegacyClearUnknown",record.legacyClearUnknown?L"1":L"0",file.c_str());
         if(record.bestKnownClear) {
@@ -222,4 +261,7 @@ struct PlayRecordStore {
         }
         return true;
     }
+private:
+    mutable std::optional<PlayRecordTotals> cachedTotals_;
+    mutable std::size_t totalsComputed_{};
 };

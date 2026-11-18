@@ -27,6 +27,8 @@ public:
   owner_=target;if(target)target->CreateBitmap(D2D1::SizeU(w_,h_),pixels_,w_*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&gpu_);
  }
  void start(int milliseconds=kFixedMilliseconds){duration_=milliseconds/1000.;started_=std::chrono::steady_clock::now();}
+ // End the intro no later than milliseconds after it started.
+ void shorten(double milliseconds){duration_=std::min(duration_,milliseconds/1000.);}
  double elapsedMilliseconds()const{return started_==std::chrono::steady_clock::time_point{}?-1:
      std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started_).count();}
  bool active()const{const auto elapsed=elapsedMilliseconds();return elapsed>=0&&elapsed<duration_*1000;}
