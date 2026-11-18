@@ -6,16 +6,14 @@ Windows-only (MSVC, Win32, D3D11/WASAPI) C++20 BMS rhythm-game player, product n
 
 ## Build and test
 
-> The commands below still name `build-rmlui-song-list` (frozen, see Repo rules); substitute the build folder the user designates.
-
 ```powershell
 git submodule update --init --recursive      # third_party/RmlUi and freetype are required by default
-cmake -S . -B build-rmlui-song-list -G "Visual Studio 18 2026" -A x64
-cmake --build build-rmlui-song-list --config Release --target BmsPlayer --parallel 4
-ctest --test-dir build-rmlui-song-list -C Release --output-on-failure
+cmake -S . -B Build-Release -G "Visual Studio 18 2026" -A x64
+cmake --build Build-Release --config Release --target BmsPlayer --parallel 4
+ctest --test-dir Build-Release -C Release --output-on-failure
 ```
 
-- Single test: `ctest --test-dir build-rmlui-song-list -C Release -R BmsJudgementTests --output-on-failure`. Each test is its own executable target (`Bms*Tests`, `SevenMania*Tests`) defined in `CMakeLists.txt`/`cmake/*.cmake`; build the target first (`--target BmsJudgementTests`) since `--target BmsPlayer` alone does not build tests.
+- Single test: `ctest --test-dir Build-Release -C Release -R BmsJudgementTests --output-on-failure`. Each test is its own executable target (`Bms*Tests`, `SevenMania*Tests`) defined in `CMakeLists.txt`/`cmake/*.cmake`; build the target first (`--target BmsJudgementTests`) since `--target BmsPlayer` alone does not build tests.
 - `EXCLUDE_FROM_ALL` targets (`BmsPlayerProfile`, `BmsRenderTests`, `BmsPerformanceExperiment`, `BmsGameplayProfile`, `BmsOutputCadenceProfile`, …) are diagnostics/profiling and must be built explicitly.
 - No linter is configured; the compiler runs `/W4 /permissive-`.
 - Release builds use the Rust song-selection static lib (pinned in `rust-toolchain.toml`); Debug falls back to the C++ implementation (CRT mismatch), so behavior must stay equivalent across both.
@@ -23,7 +21,7 @@ ctest --test-dir build-rmlui-song-list -C Release --output-on-failure
 
 ## Repo rules (from AGENTS.md)
 
-- `build-rmlui-song-list/` is FROZEN as of 2026-11-09: do not build into it or overwrite its `BmsPlayer.exe`. The new deliverable build folder is not decided yet — ask the user before choosing one, and don't create feature-named executables. If the deliverable exe is locked by a running process, do not kill it or ship under another name — tell the user. Scratch build dirs and test exes are exempt.
+- `Build-Release/` is the main (deliverable) build folder as of 2026-11-18: the user-facing exe is `Build-Release/Release/BmsPlayer.exe`, built there in Release config — update the deliverable only there, and don't create feature-named executables. `build-rmlui-song-list/` is FROZEN as of 2026-11-09: do not build into it or overwrite its `BmsPlayer.exe`. If the deliverable exe is locked by a running process, do not kill it or ship under another name — tell the user. Scratch build dirs and test exes are exempt.
 - Small edits: don't auto-commit. Medium+ work (features, structural or multi-file changes): after implementing and verifying, commit only the related changes. Check `git status` and the staged diff first; never commit build outputs, distribution ZIPs, personal song folders (`Songs/`), or temp test output.
 - Summarize what you changed in the reply.
 
