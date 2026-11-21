@@ -317,7 +317,8 @@ bool presentLr2Select(int width,int height) {
             gLr2SelectActive=false;
             resetLr2SelectControls();
             gLr2SelectScene->releaseDevice();
-            gCompositionPresenter.reset();
+            // The LR2 decide screen draws on the same presenter; rebuilding it would only delay that screen.
+            if(!lr2DecideShowing())gCompositionPresenter.reset();
         }
         return false;
     }
@@ -380,7 +381,15 @@ void pressLr2OptionButton(int id,bool increment) {
         }
         case 57: postSetting(ID_SPEED,static_cast<int>(std::lround(gNoteSpeed*4))+(increment?1:-1));break;
         case 74: postSetting(ID_JUDGE_TIMING_OFFSET,gTimingOffsets.judgeMs+(increment?1:-1));break;
-        case 55: postSetting(ID_HI_SPEED_FIX,(static_cast<int>(gHiSpeedFix)+(increment?1:bms::hiSpeedFixCount-1))%bms::hiSpeedFixCount);break;
+        case 55: {
+            // Only the values the skin's picture shows (LR2 skins have five: OFF to MIN BPM, no CONSTANT).
+            const int shown=gLr2SelectScene?gLr2SelectScene->buttonStates(55):0;
+            const int count=shown>0?std::min(shown,bms::hiSpeedFixCount):bms::hiSpeedFixCount;
+            const int current=static_cast<int>(gHiSpeedFix);
+            const int next=current>=count?(increment?0:count-1):(current+(increment?1:count-1))%count;
+            postSetting(ID_HI_SPEED_FIX,next);
+            break;
+        }
         case 46: case 50:
             if(gLaneCoverPercent>0)laneCoverOn=gLaneCoverPercent;
             postSetting(ID_LANE_COVER,gLaneCoverPercent>0?0:laneCoverOn>0?laneCoverOn:20);

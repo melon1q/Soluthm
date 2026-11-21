@@ -32,7 +32,7 @@ void verifyLr2Play(const std::filesystem::path& output) {
     save(dir/L"bga.png",Bytes{255,0,0,255},1,1);
     const auto writeSkin=[&](bool missing) {
         std::ofstream skin(gLr2PlayFile);
-        skin<<"#INFORMATION,0,LR2 play test,SevenMania\n#IMAGE,notes.png\n#IMAGE,missing.png\n#IMAGE,digits.png\n"
+        skin<<"#INFORMATION,0,LR2 play test,SevenMania\n#CLOSE,400\n#IMAGE,notes.png\n#IMAGE,missing.png\n#IMAGE,digits.png\n"
             "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,640,480,0,255,0,0,60\n"
             "#SRC_BGA,0,0\n#DST_BGA,0,0,460,10,100,100,0,255,255,255,255,1,0,0,0,0,0,41\n"
             "#SRC_LINE,0,111,0,0,1,1,1,1\n#DST_LINE,0,0,20,350,350,1,0,255,255,255,255\n"
@@ -181,6 +181,16 @@ void verifyLr2Play(const std::filesystem::path& output) {
     capture=render(1.0);
     require((capture[340*640+(*lanes)[7].left+5]&0xffffff)!=60&&
         !gLr2PlayScene->noteSprite(7,1000).bitmap,"missing note image did not use native fallback");
+    gPaused=true;
+    quitPausedPlayback();
+    require(gPlaying&&!gPaused&&gLr2Play.endingClockPending&&gLr2Play.endingFailed,"pause QUIT starts LR2 fail animation");
+    render(1.0);
+    require(!gLr2Play.endingClockPending&&lr2HoldFinish(),"first fail frame starts the close timer");
+    gLr2Play.endingAt-=std::chrono::milliseconds(401);
+    finishPlayback();
+    require(!gPlaying&&gShowingResult&&gResultGaugeFailed,"pause QUIT reaches failed result");
+    gShowingResult=false;
+    resetResultFade();
     auto other=chart;other.mode=bms::ChartMode::FiveKey;
     loadLr2PlaySkin(other);
     require(!gLr2PlayScene,"LR2 7KEY skin leaked into 5KEY");
@@ -208,7 +218,9 @@ void verifyLr2Decide(const std::filesystem::path& output) {
     require(songEntryActive()&&gLr2DecideScene&&gLr2DecideScene->sceneMilliseconds()==3000,
         "type 6 LR2 scene and SCENETIME must load for song entry");
     ensureBackBuffer(nullptr,640,480);
+    require(gLr2DecideClockPending,"Decide clock waits for the first presented frame");
     require(presentLr2Decide(640,480),"LR2 Decide presenter");
+    require(!gLr2DecideClockPending&&songEntryActive(),"Decide clock starts on presentation");
     std::vector<std::uint32_t> pixels;
     require(gCompositionPresenter.captureLastFrame(pixels,640,480)&&
         (pixels[40*640+40]&0xffffff)==0xff&&(pixels[110*640+110]&0xffffff)==0,
@@ -225,6 +237,13 @@ void verifyLr2Decide(const std::filesystem::path& output) {
 void verifyLr2Result(const std::filesystem::path& output) {
     const auto dir=output/L"lr2-play";
     gLr2ResultFile=dir/L"result.lr2skin";
+    gLr2SelectActive=false;
+    captureBrowseBackdrop();
+    require(gResultBackdropValid,"native backdrop is available after capture");
+    gLr2SelectActive=true;
+    captureBrowseBackdrop();
+    require(!gResultBackdropValid,"LR2 transition discards the previous selection's backdrop");
+    gLr2SelectActive=false;
     std::ofstream(gLr2ResultFile)<<"#INFORMATION,7,Result test,SevenMania\n#IMAGE,digits.png\n"
         "#SRC_NUMBER,0,0,0,0,10,1,10,1,0,0,110,1,3\n"
         "#DST_NUMBER,0,0,20,20,20,20,0,255,255,255,255\n"
@@ -314,6 +333,11 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     const auto notes = root / L"Notes";
     const auto skin = root / L"play.semaskin";
     std::filesystem::create_directories(notes);
+    // A previous interrupted run may have left one of the generated sheets in this fixture.
+    for (const auto* name : {L"000-NoteGroup", L"001-NoteGroup", L"Default-NoteGroup", L"NoteGroup"}) {
+        for (const auto* ext : {L".png", L".ini"})
+            std::filesystem::remove(notes / (std::wstring(name) + ext));
+    }
     std::filesystem::copy_file(fixture, skin, std::filesystem::copy_options::overwrite_existing);
     save(notes / L"normal-white.png", Bytes{0, 0, 255, 255, 0, 0, 0, 0}, 2, 1);
     save(notes / L"scratch-red.png", Bytes{255, 0, 0, 255}, 1, 1);
@@ -564,11 +588,20 @@ void verifyNoteImages(const std::filesystem::path& fixture, const std::filesyste
     require(warnings.size() == 1 && gNoteImages.find(NotePart::Tap, false, 7), "Missing selected sheet was not reported");
     require(skinSettingDecode(skinSettingEncode(L"한글-1")) == L"한글-1" && skinSettingEncode(L"").empty(),
         "Sheet name setting round trip failed");
-    std::filesystem::remove(notes / L"000-NoteGroup.png");
-    std::filesystem::remove(notes / L"001-NoteGroup.png");
-    std::filesystem::remove(notes / L"000-NoteGroup.ini");
-    std::filesystem::remove(notes / L"001-NoteGroup.ini");
-    // The default skin ships its own 324x360 note sheet (Assets/Skins/DefaultSkin/Notes/NoteGroup.png).
+    // The upgrade keeps the old sheet beside the bundled replacement. Custom skins keep legacy precedence.
+    for (const auto* ext : {L".png", L".ini"}) {
+        std::filesystem::rename(notes / (std::wstring(L"000-NoteGroup") + ext), notes / (std::wstring(L"NoteGroup") + ext));
+        std::filesystem::rename(notes / (std::wstring(L"001-NoteGroup") + ext), notes / (std::wstring(L"Default-NoteGroup") + ext));
+    }
+    const auto checkAutoSheet = [&](bool bundled, std::uint32_t expected) {
+        const auto messages = gNoteImages.load(skin, {}, bundled);
+        const auto* tap = gNoteImages.find(NotePart::Tap, false, 7);
+        require(messages.empty() && tap && tap->pixels[0] == expected, "Incorrect automatic sheet after upgrade");
+    };
+    checkAutoSheet(true, 0xff00001eu);
+    checkAutoSheet(false, 0xff00000au);
+    std::filesystem::remove(notes / L"NoteGroup.png");
+    checkAutoSheet(true, 0xff00001eu);
     warnings = gNoteImages.load(defaultSkinPath());
     require(warnings.empty(), "The default skin's note sheet was rejected");
     require(gNoteImages.find(NotePart::Tap, false, 2) && gNoteImages.find(NotePart::Tap, false, 7) &&

@@ -143,7 +143,8 @@ bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
     if (gGdiPlusToken) {
         wchar_t sheet[1024]{};
         GetPrivateProfileStringW(L"Skin", L"NoteGroup", L"", sheet, 1024, gSettingsFile.c_str());
-        for (const auto& warning : gNoteImages.load(absolute, skinSettingDecode(sheet))) logSkinWarning(warning);
+        const bool bundledSkin = std::filesystem::equivalent(absolute, defaultSkinPath(), ec);
+        for (const auto& warning : gNoteImages.load(absolute, skinSettingDecode(sheet), bundledSkin)) logSkinWarning(warning);
     }
     for (const auto& warning : gSkinApplication.warnings()) logSkinWarning(warning);
     loadSkinHitEffects(absolute.parent_path(), gSkinApplication.hitSplash());

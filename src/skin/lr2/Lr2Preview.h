@@ -215,6 +215,8 @@ public:
     ID2D1Bitmap* updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision);
     std::size_t imageCount() const noexcept;
     std::size_t layerCount() const noexcept;
+    // States a select button's picture shows (the fewest among its layers), or 0 without that button.
+    int buttonStates(int id) const noexcept;
     // Indexed by SevenMania lane (see lr2Lane); lanes the key mode lacks have zero width.
     std::optional<std::array<PlayLane,16>> playLanes(int width,int height) const noexcept;
     // Draw the skin's SRC_AUTO_* notes, where it has them, instead of its usual notes.

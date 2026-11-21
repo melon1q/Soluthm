@@ -443,6 +443,14 @@ int main(int argc, char** argv) {
             clock.setFps(60);
             require(clock.fps()==60&&clock.waitMilliseconds(start)==0&&std::chrono::duration_cast<std::chrono::microseconds>(clock.period()).count()==16666,
                 "60 FPS select period");
+            for (const int hz : {144, 240}) {
+                clock.setRate(hz);
+                require(clock.due(start), "first transition frame is immediately due");
+                clock.advance(start);
+                const auto period = std::chrono::nanoseconds(1'000'000'000 / hz);
+                require(!clock.due(start + period - std::chrono::nanoseconds(1)) && clock.due(start + period),
+                    "transition clock uses the monitor period");
+            }
         }
         std::wcout << L"BmsCoreTests: all checks passed.\n";
         return 0;

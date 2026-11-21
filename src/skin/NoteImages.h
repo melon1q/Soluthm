@@ -92,7 +92,8 @@ public:
     // Returns human-readable warnings (ignored sheet, bad manifest values) for the host to log.
     // "sheetName" picks Notes/<sheetName>-NoteGroup.png; empty means Notes/NoteGroup.png, or else the
     // first <name>-NoteGroup.png in name order.
-    std::vector<std::wstring> load(const std::filesystem::path& skinFile, const std::wstring& sheetName = {}) {
+    std::vector<std::wstring> load(const std::filesystem::path& skinFile, const std::wstring& sheetName = {},
+                                   bool bundledSkin = false) {
         std::vector<std::wstring> warnings;
         constexpr std::array names{
             std::array<const wchar_t*, kPartCount>{L"normal.png", L"long-start.png", L"long-body.png", L"long-end.png", L"mine.png",
@@ -112,6 +113,9 @@ public:
         // Without Notes/NoteGroup.ini the sheet is the 324x360 ModernChic layout. The ini can
         // declare any other layout; see docs/SkinAssetFolders.md.
         auto sheetPath = notes / L"NoteGroup.png";
+        // An update can leave the former bundled sheet next to its named replacement.
+        if (bundledSkin && std::filesystem::is_regular_file(notes / L"Default-NoteGroup.png", ec))
+            sheetPath = notes / L"Default-NoteGroup.png";
         const auto namedSheets = skinNoteGroupFiles(notes.parent_path());
         bool chosen = false;
         if (!sheetName.empty()) {

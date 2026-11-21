@@ -306,6 +306,18 @@ PreviewScene::PreviewScene() : impl_(std::make_unique<Impl>()) {}
 PreviewScene::~PreviewScene() = default;
 std::size_t PreviewScene::imageCount() const noexcept {return impl_->images.size();}
 std::size_t PreviewScene::layerCount() const noexcept {return impl_->layers.size();}
+int PreviewScene::buttonStates(int id) const noexcept {
+    int fewest=0;
+    for(const auto& layer:impl_->layers) {
+        const auto& source=layer.source;
+        if(source.kind!=LayerKind::Button||source.parameters[0]!=id)continue;
+        const int count=layer.grid.columns*layer.grid.rows;
+        if(count<=1)continue; // one picture for every state
+        const int states=source.parameters[4]>0?source.parameters[4]:count;
+        if(states>0&&(fewest==0||states<fewest))fewest=states;
+    }
+    return fewest;
+}
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
 bool PreviewScene::hasLaneCover() const noexcept {return impl_->hasLaneCover;}
 void PreviewScene::setStretch(bool stretch) noexcept {
@@ -1719,11 +1731,13 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const int state=count==1?0:select->buttonState(id).value_or(0);
             const int states=source.parameters[4]>0?source.parameters[4]:count;
             const int cellsPerState=count/states;
-            if(!cellsPerState||state>=states)continue;
+            if(!cellsPerState)continue;
             const auto& grid=layer.grid;
             const int animation=(frame->sourceY-grid.y)/grid.height*grid.columns+(frame->sourceX-grid.x)/grid.width;
             const int animationCell=static_cast<int>(static_cast<std::int64_t>(animation)*cellsPerState/count);
-            if(!layer.transparent&&frame->alpha>0)cell(left,top,state*cellsPerState+animationCell);
+            // A value the picture has no cell for draws nothing, but the button stays clickable so the
+            // player can move on to a value it does show.
+            if(state<states&&!layer.transparent&&frame->alpha>0)cell(left,top,state*cellsPerState+animationCell);
             // The panel field: 0 always, -1 only while no panel is open, 1 or more only with that panel open.
             const int panelField=source.parameters[2];
             const bool panelAllows=panelField==0||(panelField<0?select->panel==0:select->panel==panelField);

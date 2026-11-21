@@ -99,6 +99,8 @@ void loadLr2Decide(const bms::Chart& chart) {
  gLr2DecideScene=loadLr2Screen(gLr2DecideFile,options,data);
 }
 
+bool lr2DecideShowing() {return gLoading&&songEntryActive()&&gLr2DecideScene!=nullptr;}
+
 // Scene time of the first key on the LR2 decide screen that skipped it, and of the first key on the
 // result screen (it shows the score update early); -1 before.
 double gLr2DecideSkipAt=-1;
@@ -220,7 +222,17 @@ bool presentLr2PlayLeadIn(int width,int height) {
  gPlaybackJob.painted=true;
  return true;
 }
+// The decide clock starts when its first frame is on screen: preparing the scene's textures takes
+// 150 ms or more, and starting earlier skipped the opening of the animation.
+bool gLr2DecideClockPending{};
+int gSongEntryDuration{};
 bool presentLr2Decide(int width,int height) {
+ if(gLr2DecideClockPending) {
+  if(!presentLr2Screen(*gLr2DecideScene,0,width,height))return false;
+  gLr2DecideClockPending=false;
+  gSongIntro.start(gSongEntryDuration);
+  return true;
+ }
  const double elapsed=gSongIntro.elapsedMilliseconds();
  sevenmania::skin::lr2::ScreenTimers timers;
  timers.fadeout=sevenmania::skin::lr2::decideFadeoutAge(gLr2DecideScene->sceneMilliseconds(),elapsed,gLr2DecideSkipAt);
@@ -259,6 +271,10 @@ void beginSongEntry(const bms::Chart& chart){
  }
 #endif
  gSongIntro.start(duration);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+ gSongEntryDuration=duration;
+ gLr2DecideClockPending=gLr2DecideScene!=nullptr;
+#endif
 }
 bool songEntryActive(){return gSongIntro.active();}
 // An LR2 decide screen with #SKIP ends early on a key once that many milliseconds (and #STARTINPUT) have

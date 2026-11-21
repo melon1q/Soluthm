@@ -15,6 +15,12 @@ public:
         period_ = std::chrono::nanoseconds(1'000'000'000LL / fps_);
         next_ = {};
     }
+    // Any rate from 30 to 360 FPS, for screens that follow the monitor (LR2 song entry, loading, result).
+    void setRate(int fps) noexcept {
+        fps_ = std::clamp(fps, 30, 360);
+        period_ = std::chrono::nanoseconds(1'000'000'000LL / fps_);
+        next_ = {};
+    }
     int fps() const noexcept { return fps_; }
     Clock::duration period() const noexcept { return period_; }
     bool due(Clock::time_point now) const noexcept { return now >= next_; }

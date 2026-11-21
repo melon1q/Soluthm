@@ -68,8 +68,7 @@ int runPlayerLoop() {
                 message.message == WM_KEYDOWN && message.wParam == VK_RETURN) {
                 if ((message.lParam & (1LL << 30)) == 0) {
                     gAudio.triggerEffect(L"click");
-                    if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup();
-                    else beginSelectedChart();
+                    startSelectedChartFromEnter(); // Shift = practice, Ctrl = autoplay.
                 }
                 continue;
             }
@@ -108,6 +107,7 @@ int runPlayerLoop() {
                 InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
             }
         } else {gSelectionAudio.stopMusic();if(!gBrowseMediaKey.empty())stopBrowseMedia();}
+        if (!(gLoading && gLoadResult.playback) && !gShowingResult) gTransitionClockActive = false; // re-read the monitor next time
         if (gPlaying && gPaused) {
             const DWORD waitResult = waitForPlaybackWork(nullptr, gShowResourceUsage ? 500 : INFINITE);
             if (gShowResourceUsage && waitResult == WAIT_TIMEOUT) {
@@ -141,8 +141,14 @@ int runPlayerLoop() {
             waitForPlaybackWork(timer, timer ? INFINITE : 1);
         } else if (gLoading && gLoadResult.playback) {
             pollPreparingPlayback();
-            InvalidateRect(gWindow,nullptr,FALSE);UpdateWindow(gWindow);
-            MsgWaitForMultipleObjectsEx(0,nullptr,16,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            tickTransitionFrame();
+            MsgWaitForMultipleObjectsEx(0,nullptr,transitionWaitMilliseconds(),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        } else if (gShowingResult && gLr2ResultScene) {
+            // The LR2 result's timer keeps handling its exit; its frames follow the monitor here.
+            tickTransitionFrame();
+            MsgWaitForMultipleObjectsEx(0,nullptr,transitionWaitMilliseconds(),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+#endif
         } else {
             const bool hasPeriodicBrowseWork = gBrowseBackgroundMode == 1 || gSongPreviewEnabled ||
                 gBrowseTextOverflow || gRmlSongList.needsAnimation()

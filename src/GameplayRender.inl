@@ -146,6 +146,7 @@ void drawGameScreen(HDC dc) {
            frame.judgementCounts[3]+frame.judgementCounts[4]==0)state.fullComboAt=gPlayhead;
         frame.fullComboAge=age(state.fullComboAt);
         frame.failedAge=frame.fadeoutAge=-1;
+        if(state.endingClockPending) {state.endingAt=std::chrono::steady_clock::now();state.endingClockPending=false;}
         if(state.endingAt!=std::chrono::steady_clock::time_point{})
             (state.endingFailed?frame.failedAge:frame.fadeoutAge)=
                 std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-state.endingAt).count();

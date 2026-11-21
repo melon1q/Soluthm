@@ -50,6 +50,11 @@ bool lr2HoldFinish() {
         if(state.endingMilliseconds<=0)return false;
         state.endingAt=now;
     }
+    // Not drawn yet; a second without a frame starts the clock anyway so the result still opens.
+    if(state.endingClockPending) {
+        if(now-state.endingAt<std::chrono::seconds(1))return true;
+        state.endingClockPending=false;state.endingAt=now;
+    }
     return now-state.endingAt<std::chrono::milliseconds(state.endingMilliseconds);
 }
 #endif
@@ -200,6 +205,23 @@ void quitPausedPlayback() {
         showBrowseView();
         return;
     }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // An LR2 skin plays its #CLOSE fail animation straight from the pause menu. Like a gauge fail the
+    // play stops where it is: the song stays paused and nothing is resumed or re-prepared first, which
+    // used to hold the picture for a moment before the result.
+    if(gPaused&&gLr2PlayScene&&!gLr2GpuFailed&&!gAccuracyRestartPending&&gLr2PlayScene->closeMilliseconds()>0) {
+        gPaused=false;
+        setSevenManiaSkinAnimationPaused(false);
+        for(HWND button:gPauseButtons)if(button)ShowWindow(button,SW_HIDE);
+        SetFocus(gWindow);
+        gPlayAbandoned=true;
+        finishPlayback(); // starts the ending and holds
+        if(lr2PlayEnding())gLr2Play.endingClockPending=true;
+        gFramePacer.reset(gTargetFps);
+        InvalidateRect(gWindow,nullptr,FALSE);
+        return;
+    }
+#endif
     resumePlayback();
     if (!gPlaying || gPaused) return; // resume failed and already left for song select
     gPlayAbandoned = true;

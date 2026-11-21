@@ -5,6 +5,7 @@
 #include "SkinRenderTestSupport.h"
 #include <d2d1_1.h>
 #include <array>
+#include <numeric>
 
 using namespace skin_test;
 using namespace sevenmania::skin::lr2;
@@ -420,6 +421,88 @@ int wmain(int argc,wchar_t** argv) try {
     const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     hr(initialized);
     struct Apartment {~Apartment(){CoUninitialize();}} apartment;
+    if(argc==3&&(std::wstring_view(argv[1])==L"--bench"||std::wstring_view(argv[1])==L"--bench-select")) {
+        // Frame cost of a 7KEY play (or select) skin on the GPU at 1920x1080: load, prepare, then draw/EndDraw times.
+        const bool selectBench=std::wstring_view(argv[1])==L"--bench-select";
+        Options options;
+        options.screen=selectBench?ScreenType::Select:ScreenType::Play7Key;
+        if(!selectBench)options.condition=[](int id)->std::optional<bool> {
+            PlayFrame state;
+            if(const auto enabled=state.option(std::abs(id)))return *enabled==(id>0);
+            return std::nullopt;
+        };
+        const auto t0=std::chrono::steady_clock::now();
+        auto result=parse(argv[2],options);
+        require(static_cast<bool>(result),"bench skin parses");
+        PreviewScene scene;
+        ScreenData song;
+        song.songText.fill(L"Text");
+        require(scene.load(*result.document,result.diagnostics,!selectBench,&song),"bench skin loads");
+        const auto t1=std::chrono::steady_clock::now();
+        struct GpuSurface : Surface {
+            ComPtr<ID2D1DeviceContext> drawing;
+            GpuSurface() : Surface(1920,1080,D3D_DRIVER_TYPE_HARDWARE) {
+                ComPtr<IDXGIDevice> dxgi;ComPtr<IDXGISurface> surface;ComPtr<ID2D1Device> d2d;ComPtr<ID2D1Bitmap1> bitmap;
+                hr(device.As(&dxgi));hr(texture.As(&surface));hr(D2D1CreateDevice(dxgi.Get(),nullptr,&d2d));
+                hr(d2d->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&drawing));
+                const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET|D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
+                hr(drawing->CreateBitmapFromDxgiSurface(surface.Get(),&properties,&bitmap));
+                drawing->SetTarget(bitmap.Get());drawing->SetDpi(96,96);
+            }
+        } gpu;
+        require(scene.prepare(gpu.drawing.Get()),"bench prepare");
+        const auto t2=std::chrono::steady_clock::now();
+        std::vector<double> draw,end;
+        PlayFrame play;
+        play.readyAge=play.playAge=0;play.gauge=50;play.bpm=150;play.noteCount=1000;
+        for(int frame=0;frame<600;++frame) {
+            const double ms=1000.+frame*1000./240;
+            play.playAge=play.readyAge=ms;play.rhythmAge=std::fmod(ms,400.);
+            play.combo=frame;play.judge=frame%5;play.judgementAge=std::fmod(ms,500.);
+            for(std::size_t lane=0;lane<8;++lane)play.keyOn[lane]=(frame+lane)%20<10?std::fmod(ms,300.):-1;
+            if(frame>=300)play.failedAge=(frame-300)*1000./240;
+            SelectFrame select;
+            if(selectBench) {
+                // A list moving one row every 8 frames: every visible title changes as it scrolls.
+                select.songSelected=true;select.keys=7;select.level=12;
+                for(std::size_t row=0;row<select.rows.size();++row) {
+                    select.rows[row].title=L"Song title number "+std::to_wstring(frame/8+row)+L" [ANOTHER]";
+                    select.rows[row].level=std::to_wstring((frame/8+row)%13);select.rows[row].body=1;select.rows[row].row=int(row);
+                }
+                select.scroll=float(8-frame%8)/8.f;select.selectionAge=ms;
+                select.song.songText.fill(L"Song title number "+std::to_wstring(frame/8));
+            }
+            const auto a=std::chrono::steady_clock::now();
+            gpu.drawing->BeginDraw();gpu.drawing->Clear(D2D1::ColorF(0,0,0));
+            scene.draw(gpu.drawing.Get(),ms,1920,1080,selectBench?nullptr:&play,DrawPass::All,selectBench?&select:nullptr,{});
+            const auto b=std::chrono::steady_clock::now();
+            hr(gpu.drawing->EndDraw());
+            // Wait for the GPU: read one pixel back so the time includes the GPU's own work.
+            gpu.context->CopyResource(gpu.staging.Get(),gpu.texture.Get());
+            D3D11_MAPPED_SUBRESOURCE mapped{};hr(gpu.context->Map(gpu.staging.Get(),0,D3D11_MAP_READ,0,&mapped));gpu.context->Unmap(gpu.staging.Get(),0);
+            const auto c=std::chrono::steady_clock::now();
+            draw.push_back(std::chrono::duration<double,std::milli>(b-a).count());
+            end.push_back(std::chrono::duration<double,std::milli>(c-b).count());
+        }
+        const auto stats=[](std::vector<double> v,const char* name) {
+            std::sort(v.begin(),v.end());
+            std::cout<<name<<" avg "<<std::accumulate(v.begin(),v.end(),0.)/v.size()<<" ms, p50 "<<v[v.size()/2]
+                     <<", p99 "<<v[v.size()*99/100]<<", max "<<v.back()<<"\n";
+        };
+        std::cout<<"images "<<scene.imageCount()<<", layers "<<scene.layerCount()
+                 <<", parse+load "<<std::chrono::duration<double,std::milli>(t1-t0).count()
+                 <<" ms, prepare "<<std::chrono::duration<double,std::milli>(t2-t1).count()<<" ms\n";
+        stats(draw,"draw (CPU)");stats(end,"EndDraw+GPU finish");
+        if(!selectBench) {
+            const auto p0=std::chrono::steady_clock::now();
+            int sink=0;
+            for(int i=0;i<1000;++i)if(const auto lanes=scene.playLanes(1920,1080))sink+=(*lanes)[0].noteBottom;
+            std::cout<<"playLanes "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-p0).count()/1000
+                     <<" ms per call ("<<sink<<")\n";
+        }
+        return 0;
+    }
     if(argc==3&&std::wstring_view(argv[1])==L"--report") {
         // Compatibility report: which commands, timers, options and assets a skin loses on load.
         Result result;
@@ -732,7 +815,9 @@ int wmain(int argc,wchar_t** argv) try {
     require(list&&list->slider==1&&list->sliderPosition(605,130)==.5f,"vertical list slider position");
     selection.keyMode=2;
     first.render(selectScene,0,nullptr,&selection);
-    require(!selectScene.selectControlAt(410,350),"button without a cell for its state is hidden");
+    // No cell for the state: nothing is drawn, but the button can still be clicked to move to a shown state.
+    first.pixel(410,350,0,0,0,"button without a cell for its state draws nothing");
+    require(selectScene.selectControlAt(410,350).has_value(),"button without a cell for its state stays clickable");
     selectScene.releaseDevice();
     require(!selectScene.selectControlAt(410,310),"controls are dropped with the device");
 
@@ -886,7 +971,9 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(510,430,255,255,255,"layer conditions are evaluated every frame");
     selection.gaugeCell=3;
     first.render(selectScene,0,nullptr,&selection);
-    require(!selectScene.selectControlAt(410,430),"gauge without a cell in this skin is not offered");
+    first.pixel(410,430,0,0,0,"gauge without a cell in this skin draws nothing");
+    require(selectScene.selectControlAt(410,430).has_value(),"gauge without a cell stays clickable so it can move on");
+    require(selectScene.buttonStates(40)>0&&selectScene.buttonStates(40)<=3,"button states follow the skin's cells");
     selectScene.releaseDevice();
 
     // Option panel: buttons, conditions, labels, setting numbers, key timers and fixed sliders.

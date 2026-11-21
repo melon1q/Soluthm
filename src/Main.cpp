@@ -410,6 +410,7 @@ int gLr2SelectFadeIndex=-1;
 bool gLr2SelectFadePractice{},gLr2SelectFadeAutoplay{},gLr2SelectFadeFinishing{};
 extern bool gLr2SelectActive;
 void loadLr2Result();
+bool lr2DecideShowing();
 std::array<std::wstring,8> gLr2RuntimeErrors;
 struct Lr2SceneLoad {
     std::unique_ptr<sevenmania::skin::lr2::PreviewScene> scene;
@@ -475,6 +476,9 @@ struct Lr2PlayState {
     std::chrono::steady_clock::time_point endingAt{};
     int endingMilliseconds{};
     bool endingFailed{};
+    // Pause QUIT: the ending's clock starts on the first frame drawn after the menu closes, so a slow
+    // first frame cannot use up the fail animation.
+    bool endingClockPending{};
     int judge=-1,noteCount{};
     bool hasLongNotes{},scoreGraph=true;
     // The best EX score before this play, which is also the target score (LR2's MY BEST target).
@@ -500,7 +504,7 @@ struct Lr2PlayState {
     void resetTimers(double time) {
         keyOn.fill(-1);keyOff.fill(-1);bomb.fill(-1);counts.fill(0);
         judge=judge2P=-1;judgeSide=0;judgeAt=judgeAt2P=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
-        gaugeSamples=0;endingAt={};endingMilliseconds=0;endingFailed=false;
+        gaugeSamples=0;endingAt={};endingMilliseconds=0;endingFailed=endingClockPending=false;
         // A restart begins at the song itself: timers 0, 40 and 41 start together again.
         sceneLead=readyLead=0;
         allJudgedAt=-1;
@@ -599,6 +603,7 @@ HBITMAP gResultBackdropBitmap{};
 HGDIOBJ gResultBackdropOriginalBitmap{};
 void* gResultBackdropPixels{};
 int gResultBackdropWidth{}, gResultBackdropHeight{};
+bool gResultBackdropValid{};
 HDC gBgaBackplateDc{};
 HBITMAP gBgaBackplateBitmap{};
 HGDIOBJ gBgaBackplateOriginalBitmap{};
@@ -1798,7 +1803,7 @@ bool navigateSongFolder(bool back=false) {
     return true;
 }
 
-UINT songListAnimationIntervalMs() {
+int monitorRefreshHz() {
     int refreshHz = 60;
     if (gWindow) {
         const HMONITOR monitor = MonitorFromWindow(gWindow, MONITOR_DEFAULTTONEAREST);
@@ -1808,8 +1813,23 @@ UINT songListAnimationIntervalMs() {
             EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
             refreshHz = static_cast<int>(mode.dmDisplayFrequency);
     }
-    return static_cast<UINT>(std::clamp(static_cast<int>(std::lround(1000.0 / refreshHz)), 4, 16));
+    return refreshHz;
 }
+UINT songListAnimationIntervalMs() {
+    return static_cast<UINT>(std::clamp(static_cast<int>(std::lround(1000.0 / monitorRefreshHz())), 4, 16));
+}
+// Frame clock of the screens between select and play (song entry, loading lead-in, result). They used
+// to repaint every 16 ms, which looked choppy on high refresh monitors; now they follow the monitor.
+SelectFrameClock gTransitionFrameClock;
+bool gTransitionClockActive{};
+void tickTransitionFrame() {
+    if(!gTransitionClockActive) {gTransitionFrameClock.setRate(monitorRefreshHz());gTransitionClockActive=true;}
+    const auto now=SelectFrameClock::Clock::now();
+    if(!gTransitionFrameClock.due(now))return;
+    gTransitionFrameClock.advance(now);
+    InvalidateRect(gWindow,nullptr,FALSE);UpdateWindow(gWindow);
+}
+DWORD transitionWaitMilliseconds() {return gTransitionFrameClock.waitMilliseconds(SelectFrameClock::Clock::now());}
 
 void scheduleSongListAnimationTimer() {
     if (!gWindow || gPlaying || gShowingResult || gLoading) return;
@@ -2244,7 +2264,10 @@ void beginSelectedChart(bool practice, bool autoplay) {
         if(!gLr2SelectFadeFinishing)return; // Already fading toward a song.
         gLr2SelectFadeAt={};
         decided=true;
+    // With an LR2 decide screen next, the screen changes at once with the decide sound: waiting for the
+    // select fade put the entry screen about half a second behind its sound.
     } else if(gLr2SelectActive&&gLr2SelectScene&&gLr2SelectScene->fadeoutMilliseconds()>0&&!gNoInputBenchmark&&
+              !(gIntroEnabled&&!gLr2DecideFile.empty())&&
               SetTimer(gWindow,ID_LR2_SELECT_FADE,static_cast<UINT>(gLr2SelectScene->fadeoutMilliseconds()),nullptr)) {
         gLr2SelectFadeAt=std::chrono::steady_clock::now();
         gLr2SelectFadeIndex=index;

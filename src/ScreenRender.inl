@@ -136,7 +136,7 @@ unsigned playbackTitleOpacity(std::chrono::steady_clock::time_point now) {
 void drawPlaybackLoadingScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
     const int width = client.right - client.left, height = client.bottom - client.top;
-    if (gResultBackdropDc && gResultBackdropBitmap && width == gResultBackdropWidth && height == gResultBackdropHeight)
+    if (gResultBackdropValid && width == gResultBackdropWidth && height == gResultBackdropHeight)
         BitBlt(dc, 0, 0, width, height, gResultBackdropDc, 0, 0, SRCCOPY);
     else drawBrowseScreen(dc);
     if (gLoadResult.index < 0 || gLoadResult.index >= static_cast<int>(gCharts.size())) return;
@@ -151,6 +151,11 @@ void drawPlaybackLoadingScreen(HDC dc) {
 }
 
 void captureBrowseBackdrop() {
+    gResultBackdropValid = false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // The native loading fallback draws the current selection when there is no fresh capture.
+    if (gLr2SelectActive && !gLr2ResultFile.empty()) return;
+#endif
     RECT client{};
     if (!gWindow || !GetClientRect(gWindow, &client)) return;
     const int width = client.right, height = client.bottom;
@@ -227,6 +232,7 @@ void captureBrowseBackdrop() {
     if (blurBitmap) DeleteObject(blurBitmap);
     if (blurDc) DeleteDC(blurDc);
     ReleaseDC(gWindow, windowDc);
+    gResultBackdropValid = true;
 }
 
 void drawResultScreen(HDC dc) {
@@ -236,7 +242,7 @@ void drawResultScreen(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;
-    if (gResultBackdropDc && gResultBackdropBitmap && width == gResultBackdropWidth && height == gResultBackdropHeight)
+    if (gResultBackdropValid && width == gResultBackdropWidth && height == gResultBackdropHeight)
         BitBlt(dc, 0, 0, width, height, gResultBackdropDc, 0, 0, SRCCOPY);
     else {
         fillRect(dc, client, RGB(16, 20, 28));

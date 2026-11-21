@@ -10,7 +10,9 @@ void updatePlaybackFrame() {
     // Nothing is judged while the skin's ending runs; only the picture moves.
     if(lr2PlayEnding()) {
         finishPlayback();
-        if(gPlaying)InvalidateRect(gWindow,nullptr,FALSE);
+        // Paint now like a normal frame: a WM_PAINT left in the queue arrives during the next input
+        // pump, which drops it, and the ending would never be drawn.
+        if(gPlaying){InvalidateRect(gWindow,nullptr,FALSE);HUD_SCOPE(PaintDispatch);UpdateWindow(gWindow);}
         return;
     }
     sampleLr2ResultGauge();
