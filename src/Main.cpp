@@ -309,7 +309,7 @@ HWND gTimingHintChoice{};
 HWND gAccuracyLimitChoice{},gSummaryAccuracyLimit{};
 HWND gSummaryFps{}, gSummaryBga{}, gSummarySpeed{}, gSummaryJudgement{}, gSummaryScreenMode{}, gSummaryGauge{};
 HWND gSoundBufferChoice{}, gAudioOutputModeChoice{};
-HWND gBrowseBackgroundChoice{}, gCustomBackgroundLabel{}, gBackgroundBlurSlider{}, gBackgroundBlurValue{};
+HWND gBrowseBackgroundChoice{}, gBackgroundBlurSlider{}, gBackgroundBlurValue{};
 HWND gBackgroundOpacitySlider{}, gBackgroundOpacityValue{}, gSongPreviewChoice{}, gPreviewVolumeSlider{}, gPreviewVolumeValue{};
 HWND gCpuLimitSlider{}, gCpuLimitValue{}, gMemoryLimitSlider{}, gMemoryLimitValue{}, gGpuLimitSlider{}, gGpuLimitValue{}, gResourceUsageChoice{}, gCpuPerformanceChoice{};
 HWND gComboTextYSlider{}, gComboTextYValue{}, gJudgementTextYSlider{}, gJudgementTextYValue{};
@@ -642,6 +642,13 @@ bms::ui::RmlSettingsHost gRmlSettingsPage;
 bool gRmlSettingsPageEnabled = bms::ui::RmlSettingsHost::available();
 bool gRmlSettingsPageActive{}, gRmlSettingsPageFailed{}, gNativeSettingsFallback{};
 std::filesystem::path gRmlSettingsAssetRoot;
+struct Lr2ChartSummary {
+    int judgementNotes{};
+    bool hasLongNotes{};
+    double minBpm{}, maxBpm{};
+};
+// UI-thread cache keyed by the current library's chart indices.
+std::unordered_map<size_t, Lr2ChartSummary> gLr2ChartSummaries;
 PlayRecordStore gPlayRecordStore;
 // Aliases kept so host code and the tests that include Main.cpp see the same names.
 std::unordered_map<std::wstring, PlayRecord>& gPlayRecords = gPlayRecordStore.records;
@@ -943,6 +950,7 @@ void restorePracticeNotes() {
     if (gPracticeNotesChartIndex >= 0 && gPracticeNotesChartIndex < static_cast<int>(gCharts.size())) {
         auto& chart = gCharts[static_cast<size_t>(gPracticeNotesChartIndex)];
         chart.notes = std::move(gPracticeOriginalNotes);
+        gLr2ChartSummaries.erase(gPracticeNotesChartIndex);
         chart.durationSeconds = gPracticeOriginalDuration;
     }
     gPracticeOriginalNotes.clear();
@@ -1484,15 +1492,6 @@ std::filesystem::path executableFolder() {
     return std::filesystem::path(buffer).parent_path();
 }
 
-std::filesystem::path loadLastLibraryFolder() {
-    if (gSettingsFile.empty()) return {};
-    std::wstring value(32768, L'\0');
-    const DWORD length = GetPrivateProfileStringW(L"Library", L"LastFolder", L"", value.data(), static_cast<DWORD>(value.size()), gSettingsFile.c_str());
-    if (length == 0 || length >= value.size()) return {};
-    value.resize(length);
-    return std::filesystem::path(value);
-}
-
 void initializeSettingsPath() {
     std::wstring overridePath(32768, L'\0');
     const DWORD overrideLength = GetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH", overridePath.data(), static_cast<DWORD>(overridePath.size()));
@@ -1514,6 +1513,7 @@ void initializeSettingsPath() {
 void loadPlayRecords() { gPlayRecordStore.load(); }
 
 void rebuildChartRecordKeys() {
+    gLr2ChartSummaries.clear();
     gChartRecordKeys.resize(gCharts.size());
     for (size_t i = 0; i < gCharts.size(); ++i) gChartRecordKeys[i] = normalizedRecordPath(gCharts[i].path);
 }
@@ -1528,13 +1528,6 @@ void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsign
     if (gPlayRecordStore.save(chartPath, cleared, maxCombo, accuracyScore, spec, rank, std::nullopt, gResultScore.exScore(),
             gResultScore.judgementCounts(), gResultScore.missCount(), gResultScore.noteCount()) && gList)
         InvalidateRect(gList, nullptr, FALSE);
-}
-
-std::wstring recordAccuracyText(int score) {
-    const int hundredths = (std::clamp(score, 0, 1'000'000) + 50) / 100;
-    const int fraction = hundredths % 100;
-    return L"정확도  " + std::to_wstring(hundredths / 100) + L"." + (fraction < 10 ? L"0" : L"") +
-        std::to_wstring(fraction) + L"%";
 }
 
 int selectedGroupIndex() {
@@ -2054,6 +2047,7 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     ListView_DeleteAllItems(gList);
     gCharts.clear();
     gChartRecordKeys.clear();
+    gLr2ChartSummaries.clear();
     updateHiddenSongsVisibility();
     gShowHiddenCharts = false;
     gBrowseSelections.fill(-1);
@@ -2122,10 +2116,6 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     catch (...) { gLoadResult.error = L"곡 폴더를 읽지 못했습니다. 폴더 경로를 확인하세요."; }
     PostMessageW(gWindow, WM_LOAD_FINISHED, 0, 0);
     });
-}
-
-void scanFolder(const std::filesystem::path& folder) {
-    scanFolders({folder});
 }
 
 void releaseBgaBackplate() {

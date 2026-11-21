@@ -49,6 +49,27 @@ int wmain(int argc,wchar_t** argv) {
     Gdiplus::GdiplusStartupInput input;Gdiplus::GdiplusStartup(&gGdiPlusToken,&input,nullptr);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     int result=0;
     try {
+        gCharts.resize(1);
+        auto& chartForSummary = gCharts.front();
+        chartForSummary.initialBpm = 120;
+        chartForSummary.notes = {{0, 1.0}};
+        rebuildChartRecordKeys();
+        require(lr2ChartSummary(0).judgementNotes == 1 && !lr2ChartSummary(0).hasLongNotes,
+                "single-note select summary");
+        chartForSummary.notes.front().lengthSeconds = 1.0;
+        chartForSummary.notes.front().mode = bms::LongNoteMode::CN;
+        chartForSummary.tempos = {{0, 95}, {1, 180}};
+        rebuildChartRecordKeys(); // Library replacement can reuse the same index and note count.
+        const auto& summary = lr2ChartSummary(0);
+        require(summary.judgementNotes == 2 && summary.hasLongNotes && summary.minBpm == 95 && summary.maxBpm == 180,
+                "refreshed select summary");
+        PlayRecord oldRecord{};
+        oldRecord.bestExScore = 3;
+        require(lr2RecordNotes(&oldRecord, 0) == 2, "legacy EX score uses chart count");
+        oldRecord.noteCount = 7;
+        require(lr2RecordNotes(&oldRecord, 0) == 7, "saved record count takes precedence");
+        gCharts.clear();
+        rebuildChartRecordKeys();
         std::filesystem::copy_file(argv[1],config);gSettingsFile=config;
         const auto theme=output/L"Theme/T";
         writeText(theme/L"play.lr2skin","#INFORMATION,0,Test Play,Author\n#CUSTOMOPTION,Side,900,Left,Right\n"

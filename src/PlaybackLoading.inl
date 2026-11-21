@@ -13,6 +13,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gLoadResult.chart.previewStartSeconds = gCharts[static_cast<size_t>(index)].previewStartSeconds;
     gLoadResult.chart.previewDurationSeconds = gCharts[static_cast<size_t>(index)].previewDurationSeconds;
     gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
+    gLr2ChartSummaries.erase(index);
     auto& playingChart = gCharts[static_cast<size_t>(index)];
     gChartOptions=bms::forcedOptions(playingChart);gAuthoredCoverPercent=0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS

@@ -84,14 +84,31 @@ int lr2ClearLamp(const PlayRecord* record) {
     return record->cleared?3:1;
 }
 
+const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex) {
+    const auto found = gLr2ChartSummaries.find(chartIndex);
+    if (found != gLr2ChartSummaries.end()) return found->second;
+
+    const auto& chart = gCharts[chartIndex];
+    Lr2ChartSummary summary;
+    summary.judgementNotes = static_cast<int>(std::min<size_t>(bms::judgementNoteCount(chart), INT32_MAX));
+    summary.hasLongNotes = std::any_of(chart.notes.begin(), chart.notes.end(),
+        [](const auto& note) { return note.longNote(); });
+    summary.minBpm = summary.maxBpm = chart.initialBpm;
+    for (const auto& tempo : chart.tempos) {
+        summary.minBpm = std::min(summary.minBpm, tempo.bpm);
+        summary.maxBpm = std::max(summary.maxBpm, tempo.bpm);
+    }
+    return gLr2ChartSummaries.emplace(chartIndex, summary).first->second;
+}
+
 // Notes the record's EX score is out of: the count saved with the record, else (older records) the
 // chart's when its notes are loaded. Library rows may hold only metadata, and the bars ask every frame,
 // so the notes are scanned only for an older record with an EX score. 0 when unknown.
-int lr2RecordNotes(const PlayRecord* record,const bms::Chart& chart) {
+int lr2RecordNotes(const PlayRecord* record, size_t chartIndex) {
     if(!record)return 0;
     if(record->noteCount)return *record->noteCount;
     if(!record->bestExScore)return 0;
-    return static_cast<int>(std::min<std::size_t>(bms::judgementNoteCount(chart),INT32_MAX));
+    return lr2ChartSummary(chartIndex).judgementNotes;
 }
 
 // Bar rank: 0 without a score, then 1 F up to 8 AAA in ninths of the maximum EX score, as LR2 ranks it.
@@ -175,25 +192,14 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         frame.keys=keyCounts[std::min<std::size_t>(static_cast<std::size_t>(chart.mode),keyCounts.size()-1)];
         frame.judgeRank=chart.rankDefaulted?-1:chart.rank;
         frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
-        // Scanning the notes is too slow to repeat every frame; the answer only changes with the selection.
-        static const bms::Chart* scanned=nullptr;
-        static std::size_t scannedNotes=0;
-        static bool scannedLongNotes=false;
-        if(scanned!=&chart||scannedNotes!=chart.notes.size()) {
-            scanned=&chart;
-            scannedNotes=chart.notes.size();
-            scannedLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
-        }
-        frame.hasLongNotes=scannedLongNotes;
-        frame.song.numbers.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
-        frame.song.numbers.minBpm=frame.song.numbers.maxBpm=chart.initialBpm;
-        for(const auto& tempo:chart.tempos) {
-            frame.song.numbers.minBpm=std::min(frame.song.numbers.minBpm,tempo.bpm);
-            frame.song.numbers.maxBpm=std::max(frame.song.numbers.maxBpm,tempo.bpm);
-        }
+        const auto& summary = lr2ChartSummary(index);
+        frame.hasLongNotes = summary.hasLongNotes;
+        frame.song.numbers.noteCount = summary.judgementNotes;
+        frame.song.numbers.minBpm = summary.minBpm;
+        frame.song.numbers.maxBpm = summary.maxBpm;
         frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
         if(const auto* record=playRecordForChart(index)) {
-            const int notes=lr2RecordNotes(record,chart);
+            const int notes=lr2RecordNotes(record,index);
             frame.clearLamp=lr2ClearLamp(record);
             frame.rank=lr2BarRank(record,notes);
             frame.song.numbers.maxCombo=static_cast<int>(record->maxCombo);
@@ -287,7 +293,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
             visual.levelValue=lr2ChartLevel(chart);
             const auto* record=playRecordForChart(chartIndex);
             visual.lamp=lr2ClearLamp(record);
-            visual.rank=lr2BarRank(record,lr2RecordNotes(record,chart));
+            visual.rank=lr2BarRank(record,lr2RecordNotes(record,chartIndex));
         } else {
             wchar_t label[1024]{};
             ListView_GetItemText(gList,row,1,label,1024);
