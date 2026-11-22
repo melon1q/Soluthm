@@ -7,6 +7,7 @@
 #include "BgaSourceImage.h"
 #include "VideoNv12.h"
 #include "Lr2FrameScale.h"
+#include "Lr2HybridUpscale.h"
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dcomp.h>
@@ -72,6 +73,8 @@ class CompositionPresenter {
     std::optional<std::size_t> outputOverlayBoundary_;
     std::optional<sevenmania::skin::lr2::FrameScale> frameScale_;
     Ptr<ID2D1Bitmap1> nativeFrame_, nativeBackdrop_;
+    Ptr<ID3D11Texture2D> nativeHybridTexture_;
+    Lr2HybridUpscale hybridUpscale_;
     D2D1_SIZE_U failedNativeSize_{};
     bool upscaleDrawFailed_{};
     static LRESULT CALLBACK outputProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -250,6 +253,7 @@ public:
         frameOverlay_=nullptr;frameForeground_=nullptr;frameIntro_=nullptr;
         frameScale_.reset(); outputOverlayBoundary_.reset();
         nativeFrame_.Reset(); nativeBackdrop_.Reset(); failedNativeSize_={};
+        nativeHybridTexture_.Reset(); hybridUpscale_={};
         lowLatency_.detach();
         hybridLayer_.Reset(); hybridLayerPixels_.reset(); uploadedLayerPixels_.reset();
         sourceBackdrop_.Reset(); hybridSource_.reset(); uploadedSource_.reset();
@@ -367,7 +371,8 @@ public:
         return true;
     }
     void retryUpscale() noexcept { upscaleDrawFailed_=false; failedNativeSize_={}; }
-    bool setFrameUpscale(const sevenmania::skin::lr2::FrameScale& scale, bool cpuBackdrop) {
+    bool setFrameUpscale(sevenmania::skin::lr2::FrameScale scale, bool cpuBackdrop) {
+        using sevenmania::skin::lr2::UpscaleFilter;
         if (upscaleDrawFailed_ || (!modernDrawing_ && !overlayOnly_) || !drawingTarget_ ||
             scale.width>width_ || scale.height>height_) return false;
         const auto size=D2D1::SizeU(scale.width,scale.height);
@@ -376,11 +381,35 @@ public:
         auto* target=static_cast<ID2D1DeviceContext*>(drawingTarget_.Get());
         const auto format=D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE);
         HRESULT hr=S_OK;
+        if (scale.filter==UpscaleFilter::Hybrid && hybridUpscale_.enabled()) {
+            if (!nativeHybridTexture_) {
+                D3D11_TEXTURE2D_DESC texture{};
+                texture.Width=size.width; texture.Height=size.height;
+                texture.MipLevels=texture.ArraySize=1;
+                texture.Format=format.format;
+                texture.SampleDesc.Count=1;
+                texture.BindFlags=D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+                Ptr<ID3D11Texture2D> native;
+                Ptr<IDXGISurface> surface;
+                Ptr<ID2D1Bitmap1> bitmap;
+                if (SUCCEEDED(device_->CreateTexture2D(&texture,nullptr,&native)) &&
+                    SUCCEEDED(native.As(&surface)) &&
+                    SUCCEEDED(target->CreateBitmapFromDxgiSurface(surface.Get(),
+                        D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,format,96,96),&bitmap)) &&
+                    hybridUpscale_.prepare(device_.Get(),native.Get(),frame_.Get())) {
+                    nativeHybridTexture_=native;
+                    nativeFrame_=bitmap;
+                } else hybridUpscale_.disable();
+            }
+        }
+        if (scale.filter==UpscaleFilter::Hybrid && !hybridUpscale_.enabled()) scale.filter=UpscaleFilter::Bicubic;
         if (!nativeFrame_ || !matches(nativeFrame_->GetPixelSize())) {
             nativeFrame_.Reset(); nativeBackdrop_.Reset();
+            nativeHybridTexture_.Reset(); hybridUpscale_.releaseInput();
             hr=target->CreateBitmap(size,nullptr,0,
                 D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,format,96,96),&nativeFrame_);
         }
+        if (nativeBackdrop_ && !matches(nativeBackdrop_->GetPixelSize())) nativeBackdrop_.Reset();
         if (SUCCEEDED(hr)&&cpuBackdrop&&!nativeBackdrop_) {
             hr=target->CreateBitmap(size,nullptr,0,
                 D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,format,96,96),&nativeBackdrop_);
@@ -800,8 +829,17 @@ private:
             if (nativeCpuBackdrop) modern->DrawBitmap(nativeBackdrop_.Get(),
                 D2D1::RectF(0,0,float(drawWidth),float(drawHeight)),1,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
+        HRESULT nativeDraw=S_OK;
         const auto finishUpscale=[&] {
             if (!modern) return;
+            if (scale->filter==sevenmania::skin::lr2::UpscaleFilter::Hybrid) {
+                nativeDraw=modern->EndDraw();
+                modern->SetTarget(output.Get());
+                if (SUCCEEDED(nativeDraw)) hybridUpscale_.draw(context_.Get(),*scale);
+                modern->BeginDraw();
+                modern=nullptr;
+                return;
+            }
             modern->SetTarget(output.Get());
             modern->Clear(D2D1::ColorF(D2D1::ColorF::Black));
             const auto destination=D2D1::RectF(scale->x,scale->y,scale->x+scale->outputWidth,scale->y+scale->outputHeight);
@@ -872,6 +910,6 @@ private:
         }
         if(frameIntro_)frameIntro_(drawingTarget_.Get(),width_,height_); // Above the full-frame CPU foreground too.
         HRESULT drawn;{HUD_SCOPE(D2DEnd);drawn = drawingTarget_->EndDraw();}
-        return SUCCEEDED(uploaded) && SUCCEEDED(drawn);
+        return SUCCEEDED(nativeDraw) && SUCCEEDED(uploaded) && SUCCEEDED(drawn);
     }
 };

@@ -47,8 +47,8 @@ public:
         }
         if (id == 1025 || (id >= 1270 && id <= 1274) || id == 1039 || id == 1044 || id == 1047 || (id >= 1200 && id <= 1206))
             return value == 0 || value == 1;
-        if (id == 1023 || id == 1024 || id == 1029 || id == 1275) return value >= 0 && value <= 2;
-        if (id == 1026 || id == 1035) return value >= 0 && value <= 3;
+        if (id == 1023 || id == 1024 || id == 1029) return value >= 0 && value <= 2;
+        if (id == 1026 || id == 1035 || id == 1275) return value >= 0 && value <= 3;
         if (id == 1027) return value == 36;   // the note height is fixed to the sheet cell height
         if (id == 1034) return value == 32 || value == 64 || value == 128 || value == 256 || value == 512 || value == 1024;
         if (id >= 1100 && id <= 1107) return value >= 0 && value < 10;

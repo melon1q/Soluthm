@@ -401,7 +401,8 @@ bool gDirectCompositionEnabled = true;
 bool gLr2Stretch{};
 using sevenmania::skin::lr2::UpscaleFilter;
 UpscaleFilter gLr2UpscaleFilter{};
-constexpr std::array<const wchar_t*,3> lr2UpscaleLabels{L"기존 방식", L"Bicubic (쌍입방)", L"Nearest neighbor (최근접)"};
+constexpr std::array<const wchar_t*,4> lr2UpscaleLabels{
+    L"기존 방식", L"Bicubic (쌍입방)", L"Nearest neighbor (최근접)", L"하이브리드 (SD · 실험적)"};
 CompositionPresenter gCompositionPresenter;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 std::filesystem::path gLr2PlayFile;

@@ -5,10 +5,15 @@
 
 namespace sevenmania::skin::lr2 {
 
-enum class UpscaleFilter { Original, Bicubic, Nearest };
+enum class UpscaleFilter { Original, Bicubic, Nearest, Hybrid };
 
 constexpr UpscaleFilter upscaleFilterFromSetting(unsigned value) noexcept {
-    return value == 1 ? UpscaleFilter::Bicubic : value == 2 ? UpscaleFilter::Nearest : UpscaleFilter::Original;
+    switch (value) {
+    case 1: return UpscaleFilter::Bicubic;
+    case 2: return UpscaleFilter::Nearest;
+    case 3: return UpscaleFilter::Hybrid;
+    default: return UpscaleFilter::Original;
+    }
 }
 
 struct FrameScale {
@@ -33,6 +38,7 @@ inline std::optional<FrameScale> frameScale(UpscaleFilter filter, int width, int
     if ((stretch ? std::max(sx, sy) : fit) <= 1.f) return std::nullopt;
     const float w = stretch ? float(outputWidth) : width * fit;
     const float h = stretch ? float(outputHeight) : height * fit;
+    if (filter == UpscaleFilter::Hybrid && width == 1280) filter=UpscaleFilter::Bicubic;
     return FrameScale{filter, width, height, (outputWidth - w) / 2, (outputHeight - h) / 2, w, h};
 }
 

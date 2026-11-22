@@ -88,9 +88,9 @@ struct GpuTestAccess {
         require(hd&&hd->x==0&&hd->outputHeight==900,"HD stretch with fractional scale");
         const auto wide=frameScale(UpscaleFilter::Nearest,640,480,1366,768,false);
         require(wide&&std::abs(wide->x-171.f)<.01f,"fractional SD scale centered");
-        float x=683,y=384;
-        wide->toCanvas(x,y);
-        require(std::abs(x-320)<.01f&&std::abs(y-240)<.01f,"client pointer did not map to native canvas");
+        float pointerX=683,pointerY=384;
+        wide->toCanvas(pointerX,pointerY);
+        require(std::abs(pointerX-320)<.01f&&std::abs(pointerY-240)<.01f,"client pointer did not map to native canvas");
 
         CompositionPresenter renderer;
         renderer.setModernDrawing(true);
@@ -147,7 +147,129 @@ struct GpuTestAccess {
             (pixels[0]&0xffffffu)==0x204060u,"original drawing did not recover after a failed upscale");
         renderer.retryUpscale();
         require(renderer.setFrameUpscale(*sd,true),"changing the filter did not allow upscale recreation");
+
+#if BMS_HAS_LR2_HYBRID
+        std::vector<uint32_t> hybridPixels;
+        for (const auto filter:{UpscaleFilter::Hybrid,UpscaleFilter::Bicubic}) {
+            require(renderer.prepare(window,size,size),"hybrid output prepare failed");
+            const auto scale=frameScale(filter,640,480,size,size,false);
+            require(scale&&renderer.setFrameUpscale(*scale,true)&&renderer.frameScale_->filter==filter,
+                "hybrid source or shader failed to initialize");
+            renderer.rectangle(320,0,640,480,RGB(255,255,255));
+            renderer.markOutputOverlayBoundary();
+            renderer.rectangle(20,20,40,40,RGB(0,255,0));
+            require(renderer.drawFrame(base.data(),size,nullptr,0,0,0)&&renderer.captureLastFrame(pixels,size,size),
+                "hybrid draw or readback failed");
+            const auto rgb=[&](int px,int py) { return pixels[size_t(py)*size+px]&0xffffffu; };
+            require(rgb(10,10)==0&&rgb(30,30)==0x00ff00u&&rgb(200,640)==0x204060u&&rgb(900,640)==0xffffffu,
+                "hybrid output broke letterbox, native overlay order or flat colors");
+            if (filter==UpscaleFilter::Hybrid) {
+                hybridPixels=pixels;
+                for (int xEdge=635;xEdge<645;++xEdge) {
+                    const auto color=rgb(xEdge,640);
+                    require(((color>>16)&255)>=0x20&&((color>>8)&255)>=0x40&&(color&255)>=0x60,
+                        "hybrid undershot the local color range");
+                }
+            } else {
+                require(!std::equal(pixels.begin()+640*size+635,pixels.begin()+640*size+645,
+                    hybridPixels.begin()+640*size+635),"hybrid and Bicubic produced identical edge samples");
+            }
+        }
+        constexpr int fractionalWidth=1366,fractionalHeight=768;
+        require(renderer.prepare(window,fractionalWidth,fractionalHeight),"fractional hybrid output prepare failed");
+        const auto fractional=frameScale(UpscaleFilter::Hybrid,640,480,fractionalWidth,fractionalHeight,false);
+        require(fractional&&renderer.setFrameUpscale(*fractional,true),"fractional hybrid resource unavailable");
+        std::vector<uint32_t> gradient(size_t(fractionalWidth)*fractionalHeight,0xff000000u);
+        for(int y=0;y<480;++y)for(int x=0;x<640;++x)
+            gradient[size_t(y)*fractionalWidth+x]=0xff000000u+uint32_t(x*255/639)*0x010101u;
+        const uint32_t halfRed=0x80800000u;
+        require(renderer.sprite(&halfRed,1,1,20,20,12,12,142),"translucent sprite setup failed");
+        require(renderer.drawFrame(gradient.data(),fractionalWidth,nullptr,0,0,0)&&
+            renderer.captureLastFrame(pixels,fractionalWidth,fractionalHeight),"fractional hybrid readback failed");
+        const auto sample=[&](int x,int y) { return pixels[size_t(y)*fractionalWidth+x]&0xffffffu; };
+        require(sample(170,384)==0&&sample(1195,384)==0,"fractional letterbox boundaries moved");
+        require(std::abs(int(sample(683,384)&255)-127)<=2&&sample(500,384)<sample(800,384),
+            "flat gradient developed a discontinuity");
+        const auto red=sample(211,40);
+        require(((red>>16)&255)>=130&&(red&255)<=7,"premultiplied sprite blend changed");
+        require(renderer.prepare(window,size,size),"could not restore output size after fractional test");
+#endif
+        require(frameScale(UpscaleFilter::Hybrid,1280,720,1920,1080,false)->filter==UpscaleFilter::Bicubic,
+            "HD should fall back to Bicubic");
+        renderer.hybridUpscale_.disable();
+        require(renderer.prepare(window,size,size)&&
+            renderer.setFrameUpscale(*frameScale(UpscaleFilter::Hybrid,640,480,size,size,false),true)&&
+            renderer.frameScale_->filter==UpscaleFilter::Bicubic,"unavailable hybrid did not fall back to Bicubic");
     }
+
+#if BMS_HAS_LR2_HYBRID
+    static void measureLr2Upscale(HWND window) {
+        using namespace sevenmania::skin::lr2;
+        CompositionPresenter renderer;
+        renderer.setModernDrawing(true);
+        constexpr int frames=30;
+        for (const int height : {1080,1440}) {
+            const int width=height*16/9;
+            std::vector<uint32_t> base(size_t(width)*height,0xff18304au);
+            require(renderer.prepare(window,width,height),"benchmark output prepare failed");
+            for (const auto filter : {UpscaleFilter::Bicubic,UpscaleFilter::Hybrid}) {
+                require(renderer.prepare(window,width,height),"benchmark frame prepare failed");
+                const auto scale=frameScale(filter,640,480,width,height,false);
+                require(scale&&renderer.setFrameUpscale(*scale,true)&&renderer.frameScale_->filter==filter,
+                    "benchmark filter unavailable");
+                // Simulate narrow lanes, hard diagonals and translucent HUD details.
+                for (int x=12;x<640;x+=26)renderer.rectangle(float(x),10,float(x+1),470,RGB(220,220,255));
+                for (int y=0;y<300;++y)renderer.rectangle(float(y),float(y),float(y+2),float(y+1),RGB(255,190,0),.6f);
+                auto draw=[&] { return renderer.drawFrame(base.data(),width,nullptr,0,0,0); };
+                require(draw(),"benchmark warmup failed");
+                std::vector<double> timings;
+                auto* immediate=renderer.context_.Get();
+                using Query=Microsoft::WRL::ComPtr<ID3D11Query>;
+                auto create=[&](D3D11_QUERY type) {
+                    Query query;
+                    const D3D11_QUERY_DESC desc{type,0};
+                    require(SUCCEEDED(renderer.device_->CreateQuery(&desc,&query)),"GPU timing query unavailable");
+                    return query;
+                };
+                const auto disjoint=create(D3D11_QUERY_TIMESTAMP_DISJOINT);
+                std::array<Query,frames> start,end;
+                for(int i=0;i<frames;++i) {
+                    start[i]=create(D3D11_QUERY_TIMESTAMP);
+                    end[i]=create(D3D11_QUERY_TIMESTAMP);
+                }
+                immediate->Begin(disjoint.Get());
+                for(int i=0;i<frames;++i) {
+                    immediate->End(start[i].Get());
+                    require(draw(),"benchmark frame failed");
+                    immediate->End(end[i].Get());
+                }
+                immediate->End(disjoint.Get());
+                immediate->Flush();
+                D3D11_QUERY_DATA_TIMESTAMP_DISJOINT clock{};
+                HRESULT ready=S_FALSE;
+                for (int wait=0;wait<2000 && ready==S_FALSE;++wait) {
+                    ready=immediate->GetData(disjoint.Get(),&clock,sizeof(clock),D3D11_ASYNC_GETDATA_DONOTFLUSH);
+                    if(ready==S_FALSE)Sleep(1);
+                }
+                if(ready!=S_OK || clock.Disjoint || !clock.Frequency) {
+                    std::cout << "GPU timing unavailable at " << height << "p\n";
+                    continue;
+                }
+                for(int i=0;i<frames;++i) {
+                    UINT64 first{},last{};
+                    if(immediate->GetData(start[i].Get(),&first,sizeof(first),0)==S_OK &&
+                       immediate->GetData(end[i].Get(),&last,sizeof(last),0)==S_OK && last>=first)
+                        timings.push_back(double(last-first)*1000/clock.Frequency);
+                }
+                if(timings.empty())continue;
+                std::sort(timings.begin(),timings.end());
+                std::cout << height << "p " << (filter==UpscaleFilter::Hybrid?"Hybrid":"Bicubic")
+                          << " GPU median " << timings[timings.size()/2] << " ms, p95 "
+                          << timings[(95*timings.size()+99)/100-1] << " ms\n";
+            }
+        }
+    }
+#endif
 };
 int main(int argc,char** argv) {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -158,6 +280,9 @@ int main(int argc,char** argv) {
         require(window != nullptr, "GPU test window failed");
         if(argc==2&&std::string_view(argv[1])=="--lr2-upscale") {
             GpuTestAccess::verifyLr2Upscale(window);
+#if BMS_HAS_LR2_HYBRID
+            GpuTestAccess::measureLr2Upscale(window);
+#endif
         } else {
         CompositionPresenter renderer;
         renderer.setVsync(true);
