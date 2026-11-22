@@ -10,6 +10,10 @@
   `--lr2-play-skin`(7KEY), `--lr2-play5-skin`(5KEY), `--lr2-play14-skin`, `--lr2-play10-skin`, `--lr2-play9-skin`, `--lr2-select-skin`, `--lr2-decide-skin`, `--lr2-result-skin`은 그 실행에만 적용되고
   저장되지 않는다. `--lr2-preview`는 플레이 스킨 전용 단독 미리보기다.
 - GPU(컴포지션) 경로가 필요하다. 준비에 실패하면 SevenMania 스킨으로 되돌아간다.
+- **화면 → LR2 SD/HD 확대 필터**에서 기존 방식, Bicubic, Nearest neighbor를 선택한다.
+  640×480 또는 1280×720 스킨의 선곡·결정·로딩·플레이·결과 화면을 실제로 확대할 때만 적용한다.
+  화면 비율 설정에 따라 여백을 두거나 창을 채운다. 플레이 중 노트와 BGA도 스킨과 함께 확대하며,
+  SevenMania의 일시정지 메뉴와 시스템 자원 표시는 창 좌표로 그린다. 기본값은 기존 방식이다.
 - `CUSTOMOPTION`·`CUSTOMFILE`·`CUSTOMOFFSET`은 스킨별 선택값 파일에서 읽는다(아래 "스킨별 선택값").
   선택값이 없으면 첫 선택지, 기본 파일명, 오프셋 0을 쓴다. 옵션·파일·오프셋 모두 설정 화면에서 고른다
   (오프셋은 스킨이 켠 칸 x·y·w·h·r·a마다 슬라이더 하나, 아래 "설정 화면").

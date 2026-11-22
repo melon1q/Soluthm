@@ -203,6 +203,7 @@ constexpr int ID_GEAR_POSITION = 1024;
 constexpr int ID_COMPOSITION = 1025;
 constexpr int ID_DIRECT_COMPOSITION = 1273;
 constexpr int ID_LR2_ASPECT = 1274;
+constexpr int ID_LR2_UPSCALE = 1275;
 constexpr int ID_JUDGEMENT_PROFILE = 1026;
 constexpr int ID_NOTE_HEIGHT = 1027;
 constexpr int ID_HIDDEN_SONGS = 1028;
@@ -381,6 +382,7 @@ bool gResolutionConfigured{};
 std::vector<DisplayResolution> gResolutionOptions;
 HWND gGearChoice{}, gCompositionChoice{}, gDirectCompositionChoice{};
 HWND gLr2AspectChoice{};
+HWND gLr2UpscaleChoice{};
 HWND gSubpixelChoice{}, gAntialiasChoice{}, gLowLatencyChoice{};
 bool gNoteSubpixel = true, gNoteAntialias = true;
 bool gReflexRequested = false;
@@ -397,6 +399,9 @@ bool gSkinMirrorUi = false;
 bool gCompositionEnabled{};
 bool gDirectCompositionEnabled = true;
 bool gLr2Stretch{};
+using sevenmania::skin::lr2::UpscaleFilter;
+UpscaleFilter gLr2UpscaleFilter{};
+constexpr std::array<const wchar_t*,3> lr2UpscaleLabels{L"기존 방식", L"Bicubic (쌍입방)", L"Nearest neighbor (최근접)"};
 CompositionPresenter gCompositionPresenter;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 std::filesystem::path gLr2PlayFile;
@@ -1122,6 +1127,8 @@ void loadDisplaySettings() {
     const UINT legacyComposition = GetPrivateProfileIntW(L"Display", L"DirectComposition", 1, gSettingsFile.c_str());
     gDirectCompositionEnabled = legacyComposition != 0;
     gLr2Stretch = GetPrivateProfileIntW(L"Display",L"Lr2Stretch",0,gSettingsFile.c_str()) == 1;
+    gLr2UpscaleFilter = sevenmania::skin::lr2::upscaleFilterFromSetting(
+        GetPrivateProfileIntW(L"Display",L"Lr2UpscaleFilter",0,gSettingsFile.c_str()));
     gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"GpuRendering", legacyComposition, gSettingsFile.c_str()) != 0;
     gNoteSubpixel = GetPrivateProfileIntW(L"Display", L"NoteSubpixel", 1, gSettingsFile.c_str()) != 0;
     gReflexRequested = GetPrivateProfileIntW(L"Display", L"NvidiaReflex", 0, gSettingsFile.c_str()) != 0;
@@ -1206,6 +1213,7 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"DirectComposition", gDirectCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display",L"Lr2Stretch",gLr2Stretch?L"1":L"0",gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display",L"Lr2UpscaleFilter",std::to_wstring(int(gLr2UpscaleFilter)).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display", L"GpuRendering", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
     for (size_t i = 0; i < volumeKeys.size(); ++i)
@@ -2537,14 +2545,14 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     }
 }
 #endif
-RECT playBgaCanvas() noexcept {
+RECT playBgaCanvas(int width=gWindowWidth,int height=gWindowHeight) noexcept {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene&&!gLr2GpuFailed&&gLr2PlayScene->hasBga()) {
-        const int size=std::min(gWindowWidth,gWindowHeight);
+        const int size=std::min(width,height);
         return {0,0,size,size};
     }
 #endif
-    return {0,0,gWindowWidth,gWindowHeight};
+    return {0,0,width,height};
 }
 #include "PlaybackLoading.inl"
 #include "PlaybackLoadRuntime.inl"
@@ -2750,7 +2758,7 @@ void drawBenchmarkBadge(HDC dc) {
     drawLeftTextBody(dc, text, bounds, font, RGB(255, 214, 20));
 }
 
-void drawPracticeHud(HDC dc) {
+void drawPracticeHud(HDC dc,int width) {
     if (!gPractice.enabled) return;
     const std::array<std::wstring, 2> lines{L"배속: " + number(gPractice.rate(), 2) + L"x",
         L"구간: " + practiceTime(gPractice.startSeconds) + L" ~ " + practiceTime(gPractice.endSeconds)};
@@ -2767,7 +2775,7 @@ void drawPracticeHud(HDC dc) {
             widths[i] = extent.cx + 16; measuredLines[i] = lines[i];
             if (old) SelectObject(dc, old);
         }
-        const RECT bounds{gWindowWidth - 18 - widths[i], 14 + static_cast<int>(i) * 24, gWindowWidth - 18, 38 + static_cast<int>(i) * 24};
+        const RECT bounds{width - 18 - widths[i], 14 + static_cast<int>(i) * 24, width - 18, 38 + static_cast<int>(i) * 24};
         if (dc == gBackBufferDc && gBackBufferPixels) {
             GdiFlush();
             if (gTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
@@ -3076,7 +3084,8 @@ void retryPendingGpuOutput() {
         // audio or the CPU render loop again, or bypass its FPS ceiling.
         const uint64_t submittedBefore = gCompositionPresenter.submittedFrames();
         if (!gCompositionPresenter.present(gWindow, gBackBufferPixels, gBackBufferWidth, gBackBufferHeight)) {
-            gGpuUnavailable = true; notePresentFallback();
+            if(std::string_view(gCompositionPresenter.lastFailureStage())!="lr2-upscale-draw")gGpuUnavailable=true;
+            notePresentFallback();
             InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
         } else {
             if (gCompositionPresenter.submittedFrames() != submittedBefore) notePresentSubmitted(true);

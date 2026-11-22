@@ -28,10 +28,11 @@ struct PreviewSurface : Surface {
         drawing->SetTarget(bitmap.Get());
         drawing->SetDpi(96,96);
     }
-    void render(const PreviewScene& scene,double time,const PlayFrame* play=nullptr,const SelectFrame* select=nullptr,const ScreenTimers& timers={}) {
+    void render(const PreviewScene& scene,double time,const PlayFrame* play=nullptr,const SelectFrame* select=nullptr,
+                const ScreenTimers& timers={},const FrameScale* upscale=nullptr) {
         drawing->BeginDraw();
         drawing->Clear(D2D1::ColorF(0,0,0));
-        scene.draw(drawing.Get(),time,width,height,play,DrawPass::All,select,timers);
+        scene.draw(drawing.Get(),time,width,height,play,DrawPass::All,select,timers,upscale);
         hr(drawing->EndDraw());
         context->CopyResource(staging.Get(),texture.Get());
     }
@@ -798,6 +799,22 @@ int wmain(int argc,wchar_t** argv) try {
         "slider hit area covers its travel");
     require(volume->sliderPosition(155,405)==.5f&&volume->sliderPosition(0,405)==0.f&&volume->sliderPosition(600,405)==1.f,
         "slider position follows the thumb centre and clamps");
+    for (const bool stretch:{false,true}) {
+        selectScene.setStretch(stretch);
+        const auto upscale=selectScene.upscale(UpscaleFilter::Nearest,1600,960);
+        require(upscale.has_value(),"SD scene upscales to a wide window");
+        const auto x=[&](float px) { return upscale->x+px*upscale->outputWidth/upscale->width; };
+        const auto y=[&](float py) { return upscale->y+py*upscale->outputHeight/upscale->height; };
+        first.render(selectScene,0,nullptr,&selection,{},&*upscale);
+        const auto slider=selectScene.selectControlAt(x(105),y(405));
+        require(slider&&slider->slider==17&&std::abs(slider->sliderPosition(x(155),y(405))-.5f)<.001f,
+            "upscaled slider drag must use the same coordinates as hit testing");
+        const auto button=selectScene.selectControlAt(x(410),y(350));
+        require(button&&button->button==11&&!button->increment(x(405),y(350))&&button->increment(x(435),y(350)),
+            "split button must follow both letterbox and stretch coordinates");
+    }
+    selectScene.setStretch(false);
+    first.render(selectScene,0,nullptr,&selection);
     require(!selectScene.selectControlAt(605,105)&&!selectScene.selectControlAt(105,445),
         "list slider is inert without rows and unsupported sliders are not controls");
     for(const auto token:{"Unsupported select button: 99","Unsupported select slider: 99"})

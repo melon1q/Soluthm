@@ -2,6 +2,7 @@
 #include "CompositionPresenter.h"
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "dcomp.lib")
@@ -76,14 +77,88 @@ struct GpuTestAccess {
         renderer.context_->Unmap(staging.Get(), 0);
         return pixels;
     }
+
+    static void verifyLr2Upscale(HWND window) {
+        using namespace sevenmania::skin::lr2;
+        require(!frameScale(UpscaleFilter::Original,640,480,1920,1080,false),"original path must stay direct");
+        require(!frameScale(UpscaleFilter::Nearest,640,480,1280,480,false),"letterbox at original size must stay direct");
+        require(!frameScale(UpscaleFilter::Nearest,1280,720,1024,768,true),"a shrinking axis must stay direct");
+        require(!frameScale(UpscaleFilter::Bicubic,1920,1080,3840,2160,true),"FHD skins are excluded");
+        const auto hd=frameScale(UpscaleFilter::Bicubic,1280,720,1600,900,true);
+        require(hd&&hd->x==0&&hd->outputHeight==900,"HD stretch with fractional scale");
+        const auto wide=frameScale(UpscaleFilter::Nearest,640,480,1366,768,false);
+        require(wide&&std::abs(wide->x-171.f)<.01f,"fractional SD scale centered");
+        float x=683,y=384;
+        wide->toCanvas(x,y);
+        require(std::abs(x-320)<.01f&&std::abs(y-240)<.01f,"client pointer did not map to native canvas");
+
+        CompositionPresenter renderer;
+        renderer.setModernDrawing(true);
+        constexpr int size=1280;
+        std::vector<uint32_t> base(size_t(size)*size,0xff204060u);
+        ID2D1Bitmap1* previousNative{};
+        for (const auto filter:{UpscaleFilter::Nearest,UpscaleFilter::Bicubic}) {
+            require(renderer.prepare(window,size,size),"native frame renderer unavailable");
+            const auto scale=frameScale(filter,640,480,size,size,false);
+            require(scale&&renderer.setFrameUpscale(*scale,true),"native target allocation failed");
+            if(previousNative)require(renderer.nativeFrame_.Get()==previousNative,"filter switch recreated the native bitmap");
+            previousNative=renderer.nativeFrame_.Get();
+            renderer.rectangle(320,0,640,480,RGB(255,255,255));
+            renderer.setFrameForeground([](ID2D1RenderTarget* target,int w,int h) {
+                Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+                if(SUCCEEDED(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Blue),&brush)))
+                    target->FillRectangle(D2D1::RectF(float(w-40),float(h-40),float(w),float(h)),brush.Get());
+            });
+            renderer.markFrameForegroundBoundary();
+            renderer.markOutputOverlayBoundary();
+            renderer.rectangle(20,20,40,40,RGB(0,255,0));
+            require(renderer.drawFrame(base.data(),size,nullptr,0,0,0),"native LR2 frame failed to draw");
+            std::vector<uint32_t> pixels;
+            require(renderer.captureLastFrame(pixels,size,size),"upscaled frame readback failed");
+            const auto rgb=[&](int px,int py) { return pixels[size_t(py)*size+px]&0xffffffu; };
+            require(rgb(10,10)==0&&rgb(30,30)==0x00ff00u,"letterbox or client-space overlay changed");
+            require(rgb(200,640)==0x204060u&&rgb(900,640)==0xffffffu&&rgb(1240,1080)==0x0000ffu,
+                "upscaled CPU frame, notes or foreground missing");
+            if(filter==UpscaleFilter::Nearest)require(rgb(639,640)==0x204060u&&rgb(640,640)==0xffffffu,
+                "nearest neighbor blended a source pixel edge");
+            else require(rgb(639,640)!=0x204060u&&rgb(640,640)!=0xffffffu,"Bicubic did not smooth the edge");
+        }
+        renderer.reset();
+        require(renderer.prepare(window,1600,900)&&renderer.setFrameUpscale(*hd,false),"resize to an HD skin failed");
+        std::pair<int,int> canvas{};
+        require(renderer.drawFrame(nullptr,1600,nullptr,0,0,0,{
+            [](void* data,ID2D1RenderTarget* target,int w,int h) {
+                *static_cast<std::pair<int,int>*>(data)={w,h};
+                target->Clear(D2D1::ColorF(D2D1::ColorF::Red));
+            },&canvas}),"scene-only upscale failed");
+        std::vector<uint32_t> pixels;
+        require(canvas==std::pair{1280,720}&&renderer.captureLastFrame(pixels,1600,900)&&
+            (pixels[450*1600+800]&0xffffffu)==0xff0000u,"scene-only frame did not use the HD native canvas");
+
+        require(renderer.prepare(window,size,size),"resize back to SD output failed");
+        const auto sd=frameScale(UpscaleFilter::Nearest,640,480,size,size,false);
+        require(sd&&renderer.setFrameUpscale(*sd,true),"native target could not be recreated");
+        renderer.nativeBackdrop_.Reset(); // Simulate loss of an upscale-specific resource before drawing.
+        renderer.hybridReadyPermit_=true;
+        require(!renderer.present(window,base.data(),size,size)&&
+            std::string_view(renderer.lastFailureStage())=="lr2-upscale-draw","failed upscale was not diagnosed");
+        require(renderer.prepare(window,size,size)&&!renderer.setFrameUpscale(*sd,true)&&
+            renderer.drawFrame(base.data(),size,nullptr,0,0,0)&&renderer.captureLastFrame(pixels,size,size)&&
+            (pixels[0]&0xffffffu)==0x204060u,"original drawing did not recover after a failed upscale");
+        renderer.retryUpscale();
+        require(renderer.setFrameUpscale(*sd,true),"changing the filter did not allow upscale recreation");
+    }
 };
-int main() {
+int main(int argc,char** argv) {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     HWND window = CreateWindowW(L"STATIC", L"GPU test", WS_OVERLAPPEDWINDOW, 0, 0, 128, 128,
         nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     int result = 0;
     try {
         require(window != nullptr, "GPU test window failed");
+        if(argc==2&&std::string_view(argv[1])=="--lr2-upscale") {
+            GpuTestAccess::verifyLr2Upscale(window);
+        } else {
         CompositionPresenter renderer;
         renderer.setVsync(true);
         for (int size : {64, 96}) {
@@ -305,6 +380,7 @@ int main() {
         }
         renderer.reset();
         std::cout << "Hardware GPU: notes, fractional edges, cover, alpha HUD, resizing and presentation passed.\n";
+        }
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }
     if (window) DestroyWindow(window);
     if (SUCCEEDED(com)) CoUninitialize();

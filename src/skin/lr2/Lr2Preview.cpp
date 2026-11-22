@@ -234,6 +234,7 @@ struct PreviewScene::Impl {
     std::size_t barOrder{};
     std::vector<SelectControl> controls;
     SelectBar controlClip;
+    std::optional<FrameScale> controlScale;
     ComPtr<IDWriteTextFormat> barText;
     ComPtr<ID2D1Bitmap1> banner;
     Bytes bannerPixels;
@@ -1213,10 +1214,21 @@ bool SelectControl::increment(float px,float py) const noexcept {
 }
 
 std::optional<SelectControl> PreviewScene::selectControlAt(float x,float y) const noexcept {
+    if(impl_->controlScale)impl_->controlScale->toCanvas(x,y);
     const auto& clip=impl_->controlClip;
     if(x<clip.x||y<clip.y||x>=clip.x+clip.width||y>=clip.y+clip.height)return std::nullopt;
-    for(auto it=impl_->controls.rbegin();it!=impl_->controls.rend();++it)
-        if(it->contains(x,y))return *it;
+    for(auto it=impl_->controls.rbegin();it!=impl_->controls.rend();++it) {
+        if(!it->contains(x,y))continue;
+        auto control=*it;
+        if(const auto& scale=impl_->controlScale) {
+            const float sx=scale->outputWidth/scale->width, sy=scale->outputHeight/scale->height;
+            control.viewportScaleX*=sx;
+            control.viewportScaleY*=sy;
+            control.viewportOffsetX=scale->x+control.viewportOffsetX*sx;
+            control.viewportOffsetY=scale->y+control.viewportOffsetY*sy;
+        }
+        return control;
+    }
     return std::nullopt;
 }
 
@@ -1358,8 +1370,13 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
     return true;
 }
 
+std::optional<FrameScale> PreviewScene::upscale(UpscaleFilter filter,int width,int height) const noexcept {
+    return frameScale(filter,impl_->width,impl_->height,width,height,impl_->stretch);
+}
+
 void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width,int height,
-                        const PlayFrame* play,DrawPass pass,const SelectFrame* select,const ScreenTimers& timers) const {
+                        const PlayFrame* play,DrawPass pass,const SelectFrame* select,const ScreenTimers& timers,
+                        const FrameScale* upscale) const {
     if(select)impl_->controls.clear();
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
     const auto viewport=skinViewport(width,height,impl_->width,impl_->height,impl_->stretch);
@@ -1367,7 +1384,16 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     const float offsetX=viewport.x,offsetY=viewport.y;
     const float translateX=impl_->stretch?viewport.translationX():0.f;
     const float translateY=impl_->stretch?viewport.translationY():0.f;
-    if(select)impl_->controlClip=impl_->stretch?SelectBar{0,0,float(width),float(height)}:SelectBar{offsetX,offsetY,w,h};
+    float pointerX=-1, pointerY=-1;
+    if(select) {
+        impl_->controlClip=impl_->stretch?SelectBar{0,0,float(width),float(height)}:SelectBar{offsetX,offsetY,w,h};
+        impl_->controlScale=upscale?std::optional{*upscale}:std::nullopt;
+        if(select->mouseX>=0&&select->mouseY>=0) {
+            pointerX=select->mouseX;
+            pointerY=select->mouseY;
+            if(upscale)upscale->toCanvas(pointerX,pointerY);
+        }
+    }
     D2D1_MATRIX_3X2_F previous{};
     target->GetTransform(&previous);
     using D2D1::Matrix3x2F;
@@ -1811,9 +1837,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 target->DrawLine(point(index-1),point(index),impl_->textBrush.Get(),std::max(1.f,frame->width));
         } else if(source.kind==LayerKind::MouseCursor) {
             // Drawn at the cursor, the destination's x and y giving the picture's offset from the hot spot.
-            if(!select||select->mouseX<0||select->mouseY<0)continue;
-            const float mouseX=(select->mouseX-translateX)/viewport.stretchX;
-            const float mouseY=(select->mouseY-translateY)/viewport.stretchY;
+            if(!select||pointerX<0||pointerY<0||pointerX>=width||pointerY>=height)continue;
+            const float mouseX=(pointerX-translateX)/viewport.stretchX;
+            const float mouseY=(pointerY-translateY)/viewport.stretchY;
             sprite(mouseX+frame->x,mouseY+frame->y,frame->sourceX,frame->sourceY);
         } else if(source.kind==LayerKind::OnMouse) {
             // Shown while the cursor is inside a rectangle given relative to the picture.
@@ -1821,8 +1847,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const int panel=source.parameters[0];
             if(!select||(panel<0?select->panel!=0:panel>0&&select->panel!=panel))continue;
             const float hoverX=left+source.parameters[1]*scale,hoverY=top+source.parameters[2]*scale;
-            const float mouseX=(select->mouseX-translateX)/viewport.stretchX;
-            const float mouseY=(select->mouseY-translateY)/viewport.stretchY;
+            const float mouseX=(pointerX-translateX)/viewport.stretchX;
+            const float mouseY=(pointerY-translateY)/viewport.stretchY;
             if(mouseX<hoverX||mouseY<hoverY||mouseX>=hoverX+source.parameters[3]*scale||
                mouseY>=hoverY+source.parameters[4]*scale)continue;
             sprite(left,top,frame->sourceX,frame->sourceY);

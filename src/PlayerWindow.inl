@@ -647,7 +647,15 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #endif
             if (HUD_LEGACY_REFLEX()&&gPlaying&&!gPaused&&gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
             if (gPlaying && gPrewarmTextPending) prewarmPlayText();
-            if (gPlaying) drawGameScreen(gBackBufferDc);
+            std::optional<sevenmania::skin::lr2::FrameScale> upscale;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            if(gGpuFrame&&gLr2PlayScene&&!gLr2GpuFailed) {
+                upscale=gLr2PlayScene->upscale(gLr2UpscaleFilter,width,height);
+                if(upscale&&(!gLr2PlayScene->playLanes(upscale->width,upscale->height)||
+                             !gCompositionPresenter.setFrameUpscale(*upscale,true)))upscale.reset();
+            }
+#endif
+            if (gPlaying) drawGameScreen(gBackBufferDc,upscale?&*upscale:nullptr);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(gBackBufferDc);
             else if (gStartupSplash) drawStartupSplash(gBackBufferDc);
@@ -661,7 +669,21 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             { BMS_PERF_SCOPE(presentMs);
                 const uint64_t submittedBefore = gCompositionPresenter.submittedFrames();
                 gDiagPresentStart = std::chrono::steady_clock::now();
-                const bool presented = gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height);
+                bool presented = gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+                if(!presented&&upscale&&std::string_view(gCompositionPresenter.lastFailureStage())=="lr2-upscale-draw") {
+                    notePresentFallback();
+                    if(gCompositionPresenter.prepare(window,width,height)&&gLr2PlayScene->prepare(
+                        static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget()))) {
+                        prepareAppliedSkinGpu();
+                        drawGameScreen(gBackBufferDc);
+                        drawResourceUsageOverlay(gBackBufferDc);
+                        drawSummary(gBackBufferDc);
+                        GdiFlush();
+                        presented=gCompositionPresenter.present(window,gBackBufferPixels,width,height);
+                    }
+                }
+#endif
                 if (presented) notePresentWork();
                 if (presented && gCompositionPresenter.submittedFrames() != submittedBefore) notePresentSubmitted(true);
                 BMS_PERF_SET(presentDeferred, presented && gCompositionPresenter.presentationDeferred());

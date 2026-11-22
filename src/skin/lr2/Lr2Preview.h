@@ -1,6 +1,7 @@
 #pragma once
 #include "Lr2ImageModel.h"
 #include "Lr2ScreenState.h"
+#include "Lr2FrameScale.h"
 #include <memory>
 #include <span>
 
@@ -193,9 +194,10 @@ public:
     bool prepare(ID2D1DeviceContext* target);
     void releaseDevice();
     void setStretch(bool stretch) noexcept;
+    std::optional<FrameScale> upscale(UpscaleFilter filter, int width, int height) const noexcept;
     void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height,
               const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All,const SelectFrame* select=nullptr,
-              const ScreenTimers& timers={}) const;
+              const ScreenTimers& timers={}, const FrameScale* upscale=nullptr) const;
     int selectCenter() const noexcept;
     std::optional<SelectBar> selectBar(int slot,int width,int height) const noexcept;
     std::optional<SelectControl> selectControlAt(float x,float y) const noexcept;

@@ -6,6 +6,7 @@
 #include "DirtyRect.h"
 #include "BgaSourceImage.h"
 #include "VideoNv12.h"
+#include "Lr2FrameScale.h"
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dcomp.h>
@@ -68,6 +69,11 @@ class CompositionPresenter {
     using FrameOverlay = void (*)(ID2D1RenderTarget*,int,int);
     FrameOverlay frameOverlay_{}, frameForeground_{},frameIntro_{};
     std::optional<std::size_t> foregroundBoundary_;
+    std::optional<std::size_t> outputOverlayBoundary_;
+    std::optional<sevenmania::skin::lr2::FrameScale> frameScale_;
+    Ptr<ID2D1Bitmap1> nativeFrame_, nativeBackdrop_;
+    D2D1_SIZE_U failedNativeSize_{};
+    bool upscaleDrawFailed_{};
     static LRESULT CALLBACK outputProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
         if (message == WM_NCHITTEST) return HTTRANSPARENT;
         if (message == WM_ERASEBKGND) return 1;
@@ -242,6 +248,8 @@ public:
     latency::Controller& lowLatency() { return lowLatency_; }
     void reset() {
         frameOverlay_=nullptr;frameForeground_=nullptr;frameIntro_=nullptr;
+        frameScale_.reset(); outputOverlayBoundary_.reset();
+        nativeFrame_.Reset(); nativeBackdrop_.Reset(); failedNativeSize_={};
         lowLatency_.detach();
         hybridLayer_.Reset(); hybridLayerPixels_.reset(); uploadedLayerPixels_.reset();
         sourceBackdrop_.Reset(); hybridSource_.reset(); uploadedSource_.reset();
@@ -352,11 +360,41 @@ public:
             gpuUsageWindow_ = std::chrono::steady_clock::now();
         }
         rectangles_.clear();
+        frameScale_.reset(); outputOverlayBoundary_.reset();
         frameFailed_ = false;
         presentationDeferred_ = false; pendingFrame_ = false;
         hybridFrame_ = false;
         return true;
     }
+    void retryUpscale() noexcept { upscaleDrawFailed_=false; failedNativeSize_={}; }
+    bool setFrameUpscale(const sevenmania::skin::lr2::FrameScale& scale, bool cpuBackdrop) {
+        if (upscaleDrawFailed_ || (!modernDrawing_ && !overlayOnly_) || !drawingTarget_ ||
+            scale.width>width_ || scale.height>height_) return false;
+        const auto size=D2D1::SizeU(scale.width,scale.height);
+        const auto matches=[&](D2D1_SIZE_U other) { return size.width==other.width&&size.height==other.height; };
+        if (matches(failedNativeSize_)) return false;
+        auto* target=static_cast<ID2D1DeviceContext*>(drawingTarget_.Get());
+        const auto format=D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE);
+        HRESULT hr=S_OK;
+        if (!nativeFrame_ || !matches(nativeFrame_->GetPixelSize())) {
+            nativeFrame_.Reset(); nativeBackdrop_.Reset();
+            hr=target->CreateBitmap(size,nullptr,0,
+                D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,format,96,96),&nativeFrame_);
+        }
+        if (SUCCEEDED(hr)&&cpuBackdrop&&!nativeBackdrop_) {
+            hr=target->CreateBitmap(size,nullptr,0,
+                D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,format,96,96),&nativeBackdrop_);
+        }
+        if (FAILED(hr)) {
+            failedNativeSize_=size;
+            OutputDebugStringW(L"LR2 upscale: native bitmap creation failed. Using original rendering.\n");
+            return false;
+        }
+        frameScale_=scale;
+        return true;
+    }
+    // Native application controls use client coordinates above the filtered LR2 frame.
+    void markOutputOverlayBoundary() { outputOverlayBoundary_=rectangles_.size(); }
     RECT bgaViewport_{};
     void setBgaViewport(RECT area){bgaViewport_=area;}
     void hybridBackground(const uint32_t* pixels, uint64_t generation, int darkness,
@@ -509,7 +547,14 @@ public:
         GpuTimingSlot* timing = beginGpuTiming();
         const bool drawn = drawFrame(pixels, width, foreground, fw, fh, foregroundX, overlay);
         finishGpuTiming(timing);
-        if (!drawn) { fail("draw", deviceStatus()); reset(); return false; }
+        if (!drawn) {
+            const HRESULT status=deviceStatus();
+            if (frameScale_) {
+                upscaleDrawFailed_=SUCCEEDED(status);
+                OutputDebugStringW(L"LR2 upscale: rendering failed. Using original rendering.\n");
+            }
+            fail(frameScale_?"lr2-upscale-draw":"draw", status); reset(); return false;
+        }
         // A full presentation queue is normal, not a lost device. Keep drawing the
         // newest frame and submit only when there is room; never wait for a refresh.
         BMS_PERF_SCOPE(gpuQueueMs);
@@ -729,17 +774,46 @@ private:
     }
     bool drawFrame(const void* pixels, int width, const uint32_t* foreground, int fw, int fh, int foregroundX,
                    OverlayDraw overlay = {nullptr, nullptr}) {
-        if (hybridFrame_) { if (!uploadHybrid(static_cast<const uint32_t*>(pixels), width)) return false; }
-        else if (!overlayOnly_) { BMS_PERF_SCOPE(uploadMs);HUD_SCOPE(UploadFrame); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
+        const auto* scale=frameScale_?&*frameScale_:nullptr;
+        const int drawWidth=scale?scale->width:width_, drawHeight=scale?scale->height:height_;
+        const bool nativeCpuBackdrop=scale&&!overlay.draw&&!overlayOnly_;
+        if (nativeCpuBackdrop) {
+            if (!nativeBackdrop_ || FAILED(nativeBackdrop_->CopyFromMemory(nullptr,pixels,width*4))) return false;
+            uploadedBytes_+=uint64_t(drawWidth)*drawHeight*4;
+        } else if (!scale) {
+            if (hybridFrame_) { if (!uploadHybrid(static_cast<const uint32_t*>(pixels), width)) return false; }
+            else if (!overlayOnly_) { BMS_PERF_SCOPE(uploadMs);HUD_SCOPE(UploadFrame); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
+        }
         BMS_PERF_SCOPE(gpuDrawMs);HUD_SCOPE(CompositionDraw);
 #ifdef BMS_HUD_FRAME_PROBE
         hudprobe::recorder.lastBitmap=nullptr;
 #endif
+        auto* modern=scale?static_cast<ID2D1DeviceContext*>(drawingTarget_.Get()):nullptr;
+        Ptr<ID2D1Image> output;
+        if (modern) {
+            modern->GetTarget(&output);
+            modern->SetTarget(nativeFrame_.Get());
+        }
         {HUD_SCOPE(D2DBegin);drawingTarget_->BeginDraw();}
+        if (modern) {
+            modern->Clear(D2D1::ColorF(D2D1::ColorF::Black));
+            if (nativeCpuBackdrop) modern->DrawBitmap(nativeBackdrop_.Get(),
+                D2D1::RectF(0,0,float(drawWidth),float(drawHeight)),1,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+        }
+        const auto finishUpscale=[&] {
+            if (!modern) return;
+            modern->SetTarget(output.Get());
+            modern->Clear(D2D1::ColorF(D2D1::ColorF::Black));
+            const auto destination=D2D1::RectF(scale->x,scale->y,scale->x+scale->outputWidth,scale->y+scale->outputHeight);
+            const auto filter=scale->filter==sevenmania::skin::lr2::UpscaleFilter::Bicubic
+                ? D2D1_INTERPOLATION_MODE_CUBIC : D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
+            modern->DrawBitmap(nativeFrame_.Get(),&destination,1,filter,nullptr,nullptr);
+            modern=nullptr;
+        };
         if (overlayOnly_) drawingTarget_->Clear(D2D1::ColorF(0, 0, 0));
-        if (overlay.draw) overlay.draw(overlay.data, drawingTarget_.Get(), width_, height_);
+        if (overlay.draw) overlay.draw(overlay.data, drawingTarget_.Get(), drawWidth, drawHeight);
         drawingTarget_->SetAntialiasMode(antialias_ ? D2D1_ANTIALIAS_MODE_PER_PRIMITIVE : D2D1_ANTIALIAS_MODE_ALIASED);
-        if (hybridFrame_) {
+        if (hybridFrame_&&!scale) {
             drawingTarget_->Clear(D2D1::ColorF(0,0,0));
             const auto area=bgaViewport_.right>bgaViewport_.left&&bgaViewport_.bottom>bgaViewport_.top?D2D1::RectF(float(bgaViewport_.left),float(bgaViewport_.top),float(bgaViewport_.right),float(bgaViewport_.bottom)):D2D1::RectF(0,0,float(width_),float(height_));
             if (videoActive_ && videoBitmap_) drawingTarget_->DrawBitmap(videoBitmap_.Get(), area, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
@@ -756,9 +830,10 @@ private:
                 D2D1::RectF(static_cast<float>(region.rect.left), static_cast<float>(region.rect.top),
                     static_cast<float>(region.rect.right), static_cast<float>(region.rect.bottom)), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
-        if(frameOverlay_)frameOverlay_(drawingTarget_.Get(),width_,height_);
+        if(frameOverlay_)frameOverlay_(drawingTarget_.Get(),drawWidth,drawHeight);
         for (std::size_t i=0;i<rectangles_.size();++i) {
-            if(frameForeground_&&foregroundBoundary_==i)frameForeground_(drawingTarget_.Get(),width_,height_);
+            if(frameForeground_&&foregroundBoundary_==i)frameForeground_(drawingTarget_.Get(),drawWidth,drawHeight);
+            if(outputOverlayBoundary_==i)finishUpscale();
             const auto& rect=rectangles_[i];
             if(rect.clipped)drawingTarget_->PushAxisAlignedClip(rect.clip,D2D1_ANTIALIAS_MODE_ALIASED);
             if (rect.sprite) {
@@ -781,7 +856,8 @@ private:
             if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
         }
         if(frameForeground_&&(!foregroundBoundary_||*foregroundBoundary_>=rectangles_.size()))
-            frameForeground_(drawingTarget_.Get(),width_,height_);
+            frameForeground_(drawingTarget_.Get(),drawWidth,drawHeight);
+        finishUpscale();
         HRESULT uploaded = S_OK;
         if (foreground && fw > 0 && fh > 0) {
             if (!overlay_ || fw != overlayWidth_ || fh != overlayHeight_) {
