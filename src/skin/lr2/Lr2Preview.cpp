@@ -225,7 +225,7 @@ struct PreviewScene::Impl {
     ComPtr<ID2D1SolidColorBrush> textBrush;
     // Blend 3 and above: a white texel inverts the target under a sprite; blend 4 multiplies
     // the sprite with a copy of the target.
-    ComPtr<ID2D1Bitmap1> white, backdrop;
+    ComPtr<ID2D1Bitmap1> white, backdrop, outputBackdrop;
     ComPtr<ID2D1Effect> placement, multiply;
     std::array<std::optional<std::size_t>,10> barBodies{},barLamps{},barLevels{},barRanks{};
     std::vector<std::size_t> barFlashes;
@@ -1175,6 +1175,7 @@ void PreviewScene::releaseDevice() {
     impl_->textBrush.Reset();
     impl_->white.Reset();
     impl_->backdrop.Reset();
+    impl_->outputBackdrop.Reset();
     impl_->placement.Reset();
     impl_->multiply.Reset();
     for(auto& layer:impl_->layers)layer.color.Reset();
@@ -1376,7 +1377,7 @@ std::optional<FrameScale> PreviewScene::upscale(UpscaleFilter filter,int width,i
 
 void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width,int height,
                         const PlayFrame* play,DrawPass pass,const SelectFrame* select,const ScreenTimers& timers,
-                        const FrameScale* upscale) const {
+                        const FrameScale* upscale,bool inheritTargetTransform) const {
     if(select)impl_->controls.clear();
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
     const auto viewport=skinViewport(width,height,impl_->width,impl_->height,impl_->stretch);
@@ -1397,7 +1398,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     D2D1_MATRIX_3X2_F previous{};
     target->GetTransform(&previous);
     using D2D1::Matrix3x2F;
-    const auto output=Matrix3x2F::Scale(viewport.stretchX,viewport.stretchY)*Matrix3x2F::Translation(translateX,translateY);
+    auto output=Matrix3x2F::Scale(viewport.stretchX,viewport.stretchY)*Matrix3x2F::Translation(translateX,translateY);
+    if(inheritTargetTransform)
+        output=output*Matrix3x2F(previous._11,previous._12,previous._21,previous._22,previous._31,previous._32);
     const auto transform=[&](const Matrix3x2F& matrix) {target->SetTransform(matrix*output);};
     transform(Matrix3x2F::Identity());
     target->PushAxisAlignedClip(D2D1::RectF(offsetX,offsetY,offsetX+w,offsetY+h),D2D1_ANTIALIAS_MODE_ALIASED);
@@ -1552,15 +1555,16 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             ComPtr<ID2D1Bitmap1> drawn;
             target->GetTarget(&current);
             if(current&&SUCCEEDED(current.As(&drawn))) {
+                auto& backdrop=inheritTargetTransform?impl_->outputBackdrop:impl_->backdrop;
                 const auto size=drawn->GetPixelSize();
-                if(!impl_->backdrop||impl_->backdrop->GetPixelSize().width!=size.width||impl_->backdrop->GetPixelSize().height!=size.height) {
-                    impl_->backdrop.Reset();
+                if(!backdrop||backdrop->GetPixelSize().width!=size.width||backdrop->GetPixelSize().height!=size.height) {
+                    backdrop.Reset();
                     const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
                         drawn->GetPixelFormat(),96,96);
-                    target->CreateBitmap(size,nullptr,0,&properties,&impl_->backdrop);
+                    target->CreateBitmap(size,nullptr,0,&properties,&backdrop);
                 }
                 target->Flush();
-                if(impl_->backdrop&&SUCCEEDED(impl_->backdrop->CopyFromBitmap(nullptr,drawn.Get(),nullptr))) {
+                if(backdrop&&SUCCEEDED(backdrop->CopyFromBitmap(nullptr,drawn.Get(),nullptr))) {
                     // Only the sprite's source rectangle enters the effect graph.
                     ComPtr<ID2D1Effect> crop;
                     if(SUCCEEDED(target->CreateEffect(CLSID_D2D1Crop,&crop))) {
@@ -1571,7 +1575,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                             static_cast<D2D1_MATRIX_3X2_F>(Matrix3x2F::Translation(-src.left,-src.top)*placed*output));
                         impl_->placement->SetValue(D2D1_2DAFFINETRANSFORM_PROP_INTERPOLATION_MODE,
                             layer.source.filter?D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_LINEAR:D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-                        impl_->multiply->SetInput(0,impl_->backdrop.Get());
+                        impl_->multiply->SetInput(0,backdrop.Get());
                         // Only the device-pixel bounds of the placed sprite are written back.
                         const auto device=placed*output;
                         float left=1e9f,top=1e9f,right=-1e9f,bottom=-1e9f;

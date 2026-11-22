@@ -732,6 +732,15 @@ int wmain(int argc,wchar_t** argv) try {
         surface.pixel(320,120,239,223,191,"blend 10 inverts the target");
         surface.pixel(60,120,16,32,64,"subtract leaves pixels outside the sprite unchanged");
         surface.pixel(160,120,16,32,64,"multiply leaves pixels outside the sprite unchanged");
+        auto* target=surface.drawing.Get();
+        target->BeginDraw();
+        target->Clear(D2D1::ColorF(0,0,0));
+        target->SetTransform(D2D1::Matrix3x2F::Scale(.75f,.5f)*D2D1::Matrix3x2F::Translation(80,40));
+        blends.draw(target,0,640,480,nullptr,DrawPass::All,nullptr,{},nullptr,true);
+        hr(target->EndDraw());
+        surface.context->CopyResource(surface.staging.Get(),surface.texture.Get());
+        surface.pixel(170,100,0,0,64,"multiply samples the backdrop at the transformed output position");
+        surface.pixel(200,100,16,32,64,"output-space multiply stays inside the transformed sprite");
     }
     first.render(scene,500);
     first.pixel(90,50,136,80,32,"second sprite with interpolated position, RGB and opacity");
@@ -1207,6 +1216,27 @@ int wmain(int argc,wchar_t** argv) try {
     first.render(endingScene,1000,&ending);
     first.pixel(525,155,255,255,255,"half-closed lane cover slider moves half its range");
     first.pixel(525,105,0,0,0,"lane cover slider left its open position");
+    {
+        PreviewSurface output(1280,1080);
+        require(endingScene.prepare(output.drawing.Get()),"output cover texture preparation");
+        auto* target=output.drawing.Get();
+        target->BeginDraw();
+        target->Clear(D2D1::ColorF(0,0,0));
+        ComPtr<ID2D1SolidColorBrush> note;
+        hr(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Red),&note));
+        const auto transform=D2D1::Matrix3x2F::Scale(2,2)*D2D1::Matrix3x2F::Translation(0,60);
+        target->SetTransform(transform);
+        target->FillRectangle(D2D1::RectF(520,150,530,170),note.Get());
+        endingScene.draw(target,1000,640,480,&ending,DrawPass::AfterNotes,nullptr,{},nullptr,true);
+        D2D1_MATRIX_3X2_F restored{};
+        target->GetTransform(&restored);
+        require(restored._11==2&&restored._22==2&&restored._32==60,"foreground must restore the playfield transform");
+        hr(target->EndDraw());
+        output.context->CopyResource(output.staging.Get(),output.texture.Get());
+        output.pixel(1050,370,255,255,255,"authored lane cover draws over the output note");
+        output.pixel(1050,390,255,0,0,"note remains visible below the authored cover");
+        require(endingScene.prepare(first.drawing.Get()),"restore original test device");
+    }
     ending.laneCoverShare=0;
     first.render(endingScene,1000,&ending);
     first.pixel(305,5,0,0,0,"no failure layer during play");

@@ -202,6 +202,61 @@ struct GpuTestAccess {
             renderer.frameScale_->filter==UpscaleFilter::Bicubic,"unavailable hybrid did not fall back to Bicubic");
     }
 
+    static void verifyLr2OutputNotes(HWND window) {
+        using namespace sevenmania::skin::lr2;
+        CompositionPresenter renderer;
+        renderer.setModernDrawing(true);
+        renderer.setAntialias(false);
+        constexpr int width=1600,height=1280;
+        const std::vector<uint32_t> base(size_t(width)*height,0xff000000u);
+        std::vector<uint32_t> pixels;
+        for(const auto filter:{UpscaleFilter::Bicubic,UpscaleFilter::Nearest,UpscaleFilter::Hybrid}) {
+            for(const bool stretch:{false,true}) {
+                require(renderer.prepare(window,width,height),"LR2 note output prepare failed");
+                const auto scale=frameScale(filter,640,480,width,height,stretch);
+                require(scale&&renderer.setFrameUpscale(*scale,true),"LR2 note canvas unavailable");
+                renderer.drawPlayLayersAtOutput();
+                renderer.setFrameForeground([](ID2D1RenderTarget* target,int,int) {
+                    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+                    if(SUCCEEDED(target->CreateSolidColorBrush(D2D1::ColorF(0,0,1,.5f),&brush)))
+                        target->FillRectangle(D2D1::RectF(100,90,130,110),brush.Get());
+                });
+                // A note source and its lane clip are expressed in authored coordinates.
+                const uint32_t white=0xffffffff;
+                const RECT clip{100,90,111,160};
+                auto* target=renderer.renderTarget();
+                Microsoft::WRL::ComPtr<ID2D1Bitmap> note;
+                require(SUCCEEDED(target->CreateBitmap(D2D1::SizeU(1,1),&white,4,
+                    D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),
+                    &note)),"output note sprite creation failed");
+                require(renderer.bitmapSprite(note.Get(),D2D1::RectF(98,95,120,150),1,&clip,D2D1::RectF(0,0,1,1)),
+                    "output note sprite queue failed");
+                renderer.rectangle(100,95,120,100,RGB(255,0,0)); // Player cover above the note.
+                renderer.markFrameForegroundBoundary();
+                renderer.markOutputOverlayBoundary();
+                renderer.rectangle(10,10,20,20,RGB(0,255,0)); // Native pause UI coordinates.
+                require(renderer.drawFrame(base.data(),width,nullptr,0,0,0)&&renderer.captureLastFrame(pixels,width,height),
+                    "output note capture failed");
+                const auto rgb=[&](int x,int y) { return pixels[size_t(y)*width+x]&0xffffffu; };
+                const auto at=[&](float x,float y) {
+                    return rgb(int(scale->x+x*scale->outputWidth/scale->width),
+                               int(scale->y+y*scale->outputHeight/scale->height));
+                };
+                require(at(105,120)==0xffffffu&&at(113,120)==0&&at(97,120)==0,"note or lane clip in wrong coordinates");
+                const auto covered=at(105,97);
+                require((covered>>16)>=126&&(covered&255)>=126&&(covered&0xff00u)==0,
+                    "player cover or authored translucent cover changed order");
+                const auto translucent=at(105,105);
+                require((translucent>>16)>=126&&(translucent&255)==255,
+                    "authored foreground did not see the output note underneath");
+                require(rgb(15,15)==0x00ff00u,"client-space overlay inherited the playfield transform");
+                const int edge=int(std::lround(scale->x+100*scale->outputWidth/scale->width));
+                const int noteY=int(scale->y+120*scale->outputHeight/scale->height);
+                require(rgb(edge-1,noteY)==0&&rgb(edge,noteY)==0xffffffu,"background filter softened the note edge");
+            }
+        }
+    }
+
 #if BMS_HAS_LR2_HYBRID
     static void measureLr2Upscale(HWND window) {
         using namespace sevenmania::skin::lr2;
@@ -280,6 +335,7 @@ int main(int argc,char** argv) {
         require(window != nullptr, "GPU test window failed");
         if(argc==2&&std::string_view(argv[1])=="--lr2-upscale") {
             GpuTestAccess::verifyLr2Upscale(window);
+            GpuTestAccess::verifyLr2OutputNotes(window);
 #if BMS_HAS_LR2_HYBRID
             GpuTestAccess::measureLr2Upscale(window);
 #endif

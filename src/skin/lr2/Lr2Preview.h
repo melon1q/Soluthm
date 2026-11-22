@@ -197,7 +197,8 @@ public:
     std::optional<FrameScale> upscale(UpscaleFilter filter, int width, int height) const noexcept;
     void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height,
               const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All,const SelectFrame* select=nullptr,
-              const ScreenTimers& timers={}, const FrameScale* upscale=nullptr) const;
+              const ScreenTimers& timers={}, const FrameScale* upscale=nullptr,
+              bool inheritTargetTransform=false) const;
     int selectCenter() const noexcept;
     std::optional<SelectBar> selectBar(int slot,int width,int height) const noexcept;
     std::optional<SelectControl> selectControlAt(float x,float y) const noexcept;

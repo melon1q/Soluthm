@@ -56,13 +56,15 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
             right=std::max(right,edge.right);
         }
         layout.extent=right-fieldX;
+        if(upscale)gCompositionPresenter.drawPlayLayersAtOutput();
         gCompositionPresenter.setFrameOverlay([](ID2D1RenderTarget* target,int width,int height) {
             if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
                 width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::BeforeNotes);
         });
         gCompositionPresenter.setFrameForeground([](ID2D1RenderTarget* target,int width,int height) {
             if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
-                width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::AfterNotes);
+                width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::AfterNotes,nullptr,{},nullptr,
+                gCompositionPresenter.drawsPlayLayersAtOutput());
         });
     }
 #endif

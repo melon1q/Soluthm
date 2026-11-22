@@ -71,6 +71,7 @@ class CompositionPresenter {
     FrameOverlay frameOverlay_{}, frameForeground_{},frameIntro_{};
     std::optional<std::size_t> foregroundBoundary_;
     std::optional<std::size_t> outputOverlayBoundary_;
+    bool playLayersAtOutput_{};
     std::optional<sevenmania::skin::lr2::FrameScale> frameScale_;
     Ptr<ID2D1Bitmap1> nativeFrame_, nativeBackdrop_;
     Ptr<ID3D11Texture2D> nativeHybridTexture_;
@@ -251,7 +252,7 @@ public:
     latency::Controller& lowLatency() { return lowLatency_; }
     void reset() {
         frameOverlay_=nullptr;frameForeground_=nullptr;frameIntro_=nullptr;
-        frameScale_.reset(); outputOverlayBoundary_.reset();
+        frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false;
         nativeFrame_.Reset(); nativeBackdrop_.Reset(); failedNativeSize_={};
         nativeHybridTexture_.Reset(); hybridUpscale_={};
         lowLatency_.detach();
@@ -364,7 +365,7 @@ public:
             gpuUsageWindow_ = std::chrono::steady_clock::now();
         }
         rectangles_.clear();
-        frameScale_.reset(); outputOverlayBoundary_.reset();
+        frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false;
         frameFailed_ = false;
         presentationDeferred_ = false; pendingFrame_ = false;
         hybridFrame_ = false;
@@ -424,6 +425,8 @@ public:
     }
     // Native application controls use client coordinates above the filtered LR2 frame.
     void markOutputOverlayBoundary() { outputOverlayBoundary_=rectangles_.size(); }
+    void drawPlayLayersAtOutput() noexcept { playLayersAtOutput_=true; }
+    bool drawsPlayLayersAtOutput() const noexcept { return playLayersAtOutput_&&frameScale_.has_value(); }
     RECT bgaViewport_{};
     void setBgaViewport(RECT area){bgaViewport_=area;}
     void hybridBackground(const uint32_t* pixels, uint64_t generation, int darkness,
@@ -869,9 +872,30 @@ private:
                     static_cast<float>(region.rect.right), static_cast<float>(region.rect.bottom)), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
         if(frameOverlay_)frameOverlay_(drawingTarget_.Get(),drawWidth,drawHeight);
+        // Keep the LR2 playfield in authored coordinates. Rasterize notes and
+        // layers above them into the output so covers and blends see the notes.
+        bool playClip=false;
+        D2D1_MATRIX_3X2_F playPrevious{};
+        if(drawsPlayLayersAtOutput()) {
+            finishUpscale();
+            drawingTarget_->GetTransform(&playPrevious);
+            drawingTarget_->SetTransform(D2D1::Matrix3x2F::Scale(scale->outputWidth/drawWidth,scale->outputHeight/drawHeight)*
+                D2D1::Matrix3x2F::Translation(scale->x,scale->y));
+            drawingTarget_->PushAxisAlignedClip(D2D1::RectF(0,0,float(drawWidth),float(drawHeight)),D2D1_ANTIALIAS_MODE_ALIASED);
+            playClip=true;
+        }
+        const auto finishPlayLayers=[&] {
+            if(!playClip)return;
+            drawingTarget_->PopAxisAlignedClip();
+            drawingTarget_->SetTransform(playPrevious);
+            playClip=false;
+        };
         for (std::size_t i=0;i<rectangles_.size();++i) {
             if(frameForeground_&&foregroundBoundary_==i)frameForeground_(drawingTarget_.Get(),drawWidth,drawHeight);
-            if(outputOverlayBoundary_==i)finishUpscale();
+            if(outputOverlayBoundary_==i) {
+                finishPlayLayers();
+                finishUpscale();
+            }
             const auto& rect=rectangles_[i];
             if(rect.clipped)drawingTarget_->PushAxisAlignedClip(rect.clip,D2D1_ANTIALIAS_MODE_ALIASED);
             if (rect.sprite) {
@@ -895,6 +919,7 @@ private:
         }
         if(frameForeground_&&(!foregroundBoundary_||*foregroundBoundary_>=rectangles_.size()))
             frameForeground_(drawingTarget_.Get(),drawWidth,drawHeight);
+        finishPlayLayers();
         finishUpscale();
         HRESULT uploaded = S_OK;
         if (foreground && fw > 0 && fh > 0) {
