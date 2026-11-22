@@ -215,7 +215,11 @@ struct GpuTestAccess {
                 require(renderer.prepare(window,width,height),"LR2 note output prepare failed");
                 const auto scale=frameScale(filter,640,480,width,height,stretch);
                 require(scale&&renderer.setFrameUpscale(*scale,true),"LR2 note canvas unavailable");
-                renderer.drawPlayLayersAtOutput();
+                renderer.drawPlayLayersAtOutput([](ID2D1RenderTarget* target,int,int) {
+                    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+                    if(SUCCEEDED(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Purple),&brush)))
+                        target->FillRectangle(D2D1::RectF(102,110,110,170),brush.Get());
+                });
                 renderer.setFrameForeground([](ID2D1RenderTarget* target,int,int) {
                     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
                     if(SUCCEEDED(target->CreateSolidColorBrush(D2D1::ColorF(0,0,1,.5f),&brush)))
@@ -243,6 +247,7 @@ struct GpuTestAccess {
                                int(scale->y+y*scale->outputHeight/scale->height));
                 };
                 require(at(105,120)==0xffffffu&&at(113,120)==0&&at(97,120)==0,"note or lane clip in wrong coordinates");
+                require(at(105,160)==0x800080u,"pre-note output layer is missing or drawn over the notes");
                 const auto covered=at(105,97);
                 require((covered>>16)>=126&&(covered&255)>=126&&(covered&0xff00u)==0,
                     "player cover or authored translucent cover changed order");

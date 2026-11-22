@@ -1139,6 +1139,49 @@ int wmain(int argc,wchar_t** argv) try {
         "missing features answer on their none side");
 
     // Play endings, score graph and song-position slider.
+    for(const bool multiplyBarrier:{false,true}) {
+        const auto splitPath=path.parent_path()/(multiplyBarrier?"split-blend.lr2skin":"split-output.lr2skin");
+        {
+            std::ofstream split(splitPath);
+            split<<"#INFORMATION,0,Split output,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+                "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,640,480,0,255,0,32,0,1\n"
+                "#SRC_BGA,0,0,0,0,0,0\n#DST_BGA,0,0,100,100,100,100,0,255,255,255,255,1\n"
+                "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,125,100,10,100,0,128,255,0,0,"
+                <<(multiplyBarrier?4:1)<<"\n"
+                "#SRC_NOWJUDGE_1P,5,0,2,0,1,1,1,1\n#DST_NOWJUDGE_1P,5,0,250,100,10,10,0,255,255,255,255\n";
+            for(int lane=0;lane<8;++lane)split<<"#DST_NOTE,"<<lane<<",0,"<<10+lane*12<<",400,10,5\n";
+        }
+        const auto splitSkin=parse(splitPath);
+        auto diagnostics=splitSkin.diagnostics;
+        PreviewScene split;
+        PreviewSurface out(1280,1080);
+        require(splitSkin&&split.load(*splitSkin.document,diagnostics,true)&&split.prepare(out.drawing.Get()),
+            "split play fixture prepares");
+        const auto scale=split.upscale(UpscaleFilter::Bicubic,1280,1080);
+        require(scale&&split.outputBgaCanvasSize(*scale)==(multiplyBarrier?0:200),
+            "BGA resolution must follow its destination unless a blend requires native composition");
+        const uint32_t blue=0xff0000ffu;
+        PlayFrame frame;
+        frame.bgaEnabled=true; frame.hasBga=true; frame.bga=split.updateBga(&blue,1,1,1);
+        frame.judge=5; frame.judgementAge=80;
+        auto* dc=out.drawing.Get();
+        const auto draw=[&](DrawPass pass,bool clear) {
+            dc->BeginDraw();
+            if(clear)dc->Clear(D2D1::ColorF(0,0,0));
+            dc->SetTransform(D2D1::Matrix3x2F::Scale(2,2)*D2D1::Matrix3x2F::Translation(0,60));
+            split.draw(dc,100,640,480,&frame,pass,nullptr,{},nullptr,true);
+            hr(dc->EndDraw());
+            out.context->CopyResource(out.staging.Get(),out.texture.Get());
+        };
+        draw(DrawPass::NativeBeforeNotes,true);
+        if(multiplyBarrier)out.pixel(220,280,0,0,255,"blend barrier keeps BGA in the native pass");
+        else out.pixel(220,280,0,32,0,"promoted BGA does not also draw in the native pass");
+        out.pixel(510,270,0,32,0,"promoted judgement is not in the native pass");
+        draw(DrawPass::OutputBeforeNotes,false);
+        out.pixel(220,280,0,0,255,"BGA remains below the note insertion point");
+        if(!multiplyBarrier)out.pixel(260,280,128,0,127,"the ordered output suffix keeps the translucent BGA overlay above it");
+        out.pixel(510,270,255,255,255,"early judgement now draws at its output coordinates");
+    }
     const auto endingPath=path.parent_path()/"ending.lr2skin";
     {
         std::ofstream ending(endingPath);

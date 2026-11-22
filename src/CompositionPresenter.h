@@ -68,7 +68,7 @@ class CompositionPresenter {
     bool modernDrawing_{};
     HWND outputWindow_{};
     using FrameOverlay = void (*)(ID2D1RenderTarget*,int,int);
-    FrameOverlay frameOverlay_{}, frameForeground_{},frameIntro_{};
+    FrameOverlay frameOverlay_{}, frameForeground_{},frameIntro_{},outputPlayOverlay_{};
     std::optional<std::size_t> foregroundBoundary_;
     std::optional<std::size_t> outputOverlayBoundary_;
     bool playLayersAtOutput_{};
@@ -252,7 +252,7 @@ public:
     latency::Controller& lowLatency() { return lowLatency_; }
     void reset() {
         frameOverlay_=nullptr;frameForeground_=nullptr;frameIntro_=nullptr;
-        frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false;
+        frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false; outputPlayOverlay_=nullptr;
         nativeFrame_.Reset(); nativeBackdrop_.Reset(); failedNativeSize_={};
         nativeHybridTexture_.Reset(); hybridUpscale_={};
         lowLatency_.detach();
@@ -365,7 +365,7 @@ public:
             gpuUsageWindow_ = std::chrono::steady_clock::now();
         }
         rectangles_.clear();
-        frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false;
+        frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false; outputPlayOverlay_=nullptr;
         frameFailed_ = false;
         presentationDeferred_ = false; pendingFrame_ = false;
         hybridFrame_ = false;
@@ -425,7 +425,10 @@ public:
     }
     // Native application controls use client coordinates above the filtered LR2 frame.
     void markOutputOverlayBoundary() { outputOverlayBoundary_=rectangles_.size(); }
-    void drawPlayLayersAtOutput() noexcept { playLayersAtOutput_=true; }
+    void drawPlayLayersAtOutput(FrameOverlay beforeNotes=nullptr) noexcept {
+        playLayersAtOutput_=true;
+        outputPlayOverlay_=beforeNotes;
+    }
     bool drawsPlayLayersAtOutput() const noexcept { return playLayersAtOutput_&&frameScale_.has_value(); }
     RECT bgaViewport_{};
     void setBgaViewport(RECT area){bgaViewport_=area;}
@@ -883,6 +886,7 @@ private:
                 D2D1::Matrix3x2F::Translation(scale->x,scale->y));
             drawingTarget_->PushAxisAlignedClip(D2D1::RectF(0,0,float(drawWidth),float(drawHeight)),D2D1_ANTIALIAS_MODE_ALIASED);
             playClip=true;
+            if(outputPlayOverlay_)outputPlayOverlay_(drawingTarget_.Get(),drawWidth,drawHeight);
         }
         const auto finishPlayLayers=[&] {
             if(!playClip)return;

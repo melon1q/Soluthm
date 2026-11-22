@@ -2546,14 +2546,26 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     }
 }
 #endif
-RECT playBgaCanvas(int width=gWindowWidth,int height=gWindowHeight) noexcept {
+RECT playBgaCanvas(int width,int height,const sevenmania::skin::lr2::FrameScale* upscale=nullptr) noexcept {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene&&!gLr2GpuFailed&&gLr2PlayScene->hasBga()) {
+        if(upscale)if(const int size=gLr2PlayScene->outputBgaCanvasSize(*upscale);size>0)return {0,0,size,size};
         const int size=std::min(width,height);
         return {0,0,size,size};
     }
+#else
+    (void)upscale;
 #endif
     return {0,0,width,height};
+}
+RECT playBgaCanvas() noexcept {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gCompositionEnabled&&gLr2PlayScene&&!gLr2GpuFailed) {
+        const auto scale=gLr2PlayScene->upscale(gLr2UpscaleFilter,gWindowWidth,gWindowHeight);
+        if(scale)return playBgaCanvas(scale->width,scale->height,&*scale);
+    }
+#endif
+    return playBgaCanvas(gWindowWidth,gWindowHeight);
 }
 #include "PlaybackLoading.inl"
 #include "PlaybackLoadRuntime.inl"

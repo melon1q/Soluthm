@@ -56,10 +56,14 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
             right=std::max(right,edge.right);
         }
         layout.extent=right-fieldX;
-        if(upscale)gCompositionPresenter.drawPlayLayersAtOutput();
+        if(upscale)gCompositionPresenter.drawPlayLayersAtOutput([](ID2D1RenderTarget* target,int width,int height) {
+            if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
+                width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::OutputBeforeNotes,nullptr,{},nullptr,true);
+        });
         gCompositionPresenter.setFrameOverlay([](ID2D1RenderTarget* target,int width,int height) {
             if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
-                width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::BeforeNotes);
+                width,height,&gLr2Play.frame,gCompositionPresenter.drawsPlayLayersAtOutput()
+                    ?sevenmania::skin::lr2::DrawPass::NativeBeforeNotes:sevenmania::skin::lr2::DrawPass::BeforeNotes);
         });
         gCompositionPresenter.setFrameForeground([](ID2D1RenderTarget* target,int width,int height) {
             if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
@@ -187,7 +191,7 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         frame.bgaEnabled=gBgaBrightness>0;
         frame.bga=nullptr;
         if(frame.hasBga&&frame.bgaEnabled&&gLr2PlayScene->hasBga()) {
-            const auto canvas=playBgaCanvas(canvasWidth,canvasHeight);
+            const auto canvas=playBgaCanvas(canvasWidth,canvasHeight,upscale);
             std::uint64_t revision=0;
             drawBgaBackplate(dc,chart,canvas,fieldX,laneWidth,top,judgeY,scratchWidth,&revision);
             if(revision)frame.bga=gLr2PlayScene->updateBga(static_cast<const uint32_t*>(gBgaBackplatePixels),

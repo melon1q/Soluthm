@@ -220,6 +220,8 @@ struct PreviewScene::Impl {
     std::array<int,2> scratchSide{};
     bool resultScreen{},decideScreen{};
     std::size_t noteOrder{};
+    std::size_t outputLayerStart{};
+    float outputBgaWidth{},outputBgaHeight{};
     bool hasBga{},hasLaneCover{},hasMouseCursor{};
     std::optional<ScreenData> screen;
     ComPtr<ID2D1SolidColorBrush> textBrush;
@@ -320,6 +322,13 @@ int PreviewScene::buttonStates(int id) const noexcept {
     return fewest;
 }
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
+int PreviewScene::outputBgaCanvasSize(const FrameScale& scale) const noexcept {
+    if(impl_->outputBgaWidth<=0||impl_->outputBgaHeight<=0)return 0;
+    const float pixels=std::max(impl_->outputBgaWidth*scale.outputWidth/scale.width,
+                                impl_->outputBgaHeight*scale.outputHeight/scale.height);
+    // The BGA compositor uses a square. Cap work for video and very large windows.
+    return int(std::ceil(std::clamp(pixels,1.f,1080.f)));
+}
 bool PreviewScene::hasLaneCover() const noexcept {return impl_->hasLaneCover;}
 bool PreviewScene::hasMouseCursor() const noexcept {return impl_->hasMouseCursor;}
 void PreviewScene::setStretch(bool stretch) noexcept {
@@ -1057,7 +1066,30 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(model->barOrder==model->sources.size())next->barOrder=next->layers.size();
     }
     if(!model->noteOrder||model->noteOrder==model->sources.size())next->noteOrder=next->layers.size();
+    next->outputLayerStart=next->noteOrder;
     if(play) {
+        // Only split the source-over suffix before the notes. Moving an early
+        // layer on its own would put it above sprites that originally covered it.
+        for(std::size_t i=next->noteOrder;i>0;--i) {
+            const auto& source=next->layers[i-1].source;
+            if(source.blend>1)break;
+            if(source.kind==LayerKind::Bga||source.kind==LayerKind::Judge||source.kind==LayerKind::Combo)
+                next->outputLayerStart=i-1;
+        }
+        for(std::size_t i=0;i<next->layers.size();++i) {
+            const auto& source=next->layers[i].source;
+            if(source.kind!=LayerKind::Bga)continue;
+            if(i<next->outputLayerStart||source.blend>1) {
+                next->outputBgaWidth=next->outputBgaHeight=0;
+                break;
+            }
+            for(const auto& key:source.destinations) {
+                const float width=float(key[3])+(source.offset?float((*source.offset)[2]):0.f);
+                const float height=float(key[4])+(source.offset?float((*source.offset)[3]):0.f);
+                next->outputBgaWidth=std::max(next->outputBgaWidth,std::abs(width));
+                next->outputBgaHeight=std::max(next->outputBgaHeight,std::abs(height));
+            }
+        }
         const int type=document.header.type;
         std::array<PlayLane,16> lanes{};
         // Lanes the key mode lacks (5KEY's last two keys, 7KEY's 2P side) stay empty at the right edge.
@@ -1380,6 +1412,11 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                         const FrameScale* upscale,bool inheritTargetTransform) const {
     if(select)impl_->controls.clear();
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
+    const auto begin=pass==DrawPass::AfterNotes?impl_->noteOrder:
+        pass==DrawPass::OutputBeforeNotes?impl_->outputLayerStart:0;
+    const auto end=pass==DrawPass::NativeBeforeNotes?impl_->outputLayerStart:
+        pass==DrawPass::BeforeNotes||pass==DrawPass::OutputBeforeNotes?impl_->noteOrder:impl_->layers.size();
+    if(begin==end&&!select)return;
     const auto viewport=skinViewport(width,height,impl_->width,impl_->height,impl_->stretch);
     const float scale=viewport.scale,w=viewport.width,h=viewport.height;
     const float offsetX=viewport.x,offsetY=viewport.y;
@@ -1470,8 +1507,6 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             }
         }
     }
-    const auto begin=pass==DrawPass::AfterNotes?impl_->noteOrder:0;
-    const auto end=pass==DrawPass::BeforeNotes?impl_->noteOrder:impl_->layers.size();
     // Draws with an LR2 bitmap font. Returns false, drawing nothing, when the font lacks a
     // character (LR2 fonts cover Shift_JIS only) so the caller can use the system font.
     const auto drawFontText=[&](int fontIndex,std::wstring_view text,float anchorX,float y,float maxWidth,
