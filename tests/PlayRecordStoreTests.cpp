@@ -253,7 +253,7 @@ int main(int argc, char** argv) {
             // The same chart in a moved folder keeps its record; the conditions of each play are kept.
             const auto moved=root/L"Moved"/L"Chart.bms";
             const auto movedId=recordChartId(moved,md5,sha);
-            const RecordPlayOptions random{2,L"HARD",L"1,3"};
+            const RecordPlayOptions random{2,L"HARD",L"1,3",L"MIRROR"};
             const RecordClearInfo hardClear{RecordClearLamp::Hard,L"7KEYS",L"HARD"};
             require(hashStore.saveChart(movedId,true,60,650000,L"SM-JUDGE-1",2,hardClear,320,std::array{110,40,0,0,0},0,150,random),"hashed save");
             PlayRecordStore reread;reread.file=hashFile;reread.load();

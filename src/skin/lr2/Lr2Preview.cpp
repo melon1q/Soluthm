@@ -461,10 +461,11 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
     if(id>=601&&id<=608)return false;
     // Rival lamps and ranks, and the course stages: SevenMania has neither.
     if((id>=640&&id<=645)||(id>=650&&id<=657)||(id>=580&&id<=584)||(id>=590&&id<=594))return false;
-    // Options of the best play. SevenMania has no random, assist or lane effect choice to record, so a
-    // played chart was played without them; the gauge is the best clear's when it is known.
+    // Options of the best play: its gauge when known, and the 1P lane option of the best clear (126 OFF,
+    // 127 MIRROR, 128 RANDOM, 129 S-RANDOM, 130/131 H-RANDOM and ALL-SCR, which SevenMania lacks).
+    // SevenMania has no assist or lane effect choice, so 134 (no effect) is the only lane effect.
     if(id>=118&&id<=123)return songSelected&&bestGauge==id-118; // Groove, survival, death, easy, p-attack, g-attack.
-    if(id>=126&&id<=131)return songSelected&&clearLamp>0&&id==126;
+    if(id>=126&&id<=131)return songSelected&&clearLamp>0&&id==126+bestLaneOption;
     if(id>=134&&id<=137)return songSelected&&clearLamp>0&&id==134;
     if(id>=143&&id<=145)return false; // Extra mode, double battle, SP to DP.
     // The score is always saved; the clear lamp a clear could reach follows the gauge.
@@ -544,6 +545,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     if(selectPanelButton(id))return panel==id?1:0;
     switch(id) {
         case 10: return difficultyFilter;
+        case 42: return laneOption;          // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM (H-RANDOM, ALL-SCR unused).
         case 11: return keyMode;
         // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
         // SevenMania's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
@@ -560,10 +562,10 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 12: case 13: case 14: case 15: case 16: case 57: case 74: return 0;
     }
     // Features SevenMania lacks, held at their first ("none") cell: text viewer,
-    // tag reset, replay, effects/EQ/pitch, 2P and battle options, random, assist, flip, HS-FIX,
+    // tag reset, replay, effects/EQ/pitch, 2P and battle options, assist, flip, HS-FIX,
     // turntable side, ghost, BGA size, replay saving, IR, help pages and the course editor.
     // The main help (200) launcher stays unsupported: its picture looks usable.
-    if((id>=17&&id<=29)||id==32||id==33||(id>=41&&id<=45)||id==51||id==54||id==56||id==58||
+    if((id>=17&&id<=29)||id==32||id==33||id==41||(id>=43&&id<=45)||id==51||id==54||id==56||id==58||
        id==71||id==73||id==83||(id>=92&&id<=96)||(id>=201&&id<=206)||id==210||
        (id>=230&&id<=234)||(id>=240&&id<=243)||id==253||(id>=260&&id<=268))
         return 0;
@@ -572,7 +574,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 
 bool SelectFrame::clickableButton(int id) noexcept {
     return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==40||id==46||id==50||
-        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77;
+        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42;
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
@@ -586,6 +588,7 @@ std::wstring SelectFrame::optionText(int ref) const {
     switch(ref) {
         case 1: return pick(targetKind,{L"MY BEST",L"RANK AAA",L"RANK AA",L"RANK A",L"DEFAULT"});
         case 60: return pick(keyMode,{L"ALL",L"5KEYS",L"7KEYS",L"10KEYS",L"14KEYS",L"9KEYS"});
+        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM"});
         case 65: case 66: return gaugeCell==1?L"HARD":gaugeCell==3?L"EASY":L"NORMAL";
         case 71: return scoreGraph?L"ON":L"OFF";
         case 73: return laneCover>0?L"ON":L"OFF";

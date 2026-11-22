@@ -992,7 +992,7 @@ int wmain(int argc,wchar_t** argv) try {
         // Judge timing on a 1-pixel placeholder with two cells, plus-only.
         "#SRC_BUTTON,0,0,0,0,1,1,1,2,0,0,74,1,0,1\n#DST_BUTTON,0,0,100,140,40,20,0,255,255,255,255\n"
         // Random (SevenMania has none), lane cover off/on and the autoplay launcher.
-        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,42,1,0,0\n#DST_BUTTON,0,0,200,100,40,20,0,255,255,255,255\n"
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,43,1,0,0\n#DST_BUTTON,0,0,200,100,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,46,1,0,0\n#DST_BUTTON,0,0,200,140,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,16,1,0,0\n#DST_BUTTON,0,0,200,180,40,20,0,255,255,255,255\n"
         // 1P key 1 held, the course editor, score saved and BGA off.
@@ -1055,12 +1055,12 @@ int wmain(int argc,wchar_t** argv) try {
         panelState.optionText(60)==L"7KEYS"&&panelState.optionText(80)==L"SUGGEST"&&panelState.optionText(79)==L"FULLSCREEN",
         "panel labels follow the settings");
     require(panelState.buttonState(50)==2&&panelState.buttonState(46)==1&&panelState.buttonState(72)==0&&
-        panelState.buttonState(75)==1&&panelState.buttonState(42)==0&&panelState.buttonState(260)==0&&
+        panelState.buttonState(75)==1&&panelState.buttonState(42)==0&&panelState.buttonState(43)==0&&panelState.buttonState(260)==0&&
         panelState.buttonState(16)==0&&!panelState.buttonState(200)&&!panelState.buttonState(99),"button cells");
     panelState.hiSpeedFix=5;
     require(panelState.buttonState(55)==5&&panelState.optionText(74)==L"CONSTANT"&&SelectFrame::clickableButton(55),
         "HI-SPEED FIX button and label");
-    require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(42)&&
+    require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(43)&&
         !SelectFrame::clickableButton(80),"only connected buttons take clicks");
     {
         // Difficulty filter (10) and target (76/77, string 1, number 13).
@@ -1072,6 +1072,10 @@ int wmain(int argc,wchar_t** argv) try {
         require(target.optionText(1)==L"RANK AAA"&&target.settingNumber(13)==80&&SelectFrame::isSettingNumber(13),"target name and default rate");
         target.targetKind=4;
         require(target.optionText(1)==L"DEFAULT","default target name");
+        // 1P lane option: button 42 and string 63; the 2P side (43, 64) stays OFF.
+        target.laneOption=3;
+        require(SelectFrame::clickableButton(42)&&target.buttonState(42)==3&&target.optionText(63)==L"S-RANDOM"&&
+            target.optionText(64)==L"OFF","lane option button and name");
     }
     panelState.judgeTiming=-12;panelState.hiSpeed=1.75;
     require(panelState.settingNumber(12)==-12&&panelState.settingNumber(10)==175&&!panelState.settingNumber(11),"setting numbers");
@@ -1089,6 +1093,9 @@ int wmain(int argc,wchar_t** argv) try {
     panelState.songSelected=true;panelState.clearLamp=4;panelState.bestGauge=1;
     require(*panelState.option(119)&&!*panelState.option(118)&&*panelState.option(126)&&!*panelState.option(127)&&
         *panelState.option(134)&&!*panelState.option(136)&&!*panelState.option(143),"best-play options");
+    panelState.bestLaneOption=1;
+    require(!*panelState.option(126)&&*panelState.option(127)&&!*panelState.option(128),"best clear's lane option (127 MIRROR)");
+    panelState.bestLaneOption=0;
     panelState.bestGauge=-1;
     require(!*panelState.option(118)&&!*panelState.option(119)&&!*panelState.option(121),"unknown best gauge");
     require(*panelState.option(174)&&!*panelState.option(175)&&*panelState.option(196)&&!*panelState.option(197)&&

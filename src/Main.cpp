@@ -24,6 +24,7 @@ bool skinGearForMode(int gearMode);
 #include "GameplayModePolicy.h"
 #include "KeyModeFilter.h"
 #include "TargetScore.h"
+#include "LaneOption.h"
 #include "KeyProfiles.h"
 #include "KeyLaneMap.h"
 #include "SongCatalog.h"
@@ -258,7 +259,7 @@ constexpr int ID_SUMMARY_GAUGE = 1265;
 constexpr int ID_TIMING_HINT=1052;
 constexpr int ID_INTRO_ENABLE=1097;
 constexpr int ID_PREVIEW_START=1099;
-constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291;
+constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -286,6 +287,8 @@ bool gShowHiddenCharts{};
 bms::KeyModeFilter gKeyModeFilter{ bms::KeyModeFilter::Key7 };
 int gDifficultyFilter{}; // bms::difficultyFilterMatches: 0 all, 1-5 BEGINNER..INSANE
 bms::TargetKind gTargetKind{ bms::TargetKind::MyBest };
+// 1P lane option for the next play, and the one the current play was arranged with.
+bms::LaneOption gLaneOption{ bms::LaneOption::Off }, gPlayLaneOption{ bms::LaneOption::Off };
 int gDefaultTargetRate{ bms::initialDefaultTargetRate };
 bool gHasPartialLoadCharts{};
 std::wstring gPartialLoadSummary;
@@ -1150,6 +1153,7 @@ void loadDisplaySettings() {
     gSelectFrameClock.setFps(static_cast<int>(GetPrivateProfileIntW(L"Display", L"SelectFPS", SelectFrameClock::defaultFps, gSettingsFile.c_str())));
     gJudgementProfile = JudgementProfile::Normal;
     gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, 2));
+    gLaneOption = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption", 0, gSettingsFile.c_str())));
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
     gTimingHintCondition=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"TimingHintCondition",0,gSettingsFile.c_str())),0,3);
@@ -1224,6 +1228,7 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Display", L"SelectFPS", std::to_wstring(gSelectFrameClock.fps()).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"JudgementProfile", judgementProfile.c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str(),gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Gameplay",L"SongIntroMs",nullptr,gSettingsFile.c_str()); // legacy key removed
@@ -1567,6 +1572,7 @@ RecordPlayOptions currentPlayOptions(const bms::Chart& chart) {
     RecordPlayOptions options;
     options.mode = static_cast<int>(chart.mode);
     options.gauge = activeGaugeModeText();
+    options.lane = bms::laneOptionName(gPlayLaneOption);
     for (const int branch : chart.randomSelections) options.random += (options.random.empty() ? L"" : L",") + std::to_wstring(branch);
     return options;
 }

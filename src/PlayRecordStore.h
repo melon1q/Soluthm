@@ -38,10 +38,11 @@ enum class RecordClearLamp : int { Failed, AssistEasy, Easy, Normal, Hard, ExHar
 struct RecordClearInfo { RecordClearLamp lamp{RecordClearLamp::Failed}; std::wstring profile, gauge; };
 // The conditions a play ran under. mode is bms::ChartMode as an int (-1 unknown); gauge is the
 // gauge's display name (EASY, NORMAL, HARD, ...); random lists the chart's #RANDOM/#SWITCH
-// branch numbers, comma separated (empty for a chart without random branches).
+// branch numbers, comma separated (empty for a chart without random branches); lane is the 1P lane
+// option's name (OFF, MIRROR, RANDOM, S-RANDOM; empty when recorded before the option existed).
 struct RecordPlayOptions {
     int mode=-1;
-    std::wstring gauge, random;
+    std::wstring gauge, random, lane;
     bool operator==(const RecordPlayOptions&) const = default;
 };
 struct PlayRecord {
@@ -434,11 +435,13 @@ private:
         const auto* mode=section.find(prefix+L"Mode");
         const auto* gauge=section.find(prefix+L"Gauge");
         const auto* random=section.find(prefix+L"Random");
-        if(!mode&&!gauge&&!random)return std::nullopt;
+        const auto* lane=section.find(prefix+L"Lane");
+        if(!mode&&!gauge&&!random&&!lane)return std::nullopt;
         RecordPlayOptions options;
         options.mode=std::clamp(play_record_detail::iniInt(mode,-1),-1,64);
         if(gauge)options.gauge=*gauge;
         if(random)options.random=*random;
+        if(lane)options.lane=lane->substr(0,32);
         return options;
     }
 
@@ -530,6 +533,7 @@ private:
             line(prefix+L"Mode",std::to_wstring((*pair.second)->mode));
             line(prefix+L"Gauge",(*pair.second)->gauge);
             line(prefix+L"Random",(*pair.second)->random);
+            if(!(*pair.second)->lane.empty())line(prefix+L"Lane",(*pair.second)->lane);
         }
     }
 
