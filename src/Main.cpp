@@ -734,6 +734,21 @@ void resetResultFade() {
     if (gWindow) KillTimer(gWindow, ID_RESULT_FADE);
 }
 
+// Fail ending (LR2 / beatoraja): an empty gauge or QUIT stops the song, freezes the picture at the
+// last heard time and plays playstop; the result's clear/fail sound waits until playstop has finished.
+constexpr UINT_PTR ID_RESULT_SOUND = 0xB511;
+bool gFailureEndingStarted{};
+double gFailureEndingPlayhead{};
+double gPlayStopSeconds{};
+std::chrono::steady_clock::time_point gPlayStopStartedAt{};
+bms::SystemSound gPendingResultSound{bms::SystemSound::Count};
+void resetFailureEnding() {
+    gFailureEndingStarted = false;
+    gPlayStopSeconds = 0;
+    gPendingResultSound = bms::SystemSound::Count;
+    if (gWindow) KillTimer(gWindow, ID_RESULT_SOUND);
+}
+
 void syncNativeResultNext() {
     if(!IsWindow(gResultNext))return;
     bool visible=gShowingResult&&!gResultFade.active();
@@ -942,7 +957,10 @@ std::wstring practiceTime(double seconds) {
 double playbackTimingScale() {return (gPractice.enabled?gPractice.rate():1.0)*gChartOptions.rate;}
 // gPlayhead is the "heard" time: the device clock minus the user's audio-latency correction.
 bms::TimingOffsets gTimingOffsets;
-double heardPlayhead() {return bms::heardSeconds(gAudio.positionSeconds(),gTimingOffsets,playbackTimingScale());}
+double heardPlayhead() {
+    if (gFailureEndingStarted) return gFailureEndingPlayhead; // the song has stopped; the picture holds still
+    return bms::heardSeconds(gAudio.positionSeconds(),gTimingOffsets,playbackTimingScale());
+}
 // Judgement time = heard time minus the judge offset (manual or auto). Notes are drawn from gPlayhead, never from this.
 double judgePlayhead() {return bms::judgeSeconds(gPlayhead,gTimingOffsets,playbackTimingScale());}
 bms::AutoJudgeAdjuster gAutoJudge;
@@ -2224,6 +2242,7 @@ void showBrowseView() {
     gFeedback.reset();
     gGrooveGauge.reset();
     gPlayAbandoned = false;
+    resetFailureEnding();
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
         const auto layout=bms::chartLayout(gCharts[gActiveChartIndex],0,68,104);

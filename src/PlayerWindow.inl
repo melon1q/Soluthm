@@ -430,6 +430,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_ERASEBKGND: return 1;
     case WM_TIMER:
         if(wParam==ID_CONTROLLER_POLL){pollControllerInput();return 0;}
+        if(wParam==ID_RESULT_SOUND) {
+            KillTimer(window,ID_RESULT_SOUND);
+            if(gShowingResult&&gPendingResultSound!=bms::SystemSound::Count)triggerSystemSound(gPendingResultSound);
+            gPendingResultSound=bms::SystemSound::Count;
+            return 0;
+        }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(wParam==ID_SKIN_RETRY){retrySkinSelection();return 0;}
         if(wParam==ID_SKIN_ANIMATION){if(!gPlaying)InvalidateRect(window,nullptr,FALSE);return 0;}
