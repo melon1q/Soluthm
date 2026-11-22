@@ -545,7 +545,10 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     switch(id) {
         case 10: return difficultyFilter;
         case 11: return keyMode;
-        case 76: case 77: return 0;         // Click areas: the target's name and rate are text 1 and number 13.
+        // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
+        // SevenMania's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
+        case 77: return targetKind+1;
+        case 76: return 0;
         case 40: return gaugeCell;
         case 46: return laneCover>0?1:0;     // Lane cover off / on.
         case 50: return laneCover>0?2:0;     // Off, hidden, sudden, hidden+sudden: the cover is a sudden.

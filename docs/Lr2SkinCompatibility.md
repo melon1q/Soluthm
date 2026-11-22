@@ -69,7 +69,8 @@ LR2 기본 테마의 패널 1(플레이 옵션)·2(그 밖의 옵션)에 있는 
   바뀌고, 곡 목록에는 그 `#DIFFICULTY`의 채보만 남는다. `#DIFFICULTY`가 없는 채보는 ALL에서만 보인다. 키 모드 필터처럼
   Win32 호스트의 목록 필터이며(C++/Rust 선곡 모델은 모른다) 설정 파일 `[Browse] Difficulty`에 저장된다.
   SevenMania 기본 선곡 화면에는 이 필터를 보여 주는 곳이 없으므로, LR2 스킨에서 ALL이 아닌 값을 두면 기본 화면에서도 걸러진다.
-- **타깃(77, 문자열 1)**: MY BEST → RANK AAA → RANK AA → RANK A → DEFAULT를 돈다(우클릭은 반대). **기본 타깃(76, 숫자 13)**:
+- **타깃(77, 문자열 1)**: MY BEST → RANK AAA → RANK AA → RANK A → DEFAULT를 돈다(우클릭은 반대). 버튼 그림의 칸은
+  LR2 순서(0 타깃 없음, 1 MY BEST, 2 AAA, 3 AA, 4 A, 5 DEFAULT, 6~8 IR)를 따른다(WMIX_HD 주석 기준). 칸이 하나뿐인 그림은 늘 그 칸이다. **기본 타깃(76, 숫자 13)**:
   DEFAULT 타깃의 비율(%)을 1씩 바꾼다(0~100, 처음 50). 둘 다 `[Browse] Target`/`TargetRate`에 저장되고 다음 플레이부터
   쓰인다. 계산은 `src/TargetScore.h`.
 EQ(10~16)와 피치(26) 슬라이더는 가운데, 이펙터 슬라이더(20~25)는 0에 고정한다. 오토플레이 버튼(16)은 첫 칸으로 그리고,

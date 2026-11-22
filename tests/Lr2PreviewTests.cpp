@@ -1067,7 +1067,8 @@ int wmain(int argc,wchar_t** argv) try {
         SelectFrame target;
         target.difficultyFilter=3;target.targetKind=1;target.targetRate=80;
         require(SelectFrame::clickableButton(10)&&SelectFrame::clickableButton(76)&&SelectFrame::clickableButton(77)&&
-            target.buttonState(10)==3&&target.buttonState(76)==0&&target.buttonState(77)==0,"difficulty filter and target buttons");
+            target.buttonState(10)==3&&target.buttonState(76)==0&&target.buttonState(77)==2,
+            "difficulty filter and target buttons (TARGET cell 2 is RANK AAA, after no target and MY BEST)");
         require(target.optionText(1)==L"RANK AAA"&&target.settingNumber(13)==80&&SelectFrame::isSettingNumber(13),"target name and default rate");
         target.targetKind=4;
         require(target.optionText(1)==L"DEFAULT","default target name");
