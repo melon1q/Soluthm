@@ -115,7 +115,6 @@ std::wstring hudTextYOffsetLabel(int offset) {
 }
 
 #include "SettingsActions.inl"
-#include "SettingsSummaryOverlay.inl"
 #include "Lr2SkinSettings.inl"
 #include "DifficultyTableSettings.inl"
 #include "SettingsRmlPage.inl"
@@ -642,7 +641,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-void openFullSettings() {
+void openSettings() {
     if (gPlaying || gPracticeWindow || (gLoading && gLoadResult.playback)) return;
     if (gSettingsWindow) { selectSettingsCategory(4); SetForegroundWindow(gSettingsWindow); return; }
     HWND settings{};
@@ -669,10 +668,4 @@ void openFullSettings() {
     // All categories are connected; open the summary by default. Keep native fallback.
     selectSettingsCategory(4);
     if (!gRmlSettingsPageActive && gCategoryButtons[4]) SetFocus(gCategoryButtons[4]);
-}
-
-void openSettings() {
-    if(gPlaying||gPracticeWindow||gLoading)return;
-    if(gSummaryVisible)toggleSummary();
-    openFullSettings();
 }

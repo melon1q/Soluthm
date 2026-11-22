@@ -1,5 +1,4 @@
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    if(summaryInput(message,wParam,lParam,window))return 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(lr2SelectInputLocked(message))return 0;
     if(message==WM_SETCURSOR&&lr2SelectSetCursor(lParam))return TRUE;
@@ -269,7 +268,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (gPlaying && gPaused) { showBrowseView(); openPracticeSetup(); }
             return 0;
         case ID_SETTINGS: gAudio.triggerEffect(L"click"); openSettings(); return 0;
-        case ID_SUMMARY_SETTINGS: gAudio.triggerEffect(L"click"); if (!gSummaryVisible) toggleSummary(); return 0;
         case ID_HIDDEN_SONGS:
             gAudio.triggerEffect(L"click");
             if (gLoading || gPlaying || gShowingResult) return 0;
@@ -318,7 +316,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_KEYDOWN:
         if(gSongInfoVisible){if(wParam==VK_ESCAPE){gSongInfoVisible=false;ShowWindow(gList,SW_SHOWNA);InvalidateRect(window,nullptr,FALSE);}return 0;}
         if((wParam==VK_BACK||wParam==VK_ESCAPE)&&navigateSongFolder(true))return 0;
-        if(summaryInput(message,wParam,lParam,window))return 0;
     if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gLoading) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -390,7 +387,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
     case WM_KEYUP:
-        if(summaryInput(message,wParam,lParam,window))return 0;
     if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gCapturingBindings) {
             gCaptureAwaitRelease = false;
@@ -663,7 +659,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (!gStartupSplash&&!songEntryActive()&&!(gLoading&&gLoadResult.playback&&waitingForLr2Play()))
                 drawResourceUsageOverlay(gBackBufferDc);
             if (gShowingResult) drawResultFade(gBackBufferDc);
-            drawSummary(gBackBufferDc);
             {HUD_SCOPE(FinalGdiFlush);GdiFlush();} // Complete GDI writes before the D3D texture upload reads the DIB.
             bool pauseFrameDeferred = false;
             { BMS_PERF_SCOPE(presentMs);
@@ -678,7 +673,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                         prepareAppliedSkinGpu();
                         drawGameScreen(gBackBufferDc);
                         drawResourceUsageOverlay(gBackBufferDc);
-                        drawSummary(gBackBufferDc);
                         GdiFlush();
                         presented=gCompositionPresenter.present(window,gBackBufferPixels,width,height);
                     }
@@ -718,7 +712,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(dc);
             else if (gStartupSplash) drawStartupSplash(dc);
             else drawBrowseScreen(dc);
-            drawSummary(dc);
         }
         EndPaint(window, &ps); return 0;
     }

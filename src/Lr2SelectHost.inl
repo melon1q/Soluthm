@@ -319,7 +319,8 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
 bool presentLr2Select(int width,int height) {
     using namespace sevenmania::skin::lr2;
     if(gLr2SelectFile.empty())return false;
-    if(gPlaying||gShowingResult||gLoading||gStartupSplash||gSongInfoVisible||gSettingsWindow||
+    // The owned settings window blocks input while the LR2 select scene stays visible behind it.
+    if(gPlaying||gShowingResult||gLoading||gStartupSplash||gSongInfoVisible||
        !gList||!gBackBufferPixels||width<=0||height<=0||!gCompositionEnabled) {
         gLr2SelectGpuFailed=false;
         if(gLr2SelectActive) {

@@ -187,7 +187,6 @@ constexpr int ID_INFO = 1008;
 constexpr int ID_HELP = 1009;
 constexpr int ID_BIND = 1010;
 constexpr int ID_SETTINGS = 1011;
-constexpr int ID_SUMMARY_SETTINGS = 1038;
 constexpr int ID_FPS = 1012;
 constexpr int ID_SPEED = 1013;
 constexpr int ID_CLOSE_SETTINGS = 1014;
@@ -948,7 +947,6 @@ void updateBrowseMedia();
 void stopBrowseMedia();
 std::filesystem::path executableFolder();
 void openSettings();
-void openFullSettings();
 void restartSongInformationEntrance();
 RECT playBgaViewport();
 void layoutControls();
@@ -4337,10 +4335,10 @@ COLORREF songDifficultyColor(const bms::Chart& chart) {
 
 bool handleBrowseShortcut(UINT message, WPARAM key, LPARAM flags) {
     if (message != WM_KEYDOWN && message != WM_KEYUP) return false;
-    const int command = key == VK_SPACE ? (gSummaryVisible ? ID_SETTINGS : ID_SUMMARY_SETTINGS) : key == VK_F2 ? ID_OPEN : key == VK_F5 ? ID_RESCAN : 0;
+    const int command = key == VK_SPACE ? ID_SETTINGS : key == VK_F2 ? ID_OPEN : key == VK_F5 ? ID_RESCAN : 0;
     if (!command || gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
     if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
-    if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && (!gLoading || command == ID_SUMMARY_SETTINGS))
+    if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && (!gLoading || command == ID_SETTINGS))
         SendMessageW(gWindow, WM_COMMAND, command, 0);
     return true;
 }
@@ -4439,7 +4437,6 @@ bool paintRmlSongList(HWND window, HDC dc) {
 LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR) {
     if(gSongInfoVisible&&(message==WM_KEYDOWN||message==WM_LBUTTONDOWN||message==WM_MOUSEWHEEL)){if(message==WM_KEYDOWN&&wParam==VK_ESCAPE){gSongInfoVisible=false;ShowWindow(gList,SW_SHOWNA);InvalidateRect(gWindow,nullptr,FALSE);}return 0;}
 
-    if(summaryInput(message,wParam,lParam,window))return 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(lr2SelectInputLocked(message))return 0;
     if(message==WM_SETCURSOR&&lr2SelectSetCursor(lParam))return TRUE;
