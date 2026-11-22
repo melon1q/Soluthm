@@ -79,7 +79,8 @@ int lr2ClearLamp(const PlayRecord* record) {
     if(!record||(!record->played&&!record->cleared))return 0;
     if(record->bestKnownClear) {
         constexpr std::array<int,9> lamps{1,2,2,3,4,4,5,5,5}; // Indexed by RecordClearLamp.
-        return lamps[std::min<std::size_t>(static_cast<std::size_t>(record->bestKnownClear->lamp),lamps.size()-1)];
+        const int lamp=lamps[std::min<std::size_t>(static_cast<std::size_t>(record->bestKnownClear->lamp),lamps.size()-1)];
+        return record->cleared&&lamp<2?3:lamp; // a known failure never hides an older, unclassified clear
     }
     return record->cleared?3:1;
 }

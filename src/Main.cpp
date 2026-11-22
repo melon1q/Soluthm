@@ -1517,10 +1517,42 @@ void initializeSettingsPath() {
 
 void loadPlayRecords() { gPlayRecordStore.load(); }
 
+RecordChartId chartRecordId(const bms::Chart& chart) { return recordChartId(chart.path, chart.md5, chart.sha256); }
+
+// Charts with a file hash use it as their record key. A record an older build stored under the
+// chart's path moves to that key here, the first time the chart is listed, and the file is written once.
 void rebuildChartRecordKeys() {
     gLr2ChartSummaries.clear();
     gChartRecordKeys.resize(gCharts.size());
-    for (size_t i = 0; i < gCharts.size(); ++i) gChartRecordKeys[i] = normalizedRecordPath(gCharts[i].path);
+    bool adopted = false;
+    for (size_t i = 0; i < gCharts.size(); ++i) {
+        const auto id = chartRecordId(gCharts[i]);
+        gChartRecordKeys[i] = id.key;
+        if (!id.legacyKey().empty() && gPlayRecords.contains(id.legacyKey())) adopted = gPlayRecordStore.adoptLegacyRecord(id) || adopted;
+    }
+    if (adopted) gPlayRecordStore.flush();
+}
+
+// The conditions the play just finished ran under, for the record.
+RecordPlayOptions currentPlayOptions(const bms::Chart& chart) {
+    RecordPlayOptions options;
+    options.mode = static_cast<int>(chart.mode);
+    options.gauge = activeGaugeModeText();
+    for (const int branch : chart.randomSelections) options.random += (options.random.empty() ? L"" : L",") + std::to_wstring(branch);
+    return options;
+}
+
+// Clear lamp of the play just finished: failed, the gauge's clear, full combo or perfect.
+RecordClearInfo currentClearInfo(bool cleared) {
+    RecordClearInfo info{RecordClearLamp::Failed, L"7KEYS", activeGaugeModeText()};
+    if (!cleared) return info;
+    const auto counts = gResultScore.judgementCounts();
+    if (gResultScore.missCount() == 0 && gResultScore.noteCount() > 0)
+        info.lamp = counts[1] == 0 && counts[2] == 0 ? RecordClearLamp::Perfect : RecordClearLamp::FullCombo;
+    else
+        info.lamp = gGrooveGaugeMode == GrooveGaugeMode::Easy ? RecordClearLamp::Easy :
+            gGrooveGaugeMode == GrooveGaugeMode::Hard ? RecordClearLamp::Hard : RecordClearLamp::Normal;
+    return info;
 }
 
 const PlayRecord* playRecordForChart(size_t chartIndex) {
@@ -1528,11 +1560,17 @@ const PlayRecord* playRecordForChart(size_t chartIndex) {
     return gPlayRecordStore.findPlayed(gChartRecordKeys[chartIndex]);
 }
 
-void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
+void savePlayRecord(const bms::Chart& chart, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
     if (!playSavesRecord()) return; // practice, diagnostic and autoplay plays are not records
-    if (gPlayRecordStore.save(chartPath, cleared, maxCombo, accuracyScore, spec, rank, std::nullopt, gResultScore.exScore(),
-            gResultScore.judgementCounts(), gResultScore.missCount(), gResultScore.noteCount()) && gList)
+    if (gPlayRecordStore.saveChart(chartRecordId(chart), cleared, maxCombo, accuracyScore, spec, rank, currentClearInfo(cleared),
+            gResultScore.exScore(), gResultScore.judgementCounts(), gResultScore.missCount(), gResultScore.noteCount(),
+            currentPlayOptions(chart)) && gList)
         InvalidateRect(gList, nullptr, FALSE);
+}
+// Tests and tools that only know a path record it under the path key.
+void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
+    bms::Chart chart; chart.path = chartPath;
+    savePlayRecord(chart, cleared, maxCombo, accuracyScore, spec, rank);
 }
 
 int selectedGroupIndex() {
