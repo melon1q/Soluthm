@@ -11,8 +11,8 @@
   저장되지 않는다. `--lr2-preview`는 플레이 스킨 전용 단독 미리보기다.
 - GPU(컴포지션) 경로가 필요하다. 준비에 실패하면 SevenMania 스킨으로 되돌아간다.
 - `CUSTOMOPTION`·`CUSTOMFILE`·`CUSTOMOFFSET`은 스킨별 선택값 파일에서 읽는다(아래 "스킨별 선택값").
-  선택값이 없으면 첫 선택지, 기본 파일명, 오프셋 0을 쓴다. 옵션과 파일은 설정 화면에서 고르고,
-  오프셋은 아직 파일을 직접 고쳐야 한다.
+  선택값이 없으면 첫 선택지, 기본 파일명, 오프셋 0을 쓴다. 옵션·파일·오프셋 모두 설정 화면에서 고른다
+  (오프셋은 스킨이 켠 칸 x·y·w·h·r·a마다 슬라이더 하나, 아래 "설정 화면").
 
 ## 화면별 지원
 
@@ -163,7 +163,9 @@ ID는 beatoraja `SkinProperty`/`IntegerPropertyFactory`의 `NUMBER_TOTALPLAYCOUN
 - 합계는 `PlayRecordStore::totals()`가 한 번 계산해 두고, 기록을 저장하거나 다시 읽을 때만 다시 계산한다(매 프레임 합산하지 않는다).
 - 이 항목들이 생기기 전의 플레이는 들어가지 않는다(`PlayCount`·`TotalJudgements`가 없는 옛 기록은 0으로 센다).
 - int 범위를 넘는 값은 그 최댓값에서 멈춘다.
-- 플레이 시간(17~19), 총 노트 수(333)는 기록하지 않아 지원하지 않는다. 기본 테마의 숫자 38~40의 뜻은 확인하지 못해 경고로 남긴다.
+- 17~19는 누적 플레이 시간의 시·분·초다(beatoraja `NUMBER_TOTALPLAYTIME_*`). 기록의 `PlaySeconds`(곡이 흐른 시간을
+  재생 속도로 나눈 값, 일시정지 제외)를 모두 더한다. 이 항목이 생기기 전의 플레이는 들어가지 않는다.
+  333은 숫자가 아니라 단위인정 조건이며 거짓으로 둔다. 기본 테마의 숫자 38~40의 뜻은 확인하지 못해 경고로 남긴다.
 
 ### 플레이·결과의 숫자와 타이머
 
@@ -176,7 +178,9 @@ ID는 beatoraja `SkinProperty`/`IntegerPropertyFactory`의 `NUMBER_TOTALPLAYCOUN
 
 - **실패**: 게이지가 바닥나면 스킨의 `#CLOSE` 시간 동안 타이머 3이 흐르고(셔터가 닫히는 연출) 그 뒤 결과로 넘어간다.
   **정상 종료**: 곡이 끝나면 `#FADEOUT` 시간 동안 타이머 2가 흐른다. 스킨에 그 값이 없으면 예전처럼 바로 넘어간다.
-  이 동안에는 판정·게이지·입력이 멈추고 화면만 움직인다. 음악은 끊지 않는다(LR2는 실패 시 음악을 멈춘다).
+  이 동안에는 판정·게이지·입력이 멈추고 화면만 움직인다. 정상 종료는 음악을 끊지 않는다. 실패(게이지 바닥·QUIT)는
+  LR2처럼 그 순간 곡을 멈추고 화면을 마지막 시각에 고정한 채 `playstop`을 낸다. 결과 화면의 `fail`은 `playstop`이 끝난 뒤 울린다
+  (시스템 효과음 순서는 [SystemSoundFolders](SystemSoundFolders-2026-11-18.md)).
   연습 모드와 무입력 벤치마크에서는 기다리지 않는다. 코드는 `Main.cpp`의 `lr2HoldFinish`.
 - **일시정지 QUIT**: 일반 플레이에서 일시정지 메뉴의 QUIT(또는 Q)를 고르면 일시정지를 풀고 게이지가 바닥난 것과
   같은 실패 경로를 탄다. LR2 스킨은 타이머 3과 `#CLOSE`, 기본 스킨은 결과 페이드를 거쳐 결과로 가며 FAILED로 기록되고
@@ -190,7 +194,7 @@ ID는 beatoraja `SkinProperty`/`IntegerPropertyFactory`의 `NUMBER_TOTALPLAYCOUN
   LR2의 MY BEST 목표처럼 목표 = 최고 점수로 두고, 기록이 없으면 0이다. 숫자 151은 목표 점수,
   108은 현재 EX 점수 − 목표의 현재 위치 점수(음수를 그리려면 부호 있는 24칸 숫자 이미지가 필요)다.
 - **스코어 그래프 옵션**: 39(표시)/38(숨김)은 `keybindings.ini`의 `[LR2Skin] ScoreGraph`(기본 1)를 따른다.
-  설정 화면에는 아직 항목이 없다. 오토 스크래치 54~57은 SevenMania에 그 기능이 없어 항상 꺼짐(54·56 참)이다.
+  설정 화면 "스킨" 페이지의 "플레이 스코어 그래프"나 선곡 화면 버튼 70으로 바꾼다. 오토 스크래치 54~57은 SevenMania에 그 기능이 없어 항상 꺼짐(54·56 참)이다.
 - **턴테이블 회전**: 내장 오프셋 1(1P)/2(2P)을 단 `DST_*`는 2초에 한 바퀴, 스크래치 레인을 누르는 동안 3배
   빠르게 돈다. 각도는 `DST`의 회전값에 더하고 회전 중심도 그대로 쓴다. 방향 반전(역회전 스크래치)은 구분하지 않는다.
 - **`AUTO_*` 노트**: `SRC_AUTO_NOTE`/`LN_*`/`MINE`은 경고 없이 별도 세트로 읽고, 오토플레이 중에는 그 레인의
@@ -293,7 +297,8 @@ ID와 동작은 beatoraja(`exch-bms2/beatoraja`)의 `SkinProperty.java`, `MusicR
 - 스킨이 배치해야 하는 `DST_NOTE` 레인: 7KEY 0~7, 5KEY 0~5, 14KEY 0~7·10~17, 10KEY 0~5·10~15, 9KEY 1~9.
   SevenMania 레인 8~15(2P 스크래치·건반)는 LR2 레인 10~17, PMS 버튼 1~9는 레인 1~9에 대응한다.
   키 모드에 없는 레인(5KEY의 건반 6·7, 10KEY의 2P 건반 6·7 등)은 배치된 레인 중 가장 오른쪽 끝에 폭 0으로 둔다.
-  키 모드가 쓰지 않는 레인의 `SRC_NOTE`/`DST_NOTE`(예: 7KEY 스킨의 2P 쪽 선언)는 경고만 남기고 무시한다.
+  키 모드가 쓰지 않는 레인의 `SRC_NOTE`/`DST_NOTE`는 무시한다. 1인 플레이(7·5KEY) 스킨의 2P 쪽(레인 10~19)은 half 스킨이
+  두 쪽을 한 파일에 선언하는 정상적인 형태라 경고하지 않고, 그 밖의 레인만 경고한다.
 - 옵션 160~164(7/5/14/10/9키)는 플레이 중인 채보를 따른다.
 - 14KEY·10KEY 스킨은 `NOWJUDGE_2P`/`NOWCOMBO_2P`와 2P 쪽 `JUDGELINE`/`LINE`(플레이어 1)을 읽는다.
   2P 판정은 2P 쪽 레인(스크래치 포함)의 판정만 보여 주고, 콤보 수는 양쪽이 공유한다(타이머 47/447, 옵션 247~252).
@@ -311,16 +316,16 @@ ID와 동작은 beatoraja(`exch-bms2/beatoraja`)의 `SkinProperty.java`, `MusicR
 
 | 화면 | 레이어 | 경고 | 가장 큰 누락 |
 |---|---|---|---|
-| `Play/play_7.lr2skin` | 132 | 1 (작업 전 8) | `STARTINPUT` (2026-11-18부터 `SLIDER` 4 레인 커버를 그려 레이어 +1) |
-| `Play/play_5.lr2skin` | 123 | 1 (8) | `play_7`과 같음 |
-| `Play/play_14.lr2skin` | 198 | 1 (10) | `STARTINPUT` (2026-11-18 항목 C에서 정하지 않은 스킨 조건 902의 경고를 없앴다) |
-| `Play/play_10.lr2skin` | 176 | 1 (10) | `play_14`와 같음 |
-| `Play/play_9.lr2skin` | 136 | 1 (8) | `STARTINPUT` |
-| `Play_half/play_14_half.lr2skin` | 122 | 1 (8) | `STARTINPUT` (조건 901 경고는 위와 같은 이유로 없어졌다) |
-| `Play_half/play_10_half.lr2skin` | 106 | 1 (8) | `play_14_half`와 같음 |
-| `Play_half/play_5_half.lr2skin` | 69 | 36 (42) | 2P 쪽 노트 선언(`AUTO_*` 포함) 35건 |
-| `Play_half/play_7_half.lr2skin` | 77 | 46 (52) | 2P 쪽 노트 선언(`AUTO_*` 포함, 7KEY에서는 쓰지 않음) 45건 |
-| `Select/select.lr2skin` | 446 | 90 (105) | 숫자 69건(이펙터·EQ 값 50~56·60~66, 2P 배속 11, 기본 타깃 13, 뜻을 모르는 38~40, IR·랭킹 92~95·200~293), 라이벌·마우스 커서·텍스트 보기 명령, 도움말 버튼(200). 2026-11-18 항목 D에서 오토플레이 버튼 16 두 개를 그리게 되어 444→446, 92→90 |
+| `Play/play_7.lr2skin` | 132 | 0 (1) | 없음. 2026-11-22 A단계에서 `STARTINPUT`을 읽게 되었다 |
+| `Play/play_5.lr2skin` | 123 | 0 (1) | 없음 |
+| `Play/play_14.lr2skin` | 198 | 0 (1) | 없음 |
+| `Play/play_10.lr2skin` | 176 | 0 (1) | 없음 |
+| `Play/play_9.lr2skin` | 136 | 0 (1) | 없음 |
+| `Play_half/play_14_half.lr2skin` | 122 | 0 (1) | 없음 |
+| `Play_half/play_10_half.lr2skin` | 106 | 0 (1) | 없음 |
+| `Play_half/play_5_half.lr2skin` | 69 | 0 (36) | 없음. 1인 플레이 스킨의 2P 쪽 노트 선언(레인 10~19)은 경고 없이 건너뛴다 |
+| `Play_half/play_7_half.lr2skin` | 77 | 0 (46) | `play_5_half`와 같음 |
+| `Select/select.lr2skin` | 446 | 89 (90) | 숫자 69건(이펙터·EQ 값 50~56·60~66, 2P 배속 11, 기본 타깃 13, 뜻을 모르는 38~40, IR·랭킹 92~95·200~293), 라이벌·텍스트 보기 명령, 도움말 버튼(200). 2026-11-22 A단계에서 `STARTINPUT`·`MOUSECURSOR` 경고 3건이 없어졌고, 커서 그림(`LR2files\Mouse\*.tga`, LR2 설치 폴더의 것)이 이 저장소의 테마 사본에 없어 그림 누락 경고 2건이 새로 보인다 |
 | `Decide/decide.lr2skin` | 23 | 0 (9) | 대표 난이도는 HYPER, 스테이지 이미지는 640×480 대역 그림 |
 | `Decide/decide_simple.lr2skin` | 8 | 0 (10) | |
 | `Result/result.lr2skin` | 92 | 10 (41) | 기본 테마에 없는 그림 파일, `GAUGECHART_2P`, IR 숫자 179·180, 조건 623 |
@@ -352,6 +357,9 @@ ID와 동작은 beatoraja(`exch-bms2/beatoraja`)의 `SkinProperty.java`, `MusicR
 - `FONT`(크기, 굵기, 종류, 글꼴 이름…): 순서대로 기억한다. `SRC_TEXT`의 글꼴 번호에 해당하는 `LR2FONT`가 없거나
   읽지 못하면 같은 번호의 `FONT`에서 설치된 첫 글꼴 이름과 굵기(DX Library 0~9, 기본 6)를 쓴다. 없으면 Segoe UI.
   LR2가 두 목록을 하나로 세는지는 확인하지 못해 번호는 `LR2FONT` 기준을 유지한다.
+- `STARTINPUT`(선곡·플레이): 화면이 처음 그려진 뒤 그 시간 동안 입력을 받지 않는다. 선곡은 키·클릭·휠을 모두
+  버리고(선곡 화면에 돌아올 때마다 다시 센다), 플레이는 로딩 중의 Esc(취소)·Enter(인트로 건너뛰기)를 버린다.
+  결정·결과의 `STARTINPUT`은 아래 "결정·결과 화면의 시계"와 같다. 판단은 `Lr2ScreenState.h`의 `sceneInputLocked`.
 - `SKIP`(곡 결정): 그 시간(과 `STARTINPUT`)이 지난 뒤 Enter를 누르면 타이머 3을 시작하고 `FADEOUT` 뒤 로딩/플레이로 넘어간다(위 "결정·결과 화면의 시계").
 - `LOADSTART`/`LOADEND`/`PLAYSTART`(플레이): 곡 시작 전 진행을 정한다(아래 "플레이 시작 전").
 - `SCRATCHSIDE`(플레이): 경고 없이 읽어 접근자로 노출한다. 레인 배치는 `DST_NOTE` 위치가 정하므로 쓰지 않는다.
@@ -396,8 +404,10 @@ ID와 동작은 beatoraja(`exch-bms2/beatoraja`)의 `SkinProperty.java`, `MusicR
 
 선곡 화면의 조건 110~117(최고 기록 랭크 AAA~F)은 `BAR_RANK`와 같은 EX 점수 랭크로 답한다. 고르지 않은
 `#CUSTOMOPTION`은 첫 선택지로 보고 나머지 ID는 거짓으로 둔다(호출자가 지정한 값은 그대로).
-선곡 전용: `BAR_MY_LAMP`, `BAR_RIVAL*`(라이벌), `MOUSECURSOR`(시스템 커서를 그대로 씀), `README`(곡 폴더의
-텍스트 보기), `HELPFILE`, `RELOADBANNER`.
+선곡 전용: `BAR_MY_LAMP`, `BAR_RIVAL*`(라이벌), `README`(곡 폴더의 텍스트 보기), `HELPFILE`, `RELOADBANNER`.
+
+- `MOUSECURSOR`(선곡): 커서 위치에 `DST`의 x·y만큼 떨어뜨려 그린다. 이 레이어가 있으면 창 안에서 시스템 커서를 숨긴다.
+  그림을 읽지 못해 레이어가 빠지면 시스템 커서를 그대로 쓴다.
 
 ## 글자
 
@@ -454,7 +464,7 @@ offset	Judge Position	0,-20,0,0,0,0
 - `offset`: x, y, w, h, 회전, 알파. 스킨이 허용하지 않은 성분은 0으로 처리한다. 값은 해당 오브젝트의
   모든 키프레임에 더해진다.
 - 스킨에 없는 이름이나 선택지는 무시한다. 읽기·쓰기는 `src/skin/lr2/Lr2SkinConfig.h`가 맡는다.
-  설정 화면이 `option`과 `file` 줄을 쓰고, `offset` 줄은 직접 적은 것을 그대로 보존한다.
+  설정 화면이 `option`·`file`·`offset` 줄을 모두 쓴다. 직접 적은 `offset` 줄도 그대로 읽는다.
 
 ## 설정 화면
 
@@ -465,7 +475,10 @@ offset	Judge Position	0,-20,0,0,0,0
   `.lr2skin` 헤더를 검색해 화면 종류별로 나눈다. 탭을 다시 열거나 **다시 검색**을 눌러 목록을 갱신한다.
 - **화면별 스킨**: 선곡, 곡 시작, 7KEY·5KEY·14KEY·10KEY·9KEY 플레이, 결과. "사용 안 함"이면 그 화면은 SevenMania 스킨을 쓴다.
   저장된 파일이 사라졌으면 그 화면만 SevenMania 스킨으로 돌아간다.
-- **스킨 옵션**: 지정한 스킨 하나를 골라 `CUSTOMOPTION` 선택지와 `CUSTOMFILE` 파일을 바꾼다.
+- **스킨 옵션**: 지정한 스킨 하나를 골라 `CUSTOMOPTION` 선택지와 `CUSTOMFILE` 파일, `CUSTOMOFFSET` 값을 바꾼다.
+  오프셋은 "오프셋 · 이름 · X"처럼 스킨이 켠 칸마다 항목이 하나씩 있고, 고르면 "오프셋 값" 슬라이더가 나타난다
+  (x·y·w·h ±640, 회전 ±360, 투명도 ±255). 값을 바꾸면 바로 저장되고 다음에 그 화면을 그릴 때 적용된다.
+- **플레이 스코어 그래프**: 옵션 39(표시)/38(숨김). 설정 파일의 `[LR2Skin] ScoreGraph`에 저장되며 다음 플레이부터 적용된다.
 - 화면별 선택은 설정 파일의 `[LR2Skin]` 구역(`Select`, `Decide`, `Play7`, `Play5`, `Play14`, `Play10`, `Play9`, `Result`)에 저장된다.
   기존에 지정한 파일이 여전히 있으면 해당 화면에서 계속 사용한다. 예전 `Root` 값은 새 스킨 검색에 사용하지 않는다.
   선곡 스킨은 설정을 닫을 때, 나머지는 다음 곡 시작부터 반영된다.

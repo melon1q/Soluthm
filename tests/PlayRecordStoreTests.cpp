@@ -181,15 +181,22 @@ int main(int argc, char** argv) {
             const auto* firstRecord=totals.findPlayed(normalizedRecordPath(first));
             require(firstRecord&&firstRecord->totalJudgements==std::array{10,4,2,4,4}&&firstRecord->bestJudgements==std::array{8,2,1,1,0},
                 "a chart keeps its own judgement totals beside the best play's");
+            // Play time adds up per chart and over every record (LR2 select numbers 17-19).
+            require(totals.saveChart(recordChartId(first),true,1,1,L"LEGACY",-1,std::nullopt,1,std::array{1,0,0,0,0},0,12,std::nullopt,95)&&
+                    totals.saveChart(recordChartId(second),true,1,1,L"LEGACY",-1,std::nullopt,1,std::array{1,0,0,0,0},0,3,std::nullopt,30)&&
+                    totals.saveChart(recordChartId(second),true,1,1,L"LEGACY",-1,std::nullopt,1,std::array{1,0,0,0,0},0,3,std::nullopt,-5),
+                    "play time saves");
+            require(totals.totals().playSeconds==125&&totals.findPlayed(normalizedRecordPath(second))->playSeconds==30,"play time totals");
             PlayRecordStore reread;reread.file=totalsFile;reread.load();
-            require(reread.totals().playCount==3&&reread.totals().judgements[0]==13,"totals survive a reload");
+            require(reread.totals().playSeconds==125,"play time survives a reload");
+            require(reread.totals().playCount==6&&reread.totals().judgements[0]==16,"totals survive a reload");
             // An old record without the new counts adds nothing to them.
             const auto legacy=root/L"TotalsOld.bms";
             const auto legacySection=recordSectionForPath(normalizedRecordPath(legacy));
             WritePrivateProfileStringW(legacySection.c_str(),L"Path",normalizedRecordPath(legacy).c_str(),totalsFile.c_str());
             WritePrivateProfileStringW(legacySection.c_str(),L"Played",L"1",totalsFile.c_str());
             reread.load();
-            require(reread.records.size()==3&&reread.totals().playCount==3&&reread.totals().judgements[1]==4,
+            require(reread.records.size()==3&&reread.totals().playCount==6&&reread.totals().judgements[1]==4,
                 "legacy records add nothing to the totals");
             std::filesystem::remove(totalsFile);
         }

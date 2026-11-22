@@ -58,6 +58,8 @@ struct PlayRecord {
     // PG, GR, GD, BD, PR of every play saved since this field was added, added up (LR2 select numbers 33-37).
     std::optional<std::array<int,5>> totalJudgements;
     std::optional<int> minMissCount, playCount, clearCount, noteCount;
+    // Seconds of song played in every play saved since this field was added (LR2 select numbers 17-19).
+    std::optional<int> playSeconds;
     RecordJudgement scoreJudgement,comboJudgement,clearJudgement;
     bool legacyClearUnknown{};
     std::optional<RecordClearInfo> bestKnownClear;
@@ -113,6 +115,7 @@ inline RecordChartId recordChartId(const std::filesystem::path& chartPath, const
 struct PlayRecordTotals {
     long long playCount{}, clearCount{};
     std::array<long long,5> judgements{};
+    long long playSeconds{};
 };
 
 namespace play_record_detail {
@@ -210,6 +213,7 @@ struct PlayRecordStore {
                 if(!record.played)continue;
                 sum.playCount+=record.playCount.value_or(0);
                 sum.clearCount+=record.clearCount.value_or(0);
+                sum.playSeconds+=record.playSeconds.value_or(0);
                 if(record.totalJudgements)
                     for(std::size_t grade=0;grade<sum.judgements.size();++grade)sum.judgements[grade]+=(*record.totalJudgements)[grade];
             }
@@ -284,7 +288,7 @@ struct PlayRecordStore {
         const std::wstring& spec=L"LEGACY", int rank=-1, const std::optional<RecordClearInfo>& clearInfo=std::nullopt,
         std::optional<int> exScore=std::nullopt,const std::optional<std::array<int,5>>& judgements=std::nullopt,
         std::optional<int> missCount=std::nullopt,std::optional<int> noteCount=std::nullopt,
-        const std::optional<RecordPlayOptions>& options=std::nullopt) {
+        const std::optional<RecordPlayOptions>& options=std::nullopt, std::optional<int> playSeconds=std::nullopt) {
         if (id.key.empty() || file.empty()) return false;
         adoptLegacyRecord(id);
         cachedTotals_.reset();
@@ -330,6 +334,8 @@ struct PlayRecordStore {
         // A record from before these counts starts counting here; its earlier plays stay unknown.
         record.playCount=record.playCount.value_or(0)+1;
         record.clearCount=record.clearCount.value_or(0)+(cleared?1:0);
+        if(playSeconds&&*playSeconds>=0)
+            record.playSeconds=static_cast<int>(std::min<long long>(std::numeric_limits<int>::max(),(long long)record.playSeconds.value_or(0)+*playSeconds));
         flush();
         return true;
     }
@@ -392,7 +398,7 @@ private:
         const auto add = [](std::optional<int>& a, const std::optional<int>& b) {
             if (b) a = static_cast<int>(std::min<long long>(std::numeric_limits<int>::max(), (long long)a.value_or(0) + *b));
         };
-        add(into.playCount, from.playCount); add(into.clearCount, from.clearCount);
+        add(into.playCount, from.playCount); add(into.clearCount, from.clearCount); add(into.playSeconds, from.playSeconds);
         if (!into.noteCount) into.noteCount = from.noteCount;
         if (!into.lastOptions) into.lastOptions = from.lastOptions;
     }
@@ -464,6 +470,7 @@ private:
         record.playCount=readCount(section,L"PlayCount");
         record.clearCount=readCount(section,L"ClearCount");
         record.noteCount=readCount(section,L"NoteCount");
+        record.playSeconds=readCount(section,L"PlaySeconds");
         if(record.clearCount&&(!record.playCount||*record.clearCount>*record.playCount))record.clearCount.reset();
         record.bestJudgements=readJudgements(section);
         record.totalJudgements=readJudgements(section,L"TotalJudgements");
@@ -502,7 +509,7 @@ private:
         line(L"AccuracyScore", std::to_wstring(record.bestAccuracyScore));
         for(auto pair:{std::pair{L"BestExScore",&record.bestExScore},std::pair{L"MinMissCount",&record.minMissCount},
                        std::pair{L"PlayCount",&record.playCount},std::pair{L"ClearCount",&record.clearCount},
-                       std::pair{L"NoteCount",&record.noteCount}})
+                       std::pair{L"NoteCount",&record.noteCount},std::pair{L"PlaySeconds",&record.playSeconds}})
             if(*pair.second)line(pair.first,std::to_wstring(**pair.second));
         for(auto pair:{std::pair{L"BestJudgements",&record.bestJudgements},std::pair{L"TotalJudgements",&record.totalJudgements}})
             if(*pair.second)line(pair.first,play_record_detail::joinCounts(**pair.second));

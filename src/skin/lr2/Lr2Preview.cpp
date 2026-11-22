@@ -220,7 +220,7 @@ struct PreviewScene::Impl {
     std::array<int,2> scratchSide{};
     bool resultScreen{},decideScreen{};
     std::size_t noteOrder{};
-    bool hasBga{},hasLaneCover{};
+    bool hasBga{},hasLaneCover{},hasMouseCursor{};
     std::optional<ScreenData> screen;
     ComPtr<ID2D1SolidColorBrush> textBrush;
     // Blend 3 and above: a white texel inverts the target under a sprite; blend 4 multiplies
@@ -320,6 +320,7 @@ int PreviewScene::buttonStates(int id) const noexcept {
 }
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
 bool PreviewScene::hasLaneCover() const noexcept {return impl_->hasLaneCover;}
+bool PreviewScene::hasMouseCursor() const noexcept {return impl_->hasMouseCursor;}
 void PreviewScene::setStretch(bool stretch) noexcept {
     if(impl_->stretch==stretch)return;
     impl_->stretch=stretch;
@@ -527,6 +528,10 @@ std::optional<int> SelectFrame::recordNumber(int id) const noexcept {
 std::optional<int> SelectFrame::totalNumber(int id) const noexcept {
     const auto clamp=[](long long value){return static_cast<int>(std::clamp<long long>(value,0,std::numeric_limits<int>::max()));};
     switch(id) {
+        // Total play time (beatoraja NUMBER_TOTALPLAYTIME_HOUR / _MINUTE / _SECOND).
+        case 17: return clamp(totals.playSeconds/3600);
+        case 18: return clamp(totals.playSeconds/60%60);
+        case 19: return clamp(totals.playSeconds%60);
         case 30: return clamp(totals.playCount);
         case 31: return clamp(totals.clearCount);
         case 32: return clamp(totals.playCount-totals.clearCount);
@@ -695,7 +700,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         int* duration=nullptr;
         int limit=30000;
         if((decide||resultScreen)&&command.name=="SCENETIME")duration=&next->sceneMilliseconds;
-        else if((decide||resultScreen)&&command.name=="STARTINPUT") {
+        else if((decide||resultScreen||play||document.header.type==static_cast<int>(ScreenType::Select))&&command.name=="STARTINPUT") {
             duration=&next->startInputMilliseconds;
             // Result: when the score update shows and how long it stays before a key leaves. Empty is 0.
             for(std::size_t field=2;resultScreen&&field<=3&&field<command.fields.size();++field) {
@@ -1016,6 +1021,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             (source.kind==LayerKind::BarLevel?next->barLevels:next->barRanks)[static_cast<std::size_t>(source.values[0])]=next->layers.size();
         if(source.kind==LayerKind::BarFlash)next->barFlashes.push_back(next->layers.size());
         if(play&&source.kind==LayerKind::Slider&&(source.parameters[2]==4||source.parameters[2]==5))next->hasLaneCover=true;
+        if(source.kind==LayerKind::MouseCursor)next->hasMouseCursor=true;
         next->layers.push_back({*image,std::move(source),*grid,{}});
         next->layers.back().transparent=transparent;
     }
@@ -1794,6 +1800,12 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             transform(Matrix3x2F::Identity());
             for(std::size_t index=1;index<=lastPoint&&history[index]>=0;++index)
                 target->DrawLine(point(index-1),point(index),impl_->textBrush.Get(),std::max(1.f,frame->width));
+        } else if(source.kind==LayerKind::MouseCursor) {
+            // Drawn at the cursor, the destination's x and y giving the picture's offset from the hot spot.
+            if(!select||select->mouseX<0||select->mouseY<0)continue;
+            const float mouseX=(select->mouseX-translateX)/viewport.stretchX;
+            const float mouseY=(select->mouseY-translateY)/viewport.stretchY;
+            sprite(mouseX+frame->x,mouseY+frame->y,frame->sourceX,frame->sourceY);
         } else if(source.kind==LayerKind::OnMouse) {
             // Shown while the cursor is inside a rectangle given relative to the picture.
             // Panel -1 means "no panel open", 0 any state, otherwise that panel.

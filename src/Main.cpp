@@ -1560,6 +1560,13 @@ RecordPlayOptions currentPlayOptions(const bms::Chart& chart) {
     return options;
 }
 
+// Seconds of song the play just finished lasted, at the speed it was played (pauses not counted).
+int currentPlaySeconds() {
+    const double scale = playbackTimingScale();
+    if (!std::isfinite(gPlayhead) || gPlayhead <= 0 || !(scale > 0)) return 0;
+    return static_cast<int>(std::min(gPlayhead / scale, 24.0 * 3600));
+}
+
 // Clear lamp of the play just finished: failed, the gauge's clear, full combo or perfect.
 RecordClearInfo currentClearInfo(bool cleared) {
     RecordClearInfo info{RecordClearLamp::Failed, L"7KEYS", activeGaugeModeText()};
@@ -1582,7 +1589,7 @@ void savePlayRecord(const bms::Chart& chart, bool cleared, unsigned maxCombo, in
     if (!playSavesRecord()) return; // practice, diagnostic and autoplay plays are not records
     if (gPlayRecordStore.saveChart(chartRecordId(chart), cleared, maxCombo, accuracyScore, spec, rank, currentClearInfo(cleared),
             gResultScore.exScore(), gResultScore.judgementCounts(), gResultScore.missCount(), gResultScore.noteCount(),
-            currentPlayOptions(chart)) && gList)
+            currentPlayOptions(chart), currentPlaySeconds()) && gList)
         InvalidateRect(gList, nullptr, FALSE);
 }
 // Tests and tools that only know a path record it under the path key.
@@ -4350,6 +4357,8 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
 
     if(summaryInput(message,wParam,lParam,window))return 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(lr2SelectInputLocked(message))return 0;
+    if(message==WM_SETCURSOR&&lr2SelectSetCursor(lParam))return TRUE;
     if(lr2SelectInput(window,message,wParam,lParam))return 0;
 #endif
     if (handleBrowseShortcut(message, wParam, lParam)) return 0;

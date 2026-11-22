@@ -3,6 +3,8 @@ bool gLr2SelectActive{};
 int gLr2SelectPanel{};
 using Lr2SelectClock=std::chrono::steady_clock;
 std::array<Lr2SelectClock::time_point,6> gLr2PanelOpened{},gLr2PanelClosed{};
+// When the LR2 select scene last came on screen (its timer 0); #STARTINPUT counts from here.
+Lr2SelectClock::time_point gLr2SelectShownAt{};
 std::optional<sevenmania::skin::lr2::SelectControl> gLr2SliderDrag;
 bool gLr2SliderVolumeChanged{};
 
@@ -217,7 +219,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     frame.fadeoutAge=age(gLr2SelectFadeAt);
     // Summed once per change of the records, not every frame.
     const auto& totals=gPlayRecordStore.totals();
-    frame.totals={totals.playCount,totals.clearCount,totals.judgements};
+    frame.totals={totals.playCount,totals.clearCount,totals.judgements,totals.playSeconds};
     frame.panel=gLr2SelectPanel;
     for(std::size_t panel=0;panel<frame.panelOn.size();++panel) {
         frame.panelOn[panel]=age(gLr2PanelOpened[panel]);
@@ -324,7 +326,8 @@ bool presentLr2Select(int width,int height) {
         return false;
     }
     if(gLr2SelectGpuFailed)return false;
-    static auto started=std::chrono::steady_clock::now();
+    auto& started=gLr2SelectShownAt;
+    if(started==Lr2SelectClock::time_point{})started=Lr2SelectClock::now();
     if(!gLr2SelectAttempted) {
         gLr2SelectAttempted=true;
         Options options;
@@ -405,6 +408,34 @@ void pressLr2OptionButton(int id,bool increment) {
             break;
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
     }
+}
+
+// Select #STARTINPUT: keys, clicks and the wheel do nothing until the scene has been up that long.
+// Swallows the message while locked; lr2SelectInput and the list never see it.
+bool lr2SelectInputLocked(UINT message) {
+    if(!gLr2SelectActive||!gLr2SelectScene||gLoading||gPlaying||gShowingResult||gSettingsWindow)return false;
+    switch(message) {
+    case WM_KEYDOWN: case WM_CHAR: case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: case WM_MOUSEWHEEL: break;
+    default: return false;
+    }
+    const double age=std::chrono::duration<double,std::milli>(Lr2SelectClock::now()-gLr2SelectShownAt).count();
+    return sevenmania::skin::lr2::sceneInputLocked(gLr2SelectScene->startInputMilliseconds(),age);
+}
+
+// Select MOUSECURSOR: over the client area the skin draws the cursor, so the system one is hidden.
+bool lr2SelectSetCursor(LPARAM lParam) {
+    if(LOWORD(lParam)!=HTCLIENT||!gLr2SelectActive||!gLr2SelectScene||!gLr2SelectScene->hasMouseCursor()||
+       gLoading||gPlaying||gShowingResult||gSongInfoVisible||gSettingsWindow)return false;
+    SetCursor(nullptr);
+    return true;
+}
+
+// Play #STARTINPUT: while the LR2 play scene's lead-in is younger than it, the loading keys
+// (Esc cancels, Enter skips the intro) are ignored.
+bool lr2PlayInputLocked() {
+    if(!gLr2PlayScene||gLr2GpuFailed||gLr2Play.leadInFailed)return false;
+    return sevenmania::skin::lr2::sceneInputLocked(gLr2PlayScene->startInputMilliseconds(),gLr2Play.leadInAge());
 }
 
 // Buttons that step through values, which a right click steps backwards.

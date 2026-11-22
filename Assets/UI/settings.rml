@@ -113,6 +113,8 @@
 <div class="row"><label for="lr2-custom-screen">대상 스킨</label><div class="ctl"><select id="lr2-custom-screen"></select></div></div>
 <div class="row"><label for="lr2-custom-item">항목</label><div class="ctl"><select id="lr2-custom-item" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-custom-value">값</label><div class="ctl"><select id="lr2-custom-value" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row" id="lr2-custom-offset-row" style="display:none"><label for="lr2-custom-offset">오프셋 값</label><div class="ctl"><input id="lr2-custom-offset" type="range" min="-640" max="640" step="1" value="0" /><div id="lr2-custom-offset-value" class="range-value">0</div></div></div>
+<div class="row"><label for="lr2-score-graph">플레이 스코어 그래프</label><div class="ctl"><select id="lr2-score-graph" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div id="lr2-status" class="hint"></div>
 <h3>SevenMania 기본 스킨</h3>
 <div id="skin-state" class="hint">기본 화면 사용 중</div>
