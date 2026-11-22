@@ -185,7 +185,7 @@ void continueBenchmarkSeries() {
     gBenchmarkAutoStarting = false;
 }
 
-void pausePlayback(bool focusMenu = true) {
+void pausePlayback(bool focusMenu) {
     HUD_SCOPE(PauseTransition);
     // The fail ending has already stopped the song; pausing would cut playstop and stall the ending.
     if (!gPlaying || gPaused || gFailureEndingStarted || !gAudio.pause()) return;
