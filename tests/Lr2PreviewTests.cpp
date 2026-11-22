@@ -3,6 +3,8 @@
 #include "skin/lr2/Lr2Font.h"
 #include "skin/lr2/Lr2PlayTimeline.h"
 #include "SkinRenderTestSupport.h"
+#include "CompositionPresenter.h"
+#include "ScrollTimeline.h"
 #include <d2d1_1.h>
 #include <array>
 #include <numeric>
@@ -417,11 +419,19 @@ void colorKeyRenders(const std::filesystem::path& dir) {
 }
 }
 
+#include "Lr2UpscaleComparison.inl"
+
 int wmain(int argc,wchar_t** argv) try {
-    require(argc==2||argc==3,"expected output directory or --real FILE");
+    const bool comparison=argc==6&&std::wstring_view(argv[1])==L"--compare-upscale";
+    require(argc==2||argc==3||comparison,
+        "expected output folder, --report FILE or --compare-upscale SELECT PLAY CHART NEW_OUTPUT_FOLDER");
     const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     hr(initialized);
     struct Apartment {~Apartment(){CoUninitialize();}} apartment;
+    if(comparison) {
+        compareLr2Upscale(argv[2],argv[3],argv[4],argv[5]);
+        return 0;
+    }
     if(argc==3&&(std::wstring_view(argv[1])==L"--bench"||std::wstring_view(argv[1])==L"--bench-select")) {
         // Frame cost of a 7KEY play (or select) skin on the GPU at 1920x1080: load, prepare, then draw/EndDraw times.
         const bool selectBench=std::wstring_view(argv[1])==L"--bench-select";
