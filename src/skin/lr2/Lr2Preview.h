@@ -136,6 +136,9 @@ struct SelectFrame {
     int levelLimit() const noexcept {return keys==5||keys==10?9:keys==9?42:12;}
     double selectionAge{};
     int panel{},keyMode{};
+    // Difficulty filter cell (0 all, 1-5 BEGINNER..INSANE), target kind (0 MY BEST, 1-3 RANK AAA/AA/A,
+    // 4 DEFAULT) and the default target's percent (number 13).
+    int difficultyFilter{},targetKind{},targetRate=50;
     float listPosition{};
     bool canScroll{};
     std::array<float,3> volumes{};
@@ -164,7 +167,7 @@ struct SelectFrame {
     std::wstring text(int ref) const;
     // Setting numbers: 10 hi-speed x100, 12 judge timing.
     std::optional<int> settingNumber(int id) const noexcept;
-    static bool isSettingNumber(int id) noexcept {return id==10||id==12;}
+    static bool isSettingNumber(int id) noexcept {return id==10||id==12||id==13;}
     // Sliders of features SevenMania lacks (EQ, effects, pitch), held at their neutral position.
     static std::optional<float> fixedSlider(int id) noexcept;
 };

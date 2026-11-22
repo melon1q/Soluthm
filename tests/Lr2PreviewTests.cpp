@@ -1062,6 +1062,16 @@ int wmain(int argc,wchar_t** argv) try {
         "HI-SPEED FIX button and label");
     require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(42)&&
         !SelectFrame::clickableButton(80),"only connected buttons take clicks");
+    {
+        // Difficulty filter (10) and target (76/77, string 1, number 13).
+        SelectFrame target;
+        target.difficultyFilter=3;target.targetKind=1;target.targetRate=80;
+        require(SelectFrame::clickableButton(10)&&SelectFrame::clickableButton(76)&&SelectFrame::clickableButton(77)&&
+            target.buttonState(10)==3&&target.buttonState(76)==0&&target.buttonState(77)==0,"difficulty filter and target buttons");
+        require(target.optionText(1)==L"RANK AAA"&&target.settingNumber(13)==80&&SelectFrame::isSettingNumber(13),"target name and default rate");
+        target.targetKind=4;
+        require(target.optionText(1)==L"DEFAULT","default target name");
+    }
     panelState.judgeTiming=-12;panelState.hiSpeed=1.75;
     require(panelState.settingNumber(12)==-12&&panelState.settingNumber(10)==175&&!panelState.settingNumber(11),"setting numbers");
     require(SelectFrame::fixedSlider(16)==.5f&&SelectFrame::fixedSlider(20)==0.f&&!SelectFrame::fixedSlider(17),"fixed sliders");

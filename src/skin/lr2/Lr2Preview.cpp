@@ -543,7 +543,9 @@ std::optional<int> SelectFrame::totalNumber(int id) const noexcept {
 std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     if(selectPanelButton(id))return panel==id?1:0;
     switch(id) {
+        case 10: return difficultyFilter;
         case 11: return keyMode;
+        case 76: case 77: return 0;         // Click areas: the target's name and rate are text 1 and number 13.
         case 40: return gaugeCell;
         case 46: return laneCover>0?1:0;     // Lane cover off / on.
         case 50: return laneCover>0?2:0;     // Off, hidden, sudden, hidden+sudden: the cover is a sudden.
@@ -554,20 +556,20 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then SevenMania's constant.
         case 12: case 13: case 14: case 15: case 16: case 57: case 74: return 0;
     }
-    // Features SevenMania lacks, held at their first ("none") cell: difficulty filter, text viewer,
+    // Features SevenMania lacks, held at their first ("none") cell: text viewer,
     // tag reset, replay, effects/EQ/pitch, 2P and battle options, random, assist, flip, HS-FIX,
-    // turntable side, ghost, BGA size, targets, replay saving, IR, help pages and the course editor.
+    // turntable side, ghost, BGA size, replay saving, IR, help pages and the course editor.
     // The main help (200) launcher stays unsupported: its picture looks usable.
-    if(id==10||(id>=17&&id<=29)||id==32||id==33||(id>=41&&id<=45)||id==51||id==54||id==56||id==58||
-       id==71||id==73||id==76||id==77||id==83||(id>=92&&id<=96)||(id>=201&&id<=206)||id==210||
+    if((id>=17&&id<=29)||id==32||id==33||(id>=41&&id<=45)||id==51||id==54||id==56||id==58||
+       id==71||id==73||id==83||(id>=92&&id<=96)||(id>=201&&id<=206)||id==210||
        (id>=230&&id<=234)||(id>=240&&id<=243)||id==253||(id>=260&&id<=268))
         return 0;
     return std::nullopt;
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||id==11||id==12||id==13||id==14||id==15||id==16||id==40||id==46||id==50||
-        id==55||id==57||id==70||id==72||id==74||id==75;
+    return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==40||id==46||id==50||
+        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77;
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
@@ -579,7 +581,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         return index>=0&&static_cast<std::size_t>(index)<names.size()?std::wstring(names.begin()[index]):std::wstring();
     };
     switch(ref) {
-        case 1: return L"MY BEST"; // The target is the best score.
+        case 1: return pick(targetKind,{L"MY BEST",L"RANK AAA",L"RANK AA",L"RANK A",L"DEFAULT"});
         case 60: return pick(keyMode,{L"ALL",L"5KEYS",L"7KEYS",L"10KEYS",L"14KEYS",L"9KEYS"});
         case 65: case 66: return gaugeCell==1?L"HARD":gaugeCell==3?L"EASY":L"NORMAL";
         case 71: return scoreGraph?L"ON":L"OFF";
@@ -603,6 +605,7 @@ std::wstring SelectFrame::text(int ref) const {
 std::optional<int> SelectFrame::settingNumber(int id) const noexcept {
     if(id==10)return static_cast<int>(std::lround(hiSpeed*100));
     if(id==12)return judgeTiming;
+    if(id==13)return targetRate;
     return std::nullopt;
 }
 

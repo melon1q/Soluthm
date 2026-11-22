@@ -227,6 +227,9 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     }
     constexpr std::array<int,6> keyCells{2,1,4,3,5,0}; // Same order as KeyModeFilter.
     frame.keyMode=keyCells[static_cast<std::size_t>(gKeyModeFilter)];
+    frame.difficultyFilter=gDifficultyFilter;
+    frame.targetKind=static_cast<int>(gTargetKind);
+    frame.targetRate=gDefaultTargetRate;
     frame.gaugeCell=lr2GaugeCell();
     for(std::size_t i=0;i<lr2VolumeChannels.size();++i)frame.volumes[i]=gVolumes[lr2VolumeChannels[i]]/100.f;
     frame.hiSpeed=gNoteSpeed;
@@ -407,6 +410,12 @@ void pressLr2OptionButton(int id,bool increment) {
             postSetting(ID_AUTO_JUDGE_MODE,gAutoJudgeMode?0:autoJudgeOn?autoJudgeOn:static_cast<int>(bms::AutoJudgeAdjuster::Suggest));
             break;
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
+        case 10: cycleDifficultyFilter(increment);break;
+        case 77: gTargetKind=bms::nextTargetKind(gTargetKind,increment);saveDisplaySettings();break;
+        case 76:
+            gDefaultTargetRate=std::clamp(gDefaultTargetRate+(increment?1:-1),bms::minDefaultTargetRate,bms::maxDefaultTargetRate);
+            saveDisplaySettings();
+            break;
     }
 }
 
@@ -439,7 +448,7 @@ bool lr2PlayInputLocked() {
 }
 
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return id==11||id==40||id==55||id==57||id==74;}
+bool lr2SteppingButton(int id) {return id==10||id==11||id==40||id==55||id==57||id==74||id==76||id==77;}
 
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {

@@ -23,6 +23,7 @@ bool skinGearForMode(int gearMode);
 #include "BmsParser.h"
 #include "GameplayModePolicy.h"
 #include "KeyModeFilter.h"
+#include "TargetScore.h"
 #include "KeyProfiles.h"
 #include "KeyLaneMap.h"
 #include "SongCatalog.h"
@@ -283,6 +284,9 @@ HWND gHiddenSongs{};
 HIMAGELIST gSongRowImages{};
 bool gShowHiddenCharts{};
 bms::KeyModeFilter gKeyModeFilter{ bms::KeyModeFilter::Key7 };
+int gDifficultyFilter{}; // bms::difficultyFilterMatches: 0 all, 1-5 BEGINNER..INSANE
+bms::TargetKind gTargetKind{ bms::TargetKind::MyBest };
+int gDefaultTargetRate{ bms::initialDefaultTargetRate };
 bool gHasPartialLoadCharts{};
 std::wstring gPartialLoadSummary;
 std::array<int, 2> gBrowseSelections{ -1, -1 };
@@ -1086,6 +1090,10 @@ void loadDisplaySettings() {
     const auto startup=sevenmania::readStartupSettings(gSettingsFile);
     gBrowseBackgroundMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Background", 2, gSettingsFile.c_str())), 0, 3);
     gKeyModeFilter = bms::keyModeFilterFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"KeyMode", 0, gSettingsFile.c_str())));
+    gDifficultyFilter = bms::difficultyFilterFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Difficulty", 0, gSettingsFile.c_str())));
+    gTargetKind = bms::targetKindFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Target", 0, gSettingsFile.c_str())));
+    gDefaultTargetRate = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"TargetRate", bms::initialDefaultTargetRate, gSettingsFile.c_str())),
+        bms::minDefaultTargetRate, bms::maxDefaultTargetRate);
     gBackgroundBlur = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Blur", 20, gSettingsFile.c_str())), 0, 100);
     gBackgroundOpacity = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Opacity", 10, gSettingsFile.c_str())), 0, 100);
     gSongPreviewEnabled = GetPrivateProfileIntW(L"Sound", L"SongPreview", 1, gSettingsFile.c_str()) != 0;
@@ -1172,6 +1180,9 @@ void saveDisplaySettings() {
     if (gSettingsFile.empty()) return;
     WritePrivateProfileStringW(L"Browse", L"Background", std::to_wstring(gBrowseBackgroundMode).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"KeyMode", std::to_wstring(static_cast<int>(gKeyModeFilter)).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Browse", L"Difficulty", std::to_wstring(gDifficultyFilter).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Browse", L"Target", std::to_wstring(static_cast<int>(gTargetKind)).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Browse", L"TargetRate", std::to_wstring(gDefaultTargetRate).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"Blur", std::to_wstring(gBackgroundBlur).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"Opacity", std::to_wstring(gBackgroundOpacity).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"CustomBackground", gCustomBackgroundName.c_str(), gSettingsFile.c_str());
@@ -1794,8 +1805,10 @@ void refreshSongRow(size_t index) {
 }
 
 bms::ui::SongEntryKind navigationKind(int id);
+// The song list's filters: key mode (Tab, LR2 button 11) and difficulty (LR2 button 10).
 bool chartMatchesKeyMode(size_t chartIndex) {
-    return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode);
+    return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
+        bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty);
 }
 bool groupMatchesKeyMode(const bms::ui::SongGroup& group) {
     for (const size_t c : group.chartIndices) if (chartMatchesKeyMode(c)) return true;
@@ -2062,6 +2075,22 @@ void cycleKeyModeFilter(bool forward = true) {
     rebuildSongRows(previous);
     saveDisplaySettings();
     setStatus(std::wstring(L"키 모드: ") + bms::keyModeFilterLabel(gKeyModeFilter));
+}
+
+void cycleDifficultyFilter(bool forward = true) {
+    if (gPlaying || gShowingResult || gLoading) return;
+    const int previous = gSongSelection.selectedGroupIndex();
+    gDifficultyFilter = bms::nextDifficultyFilter(gDifficultyFilter, forward);
+    gBrowseSelections.fill(-1);
+    gBrowseSelections[gShowHiddenCharts ? 1 : 0] = previous;
+    rebuildSongRows(previous);
+    saveDisplaySettings();
+    setStatus(std::wstring(L"난이도: ") + bms::difficultyFilterLabel(gDifficultyFilter));
+}
+
+// EX score the play races against (LR2 play numbers 151 / 108, bar graphs 14 / 15).
+int currentTargetExScore(std::optional<int> bestExScore, int notes) {
+    return bms::targetExScore(gTargetKind, bestExScore, notes, gDefaultTargetRate);
 }
 
 void buildSongGroups() {
