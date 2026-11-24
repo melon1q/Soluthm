@@ -1,6 +1,6 @@
 // Skin select screen (beatoraja style): screens on the left, the chosen skin's preview with arrows to
 // change it, and its CUSTOMOPTION / CUSTOMFILE / CUSTOMOFFSET rows below. Opened by the LR2 select
-// skin's skin button (13). Choices are saved and applied at once, through the same files the settings
+// skin's skin select button (14). Choices are saved and applied at once, through the same files the settings
 // page uses. Previews: the skin's own picture, one beside it, or the skin drawn offscreen (Lr2Thumbnail).
 // Included by SettingsWindow.inl after Lr2SkinSettings.inl.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -144,6 +144,16 @@ void syncSkinSelect() {
         gSkinSelectPage.setText("skin-author", entry ? entry->header.author : skinSelectUtf8(slot.file->wstring()));
     }
     showSkinPreview(*slot.file, slot.type);
+    {
+        // The skin line: its name and where it sits among the screen's skins (the SevenMania skin first).
+        const auto candidates = skinSelectCandidates(slot.type);
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < candidates.size(); ++i) if (!slot.file->empty() && sameLr2SkinFile(candidates[i], *slot.file)) at = i;
+        const std::string name = slot.file->empty() ? std::string("SevenMania 스킨") :
+            entry ? entry->header.name : skinSelectUtf8(slot.file->stem().wstring());
+        gSkinSelectPage.setText("skin-value", name + "  (" + std::to_string(at + 1) + "/" + std::to_string(candidates.size()) + ")");
+        gSkinSelectPage.setClass("skin-row", "focused", gSkinSelectRow < 0);
+    }
     gSkinSelectRowsShown = skinSelectRows(*slot.file);
     gSkinSelectRow = std::min(gSkinSelectRow, static_cast<int>(gSkinSelectRowsShown.size()) - 1);
     for (int i = 0; i < skinSelectRowSlots; ++i) {
@@ -228,7 +238,9 @@ void skinSelectChanged(const std::string& id, const std::string&) {
         try { gSkinSelectSlot = std::stoi(id.substr(7)); } catch (...) {}
         gSkinSelectRow = -1;
         syncSkinSelect();
-    } else if (id == "skin-prev" || id == "skin-next") stepSkinSelectSkin(id == "skin-next" ? 1 : -1);
+    } else if (id == "skin-prev" || id == "skin-next" || id == "skin-dec" || id == "skin-inc")
+        stepSkinSelectSkin(id == "skin-next" || id == "skin-inc" ? 1 : -1);
+    else if (id == "skin-row") { gSkinSelectRow = -1; syncSkinSelect(); }
     else if (id.starts_with("option-")) {
         int row = -1;
         try { row = std::stoi(id.substr(7)); } catch (...) { return; }

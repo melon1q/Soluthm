@@ -455,6 +455,7 @@ bool lr2PlayInputLocked() {
 }
 
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
+void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
 bool lr2SteppingButton(int id) {return id==10||id==11||id==40||id==42||id==55||id==57||id==74||id==76||id==77;}
 
@@ -540,9 +541,9 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
             else if(id==15)beginSelectedChart();
             else if(id==16)beginSelectedChart(false,true); // Autoplay.
             else if(id==13||id==14) {
-                // 13 opens the skin select screen; key settings (14) live in the SevenMania settings window.
+                // LR2/beatoraja: 13 is KEY CONFIG, 14 is SKIN SELECT.
                 resetLr2SelectControls();
-                if(id==13)openSkinSelectScreen();else openSettings();
+                if(id==13)openKeyConfigScreen();else openSkinSelectScreen();
                 return true;
             } else {pressLr2OptionButton(id,id==57||control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             InvalidateRect(gWindow,nullptr,FALSE);

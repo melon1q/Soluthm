@@ -118,6 +118,7 @@ std::wstring hudTextYOffsetLabel(int offset) {
 #include "Lr2SkinSettings.inl"
 #include "DifficultyTableSettings.inl"
 #include "SkinSelectScreen.inl"
+#include "KeyConfigScreen.inl"
 #include "SettingsRmlPage.inl"
 
 void openRmlSettingsProbe() {

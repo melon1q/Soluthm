@@ -28,6 +28,7 @@
 <div id="main">
 <div id="preview-row"><div class="arrow" id="skin-prev">◀</div><div id="preview-box"><img id="preview" /><div id="preview-note"></div></div><div class="arrow" id="skin-next">▶</div></div>
 <div id="skin-name"></div><div id="skin-author"></div>
+<div class="option skin-row" id="skin-row"><div class="option-line"><div class="label">스킨</div><div class="value-box"><div class="step" id="skin-dec">◀</div><div class="value" id="skin-value"></div><div class="step" id="skin-inc">▶</div></div></div></div>
 <div id="options">
 <div class="option" id="option-0" style="display:none"><div class="option-line"><div class="label" id="option-0-label"></div><div class="value-box"><div class="step" id="option-0-dec">◀</div><div class="value" id="option-0-value"></div><div class="step" id="option-0-inc">▶</div></div></div></div>
 <div class="option" id="option-1" style="display:none"><div class="option-line"><div class="label" id="option-1-label"></div><div class="value-box"><div class="step" id="option-1-dec">◀</div><div class="value" id="option-1-value"></div><div class="step" id="option-1-inc">▶</div></div></div></div>
