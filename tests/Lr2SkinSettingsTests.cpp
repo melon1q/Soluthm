@@ -89,6 +89,19 @@ int wmain(int argc,wchar_t** argv) {
             "setup discovers a skin, assigns its slot and clears the pending state");
         loadLr2SkinSettings(output);
         require(samePath(gLr2PlayFile,installedPlay),"installed skin survives reload");
+        {
+            // Another installed 7KEY skin sorts first by name; the bundled one still wins the slot.
+            const auto bundled=output/L"Assets/Skins/Lr2Default/Play/play_7.lr2skin";
+            writeText(bundled,"#INFORMATION,0,Zz Bundled Play,SevenMania\n");
+            gSettingsFile=output/L"bundled-profile.ini";
+            require(sevenmania::seedLr2SetupForNewSettings(gSettingsFile,gSettingsFile),"bundled profile setup initialized");
+            loadLr2SkinSettings(output);
+            require(finishLr2StartupSetup()&&samePath(gLr2PlayFile,bundled)&&gLr2ResultFile.empty(),
+                "new profile prefers the bundled skin for its slot");
+            std::filesystem::remove_all(output/L"Assets/Skins/Lr2Default");
+            gSettingsFile=output/L"new-profile.ini";
+            loadLr2SkinSettings(output);
+        }
         std::filesystem::remove(installedPlay);
         std::filesystem::remove(legacy/L"legacy.lr2skin");
 

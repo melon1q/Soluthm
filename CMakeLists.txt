@@ -427,6 +427,21 @@ foreach(default_skin_target BmsPlayer SevenManiaSkinApplicationTests SevenManiaS
  add_dependencies(${default_skin_target} ${default_skin_target}DefaultSkinAssets)
 endforeach()
 
+# The bundled LR2 skin (tools/GenerateLr2DefaultSkin.py). First-run setup prefers it for the slots it covers.
+set(bundled_lr2_skin "${CMAKE_SOURCE_DIR}/Assets/Skins/Lr2Default")
+add_custom_target(BmsPlayerLr2DefaultSkin
+ COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Skins/Lr2Default"
+ COMMAND ${CMAKE_COMMAND} -E copy_directory "${bundled_lr2_skin}" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Skins/Lr2Default"
+ DEPENDS "${bundled_lr2_skin}/Play/play_7.lr2skin"
+ VERBATIM)
+add_dependencies(BmsPlayer BmsPlayerLr2DefaultSkin)
+add_test(NAME SevenManiaLr2DefaultPlayTests COMMAND SevenManiaLr2PreviewTests
+ --real-play "${bundled_lr2_skin}/Play/play_7.lr2skin")
+add_test(NAME SevenManiaLr2DefaultPlayDiagnostics COMMAND SevenManiaLr2PreviewTests
+ --report "${bundled_lr2_skin}/Play/play_7.lr2skin")
+set_tests_properties(SevenManiaLr2DefaultPlayDiagnostics PROPERTIES
+ PASS_REGULAR_EXPRESSION "loaded: [1-9][0-9]* textures, [1-9][0-9]* layers, 0 diagnostics")
+
 add_custom_command(TARGET BmsPlayer POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses"
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/pl_mpeg/NOTICE.txt" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/PL_MPEG.txt")

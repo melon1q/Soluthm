@@ -172,13 +172,22 @@ void ensureLr2SkinsScanned() {
     }
 }
 
+// The skin shipped with the game (Assets/Skins/Lr2Default). Setup gives it the slots it covers.
+bool bundledLr2Skin(const std::filesystem::path& file) {
+    const auto bundled=(gLr2SkinRoot/L"Lr2Default").lexically_normal();
+    const auto relative=file.lexically_normal().lexically_relative(bundled);
+    return !relative.empty()&&*relative.begin()!=L"..";
+}
+
 bool finishLr2StartupSetup(bool assignSkins=true) {
     const auto skins=sevenmania::skin::lr2::findSkins(gLr2SkinRoot);
     bool found=false;
     for(const auto& slot:lr2ScreenSlots()) {
-        const auto skin=std::find_if(skins.begin(),skins.end(),[&](const auto& candidate){
-            return candidate.header.type==static_cast<int>(slot.type);
+        const auto type=[&](const auto& candidate){return candidate.header.type==static_cast<int>(slot.type);};
+        auto skin=std::find_if(skins.begin(),skins.end(),[&](const auto& candidate){
+            return type(candidate)&&bundledLr2Skin(candidate.file);
         });
+        if(skin==skins.end())skin=std::find_if(skins.begin(),skins.end(),type);
         if(skin==skins.end())continue;
         found=true;
         if(assignSkins&&slot.file->empty()) {
