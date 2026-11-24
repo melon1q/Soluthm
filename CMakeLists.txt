@@ -427,23 +427,6 @@ foreach(default_skin_target BmsPlayer SevenManiaSkinApplicationTests SevenManiaS
  add_dependencies(${default_skin_target} ${default_skin_target}DefaultSkinAssets)
 endforeach()
 
-# Ship the optional 7KEY skin where the existing LR2 settings scan can find it.
-set(bundled_lr2_play "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Skins/Lr2Default/Play")
-add_custom_target(BmsPlayerLr2SkinAssets
- COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Theme/SevenMania/Play"
- COMMAND ${CMAKE_COMMAND} -E copy_if_different
-   "${bundled_lr2_play}/play.lr2skin" "${bundled_lr2_play}/play-atlas.png"
-   "$<TARGET_FILE_DIR:BmsPlayer>/Theme/SevenMania/Play"
- VERBATIM)
-add_dependencies(BmsPlayer BmsPlayerLr2SkinAssets)
-
-add_test(NAME SevenManiaBundledLr2PlayTests COMMAND SevenManiaLr2PreviewTests
- --real-play "${bundled_lr2_play}/play.lr2skin")
-add_test(NAME SevenManiaBundledLr2PlayDiagnostics COMMAND SevenManiaLr2PreviewTests
- --report "${bundled_lr2_play}/play.lr2skin")
-set_tests_properties(SevenManiaBundledLr2PlayDiagnostics PROPERTIES
- PASS_REGULAR_EXPRESSION "loaded: [1-9][0-9]* textures, [1-9][0-9]* layers, 0 diagnostics")
-
 add_custom_command(TARGET BmsPlayer POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses"
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/pl_mpeg/NOTICE.txt" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/PL_MPEG.txt")

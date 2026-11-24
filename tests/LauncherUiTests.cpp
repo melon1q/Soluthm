@@ -76,5 +76,32 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     const bool emptyGame=WaitForSingleObject(child,0)==WAIT_TIMEOUT&&probe.list&&SendMessageW(probe.list,LVM_GETITEMCOUNT,0,0)==0;
     EnumWindows([](HWND h,LPARAM pid)->BOOL{DWORD owner{};GetWindowThreadProcessId(h,&owner);if(owner==DWORD(pid))PostMessageW(h,WM_CLOSE,0,0);return TRUE;},childPid);
     for(int i=0;i<500&&WaitForSingleObject(child,0)==WAIT_TIMEOUT;++i){confirmTestClose(childPid);Sleep(20);}require(WaitForSingleObject(child,0)==WAIT_OBJECT_0,"empty game did not close");CloseHandle(child);child=nullptr;
-    require(emptyGame,"game automatically loaded existing Songs after all roots were removed");std::cout<<"Standalone empty-library game: zero song rows despite an existing Songs chart; final root removal and original file preservation passed.\n";return 0;
+    require(emptyGame,"game automatically loaded existing Songs after all roots were removed");
+    const auto fresh=base/L"fresh";
+    std::filesystem::create_directories(fresh);
+    const auto freshExe=fresh/L"SevenMania.exe",freshSettings=fresh/L"settings.ini";
+    std::filesystem::copy_file(release/L"SevenMania.exe",freshExe);
+    SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",freshSettings.c_str());
+    command=L"\""+freshExe.wstring()+L"\"";
+    require(CreateProcessW(freshExe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,fresh.c_str(),&si,&pi),
+        "fresh game launch failed");
+    CloseHandle(pi.hThread);child=pi.hProcess;childPid=pi.dwProcessId;
+    WaitForInputIdle(child,10000);
+    struct StartupProbe { DWORD pid; HWND window{}; } startup{childPid};
+    EnumWindows([](HWND h,LPARAM data)->BOOL {
+        auto& probe=*reinterpret_cast<StartupProbe*>(data);
+        DWORD pid{};GetWindowThreadProcessId(h,&pid);
+        wchar_t name[64]{};
+        if(pid==probe.pid&&GetClassNameW(h,name,64)&&std::wstring_view(name)==L"SevenManiaLr2StartupWindow") {
+            probe.window=h;return FALSE;
+        }
+        return TRUE;
+    },reinterpret_cast<LPARAM>(&startup));
+    require(startup.window&&GetDlgItem(startup.window,1)&&
+        sevenmania::iniText(freshSettings,L"LR2Skin",L"SetupPending")==L"1",
+        "fresh game did not show the LR2 setup window");
+    PostMessageW(startup.window,WM_CLOSE,0,0);
+    require(WaitForSingleObject(child,10000)==WAIT_OBJECT_0,"LR2 setup did not close normally");
+    CloseHandle(child);child=nullptr;
+    std::cout<<"Standalone empty-library and fresh LR2 setup startup windows passed.\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';if(childPid)EnumWindows([](HWND h,LPARAM pid)->BOOL{DWORD owner{};GetWindowThreadProcessId(h,&owner);if(owner==DWORD(pid))PostMessageW(h,WM_CLOSE,0,0);return TRUE;},childPid);if(child)CloseHandle(child);if(window&&IsWindow(window))DestroyWindow(window);return 1;}}

@@ -85,7 +85,7 @@ bool save(){
         if(value!=f.baseline)changes.push_back({f.section,f.key,f.baseline,std::move(value)});
     }
     bool ok=sevenmania::atomicSettingsUpdate(config,[&](const auto& temp){
-        if(!sevenmania::seedLr2Play7ForNewSettings(config,temp))return false;
+        if(!sevenmania::seedLr2SetupForNewSettings(config,temp))return false;
         for(const auto& c:changes){if(sevenmania::iniText(temp,c.section.c_str(),c.key.c_str())!=c.expected)return false;if(!WritePrivateProfileStringW(c.section.c_str(),c.key.c_str(),c.value.c_str(),temp.c_str()))return false;}
         if(sources.roots!=originalRoots){bms::SongLibrarySources current;current.initialize(base/L"Songs",temp);if(current.roots!=originalRoots)return false;current.roots=sources.roots;if(!current.save())return false;}
         return WritePrivateProfileStringW(L"SevenMania",L"SettingsVersion",L"1",temp.c_str())!=FALSE;

@@ -62,11 +62,20 @@ std::optional<int> handlePlayerArguments() {
     return std::nullopt;
 }
 
+#include "Lr2StartupSetup.inl"
+
 int runPlayer(HINSTANCE instance, int show) {
     initializeSettingsPath();
     sevenmania::SettingsGate settingsGate(gSettingsFile);
     if(!settingsGate.acquire()){MessageBoxW(nullptr,L"게임 또는 런처의 설정/캐시 작업이 실행 중입니다.",L"SevenMania",MB_ICONINFORMATION);return 0;}
     loadLr2SkinSettings();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(!gLr2CommandLine&&!gSettingsFile.empty()) {
+        sevenmania::seedLr2SetupForNewSettings(gSettingsFile,gSettingsFile);
+        if(GetPrivateProfileIntW(L"LR2Skin",L"SetupPending",0,gSettingsFile.c_str())&&
+           !finishLr2StartupSetup()&&!showLr2StartupSetup(instance,show))return 0;
+    }
+#endif
     gLibrarySources.initialize(executableFolder()/L"Songs",gSettingsFile);
     gPlayRecordsFile = gSettingsFile.empty() ? executableFolder() / L"BmsPlayer-records.ini" :
         gSettingsFile.parent_path() / L"BmsPlayer-records.ini";

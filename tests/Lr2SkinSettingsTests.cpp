@@ -71,46 +71,37 @@ int wmain(int argc,wchar_t** argv) {
         gCharts.clear();
         rebuildChartRecordKeys();
         gSettingsFile=output/L"new-profile.ini";
-        const auto bundled=output/L"Theme"/sevenmania::bundledLr2Play7Path;
+        require(sevenmania::seedLr2SetupForNewSettings(gSettingsFile,gSettingsFile),"new profile setup initialized");
+        const auto installed=output/L"Assets/Skins/TestPack";
+        const auto legacy=output/L"Theme/T";
+        writeText(legacy/L"legacy.lr2skin","#INFORMATION,0,Legacy,Author\n");
         loadLr2SkinSettings(output);
-        require(gLr2PlayFile.empty()&&
-            sevenmania::iniText(gSettingsFile,L"LR2Skin",L"Play7")==sevenmania::bundledLr2Play7Value,
-            "a new profile keeps the bundle setting even when the skin is absent");
-        writeText(bundled,"#INFORMATION,0,Bundled Play,SevenMania\n");
+        require(!finishLr2StartupSetup()&&
+            sevenmania::iniText(gSettingsFile,L"LR2Skin",L"SetupPending")==L"1",
+            "new profile needs a skin under Assets/Skins");
+        writeText(installed/L"invalid.lr2skin","not a skin");
+        require(!finishLr2StartupSetup(),"invalid files do not complete setup");
+        std::filesystem::remove(installed/L"invalid.lr2skin");
+        const auto installedPlay=installed/L"play.lr2skin";
+        writeText(installedPlay,"#INFORMATION,0,Installed Play,Author\n");
+        require(finishLr2StartupSetup()&&samePath(gLr2PlayFile,installedPlay)&&gLr2ResultFile.empty()&&
+            sevenmania::iniText(gSettingsFile,L"LR2Skin",L"SetupPending")==L"0",
+            "setup discovers a skin, assigns its slot and clears the pending state");
         loadLr2SkinSettings(output);
-        require(samePath(gLr2PlayFile,bundled)&&gLr2Play5File.empty()&&gLr2ResultFile.empty(),
-            "only the bundled 7KEY slot is activated for the new profile");
-        const bool compositionEnabled=gCompositionEnabled;
-        gCompositionEnabled=false;
-        bms::Chart sevenKey;
-        sevenKey.mode=bms::ChartMode::SevenKey;
-        loadLr2PlaySkin(sevenKey);
-        require(!gLr2PlayScene&&!gLr2RuntimeErrors[0].empty(),"GPU-disabled play falls back to native rendering");
-        gLr2RuntimeErrors={};
-        gCompositionEnabled=true;
-        loadLr2PlaySkin(sevenKey);
-        require(!gLr2PlayScene&&!gLr2RuntimeErrors[0].empty(),"unloadable bundled play falls back to native rendering");
-        gCompositionEnabled=compositionEnabled;
-        gLr2RuntimeErrors={};
-        const auto relocated=output/L"relocated";
-        const auto relocatedSkin=relocated/L"Theme"/sevenmania::bundledLr2Play7Path;
-        writeText(relocatedSkin,"#INFORMATION,0,Bundled Play,SevenMania\n");
-        loadLr2SkinSettings(relocated);
-        require(samePath(gLr2PlayFile,relocatedSkin),"bundled setting follows the executable");
-        writeLr2IniPath(L"Play7",{});
-        loadLr2SkinSettings(output);
-        require(gLr2PlayFile.empty(),"explicit opt-out survives restart");
+        require(samePath(gLr2PlayFile,installedPlay),"installed skin survives reload");
+        std::filesystem::remove(installedPlay);
+        std::filesystem::remove(legacy/L"legacy.lr2skin");
+
         gSettingsFile=output/L"launcher-profile.ini";
         require(sevenmania::atomicSettingsUpdate(gSettingsFile,[&](const auto& temp){
-            return sevenmania::seedLr2Play7ForNewSettings(gSettingsFile,temp);
-        }),"first launcher save seeds the bundled skin");
-        loadLr2SkinSettings(output);
-        require(samePath(gLr2PlayFile,bundled),"launcher-created profile uses the bundle");
+            return sevenmania::seedLr2SetupForNewSettings(gSettingsFile,temp);
+        })&&sevenmania::iniText(gSettingsFile,L"LR2Skin",L"SetupPending")==L"1",
+            "first launcher save marks setup pending");
         std::filesystem::copy_file(argv[1],config);gSettingsFile=config;
-        loadLr2SkinSettings(output);
-        require(gLr2PlayFile.empty()&&sevenmania::iniText(config,L"LR2Skin",L"Play7").empty(),
-            "existing profile with no LR2 selection is left alone even when the bundle is present");
-        std::filesystem::remove(bundled);
+        require(sevenmania::seedLr2SetupForNewSettings(config,config)&&
+            sevenmania::iniText(config,L"LR2Skin",L"SetupPending").empty(),
+            "existing profiles bypass first-run setup");
+
         const auto theme=output/L"Theme/T";
         writeText(theme/L"play.lr2skin","#INFORMATION,0,Test Play,Author\n#CUSTOMOPTION,Side,900,Left,Right\n"
             "#CUSTOMFILE,Frame,LR2files\\Theme\\T\\frame\\*.png,a\n");
@@ -134,7 +125,7 @@ int wmain(int argc,wchar_t** argv) {
         writeText(oldRoot/L"outside.lr2skin","#INFORMATION,5,Outside,Author\n");
         writeLr2IniPath(L"Root",oldRoot);
         loadLr2SkinSettings(output);
-        require(sameLr2SkinFile(gLr2SkinRoot,output/L"Theme")&&gLr2PlayFile.empty(),"default search folder near the executable");
+        require(sameLr2SkinFile(gLr2SkinRoot,output/L"Assets/Skins")&&gLr2PlayFile.empty(),"default search folder near the executable");
         openSettings();require(gSettingsWindow&&gRmlSettingsPageActive,"settings did not open");
         ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(5);
         const auto value=[](const char* id){return gRmlSettingsPage.value(id);};
@@ -171,7 +162,7 @@ int wmain(int argc,wchar_t** argv) {
         require(value("lr2-play7")=="none"&&value("lr2-custom-screen")=="none"&&value("lr2-custom-value")=="none","empty LR2 section state");
         paintPage(output/L"lr2-skin-page-empty.png");
 
-        require(gLr2Skins.size()==5,"the skin page automatically scans Theme instead of the old folder");
+        require(gLr2Skins.size()==5,"the skin page still scans Theme and ignores the old configured root");
         writeText(theme/L"play5.lr2skin","#INFORMATION,1,Test Five,Author\n");
         selectSettingsCategory(1);
         selectSettingsCategory(5);
@@ -224,7 +215,7 @@ int wmain(int argc,wchar_t** argv) {
         for(const auto& slot:lr2ScreenSlots())slot.file->clear();
         loadLr2SkinSettings(output);
         require(samePath(gLr2PlayFile,play)&&samePath(gLr2SelectFile,select)&&samePath(gLr2DecideFile,decide)&&
-            samePath(gLr2ResultFile,resultSkin)&&samePath(gLr2SkinRoot,output/L"Theme"),"selection was not restored");
+            samePath(gLr2ResultFile,resultSkin)&&samePath(gLr2LegacySkinRoot,output/L"Theme"),"selection was not restored");
         std::filesystem::remove(play);loadLr2SkinSettings(output);
         require(gLr2PlayFile.empty()&&samePath(gLr2SelectFile,select),"a missing skin file must only disable its own screen");
 

@@ -21,6 +21,7 @@ std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
              {"lr2-result",L"Result",L"결과",ScreenType::Result,&gLr2ResultFile}}};
 }
 std::filesystem::path gLr2SkinRoot;
+std::filesystem::path gLr2LegacySkinRoot;
 std::vector<sevenmania::skin::lr2::SkinEntry> gLr2Skins;
 int gLr2CustomScreen{};
 std::string gLr2CustomItem;
@@ -42,10 +43,7 @@ std::string lr2Utf8(std::wstring_view text) {
 void writeLr2IniPath(const wchar_t* key,const std::filesystem::path& path) {
     if(gSettingsFile.empty())return;
     std::wstring encoded;
-    if(std::wstring_view(key)==L"Play7"&&!gLr2SkinRoot.empty()&&
-       sameLr2SkinFile(path,gLr2SkinRoot/sevenmania::bundledLr2Play7Path)) {
-        encoded=sevenmania::bundledLr2Play7Value;
-    } else if(!path.empty()) {
+    if(!path.empty()) {
         constexpr wchar_t hex[]=L"0123456789abcdef";
         encoded=L"utf8:";
         for(unsigned char c:lr2Utf8(path.wstring())){encoded.push_back(hex[c>>4]);encoded.push_back(hex[c&15]);}
@@ -58,8 +56,7 @@ std::filesystem::path readLr2IniPath(const wchar_t* key) {
     const auto count=GetPrivateProfileStringW(L"LR2Skin",key,L"",text.data(),static_cast<DWORD>(text.size()),gSettingsFile.c_str());
     if(count>=text.size()-1)return {};
     text.resize(count);
-    if(std::wstring_view(key)==L"Play7"&&text==sevenmania::bundledLr2Play7Value)
-        return gLr2SkinRoot/sevenmania::bundledLr2Play7Path;
+    if(text==L"@SevenMania/Play7")return {}; // Retired temporary bundle.
     if(!text.starts_with(L"utf8:"))return text;
     std::string bytes;
     const auto digit=[](wchar_t c){return c>=L'0'&&c<=L'9'?c-L'0':c>=L'a'&&c<=L'f'?c-L'a'+10:-1;};
@@ -76,10 +73,10 @@ void saveLr2SkinSettings() {
 }
 // A screen whose file is gone keeps using the SevenMania skin; the others are unaffected.
 void loadLr2SkinSettings(const std::filesystem::path& executableDirectory=executableFolder()) {
-    gLr2SkinRoot=executableDirectory/L"Theme";
+    gLr2SkinRoot=executableDirectory/L"Assets/Skins";
+    gLr2LegacySkinRoot=executableDirectory/L"Theme";
     gLr2SkinsScanned=false;
     if(gLr2CommandLine||gSettingsFile.empty())return;
-    sevenmania::seedLr2Play7ForNewSettings(gSettingsFile,gSettingsFile);
     for(const auto& slot:lr2ScreenSlots()) {
         const auto path=readLr2IniPath(slot.iniKey);
         std::error_code error;
@@ -164,11 +161,33 @@ std::optional<sevenmania::skin::lr2::Document> lr2SkinHeader(const std::filesyst
     return std::move(*result.document);
 }
 
-// The Theme folder's skins, searched once (again after "다시 검색"). Shared with the skin select screen.
+// Search the installation skin folder and retain discovery in the legacy Theme folder.
 void ensureLr2SkinsScanned() {
     if(gLr2SkinsScanned)return;
     gLr2SkinsScanned=true;
     gLr2Skins=gLr2SkinRoot.empty()?std::vector<sevenmania::skin::lr2::SkinEntry>{}:sevenmania::skin::lr2::findSkins(gLr2SkinRoot);
+    if(!gLr2LegacySkinRoot.empty()) {
+        auto legacy=sevenmania::skin::lr2::findSkins(gLr2LegacySkinRoot);
+        gLr2Skins.insert(gLr2Skins.end(),std::make_move_iterator(legacy.begin()),std::make_move_iterator(legacy.end()));
+    }
+}
+
+bool finishLr2StartupSetup() {
+    const auto skins=sevenmania::skin::lr2::findSkins(gLr2SkinRoot);
+    bool found=false;
+    for(const auto& slot:lr2ScreenSlots()) {
+        const auto skin=std::find_if(skins.begin(),skins.end(),[&](const auto& candidate){
+            return candidate.header.type==static_cast<int>(slot.type);
+        });
+        if(skin==skins.end())continue;
+        found=true;
+        if(slot.file->empty()) {
+            *slot.file=skin->file;
+            writeLr2IniPath(slot.iniKey,*slot.file);
+        }
+    }
+    if(found)WritePrivateProfileStringW(L"LR2Skin",L"SetupPending",L"0",gSettingsFile.c_str());
+    return found;
 }
 
 void syncLr2SkinSettings(const std::wstring& status=L"") {
