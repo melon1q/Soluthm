@@ -185,7 +185,7 @@ void stepSkinSelectSkin(int direction) {
     std::size_t at = 0;
     for (std::size_t i = 0; i < candidates.size(); ++i) if (!slot.file->empty() && sameLr2SkinFile(candidates[i], *slot.file)) at = i;
     *slot.file = candidates[(at + candidates.size() + static_cast<std::size_t>(direction > 0 ? 1 : candidates.size() - 1)) % candidates.size()];
-    saveLr2SkinSettings();
+    writeLr2IniPath(slot.iniKey,*slot.file);
     applyLr2SkinSettings();
     gSkinSelectRow = -1;
     syncSkinSelect();

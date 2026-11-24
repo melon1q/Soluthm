@@ -42,7 +42,10 @@ std::string lr2Utf8(std::wstring_view text) {
 void writeLr2IniPath(const wchar_t* key,const std::filesystem::path& path) {
     if(gSettingsFile.empty())return;
     std::wstring encoded;
-    if(!path.empty()) {
+    if(std::wstring_view(key)==L"Play7"&&!gLr2SkinRoot.empty()&&
+       sameLr2SkinFile(path,gLr2SkinRoot/sevenmania::bundledLr2Play7Path)) {
+        encoded=sevenmania::bundledLr2Play7Value;
+    } else if(!path.empty()) {
         constexpr wchar_t hex[]=L"0123456789abcdef";
         encoded=L"utf8:";
         for(unsigned char c:lr2Utf8(path.wstring())){encoded.push_back(hex[c>>4]);encoded.push_back(hex[c&15]);}
@@ -55,6 +58,8 @@ std::filesystem::path readLr2IniPath(const wchar_t* key) {
     const auto count=GetPrivateProfileStringW(L"LR2Skin",key,L"",text.data(),static_cast<DWORD>(text.size()),gSettingsFile.c_str());
     if(count>=text.size()-1)return {};
     text.resize(count);
+    if(std::wstring_view(key)==L"Play7"&&text==sevenmania::bundledLr2Play7Value)
+        return gLr2SkinRoot/sevenmania::bundledLr2Play7Path;
     if(!text.starts_with(L"utf8:"))return text;
     std::string bytes;
     const auto digit=[](wchar_t c){return c>=L'0'&&c<=L'9'?c-L'0':c>=L'a'&&c<=L'f'?c-L'a'+10:-1;};
@@ -74,6 +79,7 @@ void loadLr2SkinSettings(const std::filesystem::path& executableDirectory=execut
     gLr2SkinRoot=executableDirectory/L"Theme";
     gLr2SkinsScanned=false;
     if(gLr2CommandLine||gSettingsFile.empty())return;
+    sevenmania::seedLr2Play7ForNewSettings(gSettingsFile,gSettingsFile);
     for(const auto& slot:lr2ScreenSlots()) {
         const auto path=readLr2IniPath(slot.iniKey);
         std::error_code error;
@@ -311,7 +317,7 @@ bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
             if(index>=gLr2Skins.size()||gLr2Skins[index].header.type!=static_cast<int>(slot.type)){syncLr2SkinSettings(L"지원하지 않는 설정 값입니다.");return true;}
             *slot.file=gLr2Skins[index].file;
         }
-        saveLr2SkinSettings();
+        if(value!="current")writeLr2IniPath(slot.iniKey,*slot.file);
         applyLr2SkinSettings();
         syncLr2SkinSettings();
         return true;

@@ -70,7 +70,47 @@ int wmain(int argc,wchar_t** argv) {
         require(lr2RecordNotes(&oldRecord, 0) == 7, "saved record count takes precedence");
         gCharts.clear();
         rebuildChartRecordKeys();
+        gSettingsFile=output/L"new-profile.ini";
+        const auto bundled=output/L"Theme"/sevenmania::bundledLr2Play7Path;
+        loadLr2SkinSettings(output);
+        require(gLr2PlayFile.empty()&&
+            sevenmania::iniText(gSettingsFile,L"LR2Skin",L"Play7")==sevenmania::bundledLr2Play7Value,
+            "a new profile keeps the bundle setting even when the skin is absent");
+        writeText(bundled,"#INFORMATION,0,Bundled Play,SevenMania\n");
+        loadLr2SkinSettings(output);
+        require(samePath(gLr2PlayFile,bundled)&&gLr2Play5File.empty()&&gLr2ResultFile.empty(),
+            "only the bundled 7KEY slot is activated for the new profile");
+        const bool compositionEnabled=gCompositionEnabled;
+        gCompositionEnabled=false;
+        bms::Chart sevenKey;
+        sevenKey.mode=bms::ChartMode::SevenKey;
+        loadLr2PlaySkin(sevenKey);
+        require(!gLr2PlayScene&&!gLr2RuntimeErrors[0].empty(),"GPU-disabled play falls back to native rendering");
+        gLr2RuntimeErrors={};
+        gCompositionEnabled=true;
+        loadLr2PlaySkin(sevenKey);
+        require(!gLr2PlayScene&&!gLr2RuntimeErrors[0].empty(),"unloadable bundled play falls back to native rendering");
+        gCompositionEnabled=compositionEnabled;
+        gLr2RuntimeErrors={};
+        const auto relocated=output/L"relocated";
+        const auto relocatedSkin=relocated/L"Theme"/sevenmania::bundledLr2Play7Path;
+        writeText(relocatedSkin,"#INFORMATION,0,Bundled Play,SevenMania\n");
+        loadLr2SkinSettings(relocated);
+        require(samePath(gLr2PlayFile,relocatedSkin),"bundled setting follows the executable");
+        writeLr2IniPath(L"Play7",{});
+        loadLr2SkinSettings(output);
+        require(gLr2PlayFile.empty(),"explicit opt-out survives restart");
+        gSettingsFile=output/L"launcher-profile.ini";
+        require(sevenmania::atomicSettingsUpdate(gSettingsFile,[&](const auto& temp){
+            return sevenmania::seedLr2Play7ForNewSettings(gSettingsFile,temp);
+        }),"first launcher save seeds the bundled skin");
+        loadLr2SkinSettings(output);
+        require(samePath(gLr2PlayFile,bundled),"launcher-created profile uses the bundle");
         std::filesystem::copy_file(argv[1],config);gSettingsFile=config;
+        loadLr2SkinSettings(output);
+        require(gLr2PlayFile.empty()&&sevenmania::iniText(config,L"LR2Skin",L"Play7").empty(),
+            "existing profile with no LR2 selection is left alone even when the bundle is present");
+        std::filesystem::remove(bundled);
         const auto theme=output/L"Theme/T";
         writeText(theme/L"play.lr2skin","#INFORMATION,0,Test Play,Author\n#CUSTOMOPTION,Side,900,Left,Right\n"
             "#CUSTOMFILE,Frame,LR2files\\Theme\\T\\frame\\*.png,a\n");

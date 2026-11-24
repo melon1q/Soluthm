@@ -10,6 +10,18 @@
 #include <stdexcept>
 
 namespace sevenmania {
+inline constexpr wchar_t bundledLr2Play7Value[] = L"@SevenMania/Play7";
+inline constexpr wchar_t bundledLr2Play7Path[] = L"SevenMania/Play/play.lr2skin";
+
+// Seed only newly created profiles. An existing profile may intentionally have no LR2 keys.
+inline bool seedLr2Play7ForNewSettings(const std::filesystem::path& settings,
+                                      const std::filesystem::path& destination) {
+    std::error_code error;
+    const auto status=std::filesystem::symlink_status(settings,error);
+    if(status.type()!=std::filesystem::file_type::not_found)return !error;
+    return WritePrivateProfileStringW(L"LR2Skin",L"Play7",bundledLr2Play7Value,destination.c_str())!=FALSE;
+}
+
 inline std::filesystem::path settingsPath() {
     wchar_t text[32768]{};
     auto n=GetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",text,32768);
