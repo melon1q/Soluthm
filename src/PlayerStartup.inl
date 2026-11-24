@@ -72,8 +72,7 @@ int runPlayer(HINSTANCE instance, int show) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(!gLr2CommandLine&&!gSettingsFile.empty()) {
         sevenmania::seedLr2SetupForNewSettings(gSettingsFile,gSettingsFile);
-        if(GetPrivateProfileIntW(L"LR2Skin",L"SetupPending",0,gSettingsFile.c_str())&&
-           !finishLr2StartupSetup()&&!showLr2StartupSetup(instance,show))return 0;
+        if(needsLr2StartupSetup()&&!showLr2StartupSetup(instance,show))return 0;
     }
 #endif
     gLibrarySources.initialize(executableFolder()/L"Songs",gSettingsFile);

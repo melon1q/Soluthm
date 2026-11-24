@@ -5,12 +5,40 @@
 void require(bool condition,const char* error){if(!condition)throw std::runtime_error(error);}
 void pump(){MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))if(msg.message!=WM_QUIT){TranslateMessage(&msg);DispatchMessageW(&msg);}}
 void confirmTestClose(DWORD pid){EnumWindows([](HWND h,LPARAM pid)->BOOL{DWORD owner{};GetWindowThreadProcessId(h,&owner);wchar_t type[64]{};GetClassNameW(h,type,64);if(owner==DWORD(pid)&&std::wstring(type)==L"#32770"&&GetDlgItem(h,IDYES))PostMessageW(h,WM_COMMAND,IDYES,0);return TRUE;},pid);}
+void verifyStartupPaint(HWND startup) {
+    RECT area{};GetClientRect(startup,&area);
+    BITMAPINFO info{};info.bmiHeader.biSize=sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth=area.right;info.bmiHeader.biHeight=-area.bottom;
+    info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
+    const auto dc=CreateCompatibleDC(nullptr);
+    void* pixels{};
+    const auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
+    require(dc&&bitmap&&pixels,"LR2 setup capture allocation failed");
+    const auto old=SelectObject(dc,bitmap);
+    const bool painted=PrintWindow(startup,dc,PW_CLIENTONLY)!=FALSE;
+    GdiFlush();
+    const auto* colors=static_cast<const uint32_t*>(pixels);
+    int noticePixels=0,linkPixels=0;
+    for(int y=area.bottom/4;y<area.bottom*3/4;++y) {
+        for(int x=area.right/5;x<area.right*4/5;++x) {
+            const auto color=colors[y*area.right+x];
+            const auto red=(color>>16)&255,green=(color>>8)&255,blue=color&255;
+            if(y<area.bottom/2&&red>200&&green>200&&blue>200)++noticePixels;
+            if(y>=area.bottom*3/5&&blue>180&&blue>red+50&&green>red+30)++linkPixels;
+        }
+    }
+    SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);
+    if(!painted||noticePixels<=100||linkPixels<=100)
+        std::cerr<<"LR2 setup capture: "<<painted<<", notice pixels "<<noticePixels<<", link pixels "<<linkPixels<<'\n';
+    require(painted&&noticePixels>100&&linkPixels>100,"LR2 setup must paint white notice and blue link");
+}
 int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD childPid=0;try{
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     base=std::filesystem::absolute(argv[1])/(L"런처 日本語 "+std::to_wstring(GetCurrentProcessId()));std::filesystem::create_directories(base/L"Songs");
     const auto release=std::filesystem::absolute(argv[2]);
     std::filesystem::copy_file(release/L"SevenMania.exe",base/L"SevenMania.exe");
     std::filesystem::copy(release/L"Assets",base/L"Assets",std::filesystem::copy_options::recursive);
+    {std::ofstream skin(base/L"Assets/Skins/launcher-test.lr2skin");skin<<"#INFORMATION,0,Test,Author\n";}
     config=base/L"settings.ini";SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",config.c_str());
     WritePrivateProfileStringW(L"Sound",L"SongPreview",L"0",config.c_str());WritePrivateProfileStringW(L"Unknown",L"Keep",L"yes",config.c_str());
     {std::ofstream f(base/L"Songs"/L"test.bms");f<<"#PLAYER 1\n#TITLE launcher fixture\n#BPM 120\n#00011:01\n";}
@@ -83,25 +111,33 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     std::filesystem::copy_file(release/L"SevenMania.exe",freshExe);
     SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",freshSettings.c_str());
     command=L"\""+freshExe.wstring()+L"\"";
-    require(CreateProcessW(freshExe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,fresh.c_str(),&si,&pi),
-        "fresh game launch failed");
-    CloseHandle(pi.hThread);child=pi.hProcess;childPid=pi.dwProcessId;
-    WaitForInputIdle(child,10000);
-    struct StartupProbe { DWORD pid; HWND window{}; } startup{childPid};
-    EnumWindows([](HWND h,LPARAM data)->BOOL {
-        auto& probe=*reinterpret_cast<StartupProbe*>(data);
-        DWORD pid{};GetWindowThreadProcessId(h,&pid);
-        wchar_t name[64]{};
-        if(pid==probe.pid&&GetClassNameW(h,name,64)&&std::wstring_view(name)==L"SevenManiaLr2StartupWindow") {
-            probe.window=h;return FALSE;
+    si.wShowWindow=SW_SHOWNOACTIVATE;
+    for(const bool existingProfile:{false,true}) {
+        if(existingProfile) {
+            WritePrivateProfileStringW(L"LR2Skin",L"SetupPending",nullptr,freshSettings.c_str());
+            WritePrivateProfileStringW(L"LR2Skin",L"Play7",L"@SevenMania/Play7",freshSettings.c_str());
         }
-        return TRUE;
-    },reinterpret_cast<LPARAM>(&startup));
-    require(startup.window&&GetDlgItem(startup.window,1)&&
-        sevenmania::iniText(freshSettings,L"LR2Skin",L"SetupPending")==L"1",
-        "fresh game did not show the LR2 setup window");
-    PostMessageW(startup.window,WM_CLOSE,0,0);
-    require(WaitForSingleObject(child,10000)==WAIT_OBJECT_0,"LR2 setup did not close normally");
-    CloseHandle(child);child=nullptr;
+        require(CreateProcessW(freshExe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,fresh.c_str(),&si,&pi),
+            "fresh game launch failed");
+        CloseHandle(pi.hThread);child=pi.hProcess;childPid=pi.dwProcessId;
+        WaitForInputIdle(child,10000);
+        struct StartupProbe { DWORD pid; HWND window{}; } startup{childPid};
+        EnumWindows([](HWND h,LPARAM data)->BOOL {
+            auto& probe=*reinterpret_cast<StartupProbe*>(data);
+            DWORD pid{};GetWindowThreadProcessId(h,&pid);
+            wchar_t name[64]{};
+            if(pid==probe.pid&&GetClassNameW(h,name,64)&&std::wstring_view(name)==L"SevenManiaLr2StartupWindow") {
+                probe.window=h;return FALSE;
+            }
+            return TRUE;
+        },reinterpret_cast<LPARAM>(&startup));
+        require(startup.window&&GetDlgItem(startup.window,1)&&
+            sevenmania::iniText(freshSettings,L"LR2Skin",L"SetupPending")== (existingProfile?L"":L"1"),
+            "game without a skin did not show the LR2 setup window");
+        verifyStartupPaint(startup.window);
+        PostMessageW(startup.window,WM_CLOSE,0,0);
+        require(WaitForSingleObject(child,10000)==WAIT_OBJECT_0,"LR2 setup did not close normally");
+        CloseHandle(child);child=nullptr;
+    }
     std::cout<<"Standalone empty-library and fresh LR2 setup startup windows passed.\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';if(childPid)EnumWindows([](HWND h,LPARAM pid)->BOOL{DWORD owner{};GetWindowThreadProcessId(h,&owner);if(owner==DWORD(pid))PostMessageW(h,WM_CLOSE,0,0);return TRUE;},childPid);if(child)CloseHandle(child);if(window&&IsWindow(window))DestroyWindow(window);return 1;}}

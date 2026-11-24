@@ -172,7 +172,7 @@ void ensureLr2SkinsScanned() {
     }
 }
 
-bool finishLr2StartupSetup() {
+bool finishLr2StartupSetup(bool assignSkins=true) {
     const auto skins=sevenmania::skin::lr2::findSkins(gLr2SkinRoot);
     bool found=false;
     for(const auto& slot:lr2ScreenSlots()) {
@@ -181,13 +181,21 @@ bool finishLr2StartupSetup() {
         });
         if(skin==skins.end())continue;
         found=true;
-        if(slot.file->empty()) {
+        if(assignSkins&&slot.file->empty()) {
             *slot.file=skin->file;
             writeLr2IniPath(slot.iniKey,*slot.file);
         }
     }
-    if(found)WritePrivateProfileStringW(L"LR2Skin",L"SetupPending",L"0",gSettingsFile.c_str());
+    if(found&&assignSkins)WritePrivateProfileStringW(L"LR2Skin",L"SetupPending",L"0",gSettingsFile.c_str());
     return found;
+}
+
+bool needsLr2StartupSetup() {
+    if(GetPrivateProfileIntW(L"LR2Skin",L"SetupPending",0,gSettingsFile.c_str()))
+        return !finishLr2StartupSetup();
+    const auto slots=lr2ScreenSlots();
+    return std::none_of(slots.begin(),slots.end(),[](const auto& slot){return !slot.file->empty();})&&
+        !finishLr2StartupSetup(false);
 }
 
 void syncLr2SkinSettings(const std::wstring& status=L"") {

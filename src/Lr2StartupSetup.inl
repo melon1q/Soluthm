@@ -30,9 +30,10 @@ LRESULT CALLBACK lr2StartupWindowProc(HWND window,UINT message,WPARAM wParam,LPA
         InvalidateRect(window,nullptr,TRUE);
         return 0;
     }
+    case WM_PRINTCLIENT:
     case WM_PAINT: {
         PAINTSTRUCT paint{};
-        const auto dc=BeginPaint(window,&paint);
+        const auto dc=message==WM_PAINT?BeginPaint(window,&paint):reinterpret_cast<HDC>(wParam);
         RECT area{};GetClientRect(window,&area);
         FillRect(dc,&area,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
         const int dpi=GetDpiForWindow(window);
@@ -56,7 +57,7 @@ LRESULT CALLBACK lr2StartupWindowProc(HWND window,UINT message,WPARAM wParam,LPA
         SelectObject(dc,original);
         DeleteObject(linkFont);
         DeleteObject(messageFont);
-        EndPaint(window,&paint);
+        if(message==WM_PAINT)EndPaint(window,&paint);
         return 0;
     }
     case WM_SETCURSOR: {
@@ -101,6 +102,7 @@ bool showLr2StartupSetup(HINSTANCE instance,int show) {
         CW_USEDEFAULT,CW_USEDEFAULT,960,640,nullptr,nullptr,instance,&state);
     if(!window)return false;
     ShowWindow(window,show);
+    UpdateWindow(window);
     MSG message{};
     while(IsWindow(window)) {
         const int result=GetMessageW(&message,nullptr,0,0);
