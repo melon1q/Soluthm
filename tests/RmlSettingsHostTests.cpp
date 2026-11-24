@@ -136,7 +136,16 @@ int wmain(int argc, wchar_t** argv) {
             require(host.setImage("preview", utf8(picture.wstring()) + "#preview"), "preview image not set");
             require(host.setVisible("option-0", true) && host.setText("option-0-label", "MODE") && host.setText("option-0-value", "A"), "option row not filled");
             require(host.setClass("screen-2", "selected", true), "screen row missing");
+            require(host.setVisible("option-1", true) && host.setText("option-1-label", "レーン明るさ(LANE BRIGHTNESS)") &&
+                host.setText("option-1-value", "標準(DEFAULT)"), "second option row not filled");
             surface.paint(host);
+            // A shown row keeps its label, arrows and value on one line, and rows do not overlap.
+            const RECT label = host.bounds("option-0-label"), dec = host.bounds("option-0-dec"), value = host.bounds("option-0-value"),
+                       inc = host.bounds("option-0-inc"), next = host.bounds("option-1-label"), longLabel = host.bounds("option-1-label");
+            require(label.right <= dec.left + 1 && dec.right <= value.left + 1 && value.right <= inc.left + 1, "option row parts are not side by side");
+            require(std::abs(label.top - dec.top) <= 12 && std::abs(dec.top - inc.top) <= 2, "option row parts are not on one line");
+            require(next.top >= label.bottom - 1, "option rows overlap");
+            require(longLabel.bottom - longLabel.top <= 48, "a long label wraps onto a second line");
             click(host, "skin-next"); click(host, "screen-4"); click(host, "option-0-inc");
             require(std::find(clicked.begin(), clicked.end(), "skin-next") != clicked.end() &&
                 std::find(clicked.begin(), clicked.end(), "screen-4") != clicked.end() &&

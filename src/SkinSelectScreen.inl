@@ -269,6 +269,11 @@ LRESULT CALLBACK skinSelectWindowProc(HWND window, UINT message, WPARAM wParam, 
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
+// The popup or the RmlUi page inside it: the main loop hands their messages straight to them.
+bool skinSelectOwns(HWND window) {
+    return gSkinSelectWindow && window && (window == gSkinSelectWindow || IsChild(gSkinSelectWindow, window));
+}
+
 // A popup over the game window, the size of its client area.
 void openSkinSelectScreen() {
     if (gPlaying || gLoading || gShowingResult) return;
@@ -305,4 +310,5 @@ void openSkinSelectScreen() {
 }
 #else
 void openSkinSelectScreen() {}
+bool skinSelectOwns(HWND) { return false; }
 #endif

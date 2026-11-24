@@ -148,7 +148,9 @@ void RmlUiRuntime::initialize() {
                 Rml::Style::FontWeight::Normal)) { fontLoaded = true; break; }
         }
         if (!fontLoaded) throw std::runtime_error("No supported Windows UI font found");
-        for (const auto* name : {L"meiryo.ttc", L"seguisym.ttf"})
+        // Fallbacks for characters Malgun Gothic lacks: Japanese (Meiryo, or Yu Gothic / MS Gothic where
+        // Meiryo is not installed) and symbols.
+        for (const auto* name : {L"meiryo.ttc", L"YuGothR.ttc", L"YuGothM.ttc", L"msgothic.ttc", L"seguisym.ttf"})
             if (std::filesystem::exists(fonts / name)) Rml::LoadFontFace(rmlUtf8((fonts / name).generic_wstring()), true);
 
 
