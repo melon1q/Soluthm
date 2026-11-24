@@ -68,6 +68,9 @@ int runPlayer(HINSTANCE instance, int show) {
     initializeSettingsPath();
     sevenmania::SettingsGate settingsGate(gSettingsFile);
     if(!settingsGate.acquire()){MessageBoxW(nullptr,L"게임 또는 런처의 설정/캐시 작업이 실행 중입니다.",L"SevenMania",MB_ICONINFORMATION);return 0;}
+    // An existing file becomes UTF-16 before anything is written; a missing one is created by the
+    // first-run check below (so it still counts as new) or right after it.
+    sevenmania::ensureUnicodeSettingsFile(gSettingsFile,false);
     loadLr2SkinSettings();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(!gLr2CommandLine&&!gSettingsFile.empty()) {
@@ -75,6 +78,7 @@ int runPlayer(HINSTANCE instance, int show) {
         if(needsLr2StartupSetup()&&!showLr2StartupSetup(instance,show))return 0;
     }
 #endif
+    sevenmania::ensureUnicodeSettingsFile(gSettingsFile,true);
     gLibrarySources.initialize(executableFolder()/L"Songs",gSettingsFile);
     gPlayRecordsFile = gSettingsFile.empty() ? executableFolder() / L"BmsPlayer-records.ini" :
         gSettingsFile.parent_path() / L"BmsPlayer-records.ini";
