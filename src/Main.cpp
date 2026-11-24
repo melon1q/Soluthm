@@ -7,6 +7,7 @@
 #include "skin/SevenManiaSkinData.h"
 #include "skin/SkinApplication.h"
 #include "skin/SkinAnchors.h"
+#include "skin/lr2/Lr2Thumbnail.h"
 void emitSevenManiaSkinEvent(std::string_view event);
 void setSevenManiaSkinAnimationPaused(bool paused);
 bool skinOwnsHud();

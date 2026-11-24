@@ -49,7 +49,7 @@ LR2 STANDARD와 일반 7KEY 채보로 확인한 플레이 화면의 GPU 시간 �
 | 결과 | `IMAGE`, `TEXT`, `NUMBER`, `GAUGECHART_1P`, `STARTINPUT`(세 값), `SCENETIME`, `FADEOUT` | 타이머 2(선곡 복귀 페이드), 150/151(그래프, 화면 시작부터), 152(점수 갱신 표시). 옵션은 아래 "결과 화면의 조건" |
 
 선곡 화면에서 동작하는 조작: 버튼 1~6(패널 열기·닫기), 10(난이도 필터), 11(키 모드 필터), 12(정렬), 15(곡 시작), 76·77(기본 타깃·타깃),
-13/14(설정 창 열기), 그리고 아래 "옵션 패널"의 설정 버튼. 슬라이더 1(목록 위치), 17~19(마스터·키음·BGM 볼륨).
+13(스킨 선택 화면, 아래 "스킨 선택 화면"), 14(설정 창 열기), 그리고 아래 "옵션 패널"의 설정 버튼. 슬라이더 1(목록 위치), 17~19(마스터·키음·BGM 볼륨).
 
 ### 옵션 패널
 
@@ -524,6 +524,30 @@ offset	Judge Position	0,-20,0,0,0,0
 - 스킨을 지정하면 GPU 없이 한 번 불러 보고, 그릴 수 없으면 화면 이름과 사유(예: 찾지 못한 INCLUDE)를
   페이지 아래에 표시한다. 그 화면은 SevenMania 스킨으로 나온다.
 - 네이티브(RmlUi 없는) 설정 화면에는 이 항목이 없다. 그 빌드에서는 저장된 값만 적용된다.
+
+## 스킨 선택 화면
+
+LR2 선곡 스킨의 스킨 설정 버튼(13)이 연다. beatoraja의 스킨 선택 화면처럼 생겼다. 코드는 `src/SkinSelectScreen.inl`,
+문서는 `Assets/UI/skinselect.rml`·`.rcss`, 미리보기는 `src/skin/lr2/Lr2Thumbnail.cpp`.
+
+- **왼쪽:** MUSIC SELECT, DECIDE, RESULT, 7KEY, 14KEY, 5KEY, 10KEY, 9KEY를 고른다. SevenMania에 없는 화면(COURSE RESULT,
+  SOUND SET, KEY CONFIG, SKIN SELECT, THEME, 배틀, 24KEY)은 회색으로 보이고 고를 수 없다.
+- **가운데:** 그 화면의 스킨 미리보기와 ◀ ▶(그 화면 종류의 스킨과 "SevenMania 스킨(사용 안 함)"을 돈다), 아래 스킨 이름·제작자.
+- **아래:** `CUSTOMOPTION`(선택지), `CUSTOMFILE`(파일), `CUSTOMOFFSET`(칸마다 1씩) 행을 ◀ 값 ▶로 바꾼다.
+- **키보드:** ↑↓ 행 이동(맨 위는 스킨 줄), ←→ 바꾸기, PageUp/PageDown 화면 바꾸기, Esc 닫기. 마우스로도 된다.
+- 바꾸면 곧바로 설정 페이지와 같은 곳(`[LR2Skin]`, `lr2-skins.txt`)에 저장되고 적용된다. 플레이·로딩·결과 중에는 바꿀 수 없다.
+
+### 미리보기를 고르는 순서
+
+1. `#INFORMATION`의 다섯째 칸(LR2 썸네일 경로, 예: `LR2files\Theme\LR2\Select\ss_select.png`). 파일이 실제로 있어야 한다.
+2. 스킨 옆의 그림: 스킨 파일 이름과 같은 이름, `ss_<이름>`, `<이름>_preview`, `preview_<이름>`, `<이름>_thumbnail` 등. 플레이 스킨은
+   `play_` 접두를 뺀 이름도 본다(`play_7.lr2skin` → `ss_7.png`). 스킨이 하나뿐인 폴더라면 그 폴더나 상위 폴더의
+   preview·thumbnail·screenshot·ss_ 그림 하나도 쓴다. 여러 스킨이 같은 폴더를 쓰면 이름이 맞지 않는 그림은 빌려 쓰지 않는다.
+3. 직접 그리기: 스킨을 화면 밖(WARP Direct3D + Direct2D)에서 대표 상태로 그려 PNG로 만든다. 선곡은 곡 바·곡 정보·패널이
+   있는 상태, 결과는 AAA 클리어, 플레이는 진행 중(게이지 80%, PGREAT, 콤보). 노트는 그리지 않는다. 레인을 구성하지 못하는
+   플레이 스킨은 그림만 그린다. 설정 폴더 `skin-previews\`에 스킨 경로·수정 시각·선택값의 해시 이름으로 저장하므로 옵션을 바꾸면 새로 그린다.
+   그리는 동안 "미리보기 만드는 중..."이 보인다(작업 스레드).
+- 수동 점검: `SevenManiaLr2PreviewTests.exe --thumbnail <스킨> <출력.png>`는 찾은 그림의 경로를 보여 주거나 직접 그려 저장한다.
 
 ## 진단 도구
 

@@ -6,6 +6,9 @@
 #include <stdexcept>
 #include <thread>
 #include <map>
+#include <algorithm>
+#include <filesystem>
+#include <vector>
 
 void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 struct Surface {
@@ -112,6 +115,34 @@ int wmain(int argc, wchar_t** argv) {
         HWND closed = host.window(); key(closed, VK_ESCAPE);
         MSG message{}; while (PeekMessageW(&message, closed, WM_CLOSE, WM_CLOSE, PM_REMOVE)) DispatchMessageW(&message);
         require(!host.window(), "Escape did not close the input host"); host.close();
+        {
+            // Skin select screen: the document loads without RML/RCSS errors, shows a large preview picture,
+            // and screen rows and arrows report their ids; unsupported screens have no id to click.
+            const auto document = std::filesystem::path(argv[1]).parent_path() / L"skinselect.rml";
+            std::vector<std::string> clicked;
+            require(host.open(nullptr, document, [&](const auto& id, const auto&) { clicked.push_back(id); }, false), "skin select document did not load");
+            const auto picture = std::filesystem::path(argv[2]) / L"skin-preview.png";
+            std::filesystem::create_directories(picture.parent_path());
+            {
+                Gdiplus::Bitmap bitmap(320, 180, PixelFormat32bppARGB);
+                { Gdiplus::Graphics graphics(&bitmap); graphics.Clear(Gdiplus::Color(255, 40, 120, 200)); }
+                CLSID png{}; CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &png);
+                require(bitmap.Save(picture.c_str(), &png) == Gdiplus::Ok, "preview fixture not written");
+            }
+            const auto utf8 = [](const std::wstring& text) {
+                const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
+                std::string out(size_t(size), '\0'); WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), size, nullptr, nullptr); return out;
+            };
+            require(host.setImage("preview", utf8(picture.wstring()) + "#preview"), "preview image not set");
+            require(host.setVisible("option-0", true) && host.setText("option-0-label", "MODE") && host.setText("option-0-value", "A"), "option row not filled");
+            require(host.setClass("screen-2", "selected", true), "screen row missing");
+            surface.paint(host);
+            click(host, "skin-next"); click(host, "screen-4"); click(host, "option-0-inc");
+            require(std::find(clicked.begin(), clicked.end(), "skin-next") != clicked.end() &&
+                std::find(clicked.begin(), clicked.end(), "screen-4") != clicked.end() &&
+                std::find(clicked.begin(), clicked.end(), "option-0-inc") != clicked.end(), "skin select clicks did not report their ids");
+            host.close();
+        }
         std::cout << "Rml settings host input, Unicode, resize/DPI, lifetime and failure recovery passed.\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; code=1; }
     Gdiplus::GdiplusShutdown(token); return code;

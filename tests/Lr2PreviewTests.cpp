@@ -1,4 +1,5 @@
 #include "skin/lr2/Lr2Preview.h"
+#include "skin/lr2/Lr2Thumbnail.h"
 #include "skin/lr2/Lr2Diagnostics.h"
 #include "skin/lr2/Lr2Font.h"
 #include "skin/lr2/Lr2PlayTimeline.h"
@@ -423,8 +424,9 @@ void colorKeyRenders(const std::filesystem::path& dir) {
 
 int wmain(int argc,wchar_t** argv) try {
     const bool comparison=argc==6&&std::wstring_view(argv[1])==L"--compare-upscale";
-    require(argc==2||argc==3||comparison,
-        "expected output folder, --report FILE or --compare-upscale SELECT PLAY CHART NEW_OUTPUT_FOLDER");
+    const bool thumbnail=argc==4&&std::wstring_view(argv[1])==L"--thumbnail";
+    require(argc==2||argc==3||comparison||thumbnail,
+        "expected output folder, --report FILE, --thumbnail SKIN PNG or --compare-upscale SELECT PLAY CHART NEW_OUTPUT_FOLDER");
     const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     hr(initialized);
     struct Apartment {~Apartment(){CoUninitialize();}} apartment;
@@ -512,6 +514,18 @@ int wmain(int argc,wchar_t** argv) try {
             std::cout<<"playLanes "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-p0).count()/1000
                      <<" ms per call ("<<sink<<")\n";
         }
+        return 0;
+    }
+    if(argc==4&&std::wstring_view(argv[1])==L"--thumbnail") {
+        // Manual check: the skin select screen's preview for a real skin (found picture, or drawn).
+        Options header;header.headerOnly=true;
+        const auto parsed=parse(argv[2],header);
+        if(!parsed){std::cout<<"skin did not parse\n";return 1;}
+        const auto found=findThumbnail(argv[2]);
+        if(!found.empty()){std::wcout<<L"found: "<<found.wstring()<<L"\n";return 0;}
+        std::string error;
+        if(!renderThumbnail(argv[2],static_cast<ScreenType>(parsed.document->header.type),{},argv[3],error)){std::cout<<"render failed: "<<error<<"\n";return 1;}
+        std::wcout<<L"rendered: "<<argv[3]<<L"\n";
         return 0;
     }
     if(argc==3&&std::wstring_view(argv[1])==L"--report") {
@@ -653,6 +667,50 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(215,45,16,32,64,"unrotated destination must be empty");
     first.pixel(310,50,136,16,32,"premultiplied DDS over BMP");
     first.pixel(510,310,255,255,255,"wildcard image without CUSTOMFILE uses the first match");
+    {
+        // Skin select previews: the fixture has no thumbnail, so it is drawn offscreen into a PNG.
+        require(result.document->header.thumbnail.empty(),"fixture names no thumbnail");
+        const auto rendered=std::filesystem::path(argv[1])/"thumbnail.png";
+        std::filesystem::remove(rendered);
+        std::string error;
+        require(renderThumbnail(path,ScreenType::Play7Key,{},rendered,error),"skin preview renders");
+        ComPtr<IWICImagingFactory> factory;ComPtr<IWICBitmapDecoder> decoder;ComPtr<IWICBitmapFrameDecode> frame;
+        hr(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
+        hr(factory->CreateDecoderFromFilename(rendered.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,&decoder));
+        hr(decoder->GetFrame(0,&frame));
+        UINT width{},height{};hr(frame->GetSize(&width,&height));
+        require(width==640&&height==480,"preview keeps the skin's resolution");
+        ComPtr<IWICFormatConverter> converter;hr(factory->CreateFormatConverter(&converter));
+        hr(converter->Initialize(frame.Get(),GUID_WICPixelFormat32bppBGR,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
+        std::array<BYTE,4> pixel{};const WICRect at{300,300,1,1}; // background, clear of the animated sprites
+        hr(converter->CopyPixels(&at,4,4,pixel.data()));
+        require(pixel[2]==16&&pixel[1]==32&&pixel[0]==64,"preview shows the skin's background");
+        // The cache name follows the choices.
+        SkinChoices other;other.options["MODE"]="B";
+        require(thumbnailCacheName(path,{})!=thumbnailCacheName(path,other)&&thumbnailCacheName(path,{})==thumbnailCacheName(path,{}),
+            "preview cache name follows the choices");
+
+        // Finding a picture: #INFORMATION's thumbnail, then one named after the skin, never a guess between skins.
+        const auto dir=std::filesystem::path(argv[1])/"thumbnails";
+        std::filesystem::remove_all(dir);
+        std::filesystem::create_directories(dir/"named");
+        std::filesystem::create_directories(dir/"shared");
+        std::filesystem::create_directories(dir/"single");
+        const Bytes dot{255,255,255,255};
+        save(dir/"named"/"shot.png",dot,1,1);
+        std::ofstream(dir/"named"/"select.lr2skin",std::ios::binary)<<"#INFORMATION,5,Named,SevenMania,shot.png\n";
+        require(findThumbnail(dir/"named"/"select.lr2skin")==dir/"named"/"shot.png","#INFORMATION thumbnail");
+        std::ofstream(dir/"named"/"other.lr2skin",std::ios::binary)<<"#INFORMATION,5,Missing,SevenMania,nothing.png\n";
+        require(findThumbnail(dir/"named"/"other.lr2skin").empty(),"a missing thumbnail and no match finds nothing");
+        save(dir/"shared"/"ss_7.png",dot,1,1);save(dir/"shared"/"preview.png",dot,1,1);
+        std::ofstream(dir/"shared"/"play_7.lr2skin",std::ios::binary)<<"#INFORMATION,0,Seven,SevenMania\n";
+        std::ofstream(dir/"shared"/"play_5.lr2skin",std::ios::binary)<<"#INFORMATION,1,Five,SevenMania\n";
+        require(findThumbnail(dir/"shared"/"play_7.lr2skin")==dir/"shared"/"ss_7.png","ss_<key> beside a play skin");
+        require(findThumbnail(dir/"shared"/"play_5.lr2skin").empty(),"skins sharing a folder never borrow a generic picture");
+        save(dir/"single"/"Preview_Image.jpg",dot,1,1);
+        std::ofstream(dir/"single"/"result.lr2skin",std::ios::binary)<<"#INFORMATION,7,Single,SevenMania\n";
+        require(findThumbnail(dir/"single"/"result.lr2skin")==dir/"single"/"Preview_Image.jpg","a lone preview picture beside a lone skin");
+    }
     {
         // Play lead-in: scene (timer 0) first, READY (40) after LOADSTART+LOADEND or the load, song PLAYSTART later.
         const PlayLeadInTimes times{2200,2800,1000};
