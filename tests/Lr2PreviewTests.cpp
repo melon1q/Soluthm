@@ -424,9 +424,9 @@ void colorKeyRenders(const std::filesystem::path& dir) {
 
 int wmain(int argc,wchar_t** argv) try {
     const bool comparison=argc==6&&std::wstring_view(argv[1])==L"--compare-upscale";
-    const bool thumbnail=argc==4&&std::wstring_view(argv[1])==L"--thumbnail";
+    const bool thumbnail=argc==4&&(std::wstring_view(argv[1])==L"--thumbnail"||std::wstring_view(argv[1])==L"--render-thumbnail");
     require(argc==2||argc==3||comparison||thumbnail,
-        "expected output folder, --report FILE, --thumbnail SKIN PNG or --compare-upscale SELECT PLAY CHART NEW_OUTPUT_FOLDER");
+        "expected output folder, --report FILE, --thumbnail SKIN PNG, --render-thumbnail SKIN PNG or --compare-upscale SELECT PLAY CHART NEW_OUTPUT_FOLDER");
     const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     hr(initialized);
     struct Apartment {~Apartment(){CoUninitialize();}} apartment;
@@ -516,12 +516,12 @@ int wmain(int argc,wchar_t** argv) try {
         }
         return 0;
     }
-    if(argc==4&&std::wstring_view(argv[1])==L"--thumbnail") {
+    if(thumbnail) {
         // Manual check: the skin select screen's preview for a real skin (found picture, or drawn).
         Options header;header.headerOnly=true;
         const auto parsed=parse(argv[2],header);
         if(!parsed){std::cout<<"skin did not parse\n";return 1;}
-        const auto found=findThumbnail(argv[2]);
+        const auto found=std::wstring_view(argv[1])==L"--thumbnail"?findThumbnail(argv[2]):std::filesystem::path{};
         if(!found.empty()){std::wcout<<L"found: "<<found.wstring()<<L"\n";return 0;}
         std::string error;
         if(!renderThumbnail(argv[2],static_cast<ScreenType>(parsed.document->header.type),{},argv[3],error)){std::cout<<"render failed: "<<error<<"\n";return 1;}

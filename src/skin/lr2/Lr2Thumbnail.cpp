@@ -137,12 +137,46 @@ PlayFrame samplePlay(ScreenType screen) {
     PlayFrame frame = sampleScreen().numbers;
     frame.result = false;
     frame.keys = playKeys(static_cast<int>(screen));
-    frame.gauge = 80; frame.combo = 321; frame.judge = 5; // PGREAT (LR2 counts judgements down from 5) frame.judgementAge = 100; frame.readyAge = 4000; frame.playAge = 3000;
+    frame.gauge = 80; frame.combo = 321; frame.judge = 5; // PGREAT (LR2 counts judgements down from 5)
+    frame.judgementAge = 100; frame.readyAge = 4000; frame.playAge = 3000;
     frame.judgedNotes = 400; frame.exScore = 720; frame.elapsed = 60; frame.remaining = 60; frame.hiSpeed = 3;
     frame.keyOn.fill(-1); frame.keyOff.fill(-1); frame.hold.fill(-1); frame.bomb.fill(-1);
     return frame;
 }
-bool writePng(const std::filesystem::path& output, const BYTE* pixels, UINT pitch, UINT width, UINT height, std::string& error) {
+// One tap note per lane, rising lane by lane from left to right like stairs. A double play skin climbs
+// once per side. Lanes the key mode lacks have zero width and are skipped.
+void drawStaircase(ID2D1DeviceContext* target, const PreviewScene& scene, const std::array<PlayLane,16>& lanes, double milliseconds) {
+    std::vector<int> order;
+    for (int lane = 0; lane < 16; ++lane)
+        if (lanes[lane].right > lanes[lane].left && lanes[lane].noteHeight > 0) order.push_back(lane);
+    std::sort(order.begin(), order.end(), [&](int a, int b) { return lanes[a].left < lanes[b].left; });
+    // Split the two sides where the gap between neighbouring lanes is clearly wider than a lane.
+    std::vector<std::vector<int>> sides(1);
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        if (i > 0) {
+            const auto& previous = lanes[order[i - 1]];
+            const int gap = lanes[order[i]].left - previous.right;
+            if (gap > previous.right - previous.left) sides.emplace_back();
+        }
+        sides.back().push_back(order[i]);
+    }
+    for (const auto& side : sides) {
+        if (side.empty()) continue;
+        const auto& first = lanes[side.front()];
+        // Climb about two thirds of the way up the lane, keeping notes at least one note height apart.
+        const float step = std::max(first.noteHeight * 1.5f, first.noteBottom * 0.66f / static_cast<float>(side.size()));
+        for (std::size_t i = 0; i < side.size(); ++i) {
+            const auto& lane = lanes[side[i]];
+            const auto sprite = scene.noteSprite(side[i], milliseconds);
+            const float bottom = lane.noteBottom - step * static_cast<float>(i + 1);
+            const D2D1_RECT_F place = D2D1::RectF(float(lane.left), bottom - lane.noteHeight, float(lane.right), bottom);
+            if (sprite.bitmap)
+                target->DrawBitmap(sprite.bitmap, place, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                                   D2D1::RectF(sprite.x, sprite.y, sprite.x + sprite.width, sprite.y + sprite.height));
+        }
+    }
+}
+bool writePng(const std::filesystem::path& output,const BYTE* pixels, UINT pitch, UINT width, UINT height, std::string& error) {
     ComPtr<IWICImagingFactory> factory;
     ComPtr<IWICStream> stream;
     ComPtr<IWICBitmapEncoder> encoder;
@@ -227,8 +261,15 @@ bool renderThumbnail(const std::filesystem::path& skin, ScreenType screen, const
         const double milliseconds = screen == ScreenType::Select ? 3000 : screen == ScreenType::Decide ? 1500 : play ? 8000 : 4000;
         drawing->BeginDraw();
         drawing->Clear(D2D1::ColorF(0, 0, 0));
-        scene.draw(drawing.Get(), milliseconds, static_cast<int>(width), static_cast<int>(height), play ? &playFrame : nullptr,
-                   DrawPass::All, screen == ScreenType::Select ? &select : nullptr, ScreenTimers{});
+        const auto lanes = play ? scene.playLanes(static_cast<int>(width), static_cast<int>(height)) : std::nullopt;
+        if (lanes) {
+            scene.draw(drawing.Get(), milliseconds, static_cast<int>(width), static_cast<int>(height), &playFrame, DrawPass::BeforeNotes);
+            drawStaircase(drawing.Get(), scene, *lanes, milliseconds);
+            scene.draw(drawing.Get(), milliseconds, static_cast<int>(width), static_cast<int>(height), &playFrame, DrawPass::AfterNotes);
+        } else {
+            scene.draw(drawing.Get(), milliseconds, static_cast<int>(width), static_cast<int>(height), play ? &playFrame : nullptr,
+                       DrawPass::All, screen == ScreenType::Select ? &select : nullptr, ScreenTimers{});
+        }
         if (FAILED(drawing->EndDraw())) { error = "drawing failed"; return false; }
         context->CopyResource(staging.Get(), texture.Get());
         D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -247,6 +288,7 @@ std::wstring thumbnailCacheName(const std::filesystem::path& skin, const SkinCho
     uint64_t hash = 14695981039346656037ull;
     const auto mix = [&](const std::wstring& text) { for (wchar_t c : text) { hash ^= static_cast<uint16_t>(c); hash *= 1099511628211ull; } hash ^= 0xff; hash *= 1099511628211ull; };
     std::error_code ec;
+    mix(L"render-2"); // Bumped when the rendered sample changes (2: staircase notes), so old cached pictures are redrawn.
     mix(lower(std::filesystem::absolute(skin, ec).lexically_normal().wstring()));
     mix(std::to_wstring(std::filesystem::last_write_time(skin, ec).time_since_epoch().count()));
     const auto wide = [](const std::string& text) { return std::wstring(text.begin(), text.end()); };
