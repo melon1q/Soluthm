@@ -31,6 +31,8 @@ public:
     // Embedded only: these virtual keys go to the parent window instead of the document.
     void forwardKeys(std::vector<int> keys);
     bool scrollTop(const std::string& id);
+    // Scrolls the element's scrolling ancestors just enough to show it.
+    bool scrollIntoView(const std::string& id);
     void close();
     HWND window() const noexcept;
     bool owns(HWND window) const noexcept;

@@ -331,6 +331,12 @@ bool RmlSettingsHost::setClass(const std::string& id,const std::string& name,boo
 bool RmlSettingsHost::scrollTop(const std::string& id) {
     return impl_ && impl_->edit(id,[&](Rml::Element* e){e->SetScrollTop(0);});
 }
+bool RmlSettingsHost::scrollIntoView(const std::string& id) {
+    if (!impl_ || !impl_->context) return false;
+    impl_->runtime->requireThread();
+    impl_->context->Update(); // rows shown a moment ago have no layout until the next update
+    return impl_->edit(id,[&](Rml::Element* e){e->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest));});
+}
 void RmlSettingsHost::close() {
     if (impl_ && impl_->runtime) impl_->runtime->requireThread();
     impl_.reset();
@@ -396,6 +402,7 @@ bool RmlSettingsHost::setClass(const std::string&,const std::string&,bool) { ret
 bool RmlSettingsHost::setImage(const std::string&,const std::string&) { return false; }
 void RmlSettingsHost::forwardKeys(std::vector<int>) {}
 bool RmlSettingsHost::scrollTop(const std::string&) { return false; }
+bool RmlSettingsHost::scrollIntoView(const std::string&) { return false; }
 void RmlSettingsHost::close() {}
 HWND RmlSettingsHost::window() const noexcept { return nullptr; }
 bool RmlSettingsHost::owns(HWND) const noexcept { return false; }

@@ -146,6 +146,31 @@ int wmain(int argc, wchar_t** argv) {
             require(std::abs(label.top - dec.top) <= 12 && std::abs(dec.top - inc.top) <= 2, "option row parts are not on one line");
             require(next.top >= label.bottom - 1, "option rows overlap");
             require(longLabel.bottom - longLabel.top <= 48, "a long label wraps onto a second line");
+            {
+                // Real LR2 option names (LITONE5_PLAYAC) for a look at the finished screen: Validation/RmlSettings/skin-select.png.
+                const char* names[][2] = {{"プレイサイド(PLAYSIDE)", "1P"}, {"レーン明るさ(LANE BRIGHTNESS)", "標準(DEFAULT)"},
+                    {"グラフ位置(GRAPH POSITION)", "遠い(FAR)"}, {"判定タイミング表示(JUDGE TIMING)", "なし(OFF)"}, {"ボム(BOMB)", "金(GOLD)"},
+                    {"LNボム(LN BOMB)", "金(GOLD)"}, {"ターンテーブル(TURNTABLE)", "小さい(SMALL)"}, {"鍵盤透過(TRANSPARENT KEYS)", "なし(OFF)"},
+                    {"ローディング(LOADING)", "曲読み込み情報(MUSIC LOADING)"}, {"LR2 F/S(FAST/SLOW)", "使用していない(NO USE)"},
+                    {"ノーツ(NOTES)", "標準(DEFAULT)"}, {"レーザー(LASER)", "標準(DEFAULT)"}};
+                for (int i = 0; i < 12; ++i) {
+                    const auto id = "option-" + std::to_string(i);
+                    host.setVisible(id, true); host.setText(id + "-label", names[i][0]); host.setText(id + "-value", names[i][1]);
+                }
+                host.setClass("option-3", "focused", true);
+                surface.paint(host); // lay the rows out first
+                const RECT box = host.bounds("options");
+                require(host.bounds("option-11").top >= box.bottom, "the last row should start below the visible list");
+                require(host.scrollIntoView("option-11"), "rows below the list cannot be scrolled into view");
+                const RECT shown = host.bounds("option-11");
+                require(shown.top >= box.top && shown.bottom <= box.bottom + 1, "scrolling into view did not bring the row into the list");
+                host.setText("skin-name", "LITONE5_PLAYAC"); host.setText("skin-author", "ネアラ");
+                surface.paint(host);
+                Gdiplus::Bitmap shot(surface.bitmap, nullptr);
+                CLSID png{}; CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &png);
+                shot.Save((std::filesystem::path(argv[2]) / L"skin-select.png").c_str(), &png);
+                host.scrollTop("options"); surface.paint(host); // back to the first rows for the clicks below
+            }
             click(host, "skin-next"); click(host, "screen-4"); click(host, "option-0-inc");
             require(std::find(clicked.begin(), clicked.end(), "skin-next") != clicked.end() &&
                 std::find(clicked.begin(), clicked.end(), "screen-4") != clicked.end() &&

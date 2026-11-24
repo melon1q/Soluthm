@@ -155,6 +155,9 @@ void syncSkinSelect() {
         gSkinSelectPage.setText(id + "-value", gSkinSelectRowsShown[static_cast<std::size_t>(i)].value);
         gSkinSelectPage.setClass(id, "focused", i == gSkinSelectRow);
     }
+    // Keep the focused row on screen when the arrows move past the visible part of the list.
+    if (gSkinSelectRow >= 0) gSkinSelectPage.scrollIntoView("option-" + std::to_string(gSkinSelectRow));
+    else gSkinSelectPage.scrollTop("options");
     const bool locked = gLr2CommandLine || gPlaying || gLoading || gShowingResult;
     gSkinSelectPage.setText("status", skinSelectUtf8(!gSkinSelectStatus.empty() ? gSkinSelectStatus :
         gLr2CommandLine ? L"명령줄로 지정한 LR2 스킨을 쓰는 중이라 바꿀 수 없습니다." : locked ? L"곡 선택 화면에서 바꿀 수 있습니다." :
