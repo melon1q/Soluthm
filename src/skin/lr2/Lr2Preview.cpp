@@ -555,6 +555,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     if(selectPanelButton(id))return panel==id?1:0;
     switch(id) {
         case 10: return difficultyFilter;
+        case 12: return sortMode;
         case 42: return laneOption;          // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM (H-RANDOM, ALL-SCR unused).
         case 11: return keyMode;
         // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
@@ -569,7 +570,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 75: return autoJudge?1:0;
         case 80: return screenMode?1:0;      // Window, fullscreen.
         case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then SevenMania's constant.
-        case 12: case 13: case 14: case 15: case 16: case 57: case 74: return 0;
+        case 13: case 14: case 15: case 16: case 57: case 74: return 0;
     }
     // Features SevenMania lacks, held at their first ("none") cell: text viewer,
     // tag reset, replay, effects/EQ/pitch, 2P and battle options, assist, flip, HS-FIX,
@@ -588,7 +589,7 @@ bool SelectFrame::clickableButton(int id) noexcept {
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
-    return ref==1||ref==60||(ref>=63&&ref<=68)||(ref>=70&&ref<=76)||ref==79||ref==80||ref==84||ref==85;
+    return ref==1||ref==60||ref==61||(ref>=63&&ref<=68)||(ref>=70&&ref<=76)||ref==79||ref==80||ref==84||ref==85;
 }
 
 std::wstring SelectFrame::optionText(int ref) const {
@@ -598,6 +599,7 @@ std::wstring SelectFrame::optionText(int ref) const {
     switch(ref) {
         case 1: return pick(targetKind,{L"MY BEST",L"RANK AAA",L"RANK AA",L"RANK A",L"DEFAULT"});
         case 60: return pick(keyMode,{L"ALL",L"5KEYS",L"7KEYS",L"10KEYS",L"14KEYS",L"9KEYS"});
+        case 61: return pick(sortMode,{L"DIRECTORY",L"LEVEL",L"TITLE",L"CLEAR",L"SCORE"});
         case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM"});
         case 65: case 66: return gaugeCell==1?L"HARD":gaugeCell==3?L"EASY":L"NORMAL";
         case 71: return scoreGraph?L"ON":L"OFF";

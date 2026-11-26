@@ -288,6 +288,7 @@ HIMAGELIST gSongRowImages{};
 bool gShowHiddenCharts{};
 bms::KeyModeFilter gKeyModeFilter{ bms::KeyModeFilter::Key7 };
 int gDifficultyFilter{}; // bms::difficultyFilterMatches: 0 all, 1-5 BEGINNER..INSANE
+bms::SongSort gSongSort{ bms::SongSort::Title }; // LR2 button 12; Title is the selection model's order
 bms::TargetKind gTargetKind{ bms::TargetKind::MyBest };
 // 1P lane option for the next play, and the one the current play was arranged with.
 bms::LaneOption gLaneOption{ bms::LaneOption::Off }, gPlayLaneOption{ bms::LaneOption::Off };
@@ -1103,6 +1104,7 @@ void loadDisplaySettings() {
     gBrowseBackgroundMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Background", 2, gSettingsFile.c_str())), 0, 3);
     gKeyModeFilter = bms::keyModeFilterFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"KeyMode", 0, gSettingsFile.c_str())));
     gDifficultyFilter = bms::difficultyFilterFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Difficulty", 0, gSettingsFile.c_str())));
+    gSongSort = bms::songSortFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Sort", static_cast<int>(bms::SongSort::Title), gSettingsFile.c_str())));
     gTargetKind = bms::targetKindFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Target", 0, gSettingsFile.c_str())));
     gDefaultTargetRate = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"TargetRate", bms::initialDefaultTargetRate, gSettingsFile.c_str())),
         bms::minDefaultTargetRate, bms::maxDefaultTargetRate);
@@ -1196,6 +1198,7 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Browse", L"Background", std::to_wstring(gBrowseBackgroundMode).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"KeyMode", std::to_wstring(static_cast<int>(gKeyModeFilter)).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"Difficulty", std::to_wstring(gDifficultyFilter).c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Browse", L"Sort", std::to_wstring(static_cast<int>(gSongSort)).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"Target", std::to_wstring(static_cast<int>(gTargetKind)).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"TargetRate", std::to_wstring(gDefaultTargetRate).c_str(), gSettingsFile.c_str());
     WritePrivateProfileStringW(L"Browse", L"Blur", std::to_wstring(gBackgroundBlur).c_str(), gSettingsFile.c_str());
@@ -1844,6 +1847,34 @@ void normalizeGroupVariantForKeyMode(size_t index) {
     for (size_t i = 0, n = groups[index].chartIndices.size(); i < n && !chartMatchesKeyMode(current()); ++i)
         if (!gSongSelection.cycleSelectedVariant(1)) break;
 }
+// Lr2SelectHost.inl, included later: LR2 clear lamp and the notes a record's EX score is out of.
+int lr2ClearLamp(const PlayRecord* record);
+int lr2RecordNotes(const PlayRecord* record, size_t chartIndex);
+// What the group's row is sorted by under gSongSort, from the chart the row shows.
+bms::SongSortKey songSortKey(size_t groupIndex) {
+    bms::SongSortKey key;
+    key.order = groupIndex;
+    const auto& group = gSongSelection.groups()[groupIndex];
+    const size_t chartIndex = group.chartIndices[std::min(group.selectedVariant, group.chartIndices.size() - 1)];
+    const auto& chart = gCharts[chartIndex];
+    switch (gSongSort) {
+    case bms::SongSort::Directory: key.directory = bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring()); break;
+    case bms::SongSort::Level:
+        if (const auto level = bms::numericPlayLevel(chart)) key.level = static_cast<int>(std::clamp(double(*level), 0., 9999.));
+        break;
+    case bms::SongSort::Clear: key.lamp = lr2ClearLamp(playRecordForChart(chartIndex)); break;
+    case bms::SongSort::Score:
+        // The best EX score's share of its maximum; records from before EX scores use the accuracy score.
+        if (const auto* record = playRecordForChart(chartIndex); record && record->played) {
+            const int notes = lr2RecordNotes(record, chartIndex);
+            if (record->bestExScore && notes > 0) key.score = std::min(1.0, *record->bestExScore / (2.0 * notes));
+            else key.score = std::clamp(record->bestAccuracyScore / 1'000'000.0, 0.0, 1.0);
+        }
+        break;
+    default: break;
+    }
+    return key;
+}
 void rebuildSongRows(int preferred = -1) {
     clearSongListHeldKey();
     if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
@@ -1874,6 +1905,7 @@ void rebuildSongRows(int preferred = -1) {
     size_t hiddenCount = 0;
     for (const auto& chart : gCharts) if (!chart.playable) ++hiddenCount;
     const auto& groups = gSongSelection.groups();
+    std::vector<size_t> shown;
     for (size_t i = 0; i < groups.size(); ++i) {
         const auto& group = groups[i];
         // A table level lists charts from the whole library; a table's level list has no charts.
@@ -1881,6 +1913,17 @@ void rebuildSongRows(int preferred = -1) {
         if (group.chartIndices.empty() || (!inTable && !gSongFolders.accepts(gCharts[group.chartIndices.front()].path)) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
         if (!groupMatchesKeyMode(group)) continue;
         normalizeGroupVariantForKeyMode(i);
+        shown.push_back(i);
+    }
+    // LR2 sorts other than TITLE reorder the rows only; the selection model keeps its title order.
+    if (gSongSort != bms::SongSort::Title) {
+        std::vector<bms::SongSortKey> keys;
+        keys.reserve(shown.size());
+        for (const size_t i : shown) keys.push_back(songSortKey(i));
+        std::stable_sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) { return bms::songSortLess(gSongSort, a, b); });
+        for (size_t k = 0; k < keys.size(); ++k) shown[k] = keys[k].order;
+    }
+    for (const size_t i : shown) {
         if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
         insertSongRow(i);
     }
@@ -2126,6 +2169,18 @@ void cycleDifficultyFilter(bool forward = true) {
     rebuildSongRows(previous);
     saveDisplaySettings();
     setStatus(std::wstring(L"난이도: ") + bms::difficultyFilterLabel(gDifficultyFilter));
+}
+
+// LR2 select button 12: DIRECTORY -> LEVEL -> TITLE -> CLEAR -> SCORE (backwards with a right click).
+void cycleSongSort(bool forward = true) {
+    if (gPlaying || gShowingResult || gLoading) return;
+    const int previous = gSongSelection.selectedGroupIndex();
+    gSongSort = bms::nextSongSort(gSongSort, forward);
+    gBrowseSelections.fill(-1);
+    gBrowseSelections[gShowHiddenCharts ? 1 : 0] = previous;
+    rebuildSongRows(previous);
+    saveDisplaySettings();
+    setStatus(std::wstring(L"정렬: ") + bms::songSortLabel(gSongSort));
 }
 
 // EX score the play races against (LR2 play numbers 151 / 108, bar graphs 14 / 15).

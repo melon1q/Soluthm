@@ -1164,6 +1164,11 @@ int wmain(int argc,wchar_t** argv) try {
             target.buttonState(10)==3&&target.buttonState(76)==0&&target.buttonState(77)==2,
             "difficulty filter and target buttons (TARGET cell 2 is RANK AAA, after no target and MY BEST)");
         require(target.optionText(1)==L"RANK AAA"&&target.settingNumber(13)==80&&SelectFrame::isSettingNumber(13),"target name and default rate");
+        // Song sort: button 12's cell and string 61 follow the sort (TITLE until changed).
+        require(SelectFrame::clickableButton(12)&&SelectFrame::isOptionText(61)&&target.buttonState(12)==2&&
+            target.optionText(61)==L"TITLE","default song sort");
+        target.sortMode=4;
+        require(target.buttonState(12)==4&&target.optionText(61)==L"SCORE","song sort button and name");
         target.targetKind=4;
         require(target.optionText(1)==L"DEFAULT","default target name");
         // 1P lane option: button 42 and string 63; the 2P side (43, 64) stays OFF.

@@ -230,6 +230,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     constexpr std::array<int,6> keyCells{2,1,4,3,5,0}; // Same order as KeyModeFilter.
     frame.keyMode=keyCells[static_cast<std::size_t>(gKeyModeFilter)];
     frame.difficultyFilter=gDifficultyFilter;
+    frame.sortMode=static_cast<int>(gSongSort);
     frame.laneOption=static_cast<int>(gLaneOption);
     frame.targetKind=static_cast<int>(gTargetKind);
     frame.targetRate=gDefaultTargetRate;
@@ -457,7 +458,7 @@ bool lr2PlayInputLocked() {
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return id==10||id==11||id==40||id==42||id==55||id==57||id==74||id==76||id==77;}
+bool lr2SteppingButton(int id) {return id==10||id==11||id==12||id==40||id==42||id==55||id==57||id==74||id==76||id==77;}
 
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
@@ -495,6 +496,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         if(!control||!lr2SteppingButton(control->button))return false;
         SetFocus(gList);
         if(control->button==11)cycleKeyModeFilter(false);
+        else if(control->button==12)cycleSongSort(false);
         else pressLr2OptionButton(control->button,false);
         triggerSystemSound(bms::SystemSound::OptionChange);
         InvalidateRect(gWindow,nullptr,FALSE);
@@ -537,7 +539,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
                 }
                 triggerSystemSound(gLr2SelectPanel?bms::SystemSound::OptionOpen:bms::SystemSound::OptionClose);
             } else if(id==11){cycleKeyModeFilter(control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
-            else if(id==12){toggleSongSort();triggerSystemSound(bms::SystemSound::OptionChange);}
+            else if(id==12){cycleSongSort(control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             else if(id==15)beginSelectedChart();
             else if(id==16)beginSelectedChart(false,true); // Autoplay.
             else if(id==13||id==14) {
