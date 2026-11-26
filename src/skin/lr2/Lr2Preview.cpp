@@ -585,7 +585,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 
 bool SelectFrame::clickableButton(int id) noexcept {
     return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==40||id==46||id==50||
-        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42;
+        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==80;
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {

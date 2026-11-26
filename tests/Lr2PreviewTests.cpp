@@ -1155,7 +1155,7 @@ int wmain(int argc,wchar_t** argv) try {
     require(panelState.buttonState(55)==5&&panelState.optionText(74)==L"CONSTANT"&&SelectFrame::clickableButton(55),
         "HI-SPEED FIX button and label");
     require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(43)&&
-        !SelectFrame::clickableButton(80),"only connected buttons take clicks");
+        SelectFrame::clickableButton(80)&&!SelectFrame::clickableButton(73),"only connected buttons take clicks");
     {
         // Difficulty filter (10) and target (76/77, string 1, number 13).
         SelectFrame target;

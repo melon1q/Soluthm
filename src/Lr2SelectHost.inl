@@ -415,6 +415,9 @@ void pressLr2OptionButton(int id,bool increment) {
             postSetting(ID_AUTO_JUDGE_MODE,gAutoJudgeMode?0:autoJudgeOn?autoJudgeOn:static_cast<int>(bms::AutoJudgeAdjuster::Suggest));
             break;
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
+        // Screen mode: window -> borderless -> fullscreen. Posted like the settings screen's choice, so the
+        // window changes after this click is handled; the select scene redraws at the new size.
+        case 80: postSetting(ID_SCREEN_MODE,(gScreenMode+(increment?1:2))%3);break;
         case 10: cycleDifficultyFilter(increment);break;
         case 42:
             postSetting(ID_LANE_OPTION,(static_cast<int>(gLaneOption)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
@@ -458,7 +461,7 @@ bool lr2PlayInputLocked() {
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return id==10||id==11||id==12||id==40||id==42||id==55||id==57||id==74||id==76||id==77;}
+bool lr2SteppingButton(int id) {return id==10||id==11||id==12||id==80||id==40||id==42||id==55||id==57||id==74||id==76||id==77;}
 
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
