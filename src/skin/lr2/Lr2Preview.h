@@ -142,6 +142,9 @@ struct SelectFrame {
     int difficultyFilter{},targetKind{},targetRate=50;
     // Song sort cell (button 12, string 61): 0 DIRECTORY, 1 LEVEL, 2 TITLE, 3 CLEAR, 4 SCORE.
     int sortMode=2;
+    // Search word (string 30) and whether it is being typed (drawn with a caret).
+    std::wstring searchText;
+    bool searchEditing{};
     // 1P lane option (0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM: button 42, string 63) and the best clear's.
     int laneOption{},bestLaneOption{};
     float listPosition{};
@@ -172,7 +175,7 @@ struct SelectFrame {
     std::wstring text(int ref) const;
     // Setting numbers: 10 hi-speed x100, 12 judge timing.
     std::optional<int> settingNumber(int id) const noexcept;
-    static bool isSettingNumber(int id) noexcept {return id==10||id==12||id==13;}
+    static bool isSettingNumber(int id) noexcept {return id==10||id==11||id==12||id==13;}
     // Sliders of features SevenMania lacks (EQ, effects, pitch), held at their neutral position.
     static std::optional<float> fixedSlider(int id) noexcept;
 };
@@ -182,6 +185,8 @@ struct SelectControl {
     float x{},y{},width{},height{},dx{},dy{},angle{},pivotX{},pivotY{};
     int row=-1;
     float viewportScaleX=1.f,viewportScaleY=1.f,viewportOffsetX{},viewportOffsetY{};
+    // An editable SRC_TEXT (edit 1): its string ID. The select screen's search word is 30.
+    int textField{};
     bool contains(float x,float y) const noexcept;
     float sliderPosition(float x,float y) const noexcept;
     bool increment(float x,float y) const noexcept;

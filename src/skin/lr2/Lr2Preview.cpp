@@ -589,7 +589,7 @@ bool SelectFrame::clickableButton(int id) noexcept {
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
-    return ref==1||ref==60||ref==61||(ref>=63&&ref<=68)||(ref>=70&&ref<=76)||ref==79||ref==80||ref==84||ref==85;
+    return ref==1||ref==30||ref==60||ref==61||ref==62||(ref>=63&&ref<=68)||(ref>=70&&ref<=76)||ref==79||ref==80||ref==84||ref==85;
 }
 
 std::wstring SelectFrame::optionText(int ref) const {
@@ -599,6 +599,8 @@ std::wstring SelectFrame::optionText(int ref) const {
     switch(ref) {
         case 1: return pick(targetKind,{L"MY BEST",L"RANK AAA",L"RANK AA",L"RANK A",L"DEFAULT"});
         case 60: return pick(keyMode,{L"ALL",L"5KEYS",L"7KEYS",L"10KEYS",L"14KEYS",L"9KEYS"});
+        case 30: return searchEditing?searchText+L"_":searchText;
+        case 62: return pick(difficultyFilter,{L"ALL",L"BEGINNER",L"NORMAL",L"HYPER",L"ANOTHER",L"INSANE"});
         case 61: return pick(sortMode,{L"DIRECTORY",L"LEVEL",L"TITLE",L"CLEAR",L"SCORE"});
         case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM"});
         case 65: case 66: return gaugeCell==1?L"HARD":gaugeCell==3?L"EASY":L"NORMAL";
@@ -621,7 +623,8 @@ std::wstring SelectFrame::text(int ref) const {
 }
 
 std::optional<int> SelectFrame::settingNumber(int id) const noexcept {
-    if(id==10)return static_cast<int>(std::lround(hiSpeed*100));
+    // 11 is the 2P hi-speed; SevenMania's note speed is shared by both sides.
+    if(id==10||id==11)return static_cast<int>(std::lround(hiSpeed*100));
     if(id==12)return judgeTiming;
     if(id==13)return targetRate;
     return std::nullopt;
@@ -1778,6 +1781,18 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(layer.textFormat) {
             if(!select&&!impl_->screen)continue;
             const auto text=select?select->text(source.values[2]):impl_->screen->songText[source.values[2]-10];
+            // The search word (string 30, edit 1) takes a click that starts typing. Its panel field works like
+            // a button's: 0 always, -1 only while no panel is open, 1 or more only with that panel open.
+            if(select&&source.values[2]==30&&source.values[4]==1) {
+                const int panelField=source.values[5];
+                if(panelField==0||(panelField<0?select->panel==0:select->panel==panelField)) {
+                    const float anchor=source.values[3]==1?.5f:source.values[3]==2?1.f:0.f;
+                    SelectControl control;
+                    control.x=left-frame->width*anchor;control.y=top;control.width=frame->width;control.height=frame->height;
+                    control.textField=30;
+                    impl_->controls.push_back(control);
+                }
+            }
             if(drawFontText(layer.font,text,left,top,frame->width,frame->height,source.values[3],
                 D2D1::ColorF(frame->red,frame->green,frame->blue,frame->alpha)))continue;
             auto* brush=impl_->textBrush.Get();

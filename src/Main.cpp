@@ -289,6 +289,10 @@ bool gShowHiddenCharts{};
 bms::KeyModeFilter gKeyModeFilter{ bms::KeyModeFilter::Key7 };
 int gDifficultyFilter{}; // bms::difficultyFilterMatches: 0 all, 1-5 BEGINNER..INSANE
 bms::SongSort gSongSort{ bms::SongSort::Title }; // LR2 button 12; Title is the selection model's order
+// LR2 select search word (string 30): rows whose charts' title, subtitle, artist, subartist or genre contain
+// it, ignoring case. Kept while the game runs, not saved. gLr2SearchEditing: the player is typing it.
+std::wstring gSongSearch;
+bool gLr2SearchEditing{};
 bms::TargetKind gTargetKind{ bms::TargetKind::MyBest };
 // 1P lane option for the next play, and the one the current play was arranged with.
 bms::LaneOption gLaneOption{ bms::LaneOption::Off }, gPlayLaneOption{ bms::LaneOption::Off };
@@ -1833,6 +1837,17 @@ bool chartMatchesKeyMode(size_t chartIndex) {
     return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
         bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) && chartInTableLevel(gCharts[chartIndex]);
 }
+bool groupMatchesSearch(const bms::ui::SongGroup& group) {
+    if (gSongSearch.empty()) return true;
+    const auto word = bms::toLower(gSongSearch);
+    for (const size_t c : group.chartIndices) {
+        if (c >= gCharts.size()) continue;
+        const auto& chart = gCharts[c];
+        for (const auto* text : {&chart.title, &chart.subtitle, &chart.artist, &chart.subartist, &chart.genre})
+            if (bms::toLower(*text).find(word) != std::wstring::npos) return true;
+    }
+    return false;
+}
 bool groupMatchesKeyMode(const bms::ui::SongGroup& group) {
     for (const size_t c : group.chartIndices) if (chartMatchesKeyMode(c)) return true;
     return false;
@@ -1911,7 +1926,7 @@ void rebuildSongRows(int preferred = -1) {
         // A table level lists charts from the whole library; a table's level list has no charts.
         if (inTable && gTableLevel < 0) break;
         if (group.chartIndices.empty() || (!inTable && !gSongFolders.accepts(gCharts[group.chartIndices.front()].path)) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
-        if (!groupMatchesKeyMode(group)) continue;
+        if (!groupMatchesKeyMode(group) || !groupMatchesSearch(group)) continue;
         normalizeGroupVariantForKeyMode(i);
         shown.push_back(i);
     }

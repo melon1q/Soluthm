@@ -1177,7 +1177,13 @@ int wmain(int argc,wchar_t** argv) try {
             target.optionText(64)==L"OFF","lane option button and name");
     }
     panelState.judgeTiming=-12;panelState.hiSpeed=1.75;
-    require(panelState.settingNumber(12)==-12&&panelState.settingNumber(10)==175&&!panelState.settingNumber(11),"setting numbers");
+    require(panelState.settingNumber(12)==-12&&panelState.settingNumber(10)==175&&panelState.settingNumber(11)==175&&
+        SelectFrame::isSettingNumber(11),"setting numbers (11 is the shared 2P hi-speed)");
+    panelState.difficultyFilter=4;panelState.searchText=L"abc";
+    require(panelState.optionText(62)==L"ANOTHER"&&panelState.text(30)==L"abc"&&SelectFrame::isOptionText(30)&&SelectFrame::isOptionText(62),
+        "difficulty filter name and search word");
+    panelState.searchEditing=true;
+    require(panelState.text(30)==L"abc_","the search word shows a caret while typed");
     require(SelectFrame::fixedSlider(16)==.5f&&SelectFrame::fixedSlider(20)==0.f&&!SelectFrame::fixedSlider(17),"fixed sliders");
     // Clear saving follows the gauge; the score is always saved.
     require(*panelState.option(61)&&!*panelState.option(60)&&*panelState.option(63)&&!*panelState.option(64)&&

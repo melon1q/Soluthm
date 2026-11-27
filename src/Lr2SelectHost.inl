@@ -29,6 +29,7 @@ void resetLr2SelectControls() {
     gLr2PanelOpened={};
     gLr2PanelClosed={};
     gLr2KeyDown={};
+    gLr2SearchEditing=false;
 }
 
 // The LR2 key a lane key stands for: the 7KEY lanes are 1P scratch and keys 1-7, the 14KEY 2P lanes
@@ -231,6 +232,8 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     frame.keyMode=keyCells[static_cast<std::size_t>(gKeyModeFilter)];
     frame.difficultyFilter=gDifficultyFilter;
     frame.sortMode=static_cast<int>(gSongSort);
+    frame.searchText=gSongSearch;
+    frame.searchEditing=gLr2SearchEditing;
     frame.laneOption=static_cast<int>(gLaneOption);
     frame.targetKind=static_cast<int>(gTargetKind);
     frame.targetRate=gDefaultTargetRate;
@@ -381,7 +384,7 @@ void updateLr2Slider(const sevenmania::skin::lr2::SelectControl& control,POINT p
 // An option panel button: the value moves through the settings controller, which applies and saves it
 // like the settings screen. Off/on toggles remember the last "on" value for this run.
 void pressLr2OptionButton(int id,bool increment) {
-    static int laneCoverOn=0,bgaOn=0,autoJudgeOn=0;
+    static int laneCoverOn=0,bgaOn=0;
     switch(id) {
         case 40: {
             // Same order as LR2 shows them, limited to the gauges this player has.
@@ -391,6 +394,7 @@ void pressLr2OptionButton(int id,bool increment) {
             postSetting(ID_GROOVE_GAUGE,static_cast<int>(order[(index+(increment?1:order.size()-1))%order.size()]));
             break;
         }
+        case 75: postSetting(ID_AUTO_JUDGE_MODE,(gAutoJudgeMode+(increment?1:2))%3);break;
         case 57: postSetting(ID_SPEED,static_cast<int>(std::lround(gNoteSpeed*4))+(increment?1:-1));break;
         case 74: postSetting(ID_JUDGE_TIMING_OFFSET,gTimingOffsets.judgeMs+(increment?1:-1));break;
         case 55: {
@@ -409,10 +413,6 @@ void pressLr2OptionButton(int id,bool increment) {
         case 72:
             if(gBgaBrightness>0)bgaOn=gBgaBrightness;
             postSetting(ID_BGA_DARKNESS,gBgaBrightness>0?0:bgaOn>0?bgaOn:50);
-            break;
-        case 75:
-            if(gAutoJudgeMode)autoJudgeOn=gAutoJudgeMode;
-            postSetting(ID_AUTO_JUDGE_MODE,gAutoJudgeMode?0:autoJudgeOn?autoJudgeOn:static_cast<int>(bms::AutoJudgeAdjuster::Suggest));
             break;
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
         // Screen mode: window -> borderless -> fullscreen. Posted like the settings screen's choice, so the
@@ -461,7 +461,36 @@ bool lr2PlayInputLocked() {
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return id==10||id==11||id==12||id==80||id==40||id==42||id==55||id==57||id==74||id==76||id==77;}
+bool lr2SteppingButton(int id) {return id==10||id==11||id==12||id==75||id==80||id==40||id==42||id==55||id==57||id==74||id==76||id==77;}
+
+void rebuildSongRows(int preferred);
+void applySongSearch(std::wstring word) {
+    if(word==gSongSearch)return;
+    const int previous=gSongSelection.selectedGroupIndex();
+    gSongSearch=std::move(word);
+    gBrowseSelections.fill(-1);
+    gBrowseSelections[gShowHiddenCharts?1:0]=previous;
+    rebuildSongRows(previous);
+    setStatus(gSongSearch.empty()?std::wstring(L"검색 해제"):L"검색: "+gSongSearch);
+}
+// Typing the search word: characters filter the list as they are typed, Backspace deletes, Enter keeps
+// the word and stops typing, Esc clears it. Keys do nothing else meanwhile (Enter does not start a song).
+bool lr2SearchInput(UINT message,WPARAM wParam) {
+    if(message==WM_CHAR) {
+        const wchar_t c=static_cast<wchar_t>(wParam);
+        if(c>=0x20&&c!=0x7f&&gSongSearch.size()<64)applySongSearch(gSongSearch+c);
+        InvalidateRect(gWindow,nullptr,FALSE);
+        return true;
+    }
+    if(message==WM_KEYDOWN) {
+        if(wParam==VK_RETURN)gLr2SearchEditing=false;
+        else if(wParam==VK_ESCAPE){gLr2SearchEditing=false;applySongSearch({});}
+        else if(wParam==VK_BACK&&!gSongSearch.empty())applySongSearch(gSongSearch.substr(0,gSongSearch.size()-1));
+        InvalidateRect(gWindow,nullptr,FALSE);
+        return true;
+    }
+    return message==WM_KEYUP||message==WM_SYSCHAR;
+}
 
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
@@ -469,6 +498,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         return false;
     }
     if(!gLr2SelectActive||!gLr2SelectScene||gLoading||gPlaying||gShowingResult||gSongInfoVisible||gSettingsWindow)return false;
+    if(gLr2SearchEditing&&lr2SearchInput(message,wParam))return true;
     // Lane keys only light the skin's key timers; the keys keep their usual meaning.
     if(message==WM_KEYDOWN||message==WM_KEYUP) {
         const int key=lr2SelectKey(wParam,lParam);
@@ -514,8 +544,15 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         if(message==WM_LBUTTONUP)finishLr2SliderDrag();
         return true;
     }
+    // A click anywhere stops typing the search word; a click on it starts typing again.
+    gLr2SearchEditing=false;
     if(const auto control=gLr2SelectScene->selectControlAt(float(point.x),float(point.y))) {
         SetFocus(gList);
+        if(control->textField==30) {
+            gLr2SearchEditing=true;
+            InvalidateRect(gWindow,nullptr,FALSE);
+            return true;
+        }
         if(control->row>=0) {
             if(selectSongListRow(control->row,control->row)) {
                 if(message==WM_LBUTTONDBLCLK)beginSelectedChart();
@@ -550,7 +587,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
                 resetLr2SelectControls();
                 if(id==13)openKeyConfigScreen();else openSkinSelectScreen();
                 return true;
-            } else {pressLr2OptionButton(id,id==57||control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
+            } else {pressLr2OptionButton(id,control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             InvalidateRect(gWindow,nullptr,FALSE);
         }
         return true;
