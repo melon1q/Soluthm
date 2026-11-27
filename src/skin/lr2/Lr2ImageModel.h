@@ -213,6 +213,16 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
         const auto [p,e]=std::from_chars(s.data(),s.data()+s.size(),value);
         return e==std::errc{}&&p==s.data()+s.size();
     };
+    // DST keyframe fields read like LR2's atoi: the leading integer counts and anything after it is
+    // ignored, and a field without one is 0. The default theme has typos such as "¥206" and "0SLIDER ".
+    const auto readDestination=[&read](const Command& c,std::size_t index,int& value) {
+        if(read(c,index,value))return true;
+        std::string_view s=c.fields[index];
+        s.remove_prefix(std::min(s.find_first_not_of(" \t"),s.size()));
+        if(!s.empty()&&s.front()=='+')s.remove_prefix(1);
+        if(std::from_chars(s.data(),s.data()+s.size(),value).ec!=std::errc{})value=0;
+        return true;
+    };
     ColorKey colorKey{0,255,0};
     std::array<std::optional<std::size_t>,static_cast<std::size_t>(LayerKind::Count)> currentLayers{};
     std::array<std::optional<std::size_t>,12> currentJudges{},currentCombos{}; // 1P 0-5, 2P 6-11
@@ -381,7 +391,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             auto* current=&out.sources[*index];
             Destination key{};
             bool valid=c.fields.size()>2;
-            for(std::size_t i=0;i<key.size();++i)valid=read(c,i+2,key[i])&&valid;
+            for(std::size_t i=0;i<key.size();++i)valid=readDestination(c,i+2,key[i])&&valid;
             if(!valid) {
                 if(!diagnostics)return std::nullopt;
                 warn(c,"Invalid image destination fields"); continue;

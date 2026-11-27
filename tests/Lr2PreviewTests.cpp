@@ -1575,6 +1575,20 @@ int wmain(int argc,wchar_t** argv) try {
     first.render(updateScene,1000);
     first.pixel(5,5,0,255,0,"without a host clock timer 152 follows the scene");
     updateScene.releaseDevice();
+    {
+        // Default theme leftovers: a DST field LR2's atoi reads past ("¥206" is 0, "5JUNK" is 5), the 2P gauge
+        // chart (never drawn) and the IR numbers 179/180 (blank offline) load without warnings.
+        const auto leftoverPath=path.parent_path()/"result-leftovers.lr2skin";
+        std::ofstream(leftoverPath)<<"#INFORMATION,7,Leftover test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+            "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,\\206,5JUNK,10,10,0,255,255,255,255,0,0,,,,\n"
+            "#SRC_GAUGECHART_2P,0,0,0,0,1,1,1,1,0,0,100,50,0,100\n#DST_GAUGECHART_2P,0,0,0,0,1,1,0,255,0,255,0,0,1,0,0,0,0\n"
+            "#SRC_NUMBER,0,0,0,0,10,1,10,1,0,0,179,0,3\n#DST_NUMBER,0,0,0,0,1,1,0,255,255,255,255,0,0,0,0,0,0\n";
+        auto leftovers=parse(leftoverPath,resultOptions);
+        PreviewScene leftoverScene;
+        require(leftovers&&leftoverScene.load(*leftovers.document,leftovers.diagnostics)&&leftovers.diagnostics.empty(),
+            "atoi-style DST fields, 2P gauge chart and IR numbers load without warnings");
+        require(leftoverScene.layerCount()==1,"only the image is drawn");
+    }
 
     // Result conditions from the record before the play.
     {
@@ -1587,7 +1601,8 @@ int wmain(int argc,wchar_t** argv) try {
             "this play's rank and the best rank before it");
         require(conditions[330]&&conditions[336]&&!conditions[331]&&conditions[332]&&conditions[335],"score, miss and rank updates");
         require(conditions[50]&&!conditions[51]&&!conditions[333]&&!conditions[334]&&!conditions[352]&&!conditions[353]&&!conditions[354]&&
-            conditions[350]&&!conditions[351]&&!conditions[11]&&!conditions[13],"IR, trial, battle and flip are fixed to none");
+            conditions[350]&&!conditions[351]&&!conditions[11]&&!conditions[13]&&conditions.count(623)&&!conditions[623],
+            "IR, trial, battle, ghost battle and flip are fixed to none");
         state.exScore=150;state.maxCombo=96;state.missCount=6;
         conditions=sevenmania::skin::lr2::resultOptions(state);
         require(!conditions[330]&&conditions[331]&&!conditions[332]&&!conditions[335],"an equal score or miss count is not a new record");

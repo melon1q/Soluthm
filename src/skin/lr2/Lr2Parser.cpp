@@ -376,7 +376,9 @@ class Parser {
             // Screen timing the host uses: result and decide #STARTINPUT/#SCENETIME/#FADEOUT, select #FADEOUT.
             const int screenType=document_.header.type;
             const bool resultTiming=((screenType==static_cast<int>(ScreenType::Result)||screenType==static_cast<int>(ScreenType::Decide))&&
-                (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT"))||(screenType==static_cast<int>(ScreenType::Select)&&name=="FADEOUT");
+                (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT"))||(screenType==static_cast<int>(ScreenType::Select)&&name=="FADEOUT")||
+                // The 2P gauge chart belongs to a battle or ghost opponent, which SevenMania never has: known, never drawn.
+                (screenType==static_cast<int>(ScreenType::Result)&&(name=="SRC_GAUGECHART_2P"||name=="DST_GAUGECHART_2P"));
             control(c,branch);c.enabled=isControl||!branch.skip();
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);

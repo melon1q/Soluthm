@@ -84,6 +84,8 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
         // rank (334).
         {50,true},{51,false},{11,false},{13,false},{350,true},{351,false},
         {352,false},{353,false},{354,false},{333,false},{334,false},
+        // No ghost battle (623; the default theme's result.lr2skin: "ゴーストバトルの場合").
+        {623,false},
     };
     const int rank=exScoreRank(state.exScore,state.noteCount); // 0, then 1 F .. 8 AAA.
     for(int i=0;i<8;++i) {

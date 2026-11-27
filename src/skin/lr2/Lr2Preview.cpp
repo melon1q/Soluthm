@@ -934,6 +934,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
            !(play&&PlayFrame{}.graph(source.parameters[0]))) {
             warn(location,"Unsupported bar graph: "+std::to_string(source.parameters[0]));continue;
         }
+        // Result IR rank and player count (179/180): SevenMania is always offline (option 50), and an
+        // offline LR2 leaves them blank.
+        if(source.kind==LayerKind::Number&&resultScreen&&(source.parameters[0]==179||source.parameters[0]==180))continue;
         if(source.kind==LayerKind::Number&&!(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])||
                                                       SelectFrame::isSettingNumber(source.parameters[0])||
                                                       selectFolderNumber(source.parameters[0])||
