@@ -3666,6 +3666,9 @@ struct BrowsePanelLayout {
 
 bool adjustBrowseShortcut(int x, int y, bool increase) {
     if (gPlaying || gShowingResult || gLoading || gSettingsWindow) return false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (gLr2SelectActive) return false; // The LR2 select scene owns the screen; no .semaskin shortcut slots.
+#endif
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
     const POINT point{x, y};
 #ifdef BMS_ENABLE_SKIN_BINDINGS

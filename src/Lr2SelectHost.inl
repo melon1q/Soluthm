@@ -538,7 +538,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         POINT point{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
         if(window!=gWindow)MapWindowPoints(window,gWindow,&point,1);
         const auto control=gLr2SelectScene->selectControlAt(float(point.x),float(point.y));
-        if(!control||!lr2SteppingButton(control->button))return false;
+        if(!control||!lr2SteppingButton(control->button))return true; // The .semaskin has no say here.
         SetFocus(gList);
         if(control->button==11)cycleKeyModeFilter(false);
         else if(control->button==12)cycleSongSort(false);
@@ -548,7 +548,10 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         return true;
     }
     const bool press=message==WM_LBUTTONDOWN||message==WM_LBUTTONDBLCLK;
-    if(!press&&(!gLr2SliderDrag||(message!=WM_MOUSEMOVE&&message!=WM_LBUTTONUP)))return false;
+    // While the LR2 select scene is shown, the .semaskin under it (song list rows, shortcut slots,
+    // hover) gets no mouse input at all; keyboard keys keep their usual meaning.
+    const bool mouse=message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST;
+    if(!press&&(!gLr2SliderDrag||(message!=WM_MOUSEMOVE&&message!=WM_LBUTTONUP)))return mouse;
     POINT point{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
     if(window!=gWindow)MapWindowPoints(window,gWindow,&point,1);
     if(!press) {
@@ -604,5 +607,5 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         }
         return true;
     }
-    return window==gList;
+    return true;
 }
