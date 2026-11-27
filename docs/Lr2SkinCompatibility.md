@@ -375,7 +375,7 @@ ID와 동작은 beatoraja(`exch-bms2/beatoraja`)의 `SkinProperty.java`, `MusicR
 | `Select/select.lr2skin` | 447 | 88 (90) | 숫자 68건(이펙터·EQ 값 50~56·60~66, 2P 배속 11, 뜻을 모르는 38~40, IR·랭킹 92~95·200~293), 라이벌·텍스트 보기 명령, 도움말 버튼(200). 2026-11-22 B단계에서 기본 타깃 숫자 13을 그리게 되어 446→447, 89→88. 같은 날 A단계에서 `STARTINPUT`·`MOUSECURSOR` 경고 3건이 없어졌고, 커서 그림(`LR2files\Mouse\*.tga`, LR2 설치 폴더의 것)이 이 저장소의 테마 사본에 없어 그림 누락 경고 2건이 새로 보인다 |
 | `Decide/decide.lr2skin` | 23 | 0 (9) | 대표 난이도는 HYPER, 스테이지 이미지는 640×480 대역 그림 |
 | `Decide/decide_simple.lr2skin` | 8 | 0 (10) | |
-| `Result/result.lr2skin` | 91 | 4 (10) | LR2 설치 폴더의 배경 그림(`LR2filesWallPaperResult*`)이 저장소 사본에 없음. 2026-11-27에 조건 623·`GAUGECHART_2P`·IR 숫자·DST 오타 칸을 정리(괄호는 직전 집계) |
+| `Result/result.lr2skin` | 91 | 4 (10) | LR2 설치 폴더의 배경 그림(`LR2files\WallPaper\Result\*`)이 저장소 사본에 없음. 2026-11-27에 조건 623·`GAUGECHART_2P`·IR 숫자·DST 오타 칸을 정리(괄호는 직전 집계) |
 
 선곡·결정·결과 행의 괄호 안은 2026-11-18 항목 C(결과·결정·선곡 잔여 경고 정리) 직전 HEAD(`bdee96c8`)의 같은 집계다.
 선곡은 전체 플레이 통계 숫자 30~37과 타이머 2·15·16 레이어를 그리게 되어 레이어가 433→444, 결정은 스테이지 이미지와 타이머 2·3
