@@ -33,10 +33,10 @@ std::wstring wide(std::string_view value) {
 std::string decode(std::string_view bytes) {
     if(bytes.empty())return {};
     if(bytes.find('\0')!=bytes.npos)throw Failure("NUL in LR2 input");
-    int n=MultiByteToWideChar(932,MB_ERR_INVALID_CHARS,bytes.data(),static_cast<int>(bytes.size()),nullptr,0);
+    int n=MultiByteToWideChar(932,0,bytes.data(),static_cast<int>(bytes.size()),nullptr,0);
     if(!n)throw Failure("Invalid MS932 input");
     std::wstring w(static_cast<std::size_t>(n),L'\0');
-    if(!MultiByteToWideChar(932,MB_ERR_INVALID_CHARS,bytes.data(),static_cast<int>(bytes.size()),w.data(),n))throw Failure("MS932 conversion failed");
+    if(!MultiByteToWideChar(932,0,bytes.data(),static_cast<int>(bytes.size()),w.data(),n))throw Failure("MS932 conversion failed");
     return utf8(w);
 }
 std::string upper(std::string value) {for(char& c:value)if(c>='a'&&c<='z')c=static_cast<char>(c-'a'+'A');return value;}

@@ -157,7 +157,7 @@ int wmain(int argc,wchar_t** argv){
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,cycle.csv\n");write(root/L"cycle.csv",L"#INCLUDE,invalid.lr2skin\n");check(!parse(skin),"include cycle accepted");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,cycle.csv\n");write(root/L"cycle.csv",L"#INCLUDE,third.csv\n");write(root/L"third.csv",L"#SRC_IMAGE,1\n");Options limited;limited.limits.includeDepth=2;check(!parse(skin,limited),"include depth not enforced");
     limited={};limited.limits.fileBytes=4;check(!parse(skin,limited),"file size not enforced");limited={};limited.limits.commands=1;check(!parse(skin,limited),"command limit not enforced");
-    {std::ofstream bad(skin,std::ios::binary);bad<<"#INFORMATION,0,T,A\n";bad.put(static_cast<char>(0x81));}check(!parse(skin),"invalid MS932 accepted");
+    {std::ofstream bad(skin,std::ios::binary);bad<<"#INFORMATION,0,T,A\n";bad.put(static_cast<char>(0x81));}{auto lenient=parse(skin);check(lenient&&lenient.document->header.name=="T","invalid MS932 bytes are tolerated like LR2");}
     write(skin,L"#INFORMATION,0,T,A\n#IF,123\n#SRC_DYNAMIC\n#ENDIF\n");Options dynamic;dynamic.condition=[](int id)->std::optional<bool>{return id==123?std::optional<bool>{true}:std::nullopt;};auto t=parse(skin,dynamic);check(t&&find(*t.document,"SRC_DYNAMIC").enabled,"condition provider");
     // User selections: a named option choice, a CUSTOMFILE stem and CUSTOMOFFSET values.
     write(skin,L"#INFORMATION,0,T,A\n#CUSTOMOPTION,配置,900,左,,右\n#CUSTOMFILE,Parts,wildcard/*.csv,a\n#CUSTOMOFFSET,Pos,42,1,1,0,0,0,1\n"
