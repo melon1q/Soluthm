@@ -475,6 +475,12 @@ ID와 동작은 beatoraja(`exch-bms2/beatoraja`)의 `SkinProperty.java`, `MusicR
 `#CUSTOMOPTION`은 첫 선택지로 보고 나머지 ID는 거짓으로 둔다(호출자가 지정한 값은 그대로).
 선곡 전용: `BAR_MY_LAMP`, `BAR_RIVAL*`(라이벌), `README`(곡 폴더의 텍스트 보기), `HELPFILE`, `RELOADBANNER`.
 
+- **동영상 `IMAGE`**: `#IMAGE`가 `.mpg`·`.mpeg`·`.m1v`·`.avi`·`.wmv`·`.mp4`·`.m4v`·`.webm`을 가리키면(예: 선곡 배경 `BACKGROUND = MOVIE`,
+  `CUSTOMFILE`의 `*.mpg`) 플레이 BGA와 같은 디코더(`VideoBga`: Media Foundation, 실패하면 MPEG-1 자체 디코더)로 재생한다.
+  첫 프레임을 불러올 때 디코드해 크기를 정하고 바로 그리며, 이후에는 작업 스레드(`AsyncVideoBga`)가 화면 시각(타이머 0)에 맞는 프레임을
+  준비하면 다음 그리기에서 비트맵을 갈아 끼운다. 끝나면 처음부터 반복한다. 소리는 내지 않는다. 다른 그림처럼 `SRC_IMAGE`로 잘라 쓰고
+  `DST_IMAGE`의 블렌드·색을 따른다. 컬러 키(`TRANSCOLOR`)는 적용하지 않는다. 디코드할 수 없으면 그 그림만 경고와 함께 빠진다.
+  스킨 로딩은 Media Foundation을 스스로 켜므로 진단 도구·썸네일 작업에서도 동작한다. 결정 화면의 스테이지 이미지(100)는 대상이 아니다.
 - `MOUSECURSOR`(선곡): 커서 위치에 `DST`의 x·y만큼 떨어뜨려 그린다. 이 레이어가 있으면 창 안에서 시스템 커서를 숨긴다.
   그림을 읽지 못해 레이어가 빠지면 시스템 커서를 그대로 쓴다.
 

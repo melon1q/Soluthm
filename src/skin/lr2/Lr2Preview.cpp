@@ -1,12 +1,14 @@
 #include "Lr2Preview.h"
 #include "Lr2Font.h"
 #include "skin/SkinInternal.h"
+#include "AsyncVideoBga.h"
 #include <d2d1_1.h>
 #include <d2d1effects.h>
 #include <dwrite.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <bit>
+#include <cstring>
 #include <ctime>
 #include <fstream>
 #include <limits>
@@ -188,6 +190,9 @@ struct PreviewScene::Impl {
         unsigned width, height;
         Bytes pixels;
         ComPtr<ID2D1Bitmap1> bitmap;
+        // An #IMAGE that names a movie (select background MOVIE): decoded off the drawing thread at its own
+        // size, looping on the scene clock. pixels hold the first frame; the bitmap follows the latest one.
+        std::shared_ptr<AsyncVideoBga> video;
     };
     struct Layer {
         std::size_t image;
@@ -815,8 +820,33 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             if(inserted) {
                 auto extension=path.extension().wstring();
                 for(auto& c:extension)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
+                const bool movie=extension==L".mpg"||extension==L".mpeg"||extension==L".m1v"||extension==L".avi"||
+                    extension==L".wmv"||extension==L".mp4"||extension==L".m4v"||extension==L".webm";
+                if(movie&&!stage) {
+                    // The first frame decides the size and is drawn until the decoder thread has the next one.
+                    // The game starts Media Foundation at launch; tools and thumbnail workers may not have.
+                    // MFStartup is reference counted, so one extra start for the process is harmless.
+                    static const bool mediaFoundation=SUCCEEDED(MFStartup(MF_VERSION,MFSTARTUP_LITE));
+                    (void)mediaFoundation;
+                    const HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+                    VideoBga first;
+                    const bool decoded=first.open(path)&&(first.update(0,true),first.ready());
+                    if(SUCCEEDED(com))CoUninitialize();
+                    if(!decoded)throw std::runtime_error("Cannot decode the movie (Media Foundation or MPEG-1)");
+                    const auto width=static_cast<unsigned>(first.width()),height=static_cast<unsigned>(first.height());
+                    checkBudget(std::uint64_t(width)*height*4);
+                    Bytes pixels(std::size_t(width)*height*4);
+                    std::memcpy(pixels.data(),first.pixels().data(),pixels.size());
+                    auto video=std::make_shared<AsyncVideoBga>();
+                    video->open(path,int(width),int(height),true);
+                    cached.first=next->images.size();
+                    next->images.push_back({width,height,std::move(pixels),{},std::move(video)});
+                    decodedBytes+=next->images.back().pixels.size();
+                    slot.image=cached.first;
+                    return slot.image;
+                }
                 if(extension!=L".png"&&extension!=L".jpg"&&extension!=L".jpeg"&&extension!=L".bmp"&&extension!=L".dds"&&extension!=L".tga")
-                    throw std::runtime_error("Unsupported image format (expected PNG, JPEG, BMP, DDS or TGA)");
+                    throw std::runtime_error("Unsupported image format (expected PNG, JPEG, BMP, DDS, TGA or a movie)");
                 std::error_code ec;
                 const auto size=std::filesystem::file_size(path,ec);
                 if(ec||size==0||size>limits.fileBytes||size>limits.totalBytes-encodedBytes)
@@ -1421,6 +1451,16 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                         const FrameScale* upscale,bool inheritTargetTransform) const {
     if(select)impl_->controls.clear();
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
+    // Movies: ask for the scene time and upload a newer decoded frame. Only the first pass of a frame
+    // advances them; the other passes of the same frame draw the same picture.
+    if(pass==DrawPass::All||pass==DrawPass::BeforeNotes||pass==DrawPass::NativeBeforeNotes)
+        for(auto& image:impl_->images) {
+            if(!image.video||!image.bitmap||!image.video->update(std::max(0.,milliseconds)/1000.))continue;
+            const auto frame=image.video->frame();
+            if(frame&&unsigned(frame->width)==image.width&&unsigned(frame->height)==image.height&&
+               frame->pixels.size()==std::size_t(image.width)*image.height)
+                image.bitmap->CopyFromMemory(nullptr,frame->pixels.data(),image.width*4);
+        }
     const auto begin=pass==DrawPass::AfterNotes?impl_->noteOrder:
         pass==DrawPass::OutputBeforeNotes?impl_->outputLayerStart:0;
     const auto end=pass==DrawPass::NativeBeforeNotes?impl_->outputLayerStart:

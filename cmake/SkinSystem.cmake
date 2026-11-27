@@ -36,6 +36,8 @@ set_tests_properties(SevenManiaResolutionScaleTests PROPERTIES TIMEOUT 30)
 add_library(sevenmania_skin_render STATIC "${PROJECT_SOURCE_DIR}/src/skin/SkinRenderer.cpp" "${PROJECT_SOURCE_DIR}/src/skin/SkinApplication.cpp")
 target_sources(sevenmania_skin_render PRIVATE "${PROJECT_SOURCE_DIR}/src/skin/lr2/Lr2Preview.cpp" "${PROJECT_SOURCE_DIR}/src/skin/lr2/Lr2Thumbnail.cpp")
 target_link_libraries(sevenmania_skin_render PUBLIC sevenmania_skin PRIVATE sevenmania_skin_inflate d3d11 d2d1 dwrite dxguid msimg32 windowscodecs ole32 gdi32 user32)
+# LR2 #IMAGE movies (select background MOVIE) use the BGA video decoder: Media Foundation and bms_core's MPEG-1 fallback.
+target_link_libraries(sevenmania_skin_render PUBLIC bms_core mfplat mfreadwrite mfuuid)
 add_executable(SevenManiaLr2PreviewTests "${PROJECT_SOURCE_DIR}/tests/Lr2PreviewTests.cpp")
 target_link_libraries(SevenManiaLr2PreviewTests PRIVATE sevenmania_skin_render bms_core d3d11 d2d1 dcomp dxgi windowscodecs ole32)
 add_test(NAME SevenManiaLr2PreviewTests COMMAND SevenManiaLr2PreviewTests "${CMAKE_BINARY_DIR}/Validation/Lr2Preview")

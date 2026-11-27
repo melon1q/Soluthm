@@ -39,6 +39,14 @@ struct PreviewSurface : Surface {
         hr(drawing->EndDraw());
         context->CopyResource(staging.Get(),texture.Get());
     }
+    std::array<int,3> read(unsigned x,unsigned y) {
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        hr(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped));
+        const auto* p=static_cast<const BYTE*>(mapped.pData)+y*mapped.RowPitch+x*4;
+        const std::array<int,3> actual{p[2],p[1],p[0]};
+        context->Unmap(staging.Get(),0);
+        return actual;
+    }
     void pixel(unsigned x,unsigned y,int r,int g,int b,const char* message) {
         D3D11_MAPPED_SUBRESOURCE mapped{};
         hr(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped));
@@ -1599,6 +1607,33 @@ int wmain(int argc,wchar_t** argv) try {
         require(leftovers&&leftoverScene.load(*leftovers.document,leftovers.diagnostics)&&leftovers.diagnostics.empty(),
             "atoi-style DST fields, 2P gauge chart and IR numbers load without warnings");
         require(leftoverScene.layerCount()==1,"only the image is drawn");
+    }
+    {
+        // A movie #IMAGE (select background MOVIE): the first frame is drawn at once, and the scene clock plays it.
+        // The fixture is a 160x160 MPEG-1 stream, red for the first second and blue for the next.
+        const auto movieDir=path.parent_path()/"movie";
+        std::filesystem::create_directories(movieDir);
+        std::filesystem::copy_file(std::filesystem::path(__FILE__).parent_path()/"fixtures"/"lr2-movie-red-blue.mpg",
+            movieDir/"bg.mpg",std::filesystem::copy_options::overwrite_existing);
+        std::ofstream(movieDir/"movie.lr2skin")<<"#INFORMATION,7,Movie test,SevenMania\n#IMAGE,bg.mpg\n"
+            "#SRC_IMAGE,0,0,0,0,-1,-1,1,1,0,0\n#DST_IMAGE,0,0,0,0,100,100,0,255,255,255,255,0,0,0,0,0,0,0,0,0\n";
+        auto movie=parse(movieDir/"movie.lr2skin",resultOptions);
+        PreviewScene movieScene;
+        require(movie&&movieScene.load(*movie.document,movie.diagnostics)&&movie.diagnostics.empty()&&movieScene.layerCount()==1,
+            "a movie image loads");
+        require(movieScene.prepare(first.drawing.Get()),"movie upload");
+        first.render(movieScene,0);
+        const auto red=first.read(50,50);
+        require(red[0]>200&&red[2]<60,"the movie's first frame is drawn at once");
+        // Decoding runs on its own thread; a later draw shows the frame it finished.
+        bool blue=false;
+        for(int attempt=0;attempt<100&&!blue;++attempt) {
+            first.render(movieScene,1500);
+            blue=first.read(50,50)[2]>200;
+            if(!blue)Sleep(20);
+        }
+        require(blue,"the scene clock plays the movie");
+        movieScene.releaseDevice();
     }
 
     // Result conditions from the record before the play.
