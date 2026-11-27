@@ -17,6 +17,7 @@ int readSettingValue(int id) {
     case ID_LANE_TRANSPARENCY: return gLaneTransparency;
     case ID_BGA_DARKNESS: return gBgaBrightness;
     case ID_LANE_COVER: return gLaneCoverPercent;
+    case ID_LANE_HIDDEN: return gLaneHiddenPercent;
     case ID_SCREEN_MODE: return gScreenMode;
     case ID_GEAR_POSITION: return gGearPosition;
     case ID_COMPOSITION: return gCompositionEnabled;
@@ -102,6 +103,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_BGA_DARKNESS: gBgaBrightness = value; gBgaDarkness = 100 - value; gBgaBackplateDirty = true; break;
     case ID_LANE_TRANSPARENCY: gLaneTransparency = value; gBgaBackplateDirty = true; break;
     case ID_LANE_COVER: gLaneCoverPercent = value; break;
+    case ID_LANE_HIDDEN: gLaneHiddenPercent = value; break;
     case ID_JUDGE_POSITION: {
         const int nominal = int(std::lround(gWindowHeight * 2.0 / 3.0));
         gJudgeLineOffset = std::clamp(value, 40 - nominal, std::max(40, gWindowHeight - 112) - nominal); break;

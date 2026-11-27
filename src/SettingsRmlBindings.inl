@@ -22,6 +22,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"game-timing-hint",ID_TIMING_HINT,RmlSettingBinding::Select},
         {"game-accuracy",ID_ACCURACY_LIMIT,RmlSettingBinding::Select},
         {"lane-cover",ID_LANE_COVER,RmlSettingBinding::Range},
+        {"lane-hidden",ID_LANE_HIDDEN,RmlSettingBinding::Range},
         {"graphics-fps",ID_FPS,RmlSettingBinding::Select},
         {"select-fps",ID_SELECT_FPS,RmlSettingBinding::Select},
         {"custom-fps",ID_FPS,RmlSettingBinding::Range},

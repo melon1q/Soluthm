@@ -33,6 +33,7 @@
 <h3>화면 배치</h3>
 <div class="row"><label for="judge-position">판정선 위치</label><div class="ctl"><input id="judge-position" type="range" min="-4096" max="4096" step="1" /><div class="range-value" id="judge-position-value"></div></div></div>
 <div class="row"><label for="lane-cover">레인 커버</label><div class="ctl"><input id="lane-cover" type="range" min="0" max="100" step="1" value="0" /><div id="lane-cover-value" class="range-value">0%</div></div></div>
+<div class="row"><label for="lane-hidden">HIDDEN (판정선 위 가림)</label><div class="ctl"><input id="lane-hidden" type="range" min="0" max="100" step="1" value="0" /><div id="lane-hidden-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="game-brightness">BGA 밝기</label><div class="ctl"><input id="game-brightness" type="range" min="0" max="100" step="10" value="0" /><div id="game-brightness-value" class="range-value">0%</div></div></div>
 <h3>곡 진입 연출</h3>
 <div class="row"><label>연출 사용</label><div class="ctl"><select id="intro-enabled" style="display:none"></select><div class="seg"><button id="intro-enabled:0">Off</button><button id="intro-enabled:1">On</button></div></div></div>

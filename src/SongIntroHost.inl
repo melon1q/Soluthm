@@ -122,7 +122,7 @@ void loadLr2Result() {
  for(std::size_t grade=0;grade<stats.judgementCounts.size();++grade)
   stats.judgementCounts[grade]=gLr2Play.counts[grade]/2;
  // Slots the play never reached stay -1.
- stats.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
+ stats.hardGauge=survivalGauge(gGrooveGaugeMode);
  // The record as it was before this play, for the new-record conditions.
  ResultState state;
  state.cleared=gResultGaugeCleared;

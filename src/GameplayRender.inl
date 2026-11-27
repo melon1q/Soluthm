@@ -182,7 +182,7 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         state.previousGauge=frame.gauge;
         frame.gaugeIncreaseAge=age(state.gaugeUpAt);
         frame.gaugeMaxAge=age(state.gaugeFullAt);
-        frame.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
+        frame.hardGauge=survivalGauge(gGrooveGaugeMode);
         frame.judgeLineOffset=float(judgeY-normalJudgeY);
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;
@@ -437,6 +437,14 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         fillGameRect(dc, coverRect, RGB(12, 12, 12), client);
         if (gGpuFrame) gCompositionPresenter.rectangle(static_cast<float>(coverRect.left), 0,
             static_cast<float>(coverRect.right), static_cast<float>(coverRect.bottom), RGB(12, 12, 12));
+    }
+    // LR2 HIDDEN: covers the lanes from the judge line upward, so notes vanish before they are judged.
+    if (gLaneHiddenPercent > 0 && judgeY > 0) {
+        const int hiddenTop = judgeY - judgeY * gLaneHiddenPercent / 100;
+        const RECT hiddenRect{ fieldX, hiddenTop, fieldX + layout.totalWidth(), judgeY };
+        fillGameRect(dc, hiddenRect, RGB(12, 12, 12), client);
+        if (gGpuFrame) gCompositionPresenter.rectangle(static_cast<float>(hiddenRect.left), static_cast<float>(hiddenRect.top),
+            static_cast<float>(hiddenRect.right), static_cast<float>(hiddenRect.bottom), RGB(12, 12, 12));
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
     // Non-7K modes: when the skin provides the gear, its 7K button textures are the deck; the plain engine deck would cover them.

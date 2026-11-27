@@ -483,8 +483,8 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         switch(id) {
             case 61: return true;
             case 63: return gaugeCell==3;
-            case 64: return gaugeCell==0;
-            case 65: return gaugeCell==1;
+            case 64: return gaugeCell==0||gaugeCell==2;           // DEATH clears as NORMAL
+            case 65: return gaugeCell==1||gaugeCell==4||gaugeCell==5; // P/G-ATTACK clear as HARD
             default: return false;
         }
     }
@@ -493,8 +493,9 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         case 39: return scoreGraph;
         case 40: return !bgaEnabled;
         case 41: return bgaEnabled;
-        case 42: return gaugeCell!=1;
-        case 43: return gaugeCell==1;
+        // Groove-type (groove, easy) or survival-type (survival, death, p-attack, g-attack) gauge.
+        case 42: return gaugeCell==0||gaugeCell==3;
+        case 43: return gaugeCell!=0&&gaugeCell!=3;
         // No song text viewer and no replays.
         case 174: case 196: return true;
         case 175: case 197: return false;
@@ -564,7 +565,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 76: return 0;
         case 40: return gaugeCell;
         case 46: return laneCover>0?1:0;     // Lane cover off / on.
-        case 50: return laneCover>0?2:0;     // Off, hidden, sudden, hidden+sudden: the cover is a sudden.
+        case 50: return (laneHidden>0?1:0)+(laneCover>0?2:0); // Off, hidden, sudden, hidden+sudden.
         case 70: return scoreGraph?1:0;
         case 72: return bgaEnabled?0:2;      // On, autoplay only, off.
         case 75: return autoJudge?1:0;
@@ -603,14 +604,14 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 62: return pick(difficultyFilter,{L"ALL",L"BEGINNER",L"NORMAL",L"HYPER",L"ANOTHER",L"INSANE"});
         case 61: return pick(sortMode,{L"DIRECTORY",L"LEVEL",L"TITLE",L"CLEAR",L"SCORE"});
         case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM"});
-        case 65: case 66: return gaugeCell==1?L"HARD":gaugeCell==3?L"EASY":L"NORMAL";
+        case 65: case 66: return pick(gaugeCell,{L"NORMAL",L"HARD",L"DEATH",L"EASY",L"P-ATTACK",L"G-ATTACK"});
         case 71: return scoreGraph?L"ON":L"OFF";
         case 73: return laneCover>0?L"ON":L"OFF";
         case 75: return L"NORMAL";
         case 76: return bgaEnabled?L"ON":L"OFF";
         case 79: return pick(screenMode,{L"WINDOW",L"BORDERLESS",L"FULLSCREEN"});
         case 80: return pick(autoJudge,{L"OFF",L"SUGGEST",L"REALTIME"});
-        case 84: return laneCover>0?L"SUDDEN":L"OFF";
+        case 84: return pick((laneHidden>0?1:0)+(laneCover>0?2:0),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD"});
         case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
     }
     // Random, assist, flip and ghost for either side: SevenMania has none of them.

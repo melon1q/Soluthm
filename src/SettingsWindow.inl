@@ -431,7 +431,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             return combo;
         };
         constexpr std::array<const wchar_t*, 3> screenModeLabels{L"전체화면", L"보더리스 창화면", L"창화면"};
-        constexpr std::array<const wchar_t*, 3> gaugeLabels{L"NORMAL", L"EASY", L"HARD"};
+        constexpr std::array<const wchar_t*, 6> gaugeLabels{L"NORMAL", L"EASY", L"HARD", L"DEATH", L"P-ATTACK", L"G-ATTACK"};
         constexpr std::array<const wchar_t*, 4> judgementLabels{L"BASIC", L"EASY", L"NORMAL", L"HARD"};
         gSummaryFps = summaryChoice(L"FPS", ID_SUMMARY_FPS, 24, 146, 300, static_cast<int>(frameRateLabels.size()),
             frameRateIndex(gTargetFps), frameRateLabels.data());

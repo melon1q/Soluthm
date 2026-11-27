@@ -156,6 +156,7 @@ struct SelectFrame {
     // 1 suggest, 2 realtime, and screenMode 0 window, 1 borderless, 2 fullscreen.
     double hiSpeed=1;
     int judgeTiming{},laneCover{},autoJudge{},screenMode{};
+    int laneHidden{}; // HIDDEN cover percent (0 off)
     // HI-SPEED FIX: 0 off, 1 start, 2 max, 3 main, 4 min BPM, 5 constant.
     int hiSpeedFix{};
     bool bgaEnabled=true,scoreGraph=true;

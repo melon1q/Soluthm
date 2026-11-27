@@ -72,8 +72,11 @@ std::map<int,bool> lr2SelectLoadOptions() {
 bool postSetting(int id, int value);
 
 // LR2's gauge button cells: groove, survival, death, easy, p-attack, g-attack.
+constexpr std::array lr2GaugeOrder{GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::Death,
+    GrooveGaugeMode::Easy,GrooveGaugeMode::PAttack,GrooveGaugeMode::GAttack};
 int lr2GaugeCell() {
-    return gGrooveGaugeMode==GrooveGaugeMode::Hard?1:gGrooveGaugeMode==GrooveGaugeMode::Easy?3:0;
+    const auto at=std::find(lr2GaugeOrder.begin(),lr2GaugeOrder.end(),gGrooveGaugeMode);
+    return at==lr2GaugeOrder.end()?0:static_cast<int>(at-lr2GaugeOrder.begin());
 }
 
 // LR2 lamps: 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
@@ -243,6 +246,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     frame.judgeTiming=gTimingOffsets.judgeMs;
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
     frame.laneCover=gLaneCoverPercent;
+    frame.laneHidden=gLaneHiddenPercent;
     frame.autoJudge=gAutoJudgeMode;
     frame.screenMode=gScreenMode;
     frame.bgaEnabled=gBgaBrightness>0;
@@ -384,14 +388,12 @@ void updateLr2Slider(const sevenmania::skin::lr2::SelectControl& control,POINT p
 // An option panel button: the value moves through the settings controller, which applies and saves it
 // like the settings screen. Off/on toggles remember the last "on" value for this run.
 void pressLr2OptionButton(int id,bool increment) {
-    static int laneCoverOn=0,bgaOn=0;
+    static int laneCoverOn=0,hiddenOn=0,bgaOn=0;
     switch(id) {
         case 40: {
-            // Same order as LR2 shows them, limited to the gauges this player has.
-            constexpr std::array order{GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::Easy};
-            const auto at=std::find(order.begin(),order.end(),gGrooveGaugeMode);
-            const std::size_t index=at==order.end()?0:static_cast<std::size_t>(at-order.begin());
-            postSetting(ID_GROOVE_GAUGE,static_cast<int>(order[(index+(increment?1:order.size()-1))%order.size()]));
+            // LR2's order: GROOVE, SURVIVAL, DEATH, EASY, P-ATTACK, G-ATTACK.
+            const std::size_t index=static_cast<std::size_t>(lr2GaugeCell());
+            postSetting(ID_GROOVE_GAUGE,static_cast<int>(lr2GaugeOrder[(index+(increment?1:lr2GaugeOrder.size()-1))%lr2GaugeOrder.size()]));
             break;
         }
         case 75: postSetting(ID_AUTO_JUDGE_MODE,(gAutoJudgeMode+(increment?1:2))%3);break;
@@ -406,10 +408,20 @@ void pressLr2OptionButton(int id,bool increment) {
             postSetting(ID_HI_SPEED_FIX,next);
             break;
         }
-        case 46: case 50:
+        case 46:
             if(gLaneCoverPercent>0)laneCoverOn=gLaneCoverPercent;
             postSetting(ID_LANE_COVER,gLaneCoverPercent>0?0:laneCoverOn>0?laneCoverOn:20);
             break;
+        case 50: {
+            // OFF -> HIDDEN -> SUDDEN -> HID+SUD (right click backwards). Each cover comes back at its last amount.
+            if(gLaneCoverPercent>0)laneCoverOn=gLaneCoverPercent;
+            if(gLaneHiddenPercent>0)hiddenOn=gLaneHiddenPercent;
+            const int current=(gLaneHiddenPercent>0?1:0)+(gLaneCoverPercent>0?2:0);
+            const int next=(current+(increment?1:3))%4;
+            postSetting(ID_LANE_HIDDEN,next&1?(hiddenOn>0?hiddenOn:20):0);
+            postSetting(ID_LANE_COVER,next&2?(laneCoverOn>0?laneCoverOn:20):0);
+            break;
+        }
         case 72:
             if(gBgaBrightness>0)bgaOn=gBgaBrightness;
             postSetting(ID_BGA_DARKNESS,gBgaBrightness>0?0:bgaOn>0?bgaOn:50);
@@ -461,7 +473,7 @@ bool lr2PlayInputLocked() {
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return id==10||id==11||id==12||id==75||id==80||id==40||id==42||id==55||id==57||id==74||id==76||id==77;}
+bool lr2SteppingButton(int id) {return id==10||id==11||id==12||id==50||id==75||id==80||id==40||id==42||id==55||id==57||id==74||id==76||id==77;}
 
 void rebuildSongRows(int preferred);
 void applySongSearch(std::wstring word) {

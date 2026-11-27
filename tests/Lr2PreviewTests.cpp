@@ -1148,6 +1148,11 @@ int wmain(int argc,wchar_t** argv) try {
     require(panelState.optionText(65)==L"EASY"&&panelState.optionText(84)==L"SUDDEN"&&panelState.optionText(73)==L"ON"&&
         panelState.optionText(60)==L"7KEYS"&&panelState.optionText(80)==L"SUGGEST"&&panelState.optionText(79)==L"FULLSCREEN",
         "panel labels follow the settings");
+    panelState.laneHidden=15;
+    require(panelState.buttonState(50)==3&&panelState.optionText(84)==L"HID+SUD"&&panelState.optionText(65)==L"EASY","hidden and sudden cover");
+    panelState.laneHidden=0;panelState.gaugeCell=4;
+    require(panelState.optionText(65)==L"P-ATTACK"&&panelState.option(43)==true&&panelState.option(65)==true,"P-ATTACK is a survival gauge with a HARD clear");
+    panelState.gaugeCell=3;
     require(panelState.buttonState(50)==2&&panelState.buttonState(46)==1&&panelState.buttonState(72)==0&&
         panelState.buttonState(75)==1&&panelState.buttonState(42)==0&&panelState.buttonState(43)==0&&panelState.buttonState(260)==0&&
         panelState.buttonState(16)==0&&!panelState.buttonState(200)&&!panelState.buttonState(99),"button cells");

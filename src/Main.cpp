@@ -198,6 +198,7 @@ constexpr int ID_JUDGE_POSITION = 1018;
 constexpr int ID_LANE_TRANSPARENCY = 1020;
 constexpr int ID_BGA_DARKNESS = 1021;
 constexpr int ID_LANE_COVER = 1022;
+constexpr int ID_LANE_HIDDEN = 1276; // HIDDEN cover over the bottom of the lanes, percent of the judge line height
 constexpr int ID_SCREEN_MODE = 1023;
 constexpr int ID_GEAR_POSITION = 1024;
 constexpr int ID_COMPOSITION = 1025;
@@ -579,6 +580,7 @@ int gComboTextYOffset{}, gJudgementTextYOffset=0;
 int gLaneTransparency = 34;
 int gBgaDarkness = 50;
 int gLaneCoverPercent{};
+int gLaneHiddenPercent{}; // LR2 HIDDEN: covers the lanes from the judge line upward (0 off)
 int gAuthoredCoverPercent{};
 PlayFeedback gFeedback;
 TextPopAnimation gComboPop, gJudgementPop;
@@ -857,7 +859,7 @@ void requestAccuracyRestart(TimingJudgement grade){
 const wchar_t* activeGaugeModeText() {
     if(gGaugeCompatibilityTest && ((gPlaying||gShowingResult)?gGrooveGauge.compatibilityActive():gGrooveGauge.hasCompatibilityOverride()))
         return sevenmania::gauge_trial::trialKindName(gGrooveGauge.compatibilityKind());
-    switch(gGrooveGaugeMode){case GrooveGaugeMode::Easy:return L"EASY";case GrooveGaugeMode::Hard:return L"HARD";default:return L"NORMAL";}
+    return grooveGaugeModeName(gGrooveGaugeMode);
 }
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
 std::array<UINT, 16> gPendingLaneKeys{};
@@ -1157,6 +1159,7 @@ void loadDisplaySettings() {
     gBgaBrightness = (brightness + 5) / 10 * 10; gBgaDarkness = 100 - gBgaBrightness;
     gScreenMode = startup.mode;
     gLaneCoverPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneCover", 0, gSettingsFile.c_str())), 0, 100);
+    gLaneHiddenPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneHidden", 0, gSettingsFile.c_str())), 0, 100);
     gSeparatorOpacity=std::clamp(int(GetPrivateProfileIntW(L"Display",L"SeparatorOpacity",100,gSettingsFile.c_str())),0,100);
     for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
         const std::wstring key = L"Separator" + std::to_wstring(i);
@@ -1169,7 +1172,7 @@ void loadDisplaySettings() {
     gHiSpeedFix = static_cast<bms::HiSpeedFix>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"HiSpeedFix", 0, gSettingsFile.c_str())), 0, bms::hiSpeedFixCount - 1));
     gSelectFrameClock.setFps(static_cast<int>(GetPrivateProfileIntW(L"Display", L"SelectFPS", SelectFrameClock::defaultFps, gSettingsFile.c_str())));
     gJudgementProfile = JudgementProfile::Normal;
-    gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, 2));
+    gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, grooveGaugeModeCount - 1));
     gLaneOption = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption", 0, gSettingsFile.c_str())));
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
@@ -1271,6 +1274,7 @@ void saveDisplaySettings() {
     WritePrivateProfileStringW(L"Display", L"ResolutionHeight", resolutionHeight.c_str(), gSettingsFile.c_str());
     const std::wstring cover = std::to_wstring(gLaneCoverPercent);
     WritePrivateProfileStringW(L"Display", L"LaneCover", cover.c_str(), gSettingsFile.c_str());
+    WritePrivateProfileStringW(L"Display", L"LaneHidden", std::to_wstring(gLaneHiddenPercent).c_str(), gSettingsFile.c_str());
     for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
         const std::wstring key = L"Separator" + std::to_wstring(i);
         WritePrivateProfileStringW(L"Display", key.c_str(), gLaneSeparators[i] ? L"1" : L"0", gSettingsFile.c_str());
@@ -1612,7 +1616,7 @@ RecordClearInfo currentClearInfo(bool cleared) {
         info.lamp = counts[1] == 0 && counts[2] == 0 ? RecordClearLamp::Perfect : RecordClearLamp::FullCombo;
     else
         info.lamp = gGrooveGaugeMode == GrooveGaugeMode::Easy ? RecordClearLamp::Easy :
-            gGrooveGaugeMode == GrooveGaugeMode::Hard ? RecordClearLamp::Hard : RecordClearLamp::Normal;
+            hardClearGauge(gGrooveGaugeMode) ? RecordClearLamp::Hard : RecordClearLamp::Normal;
     return info;
 }
 
@@ -1862,9 +1866,11 @@ void normalizeGroupVariantForKeyMode(size_t index) {
     for (size_t i = 0, n = groups[index].chartIndices.size(); i < n && !chartMatchesKeyMode(current()); ++i)
         if (!gSongSelection.cycleSelectedVariant(1)) break;
 }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
 // Lr2SelectHost.inl, included later: LR2 clear lamp and the notes a record's EX score is out of.
 int lr2ClearLamp(const PlayRecord* record);
 int lr2RecordNotes(const PlayRecord* record, size_t chartIndex);
+#endif
 // What the group's row is sorted by under gSongSort, from the chart the row shows.
 bms::SongSortKey songSortKey(size_t groupIndex) {
     bms::SongSortKey key;
@@ -1877,6 +1883,7 @@ bms::SongSortKey songSortKey(size_t groupIndex) {
     case bms::SongSort::Level:
         if (const auto level = bms::numericPlayLevel(chart)) key.level = static_cast<int>(std::clamp(double(*level), 0., 9999.));
         break;
+#ifdef BMS_ENABLE_SKIN_BINDINGS // builds without the LR2 host (some tests) keep the title order here
     case bms::SongSort::Clear: key.lamp = lr2ClearLamp(playRecordForChart(chartIndex)); break;
     case bms::SongSort::Score:
         // The best EX score's share of its maximum; records from before EX scores use the accuracy score.
@@ -1886,6 +1893,7 @@ bms::SongSortKey songSortKey(size_t groupIndex) {
             else key.score = std::clamp(record->bestAccuracyScore / 1'000'000.0, 0.0, 1.0);
         }
         break;
+#endif
     default: break;
     }
     return key;
@@ -2563,7 +2571,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         PlayFrame initial;
         initial.keys=playKeys(static_cast<int>(*screen));
         initial.bgaEnabled=gBgaBrightness>0;
-        initial.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
+        initial.hardGauge=survivalGauge(gGrooveGaugeMode);
         initial.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
         initial.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
         initial.difficulty=chart.difficulty;
@@ -3689,9 +3697,10 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
         if (slot == 0) gNoteSpeed = std::clamp(gNoteSpeed + step * 0.25, 0.5, 10.0);
         else if (slot == 1) return false;
         else {
-            constexpr std::array<GrooveGaugeMode, 3> modes{GrooveGaugeMode::Easy, GrooveGaugeMode::Normal, GrooveGaugeMode::Hard};
+            constexpr std::array modes{GrooveGaugeMode::Easy, GrooveGaugeMode::Normal, GrooveGaugeMode::Hard,
+                GrooveGaugeMode::Death, GrooveGaugeMode::GAttack, GrooveGaugeMode::PAttack}; // easiest to hardest
             const int current = static_cast<int>(std::find(modes.begin(), modes.end(), gGrooveGaugeMode) - modes.begin());
-            gGrooveGaugeMode = modes[static_cast<size_t>(std::clamp(current + step, 0, 2))];
+            gGrooveGaugeMode = modes[static_cast<size_t>(std::clamp(current + step, 0, static_cast<int>(modes.size()) - 1))];
         }
         saveDisplaySettings();
         gAudio.triggerEffect(L"click");

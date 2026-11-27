@@ -124,6 +124,27 @@ int main() {
         gauge.setCompatibilityEnabled(false);gauge.configure(200, GrooveGaugeMode::Normal);
         gauge.apply(TimingJudgement::Bad);expectNear(gauge.value(),18, "normal mode must retain legacy rules");
         std::cout << "Groove gauge: legacy and experimental compatibility paths passed.\n";
+        // LR2 DEATH, P-ATTACK and G-ATTACK: start full, fail below 2 percent, no compatibility trial.
+        gauge.configure(200, GrooveGaugeMode::Death);
+        require(gauge.value()==100 && !gauge.compatibilityActive(),"DEATH starts full without the trial");
+        gauge.apply(TimingJudgement::Good);gauge.apply(TimingJudgement::Great);
+        require(gauge.value()==100 && !gauge.depleted(),"DEATH ignores GOOD and GREAT");
+        gauge.apply(TimingJudgement::Bad);
+        require(gauge.depleted() && !gauge.clearConditionMet(),"DEATH fails on one BAD");
+        gauge.configure(200, GrooveGaugeMode::PAttack);
+        gauge.apply(TimingJudgement::Great);expectNear(gauge.value(),99,"P-ATTACK GREAT costs 1 percent");
+        gauge.apply(TimingJudgement::PGreat);expectNear(gauge.value(),99.1,"P-ATTACK PGREAT gives 0.1");
+        require(gauge.clearConditionMet(),"P-ATTACK clears while alive");
+        gauge.apply(TimingJudgement::Good);require(gauge.depleted(),"P-ATTACK fails on GOOD");
+        gauge.configure(200, GrooveGaugeMode::GAttack);
+        gauge.apply(TimingJudgement::PGreat);expectNear(gauge.value(),90,"G-ATTACK PGREAT costs 10 percent");
+        gauge.apply(TimingJudgement::Good);expectNear(gauge.value(),90.1,"G-ATTACK GOOD gives 0.1");
+        gauge.apply(TimingJudgement::Bad);expectNear(gauge.value(),84.1,"G-ATTACK BAD costs 6 percent");
+        gauge.holdTick(true);expectNear(gauge.value(),84.1,"held charge-note ticks do not drain G-ATTACK");
+        gauge.damage(82);require(!gauge.depleted(),"G-ATTACK survives at 2.1 percent");
+        gauge.damage(.2);require(gauge.depleted(),"G-ATTACK fails below 2 percent");
+        require(hardClearGauge(GrooveGaugeMode::PAttack) && hardClearGauge(GrooveGaugeMode::GAttack) && !hardClearGauge(GrooveGaugeMode::Death) &&
+            survivalGauge(GrooveGaugeMode::Death),"P/G-ATTACK clear as HARD, DEATH as NORMAL; all are survival gauges");
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

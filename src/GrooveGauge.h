@@ -7,7 +7,33 @@
 #include <string>
 #include <optional>
 
-enum class GrooveGaugeMode : int { Normal, Easy, Hard };
+// Saved as an int ([Gameplay] GrooveGaugeMode), so new modes go at the end.
+enum class GrooveGaugeMode : int { Normal, Easy, Hard, Death, PAttack, GAttack };
+inline constexpr int grooveGaugeModeCount = 6;
+
+// LR2's DEATH, P.ATTACK and G.ATTACK (OpenLR2 LR2f.cpp as summarised in nulltask/be-music#142): they start
+// at 100% like SURVIVAL and the play ends once the gauge drops below 2%.
+inline constexpr bool lr2AttackGauge(GrooveGaugeMode mode) noexcept {
+    return mode==GrooveGaugeMode::Death||mode==GrooveGaugeMode::PAttack||mode==GrooveGaugeMode::GAttack;
+}
+// Gauges that start full and fail when empty: the skin's hard gauge (red bar, LR2 option 43, gauge chart 1).
+inline constexpr bool survivalGauge(GrooveGaugeMode mode) noexcept {
+    return mode==GrooveGaugeMode::Hard||lr2AttackGauge(mode);
+}
+// LR2's clear lamp for a clear on the gauge: P.ATTACK and G.ATTACK count as HARD, DEATH as NORMAL.
+inline constexpr bool hardClearGauge(GrooveGaugeMode mode) noexcept {
+    return mode==GrooveGaugeMode::Hard||mode==GrooveGaugeMode::PAttack||mode==GrooveGaugeMode::GAttack;
+}
+inline const wchar_t* grooveGaugeModeName(GrooveGaugeMode mode) noexcept {
+    switch(mode) {
+    case GrooveGaugeMode::Easy: return L"EASY";
+    case GrooveGaugeMode::Hard: return L"HARD";
+    case GrooveGaugeMode::Death: return L"DEATH";
+    case GrooveGaugeMode::PAttack: return L"P-ATTACK";
+    case GrooveGaugeMode::GAttack: return L"G-ATTACK";
+    default: return L"NORMAL";
+    }
+}
 
 class GrooveGauge {
     double value_ = 20.0;
@@ -77,8 +103,9 @@ public:
         reset();
     }
     void reset() {
-        value_=authored_?initial_:(mode_==GrooveGaugeMode::Hard?100.0:20.0);failed_=false;
-        compatActive_=!authored_ && compatEnabled_ && compat_.configure(compatProfile_,total_,noteCount_);
+        value_=authored_?initial_:(survivalGauge(mode_)?100.0:20.0);failed_=false;
+        // The compatibility trial has no DEATH or ATTACK gauge, so those modes always use this gauge.
+        compatActive_=!authored_ && !lr2AttackGauge(mode_) && compatEnabled_ && compat_.configure(compatProfile_,total_,noteCount_);
         if(compatActive_) {
             compatActive_=compatShift_.configure(selectedCompatKind(),compatShiftMode_,compatBottom_);
             if(compatActive_)compatShift_.update(compat_);
@@ -116,17 +143,38 @@ public:
             break;
         }
         if(authored_) {delta=awards_[static_cast<size_t>(judgement)];if(delta>0)delta*=noteGain;}
+        else if(lr2AttackGauge(mode_)) {
+            // PGREAT, GREAT, GOOD, BAD, POOR. Fixed amounts; LR2's G.ATTACK scales PGREAT and POOR by SURVIVAL's
+            // damage multiplier, which this player's SURVIVAL (HARD) gauge does not use either.
+            constexpr double death[]{0,0,0,-100,-100},pAttack[]{.1,-1,-100,-100,-100},gAttack[]{-10,-1,.1,-6,-10};
+            const auto* table=mode_==GrooveGaugeMode::Death?death:mode_==GrooveGaugeMode::PAttack?pAttack:gAttack;
+            delta=table[static_cast<size_t>(judgement)];
+        }
         value_=std::clamp(value_+delta*weight,0.0,100.0);
-        failed_=(authored_?failAtZero_:mode_==GrooveGaugeMode::Hard) && value_<=0;
+        updateFailed();
     }
-    void damage(double amount) { if(compatActive_){compat_.mineDamage(static_cast<float>(amount));compatShift_.update(compat_);return;} value_=std::max(0.0,value_-std::max(0.0,amount)); failed_=(authored_?failAtZero_:mode_==GrooveGaugeMode::Hard) && value_<=0; }
-    void holdTick(bool pressed) {if(compatActive_){compat_.hcnTick(pressed);compatShift_.update(compat_);}else apply(pressed?TimingJudgement::PGreat:TimingJudgement::Poor,0.5);}
+    void damage(double amount) { if(compatActive_){compat_.mineDamage(static_cast<float>(amount));compatShift_.update(compat_);return;} if(failed_)return; value_=std::max(0.0,value_-std::max(0.0,amount)); updateFailed(); }
+    // Hell charge note ticks. LR2 has none; on DEATH and ATTACK gauges holding does nothing (a PGREAT tick
+    // would drain G.ATTACK) and letting go counts half a POOR.
+    void holdTick(bool pressed) {
+        if(compatActive_){compat_.hcnTick(pressed);compatShift_.update(compat_);return;}
+        if(!authored_&&lr2AttackGauge(mode_)){if(!pressed)apply(TimingJudgement::Poor,0.5);return;}
+        apply(pressed?TimingJudgement::PGreat:TimingJudgement::Poor,0.5);
+    }
     double value() const { return compatActive_?compat_.value(compatibilityKind()):value_; }
     GrooveGaugeMode mode() const { return mode_; }
     size_t noteCount() const { return noteCount_; }
     bool depleted() const { return compatActive_?compatShift_.failed():failed_; }
     bool clearConditionMet() const {
         if(compatActive_)return compat_.qualified(compatibilityKind());
-        return authored_?!failed_ && value_>=clear_:mode_==GrooveGaugeMode::Hard?value_>0:value_>=80;
+        if(authored_)return !failed_ && value_>=clear_;
+        if(lr2AttackGauge(mode_))return !failed_;
+        return mode_==GrooveGaugeMode::Hard?value_>0:value_>=80;
+    }
+private:
+    void updateFailed() {
+        if(authored_)failed_=failAtZero_&&value_<=0;
+        else if(lr2AttackGauge(mode_))failed_=value_<2.0;
+        else failed_=mode_==GrooveGaugeMode::Hard&&value_<=0;
     }
 };
