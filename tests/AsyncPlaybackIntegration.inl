@@ -57,12 +57,17 @@ template<class Check> void asyncPlaybackIntegration(const std::filesystem::path&
             if(path.filename()==L"async-many.bms"){check(gPlaybackJob.pcmBytes>10*1024*1024,"many-key fixture did not decode unique PCM");if(!serial)check(observedOverlap,"many-key loading did not overlap preparation");}
             check(observedPreparation&&gPlaying,"async auto start failed");
             check(gPlaybackJob.consumed&&gPlaybackJob.gpuReady&&gBgaRaster.initialPrepared(),"started before barrier");
+            // The 2 second song intro overlaps the wait, so without the wait the start follows "ready" within it.
+            const auto waited=PlaybackLoadJob::elapsed(gPlaybackJob.ready,gPlaybackJob.playing);
+            // Mode 2 requests an early start above, which skips the wait by design.
+            if(!gStartWaitEnabled)check(waited<2500,"disabled start wait still delayed the song");else if(gPreviewStartMode!=2)check(waited>=3000,"start wait was skipped");
             if(extended&&path==normal&&!serial){const auto generation=gPlaybackJob.generation;restartPlayback();check(gPlaying&&gAudio.isRunning()&&gMissScanIndex==0&&gPlaybackJob.generation==generation,"same-song restart failed");}
             gAudio.stop();gPlaying=false;gPlaybackLoad.reset();
         }
         std::cout<<"AsyncLoad "<<path.filename().string()<<" serial="<<serial<<" cancel="<<cancelStage<<" overlap="<<observedOverlap<<" preparing_ms="<<(gPlaybackJob.preparing==PlaybackLoadJob::Clock::time_point{}?-1:PlaybackLoadJob::elapsed(gPlaybackJob.selected,gPlaybackJob.preparing))<<"\n";
     };
     for(const auto& path:cases){run(path,false,0);if(extended)run(path,true,0);}
+    {const int wait=gStartWaitEnabled;gStartWaitEnabled=0;run(normal,false,0);gStartWaitEnabled=wait;}
     if(extended){gPreviewStartMode=1;run(normal,false,0);gPreviewStartMode=2;run(normal,false,0);gPreviewStartMode=0;for(int repeat=0;repeat<2;++repeat){run(cases[3],true,0);run(cases[3],false,0);}
         const auto invalid=write(L"async-invalid.bms","#PLAYER 1\n#BPM 120\n#LNTYPE 9\n#00111:01\n");run(invalid,false,-1);run(cases[3],false,1);run(normal,false,0);run(cases[3],false,2);run(normal,false,0);run(normal,false,0);
         // Same ownership order as WM_DESTROY: cancel, join, then free media.

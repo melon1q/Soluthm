@@ -91,7 +91,7 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
             lr2LeadIn=true;lr2Due=lead.start;lr2Scene=lead.sceneAge;lr2Ready=std::max(0.,lead.readyAge);
         }
 #endif
-        const bool due=gPlayPreview.requested||(lr2LeadIn?lr2Due:PlaybackLoadJob::elapsed(j.ready)>=3000);
+        const bool due=gPlayPreview.requested||(lr2LeadIn?lr2Due:!gStartWaitEnabled||PlaybackLoadJob::elapsed(j.ready)>=3000);
         if(automaticStart&&!songEntryActive()&&gPlaybackLoad.canStart()&&due){
             const bool started=startPreparedChart(notifyFailure);if(started)j.playing=PlaybackLoadJob::Clock::now();
             // Focus left during loading or the countdown: the song opens on the pause menu.

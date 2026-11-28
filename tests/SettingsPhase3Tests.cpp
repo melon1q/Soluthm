@@ -142,6 +142,13 @@ int wmain(int argc,wchar_t** argv) {
         click("game-speed-dec");require(std::stoi(gRmlSettingsPage.value("game-speed"))==speedBefore,"speed stepper - failed");
         click("game-gauge:2");require(gRmlSettingsPage.value("game-gauge")=="2","gauge segment did not apply");
         selectSettingsCategory(4);paintPage();require(gRmlSettingsPage.value("summary-gauge")=="2","summary gauge segment diverged");
+        selectSettingsCategory(0);paintPage();
+        for(int wait:{0,1}) {
+            click("start-wait:"+std::to_string(wait));paintPage(output/(L"settings-start-wait-"+std::to_wstring(wait)+L".png"));
+            require(gStartWaitEnabled==wait&&gRmlSettingsPage.value("start-wait")==std::to_string(wait)&&
+                int(GetPrivateProfileIntW(L"Gameplay",L"StartWait",9,config.c_str()))==wait,"start wait toggle did not apply and save");
+            gStartWaitEnabled=1-wait;loadDisplaySettings();require(gStartWaitEnabled==wait,"start wait did not survive INI reload");
+        }
         selectSettingsCategory(3);paintPage();
         const auto fixedNav=gRmlSettingsPage.bounds("nav-other"),fixedClose=gRmlSettingsPage.bounds("settings-close");
         gRmlSettingsPage.focus("library-refresh");paintPage();

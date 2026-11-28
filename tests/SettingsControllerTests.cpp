@@ -34,6 +34,8 @@ int main() {
         require(!controller.set(1291,144).applied&&!controller.set(1291,0).applied,"select FPS other than 60/120 accepted");
         for(int option=0;option<=3;++option)require(controller.set(1295,option).applied&&controller.snapshot().at(1295)==option,"lane option failed");
         require(!controller.set(1295,-1).applied&&!controller.set(1295,4).applied,"invalid lane option accepted");
+        require(controller.set(1296,0).applied&&controller.snapshot().at(1296)==0&&controller.set(1296,1).applied&&controller.snapshot().at(1296)==1,"start wait toggle failed");
+        require(!controller.set(1296,-1).applied&&!controller.set(1296,2).applied,"invalid start wait accepted");
         std::cout << "Settings controller: units, validation, summary mapping, failures, persistence and deferred commands passed.\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
