@@ -572,7 +572,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 46: return laneCover>0?1:0;     // Lane cover off / on.
         case 50: return (laneHidden>0?1:0)+(laneCover>0?2:0); // Off, hidden, sudden, hidden+sudden.
         case 70: return scoreGraph?1:0;
-        case 72: return bgaEnabled?0:2;      // On, autoplay only, off.
+        case 72: return bgaEnabled?1:0;      // LR2 order: OFF, ON, AUTOPLAY ONLY (WMIX_HD, VibeCity pictures).
         case 75: return autoJudge?1:0;
         case 80: return screenMode?1:0;      // Window, fullscreen.
         case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then SevenMania's constant.
