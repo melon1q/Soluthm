@@ -4,7 +4,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Windows-only (MSVC, Win32, D3D11/WASAPI) C++20 BMS rhythm-game player, product name "SevenMania" (binary/target `BmsPlayer`). Docs and commit/summary language is Korean; `docs/SevenMania-Project-Guide.md` is the map to all detailed reports.
 
+## Testing policy: keep it minimal
+
+Requested by the user on 2026-11-29; mirrors `AGENTS.md` and overrides any other verification guidance here.
+
+- The default check is a successful Release build of the deliverable `BmsPlayer`. Update the deliverable before spending time on tests.
+- Beyond the build, pick only the one or two tests that directly cover the change and run each once. If none applies, or only docs changed, skip testing and say so.
+- Unless the user asks: no full `ctest` run, no repeated runs of the same test, no re-running with the change reverted for comparison, and no root-causing failures that look unrelated.
+- GUI tests that open windows, and new checking tools, only when the user asks for them.
+- If a test fails or is flaky, stop investigating: report what was and was not verified and let the user decide.
+
 ## Build and test
+
+The commands below are a reference; the testing policy above decides what to actually run.
 
 ```powershell
 git submodule update --init --recursive      # third_party/RmlUi and freetype are required by default
@@ -46,3 +58,5 @@ Past measurements (see `docs/frame_bottleneck_analysis.md`, `HybridUploadOptimiz
 ## Working-tree caveats
 
 The tree is often dirty with in-flight work and untracked artifacts (`Validation/`, `PerformanceSamples/`, `GitHub-Upload/`, `.vs/`, `dist-trial/`, `build-*`). Don't assume the checked-out files match HEAD or the deployed exe. Config lives at `%APPDATA%\BmsPlayer\keybindings.ini`; personal songs go in `Songs/` next to the exe and must never be committed.
+
+Once all development work is complete, check your changes as the testing policy above describes and commit them to your current working branch. Next, check for differences between your branch and the `main` branch of the original repository, and report whether a merge is possible. If any conflicts arise, propose a solution. Do not merge into the original branch or overwrite existing work without prior approval. At the end of your final report, be sure to indicate the status as either "[머지 필요함]" or "[머지 완료]."
