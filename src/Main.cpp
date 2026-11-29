@@ -104,6 +104,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "KeyDeck.h"
 #include "TurntableImage.h"
 #include "CompositionPresenter.h"
+#include "Lr2FrameHold.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/lr2/Lr2PreviewWindow.inl"
 #include "skin/lr2/Lr2SkinLibrary.h"
@@ -447,6 +448,8 @@ extern bool gLr2SelectActive;
 void loadLr2Result();
 bool lr2DecideShowing();
 std::array<std::wstring,8> gLr2RuntimeErrors;
+// The LR2 picture that fills the gap while the GPU output is rebuilt between LR2 screens.
+sevenmania::Lr2FrameHold gLr2FrameHold;
 struct Lr2SceneLoad {
     std::unique_ptr<sevenmania::skin::lr2::PreviewScene> scene;
     std::vector<sevenmania::skin::lr2::Diagnostic> diagnostics;
@@ -1771,10 +1774,22 @@ void tickBrowseMedia() {
     }
 }
 
+// Set while the song list and the hidden-files button wait for the LR2 select scene to cover them.
+bool gLr2SelectControlsHeld{};
+// True when the LR2 select scene will draw the coming select screen: SevenMania's controls must not
+// show before it does.
+bool holdSelectControlsForLr2() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gLr2SelectControlsHeld = !gLr2SelectFile.empty() && gCompositionEnabled && !gLr2SelectGpuFailed &&
+        !(gLr2SelectAttempted && !gLr2SelectScene) && !gSongInfoVisible;
+#endif
+    return gLr2SelectControlsHeld;
+}
+
 void updateHiddenSongsVisibility() {
     if (!gHiddenSongs) return;
     const bool hasHidden = std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; });
-    ShowWindow(gHiddenSongs, hasHidden && !gStartupSplash && !gPlaying && !gShowingResult ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(gHiddenSongs, hasHidden && !gStartupSplash && !gPlaying && !gShowingResult && !gLr2SelectControlsHeld ? SW_SHOWNA : SW_HIDE);
     EnableWindow(gHiddenSongs, hasHidden && !gLoading);
 }
 
@@ -1782,10 +1797,10 @@ void finishStartupSplash() {
     if (!gStartupSplash) return;
     gStartupSplash = false;
     gStartupSplashImage.reset();
-    ShowWindow(gList, SW_SHOWNA);
+    if (!holdSelectControlsForLr2()) ShowWindow(gList, SW_SHOWNA);
     updateHiddenSongsVisibility();
     InvalidateRect(gWindow, nullptr, FALSE);
-    SetFocus(gList);
+    SetFocus(gLr2SelectControlsHeld ? gWindow : gList);
 }
 
 void updateSelection() {
@@ -2493,13 +2508,13 @@ void showBrowseView() {
     gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
     gMissBgaUntil = 0;
-    ShowWindow(gList, SW_SHOW);
+    if (!holdSelectControlsForLr2()) ShowWindow(gList, SW_SHOW);
     // These STATIC controls only retain their text. drawBrowseScreen paints
     // the labels directly so child controls cannot erase the animated page.
     ShowWindow(gFolder, SW_HIDE);
     ShowWindow(gStatus, SW_HIDE);
     ShowWindow(gInfo, SW_HIDE);
-    ShowWindow(gHiddenSongs, SW_SHOW);
+    ShowWindow(gHiddenSongs, gLr2SelectControlsHeld ? SW_HIDE : SW_SHOW);
     ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     gReplay.reset();

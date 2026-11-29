@@ -11,6 +11,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_CREATE: {
         gWindow = window;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        gCompositionPresenter.onRetire=[](const std::vector<uint32_t>& pixels,int width,int height){
+            gLr2FrameHold.keep(gWindow,pixels,width,height);
+        };
+#endif
         DragAcceptFiles(window,TRUE);
         BufferedPaintInit();
         const int currentThreadPriority = GetThreadPriority(GetCurrentThread());
@@ -530,7 +535,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                     gLr2DecideScene.reset();
                     gCompositionPresenter.reset();
                 } else {
-                    fillRect(dc,client,RGB(0,0,0));
+                    gLr2FrameHold.draw(dc,client);
                     EndPaint(window,&ps);
                     return 0;
                 }
@@ -545,10 +550,19 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             EndPaint(window,&ps);
             return 0;
         }
+        // Between LR2 screens only LR2 pictures show: while the next one is not ready, the last frame
+        // stays (live on the GPU, or held on the window surface) and SevenMania draws nothing.
+        if(gLoading&&gLoadResult.playback&&waitingForLr2Play()&&(gCompositionPresenter.showing()||!gLr2FrameHold.empty())) {
+            // The loader waits for a paint before preparing GPU resources.
+            if(gPlaybackJob.active&&gPlaybackJob.applied)gPlaybackJob.painted=true;
+            if(!gCompositionPresenter.showing())gLr2FrameHold.draw(dc,client);
+            EndPaint(window,&ps);
+            return 0;
+        }
         if(gShowingResult&&gLr2ResultScene&&
            (gResultFade.active()||width<=0||height<=0||!gBackBufferPixels)) {
             // Presenter teardown can synchronously repaint before the LR2 result is ready.
-            fillRect(dc,client,RGB(0,0,0));
+            gLr2FrameHold.draw(dc,client);
             EndPaint(window,&ps);
             return 0;
         }
@@ -578,7 +592,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         const bool lr2PlayPending=gPlaying&&gLr2PlayScene&&!gLr2GpuFailed;
         if(lr2PlayPending&&(!gBackBufferDc||!gBackBufferBitmap)) {
-            fillRect(dc,client,RGB(0,0,0));
+            gLr2FrameHold.draw(dc,client);
             EndPaint(window,&ps);
             return 0;
         }
@@ -650,6 +664,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 if(upscale&&(!gLr2PlayScene->playLanes(upscale->width,upscale->height)||
                              !gCompositionPresenter.setFrameUpscale(*upscale,true)))upscale.reset();
             }
+#endif
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            // A SevenMania screen takes over: an older LR2 picture must not fill a later gap.
+            if(!gStartupSplash&&!gLoading&&!(gPlaying&&gLr2PlayScene&&!gLr2GpuFailed))gLr2FrameHold.clear();
 #endif
             if (gPlaying) drawGameScreen(gBackBufferDc,upscale?&*upscale:nullptr);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
@@ -729,6 +747,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         settingsController().clearPending();
         gRmlSettingsPage.close();
         gRmlSettingsHost.close();
+        gCompositionPresenter.onRetire=nullptr; // No picture to keep for a window that is going away.
         gRmlSongList.reset();
         gStartupSplashImage.reset();
         BufferedPaintUnInit();

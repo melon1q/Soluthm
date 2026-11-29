@@ -20,6 +20,7 @@
 #include <vector>
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <array>
 #include <chrono>
 
@@ -62,6 +63,7 @@ class CompositionPresenter {
     HANDLE presentationReady_{};
     bool hybridReadyPermit_{};
     bool vsync_{};
+    bool shown_{};
     bool antialias_ = true;
     bool directComposition_ = true;
     bool overlayOnly_{};
@@ -86,6 +88,7 @@ class CompositionPresenter {
         }
         return DefWindowProcW(window, message, wParam, lParam);
     }
+    // An LR2 skin's new output stays off screen until its first frame is complete (see reveal).
     bool createOutputWindow(HWND parent, int width, int height) {
         WNDCLASSW type{}; type.lpfnWndProc = outputProc;
         type.hInstance = GetModuleHandleW(nullptr); type.lpszClassName = L"BmsGpuOutputSurface";
@@ -93,7 +96,7 @@ class CompositionPresenter {
         // Flip-model presentation permanently disables GDI on its HWND. Keep it
         // off the application HWND, which must paint the song browser with GDI.
         outputWindow_ = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, type.lpszClassName, L"",
-            WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_CLIPSIBLINGS, 0, 0, width, height,
+            WS_CHILD | (modernDrawing_ ? 0 : WS_VISIBLE) | WS_DISABLED | WS_CLIPSIBLINGS, 0, 0, width, height,
             parent, nullptr, type.hInstance, nullptr);
         if (outputWindow_) SetWindowPos(outputWindow_, HWND_BOTTOM, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -225,6 +228,13 @@ public:
         if (!overlayOnly_) lowLatency_.install(latency::Mode::Reflex, std::make_unique<latency::ReflexBackend>());
     }
     ~CompositionPresenter() { reset(); }
+    // True while a frame of this presenter is on screen over the window.
+    bool showing() const noexcept { return shown_; }
+    // Called before a modern-drawing (LR2 skin) frame leaves the screen, with its pixels (BGRA, top-down;
+    // empty when they could not be read back). The window's own surface is still covered at that point.
+    std::function<void(const std::vector<uint32_t>& pixels, int width, int height)> onRetire;
+    // Called after the output was torn down: only the window's own surface and child windows show now.
+    std::function<void()> onReleased;
     void setVsync(bool enabled) { vsync_ = enabled; }
     void setAntialias(bool enabled) { antialias_ = enabled; }
     void setModernDrawing(bool enabled) {
@@ -251,6 +261,15 @@ public:
     const latency::Controller& lowLatency() const { return lowLatency_; }
     latency::Controller& lowLatency() { return lowLatency_; }
     void reset() {
+        const bool live = swap_ != nullptr;
+        if (shown_ && modernDrawing_ && onRetire) {
+            std::vector<uint32_t> pixels;
+            try {
+                if (!captureLastFrame(pixels, width_, height_)) pixels.clear();
+                onRetire(pixels, width_, height_);
+            } catch (...) { OutputDebugStringW(L"SevenMania: the last LR2 frame could not be kept."); }
+        }
+        shown_ = false;
         frameOverlay_=nullptr;frameForeground_=nullptr;frameIntro_=nullptr;
         frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false; outputPlayOverlay_=nullptr;
         nativeFrame_.Reset(); nativeBackdrop_.Reset(); failedNativeSize_={};
@@ -277,6 +296,7 @@ public:
         if (context_) { context_->ClearState(); context_->Flush(); }
         context_.Reset(); device_.Reset(); width_ = height_ = 0;
         if (outputWindow_) { DestroyWindow(outputWindow_); outputWindow_ = nullptr; }
+        if (live && onReleased) onReleased();
     }
     bool prepare(HWND window, int width, int height) {
         HUD_SCOPE(PresenterPrepare);
@@ -304,7 +324,7 @@ public:
                     FAILED(DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&composition_))) ||
                     FAILED(composition_->CreateTargetForHwnd(window, TRUE, &target_)) ||
                     FAILED(composition_->CreateVisual(&visual_)) || FAILED(visual_->SetContent(swap_.Get())) ||
-                    FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())) { fail("swapchain-dcomp", E_FAIL); reset(); return false; }
+                    (!modernDrawing_ && (FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())))) { fail("swapchain-dcomp", E_FAIL); reset(); return false; }
             } else {
                 if (!createOutputWindow(window, width, height) ||
                     FAILED(factory->CreateSwapChainForHwnd(device_.Get(), outputWindow_, &desc, nullptr, nullptr, &swap_))) {
@@ -617,11 +637,20 @@ private:
     HRESULT failHr_ = S_OK;
     void fail(const char* stage, HRESULT hr) { failStage_ = stage; failHr_ = hr; }
     HRESULT deviceStatus() const { return device_ ? device_->GetDeviceRemovedReason() : E_FAIL; }
+    // Puts a new output on screen once it holds a frame; until then the window shows what it held.
+    void reveal() {
+        if (modernDrawing_) {
+            if (target_) { target_->SetRoot(visual_.Get()); composition_->Commit(); }
+            if (outputWindow_) ShowWindow(outputWindow_, SW_SHOWNA);
+        }
+        shown_ = true;
+    }
     bool finishPresentation(HRESULT shown) {
         presentationDeferred_ = false;
         if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { HUD_COUNT(QueueDeferred);presentationDeferred_ = true; ++deferredFrames_; }
         else if (SUCCEEDED(shown)) {
             hybridReadyPermit_ = false; pendingFrame_ = false;
+            if (!shown_) reveal();
         }
         if (shown == S_OK) {
 #ifdef BMS_HUD_FRAME_PROBE

@@ -325,13 +325,26 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     return frame;
 }
 
+// The controls held back by holdSelectControlsForLr2 return: under the LR2 scene once it covers them,
+// or on SevenMania's own select screen when the scene cannot draw.
+void releaseLr2SelectControls() {
+    if(!gLr2SelectControlsHeld)return;
+    gLr2SelectControlsHeld=false;
+    ShowWindow(gList,SW_SHOWNA);
+    updateHiddenSongsVisibility();
+    if(GetFocus()==gWindow)SetFocus(gList);
+}
+
 bool presentLr2Select(int width,int height) {
     using namespace sevenmania::skin::lr2;
-    if(gLr2SelectFile.empty())return false;
+    if(gLr2SelectFile.empty()){releaseLr2SelectControls();return false;}
     // The owned settings window blocks input while the LR2 select scene stays visible behind it.
     if(gPlaying||gShowingResult||gLoading||gStartupSplash||gSongInfoVisible||
        !gList||!gBackBufferPixels||width<=0||height<=0||!gCompositionEnabled) {
         gLr2SelectGpuFailed=false;
+        // A load, play or result hides the controls itself; any other screen here is SevenMania's.
+        if(gPlaying||gShowingResult||gLoading)gLr2SelectControlsHeld=false;
+        else if(!gStartupSplash)releaseLr2SelectControls();
         if(gLr2SelectActive) {
             gLr2SelectActive=false;
             resetLr2SelectControls();
@@ -341,7 +354,7 @@ bool presentLr2Select(int width,int height) {
         }
         return false;
     }
-    if(gLr2SelectGpuFailed)return false;
+    if(gLr2SelectGpuFailed){releaseLr2SelectControls();return false;}
     auto& started=gLr2SelectShownAt;
     if(started==Lr2SelectClock::time_point{})started=Lr2SelectClock::now();
     if(!gLr2SelectAttempted) {
@@ -351,7 +364,7 @@ bool presentLr2Select(int width,int height) {
         options.initialOptions=lr2SelectLoadOptions();
         gLr2SelectScene=loadLr2Screen(gLr2SelectFile,options,{});
     }
-    if(!gLr2SelectScene)return false;
+    if(!gLr2SelectScene){releaseLr2SelectControls();return false;}
     if(!gLr2SelectActive)started=std::chrono::steady_clock::now();
     auto frame=captureLr2Select(*gLr2SelectScene,width,height);
     const double elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
@@ -365,6 +378,7 @@ bool presentLr2Select(int width,int height) {
     } else {
         gLr2RuntimeErrors[static_cast<std::size_t>(ScreenType::Select)].clear();
     }
+    if(!gLr2SelectActive||gCompositionPresenter.showing())releaseLr2SelectControls();
     return gLr2SelectActive;
 }
 
