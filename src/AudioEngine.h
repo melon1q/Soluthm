@@ -32,6 +32,10 @@ public:
 
     bool prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled = nullptr,
         bool tolerateDecodeFailures = false, size_t* decodeFailureCount = nullptr);
+    // The output owner creates the loader, a worker prepares it without opening
+    // output, and the owner adopts its song only after the worker has finished.
+    [[nodiscard]] std::unique_ptr<AudioEngine> makeSongLoader();
+    void adoptPreparedSong(AudioEngine& loader);
     bool loadEffect(const std::wstring& effectId, const std::filesystem::path& path, std::wstring& error);
     // Call only while output is stopped: the render thread reads the effect bank without a lock.
     void unloadEffect(const std::wstring& effectId) { if (!running_) effects_.erase(effectId); }
@@ -68,16 +72,7 @@ public:
     double positionSeconds() const;
     double lastRawPositionSeconds() const { return lastRawPositionSeconds_; }
     double durationSeconds() const noexcept { return durationSeconds_; }
-    size_t decodedBytes() const {
-        size_t bytes = 0;
-        std::vector<const AudioData*> counted;
-        for (const auto* bank : {&samples_, &playbackSamples_})
-            for (const auto& [id, sample] : *bank) {
-                if (std::find(counted.begin(), counted.end(), sample.get()) != counted.end()) continue;
-                counted.push_back(sample.get()); bytes += sample->pcm.size() * sizeof(int16_t);
-            }
-        return bytes;
-    }
+    size_t decodedBytes() const noexcept { return songPcmBytes_ + ratePcmBytes_; }
     bool isRunning() const noexcept { return running_.load(); }
     // The output device went away (unplugged, disabled, driver reset): the render thread stopped and
     // the next successful start clears this. Set by the render thread, read by the UI thread.
@@ -96,7 +91,6 @@ private:
 #ifdef BMS_PERF_DIAGNOSTICS
     std::atomic<uint64_t> emptyPaddingEvents_{}, renderFailures_{};
 #endif
-    const std::atomic_bool* prepareCancelled_{};
     struct AudioData { std::vector<int16_t> pcm; };
     struct BgmFrame { uint64_t frame{}; std::wstring id; };
     // sampleId points at the voice's key in the song sample map (stable while the song is loaded); a new
@@ -116,7 +110,8 @@ private:
     std::atomic<uint32_t> requestedBufferFrames_{256};
     uint32_t framesPerBuffer_ = 256;
 
-    bool decodeFile(const std::filesystem::path& path, AudioData& data, std::wstring& error) const;
+    bool decodeFile(const std::filesystem::path& path, AudioData& data, std::wstring& error,
+        const std::atomic_bool* cancelled = nullptr) const;
     void configureDecodeRate();
     void workerLoop();
     void fillBuffer(int16_t* target, uint32_t frames);
@@ -127,6 +122,8 @@ private:
 
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> samples_;
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> playbackSamples_;
+    size_t pcmBudget_ = kChartDecodeLimitBytes;
+    size_t songPcmBytes_{}, ratePcmBytes_{};
     double preparedRate_ = 1.0;
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> effects_;
     std::vector<BgmFrame> bgm_;

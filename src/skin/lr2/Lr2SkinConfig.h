@@ -103,11 +103,14 @@ inline bool saveSkinChoices(const std::filesystem::path& store,const std::filesy
         std::ofstream output(temporary,std::ios::binary|std::ios::trunc);
         const auto bytes=text.str();
         output.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+        output.close();
         if(!output)return false;
     }
     std::error_code error;
     std::filesystem::rename(temporary,store,error);
-    if(error)std::filesystem::remove(temporary,error);
-    return !error;
+    if(!error)return true;
+    std::error_code cleanupError;
+    std::filesystem::remove(temporary,cleanupError);
+    return false;
 }
 }

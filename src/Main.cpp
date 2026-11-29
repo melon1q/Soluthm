@@ -2993,8 +2993,10 @@ void advancePracticeSetup() {
 }
 
 LRESULT CALLBACK practiceSetupProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    static bool previewFailed = false;
     switch (message) {
     case WM_CREATE:
+        previewFailed = false;
         SetTimer(window, 3, 15, nullptr);
         gPracticeBack = CreateWindowW(L"BUTTON", L"취소 (Esc)", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 32, 276, 180, 38,
             window, reinterpret_cast<HMENU>(1), nullptr, nullptr);
@@ -3003,7 +3005,15 @@ LRESULT CALLBACK practiceSetupProc(HWND window, UINT message, WPARAM wParam, LPA
         for (auto button : {gPracticeBack, gPracticeNext}) SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(gFont), TRUE);
         return 0;
     case WM_TIMER:
-        if (wParam == 3) gPracticePreview.tick(gVolumes[0], gPreviewVolume, static_cast<uint32_t>(gSoundBufferFrames));
+        if (wParam == 3) {
+            gPracticePreview.tick(gVolumes[0], gPreviewVolume, static_cast<uint32_t>(gSoundBufferFrames));
+            const bool failed = gPracticePreview.failed();
+            if (previewFailed != failed) {
+                previewFailed = failed;
+                RECT status{32, 249, 546, 275};
+                InvalidateRect(window, &status, FALSE);
+            }
+        }
         return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
@@ -3024,6 +3034,8 @@ LRESULT CALLBACK practiceSetupProc(HWND window, UINT message, WPARAM wParam, LPA
             }
             drawText(dc, L"↑ / ↓  항목 선택    ← / →  1초 조절    Shift: 10초", 32, 230, RGB(220, 220, 220), gSmallFont);
         }
+        if (gPracticePreview.failed())
+            drawText(dc, L"연습 미리듣기를 재생하지 못했습니다.", 32, 251, RGB(255, 170, 150), gSmallFont);
         EndPaint(window, &paint); return 0;
     }
     case WM_KEYDOWN:

@@ -23,7 +23,7 @@ BmsSongSelectionModel* rustModel(void* handle) noexcept {
     return static_cast<BmsSongSelectionModel*>(handle);
 }
 
-bool wideToUtf8(std::wstring_view value, std::string& output) {
+bool wideToUtf8(std::wstring_view value, std::string& output, DWORD flags = 0) {
     if (value.empty()) {
         output.clear();
         return true;
@@ -31,12 +31,52 @@ bool wideToUtf8(std::wstring_view value, std::string& output) {
     if (value.size() > static_cast<size_t>(INT_MAX)) return false;
 
     const int sourceLength = static_cast<int>(value.size());
-    const int required = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), sourceLength,
+    // Windows substitutes U+FFFD for unpaired surrogates in display text.
+    const int required = WideCharToMultiByte(CP_UTF8, flags, value.data(), sourceLength,
         nullptr, 0, nullptr, nullptr);
     if (required <= 0) return false;
     output.resize(static_cast<size_t>(required));
-    return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), sourceLength,
+    return WideCharToMultiByte(CP_UTF8, flags, value.data(), sourceLength,
         output.data(), required, nullptr, nullptr) == required;
+}
+
+// NTFS paths can contain unpaired UTF-16 surrogates. Keep group identities
+// reversible so different paths cannot collapse into one Rust group.
+constexpr wchar_t identityEscape = 0xFDD0;
+bool identityToUtf8(std::wstring_view value, std::string& output) {
+    if (value.size() > static_cast<size_t>(INT_MAX)) return false;
+    if (value.find(identityEscape) == std::wstring_view::npos &&
+        wideToUtf8(value, output, WC_ERR_INVALID_CHARS)) return true;
+    std::wstring escaped;
+    escaped.reserve(value.size());
+    for (size_t i = 0; i < value.size(); ++i) {
+        const wchar_t c = value[i];
+        if (c >= 0xD800 && c <= 0xDBFF && i + 1 < value.size() &&
+            value[i + 1] >= 0xDC00 && value[i + 1] <= 0xDFFF) {
+            escaped += c;
+            escaped += value[++i];
+        } else if (c >= 0xD800 && c <= 0xDFFF) {
+            escaped += identityEscape;
+            escaped += static_cast<wchar_t>(0xE000 + c - 0xD800);
+        } else {
+            if (c == identityEscape) escaped += identityEscape;
+            escaped += c;
+        }
+    }
+    return wideToUtf8(escaped, output);
+}
+
+void restoreIdentity(std::wstring& value) {
+    size_t written = 0;
+    for (size_t read = 0; read < value.size(); ++read) {
+        wchar_t c = value[read];
+        if (c == identityEscape && read + 1 < value.size()) {
+            const wchar_t next = value[++read];
+            c = next == identityEscape ? next : static_cast<wchar_t>(0xD800 + next - 0xE000);
+        }
+        value[written++] = c;
+    }
+    value.resize(written);
 }
 
 bool utf8ToWide(std::string_view value, std::wstring& output) {
@@ -145,12 +185,12 @@ void SongSelectionModel::rebuild(std::vector<Chart>& charts) {
     for (size_t index = 0; index < charts.size(); ++index) {
         const auto& chart = charts[index];
         ChartStrings values;
-        if (!wideToUtf8(chart.path.wstring(), values[0]) ||
+        if (!identityToUtf8(chart.path.wstring(), values[0]) ||
             !wideToUtf8(individualCharts_ ? chart.title : baseTitles[index], values[1]) ||
             !wideToUtf8(chart.subtitle, values[2]) ||
             !wideToUtf8(chart.artist, values[3]) ||
             !wideToUtf8(chart.playLevel, values[4]) ||
-            !wideToUtf8(individualCharts_ ? toLower(chart.path.lexically_normal().generic_wstring()) : songGroupIdentity(chart,baseTitles[index],collectVariants_), values[5])) {
+            !identityToUtf8(individualCharts_ ? toLower(chart.path.lexically_normal().generic_wstring()) : songGroupIdentity(chart,baseTitles[index],collectVariants_), values[5])) {
             clear();
             return;
         }
@@ -256,6 +296,7 @@ bool SongSelectionModel::refreshRustProjection(std::vector<Chart>* charts) {
             !copyGroupText(rustModel(rustModel_), groupIndex, BMS_SONG_GROUP_TEXT_ARTIST, group.artist) ||
             !copyGroupText(rustModel(rustModel_), groupIndex, BMS_SONG_GROUP_TEXT_DIRECTORY, group.directory))
             return false;
+        restoreIdentity(group.directory);
         group.mode = static_cast<ChartMode>(info.mode);
         group.selectedVariant = info.selected_variant;
         group.chartIndices.reserve(info.chart_count);

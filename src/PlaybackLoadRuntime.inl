@@ -49,10 +49,13 @@ void completePlaybackWorker(std::uintptr_t generation){
     // All expensive decoder work is over. join only retires the completed thread.
     if(!j.consumed&&gLoadWorker.joinable())gLoadWorker.join();j.consumed=true;
     if(!gLoadCancelled&&j.error.empty())acceptPlaybackChart(generation);
-    if(!gLoadCancelled&&j.error.empty()&&j.applied){
+    if(!gLoadCancelled&&j.error.empty()&&j.applied&&j.preparedAudio){
+        gAudio.adoptPreparedSong(*j.preparedAudio);
+        j.preparedAudio.reset();
         if(!j.partial.empty()){auto& chart=gCharts[gActiveChartIndex];chart.partialLoad=true;appendPartialLoadReason(chart,j.partial);rebuildPartialLoadSummary();}
         j.releaseChart();return;
     }
+    j.preparedAudio.reset();
     const auto error=j.error;const bool cancelled=gLoadCancelled&&gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::LoadFailed;
     if(cancelled&&gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::LoadFailed)gPlaybackLoad.cancel();else gPlaybackLoad.fail();
     samplePlaybackLoadMemory();reportPlaybackLoad(cancelled?"cancelled":"failed");j.active=false;gPlayPreview.group.fill(false);std::vector<uint32_t>().swap(gPlayPreview.background);j.releaseChart();

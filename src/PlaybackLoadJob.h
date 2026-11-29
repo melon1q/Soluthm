@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "BmsParser.h"
+#include "AudioEngine.h"
 #include <atomic>
 #include <mutex>
 #include <memory>
@@ -12,6 +13,7 @@ struct PlaybackLoadJob {
     using Clock=std::chrono::steady_clock;
     std::mutex mutex;
     std::shared_ptr<const bms::Chart> chart;
+    std::unique_ptr<AudioEngine> preparedAudio;
     std::atomic_bool done{false};
     std::uintptr_t generation{};
     std::filesystem::path path;
@@ -25,7 +27,7 @@ struct PlaybackLoadJob {
     bool active{},applied{},consumed{},gpuReady{},painted{},reported{},serial{};
     void begin(const std::filesystem::path& file){
         // Previous worker must already be joined before reuse.
-        std::lock_guard lock(mutex);chart.reset();done=false;++generation;if(!generation)++generation;
+        std::lock_guard lock(mutex);chart.reset();preparedAudio.reset();done=false;++generation;if(!generation)++generation;
         path=file;error.clear();partial.clear();parseMs=audioMs=rateMs=videoMs=imageMs=gpuMs=0;
         preparing=ready=playing=imageStarted=lastFrame={};selected=Clock::now();frameCount=frameTotal=0;peakWorkingSet=peakPrivate=pcmBytes=0;
         active=true;applied=consumed=gpuReady=painted=reported=false;previewDirty=true;lastSceneRender={};renders=0;renderMaxMs=0;assetWidth=assetHeight=0;sceneSignature={};

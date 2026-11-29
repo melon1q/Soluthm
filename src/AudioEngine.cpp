@@ -1,5 +1,8 @@
 #include "PerformanceTrace.h"
 #include "AudioEngine.h"
+#include <map>
+#include <tuple>
+#include <unordered_set>
 #include "ExperimentProfile.h"
 #include "PitchStretch.h"
 
@@ -84,7 +87,8 @@ bool decodeOggFile(const std::filesystem::path& path, std::vector<int16_t>& pcm,
 
 AudioEngine::~AudioEngine() { stop(); }
 
-bool AudioEngine::decodeFile(const std::filesystem::path& path, AudioData& data, std::wstring& error) const {
+bool AudioEngine::decodeFile(const std::filesystem::path& path, AudioData& data, std::wstring& error,
+    const std::atomic_bool* cancelled) const {
     BMS_TRACE_ZONE("Audio decode");
     if (bms::toLower(path.extension().wstring()) == L".ogg") {
         if (decodeOggFile(path, data.pcm, sampleRate_, channels_, error)) return true;
@@ -116,7 +120,7 @@ bool AudioEngine::decodeFile(const std::filesystem::path& path, AudioData& data,
 
     constexpr size_t maxSamples = 512ull * 1024ull * 1024ull / sizeof(int16_t);
     for (;;) {
-        if (prepareCancelled_ && prepareCancelled_->load()) { error = L"불러오기를 취소했습니다."; return false; }
+        if (cancelled && cancelled->load()) { error = L"불러오기를 취소했습니다."; return false; }
         DWORD flags = 0;
         ComPtr<IMFSample> sample;
         hr = reader->ReadSample(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), 0, nullptr, &flags, nullptr, &sample);
@@ -179,30 +183,70 @@ void AudioEngine::loadDiagnosticBeep() {
     effects_[L"fps-drop"]=std::move(tone);
 }
 
+std::unique_ptr<AudioEngine> AudioEngine::makeSongLoader() {
+    configureDecodeRate();
+    auto loader = std::make_unique<AudioEngine>();
+    loader->sampleRate_ = sampleRate_;
+    loader->decodeRateReady_ = true;
+    loader->pcmBudget_ = pcmBudget_;
+    return loader;
+}
+
+void AudioEngine::adoptPreparedSong(AudioEngine& loader) {
+    stop();
+    samples_.swap(loader.samples_);
+    playbackSamples_.swap(loader.playbackSamples_);
+    bgm_.swap(loader.bgm_);
+    std::swap(durationSeconds_, loader.durationSeconds_);
+    std::swap(slicedChart_, loader.slicedChart_);
+    std::swap(preparedRate_, loader.preparedRate_);
+    std::swap(songPcmBytes_, loader.songPcmBytes_);
+    std::swap(ratePcmBytes_, loader.ratePcmBytes_);
+    nextBgm_ = 0;
+    triggeredSlices_.clear();
+}
+
 bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled,
     bool tolerateDecodeFailures, size_t* decodeFailureCount) {
     configureDecodeRate();
     if (decodeFailureCount) *decodeFailureCount = 0;
-    prepareCancelled_ = cancelled;
     releaseSong();
-    durationSeconds_ = chart.durationSeconds;
-    slicedChart_=chart.bmson;triggeredSlices_.clear();
-    nextBgm_ = 0;
-    triggeredSlices_.clear();
+    double duration = chart.durationSeconds;
+    decltype(samples_) samples;
+    decltype(bgm_) bgm;
     size_t decodedBytes = 0;
-    constexpr size_t totalLimit = kChartDecodeLimitBytes;
+    const auto reservePcm = [&](size_t sampleCount) {
+        if (sampleCount > (pcmBudget_ - decodedBytes) / sizeof(int16_t)) {
+            error = L"채보의 음원이 전체 PCM 메모리 한도를 넘었습니다.";
+            return false;
+        }
+        decodedBytes += sampleCount * sizeof(int16_t);
+        return true;
+    };
+    const auto cancelledLoading = [&] {
+        if (!cancelled || !cancelled->load()) return false;
+        error = L"불러오기를 취소했습니다.";
+        return true;
+    };
+    const auto countPcm = [](const auto& bank) {
+        size_t bytes = 0;
+        std::unordered_set<const AudioData*> counted;
+        for (const auto& [id, sample] : bank)
+            if (counted.insert(sample.get()).second) bytes += sample->pcm.size() * sizeof(int16_t);
+        return bytes;
+    };
     BMS_TRACE_ZONE("Audio prepare");
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> decodedFiles;
     for (const auto& [id, path] : chart.samples) {
-        if (cancelled && cancelled->load()) { error = L"불러오기를 취소했습니다."; return false; }
+        if (cancelledLoading()) return false;
         const auto pathKey = bms::toLower(path.lexically_normal().wstring());
         auto existing = decodedFiles.find(pathKey);
         if (existing != decodedFiles.end()) {
-            samples_[id] = existing->second;
+            samples[id] = existing->second;
             continue;
         }
         auto audio = std::make_shared<AudioData>();
-        if (!decodeFile(path, *audio, error)) {
+        if (!decodeFile(path, *audio, error, cancelled)) {
             if (cancelled && cancelled->load()) return false;
             if (tolerateDecodeFailures) {
                 if (decodeFailureCount) ++*decodeFailureCount;
@@ -210,62 +254,88 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
             }
             return false;
         }
-        const size_t nextBytes = audio->pcm.size() * sizeof(int16_t);
-        if (nextBytes > totalLimit - decodedBytes) {
-            error = L"채보의 디코딩 음원이 전체 메모리 한도(" + std::to_wstring(totalLimit / (1024ull * 1024ull)) + L"MB)를 넘었습니다.";
-            return false;
-        }
-        decodedBytes += nextBytes;
-        samples_[id] = audio;
+        if (!reservePcm(audio->pcm.size())) return false;
+        samples[id] = audio;
         decodedFiles[pathKey] = std::move(audio);
     }
-    for(auto& [id,audio]:samples_) {
+    using EffectKey = std::tuple<size_t, double, double>;
+    std::unordered_map<const AudioData*, std::map<EffectKey, std::shared_ptr<AudioData>>> transformedFiles;
+    for(auto& [id,audio]:samples) {
+        if (cancelledLoading()) return false;
         const auto key=chart.objectBase==62?id:bms::toLower(id);
         const auto fx=chart.sampleEffects.find(key);
         if(fx==chart.sampleEffects.end() && chart.wavVolume==100) continue;
-        auto transformed=std::make_shared<AudioData>();
         const double pitch=fx==chart.sampleEffects.end()?1.0:std::pow(2.0,(fx->second.pitch-60)/12.0);
         const double gain=chart.wavVolume/100.0*(fx==chart.sampleEffects.end()?1.0:fx->second.volume/100.0);
         const size_t sourceFrames=audio->pcm.size()/channels_;
-        size_t outputFrames=static_cast<size_t>(sourceFrames/pitch);
+        double frames=sourceFrames/pitch;
         if(fx!=chart.sampleEffects.end() && fx->second.durationMilliseconds>0)
-            outputFrames=std::min(outputFrames,static_cast<size_t>(fx->second.durationMilliseconds*sampleRate_/1000));
+            frames=std::min(frames,fx->second.durationMilliseconds*sampleRate_/1000);
+        if (!std::isfinite(frames) || frames < 0 ||
+            frames > static_cast<double>(pcmBudget_ / (channels_ * sizeof(int16_t))) ||
+            !std::isfinite(gain)) {
+            error = L"채보의 변환 음원이 전체 PCM 메모리 한도를 넘었거나 유효하지 않습니다.";
+            return false;
+        }
+        const size_t outputFrames=static_cast<size_t>(frames);
+        if (pitch == 1.0 && gain == 1.0 && outputFrames == sourceFrames) continue;
+        auto& transformed = transformedFiles[audio.get()][{outputFrames, pitch, gain}];
+        if (transformed) { audio = transformed; continue; }
+        if (!reservePcm(outputFrames * channels_)) return false;
+        transformed=std::make_shared<AudioData>();
         transformed->pcm.resize(outputFrames*channels_);
         for(size_t frame=0;frame<outputFrames;++frame) {
             const double at=frame*pitch;const auto first=std::min(sourceFrames-1,static_cast<size_t>(at));const auto second=std::min(first+1,sourceFrames-1);
             for(size_t c=0;c<channels_;++c) transformed->pcm[frame*channels_+c]=static_cast<int16_t>(std::clamp(
                 (audio->pcm[first*channels_+c]+(audio->pcm[second*channels_+c]-audio->pcm[first*channels_+c])*(at-first))*gain,-32768.0,32767.0));
         }
-        audio=std::move(transformed);
+        audio=transformed;
     }
+    transformedFiles.clear();
+    decodedFiles.clear();
+    decodedBytes = countPcm(samples);
     // bmson stems are decoded once, then sliced at authored pulse boundaries.
     for(const auto& [id,slice]:chart.sampleSlices) {
-        const auto source=samples_.find(slice.source);if(source==samples_.end())continue;
+        if (cancelledLoading()) return false;
+        const auto source=samples.find(slice.source);if(source==samples.end())continue;
         const auto& pcm=source->second->pcm;const size_t frames=pcm.size()/channels_;
-        const size_t first=std::min(frames,static_cast<size_t>(std::max(0.0,slice.offset)*sampleRate_));
-        const size_t last=slice.duration<0?frames:std::min(frames,first+static_cast<size_t>(std::max(0.0,slice.duration)*sampleRate_));
-        auto sliced=std::make_shared<AudioData>();sliced->pcm.assign(pcm.begin()+first*channels_,pcm.begin()+last*channels_);samples_[id]=std::move(sliced);
+        const size_t first=static_cast<size_t>(std::min(static_cast<double>(frames), std::max(0.0, slice.offset * sampleRate_)));
+        const size_t length=slice.duration<0?frames-first:static_cast<size_t>(std::clamp(
+            std::max(0.0, slice.duration * sampleRate_), 0.0, static_cast<double>(frames-first)));
+        if (!reservePcm(length * channels_)) return false;
+        auto sliced=std::make_shared<AudioData>();
+        sliced->pcm.assign(pcm.begin()+first*channels_,pcm.begin()+(first+length)*channels_);
+        samples[id]=std::move(sliced);
     }
     for(const auto& [id,group]:chart.sampleGroups) {
-        auto combined=std::make_shared<AudioData>();size_t size=0;
-        for(const auto& member:group)if(samples_.contains(member))size=std::max(size,samples_[member]->pcm.size());
+        if (cancelledLoading()) return false;
+        size_t size=0;
+        for(const auto& member:group)if(samples.contains(member))size=std::max(size,samples.at(member)->pcm.size());
+        if (!reservePcm(size)) return false;
+        auto combined=std::make_shared<AudioData>();
         combined->pcm.resize(size);std::set<std::wstring> seen;
-        for(const auto& member:group)if(seen.insert(member).second && samples_.contains(member)) {
-            const auto& pcm=samples_[member]->pcm;
+        for(const auto& member:group)if(seen.insert(member).second && samples.contains(member)) {
+            const auto& pcm=samples.at(member)->pcm;
             for(size_t i=0;i<pcm.size();++i)combined->pcm[i]=static_cast<int16_t>(std::clamp(int(combined->pcm[i])+int(pcm[i]),-32768,32767));
         }
-        samples_[id]=std::move(combined);
+        samples[id]=std::move(combined);
     }
-    for(const auto& note:chart.notes)if(samples_.contains(note.sampleId))
-        durationSeconds_=std::max(durationSeconds_,note.timeSeconds+samples_[note.sampleId]->pcm.size()/double(sampleRate_*channels_));
+    for(const auto& note:chart.notes)if(samples.contains(note.sampleId))
+        duration=std::max(duration,note.timeSeconds+samples.at(note.sampleId)->pcm.size()/double(sampleRate_*channels_));
     for (const auto& event : chart.bgm)
-        bgm_.push_back({ static_cast<uint64_t>(std::max(0.0, event.timeSeconds) * sampleRate_), event.sampleId });
-    std::stable_sort(bgm_.begin(), bgm_.end(), [](const BgmFrame& a, const BgmFrame& b) { return a.frame < b.frame; });
-    for (const auto& event : bgm_) {
-        if (!samples_.contains(event.id)) continue;
-        const double sampleLength = static_cast<double>(samples_.at(event.id)->pcm.size()) / (sampleRate_ * channels_);
-        durationSeconds_ = std::max(durationSeconds_, static_cast<double>(event.frame) / sampleRate_ + sampleLength);
+        bgm.push_back({ static_cast<uint64_t>(std::max(0.0, event.timeSeconds) * sampleRate_), event.sampleId });
+    std::stable_sort(bgm.begin(), bgm.end(), [](const BgmFrame& a, const BgmFrame& b) { return a.frame < b.frame; });
+    for (const auto& event : bgm) {
+        if (!samples.contains(event.id)) continue;
+        const double sampleLength = static_cast<double>(samples.at(event.id)->pcm.size()) / (sampleRate_ * channels_);
+        duration = std::max(duration, static_cast<double>(event.frame) / sampleRate_ + sampleLength);
     }
+    if (cancelledLoading()) return false;
+    songPcmBytes_ = countPcm(samples);
+    samples_.swap(samples);
+    bgm_.swap(bgm);
+    durationSeconds_ = duration;
+    slicedChart_ = chart.bmson;
     error.clear();
     return true;
 }
@@ -276,29 +346,33 @@ bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const st
         error = L"배속 음원을 준비할 수 없는 상태입니다."; return false;
     }
     if (rate == preparedRate_) return true;
-    playbackSamples_.clear(); preparedRate_ = 1.0;
+    playbackSamples_.clear(); preparedRate_ = 1.0; ratePcmBytes_ = 0;
     if (rate == 1.0) return true;
     try {
         std::unordered_map<const AudioData*, std::shared_ptr<AudioData>> unique;
         size_t total = 0;
+        const size_t available = std::min<size_t>(pcmBudget_ - songPcmBytes_, 1024ull * 1024 * 1024);
+        decltype(playbackSamples_) playbackSamples;
         for (const auto& [id, sample] : samples_) {
-            if (cancelled && cancelled->load()) { playbackSamples_.clear(); return false; }
+            if (cancelled && cancelled->load()) return false;
             auto& stretched = unique[sample.get()];
             if (!stretched) {
-                const double expectedBytes = sample->pcm.size()*sizeof(int16_t)/rate;
-                if (expectedBytes > 1024.0*1024*1024 - total) throw std::length_error("stretched samples exceed memory budget");
-                stretched = std::make_shared<AudioData>();
-                if (!stretchPitchPreserving(sample->pcm, sampleRate_, rate, stretched->pcm, cancelled)) {
-                    playbackSamples_.clear(); return false;
+                const auto outputFrames = std::llround((sample->pcm.size() / channels_) / rate);
+                if (static_cast<uint64_t>(outputFrames) > (available - total) / (channels_ * sizeof(int16_t))) {
+                    error = L"채보의 배속 음원이 전체 PCM 메모리 한도를 넘었습니다.";
+                    return false;
                 }
+                stretched = std::make_shared<AudioData>();
+                if (!stretchPitchPreserving(sample->pcm, sampleRate_, rate, stretched->pcm, cancelled)) return false;
                 total += stretched->pcm.size()*sizeof(int16_t);
             }
-            playbackSamples_[id] = stretched;
+            playbackSamples[id] = stretched;
         }
+        playbackSamples_.swap(playbackSamples);
+        ratePcmBytes_ = total;
         preparedRate_ = rate;
         return true;
     } catch (...) {
-        playbackSamples_.clear();
         error = L"피치를 유지하는 배속 음원 준비에 실패했습니다.";
         return false;
     }
@@ -487,6 +561,7 @@ void AudioEngine::releaseSong() {
     stop();triggeredSlices_.clear();slicedChart_=false;
     playbackSamples_.clear(); playbackSamples_.rehash(0); preparedRate_ = 1.0;
     samples_.clear(); samples_.rehash(0);
+    songPcmBytes_ = ratePcmBytes_ = 0;
     std::vector<BgmFrame>().swap(bgm_);
     std::vector<Voice>().swap(voices_);
     std::vector<float>().swap(mixBuffer_);

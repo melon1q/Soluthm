@@ -158,6 +158,10 @@ add_executable(BmsAudioTests tests/AudioTests.cpp src/AudioEngine.cpp)
 target_link_libraries(BmsAudioTests PRIVATE bms_core winmm mfplat mfreadwrite mfuuid ole32)
 add_test(NAME BmsAudioTests COMMAND BmsAudioTests --effects ${CMAKE_SOURCE_DIR}/Assets/levelchange.mp3 ${CMAKE_SOURCE_DIR}/Assets/click.mp3)
 
+add_executable(BmsSourceAuditTests tests/SourceAuditTests.cpp src/AudioEngine.cpp)
+target_link_libraries(BmsSourceAuditTests PRIVATE bms_core bms_song_selection winmm mfplat mfreadwrite mfuuid ole32)
+add_test(NAME BmsSourceAuditTests COMMAND BmsSourceAuditTests)
+
 add_executable(BmsSongCompatibilityTests EXCLUDE_FROM_ALL tests/SongCompatibilityTests.cpp src/AudioEngine.cpp)
 target_link_libraries(BmsSongCompatibilityTests PRIVATE bms_core winmm mfplat mfreadwrite mfuuid ole32)
 
