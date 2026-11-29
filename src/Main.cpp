@@ -59,6 +59,7 @@ bool gForceLibraryRescan{};
 bms::ui::SongFolderNavigation gSongFolders;
 #include "RmlSongListRenderer.h"
 #include "RmlSettingsHost.h"
+#include "ProfileUpdate.h"
 #include "SettingsController.h"
 #include "TextMarquee.h"
 #include "FramePacer.h"
@@ -1204,37 +1205,38 @@ void loadDisplaySettings() {
 
 void saveDisplaySettings() {
     if (gSettingsFile.empty()) return;
-    WritePrivateProfileStringW(L"Browse", L"Background", std::to_wstring(gBrowseBackgroundMode).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"KeyMode", std::to_wstring(static_cast<int>(gKeyModeFilter)).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"Difficulty", std::to_wstring(gDifficultyFilter).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"Sort", std::to_wstring(static_cast<int>(gSongSort)).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"Target", std::to_wstring(static_cast<int>(gTargetKind)).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"TargetRate", std::to_wstring(gDefaultTargetRate).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"Blur", std::to_wstring(gBackgroundBlur).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"Opacity", std::to_wstring(gBackgroundOpacity).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"CustomBackground", gCustomBackgroundName.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"SongPreview", gSongPreviewEnabled ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"PreviewVolume", std::to_wstring(gPreviewVolume).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"BufferFrames", std::to_wstring(gSoundBufferFrames).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"OutputMode", std::to_wstring(gAudioOutputMode).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"System", L"CpuLimitPercent", std::to_wstring(gCpuLimitPercent).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"System", L"MemoryLimitPercent", std::to_wstring(gMemoryLimitPercent).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"System", L"GpuLimitPercent", std::to_wstring(gGpuLimitPercent).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"System", L"ShowUsage", gShowResourceUsage ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"System", L"CpuPerformanceMode", gCpuPerformanceMode ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"DirectComposition", gDirectCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display",L"Lr2Stretch",gLr2Stretch?L"1":L"0",gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display",L"Lr2UpscaleFilter",std::to_wstring(int(gLr2UpscaleFilter)).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"GpuRendering", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
+    bms::ProfileUpdate profile(gSettingsFile); // writes changed values only
+    profile.write(L"Browse", L"Background", std::to_wstring(gBrowseBackgroundMode).c_str());
+    profile.write(L"Browse", L"KeyMode", std::to_wstring(static_cast<int>(gKeyModeFilter)).c_str());
+    profile.write(L"Browse", L"Difficulty", std::to_wstring(gDifficultyFilter).c_str());
+    profile.write(L"Browse", L"Sort", std::to_wstring(static_cast<int>(gSongSort)).c_str());
+    profile.write(L"Browse", L"Target", std::to_wstring(static_cast<int>(gTargetKind)).c_str());
+    profile.write(L"Browse", L"TargetRate", std::to_wstring(gDefaultTargetRate).c_str());
+    profile.write(L"Browse", L"Blur", std::to_wstring(gBackgroundBlur).c_str());
+    profile.write(L"Browse", L"Opacity", std::to_wstring(gBackgroundOpacity).c_str());
+    profile.write(L"Browse", L"CustomBackground", gCustomBackgroundName.c_str());
+    profile.write(L"Sound", L"SongPreview", gSongPreviewEnabled ? L"1" : L"0");
+    profile.write(L"Sound", L"PreviewVolume", std::to_wstring(gPreviewVolume).c_str());
+    profile.write(L"Sound", L"BufferFrames", std::to_wstring(gSoundBufferFrames).c_str());
+    profile.write(L"Sound", L"OutputMode", std::to_wstring(gAudioOutputMode).c_str());
+    profile.write(L"System", L"CpuLimitPercent", std::to_wstring(gCpuLimitPercent).c_str());
+    profile.write(L"System", L"MemoryLimitPercent", std::to_wstring(gMemoryLimitPercent).c_str());
+    profile.write(L"System", L"GpuLimitPercent", std::to_wstring(gGpuLimitPercent).c_str());
+    profile.write(L"System", L"ShowUsage", gShowResourceUsage ? L"1" : L"0");
+    profile.write(L"System", L"CpuPerformanceMode", gCpuPerformanceMode ? L"1" : L"0");
+    profile.write(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str());
+    profile.write(L"Display", L"DirectComposition", gDirectCompositionEnabled ? L"1" : L"0");
+    profile.write(L"Display",L"Lr2Stretch",gLr2Stretch?L"1":L"0");
+    profile.write(L"Display",L"Lr2UpscaleFilter",std::to_wstring(int(gLr2UpscaleFilter)).c_str());
+    profile.write(L"Display", L"GpuRendering", gCompositionEnabled ? L"1" : L"0");
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
     for (size_t i = 0; i < volumeKeys.size(); ++i)
-        WritePrivateProfileStringW(L"Sound", volumeKeys[i], std::to_wstring(gVolumes[i]).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"SelectBgmVolume", std::to_wstring(gSelectBgmVolume).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"AudioLatencyMs", std::to_wstring(gTimingOffsets.audioMs).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"NoteDisplayOffsetMs", std::to_wstring(gTimingOffsets.displayMs).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"JudgeOffsetMs", std::to_wstring(gTimingOffsets.judgeMs).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"AutoJudgeMode", std::to_wstring(gAutoJudgeMode).c_str(), gSettingsFile.c_str());
+        profile.write(L"Sound", volumeKeys[i], std::to_wstring(gVolumes[i]).c_str());
+    profile.write(L"Sound", L"SelectBgmVolume", std::to_wstring(gSelectBgmVolume).c_str());
+    profile.write(L"Sound", L"AudioLatencyMs", std::to_wstring(gTimingOffsets.audioMs).c_str());
+    profile.write(L"Display", L"NoteDisplayOffsetMs", std::to_wstring(gTimingOffsets.displayMs).c_str());
+    profile.write(L"Gameplay", L"JudgeOffsetMs", std::to_wstring(gTimingOffsets.judgeMs).c_str());
+    profile.write(L"Gameplay", L"AutoJudgeMode", std::to_wstring(gAutoJudgeMode).c_str());
     const std::wstring fps = std::to_wstring(gTargetFps);
     const std::wstring judgeOffset = std::to_wstring(gJudgeLineOffset);
     const std::wstring speed = std::to_wstring(static_cast<int>(std::lround(gNoteSpeed * 4)));
@@ -1242,50 +1244,50 @@ void saveDisplaySettings() {
     const std::wstring grooveGaugeMode = std::to_wstring(static_cast<int>(gGrooveGaugeMode));
     const std::wstring comboTextYOffset = std::to_wstring(gComboTextYOffset);
     const std::wstring judgementTextYOffset = std::to_wstring(gJudgementTextYOffset);
-    WritePrivateProfileStringW(L"Display", L"FPS", fps.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"NoteSubpixel", gNoteSubpixel ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"NvidiaReflex", gReflexRequested ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"NoteAntialias", gNoteAntialias ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"JudgeLineOffset", judgeOffset.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"SpeedSteps", speed.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"HiSpeedFix", std::to_wstring(static_cast<int>(gHiSpeedFix)).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"SelectFPS", std::to_wstring(gSelectFrameClock.fps()).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"JudgementProfile", judgementProfile.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay",L"SongIntroMs",nullptr,gSettingsFile.c_str()); // legacy key removed
-    WritePrivateProfileStringW(L"Gameplay",L"StartWait",std::to_wstring(gStartWaitEnabled).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay",L"PreviewStart",std::to_wstring(gPreviewStartMode).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay",L"TimingHintCondition",std::to_wstring(gTimingHintCondition).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Skin",L"JudgementMode",std::to_wstring(gSkinJudgementMode).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Skin",L"ComboMode",std::to_wstring(gSkinComboMode).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"ComboTextYOffset", comboTextYOffset.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"JudgementTextYOffset", judgementTextYOffset.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"FPS", fps.c_str());
+    profile.write(L"Display", L"NoteSubpixel", gNoteSubpixel ? L"1" : L"0");
+    profile.write(L"Display", L"NvidiaReflex", gReflexRequested ? L"1" : L"0");
+    profile.write(L"Display", L"NoteAntialias", gNoteAntialias ? L"1" : L"0");
+    profile.write(L"Display", L"JudgeLineOffset", judgeOffset.c_str());
+    profile.write(L"Display", L"SpeedSteps", speed.c_str());
+    profile.write(L"Display", L"HiSpeedFix", std::to_wstring(static_cast<int>(gHiSpeedFix)).c_str());
+    profile.write(L"Display", L"SelectFPS", std::to_wstring(gSelectFrameClock.fps()).c_str());
+    profile.write(L"Gameplay", L"JudgementProfile", judgementProfile.c_str());
+    profile.write(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str());
+    profile.write(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str());
+    profile.write(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str());
+    profile.write(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str());
+    profile.write(L"Gameplay",L"SongIntroMs",nullptr); // legacy key removed
+    profile.write(L"Gameplay",L"StartWait",std::to_wstring(gStartWaitEnabled).c_str());
+    profile.write(L"Gameplay",L"PreviewStart",std::to_wstring(gPreviewStartMode).c_str());
+    profile.write(L"Gameplay",L"TimingHintCondition",std::to_wstring(gTimingHintCondition).c_str());
+    profile.write(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str());
+    profile.write(L"Skin",L"JudgementMode",std::to_wstring(gSkinJudgementMode).c_str());
+    profile.write(L"Skin",L"ComboMode",std::to_wstring(gSkinComboMode).c_str());
+    profile.write(L"Gameplay", L"ComboTextYOffset", comboTextYOffset.c_str());
+    profile.write(L"Gameplay", L"JudgementTextYOffset", judgementTextYOffset.c_str());
     const std::wstring transparency = std::to_wstring(gLaneTransparency);
-    WritePrivateProfileStringW(L"Display", L"LaneTransparency", transparency.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"LaneTransparency", transparency.c_str());
     const std::wstring darkness = std::to_wstring(gBgaDarkness);
-    WritePrivateProfileStringW(L"Display", L"BGADarkness", darkness.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"BGADarkness", darkness.c_str());
     const std::wstring brightness = std::to_wstring(gBgaBrightness), screenMode = std::to_wstring(gScreenMode);
-    WritePrivateProfileStringW(L"Display", L"Brightness", brightness.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"ScreenMode", screenMode.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"Brightness", brightness.c_str());
+    profile.write(L"Display", L"ScreenMode", screenMode.c_str());
     const std::wstring resolutionWidth = gResolutionConfigured ? std::to_wstring(gResolutionWidth) : L"0";
     const std::wstring resolutionHeight = gResolutionConfigured ? std::to_wstring(gResolutionHeight) : L"0";
-    WritePrivateProfileStringW(L"Display", L"ResolutionWidth", resolutionWidth.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"ResolutionHeight", resolutionHeight.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"ResolutionWidth", resolutionWidth.c_str());
+    profile.write(L"Display", L"ResolutionHeight", resolutionHeight.c_str());
     const std::wstring cover = std::to_wstring(gLaneCoverPercent);
-    WritePrivateProfileStringW(L"Display", L"LaneCover", cover.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"LaneHidden", std::to_wstring(gLaneHiddenPercent).c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"LaneCover", cover.c_str());
+    profile.write(L"Display", L"LaneHidden", std::to_wstring(gLaneHiddenPercent).c_str());
     for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
         const std::wstring key = L"Separator" + std::to_wstring(i);
-        WritePrivateProfileStringW(L"Display", key.c_str(), gLaneSeparators[i] ? L"1" : L"0", gSettingsFile.c_str());
+        profile.write(L"Display", key.c_str(), gLaneSeparators[i] ? L"1" : L"0");
     }
     for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
         const std::wstring key = L"Lane" + std::to_wstring(lane);
         const std::wstring value = std::to_wstring(gLaneColors[lane%8]);
-        WritePrivateProfileStringW(L"NoteColors", key.c_str(), value.c_str(), gSettingsFile.c_str());
+        profile.write(L"NoteColors", key.c_str(), value.c_str());
     }
 }
 

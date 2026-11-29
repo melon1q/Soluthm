@@ -228,6 +228,10 @@ target_link_libraries(BmsSettingsPhase0Tests PRIVATE bms_core bms_song_selection
 add_test(NAME BmsSettingsPhase0Tests COMMAND BmsSettingsPhase0Tests
     "${CMAKE_SOURCE_DIR}/tests/fixtures/SettingsPhase0.ini" "${CMAKE_BINARY_DIR}/Validation/SettingsPhase0")
 set_tests_properties(BmsSettingsPhase0Tests PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+add_executable(BmsProfileUpdateTests tests/ProfileUpdateTests.cpp)
+target_include_directories(BmsProfileUpdateTests PRIVATE src)
+add_test(NAME BmsProfileUpdateTests COMMAND BmsProfileUpdateTests)
+
 add_executable(BmsSettingsControllerTests tests/SettingsControllerTests.cpp)
 add_test(NAME BmsSettingsControllerTests COMMAND BmsSettingsControllerTests)
 
