@@ -51,8 +51,8 @@ bool decodeOggFile(const std::filesystem::path& path, std::vector<int16_t>& pcm,
     short* decoded = nullptr;
     const int sourceFrames = stb_vorbis_decode_memory(encoded.data(), static_cast<int>(encoded.size()),
         &sourceChannels, &sourceRate, &decoded);
+    const std::unique_ptr<short, decltype(&free)> ownedDecoded(decoded, &free);
     if (sourceFrames <= 0 || !decoded || sourceChannels <= 0 || sourceRate <= 0) {
-        if (decoded) free(decoded);
         error = L"OGG Vorbis 음원을 디코딩할 수 없습니다: " + path.wstring();
         return false;
     }
@@ -60,7 +60,6 @@ bool decodeOggFile(const std::filesystem::path& path, std::vector<int16_t>& pcm,
     const uint64_t outputFrames = (static_cast<uint64_t>(sourceFrames) * outputRate + static_cast<uint32_t>(sourceRate) / 2) /
         static_cast<uint32_t>(sourceRate);
     if (outputFrames == 0 || outputFrames > (512ull * 1024ull * 1024ull) / (outputChannels * sizeof(int16_t))) {
-        free(decoded);
         error = L"디코딩된 OGG 음원이 메모리 한도를 넘었습니다: " + path.wstring();
         return false;
     }
@@ -79,7 +78,6 @@ bool decodeOggFile(const std::filesystem::path& path, std::vector<int16_t>& pcm,
             pcm[static_cast<size_t>(frame) * outputChannels + channel] = static_cast<int16_t>(std::clamp(sample, -32768.0f, 32767.0f));
         }
     }
-    free(decoded);
     return true;
 }
 
@@ -165,6 +163,10 @@ void AudioEngine::configureDecodeRate() {
 }
 
 bool AudioEngine::loadEffect(const std::wstring& effectId, const std::filesystem::path& path, std::wstring& error) {
+    if (worker_.joinable() || running_) {
+        error = L"오디오 출력을 멈춘 뒤 효과음을 바꿀 수 있습니다.";
+        return false;
+    }
     configureDecodeRate();
     auto audio = std::make_shared<AudioData>();
     if (!decodeFile(path, *audio, error)) return false;
@@ -173,6 +175,7 @@ bool AudioEngine::loadEffect(const std::wstring& effectId, const std::filesystem
 }
 
 void AudioEngine::loadDiagnosticBeep() {
+    if (worker_.joinable() || running_) return;
     configureDecodeRate();auto tone=std::make_shared<AudioData>();
     const size_t frames=static_cast<size_t>(sampleRate_*.045);tone->pcm.resize(frames*2);
     for(size_t i=0;i<frames;++i) {
@@ -787,7 +790,18 @@ void AudioEngine::workerLoop() {
         if (result != WAIT_OBJECT_0 + 1 && result != WAIT_TIMEOUT) continue;
         std::lock_guard lock(deviceMutex_);
         if (paused_) continue;
-        if (!renderAvailable()) {
+        bool outputFailed;
+        if (result == WAIT_TIMEOUT && exclusiveModeActive_.load(std::memory_order_relaxed)) {
+            // Exclusive event-driven buffers may only be filled when signaled.
+            // Probe the stream so a disconnected device can still be detected.
+            UINT32 padding{};
+            const HRESULT status = audioClient_->GetCurrentPadding(&padding);
+            outputFailed = status == AUDCLNT_E_DEVICE_INVALIDATED ||
+                status == AUDCLNT_E_RESOURCES_INVALIDATED || status == AUDCLNT_E_SERVICE_NOT_RUNNING;
+        } else {
+            outputFailed = !renderAvailable();
+        }
+        if (outputFailed) {
 #ifdef BMS_PERF_DIAGNOSTICS
             ++renderFailures_;
 #endif

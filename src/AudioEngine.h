@@ -38,7 +38,7 @@ public:
     void adoptPreparedSong(AudioEngine& loader);
     bool loadEffect(const std::wstring& effectId, const std::filesystem::path& path, std::wstring& error);
     // Call only while output is stopped: the render thread reads the effect bank without a lock.
-    void unloadEffect(const std::wstring& effectId) { if (!running_) effects_.erase(effectId); }
+    void unloadEffect(const std::wstring& effectId) { if (!running_ && !worker_.joinable()) effects_.erase(effectId); }
     bool hasEffect(const std::wstring& effectId) const { return effects_.count(effectId) != 0; }
     void loadDiagnosticBeep();
     bool start(std::wstring& error);

@@ -216,14 +216,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildPartialLoadSummary();
             rebuildChartRecordKeys();
             buildSongGroups();
-            std::vector<bms::Chart> previews;
+            std::vector<size_t> previews;
             for (const auto& group : gSongSelection.groups()) {
                 const auto& chart = gCharts[group.previewChartIndex];
                 if (!chart.playable && chart.previewAudio.empty()) continue;
-                previews.push_back(chart);
-                previews.back().bitmaps.clear(); previews.back().bga.clear(); previews.back().bgaClips.clear(); previews.back().tempos.clear();
+                previews.push_back(group.previewChartIndex);
             }
-            gSongPreview.prewarm(std::move(previews));
+            gSongPreview.prewarm(gCharts, previews);
             gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);const auto restored=gSongFolders.restoreSaved(gCharts);
             rebuildSongRows(restoreLibraryChart(restored));
             startLibraryValidation();
@@ -739,10 +738,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
-        saveLibraryNavigation();gSongIndexWorker.cancel();gTableRefresh.stop();
+        gTableRefresh.stop();saveLibraryNavigation();gSongIndexWorker.cancel();
         KillTimer(window,ID_CONTROLLER_POLL);gController.reconnect(nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         unloadSkinSelection();
+        gSkinPreviewRender.stop();
 #endif
         settingsController().clearPending();
         gRmlSettingsPage.close();
@@ -764,10 +764,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         KillTimer(window,ID_LR2_RESULT_ANIMATION);
 #endif
         gCompositionPresenter.reset();
+        if (gPracticeWindow) DestroyWindow(gPracticeWindow);
+        gPracticePreview.reset();
         gAudio.stop();
         gSongPreview.shutdown();
         gSelectionAudio.shutdown();
-        gBrowseBackdrop.reset();
+        gBrowseBackdrop.shutdown();
         gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
         restoreFullscreenDisplay();

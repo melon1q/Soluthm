@@ -19,7 +19,11 @@ class SongPreview {
     std::condition_variable changed_;
     std::thread worker_;
     std::optional<bms::Chart> requested_;
-    std::deque<bms::Chart> warmup_;
+    struct WarmupEntry {
+        std::filesystem::path path;
+        std::optional<std::pair<double, double>> previewRange;
+    };
+    std::deque<WarmupEntry> warmup_;
     std::unordered_map<std::wstring, Prepared> cache_;
     std::shared_ptr<std::atomic_bool> warmCancelled_ = std::make_shared<std::atomic_bool>(false);
     std::wstring desiredKey_, activeKey_, inFlightKey_;
@@ -50,13 +54,20 @@ class SongPreview {
         if (FAILED(com)) return;
         for (;;) {
             bms::Chart chart;
+            std::optional<std::pair<double, double>> warmupRange;
             std::shared_ptr<std::atomic_bool> cancellation;
             {
                 std::unique_lock lock(mutex_);
                 changed_.wait(lock, [&] { return stopping_ || requested_.has_value() || (!warmupPaused_ && !warmup_.empty()); });
                 if (stopping_) break;
                 if (requested_) { chart = std::move(*requested_); requested_.reset(); cancellation = cancelled_; }
-                else { chart = std::move(warmup_.front()); warmup_.pop_front(); cancellation = warmCancelled_; }
+                else {
+                    chart.path = std::move(warmup_.front().path);
+                    warmupRange = warmup_.front().previewRange;
+                    warmup_.pop_front();
+                    chart.catalogOnly = true;
+                    cancellation = warmCancelled_;
+                }
                 if (cache_.contains(chart.path.wstring()) || (!activeKey_.empty() && chart.path.wstring() == activeKey_)) continue;
                 inFlightKey_ = chart.path.wstring();
                 inFlightCancellation_ = cancellation;
@@ -64,6 +75,10 @@ class SongPreview {
             std::wstring error;
             try {
                 if(chart.catalogOnly)chart=bms::BmsParser().parse(chart.path).chart;
+                if (warmupRange) {
+                    chart.previewStartSeconds = warmupRange->first;
+                    chart.previewDurationSeconds = warmupRange->second;
+                }
                 Prepared result; result.audio = std::make_unique<AudioEngine>(); result.cancellation = cancellation;
                 result.start = chart.previewStartSeconds; result.length = chart.previewDurationSeconds;
                 auto candidates = chart.previewAudioCandidates;
@@ -115,9 +130,18 @@ public:
     std::wstring lastError() { std::lock_guard lock(mutex_); return error_; }
     double chartTime(double fallback) const { return playing() ? active_->chartOffset + active_->audio->positionSeconds() : fallback; }
     bool cached(const std::filesystem::path& path) { std::lock_guard lock(mutex_); return cache_.contains(path.wstring()) || (!activeKey_.empty() && activeKey_ == path.wstring()); }
-    void prewarm(std::vector<bms::Chart> charts) {
+    void prewarm(const std::vector<bms::Chart>& charts, const std::vector<size_t>& indices) {
         clearCache();
-        { std::lock_guard lock(mutex_); for (auto& chart : charts) warmup_.push_back(std::move(chart)); warmupPaused_ = false; }
+        {
+            std::lock_guard lock(mutex_);
+            for (const auto index : indices) {
+                const auto& chart = charts[index];
+                WarmupEntry entry{chart.path};
+                if (!chart.catalogOnly) entry.previewRange.emplace(chart.previewStartSeconds, chart.previewDurationSeconds);
+                warmup_.push_back(std::move(entry));
+            }
+            warmupPaused_ = false;
+        }
         if (!worker_.joinable()) worker_ = std::thread(&SongPreview::workerLoop, this);
         changed_.notify_one();
     }

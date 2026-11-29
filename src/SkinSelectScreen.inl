@@ -27,32 +27,42 @@ struct SkinPreviewRender {
     struct Job { std::filesystem::path skin, output; sevenmania::skin::lr2::ScreenType type{}; sevenmania::skin::lr2::SkinChoices choices; };
     std::thread worker;
     std::mutex mutex;
+    std::condition_variable changed;
     std::optional<Job> pending;
-    std::atomic_bool running{false}, stopping{false};
+    bool stopping{};
+    HWND notifyWindow{};
     std::set<std::wstring> failed; // outputs that could not be drawn; not retried this session
-    void start(Job job) {
-        { std::lock_guard lock(mutex); pending = std::move(job); }
-        if (running) return; // picked up when the current one ends
-        if (worker.joinable()) worker.join();
-        running = true;
+    void start(Job job, HWND window) {
+        { std::lock_guard lock(mutex); pending = std::move(job); notifyWindow = window; }
+        changed.notify_one();
+        if (worker.joinable()) return;
         worker = std::thread([this] {
             const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             for (;;) {
                 std::optional<Job> next;
-                { std::lock_guard lock(mutex); next.swap(pending); }
-                if (!next || stopping) break;
-                std::string error;
-                if (!sevenmania::skin::lr2::renderThumbnail(next->skin, next->type, next->choices, next->output, error)) {
-                    std::lock_guard lock(mutex); failed.insert(next->output.wstring());
+                {
+                    std::unique_lock lock(mutex);
+                    changed.wait(lock, [this] { return stopping || pending.has_value(); });
+                    if (stopping) break;
+                    next.swap(pending);
                 }
-                if (gSkinSelectWindow) PostMessageW(gSkinSelectWindow, WM_SKIN_PREVIEW_READY, 0, 0);
+                std::string error;
+                const bool rendered = sevenmania::skin::lr2::renderThumbnail(next->skin, next->type, next->choices, next->output, error);
+                std::lock_guard lock(mutex);
+                if (!rendered) failed.insert(next->output.wstring());
+                if (notifyWindow) PostMessageW(notifyWindow, WM_SKIN_PREVIEW_READY, 0, 0);
             }
             if (SUCCEEDED(com)) CoUninitialize();
-            running = false;
         });
     }
     bool hasFailed(const std::filesystem::path& output) { std::lock_guard lock(mutex); return failed.contains(output.wstring()); }
-    void stop() { stopping = true; if (worker.joinable()) worker.join(); stopping = false; }
+    void clearWindow() { std::lock_guard lock(mutex); notifyWindow = nullptr; pending.reset(); }
+    void stop() {
+        { std::lock_guard lock(mutex); stopping = true; notifyWindow = nullptr; pending.reset(); }
+        changed.notify_one();
+        if (worker.joinable()) worker.join();
+        stopping = false;
+    }
     ~SkinPreviewRender() { stop(); }
 } gSkinPreviewRender;
 std::map<std::wstring, std::filesystem::path> gSkinPreviewFound; // skin file -> picture beside it (or empty)
@@ -80,7 +90,7 @@ void showSkinPreview(const std::filesystem::path& skin, sevenmania::skin::lr2::S
             gSkinSelectPage.setText("preview-note", "미리보기를 만들지 못했습니다");
             return;
         } else {
-            gSkinPreviewRender.start({skin, rendered, type, choices});
+            gSkinPreviewRender.start({skin, rendered, type, choices}, gSkinSelectWindow);
             gSkinSelectPage.setImage("preview", "");
             gSkinSelectPage.setText("preview-note", "미리보기 만드는 중...");
             return;
@@ -276,6 +286,7 @@ LRESULT CALLBACK skinSelectWindowProc(HWND window, UINT message, WPARAM wParam, 
     case WM_SKIN_PREVIEW_READY: syncSkinSelect(); return 0;
     case WM_CLOSE: DestroyWindow(window); return 0;
     case WM_DESTROY:
+        gSkinPreviewRender.clearWindow();
         gSkinSelectPage.close();
         gSkinSelectWindow = nullptr;
         if (IsWindow(gWindow)) { SetForegroundWindow(gWindow); SetFocus(gList ? gList : gWindow); }
