@@ -706,42 +706,40 @@ std::filesystem::path gSettingsFile;
 constexpr UINT_PTR ID_SONG_LIST_ANIMATION = 0xB501;
 constexpr UINT_PTR ID_PAUSE_PRESENT_RETRY = 0xB502;
 constexpr UINT_PTR ID_BENCHMARK_NEXT = 0xB50F;
-constexpr auto songListRepeatInitialDelay = std::chrono::milliseconds(220);
+constexpr auto songListRepeatInitialDelay = std::chrono::milliseconds(300);
 constexpr auto songListRepeatInterval = std::chrono::milliseconds(50);
-constexpr double songListSpringOmega = 75.0;
+constexpr auto songListPointerSlide = std::chrono::milliseconds(120);
 constexpr int songListFallbackRowHeight = 58;
-struct SongListScrollSpring {
-    double position{}, target{}, velocity{};
-    std::chrono::steady_clock::time_point lastUpdate{};
+struct SongListScroll {
+    using Clock = std::chrono::steady_clock;
+    double position{}, target{}, startPosition{};
+    Clock::time_point started{}, ends{};
     bool animating{};
 
-    void snap(double value, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
-        position = target = value; velocity = 0.0; lastUpdate = now; animating = false;
+    void snap(double value) {
+        position = target = startPosition = value;
+        animating = false;
     }
-    bool advance(std::chrono::steady_clock::time_point now) {
-        if (!animating) return false;
-        if (lastUpdate == std::chrono::steady_clock::time_point{}) { lastUpdate = now; return true; }
-        const double dt = std::max(0.0, std::chrono::duration<double>(now - lastUpdate).count());
-        lastUpdate = now;
-        if (dt <= 0.0) return true;
-        if (dt >= 1.0) { snap(target, now); return false; }
-        const double error = position - target;
-        const double c = velocity + songListSpringOmega * error;
-        const double decay = std::exp(-songListSpringOmega * dt);
-        position = target + (error + c * dt) * decay;
-        velocity = (velocity - songListSpringOmega * c * dt) * decay;
-        const double nextError = position - target;
-        if ((error > 0.0 && nextError <= 0.0) || (error < 0.0 && nextError >= 0.0)) {
-            snap(target, now);
-            return false;
-        }
-        if (std::abs(position - target) < 0.001 && std::abs(velocity) < 0.05) snap(target, now);
-        return animating;
+    double positionAt(Clock::time_point now) const {
+        if (!animating) return position;
+        const double elapsed = std::chrono::duration<double>(now - started).count();
+        const double duration = std::chrono::duration<double>(ends - started).count();
+        return std::lerp(startPosition, target, std::clamp(elapsed / duration, 0.0, 1.0));
     }
-    void retarget(double next, std::chrono::steady_clock::time_point now) {
-        advance(now); target = next;
-        if (!animating && std::abs(position - target) < 0.001) { snap(next, now); return; }
-        if (lastUpdate == std::chrono::steady_clock::time_point{}) lastUpdate = now;
+    void advance(Clock::time_point now) {
+        if (!animating) return;
+        if (now >= ends) snap(target);
+        else position = positionAt(now);
+    }
+    void retarget(double next, Clock::time_point now, std::chrono::milliseconds duration) {
+        if (duration.count() <= 0) { snap(next); return; }
+        if (next == target) return;
+        advance(now);
+        if (position == next) { snap(next); return; }
+        startPosition = position;
+        target = next;
+        started = now;
+        ends = now + duration;
         animating = true;
     }
     void rebaseCycles(int rowCount) {
@@ -750,16 +748,22 @@ struct SongListScrollSpring {
         if (cycleOffset == 0.0) return;
         position -= cycleOffset;
         target -= cycleOffset;
+        startPosition -= cycleOffset;
     }
 };
-SongListScrollSpring gSongListScroll;
+SongListScroll gSongListScroll;
 UINT gSongListHeldKey{};
 std::chrono::steady_clock::time_point gSongListNextRepeat{};
 int gSongListWheelRemainder{};
 constexpr std::int64_t songListInvalidRenderWindow = std::numeric_limits<std::int64_t>::min();
 std::int64_t gSongListRenderWindowStart{songListInvalidRenderWindow};
 int gSongListRenderWindowSize{};
+UINT gSongListTimerInterval{};
 void scheduleSongListAnimationTimer();
+void stopSongListAnimationTimer() {
+    if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    gSongListTimerInterval = 0;
+}
 void clearSongListHeldKey();
 AudioEngine gAudio;
 bool gPlaying = false;
@@ -1977,7 +1981,7 @@ bms::SongSortKey songSortKey(size_t groupIndex) {
 }
 void rebuildSongRows(int preferred = -1) {
     clearSongListHeldKey();
-    if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    stopSongListAnimationTimer();
     gSongListScroll.snap(0.0);
     gSongListRenderWindowStart = songListInvalidRenderWindow;
     gSongListRenderWindowSize = 0;
@@ -2093,9 +2097,11 @@ DWORD transitionWaitMilliseconds() {return gTransitionFrameClock.waitMillisecond
 void scheduleSongListAnimationTimer() {
     if (!gWindow || gPlaying || gShowingResult || gLoading) return;
     const auto now = std::chrono::steady_clock::now();
-    if (gSongListScroll.animating || gSongListHeldKey || gBrowseDifficultyCarousel.active(now))
-        SetTimer(gWindow, ID_SONG_LIST_ANIMATION, songListAnimationIntervalMs(), nullptr);
-    else KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    if (gSongListScroll.animating || gSongListHeldKey || gBrowseDifficultyCarousel.active(now)) {
+        const UINT interval = songListAnimationIntervalMs();
+        if (interval != gSongListTimerInterval && SetTimer(gWindow, ID_SONG_LIST_ANIMATION, interval, nullptr))
+            gSongListTimerInterval = interval;
+    } else if (gSongListTimerInterval) stopSongListAnimationTimer();
 }
 
 void clearSongListHeldKey() {
@@ -2138,18 +2144,15 @@ SongListVisualHit songListHitTestAtVisualY(int y) {
     return {wrapSongListRow(virtualRow, count), virtualRow};
 }
 
-void beginSongListScroll(std::int64_t virtualRow) {
-    const int count = gList ? ListView_GetItemCount(gList) : 0;
-    if (count <= 0) return;
-    if (!gRmlSongList.enabled()) {
-        ListView_EnsureVisible(gList, wrapSongListRow(virtualRow, count), FALSE);
-        return;
-    }
-    gSongListScroll.retarget(static_cast<double>(virtualRow), std::chrono::steady_clock::now());
-    scheduleSongListAnimationTimer();
+bool smoothSongListActive() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (gLr2SelectActive) return true;
+#endif
+    return gRmlSongList.enabled();
 }
 
-bool selectSongListRow(int row, std::int64_t virtualRow, bool playClick = true) {
+bool selectSongListRow(int row, std::int64_t virtualRow, bool playClick = true,
+    std::chrono::milliseconds duration = songListPointerSlide) {
     if (!gList || row < 0 || row >= ListView_GetItemCount(gList)) return false;
     const int current = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
     if (current != row) {
@@ -2158,21 +2161,31 @@ bool selectSongListRow(int row, std::int64_t virtualRow, bool playClick = true) 
     }
     if (playClick) gAudio.triggerEffect(L"click");
     else if(current!=row)gAudio.triggerEffect(L"songlistscroll");
-    beginSongListScroll(virtualRow);
+    if (smoothSongListActive()) {
+        gSongListScroll.retarget(static_cast<double>(virtualRow), std::chrono::steady_clock::now(), duration);
+        scheduleSongListAnimationTimer();
+    } else {
+        gSongListScroll.snap(row);
+        ListView_EnsureVisible(gList, row, FALSE);
+    }
     return true;
 }
 
-bool navigateSongList(int direction, int steps = 1) {
+bool navigateSongList(int direction, int steps, std::chrono::milliseconds duration) {
     if (!gList || steps <= 0) return false;
     const int count = ListView_GetItemCount(gList);
     if (count <= 0) return false;
     const int current = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
-    const double base = current < 0 ? (direction > 0 ? -1.0 : 0.0) :
-        gRmlSongList.enabled() ? gSongListScroll.target : static_cast<double>(current);
-    const double nextVisualTarget = base + static_cast<double>(direction) * steps;
-    const auto virtualRow = static_cast<std::int64_t>(std::llround(nextVisualTarget));
+    if (count == 1 && current >= 0) return false;
+    auto base = static_cast<std::int64_t>(std::llround(gSongListScroll.target));
+    if (current < 0) base = direction > 0 ? -1 : 0;
+    else if (!smoothSongListActive() || wrapSongListRow(base, count) != current) {
+        base = current;
+        gSongListScroll.snap(static_cast<double>(current));
+    }
+    const auto virtualRow = base + static_cast<std::int64_t>(direction) * steps;
     const int next = wrapSongListRow(virtualRow, count);
-    return selectSongListRow(next, virtualRow, false);
+    return selectSongListRow(next, virtualRow, false, duration);
 }
 
 void tickSongListAnimations() {
@@ -2180,30 +2193,33 @@ void tickSongListAnimations() {
     if (gPlaying || gShowingResult || gLoading) {
         clearSongListHeldKey();
         gSongListScroll.animating = false;
-        KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+        stopSongListAnimationTimer();
         return;
     }
     const auto now = std::chrono::steady_clock::now();
     const bool carouselActive = gBrowseDifficultyCarousel.active(now);
+    const double previousPosition = gSongListScroll.position;
+    gSongListScroll.advance(now);
     bool selectionChanged = false;
     if (gSongListHeldKey && now >= gSongListNextRepeat) {
         const auto late = std::chrono::duration_cast<std::chrono::milliseconds>(now - gSongListNextRepeat);
         const int dueSteps = std::clamp(1 + static_cast<int>(late.count() / songListRepeatInterval.count()), 1, 16);
-        selectionChanged = navigateSongList(gSongListHeldKey == VK_DOWN ? 1 : -1, dueSteps);
-        if (selectionChanged) gSongListNextRepeat = now + songListRepeatInterval;
+        const auto nextRepeat = std::max(gSongListNextRepeat + songListRepeatInterval * dueSteps,
+            now + std::chrono::milliseconds(1));
+        selectionChanged = navigateSongList(gSongListHeldKey == VK_DOWN ? 1 : -1, dueSteps,
+            std::chrono::ceil<std::chrono::milliseconds>(nextRepeat - now));
+        if (selectionChanged) gSongListNextRepeat = nextRepeat;
         else clearSongListHeldKey();
     }
-    const double previousPosition = gSongListScroll.position;
-    const bool scrollActive = gSongListScroll.advance(now);
-    gSongListScroll.rebaseCycles(ListView_GetItemCount(gList));
     const bool positionChanged = std::abs(gSongListScroll.position - previousPosition) >= 0.0001;
+    gSongListScroll.rebaseCycles(ListView_GetItemCount(gList));
     if (positionChanged || selectionChanged) {
         InvalidateRect(gList, nullptr, FALSE);
         UpdateWindow(gList);
     }
     if (carouselActive) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
-    if (scrollActive || carouselActive || gSongListHeldKey) scheduleSongListAnimationTimer();
-    else KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    if (gSongListScroll.animating || carouselActive || gSongListHeldKey) scheduleSongListAnimationTimer();
+    else stopSongListAnimationTimer();
 }
 
 bool cycleSelectedVariant(int delta) {
@@ -2489,7 +2505,7 @@ void showBrowseView() {
     gSongListScroll.snap(static_cast<double>(std::max(0, ListView_GetNextItem(gList, -1, LVNI_SELECTED))));
     gSongListRenderWindowStart = songListInvalidRenderWindow;
     gSongListRenderWindowSize = 0;
-    if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    stopSongListAnimationTimer();
     restorePracticeNotes();
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
@@ -2556,7 +2572,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     if(!bms::gameplayModeAllowed(gCharts[index])){setStatus(bms::gameplayModeBlockReason(gCharts[index]));return;}
     clearSongListHeldKey();
     gSongListScroll.animating = false;
-    if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    stopSongListAnimationTimer();
     const auto path = gCharts[static_cast<size_t>(index)].path;
     std::error_code sourceError;
     if(!std::filesystem::is_regular_file(path,sourceError)){setStatus(L"채보가 이동되었거나 라이브러리가 연결되지 않았습니다. F5로 새로고침하세요.");return;}
@@ -4677,21 +4693,14 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
             const int notches = gSongListWheelRemainder / WHEEL_DELTA;
             gSongListWheelRemainder -= notches * WHEEL_DELTA;
             if (notches != 0) {
-                const int count = ListView_GetItemCount(window);
-                const int steps = 1;
-                const long long requested = static_cast<long long>(notches) * steps;
-                const int boundedSteps = static_cast<int>(std::clamp(std::abs(requested), 1LL, static_cast<long long>(std::max(1, count))));
-                navigateSongList(requested > 0 ? -1 : 1, boundedSteps);
+                navigateSongList(notches > 0 ? -1 : 1, std::abs(notches), songListPointerSlide);
             }
             return 0;
         }
-        if (message == WM_KEYUP && (wParam == VK_UP || wParam == VK_DOWN)) {
-            if (gSongListHeldKey == wParam) { clearSongListHeldKey(); scheduleSongListAnimationTimer(); }
-            return 0;
-        }
-        if ((message == WM_KILLFOCUS || message == WM_CANCELMODE || message == WM_CAPTURECHANGED) && gSongListHeldKey) {
-            clearSongListHeldKey(); scheduleSongListAnimationTimer();
-        }
+    }
+    if (message == WM_KEYUP && (wParam == VK_UP || wParam == VK_DOWN)) {
+        if (gSongListHeldKey == wParam) { clearSongListHeldKey(); scheduleSongListAnimationTimer(); }
+        return 0;
     }
     // Give the list the full client width without a scrollbar gutter.
     if (message == WM_KEYDOWN && !gLoading && wParam == VK_TAB) {
@@ -4707,7 +4716,7 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
             const auto now = std::chrono::steady_clock::now();
             const UINT direction = static_cast<UINT>(wParam);
             clearSongListHeldKey();
-            const bool moved = navigateSongList(direction == VK_DOWN ? 1 : -1);
+            const bool moved = navigateSongList(direction == VK_DOWN ? 1 : -1, 1, songListRepeatInitialDelay);
             if (moved) {
                 gSongListHeldKey = direction;
                 gSongListNextRepeat = now + songListRepeatInitialDelay;

@@ -159,31 +159,6 @@ int lr2ChartLevel(const bms::Chart& chart) {
     return level?static_cast<int>(std::clamp(double(*level),0.,9999.)):-1;
 }
 
-// Rows the list still has to travel after the selection moved, for the bar slide.
-float lr2SelectScroll(int selected,int count) {
-    constexpr double slideMilliseconds=120;
-    static int lastSelected=-1,lastCount=0;
-    static float from=0;
-    static Lr2SelectClock::time_point moved{};
-    const auto now=Lr2SelectClock::now();
-    const auto remaining=[&] {
-        const double age=std::chrono::duration<double,std::milli>(now-moved).count();
-        return moved==Lr2SelectClock::time_point{}||age>=slideMilliseconds?0.f:from*float(1-age/slideMilliseconds);
-    };
-    if(count!=lastCount||lastSelected<0||selected<0) {
-        // A different list, not a move within it.
-        from=0;moved={};
-    } else if(selected!=lastSelected) {
-        int delta=selected-lastSelected;
-        if(delta>count/2)delta-=count;
-        else if(delta<-count/2)delta+=count;
-        from=std::clamp(remaining()+float(delta),-1.f,1.f);
-        moved=now;
-    }
-    lastSelected=selected;lastCount=count;
-    return remaining();
-}
-
 sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2::PreviewScene& scene,int width,int height) {
     using namespace sevenmania::skin::lr2;
     SelectFrame frame;
@@ -262,7 +237,6 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     const int count=ListView_GetItemCount(gList);
     const int selected=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     frame.canScroll=count>1;
-    frame.scroll=lr2SelectScroll(selected,count);
     POINT cursor{};
     RECT client{};
     if(GetForegroundWindow()==gWindow&&GetCursorPos(&cursor)&&ScreenToClient(gWindow,&cursor)&&
@@ -271,6 +245,21 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     }
     if(count>1&&selected>=0)frame.listPosition=float(selected)/(count-1);
     if(count<=0||selected<0)return frame;
+    if (!frame.songSelected) {
+        wchar_t label[1024]{};
+        ListView_GetItemText(gList, selected, 1, label, 1024);
+        frame.song.songText[0] = label;
+        frame.song.songText[2] = label;
+    }
+    int barCenterRow = selected;
+    const auto target = static_cast<std::int64_t>(std::llround(gSongListScroll.target));
+    if (frame.canScroll && wrapSongListRow(target, count) == selected) {
+        // Whole rows change the content of the slots. The fraction moves them between skin positions.
+        const double remaining = gSongListScroll.target - gSongListScroll.positionAt(now);
+        const auto wholeRows = static_cast<std::int64_t>(remaining);
+        barCenterRow = wrapSongListRow(target - wholeRows, count);
+        frame.scroll = static_cast<float>(remaining - static_cast<double>(wholeRows));
+    }
     const auto& groups=gSongSelection.groups();
     if(const int group=selectedGroupIndex();frame.songSelected&&group>=0&&group<static_cast<int>(groups.size())) {
         for(const auto chartIndex:groups[static_cast<std::size_t>(group)].chartIndices) {
@@ -292,7 +281,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     for(const int slot:slots) {
         const auto bar=scene.selectBar(slot,width,height);
         if(!bar)continue;
-        const int row=wrapSongListRow(selected+slot-scene.selectCenter(),count);
+        const int row=wrapSongListRow(static_cast<std::int64_t>(barCenterRow)+slot-scene.selectCenter(),count);
         if(row<0||row>=count||shown[static_cast<std::size_t>(row)])continue;
         shown[static_cast<std::size_t>(row)]=true;
         LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
@@ -316,10 +305,6 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
             wchar_t label[1024]{};
             ListView_GetItemText(gList,row,1,label,1024);
             visual.title=label;visual.body=1;
-            if(slot==scene.selectCenter()&&!frame.songSelected) {
-                frame.song.songText[0]=visual.title;
-                frame.song.songText[2]=visual.title;
-            }
         }
     }
     return frame;
@@ -388,7 +373,8 @@ void updateLr2Slider(const sevenmania::skin::lr2::SelectControl& control,POINT p
         const int count=ListView_GetItemCount(gList);
         if(count<=1)return;
         const int row=static_cast<int>(std::lround(double(value)*(count-1)));
-        if(row!=ListView_GetNextItem(gList,-1,LVNI_SELECTED))selectSongListRow(row,row,false);
+        if(row!=ListView_GetNextItem(gList,-1,LVNI_SELECTED))
+            selectSongListRow(row,row,false,std::chrono::milliseconds::zero());
     } else {
         const int channel=lr2VolumeChannels[control.slider-17];
         const int percent=static_cast<int>(std::lround(value*100.f));
@@ -545,7 +531,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         gSongListWheelRemainder+=GET_WHEEL_DELTA_WPARAM(wParam);
         const int notches=gSongListWheelRemainder/WHEEL_DELTA;
         gSongListWheelRemainder%=WHEEL_DELTA;
-        if(notches)navigateSongList(notches>0?-1:1,std::abs(notches));
+        if(notches)navigateSongList(notches>0?-1:1,std::abs(notches),songListPointerSlide);
         return true;
     }
     // Right click turns a stepping button the other way (hi-speed down, the previous gauge, ...).
@@ -584,7 +570,11 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
             return true;
         }
         if(control->row>=0) {
-            if(selectSongListRow(control->row,control->row)) {
+            const int count = ListView_GetItemCount(gList);
+            if (count <= 0) return true;
+            const double position = gSongListScroll.positionAt(Lr2SelectClock::now());
+            const auto cycle = std::llround((position - control->row) / count);
+            if(selectSongListRow(control->row,control->row + cycle * count)) {
                 if(message==WM_LBUTTONDBLCLK)beginSelectedChart();
                 else InvalidateRect(gWindow,nullptr,FALSE);
             }
