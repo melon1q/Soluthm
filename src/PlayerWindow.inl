@@ -276,7 +276,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildSongRows(gBrowseSelections[gShowHiddenCharts ? 1 : 0]);
             return 0;
         case ID_HELP:
-            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\n재생 중 F5: 즉시 재시작 / Esc: 일시정지 창\r\n일시정지 중 방향키: 메뉴 선택, Enter: 선택, Esc: 재개, R: 재시작, Q: 곡 선택으로\r\n일시정지 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\n일시정지 중 PageDown/PageUp: 레인 가드 낮추기/올리기 (5% 단위)\r\n재생 중 PageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
+            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\nF6 / F7: 선택 곡의 최고 기록 / 최근 플레이 리플레이 보기\r\n재생 중 F5: 즉시 재시작 / Esc: 일시정지 창\r\n일시정지 중 방향키: 메뉴 선택, Enter: 선택, Esc: 재개, R: 재시작, Q: 곡 선택으로\r\n일시정지 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\n일시정지 중 PageDown/PageUp: 레인 가드 낮추기/올리기 (5% 단위)\r\n재생 중 PageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
             return 0;
         }
         break;
@@ -451,7 +451,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if(gLr2SelectFadeAt!=std::chrono::steady_clock::time_point{}&&selectedIndex()==gLr2SelectFadeIndex&&
                !gPlaying&&!gLoading&&!gShowingResult&&!gSettingsWindow) {
                 gLr2SelectFadeFinishing=true;
-                beginSelectedChart(gLr2SelectFadePractice,gLr2SelectFadeAutoplay);
+                beginSelectedChart(gLr2SelectFadePractice,gLr2SelectFadeAutoplay,std::move(gLr2SelectFadeReplay));
                 gLr2SelectFadeFinishing=false;
             }
             gLr2SelectFadeAt={};

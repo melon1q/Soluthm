@@ -57,7 +57,7 @@ struct PlayFrame {
     // Keys of the chart being played: 7, 5, 14, 10 or 9.
     int keys=7;
     float judgeLineOffset{};
-    bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, hasBga{}, hasLongNotes{};
+    bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, replay{}, hasBga{}, hasLongNotes{};
     ID2D1Bitmap* bga{};
     PlayFrame() {keyOn.fill(-1);keyOff.fill(-1);hold.fill(-1);bomb.fill(-1);}
     double timer(int id,double sceneMilliseconds) const noexcept;
@@ -105,6 +105,7 @@ struct SelectFrame {
     std::filesystem::path banner;
     std::array<SelectRow,maxSelectBars> rows;
     bool songSelected{},hasBanner{};
+    bool hasReplay{}; // The selected chart has a saved replay (options 196/197).
     int difficulty{},level=-1;
     // State of the selected chart. keys is 5, 7, 9, 10 or 14; judgeRank is #RANK (0 very hard .. 3 easy)
     // or -1; clearLamp is 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.

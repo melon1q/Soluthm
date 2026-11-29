@@ -1,15 +1,19 @@
 ﻿// Existing decoder sequence, now publishing an immutable chart before media preparation.
 void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int height,PracticeMode practiceSettings) {
     gPlaybackJob.begin(path);gPlaybackJob.selected=gPlaybackLoadStarted;const auto generation=gPlaybackJob.generation;
-    gLoadWorker=std::thread([path,width,height,practiceSettings,generation]{
+    const auto replay=gReplay;
+    gLoadWorker=std::thread([path,width,height,practiceSettings,generation,replay]{
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
 #ifdef BMS_PERF_DIAGNOSTICS
-            auto parsed=bms::BmsParser(false,0x20261024).parse(path).chart;
+            bms::BmsParser parser(false,0x20261024);
 #else
-            auto parsed=bms::BmsParser().parse(path).chart;
+            bms::BmsParser parser;
 #endif
+            // A replay needs the #RANDOM branches and random chart options of the recorded play.
+            if(replay)parser.useSeeds(replay->controlSeed,replay->optionSeed);
+            auto parsed=parser.parse(path).chart;
             gPlaybackJob.parseMs=PlaybackLoadJob::elapsed(begin);
             if(!bms::gameplayModeAllowed(parsed))gPlaybackJob.error=bms::gameplayModeBlockReason(parsed);
             else if(!parsed.playable)gPlaybackJob.error=parsed.blockReason;

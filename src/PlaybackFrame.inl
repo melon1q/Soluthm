@@ -1,3 +1,87 @@
+// Everything the passing of time alone judges at judgeT: holds, mines and notes left unplayed. True when
+// it changed the play, which is when a replay has to run the same step. It may end the play.
+bool judgeElapsed(const bms::Chart& chart, double judgeT) {
+    const auto& notes = chart.notes;
+    bool changed = false;
+    for (size_t lane = 0; lane < gHolds.size(); ++lane) {
+        const unsigned ticks=gHolds[lane].takeGaugeTicks(judgeT);
+        if(ticks)changed=true;
+        for(unsigned tick=0;tick<ticks;++tick)gGrooveGauge.holdTick(gPressed[lane]);
+        if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return changed;}
+        const HoldResult result=gHolds[lane].update(judgeT,gPressed[lane],currentJudgementWindows().goodMs/1000.0*playbackTimingScale());
+        if(result!=HoldResult::None)changed=true;
+        resolveHold(lane,result);
+        if (!gPlaying||gAccuracyRestartPending) return changed;
+        if (gPressed[lane]) {
+            const unsigned combo=gHolds[lane].takeComboTicks(judgeT);
+            if(combo)changed=true;
+            showHoldCombo(combo);
+        }
+    }
+    if(gMineHit.size()!=chart.mines.size())gMineHit.assign(chart.mines.size(),false);
+    for(size_t mine=0;mine<chart.mines.size();++mine) {
+        const auto& n=chart.mines[mine];if(gMineHit[mine] || n.timeSeconds>judgeT)continue;
+        gMineHit[mine]=true;changed=true;
+        if(n.timeSeconds<(gPractice.enabled?gPractice.startSeconds:0))continue;
+        // Autoplay steps around mines; one inside a long note it must hold, or on a note's own time, is ignored.
+        if(n.lane>=0 && n.lane<16 && gPressed[n.lane] && !gAutoplay) {
+            gGrooveGauge.damage(n.damage);gAudio.trigger(L"00");setJudgement(L"MINE",RGB(255,64,64));
+            if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return true;}
+        }
+    }
+    if (gNoInputBenchmark) {
+        HUD_SCOPE(BenchmarkKeysounds);
+        for (; gBenchmarkSoundIndex < notes.size() && notes[gBenchmarkSoundIndex].timeSeconds <= gPlayhead; ++gBenchmarkSoundIndex) {
+            const auto& note = notes[gBenchmarkSoundIndex];
+            if (gPractice.enabled && note.timeSeconds < gPractice.startSeconds) continue;
+            if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
+        }
+    }
+    // A scratch may have a longer legacy deadline than a following key note.
+    // Expire each eligible note independently; advance only over resolved heads.
+    const double legacySlow=currentJudgementWindows().badMs;
+    const double minimumSlow=bms::usesOfficialJudgement(chart)?std::min(legacySlow,double(bms::officialJudgeWindow(chart.rank).badSlow)):legacySlow;
+    for(size_t i=gMissScanIndex;i<notes.size() && notes[i].timeSeconds<judgeT-minimumSlow/1000*playbackTimingScale();++i) {
+        if(gPractice.enabled&&notes[i].timeSeconds<gPractice.startSeconds){gHit[i]=true;continue;}
+        if(!gHit[i] && bms::laneNoteExpired(chart,notes[i],judgeT,playbackTimingScale(),playJudgementProfile())) {
+            gHit[i]=true;changed=true;
+            if(notes[i].longNote())gLingeringLongNotes.push_back(i);
+            lr2JudgeLane(static_cast<std::size_t>(std::max(0,notes[i].lane)));
+            showTimingJudgement(TimingJudgement::Poor,2,true);
+            if(!gPlaying||gAccuracyRestartPending)return true;
+            if(bms::applyMissedChargeTail(gGrooveGauge,notes[i]) && gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return true;}
+        }
+    }
+    while(gMissScanIndex<notes.size() && gHit[gMissScanIndex])++gMissScanIndex;
+    return changed;
+}
+
+// Runs the recorded steps the song has reached, in order, with the times they were recorded at. Nothing
+// else is judged while a replay is watched.
+void runReplayUntil(const bms::Chart& chart, double playhead) {
+    const double livePlayhead = gPlayhead;
+    gReplayCursor.due(playhead, [&chart](const bms::ReplayEvent& event) {
+        // A failure ends the play in the middle of a frame; nothing after it was judged.
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if (lr2PlayEnding()) return false;
+#endif
+        if (!gPlaying || gPaused || gFailureEndingStarted) return false;
+        gReplayClock = event;
+        gPlayhead = event.playhead;
+        switch (event.action) {
+        case bms::ReplayAction::Press: pressLane(event.lane); break;
+        case bms::ReplayAction::Release: releaseLaneInput(event.lane); break;
+        case bms::ReplayAction::Lift: releaseLaneInput(event.lane, false, false); break;
+        case bms::ReplayAction::Tick: judgeElapsed(chart, event.judge); break;
+        case bms::ReplayAction::Quit: gPlayAbandoned = true; finishPlayback(); break;
+        }
+        gReplayClock.reset();
+        return gPlaying;
+    });
+    gReplayClock.reset();
+    gPlayhead = gFailureEndingStarted ? gFailureEndingPlayhead : livePlayhead;
+}
+
 void updatePlaybackFrame() {
     pollControllerInput();
     BMS_TRACE_ZONE("Playback update");
@@ -20,17 +104,19 @@ void updatePlaybackFrame() {
     const int index = gActiveChartIndex;
     const double endSeconds = gPractice.enabled ? gPractice.endSeconds : gAudio.durationSeconds();
     if (index < 0 || index >= static_cast<int>(gCharts.size()) || gPlayhead >= endSeconds + 0.25 * (gPractice.enabled ? gPractice.rate() : 1.0)) {
+        // Steps recorded after this run's last frame, in the final moments of the song, still count.
+        if (replaying() && index >= 0 && index < static_cast<int>(gCharts.size()))
+            runReplayUntil(gCharts[static_cast<size_t>(index)], std::numeric_limits<double>::infinity());
         finishPlayback();
         return;
     }
-    const auto& notes = gCharts[static_cast<size_t>(index)].notes;
     const auto& chart = gCharts[static_cast<size_t>(index)];
     const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
     { BMS_PERF_SCOPE(videoMs);HUD_SCOPE(VideoUpdate); if (bgaTime >= 0 && (!hybridRendererEnabled || gBgaBrightness > 0)) gVideoBga.update(bgaTime); }
     {HUD_SCOPE(BgaStateUpdate);updateBgaState(chart, gPlayhead);}
     {HUD_SCOPE(GameLogic);
     // Realtime auto-adjust only moves the judge offset here (never in the input path), a couple of ms at a time.
-    if(gAutoJudgeMode==bms::AutoJudgeAdjuster::Realtime && !gPractice.enabled){
+    if(gAutoJudgeMode==bms::AutoJudgeAdjuster::Realtime && !gPractice.enabled && !replaying()){
         const int next=gAutoJudge.step(gTimingOffsets.judgeMs);
         if(next!=gTimingOffsets.judgeMs){gTimingOffsets.judgeMs=next;gAutoJudgeUsedThisPlay=true;}
     }
@@ -44,50 +130,14 @@ void updatePlaybackFrame() {
         });
         if (!gPlaying || gAccuracyRestartPending) return;
     }
-    for (size_t lane = 0; lane < gHolds.size(); ++lane) {
-        const unsigned ticks=gHolds[lane].takeGaugeTicks(judgeT);
-        for(unsigned tick=0;tick<ticks;++tick)gGrooveGauge.holdTick(gPressed[lane]);
-        if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return;}
-        const HoldResult result=gHolds[lane].update(judgeT,gPressed[lane],currentJudgementWindows().goodMs/1000.0*playbackTimingScale());
-        resolveHold(lane,result);
-        if (!gPlaying||gAccuracyRestartPending) return;
-        if (gPressed[lane]) showHoldCombo(gHolds[lane].takeComboTicks(judgeT));
+    // A replay runs the recorded steps instead of judging this frame.
+    if (replaying()) {
+        runReplayUntil(chart, gPlayhead);
+    } else {
+        const auto mark = gReplayRecorder.addTick(gPlayhead, judgeT);
+        if (!judgeElapsed(chart, judgeT)) gReplayRecorder.dropTick(mark);
     }
-    if(gMineHit.size()!=chart.mines.size())gMineHit.assign(chart.mines.size(),false);
-    for(size_t mine=0;mine<chart.mines.size();++mine) {
-        const auto& n=chart.mines[mine];if(gMineHit[mine] || n.timeSeconds>judgeT)continue;
-        gMineHit[mine]=true;
-        if(n.timeSeconds<(gPractice.enabled?gPractice.startSeconds:0))continue;
-        // Autoplay steps around mines; one inside a long note it must hold, or on a note's own time, is ignored.
-        if(n.lane>=0 && n.lane<16 && gPressed[n.lane] && !gAutoplay) {
-            gGrooveGauge.damage(n.damage);gAudio.trigger(L"00");setJudgement(L"MINE",RGB(255,64,64));
-            if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return;}
-        }
-    }
-    if (gNoInputBenchmark) {
-        HUD_SCOPE(BenchmarkKeysounds);
-        for (; gBenchmarkSoundIndex < notes.size() && notes[gBenchmarkSoundIndex].timeSeconds <= gPlayhead; ++gBenchmarkSoundIndex) {
-            const auto& note = notes[gBenchmarkSoundIndex];
-            if (gPractice.enabled && note.timeSeconds < gPractice.startSeconds) continue;
-            if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
-        }
-    }
-    // A scratch may have a longer legacy deadline than a following key note.
-    // Expire each eligible note independently; advance only over resolved heads.
-    const double legacySlow=currentJudgementWindows().badMs;
-    const double minimumSlow=bms::usesOfficialJudgement(chart)?std::min(legacySlow,double(bms::officialJudgeWindow(chart.rank).badSlow)):legacySlow;
-    for(size_t i=gMissScanIndex;i<notes.size() && notes[i].timeSeconds<judgeT-minimumSlow/1000*playbackTimingScale();++i) {
-        if(gPractice.enabled&&notes[i].timeSeconds<gPractice.startSeconds){gHit[i]=true;continue;}
-        if(!gHit[i] && bms::laneNoteExpired(chart,notes[i],judgeT,playbackTimingScale(),gJudgementProfile)) {
-            gHit[i]=true;
-            if(notes[i].longNote())gLingeringLongNotes.push_back(i);
-            lr2JudgeLane(static_cast<std::size_t>(std::max(0,notes[i].lane)));
-            showTimingJudgement(TimingJudgement::Poor,2,true);
-            if(!gPlaying||gAccuracyRestartPending)return;
-            if(bms::applyMissedChargeTail(gGrooveGauge,notes[i]) && gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return;}
-        }
-    }
-    while(gMissScanIndex<notes.size() && gHit[gMissScanIndex])++gMissScanIndex;
+    if (!gPlaying || gAccuracyRestartPending) return;
     InvalidateRect(gWindow, nullptr, FALSE);
     }
     {HUD_SCOPE(PaintDispatch);UpdateWindow(gWindow);} // Present this frame now, independent of WM_TIMER/paint queue cadence.

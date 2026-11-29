@@ -186,6 +186,10 @@ add_executable(BmsPlayOutcomeTests tests/PlayOutcomeTests.cpp)
 target_include_directories(BmsPlayOutcomeTests PRIVATE src)
 add_test(NAME BmsPlayOutcomeTests COMMAND BmsPlayOutcomeTests)
 
+add_executable(BmsReplayTests tests/ReplayTests.cpp)
+target_link_libraries(BmsReplayTests PRIVATE bms_core)
+add_test(NAME BmsReplayTests COMMAND BmsReplayTests "${CMAKE_BINARY_DIR}/Validation/Replay")
+
 add_executable(BmsAutoPlayTests tests/AutoPlayTests.cpp)
 target_include_directories(BmsAutoPlayTests PRIVATE src)
 add_test(NAME BmsAutoPlayTests COMMAND BmsAutoPlayTests)
@@ -397,6 +401,14 @@ target_link_libraries(BmsAccuracyRestartTests PRIVATE bms_core bms_song_selectio
 bms_attach_song_list_ui(BmsAccuracyRestartTests)
 add_test(NAME BmsAccuracyRestartTests COMMAND BmsAccuracyRestartTests "${CMAKE_BINARY_DIR}/Validation/AccuracyRestart")
 set_tests_properties(BmsAccuracyRestartTests PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
+
+add_executable(BmsReplayPlaybackTests tests/ReplayPlaybackTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+target_link_libraries(BmsReplayPlaybackTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+bms_attach_song_list_ui(BmsReplayPlaybackTests)
+add_test(NAME BmsReplayPlaybackTests COMMAND BmsReplayPlaybackTests "${CMAKE_BINARY_DIR}/Validation/ReplayPlayback")
+set_tests_properties(BmsReplayPlaybackTests PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)
+add_test(NAME BmsReplayApplicationTests COMMAND BmsReplayPlaybackTests "${CMAKE_BINARY_DIR}/Validation/ReplayApplication" --app)
+set_tests_properties(BmsReplayApplicationTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 add_executable(BmsControllerTests tests/ControllerTests.cpp)
 target_link_libraries(BmsControllerTests PRIVATE ole32 comctl32)

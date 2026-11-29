@@ -26,6 +26,7 @@ bool skinGearForMode(int gearMode);
 #include "KeyModeFilter.h"
 #include "TargetScore.h"
 #include "LaneOption.h"
+#include "Replay.h"
 #include "DifficultyTableFetch.h"
 #include "KeyProfiles.h"
 #include "KeyLaneMap.h"
@@ -310,6 +311,18 @@ PracticeMode gPractice;
 // recorded. Set when a play starts and kept through restarts and onto its result screen.
 bool gAutoplay{};
 bms::AutoPlayCursor gAutoPlayCursor;
+// The replay being watched (F6 / F7, or the LR2 select button 19), or null in every other play. Like
+// autoplay it is set when a play starts and kept through restarts and onto its result screen.
+std::shared_ptr<const bms::ReplayData> gReplay;
+bms::ReplayCursor gReplayCursor;
+bms::ReplayRecorder gReplayRecorder;
+bms::ReplayStore gReplayStore;
+// While a recorded step runs, the playhead and judge time it was recorded with stand in for the clock.
+std::optional<bms::ReplayEvent> gReplayClock;
+std::uint64_t gPlayLaneSeed{}, gPlayLayout{};
+// Why a replay could not be played; shown in place of the usual status line on the way back to song select.
+std::wstring gReplayNotice;
+bool replaying() { return gReplay != nullptr; }
 PracticePreview gPracticePreview;
 int gPracticeStage{}, gPracticeBoundary{}, gPracticeNotesChartIndex = -1;
 std::vector<bms::Note> gPracticeOriginalNotes;
@@ -429,6 +442,7 @@ constexpr UINT_PTR ID_LR2_SELECT_FADE=0xB58B;
 std::chrono::steady_clock::time_point gLr2SelectFadeAt;
 int gLr2SelectFadeIndex=-1;
 bool gLr2SelectFadePractice{},gLr2SelectFadeAutoplay{},gLr2SelectFadeFinishing{};
+std::shared_ptr<const bms::ReplayData> gLr2SelectFadeReplay;
 extern bool gLr2SelectActive;
 void loadLr2Result();
 bool lr2DecideShowing();
@@ -811,7 +825,7 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying()};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // The autoplay schedule for the chart being played, from where the play starts.
@@ -819,6 +833,17 @@ void resetAutoPlay() {
     if (!gAutoplay || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) { gAutoPlayCursor.clear(); return; }
     gAutoPlayCursor.reset(bms::buildAutoPlayEvents(gCharts[static_cast<size_t>(gActiveChartIndex)]),
         gPractice.enabled ? gPractice.startSeconds : 0);
+}
+// Replays are kept in a folder beside the play records.
+bms::ReplayStore& replayStore() {
+    gReplayStore.setDirectory(gPlayRecordsFile.empty() ? std::filesystem::path{} : gPlayRecordsFile.parent_path() / L"replays");
+    return gReplayStore;
+}
+// A play or restart begins: record it if it will be saved, or rewind the replay being watched.
+void resetReplaySession() {
+    gReplayRecorder.reset(playSavesRecord());
+    gReplayCursor.reset(gReplay);
+    gReplayClock.reset();
 }
 bms::PlaybackLoadState gPlaybackLoad;
 PlaybackLoadJob gPlaybackJob;
@@ -854,14 +879,21 @@ bool gAccuracyRestartPending=false;
 std::uint64_t gPlaybackGeneration=0;
 void clearAccuracyRestart(){gAccuracyRestartPending=false;++gPlaybackGeneration;}
 void requestAccuracyRestart(TimingJudgement grade){
-    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||!belowAccuracyLimit(gAccuracyLimit,grade))return;
+    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||replaying()||!belowAccuracyLimit(gAccuracyLimit,grade))return;
     gAccuracyRestartPending=true;
     if(!PostMessageW(gWindow,WM_ACCURACY_RESTART,static_cast<WPARAM>(gPlaybackGeneration),0))gAccuracyRestartPending=false;
+}
+// The gauge and judgement profile of the play: the recorded ones while a replay is watched.
+GrooveGaugeMode playGaugeMode() {
+    return gReplay ? static_cast<GrooveGaugeMode>(std::clamp(gReplay->gaugeMode, 0, grooveGaugeModeCount - 1)) : gGrooveGaugeMode;
+}
+JudgementProfile playJudgementProfile() {
+    return gReplay ? static_cast<JudgementProfile>(std::clamp(gReplay->judgementProfile, 0, 3)) : gJudgementProfile;
 }
 const wchar_t* activeGaugeModeText() {
     if(gGaugeCompatibilityTest && ((gPlaying||gShowingResult)?gGrooveGauge.compatibilityActive():gGrooveGauge.hasCompatibilityOverride()))
         return sevenmania::gauge_trial::trialKindName(gGrooveGauge.compatibilityKind());
-    return grooveGaugeModeName(gGrooveGaugeMode);
+    return grooveGaugeModeName(playGaugeMode());
 }
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
 std::array<UINT, 16> gPendingLaneKeys{};
@@ -961,7 +993,8 @@ void restartSongInformationEntrance();
 RECT playBgaViewport();
 void layoutControls();
 void saveDisplaySettings();
-void beginSelectedChart(bool practice = false, bool autoplay = false);
+void beginSelectedChart(bool practice = false, bool autoplay = false, std::shared_ptr<const bms::ReplayData> replay = {});
+void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing = false);
 void beginSongEntry(const bms::Chart&);
 bool songEntryActive();
 bool skipSongEntry();
@@ -983,11 +1016,12 @@ double playbackTimingScale() {return (gPractice.enabled?gPractice.rate():1.0)*gC
 // gPlayhead is the "heard" time: the device clock minus the user's audio-latency correction.
 bms::TimingOffsets gTimingOffsets;
 double heardPlayhead() {
+    if (gReplayClock) return gReplayClock->playhead;
     if (gFailureEndingStarted) return gFailureEndingPlayhead; // the song has stopped; the picture holds still
     return bms::heardSeconds(gAudio.positionSeconds(),gTimingOffsets,playbackTimingScale());
 }
 // Judgement time = heard time minus the judge offset (manual or auto). Notes are drawn from gPlayhead, never from this.
-double judgePlayhead() {return bms::judgeSeconds(gPlayhead,gTimingOffsets,playbackTimingScale());}
+double judgePlayhead() {return gReplayClock?gReplayClock->judge:bms::judgeSeconds(gPlayhead,gTimingOffsets,playbackTimingScale());}
 bms::AutoJudgeAdjuster gAutoJudge;
 int gAutoJudgeMode{bms::AutoJudgeAdjuster::Suggest};
 bool gAutoJudgeUsedThisPlay{};
@@ -1449,8 +1483,8 @@ std::wstring applySystemSoundFolderAction(HWND owner, WPARAM action) {
 }
 
 JudgementWindows currentJudgementWindows() {
-    if(gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size())) return judgementWindows(gJudgementProfile);
-    return bms::chartJudgementWindows(gCharts[gActiveChartIndex],gPlayhead,gJudgementProfile);
+    if(gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size())) return judgementWindows(playJudgementProfile());
+    return bms::chartJudgementWindows(gCharts[gActiveChartIndex],gPlayhead,playJudgementProfile());
 }
 std::array<bool,8> primaryPressed() { std::array<bool,8> keys{};std::copy_n(gPressed.begin(),8,keys.begin());return keys; }
 void resetMines() {
@@ -1515,7 +1549,7 @@ void resolveHold(size_t lane,HoldResult result) {
         // the authored rank and the player's real release offset.
         // Autoplay releases on the tail itself.
         const auto grade=gAutoplay?TimingJudgement::PGreat:bms::judgeChartOffset(gCharts[gActiveChartIndex],gPlayhead,
-            (judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),gJudgementProfile);
+            (judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),playJudgementProfile());
         if(grade<=TimingJudgement::Good)gFeedback.addCombo(1);
         showTimingJudgement(grade,2);
     } else {if(result==HoldResult::PGreat)gFeedback.addCombo(1);showHoldJudgement(result,2);}
@@ -1620,8 +1654,8 @@ RecordClearInfo currentClearInfo(bool cleared) {
     if (gResultScore.missCount() == 0 && gResultScore.noteCount() > 0)
         info.lamp = counts[1] == 0 && counts[2] == 0 ? RecordClearLamp::Perfect : RecordClearLamp::FullCombo;
     else
-        info.lamp = gGrooveGaugeMode == GrooveGaugeMode::Easy ? RecordClearLamp::Easy :
-            hardClearGauge(gGrooveGaugeMode) ? RecordClearLamp::Hard : RecordClearLamp::Normal;
+        info.lamp = playGaugeMode() == GrooveGaugeMode::Easy ? RecordClearLamp::Easy :
+            hardClearGauge(playGaugeMode()) ? RecordClearLamp::Hard : RecordClearLamp::Normal;
     return info;
 }
 
@@ -1641,6 +1675,28 @@ void savePlayRecord(const bms::Chart& chart, bool cleared, unsigned maxCombo, in
 void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
     bms::Chart chart; chart.path = chartPath;
     savePlayRecord(chart, cleared, maxCombo, accuracyScore, spec, rank);
+}
+
+// Keeps the play that just ended as the chart's latest replay, and as its best one if it is.
+void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
+    if (!gReplayRecorder.active() || !playSavesRecord()) return;
+    bms::ReplayData data;
+    data.chartKey = chartRecordId(chart).key;
+    data.layout = gPlayLayout;
+    data.controlSeed = chart.controlSeed;
+    data.optionSeed = chart.optionSeed;
+    data.laneSeed = gPlayLaneSeed;
+    data.laneOption = static_cast<int>(gPlayLaneOption);
+    data.gaugeMode = static_cast<int>(playGaugeMode());
+    data.judgementProfile = static_cast<int>(playJudgementProfile());
+    data.exScore = gResultScore.exScore();
+    data.maxCombo = static_cast<int>(gFeedback.maxCombo());
+    data.cleared = cleared;
+    data.judgements = gResultScore.judgementCounts();
+    data.savedAt = static_cast<long long>(std::time(nullptr));
+    data.events = gReplayRecorder.events();
+    gReplayRecorder.reset(false);
+    if (!replayStore().saveFinished(data)) OutputDebugStringW(L"SevenMania: could not save the replay\n");
 }
 
 int selectedGroupIndex() {
@@ -1780,7 +1836,8 @@ void updateSelection() {
         InvalidateRect(gWindow, nullptr, FALSE);
         return;
     }
-    setText(gInfo, L"");
+    setText(gInfo, replayStore().exists(chartRecordId(gCharts[static_cast<size_t>(index)]).key) ?
+        L"리플레이 보기: F6 최고 기록 · F7 최근 플레이" : L"");
     InvalidateRect(gList, nullptr, FALSE);
     InvalidateRect(gWindow, nullptr, FALSE);
 }
@@ -2445,7 +2502,11 @@ void showBrowseView() {
     ShowWindow(gHiddenSongs, SW_SHOW);
     ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
-    setStatus(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.");
+    gReplay.reset();
+    gReplayCursor.clear();
+    gReplayRecorder.reset(false);
+    gReplayClock.reset();
+    setStatus(gReplayNotice.empty() ? std::wstring(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.") : gReplayNotice);
     if (gList && ListView_GetItemCount(gList) > 0)
         ListView_RedrawItems(gList, 0, ListView_GetItemCount(gList) - 1);
     updateSelection();
@@ -2460,7 +2521,18 @@ void startSelectedChartFromEnter() {
     else beginSelectedChart(false, (GetKeyState(VK_CONTROL) & 0x8000) != 0);
 }
 
-void beginSelectedChart(bool practice, bool autoplay) {
+void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing) {
+    if (gSettingsWindow || gLoading || gPlaying || gShowingResult) return;
+    const int index = selectedIndex();
+    if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
+    const auto key = chartRecordId(gCharts[static_cast<size_t>(index)]).key;
+    auto data = replayStore().load(key, slot);
+    if (!data && latestIfMissing) data = replayStore().load(key, bms::ReplaySlot::Last);
+    if (!data) { setStatus(L"이 채보에는 볼 수 있는 리플레이가 없습니다."); return; }
+    beginSelectedChart(false, false, std::make_shared<const bms::ReplayData>(std::move(*data)));
+}
+
+void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms::ReplayData> replay) {
     if(selectedIndex()>=0)gSongIndexWorker.cancel();
     if(navigateSongFolder())return;
     if (gSettingsWindow || gLoading) return;
@@ -2490,6 +2562,7 @@ void beginSelectedChart(bool practice, bool autoplay) {
         gLr2SelectFadeIndex=index;
         gLr2SelectFadePractice=practice;
         gLr2SelectFadeAutoplay=autoplay;
+        gLr2SelectFadeReplay=std::move(replay);
         gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
         InvalidateRect(gWindow,nullptr,FALSE);
         return;
@@ -2499,6 +2572,8 @@ void beginSelectedChart(bool practice, bool autoplay) {
     gPractice.enabled = practice;
     // Practice has its own start and speed; the no-input benchmark keeps its own note handling.
     gAutoplay = autoplay && !practice && !gNoInputBenchmark;
+    gReplay = !gAutoplay && !practice && !gNoInputBenchmark ? std::move(replay) : nullptr;
+    gReplayNotice.clear();
     if(!decided)gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
     captureBrowseBackdrop();
     gGpuUnavailable = false;
@@ -2576,7 +2651,8 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         PlayFrame initial;
         initial.keys=playKeys(static_cast<int>(*screen));
         initial.bgaEnabled=gBgaBrightness>0;
-        initial.hardGauge=survivalGauge(gGrooveGaugeMode);
+        initial.hardGauge=survivalGauge(playGaugeMode());
+        initial.replay=replaying();
         initial.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
         initial.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
         initial.difficulty=chart.difficulty;
@@ -2838,8 +2914,8 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
 // Always-visible marker for no-input benchmark and autoplay plays (independent of the FPS/resource line
 // and skins; an LR2 skin shows autoplay through its own option 33 instead).
 void drawBenchmarkBadge(HDC dc) {
-    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay)) return;
-    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : L"AUTO PLAY  ·  기록되지 않음";
+    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying())) return;
+    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : L"AUTO PLAY  ·  기록되지 않음";
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
@@ -4423,6 +4499,14 @@ COLORREF songDifficultyColor(const bms::Chart& chart) {
 
 bool handleBrowseShortcut(UINT message, WPARAM key, LPARAM flags) {
     if (message != WM_KEYDOWN && message != WM_KEYUP) return false;
+    // F6 / F7 watch the selected chart's best or latest replay.
+    if (key == VK_F6 || key == VK_F7) {
+        if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
+        if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
+        if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && !gLoading)
+            startSelectedReplay(key == VK_F6 ? bms::ReplaySlot::Best : bms::ReplaySlot::Last);
+        return true;
+    }
     const int command = key == VK_SPACE ? ID_SETTINGS : key == VK_F2 ? ID_OPEN : key == VK_F5 ? ID_RESCAN : 0;
     if (!command || gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
     if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
@@ -4773,7 +4857,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
         } else if(screen==ScreenKind::Result) {
             provider.set(BindingId::ResultScore,static_cast<std::int64_t>(gResultScore.value()));
             provider.setWide(BindingId::ResultRank,gResultScore.rank());
-            provider.setWide(BindingId::ResultClearType,gPractice.enabled?L"PRACTICE":gAutoplay?L"AUTO PLAY":gResultGaugeFailed?L"FAILED":gResultGaugeCleared?L"CLEAR":L"NO CLEAR");
+            provider.setWide(BindingId::ResultClearType,gPractice.enabled?L"PRACTICE":gAutoplay?L"AUTO PLAY":replaying()?L"REPLAY":gResultGaugeFailed?L"FAILED":gResultGaugeCleared?L"CLEAR":L"NO CLEAR");
             provider.set(BindingId::ResultMaxCombo,static_cast<std::int64_t>(gFeedback.maxCombo()));
             provider.set(BindingId::ResultCleared,gResultGaugeCleared);
         }

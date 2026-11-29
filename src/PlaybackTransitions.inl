@@ -113,7 +113,7 @@ void finishPlayback() {
     loadLr2Result();
 #endif
     if (gAutoJudgeUsedThisPlay) {saveDisplaySettings(); gAutoJudgeUsedThisPlay = false;} // realtime mode moved the offset
-    if (gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled && !gNoInputBenchmark && !gAutoplay) {
+    if (gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled && !gNoInputBenchmark && !gAutoplay && !replaying()) {
         if (const auto suggestion = gAutoJudge.suggestion(gTimingOffsets.judgeMs)) {
             gAutoJudgeSuggestion = *suggestion;
             gAutoJudgePending = true; // asked when the player leaves the result screen
@@ -122,7 +122,9 @@ void finishPlayback() {
     if (playSavesRecord() && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
         savePlayRecord(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared,
             gFeedback.maxCombo(), gResultScore.value(), gCharts[gActiveChartIndex].judgementSpec,gCharts[gActiveChartIndex].rank);
+        saveReplayOfPlay(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared);
     }
+    gReplayCursor.clear();
     // A fail ending already swapped the song for UI output; stopping it again would cut playstop.
     const bool failureEnding = gFailureEndingStarted;
     if (!failureEnding) gAudio.releaseSong();
@@ -257,7 +259,7 @@ void pollAudioDevice() {
 // QUIT in the pause menu: a scored play ends like an empty gauge (LR2 skins run their #CLOSE shutters,
 // the default skin its result fade) and is recorded as FAILED. Practice and benchmarks just leave.
 void quitPausedPlayback() {
-    if (bms::pauseQuitAction(gPlaying, gPractice.enabled, gNoInputBenchmark, gAutoplay) == bms::PauseQuitAction::ReturnToSelect) {
+    if (bms::pauseQuitAction(gPlaying, gPractice.enabled, gNoInputBenchmark, gAutoplay || replaying()) == bms::PauseQuitAction::ReturnToSelect) {
         showBrowseView();
         return;
     }
@@ -270,6 +272,7 @@ void quitPausedPlayback() {
         setSevenManiaSkinAnimationPaused(false);
         for(HWND button:gPauseButtons)if(button)ShowWindow(button,SW_HIDE);
         SetFocus(gWindow);
+        gReplayRecorder.add({bms::ReplayAction::Quit,0,gPlayhead,judgePlayhead()});
         gPlayAbandoned=true;
         finishPlayback(); // starts the ending and holds
         if(lr2PlayEnding())gLr2Play.endingClockPending=true;
@@ -280,6 +283,7 @@ void quitPausedPlayback() {
 #endif
     resumePlayback();
     if (!gPlaying || gPaused) return; // resume failed and already left for song select
+    gReplayRecorder.add({bms::ReplayAction::Quit, 0, gPlayhead, judgePlayhead()});
     gPlayAbandoned = true;
     finishPlayback();
 }
@@ -308,7 +312,7 @@ void restartPlayback() {
     gFeedback.reset();
     gPlayAbandoned=false;
     resetFailureEnding();
-    bms::configurePlaybackGauge(gGrooveGauge,chart,gGrooveGaugeMode,gPractice.enabled);
+    bms::configurePlaybackGauge(gGrooveGauge,chart,playGaugeMode(),gPractice.enabled);
     if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
@@ -320,6 +324,7 @@ void restartPlayback() {
     gHolds.fill(LongNoteHold{});
     resetMines();
     resetAutoPlay();
+    resetReplaySession();
     gMissScanIndex = 0;
     gAutoJudge.reset();
     gBenchmarkSoundIndex = 0;

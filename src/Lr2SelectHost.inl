@@ -205,6 +205,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         frame.song.numbers.minBpm = summary.minBpm;
         frame.song.numbers.maxBpm = summary.maxBpm;
         frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
+        frame.hasReplay=replayStore().exists(chartRecordId(chart).key);
         if(const auto* record=playRecordForChart(index)) {
             const int notes=lr2RecordNotes(record,index);
             frame.clearLamp=lr2ClearLamp(record);
@@ -597,6 +598,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
             else if(id==12){cycleSongSort(control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             else if(id==15)beginSelectedChart();
             else if(id==16)beginSelectedChart(false,true); // Autoplay.
+            else if(id==19)startSelectedReplay(bms::ReplaySlot::Best,true);
             else if(id==13||id==14) {
                 // LR2/beatoraja: 13 is KEY CONFIG, 14 is SKIN SELECT.
                 resetLr2SelectControls();

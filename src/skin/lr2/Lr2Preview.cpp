@@ -422,8 +422,10 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         // 54/55 and 56/57: auto scratch off/on for 1P and 2P; SevenMania has no auto scratch.
         case 80: return !loaded;
         case 81: return loaded;
-        case 34: case 50: case 54: case 56: case 82: return true;
-        case 35: case 36: case 37: case 51: case 55: case 57: case 83: case 84: return false;
+        case 34: case 50: case 54: case 56: return true;
+        case 35: case 36: case 37: case 51: case 55: case 57: case 83: return false;
+        case 82: return !replay; // Replay off / a replay playing.
+        case 84: return replay;
         case 160: return keys==7;
         case 161: return keys==5;
         case 162: return keys==14;
@@ -501,9 +503,12 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         // Groove-type (groove, easy) or survival-type (survival, death, p-attack, g-attack) gauge.
         case 42: return gaugeCell==0||gaugeCell==3;
         case 43: return gaugeCell!=0&&gaugeCell!=3;
-        // No song text viewer and no replays.
-        case 174: case 196: return true;
-        case 175: case 197: return false;
+        // No song text viewer.
+        case 174: return true;
+        case 175: return false;
+        // No replay / the selected chart has one.
+        case 196: return !(songSelected&&hasReplay);
+        case 197: return songSelected&&hasReplay;
         case 1: return !songSelected;
         case 2: case 5: return songSelected;
         case 3: case 4: return false; // Courses.
@@ -578,8 +583,8 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then SevenMania's constant.
         case 13: case 14: case 15: case 16: case 57: case 74: return 0;
     }
-    // Features SevenMania lacks, held at their first ("none") cell: text viewer,
-    // tag reset, replay, effects/EQ/pitch, 2P and battle options, assist, flip, HS-FIX,
+    // Replay (19) is a click area drawn at its first cell. Features SevenMania lacks, held at their first
+    // ("none") cell: text viewer, tag reset, effects/EQ/pitch, 2P and battle options, assist, flip, HS-FIX,
     // turntable side, ghost, BGA size, replay saving, IR, help pages and the course editor.
     // The main help (200) launcher stays unsupported: its picture looks usable.
     if((id>=17&&id<=29)||id==32||id==33||id==41||(id>=43&&id<=45)||id==51||id==54||id==56||id==58||
@@ -590,7 +595,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==40||id==46||id==50||
+    return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==46||id==50||
         id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==80;
 }
 

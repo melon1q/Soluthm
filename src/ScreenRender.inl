@@ -297,8 +297,8 @@ void drawResultScreen(HDC dc) {
     drawShadowedCenteredText(dc, std::wstring(gResultScore.rank()), rankRect, gResultRankFont ? gResultRankFont : gFont, RGB(255, 214, 20));
     drawShadowedCenteredText(dc, std::to_wstring(gResultScore.value()), scoreRect, gResultScoreFont ? gResultScoreFont : gFont, RGB(245, 248, 252));
     RECT clearRect{ 0, height / 2 + ui(98), width, height / 2 + ui(144) };
-    const wchar_t* gaugeOutcome = gPractice.enabled ? L"PRACTICE" : gAutoplay ? L"AUTO PLAY" : gResultGaugeFailed ? L"FAILED" : gResultGaugeCleared ? L"CLEAR" : L"NO CLEAR";
-    const COLORREF gaugeOutcomeColor = gPractice.enabled ? RGB(255, 255, 255) : gAutoplay ? RGB(56, 189, 248) : gResultGaugeFailed ? RGB(248, 113, 113) :
+    const wchar_t* gaugeOutcome = gPractice.enabled ? L"PRACTICE" : gAutoplay ? L"AUTO PLAY" : replaying() ? L"REPLAY" : gResultGaugeFailed ? L"FAILED" : gResultGaugeCleared ? L"CLEAR" : L"NO CLEAR";
+    const COLORREF gaugeOutcomeColor = gPractice.enabled ? RGB(255, 255, 255) : gAutoplay || replaying() ? RGB(56, 189, 248) : gResultGaugeFailed ? RGB(248, 113, 113) :
         gResultGaugeCleared ? RGB(74, 222, 128) : RGB(251, 191, 36);
     drawShadowedCenteredText(dc, gaugeOutcome, clearRect,
         gResultDetailsFont ? gResultDetailsFont : gFont, gaugeOutcomeColor, false);

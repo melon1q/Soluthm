@@ -56,7 +56,7 @@ void completePlaybackWorker(std::uintptr_t generation){
     const auto error=j.error;const bool cancelled=gLoadCancelled&&gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::LoadFailed;
     if(cancelled&&gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::LoadFailed)gPlaybackLoad.cancel();else gPlaybackLoad.fail();
     samplePlaybackLoadMemory();reportPlaybackLoad(cancelled?"cancelled":"failed");j.active=false;gPlayPreview.group.fill(false);std::vector<uint32_t>().swap(gPlayPreview.background);j.releaseChart();
-    gLoading=false;showBrowseView();setStatus(cancelled?L"불러오기를 취소했습니다.":error.empty()?L"플레이 준비에 실패했습니다.":error);
+    gLoading=false;showBrowseView();setStatus(!gReplayNotice.empty()?gReplayNotice:cancelled?L"불러오기를 취소했습니다.":error.empty()?L"플레이 준비에 실패했습니다.":error);
 }
 void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
     auto& j=gPlaybackJob;if(!j.active)return;

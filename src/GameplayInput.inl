@@ -16,11 +16,13 @@ void pressLane(int lane, int autoNote = -1) {
     HUD_SCOPE(InputDown);
     const bool automatic = autoNote >= 0;
     if (!gPlaying || gAccuracyRestartPending || gNoInputBenchmark || gAutoplay != automatic || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
+    if (replaying() != gReplayClock.has_value()) return; // While watching, only the recorded presses count.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(lr2PlayEnding())return;
 #endif
     BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyDown);
     gPlayhead = heardPlayhead();BMS_PERF_EVENT(1,lane,gPlayhead);
+    gReplayRecorder.add({bms::ReplayAction::Press,lane,gPlayhead,judgePlayhead()});
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     updateBgaState(chart, gPlayhead);
     gPressed[static_cast<size_t>(lane)] = true;
@@ -35,14 +37,14 @@ void pressLane(int lane, int autoNote = -1) {
     const auto& notes=chart.notes;
     const double judgeT=judgePlayhead();
     const int nearest=automatic ? (static_cast<size_t>(autoNote)<gHit.size()&&!gHit[static_cast<size_t>(autoNote)]?autoNote:-1)
-        : bms::nearestLaneNote(chart,gHit,lane,judgeT,playbackTimingScale(),gJudgementProfile,gPractice.enabled?gPractice.startSeconds:0);
+        : bms::nearestLaneNote(chart,gHit,lane,judgeT,playbackTimingScale(),playJudgementProfile(),gPractice.enabled?gPractice.startSeconds:0);
     if (nearest >= 0) {
         gFeedback.hit(lane, gPlayhead);
         gComboPop.start();
         gHit[static_cast<size_t>(nearest)] = true;
         const auto& note = notes[static_cast<size_t>(nearest)];
         const auto grade=automatic ? TimingJudgement::PGreat
-            : *bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/playbackTimingScale(),gJudgementProfile);
+            : *bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/playbackTimingScale(),playJudgementProfile());
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(gLr2PlayScene&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
 #endif
@@ -52,7 +54,7 @@ void pressLane(int lane, int autoNote = -1) {
         }
         showTimingJudgement(grade,note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
         // Auto-adjust learns from the raw offset (before the judge offset) so the correction cannot feed back into itself.
-        if (!automatic && gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off && !gPractice.enabled && !bms::isScratchLane(chart,lane) && static_cast<int>(grade)<=static_cast<int>(TimingJudgement::Good))
+        if (!automatic && !replaying() && gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off && !gPractice.enabled && !bms::isScratchLane(chart,lane) && static_cast<int>(grade)<=static_cast<int>(TimingJudgement::Good))
             gAutoJudge.feed((gPlayhead-note.timeSeconds)/playbackTimingScale()*1000.0);
         const double signedOffset=judgeT-note.timeSeconds;
         gTimingHint=automatic||gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
@@ -71,20 +73,25 @@ void pressLane(int lane, int autoNote = -1) {
 }
 
 // automatic marks autoplay's own release. During autoplay the player's releases (and the release of every
-// lane when the window loses focus) leave autoplay's keys down.
-void releaseLaneInput(int lane, bool automatic = false) {
+// lane when the window loses focus) leave autoplay's keys down; a replay's keys are left down the same way.
+// judged is false for a replayed lift: a key that came up without being judged.
+void releaseLaneInput(int lane, bool automatic = false, bool judged = true) {
     HUD_SCOPE(InputUp);
     if(lane<0||lane>=16||!gPressed[lane])return;
     if(gPlaying&&gAutoplay&&!automatic)return;
+    if(gPlaying&&replaying()&&!gReplayClock)return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const bool frozen=lr2PlayEnding(); // A release during the skin's ending is not judged.
 #else
     const bool frozen=false;
 #endif
-    if(gPlaying&&!gPaused&&!frozen&&gActiveChartIndex>=0){
+    const bool judging=judged&&gPlaying&&!gPaused&&!frozen&&gActiveChartIndex>=0;
+    if(gPlaying&&!frozen&&!judging)gReplayRecorder.add({bms::ReplayAction::Lift,lane,gPlayhead,judgePlayhead()});
+    if(judging){
         BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyUp);
         gPlayhead=heardPlayhead();BMS_PERF_EVENT(2,lane,gPlayhead);
         const double judgeT=judgePlayhead();
+        gReplayRecorder.add({bms::ReplayAction::Release,lane,gPlayhead,judgeT});
         lr2JudgeLane(static_cast<std::size_t>(lane));
         showHoldCombo(gHolds[lane].takeComboTicks(judgeT));
         // Autoplay lets go exactly at the tail, so a late frame still ends the hold as a clean release.

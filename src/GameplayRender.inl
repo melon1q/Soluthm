@@ -182,7 +182,8 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         state.previousGauge=frame.gauge;
         frame.gaugeIncreaseAge=age(state.gaugeUpAt);
         frame.gaugeMaxAge=age(state.gaugeFullAt);
-        frame.hardGauge=survivalGauge(gGrooveGaugeMode);
+        frame.hardGauge=survivalGauge(playGaugeMode());
+        frame.replay=replaying();
         frame.judgeLineOffset=float(judgeY-normalJudgeY);
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;

@@ -21,8 +21,15 @@ bool prepareSelectedChartData(bool deferred=false) {
 #endif
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
-    gPlayLaneOption = gLaneOption;
-    bms::applyLaneOption(playingChart, gPlayLaneOption, (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}());
+    gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gLaneOption;
+    gPlayLaneSeed = gReplay ? gReplay->laneSeed : (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
+    bms::applyLaneOption(playingChart, gPlayLaneOption, gPlayLaneSeed);
+    gPlayLayout = bms::replayLayoutFingerprint(playingChart);
+    if (gReplay && (gReplay->layout != gPlayLayout || gReplay->chartKey != chartRecordId(playingChart).key)) {
+        gReplayNotice = L"리플레이를 저장할 때와 채보 배치가 달라 재생할 수 없습니다.";
+        setStatus(gReplayNotice);
+        return false;
+    }
     if (gPractice.enabled) {
         gPracticeNotesChartIndex = index;
         gPracticeOriginalDuration = playingChart.durationSeconds;
@@ -36,7 +43,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gFeedback.reset();
     gPlayAbandoned=false;
     resetFailureEnding();
-    bms::configurePlaybackGauge(gGrooveGauge,gCharts[index],gGrooveGaugeMode,gPractice.enabled);
+    bms::configurePlaybackGauge(gGrooveGauge,gCharts[index],playGaugeMode(),gPractice.enabled);
     if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
@@ -56,6 +63,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gHolds.fill(LongNoteHold{});
     resetMines();
     resetAutoPlay();
+    resetReplaySession();
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
