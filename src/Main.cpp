@@ -501,7 +501,10 @@ struct Lr2PlayState {
     std::array<int,5> counts{};
     std::vector<double> measurePositions;
     std::vector<float> visibleMeasures;
-    sevenmania::skin::lr2::PlayFrame frame;
+    // What the chart fixes for the whole play; a restart begins its frame from this again.
+    sevenmania::skin::lr2::PlayFrame frame,chartFrame;
+    // The play skin's #FLIPRESULT, for the result screen that follows.
+    bool flipResult{};
     double judgeAt=-1, start{}, gaugeUpAt=-1, gaugeFullAt=-1, previousGauge=-1, fullComboAt=-1;
     // The 2P side of a double play skin; judgeSide is the side of the lane being judged.
     double judgeAt2P=-1;
@@ -546,7 +549,7 @@ struct Lr2PlayState {
         // A restart begins at the song itself: timers 0, 40 and 41 start together again.
         sceneLead=readyLead=0;
         allJudgedAt=-1;
-        frame={};visibleMeasures.clear();
+        frame=chartFrame;visibleMeasures.clear();
     }
     Lr2PlayState() {resetTimers(0);}
 } gLr2Play;
@@ -2663,6 +2666,9 @@ std::filesystem::path& lr2PlayFile(sevenmania::skin::lr2::ScreenType screen) {
         default: return gLr2PlayFile;
     }
 }
+// Defined in Lr2SelectHost.inl: the chart's fixed play-screen state, and its texts and pictures.
+void fillLr2PlayChartState(sevenmania::skin::lr2::PlayFrame& frame,const bms::Chart& chart);
+sevenmania::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart);
 void loadLr2PlaySkin(const bms::Chart& chart) {
     using namespace sevenmania::skin::lr2;
     gLr2PlayScene.reset();
@@ -2688,6 +2694,8 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         initial.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
         initial.difficulty=chart.difficulty;
         initial.scoreGraph=GetPrivateProfileIntW(L"LR2Skin",L"ScoreGraph",1,gSettingsFile.c_str())!=0;
+        initial.autoplay=gAutoplay; // #IF 32/33 are read while the skin loads.
+        fillLr2PlayChartState(initial,chart);
         initial.minBpm=initial.maxBpm=chart.initialBpm;
         for(const auto& event:chart.tempos) {
             initial.minBpm=std::min(initial.minBpm,event.bpm);
@@ -2698,7 +2706,8 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             return std::nullopt;
         };
         options.choices=lr2SkinChoices(skinFile);
-        auto result=inspectLr2Scene(skinFile,options,nullptr,gLr2PlayWidth,gLr2PlayHeight);
+        const auto screenData=lr2PlayScreenData(chart);
+        auto result=inspectLr2Scene(skinFile,options,&screenData,gLr2PlayWidth,gLr2PlayHeight);
         if(result.scene) {
             gLr2Play.start=gPractice.enabled?gPractice.startSeconds:0;
             gLr2Play.type=static_cast<int>(*screen);
@@ -2706,9 +2715,8 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             gLr2Play.hasLongNotes=initial.hasLongNotes;
             gLr2Play.minBpm=initial.minBpm;gLr2Play.maxBpm=initial.maxBpm;
             gLr2Play.scoreGraph=initial.scoreGraph;
-            if(const auto* record=gActiveChartIndex>=0?playRecordForChart(static_cast<std::size_t>(gActiveChartIndex)):nullptr;
-               record&&record->played&&record->bestExScore&&*record->bestExScore<=2LL*gLr2Play.noteCount)
-                gLr2Play.bestExScore=static_cast<int>(*record->bestExScore);
+            gLr2Play.bestExScore=initial.bestExScore;
+            gLr2Play.flipResult=result.scene->flipsResult();
             auto& positions=gLr2Play.measurePositions;
             positions.reserve(chart.measureTimes.size());
             for(double seconds:chart.measureTimes)positions.push_back(playScrollPosition(chart,seconds));
@@ -2717,8 +2725,9 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             gLr2Play.leadInTimes={result.scene->loadStartMilliseconds(),result.scene->loadEndMilliseconds(),
                 result.scene->playStartMilliseconds()};
             // The lead-in draws with the chart's static state until the song's frames take over.
-            gLr2Play.frame=initial;
-            gLr2Play.frame.remaining=chart.durationSeconds;
+            if(result.scene->disablesBga())initial.bgaEnabled=false;
+            initial.remaining=chart.durationSeconds;
+            gLr2Play.chartFrame=gLr2Play.frame=initial;
             gLr2PlayScene=std::move(result.scene);
             gLr2RuntimeErrors[static_cast<std::size_t>(options.screen)].clear();
         } else {

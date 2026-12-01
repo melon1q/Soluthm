@@ -161,6 +161,46 @@ int lr2ChartLevel(const bms::Chart& chart) {
     return level?static_cast<int>(std::clamp(double(*level),0.,9999.)):-1;
 }
 
+void fillLr2PlayChartState(sevenmania::skin::lr2::PlayFrame& frame,const bms::Chart& chart) {
+    std::error_code error;
+    frame.stageFile=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error);
+    // The parser hands the stage file to finishImage when the chart has no back picture of its own.
+    frame.backBmp=!chart.finishImage.empty()&&chart.finishImage!=chart.titleImage&&
+        std::filesystem::is_regular_file(chart.finishImage,error);
+    frame.judgeRank=chart.rankDefaulted?-1:chart.rank;
+    frame.playLevel=lr2ChartLevel(chart);
+    frame.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
+    frame.judgeTiming=gTimingOffsets.judgeMs;
+    frame.gaugeCell=lr2GaugeCell();
+    frame.laneOption=static_cast<int>(gReplay?bms::laneOptionFromInt(gReplay->laneOption):gLaneOption);
+    frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
+    frame.targetKind=static_cast<int>(gTargetKind);
+    if(gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())) {
+        const auto index=static_cast<std::size_t>(gActiveChartIndex);
+        frame.folderLevels=lr2FolderLevels(index);
+        const auto* record=playRecordForChart(index);
+        frame.clearLamp=lr2ClearLamp(record);
+        const auto best=lr2SelectRecord(record,frame.noteCount);
+        frame.playCount=best.playCount;
+        frame.recordJudgements=best.judgements;
+        if(record&&record->played&&record->bestExScore&&*record->bestExScore<=2LL*frame.noteCount)
+            frame.bestExScore=static_cast<int>(*record->bestExScore);
+    }
+    frame.targetExScore=currentTargetExScore(frame.bestExScore,frame.noteCount);
+}
+
+sevenmania::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart) {
+    auto data=lr2SongData(chart);
+    std::error_code error;
+    if(!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error))data.stageImage=chart.titleImage;
+    if(!chart.finishImage.empty()&&chart.finishImage!=chart.titleImage&&
+       std::filesystem::is_regular_file(chart.finishImage,error))data.backImage=chart.finishImage;
+    sevenmania::skin::lr2::SelectFrame labels;
+    labels.targetKind=static_cast<int>(gTargetKind);
+    data.targetName=labels.optionText(1);
+    return data;
+}
+
 sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2::PreviewScene& scene,int width,int height) {
     using namespace sevenmania::skin::lr2;
     SelectFrame frame;

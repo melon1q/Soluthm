@@ -3,6 +3,8 @@
 // from drawing so they can be tested. IDs follow beatoraja's SkinProperty / BooleanPropertyFactory
 // (exch-bms2/beatoraja), which reproduces LR2's numbering; see docs/Lr2SkinCompatibility.md.
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <map>
 #include <optional>
 
@@ -61,6 +63,29 @@ constexpr bool decideCanSkip(int skip,int input,int scene,double elapsed,double 
     return skip>0&&skipAt<0&&elapsed>=std::max(skip,input)&&(scene<=0||elapsed<scene);
 }
 
+// The chart a decide screen introduces.
+struct DecideState {
+    int difficulty=-1; // #DIFFICULTY 0 (unset) to 5, or unknown.
+    bool stageFile{},backBmp{};
+    // Charts of each difficulty 1 to 5 filed with the chosen one.
+    std::array<int,5> folderCharts{};
+};
+
+// Conditions the decide screen decides once when it loads. Meanings follow Lunatic Vibes F (skin_lr2_dst.cpp).
+inline std::map<int,bool> decideOptions(const DecideState& state) {
+    // A song is chosen (2), not a course (3, 290-293) or a battle (13); offline (50/51); no extra mode.
+    std::map<int,bool> options{{2,true},{3,false},{13,false},{50,true},{51,false},{52,true},{53,false},
+        {190,!state.stageFile},{191,state.stageFile},{194,!state.backBmp},{195,state.backBmp}};
+    for(const int id:{290,291,292,293})options[id]=false;
+    for(int difficulty=0;difficulty<=5;++difficulty)options[150+difficulty]=state.difficulty==difficulty;
+    // 500-504 no chart of that difficulty, 505-509 any, 510-514 exactly one, 515-519 several.
+    for(int i=0;i<5;++i) {
+        const int count=state.folderCharts[static_cast<std::size_t>(i)];
+        options[500+i]=count==0;options[505+i]=count>0;options[510+i]=count==1;options[515+i]=count>1;
+    }
+    return options;
+}
+
 // The play a result screen shows and the record as it was before it.
 struct ResultState {
     bool cleared{};
@@ -81,6 +106,8 @@ struct ResultState {
     // #DIFFICULTY 0 (unset) to 5, keys 5, 7, 9, 10 or 14, and judgeRank #RANK 0 very hard to 3 easy.
     int difficulty=-1,keys{},judgeRank=-1;
     bool bpmChange{},stageFile{};
+    // The play skin declared #FLIPRESULT (options 350 not flipped / 351 flipped).
+    bool flipped{};
 };
 
 // Conditions the result screen decides once when it loads.
@@ -88,10 +115,11 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
     std::map<int,bool> options{
         {90,state.cleared},{91,!state.cleared},
         {80,false},{81,true},{32,!state.autoplay},{33,state.autoplay},
-        // No internet ranking (50 offline, 51 online), no battle or double play (11, 13), no result flip
-        // (350 off, 351 on), no rival to win, lose or draw against (352-354), no dan trial (333) and no IR
-        // rank (334).
-        {50,true},{51,false},{11,false},{13,false},{350,true},{351,false},
+        // No internet ranking (50 offline, 51 online), no battle or double play (11, 13), the result flip a
+        // play skin asks for (350 off, 351 on), no rival to win, lose or draw against (352-354), no dan
+        // trial (333) and no IR rank (334). SevenMania never swaps 1P and 2P data, which is what a result
+        // skin's #DISABLEFLIP asks for.
+        {50,true},{51,false},{11,false},{13,false},{350,!state.flipped},{351,state.flipped},
         {352,false},{353,false},{354,false},{333,false},{334,false},
         // No ghost battle (623; the default theme's result.lr2skin: "ゴーストバトルの場合").
         {623,false},

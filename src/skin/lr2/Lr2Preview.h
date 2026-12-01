@@ -63,6 +63,21 @@ struct PlayFrame {
     int keys=7;
     float judgeLineOffset{};
     bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, replay{}, hasBga{}, hasLongNotes{};
+    // The chart being played, fixed for the play: its record's lamp before it (options 100-105, as
+    // SelectFrame::clearLamp), #RANK (180-183, -1 unknown), and #STAGEFILE and #BACKBMP (190/191, 194/195).
+    int clearLamp{}, judgeRank=-1;
+    bool stageFile{}, backBmp{};
+    // Play numbers 12 (judge offset in ms), 96 (level, -1 unknown), 77 and 80-84 (the record's play count
+    // and best judgements, as on the select screen).
+    int judgeTiming{}, playLevel=-1;
+    std::optional<int> playCount;
+    std::optional<std::array<int,5>> recordJudgements;
+    // The settings play-screen buttons show, as their select-screen cells.
+    int gaugeCell{}, laneOption{}, hiSpeedFix{}, targetKind{};
+    // Milliseconds since the last note was judged (timer 143), or -1.
+    double finishAge=-1;
+    // Cell of a play-screen button, or nothing for one this player does not understand.
+    std::optional<int> buttonState(int id) const noexcept;
     ID2D1Bitmap* bga{};
     PlayFrame() {keyOn.fill(-1);keyOff.fill(-1);hold.fill(-1);bomb.fill(-1);}
     double timer(int id,double sceneMilliseconds) const noexcept;
@@ -72,7 +87,10 @@ struct PlayFrame {
 enum class DrawPass { All, BeforeNotes, AfterNotes, NativeBeforeNotes, OutputBeforeNotes };
 struct ScreenData {
     std::array<std::wstring,7> songText; // LR2 string references 10 through 16.
-    std::filesystem::path stageImage;
+    // Pictures 100 and 101: the chart's #STAGEFILE and #BACKBMP.
+    std::filesystem::path stageImage,backImage;
+    // String 1 on a play screen: the target's name.
+    std::wstring targetName;
     PlayFrame numbers;
 };
 struct SelectRow {
@@ -223,6 +241,9 @@ public:
     int outputBgaCanvasSize(const FrameScale& scale) const noexcept;
     // The skin draws the lane cover itself (play slider 4 or 5), so the player's own cover stays off.
     bool hasLaneCover() const noexcept;
+    // Play #FLIPRESULT: the result screen takes its flipped side. #NOBGA: no BGA is drawn.
+    bool flipsResult() const noexcept;
+    bool disablesBga() const noexcept;
     // Select MOUSECURSOR: the skin draws the cursor, so the host hides the system one over the window.
     bool hasMouseCursor() const noexcept;
     int sceneMilliseconds() const noexcept;

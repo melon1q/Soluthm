@@ -96,7 +96,11 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
         options.choices=lr2SkinChoices(*slot.file);
         // One representative game state per screen: a selected song, a stage image, a cleared result.
         if(slot.type==ScreenType::Select)options.initialOptions=lr2SelectLoadOptions();
-        else if(slot.type==ScreenType::Decide)options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
+        else if(slot.type==ScreenType::Decide) {
+            DecideState chosen;
+            chosen.stageFile=true;
+            options.initialOptions=decideOptions(chosen);
+        }
         else if(slot.type==ScreenType::Result) {
             ResultState cleared;
             cleared.cleared=true;

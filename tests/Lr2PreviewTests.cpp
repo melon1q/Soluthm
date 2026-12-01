@@ -549,8 +549,9 @@ int wmain(int argc,wchar_t** argv) try {
             if(screen==ScreenType::Select)options.initialOptions={{0,false},{3,false},{21,false},{22,false},{23,false},
                 {24,false},{25,false},{26,false},{30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
             if(screen==ScreenType::Decide) {
-                options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
-                for(int i=0;i<=5;++i)options.initialOptions[150+i]=i==3;
+                DecideState state;
+                state.difficulty=3;state.stageFile=true;state.folderCharts={1,1,1,1,1};
+                options.initialOptions=decideOptions(state);
             }
             if(screen==ScreenType::Result) {
                 // A cleared AAA play that beats an earlier best, as the host would describe it.
@@ -581,8 +582,9 @@ int wmain(int argc,wchar_t** argv) try {
             PreviewScene scene;
             ScreenData song;
             song.songText.fill(L"Text");
-            // The decide and result screens show the chart's stage image; stand in a small picture for it.
-            if(type==ScreenType::Decide||type==ScreenType::Result) {
+            song.targetName=L"MY BEST";
+            // Decide, play and result show the chart's stage image; stand in a small picture for it.
+            if(type!=ScreenType::Select) {
                 song.stageImage=std::filesystem::temp_directory_path()/L"SevenManiaLr2ReportStage.png";
                 Bytes stage(640u*480u*4u,0);
                 for(std::size_t alpha=3;alpha<stage.size();alpha+=4)stage[alpha]=255;
@@ -1553,7 +1555,9 @@ int wmain(int argc,wchar_t** argv) try {
         require(target.number(120)==150000&&target.number(130)==20&&target.number(134)==2&&target.number(176)==3,
             "MY BEST target judgements and previous min BP");
         target.result=false;
-        require(!target.number(121)&&!target.number(176),"target numbers are result-only");
+        target.targetExScore=60;
+        require(target.number(121)==60&&!target.number(120)&&!target.number(122)&&!target.number(176),
+            "in play 121 is the target score; the MY BEST numbers stay result-only");
     }
     require(chartScene.load(*chartDocument.document,chartDocument.diagnostics,false,&played)&&
         chartScene.prepare(first.drawing.Get()),"result with a previous EX score");
@@ -1721,7 +1725,7 @@ int wmain(int argc,wchar_t** argv) try {
         PlayFrame numbers;
         numbers.exScore=170;numbers.noteCount=100;numbers.targetExScore=150;numbers.bestExScore=150;
         numbers.bestMissCount=6;numbers.judgementCounts={80,10,6,3,1};numbers.folderLevels={-1,-1,11,-1,-1};
-        require(!numbers.number(154)&&!numbers.number(47),"only a result screen answers the result numbers");
+        require(!numbers.number(73)&&!numbers.number(155)&&!numbers.number(178),"only a result screen answers the result numbers");
         numbers.result=true;
         // The next border above 170/200 is AAA, ceil(8/9 of 200)=178.
         require(*numbers.number(153)==20&&*numbers.number(154)==-8&&*numbers.number(178)==-2&&*numbers.number(47)==11&&
@@ -1767,6 +1771,97 @@ int wmain(int argc,wchar_t** argv) try {
         first.render(decideScene,1010,nullptr,nullptr,skipped);
         first.pixel(25,5,0,255,0,"decide skip layer");
         decideScene.releaseDevice();
+    }
+
+    // Decide and play conditions that come from the chart, and the features SevenMania answers "none" for.
+    {
+        DecideState chosen;
+        chosen.difficulty=2;chosen.stageFile=true;chosen.folderCharts={0,1,2,0,0};
+        const auto decided=decideOptions(chosen);
+        require(decided.at(2)&&!decided.at(3)&&!decided.at(13)&&decided.at(50)&&!decided.at(51)&&decided.at(152)&&
+            !decided.at(190)&&decided.at(191)&&decided.at(194)&&!decided.at(195),"decide chart conditions");
+        require(!decided.at(290)&&!decided.at(293)&&decided.at(500)&&!decided.at(505)&&decided.at(506)&&decided.at(511)&&
+            decided.at(507)&&decided.at(517)&&!decided.at(509),"decide course and per-difficulty conditions");
+        ResultState flipped;
+        flipped.flipped=true;
+        const auto straight=sevenmania::skin::lr2::resultOptions(ResultState{});
+        const auto swapped=sevenmania::skin::lr2::resultOptions(flipped);
+        require(straight.at(350)&&!straight.at(351)&&!swapped.at(350)&&swapped.at(351),
+            "a play skin's FLIPRESULT flips the result");
+
+        PlayFrame play;
+        play.clearLamp=3;play.judgeRank=2;play.backBmp=true;
+        require(*play.option(103)&&!*play.option(100)&&*play.option(182)&&!*play.option(180)&&*play.option(190)&&
+            !*play.option(191)&&*play.option(195)&&!*play.option(194),"play chart conditions");
+        for(const int id:{11,13,53,280,283,290,293,580,584,623,701,715,745})
+            require(play.option(id)&&!*play.option(id),"missing play features answer false, so negations are true");
+        require(*play.option(289)&&*play.option(52)&&!play.option(262)&&!play.option(746),"final stage and unknown IDs");
+
+        play.noteCount=100;play.judgedNotes=50;play.exScore=90;play.bestExScore=120;play.targetExScore=160;
+        play.judgeTiming=-7;play.playCount=4;play.playLevel=11;play.recordJudgements=std::array<int,5>{60,30,5,3,2};
+        play.folderLevels={3,-1,9,-1,-1};play.loadProgress=.5f;
+        require(play.number(12)==-7&&play.number(77)==4&&play.number(80)==60&&play.number(84)==2&&play.number(96)==11&&
+            play.number(45)==3&&!play.number(46)&&play.number(47)==9&&play.number(165)==50,"play record and chart numbers");
+        require(play.number(121)==160&&play.number(150)==120&&play.number(151)==160&&play.number(152)==30&&
+            play.number(153)==10&&play.number(108)==10&&play.number(154)==90-112,"play score numbers and differences");
+        require(!PlayFrame{}.number(77)&&!PlayFrame{}.number(96)&&!PlayFrame{}.number(80),"unknown play numbers stay blank");
+
+        play.gaugeCell=1;play.laneOption=2;play.hiSpeedFix=3;play.targetKind=1;play.bgaEnabled=true;play.finishAge=40;
+        require(play.buttonState(40)==1&&play.buttonState(42)==2&&play.buttonState(55)==3&&play.buttonState(72)==1&&
+            play.buttonState(77)==2&&play.buttonState(20)==0&&play.buttonState(83)==0&&!play.buttonState(15),"play button cells");
+        require(play.timer(143,1000)==40&&PlayFrame{}.timer(143,1000)<0,"timer 143 runs from the last note");
+
+        const auto playPath=path.parent_path()/"play-wiring.lr2skin";
+        std::ofstream playSkin(playPath);
+        playSkin<<"#INFORMATION,0,Play wiring test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n";
+        for(int lane=0;lane<8;++lane)
+            playSkin<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<200+lane*12<<",400,10,5\n";
+        playSkin<<"#FLIPRESULT\n#NOBGA\n"
+            // Button 40 with a green and a white cell, the chart's BACKBMP, and a stage image the chart lacks.
+            "#SRC_BUTTON,0,0,1,0,2,1,2,1,0,0,40,0,0,0\n#DST_BUTTON,0,0,0,0,10,10,0,255,255,255,255\n"
+            "#SRC_IMAGE,0,101,-1,-1,-1,-1,1,1,0,0\n#DST_IMAGE,0,0,20,0,10,10,0,255,255,255,255\n"
+            "#SRC_IMAGE,0,100,0,0,-1,-1,1,1,0,0\n#DST_IMAGE,0,0,40,0,10,10,0,255,255,255,255\n"
+            // Timer 143 layer, the song title and the target's name, a record number and the effector number.
+            "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,60,0,10,10,0,255,255,255,255,0,0,0,0,0,143\n"
+            "#SRC_TEXT,0,0,10,0,0\n#DST_TEXT,0,0,0,100,200,20,0,255,255,255,255,0,0,0,0,0,0\n"
+            "#SRC_TEXT,0,0,1,0,0\n#DST_TEXT,0,0,0,130,200,20,0,255,255,255,255,0,0,0,0,0,0\n"
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,77,0,2\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255\n"
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,65,0,2\n#DST_NUMBER,0,0,500,120,10,10,0,255,255,255,255\n";
+        playSkin.close();
+        Options playOptions;playOptions.screen=ScreenType::Play7Key;
+        auto playDocument=parse(playPath,playOptions);
+        ScreenData song;
+        song.songText.fill(L"Title");song.targetName=L"MY BEST";
+        song.backImage=path.parent_path().parent_path()/"Shared"/"sheet2.png"; // One blue pixel.
+        PreviewScene wired;
+        require(playDocument&&wired.load(*playDocument.document,playDocument.diagnostics,true,&song),"play wiring scene load");
+        require(playDocument.diagnostics.empty(),"play buttons, texts, pictures and commands load without warnings");
+        require(wired.layerCount()==6&&wired.flipsResult()&&wired.disablesBga(),"play wiring layers and commands");
+        require(wired.prepare(first.drawing.Get()),"play wiring upload");
+        PlayFrame frame;
+        first.render(wired,1000,&frame);
+        first.pixel(5,5,0,255,0,"button 40 shows the groove cell");
+        first.pixel(25,5,0,0,255,"picture 101 is the chart's BACKBMP");
+        first.pixel(65,5,0,0,0,"timer 143 layer waits for the last note");
+        frame.gaugeCell=1;frame.finishAge=10;
+        first.render(wired,1000,&frame);
+        first.pixel(5,5,255,255,255,"button 40 shows the survival cell");
+        first.pixel(65,5,0,255,0,"timer 143 layer appears after the last note");
+        wired.releaseDevice();
+
+        // Decide takes the folder's levels and BACKBMP, not play-only numbers; IGNOREINPUT holds back the skip.
+        const auto ignorePath=path.parent_path()/"decide-wiring.lr2skin";
+        std::ofstream(ignorePath)<<"#INFORMATION,6,Decide wiring test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
+            "#STARTINPUT,500\n#SCENETIME,2600\n#IGNOREINPUT,9999\n#SKIP,300\n"
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,45,0,2\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255\n"
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,77,0,2\n#DST_NUMBER,0,0,500,120,10,10,0,255,255,255,255\n";
+        Options ignoreOptions;ignoreOptions.screen=ScreenType::Decide;
+        auto ignoreDocument=parse(ignorePath,ignoreOptions);
+        PreviewScene ignoreScene;
+        require(ignoreDocument&&ignoreScene.load(*ignoreDocument.document,ignoreDocument.diagnostics)&&
+            ignoreScene.layerCount()==1&&ignoreScene.startInputMilliseconds()==9999,"decide level numbers and IGNOREINPUT");
+        require(!decideCanSkip(ignoreScene.skipMilliseconds(),ignoreScene.startInputMilliseconds(),ignoreScene.sceneMilliseconds(),1000,-1),
+            "IGNOREINPUT beyond the scene time leaves no skip");
     }
 
     // Select and play #STARTINPUT: locked from the first frame until the time, never before the scene is drawn.

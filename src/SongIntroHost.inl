@@ -94,6 +94,19 @@ int lr2ChartKeys(bms::ChartMode mode) {
  return keyCounts[std::min<std::size_t>(static_cast<std::size_t>(mode),keyCounts.size()-1)];
 }
 
+// Charts filed with one chart, counted by difficulty 1 to 5.
+std::array<int,5> lr2FolderCharts(std::size_t chartIndex) {
+ std::array<int,5> counts{};
+ for(const auto& group:gSongSelection.groups()) {
+  if(std::find(group.chartIndices.begin(),group.chartIndices.end(),chartIndex)==group.chartIndices.end())continue;
+  for(const auto index:group.chartIndices)
+   if(index<gCharts.size()&&gCharts[index].difficulty>=1&&gCharts[index].difficulty<=5)
+    ++counts[static_cast<std::size_t>(gCharts[index].difficulty-1)];
+  break;
+ }
+ return counts;
+}
+
 // Levels of the charts filed with one chart, by difficulty 1 to 5: the first chart of each, as on the
 // select screen; -1 where there is none.
 std::array<int,5> lr2FolderLevels(std::size_t chartIndex) {
@@ -118,10 +131,22 @@ void loadLr2Decide(const bms::Chart& chart) {
  std::error_code error;
  const bool stage=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error);
  if(stage)data.stageImage=chart.titleImage;
+ // The parser hands the stage file to finishImage when the chart has no back picture of its own.
+ const bool back=!chart.finishImage.empty()&&chart.finishImage!=chart.titleImage&&
+     std::filesystem::is_regular_file(chart.finishImage,error);
+ if(back)data.backImage=chart.finishImage;
+ DecideState state;
+ state.difficulty=chart.difficulty;
+ state.stageFile=stage;state.backBmp=back;
+ for(std::size_t index=0;index<gCharts.size();++index) {
+  if(&gCharts[index]!=&chart)continue;
+  data.numbers.folderLevels=lr2FolderLevels(index);
+  state.folderCharts=lr2FolderCharts(index);
+  break;
+ }
  Options options;
  options.screen=ScreenType::Decide;
- options.initialOptions={{52,true},{53,false},{190,!stage},{191,stage}};
- for(int difficulty=0;difficulty<=5;++difficulty)options.initialOptions[150+difficulty]=chart.difficulty==difficulty;
+ options.initialOptions=decideOptions(state);
  gLr2DecideScene=loadLr2Screen(gLr2DecideFile,options,data);
 }
 
@@ -158,6 +183,7 @@ void loadLr2Result() {
  state.missCount=gResultScore.missCount();
  state.recordSaved=playSavesRecord();
  state.autoplay=gAutoplay;
+ state.flipped=gLr2Play.flipResult;
  // The values the skin shows about the chart and this play.
  const auto chartIndex=static_cast<std::size_t>(gActiveChartIndex);
  const auto& summary=lr2ChartSummary(chartIndex);

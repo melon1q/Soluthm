@@ -25,8 +25,9 @@ Options representativeOptions(ScreenType screen, const SkinChoices& choices) {
         options.initialOptions = {{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},
             {30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
     else if (screen == ScreenType::Decide) {
-        options.initialOptions = {{52,true},{53,false},{190,false},{191,true}};
-        for (int i = 0; i <= 5; ++i) options.initialOptions[150 + i] = i == 3;
+        DecideState state;
+        state.difficulty = 3; state.stageFile = true; state.folderCharts = {1, 1, 1, 1, 1};
+        options.initialOptions = decideOptions(state);
     } else if (screen == ScreenType::Result) {
         ResultState state;
         state.cleared = true; state.exScore = 190; state.noteCount = 100; state.maxCombo = 100;
@@ -107,6 +108,7 @@ namespace {
 ScreenData sampleScreen() {
     ScreenData data;
     data.songText = {L"SevenMania", L"Preview", L"Skin Preview Song", L"[ANOTHER]", L"Artist", L"Sub Artist", L"Genre"};
+    data.targetName = L"MY BEST";
     auto& n = data.numbers;
     n.keys = 7; n.noteCount = 1000; n.exScore = 1820; n.points = 2000; n.combo = 1000; n.maxCombo = 1000; n.judgedNotes = 1000;
     n.judgementCounts = {820, 160, 20, 0, 0}; n.gauge = 100; n.bpm = n.minBpm = n.maxBpm = 150; n.difficulty = 4;

@@ -183,13 +183,15 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         frame.gaugeIncreaseAge=age(state.gaugeUpAt);
         frame.gaugeMaxAge=age(state.gaugeFullAt);
         frame.hardGauge=survivalGauge(playGaugeMode());
+        frame.judgeTiming=gTimingOffsets.judgeMs; // Realtime auto judge moves it during the play.
+        frame.finishAge=age(state.allJudgedAt);
         frame.replay=replaying();
         frame.judgeLineOffset=float(judgeY-normalJudgeY);
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;
         frame.keys=sevenmania::skin::lr2::playKeys(state.type);
         frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
-        frame.bgaEnabled=gBgaBrightness>0;
+        frame.bgaEnabled=gBgaBrightness>0&&!gLr2PlayScene->disablesBga();
         frame.bga=nullptr;
         if(frame.hasBga&&frame.bgaEnabled&&gLr2PlayScene->hasBga()) {
             const auto canvas=playBgaCanvas(canvasWidth,canvasHeight,upscale);

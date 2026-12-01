@@ -208,9 +208,12 @@ std::filesystem::path detachedThemeFolder(const std::filesystem::path& skin,cons
 // Scene words the loader reads in PreviewScene::load: play loading and start timing,
 // the play scratch side, the decide screen's skip time and the select / play input lock.
 bool sceneWord(int type,const std::string& name) {
-    if(isPlayScreen(type))return name=="LOADSTART"||name=="LOADEND"||name=="PLAYSTART"||name=="SCRATCHSIDE"||name=="STARTINPUT";
+    if(isPlayScreen(type))return name=="LOADSTART"||name=="LOADEND"||name=="PLAYSTART"||name=="SCRATCHSIDE"||name=="STARTINPUT"||
+        name=="FLIPRESULT"||name=="NOBGA"||name=="SRC_BUTTON"||name=="DST_BUTTON";
     if(type==static_cast<int>(ScreenType::Select))return name=="STARTINPUT";
-    return type==static_cast<int>(ScreenType::Decide)&&name=="SKIP";
+    // #DISABLEFLIP keeps a result from swapping 1P and 2P data, which SevenMania never does.
+    if(type==static_cast<int>(ScreenType::Result))return name=="DISABLEFLIP";
+    return type==static_cast<int>(ScreenType::Decide)&&(name=="SKIP"||name=="IGNOREINPUT");
 }
 class Parser {
     Options options_;Document document_;std::filesystem::path root_;

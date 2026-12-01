@@ -47,6 +47,9 @@ bool resultExComparison(int id) {return id==150||id==152||id==170||id==172;}
 bool resultOnlyNumber(int id) {return (id>=45&&id<=49)||id==73||(id>=153&&id<=158)||id==178||id==183||id==184;}
 // Differences that can be negative; only a 24-cell number sheet has a minus sign.
 bool signedDifference(int id) {return id==152||id==153||id==154||id==172||id==178;}
+// Numbers a play screen alone answers: judge offset, record counts, level, MY BEST and target scores with
+// their differences, and load progress.
+bool playOnlyNumber(int id) {return id==12||id==77||(id>=80&&id<=84)||id==96||id==121||id==150||(id>=152&&id<=154)||id==165;}
 // MY BEST target numbers and the previous min BP, which depend on the record.
 bool resultTargetNumber(int id) {return (id>=120&&id<=123)||id==125||id==126||(id>=130&&id<=134)||id==176;}
 bool selectButton(int id) {return SelectFrame{}.buttonState(id).has_value();}
@@ -63,7 +66,7 @@ bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
 // Levels of the other difficulties filed with the selected chart.
 bool selectFolderNumber(int id) {return id>=45&&id<=49;}
 bool usesPlayClock(int timer) {
-    return usesPreviewClock(timer)||timer==2||timer==3||timer==48||timer==42||timer==44||timer==46||timer==47||timer==446||timer==447||timer==140||
+    return usesPreviewClock(timer)||timer==2||timer==3||timer==143||timer==48||timer==42||timer==44||timer==46||timer==47||timer==446||timer==447||timer==140||
         (timer>=50&&timer<=69)||(timer>=70&&timer<=89)||
         (timer>=100&&timer<=119)||(timer>=120&&timer<=139);
 }
@@ -234,6 +237,7 @@ struct PreviewScene::Impl {
     std::size_t outputLayerStart{};
     float outputBgaWidth{},outputBgaHeight{};
     bool hasBga{},hasLaneCover{},hasMouseCursor{};
+    bool flipsResult{},disablesBga{};
     std::optional<ScreenData> screen;
     ComPtr<ID2D1SolidColorBrush> textBrush;
     // Blend 3 and above: a white texel inverts the target under a sprite; blend 4 multiplies
@@ -342,6 +346,8 @@ int PreviewScene::outputBgaCanvasSize(const FrameScale& scale) const noexcept {
 }
 bool PreviewScene::hasLaneCover() const noexcept {return impl_->hasLaneCover;}
 bool PreviewScene::hasMouseCursor() const noexcept {return impl_->hasMouseCursor;}
+bool PreviewScene::flipsResult() const noexcept {return impl_->flipsResult;}
+bool PreviewScene::disablesBga() const noexcept {return impl_->disablesBga;}
 void PreviewScene::setStretch(bool stretch) noexcept {
     if(impl_->stretch==stretch)return;
     impl_->stretch=stretch;
@@ -366,6 +372,7 @@ double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
         case 1: return sceneMilliseconds;
         case 2: return fadeoutAge;
         case 3: return failedAge;
+        case 143: return finishAge;
         case 48: return fullComboAge;
         case 40: return readyAge;
         case 41: return playAge;
@@ -418,7 +425,21 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         return noteCount>0&&27LL*exScore>=bounds[id-220]*2LL*noteCount;
     }
     if(id>=230&&id<=240)return static_cast<int>(std::clamp(gauge,0.,100.)/10)==id-230;
+    // The record's clear lamp before this play, and the chart's #RANK.
+    if(id>=100&&id<=105)return clearLamp==id-100;
+    if(id>=180&&id<=183)return judgeRank==id-180;
+    // There is no course mode: no stage 1-4, course kind, stage count or stage chart.
+    if((id>=280&&id<=283)||(id>=290&&id<=293)||(id>=580&&id<=584)||(id>=700&&id<=745&&id%10<=5&&id/10%10<=4))return false;
     switch(id) {
+        // A single song counts as the final stage, as Lunatic Vibes F says LR2 does.
+        case 289: return true;
+        // No battle or ghost battle, and no extra mode.
+        case 11: case 13: case 623: case 53: return false;
+        case 52: return true;
+        case 190: return !stageFile;
+        case 191: return stageFile;
+        case 194: return !backBmp;
+        case 195: return backBmp;
         case 30: return !bgaExtended;
         case 31: return bgaExtended;
         case 32: return !autoplay;
@@ -450,6 +471,20 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 241: case 242: case 243: case 244: case 245: case 246: return judge==246-id;
         case 247: case 248: case 249: case 250: case 251: case 252: return judge2P==252-id;
         case 270: return false;
+    }
+    return std::nullopt;
+}
+
+std::optional<int> PlayFrame::buttonState(int id) const noexcept {
+    switch(id) {
+        case 40: return gaugeCell;
+        case 42: return laneOption;
+        case 55: return hiSpeedFix;
+        case 72: return bgaEnabled?1:0;
+        case 77: return targetKind+1; // As on the select screen: cell 0 is "no target".
+        // Missing features stay on their first cell: effector (20), auto scratch (44), gauge auto shift
+        // (78, beatoraja's name) and replay saving (83).
+        case 20: case 44: case 78: case 83: return 0;
     }
     return std::nullopt;
 }
@@ -679,7 +714,24 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
     }
     if(id>=45&&id<=49) {
         const int level=folderLevels[static_cast<std::size_t>(id-45)];
-        return result&&level>=0?std::optional(level):std::nullopt;
+        return level>=0?std::optional(level):std::nullopt;
+    }
+    if(!result) {
+        // MY BEST and the target are final scores; the differences compare with where each stands at this
+        // point of the song, as there is no ghost.
+        const auto ahead=[this](int score){return exScore-static_cast<int>(std::lround(score*judgedShare()));};
+        switch(id) {
+            case 12: return judgeTiming;
+            case 77: return playCount;
+            case 80: case 81: case 82: case 83: case 84:
+                return recordJudgements?std::optional((*recordJudgements)[static_cast<std::size_t>(id-80)]):std::nullopt;
+            case 96: return playLevel>=0?std::optional(playLevel):std::nullopt;
+            case 121: return targetExScore;
+            case 150: return bestExScore.value_or(0);
+            case 152: return ahead(bestExScore.value_or(0));
+            case 153: return ahead(targetExScore);
+            case 165: return static_cast<int>(std::clamp(loadProgress,0.f,1.f)*100);
+        }
     }
     // An EX score's share of the maximum in hundredths of a percent.
     const auto exRate=[this](int score){return noteCount?static_cast<int>(10000LL*score/(2LL*noteCount)):0;};
@@ -689,7 +741,7 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
         case 73: return result?std::optional(exRate(exScore)/100):std::nullopt;
         case 153: return result?std::optional(exScore-targetExScore):std::nullopt;
         case 154: {
-            if(!result||noteCount<=0)return std::nullopt;
+            if(noteCount<=0)return std::nullopt;
             // Points from the next rank's border: negative below it, and from the maximum (MAX) at AAA.
             // The border is the first score that reaches the rank, so it rounds up.
             const long long maximum=2LL*noteCount;
@@ -768,7 +820,11 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     const bool resultScreen=document.header.type==static_cast<int>(ScreenType::Result);
     next->resultScreen=resultScreen;
     next->decideScreen=decide;
+    // Decide #IGNOREINPUT: until then only Esc counts, so a key cannot skip the screen either.
+    int ignoreInputMilliseconds{};
     for(const auto& command:document.commands) {
+        if(command.enabled&&play&&command.name=="FLIPRESULT")next->flipsResult=true;
+        if(command.enabled&&play&&command.name=="NOBGA")next->disablesBga=true;
         if(!command.enabled||command.fields.size()<2)continue;
         int* duration=nullptr;
         int limit=30000;
@@ -791,6 +847,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         else if(play&&command.name=="CLOSE") {duration=&next->closeMilliseconds;limit=10000;}
         else if(decide&&command.name=="SKIP")duration=&next->skipMilliseconds;
+        else if(decide&&command.name=="IGNOREINPUT") {duration=&ignoreInputMilliseconds;limit=600000;}
         else if(play&&command.name=="LOADSTART")duration=&next->loadStartMilliseconds;
         else if(play&&command.name=="LOADEND")duration=&next->loadEndMilliseconds;
         else if(play&&command.name=="PLAYSTART")duration=&next->playStartMilliseconds;
@@ -813,6 +870,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(error==std::errc{}&&end==field.data()+field.size()&&value>=0&&value<=limit)*duration=value;
         else diagnostics.push_back({command.source,command.line,"Invalid "+command.name+" duration",false});
     }
+    next->startInputMilliseconds=std::max(next->startInputMilliseconds,ignoreInputMilliseconds);
     next->width=document.header.width;
     next->height=document.header.height;
     if(!next->width||!next->height)return false;
@@ -843,7 +901,10 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         next->lastClickable=model->lastClickable;
         next->barPositions=model->selectBarPositions;
     }
-    if(screen&&!screen->stageImage.empty())model->images.push_back({"Stage image",{}, {}});
+    // Pictures 100 (#STAGEFILE) and 101 (#BACKBMP) come from the chart, in slots after the skin's own.
+    std::optional<std::size_t> stageSlot,backSlot;
+    if(screen&&!screen->stageImage.empty()){stageSlot=model->images.size();model->images.push_back({"Stage image",{}, {}});}
+    if(screen&&!screen->backImage.empty()){backSlot=model->images.size();model->images.push_back({"Back image",{}, {}});}
     std::vector<Slot> slots(model->images.size());
     auto loadImage=[&](std::size_t index)->std::optional<std::size_t> {
         auto& slot=slots[index];
@@ -851,8 +912,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         slot.visited=true;
         const auto& [name,location,key]=model->images[index];
         try {
-            const bool stage=index==stageIndex;
-            const auto path=stage?screen->stageImage:resolveWildcardAsset(document.root,location.source,name,document.header.files);
+            const bool stage=index>=stageIndex;
+            const auto path=stage?(index==stageSlot?screen->stageImage:screen->backImage):
+                resolveWildcardAsset(document.root,location.source,name,document.header.files);
             auto [entry,inserted]=paths.try_emplace(std::pair{path,stage});
             auto& cached=entry->second;
             const auto checkBudget=[&](std::uint64_t size) {
@@ -1002,7 +1064,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const bool body=source.kind==LayerKind::BarBody;
         const bool lamp=source.kind==LayerKind::BarLamp;
         const bool banner=select&&source.kind==LayerKind::Image&&index==102;
-        const bool stage=source.kind==LayerKind::Image&&index==100&&screen&&stageIndex<slots.size();
+        const bool stage=!select&&source.kind==LayerKind::Image&&(index==100||index==101);
+        const auto chartSlot=index==100?stageSlot:backSlot;
+        if(stage&&!chartSlot)continue; // A chart without that picture shows nothing there.
         // No picture: an empty rectangle, or a 1-pixel placeholder too small for its cells.
         const bool transparent=select&&source.kind==LayerKind::Button&&(source.values[4]==0||source.values[5]==0||
             (source.values[4]==1&&source.values[6]>1)||(source.values[5]==1&&source.values[7]>1));
@@ -1014,20 +1078,24 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         // Result IR rank and player count (179/180): SevenMania is always offline (option 50), and an
         // offline LR2 leaves them blank.
         if(source.kind==LayerKind::Number&&resultScreen&&(source.parameters[0]==179||source.parameters[0]==180))continue;
-        if(source.kind==LayerKind::Number&&!(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])||
+        // Play number 65 is the effector, which SevenMania lacks: it stays blank.
+        if(source.kind==LayerKind::Number&&play&&source.parameters[0]==65)continue;
+        const bool playScreenNumber=play&&(playOnlyNumber(source.parameters[0])||selectFolderNumber(source.parameters[0]));
+        if(source.kind==LayerKind::Number&&!playScreenNumber&&!(decide&&selectFolderNumber(source.parameters[0]))&&
+           !(select&&(source.parameters[0]==96||selectSystemNumber(source.parameters[0])||
                                                       SelectFrame::isSettingNumber(source.parameters[0])||
                                                       selectFolderNumber(source.parameters[0])||
                                                       SelectFrame::isRecordNumber(source.parameters[0])||
                                                       SelectFrame::isTotalNumber(source.parameters[0])))&&
            !(resultScreen&&(resultExComparison(source.parameters[0])||resultTargetNumber(source.parameters[0])||
                             resultOnlyNumber(source.parameters[0])))&&
-           !PlayFrame{}.number(source.parameters[0])) {
+           !(!playOnlyNumber(source.parameters[0])&&PlayFrame{}.number(source.parameters[0]))) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
         if(source.kind==LayerKind::Button) {
             const int id=source.parameters[0];
-            if(!selectButton(id)) {
-                warn(location,"Unsupported select button: "+std::to_string(id));continue;
+            if(select?!selectButton(id):!PlayFrame{}.buttonState(id)) {
+                warn(location,std::string(select?"Unsupported select button: ":"Unsupported play button: ")+std::to_string(id));continue;
             }
         }
         if(source.kind==LayerKind::Slider) {
@@ -1067,8 +1135,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         std::optional<std::size_t> image;
         if(text) {
             const int ref=source.values[2];
-            if(!((ref>=10&&ref<=16)||(select&&SelectFrame::isOptionText(ref)))||
-               (!select&&(!screen||screen->songText[ref-10].empty())))continue;
+            const bool targetName=play&&ref==1&&screen&&!screen->targetName.empty();
+            if(!(targetName||(ref>=10&&ref<=16)||(select&&SelectFrame::isOptionText(ref)))||
+               (!select&&!targetName&&(!screen||screen->songText[ref-10].empty())))continue;
             const int font=useFont(source.values[1]);
             const int fontIndex=source.values[1];
             const auto* declared=font<0&&fontIndex>=0&&std::size_t(fontIndex)<model->systemFonts.size()?&model->systemFonts[std::size_t(fontIndex)]:nullptr;
@@ -1119,7 +1188,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             }
             image=slot;
             source.values[8]=source.values[9]=0;
-        } else image=loadImage(stage?stageIndex:static_cast<std::size_t>(index));
+        } else image=loadImage(stage?*chartSlot:static_cast<std::size_t>(index));
         if(!image) {warn(location,"SRC_IMAGE refers to unavailable IMAGE "+std::to_string(index)); continue;}
         const auto& pixels=next->images[*image];
         const auto grid=solid||transparent?std::optional(ImageGrid{0,0,1,1,1,1}):
@@ -1886,7 +1955,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         }
         if(layer.textFormat) {
             if(!select&&!impl_->screen)continue;
-            const auto text=select?select->text(source.values[2]):impl_->screen->songText[source.values[2]-10];
+            const auto text=select?select->text(source.values[2]):source.values[2]==1?impl_->screen->targetName:
+                impl_->screen->songText[source.values[2]-10];
             // The search word (string 30, edit 1) takes a click that starts typing. Its panel field works like
             // a button's: 0 always, -1 only while no panel is open, 1 or more only with that panel open.
             if(select&&source.values[2]==30&&source.values[4]==1) {
@@ -1930,11 +2000,11 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const auto& g=layer.grid;
             sprite(x,y,g.x+index%g.columns*g.width,g.y+index/g.columns*g.height);
         };
-        if(select&&source.kind==LayerKind::Button) {
+        if((select||play)&&source.kind==LayerKind::Button) {
             const int id=source.parameters[0];
             const int count=layer.grid.columns*layer.grid.rows;
             // A single picture serves every state.
-            const int state=count==1?0:select->buttonState(id).value_or(0);
+            const int state=count==1?0:(select?select->buttonState(id):play->buttonState(id)).value_or(0);
             const int states=source.parameters[4]>0?source.parameters[4]:count;
             const int cellsPerState=count/states;
             if(!cellsPerState)continue;
@@ -1946,7 +2016,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             if(state<states&&!layer.transparent&&frame->alpha>0)cell(left,top,state*cellsPerState+animationCell);
             // The panel field: 0 always, -1 only while no panel is open, 1 or more only with that panel open.
             const int panelField=source.parameters[2];
-            const bool panelAllows=panelField==0||(panelField<0?select->panel==0:select->panel==panelField);
+            const bool panelAllows=select&&(panelField==0||(panelField<0?select->panel==0:select->panel==panelField));
             if(source.parameters[1]==1&&panelAllows&&SelectFrame::clickableButton(id)&&((id!=15&&id!=16)||select->songSelected)) {
                 impl_->controls.push_back({id,0,source.parameters[3],left,top,frame->width,frame->height,0,0,
                     frame->angle,left+frame->width*frame->pivotX,top+frame->height*frame->pivotY});
