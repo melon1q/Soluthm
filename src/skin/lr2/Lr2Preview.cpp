@@ -43,6 +43,10 @@ bool resultTimer(int timer) {return timer==2||(timer>=150&&timer<=152);}
 // Decide timers: 2 the closing fade, 3 a key skipped the screen.
 bool decideTimer(int timer) {return timer==2||timer==3;}
 bool resultExComparison(int id) {return id==150||id==152||id==170||id==172;}
+// Numbers only a result screen answers: the folder's levels, rates and differences.
+bool resultOnlyNumber(int id) {return (id>=45&&id<=49)||id==73||(id>=153&&id<=158)||id==178||id==183||id==184;}
+// Differences that can be negative; only a 24-cell number sheet has a minus sign.
+bool signedDifference(int id) {return id==152||id==153||id==154||id==172||id==178;}
 // MY BEST target numbers and the previous min BP, which depend on the record.
 bool resultTargetNumber(int id) {return (id>=120&&id<=123)||id==125||id==126||(id>=130&&id<=134)||id==176;}
 bool selectButton(int id) {return SelectFrame{}.buttonState(id).has_value();}
@@ -671,7 +675,32 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
         const int parts[]{local.tm_year+1900,local.tm_mon+1,local.tm_mday,local.tm_hour,local.tm_min,local.tm_sec};
         return parts[id-21];
     }
+    if(id>=45&&id<=49) {
+        const int level=folderLevels[static_cast<std::size_t>(id-45)];
+        return result&&level>=0?std::optional(level):std::nullopt;
+    }
+    // An EX score's share of the maximum in hundredths of a percent.
+    const auto exRate=[this](int score){return noteCount?static_cast<int>(10000LL*score/(2LL*noteCount)):0;};
     switch(id) {
+        // Result only, named as in Lunatic Vibes F (number.h). 73 is this play's rate: 20th tricoro puts it
+        // beside this play's EX score (71) as 達成率.
+        case 73: return result?std::optional(exRate(exScore)/100):std::nullopt;
+        case 153: return result?std::optional(exScore-targetExScore):std::nullopt;
+        case 154: {
+            if(!result||noteCount<=0)return std::nullopt;
+            // Points from the next rank's border: negative below it, and from the maximum (MAX) at AAA.
+            // The border is the first score that reaches the rank, so it rounds up.
+            const long long maximum=2LL*noteCount;
+            const long long next=std::clamp(9LL*exScore/maximum+1,2LL,9LL);
+            return static_cast<int>(exScore-(next*maximum+8)/9);
+        }
+        // The best rate before this play (155/156 and 183/184) and the target's rate (157/158).
+        case 155: case 183: return result&&bestExScore?std::optional(exRate(*bestExScore)/100):std::nullopt;
+        case 156: case 184: return result&&bestExScore?std::optional(exRate(*bestExScore)%100):std::nullopt;
+        case 157: return result?std::optional(exRate(targetExScore)/100):std::nullopt;
+        case 158: return result?std::optional(exRate(targetExScore)%100):std::nullopt;
+        // This play's misses (177) against the lowest before it (176).
+        case 178: return result&&bestMissCount?std::optional(judgementCounts[3]+judgementCounts[4]-*bestMissCount):std::nullopt;
         case 76: case 177: return judgementCounts[3]+judgementCounts[4];
         case 120: return result?bestPoints:std::nullopt;
         case 121: return result?bestExScore:std::nullopt;
@@ -988,7 +1017,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                                                       selectFolderNumber(source.parameters[0])||
                                                       SelectFrame::isRecordNumber(source.parameters[0])||
                                                       SelectFrame::isTotalNumber(source.parameters[0])))&&
-           !(resultScreen&&(resultExComparison(source.parameters[0])||resultTargetNumber(source.parameters[0])))&&
+           !(resultScreen&&(resultExComparison(source.parameters[0])||resultTargetNumber(source.parameters[0])||
+                            resultOnlyNumber(source.parameters[0])))&&
            !PlayFrame{}.number(source.parameters[0])) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
@@ -2006,7 +2036,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             }
             if(!combo&&(source.parameters[0]==173||source.parameters[0]==175)&&numbers->bestMaxCombo<0)continue;
             if(!value||(combo&&!*value))continue;
-            if(*value<0&&(source.parameters[0]==152||source.parameters[0]==172)&&
+            if(*value<0&&signedDifference(source.parameters[0])&&
                (layer.grid.columns*layer.grid.rows)%24!=0)continue;
             const double age=play&&source.values[9]>0?play->timer(source.values[9],milliseconds):
                 combo?(source.side?numbers->judgementAge2P:numbers->judgementAge):milliseconds;

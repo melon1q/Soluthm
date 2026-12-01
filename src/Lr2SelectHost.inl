@@ -172,8 +172,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         frame.difficulty=chart.difficulty;
         frame.level=lr2ChartLevel(chart);
         frame.banner=chart.banner;
-        constexpr std::array<int,7> keyCounts{0,5,7,10,14,9,0}; // Indexed by bms::ChartMode.
-        frame.keys=keyCounts[std::min<std::size_t>(static_cast<std::size_t>(chart.mode),keyCounts.size()-1)];
+        frame.keys=lr2ChartKeys(chart.mode);
         frame.judgeRank=chart.rankDefaulted?-1:chart.rank;
         frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
         const auto& summary = lr2ChartSummary(index);

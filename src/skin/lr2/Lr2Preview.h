@@ -41,6 +41,8 @@ struct PlayFrame {
     std::optional<std::array<int,5>> bestJudgements;
     // EX score the play aims at (LR2's MY BEST target): the best before this play, or 0 without one.
     int targetExScore{};
+    // Result numbers 45-49: the level of the first chart of each difficulty filed with the played one, or -1.
+    std::array<int,5> folderLevels{-1,-1,-1,-1,-1};
     // Option 39 (score graph shown) and 38 (hidden).
     bool scoreGraph=true;
     // Built-in offsets 1 and 2: the 1P and 2P turntable rotation in degrees.

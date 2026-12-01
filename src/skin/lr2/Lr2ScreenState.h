@@ -72,6 +72,15 @@ struct ResultState {
     // The chart had been played before. The best values may still be unknown for an old record.
     bool played{};
     std::optional<int> bestExScore,bestMaxCombo,bestMissCount;
+    // This play's clear lamp (options 101-105): 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
+    int clearLamp{};
+    // The gauge of the play (options 42/43) and the lamp a clear on it saves (63-65): 2 easy, 3 normal, 4 hard.
+    bool hardGauge{};
+    int saveLamp{};
+    // The chart (options 10, 150-164, 176/177, 180-183, 190/191). The defaults mean unknown: difficulty is
+    // #DIFFICULTY 0 (unset) to 5, keys 5, 7, 9, 10 or 14, and judgeRank #RANK 0 very hard to 3 easy.
+    int difficulty=-1,keys{},judgeRank=-1;
+    bool bpmChange{},stageFile{};
 };
 
 // Conditions the result screen decides once when it loads.
@@ -87,6 +96,27 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
         // No ghost battle (623; the default theme's result.lr2skin: "ゴーストバトルの場合").
         {623,false},
     };
+    // The meanings below follow Lunatic Vibes F (skin_lr2_dst.cpp); docs/Lr2SkinCompatibility.md has the notes.
+    // A condition left out is false even when a skin negates it, so the missing features answer too: no 2P
+    // gauge (44/45), no extra mode (52 off, 53 on) or auto scratch (54/56 off, 55/57 on) and no course
+    // (280-283, 289-293).
+    options[42]=!state.hardGauge;options[43]=state.hardGauge;
+    for(const int id:{44,45,53,55,57,280,281,282,283,289,290,291,292,293})options[id]=false;
+    for(const int id:{52,54,56})options[id]=true;
+    // 10: double play. 60/61: this play's score is not saved / saved. 62-66: the lamp it can save.
+    options[10]=state.keys==10||state.keys==14;
+    options[60]=!state.recordSaved;options[61]=state.recordSaved;
+    options[62]=!state.recordSaved;
+    for(int lamp=2;lamp<=4;++lamp)options[61+lamp]=state.recordSaved&&state.saveLamp==lamp;
+    options[66]=false;
+    // The lamp of this play, not of the record; 100 (never played) cannot be true on a result.
+    for(int lamp=0;lamp<=5;++lamp)options[100+lamp]=lamp>0&&state.clearLamp==lamp;
+    for(int difficulty=0;difficulty<=5;++difficulty)options[150+difficulty]=state.difficulty==difficulty;
+    constexpr int keyCounts[]{7,5,14,10,9};
+    for(int i=0;i<5;++i)options[160+i]=state.keys==keyCounts[i];
+    for(int judge=0;judge<=3;++judge)options[180+judge]=state.judgeRank==judge;
+    options[176]=!state.bpmChange;options[177]=state.bpmChange;
+    options[190]=!state.stageFile;options[191]=state.stageFile;
     const int rank=exScoreRank(state.exScore,state.noteCount); // 0, then 1 F .. 8 AAA.
     for(int i=0;i<8;++i) {
         options[300+i]=rank==8-i;          // This play's rank, AAA .. F.
@@ -98,6 +128,8 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
     options[318]=true;    // 2P: no score.
     const std::optional<int> previousEx=state.played?state.bestExScore:std::optional(0);
     if(const int best=exScoreRank(previousEx.value_or(0),state.noteCount);best>0)options[328-best]=true;
+    // 110 AAA to 117 F: the best rank as the select screen showed it before this play.
+    for(int i=0;i<8;++i)options[110+i]=options[320+i];
     // New records (beatoraja update_score, update_maxcombo, update_misscount, update_scorerank). The target
     // is MY BEST, so beating the target (336) is beating the best score.
     const bool scoreUpdate=state.recordSaved&&previousEx&&state.exScore>*previousEx;

@@ -557,6 +557,7 @@ int wmain(int argc,wchar_t** argv) try {
                 ResultState state;
                 state.cleared=true;state.exScore=190;state.noteCount=100;state.maxCombo=100;
                 state.played=true;state.bestExScore=150;state.bestMaxCombo=80;state.bestMissCount=5;
+                state.stageFile=true;
                 options.initialOptions=resultOptions(state);
             }
             if(playLaneCount(static_cast<int>(screen)))options.condition=[screen](int id)->std::optional<bool> {
@@ -580,8 +581,8 @@ int wmain(int argc,wchar_t** argv) try {
             PreviewScene scene;
             ScreenData song;
             song.songText.fill(L"Text");
-            // The decide screen shows the chart's stage image; stand in a small picture for it.
-            if(type==ScreenType::Decide) {
+            // The decide and result screens show the chart's stage image; stand in a small picture for it.
+            if(type==ScreenType::Decide||type==ScreenType::Result) {
                 song.stageImage=std::filesystem::temp_directory_path()/L"SevenManiaLr2ReportStage.png";
                 Bytes stage(640u*480u*4u,0);
                 for(std::size_t alpha=3;alpha<stage.size();alpha+=4)stage[alpha]=255;
@@ -1678,6 +1679,31 @@ int wmain(int argc,wchar_t** argv) try {
         conditions=sevenmania::skin::lr2::resultOptions(state);
         require(conditions[308]&&conditions[347]&&std::none_of(conditions.begin(),conditions.end(),[](const auto& o){return o.first>=300&&o.first<=307&&o.second;}),
             "no score has no result rank");
+        // A cleared 14KEY HYPER chart on a hard gauge, full combo.
+        state.keys=14;state.difficulty=3;state.judgeRank=2;state.hardGauge=true;state.saveLamp=4;state.clearLamp=5;
+        state.stageFile=true;state.recordSaved=true;state.played=true;state.bestExScore=150;
+        conditions=sevenmania::skin::lr2::resultOptions(state);
+        require(conditions[10]&&conditions[162]&&!conditions[160]&&conditions[153]&&!conditions[150]&&conditions[182]&&
+            conditions[43]&&!conditions[42]&&conditions[65]&&!conditions[64]&&conditions[105]&&!conditions[100]&&
+            conditions[176]&&conditions[191]&&!conditions[190]&&conditions[52]&&conditions.count(290)&&!conditions[290],
+            "chart, gauge and lamp conditions");
+        // The best before this play, 150 of 200, is an A (112, as 322).
+        require(conditions[112]&&!conditions[111]&&!conditions[113],"previous best rank conditions");
+
+        // Result numbers: 170 of 200 against a target and best of 150, 6 misses before and 4 now.
+        PlayFrame numbers;
+        numbers.exScore=170;numbers.noteCount=100;numbers.targetExScore=150;numbers.bestExScore=150;
+        numbers.bestMissCount=6;numbers.judgementCounts={80,10,6,3,1};numbers.folderLevels={-1,-1,11,-1,-1};
+        require(!numbers.number(154)&&!numbers.number(47),"only a result screen answers the result numbers");
+        numbers.result=true;
+        // The next border above 170/200 is AAA, ceil(8/9 of 200)=178.
+        require(*numbers.number(153)==20&&*numbers.number(154)==-8&&*numbers.number(178)==-2&&*numbers.number(47)==11&&
+            !numbers.number(45)&&*numbers.number(73)==85&&*numbers.number(155)==75&&*numbers.number(183)==75&&
+            *numbers.number(184)==0&&*numbers.number(157)==75,"result differences, rates and folder levels");
+        numbers.exScore=178;
+        require(*numbers.number(154)==-22,"a reached rank counts to the next one, AAA to MAX");
+        numbers.exScore=0;
+        require(*numbers.number(154)==-45,"below E counts to E");
     }
 
     // Decide: #SCENETIME then timer 2 for #FADEOUT; a key after #SKIP starts timer 3 instead.

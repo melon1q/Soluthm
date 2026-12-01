@@ -97,7 +97,11 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
         // One representative game state per screen: a selected song, a stage image, a cleared result.
         if(slot.type==ScreenType::Select)options.initialOptions=lr2SelectLoadOptions();
         else if(slot.type==ScreenType::Decide)options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
-        else if(slot.type==ScreenType::Result)options.initialOptions={{90,true},{91,false},{80,false},{81,true}};
+        else if(slot.type==ScreenType::Result) {
+            ResultState cleared;
+            cleared.cleared=true;
+            options.initialOptions=resultOptions(cleared);
+        }
         else options.condition=[keys=playKeys(static_cast<int>(slot.type))](int id)->std::optional<bool> {
             PlayFrame state;
             state.keys=keys;

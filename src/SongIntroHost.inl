@@ -85,6 +85,32 @@ std::unique_ptr<sevenmania::skin::lr2::PreviewScene> loadLr2Screen(const std::fi
  return {};
 }
 
+// Defined in Lr2SelectHost.inl, which is included after this file.
+const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex);
+int lr2ChartLevel(const bms::Chart& chart);
+
+int lr2ChartKeys(bms::ChartMode mode) {
+ constexpr std::array<int,7> keyCounts{0,5,7,10,14,9,0}; // Indexed by bms::ChartMode.
+ return keyCounts[std::min<std::size_t>(static_cast<std::size_t>(mode),keyCounts.size()-1)];
+}
+
+// Levels of the charts filed with one chart, by difficulty 1 to 5: the first chart of each, as on the
+// select screen; -1 where there is none.
+std::array<int,5> lr2FolderLevels(std::size_t chartIndex) {
+ std::array<int,5> levels{-1,-1,-1,-1,-1};
+ for(const auto& group:gSongSelection.groups()) {
+  if(std::find(group.chartIndices.begin(),group.chartIndices.end(),chartIndex)==group.chartIndices.end())continue;
+  std::array<bool,5> taken{};
+  for(const auto index:group.chartIndices) {
+   if(index>=gCharts.size()||gCharts[index].difficulty<1||gCharts[index].difficulty>5)continue;
+   const auto slot=static_cast<std::size_t>(gCharts[index].difficulty-1);
+   if(!taken[slot]){taken[slot]=true;levels[slot]=lr2ChartLevel(gCharts[index]);}
+  }
+  break;
+ }
+ return levels;
+}
+
 void loadLr2Decide(const bms::Chart& chart) {
  using namespace sevenmania::skin::lr2;
  if(gLr2DecideFile.empty())return;
@@ -132,6 +158,31 @@ void loadLr2Result() {
  state.missCount=gResultScore.missCount();
  state.recordSaved=playSavesRecord();
  state.autoplay=gAutoplay;
+ // The values the skin shows about the chart and this play.
+ const auto chartIndex=static_cast<std::size_t>(gActiveChartIndex);
+ const auto& summary=lr2ChartSummary(chartIndex);
+ stats.minBpm=summary.minBpm;
+ stats.maxBpm=summary.maxBpm;
+ stats.bpm=chart.initialBpm;
+ stats.gauge=gGrooveGauge.value();
+ stats.remaining=chart.durationSeconds; // Numbers 163/164: the song's length on a result (Lunatic Vibes F).
+ stats.folderLevels=lr2FolderLevels(chartIndex);
+ std::error_code stageError;
+ state.stageFile=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,stageError);
+ if(state.stageFile)data.stageImage=chart.titleImage;
+ state.hardGauge=stats.hardGauge;
+ state.saveLamp=playGaugeMode()==GrooveGaugeMode::Easy?2:hardClearGauge(playGaugeMode())?4:3;
+ {
+  PlayRecord thisPlay;
+  thisPlay.played=true;
+  thisPlay.cleared=gResultGaugeCleared;
+  thisPlay.bestKnownClear=currentClearInfo(gResultGaugeCleared);
+  state.clearLamp=lr2ClearLamp(&thisPlay);
+ }
+ state.difficulty=chart.difficulty;
+ state.keys=lr2ChartKeys(chart.mode);
+ state.judgeRank=chart.rankDefaulted?-1:chart.rank;
+ state.bpmChange=summary.minBpm!=summary.maxBpm;
  if(gLr2Play.gaugeSamples>1) {
   stats.gaugeHistory.assign(gLr2Play.gaugeHistory.size(),-1.f);
   std::copy_n(gLr2Play.gaugeHistory.begin(),gLr2Play.gaugeSamples,stats.gaugeHistory.begin());
