@@ -1513,6 +1513,21 @@ int wmain(int argc,wchar_t** argv) try {
     first.render(chartScene,500);
     first.pixel(200,200,0,0,0,"gauge line is revealed over time");
     chartScene.releaseDevice();
+    {
+        // As WMIX declares it: blend 0 with alpha 0 (LR2 ignores the alpha), a white DST and the colour in
+        // the SRC patch, here the sheet's green pixel.
+        const auto patchPath=path.parent_path()/"chart-patch.lr2skin";
+        std::ofstream(patchPath)<<"#INFORMATION,7,Chart patch test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+            "#SRC_GAUGECHART_1P,0,0,0,0,1,1,1,1,0,0,200,100,0,1000\n"
+            "#DST_GAUGECHART_1P,0,0,100,300,4,4,0,0,255,255,255,0,1,0,0,0,0\n";
+        auto patchDocument=parse(patchPath,chartOptions);
+        PreviewScene patchScene;
+        require(patchDocument&&patchScene.load(*patchDocument.document,patchDocument.diagnostics,false,&played)&&
+            patchScene.prepare(first.drawing.Get()),"gauge chart patch scene");
+        first.render(patchScene,1000);
+        first.pixel(200,200,0,255,0,"a blend 0 gauge chart shows in its SRC patch's colour");
+        patchScene.releaseDevice();
+    }
     played.numbers.bestExScore=42;
     played.numbers.exScore=45;
     require(played.numbers.number(150)==42&&played.numbers.number(172)==3,"result EX comparison aliases");

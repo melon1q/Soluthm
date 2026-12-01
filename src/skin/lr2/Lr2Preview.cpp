@@ -207,6 +207,8 @@ struct PreviewScene::Impl {
         int font=-1; // Loaded #LR2FONT for a text layer, or -1 for the system font.
         // A select button without a picture: only its click area and state matter.
         bool transparent=false;
+        // A gauge chart's line colour (red, green, blue), read from its SRC picture; the DST colour tints it.
+        std::array<float,3> chartColor{1.f,1.f,1.f};
     };
     // Glyph sheets are decoded and uploaded the first time a character on them is drawn.
     struct LoadedFont {
@@ -1078,11 +1080,29 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             continue;
         }
         if(source.kind==LayerKind::GaugeChart) {
-            // A line drawn from the recorded gauge; the picture only gives its thickness.
+            // A line drawn from the recorded gauge, as thick as the destination is wide.
             if(document.header.type!=static_cast<int>(ScreenType::Result)||source.parameters[0]<=0||source.parameters[1]<=0) {
                 warn(location,"Unsupported gauge chart");continue;
             }
+            // Its colour is the small SRC patch it points at: WMIX keeps the DST white and switches only that
+            // picture for its normal (green), hard (red) and chart colour options. The line takes the patch's
+            // centre pixel, and stays the DST colour without a usable picture.
+            std::array<float,3> color{1.f,1.f,1.f};
+            if(index>=0&&index<100&&std::size_t(index)<source.imageCount) {
+                if(const auto loaded=loadImage(static_cast<std::size_t>(index))) {
+                    const auto& picture=next->images[*loaded];
+                    const long long x=source.values[2]+std::max(0,source.values[4])/2;
+                    const long long y=source.values[3]+std::max(0,source.values[5])/2;
+                    if(x>=0&&y>=0&&x<picture.width&&y<picture.height) {
+                        // Premultiplied BGRA; a fully transparent pixel has no colour.
+                        const auto* pixel=picture.pixels.data()+(static_cast<std::size_t>(y)*picture.width+static_cast<std::size_t>(x))*4;
+                        if(pixel[3])color={std::min(1.f,float(pixel[2])/pixel[3]),std::min(1.f,float(pixel[1])/pixel[3]),
+                                           std::min(1.f,float(pixel[0])/pixel[3])};
+                    }
+                }
+            }
             next->layers.push_back({0,std::move(source),{0,0,1,1,1,1},{}});
+            next->layers.back().chartColor=color;
             continue;
         }
         if(bga||banner) {
@@ -1850,6 +1870,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         auto frame=sample(layer);
         // A select button keeps its click area while fully transparent, as skins use invisible buttons.
         const bool clickArea=select&&source.kind==LayerKind::Button&&frame&&frame->width>0&&frame->height>0;
+        // LR2 blend 0 draws without blending, so alpha does not apply: WMIX declares its gauge chart with
+        // alpha 0. Only the chart is treated so; other blend 0 layers still use their alpha.
+        if(source.kind==LayerKind::GaugeChart&&source.blend==0&&frame)frame->alpha=1;
         if(!drawable(frame)&&!clickArea)continue;
         if(play&&source.turntable)frame->angle+=play->turntableAngle[static_cast<std::size_t>(source.turntable-1)];
         float left=offsetX+frame->x, top=offsetY+frame->y;
@@ -1973,7 +1996,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 return D2D1::Point2F(left+fieldWidth*float(index)/float(history.size()-1),
                     top-fieldHeight*std::clamp(history[index],0.f,100.f)/100.f);
             };
-            impl_->textBrush->SetColor(D2D1::ColorF(frame->red,frame->green,frame->blue,frame->alpha));
+            impl_->textBrush->SetColor(D2D1::ColorF(frame->red*layer.chartColor[0],frame->green*layer.chartColor[1],
+                frame->blue*layer.chartColor[2],frame->alpha));
             transform(Matrix3x2F::Identity());
             for(std::size_t index=1;index<=lastPoint&&history[index]>=0;++index)
                 target->DrawLine(point(index-1),point(index),impl_->textBrush.Get(),std::max(1.f,frame->width));
