@@ -509,6 +509,9 @@ struct Lr2PlayState {
     // The 2P side of a double play skin; judgeSide is the side of the lane being judged.
     double judgeAt2P=-1;
     int judge2P=-1,judgeSide{},type{};
+    // FAST/SLOW of each side's latest judgement (0 neither, 1 early, 2 late) and how often each happened.
+    std::array<int,2> fastSlow{};
+    int fastCount{},slowCount{};
     double minBpm{},maxBpm{};
     // The gauge at even intervals over the song, for the result screen's chart.
     std::array<float,256> gaugeHistory{};
@@ -544,7 +547,7 @@ struct Lr2PlayState {
     void resetLeadIn() {leadInStart={};loadedAt=-1;sceneLead=readyLead=0;leadInFailed=false;}
     void resetTimers(double time) {
         keyOn.fill(-1);keyOff.fill(-1);bomb.fill(-1);counts.fill(0);
-        judge=judge2P=-1;judgeSide=0;judgeAt=judgeAt2P=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
+        judge=judge2P=-1;judgeSide=0;fastSlow={};fastCount=slowCount=0;judgeAt=judgeAt2P=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
         gaugeSamples=0;endingAt={};endingMilliseconds=0;endingFailed=endingClockPending=false;
         // A restart begins at the song itself: timers 0, 40 and 41 start together again.
         sceneLead=readyLead=0;
@@ -1406,6 +1409,7 @@ void setJudgement(const std::wstring& text, COLORREF color) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene){
         (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=text==L"MINE"?0:-1;
+        gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=0; // Only a key press says which way it was off.
         (gLr2Play.judgeSide?gLr2Play.judgeAt2P:gLr2Play.judgeAt)=gPlayhead;
     }
 #endif

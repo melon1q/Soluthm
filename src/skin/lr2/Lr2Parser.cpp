@@ -120,9 +120,9 @@ WildcardParts wildcardParts(const std::string& full) {
     }
     return parts;
 }
-// Matching regular files in case-insensitive name order.
+// Matching regular files, or folders, in case-insensitive name order.
 std::vector<std::wstring> wildcardMatches(const std::filesystem::path& root,const std::filesystem::path& declaringFile,
-                                          const WildcardParts& parts) {
+                                          const WildcardParts& parts,bool folders=false) {
     const auto directory=canonicalAssetPath(root,declaringFile,parts.directoryName.empty()?".":parts.directoryName,true);
     std::vector<std::wstring> matches;
     std::size_t entries=0;
@@ -131,7 +131,8 @@ std::vector<std::wstring> wildcardMatches(const std::filesystem::path& root,cons
         if(++entries>Limits{}.commands)throw Failure("Wildcard entry limit exceeded");
         const auto name=entry.path().filename().wstring();
         if(name.size()<parts.prefix.size()+parts.suffix.size()||_wcsnicmp(name.c_str(),parts.prefix.c_str(),parts.prefix.size())||
-           _wcsicmp(name.c_str()+name.size()-parts.suffix.size(),parts.suffix.c_str())||!entry.is_regular_file(ec))continue;
+           _wcsicmp(name.c_str()+name.size()-parts.suffix.size(),parts.suffix.c_str())||
+           !(folders?entry.is_directory(ec):entry.is_regular_file(ec)))continue;
         auto lower=name;
         for(auto& ch:lower)ch=static_cast<wchar_t>(towlower(ch));
         if(std::any_of(parts.excluded.begin(),parts.excluded.end(),
@@ -147,12 +148,18 @@ std::filesystem::path wildcardAssetPath(const std::filesystem::path& root,
     const auto value=wildcardPattern(full);
     const auto star=value.find('*');
     if(star==value.npos)return canonicalAssetPath(root,declaringFile,value);
-    const auto parts=wildcardParts(full);
+    // "dir\*\file": the wildcard names a folder and the rest of the path is taken inside it.
+    const auto separator=value.find_first_of("/\\",star);
+    const bool folder=separator!=value.npos;
+    const auto selector=folder?value.substr(0,separator):value;
+    const auto tail=folder?value.substr(separator):std::string{};
+    if(tail.find('*')!=tail.npos)throw Failure("Unsupported wildcard pattern");
+    const auto parts=wildcardParts(folder?selector:full);
     const auto normalized=[](std::string text) {
         std::replace(text.begin(),text.end(),'\\','/');
         return std::filesystem::path(wide(text)).lexically_normal();
     };
-    const auto pattern=normalized(value);
+    const auto pattern=normalized(selector);
     for(const auto& file:files) {
         // A CUSTOMFILE with the same pattern names the file: the user's selection, then the skin's default.
         std::filesystem::path candidate;
@@ -160,16 +167,19 @@ std::filesystem::path wildcardAssetPath(const std::filesystem::path& root,
         if(_wcsicmp(pattern.c_str(),candidate.c_str())!=0)continue;
         for(const auto* stem:{&file.selected,&file.defaultName}) {
             if(stem->empty()||stem->find_first_of("/\\:*?|")!=stem->npos)continue;
-            auto chosen=value;
+            auto chosen=selector;
             chosen.replace(star,1,*stem);
-            try{return canonicalAssetPath(root,declaringFile,chosen);}catch(const MissingAsset&){}
+            try{return canonicalAssetPath(root,declaringFile,chosen+tail);}catch(const MissingAsset&){}
         }
         break;
     }
     // LR2 picks a matching file at random. The first name in case-insensitive order keeps loads repeatable.
-    const auto matches=wildcardMatches(root,declaringFile,parts);
-    if(matches.empty())throw MissingAsset("Wildcard has no matching file");
-    return canonicalAssetPath(root,declaringFile,parts.directoryName+utf8(matches.front()));
+    const auto matches=wildcardMatches(root,declaringFile,parts,folder);
+    for(const auto& match:matches) {
+        if(!folder)return canonicalAssetPath(root,declaringFile,parts.directoryName+utf8(match));
+        try{return canonicalAssetPath(root,declaringFile,parts.directoryName+utf8(match)+tail);}catch(const MissingAsset&){}
+    }
+    throw MissingAsset("Wildcard has no matching file");
 }
 // For a skin with no LR2files ancestor, finds the folder its "LR2files\Theme\<name>\..."
 // paths are relative to: the nearest ancestor under which one of those paths exists.
@@ -481,7 +491,11 @@ std::vector<std::string> listWildcardChoices(const std::filesystem::path& root,
     try {
         const auto parts=wildcardParts(pattern);
         // Containment compares path components, so the root must be in canonical form.
-        for(const auto& name:wildcardMatches(std::filesystem::canonical(root),declaringFile,parts))
+        const auto canonical=std::filesystem::canonical(root);
+        auto names=wildcardMatches(canonical,declaringFile,parts);
+        // A CUSTOMFILE may pick a folder (FT's "Gear\*").
+        if(names.empty())names=wildcardMatches(canonical,declaringFile,parts,true);
+        for(const auto& name:names)
             stems.push_back(utf8(std::wstring_view(name).substr(parts.prefix.size(),name.size()-parts.prefix.size()-parts.suffix.size())));
     } catch(const std::exception&) {
         stems.clear();

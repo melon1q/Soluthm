@@ -76,8 +76,8 @@ bool postSetting(int id, int value);
 // LR2's gauge button cells: groove, survival, death, easy, p-attack, g-attack.
 constexpr std::array lr2GaugeOrder{GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::Death,
     GrooveGaugeMode::Easy,GrooveGaugeMode::PAttack,GrooveGaugeMode::GAttack};
-int lr2GaugeCell() {
-    const auto at=std::find(lr2GaugeOrder.begin(),lr2GaugeOrder.end(),gGrooveGaugeMode);
+int lr2GaugeCell(GrooveGaugeMode mode) {
+    const auto at=std::find(lr2GaugeOrder.begin(),lr2GaugeOrder.end(),mode);
     return at==lr2GaugeOrder.end()?0:static_cast<int>(at-lr2GaugeOrder.begin());
 }
 
@@ -171,7 +171,7 @@ void fillLr2PlayChartState(sevenmania::skin::lr2::PlayFrame& frame,const bms::Ch
     frame.playLevel=lr2ChartLevel(chart);
     frame.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
     frame.judgeTiming=gTimingOffsets.judgeMs;
-    frame.gaugeCell=lr2GaugeCell();
+    frame.gaugeCell=lr2GaugeCell(playGaugeMode()); // A replay plays on the gauge it was recorded with.
     frame.laneOption=static_cast<int>(gReplay?bms::laneOptionFromInt(gReplay->laneOption):gLaneOption);
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
     frame.targetKind=static_cast<int>(gTargetKind);
@@ -257,7 +257,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     frame.laneOption=static_cast<int>(gLaneOption);
     frame.targetKind=static_cast<int>(gTargetKind);
     frame.targetRate=gDefaultTargetRate;
-    frame.gaugeCell=lr2GaugeCell();
+    frame.gaugeCell=lr2GaugeCell(gGrooveGaugeMode);
     for(std::size_t i=0;i<lr2VolumeChannels.size();++i)frame.volumes[i]=gVolumes[lr2VolumeChannels[i]]/100.f;
     frame.hiSpeed=gNoteSpeed;
     frame.judgeTiming=gTimingOffsets.judgeMs;
@@ -438,7 +438,7 @@ void pressLr2OptionButton(int id,bool increment) {
     switch(id) {
         case 40: {
             // LR2's order: GROOVE, SURVIVAL, DEATH, EASY, P-ATTACK, G-ATTACK.
-            const std::size_t index=static_cast<std::size_t>(lr2GaugeCell());
+            const std::size_t index=static_cast<std::size_t>(lr2GaugeCell(gGrooveGaugeMode));
             postSetting(ID_GROOVE_GAUGE,static_cast<int>(lr2GaugeOrder[(index+(increment?1:lr2GaugeOrder.size()-1))%lr2GaugeOrder.size()]));
             break;
         }

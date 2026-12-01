@@ -127,10 +127,11 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
     // The meanings below follow Lunatic Vibes F (skin_lr2_dst.cpp); docs/Lr2SkinCompatibility.md has the notes.
     // A condition left out is false even when a skin negates it, so the missing features answer too: no 2P
     // gauge (44/45), no extra mode (52 off, 53 on) or auto scratch (54/56 off, 55/57 on) and no course
-    // (280-283, 289-293).
+    // (280-283, 290-293).
     options[42]=!state.hardGauge;options[43]=state.hardGauge;
-    for(const int id:{44,45,53,55,57,280,281,282,283,289,290,291,292,293})options[id]=false;
-    for(const int id:{52,54,56})options[id]=true;
+    // 289 is true: a single song counts as the final stage, as on the play screen.
+    for(const int id:{44,45,53,55,57,280,281,282,283,290,291,292,293})options[id]=false;
+    for(const int id:{52,54,56,289})options[id]=true;
     // 10: double play. 60/61: this play's score is not saved / saved. 62-66: the lamp it can save.
     options[10]=state.keys==10||state.keys==14;
     options[60]=!state.recordSaved;options[61]=state.recordSaved;

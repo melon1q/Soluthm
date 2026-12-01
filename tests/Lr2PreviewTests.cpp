@@ -1461,8 +1461,8 @@ int wmain(int argc,wchar_t** argv) try {
         (*doubleLanes)[15].left==500,"SevenMania lanes 8-15 use LR2 lanes 10-17");
     PlayFrame doubleFrame;
     doubleFrame.keys=14;doubleFrame.judge2P=5;doubleFrame.judgementAge2P=0;doubleFrame.playAge=0;
-    require(*doubleFrame.option(162)&&!*doubleFrame.option(160)&&*doubleFrame.option(247)&&!*doubleFrame.option(241),
-        "14KEY and 2P judgement conditions");
+    require(*doubleFrame.option(162)&&!*doubleFrame.option(160)&&*doubleFrame.option(261)&&!*doubleFrame.option(262)&&
+        !*doubleFrame.option(241),"14KEY and 2P judgement conditions");
     require(doubleScene.prepare(first.drawing.Get()),"14KEY upload");
     first.render(doubleScene,0,&doubleFrame);
     first.pixel(305,5,255,255,255,"14KEY layer");
@@ -1716,7 +1716,8 @@ int wmain(int argc,wchar_t** argv) try {
         conditions=sevenmania::skin::lr2::resultOptions(state);
         require(conditions[10]&&conditions[162]&&!conditions[160]&&conditions[153]&&!conditions[150]&&conditions[182]&&
             conditions[43]&&!conditions[42]&&conditions[65]&&!conditions[64]&&conditions[105]&&!conditions[100]&&
-            conditions[176]&&conditions[191]&&!conditions[190]&&conditions[52]&&conditions.count(290)&&!conditions[290],
+            conditions[176]&&conditions[191]&&!conditions[190]&&conditions[52]&&conditions.count(290)&&!conditions[290]&&
+            conditions[289],
             "chart, gauge and lamp conditions");
         // The best before this play, 150 of 200, is an A (112, as 322).
         require(conditions[112]&&!conditions[111]&&!conditions[113],"previous best rank conditions");
@@ -1725,7 +1726,7 @@ int wmain(int argc,wchar_t** argv) try {
         PlayFrame numbers;
         numbers.exScore=170;numbers.noteCount=100;numbers.targetExScore=150;numbers.bestExScore=150;
         numbers.bestMissCount=6;numbers.judgementCounts={80,10,6,3,1};numbers.folderLevels={-1,-1,11,-1,-1};
-        require(!numbers.number(73)&&!numbers.number(155)&&!numbers.number(178),"only a result screen answers the result numbers");
+        require(!numbers.number(155)&&!numbers.number(178),"only a result screen answers the result numbers");
         numbers.result=true;
         // The next border above 170/200 is AAA, ceil(8/9 of 200)=178.
         require(*numbers.number(153)==20&&*numbers.number(154)==-8&&*numbers.number(178)==-2&&*numbers.number(47)==11&&
@@ -1795,7 +1796,7 @@ int wmain(int argc,wchar_t** argv) try {
             !*play.option(191)&&*play.option(195)&&!*play.option(194),"play chart conditions");
         for(const int id:{11,13,53,280,283,290,293,580,584,623,701,715,745})
             require(play.option(id)&&!*play.option(id),"missing play features answer false, so negations are true");
-        require(*play.option(289)&&*play.option(52)&&!play.option(262)&&!play.option(746),"final stage and unknown IDs");
+        require(*play.option(289)&&*play.option(52)&&!play.option(249)&&!play.option(746),"final stage and unknown IDs");
 
         play.noteCount=100;play.judgedNotes=50;play.exScore=90;play.bestExScore=120;play.targetExScore=160;
         play.judgeTiming=-7;play.playCount=4;play.playLevel=11;play.recordJudgements=std::array<int,5>{60,30,5,3,2};
@@ -1862,6 +1863,88 @@ int wmain(int argc,wchar_t** argv) try {
             ignoreScene.layerCount()==1&&ignoreScene.startInputMilliseconds()==9999,"decide level numbers and IGNOREINPUT");
         require(!decideCanSkip(ignoreScene.skipMilliseconds(),ignoreScene.startInputMilliseconds(),ignoreScene.sceneMilliseconds(),1000,-1),
             "IGNOREINPUT beyond the scene time leaves no skip");
+    }
+
+    // The latest judgement, POOR BGA, the missing 2P gauge, and the numbers and slider left over before.
+    {
+        PlayFrame play;
+        play.judge=5;play.judge2P=3;
+        require(*play.option(241)&&!*play.option(242)&&*play.option(263)&&!*play.option(261),"1P judgements 241-246, 2P 261-266");
+        require(*play.option(247)&&!*play.option(248)&&*play.option(267)&&!*play.option(268),"no POOR BGA before a miss");
+        play.poorBga=true;
+        require(!*play.option(247)&&*play.option(248)&&!*play.option(267)&&*play.option(268),"POOR BGA after a miss");
+        for(const int id:{44,45,250,258,260})require(play.option(id)&&!*play.option(id),"there is no 2P gauge");
+        play.noteCount=100;play.exScore=90;play.bestExScore=150;play.greenNumber=312;
+        require(play.number(73)==75&&play.number(302)==312&&play.number(109)==90-112&&play.number(109)==play.number(154),
+            "record rate, green number and the next rank");
+        require(!PlayFrame{}.number(73)&&!PlayFrame{}.number(302)&&!PlayFrame{}.number(109),"unknown ones stay blank");
+        play.fastSlow={1,0};play.fastCount=7;play.slowCount=4;play.judgementCounts={50,20,5,2,1};
+        play.loadProgress=.25f;
+        require(play.graph(165)==.25f,"FT's loading bar follows the loading progress");
+        require(play.number(210)==1&&!play.number(211)&&play.number(212)==7&&play.number(214)==4&&play.number(216)==3,
+            "play FAST/SLOW and combo breaks");
+        PlayFrame finished=play;finished.result=true;
+        require(!finished.number(210)&&!finished.number(212)&&!finished.number(216),"a result screen keeps those IDs unanswered");
+
+        const auto leftPath=path.parent_path()/"play-left.lr2skin";
+        std::ofstream left(leftPath);
+        left<<"#INFORMATION,0,Play leftovers test,SevenMania\n#IMAGE,../Shared/sheet.png\n";
+        for(int lane=0;lane<8;++lane)left<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<200+lane*12<<",400,10,5\n";
+        // The hi-speed slider travels 100 pixels to the right; FT's IMAGE_1P is an image.
+        left<<"#SRC_SLIDER,0,0,0,0,1,1,1,1,0,0,1,100,2,0\n#DST_SLIDER,0,0,0,0,10,10,0,255,255,255,255\n"
+            "#SRC_IMAGE_1P,0,0,0,0,1,1\n#DST_IMAGE_1P,0,0,300,0,10,10,0,255,255,255,255\n"
+            "#SRC_TEXT,0,0,22,0,0\n#DST_TEXT,0,0,0,100,200,20,0,255,255,255,255,0,0,0,0,0,0\n";
+        left.close();
+        ScreenData titled;titled.songText.fill(L"Title");
+        Options leftOptions;leftOptions.screen=ScreenType::Play7Key;
+        auto leftDocument=parse(leftPath,leftOptions);
+        PreviewScene leftScene;
+        require(leftDocument&&leftScene.load(*leftDocument.document,leftDocument.diagnostics,true,&titled)&&
+            leftDocument.diagnostics.empty()&&leftScene.layerCount()==3,"hi-speed slider, IMAGE_1P and FT's title load");
+        require(leftScene.prepare(first.drawing.Get()),"leftovers upload");
+        PlayFrame frame;
+        frame.hiSpeed=5; // Half of the slider's 0 to 10.
+        first.render(leftScene,1000,&frame);
+        first.pixel(55,5,0,255,0,"slider 2 sits at a tenth of the hi-speed");
+        first.pixel(5,5,0,0,0,"slider 2 left its start");
+        first.pixel(305,5,0,255,0,"IMAGE_1P is drawn");
+        leftScene.releaseDevice();
+
+        // Decide timer 11 runs from the song list's last move and stays off without it.
+        const auto songBarPath=path.parent_path()/"decide-songbar.lr2skin";
+        std::ofstream(songBarPath)<<"#INFORMATION,6,Decide song bar test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+            "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255,0,0,0,0,-1,11\n"
+            "#DST_IMAGE,0,1500,0,0,10,10,0,255,255,255,255\n";
+        Options songBarOptions;songBarOptions.screen=ScreenType::Decide;
+        auto songBarDocument=parse(songBarPath,songBarOptions);
+        PreviewScene songBarScene;
+        require(songBarDocument&&songBarScene.load(*songBarDocument.document,songBarDocument.diagnostics)&&songBarDocument.diagnostics.empty()&&
+            songBarScene.layerCount()==1&&songBarScene.prepare(first.drawing.Get()),"decide timer 11 loads");
+        ScreenTimers moved;moved.songBar=100;
+        first.render(songBarScene,50,nullptr,nullptr,moved);
+        first.pixel(5,5,0,255,0,"decide timer 11 right after a move");
+        moved.songBar=2000;
+        first.render(songBarScene,50,nullptr,nullptr,moved);
+        first.pixel(5,5,0,0,0,"decide timer 11 has run out");
+        first.render(songBarScene,50);
+        first.pixel(5,5,0,0,0,"decide timer 11 stays off without a move");
+        songBarScene.releaseDevice();
+
+        // FT's INCLUDE names a folder with a wildcard; CUSTOMFILE picks it.
+        const auto folders=path.parent_path()/"parts";
+        for(const char* name:{"Alpha","Beta"}) {
+            std::filesystem::create_directories(folders/name);
+            std::ofstream(folders/name/"part.csv")<<"#SETOPTION,"<<(name[0]=='A'?951:952)<<",1\n";
+        }
+        const auto folderPath=path.parent_path()/"folder-include.lr2skin";
+        std::ofstream(folderPath)<<"#INFORMATION,6,Folder include test,SevenMania\n#CUSTOMFILE,Part,parts/*,Beta\n"
+            "#INCLUDE,parts/*/part.csv\n";
+        Options folderOptions;folderOptions.screen=ScreenType::Decide;
+        const auto chosen=parse(folderPath,folderOptions);
+        require(chosen&&chosen.document->optionValues.contains(952)&&chosen.document->optionValues.at(952)&&
+            !chosen.document->optionValues.contains(951),"a wildcard folder follows the CUSTOMFILE default");
+        require(listWildcardChoices(folderPath.parent_path(),folderPath,"parts/*")==
+            std::vector<std::string>({"Alpha","Beta"}),"folders are offered as choices");
     }
 
     // Select and play #STARTINPUT: locked from the first frame until the time, never before the scene is drawn.

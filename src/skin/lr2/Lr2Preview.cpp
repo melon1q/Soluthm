@@ -41,15 +41,19 @@ bool selectVolumeSlider(int id) {return id>=17&&id<=19;}
 // from the start); 152 the score update (TIMER_RESULT_UPDATESCORE).
 bool resultTimer(int timer) {return timer==2||(timer>=150&&timer<=152);}
 // Decide timers: 2 the closing fade, 3 a key skipped the screen.
-bool decideTimer(int timer) {return timer==2||timer==3;}
+// 11 carries on from the select screen: the song list's last move.
+bool decideTimer(int timer) {return timer==2||timer==3||timer==11;}
 bool resultExComparison(int id) {return id==150||id==152||id==170||id==172;}
 // Numbers only a result screen answers: the folder's levels, rates and differences.
 bool resultOnlyNumber(int id) {return (id>=45&&id<=49)||id==73||(id>=153&&id<=158)||id==178||id==183||id==184;}
 // Differences that can be negative; only a 24-cell number sheet has a minus sign.
-bool signedDifference(int id) {return id==152||id==153||id==154||id==172||id==178;}
-// Numbers a play screen alone answers: judge offset, record counts, level, MY BEST and target scores with
-// their differences, and load progress.
-bool playOnlyNumber(int id) {return id==12||id==77||(id>=80&&id<=84)||id==96||id==121||id==150||(id>=152&&id<=154)||id==165;}
+bool signedDifference(int id) {return id==109||id==152||id==153||id==154||id==172||id==178;}
+// Numbers a play screen alone answers: judge offset, record counts and rate, level, MY BEST and target
+// scores with their differences, the next rank, load progress, FAST/SLOW, combo breaks and the green number.
+bool playOnlyNumber(int id) {
+    return id==12||id==73||id==77||(id>=80&&id<=84)||id==96||id==109||id==121||id==150||(id>=152&&id<=154)||id==165||
+        (id>=210&&id<=212)||id==214||id==216||id==302;
+}
 // MY BEST target numbers and the previous min BP, which depend on the record.
 bool resultTargetNumber(int id) {return (id>=120&&id<=123)||id==125||id==126||(id>=130&&id<=134)||id==176;}
 bool selectButton(int id) {return SelectFrame{}.buttonState(id).has_value();}
@@ -397,6 +401,8 @@ std::optional<float> PlayFrame::graph(int type) const noexcept {
     switch(type) {
         case 1: return share(elapsed,elapsed+remaining); // Position in the song.
         case 2: return loadProgress; // Loading before the song; 1 once it is over.
+        // FT's loading bar uses the loading progress number's ID (165) as a graph type.
+        case 165: return loadProgress;
         case 10: return share(exScore,2.*noteCount); // Score so far against the song's maximum.
         case 11: return share(exScore,2.*judgedNotes); // The same pace kept to the end.
         // Best and target scores: 12/14 where they stand at this point of the song, 13/15 at the end.
@@ -428,6 +434,14 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
     // The record's clear lamp before this play, and the chart's #RANK.
     if(id>=100&&id<=105)return clearLamp==id-100;
     if(id>=180&&id<=183)return judgeRank==id-180;
+    // The latest judgement, PGREAT down to the empty POOR: 241-246 for 1P and 261-266 for 2P.
+    if(id>=241&&id<=246)return judge==246-id;
+    if(id>=261&&id<=266)return judge2P==266-id;
+    // POOR BGA not shown / shown, for 1P (247/248) and 2P (267/268); there is one miss picture.
+    if(id==247||id==267)return !poorBga;
+    if(id==248||id==268)return poorBga;
+    // 44/45 the 2P gauge kind and 250-260 its tenths: there is no 2P player's gauge.
+    if(id==44||id==45||(id>=250&&id<=260))return false;
     // There is no course mode: no stage 1-4, course kind, stage count or stage chart.
     if((id>=280&&id<=283)||(id>=290&&id<=293)||(id>=580&&id<=584)||(id>=700&&id<=745&&id%10<=5&&id/10%10<=4))return false;
     switch(id) {
@@ -468,8 +482,6 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 173: return hasLongNotes;
         case 176: return minBpm==maxBpm;
         case 177: return minBpm!=maxBpm;
-        case 241: case 242: case 243: case 244: case 245: case 246: return judge==246-id;
-        case 247: case 248: case 249: case 250: case 251: case 252: return judge2P==252-id;
         case 270: return false;
     }
     return std::nullopt;
@@ -722,6 +734,14 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
         const auto ahead=[this](int score){return exScore-static_cast<int>(std::lround(score*judgedShare()));};
         switch(id) {
             case 12: return judgeTiming;
+            // The record's best EX rate, as the select screen's 73.
+            case 73: return bestExScore&&noteCount>0?std::optional(static_cast<int>(100LL*(*bestExScore)/(2LL*noteCount))):std::nullopt;
+            case 302: return greenNumber>0?std::optional(greenNumber):std::nullopt;
+            // Neither early nor late shows nothing.
+            case 210: case 211: return fastSlow[id-210]?std::optional(fastSlow[id-210]):std::nullopt;
+            case 212: return fastCount;
+            case 214: return slowCount;
+            case 216: return judgementCounts[3]+judgementCounts[4]; // BAD and POOR break the combo.
             case 77: return playCount;
             case 80: case 81: case 82: case 83: case 84:
                 return recordJudgements?std::optional((*recordJudgements)[static_cast<std::size_t>(id-80)]):std::nullopt;
@@ -740,7 +760,8 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
         // beside this play's EX score (71) as 達成率.
         case 73: return result?std::optional(exRate(exScore)/100):std::nullopt;
         case 153: return result?std::optional(exScore-targetExScore):std::nullopt;
-        case 154: {
+        // 109 is play's "difference to the next rank", reckoned like the result's 154.
+        case 109: case 154: {
             if(noteCount<=0)return std::nullopt;
             // Points from the next rank's border: negative below it, and from the maximum (MAX) at AAA.
             // The border is the first score that reaches the rank, so it rounds up.
@@ -1100,8 +1121,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         if(source.kind==LayerKind::Slider) {
             const int id=source.parameters[2];
-            // In play the song position (6) and the 1P/2P lane cover (4/5) move a slider.
-            if(play?id!=6&&id!=4&&id!=5:id!=1&&!selectVolumeSlider(id)&&!SelectFrame::fixedSlider(id)) {
+            // In play the hi-speed (2), the 1P/2P lane cover (4/5) and the song position (6) move a slider.
+            if(play?id!=2&&id!=6&&id!=4&&id!=5:id!=1&&!selectVolumeSlider(id)&&!SelectFrame::fixedSlider(id)) {
                 warn(location,std::string(play?"Unsupported play slider: ":"Unsupported select slider: ")+std::to_string(id));continue;
             }
         }
@@ -1134,6 +1155,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         std::optional<std::size_t> image;
         if(text) {
+            // FT titles its play screen with string 22, which Lunatic Vibes F names a full title; read it as 12.
+            if(play&&source.values[2]==22)source.values[2]=12;
             const int ref=source.values[2];
             const bool targetName=play&&ref==1&&screen&&!screen->targetName.empty();
             if(!(targetName||(ref>=10&&ref<=16)||(select&&SelectFrame::isOptionText(ref)))||
@@ -1638,6 +1661,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(impl_->resultScreen&&timer==152)return timers.updateScore.value_or(milliseconds);
         if(impl_->decideScreen&&timer==2)return timers.fadeout;
         if(impl_->decideScreen&&timer==3)return timers.skip;
+        if(impl_->decideScreen&&timer==11)return timers.songBar;
         if(select&&timer==2)return select->fadeoutAge;
         if(select&&selectReadmeTimer(timer))return -1.;
         if(select&&panelTimer(timer))return timer<30?select->panelOn[timer-21]:select->panelOff[timer-31];
@@ -2028,7 +2052,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             if(direction<0||direction>=4||range<0)continue;
             const bool volume=select&&selectVolumeSlider(id);
             const auto fixed=select?SelectFrame::fixedSlider(id):std::nullopt;
-            const float value=play?(id==4||id==5?std::clamp(play->laneCoverShare,0.f,1.f):play->graph(1).value_or(0.f)):volume?select->volumes[id-17]:fixed?*fixed:select->listPosition;
+            const float value=play?(id==2?std::clamp(float(play->hiSpeed)/10.f,0.f,1.f):
+                id==4||id==5?std::clamp(play->laneCoverShare,0.f,1.f):play->graph(1).value_or(0.f)):volume?select->volumes[id-17]:fixed?*fixed:select->listPosition;
             const float dx=horizontal[direction]*range,dy=vertical[direction]*range;
             sprite(left+dx*value,top+dy*value,frame->sourceX,frame->sourceY);
             if(select&&range>0&&(volume||(id==1&&select->canScroll))&&source.parameters[3]==0) {

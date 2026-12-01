@@ -76,6 +76,15 @@ struct PlayFrame {
     int gaugeCell{}, laneOption{}, hiSpeedFix{}, targetKind{};
     // Milliseconds since the last note was judged (timer 143), or -1.
     double finishAge=-1;
+    // Play numbers 210/211 (the 1P and 2P latest judgement: 1 early, 2 late, 0 neither), 212 and 214 (early
+    // and late presses so far). In play these IDs are the LR2 helper tools' FAST/SLOW set, not the internet
+    // ranking ones the select screen has under the same numbers.
+    std::array<int,2> fastSlow{};
+    int fastCount{},slowCount{};
+    // The miss picture of the BGA is up (options 248/268; 247/267 while it is not).
+    bool poorBga{};
+    // Number 302, the green number: how long a note stays visible, 600 per second; 0 when unknown.
+    int greenNumber{};
     // Cell of a play-screen button, or nothing for one this player does not understand.
     std::optional<int> buttonState(int id) const noexcept;
     ID2D1Bitmap* bga{};
@@ -121,6 +130,8 @@ struct ScreenTimers {
     double skip=-1;     // Timer 3 on the decide screen: a key skipped it.
     // Timer 152 on the result screen (score update shown). Empty follows the scene clock (preview).
     std::optional<double> updateScore;
+    // Timer 11 on the decide screen: since the song list last moved, which no decide screen restarts.
+    double songBar=-1;
 };
 struct SelectFrame {
     ScreenData song;

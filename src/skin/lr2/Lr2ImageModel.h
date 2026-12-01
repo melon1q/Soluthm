@@ -28,7 +28,8 @@ struct ImageSource {
     int turntable{};
 };
 inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool screen=false,bool select=false) noexcept {
-    if(name=="IMAGE")return LayerKind::Image;
+    // FT writes #SRC_IMAGE_1P; Lunatic Vibes F matches command names by prefix and reads it as IMAGE.
+    if(name=="IMAGE"||name=="IMAGE_1P")return LayerKind::Image;
     if(name=="JUDGELINE")return LayerKind::JudgeLine;
     if((screen||play)&&name=="TEXT")return LayerKind::Text;
     // Buttons are drawn by select and play screens; the parser lists the play ones itself.

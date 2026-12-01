@@ -300,6 +300,10 @@ bool presentLr2PlayLeadIn(int width,int height) {
  frame.readyAge=lead.readyAge;frame.playAge=-1;frame.elapsed=0;
  frame.laneCover=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
  frame.laneCoverShare=sevenmania::skin::lr2::laneCoverDisplay(frame.laneCover,-1,0);
+ // The values the song starts with, so the loading screen does not show zeroes.
+ frame.hiSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
+ frame.gauge=gGrooveGauge.value();
+ if(gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size()))frame.bpm=gCharts[gActiveChartIndex].initialBpm;
  if(!presentLr2Screen(*gLr2PlayScene,lead.sceneAge,width,height,nullptr,{},&frame)) {
   state.leadInFailed=true;
   return false;
@@ -323,6 +327,8 @@ bool presentLr2Decide(int width,int height) {
  sevenmania::skin::lr2::ScreenTimers timers;
  timers.fadeout=sevenmania::skin::lr2::decideFadeoutAge(gLr2DecideScene->sceneMilliseconds(),elapsed,gLr2DecideSkipAt);
  timers.skip=sevenmania::skin::lr2::decideSkipAge(elapsed,gLr2DecideSkipAt);
+ if(gBrowseSelectedAt!=std::chrono::steady_clock::time_point{})
+  timers.songBar=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-gBrowseSelectedAt).count();
  return presentLr2Screen(*gLr2DecideScene,elapsed,width,height,nullptr,timers);
 }
 #endif

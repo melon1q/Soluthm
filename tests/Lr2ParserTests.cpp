@@ -143,7 +143,13 @@ int wmain(int argc,wchar_t** argv){
     check(sceneWords&&!warned(sceneWords,"FONT")&&!warned(sceneWords,"LOADSTART")&&!warned(sceneWords,"LOADEND")&&
         !warned(sceneWords,"PLAYSTART")&&!warned(sceneWords,"SCRATCHSIDE"),"play scene words and FONT are read without warnings");
     check(warned(sceneWords,"preserved for later phases: SKIP"),"SKIP outside the decide screen stays reported");
-    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,*/a.csv\n");check(!parse(skin,preview),"directory wildcard accepted");
+    // A wildcard folder takes the first one that has the rest of the path, and stays inside the root.
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,*/a.csv\n");
+    auto folderWildcard=parse(skin);check(folderWildcard&&find(*folderWildcard.document,"SRC_FIRST").enabled,"directory wildcard include");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,*/*.csv\n");check(!parse(skin,preview),"two wildcards accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,../*/outside.csv\n");check(!parse(skin,preview),"directory wildcard escaped the root");
+    write(root.parent_path()/L"escape.csv",L"#SRC_IMAGE,1\n");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,*/../../escape.csv\n");check(!parse(skin,preview),"path after a wildcard folder escaped the root");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,wildcard/*.txt\n");
     check(!parse(skin)&&bool(parse(skin,preview)),"unmatched wildcard is a missing include");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,../*.csv\n");check(!parse(skin,preview),"wildcard escaped the root");

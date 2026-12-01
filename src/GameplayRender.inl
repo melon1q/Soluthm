@@ -185,6 +185,15 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         frame.hardGauge=survivalGauge(playGaugeMode());
         frame.judgeTiming=gTimingOffsets.judgeMs; // Realtime auto judge moves it during the play.
         frame.finishAge=age(state.allJudgedAt);
+        frame.poorBga=gPlayhead<gMissBgaUntil;
+        frame.fastSlow=state.fastSlow;
+        frame.fastCount=state.fastCount;frame.slowCount=state.slowCount;
+        // Green number: the time a note takes across the uncovered lane, 600 per second (LR2HelperG: 1200 for
+        // 2000 ms). The rate is how fast the notes scroll now; during a stop the last value stays.
+        if(const double rate=(playScrollPosition(chart,gPlayhead+.001)-scrollPosition)*1000*pixelsPerSecond;rate>0) {
+            const double lane=std::abs(judgeY-top)*(1-std::clamp(frame.laneCover,0,100)/100.);
+            frame.greenNumber=static_cast<int>(std::lround(lane/rate*600/std::max(.01,playbackTimingScale())));
+        }
         frame.replay=replaying();
         frame.judgeLineOffset=float(judgeY-normalJudgeY);
         frame.hasLongNotes=state.hasLongNotes;
