@@ -1984,7 +1984,10 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             }
         } else if(source.kind==LayerKind::GaugeChart) {
             const auto* numbers=impl_->screen?&impl_->screen->numbers:nullptr;
-            if(!numbers||numbers->gaugeHistory.size()<2||(source.values[0]==1)!=numbers->hardGauge||!impl_->textBrush)continue;
+            // Index 0 is the line below the clear border (LR2 skins call it the green line) and index 1
+            // the part at or above it (the red line); both are drawn, whatever the gauge.
+            const int part=source.values[0];
+            if(!numbers||numbers->gaugeHistory.size()<2||part<0||part>1||!impl_->textBrush)continue;
             const auto& history=numbers->gaugeHistory;
             // The line is revealed from left to right between the two times the skin gives.
             const double start=source.parameters[2],finish=source.parameters[3];
@@ -1999,8 +2002,19 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             impl_->textBrush->SetColor(D2D1::ColorF(frame->red*layer.chartColor[0],frame->green*layer.chartColor[1],
                 frame->blue*layer.chartColor[2],frame->alpha));
             transform(Matrix3x2F::Identity());
-            for(std::size_t index=1;index<=lastPoint&&history[index]>=0;++index)
-                target->DrawLine(point(index-1),point(index),impl_->textBrush.Get(),std::max(1.f,frame->width));
+            const float border=numbers->gaugeBorder;
+            for(std::size_t index=1;index<=lastPoint&&history[index]>=0;++index) {
+                const float from=history[index-1],to=history[index];
+                const bool fromAbove=from>=border,toAbove=to>=border;
+                if(fromAbove!=(part==1)&&toAbove!=(part==1))continue;
+                auto head=point(index-1),tail=point(index);
+                if(fromAbove!=toAbove) { // Cut the segment where it crosses the border.
+                    const float share=(border-from)/(to-from);
+                    const auto cut=D2D1::Point2F(head.x+(tail.x-head.x)*share,head.y+(tail.y-head.y)*share);
+                    if(fromAbove==(part==1))tail=cut;else head=cut;
+                }
+                target->DrawLine(head,tail,impl_->textBrush.Get(),std::max(1.f,frame->width));
+            }
         } else if(source.kind==LayerKind::MouseCursor) {
             // Drawn at the cursor, the destination's x and y giving the picture's offset from the hot spot.
             if(!select||pointerX<0||pointerY<0||pointerX>=width||pointerY>=height)continue;

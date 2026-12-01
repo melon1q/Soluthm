@@ -1488,10 +1488,10 @@ int wmain(int argc,wchar_t** argv) try {
     // The result screen's gauge chart and the previous best combo.
     const auto chartPath=path.parent_path()/"chart.lr2skin";
     std::ofstream(chartPath)<<"#INFORMATION,7,Chart test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
-        // A 200x100 field whose bottom-left corner is (100,300), revealed over the first second. Red for
-        // the normal gauge, green for the hard gauge.
-        "#SRC_GAUGECHART_1P,0,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,0,0,100,300,4,4,0,255,255,0,0\n"
-        "#SRC_GAUGECHART_1P,1,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,1,0,100,300,4,4,0,255,0,255,0\n"
+        // A 200x100 field whose bottom-left corner is (100,300), revealed over the first second. Index 0,
+        // green, is the line below the clear border; index 1, red, the part at or above it.
+        "#SRC_GAUGECHART_1P,0,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,0,0,100,300,4,4,0,255,0,255,0\n"
+        "#SRC_GAUGECHART_1P,1,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,1,0,100,300,4,4,0,255,255,0,0\n"
         "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,173,0,2\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255\n"
         "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,170,0,2\n#DST_NUMBER,0,0,500,120,10,10,0,255,255,255,255\n"
         "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,152,0,2\n#DST_NUMBER,0,0,500,140,10,10,0,255,255,255,255\n";
@@ -1505,7 +1505,8 @@ int wmain(int argc,wchar_t** argv) try {
         "gauge chart scene load");
     require(chartScene.prepare(first.drawing.Get()),"gauge chart upload");
     first.render(chartScene,1000);
-    first.pixel(200,200,255,0,0,"gauge line at full for the normal gauge");
+    first.pixel(200,200,255,0,0,"gauge line above the border is index 1");
+    first.pixel(127,260,0,255,0,"gauge line below the border is index 0");
     first.pixel(280,200,0,0,0,"no line where the play never got to");
     first.pixel(200,280,0,0,0,"nothing under the line");
     first.pixel(515,105,100,0,50,"best max combo before this play");
@@ -1514,12 +1515,23 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(200,200,0,0,0,"gauge line is revealed over time");
     chartScene.releaseDevice();
     {
+        // A gauge that fails when empty has its border at 0, so the whole line is index 1.
+        auto survival=played;
+        survival.numbers.gaugeBorder=0;
+        PreviewScene survivalScene;
+        require(survivalScene.load(*chartDocument.document,chartDocument.diagnostics,false,&survival)&&
+            survivalScene.prepare(first.drawing.Get()),"survival gauge chart scene");
+        first.render(survivalScene,1000);
+        first.pixel(127,260,255,0,0,"a survival gauge line is index 1 all the way");
+        survivalScene.releaseDevice();
+    }
+    {
         // As WMIX declares it: blend 0 with alpha 0 (LR2 ignores the alpha), a white DST and the colour in
         // the SRC patch, here the sheet's green pixel.
         const auto patchPath=path.parent_path()/"chart-patch.lr2skin";
         std::ofstream(patchPath)<<"#INFORMATION,7,Chart patch test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
-            "#SRC_GAUGECHART_1P,0,0,0,0,1,1,1,1,0,0,200,100,0,1000\n"
-            "#DST_GAUGECHART_1P,0,0,100,300,4,4,0,0,255,255,255,0,1,0,0,0,0\n";
+            "#SRC_GAUGECHART_1P,1,0,0,0,1,1,1,1,0,0,200,100,0,1000\n"
+            "#DST_GAUGECHART_1P,1,0,100,300,4,4,0,0,255,255,255,0,1,0,0,0,0\n";
         auto patchDocument=parse(patchPath,chartOptions);
         PreviewScene patchScene;
         require(patchDocument&&patchScene.load(*patchDocument.document,patchDocument.diagnostics,false,&played)&&

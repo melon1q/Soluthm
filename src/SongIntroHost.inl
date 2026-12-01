@@ -165,6 +165,7 @@ void loadLr2Result() {
  stats.maxBpm=summary.maxBpm;
  stats.bpm=chart.initialBpm;
  stats.gauge=gGrooveGauge.value();
+ stats.gaugeBorder=static_cast<float>(gGrooveGauge.chartBorder());
  stats.remaining=chart.durationSeconds; // Numbers 163/164: the song's length on a result (Lunatic Vibes F).
  stats.folderLevels=lr2FolderLevels(chartIndex);
  std::error_code stageError;

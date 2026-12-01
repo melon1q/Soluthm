@@ -33,6 +33,9 @@ struct PlayFrame {
     // For the result screen: the gauge over the whole song at even intervals, 0 to 100, with -1 where
     // the play never got to; and the best max combo before this play, or -1.
     std::vector<float> gaugeHistory;
+    // Where the chart changes from GAUGECHART index 0 (below) to index 1 (this value and above): the
+    // gauge's clear border, or 0 for a gauge that fails when empty.
+    float gaugeBorder=80;
     int bestMaxCombo=-1;
     std::optional<int> bestExScore;
     // MY BEST before this play for the result's target numbers (120-134) and previous min BP (176):

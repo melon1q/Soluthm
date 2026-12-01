@@ -162,6 +162,8 @@ public:
         apply(pressed?TimingJudgement::PGreat:TimingJudgement::Poor,0.5);
     }
     double value() const { return compatActive_?compat_.value(compatibilityKind()):value_; }
+    // The border of the result's gauge chart: the clear value, or 0 for a gauge that fails when empty.
+    double chartBorder() const { return authored_?clear_:survivalGauge(mode_)?0.:80.; }
     GrooveGaugeMode mode() const { return mode_; }
     size_t noteCount() const { return noteCount_; }
     bool depleted() const { return compatActive_?compatShift_.failed():failed_; }
