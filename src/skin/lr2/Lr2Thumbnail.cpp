@@ -23,7 +23,7 @@ Options representativeOptions(ScreenType screen, const SkinChoices& choices) {
     options.choices = choices;
     if (screen == ScreenType::Select)
         options.initialOptions = {{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},
-            {30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
+            {30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
     else if (screen == ScreenType::Decide) {
         options.initialOptions = {{52,true},{53,false},{190,false},{191,true}};
         for (int i = 0; i <= 5; ++i) options.initialOptions[150 + i] = i == 3;

@@ -474,6 +474,13 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
             default: return count>1;
         }
     }
+    // Clear lamp of each difficulty beside the selected chart: the tens digit is the difficulty (52x
+    // BEGINNER to 56x INSANE), the last digit the song bar's lamp (1 failed, 2 easy, 3 normal, 4 hard,
+    // 5 full combo). A difficulty without a chart has none of them.
+    if(id>=521&&id<=565&&id%10>=1&&id%10<=5) {
+        const auto slot=static_cast<std::size_t>(id/10-52);
+        return songSelected&&folderCharts[slot]>0&&folderLamps[slot]==id%10;
+    }
     // No internet ranking and no rival: the "idle" side of each pair is the true one.
     if(id>=601&&id<=608)return false;
     // Rival lamps and ranks, and the course stages: SevenMania has neither.

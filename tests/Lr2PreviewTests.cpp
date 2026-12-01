@@ -547,7 +547,7 @@ int wmain(int argc,wchar_t** argv) try {
             options.screen=type=screen;
             // One representative game state per screen: a selected song, a stage image, a cleared result.
             if(screen==ScreenType::Select)options.initialOptions={{0,false},{3,false},{21,false},{22,false},{23,false},
-                {24,false},{25,false},{26,false},{30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
+                {24,false},{25,false},{26,false},{30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
             if(screen==ScreenType::Decide) {
                 options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
                 for(int i=0;i<=5;++i)options.initialOptions[150+i]=i==3;
@@ -963,6 +963,11 @@ int wmain(int argc,wchar_t** argv) try {
     bars.songSelected=true;bars.keys=7;bars.folderCharts[2]=1;bars.folderLevels[2]=6;bars.folderCharts[3]=2;bars.folderLevels[3]=3;
     require(*bars.option(507)&&!*bars.option(502)&&*bars.option(512)&&!*bars.option(517)&&*bars.option(518)&&*bars.option(500)&&
         *bars.option(72)&&!*bars.option(77)&&*bars.option(620)&&!*bars.option(621),"folder difficulty conditions");
+    // HYPER (54x) shows its own lamp only; INSANE has no chart, so none of 56x, whatever its slot holds.
+    bars.folderLamps[2]=4;bars.folderLamps[4]=1;
+    require(*bars.option(544)&&!*bars.option(543)&&!*bars.option(545)&&!*bars.option(524)&&!*bars.option(561)&&
+        !bars.option(540).has_value()&&!bars.option(546).has_value()&&SelectFrame{}.option(565).has_value(),
+        "folder clear lamp conditions");
     require(*bars.graph(7)==.5f&&*bars.graph(8)==.25f&&*bars.graph(5)==0.f&&!bars.graph(77),"level graphs are a share of the level limit");
     require(barScene.prepare(first.drawing.Get()),"bar part upload");
     first.render(barScene,0,nullptr,&bars);

@@ -115,8 +115,9 @@ struct SelectFrame {
     bool hasBga{},hasLongNotes{},bpmChange{};
     // Cell of the gauge button: LR2 orders groove, survival, death, easy, p-attack, g-attack.
     int gaugeCell{};
-    // The charts filed with the selected one, by difficulty 1 to 5: how many, and the level of the first.
-    std::array<int,5> folderCharts{},folderLevels{-1,-1,-1,-1,-1};
+    // The charts filed with the selected one, by difficulty 1 to 5: how many, and the level and clear lamp
+    // (as clearLamp) of the first.
+    std::array<int,5> folderCharts{},folderLevels{-1,-1,-1,-1,-1},folderLamps{};
     // Rows the list still has to travel after a move: 1 right after moving down one row, easing to 0.
     float scroll{};
     // Cursor in window pixels; negative when it is not over the window.

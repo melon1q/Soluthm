@@ -64,9 +64,11 @@ int lr2BestGauge(const PlayRecord* record) {
 }
 
 // Song-select state the skin's IF blocks see at load time.
+// 46/47: the difficulty filter is enabled/disabled, an LR2 setup option. SevenMania always has the filter
+// (button 10), so 46 is on; the default theme puts its difficulty level panel in "#IF ... 46".
 std::map<int,bool> lr2SelectLoadOptions() {
     return {{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},
-        {30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
+        {30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
 }
 
 bool postSetting(int id, int value);
@@ -267,7 +269,11 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
             const auto& sibling=gCharts[chartIndex];
             if(sibling.difficulty<1||sibling.difficulty>5)continue;
             const auto difficulty=static_cast<std::size_t>(sibling.difficulty-1);
-            if(!frame.folderCharts[difficulty]++)frame.folderLevels[difficulty]=lr2ChartLevel(sibling);
+            if(!frame.folderCharts[difficulty]++) {
+                // The first chart of a difficulty stands for it, for the level and the clear lamp alike.
+                frame.folderLevels[difficulty]=lr2ChartLevel(sibling);
+                frame.folderLamps[difficulty]=lr2ClearLamp(playRecordForChart(chartIndex));
+            }
         }
     }
     // Slots nearest the cursor claim their row first, so a list shorter than the bar column is drawn
