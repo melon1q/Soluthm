@@ -1,4 +1,4 @@
-# SevenMania 공식 판정 엔진 SM-JUDGE-1
+# Soluthm 공식 판정 엔진 SM-JUDGE-1
 
 ## 구현 결과
 
@@ -41,13 +41,13 @@ BAD 밖 입력은 기존처럼 빈 입력/키음 경로로 전달한다. 히트 
 
 ## 실행한 검증
 
-Release BmsPlayer 및 SevenManiaLauncher 빌드 성공. 기본 `build-rmlui-song-list/Release/BmsPlayer.exe` 갱신. 기존 POST_BUILD에 따른 SevenMania.exe도 유지한다. 기능별 배포 실행 파일은 추가하지 않았다.
+Release BmsPlayer 및 SoluthmLauncher 빌드 성공. 기본 `build-rmlui-song-list/Release/BmsPlayer.exe` 갱신. 기존 POST_BUILD에 따른 Soluthm.exe도 유지한다. 기능별 배포 실행 파일은 추가하지 않았다.
 
 최종 CTest 10/10 통과(총 5.10초):
 
-- SevenManiaOfficialJudgementTests: 표 전체, 양방향 포함 경계 및 경계 바로 밖 소수점, BAD 비대칭, NaN, 기본값.
-- SevenManiaOfficialJudgementIntegrationTests: RANK 파싱/중복/잘못된 값/IF, 캐시 왕복, 확장 판정 보존, 스크래치/Popn 구분, 인접 후보/중복/과도한 조기 입력, 늦은 미입력 마감, 동일 타임스탬프 판정, 실제 pressLane의 FAST·점수·중복 방지, LN 헤드/종료 및 1,000,000점, 판정 제한 등급 호환, LEGACY/새 기록의 독립 갱신과 재로딩.
-- BmsCompatibilityTests, BmsCompatibilityPlaybackTests, BmsCoreTests, BmsLibraryTests, BmsSongSelectionTests, BmsLongNoteTests, SevenManiaSkinBindingTests, SevenManiaSkinApplicationTests.
+- SoluthmOfficialJudgementTests: 표 전체, 양방향 포함 경계 및 경계 바로 밖 소수점, BAD 비대칭, NaN, 기본값.
+- SoluthmOfficialJudgementIntegrationTests: RANK 파싱/중복/잘못된 값/IF, 캐시 왕복, 확장 판정 보존, 스크래치/Popn 구분, 인접 후보/중복/과도한 조기 입력, 늦은 미입력 마감, 동일 타임스탬프 판정, 실제 pressLane의 FAST·점수·중복 방지, LN 헤드/종료 및 1,000,000점, 판정 제한 등급 호환, LEGACY/새 기록의 독립 갱신과 재로딩.
+- BmsCompatibilityTests, BmsCompatibilityPlaybackTests, BmsCoreTests, BmsLibraryTests, BmsSongSelectionTests, BmsLongNoteTests, SoluthmSkinBindingTests, SoluthmSkinApplicationTests.
 
 로그: `build-rmlui-song-list/Validation/official-tests.log`, `official-final-confirm-build.log`, `official-launcher-build.log`.
 

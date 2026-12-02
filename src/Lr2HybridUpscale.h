@@ -57,7 +57,7 @@ public:
         }
         return true;
     }
-    void draw(ID3D11DeviceContext* context,const sevenmania::skin::lr2::FrameScale& scale) {
+    void draw(ID3D11DeviceContext* context,const soluthm::skin::lr2::FrameScale& scale) {
         const float values[]{float(scale.width),float(scale.height),scale.x,scale.y,scale.outputWidth,scale.outputHeight,0,0};
         const D3D11_VIEWPORT viewport{scale.x,scale.y,scale.outputWidth,scale.outputHeight,0,1};
         const float black[]{0,0,0,1};

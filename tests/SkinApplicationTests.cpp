@@ -2,7 +2,7 @@
 #include "SkinRenderTestSupport.h"
 #include "../src/skin/SkinAnchors.h"
 using namespace skin_test;
-using namespace sevenmania::skin;
+using namespace soluthm::skin;
 
 struct GpuTestAccess {
     static bool draw(CompositionPresenter& presenter,const std::vector<std::uint32_t>& base,int width) {
@@ -32,7 +32,7 @@ void verifyLr2Play(const std::filesystem::path& output) {
     save(dir/L"bga.png",Bytes{255,0,0,255},1,1);
     const auto writeSkin=[&](bool missing) {
         std::ofstream skin(gLr2PlayFile);
-        skin<<"#INFORMATION,0,LR2 play test,SevenMania\n#CLOSE,400\n#IMAGE,notes.png\n#IMAGE,missing.png\n#IMAGE,digits.png\n"
+        skin<<"#INFORMATION,0,LR2 play test,Soluthm\n#CLOSE,400\n#IMAGE,notes.png\n#IMAGE,missing.png\n#IMAGE,digits.png\n"
             "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,640,480,0,255,0,0,60\n"
             "#SRC_BGA,0,0\n#DST_BGA,0,0,460,10,100,100,0,255,255,255,255,1,0,0,0,0,0,41\n"
             "#SRC_LINE,0,111,0,0,1,1,1,1\n#DST_LINE,0,0,20,350,350,1,0,255,255,255,255\n"
@@ -194,7 +194,7 @@ void verifyLr2Play(const std::filesystem::path& output) {
     auto other=chart;other.mode=bms::ChartMode::FiveKey;
     loadLr2PlaySkin(other);
     require(!gLr2PlayScene,"LR2 7KEY skin leaked into 5KEY");
-    std::ofstream(gLr2PlayFile)<<"#INFORMATION,0,Invalid,SevenMania\n#DST_NOTE,0,0,20,330,25,20\n";
+    std::ofstream(gLr2PlayFile)<<"#INFORMATION,0,Invalid,Soluthm\n#DST_NOTE,0,0,20,330,25,20\n";
     loadLr2PlaySkin(chart);
     require(!gLr2PlayScene,"incomplete LR2 layout should use native gameplay");
 
@@ -206,7 +206,7 @@ void verifyLr2Play(const std::filesystem::path& output) {
 void verifyLr2Decide(const std::filesystem::path& output) {
     const auto dir=output/L"lr2-play";
     gLr2DecideFile=dir/L"decide.lr2skin";
-    std::ofstream(gLr2DecideFile)<<"#INFORMATION,6,Decide test,SevenMania\n#SCENETIME,3000\n"
+    std::ofstream(gLr2DecideFile)<<"#INFORMATION,6,Decide test,Soluthm\n#SCENETIME,3000\n"
         "#SRC_IMAGE,0,100,-1,-1,-1,-1,1,1\n#DST_IMAGE,0,0,20,20,80,80,0,255,255,255,255,0,0,0,0,0,0,191\n"
         "#SRC_TEXT,0,0,10,0\n#DST_TEXT,0,0,120,30,200,30,0,255,255,255,255\n";
     const bool composition=gCompositionEnabled,unavailable=gGpuUnavailable;
@@ -244,7 +244,7 @@ void verifyLr2Result(const std::filesystem::path& output) {
     captureBrowseBackdrop();
     require(!gResultBackdropValid,"LR2 transition discards the previous selection's backdrop");
     gLr2SelectActive=false;
-    std::ofstream(gLr2ResultFile)<<"#INFORMATION,7,Result test,SevenMania\n#IMAGE,digits.png\n"
+    std::ofstream(gLr2ResultFile)<<"#INFORMATION,7,Result test,Soluthm\n#IMAGE,digits.png\n"
         "#SRC_NUMBER,0,0,0,0,10,1,10,1,0,0,110,1,3\n"
         "#DST_NUMBER,0,0,20,20,20,20,0,255,255,255,255\n"
         "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,80,20,20,20,0,255,255,255,255,0,0,0,0,0,0,90,300\n"
@@ -726,7 +726,7 @@ void verifySelectShortcuts(const std::filesystem::path& output) {
     for(const auto [width,height]:{std::pair{1920,1080},std::pair{1280,720},std::pair{1024,768},std::pair{2560,1440},std::pair{2560,1080}}){
         gWindowWidth=width;gWindowHeight=height;
         const auto view=bms::ui::viewport(width,height,screen.resolution.width,screen.resolution.height);
-        const auto anchors=sevenmania::skin::computeAnchors(screen.elements,screen.resolution);
+        const auto anchors=soluthm::skin::computeAnchors(screen.elements,screen.resolution);
         for(const int slot:{0,2}){ // slot-1 (judgement profile) was removed: the profile is pinned to Normal
             const auto found=std::find_if(screen.elements.begin(),screen.elements.end(),[&](const auto& e){return e.id=="slot-"+std::to_string(slot);});
             require(found!=screen.elements.end(),"Reference slot missing");
@@ -736,7 +736,7 @@ void verifySelectShortcuts(const std::filesystem::path& output) {
             gNoteSpeed=1;gJudgementProfile=JudgementProfile::Normal;gGrooveGaugeMode=GrooveGaugeMode::Normal;
             SendMessageW(gWindow,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
             require(slot==0?gNoteSpeed==1.25:slot==1?gJudgementProfile==JudgementProfile::Hard:gGrooveGaugeMode==GrooveGaugeMode::Hard,"Left click did not change setting");
-            SkinDataProvider provider;require(captureSevenManiaSkinData(provider),"Shortcut snapshot failed");
+            SkinDataProvider provider;require(captureSoluthmSkinData(provider),"Shortcut snapshot failed");
             const auto id=slot==0?BindingId::SelectSpeedText:slot==1?BindingId::SelectJudgementText:BindingId::SelectGaugeMode;
             require(std::get<std::string>(provider.snapshot().value(id))==(slot==0?"1.25x":"HARD"),"Shortcut display value stale");
             require(slot==0?GetPrivateProfileIntW(L"Display",L"SpeedSteps",99,gSettingsFile.c_str())==5:

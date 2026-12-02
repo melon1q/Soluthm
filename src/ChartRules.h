@@ -82,7 +82,7 @@ inline double chartTotal(const Chart& chart,size_t notes) {
     const double n=static_cast<double>(notes);
     return std::max(260.0,7.605*n/(0.01*n+6.5));
 }
-// LR2oraja's default TOTAL differs from SevenMania's existing default. Keep
+// LR2oraja's default TOTAL differs from Soluthm's existing default. Keep
 // BMSON's original percentage separate so its already-resolved value is never
 // treated as a percentage a second time.
 inline double lr2orajaChartTotal(const Chart& chart,size_t notes) {

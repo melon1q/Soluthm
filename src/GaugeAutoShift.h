@@ -4,7 +4,7 @@
 #include "GaugeCompatibility.h"
 #include <algorithm>
 
-namespace sevenmania::gauge {
+namespace soluthm::gauge {
 enum class AutoShiftMode { None, Continue, SurvivalToGroove, BestClear, SelectToUnder };
 
 // Updates only the selected display gauge and stage-failure signal. The Bank

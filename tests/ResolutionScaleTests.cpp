@@ -85,7 +85,7 @@ void inferenceCases() {
 }
 
 void skinAnchorCases() {
-    using namespace sevenmania::skin;
+    using namespace soluthm::skin;
     const auto element = [](const char* id, double x, double y, double w, double h) {
         SkinElement e; e.id = id; e.kind = ElementKind::Box; e.x = x; e.y = y; e.width = w; e.height = h; return e;
     };

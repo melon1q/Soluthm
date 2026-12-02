@@ -80,8 +80,8 @@ int wmain(int argc,wchar_t** argv){
         require(bmsonLegacy.chart.bmsonRelativeTotal<0,"legacy BMSON TOTAL must not become a percentage");
         checkNear(bms::lr2orajaChartTotal(bmsonLegacy.chart,1),180,"legacy BMSON absolute TOTAL changed");
         GrooveGauge trialGauge;trialGauge.setCompatibilityEnabled(true);
-        trialGauge.setCompatibilityTrialOptions(sevenmania::independent_gauge::Kind::Normal,sevenmania::independent_gauge::Mode::None,
-            sevenmania::independent_gauge::Kind::AssistEasy,sevenmania::independent_gauge::Profile::LR2oraja);
+        trialGauge.setCompatibilityTrialOptions(soluthm::independent_gauge::Kind::Normal,soluthm::independent_gauge::Mode::None,
+            soluthm::independent_gauge::Kind::AssistEasy,soluthm::independent_gauge::Profile::LR2oraja);
         bms::configurePlaybackGauge(trialGauge,bmson150.chart,GrooveGaugeMode::Normal,false);
         trialGauge.apply(TimingJudgement::PGreat,.01);
         require(std::abs(trialGauge.value()-22.4024)<.0001,"playback did not use LR2oraja relative TOTAL");

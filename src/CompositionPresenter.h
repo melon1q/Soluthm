@@ -74,7 +74,7 @@ class CompositionPresenter {
     std::optional<std::size_t> foregroundBoundary_;
     std::optional<std::size_t> outputOverlayBoundary_;
     bool playLayersAtOutput_{};
-    std::optional<sevenmania::skin::lr2::FrameScale> frameScale_;
+    std::optional<soluthm::skin::lr2::FrameScale> frameScale_;
     Ptr<ID2D1Bitmap1> nativeFrame_, nativeBackdrop_;
     Ptr<ID3D11Texture2D> nativeHybridTexture_;
     Lr2HybridUpscale hybridUpscale_;
@@ -267,7 +267,7 @@ public:
             try {
                 if (!captureLastFrame(pixels, width_, height_)) pixels.clear();
                 onRetire(pixels, width_, height_);
-            } catch (...) { OutputDebugStringW(L"SevenMania: the last LR2 frame could not be kept."); }
+            } catch (...) { OutputDebugStringW(L"Soluthm: the last LR2 frame could not be kept."); }
         }
         shown_ = false;
         frameOverlay_=nullptr;frameForeground_=nullptr;frameIntro_=nullptr;
@@ -392,8 +392,8 @@ public:
         return true;
     }
     void retryUpscale() noexcept { upscaleDrawFailed_=false; failedNativeSize_={}; }
-    bool setFrameUpscale(sevenmania::skin::lr2::FrameScale scale, bool cpuBackdrop) {
-        using sevenmania::skin::lr2::UpscaleFilter;
+    bool setFrameUpscale(soluthm::skin::lr2::FrameScale scale, bool cpuBackdrop) {
+        using soluthm::skin::lr2::UpscaleFilter;
         if (upscaleDrawFailed_ || (!modernDrawing_ && !overlayOnly_) || !drawingTarget_ ||
             scale.width>width_ || scale.height>height_) return false;
         const auto size=D2D1::SizeU(scale.width,scale.height);
@@ -867,7 +867,7 @@ private:
         HRESULT nativeDraw=S_OK;
         const auto finishUpscale=[&] {
             if (!modern) return;
-            if (scale->filter==sevenmania::skin::lr2::UpscaleFilter::Hybrid) {
+            if (scale->filter==soluthm::skin::lr2::UpscaleFilter::Hybrid) {
                 nativeDraw=modern->EndDraw();
                 modern->SetTarget(output.Get());
                 if (SUCCEEDED(nativeDraw)) hybridUpscale_.draw(context_.Get(),*scale);
@@ -878,7 +878,7 @@ private:
             modern->SetTarget(output.Get());
             modern->Clear(D2D1::ColorF(D2D1::ColorF::Black));
             const auto destination=D2D1::RectF(scale->x,scale->y,scale->x+scale->outputWidth,scale->y+scale->outputHeight);
-            const auto filter=scale->filter==sevenmania::skin::lr2::UpscaleFilter::Bicubic
+            const auto filter=scale->filter==soluthm::skin::lr2::UpscaleFilter::Bicubic
                 ? D2D1_INTERPOLATION_MODE_CUBIC : D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
             modern->DrawBitmap(nativeFrame_.Get(),&destination,1,filter,nullptr,nullptr);
             modern=nullptr;

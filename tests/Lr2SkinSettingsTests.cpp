@@ -71,13 +71,13 @@ int wmain(int argc,wchar_t** argv) {
         gCharts.clear();
         rebuildChartRecordKeys();
         gSettingsFile=output/L"new-profile.ini";
-        require(sevenmania::seedLr2SetupForNewSettings(gSettingsFile,gSettingsFile),"new profile setup initialized");
+        require(soluthm::seedLr2SetupForNewSettings(gSettingsFile,gSettingsFile),"new profile setup initialized");
         const auto installed=output/L"Assets/Skins/TestPack";
         const auto legacy=output/L"Theme/T";
         writeText(legacy/L"legacy.lr2skin","#INFORMATION,0,Legacy,Author\n");
         loadLr2SkinSettings(output);
         require(!finishLr2StartupSetup()&&
-            sevenmania::iniText(gSettingsFile,L"LR2Skin",L"SetupPending")==L"1",
+            soluthm::iniText(gSettingsFile,L"LR2Skin",L"SetupPending")==L"1",
             "new profile needs a skin under Assets/Skins");
         writeText(installed/L"invalid.lr2skin","not a skin");
         require(!finishLr2StartupSetup(),"invalid files do not complete setup");
@@ -85,16 +85,16 @@ int wmain(int argc,wchar_t** argv) {
         const auto installedPlay=installed/L"play.lr2skin";
         writeText(installedPlay,"#INFORMATION,0,Installed Play,Author\n");
         require(finishLr2StartupSetup()&&samePath(gLr2PlayFile,installedPlay)&&gLr2ResultFile.empty()&&
-            sevenmania::iniText(gSettingsFile,L"LR2Skin",L"SetupPending")==L"0",
+            soluthm::iniText(gSettingsFile,L"LR2Skin",L"SetupPending")==L"0",
             "setup discovers a skin, assigns its slot and clears the pending state");
         loadLr2SkinSettings(output);
         require(samePath(gLr2PlayFile,installedPlay),"installed skin survives reload");
         {
             // Another installed 7KEY skin sorts first by name; the bundled one still wins the slot.
             const auto bundled=output/L"Assets/Skins/Lr2Default/Play/play_7.lr2skin";
-            writeText(bundled,"#INFORMATION,0,Zz Bundled Play,SevenMania\n");
+            writeText(bundled,"#INFORMATION,0,Zz Bundled Play,Soluthm\n");
             gSettingsFile=output/L"bundled-profile.ini";
-            require(sevenmania::seedLr2SetupForNewSettings(gSettingsFile,gSettingsFile),"bundled profile setup initialized");
+            require(soluthm::seedLr2SetupForNewSettings(gSettingsFile,gSettingsFile),"bundled profile setup initialized");
             loadLr2SkinSettings(output);
             require(finishLr2StartupSetup()&&samePath(gLr2PlayFile,bundled)&&gLr2ResultFile.empty(),
                 "new profile prefers the bundled skin for its slot");
@@ -106,13 +106,13 @@ int wmain(int argc,wchar_t** argv) {
         std::filesystem::remove(legacy/L"legacy.lr2skin");
 
         gSettingsFile=output/L"launcher-profile.ini";
-        require(sevenmania::atomicSettingsUpdate(gSettingsFile,[&](const auto& temp){
-            return sevenmania::seedLr2SetupForNewSettings(gSettingsFile,temp);
-        })&&sevenmania::iniText(gSettingsFile,L"LR2Skin",L"SetupPending")==L"1",
+        require(soluthm::atomicSettingsUpdate(gSettingsFile,[&](const auto& temp){
+            return soluthm::seedLr2SetupForNewSettings(gSettingsFile,temp);
+        })&&soluthm::iniText(gSettingsFile,L"LR2Skin",L"SetupPending")==L"1",
             "first launcher save marks setup pending");
         std::filesystem::copy_file(argv[1],config);gSettingsFile=config;
-        require(sevenmania::seedLr2SetupForNewSettings(config,config)&&
-            sevenmania::iniText(config,L"LR2Skin",L"SetupPending").empty(),
+        require(soluthm::seedLr2SetupForNewSettings(config,config)&&
+            soluthm::iniText(config,L"LR2Skin",L"SetupPending").empty(),
             "existing profiles bypass first-run setup");
 
         const auto theme=output/L"Theme/T";
@@ -203,12 +203,12 @@ int wmain(int argc,wchar_t** argv) {
             value("lr2-custom-value")=="0","custom option defaults to the first choice");
         const auto store=output/L"lr2-skins.txt";
         require(handleLr2SkinSetting("lr2-custom-value","1")&&value("lr2-custom-value")=="1"&&
-            sevenmania::skin::lr2::loadSkinChoices(store,play).options.at("Side")=="Right","custom option choice was not saved");
+            soluthm::skin::lr2::loadSkinChoices(store,play).options.at("Side")=="Right","custom option choice was not saved");
         require(handleLr2SkinSetting("lr2-custom-value","9")&&value("lr2-custom-value")=="1","out-of-range option choice accepted");
         require(handleLr2SkinSetting("lr2-custom-item","f0")&&value("lr2-custom-value")=="0","custom file shows the skin default");
         require(handleLr2SkinSetting("lr2-custom-value","1")&&value("lr2-custom-value")=="1"&&
-            sevenmania::skin::lr2::loadSkinChoices(store,play).files.at("Frame")=="b"&&
-            sevenmania::skin::lr2::loadSkinChoices(store,play).options.at("Side")=="Right","custom file choice must keep the option choice");
+            soluthm::skin::lr2::loadSkinChoices(store,play).files.at("Frame")=="b"&&
+            soluthm::skin::lr2::loadSkinChoices(store,play).options.at("Side")=="Right","custom file choice must keep the option choice");
         require(handleLr2SkinSetting("lr2-custom-screen","0")&&value("lr2-custom-item")=="none"&&value("lr2-custom-value")=="none",
             "a skin without options lists nothing");
         handleLr2SkinSetting("lr2-custom-screen","2");
@@ -237,10 +237,10 @@ int wmain(int argc,wchar_t** argv) {
         require(handleLr2SkinSetting("lr2-clear","")&&gLr2Skins.size()==5&&gLr2SelectFile.empty()&&gLr2ResultFile.empty()&&
             readLr2IniPath(L"Select").empty()&&value("lr2-select")=="none","clearing must disable every LR2 screen");
         require(!handleLr2SkinSetting("key-mode","1"),"non-LR2 controls must pass through");
-        using sevenmania::skin::lr2::ScreenType;
+        using soluthm::skin::lr2::ScreenType;
         const auto missingInclude=output/L"missing-include.lr2skin";
         writeText(missingInclude,"#INFORMATION,5,Missing include,Test\n#INCLUDE,absent.csv\n");
-        sevenmania::skin::lr2::Options includeOptions;
+        soluthm::skin::lr2::Options includeOptions;
         includeOptions.screen=ScreenType::Select;
         const auto failed=inspectLr2Scene(missingInclude,includeOptions);
         require(!failed.scene&&!failed.diagnostics.empty()&&failed.diagnostics.back().error&&
@@ -261,7 +261,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto exitSkin=output/L"result-exit.lr2skin";
         writeText(exitSkin,"#INFORMATION,7,Result exit,Test\n#STARTINPUT,500\n#FADEOUT,550\n"
             "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255\n");
-        sevenmania::skin::lr2::Options exitOptions;
+        soluthm::skin::lr2::Options exitOptions;
         exitOptions.screen=ScreenType::Result;
         gShowingResult=true;
         syncNativeResultNext();
@@ -292,7 +292,7 @@ int wmain(int argc,wchar_t** argv) {
         require(waitingForLr2Play(),"an assigned LR2 play skin owns the loading transition before decode");
         gPlaybackJob.applied=true;
         require(!waitingForLr2Play(),"the native loading preview is available after LR2 load failure");
-        gLr2PlayScene=std::make_unique<sevenmania::skin::lr2::PreviewScene>();
+        gLr2PlayScene=std::make_unique<soluthm::skin::lr2::PreviewScene>();
         HDC windowDc=GetDC(gWindow);
         RECT windowBounds{};
         GetClientRect(gWindow,&windowBounds);

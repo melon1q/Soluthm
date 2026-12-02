@@ -11,7 +11,7 @@
 #include <limits>
 #include <cmath>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 struct HudImageAtlas {
     Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
     std::array<D2D1_RECT_F,16> sources{};
@@ -38,7 +38,7 @@ struct HudImageAtlas {
         EmbeddedHudFont embedded;HFONT font{};HANDLE privateFont{};
         struct Cleanup{HFONT& font;HANDLE& memory;~Cleanup(){if(font)DeleteObject(font);if(memory)RemoveFontMemResourceEx(memory);}} cleanup{font,privateFont};
         const auto warn=[&](const std::string& id,const char* message){diagnostics.push_back({e.id,id,message});
-            const auto line="SevenMania HUD "+e.id+" / "+id+": "+message+"\n";OutputDebugStringA(line.c_str());};
+            const auto line="Soluthm HUD "+e.id+" / "+id+": "+message+"\n";OutputDebugStringA(line.c_str());};
         const wchar_t* labels[]={L"GREAT",L"GREAT",L"GOOD",L"BAD",L"POOR",L"MINE"};
         const COLORREF colors[]={RGB(255,214,20),RGB(74,222,128),RGB(56,189,248),RGB(251,146,60),RGB(248,113,113),RGB(255,64,64)};
         for(unsigned i=0;i<images.size();++i){auto& image=images[i];const bool judgement=i<6;

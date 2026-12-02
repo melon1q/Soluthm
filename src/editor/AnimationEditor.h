@@ -5,7 +5,7 @@
 #include <functional>
 #include <cmath>
 #include <chrono>
-namespace sevenmania::editor {
+namespace soluthm::editor {
 struct AnimationDialog {
     enum : int { TrackList=1,AddTrack,DuplicateTrack,DeleteTrack,MoveUp,MoveDown,IdEdit,PropertyBox,TriggerBox,EasingBox,FinishBox,PolicyBox,DurationEdit,LoopCheck,
         KeyList,TimeEdit,ValueEdit,AddKey,SetKey,DeleteKey,Play,Apply,Close,Status };
@@ -174,7 +174,7 @@ struct AnimationDialog {
 inline void editAnimations(HWND owner,const Document& document,int element,std::vector<int> targets,std::function<void(const Document&)> commit,std::function<void(const std::wstring&)> play){
     if(element<0||element>=int(document.screens.at(document.screen)[L"elements"].array.size()))throw std::runtime_error("애니메이션을 편집할 요소를 먼저 선택하세요.");
     AnimationDialog dialog;dialog.working=document;dialog.element=element;dialog.targets=std::move(targets);dialog.commit=std::move(commit);dialog.play=std::move(play);
-    WNDCLASSW c{};c.lpfnWndProc=AnimationDialog::proc;c.hInstance=GetModuleHandle(nullptr);c.lpszClassName=L"SevenManiaAnimationEditor";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);RegisterClassW(&c);
+    WNDCLASSW c{};c.lpfnWndProc=AnimationDialog::proc;c.hInstance=GetModuleHandle(nullptr);c.lpszClassName=L"SoluthmAnimationEditor";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);RegisterClassW(&c);
     HWND window=CreateWindowExW(WS_EX_DLGMODALFRAME,c.lpszClassName,L"애니메이션 트랙 편집",WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_VISIBLE,140,100,915,625,owner,nullptr,c.hInstance,&dialog);
     if(!window)throw std::runtime_error("Cannot open animation editor");
     EnableWindow(owner,FALSE);MSG message{};

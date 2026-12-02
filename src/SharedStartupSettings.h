@@ -15,7 +15,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace sevenmania {
+namespace soluthm {
 // Settings files are UTF-16LE with a BOM. Without one, the profile API reads the file as ANSI until
 // Windows' text detection takes long "utf8:<hex>" values for UTF-16; it then cannot see the ANSI
 // sections and appends UTF-16 copies of them, leaving two [LR2Skin] sections with different values.
@@ -135,7 +135,7 @@ public:
     explicit SettingsGate(const std::filesystem::path& file) {
         uint64_t hash=14695981039346656037ull;
         for(auto c:std::filesystem::absolute(file.empty()?std::filesystem::path(L"default-settings"):file).lexically_normal().wstring())hash=(hash^uint16_t(towlower(c)))*1099511628211ull;
-        handle_=CreateMutexW(nullptr,FALSE,(L"Local\\SevenMania.Settings."+std::to_wstring(hash)).c_str());
+        handle_=CreateMutexW(nullptr,FALSE,(L"Local\\Soluthm.Settings."+std::to_wstring(hash)).c_str());
     }
     bool acquire(){if(owned_)return true;if(!handle_)return false;auto r=WaitForSingleObject(handle_,0);return owned_=r==WAIT_OBJECT_0||r==WAIT_ABANDONED;}
     ~SettingsGate(){if(owned_)ReleaseMutex(handle_);if(handle_)CloseHandle(handle_);}

@@ -43,29 +43,29 @@ class GrooveGauge {
     double total_ = 200;
     bool authored_{},failAtZero_{};double initial_=20,clear_=80;
     std::array<double,5> awards_{};
-    sevenmania::independent_gauge::Bank compat_{};
-    sevenmania::independent_gauge::Selector compatShift_{};
-    sevenmania::independent_gauge::Mode compatShiftMode_{sevenmania::independent_gauge::Mode::None};
-    sevenmania::independent_gauge::Kind compatBottom_{sevenmania::independent_gauge::Kind::AssistEasy};
-    sevenmania::independent_gauge::Profile compatProfile_{sevenmania::independent_gauge::Profile::SevenKeys};
-    std::optional<sevenmania::independent_gauge::Kind> compatOverride_{};
+    soluthm::independent_gauge::Bank compat_{};
+    soluthm::independent_gauge::Selector compatShift_{};
+    soluthm::independent_gauge::Mode compatShiftMode_{soluthm::independent_gauge::Mode::None};
+    soluthm::independent_gauge::Kind compatBottom_{soluthm::independent_gauge::Kind::AssistEasy};
+    soluthm::independent_gauge::Profile compatProfile_{soluthm::independent_gauge::Profile::SevenKeys};
+    std::optional<soluthm::independent_gauge::Kind> compatOverride_{};
     bool compatEnabled_{}, compatActive_{};
-    sevenmania::independent_gauge::Kind selectedCompatKind() const {
-        using sevenmania::independent_gauge::Kind;
+    soluthm::independent_gauge::Kind selectedCompatKind() const {
+        using soluthm::independent_gauge::Kind;
         if(compatOverride_)return *compatOverride_;
         return mode_==GrooveGaugeMode::Easy?Kind::Easy:mode_==GrooveGaugeMode::Hard?Kind::Hard:Kind::Normal;
     }
 public:
     void setCompatibilityEnabled(bool enabled) { compatEnabled_=enabled; }
-    void setCompatibilityTrialOptions(std::optional<sevenmania::independent_gauge::Kind> selected,
-        sevenmania::independent_gauge::Mode mode, sevenmania::independent_gauge::Kind bottom,
-        sevenmania::independent_gauge::Profile profile=sevenmania::independent_gauge::Profile::SevenKeys) {
+    void setCompatibilityTrialOptions(std::optional<soluthm::independent_gauge::Kind> selected,
+        soluthm::independent_gauge::Mode mode, soluthm::independent_gauge::Kind bottom,
+        soluthm::independent_gauge::Profile profile=soluthm::independent_gauge::Profile::SevenKeys) {
         compatOverride_=selected;compatShiftMode_=mode;compatBottom_=bottom;compatProfile_=profile;
     }
     bool compatibilityActive() const { return compatActive_; }
-    bool usesLr2orajaTrial() const {return compatEnabled_ && compatProfile_==sevenmania::independent_gauge::Profile::LR2oraja;}
+    bool usesLr2orajaTrial() const {return compatEnabled_ && compatProfile_==soluthm::independent_gauge::Profile::LR2oraja;}
     bool hasCompatibilityOverride() const {return compatOverride_.has_value();}
-    sevenmania::independent_gauge::Kind compatibilityKind() const {return compatActive_?compatShift_.current():selectedCompatKind();}
+    soluthm::independent_gauge::Kind compatibilityKind() const {return compatActive_?compatShift_.current():selectedCompatKind();}
     void configure(size_t noteCount, GrooveGaugeMode mode, double total = 200) {
         authored_=false;
         noteCount_ = noteCount; total_=total>0?total:200;
@@ -113,7 +113,7 @@ public:
     }
     void apply(TimingJudgement judgement,double weight=1) {
         if(compatActive_) {
-            using sevenmania::independent_gauge::Event;
+            using soluthm::independent_gauge::Event;
             Event event=Event::Poor;
             switch(judgement) {
             case TimingJudgement::PGreat:event=Event::PGreat;break;

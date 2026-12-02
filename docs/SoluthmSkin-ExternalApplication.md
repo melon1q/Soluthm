@@ -56,8 +56,8 @@ manifest의 supportedScreens에 선언한 곡 선택·플레이·리절트에 �
 ## 검증
 
 ```powershell
-cmake --build build-rmlui-song-list --config Release --target BmsPlayer SevenManiaSkinApplicationTests
-ctest --test-dir build-rmlui-song-list -C Release --output-on-failure -R '^SevenManiaSkin'
+cmake --build build-rmlui-song-list --config Release --target BmsPlayer SoluthmSkinApplicationTests
+ctest --test-dir build-rmlui-song-list -C Release --output-on-failure -R '^SoluthmSkin'
 ```
 
 - RmlUi의 실제 버튼 이벤트 → 예약된 설정 액션 → 파일 적용·해제·포커스 복귀를 검사했다. 파일 선택기의 반환만 테스트 함수로 주입하며, Windows 파일 선택창 자체를 자동 조작한 검사는 아니다.
@@ -67,6 +67,6 @@ ctest --test-dir build-rmlui-song-list -C Release --output-on-failure -R '^Seven
 - 패키지 반복 적용/해제 5회와 GDI 핸들 정리를 검사했다. 이는 전체 GPU 메모리 누수나 장시간 프레임 안정성을 완전히 증명하는 검사는 아니다.
 - 설정 PNG를 열어 카드·버튼·긴 경로의 배치를 확인했다. 결과는 `build-rmlui-song-list/Validation/SkinApplication/settings-skin.png`와 `applied-gpu.png`에 저장한다.
 
-최종 Release 기본 BmsPlayer.exe 빌드에 성공했다. 추가한 SevenManiaSkinApplicationTests는 RmlUi ON에서 90회, OFF의 Win32 전용 경로에서 67회 assertion을 통과했다. 로더 97개, 이미지 612회, 바인딩 353회 검사도 통과했다. RmlUi 전체 OFF 빌드에서도 스킨 관련 4개 테스트가 모두 통과했다.
+최종 Release 기본 BmsPlayer.exe 빌드에 성공했다. 추가한 SoluthmSkinApplicationTests는 RmlUi ON에서 90회, OFF의 Win32 전용 경로에서 67회 assertion을 통과했다. 로더 97개, 이미지 612회, 바인딩 353회 검사도 통과했다. RmlUi 전체 OFF 빌드에서도 스킨 관련 4개 테스트가 모두 통과했다.
 
 기존 기능을 포함한 11종 검사에서는 GPU·표시·핵심·Rml 곡 목록·목록 호스트·설정 Phase5·스킨 4종의 10종이 통과했고 BmsSongSelectionTests 1종이 실패했다. 기존 BmsSongSelectionTests의 `variant selection should wrap forward` 실패는 별도 미커밋 C++/Rust 전환 동작과 테스트 기대값 차이이며 이번 작업에서 변경하지 않았다. 모든 화면의 장시간 수동 플레이·실제 파일 선택창 조작·실제 GPU 제거는 검사하지 않았다.

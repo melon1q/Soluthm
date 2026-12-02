@@ -3,7 +3,7 @@
 #include <cmath>
 #include <algorithm>
 #include <chrono>
-namespace sevenmania::skin {
+namespace soluthm::skin {
 struct AnimationTrack {
  std::string id,property,trigger="screen.enter",easing="linear",finish="hold",policy="restart";
  double duration=1,start=0;bool loop=false,active=false;

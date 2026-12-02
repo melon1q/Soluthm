@@ -25,7 +25,7 @@ struct Monitor{std::wstring name,label;bool primary{};};std::vector<Monitor> mon
 std::vector<std::pair<int,int>> resolutions;
 struct Field{HWND control;std::wstring section,key,baseline;};std::vector<Field> fields;
 std::vector<std::pair<HWND,int>> pages;HWND monitorChoice,resolutionChoice,modeChoice,fpsChoice,bgaCheck,bufferChoice,rootList;
-sevenmania::StartupSettings initial;
+soluthm::StartupSettings initial;
 std::wstring widthBaseline,heightBaseline;
 constexpr UINT complete=WM_APP+100;
 int scaled(int value){return MulDiv(value,int(GetDpiForSystem()),96);}
@@ -58,7 +58,7 @@ void refreshResolutions(int width=0,int height=0){
     }
     int index=0;for(auto [w,h]:modes){if(w==width&&h==height)index=int(resolutions.size());resolutions.emplace_back(w,h);add(resolutionChoice,std::to_wstring(w)+L" × "+std::to_wstring(h));}select(resolutionChoice,index);
 }
-void captureBaseline(){widthBaseline=sevenmania::iniText(config,L"Display",L"ResolutionWidth");heightBaseline=sevenmania::iniText(config,L"Display",L"ResolutionHeight");fields.clear();for(auto [c,section,key]:{std::tuple{monitorChoice,L"Display",L"Monitor"},std::tuple{modeChoice,L"Display",L"ScreenMode"},std::tuple{fpsChoice,L"Display",L"FPS"},std::tuple{bgaCheck,L"Display",L"Brightness"},std::tuple{bufferChoice,L"Sound",L"BufferFrames"}})fields.push_back({c,section,key,sevenmania::iniText(config,section,key)});}
+void captureBaseline(){widthBaseline=soluthm::iniText(config,L"Display",L"ResolutionWidth");heightBaseline=soluthm::iniText(config,L"Display",L"ResolutionHeight");fields.clear();for(auto [c,section,key]:{std::tuple{monitorChoice,L"Display",L"Monitor"},std::tuple{modeChoice,L"Display",L"ScreenMode"},std::tuple{fpsChoice,L"Display",L"FPS"},std::tuple{bgaCheck,L"Display",L"Brightness"},std::tuple{bufferChoice,L"Sound",L"BufferFrames"}})fields.push_back({c,section,key,soluthm::iniText(config,section,key)});}
 bool save(){
     if(scanning){message(L"인덱싱이 끝나거나 취소된 뒤 적용하세요.");return false;}
     struct Change{std::wstring section,key,expected,value;};std::vector<Change> changes;
@@ -72,7 +72,7 @@ bool save(){
     int fps=frameRateValues[std::clamp(selected(fpsChoice),0,int(frameRateValues.size())-1)];if(fps==-2){BOOL valid;fps=GetDlgItemInt(window,69,&valid,FALSE);if(!valid||fps<1||fps>1500){message(L"사용자 FPS는 1~1500입니다.");return false;}}field(fpsChoice,std::to_wstring(fps),fps!=initial.fps);
     const int brightness=SendMessageW(bgaCheck,BM_GETCHECK,0,0)==BST_CHECKED?(initial.brightness?initial.brightness:50):0;
     field(bgaCheck,std::to_wstring(brightness),brightness!=initial.brightness);
-    int buffer=sevenmania::startupBuffers[std::clamp(selected(bufferChoice),0,5)];field(bufferChoice,std::to_wstring(buffer),buffer!=initial.buffer);
+    int buffer=soluthm::startupBuffers[std::clamp(selected(bufferChoice),0,5)];field(bufferChoice,std::to_wstring(buffer),buffer!=initial.buffer);
     auto resolution=resolutions[std::clamp(selected(resolutionChoice),0,int(resolutions.size())-1)];
     change(L"Display",L"ResolutionWidth",std::to_wstring(resolution.first),resolution.first!=initial.width||resolution.second!=initial.height);
     change(L"Display",L"ResolutionHeight",std::to_wstring(resolution.second),resolution.first!=initial.width||resolution.second!=initial.height);
@@ -84,21 +84,21 @@ bool save(){
         }
         if(value!=f.baseline)changes.push_back({f.section,f.key,f.baseline,std::move(value)});
     }
-    bool ok=sevenmania::atomicSettingsUpdate(config,[&](const auto& temp){
-        if(!sevenmania::seedLr2SetupForNewSettings(config,temp))return false;
-        for(const auto& c:changes){if(sevenmania::iniText(temp,c.section.c_str(),c.key.c_str())!=c.expected)return false;if(!WritePrivateProfileStringW(c.section.c_str(),c.key.c_str(),c.value.c_str(),temp.c_str()))return false;}
+    bool ok=soluthm::atomicSettingsUpdate(config,[&](const auto& temp){
+        if(!soluthm::seedLr2SetupForNewSettings(config,temp))return false;
+        for(const auto& c:changes){if(soluthm::iniText(temp,c.section.c_str(),c.key.c_str())!=c.expected)return false;if(!WritePrivateProfileStringW(c.section.c_str(),c.key.c_str(),c.value.c_str(),temp.c_str()))return false;}
         if(sources.roots!=originalRoots){bms::SongLibrarySources current;current.initialize(base/L"Songs",temp);if(current.roots!=originalRoots)return false;current.roots=sources.roots;if(!current.save())return false;}
-        return WritePrivateProfileStringW(L"SevenMania",L"SettingsVersion",L"1",temp.c_str())!=FALSE;
+        return WritePrivateProfileStringW(L"Soluthm",L"SettingsVersion",L"1",temp.c_str())!=FALSE;
     });
     if(!ok){message(L"저장 실패: 게임/다른 인덱싱이 실행 중이거나 같은 설정이 변경되었습니다. 게임 종료 후 런처를 다시 여세요.");return false;}
     const int oldRootIndex=int(SendMessageW(rootList,LB_GETCURSEL,0,0));
     const auto selectedRoot=oldRootIndex>=0&&oldRootIndex<int(sources.roots.size())?sources.roots[size_t(oldRootIndex)]:std::filesystem::path{};
     reloadSkinFields();
-    initial=sevenmania::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;
+    initial=soluthm::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;
     select(modeChoice,initial.mode);select(fpsChoice,frameRateIndex(initial.fps));
-    for(size_t i=0;i<sevenmania::startupBuffers.size();++i)if(sevenmania::startupBuffers[i]==initial.buffer)select(bufferChoice,int(i));
+    for(size_t i=0;i<soluthm::startupBuffers.size();++i)if(soluthm::startupBuffers[i]==initial.buffer)select(bufferChoice,int(i));
     SendMessageW(bgaCheck,BM_SETCHECK,initial.brightness?BST_CHECKED:BST_UNCHECKED,0);
-    const auto currentMonitor=sevenmania::iniText(config,L"Display",L"Monitor");for(size_t i=0;i<monitors.size();++i)if(monitors[i].name==currentMonitor)select(monitorChoice,int(i));
+    const auto currentMonitor=soluthm::iniText(config,L"Display",L"Monitor");for(size_t i=0;i<monitors.size();++i)if(monitors[i].name==currentMonitor)select(monitorChoice,int(i));
     refreshResolutions(initial.width,initial.height);refreshRoots();
     for(size_t i=0;i<sources.roots.size();++i)if(sources.roots[i]==selectedRoot)SendMessageW(rootList,LB_SETCURSEL,i,0);
     captureBaseline();message(L"적용했습니다. 게임을 시작하면 같은 설정을 사용합니다.");return true;
@@ -109,7 +109,7 @@ void scan(bool all){
     auto copy=sources;auto root=std::filesystem::path{};const int index=int(SendMessageW(rootList,LB_GETCURSEL,0,0));
     if(!all){if(index<0||index>=int(copy.roots.size())){scanning=false;message(L"재검색할 폴더를 선택하세요.");return;}root=copy.roots[index];}
     message(L"메타데이터 인덱싱 중 · 재검색 버튼을 다시 누르면 취소합니다.");
-    worker=std::thread([copy,root]{std::wstring text;try{sevenmania::SettingsGate gate(config);if(!gate.acquire())text=L"게임 또는 다른 인덱싱이 실행 중입니다.";else{
+    worker=std::thread([copy,root]{std::wstring text;try{soluthm::SettingsGate gate(config);if(!gate.acquire())text=L"게임 또는 다른 인덱싱이 실행 중입니다.";else{
         auto previous=root.empty()?std::vector<bms::Chart>{}:bms::snapshotSongLibraries(copy,&cancelScan);
         auto result=bms::scanSongLibraries(copy,&cancelScan,{},root,std::move(previous));
         size_t errors=result.warnings.size();for(const auto& c:result.charts)if(!c.playable)++errors;
@@ -119,9 +119,9 @@ void scan(bool all){
 }
 void launch(){
     if(gameProcess&&WaitForSingleObject(gameProcess,0)==WAIT_TIMEOUT){message(L"이 런처에서 시작한 게임이 실행 중입니다.");return;}
-    if(!save())return;const auto exe=base/L"SevenMania.exe";
+    if(!save())return;const auto exe=base/L"Soluthm.exe";
     std::wstring command=L"\""+exe.wstring()+L"\"";STARTUPINFOW startup{};startup.cb=sizeof(startup);PROCESS_INFORMATION process{};
-    if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,base.c_str(),&startup,&process)){message(L"게임 실행 실패 · SevenMania.exe와 배포 파일을 확인하세요.");return;}
+    if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,base.c_str(),&startup,&process)){message(L"게임 실행 실패 · Soluthm.exe와 배포 파일을 확인하세요.");return;}
     CloseHandle(process.hThread);if(gameProcess)CloseHandle(gameProcess);gameProcess=process.hProcess;message(L"게임을 실행했습니다. 런처를 닫아도 게임은 계속 실행됩니다.");
 }
 LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){switch(msg){
@@ -129,14 +129,14 @@ case WM_CREATE:{window=hwnd;launcherFont=CreateFontW(-scaled(16),0,0,0,FW_NORMAL
     tab=control(WC_TABCONTROLW,L"",15,15,900,490,1,-1,WS_TABSTOP);int i=0;for(auto text:{L"비디오",L"오디오",L"스킨",L"곡 라이브러리",L"고급"}){TCITEMW item{};item.mask=TCIF_TEXT;item.pszText=const_cast<wchar_t*>(text);TabCtrl_InsertItem(tab,i++,&item);}
     label(L"모니터",65,0);monitorChoice=choice(255,60,10,0);
     DISPLAY_DEVICEW device{};for(DWORD n=0;;++n){device.cb=sizeof(device);if(!EnumDisplayDevicesW(nullptr,n,&device,0))break;if(device.StateFlags&DISPLAY_DEVICE_ATTACHED_TO_DESKTOP){monitors.push_back({device.DeviceName,device.DeviceString,(device.StateFlags&DISPLAY_DEVICE_PRIMARY_DEVICE)!=0});add(monitorChoice,std::wstring(device.DeviceName)+L" · "+device.DeviceString);}}
-    int monitorIndex=0;for(size_t n=0;n<monitors.size();++n)if(monitors[n].primary)monitorIndex=int(n);auto wanted=sevenmania::iniText(config,L"Display",L"Monitor");for(size_t n=0;n<monitors.size();++n)if(monitors[n].name==wanted)monitorIndex=int(n);select(monitorChoice,monitorIndex);
+    int monitorIndex=0;for(size_t n=0;n<monitors.size();++n)if(monitors[n].primary)monitorIndex=int(n);auto wanted=soluthm::iniText(config,L"Display",L"Monitor");for(size_t n=0;n<monitors.size();++n)if(monitors[n].name==wanted)monitorIndex=int(n);select(monitorChoice,monitorIndex);
     label(L"해상도",115,0);resolutionChoice=choice(255,110,11,0);refreshResolutions(initial.width,initial.height);
     label(L"화면 모드",165,0);modeChoice=choice(255,160,12,0);for(auto text:{L"창 모드",L"테두리 없는 전체 창",L"전체화면 (기존 엔진 방식)"})add(modeChoice,text);select(modeChoice,initial.mode);
     label(L"최대 FPS / VSync",215,0);fpsChoice=choice(255,210,13,0);for(auto text:frameRateLabels)add(fpsChoice,text);select(fpsChoice,frameRateIndex(initial.fps));
     bgaCheck=control(L"BUTTON",L"BGA 출력",255,265,400,30,14,0,BS_AUTOCHECKBOX|WS_TABSTOP);SendMessageW(bgaCheck,BM_SETCHECK,initial.brightness?BST_CHECKED:BST_UNCHECKED,0);
     control(L"STATIC",L"VSync는 기존 FPS 모드와 함께 선택합니다. 무제한은 최대 1500FPS, 완전 무제한(테스트)은 제한이 없습니다.\n이 값은 현재 게임의 플레이 제한이며, 화면별 FPS는 아직 지원하지 않습니다.",35,330,820,65,0,0);
     label(L"사용자 FPS (1~1500)",405,0);customFps=control(L"EDIT",std::to_wstring(initial.fps>0?initial.fps:1000).c_str(),255,405,250,28,69,0,WS_BORDER|ES_NUMBER|WS_TABSTOP);
-    label(L"오디오 버퍼 (frames)",75,1);bufferChoice=choice(255,70,20,1);i=0;for(auto value:sevenmania::startupBuffers){add(bufferChoice,std::to_wstring(value));if(value==initial.buffer)select(bufferChoice,i);++i;}
+    label(L"오디오 버퍼 (frames)",75,1);bufferChoice=choice(255,70,20,1);i=0;for(auto value:soluthm::startupBuffers){add(bufferChoice,std::to_wstring(value));if(value==initial.buffer)select(bufferChoice,i);++i;}
     control(L"STATIC",L"현재 엔진: WASAPI 공유 모드 / Windows 기본 출력 장치\n장치 선택과 별도 오디오 API 선택은 이 버전에서 제공하지 않습니다.",35,135,820,80,0,1);
     createSkinSettings();
     rootList=control(L"LISTBOX",L"",35,65,830,270,30,3,LBS_NOTIFY|WS_BORDER|WS_VSCROLL|WS_HSCROLL|WS_TABSTOP);
@@ -163,9 +163,9 @@ case WM_DESTROY:cancelScan=true;if(worker.joinable())worker.join();if(gameProces
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
-    wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);base=std::filesystem::path(path).parent_path();config=sevenmania::settingsPath();initial=sevenmania::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;
-    INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_TAB_CLASSES};InitCommonControlsEx(&controls);WNDCLASSW cls{};cls.lpfnWndProc=proc;cls.hInstance=instance;cls.lpszClassName=L"SevenManiaLauncher";cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);RegisterClassW(&cls);
-    auto hwnd=CreateWindowExW(WS_EX_CONTROLPARENT,cls.lpszClassName,L"SEVENMANIA LAUNCHER",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_VSCROLL,CW_USEDEFAULT,CW_USEDEFAULT,scaled(950),std::min(scaled(700),GetSystemMetrics(SM_CYSCREEN)-50),nullptr,nullptr,instance,nullptr);if(!hwnd)return 1;ShowWindow(hwnd,show);
+    wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);base=std::filesystem::path(path).parent_path();config=soluthm::settingsPath();initial=soluthm::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;
+    INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_TAB_CLASSES};InitCommonControlsEx(&controls);WNDCLASSW cls{};cls.lpfnWndProc=proc;cls.hInstance=instance;cls.lpszClassName=L"SoluthmLauncher";cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);RegisterClassW(&cls);
+    auto hwnd=CreateWindowExW(WS_EX_CONTROLPARENT,cls.lpszClassName,L"SOLUTHM LAUNCHER",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_VSCROLL,CW_USEDEFAULT,CW_USEDEFAULT,scaled(950),std::min(scaled(700),GetSystemMetrics(SM_CYSCREEN)-50),nullptr,nullptr,instance,nullptr);if(!hwnd)return 1;ShowWindow(hwnd,show);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0)if(!IsDialogMessageW(hwnd,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}CoUninitialize();return int(msg.wParam);
-    }catch(...){MessageBoxW(nullptr,L"런처 초기화 실패: 설정 경로와 접근 권한을 확인하세요.",L"SevenMania Launcher",MB_ICONERROR);return 1;}
+    }catch(...){MessageBoxW(nullptr,L"런처 초기화 실패: 설정 경로와 접근 권한을 확인하세요.",L"Soluthm Launcher",MB_ICONERROR);return 1;}
 }

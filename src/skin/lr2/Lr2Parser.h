@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 enum class ScreenType { Play7Key=0, Play5Key=1, Play14Key=2, Play10Key=3, Play9Key=4, Select=5, Decide=6, Result=7 };
 constexpr bool isPlayScreen(int type) noexcept {return type>=0&&type<=4;}
 // LR2 note lanes: 0 is the 1P scratch, 1-7 its keys, 10 the 2P scratch and 11-17 its keys.
@@ -36,13 +36,13 @@ constexpr int playLaneCount(int type) noexcept {
     for(int lane=0;lane<maxPlayLanes;++lane)count+=playLaneUsed(type,lane);
     return count;
 }
-// SevenMania's lane (5/7/10/14 keys: x%8 is the key, x/8 the side; 9 keys: 0-8) to the LR2 lane, or -1.
+// Soluthm's lane (5/7/10/14 keys: x%8 is the key, x/8 the side; 9 keys: 0-8) to the LR2 lane, or -1.
 constexpr int lr2Lane(int type,int lane) noexcept {
     if(lane<0||lane>=16)return -1;
     const int mapped=type==4?lane+1:lane/8*10+lane%8;
     return playLaneUsed(type,mapped)?mapped:-1;
 }
-// The side (0 = 1P, 1 = 2P) whose judgement a SevenMania lane shows; only double play has a 2P side.
+// The side (0 = 1P, 1 = 2P) whose judgement a Soluthm lane shows; only double play has a 2P side.
 constexpr int lr2Side(int type,int lane) noexcept {return (type==2||type==3)&&lane>=8?1:0;}
 // Keys of the play type: 7, 5, 14, 10 or 9, or 0.
 constexpr int playKeys(int type) noexcept {

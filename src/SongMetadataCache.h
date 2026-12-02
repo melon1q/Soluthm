@@ -51,7 +51,7 @@ class SongMetadataCache {
         c.mode=static_cast<ChartMode>(mode);c.playable=play!=0;c.partialLoad=partial!=0;c.previewStartDefined=defined!=0;
     }
 public:
-    SongMetadataCache(const std::filesystem::path& root,uint64_t seed,const std::filesystem::path& storage={}):directory_(storage.empty()?root/L".sevenmania-index":storage),sourceRoot_(root),seed_(seed){std::error_code ec;std::filesystem::create_directories(directory_,ec);}
+    SongMetadataCache(const std::filesystem::path& root,uint64_t seed,const std::filesystem::path& storage={}):directory_(storage.empty()?root/L".soluthm-index":storage),sourceRoot_(root),seed_(seed){std::error_code ec;std::filesystem::create_directories(directory_,ec);}
     bool load(const std::filesystem::path& p,Chart& out){try{Chart c;c.path=p;std::fstream f(entry(p),std::ios::binary|std::ios::in);if(!f)return false;transfer(f,c,false);c.catalogOnly=true;out=std::move(c);return true;}catch(...){return false;}}
     std::vector<Chart> snapshot(const std::atomic_bool* cancel=nullptr){
         std::vector<Chart> out;std::error_code ec;

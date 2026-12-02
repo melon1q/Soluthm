@@ -6,7 +6,7 @@
 #include <cmath>
 #include <string_view>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 using Destination = std::array<int,19>;
 enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Text, BarBody, BarLamp, Button, Slider,
     BarLevel, BarRank, BarFlash, BarGraph, OnMouse, GaugeChart, MouseCursor, Count };

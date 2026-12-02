@@ -74,7 +74,7 @@ int wmain(int argc, wchar_t** argv) {
             require(video.update(1.1) && video.pixels().front() == 0xff00ff00u, "video clock advanced incorrectly");
             require(video.update(0) && video.pixels().front() == 0xffff0000u, "video rewind did not restore first frame");
         }
-        {   // SEVENMANIA_VIDEO_NV12: decoder outputs NV12; the CPU copy is converted back to BGRA.
+        {   // SOLUTHM_VIDEO_NV12: decoder outputs NV12; the CPU copy is converted back to BGRA.
             VideoBga::nv12Output = true;
             VideoBga video;
             const auto h264 = root / L"nv12.mp4";
@@ -97,7 +97,7 @@ int wmain(int argc, wchar_t** argv) {
             VideoBga rgb;
             require(rgb.open(clip) && rgb.update(0) && rgb.nv12Pixels().empty() && rgb.pixels().front() == 0xffff0000u, "RGB path changed");
         }
-        if (wchar_t path[1024]{}; GetEnvironmentVariableW(L"SEVENMANIA_TEST_VIDEO", path, 1024)) {
+        if (wchar_t path[1024]{}; GetEnvironmentVariableW(L"SOLUTHM_TEST_VIDEO", path, 1024)) {
             // Optional real-file check: the NV12 decode (padded 1080p planes, CPU conversion)
             // must match Media Foundation's own RGB32 decode of the same frame.
             for (double at : {1.0, 10.0, 30.0}) {

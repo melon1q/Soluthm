@@ -5,7 +5,7 @@ using Lr2SelectClock=std::chrono::steady_clock;
 std::array<Lr2SelectClock::time_point,6> gLr2PanelOpened{},gLr2PanelClosed{};
 // When the LR2 select scene last came on screen (its timer 0); #STARTINPUT counts from here.
 Lr2SelectClock::time_point gLr2SelectShownAt{};
-std::optional<sevenmania::skin::lr2::SelectControl> gLr2SliderDrag;
+std::optional<soluthm::skin::lr2::SelectControl> gLr2SliderDrag;
 bool gLr2SliderVolumeChanged{};
 
 constexpr std::array<int,3> lr2VolumeChannels{0,2,1}; // LR2 master, keys, BGM.
@@ -64,7 +64,7 @@ int lr2BestGauge(const PlayRecord* record) {
 }
 
 // Song-select state the skin's IF blocks see at load time.
-// 46/47: the difficulty filter is enabled/disabled, an LR2 setup option. SevenMania always has the filter
+// 46/47: the difficulty filter is enabled/disabled, an LR2 setup option. Soluthm always has the filter
 // (button 10), so 46 is on; the default theme puts its difficulty level panel in "#IF ... 46".
 std::map<int,bool> lr2SelectLoadOptions() {
     return {{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},
@@ -127,7 +127,7 @@ int lr2BarRank(const PlayRecord* record,int notes) {
     if(!record||!record->played)return 0;
     int rank=1;
     if(record->bestExScore&&notes>0&&*record->bestExScore<=2LL*notes)
-        return sevenmania::skin::lr2::exScoreRank(*record->bestExScore,notes);
+        return soluthm::skin::lr2::exScoreRank(*record->bestExScore,notes);
     if(record->bestAccuracyScore<=0)return 0;
     for(const int bound:{6,9,12,15,18,21,24})
         if(27LL*record->bestAccuracyScore>=bound*1'000'000LL)++rank;
@@ -135,8 +135,8 @@ int lr2BarRank(const PlayRecord* record,int notes) {
 }
 
 // The selected chart's best record for the record numbers.
-sevenmania::skin::lr2::SelectRecord lr2SelectRecord(const PlayRecord* record,int notes) {
-    sevenmania::skin::lr2::SelectRecord out;
+soluthm::skin::lr2::SelectRecord lr2SelectRecord(const PlayRecord* record,int notes) {
+    soluthm::skin::lr2::SelectRecord out;
     out.noteCount=notes;
     if(!record||!record->played)return out;
     // A score or count beyond the chart's notes belongs to a different version of the chart.
@@ -161,7 +161,7 @@ int lr2ChartLevel(const bms::Chart& chart) {
     return level?static_cast<int>(std::clamp(double(*level),0.,9999.)):-1;
 }
 
-void fillLr2PlayChartState(sevenmania::skin::lr2::PlayFrame& frame,const bms::Chart& chart) {
+void fillLr2PlayChartState(soluthm::skin::lr2::PlayFrame& frame,const bms::Chart& chart) {
     std::error_code error;
     frame.stageFile=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error);
     // The parser hands the stage file to finishImage when the chart has no back picture of its own.
@@ -189,20 +189,20 @@ void fillLr2PlayChartState(sevenmania::skin::lr2::PlayFrame& frame,const bms::Ch
     frame.targetExScore=currentTargetExScore(frame.bestExScore,frame.noteCount);
 }
 
-sevenmania::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart) {
+soluthm::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart) {
     auto data=lr2SongData(chart);
     std::error_code error;
     if(!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error))data.stageImage=chart.titleImage;
     if(!chart.finishImage.empty()&&chart.finishImage!=chart.titleImage&&
        std::filesystem::is_regular_file(chart.finishImage,error))data.backImage=chart.finishImage;
-    sevenmania::skin::lr2::SelectFrame labels;
+    soluthm::skin::lr2::SelectFrame labels;
     labels.targetKind=static_cast<int>(gTargetKind);
     data.targetName=labels.optionText(1);
     return data;
 }
 
-sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2::PreviewScene& scene,int width,int height) {
-    using namespace sevenmania::skin::lr2;
+soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::PreviewScene& scene,int width,int height) {
+    using namespace soluthm::skin::lr2;
     SelectFrame frame;
     const int index=selectedIndex();
     if(index>=0&&index<static_cast<int>(gCharts.size())) {
@@ -356,7 +356,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
 }
 
 // The controls held back by holdSelectControlsForLr2 return: under the LR2 scene once it covers them,
-// or on SevenMania's own select screen when the scene cannot draw.
+// or on Soluthm's own select screen when the scene cannot draw.
 void releaseLr2SelectControls() {
     if(!gLr2SelectControlsHeld)return;
     gLr2SelectControlsHeld=false;
@@ -366,13 +366,13 @@ void releaseLr2SelectControls() {
 }
 
 bool presentLr2Select(int width,int height) {
-    using namespace sevenmania::skin::lr2;
+    using namespace soluthm::skin::lr2;
     if(gLr2SelectFile.empty()){releaseLr2SelectControls();return false;}
     // The owned settings window blocks input while the LR2 select scene stays visible behind it.
     if(gPlaying||gShowingResult||gLoading||gStartupSplash||gSongInfoVisible||
        !gList||!gBackBufferPixels||width<=0||height<=0||!gCompositionEnabled) {
         gLr2SelectGpuFailed=false;
-        // A load, play or result hides the controls itself; any other screen here is SevenMania's.
+        // A load, play or result hides the controls itself; any other screen here is Soluthm's.
         if(gPlaying||gShowingResult||gLoading)gLr2SelectControlsHeld=false;
         else if(!gStartupSplash)releaseLr2SelectControls();
         if(gLr2SelectActive) {
@@ -412,7 +412,7 @@ bool presentLr2Select(int width,int height) {
     return gLr2SelectActive;
 }
 
-void updateLr2Slider(const sevenmania::skin::lr2::SelectControl& control,POINT point) {
+void updateLr2Slider(const soluthm::skin::lr2::SelectControl& control,POINT point) {
     const float value=control.sliderPosition(float(point.x),float(point.y));
     if(control.slider==1) {
         const int count=ListView_GetItemCount(gList);
@@ -498,7 +498,7 @@ bool lr2SelectInputLocked(UINT message) {
     default: return false;
     }
     const double age=std::chrono::duration<double,std::milli>(Lr2SelectClock::now()-gLr2SelectShownAt).count();
-    return sevenmania::skin::lr2::sceneInputLocked(gLr2SelectScene->startInputMilliseconds(),age);
+    return soluthm::skin::lr2::sceneInputLocked(gLr2SelectScene->startInputMilliseconds(),age);
 }
 
 // Select MOUSECURSOR: over the client area the skin draws the cursor, so the system one is hidden.
@@ -513,7 +513,7 @@ bool lr2SelectSetCursor(LPARAM lParam) {
 // (Esc cancels, Enter skips the intro) are ignored.
 bool lr2PlayInputLocked() {
     if(!gLr2PlayScene||gLr2GpuFailed||gLr2Play.leadInFailed)return false;
-    return sevenmania::skin::lr2::sceneInputLocked(gLr2PlayScene->startInputMilliseconds(),gLr2Play.leadInAge());
+    return soluthm::skin::lr2::sceneInputLocked(gLr2PlayScene->startInputMilliseconds(),gLr2Play.leadInAge());
 }
 
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window

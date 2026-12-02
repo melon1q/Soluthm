@@ -88,7 +88,7 @@ for slot,semantic in enumerate([0,2,1]):
   if 'fontSize' in model:out['fontSize']=round(model['fontSize']*min(sx,sy))
 
 result=[image('result-reference-background',0,0,1920,1080,rgb=(10,14,21)),text('title','RESULT',32,44,1856,60,38,binding='song.title'),text('level','12',32,105,1856,40,28,(162,213,236),'chart.levelText'),text('artist','작곡가',32,145,1856,33,24,(218,228,240),'song.artist'),text('rank','AA',0,425,1920,130,112,(255,214,20),'result.rank'),text('score','882460',0,566,1920,69,52,binding='result.score',kind='number'),text('clear','CLEAR',0,638,1920,46,32,(74,222,128),'result.clearType')]
-manifest=dict(format='SevenMania.Skin',formatVersion=1,id='sevenmania.default-reference',name='기본 외형 참고 템플릿',author='SevenMania',skinVersion='1.0.0',description='Editable reference from native layout. Not a complete conversion of native UI. Speed/judge/gauge labels use reference values; native lists, notes and interactions remain engine-owned.',resolution=dict(width=1920,height=1080),supportedScreens=['select','play','result'],resourcePaths=resources)
+manifest=dict(format='Soluthm.Skin',formatVersion=1,id='soluthm.default-reference',name='기본 외형 참고 템플릿',author='Soluthm',skinVersion='1.0.0',description='Editable reference from native layout. Not a complete conversion of native UI. Speed/judge/gauge labels use reference values; native lists, notes and interactions remain engine-owned.',resolution=dict(width=1920,height=1080),supportedScreens=['select','play','result'],resourcePaths=resources)
 files['manifest.json']=json.dumps(manifest,ensure_ascii=False).encode()
 for name,elements in [('select',select),('play',play),('result',result)]:
  for i,e in enumerate(elements):e['z']=i

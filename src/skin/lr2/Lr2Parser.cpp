@@ -9,7 +9,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 namespace {
 struct Failure : std::runtime_error { using std::runtime_error::runtime_error; };
 struct MissingAsset : Failure { using Failure::Failure; };
@@ -221,7 +221,7 @@ bool sceneWord(int type,const std::string& name) {
     if(isPlayScreen(type))return name=="LOADSTART"||name=="LOADEND"||name=="PLAYSTART"||name=="SCRATCHSIDE"||name=="STARTINPUT"||
         name=="FLIPRESULT"||name=="NOBGA"||name=="SRC_BUTTON"||name=="DST_BUTTON";
     if(type==static_cast<int>(ScreenType::Select))return name=="STARTINPUT";
-    // #DISABLEFLIP keeps a result from swapping 1P and 2P data, which SevenMania never does.
+    // #DISABLEFLIP keeps a result from swapping 1P and 2P data, which Soluthm never does.
     if(type==static_cast<int>(ScreenType::Result))return name=="DISABLEFLIP";
     return type==static_cast<int>(ScreenType::Decide)&&(name=="SKIP"||name=="IGNOREINPUT");
 }
@@ -390,7 +390,7 @@ class Parser {
             const int screenType=document_.header.type;
             const bool resultTiming=((screenType==static_cast<int>(ScreenType::Result)||screenType==static_cast<int>(ScreenType::Decide))&&
                 (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT"))||(screenType==static_cast<int>(ScreenType::Select)&&name=="FADEOUT")||
-                // The 2P gauge chart belongs to a battle or ghost opponent, which SevenMania never has: known, never drawn.
+                // The 2P gauge chart belongs to a battle or ghost opponent, which Soluthm never has: known, never drawn.
                 (screenType==static_cast<int>(ScreenType::Result)&&(name=="SRC_GAUGECHART_2P"||name=="DST_GAUGECHART_2P"));
             control(c,branch);c.enabled=isControl||!branch.skip();
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");

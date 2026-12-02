@@ -105,8 +105,8 @@ int wmain(int argc,wchar_t** argv){
             const auto path=root/L"load-boundary.bms";writeChart(path,prefix+"#00011:01\n#00118:01\n");
             const auto source=bms::BmsParser().parse(path).chart;check(bms::gameplayModeAllowed(source),"load fixture mode");
             gGrooveGauge.setCompatibilityEnabled(true);
-            gGrooveGauge.setCompatibilityTrialOptions(sevenmania::independent_gauge::Kind::Normal,sevenmania::independent_gauge::Mode::None,
-                sevenmania::independent_gauge::Kind::AssistEasy,sevenmania::independent_gauge::Profile::LR2oraja);
+            gGrooveGauge.setCompatibilityTrialOptions(soluthm::independent_gauge::Kind::Normal,soluthm::independent_gauge::Mode::None,
+                soluthm::independent_gauge::Kind::AssistEasy,soluthm::independent_gauge::Profile::LR2oraja);
             for(int repeat=0;repeat<3;++repeat){
                 gAudio.releaseSong();gCharts={source};gLoadResult={};gLoadResult.chart=source;gLoadResult.index=0;gLoadResult.playback=true;gLoadCancelled=false;gLoading=true;gPlaying=false;gPaused=false;gPractice.enabled=false;
                 std::wstring prepError;check(gAudio.prepare(source,prepError),"boundary audio decode");
@@ -189,7 +189,7 @@ int wmain(int argc,wchar_t** argv){
         // Exercise the real miss scan, not just the standalone calculator.
         // A missed charge head consumes two compatibility gauge units, while
         // ordinary LN and the existing non-trial path retain one.
-        using GaugeProfile=sevenmania::independent_gauge::Profile;
+        using GaugeProfile=soluthm::independent_gauge::Profile;
         for(const auto& [mode,trial,profile]:{
                 std::tuple{bms::LongNoteMode::LN,true,GaugeProfile::SevenKeys},
                 std::tuple{bms::LongNoteMode::CN,true,GaugeProfile::SevenKeys},
@@ -203,15 +203,15 @@ int wmain(int argc,wchar_t** argv){
             gCharts={typed};gActiveChartIndex=0;gPlaying=true;gShowingResult=gPaused=false;gAccuracyRestartPending=false;gPractice.enabled=false;
             gHit.assign(1,false);gHolds.fill(LongNoteHold{});gPressed.fill(false);gMineHit.clear();gMissScanIndex=0;gLingeringLongNotes.clear();
             gGrooveGauge.setCompatibilityEnabled(trial);
-            gGrooveGauge.setCompatibilityTrialOptions(sevenmania::independent_gauge::Kind::Normal,sevenmania::independent_gauge::Mode::None,
-                sevenmania::independent_gauge::Kind::AssistEasy,profile);
+            gGrooveGauge.setCompatibilityTrialOptions(soluthm::independent_gauge::Kind::Normal,soluthm::independent_gauge::Mode::None,
+                soluthm::independent_gauge::Kind::AssistEasy,profile);
             gGrooveGauge.configure(2,GrooveGaugeMode::Normal,200);gResultScore.reset(1);
             double expected=14.0;
             if(trial){
-                sevenmania::independent_gauge::Bank reference;check(reference.configure(profile,200,2),"missed charge reference setup");
-                reference.apply(sevenmania::independent_gauge::Event::Poor);
-                if(mode!=bms::LongNoteMode::LN)reference.apply(sevenmania::independent_gauge::Event::Poor);
-                expected=reference.value(sevenmania::independent_gauge::Kind::Normal);
+                soluthm::independent_gauge::Bank reference;check(reference.configure(profile,200,2),"missed charge reference setup");
+                reference.apply(soluthm::independent_gauge::Event::Poor);
+                if(mode!=bms::LongNoteMode::LN)reference.apply(soluthm::independent_gauge::Event::Poor);
+                expected=reference.value(soluthm::independent_gauge::Kind::Normal);
             }
             check(gAudio.prepare(typed,error),"missed charge audio prepare failed");AudioEngineTestAccess::clock(gAudio,1.5);updatePlaybackFrame();
             check(gHit[0] && std::abs(gGrooveGauge.value()-expected)<.0001 && gResultScore.value()==0,"missed charge gauge or score mismatch");

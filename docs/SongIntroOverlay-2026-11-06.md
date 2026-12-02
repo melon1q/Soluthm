@@ -10,6 +10,6 @@ CompositionPresenter에 독립적인 최종 UI 콜백을 추가했다. 기존 �
 
 수정: Main.cpp(연결/설정/재시작), PlaybackLoading.inl(준비와 시작), CompositionPresenter.h(최종 콜백), SettingsActions.inl/SettingsController.h/SettingsRmlBindings.inl/SettingsRmlPage.inl, Assets/UI/settings.rml. 추가: SongIntroOverlay.h, SongIntroHost.inl. 테스트: CompatibilityPlaybackTests.cpp, SkinBindingTests.cpp.
 
-Release BmsPlayer.exe 업데이트 및 관련 빌드 성공. BmsCompatibilityTests, BmsCompatibilityPlaybackTests, SevenManiaSkinBindingTests, SevenManiaSkinEditorSmoke 4/4 통과(7.60초). 카드 테스트는 유효 BMP/없는 이미지/이미지 미지정, 서브타이틀, 빈 메타데이터, 타이머 경계·reset·playhead 불변을 검사했다. GPU 카드 렌더링은 공유 D2D 테스트 타깃에서 검사한다. 기존 비동기 로딩 자동/수동 시작, ESC 취소, 재시작, BGA·키음·판정 회귀 검사를 재사용했다.
+Release BmsPlayer.exe 업데이트 및 관련 빌드 성공. BmsCompatibilityTests, BmsCompatibilityPlaybackTests, SoluthmSkinBindingTests, SoluthmSkinEditorSmoke 4/4 통과(7.60초). 카드 테스트는 유효 BMP/없는 이미지/이미지 미지정, 서브타이틀, 빈 메타데이터, 타이머 경계·reset·playhead 불변을 검사했다. GPU 카드 렌더링은 공유 D2D 테스트 타깃에서 검사한다. 기존 비동기 로딩 자동/수동 시작, ESC 취소, 재시작, BGA·키음·판정 회귀 검사를 재사용했다.
 
 미검증: 사용자 실제 스킨·곡별 수동 시각 검사, 장시간 실행, 다양한 DPI/화면 비율, 인게임 프레임 타임 비교. 저해상도나 큰 기어로 외부 여백이 부족하면 연출을 생략하는 것이 의도된 안전 폴백이다. 표시 중 화면 크기를 변경하면 연출을 종료한다.

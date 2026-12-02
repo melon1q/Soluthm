@@ -14,7 +14,7 @@
 #include <vector>
 #include "../SkinNoteGroupFiles.h"
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 // HeldStart/HeldBody/HeldEnd are the long-note images shown while the key is held; they fall back to
 // the normal long-note images when a skin has none.
 enum class NotePart { Tap, LongStart, LongBody, LongEnd, Mine, HeldStart, HeldBody, HeldEnd };
@@ -358,4 +358,4 @@ private:
     std::array<double, 2> bodyFps_{12, 12};
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> gpuTarget_;
 };
-} // namespace sevenmania::skin
+} // namespace soluthm::skin

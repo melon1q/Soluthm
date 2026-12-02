@@ -5,7 +5,7 @@
 #include <iostream>
 
 using namespace skin_test;
-using namespace sevenmania::skin;
+using namespace soluthm::skin;
 
 int wmain(int argc,wchar_t** argv) {
     try {
@@ -48,17 +48,17 @@ int wmain(int argc,wchar_t** argv) {
         for(int i=0;i<256;++i){update(0,i);surface.render(renderer);}
         require(renderer.stats().decodedImages==prepared.decodedImages&&renderer.stats().uploadedBitmaps==prepared.uploadedBitmaps,"Gameplay rebuilt default HUD images");
         require(renderer.stats().hudFontGlyphs==0,"Default HUD used font fallback during playback");
-        sevenmania::editor::Document document;
+        soluthm::editor::Document document;
         document.open(argv[1]);document.screen="play";
         const auto image=std::find_if(document.elements().begin(),document.elements().end(),[](const auto& e){return e[L"type"].str()==L"image";});
         require(image!=document.elements().end(),"No replacement test image");
         const auto index=size_t(image-document.elements().begin());const auto before=*image;
-        const auto replacement=output/L"replacement.png";sevenmania::editor::write(replacement,*loaded.package->resources.at(hud->hud.digits[0]).bytes);
+        const auto replacement=output/L"replacement.png";soluthm::editor::write(replacement,*loaded.package->resources.at(hud->hud.digits[0]).bytes);
         document.replaceImage(index,replacement);const auto after=document.elements()[index];
-        for(const auto* field:{L"x",L"y",L"width",L"height",L"rotation",L"opacity",L"extensions",L"id"})require(sevenmania::editor::serialize(before[field])==sevenmania::editor::serialize(after[field]),"Image replacement changed geometry/style");
+        for(const auto* field:{L"x",L"y",L"width",L"height",L"rotation",L"opacity",L"extensions",L"id"})require(soluthm::editor::serialize(before[field])==soluthm::editor::serialize(after[field]),"Image replacement changed geometry/style");
         require(before[L"resource"].str()!=after[L"resource"].str(),"Replacement did not get a private resource");
         require(document.manifest[L"resourcePaths"][before[L"resource"].str()].type!=bms::JsonValue::Type::Null,"Shared old resource was removed");
-        sevenmania::editor::write(output/L"broken.png",Bytes{1,2,3});bool rejected=false;
+        soluthm::editor::write(output/L"broken.png",Bytes{1,2,3});bool rejected=false;
         try{document.replaceImage(index,output/L"broken.png");}catch(const std::exception&){rejected=true;}
         require(rejected&&document.elements()[index][L"resource"].str()==after[L"resource"].str(),"Failed replacement changed document");
         document.screen="select";

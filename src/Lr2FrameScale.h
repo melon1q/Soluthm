@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <optional>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 
 enum class UpscaleFilter { Original, Bicubic, Nearest, Hybrid };
 

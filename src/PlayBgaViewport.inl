@@ -1,7 +1,7 @@
 RECT playBgaViewport(){
  RECT full{0,0,gWindowWidth,gWindowHeight};
 #ifdef BMS_ENABLE_SKIN_BINDINGS
- using namespace sevenmania::skin;
+ using namespace soluthm::skin;
  if(const auto* screen=gSkinApplication.screenLayout(ScreenKind::Play))for(const auto& e:screen->elements)if(e.id=="play-bga-viewport"){
   // Same height-based scale and anchors as the skin renderer.
   const auto view=bms::ui::viewport(gWindowWidth,gWindowHeight,screen->resolution.width,screen->resolution.height);

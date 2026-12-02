@@ -49,13 +49,13 @@
 - 스킨 에디터 play 화면에 `기어 7K / 5K / 10K / 14K / PMS` 버튼이 있어 모드별로 기어 요소의 위치·크기·표시 여부를 편집할 수 있다. 저장 시 7K 배치가 기본값으로, 나머지는 요소의 `extensions.gearModes`에 기록된다.
 - 14K처럼 기어가 넓은 모드는 왼쪽 위치 기준 좌표가 음수(예: 패널 x=-17)가 되어 에디터 캔버스 왼쪽 가장자리를 벗어난다. 레이어 목록에서는 선택·편집할 수 있다.
 - 스킨 기어의 키 가이드(버튼 위 글자)는 모든 모드에서 게임이 지정 키 이름으로 채운다. 이전에는 7K 글자(S D F …)가 스킨에 고정되어 있었다.
-- 에디터의 새 버튼은 화면에서 직접 눌러 확인하지 못했다. 에디터 로직(모드 전환, 저장 시 7K 기본값 보존)과 렌더링은 `SevenManiaGearModeTests`로 확인했다.
+- 에디터의 새 버튼은 화면에서 직접 눌러 확인하지 못했다. 에디터 로직(모드 전환, 저장 시 7K 기본값 보존)과 렌더링은 `SoluthmGearModeTests`로 확인했다.
 
 ## 테스트
 
-`SevenManiaGearModeTests`(`tests/GearModeTests.cpp`)는 기본 스킨의 모드별 기어 렌더링(패널 폭, 레인별 눌림, 7K 불변)과 에디터의 모드 전환·저장을 확인한다. `BmsKeyModeLaneTests`(`tests/KeyModeLaneTests.cpp`)가 다음을 확인한다: 모드별 채널→레인 매핑(노트, 롱노트, 인비저블, 지뢰), `chartLanes`/레이아웃 일관성, MIRROR/RANDOM/`notes_copy`, 키 프로필 기본값과 로드 폴백, 컨트롤러 슬롯 매핑, 레인 기하·구분선·색, `ChartMode` 값 고정.
+`SoluthmGearModeTests`(`tests/GearModeTests.cpp`)는 기본 스킨의 모드별 기어 렌더링(패널 폭, 레인별 눌림, 7K 불변)과 에디터의 모드 전환·저장을 확인한다. `BmsKeyModeLaneTests`(`tests/KeyModeLaneTests.cpp`)가 다음을 확인한다: 모드별 채널→레인 매핑(노트, 롱노트, 인비저블, 지뢰), `chartLanes`/레이아웃 일관성, MIRROR/RANDOM/`notes_copy`, 키 프로필 기본값과 로드 폴백, 컨트롤러 슬롯 매핑, 레인 기하·구분선·색, `ChartMode` 값 고정.
 
-같은 기간 전체 `ctest`에서 7개(`BmsCompatibilityPlaybackTests`, `BmsDisplayTests`, `BmsUiTests`, `SevenManiaSkinBindingTests`, `SevenManiaSkinApplicationTests`, `BmsAccuracyRestartTests`, `SevenManiaDefaultHudImageTests`)가 실패했다. `BmsDisplayTests`와 `BmsAccuracyRestartTests`는 이 작업의 변경을 되돌린 상태에서도 같은 메시지로 실패했다. 나머지 5개는 변경 전 상태로 비교하지 않았다.
+같은 기간 전체 `ctest`에서 7개(`BmsCompatibilityPlaybackTests`, `BmsDisplayTests`, `BmsUiTests`, `SoluthmSkinBindingTests`, `SoluthmSkinApplicationTests`, `BmsAccuracyRestartTests`, `SoluthmDefaultHudImageTests`)가 실패했다. `BmsDisplayTests`와 `BmsAccuracyRestartTests`는 이 작업의 변경을 되돌린 상태에서도 같은 메시지로 실패했다. 나머지 5개는 변경 전 상태로 비교하지 않았다.
 
 ## 레인 옵션 (2026-11-22)
 
@@ -63,7 +63,7 @@
 채보에 적용하며(코드는 `src/LaneOption.h`, 호출은 `PlaybackLoading.inl`), 채보의 `#OPTION` 랜덤 뒤에 한 번 더 적용된다.
 
 - **OFF / MIRROR / RANDOM / S-RANDOM**. 1P 건반만 움직이고 스크래치는 그대로다. 5K·10K는 건반 1~5, 7K·14K는 1~7, PMS는 9개 모두.
-- DP(14K·10K)의 2P 쪽은 그대로 둔다(LR2는 2P에 별도 옵션 43을 둔다. SevenMania에는 아직 없다).
+- DP(14K·10K)의 2P 쪽은 그대로 둔다(LR2는 2P에 별도 옵션 43을 둔다. Soluthm에는 아직 없다).
 - MIRROR는 좌우 반전, RANDOM은 곡 전체에 한 가지 배치(레인 단위). S-RANDOM은 노트마다 레인을 고르되 같은 순간의
   다른 노트와 겹치지 않고, 롱노트가 잡고 있는 레인에는 넣지 않는다. 숨은 키음과 지뢰도 같이 옮긴다.
 - 재시작(F5)은 같은 배치를 유지한다. 곡을 다시 고르면 새로 섞는다.

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Windows-only (MSVC, Win32, D3D11/WASAPI) C++20 BMS rhythm-game player, product name "SevenMania" (binary/target `BmsPlayer`). Docs and commit/summary language is Korean; `docs/SevenMania-Project-Guide.md` is the map to all detailed reports.
+Windows-only (MSVC, Win32, D3D11/WASAPI) C++20 BMS rhythm-game player, product name "Soluthm" (binary/target `BmsPlayer`). Docs and commit/summary language is Korean; `docs/Soluthm-Project-Guide.md` is the map to all detailed reports.
 
 ## Testing policy: keep it minimal
 
@@ -25,7 +25,7 @@ cmake --build Build-Release --config Release --target BmsPlayer --parallel 4
 ctest --test-dir Build-Release -C Release --output-on-failure
 ```
 
-- Single test: `ctest --test-dir Build-Release -C Release -R BmsJudgementTests --output-on-failure`. Each test is its own executable target (`Bms*Tests`, `SevenMania*Tests`) defined in `CMakeLists.txt`/`cmake/*.cmake`; build the target first (`--target BmsJudgementTests`) since `--target BmsPlayer` alone does not build tests.
+- Single test: `ctest --test-dir Build-Release -C Release -R BmsJudgementTests --output-on-failure`. Each test is its own executable target (`Bms*Tests`, `Soluthm*Tests`) defined in `CMakeLists.txt`/`cmake/*.cmake`; build the target first (`--target BmsJudgementTests`) since `--target BmsPlayer` alone does not build tests.
 - `EXCLUDE_FROM_ALL` targets (`BmsPlayerProfile`, `BmsRenderTests`, `BmsPerformanceExperiment`, `BmsGameplayProfile`, `BmsOutputCadenceProfile`, …) are diagnostics/profiling and must be built explicitly.
 - No linter is configured; the compiler runs `/W4 /permissive-`.
 - Release builds use the Rust song-selection static lib (pinned in `rust-toolchain.toml`); Debug falls back to the C++ implementation (CRT mismatch), so behavior must stay equivalent across both.
@@ -47,7 +47,7 @@ Things that require reading several files to understand:
 - **Header-heavy design.** Most subsystems (`Judgement.h`, `GrooveGauge.h`, `BgaTimeline.h`, `FramePacer.h`, `SettingsController.h`, …) are header-only so each test executable compiles just what it needs; only a few (`AudioEngine.cpp`, `SystemResources.cpp`, `BmsParser.cpp`, `Launcher.cpp`, `src/skin/*`, `src/editor/*`) are compiled units, and tests that touch them list those sources explicitly.
 - **Rust/C++ boundary.** `rust/song_selection` exposes a fixed-width C ABI (`BmsSongSelectionAbi.h`, UTF-8 pointer+length, opaque handles, caller-owned output buffers); `src/SongSelectionRust.cpp` adapts it. Win32 stays authoritative for input/focus/scroll; Rust holds only the grouping/sort/selection model. See `docs/RustSongSelectionFfiContract.md`.
 - **RmlUi is display-only.** `Assets/UI/*.rml/.rcss` + `RmlSongListRenderer`/`RmlSettingsHost` draw rows and settings; selection state and input are not owned by RmlUi. Settings have a native fallback path.
-- **Skins.** `.semaskin` packages are loaded by `src/skin/` (data, bindings, layout, animation, `SkinRenderer`); `src/editor/` is the in-repo skin editor. A skin may replace only some screens — the engine still draws the rest. Default skin: `Assets/Skins/DefaultSkin/`; format in `docs/SevenManiaSkinFormat-v1.md`.
+- **Skins.** `.semaskin` packages are loaded by `src/skin/` (data, bindings, layout, animation, `SkinRenderer`); `src/editor/` is the in-repo skin editor. A skin may replace only some screens — the engine still draws the rest. Default skin: `Assets/Skins/DefaultSkin/`; format in `docs/SoluthmSkinFormat-v1.md`.
 - **Playback loading** is a generation-numbered, cancellable staged pipeline (`PlaybackLoadState/Job/Worker`); library-only metadata charts may be fully re-parsed before play. Respect cancel/generation checks and resource ownership when touching it.
 - **Timing/metrics vocabulary matters:** update FPS ≠ draw FPS ≠ Present submit interval ≠ real output FPS; DirectComposition toggle ≠ `BMS_HYBRID_RENDERER`; "GPU rendering" on still leaves BGA scaling/layering, HUD, and backbuffer upload on the CPU.
 

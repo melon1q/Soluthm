@@ -1,10 +1,10 @@
-// Checks that nothing of SevenMania's own screens can show between LR2 screens. It runs the real host
+// Checks that nothing of Soluthm's own screens can show between LR2 screens. It runs the real host
 // through select -> decide -> loading -> play -> result -> select with an autoplayed chart, and every
 // time the GPU output is not on screen it reads what the window shows instead: its GDI surface must hold
-// the last LR2 frame, and no SevenMania child control may be visible. This reads the window's own surface,
+// the last LR2 frame, and no Soluthm child control may be visible. This reads the window's own surface,
 // not the monitor.
 //
-// usage: SevenManiaLr2TransitionTests <repository> <output folder> [settings.ini whose LR2 skins to use]
+// usage: SoluthmLr2TransitionTests <repository> <output folder> [settings.ini whose LR2 skins to use]
 #include "../src/Main.cpp"
 #include <fstream>
 #include <iostream>
@@ -108,7 +108,7 @@ void sample(const char* where) {
         const std::array<std::pair<const char*, HWND>, 6> children{{{"song list", gList}, {"folder label", gFolder},
             {"info label", gInfo}, {"status label", gStatus}, {"hidden-files button", gHiddenSongs}, {"result button", gResultNext}}};
         for (const auto& [name, child] : children)
-            if (child && IsWindowVisible(child)) violate(where, std::string("SevenMania ") + name + " visible");
+            if (child && IsWindowVisible(child)) violate(where, std::string("Soluthm ") + name + " visible");
     }
     if (showing) {
         if (probe.released != Clock::time_point{}) {
@@ -132,13 +132,13 @@ void sample(const char* where) {
     }
 }
 
-// A SevenMania control that appears or draws while no GPU frame covers the window is on screen.
+// A Soluthm control that appears or draws while no GPU frame covers the window is on screen.
 LRESULT CALLBACK controlWatch(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR name) {
     const bool appears = message == WM_SHOWWINDOW && wParam;
     const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
     if (probe.armed && !gCompositionPresenter.showing() && (appears || (message == WM_PAINT && IsWindowVisible(window))))
         violate(appears ? "shown during a gap" : "painted during a gap",
-            std::string("SevenMania ") + reinterpret_cast<const char*>(name));
+            std::string("Soluthm ") + reinterpret_cast<const char*>(name));
     return result;
 }
 
@@ -168,7 +168,7 @@ template<class Done> void runUntil(Done done, const char* what, int seconds = 30
     while (!done()) {
         if (Clock::now() >= limit) {
             if (!gLr2SelectFile.empty() && !gLr2SelectScene) {
-                sevenmania::skin::lr2::Options options; options.screen = sevenmania::skin::lr2::ScreenType::Select;
+                soluthm::skin::lr2::Options options; options.screen = soluthm::skin::lr2::ScreenType::Select;
                 const auto load = inspectLr2Scene(gLr2SelectFile, options, nullptr);
                 for (const auto& diagnostic : load.diagnostics)
                     std::cout << "LR2 line " << diagnostic.line << ": " << diagnostic.message << std::endl;
@@ -205,7 +205,7 @@ std::filesystem::path flatSkin(const std::filesystem::path& folder, int type, Gd
     const CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     require(pixel.Save((folder / L"flat.png").c_str(), &png) == Gdiplus::Ok, "fixture image save failed");
     const auto skin = folder / L"flat.lr2skin";
-    writeText(skin, "#INFORMATION," + std::to_string(type) + ",Flat,SevenMania\n#IMAGE,flat.png\n#ENDOFHEADER\n"
+    writeText(skin, "#INFORMATION," + std::to_string(type) + ",Flat,Soluthm\n#IMAGE,flat.png\n#ENDOFHEADER\n"
         "#SRC_IMAGE,0,0,0,0,8,8,1,1,0,0\n#DST_IMAGE,0,0,0,0,640,480,0,255,255,255,255,0,0,0,0\n" +
         // A select skin must have a song bar.
         (type == 5 ? std::string("#SRC_BAR_BODY,0,0,0,0,8,8\n#BAR_CENTER,0\n#BAR_AVAILABLE,0,0\n"
@@ -249,7 +249,7 @@ void openWindow(const std::filesystem::path& repository, const std::filesystem::
     ShowWindow(gWindow, SW_SHOWNOACTIVATE);
     SetWindowPos(gWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     require(applySkinFile(repository / L"Assets/Skins/DefaultSkin/DefaultReference.semaskin", false),
-        "the SevenMania default skin did not load");
+        "the Soluthm default skin did not load");
     gVolumes[0] = 0;
     gLr2SelectFile = skins.select; gLr2DecideFile = skins.decide; gLr2PlayFile = skins.play; gLr2ResultFile = skins.result;
     gLr2SelectScene.reset(); gLr2SelectAttempted = false; gLr2SelectGpuFailed = false;
@@ -403,7 +403,7 @@ int wmain(int argc, wchar_t** argv) {
         probe.armed = false;
         gAudio.stop();
         std::cout << (passed ? "PASS: only LR2 pictures showed between the LR2 screens\n" :
-            "FAIL: SevenMania's own surface showed between LR2 screens\n");
+            "FAIL: Soluthm's own surface showed between LR2 screens\n");
         ExitProcess(passed ? 0 : 1); // Process teardown releases the window and the player's threads.
     } catch (const std::exception& error) {
         std::cout << "ERROR: " << error.what() << std::endl;

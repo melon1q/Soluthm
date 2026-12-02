@@ -530,7 +530,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                         EndPaint(window,&ps);
                         return 0;
                     }
-                    reportLr2Failure(sevenmania::skin::lr2::ScreenType::Decide,gLr2DecideFile,L"GPU 출력 실패");
+                    reportLr2Failure(soluthm::skin::lr2::ScreenType::Decide,gLr2DecideFile,L"GPU 출력 실패");
                     gLr2DecideScene.reset();
                     gCompositionPresenter.reset();
                 } else {
@@ -550,7 +550,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
         // Between LR2 screens only LR2 pictures show: while the next one is not ready, the last frame
-        // stays (live on the GPU, or held on the window surface) and SevenMania draws nothing.
+        // stays (live on the GPU, or held on the window surface) and Soluthm draws nothing.
         if(gLoading&&gLoadResult.playback&&waitingForLr2Play()&&(gCompositionPresenter.showing()||!gLr2FrameHold.empty())) {
             // The loader waits for a paint before preparing GPU resources.
             if(gPlaybackJob.active&&gPlaybackJob.applied)gPlaybackJob.painted=true;
@@ -571,14 +571,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             const double exitAge=gLr2ResultExitStart==std::chrono::steady_clock::time_point{}?-1.:
                 std::chrono::duration<double,std::milli>(now-gLr2ResultExitStart).count();
             const double resultElapsed=std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count();
-            sevenmania::skin::lr2::ScreenTimers resultTimers;
+            soluthm::skin::lr2::ScreenTimers resultTimers;
             resultTimers.fadeout=exitAge;
-            resultTimers.updateScore=sevenmania::skin::lr2::resultUpdateAge(gLr2ResultScene->resultInput(),resultElapsed,gLr2ResultKeyAt);
+            resultTimers.updateScore=soluthm::skin::lr2::resultUpdateAge(gLr2ResultScene->resultInput(),resultElapsed,gLr2ResultKeyAt);
             if(presentLr2Screen(*gLr2ResultScene,resultElapsed,width,height,nullptr,resultTimers)) {
                 EndPaint(window,&ps);
                 return 0;
             }
-            reportLr2Failure(sevenmania::skin::lr2::ScreenType::Result,gLr2ResultFile,L"GPU 출력 실패");
+            reportLr2Failure(soluthm::skin::lr2::ScreenType::Result,gLr2ResultFile,L"GPU 출력 실패");
             gLr2ResultScene.reset();
             KillTimer(window,ID_LR2_RESULT_ANIMATION);
             gCompositionPresenter.reset();
@@ -656,7 +656,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #endif
             if (HUD_LEGACY_REFLEX()&&gPlaying&&!gPaused&&gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
             if (gPlaying && gPrewarmTextPending) prewarmPlayText();
-            std::optional<sevenmania::skin::lr2::FrameScale> upscale;
+            std::optional<soluthm::skin::lr2::FrameScale> upscale;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             if(gGpuFrame&&gLr2PlayScene&&!gLr2GpuFailed) {
                 upscale=gLr2PlayScene->upscale(gLr2UpscaleFilter,width,height);
@@ -665,7 +665,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
 #endif
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-            // A SevenMania screen takes over: an older LR2 picture must not fill a later gap.
+            // A Soluthm screen takes over: an older LR2 picture must not fill a later gap.
             if(!gStartupSplash&&!gLoading&&!(gPlaying&&gLr2PlayScene&&!gLr2GpuFailed))gLr2FrameHold.clear();
 #endif
             if (gPlaying) drawGameScreen(gBackBufferDc,upscale?&*upscale:nullptr);
@@ -733,7 +733,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         EndPaint(window, &ps); return 0;
     }
     case WM_CLOSE:
-        if (!gPlaying && MessageBoxW(window, L"SevenMania를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
+        if (!gPlaying && MessageBoxW(window, L"Soluthm를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
         if (gLoading) gLoadCancelled = true;
         DestroyWindow(window);
         return 0;

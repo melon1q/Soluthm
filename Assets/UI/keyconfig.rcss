@@ -1,4 +1,4 @@
-/* SevenMania key config screen: black, key modes on the left like the skin select screen, and one row
+/* Soluthm key config screen: black, key modes on the left like the skin select screen, and one row
    per lane with its keyboard key and controller button in red. Click a red text, then press the key or
    button to map. Rows are filled and shown by KeyConfigScreen.inl. */
 head, title, link, style, script { display: none; }

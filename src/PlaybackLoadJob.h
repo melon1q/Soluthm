@@ -31,7 +31,7 @@ struct PlaybackLoadJob {
         path=file;error.clear();partial.clear();parseMs=audioMs=rateMs=videoMs=imageMs=gpuMs=0;
         preparing=ready=playing=imageStarted=lastFrame={};selected=Clock::now();frameCount=frameTotal=0;peakWorkingSet=peakPrivate=pcmBytes=0;
         active=true;applied=consumed=gpuReady=painted=reported=false;previewDirty=true;lastSceneRender={};renders=0;renderMaxMs=0;assetWidth=assetHeight=0;sceneSignature={};
-        serial=GetEnvironmentVariableW(L"SEVENMANIA_LOAD_SERIAL",nullptr,0)!=0;
+        serial=GetEnvironmentVariableW(L"SOLUTHM_LOAD_SERIAL",nullptr,0)!=0;
     }
     void publish(std::shared_ptr<const bms::Chart> value){std::lock_guard lock(mutex);chart=std::move(value);}
     std::shared_ptr<const bms::Chart> snapshot(){std::lock_guard lock(mutex);return chart;}

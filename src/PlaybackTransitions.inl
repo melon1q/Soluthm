@@ -5,8 +5,8 @@ bool lr2PlayEnding() {
 
 // An LR2 play skin shows its own ending before the result: the fail shutters for #CLOSE milliseconds,
 // or a fade for #FADEOUT. True while that is still running; the play is frozen meanwhile.
-sevenmania::skin::lr2::ScreenType currentLr2PlayScreen() {
-    using sevenmania::skin::lr2::ScreenType;
+soluthm::skin::lr2::ScreenType currentLr2PlayScreen() {
+    using soluthm::skin::lr2::ScreenType;
     if(gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return ScreenType::Play7Key;
     return lr2PlayScreen(gCharts[gActiveChartIndex].mode).value_or(ScreenType::Play7Key);
 }
@@ -37,8 +37,8 @@ float lr2LaneCoverShare(int settingPercent) {
     const double endingAge=ending?std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-state.endingAt).count():-1.;
     const double judgedAge=state.allJudgedAt<0?-1.:(gPlayhead-state.allJudgedAt)*1000;
     const int duration=ending?state.endingMilliseconds:gLr2PlayScene?gLr2PlayScene->fadeoutMilliseconds():0;
-    return sevenmania::skin::lr2::laneCoverDisplay(settingPercent,
-        sevenmania::skin::lr2::laneCoverClosingAge(judgedAge,endingAge),duration);
+    return soluthm::skin::lr2::laneCoverDisplay(settingPercent,
+        soluthm::skin::lr2::laneCoverClosingAge(judgedAge,endingAge),duration);
 }
 bool lr2HoldFinish() {
     if(!gPlaying||!gLr2PlayScene||gLr2GpuFailed||gPractice.enabled||gNoInputBenchmark||gAccuracyRestartPending)return false;
@@ -200,7 +200,7 @@ void showPauseMenu(bool focusMenu) {
     gPlayhead = heardPlayhead();
     gPaused = true;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    setSevenManiaSkinAnimationPaused(true);
+    setSoluthmSkinAnimationPaused(true);
 #endif
     gCompositionPresenter.lowLatency().endFrame();
     gCompositionPresenter.lowLatency().request(latency::Mode::Off);
@@ -229,7 +229,7 @@ void resumePlayback() {
     }
     gPaused = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    setSevenManiaSkinAnimationPaused(false);
+    setSoluthmSkinAnimationPaused(false);
 #endif
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetFocus(gWindow);
@@ -269,7 +269,7 @@ void quitPausedPlayback() {
     // used to hold the picture for a moment before the result.
     if(gPaused&&gLr2PlayScene&&!gLr2GpuFailed&&!gAccuracyRestartPending&&gLr2PlayScene->closeMilliseconds()>0) {
         gPaused=false;
-        setSevenManiaSkinAnimationPaused(false);
+        setSoluthmSkinAnimationPaused(false);
         for(HWND button:gPauseButtons)if(button)ShowWindow(button,SW_HIDE);
         SetFocus(gWindow);
         gReplayRecorder.add({bms::ReplayAction::Quit,0,gPlayhead,judgePlayhead()});
@@ -296,7 +296,7 @@ void restartPlayback() {
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     gPaused = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    setSevenManiaSkinAnimationPaused(false);
+    setSoluthmSkinAnimationPaused(false);
 #endif
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS

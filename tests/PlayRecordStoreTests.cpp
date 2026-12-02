@@ -12,7 +12,7 @@ static void require(bool condition, const char* message) {
 int main(int argc, char** argv) {
     try {
         const std::filesystem::path root = argc > 1 ? std::filesystem::path(argv[1]) :
-            std::filesystem::temp_directory_path() / L"SevenManiaPlayRecordStoreTests";
+            std::filesystem::temp_directory_path() / L"SoluthmPlayRecordStoreTests";
         std::filesystem::create_directories(root);
         const auto file = root / L"records.ini";
         std::filesystem::remove(file);

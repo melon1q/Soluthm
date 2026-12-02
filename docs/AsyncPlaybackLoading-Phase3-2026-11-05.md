@@ -46,7 +46,7 @@
 
 ## 진단 사용법
 
-PowerShell에서 환경변수 `SEVENMANIA_LOAD_TRACE=1`을 설정한 프로세스로 게임을 실행하면 실행 파일 옆 SevenMania-loading.csv에 결과를 누적한다. 1 대신 전체 CSV 경로도 지정할 수 있다. `SEVENMANIA_LOAD_SERIAL=1`은 동일 구현에서 파싱 결과의 UI 반영을 전체 worker 완료까지 미루는 진단 대조 모드다. 평소에는 두 변수를 해제한다.
+PowerShell에서 환경변수 `SOLUTHM_LOAD_TRACE=1`을 설정한 프로세스로 게임을 실행하면 실행 파일 옆 Soluthm-loading.csv에 결과를 누적한다. 1 대신 전체 CSV 경로도 지정할 수 있다. `SOLUTHM_LOAD_SERIAL=1`은 동일 구현에서 파싱 결과의 UI 반영을 전체 worker 완료까지 미루는 진단 대조 모드다. 평소에는 두 변수를 해제한다.
 
 CSV: Preparing/Ready/Playing 전환 시간, 파싱, 키음 준비(가공 포함), 속도 변환, 영상 준비, 이미지 초기 준비 완료를 확인하기까지의 경과 시간, GPU 준비 호출의 CPU 경과 시간, 준비 화면 간격 P95/P99/최대, Working Set/Private Usage 샘플 최대, PCM 바이트, GPU 폴백, 실제 재렌더 횟수/최대 CPU 시간.
 
@@ -85,7 +85,7 @@ Release, 같은 프로세스·같은 합성 파일·1280급 숨겨진 테스트 
 ## 빌드 및 회귀 검증
 
 BmsPlayer.exe를 기존 build-rmlui-song-list/Release 경로에 Release로 재빌드했다.
-최종 테스트 5/5 통과, 11.05초: BmsCompatibilityTests / BmsCompatibilityPlaybackTests / BmsAudioTests / SevenManiaSkinBindingTests / SevenManiaSkinEditorSmoke.
+최종 테스트 5/5 통과, 11.05초: BmsCompatibilityTests / BmsCompatibilityPlaybackTests / BmsAudioTests / SoluthmSkinBindingTests / SoluthmSkinEditorSmoke.
 
 | 요구 검증 | 수행 범위 |
 |---|---|

@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <functional>
 
-using namespace sevenmania::skin;
+using namespace soluthm::skin;
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 Bytes bytes(const std::string& s){return {s.begin(),s.end()};}
@@ -40,7 +40,7 @@ Bytes zip(const std::vector<Entry>& entries) {
     return out;
 }
 std::string manifest(std::string resources=R"({"pixel":"assets/images/pixel.png"})",std::string screens=R"(["result"])" ,int version=1) {
-    return std::string(R"({"format":"SevenMania.Skin","formatVersion":)")+std::to_string(version)+R"(,"id":"test.partial","name":"테스트","author":"SevenMania","skinVersion":"1.0.0","description":"Loader only","resolution":{"width":1920,"height":1080},"supportedScreens":)"+screens+R"(,"resourcePaths":)"+resources+"}";
+    return std::string(R"({"format":"Soluthm.Skin","formatVersion":)")+std::to_string(version)+R"(,"id":"test.partial","name":"테스트","author":"Soluthm","skinVersion":"1.0.0","description":"Loader only","resolution":{"width":1920,"height":1080},"supportedScreens":)"+screens+R"(,"resourcePaths":)"+resources+"}";
 }
 std::string layout(std::string elements=R"([{"id":"pixel","type":"image","resource":"pixel","x":0,"y":0,"width":1,"height":1}])") {
     return R"({"screen":"result","elements":)"+elements+"}";
@@ -193,6 +193,6 @@ int wmain(int argc,wchar_t** argv) {
             const auto r=load("mutant",mutated);require(bool(r)||r.error.has_value(),"malformed package returned neither result nor error");
         }
         ++checks;
-        std::cout<<"SevenMania skin checks passed: "<<checks<<" (including 100 load/release cycles).\n";
+        std::cout<<"Soluthm skin checks passed: "<<checks<<" (including 100 load/release cycles).\n";
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

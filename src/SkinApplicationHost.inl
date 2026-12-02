@@ -22,7 +22,7 @@ bool selectSkinHitEffect(int number) {
 }
 
 
-void loadSkinHitEffects(const std::filesystem::path& root, const std::shared_ptr<const sevenmania::skin::Bytes>& packaged = {}) {
+void loadSkinHitEffects(const std::filesystem::path& root, const std::shared_ptr<const soluthm::skin::Bytes>& packaged = {}) {
     gSkinHitEffects.clear();
     gSkinHitEffectFrames.clear();
     gSkinHitEffect = 0;
@@ -64,9 +64,9 @@ void loadSkinHitEffects(const std::filesystem::path& root, const std::shared_ptr
             gFeedback.useDefaultSprites();
     }
 }
-sevenmania::skin::SkinApplication gSkinApplication;
-sevenmania::skin::SkinDataProvider gSkinData;
-void restartSongInformationEntrance(){gSkinApplication.enterScreen(sevenmania::skin::ScreenKind::SongInformation);}
+soluthm::skin::SkinApplication gSkinApplication;
+soluthm::skin::SkinDataProvider gSkinData;
+void restartSongInformationEntrance(){gSkinApplication.enterScreen(soluthm::skin::ScreenKind::SongInformation);}
 BrowseBackdrop gSkinTitleBackdrop, gSkinBgaBackdrop, gSkinHybridBackdrop;
 uint64_t gSkinTitleRevision=0, gSkinBgaRevision=0, gSkinHybridRevision=0;
 int gSkinBoxWidth=0, gSkinBoxHeight=0;
@@ -96,8 +96,8 @@ std::wstring skinSummary() {
     if(const auto* m=gSkinApplication.manifest()) {
         summary+=L"\n지원 화면: ";
         for(const auto kind:m->supportedScreens) {
-            if(kind==sevenmania::skin::ScreenKind::Select)summary+=L"곡 선택  ";
-            else if(kind==sevenmania::skin::ScreenKind::Play)summary+=L"플레이  ";
+            if(kind==soluthm::skin::ScreenKind::Select)summary+=L"곡 선택  ";
+            else if(kind==soluthm::skin::ScreenKind::Play)summary+=L"플레이  ";
             else summary+=L"리절트  ";
         }
     }
@@ -214,17 +214,17 @@ void updateSkinJudgementAnchor() {
     const int line=bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight),gWindowHeight);
     gTimingHintScale=gUiScale;gTimingHintX=left+width/2.0;gTimingHintY=line+(-200+gJudgementTextYOffset-24)*gTimingHintScale;
     gSkinApplication.setJudgementAnchor(left+width/2.0,line,gWindowWidth,gWindowHeight);
-    sevenmania::skin::SkinGearState gear;gear.judgementColor=gJudgementColor;gear.judgementScale=gJudgementPop.scale();gear.position=gGearPosition;gear.mirrorUi=gSkinMirrorUi;gear.mode=bms::gearModeIndex(chart.mode);gear.active=gear.mode==0||gSkinApplication.supportsGearMode(gear.mode);gear.suppressNativeGear=!gear.active;gear.centerX=left+width/2.0;gear.lineY=line;gear.scale=designWidth>0?double(width)/designWidth:gUiScale;gear.gauge=gGrooveGauge.value();gear.speed=gNoteSpeed;gear.rotation=gScratchDisc.angle()*180/3.141592653589793;gear.pressed=gPressed;gear.keyLabels=skinKeyLabels(chart.mode);gear.keyGuide=skinKeyGuideShown();gSkinApplication.setGearState(gear);
+    soluthm::skin::SkinGearState gear;gear.judgementColor=gJudgementColor;gear.judgementScale=gJudgementPop.scale();gear.position=gGearPosition;gear.mirrorUi=gSkinMirrorUi;gear.mode=bms::gearModeIndex(chart.mode);gear.active=gear.mode==0||gSkinApplication.supportsGearMode(gear.mode);gear.suppressNativeGear=!gear.active;gear.centerX=left+width/2.0;gear.lineY=line;gear.scale=designWidth>0?double(width)/designWidth:gUiScale;gear.gauge=gGrooveGauge.value();gear.speed=gNoteSpeed;gear.rotation=gScratchDisc.angle()*180/3.141592653589793;gear.pressed=gPressed;gear.keyLabels=skinKeyLabels(chart.mode);gear.keyGuide=skinKeyGuideShown();gSkinApplication.setGearState(gear);
 }
 void drawAppliedSkinDc(HDC dc) {
     if(gPlaybackLoad.preparing()){
-        if(captureSevenManiaSkinData(gSkinData))gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
+        if(captureSoluthmSkinData(gSkinData))gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
         return; // Keep prepared GPU resources; do not run browse-media decoders here.
     }
     if(gGpuFrame||gLoading||gStartupSplash||!gSkinApplication.active())return;
     gSkinApplication.releaseGpu();
     gNoteImages.releaseGpu();
-    if(!captureSevenManiaSkinData(gSkinData))return;
+    if(!captureSoluthmSkinData(gSkinData))return;
     const bool boxResized=gSkinBoxWidth!=gWindowWidth||gSkinBoxHeight!=gWindowHeight;
     if(!gPlaying&&!gShowingResult) {
         const int index=selectedIndex();
@@ -286,6 +286,6 @@ void prepareAppliedSkinGpu() {
     gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);
     updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
-    if(captureSevenManiaSkinData(gSkinData)&&gSkinApplication.prepareGpu(gCompositionPresenter.renderTarget(),gSkinData.snapshot()))
+    if(captureSoluthmSkinData(gSkinData)&&gSkinApplication.prepareGpu(gCompositionPresenter.renderTarget(),gSkinData.snapshot()))
         {gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);if(!gPaused)gCompositionPresenter.setFrameForeground(drawAppliedSkinForeground);}
 }

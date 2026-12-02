@@ -22,9 +22,9 @@ template<class Check> void asyncPlaybackIntegration(const std::filesystem::path&
     }
     const auto oldWindow=gWindow;gWindow=CreateWindowW(L"STATIC",L"Async preparation test",WS_OVERLAPPEDWINDOW,0,0,1280,720,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     RECT area{};GetClientRect(gWindow,&area);gWindowWidth=area.right;gWindowHeight=area.bottom;const auto dc=GetDC(gWindow);ensureBackBuffer(dc,gWindowWidth,gWindowHeight);
-    const auto log=root/L"async-load-measurements.csv";DeleteFileW(log.c_str());SetEnvironmentVariableW(L"SEVENMANIA_LOAD_TRACE",log.c_str());
+    const auto log=root/L"async-load-measurements.csv";DeleteFileW(log.c_str());SetEnvironmentVariableW(L"SOLUTHM_LOAD_TRACE",log.c_str());
     const auto run=[&](const std::filesystem::path& path,bool serial,int cancelStage){
-        if(serial)SetEnvironmentVariableW(L"SEVENMANIA_LOAD_SERIAL",L"1");else SetEnvironmentVariableW(L"SEVENMANIA_LOAD_SERIAL",nullptr);
+        if(serial)SetEnvironmentVariableW(L"SOLUTHM_LOAD_SERIAL",L"1");else SetEnvironmentVariableW(L"SOLUTHM_LOAD_SERIAL",nullptr);
         gAudio.releaseSong();gBgaRaster.reset();gBgaVideos.reset();gVideoBga.reset();gPlaybackJob.active=false;
         gCharts={};bms::Chart catalog;catalog.path=path;catalog.mode=bms::ChartMode::SevenKey;catalog.playable=true;gCharts.push_back(catalog);
         gLoadResult={};gLoadResult.index=0;gLoadResult.playback=true;gLoadCancelled=false;gPlaying=gPaused=gShowingResult=false;gLoading=true;gGpuUnavailable=false;gCompositionEnabled=true;gPractice.enabled=false;gStartupSplash=false;
@@ -73,6 +73,6 @@ template<class Check> void asyncPlaybackIntegration(const std::filesystem::path&
         // Same ownership order as WM_DESTROY: cancel, join, then free media.
         gLoadResult.index=0;gCharts[0].path=cases[3];gLoadCancelled=false;gLoading=true;gPlaybackLoad.begin();gPlaybackLoadStarted=PlaybackLoadJob::Clock::now();beginPlaybackLoadWorker(cases[3],1280,720,gPractice);gLoadCancelled=true;if(gLoadWorker.joinable())gLoadWorker.join();check(gPlaybackJob.complete(),"shutdown worker not retired");}
     gLoadCancelled=false;gLoading=false;gPlaying=false;gPlaybackLoad.reset();gPlaybackJob.active=false;gPlaybackJob.releaseChart();gAudio.releaseSong();gBgaRaster.reset();gBgaVideos.reset();gVideoBga.reset();gCharts.clear();gActiveChartIndex=-1;gCompositionPresenter.reset();
-    ReleaseDC(gWindow,dc);DestroyWindow(gWindow);gWindow=oldWindow;SetEnvironmentVariableW(L"SEVENMANIA_LOAD_TRACE",nullptr);SetEnvironmentVariableW(L"SEVENMANIA_LOAD_SERIAL",nullptr);
+    ReleaseDC(gWindow,dc);DestroyWindow(gWindow);gWindow=oldWindow;SetEnvironmentVariableW(L"SOLUTHM_LOAD_TRACE",nullptr);SetEnvironmentVariableW(L"SOLUTHM_LOAD_SERIAL",nullptr);
     if(ownsGdi){Gdiplus::GdiplusShutdown(gGdiPlusToken);gGdiPlusToken=0;}MFShutdown();
 }

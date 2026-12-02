@@ -170,7 +170,7 @@ int wmain(int argc, wchar_t** argv) {
         std::filesystem::create_directories(validation);
         const auto appRoot = validation / (L"ui-app-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
         // The app remembers the last browse location (ROOT / ALL SONGS / folder); start every run at the root.
-        { std::error_code ignored; std::filesystem::remove_all(validation / L".sevenmania-index" / L"libraries" / L"Navigation", ignored); }
+        { std::error_code ignored; std::filesystem::remove_all(validation / L".soluthm-index" / L"libraries" / L"Navigation", ignored); }
         std::filesystem::create_directories(appRoot);
         const auto exe = appRoot / L"BmsPlayer.exe";
         std::filesystem::copy_file(sourceExe, exe, std::filesystem::copy_options::overwrite_existing);
@@ -343,7 +343,7 @@ int wmain(int argc, wchar_t** argv) {
         require(GetPrivateProfileIntW(L"Display", L"SpeedSteps", 0, config.c_str()) == 29, "pause speed setting was not persisted");
         require(GetPrivateProfileIntW(L"Display", L"LaneCover", 0, config.c_str()) == 40, "pause lane guard setting was not persisted");
         // Escape goes up one browse level first; make sure this run starts at the library root.
-        { std::error_code ignored; std::filesystem::remove_all(validation / L".sevenmania-index" / L"libraries" / L"Navigation", ignored); }
+        { std::error_code ignored; std::filesystem::remove_all(validation / L".soluthm-index" / L"libraries" / L"Navigation", ignored); }
         app.start(exe);
         // Wait for the startup splash/library load to finish: Escape cancels a load instead of asking to quit.
         require(waitUntil([&] { return (GetWindowLongPtrW(GetDlgItem(app.main, 1005), GWL_STYLE) & WS_VISIBLE) != 0 &&

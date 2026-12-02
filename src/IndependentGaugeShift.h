@@ -2,7 +2,7 @@
 
 #include "IndependentGauge.h"
 
-namespace sevenmania::independent_gauge {
+namespace soluthm::independent_gauge {
 
 enum class Mode { None, Continue, SurvivalToGroove, BestClear, SelectToUnder };
 
@@ -66,4 +66,4 @@ private:
     bool failed_ = true;
 };
 
-} // namespace sevenmania::independent_gauge
+} // namespace soluthm::independent_gauge

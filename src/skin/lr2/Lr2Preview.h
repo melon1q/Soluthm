@@ -8,7 +8,7 @@
 struct ID2D1DeviceContext;
 struct ID2D1Bitmap;
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 struct PlayLane { int left{}, right{}, noteBottom{}, noteHeight{}; };
 struct NoteSprite { ID2D1Bitmap* bitmap{}; float x{}, y{}, width{}, height{}; };
 struct PlayFrame {
@@ -200,7 +200,7 @@ struct SelectFrame {
     int bestGauge=-1;
     // Milliseconds each LR2 key (0-9 1P, 10-19 2P) has been held, or -1: timers 100-119.
     std::array<double,20> keyOn{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
-    // Cell of a select button: the setting it shows, or the "none" cell of a feature SevenMania lacks.
+    // Cell of a select button: the setting it shows, or the "none" cell of a feature Soluthm lacks.
     // Nothing for buttons this player does not understand.
     std::optional<int> buttonState(int id) const noexcept;
     // Buttons a click acts on; the others only show their state.
@@ -213,7 +213,7 @@ struct SelectFrame {
     // Setting numbers: 10 hi-speed x100, 12 judge timing.
     std::optional<int> settingNumber(int id) const noexcept;
     static bool isSettingNumber(int id) noexcept {return id==10||id==11||id==12||id==13;}
-    // Sliders of features SevenMania lacks (EQ, effects, pitch), held at their neutral position.
+    // Sliders of features Soluthm lacks (EQ, effects, pitch), held at their neutral position.
     static std::optional<float> fixedSlider(int id) noexcept;
 };
 struct SelectBar {float x{},y{},width{},height{};bool clickable{};};
@@ -277,7 +277,7 @@ public:
     std::size_t layerCount() const noexcept;
     // States a select button's picture shows (the fewest among its layers), or 0 without that button.
     int buttonStates(int id) const noexcept;
-    // Indexed by SevenMania lane (see lr2Lane); lanes the key mode lacks have zero width.
+    // Indexed by Soluthm lane (see lr2Lane); lanes the key mode lacks have zero width.
     std::optional<std::array<PlayLane,16>> playLanes(int width,int height) const noexcept;
     // Draw the skin's SRC_AUTO_* notes, where it has them, instead of its usual notes.
     void setAutoplay(bool autoplay) noexcept;

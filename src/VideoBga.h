@@ -115,7 +115,7 @@ public:
         timestampOrigin_ = 0; hasTimestampOrigin_ = false;frameRate_=30;
     }
 
-    // Set once at startup (SEVENMANIA_VIDEO_NV12); read by decode workers.
+    // Set once at startup (SOLUTHM_VIDEO_NV12); read by decode workers.
     inline static bool nv12Output = false;
     bool open(const std::filesystem::path& path) {
         reset();

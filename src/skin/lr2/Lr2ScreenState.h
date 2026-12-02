@@ -8,7 +8,7 @@
 #include <map>
 #include <optional>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 
 // LR2 rank of an EX score out of notes*2, in ninths: 1 F (below 2/9) up to 8 AAA (8/9 and above);
 // 0 for no score or a score that does not fit the note count.
@@ -29,7 +29,7 @@ constexpr bool sceneInputLocked(int startInputMs,double ageMs) noexcept {
 struct ResultInput {int input{},rank{},update{};};
 
 // Scene time at which timer 152 (TIMER_RESULT_UPDATESCORE) starts. beatoraja starts it at once when the
-// rank time is 0 and otherwise on the first key; SevenMania also starts it by itself once the rank time
+// rank time is 0 and otherwise on the first key; Soluthm also starts it by itself once the rank time
 // has passed, so a player who presses nothing still sees the update. keyAt is the scene time of that
 // first key, or negative.
 constexpr double resultUpdateStart(const ResultInput& input,double keyAt) noexcept {
@@ -117,7 +117,7 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
         {80,false},{81,true},{32,!state.autoplay},{33,state.autoplay},
         // No internet ranking (50 offline, 51 online), no battle or double play (11, 13), the result flip a
         // play skin asks for (350 off, 351 on), no rival to win, lose or draw against (352-354), no dan
-        // trial (333) and no IR rank (334). SevenMania never swaps 1P and 2P data, which is what a result
+        // trial (333) and no IR rank (334). Soluthm never swaps 1P and 2P data, which is what a result
         // skin's #DISABLEFLIP asks for.
         {50,true},{51,false},{11,false},{13,false},{350,!state.flipped},{351,state.flipped},
         {352,false},{353,false},{354,false},{333,false},{334,false},

@@ -1,4 +1,4 @@
-# SevenMania 스킨 3차 구현: 게임 데이터 바인딩
+# Soluthm 스킨 3차 구현: 게임 데이터 바인딩
 
 작성일: 2026-10-28
 
@@ -19,23 +19,23 @@
 | 파일 | 역할 |
 | --- | --- |
 | `src/skin/SkinData.h`, `SkinData.cpp` | 키 레지스트리, 형식 있는 값, 소유 스냅샷, 공급자, 바인딩 컴파일·서식 변환 |
-| `src/skin/SevenManiaSkinData.h` | 실제 게임 상태를 읽는 캡처 함수 선언 |
+| `src/skin/SoluthmSkinData.h` | 실제 게임 상태를 읽는 캡처 함수 선언 |
 | `tests/SkinBindingTests.cpp` | 실제 Main.cpp/점수 계산 함수를 포함하는 바인딩·텍스트 통합 검증 |
 | `tests/SkinRenderTestSupport.h` | 2·3차 테스트가 공유하는 DirectX 표면/픽셀 읽기/PNG 저장 도구 |
 | `tests/fixtures/skins/data-binding.semaskin` | select/play/result의 최소 텍스트·숫자 검증 패키지 |
 | `tests/fixtures/skins/generate-binding-fixture.py` | Python 표준 라이브러리만 사용하는 샘플 재생성 도구. 게임 실행 의존성이 아님 |
-| `docs/SevenManiaSkin-Phase3-Implementation.md` | 이 보고서 |
+| `docs/SoluthmSkin-Phase3-Implementation.md` | 이 보고서 |
 
 ## 기존 파일 수정
 
 - `src/skin/SkinPackage.h`: SkinValue, TextAlign/TextVerticalAlign, SkinTextStyle, SkinNumberFormat, defaultValue 추가. ZIP/LR2와 무관한 공통 모델을 유지한다.
 - `src/skin/SkinLoader.cpp`: 새 텍스트·숫자·기본값 속성 파싱 및 공통 모델 검증 추가.
 - `src/skin/SkinRenderer.h/.cpp`: text/number 레이어, update, 진단 조회, 표시 문자열 조회, GDI 폰트 수명 관리 추가. 이미지와 텍스트를 같은 z 순서로 그린다.
-- `src/Main.cpp`: 조건부 헤더와 읽기 전용 `captureSevenManiaSkinData()`만 추가했다. 기존 곡 선택/판정/점수/게이지/오디오/입력 로직을 바꾸지 않았다.
+- `src/Main.cpp`: 조건부 헤더와 읽기 전용 `captureSoluthmSkinData()`만 추가했다. 기존 곡 선택/판정/점수/게이지/오디오/입력 로직을 바꾸지 않았다.
 - `CMakeLists.txt`, `cmake/SkinSystem.cmake`: 새 모듈·테스트 및 기본 플레이어의 캡처 기능 연결. 전용 통합 테스트 이외의 기존 Main.cpp 테스트 타깃에는 캡처 코드를 강제하지 않는다.
 - `tests/SkinTests.cpp`: 잘못된 텍스트/서식 속성 10종 추가.
 - `tests/SkinRenderTests.cpp`: 기존 GPU 검증 코드를 공통 테스트 도구로 이동했다. 이미지 검증 내용과 assertion 수는 유지했다.
-- `docs/SevenManiaSkinFormat-v1.md`: 새 JSON 규칙과 기본값, 폰트, 텍스트 출력 제한 반영.
+- `docs/SoluthmSkinFormat-v1.md`: 새 JSON 규칙과 기본값, 폰트, 텍스트 출력 제한 반영.
 
 ## 바인딩 구조와 수명
 
@@ -117,7 +117,7 @@ prepare 실패는 기존 준비 상태를 보존한다. update 실패는 SkinErr
 ```cpp
 SkinDataProvider provider; // UI 소유, 화면 호스트 수명 동안 재사용
 // 화면 진입 때 renderer.prepare(package, screen, target)를 먼저 완료한다.
-if (captureSevenManiaSkinData(provider)) {
+if (captureSoluthmSkinData(provider)) {
     if (auto error = renderer.update(&provider.snapshot())) {
         // 오류 표시 후 기존 UI 폴백을 선택한다.
     }
@@ -133,9 +133,9 @@ if (captureSevenManiaSkinData(provider)) {
 ## 빌드·테스트
 
 ```powershell
-cmake --build build-rmlui-song-list --config Release --target BmsPlayer SevenManiaSkinTests SevenManiaSkinRenderTests SevenManiaSkinBindingTests
-ctest --test-dir build-rmlui-song-list -C Release --output-on-failure -R '^SevenManiaSkin'
-& ./build-rmlui-song-list/Release/SevenManiaSkinBindingTests.exe `
+cmake --build build-rmlui-song-list --config Release --target BmsPlayer SoluthmSkinTests SoluthmSkinRenderTests SoluthmSkinBindingTests
+ctest --test-dir build-rmlui-song-list -C Release --output-on-failure -R '^SoluthmSkin'
+& ./build-rmlui-song-list/Release/SoluthmSkinBindingTests.exe `
   tests/fixtures/skins/data-binding.semaskin `
   build-rmlui-song-list/Validation/SkinBindingHardware --hardware
 ```
@@ -143,9 +143,9 @@ ctest --test-dir build-rmlui-song-list -C Release --output-on-failure -R '^Seven
 | 검증 | 결과 |
 | --- | --- |
 | 기본 Release BmsPlayer.exe | 빌드 성공, 기존 기본 경로 파일 갱신 |
-| 로더 | SevenManiaSkinTests 97개 검사 통과 |
-| 이미지 회귀 | SevenManiaSkinRenderTests 612회 assertion 통과, WARP와 실제 GPU |
-| 바인딩 통합 | SevenManiaSkinBindingTests 353회 assertion 통과, WARP와 실제 GPU |
+| 로더 | SoluthmSkinTests 97개 검사 통과 |
+| 이미지 회귀 | SoluthmSkinRenderTests 612회 assertion 통과, WARP와 실제 GPU |
+| 바인딩 통합 | SoluthmSkinBindingTests 353회 assertion 통과, WARP와 실제 GPU |
 | RmlUi 전체 OFF | 로더/이미지/바인딩 빌드 및 세 테스트 통과 |
 | 실제 데이터 | showTimingJudgement와 기존 점수/게이지/콤보 객체 실행 후 캡처. 점수 100000→150000, 바뀐 판정·콤보·BPM·pause의 문자열/픽셀 반영 |
 | 형식/결측 | UTF-8·UTF-16, int64 최솟값, 반올림·쉼표·0 패딩, bool, 숫자가 아닌 난이도, unknown/wrong-screen/wrong-type 진단·기본값 |

@@ -1,4 +1,4 @@
-void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
+void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     gCompositionPresenter.setFrameIntro(nullptr);
     HUD_SCOPE(GamePaint);
     BMS_TRACE_ZONE("Game render CPU and GPU submission");
@@ -58,16 +58,16 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         layout.extent=right-fieldX;
         if(upscale)gCompositionPresenter.drawPlayLayersAtOutput([](ID2D1RenderTarget* target,int width,int height) {
             if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
-                width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::OutputBeforeNotes,nullptr,{},nullptr,true);
+                width,height,&gLr2Play.frame,soluthm::skin::lr2::DrawPass::OutputBeforeNotes,nullptr,{},nullptr,true);
         });
         gCompositionPresenter.setFrameOverlay([](ID2D1RenderTarget* target,int width,int height) {
             if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
                 width,height,&gLr2Play.frame,gCompositionPresenter.drawsPlayLayersAtOutput()
-                    ?sevenmania::skin::lr2::DrawPass::NativeBeforeNotes:sevenmania::skin::lr2::DrawPass::BeforeNotes);
+                    ?soluthm::skin::lr2::DrawPass::NativeBeforeNotes:soluthm::skin::lr2::DrawPass::BeforeNotes);
         });
         gCompositionPresenter.setFrameForeground([](ID2D1RenderTarget* target,int width,int height) {
             if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
-                width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::AfterNotes,nullptr,{},nullptr,
+                width,height,&gLr2Play.frame,soluthm::skin::lr2::DrawPass::AfterNotes,nullptr,{},nullptr,
                 gCompositionPresenter.drawsPlayLayersAtOutput());
         });
     }
@@ -124,7 +124,7 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         frame.judge2P=hideJudge?-1:state.judge2P;
         frame.judgementAge2P=frame.judge2P<0?-1:age(state.judgeAt2P);
         for(std::size_t lane=0;lane<state.keyOn.size();++lane) {
-            const int mapped=sevenmania::skin::lr2::lr2Lane(state.type,static_cast<int>(lane));
+            const int mapped=soluthm::skin::lr2::lr2Lane(state.type,static_cast<int>(lane));
             if(mapped<0)continue;
             const auto skin=static_cast<std::size_t>(mapped);
             frame.keyOn[skin]=gPressed[lane]?age(state.keyOn[lane]):-1;
@@ -198,7 +198,7 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         frame.judgeLineOffset=float(judgeY-normalJudgeY);
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;
-        frame.keys=sevenmania::skin::lr2::playKeys(state.type);
+        frame.keys=soluthm::skin::lr2::playKeys(state.type);
         frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
         frame.bgaEnabled=gBgaBrightness>0&&!gLr2PlayScene->disablesBga();
         frame.bga=nullptr;
@@ -239,7 +239,7 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
     const bool star = gChartOptions.crazy.contains(L"star");
     const bool dark = gChartOptions.crazy.contains(L"dark2");
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    using sevenmania::skin::lr2::PlayNotePart;
+    using soluthm::skin::lr2::PlayNotePart;
     const auto lr2Note=[&](int lane,PlayNotePart part,int x,double y,int right,double bottom,
                            const RECT& bounds,float opacity,double heldMs=-1) {
         if(!lr2Play||star||right<=x||bottom<=y)return false;

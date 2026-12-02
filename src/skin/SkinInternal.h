@@ -3,7 +3,7 @@
 #include <stdexcept>
 
 struct IWICImagingFactory;
-namespace sevenmania::skin::detail {
+namespace soluthm::skin::detail {
 struct Failure { SkinError error; };
 [[noreturn]] inline void fail(ErrorCode code, const std::string& path, const std::string& message) {
     throw Failure{{code, path, message}};

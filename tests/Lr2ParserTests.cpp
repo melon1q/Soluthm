@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <tuple>
 
-using namespace sevenmania::skin::lr2;
+using namespace soluthm::skin::lr2;
 static void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 static std::string ms932(const std::wstring& s){
     BOOL fallback=FALSE;int n=WideCharToMultiByte(932,WC_NO_BEST_FIT_CHARS,s.data(),static_cast<int>(s.size()),nullptr,0,nullptr,&fallback);

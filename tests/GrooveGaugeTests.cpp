@@ -81,8 +81,8 @@ int main() {
         require(!gauge.compatibilityActive(), "authored gauge must retain its own rules");
         gauge.configure(0, GrooveGaugeMode::Normal, 300);
         require(!gauge.compatibilityActive(), "zero notes must safely fall back");
-        using sevenmania::independent_gauge::Kind;
-        using AutoShiftMode=sevenmania::independent_gauge::Mode;
+        using soluthm::independent_gauge::Kind;
+        using AutoShiftMode=soluthm::independent_gauge::Mode;
         for(const auto& fixture : std::array<std::pair<Kind,double>,6>{{
             {Kind::AssistEasy,18.5},{Kind::Easy,18.5},{Kind::Normal,17},
             {Kind::Hard,95},{Kind::ExHard,92},{Kind::Hazard,0}}}) {
@@ -111,10 +111,10 @@ int main() {
         for(int i=0;i<7;++i)gauge.apply(TimingJudgement::Poor);
         require(gauge.compatibilityKind()==Kind::Hard && !gauge.depleted(),"select-to-under must use the surviving HARD gauge");
         expectNear(gauge.value(),32,"shifted HARD must retain its accumulated value");
-        gauge.setCompatibilityTrialOptions(Kind::Normal,AutoShiftMode::None,Kind::AssistEasy,sevenmania::independent_gauge::Profile::BeatorajaLR2);
+        gauge.setCompatibilityTrialOptions(Kind::Normal,AutoShiftMode::None,Kind::AssistEasy,soluthm::independent_gauge::Profile::BeatorajaLR2);
         gauge.configure(1000,GrooveGaugeMode::Normal,300);gauge.apply(TimingJudgement::Bad);
         expectNear(gauge.value(),16,"LR2 trial must use LR2 NORMAL BAD damage");
-        gauge.setCompatibilityTrialOptions(Kind::Hard,AutoShiftMode::None,Kind::AssistEasy,sevenmania::independent_gauge::Profile::LR2oraja);
+        gauge.setCompatibilityTrialOptions(Kind::Hard,AutoShiftMode::None,Kind::AssistEasy,soluthm::independent_gauge::Profile::LR2oraja);
         gauge.configure(1000,GrooveGaugeMode::Normal,300);gauge.damage(69);gauge.apply(TimingJudgement::Bad);
         expectNear(gauge.value(),27.4,"LR2oraja HARD must reduce damage below 32 percent");
         gauge.configure(1000,GrooveGaugeMode::Normal,300);gauge.damage(98);

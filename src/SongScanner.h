@@ -45,7 +45,7 @@ inline SongIndexUpdate scanSongLibraries(const SongLibrarySources& sources,const
             if(ec){ec.clear();continue;}
             if(!it->is_directory(ec))continue;
             const auto attributes=GetFileAttributesW(it->path().c_str());
-            if(it->path().filename()==L".sevenmania-index"||(attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT))){it.disable_recursion_pending();continue;}
+            if(it->path().filename()==L".soluthm-index"||it->path().filename()==L".sevenmania-index"||(attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT))){it.disable_recursion_pending();continue;}
             update.folders.push_back(it->path());
         }
         if(progress)progress((i+1)*1000,roots.size()*1000);

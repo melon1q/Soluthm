@@ -14,7 +14,7 @@
 #include <limits>
 #include <unordered_set>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 using Microsoft::WRL::ComPtr;
 namespace {
 struct SkinViewport {
@@ -58,10 +58,10 @@ bool playOnlyNumber(int id) {
 bool resultTargetNumber(int id) {return (id>=120&&id<=123)||id==125||id==126||(id>=130&&id<=134)||id==176;}
 bool selectButton(int id) {return SelectFrame{}.buttonState(id).has_value();}
 // Select timers 100-119: an LR2 key held (1P 0-9, 2P 10-19). 17 and 18 open and close the course editor,
-// which SevenMania lacks, so they never start.
+// which Soluthm lacks, so they never start.
 bool selectKeyTimer(int timer) {return timer>=100&&timer<=119;}
 bool selectCourseTimer(int timer) {return timer==17||timer==18;}
-// 15 and 16 open and close the song's text viewer (TIMER_README_BEGIN/END), which SevenMania lacks.
+// 15 and 16 open and close the song's text viewer (TIMER_README_BEGIN/END), which Soluthm lacks.
 bool selectReadmeTimer(int timer) {return timer==15||timer==16;}
 // 2 is the fade after a song is chosen.
 bool selectTimer(int timer) {return timer==2||timer==11||panelTimer(timer)||selectKeyTimer(timer)||selectCourseTimer(timer)||selectReadmeTimer(timer);}
@@ -265,7 +265,7 @@ struct PreviewScene::Impl {
     ComPtr<ID2D1Bitmap> bga;
     std::uint64_t bgaRevision{};
     struct Note { std::size_t image; ImageGrid grid; int cycle,timer; };
-    // Indexed by SevenMania lane; lanes the key mode lacks are empty.
+    // Indexed by Soluthm lane; lanes the key mode lacks are empty.
     std::optional<std::array<PlayLane,16>> lanes;
     std::array<bool,16> usedLanes{};
     int playType=0;
@@ -460,7 +460,7 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 33: return autoplay;
         case 38: return !scoreGraph;
         case 39: return scoreGraph;
-        // 54/55 and 56/57: auto scratch off/on for 1P and 2P; SevenMania has no auto scratch.
+        // 54/55 and 56/57: auto scratch off/on for 1P and 2P; Soluthm has no auto scratch.
         case 80: return !loaded;
         case 81: return loaded;
         case 34: case 50: case 54: case 56: return true;
@@ -536,11 +536,11 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
     }
     // No internet ranking and no rival: the "idle" side of each pair is the true one.
     if(id>=601&&id<=608)return false;
-    // Rival lamps and ranks, and the course stages: SevenMania has neither.
+    // Rival lamps and ranks, and the course stages: Soluthm has neither.
     if((id>=640&&id<=645)||(id>=650&&id<=657)||(id>=580&&id<=584)||(id>=590&&id<=594))return false;
     // Options of the best play: its gauge when known, and the 1P lane option of the best clear (126 OFF,
-    // 127 MIRROR, 128 RANDOM, 129 S-RANDOM, 130/131 H-RANDOM and ALL-SCR, which SevenMania lacks).
-    // SevenMania has no assist or lane effect choice, so 134 (no effect) is the only lane effect.
+    // 127 MIRROR, 128 RANDOM, 129 S-RANDOM, 130/131 H-RANDOM and ALL-SCR, which Soluthm lacks).
+    // Soluthm has no assist or lane effect choice, so 134 (no effect) is the only lane effect.
     if(id>=118&&id<=123)return songSelected&&bestGauge==id-118; // Groove, survival, death, easy, p-attack, g-attack.
     if(id>=126&&id<=131)return songSelected&&clearLamp>0&&id==126+bestLaneOption;
     if(id>=134&&id<=137)return songSelected&&clearLamp>0&&id==134;
@@ -630,7 +630,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 42: return laneOption;          // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM (H-RANDOM, ALL-SCR unused).
         case 11: return keyMode;
         // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
-        // SevenMania's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
+        // Soluthm's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
         case 77: return targetKind+1;
         case 76: return 0;
         case 40: return gaugeCell;
@@ -640,10 +640,10 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 72: return bgaEnabled?1:0;      // LR2 order: OFF, ON, AUTOPLAY ONLY (WMIX_HD, VibeCity pictures).
         case 75: return autoJudge?1:0;
         case 80: return screenMode?1:0;      // Window, fullscreen.
-        case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then SevenMania's constant.
+        case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then Soluthm's constant.
         case 13: case 14: case 15: case 16: case 57: case 74: return 0;
     }
-    // Replay (19) is a click area drawn at its first cell. Features SevenMania lacks, held at their first
+    // Replay (19) is a click area drawn at its first cell. Features Soluthm lacks, held at their first
     // ("none") cell: text viewer, tag reset, effects/EQ/pitch, 2P and battle options, assist, flip, HS-FIX,
     // turntable side, ghost, BGA size, replay saving, IR, help pages and the course editor.
     // The main help (200) launcher stays unsupported: its picture looks usable.
@@ -684,7 +684,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 84: return pick((laneHidden>0?1:0)+(laneCover>0?2:0),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD"});
         case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
     }
-    // Random, assist, flip and ghost for either side: SevenMania has none of them.
+    // Random, assist, flip and ghost for either side: Soluthm has none of them.
     return isOptionText(ref)?L"OFF":L"";
 }
 
@@ -694,7 +694,7 @@ std::wstring SelectFrame::text(int ref) const {
 }
 
 std::optional<int> SelectFrame::settingNumber(int id) const noexcept {
-    // 11 is the 2P hi-speed; SevenMania's note speed is shared by both sides.
+    // 11 is the 2P hi-speed; Soluthm's note speed is shared by both sides.
     if(id==10||id==11)return static_cast<int>(std::lround(hiSpeed*100));
     if(id==12)return judgeTiming;
     if(id==13)return targetRate;
@@ -1096,10 +1096,10 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
            !(play&&PlayFrame{}.graph(source.parameters[0]))) {
             warn(location,"Unsupported bar graph: "+std::to_string(source.parameters[0]));continue;
         }
-        // Result IR rank and player count (179/180): SevenMania is always offline (option 50), and an
+        // Result IR rank and player count (179/180): Soluthm is always offline (option 50), and an
         // offline LR2 leaves them blank.
         if(source.kind==LayerKind::Number&&resultScreen&&(source.parameters[0]==179||source.parameters[0]==180))continue;
-        // Play number 65 is the effector, which SevenMania lacks: it stays blank.
+        // Play number 65 is the effector, which Soluthm lacks: it stays blank.
         if(source.kind==LayerKind::Number&&play&&source.parameters[0]==65)continue;
         const bool playScreenNumber=play&&(playOnlyNumber(source.parameters[0])||selectFolderNumber(source.parameters[0]));
         if(source.kind==LayerKind::Number&&!playScreenNumber&&!(decide&&selectFolderNumber(source.parameters[0]))&&

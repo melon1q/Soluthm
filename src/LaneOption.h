@@ -1,7 +1,7 @@
 #pragma once
 // 1P lane option applied to a freshly loaded chart before play: OFF, MIRROR, RANDOM and S-RANDOM.
 // The order and names follow LR2's random option (select button 42, string 63; best-record
-// conditions 126-131), which also has H-RANDOM and ALL-SCR; SevenMania does not offer those two.
+// conditions 126-131), which also has H-RANDOM and ALL-SCR; Soluthm does not offer those two.
 // Only the 1P keys move: the scratch stays, and a double-play chart's 2P side is left as written
 // (LR2 gives the 2P side its own option, button 43).
 #include "BmsParser.h"

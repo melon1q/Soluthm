@@ -8,7 +8,7 @@
 #include <vector>
 
 // Groups loader diagnostics so compatibility gaps can be ranked by frequency.
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 struct DiagnosticGroup {
     std::string category;
     std::size_t count{};

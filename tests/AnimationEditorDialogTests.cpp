@@ -1,6 +1,6 @@
 #include "editor/AnimationEditor.h"
 #include <iostream>
-using namespace sevenmania::editor;
+using namespace soluthm::editor;
 namespace {
 void require(bool ok,const char* what){if(!ok){std::cerr<<"FAILED: "<<what<<"\n";std::exit(1);}}
 }
@@ -11,7 +11,7 @@ int main(){
      el.object[L"id"]=str(L"second");el.object[L"x"]=num(300);doc.screens.at(doc.screen).object[L"elements"].array.push_back(el);}
     AnimationDialog dialog;dialog.working=doc;dialog.element=0;dialog.targets={0,1};int commits=0;std::wstring played;
     dialog.commit=[&](const Document& next){++commits;doc=next;};dialog.play=[&](const std::wstring& t){played=t;};
-    WNDCLASSW c{};c.lpfnWndProc=AnimationDialog::proc;c.hInstance=GetModuleHandle(nullptr);c.lpszClassName=L"SevenManiaAnimationEditorTest";RegisterClassW(&c);
+    WNDCLASSW c{};c.lpfnWndProc=AnimationDialog::proc;c.hInstance=GetModuleHandle(nullptr);c.lpszClassName=L"SoluthmAnimationEditorTest";RegisterClassW(&c);
     HWND window=CreateWindowExW(0,c.lpszClassName,L"t",WS_POPUP,0,0,915,625,nullptr,nullptr,c.hInstance,&dialog);
     require(window!=nullptr,"dialog window");
     dialog.command(AnimationDialog::AddTrack,BN_CLICKED);

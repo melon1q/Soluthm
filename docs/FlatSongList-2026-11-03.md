@@ -11,9 +11,9 @@
 
 ## 검증
 
-Release 게임(BmsPlayer.exe/SevenMania.exe)과 SevenManiaLauncher.exe 업데이트 성공.
+Release 게임(BmsPlayer.exe/Soluthm.exe)과 SoluthmLauncher.exe 업데이트 성공.
 
-BmsRmlSongListTests, BmsRmlSongListHostTests, SevenManiaLauncherUiTests 3/3 통과. 실제 픽셀 검사에서 일반/선택 경계 20px/4px, 직각 모서리, 일반/상위/선택 배경의 세로 방향 단색을 확인했다. normal/selected PNG 캡처도 열어 확인했다. 기존 텍스트 스크롤·선택·크기 변경·캐시 재그리기 검사를 유지했다.
+BmsRmlSongListTests, BmsRmlSongListHostTests, SoluthmLauncherUiTests 3/3 통과. 실제 픽셀 검사에서 일반/선택 경계 20px/4px, 직각 모서리, 일반/상위/선택 배경의 세로 방향 단색을 확인했다. normal/selected PNG 캡처도 열어 확인했다. 기존 텍스트 스크롤·선택·크기 변경·캐시 재그리기 검사를 유지했다.
 
 런처 통합 테스트는 직접 WM_CLOSE를 보내 확인창 없이 창이 사라지고 실행한 게임이 계속 살아 있는지 확인했다. 테스트 게임은 기존 게임 종료 확인창에 정상 응답해 닫았다.
 

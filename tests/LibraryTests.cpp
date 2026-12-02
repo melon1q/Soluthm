@@ -288,7 +288,7 @@ int wmain(int argc, wchar_t** argv) {
         fs::remove(cachedRoot/L"root.bms");
         require(cache.snapshot().size()==2,"snapshot incorrectly required source files before validation");
         require(bms::scanSongFolder(cachedRoot,nullptr,{},19,true).size()==1,"deleted chart remained in index");
-        for(const auto& e:fs::directory_iterator(cachedRoot/L".sevenmania-index"))write(e.path(),"broken cache");
+        for(const auto& e:fs::directory_iterator(cachedRoot/L".soluthm-index"))write(e.path(),"broken cache");
         require(bms::scanSongFolder(cachedRoot,nullptr,{},19,true).size()==1,"corrupt cache failed recovery");
         SelectedBgaMetadata selectedMetadata;
         selectedMetadata.get(cachedRoot/L"A"/L"B"/L"nested.bms");std::shared_ptr<const bms::Chart> enriched;
@@ -297,7 +297,7 @@ int wmain(int argc, wchar_t** argv) {
         require(enriched&&enriched->notes.empty()&&enriched->samples.empty()&&!enriched->bga.empty()&&enriched->bga.size()==originalBga.bga.size()&&enriched->bitmaps==originalBga.bitmaps,"selected BGA metadata worker failed or retained gameplay resources");
         for(size_t i=0;i<originalBga.bga.size();++i)require(enriched->bga[i].imageId==originalBga.bga[i].imageId&&enriched->bga[i].layer==originalBga.bga[i].layer&&enriched->bga[i].timeSeconds==originalBga.bga[i].timeSeconds,"BGA metadata changed authored event timing");
         selectedMetadata.reset();
-        size_t metaCount=0;for(const auto& e:fs::directory_iterator(cachedRoot/L".sevenmania-index"))if(e.path().extension()==L".meta")++metaCount;
+        size_t metaCount=0;for(const auto& e:fs::directory_iterator(cachedRoot/L".soluthm-index"))if(e.path().extension()==L".meta")++metaCount;
         require(metaCount==1,"deleted metadata was not pruned");
         fs::create_directories(cachedRoot/L"empty-빈폴더");
         bms::SongIndexWorker indexWorker;std::mutex doneMutex;std::condition_variable doneCv;bool done=false;
@@ -371,7 +371,7 @@ int wmain(int argc, wchar_t** argv) {
         require(restored.roots==sources.roots,"source registration did not survive restart");
         auto multi=bms::scanSongLibraries(sources);
         require(multi.charts.size()==5&&multi.warnings.empty(),"multi-root index lost/duplicated charts");
-        require(!fs::exists(external/L".sevenmania-index")&&!fs::exists(primary/L"外部 音楽"),"external source was modified/copied");
+        require(!fs::exists(external/L".soluthm-index")&&!fs::exists(primary/L"外部 音楽"),"external source was modified/copied");
         auto fast=bms::snapshotSongLibraries(sources);require(fast.size()==5,"multi-root cache snapshot lost charts");
         const auto traverse=[&](bool original){
             bms::ui::SongFolderNavigation nav;nav.configure(sources.roots,original);nav.knownFolders=multi.folders;

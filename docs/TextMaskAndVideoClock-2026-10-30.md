@@ -23,7 +23,7 @@ GPU 마스크 적용은 [Direct2D FillOpacityMask](https://learn.microsoft.com/e
 - 색 변화가 내부 마스크 영역에만 생기며 외곽선·배경은 유지됨을 픽셀 검사. 콤보 문구 변경 시에는 모양 갱신 검사.
 - CPU 마스크의 투명/반투명/불투명 색상 합성과 크기 변경·클리핑 검사.
 - 정상 영상 시각 선택·반복·되감기·POOR 독립 시계 및 기존 준비/취소 검사.
-- BmsVideoTests, BmsGpuTests, BmsDisplayTests, SevenManiaSkinRenderTests, SevenManiaSkinApplicationTests, SevenManiaSkinBindingTests 총 6개 통과.
+- BmsVideoTests, BmsGpuTests, BmsDisplayTests, SoluthmSkinRenderTests, SoluthmSkinApplicationTests, SoluthmSkinBindingTests 총 6개 통과.
 - 실제 하드웨어 D3D11 스킨 렌더링 검사 및 사용자 배포 스킨 preview 통과. PGREAT 이미지도 확인했다.
 
 기본 build-rmlui-song-list/Release/BmsPlayer.exe를 갱신하고 사용자 배포 스킨을 복원했다. 이번 수치는 캐시 재사용·기능 검증이며 실제 플레이 FPS 개선률 측정값은 아니다.

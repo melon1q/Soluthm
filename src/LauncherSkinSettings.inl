@@ -68,7 +68,7 @@ void refreshLauncherNoteGroups(const std::wstring* wanted = nullptr) {
     else {
         const auto old = selected(noteGroupChoice);
         const auto item = old < 0 ? 0 : static_cast<size_t>(SendMessageW(noteGroupChoice, CB_GETITEMDATA, old, 0));
-        name = old < 0 ? skinSettingDecode(sevenmania::iniText(config,L"Skin",L"NoteGroup"))
+        name = old < 0 ? skinSettingDecode(soluthm::iniText(config,L"Skin",L"NoteGroup"))
             : item > 0 && item <= launcherNoteGroups.size() ? launcherNoteGroups[item - 1] : std::wstring();
     }
     launcherNoteGroups.clear();
@@ -85,7 +85,7 @@ void refreshLauncherNoteGroups(const std::wstring* wanted = nullptr) {
 void refreshLauncherHitEffects() {
     refreshLauncherNoteGroups();
     const auto old = selected(hitEffectChoice);
-    const auto value = old < 0 ? sevenmania::iniText(config,L"Skin",L"HitEffect") :
+    const auto value = old < 0 ? soluthm::iniText(config,L"Skin",L"HitEffect") :
         std::to_wstring(SendMessageW(hitEffectChoice, CB_GETITEMDATA, old, 0));
     wchar_t path[32768]{};
     GetWindowTextW(GetDlgItem(window,60), path, 32768);
@@ -113,7 +113,7 @@ void refreshLauncherHitEffects() {
 }
 void reloadSkinFields() {
     for (auto& field : skinFields) {
-        field.baseline = sevenmania::iniText(config,field.section,field.key.c_str());
+        field.baseline = soluthm::iniText(config,field.section,field.key.c_str());
         const auto& value = field.baseline.empty() ? field.fallback : field.baseline;
         if (field.control == hitEffectChoice) {
             refreshLauncherHitEffects();
@@ -186,9 +186,9 @@ void createSkinSettings() {
 }
 void pickSkinAsset(bool skin){
     Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return;
-    COMDLG_FILTERSPEC filter{skin?L"SevenMania 스킨":L"이미지",skin?L"*.semaskin":L"*.png;*.jpg;*.jpeg;*.bmp"};dialog->SetFileTypes(1,&filter);dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_NOCHANGEDIR);
+    COMDLG_FILTERSPEC filter{skin?L"Soluthm 스킨":L"이미지",skin?L"*.semaskin":L"*.png;*.jpg;*.jpeg;*.bmp"};dialog->SetFileTypes(1,&filter);dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_NOCHANGEDIR);
     if(dialog->Show(window)!=S_OK)return;Microsoft::WRL::ComPtr<IShellItem> item;PWSTR value{};if(FAILED(dialog->GetResult(&item))||FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&value)))return;
     const std::filesystem::path path(value);CoTaskMemFree(value);
-    if(skin){auto loaded=sevenmania::skin::SkinLoader{}.load(path);if(!loaded){message(L"스킨을 읽을 수 없습니다. 기존 선택을 유지합니다.");return;}SetWindowTextW(GetDlgItem(window,60),path.c_str());refreshLauncherHitEffects();}
-    else {sevenmania::SettingsGate gate(config);if(!gate.acquire()){message(L"게임을 종료한 뒤 이미지를 바꾸세요.");return;}ULONG_PTR token{};Gdiplus::GdiplusStartupInput startup;Gdiplus::GdiplusStartup(&token,&startup,nullptr);std::wstring name,error;const bool copied=copyUserBackgroundImage(path,base/L"Assets",name,error);Gdiplus::GdiplusShutdown(token);if(!copied){message(error);return;}SetWindowTextW(GetDlgItem(window,67),name.c_str());select(GetDlgItem(window,64),3);}
+    if(skin){auto loaded=soluthm::skin::SkinLoader{}.load(path);if(!loaded){message(L"스킨을 읽을 수 없습니다. 기존 선택을 유지합니다.");return;}SetWindowTextW(GetDlgItem(window,60),path.c_str());refreshLauncherHitEffects();}
+    else {soluthm::SettingsGate gate(config);if(!gate.acquire()){message(L"게임을 종료한 뒤 이미지를 바꾸세요.");return;}ULONG_PTR token{};Gdiplus::GdiplusStartupInput startup;Gdiplus::GdiplusStartup(&token,&startup,nullptr);std::wstring name,error;const bool copied=copyUserBackgroundImage(path,base/L"Assets",name,error);Gdiplus::GdiplusShutdown(token);if(!copied){message(error);return;}SetWindowTextW(GetDlgItem(window,67),name.c_str());select(GetDlgItem(window,64),3);}
 }

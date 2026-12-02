@@ -30,7 +30,7 @@
 
 Release BmsPlayer.exe를 기존 경로 build-rmlui-song-list/Release/BmsPlayer.exe에 업데이트했다. 관련 테스트도 Release로 빌드했다.
 최종 5/5 통과, 총 7.40초:
-BmsCompatibilityTests / BmsCompatibilityPlaybackTests / BmsAudioTests / SevenManiaSkinBindingTests / SevenManiaSkinEditorSmoke.
+BmsCompatibilityTests / BmsCompatibilityPlaybackTests / BmsAudioTests / SoluthmSkinBindingTests / SoluthmSkinEditorSmoke.
 
 추가 확인 내용:
 - 상태 전이 20회 반복, 중복 시작/잘못된 전이/취소 후 완료 차단.

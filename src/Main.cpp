@@ -4,12 +4,12 @@
 #include <psapi.h>
 #include "ControllerDialog.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-#include "skin/SevenManiaSkinData.h"
+#include "skin/SoluthmSkinData.h"
 #include "skin/SkinApplication.h"
 #include "skin/SkinAnchors.h"
 #include "skin/lr2/Lr2Thumbnail.h"
-void emitSevenManiaSkinEvent(std::string_view event);
-void setSevenManiaSkinAnimationPaused(bool paused);
+void emitSoluthmSkinEvent(std::string_view event);
+void setSoluthmSkinAnimationPaused(bool paused);
 bool skinOwnsHud();
 bool skinOwnsJudgement();
 int selectSkinShortcutAt(int x,int y);
@@ -162,20 +162,20 @@ namespace {
 void beginPresentDiagnostics();void finishPresentDiagnostics();void prewarmPlayText();bool gPrewarmTextPending=false;
 void applyPresentTuning();void updateVblankAlignment();
 // Pacing toggles (env, read at startup):
-//   SEVENMANIA_CAP_VBLANK_PACING=0/1    FPS caps at a refresh multiple (default 1)
-//   SEVENMANIA_VSYNC_VBLANK_PACING=0/1  VSync mode (default 0)
-//   SEVENMANIA_VSYNC_READY_WAKE=0/1     VSync+aligned: on a busy queue, fall back to ready-signal
+//   SOLUTHM_CAP_VBLANK_PACING=0/1    FPS caps at a refresh multiple (default 1)
+//   SOLUTHM_VSYNC_VBLANK_PACING=0/1  VSync mode (default 0)
+//   SOLUTHM_VSYNC_READY_WAKE=0/1     VSync+aligned: on a busy queue, fall back to ready-signal
 //                                       painting for a while instead of waiting a refresh (default 1)
-//   SEVENMANIA_ALIGNED_STALL_CLASSIFIER=0/1  diagnostics: aligned loop-stall threshold (default 1)
-//   SEVENMANIA_VBLANK_PACING=1/0        legacy: both pacing toggles on/off
+//   SOLUTHM_ALIGNED_STALL_CLASSIFIER=0/1  diagnostics: aligned loop-stall threshold (default 1)
+//   SOLUTHM_VBLANK_PACING=1/0        legacy: both pacing toggles on/off
 bool gCapVblankPacing = true, gVsyncVblankPacing = false, gVsyncReadyWake = true, gAlignedStallClassifier = true;
 std::chrono::nanoseconds gVblankLead{std::chrono::microseconds(2000)};
 bool vblankPacingForMode();
-// No-input benchmark (SEVENMANIA_NO_INPUT_BENCHMARK=1): lane input ignored, every note MISS,
+// No-input benchmark (SOLUTHM_NO_INPUT_BENCHMARK=1): lane input ignored, every note MISS,
 // keysounds triggered at note time, gauge never ends the play, nothing is saved.
 bool gNoInputBenchmark = false;size_t gBenchmarkSoundIndex = 0;
-// Benchmark repeat: a chart the user starts is played SEVENMANIA_BENCH_REPEAT times in a row
-// (default 2, 0 = off), then the game closes itself (SEVENMANIA_BENCH_EXIT, default 1).
+// Benchmark repeat: a chart the user starts is played SOLUTHM_BENCH_REPEAT times in a row
+// (default 2, 0 = off), then the game closes itself (SOLUTHM_BENCH_EXIT, default 1).
 int gBenchmarkRepeat = 2, gBenchmarkPlays = 0;bool gBenchmarkExit = true, gBenchmarkAutoStarting = false;
 std::filesystem::path gBenchmarkChart;
 
@@ -420,7 +420,7 @@ bool gSkinMirrorUi = false;
 bool gCompositionEnabled{};
 bool gDirectCompositionEnabled = true;
 bool gLr2Stretch{};
-using sevenmania::skin::lr2::UpscaleFilter;
+using soluthm::skin::lr2::UpscaleFilter;
 UpscaleFilter gLr2UpscaleFilter{};
 constexpr std::array<const wchar_t*,4> lr2UpscaleLabels{
     L"기존 방식", L"Bicubic (쌍입방)", L"Nearest neighbor (최근접)", L"하이브리드 (SD · 실험적)"};
@@ -432,9 +432,9 @@ std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
 std::filesystem::path gLr2SelectFile;
-std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2SelectScene;
-std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2DecideScene;
-std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2ResultScene;
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2SelectScene;
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2DecideScene;
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2ResultScene;
 std::chrono::steady_clock::time_point gLr2ResultStart;
 std::chrono::steady_clock::time_point gLr2ResultExitStart;
 constexpr UINT_PTR ID_LR2_RESULT_ANIMATION=0xB58A;
@@ -449,15 +449,15 @@ void loadLr2Result();
 bool lr2DecideShowing();
 std::array<std::wstring,8> gLr2RuntimeErrors;
 // The LR2 picture that fills the gap while the GPU output is rebuilt between LR2 screens.
-sevenmania::Lr2FrameHold gLr2FrameHold;
+soluthm::Lr2FrameHold gLr2FrameHold;
 struct Lr2SceneLoad {
-    std::unique_ptr<sevenmania::skin::lr2::PreviewScene> scene;
-    std::vector<sevenmania::skin::lr2::Diagnostic> diagnostics;
+    std::unique_ptr<soluthm::skin::lr2::PreviewScene> scene;
+    std::vector<soluthm::skin::lr2::Diagnostic> diagnostics;
     std::wstring_view failure;
 };
-Lr2SceneLoad inspectLr2Scene(const std::filesystem::path& path,const sevenmania::skin::lr2::Options& options,
-    const sevenmania::skin::lr2::ScreenData* data=nullptr,unsigned width=0,unsigned height=0) {
-    using namespace sevenmania::skin::lr2;
+Lr2SceneLoad inspectLr2Scene(const std::filesystem::path& path,const soluthm::skin::lr2::Options& options,
+    const soluthm::skin::lr2::ScreenData* data=nullptr,unsigned width=0,unsigned height=0) {
+    using namespace soluthm::skin::lr2;
     try {
         auto result=parse(path,options);
         if(!result)return {{},std::move(result.diagnostics),L"스킨 파싱 실패"};
@@ -474,8 +474,8 @@ Lr2SceneLoad inspectLr2Scene(const std::filesystem::path& path,const sevenmania:
         return {{},{},L"스킨 로드 예외"};
     }
 }
-void reportLr2Failure(sevenmania::skin::lr2::ScreenType screen,const std::filesystem::path& path,
-                      std::wstring_view stage,const std::vector<sevenmania::skin::lr2::Diagnostic>& diagnostics={}) {
+void reportLr2Failure(soluthm::skin::lr2::ScreenType screen,const std::filesystem::path& path,
+                      std::wstring_view stage,const std::vector<soluthm::skin::lr2::Diagnostic>& diagnostics={}) {
     auto message=path.wstring()+L" · "+std::wstring(stage);
     for(const auto& diagnostic:diagnostics) {
         if(!diagnostic.error&&!diagnostic.message.starts_with("INCLUDE skipped"))continue;
@@ -488,21 +488,21 @@ void reportLr2Failure(sevenmania::skin::lr2::ScreenType screen,const std::filesy
     previous=message;
     OutputDebugStringW((message+L"\n").c_str());
 }
-sevenmania::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin);
+soluthm::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin);
 bool gLr2CommandLine{};      // LR2 skins came from the command line: this run only, not saved.
 bool gLr2SelectAttempted{};  // Cleared when the select skin or its options change.
 bool gLr2SkinsScanned{};
 bool gLr2SelectGpuFailed{};
 unsigned gLr2PlayWidth{},gLr2PlayHeight{};
-std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2PlayScene;
 struct Lr2PlayState {
-    // Indexed by SevenMania lane.
+    // Indexed by Soluthm lane.
     std::array<double,16> keyOn{},keyOff{},bomb{};
     std::array<int,5> counts{};
     std::vector<double> measurePositions;
     std::vector<float> visibleMeasures;
     // What the chart fixes for the whole play; a restart begins its frame from this again.
-    sevenmania::skin::lr2::PlayFrame frame,chartFrame;
+    soluthm::skin::lr2::PlayFrame frame,chartFrame;
     // The play skin's #FLIPRESULT, for the result screen that follows.
     bool flipResult{};
     double judgeAt=-1, start{}, gaugeUpAt=-1, gaugeFullAt=-1, previousGauge=-1, fullComboAt=-1;
@@ -539,7 +539,7 @@ struct Lr2PlayState {
     // Playhead seconds at which the last note (a long note's tail included) was judged, or -1.
     double allJudgedAt=-1;
     bool leadInFailed{};
-    sevenmania::skin::lr2::PlayLeadInTimes leadInTimes;
+    soluthm::skin::lr2::PlayLeadInTimes leadInTimes;
     double leadInAge() const {
         return leadInStart==std::chrono::steady_clock::time_point{}?-1.:
             std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-leadInStart).count();
@@ -562,7 +562,7 @@ bool gLr2GpuFailed{};
 SystemResources gSystemResources;
 bool gSongInfoVisible{};std::wstring gSongInfoText;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-sevenmania::skin::SkinDataProvider gSongInformationData;
+soluthm::skin::SkinDataProvider gSongInformationData;
 #endif
 bool gGpuFrame{}, gGpuNotePass{}, gGpuUnavailable{};
 int gGpuFrameAccumulator = 100;
@@ -657,8 +657,8 @@ HBITMAP gBgaBackplateBitmap{};
 HGDIOBJ gBgaBackplateOriginalBitmap{};
 void* gBgaBackplatePixels{};
 std::shared_ptr<const uint32_t> gDirectBgaFrame, gDirectBgaOverlay;
-std::shared_ptr<const BgaSourceImage> gDirectBgaSource; // GPU-scaled still (SEVENMANIA_BGA_GPU_SCALE)
-nv12::View gDirectBgaVideo; // NV12 video backdrop (SEVENMANIA_VIDEO_NV12)
+std::shared_ptr<const BgaSourceImage> gDirectBgaSource; // GPU-scaled still (SOLUTHM_BGA_GPU_SCALE)
+nv12::View gDirectBgaVideo; // NV12 video backdrop (SOLUTHM_VIDEO_NV12)
 template<class VideoFrame> nv12::View nv12ViewOf(const std::shared_ptr<VideoFrame>& frame) {
     nv12::View view;
     if (!frame || frame->nv12.size() != nv12::bytes(frame->sourceWidth, frame->sourceHeight)) return view;
@@ -905,7 +905,7 @@ JudgementProfile playJudgementProfile() {
 }
 const wchar_t* activeGaugeModeText() {
     if(gGaugeCompatibilityTest && ((gPlaying||gShowingResult)?gGrooveGauge.compatibilityActive():gGrooveGauge.hasCompatibilityOverride()))
-        return sevenmania::gauge_trial::trialKindName(gGrooveGauge.compatibilityKind());
+        return soluthm::gauge_trial::trialKindName(gGrooveGauge.compatibilityKind());
     return grooveGaugeModeName(playGaugeMode());
 }
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
@@ -1155,7 +1155,7 @@ bool applyLaneKeys(const std::array<UINT, 8>& keys) {
 
 void loadDisplaySettings() {
     if (gSettingsFile.empty()) return;
-    const auto startup=sevenmania::readStartupSettings(gSettingsFile);
+    const auto startup=soluthm::readStartupSettings(gSettingsFile);
     gBrowseBackgroundMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Background", 2, gSettingsFile.c_str())), 0, 3);
     gKeyModeFilter = bms::keyModeFilterFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"KeyMode", 0, gSettingsFile.c_str())));
     gDifficultyFilter = bms::difficultyFilterFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Difficulty", 0, gSettingsFile.c_str())));
@@ -1184,7 +1184,7 @@ void loadDisplaySettings() {
     const UINT legacyComposition = GetPrivateProfileIntW(L"Display", L"DirectComposition", 1, gSettingsFile.c_str());
     gDirectCompositionEnabled = legacyComposition != 0;
     gLr2Stretch = GetPrivateProfileIntW(L"Display",L"Lr2Stretch",0,gSettingsFile.c_str()) == 1;
-    gLr2UpscaleFilter = sevenmania::skin::lr2::upscaleFilterFromSetting(
+    gLr2UpscaleFilter = soluthm::skin::lr2::upscaleFilterFromSetting(
         GetPrivateProfileIntW(L"Display",L"Lr2UpscaleFilter",0,gSettingsFile.c_str()));
     gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"GpuRendering", legacyComposition, gSettingsFile.c_str()) != 0;
     gNoteSubpixel = GetPrivateProfileIntW(L"Display", L"NoteSubpixel", 1, gSettingsFile.c_str()) != 0;
@@ -1422,11 +1422,11 @@ void setJudgement(const std::wstring& text, COLORREF color) {
     else gJudgementPop.start(now);
     gJudgementUntil = now + std::chrono::milliseconds(850);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    emitSevenManiaSkinEvent("judgement");
+    emitSoluthmSkinEvent("judgement");
 #endif
     const bool poor = text.find(L"POOR") != std::wstring::npos || text.find(L"MISS") != std::wstring::npos;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if (poor) emitSevenManiaSkinEvent("combo.break");
+    if (poor) emitSoluthmSkinEvent("combo.break");
 #endif
     const bool bad = text.find(L"BAD") != std::wstring::npos;
     if (poor || bad) gFeedback.miss();
@@ -1544,7 +1544,7 @@ void showHoldJudgement(HoldResult result, int scoreUnits=1) {
 
 void lr2JudgeLane(std::size_t lane) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    gLr2Play.judgeSide=sevenmania::skin::lr2::lr2Side(gLr2Play.type,static_cast<int>(lane));
+    gLr2Play.judgeSide=soluthm::skin::lr2::lr2Side(gLr2Play.type,static_cast<int>(lane));
 #else
     (void)lane;
 #endif
@@ -1622,7 +1622,7 @@ void initializeSettingsPath() {
     gSettingsFile = executableFolder() / L"BmsPlayer-profile.ini";
     return;
 #endif
-    try { gSettingsFile=sevenmania::settingsPath(); } catch(...) { gSettingsFile.clear(); }
+    try { gSettingsFile=soluthm::settingsPath(); } catch(...) { gSettingsFile.clear(); }
 }
 
 void loadPlayRecords() { gPlayRecordStore.load(); }
@@ -1710,7 +1710,7 @@ void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     data.savedAt = static_cast<long long>(std::time(nullptr));
     data.events = gReplayRecorder.events();
     gReplayRecorder.reset(false);
-    if (!replayStore().saveFinished(data)) OutputDebugStringW(L"SevenMania: could not save the replay\n");
+    if (!replayStore().saveFinished(data)) OutputDebugStringW(L"Soluthm: could not save the replay\n");
 }
 
 int selectedGroupIndex() {
@@ -1787,7 +1787,7 @@ void tickBrowseMedia() {
 
 // Set while the song list and the hidden-files button wait for the LR2 select scene to cover them.
 bool gLr2SelectControlsHeld{};
-// True when the LR2 select scene will draw the coming select screen: SevenMania's controls must not
+// True when the LR2 select scene will draw the coming select screen: Soluthm's controls must not
 // show before it does.
 bool holdSelectControlsForLr2() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2486,7 +2486,7 @@ void showBrowseView() {
     gPaused = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // Quitting from the pause menu must not leave the skin animations frozen on the select screen.
-    setSevenManiaSkinAnimationPaused(false);
+    setSoluthmSkinAnimationPaused(false);
 #endif
     gGpuFrame = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2649,8 +2649,8 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
 
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 // The LR2 play screen for a chart's key mode, or nothing (battle and other modes have none).
-std::optional<sevenmania::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mode) {
-    using sevenmania::skin::lr2::ScreenType;
+std::optional<soluthm::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mode) {
+    using soluthm::skin::lr2::ScreenType;
     switch(mode) {
         case bms::ChartMode::SevenKey: return ScreenType::Play7Key;
         case bms::ChartMode::FiveKey: return ScreenType::Play5Key;
@@ -2660,8 +2660,8 @@ std::optional<sevenmania::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mo
         default: return std::nullopt;
     }
 }
-std::filesystem::path& lr2PlayFile(sevenmania::skin::lr2::ScreenType screen) {
-    using sevenmania::skin::lr2::ScreenType;
+std::filesystem::path& lr2PlayFile(soluthm::skin::lr2::ScreenType screen) {
+    using soluthm::skin::lr2::ScreenType;
     switch(screen) {
         case ScreenType::Play5Key: return gLr2Play5File;
         case ScreenType::Play14Key: return gLr2Play14File;
@@ -2671,10 +2671,10 @@ std::filesystem::path& lr2PlayFile(sevenmania::skin::lr2::ScreenType screen) {
     }
 }
 // Defined in Lr2SelectHost.inl: the chart's fixed play-screen state, and its texts and pictures.
-void fillLr2PlayChartState(sevenmania::skin::lr2::PlayFrame& frame,const bms::Chart& chart);
-sevenmania::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart);
+void fillLr2PlayChartState(soluthm::skin::lr2::PlayFrame& frame,const bms::Chart& chart);
+soluthm::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart);
 void loadLr2PlaySkin(const bms::Chart& chart) {
-    using namespace sevenmania::skin::lr2;
+    using namespace soluthm::skin::lr2;
     gLr2PlayScene.reset();
     gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;
@@ -2748,7 +2748,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     }
 }
 #endif
-RECT playBgaCanvas(int width,int height,const sevenmania::skin::lr2::FrameScale* upscale=nullptr) noexcept {
+RECT playBgaCanvas(int width,int height,const soluthm::skin::lr2::FrameScale* upscale=nullptr) noexcept {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene&&!gLr2GpuFailed&&gLr2PlayScene->hasBga()) {
         if(upscale)if(const int size=gLr2PlayScene->outputBgaCanvasSize(*upscale);size>0)return {0,0,size,size};
@@ -3162,7 +3162,7 @@ presentdiag::Config currentPresentConfig() {
     c.width = gWindowWidth; c.height = gWindowHeight;
     {
         wchar_t label[128]{};
-        const DWORD n = GetEnvironmentVariableW(L"SEVENMANIA_DIAG_VARIANT", label, 128);
+        const DWORD n = GetEnvironmentVariableW(L"SOLUTHM_DIAG_VARIANT", label, 128);
         std::string variant;
         if (n && n < 128) for (const wchar_t* p = label; *p; ++p) if (*p < 128 && *p != L'"' && *p != L',') variant += char(*p);
         c.variant = (variant.empty() ? std::string("default") : variant) +
@@ -3195,9 +3195,9 @@ presentdiag::Config currentPresentConfig() {
     return c;
 }
 // Experimental pacing switches, read once at startup (A/B runs via tools/Start-PresentVariant.ps1).
-//   SEVENMANIA_VBLANK_PACING=1      align frame starts to DWM vblanks (VSync, or cap <= refresh)
-//   SEVENMANIA_VBLANK_LEAD_US=2000  start that long before the target vblank
-//   SEVENMANIA_FRAME_LATENCY=2      output queue depth (default 1)
+//   SOLUTHM_VBLANK_PACING=1      align frame starts to DWM vblanks (VSync, or cap <= refresh)
+//   SOLUTHM_VBLANK_LEAD_US=2000  start that long before the target vblank
+//   SOLUTHM_FRAME_LATENCY=2      output queue depth (default 1)
 long long environmentInteger(const wchar_t* name, long long fallback) {
     wchar_t text[32]{};
     const DWORD n = GetEnvironmentVariableW(name, text, 32);
@@ -3207,18 +3207,18 @@ long long environmentInteger(const wchar_t* name, long long fallback) {
 }
 bool vblankPacingForMode() { return gTargetFps == vsyncFps ? gVsyncVblankPacing : gCapVblankPacing; }
 void applyPresentTuning() {
-    const long long legacy = environmentInteger(L"SEVENMANIA_VBLANK_PACING", -1);
-    gCapVblankPacing = environmentInteger(L"SEVENMANIA_CAP_VBLANK_PACING", legacy >= 0 ? legacy : 1) == 1;
-    gVsyncVblankPacing = environmentInteger(L"SEVENMANIA_VSYNC_VBLANK_PACING", legacy >= 0 ? legacy : 0) == 1;
-    gVsyncReadyWake = environmentInteger(L"SEVENMANIA_VSYNC_READY_WAKE", 1) == 1;
-    gAlignedStallClassifier = environmentInteger(L"SEVENMANIA_ALIGNED_STALL_CLASSIFIER", 1) == 1;
-    gNoInputBenchmark = environmentInteger(L"SEVENMANIA_NO_INPUT_BENCHMARK", 0) == 1;
-    BgaRaster::gpuSourceEnabled = environmentInteger(L"SEVENMANIA_BGA_GPU_SCALE", 0) == 1;
-    VideoBga::nv12Output = environmentInteger(L"SEVENMANIA_VIDEO_NV12", 1) == 1; // default on (measured: fewer hitches, 3.1 MB vs 8.3 MB per 1080p frame)
-    gBenchmarkRepeat = static_cast<int>(std::clamp<long long>(environmentInteger(L"SEVENMANIA_BENCH_REPEAT", 2), 0, 100));
-    gBenchmarkExit = environmentInteger(L"SEVENMANIA_BENCH_EXIT", 1) == 1;
-    gVblankLead = std::chrono::microseconds(std::clamp<long long>(environmentInteger(L"SEVENMANIA_VBLANK_LEAD_US", 2000), 200, 8000));
-    gCompositionPresenter.setFrameLatency(static_cast<unsigned>(std::clamp<long long>(environmentInteger(L"SEVENMANIA_FRAME_LATENCY", 1), 1, 3)));
+    const long long legacy = environmentInteger(L"SOLUTHM_VBLANK_PACING", -1);
+    gCapVblankPacing = environmentInteger(L"SOLUTHM_CAP_VBLANK_PACING", legacy >= 0 ? legacy : 1) == 1;
+    gVsyncVblankPacing = environmentInteger(L"SOLUTHM_VSYNC_VBLANK_PACING", legacy >= 0 ? legacy : 0) == 1;
+    gVsyncReadyWake = environmentInteger(L"SOLUTHM_VSYNC_READY_WAKE", 1) == 1;
+    gAlignedStallClassifier = environmentInteger(L"SOLUTHM_ALIGNED_STALL_CLASSIFIER", 1) == 1;
+    gNoInputBenchmark = environmentInteger(L"SOLUTHM_NO_INPUT_BENCHMARK", 0) == 1;
+    BgaRaster::gpuSourceEnabled = environmentInteger(L"SOLUTHM_BGA_GPU_SCALE", 0) == 1;
+    VideoBga::nv12Output = environmentInteger(L"SOLUTHM_VIDEO_NV12", 1) == 1; // default on (measured: fewer hitches, 3.1 MB vs 8.3 MB per 1080p frame)
+    gBenchmarkRepeat = static_cast<int>(std::clamp<long long>(environmentInteger(L"SOLUTHM_BENCH_REPEAT", 2), 0, 100));
+    gBenchmarkExit = environmentInteger(L"SOLUTHM_BENCH_EXIT", 1) == 1;
+    gVblankLead = std::chrono::microseconds(std::clamp<long long>(environmentInteger(L"SOLUTHM_VBLANK_LEAD_US", 2000), 200, 8000));
+    gCompositionPresenter.setFrameLatency(static_cast<unsigned>(std::clamp<long long>(environmentInteger(L"SOLUTHM_FRAME_LATENCY", 1), 1, 3)));
 }
 void updateVblankAlignment() {
     if (!vblankPacingForMode()) { gFramePacer.clearVblank(); return; }
@@ -3241,9 +3241,9 @@ void beginPresentDiagnostics() {
         const auto& notes = gCharts[gActiveChartIndex].notes; // skip notes before the start (practice)
         while (gBenchmarkSoundIndex < notes.size() && notes[gBenchmarkSoundIndex].timeSeconds < gPlayhead - 0.05) ++gBenchmarkSoundIndex;
     }
-    // SEVENMANIA_SKIP_UNCHANGED_UPLOADS=1 opts into skipping unchanged HUD/overlay uploads (A/B runs).
+    // SOLUTHM_SKIP_UNCHANGED_UPLOADS=1 opts into skipping unchanged HUD/overlay uploads (A/B runs).
     wchar_t skip[8]{};
-    const DWORD skipLength = GetEnvironmentVariableW(L"SEVENMANIA_SKIP_UNCHANGED_UPLOADS", skip, 8);
+    const DWORD skipLength = GetEnvironmentVariableW(L"SOLUTHM_SKIP_UNCHANGED_UPLOADS", skip, 8);
     gCompositionPresenter.setSkipUnchangedUploads(skipLength && skip[0] == L'1');
     gPresentDiag.begin(currentPresentConfig(), gCompositionPresenter.deferredFrames());
     gDiagLastPaintEntry = {}; gDiagLoopGapMs = 0; gDiagBgaRebuilt = false;
@@ -3259,7 +3259,7 @@ void finishPresentDiagnostics() {
     if (gActiveChartIndex >= 0 && gActiveChartIndex < int(gCharts.size())) {
         const auto name = gCharts[gActiveChartIndex].path.filename().u8string(); chart.assign(name.begin(), name.end());
     }
-    try { presentdiag::append(sevenmania::settingsPath().parent_path() / L"presentation-diagnostics.csv", chart, summary); } catch (...) {}
+    try { presentdiag::append(soluthm::settingsPath().parent_path() / L"presentation-diagnostics.csv", chart, summary); } catch (...) {}
 }
 void notePresentFallback() { gPresentDiag.fallback(gCompositionPresenter.lastFailureStage(), gCompositionPresenter.lastFailureResult()); }
 void notePresentSubmitted(bool gpu) { if (gPaused) gPresentDiag.gap(); else if (gPlaying) gPresentDiag.submitted(gpu); }
@@ -3402,10 +3402,10 @@ void frameRect(HDC dc, RECT rect, COLORREF color) {
 }
 
 #include "LaneSeparator.inl"
-using sevenmania::skin::NotePart;
-sevenmania::skin::NoteImages gNoteImages;
+using soluthm::skin::NotePart;
+soluthm::skin::NoteImages gNoteImages;
 
-bool drawNoteImage(HDC dc, const sevenmania::skin::NoteImages::Image* image,
+bool drawNoteImage(HDC dc, const soluthm::skin::NoteImages::Image* image,
     int left, double top, int right, double bottom, const RECT& clip, float opacity = 1.0f) {
     if (!image) return false;
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
@@ -3819,7 +3819,7 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
         const int i=selectedIndex();if(i<0||i>=int(gCharts.size()))return true;
         auto chart=gCharts[i];if(chart.catalogOnly)chart=bms::BmsParser().parse(chart.path).chart;
         size_t normal=0,holds=0;for(const auto& n:chart.notes)(n.longNote()?holds:normal)++;
-        using namespace sevenmania::skin;gSongInformationData.beginFrame(ScreenKind::SongInformation);
+        using namespace soluthm::skin;gSongInformationData.beginFrame(ScreenKind::SongInformation);
         gSongInformationData.setWide(BindingId::SongTitle,chart.title);gSongInformationData.setWide(BindingId::SongArtist,chart.artist);gSongInformationData.setWide(BindingId::SongGenre,chart.genre);gSongInformationData.setWide(BindingId::ChartLevelText,chart.playLevel);
         gSongInformationData.set(BindingId::SongBpm,chart.initialBpm);gSongInformationData.set(BindingId::InfoNormalNotes,std::int64_t(normal));gSongInformationData.set(BindingId::InfoLongNotes,std::int64_t(holds));gSongInformationData.set(BindingId::InfoDuration,chart.durationSeconds);gSongInformationData.endFrame();
         gSongInfoText=chart.title+L"\n\n"+chart.artist+L"\n"+chart.genre+L"\nBPM  "+number(chart.initialBpm,1)+L"\n"+bms::BmsParser::modeLabel(chart.mode)+L"   LEVEL "+chart.playLevel+L"\n일반 노트  "+std::to_wstring(normal)+L"   롱노트  "+std::to_wstring(holds)+L"\n채보 길이  "+number(chart.durationSeconds,1)+L"초\n\nEsc 또는 클릭으로 닫기";
@@ -4017,9 +4017,9 @@ void requestResultExit(bool clickSound=false) {
         const auto now=std::chrono::steady_clock::now();
         if(gLr2ResultExitStart!=std::chrono::steady_clock::time_point{}||gLr2ResultStart==std::chrono::steady_clock::time_point{})return;
         // The first key shows the score update (timer 152) early; once it has been up long enough a key leaves.
-        using sevenmania::skin::lr2::ResultKey;
+        using soluthm::skin::lr2::ResultKey;
         const double elapsed=std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count();
-        switch(sevenmania::skin::lr2::resultKey(gLr2ResultScene->resultInput(),elapsed,gLr2ResultKeyAt)) {
+        switch(soluthm::skin::lr2::resultKey(gLr2ResultScene->resultInput(),elapsed,gLr2ResultKeyAt)) {
             case ResultKey::ShowUpdate:
                 if(clickSound)gAudio.triggerEffect(L"click");
                 gLr2ResultKeyAt=elapsed;
@@ -4831,7 +4831,7 @@ bool skinNeedsJudgementText(){return gSkinApplication.needsJudgementText();}
 bool skinCoversLegacySlots(int left,int top,int right,int bottom){return gSkinApplication.coversLegacySlots(left,top,right,bottom);}
 // The skin shows the (live) key names itself when its gear has guide elements for this key mode.
 // The skin has a native gear for this key mode, so it (not the engine deck) draws the buttons.
-bool skinGearForMode(int gearMode){return gSkinApplication.active()&&gSkinApplication.supports(sevenmania::skin::ScreenKind::Play)&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
+bool skinGearForMode(int gearMode){return gSkinApplication.active()&&gSkinApplication.supports(soluthm::skin::ScreenKind::Play)&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 bool skinDrawsKeyGuides(int gearMode){return gSkinApplication.hasKeyGuides()&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 void prepareSkinForPlayback(){
     const bool gpuNotes = !hybridRendererEnabled && !gNoteImages.empty();
@@ -4848,19 +4848,19 @@ void prepareSkinForPlayback(){
     gGpuFrame=previous;
 }
 bool drawPreparingSkin(HDC dc){
-    if(!gSkinApplication.active()||!gSkinApplication.supports(sevenmania::skin::ScreenKind::Play))return false;
+    if(!gSkinApplication.active()||!gSkinApplication.supports(soluthm::skin::ScreenKind::Play))return false;
     RECT bounds{0,0,gWindowWidth,gWindowHeight};FillRect(dc,&bounds,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
     updateSkinJudgementAnchor();
-    return captureSevenManiaSkinData(gSkinData)&&gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
+    return captureSoluthmSkinData(gSkinData)&&gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
 }
 bool preparingSkinAnimated(){return gSkinApplication.animating()||gSkinApplication.scrolling();}
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
-void emitSevenManiaSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
-void setSevenManiaSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
-bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
+void emitSoluthmSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
+void setSoluthmSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
+bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     HUD_SCOPE(Snapshot);
     if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;
-    using namespace sevenmania::skin;
+    using namespace soluthm::skin;
     const auto screen=(gPlaying||gPlaybackLoad.preparing())?ScreenKind::Play:gShowingResult?ScreenKind::Result:ScreenKind::Select;
     provider.beginFrame(screen);
     if(screen==ScreenKind::Select){

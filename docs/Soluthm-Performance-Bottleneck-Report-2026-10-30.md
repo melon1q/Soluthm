@@ -1,4 +1,4 @@
-# SevenMania 성능 병목 조사 및 해결 방안
+# Soluthm 성능 병목 조사 및 해결 방안
 
 작성일: 2026-10-30 · 범위: 현재 작업 트리의 정적 분석 및 기존 실험 보고서 검토
 기준 HEAD: a4faa75. 커밋되지 않은 Main.cpp/TextRasterCache.h 등의 변경도 현재 상태 그대로 읽었다.

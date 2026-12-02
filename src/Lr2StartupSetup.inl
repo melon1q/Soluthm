@@ -1,7 +1,7 @@
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 namespace {
 constexpr wchar_t lr2SetupSite[]=L"https://m1spark20beta.sakura.ne.jp/skin_Download.php";
-constexpr wchar_t lr2SetupMessage[]=L"SevenMania는 LR2 스킨이 필요합니다.\nAssets\\Skins에 LR2 스킨 파일을 넣어주세요";
+constexpr wchar_t lr2SetupMessage[]=L"Soluthm는 LR2 스킨이 필요합니다.\nAssets\\Skins에 LR2 스킨 파일을 넣어주세요";
 
 struct Lr2StartupWindow {
     RECT link{};
@@ -89,7 +89,7 @@ LRESULT CALLBACK lr2StartupWindowProc(HWND window,UINT message,WPARAM wParam,LPA
 }
 
 bool showLr2StartupSetup(HINSTANCE instance,int show) {
-    constexpr wchar_t className[]=L"SevenManiaLr2StartupWindow";
+    constexpr wchar_t className[]=L"SoluthmLr2StartupWindow";
     WNDCLASSW cls{};
     cls.lpfnWndProc=lr2StartupWindowProc;
     cls.hInstance=instance;
@@ -98,7 +98,7 @@ bool showLr2StartupSetup(HINSTANCE instance,int show) {
     cls.lpszClassName=className;
     if(!RegisterClassW(&cls)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
     Lr2StartupWindow state;
-    const auto window=CreateWindowW(className,L"SevenMania",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
+    const auto window=CreateWindowW(className,L"Soluthm",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
         CW_USEDEFAULT,CW_USEDEFAULT,960,640,nullptr,nullptr,instance,&state);
     if(!window)return false;
     ShowWindow(window,show);

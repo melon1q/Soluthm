@@ -1,7 +1,7 @@
 #pragma once
 #include <algorithm>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 // The LR2 play screen before the song: the scene (timer 0) starts when the skin first appears,
 // loading is shown from LOADSTART for at least LOADEND milliseconds, READY (timer 40) starts when
 // both the load and that minimum are over, and the song (timer 41) starts PLAYSTART later.

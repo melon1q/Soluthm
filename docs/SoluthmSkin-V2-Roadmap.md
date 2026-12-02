@@ -5,16 +5,16 @@
 
 ## 1. 한 줄 요약
 
-`.semaskin` v2는 **LR2 스킨 문법(`.lr2skin`)의 상위집합**이다. 기존 LR2 파서·렌더러를 그대로 재활용하고, ZIP 컨테이너(v1의 `SkinZip`)에 담아 배포하며, SevenMania 전용 기능은 **이름 있는 확장 명령**으로 더한다. v1(JSON)은 한동안 병행 지원한 뒤 정리한다.
+`.semaskin` v2는 **LR2 스킨 문법(`.lr2skin`)의 상위집합**이다. 기존 LR2 파서·렌더러를 그대로 재활용하고, ZIP 컨테이너(v1의 `SkinZip`)에 담아 배포하며, Soluthm 전용 기능은 **이름 있는 확장 명령**으로 더한다. v1(JSON)은 한동안 병행 지원한 뒤 정리한다.
 
 ### 우선순위 변경 (2026-11-24)
 
-**첫 번째 목표는 `.lr2skin`을 SevenMania의 기본 스킨 규격으로 승격하는 것이다(L1).** 컨테이너(ZIP)·v2 포맷·확장 명령은 그 뒤로 미룬다. 순서는 `M0 → L1 → L2 → M1 → M2 → M3 → M4 → M5 → M6 → M7`이며, 새 단계 L1·L2는 §5에서 정의한다. 이 순서에서 semaskin v1은 **신규 기능 없이 동결**한다(버그 수정만).
+**첫 번째 목표는 `.lr2skin`을 Soluthm의 기본 스킨 규격으로 승격하는 것이다(L1).** 컨테이너(ZIP)·v2 포맷·확장 명령은 그 뒤로 미룬다. 순서는 `M0 → L1 → L2 → M1 → M2 → M3 → M4 → M5 → M6 → M7`이며, 새 단계 L1·L2는 §5에서 정의한다. 이 순서에서 semaskin v1은 **신규 기능 없이 동결**한다(버그 수정만).
 
 ## 2. 목표와 비목표
 
 목표
-- 제작자가 만든 LR2 스킨을 **수정 없이** SevenMania에서 쓴다(지금도 가능, 계속 유지).
+- 제작자가 만든 LR2 스킨을 **수정 없이** Soluthm에서 쓴다(지금도 가능, 계속 유지).
 - LR2 스킨을 `.semaskin`으로 포팅할 때 배워야 할 것을 최소화한다(추가 명령만 배우면 됨).
 - FHD·QHD 등 고해상도 스킨과 UTF-8, 안전한 ZIP 배포를 기본 지원한다.
 - 파서·렌더러·설정 UI를 한 벌로 유지해 유지보수 비용을 줄인다.
@@ -32,26 +32,26 @@
 | LR2 파서 | 파일 시스템 경로 기반. CP932 엄격 디코딩. `IF`/`INCLUDE`/`CUSTOM*`, 한도(파일 4MiB·명령 10만 개). 헤더에 `width/height`가 있고 생략하면 SD | `src/skin/lr2/Lr2Parser.{h,cpp}`, `docs/Lr2SkinPhase1.md` |
 | LR2 렌더·상태 | 선곡·결정·플레이(5/7/9/10/14키)·결과 | `Lr2Preview.cpp`(약 2k줄), `Lr2ScreenState.h`, `Lr2PlayTimeline.h`, `docs/Lr2SkinCompatibility.md` |
 | LR2 스킨 목록·설정 | `.lr2skin` 폴더 탐색, 화면별 선택, 스킨별 선택값 | `Lr2SkinLibrary.h`, `Lr2SkinConfig.h`, `src/Lr2SkinSettings.inl` |
-| semaskin v1 | ZIP+JSON. 요소 Image/Text/Number/Sprite/Box. 화면 6종(Select, Play, Result, SongInformation, SongIntro, SettingsSummary) | `src/skin/SkinPackage.h`, `docs/SevenManiaSkinFormat-v1.md` |
+| semaskin v1 | ZIP+JSON. 요소 Image/Text/Number/Sprite/Box. 화면 6종(Select, Play, Result, SongInformation, SongIntro, SettingsSummary) | `src/skin/SkinPackage.h`, `docs/SoluthmSkinFormat-v1.md` |
 | v1 부가 기능 | 바인딩 레지스트리, 키프레임 애니메이션, HUD 이미지(판정·콤보), 기어 모드, 에디터 | `SkinData.h`, `SkinAnimation.h`, `SkinHudImages.h`, `GearMode.h`, `src/editor/` |
 | 컨테이너 | ZIP32(Stored/Deflate), 메모리 전용 해제, 경로·크기·압축비 검증 | `SkinZip.cpp`, `SkinLoader.cpp` |
 
 기본 스킨 현황(2026-11-24 확인):
 - 저장소에 추적되는 `.lr2skin`은 **0개**다. `Theme/`(LR2 테마 사본)는 untracked이므로 배포물에 포함되지 않는다. 기본 스킨은 `Assets/Skins/DefaultSkin/DefaultReference.semaskin`이다(`src/LauncherSkinSettings.inl:58,95`, `src/SkinApplicationHost.inl:80`).
-- LR2 스킨은 화면별 슬롯에서 사용자가 고를 때만 쓰이고, 슬롯이 비어 있으면 SevenMania 스킨으로 돌아간다(`Lr2SkinCompatibility.md`). LR2 경로는 GPU(컴포지션)가 필요하다.
+- LR2 스킨은 화면별 슬롯에서 사용자가 고를 때만 쓰이고, 슬롯이 비어 있으면 Soluthm 스킨으로 돌아간다(`Lr2SkinCompatibility.md`). LR2 경로는 GPU(컴포지션)가 필요하다.
 
 핵심 관찰 두 가지.
 1. LR2 파서는 `std::filesystem` 경로를 직접 열기 때문에 ZIP 메모리 안의 파일을 읽지 못한다. **가상 파일 계층**이 v2의 첫 기반 작업이다.
-2. v1은 LR2에 없는 SevenMania 고유 기능(위 "v1 부가 기능"과 추가 화면 3종)을 가지고 있다. v2의 확장 명령은 이를 **모두 표현할 수 있어야** v1을 정리할 수 있다.
+2. v1은 LR2에 없는 Soluthm 고유 기능(위 "v1 부가 기능"과 추가 화면 3종)을 가지고 있다. v2의 확장 명령은 이를 **모두 표현할 수 있어야** v1을 정리할 수 있다.
 
 ## 4. 설계 원칙
 
 1. **엄격한 상위집합.** LR2 의미를 바꾸지 않는다. 확장은 추가와 완화(UTF-8, 해상도 등)만 한다.
-2. **파서는 하나.** 방언 플래그(`Dialect::Lr2` / `Dialect::SevenMania`)로 분기한다. `.lr2skin`은 지금과 동일하게 읽는다.
+2. **파서는 하나.** 방언 플래그(`Dialect::Lr2` / `Dialect::Soluthm`)로 분기한다. `.lr2skin`은 지금과 동일하게 읽는다.
 3. **확장은 이름으로.** 숫자 타이머·옵션 ID를 새로 점유하지 않는다. 확장 명령은 `#SM_` 접두사, 파일 헤더에 `#SM_VERSION`으로 버전을 선언한다.
 4. **원본 LR2가 모르는 줄은 무시되게.** 같은 본문을 원본 LR2에서도 열 수 있으려면 이 성질이 필요하다(확인 필요: 원본 LR2의 미지 명령 처리). 단, 컨테이너(ZIP)는 원본 LR2가 읽지 못하므로 이 호환은 `.lr2skin` 폴더 배포에만 의미가 있다.
 5. **안전한 컨테이너.** v1의 ZIP 검증·한도를 그대로 재사용한다. 디스크 추출 없음.
-6. **단계마다 회귀 기준선.** 기존 LR2 테스트(`SevenManiaLr2ParserTests`, `SevenManiaLr2PreviewTests`)의 출력이 변하면 그 단계는 실패다.
+6. **단계마다 회귀 기준선.** 기존 LR2 테스트(`SoluthmLr2ParserTests`, `SoluthmLr2PreviewTests`)의 출력이 변하면 그 단계는 실패다.
 
 ## 5. 단계별 계획
 
@@ -59,7 +59,7 @@
 
 ### M0 — 설계 확정 (S)
 - 이 문서의 "미결정 사항"(§7)을 결정한다.
-- `docs/SevenManiaSkinFormat-v2.md` 초안: 매니페스트, 본문 파일 규칙, 확장 명령 목록 골격.
+- `docs/SoluthmSkinFormat-v2.md` 초안: 매니페스트, 본문 파일 규칙, 확장 명령 목록 골격.
 - **회귀 기준선 확보:** 현재 `Theme/LR2/**`(기본 테마)로 파서 출력(명령 목록·진단)과 `Lr2PreviewTests`의 프레임 캡처를 기록한다. 이후 모든 단계의 "LR2 출력 불변" 기준이 된다.
 - 산출물: 설계 문서, 기준선 데이터. 코드 변경 없음.
 
@@ -68,14 +68,14 @@
 **직접 만든 기본 스킨을 번들한다(2026-11-24 결정, 첫 조각: 7KEY 플레이).** `tools/GenerateLr2DefaultSkin.py`가 그림과
 `Assets/Skins/Lr2Default/Play/play_7.lr2skin`(1920×1080)을 생성하고, 빌드가 이 폴더를 실행 파일 옆 `Assets/Skins/Lr2Default`로 복사한다.
 새 설정의 첫 실행 설정은 `Assets/Skins`를 검색해 화면별로 스킨을 지정하는데, 번들 스킨이 맡는 화면(지금은 7KEY 플레이)은
-다른 설치 스킨보다 번들 스킨을 우선한다. 번들이 없는 화면은 다른 설치 스킨, 그것도 없으면 SevenMania 스킨을 쓴다.
-번들 스킨이 있으므로 설치 안내 화면은 번들 폴더까지 지워진 경우에만 나온다(그 전의 임시 HD 번들 `@SevenMania/Play7`은 계속 무시한다).
+다른 설치 스킨보다 번들 스킨을 우선한다. 번들이 없는 화면은 다른 설치 스킨, 그것도 없으면 Soluthm 스킨을 쓴다.
+번들 스킨이 있으므로 설치 안내 화면은 번들 폴더까지 지워진 경우에만 나온다(그 전의 임시 HD 번들 `@Soluthm/Play7`은 계속 무시한다).
 설치 안내 화면에서 스킨의 압축을 해당 폴더에 풀고 **다시 검색**을 누르면 설치된 스킨을 화면별로 지정하고 게임을 시작한다.
 기존 설정은 현재 선택값을 유지한다. 선택된 스킨 파일이 모두 사라지고 `Assets/Skins`에도 지원되는 스킨이 없으면 설치 안내를 다시 표시한다. 스킨 설정에서는 이전 `Theme/` 폴더도 계속 검색한다.
 
 M0 직후에 한다. 포맷 변경 없이 "기본값과 기준 문서"만 바꾸므로 가장 위험이 낮고 가치가 가장 크다.
 - **재배포 가능한 기본 LR2 스킨 확보.** 지금 저장소에는 번들 `.lr2skin`이 없다. 선택지:
-  (a) SevenMania용으로 직접 만든 LR2 형식 기본 스킨(권장: 라이선스 문제 없음, 엔진이 지원하는 기능만 쓴다),
+  (a) Soluthm용으로 직접 만든 LR2 형식 기본 스킨(권장: 라이선스 문제 없음, 엔진이 지원하는 기능만 쓴다),
   (b) 기존 LR2 테마를 번들(라이선스 확인 전에는 하지 않는다. `Theme/`는 지금 git 추적 대상이 아니다).
   이 결정이 L1의 최대 선행 조건이다(§7 1번).
 - **기본 스킨 제작 (결정: 직접 제작, 7KEY 플레이 완료).**
@@ -91,18 +91,18 @@ M0 직후에 한다. 포맷 변경 없이 "기본값과 기준 문서"만 바꾸
     3. 선곡(바, 레벨·램프·랭크, 옵션 패널). 가장 복잡하다.
     4. 결정.
     5. 5·14·10·9키 플레이(7KEY에서 파생).
-  - 검증: `--lr2-preview` 미리보기, `SevenManiaLr2PreviewTests`, 파서 진단에 경고·오류 0.
+  - 검증: `--lr2-preview` 미리보기, `SoluthmLr2PreviewTests`, 파서 진단에 경고·오류 0.
   - 한 조각이 끝나면 그 화면의 슬롯 기본값만 먼저 전환할 수 있다(미결정 0-1).
-- **기본값 전환.** 화면별 슬롯(7·5·14·10·9키 플레이, 선곡, 결정, 결과)의 기본값을 번들 LR2 스킨으로 한다. 지금은 빈 슬롯이 SevenMania 스킨을 뜻한다(`src/Lr2SkinSettings.inl`, `src/LauncherSkinSettings.inl`). 기존 사용자 설정(이미 고른 스킨, "사용 안 함")은 존중한다. 처음 실행하는 설정에만 새 기본값을 적용한다.
-- **폴백 유지.** GPU 컴포지션을 쓸 수 없거나 스킨이 사라지거나 로드에 실패하면 지금처럼 SevenMania 스킨으로 돌아간다(`Lr2SkinCompatibility.md`의 범위 항목). 폴백이 동작하는지 테스트로 고정한다.
+- **기본값 전환.** 화면별 슬롯(7·5·14·10·9키 플레이, 선곡, 결정, 결과)의 기본값을 번들 LR2 스킨으로 한다. 지금은 빈 슬롯이 Soluthm 스킨을 뜻한다(`src/Lr2SkinSettings.inl`, `src/LauncherSkinSettings.inl`). 기존 사용자 설정(이미 고른 스킨, "사용 안 함")은 존중한다. 처음 실행하는 설정에만 새 기본값을 적용한다.
+- **폴백 유지.** GPU 컴포지션을 쓸 수 없거나 스킨이 사라지거나 로드에 실패하면 지금처럼 Soluthm 스킨으로 돌아간다(`Lr2SkinCompatibility.md`의 범위 항목). 폴백이 동작하는지 테스트로 고정한다.
 - **LR2에 없는 화면.** SongInformation·SongIntro·SettingsSummary와 HUD·기어 모드 등은 semaskin v1/네이티브 구현을 그대로 쓴다. 이 부분은 M4에서 확장 명령으로 옮긴다.
-- **규격 선언.** `Lr2SkinCompatibility.md`를 스킨 규격의 기준 문서로, `SevenManiaSkinFormat-v1.md`를 "기존 확장 포맷(동결)"로 상태 표기를 바꾼다. 프로젝트 가이드(`SevenMania-Project-Guide.md`)와 설정·스킨 선택 화면의 문구도 LR2를 먼저 보이게 한다.
-- 검증: 설정 파일이 없는 상태에서 처음 실행해 모든 화면이 기본 LR2 스킨으로 나오는지 확인, GPU 불가·스킨 삭제 폴백, 기존 설정 보존, `SevenManiaLr2SkinSettingsTests`와 기존 스킨 테스트 전체 통과.
+- **규격 선언.** `Lr2SkinCompatibility.md`를 스킨 규격의 기준 문서로, `SoluthmSkinFormat-v1.md`를 "기존 확장 포맷(동결)"로 상태 표기를 바꾼다. 프로젝트 가이드(`Soluthm-Project-Guide.md`)와 설정·스킨 선택 화면의 문구도 LR2를 먼저 보이게 한다.
+- 검증: 설정 파일이 없는 상태에서 처음 실행해 모든 화면이 기본 LR2 스킨으로 나오는지 확인, GPU 불가·스킨 삭제 폴백, 기존 설정 보존, `SoluthmLr2SkinSettingsTests`와 기존 스킨 테스트 전체 통과.
 - 위험: 첫 인상이 LR2 스킨 품질에 좌우된다. LR2 경로의 GPU 요구가 낮은 사양에서 폴백 빈도를 높일 수 있다.
 
 ### L2 — 기본 스킨이 요구하는 호환 갭 메우기 (M)
 - L1에서 번들한 기본 스킨과 대표 LR2 스킨이 쓰는 기능 중 `Lr2SkinCompatibility.md`에서 "없음"/"고정"으로 남은 것을 우선순위로 정리하고, 엔진 쪽 지원이 쉬운 것부터 채운다(확인 필요: 우선순위는 실제 스킨 사용 빈도로 정한다).
-- 지원할 수 없는 항목은 문서에 명시하고 스킨 제작 가이드에 "SevenMania에서 쓰지 말 것" 목록으로 둔다.
+- 지원할 수 없는 항목은 문서에 명시하고 스킨 제작 가이드에 "Soluthm에서 쓰지 말 것" 목록으로 둔다.
 - 진단: 로드 시 미지원 명령 경고를 사용자가 볼 수 있게(기존 `Lr2Diagnostics.h` 활용).
 
 ### M1 — 파서 기반 작업 (M)
@@ -110,7 +110,7 @@ M0 직후에 한다. 포맷 변경 없이 "기본값과 기준 문서"만 바꾸
   - 기존 경로 격리 규칙(`LR2files` 상위 탐색, `..` 차단, 와일드카드 규칙)을 VFS 쪽으로 옮기되 동작은 동일하게 유지.
 - **인코딩 정책.** 본문 디코딩을 주입식으로: `.lr2skin`은 CP932 엄격(현행), v2는 UTF-8(BOM 허용)이 기본이며 헤더 선언으로 CP932도 허용할지는 M0에서 결정.
 - **방언 플래그.** `Options.dialect`. v2 방언에서만 `#SM_*` 명령을 구조화한다. LR2 방언에서는 지금처럼 미지원 명령으로 경고.
-- 검증: `SevenManiaLr2ParserTests` 전부 통과, M0 기준선과 바이트 단위 동일. VFS용 단위 테스트(ZIP 경로 이탈, 순환 INCLUDE, 와일드카드 정렬).
+- 검증: `SoluthmLr2ParserTests` 전부 통과, M0 기준선과 바이트 단위 동일. VFS용 단위 테스트(ZIP 경로 이탈, 순환 INCLUDE, 와일드카드 정렬).
 - 위험: 파서 경로 해석 코드가 파일 시스템에 깊이 묶여 있으면 M. 아니면 S.
 
 ### M2 — v2 컨테이너와 로딩 경로 통합 (M)
@@ -118,7 +118,7 @@ M0 직후에 한다. 포맷 변경 없이 "기본값과 기준 문서"만 바꾸
 - `SkinLoader`가 v2를 만나면 ZIP을 VFS로 열어 LR2 파서에 넘긴다. v1은 기존 경로 그대로.
 - `Lr2SkinLibrary::findSkins`가 `.semaskin`(v2)도 헤더만 읽어 열거한다. 설정 화면·스킨 선택 화면에서 `.lr2skin`과 같은 목록에 보이고, 포맷 종류를 표시한다.
 - `CUSTOMOPTION`/`CUSTOMFILE`/`CUSTOMOFFSET`의 사용자 선택값 저장이 v2 패키지에서도 동작해야 한다(스킨 ID 키).
-- 검증: `SevenManiaSkinTests`(v1 로더) 불변, v2 로드 테스트 추가(정상·손상 ZIP·한도 초과), `SevenManiaLr2SkinSettingsTests`에 v2 스킨 선택 케이스 추가.
+- 검증: `SoluthmSkinTests`(v1 로더) 불변, v2 로드 테스트 추가(정상·손상 ZIP·한도 초과), `SoluthmLr2SkinSettingsTests`에 v2 스킨 선택 케이스 추가.
 - 의존: M1.
 
 ### M3 — 현대화(고해상도 등) (M)
@@ -130,7 +130,7 @@ M0 직후에 한다. 포맷 변경 없이 "기본값과 기준 문서"만 바꾸
 - 검증: 고해상도 샘플 스킨(FHD 선곡·플레이)으로 `Lr2PreviewTests` 스타일의 캡처 비교, 1080p/1440p 프레임 시간 기록(`CLAUDE.md`의 성능 측정 규칙: 같은 바이너리·채보·설정, P99 기준).
 - 의존: M2. 렌더러 변경이 있으므로 이 단계가 가장 위험하다.
 
-### M4 — SevenMania 확장 명령 1차 (L)
+### M4 — Soluthm 확장 명령 1차 (L)
 v1이 가진 기능을 v2 명령으로 옮기는 단계. v1 → v2 대응표를 먼저 만든다.
 
 | v1 기능 | v2 확장 후보 | 비고 |
@@ -151,7 +151,7 @@ v1이 가진 기능을 v2 명령으로 옮기는 단계. v1 → v2 대응표를 
 - **v1 → v2 변환 도구**(`tools/`): v1 패키지를 읽어 v2 패키지를 만든다. 대응이 없는 항목은 목록으로 보고한다.
 - **기본 스킨 이전:** `Assets/Skins/DefaultReference.semaskin`, `DefaultSkin/`, `RecoveredDefault-2026-10-30.semaskin`을 v2로 옮기고 시각 회귀 비교.
 - **에디터:** `src/editor/`(v1 전용)를 어떻게 할지 M0에서 정한다. 후보: (a) v2 읽기/쓰기로 이전 (b) v1 전용으로 동결하고 "변환 후 편집" 안내 (c) 폐기. 비용은 (a) > (b) > (c).
-- **v1 지원 종료 계획:** 로드 시 deprecation 경고, 지원 종료 시점을 문서에 명시. 종료 전까지 v1 로더와 `SevenManiaSkin*Tests`는 유지한다.
+- **v1 지원 종료 계획:** 로드 시 deprecation 경고, 지원 종료 시점을 문서에 명시. 종료 전까지 v1 로더와 `SoluthmSkin*Tests`는 유지한다.
 - 의존: M4.
 
 ### M6 — 제작자 도구와 문서 (M)
@@ -163,7 +163,7 @@ v1이 가진 기능을 v2 명령으로 옮기는 단계. v1 → v2 대응표를 
 - **스킨 코퍼스 회귀:** 실제 LR2 스킨 여러 종을 `.lr2skin`과 변환한 v2 패키지로 양쪽 모두 로드해 결과가 같은지 비교.
 - **보안:** ZIP 손상·한도·경로 이탈 퍼징(v1 검증기 재사용), 새 파서 경로(VFS)의 순환·깊이·크기 한도 확인.
 - **성능:** 스킨 로드 시간, 메모리, 프레임 P99. LR2 방언 기준 M0 기준선과 비교해 퇴보가 없어야 한다.
-- 릴리스: 문서 최종본, `SevenMania-Project-Guide.md`에 링크 추가.
+- 릴리스: 문서 최종본, `Soluthm-Project-Guide.md`에 링크 추가.
 
 ## 6. 의존 관계
 

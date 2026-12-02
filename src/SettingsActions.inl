@@ -156,7 +156,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         break;
     case ID_LR2_UPSCALE:
         if(value<0||value>=static_cast<int>(lr2UpscaleLabels.size()))return false;
-        gLr2UpscaleFilter=sevenmania::skin::lr2::upscaleFilterFromSetting(value);
+        gLr2UpscaleFilter=soluthm::skin::lr2::upscaleFilterFromSetting(value);
         gCompositionPresenter.retryUpscale();
         InvalidateRect(gWindow,nullptr,FALSE);
         break;

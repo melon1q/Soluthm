@@ -3,10 +3,10 @@
 #include <cstdint>
 #include <vector>
 
-namespace sevenmania {
+namespace soluthm {
 // The last LR2 frame, kept on the window's own surface. The GPU output is torn down and rebuilt between
 // screens, and until the next LR2 frame is ready the window shows what it holds itself; without this
-// that is an old SevenMania picture.
+// that is an old Soluthm picture.
 class Lr2FrameHold {
 public:
     // pixels are BGRA, top-down. Empty pixels (a frame that could not be read back) paint black.

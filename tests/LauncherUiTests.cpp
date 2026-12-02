@@ -36,13 +36,13 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     base=std::filesystem::absolute(argv[1])/(L"런처 日本語 "+std::to_wstring(GetCurrentProcessId()));std::filesystem::create_directories(base/L"Songs");
     const auto release=std::filesystem::absolute(argv[2]);
-    std::filesystem::copy_file(release/L"SevenMania.exe",base/L"SevenMania.exe");
+    std::filesystem::copy_file(release/L"Soluthm.exe",base/L"Soluthm.exe");
     std::filesystem::copy(release/L"Assets",base/L"Assets",std::filesystem::copy_options::recursive);
     {std::ofstream skin(base/L"Assets/Skins/launcher-test.lr2skin");skin<<"#INFORMATION,0,Test,Author\n";}
     config=base/L"settings.ini";SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",config.c_str());
     WritePrivateProfileStringW(L"Sound",L"SongPreview",L"0",config.c_str());WritePrivateProfileStringW(L"Unknown",L"Keep",L"yes",config.c_str());
     {std::ofstream f(base/L"Songs"/L"test.bms");f<<"#PLAYER 1\n#TITLE launcher fixture\n#BPM 120\n#00011:01\n";}
-    initial=sevenmania::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;require(sources.roots.empty(),"launcher automatically registered Songs");
+    initial=soluthm::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;require(sources.roots.empty(),"launcher automatically registered Songs");
     INITCOMMONCONTROLSEX init{sizeof(init),ICC_TAB_CLASSES};InitCommonControlsEx(&init);WNDCLASSW cls{};cls.lpfnWndProc=proc;cls.hInstance=GetModuleHandleW(nullptr);cls.lpszClassName=L"LauncherTest";RegisterClassW(&cls);
     window=CreateWindowExW(0,cls.lpszClassName,L"Launcher test",WS_OVERLAPPEDWINDOW,0,0,950,700,nullptr,nullptr,cls.hInstance,nullptr);require(window,"launcher native window failed");
     const auto skinRoot=base/L"사용자 스킨";
@@ -62,20 +62,20 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     selectSkinChoice(GetDlgItem(window,70),L"0",L"1");
     selectSkinChoice(GetDlgItem(window,71),L"-1",L"1");
     selectSkinChoice(GetDlgItem(window,100),L"3",L"4");
-    require(save()&&skinPathDecode(sevenmania::iniText(config,L"Skin",L"PackagePath"))==externalSkin.wstring() &&
-        sevenmania::iniText(config,L"Skin",L"JudgementMode")==L"0" &&
-        sevenmania::iniText(config,L"Skin",L"ComboMode")==L"-1" &&
-        sevenmania::iniText(config,L"Skin",L"HitEffect")==L"10" &&
-        sevenmania::iniText(config,L"NoteColors",L"Lane0")==L"3","Launcher did not save skin settings");
+    require(save()&&skinPathDecode(soluthm::iniText(config,L"Skin",L"PackagePath"))==externalSkin.wstring() &&
+        soluthm::iniText(config,L"Skin",L"JudgementMode")==L"0" &&
+        soluthm::iniText(config,L"Skin",L"ComboMode")==L"-1" &&
+        soluthm::iniText(config,L"Skin",L"HitEffect")==L"10" &&
+        soluthm::iniText(config,L"NoteColors",L"Lane0")==L"3","Launcher did not save skin settings");
     wchar_t emptyLabel[128]{};SendMessageW(rootList,LB_GETTEXT,0,reinterpret_cast<LPARAM>(emptyLabel));require(std::wstring(emptyLabel)==L"(없음)","launcher empty default label missing");
     select(fpsChoice,0);select(modeChoice,0);select(resolutionChoice,0);SendMessageW(bgaCheck,BM_SETCHECK,BST_UNCHECKED,0);select(bufferChoice,4);
-    SendMessageW(window,WM_COMMAND,41,0);auto read=sevenmania::readStartupSettings(config);require(read.fps==60&&read.brightness==0&&read.buffer==512,"GUI changes not persisted to engine schema");
+    SendMessageW(window,WM_COMMAND,41,0);auto read=soluthm::readStartupSettings(config);require(read.fps==60&&read.brightness==0&&read.buffer==512,"GUI changes not persisted to engine schema");
     WritePrivateProfileStringW(L"Sound",L"BufferFrames",L"1024",config.c_str());
     require(save()&&selected(bufferChoice)==5,"untouched concurrent setting not merged/reflected in GUI");
     // Only dirty settings may be saved. Same-field changes by another launcher
     // must be detected, rather than silently overwritten.
     select(fpsChoice,1);WritePrivateProfileStringW(L"Display",L"FPS",L"400",config.c_str());require(!save(),"same-key conflict overwrote another window");
-    initial=sevenmania::readStartupSettings(config);select(fpsChoice,frameRateIndex(initial.fps));captureBaseline();
+    initial=soluthm::readStartupSettings(config);select(fpsChoice,frameRateIndex(initial.fps));captureBaseline();
     sources.add(base/L"Songs"); // Explicit registration, never a startup default.
     auto external=base/L"外部 曲";std::filesystem::create_directory(external);{std::ofstream f(external/L"other.bms");f<<"#TITLE external\n#BPM 120\n#00011:01\n";}
     sources.add(external);require(save(),"external root save failed");refreshRoots();SendMessageW(window,WM_COMMAND,34,0);
@@ -90,14 +90,14 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     WaitForInputIdle(child,10000);Sleep(1000);require(WaitForSingleObject(child,0)==WAIT_TIMEOUT,"game exited at startup");
     require(!save(),"launcher modified settings while game was running");
     SendMessageW(window,WM_CLOSE,0,0);require(!IsWindow(window),"launcher close confirmation was not removed");require(WaitForSingleObject(child,0)==WAIT_TIMEOUT,"closing launcher terminated game");
-    std::cout<<"Native launcher Apply/conflict, Unicode paths, async cache reuse, unregister, actual SevenMania launch and launcher-independent child lifetime passed.\n";
+    std::cout<<"Native launcher Apply/conflict, Unicode paths, async cache reuse, unregister, actual Soluthm launch and launcher-independent child lifetime passed.\n";
     EnumWindows([](HWND h,LPARAM pid)->BOOL{DWORD owner{};GetWindowThreadProcessId(h,&owner);if(owner==DWORD(pid))PostMessageW(h,WM_CLOSE,0,0);return TRUE;},childPid);
     for(int i=0;i<500&&WaitForSingleObject(child,0)==WAIT_TIMEOUT;++i){confirmTestClose(childPid);Sleep(20);}
     require(WaitForSingleObject(child,0)==WAIT_OBJECT_0,"test game did not close normally");CloseHandle(child);child=nullptr;
     bms::SongLibrarySources cleared;cleared.initialize(base/L"Songs",config);while(!cleared.roots.empty())require(cleared.remove(0),"cannot clear final root");require(cleared.save(),"cannot persist empty roots");
     require(std::filesystem::exists(base/L"Songs"/L"test.bms"),"unregister deleted original chart");
-    std::wstring command=L"\""+(base/L"SevenMania.exe").wstring()+L"\"";STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_HIDE;PROCESS_INFORMATION pi{};
-    require(CreateProcessW((base/L"SevenMania.exe").c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,base.c_str(),&si,&pi),"standalone empty game launch failed");CloseHandle(pi.hThread);child=pi.hProcess;childPid=pi.dwProcessId;
+    std::wstring command=L"\""+(base/L"Soluthm.exe").wstring()+L"\"";STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_HIDE;PROCESS_INFORMATION pi{};
+    require(CreateProcessW((base/L"Soluthm.exe").c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,base.c_str(),&si,&pi),"standalone empty game launch failed");CloseHandle(pi.hThread);child=pi.hProcess;childPid=pi.dwProcessId;
     WaitForInputIdle(child,10000);Sleep(1000);
     struct Probe{DWORD pid;HWND list{};};Probe probe{childPid};
     EnumWindows([](HWND h,LPARAM data)->BOOL{auto& p=*reinterpret_cast<Probe*>(data);DWORD pid{};GetWindowThreadProcessId(h,&pid);if(pid==p.pid){p.list=FindWindowExW(h,nullptr,L"SysListView32",nullptr);if(p.list)return FALSE;}return TRUE;},reinterpret_cast<LPARAM>(&probe));
@@ -107,15 +107,15 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     require(emptyGame,"game automatically loaded existing Songs after all roots were removed");
     const auto fresh=base/L"fresh";
     std::filesystem::create_directories(fresh);
-    const auto freshExe=fresh/L"SevenMania.exe",freshSettings=fresh/L"settings.ini";
-    std::filesystem::copy_file(release/L"SevenMania.exe",freshExe);
+    const auto freshExe=fresh/L"Soluthm.exe",freshSettings=fresh/L"settings.ini";
+    std::filesystem::copy_file(release/L"Soluthm.exe",freshExe);
     SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",freshSettings.c_str());
     command=L"\""+freshExe.wstring()+L"\"";
     si.wShowWindow=SW_SHOWNOACTIVATE;
     for(const bool existingProfile:{false,true}) {
         if(existingProfile) {
             WritePrivateProfileStringW(L"LR2Skin",L"SetupPending",nullptr,freshSettings.c_str());
-            WritePrivateProfileStringW(L"LR2Skin",L"Play7",L"@SevenMania/Play7",freshSettings.c_str());
+            WritePrivateProfileStringW(L"LR2Skin",L"Play7",L"@Soluthm/Play7",freshSettings.c_str());
         }
         require(CreateProcessW(freshExe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,fresh.c_str(),&si,&pi),
             "fresh game launch failed");
@@ -126,13 +126,13 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
             auto& probe=*reinterpret_cast<StartupProbe*>(data);
             DWORD pid{};GetWindowThreadProcessId(h,&pid);
             wchar_t name[64]{};
-            if(pid==probe.pid&&GetClassNameW(h,name,64)&&std::wstring_view(name)==L"SevenManiaLr2StartupWindow") {
+            if(pid==probe.pid&&GetClassNameW(h,name,64)&&std::wstring_view(name)==L"SoluthmLr2StartupWindow") {
                 probe.window=h;return FALSE;
             }
             return TRUE;
         },reinterpret_cast<LPARAM>(&startup));
         require(startup.window&&GetDlgItem(startup.window,1)&&
-            sevenmania::iniText(freshSettings,L"LR2Skin",L"SetupPending")== (existingProfile?L"":L"1"),
+            soluthm::iniText(freshSettings,L"LR2Skin",L"SetupPending")== (existingProfile?L"":L"1"),
             "game without a skin did not show the LR2 setup window");
         verifyStartupPaint(startup.window);
         PostMessageW(startup.window,WM_CLOSE,0,0);

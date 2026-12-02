@@ -29,5 +29,5 @@
 - Release 기본 실행 파일 `build-rmlui-song-list/Release/BmsPlayer.exe`를 갱신했다.
 - `BmsControllerTests`: 49개 검증 통과. 실제 Windows 설정 창을 생성해 저장·취소와 INI 재읽기를 확인했다.
 - `BmsSettingsPhase5Tests`: 기존 입력 설정과 RmlUi에서 컨트롤러 설정 창 열기·취소·복귀 검증 통과.
-- `SevenManiaSkinApplicationTests`: 기존 외부 스킨 적용·복구 등 100개 검증 통과.
+- `SoluthmSkinApplicationTests`: 기존 외부 스킨 적용·복구 등 100개 검증 통과.
 - 실물 컨트롤러 플레이와 전체 곡 플레이는 자동 테스트에 포함하지 않았다.

@@ -5,12 +5,12 @@ struct Lr2ScreenSlot {
     const char* element;
     const wchar_t* iniKey;
     const wchar_t* label;
-    sevenmania::skin::lr2::ScreenType type;
+    soluthm::skin::lr2::ScreenType type;
     std::filesystem::path* file;
 };
 constexpr std::size_t lr2ScreenSlotCount=8;
 std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
-    using sevenmania::skin::lr2::ScreenType;
+    using soluthm::skin::lr2::ScreenType;
     return {{{"lr2-select",L"Select",L"선곡",ScreenType::Select,&gLr2SelectFile},
              {"lr2-decide",L"Decide",L"곡 시작",ScreenType::Decide,&gLr2DecideFile},
              {"lr2-play7",L"Play7",L"7KEY 플레이",ScreenType::Play7Key,&gLr2PlayFile},
@@ -22,7 +22,7 @@ std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
 }
 std::filesystem::path gLr2SkinRoot;
 std::filesystem::path gLr2LegacySkinRoot;
-std::vector<sevenmania::skin::lr2::SkinEntry> gLr2Skins;
+std::vector<soluthm::skin::lr2::SkinEntry> gLr2Skins;
 int gLr2CustomScreen{};
 std::string gLr2CustomItem;
 
@@ -39,7 +39,7 @@ std::string lr2Utf8(std::wstring_view text) {
     if(size>0)WideCharToMultiByte(CP_UTF8,0,text.data(),static_cast<int>(text.size()),out.data(),size,nullptr,nullptr);
     return out;
 }
-// Same lossless "utf8:<hex>" form as the SevenMania skin path: existing INI files can be ANSI.
+// Same lossless "utf8:<hex>" form as the Soluthm skin path: existing INI files can be ANSI.
 void writeLr2IniPath(const wchar_t* key,const std::filesystem::path& path) {
     if(gSettingsFile.empty())return;
     std::wstring encoded;
@@ -56,7 +56,7 @@ std::filesystem::path readLr2IniPath(const wchar_t* key) {
     const auto count=GetPrivateProfileStringW(L"LR2Skin",key,L"",text.data(),static_cast<DWORD>(text.size()),gSettingsFile.c_str());
     if(count>=text.size()-1)return {};
     text.resize(count);
-    if(text==L"@SevenMania/Play7")return {}; // Retired temporary bundle.
+    if(text==L"@Soluthm/Play7")return {}; // Retired temporary bundle.
     if(!text.starts_with(L"utf8:"))return text;
     std::string bytes;
     const auto digit=[](wchar_t c){return c>=L'0'&&c<=L'9'?c-L'0':c>=L'a'&&c<=L'f'?c-L'a'+10:-1;};
@@ -71,7 +71,7 @@ void saveLr2SkinSettings() {
     if(gLr2CommandLine)return;
     for(const auto& slot:lr2ScreenSlots())writeLr2IniPath(slot.iniKey,*slot.file);
 }
-// A screen whose file is gone keeps using the SevenMania skin; the others are unaffected.
+// A screen whose file is gone keeps using the Soluthm skin; the others are unaffected.
 void loadLr2SkinSettings(const std::filesystem::path& executableDirectory=executableFolder()) {
     gLr2SkinRoot=executableDirectory/L"Assets/Skins";
     gLr2LegacySkinRoot=executableDirectory/L"Theme";
@@ -89,7 +89,7 @@ std::array<std::wstring,lr2ScreenSlotCount> gLr2SlotError;
 
 // Loads the skin the way the game will, without a GPU device, and reports the first fatal problem.
 std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
-    using namespace sevenmania::skin::lr2;
+    using namespace soluthm::skin::lr2;
     try {
         Options options;
         options.screen=slot.type;
@@ -160,11 +160,11 @@ std::size_t lr2OffsetPart(const std::string& item) {
 
 std::filesystem::path lr2ChoiceStore() {return gSettingsFile.parent_path()/L"lr2-skins.txt";}
 // Header with the user's selections applied, plus the root its file patterns resolve against.
-std::optional<sevenmania::skin::lr2::Document> lr2SkinHeader(const std::filesystem::path& file) {
-    sevenmania::skin::lr2::Options options;
+std::optional<soluthm::skin::lr2::Document> lr2SkinHeader(const std::filesystem::path& file) {
+    soluthm::skin::lr2::Options options;
     options.headerOnly=true;
     options.choices=lr2SkinChoices(file);
-    auto result=sevenmania::skin::lr2::parse(file,options);
+    auto result=soluthm::skin::lr2::parse(file,options);
     if(!result)return std::nullopt;
     return std::move(*result.document);
 }
@@ -173,9 +173,9 @@ std::optional<sevenmania::skin::lr2::Document> lr2SkinHeader(const std::filesyst
 void ensureLr2SkinsScanned() {
     if(gLr2SkinsScanned)return;
     gLr2SkinsScanned=true;
-    gLr2Skins=gLr2SkinRoot.empty()?std::vector<sevenmania::skin::lr2::SkinEntry>{}:sevenmania::skin::lr2::findSkins(gLr2SkinRoot);
+    gLr2Skins=gLr2SkinRoot.empty()?std::vector<soluthm::skin::lr2::SkinEntry>{}:soluthm::skin::lr2::findSkins(gLr2SkinRoot);
     if(!gLr2LegacySkinRoot.empty()) {
-        auto legacy=sevenmania::skin::lr2::findSkins(gLr2LegacySkinRoot);
+        auto legacy=soluthm::skin::lr2::findSkins(gLr2LegacySkinRoot);
         gLr2Skins.insert(gLr2Skins.end(),std::make_move_iterator(legacy.begin()),std::make_move_iterator(legacy.end()));
     }
 }
@@ -188,7 +188,7 @@ bool bundledLr2Skin(const std::filesystem::path& file) {
 }
 
 bool finishLr2StartupSetup(bool assignSkins=true) {
-    const auto skins=sevenmania::skin::lr2::findSkins(gLr2SkinRoot);
+    const auto skins=soluthm::skin::lr2::findSkins(gLr2SkinRoot);
     bool found=false;
     for(const auto& slot:lr2ScreenSlots()) {
         const auto type=[&](const auto& candidate){return candidate.header.type==static_cast<int>(slot.type);};
@@ -226,7 +226,7 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
     Options assigned;
     for(std::size_t index=0;index<slots.size();++index) {
         const auto& slot=slots[index];
-        Options options{{"none","사용 안 함 (SevenMania 스킨)"}};
+        Options options{{"none","사용 안 함 (Soluthm 스킨)"}};
         std::string selected="none";
         for(std::size_t i=0;i<gLr2Skins.size();++i) {
             const auto& skin=gLr2Skins[i];
@@ -292,7 +292,7 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
                     value=std::to_string(option.selected);
                 } else {
                     const auto& entry=header.files[index];
-                    const auto stems=sevenmania::skin::lr2::listWildcardChoices(document->root,file,entry.pattern);
+                    const auto stems=soluthm::skin::lr2::listWildcardChoices(document->root,file,entry.pattern);
                     for(std::size_t i=0;i<stems.size();++i) {
                         values.emplace_back(std::to_string(i),stems[i]);
                         // The selection wins over the default; with neither present the first file is what loads.
@@ -323,7 +323,7 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
     gRmlSettingsPage.setValue("lr2-score-graph",lr2ScoreGraph()?"1":"0");
     const std::wstring state=!status.empty()?status:gLr2CommandLine?L"명령줄 인자로 지정한 LR2 스킨을 사용 중입니다. 이번 실행에서는 여기서 바꿀 수 없습니다.":
         !gCompositionEnabled?L"LR2 스킨은 GPU 렌더링이 켜져 있어야 표시됩니다.":
-        !failures.empty()?L"불러올 수 없는 스킨이 있습니다. 해당 화면은 SevenMania 스킨으로 표시됩니다."+failures:
+        !failures.empty()?L"불러올 수 없는 스킨이 있습니다. 해당 화면은 Soluthm 스킨으로 표시됩니다."+failures:
         gLr2Skins.empty()?L"실행 파일 옆 Theme 폴더에 LR2 스킨 폴더를 넣어 주세요.":
         L"스킨 "+std::to_wstring(gLr2Skins.size())+L"개를 찾았습니다.";
     gRmlSettingsPage.setText("lr2-status",lr2Utf8(state));
@@ -379,7 +379,7 @@ bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
                 auto choices=lr2SkinChoices(file);
                 auto& values=choices.offsets.try_emplace(offset.name,offset.values).first->second;
                 values[part]=std::clamp(std::stoi(value),-range,range);
-                saved=sevenmania::skin::lr2::saveSkinChoices(lr2ChoiceStore(),file,choices);
+                saved=soluthm::skin::lr2::saveSkinChoices(lr2ChoiceStore(),file,choices);
             }
         } catch(const std::exception&) {
         }
@@ -396,12 +396,12 @@ bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
             auto choices=lr2SkinChoices(file);
             if(document&&gLr2CustomItem.front()=='o'&&item<document->header.options.size()&&choice<document->header.options[item].choices.size()) {
                 choices.options[document->header.options[item].name]=document->header.options[item].choices[choice];
-                saved=sevenmania::skin::lr2::saveSkinChoices(lr2ChoiceStore(),file,choices);
+                saved=soluthm::skin::lr2::saveSkinChoices(lr2ChoiceStore(),file,choices);
             } else if(document&&gLr2CustomItem.front()=='f'&&item<document->header.files.size()) {
-                const auto stems=sevenmania::skin::lr2::listWildcardChoices(document->root,file,document->header.files[item].pattern);
+                const auto stems=soluthm::skin::lr2::listWildcardChoices(document->root,file,document->header.files[item].pattern);
                 if(choice<stems.size()) {
                     choices.files[document->header.files[item].name]=stems[choice];
-                    saved=sevenmania::skin::lr2::saveSkinChoices(lr2ChoiceStore(),file,choices);
+                    saved=soluthm::skin::lr2::saveSkinChoices(lr2ChoiceStore(),file,choices);
                 }
             }
         } catch(const std::exception&) {

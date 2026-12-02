@@ -79,7 +79,7 @@ struct GpuTestAccess {
     }
 
     static void verifyLr2Upscale(HWND window) {
-        using namespace sevenmania::skin::lr2;
+        using namespace soluthm::skin::lr2;
         require(!frameScale(UpscaleFilter::Original,640,480,1920,1080,false),"original path must stay direct");
         require(!frameScale(UpscaleFilter::Nearest,640,480,1280,480,false),"letterbox at original size must stay direct");
         require(!frameScale(UpscaleFilter::Nearest,1280,720,1024,768,true),"a shrinking axis must stay direct");
@@ -203,7 +203,7 @@ struct GpuTestAccess {
     }
 
     static void verifyLr2OutputNotes(HWND window) {
-        using namespace sevenmania::skin::lr2;
+        using namespace soluthm::skin::lr2;
         CompositionPresenter renderer;
         renderer.setModernDrawing(true);
         renderer.setAntialias(false);
@@ -264,7 +264,7 @@ struct GpuTestAccess {
 
 #if BMS_HAS_LR2_HYBRID
     static void measureLr2Upscale(HWND window) {
-        using namespace sevenmania::skin::lr2;
+        using namespace soluthm::skin::lr2;
         CompositionPresenter renderer;
         renderer.setModernDrawing(true);
         constexpr int frames=30;

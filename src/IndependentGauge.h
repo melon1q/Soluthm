@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstddef>
 
-namespace sevenmania::independent_gauge {
+namespace soluthm::independent_gauge {
 
 enum class Profile { SevenKeys, BeatorajaLR2, LR2oraja };
 enum class Kind {
@@ -180,4 +180,4 @@ private:
     bool ready_ = false;
 };
 
-} // namespace sevenmania::independent_gauge
+} // namespace soluthm::independent_gauge

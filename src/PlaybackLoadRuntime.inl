@@ -18,12 +18,12 @@ void samplePlaybackLoadMemory(){
 }
 void reportPlaybackLoad(const char* outcome){
     auto& j=gPlaybackJob;if(j.reported)return;j.reported=true;
-    if(!GetEnvironmentVariableW(L"SEVENMANIA_LOAD_TRACE",nullptr,0))return;
+    if(!GetEnvironmentVariableW(L"SOLUTHM_LOAD_TRACE",nullptr,0))return;
     auto values=j.frames;std::sort(values.begin(),values.begin()+j.frameCount);
     const auto percentile=[&](double p){return j.frameCount?values[std::min(j.frameCount-1,size_t(std::ceil(j.frameCount*p)-1))]:0;};
     const auto time=[&](auto t){return t==PlaybackLoadJob::Clock::time_point{}?-1.0:PlaybackLoadJob::elapsed(j.selected,t);};
-    wchar_t tracePath[32768]{};GetEnvironmentVariableW(L"SEVENMANIA_LOAD_TRACE",tracePath,32768);
-    const auto file=std::wstring_view(tracePath)==L"1"?executableFolder()/L"SevenMania-loading.csv":std::filesystem::path(tracePath);const bool header=!std::filesystem::exists(file);std::ofstream out(file,std::ios::app);
+    wchar_t tracePath[32768]{};GetEnvironmentVariableW(L"SOLUTHM_LOAD_TRACE",tracePath,32768);
+    const auto file=std::wstring_view(tracePath)==L"1"?executableFolder()/L"Soluthm-loading.csv":std::filesystem::path(tracePath);const bool header=!std::filesystem::exists(file);std::ofstream out(file,std::ios::app);
     if(header)out<<"chart,generation,serial,outcome,preparing_ms,ready_ms,playing_ms,parse_ms,audio_ms,rate_ms,video_ms,image_ready_elapsed_ms,gpu_ms,frame_count,p95_ms,p99_ms,max_ms,peak_ws_bytes,peak_private_bytes,pcm_bytes,gpu_fallback,render_count,render_max_ms\n";
     auto name=j.path.filename().u8string();std::string escaped;for(auto c:name){if(c=='"')escaped+='"';escaped+=char(c);}out<<'"'<<escaped<<"\",";
     out<<j.generation<<','<<j.serial<<','<<outcome<<','<<time(j.preparing)<<','<<time(j.ready)<<','<<time(j.playing)<<','<<j.parseMs<<','<<j.audioMs<<','<<j.rateMs<<','<<j.videoMs<<','<<j.imageMs<<','<<j.gpuMs<<','<<j.frameCount<<','<<percentile(.95)<<','<<percentile(.99)<<','<<percentile(1)<<','<<j.peakWorkingSet<<','<<j.peakPrivate<<','<<j.pcmBytes<<','<<gGpuUnavailable<<','<<j.renders<<','<<j.renderMaxMs<<'\n';
@@ -90,7 +90,7 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
         double lr2Scene=0,lr2Ready=0;
         if(gLr2PlayScene&&!gLr2GpuFailed&&!gLr2Play.leadInFailed&&gLr2Play.leadInAge()>=0) {
             if(gLr2Play.loadedAt<0&&gPlaybackLoad.canStart())gLr2Play.loadedAt=gLr2Play.leadInAge();
-            const auto lead=sevenmania::skin::lr2::playLeadIn(gLr2Play.leadInTimes,gLr2Play.leadInAge(),gLr2Play.loadedAt);
+            const auto lead=soluthm::skin::lr2::playLeadIn(gLr2Play.leadInTimes,gLr2Play.leadInAge(),gLr2Play.loadedAt);
             lr2LeadIn=true;lr2Due=lead.start;lr2Scene=lead.sceneAge;lr2Ready=std::max(0.,lead.readyAge);
         }
 #endif

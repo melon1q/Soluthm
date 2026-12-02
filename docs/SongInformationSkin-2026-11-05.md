@@ -24,8 +24,8 @@
 
 ## 검증
 
-Release의 BmsPlayer.exe, SevenMania Skin Editor.exe 및 관련 테스트를 빌드했다.
-최종 자동 테스트: SevenManiaSkinTests, SevenManiaSkinBindingTests, SevenManiaSkinEditorSmoke 모두 통과 (3/3, 2.66초).
+Release의 BmsPlayer.exe, Soluthm Skin Editor.exe 및 관련 테스트를 빌드했다.
+최종 자동 테스트: SoluthmSkinTests, SoluthmSkinBindingTests, SoluthmSkinEditorSmoke 모두 통과 (3/3, 2.66초).
 바인딩 테스트에서 실제 정보 열기 경로의 일반 노트 2개/롱노트 1개를 확인하고, 정보 패널을 렌더링해 배경 픽셀을 검증했다. 에디터 테스트에서 정보 화면 미리보기, 저장 및 재열기 후 JSON 보존을 확인했다.
-추가 SevenManiaSkinApplicationTests는 `HUD RML settings stale`에서 실패했다. 해당 검사는 앞선 작업에서 제거된 skin-judgement-mode / skin-combo-mode 설정을 여전히 요구한다. 이번 기능 검증과 구분하며 해당 테스트를 완화하지 않았다.
+추가 SoluthmSkinApplicationTests는 `HUD RML settings stale`에서 실패했다. 해당 검사는 앞선 작업에서 제거된 skin-judgement-mode / skin-combo-mode 설정을 여전히 요구한다. 이번 기능 검증과 구분하며 해당 테스트를 완화하지 않았다.
 수동 게임 조작 및 여러 해상도에서의 시각 검증은 수행하지 않았다. 정적 select와 정보 패널은 기존 공통 합성 표면을 번갈아 사용하므로, 정보 패널 표시 중 고FPS 성능은 별도 측정하지 않았다.

@@ -186,7 +186,7 @@ class BgaRaster {
         return scaled_.emplace(key, std::make_shared<Scaled>(std::move(result))).first->second.get();
     }
 public:
-    // Set once at startup (SEVENMANIA_BGA_GPU_SCALE); read by the decode worker.
+    // Set once at startup (SOLUTHM_BGA_GPU_SCALE); read by the decode worker.
     inline static bool gpuSourceEnabled = false;
     void reset() { sources_.clear(); scaled_.clear(); sourceBytes_ = scaledBytes_ = 0; width_ = height_ = 0; }
     void canvas(int width, int height) {

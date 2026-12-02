@@ -17,7 +17,7 @@
 #include <limits>
 #include <zlib.h>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 using Microsoft::WRL::ComPtr;
 namespace {
 void check(HRESULT hr,const std::string& path,const char* message) {

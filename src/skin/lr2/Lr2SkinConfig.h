@@ -11,7 +11,7 @@
 //   option<TAB>name<TAB>choice
 //   file<TAB>name<TAB>filename stem
 //   offset<TAB>name<TAB>x,y,w,h,r,a
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 namespace config_detail {
 inline constexpr std::uintmax_t maxStoreBytes=1u<<20;
 using Sections=std::vector<std::pair<std::string,std::vector<std::string>>>;

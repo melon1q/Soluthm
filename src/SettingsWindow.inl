@@ -357,7 +357,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gCreatingSettingsCategory = 5;
         heading(L"외부 스킨",24,96,700);
         gSkinNativeStatus=settingsControl(window,L"STATIC",skinSummary().c_str(),0,0,24,136,700,55);
-        settingsControl(window,L"STATIC",L"스킨 변경은 SevenMania 런처의 스킨 탭에서 할 수 있습니다.",0,0,24,205,700,45);
+        settingsControl(window,L"STATIC",L"스킨 변경은 Soluthm 런처의 스킨 탭에서 할 수 있습니다.",0,0,24,205,700,45);
 
 #endif
         gCreatingSettingsCategory = 2;

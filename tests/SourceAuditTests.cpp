@@ -34,7 +34,7 @@ void writeWave(const std::filesystem::path& path) {
 }
 
 void verifyLockedSettingsSave(const std::filesystem::path& root) {
-    using namespace sevenmania::skin::lr2;
+    using namespace soluthm::skin::lr2;
     const auto store = root / L"lr2-choices.txt";
     const auto skin = root / L"select.lr2skin";
     SkinChoices saved, attempted;

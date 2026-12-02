@@ -5,7 +5,7 @@
 #include <chrono>
 #include <thread>
 using namespace skin_test;
-using namespace sevenmania::skin;
+using namespace soluthm::skin;
 namespace {
 struct Extent{int minX=1<<30,maxX=-1;long long lit=0;};
 Extent measure(const Bytes& pixels,unsigned w,unsigned h){
@@ -23,7 +23,7 @@ int main(int argc,char** argv){
             auto model=*loaded.package;SkinElement element;element.id="mover";element.kind=kind;element.x=10;element.y=10;element.width=60;element.height=40;
             if(kind==ElementKind::Text){element.text="MMMM";element.textStyle.font="Michroma";element.textStyle.fontSize=30;}
             else {element.boxMode="solid";element.tint={255,255,255,255};}
-            element.extensions=sevenmania::skin::detail::json(Bytes(animation.begin(),animation.end()),"anim",{});
+            element.extensions=soluthm::skin::detail::json(Bytes(animation.begin(),animation.end()),"anim",{});
             auto& screen=model.screens.at(ScreenKind::Result);screen.elements={element};
             SkinRenderer renderer;
             if(auto error=renderer.prepare(std::make_shared<const SkinPackage>(model),ScreenKind::Result,surface.target.Get()))throw std::runtime_error("prepare: "+error->path+": "+error->message);

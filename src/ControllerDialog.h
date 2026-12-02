@@ -87,7 +87,7 @@ class SettingsDialog {
 public:
     SettingsDialog(Device& device,HWND owner,const std::wstring& ini):device_(device),original_(device.config),originalId_(device.deviceId),ini_(ini),owner_(owner){}
     bool show(HWND gameWindow){
-        WNDCLASSW type{};type.hInstance=GetModuleHandleW(nullptr);type.lpszClassName=L"SevenManiaControllerSettings";type.lpfnWndProc=proc;type.hCursor=LoadCursor(nullptr,IDC_ARROW);type.hbrBackground=HBRUSH(COLOR_BTNFACE+1);RegisterClassW(&type);
+        WNDCLASSW type{};type.hInstance=GetModuleHandleW(nullptr);type.lpszClassName=L"SoluthmControllerSettings";type.lpfnWndProc=proc;type.hCursor=LoadCursor(nullptr,IDC_ARROW);type.hbrBackground=HBRUSH(COLOR_BTNFACE+1);RegisterClassW(&type);
         // Fixed-pixel dialog: created DPI unaware so Windows scales it (the game window is per-monitor aware).
         const auto previousDpi=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
         const auto window=CreateWindowExW(WS_EX_DLGMODALFRAME|WS_EX_CONTROLPARENT,type.lpszClassName,L"컨트롤러 설정",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,CW_USEDEFAULT,CW_USEDEFAULT,1040,670,owner_,nullptr,type.hInstance,this);

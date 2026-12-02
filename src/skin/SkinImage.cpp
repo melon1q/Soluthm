@@ -4,7 +4,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 
-namespace sevenmania::skin::detail {
+namespace soluthm::skin::detail {
 void imageInfo(SkinResource& resource,const Limits& limits,bool allowBmp) {
     const auto& data=*resource.bytes;
     const auto ext=resource.path.substr(resource.path.find_last_of('.'));

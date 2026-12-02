@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
 
         // Cache round trip, keyed by the entered URL; a cache of another URL is not taken.
         const std::filesystem::path root = argc > 1 ? std::filesystem::path(argv[1]) :
-            std::filesystem::temp_directory_path() / L"SevenManiaDifficultyTableTests";
+            std::filesystem::temp_directory_path() / L"SoluthmDifficultyTableTests";
         std::filesystem::remove_all(root);
         table.headerUrl = L"https://example.com/tables/insane/header.json";
         const std::string header = R"({"name":"Test Table","symbol":"★","data_url":"data.json"})";

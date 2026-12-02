@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <string>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 // The load options one representative state per screen uses: a selected song, a stage image, a
 // cleared AAA result, a play in progress. The settings pre-check and the preview renderer share them.
 Options representativeOptions(ScreenType screen, const SkinChoices& choices);

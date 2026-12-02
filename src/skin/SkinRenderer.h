@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 // suppressNativeGear: the skin has no gear for this key mode; hide its (7K) native gear parts instead of
 // drawing them unattached, so the engine deck is shown alone.
 struct SkinGearState { bool active{}; bool suppressNativeGear{}; int mode{}; int position=1; bool mirrorUi{}; std::uint32_t judgementColor=RGB(74,222,128); double judgementScale=1; double centerX{},lineY{},gauge=20,speed=1,rotation{};

@@ -89,7 +89,7 @@ add_executable(BmsPlayer WIN32
     src/app.rc
 )
 target_link_libraries(BmsPlayer PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
-target_link_libraries(BmsPlayer PRIVATE sevenmania_skin_render)
+target_link_libraries(BmsPlayer PRIVATE soluthm_skin_render)
 target_compile_definitions(BmsPlayer PRIVATE BMS_ENABLE_SKIN_BINDINGS)
 
 # Explicitly opt in: a different executable and settings file for the test branch.
@@ -328,26 +328,26 @@ add_executable(BmsKeyModeLaneTests tests/KeyModeLaneTests.cpp)
 target_link_libraries(BmsKeyModeLaneTests PRIVATE bms_core)
 add_test(NAME BmsKeyModeLaneTests COMMAND BmsKeyModeLaneTests)
 
-add_executable(SevenManiaSkinBindingTests tests/SkinBindingTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
-target_compile_definitions(SevenManiaSkinBindingTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
-target_link_libraries(SevenManiaSkinBindingTests PRIVATE sevenmania_skin_render bms_core bms_song_selection
+add_executable(SoluthmSkinBindingTests tests/SkinBindingTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
+target_compile_definitions(SoluthmSkinBindingTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
+target_link_libraries(SoluthmSkinBindingTests PRIVATE soluthm_skin_render bms_core bms_song_selection
     comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh d3d11 d2d1 windowscodecs)
-bms_attach_song_list_ui(SevenManiaSkinBindingTests)
-add_test(NAME SevenManiaSkinBindingTests COMMAND SevenManiaSkinBindingTests
+bms_attach_song_list_ui(SoluthmSkinBindingTests)
+add_test(NAME SoluthmSkinBindingTests COMMAND SoluthmSkinBindingTests
     "${CMAKE_SOURCE_DIR}/tests/fixtures/skins/data-binding.semaskin" "${CMAKE_BINARY_DIR}/Validation/SkinBinding")
-set_tests_properties(SevenManiaSkinBindingTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+set_tests_properties(SoluthmSkinBindingTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
-add_executable(SevenManiaSkinApplicationTests tests/SkinApplicationTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
-target_compile_definitions(SevenManiaSkinApplicationTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
-target_link_libraries(SevenManiaSkinApplicationTests PRIVATE sevenmania_skin_render bms_core bms_song_selection
+add_executable(SoluthmSkinApplicationTests tests/SkinApplicationTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
+target_compile_definitions(SoluthmSkinApplicationTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
+target_link_libraries(SoluthmSkinApplicationTests PRIVATE soluthm_skin_render bms_core bms_song_selection
     comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh d3d11 d2d1 windowscodecs)
-bms_attach_song_list_ui(SevenManiaSkinApplicationTests)
-add_test(NAME SevenManiaSkinApplicationTests COMMAND SevenManiaSkinApplicationTests
+bms_attach_song_list_ui(SoluthmSkinApplicationTests)
+add_test(NAME SoluthmSkinApplicationTests COMMAND SoluthmSkinApplicationTests
     "${CMAKE_SOURCE_DIR}/tests/fixtures/skins" "${CMAKE_BINARY_DIR}/Validation/SkinApplication")
-set_tests_properties(SevenManiaSkinApplicationTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
-add_test(NAME SevenManiaNoteImageTests COMMAND SevenManiaSkinApplicationTests
+set_tests_properties(SoluthmSkinApplicationTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+add_test(NAME SoluthmNoteImageTests COMMAND SoluthmSkinApplicationTests
     "${CMAKE_SOURCE_DIR}/tests/fixtures/skins" "${CMAKE_BINARY_DIR}/Validation/NoteImages" --note-images)
-set_tests_properties(SevenManiaNoteImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+set_tests_properties(SoluthmNoteImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 if(BMS_ENABLE_RMLUI AND BMS_ENABLE_RMLUI_SONG_LIST)
     add_executable(BmsRmlSongListTests tests/RmlSongListTests.cpp)
@@ -383,20 +383,20 @@ if(BMS_ENABLE_RMLUI AND BMS_ENABLE_RMLUI_SETTINGS)
     bms_attach_song_list_ui(BmsSettingsPhase6Tests)
     add_test(NAME BmsSettingsPhase6Tests COMMAND BmsSettingsPhase6Tests "${CMAKE_SOURCE_DIR}/tests/fixtures/SettingsPhase0.ini" "${CMAKE_BINARY_DIR}/Validation/SettingsPhase6")
     set_tests_properties(BmsSettingsPhase6Tests PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
-    add_executable(SevenManiaLr2SkinSettingsTests tests/Lr2SkinSettingsTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
-    target_compile_definitions(SevenManiaLr2SkinSettingsTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
-    target_link_libraries(SevenManiaLr2SkinSettingsTests PRIVATE sevenmania_skin_render bms_core bms_song_selection
+    add_executable(SoluthmLr2SkinSettingsTests tests/Lr2SkinSettingsTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+    target_compile_definitions(SoluthmLr2SkinSettingsTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
+    target_link_libraries(SoluthmLr2SkinSettingsTests PRIVATE soluthm_skin_render bms_core bms_song_selection
         comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh d3d11 d2d1 windowscodecs)
-    bms_attach_song_list_ui(SevenManiaLr2SkinSettingsTests)
-    add_test(NAME SevenManiaLr2SkinSettingsTests COMMAND SevenManiaLr2SkinSettingsTests "${CMAKE_SOURCE_DIR}/tests/fixtures/SettingsPhase0.ini" "${CMAKE_BINARY_DIR}/Validation/Lr2SkinSettings")
-    set_tests_properties(SevenManiaLr2SkinSettingsTests PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
-    add_executable(SevenManiaLr2TransitionTests tests/Lr2TransitionTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
-    target_compile_definitions(SevenManiaLr2TransitionTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
-    target_link_libraries(SevenManiaLr2TransitionTests PRIVATE sevenmania_skin_render bms_core bms_song_selection
+    bms_attach_song_list_ui(SoluthmLr2SkinSettingsTests)
+    add_test(NAME SoluthmLr2SkinSettingsTests COMMAND SoluthmLr2SkinSettingsTests "${CMAKE_SOURCE_DIR}/tests/fixtures/SettingsPhase0.ini" "${CMAKE_BINARY_DIR}/Validation/Lr2SkinSettings")
+    set_tests_properties(SoluthmLr2SkinSettingsTests PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+    add_executable(SoluthmLr2TransitionTests tests/Lr2TransitionTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+    target_compile_definitions(SoluthmLr2TransitionTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
+    target_link_libraries(SoluthmLr2TransitionTests PRIVATE soluthm_skin_render bms_core bms_song_selection
         comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh d3d11 d2d1 windowscodecs)
-    bms_attach_song_list_ui(SevenManiaLr2TransitionTests)
-    add_test(NAME SevenManiaLr2TransitionTests COMMAND SevenManiaLr2TransitionTests "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/Validation/Lr2Transition")
-    set_tests_properties(SevenManiaLr2TransitionTests PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
+    bms_attach_song_list_ui(SoluthmLr2TransitionTests)
+    add_test(NAME SoluthmLr2TransitionTests COMMAND SoluthmLr2TransitionTests "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/Validation/Lr2Transition")
+    set_tests_properties(SoluthmLr2TransitionTests PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
     add_executable(BmsRmlSettingsHostTests tests/RmlSettingsHostTests.cpp)
     target_link_libraries(BmsRmlSettingsHostTests PRIVATE gdiplus)
     bms_attach_song_list_ui(BmsRmlSettingsHostTests)
@@ -426,25 +426,25 @@ target_link_libraries(BmsControllerTests PRIVATE ole32 comctl32)
 add_test(NAME BmsControllerTests COMMAND BmsControllerTests "${CMAKE_BINARY_DIR}/Validation/Controller")
 set_tests_properties(BmsControllerTests PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 
-add_executable(SevenManiaSkinEditor WIN32 src/editor/SkinEditor.cpp)
-add_custom_command(TARGET SevenManiaSkinEditor POST_BUILD
- COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Fonts"
- COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts" "$<TARGET_FILE_DIR:SevenManiaSkinEditor>/Assets/Fonts")
-set_target_properties(SevenManiaSkinEditor PROPERTIES OUTPUT_NAME "SevenMania Skin Editor")
-target_link_libraries(SevenManiaSkinEditor PRIVATE sevenmania_skin_render comdlg32 comctl32 d2d1 ole32)
-target_link_libraries(SevenManiaSkinEditor PRIVATE shell32)
-add_test(NAME SevenManiaSkinEditorSmoke COMMAND SevenManiaSkinEditor --smoke)
-set_tests_properties(SevenManiaSkinEditorSmoke PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" TIMEOUT 30 RUN_SERIAL TRUE)
-add_executable(SevenManiaSkinAnimationTests tests/SkinAnimationTests.cpp)
-target_link_libraries(SevenManiaSkinAnimationTests PRIVATE sevenmania_skin)
-add_test(NAME SevenManiaSkinAnimationTests COMMAND SevenManiaSkinAnimationTests)
-add_executable(SevenManiaAnimationEditModelTests tests/AnimationEditModelTests.cpp)
-target_link_libraries(SevenManiaAnimationEditModelTests PRIVATE sevenmania_skin windowscodecs ole32)
-add_test(NAME SevenManiaAnimationEditModelTests COMMAND SevenManiaAnimationEditModelTests)
-add_executable(SevenManiaAnimationEditorDialogTests tests/AnimationEditorDialogTests.cpp)
-target_link_libraries(SevenManiaAnimationEditorDialogTests PRIVATE sevenmania_skin windowscodecs ole32 comdlg32)
-add_test(NAME SevenManiaAnimationEditorDialogTests COMMAND SevenManiaAnimationEditorDialogTests)
-foreach(default_skin_target BmsPlayer SevenManiaSkinApplicationTests SevenManiaSkinEditor)
+add_executable(SoluthmSkinEditor WIN32 src/editor/SkinEditor.cpp)
+add_custom_command(TARGET SoluthmSkinEditor POST_BUILD
+ COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SoluthmSkinEditor>/Assets/Fonts"
+ COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts" "$<TARGET_FILE_DIR:SoluthmSkinEditor>/Assets/Fonts")
+set_target_properties(SoluthmSkinEditor PROPERTIES OUTPUT_NAME "Soluthm Skin Editor")
+target_link_libraries(SoluthmSkinEditor PRIVATE soluthm_skin_render comdlg32 comctl32 d2d1 ole32)
+target_link_libraries(SoluthmSkinEditor PRIVATE shell32)
+add_test(NAME SoluthmSkinEditorSmoke COMMAND SoluthmSkinEditor --smoke)
+set_tests_properties(SoluthmSkinEditorSmoke PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" TIMEOUT 30 RUN_SERIAL TRUE)
+add_executable(SoluthmSkinAnimationTests tests/SkinAnimationTests.cpp)
+target_link_libraries(SoluthmSkinAnimationTests PRIVATE soluthm_skin)
+add_test(NAME SoluthmSkinAnimationTests COMMAND SoluthmSkinAnimationTests)
+add_executable(SoluthmAnimationEditModelTests tests/AnimationEditModelTests.cpp)
+target_link_libraries(SoluthmAnimationEditModelTests PRIVATE soluthm_skin windowscodecs ole32)
+add_test(NAME SoluthmAnimationEditModelTests COMMAND SoluthmAnimationEditModelTests)
+add_executable(SoluthmAnimationEditorDialogTests tests/AnimationEditorDialogTests.cpp)
+target_link_libraries(SoluthmAnimationEditorDialogTests PRIVATE soluthm_skin windowscodecs ole32 comdlg32)
+add_test(NAME SoluthmAnimationEditorDialogTests COMMAND SoluthmAnimationEditorDialogTests)
+foreach(default_skin_target BmsPlayer SoluthmSkinApplicationTests SoluthmSkinEditor)
  # Run even when the executable is already up to date: skin-only edits must ship.
  add_custom_target(${default_skin_target}DefaultSkinAssets
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${default_skin_target}>/Assets/Skins/DefaultSkin"
@@ -462,11 +462,11 @@ add_custom_target(BmsPlayerLr2DefaultSkin
  DEPENDS "${bundled_lr2_skin}/Play/play_7.lr2skin"
  VERBATIM)
 add_dependencies(BmsPlayer BmsPlayerLr2DefaultSkin)
-add_test(NAME SevenManiaLr2DefaultPlayTests COMMAND SevenManiaLr2PreviewTests
+add_test(NAME SoluthmLr2DefaultPlayTests COMMAND SoluthmLr2PreviewTests
  --real-play "${bundled_lr2_skin}/Play/play_7.lr2skin")
-add_test(NAME SevenManiaLr2DefaultPlayDiagnostics COMMAND SevenManiaLr2PreviewTests
+add_test(NAME SoluthmLr2DefaultPlayDiagnostics COMMAND SoluthmLr2PreviewTests
  --report "${bundled_lr2_skin}/Play/play_7.lr2skin")
-set_tests_properties(SevenManiaLr2DefaultPlayDiagnostics PROPERTIES
+set_tests_properties(SoluthmLr2DefaultPlayDiagnostics PROPERTIES
  PASS_REGULAR_EXPRESSION "loaded: [1-9][0-9]* textures, [1-9][0-9]* layers, 0 diagnostics")
 
 add_custom_command(TARGET BmsPlayer POST_BUILD
@@ -479,7 +479,7 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/UI/song-list.rml" "${CMAKE_SOURCE_DIR}/Assets/UI/song-list.rcss" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/UI")
 
 # Every standalone skin renderer uses the same built-in font faces as the game.
-foreach(font_target SevenManiaSkinRenderTests SevenManiaTextAnimationRenderTests SevenManiaSkinBindingTests SevenManiaSkinApplicationTests SevenManiaSkinEditor)
+foreach(font_target SoluthmSkinRenderTests SoluthmTextAnimationRenderTests SoluthmSkinBindingTests SoluthmSkinApplicationTests SoluthmSkinEditor)
  target_sources(${font_target} PRIVATE src/app.rc)
 endforeach()
 set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/Oxanium-Regular.ttf" "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts/Oxanium-Bold.ttf")
@@ -487,70 +487,70 @@ set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_S
 add_executable(BmsMemoryTransitionTests EXCLUDE_FROM_ALL tests/MemoryTransitionTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
 set_target_properties(BmsMemoryTransitionTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/MemoryTransition")
 target_compile_definitions(BmsMemoryTransitionTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
-target_link_libraries(BmsMemoryTransitionTests PRIVATE bms_core bms_song_selection sevenmania_skin_render comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_link_libraries(BmsMemoryTransitionTests PRIVATE bms_core bms_song_selection soluthm_skin_render comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 bms_attach_song_list_ui(BmsMemoryTransitionTests)
 add_custom_command(TARGET BmsMemoryTransitionTests POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets" "$<TARGET_FILE_DIR:BmsMemoryTransitionTests>/Assets")
 
-add_executable(SevenManiaSkinHudImageTests tests/SkinHudImageTests.cpp src/app.rc)
-target_link_libraries(SevenManiaSkinHudImageTests PRIVATE sevenmania_skin_render d3d11 d2d1 windowscodecs ole32 comdlg32 psapi)
-add_test(NAME SevenManiaSkinHudImageTests COMMAND SevenManiaSkinHudImageTests "${CMAKE_SOURCE_DIR}/tests/fixtures/skins/hud-images.semaskin" "${CMAKE_BINARY_DIR}/Validation/SkinHudImages")
-set_tests_properties(SevenManiaSkinHudImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+add_executable(SoluthmSkinHudImageTests tests/SkinHudImageTests.cpp src/app.rc)
+target_link_libraries(SoluthmSkinHudImageTests PRIVATE soluthm_skin_render d3d11 d2d1 windowscodecs ole32 comdlg32 psapi)
+add_test(NAME SoluthmSkinHudImageTests COMMAND SoluthmSkinHudImageTests "${CMAKE_SOURCE_DIR}/tests/fixtures/skins/hud-images.semaskin" "${CMAKE_BINARY_DIR}/Validation/SkinHudImages")
+set_tests_properties(SoluthmSkinHudImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
-add_executable(SevenManiaDefaultHudImageTests tests/DefaultHudImageTests.cpp src/app.rc)
-target_link_libraries(SevenManiaDefaultHudImageTests PRIVATE sevenmania_skin_render d3d11 d2d1 windowscodecs ole32 comdlg32)
-add_test(NAME SevenManiaDefaultHudImageTests COMMAND SevenManiaDefaultHudImageTests "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "${CMAKE_BINARY_DIR}/Validation/DefaultHudImages")
-set_tests_properties(SevenManiaDefaultHudImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+add_executable(SoluthmDefaultHudImageTests tests/DefaultHudImageTests.cpp src/app.rc)
+target_link_libraries(SoluthmDefaultHudImageTests PRIVATE soluthm_skin_render d3d11 d2d1 windowscodecs ole32 comdlg32)
+add_test(NAME SoluthmDefaultHudImageTests COMMAND SoluthmDefaultHudImageTests "${CMAKE_SOURCE_DIR}/Assets/Skins/DefaultReference.semaskin" "${CMAKE_BINARY_DIR}/Validation/DefaultHudImages")
+set_tests_properties(SoluthmDefaultHudImageTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
 # Isolated diagnostic build: probes never run in the default player.
-add_library(sevenmania_skin_render_hud_probe STATIC EXCLUDE_FROM_ALL src/skin/SkinRenderer.cpp src/skin/SkinApplication.cpp)
-target_compile_definitions(sevenmania_skin_render_hud_probe PRIVATE BMS_HUD_FRAME_PROBE)
-target_link_libraries(sevenmania_skin_render_hud_probe PUBLIC sevenmania_skin PRIVATE sevenmania_skin_inflate d3d11 d2d1 msimg32 windowscodecs ole32 gdi32 user32)
+add_library(soluthm_skin_render_hud_probe STATIC EXCLUDE_FROM_ALL src/skin/SkinRenderer.cpp src/skin/SkinApplication.cpp)
+target_compile_definitions(soluthm_skin_render_hud_probe PRIVATE BMS_HUD_FRAME_PROBE)
+target_link_libraries(soluthm_skin_render_hud_probe PUBLIC soluthm_skin PRIVATE soluthm_skin_inflate d3d11 d2d1 msimg32 windowscodecs ole32 gdi32 user32)
 add_executable(BmsHudFrameProfile EXCLUDE_FROM_ALL tests/HudFrameProfile.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
 set_target_properties(BmsHudFrameProfile PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/HudProbe")
 target_compile_definitions(BmsHudFrameProfile PRIVATE BMS_ENABLE_SKIN_BINDINGS BMS_HUD_FRAME_PROBE)
-target_link_libraries(BmsHudFrameProfile PRIVATE sevenmania_skin_render_hud_probe bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_link_libraries(BmsHudFrameProfile PRIVATE soluthm_skin_render_hud_probe bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
 bms_attach_song_list_ui(BmsHudFrameProfile)
 add_custom_command(TARGET BmsHudFrameProfile POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets" "$<TARGET_FILE_DIR:BmsHudFrameProfile>/Assets")
 
 add_custom_command(TARGET BmsPlayer POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/hud-fast.png" "${CMAKE_SOURCE_DIR}/Assets/hud-slow.png" "$<TARGET_FILE_DIR:BmsPlayer>/Assets")
 
 # Launcher shares the existing native engine's configuration and metadata cache.
-add_executable(SevenManiaLauncher WIN32 src/Launcher.cpp src/app.rc)
-target_link_libraries(SevenManiaLauncher PRIVATE bms_core comctl32 shell32 ole32)
+add_executable(SoluthmLauncher WIN32 src/Launcher.cpp src/app.rc)
+target_link_libraries(SoluthmLauncher PRIVATE bms_core comctl32 shell32 ole32)
 add_custom_command(TARGET BmsPlayer POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:BmsPlayer> $<TARGET_FILE_DIR:BmsPlayer>/SevenMania.exe)
-add_executable(SevenManiaLauncherTests tests/LauncherTests.cpp)
-target_link_libraries(SevenManiaLauncherTests PRIVATE bms_core)
-add_test(NAME SevenManiaLauncherTests COMMAND SevenManiaLauncherTests "${CMAKE_BINARY_DIR}/Validation/Launcher")
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:BmsPlayer> $<TARGET_FILE_DIR:BmsPlayer>/Soluthm.exe)
+add_executable(SoluthmLauncherTests tests/LauncherTests.cpp)
+target_link_libraries(SoluthmLauncherTests PRIVATE bms_core)
+add_test(NAME SoluthmLauncherTests COMMAND SoluthmLauncherTests "${CMAKE_BINARY_DIR}/Validation/Launcher")
 
-add_executable(SevenManiaLauncherUiTests tests/LauncherUiTests.cpp)
-target_link_libraries(SevenManiaLauncherUiTests PRIVATE bms_core comctl32 shell32 ole32 gdiplus)
-add_dependencies(SevenManiaLauncherUiTests BmsPlayer)
-add_test(NAME SevenManiaLauncherUiTests COMMAND SevenManiaLauncherUiTests "${CMAKE_BINARY_DIR}/Validation/LauncherUI" "$<TARGET_FILE_DIR:BmsPlayer>")
-set_tests_properties(SevenManiaLauncherUiTests PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
-add_executable(SevenManiaStartupIntegrationTests tests/StartupSettingsIntegrationTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
-target_link_libraries(SevenManiaStartupIntegrationTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
-bms_attach_song_list_ui(SevenManiaStartupIntegrationTests)
-add_test(NAME SevenManiaStartupIntegrationTests COMMAND SevenManiaStartupIntegrationTests "${CMAKE_BINARY_DIR}/Validation/LauncherEngine")
+add_executable(SoluthmLauncherUiTests tests/LauncherUiTests.cpp)
+target_link_libraries(SoluthmLauncherUiTests PRIVATE bms_core comctl32 shell32 ole32 gdiplus)
+add_dependencies(SoluthmLauncherUiTests BmsPlayer)
+add_test(NAME SoluthmLauncherUiTests COMMAND SoluthmLauncherUiTests "${CMAKE_BINARY_DIR}/Validation/LauncherUI" "$<TARGET_FILE_DIR:BmsPlayer>")
+set_tests_properties(SoluthmLauncherUiTests PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+add_executable(SoluthmStartupIntegrationTests tests/StartupSettingsIntegrationTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
+target_link_libraries(SoluthmStartupIntegrationTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+bms_attach_song_list_ui(SoluthmStartupIntegrationTests)
+add_test(NAME SoluthmStartupIntegrationTests COMMAND SoluthmStartupIntegrationTests "${CMAKE_BINARY_DIR}/Validation/LauncherEngine")
 
 # Optional user-provided navigation sound; missing assets never fail the build.
 add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_SOURCE_DIR}/Assets/songlistscroll.mp3" "-DDEST=$<TARGET_FILE_DIR:BmsPlayer>/Assets/songlistscroll.mp3" -P "${CMAKE_SOURCE_DIR}/cmake/CopyOptionalAsset.cmake")
 
-add_executable(SevenManiaOfficialJudgementTests tests/OfficialJudgementTests.cpp)
-target_include_directories(SevenManiaOfficialJudgementTests PRIVATE src)
-add_test(NAME SevenManiaOfficialJudgementTests COMMAND SevenManiaOfficialJudgementTests)
-add_executable(SevenManiaOfficialJudgementIntegrationTests tests/OfficialJudgementIntegrationTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
-target_compile_definitions(SevenManiaOfficialJudgementIntegrationTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
-target_link_libraries(SevenManiaOfficialJudgementIntegrationTests PRIVATE sevenmania_skin_render bms_core bms_song_selection
+add_executable(SoluthmOfficialJudgementTests tests/OfficialJudgementTests.cpp)
+target_include_directories(SoluthmOfficialJudgementTests PRIVATE src)
+add_test(NAME SoluthmOfficialJudgementTests COMMAND SoluthmOfficialJudgementTests)
+add_executable(SoluthmOfficialJudgementIntegrationTests tests/OfficialJudgementIntegrationTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
+target_compile_definitions(SoluthmOfficialJudgementIntegrationTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
+target_link_libraries(SoluthmOfficialJudgementIntegrationTests PRIVATE soluthm_skin_render bms_core bms_song_selection
     comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh d3d11 d2d1 windowscodecs)
-bms_attach_song_list_ui(SevenManiaOfficialJudgementIntegrationTests)
-add_test(NAME SevenManiaOfficialJudgementIntegrationTests COMMAND SevenManiaOfficialJudgementIntegrationTests "${CMAKE_BINARY_DIR}/Validation/OfficialJudge")
-set_tests_properties(SevenManiaOfficialJudgementIntegrationTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+bms_attach_song_list_ui(SoluthmOfficialJudgementIntegrationTests)
+add_test(NAME SoluthmOfficialJudgementIntegrationTests COMMAND SoluthmOfficialJudgementIntegrationTests "${CMAKE_BINARY_DIR}/Validation/OfficialJudge")
+set_tests_properties(SoluthmOfficialJudgementIntegrationTests PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 
-target_link_libraries(SevenManiaLauncher PRIVATE sevenmania_skin gdiplus)
+target_link_libraries(SoluthmLauncher PRIVATE soluthm_skin gdiplus)
 
-target_link_libraries(SevenManiaLauncherUiTests PRIVATE sevenmania_skin)
+target_link_libraries(SoluthmLauncherUiTests PRIVATE soluthm_skin)
 
 foreach(selection_asset decide.mp3 select.mp3)
  add_custom_command(TARGET BmsPlayer POST_BUILD COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_SOURCE_DIR}/Assets/${selection_asset}" "-DDEST=$<TARGET_FILE_DIR:BmsPlayer>/Assets/${selection_asset}" -P "${CMAKE_SOURCE_DIR}/cmake/CopyOptionalAsset.cmake")
@@ -579,19 +579,19 @@ if(WIN32)
     endforeach()
 endif()
 
-add_executable(SevenManiaGaugeCompatibilityTests tests/GaugeCompatibilityTests.cpp)
-target_include_directories(SevenManiaGaugeCompatibilityTests PRIVATE src)
-add_test(NAME SevenManiaGaugeCompatibilityTests COMMAND SevenManiaGaugeCompatibilityTests)
+add_executable(SoluthmGaugeCompatibilityTests tests/GaugeCompatibilityTests.cpp)
+target_include_directories(SoluthmGaugeCompatibilityTests PRIVATE src)
+add_test(NAME SoluthmGaugeCompatibilityTests COMMAND SoluthmGaugeCompatibilityTests)
 
-add_executable(SevenManiaIndependentGaugeTests tests/IndependentGaugeTests.cpp)
-target_include_directories(SevenManiaIndependentGaugeTests PRIVATE src)
-add_test(NAME SevenManiaIndependentGaugeTests COMMAND SevenManiaIndependentGaugeTests)
-add_executable(SevenManiaIndependentGaugeShiftTests tests/IndependentGaugeShiftTests.cpp)
-target_include_directories(SevenManiaIndependentGaugeShiftTests PRIVATE src)
-add_test(NAME SevenManiaIndependentGaugeShiftTests COMMAND SevenManiaIndependentGaugeShiftTests)
-add_executable(SevenManiaIndependentGaugeOracleTests tests/IndependentGaugeOracleTests.cpp)
-target_include_directories(SevenManiaIndependentGaugeOracleTests PRIVATE src)
-add_test(NAME SevenManiaIndependentGaugeOracleTests COMMAND SevenManiaIndependentGaugeOracleTests
+add_executable(SoluthmIndependentGaugeTests tests/IndependentGaugeTests.cpp)
+target_include_directories(SoluthmIndependentGaugeTests PRIVATE src)
+add_test(NAME SoluthmIndependentGaugeTests COMMAND SoluthmIndependentGaugeTests)
+add_executable(SoluthmIndependentGaugeShiftTests tests/IndependentGaugeShiftTests.cpp)
+target_include_directories(SoluthmIndependentGaugeShiftTests PRIVATE src)
+add_test(NAME SoluthmIndependentGaugeShiftTests COMMAND SoluthmIndependentGaugeShiftTests)
+add_executable(SoluthmIndependentGaugeOracleTests tests/IndependentGaugeOracleTests.cpp)
+target_include_directories(SoluthmIndependentGaugeOracleTests PRIVATE src)
+add_test(NAME SoluthmIndependentGaugeOracleTests COMMAND SoluthmIndependentGaugeOracleTests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/beatoraja-gauge-4307353.csv)
-add_test(NAME SevenManiaLR2orajaGaugeOracleTests COMMAND SevenManiaIndependentGaugeOracleTests
+add_test(NAME SoluthmLR2orajaGaugeOracleTests COMMAND SoluthmIndependentGaugeOracleTests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/lr2oraja-gauge-c1c8e4e.csv)

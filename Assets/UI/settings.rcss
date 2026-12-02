@@ -1,4 +1,4 @@
-/* SevenMania settings — design tokens (RmlUi has no CSS variables; keep these values consistent)
+/* Soluthm settings — design tokens (RmlUi has no CSS variables; keep these values consistent)
    bg        #121314   sidebar   #0d0e0f   hover     #1b1d1f   line      #26292c
    control   #1f2225   control-line #343a3f
    text      #e8e8e5   muted     #7a828a   accent    #828c96   accent-text #0d0e0f  (accent = RGB 130,140,150)

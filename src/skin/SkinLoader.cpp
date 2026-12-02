@@ -5,7 +5,7 @@
 #include <cmath>
 #include <set>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 using namespace detail;
 namespace {
 using J=bms::JsonValue;using T=J::Type;
@@ -82,7 +82,7 @@ SkinManifest manifest(const J& root) {
     fields(root,path,{L"format",L"formatVersion",L"id",L"name",L"author",L"skinVersion",L"description",L"resolution",L"supportedScreens",L"resourcePaths"});
     SkinManifest m;
     m.format=string(root[L"format"],path);m.formatVersion=integer(root[L"formatVersion"],path,0,0xffffffffu);
-    if(m.format!="SevenMania.Skin"||m.formatVersion!=1)fail(ErrorCode::UnsupportedVersion,path,"Expected SevenMania.Skin formatVersion 1");
+    if((m.format!="Soluthm.Skin"&&m.format!="SevenMania.Skin")||m.formatVersion!=1)fail(ErrorCode::UnsupportedVersion,path,"Expected Soluthm.Skin formatVersion 1");
     m.id=string(root[L"id"],path,96);m.name=string(root[L"name"],path);m.author=string(root[L"author"],path);
     m.skinVersion=string(root[L"skinVersion"],path,64);m.description=string(root[L"description"],path,4096,true);
     if(root.object.contains(L"resolution"))m.resolution=resolution(root[L"resolution"],path);
@@ -208,12 +208,12 @@ void validate(SkinPackage& p,const Limits& l) {
     for(auto& [kind,screen]:p.screens){(void)kind;for(auto& e:screen.elements){
         e.extensions.object.erase(L"entrance"); // removed legacy entrance presets: never active, even if an old skin still declares them
         (void)parseAnimations(e.extensions); // reject malformed animation tracks at load time, not only at renderer preparation
-        const bool legacy=sevenmania::isLegacyHudFont(e.textStyle.font);
+        const bool legacy=soluthm::isLegacyHudFont(e.textStyle.font);
         if(legacy){e.textStyle.font="Michroma";e.resource.clear();}
-        else if(!e.resource.empty()&&p.resources.contains(e.resource)&&sevenmania::isLegacyHudFont(p.resources.at(e.resource).path)){e.textStyle.font="Michroma";e.resource.clear();}
+        else if(!e.resource.empty()&&p.resources.contains(e.resource)&&soluthm::isLegacyHudFont(p.resources.at(e.resource).path)){e.textStyle.font="Michroma";e.resource.clear();}
     }}
     auto& m=p.manifest;
-    if(m.format!="SevenMania.Skin"||m.formatVersion!=1)fail(ErrorCode::UnsupportedVersion,"manifest.json","Unsupported format version");
+    if((m.format!="Soluthm.Skin"&&m.format!="SevenMania.Skin")||m.formatVersion!=1)fail(ErrorCode::UnsupportedVersion,"manifest.json","Unsupported format version");
     identifier(m.id,"manifest.id");
     if(m.name.empty()||m.name.size()>1024||m.author.empty()||m.author.size()>1024||m.description.size()>16384||!version(m.skinVersion))
         fail(ErrorCode::InvalidManifest,"manifest.json","Invalid metadata or skinVersion; expected major.minor.patch with optional suffix");

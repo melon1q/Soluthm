@@ -1,6 +1,6 @@
 #include "editor/AnimationEditModel.h"
 #include <iostream>
-using namespace sevenmania::editor;
+using namespace soluthm::editor;
 namespace {
 void require(bool ok,const char* what){if(!ok){std::cerr<<"FAILED: "<<what<<"\n";std::exit(1);}}
 template<class F> bool throws(F&& f){try{f();}catch(...){return true;}return false;}
@@ -35,7 +35,7 @@ int main(){
     require(copy==1&&anim::trackCount(e)==3&&anim::settings(e,1).id!=anim::settings(e,0).id,"duplicate");
     const auto idBefore=anim::settings(e,2).id;anim::moveTrack(e,2,-1);require(anim::settings(e,1).id==idBefore,"move");
     // round trip: serialized form parses with the real loader parser and matches
-    const auto tracks=anim::parsed(e);require(tracks.size()==3,"parsed by sevenmania::skin::parseAnimations");
+    const auto tracks=anim::parsed(e);require(tracks.size()==3,"parsed by soluthm::skin::parseAnimations");
     anim::removeTrack(e,2);anim::removeTrack(e,1);anim::removeTrack(e,0);
     require(anim::trackCount(e)==0&&e[L"extensions"].object.find(L"animations")==e[L"extensions"].object.end(),"empty list removes key");
     for(int i=0;i<64;++i)anim::addTrack(e,L"y",L"judgement");
@@ -63,7 +63,7 @@ int main(){
         // a skin file written by an older version still carries the key: the loader must ignore it and the editor must drop it
         auto legacy=d.archive();auto text=serialize(d.screens.at("result"));
         legacy["screens/result.json"]=std::make_shared<const Bytes>(bytes(text)); // still holds entrance (raw DOM, not stripped)
-        const auto file=std::filesystem::temp_directory_path()/L"sevenmania-legacy-entrance.semaskin";
+        const auto file=std::filesystem::temp_directory_path()/L"soluthm-legacy-entrance.semaskin";
         write(file,zip(legacy));
         auto loaded=SkinLoader{}.load(file);require(bool(loaded),"legacy skin still loads");
         const auto& loadedElement=loaded.package->screens.at(ScreenKind::Result).elements.at(0);
