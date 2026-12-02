@@ -96,6 +96,7 @@ void finishPlayback() {
     gResultFade.start();
     finishPresentDiagnostics();
     gPlaying = false;
+    soluthm::crash::setContext(L"result screen");
     gPlaybackLoad.reset();
     gPaused = false;
     gShowingResult = true;

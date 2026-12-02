@@ -101,6 +101,11 @@ bool startPreparedChart(bool notifyFailure=true) {
     std::wstring error;
     gSelectionAudio.stopDecision();
     prewarmPlayText(); // loading is over; rasterize judgement glyphs before the clock starts
+    // Before the audio clock starts: the log line is a small file write on this thread.
+    if(index>=0&&static_cast<size_t>(index)<gCharts.size()) {
+        const std::wstring chartContext=std::wstring(gAutoplay?L"autoplay: ":gPractice.enabled?L"practice: ":L"play: ")+gCharts[static_cast<size_t>(index)].path.wstring();
+        soluthm::crash::setContext(chartContext);soluthm::crash::log(chartContext);
+    }
     gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
         setStatus(error);

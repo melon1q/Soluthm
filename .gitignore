@@ -39,3 +39,6 @@
 /.vs/
 /dist-trial/
 /구버전 파일/
+
+# Third-party LR2 skins for local testing only. Never commit or ship them.
+/Theme/

@@ -64,8 +64,24 @@ std::optional<int> handlePlayerArguments() {
 
 #include "Lr2StartupSetup.inl"
 
+void reportPreviousCrash(const std::filesystem::path& report) {
+    if(report.empty())return;
+    const std::wstring message=L"지난 실행에서 Soluthm이 비정상 종료되었습니다.\n오류 보고서를 다음 위치에 저장했습니다.\n\n"+report.wstring()+
+        L"\n\n제보할 때 같은 이름의 .txt와 .dmp 파일을 함께 보내 주세요. 보고서 폴더를 열까요?";
+    if(MessageBoxW(nullptr,message.c_str(),L"Soluthm " SOLUTHM_VERSION_WTEXT,MB_ICONWARNING|MB_YESNO)!=IDYES)return;
+    const std::wstring arguments=L"/select,\""+report.wstring()+L"\"";
+    ShellExecuteW(nullptr,L"open",L"explorer.exe",arguments.c_str(),nullptr,SW_SHOWNORMAL);
+}
+
 int runPlayer(HINSTANCE instance, int show) {
     initializeSettingsPath();
+    {
+        const auto reportFolder=gSettingsFile.empty()?executableFolder()/L"Config":gSettingsFile.parent_path();
+        const auto previousCrash=soluthm::crash::install(reportFolder);
+        soluthm::crash::log(L"START "+soluthm::crash::systemSummary());
+        soluthm::crash::setContext(L"startup");
+        reportPreviousCrash(previousCrash);
+    }
     soluthm::SettingsGate settingsGate(gSettingsFile);
     if(!settingsGate.acquire()){MessageBoxW(nullptr,L"게임 또는 런처의 설정/캐시 작업이 실행 중입니다.",L"Soluthm",MB_ICONINFORMATION);return 0;}
     // An existing file becomes UTF-16 before anything is written; a missing one is created by the
@@ -165,7 +181,7 @@ int runPlayer(HINSTANCE instance, int show) {
     if (gStartupSplashImage && gStartupSplashImage->GetLastStatus() != Gdiplus::Ok) gStartupSplashImage.reset();
     // The main thread works in true pixels; popups opt out with DpiContextScope (see above).
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    HWND window = CreateWindowExW(0, cls.lpszClassName, L"SOLUTHM", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
+    HWND window = CreateWindowExW(0, cls.lpszClassName, L"SOLUTHM " SOLUTHM_VERSION_WTEXT, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, nullptr, nullptr, instance, nullptr);
 #ifdef BMS_FRAME_DIAGNOSTICS
     if(window)SetWindowTextW(window,L"BMS Player — TEST / FPS Diagnostics");
 #endif
@@ -187,5 +203,6 @@ int runPlayer(HINSTANCE instance, int show) {
     MFShutdown();
     if (gTimerResolutionRequested) timeEndPeriod(1);
     CoUninitialize();
+    soluthm::crash::log(L"EXIT "+std::to_wstring(exitCode));
     return exitCode;
 }

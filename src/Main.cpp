@@ -1,4 +1,6 @@
 #include "AudioEngine.h"
+#include "AppVersion.h"
+#include "CrashReporter.h"
 #include "PlaybackLoadState.h"
 #include "PlaybackLoadJob.h"
 #include <psapi.h>
@@ -2483,6 +2485,7 @@ void showBrowseView() {
     if (gAutoJudgePending) { gAutoJudgePending = false; PostMessageW(gWindow, WM_AUTO_JUDGE_SUGGEST, 0, 0); }
     finishPresentDiagnostics();
     gPlaying = false;
+    soluthm::crash::setContext(L"select screen");
     gPaused = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // Quitting from the pause menu must not leave the skin animations frozen on the select screen.
