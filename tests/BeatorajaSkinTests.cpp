@@ -1,0 +1,78 @@
+#include "skin/beatoraja/BeatorajaSkin.h"
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+using namespace soluthm::skin;
+static void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
+static void write(const std::filesystem::path& path, const std::string& bytes) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    check(bool(out), "fixture write failed");
+}
+static const SkinElement* findBinding(const SkinScreen& screen, const std::string& binding) {
+    for (const auto& e : screen.elements) if (e.binding == binding) return &e;
+    return nullptr;
+}
+
+int wmain(int argc, wchar_t** argv) {
+    try {
+        const std::filesystem::path root = (argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::temp_directory_path()) / L"BeatorajaSkin";
+        std::filesystem::remove_all(root);
+        // 8x4 opaque red RGBA PNG.
+        const unsigned char png[] = {0x89,0x50,0x4e,0x47,0xd,0xa,0x1a,0xa,0x0,0x0,0x0,0xd,0x49,0x48,0x44,0x52,0x0,0x0,0x0,0x8,0x0,0x0,0x0,0x4,0x8,0x6,0x0,0x0,0x0,0xb3,0xcd,0x7e,0xf0,0x0,0x0,0x0,0x12,0x49,0x44,0x41,0x54,0x78,0x9c,0x63,0xf8,0xcf,0xc0,0xf0,0x1f,0x1f,0x66,0xa0,0xbd,0x2,0x0,0x70,0xf4,0x3f,0xc1,0x7e,0x0,0x28,0x3e,0x0,0x0,0x0,0x0,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82};
+        write(root / L"parts" / L"frame-a.png", std::string(reinterpret_cast<const char*>(png), sizeof png));
+
+        // Sanitizer: comments, trailing commas, strings untouched.
+        const auto clean = beatoraja::sanitizeJson(L"{\"a\":[1,2,],// c\n\"b\":\"x//y,]\",/* z */}");
+        check(clean.find(L"x//y,]") != std::wstring::npos, "string content changed");
+        check(clean.find(L"2,]") == std::wstring::npos && clean.find(L"c\n") == std::wstring::npos, "comment/trailing comma kept");
+
+        const std::string json = R"({
+  // beatoraja-style header
+  "type": 0, "name": "Test Skin", "author": "tester", "w": 1280, "h": 720,
+  "property": [{"name": "Frame", "item": [{"name": "On", "op": 900}, {"name": "Off", "op": 901}]}],
+  "filepath": [{"name": "Parts", "path": "parts/*.png", "def": "frame-a"}],
+  "source": [{"id": 0, "path": "parts/*.png"},],
+  "image": [{"id": "bg", "src": 0, "x": 0, "y": 0, "w": 8, "h": 4, "divx": 2}],
+  "value": [{"id": "score", "src": 0, "digit": 6, "ref": 101}, {"id": "odd", "src": 0, "ref": 9999}],
+  "text": [{"id": "title", "font": 0, "size": 24, "ref": 12}],
+  "destination": [
+    {"id": "bg", "op": [900], "dst": [{"time": 0, "x": 100, "y": 20, "w": 200, "h": 50, "a": 0}, {"time": 500, "a": 255}]},
+    {"id": "bg", "op": [901], "dst": [{"x": 0, "y": 0, "w": 10, "h": 10}]},
+    {"id": "score", "dst": [{"x": 10, "y": 600, "w": 120, "h": 40}]},
+    {"id": "odd", "dst": [{"x": 10, "y": 600, "w": 120, "h": 40}]},
+    {"id": "title", "timer": 46, "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
+    {"id": "notes", "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
+  ]
+})";
+        write(root / L"play.json", json);
+        check(beatoraja::isBeatorajaSkin(root / L"play.json"), "skin not detected");
+        const auto converted = beatoraja::convert(root / L"play.json");
+        if (!converted.loaded) { std::cerr << converted.loaded.error->path << ": " << converted.loaded.error->message << "\n"; return 1; }
+        const auto& pkg = *converted.loaded.package;
+        check(pkg.manifest.resolution.width == 1280 && pkg.manifest.resolution.height == 720, "resolution");
+        check(pkg.manifest.supportedScreens.size() == 1 && pkg.manifest.supportedScreens[0] == ScreenKind::Play, "screens");
+        const auto& screen = pkg.screens.at(ScreenKind::Play);
+        // bg (op 900 selected by default), score; op 901 bg, unsupported ref, event timer and engine object skipped.
+        check(screen.elements.size() == 2, "element count");
+        const auto& bg = screen.elements[0];
+        check(bg.kind == ElementKind::Image && bg.source && std::abs(bg.source->width - 4) < 1e-9, "first sprite frame");
+        check(std::abs(bg.y - (720 - 20 - 50)) < 1e-9 && std::abs(bg.x - 100) < 1e-9, "bottom-left origin flip");
+        check(bg.opacity == 1 && bg.extensions[L"animations"].array.size() == 1, "fade-in track");
+        const auto* score = findBinding(screen, "play.score");
+        check(score && score->kind == ElementKind::Number, "score binding");
+        check(!converted.notes.empty(), "skips must be reported");
+
+        write(root / L"select.json", R"({"type": 5, "destination": []})");
+        check(!beatoraja::convert(root / L"select.json").loaded, "select skin must be rejected");
+        std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << "\n";
+        return 1;
+    }
+}

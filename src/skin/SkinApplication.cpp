@@ -3,6 +3,7 @@
 #include "HudFrameProbe.h"
 #include "SkinInternal.h"
 #include "SkinAnchors.h"
+#include "beatoraja/BeatorajaSkin.h"
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <array>
@@ -271,11 +272,17 @@ bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&
 std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
 std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height) noexcept {
     try {
-        auto loaded=SkinLoader{}.load(file);if(!loaded){error_=loaded.error;return error_;}
+        // beatoraja JSON play skins are converted into the same package model (docs/BeatorajaSkinSupport.md).
+        std::vector<std::string> convertNotes;
+        LoadResult loaded;
+        if(beatoraja::isBeatorajaSkin(file)){auto converted=beatoraja::convert(file);loaded=std::move(converted.loaded);convertNotes=std::move(converted.notes);}
+        else loaded=SkinLoader{}.load(file);
+        if(!loaded){error_=loaded.error;return error_;}
         // Editing references are displayed by the editor only; the live engine owns notes and key input.
         auto runtime=std::make_shared<SkinPackage>(*loaded.package);
         for(auto& [kind,screen]:runtime->screens){(void)kind;std::erase_if(screen.elements,[](const auto& element){return element.extensions[L"editorOnly"].boolean;});}
         warnings_.clear();
+        for(const auto& note:convertNotes)if(warnings_.size()<64)warnings_.push_back(L"beatoraja: "+detail::wide(note,"beatoraja"));
         const bool externalGear = applyExternalGear(*runtime, file.parent_path(), warnings_);
         if(auto select=runtime->screens.find(ScreenKind::Select);select!=runtime->screens.end())ensureSelectionRecordElements(select->second);
         // Upgrade only the original reference controls in memory. Never rewrite a user's skin.

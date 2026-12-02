@@ -275,6 +275,7 @@ ctest --test-dir Build-Release -C Release --output-on-failure
 - [Soluthm 스킨 형식](SoluthmSkinFormat-v1.md), [스킨 디자인](SoluthmSkin-Design.md), [스킨 에디터 MVP](SoluthmSkinEditor-MVP.md)
 - `SoluthmSkin-Phase*-Implementation.md`와 `SoluthmSkin-Phase4-Progress.md`는 단계별 구현 범위를 담는다.
 - [LR2 스킨 호환 현황](Lr2SkinCompatibility.md), [LR2 파서 규칙](Lr2SkinPhase1.md)
+- [beatoraja JSON 스킨 부분 지원 (플레이 화면)](BeatorajaSkinSupport.md)
 - [런처](Launcher-2026-11-03.md), [결과 기록 표시](PreviousRecordDisplayFix-2026-11-02.md)
 
 ## 11. 확인이 필요한 항목과 운영 원칙

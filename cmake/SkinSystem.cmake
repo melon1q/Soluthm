@@ -14,7 +14,8 @@ add_library(soluthm_skin STATIC
     "${PROJECT_SOURCE_DIR}/src/skin/SkinImage.cpp"
     "${PROJECT_SOURCE_DIR}/src/skin/SkinLoader.cpp"
     "${PROJECT_SOURCE_DIR}/src/skin/SkinManager.cpp"
-    "${PROJECT_SOURCE_DIR}/src/skin/lr2/Lr2Parser.cpp")
+    "${PROJECT_SOURCE_DIR}/src/skin/lr2/Lr2Parser.cpp"
+    "${PROJECT_SOURCE_DIR}/src/skin/beatoraja/BeatorajaSkin.cpp")
 target_sources(soluthm_skin PRIVATE "${PROJECT_SOURCE_DIR}/src/skin/SkinData.cpp")
 target_include_directories(soluthm_skin PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(soluthm_skin PRIVATE soluthm_skin_inflate windowscodecs ole32)
@@ -58,3 +59,8 @@ target_include_directories(SoluthmGearModeTests PRIVATE "${PROJECT_SOURCE_DIR}/s
 target_link_libraries(SoluthmGearModeTests PRIVATE soluthm_skin_render d3d11 d2d1 windowscodecs ole32)
 add_test(NAME SoluthmGearModeTests COMMAND SoluthmGearModeTests "${PROJECT_SOURCE_DIR}/Assets/Skins/DefaultSkin/DefaultReference.semaskin")
 set_tests_properties(SoluthmGearModeTests PROPERTIES TIMEOUT 120)
+# Partial beatoraja JSON play-skin conversion (docs/BeatorajaSkinSupport.md).
+add_executable(SoluthmBeatorajaSkinTests "${PROJECT_SOURCE_DIR}/tests/BeatorajaSkinTests.cpp")
+target_link_libraries(SoluthmBeatorajaSkinTests PRIVATE soluthm_skin)
+add_test(NAME SoluthmBeatorajaSkinTests COMMAND SoluthmBeatorajaSkinTests "${CMAKE_BINARY_DIR}/Validation")
+set_tests_properties(SoluthmBeatorajaSkinTests PROPERTIES TIMEOUT 30)

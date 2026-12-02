@@ -1,0 +1,401 @@
+#include "skin/beatoraja/BeatorajaSkin.h"
+#include "skin/SkinInternal.h"
+#include <windows.h>
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <map>
+#include <set>
+
+namespace soluthm::skin::beatoraja {
+namespace {
+using J = bms::JsonValue;
+using T = J::Type;
+using detail::utf8;
+
+Bytes readBytes(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) detail::fail(ErrorCode::Io, utf8(file.filename().wstring()), "Cannot open beatoraja skin file");
+    return Bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+// beatoraja skins are UTF-8 in practice; old Japanese skins may be Shift_JIS.
+std::wstring decodeText(const Bytes& data) {
+    std::size_t skip = data.size() >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF ? 3 : 0;
+    const auto* text = reinterpret_cast<const char*>(data.data()) + skip;
+    const int size = static_cast<int>(data.size() - skip);
+    if (size <= 0) return {};
+    for (UINT page : {static_cast<UINT>(CP_UTF8), 932u}) {
+        const DWORD flags = page == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0;
+        const int count = MultiByteToWideChar(page, flags, text, size, nullptr, 0);
+        if (count <= 0) continue;
+        std::wstring out(static_cast<std::size_t>(count), L'\0');
+        MultiByteToWideChar(page, flags, text, size, out.data(), count);
+        return out;
+    }
+    detail::fail(ErrorCode::InvalidJson, "", "Unreadable skin text encoding");
+}
+
+J parse(const std::filesystem::path& file) {
+    const auto text = sanitizeJson(decodeText(readBytes(file)));
+    try { return bms::JsonReaderCpp(text).read(); }
+    catch (const std::exception& e) { detail::fail(ErrorCode::InvalidJson, utf8(file.filename().wstring()), e.what()); }
+}
+
+std::wstring key(const J& value) {
+    if (value.type == T::String) return value.string;
+    if (value.type == T::Number) return std::to_wstring(static_cast<long long>(value.number));
+    return {};
+}
+int integer(const J& value, int fallback = 0) {
+    if (value.type == T::Number) return static_cast<int>(value.number);
+    if (value.type == T::String) { try { return std::stoi(value.string); } catch (...) {} }
+    return fallback;
+}
+
+std::string identifierFrom(const std::wstring& stem) {
+    std::string out = "beatoraja-";
+    bool any = false;
+    for (wchar_t c : stem) {
+        if (out.size() >= 90) break;
+        if ((c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9')) { out += static_cast<char>(c); any = true; }
+        else if (c >= L'A' && c <= L'Z') { out += static_cast<char>(c - L'A' + L'a'); any = true; }
+        else if (out.back() != '-') out += '-';
+    }
+    while (out.back() == '-') out.pop_back();
+    return any ? out : "beatoraja-skin";
+}
+
+std::string bounded(const std::wstring& text, const std::string& fallback) {
+    if (text.empty()) return fallback;
+    return utf8(text.size() > 200 ? text.substr(0, 200) : text);
+}
+
+// "parts/*.png" style wildcard: prefer the filepath option's default name, else the first match.
+std::filesystem::path resolveSource(const std::filesystem::path& base, std::wstring path,
+                                    const std::map<std::wstring, std::wstring>& defaults) {
+    std::replace(path.begin(), path.end(), L'\\', L'/');
+    if (const auto bar = path.find(L'|'); bar != std::wstring::npos) path = path.substr(0, bar);
+    const auto star = path.find(L'*');
+    if (star == std::wstring::npos) return base / path;
+    const auto slash = path.rfind(L'/', star);
+    const auto folder = base / (slash == std::wstring::npos ? L"" : path.substr(0, slash));
+    const auto pattern = slash == std::wstring::npos ? path : path.substr(slash + 1);
+    const auto starAt = pattern.find(L'*');
+    const auto prefix = pattern.substr(0, starAt), suffix = pattern.substr(starAt + 1);
+    const auto lower = [](std::wstring s) { for (auto& c : s) c = static_cast<wchar_t>(towlower(c)); return s; };
+    std::vector<std::filesystem::path> matches;
+    std::error_code error;
+    for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+        const auto name = lower(it->path().filename().wstring());
+        if (name.size() >= prefix.size() + suffix.size() && name.starts_with(lower(prefix)) && name.ends_with(lower(suffix)))
+            matches.push_back(it->path());
+    }
+    std::sort(matches.begin(), matches.end());
+    if (const auto chosen = defaults.find(path); chosen != defaults.end())
+        for (const auto& match : matches)
+            if (lower(match.stem().wstring()) == lower(chosen->second) || lower(match.filename().wstring()) == lower(chosen->second)) return match;
+    return matches.empty() ? std::filesystem::path{} : matches.front();
+}
+
+struct Frame { double time{}, x{}, y{}, w{}, h{}, a = 255, r = 255, g = 255, b = 255, angle{}; };
+
+std::vector<Frame> frames(const J& dst) {
+    std::vector<Frame> out;
+    Frame current;
+    for (const auto& item : dst.array) {
+        const auto read = [&](const wchar_t* name, double& field) { if (item[name].type == T::Number) field = item[name].number; };
+        read(L"time", current.time); read(L"x", current.x); read(L"y", current.y); read(L"w", current.w); read(L"h", current.h);
+        read(L"a", current.a); read(L"r", current.r); read(L"g", current.g); read(L"b", current.b); read(L"angle", current.angle);
+        out.push_back(current); // beatoraja inherits omitted values from the previous keyframe
+    }
+    return out;
+}
+
+std::uint8_t channel(double value) { return static_cast<std::uint8_t>(std::clamp(value, 0.0, 255.0)); }
+} // namespace
+
+std::wstring sanitizeJson(const std::wstring& text) {
+    std::wstring out;
+    out.reserve(text.size());
+    bool inString = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const wchar_t c = text[i];
+        if (inString) {
+            out += c;
+            if (c == L'\\' && i + 1 < text.size()) out += text[++i];
+            else if (c == L'"') inString = false;
+            continue;
+        }
+        if (c == L'"') { inString = true; out += c; continue; }
+        if (c == L'/' && i + 1 < text.size() && text[i + 1] == L'/') { while (i < text.size() && text[i] != L'\n') ++i; out += L'\n'; continue; }
+        if (c == L'/' && i + 1 < text.size() && text[i + 1] == L'*') {
+            const auto end = text.find(L"*/", i + 2);
+            i = end == std::wstring::npos ? text.size() : end + 1;
+            out += L' ';
+            continue;
+        }
+        if (c == L',') {
+            std::size_t next = i + 1;
+            for (;;) {
+                while (next < text.size() && iswspace(text[next])) ++next;
+                if (next + 1 < text.size() && text[next] == L'/' && text[next + 1] == L'/') { while (next < text.size() && text[next] != L'\n') ++next; continue; }
+                if (next + 1 < text.size() && text[next] == L'/' && text[next + 1] == L'*') { const auto end = text.find(L"*/", next + 2); next = end == std::wstring::npos ? text.size() : end + 2; continue; }
+                break;
+            }
+            if (next < text.size() && (text[next] == L']' || text[next] == L'}')) continue; // trailing comma
+            if (next < text.size() && text[next] == L',') continue;                          // empty element ",,"
+        }
+        out += c;
+    }
+    return out;
+}
+
+const char* numberBinding(int ref) noexcept {
+    switch (ref) {
+    case 100: case 101: case 71: return "play.score"; // score / EX score
+    case 104: case 75: return "play.combo";
+    case 107: return "play.gauge";
+    case 90: case 91: case 160: return "song.bpm";
+    default: return "";
+    }
+}
+const char* textBinding(int ref) noexcept {
+    switch (ref) {
+    case 10: case 12: return "song.title";
+    case 11: return "song.subtitle";
+    case 13: return "song.genre";
+    case 14: return "song.artist";
+    default: return "";
+    }
+}
+
+bool isBeatorajaSkin(const std::filesystem::path& file) noexcept {
+    try {
+        auto ext = file.extension().wstring();
+        for (auto& c : ext) c = static_cast<wchar_t>(towlower(c));
+        if (ext != L".json") return false;
+        return parse(file)[L"destination"].type == T::Array;
+    } catch (...) { return false; }
+}
+
+ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept {
+    ConvertResult result;
+    auto& notes = result.notes;
+    SkinLoader loader(limits);
+    try {
+        const auto root = parse(file);
+        if (root[L"destination"].type != T::Array) detail::fail(ErrorCode::InvalidManifest, "destination", "Not a beatoraja JSON skin");
+        const int type = integer(root[L"type"], 0);
+        if (!((type >= 0 && type <= 4) || type == 16 || type == 17))
+            detail::fail(ErrorCode::UnsupportedVersion, "type", "Only beatoraja play skins (type 0-4, 16, 17) are supported");
+        const double width = root[L"w"].num(1280), height = root[L"h"].num(720);
+        if (!(width >= 1 && width <= 16384 && height >= 1 && height <= 16384)) detail::fail(ErrorCode::InvalidManifest, "w/h", "Invalid skin resolution");
+        const auto base = file.parent_path();
+
+        // Custom options: the default ("def") item, else the first one, is selected.
+        std::set<int> selected;
+        for (const auto& property : root[L"property"].array) {
+            const auto& items = property[L"item"].array;
+            if (items.empty()) continue;
+            const J* chosen = &items.front();
+            for (const auto& item : items) if (!property[L"def"].string.empty() && item[L"name"].string == property[L"def"].string) chosen = &item;
+            selected.insert(integer((*chosen)[L"op"]));
+        }
+        std::map<std::wstring, std::wstring> pathDefaults;
+        for (const auto& option : root[L"filepath"].array) {
+            auto path = option[L"path"].string;
+            std::replace(path.begin(), path.end(), L'\\', L'/');
+            pathDefaults[path] = option[L"def"].string;
+        }
+
+        SkinPackage package;
+        auto& m = package.manifest;
+        m.format = "Soluthm.Skin";
+        m.formatVersion = 1;
+        m.id = identifierFrom(file.parent_path().filename().wstring() + L"-" + file.stem().wstring());
+        m.name = bounded(root[L"name"].string, utf8(file.stem().wstring()).empty() ? "beatoraja skin" : utf8(file.stem().wstring()));
+        m.author = bounded(root[L"author"].string, "unknown");
+        m.skinVersion = "1.0.0";
+        m.description = "Converted from a beatoraja JSON play skin";
+        m.resolution = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
+        m.supportedScreens = {ScreenKind::Play};
+
+        // Sources: PNG/JPEG only; image sizes are read now so "-1"/0 sizes can use the full image.
+        std::map<std::wstring, std::string> sourceIds;
+        int sourceIndex = 0;
+        for (const auto& source : root[L"source"].array) {
+            const auto id = key(source[L"id"]);
+            const auto path = resolveSource(base, source[L"path"].string, pathDefaults);
+            if (id.empty() || path.empty()) { notes.push_back("source not found: " + utf8(source[L"path"].string)); continue; }
+            try {
+                auto bytes = std::make_shared<Bytes>(readBytes(path));
+                const bool png = bytes->size() > 8 && (*bytes)[0] == 0x89 && (*bytes)[1] == 'P';
+                const bool jpeg = bytes->size() > 3 && (*bytes)[0] == 0xFF && (*bytes)[1] == 0xD8;
+                if (!png && !jpeg) { notes.push_back("unsupported image format (PNG/JPEG only): " + utf8(path.filename().wstring())); continue; }
+                const auto resourceId = "src-" + std::to_string(sourceIndex++);
+                SkinResource resource{resourceId, "assets/images/" + resourceId + (png ? ".png" : ".jpg"), png ? ResourceKind::Png : ResourceKind::Jpeg, bytes, 0, 0};
+                detail::imageInfo(resource, limits);
+                m.resourcePaths.emplace(resourceId, ResourcePath{resource.path, true});
+                package.resources.emplace(resourceId, std::move(resource));
+                sourceIds[id] = resourceId;
+            } catch (const detail::Failure& failure) {
+                notes.push_back("image skipped (" + failure.error.message + "): " + utf8(path.filename().wstring()));
+            }
+        }
+
+        // Element definitions by id.
+        std::map<std::wstring, const J*> images, values, texts;
+        for (const auto& item : root[L"image"].array) images[key(item[L"id"])] = &item;
+        for (const auto& item : root[L"value"].array) values[key(item[L"id"])] = &item;
+        for (const auto& item : root[L"text"].array) texts[key(item[L"id"])] = &item;
+
+        SkinScreen screen;
+        screen.kind = ScreenKind::Play;
+        screen.resolution = m.resolution;
+        std::set<std::string> skippedIds;
+        int index = 0;
+        for (const auto& destination : root[L"destination"].array) {
+            const auto id = key(destination[L"id"]);
+            const auto note = [&](const std::string& why) { if (skippedIds.insert(utf8(id) + why).second) notes.push_back(utf8(id) + ": " + why); };
+            if (screen.elements.size() >= limits.elements) { note("element limit reached"); break; }
+
+            // Option conditions: custom options (900-999) are evaluated; game-state options are ignored (treated as true).
+            bool visible = true;
+            for (const auto& op : destination[L"op"].array) {
+                const int value = integer(op);
+                if (std::abs(value) >= 900 && std::abs(value) < 1000) visible &= value > 0 ? selected.contains(value) : !selected.contains(-value);
+            }
+            if (!visible) continue;
+
+            const auto keyframes = frames(destination[L"dst"]);
+            if (keyframes.empty()) { note("no dst keyframes"); continue; }
+            const int timer = integer(destination[L"timer"], 0);
+            if (timer != 0 && timer != 41) { note("event timer " + std::to_string(timer) + " is not supported"); continue; }
+
+            SkinElement e;
+            e.id = "bj-" + std::to_string(index);
+            e.z = index;
+            if (const auto image = images.find(id); image != images.end()) {
+                const J& def = *image->second;
+                const auto resource = sourceIds.find(key(def[L"src"]));
+                if (resource == sourceIds.end()) { note("image source missing"); continue; }
+                const auto& r = package.resources.at(resource->second);
+                double sx = def[L"x"].num(0), sy = def[L"y"].num(0), sw = def[L"w"].num(-1), sh = def[L"h"].num(-1);
+                if (sw <= 0) sw = r.width - sx;
+                if (sh <= 0) sh = r.height - sy;
+                const int divx = std::max(1, integer(def[L"divx"], 1)), divy = std::max(1, integer(def[L"divy"], 1));
+                SkinRect source{sx, sy, sw / divx, sh / divy}; // first animation frame only
+                if (source.width <= 0 || source.height <= 0 || sx < 0 || sy < 0 || sx + source.width > r.width || sy + source.height > r.height) { note("image rectangle outside source"); continue; }
+                e.kind = ElementKind::Image;
+                e.resource = resource->second;
+                e.source = source;
+                if (divx * divy > 1) note("sprite animation shows its first frame only");
+            } else if (const auto value = values.find(id); value != values.end()) {
+                const J& def = *value->second;
+                const auto binding = numberBinding(integer(def[L"ref"], -1));
+                if (!*binding) { note("number ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
+                e.kind = ElementKind::Number;
+                e.binding = binding;
+                e.defaultValue = std::int64_t{0};
+                const int digits = std::clamp(integer(def[L"digit"], 0), 0, 32);
+                if (integer(def[L"zeropadding"], 0) > 0) e.numberFormat.minDigits = static_cast<unsigned>(digits);
+                const int align = integer(def[L"align"], 0);
+                e.textStyle.align = align == 1 ? TextAlign::Left : align == 2 ? TextAlign::Center : TextAlign::Right;
+                note("number digits use a system font instead of digit images");
+            } else if (const auto text = texts.find(id); text != texts.end()) {
+                const J& def = *text->second;
+                const auto binding = textBinding(integer(def[L"ref"], -1));
+                const auto constant = def[L"constantText"].string;
+                if (!*binding && constant.empty()) { note("text ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
+                e.kind = ElementKind::Text;
+                e.binding = binding;
+                e.text = utf8(constant.size() > 4000 ? constant.substr(0, 4000) : constant);
+                const int align = integer(def[L"align"], 0);
+                e.textStyle.align = align == 1 ? TextAlign::Center : align == 2 ? TextAlign::Right : TextAlign::Left;
+            } else {
+                note("engine-drawn or unsupported object");
+                continue;
+            }
+
+            // beatoraja uses a bottom-left origin; Soluthm uses top-left.
+            const auto place = [&](const Frame& f, double& x, double& y, double& w, double& h) {
+                x = f.x; w = f.w; h = f.h;
+                if (w < 0) { x += w; w = -w; }
+                double bottom = f.y;
+                if (h < 0) { bottom += h; h = -h; }
+                y = height - bottom - h;
+            };
+            const Frame& first = keyframes.front();
+            place(first, e.x, e.y, e.width, e.height);
+            if (e.width <= 0 || e.height <= 0) { note("zero-size destination"); continue; }
+            e.opacity = std::clamp(first.a / 255.0, 0.0, 1.0);
+            e.tint = {channel(first.r), channel(first.g), channel(first.b), 255};
+            e.rotation = first.angle;
+            if (e.kind == ElementKind::Text || e.kind == ElementKind::Number) {
+                e.textStyle.fontSize = static_cast<unsigned>(std::clamp(e.height * 0.85, 1.0, 256.0));
+                e.textStyle.verticalAlign = TextVerticalAlign::Center;
+            }
+
+            // Keyframes -> x/y/opacity animation tracks (size changes are not animated).
+            const double duration = keyframes.back().time / 1000.0;
+            if (keyframes.size() > 1 && duration > 0 && duration <= 3600) {
+                std::map<std::wstring, std::vector<std::pair<double, double>>> tracks;
+                bool sizeChanges = false;
+                for (const auto& f : keyframes) {
+                    double x, y, w, h;
+                    place(f, x, y, w, h);
+                    sizeChanges |= std::abs(w - e.width) > 0.5 || std::abs(h - e.height) > 0.5;
+                    const double t = std::clamp(f.time / 1000.0, 0.0, duration);
+                    for (auto [name, v] : {std::pair{L"x", x}, std::pair{L"y", y}, std::pair{L"opacity", std::clamp(f.a / 255.0, 0.0, 1.0)}}) {
+                        auto& keys = tracks[name];
+                        if (!keys.empty() && t <= keys.back().first) keys.back().second = v; // same time: last value wins
+                        else keys.emplace_back(t, v);
+                    }
+                }
+                if (sizeChanges) note("size animation is not supported");
+                auto& list = e.extensions.object[L"animations"];
+                e.extensions.type = T::Object;
+                list.type = T::Array;
+                const bool loop = integer(destination[L"loop"], -1) >= 0;
+                for (auto& [name, keys] : tracks) {
+                    if (std::all_of(keys.begin(), keys.end(), [&](const auto& k) { return std::abs(k.second - keys.front().second) < 1e-6; })) continue;
+                    if (keys.size() > 256) keys.resize(256);
+                    J track; track.type = T::Object;
+                    const auto set = [&](const wchar_t* field, J value) { track.object[field] = std::move(value); };
+                    J text; text.type = T::String;
+                    text.string = L"bj-" + std::to_wstring(index) + L"-" + name; set(L"id", text);
+                    text.string = name; set(L"property", text);
+                    J number; number.type = T::Number; number.number = duration; set(L"duration", number);
+                    J flag; flag.type = T::Boolean; flag.boolean = loop; set(L"loop", flag);
+                    J array; array.type = T::Array;
+                    for (const auto& [time, v] : keys) {
+                        J k; k.type = T::Object;
+                        J kt; kt.type = T::Number; kt.number = time; k.object[L"time"] = kt;
+                        J kv; kv.type = T::Number; kv.number = v; k.object[L"value"] = kv;
+                        array.array.push_back(std::move(k));
+                    }
+                    set(L"keys", std::move(array));
+                    list.array.push_back(std::move(track));
+                }
+                // The renderer skips layers whose base opacity is 0, so a fade-in must start from 1 and let the track drive it.
+                if (std::any_of(list.array.begin(), list.array.end(), [](const J& t) { return t[L"property"].string == L"opacity"; })) e.opacity = 1;
+                if (list.array.empty()) { e.extensions = {}; }
+                else if (list.array.size() > 64) list.array.resize(64);
+            }
+            screen.elements.push_back(std::move(e));
+            ++index;
+        }
+        if (screen.elements.empty()) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
+        package.screens.emplace(ScreenKind::Play, std::move(screen));
+        result.loaded = loader.prepare(std::move(package));
+    } catch (const detail::Failure& failure) {
+        result.loaded = LoadResult{{}, failure.error};
+    } catch (const std::bad_alloc&) {
+        result.loaded = LoadResult{{}, SkinError{ErrorCode::AllocationFailed, "", "Skin allocation failed"}};
+    } catch (const std::exception& e) {
+        result.loaded = LoadResult{{}, SkinError{ErrorCode::InvalidModel, "", e.what()}};
+    }
+    return result;
+}
+}
