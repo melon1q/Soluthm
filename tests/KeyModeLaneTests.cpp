@@ -83,6 +83,57 @@ bool playerLaneOptionTests() {
         for (size_t i = 1; i < 7; ++i) clear = clear && held.notes[i].lane != held.notes[0].lane;
         expect(clear, "S-RANDOM never drops a note into a held long note");
     }
+    // H-RANDOM: S-RANDOM rules, and no note lands on a lane the previous timing used while another is free.
+    for (uint64_t seed = 1; seed <= 30; ++seed) {
+        std::vector<std::pair<int, double>> stream;
+        for (int i = 0; i < 40; ++i) stream.push_back({1 + i % 7, i * 0.25});
+        auto jackTest = make(ChartMode::SevenKey, stream);
+        applyLaneOption(jackTest, LaneOption::HRandom, seed);
+        bool noJack = true;
+        for (size_t i = 1; i < jackTest.notes.size(); ++i) noJack = noJack && jackTest.notes[i].lane != jackTest.notes[i - 1].lane;
+        expect(noJack, "H-RANDOM never repeats the previous lane when a single-note timing has room");
+    }
+    auto hrandomChord = make(ChartMode::SevenKey, {{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}, {5, 0}, {6, 0}, {7, 0}});
+    applyLaneOption(hrandomChord, LaneOption::HRandom, 5);
+    expect(hrandomChord.notes[0].lane == 0, "H-RANDOM keeps the scratch");
+
+    // ALL-SCR: the scratch joins the pool, in both directions, and chords still use distinct lanes.
+    bool scratchReceivedKey = false, keyReceivedScratch = false;
+    for (uint64_t seed = 1; seed <= 60; ++seed) {
+        auto all = make(ChartMode::SevenKey, {{0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 5}, {6, 6}, {7, 7}});
+        applyLaneOption(all, LaneOption::AllScr, seed);
+        scratchReceivedKey = scratchReceivedKey || all.notes[0].lane != 0;
+        for (size_t i = 1; i < all.notes.size(); ++i) keyReceivedScratch = keyReceivedScratch || all.notes[i].lane == 0;
+    }
+    expect(scratchReceivedKey && keyReceivedScratch, "ALL-SCR moves the scratch onto keys and keys onto the scratch");
+    auto allChord = make(ChartMode::SevenKey, {{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}, {5, 0}, {6, 0}, {7, 0}});
+    applyLaneOption(allChord, LaneOption::AllScr, 11);
+    std::set<int> allLanes; for (const auto& n : allChord.notes) allLanes.insert(n.lane);
+    expect(allLanes.size() == 8, "ALL-SCR keeps a full chord on distinct lanes");
+    auto pms = make(ChartMode::PopnNine, {{0, 0}, {4, 1}, {8, 2}});
+    applyLaneOption(pms, LaneOption::AllScr, 3);
+    expect(laneOptionScratch(pms) == -1 && std::all_of(pms.notes.begin(), pms.notes.end(), [](const Note& n) { return n.lane >= 0 && n.lane <= 8; }),
+           "PMS has no scratch to add");
+
+    // 2P side (10K / 14K): its own lanes, its own stream, the 1P side untouched.
+    expect(laneOptionKeys(make(ChartMode::FourteenKey, {}), 1) == std::vector<int>{9, 10, 11, 12, 13, 14, 15} &&
+           laneOptionKeys(make(ChartMode::TenKey, {}), 1) == std::vector<int>{9, 10, 11, 12, 13} &&
+           laneOptionKeys(make(ChartMode::SevenKey, {}), 1).empty() &&
+           laneOptionScratch(make(ChartMode::FourteenKey, {}), 1) == 8 && laneOptionScratch(make(ChartMode::SevenKey, {}), 1) == -1,
+           "2P lanes per mode");
+    auto dp2 = make(ChartMode::FourteenKey, {{1, 0}, {9, 1}, {8, 2}, {15, 3}});
+    applyLaneOption(dp2, LaneOption::Mirror, 1, 1);
+    expect(lanes(dp2) == std::vector<int>{1, 15, 8, 9}, "2P MIRROR reverses the 2P keys only");
+    auto single2P = make(ChartMode::SevenKey, {{1, 0}, {2, 1}});
+    applyLaneOption(single2P, LaneOption::SRandom, 1, 1);
+    expect(lanes(single2P) == std::vector<int>{1, 2}, "a single-play chart ignores the 2P option");
+    auto dpAll = make(ChartMode::FourteenKey, {{8, 0}, {9, 0}, {10, 0}, {1, 0}});
+    applyLaneOption(dpAll, LaneOption::AllScr, 4, 1);
+    expect(dpAll.notes[3].lane == 1 && std::all_of(dpAll.notes.begin(), dpAll.notes.begin() + 3, [](const Note& n) { return n.lane >= 8 && n.lane <= 15; }),
+           "2P ALL-SCR uses the 2P scratch and keeps the 1P notes");
+    expect(laneOptionFromInt(4) == LaneOption::HRandom && laneOptionFromInt(5) == LaneOption::AllScr &&
+           laneOptionFromName(L"H-RANDOM") == LaneOption::HRandom && laneOptionFromName(L"ALL-SCR") == LaneOption::AllScr,
+           "H-RANDOM and ALL-SCR take LR2's cells 4 and 5");
     expect(laneOptionFromInt(3) == LaneOption::SRandom && laneOptionFromInt(9) == LaneOption::Off &&
            laneOptionFromName(L"MIRROR") == LaneOption::Mirror && laneOptionFromName(L"") == LaneOption::Off &&
            std::wstring(laneOptionName(LaneOption::SRandom)) == L"S-RANDOM", "names and stored values");

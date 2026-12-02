@@ -17,6 +17,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"game-speed",ID_SPEED,RmlSettingBinding::Select},
         {"game-hs-fix",ID_HI_SPEED_FIX,RmlSettingBinding::Select},
         {"game-lane-option",ID_LANE_OPTION,RmlSettingBinding::Select},
+        {"game-lane-option-2p",ID_LANE_OPTION_2P,RmlSettingBinding::Select},
         {"game-brightness",ID_BGA_DARKNESS,RmlSettingBinding::Range},
         {"game-gauge",ID_GROOVE_GAUGE,RmlSettingBinding::Select},
         {"game-timing-hint",ID_TIMING_HINT,RmlSettingBinding::Select},

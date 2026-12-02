@@ -62,8 +62,9 @@
 게임 설정 "게임플레이"의 "레인 옵션 (1P)" 또는 LR2 선곡 버튼 42로 고른다(`[Gameplay] LaneOption`). 플레이를 시작할 때 새로 읽은
 채보에 적용하며(코드는 `src/LaneOption.h`, 호출은 `PlaybackLoading.inl`), 채보의 `#OPTION` 랜덤 뒤에 한 번 더 적용된다.
 
-- **OFF / MIRROR / RANDOM / S-RANDOM**. 1P 건반만 움직이고 스크래치는 그대로다. 5K·10K는 건반 1~5, 7K·14K는 1~7, PMS는 9개 모두.
-- DP(14K·10K)의 2P 쪽은 그대로 둔다(LR2는 2P에 별도 옵션 43을 둔다. SevenMania에는 아직 없다).
+- **OFF / MIRROR / RANDOM / S-RANDOM / H-RANDOM / ALL-SCR**(LR2 순서, 저장값 0~5). 스크래치는 ALL-SCR만 움직인다. 5K·10K는 건반 1~5, 7K·14K는 1~7, PMS는 9개 모두.
+- DP(14K·10K)의 2P 쪽은 별도 옵션(`[Gameplay] LaneOption2P`, LR2 버튼 43)을 따른다. 2P 건반은 레인 9~15(10K는 9~13), 스크래치는 8이며 난수열은 1P와 따로 쓴다. 단일 플레이 채보에서는 효과가 없다. 기록은 `*Lane2P`에 저장하고 없으면 OFF로 읽는다.
+- H-RANDOM은 S-RANDOM에 "직전 타이밍이 쓴 레인을 피한다"를 더한 것이다(피할 레인이 없으면 S-RANDOM처럼 고른다). ALL-SCR은 스크래치 레인까지 후보에 넣은 S-RANDOM이라 스크래치 노트가 건반으로, 건반 노트가 스크래치로 갈 수 있다. PMS는 스크래치가 없어 S-RANDOM과 같다.
 - MIRROR는 좌우 반전, RANDOM은 곡 전체에 한 가지 배치(레인 단위). S-RANDOM은 노트마다 레인을 고르되 같은 순간의
   다른 노트와 겹치지 않고, 롱노트가 잡고 있는 레인에는 넣지 않는다. 숨은 키음과 지뢰도 같이 옮긴다.
 - 재시작(F5)은 같은 배치를 유지한다. 곡을 다시 고르면 새로 섞는다.

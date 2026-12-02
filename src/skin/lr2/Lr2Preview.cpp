@@ -555,7 +555,8 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     if(selectPanelButton(id))return panel==id?1:0;
     switch(id) {
         case 10: return difficultyFilter;
-        case 42: return laneOption;          // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM (H-RANDOM, ALL-SCR unused).
+        case 42: return laneOption;          // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM, ALL-SCR.
+        case 43: return laneOption2P;
         case 11: return keyMode;
         // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
         // SevenMania's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
@@ -584,7 +585,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 
 bool SelectFrame::clickableButton(int id) noexcept {
     return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==40||id==46||id==50||
-        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42;
+        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43;
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
@@ -598,7 +599,8 @@ std::wstring SelectFrame::optionText(int ref) const {
     switch(ref) {
         case 1: return pick(targetKind,{L"MY BEST",L"RANK AAA",L"RANK AA",L"RANK A",L"DEFAULT"});
         case 60: return pick(keyMode,{L"ALL",L"5KEYS",L"7KEYS",L"10KEYS",L"14KEYS",L"9KEYS"});
-        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM"});
+        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR"});
+        case 64: return pick(laneOption2P,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR"});
         case 65: case 66: return gaugeCell==1?L"HARD":gaugeCell==3?L"EASY":L"NORMAL";
         case 71: return scoreGraph?L"ON":L"OFF";
         case 73: return laneCover>0?L"ON":L"OFF";

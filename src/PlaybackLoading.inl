@@ -22,7 +22,10 @@ bool prepareSelectedChartData(bool deferred=false) {
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
     gPlayLaneOption = gLaneOption;
-    bms::applyLaneOption(playingChart, gPlayLaneOption, (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}());
+    gPlayLaneOption2P = gLaneOption2P;
+    const uint64_t laneSeed = (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
+    bms::applyLaneOption(playingChart, gPlayLaneOption, laneSeed);
+    bms::applyLaneOption(playingChart, gPlayLaneOption2P, laneSeed, 1);
     if (gPractice.enabled) {
         gPracticeNotesChartIndex = index;
         gPracticeOriginalDuration = playingChart.durationSeconds;

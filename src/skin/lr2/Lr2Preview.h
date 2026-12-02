@@ -140,8 +140,9 @@ struct SelectFrame {
     // Difficulty filter cell (0 all, 1-5 BEGINNER..INSANE), target kind (0 MY BEST, 1-3 RANK AAA/AA/A,
     // 4 DEFAULT) and the default target's percent (number 13).
     int difficultyFilter{},targetKind{},targetRate=50;
-    // 1P lane option (0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM: button 42, string 63) and the best clear's.
-    int laneOption{},bestLaneOption{};
+    // Lane options (0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM, 4 H-RANDOM, 5 ALL-SCR): 1P is button 42 / string 63,
+    // 2P is button 43 / string 64. bestLaneOption is the best clear's 1P option.
+    int laneOption{},laneOption2P{},bestLaneOption{};
     float listPosition{};
     bool canScroll{};
     std::array<float,3> volumes{};

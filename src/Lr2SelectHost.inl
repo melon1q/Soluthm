@@ -231,6 +231,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     frame.keyMode=keyCells[static_cast<std::size_t>(gKeyModeFilter)];
     frame.difficultyFilter=gDifficultyFilter;
     frame.laneOption=static_cast<int>(gLaneOption);
+    frame.laneOption2P=static_cast<int>(gLaneOption2P);
     frame.targetKind=static_cast<int>(gTargetKind);
     frame.targetRate=gDefaultTargetRate;
     frame.gaugeCell=lr2GaugeCell();
@@ -418,6 +419,9 @@ void pressLr2OptionButton(int id,bool increment) {
         case 42:
             postSetting(ID_LANE_OPTION,(static_cast<int>(gLaneOption)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
             break;
+        case 43:
+            postSetting(ID_LANE_OPTION_2P,(static_cast<int>(gLaneOption2P)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
+            break;
         case 77: gTargetKind=bms::nextTargetKind(gTargetKind,increment);saveDisplaySettings();break;
         case 76:
             gDefaultTargetRate=std::clamp(gDefaultTargetRate+(increment?1:-1),bms::minDefaultTargetRate,bms::maxDefaultTargetRate);
@@ -457,7 +461,7 @@ bool lr2PlayInputLocked() {
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return id==10||id==11||id==40||id==42||id==55||id==57||id==74||id==76||id==77;}
+bool lr2SteppingButton(int id) {return id==10||id==11||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
 
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
