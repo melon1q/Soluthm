@@ -59,7 +59,7 @@ LR2 기본 테마의 패널 1(플레이 옵션)·2(그 밖의 옵션)에 있는 
 
 | 버튼 | LR2 의미 | Soluthm 동작 | 칸 / 이름(문자열 ID) |
 |---|---|---|---|
-| 40 | 1P 게이지 | LR2 순서 GROOVE → SURVIVAL(하드) → DEATH → EASY → P-ATTACK → G-ATTACK(왼쪽 절반·우클릭은 역순). 아래 "게이지" | 칸 0~5 같은 순서 / 65 `NORMAL`·`HARD`·`DEATH`·`EASY`·`P-ATTACK`·`G-ATTACK` |
+| 40 | 1P 게이지 | LR2 순서 GROOVE → SURVIVAL(하드) → DEATH → EASY → P-ATTACK → G-ATTACK(왼쪽 절반·우클릭은 역순). beatoraja 게이지(ASSIST EASY·EX-HARD·HAZARD)는 이 버튼으로 돌지 않고 칸은 EASY·SURVIVAL·DEATH로 보인다. 아래 "게이지" | 칸 0~5 같은 순서 / 65 `NORMAL`·`HARD`·`DEATH`·`EASY`·`P-ATTACK`·`G-ATTACK` |
 | 57 | 1P 하이스피드 | ±0.25 (0.5~10). `plusonly` 0이면 왼쪽 절반 감소·오른쪽 절반 증가, 우클릭은 감소 | 숫자 10(과 2P 11, 같은 배속) = 배속 × 100 |
 | 55 | HS-FIX | HI-SPEED FIX 순환: 끔 → 시작 → 최대 → 주 → 최소 BPM → 일정 (우클릭은 역순) | 칸 = 모드 번호 / 74 `OFF`·`START BPM`·`MAX BPM`·`MAIN BPM`·`MIN BPM`·`CONSTANT` |
 | 46 / 50 | 레인 커버 / HID+SUD | 46: SUDDEN 끄기 ↔ 켜기. 50: OFF → HIDDEN → SUDDEN → HID+SUD(우클릭 역순). 각 커버는 마지막 값, 처음엔 20% | 46: 0 끔·1 켬 / 73 `OFF`·`ON`. 50: 0 끔·1 HIDDEN·2 SUDDEN·3 HID+SUD / 84 같은 이름 |

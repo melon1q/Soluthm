@@ -145,6 +145,30 @@ int main() {
         gauge.damage(.2);require(gauge.depleted(),"G-ATTACK fails below 2 percent");
         require(hardClearGauge(GrooveGaugeMode::PAttack) && hardClearGauge(GrooveGaugeMode::GAttack) && !hardClearGauge(GrooveGaugeMode::Death) &&
             survivalGauge(GrooveGaugeMode::Death),"P/G-ATTACK clear as HARD, DEATH as NORMAL; all are survival gauges");
+        // ASSIST EASY, EX-HARD and HAZARD run on the independent gauge bank even without the compatibility trial.
+        GrooveGauge bank;
+        bank.configure(200, GrooveGaugeMode::ExHard);
+        require(bank.compatibilityActive() && bank.value()==100 && bank.chartBorder()==0 && survivalGauge(GrooveGaugeMode::ExHard),"EX-HARD starts full on the bank");
+        bank.apply(TimingJudgement::Poor);expectNear(bank.value(),84,"EX-HARD POOR costs 16 percent");
+        require(!bank.depleted() && bank.clearConditionMet(),"EX-HARD clears while above 0");
+        bank.configure(200, GrooveGaugeMode::Hazard);
+        bank.apply(TimingJudgement::Good);bank.apply(TimingJudgement::Great);
+        require(bank.value()==100 && !bank.depleted(),"HAZARD ignores GOOD and GREAT");
+        bank.apply(TimingJudgement::Bad);
+        require(bank.depleted() && bank.value()==0 && !bank.clearConditionMet(),"HAZARD fails on one BAD");
+        bank.configure(200, GrooveGaugeMode::AssistEasy);
+        require(bank.compatibilityActive() && bank.value()==20 && bank.chartBorder()==60 && !survivalGauge(GrooveGaugeMode::AssistEasy),"ASSIST EASY starts at 20 percent with a 60 percent border");
+        for (int i = 0; i < 39; ++i) bank.apply(TimingJudgement::PGreat);
+        require(!bank.clearConditionMet(),"ASSIST EASY at 59 percent has not cleared");
+        bank.apply(TimingJudgement::PGreat);
+        require(bank.clearConditionMet() && !bank.depleted(),"ASSIST EASY clears at 60 percent");
+        bank.apply(TimingJudgement::Poor);require(!bank.depleted(),"ASSIST EASY never fails");
+        bank.configure(0, GrooveGaugeMode::ExHard);
+        require(!bank.compatibilityActive() && bank.mode()==GrooveGaugeMode::Hard && bank.value()==100,"a chart without notes falls back to the native HARD gauge");
+        bank.configure(200, GrooveGaugeMode::Hard);
+        require(!bank.compatibilityActive(),"HARD stays on the native gauge");
+        require(std::wstring(grooveGaugeModeName(GrooveGaugeMode::AssistEasy))==L"ASSIST EASY" && std::wstring(grooveGaugeModeName(GrooveGaugeMode::ExHard))==L"EX-HARD" &&
+            std::wstring(grooveGaugeModeName(GrooveGaugeMode::Hazard))==L"HAZARD" && grooveGaugeModeCount==9,"names and count");
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

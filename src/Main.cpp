@@ -907,7 +907,7 @@ void requestAccuracyRestart(TimingJudgement grade){
 GrooveGaugeMode playGaugeMode() {
     const auto mode = gReplay ? static_cast<GrooveGaugeMode>(std::clamp(gReplay->gaugeMode, 0, grooveGaugeModeCount - 1)) : gGrooveGaugeMode;
     // A class course has no EASY gauge.
-    return gCourse.running() && gCourse.constraints().grade && mode == GrooveGaugeMode::Easy ? GrooveGaugeMode::Normal : mode;
+    return gCourse.running() && gCourse.constraints().grade && (mode == GrooveGaugeMode::Easy || mode == GrooveGaugeMode::AssistEasy) ? GrooveGaugeMode::Normal : mode;
 }
 JudgementProfile playJudgementProfile() {
     return gReplay ? static_cast<JudgementProfile>(std::clamp(gReplay->judgementProfile, 0, 3)) : gJudgementProfile;
@@ -1673,6 +1673,16 @@ int currentPlaySeconds() {
     return static_cast<int>(std::min(gPlayhead / scale, 24.0 * 3600));
 }
 
+// The clear lamp a clear on this gauge earns, before a full combo or perfect lifts it. HAZARD has no lamp of its own.
+RecordClearLamp gaugeClearLamp(GrooveGaugeMode mode) {
+    switch (mode) {
+    case GrooveGaugeMode::AssistEasy: return RecordClearLamp::AssistEasy;
+    case GrooveGaugeMode::Easy: return RecordClearLamp::Easy;
+    case GrooveGaugeMode::ExHard: case GrooveGaugeMode::Hazard: return RecordClearLamp::ExHard;
+    default: return hardClearGauge(mode) ? RecordClearLamp::Hard : RecordClearLamp::Normal;
+    }
+}
+
 // Clear lamp of the play just finished: failed, the gauge's clear, full combo or perfect.
 RecordClearInfo currentClearInfo(bool cleared) {
     RecordClearInfo info{RecordClearLamp::Failed, L"7KEYS", activeGaugeModeText()};
@@ -1681,8 +1691,7 @@ RecordClearInfo currentClearInfo(bool cleared) {
     if (gResultScore.missCount() == 0 && gResultScore.noteCount() > 0)
         info.lamp = counts[1] == 0 && counts[2] == 0 ? RecordClearLamp::Perfect : RecordClearLamp::FullCombo;
     else
-        info.lamp = playGaugeMode() == GrooveGaugeMode::Easy ? RecordClearLamp::Easy :
-            hardClearGauge(playGaugeMode()) ? RecordClearLamp::Hard : RecordClearLamp::Normal;
+        info.lamp = gaugeClearLamp(playGaugeMode());
     return info;
 }
 
@@ -3869,8 +3878,8 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
         if (slot == 0) gNoteSpeed = std::clamp(gNoteSpeed + step * 0.25, 0.5, 10.0);
         else if (slot == 1) return false;
         else {
-            constexpr std::array modes{GrooveGaugeMode::Easy, GrooveGaugeMode::Normal, GrooveGaugeMode::Hard,
-                GrooveGaugeMode::Death, GrooveGaugeMode::GAttack, GrooveGaugeMode::PAttack}; // easiest to hardest
+            constexpr std::array modes{GrooveGaugeMode::AssistEasy, GrooveGaugeMode::Easy, GrooveGaugeMode::Normal, GrooveGaugeMode::Hard,
+                GrooveGaugeMode::ExHard, GrooveGaugeMode::Hazard, GrooveGaugeMode::Death, GrooveGaugeMode::GAttack, GrooveGaugeMode::PAttack}; // easiest to hardest
             const int current = static_cast<int>(std::find(modes.begin(), modes.end(), gGrooveGaugeMode) - modes.begin());
             gGrooveGaugeMode = modes[static_cast<size_t>(std::clamp(current + step, 0, static_cast<int>(modes.size()) - 1))];
         }

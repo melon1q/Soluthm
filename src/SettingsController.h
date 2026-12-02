@@ -48,7 +48,7 @@ public:
         }
         if (id == 1025 || (id >= 1270 && id <= 1274) || id == 1039 || id == 1044 || id == 1047 || (id >= 1200 && id <= 1206))
             return value == 0 || value == 1;
-        if (id == 1029) return value >= 0 && value <= 5; // NORMAL, EASY, HARD, DEATH, P-ATTACK, G-ATTACK
+        if (id == 1029) return value >= 0 && value <= 8; // NORMAL, EASY, HARD, DEATH, P-ATTACK, G-ATTACK, ASSIST EASY, EX-HARD, HAZARD
         if (id == 1023 || id == 1024) return value >= 0 && value <= 2;
         if (id == 1026 || id == 1035 || id == 1275) return value >= 0 && value <= 3;
         if (id == 1027) return value == 36;   // the note height is fixed to the sheet cell height

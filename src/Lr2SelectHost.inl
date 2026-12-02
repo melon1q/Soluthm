@@ -76,7 +76,11 @@ bool postSetting(int id, int value);
 // LR2's gauge button cells: groove, survival, death, easy, p-attack, g-attack.
 constexpr std::array lr2GaugeOrder{GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::Death,
     GrooveGaugeMode::Easy,GrooveGaugeMode::PAttack,GrooveGaugeMode::GAttack};
+// The skin has six cells; the beatoraja gauges show as the nearest one (ASSIST EASY as easy, EX-HARD as survival, HAZARD as death).
 int lr2GaugeCell(GrooveGaugeMode mode) {
+    if(mode==GrooveGaugeMode::AssistEasy)mode=GrooveGaugeMode::Easy;
+    else if(mode==GrooveGaugeMode::ExHard)mode=GrooveGaugeMode::Hard;
+    else if(mode==GrooveGaugeMode::Hazard)mode=GrooveGaugeMode::Death;
     const auto at=std::find(lr2GaugeOrder.begin(),lr2GaugeOrder.end(),mode);
     return at==lr2GaugeOrder.end()?0:static_cast<int>(at-lr2GaugeOrder.begin());
 }

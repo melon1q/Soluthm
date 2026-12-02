@@ -113,3 +113,21 @@ WASAPI 시작과 지뢰 입력 검사를 지난 뒤 CPU/GPU 노트 픽셀 비교
 TOTAL 처리, LR2oraja 검증, Gauge Auto Shift의 게임 연결, 플레이 실패와
 코스 진행, 스킨/UI, 결과·기록 마이그레이션, 기준 구동기와의 이벤트별
 대조 및 회귀 테스트. 이 항목은 구현된 것으로 간주하지 않는다.
+
+## 게임에서 고르는 beatoraja 게이지 (2026-12-02)
+
+설정의 게이지 모드에 **ASSIST EASY**, **EX-HARD**, **HAZARD**가 생겼다(저장값 6·7·8, 설정 화면의 게임 페이지와 곡 선택의 게이지 메뉴).
+이 세 게이지만 위 독립 게이지 계산기(`IndependentGauge.h`, 7키 표)로 돌아가고, NORMAL·EASY·HARD·DEATH·P/G-ATTACK은 예전 게이지 그대로라서 기존 기록과 비교가 유지된다.
+
+| 게이지 | 시작 | 클리어 | 실패 |
+|---|---|---|---|
+| ASSIST EASY | 20% | 60% 이상 | 없음 |
+| EX-HARD | 100% | 0% 초과 | 0% |
+| HAZARD | 100% | 0% 초과 | 0% (BAD·POOR 한 번에 100% 감소) |
+
+- 램프: ASSIST EASY 클리어는 ASSIST EASY 램프, EX-HARD와 HAZARD는 EX-HARD 램프(HAZARD 전용 램프는 없다). 풀콤보·퍼펙트는 평소처럼 위로 올라간다.
+- HAZARD는 LR2 DEATH와 거의 같다(BAD·POOR 즉사). 차이는 DEATH가 2% 미만에서 끝나는 반면 HAZARD는 0%에서 끝난다는 것과 GREAT·GOOD의 증감이다.
+- LR2 스킨의 게이지 버튼(40)은 6칸이라 ASSIST EASY는 EASY 칸, EX-HARD는 SURVIVAL 칸, HAZARD는 DEATH 칸으로 보인다. 버튼 클릭은 LR2의 6가지만 돈다. 새 게이지는 설정 화면이나 곡 선택의 게이지 메뉴에서 고른다.
+- 노트가 없는 차트나 채보가 게이지를 정한 차트에서는 계산기를 쓰지 않고 가장 가까운 예전 게이지(ASSIST EASY는 EASY, 나머지는 HARD)로 돈다.
+- 단위 코스(`grade`)에서는 ASSIST EASY도 EASY처럼 NORMAL로 바뀐다.
+- `--gauge-compat-test` 시험 모드와 달리 이 게이지로 한 플레이는 기록과 리플레이로 남는다.
