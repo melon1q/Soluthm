@@ -19,7 +19,7 @@ void touch(const fs::path& file) {
 
 int main() {
     using bms::SystemSound;
-    const auto root = fs::temp_directory_path() / (L"SevenManiaSystemSoundTests-" + std::to_wstring(GetCurrentProcessId()));
+    const auto root = fs::temp_directory_path() / (L"SoluthmSystemSoundTests-" + std::to_wstring(GetCurrentProcessId()));
     std::error_code ec;
     fs::remove_all(root, ec);
 

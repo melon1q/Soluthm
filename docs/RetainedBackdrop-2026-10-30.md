@@ -7,7 +7,7 @@
 검증:
 - BmsGpuTests: 배경 generation 재사용/변경, 음영·레인 투명도, 영역 이동과 출력 큐 지연 검사.
 - BmsDisplayTests: 실제 drawGameScreen을 연속 렌더링하여 배경 재합성과 전체 화면 업로드가 생략되는지 추가 검사. 테스트 화면에서 전송량 2,995,296 → 2,213,744바이트(26.09% 감소). 프레임의 CPU 영역 비율에 따라 효과가 달라진다.
-- SevenManiaSkinApplicationTests: 실제 게임 화면과 적용된 스킨을 함께 GPU 렌더링하고 캡처하며 CPU readback이 추가되지 않는지 검사 추가.
-- SevenManiaSkinRenderTests: 기존 스킨 렌더링 회귀 검사.
+- SoluthmSkinApplicationTests: 실제 게임 화면과 적용된 스킨을 함께 GPU 렌더링하고 캡처하며 CPU readback이 추가되지 않는지 검사 추가.
+- SoluthmSkinRenderTests: 기존 스킨 렌더링 회귀 검사.
 
 위 수치는 전송 바이트 검사 결과이며 현재 사용자 곡의 FPS나 물리 입력 지연 개선 측정값이 아니다. 기본 실행 파일 경로는 build-rmlui-song-list/Release/BmsPlayer.exe다. 사용자 배포 스킨은 빌드 전에 백업한 뒤 복원한다.

@@ -8,7 +8,7 @@ def png(w,h,raw):
 white=png(4,2,(b'\x00'+b'\xff\xff\xff\xff'*4)*2)
 alpha=png(4,2,(b'\x00'+bytes([255,255,255,128])*4)*2)
 strip=png(4,2,(b'\x00'+bytes([255,255,255,255,255,0,0,255,0,255,0,255,0,0,255,255]))*2)
-manifest=dict(format='SevenMania.Skin',formatVersion=1,id='test.render-layers',name='Renderer validation',author='SevenMania',skinVersion='1.0.0',description='Simple loader/render test shapes, not a design skin.',resolution=dict(width=1920,height=1080),supportedScreens=['result'],resourcePaths={'white':'assets/images/white.png','alias':'assets/images/white.png','strip':'assets/images/strip.png','alpha':'assets/images/alpha.png'})
+manifest=dict(format='Soluthm.Skin',formatVersion=1,id='test.render-layers',name='Renderer validation',author='Soluthm',skinVersion='1.0.0',description='Simple loader/render test shapes, not a design skin.',resolution=dict(width=1920,height=1080),supportedScreens=['result'],resourcePaths={'white':'assets/images/white.png','alias':'assets/images/white.png','strip':'assets/images/strip.png','alpha':'assets/images/alpha.png'})
 def element(id,x,y,w,h,color=None,**kw):
  e=dict(id=id,type='image',resource='white',x=x*6,y=y*6,width=w*6,height=h*6)
  if color:e['tint']=dict(zip(['r','g','b'],color))

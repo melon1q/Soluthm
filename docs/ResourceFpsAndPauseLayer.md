@@ -20,7 +20,7 @@
   연습 모드의 CPU 업로드 영역 높이 때문에 마지막 FPS 줄이 잘리지 않는다.
 
 검증: 기본 Release 빌드 성공. `BmsFrameStatisticsTests`와
-`SevenManiaSkinApplicationTests` 122개 검증 통과. GPU 캡처에서 일시정지 시
+`SoluthmSkinApplicationTests` 122개 검증 통과. GPU 캡처에서 일시정지 시
 판정이 메뉴 표면 아래에 위치하고 재개 시 전경으로 복구되는 것을 확인했다.
 일반 빌드의 수집, FPS 글자 출력, 일시정지/로딩 제외, 화면 전환 초기화,
 비활성화 시 숨김도 확인했다. `Validation/SkinApplication/resource-fps.png`의

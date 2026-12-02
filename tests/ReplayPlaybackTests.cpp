@@ -1,0 +1,379 @@
+// Plays a chart through the real host with scripted keys, then watches the saved replay at a different
+// frame rate and with different settings: the score, combo, gauge and judged notes must come out the same.
+#include "../src/Main.cpp"
+#include <iostream>
+#include <stdexcept>
+#include <fstream>
+
+namespace {
+unsigned checks=0;
+// The player pauses when its window loses focus, which a desktop in use can do to the test window at any
+// moment. The messages are counted so such a pause can be told from any other.
+unsigned focusLosses=0;
+LRESULT CALLBACK ownerProc(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
+    if(message==WM_KILLFOCUS)++focusLosses;
+    return windowProc(window,message,wParam,lParam);
+}
+// Only a pause that came from losing focus is lifted; any other one fails the test by never finishing.
+void resumeAfterFocusLoss(unsigned& seen) {
+    if(seen==focusLosses)return;
+    seen=focusLosses;
+    if(gPlaying&&gPaused){std::cout<<"resumed after a focus loss at "<<gPlayhead<<std::endl;resumePlayback();}
+}
+void require(bool value,const std::string& text){++checks;if(!value)throw std::runtime_error(text);}
+
+struct Action { double time; int lane; bool press; };
+struct Outcome {
+    int exScore{}, score{}, misses{};
+    unsigned maxCombo{}, combo{};
+    double gauge{};
+    bool cleared{}, failed{};
+    std::array<int,5> judgements{};
+    std::vector<unsigned char> hit;
+};
+Outcome outcome() {
+    return {gResultScore.exScore(),gResultScore.value(),gResultScore.missCount(),gFeedback.maxCombo(),gFeedback.combo(),
+        gGrooveGauge.value(),gResultGaugeCleared,gResultGaugeFailed,gResultScore.judgementCounts(),gHit};
+}
+void same(const Outcome& a,const Outcome& b,const std::string& name) {
+    const auto text=[](const Outcome& o){
+        std::string s="ex="+std::to_string(o.exScore)+" combo="+std::to_string(o.combo)+"/"+std::to_string(o.maxCombo)+
+            " gauge="+std::to_string(o.gauge)+" judge=";
+        for(int n:o.judgements)s+=std::to_string(n)+",";
+        return s;
+    };
+    const bool equal=a.exScore==b.exScore&&a.score==b.score&&a.misses==b.misses&&a.maxCombo==b.maxCombo&&a.combo==b.combo&&
+        a.gauge==b.gauge&&a.cleared==b.cleared&&a.failed==b.failed&&a.judgements==b.judgements&&a.hit==b.hit;
+    require(equal,name+": replay differs\n  play   "+text(a)+"\n  replay "+text(b));
+}
+
+void writeFixture(const std::filesystem::path& folder,const std::filesystem::path& path,int lnMode) {
+    {
+        std::ofstream file(folder/L"silence.wav",std::ios::binary);
+        const auto u16=[&](unsigned v){file.put(char(v));file.put(char(v>>8));};
+        const auto u32=[&](unsigned v){u16(v&65535);u16(v>>16);};
+        file.write("RIFF",4);u32(36+8820);file.write("WAVEfmt ",8);u32(16);u16(1);u16(1);
+        u32(44100);u32(88200);u16(2);u16(16);file.write("data",4);u32(8820);
+        const std::array<char,8820> zeros{};file.write(zeros.data(),zeros.size());
+    }
+    // BPM 240: one measure is one second.
+    std::ofstream out(path,std::ios::trunc);
+    out<<"#PLAYER 1\n#TITLE replay\n#BPM 240\n#RANK 2\n#TOTAL 220\n#WAV01 silence.wav\n#LNTYPE 1\n#LNMODE "<<lnMode<<"\n"
+       <<"#00111:0101010101010101\n"
+       <<"#00112:0001000100010001\n"
+       <<"#00153:01000001\n"        // A long note on key 3, from 1.0 s to 1.75 s.
+       <<"#00253:00010001\n"        // And another, 2.25 s to 2.75 s.
+       <<"#00214:0101010101010101\n"
+       <<"#002D5:000A000A\n"        // Two mines on key 5.
+       <<"#00311:0101010101010101\n";
+    for(int lane=1;lane<=4;++lane)
+        out<<"#RANDOM 3\n#IF 1\n#0031"<<lane+1<<":01\n#ENDIF\n#IF 2\n#0031"<<lane+1<<":0001\n#ENDIF\n#IF 3\n#0031"<<lane+1<<":000001\n#ENDIF\n#ENDRANDOM\n";
+    out<<"#00411:01010101\n";
+}
+
+// The keys of a deliberately uneven player, built from the arranged chart: early and late hits, misses,
+// early long note releases, a stray press and a key held over a mine.
+std::vector<Action> script(const bms::Chart& chart) {
+    constexpr double offsets[]{0.0,0.011,-0.024,0.0,0.062,-0.093,0.15};
+    std::vector<Action> actions;
+    std::array<double,16> freeAt{};
+    for(std::size_t i=0;i<chart.notes.size();++i) {
+        const auto& note=chart.notes[i];
+        if(i%9==4)continue; // Missed.
+        const double press=std::max(note.timeSeconds+offsets[i%7],freeAt[note.lane]+0.004);
+        double release=note.longNote()?note.timeSeconds+note.lengthSeconds+(i%2?-0.33:0.021):press+0.04;
+        release=std::max(release,press+0.01);
+        actions.push_back({press,note.lane,true});
+        actions.push_back({release,note.lane,false});
+        freeAt[note.lane]=release;
+    }
+    if(!chart.mines.empty()) {
+        const auto& mine=chart.mines.front();
+        actions.push_back({mine.timeSeconds-0.05,mine.lane,true});
+        actions.push_back({mine.timeSeconds+0.05,mine.lane,false});
+    }
+    actions.push_back({0.4,7,true});
+    actions.push_back({0.45,7,false});
+    std::stable_sort(actions.begin(),actions.end(),[](const Action& a,const Action& b){return a.time<b.time;});
+    return actions;
+}
+
+// What the load worker and the UI thread do between choosing a song and its first frame.
+void start(const std::filesystem::path& path,std::shared_ptr<const bms::ReplayData> replay) {
+    gShowingResult=false;gPlaying=false;gLoading=false;gAutoplay=false;gPractice={};
+    gReplay=std::move(replay);gReplayNotice.clear();
+    // The recording parse has its own seed; a replay must get the same chart from a different one.
+    bms::BmsParser parser(false,gReplay?0:4321);
+    if(gReplay)parser.useSeeds(gReplay->controlSeed,gReplay->optionSeed);
+    auto parsed=parser.parse(path).chart;
+    require(parsed.playable,"fixture is not playable");
+    gCharts={parsed};
+    gLoadResult={};gLoadResult.index=0;gLoadResult.chart=std::move(parsed);
+    gPlaybackLoad.begin();gPlaybackLoad.resourcesLoaded();
+    require(gPlaybackLoad.beginPreparation()&&prepareSelectedChartData(),"play preparation failed");
+    std::wstring error;
+    require(gAudio.prepare(gCharts[0],error),"fixture audio prepare failed");
+    require(gPlaybackLoad.ready()&&startPreparedChart(false),"test audio output unavailable");
+}
+void pump() {
+    MSG message{};
+    while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE))DispatchMessageW(&message);
+}
+void end() {
+    gAudio.stop();gShowingResult=false;gPlaybackLoad.reset();
+}
+
+// A scripted play at a short frame interval. pauseAt lifts every key while paused; quitAt gives up.
+Outcome play(const std::filesystem::path& path,double pauseAt,double quitAt) {
+    start(path,nullptr);
+    require(gReplayRecorder.active(),"a normal play was not recorded");
+    const auto actions=script(gCharts[0]);
+    std::size_t next=0;
+    unsigned seen=focusLosses;
+    const auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+    while(gPlaying) {
+        require(std::chrono::steady_clock::now()<limit,"play did not finish");
+        resumeAfterFocusLoss(seen);
+        const double now=heardPlayhead();
+        for(;gPlaying&&next<actions.size()&&actions[next].time<=now;++next) {
+            if(actions[next].press)pressLane(actions[next].lane);
+            else releaseLaneInput(actions[next].lane);
+        }
+        if(pauseAt>0&&now>=pauseAt) {
+            pauseAt=0;pausePlayback(false);require(gPaused,"pause failed");
+            for(int lane=0;lane<16;++lane)releaseLaneInput(lane);
+            Sleep(60);resumePlayback();require(!gPaused,"resume failed");
+        }
+        if(quitAt>0&&now>=quitAt){pausePlayback(false);quitPausedPlayback();quitAt=0;}
+        if(gPlaying)updatePlaybackFrame();
+        pump();Sleep(2);
+    }
+    require(gShowingResult,"play ended without a result");
+    const auto result=outcome();
+    end();
+    return result;
+}
+
+Outcome watch(const std::filesystem::path& path,const std::shared_ptr<const bms::ReplayData>& replay,DWORD frameMilliseconds,bool pauseOnce) {
+    start(path,replay);
+    require(!gReplayRecorder.active()&&!playSavesRecord(),"watching a replay would save a record");
+    require(gPlayLayout==replay->layout,"the replay did not get its chart back");
+    const auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+    bool meddled=false;
+    unsigned seen=focusLosses;
+    while(gPlaying) {
+        require(std::chrono::steady_clock::now()<limit,"replay did not finish: paused="+std::to_string(gPaused)+
+            " playhead="+std::to_string(gPlayhead)+" heard="+std::to_string(heardPlayhead())+" duration="+std::to_string(gAudio.durationSeconds())+
+            " running="+std::to_string(gAudio.isRunning())+" deviceLost="+std::to_string(gAudio.deviceLost())+
+            " cursorDone="+std::to_string(gReplayCursor.finished())+" failEnding="+std::to_string(gFailureEndingStarted));
+        if(!meddled&&heardPlayhead()>0.6) {
+            meddled=true;
+            // The viewer's keys and a lost focus must not touch the replayed play.
+            const auto before=gPressed;
+            for(int lane=0;lane<8;++lane){pressLane(lane);releaseLaneInput(lane);}
+            require(gPressed==before,"the viewer's keys changed the replay");
+            if(pauseOnce){pausePlayback(false);require(gPaused,"replay pause failed");Sleep(80);resumePlayback();}
+        }
+        resumeAfterFocusLoss(seen);
+        updatePlaybackFrame();
+        pump();Sleep(frameMilliseconds);
+    }
+    require(gShowingResult,"replay ended without a result");
+    const auto result=outcome();
+    end();
+    return result;
+}
+
+void scenario(const std::filesystem::path& folder,const std::string& name,int lnMode,GrooveGaugeMode gauge,
+    bms::LaneOption lane,double pauseAt,double quitAt) {
+    const auto work=folder/name;
+    std::filesystem::remove_all(work);
+    std::filesystem::create_directories(work);
+    const auto path=work/L"replay.bms";
+    writeFixture(work,path,lnMode);
+    gPlayRecords.clear();gPlayRecordsFile=work/L"records.ini";
+    gGrooveGaugeMode=gauge;gLaneOption=lane;gTimingOffsets={};gAutoJudgeMode=bms::AutoJudgeAdjuster::Off;
+    const auto played=play(path,pauseAt,quitAt);
+    require(std::accumulate(played.judgements.begin(),played.judgements.end(),0)>2,name+": the script judged too little to test");
+    require(name!="gauge-fail"||(played.failed&&quitAt==0),name+": the gauge did not fail");
+    const auto key=chartRecordId(gCharts[0]).key;
+    auto saved=replayStore().load(key,bms::ReplaySlot::Last);
+    require(saved&&replayStore().load(key,bms::ReplaySlot::Best),name+": the play saved no replay");
+    require(saved->exScore==played.exScore&&saved->judgements==played.judgements&&!saved->events.empty(),name+": saved summary differs");
+    require(saved->events.size()<600,name+": idle frames were recorded");
+    const auto replay=std::make_shared<const bms::ReplayData>(std::move(*saved));
+    const auto record=*gPlayRecordStore.findPlayed(key);
+    // Settings of the viewer that must not matter.
+    gGrooveGaugeMode=gauge==GrooveGaugeMode::Normal?GrooveGaugeMode::Hard:GrooveGaugeMode::Normal;
+    gLaneOption=lane==bms::LaneOption::Off?bms::LaneOption::SRandom:bms::LaneOption::Off;
+    gTimingOffsets.judgeMs=40;gAccuracyLimit=AccuracyLimit::BelowPGreat;
+    same(played,watch(path,replay,1,true),name+" (short frames)");
+    same(played,watch(path,replay,35,false),name+" (long frames)");
+    same(played,watch(path,replay,400,false),name+" (very long frames)");
+    gAccuracyLimit=AccuracyLimit::None;gTimingOffsets={};
+    require(gPlayRecordStore.findPlayed(key)->playCount==record.playCount,name+": watching counted as a play");
+    require(replayStore().load(key,bms::ReplaySlot::Last)==*replay,name+": watching rewrote the replay");
+
+    // A chart that no longer arranges the same way is refused.
+    auto stale=std::make_shared<bms::ReplayData>(*replay);
+    ++stale->layout;
+    gReplay=stale;gShowingResult=false;
+    bms::BmsParser parser;parser.useSeeds(stale->controlSeed,stale->optionSeed);
+    gLoadResult={};gLoadResult.index=0;gLoadResult.chart=parser.parse(path).chart;gCharts={gLoadResult.chart};
+    gPlaybackLoad.begin();gPlaybackLoad.resourcesLoaded();require(gPlaybackLoad.beginPreparation(),"preparation phase");
+    require(!prepareSelectedChartData()&&!gReplayNotice.empty(),name+": a replay of another layout was accepted");
+    gPlaybackLoad.reset();gReplay.reset();gReplayNotice.clear();
+    std::cout<<name<<": ex "<<played.exScore<<", max combo "<<played.maxCombo<<", gauge "<<played.gauge
+        <<(played.failed?", failed":played.cleared?", cleared":", not cleared")<<", "<<replay->events.size()<<" steps\n";
+}
+
+// The whole application: a play started the usual way, then F6 and F7 on the select screen, through the
+// real key handling, load worker (with the replay's parser seeds) and message loop.
+namespace app {
+std::filesystem::path chartPath;
+std::vector<Action> actions;
+std::size_t nextAction=0;
+int state=0,result=1;
+bool busy=false;
+unsigned seen=0;
+std::shared_ptr<const bms::ReplayData> watched;
+Outcome played;
+std::uint64_t playedLayout=0;
+std::chrono::steady_clock::time_point began=std::chrono::steady_clock::now();
+std::wstring windowText(HWND control){wchar_t text[256]{};GetWindowTextW(control,text,256);return text;}
+void key(WPARAM code){PostMessageW(gWindow,WM_KEYDOWN,code,0);PostMessageW(gWindow,WM_KEYUP,code,LPARAM(0xC0000000));}
+int playCount(){const auto* record=selectedIndex()<0?nullptr:gPlayRecordStore.findPlayed(chartRecordId(gCharts[selectedIndex()]).key);return record?record->playCount.value_or(0):0;}
+void CALLBACK tick(HWND,UINT,UINT_PTR timer,DWORD){
+    if(busy||!gWindow||!gList)return;
+    busy=true;
+    try{
+        require(std::chrono::steady_clock::now()-began<std::chrono::seconds(90),"application run timed out in state "+std::to_string(state)+" loading="+std::to_string(gLoading)+" splash="+std::to_string(gStartupSplash)+" charts="+std::to_string(gCharts.size())+" rows="+std::to_string(ListView_GetItemCount(gList))+" selected="+std::to_string(selectedIndex())+" playing="+std::to_string(gPlaying)+" paused="+std::to_string(gPaused));
+        resumeAfterFocusLoss(seen);
+        switch(state){
+        case 0: {
+            if(gLoading||gStartupSplash)break;
+            // Wait for the library scan, then open folders until the chart itself is selected.
+            if(ListView_GetItemCount(gList)<1)break;
+            {
+                static std::string last;
+                std::string now="charts="+std::to_string(gCharts.size())+" groups="+std::to_string(gSongSelection.groups().size());
+                for(const auto& c:gCharts)now+=" playable="+std::to_string(c.playable)+" mode="+std::to_string(int(c.mode));
+                now+=" rows:";
+                for(int row=0;row<ListView_GetItemCount(gList);++row){LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;ListView_GetItem(gList,&item);now+=" "+std::to_string(item.lParam);}
+                if(now!=last){last=now;std::cout<<now<<std::endl;}
+            }
+            if(selectedIndex()<0){
+                // Select the song's row, or open the first folder while the list shows only folders.
+                int song=-1,all=-1;
+                for(int row=0;row<ListView_GetItemCount(gList);++row){
+                    LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
+                    if(!ListView_GetItem(gList,&item))continue;
+                    if(item.lParam>=0)song=row;else if(item.lParam<=-3&&all<0)all=row;
+                }
+                const int row=song>=0?song:all;
+                if(row<0)break;
+                ListView_SetItemState(gList,-1,0,LVIS_SELECTED|LVIS_FOCUSED);
+                ListView_SetItemState(gList,row,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+                selectSongGroupFromListRow(row);updateSelection();
+                if(song<0)navigateSongFolder();
+                break;
+            }
+            require(gCharts[selectedIndex()].path.filename()==L"replay.bms","an unexpected chart was selected");
+            stopBrowseMedia();gSongPreview.clearCache();
+            require(windowText(gInfo).empty(),"a chart without a replay announced one");
+            gIntroEnabled=0;gStartWaitEnabled=0;gAutoJudgeMode=bms::AutoJudgeAdjuster::Off;gLaneOption=bms::LaneOption::Random;
+            gVolumes[0]=0;gPreviewVolume=0;gAudio.setVolumes(0,100,100,0);
+            key(VK_F6);state=1;break;
+        }
+        case 1:
+            require(!gLoading&&!gPlaying&&windowText(gStatus).find(L"리플레이가 없습니다")!=std::wstring::npos,"F6 without a replay did not say so");
+            beginSelectedChart();require(gLoading&&!replaying(),"play did not start loading");state=2;break;
+        case 2:
+            if(!gPlaying){require(gLoading,"loading the play failed");break;}
+            actions=script(gCharts[gActiveChartIndex]);nextAction=0;playedLayout=gPlayLayout;state=3;break;
+        case 3: {
+            const double now=heardPlayhead();
+            for(;gPlaying&&!gPaused&&nextAction<actions.size()&&actions[nextAction].time<=now;++nextAction){
+                if(actions[nextAction].press)pressLane(actions[nextAction].lane);else releaseLaneInput(actions[nextAction].lane);
+            }
+            if(gPlaying)break;
+            require(gShowingResult,"the play had no result");played=outcome();showBrowseView();state=4;break;
+        }
+        case 4:
+            require(playCount()==1,"the play was not recorded once");
+            updateSelection();require(windowText(gInfo).find(L"F6")!=std::wstring::npos,"the select screen does not offer the replay");
+            gLaneOption=bms::LaneOption::Mirror;gGrooveGaugeMode=GrooveGaugeMode::Hard;
+            key(VK_F6);state=5;break;
+        case 5:
+            if(!gPlaying)break;
+            require(replaying(),"F6 started a normal play");
+            require(gPlayLayout==playedLayout&&gPlayLaneOption==bms::LaneOption::Random,"the replay was arranged differently");
+            watched=gReplay;state=6;break;
+        case 6:
+            if(gPlaying)break;
+            require(gShowingResult&&replaying(),"the replay had no result");
+            same(played,outcome(),"application");showBrowseView();
+            require(!replaying()&&gGrooveGaugeMode==GrooveGaugeMode::Hard&&gLaneOption==bms::LaneOption::Mirror,"the replay left its settings behind");
+            require(playCount()==1,"watching counted as a play");
+            key(VK_F7);state=7;break;
+        case 7:
+            if(!gPlaying||heardPlayhead()<0.8)break;
+            require(replaying()&&*gReplay==*watched,"F7 did not play the latest replay");
+            restartPlayback();require(replaying()&&gPlaying&&gResultScore.exScore()==0,"restart left the replay");
+            state=8;break;
+        case 8:
+            if(heardPlayhead()<1.2)break;
+            pausePlayback(false);require(gPaused,"replay pause failed");quitPausedPlayback();
+            require(!gPlaying&&!gShowingResult&&!replaying(),"quitting a replay did not return to song select");
+            require(playCount()==1,"quitting a replay counted as a play");
+            std::cout<<"application: F6/F7 replay of ex "<<played.exScore<<" matched; "<<checks<<" checks passed"<<std::endl;
+            result=0;state=9;KillTimer(nullptr,timer);DestroyWindow(gWindow);break;
+        }
+    }catch(const std::exception& error){std::cerr<<"application state "<<state<<": "<<error.what()<<std::endl;KillTimer(nullptr,timer);state=9;DestroyWindow(gWindow);}
+    busy=false;
+}
+int run(const std::filesystem::path& folder){
+    std::filesystem::remove_all(folder);
+    const auto song=folder/L"Library"/L"Song";
+    std::filesystem::create_directories(song);
+    chartPath=song/L"replay.bms";writeFixture(song,chartPath,2);
+    const auto config=folder/L"replay-app.ini";
+    WritePrivateProfileStringW(L"SongLibrarySources",L"Root1",(folder/L"Library").c_str(),config.c_str());
+    WritePrivateProfileStringW(L"Display",L"ScreenMode",L"0",config.c_str());
+    WritePrivateProfileStringW(L"Display",L"ResolutionWidth",L"1280",config.c_str());
+    WritePrivateProfileStringW(L"Display",L"ResolutionHeight",L"720",config.c_str());
+    SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",config.c_str());
+    const auto timer=SetTimer(nullptr,0,10,tick);
+    require(timer!=0,"timer creation failed");
+    wWinMain(GetModuleHandleW(nullptr),nullptr,nullptr,SW_SHOWNOACTIVATE);
+    KillTimer(nullptr,timer);
+    return result;
+}
+}
+}
+
+int wmain(int argc,wchar_t** argv){
+    if(argc<2||argc>3)return 2;const auto folder=std::filesystem::absolute(argv[1]);std::filesystem::create_directories(folder);
+    if(argc==3){
+        try{return app::run(folder);}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+    }
+    Gdiplus::GdiplusStartupInput gdiplus;Gdiplus::GdiplusStartup(&gGdiPlusToken,&gdiplus,nullptr);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);MFStartup(MF_VERSION);
+    int result=0;
+    try{
+        gSettingsFile=folder/L"replay-test.ini";
+        INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_LISTVIEW_CLASSES|ICC_BAR_CLASSES};InitCommonControlsEx(&controls);
+        WNDCLASSW owner{};owner.hInstance=GetModuleHandleW(nullptr);owner.lpszClassName=L"ReplayOwner";owner.lpfnWndProc=ownerProc;
+        require(RegisterClassW(&owner)!=0,"window class registration failed");
+        gWindow=CreateWindowW(L"ReplayOwner",L"Replay tests",WS_OVERLAPPEDWINDOW,0,0,1280,860,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        require(gWindow!=nullptr,"owner creation failed");
+        gStartupSplash=false;gIntroEnabled=0;gStartWaitEnabled=0;
+        scenario(folder,"ln-random",1,GrooveGaugeMode::Normal,bms::LaneOption::Random,0,0);
+        scenario(folder,"cn-srandom-pause",2,GrooveGaugeMode::Easy,bms::LaneOption::SRandom,1.4,0);
+        scenario(folder,"hcn-mirror",3,GrooveGaugeMode::Normal,bms::LaneOption::Mirror,0,0);
+        scenario(folder,"quit",1,GrooveGaugeMode::Normal,bms::LaneOption::Off,0,2.4);
+        scenario(folder,"gauge-fail",1,GrooveGaugeMode::Death,bms::LaneOption::Off,0,0);
+        std::cout<<checks<<" replay playback checks passed\n";
+    }catch(const std::exception& e){std::cerr<<e.what()<<'\n';result=1;}
+    gAudio.stop();if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;
+    MFShutdown();CoUninitialize();Gdiplus::GdiplusShutdown(gGdiPlusToken);return result;
+}

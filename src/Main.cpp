@@ -1,15 +1,17 @@
 #include "AudioEngine.h"
+#include "AppVersion.h"
+#include "CrashReporter.h"
 #include "PlaybackLoadState.h"
 #include "PlaybackLoadJob.h"
 #include <psapi.h>
 #include "ControllerDialog.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-#include "skin/SevenManiaSkinData.h"
+#include "skin/SoluthmSkinData.h"
 #include "skin/SkinApplication.h"
 #include "skin/SkinAnchors.h"
 #include "skin/lr2/Lr2Thumbnail.h"
-void emitSevenManiaSkinEvent(std::string_view event);
-void setSevenManiaSkinAnimationPaused(bool paused);
+void emitSoluthmSkinEvent(std::string_view event);
+void setSoluthmSkinAnimationPaused(bool paused);
 bool skinOwnsHud();
 bool skinOwnsJudgement();
 int selectSkinShortcutAt(int x,int y);
@@ -27,6 +29,8 @@ bool skinGearForMode(int gearMode);
 #include "TargetScore.h"
 #include "LaneOption.h"
 #include "Course.h"
+#include "Favorites.h"
+#include "Replay.h"
 #include "DifficultyTableFetch.h"
 #include "KeyProfiles.h"
 #include "KeyLaneMap.h"
@@ -60,6 +64,7 @@ bool gForceLibraryRescan{};
 bms::ui::SongFolderNavigation gSongFolders;
 #include "RmlSongListRenderer.h"
 #include "RmlSettingsHost.h"
+#include "ProfileUpdate.h"
 #include "SettingsController.h"
 #include "TextMarquee.h"
 #include "FramePacer.h"
@@ -103,6 +108,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "KeyDeck.h"
 #include "TurntableImage.h"
 #include "CompositionPresenter.h"
+#include "Lr2FrameHold.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/lr2/Lr2PreviewWindow.inl"
 #include "skin/lr2/Lr2SkinLibrary.h"
@@ -160,20 +166,20 @@ namespace {
 void beginPresentDiagnostics();void finishPresentDiagnostics();void prewarmPlayText();bool gPrewarmTextPending=false;
 void applyPresentTuning();void updateVblankAlignment();
 // Pacing toggles (env, read at startup):
-//   SEVENMANIA_CAP_VBLANK_PACING=0/1    FPS caps at a refresh multiple (default 1)
-//   SEVENMANIA_VSYNC_VBLANK_PACING=0/1  VSync mode (default 0)
-//   SEVENMANIA_VSYNC_READY_WAKE=0/1     VSync+aligned: on a busy queue, fall back to ready-signal
+//   SOLUTHM_CAP_VBLANK_PACING=0/1    FPS caps at a refresh multiple (default 1)
+//   SOLUTHM_VSYNC_VBLANK_PACING=0/1  VSync mode (default 0)
+//   SOLUTHM_VSYNC_READY_WAKE=0/1     VSync+aligned: on a busy queue, fall back to ready-signal
 //                                       painting for a while instead of waiting a refresh (default 1)
-//   SEVENMANIA_ALIGNED_STALL_CLASSIFIER=0/1  diagnostics: aligned loop-stall threshold (default 1)
-//   SEVENMANIA_VBLANK_PACING=1/0        legacy: both pacing toggles on/off
+//   SOLUTHM_ALIGNED_STALL_CLASSIFIER=0/1  diagnostics: aligned loop-stall threshold (default 1)
+//   SOLUTHM_VBLANK_PACING=1/0        legacy: both pacing toggles on/off
 bool gCapVblankPacing = true, gVsyncVblankPacing = false, gVsyncReadyWake = true, gAlignedStallClassifier = true;
 std::chrono::nanoseconds gVblankLead{std::chrono::microseconds(2000)};
 bool vblankPacingForMode();
-// No-input benchmark (SEVENMANIA_NO_INPUT_BENCHMARK=1): lane input ignored, every note MISS,
+// No-input benchmark (SOLUTHM_NO_INPUT_BENCHMARK=1): lane input ignored, every note MISS,
 // keysounds triggered at note time, gauge never ends the play, nothing is saved.
 bool gNoInputBenchmark = false;size_t gBenchmarkSoundIndex = 0;
-// Benchmark repeat: a chart the user starts is played SEVENMANIA_BENCH_REPEAT times in a row
-// (default 2, 0 = off), then the game closes itself (SEVENMANIA_BENCH_EXIT, default 1).
+// Benchmark repeat: a chart the user starts is played SOLUTHM_BENCH_REPEAT times in a row
+// (default 2, 0 = off), then the game closes itself (SOLUTHM_BENCH_EXIT, default 1).
 int gBenchmarkRepeat = 2, gBenchmarkPlays = 0;bool gBenchmarkExit = true, gBenchmarkAutoStarting = false;
 std::filesystem::path gBenchmarkChart;
 
@@ -199,6 +205,7 @@ constexpr int ID_JUDGE_POSITION = 1018;
 constexpr int ID_LANE_TRANSPARENCY = 1020;
 constexpr int ID_BGA_DARKNESS = 1021;
 constexpr int ID_LANE_COVER = 1022;
+constexpr int ID_LANE_HIDDEN = 1276; // HIDDEN cover over the bottom of the lanes, percent of the judge line height
 constexpr int ID_SCREEN_MODE = 1023;
 constexpr int ID_GEAR_POSITION = 1024;
 constexpr int ID_COMPOSITION = 1025;
@@ -262,7 +269,7 @@ constexpr int ID_SUMMARY_GAUGE = 1265;
 constexpr int ID_TIMING_HINT=1052;
 constexpr int ID_INTRO_ENABLE=1097;
 constexpr int ID_PREVIEW_START=1099;
-constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_LANE_OPTION_2P=1297;
+constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_START_WAIT=1296,ID_LANE_OPTION_2P=1297,ID_AUTO_SCRATCH=1298;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -289,6 +296,11 @@ HIMAGELIST gSongRowImages{};
 bool gShowHiddenCharts{};
 bms::KeyModeFilter gKeyModeFilter{ bms::KeyModeFilter::Key7 };
 int gDifficultyFilter{}; // bms::difficultyFilterMatches: 0 all, 1-5 BEGINNER..INSANE
+bms::SongSort gSongSort{ bms::SongSort::Title }; // LR2 button 12; Title is the selection model's order
+// LR2 select search word (string 30): rows whose charts' title, subtitle, artist, subartist or genre contain
+// it, ignoring case. Kept while the game runs, not saved. gLr2SearchEditing: the player is typing it.
+std::wstring gSongSearch;
+bool gLr2SearchEditing{};
 bms::TargetKind gTargetKind{ bms::TargetKind::MyBest };
 // 1P lane option for the next play, and the one the current play was arranged with.
 bms::LaneOption gLaneOption{ bms::LaneOption::Off }, gPlayLaneOption{ bms::LaneOption::Off };
@@ -307,7 +319,22 @@ PracticeMode gPractice;
 // Autoplay (Ctrl+Enter, or the LR2 select button 16): every note is pressed for the player and nothing is
 // recorded. Set when a play starts and kept through restarts and onto its result screen.
 bool gAutoplay{};
+// Auto scratch (LR2 button 44, an assist): the game plays the scratch lanes, the player the keys. gAutoScratch is the
+// setting; gPlayAutoScratch is whether the play that started (and its result) used it.
+bool gAutoScratch{}, gPlayAutoScratch{};
 bms::AutoPlayCursor gAutoPlayCursor;
+// The replay being watched (F6 / F7, or the LR2 select button 19), or null in every other play. Like
+// autoplay it is set when a play starts and kept through restarts and onto its result screen.
+std::shared_ptr<const bms::ReplayData> gReplay;
+bms::ReplayCursor gReplayCursor;
+bms::ReplayRecorder gReplayRecorder;
+bms::ReplayStore gReplayStore;
+// While a recorded step runs, the playhead and judge time it was recorded with stand in for the clock.
+std::optional<bms::ReplayEvent> gReplayClock;
+std::uint64_t gPlayLaneSeed{}, gPlayLayout{};
+// Why a replay could not be played; shown in place of the usual status line on the way back to song select.
+std::wstring gReplayNotice;
+bool replaying() { return gReplay != nullptr; }
 PracticePreview gPracticePreview;
 int gPracticeStage{}, gPracticeBoundary{}, gPracticeNotesChartIndex = -1;
 std::vector<bms::Note> gPracticeOriginalNotes;
@@ -404,7 +431,7 @@ bool gSkinMirrorUi = false;
 bool gCompositionEnabled{};
 bool gDirectCompositionEnabled = true;
 bool gLr2Stretch{};
-using sevenmania::skin::lr2::UpscaleFilter;
+using soluthm::skin::lr2::UpscaleFilter;
 UpscaleFilter gLr2UpscaleFilter{};
 constexpr std::array<const wchar_t*,4> lr2UpscaleLabels{
     L"기존 방식", L"Bicubic (쌍입방)", L"Nearest neighbor (최근접)", L"하이브리드 (SD · 실험적)"};
@@ -416,9 +443,9 @@ std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
 std::filesystem::path gLr2SelectFile;
-std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2SelectScene;
-std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2DecideScene;
-std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2ResultScene;
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2SelectScene;
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2DecideScene;
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2ResultScene;
 std::chrono::steady_clock::time_point gLr2ResultStart;
 std::chrono::steady_clock::time_point gLr2ResultExitStart;
 constexpr UINT_PTR ID_LR2_RESULT_ANIMATION=0xB58A;
@@ -427,18 +454,21 @@ constexpr UINT_PTR ID_LR2_SELECT_FADE=0xB58B;
 std::chrono::steady_clock::time_point gLr2SelectFadeAt;
 int gLr2SelectFadeIndex=-1;
 bool gLr2SelectFadePractice{},gLr2SelectFadeAutoplay{},gLr2SelectFadeFinishing{};
+std::shared_ptr<const bms::ReplayData> gLr2SelectFadeReplay;
 extern bool gLr2SelectActive;
 void loadLr2Result();
 bool lr2DecideShowing();
 std::array<std::wstring,8> gLr2RuntimeErrors;
+// The LR2 picture that fills the gap while the GPU output is rebuilt between LR2 screens.
+soluthm::Lr2FrameHold gLr2FrameHold;
 struct Lr2SceneLoad {
-    std::unique_ptr<sevenmania::skin::lr2::PreviewScene> scene;
-    std::vector<sevenmania::skin::lr2::Diagnostic> diagnostics;
+    std::unique_ptr<soluthm::skin::lr2::PreviewScene> scene;
+    std::vector<soluthm::skin::lr2::Diagnostic> diagnostics;
     std::wstring_view failure;
 };
-Lr2SceneLoad inspectLr2Scene(const std::filesystem::path& path,const sevenmania::skin::lr2::Options& options,
-    const sevenmania::skin::lr2::ScreenData* data=nullptr,unsigned width=0,unsigned height=0) {
-    using namespace sevenmania::skin::lr2;
+Lr2SceneLoad inspectLr2Scene(const std::filesystem::path& path,const soluthm::skin::lr2::Options& options,
+    const soluthm::skin::lr2::ScreenData* data=nullptr,unsigned width=0,unsigned height=0) {
+    using namespace soluthm::skin::lr2;
     try {
         auto result=parse(path,options);
         if(!result)return {{},std::move(result.diagnostics),L"스킨 파싱 실패"};
@@ -455,8 +485,8 @@ Lr2SceneLoad inspectLr2Scene(const std::filesystem::path& path,const sevenmania:
         return {{},{},L"스킨 로드 예외"};
     }
 }
-void reportLr2Failure(sevenmania::skin::lr2::ScreenType screen,const std::filesystem::path& path,
-                      std::wstring_view stage,const std::vector<sevenmania::skin::lr2::Diagnostic>& diagnostics={}) {
+void reportLr2Failure(soluthm::skin::lr2::ScreenType screen,const std::filesystem::path& path,
+                      std::wstring_view stage,const std::vector<soluthm::skin::lr2::Diagnostic>& diagnostics={}) {
     auto message=path.wstring()+L" · "+std::wstring(stage);
     for(const auto& diagnostic:diagnostics) {
         if(!diagnostic.error&&!diagnostic.message.starts_with("INCLUDE skipped"))continue;
@@ -469,24 +499,30 @@ void reportLr2Failure(sevenmania::skin::lr2::ScreenType screen,const std::filesy
     previous=message;
     OutputDebugStringW((message+L"\n").c_str());
 }
-sevenmania::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin);
+soluthm::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin);
 bool gLr2CommandLine{};      // LR2 skins came from the command line: this run only, not saved.
 bool gLr2SelectAttempted{};  // Cleared when the select skin or its options change.
 bool gLr2SkinsScanned{};
 bool gLr2SelectGpuFailed{};
 unsigned gLr2PlayWidth{},gLr2PlayHeight{};
-std::unique_ptr<sevenmania::skin::lr2::PreviewScene> gLr2PlayScene;
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2PlayScene;
 struct Lr2PlayState {
-    // Indexed by SevenMania lane.
+    // Indexed by Soluthm lane.
     std::array<double,16> keyOn{},keyOff{},bomb{};
     std::array<int,5> counts{};
     std::vector<double> measurePositions;
     std::vector<float> visibleMeasures;
-    sevenmania::skin::lr2::PlayFrame frame;
+    // What the chart fixes for the whole play; a restart begins its frame from this again.
+    soluthm::skin::lr2::PlayFrame frame,chartFrame;
+    // The play skin's #FLIPRESULT, for the result screen that follows.
+    bool flipResult{};
     double judgeAt=-1, start{}, gaugeUpAt=-1, gaugeFullAt=-1, previousGauge=-1, fullComboAt=-1;
     // The 2P side of a double play skin; judgeSide is the side of the lane being judged.
     double judgeAt2P=-1;
     int judge2P=-1,judgeSide{},type{};
+    // FAST/SLOW of each side's latest judgement (0 neither, 1 early, 2 late) and how often each happened.
+    std::array<int,2> fastSlow{};
+    int fastCount{},slowCount{};
     double minBpm{},maxBpm{};
     // The gauge at even intervals over the song, for the result screen's chart.
     std::array<float,256> gaugeHistory{};
@@ -514,7 +550,7 @@ struct Lr2PlayState {
     // Playhead seconds at which the last note (a long note's tail included) was judged, or -1.
     double allJudgedAt=-1;
     bool leadInFailed{};
-    sevenmania::skin::lr2::PlayLeadInTimes leadInTimes;
+    soluthm::skin::lr2::PlayLeadInTimes leadInTimes;
     double leadInAge() const {
         return leadInStart==std::chrono::steady_clock::time_point{}?-1.:
             std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-leadInStart).count();
@@ -522,12 +558,12 @@ struct Lr2PlayState {
     void resetLeadIn() {leadInStart={};loadedAt=-1;sceneLead=readyLead=0;leadInFailed=false;}
     void resetTimers(double time) {
         keyOn.fill(-1);keyOff.fill(-1);bomb.fill(-1);counts.fill(0);
-        judge=judge2P=-1;judgeSide=0;judgeAt=judgeAt2P=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
+        judge=judge2P=-1;judgeSide=0;fastSlow={};fastCount=slowCount=0;judgeAt=judgeAt2P=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
         gaugeSamples=0;endingAt={};endingMilliseconds=0;endingFailed=endingClockPending=false;
         // A restart begins at the song itself: timers 0, 40 and 41 start together again.
         sceneLead=readyLead=0;
         allJudgedAt=-1;
-        frame={};visibleMeasures.clear();
+        frame=chartFrame;visibleMeasures.clear();
     }
     Lr2PlayState() {resetTimers(0);}
 } gLr2Play;
@@ -537,7 +573,7 @@ bool gLr2GpuFailed{};
 SystemResources gSystemResources;
 bool gSongInfoVisible{};std::wstring gSongInfoText;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-sevenmania::skin::SkinDataProvider gSongInformationData;
+soluthm::skin::SkinDataProvider gSongInformationData;
 #endif
 bool gGpuFrame{}, gGpuNotePass{}, gGpuUnavailable{};
 int gGpuFrameAccumulator = 100;
@@ -579,6 +615,7 @@ int gComboTextYOffset{}, gJudgementTextYOffset=0;
 int gLaneTransparency = 34;
 int gBgaDarkness = 50;
 int gLaneCoverPercent{};
+int gLaneHiddenPercent{}; // LR2 HIDDEN: covers the lanes from the judge line upward (0 off)
 int gAuthoredCoverPercent{};
 PlayFeedback gFeedback;
 TextPopAnimation gComboPop, gJudgementPop;
@@ -631,8 +668,8 @@ HBITMAP gBgaBackplateBitmap{};
 HGDIOBJ gBgaBackplateOriginalBitmap{};
 void* gBgaBackplatePixels{};
 std::shared_ptr<const uint32_t> gDirectBgaFrame, gDirectBgaOverlay;
-std::shared_ptr<const BgaSourceImage> gDirectBgaSource; // GPU-scaled still (SEVENMANIA_BGA_GPU_SCALE)
-nv12::View gDirectBgaVideo; // NV12 video backdrop (SEVENMANIA_VIDEO_NV12)
+std::shared_ptr<const BgaSourceImage> gDirectBgaSource; // GPU-scaled still (SOLUTHM_BGA_GPU_SCALE)
+nv12::View gDirectBgaVideo; // NV12 video backdrop (SOLUTHM_VIDEO_NV12)
 template<class VideoFrame> nv12::View nv12ViewOf(const std::shared_ptr<VideoFrame>& frame) {
     nv12::View view;
     if (!frame || frame->nv12.size() != nv12::bytes(frame->sourceWidth, frame->sourceHeight)) return view;
@@ -686,42 +723,40 @@ std::filesystem::path gSettingsFile;
 constexpr UINT_PTR ID_SONG_LIST_ANIMATION = 0xB501;
 constexpr UINT_PTR ID_PAUSE_PRESENT_RETRY = 0xB502;
 constexpr UINT_PTR ID_BENCHMARK_NEXT = 0xB50F;
-constexpr auto songListRepeatInitialDelay = std::chrono::milliseconds(220);
+constexpr auto songListRepeatInitialDelay = std::chrono::milliseconds(300);
 constexpr auto songListRepeatInterval = std::chrono::milliseconds(50);
-constexpr double songListSpringOmega = 75.0;
+constexpr auto songListPointerSlide = std::chrono::milliseconds(120);
 constexpr int songListFallbackRowHeight = 58;
-struct SongListScrollSpring {
-    double position{}, target{}, velocity{};
-    std::chrono::steady_clock::time_point lastUpdate{};
+struct SongListScroll {
+    using Clock = std::chrono::steady_clock;
+    double position{}, target{}, startPosition{};
+    Clock::time_point started{}, ends{};
     bool animating{};
 
-    void snap(double value, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
-        position = target = value; velocity = 0.0; lastUpdate = now; animating = false;
+    void snap(double value) {
+        position = target = startPosition = value;
+        animating = false;
     }
-    bool advance(std::chrono::steady_clock::time_point now) {
-        if (!animating) return false;
-        if (lastUpdate == std::chrono::steady_clock::time_point{}) { lastUpdate = now; return true; }
-        const double dt = std::max(0.0, std::chrono::duration<double>(now - lastUpdate).count());
-        lastUpdate = now;
-        if (dt <= 0.0) return true;
-        if (dt >= 1.0) { snap(target, now); return false; }
-        const double error = position - target;
-        const double c = velocity + songListSpringOmega * error;
-        const double decay = std::exp(-songListSpringOmega * dt);
-        position = target + (error + c * dt) * decay;
-        velocity = (velocity - songListSpringOmega * c * dt) * decay;
-        const double nextError = position - target;
-        if ((error > 0.0 && nextError <= 0.0) || (error < 0.0 && nextError >= 0.0)) {
-            snap(target, now);
-            return false;
-        }
-        if (std::abs(position - target) < 0.001 && std::abs(velocity) < 0.05) snap(target, now);
-        return animating;
+    double positionAt(Clock::time_point now) const {
+        if (!animating) return position;
+        const double elapsed = std::chrono::duration<double>(now - started).count();
+        const double duration = std::chrono::duration<double>(ends - started).count();
+        return std::lerp(startPosition, target, std::clamp(elapsed / duration, 0.0, 1.0));
     }
-    void retarget(double next, std::chrono::steady_clock::time_point now) {
-        advance(now); target = next;
-        if (!animating && std::abs(position - target) < 0.001) { snap(next, now); return; }
-        if (lastUpdate == std::chrono::steady_clock::time_point{}) lastUpdate = now;
+    void advance(Clock::time_point now) {
+        if (!animating) return;
+        if (now >= ends) snap(target);
+        else position = positionAt(now);
+    }
+    void retarget(double next, Clock::time_point now, std::chrono::milliseconds duration) {
+        if (duration.count() <= 0) { snap(next); return; }
+        if (next == target) return;
+        advance(now);
+        if (position == next) { snap(next); return; }
+        startPosition = position;
+        target = next;
+        started = now;
+        ends = now + duration;
         animating = true;
     }
     void rebaseCycles(int rowCount) {
@@ -730,16 +765,22 @@ struct SongListScrollSpring {
         if (cycleOffset == 0.0) return;
         position -= cycleOffset;
         target -= cycleOffset;
+        startPosition -= cycleOffset;
     }
 };
-SongListScrollSpring gSongListScroll;
+SongListScroll gSongListScroll;
 UINT gSongListHeldKey{};
 std::chrono::steady_clock::time_point gSongListNextRepeat{};
 int gSongListWheelRemainder{};
 constexpr std::int64_t songListInvalidRenderWindow = std::numeric_limits<std::int64_t>::min();
 std::int64_t gSongListRenderWindowStart{songListInvalidRenderWindow};
 int gSongListRenderWindowSize{};
+UINT gSongListTimerInterval{};
 void scheduleSongListAnimationTimer();
+void stopSongListAnimationTimer() {
+    if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    gSongListTimerInterval = 0;
+}
 void clearSongListHeldKey();
 AudioEngine gAudio;
 bool gPlaying = false;
@@ -808,14 +849,33 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, gCourse.active()};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
-// The autoplay schedule for the chart being played, from where the play starts.
+// True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch.
+bool autoPlayedLane(int lane) {
+    if (gAutoplay) return true;
+    return gPlayAutoScratch && lane >= 0 && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size()) &&
+        bms::isScratchLane(gCharts[static_cast<size_t>(gActiveChartIndex)], lane);
+}
+// The autoplay schedule for the chart being played, from where the play starts (auto scratch: the scratch lanes' share).
 void resetAutoPlay() {
-    if (!gAutoplay || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) { gAutoPlayCursor.clear(); return; }
-    gAutoPlayCursor.reset(bms::buildAutoPlayEvents(gCharts[static_cast<size_t>(gActiveChartIndex)]),
-        gPractice.enabled ? gPractice.startSeconds : 0);
+    if (!(gAutoplay || gPlayAutoScratch) || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) { gAutoPlayCursor.clear(); return; }
+    const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
+    auto events = bms::buildAutoPlayEvents(chart);
+    if (!gAutoplay) std::erase_if(events, [&](const bms::AutoPlayEvent& event) { return !bms::isScratchLane(chart, event.lane); });
+    gAutoPlayCursor.reset(std::move(events), gPractice.enabled ? gPractice.startSeconds : 0);
+}
+// Replays are kept in a folder beside the play records.
+bms::ReplayStore& replayStore() {
+    gReplayStore.setDirectory(gPlayRecordsFile.empty() ? std::filesystem::path{} : gPlayRecordsFile.parent_path() / L"replays");
+    return gReplayStore;
+}
+// A play or restart begins: record it if it will be saved, or rewind the replay being watched.
+void resetReplaySession() {
+    gReplayRecorder.reset(playSavesRecord());
+    gReplayCursor.reset(gReplay);
+    gReplayClock.reset();
 }
 bms::PlaybackLoadState gPlaybackLoad;
 PlaybackLoadJob gPlaybackJob;
@@ -824,6 +884,7 @@ SongIntroOverlay gSongIntro;int gIntroEnabled=1;
 #include "PlayPreview.h"
 PlayPreview gPlayPreview;
 int gPreviewStartMode{};
+int gStartWaitEnabled=1; // 3 second wait between "ready" and the song (LR2 play skins use their own timeline)
 std::chrono::steady_clock::time_point gPlaybackLoadStarted{};
 std::chrono::steady_clock::time_point gTitleFadeOutStarted{};
 constexpr auto titleFadeDuration = std::chrono::milliseconds(250);
@@ -850,14 +911,23 @@ bool gAccuracyRestartPending=false;
 std::uint64_t gPlaybackGeneration=0;
 void clearAccuracyRestart(){gAccuracyRestartPending=false;++gPlaybackGeneration;}
 void requestAccuracyRestart(TimingJudgement grade){
-    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||gCourse.running()||!belowAccuracyLimit(gAccuracyLimit,grade))return;
+    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||replaying()||gCourse.running()||!belowAccuracyLimit(gAccuracyLimit,grade))return;
     gAccuracyRestartPending=true;
     if(!PostMessageW(gWindow,WM_ACCURACY_RESTART,static_cast<WPARAM>(gPlaybackGeneration),0))gAccuracyRestartPending=false;
 }
+// The gauge and judgement profile of the play: the recorded ones while a replay is watched.
+GrooveGaugeMode playGaugeMode() {
+    const auto mode = gReplay ? static_cast<GrooveGaugeMode>(std::clamp(gReplay->gaugeMode, 0, grooveGaugeModeCount - 1)) : gGrooveGaugeMode;
+    // A class course has no EASY gauge.
+    return gCourse.running() && gCourse.constraints().grade && (mode == GrooveGaugeMode::Easy || mode == GrooveGaugeMode::AssistEasy) ? GrooveGaugeMode::Normal : mode;
+}
+JudgementProfile playJudgementProfile() {
+    return gReplay ? static_cast<JudgementProfile>(std::clamp(gReplay->judgementProfile, 0, 3)) : gJudgementProfile;
+}
 const wchar_t* activeGaugeModeText() {
     if(gGaugeCompatibilityTest && ((gPlaying||gShowingResult)?gGrooveGauge.compatibilityActive():gGrooveGauge.hasCompatibilityOverride()))
-        return sevenmania::gauge_trial::trialKindName(gGrooveGauge.compatibilityKind());
-    switch(gGrooveGaugeMode){case GrooveGaugeMode::Easy:return L"EASY";case GrooveGaugeMode::Hard:return L"HARD";default:return L"NORMAL";}
+        return soluthm::gauge_trial::trialKindName(gGrooveGauge.compatibilityKind());
+    return grooveGaugeModeName(playGaugeMode());
 }
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
 std::array<UINT, 16> gPendingLaneKeys{};
@@ -957,7 +1027,8 @@ void restartSongInformationEntrance();
 RECT playBgaViewport();
 void layoutControls();
 void saveDisplaySettings();
-void beginSelectedChart(bool practice = false, bool autoplay = false, int chartIndex = -1);
+void beginSelectedChart(bool practice = false, bool autoplay = false, std::shared_ptr<const bms::ReplayData> replay = {}, int chartIndex = -1);
+void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing = false);
 void beginSongEntry(const bms::Chart&);
 bool songEntryActive();
 bool skipSongEntry();
@@ -979,11 +1050,12 @@ double playbackTimingScale() {return (gPractice.enabled?gPractice.rate():1.0)*gC
 // gPlayhead is the "heard" time: the device clock minus the user's audio-latency correction.
 bms::TimingOffsets gTimingOffsets;
 double heardPlayhead() {
+    if (gReplayClock) return gReplayClock->playhead;
     if (gFailureEndingStarted) return gFailureEndingPlayhead; // the song has stopped; the picture holds still
     return bms::heardSeconds(gAudio.positionSeconds(),gTimingOffsets,playbackTimingScale());
 }
 // Judgement time = heard time minus the judge offset (manual or auto). Notes are drawn from gPlayhead, never from this.
-double judgePlayhead() {return bms::judgeSeconds(gPlayhead,gTimingOffsets,playbackTimingScale());}
+double judgePlayhead() {return gReplayClock?gReplayClock->judge:bms::judgeSeconds(gPlayhead,gTimingOffsets,playbackTimingScale());}
 bms::AutoJudgeAdjuster gAutoJudge;
 int gAutoJudgeMode{bms::AutoJudgeAdjuster::Suggest};
 bool gAutoJudgeUsedThisPlay{};
@@ -1104,10 +1176,11 @@ bool applyLaneKeys(const std::array<UINT, 8>& keys) {
 
 void loadDisplaySettings() {
     if (gSettingsFile.empty()) return;
-    const auto startup=sevenmania::readStartupSettings(gSettingsFile);
+    const auto startup=soluthm::readStartupSettings(gSettingsFile);
     gBrowseBackgroundMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Background", 2, gSettingsFile.c_str())), 0, 3);
     gKeyModeFilter = bms::keyModeFilterFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"KeyMode", 0, gSettingsFile.c_str())));
     gDifficultyFilter = bms::difficultyFilterFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Difficulty", 0, gSettingsFile.c_str())));
+    gSongSort = bms::songSortFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Sort", static_cast<int>(bms::SongSort::Title), gSettingsFile.c_str())));
     gTargetKind = bms::targetKindFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Target", 0, gSettingsFile.c_str())));
     gDefaultTargetRate = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"TargetRate", bms::initialDefaultTargetRate, gSettingsFile.c_str())),
         bms::minDefaultTargetRate, bms::maxDefaultTargetRate);
@@ -1132,7 +1205,7 @@ void loadDisplaySettings() {
     const UINT legacyComposition = GetPrivateProfileIntW(L"Display", L"DirectComposition", 1, gSettingsFile.c_str());
     gDirectCompositionEnabled = legacyComposition != 0;
     gLr2Stretch = GetPrivateProfileIntW(L"Display",L"Lr2Stretch",0,gSettingsFile.c_str()) == 1;
-    gLr2UpscaleFilter = sevenmania::skin::lr2::upscaleFilterFromSetting(
+    gLr2UpscaleFilter = soluthm::skin::lr2::upscaleFilterFromSetting(
         GetPrivateProfileIntW(L"Display",L"Lr2UpscaleFilter",0,gSettingsFile.c_str()));
     gCompositionEnabled = GetPrivateProfileIntW(L"Display", L"GpuRendering", legacyComposition, gSettingsFile.c_str()) != 0;
     gNoteSubpixel = GetPrivateProfileIntW(L"Display", L"NoteSubpixel", 1, gSettingsFile.c_str()) != 0;
@@ -1156,6 +1229,7 @@ void loadDisplaySettings() {
     gBgaBrightness = (brightness + 5) / 10 * 10; gBgaDarkness = 100 - gBgaBrightness;
     gScreenMode = startup.mode;
     gLaneCoverPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneCover", 0, gSettingsFile.c_str())), 0, 100);
+    gLaneHiddenPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneHidden", 0, gSettingsFile.c_str())), 0, 100);
     gSeparatorOpacity=std::clamp(int(GetPrivateProfileIntW(L"Display",L"SeparatorOpacity",100,gSettingsFile.c_str())),0,100);
     for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
         const std::wstring key = L"Separator" + std::to_wstring(i);
@@ -1168,10 +1242,12 @@ void loadDisplaySettings() {
     gHiSpeedFix = static_cast<bms::HiSpeedFix>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"HiSpeedFix", 0, gSettingsFile.c_str())), 0, bms::hiSpeedFixCount - 1));
     gSelectFrameClock.setFps(static_cast<int>(GetPrivateProfileIntW(L"Display", L"SelectFPS", SelectFrameClock::defaultFps, gSettingsFile.c_str())));
     gJudgementProfile = JudgementProfile::Normal;
-    gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, 2));
+    gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, grooveGaugeModeCount - 1));
     gLaneOption = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption", 0, gSettingsFile.c_str())));
     gLaneOption2P = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption2P", 0, gSettingsFile.c_str())));
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
+    gStartWaitEnabled=GetPrivateProfileIntW(L"Gameplay",L"StartWait",1,gSettingsFile.c_str())!=0;
+    gAutoScratch=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch",0,gSettingsFile.c_str())!=0;
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
     gTimingHintCondition=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"TimingHintCondition",0,gSettingsFile.c_str())),0,3);
     gAccuracyLimit=static_cast<AccuracyLimit>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AccuracyLimit",0,gSettingsFile.c_str())),0,4));
@@ -1199,36 +1275,38 @@ void loadDisplaySettings() {
 
 void saveDisplaySettings() {
     if (gSettingsFile.empty()) return;
-    WritePrivateProfileStringW(L"Browse", L"Background", std::to_wstring(gBrowseBackgroundMode).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"KeyMode", std::to_wstring(static_cast<int>(gKeyModeFilter)).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"Difficulty", std::to_wstring(gDifficultyFilter).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"Target", std::to_wstring(static_cast<int>(gTargetKind)).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"TargetRate", std::to_wstring(gDefaultTargetRate).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"Blur", std::to_wstring(gBackgroundBlur).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"Opacity", std::to_wstring(gBackgroundOpacity).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Browse", L"CustomBackground", gCustomBackgroundName.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"SongPreview", gSongPreviewEnabled ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"PreviewVolume", std::to_wstring(gPreviewVolume).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"BufferFrames", std::to_wstring(gSoundBufferFrames).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"OutputMode", std::to_wstring(gAudioOutputMode).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"System", L"CpuLimitPercent", std::to_wstring(gCpuLimitPercent).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"System", L"MemoryLimitPercent", std::to_wstring(gMemoryLimitPercent).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"System", L"GpuLimitPercent", std::to_wstring(gGpuLimitPercent).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"System", L"ShowUsage", gShowResourceUsage ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"System", L"CpuPerformanceMode", gCpuPerformanceMode ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"DirectComposition", gDirectCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display",L"Lr2Stretch",gLr2Stretch?L"1":L"0",gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display",L"Lr2UpscaleFilter",std::to_wstring(int(gLr2UpscaleFilter)).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"GpuRendering", gCompositionEnabled ? L"1" : L"0", gSettingsFile.c_str());
+    bms::ProfileUpdate profile(gSettingsFile); // writes changed values only
+    profile.write(L"Browse", L"Background", std::to_wstring(gBrowseBackgroundMode).c_str());
+    profile.write(L"Browse", L"KeyMode", std::to_wstring(static_cast<int>(gKeyModeFilter)).c_str());
+    profile.write(L"Browse", L"Difficulty", std::to_wstring(gDifficultyFilter).c_str());
+    profile.write(L"Browse", L"Sort", std::to_wstring(static_cast<int>(gSongSort)).c_str());
+    profile.write(L"Browse", L"Target", std::to_wstring(static_cast<int>(gTargetKind)).c_str());
+    profile.write(L"Browse", L"TargetRate", std::to_wstring(gDefaultTargetRate).c_str());
+    profile.write(L"Browse", L"Blur", std::to_wstring(gBackgroundBlur).c_str());
+    profile.write(L"Browse", L"Opacity", std::to_wstring(gBackgroundOpacity).c_str());
+    profile.write(L"Browse", L"CustomBackground", gCustomBackgroundName.c_str());
+    profile.write(L"Sound", L"SongPreview", gSongPreviewEnabled ? L"1" : L"0");
+    profile.write(L"Sound", L"PreviewVolume", std::to_wstring(gPreviewVolume).c_str());
+    profile.write(L"Sound", L"BufferFrames", std::to_wstring(gSoundBufferFrames).c_str());
+    profile.write(L"Sound", L"OutputMode", std::to_wstring(gAudioOutputMode).c_str());
+    profile.write(L"System", L"CpuLimitPercent", std::to_wstring(gCpuLimitPercent).c_str());
+    profile.write(L"System", L"MemoryLimitPercent", std::to_wstring(gMemoryLimitPercent).c_str());
+    profile.write(L"System", L"GpuLimitPercent", std::to_wstring(gGpuLimitPercent).c_str());
+    profile.write(L"System", L"ShowUsage", gShowResourceUsage ? L"1" : L"0");
+    profile.write(L"System", L"CpuPerformanceMode", gCpuPerformanceMode ? L"1" : L"0");
+    profile.write(L"Display", L"GearPosition", std::to_wstring(gGearPosition).c_str());
+    profile.write(L"Display", L"DirectComposition", gDirectCompositionEnabled ? L"1" : L"0");
+    profile.write(L"Display",L"Lr2Stretch",gLr2Stretch?L"1":L"0");
+    profile.write(L"Display",L"Lr2UpscaleFilter",std::to_wstring(int(gLr2UpscaleFilter)).c_str());
+    profile.write(L"Display", L"GpuRendering", gCompositionEnabled ? L"1" : L"0");
     constexpr std::array<const wchar_t*, 4> volumeKeys{L"MasterVolume", L"MusicVolume", L"KeyVolume", L"SfxVolume"};
     for (size_t i = 0; i < volumeKeys.size(); ++i)
-        WritePrivateProfileStringW(L"Sound", volumeKeys[i], std::to_wstring(gVolumes[i]).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"SelectBgmVolume", std::to_wstring(gSelectBgmVolume).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Sound", L"AudioLatencyMs", std::to_wstring(gTimingOffsets.audioMs).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"NoteDisplayOffsetMs", std::to_wstring(gTimingOffsets.displayMs).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"JudgeOffsetMs", std::to_wstring(gTimingOffsets.judgeMs).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"AutoJudgeMode", std::to_wstring(gAutoJudgeMode).c_str(), gSettingsFile.c_str());
+        profile.write(L"Sound", volumeKeys[i], std::to_wstring(gVolumes[i]).c_str());
+    profile.write(L"Sound", L"SelectBgmVolume", std::to_wstring(gSelectBgmVolume).c_str());
+    profile.write(L"Sound", L"AudioLatencyMs", std::to_wstring(gTimingOffsets.audioMs).c_str());
+    profile.write(L"Display", L"NoteDisplayOffsetMs", std::to_wstring(gTimingOffsets.displayMs).c_str());
+    profile.write(L"Gameplay", L"JudgeOffsetMs", std::to_wstring(gTimingOffsets.judgeMs).c_str());
+    profile.write(L"Gameplay", L"AutoJudgeMode", std::to_wstring(gAutoJudgeMode).c_str());
     const std::wstring fps = std::to_wstring(gTargetFps);
     const std::wstring judgeOffset = std::to_wstring(gJudgeLineOffset);
     const std::wstring speed = std::to_wstring(static_cast<int>(std::lround(gNoteSpeed * 4)));
@@ -1236,49 +1314,52 @@ void saveDisplaySettings() {
     const std::wstring grooveGaugeMode = std::to_wstring(static_cast<int>(gGrooveGaugeMode));
     const std::wstring comboTextYOffset = std::to_wstring(gComboTextYOffset);
     const std::wstring judgementTextYOffset = std::to_wstring(gJudgementTextYOffset);
-    WritePrivateProfileStringW(L"Display", L"FPS", fps.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"NoteSubpixel", gNoteSubpixel ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"NvidiaReflex", gReflexRequested ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"NoteAntialias", gNoteAntialias ? L"1" : L"0", gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"JudgeLineOffset", judgeOffset.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"SpeedSteps", speed.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"HiSpeedFix", std::to_wstring(static_cast<int>(gHiSpeedFix)).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"SelectFPS", std::to_wstring(gSelectFrameClock.fps()).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"JudgementProfile", judgementProfile.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"LaneOption2P", std::to_wstring(static_cast<int>(gLaneOption2P)).c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay",L"SongIntroMs",nullptr,gSettingsFile.c_str()); // legacy key removed
-    WritePrivateProfileStringW(L"Gameplay",L"PreviewStart",std::to_wstring(gPreviewStartMode).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay",L"TimingHintCondition",std::to_wstring(gTimingHintCondition).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Skin",L"JudgementMode",std::to_wstring(gSkinJudgementMode).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Skin",L"ComboMode",std::to_wstring(gSkinComboMode).c_str(),gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"ComboTextYOffset", comboTextYOffset.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Gameplay", L"JudgementTextYOffset", judgementTextYOffset.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"FPS", fps.c_str());
+    profile.write(L"Display", L"NoteSubpixel", gNoteSubpixel ? L"1" : L"0");
+    profile.write(L"Display", L"NvidiaReflex", gReflexRequested ? L"1" : L"0");
+    profile.write(L"Display", L"NoteAntialias", gNoteAntialias ? L"1" : L"0");
+    profile.write(L"Display", L"JudgeLineOffset", judgeOffset.c_str());
+    profile.write(L"Display", L"SpeedSteps", speed.c_str());
+    profile.write(L"Display", L"HiSpeedFix", std::to_wstring(static_cast<int>(gHiSpeedFix)).c_str());
+    profile.write(L"Display", L"SelectFPS", std::to_wstring(gSelectFrameClock.fps()).c_str());
+    profile.write(L"Gameplay", L"JudgementProfile", judgementProfile.c_str());
+    profile.write(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str());
+    profile.write(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str());
+    profile.write(L"Gameplay", L"LaneOption2P", std::to_wstring(static_cast<int>(gLaneOption2P)).c_str());
+    profile.write(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str());
+    profile.write(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str());
+    profile.write(L"Gameplay",L"SongIntroMs",nullptr); // legacy key removed
+    profile.write(L"Gameplay",L"StartWait",std::to_wstring(gStartWaitEnabled).c_str());
+    profile.write(L"Gameplay",L"AutoScratch",std::to_wstring(gAutoScratch).c_str());
+    profile.write(L"Gameplay",L"PreviewStart",std::to_wstring(gPreviewStartMode).c_str());
+    profile.write(L"Gameplay",L"TimingHintCondition",std::to_wstring(gTimingHintCondition).c_str());
+    profile.write(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str());
+    profile.write(L"Skin",L"JudgementMode",std::to_wstring(gSkinJudgementMode).c_str());
+    profile.write(L"Skin",L"ComboMode",std::to_wstring(gSkinComboMode).c_str());
+    profile.write(L"Gameplay", L"ComboTextYOffset", comboTextYOffset.c_str());
+    profile.write(L"Gameplay", L"JudgementTextYOffset", judgementTextYOffset.c_str());
     const std::wstring transparency = std::to_wstring(gLaneTransparency);
-    WritePrivateProfileStringW(L"Display", L"LaneTransparency", transparency.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"LaneTransparency", transparency.c_str());
     const std::wstring darkness = std::to_wstring(gBgaDarkness);
-    WritePrivateProfileStringW(L"Display", L"BGADarkness", darkness.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"BGADarkness", darkness.c_str());
     const std::wstring brightness = std::to_wstring(gBgaBrightness), screenMode = std::to_wstring(gScreenMode);
-    WritePrivateProfileStringW(L"Display", L"Brightness", brightness.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"ScreenMode", screenMode.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"Brightness", brightness.c_str());
+    profile.write(L"Display", L"ScreenMode", screenMode.c_str());
     const std::wstring resolutionWidth = gResolutionConfigured ? std::to_wstring(gResolutionWidth) : L"0";
     const std::wstring resolutionHeight = gResolutionConfigured ? std::to_wstring(gResolutionHeight) : L"0";
-    WritePrivateProfileStringW(L"Display", L"ResolutionWidth", resolutionWidth.c_str(), gSettingsFile.c_str());
-    WritePrivateProfileStringW(L"Display", L"ResolutionHeight", resolutionHeight.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"ResolutionWidth", resolutionWidth.c_str());
+    profile.write(L"Display", L"ResolutionHeight", resolutionHeight.c_str());
     const std::wstring cover = std::to_wstring(gLaneCoverPercent);
-    WritePrivateProfileStringW(L"Display", L"LaneCover", cover.c_str(), gSettingsFile.c_str());
+    profile.write(L"Display", L"LaneCover", cover.c_str());
+    profile.write(L"Display", L"LaneHidden", std::to_wstring(gLaneHiddenPercent).c_str());
     for (size_t i = 0; i < gLaneSeparators.size(); ++i) {
         const std::wstring key = L"Separator" + std::to_wstring(i);
-        WritePrivateProfileStringW(L"Display", key.c_str(), gLaneSeparators[i] ? L"1" : L"0", gSettingsFile.c_str());
+        profile.write(L"Display", key.c_str(), gLaneSeparators[i] ? L"1" : L"0");
     }
     for (size_t lane = 0; lane < gLaneColors.size(); ++lane) {
         const std::wstring key = L"Lane" + std::to_wstring(lane);
         const std::wstring value = std::to_wstring(gLaneColors[lane%8]);
-        WritePrivateProfileStringW(L"NoteColors", key.c_str(), value.c_str(), gSettingsFile.c_str());
+        profile.write(L"NoteColors", key.c_str(), value.c_str());
     }
 }
 
@@ -1353,6 +1434,7 @@ void setJudgement(const std::wstring& text, COLORREF color) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene){
         (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=text==L"MINE"?0:-1;
+        gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=0; // Only a key press says which way it was off.
         (gLr2Play.judgeSide?gLr2Play.judgeAt2P:gLr2Play.judgeAt)=gPlayhead;
     }
 #endif
@@ -1365,11 +1447,11 @@ void setJudgement(const std::wstring& text, COLORREF color) {
     else gJudgementPop.start(now);
     gJudgementUntil = now + std::chrono::milliseconds(850);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    emitSevenManiaSkinEvent("judgement");
+    emitSoluthmSkinEvent("judgement");
 #endif
     const bool poor = text.find(L"POOR") != std::wstring::npos || text.find(L"MISS") != std::wstring::npos;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if (poor) emitSevenManiaSkinEvent("combo.break");
+    if (poor) emitSoluthmSkinEvent("combo.break");
 #endif
     const bool bad = text.find(L"BAD") != std::wstring::npos;
     if (poor || bad) gFeedback.miss();
@@ -1440,8 +1522,8 @@ std::wstring applySystemSoundFolderAction(HWND owner, WPARAM action) {
 }
 
 JudgementWindows currentJudgementWindows() {
-    if(gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size())) return judgementWindows(gJudgementProfile);
-    return bms::chartJudgementWindows(gCharts[gActiveChartIndex],gPlayhead,gJudgementProfile);
+    if(gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size())) return judgementWindows(playJudgementProfile());
+    return bms::chartJudgementWindows(gCharts[gActiveChartIndex],gPlayhead,playJudgementProfile());
 }
 std::array<bool,8> primaryPressed() { std::array<bool,8> keys{};std::copy_n(gPressed.begin(),8,keys.begin());return keys; }
 void resetMines() {
@@ -1487,7 +1569,7 @@ void showHoldJudgement(HoldResult result, int scoreUnits=1) {
 
 void lr2JudgeLane(std::size_t lane) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    gLr2Play.judgeSide=sevenmania::skin::lr2::lr2Side(gLr2Play.type,static_cast<int>(lane));
+    gLr2Play.judgeSide=soluthm::skin::lr2::lr2Side(gLr2Play.type,static_cast<int>(lane));
 #else
     (void)lane;
 #endif
@@ -1505,8 +1587,8 @@ void resolveHold(size_t lane,HoldResult result) {
         // HoldResult marks an accepted release; its exact grade must still use
         // the authored rank and the player's real release offset.
         // Autoplay releases on the tail itself.
-        const auto grade=gAutoplay?TimingJudgement::PGreat:bms::judgeChartOffset(gCharts[gActiveChartIndex],gPlayhead,
-            (judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),gJudgementProfile);
+        const auto grade=autoPlayedLane(static_cast<int>(lane))?TimingJudgement::PGreat:bms::judgeChartOffset(gCharts[gActiveChartIndex],gPlayhead,
+            (judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),playJudgementProfile());
         if(grade<=TimingJudgement::Good)gFeedback.addCombo(1);
         showTimingJudgement(grade,2);
     } else {if(result==HoldResult::PGreat)gFeedback.addCombo(1);showHoldJudgement(result,2);}
@@ -1565,7 +1647,7 @@ void initializeSettingsPath() {
     gSettingsFile = executableFolder() / L"BmsPlayer-profile.ini";
     return;
 #endif
-    try { gSettingsFile=sevenmania::settingsPath(); } catch(...) { gSettingsFile.clear(); }
+    try { gSettingsFile=soluthm::settingsPath(); } catch(...) { gSettingsFile.clear(); }
 }
 
 void loadPlayRecords() { gPlayRecordStore.load(); }
@@ -1605,6 +1687,16 @@ int currentPlaySeconds() {
     return static_cast<int>(std::min(gPlayhead / scale, 24.0 * 3600));
 }
 
+// The clear lamp a clear on this gauge earns, before a full combo or perfect lifts it. HAZARD has no lamp of its own.
+RecordClearLamp gaugeClearLamp(GrooveGaugeMode mode) {
+    switch (mode) {
+    case GrooveGaugeMode::AssistEasy: return RecordClearLamp::AssistEasy;
+    case GrooveGaugeMode::Easy: return RecordClearLamp::Easy;
+    case GrooveGaugeMode::ExHard: case GrooveGaugeMode::Hazard: return RecordClearLamp::ExHard;
+    default: return hardClearGauge(mode) ? RecordClearLamp::Hard : RecordClearLamp::Normal;
+    }
+}
+
 // Clear lamp of the play just finished: failed, the gauge's clear, full combo or perfect.
 RecordClearInfo currentClearInfo(bool cleared) {
     RecordClearInfo info{RecordClearLamp::Failed, L"7KEYS", activeGaugeModeText()};
@@ -1613,8 +1705,7 @@ RecordClearInfo currentClearInfo(bool cleared) {
     if (gResultScore.missCount() == 0 && gResultScore.noteCount() > 0)
         info.lamp = counts[1] == 0 && counts[2] == 0 ? RecordClearLamp::Perfect : RecordClearLamp::FullCombo;
     else
-        info.lamp = gGrooveGaugeMode == GrooveGaugeMode::Easy ? RecordClearLamp::Easy :
-            gGrooveGaugeMode == GrooveGaugeMode::Hard ? RecordClearLamp::Hard : RecordClearLamp::Normal;
+        info.lamp = gaugeClearLamp(playGaugeMode());
     return info;
 }
 
@@ -1634,6 +1725,29 @@ void savePlayRecord(const bms::Chart& chart, bool cleared, unsigned maxCombo, in
 void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
     bms::Chart chart; chart.path = chartPath;
     savePlayRecord(chart, cleared, maxCombo, accuracyScore, spec, rank);
+}
+
+// Keeps the play that just ended as the chart's latest replay, and as its best one if it is.
+void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
+    if (!gReplayRecorder.active() || !playSavesRecord()) return;
+    bms::ReplayData data;
+    data.chartKey = chartRecordId(chart).key;
+    data.layout = gPlayLayout;
+    data.controlSeed = chart.controlSeed;
+    data.optionSeed = chart.optionSeed;
+    data.laneSeed = gPlayLaneSeed;
+    data.laneOption = static_cast<int>(gPlayLaneOption);
+    data.laneOption2P = static_cast<int>(gPlayLaneOption2P);
+    data.gaugeMode = static_cast<int>(playGaugeMode());
+    data.judgementProfile = static_cast<int>(playJudgementProfile());
+    data.exScore = gResultScore.exScore();
+    data.maxCombo = static_cast<int>(gFeedback.maxCombo());
+    data.cleared = cleared;
+    data.judgements = gResultScore.judgementCounts();
+    data.savedAt = static_cast<long long>(std::time(nullptr));
+    data.events = gReplayRecorder.events();
+    gReplayRecorder.reset(false);
+    if (!replayStore().saveFinished(data)) OutputDebugStringW(L"Soluthm: could not save the replay\n");
 }
 
 int selectedGroupIndex() {
@@ -1708,10 +1822,22 @@ void tickBrowseMedia() {
     }
 }
 
+// Set while the song list and the hidden-files button wait for the LR2 select scene to cover them.
+bool gLr2SelectControlsHeld{};
+// True when the LR2 select scene will draw the coming select screen: Soluthm's controls must not
+// show before it does.
+bool holdSelectControlsForLr2() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gLr2SelectControlsHeld = !gLr2SelectFile.empty() && gCompositionEnabled && !gLr2SelectGpuFailed &&
+        !(gLr2SelectAttempted && !gLr2SelectScene) && !gSongInfoVisible;
+#endif
+    return gLr2SelectControlsHeld;
+}
+
 void updateHiddenSongsVisibility() {
     if (!gHiddenSongs) return;
     const bool hasHidden = std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; });
-    ShowWindow(gHiddenSongs, hasHidden && !gStartupSplash && !gPlaying && !gShowingResult ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(gHiddenSongs, hasHidden && !gStartupSplash && !gPlaying && !gShowingResult && !gLr2SelectControlsHeld ? SW_SHOWNA : SW_HIDE);
     EnableWindow(gHiddenSongs, hasHidden && !gLoading);
 }
 
@@ -1719,10 +1845,10 @@ void finishStartupSplash() {
     if (!gStartupSplash) return;
     gStartupSplash = false;
     gStartupSplashImage.reset();
-    ShowWindow(gList, SW_SHOWNA);
+    if (!holdSelectControlsForLr2()) ShowWindow(gList, SW_SHOWNA);
     updateHiddenSongsVisibility();
     InvalidateRect(gWindow, nullptr, FALSE);
-    SetFocus(gList);
+    SetFocus(gLr2SelectControlsHeld ? gWindow : gList);
 }
 
 void updateSelection() {
@@ -1773,7 +1899,8 @@ void updateSelection() {
         InvalidateRect(gWindow, nullptr, FALSE);
         return;
     }
-    setText(gInfo, L"");
+    setText(gInfo, replayStore().exists(chartRecordId(gCharts[static_cast<size_t>(index)]).key) ?
+        L"리플레이 보기: F6 최고 기록 · F7 최근 플레이" : L"");
     InvalidateRect(gList, nullptr, FALSE);
     InvalidateRect(gWindow, nullptr, FALSE);
 }
@@ -1801,6 +1928,7 @@ void showSelectedChartErrors() {
     MessageBoxW(gWindow, details.c_str(), title.c_str(), MB_OK | (chart.playable ? MB_ICONINFORMATION : MB_ICONWARNING));
 }
 
+#include "FavoriteHost.inl"
 void setSongRowText(size_t index, int rowIndex) {
     const auto& groups = gSongSelection.groups();
     if (index >= groups.size()) return;
@@ -1808,7 +1936,7 @@ void setSongRowText(size_t index, int rowIndex) {
     if (group.chartIndices.empty()) return;
     const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
     const auto& chart = gCharts[group.chartIndices[variant]];
-    std::wstring title = chart.title;
+    std::wstring title = isFavoriteChart(chart) ? L"* " + chart.title : chart.title; // "*" marks a favorite
     if (!chart.subtitle.empty()) title += L"  " + chart.subtitle;
     std::wstring level = chart.playLevel.empty() ? L"-" : chart.playLevel;
     ListView_SetItemText(gList, rowIndex, 0, level.data());
@@ -1838,7 +1966,19 @@ bms::ui::SongEntryKind navigationKind(int id);
 // difficulty table level, the charts that level lists.
 bool chartMatchesKeyMode(size_t chartIndex) {
     return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
-        bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) && chartInTableLevel(gCharts[chartIndex]);
+        bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) && chartInTableLevel(gCharts[chartIndex]) &&
+        chartInFavorites(gCharts[chartIndex]);
+}
+bool groupMatchesSearch(const bms::ui::SongGroup& group) {
+    if (gSongSearch.empty()) return true;
+    const auto word = bms::toLower(gSongSearch);
+    for (const size_t c : group.chartIndices) {
+        if (c >= gCharts.size()) continue;
+        const auto& chart = gCharts[c];
+        for (const auto* text : {&chart.title, &chart.subtitle, &chart.artist, &chart.subartist, &chart.genre})
+            if (bms::toLower(*text).find(word) != std::wstring::npos) return true;
+    }
+    return false;
 }
 bool groupMatchesKeyMode(const bms::ui::SongGroup& group) {
     for (const size_t c : group.chartIndices) if (chartMatchesKeyMode(c)) return true;
@@ -1854,9 +1994,41 @@ void normalizeGroupVariantForKeyMode(size_t index) {
     for (size_t i = 0, n = groups[index].chartIndices.size(); i < n && !chartMatchesKeyMode(current()); ++i)
         if (!gSongSelection.cycleSelectedVariant(1)) break;
 }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+// Lr2SelectHost.inl, included later: LR2 clear lamp and the notes a record's EX score is out of.
+int lr2ClearLamp(const PlayRecord* record);
+int lr2RecordNotes(const PlayRecord* record, size_t chartIndex);
+#endif
+// What the group's row is sorted by under gSongSort, from the chart the row shows.
+bms::SongSortKey songSortKey(size_t groupIndex) {
+    bms::SongSortKey key;
+    key.order = groupIndex;
+    const auto& group = gSongSelection.groups()[groupIndex];
+    const size_t chartIndex = group.chartIndices[std::min(group.selectedVariant, group.chartIndices.size() - 1)];
+    const auto& chart = gCharts[chartIndex];
+    switch (gSongSort) {
+    case bms::SongSort::Directory: key.directory = bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring()); break;
+    case bms::SongSort::Level:
+        if (const auto level = bms::numericPlayLevel(chart)) key.level = static_cast<int>(std::clamp(double(*level), 0., 9999.));
+        break;
+#ifdef BMS_ENABLE_SKIN_BINDINGS // builds without the LR2 host (some tests) keep the title order here
+    case bms::SongSort::Clear: key.lamp = lr2ClearLamp(playRecordForChart(chartIndex)); break;
+    case bms::SongSort::Score:
+        // The best EX score's share of its maximum; records from before EX scores use the accuracy score.
+        if (const auto* record = playRecordForChart(chartIndex); record && record->played) {
+            const int notes = lr2RecordNotes(record, chartIndex);
+            if (record->bestExScore && notes > 0) key.score = std::min(1.0, *record->bestExScore / (2.0 * notes));
+            else key.score = std::clamp(record->bestAccuracyScore / 1'000'000.0, 0.0, 1.0);
+        }
+        break;
+#endif
+    default: break;
+    }
+    return key;
+}
 void rebuildSongRows(int preferred = -1) {
     clearSongListHeldKey();
-    if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    stopSongListAnimationTimer();
     gSongListScroll.snap(0.0);
     gSongListRenderWindowStart = songListInvalidRenderWindow;
     gSongListRenderWindowSize = 0;
@@ -1865,13 +2037,16 @@ void rebuildSongRows(int preferred = -1) {
     if(gLibrarySources.configured())gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);else gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
     if(gLibrarySources.configured())setText(gFolder,gLibrarySources.roots.empty()?L"곡 폴더: (없음)":gSongFolders.isRoot()?L"곡 폴더: ROOT":L"곡 폴더: "+gSongFolders.location().wstring());
     rebuildTableLevels();
-    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0;
+    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0, inFavorites=gFavoriteFolder;
     if(inTable)setText(gFolder,tableLocationText());
     if(inCourses)setText(gFolder,courseFolderLocationText());
+    if(inFavorites)setText(gFolder,L"즐겨찾기 (F8로 곡을 넣고 뺍니다)");
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
     if(inCourses) {
         folderRow(-1,L"UP");
         for(const auto& entry:courseFolderEntries(gCourseFolder))folderRow(courseRowId(entry.table,entry.index),courseRowLabel(*entry.course,tableDisplayName(gTables[static_cast<size_t>(entry.table)])));
+    } else if(inFavorites) {
+        folderRow(-1,L"UP"); // then the favorite songs, listed like any song group (the filter is chartInFavorites)
     } else if(inTable) {
         folderRow(-1,L"UP");
         if(gTableLevel<0) {
@@ -1884,20 +2059,32 @@ void rebuildSongRows(int preferred = -1) {
         // Difficulty tables sit beside ALL SONGS at the root (not yet downloaded tables are not listed).
         if(gSongFolders.isRoot())for(size_t i=0;i<gTables.size();++i)if(!gTables[i].table.name.empty())folderRow(tableRowBase-int(i),tableDisplayName(gTables[i]));
         // The course folders sit beside them: every course of the tables, and the class (dan) courses.
-        if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));}
+        if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));folderRow(favoriteFolderId,favoriteFolderLabel());}
         for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
     }
     int selectedRow = -1;
     size_t hiddenCount = 0;
     for (const auto& chart : gCharts) if (!chart.playable) ++hiddenCount;
     const auto& groups = gSongSelection.groups();
+    std::vector<size_t> shown;
     for (size_t i = 0; i < groups.size(); ++i) {
         const auto& group = groups[i];
         // A table level lists charts from the whole library; a table's level list has no charts.
         if ((inTable && gTableLevel < 0) || inCourses) break;
-        if (group.chartIndices.empty() || (!inTable && !gSongFolders.accepts(gCharts[group.chartIndices.front()].path)) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
-        if (!groupMatchesKeyMode(group)) continue;
+        if (group.chartIndices.empty() || ((!inTable && !inFavorites) && !gSongFolders.accepts(gCharts[group.chartIndices.front()].path)) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
+        if (!groupMatchesKeyMode(group) || !groupMatchesSearch(group)) continue;
         normalizeGroupVariantForKeyMode(i);
+        shown.push_back(i);
+    }
+    // LR2 sorts other than TITLE reorder the rows only; the selection model keeps its title order.
+    if (gSongSort != bms::SongSort::Title) {
+        std::vector<bms::SongSortKey> keys;
+        keys.reserve(shown.size());
+        for (const size_t i : shown) keys.push_back(songSortKey(i));
+        std::stable_sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) { return bms::songSortLess(gSongSort, a, b); });
+        for (size_t k = 0; k < keys.size(); ++k) shown[k] = keys[k].order;
+    }
+    for (const size_t i : shown) {
         if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
         insertSongRow(i);
     }
@@ -1928,7 +2115,10 @@ bool navigateSongFolder(bool back=false) {
     const int id=back?-1:int(item.lParam);
     // Course rows and folders first: their IDs are below the level and table rows' too.
     if(!back&&id>courseFolderBase&&id<=courseRowBase){startCourseByCode(courseRowBase-id);return true;}
-    if(gCourseFolder>=0&&id==-1)gCourseFolder=-1;
+    // The FAVORITE folder's ID is below the course folders' (the test for those is id<=courseFolderBase), so it goes first.
+    if(gFavoriteFolder&&id==-1)gFavoriteFolder=false;
+    else if(!back&&id==favoriteFolderId){gFavoriteFolder=true;gCourseFolder=gTableView=gTableLevel=-1;}
+    else if(gCourseFolder>=0&&id==-1)gCourseFolder=-1;
     else if(!back&&id<=courseFolderBase){gCourseFolder=courseFolderBase-id;gTableView=gTableLevel=-1;}
     else if(gTableView>=0&&id==-1){if(gTableLevel>=0)gTableLevel=-1;else gTableView=-1;} // out of a level, then out of the table
     else if(id<=levelRowBase){gTableLevel=levelRowBase-id;}
@@ -1971,9 +2161,11 @@ DWORD transitionWaitMilliseconds() {return gTransitionFrameClock.waitMillisecond
 void scheduleSongListAnimationTimer() {
     if (!gWindow || gPlaying || gShowingResult || gLoading) return;
     const auto now = std::chrono::steady_clock::now();
-    if (gSongListScroll.animating || gSongListHeldKey || gBrowseDifficultyCarousel.active(now))
-        SetTimer(gWindow, ID_SONG_LIST_ANIMATION, songListAnimationIntervalMs(), nullptr);
-    else KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    if (gSongListScroll.animating || gSongListHeldKey || gBrowseDifficultyCarousel.active(now)) {
+        const UINT interval = songListAnimationIntervalMs();
+        if (interval != gSongListTimerInterval && SetTimer(gWindow, ID_SONG_LIST_ANIMATION, interval, nullptr))
+            gSongListTimerInterval = interval;
+    } else if (gSongListTimerInterval) stopSongListAnimationTimer();
 }
 
 void clearSongListHeldKey() {
@@ -2016,18 +2208,15 @@ SongListVisualHit songListHitTestAtVisualY(int y) {
     return {wrapSongListRow(virtualRow, count), virtualRow};
 }
 
-void beginSongListScroll(std::int64_t virtualRow) {
-    const int count = gList ? ListView_GetItemCount(gList) : 0;
-    if (count <= 0) return;
-    if (!gRmlSongList.enabled()) {
-        ListView_EnsureVisible(gList, wrapSongListRow(virtualRow, count), FALSE);
-        return;
-    }
-    gSongListScroll.retarget(static_cast<double>(virtualRow), std::chrono::steady_clock::now());
-    scheduleSongListAnimationTimer();
+bool smoothSongListActive() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (gLr2SelectActive) return true;
+#endif
+    return gRmlSongList.enabled();
 }
 
-bool selectSongListRow(int row, std::int64_t virtualRow, bool playClick = true) {
+bool selectSongListRow(int row, std::int64_t virtualRow, bool playClick = true,
+    std::chrono::milliseconds duration = songListPointerSlide) {
     if (!gList || row < 0 || row >= ListView_GetItemCount(gList)) return false;
     const int current = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
     if (current != row) {
@@ -2036,21 +2225,31 @@ bool selectSongListRow(int row, std::int64_t virtualRow, bool playClick = true) 
     }
     if (playClick) gAudio.triggerEffect(L"click");
     else if(current!=row)gAudio.triggerEffect(L"songlistscroll");
-    beginSongListScroll(virtualRow);
+    if (smoothSongListActive()) {
+        gSongListScroll.retarget(static_cast<double>(virtualRow), std::chrono::steady_clock::now(), duration);
+        scheduleSongListAnimationTimer();
+    } else {
+        gSongListScroll.snap(row);
+        ListView_EnsureVisible(gList, row, FALSE);
+    }
     return true;
 }
 
-bool navigateSongList(int direction, int steps = 1) {
+bool navigateSongList(int direction, int steps, std::chrono::milliseconds duration) {
     if (!gList || steps <= 0) return false;
     const int count = ListView_GetItemCount(gList);
     if (count <= 0) return false;
     const int current = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
-    const double base = current < 0 ? (direction > 0 ? -1.0 : 0.0) :
-        gRmlSongList.enabled() ? gSongListScroll.target : static_cast<double>(current);
-    const double nextVisualTarget = base + static_cast<double>(direction) * steps;
-    const auto virtualRow = static_cast<std::int64_t>(std::llround(nextVisualTarget));
+    if (count == 1 && current >= 0) return false;
+    auto base = static_cast<std::int64_t>(std::llround(gSongListScroll.target));
+    if (current < 0) base = direction > 0 ? -1 : 0;
+    else if (!smoothSongListActive() || wrapSongListRow(base, count) != current) {
+        base = current;
+        gSongListScroll.snap(static_cast<double>(current));
+    }
+    const auto virtualRow = base + static_cast<std::int64_t>(direction) * steps;
     const int next = wrapSongListRow(virtualRow, count);
-    return selectSongListRow(next, virtualRow, false);
+    return selectSongListRow(next, virtualRow, false, duration);
 }
 
 void tickSongListAnimations() {
@@ -2058,30 +2257,33 @@ void tickSongListAnimations() {
     if (gPlaying || gShowingResult || gLoading) {
         clearSongListHeldKey();
         gSongListScroll.animating = false;
-        KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+        stopSongListAnimationTimer();
         return;
     }
     const auto now = std::chrono::steady_clock::now();
     const bool carouselActive = gBrowseDifficultyCarousel.active(now);
+    const double previousPosition = gSongListScroll.position;
+    gSongListScroll.advance(now);
     bool selectionChanged = false;
     if (gSongListHeldKey && now >= gSongListNextRepeat) {
         const auto late = std::chrono::duration_cast<std::chrono::milliseconds>(now - gSongListNextRepeat);
         const int dueSteps = std::clamp(1 + static_cast<int>(late.count() / songListRepeatInterval.count()), 1, 16);
-        selectionChanged = navigateSongList(gSongListHeldKey == VK_DOWN ? 1 : -1, dueSteps);
-        if (selectionChanged) gSongListNextRepeat = now + songListRepeatInterval;
+        const auto nextRepeat = std::max(gSongListNextRepeat + songListRepeatInterval * dueSteps,
+            now + std::chrono::milliseconds(1));
+        selectionChanged = navigateSongList(gSongListHeldKey == VK_DOWN ? 1 : -1, dueSteps,
+            std::chrono::ceil<std::chrono::milliseconds>(nextRepeat - now));
+        if (selectionChanged) gSongListNextRepeat = nextRepeat;
         else clearSongListHeldKey();
     }
-    const double previousPosition = gSongListScroll.position;
-    const bool scrollActive = gSongListScroll.advance(now);
-    gSongListScroll.rebaseCycles(ListView_GetItemCount(gList));
     const bool positionChanged = std::abs(gSongListScroll.position - previousPosition) >= 0.0001;
+    gSongListScroll.rebaseCycles(ListView_GetItemCount(gList));
     if (positionChanged || selectionChanged) {
         InvalidateRect(gList, nullptr, FALSE);
         UpdateWindow(gList);
     }
     if (carouselActive) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
-    if (scrollActive || carouselActive || gSongListHeldKey) scheduleSongListAnimationTimer();
-    else KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    if (gSongListScroll.animating || carouselActive || gSongListHeldKey) scheduleSongListAnimationTimer();
+    else stopSongListAnimationTimer();
 }
 
 bool cycleSelectedVariant(int delta) {
@@ -2147,6 +2349,18 @@ void cycleDifficultyFilter(bool forward = true) {
     rebuildSongRows(previous);
     saveDisplaySettings();
     setStatus(std::wstring(L"난이도: ") + bms::difficultyFilterLabel(gDifficultyFilter));
+}
+
+// LR2 select button 12: DIRECTORY -> LEVEL -> TITLE -> CLEAR -> SCORE (backwards with a right click).
+void cycleSongSort(bool forward = true) {
+    if (gPlaying || gShowingResult || gLoading) return;
+    const int previous = gSongSelection.selectedGroupIndex();
+    gSongSort = bms::nextSongSort(gSongSort, forward);
+    gBrowseSelections.fill(-1);
+    gBrowseSelections[gShowHiddenCharts ? 1 : 0] = previous;
+    rebuildSongRows(previous);
+    saveDisplaySettings();
+    setStatus(std::wstring(L"정렬: ") + bms::songSortLabel(gSongSort));
 }
 
 // EX score the play races against (LR2 play numbers 151 / 108, bar graphs 14 / 15).
@@ -2327,10 +2541,11 @@ void showBrowseView() {
     if (gAutoJudgePending) { gAutoJudgePending = false; PostMessageW(gWindow, WM_AUTO_JUDGE_SUGGEST, 0, 0); }
     finishPresentDiagnostics();
     gPlaying = false;
+    soluthm::crash::setContext(L"select screen");
     gPaused = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // Quitting from the pause menu must not leave the skin animations frozen on the select screen.
-    setSevenManiaSkinAnimationPaused(false);
+    setSoluthmSkinAnimationPaused(false);
 #endif
     gGpuFrame = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2356,7 +2571,7 @@ void showBrowseView() {
     gSongListScroll.snap(static_cast<double>(std::max(0, ListView_GetNextItem(gList, -1, LVNI_SELECTED))));
     gSongListRenderWindowStart = songListInvalidRenderWindow;
     gSongListRenderWindowSize = 0;
-    if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    stopSongListAnimationTimer();
     restorePracticeNotes();
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
@@ -2375,16 +2590,20 @@ void showBrowseView() {
     gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
     gMissBgaUntil = 0;
-    ShowWindow(gList, SW_SHOW);
+    if (!holdSelectControlsForLr2()) ShowWindow(gList, SW_SHOW);
     // These STATIC controls only retain their text. drawBrowseScreen paints
     // the labels directly so child controls cannot erase the animated page.
     ShowWindow(gFolder, SW_HIDE);
     ShowWindow(gStatus, SW_HIDE);
     ShowWindow(gInfo, SW_HIDE);
-    ShowWindow(gHiddenSongs, SW_SHOW);
+    ShowWindow(gHiddenSongs, gLr2SelectControlsHeld ? SW_HIDE : SW_SHOW);
     ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
-    setStatus(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.");
+    gReplay.reset();
+    gReplayCursor.clear();
+    gReplayRecorder.reset(false);
+    gReplayClock.reset();
+    setStatus(gReplayNotice.empty() ? std::wstring(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.") : gReplayNotice);
     if (!gCourseStatus.empty()) { setStatus(gCourseStatus); gCourseStatus.clear(); }
     // Between stages nothing refreshes the song list: the stages are library indices (checked again as the next one starts).
     if (courseNext) { PostMessageW(gWindow, WM_COURSE_NEXT, 0, 0); return; }
@@ -2402,7 +2621,18 @@ void startSelectedChartFromEnter() {
     else beginSelectedChart(false, (GetKeyState(VK_CONTROL) & 0x8000) != 0);
 }
 
-void beginSelectedChart(bool practice, bool autoplay, int chartIndex) {
+void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing) {
+    if (gSettingsWindow || gLoading || gPlaying || gShowingResult) return;
+    const int index = selectedIndex();
+    if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
+    const auto key = chartRecordId(gCharts[static_cast<size_t>(index)]).key;
+    auto data = replayStore().load(key, slot);
+    if (!data && latestIfMissing) data = replayStore().load(key, bms::ReplaySlot::Last);
+    if (!data) { setStatus(L"이 채보에는 볼 수 있는 리플레이가 없습니다."); return; }
+    beginSelectedChart(false, false, std::make_shared<const bms::ReplayData>(std::move(*data)));
+}
+
+void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms::ReplayData> replay, int chartIndex) {
     const bool direct = chartIndex >= 0; // a course stage: the chart is given, not the list's selection
     if(direct||selectedIndex()>=0)gSongIndexWorker.cancel();
     if(!direct&&navigateSongFolder())return;
@@ -2412,7 +2642,7 @@ void beginSelectedChart(bool practice, bool autoplay, int chartIndex) {
     if(!bms::gameplayModeAllowed(gCharts[index])){setStatus(bms::gameplayModeBlockReason(gCharts[index]));return;}
     clearSongListHeldKey();
     gSongListScroll.animating = false;
-    if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
+    stopSongListAnimationTimer();
     const auto path = gCharts[static_cast<size_t>(index)].path;
     std::error_code sourceError;
     if(!std::filesystem::is_regular_file(path,sourceError)){setStatus(L"채보가 이동되었거나 라이브러리가 연결되지 않았습니다. F5로 새로고침하세요.");return;}
@@ -2433,6 +2663,7 @@ void beginSelectedChart(bool practice, bool autoplay, int chartIndex) {
         gLr2SelectFadeIndex=index;
         gLr2SelectFadePractice=practice;
         gLr2SelectFadeAutoplay=autoplay;
+        gLr2SelectFadeReplay=std::move(replay);
         gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
         InvalidateRect(gWindow,nullptr,FALSE);
         return;
@@ -2442,6 +2673,10 @@ void beginSelectedChart(bool practice, bool autoplay, int chartIndex) {
     gPractice.enabled = practice;
     // Practice has its own start and speed; the no-input benchmark keeps its own note handling.
     gAutoplay = autoplay && !practice && !gNoInputBenchmark;
+    gReplay = !gAutoplay && !practice && !gNoInputBenchmark ? std::move(replay) : nullptr;
+    // Auto scratch needs a scratch lane, and neither a course nor a replay (which plays back recorded keys) may use it.
+    gPlayAutoScratch = gAutoScratch && !gAutoplay && !gReplay && !gNoInputBenchmark && !gCourse.running() && bms::laneOptionScratch(gCharts[static_cast<size_t>(index)]) >= 0;
+    gReplayNotice.clear();
     if(!decided)gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
     captureBrowseBackdrop();
     gGpuUnavailable = false;
@@ -2479,8 +2714,8 @@ void beginSelectedChart(bool practice, bool autoplay, int chartIndex) {
 
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 // The LR2 play screen for a chart's key mode, or nothing (battle and other modes have none).
-std::optional<sevenmania::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mode) {
-    using sevenmania::skin::lr2::ScreenType;
+std::optional<soluthm::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mode) {
+    using soluthm::skin::lr2::ScreenType;
     switch(mode) {
         case bms::ChartMode::SevenKey: return ScreenType::Play7Key;
         case bms::ChartMode::FiveKey: return ScreenType::Play5Key;
@@ -2490,8 +2725,8 @@ std::optional<sevenmania::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mo
         default: return std::nullopt;
     }
 }
-std::filesystem::path& lr2PlayFile(sevenmania::skin::lr2::ScreenType screen) {
-    using sevenmania::skin::lr2::ScreenType;
+std::filesystem::path& lr2PlayFile(soluthm::skin::lr2::ScreenType screen) {
+    using soluthm::skin::lr2::ScreenType;
     switch(screen) {
         case ScreenType::Play5Key: return gLr2Play5File;
         case ScreenType::Play14Key: return gLr2Play14File;
@@ -2500,8 +2735,11 @@ std::filesystem::path& lr2PlayFile(sevenmania::skin::lr2::ScreenType screen) {
         default: return gLr2PlayFile;
     }
 }
+// Defined in Lr2SelectHost.inl: the chart's fixed play-screen state, and its texts and pictures.
+void fillLr2PlayChartState(soluthm::skin::lr2::PlayFrame& frame,const bms::Chart& chart);
+soluthm::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart);
 void loadLr2PlaySkin(const bms::Chart& chart) {
-    using namespace sevenmania::skin::lr2;
+    using namespace soluthm::skin::lr2;
     gLr2PlayScene.reset();
     gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;
@@ -2519,11 +2757,14 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         PlayFrame initial;
         initial.keys=playKeys(static_cast<int>(*screen));
         initial.bgaEnabled=gBgaBrightness>0;
-        initial.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
+        initial.hardGauge=survivalGauge(playGaugeMode());
+        initial.replay=replaying();
         initial.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
         initial.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
         initial.difficulty=chart.difficulty;
         initial.scoreGraph=GetPrivateProfileIntW(L"LR2Skin",L"ScoreGraph",1,gSettingsFile.c_str())!=0;
+        initial.autoplay=gAutoplay; // #IF 32/33 are read while the skin loads.
+        fillLr2PlayChartState(initial,chart);
         initial.minBpm=initial.maxBpm=chart.initialBpm;
         for(const auto& event:chart.tempos) {
             initial.minBpm=std::min(initial.minBpm,event.bpm);
@@ -2534,7 +2775,8 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             return std::nullopt;
         };
         options.choices=lr2SkinChoices(skinFile);
-        auto result=inspectLr2Scene(skinFile,options,nullptr,gLr2PlayWidth,gLr2PlayHeight);
+        const auto screenData=lr2PlayScreenData(chart);
+        auto result=inspectLr2Scene(skinFile,options,&screenData,gLr2PlayWidth,gLr2PlayHeight);
         if(result.scene) {
             gLr2Play.start=gPractice.enabled?gPractice.startSeconds:0;
             gLr2Play.type=static_cast<int>(*screen);
@@ -2542,9 +2784,8 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             gLr2Play.hasLongNotes=initial.hasLongNotes;
             gLr2Play.minBpm=initial.minBpm;gLr2Play.maxBpm=initial.maxBpm;
             gLr2Play.scoreGraph=initial.scoreGraph;
-            if(const auto* record=gActiveChartIndex>=0?playRecordForChart(static_cast<std::size_t>(gActiveChartIndex)):nullptr;
-               record&&record->played&&record->bestExScore&&*record->bestExScore<=2LL*gLr2Play.noteCount)
-                gLr2Play.bestExScore=static_cast<int>(*record->bestExScore);
+            gLr2Play.bestExScore=initial.bestExScore;
+            gLr2Play.flipResult=result.scene->flipsResult();
             auto& positions=gLr2Play.measurePositions;
             positions.reserve(chart.measureTimes.size());
             for(double seconds:chart.measureTimes)positions.push_back(playScrollPosition(chart,seconds));
@@ -2553,8 +2794,9 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             gLr2Play.leadInTimes={result.scene->loadStartMilliseconds(),result.scene->loadEndMilliseconds(),
                 result.scene->playStartMilliseconds()};
             // The lead-in draws with the chart's static state until the song's frames take over.
-            gLr2Play.frame=initial;
-            gLr2Play.frame.remaining=chart.durationSeconds;
+            if(result.scene->disablesBga())initial.bgaEnabled=false;
+            initial.remaining=chart.durationSeconds;
+            gLr2Play.chartFrame=gLr2Play.frame=initial;
             gLr2PlayScene=std::move(result.scene);
             gLr2RuntimeErrors[static_cast<std::size_t>(options.screen)].clear();
         } else {
@@ -2571,7 +2813,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     }
 }
 #endif
-RECT playBgaCanvas(int width,int height,const sevenmania::skin::lr2::FrameScale* upscale=nullptr) noexcept {
+RECT playBgaCanvas(int width,int height,const soluthm::skin::lr2::FrameScale* upscale=nullptr) noexcept {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene&&!gLr2GpuFailed&&gLr2PlayScene->hasBga()) {
         if(upscale)if(const int size=gLr2PlayScene->outputBgaCanvasSize(*upscale);size>0)return {0,0,size,size};
@@ -2781,8 +3023,8 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
 // Always-visible marker for no-input benchmark and autoplay plays (independent of the FPS/resource line
 // and skins; an LR2 skin shows autoplay through its own option 33 instead).
 void drawBenchmarkBadge(HDC dc) {
-    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay)) return;
-    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : L"AUTO PLAY  ·  기록되지 않음";
+    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch)) return;
+    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : L"AUTO SCRATCH  ·  기록되지 않음";
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
@@ -2845,8 +3087,10 @@ void advancePracticeSetup() {
 }
 
 LRESULT CALLBACK practiceSetupProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    static bool previewFailed = false;
     switch (message) {
     case WM_CREATE:
+        previewFailed = false;
         SetTimer(window, 3, 15, nullptr);
         gPracticeBack = CreateWindowW(L"BUTTON", L"취소 (Esc)", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 32, 276, 180, 38,
             window, reinterpret_cast<HMENU>(1), nullptr, nullptr);
@@ -2855,7 +3099,15 @@ LRESULT CALLBACK practiceSetupProc(HWND window, UINT message, WPARAM wParam, LPA
         for (auto button : {gPracticeBack, gPracticeNext}) SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(gFont), TRUE);
         return 0;
     case WM_TIMER:
-        if (wParam == 3) gPracticePreview.tick(gVolumes[0], gPreviewVolume, static_cast<uint32_t>(gSoundBufferFrames));
+        if (wParam == 3) {
+            gPracticePreview.tick(gVolumes[0], gPreviewVolume, static_cast<uint32_t>(gSoundBufferFrames));
+            const bool failed = gPracticePreview.failed();
+            if (previewFailed != failed) {
+                previewFailed = failed;
+                RECT status{32, 249, 546, 275};
+                InvalidateRect(window, &status, FALSE);
+            }
+        }
         return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
@@ -2876,6 +3128,8 @@ LRESULT CALLBACK practiceSetupProc(HWND window, UINT message, WPARAM wParam, LPA
             }
             drawText(dc, L"↑ / ↓  항목 선택    ← / →  1초 조절    Shift: 10초", 32, 230, RGB(220, 220, 220), gSmallFont);
         }
+        if (gPracticePreview.failed())
+            drawText(dc, L"연습 미리듣기를 재생하지 못했습니다.", 32, 251, RGB(255, 170, 150), gSmallFont);
         EndPaint(window, &paint); return 0;
     }
     case WM_KEYDOWN:
@@ -2973,7 +3227,7 @@ presentdiag::Config currentPresentConfig() {
     c.width = gWindowWidth; c.height = gWindowHeight;
     {
         wchar_t label[128]{};
-        const DWORD n = GetEnvironmentVariableW(L"SEVENMANIA_DIAG_VARIANT", label, 128);
+        const DWORD n = GetEnvironmentVariableW(L"SOLUTHM_DIAG_VARIANT", label, 128);
         std::string variant;
         if (n && n < 128) for (const wchar_t* p = label; *p; ++p) if (*p < 128 && *p != L'"' && *p != L',') variant += char(*p);
         c.variant = (variant.empty() ? std::string("default") : variant) +
@@ -3006,9 +3260,9 @@ presentdiag::Config currentPresentConfig() {
     return c;
 }
 // Experimental pacing switches, read once at startup (A/B runs via tools/Start-PresentVariant.ps1).
-//   SEVENMANIA_VBLANK_PACING=1      align frame starts to DWM vblanks (VSync, or cap <= refresh)
-//   SEVENMANIA_VBLANK_LEAD_US=2000  start that long before the target vblank
-//   SEVENMANIA_FRAME_LATENCY=2      output queue depth (default 1)
+//   SOLUTHM_VBLANK_PACING=1      align frame starts to DWM vblanks (VSync, or cap <= refresh)
+//   SOLUTHM_VBLANK_LEAD_US=2000  start that long before the target vblank
+//   SOLUTHM_FRAME_LATENCY=2      output queue depth (default 1)
 long long environmentInteger(const wchar_t* name, long long fallback) {
     wchar_t text[32]{};
     const DWORD n = GetEnvironmentVariableW(name, text, 32);
@@ -3018,18 +3272,18 @@ long long environmentInteger(const wchar_t* name, long long fallback) {
 }
 bool vblankPacingForMode() { return gTargetFps == vsyncFps ? gVsyncVblankPacing : gCapVblankPacing; }
 void applyPresentTuning() {
-    const long long legacy = environmentInteger(L"SEVENMANIA_VBLANK_PACING", -1);
-    gCapVblankPacing = environmentInteger(L"SEVENMANIA_CAP_VBLANK_PACING", legacy >= 0 ? legacy : 1) == 1;
-    gVsyncVblankPacing = environmentInteger(L"SEVENMANIA_VSYNC_VBLANK_PACING", legacy >= 0 ? legacy : 0) == 1;
-    gVsyncReadyWake = environmentInteger(L"SEVENMANIA_VSYNC_READY_WAKE", 1) == 1;
-    gAlignedStallClassifier = environmentInteger(L"SEVENMANIA_ALIGNED_STALL_CLASSIFIER", 1) == 1;
-    gNoInputBenchmark = environmentInteger(L"SEVENMANIA_NO_INPUT_BENCHMARK", 0) == 1;
-    BgaRaster::gpuSourceEnabled = environmentInteger(L"SEVENMANIA_BGA_GPU_SCALE", 0) == 1;
-    VideoBga::nv12Output = environmentInteger(L"SEVENMANIA_VIDEO_NV12", 1) == 1; // default on (measured: fewer hitches, 3.1 MB vs 8.3 MB per 1080p frame)
-    gBenchmarkRepeat = static_cast<int>(std::clamp<long long>(environmentInteger(L"SEVENMANIA_BENCH_REPEAT", 2), 0, 100));
-    gBenchmarkExit = environmentInteger(L"SEVENMANIA_BENCH_EXIT", 1) == 1;
-    gVblankLead = std::chrono::microseconds(std::clamp<long long>(environmentInteger(L"SEVENMANIA_VBLANK_LEAD_US", 2000), 200, 8000));
-    gCompositionPresenter.setFrameLatency(static_cast<unsigned>(std::clamp<long long>(environmentInteger(L"SEVENMANIA_FRAME_LATENCY", 1), 1, 3)));
+    const long long legacy = environmentInteger(L"SOLUTHM_VBLANK_PACING", -1);
+    gCapVblankPacing = environmentInteger(L"SOLUTHM_CAP_VBLANK_PACING", legacy >= 0 ? legacy : 1) == 1;
+    gVsyncVblankPacing = environmentInteger(L"SOLUTHM_VSYNC_VBLANK_PACING", legacy >= 0 ? legacy : 0) == 1;
+    gVsyncReadyWake = environmentInteger(L"SOLUTHM_VSYNC_READY_WAKE", 1) == 1;
+    gAlignedStallClassifier = environmentInteger(L"SOLUTHM_ALIGNED_STALL_CLASSIFIER", 1) == 1;
+    gNoInputBenchmark = environmentInteger(L"SOLUTHM_NO_INPUT_BENCHMARK", 0) == 1;
+    BgaRaster::gpuSourceEnabled = environmentInteger(L"SOLUTHM_BGA_GPU_SCALE", 0) == 1;
+    VideoBga::nv12Output = environmentInteger(L"SOLUTHM_VIDEO_NV12", 1) == 1; // default on (measured: fewer hitches, 3.1 MB vs 8.3 MB per 1080p frame)
+    gBenchmarkRepeat = static_cast<int>(std::clamp<long long>(environmentInteger(L"SOLUTHM_BENCH_REPEAT", 2), 0, 100));
+    gBenchmarkExit = environmentInteger(L"SOLUTHM_BENCH_EXIT", 1) == 1;
+    gVblankLead = std::chrono::microseconds(std::clamp<long long>(environmentInteger(L"SOLUTHM_VBLANK_LEAD_US", 2000), 200, 8000));
+    gCompositionPresenter.setFrameLatency(static_cast<unsigned>(std::clamp<long long>(environmentInteger(L"SOLUTHM_FRAME_LATENCY", 1), 1, 3)));
 }
 void updateVblankAlignment() {
     if (!vblankPacingForMode()) { gFramePacer.clearVblank(); return; }
@@ -3052,9 +3306,9 @@ void beginPresentDiagnostics() {
         const auto& notes = gCharts[gActiveChartIndex].notes; // skip notes before the start (practice)
         while (gBenchmarkSoundIndex < notes.size() && notes[gBenchmarkSoundIndex].timeSeconds < gPlayhead - 0.05) ++gBenchmarkSoundIndex;
     }
-    // SEVENMANIA_SKIP_UNCHANGED_UPLOADS=1 opts into skipping unchanged HUD/overlay uploads (A/B runs).
+    // SOLUTHM_SKIP_UNCHANGED_UPLOADS=1 opts into skipping unchanged HUD/overlay uploads (A/B runs).
     wchar_t skip[8]{};
-    const DWORD skipLength = GetEnvironmentVariableW(L"SEVENMANIA_SKIP_UNCHANGED_UPLOADS", skip, 8);
+    const DWORD skipLength = GetEnvironmentVariableW(L"SOLUTHM_SKIP_UNCHANGED_UPLOADS", skip, 8);
     gCompositionPresenter.setSkipUnchangedUploads(skipLength && skip[0] == L'1');
     gPresentDiag.begin(currentPresentConfig(), gCompositionPresenter.deferredFrames());
     gDiagLastPaintEntry = {}; gDiagLoopGapMs = 0; gDiagBgaRebuilt = false;
@@ -3070,7 +3324,7 @@ void finishPresentDiagnostics() {
     if (gActiveChartIndex >= 0 && gActiveChartIndex < int(gCharts.size())) {
         const auto name = gCharts[gActiveChartIndex].path.filename().u8string(); chart.assign(name.begin(), name.end());
     }
-    try { presentdiag::append(sevenmania::settingsPath().parent_path() / L"presentation-diagnostics.csv", chart, summary); } catch (...) {}
+    try { presentdiag::append(soluthm::settingsPath().parent_path() / L"presentation-diagnostics.csv", chart, summary); } catch (...) {}
 }
 void notePresentFallback() { gPresentDiag.fallback(gCompositionPresenter.lastFailureStage(), gCompositionPresenter.lastFailureResult()); }
 void notePresentSubmitted(bool gpu) { if (gPaused) gPresentDiag.gap(); else if (gPlaying) gPresentDiag.submitted(gpu); }
@@ -3213,10 +3467,10 @@ void frameRect(HDC dc, RECT rect, COLORREF color) {
 }
 
 #include "LaneSeparator.inl"
-using sevenmania::skin::NotePart;
-sevenmania::skin::NoteImages gNoteImages;
+using soluthm::skin::NotePart;
+soluthm::skin::NoteImages gNoteImages;
 
-bool drawNoteImage(HDC dc, const sevenmania::skin::NoteImages::Image* image,
+bool drawNoteImage(HDC dc, const soluthm::skin::NoteImages::Image* image,
     int left, double top, int right, double bottom, const RECT& clip, float opacity = 1.0f) {
     if (!image) return false;
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
@@ -3614,6 +3868,9 @@ struct BrowsePanelLayout {
 
 bool adjustBrowseShortcut(int x, int y, bool increase) {
     if (gPlaying || gShowingResult || gLoading || gSettingsWindow) return false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (gLr2SelectActive) return false; // The LR2 select scene owns the screen; no .semaskin shortcut slots.
+#endif
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
     const POINT point{x, y};
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -3627,7 +3884,7 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
         const int i=selectedIndex();if(i<0||i>=int(gCharts.size()))return true;
         auto chart=gCharts[i];if(chart.catalogOnly)chart=bms::BmsParser().parse(chart.path).chart;
         size_t normal=0,holds=0;for(const auto& n:chart.notes)(n.longNote()?holds:normal)++;
-        using namespace sevenmania::skin;gSongInformationData.beginFrame(ScreenKind::SongInformation);
+        using namespace soluthm::skin;gSongInformationData.beginFrame(ScreenKind::SongInformation);
         gSongInformationData.setWide(BindingId::SongTitle,chart.title);gSongInformationData.setWide(BindingId::SongArtist,chart.artist);gSongInformationData.setWide(BindingId::SongGenre,chart.genre);gSongInformationData.setWide(BindingId::ChartLevelText,chart.playLevel);
         gSongInformationData.set(BindingId::SongBpm,chart.initialBpm);gSongInformationData.set(BindingId::InfoNormalNotes,std::int64_t(normal));gSongInformationData.set(BindingId::InfoLongNotes,std::int64_t(holds));gSongInformationData.set(BindingId::InfoDuration,chart.durationSeconds);gSongInformationData.endFrame();
         gSongInfoText=chart.title+L"\n\n"+chart.artist+L"\n"+chart.genre+L"\nBPM  "+number(chart.initialBpm,1)+L"\n"+bms::BmsParser::modeLabel(chart.mode)+L"   LEVEL "+chart.playLevel+L"\n일반 노트  "+std::to_wstring(normal)+L"   롱노트  "+std::to_wstring(holds)+L"\n채보 길이  "+number(chart.durationSeconds,1)+L"초\n\nEsc 또는 클릭으로 닫기";
@@ -3645,9 +3902,10 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
         if (slot == 0) gNoteSpeed = std::clamp(gNoteSpeed + step * 0.25, 0.5, 10.0);
         else if (slot == 1) return false;
         else {
-            constexpr std::array<GrooveGaugeMode, 3> modes{GrooveGaugeMode::Easy, GrooveGaugeMode::Normal, GrooveGaugeMode::Hard};
+            constexpr std::array modes{GrooveGaugeMode::AssistEasy, GrooveGaugeMode::Easy, GrooveGaugeMode::Normal, GrooveGaugeMode::Hard,
+                GrooveGaugeMode::ExHard, GrooveGaugeMode::Hazard, GrooveGaugeMode::Death, GrooveGaugeMode::GAttack, GrooveGaugeMode::PAttack}; // easiest to hardest
             const int current = static_cast<int>(std::find(modes.begin(), modes.end(), gGrooveGaugeMode) - modes.begin());
-            gGrooveGaugeMode = modes[static_cast<size_t>(std::clamp(current + step, 0, 2))];
+            gGrooveGaugeMode = modes[static_cast<size_t>(std::clamp(current + step, 0, static_cast<int>(modes.size()) - 1))];
         }
         saveDisplaySettings();
         gAudio.triggerEffect(L"click");
@@ -3824,9 +4082,9 @@ void requestResultExit(bool clickSound=false) {
         const auto now=std::chrono::steady_clock::now();
         if(gLr2ResultExitStart!=std::chrono::steady_clock::time_point{}||gLr2ResultStart==std::chrono::steady_clock::time_point{})return;
         // The first key shows the score update (timer 152) early; once it has been up long enough a key leaves.
-        using sevenmania::skin::lr2::ResultKey;
+        using soluthm::skin::lr2::ResultKey;
         const double elapsed=std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count();
-        switch(sevenmania::skin::lr2::resultKey(gLr2ResultScene->resultInput(),elapsed,gLr2ResultKeyAt)) {
+        switch(soluthm::skin::lr2::resultKey(gLr2ResultScene->resultInput(),elapsed,gLr2ResultKeyAt)) {
             case ResultKey::ShowUpdate:
                 if(clickSound)gAudio.triggerEffect(L"click");
                 gLr2ResultKeyAt=elapsed;
@@ -4360,8 +4618,36 @@ COLORREF songDifficultyColor(const bms::Chart& chart) {
     return RGB(248, 113, 113);
 }
 
+// F8: adds the selected chart to the favorites, or removes it.
+void toggleSelectedFavorite() {
+    const int index = selectedIndex();
+    if (index < 0 || index >= static_cast<int>(gCharts.size())) { setStatus(L"즐겨찾기에 넣을 곡을 먼저 고르세요."); return; }
+    const auto& chart = gCharts[static_cast<size_t>(index)];
+    if (!bms::FavoriteSet::hasHash(chart.md5, chart.sha256)) { setStatus(L"이 채보는 해시를 알 수 없어 즐겨찾기에 넣을 수 없습니다."); return; }
+    auto& favorites = favoriteSet();
+    const bool added = favorites.toggle(chart.md5, chart.sha256);
+    const bool saved = favorites.save(favoritesFile());
+    const std::wstring title = chart.title;
+    rebuildSongRows(selectedGroupIndex()); // the "*" mark, the FAVORITE count, and a removed song leaves the FAVORITE folder
+    setStatus((added ? L"즐겨찾기에 넣었습니다: " : L"즐겨찾기에서 뺐습니다: ") + title + (saved ? L"" : L"  (favorites.txt를 저장하지 못했습니다)"));
+}
+
 bool handleBrowseShortcut(UINT message, WPARAM key, LPARAM flags) {
     if (message != WM_KEYDOWN && message != WM_KEYUP) return false;
+    if (key == VK_F8) {
+        if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
+        if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
+        if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && !gLoading) toggleSelectedFavorite();
+        return true;
+    }
+    // F6 / F7 watch the selected chart's best or latest replay.
+    if (key == VK_F6 || key == VK_F7) {
+        if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
+        if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
+        if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && !gLoading)
+            startSelectedReplay(key == VK_F6 ? bms::ReplaySlot::Best : bms::ReplaySlot::Last);
+        return true;
+    }
     const int command = key == VK_SPACE ? ID_SETTINGS : key == VK_F2 ? ID_OPEN : key == VK_F5 ? ID_RESCAN : 0;
     if (!command || gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
     if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
@@ -4505,21 +4791,14 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
             const int notches = gSongListWheelRemainder / WHEEL_DELTA;
             gSongListWheelRemainder -= notches * WHEEL_DELTA;
             if (notches != 0) {
-                const int count = ListView_GetItemCount(window);
-                const int steps = 1;
-                const long long requested = static_cast<long long>(notches) * steps;
-                const int boundedSteps = static_cast<int>(std::clamp(std::abs(requested), 1LL, static_cast<long long>(std::max(1, count))));
-                navigateSongList(requested > 0 ? -1 : 1, boundedSteps);
+                navigateSongList(notches > 0 ? -1 : 1, std::abs(notches), songListPointerSlide);
             }
             return 0;
         }
-        if (message == WM_KEYUP && (wParam == VK_UP || wParam == VK_DOWN)) {
-            if (gSongListHeldKey == wParam) { clearSongListHeldKey(); scheduleSongListAnimationTimer(); }
-            return 0;
-        }
-        if ((message == WM_KILLFOCUS || message == WM_CANCELMODE || message == WM_CAPTURECHANGED) && gSongListHeldKey) {
-            clearSongListHeldKey(); scheduleSongListAnimationTimer();
-        }
+    }
+    if (message == WM_KEYUP && (wParam == VK_UP || wParam == VK_DOWN)) {
+        if (gSongListHeldKey == wParam) { clearSongListHeldKey(); scheduleSongListAnimationTimer(); }
+        return 0;
     }
     // Give the list the full client width without a scrollbar gutter.
     if (message == WM_KEYDOWN && !gLoading && wParam == VK_TAB) {
@@ -4535,7 +4814,7 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
             const auto now = std::chrono::steady_clock::now();
             const UINT direction = static_cast<UINT>(wParam);
             clearSongListHeldKey();
-            const bool moved = navigateSongList(direction == VK_DOWN ? 1 : -1);
+            const bool moved = navigateSongList(direction == VK_DOWN ? 1 : -1, 1, songListRepeatInitialDelay);
             if (moved) {
                 gSongListHeldKey = direction;
                 gSongListNextRepeat = now + songListRepeatInitialDelay;
@@ -4637,7 +4916,7 @@ bool skinNeedsJudgementText(){return gSkinApplication.needsJudgementText();}
 bool skinCoversLegacySlots(int left,int top,int right,int bottom){return gSkinApplication.coversLegacySlots(left,top,right,bottom);}
 // The skin shows the (live) key names itself when its gear has guide elements for this key mode.
 // The skin has a native gear for this key mode, so it (not the engine deck) draws the buttons.
-bool skinGearForMode(int gearMode){return gSkinApplication.active()&&gSkinApplication.supports(sevenmania::skin::ScreenKind::Play)&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
+bool skinGearForMode(int gearMode){return gSkinApplication.active()&&gSkinApplication.supports(soluthm::skin::ScreenKind::Play)&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 bool skinDrawsKeyGuides(int gearMode){return gSkinApplication.hasKeyGuides()&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 void prepareSkinForPlayback(){
     const bool gpuNotes = !hybridRendererEnabled && !gNoteImages.empty();
@@ -4654,19 +4933,19 @@ void prepareSkinForPlayback(){
     gGpuFrame=previous;
 }
 bool drawPreparingSkin(HDC dc){
-    if(!gSkinApplication.active()||!gSkinApplication.supports(sevenmania::skin::ScreenKind::Play))return false;
+    if(!gSkinApplication.active()||!gSkinApplication.supports(soluthm::skin::ScreenKind::Play))return false;
     RECT bounds{0,0,gWindowWidth,gWindowHeight};FillRect(dc,&bounds,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
     updateSkinJudgementAnchor();
-    return captureSevenManiaSkinData(gSkinData)&&gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
+    return captureSoluthmSkinData(gSkinData)&&gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
 }
 bool preparingSkinAnimated(){return gSkinApplication.animating()||gSkinApplication.scrolling();}
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
-void emitSevenManiaSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
-void setSevenManiaSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
-bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
+void emitSoluthmSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
+void setSoluthmSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
+bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     HUD_SCOPE(Snapshot);
     if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;
-    using namespace sevenmania::skin;
+    using namespace soluthm::skin;
     const auto screen=(gPlaying||gPlaybackLoad.preparing())?ScreenKind::Play:gShowingResult?ScreenKind::Result:ScreenKind::Select;
     provider.beginFrame(screen);
     if(screen==ScreenKind::Select){
@@ -4712,7 +4991,7 @@ bool captureSevenManiaSkinData(sevenmania::skin::SkinDataProvider& provider) {
         } else if(screen==ScreenKind::Result) {
             provider.set(BindingId::ResultScore,static_cast<std::int64_t>(gResultScore.value()));
             provider.setWide(BindingId::ResultRank,gResultScore.rank());
-            provider.setWide(BindingId::ResultClearType,gPractice.enabled?L"PRACTICE":gAutoplay?L"AUTO PLAY":gResultGaugeFailed?L"FAILED":gResultGaugeCleared?L"CLEAR":L"NO CLEAR");
+            provider.setWide(BindingId::ResultClearType,gPractice.enabled?L"PRACTICE":gAutoplay?L"AUTO PLAY":replaying()?L"REPLAY":gResultGaugeFailed?L"FAILED":gResultGaugeCleared?L"CLEAR":L"NO CLEAR");
             provider.set(BindingId::ResultMaxCombo,static_cast<std::int64_t>(gFeedback.maxCombo()));
             provider.set(BindingId::ResultCleared,gResultGaugeCleared);
         }

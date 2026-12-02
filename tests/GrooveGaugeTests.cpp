@@ -81,8 +81,8 @@ int main() {
         require(!gauge.compatibilityActive(), "authored gauge must retain its own rules");
         gauge.configure(0, GrooveGaugeMode::Normal, 300);
         require(!gauge.compatibilityActive(), "zero notes must safely fall back");
-        using sevenmania::independent_gauge::Kind;
-        using AutoShiftMode=sevenmania::independent_gauge::Mode;
+        using soluthm::independent_gauge::Kind;
+        using AutoShiftMode=soluthm::independent_gauge::Mode;
         for(const auto& fixture : std::array<std::pair<Kind,double>,6>{{
             {Kind::AssistEasy,18.5},{Kind::Easy,18.5},{Kind::Normal,17},
             {Kind::Hard,95},{Kind::ExHard,92},{Kind::Hazard,0}}}) {
@@ -111,10 +111,10 @@ int main() {
         for(int i=0;i<7;++i)gauge.apply(TimingJudgement::Poor);
         require(gauge.compatibilityKind()==Kind::Hard && !gauge.depleted(),"select-to-under must use the surviving HARD gauge");
         expectNear(gauge.value(),32,"shifted HARD must retain its accumulated value");
-        gauge.setCompatibilityTrialOptions(Kind::Normal,AutoShiftMode::None,Kind::AssistEasy,sevenmania::independent_gauge::Profile::BeatorajaLR2);
+        gauge.setCompatibilityTrialOptions(Kind::Normal,AutoShiftMode::None,Kind::AssistEasy,soluthm::independent_gauge::Profile::BeatorajaLR2);
         gauge.configure(1000,GrooveGaugeMode::Normal,300);gauge.apply(TimingJudgement::Bad);
         expectNear(gauge.value(),16,"LR2 trial must use LR2 NORMAL BAD damage");
-        gauge.setCompatibilityTrialOptions(Kind::Hard,AutoShiftMode::None,Kind::AssistEasy,sevenmania::independent_gauge::Profile::LR2oraja);
+        gauge.setCompatibilityTrialOptions(Kind::Hard,AutoShiftMode::None,Kind::AssistEasy,soluthm::independent_gauge::Profile::LR2oraja);
         gauge.configure(1000,GrooveGaugeMode::Normal,300);gauge.damage(69);gauge.apply(TimingJudgement::Bad);
         expectNear(gauge.value(),27.4,"LR2oraja HARD must reduce damage below 32 percent");
         gauge.configure(1000,GrooveGaugeMode::Normal,300);gauge.damage(98);
@@ -124,6 +124,68 @@ int main() {
         gauge.setCompatibilityEnabled(false);gauge.configure(200, GrooveGaugeMode::Normal);
         gauge.apply(TimingJudgement::Bad);expectNear(gauge.value(),18, "normal mode must retain legacy rules");
         std::cout << "Groove gauge: legacy and experimental compatibility paths passed.\n";
+        // LR2 DEATH, P-ATTACK and G-ATTACK: start full, fail below 2 percent, no compatibility trial.
+        gauge.configure(200, GrooveGaugeMode::Death);
+        require(gauge.value()==100 && !gauge.compatibilityActive(),"DEATH starts full without the trial");
+        gauge.apply(TimingJudgement::Good);gauge.apply(TimingJudgement::Great);
+        require(gauge.value()==100 && !gauge.depleted(),"DEATH ignores GOOD and GREAT");
+        gauge.apply(TimingJudgement::Bad);
+        require(gauge.depleted() && !gauge.clearConditionMet(),"DEATH fails on one BAD");
+        gauge.configure(200, GrooveGaugeMode::PAttack);
+        gauge.apply(TimingJudgement::Great);expectNear(gauge.value(),99,"P-ATTACK GREAT costs 1 percent");
+        gauge.apply(TimingJudgement::PGreat);expectNear(gauge.value(),99.1,"P-ATTACK PGREAT gives 0.1");
+        require(gauge.clearConditionMet(),"P-ATTACK clears while alive");
+        gauge.apply(TimingJudgement::Good);require(gauge.depleted(),"P-ATTACK fails on GOOD");
+        gauge.configure(200, GrooveGaugeMode::GAttack);
+        gauge.apply(TimingJudgement::PGreat);expectNear(gauge.value(),90,"G-ATTACK PGREAT costs 10 percent");
+        gauge.apply(TimingJudgement::Good);expectNear(gauge.value(),90.1,"G-ATTACK GOOD gives 0.1");
+        gauge.apply(TimingJudgement::Bad);expectNear(gauge.value(),84.1,"G-ATTACK BAD costs 6 percent");
+        gauge.holdTick(true);expectNear(gauge.value(),84.1,"held charge-note ticks do not drain G-ATTACK");
+        gauge.damage(82);require(!gauge.depleted(),"G-ATTACK survives at 2.1 percent");
+        gauge.damage(.2);require(gauge.depleted(),"G-ATTACK fails below 2 percent");
+        require(hardClearGauge(GrooveGaugeMode::PAttack) && hardClearGauge(GrooveGaugeMode::GAttack) && !hardClearGauge(GrooveGaugeMode::Death) &&
+            survivalGauge(GrooveGaugeMode::Death),"P/G-ATTACK clear as HARD, DEATH as NORMAL; all are survival gauges");
+        // ASSIST EASY, EX-HARD and HAZARD run on the independent gauge bank even without the compatibility trial.
+        GrooveGauge bank;
+        bank.configure(200, GrooveGaugeMode::ExHard);
+        require(bank.compatibilityActive() && bank.value()==100 && bank.chartBorder()==0 && survivalGauge(GrooveGaugeMode::ExHard),"EX-HARD starts full on the bank");
+        bank.apply(TimingJudgement::Poor);expectNear(bank.value(),84,"EX-HARD POOR costs 16 percent");
+        require(!bank.depleted() && bank.clearConditionMet(),"EX-HARD clears while above 0");
+        bank.configure(200, GrooveGaugeMode::Hazard);
+        bank.apply(TimingJudgement::Good);bank.apply(TimingJudgement::Great);
+        require(bank.value()==100 && !bank.depleted(),"HAZARD ignores GOOD and GREAT");
+        bank.apply(TimingJudgement::Bad);
+        require(bank.depleted() && bank.value()==0 && !bank.clearConditionMet(),"HAZARD fails on one BAD");
+        bank.configure(200, GrooveGaugeMode::AssistEasy);
+        require(bank.compatibilityActive() && bank.value()==20 && bank.chartBorder()==60 && !survivalGauge(GrooveGaugeMode::AssistEasy),"ASSIST EASY starts at 20 percent with a 60 percent border");
+        for (int i = 0; i < 39; ++i) bank.apply(TimingJudgement::PGreat);
+        require(!bank.clearConditionMet(),"ASSIST EASY at 59 percent has not cleared");
+        bank.apply(TimingJudgement::PGreat);
+        require(bank.clearConditionMet() && !bank.depleted(),"ASSIST EASY clears at 60 percent");
+        bank.apply(TimingJudgement::Poor);require(!bank.depleted(),"ASSIST EASY never fails");
+        bank.configure(0, GrooveGaugeMode::ExHard);
+        require(!bank.compatibilityActive() && bank.mode()==GrooveGaugeMode::Hard && bank.value()==100,"a chart without notes falls back to the native HARD gauge");
+        bank.configure(200, GrooveGaugeMode::Hard);
+        require(!bank.compatibilityActive(),"HARD stays on the native gauge");
+        // The key mode picks beatoraja's table: PMS (start 30, border 65, its own damage), 5K/10K (border 50), the rest SEVENKEYS.
+        using soluthm::independent_gauge::Profile;
+        bank.setChartRules(Profile::Pms);bank.configure(200, GrooveGaugeMode::AssistEasy);
+        require(bank.value()==30 && bank.chartBorder()==65,"PMS ASSIST EASY starts at 30 percent and clears at 65");
+        bank.apply(TimingJudgement::Poor);expectNear(bank.value(),28,"PMS ASSIST EASY POOR costs 2 percent");
+        bank.configure(200, GrooveGaugeMode::ExHard);
+        bank.apply(TimingJudgement::Bad);expectNear(bank.value(),90,"PMS EX-HARD BAD costs 10 percent");
+        bank.apply(TimingJudgement::Poor);expectNear(bank.value(),75,"PMS EX-HARD POOR costs 15 percent");
+        bank.setChartRules(Profile::FiveKeys);bank.configure(200, GrooveGaugeMode::AssistEasy);
+        require(bank.value()==20 && bank.chartBorder()==50,"5K ASSIST EASY clears at 50");
+        for (int i = 0; i < 30; ++i) bank.apply(TimingJudgement::PGreat);
+        require(bank.clearConditionMet(),"5K ASSIST EASY clears at 50 percent");
+        bank.configure(200, GrooveGaugeMode::ExHard);
+        bank.apply(TimingJudgement::PGreat);require(bank.value()==100,"5K EX-HARD recovers nothing");
+        bank.apply(TimingJudgement::Poor);require(bank.value()<=80,"5K EX-HARD POOR costs at least 20 percent");
+        bank.setChartRules(Profile::SevenKeys);bank.configure(200, GrooveGaugeMode::AssistEasy);
+        require(bank.value()==20 && bank.chartBorder()==60,"other modes keep the 7-key table");
+        require(std::wstring(grooveGaugeModeName(GrooveGaugeMode::AssistEasy))==L"ASSIST EASY" && std::wstring(grooveGaugeModeName(GrooveGaugeMode::ExHard))==L"EX-HARD" &&
+            std::wstring(grooveGaugeModeName(GrooveGaugeMode::Hazard))==L"HAZARD" && grooveGaugeModeCount==9,"names and count");
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

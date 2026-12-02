@@ -8,7 +8,7 @@
 struct ID2D1DeviceContext;
 struct ID2D1Bitmap;
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 struct PlayLane { int left{}, right{}, noteBottom{}, noteHeight{}; };
 struct NoteSprite { ID2D1Bitmap* bitmap{}; float x{}, y{}, width{}, height{}; };
 struct PlayFrame {
@@ -33,6 +33,9 @@ struct PlayFrame {
     // For the result screen: the gauge over the whole song at even intervals, 0 to 100, with -1 where
     // the play never got to; and the best max combo before this play, or -1.
     std::vector<float> gaugeHistory;
+    // Where the chart changes from GAUGECHART index 0 (below) to index 1 (this value and above): the
+    // gauge's clear border, or 0 for a gauge that fails when empty.
+    float gaugeBorder=80;
     int bestMaxCombo=-1;
     std::optional<int> bestExScore;
     // MY BEST before this play for the result's target numbers (120-134) and previous min BP (176):
@@ -41,6 +44,8 @@ struct PlayFrame {
     std::optional<std::array<int,5>> bestJudgements;
     // EX score the play aims at (LR2's MY BEST target): the best before this play, or 0 without one.
     int targetExScore{};
+    // Result numbers 45-49: the level of the first chart of each difficulty filed with the played one, or -1.
+    std::array<int,5> folderLevels{-1,-1,-1,-1,-1};
     // Option 39 (score graph shown) and 38 (hidden).
     bool scoreGraph=true;
     // Built-in offsets 1 and 2: the 1P and 2P turntable rotation in degrees.
@@ -57,7 +62,32 @@ struct PlayFrame {
     // Keys of the chart being played: 7, 5, 14, 10 or 9.
     int keys=7;
     float judgeLineOffset{};
-    bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, hasBga{}, hasLongNotes{};
+    bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, replay{}, hasBga{}, hasLongNotes{};
+    bool autoScratch{}; // options 54-57 and button 44: the scratch is played for the player
+    // The chart being played, fixed for the play: its record's lamp before it (options 100-105, as
+    // SelectFrame::clearLamp), #RANK (180-183, -1 unknown), and #STAGEFILE and #BACKBMP (190/191, 194/195).
+    int clearLamp{}, judgeRank=-1;
+    bool stageFile{}, backBmp{};
+    // Play numbers 12 (judge offset in ms), 96 (level, -1 unknown), 77 and 80-84 (the record's play count
+    // and best judgements, as on the select screen).
+    int judgeTiming{}, playLevel=-1;
+    std::optional<int> playCount;
+    std::optional<std::array<int,5>> recordJudgements;
+    // The settings play-screen buttons show, as their select-screen cells.
+    int gaugeCell{}, laneOption{}, laneOption2P{}, hiSpeedFix{}, targetKind{};
+    // Milliseconds since the last note was judged (timer 143), or -1.
+    double finishAge=-1;
+    // Play numbers 210/211 (the 1P and 2P latest judgement: 1 early, 2 late, 0 neither), 212 and 214 (early
+    // and late presses so far). In play these IDs are the LR2 helper tools' FAST/SLOW set, not the internet
+    // ranking ones the select screen has under the same numbers.
+    std::array<int,2> fastSlow{};
+    int fastCount{},slowCount{};
+    // The miss picture of the BGA is up (options 248/268; 247/267 while it is not).
+    bool poorBga{};
+    // Number 302, the green number: how long a note stays visible, 600 per second; 0 when unknown.
+    int greenNumber{};
+    // Cell of a play-screen button, or nothing for one this player does not understand.
+    std::optional<int> buttonState(int id) const noexcept;
     ID2D1Bitmap* bga{};
     PlayFrame() {keyOn.fill(-1);keyOff.fill(-1);hold.fill(-1);bomb.fill(-1);}
     double timer(int id,double sceneMilliseconds) const noexcept;
@@ -67,7 +97,10 @@ struct PlayFrame {
 enum class DrawPass { All, BeforeNotes, AfterNotes, NativeBeforeNotes, OutputBeforeNotes };
 struct ScreenData {
     std::array<std::wstring,7> songText; // LR2 string references 10 through 16.
-    std::filesystem::path stageImage;
+    // Pictures 100 and 101: the chart's #STAGEFILE and #BACKBMP.
+    std::filesystem::path stageImage,backImage;
+    // String 1 on a play screen: the target's name.
+    std::wstring targetName;
     PlayFrame numbers;
 };
 struct SelectRow {
@@ -98,6 +131,8 @@ struct ScreenTimers {
     double skip=-1;     // Timer 3 on the decide screen: a key skipped it.
     // Timer 152 on the result screen (score update shown). Empty follows the scene clock (preview).
     std::optional<double> updateScore;
+    // Timer 11 on the decide screen: since the song list last moved, which no decide screen restarts.
+    double songBar=-1;
 };
 struct SelectFrame {
     ScreenData song;
@@ -105,6 +140,7 @@ struct SelectFrame {
     std::filesystem::path banner;
     std::array<SelectRow,maxSelectBars> rows;
     bool songSelected{},hasBanner{};
+    bool hasReplay{}; // The selected chart has a saved replay (options 196/197).
     int difficulty{},level=-1;
     // State of the selected chart. keys is 5, 7, 9, 10 or 14; judgeRank is #RANK (0 very hard .. 3 easy)
     // or -1; clearLamp is 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
@@ -114,8 +150,9 @@ struct SelectFrame {
     bool hasBga{},hasLongNotes{},bpmChange{};
     // Cell of the gauge button: LR2 orders groove, survival, death, easy, p-attack, g-attack.
     int gaugeCell{};
-    // The charts filed with the selected one, by difficulty 1 to 5: how many, and the level of the first.
-    std::array<int,5> folderCharts{},folderLevels{-1,-1,-1,-1,-1};
+    // The charts filed with the selected one, by difficulty 1 to 5: how many, and the level and clear lamp
+    // (as clearLamp) of the first.
+    std::array<int,5> folderCharts{},folderLevels{-1,-1,-1,-1,-1},folderLamps{};
     // Rows the list still has to travel after a move: 1 right after moving down one row, easing to 0.
     float scroll{};
     // Cursor in window pixels; negative when it is not over the window.
@@ -140,9 +177,15 @@ struct SelectFrame {
     // Difficulty filter cell (0 all, 1-5 BEGINNER..INSANE), target kind (0 MY BEST, 1-3 RANK AAA/AA/A,
     // 4 DEFAULT) and the default target's percent (number 13).
     int difficultyFilter{},targetKind{},targetRate=50;
-    // Lane options (0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM, 4 H-RANDOM, 5 ALL-SCR): 1P is button 42 / string 63,
+    // Song sort cell (button 12, string 61): 0 DIRECTORY, 1 LEVEL, 2 TITLE, 3 CLEAR, 4 SCORE.
+    int sortMode=2;
+    // Search word (string 30) and whether it is being typed (drawn with a caret).
+    std::wstring searchText;
+    bool searchEditing{};
+    // Lane options (0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM, 4 H-RANDOM, 5 ALL-SCR, 6 R-RANDOM): 1P is button 42 / string 63,
     // 2P is button 43 / string 64. bestLaneOption is the best clear's 1P option.
     int laneOption{},laneOption2P{},bestLaneOption{};
+    bool autoScratch{}; // button 44 and options 54-57
     float listPosition{};
     bool canScroll{};
     std::array<float,3> volumes{};
@@ -152,6 +195,7 @@ struct SelectFrame {
     // 1 suggest, 2 realtime, and screenMode 0 window, 1 borderless, 2 fullscreen.
     double hiSpeed=1;
     int judgeTiming{},laneCover{},autoJudge{},screenMode{};
+    int laneHidden{}; // HIDDEN cover percent (0 off)
     // HI-SPEED FIX: 0 off, 1 start, 2 max, 3 main, 4 min BPM, 5 constant.
     int hiSpeedFix{};
     bool bgaEnabled=true,scoreGraph=true;
@@ -159,7 +203,7 @@ struct SelectFrame {
     int bestGauge=-1;
     // Milliseconds each LR2 key (0-9 1P, 10-19 2P) has been held, or -1: timers 100-119.
     std::array<double,20> keyOn{-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
-    // Cell of a select button: the setting it shows, or the "none" cell of a feature SevenMania lacks.
+    // Cell of a select button: the setting it shows, or the "none" cell of a feature Soluthm lacks.
     // Nothing for buttons this player does not understand.
     std::optional<int> buttonState(int id) const noexcept;
     // Buttons a click acts on; the others only show their state.
@@ -171,8 +215,8 @@ struct SelectFrame {
     std::wstring text(int ref) const;
     // Setting numbers: 10 hi-speed x100, 12 judge timing.
     std::optional<int> settingNumber(int id) const noexcept;
-    static bool isSettingNumber(int id) noexcept {return id==10||id==12||id==13;}
-    // Sliders of features SevenMania lacks (EQ, effects, pitch), held at their neutral position.
+    static bool isSettingNumber(int id) noexcept {return id==10||id==11||id==12||id==13;}
+    // Sliders of features Soluthm lacks (EQ, effects, pitch), held at their neutral position.
     static std::optional<float> fixedSlider(int id) noexcept;
 };
 struct SelectBar {float x{},y{},width{},height{};bool clickable{};};
@@ -181,6 +225,8 @@ struct SelectControl {
     float x{},y{},width{},height{},dx{},dy{},angle{},pivotX{},pivotY{};
     int row=-1;
     float viewportScaleX=1.f,viewportScaleY=1.f,viewportOffsetX{},viewportOffsetY{};
+    // An editable SRC_TEXT (edit 1): its string ID. The select screen's search word is 30.
+    int textField{};
     bool contains(float x,float y) const noexcept;
     float sliderPosition(float x,float y) const noexcept;
     bool increment(float x,float y) const noexcept;
@@ -209,6 +255,9 @@ public:
     int outputBgaCanvasSize(const FrameScale& scale) const noexcept;
     // The skin draws the lane cover itself (play slider 4 or 5), so the player's own cover stays off.
     bool hasLaneCover() const noexcept;
+    // Play #FLIPRESULT: the result screen takes its flipped side. #NOBGA: no BGA is drawn.
+    bool flipsResult() const noexcept;
+    bool disablesBga() const noexcept;
     // Select MOUSECURSOR: the skin draws the cursor, so the host hides the system one over the window.
     bool hasMouseCursor() const noexcept;
     int sceneMilliseconds() const noexcept;
@@ -231,7 +280,7 @@ public:
     std::size_t layerCount() const noexcept;
     // States a select button's picture shows (the fewest among its layers), or 0 without that button.
     int buttonStates(int id) const noexcept;
-    // Indexed by SevenMania lane (see lr2Lane); lanes the key mode lacks have zero width.
+    // Indexed by Soluthm lane (see lr2Lane); lanes the key mode lacks have zero width.
     std::optional<std::array<PlayLane,16>> playLanes(int width,int height) const noexcept;
     // Draw the skin's SRC_AUTO_* notes, where it has them, instead of its usual notes.
     void setAutoplay(bool autoplay) noexcept;

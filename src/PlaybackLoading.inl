@@ -21,15 +21,21 @@ bool prepareSelectedChartData(bool deferred=false) {
 #endif
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
-    gPlayLaneOption = gLaneOption;
-    gPlayLaneOption2P = gLaneOption2P;
-    const uint64_t laneSeed = (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
+    gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gLaneOption;
+    gPlayLaneSeed = gReplay ? gReplay->laneSeed : (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
+    gPlayLaneOption2P = gReplay ? bms::laneOptionFromInt(gReplay->laneOption2P) : gLaneOption2P;
     if (gCourse.running()) { // a class course limits what the lane options may do
         gPlayLaneOption = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption)));
         gPlayLaneOption2P = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption2P)));
     }
-    bms::applyLaneOption(playingChart, gPlayLaneOption, laneSeed);
-    bms::applyLaneOption(playingChart, gPlayLaneOption2P, laneSeed, 1);
+    bms::applyLaneOption(playingChart, gPlayLaneOption, gPlayLaneSeed);
+    bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
+    gPlayLayout = bms::replayLayoutFingerprint(playingChart);
+    if (gReplay && (gReplay->layout != gPlayLayout || gReplay->chartKey != chartRecordId(playingChart).key)) {
+        gReplayNotice = L"리플레이를 저장할 때와 채보 배치가 달라 재생할 수 없습니다.";
+        setStatus(gReplayNotice);
+        return false;
+    }
     if (gPractice.enabled) {
         gPracticeNotesChartIndex = index;
         gPracticeOriginalDuration = playingChart.durationSeconds;
@@ -43,9 +49,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gFeedback.reset();
     gPlayAbandoned=false;
     resetFailureEnding();
-    // A class course has no EASY gauge.
-    const auto gaugeMode=gCourse.running()&&gCourse.constraints().grade&&gGrooveGaugeMode==GrooveGaugeMode::Easy?GrooveGaugeMode::Normal:gGrooveGaugeMode;
-    bms::configurePlaybackGauge(gGrooveGauge,gCharts[index],gaugeMode,gPractice.enabled);
+    bms::configurePlaybackGauge(gGrooveGauge,gCharts[index],playGaugeMode(),gPractice.enabled);
     if(gChartOptions.gaugeAuthored&&!gCourse.running())gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
     courseCarryGauge();
     gKeyBeams.reset();
@@ -66,6 +70,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gHolds.fill(LongNoteHold{});
     resetMines();
     resetAutoPlay();
+    resetReplaySession();
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
@@ -103,6 +108,11 @@ bool startPreparedChart(bool notifyFailure=true) {
     std::wstring error;
     gSelectionAudio.stopDecision();
     prewarmPlayText(); // loading is over; rasterize judgement glyphs before the clock starts
+    // Before the audio clock starts: the log line is a small file write on this thread.
+    if(index>=0&&static_cast<size_t>(index)<gCharts.size()) {
+        const std::wstring chartContext=std::wstring(gAutoplay?L"autoplay: ":gPractice.enabled?L"practice: ":L"play: ")+gCharts[static_cast<size_t>(index)].path.wstring();
+        soluthm::crash::setContext(chartContext);soluthm::crash::log(chartContext);
+    }
     gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
     if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
         setStatus(error);

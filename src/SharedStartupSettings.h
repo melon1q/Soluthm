@@ -1,7 +1,13 @@
 ﻿#pragma once
 #include "FrameRateSettings.h"
+#include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <string_view>
+#include <vector>
 #include <fstream>
 #include <windows.h>
 #include <string>
@@ -9,7 +15,105 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace sevenmania {
+namespace soluthm {
+// Settings files are UTF-16LE with a BOM. Without one, the profile API reads the file as ANSI until
+// Windows' text detection takes long "utf8:<hex>" values for UTF-16; it then cannot see the ANSI
+// sections and appends UTF-16 copies of them, leaving two [LR2Skin] sections with different values.
+namespace detail {
+inline std::wstring settingsAnsiText(const std::string& bytes) {
+    if(bytes.empty())return {};
+    const int length=MultiByteToWideChar(CP_ACP,0,bytes.data(),int(bytes.size()),nullptr,0);
+    std::wstring text(std::size_t(length>0?length:0),L'\0');
+    if(length>0)MultiByteToWideChar(CP_ACP,0,bytes.data(),int(bytes.size()),text.data(),length);
+    return text;
+}
+// Merges INI text section by section; a key written later replaces the earlier value in place.
+inline std::wstring mergeSettingsText(std::initializer_list<std::wstring_view> parts) {
+    struct Section{std::wstring name;std::vector<std::wstring> lines;};
+    std::vector<Section> sections{{}};
+    const auto same=[](std::wstring_view a,std::wstring_view b){
+        return a.size()==b.size()&&CompareStringOrdinal(a.data(),int(a.size()),b.data(),int(b.size()),TRUE)==CSTR_EQUAL;
+    };
+    const auto key=[](std::wstring_view line){const auto equal=line.find(L'=');return equal==line.npos?std::wstring_view{}:line.substr(0,equal);};
+    for(const auto part:parts) {
+        std::size_t current=0;
+        for(std::size_t begin=0;begin<part.size();) {
+            auto end=part.find(L'\n',begin);if(end==part.npos)end=part.size();
+            auto line=part.substr(begin,end-begin);begin=end+1;
+            while(!line.empty()&&(line.back()==L'\r'||line.back()==L'\0'))line.remove_suffix(1);
+            if(line.empty())continue;
+            if(line.front()==L'['&&line.back()==L']') {
+                const auto name=line.substr(1,line.size()-2);
+                const auto found=std::find_if(sections.begin()+1,sections.end(),[&](const auto& s){return same(s.name,name);});
+                current=found==sections.end()?(sections.push_back({std::wstring(name),{}}),sections.size()-1):std::size_t(found-sections.begin());
+                continue;
+            }
+            auto& lines=sections[current].lines;
+            const auto name=key(line);
+            const auto found=name.empty()?lines.end():std::find_if(lines.begin(),lines.end(),[&](const auto& l){return same(key(l),name);});
+            if(found==lines.end())lines.emplace_back(line);else *found=line;
+        }
+    }
+    std::wstring out;
+    for(const auto& s:sections) {
+        if(s.name.empty()&&s.lines.empty())continue;
+        if(!s.name.empty())out+=L"["+s.name+L"]\r\n";
+        for(const auto& l:s.lines)out+=l+L"\r\n";
+    }
+    return out;
+}
+}
+// Gives an existing settings file a UTF-16LE BOM: an ANSI file is converted, and one that already
+// had UTF-16 sections appended is merged (the appended values are the newer ones). A missing file
+// is created empty only when `createMissing` is set. Returns false when the file could not be fixed.
+inline bool ensureUnicodeSettingsFile(const std::filesystem::path& file,bool createMissing) {
+    if(file.empty())return false;
+    std::error_code error;
+    WritePrivateProfileStringW(nullptr,nullptr,nullptr,file.c_str());
+    if(!std::filesystem::exists(file,error)) {
+        if(error||!createMissing)return !error;
+        std::filesystem::create_directories(file.parent_path(),error);
+        std::ofstream stream(file,std::ios::binary);stream.write("\xff\xfe",2);
+        return bool(stream);
+    }
+    std::string bytes;
+    {std::ifstream stream(file,std::ios::binary);if(!stream)return false;bytes.assign(std::istreambuf_iterator<char>(stream),{});}
+    const auto starts=[&](std::string_view prefix){return std::string_view(bytes).starts_with(prefix);};
+    if(starts("\xff\xfe")||starts("\xef\xbb\xbf"))return true;
+    std::wstring text;
+    const auto nul=bytes.find('\0');
+    if(nul==bytes.npos)text=detail::settingsAnsiText(bytes);
+    else {
+        // ANSI text, then UTF-16LE text whose first character is the byte before the first NUL.
+        if(nul==0||(bytes.size()-(nul-1))%2)return false;
+        const auto ansi=detail::settingsAnsiText(bytes.substr(0,nul-1));
+        std::wstring wide((bytes.size()-(nul-1))/2,L'\0');
+        std::memcpy(wide.data(),bytes.data()+nul-1,wide.size()*2);
+        text=detail::mergeSettingsText({ansi,wide});
+    }
+    auto temp=file;temp+=L".unicode-"+std::to_wstring(GetCurrentProcessId())+L".tmp";
+    {
+        std::ofstream stream(temp,std::ios::binary|std::ios::trunc);
+        stream.write("\xff\xfe",2);
+        stream.write(reinterpret_cast<const char*>(text.data()),std::streamsize(text.size()*2));
+        if(!stream){stream.close();std::filesystem::remove(temp,error);return false;}
+    }
+    const bool moved=MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
+    if(!moved)std::filesystem::remove(temp,error);
+    WritePrivateProfileStringW(nullptr,nullptr,nullptr,file.c_str());
+    return moved;
+}
+
+// The launcher may create the profile before the game starts.
+inline bool seedLr2SetupForNewSettings(const std::filesystem::path& settings,
+                                      const std::filesystem::path& destination) {
+    std::error_code error;
+    const auto status=std::filesystem::symlink_status(settings,error);
+    if(status.type()!=std::filesystem::file_type::not_found)return !error;
+    if(!ensureUnicodeSettingsFile(destination,true))return false;
+    return WritePrivateProfileStringW(L"LR2Skin",L"SetupPending",L"1",destination.c_str())!=FALSE;
+}
+
 inline std::filesystem::path settingsPath() {
     wchar_t text[32768]{};
     auto n=GetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",text,32768);
@@ -31,7 +135,7 @@ public:
     explicit SettingsGate(const std::filesystem::path& file) {
         uint64_t hash=14695981039346656037ull;
         for(auto c:std::filesystem::absolute(file.empty()?std::filesystem::path(L"default-settings"):file).lexically_normal().wstring())hash=(hash^uint16_t(towlower(c)))*1099511628211ull;
-        handle_=CreateMutexW(nullptr,FALSE,(L"Local\\SevenMania.Settings."+std::to_wstring(hash)).c_str());
+        handle_=CreateMutexW(nullptr,FALSE,(L"Local\\Soluthm.Settings."+std::to_wstring(hash)).c_str());
     }
     bool acquire(){if(owned_)return true;if(!handle_)return false;auto r=WaitForSingleObject(handle_,0);return owned_=r==WAIT_OBJECT_0||r==WAIT_ABANDONED;}
     ~SettingsGate(){if(owned_)ReleaseMutex(handle_);if(handle_)CloseHandle(handle_);}
@@ -61,6 +165,7 @@ inline bool atomicSettingsUpdate(const std::filesystem::path& file,const std::fu
     try {
         std::filesystem::create_directories(file.parent_path());
         WritePrivateProfileStringW(nullptr,nullptr,nullptr,file.c_str());
+        if(std::filesystem::exists(file)&&!ensureUnicodeSettingsFile(file,false))return false;
         if(std::filesystem::exists(file))std::filesystem::copy_file(file,temp);
         else {std::ofstream stream(temp,std::ios::binary);stream.write("\xff\xfe",2);}
         if(edit(temp)){

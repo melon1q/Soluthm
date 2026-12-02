@@ -87,30 +87,51 @@ std::wstring tableLocationText() {
 
 // ---- background refresh ------------------------------------------------------------------------
 struct TableRefresh {
-    std::thread worker;
-    std::atomic_bool cancel{false}, running{false};
-    std::mutex mutex;
-    std::vector<bms::table::FetchResult> results;
-    void stop() { cancel = true; if (worker.joinable()) worker.join(); cancel = false; }
+    struct Request {
+        std::atomic_bool cancel{false}, running{true};
+        std::mutex mutex;
+        HWND window{};
+        std::vector<bms::table::FetchResult> results;
+    };
+    std::shared_ptr<Request> request;
+    bool running() const { return request && request->running; }
+    void stop() {
+        auto current = std::move(request);
+        if (!current) return;
+        current->cancel = true;
+        std::lock_guard lock(current->mutex);
+        current->window = nullptr;
+    }
     ~TableRefresh() { stop(); }
 } gTableRefresh;
 
+void applyTableResults();
+
 bool refreshDifficultyTables() {
-    if (gTableRefresh.running || gTables.empty()) return false;
-    gTableRefresh.stop();
+    if (gTableRefresh.running() || gTables.empty()) return false;
+    applyTableResults();
     std::vector<std::wstring> urls;
     for (auto& loaded : gTables) { urls.push_back(loaded.table.url); loaded.status = L"내려받는 중..."; }
-    gTableRefresh.running = true;
-    gTableRefresh.worker = std::thread([urls, window = gWindow] {
-        for (const auto& url : urls) {
-            if (gTableRefresh.cancel) break;
-            auto result = bms::table::fetchTable(url, &gTableRefresh.cancel);
-            { std::lock_guard lock(gTableRefresh.mutex); gTableRefresh.results.push_back(std::move(result)); }
-            if (window) PostMessageW(window, WM_TABLES_UPDATED, 0, 0);
-        }
-        gTableRefresh.running = false;
-        if (window) PostMessageW(window, WM_TABLES_UPDATED, 1, 0);
-    });
+    auto request = std::make_shared<TableRefresh::Request>();
+    request->window = gWindow;
+    // A blocking WinHTTP call may outlive the window. Only this per-request
+    // state is retained by the worker, and stop() removes its notification target.
+    std::thread([urls = std::move(urls), request] {
+        try {
+            for (const auto& url : urls) {
+                if (request->cancel) break;
+                auto result = bms::table::fetchTable(url, &request->cancel);
+                std::lock_guard lock(request->mutex);
+                if (request->cancel) break;
+                request->results.push_back(std::move(result));
+                if (request->window) PostMessageW(request->window, WM_TABLES_UPDATED, 0, 0);
+            }
+        } catch (...) {}
+        std::lock_guard lock(request->mutex);
+        request->running = false;
+        if (request->window) PostMessageW(request->window, WM_TABLES_UPDATED, 1, 0);
+    }).detach();
+    gTableRefresh.request = std::move(request);
     return true;
 }
 
@@ -120,7 +141,8 @@ void rebuildSongRows(int preferred);
 // UI thread: takes finished downloads, saves them and refreshes the song list and settings page.
 void applyTableResults() {
     std::vector<bms::table::FetchResult> results;
-    { std::lock_guard lock(gTableRefresh.mutex); results.swap(gTableRefresh.results); }
+    if (!gTableRefresh.request) return;
+    { std::lock_guard lock(gTableRefresh.request->mutex); results.swap(gTableRefresh.request->results); }
     for (auto& result : results) {
         const auto found = std::find_if(gTables.begin(), gTables.end(), [&](const LoadedTable& t) { return t.table.url == result.table.url; });
         if (found == gTables.end()) continue; // removed while downloading
@@ -132,5 +154,5 @@ void applyTableResults() {
     }
     rebuildTableLevels(true);
     if (!gPlaying && !gLoading && !gShowingResult && gList) rebuildSongRows(gSongSelection.selectedGroupIndex());
-    syncTableSettings(gTableRefresh.running ? L"" : L"새로고침을 마쳤습니다.");
+    syncTableSettings(gTableRefresh.running() ? L"" : L"새로고침을 마쳤습니다.");
 }

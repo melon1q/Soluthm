@@ -25,7 +25,7 @@
 
 기본 `build-rmlui-song-list/Release/BmsPlayer.exe` Release 빌드 성공 및 업데이트.
 
-관련 CTest 4/4 통과: BmsLibraryTests, BmsSongSelectionTests, BmsSongLibraryUiTests, SevenManiaSkinBindingTests. 기존 격리 기록 저장·조회 및 스킨 바인딩 검사를 포함한다.
+관련 CTest 4/4 통과: BmsLibraryTests, BmsSongSelectionTests, BmsSongLibraryUiTests, SoluthmSkinBindingTests. 기존 격리 기록 저장·조회 및 스킨 바인딩 검사를 포함한다.
 
 실제 캐시의 788개 채보를 사용한 추가 검사:
 

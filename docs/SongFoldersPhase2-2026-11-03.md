@@ -14,7 +14,7 @@
 ## 검증
 
 - Release BmsPlayer와 관련 테스트 빌드 성공. 기본 배포 이름 `build-rmlui-song-list/Release/BmsPlayer.exe`를 사용했다.
-- CTest: BmsLibraryTests, BmsSongSelectionTests, SevenManiaSkinBindingTests, BmsLowLatencyTests, BmsFrameTests 통과.
+- CTest: BmsLibraryTests, BmsSongSelectionTests, SoluthmSkinBindingTests, BmsLowLatencyTests, BmsFrameTests 통과.
 - Rust를 끈 별도 검증 빌드의 C++ SongSelectionTests도 통과했다. 기본 배포는 Rust ON을 유지한다.
 - Rust crate 자체 unit test 1개 및 doc test 실행 성공. 기본 PATH에 cargo가 없어 프로젝트 로컬 cargo/RUSTUP_HOME을 사용했다.
 - 라이브러리 테스트: 캐시 없는 스캔/캐시 snapshot, 원본 삭제 전후 캐시 선표시와 검증 제거, 변경 재분석, 손상 복구, 삭제 캐시 정리, 빈 유니코드 폴더, worker 완료/취소, 폴더/선택 경로의 디스크 재로딩, ALL/상위 이동, 기존 import/취소/긴 경로.

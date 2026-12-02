@@ -11,7 +11,7 @@
 //   option<TAB>name<TAB>choice
 //   file<TAB>name<TAB>filename stem
 //   offset<TAB>name<TAB>x,y,w,h,r,a
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 namespace config_detail {
 inline constexpr std::uintmax_t maxStoreBytes=1u<<20;
 using Sections=std::vector<std::pair<std::string,std::vector<std::string>>>;
@@ -103,11 +103,14 @@ inline bool saveSkinChoices(const std::filesystem::path& store,const std::filesy
         std::ofstream output(temporary,std::ios::binary|std::ios::trunc);
         const auto bytes=text.str();
         output.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+        output.close();
         if(!output)return false;
     }
     std::error_code error;
     std::filesystem::rename(temporary,store,error);
-    if(error)std::filesystem::remove(temporary,error);
-    return !error;
+    if(!error)return true;
+    std::error_code cleanupError;
+    std::filesystem::remove(temporary,cleanupError);
+    return false;
 }
 }

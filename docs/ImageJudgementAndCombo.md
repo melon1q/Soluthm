@@ -80,7 +80,7 @@
 - [스킨] 탭 RmlUi/Win32 모드 선택·저장·복원 및 기존 위치 슬라이더와 겹치지 않음
 - 기존 로더/이미지·레이어/바인딩/설정/재시작/에디터 회귀 테스트
 
-빌드: 기본 Release `BmsPlayer.exe`, `SevenMania Skin Editor.exe` 및 관련 테스트를 업데이트했다. CTest 10개와 별도의 하드웨어 GPU HUD 테스트가 통과했다. 결과와 합성 측정 수치는 빌드 폴더 `Validation/SkinHudImages/performance.txt`, `Validation/SkinHudImagesHardware/performance.txt`에 저장한다. 이 파일은 실행/환경에 따라 달라지는 테스트 출력으로 Git에 넣지 않는다.
+빌드: 기본 Release `BmsPlayer.exe`, `Soluthm Skin Editor.exe` 및 관련 테스트를 업데이트했다. CTest 10개와 별도의 하드웨어 GPU HUD 테스트가 통과했다. 결과와 합성 측정 수치는 빌드 폴더 `Validation/SkinHudImages/performance.txt`, `Validation/SkinHudImagesHardware/performance.txt`에 저장한다. 이 파일은 실행/환경에 따라 달라지는 테스트 출력으로 Git에 넣지 않는다.
 
 합성 비교는 동일한 256개 콤보 변경에 대해 고정 무지개 PGREAT 폰트 경로와 이미지 경로의 update CPU 시간을 측정한다. 이미지 경로의 텍스처 업로드는 0회이며 기존 폰트는 변경된 문자열을 래스터화/업로드한다. 이는 전체 게임 FPS, Present 대기, 실제 오디오/입력 지연 또는 전체 프레임 타임 비교가 아니다. 성능 비율이나 1100/1200FPS 유지 보장을 주장하지 않는다.
 

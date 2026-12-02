@@ -49,22 +49,22 @@
 - 스킨 에디터 play 화면에 `기어 7K / 5K / 10K / 14K / PMS` 버튼이 있어 모드별로 기어 요소의 위치·크기·표시 여부를 편집할 수 있다. 저장 시 7K 배치가 기본값으로, 나머지는 요소의 `extensions.gearModes`에 기록된다.
 - 14K처럼 기어가 넓은 모드는 왼쪽 위치 기준 좌표가 음수(예: 패널 x=-17)가 되어 에디터 캔버스 왼쪽 가장자리를 벗어난다. 레이어 목록에서는 선택·편집할 수 있다.
 - 스킨 기어의 키 가이드(버튼 위 글자)는 모든 모드에서 게임이 지정 키 이름으로 채운다. 이전에는 7K 글자(S D F …)가 스킨에 고정되어 있었다.
-- 에디터의 새 버튼은 화면에서 직접 눌러 확인하지 못했다. 에디터 로직(모드 전환, 저장 시 7K 기본값 보존)과 렌더링은 `SevenManiaGearModeTests`로 확인했다.
+- 에디터의 새 버튼은 화면에서 직접 눌러 확인하지 못했다. 에디터 로직(모드 전환, 저장 시 7K 기본값 보존)과 렌더링은 `SoluthmGearModeTests`로 확인했다.
 
 ## 테스트
 
-`SevenManiaGearModeTests`(`tests/GearModeTests.cpp`)는 기본 스킨의 모드별 기어 렌더링(패널 폭, 레인별 눌림, 7K 불변)과 에디터의 모드 전환·저장을 확인한다. `BmsKeyModeLaneTests`(`tests/KeyModeLaneTests.cpp`)가 다음을 확인한다: 모드별 채널→레인 매핑(노트, 롱노트, 인비저블, 지뢰), `chartLanes`/레이아웃 일관성, MIRROR/RANDOM/`notes_copy`, 키 프로필 기본값과 로드 폴백, 컨트롤러 슬롯 매핑, 레인 기하·구분선·색, `ChartMode` 값 고정.
+`SoluthmGearModeTests`(`tests/GearModeTests.cpp`)는 기본 스킨의 모드별 기어 렌더링(패널 폭, 레인별 눌림, 7K 불변)과 에디터의 모드 전환·저장을 확인한다. `BmsKeyModeLaneTests`(`tests/KeyModeLaneTests.cpp`)가 다음을 확인한다: 모드별 채널→레인 매핑(노트, 롱노트, 인비저블, 지뢰), `chartLanes`/레이아웃 일관성, MIRROR/RANDOM/`notes_copy`, 키 프로필 기본값과 로드 폴백, 컨트롤러 슬롯 매핑, 레인 기하·구분선·색, `ChartMode` 값 고정.
 
-같은 기간 전체 `ctest`에서 7개(`BmsCompatibilityPlaybackTests`, `BmsDisplayTests`, `BmsUiTests`, `SevenManiaSkinBindingTests`, `SevenManiaSkinApplicationTests`, `BmsAccuracyRestartTests`, `SevenManiaDefaultHudImageTests`)가 실패했다. `BmsDisplayTests`와 `BmsAccuracyRestartTests`는 이 작업의 변경을 되돌린 상태에서도 같은 메시지로 실패했다. 나머지 5개는 변경 전 상태로 비교하지 않았다.
+같은 기간 전체 `ctest`에서 7개(`BmsCompatibilityPlaybackTests`, `BmsDisplayTests`, `BmsUiTests`, `SoluthmSkinBindingTests`, `SoluthmSkinApplicationTests`, `BmsAccuracyRestartTests`, `SoluthmDefaultHudImageTests`)가 실패했다. `BmsDisplayTests`와 `BmsAccuracyRestartTests`는 이 작업의 변경을 되돌린 상태에서도 같은 메시지로 실패했다. 나머지 5개는 변경 전 상태로 비교하지 않았다.
 
 ## 레인 옵션 (2026-11-22)
 
 게임 설정 "게임플레이"의 "레인 옵션 (1P)" 또는 LR2 선곡 버튼 42로 고른다(`[Gameplay] LaneOption`). 플레이를 시작할 때 새로 읽은
 채보에 적용하며(코드는 `src/LaneOption.h`, 호출은 `PlaybackLoading.inl`), 채보의 `#OPTION` 랜덤 뒤에 한 번 더 적용된다.
 
-- **OFF / MIRROR / RANDOM / S-RANDOM / H-RANDOM / ALL-SCR**(LR2 순서, 저장값 0~5). 스크래치는 ALL-SCR만 움직인다. 5K·10K는 건반 1~5, 7K·14K는 1~7, PMS는 9개 모두.
-- DP(14K·10K)의 2P 쪽은 별도 옵션(`[Gameplay] LaneOption2P`, LR2 버튼 43)을 따른다. 2P 건반은 레인 9~15(10K는 9~13), 스크래치는 8이며 난수열은 1P와 따로 쓴다. 단일 플레이 채보에서는 효과가 없다. 기록은 `*Lane2P`에 저장하고 없으면 OFF로 읽는다.
-- H-RANDOM은 S-RANDOM에 "직전 타이밍이 쓴 레인을 피한다"를 더한 것이다(피할 레인이 없으면 S-RANDOM처럼 고른다). ALL-SCR은 스크래치 레인까지 후보에 넣은 S-RANDOM이라 스크래치 노트가 건반으로, 건반 노트가 스크래치로 갈 수 있다. PMS는 스크래치가 없어 S-RANDOM과 같다.
+- **OFF / MIRROR / RANDOM / S-RANDOM / H-RANDOM / ALL-SCR / R-RANDOM**(앞 6개는 LR2 순서, 저장값 0~6). 스크래치는 ALL-SCR만 움직인다. 5K·10K는 건반 1~5, 7K·14K는 1~7, PMS는 9개 모두.
+- DP(14K·10K)의 2P 쪽은 별도 옵션(`[Gameplay] LaneOption2P`, LR2 버튼 43)을 따른다. 2P 건반은 레인 9~15(10K는 9~13), 스크래치는 8이며 난수열은 1P와 따로 쓴다. 단일 플레이 채보에서는 효과가 없다. 리플레이는 `laneOption2P`, 기록은 `*Lane2P`에 저장하고 없으면 OFF로 읽는다.
+- H-RANDOM은 S-RANDOM에 "직전 타이밍이 쓴 레인을 피한다"를 더한 것이다(피할 레인이 없으면 S-RANDOM처럼 고른다). ALL-SCR은 스크래치 레인까지 후보에 넣은 S-RANDOM이라 스크래치 노트가 건반으로, 건반 노트가 스크래치로 갈 수 있다. PMS는 스크래치가 없어 S-RANDOM과 같다. R-RANDOM(beatoraja)은 건반 레인 전체를 같은 칸 수만큼 오른쪽으로 돌린다(1~n-1칸, 한 플레이에 한 번 정해진다). LR2에는 이 칸이 없어 스킨의 버튼 42·43은 RANDOM 칸으로, 문자열 63·64는 R-RANDOM으로 나온다. 단위 코스의 `grade_random`은 R-RANDOM을 허용하지 않는다(OFF로 바뀐다).
 - MIRROR는 좌우 반전, RANDOM은 곡 전체에 한 가지 배치(레인 단위). S-RANDOM은 노트마다 레인을 고르되 같은 순간의
   다른 노트와 겹치지 않고, 롱노트가 잡고 있는 레인에는 넣지 않는다. 숨은 키음과 지뢰도 같이 옮긴다.
 - 재시작(F5)은 같은 배치를 유지한다. 곡을 다시 고르면 새로 섞는다.
@@ -80,7 +80,16 @@
 - **스킨 기어(덱):** 모드별 기어가 있는 스킨에서는 엔진의 단색 덱을 그리지 않는다(그리면 스킨의 7K 건반 텍스처를 가린다).
 - **스킨 기어:** 기본 스킨은 5K/10K/14K/PMS 기어를 가진다(아래 "스킨 기어와 에디터"). 모드별 배치가 없는 스킨은 7K 기어를 숨기고 엔진 기본 덱만 보여 준다. 스킨을 쓰지 않을 때의 엔진 기본 덱은 아직 7K 건반 텍스처를 쓰지 않는 단색 버튼이다.
 - **하이브리드 GPU 덱:** 비7K는 덱을 CPU로 그려 올리는 경로다. 성능은 측정하지 않았다.
-- **기록·게이지:** (2026-11-22 갱신) 기록은 차트 파일의 SHA-256으로 묶이고, 최고 점수·최고 클리어·마지막 플레이마다 모드, 게이지 종류, `#RANDOM` 분기 번호, 1P 레인 옵션을 함께 남긴다(`RecordPlayOptions`). 클리어 램프(FAILED/EASY/NORMAL/HARD/FULL COMBO/PERFECT)도 플레이마다 기록한다. 다만 한 차트의 최고 기록은 여전히 하나이므로, 다른 분기·게이지로 세운 기록을 따로 보관하지는 않는다. 게이지 규칙은 모드와 무관하게 노트 수만 반영한다. DP/PMS 전용 게이지 규칙과 오토스크래치는 없다.
+- **기록·게이지:** (2026-11-22 갱신) 기록은 차트 파일의 SHA-256으로 묶이고, 최고 점수·최고 클리어·마지막 플레이마다 모드, 게이지 종류, `#RANDOM` 분기 번호, 1P 레인 옵션을 함께 남긴다(`RecordPlayOptions`). 클리어 램프(FAILED/EASY/NORMAL/HARD/FULL COMBO/PERFECT)도 플레이마다 기록한다. 다만 한 차트의 최고 기록은 여전히 하나이므로, 다른 분기·게이지로 세운 기록을 따로 보관하지는 않는다. 게이지 규칙은 모드와 무관하게 노트 수만 반영한다. DP/PMS 전용 게이지 규칙은 ASSIST EASY·EX-HARD·HAZARD에만 있다([게이지 호환](GaugeCompatibility-2026-11-10.md)). 오토 스크래치는 [아래](#오토-스크래치)에 있다.
 - **`SongGroup.mode`:** 한 곡 그룹에 SP/DP 채보가 섞여도 첫 차트의 모드만 가진다. 선곡 키 모드 필터는 Win32 호스트(`Main.cpp`)에서만 동작하고 C++/Rust 선곡 모델은 모른다.
 - **설정 화면:** 키 설정 폴백 경고는 화면에 표시하지 않는다. 컨트롤러 설정 창은 2P 열 때문에 1040px로 넓어졌으나 화면에서 레이아웃을 확인하지 못했다.
 - **PMS 구분선:** 구분선 기본값이 7K 기준(첫 줄만 켜짐)이라 PMS에서는 첫 버튼 옆에만 보인다.
+
+## 오토 스크래치
+
+설정의 게임 페이지 "오토 스크래치 (보조)" 또는 LR2 선곡 화면의 버튼 44로 켠다(저장값 `[Gameplay] AutoScratch`). 켠 상태로 시작한 플레이는 스크래치 레인(1P의 0번, DP의 2P 8번)의 노트를 게임이 대신 친다. 전부 PGREAT로 판정되고, 건반은 평소대로 직접 친다. 스크래치 키 입력은 무시된다.
+
+- **기록이 남지 않는다.** 오토플레이처럼 최고 점수·클리어 램프·리플레이를 저장하지 않는다. beatoraja도 보조 옵션을 쓴 플레이는 점수를 갱신하지 않는다(beatoraja `BMSPlayer`/`ScoringEligibility`). 플레이 화면 위쪽에 "AUTO SCRATCH · 기록되지 않음"이 표시된다.
+- **쓸 수 없는 경우:** 스크래치가 없는 PMS 차트, 오토플레이·리플레이 감상·벤치마크, 코스.
+- **beatoraja와 다른 점:** beatoraja에는 일반 플레이용 오토 스크래치가 없다(DP 배틀의 L-ASSIST만 스크래치를 BGM으로 옮긴다). 이 옵션은 LR2의 오토 스크래치를 따라 스크래치를 판정까지 대신 친다.
+- LR2 스킨의 옵션 54~57(오토 스크래치 끔/켬)과 버튼 44도 이 설정을 따른다. 1P와 2P가 같은 설정을 쓴다.

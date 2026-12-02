@@ -242,22 +242,21 @@ int wmain(int argc, wchar_t** argv) {
         captureBrowseBackdrop();
         std::cout << "Browse backdrop captured.\n" << std::flush;
         require(gResultBackdropPixels && gRmlSongList.enabled(), "browse/result capture failed with RmlUi list");
-        const auto springStart = std::chrono::steady_clock::now();
-        gSongListScroll.snap(0.0, springStart);
-        gSongListScroll.retarget(6.0, springStart);
-        const double initialPosition = gSongListScroll.position;
-        gSongListScroll.advance(springStart + std::chrono::milliseconds(20));
+        const auto scrollStart = std::chrono::steady_clock::now();
+        gSongListScroll.snap(0.0);
+        gSongListScroll.retarget(6.0, scrollStart, songListPointerSlide);
+        const auto reversal = scrollStart + songListPointerSlide / 2;
+        gSongListScroll.advance(reversal);
+        require(std::abs(gSongListScroll.position - 3.0) < 0.001, "list did not slide at a constant speed");
         const double retargetPosition = gSongListScroll.position;
-        gSongListScroll.retarget(2.0, springStart + std::chrono::milliseconds(20));
-        require(gSongListScroll.target == 2.0 && gSongListScroll.position >= initialPosition &&
-            gSongListScroll.position == retargetPosition, "spring retarget did not preserve the visible position");
-        for (int step = 1; step <= 60 && gSongListScroll.animating; ++step) {
-            gSongListScroll.advance(springStart + std::chrono::milliseconds(20 + step * 4));
-            require(gSongListScroll.position >= 2.0, "spring retarget overshot its new target");
-        }
-        gSongListScroll.advance(springStart + std::chrono::milliseconds(250));
-        require(!gSongListScroll.animating && std::abs(gSongListScroll.position - 2.0) < 0.001,
-            "time-based spring did not settle at the new target");
+        gSongListScroll.retarget(2.0, reversal, songListRepeatInterval);
+        require(gSongListScroll.target == 2.0 && gSongListScroll.position == retargetPosition,
+            "reversing direction did not preserve the visible position");
+        gSongListScroll.advance(reversal + songListRepeatInterval / 2);
+        require(std::abs(gSongListScroll.position - 2.5) < 0.001, "list did not slide back toward the new target");
+        gSongListScroll.advance(reversal + songListRepeatInterval);
+        require(!gSongListScroll.animating && gSongListScroll.position == 2.0,
+            "list did not stop at the new target on time");
         gSongListScroll.snap(static_cast<double>(ListView_GetNextItem(gList, -1, LVNI_SELECTED)));
         if (argc == 2) {
             // Save a sharp UI preview; the result backdrop is deliberately blurred.
@@ -301,7 +300,7 @@ int wmain(int argc, wchar_t** argv) {
         ListView_DeleteAllItems(gList);
         require(printList() == (parentPixel & 0xFFFFFFu), "empty native list did not reveal the parent browse background");
         DestroyWindow(window); gWindow = nullptr;
-        std::cout << "RmlUi host: keyboard repeat, mouse mapping, sort, variant, centered boundaries, spring retarget, resize and browse capture passed.\n";
+        std::cout << "RmlUi host: keyboard repeat, mouse mapping, sort, variant, centered boundaries, linear scrolling, resize and browse capture passed.\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n'; result = 1;
         if (gWindow && IsWindow(gWindow)) DestroyWindow(gWindow);

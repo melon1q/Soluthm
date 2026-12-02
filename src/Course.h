@@ -109,7 +109,7 @@ inline int restrictLaneOption(const Constraints& constraints, int option) noexce
     switch (constraints.laneRule) {
     case LaneRule::Off: return 0;
     case LaneRule::Mirror: return option == 1 ? 1 : 0;
-    case LaneRule::Random: return option == 1 || option == 2 ? option : 0;
+    case LaneRule::Random: return option == 1 || option == 2 ? option : 0; // S-RANDOM and the later ones are not allowed
     default: return option;
     }
 }

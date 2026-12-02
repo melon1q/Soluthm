@@ -3,7 +3,7 @@
 #include <optional>
 #include <string_view>
 
-namespace sevenmania::gauge_trial {
+namespace soluthm::gauge_trial {
 using independent_gauge::Kind;
 using independent_gauge::Profile;
 using AutoShiftMode = independent_gauge::Mode;

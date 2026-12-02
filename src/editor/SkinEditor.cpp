@@ -14,7 +14,7 @@
 #include <cmath>
 #include <chrono>
 #include <thread>
-using namespace sevenmania::editor;using Microsoft::WRL::ComPtr;
+using namespace soluthm::editor;using Microsoft::WRL::ComPtr;
 namespace {
 Document doc;std::vector<Document> undo,redo;int selected=-1;std::vector<int> selectedLayers;int lastListPrimary=-2;bool preserveLayerSelection=false,rebuildingLayerList=false;bool dirty=false,drag=false,resizeDrag=false,pan=false,grid=true;POINT start{};double zoom=.4,ox=20,oy=20;Document beforeDrag;std::filesystem::path file,project;
 int editorExit=0;
@@ -27,15 +27,15 @@ HDC memory{};HBITMAP bitmap{};HGDIOBJ original{};void* pixels{};int vw=1920,vh=1
 const std::vector<std::wstring> keys={L"id",L"type",L"x",L"y",L"width",L"height",L"rotation",L"opacity",L"z",L"resource",L"text",L"binding",L"font",L"fontSize",L"align",L"verticalAlign",L"tint.r",L"tint.g",L"tint.b",L"tint.a",L"numberFormat.decimals",L"numberFormat.minDigits",L"numberFormat.grouping",L"anchor",L"boxMode",L"cornerRadius"};
 std::wstring title(std::string s){return detail::wide(s,"");}
 void error(std::string s){editorExit=1;if(wcsstr(GetCommandLineW(),L"--smoke")){std::filesystem::create_directories("Validation/Editor");write("Validation/Editor/error.txt",bytes(s));PostQuitMessage(1);return;}MessageBoxW(mainWindow,title(s).c_str(),L"Skin Editor",MB_ICONERROR);}
-void changed(){dirty=true;SetWindowTextW(mainWindow,L"SevenMania Skin Editor *");}
+void changed(){dirty=true;SetWindowTextW(mainWindow,L"Soluthm Skin Editor *");}
 void checkpoint(){undo.push_back(doc);if(undo.size()>60)undo.erase(undo.begin());redo.clear();changed();}
-std::optional<std::filesystem::path> dialog(bool save,const wchar_t* filter=L"SevenMania Skin\0*.semaskin\0\0") {wchar_t path[32768]{};OPENFILENAMEW o{sizeof(o)};o.hwndOwner=mainWindow;o.lpstrFilter=filter;o.lpstrFile=path;o.nMaxFile=32768;o.lpstrDefExt=L"semaskin";o.Flags=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);if(save?GetSaveFileNameW(&o):GetOpenFileNameW(&o))return std::filesystem::path(path);return {};}
+std::optional<std::filesystem::path> dialog(bool save,const wchar_t* filter=L"Soluthm Skin\0*.semaskin\0\0") {wchar_t path[32768]{};OPENFILENAMEW o{sizeof(o)};o.hwndOwner=mainWindow;o.lpstrFilter=filter;o.lpstrFile=path;o.nMaxFile=32768;o.lpstrDefExt=L"semaskin";o.Flags=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);if(save?GetSaveFileNameW(&o):GetOpenFileNameW(&o))return std::filesystem::path(path);return {};}
 std::optional<std::filesystem::path> folderDialog(){BROWSEINFOW b{};b.hwndOwner=mainWindow;b.lpszTitle=L"스킨 프로젝트 폴더";b.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;auto id=SHBrowseForFolderW(&b);if(!id)return {};wchar_t path[32768]{};bool ok=SHGetPathFromIDListEx(id,path,32768,0)!=0;CoTaskMemFree(id);if(ok)return std::filesystem::path(path);return {};}
 bool confirm(){return !dirty||MessageBoxW(mainWindow,L"저장하지 않은 변경을 버릴까요?",L"스킨 에디터",MB_YESNO|MB_ICONWARNING)==IDYES;}
 void refresh();
 void prepare(){
  storeGearLayout(doc);
- auto temp=(wcsstr(GetCommandLineW(),L"--smoke")?std::filesystem::current_path():std::filesystem::temp_directory_path())/(L"SevenManiaEditor-"+std::to_wstring(GetCurrentProcessId())+L".semaskin");
+ auto temp=(wcsstr(GetCommandLineW(),L"--smoke")?std::filesystem::current_path():std::filesystem::temp_directory_path())/(L"SoluthmEditor-"+std::to_wstring(GetCurrentProcessId())+L".semaskin");
  doc.save(temp);auto loaded=SkinLoader{}.load(temp);std::error_code ec;std::filesystem::remove(temp,ec);if(!loaded)throw std::runtime_error(loaded.error->message);
  auto synchronized=std::make_shared<SkinPackage>(*loaded.package);synchronizeSelectionSlots(*synchronized);loaded.package=synchronized;
  if(auto found=synchronized->screens.find(ScreenKind::Select);found!=synchronized->screens.end())for(const auto& e:found->second.elements)if(e.id.starts_with("slot-")){
@@ -75,7 +75,7 @@ SendMessageW(screenBox,CB_RESETCONTENT,0,0);int si=0,current=0;for(auto& [name,v
  if(keys[i]==L"cornerRadius"){const bool visible=selected>=0&&(es[selected][L"type"].str()==L"image"||es[selected][L"type"].str()==L"box");ShowWindow(edits[i],visible?SW_SHOWNA:SW_HIDE);if(cornerRadiusLabel)ShowWindow(cornerRadiusLabel,visible?SW_SHOWNA:SW_HIDE);if(value.empty())value=L"0";}
  {const int length=GetWindowTextLengthW(edits[i]);std::wstring current(size_t(length)+1,L'\0');GetWindowTextW(edits[i],current.data(),length+1);current.resize(size_t(length));if(current!=value)SetWindowTextW(edits[i],value.c_str());}}InvalidateRect(canvas,nullptr,FALSE);}
 void normalize(){auto& es=doc.elements();for(size_t i=0;i<es.size();++i)es[i].object[L"z"]=num(double(i));}
-void saveAs(bool choose){auto p=choose||file.empty()?dialog(true):std::optional(file);if(!p)return;withBaseGearGeometry(doc,[&]{storeGearLayout(doc);doc.save(*p);});file=*p;project.clear();dirty=false;SetWindowTextW(mainWindow,L"SevenMania Skin Editor");}
+void saveAs(bool choose){auto p=choose||file.empty()?dialog(true):std::optional(file);if(!p)return;withBaseGearGeometry(doc,[&]{storeGearLayout(doc);doc.save(*p);});file=*p;project.clear();dirty=false;SetWindowTextW(mainWindow,L"Soluthm Skin Editor");}
 bool newDocument(int choice){
  if(choice==IDCANCEL)return false;
  Document candidate;
@@ -133,7 +133,7 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){try{if(m==WM_TIMER&&a==77
 
  if(id==1){if(confirm()){int choice=MessageBoxW(mainWindow,L"기본 외형 참고 템플릿으로 새 스킨을 만들까요?\n\n예: 기본 이미지·텍스트 배치를 편집 가능한 레이어로 시작\n아니요: 빈 스킨으로 시작\n취소: 현재 문서 유지\n\n곡 목록·노트·버튼 동작은 기존 엔진이 유지합니다.",L"새 스킨 만들기",MB_YESNOCANCEL|MB_ICONQUESTION);newDocument(choice);}}
  if(id==2){if(confirm())if(auto p=dialog(false)){Document next;next.open(*p);doc=next;file=*p;project.clear();selected=-1;dirty=false;undo.clear();redo.clear();prepare();refresh();}}
- if(id==3){if(project.empty())saveAs(false);else {withBaseGearGeometry(doc,[&]{storeGearLayout(doc);doc.saveFolder(project);});dirty=false;SetWindowTextW(mainWindow,L"SevenMania Skin Editor");}}if(id==4)saveAs(true);if(id==5){if(auto p=dialog(true)){withBaseGearGeometry(doc,[&]{storeGearLayout(doc);doc.save(*p);});}}if(id>=6&&id<=8)add(id-6);if(id==15)add(3);
+ if(id==3){if(project.empty())saveAs(false);else {withBaseGearGeometry(doc,[&]{storeGearLayout(doc);doc.saveFolder(project);});dirty=false;SetWindowTextW(mainWindow,L"Soluthm Skin Editor");}}if(id==4)saveAs(true);if(id==5){if(auto p=dialog(true)){withBaseGearGeometry(doc,[&]{storeGearLayout(doc);doc.save(*p);});}}if(id>=6&&id<=8)add(id-6);if(id==15)add(3);
  if(id==17){if(doc.screen!="play")throw std::runtime_error("Select the play screen first");add(1);auto& e=doc.elements()[selected];e.object[L"binding"]=str(L"play.judgementCombo");e.object[L"text"]=str(L"");e.object[L"fontSize"]=num(80);e.object[L"font"]=str(L"Michroma");{std::wstring exe(32768,L'\0');auto count=GetModuleFileNameW(nullptr,exe.data(),static_cast<DWORD>(exe.size()));exe.resize(count);auto fontPath=std::filesystem::path(exe).parent_path()/L"Assets/Fonts/Michroma-Regular.ttf";std::ifstream in(fontPath,std::ios::binary);if(!in)throw std::runtime_error("Michroma font is missing from Assets/Fonts");auto data=std::make_shared<Bytes>(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());doc.files["assets/fonts/Michroma-Regular.ttf"]=data;doc.manifest.object[L"resourcePaths"].object[L"judgement-font"]=str(L"assets/fonts/Michroma-Regular.ttf");e.object[L"resource"]=str(L"judgement-font");std::ifstream license(fontPath.parent_path()/L"Licenses/Michroma-OFL.txt",std::ios::binary);if(!license)throw std::runtime_error("Missing Michroma font license");doc.files["licenses/Michroma-OFL.txt"]=std::make_shared<Bytes>(std::istreambuf_iterator<char>(license),std::istreambuf_iterator<char>());}e.object[L"align"]=str(L"center");e.object[L"verticalAlign"]=str(L"center");prepare();refresh();}
  if(id==19){
   if(selected<0||doc.elements()[selected][L"type"].str()!=L"image")throw std::runtime_error("이미지 레이어를 먼저 선택하세요.");
@@ -144,15 +144,15 @@ LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){try{if(m==WM_TIMER&&a==77
  if(id==9&&!undo.empty()){redo.push_back(doc);doc=undo.back();undo.pop_back();selected=-1;changed();prepare();refresh();}
  if(id==10&&!redo.empty()){undo.push_back(doc);doc=redo.back();redo.pop_back();selected=-1;changed();prepare();refresh();}
  if(id==30){if(confirm())if(auto p=folderDialog()){Document next;next.openFolder(*p);doc=next;project=*p;file.clear();dirty=false;selected=-1;undo.clear();redo.clear();prepare();refresh();}}
- if(id==31){if(auto p=folderDialog()){withBaseGearGeometry(doc,[&]{storeGearLayout(doc);doc.saveFolder(*p);});project=*p;dirty=false;SetWindowTextW(mainWindow,L"SevenMania Skin Editor");}}
+ if(id==31){if(auto p=folderDialog()){withBaseGearGeometry(doc,[&]{storeGearLayout(doc);doc.saveFolder(*p);});project=*p;dirty=false;SetWindowTextW(mainWindow,L"Soluthm Skin Editor");}}
  if(id>=32&&id<=34){zoom=id==32?.5:id==33?1:2;InvalidateRect(canvas,nullptr,FALSE);}
  if(id==11){prepare();InvalidateRect(canvas,nullptr,FALSE);}if(id==12)apply();if(id==13){RECT r{};GetClientRect(canvas,&r);zoom=.9*std::min(double(r.right)/vw,double(r.bottom)/vh);ox=(r.right-vw*zoom)/2;oy=(r.bottom-vh*zoom)/2;InvalidateRect(canvas,nullptr,FALSE);}if(id==14){grid=!grid;InvalidateRect(canvas,nullptr,FALSE);}
  if(selected>=0&&id>=20&&id<=25){checkpoint();auto& es=doc.elements();auto& e=es[selected];if(id==20)e.object[L"visible"]=jsonBool(!(e[L"visible"].type==T::Boolean?e[L"visible"].boolean:true));if(id==21){auto& ext=e.object[L"extensions"];ext.type=T::Object;ext.object[L"editorLocked"]=jsonBool(!ext[L"editorLocked"].boolean);}if(id==22){auto copy=e;copy.object[L"id"]=str(L"copy-"+std::to_wstring(GetTickCount64()));es.push_back(copy);selected=int(es.size()-1);}if(id==23){es.erase(es.begin()+selected);selected=-1;}if(id==24&&selected>0){std::swap(es[selected],es[selected-1]);--selected;}if(id==25&&selected+1<int(es.size())){std::swap(es[selected],es[selected+1]);++selected;}normalize();prepare();refresh();}return 0;}
  if(m==WM_CLOSE){if(confirm())DestroyWindow(w);return 0;}if(m==WM_DESTROY){PostQuitMessage(0);return 0;}}
  catch(const detail::Failure& e){error(e.error.message);}catch(const std::exception& e){error(e.what());}return DefWindowProcW(w,m,a,b);}
 }
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);try{D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf());WNDCLASSW c{};c.hInstance=instance;c.lpfnWndProc=proc;c.lpszClassName=L"SevenManiaSkinEditor";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hbrBackground=static_cast<HBRUSH>(GetStockObject(LTGRAY_BRUSH));RegisterClassW(&c);c.lpfnWndProc=canvasProc;c.lpszClassName=L"SevenManiaSkinCanvas";RegisterClassW(&c);
- mainWindow=CreateWindowW(L"SevenManiaSkinEditor",L"SevenMania Skin Editor",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,50,50,1450,940,nullptr,nullptr,instance,nullptr);
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);try{D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf());WNDCLASSW c{};c.hInstance=instance;c.lpfnWndProc=proc;c.lpszClassName=L"SoluthmSkinEditor";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hbrBackground=static_cast<HBRUSH>(GetStockObject(LTGRAY_BRUSH));RegisterClassW(&c);c.lpfnWndProc=canvasProc;c.lpszClassName=L"SoluthmSkinCanvas";RegisterClassW(&c);
+ mainWindow=CreateWindowW(L"SoluthmSkinEditor",L"Soluthm Skin Editor",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,50,50,1450,940,nullptr,nullptr,instance,nullptr);
  const wchar_t* buttons[]={L"새 스킨",L"열기",L"저장",L"다른 이름",L"내보내기",L"이미지 +",L"텍스트 +",L"숫자 +",L"Undo",L"Redo",L"미리보기",L"속성 적용",L"중앙",L"격자"};
  for(int i=0;i<14;++i)CreateWindowW(L"BUTTON",buttons[i],WS_CHILD|WS_VISIBLE|WS_TABSTOP,5+i*100,5,96,30,mainWindow,reinterpret_cast<HMENU>(INT_PTR(i+1)),instance,nullptr);
  screenBox=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,5,45,220,130,mainWindow,reinterpret_cast<HMENU>(101),instance,nullptr);for(auto name:{L"play",L"result",L"select"})SendMessageW(screenBox,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));SendMessageW(screenBox,CB_SETCURSEL,2,0);
@@ -169,7 +169,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){CoInitializeEx(
  CreateWindowW(L"BUTTON",L"빈 박스 +",WS_CHILD|WS_VISIBLE,835,44,115,30,mainWindow,reinterpret_cast<HMENU>(15),instance,nullptr);
  CreateWindowW(L"BUTTON",L"색상 선택",WS_CHILD|WS_VISIBLE,910,850,175,30,mainWindow,reinterpret_cast<HMENU>(16),instance,nullptr);
  CreateWindowW(L"BUTTON",L"애니메이션 트랙 편집...",WS_CHILD|WS_VISIBLE|WS_TABSTOP,5,45+775+30,220,28,mainWindow,reinterpret_cast<HMENU>(38),instance,nullptr);
- canvas=CreateWindowW(L"SevenManiaSkinCanvas",L"",WS_CHILD|WS_VISIBLE,235,80,850,765,mainWindow,nullptr,instance,nullptr);
+ canvas=CreateWindowW(L"SoluthmSkinCanvas",L"",WS_CHILD|WS_VISIBLE,235,80,850,765,mainWindow,nullptr,instance,nullptr);
  for(size_t i=0;i<keys.size();++i){auto propertyLabel=CreateWindowW(L"STATIC",keys[i]==L"cornerRadius"?L"모서리 반경 (px)":keys[i].c_str(),WS_CHILD|WS_VISIBLE,1095,45+int(i)*31,300,18,mainWindow,nullptr,instance,nullptr);if(keys[i]==L"cornerRadius")cornerRadiusLabel=propertyLabel;edits.push_back(CreateWindowExW(WS_EX_CLIENTEDGE,(keys[i]==L"binding"||keys[i]==L"boxMode"||keys[i]==L"font")?L"COMBOBOX":L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|((keys[i]==L"binding"||keys[i]==L"boxMode"||keys[i]==L"font")?CBS_DROPDOWN:ES_AUTOHSCROLL),1095,58+int(i)*31,300,(keys[i]==L"binding"||keys[i]==L"boxMode"||keys[i]==L"font")?120:20,mainWindow,nullptr,instance,nullptr));}
  doc.fresh();prepare();refresh();
  if(wcsstr(GetCommandLineW(),L"--smoke")){
@@ -179,7 +179,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){CoInitializeEx(
         Document savedDoc=doc;doc.open(fixture);doc.screen="play";selected=0;
         HudImageDialog panel;panel.working=doc;panel.element=0;bool applied=false;
         panel.commit=[&](const Document& next){doc=next;prepare();applied=true;};
-        WNDCLASSW type{};type.lpfnWndProc=HudImageDialog::proc;type.hInstance=instance;type.lpszClassName=L"SevenManiaHudSmoke";RegisterClassW(&type);
+        WNDCLASSW type{};type.lpfnWndProc=HudImageDialog::proc;type.hInstance=instance;type.lpszClassName=L"SoluthmHudSmoke";RegisterClassW(&type);
         auto window=CreateWindowW(type.lpszClassName,L"HUD smoke",WS_POPUP,0,0,775,690,mainWindow,nullptr,instance,&panel);if(!window)throw std::runtime_error("HUD editor controls");
         const auto output=std::filesystem::current_path()/L"Validation/Editor";std::filesystem::create_directories(output);auto archive=detail::readZip(fixture,{});
         write(output/L"hud-import.png",*archive.at("assets/images/pgreat.png"));importHudImage(panel.working,0,0,output/L"hud-import.png");

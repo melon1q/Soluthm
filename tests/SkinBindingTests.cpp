@@ -1,8 +1,8 @@
 ﻿#include "../src/Main.cpp"
 #include "SkinRenderTestSupport.h"
-#include "skin/SevenManiaSkinData.h"
+#include "skin/SoluthmSkinData.h"
 
-using namespace sevenmania::skin;
+using namespace soluthm::skin;
 using namespace skin_test;
 #include "AsyncPlaybackIntegration.inl"
 namespace {
@@ -121,50 +121,50 @@ void integration(const std::filesystem::path& packagePath,const std::filesystem:
     {SongIntroOverlay intro;bms::Chart song;song.title=L"Intro 日本語 한글";song.subtitle=L"Subtitle";intro.prepare(song,RECT{10,10,310,350},1100,nullptr);intro.start();surface.target->BeginDraw();surface.target->Clear(D2D1::ColorF(0,0,0));intro.draw(surface.target.Get());hr(surface.target->EndDraw());surface.context->CopyResource(surface.staging.Get(),surface.texture.Get());D3D11_MAPPED_SUBRESOURCE mapped{};hr(surface.context->Map(surface.staging.Get(),0,D3D11_MAP_READ,0,&mapped));const auto pixel=*reinterpret_cast<const uint32_t*>(static_cast<const BYTE*>(mapped.pData)+20*mapped.RowPitch+20*4);surface.context->Unmap(surface.staging.Get(),0);require(pixel==0xff12171e,"Deferred intro GPU upload missing");require(intro.alpha()>0,"GPU intro inactive");}
 
     gPlayRecordsFile=output/L"capture-records.ini";DeleteFileW(gPlayRecordsFile.c_str());gPlayRecords.clear();
-    gCharts.clear();bms::Chart chart;chart.title=L"SevenMania 한글 日本語";chart.artist=L"작곡가 / Artist";
+    gCharts.clear();bms::Chart chart;chart.title=L"Soluthm 한글 日本語";chart.artist=L"작곡가 / Artist";
     chart.path=output/L"sample.bms";chart.playLevel=L"13.5";chart.initialBpm=150.25;chart.mode=bms::ChartMode::SevenKey;
     chart.tempos={{0,150.25},{10,180.5}};gCharts.push_back(chart);rebuildChartRecordKeys();gSongSelection.rebuild(gCharts);gSongSelection.selectGroup(0);
     gActiveChartIndex=0;gPlaying=false;gShowingResult=false;gLoading=false;gStartupSplash=false;
     gNoteSpeed=6.25;gGrooveGaugeMode=GrooveGaugeMode::Hard;gJudgementProfile=JudgementProfile::Easy;
-    captureSevenManiaSkinData(provider);
+    captureSoluthmSkinData(provider);
     require(std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordBestScore))=="NO RECORD"&&
         std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordBestRank)).empty()&&
         std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordClearType)).empty()&&
         std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordMaxCombo)).empty(),"No-record selection preview is not clean");
-    savePlayRecord(chart.path,true,184,934382);captureSevenManiaSkinData(provider);
+    savePlayRecord(chart.path,true,184,934382);captureSoluthmSkinData(provider);
     require(std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordBestScore))=="BEST 934,382"&&
         std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordBestRank))=="RANK AAA"&&
         std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordClearType))=="CLEAR"&&
         std::get<std::string>(provider.snapshot().value(BindingId::SelectRecordMaxCombo))=="MAX COMBO 184","Selection record fields were not split correctly");
-    gPlayRecords.erase(normalizedRecordPath(chart.path));captureSevenManiaSkinData(provider);
+    gPlayRecords.erase(normalizedRecordPath(chart.path));captureSoluthmSkinData(provider);
     require(std::get<std::string>(provider.snapshot().value(BindingId::SelectSpeedText))=="6.25x"&&
         std::get<std::string>(provider.snapshot().value(BindingId::SelectGaugeMode))=="HARD"&&
         std::get<std::string>(provider.snapshot().value(BindingId::SelectJudgementText))=="EASY","Actual select settings capture stale");
     require(!renderer.prepare(loaded.package,ScreenKind::Select,surface.target.Get()),"Select prepare failed");
     require(!renderer.update(&provider.snapshot()),"Select update failed");
-    require(renderer.displayText("title")=="SevenMania 한글 日本語"&&renderer.displayText("level")=="13.5","Actual chart binding failed");
+    require(renderer.displayText("title")=="Soluthm 한글 日本語"&&renderer.displayText("level")=="13.5","Actual chart binding failed");
     require(renderer.displayText("bpm")=="150.2"&&renderer.diagnostics().size()==1,"BPM/default diagnostics failed");
     auto selectPixels=surface.render(renderer);require(std::any_of(selectPixels.begin(),selectPixels.end(),[](auto p){return p!=0&&p!=255;}),"Text pixels missing");
     save(output/L"select.png",selectPixels,640,360);
     const auto stats=renderer.stats();
-    for(int i=0;i<100;++i){captureSevenManiaSkinData(provider);require(!renderer.update(&provider.snapshot()),"Repeated update failed");}
+    for(int i=0;i<100;++i){captureSoluthmSkinData(provider);require(!renderer.update(&provider.snapshot()),"Repeated update failed");}
     require(renderer.stats().textUploads==stats.textUploads&&renderer.stats().textLayouts==stats.textLayouts,"Unchanged text recreated resources");
     require(surface.render(renderer)==selectPixels,"Unchanged text pixels changed");
-    gCharts[0].genre=L"Test Genre";captureSevenManiaSkinData(provider);require(std::get<std::string>(provider.snapshot().value(BindingId::SongGenre))=="Test Genre","Genre capture failed");
-    gCharts[0].playLevel=L"unranked";captureSevenManiaSkinData(provider);renderer.update(&provider.snapshot());
+    gCharts[0].genre=L"Test Genre";captureSoluthmSkinData(provider);require(std::get<std::string>(provider.snapshot().value(BindingId::SongGenre))=="Test Genre","Genre capture failed");
+    gCharts[0].playLevel=L"unranked";captureSoluthmSkinData(provider);renderer.update(&provider.snapshot());
     require(renderer.displayText("level")=="--"&&renderer.displayText("level-raw")=="unranked","Nonnumeric level synthesized");
     gCharts[0].playLevel=L"13.5";
     gPlaybackLoad.begin();gPlaybackLoad.resourcesLoaded();require(gPlaybackLoad.beginPreparation(),"Skin preparation transition");
-    captureSevenManiaSkinData(provider);require(provider.snapshot().screen()==ScreenKind::Play&&!gPlaying,"Preparation skin used select snapshot");
+    captureSoluthmSkinData(provider);require(provider.snapshot().screen()==ScreenKind::Play&&!gPlaying,"Preparation skin used select snapshot");
     require(!renderer.prepare(loaded.package,ScreenKind::Play,surface.target.Get())&&!renderer.update(&provider.snapshot()),"Preparation skin invalid");
-    surface.render(renderer);require(gPlaybackLoad.ready(),"Skin ready transition");captureSevenManiaSkinData(provider);require(provider.snapshot().screen()==ScreenKind::Play&&!gPlaying,"Ready skin used select snapshot");gPlaybackLoad.reset();
+    surface.render(renderer);require(gPlaybackLoad.ready(),"Skin ready transition");captureSoluthmSkinData(provider);require(provider.snapshot().screen()==ScreenKind::Play&&!gPlaying,"Ready skin used select snapshot");gPlaybackLoad.reset();
     gPlaying=true;gPaused=false;gPlayhead=12;gResultScore.reset(10);gFeedback.reset();gGrooveGauge.configure(10,GrooveGaugeMode::Normal);
     showTimingJudgement(TimingJudgement::PGreat);gFeedback.addCombo(1);
     const auto score=gResultScore.value();const auto gauge=gGrooveGauge.value();const auto combo=gFeedback.combo();
-    captureSevenManiaSkinData(provider);
+    captureSoluthmSkinData(provider);
     require(gResultScore.value()==score&&gGrooveGauge.value()==gauge&&gFeedback.combo()==combo,"Capture mutated gameplay");
     for(const auto mode:{GrooveGaugeMode::Normal,GrooveGaugeMode::Easy,GrooveGaugeMode::Hard}){
-        gGrooveGaugeMode=mode;captureSevenManiaSkinData(provider);
+        gGrooveGaugeMode=mode;captureSoluthmSkinData(provider);
         const std::string name=mode==GrooveGaugeMode::Hard?"HARD":mode==GrooveGaugeMode::Easy?"EASY":"NORMAL";
         require(std::get<std::string>(provider.snapshot().value(BindingId::PlayGaugeMode))==name,"Actual gauge mode capture incorrect");
         require(gGrooveGauge.value()==gauge,"Gauge label capture changed gauge amount");
@@ -173,17 +173,17 @@ void integration(const std::filesystem::path& packagePath,const std::filesystem:
     require(!renderer.prepare(loaded.package,ScreenKind::Play,surface.target.Get())&&!renderer.update(&provider.snapshot()),"Play prepare failed");
     require(renderer.displayText("score")=="0,100,000"&&renderer.displayText("combo")=="1"&&renderer.displayText("judgement")=="GREAT"&&renderer.displayText("bpm")=="180.5","Actual play state mismatch");
     auto playPixels=surface.render(renderer);save(output/L"play-before.png",playPixels,640,360);
-    showTimingJudgement(TimingJudgement::PGreat,0);captureSevenManiaSkinData(provider);
+    showTimingJudgement(TimingJudgement::PGreat,0);captureSoluthmSkinData(provider);
     require(std::get<std::int64_t>(provider.snapshot().value(BindingId::PlayJudgementGrade))==0&&std::get<double>(provider.snapshot().value(BindingId::PlayJudgementAge))>=0,"Raw PGREAT/age capture failed");
-    showTimingJudgement(TimingJudgement::Great,0);captureSevenManiaSkinData(provider);
+    showTimingJudgement(TimingJudgement::Great,0);captureSoluthmSkinData(provider);
     require(std::get<std::int64_t>(provider.snapshot().value(BindingId::PlayJudgementGrade))==1,"PGREAT/GREAT images cannot distinguish actual grade");
-    showTimingJudgement(TimingJudgement::Good);gFeedback.addCombo(1);gPaused=true;captureSevenManiaSkinData(provider);
+    showTimingJudgement(TimingJudgement::Good);gFeedback.addCombo(1);gPaused=true;captureSoluthmSkinData(provider);
     require(!renderer.update(&provider.snapshot()),"Changed play update failed");
     require(renderer.displayText("score")=="0,150,000"&&renderer.displayText("paused")=="true"&&renderer.displayText("judgement")=="GOOD","Score update not reflected");
     auto updated=surface.render(renderer);require(updated!=playPixels,"Changed score did not change pixels");save(output/L"play-after.png",updated,640,360);
-    gJudgementUntil={};captureSevenManiaSkinData(provider);renderer.update(&provider.snapshot());require(renderer.displayText("judgement")=="--","Expired HUD judgement persisted");
+    gJudgementUntil={};captureSoluthmSkinData(provider);renderer.update(&provider.snapshot());require(renderer.displayText("judgement")=="--","Expired HUD judgement persisted");
     gPlaying=false;gShowingResult=true;gResultGaugeCleared=true;gResultGaugeFailed=false;gPractice.enabled=false;
-    captureSevenManiaSkinData(provider);
+    captureSoluthmSkinData(provider);
     require(!renderer.update(&provider.snapshot())&&renderer.displayText("score").empty(),"Old play score leaked into result snapshot");
     require(!renderer.prepare(loaded.package,ScreenKind::Result,surface.target.Get())&&!renderer.update(&provider.snapshot()),"Result prepare failed");
     require(renderer.displayText("score")=="150,000"&&renderer.displayText("rank")=="F"&&renderer.displayText("max-combo")=="2"&&renderer.displayText("clear")=="CLEAR","Actual result values failed");
@@ -198,11 +198,11 @@ void integration(const std::filesystem::path& packagePath,const std::filesystem:
         surface.render(renderer);renderer.unload();
     }
     require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handlesBefore+2,"Repeated text load leaked GDI handles");
-    gCharts.clear();gSongSelection.clear();gShowingResult=false;captureSevenManiaSkinData(provider);
+    gCharts.clear();gSongSelection.clear();gShowingResult=false;captureSoluthmSkinData(provider);
     require(std::holds_alternative<std::monostate>(provider.snapshot().value(BindingId::SongTitle)),"Deleted chart left a borrowed reference");
     gWindow=CreateWindowExW(0,L"STATIC",L"Skin capture owner test",WS_POPUP,0,0,10,10,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     require(gWindow!=nullptr,"Thread ownership test window failed");
-    bool captured=true;std::thread worker([&]{captured=captureSevenManiaSkinData(provider);});worker.join();
+    bool captured=true;std::thread worker([&]{captured=captureSoluthmSkinData(provider);});worker.join();
     require(!captured,"Worker thread read live game data");DestroyWindow(gWindow);gWindow=nullptr;
     styles(*loaded.package,surface,output);
     gFeedback.reset();gPaused=false;

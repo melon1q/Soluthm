@@ -39,7 +39,7 @@
 기반으로 했다. 2026-11-11 확인한 참조 커밋은
 `43073536893d7a95be42a85044ffa91143c053a9`이다. 계산기는 해당 구현을 변형한 코드이며 GPL-3.0-only
 표시와 원본 라이선스 사본 `docs/licenses/beatoraja-GPL-3.0.txt`를 포함한다.
-배포 또는 통합 전에 SevenMania 전체의 라이선스 호환성과 소스 제공 의무를
+배포 또는 통합 전에 Soluthm 전체의 라이선스 호환성과 소스 제공 의무를
 확인해야 한다. 이 문서는 프로젝트 전체의 라이선스를 지정하지 않는다.
 
 ## 수행한 검증과 남은 작업
@@ -88,7 +88,7 @@ EMPTY_POOR 구분, 최대·최소값, 생존형 실패 후 회복 불가, HARD�
 동일하다는 의미가 아니다. `lr2oraja`는 독립적으로 검증된 세 번째 계산
 프로필이다. 일반 플레이의 LR2oraja 시험은 미기입 BMS TOTAL과 BMSON 1.0
 상대 TOTAL에 LR2oraja 기준 기본값을 사용한다. 연습 모드에서는 기존
-SevenMania의 TOTAL 처리를 유지하며 기준 구동기와 비교하지 못했다.
+Soluthm의 TOTAL 처리를 유지하며 기준 구동기와 비교하지 못했다.
 시험 경로에서는 각 판정·지뢰·HCN 틱 직후 전환을 평가한다. 참조 구현의
 프레임 처리 시점과 차이가 있으므로 동시 입력에서의 완전 일치는 미검증이다.
 
@@ -113,3 +113,36 @@ WASAPI 시작과 지뢰 입력 검사를 지난 뒤 CPU/GPU 노트 픽셀 비교
 TOTAL 처리, LR2oraja 검증, Gauge Auto Shift의 게임 연결, 플레이 실패와
 코스 진행, 스킨/UI, 결과·기록 마이그레이션, 기준 구동기와의 이벤트별
 대조 및 회귀 테스트. 이 항목은 구현된 것으로 간주하지 않는다.
+
+## 게임에서 고르는 beatoraja 게이지 (2026-12-02)
+
+설정의 게이지 모드에 **ASSIST EASY**, **EX-HARD**, **HAZARD**가 생겼다(저장값 6·7·8). 설정 화면에서는 "게이지 모드" 줄 아래의 "특수 게이지" 줄(DEATH, P-ATK, G-ATK, ASSIST, EX-HARD, HAZARD)로 고르고, 곡 선택의 게이지 메뉴에서도 돌릴 수 있다.
+이 세 게이지만 위 독립 게이지 계산기(`IndependentGauge.h`, 7키 표)로 돌아가고, NORMAL·EASY·HARD·DEATH·P/G-ATTACK은 예전 게이지 그대로라서 기존 기록과 비교가 유지된다.
+
+| 게이지 | 시작 | 클리어 | 실패 |
+|---|---|---|---|
+| ASSIST EASY | 20% | 60% 이상 | 없음 |
+| EX-HARD | 100% | 0% 초과 | 0% |
+| HAZARD | 100% | 0% 초과 | 0% (BAD·POOR 한 번에 100% 감소) |
+
+- 램프: ASSIST EASY 클리어는 ASSIST EASY 램프, EX-HARD와 HAZARD는 EX-HARD 램프(HAZARD 전용 램프는 없다). 풀콤보·퍼펙트는 평소처럼 위로 올라간다.
+- HAZARD는 LR2 DEATH와 거의 같다(BAD·POOR 즉사). 차이는 DEATH가 2% 미만에서 끝나는 반면 HAZARD는 0%에서 끝난다는 것과 GREAT·GOOD의 증감이다.
+- LR2 스킨의 게이지 버튼(40)은 6칸이라 ASSIST EASY는 EASY 칸, EX-HARD는 SURVIVAL 칸, HAZARD는 DEATH 칸으로 보인다. 버튼 클릭은 LR2의 6가지만 돈다. 새 게이지는 설정 화면이나 곡 선택의 게이지 메뉴에서 고른다.
+- 노트가 없는 차트나 채보가 게이지를 정한 차트에서는 계산기를 쓰지 않고 가장 가까운 예전 게이지(ASSIST EASY는 EASY, 나머지는 HARD)로 돈다.
+- 단위 코스(`grade`)에서는 ASSIST EASY도 EASY처럼 NORMAL로 바뀐다.
+- `--gauge-compat-test` 시험 모드와 달리 이 게이지로 한 플레이는 기록과 리플레이로 남는다.
+
+### 키 모드별 표 (DP·PMS)
+
+ASSIST EASY·EX-HARD·HAZARD는 차트의 키 모드에 따라 beatoraja의 `GaugeProperty` 표를 쓴다(2026-12-02에 beatoraja `master`의 `GaugeProperty.java`·`BMSPlayerRule.java`를 읽고 옮겼다).
+
+| 키 모드 | 표 | 달라지는 점 |
+|---|---|---|
+| 7K·14K와 그 밖 | SEVENKEYS | 위 표 그대로 (ASSIST EASY 클리어 60%, EASY·NORMAL 80%) |
+| 5K·10K | FIVEKEYS | 클리어 ASSIST EASY 50%, EASY·NORMAL 75%. HARD·EX-HARD는 회복이 없고 EX-HARD 감소가 −10/−20, 곡의 TOTAL·노트 수에 따른 감소 보정이 붙는다 |
+| 9K (PMS) | PMS | 시작 30%, 클리어 ASSIST EASY 65%, EASY·NORMAL 85%. 감소량과 EX-HARD(−10/−15)가 다르다 |
+
+- **DP는 SP와 같은 표다.** beatoraja에 DP 전용 게이지 표는 없다(10K는 5K 표, 14K는 7K 표). 그래서 "DP 전용 규칙"은 구현할 것이 없다.
+- **적용 범위:** 이 표는 위의 세 게이지에만 적용된다. NORMAL·EASY·HARD(예전 게이지)와 DEATH·ATTACK은 키 모드와 상관없이 지금 규칙 그대로이므로 PMS·5K에서 beatoraja 값과 다르다. 기존 기록과 비교가 끊기지 않게 일부러 바꾸지 않았다.
+- **beatoraja와 다른 점:** PMS의 ASSIST EASY·EASY·NORMAL은 beatoraja에서 120%까지 오르지만 여기서는 100%에서 멈춘다(게이지 막대와 결과 화면이 0~100%를 가정한다). 빈 POOR(노트 없는 곳을 친 판정)는 판정에 없어서 표의 마지막 열은 쓰지 않는다.
+- 24K 건반 모드(KEYBOARD 표)는 이 플레이어가 지원하지 않는다.

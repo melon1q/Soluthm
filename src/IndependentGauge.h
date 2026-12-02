@@ -5,9 +5,11 @@
 #include <cmath>
 #include <cstddef>
 
-namespace sevenmania::independent_gauge {
+namespace soluthm::independent_gauge {
 
-enum class Profile { SevenKeys, BeatorajaLR2, LR2oraja };
+// SevenKeys, FiveKeys and Pms are beatoraja's GaugeProperty SEVENKEYS, FIVEKEYS and PMS (beatoraja chooses FIVEKEYS for
+// 5K and 10K, SEVENKEYS for 7K and 14K, PMS for 9K); BeatorajaLR2 and LR2oraja are the LR2 rules.
+enum class Profile { SevenKeys, BeatorajaLR2, LR2oraja, FiveKeys, Pms };
 enum class Kind {
     AssistEasy, Easy, Normal, Hard, ExHard, Hazard, Class, ExClass, ExHardClass
 };
@@ -19,7 +21,7 @@ public:
     bool configure(Profile profile, double total, std::size_t notes) noexcept {
         values_.fill(0.0f);
         ready_ = false;
-        if ((profile != Profile::SevenKeys && profile != Profile::BeatorajaLR2 && profile != Profile::LR2oraja) ||
+        if (static_cast<int>(profile) < 0 || static_cast<int>(profile) > static_cast<int>(Profile::Pms) ||
             !std::isfinite(total) || total <= 0.0 || notes == 0) {
             return false;
         }
@@ -32,7 +34,7 @@ public:
             ? std::max(lr2orajaTotalFactor(total), lr2orajaNoteFactor(notes))
             : std::max(totalDamageFactor(total), noteDamageFactor(notes));
         for (std::size_t i = 0; i < count; ++i) {
-            values_[i] = i < 3 ? 20.0f : 100.0f;
+            values_[i] = i < 3 ? (profile == Profile::Pms ? 30.0f : 20.0f) : 100.0f;
         }
         ready_ = true;
         return true;
@@ -41,16 +43,18 @@ public:
     void apply(Event event, float rate = 1.0f) noexcept {
         const auto e = static_cast<std::size_t>(event);
         if (!ready_ || e >= eventCount || !std::isfinite(rate) || rate < 0.0f) return;
-        const auto& table = profile_ == Profile::SevenKeys ? sevenKeys : lr2;
+        const auto& table = profile_ == Profile::SevenKeys ? sevenKeys : profile_ == Profile::FiveKeys ? fiveKeys :
+            profile_ == Profile::Pms ? pms : lr2;
         for (std::size_t i = 0; i < count; ++i) {
             if (values_[i] <= 0.0f) continue;
             double delta = static_cast<double>(table[i][e]) * rate;
             if (delta > 0.0) {
                 if (i < 3) delta *= totalPerNote_;
-                else if (profile_ == Profile::SevenKeys && (i == 3 || i == 4))
+                else if (beatorajaGain() && (i == 3 || i == 4))
                     delta *= hardGain_;
             } else if (delta < 0.0) {
-                if (profile_ != Profile::SevenKeys && (i == 3 || i == 4))
+                // MODIFY_DAMAGE: LR2's HARD and EX-HARD, and beatoraja's 5-key EX-HARD.
+                if ((lr2Rules() && (i == 3 || i == 4)) || (profile_ == Profile::FiveKeys && i == 4))
                     delta *= lr2Damage_;
                 delta *= guts(i, values_[i]);
             }
@@ -72,11 +76,19 @@ public:
         return i < count ? values_[i] : 0.0f;
     }
 
+    // The value that clears the gauge: ASSIST EASY, EASY and NORMAL need their border, the rest only to stay alive.
+    float border(Kind kind) const noexcept {
+        const auto i = static_cast<std::size_t>(kind);
+        if (i >= 3) return 0.0f;
+        if (profile_ == Profile::FiveKeys) return i == 0 ? 50.0f : 75.0f;
+        if (profile_ == Profile::Pms) return i == 0 ? 65.0f : 85.0f;
+        return i == 0 ? 60.0f : 80.0f;
+    }
+
     bool qualified(Kind kind) const noexcept {
         const auto i = static_cast<std::size_t>(kind);
         if (!ready_ || i >= count || values_[i] <= 0.0f) return false;
-        const float border = i == 0 ? 60.0f : i < 3 ? 80.0f : 0.0f;
-        return values_[i] >= border;
+        return values_[i] >= border(kind);
     }
 
     // Intended for controlled state setup. A failed gauge cannot be revived.
@@ -113,6 +125,35 @@ private:
         {{.1f, .1f, .05f, -6, -10, -2}},
         {{.1f, .1f, .05f, -12, -20, -2}}
     }};
+
+    // beatoraja's PMS gauges also run to 120 for ASSIST EASY, EASY and NORMAL; this player stops at 100 like the others
+    // so the gauge bar and results keep their 0-100 range.
+    inline static constexpr Table fiveKeys{{
+        {{1, 1, .5f, -1.5f, -3, -.5f}},
+        {{1, 1, .5f, -1.5f, -4.5f, -1}},
+        {{1, 1, .5f, -3, -6, -2}},
+        {{0, 0, 0, -5, -10, -5}},
+        {{0, 0, 0, -10, -20, -10}},
+        {{0, 0, 0, -100, -100, -100}},
+        {{.01f, .01f, 0, -.5f, -1, -.5f}},
+        {{.01f, .01f, 0, -1, -2, -1}},
+        {{.01f, .01f, 0, -2.5f, -5, -2.5f}}
+    }};
+    inline static constexpr Table pms{{
+        {{1, 1, .5f, -1, -2, -2}},
+        {{1, 1, .5f, -1, -3, -3}},
+        {{1, 1, .5f, -2, -6, -6}},
+        {{.15f, .12f, .03f, -5, -10, -10}},
+        {{.15f, .06f, 0, -10, -15, -15}},
+        {{.15f, .06f, 0, -100, -100, -100}},
+        {{.15f, .12f, .06f, -1.5f, -3, -3}},
+        {{.15f, .12f, .03f, -3, -6, -6}},
+        {{.15f, .06f, 0, -5, -10, -10}}
+    }};
+
+    bool lr2Rules() const noexcept { return profile_ == Profile::BeatorajaLR2 || profile_ == Profile::LR2oraja; }
+    // The profiles whose HARD and EX-HARD recovery is capped by the chart's TOTAL (beatoraja LIMIT_INCREMENT).
+    bool beatorajaGain() const noexcept { return profile_ == Profile::SevenKeys || profile_ == Profile::Pms; }
 
     static constexpr float minimum(std::size_t i) noexcept { return i < 3 ? 2.0f : 0.0f; }
 
@@ -151,12 +192,12 @@ private:
     }
 
     double guts(std::size_t i, float before) const noexcept {
-        if (profile_ == Profile::SevenKeys && (i == 3 || i == 6)) {
+        if (beatorajaGain() && (i == 3 || i == 6)) {
             const float step = i == 3 ? 10.0f : 5.0f;
             for (int n = 1; n <= 5; ++n)
                 if (before < step * n) return 0.3 + 0.1 * n;
         }
-        if (profile_ != Profile::SevenKeys && (i == 3 || i == 6 || i == 7) &&
+        if (lr2Rules() && (i == 3 || i == 6 || i == 7) &&
             before < (profile_ == Profile::LR2oraja ? 32.0f : 30.0f))
             return 0.6;
         return 1.0;
@@ -180,4 +221,4 @@ private:
     bool ready_ = false;
 };
 
-} // namespace sevenmania::independent_gauge
+} // namespace soluthm::independent_gauge

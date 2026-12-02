@@ -297,7 +297,10 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     std::set<int> channels;
     int player = 0, lnType = 1;
     static const uint64_t sessionSeed = (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
-    BmsControlFlow control((seed_ ? seed_ : sessionSeed) ^ std::hash<std::wstring>{}(toLower(std::filesystem::absolute(path).lexically_normal().wstring())));
+    chart.controlSeed = replaySeeds_ ? replaySeeds_->first
+        : (seed_ ? seed_ : sessionSeed) ^ std::hash<std::wstring>{}(toLower(std::filesystem::absolute(path).lexically_normal().wstring()));
+    chart.optionSeed = replaySeeds_ ? replaySeeds_->second : (seed_ ? seed_ : sessionSeed) ^ std::hash<std::wstring>{}(path.wstring());
+    BmsControlFlow control(chart.controlSeed);
     int objectBase = 36;
     const auto idKey = [&](std::wstring id) { return objectBase == 62 ? id : toLower(std::move(id)); };
     const auto unquote = [](std::wstring value) {
@@ -719,7 +722,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     }
 
     for(auto& note:chart.notes) note.mode=chart.longNoteMode;
-    applyStaticOptions(chart,(seed_?seed_:sessionSeed)^std::hash<std::wstring>{}(path.wstring()),result.errors);
+    applyStaticOptions(chart,chart.optionSeed,result.errors);
     std::set<std::wstring> needed;
     for (const auto& n : chart.notes) {needed.insert(n.sampleId);if(!n.endSampleId.empty()) needed.insert(n.endSampleId);}
     for(const auto& n:chart.invisible) needed.insert(n.sampleId);

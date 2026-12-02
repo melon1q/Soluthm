@@ -7,7 +7,41 @@
 #include <string>
 #include <optional>
 
-enum class GrooveGaugeMode : int { Normal, Easy, Hard };
+// Saved as an int ([Gameplay] GrooveGaugeMode), so new modes go at the end.
+// ASSIST EASY, EX-HARD and HAZARD are beatoraja's: they run on the independent gauge bank (IndependentGauge.h,
+// the 7-key table) rather than on the native gauge below. NORMAL, EASY and HARD stay native.
+enum class GrooveGaugeMode : int { Normal, Easy, Hard, Death, PAttack, GAttack, AssistEasy, ExHard, Hazard };
+inline constexpr int grooveGaugeModeCount = 9;
+inline constexpr bool bankGauge(GrooveGaugeMode mode) noexcept {
+    return mode==GrooveGaugeMode::AssistEasy||mode==GrooveGaugeMode::ExHard||mode==GrooveGaugeMode::Hazard;
+}
+
+// LR2's DEATH, P.ATTACK and G.ATTACK (OpenLR2 LR2f.cpp as summarised in nulltask/be-music#142): they start
+// at 100% like SURVIVAL and the play ends once the gauge drops below 2%.
+inline constexpr bool lr2AttackGauge(GrooveGaugeMode mode) noexcept {
+    return mode==GrooveGaugeMode::Death||mode==GrooveGaugeMode::PAttack||mode==GrooveGaugeMode::GAttack;
+}
+// Gauges that start full and fail when empty: the skin's hard gauge (red bar, LR2 option 43, gauge chart 1).
+inline constexpr bool survivalGauge(GrooveGaugeMode mode) noexcept {
+    return mode==GrooveGaugeMode::Hard||mode==GrooveGaugeMode::ExHard||mode==GrooveGaugeMode::Hazard||lr2AttackGauge(mode);
+}
+// LR2's clear lamp for a clear on the gauge: P.ATTACK and G.ATTACK count as HARD, DEATH as NORMAL.
+inline constexpr bool hardClearGauge(GrooveGaugeMode mode) noexcept {
+    return mode==GrooveGaugeMode::Hard||mode==GrooveGaugeMode::PAttack||mode==GrooveGaugeMode::GAttack;
+}
+inline const wchar_t* grooveGaugeModeName(GrooveGaugeMode mode) noexcept {
+    switch(mode) {
+    case GrooveGaugeMode::Easy: return L"EASY";
+    case GrooveGaugeMode::Hard: return L"HARD";
+    case GrooveGaugeMode::Death: return L"DEATH";
+    case GrooveGaugeMode::PAttack: return L"P-ATTACK";
+    case GrooveGaugeMode::GAttack: return L"G-ATTACK";
+    case GrooveGaugeMode::AssistEasy: return L"ASSIST EASY";
+    case GrooveGaugeMode::ExHard: return L"EX-HARD";
+    case GrooveGaugeMode::Hazard: return L"HAZARD";
+    default: return L"NORMAL";
+    }
+}
 
 class GrooveGauge {
     double value_ = 20.0;
@@ -17,29 +51,40 @@ class GrooveGauge {
     double total_ = 200;
     bool authored_{},failAtZero_{};double initial_=20,clear_=80;
     std::array<double,5> awards_{};
-    sevenmania::independent_gauge::Bank compat_{};
-    sevenmania::independent_gauge::Selector compatShift_{};
-    sevenmania::independent_gauge::Mode compatShiftMode_{sevenmania::independent_gauge::Mode::None};
-    sevenmania::independent_gauge::Kind compatBottom_{sevenmania::independent_gauge::Kind::AssistEasy};
-    sevenmania::independent_gauge::Profile compatProfile_{sevenmania::independent_gauge::Profile::SevenKeys};
-    std::optional<sevenmania::independent_gauge::Kind> compatOverride_{};
+    soluthm::independent_gauge::Bank compat_{};
+    soluthm::independent_gauge::Selector compatShift_{};
+    soluthm::independent_gauge::Mode compatShiftMode_{soluthm::independent_gauge::Mode::None};
+    soluthm::independent_gauge::Kind compatBottom_{soluthm::independent_gauge::Kind::AssistEasy};
+    soluthm::independent_gauge::Profile compatProfile_{soluthm::independent_gauge::Profile::SevenKeys};
+    std::optional<soluthm::independent_gauge::Kind> compatOverride_{};
+    soluthm::independent_gauge::Profile rules_{soluthm::independent_gauge::Profile::SevenKeys}; // the chart's key mode
     bool compatEnabled_{}, compatActive_{};
-    sevenmania::independent_gauge::Kind selectedCompatKind() const {
-        using sevenmania::independent_gauge::Kind;
+    soluthm::independent_gauge::Kind selectedCompatKind() const {
+        using soluthm::independent_gauge::Kind;
         if(compatOverride_)return *compatOverride_;
-        return mode_==GrooveGaugeMode::Easy?Kind::Easy:mode_==GrooveGaugeMode::Hard?Kind::Hard:Kind::Normal;
+        switch(mode_) {
+        case GrooveGaugeMode::AssistEasy:return Kind::AssistEasy;
+        case GrooveGaugeMode::Easy:return Kind::Easy;
+        case GrooveGaugeMode::Hard:return Kind::Hard;
+        case GrooveGaugeMode::ExHard:return Kind::ExHard;
+        case GrooveGaugeMode::Hazard:return Kind::Hazard;
+        default:return Kind::Normal;
+        }
     }
 public:
     void setCompatibilityEnabled(bool enabled) { compatEnabled_=enabled; }
-    void setCompatibilityTrialOptions(std::optional<sevenmania::independent_gauge::Kind> selected,
-        sevenmania::independent_gauge::Mode mode, sevenmania::independent_gauge::Kind bottom,
-        sevenmania::independent_gauge::Profile profile=sevenmania::independent_gauge::Profile::SevenKeys) {
+    // Which beatoraja gauge table the ASSIST EASY, EX-HARD and HAZARD gauges use (the chart's key mode). The
+    // compatibility trial's own profile takes precedence while it is on. Takes effect from the next reset().
+    void setChartRules(soluthm::independent_gauge::Profile rules) { rules_=rules; }
+    void setCompatibilityTrialOptions(std::optional<soluthm::independent_gauge::Kind> selected,
+        soluthm::independent_gauge::Mode mode, soluthm::independent_gauge::Kind bottom,
+        soluthm::independent_gauge::Profile profile=soluthm::independent_gauge::Profile::SevenKeys) {
         compatOverride_=selected;compatShiftMode_=mode;compatBottom_=bottom;compatProfile_=profile;
     }
     bool compatibilityActive() const { return compatActive_; }
-    bool usesLr2orajaTrial() const {return compatEnabled_ && compatProfile_==sevenmania::independent_gauge::Profile::LR2oraja;}
+    bool usesLr2orajaTrial() const {return compatEnabled_ && compatProfile_==soluthm::independent_gauge::Profile::LR2oraja;}
     bool hasCompatibilityOverride() const {return compatOverride_.has_value();}
-    sevenmania::independent_gauge::Kind compatibilityKind() const {return compatActive_?compatShift_.current():selectedCompatKind();}
+    soluthm::independent_gauge::Kind compatibilityKind() const {return compatActive_?compatShift_.current():selectedCompatKind();}
     void configure(size_t noteCount, GrooveGaugeMode mode, double total = 200) {
         authored_=false;
         noteCount_ = noteCount; total_=total>0?total:200;
@@ -77,16 +122,21 @@ public:
         reset();
     }
     void reset() {
-        value_=authored_?initial_:(mode_==GrooveGaugeMode::Hard?100.0:20.0);failed_=false;
-        compatActive_=!authored_ && compatEnabled_ && compat_.configure(compatProfile_,total_,noteCount_);
+        failed_=false;
+        // The compatibility trial has no DEATH or ATTACK gauge, so those modes always use this gauge. ASSIST EASY,
+        // EX-HARD and HAZARD always run on the bank, trial or not.
+        compatActive_=!authored_ && !lr2AttackGauge(mode_) && (compatEnabled_||bankGauge(mode_)) && compat_.configure(compatEnabled_?compatProfile_:rules_,total_,noteCount_);
         if(compatActive_) {
             compatActive_=compatShift_.configure(selectedCompatKind(),compatShiftMode_,compatBottom_);
             if(compatActive_)compatShift_.update(compat_);
         }
+        // No bank (a chart without notes, or an authored #GAUGE chart): the nearest native gauge stands in.
+        if(!compatActive_&&bankGauge(mode_))mode_=mode_==GrooveGaugeMode::AssistEasy?GrooveGaugeMode::Easy:GrooveGaugeMode::Hard;
+        value_=authored_?initial_:(survivalGauge(mode_)?100.0:20.0);
     }
     void apply(TimingJudgement judgement,double weight=1) {
         if(compatActive_) {
-            using sevenmania::independent_gauge::Event;
+            using soluthm::independent_gauge::Event;
             Event event=Event::Poor;
             switch(judgement) {
             case TimingJudgement::PGreat:event=Event::PGreat;break;
@@ -116,23 +166,50 @@ public:
             break;
         }
         if(authored_) {delta=awards_[static_cast<size_t>(judgement)];if(delta>0)delta*=noteGain;}
+        else if(lr2AttackGauge(mode_)) {
+            // PGREAT, GREAT, GOOD, BAD, POOR. Fixed amounts; LR2's G.ATTACK scales PGREAT and POOR by SURVIVAL's
+            // damage multiplier, which this player's SURVIVAL (HARD) gauge does not use either.
+            constexpr double death[]{0,0,0,-100,-100},pAttack[]{.1,-1,-100,-100,-100},gAttack[]{-10,-1,.1,-6,-10};
+            const auto* table=mode_==GrooveGaugeMode::Death?death:mode_==GrooveGaugeMode::PAttack?pAttack:gAttack;
+            delta=table[static_cast<size_t>(judgement)];
+        }
         value_=std::clamp(value_+delta*weight,0.0,100.0);
-        failed_=(authored_?failAtZero_:mode_==GrooveGaugeMode::Hard) && value_<=0;
+        updateFailed();
     }
-    void damage(double amount) { if(compatActive_){compat_.mineDamage(static_cast<float>(amount));compatShift_.update(compat_);return;} value_=std::max(0.0,value_-std::max(0.0,amount)); failed_=(authored_?failAtZero_:mode_==GrooveGaugeMode::Hard) && value_<=0; }
-    void holdTick(bool pressed) {if(compatActive_){compat_.hcnTick(pressed);compatShift_.update(compat_);}else apply(pressed?TimingJudgement::PGreat:TimingJudgement::Poor,0.5);}
+    void damage(double amount) { if(compatActive_){compat_.mineDamage(static_cast<float>(amount));compatShift_.update(compat_);return;} if(failed_)return; value_=std::max(0.0,value_-std::max(0.0,amount)); updateFailed(); }
+    // Hell charge note ticks. LR2 has none; on DEATH and ATTACK gauges holding does nothing (a PGREAT tick
+    // would drain G.ATTACK) and letting go counts half a POOR.
+    void holdTick(bool pressed) {
+        if(compatActive_){compat_.hcnTick(pressed);compatShift_.update(compat_);return;}
+        if(!authored_&&lr2AttackGauge(mode_)){if(!pressed)apply(TimingJudgement::Poor,0.5);return;}
+        apply(pressed?TimingJudgement::PGreat:TimingJudgement::Poor,0.5);
+    }
     // Course play: a stage after the first starts on the gauge the stage before it ended on.
     void carryValue(double value) {
         if(!std::isfinite(value))return;
         if(compatActive_){compat_.setValue(compatibilityKind(),static_cast<float>(value));compatShift_.update(compat_);return;}
-        value_=std::clamp(value,0.0,100.0);failed_=(authored_?failAtZero_:mode_==GrooveGaugeMode::Hard) && value_<=0;
+        value_=std::clamp(value,0.0,100.0);updateFailed();
     }
     double value() const { return compatActive_?compat_.value(compatibilityKind()):value_; }
+    // The border of the result's gauge chart: the clear value, or 0 for a gauge that fails when empty.
+    double chartBorder() const {
+        if(authored_)return clear_;
+        if(compatActive_)return compat_.border(compatibilityKind()); // ASSIST EASY, EASY, NORMAL: their border; the rest fail at empty
+        return survivalGauge(mode_)?0.:80.;
+    }
     GrooveGaugeMode mode() const { return mode_; }
     size_t noteCount() const { return noteCount_; }
     bool depleted() const { return compatActive_?compatShift_.failed():failed_; }
     bool clearConditionMet() const {
         if(compatActive_)return compat_.qualified(compatibilityKind());
-        return authored_?!failed_ && value_>=clear_:mode_==GrooveGaugeMode::Hard?value_>0:value_>=80;
+        if(authored_)return !failed_ && value_>=clear_;
+        if(lr2AttackGauge(mode_))return !failed_;
+        return mode_==GrooveGaugeMode::Hard?value_>0:value_>=80;
+    }
+private:
+    void updateFailed() {
+        if(authored_)failed_=failAtZero_&&value_<=0;
+        else if(lr2AttackGauge(mode_))failed_=value_<2.0;
+        else failed_=mode_==GrooveGaugeMode::Hard&&value_<=0;
     }
 };

@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <charconv>
 #include <windows.h>
-namespace sevenmania::editor {
+namespace soluthm::editor {
 using namespace skin;using J=bms::JsonValue;using T=J::Type;
 inline J str(std::wstring v){J j;j.type=T::String;j.string=std::move(v);return j;}
 inline J num(double v){J j;j.type=T::Number;j.number=v;return j;}
@@ -49,13 +49,13 @@ struct Document {
   }
   std::stable_sort(elements.begin(),elements.end(),[](const J& a,const J& b){return a[L"z"].num()<b[L"z"].num();});
  }
- void fresh(){files.clear();screens.clear();manifest=detail::json(bytes(R"({"format":"SevenMania.Skin","formatVersion":1,"id":"user.skin","name":"New Skin","author":"User","skinVersion":"1.0.0","description":"","resolution":{"width":1920,"height":1080},"supportedScreens":["select","play","result","songinformation","songintro","settingssummary"],"resourcePaths":{}})"),"manifest",{});
+ void fresh(){files.clear();screens.clear();manifest=detail::json(bytes(R"({"format":"Soluthm.Skin","formatVersion":1,"id":"user.skin","name":"New Skin","author":"User","skinVersion":"1.0.0","description":"","resolution":{"width":1920,"height":1080},"supportedScreens":["select","play","result","songinformation","songintro","settingssummary"],"resourcePaths":{}})"),"manifest",{});
  for(auto s:{"select","play","result","songinformation","songintro","settingssummary"})screens[s]=detail::json(bytes(std::string("{\"screen\":\"")+s+"\",\"elements\":[]}"),s,{});screen="select";}
  void open(const std::filesystem::path& p){auto result=SkinLoader{}.load(p);if(!result)throw std::runtime_error(result.error->message);auto data=detail::readZip(p,{});Document next;next.files=data;next.manifest=detail::json(*data.at("manifest.json"),"manifest",{});for(auto kind:result.package->manifest.supportedScreens){std::string name=screenName(kind);next.screens[name]=detail::json(*data.at("screens/"+name+".json"),name,{});}for(auto& [name,j]:next.screens){(void)name;auto& es=j.object[L"elements"].array;std::stable_sort(es.begin(),es.end(),[](const auto& a,const auto& b){return a[L"z"].num()<b[L"z"].num();});}std::set<std::wstring> legacyResources;
- for(const auto& [id,r]:next.manifest[L"resourcePaths"].object){const auto path=r.type==T::String?r.str():r[L"path"].str();if(sevenmania::isLegacyHudFont(detail::utf8(path)))legacyResources.insert(id);}
- for(auto& [name,root]:next.screens){(void)name;for(auto& e:root.object[L"elements"].array){if(sevenmania::isLegacyHudFont(detail::utf8(e[L"font"].str()))){e.object[L"font"]=str(L"Michroma");if(!e[L"resource"].str().empty())legacyResources.insert(e[L"resource"].str());}}}
+ for(const auto& [id,r]:next.manifest[L"resourcePaths"].object){const auto path=r.type==T::String?r.str():r[L"path"].str();if(soluthm::isLegacyHudFont(detail::utf8(path)))legacyResources.insert(id);}
+ for(auto& [name,root]:next.screens){(void)name;for(auto& e:root.object[L"elements"].array){if(soluthm::isLegacyHudFont(detail::utf8(e[L"font"].str()))){e.object[L"font"]=str(L"Michroma");if(!e[L"resource"].str().empty())legacyResources.insert(e[L"resource"].str());}}}
  for(const auto& id:legacyResources){auto& resources=next.manifest.object[L"resourcePaths"].object;const auto found=resources.find(id);if(found!=resources.end()){auto path=found->second.type==T::String?found->second.str():found->second[L"path"].str();next.files.erase(detail::utf8(path));resources.erase(found);}for(auto& [name,root]:next.screens){(void)name;for(auto& e:root.object[L"elements"].array)if(e[L"resource"].str()==id){e.object.erase(L"resource");e.object[L"font"]=str(L"Michroma");}}}
- for(auto it=next.files.begin();it!=next.files.end();)if(sevenmania::isLegacyHudFont(it->first))it=next.files.erase(it);else ++it;
+ for(auto it=next.files.begin();it!=next.files.end();)if(soluthm::isLegacyHudFont(it->first))it=next.files.erase(it);else ++it;
  // Legacy packages gain an editable optional panel only when opened in the editor.
  if(!next.screens.contains("songinformation")){
   auto info=detail::json(bytes(R"({"screen":"songinformation","elements":[{"id":"panel","type":"box","boxMode":"solid","x":160,"y":216,"width":1104,"height":648,"tint":{"r":28,"g":30,"b":34},"z":0},{"id":"title","type":"text","binding":"song.title","x":192,"y":250,"width":1040,"height":64,"fontSize":42,"z":1},{"id":"artist","type":"text","binding":"song.artist","x":192,"y":330,"width":1040,"height":56,"fontSize":32,"z":1},{"id":"normal-notes","type":"number","binding":"songinformation.normalNotes","x":192,"y":410,"width":1040,"height":56,"fontSize":32,"z":1}]})"),"songinformation",{});

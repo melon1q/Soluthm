@@ -13,7 +13,7 @@ void* operator new(std::size_t n){if(trackAllocations.load(std::memory_order_rel
 void operator delete(void* p)noexcept{std::free(p);}void operator delete(void* p,std::size_t)noexcept{std::free(p);}
 void* operator new[](std::size_t n){return ::operator new(n);}void operator delete[](void* p)noexcept{std::free(p);}void operator delete[](void* p,std::size_t)noexcept{std::free(p);}
 using namespace skin_test;
-using namespace sevenmania::editor;
+using namespace soluthm::editor;
 namespace {
 std::size_t privateBytes(){PROCESS_MEMORY_COUNTERS_EX info{};GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&info),sizeof(info));return info.PrivateUsage;}
 void frame(SkinDataProvider& data,int grade,std::int64_t combo,double age=0){data.beginFrame(ScreenKind::Play);data.set(BindingId::PlayJudgementGrade,std::int64_t(grade));data.set(BindingId::PlayJudgementAge,age);data.set(BindingId::PlayCombo,combo);data.endFrame();}

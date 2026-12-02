@@ -22,9 +22,9 @@ template<class Check> void asyncPlaybackIntegration(const std::filesystem::path&
     }
     const auto oldWindow=gWindow;gWindow=CreateWindowW(L"STATIC",L"Async preparation test",WS_OVERLAPPEDWINDOW,0,0,1280,720,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     RECT area{};GetClientRect(gWindow,&area);gWindowWidth=area.right;gWindowHeight=area.bottom;const auto dc=GetDC(gWindow);ensureBackBuffer(dc,gWindowWidth,gWindowHeight);
-    const auto log=root/L"async-load-measurements.csv";DeleteFileW(log.c_str());SetEnvironmentVariableW(L"SEVENMANIA_LOAD_TRACE",log.c_str());
+    const auto log=root/L"async-load-measurements.csv";DeleteFileW(log.c_str());SetEnvironmentVariableW(L"SOLUTHM_LOAD_TRACE",log.c_str());
     const auto run=[&](const std::filesystem::path& path,bool serial,int cancelStage){
-        if(serial)SetEnvironmentVariableW(L"SEVENMANIA_LOAD_SERIAL",L"1");else SetEnvironmentVariableW(L"SEVENMANIA_LOAD_SERIAL",nullptr);
+        if(serial)SetEnvironmentVariableW(L"SOLUTHM_LOAD_SERIAL",L"1");else SetEnvironmentVariableW(L"SOLUTHM_LOAD_SERIAL",nullptr);
         gAudio.releaseSong();gBgaRaster.reset();gBgaVideos.reset();gVideoBga.reset();gPlaybackJob.active=false;
         gCharts={};bms::Chart catalog;catalog.path=path;catalog.mode=bms::ChartMode::SevenKey;catalog.playable=true;gCharts.push_back(catalog);
         gLoadResult={};gLoadResult.index=0;gLoadResult.playback=true;gLoadCancelled=false;gPlaying=gPaused=gShowingResult=false;gLoading=true;gGpuUnavailable=false;gCompositionEnabled=true;gPractice.enabled=false;gStartupSplash=false;
@@ -57,17 +57,22 @@ template<class Check> void asyncPlaybackIntegration(const std::filesystem::path&
             if(path.filename()==L"async-many.bms"){check(gPlaybackJob.pcmBytes>10*1024*1024,"many-key fixture did not decode unique PCM");if(!serial)check(observedOverlap,"many-key loading did not overlap preparation");}
             check(observedPreparation&&gPlaying,"async auto start failed");
             check(gPlaybackJob.consumed&&gPlaybackJob.gpuReady&&gBgaRaster.initialPrepared(),"started before barrier");
+            // The 2 second song intro overlaps the wait, so without the wait the start follows "ready" within it.
+            const auto waited=PlaybackLoadJob::elapsed(gPlaybackJob.ready,gPlaybackJob.playing);
+            // Mode 2 requests an early start above, which skips the wait by design.
+            if(!gStartWaitEnabled)check(waited<2500,"disabled start wait still delayed the song");else if(gPreviewStartMode!=2)check(waited>=3000,"start wait was skipped");
             if(extended&&path==normal&&!serial){const auto generation=gPlaybackJob.generation;restartPlayback();check(gPlaying&&gAudio.isRunning()&&gMissScanIndex==0&&gPlaybackJob.generation==generation,"same-song restart failed");}
             gAudio.stop();gPlaying=false;gPlaybackLoad.reset();
         }
         std::cout<<"AsyncLoad "<<path.filename().string()<<" serial="<<serial<<" cancel="<<cancelStage<<" overlap="<<observedOverlap<<" preparing_ms="<<(gPlaybackJob.preparing==PlaybackLoadJob::Clock::time_point{}?-1:PlaybackLoadJob::elapsed(gPlaybackJob.selected,gPlaybackJob.preparing))<<"\n";
     };
     for(const auto& path:cases){run(path,false,0);if(extended)run(path,true,0);}
+    {const int wait=gStartWaitEnabled;gStartWaitEnabled=0;run(normal,false,0);gStartWaitEnabled=wait;}
     if(extended){gPreviewStartMode=1;run(normal,false,0);gPreviewStartMode=2;run(normal,false,0);gPreviewStartMode=0;for(int repeat=0;repeat<2;++repeat){run(cases[3],true,0);run(cases[3],false,0);}
         const auto invalid=write(L"async-invalid.bms","#PLAYER 1\n#BPM 120\n#LNTYPE 9\n#00111:01\n");run(invalid,false,-1);run(cases[3],false,1);run(normal,false,0);run(cases[3],false,2);run(normal,false,0);run(normal,false,0);
         // Same ownership order as WM_DESTROY: cancel, join, then free media.
         gLoadResult.index=0;gCharts[0].path=cases[3];gLoadCancelled=false;gLoading=true;gPlaybackLoad.begin();gPlaybackLoadStarted=PlaybackLoadJob::Clock::now();beginPlaybackLoadWorker(cases[3],1280,720,gPractice);gLoadCancelled=true;if(gLoadWorker.joinable())gLoadWorker.join();check(gPlaybackJob.complete(),"shutdown worker not retired");}
     gLoadCancelled=false;gLoading=false;gPlaying=false;gPlaybackLoad.reset();gPlaybackJob.active=false;gPlaybackJob.releaseChart();gAudio.releaseSong();gBgaRaster.reset();gBgaVideos.reset();gVideoBga.reset();gCharts.clear();gActiveChartIndex=-1;gCompositionPresenter.reset();
-    ReleaseDC(gWindow,dc);DestroyWindow(gWindow);gWindow=oldWindow;SetEnvironmentVariableW(L"SEVENMANIA_LOAD_TRACE",nullptr);SetEnvironmentVariableW(L"SEVENMANIA_LOAD_SERIAL",nullptr);
+    ReleaseDC(gWindow,dc);DestroyWindow(gWindow);gWindow=oldWindow;SetEnvironmentVariableW(L"SOLUTHM_LOAD_TRACE",nullptr);SetEnvironmentVariableW(L"SOLUTHM_LOAD_SERIAL",nullptr);
     if(ownsGdi){Gdiplus::GdiplusShutdown(gGdiPlusToken);gGdiPlusToken=0;}MFShutdown();
 }

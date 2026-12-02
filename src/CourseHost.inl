@@ -1,4 +1,4 @@
-// Courses in the host (model, parser and record: Course.h). A course is a difficulty table's course entry:
+﻿// Courses in the host (model, parser and record: Course.h). A course is a difficulty table's course entry:
 // it is listed under the table beside its levels, Enter starts its first chart, and each stage's result
 // leads on to the next stage with the gauge carried over. The last result, or the first failed stage,
 // returns to the song list with the whole run's result in the status line.
@@ -144,7 +144,7 @@ void startCourseByCode(int code) {
         if (!bms::gameplayModeAllowed(chart)) { setStatus(bms::gameplayModeBlockReason(chart)); return; }
     }
     if (!gCourse.start(*course, resolved)) return;
-    beginSelectedChart(false, false, resolved.front());
+    beginSelectedChart(false, false, {}, resolved.front());
     if (!gLoading) gCourse.reset(); // the first stage did not start; beginSelectedChart said why
 }
 
@@ -165,6 +165,6 @@ void startCourseStage() {
         if (!matches(index)) { courseFinishRun(); setStatus(L"코스의 다음 곡을 라이브러리에서 찾지 못했습니다. " + gCourseStatus); gCourseStatus.clear(); return; }
         gCourse.retarget(index);
     }
-    beginSelectedChart(false, false, index);
+    beginSelectedChart(false, false, {}, index);
     if (!gLoading) { courseFinishRun(); setStatus(gCourseStatus); gCourseStatus.clear(); }
 }

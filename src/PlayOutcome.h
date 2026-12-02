@@ -4,18 +4,21 @@
 
 namespace bms {
 
-// Plays that never become records: practice, the no-input benchmark, gauge diagnostics and autoplay.
+// Plays that never become records: practice, the no-input benchmark, gauge diagnostics, autoplay and
+// watching a replay.
 // Nothing of them is saved (best score, clear lamp, play count, EX score) and no record counts as updated.
 struct PlayRecordExclusions {
-    bool practice{}, noInputBenchmark{}, diagnostic{}, autoplay{};
+    bool practice{}, noInputBenchmark{}, diagnostic{}, autoplay{}, replay{};
     bool course{}; // a course stage: the run is recorded as a course, not as plays of its charts
+    bool assist{}; // auto scratch: the game plays the scratch (beatoraja does not update the score of an assisted play either)
 };
 constexpr bool playSavesRecord(const PlayRecordExclusions& play) noexcept {
-    return !play.practice && !play.noInputBenchmark && !play.diagnostic && !play.autoplay && !play.course;
+    return !play.practice && !play.noInputBenchmark && !play.diagnostic && !play.autoplay && !play.replay && !play.course && !play.assist;
 }
 
 // What the pause menu's QUIT does. A scored play ends as a failure (the same path as an empty gauge),
-// while practice, the no-input benchmark and autoplay never fail and so keep going straight back to song select.
+// while practice, the no-input benchmark, autoplay and a replay (watched, not played: pass it as autoplay)
+// keep going straight back to song select.
 enum class PauseQuitAction { ReturnToSelect, FailToResult };
 
 constexpr PauseQuitAction pauseQuitAction(bool playing, bool practice, bool noInputBenchmark, bool autoplay = false) noexcept {

@@ -1,7 +1,7 @@
 #pragma once
 #include "EditorDocument.h"
 #include "skin/GearMode.h"
-namespace sevenmania::editor {
+namespace soluthm::editor {
 inline const wchar_t* gearLayoutName(int position){return position==0?L"left":position==2?L"right":L"center";}
 inline int editorGearPosition(const Document& doc){const auto& root=doc.screens.at(doc.screen);return int(root[L"extensions"][L"editorGearPosition"].num(1));}
 inline bool followsGear(const J& e,int position){
@@ -13,7 +13,7 @@ inline bool followsGear(const J& e,int position){
 }
 inline int editorGearMode(const Document& doc){
  const auto found=doc.screens.find("play");if(found==doc.screens.end())return 0;
- return std::clamp(int(found->second[L"extensions"][L"editorGearMode"].num(0)),0,sevenmania::skin::gearModeCount-1);
+ return std::clamp(int(found->second[L"extensions"][L"editorGearMode"].num(0)),0,soluthm::skin::gearModeCount-1);
 }
 inline bool isGearElement(const J& e){return e[L"extensions"][L"nativeGearPart"].boolean||e[L"extensions"][L"followGear"].boolean;}
 // The play screen's gear parts are edited one key mode at a time. The elements themselves always hold
@@ -24,7 +24,7 @@ struct PlayScreenScope{Document& doc;std::string previous;explicit PlayScreenSco
 inline void setEditorGearMode(Document& doc,int mode){auto& ext=doc.screens.at("play").object[L"extensions"];ext.type=T::Object;ext.object[L"editorGearMode"]=num(mode);}
 inline void storeGearMode(Document& doc){
  if(!doc.screens.contains("play"))return;PlayScreenScope scope(doc);
- const auto name=sevenmania::skin::gearModeName(editorGearMode(doc));
+ const auto name=soluthm::skin::gearModeName(editorGearMode(doc));
  for(auto& e:doc.elements()){
   if(!isGearElement(e))continue;
   auto& ext=e.object[L"extensions"];ext.type=T::Object;
@@ -36,7 +36,7 @@ inline void storeGearMode(Document& doc){
 }
 inline void applyGearMode(Document& doc,int mode){
  if(!doc.screens.contains("play"))return;PlayScreenScope scope(doc);
- const auto name=sevenmania::skin::gearModeName(mode),base=sevenmania::skin::gearModeName(0);
+ const auto name=soluthm::skin::gearModeName(mode),base=soluthm::skin::gearModeName(0);
  for(auto& e:doc.elements()){
   if(!isGearElement(e))continue;
   const auto& modes=e[L"extensions"][L"gearModes"];
@@ -48,7 +48,7 @@ inline void applyGearMode(Document& doc,int mode){
 }
 inline void switchGearMode(Document& doc,int next){
  if(!doc.screens.contains("play"))return;
- const int previous=editorGearMode(doc);if(previous==next||next<0||next>=sevenmania::skin::gearModeCount)return;
+ const int previous=editorGearMode(doc);if(previous==next||next<0||next>=soluthm::skin::gearModeCount)return;
  storeGearMode(doc);applyGearMode(doc,next);setEditorGearMode(doc,next);
 }
 // Runs fn with the persisted (7K) geometry in the play elements, then restores the edited mode.

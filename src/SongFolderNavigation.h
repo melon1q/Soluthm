@@ -45,12 +45,12 @@ public:
     void remember(int row){cursors_[key()]=row;}
     int cursor()const{auto i=cursors_.find(key());return i==cursors_.end()?0:i->second;}
     void save(const std::filesystem::path& selected)const{if(root_.empty())return;try{
-        auto file=root_/L".sevenmania-index"/L"navigation.bin",temp=file;temp+=L".tmp";std::filesystem::create_directories(file.parent_path());
+        auto file=root_/L".soluthm-index"/L"navigation.bin",temp=file;temp+=L".tmp";std::filesystem::create_directories(file.parent_path());
         {std::ofstream f(temp,std::ios::binary|std::ios::trunc);for(const auto& p:{location(),selected}){auto value=p.wstring();uint32_t n=uint32_t(value.size());if(n>32768)return;f.write(reinterpret_cast<const char*>(&n),4);f.write(reinterpret_cast<const char*>(value.data()),n*sizeof(wchar_t));}f.flush();if(!f)return;}
         MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
     }catch(...){}}
     std::filesystem::path restoreSaved(const std::vector<Chart>& charts){if(root_.empty())return {};try{
-        std::ifstream f(root_/L".sevenmania-index"/L"navigation.bin",std::ios::binary);std::filesystem::path values[2];
+        std::ifstream f(root_/L".soluthm-index"/L"navigation.bin",std::ios::binary);std::filesystem::path values[2];
         for(auto& p:values){uint32_t n{};f.read(reinterpret_cast<char*>(&n),4);if(!f||n>32768)return {};std::wstring value(n,L'\0');f.read(reinterpret_cast<char*>(value.data()),n*sizeof(wchar_t));if(!f)return {};p=value;}
         restore(values[0],charts);return values[1];
     }catch(...){return {};}}
@@ -129,7 +129,7 @@ public:
         folders.clear();
         if(!all_&&!rootSongs_)if(auto it=children_.find(current_);it!=children_.end())folders.assign(it->second.begin(),it->second.end());
         wchar_t tracePath[32768]{};
-        if(GetEnvironmentVariableW(L"SEVENMANIA_NAV_TRACE",tracePath,32768)>0&&lastTrace_!=key()){
+        if(GetEnvironmentVariableW(L"SOLUTHM_NAV_TRACE",tracePath,32768)>0&&lastTrace_!=key()){
             lastTrace_=key();std::wostringstream text;trace(text,charts);const auto wide=text.str();
             const int count=WideCharToMultiByte(CP_UTF8,0,wide.data(),int(wide.size()),nullptr,0,nullptr,nullptr);std::string utf8(count,0);
             WideCharToMultiByte(CP_UTF8,0,wide.data(),int(wide.size()),utf8.data(),count,nullptr,nullptr);

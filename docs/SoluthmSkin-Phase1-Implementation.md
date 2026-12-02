@@ -1,10 +1,10 @@
-# SevenMania 스킨 시스템 1차 구현 보고
+# Soluthm 스킨 시스템 1차 구현 보고
 
 ## 결과와 범위
 
 `.semaskin` 규격·메모리 ZIP 로더·검증·공통 모델·등록/화면별 선택 API를 구현했다. 실제 스킨 디자인, GPU 적용, 설치/선택 UI는 구현하지 않았다. 기존 엔진의 화면 처리에 로더 호출을 삽입하지 않았으며 기존 렌더링·BMS 파서·오디오·판정·입력 코드를 수정하지 않았다.
 
-규격과 사용 예는 [v1 규격](SevenManiaSkinFormat-v1.md), 사전 조사와 경계는 [설계 기록](SevenManiaSkin-Design.md)에 정리했다. 프로젝트 공식 명칭은 SevenMania로 사용하되 기본 실행 파일 경로는 기존 작업 규칙에 따라 `build-rmlui-song-list/Release/BmsPlayer.exe`를 유지한다.
+규격과 사용 예는 [v1 규격](SoluthmSkinFormat-v1.md), 사전 조사와 경계는 [설계 기록](SoluthmSkin-Design.md)에 정리했다. 프로젝트 공식 명칭은 Soluthm로 사용하되 기본 실행 파일 경로는 기존 작업 규칙에 따라 `build-rmlui-song-list/Release/BmsPlayer.exe`를 유지한다.
 
 ## 파일
 
@@ -41,11 +41,11 @@
 
 스킨 테스트는 76개 검증 항목을 통과했다. 이 안에는 정상 Stored/Deflate/디스크립터, 누락 manifest/화면/이미지, 잘못된 JSON·중복 키·유니코드·버전, JPEG 메타데이터, 폰트 테이블 범위, 부분/전체 화면, 중복/위험 경로·심볼릭 링크·암호화·ZIP64·CRC·잘못된 ZIP, 압축 폭탄·허위 출력 크기·크기/깊이/노드/요소/이미지 예산 제한, 가변 바이트 별칭 차단, 실패 시 선택 보존 등이 있다. 100회 로딩/해제의 소유권 해제와 300개 결정적 변형 ZIP 입력도 검사했다.
 
-Release의 `BmsPlayer` 기본 빌드와 `SevenManiaSkinTests` 빌드가 성공했다. 기본 실행 파일도 갱신했다. RmlUi 전체 OFF 구성에서도 독립 스킨 라이브러리와 전용 테스트를 빌드해 76개 검사를 통과했다.
+Release의 `BmsPlayer` 기본 빌드와 `SoluthmSkinTests` 빌드가 성공했다. 기본 실행 파일도 갱신했다. RmlUi 전체 OFF 구성에서도 독립 스킨 라이브러리와 전용 테스트를 빌드해 76개 검사를 통과했다.
 
 | 새로 빌드한 검사 대상 | 결과 |
 | --- | --- |
-| SevenManiaSkinTests | 통과 |
+| SoluthmSkinTests | 통과 |
 | BmsCoreTests | 통과 |
 | BmsDisplayTests | 통과 |
 | BmsRmlSongListTests / BmsRmlSongListHostTests | 통과 |

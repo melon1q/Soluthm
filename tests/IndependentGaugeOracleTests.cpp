@@ -6,7 +6,7 @@
 #include <string>
 
 int main(int argc,char** argv) {
-    using namespace sevenmania::independent_gauge;
+    using namespace soluthm::independent_gauge;
     if(argc!=2) {std::cerr<<"Reference CSV path required\n";return 2;}
     std::ifstream input(argv[1]);
     if(!input) {std::cerr<<"Cannot open reference CSV\n";return 2;}

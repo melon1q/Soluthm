@@ -1,0 +1,324 @@
+#pragma once
+// Replays: what a play did, in the order it did it, and the files they are kept in.
+//
+// A replay is not just the key presses. Holds, mines and missed notes are judged once per frame, and
+// their order against a key press decides the combo and (through its limits) the gauge, so a replay
+// also keeps every frame tick that changed the play. Playing a replay runs exactly those steps with
+// the recorded times and judges nothing else, so the result does not depend on the frame rate or on
+// the timing offsets set while watching.
+//
+// With the steps it keeps what is needed to rebuild the same play: the parser's #RANDOM seeds, the
+// lane option and its seed, the gauge and the judgement profile, and a fingerprint of the arranged
+// notes that has to match before the replay is played.
+#include "BmsParser.h"
+#include <windows.h>
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace bms {
+
+// Press and Release are judged key input. Lift is a key that came up without being judged (paused,
+// or the window lost focus). Tick is a frame whose time alone changed the play. Quit ends the play.
+enum class ReplayAction : char { Press = 'P', Release = 'R', Lift = 'L', Tick = 'T', Quit = 'Q' };
+
+struct ReplayEvent {
+    ReplayAction action{ReplayAction::Tick};
+    int lane{};
+    double playhead{};  // The heard song time of the step; a replay runs it once the song gets here.
+    double judge{};     // The time it was judged at.
+    bool operator==(const ReplayEvent&) const = default;
+};
+
+struct ReplayData {
+    std::wstring chartKey;                        // The chart's record key.
+    std::uint64_t layout{};                       // replayLayoutFingerprint of the arranged chart.
+    std::uint64_t controlSeed{}, optionSeed{};    // Chart::controlSeed and Chart::optionSeed.
+    std::uint64_t laneSeed{};
+    int laneOption{}, gaugeMode{}, judgementProfile{};
+    int laneOption2P{};                           // The 2P side's lane option; absent (OFF) in replays saved before it existed.
+    // The result of the recorded play.
+    int exScore{}, maxCombo{};
+    bool cleared{};
+    std::array<int,5> judgements{};
+    long long savedAt{};                          // Seconds since 1970.
+    std::vector<ReplayEvent> events;
+    bool operator==(const ReplayData&) const = default;
+};
+
+inline constexpr std::size_t replayEventLimit = 500'000;
+inline constexpr std::size_t replayFileByteLimit = 32u << 20;
+
+// The notes and mines as they are played, after #RANDOM, chart options and the lane option. Times are
+// rounded to microseconds.
+inline std::uint64_t replayLayoutFingerprint(const Chart& chart) {
+    std::uint64_t hash = 14695981039346656037ull;
+    const auto add = [&hash](std::int64_t value) {
+        for (int byte = 0; byte < 8; ++byte) {
+            hash ^= static_cast<std::uint8_t>(static_cast<std::uint64_t>(value) >> (byte * 8));
+            hash *= 1099511628211ull;
+        }
+    };
+    const auto time = [&add](double seconds) { add(std::isfinite(seconds) ? std::llround(seconds * 1e6) : -1); };
+    add(static_cast<int>(chart.mode));
+    add(static_cast<std::int64_t>(chart.notes.size()));
+    for (const auto& note : chart.notes) {
+        add(note.lane); time(note.timeSeconds); time(note.lengthSeconds); add(static_cast<int>(note.mode));
+    }
+    add(static_cast<std::int64_t>(chart.mines.size()));
+    for (const auto& mine : chart.mines) { add(mine.lane); time(mine.timeSeconds); time(mine.damage); }
+    return hash;
+}
+
+namespace replay_detail {
+inline std::string narrow(const std::wstring& value) {
+    if (value.empty()) return {};
+    const int size = WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(std::max(0, size)), '\0');
+    if (size > 0) WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), out.data(), size, nullptr, nullptr);
+    return out;
+}
+inline std::wstring widen(std::string_view value) {
+    if (value.empty()) return {};
+    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), nullptr, 0);
+    std::wstring out(static_cast<std::size_t>(std::max(0, size)), L'\0');
+    if (size > 0) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), out.data(), size);
+    return out;
+}
+// Shortest text that reads back as the same double.
+inline void append(std::string& out, double value) {
+    char buffer[64];
+    const auto end = std::to_chars(buffer, buffer + sizeof(buffer), value).ptr;
+    out.append(buffer, end);
+}
+template <class Number>
+bool read(std::string_view text, Number& value) {
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return !text.empty() && error == std::errc{} && end == text.data() + text.size();
+}
+inline std::string_view takeUntil(std::string_view& text, char separator) {
+    const auto at = text.find(separator);
+    const auto head = text.substr(0, at);
+    text.remove_prefix(at == std::string_view::npos ? text.size() : at + 1);
+    return head;
+}
+} // namespace replay_detail
+
+inline std::string serializeReplay(const ReplayData& data) {
+    std::string out = "SMREPLAY 1\n";
+    const auto line = [&out](const char* key, const std::string& value) { out += key; out += '='; out += value; out += '\n'; };
+    line("chart", replay_detail::narrow(data.chartKey));
+    line("layout", std::to_string(data.layout));
+    line("controlSeed", std::to_string(data.controlSeed));
+    line("optionSeed", std::to_string(data.optionSeed));
+    line("laneSeed", std::to_string(data.laneSeed));
+    line("laneOption", std::to_string(data.laneOption));
+    line("laneOption2P", std::to_string(data.laneOption2P));
+    line("gauge", std::to_string(data.gaugeMode));
+    line("profile", std::to_string(data.judgementProfile));
+    line("exScore", std::to_string(data.exScore));
+    line("maxCombo", std::to_string(data.maxCombo));
+    line("cleared", data.cleared ? "1" : "0");
+    for (std::size_t i = 0; i < data.judgements.size(); ++i)
+        line(("judge" + std::to_string(i)).c_str(), std::to_string(data.judgements[i]));
+    line("savedAt", std::to_string(data.savedAt));
+    line("events", std::to_string(data.events.size()));
+    out.reserve(out.size() + data.events.size() * 48);
+    for (const auto& event : data.events) {
+        out += static_cast<char>(event.action);
+        out += ' '; out += std::to_string(event.lane);
+        out += ' '; replay_detail::append(out, event.playhead);
+        out += ' '; replay_detail::append(out, event.judge);
+        out += '\n';
+    }
+    out += "end\n";
+    return out;
+}
+
+// Nothing for a damaged, truncated or unknown-version file.
+inline std::optional<ReplayData> parseReplay(std::string_view text) {
+    using replay_detail::read;
+    using replay_detail::takeUntil;
+    if (text.size() > replayFileByteLimit || takeUntil(text, '\n') != "SMREPLAY 1") return std::nullopt;
+    std::unordered_map<std::string_view, std::string_view> header;
+    for (;;) {
+        if (text.empty() || header.size() > 64) return std::nullopt;
+        auto value = takeUntil(text, '\n');
+        const auto key = takeUntil(value, '=');
+        header.emplace(key, value);
+        if (key == "events") break;
+    }
+    ReplayData data;
+    bool valid = true;
+    const auto number = [&](const char* key, auto& out) {
+        const auto found = header.find(key);
+        valid = valid && found != header.end() && read(found->second, out);
+    };
+    number("layout", data.layout);
+    number("controlSeed", data.controlSeed);
+    number("optionSeed", data.optionSeed);
+    number("laneSeed", data.laneSeed);
+    number("laneOption", data.laneOption);
+    if (header.find("laneOption2P") != header.end()) number("laneOption2P", data.laneOption2P);
+    number("gauge", data.gaugeMode);
+    number("profile", data.judgementProfile);
+    number("exScore", data.exScore);
+    number("maxCombo", data.maxCombo);
+    int cleared = 0;
+    number("cleared", cleared);
+    data.cleared = cleared != 0;
+    for (std::size_t i = 0; i < data.judgements.size(); ++i) number(("judge" + std::to_string(i)).c_str(), data.judgements[i]);
+    number("savedAt", data.savedAt);
+    std::size_t count = 0;
+    number("events", count);
+    if (const auto chart = header.find("chart"); chart != header.end()) data.chartKey = replay_detail::widen(chart->second);
+    if (!valid || data.chartKey.empty() || count > replayEventLimit) return std::nullopt;
+    data.events.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        auto row = takeUntil(text, '\n');
+        const auto action = takeUntil(row, ' ');
+        ReplayEvent event;
+        if (action.size() != 1 || std::string_view("PRLTQ").find(action[0]) == std::string_view::npos) return std::nullopt;
+        event.action = static_cast<ReplayAction>(action[0]);
+        const bool fields = read(takeUntil(row, ' '), event.lane) && read(takeUntil(row, ' '), event.playhead) && read(row, event.judge);
+        if (!fields || event.lane < 0 || event.lane > 15 || !std::isfinite(event.playhead) || !std::isfinite(event.judge))
+            return std::nullopt;
+        data.events.push_back(event);
+    }
+    if (takeUntil(text, '\n') != "end") return std::nullopt;
+    return data;
+}
+
+// Collects the steps of the play in progress. A play too long to keep is dropped whole rather than cut.
+class ReplayRecorder {
+public:
+    void reset(bool record) { events_.clear(); active_ = record; }
+    bool active() const noexcept { return active_; }
+    void add(const ReplayEvent& event) {
+        if (!active_) return;
+        if (events_.size() >= replayEventLimit) { reset(false); return; }
+        events_.push_back(event);
+    }
+    // A frame tick goes in before it is judged, so that a play it ends already holds it. A tick that
+    // turned out to change nothing is taken out again with the mark returned here.
+    std::size_t addTick(double playhead, double judge) {
+        add({ReplayAction::Tick, 0, playhead, judge});
+        return events_.size();
+    }
+    void dropTick(std::size_t mark) {
+        if (active_ && mark && events_.size() == mark && events_.back().action == ReplayAction::Tick) events_.pop_back();
+    }
+    const std::vector<ReplayEvent>& events() const noexcept { return events_; }
+private:
+    std::vector<ReplayEvent> events_;
+    bool active_{};
+};
+
+// Plays a replay forward: due() hands out each step once, in recorded order.
+class ReplayCursor {
+public:
+    void reset(std::shared_ptr<const ReplayData> data) { data_ = std::move(data); next_ = 0; }
+    void clear() { data_.reset(); next_ = 0; }
+    bool finished() const noexcept { return !data_ || next_ >= data_->events.size(); }
+    // Stops at the first step the song has not reached, or when the handler returns false (the play
+    // ended). The handler may clear or reset the cursor.
+    template <class Handler>
+    void due(double playhead, Handler&& handler) {
+        const auto data = data_;
+        while (data && data_ == data && next_ < data->events.size() && data->events[next_].playhead <= playhead)
+            if (!handler(data->events[next_++])) return;
+    }
+private:
+    std::shared_ptr<const ReplayData> data_;
+    std::size_t next_{};
+};
+
+// The two replays kept per chart.
+enum class ReplaySlot { Best, Last };
+
+// One file per chart and slot in a folder beside the play records.
+class ReplayStore {
+public:
+    void setDirectory(const std::filesystem::path& directory) {
+        if (directory == directory_) return;
+        directory_ = directory;
+        known_.clear();
+    }
+    std::filesystem::path file(const std::wstring& chartKey, ReplaySlot slot) const {
+        std::uint64_t hash = 14695981039346656037ull;
+        for (const wchar_t ch : chartKey) {
+            hash ^= static_cast<std::uint16_t>(ch);
+            hash *= 1099511628211ull;
+        }
+        return directory_ / (std::to_wstring(hash) + (slot == ReplaySlot::Best ? L"-best.smreplay" : L"-last.smreplay"));
+    }
+    // Nothing for a missing or damaged file, or one that belongs to another chart.
+    std::optional<ReplayData> load(const std::wstring& chartKey, ReplaySlot slot) const {
+        if (directory_.empty() || chartKey.empty()) return std::nullopt;
+        const auto path = file(chartKey, slot);
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(path, ec);
+        if (ec || size == 0 || size > replayFileByteLimit) return std::nullopt;
+        std::ifstream in(path, std::ios::binary);
+        std::string bytes(static_cast<std::size_t>(size), '\0');
+        if (!in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) return std::nullopt;
+        auto data = parseReplay(bytes);
+        if (!data || data->chartKey != chartKey) return std::nullopt;
+        return data;
+    }
+    // Keeps a finished play as the latest one, and as the best one when its EX score is higher than the
+    // best kept so far (or equal, and it cleared where that one did not). False if a write failed.
+    bool saveFinished(const ReplayData& data) {
+        if (directory_.empty() || data.chartKey.empty()) return false;
+        known_.erase(data.chartKey);
+        bool saved = write(file(data.chartKey, ReplaySlot::Last), data);
+        const auto best = load(data.chartKey, ReplaySlot::Best);
+        if (!best || data.exScore > best->exScore || (data.exScore == best->exScore && data.cleared && !best->cleared))
+            saved = write(file(data.chartKey, ReplaySlot::Best), data) && saved;
+        return saved;
+    }
+    // Whether the chart has a replay file. The answer is remembered, since the select screen asks every frame.
+    bool exists(const std::wstring& chartKey) {
+        if (directory_.empty() || chartKey.empty()) return false;
+        if (const auto found = known_.find(chartKey); found != known_.end()) return found->second;
+        std::error_code ec;
+        const bool found = std::filesystem::is_regular_file(file(chartKey, ReplaySlot::Best), ec) ||
+            std::filesystem::is_regular_file(file(chartKey, ReplaySlot::Last), ec);
+        known_.emplace(chartKey, found);
+        return found;
+    }
+private:
+    // Writes a temporary file next to the target, then swaps it in.
+    bool write(const std::filesystem::path& path, const ReplayData& data) const {
+        std::error_code ec;
+        std::filesystem::create_directories(directory_, ec);
+        auto temp = path;
+        temp += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+        const auto bytes = serializeReplay(data);
+        if (bytes.size() > replayFileByteLimit) return false;
+        bool written = false;
+        {
+            std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+            written = out && out.write(bytes.data(), static_cast<std::streamsize>(bytes.size())) && out.flush();
+        }
+        if (written && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+        DeleteFileW(temp.c_str());
+        return false;
+    }
+    std::filesystem::path directory_;
+    std::unordered_map<std::wstring, bool> known_;
+};
+
+} // namespace bms

@@ -55,7 +55,7 @@ public:
     bool originalFolders{}, individualCharts{}, collectVariants{};
     void initialize(const std::filesystem::path& primary,const std::filesystem::path& settings) {
         settings_=settings;initialized_=true;roots.clear();
-        cacheRoot_=settings.empty()?libraryResolvedPath(primary).parent_path()/L".sevenmania-index"/L"libraries":std::filesystem::absolute(settings).parent_path()/L".sevenmania-index"/L"libraries";
+        cacheRoot_=settings.empty()?libraryResolvedPath(primary).parent_path()/L".soluthm-index"/L"libraries":std::filesystem::absolute(settings).parent_path()/L".soluthm-index"/L"libraries";
         originalFolders=GetPrivateProfileIntW(L"SongLibrary",L"OriginalFolders",0,settings.c_str())!=0;
         collectVariants=GetPrivateProfileIntW(L"SongLibrary",L"CollectVariants",0,settings.c_str())!=0;
         individualCharts=GetPrivateProfileIntW(L"SongLibrary",L"IndividualCharts",0,settings.c_str())!=0;
@@ -94,7 +94,7 @@ public:
         std::vector<std::filesystem::path> out{cacheRoot_/L"Navigation"};out.insert(out.end(),roots.begin(),roots.end());return out;
     }
     std::filesystem::path cacheDirectory(const std::filesystem::path& root)const {
-        if(cacheRoot_.empty())return root/L".sevenmania-index"; // Explicit low-level scanner compatibility.
+        if(cacheRoot_.empty())return root/L".soluthm-index"; // Explicit low-level scanner compatibility.
         uint64_t hash=14695981039346656037ull;
         for(auto c:libraryPathKey(root))hash=(hash^uint16_t(c))*1099511628211ull;
         return cacheRoot_/std::to_wstring(hash);

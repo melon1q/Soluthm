@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 using Microsoft::WRL::ComPtr;
 namespace {
 // Every valid image in the folder is a candidate; the first by case-insensitive file name wins, so

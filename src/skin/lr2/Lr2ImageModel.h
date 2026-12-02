@@ -6,7 +6,7 @@
 #include <cmath>
 #include <string_view>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 using Destination = std::array<int,19>;
 enum class LayerKind { Image, JudgeLine, MeasureLine, Judge, Combo, Number, Gauge, Bga, Text, BarBody, BarLamp, Button, Slider,
     BarLevel, BarRank, BarFlash, BarGraph, OnMouse, GaugeChart, MouseCursor, Count };
@@ -28,10 +28,12 @@ struct ImageSource {
     int turntable{};
 };
 inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool screen=false,bool select=false) noexcept {
-    if(name=="IMAGE")return LayerKind::Image;
+    // FT writes #SRC_IMAGE_1P; Lunatic Vibes F matches command names by prefix and reads it as IMAGE.
+    if(name=="IMAGE"||name=="IMAGE_1P")return LayerKind::Image;
     if(name=="JUDGELINE")return LayerKind::JudgeLine;
-    if(screen&&name=="TEXT")return LayerKind::Text;
-    if(select&&name=="BUTTON")return LayerKind::Button;
+    if((screen||play)&&name=="TEXT")return LayerKind::Text;
+    // Buttons are drawn by select and play screens; the parser lists the play ones itself.
+    if((select||(play&&!screen))&&name=="BUTTON")return LayerKind::Button;
     if((select||play)&&name=="SLIDER")return LayerKind::Slider;
     if(screen&&name=="GAUGECHART_1P")return LayerKind::GaugeChart;
     if(select&&name=="ONMOUSE")return LayerKind::OnMouse;
@@ -213,6 +215,16 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
         const auto [p,e]=std::from_chars(s.data(),s.data()+s.size(),value);
         return e==std::errc{}&&p==s.data()+s.size();
     };
+    // DST keyframe fields read like LR2's atoi: the leading integer counts and anything after it is
+    // ignored, and a field without one is 0. The default theme has typos such as "¥206" and "0SLIDER ".
+    const auto readDestination=[&read](const Command& c,std::size_t index,int& value) {
+        if(read(c,index,value))return true;
+        std::string_view s=c.fields[index];
+        s.remove_prefix(std::min(s.find_first_not_of(" \t"),s.size()));
+        if(!s.empty()&&s.front()=='+')s.remove_prefix(1);
+        if(std::from_chars(s.data(),s.data()+s.size(),value).ec!=std::errc{})value=0;
+        return true;
+    };
     ColorKey colorKey{0,255,0};
     std::array<std::optional<std::size_t>,static_cast<std::size_t>(LayerKind::Count)> currentLayers{};
     std::array<std::optional<std::size_t>,12> currentJudges{},currentCombos{}; // 1P 0-5, 2P 6-11
@@ -381,7 +393,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             auto* current=&out.sources[*index];
             Destination key{};
             bool valid=c.fields.size()>2;
-            for(std::size_t i=0;i<key.size();++i)valid=read(c,i+2,key[i])&&valid;
+            for(std::size_t i=0;i<key.size();++i)valid=readDestination(c,i+2,key[i])&&valid;
             if(!valid) {
                 if(!diagnostics)return std::nullopt;
                 warn(c,"Invalid image destination fields"); continue;

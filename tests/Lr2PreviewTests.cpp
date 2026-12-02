@@ -11,7 +11,7 @@
 #include <numeric>
 
 using namespace skin_test;
-using namespace sevenmania::skin::lr2;
+using namespace soluthm::skin::lr2;
 
 namespace {
 struct PreviewSurface : Surface {
@@ -38,6 +38,14 @@ struct PreviewSurface : Surface {
         scene.draw(drawing.Get(),time,width,height,play,DrawPass::All,select,timers,upscale);
         hr(drawing->EndDraw());
         context->CopyResource(staging.Get(),texture.Get());
+    }
+    std::array<int,3> read(unsigned x,unsigned y) {
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        hr(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped));
+        const auto* p=static_cast<const BYTE*>(mapped.pData)+y*mapped.RowPitch+x*4;
+        const std::array<int,3> actual{p[2],p[1],p[0]};
+        context->Unmap(staging.Get(),0);
+        return actual;
     }
     void pixel(unsigned x,unsigned y,int r,int g,int b,const char* message) {
         D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -91,7 +99,7 @@ void fixture(const std::filesystem::path& path) {
     field(100,0xff); field(104,0xff000000); field(108,0x1000); field(128,0x80ff0000);
     std::ofstream(assets/"red.dds",std::ios::binary).write(reinterpret_cast<const char*>(dds.data()),dds.size());
     std::ofstream(path,std::ios::binary)<<
-        "#INFORMATION,0,Phase 2 Graphics Test,SevenMania\n"
+        "#INFORMATION,0,Phase 2 Graphics Test,Soluthm\n"
         "#CUSTOMFILE,Background,.\\LR2files\\Shared\\*.BMP,bg\n"
         "#IMAGE,LR2files\\Shared\\*.BMP\n"
         "#IMAGE,missing.png\n"
@@ -251,7 +259,7 @@ void fontRenders(const std::filesystem::path& dir) {
     require(!DxArchive::open(dir/"truncated.dxa")->read("packed.bin"),"a back-reference before the start of the output is refused");
 
     const auto skin=dir/"decide.lr2skin";
-    std::ofstream(skin,std::ios::binary)<<"#INFORMATION,6,Font test,SevenMania\n#LR2FONT,fnt\\font.lr2font\n#LR2FONT,missing\\font.lr2font\n"
+    std::ofstream(skin,std::ios::binary)<<"#INFORMATION,6,Font test,Soluthm\n#LR2FONT,fnt\\font.lr2font\n#LR2FONT,missing\\font.lr2font\n"
         "#SRC_TEXT,0,0,10,0\n#DST_TEXT,0,0,100,100,200,20,0,255,255,255,255\n"
         "#SRC_TEXT,0,0,11,2\n#DST_TEXT,0,0,300,200,6,20,0,255,255,255,255\n"
         "#SRC_TEXT,0,0,12,1\n#DST_TEXT,0,0,400,300,200,20,0,255,0,255,0\n"
@@ -331,7 +339,7 @@ void colorKeyRenders(const std::filesystem::path& dir) {
     tga("broken.tga",10,32,0x28,{0x84, 0,0,255,255});
     const auto path=dir/"compat.lr2skin";
     std::ofstream(path,std::ios::binary)<<
-        "#INFORMATION,0,DDS and color-key test,SevenMania\n"
+        "#INFORMATION,0,DDS and color-key test,Soluthm\n"
         "#IMAGE,key.png\n"
         "#IF,999\n"
         "#TRANSCOLOR,255,0,0\n"
@@ -539,16 +547,18 @@ int wmain(int argc,wchar_t** argv) try {
             options.screen=type=screen;
             // One representative game state per screen: a selected song, a stage image, a cleared result.
             if(screen==ScreenType::Select)options.initialOptions={{0,false},{3,false},{21,false},{22,false},{23,false},
-                {24,false},{25,false},{26,false},{30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
+                {24,false},{25,false},{26,false},{30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
             if(screen==ScreenType::Decide) {
-                options.initialOptions={{52,true},{53,false},{190,false},{191,true}};
-                for(int i=0;i<=5;++i)options.initialOptions[150+i]=i==3;
+                DecideState state;
+                state.difficulty=3;state.stageFile=true;state.folderCharts={1,1,1,1,1};
+                options.initialOptions=decideOptions(state);
             }
             if(screen==ScreenType::Result) {
                 // A cleared AAA play that beats an earlier best, as the host would describe it.
                 ResultState state;
                 state.cleared=true;state.exScore=190;state.noteCount=100;state.maxCombo=100;
                 state.played=true;state.bestExScore=150;state.bestMaxCombo=80;state.bestMissCount=5;
+                state.stageFile=true;
                 options.initialOptions=resultOptions(state);
             }
             if(playLaneCount(static_cast<int>(screen)))options.condition=[screen](int id)->std::optional<bool> {
@@ -572,9 +582,10 @@ int wmain(int argc,wchar_t** argv) try {
             PreviewScene scene;
             ScreenData song;
             song.songText.fill(L"Text");
-            // The decide screen shows the chart's stage image; stand in a small picture for it.
-            if(type==ScreenType::Decide) {
-                song.stageImage=std::filesystem::temp_directory_path()/L"SevenManiaLr2ReportStage.png";
+            song.targetName=L"MY BEST";
+            // Decide, play and result show the chart's stage image; stand in a small picture for it.
+            if(type!=ScreenType::Select) {
+                song.stageImage=std::filesystem::temp_directory_path()/L"SoluthmLr2ReportStage.png";
                 Bytes stage(640u*480u*4u,0);
                 for(std::size_t alpha=3;alpha<stage.size();alpha+=4)stage[alpha]=255;
                 save(song.stageImage,stage,640,480); // The size of a usual STAGEFILE.
@@ -698,17 +709,17 @@ int wmain(int argc,wchar_t** argv) try {
         std::filesystem::create_directories(dir/"single");
         const Bytes dot{255,255,255,255};
         save(dir/"named"/"shot.png",dot,1,1);
-        std::ofstream(dir/"named"/"select.lr2skin",std::ios::binary)<<"#INFORMATION,5,Named,SevenMania,shot.png\n";
+        std::ofstream(dir/"named"/"select.lr2skin",std::ios::binary)<<"#INFORMATION,5,Named,Soluthm,shot.png\n";
         require(findThumbnail(dir/"named"/"select.lr2skin")==dir/"named"/"shot.png","#INFORMATION thumbnail");
-        std::ofstream(dir/"named"/"other.lr2skin",std::ios::binary)<<"#INFORMATION,5,Missing,SevenMania,nothing.png\n";
+        std::ofstream(dir/"named"/"other.lr2skin",std::ios::binary)<<"#INFORMATION,5,Missing,Soluthm,nothing.png\n";
         require(findThumbnail(dir/"named"/"other.lr2skin").empty(),"a missing thumbnail and no match finds nothing");
         save(dir/"shared"/"ss_7.png",dot,1,1);save(dir/"shared"/"preview.png",dot,1,1);
-        std::ofstream(dir/"shared"/"play_7.lr2skin",std::ios::binary)<<"#INFORMATION,0,Seven,SevenMania\n";
-        std::ofstream(dir/"shared"/"play_5.lr2skin",std::ios::binary)<<"#INFORMATION,1,Five,SevenMania\n";
+        std::ofstream(dir/"shared"/"play_7.lr2skin",std::ios::binary)<<"#INFORMATION,0,Seven,Soluthm\n";
+        std::ofstream(dir/"shared"/"play_5.lr2skin",std::ios::binary)<<"#INFORMATION,1,Five,Soluthm\n";
         require(findThumbnail(dir/"shared"/"play_7.lr2skin")==dir/"shared"/"ss_7.png","ss_<key> beside a play skin");
         require(findThumbnail(dir/"shared"/"play_5.lr2skin").empty(),"skins sharing a folder never borrow a generic picture");
         save(dir/"single"/"Preview_Image.jpg",dot,1,1);
-        std::ofstream(dir/"single"/"result.lr2skin",std::ios::binary)<<"#INFORMATION,7,Single,SevenMania\n";
+        std::ofstream(dir/"single"/"result.lr2skin",std::ios::binary)<<"#INFORMATION,7,Single,Soluthm\n";
         require(findThumbnail(dir/"single"/"result.lr2skin")==dir/"single"/"Preview_Image.jpg","a lone preview picture beside a lone skin");
     }
     {
@@ -758,7 +769,7 @@ int wmain(int argc,wchar_t** argv) try {
         const auto blendPath=std::filesystem::path(argv[1])/"LR2files"/"Blend"/"blend.lr2skin";
         std::filesystem::create_directories(blendPath.parent_path());
         std::ofstream(blendPath,std::ios::binary)<<
-            "#INFORMATION,0,Blend Test,SevenMania\n"
+            "#INFORMATION,0,Blend Test,Soluthm\n"
             "#IMAGE,LR2files\\Shared\\bg.BMP\n"
             "#IMAGE,LR2files\\Shared\\sheet.png\n"
             "#IMAGE,LR2files\\Shared\\sheet2.png\n"
@@ -820,7 +831,7 @@ int wmain(int argc,wchar_t** argv) try {
     colorKeyRenders(std::filesystem::path(argv[1])/"ImageCompatibility");
     fontRenders(std::filesystem::path(argv[1])/"Fonts");
     const auto selectPath=path.parent_path()/"select.lr2skin";
-    std::ofstream(selectPath)<<"#INFORMATION,5,Select test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+    std::ofstream(selectPath)<<"#INFORMATION,5,Select test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
         "#SRC_BAR_BODY,0,0,0,0,1,1\n#SRC_BAR_BODY,1,0,3,0,1,1\n"
         "#BAR_CENTER,2\n#BAR_AVAILABLE,1,2\n"
         "#DST_BAR_BODY_OFF,1,0,290,120,200,30,0,255,255,255,255\n"
@@ -920,7 +931,7 @@ int wmain(int argc,wchar_t** argv) try {
     for(int digit=0;digit<10;++digit)levelDigits.insert(levelDigits.end(),{static_cast<BYTE>(digit*25),0,100,255}); // BGRA
     save(path.parent_path().parent_path()/"Shared"/"digits.png",levelDigits,10,1);
     const auto barPath=path.parent_path()/"bars.lr2skin";
-    std::ofstream(barPath)<<"#INFORMATION,5,Bar test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
+    std::ofstream(barPath)<<"#INFORMATION,5,Bar test,Soluthm\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
         "#SRC_BAR_BODY,0,0,0,0,1,1\n#BAR_CENTER,1\n#BAR_AVAILABLE,0,2\n"
         "#DST_BAR_BODY_OFF,0,0,100,100,200,30,0,255,255,255,255\n"
         "#DST_BAR_BODY_OFF,1,0,100,200,200,30,0,255,255,255,255\n"
@@ -955,6 +966,11 @@ int wmain(int argc,wchar_t** argv) try {
     bars.songSelected=true;bars.keys=7;bars.folderCharts[2]=1;bars.folderLevels[2]=6;bars.folderCharts[3]=2;bars.folderLevels[3]=3;
     require(*bars.option(507)&&!*bars.option(502)&&*bars.option(512)&&!*bars.option(517)&&*bars.option(518)&&*bars.option(500)&&
         *bars.option(72)&&!*bars.option(77)&&*bars.option(620)&&!*bars.option(621),"folder difficulty conditions");
+    // HYPER (54x) shows its own lamp only; INSANE has no chart, so none of 56x, whatever its slot holds.
+    bars.folderLamps[2]=4;bars.folderLamps[4]=1;
+    require(*bars.option(544)&&!*bars.option(543)&&!*bars.option(545)&&!*bars.option(524)&&!*bars.option(561)&&
+        !bars.option(540).has_value()&&!bars.option(546).has_value()&&SelectFrame{}.option(565).has_value(),
+        "folder clear lamp conditions");
     require(*bars.graph(7)==.5f&&*bars.graph(8)==.25f&&*bars.graph(5)==0.f&&!bars.graph(77),"level graphs are a share of the level limit");
     require(barScene.prepare(first.drawing.Get()),"bar part upload");
     first.render(barScene,0,nullptr,&bars);
@@ -1078,14 +1094,14 @@ int wmain(int argc,wchar_t** argv) try {
 
     // Option panel: buttons, conditions, labels, setting numbers, key timers and fixed sliders.
     const auto panelPath=path.parent_path()/"panel.lr2skin";
-    std::ofstream(panelPath)<<"#INFORMATION,5,Panel test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
+    std::ofstream(panelPath)<<"#INFORMATION,5,Panel test,Soluthm\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
         "#SRC_BAR_BODY,0,0,0,0,1,1\n#BAR_CENTER,0\n#BAR_AVAILABLE,0,0\n"
         "#DST_BAR_BODY_OFF,0,0,600,460,10,10,0,255,255,255,255\n"
         // Hi-speed: no picture and fully transparent, shown with panel 1, clickable only while panel 1 is open.
         "#SRC_BUTTON,0,0,0,0,0,0,0,0,0,0,57,1,1\n#DST_BUTTON,0,0,100,100,40,20,0,0,255,255,255,0,0,0,0,0,21\n"
         // Judge timing on a 1-pixel placeholder with two cells, plus-only.
         "#SRC_BUTTON,0,0,0,0,1,1,1,2,0,0,74,1,0,1\n#DST_BUTTON,0,0,100,140,40,20,0,255,255,255,255\n"
-        // Random (SevenMania has none), lane cover off/on and the autoplay launcher.
+        // Random (Soluthm has none), lane cover off/on and the autoplay launcher.
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,43,1,0,0\n#DST_BUTTON,0,0,200,100,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,46,1,0,0\n#DST_BUTTON,0,0,200,140,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,16,1,0,0\n#DST_BUTTON,0,0,200,180,40,20,0,255,255,255,255\n"
@@ -1148,14 +1164,19 @@ int wmain(int argc,wchar_t** argv) try {
     require(panelState.optionText(65)==L"EASY"&&panelState.optionText(84)==L"SUDDEN"&&panelState.optionText(73)==L"ON"&&
         panelState.optionText(60)==L"7KEYS"&&panelState.optionText(80)==L"SUGGEST"&&panelState.optionText(79)==L"FULLSCREEN",
         "panel labels follow the settings");
-    require(panelState.buttonState(50)==2&&panelState.buttonState(46)==1&&panelState.buttonState(72)==0&&
+    panelState.laneHidden=15;
+    require(panelState.buttonState(50)==3&&panelState.optionText(84)==L"HID+SUD"&&panelState.optionText(65)==L"EASY","hidden and sudden cover");
+    panelState.laneHidden=0;panelState.gaugeCell=4;
+    require(panelState.optionText(65)==L"P-ATTACK"&&panelState.option(43)==true&&panelState.option(65)==true,"P-ATTACK is a survival gauge with a HARD clear");
+    panelState.gaugeCell=3;
+    require(panelState.buttonState(50)==2&&panelState.buttonState(46)==1&&panelState.buttonState(72)==(panelState.bgaEnabled?1:0)&&
         panelState.buttonState(75)==1&&panelState.buttonState(42)==0&&panelState.buttonState(43)==0&&panelState.buttonState(260)==0&&
         panelState.buttonState(16)==0&&!panelState.buttonState(200)&&!panelState.buttonState(99),"button cells");
     panelState.hiSpeedFix=5;
     require(panelState.buttonState(55)==5&&panelState.optionText(74)==L"CONSTANT"&&SelectFrame::clickableButton(55),
         "HI-SPEED FIX button and label");
     require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(43)&&
-        !SelectFrame::clickableButton(80),"only connected buttons take clicks");
+        SelectFrame::clickableButton(80)&&!SelectFrame::clickableButton(73),"only connected buttons take clicks");
     {
         // Difficulty filter (10) and target (76/77, string 1, number 13).
         SelectFrame target;
@@ -1164,6 +1185,11 @@ int wmain(int argc,wchar_t** argv) try {
             target.buttonState(10)==3&&target.buttonState(76)==0&&target.buttonState(77)==2,
             "difficulty filter and target buttons (TARGET cell 2 is RANK AAA, after no target and MY BEST)");
         require(target.optionText(1)==L"RANK AAA"&&target.settingNumber(13)==80&&SelectFrame::isSettingNumber(13),"target name and default rate");
+        // Song sort: button 12's cell and string 61 follow the sort (TITLE until changed).
+        require(SelectFrame::clickableButton(12)&&SelectFrame::isOptionText(61)&&target.buttonState(12)==2&&
+            target.optionText(61)==L"TITLE","default song sort");
+        target.sortMode=4;
+        require(target.buttonState(12)==4&&target.optionText(61)==L"SCORE","song sort button and name");
         target.targetKind=4;
         require(target.optionText(1)==L"DEFAULT","default target name");
         // 1P lane option: button 42 and string 63; the 2P side (43, 64) stays OFF.
@@ -1172,7 +1198,13 @@ int wmain(int argc,wchar_t** argv) try {
             target.optionText(64)==L"OFF","lane option button and name");
     }
     panelState.judgeTiming=-12;panelState.hiSpeed=1.75;
-    require(panelState.settingNumber(12)==-12&&panelState.settingNumber(10)==175&&!panelState.settingNumber(11),"setting numbers");
+    require(panelState.settingNumber(12)==-12&&panelState.settingNumber(10)==175&&panelState.settingNumber(11)==175&&
+        SelectFrame::isSettingNumber(11),"setting numbers (11 is the shared 2P hi-speed)");
+    panelState.difficultyFilter=4;panelState.searchText=L"abc";
+    require(panelState.optionText(62)==L"ANOTHER"&&panelState.text(30)==L"abc"&&SelectFrame::isOptionText(30)&&SelectFrame::isOptionText(62),
+        "difficulty filter name and search word");
+    panelState.searchEditing=true;
+    require(panelState.text(30)==L"abc_","the search word shows a caret while typed");
     require(SelectFrame::fixedSlider(16)==.5f&&SelectFrame::fixedSlider(20)==0.f&&!SelectFrame::fixedSlider(17),"fixed sliders");
     // Clear saving follows the gauge; the score is always saved.
     require(*panelState.option(61)&&!*panelState.option(60)&&*panelState.option(63)&&!*panelState.option(64)&&
@@ -1201,7 +1233,7 @@ int wmain(int argc,wchar_t** argv) try {
         const auto splitPath=path.parent_path()/(multiplyBarrier?"split-blend.lr2skin":"split-output.lr2skin");
         {
             std::ofstream split(splitPath);
-            split<<"#INFORMATION,0,Split output,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+            split<<"#INFORMATION,0,Split output,Soluthm\n#IMAGE,../Shared/sheet.png\n"
                 "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,0,0,640,480,0,255,0,32,0,1\n"
                 "#SRC_BGA,0,0,0,0,0,0\n#DST_BGA,0,0,100,100,100,100,0,255,255,255,255,1\n"
                 "#SRC_IMAGE,0,111,0,0,1,1\n#DST_IMAGE,0,0,125,100,10,100,0,128,255,0,0,"
@@ -1243,7 +1275,7 @@ int wmain(int argc,wchar_t** argv) try {
     const auto endingPath=path.parent_path()/"ending.lr2skin";
     {
         std::ofstream ending(endingPath);
-        ending<<"#INFORMATION,0,Ending test,SevenMania\n#IMAGE,../Shared/sheet.png\n#FADEOUT,550\n#CLOSE,2050\n";
+        ending<<"#INFORMATION,0,Ending test,Soluthm\n#IMAGE,../Shared/sheet.png\n#FADEOUT,550\n#CLOSE,2050\n";
         for(int lane=0;lane<8;++lane)ending<<"#DST_NOTE,"<<lane<<",0,"<<10+lane*12<<",400,10,5\n";
         // Failed, fading out and full combo, left to right.
         for(const auto [x,timer]:{std::pair{300,3},{320,2},{340,48}})
@@ -1297,7 +1329,7 @@ int wmain(int argc,wchar_t** argv) try {
     require(endingScene.prepare(first.drawing.Get()),"play ending upload");
     {
         // SRC_AUTO_* replace the usual parts only during autoplay, and only the parts the skin declares.
-        using sevenmania::skin::lr2::PlayNotePart;
+        using soluthm::skin::lr2::PlayNotePart;
         require(endingScene.noteSprite(1,0).bitmap&&endingScene.noteSprite(1,0).x==3&&
             !endingScene.noteSprite(1,0,PlayNotePart::Mine).bitmap,"usual notes outside autoplay");
         endingScene.setAutoplay(true);
@@ -1376,7 +1408,7 @@ int wmain(int argc,wchar_t** argv) try {
     const auto fiveKeyPath=path.parent_path()/"five.lr2skin";
     {
         std::ofstream five(fiveKeyPath);
-        five<<"#INFORMATION,1,Five key test,SevenMania\n#IMAGE,../Shared/sheet.png\n#CLOSE,1000\n";
+        five<<"#INFORMATION,1,Five key test,Soluthm\n#IMAGE,../Shared/sheet.png\n#CLOSE,1000\n";
         for(int lane=0;lane<6;++lane)five<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<100+lane*20<<",400,20,5\n";
         // Shown for 5KEY charts, and hidden for 7KEY ones.
         five<<"#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,300,0,10,10,0,255,255,255,255,0,0,0,0,0,0,161\n"
@@ -1413,7 +1445,7 @@ int wmain(int argc,wchar_t** argv) try {
     const auto doublePath=path.parent_path()/"double.lr2skin";
     {
         std::ofstream dp(doublePath);
-        dp<<"#INFORMATION,2,Double test,SevenMania\n#IMAGE,../Shared/sheet.png\n";
+        dp<<"#INFORMATION,2,Double test,Soluthm\n#IMAGE,../Shared/sheet.png\n";
         for(int lane:{0,1,2,3,4,5,6,7,10,11,12,13,14,15,16,17})
             dp<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<(lane<10?20+lane*20:360+(lane-10)*20)<<",400,20,5\n";
         dp<<"#SRC_NOWJUDGE_1P,5,0,2,0,1,1,1,1\n#DST_NOWJUDGE_1P,5,0,100,100,10,10,0,255,255,255,255\n"
@@ -1426,11 +1458,11 @@ int wmain(int argc,wchar_t** argv) try {
     require(doubleDocument&&doubleScene.load(*doubleDocument.document,doubleDocument.diagnostics,true),"14KEY play scene loads");
     const auto doubleLanes=doubleScene.playLanes(640,480);
     require(doubleLanes&&(*doubleLanes)[0].left==20&&(*doubleLanes)[7].left==160&&(*doubleLanes)[8].left==360&&
-        (*doubleLanes)[15].left==500,"SevenMania lanes 8-15 use LR2 lanes 10-17");
+        (*doubleLanes)[15].left==500,"Soluthm lanes 8-15 use LR2 lanes 10-17");
     PlayFrame doubleFrame;
     doubleFrame.keys=14;doubleFrame.judge2P=5;doubleFrame.judgementAge2P=0;doubleFrame.playAge=0;
-    require(*doubleFrame.option(162)&&!*doubleFrame.option(160)&&*doubleFrame.option(247)&&!*doubleFrame.option(241),
-        "14KEY and 2P judgement conditions");
+    require(*doubleFrame.option(162)&&!*doubleFrame.option(160)&&*doubleFrame.option(261)&&!*doubleFrame.option(262)&&
+        !*doubleFrame.option(241),"14KEY and 2P judgement conditions");
     require(doubleScene.prepare(first.drawing.Get()),"14KEY upload");
     first.render(doubleScene,0,&doubleFrame);
     first.pixel(305,5,255,255,255,"14KEY layer");
@@ -1444,7 +1476,7 @@ int wmain(int argc,wchar_t** argv) try {
     const auto nineSkinPath=path.parent_path()/"nine.lr2skin";
     {
         std::ofstream nine(nineSkinPath);
-        nine<<"#INFORMATION,4,Nine test,SevenMania\n#IMAGE,../Shared/sheet.png\n";
+        nine<<"#INFORMATION,4,Nine test,Soluthm\n#IMAGE,../Shared/sheet.png\n";
         for(int lane=1;lane<=9;++lane)nine<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<lane*30<<",400,20,5\n";
     }
     Options nineOptions;nineOptions.screen=ScreenType::Play9Key;
@@ -1457,11 +1489,11 @@ int wmain(int argc,wchar_t** argv) try {
 
     // The result screen's gauge chart and the previous best combo.
     const auto chartPath=path.parent_path()/"chart.lr2skin";
-    std::ofstream(chartPath)<<"#INFORMATION,7,Chart test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
-        // A 200x100 field whose bottom-left corner is (100,300), revealed over the first second. Red for
-        // the normal gauge, green for the hard gauge.
-        "#SRC_GAUGECHART_1P,0,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,0,0,100,300,4,4,0,255,255,0,0\n"
-        "#SRC_GAUGECHART_1P,1,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,1,0,100,300,4,4,0,255,0,255,0\n"
+    std::ofstream(chartPath)<<"#INFORMATION,7,Chart test,Soluthm\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
+        // A 200x100 field whose bottom-left corner is (100,300), revealed over the first second. Index 0,
+        // green, is the line below the clear border; index 1, red, the part at or above it.
+        "#SRC_GAUGECHART_1P,0,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,0,0,100,300,4,4,0,255,0,255,0\n"
+        "#SRC_GAUGECHART_1P,1,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_GAUGECHART_1P,1,0,100,300,4,4,0,255,255,0,0\n"
         "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,173,0,2\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255\n"
         "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,170,0,2\n#DST_NUMBER,0,0,500,120,10,10,0,255,255,255,255\n"
         "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,152,0,2\n#DST_NUMBER,0,0,500,140,10,10,0,255,255,255,255\n";
@@ -1475,7 +1507,8 @@ int wmain(int argc,wchar_t** argv) try {
         "gauge chart scene load");
     require(chartScene.prepare(first.drawing.Get()),"gauge chart upload");
     first.render(chartScene,1000);
-    first.pixel(200,200,255,0,0,"gauge line at full for the normal gauge");
+    first.pixel(200,200,255,0,0,"gauge line above the border is index 1");
+    first.pixel(127,260,0,255,0,"gauge line below the border is index 0");
     first.pixel(280,200,0,0,0,"no line where the play never got to");
     first.pixel(200,280,0,0,0,"nothing under the line");
     first.pixel(515,105,100,0,50,"best max combo before this play");
@@ -1483,6 +1516,32 @@ int wmain(int argc,wchar_t** argv) try {
     first.render(chartScene,500);
     first.pixel(200,200,0,0,0,"gauge line is revealed over time");
     chartScene.releaseDevice();
+    {
+        // A gauge that fails when empty has its border at 0, so the whole line is index 1.
+        auto survival=played;
+        survival.numbers.gaugeBorder=0;
+        PreviewScene survivalScene;
+        require(survivalScene.load(*chartDocument.document,chartDocument.diagnostics,false,&survival)&&
+            survivalScene.prepare(first.drawing.Get()),"survival gauge chart scene");
+        first.render(survivalScene,1000);
+        first.pixel(127,260,255,0,0,"a survival gauge line is index 1 all the way");
+        survivalScene.releaseDevice();
+    }
+    {
+        // As WMIX declares it: blend 0 with alpha 0 (LR2 ignores the alpha), a white DST and the colour in
+        // the SRC patch, here the sheet's green pixel.
+        const auto patchPath=path.parent_path()/"chart-patch.lr2skin";
+        std::ofstream(patchPath)<<"#INFORMATION,7,Chart patch test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
+            "#SRC_GAUGECHART_1P,1,0,0,0,1,1,1,1,0,0,200,100,0,1000\n"
+            "#DST_GAUGECHART_1P,1,0,100,300,4,4,0,0,255,255,255,0,1,0,0,0,0\n";
+        auto patchDocument=parse(patchPath,chartOptions);
+        PreviewScene patchScene;
+        require(patchDocument&&patchScene.load(*patchDocument.document,patchDocument.diagnostics,false,&played)&&
+            patchScene.prepare(first.drawing.Get()),"gauge chart patch scene");
+        first.render(patchScene,1000);
+        first.pixel(200,200,0,255,0,"a blend 0 gauge chart shows in its SRC patch's colour");
+        patchScene.releaseDevice();
+    }
     played.numbers.bestExScore=42;
     played.numbers.exScore=45;
     require(played.numbers.number(150)==42&&played.numbers.number(172)==3,"result EX comparison aliases");
@@ -1496,7 +1555,9 @@ int wmain(int argc,wchar_t** argv) try {
         require(target.number(120)==150000&&target.number(130)==20&&target.number(134)==2&&target.number(176)==3,
             "MY BEST target judgements and previous min BP");
         target.result=false;
-        require(!target.number(121)&&!target.number(176),"target numbers are result-only");
+        target.targetExScore=60;
+        require(target.number(121)==60&&!target.number(120)&&!target.number(122)&&!target.number(176),
+            "in play 121 is the target score; the MY BEST numbers stay result-only");
     }
     require(chartScene.load(*chartDocument.document,chartDocument.diagnostics,false,&played)&&
         chartScene.prepare(first.drawing.Get()),"result with a previous EX score");
@@ -1508,7 +1569,7 @@ int wmain(int argc,wchar_t** argv) try {
     chartScene.releaseDevice();
 
     const auto resultPath=path.parent_path()/"result.lr2skin";
-    std::ofstream(resultPath)<<"#INFORMATION,7,Result test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+    std::ofstream(resultPath)<<"#INFORMATION,7,Result test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
         "#STARTINPUT,500,1600,500\n#SCENETIME,3000\n#FADEOUT,550\n"
         "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255,0,0,0,0,0,151\n"
         "#SRC_IMAGE,0,111,0,0,1,1\n"
@@ -1554,7 +1615,7 @@ int wmain(int argc,wchar_t** argv) try {
             "a skin without a rank time shows the update at once, as before");
     }
     const auto updatePath=path.parent_path()/"result-update.lr2skin";
-    std::ofstream(updatePath)<<"#INFORMATION,7,Update test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+    std::ofstream(updatePath)<<"#INFORMATION,7,Update test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
         "#STARTINPUT,500,1600,500\n"
         "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255,0,0,0,0,0,152\n";
     auto updateDocument=parse(updatePath,resultOptions);
@@ -1570,43 +1631,111 @@ int wmain(int argc,wchar_t** argv) try {
     first.render(updateScene,1000);
     first.pixel(5,5,0,255,0,"without a host clock timer 152 follows the scene");
     updateScene.releaseDevice();
+    {
+        // Default theme leftovers: a DST field LR2's atoi reads past ("¥206" is 0, "5JUNK" is 5), the 2P gauge
+        // chart (never drawn) and the IR numbers 179/180 (blank offline) load without warnings.
+        const auto leftoverPath=path.parent_path()/"result-leftovers.lr2skin";
+        std::ofstream(leftoverPath)<<"#INFORMATION,7,Leftover test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
+            "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,\\206,5JUNK,10,10,0,255,255,255,255,0,0,,,,\n"
+            "#SRC_GAUGECHART_2P,0,0,0,0,1,1,1,1,0,0,100,50,0,100\n#DST_GAUGECHART_2P,0,0,0,0,1,1,0,255,0,255,0,0,1,0,0,0,0\n"
+            "#SRC_NUMBER,0,0,0,0,10,1,10,1,0,0,179,0,3\n#DST_NUMBER,0,0,0,0,1,1,0,255,255,255,255,0,0,0,0,0,0\n";
+        auto leftovers=parse(leftoverPath,resultOptions);
+        PreviewScene leftoverScene;
+        require(leftovers&&leftoverScene.load(*leftovers.document,leftovers.diagnostics)&&leftovers.diagnostics.empty(),
+            "atoi-style DST fields, 2P gauge chart and IR numbers load without warnings");
+        require(leftoverScene.layerCount()==1,"only the image is drawn");
+    }
+    {
+        // A movie #IMAGE (select background MOVIE): the first frame is drawn at once, and the scene clock plays it.
+        // The fixture is a 160x160 MPEG-1 stream, red for the first second and blue for the next.
+        const auto movieDir=path.parent_path()/"movie";
+        std::filesystem::create_directories(movieDir);
+        std::filesystem::copy_file(std::filesystem::path(__FILE__).parent_path()/"fixtures"/"lr2-movie-red-blue.mpg",
+            movieDir/"bg.mpg",std::filesystem::copy_options::overwrite_existing);
+        std::ofstream(movieDir/"movie.lr2skin")<<"#INFORMATION,7,Movie test,Soluthm\n#IMAGE,bg.mpg\n"
+            "#SRC_IMAGE,0,0,0,0,-1,-1,1,1,0,0\n#DST_IMAGE,0,0,0,0,100,100,0,255,255,255,255,0,0,0,0,0,0,0,0,0\n";
+        auto movie=parse(movieDir/"movie.lr2skin",resultOptions);
+        PreviewScene movieScene;
+        require(movie&&movieScene.load(*movie.document,movie.diagnostics)&&movie.diagnostics.empty()&&movieScene.layerCount()==1,
+            "a movie image loads");
+        require(movieScene.prepare(first.drawing.Get()),"movie upload");
+        first.render(movieScene,0);
+        const auto red=first.read(50,50);
+        require(red[0]>200&&red[2]<60,"the movie's first frame is drawn at once");
+        // Decoding runs on its own thread; a later draw shows the frame it finished.
+        bool blue=false;
+        for(int attempt=0;attempt<100&&!blue;++attempt) {
+            first.render(movieScene,1500);
+            blue=first.read(50,50)[2]>200;
+            if(!blue)Sleep(20);
+        }
+        require(blue,"the scene clock plays the movie");
+        movieScene.releaseDevice();
+    }
 
     // Result conditions from the record before the play.
     {
         ResultState state;
         state.cleared=true;state.exScore=170;state.noteCount=100;state.maxCombo=90;state.missCount=4;
         state.played=true;state.bestExScore=150;state.bestMaxCombo=95;state.bestMissCount=6;
-        auto conditions=sevenmania::skin::lr2::resultOptions(state);
+        auto conditions=soluthm::skin::lr2::resultOptions(state);
         // 170/200 is AA (7/9 <= 0.85 < 8/9); 150/200 is A.
         require(conditions[90]&&!conditions[91]&&conditions[301]&&!conditions[300]&&conditions[341]&&conditions[322]&&!conditions[321],
             "this play's rank and the best rank before it");
         require(conditions[330]&&conditions[336]&&!conditions[331]&&conditions[332]&&conditions[335],"score, miss and rank updates");
         require(conditions[50]&&!conditions[51]&&!conditions[333]&&!conditions[334]&&!conditions[352]&&!conditions[353]&&!conditions[354]&&
-            conditions[350]&&!conditions[351]&&!conditions[11]&&!conditions[13],"IR, trial, battle and flip are fixed to none");
+            conditions[350]&&!conditions[351]&&!conditions[11]&&!conditions[13]&&conditions.count(623)&&!conditions[623],
+            "IR, trial, battle, ghost battle and flip are fixed to none");
         state.exScore=150;state.maxCombo=96;state.missCount=6;
-        conditions=sevenmania::skin::lr2::resultOptions(state);
+        conditions=soluthm::skin::lr2::resultOptions(state);
         require(!conditions[330]&&conditions[331]&&!conditions[332]&&!conditions[335],"an equal score or miss count is not a new record");
         state.played=false;state.bestExScore.reset();state.bestMaxCombo.reset();state.bestMissCount.reset();
-        conditions=sevenmania::skin::lr2::resultOptions(state);
+        conditions=soluthm::skin::lr2::resultOptions(state);
         require(conditions[330]&&conditions[331]&&conditions[332]&&conditions[335]&&
             std::none_of(conditions.begin(),conditions.end(),[](const auto& o){return o.first>=320&&o.first<=327&&o.second;}),
             "a first play sets every record and has no best rank before it");
         state.played=true;
-        conditions=sevenmania::skin::lr2::resultOptions(state);
+        conditions=soluthm::skin::lr2::resultOptions(state);
         require(!conditions[330]&&!conditions[331]&&!conditions[332]&&!conditions[335],"an old record without the values updates nothing");
         state.played=false;state.recordSaved=false;
-        conditions=sevenmania::skin::lr2::resultOptions(state);
+        conditions=soluthm::skin::lr2::resultOptions(state);
         require(!conditions[330]&&!conditions[331]&&!conditions[332]&&!conditions[335],"practice plays set no record");
         require(conditions[32]&&!conditions[33],"a played result is not autoplay");
         state.autoplay=true;
-        conditions=sevenmania::skin::lr2::resultOptions(state);
+        conditions=soluthm::skin::lr2::resultOptions(state);
         require(conditions[33]&&!conditions[32]&&!conditions[330]&&!conditions[331]&&!conditions[332]&&!conditions[335]&&!conditions[336],
             "an autoplay result shows option 33 and sets no record");
         state.autoplay=false;
         state.exScore=0;
-        conditions=sevenmania::skin::lr2::resultOptions(state);
+        conditions=soluthm::skin::lr2::resultOptions(state);
         require(conditions[308]&&conditions[347]&&std::none_of(conditions.begin(),conditions.end(),[](const auto& o){return o.first>=300&&o.first<=307&&o.second;}),
             "no score has no result rank");
+        // A cleared 14KEY HYPER chart on a hard gauge, full combo.
+        state.keys=14;state.difficulty=3;state.judgeRank=2;state.hardGauge=true;state.saveLamp=4;state.clearLamp=5;
+        state.stageFile=true;state.recordSaved=true;state.played=true;state.bestExScore=150;
+        conditions=soluthm::skin::lr2::resultOptions(state);
+        require(conditions[10]&&conditions[162]&&!conditions[160]&&conditions[153]&&!conditions[150]&&conditions[182]&&
+            conditions[43]&&!conditions[42]&&conditions[65]&&!conditions[64]&&conditions[105]&&!conditions[100]&&
+            conditions[176]&&conditions[191]&&!conditions[190]&&conditions[52]&&conditions.count(290)&&!conditions[290]&&
+            conditions[289],
+            "chart, gauge and lamp conditions");
+        // The best before this play, 150 of 200, is an A (112, as 322).
+        require(conditions[112]&&!conditions[111]&&!conditions[113],"previous best rank conditions");
+
+        // Result numbers: 170 of 200 against a target and best of 150, 6 misses before and 4 now.
+        PlayFrame numbers;
+        numbers.exScore=170;numbers.noteCount=100;numbers.targetExScore=150;numbers.bestExScore=150;
+        numbers.bestMissCount=6;numbers.judgementCounts={80,10,6,3,1};numbers.folderLevels={-1,-1,11,-1,-1};
+        require(!numbers.number(155)&&!numbers.number(178),"only a result screen answers the result numbers");
+        numbers.result=true;
+        // The next border above 170/200 is AAA, ceil(8/9 of 200)=178.
+        require(*numbers.number(153)==20&&*numbers.number(154)==-8&&*numbers.number(178)==-2&&*numbers.number(47)==11&&
+            !numbers.number(45)&&*numbers.number(73)==85&&*numbers.number(155)==75&&*numbers.number(183)==75&&
+            *numbers.number(184)==0&&*numbers.number(157)==75,"result differences, rates and folder levels");
+        numbers.exScore=178;
+        require(*numbers.number(154)==-22,"a reached rank counts to the next one, AAA to MAX");
+        numbers.exScore=0;
+        require(*numbers.number(154)==-45,"below E counts to E");
     }
 
     // Decide: #SCENETIME then timer 2 for #FADEOUT; a key after #SKIP starts timer 3 instead.
@@ -1618,7 +1747,7 @@ int wmain(int argc,wchar_t** argv) try {
         require(!decideCanSkip(250,300,3000,280,-1)&&decideCanSkip(250,300,3000,300,-1)&&!decideCanSkip(250,300,3000,400,350)&&
             !decideCanSkip(250,300,3000,3100,-1)&&!decideCanSkip(0,300,3000,1000,-1),"decide skip window");
         const auto decidePath=path.parent_path()/"decide-timers.lr2skin";
-        std::ofstream(decidePath)<<"#INFORMATION,6,Decide test,SevenMania\n#IMAGE,../Shared/sheet.png\n"
+        std::ofstream(decidePath)<<"#INFORMATION,6,Decide test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
             "#STARTINPUT,300\n#SCENETIME,3000\n#FADEOUT,550\n#SKIP,250\n"
             "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255,0,0,0,0,0,2\n"
             "#SRC_IMAGE,0,0,1,0,1,1\n#DST_IMAGE,0,0,20,0,10,10,0,255,255,255,255,0,0,0,0,0,3\n"
@@ -1643,6 +1772,179 @@ int wmain(int argc,wchar_t** argv) try {
         first.render(decideScene,1010,nullptr,nullptr,skipped);
         first.pixel(25,5,0,255,0,"decide skip layer");
         decideScene.releaseDevice();
+    }
+
+    // Decide and play conditions that come from the chart, and the features Soluthm answers "none" for.
+    {
+        DecideState chosen;
+        chosen.difficulty=2;chosen.stageFile=true;chosen.folderCharts={0,1,2,0,0};
+        const auto decided=decideOptions(chosen);
+        require(decided.at(2)&&!decided.at(3)&&!decided.at(13)&&decided.at(50)&&!decided.at(51)&&decided.at(152)&&
+            !decided.at(190)&&decided.at(191)&&decided.at(194)&&!decided.at(195),"decide chart conditions");
+        require(!decided.at(290)&&!decided.at(293)&&decided.at(500)&&!decided.at(505)&&decided.at(506)&&decided.at(511)&&
+            decided.at(507)&&decided.at(517)&&!decided.at(509),"decide course and per-difficulty conditions");
+        ResultState flipped;
+        flipped.flipped=true;
+        const auto straight=soluthm::skin::lr2::resultOptions(ResultState{});
+        const auto swapped=soluthm::skin::lr2::resultOptions(flipped);
+        require(straight.at(350)&&!straight.at(351)&&!swapped.at(350)&&swapped.at(351),
+            "a play skin's FLIPRESULT flips the result");
+
+        PlayFrame play;
+        play.clearLamp=3;play.judgeRank=2;play.backBmp=true;
+        require(*play.option(103)&&!*play.option(100)&&*play.option(182)&&!*play.option(180)&&*play.option(190)&&
+            !*play.option(191)&&*play.option(195)&&!*play.option(194),"play chart conditions");
+        for(const int id:{11,13,53,280,283,290,293,580,584,623,701,715,745})
+            require(play.option(id)&&!*play.option(id),"missing play features answer false, so negations are true");
+        require(*play.option(289)&&*play.option(52)&&!play.option(249)&&!play.option(746),"final stage and unknown IDs");
+
+        play.noteCount=100;play.judgedNotes=50;play.exScore=90;play.bestExScore=120;play.targetExScore=160;
+        play.judgeTiming=-7;play.playCount=4;play.playLevel=11;play.recordJudgements=std::array<int,5>{60,30,5,3,2};
+        play.folderLevels={3,-1,9,-1,-1};play.loadProgress=.5f;
+        require(play.number(12)==-7&&play.number(77)==4&&play.number(80)==60&&play.number(84)==2&&play.number(96)==11&&
+            play.number(45)==3&&!play.number(46)&&play.number(47)==9&&play.number(165)==50,"play record and chart numbers");
+        require(play.number(121)==160&&play.number(150)==120&&play.number(151)==160&&play.number(152)==30&&
+            play.number(153)==10&&play.number(108)==10&&play.number(154)==90-112,"play score numbers and differences");
+        require(!PlayFrame{}.number(77)&&!PlayFrame{}.number(96)&&!PlayFrame{}.number(80),"unknown play numbers stay blank");
+
+        play.gaugeCell=1;play.laneOption=2;play.hiSpeedFix=3;play.targetKind=1;play.bgaEnabled=true;play.finishAge=40;
+        require(play.buttonState(40)==1&&play.buttonState(42)==2&&play.buttonState(55)==3&&play.buttonState(72)==1&&
+            play.buttonState(77)==2&&play.buttonState(20)==0&&play.buttonState(83)==0&&!play.buttonState(15),"play button cells");
+        require(play.timer(143,1000)==40&&PlayFrame{}.timer(143,1000)<0,"timer 143 runs from the last note");
+
+        const auto playPath=path.parent_path()/"play-wiring.lr2skin";
+        std::ofstream playSkin(playPath);
+        playSkin<<"#INFORMATION,0,Play wiring test,Soluthm\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n";
+        for(int lane=0;lane<8;++lane)
+            playSkin<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<200+lane*12<<",400,10,5\n";
+        playSkin<<"#FLIPRESULT\n#NOBGA\n"
+            // Button 40 with a green and a white cell, the chart's BACKBMP, and a stage image the chart lacks.
+            "#SRC_BUTTON,0,0,1,0,2,1,2,1,0,0,40,0,0,0\n#DST_BUTTON,0,0,0,0,10,10,0,255,255,255,255\n"
+            "#SRC_IMAGE,0,101,-1,-1,-1,-1,1,1,0,0\n#DST_IMAGE,0,0,20,0,10,10,0,255,255,255,255\n"
+            "#SRC_IMAGE,0,100,0,0,-1,-1,1,1,0,0\n#DST_IMAGE,0,0,40,0,10,10,0,255,255,255,255\n"
+            // Timer 143 layer, the song title and the target's name, a record number and the effector number.
+            "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,60,0,10,10,0,255,255,255,255,0,0,0,0,0,143\n"
+            "#SRC_TEXT,0,0,10,0,0\n#DST_TEXT,0,0,0,100,200,20,0,255,255,255,255,0,0,0,0,0,0\n"
+            "#SRC_TEXT,0,0,1,0,0\n#DST_TEXT,0,0,0,130,200,20,0,255,255,255,255,0,0,0,0,0,0\n"
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,77,0,2\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255\n"
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,65,0,2\n#DST_NUMBER,0,0,500,120,10,10,0,255,255,255,255\n";
+        playSkin.close();
+        Options playOptions;playOptions.screen=ScreenType::Play7Key;
+        auto playDocument=parse(playPath,playOptions);
+        ScreenData song;
+        song.songText.fill(L"Title");song.targetName=L"MY BEST";
+        song.backImage=path.parent_path().parent_path()/"Shared"/"sheet2.png"; // One blue pixel.
+        PreviewScene wired;
+        require(playDocument&&wired.load(*playDocument.document,playDocument.diagnostics,true,&song),"play wiring scene load");
+        require(playDocument.diagnostics.empty(),"play buttons, texts, pictures and commands load without warnings");
+        require(wired.layerCount()==6&&wired.flipsResult()&&wired.disablesBga(),"play wiring layers and commands");
+        require(wired.prepare(first.drawing.Get()),"play wiring upload");
+        PlayFrame frame;
+        first.render(wired,1000,&frame);
+        first.pixel(5,5,0,255,0,"button 40 shows the groove cell");
+        first.pixel(25,5,0,0,255,"picture 101 is the chart's BACKBMP");
+        first.pixel(65,5,0,0,0,"timer 143 layer waits for the last note");
+        frame.gaugeCell=1;frame.finishAge=10;
+        first.render(wired,1000,&frame);
+        first.pixel(5,5,255,255,255,"button 40 shows the survival cell");
+        first.pixel(65,5,0,255,0,"timer 143 layer appears after the last note");
+        wired.releaseDevice();
+
+        // Decide takes the folder's levels and BACKBMP, not play-only numbers; IGNOREINPUT holds back the skip.
+        const auto ignorePath=path.parent_path()/"decide-wiring.lr2skin";
+        std::ofstream(ignorePath)<<"#INFORMATION,6,Decide wiring test,Soluthm\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
+            "#STARTINPUT,500\n#SCENETIME,2600\n#IGNOREINPUT,9999\n#SKIP,300\n"
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,45,0,2\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255\n"
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,77,0,2\n#DST_NUMBER,0,0,500,120,10,10,0,255,255,255,255\n";
+        Options ignoreOptions;ignoreOptions.screen=ScreenType::Decide;
+        auto ignoreDocument=parse(ignorePath,ignoreOptions);
+        PreviewScene ignoreScene;
+        require(ignoreDocument&&ignoreScene.load(*ignoreDocument.document,ignoreDocument.diagnostics)&&
+            ignoreScene.layerCount()==1&&ignoreScene.startInputMilliseconds()==9999,"decide level numbers and IGNOREINPUT");
+        require(!decideCanSkip(ignoreScene.skipMilliseconds(),ignoreScene.startInputMilliseconds(),ignoreScene.sceneMilliseconds(),1000,-1),
+            "IGNOREINPUT beyond the scene time leaves no skip");
+    }
+
+    // The latest judgement, POOR BGA, the missing 2P gauge, and the numbers and slider left over before.
+    {
+        PlayFrame play;
+        play.judge=5;play.judge2P=3;
+        require(*play.option(241)&&!*play.option(242)&&*play.option(263)&&!*play.option(261),"1P judgements 241-246, 2P 261-266");
+        require(*play.option(247)&&!*play.option(248)&&*play.option(267)&&!*play.option(268),"no POOR BGA before a miss");
+        play.poorBga=true;
+        require(!*play.option(247)&&*play.option(248)&&!*play.option(267)&&*play.option(268),"POOR BGA after a miss");
+        for(const int id:{44,45,250,258,260})require(play.option(id)&&!*play.option(id),"there is no 2P gauge");
+        play.noteCount=100;play.exScore=90;play.bestExScore=150;play.greenNumber=312;
+        require(play.number(73)==75&&play.number(302)==312&&play.number(109)==90-112&&play.number(109)==play.number(154),
+            "record rate, green number and the next rank");
+        require(!PlayFrame{}.number(73)&&!PlayFrame{}.number(302)&&!PlayFrame{}.number(109),"unknown ones stay blank");
+        play.fastSlow={1,0};play.fastCount=7;play.slowCount=4;play.judgementCounts={50,20,5,2,1};
+        play.loadProgress=.25f;
+        require(play.graph(165)==.25f,"FT's loading bar follows the loading progress");
+        require(play.number(210)==1&&!play.number(211)&&play.number(212)==7&&play.number(214)==4&&play.number(216)==3,
+            "play FAST/SLOW and combo breaks");
+        PlayFrame finished=play;finished.result=true;
+        require(!finished.number(210)&&!finished.number(212)&&!finished.number(216),"a result screen keeps those IDs unanswered");
+
+        const auto leftPath=path.parent_path()/"play-left.lr2skin";
+        std::ofstream left(leftPath);
+        left<<"#INFORMATION,0,Play leftovers test,Soluthm\n#IMAGE,../Shared/sheet.png\n";
+        for(int lane=0;lane<8;++lane)left<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<200+lane*12<<",400,10,5\n";
+        // The hi-speed slider travels 100 pixels to the right; FT's IMAGE_1P is an image.
+        left<<"#SRC_SLIDER,0,0,0,0,1,1,1,1,0,0,1,100,2,0\n#DST_SLIDER,0,0,0,0,10,10,0,255,255,255,255\n"
+            "#SRC_IMAGE_1P,0,0,0,0,1,1\n#DST_IMAGE_1P,0,0,300,0,10,10,0,255,255,255,255\n"
+            "#SRC_TEXT,0,0,22,0,0\n#DST_TEXT,0,0,0,100,200,20,0,255,255,255,255,0,0,0,0,0,0\n";
+        left.close();
+        ScreenData titled;titled.songText.fill(L"Title");
+        Options leftOptions;leftOptions.screen=ScreenType::Play7Key;
+        auto leftDocument=parse(leftPath,leftOptions);
+        PreviewScene leftScene;
+        require(leftDocument&&leftScene.load(*leftDocument.document,leftDocument.diagnostics,true,&titled)&&
+            leftDocument.diagnostics.empty()&&leftScene.layerCount()==3,"hi-speed slider, IMAGE_1P and FT's title load");
+        require(leftScene.prepare(first.drawing.Get()),"leftovers upload");
+        PlayFrame frame;
+        frame.hiSpeed=5; // Half of the slider's 0 to 10.
+        first.render(leftScene,1000,&frame);
+        first.pixel(55,5,0,255,0,"slider 2 sits at a tenth of the hi-speed");
+        first.pixel(5,5,0,0,0,"slider 2 left its start");
+        first.pixel(305,5,0,255,0,"IMAGE_1P is drawn");
+        leftScene.releaseDevice();
+
+        // Decide timer 11 runs from the song list's last move and stays off without it.
+        const auto songBarPath=path.parent_path()/"decide-songbar.lr2skin";
+        std::ofstream(songBarPath)<<"#INFORMATION,6,Decide song bar test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
+            "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,0,0,10,10,0,255,255,255,255,0,0,0,0,-1,11\n"
+            "#DST_IMAGE,0,1500,0,0,10,10,0,255,255,255,255\n";
+        Options songBarOptions;songBarOptions.screen=ScreenType::Decide;
+        auto songBarDocument=parse(songBarPath,songBarOptions);
+        PreviewScene songBarScene;
+        require(songBarDocument&&songBarScene.load(*songBarDocument.document,songBarDocument.diagnostics)&&songBarDocument.diagnostics.empty()&&
+            songBarScene.layerCount()==1&&songBarScene.prepare(first.drawing.Get()),"decide timer 11 loads");
+        ScreenTimers moved;moved.songBar=100;
+        first.render(songBarScene,50,nullptr,nullptr,moved);
+        first.pixel(5,5,0,255,0,"decide timer 11 right after a move");
+        moved.songBar=2000;
+        first.render(songBarScene,50,nullptr,nullptr,moved);
+        first.pixel(5,5,0,0,0,"decide timer 11 has run out");
+        first.render(songBarScene,50);
+        first.pixel(5,5,0,0,0,"decide timer 11 stays off without a move");
+        songBarScene.releaseDevice();
+
+        // FT's INCLUDE names a folder with a wildcard; CUSTOMFILE picks it.
+        const auto folders=path.parent_path()/"parts";
+        for(const char* name:{"Alpha","Beta"}) {
+            std::filesystem::create_directories(folders/name);
+            std::ofstream(folders/name/"part.csv")<<"#SETOPTION,"<<(name[0]=='A'?951:952)<<",1\n";
+        }
+        const auto folderPath=path.parent_path()/"folder-include.lr2skin";
+        std::ofstream(folderPath)<<"#INFORMATION,6,Folder include test,Soluthm\n#CUSTOMFILE,Part,parts/*,Beta\n"
+            "#INCLUDE,parts/*/part.csv\n";
+        Options folderOptions;folderOptions.screen=ScreenType::Decide;
+        const auto chosen=parse(folderPath,folderOptions);
+        require(chosen&&chosen.document->optionValues.contains(952)&&chosen.document->optionValues.at(952)&&
+            !chosen.document->optionValues.contains(951),"a wildcard folder follows the CUSTOMFILE default");
+        require(listWildcardChoices(folderPath.parent_path(),folderPath,"parts/*")==
+            std::vector<std::string>({"Alpha","Beta"}),"folders are offered as choices");
     }
 
     // Select and play #STARTINPUT: locked from the first frame until the time, never before the scene is drawn.

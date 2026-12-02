@@ -1,7 +1,7 @@
 #pragma once
 #include <string_view>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 // Key modes a skin gear can be authored for. Index 0 (7K) is the base geometry stored in the
 // element itself; the other modes are stored per element under extensions.gearModes.<name>
 // as {x, y, width, height, visible, fullWidth?}. Values are in skin pixels with the gear

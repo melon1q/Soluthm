@@ -55,7 +55,7 @@ int main() { try {
         check(line.find(",cpu-bga-rebuild,") != std::string::npos, "hitch row malformed");
     }
     {   // A play that never showed a frame (tests, aborted starts) writes nothing.
-        const auto file = std::filesystem::temp_directory_path() / L"sevenmania-presentdiag-empty-test.csv";
+        const auto file = std::filesystem::temp_directory_path() / L"soluthm-presentdiag-empty-test.csv";
         std::error_code error; std::filesystem::remove(file, error);
         check(presentdiag::append(file, "empty.bms", presentdiag::Summary{}) && !std::filesystem::exists(file), "empty play was recorded");
     }

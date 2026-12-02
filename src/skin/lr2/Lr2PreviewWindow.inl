@@ -5,10 +5,10 @@
 #include "skin/SkinInternal.h"
 #include <chrono>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 namespace {
-constexpr wchar_t windowClass[]=L"SevenManiaLr2Preview";
-constexpr wchar_t windowTitle[]=L"SevenMania LR2 Preview";
+constexpr wchar_t windowClass[]=L"SoluthmLr2Preview";
+constexpr wchar_t windowTitle[]=L"Soluthm LR2 Preview";
 constexpr UINT_PTR animationTimer=1;
 using Clock=std::chrono::steady_clock;
 

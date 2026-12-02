@@ -10,7 +10,7 @@
 #include <unordered_map>
 
 // LR2 bitmap fonts (.lr2font) and the DX Library archives (.dxa) stock themes ship them in.
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 using FontBytes=std::vector<std::uint8_t>;
 
 // DX Library archive, format version 3 with the library's default key: the form LR2's own

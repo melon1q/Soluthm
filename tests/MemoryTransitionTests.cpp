@@ -65,7 +65,7 @@ void CALLBACK tick(HWND,UINT,UINT_PTR timer,DWORD){
             for(const auto& group:gSongSelection.groups())if(group.chartIndices.size()!=2)throw std::runtime_error("each song must have two variants");
             gTargetFps=60;gCompositionEnabled=true;gDirectCompositionEnabled=false;gReflexRequested=false;
             gVolumes[0]=0;gPreviewVolume=0;gAudio.setVolumes(0,100,100,0);
-            SetWindowTextW(gWindow,L"SevenMania memory transition test");
+            SetWindowTextW(gWindow,L"Soluthm memory transition test");
             initialized=true;phase="warmup";state=1;warm=0;sample("startup",0);startPlay(warm);due=Clock::now()+std::chrono::milliseconds(100);busy=false;return;
         }
         switch(state){

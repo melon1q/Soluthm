@@ -11,6 +11,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_CREATE: {
         gWindow = window;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        gCompositionPresenter.onRetire=[](const std::vector<uint32_t>& pixels,int width,int height){
+            gLr2FrameHold.keep(gWindow,pixels,width,height);
+        };
+#endif
         DragAcceptFiles(window,TRUE);
         BufferedPaintInit();
         const int currentThreadPriority = GetThreadPriority(GetCurrentThread());
@@ -212,14 +217,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildPartialLoadSummary();
             rebuildChartRecordKeys();
             buildSongGroups();
-            std::vector<bms::Chart> previews;
+            std::vector<size_t> previews;
             for (const auto& group : gSongSelection.groups()) {
                 const auto& chart = gCharts[group.previewChartIndex];
                 if (!chart.playable && chart.previewAudio.empty()) continue;
-                previews.push_back(chart);
-                previews.back().bitmaps.clear(); previews.back().bga.clear(); previews.back().bgaClips.clear(); previews.back().tempos.clear();
+                previews.push_back(group.previewChartIndex);
             }
-            gSongPreview.prewarm(std::move(previews));
+            gSongPreview.prewarm(gCharts, previews);
             gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);const auto restored=gSongFolders.restoreSaved(gCharts);
             rebuildSongRows(restoreLibraryChart(restored));
             startLibraryValidation();
@@ -277,7 +281,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildSongRows(gBrowseSelections[gShowHiddenCharts ? 1 : 0]);
             return 0;
         case ID_HELP:
-            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\n재생 중 F5: 즉시 재시작 / Esc: 일시정지 창\r\n일시정지 중 방향키: 메뉴 선택, Enter: 선택, Esc: 재개, R: 재시작, Q: 곡 선택으로\r\n일시정지 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\n일시정지 중 PageDown/PageUp: 레인 가드 낮추기/올리기 (5% 단위)\r\n재생 중 PageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
+            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\nF6 / F7: 선택 곡의 최고 기록 / 최근 플레이 리플레이 보기\r\n재생 중 F5: 즉시 재시작 / Esc: 일시정지 창\r\n일시정지 중 방향키: 메뉴 선택, Enter: 선택, Esc: 재개, R: 재시작, Q: 곡 선택으로\r\n일시정지 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\n일시정지 중 PageDown/PageUp: 레인 가드 낮추기/올리기 (5% 단위)\r\n재생 중 PageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
             return 0;
         }
         break;
@@ -453,7 +457,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if(gLr2SelectFadeAt!=std::chrono::steady_clock::time_point{}&&selectedIndex()==gLr2SelectFadeIndex&&
                !gPlaying&&!gLoading&&!gShowingResult&&!gSettingsWindow) {
                 gLr2SelectFadeFinishing=true;
-                beginSelectedChart(gLr2SelectFadePractice,gLr2SelectFadeAutoplay);
+                beginSelectedChart(gLr2SelectFadePractice,gLr2SelectFadeAutoplay,std::move(gLr2SelectFadeReplay));
                 gLr2SelectFadeFinishing=false;
             }
             gLr2SelectFadeAt={};
@@ -528,11 +532,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                         EndPaint(window,&ps);
                         return 0;
                     }
-                    reportLr2Failure(sevenmania::skin::lr2::ScreenType::Decide,gLr2DecideFile,L"GPU 출력 실패");
+                    reportLr2Failure(soluthm::skin::lr2::ScreenType::Decide,gLr2DecideFile,L"GPU 출력 실패");
                     gLr2DecideScene.reset();
                     gCompositionPresenter.reset();
                 } else {
-                    fillRect(dc,client,RGB(0,0,0));
+                    gLr2FrameHold.draw(dc,client);
                     EndPaint(window,&ps);
                     return 0;
                 }
@@ -547,10 +551,19 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             EndPaint(window,&ps);
             return 0;
         }
+        // Between LR2 screens only LR2 pictures show: while the next one is not ready, the last frame
+        // stays (live on the GPU, or held on the window surface) and Soluthm draws nothing.
+        if(gLoading&&gLoadResult.playback&&waitingForLr2Play()&&(gCompositionPresenter.showing()||!gLr2FrameHold.empty())) {
+            // The loader waits for a paint before preparing GPU resources.
+            if(gPlaybackJob.active&&gPlaybackJob.applied)gPlaybackJob.painted=true;
+            if(!gCompositionPresenter.showing())gLr2FrameHold.draw(dc,client);
+            EndPaint(window,&ps);
+            return 0;
+        }
         if(gShowingResult&&gLr2ResultScene&&
            (gResultFade.active()||width<=0||height<=0||!gBackBufferPixels)) {
             // Presenter teardown can synchronously repaint before the LR2 result is ready.
-            fillRect(dc,client,RGB(0,0,0));
+            gLr2FrameHold.draw(dc,client);
             EndPaint(window,&ps);
             return 0;
         }
@@ -560,14 +573,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             const double exitAge=gLr2ResultExitStart==std::chrono::steady_clock::time_point{}?-1.:
                 std::chrono::duration<double,std::milli>(now-gLr2ResultExitStart).count();
             const double resultElapsed=std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count();
-            sevenmania::skin::lr2::ScreenTimers resultTimers;
+            soluthm::skin::lr2::ScreenTimers resultTimers;
             resultTimers.fadeout=exitAge;
-            resultTimers.updateScore=sevenmania::skin::lr2::resultUpdateAge(gLr2ResultScene->resultInput(),resultElapsed,gLr2ResultKeyAt);
+            resultTimers.updateScore=soluthm::skin::lr2::resultUpdateAge(gLr2ResultScene->resultInput(),resultElapsed,gLr2ResultKeyAt);
             if(presentLr2Screen(*gLr2ResultScene,resultElapsed,width,height,nullptr,resultTimers)) {
                 EndPaint(window,&ps);
                 return 0;
             }
-            reportLr2Failure(sevenmania::skin::lr2::ScreenType::Result,gLr2ResultFile,L"GPU 출력 실패");
+            reportLr2Failure(soluthm::skin::lr2::ScreenType::Result,gLr2ResultFile,L"GPU 출력 실패");
             gLr2ResultScene.reset();
             KillTimer(window,ID_LR2_RESULT_ANIMATION);
             gCompositionPresenter.reset();
@@ -580,7 +593,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         const bool lr2PlayPending=gPlaying&&gLr2PlayScene&&!gLr2GpuFailed;
         if(lr2PlayPending&&(!gBackBufferDc||!gBackBufferBitmap)) {
-            fillRect(dc,client,RGB(0,0,0));
+            gLr2FrameHold.draw(dc,client);
             EndPaint(window,&ps);
             return 0;
         }
@@ -645,13 +658,17 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #endif
             if (HUD_LEGACY_REFLEX()&&gPlaying&&!gPaused&&gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
             if (gPlaying && gPrewarmTextPending) prewarmPlayText();
-            std::optional<sevenmania::skin::lr2::FrameScale> upscale;
+            std::optional<soluthm::skin::lr2::FrameScale> upscale;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             if(gGpuFrame&&gLr2PlayScene&&!gLr2GpuFailed) {
                 upscale=gLr2PlayScene->upscale(gLr2UpscaleFilter,width,height);
                 if(upscale&&(!gLr2PlayScene->playLanes(upscale->width,upscale->height)||
                              !gCompositionPresenter.setFrameUpscale(*upscale,true)))upscale.reset();
             }
+#endif
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            // A Soluthm screen takes over: an older LR2 picture must not fill a later gap.
+            if(!gStartupSplash&&!gLoading&&!(gPlaying&&gLr2PlayScene&&!gLr2GpuFailed))gLr2FrameHold.clear();
 #endif
             if (gPlaying) drawGameScreen(gBackBufferDc,upscale?&*upscale:nullptr);
             else if (gShowingResult) drawResultScreen(gBackBufferDc);
@@ -718,19 +735,21 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         EndPaint(window, &ps); return 0;
     }
     case WM_CLOSE:
-        if (!gPlaying && MessageBoxW(window, L"SevenMania를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
+        if (!gPlaying && MessageBoxW(window, L"Soluthm를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
         if (gLoading) gLoadCancelled = true;
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
-        saveLibraryNavigation();gSongIndexWorker.cancel();gTableRefresh.stop();
+        gTableRefresh.stop();saveLibraryNavigation();gSongIndexWorker.cancel();
         KillTimer(window,ID_CONTROLLER_POLL);gController.reconnect(nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         unloadSkinSelection();
+        gSkinPreviewRender.stop();
 #endif
         settingsController().clearPending();
         gRmlSettingsPage.close();
         gRmlSettingsHost.close();
+        gCompositionPresenter.onRetire=nullptr; // No picture to keep for a window that is going away.
         gRmlSongList.reset();
         gStartupSplashImage.reset();
         BufferedPaintUnInit();
@@ -747,10 +766,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         KillTimer(window,ID_LR2_RESULT_ANIMATION);
 #endif
         gCompositionPresenter.reset();
+        if (gPracticeWindow) DestroyWindow(gPracticeWindow);
+        gPracticePreview.reset();
         gAudio.stop();
         gSongPreview.shutdown();
         gSelectionAudio.shutdown();
-        gBrowseBackdrop.reset();
+        gBrowseBackdrop.shutdown();
         gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
         restoreFullscreenDisplay();

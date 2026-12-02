@@ -1,4 +1,4 @@
-# SevenMania / BMS Player 프로젝트 안내서
+# Soluthm / BMS Player 프로젝트 안내서
 
 작성 기준: 2026-11-07  
 저장소: `BmsPlayerCpp`  
@@ -10,7 +10,7 @@
 
 ## 1. 프로젝트 개요
 
-SevenMania는 Windows용 C++ 기반 BMS 구동기다. 저장소 이름은 `BmsPlayerCpp`이며 제품명과 코드·빌드 타깃에는 `SevenMania`, `BmsPlayer`가 함께 쓰인다.
+Soluthm는 Windows용 C++ 기반 BMS 구동기다. 저장소 이름은 `BmsPlayerCpp`이며 제품명과 코드·빌드 타깃에는 `Soluthm`, `BmsPlayer`가 함께 쓰인다.
 
 주요 작업은 다음과 같다.
 
@@ -39,7 +39,7 @@ flowchart LR
     J --> K
     K --> L[CompositionPresenter 또는 GDI 출력]
     L --> M[결과 화면 및 플레이 기록]
-    E --> N[SkinRenderer / SevenMania Skin Editor]
+    E --> N[SkinRenderer / Soluthm Skin Editor]
 ```
 
 이 흐름은 역할을 설명하는 개략도다. 실제 세부 순서·스레드 소유권은 [비동기 로딩 문서](AsyncPlaybackLoading-Phase3-2026-11-05.md), [RmlUi 곡 목록 문서](RmlUiSongListIntegration.md), [스킨 런타임 문서](DefaultSkinRuntime.md)를 기준으로 한다.
@@ -101,7 +101,7 @@ flowchart LR
 | `src/RmlSongListRenderer.*`, `Assets/UI/song-list.*` | 곡 목록 행 표시 및 스타일 |
 | `src/RmlSettingsHost.*`, `Assets/UI/settings.*`, `src/SettingsRml*.inl` | 설정 UI와 네이티브 fallback 연결 |
 | `src/skin/` | `.semaskin` 패키지 로드, 데이터 바인딩, 요소 레이아웃·애니메이션·렌더링 |
-| `src/editor/` | SevenMania 스킨 에디터 문서 모델·화면·편집 기능 |
+| `src/editor/` | Soluthm 스킨 에디터 문서 모델·화면·편집 기능 |
 | `Assets/Skins/DefaultSkin/` | 기본 스킨 패키지와 기본 참조 화면 |
 | `src/Launcher.cpp`, `src/SharedStartupSettings.h` | 앱 시작 설정, 경로·라이브러리·스킨 옵션을 다루는 런처 |
 | `Assets/` | 폰트, UI, 기본 HUD 이미지, 아이콘·효과음 등 배포 리소스 |
@@ -143,7 +143,7 @@ flowchart LR
 - **스킨:** 기본 스킨, 요소별 바인딩·레이아웃·애니메이션, 에디터에서의 요소 편집 및 미리보기. 스킨이 대체하지 않는 일부 화면 요소는 엔진 기본 구현이 그릴 수 있다.
 - **런처:** 시작 환경 설정과 게임 시작 전 설정. 기본 게임과 같은 설정 경로를 공유하는 구조다.
 
-세부 설계 문서: [Song Library](SongLibrary.md), [Song Library 2](SongLibrary2-2026-11-03.md), [선곡·설정 개요](SelectionAndSettings-2026-11-05.md), [플레이 로딩 상태](PlaybackLoadState-Phase2-2026-11-05.md), [비동기 플레이 로딩](AsyncPlaybackLoading-Phase3-2026-11-05.md), [플레이 프리뷰](PlayPreview-Phase4-2026-11-06.md), [기본 스킨 런타임](DefaultSkinRuntime.md), [스킨 포맷](SevenManiaSkinFormat-v1.md).
+세부 설계 문서: [Song Library](SongLibrary.md), [Song Library 2](SongLibrary2-2026-11-03.md), [선곡·설정 개요](SelectionAndSettings-2026-11-05.md), [플레이 로딩 상태](PlaybackLoadState-Phase2-2026-11-05.md), [비동기 플레이 로딩](AsyncPlaybackLoading-Phase3-2026-11-05.md), [플레이 프리뷰](PlayPreview-Phase4-2026-11-06.md), [기본 스킨 런타임](DefaultSkinRuntime.md), [스킨 포맷](SoluthmSkinFormat-v1.md).
 
 ## 7. 오디오·BGA·화면 출력
 
@@ -186,7 +186,7 @@ flowchart LR
 | 2026-10-16 이전 성능 작업 | 노트·텍스트·HUD 렌더링 경로를 프로파일링하고 일부 캐시·불필요한 픽셀/합성 작업을 개선 | 특정 곡·GPU 설정에서의 결과는 [RenderingPerformance.md](RenderingPerformance.md)에 있다. 전체 장치나 모든 스킨의 보장은 아니다. |
 | 2026-10-23~24: 병목 계측 | 입력, 판정, 텍스트, 노트, BGA, 오디오 락, allocation, Present 등에 사전 할당 메모리 계측을 추가한 별도 실험. 게임 기능을 빼지 않고 replay를 사용 | 최초 보고서는 [frame_bottleneck_analysis.md](frame_bottleneck_analysis.md). GDI `GdiFlush` 대기가 한 실행에서 54.183ms였지만 드라이버 대기와 OS 선점을 분리하지 못했다. |
 | 2026-10-24: 독립 HUD 실험 | E1: 이미 외곽선 처리된 텍스트의 항등 후처리 생략. E2: 같은 크기의 GDI DC/DIB 재사용. E3/E4는 별도 분리 | 특정 GPU Creamy replay 3회 중앙값에서 E1+E2 P99 2.379→1.918ms, P99.9 3.259→2.809ms. 실제 표시·입력 지연까지 통과한 최종 배포 승자는 확정하지 않았고, CPU 모드 회귀/출력 상태 상호작용도 문서에 남아 있다. ([실험 보고서](frame_optimization_experiments.md)) |
-| 2026-10-30: 병목 재검토 | 코드·기존 보고서 정적 검토. 전체 화면 복사/업로드, CPU 영상 스케일·레이어 합성, BGA 캐시 미스, HUD 텍스트를 후보로 제시 | 이 보고서는 새 측정을 실행하지 않았다. 당시 `build-rmlui-song-list`는 `BMS_HYBRID_RENDERER=OFF`였지만 현재 CMake 기본값과 개별 빌드 캐시는 다를 수 있다. ([보고서](SevenMania-Performance-Bottleneck-Report-2026-10-30.md)) |
+| 2026-10-30: 병목 재검토 | 코드·기존 보고서 정적 검토. 전체 화면 복사/업로드, CPU 영상 스케일·레이어 합성, BGA 캐시 미스, HUD 텍스트를 후보로 제시 | 이 보고서는 새 측정을 실행하지 않았다. 당시 `build-rmlui-song-list`는 `BMS_HYBRID_RENDERER=OFF`였지만 현재 CMake 기본값과 개별 빌드 캐시는 다를 수 있다. ([보고서](Soluthm-Performance-Bottleneck-Report-2026-10-30.md)) |
 | 2026-10-31: 메모리 전환 검사 | 곡·채보 변경 300회, 플레이 진입/퇴장 90회 등 반복 검사 | 테스트 종료 시 미리보기 캐시 정리 후 Private Bytes 260.46MiB로 예열 기준 262.66MiB보다 낮았고 GDI 객체는 109로 안정적이었다. 반복 종료 후 즉시 누수 수정을 정당화할 근거는 없었다. 긴 세션·전체 GPU/드라이버 자원·모든 코덱을 입증한 것은 아니다. ([보고서](MemoryTransitionReport-2026-10-31.md)) |
 | 2026-11-02: Reflex/FramePacer 조사 | OFF/ON 및 수치 제한·무제한 경로를 비교. FPS 격자 대기와 SDK 대기를 구분 | 고속 수치 제한의 일부 페이싱은 개선됐지만 무제한/Reflex ON의 평균 또는 1% Low가 충분히 개선되지 않았고 CPU 처리 구간이 느린 1%에 큰 비중을 차지했다. 입력-물리 표시 지연 전체를 측정한 것은 아니다. ([Reflex Frame Pacing](ReflexFramePacing-2026-11-02.md), [Latency Stage 5–6](Latency-Stage56.md)) |
 | 2026-11-02: 영상 프레임 재사용 | `uploadHybrid`에서 이전 `AsyncVideoBga::Frame`과 큰 픽셀 벡터의 실제 해제가 UI 렌더 스레드에 생기는 것을 측정하고, decoder worker에서 최대 3개 프레임 버퍼를 재사용하는 독립 실험 | 같은 진단 바이너리 일부 20초 비교에서 CPU P99 1.4517→1.2605ms 및 1% Low 620.1→698.2FPS (r1), 1.5522→1.2699ms / 572.8→694.2FPS (r2). 프레임 할당은 각 522→3, 525→3회로 감소. 정지 이미지 단독 조건은 개선되지 않았고 풀은 최대 15.82MiB 추가 픽셀 메모리를 유지했다. 최악 프레임·장시간 메모리 위험을 제거한 것은 아니다. ([상세 측정](HybridUploadOptimization-2026-11-02.md)) |
@@ -200,7 +200,7 @@ flowchart LR
 4. **게임 FPS와 부드러운 출력은 별도 목표다.** 높은 CPU update FPS가 안정적인 Present 간격이나 실제 디스플레이 출력을 보장하지 않는다.
 5. **Rust 전환은 이 병목의 직접 처방이 아니다.** 픽셀 이동 위치·불필요한 재생성·버퍼 수명·동기화·출력 큐가 병목이라면 처리 위치와 자원 흐름을 바꾸는 실험이 우선이다.
 
-전체 1차 분석·정량 비교·하이브리드 보고서는 [frame_bottleneck_analysis.md](frame_bottleneck_analysis.md), [frame_optimization_experiments.md](frame_optimization_experiments.md), [HybridUploadOptimization-2026-11-02.md](HybridUploadOptimization-2026-11-02.md), [SevenMania-Performance-Bottleneck-Report-2026-10-30.md](SevenMania-Performance-Bottleneck-Report-2026-10-30.md)에 있다. 실험 기록을 최종 기본값/메인 브랜치 승인의 증거와 혼동하지 않는다.
+전체 1차 분석·정량 비교·하이브리드 보고서는 [frame_bottleneck_analysis.md](frame_bottleneck_analysis.md), [frame_optimization_experiments.md](frame_optimization_experiments.md), [HybridUploadOptimization-2026-11-02.md](HybridUploadOptimization-2026-11-02.md), [Soluthm-Performance-Bottleneck-Report-2026-10-30.md](Soluthm-Performance-Bottleneck-Report-2026-10-30.md)에 있다. 실험 기록을 최종 기본값/메인 브랜치 승인의 증거와 혼동하지 않는다.
 
 ## 9. 빌드·테스트·배포
 
@@ -253,7 +253,7 @@ ctest --test-dir Build-Release -C Release --output-on-failure
 
 - [프레임 병목 1차 분석](frame_bottleneck_analysis.md)
 - [프레임 최적화 실험 비교](frame_optimization_experiments.md)
-- [SevenMania 성능 병목 정적 조사](SevenMania-Performance-Bottleneck-Report-2026-10-30.md)
+- [Soluthm 성능 병목 정적 조사](Soluthm-Performance-Bottleneck-Report-2026-10-30.md)
 - [Hybrid Renderer](Hybrid-Renderer.md), [Output Cadence](Output-Cadence.md)
 - [Reflex CPU 기여도](ReflexCpuAttribution-2026-11-02.md), [Reflex 프레임 페이싱](ReflexFramePacing-2026-11-02.md)
 - [하이브리드 영상 버퍼 재사용 결과](HybridUploadOptimization-2026-11-02.md), [ETW 수집 절차](HybridUpload-ETW-Collection.md)
@@ -272,8 +272,8 @@ ctest --test-dir Build-Release -C Release --output-on-failure
 
 - [RmlUi 곡 목록](RmlUiSongListIntegration.md), [RmlUi 설정 단계 0](RmlUiSettings-Phase0-Baseline.md), [설정 이전 계획](RmlUiSettingsMigrationPlan.md)
 - [기본 스킨 런타임](DefaultSkinRuntime.md), [기본 스킨 템플릿](DefaultSkinTemplate.md)
-- [SevenMania 스킨 형식](SevenManiaSkinFormat-v1.md), [스킨 디자인](SevenManiaSkin-Design.md), [스킨 에디터 MVP](SevenManiaSkinEditor-MVP.md)
-- `SevenManiaSkin-Phase*-Implementation.md`와 `SevenManiaSkin-Phase4-Progress.md`는 단계별 구현 범위를 담는다.
+- [Soluthm 스킨 형식](SoluthmSkinFormat-v1.md), [스킨 디자인](SoluthmSkin-Design.md), [스킨 에디터 MVP](SoluthmSkinEditor-MVP.md)
+- `SoluthmSkin-Phase*-Implementation.md`와 `SoluthmSkin-Phase4-Progress.md`는 단계별 구현 범위를 담는다.
 - [LR2 스킨 호환 현황](Lr2SkinCompatibility.md), [LR2 파서 규칙](Lr2SkinPhase1.md)
 - [런처](Launcher-2026-11-03.md), [결과 기록 표시](PreviousRecordDisplayFix-2026-11-02.md)
 
@@ -290,6 +290,6 @@ ctest --test-dir Build-Release -C Release --output-on-failure
 ## 12. 참고한 대화와 기록의 구분
 
 - [소스별 언어 전환 제안](thread://01a16ca8-ada6-7620-846b-648cea4f03ed?hostId=local): 기존 소스의 책임을 확인하고 언어별로 맡길 만한 역할을 검토한 대화. 본 문서는 그 제안을 현재 C++/Rust 경계와 맞춰 정리했다.
-- [SevenMania 성능 병목 분석](thread://01a18a01-ee4c-7620-a973-3dc6d8123e25?hostId=local): 선곡·플레이의 실제 성능 경로를 구분하고, BGA·텍스트·메모리·Present/출력 지표를 실험적으로 확인한 대화. 정량 결론은 대화 요약보다 저장소의 측정 보고서와 manifest를 우선한다.
+- [Soluthm 성능 병목 분석](thread://01a18a01-ee4c-7620-a973-3dc6d8123e25?hostId=local): 선곡·플레이의 실제 성능 경로를 구분하고, BGA·텍스트·메모리·Present/출력 지표를 실험적으로 확인한 대화. 정량 결론은 대화 요약보다 저장소의 측정 보고서와 manifest를 우선한다.
 
 대화 내용은 프로젝트 변경의 맥락을 제공하지만, 검증 근거는 소스·빌드 설정·재현 가능한 로그와 날짜가 있는 기술 보고서다. 보고서끼리 조건이 다르거나 결론이 바뀐 경우 각 시점의 범위와 한계를 함께 읽는다.

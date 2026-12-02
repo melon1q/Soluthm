@@ -132,6 +132,28 @@ struct AudioEngineTestAccess {
         audio.worker_ = std::thread(&AudioEngine::workerLoop, &audio);
     }
     static uint64_t nextFrame(const AudioEngine& audio) { return audio.nextFrame_.load(); }
+    static void verifyExclusiveWaitTimeout(AudioEngine& audio) {
+        std::wstring error;
+        if (!audio.start(error)) throw std::runtime_error("timeout test could not open WASAPI");
+        if (audio.loadEffect(L"busy", L"unused.wav", error) || error.find(L"멈춘") == std::wstring::npos)
+            throw std::runtime_error("active WASAPI output did not reject an effect replacement");
+        pauseMixer(audio);
+        const HANDLE deviceEvent = audio.audioEvent_;
+        const HANDLE silentEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (!silentEvent) throw std::runtime_error("timeout test could not create a wait event");
+        audio.audioEvent_ = silentEvent;
+        audio.exclusiveModeActive_ = true;
+        const auto before = nextFrame(audio);
+        resumeMixer(audio);
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        const bool healthy = audio.isRunning() && !audio.deviceLost() && nextFrame(audio) == before;
+        pauseMixer(audio);
+        audio.audioEvent_ = deviceEvent;
+        CloseHandle(silentEvent);
+        audio.stop();
+        if (!healthy) throw std::runtime_error("exclusive timeout rendered without a signal or reported device loss");
+        std::cout << "AudioTests: exclusive wait timeout skipped rendering and kept the stream active.\n";
+    }
     // What the render thread does when the device fails: stop rendering and flag the loss.
     static void loseDevice(AudioEngine& audio) {
         pauseMixer(audio);
@@ -221,6 +243,8 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("song memory was retained after release");
             if (!audio.prepare(chart, error)) throw std::runtime_error("song reload after release failed");
             AudioEngineTestAccess::verifyMixing();
+            audio.setVolumes(0, 0, 0, 0);
+            AudioEngineTestAccess::verifyExclusiveWaitTimeout(audio);
             AudioEngineTestAccess::verifyPitchPreservingMix();
             AudioEngineTestAccess::verifyRetriggerCut();
             audio.setVolumes(0, 0, 0, 0);
@@ -323,9 +347,13 @@ int main(int argc, char** argv) {
             }
             if (!preview.playing() || !preview.lastError().empty()) throw std::runtime_error("unreadable preview did not fall back to usable chart audio");
             preview.shutdown();
+            std::ofstream(chart.path) << "#TITLE Preview\n#BPM 120\n#PREVIEW generated-tone.wav\n"
+                "#WAV01 generated-tone.wav\n#00111:01\n";
+            std::ofstream(fallback.path) << "#TITLE Fallback\n#BPM 120\n#PREVIEW preview-corrupt.wav\n"
+                "#WAV01 generated-tone.wav\n#00111:01\n";
             SongPreview warm;
             warm.pauseWarmup(true);
-            warm.prewarm({chart, fallback});
+            warm.prewarm({chart, fallback}, {0, 1});
             const auto warmDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             while ((!warm.cached(chart.path) || !warm.cached(fallback.path)) && std::chrono::steady_clock::now() < warmDeadline) Sleep(10);
             if (!warm.cached(chart.path) || !warm.cached(fallback.path) || warm.playing())
@@ -359,7 +387,7 @@ int main(int argc, char** argv) {
                     throw std::runtime_error("actual chart did not select a playable highlight");
                 SongPreview actualPreview;
                 if (grouped) {
-                    actualPreview.prewarm({actual});
+                    actualPreview.prewarm({actual}, {0});
                     const auto cacheDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
                     while (!actualPreview.cached(actual.path) && std::chrono::steady_clock::now() < cacheDeadline) Sleep(10);
                     if (!actualPreview.cached(actual.path)) throw std::runtime_error("actual group did not prewarm");

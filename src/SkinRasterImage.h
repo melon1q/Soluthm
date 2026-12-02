@@ -10,9 +10,10 @@ inline bool loadRasterBitmap(Gdiplus::Bitmap& bitmap, TurntableImage& image, UIN
     if (bitmap.GetLastStatus() != Gdiplus::Ok || width == 0 || height == 0 || width > 4096 || height > 4096 ||
         (expectedWidth && width != expectedWidth) || (expectedHeight && height != expectedHeight)) return false;
     Gdiplus::Rect bounds(0, 0, static_cast<INT>(width), static_cast<INT>(height));
+    // Allocate before LockBits: a bad_alloc must not leave the bitmap locked.
+    std::vector<uint32_t> pixels(static_cast<size_t>(width) * height);
     Gdiplus::BitmapData data{};
     if (bitmap.LockBits(&bounds, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &data) != Gdiplus::Ok) return false;
-    std::vector<uint32_t> pixels(static_cast<size_t>(width) * height);
     const auto* bytes = static_cast<const uint8_t*>(data.Scan0);
     for (UINT y = 0; y < height; ++y) {
         const auto* row = reinterpret_cast<const uint32_t*>(bytes + static_cast<ptrdiff_t>(y) * data.Stride);

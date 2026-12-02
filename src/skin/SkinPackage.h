@@ -10,7 +10,7 @@
 #include <vector>
 #include <variant>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 enum class ScreenKind { Select, Play, Result, SongInformation, SongIntro, SettingsSummary };
 enum class ElementKind { Image, Text, Number, Sprite, Box };
 enum class ResourceKind { Png, Jpeg, Font, AnimationData, Bmp, Dds };

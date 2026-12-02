@@ -9,7 +9,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 namespace {
 struct Failure : std::runtime_error { using std::runtime_error::runtime_error; };
 struct MissingAsset : Failure { using Failure::Failure; };
@@ -33,10 +33,10 @@ std::wstring wide(std::string_view value) {
 std::string decode(std::string_view bytes) {
     if(bytes.empty())return {};
     if(bytes.find('\0')!=bytes.npos)throw Failure("NUL in LR2 input");
-    int n=MultiByteToWideChar(932,MB_ERR_INVALID_CHARS,bytes.data(),static_cast<int>(bytes.size()),nullptr,0);
+    int n=MultiByteToWideChar(932,0,bytes.data(),static_cast<int>(bytes.size()),nullptr,0);
     if(!n)throw Failure("Invalid MS932 input");
     std::wstring w(static_cast<std::size_t>(n),L'\0');
-    if(!MultiByteToWideChar(932,MB_ERR_INVALID_CHARS,bytes.data(),static_cast<int>(bytes.size()),w.data(),n))throw Failure("MS932 conversion failed");
+    if(!MultiByteToWideChar(932,0,bytes.data(),static_cast<int>(bytes.size()),w.data(),n))throw Failure("MS932 conversion failed");
     return utf8(w);
 }
 std::string upper(std::string value) {for(char& c:value)if(c>='a'&&c<='z')c=static_cast<char>(c-'a'+'A');return value;}
@@ -120,9 +120,9 @@ WildcardParts wildcardParts(const std::string& full) {
     }
     return parts;
 }
-// Matching regular files in case-insensitive name order.
+// Matching regular files, or folders, in case-insensitive name order.
 std::vector<std::wstring> wildcardMatches(const std::filesystem::path& root,const std::filesystem::path& declaringFile,
-                                          const WildcardParts& parts) {
+                                          const WildcardParts& parts,bool folders=false) {
     const auto directory=canonicalAssetPath(root,declaringFile,parts.directoryName.empty()?".":parts.directoryName,true);
     std::vector<std::wstring> matches;
     std::size_t entries=0;
@@ -131,7 +131,8 @@ std::vector<std::wstring> wildcardMatches(const std::filesystem::path& root,cons
         if(++entries>Limits{}.commands)throw Failure("Wildcard entry limit exceeded");
         const auto name=entry.path().filename().wstring();
         if(name.size()<parts.prefix.size()+parts.suffix.size()||_wcsnicmp(name.c_str(),parts.prefix.c_str(),parts.prefix.size())||
-           _wcsicmp(name.c_str()+name.size()-parts.suffix.size(),parts.suffix.c_str())||!entry.is_regular_file(ec))continue;
+           _wcsicmp(name.c_str()+name.size()-parts.suffix.size(),parts.suffix.c_str())||
+           !(folders?entry.is_directory(ec):entry.is_regular_file(ec)))continue;
         auto lower=name;
         for(auto& ch:lower)ch=static_cast<wchar_t>(towlower(ch));
         if(std::any_of(parts.excluded.begin(),parts.excluded.end(),
@@ -147,12 +148,18 @@ std::filesystem::path wildcardAssetPath(const std::filesystem::path& root,
     const auto value=wildcardPattern(full);
     const auto star=value.find('*');
     if(star==value.npos)return canonicalAssetPath(root,declaringFile,value);
-    const auto parts=wildcardParts(full);
+    // "dir\*\file": the wildcard names a folder and the rest of the path is taken inside it.
+    const auto separator=value.find_first_of("/\\",star);
+    const bool folder=separator!=value.npos;
+    const auto selector=folder?value.substr(0,separator):value;
+    const auto tail=folder?value.substr(separator):std::string{};
+    if(tail.find('*')!=tail.npos)throw Failure("Unsupported wildcard pattern");
+    const auto parts=wildcardParts(folder?selector:full);
     const auto normalized=[](std::string text) {
         std::replace(text.begin(),text.end(),'\\','/');
         return std::filesystem::path(wide(text)).lexically_normal();
     };
-    const auto pattern=normalized(value);
+    const auto pattern=normalized(selector);
     for(const auto& file:files) {
         // A CUSTOMFILE with the same pattern names the file: the user's selection, then the skin's default.
         std::filesystem::path candidate;
@@ -160,16 +167,19 @@ std::filesystem::path wildcardAssetPath(const std::filesystem::path& root,
         if(_wcsicmp(pattern.c_str(),candidate.c_str())!=0)continue;
         for(const auto* stem:{&file.selected,&file.defaultName}) {
             if(stem->empty()||stem->find_first_of("/\\:*?|")!=stem->npos)continue;
-            auto chosen=value;
+            auto chosen=selector;
             chosen.replace(star,1,*stem);
-            try{return canonicalAssetPath(root,declaringFile,chosen);}catch(const MissingAsset&){}
+            try{return canonicalAssetPath(root,declaringFile,chosen+tail);}catch(const MissingAsset&){}
         }
         break;
     }
     // LR2 picks a matching file at random. The first name in case-insensitive order keeps loads repeatable.
-    const auto matches=wildcardMatches(root,declaringFile,parts);
-    if(matches.empty())throw MissingAsset("Wildcard has no matching file");
-    return canonicalAssetPath(root,declaringFile,parts.directoryName+utf8(matches.front()));
+    const auto matches=wildcardMatches(root,declaringFile,parts,folder);
+    for(const auto& match:matches) {
+        if(!folder)return canonicalAssetPath(root,declaringFile,parts.directoryName+utf8(match));
+        try{return canonicalAssetPath(root,declaringFile,parts.directoryName+utf8(match)+tail);}catch(const MissingAsset&){}
+    }
+    throw MissingAsset("Wildcard has no matching file");
 }
 // For a skin with no LR2files ancestor, finds the folder its "LR2files\Theme\<name>\..."
 // paths are relative to: the nearest ancestor under which one of those paths exists.
@@ -208,9 +218,12 @@ std::filesystem::path detachedThemeFolder(const std::filesystem::path& skin,cons
 // Scene words the loader reads in PreviewScene::load: play loading and start timing,
 // the play scratch side, the decide screen's skip time and the select / play input lock.
 bool sceneWord(int type,const std::string& name) {
-    if(isPlayScreen(type))return name=="LOADSTART"||name=="LOADEND"||name=="PLAYSTART"||name=="SCRATCHSIDE"||name=="STARTINPUT";
+    if(isPlayScreen(type))return name=="LOADSTART"||name=="LOADEND"||name=="PLAYSTART"||name=="SCRATCHSIDE"||name=="STARTINPUT"||
+        name=="FLIPRESULT"||name=="NOBGA"||name=="SRC_BUTTON"||name=="DST_BUTTON";
     if(type==static_cast<int>(ScreenType::Select))return name=="STARTINPUT";
-    return type==static_cast<int>(ScreenType::Decide)&&name=="SKIP";
+    // #DISABLEFLIP keeps a result from swapping 1P and 2P data, which Soluthm never does.
+    if(type==static_cast<int>(ScreenType::Result))return name=="DISABLEFLIP";
+    return type==static_cast<int>(ScreenType::Decide)&&(name=="SKIP"||name=="IGNOREINPUT");
 }
 class Parser {
     Options options_;Document document_;std::filesystem::path root_;
@@ -376,7 +389,9 @@ class Parser {
             // Screen timing the host uses: result and decide #STARTINPUT/#SCENETIME/#FADEOUT, select #FADEOUT.
             const int screenType=document_.header.type;
             const bool resultTiming=((screenType==static_cast<int>(ScreenType::Result)||screenType==static_cast<int>(ScreenType::Decide))&&
-                (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT"))||(screenType==static_cast<int>(ScreenType::Select)&&name=="FADEOUT");
+                (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT"))||(screenType==static_cast<int>(ScreenType::Select)&&name=="FADEOUT")||
+                // The 2P gauge chart belongs to a battle or ghost opponent, which Soluthm never has: known, never drawn.
+                (screenType==static_cast<int>(ScreenType::Result)&&(name=="SRC_GAUGECHART_2P"||name=="DST_GAUGECHART_2P"));
             control(c,branch);c.enabled=isControl||!branch.skip();
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);
@@ -476,7 +491,11 @@ std::vector<std::string> listWildcardChoices(const std::filesystem::path& root,
     try {
         const auto parts=wildcardParts(pattern);
         // Containment compares path components, so the root must be in canonical form.
-        for(const auto& name:wildcardMatches(std::filesystem::canonical(root),declaringFile,parts))
+        const auto canonical=std::filesystem::canonical(root);
+        auto names=wildcardMatches(canonical,declaringFile,parts);
+        // A CUSTOMFILE may pick a folder (FT's "Gear\*").
+        if(names.empty())names=wildcardMatches(canonical,declaringFile,parts,true);
+        for(const auto& name:names)
             stems.push_back(utf8(std::wstring_view(name).substr(parts.prefix.size(),name.size()-parts.prefix.size()-parts.suffix.size())));
     } catch(const std::exception&) {
         stems.clear();

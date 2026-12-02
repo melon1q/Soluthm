@@ -14,7 +14,7 @@
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "windowscodecs.lib")
 
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 using Microsoft::WRL::ComPtr;
 
 Options representativeOptions(ScreenType screen, const SkinChoices& choices) {
@@ -23,10 +23,11 @@ Options representativeOptions(ScreenType screen, const SkinChoices& choices) {
     options.choices = choices;
     if (screen == ScreenType::Select)
         options.initialOptions = {{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},
-            {30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
+            {30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
     else if (screen == ScreenType::Decide) {
-        options.initialOptions = {{52,true},{53,false},{190,false},{191,true}};
-        for (int i = 0; i <= 5; ++i) options.initialOptions[150 + i] = i == 3;
+        DecideState state;
+        state.difficulty = 3; state.stageFile = true; state.folderCharts = {1, 1, 1, 1, 1};
+        options.initialOptions = decideOptions(state);
     } else if (screen == ScreenType::Result) {
         ResultState state;
         state.cleared = true; state.exScore = 190; state.noteCount = 100; state.maxCombo = 100;
@@ -106,7 +107,8 @@ namespace {
 // Sample state for each screen: something on every bar, a selected song and a stage that has settled.
 ScreenData sampleScreen() {
     ScreenData data;
-    data.songText = {L"SevenMania", L"Preview", L"Skin Preview Song", L"[ANOTHER]", L"Artist", L"Sub Artist", L"Genre"};
+    data.songText = {L"Soluthm", L"Preview", L"Skin Preview Song", L"[ANOTHER]", L"Artist", L"Sub Artist", L"Genre"};
+    data.targetName = L"MY BEST";
     auto& n = data.numbers;
     n.keys = 7; n.noteCount = 1000; n.exScore = 1820; n.points = 2000; n.combo = 1000; n.maxCombo = 1000; n.judgedNotes = 1000;
     n.judgementCounts = {820, 160, 20, 0, 0}; n.gauge = 100; n.bpm = n.minBpm = n.maxBpm = 150; n.difficulty = 4;
@@ -120,7 +122,7 @@ SelectFrame sampleSelect() {
     frame.song = sampleScreen();
     frame.song.numbers.result = false;
     frame.songSelected = true; frame.keys = 7; frame.level = 12; frame.canScroll = true; frame.selectionAge = 5000;
-    static const wchar_t* titles[] = {L"Preview Song", L"SevenMania", L"Skin Select", L"Another Song", L"Hyper Song", L"Normal Song", L"Folder"};
+    static const wchar_t* titles[] = {L"Preview Song", L"Soluthm", L"Skin Select", L"Another Song", L"Hyper Song", L"Normal Song", L"Folder"};
     for (std::size_t i = 0; i < frame.rows.size(); ++i) {
         auto& row = frame.rows[i];
         row.title = titles[i % std::size(titles)];

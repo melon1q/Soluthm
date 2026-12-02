@@ -1,4 +1,4 @@
-# SevenMania 스킨 2차 구현: 이미지 렌더링
+# Soluthm 스킨 2차 구현: 이미지 렌더링
 
 작성일: 2026-10-28
 
@@ -19,7 +19,7 @@
 | `tests/SkinRenderTests.cpp` | D3D11 WARP/실제 GPU의 오프스크린 출력, 픽셀 검증, 개발용 PNG 미리보기 |
 | `tests/fixtures/skins/render-layers.semaskin` | 단순 색상·투명도·회전·자르기 검증용 부분 스킨 |
 | `tests/fixtures/skins/generate-render-fixture.py` | 동일 샘플 재생성 도구. Python 표준 라이브러리만 사용하며 게임 실행 의존성이 아님 |
-| `docs/SevenManiaSkin-Phase2-Implementation.md` | 이 보고서 |
+| `docs/SoluthmSkin-Phase2-Implementation.md` | 이 보고서 |
 
 ## 기존 파일 변경
 
@@ -28,9 +28,9 @@
 | `src/skin/SkinPackage.h` | `SkinRect`, `SkinTint`, rotation/tint/visible/source/clip. manifest 기본 해상도 1920×1080 |
 | `src/skin/SkinLoader.cpp` | 새 JSON 속성 파싱 및 공통 모델 검증. source 이미지 범위, 유한 수·타입·Tint 범위 검사 |
 | `tests/SkinTests.cpp` | 잘못된 렌더 속성 10종과 기본 해상도 상속 검사 추가 |
-| `cmake/SkinSystem.cmake` | 독립 `sevenmania_skin_render` 라이브러리 및 자동화 테스트 추가 |
+| `cmake/SkinSystem.cmake` | 독립 `soluthm_skin_render` 라이브러리 및 자동화 테스트 추가 |
 | `CMakeLists.txt` | 기본 BmsPlayer의 스킨 의존성을 렌더 라이브러리까지 연결 |
-| `docs/SevenManiaSkinFormat-v1.md` | 2차 속성, 기본값, 렌더링 규칙 반영 |
+| `docs/SoluthmSkinFormat-v1.md` | 2차 속성, 기본값, 렌더링 규칙 반영 |
 
 기존 게임·곡 선택·리절트·설정 소스, BMS 파서·판정·오디오·입력은 이번 작업에서 수정하지 않았다. 작업 전에 존재했던 다른 변경과 staged 변경도 보존했다.
 
@@ -61,7 +61,7 @@ RGB Tint는 준비 단계에 적용하므로 같은 이미지라도 RGB Tint가 
 ## 다음 단계에서 연결할 호스트 인터페이스
 
 ```cpp
-using namespace sevenmania::skin;
+using namespace soluthm::skin;
 SkinRenderer renderer;
 auto package = manager.selected(ScreenKind::Result);
 if (package) {
@@ -90,16 +90,16 @@ LR2 변환기는 동일 SkinPackage/SkinElement와 resource 바이트를 만들�
 ## 개발용 검증 경로
 
 ```powershell
-cmake --build build-rmlui-song-list --config Release --target SevenManiaSkinRenderTests
-ctest --test-dir build-rmlui-song-list -C Release --output-on-failure -R '^SevenManiaSkin'
+cmake --build build-rmlui-song-list --config Release --target SoluthmSkinRenderTests
+ctest --test-dir build-rmlui-song-list -C Release --output-on-failure -R '^SoluthmSkin'
 
 # 실제 GPU로 같은 픽셀 검증 실행
-& ./build-rmlui-song-list/Release/SevenManiaSkinRenderTests.exe `
+& ./build-rmlui-song-list/Release/SoluthmSkinRenderTests.exe `
   tests/fixtures/skins/render-layers.semaskin `
   build-rmlui-song-list/Validation/SkinRenderHardware --hardware
 
 # 임의의 유효한 패키지에서 선언한 각 화면을 1920×1080 PNG로 미리보기
-& ./build-rmlui-song-list/Release/SevenManiaSkinRenderTests.exe `
+& ./build-rmlui-song-list/Release/SoluthmSkinRenderTests.exe `
   tests/fixtures/skins/render-layers.semaskin `
   build-rmlui-song-list/Validation/SkinPreview --preview --hardware
 ```
@@ -111,8 +111,8 @@ ctest --test-dir build-rmlui-song-list -C Release --output-on-failure -R '^Seven
 | 항목 | 결과 |
 | --- | --- |
 | 기본 Release BmsPlayer 빌드 | 성공. build-rmlui-song-list/Release/BmsPlayer.exe 갱신 |
-| SevenManiaSkinTests | 87개 검사 통과. 기존 100회 로드/해제와 변형 ZIP 검사 포함 |
-| SevenManiaSkinRenderTests / WARP | 612회 assertion 통과, 100회 준비/출력/해제 |
+| SoluthmSkinTests | 87개 검사 통과. 기존 100회 로드/해제와 변형 ZIP 검사 포함 |
+| SoluthmSkinRenderTests / WARP | 612회 assertion 통과, 100회 준비/출력/해제 |
 | 같은 테스트 / 실제 GPU | 612회 assertion 통과 |
 | RmlUi 전체 OFF 별도 빌드 | 로더/렌더러 빌드 및 두 테스트 통과 |
 | 해상도 | 320×180, 640×480, 1920×1080, 2560×1440, 800×180에서 픽셀 검증 |

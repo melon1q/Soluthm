@@ -25,8 +25,8 @@ inline bool httpGet(const std::wstring& url, std::string& body, std::wstring& er
     if (parts.lpszExtraInfo && parts.dwExtraInfoLength) object.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
     if (object.empty()) object = L"/";
     struct Handle { HINTERNET h{}; ~Handle() { if (h) WinHttpCloseHandle(h); } };
-    Handle session{WinHttpOpen(L"SevenMania-DifficultyTable/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
-    if (!session.h) session.h = WinHttpOpen(L"SevenMania-DifficultyTable/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    Handle session{WinHttpOpen(L"Soluthm-DifficultyTable/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
+    if (!session.h) session.h = WinHttpOpen(L"Soluthm-DifficultyTable/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session.h) { error = L"인터넷 연결을 준비하지 못했습니다"; return false; }
     WinHttpSetTimeouts(session.h, 10000, 10000, 15000, 30000);
     Handle connection{WinHttpConnect(session.h, std::wstring(parts.lpszHostName, parts.dwHostNameLength).c_str(), parts.nPort, 0)};

@@ -26,9 +26,9 @@
 
 ## 검증
 
-BmsPlayer.exe, SevenManiaLauncher.exe, SevenMania Skin Editor.exe Release 빌드 성공. 기본 build-rmlui-song-list/Release 경로를 갱신했다.
+BmsPlayer.exe, SoluthmLauncher.exe, Soluthm Skin Editor.exe Release 빌드 성공. 기본 build-rmlui-song-list/Release 경로를 갱신했다.
 
-최종 회귀 테스트 6/6 통과(22.87초): BmsSongSelectionTests, SevenManiaSkinBindingTests, BmsSettingsPhase6Tests, SevenManiaSkinEditorSmoke, SevenManiaLauncherTests, SevenManiaLauncherUiTests. 마지막 런처 배경 목록 UI 변경 후 런처 테스트를 추가 실행해 통과했다.
+최종 회귀 테스트 6/6 통과(22.87초): BmsSongSelectionTests, SoluthmSkinBindingTests, BmsSettingsPhase6Tests, SoluthmSkinEditorSmoke, SoluthmLauncherTests, SoluthmLauncherUiTests. 마지막 런처 배경 목록 UI 변경 후 런처 테스트를 추가 실행해 통과했다.
 
 추가 자동 검증: 두 이미지 버튼의 실제 클릭 영역, 정보 패널 열기/닫기 및 일반 2·롱노트 1 개수 표시, 5개 키 모드의 실제 캡처 완료와 재로딩, 사용자 937FPS/800FPS 적용, 수동 판정 프로필 변경 차단. 키 설정 페이지의 실제 렌더 캡처(keys.png)를 확인했다. 에디터 기본 저장/불러오기 스모크 검사도 통과했다.
 

@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <tuple>
 
-using namespace sevenmania::skin::lr2;
+using namespace soluthm::skin::lr2;
 static void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 static std::string ms932(const std::wstring& s){
     BOOL fallback=FALSE;int n=WideCharToMultiByte(932,WC_NO_BEST_FIT_CHARS,s.data(),static_cast<int>(s.size()),nullptr,0,nullptr,&fallback);
@@ -143,7 +143,13 @@ int wmain(int argc,wchar_t** argv){
     check(sceneWords&&!warned(sceneWords,"FONT")&&!warned(sceneWords,"LOADSTART")&&!warned(sceneWords,"LOADEND")&&
         !warned(sceneWords,"PLAYSTART")&&!warned(sceneWords,"SCRATCHSIDE"),"play scene words and FONT are read without warnings");
     check(warned(sceneWords,"preserved for later phases: SKIP"),"SKIP outside the decide screen stays reported");
-    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,*/a.csv\n");check(!parse(skin,preview),"directory wildcard accepted");
+    // A wildcard folder takes the first one that has the rest of the path, and stays inside the root.
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,*/a.csv\n");
+    auto folderWildcard=parse(skin);check(folderWildcard&&find(*folderWildcard.document,"SRC_FIRST").enabled,"directory wildcard include");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,*/*.csv\n");check(!parse(skin,preview),"two wildcards accepted");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,../*/outside.csv\n");check(!parse(skin,preview),"directory wildcard escaped the root");
+    write(root.parent_path()/L"escape.csv",L"#SRC_IMAGE,1\n");
+    write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,*/../../escape.csv\n");check(!parse(skin,preview),"path after a wildcard folder escaped the root");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,wildcard/*.txt\n");
     check(!parse(skin)&&bool(parse(skin,preview)),"unmatched wildcard is a missing include");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,../*.csv\n");check(!parse(skin,preview),"wildcard escaped the root");
@@ -157,7 +163,7 @@ int wmain(int argc,wchar_t** argv){
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,cycle.csv\n");write(root/L"cycle.csv",L"#INCLUDE,invalid.lr2skin\n");check(!parse(skin),"include cycle accepted");
     write(skin,L"#INFORMATION,0,T,A\n#INCLUDE,cycle.csv\n");write(root/L"cycle.csv",L"#INCLUDE,third.csv\n");write(root/L"third.csv",L"#SRC_IMAGE,1\n");Options limited;limited.limits.includeDepth=2;check(!parse(skin,limited),"include depth not enforced");
     limited={};limited.limits.fileBytes=4;check(!parse(skin,limited),"file size not enforced");limited={};limited.limits.commands=1;check(!parse(skin,limited),"command limit not enforced");
-    {std::ofstream bad(skin,std::ios::binary);bad<<"#INFORMATION,0,T,A\n";bad.put(static_cast<char>(0x81));}check(!parse(skin),"invalid MS932 accepted");
+    {std::ofstream bad(skin,std::ios::binary);bad<<"#INFORMATION,0,T,A\n";bad.put(static_cast<char>(0x81));}{auto lenient=parse(skin);check(lenient&&lenient.document->header.name=="T","invalid MS932 bytes are tolerated like LR2");}
     write(skin,L"#INFORMATION,0,T,A\n#IF,123\n#SRC_DYNAMIC\n#ENDIF\n");Options dynamic;dynamic.condition=[](int id)->std::optional<bool>{return id==123?std::optional<bool>{true}:std::nullopt;};auto t=parse(skin,dynamic);check(t&&find(*t.document,"SRC_DYNAMIC").enabled,"condition provider");
     // User selections: a named option choice, a CUSTOMFILE stem and CUSTOMOFFSET values.
     write(skin,L"#INFORMATION,0,T,A\n#CUSTOMOPTION,配置,900,左,,右\n#CUSTOMFILE,Parts,wildcard/*.csv,a\n#CUSTOMOFFSET,Pos,42,1,1,0,0,0,1\n"

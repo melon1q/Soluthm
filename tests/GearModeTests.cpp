@@ -11,7 +11,7 @@
 #include <iostream>
 
 using namespace skin_test;
-namespace ed = sevenmania::editor;
+namespace ed = soluthm::editor;
 
 namespace {
 struct Spec { int mode; double width; std::vector<int> lanes; };
@@ -154,7 +154,7 @@ void testEditor(const std::filesystem::path& skin) {
     ed::switchGearMode(doc, 4);
 
     // Saving while a non-7K mode is being edited must persist the 7K base and keep the mode data.
-    const auto output = std::filesystem::temp_directory_path() / L"SevenManiaGearModeTests.semaskin";
+    const auto output = std::filesystem::temp_directory_path() / L"SoluthmGearModeTests.semaskin";
     ed::withBaseGearGeometry(doc, [&] { require(panelWidth() == 492, "base geometry missing while saving"); doc.save(output); });
     require(ed::editorGearMode(doc) == 4 && panelWidth() == 540, "editing mode not restored after saving");
     ed::Document reloaded;
@@ -171,13 +171,13 @@ void testEditor(const std::filesystem::path& skin) {
 
 int wmain(int argc, wchar_t** argv) {
     try {
-        if (argc < 2) throw std::runtime_error("Usage: SevenManiaGearModeTests DefaultReference.semaskin");
+        if (argc < 2) throw std::runtime_error("Usage: SoluthmGearModeTests DefaultReference.semaskin");
         hr(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
         struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
         testRenderer(argv[1], argc > 2 ? std::filesystem::path(argv[2]) : std::filesystem::path());
         testApplication(argv[1]);
         testEditor(argv[1]);
-        std::cout << "SevenManiaGearModeTests passed (" << checks << " checks)\n";
+        std::cout << "SoluthmGearModeTests passed (" << checks << " checks)\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << "\n";

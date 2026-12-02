@@ -378,7 +378,8 @@ fn scan(root: &[u16], cancel: Cancel, context: *const c_void) -> Result<Vec<u8>>
         // directories or scan our disposable metadata store.
         use std::os::windows::fs::MetadataExt;
         if kind.is_dir() && !kind.is_symlink() {
-            if entry.file_name() == ".sevenmania-index"
+            if entry.file_name() == ".soluthm-index"
+                || entry.file_name() == ".sevenmania-index"
                 || entry.metadata().is_ok_and(|m| m.file_attributes() & 0x400 != 0)
             {
                 continue;

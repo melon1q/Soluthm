@@ -4,7 +4,7 @@
 #include <climits>
 #include <set>
 
-namespace sevenmania::skin::detail {
+namespace soluthm::skin::detail {
 std::wstring wide(const std::string& text, const std::string& path) {
     if (text.empty()) return {};
     if (text.size() > INT_MAX) fail(ErrorCode::LimitExceeded,path,"UTF-8 text too large");

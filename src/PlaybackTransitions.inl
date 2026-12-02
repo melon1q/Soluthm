@@ -5,8 +5,8 @@ bool lr2PlayEnding() {
 
 // An LR2 play skin shows its own ending before the result: the fail shutters for #CLOSE milliseconds,
 // or a fade for #FADEOUT. True while that is still running; the play is frozen meanwhile.
-sevenmania::skin::lr2::ScreenType currentLr2PlayScreen() {
-    using sevenmania::skin::lr2::ScreenType;
+soluthm::skin::lr2::ScreenType currentLr2PlayScreen() {
+    using soluthm::skin::lr2::ScreenType;
     if(gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return ScreenType::Play7Key;
     return lr2PlayScreen(gCharts[gActiveChartIndex].mode).value_or(ScreenType::Play7Key);
 }
@@ -37,8 +37,8 @@ float lr2LaneCoverShare(int settingPercent) {
     const double endingAge=ending?std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-state.endingAt).count():-1.;
     const double judgedAge=state.allJudgedAt<0?-1.:(gPlayhead-state.allJudgedAt)*1000;
     const int duration=ending?state.endingMilliseconds:gLr2PlayScene?gLr2PlayScene->fadeoutMilliseconds():0;
-    return sevenmania::skin::lr2::laneCoverDisplay(settingPercent,
-        sevenmania::skin::lr2::laneCoverClosingAge(judgedAge,endingAge),duration);
+    return soluthm::skin::lr2::laneCoverDisplay(settingPercent,
+        soluthm::skin::lr2::laneCoverClosingAge(judgedAge,endingAge),duration);
 }
 bool lr2HoldFinish() {
     if(!gPlaying||!gLr2PlayScene||gLr2GpuFailed||gPractice.enabled||gNoInputBenchmark||gAccuracyRestartPending)return false;
@@ -96,6 +96,7 @@ void finishPlayback() {
     gResultFade.start();
     finishPresentDiagnostics();
     gPlaying = false;
+    soluthm::crash::setContext(L"result screen");
     gPlaybackLoad.reset();
     gPaused = false;
     gShowingResult = true;
@@ -114,7 +115,7 @@ void finishPlayback() {
     loadLr2Result();
 #endif
     if (gAutoJudgeUsedThisPlay) {saveDisplaySettings(); gAutoJudgeUsedThisPlay = false;} // realtime mode moved the offset
-    if (gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled && !gNoInputBenchmark && !gAutoplay) {
+    if (gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled && !gNoInputBenchmark && !gAutoplay && !replaying()) {
         if (const auto suggestion = gAutoJudge.suggestion(gTimingOffsets.judgeMs)) {
             gAutoJudgeSuggestion = *suggestion;
             gAutoJudgePending = true; // asked when the player leaves the result screen
@@ -123,7 +124,9 @@ void finishPlayback() {
     if (playSavesRecord() && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
         savePlayRecord(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared,
             gFeedback.maxCombo(), gResultScore.value(), gCharts[gActiveChartIndex].judgementSpec,gCharts[gActiveChartIndex].rank);
+        saveReplayOfPlay(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared);
     }
+    gReplayCursor.clear();
     // A fail ending already swapped the song for UI output; stopping it again would cut playstop.
     const bool failureEnding = gFailureEndingStarted;
     if (!failureEnding) gAudio.releaseSong();
@@ -199,7 +202,7 @@ void showPauseMenu(bool focusMenu) {
     gPlayhead = heardPlayhead();
     gPaused = true;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    setSevenManiaSkinAnimationPaused(true);
+    setSoluthmSkinAnimationPaused(true);
 #endif
     gCompositionPresenter.lowLatency().endFrame();
     gCompositionPresenter.lowLatency().request(latency::Mode::Off);
@@ -228,7 +231,7 @@ void resumePlayback() {
     }
     gPaused = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    setSevenManiaSkinAnimationPaused(false);
+    setSoluthmSkinAnimationPaused(false);
 #endif
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetFocus(gWindow);
@@ -258,7 +261,7 @@ void pollAudioDevice() {
 // QUIT in the pause menu: a scored play ends like an empty gauge (LR2 skins run their #CLOSE shutters,
 // the default skin its result fade) and is recorded as FAILED. Practice and benchmarks just leave.
 void quitPausedPlayback() {
-    if (bms::pauseQuitAction(gPlaying, gPractice.enabled, gNoInputBenchmark, gAutoplay) == bms::PauseQuitAction::ReturnToSelect) {
+    if (bms::pauseQuitAction(gPlaying, gPractice.enabled, gNoInputBenchmark, gAutoplay || replaying()) == bms::PauseQuitAction::ReturnToSelect) {
         showBrowseView();
         return;
     }
@@ -268,9 +271,10 @@ void quitPausedPlayback() {
     // used to hold the picture for a moment before the result.
     if(gPaused&&gLr2PlayScene&&!gLr2GpuFailed&&!gAccuracyRestartPending&&gLr2PlayScene->closeMilliseconds()>0) {
         gPaused=false;
-        setSevenManiaSkinAnimationPaused(false);
+        setSoluthmSkinAnimationPaused(false);
         for(HWND button:gPauseButtons)if(button)ShowWindow(button,SW_HIDE);
         SetFocus(gWindow);
+        gReplayRecorder.add({bms::ReplayAction::Quit,0,gPlayhead,judgePlayhead()});
         gPlayAbandoned=true;
         finishPlayback(); // starts the ending and holds
         if(lr2PlayEnding())gLr2Play.endingClockPending=true;
@@ -281,6 +285,7 @@ void quitPausedPlayback() {
 #endif
     resumePlayback();
     if (!gPlaying || gPaused) return; // resume failed and already left for song select
+    gReplayRecorder.add({bms::ReplayAction::Quit, 0, gPlayhead, judgePlayhead()});
     gPlayAbandoned = true;
     finishPlayback();
 }
@@ -294,7 +299,7 @@ void restartPlayback() {
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     gPaused = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    setSevenManiaSkinAnimationPaused(false);
+    setSoluthmSkinAnimationPaused(false);
 #endif
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -310,7 +315,7 @@ void restartPlayback() {
     gFeedback.reset();
     gPlayAbandoned=false;
     resetFailureEnding();
-    bms::configurePlaybackGauge(gGrooveGauge,chart,gGrooveGaugeMode,gPractice.enabled);
+    bms::configurePlaybackGauge(gGrooveGauge,chart,playGaugeMode(),gPractice.enabled);
     if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
@@ -322,6 +327,7 @@ void restartPlayback() {
     gHolds.fill(LongNoteHold{});
     resetMines();
     resetAutoPlay();
+    resetReplaySession();
     gMissScanIndex = 0;
     gAutoJudge.reset();
     gBenchmarkSoundIndex = 0;

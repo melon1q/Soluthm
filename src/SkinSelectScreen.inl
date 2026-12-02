@@ -24,35 +24,45 @@ std::filesystem::path skinPreviewFolder() {
     return (gSettingsFile.empty() ? executableFolder() : gSettingsFile.parent_path()) / L"skin-previews";
 }
 struct SkinPreviewRender {
-    struct Job { std::filesystem::path skin, output; sevenmania::skin::lr2::ScreenType type{}; sevenmania::skin::lr2::SkinChoices choices; };
+    struct Job { std::filesystem::path skin, output; soluthm::skin::lr2::ScreenType type{}; soluthm::skin::lr2::SkinChoices choices; };
     std::thread worker;
     std::mutex mutex;
+    std::condition_variable changed;
     std::optional<Job> pending;
-    std::atomic_bool running{false}, stopping{false};
+    bool stopping{};
+    HWND notifyWindow{};
     std::set<std::wstring> failed; // outputs that could not be drawn; not retried this session
-    void start(Job job) {
-        { std::lock_guard lock(mutex); pending = std::move(job); }
-        if (running) return; // picked up when the current one ends
-        if (worker.joinable()) worker.join();
-        running = true;
+    void start(Job job, HWND window) {
+        { std::lock_guard lock(mutex); pending = std::move(job); notifyWindow = window; }
+        changed.notify_one();
+        if (worker.joinable()) return;
         worker = std::thread([this] {
             const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             for (;;) {
                 std::optional<Job> next;
-                { std::lock_guard lock(mutex); next.swap(pending); }
-                if (!next || stopping) break;
-                std::string error;
-                if (!sevenmania::skin::lr2::renderThumbnail(next->skin, next->type, next->choices, next->output, error)) {
-                    std::lock_guard lock(mutex); failed.insert(next->output.wstring());
+                {
+                    std::unique_lock lock(mutex);
+                    changed.wait(lock, [this] { return stopping || pending.has_value(); });
+                    if (stopping) break;
+                    next.swap(pending);
                 }
-                if (gSkinSelectWindow) PostMessageW(gSkinSelectWindow, WM_SKIN_PREVIEW_READY, 0, 0);
+                std::string error;
+                const bool rendered = soluthm::skin::lr2::renderThumbnail(next->skin, next->type, next->choices, next->output, error);
+                std::lock_guard lock(mutex);
+                if (!rendered) failed.insert(next->output.wstring());
+                if (notifyWindow) PostMessageW(notifyWindow, WM_SKIN_PREVIEW_READY, 0, 0);
             }
             if (SUCCEEDED(com)) CoUninitialize();
-            running = false;
         });
     }
     bool hasFailed(const std::filesystem::path& output) { std::lock_guard lock(mutex); return failed.contains(output.wstring()); }
-    void stop() { stopping = true; if (worker.joinable()) worker.join(); stopping = false; }
+    void clearWindow() { std::lock_guard lock(mutex); notifyWindow = nullptr; pending.reset(); }
+    void stop() {
+        { std::lock_guard lock(mutex); stopping = true; notifyWindow = nullptr; pending.reset(); }
+        changed.notify_one();
+        if (worker.joinable()) worker.join();
+        stopping = false;
+    }
     ~SkinPreviewRender() { stop(); }
 } gSkinPreviewRender;
 std::map<std::wstring, std::filesystem::path> gSkinPreviewFound; // skin file -> picture beside it (or empty)
@@ -60,19 +70,19 @@ std::map<std::wstring, std::filesystem::path> gSkinPreviewFound; // skin file ->
 std::string skinSelectUtf8(const std::wstring& text) { return lr2Utf8(text); }
 
 // The picture to show for a skin with these choices; starts drawing one when there is none yet.
-void showSkinPreview(const std::filesystem::path& skin, sevenmania::skin::lr2::ScreenType type) {
+void showSkinPreview(const std::filesystem::path& skin, soluthm::skin::lr2::ScreenType type) {
     if (skin.empty()) {
         gSkinSelectPage.setImage("preview", "");
-        gSkinSelectPage.setText("preview-note", "SevenMania 스킨");
+        gSkinSelectPage.setText("preview-note", "Soluthm 스킨");
         return;
     }
     auto found = gSkinPreviewFound.find(skin.wstring());
     if (found == gSkinPreviewFound.end())
-        found = gSkinPreviewFound.emplace(skin.wstring(), sevenmania::skin::lr2::findThumbnail(skin)).first;
+        found = gSkinPreviewFound.emplace(skin.wstring(), soluthm::skin::lr2::findThumbnail(skin)).first;
     std::filesystem::path picture = found->second;
     if (picture.empty()) {
         const auto choices = lr2SkinChoices(skin);
-        const auto rendered = skinPreviewFolder() / sevenmania::skin::lr2::thumbnailCacheName(skin, choices);
+        const auto rendered = skinPreviewFolder() / soluthm::skin::lr2::thumbnailCacheName(skin, choices);
         std::error_code ec;
         if (std::filesystem::is_regular_file(rendered, ec)) picture = rendered;
         else if (gSkinPreviewRender.hasFailed(rendered)) {
@@ -80,7 +90,7 @@ void showSkinPreview(const std::filesystem::path& skin, sevenmania::skin::lr2::S
             gSkinSelectPage.setText("preview-note", "미리보기를 만들지 못했습니다");
             return;
         } else {
-            gSkinPreviewRender.start({skin, rendered, type, choices});
+            gSkinPreviewRender.start({skin, rendered, type, choices}, gSkinSelectWindow);
             gSkinSelectPage.setImage("preview", "");
             gSkinSelectPage.setText("preview-note", "미리보기 만드는 중...");
             return;
@@ -91,13 +101,13 @@ void showSkinPreview(const std::filesystem::path& skin, sevenmania::skin::lr2::S
 }
 
 // ---- the chosen skin and its rows -------------------------------------------------------------------
-// Candidates for a screen: the SevenMania skin (empty path), then every found skin of that type.
-std::vector<std::filesystem::path> skinSelectCandidates(sevenmania::skin::lr2::ScreenType type) {
+// Candidates for a screen: the Soluthm skin (empty path), then every found skin of that type.
+std::vector<std::filesystem::path> skinSelectCandidates(soluthm::skin::lr2::ScreenType type) {
     std::vector<std::filesystem::path> out{{}};
     for (const auto& skin : gLr2Skins) if (skin.header.type == static_cast<int>(type)) out.push_back(skin.file);
     return out;
 }
-const sevenmania::skin::lr2::SkinEntry* skinSelectEntry(const std::filesystem::path& file) {
+const soluthm::skin::lr2::SkinEntry* skinSelectEntry(const std::filesystem::path& file) {
     for (const auto& skin : gLr2Skins) if (sameLr2SkinFile(skin.file, file)) return &skin;
     return nullptr;
 }
@@ -116,7 +126,7 @@ std::vector<SkinSelectRow> skinSelectRows(const std::filesystem::path& file) {
     }
     for (std::size_t i = 0; i < header.files.size(); ++i) {
         const auto& entry = header.files[i];
-        const auto stems = sevenmania::skin::lr2::listWildcardChoices(document->root, file, entry.pattern);
+        const auto stems = soluthm::skin::lr2::listWildcardChoices(document->root, file, entry.pattern);
         std::string value = stems.empty() ? std::string("(파일 없음)") : stems.front();
         for (const auto& stem : stems) if (stem == entry.selected) { value = stem; break; }
         if (entry.selected.empty()) for (const auto& stem : stems) if (stem == entry.defaultName) { value = stem; break; }
@@ -137,7 +147,7 @@ void syncSkinSelect() {
     const auto& slot = slots[static_cast<std::size_t>(gSkinSelectSlot)];
     const auto* entry = skinSelectEntry(*slot.file);
     if (slot.file->empty()) {
-        gSkinSelectPage.setText("skin-name", "SevenMania 스킨 (LR2 스킨 사용 안 함)");
+        gSkinSelectPage.setText("skin-name", "Soluthm 스킨 (LR2 스킨 사용 안 함)");
         gSkinSelectPage.setText("skin-author", "");
     } else {
         gSkinSelectPage.setText("skin-name", entry ? entry->header.name : skinSelectUtf8(slot.file->filename().wstring()));
@@ -145,11 +155,11 @@ void syncSkinSelect() {
     }
     showSkinPreview(*slot.file, slot.type);
     {
-        // The skin line: its name and where it sits among the screen's skins (the SevenMania skin first).
+        // The skin line: its name and where it sits among the screen's skins (the Soluthm skin first).
         const auto candidates = skinSelectCandidates(slot.type);
         std::size_t at = 0;
         for (std::size_t i = 0; i < candidates.size(); ++i) if (!slot.file->empty() && sameLr2SkinFile(candidates[i], *slot.file)) at = i;
-        const std::string name = slot.file->empty() ? std::string("SevenMania 스킨") :
+        const std::string name = slot.file->empty() ? std::string("Soluthm 스킨") :
             entry ? entry->header.name : skinSelectUtf8(slot.file->stem().wstring());
         gSkinSelectPage.setText("skin-value", name + "  (" + std::to_string(at + 1) + "/" + std::to_string(candidates.size()) + ")");
         gSkinSelectPage.setClass("skin-row", "focused", gSkinSelectRow < 0);
@@ -185,7 +195,7 @@ void stepSkinSelectSkin(int direction) {
     std::size_t at = 0;
     for (std::size_t i = 0; i < candidates.size(); ++i) if (!slot.file->empty() && sameLr2SkinFile(candidates[i], *slot.file)) at = i;
     *slot.file = candidates[(at + candidates.size() + static_cast<std::size_t>(direction > 0 ? 1 : candidates.size() - 1)) % candidates.size()];
-    saveLr2SkinSettings();
+    writeLr2IniPath(slot.iniKey,*slot.file);
     applyLr2SkinSettings();
     gSkinSelectRow = -1;
     syncSkinSelect();
@@ -210,7 +220,7 @@ void stepSkinSelectRow(int row, int direction) {
         const auto current = static_cast<std::size_t>(std::max(0, option.selected));
         choices.options[option.name] = option.choices[cycle(std::min(current, option.choices.size() - 1), option.choices.size())];
     } else if (shown.kind == 'f' && shown.item < header.files.size()) {
-        const auto stems = sevenmania::skin::lr2::listWildcardChoices(document->root, file, header.files[shown.item].pattern);
+        const auto stems = soluthm::skin::lr2::listWildcardChoices(document->root, file, header.files[shown.item].pattern);
         if (stems.empty()) return;
         std::size_t current = 0;
         for (std::size_t i = 0; i < stems.size(); ++i) if (stems[i] == shown.value) current = i;
@@ -221,7 +231,7 @@ void stepSkinSelectRow(int row, int direction) {
         const int range = lr2OffsetParts[shown.part].range;
         values[shown.part] = std::clamp(values[shown.part] + (direction > 0 ? 1 : -1), -range, range);
     } else return;
-    if (!sevenmania::skin::lr2::saveSkinChoices(lr2ChoiceStore(), file, choices)) gSkinSelectStatus = L"스킨 옵션을 저장하지 못했습니다.";
+    if (!soluthm::skin::lr2::saveSkinChoices(lr2ChoiceStore(), file, choices)) gSkinSelectStatus = L"스킨 옵션을 저장하지 못했습니다.";
     else { gSkinSelectStatus.clear(); applyLr2SkinSettings(); }
     gSkinSelectRow = row;
     syncSkinSelect();
@@ -276,6 +286,7 @@ LRESULT CALLBACK skinSelectWindowProc(HWND window, UINT message, WPARAM wParam, 
     case WM_SKIN_PREVIEW_READY: syncSkinSelect(); return 0;
     case WM_CLOSE: DestroyWindow(window); return 0;
     case WM_DESTROY:
+        gSkinPreviewRender.clearWindow();
         gSkinSelectPage.close();
         gSkinSelectWindow = nullptr;
         if (IsWindow(gWindow)) { SetForegroundWindow(gWindow); SetFocus(gList ? gList : gWindow); }
@@ -313,7 +324,7 @@ void openSkinSelectScreen() {
     if (!gSkinSelectPage.openEmbedded(gSkinSelectWindow, document, skinSelectChanged, {}, true)) {
         const auto error = gSkinSelectPage.error();
         DestroyWindow(gSkinSelectWindow);
-        MessageBoxW(gWindow, (L"스킨 선택 화면을 열지 못했습니다.\n" + error).c_str(), L"SevenMania", MB_ICONWARNING);
+        MessageBoxW(gWindow, (L"스킨 선택 화면을 열지 못했습니다.\n" + error).c_str(), L"Soluthm", MB_ICONWARNING);
         return;
     }
     gSkinSelectPage.forwardKeys({VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_PRIOR, VK_NEXT});

@@ -13,6 +13,7 @@
 <h3>자주 쓰는 설정</h3>
 <div class="row"><label for="summary-speed">노트 배속</label><div class="ctl stepper"><select id="summary-speed"></select><button id="summary-speed-dec" class="step">−</button><button id="summary-speed-inc" class="step">+</button></div></div>
 <div class="row"><label>게이지 모드</label><div class="ctl"><select id="summary-gauge" style="display:none"></select><div class="seg"><button id="summary-gauge:0">NORMAL</button><button id="summary-gauge:1">EASY</button><button id="summary-gauge:2">HARD</button></div></div></div>
+<div class="row"><label>특수 게이지</label><div class="ctl"><div class="seg"><button id="summary-gauge:3">DEATH</button><button id="summary-gauge:4">P-ATK</button><button id="summary-gauge:5">G-ATK</button><button id="summary-gauge:6">ASSIST</button><button id="summary-gauge:7">EX-HARD</button><button id="summary-gauge:8">HAZARD</button></div></div></div>
 <div class="row"><label for="summary-accuracy">정확도 제한</label><div class="ctl"><select id="summary-accuracy"></select></div></div>
 <div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다. F5로도 재시작할 수 있습니다.</div>
 <div class="row"><label for="summary-brightness">BGA 밝기</label><div class="ctl"><select id="summary-brightness"></select></div></div>
@@ -26,17 +27,22 @@
 <div class="row"><label for="game-speed">노트 배속</label><div class="ctl stepper"><select id="game-speed"></select><button id="game-speed-dec" class="step">−</button><button id="game-speed-inc" class="step">+</button></div></div>
 <div class="row"><label for="game-hs-fix">HI-SPEED FIX</label><div class="ctl"><select id="game-hs-fix"></select></div></div>
 <div class="row"><label for="game-lane-option">레인 옵션 (1P)</label><div class="ctl"><select id="game-lane-option"></select></div></div>
+<div class="row"><label>오토 스크래치 (보조)</label><div class="ctl"><select id="auto-scratch" style="display:none"></select><div class="seg"><button id="auto-scratch:0">Off</button><button id="auto-scratch:1">On</button></div></div></div>
 <div class="row"><label for="game-lane-option-2p">레인 옵션 (2P, 10K/14K)</label><div class="ctl"><select id="game-lane-option-2p"></select></div></div>
 <div class="row"><label>게이지 모드</label><div class="ctl"><select id="game-gauge" style="display:none"></select><div class="seg"><button id="game-gauge:0">NORMAL</button><button id="game-gauge:1">EASY</button><button id="game-gauge:2">HARD</button></div></div></div>
+<div class="row"><label>특수 게이지</label><div class="ctl"><div class="seg"><button id="game-gauge:3">DEATH</button><button id="game-gauge:4">P-ATK</button><button id="game-gauge:5">G-ATK</button><button id="game-gauge:6">ASSIST</button><button id="game-gauge:7">EX-HARD</button><button id="game-gauge:8">HAZARD</button></div></div></div>
 <div class="row"><label for="game-accuracy">정확도 제한</label><div class="ctl"><select id="game-accuracy"></select></div></div>
 <div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다. F5로도 재시작할 수 있습니다.</div>
 <div class="row"><label for="game-timing-hint">FAST / SLOW 표시</label><div class="ctl"><select id="game-timing-hint"></select></div></div>
 <h3>화면 배치</h3>
 <div class="row"><label for="judge-position">판정선 위치</label><div class="ctl"><input id="judge-position" type="range" min="-4096" max="4096" step="1" /><div class="range-value" id="judge-position-value"></div></div></div>
 <div class="row"><label for="lane-cover">레인 커버</label><div class="ctl"><input id="lane-cover" type="range" min="0" max="100" step="1" value="0" /><div id="lane-cover-value" class="range-value">0%</div></div></div>
+<div class="row"><label for="lane-hidden">HIDDEN (판정선 위 가림)</label><div class="ctl"><input id="lane-hidden" type="range" min="0" max="100" step="1" value="0" /><div id="lane-hidden-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="game-brightness">BGA 밝기</label><div class="ctl"><input id="game-brightness" type="range" min="0" max="100" step="10" value="0" /><div id="game-brightness-value" class="range-value">0%</div></div></div>
 <h3>곡 진입 연출</h3>
 <div class="row"><label>연출 사용</label><div class="ctl"><select id="intro-enabled" style="display:none"></select><div class="seg"><button id="intro-enabled:0">Off</button><button id="intro-enabled:1">On</button></div></div></div>
+<div class="row"><label>시작 전 3초 대기</label><div class="ctl"><select id="start-wait" style="display:none"></select><div class="seg"><button id="start-wait:0">Off</button><button id="start-wait:1">On</button></div></div></div>
+<div class="hint">끄면 로딩과 곡 진입 연출이 끝나는 대로 시작합니다. 끈 상태에서는 시작 전에 배속·레인 커버를 맞출 시간이 없을 수 있습니다. LR2 플레이 스킨은 스킨에 정해진 시작 시간을 따릅니다.</div>
 <h3>미리보기</h3>
 <div class="actions"><button id="game-preview">플레이 화면 미리보기 켜기 / 끄기</button></div>
 <div class="hint">설정 창을 옆으로 이동하면 미리보기를 함께 볼 수 있습니다.</div>
@@ -119,10 +125,10 @@
 <div class="row" id="lr2-custom-offset-row" style="display:none"><label for="lr2-custom-offset">오프셋 값</label><div class="ctl"><input id="lr2-custom-offset" type="range" min="-640" max="640" step="1" value="0" /><div id="lr2-custom-offset-value" class="range-value">0</div></div></div>
 <div class="row"><label for="lr2-score-graph">플레이 스코어 그래프</label><div class="ctl"><select id="lr2-score-graph" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div id="lr2-status" class="hint"></div>
-<h3>SevenMania 기본 스킨</h3>
+<h3>Soluthm 기본 스킨</h3>
 <div id="skin-state" class="hint">기본 화면 사용 중</div>
 <div id="skin-path" class="hint"></div>
-<div class="hint">LR2 스킨을 지정하지 않은 화면이나 로드에 실패한 화면에 적용됩니다. SevenMania 런처에서 바꿀 수 있습니다.</div>
+<div class="hint">LR2 스킨을 지정하지 않은 화면이나 로드에 실패한 화면에 적용됩니다. Soluthm 런처에서 바꿀 수 있습니다.</div>
 </div>
 
 <div id="page-other" style="display:none"><h2>시스템</h2>

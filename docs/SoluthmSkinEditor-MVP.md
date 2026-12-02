@@ -1,6 +1,6 @@
-# SevenMania 스킨 에디터 MVP — 초기 구현
+# Soluthm 스킨 에디터 MVP — 초기 구현
 
-실행: build-rmlui-song-list/Release/SevenMania Skin Editor.exe
+실행: build-rmlui-song-list/Release/Soluthm Skin Editor.exe
 
 별도 Win32 실행 파일이다. 본체 게임 로직은 변경하지 않았다. 공통 SkinLoader/SkinRenderer/SkinDataProvider/BindingRegistry를 사용한다. EditorDocument는 기존 JSON DOM을 그대로 보유하고 직렬화하므로 extensions, source, sprite 등 속성 패널에 없는 기존 필드도 유지한다. 로더가 모르는 정규 필드는 가져오기 단계에서 오류로 거부한다.
 
@@ -26,7 +26,7 @@ anchor 값은 top-left / center / bottom-right를 지원한다. 속성 X/Y를 �
 공통 SkinRenderer를 Direct2D DC target에 연결하고 캔버스 배율로 출력한다. 드래그 중에는 editGeometry로 좌표만 바꾸므로 이미지 재디코딩/패키지 I/O를 하지 않는다. 다른 속성 변경은 명시적 적용 때 다시 검증·준비한다. 이는 아직 변경 종류별 최적화가 완성된 구현은 아니다.
 
 ## 검증 결과와 제한
-에디터와 기본 BmsPlayer 빌드 성공. SevenManiaSkinEditorSmoke에서 새 문서/텍스트 추가/렌더러 준비/좌표 갱신/패키지 저장·재로드/폴더 저장·재로드 확인. 기존 스킨 테스트 4종도 통과했다.
+에디터와 기본 BmsPlayer 빌드 성공. SoluthmSkinEditorSmoke에서 새 문서/텍스트 추가/렌더러 준비/좌표 갱신/패키지 저장·재로드/폴더 저장·재로드 확인. 기존 스킨 테스트 4종도 통과했다.
 마우스 이동·크기 조절·회전 선택·색상 변경·Undo/Redo 전 조합, 실제 게임 픽셀과의 비교는 자동 검증하지 않았다. 이 기능들이 모두 수동 테스트 완료되었다고 주장하지 않는다.
 
 현재 창 배치는 고정 크기이며 고해상도/DPI별 반응형 배치와 속성의 종류별 숨김은 미완성이다. 앵커는 세 종류만 지원한다. 스프라이트 시트/이미지 source/clip의 전용 편집 UI, 메타데이터 편집 UI, 고급 앵커, 속성 입력 즉시 자동 적용은 없다. 기존 필드는 보존한다. 전체 요구사항을 모두 완료한 정식 3.5차 버전은 아니다.

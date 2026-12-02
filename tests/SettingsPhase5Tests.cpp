@@ -76,14 +76,14 @@ int wmain(int argc,wchar_t** argv) {
         HWND settings=createSettings();selectSettingsCategory(6);paintPage();require(gRmlSettingsPageActive,"keys page failed");
         bool controllerOpened=false;
         const auto controllerTimer=SetTimer(nullptr,0,100,[](HWND,UINT,UINT_PTR,DWORD){
-            if(const auto dialog=FindWindowW(L"SevenManiaControllerSettings",nullptr))
+            if(const auto dialog=FindWindowW(L"SoluthmControllerSettings",nullptr))
                 PostMessageW(dialog,WM_COMMAND,IDCANCEL,0);
         });
         require(controllerTimer!=0,"controller dialog test timer failed");
         const auto originalController=gController.config;
         controllerOpened=gRmlSettingsPage.bounds("controller-settings").right>0;
         click("controller-settings");KillTimer(nullptr,controllerTimer);
-        require(controllerOpened&&!FindWindowW(L"SevenManiaControllerSettings",nullptr)&&!gControllerConfiguring&&IsWindowEnabled(settings),"controller settings did not return to RML page");
+        require(controllerOpened&&!FindWindowW(L"SoluthmControllerSettings",nullptr)&&!gControllerConfiguring&&IsWindowEnabled(settings),"controller settings did not return to RML page");
         require(gController.config.enabled==originalController.enabled&&gController.config.keys==originalController.keys,"controller cancel modified mappings");
         gSettingsPreviewOverlay=CreateWindowExW(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,
             L"BmsPlayerSettingsPreviewOverlay",L"",WS_POPUP,0,0,1,1,gWindow,nullptr,GetModuleHandleW(nullptr),nullptr);

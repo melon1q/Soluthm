@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Launch SevenMania with an A/B presentation label for presentation-diagnostics.csv.
+  Launch Soluthm with an A/B presentation label for presentation-diagnostics.csv.
 .DESCRIPTION
   Every switch is read once at startup (close any running BmsPlayer first) and is appended
   to the CSV "variant" label automatically. FPS mode (VSYNC / cap 240 / cap 600) is the
@@ -58,21 +58,21 @@ $root = Split-Path -Parent $PSScriptRoot
 if (-not $Exe) { $Exe = Join-Path $root 'build-rmlui-song-list\Release\BmsPlayer.exe' }
 if (-not (Test-Path $Exe)) { throw "BmsPlayer.exe not found: $Exe" }
 $on = { param($value) if ($value) { '1' } else { '0' } }
-Remove-Item Env:SEVENMANIA_VBLANK_PACING -ErrorAction SilentlyContinue
-$env:SEVENMANIA_DIAG_VARIANT = $Variant
-$env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS = & $on $SkipUnchanged
-$env:SEVENMANIA_CAP_VBLANK_PACING = & $on ($VblankPacing -or $CapPacing -eq 'On')
-$env:SEVENMANIA_VSYNC_VBLANK_PACING = & $on ($VblankPacing -or $VsyncPacing)
-$env:SEVENMANIA_VSYNC_READY_WAKE = & $on (-not $NoReadyWake)
-$env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER = & $on (-not $RawStallClassifier)
-$env:SEVENMANIA_VBLANK_LEAD_US = "$VblankLeadUs"
-$env:SEVENMANIA_FRAME_LATENCY = "$FrameLatency"
-$env:SEVENMANIA_BGA_GPU_SCALE = & $on $BgaGpuScale
-$env:SEVENMANIA_VIDEO_NV12 = & $on (-not $NoVideoNv12)
-$env:SEVENMANIA_NO_INPUT_BENCHMARK = & $on $NoInputBenchmark
-$env:SEVENMANIA_BENCH_REPEAT = "$BenchRepeat"
-$env:SEVENMANIA_BENCH_EXIT = & $on (-not $NoBenchExit)
+Remove-Item Env:SOLUTHM_VBLANK_PACING -ErrorAction SilentlyContinue
+$env:SOLUTHM_DIAG_VARIANT = $Variant
+$env:SOLUTHM_SKIP_UNCHANGED_UPLOADS = & $on $SkipUnchanged
+$env:SOLUTHM_CAP_VBLANK_PACING = & $on ($VblankPacing -or $CapPacing -eq 'On')
+$env:SOLUTHM_VSYNC_VBLANK_PACING = & $on ($VblankPacing -or $VsyncPacing)
+$env:SOLUTHM_VSYNC_READY_WAKE = & $on (-not $NoReadyWake)
+$env:SOLUTHM_ALIGNED_STALL_CLASSIFIER = & $on (-not $RawStallClassifier)
+$env:SOLUTHM_VBLANK_LEAD_US = "$VblankLeadUs"
+$env:SOLUTHM_FRAME_LATENCY = "$FrameLatency"
+$env:SOLUTHM_BGA_GPU_SCALE = & $on $BgaGpuScale
+$env:SOLUTHM_VIDEO_NV12 = & $on (-not $NoVideoNv12)
+$env:SOLUTHM_NO_INPUT_BENCHMARK = & $on $NoInputBenchmark
+$env:SOLUTHM_BENCH_REPEAT = "$BenchRepeat"
+$env:SOLUTHM_BENCH_EXIT = & $on (-not $NoBenchExit)
 Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe)
-Write-Host ("Started $Exe`n  variant=$Variant  cap-vblank=$($env:SEVENMANIA_CAP_VBLANK_PACING)  vsync-vblank=$($env:SEVENMANIA_VSYNC_VBLANK_PACING)" +
-    "  ready-wake=$($env:SEVENMANIA_VSYNC_READY_WAKE)  lead=${VblankLeadUs}us  latency=$FrameLatency" +
-    "`n  skip-unchanged=$($env:SEVENMANIA_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SEVENMANIA_ALIGNED_STALL_CLASSIFIER)  bga-gpu-scale=$($env:SEVENMANIA_BGA_GPU_SCALE)  video-nv12=$($env:SEVENMANIA_VIDEO_NV12)  noinput=$($env:SEVENMANIA_NO_INPUT_BENCHMARK) repeat=$BenchRepeat exit=$($env:SEVENMANIA_BENCH_EXIT)")
+Write-Host ("Started $Exe`n  variant=$Variant  cap-vblank=$($env:SOLUTHM_CAP_VBLANK_PACING)  vsync-vblank=$($env:SOLUTHM_VSYNC_VBLANK_PACING)" +
+    "  ready-wake=$($env:SOLUTHM_VSYNC_READY_WAKE)  lead=${VblankLeadUs}us  latency=$FrameLatency" +
+    "`n  skip-unchanged=$($env:SOLUTHM_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SOLUTHM_ALIGNED_STALL_CLASSIFIER)  bga-gpu-scale=$($env:SOLUTHM_BGA_GPU_SCALE)  video-nv12=$($env:SOLUTHM_VIDEO_NV12)  noinput=$($env:SOLUTHM_NO_INPUT_BENCHMARK) repeat=$BenchRepeat exit=$($env:SOLUTHM_BENCH_EXIT)")

@@ -24,4 +24,4 @@
 
 검증: 스킨 관련 CTest 8개 통과. 순서, 이미지 일치, 이미지 교체 전파,
 텍스트 정렬, 기존 클릭 동작, 바인딩, 저장/재로딩, 에디터 smoke를 포함한다.
-기본 BmsPlayer.exe와 SevenManiaSkinEditor.exe의 Release 빌드에 반영했다.
+기본 BmsPlayer.exe와 SoluthmSkinEditor.exe의 Release 빌드에 반영했다.

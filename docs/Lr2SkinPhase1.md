@@ -1,6 +1,6 @@
 # LR2 7KEY 스킨 파서: Phase 1
 
-`sevenmania::skin::lr2::parse()`는 `.lr2skin` 헤더와 활성 INCLUDE 파일을 읽고
+`soluthm::skin::lr2::parse()`는 `.lr2skin` 헤더와 활성 INCLUDE 파일을 읽고
 `Result`와 `Document`를 반환한다. 이 문서는 파서 규칙만 다룬다. 게임 화면 연결과
 화면별 지원 범위는 [Lr2SkinCompatibility.md](Lr2SkinCompatibility.md)에 있다.
 파일을 열거나 파싱하지 못하면 문서 대신 경로·줄 번호가 포함된 진단을 반환한다.

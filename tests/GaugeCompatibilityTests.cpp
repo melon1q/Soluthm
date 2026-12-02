@@ -5,7 +5,7 @@
 #define VERIFY(condition) do { if(!(condition)) throw std::runtime_error(#condition); } while(false)
 #include <cmath>
 #include <iostream>
-using namespace sevenmania::gauge;
+using namespace soluthm::gauge;
 int main(){Bank b;VERIFY(!b.configure(Profile::SevenKeys,200,0));VERIFY(!b.configure(Profile::SevenKeys,-1,1000));VERIFY(b.configure(Profile::SevenKeys,300,1000));
  VERIFY(b.value(Kind::Normal)==20);b.apply(Event::PGreat);VERIFY(std::abs(b.value(Kind::Normal)-20.3f)<.00001f);
  b.apply(Event::EmptyPoor);VERIFY(std::abs(b.value(Kind::Normal)-18.3f)<.00001f);b.apply(Event::Poor);VERIFY(std::abs(b.value(Kind::Normal)-12.3f)<.00001f);
@@ -72,15 +72,15 @@ int main(){Bank b;VERIFY(!b.configure(Profile::SevenKeys,200,0));VERIFY(!b.confi
   VERIFY(!shift.failed() && shift.current()==Kind::Normal && b.value(Kind::Normal)==20);
  }
  VERIFY(!shift.configure(Kind::Count,AutoShiftMode::None,Kind::Normal));
- sevenmania::gauge_trial::TrialOptions options;
- using sevenmania::gauge_trial::TrialOptionResult;
- using sevenmania::gauge_trial::parseTrialOption;
- VERIFY(parseTrialOption(L"--gauge-kind=ex-hard",options)==TrialOptionResult::Applied && options.selected==sevenmania::independent_gauge::Kind::ExHard);
- VERIFY(parseTrialOption(L"--gauge-bottom=easy",options)==TrialOptionResult::Applied && options.bottom==sevenmania::independent_gauge::Kind::Easy);
- VERIFY(parseTrialOption(L"--gauge-auto-shift=survival-to-groove",options)==TrialOptionResult::Applied && options.shift==sevenmania::independent_gauge::Mode::SurvivalToGroove);
- VERIFY(parseTrialOption(L"--gauge-profile=lr2",options)==TrialOptionResult::Applied && options.profile==sevenmania::independent_gauge::Profile::BeatorajaLR2);
- VERIFY(parseTrialOption(L"--gauge-profile=lr2oraja",options)==TrialOptionResult::Applied && options.profile==sevenmania::independent_gauge::Profile::LR2oraja);
- VERIFY(parseTrialOption(L"--gauge-profile=unknown",options)==TrialOptionResult::Invalid && options.profile==sevenmania::independent_gauge::Profile::LR2oraja);
- VERIFY(parseTrialOption(L"--gauge-kind=unknown",options)==TrialOptionResult::Invalid && options.selected==sevenmania::independent_gauge::Kind::ExHard);
+ soluthm::gauge_trial::TrialOptions options;
+ using soluthm::gauge_trial::TrialOptionResult;
+ using soluthm::gauge_trial::parseTrialOption;
+ VERIFY(parseTrialOption(L"--gauge-kind=ex-hard",options)==TrialOptionResult::Applied && options.selected==soluthm::independent_gauge::Kind::ExHard);
+ VERIFY(parseTrialOption(L"--gauge-bottom=easy",options)==TrialOptionResult::Applied && options.bottom==soluthm::independent_gauge::Kind::Easy);
+ VERIFY(parseTrialOption(L"--gauge-auto-shift=survival-to-groove",options)==TrialOptionResult::Applied && options.shift==soluthm::independent_gauge::Mode::SurvivalToGroove);
+ VERIFY(parseTrialOption(L"--gauge-profile=lr2",options)==TrialOptionResult::Applied && options.profile==soluthm::independent_gauge::Profile::BeatorajaLR2);
+ VERIFY(parseTrialOption(L"--gauge-profile=lr2oraja",options)==TrialOptionResult::Applied && options.profile==soluthm::independent_gauge::Profile::LR2oraja);
+ VERIFY(parseTrialOption(L"--gauge-profile=unknown",options)==TrialOptionResult::Invalid && options.profile==soluthm::independent_gauge::Profile::LR2oraja);
+ VERIFY(parseTrialOption(L"--gauge-kind=unknown",options)==TrialOptionResult::Invalid && options.selected==soluthm::independent_gauge::Kind::ExHard);
  VERIFY(parseTrialOption(L"--unrelated",options)==TrialOptionResult::Unrecognized);
  std::cout<<"PASS: gauge events, HCN, mine damage and auto shift\n";}

@@ -1,4 +1,4 @@
-# SevenMania `.semaskin` v1 규격
+# Soluthm `.semaskin` v1 규격
 
 상태: 3차 읽기 전용 데이터 바인딩·텍스트·숫자까지 반영한 v1 규격. 실제 화면 디자인·설치 UI 규격은 아니다.
 
@@ -29,7 +29,7 @@ Example.semaskin
 
 ```json
 {
-  "format": "SevenMania.Skin",
+  "format": "Soluthm.Skin",
   "formatVersion": 1,
   "id": "example.result-only",
   "name": "Result loader example",
@@ -47,7 +47,7 @@ Example.semaskin
 
 | 필드 | 의미 |
 | --- | --- |
-| format / formatVersion | 포맷 식별자와 호환성 버전. 정확히 `SevenMania.Skin` / 정수 `1`만 지원 |
+| format / formatVersion | 포맷 식별자와 호환성 버전. `Soluthm.Skin`(이전 이름 `SevenMania.Skin`도 호환 허용) / 정수 `1`만 지원 |
 | id | 등록용 고유 ID. 1~96자 소문자 ASCII·숫자·`.`·`_`·`-`, 첫 문자는 `.` 불가 |
 | name / author | 비어 있지 않은 표시 문자열, 각각 최대 256 UTF-16 코드 유닛 |
 | skinVersion | 스킨 자체 SemVer 문자열. 최대 64자. `major.minor.patch[-prerelease][+build]` |
@@ -128,17 +128,17 @@ JSON은 UTF-8(선택적 BOM)만 지원한다. 중복 키, 잘못된 유니코드
 
 ## 사용과 미래 LR2 변환 경로
 
-공개 헤더는 `src/skin/SkinPackage.h`, 네임스페이스는 `sevenmania::skin`이다. `SkinLoader::load()`는 결과 또는 `SkinError{code,path,message}`를 반환한다.
+공개 헤더는 `src/skin/SkinPackage.h`, 네임스페이스는 `soluthm::skin`이다. `SkinLoader::load()`는 결과 또는 `SkinError{code,path,message}`를 반환한다.
 
 ```cpp
-sevenmania::skin::SkinManager manager;
+soluthm::skin::SkinManager manager;
 if (auto error = manager.registerFile(L"Example.semaskin")) {
     // error->code, path, message를 표시. 기존 선택은 유지된다.
     return;
 }
-if (auto error = manager.select(sevenmania::skin::ScreenKind::Result,
+if (auto error = manager.select(soluthm::skin::ScreenKind::Result,
                                 "example.result-only")) return;
-auto owner = manager.selected(sevenmania::skin::ScreenKind::Result);
+auto owner = manager.selected(soluthm::skin::ScreenKind::Result);
 // owner가 살아 있는 동안 내부 화면과 자원도 유효하다.
 ```
 
@@ -148,7 +148,7 @@ Manager는 단일 소유 스레드에서 사용한다. 로딩/등록은 화면 �
 
 ## 2차 이미지 렌더링
 
-별도 `sevenmania_skin_render` 라이브러리의 `SkinRenderer`가 image 요소와 sprite의 첫 프레임을 그린다. text/number는 3차에서 기존 GDI TextRasterCache를 사용해 출력한다. 프레임 변경, 이벤트 바인딩은 실행하지 않는다. `source`를 명시하면 sprite 첫 프레임보다 우선한다.
+별도 `soluthm_skin_render` 라이브러리의 `SkinRenderer`가 image 요소와 sprite의 첫 프레임을 그린다. text/number는 3차에서 기존 GDI TextRasterCache를 사용해 출력한다. 프레임 변경, 이벤트 바인딩은 실행하지 않는다. `source`를 명시하면 sprite 첫 프레임보다 우선한다.
 
 가상 해상도는 manifest 값을 상속하며, 1차 규격의 화면별 명시적 resolution 재정의도 유지한다. 실행 창이나 모니터 해상도는 바꾸지 않는다.
 
@@ -190,11 +190,11 @@ Manager는 단일 소유 스레드에서 사용한다. 로딩/등록은 화면 �
 }
 ```
 
-준비/그리기/해제와 호스트 연결 계약은 `SevenManiaSkin-Phase2-Implementation.md`를 참고한다.
+준비/그리기/해제와 호스트 연결 계약은 `SoluthmSkin-Phase2-Implementation.md`를 참고한다.
 
 ## 3차 바인딩·텍스트·숫자
 
-현재 키, 실제 엔진 값의 의미와 자료형, 스냅샷 수명은 `SevenManiaSkin-Phase3-Implementation.md`의 표를 기준으로 한다. 바인딩 이름은 대소문자를 구분한다. 알려지지 않은 이름/잘못된 화면/number에 문자열 바인딩을 연결한 경우는 패키지 전체를 거부하지 않고 진단과 기본값으로 처리한다.
+현재 키, 실제 엔진 값의 의미와 자료형, 스냅샷 수명은 `SoluthmSkin-Phase3-Implementation.md`의 표를 기준으로 한다. 바인딩 이름은 대소문자를 구분한다. 알려지지 않은 이름/잘못된 화면/number에 문자열 바인딩을 연결한 경우는 패키지 전체를 거부하지 않고 진단과 기본값으로 처리한다.
 
 ```json
 {

@@ -1,0 +1,72 @@
+name: 버그 제보
+description: 비정상 종료, 플레이·판정·소리·화면 문제, 곡을 불러오지 못하는 문제를 알려 주세요.
+labels: ["bug", "beta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        제보해 주셔서 감사합니다. 곡 파일 자체는 올리지 마세요(저작권). 채보 이름과 출처 링크만 적어 주시면 됩니다.
+
+        로그와 오류 보고서는 탐색기 주소창에 `%APPDATA%\BmsPlayer`를 입력하면 열리는 폴더에 있습니다.
+  - type: input
+    id: version
+    attributes:
+      label: 버전
+      description: 창 제목, 또는 Soluthm.exe 속성 → 자세히 → 제품 버전
+      placeholder: 0.9.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 문제 종류
+      options:
+        - 비정상 종료(튕김)
+        - 멈춤·응답 없음
+        - 판정·게이지·점수
+        - 소리(끊김, 지연, 안 나옴)
+        - 화면·BGA·프레임
+        - 곡 목록·곡 불러오기
+        - 스킨(LR2 / Soluthm)
+        - 설정·키 설정·컨트롤러
+        - 기타
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 무슨 일이 있었나요?
+      description: 기대한 동작과 실제 동작을 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 방법
+      description: 다시 일어나게 하는 순서. 매번 일어나는지, 가끔 일어나는지도 적어 주세요.
+      placeholder: |
+        1. 곡 선택에서 ○○를 고름
+        2. Enter로 플레이
+        3. 1분쯤 지나면 튕김
+  - type: input
+    id: chart
+    attributes:
+      label: 곡·채보
+      description: 제목, 난이도, 키 모드(7K/14K/5K/PMS), 가능하면 배포처 링크
+  - type: textarea
+    id: environment
+    attributes:
+      label: 환경
+      description: 로그(soluthm.log)의 START 줄을 붙여 넣으면 Windows·GPU·해상도가 들어 있습니다.
+      placeholder: |
+        화면 모드: 전체 화면 / 창 / 테두리 없는 창
+        오디오 출력: 공유 / 배타(WASAPI exclusive)
+        사용 스킨: 기본 LR2 / 기타
+        입력 장치: 키보드 / 컨트롤러 이름
+  - type: textarea
+    id: files
+    attributes:
+      label: 첨부 파일
+      description: |
+        비정상 종료라면 `Crashes` 폴더의 같은 이름을 가진 `.txt`와 `.dmp` 파일을 ZIP으로 묶어 이 칸에 끌어다 놓아 주세요.
+        그 밖의 문제는 `Logs\soluthm.log`를 첨부해 주세요. 파일에는 채보 파일의 경로(사용자 폴더 이름 포함)가 들어갈 수 있습니다.

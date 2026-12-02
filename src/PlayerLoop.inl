@@ -100,7 +100,7 @@ int runPlayerLoop() {
             if (handleBrowseShortcut(message.message, message.wParam, message.lParam)) continue;
             if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
                 if (!gLoading && (message.lParam & (1LL << 30)) == 0) {
-                    if (MessageBoxW(gWindow, L"SevenMania를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
+                    if (MessageBoxW(gWindow, L"Soluthm를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
                         DestroyWindow(gWindow);
                 }
                 continue;

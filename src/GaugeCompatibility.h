@@ -1,6 +1,6 @@
 ﻿// SPDX-License-Identifier: GPL-3.0-only
 // Compatibility adaptation of beatoraja GaugeProperty and GrooveGauge
-// by exch and beatoraja contributors. Modified for SevenMania, 2026-11-10.
+// by exch and beatoraja contributors. Modified for Soluthm, 2026-11-10.
 // See docs/licenses/beatoraja-GPL-3.0.txt and the accompanying report.
 #pragma once
 #include <algorithm>
@@ -10,7 +10,7 @@
 
 // Display-independent 7-key gauge calculator. Values and event order are
 // documented in docs/GaugeCompatibility-2026-11-10.md. No game state writes.
-namespace sevenmania::gauge {
+namespace soluthm::gauge {
 enum class Profile { SevenKeys, BeatorajaLR2 };
 enum class Kind : unsigned { AssistEasy, Easy, Normal, Hard, ExHard, Hazard, Class, ExClass, ExHardClass, Count };
 enum class Event : unsigned { PGreat, Great, Good, Bad, Poor, EmptyPoor };

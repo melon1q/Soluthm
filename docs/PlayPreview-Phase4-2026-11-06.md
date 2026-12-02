@@ -10,7 +10,7 @@ PlayPreview.h는 실제 Chart·AudioEngine과 분리된 시각 타이머, 시작
 
 변경 파일: Main.cpp 연결, PlaybackLoadRuntime.inl 준비 렌더/시작 조건, PlayPreview.h/PlayPreviewRender.inl, SettingsController.h/SettingsActions.inl/SettingsRmlBindings.inl/SettingsRmlPage.inl, Assets/UI/settings.rml, 테스트 2개.
 
-Release BmsPlayer.exe와 관련 테스트 빌드 성공. BmsCompatibilityTests, BmsCompatibilityPlaybackTests, SevenManiaSkinBindingTests, SevenManiaSkinEditorSmoke 4/4 통과(7.62초). 시작 정책의 2초 경계·조작 지연·수동 요청 단위 검사와 실제 비동기 로딩에서 프리뷰 자동/수동 시작 검사를 추가했다. 기존 BGA·오디오·판정 회귀 검사를 함께 실행했다.
+Release BmsPlayer.exe와 관련 테스트 빌드 성공. BmsCompatibilityTests, BmsCompatibilityPlaybackTests, SoluthmSkinBindingTests, SoluthmSkinEditorSmoke 4/4 통과(7.62초). 시작 정책의 2초 경계·조작 지연·수동 요청 단위 검사와 실제 비동기 로딩에서 프리뷰 자동/수동 시작 검사를 추가했다. 기존 BGA·오디오·판정 회귀 검사를 함께 실행했다.
 
 미완료/미검증:
 - 스킨별 노트 이미지 지정/렌더링 경로는 아직 구현하지 않았다. 기존 실제 노트 렌더링도 단색이며 이를 임의로 이미지 지원이라고 보고하지 않는다.

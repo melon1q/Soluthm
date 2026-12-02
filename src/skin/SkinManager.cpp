@@ -1,6 +1,6 @@
 #include "SkinPackage.h"
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 std::optional<SkinError> SkinManager::add(LoadResult loaded) {
     if(!loaded)return loaded.error;
     const auto& id=loaded.package->manifest.id;

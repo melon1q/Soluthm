@@ -4,7 +4,7 @@
 #include <cmath>
 #include <algorithm>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 namespace {
 constexpr BindingDefinition definitions[]{
     {BindingId::SongTitle,"song.title",BindingType::String,31},
@@ -84,13 +84,13 @@ void format(const SkinValue& value,const SkinElement& element,std::string& outpu
     if(dot!=std::string_view::npos)output.append(raw.substr(dot));
 }
 }
-std::span<const BindingDefinition> SkinBindingRegistry::definitions() noexcept {return sevenmania::skin::definitions;}
+std::span<const BindingDefinition> SkinBindingRegistry::definitions() noexcept {return soluthm::skin::definitions;}
 const BindingDefinition* SkinBindingRegistry::find(std::string_view name) noexcept {
-    for(const auto& d:sevenmania::skin::definitions)if(d.name==name)return &d;return nullptr;
+    for(const auto& d:soluthm::skin::definitions)if(d.name==name)return &d;return nullptr;
 }
 const BindingDefinition* SkinBindingRegistry::find(BindingId id) noexcept {
     const auto index=static_cast<std::size_t>(id);
-    return index<std::size(sevenmania::skin::definitions)?&sevenmania::skin::definitions[index]:nullptr;
+    return index<std::size(soluthm::skin::definitions)?&soluthm::skin::definitions[index]:nullptr;
 }
 bool SkinBindingRegistry::allowed(BindingId id,ScreenKind screen) noexcept {
     const auto* d=find(id);const unsigned s=static_cast<unsigned>(screen);

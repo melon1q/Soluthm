@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 // Reference slot IDs are semantic: 0=speed, 1=judgement, 2=gauge.
 // Preserve the selection area's origin/scale, derive its internal layout from play.
 inline void synchronizeSelectionSlots(SkinPackage& package) {

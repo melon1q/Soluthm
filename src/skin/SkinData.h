@@ -5,7 +5,7 @@
 #include <span>
 #include <string_view>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 enum class BindingType { String, Integer, Real, Boolean };
 enum class BindingId : std::uint8_t {
     SongTitle, SongArtist, SongGenre, SongBpm, ChartLevel, ChartLevelText, ChartDifficultyColor,

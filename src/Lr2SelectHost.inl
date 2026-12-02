@@ -5,7 +5,7 @@ using Lr2SelectClock=std::chrono::steady_clock;
 std::array<Lr2SelectClock::time_point,6> gLr2PanelOpened{},gLr2PanelClosed{};
 // When the LR2 select scene last came on screen (its timer 0); #STARTINPUT counts from here.
 Lr2SelectClock::time_point gLr2SelectShownAt{};
-std::optional<sevenmania::skin::lr2::SelectControl> gLr2SliderDrag;
+std::optional<soluthm::skin::lr2::SelectControl> gLr2SliderDrag;
 bool gLr2SliderVolumeChanged{};
 
 constexpr std::array<int,3> lr2VolumeChannels{0,2,1}; // LR2 master, keys, BGM.
@@ -29,6 +29,7 @@ void resetLr2SelectControls() {
     gLr2PanelOpened={};
     gLr2PanelClosed={};
     gLr2KeyDown={};
+    gLr2SearchEditing=false;
 }
 
 // The LR2 key a lane key stands for: the 7KEY lanes are 1P scratch and keys 1-7, the 14KEY 2P lanes
@@ -63,16 +64,25 @@ int lr2BestGauge(const PlayRecord* record) {
 }
 
 // Song-select state the skin's IF blocks see at load time.
+// 46/47: the difficulty filter is enabled/disabled, an LR2 setup option. Soluthm always has the filter
+// (button 10), so 46 is on; the default theme puts its difficulty level panel in "#IF ... 46".
 std::map<int,bool> lr2SelectLoadOptions() {
     return {{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},
-        {30,true},{31,false},{40,false},{41,true},{46,false},{50,true},{51,false},{52,true},{53,false}};
+        {30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
 }
 
 bool postSetting(int id, int value);
 
 // LR2's gauge button cells: groove, survival, death, easy, p-attack, g-attack.
-int lr2GaugeCell() {
-    return gGrooveGaugeMode==GrooveGaugeMode::Hard?1:gGrooveGaugeMode==GrooveGaugeMode::Easy?3:0;
+constexpr std::array lr2GaugeOrder{GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::Death,
+    GrooveGaugeMode::Easy,GrooveGaugeMode::PAttack,GrooveGaugeMode::GAttack};
+// The skin has six cells; the beatoraja gauges show as the nearest one (ASSIST EASY as easy, EX-HARD as survival, HAZARD as death).
+int lr2GaugeCell(GrooveGaugeMode mode) {
+    if(mode==GrooveGaugeMode::AssistEasy)mode=GrooveGaugeMode::Easy;
+    else if(mode==GrooveGaugeMode::ExHard)mode=GrooveGaugeMode::Hard;
+    else if(mode==GrooveGaugeMode::Hazard)mode=GrooveGaugeMode::Death;
+    const auto at=std::find(lr2GaugeOrder.begin(),lr2GaugeOrder.end(),mode);
+    return at==lr2GaugeOrder.end()?0:static_cast<int>(at-lr2GaugeOrder.begin());
 }
 
 // LR2 lamps: 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
@@ -121,7 +131,7 @@ int lr2BarRank(const PlayRecord* record,int notes) {
     if(!record||!record->played)return 0;
     int rank=1;
     if(record->bestExScore&&notes>0&&*record->bestExScore<=2LL*notes)
-        return sevenmania::skin::lr2::exScoreRank(*record->bestExScore,notes);
+        return soluthm::skin::lr2::exScoreRank(*record->bestExScore,notes);
     if(record->bestAccuracyScore<=0)return 0;
     for(const int bound:{6,9,12,15,18,21,24})
         if(27LL*record->bestAccuracyScore>=bound*1'000'000LL)++rank;
@@ -129,8 +139,8 @@ int lr2BarRank(const PlayRecord* record,int notes) {
 }
 
 // The selected chart's best record for the record numbers.
-sevenmania::skin::lr2::SelectRecord lr2SelectRecord(const PlayRecord* record,int notes) {
-    sevenmania::skin::lr2::SelectRecord out;
+soluthm::skin::lr2::SelectRecord lr2SelectRecord(const PlayRecord* record,int notes) {
+    soluthm::skin::lr2::SelectRecord out;
     out.noteCount=notes;
     if(!record||!record->played)return out;
     // A score or count beyond the chart's notes belongs to a different version of the chart.
@@ -155,33 +165,50 @@ int lr2ChartLevel(const bms::Chart& chart) {
     return level?static_cast<int>(std::clamp(double(*level),0.,9999.)):-1;
 }
 
-// Rows the list still has to travel after the selection moved, for the bar slide.
-float lr2SelectScroll(int selected,int count) {
-    constexpr double slideMilliseconds=120;
-    static int lastSelected=-1,lastCount=0;
-    static float from=0;
-    static Lr2SelectClock::time_point moved{};
-    const auto now=Lr2SelectClock::now();
-    const auto remaining=[&] {
-        const double age=std::chrono::duration<double,std::milli>(now-moved).count();
-        return moved==Lr2SelectClock::time_point{}||age>=slideMilliseconds?0.f:from*float(1-age/slideMilliseconds);
-    };
-    if(count!=lastCount||lastSelected<0||selected<0) {
-        // A different list, not a move within it.
-        from=0;moved={};
-    } else if(selected!=lastSelected) {
-        int delta=selected-lastSelected;
-        if(delta>count/2)delta-=count;
-        else if(delta<-count/2)delta+=count;
-        from=std::clamp(remaining()+float(delta),-1.f,1.f);
-        moved=now;
+void fillLr2PlayChartState(soluthm::skin::lr2::PlayFrame& frame,const bms::Chart& chart) {
+    std::error_code error;
+    frame.stageFile=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error);
+    // The parser hands the stage file to finishImage when the chart has no back picture of its own.
+    frame.backBmp=!chart.finishImage.empty()&&chart.finishImage!=chart.titleImage&&
+        std::filesystem::is_regular_file(chart.finishImage,error);
+    frame.judgeRank=chart.rankDefaulted?-1:chart.rank;
+    frame.playLevel=lr2ChartLevel(chart);
+    frame.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
+    frame.judgeTiming=gTimingOffsets.judgeMs;
+    frame.gaugeCell=lr2GaugeCell(playGaugeMode()); // A replay plays on the gauge it was recorded with.
+    frame.laneOption=static_cast<int>(gReplay?bms::laneOptionFromInt(gReplay->laneOption):gLaneOption);
+    frame.laneOption2P=static_cast<int>(gReplay?bms::laneOptionFromInt(gReplay->laneOption2P):gLaneOption2P);
+    frame.autoScratch=gAutoScratch;
+    frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
+    frame.targetKind=static_cast<int>(gTargetKind);
+    if(gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())) {
+        const auto index=static_cast<std::size_t>(gActiveChartIndex);
+        frame.folderLevels=lr2FolderLevels(index);
+        const auto* record=playRecordForChart(index);
+        frame.clearLamp=lr2ClearLamp(record);
+        const auto best=lr2SelectRecord(record,frame.noteCount);
+        frame.playCount=best.playCount;
+        frame.recordJudgements=best.judgements;
+        if(record&&record->played&&record->bestExScore&&*record->bestExScore<=2LL*frame.noteCount)
+            frame.bestExScore=static_cast<int>(*record->bestExScore);
     }
-    lastSelected=selected;lastCount=count;
-    return remaining();
+    frame.targetExScore=currentTargetExScore(frame.bestExScore,frame.noteCount);
 }
 
-sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2::PreviewScene& scene,int width,int height) {
-    using namespace sevenmania::skin::lr2;
+soluthm::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart) {
+    auto data=lr2SongData(chart);
+    std::error_code error;
+    if(!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error))data.stageImage=chart.titleImage;
+    if(!chart.finishImage.empty()&&chart.finishImage!=chart.titleImage&&
+       std::filesystem::is_regular_file(chart.finishImage,error))data.backImage=chart.finishImage;
+    soluthm::skin::lr2::SelectFrame labels;
+    labels.targetKind=static_cast<int>(gTargetKind);
+    data.targetName=labels.optionText(1);
+    return data;
+}
+
+soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::PreviewScene& scene,int width,int height) {
+    using namespace soluthm::skin::lr2;
     SelectFrame frame;
     const int index=selectedIndex();
     if(index>=0&&index<static_cast<int>(gCharts.size())) {
@@ -191,8 +218,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         frame.difficulty=chart.difficulty;
         frame.level=lr2ChartLevel(chart);
         frame.banner=chart.banner;
-        constexpr std::array<int,7> keyCounts{0,5,7,10,14,9,0}; // Indexed by bms::ChartMode.
-        frame.keys=keyCounts[std::min<std::size_t>(static_cast<std::size_t>(chart.mode),keyCounts.size()-1)];
+        frame.keys=lr2ChartKeys(chart.mode);
         frame.judgeRank=chart.rankDefaulted?-1:chart.rank;
         frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
         const auto& summary = lr2ChartSummary(index);
@@ -201,6 +227,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
         frame.song.numbers.minBpm = summary.minBpm;
         frame.song.numbers.maxBpm = summary.maxBpm;
         frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
+        frame.hasReplay=replayStore().exists(chartRecordId(chart).key);
         if(const auto* record=playRecordForChart(index)) {
             const int notes=lr2RecordNotes(record,index);
             frame.clearLamp=lr2ClearLamp(record);
@@ -230,16 +257,21 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     constexpr std::array<int,6> keyCells{2,1,4,3,5,0}; // Same order as KeyModeFilter.
     frame.keyMode=keyCells[static_cast<std::size_t>(gKeyModeFilter)];
     frame.difficultyFilter=gDifficultyFilter;
+    frame.sortMode=static_cast<int>(gSongSort);
+    frame.searchText=gSongSearch;
+    frame.searchEditing=gLr2SearchEditing;
     frame.laneOption=static_cast<int>(gLaneOption);
     frame.laneOption2P=static_cast<int>(gLaneOption2P);
+    frame.autoScratch=gAutoScratch;
     frame.targetKind=static_cast<int>(gTargetKind);
     frame.targetRate=gDefaultTargetRate;
-    frame.gaugeCell=lr2GaugeCell();
+    frame.gaugeCell=lr2GaugeCell(gGrooveGaugeMode);
     for(std::size_t i=0;i<lr2VolumeChannels.size();++i)frame.volumes[i]=gVolumes[lr2VolumeChannels[i]]/100.f;
     frame.hiSpeed=gNoteSpeed;
     frame.judgeTiming=gTimingOffsets.judgeMs;
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
     frame.laneCover=gLaneCoverPercent;
+    frame.laneHidden=gLaneHiddenPercent;
     frame.autoJudge=gAutoJudgeMode;
     frame.screenMode=gScreenMode;
     frame.bgaEnabled=gBgaBrightness>0;
@@ -254,7 +286,6 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     const int count=ListView_GetItemCount(gList);
     const int selected=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     frame.canScroll=count>1;
-    frame.scroll=lr2SelectScroll(selected,count);
     POINT cursor{};
     RECT client{};
     if(GetForegroundWindow()==gWindow&&GetCursorPos(&cursor)&&ScreenToClient(gWindow,&cursor)&&
@@ -263,6 +294,21 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     }
     if(count>1&&selected>=0)frame.listPosition=float(selected)/(count-1);
     if(count<=0||selected<0)return frame;
+    if (!frame.songSelected) {
+        wchar_t label[1024]{};
+        ListView_GetItemText(gList, selected, 1, label, 1024);
+        frame.song.songText[0] = label;
+        frame.song.songText[2] = label;
+    }
+    int barCenterRow = selected;
+    const auto target = static_cast<std::int64_t>(std::llround(gSongListScroll.target));
+    if (frame.canScroll && wrapSongListRow(target, count) == selected) {
+        // Whole rows change the content of the slots. The fraction moves them between skin positions.
+        const double remaining = gSongListScroll.target - gSongListScroll.positionAt(now);
+        const auto wholeRows = static_cast<std::int64_t>(remaining);
+        barCenterRow = wrapSongListRow(target - wholeRows, count);
+        frame.scroll = static_cast<float>(remaining - static_cast<double>(wholeRows));
+    }
     const auto& groups=gSongSelection.groups();
     if(const int group=selectedGroupIndex();frame.songSelected&&group>=0&&group<static_cast<int>(groups.size())) {
         for(const auto chartIndex:groups[static_cast<std::size_t>(group)].chartIndices) {
@@ -270,7 +316,11 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
             const auto& sibling=gCharts[chartIndex];
             if(sibling.difficulty<1||sibling.difficulty>5)continue;
             const auto difficulty=static_cast<std::size_t>(sibling.difficulty-1);
-            if(!frame.folderCharts[difficulty]++)frame.folderLevels[difficulty]=lr2ChartLevel(sibling);
+            if(!frame.folderCharts[difficulty]++) {
+                // The first chart of a difficulty stands for it, for the level and the clear lamp alike.
+                frame.folderLevels[difficulty]=lr2ChartLevel(sibling);
+                frame.folderLamps[difficulty]=lr2ClearLamp(playRecordForChart(chartIndex));
+            }
         }
     }
     // Slots nearest the cursor claim their row first, so a list shorter than the bar column is drawn
@@ -284,7 +334,7 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
     for(const int slot:slots) {
         const auto bar=scene.selectBar(slot,width,height);
         if(!bar)continue;
-        const int row=wrapSongListRow(selected+slot-scene.selectCenter(),count);
+        const int row=wrapSongListRow(static_cast<std::int64_t>(barCenterRow)+slot-scene.selectCenter(),count);
         if(row<0||row>=count||shown[static_cast<std::size_t>(row)])continue;
         shown[static_cast<std::size_t>(row)]=true;
         LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
@@ -308,22 +358,31 @@ sevenmania::skin::lr2::SelectFrame captureLr2Select(const sevenmania::skin::lr2:
             wchar_t label[1024]{};
             ListView_GetItemText(gList,row,1,label,1024);
             visual.title=label;visual.body=1;
-            if(slot==scene.selectCenter()&&!frame.songSelected) {
-                frame.song.songText[0]=visual.title;
-                frame.song.songText[2]=visual.title;
-            }
         }
     }
     return frame;
 }
 
+// The controls held back by holdSelectControlsForLr2 return: under the LR2 scene once it covers them,
+// or on Soluthm's own select screen when the scene cannot draw.
+void releaseLr2SelectControls() {
+    if(!gLr2SelectControlsHeld)return;
+    gLr2SelectControlsHeld=false;
+    ShowWindow(gList,SW_SHOWNA);
+    updateHiddenSongsVisibility();
+    if(GetFocus()==gWindow)SetFocus(gList);
+}
+
 bool presentLr2Select(int width,int height) {
-    using namespace sevenmania::skin::lr2;
-    if(gLr2SelectFile.empty())return false;
+    using namespace soluthm::skin::lr2;
+    if(gLr2SelectFile.empty()){releaseLr2SelectControls();return false;}
     // The owned settings window blocks input while the LR2 select scene stays visible behind it.
     if(gPlaying||gShowingResult||gLoading||gStartupSplash||gSongInfoVisible||
        !gList||!gBackBufferPixels||width<=0||height<=0||!gCompositionEnabled) {
         gLr2SelectGpuFailed=false;
+        // A load, play or result hides the controls itself; any other screen here is Soluthm's.
+        if(gPlaying||gShowingResult||gLoading)gLr2SelectControlsHeld=false;
+        else if(!gStartupSplash)releaseLr2SelectControls();
         if(gLr2SelectActive) {
             gLr2SelectActive=false;
             resetLr2SelectControls();
@@ -333,7 +392,7 @@ bool presentLr2Select(int width,int height) {
         }
         return false;
     }
-    if(gLr2SelectGpuFailed)return false;
+    if(gLr2SelectGpuFailed){releaseLr2SelectControls();return false;}
     auto& started=gLr2SelectShownAt;
     if(started==Lr2SelectClock::time_point{})started=Lr2SelectClock::now();
     if(!gLr2SelectAttempted) {
@@ -343,7 +402,7 @@ bool presentLr2Select(int width,int height) {
         options.initialOptions=lr2SelectLoadOptions();
         gLr2SelectScene=loadLr2Screen(gLr2SelectFile,options,{});
     }
-    if(!gLr2SelectScene)return false;
+    if(!gLr2SelectScene){releaseLr2SelectControls();return false;}
     if(!gLr2SelectActive)started=std::chrono::steady_clock::now();
     auto frame=captureLr2Select(*gLr2SelectScene,width,height);
     const double elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
@@ -357,16 +416,18 @@ bool presentLr2Select(int width,int height) {
     } else {
         gLr2RuntimeErrors[static_cast<std::size_t>(ScreenType::Select)].clear();
     }
+    if(!gLr2SelectActive||gCompositionPresenter.showing())releaseLr2SelectControls();
     return gLr2SelectActive;
 }
 
-void updateLr2Slider(const sevenmania::skin::lr2::SelectControl& control,POINT point) {
+void updateLr2Slider(const soluthm::skin::lr2::SelectControl& control,POINT point) {
     const float value=control.sliderPosition(float(point.x),float(point.y));
     if(control.slider==1) {
         const int count=ListView_GetItemCount(gList);
         if(count<=1)return;
         const int row=static_cast<int>(std::lround(double(value)*(count-1)));
-        if(row!=ListView_GetNextItem(gList,-1,LVNI_SELECTED))selectSongListRow(row,row,false);
+        if(row!=ListView_GetNextItem(gList,-1,LVNI_SELECTED))
+            selectSongListRow(row,row,false,std::chrono::milliseconds::zero());
     } else {
         const int channel=lr2VolumeChannels[control.slider-17];
         const int percent=static_cast<int>(std::lround(value*100.f));
@@ -381,16 +442,15 @@ void updateLr2Slider(const sevenmania::skin::lr2::SelectControl& control,POINT p
 // An option panel button: the value moves through the settings controller, which applies and saves it
 // like the settings screen. Off/on toggles remember the last "on" value for this run.
 void pressLr2OptionButton(int id,bool increment) {
-    static int laneCoverOn=0,bgaOn=0,autoJudgeOn=0;
+    static int laneCoverOn=0,hiddenOn=0,bgaOn=0;
     switch(id) {
         case 40: {
-            // Same order as LR2 shows them, limited to the gauges this player has.
-            constexpr std::array order{GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::Easy};
-            const auto at=std::find(order.begin(),order.end(),gGrooveGaugeMode);
-            const std::size_t index=at==order.end()?0:static_cast<std::size_t>(at-order.begin());
-            postSetting(ID_GROOVE_GAUGE,static_cast<int>(order[(index+(increment?1:order.size()-1))%order.size()]));
+            // LR2's order: GROOVE, SURVIVAL, DEATH, EASY, P-ATTACK, G-ATTACK.
+            const std::size_t index=static_cast<std::size_t>(lr2GaugeCell(gGrooveGaugeMode));
+            postSetting(ID_GROOVE_GAUGE,static_cast<int>(lr2GaugeOrder[(index+(increment?1:lr2GaugeOrder.size()-1))%lr2GaugeOrder.size()]));
             break;
         }
+        case 75: postSetting(ID_AUTO_JUDGE_MODE,(gAutoJudgeMode+(increment?1:2))%3);break;
         case 57: postSetting(ID_SPEED,static_cast<int>(std::lround(gNoteSpeed*4))+(increment?1:-1));break;
         case 74: postSetting(ID_JUDGE_TIMING_OFFSET,gTimingOffsets.judgeMs+(increment?1:-1));break;
         case 55: {
@@ -402,19 +462,28 @@ void pressLr2OptionButton(int id,bool increment) {
             postSetting(ID_HI_SPEED_FIX,next);
             break;
         }
-        case 46: case 50:
+        case 46:
             if(gLaneCoverPercent>0)laneCoverOn=gLaneCoverPercent;
             postSetting(ID_LANE_COVER,gLaneCoverPercent>0?0:laneCoverOn>0?laneCoverOn:20);
             break;
+        case 50: {
+            // OFF -> HIDDEN -> SUDDEN -> HID+SUD (right click backwards). Each cover comes back at its last amount.
+            if(gLaneCoverPercent>0)laneCoverOn=gLaneCoverPercent;
+            if(gLaneHiddenPercent>0)hiddenOn=gLaneHiddenPercent;
+            const int current=(gLaneHiddenPercent>0?1:0)+(gLaneCoverPercent>0?2:0);
+            const int next=(current+(increment?1:3))%4;
+            postSetting(ID_LANE_HIDDEN,next&1?(hiddenOn>0?hiddenOn:20):0);
+            postSetting(ID_LANE_COVER,next&2?(laneCoverOn>0?laneCoverOn:20):0);
+            break;
+        }
         case 72:
             if(gBgaBrightness>0)bgaOn=gBgaBrightness;
             postSetting(ID_BGA_DARKNESS,gBgaBrightness>0?0:bgaOn>0?bgaOn:50);
             break;
-        case 75:
-            if(gAutoJudgeMode)autoJudgeOn=gAutoJudgeMode;
-            postSetting(ID_AUTO_JUDGE_MODE,gAutoJudgeMode?0:autoJudgeOn?autoJudgeOn:static_cast<int>(bms::AutoJudgeAdjuster::Suggest));
-            break;
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
+        // Screen mode: window -> borderless -> fullscreen. Posted like the settings screen's choice, so the
+        // window changes after this click is handled; the select scene redraws at the new size.
+        case 80: postSetting(ID_SCREEN_MODE,(gScreenMode+(increment?1:2))%3);break;
         case 10: cycleDifficultyFilter(increment);break;
         case 42:
             postSetting(ID_LANE_OPTION,(static_cast<int>(gLaneOption)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
@@ -422,6 +491,7 @@ void pressLr2OptionButton(int id,bool increment) {
         case 43:
             postSetting(ID_LANE_OPTION_2P,(static_cast<int>(gLaneOption2P)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
             break;
+        case 44: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
         case 77: gTargetKind=bms::nextTargetKind(gTargetKind,increment);saveDisplaySettings();break;
         case 76:
             gDefaultTargetRate=std::clamp(gDefaultTargetRate+(increment?1:-1),bms::minDefaultTargetRate,bms::maxDefaultTargetRate);
@@ -440,7 +510,7 @@ bool lr2SelectInputLocked(UINT message) {
     default: return false;
     }
     const double age=std::chrono::duration<double,std::milli>(Lr2SelectClock::now()-gLr2SelectShownAt).count();
-    return sevenmania::skin::lr2::sceneInputLocked(gLr2SelectScene->startInputMilliseconds(),age);
+    return soluthm::skin::lr2::sceneInputLocked(gLr2SelectScene->startInputMilliseconds(),age);
 }
 
 // Select MOUSECURSOR: over the client area the skin draws the cursor, so the system one is hidden.
@@ -455,13 +525,42 @@ bool lr2SelectSetCursor(LPARAM lParam) {
 // (Esc cancels, Enter skips the intro) are ignored.
 bool lr2PlayInputLocked() {
     if(!gLr2PlayScene||gLr2GpuFailed||gLr2Play.leadInFailed)return false;
-    return sevenmania::skin::lr2::sceneInputLocked(gLr2PlayScene->startInputMilliseconds(),gLr2Play.leadInAge());
+    return soluthm::skin::lr2::sceneInputLocked(gLr2PlayScene->startInputMilliseconds(),gLr2Play.leadInAge());
 }
 
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return id==10||id==11||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
+bool lr2SteppingButton(int id) {return id==10||id==11||id==12||id==50||id==75||id==80||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
+
+void rebuildSongRows(int preferred);
+void applySongSearch(std::wstring word) {
+    if(word==gSongSearch)return;
+    const int previous=gSongSelection.selectedGroupIndex();
+    gSongSearch=std::move(word);
+    gBrowseSelections.fill(-1);
+    gBrowseSelections[gShowHiddenCharts?1:0]=previous;
+    rebuildSongRows(previous);
+    setStatus(gSongSearch.empty()?std::wstring(L"검색 해제"):L"검색: "+gSongSearch);
+}
+// Typing the search word: characters filter the list as they are typed, Backspace deletes, Enter keeps
+// the word and stops typing, Esc clears it. Keys do nothing else meanwhile (Enter does not start a song).
+bool lr2SearchInput(UINT message,WPARAM wParam) {
+    if(message==WM_CHAR) {
+        const wchar_t c=static_cast<wchar_t>(wParam);
+        if(c>=0x20&&c!=0x7f&&gSongSearch.size()<64)applySongSearch(gSongSearch+c);
+        InvalidateRect(gWindow,nullptr,FALSE);
+        return true;
+    }
+    if(message==WM_KEYDOWN) {
+        if(wParam==VK_RETURN)gLr2SearchEditing=false;
+        else if(wParam==VK_ESCAPE){gLr2SearchEditing=false;applySongSearch({});}
+        else if(wParam==VK_BACK&&!gSongSearch.empty())applySongSearch(gSongSearch.substr(0,gSongSearch.size()-1));
+        InvalidateRect(gWindow,nullptr,FALSE);
+        return true;
+    }
+    return message==WM_KEYUP||message==WM_SYSCHAR;
+}
 
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
@@ -469,6 +568,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         return false;
     }
     if(!gLr2SelectActive||!gLr2SelectScene||gLoading||gPlaying||gShowingResult||gSongInfoVisible||gSettingsWindow)return false;
+    if(gLr2SearchEditing&&lr2SearchInput(message,wParam))return true;
     // Lane keys only light the skin's key timers; the keys keep their usual meaning.
     if(message==WM_KEYDOWN||message==WM_KEYUP) {
         const int key=lr2SelectKey(wParam,lParam);
@@ -488,7 +588,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         gSongListWheelRemainder+=GET_WHEEL_DELTA_WPARAM(wParam);
         const int notches=gSongListWheelRemainder/WHEEL_DELTA;
         gSongListWheelRemainder%=WHEEL_DELTA;
-        if(notches)navigateSongList(notches>0?-1:1,std::abs(notches));
+        if(notches)navigateSongList(notches>0?-1:1,std::abs(notches),songListPointerSlide);
         return true;
     }
     // Right click turns a stepping button the other way (hi-speed down, the previous gauge, ...).
@@ -496,16 +596,20 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         POINT point{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
         if(window!=gWindow)MapWindowPoints(window,gWindow,&point,1);
         const auto control=gLr2SelectScene->selectControlAt(float(point.x),float(point.y));
-        if(!control||!lr2SteppingButton(control->button))return false;
+        if(!control||!lr2SteppingButton(control->button))return true; // The .semaskin has no say here.
         SetFocus(gList);
         if(control->button==11)cycleKeyModeFilter(false);
+        else if(control->button==12)cycleSongSort(false);
         else pressLr2OptionButton(control->button,false);
         triggerSystemSound(bms::SystemSound::OptionChange);
         InvalidateRect(gWindow,nullptr,FALSE);
         return true;
     }
     const bool press=message==WM_LBUTTONDOWN||message==WM_LBUTTONDBLCLK;
-    if(!press&&(!gLr2SliderDrag||(message!=WM_MOUSEMOVE&&message!=WM_LBUTTONUP)))return false;
+    // While the LR2 select scene is shown, the .semaskin under it (song list rows, shortcut slots,
+    // hover) gets no mouse input at all; keyboard keys keep their usual meaning.
+    const bool mouse=message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST;
+    if(!press&&(!gLr2SliderDrag||(message!=WM_MOUSEMOVE&&message!=WM_LBUTTONUP)))return mouse;
     POINT point{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
     if(window!=gWindow)MapWindowPoints(window,gWindow,&point,1);
     if(!press) {
@@ -513,10 +617,21 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         if(message==WM_LBUTTONUP)finishLr2SliderDrag();
         return true;
     }
+    // A click anywhere stops typing the search word; a click on it starts typing again.
+    gLr2SearchEditing=false;
     if(const auto control=gLr2SelectScene->selectControlAt(float(point.x),float(point.y))) {
         SetFocus(gList);
+        if(control->textField==30) {
+            gLr2SearchEditing=true;
+            InvalidateRect(gWindow,nullptr,FALSE);
+            return true;
+        }
         if(control->row>=0) {
-            if(selectSongListRow(control->row,control->row)) {
+            const int count = ListView_GetItemCount(gList);
+            if (count <= 0) return true;
+            const double position = gSongListScroll.positionAt(Lr2SelectClock::now());
+            const auto cycle = std::llround((position - control->row) / count);
+            if(selectSongListRow(control->row,control->row + cycle * count)) {
                 if(message==WM_LBUTTONDBLCLK)beginSelectedChart();
                 else InvalidateRect(gWindow,nullptr,FALSE);
             }
@@ -541,18 +656,19 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
                 }
                 triggerSystemSound(gLr2SelectPanel?bms::SystemSound::OptionOpen:bms::SystemSound::OptionClose);
             } else if(id==11){cycleKeyModeFilter(control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
-            else if(id==12){toggleSongSort();triggerSystemSound(bms::SystemSound::OptionChange);}
+            else if(id==12){cycleSongSort(control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             else if(id==15)beginSelectedChart();
             else if(id==16)beginSelectedChart(false,true); // Autoplay.
+            else if(id==19)startSelectedReplay(bms::ReplaySlot::Best,true);
             else if(id==13||id==14) {
                 // LR2/beatoraja: 13 is KEY CONFIG, 14 is SKIN SELECT.
                 resetLr2SelectControls();
                 if(id==13)openKeyConfigScreen();else openSkinSelectScreen();
                 return true;
-            } else {pressLr2OptionButton(id,id==57||control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
+            } else {pressLr2OptionButton(id,control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             InvalidateRect(gWindow,nullptr,FALSE);
         }
         return true;
     }
-    return window==gList;
+    return true;
 }

@@ -17,6 +17,7 @@ class BrowseBackdrop {
             extension == L".avi" || extension == L".mov" || extension == L".m4v";
     }
 public:
+    void shutdown() { metadata_.shutdown(); reset(); }
     uint64_t revision() const noexcept { return revision_; }
     void reset() { metadata_.reset(); ++revision_; video_.reset(); raster_.reset(); chartPath_.clear(); videoPath_.clear(); cacheKey_.clear();
         std::vector<uint32_t>().swap(pixels_); std::vector<uint32_t>().swap(small_); }

@@ -4,7 +4,7 @@
 
 SongLibrarySources가 루트 등록·정규화·중복을 관리하고 SongScanner의 snapshotSongLibraries/scanSongLibraries가 기존 SongMetadataCache와 scanSongFolder를 연결한다. SongLibrary의 재귀 검색은 채보 발견 시 하위 검색을 중단하지 않는다. 지원 확장자(BMS/BME/BML/PMS/BMSON/MBM), 키음·BGA 해석과 캐시를 유지했다.
 
-호출 흐름: Main의 라이브러리 로딩 → snapshotSongLibraries 또는 scanSongLibraries → scanSongFolder → 기존 파서/캐시 → worker 소유 결과 게시 → UI 스레드가 gCharts 갱신 → SongSelectionModel 그룹 구성 → SongFolderNavigation::build → 기존 목록 생성(Main.cpp 1428 부근) → 실제 채보 인덱스로 프리뷰/플레이. normalizedRecordPath 및 captureSevenManiaSkinData 연결은 유지했다.
+호출 흐름: Main의 라이브러리 로딩 → snapshotSongLibraries 또는 scanSongLibraries → scanSongFolder → 기존 파서/캐시 → worker 소유 결과 게시 → UI 스레드가 gCharts 갱신 → SongSelectionModel 그룹 구성 → SongFolderNavigation::build → 기존 목록 생성(Main.cpp 1428 부근) → 실제 채보 인덱스로 프리뷰/플레이. normalizedRecordPath 및 captureSoluthmSkinData 연결은 유지했다.
 
 물리/논리 탐색은 이미 original_ 분기로 통합되어 있었다. C++/Rust 곡 그룹화는 백엔드 선택 구조이므로 제거하지 않았다. 별도 가상 트리 클래스·스캐너·DB를 만들 필요가 없었다. 사용되지 않는 코드를 추측하여 삭제하지 않았다.
 
@@ -56,7 +56,7 @@ CMake, 외부 라이브러리, 렌더러, 스킨 API는 변경하지 않았다.
 | T11 | 자동 통과: CompatibilityPlaybackTests와 SkinApplication/BindingTests. 실제 사용자 곡의 수동 키음·BGA·프리뷰 청취는 미실행 |
 | T12 | 통과: 기존 중복·중첩·복수 루트의 모든 채보 경로 집합 비교 |
 
-최종 관련 CTest 6/6 통과(8.76초): BmsCompatibilityTests, BmsCompatibilityPlaybackTests, BmsLibraryTests, BmsSongSelectionTests, SevenManiaSkinBindingTests, SevenManiaSkinApplicationTests. Release BmsPlayer 빌드 성공 및 기본 build-rmlui-song-list/Release/BmsPlayer.exe 갱신. 기능별 배포 실행 파일은 만들지 않았다.
+최종 관련 CTest 6/6 통과(8.76초): BmsCompatibilityTests, BmsCompatibilityPlaybackTests, BmsLibraryTests, BmsSongSelectionTests, SoluthmSkinBindingTests, SoluthmSkinApplicationTests. Release BmsPlayer 빌드 성공 및 기본 build-rmlui-song-list/Release/BmsPlayer.exe 갱신. 기능별 배포 실행 파일은 만들지 않았다.
 
 검증 중 원본 보기에서 외부 조상 루트가 내부 ROOT를 다시 자식으로 연결하는 순환을 발견했다. 소유 루트가 다른 부모 연결을 차단한 뒤 전체 회귀 테스트를 통과했다.
 

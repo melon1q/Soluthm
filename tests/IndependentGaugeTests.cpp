@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <limits>
 
-using namespace sevenmania::independent_gauge;
+using namespace soluthm::independent_gauge;
 
 static bool near(float a, float b) { return std::fabs(a - b) < 0.001f; }
 

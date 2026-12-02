@@ -13,5 +13,5 @@ SongEntryKind(Song/Folder/ParentFolder/AllSongs)를 값 기반 렌더 행에 추
 SongFolderNavigation.h, Main.cpp의 행 종류 연결 및 native fallback, RmlSongListRenderer.h/.cpp, Assets/UI/song-list.rcss, LibraryTests.cpp, RmlSongListTests.cpp.
 
 ## 검증
-Release 기본 BmsPlayer.exe 빌드 성공. BmsLibraryTests, BmsSongSelectionTests, SevenManiaSkinBindingTests, BmsRmlSongListTests 통과. 말단 폴더/차분 접근/분류 폴더/중첩/혼합/추가·삭제 후 재분류, 기존 캐시·기록·스킨 회귀를 실행했다. 곡·폴더·상위 이동의 비선택/선택 6상태 PNG를 실제 RmlUi renderer로 생성하고 부모 행의 구별 및 변경 캐시 무효화를 검사했다. 생성된 부모 선택/비선택 이미지를 시각적으로 확인했다.
+Release 기본 BmsPlayer.exe 빌드 성공. BmsLibraryTests, BmsSongSelectionTests, SoluthmSkinBindingTests, BmsRmlSongListTests 통과. 말단 폴더/차분 접근/분류 폴더/중첩/혼합/추가·삭제 후 재분류, 기존 캐시·기록·스킨 회귀를 실행했다. 곡·폴더·상위 이동의 비선택/선택 6상태 PNG를 실제 RmlUi renderer로 생성하고 부모 행의 구별 및 변경 캐시 무효화를 검사했다. 생성된 부모 선택/비선택 이미지를 시각적으로 확인했다.
 전체 앱 창을 수동으로 조작하는 테스트와 이동 중 프레임 시간 측정은 하지 않았다. 렌더 이미지 검증을 실제 앱 전체 UI 테스트로 보고하지 않는다. 자동 펼침으로 표시 행 수가 달라지면 기존 숫자 커서 복원 위치가 조금 달라질 수 있지만 실제 채보 선택/기록 경로는 유지한다.

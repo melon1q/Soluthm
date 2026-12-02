@@ -1,6 +1,7 @@
 #pragma once
 #include "BmsParser.h"
 
+#include <cstddef>
 #include <string>
 
 namespace bms {
@@ -57,5 +58,43 @@ inline const wchar_t* difficultyFilterLabel(int f) noexcept {
 
 inline KeyModeFilter keyModeFilterFromInt(int v) noexcept {
     return v >= 0 && v <= static_cast<int>(KeyModeFilter::All) ? static_cast<KeyModeFilter>(v) : KeyModeFilter::Key7;
+}
+
+// Song list sort (LR2 select button 12, string 61), in the cell order of LR2's sort button.
+// Title is the selection model's own order (A-Z or Z-A); the others reorder its rows, ascending as in
+// LR2, so unplayed and failed songs come first under CLEAR and SCORE. Ties keep the model's order.
+enum class SongSort { Directory, Level, Title, Clear, Score };
+inline constexpr int songSortCount = 5;
+inline SongSort songSortFromInt(int v) noexcept { return v >= 0 && v < songSortCount ? static_cast<SongSort>(v) : SongSort::Title; }
+inline SongSort nextSongSort(SongSort s, bool forward) noexcept {
+    return static_cast<SongSort>((static_cast<int>(s) + (forward ? 1 : songSortCount - 1)) % songSortCount);
+}
+inline const wchar_t* songSortLabel(SongSort s) noexcept {
+    static constexpr const wchar_t* names[] = {L"DIRECTORY", L"LEVEL", L"TITLE", L"CLEAR", L"SCORE"};
+    return names[static_cast<int>(songSortFromInt(static_cast<int>(s)))];
+}
+
+// What a song row is sorted by: its folder (lower case), the shown chart's level (-1 unknown, listed last),
+// its LR2 clear lamp (0 not played .. 5 full combo), its best score rate (0..1, -1 not played) and its
+// place in the selection model's order.
+struct SongSortKey {
+    std::wstring directory;
+    int level = -1;
+    int lamp = 0;
+    double score = -1;
+    std::size_t order = 0;
+};
+inline bool songSortLess(SongSort s, const SongSortKey& a, const SongSortKey& b) noexcept {
+    switch (s) {
+    case SongSort::Directory: if (a.directory != b.directory) return a.directory < b.directory; break;
+    case SongSort::Level:
+        if ((a.level >= 0) != (b.level >= 0)) return a.level >= 0;
+        if (a.level != b.level) return a.level < b.level;
+        break;
+    case SongSort::Clear: if (a.lamp != b.lamp) return a.lamp < b.lamp; break;
+    case SongSort::Score: if (a.score != b.score) return a.score < b.score; break;
+    default: break;
+    }
+    return a.order < b.order;
 }
 }

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Capture SevenMania (BmsPlayer.exe) presentation with PresentMon and classify "tearing" reports.
+  Capture Soluthm (BmsPlayer.exe) presentation with PresentMon and classify "tearing" reports.
 .DESCRIPTION
   Start a song first, then run this script during gameplay. Requires PresentMon
   (https://github.com/GameTechDev/PresentMon/releases) - pass its path with -PresentMon.

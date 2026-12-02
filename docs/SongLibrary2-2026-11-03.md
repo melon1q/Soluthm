@@ -1,4 +1,4 @@
-# SevenMania Song Library 2.0 구현 보고서
+# Soluthm Song Library 2.0 구현 보고서
 
 ## 1. 결과와 사용 방법
 
@@ -46,7 +46,7 @@
 - `SongLibrarySources`: 기본 Songs 자동 등록, 외부 경로 추가/제거, 중복 판별, 설정 저장, 캐시 위치 결정.
 - 설정 파일의 `[SongLibrarySources]`에 경로 목록을 저장한다. 기존 INI 인코딩을 바꾸지 않도록 `utf16:` 뒤 ASCII 16진수로 경로를 저장한다. ANSI INI에서도 한국어·일본어 경로를 복원한다. 고정 등록 개수 배열은 없으며 실제 상한은 INI/API와 자원 제약을 따른다.
 - `[SongLibrary]`의 `OriginalFolders`, `IndividualCharts`에 보기 설정을 저장한다. 알 수 없는 기존 설정과 플레이 기록은 유지한다.
-- 기본 캐시는 기존 `Songs/.sevenmania-index/*.meta`를 재사용한다. 외부 캐시는 `Songs/.sevenmania-index/sources/<정규화 루트 해시>/*.meta`에 둔다. 외부 곡 폴더에 캐시를 쓰지 않는다.
+- 기본 캐시는 기존 `Songs/.soluthm-index/*.meta`를 재사용한다. 외부 캐시는 `Songs/.soluthm-index/sources/<정규화 루트 해시>/*.meta`에 둔다. 외부 곡 폴더에 캐시를 쓰지 않는다.
 - 메타데이터 바이너리 버전 `0x534D434143480002`는 유지한다. 저장 위치와 원본 경계만 분리했으므로 기존 기본 캐시를 읽을 수 있다. 잘못된 버전/손상/변경된 파일은 기존 재분석 경로로 복구한다. SQLite는 추가하지 않았다.
 - 시작 시 캐시 스냅샷으로 채보 기반 탐색 계층을 만들고, 별도 worker가 추가·변경·삭제를 검증한다. 캐시가 없으면 전체 인덱싱한다. 캐시 기록 실패는 파싱/선곡을 막지 않는다.
 - 단일 새 루트 등록 또는 선택한 폴더 재검색은 그 루트만 조사하고 다른 채보·폴더 목록을 보존한다. 여러 루트를 한 번에 등록하면 전체 루트를 증분 검증하며 기존 유효 캐시는 재사용한다.
@@ -87,7 +87,7 @@
 
 - 통과: BmsCoreTests, BmsLibraryTests, BmsSongGroupingTests, BmsSongSelectionTests, BmsSongLibraryUiTests
 - 통과: BmsRmlSongListTests, BmsRmlSettingsHostTests, BmsSettingsPhase6Tests, BmsSettingsControllerTests
-- 통과: SevenManiaSkinBindingTests, SevenManiaSkinApplicationTests, BmsFrameTests, BmsLowLatencyTests
+- 통과: SoluthmSkinBindingTests, SoluthmSkinApplicationTests, BmsFrameTests, BmsLowLatencyTests
 - 실패: **BmsRmlSongListHostTests** — `buffered selection repaint left stale, blank or inconsistent rows`
 
 실패를 캡처해 비교한 한 전환에서는 421×541 화면 중 좌측 모서리 11픽셀만 달랐고 채널 차이는 최대 7/255였다. 제한된 허용 오차를 실험했지만 다른 프레임에서는 계속 실패해 **실험은 되돌리고 원래 엄격한 검사를 유지했다**. 실제 원인을 확정하거나 렌더링 문제가 수정됐다고 주장하지 않는다. 스크롤 원위치 검사도 중간 실행에서 간헐적으로 실패했지만 최종 실행은 통과했다.

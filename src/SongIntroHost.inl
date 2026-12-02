@@ -1,6 +1,6 @@
 ﻿// Selection-time foreground. The UI owns this snapshot; no decoder-owned PCM/video is touched.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-sevenmania::skin::SkinDataProvider gSongEntryData;
+soluthm::skin::SkinDataProvider gSongEntryData;
 
 struct Lr2LaunchOptions {
  std::filesystem::path play,play5,play14,play10,play9,decide,result,select;
@@ -43,29 +43,29 @@ std::optional<Lr2LaunchOptions> parseLr2LaunchOptions(int count,wchar_t* const* 
  return options;
 }
 
-sevenmania::skin::lr2::ScreenData lr2SongData(const bms::Chart& chart) {
+soluthm::skin::lr2::ScreenData lr2SongData(const bms::Chart& chart) {
  const auto join=[](const std::wstring& first,const std::wstring& second) {
   return first.empty()?second:second.empty()?first:first+L" "+second;
  };
- sevenmania::skin::lr2::ScreenData data;
+ soluthm::skin::lr2::ScreenData data;
  data.songText={chart.title,chart.subtitle,join(chart.title,chart.subtitle),chart.genre,
      chart.artist,chart.subartist,join(chart.artist,chart.subartist)};
  return data;
 }
 
 // The user's CUSTOMOPTION/CUSTOMFILE/CUSTOMOFFSET selections for one skin file.
-sevenmania::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin) {
+soluthm::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin) {
  try {
   if(!gSettingsFile.empty())
-   return sevenmania::skin::lr2::loadSkinChoices(gSettingsFile.parent_path()/L"lr2-skins.txt",skin);
+   return soluthm::skin::lr2::loadSkinChoices(gSettingsFile.parent_path()/L"lr2-skins.txt",skin);
  } catch(const std::exception&) {
  }
  return {};
 }
 
-std::unique_ptr<sevenmania::skin::lr2::PreviewScene> loadLr2Screen(const std::filesystem::path& path,
-    sevenmania::skin::lr2::Options options,const sevenmania::skin::lr2::ScreenData& data) {
- using namespace sevenmania::skin::lr2;
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> loadLr2Screen(const std::filesystem::path& path,
+    soluthm::skin::lr2::Options options,const soluthm::skin::lr2::ScreenData& data) {
+ using namespace soluthm::skin::lr2;
  if(path.empty())return {};
  if(!gCompositionEnabled) {
   reportLr2Failure(options.screen,path,L"GPU 렌더링을 사용할 수 없습니다");
@@ -85,17 +85,68 @@ std::unique_ptr<sevenmania::skin::lr2::PreviewScene> loadLr2Screen(const std::fi
  return {};
 }
 
+// Defined in Lr2SelectHost.inl, which is included after this file.
+const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex);
+int lr2ChartLevel(const bms::Chart& chart);
+
+int lr2ChartKeys(bms::ChartMode mode) {
+ constexpr std::array<int,7> keyCounts{0,5,7,10,14,9,0}; // Indexed by bms::ChartMode.
+ return keyCounts[std::min<std::size_t>(static_cast<std::size_t>(mode),keyCounts.size()-1)];
+}
+
+// Charts filed with one chart, counted by difficulty 1 to 5.
+std::array<int,5> lr2FolderCharts(std::size_t chartIndex) {
+ std::array<int,5> counts{};
+ for(const auto& group:gSongSelection.groups()) {
+  if(std::find(group.chartIndices.begin(),group.chartIndices.end(),chartIndex)==group.chartIndices.end())continue;
+  for(const auto index:group.chartIndices)
+   if(index<gCharts.size()&&gCharts[index].difficulty>=1&&gCharts[index].difficulty<=5)
+    ++counts[static_cast<std::size_t>(gCharts[index].difficulty-1)];
+  break;
+ }
+ return counts;
+}
+
+// Levels of the charts filed with one chart, by difficulty 1 to 5: the first chart of each, as on the
+// select screen; -1 where there is none.
+std::array<int,5> lr2FolderLevels(std::size_t chartIndex) {
+ std::array<int,5> levels{-1,-1,-1,-1,-1};
+ for(const auto& group:gSongSelection.groups()) {
+  if(std::find(group.chartIndices.begin(),group.chartIndices.end(),chartIndex)==group.chartIndices.end())continue;
+  std::array<bool,5> taken{};
+  for(const auto index:group.chartIndices) {
+   if(index>=gCharts.size()||gCharts[index].difficulty<1||gCharts[index].difficulty>5)continue;
+   const auto slot=static_cast<std::size_t>(gCharts[index].difficulty-1);
+   if(!taken[slot]){taken[slot]=true;levels[slot]=lr2ChartLevel(gCharts[index]);}
+  }
+  break;
+ }
+ return levels;
+}
+
 void loadLr2Decide(const bms::Chart& chart) {
- using namespace sevenmania::skin::lr2;
+ using namespace soluthm::skin::lr2;
  if(gLr2DecideFile.empty())return;
  auto data=lr2SongData(chart);
  std::error_code error;
  const bool stage=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error);
  if(stage)data.stageImage=chart.titleImage;
+ // The parser hands the stage file to finishImage when the chart has no back picture of its own.
+ const bool back=!chart.finishImage.empty()&&chart.finishImage!=chart.titleImage&&
+     std::filesystem::is_regular_file(chart.finishImage,error);
+ if(back)data.backImage=chart.finishImage;
+ DecideState state;
+ state.difficulty=chart.difficulty;
+ state.stageFile=stage;state.backBmp=back;
+ for(std::size_t index=0;index<gCharts.size();++index) {
+  if(&gCharts[index]!=&chart)continue;
+  data.numbers.folderLevels=lr2FolderLevels(index);
+  state.folderCharts=lr2FolderCharts(index);
+  break;
+ }
  Options options;
  options.screen=ScreenType::Decide;
- options.initialOptions={{52,true},{53,false},{190,!stage},{191,stage}};
- for(int difficulty=0;difficulty<=5;++difficulty)options.initialOptions[150+difficulty]=chart.difficulty==difficulty;
+ options.initialOptions=decideOptions(state);
  gLr2DecideScene=loadLr2Screen(gLr2DecideFile,options,data);
 }
 
@@ -107,7 +158,7 @@ double gLr2DecideSkipAt=-1;
 double gLr2ResultKeyAt=-1;
 
 void loadLr2Result() {
- using namespace sevenmania::skin::lr2;
+ using namespace soluthm::skin::lr2;
  gLr2ResultScene.reset();
  if(gLr2ResultFile.empty()||gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
  const auto& chart=gCharts[gActiveChartIndex];
@@ -122,7 +173,7 @@ void loadLr2Result() {
  for(std::size_t grade=0;grade<stats.judgementCounts.size();++grade)
   stats.judgementCounts[grade]=gLr2Play.counts[grade]/2;
  // Slots the play never reached stay -1.
- stats.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
+ stats.hardGauge=survivalGauge(playGaugeMode());
  // The record as it was before this play, for the new-record conditions.
  ResultState state;
  state.cleared=gResultGaugeCleared;
@@ -132,6 +183,37 @@ void loadLr2Result() {
  state.missCount=gResultScore.missCount();
  state.recordSaved=playSavesRecord();
  state.autoplay=gAutoplay;
+ state.flipped=gLr2Play.flipResult;
+ // The values the skin shows about the chart and this play.
+ const auto chartIndex=static_cast<std::size_t>(gActiveChartIndex);
+ const auto& summary=lr2ChartSummary(chartIndex);
+ stats.minBpm=summary.minBpm;
+ stats.maxBpm=summary.maxBpm;
+ stats.bpm=chart.initialBpm;
+ stats.gauge=gGrooveGauge.value();
+ stats.gaugeBorder=static_cast<float>(gGrooveGauge.chartBorder());
+ stats.remaining=chart.durationSeconds; // Numbers 163/164: the song's length on a result (Lunatic Vibes F).
+ stats.folderLevels=lr2FolderLevels(chartIndex);
+ std::error_code stageError;
+ state.stageFile=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,stageError);
+ if(state.stageFile)data.stageImage=chart.titleImage;
+ state.hardGauge=stats.hardGauge;
+ switch(gaugeClearLamp(playGaugeMode())) { // the result's save lamp: 2 easy, 3 normal, 4 hard
+  case RecordClearLamp::AssistEasy: case RecordClearLamp::Easy: state.saveLamp=2; break;
+  case RecordClearLamp::Hard: case RecordClearLamp::ExHard: state.saveLamp=4; break;
+  default: state.saveLamp=3; break;
+ }
+ {
+  PlayRecord thisPlay;
+  thisPlay.played=true;
+  thisPlay.cleared=gResultGaugeCleared;
+  thisPlay.bestKnownClear=currentClearInfo(gResultGaugeCleared);
+  state.clearLamp=lr2ClearLamp(&thisPlay);
+ }
+ state.difficulty=chart.difficulty;
+ state.keys=lr2ChartKeys(chart.mode);
+ state.judgeRank=chart.rankDefaulted?-1:chart.rank;
+ state.bpmChange=summary.minBpm!=summary.maxBpm;
  if(gLr2Play.gaugeSamples>1) {
   stats.gaugeHistory.assign(gLr2Play.gaugeHistory.size(),-1.f);
   std::copy_n(gLr2Play.gaugeHistory.begin(),gLr2Play.gaugeSamples,stats.gaugeHistory.begin());
@@ -179,17 +261,17 @@ void beginLr2ResultExit(std::chrono::steady_clock::time_point now) {
  InvalidateRect(gWindow,nullptr,FALSE);
 }
 
-bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,int width,int height,
-    sevenmania::skin::lr2::SelectFrame* select=nullptr,const sevenmania::skin::lr2::ScreenTimers& timers={},
-    const sevenmania::skin::lr2::PlayFrame* play=nullptr) {
+bool presentLr2Screen(soluthm::skin::lr2::PreviewScene& scene,double elapsed,int width,int height,
+    soluthm::skin::lr2::SelectFrame* select=nullptr,const soluthm::skin::lr2::ScreenTimers& timers={},
+    const soluthm::skin::lr2::PlayFrame* play=nullptr) {
  gCompositionPresenter.setModernDrawing(true);
  gCompositionPresenter.setDirectComposition(select||gDirectCompositionEnabled);
  gCompositionPresenter.setVsync(gTargetFps==vsyncFps);
  const auto requested=scene.upscale(gLr2UpscaleFilter,width,height);
- struct DrawData {sevenmania::skin::lr2::PreviewScene& scene;double elapsed;sevenmania::skin::lr2::SelectFrame* select;
-  const sevenmania::skin::lr2::ScreenTimers& timers;
-  const sevenmania::skin::lr2::PlayFrame* play;
-  const sevenmania::skin::lr2::FrameScale* upscale;};
+ struct DrawData {soluthm::skin::lr2::PreviewScene& scene;double elapsed;soluthm::skin::lr2::SelectFrame* select;
+  const soluthm::skin::lr2::ScreenTimers& timers;
+  const soluthm::skin::lr2::PlayFrame* play;
+  const soluthm::skin::lr2::FrameScale* upscale;};
  const auto present=[&](bool allowUpscale) {
   if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
   auto* target=static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget());
@@ -205,7 +287,7 @@ bool presentLr2Screen(sevenmania::skin::lr2::PreviewScene& scene,double elapsed,
    const auto& frame=*static_cast<DrawData*>(payload);
    drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
    frame.scene.draw(static_cast<ID2D1DeviceContext*>(drawing),frame.elapsed,w,h,frame.play,
-       sevenmania::skin::lr2::DrawPass::All,frame.select,frame.timers,frame.upscale);
+       soluthm::skin::lr2::DrawPass::All,frame.select,frame.timers,frame.upscale);
    },&data});
  };
  if(present(true))return true;
@@ -216,12 +298,16 @@ bool presentLr2PlayLeadIn(int width,int height) {
  auto& state=gLr2Play;
  if(!gPlaybackJob.active||!gPlaybackJob.applied||!gLr2PlayScene||gLr2GpuFailed||state.leadInFailed||songEntryActive())return false;
  if(state.leadInStart==std::chrono::steady_clock::time_point{})state.leadInStart=std::chrono::steady_clock::now();
- const auto lead=sevenmania::skin::lr2::playLeadIn(state.leadInTimes,state.leadInAge(),state.loadedAt);
+ const auto lead=soluthm::skin::lr2::playLeadIn(state.leadInTimes,state.leadInAge(),state.loadedAt);
  auto frame=state.frame;
  frame.loaded=lead.loaded;frame.loadProgress=lead.progress;
  frame.readyAge=lead.readyAge;frame.playAge=-1;frame.elapsed=0;
  frame.laneCover=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
- frame.laneCoverShare=sevenmania::skin::lr2::laneCoverDisplay(frame.laneCover,-1,0);
+ frame.laneCoverShare=soluthm::skin::lr2::laneCoverDisplay(frame.laneCover,-1,0);
+ // The values the song starts with, so the loading screen does not show zeroes.
+ frame.hiSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
+ frame.gauge=gGrooveGauge.value();
+ if(gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size()))frame.bpm=gCharts[gActiveChartIndex].initialBpm;
  if(!presentLr2Screen(*gLr2PlayScene,lead.sceneAge,width,height,nullptr,{},&frame)) {
   state.leadInFailed=true;
   return false;
@@ -242,9 +328,11 @@ bool presentLr2Decide(int width,int height) {
   return true;
  }
  const double elapsed=gSongIntro.elapsedMilliseconds();
- sevenmania::skin::lr2::ScreenTimers timers;
- timers.fadeout=sevenmania::skin::lr2::decideFadeoutAge(gLr2DecideScene->sceneMilliseconds(),elapsed,gLr2DecideSkipAt);
- timers.skip=sevenmania::skin::lr2::decideSkipAge(elapsed,gLr2DecideSkipAt);
+ soluthm::skin::lr2::ScreenTimers timers;
+ timers.fadeout=soluthm::skin::lr2::decideFadeoutAge(gLr2DecideScene->sceneMilliseconds(),elapsed,gLr2DecideSkipAt);
+ timers.skip=soluthm::skin::lr2::decideSkipAge(elapsed,gLr2DecideSkipAt);
+ if(gBrowseSelectedAt!=std::chrono::steady_clock::time_point{})
+  timers.songBar=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-gBrowseSelectedAt).count();
  return presentLr2Screen(*gLr2DecideScene,elapsed,width,height,nullptr,timers);
 }
 #endif
@@ -261,8 +349,8 @@ void beginSongEntry(const bms::Chart& chart){
  gLr2DecideSkipAt=-1;
  // #SCENETIME, then timer 2 for #FADEOUT.
  if(gLr2DecideScene&&gLr2DecideScene->sceneMilliseconds()>0)
-  duration=sevenmania::skin::lr2::decideDuration(gLr2DecideScene->sceneMilliseconds(),gLr2DecideScene->fadeoutMilliseconds());
- using namespace sevenmania::skin;
+  duration=soluthm::skin::lr2::decideDuration(gLr2DecideScene->sceneMilliseconds(),gLr2DecideScene->fadeoutMilliseconds());
+ using namespace soluthm::skin;
  gSongEntryData.beginFrame(ScreenKind::SongIntro);
  gSongEntryData.setWide(BindingId::SongTitle,chart.title);gSongEntryData.setWide(BindingId::SongSubtitle,chart.subtitle);
  gSongEntryData.setWide(BindingId::SongArtist,chart.artist);gSongEntryData.setWide(BindingId::SongGenre,chart.genre);
@@ -292,7 +380,7 @@ bool skipSongEntry(){
  if(!gSongIntro.active()||!gLr2DecideScene)return false;
  const auto& scene=*gLr2DecideScene;
  const double elapsed=gSongIntro.elapsedMilliseconds();
- if(!sevenmania::skin::lr2::decideCanSkip(scene.skipMilliseconds(),scene.startInputMilliseconds(),scene.sceneMilliseconds(),elapsed,gLr2DecideSkipAt))
+ if(!soluthm::skin::lr2::decideCanSkip(scene.skipMilliseconds(),scene.startInputMilliseconds(),scene.sceneMilliseconds(),elapsed,gLr2DecideSkipAt))
   return false;
  if(scene.fadeoutMilliseconds()<=0) {
   gSongIntro.reset();
@@ -308,7 +396,7 @@ bool skipSongEntry(){
 void drawSongEntry(HDC dc){
  RECT all{0,0,gWindowWidth,gWindowHeight};FillRect(dc,&all,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
 #ifdef BMS_ENABLE_SKIN_BINDINGS
- if(gSkinApplication.supports(sevenmania::skin::ScreenKind::SongIntro)&&gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSongEntryData.snapshot()))return;
+ if(gSkinApplication.supports(soluthm::skin::ScreenKind::SongIntro)&&gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSongEntryData.snapshot()))return;
 #endif
  gSongIntro.draw(dc);
 }

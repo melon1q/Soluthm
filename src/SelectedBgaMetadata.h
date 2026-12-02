@@ -18,9 +18,14 @@ class SelectedBgaMetadata {
         {std::lock_guard lock(mutex_);if(serial==revision_)ready_=std::move(result);}
     }}
 public:
-    ~SelectedBgaMetadata(){{std::lock_guard lock(mutex_);stop_=true;}changed_.notify_all();if(worker_.joinable())worker_.join();}
+    ~SelectedBgaMetadata(){shutdown();}
+    void shutdown(){
+        {std::lock_guard lock(mutex_);stop_=true;requested_.clear();ready_.reset();++revision_;}
+        changed_.notify_all();
+        if(worker_.joinable())worker_.join();
+    }
     std::shared_ptr<const bms::Chart> get(const std::filesystem::path& path){
-        std::lock_guard lock(mutex_);if(requested_!=path){requested_=path;ready_.reset();++revision_;if(!worker_.joinable())worker_=std::thread(&SelectedBgaMetadata::run,this);changed_.notify_one();}
+        std::lock_guard lock(mutex_);if(stop_)return nullptr;if(requested_!=path){requested_=path;ready_.reset();++revision_;if(!worker_.joinable())worker_=std::thread(&SelectedBgaMetadata::run,this);changed_.notify_one();}
         return ready_&&ready_->path==path?ready_:nullptr;
     }
     void reset(){std::lock_guard lock(mutex_);requested_.clear();ready_.reset();++revision_;changed_.notify_one();}

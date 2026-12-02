@@ -27,7 +27,7 @@ foon 파일은 제목에도 5keys/10keys가 명시되어 있다. classic 파일�
 
 SkinBindingTests에는 기본 스킨의 gear-key-1~7 이미지 리소스 존재와 눌림 상태에 따른 픽셀 변화 검사를 좌/중/우 각각 추가했다. 실제 자동 렌더 검사이며 수동 하드웨어 플레이 검증은 아니다.
 
-최종 관련 테스트 5/5 통과(4.61초): BmsCompatibilityTests, BmsCompatibilityPlaybackTests, BmsCoreTests, SevenManiaSkinBindingTests, SevenManiaSkinApplicationTests. 로그: mode-build.log, mode-gear-build.log, mode-tests.log(모두 build-rmlui-song-list/Validation).
+최종 관련 테스트 5/5 통과(4.61초): BmsCompatibilityTests, BmsCompatibilityPlaybackTests, BmsCoreTests, SoluthmSkinBindingTests, SoluthmSkinApplicationTests. 로그: mode-build.log, mode-gear-build.log, mode-tests.log(모두 build-rmlui-song-list/Validation).
 
 ## 제한
 

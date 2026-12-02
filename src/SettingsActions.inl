@@ -18,6 +18,7 @@ int readSettingValue(int id) {
     case ID_LANE_TRANSPARENCY: return gLaneTransparency;
     case ID_BGA_DARKNESS: return gBgaBrightness;
     case ID_LANE_COVER: return gLaneCoverPercent;
+    case ID_LANE_HIDDEN: return gLaneHiddenPercent;
     case ID_SCREEN_MODE: return gScreenMode;
     case ID_GEAR_POSITION: return gGearPosition;
     case ID_COMPOSITION: return gCompositionEnabled;
@@ -28,6 +29,8 @@ int readSettingValue(int id) {
     case ID_NOTE_HEIGHT: return kFixedNoteHeight;
     case ID_GROOVE_GAUGE: return int(gGrooveGaugeMode);
     case ID_INTRO_ENABLE: return gIntroEnabled;
+    case ID_START_WAIT: return gStartWaitEnabled;
+    case ID_AUTO_SCRATCH: return gAutoScratch;
     case ID_PREVIEW_START: return gPreviewStartMode;
     case ID_TIMING_HINT: return gTimingHintCondition;
     case ID_ACCURACY_LIMIT: return int(gAccuracyLimit);
@@ -91,6 +94,8 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_JUDGEMENT_PROFILE: gJudgementProfile = JudgementProfile::Normal; break;
     case ID_GROOVE_GAUGE: gGrooveGaugeMode = static_cast<GrooveGaugeMode>(value); break;
     case ID_INTRO_ENABLE:gIntroEnabled=value;break;
+    case ID_START_WAIT:gStartWaitEnabled=value;break;
+    case ID_AUTO_SCRATCH:gAutoScratch=value!=0;break;
     case ID_PREVIEW_START: gPreviewStartMode=std::clamp(value,0,2);break;
     case ID_TIMING_HINT: gTimingHintCondition=value;gTimingHint=0;break;
     case ID_ACCURACY_LIMIT: gAccuracyLimit=static_cast<AccuracyLimit>(value);clearAccuracyRestart();break;
@@ -104,6 +109,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_BGA_DARKNESS: gBgaBrightness = value; gBgaDarkness = 100 - value; gBgaBackplateDirty = true; break;
     case ID_LANE_TRANSPARENCY: gLaneTransparency = value; gBgaBackplateDirty = true; break;
     case ID_LANE_COVER: gLaneCoverPercent = value; break;
+    case ID_LANE_HIDDEN: gLaneHiddenPercent = value; break;
     case ID_JUDGE_POSITION: {
         const int nominal = int(std::lround(gWindowHeight * 2.0 / 3.0));
         gJudgeLineOffset = std::clamp(value, 40 - nominal, std::max(40, gWindowHeight - 112) - nominal); break;
@@ -154,7 +160,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         break;
     case ID_LR2_UPSCALE:
         if(value<0||value>=static_cast<int>(lr2UpscaleLabels.size()))return false;
-        gLr2UpscaleFilter=sevenmania::skin::lr2::upscaleFilterFromSetting(value);
+        gLr2UpscaleFilter=soluthm::skin::lr2::upscaleFilterFromSetting(value);
         gCompositionPresenter.retryUpscale();
         InvalidateRect(gWindow,nullptr,FALSE);
         break;

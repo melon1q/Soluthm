@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-using namespace sevenmania::independent_gauge;
+using namespace soluthm::independent_gauge;
 
 #define CHECK(condition) do { \
     if (!(condition)) { \

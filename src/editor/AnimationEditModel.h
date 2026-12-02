@@ -4,7 +4,7 @@
 // parseAnimations() the loader and renderer use, and only then stored.
 #include "EditorDocument.h"
 #include "skin/SkinAnimation.h"
-namespace sevenmania::editor::anim {
+namespace soluthm::editor::anim {
 inline const std::vector<std::wstring> properties{L"x",L"y",L"scale",L"rotation",L"opacity"};
 inline const std::vector<std::wstring> triggers{L"screen.enter",L"judgement",L"combo.break"};
 inline const std::vector<std::wstring> easings{L"linear",L"ease-in",L"ease-out",L"ease-in-out"};

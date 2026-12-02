@@ -1,15 +1,19 @@
 ﻿// Existing decoder sequence, now publishing an immutable chart before media preparation.
 void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int height,PracticeMode practiceSettings) {
     gPlaybackJob.begin(path);gPlaybackJob.selected=gPlaybackLoadStarted;const auto generation=gPlaybackJob.generation;
-    gLoadWorker=std::thread([path,width,height,practiceSettings,generation]{
+    const auto replay=gReplay;
+    gLoadWorker=std::thread([path,width,height,practiceSettings,generation,replay,loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
 #ifdef BMS_PERF_DIAGNOSTICS
-            auto parsed=bms::BmsParser(false,0x20261024).parse(path).chart;
+            bms::BmsParser parser(false,0x20261024);
 #else
-            auto parsed=bms::BmsParser().parse(path).chart;
+            bms::BmsParser parser;
 #endif
+            // A replay needs the #RANDOM branches and random chart options of the recorded play.
+            if(replay)parser.useSeeds(replay->controlSeed,replay->optionSeed);
+            auto parsed=parser.parse(path).chart;
             gPlaybackJob.parseMs=PlaybackLoadJob::elapsed(begin);
             if(!bms::gameplayModeAllowed(parsed))gPlaybackJob.error=bms::gameplayModeBlockReason(parsed);
             else if(!parsed.playable)gPlaybackJob.error=parsed.blockReason;
@@ -22,12 +26,12 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 if(!gBgaVideos.declared()&&!chart->fallbackVideo.empty())gVideoBga.open(chart->fallbackVideo,width,height,true,chart->videoFps);
                 gPlaybackJob.videoMs=PlaybackLoadJob::elapsed(begin);
                 size_t failures{};begin=PlaybackLoadJob::Clock::now();
-                const bool audio=gAudio.prepare(*chart,gPlaybackJob.error,&gLoadCancelled,true,&failures);
+                const bool audio=loader->prepare(*chart,gPlaybackJob.error,&gLoadCancelled,true,&failures);
                 gPlaybackJob.audioMs=PlaybackLoadJob::elapsed(begin);
                 if(!audio&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"키음 준비에 실패했습니다.";
                 if(failures)gPlaybackJob.partial+=L"디코딩할 수 없는 음원 "+std::to_wstring(failures)+L"개 ";
                 begin=PlaybackLoadJob::Clock::now();
-                if(audio&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!gAudio.preparePlaybackRate((practiceSettings.enabled?practiceSettings.rate():1.0)*bms::forcedOptions(*chart).rate,gPlaybackJob.error,&gLoadCancelled)&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"재생속도 준비에 실패했습니다.";
+                if(audio&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!loader->preparePlaybackRate((practiceSettings.enabled?practiceSettings.rate():1.0)*bms::forcedOptions(*chart).rate,gPlaybackJob.error,&gLoadCancelled)&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"재생속도 준비에 실패했습니다.";
                 gPlaybackJob.rateMs=PlaybackLoadJob::elapsed(begin);
                 begin=PlaybackLoadJob::Clock::now();
                 if(gPlaybackJob.error.empty()&&!gLoadCancelled&&!chart->fallbackVideo.empty()){
@@ -35,7 +39,8 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                     if(!gBgaVideos.declared()&&!gVideoBga.waitUntilPrepared(&gLoadCancelled))gPlaybackJob.partial+=L"시작 영상 준비 실패 ";
                 }
                 gPlaybackJob.videoMs+=PlaybackLoadJob::elapsed(begin);
-                gPlaybackJob.pcmBytes=gAudio.decodedBytes();
+                gPlaybackJob.pcmBytes=loader->decodedBytes();
+                if(audio&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.preparedAudio=std::move(loader);
             }
         }catch(...){gPlaybackJob.error=L"채보나 음원 준비 중 오류가 발생했습니다.";}
         if(SUCCEEDED(com))CoUninitialize();

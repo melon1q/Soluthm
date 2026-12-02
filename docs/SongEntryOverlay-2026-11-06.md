@@ -33,4 +33,4 @@
 
 성능 비교 수치는 측정하지 않았다. 장시간 플레이와 모든 사용자 스킨·해상도 조합의 수동 검증은 수행하지 않았다. 기존 FramePacer, Reflex, 판정 규칙 및 오디오/BGA 디코딩 알고리즘은 변경하지 않았다.
 
-최종 검증: 기존 Release 구성으로 BmsPlayer, SevenManiaSkinEditor 및 두 통합 테스트 실행 파일 빌드 성공. BmsCompatibilityTests, BmsCompatibilityPlaybackTests, SevenManiaSkinBindingTests, SevenManiaSkinEditorSmoke 모두 통과(4/4, 총27.90초). 기본 BmsPlayer.exe 및 Release/Assets/Skins/DefaultReference.semaskin 갱신. Main.cpp 순증가 2줄.
+최종 검증: 기존 Release 구성으로 BmsPlayer, SoluthmSkinEditor 및 두 통합 테스트 실행 파일 빌드 성공. BmsCompatibilityTests, BmsCompatibilityPlaybackTests, SoluthmSkinBindingTests, SoluthmSkinEditorSmoke 모두 통과(4/4, 총27.90초). 기본 BmsPlayer.exe 및 Release/Assets/Skins/DefaultReference.semaskin 갱신. Main.cpp 순증가 2줄.

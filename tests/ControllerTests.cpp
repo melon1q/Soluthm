@@ -45,7 +45,7 @@ void mapping(){
 }
 bool saveDialog=false,dialogSeen=false;
 void CALLBACK operateDialog(HWND,UINT,UINT_PTR,DWORD){
-    auto dialog=FindWindowW(L"SevenManiaControllerSettings",nullptr);if(!dialog)return;
+    auto dialog=FindWindowW(L"SoluthmControllerSettings",nullptr);if(!dialog)return;
     dialogSeen=GetDlgItem(dialog,130)&&GetDlgItem(dialog,119)&&GetDlgItem(dialog,140);
     if(saveDialog){SendDlgItemMessageW(dialog,100,BM_SETCHECK,BST_CHECKED,0);SendDlgItemMessageW(dialog,110,CB_SETCURSEL,42,0);}
     PostMessageW(dialog,WM_COMMAND,saveDialog?IDOK:IDCANCEL,0);

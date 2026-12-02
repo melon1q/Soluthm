@@ -42,6 +42,23 @@ int main() {
     check(difficultyFilterFromInt(9) == 0 && difficultyFilterFromInt(-1) == 0 && difficultyFilterFromInt(4) == 4, "bad ini value falls back to ALL");
     check(std::wstring(difficultyFilterLabel(5)) == L"INSANE" && std::wstring(difficultyFilterLabel(0)) == L"ALL", "difficulty labels");
 
+    // Song sort (LR2 button 12): DIRECTORY, LEVEL, TITLE, CLEAR, SCORE; both directions wrap.
+    check(nextSongSort(SongSort::Score, true) == SongSort::Directory && nextSongSort(SongSort::Directory, false) == SongSort::Score &&
+        nextSongSort(SongSort::Title, true) == SongSort::Clear, "song sort cycles");
+    check(songSortFromInt(7) == SongSort::Title && songSortFromInt(-1) == SongSort::Title && songSortFromInt(1) == SongSort::Level,
+        "bad ini value falls back to TITLE");
+    check(std::wstring(songSortLabel(SongSort::Directory)) == L"DIRECTORY" && std::wstring(songSortLabel(SongSort::Score)) == L"SCORE",
+        "song sort labels");
+    {
+        SongSortKey a{L"b", 5, 3, 0.9, 0}, b{L"a", 12, 1, -1, 1}, c{L"a", -1, 1, 0.5, 2};
+        check(songSortLess(SongSort::Directory, b, a) && songSortLess(SongSort::Directory, b, c), "directory, then model order");
+        check(songSortLess(SongSort::Level, a, b) && songSortLess(SongSort::Level, b, c), "level ascending, unknown last");
+        check(songSortLess(SongSort::Clear, b, a) && songSortLess(SongSort::Clear, b, c) && !songSortLess(SongSort::Clear, c, b),
+            "clear lamp ascending, ties keep order");
+        check(songSortLess(SongSort::Score, b, c) && songSortLess(SongSort::Score, c, a), "unplayed first, then score ascending");
+        check(songSortLess(SongSort::Title, a, b) && songSortLess(SongSort::Title, b, c), "title keeps the model's order");
+    }
+
     // Target score (LR2 buttons 76/77): best score, rank borders rounded up, or a percent of the maximum.
     check(targetExScore(TargetKind::MyBest, 1234, 1000, 50) == 1234 && targetExScore(TargetKind::MyBest, std::nullopt, 1000, 50) == 0,
         "MY BEST is the best EX score, 0 without one");

@@ -330,7 +330,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         updateJudgePositionLabel();
         settingsControl(window, L"STATIC", L"그루브 게이지", 0, 0, 400, 522, 130, 24);
         gGrooveGaugeChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_GROOVE_GAUGE, 400, 548, 130, 150);
-        for (const wchar_t* label : {L"NORMAL", L"EASY", L"HARD"}) SendMessageW(gGrooveGaugeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        for (int mode = 0; mode < grooveGaugeModeCount; ++mode) // the combo index is the mode's value
+            SendMessageW(gGrooveGaugeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(grooveGaugeModeName(static_cast<GrooveGaugeMode>(mode))));
         SendMessageW(gGrooveGaugeChoice, CB_SETCURSEL, static_cast<int>(gGrooveGaugeMode), 0);
         settingsControl(window, L"STATIC", L"NORMAL/EASY: 시작 20%, 종료 80% 이상\r\nHARD: 시작 100%, 게이지 0%에서 실패", 0, 0, 400, 580, 330, 38);
         settingsControl(window,L"STATIC",L"정확도 제한",0,0,400,630,300,24);
@@ -357,7 +358,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gCreatingSettingsCategory = 5;
         heading(L"외부 스킨",24,96,700);
         gSkinNativeStatus=settingsControl(window,L"STATIC",skinSummary().c_str(),0,0,24,136,700,55);
-        settingsControl(window,L"STATIC",L"스킨 변경은 SevenMania 런처의 스킨 탭에서 할 수 있습니다.",0,0,24,205,700,45);
+        settingsControl(window,L"STATIC",L"스킨 변경은 Soluthm 런처의 스킨 탭에서 할 수 있습니다.",0,0,24,205,700,45);
 
 #endif
         gCreatingSettingsCategory = 2;
@@ -431,7 +432,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             return combo;
         };
         constexpr std::array<const wchar_t*, 3> screenModeLabels{L"전체화면", L"보더리스 창화면", L"창화면"};
-        constexpr std::array<const wchar_t*, 3> gaugeLabels{L"NORMAL", L"EASY", L"HARD"};
+        constexpr std::array<const wchar_t*, 9> gaugeLabels{L"NORMAL", L"EASY", L"HARD", L"DEATH", L"P-ATTACK", L"G-ATTACK", L"ASSIST EASY", L"EX-HARD", L"HAZARD"};
         constexpr std::array<const wchar_t*, 4> judgementLabels{L"BASIC", L"EASY", L"NORMAL", L"HARD"};
         gSummaryFps = summaryChoice(L"FPS", ID_SUMMARY_FPS, 24, 146, 300, static_cast<int>(frameRateLabels.size()),
             frameRateIndex(gTargetFps), frameRateLabels.data());

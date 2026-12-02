@@ -16,9 +16,9 @@ void syncTableSettings(const std::wstring& status) {
     gTableSelection = std::clamp(gTableSelection, 0, std::max(0, static_cast<int>(gTables.size()) - 1));
     gRmlSettingsPage.setOptions("table-list", options);
     gRmlSettingsPage.setValue("table-list", gTables.empty() ? "none" : std::to_string(gTableSelection));
-    gRmlSettingsPage.setEnabled("table-remove", !gTables.empty() && !gTableRefresh.running);
-    gRmlSettingsPage.setEnabled("table-refresh", !gTables.empty() && !gTableRefresh.running);
-    const std::wstring state = !status.empty() ? status : gTableRefresh.running ? L"난이도표를 내려받는 중입니다..." :
+    gRmlSettingsPage.setEnabled("table-remove", !gTables.empty() && !gTableRefresh.running());
+    gRmlSettingsPage.setEnabled("table-refresh", !gTables.empty() && !gTableRefresh.running());
+    const std::wstring state = !status.empty() ? status : gTableRefresh.running() ? L"난이도표를 내려받는 중입니다..." :
         gTables.empty() ? L"난이도표 주소(bmstable 페이지 또는 header.json)를 넣고 추가를 누르세요." :
         L"새로고침을 눌러야 인터넷에서 최신 표를 받습니다. 곡 선택 화면의 맨 위 폴더에 표가 나타납니다.";
     gRmlSettingsPage.setText("table-status", bms::table::utf8(state));
@@ -29,7 +29,7 @@ bool handleTableSetting(const std::string& id, const std::string& value) {
     if (!id.starts_with("table-")) return false;
     if (id == "table-url") return true; // typing; read when Add is pressed
     if (id == "table-list") { try { gTableSelection = std::stoi(value); } catch (...) {} syncTableSettings(); return true; }
-    if (gTableRefresh.running) { syncTableSettings(L"내려받는 중에는 바꿀 수 없습니다."); return true; }
+    if (gTableRefresh.running()) { syncTableSettings(L"내려받는 중에는 바꿀 수 없습니다."); return true; }
     if (id == "table-add") {
         const auto url = bms::table::trimmed(tableSettingsWide(gRmlSettingsPage.value("table-url")));
         const auto lower = bms::table::lowerAscii(url);

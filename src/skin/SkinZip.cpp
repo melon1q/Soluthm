@@ -5,7 +5,7 @@
 #include <fstream>
 #include <set>
 
-namespace sevenmania::skin::detail {
+namespace soluthm::skin::detail {
 namespace {
 struct Entry { std::string path; std::uint16_t flags{},method{}; std::uint32_t crc{},packed{},size{},local{}; bool directory{}; };
 class Zip {

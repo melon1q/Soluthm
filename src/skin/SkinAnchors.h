@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 namespace anchors_detail {
 inline std::optional<bms::ui::Anchor> parseToken(const std::wstring& token, bool horizontal) {
     using bms::ui::Anchor;

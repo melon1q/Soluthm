@@ -37,9 +37,12 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     else if (id == ID_BGA_DARKNESS) for(int i=0;i<=100;i+=10) add(i,std::to_wstring(i)+L"%");
     else if (id == ID_NOTE_HEIGHT) add(36,L"36 px");
     else if (id == ID_JUDGEMENT_PROFILE) { int i=0; for(auto s:{L"BASIC",L"EASY",L"NORMAL",L"HARD"}) add(i++,s); }
-    else if (id == ID_GROOVE_GAUGE) { int i=0; for(auto s:{L"NORMAL",L"EASY",L"HARD"}) add(i++,s); }
+    else if (id == ID_GROOVE_GAUGE) { // value = GrooveGaugeMode; listed from the easiest gauge to the hardest
+        for(const auto mode:{GrooveGaugeMode::AssistEasy,GrooveGaugeMode::Easy,GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::ExHard,GrooveGaugeMode::Hazard,GrooveGaugeMode::Death,GrooveGaugeMode::PAttack,GrooveGaugeMode::GAttack})
+            add(static_cast<int>(mode),grooveGaugeModeName(mode));
+    }
     else if (id == ID_LANE_OPTION || id == ID_LANE_OPTION_2P) { for (int i=0; i<bms::laneOptionCount; ++i) add(i, bms::laneOptionName(bms::laneOptionFromInt(i))); }
-    else if(id==ID_INTRO_ENABLE){add(0,L"Off");add(1,L"On");}
+    else if(id==ID_INTRO_ENABLE||id==ID_START_WAIT||id==ID_AUTO_SCRATCH){add(0,L"Off");add(1,L"On");}
     else if(id==ID_PREVIEW_START){add(0,L"즉시 자동 시작");add(1,L"프리뷰 자동 시작");add(2,L"수동 시작");}
     else if(id==ID_TIMING_HINT){add(0,L"PGREAT 미만");add(1,L"GREAT 미만");add(2,L"GOOD 미만");add(3,L"없음");}
     else if (id == ID_ACCURACY_LIMIT) { for(int i=0;i<int(accuracyLimitLabels.size());++i)add(i,accuracyLimitLabels[i]); }
@@ -73,9 +76,9 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
         if(binding.kind==RmlSettingBinding::Check) gRmlSettingsPage.setChecked(binding.element,value!=0);
         else gRmlSettingsPage.setValue(binding.element,std::to_string(value));
         if(binding.kind==RmlSettingBinding::Select)
-            for(const char* segment:{"screen-mode","summary-screen","game-gauge","summary-gauge","intro-enabled","low-latency","audio-output","gear-position","auto-judge-mode"})
+            for(const char* segment:{"screen-mode","summary-screen","game-gauge","summary-gauge","intro-enabled","start-wait","auto-scratch","low-latency","audio-output","gear-position","auto-judge-mode"})
                 if(std::string(segment)==binding.element)
-                    for(int option=0;option<3;++option)gRmlSettingsPage.setClass(std::string(segment)+":"+std::to_string(option),"on",option==value);
+                    for(int option=0;option<grooveGaugeModeCount;++option)gRmlSettingsPage.setClass(std::string(segment)+":"+std::to_string(option),"on",option==value);
         if(binding.kind==RmlSettingBinding::Range) {
             const bool pixels=binding.command==ID_JUDGE_POSITION || binding.command==ID_COMBO_TEXT_Y || binding.command==ID_JUDGEMENT_TEXT_Y;
             const bool millis=binding.command==ID_AUDIO_LATENCY || binding.command==ID_NOTE_DISPLAY_OFFSET || binding.command==ID_JUDGE_TIMING_OFFSET;

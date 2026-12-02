@@ -30,7 +30,7 @@
 - 실제 캐시: 788개 채보 모두 보존. Oekaki가 들어 있는 두 물리적 폴더에서 각각 6차분짜리 항목 하나로 묶임 확인. 두 폴더를 하나로 합치는 처리는 하지 않음.
 - BmsLibraryTests / BmsSongSelectionTests / BmsSongLibraryUiTests 통과. 실제 RmlUi 선택 이벤트와 설정 저장/재로드 확인.
 - Rust 선곡 모델과 C++ 대체 모델의 BmsSongSelectionTests 모두 통과.
-- 기본 BmsPlayer.exe Release 빌드 성공, 같은 게임 바이너리 SevenMania.exe 업데이트.
+- 기본 BmsPlayer.exe Release 빌드 성공, 같은 게임 바이너리 Soluthm.exe 업데이트.
 
 수동 인게임 플레이는 수행하지 않았다. 런처는 실행 중인 파일 잠금으로 첫 빌드의 교체가 막혔으며, 사용자의 종료 후 재빌드가 필요하다. 기존 런처도 알려지지 않은 CollectVariants 키를 삭제하지 않지만 최신 공통 설정 코드 반영 여부는 별도 구분한다.
 

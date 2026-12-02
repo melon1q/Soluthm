@@ -5,7 +5,7 @@
 #include <commdlg.h>
 #include <functional>
 #include <cmath>
-namespace sevenmania::editor {
+namespace soluthm::editor {
 inline const wchar_t* hudJudgementNames[]={L"pgreat",L"great",L"good",L"bad",L"poor",L"mine"};
 inline void importHudImage(Document& doc,int element,int glyph,const std::filesystem::path& path) {
     std::ifstream file(path,std::ios::binary|std::ios::ate);const auto size=file.tellg();
@@ -70,7 +70,7 @@ struct HudImageDialog {
 };
 inline void editHudImages(HWND owner,const Document& document,int element,std::function<void(const Document&)> commit){
     if(element<0||document.screen!="play"||document.screens.at(document.screen)[L"elements"].array.at(element)[L"binding"].str()!=L"play.judgementCombo")throw std::runtime_error("Select a play.judgementCombo element first");
-    HudImageDialog dialog;dialog.working=document;dialog.element=element;dialog.commit=std::move(commit);WNDCLASSW c{};c.lpfnWndProc=HudImageDialog::proc;c.hInstance=GetModuleHandle(nullptr);c.lpszClassName=L"SevenManiaHudImages";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);RegisterClassW(&c);
+    HudImageDialog dialog;dialog.working=document;dialog.element=element;dialog.commit=std::move(commit);WNDCLASSW c{};c.lpfnWndProc=HudImageDialog::proc;c.hInstance=GetModuleHandle(nullptr);c.lpszClassName=L"SoluthmHudImages";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);RegisterClassW(&c);
     HWND window=CreateWindowExW(WS_EX_DLGMODALFRAME,c.lpszClassName,L"판정 / 콤보 이미지 설정",WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_VISIBLE,160,120,775,690,owner,nullptr,c.hInstance,&dialog);if(!window)throw std::runtime_error("Cannot open HUD image settings");
     EnableWindow(owner,FALSE);MSG message{};while(IsWindow(window)&&GetMessageW(&message,nullptr,0,0)>0){if(!IsDialogMessageW(window,&message)){TranslateMessage(&message);DispatchMessageW(&message);}}EnableWindow(owner,TRUE);SetForegroundWindow(owner);
 }

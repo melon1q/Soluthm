@@ -31,7 +31,7 @@
 - 40개 영상 ID 전환 및 되감기에서 한 레이어의 디코더 2개 이하 유지, 보유 중인 프레임의 불변성.
 - 4개 영상 레이어의 독립 시계와 POOR 재시작, 기존 대체 영상 규칙·취소 검사.
 - 작은 디코딩 예산으로 여러 차례 처리한 뒤 목표에 도달하는지, 비동기 준비 완료가 오래된 프레임을 반환하지 않는지 검사.
-- 최종 BmsGpuTests, BmsCompatibilityTests, BmsCompatibilityPlaybackTests, BmsDisplayTests, BmsBgaTests, BmsVideoTests, SevenManiaSkinApplicationTests: 7개 통과.
+- 최종 BmsGpuTests, BmsCompatibilityTests, BmsCompatibilityPlaybackTests, BmsDisplayTests, BmsBgaTests, BmsVideoTests, SoluthmSkinApplicationTests: 7개 통과.
 - 진단용 BmsPlayerProfile 컴파일도 확인했다. 중간 Display 검사에서 연습 시작 위치 키 검사 1회가 실패했으나 최신 빌드의 재검사와 최종 전체 검사는 통과했다. 해당 검사는 실제 Shift 키 상태를 참조하며, 이 실패의 원인을 별도 실험으로 확정하지는 않았다.
 
 기본 build-rmlui-song-list/Release/BmsPlayer.exe를 갱신하고 배포 스킨의 백업/복원 해시를 확인한다. 개인 곡에 대한 FPS·RSS 개선률을 새로 측정한 작업은 아니며, 위 결과는 처리 경로·자산 수 제한 및 기능 회귀 검사다.

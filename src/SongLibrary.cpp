@@ -259,7 +259,7 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
             if (ec) { ec.clear(); continue; }
             if(it->is_directory(ec)) {
                 const auto attributes=GetFileAttributesW(it->path().c_str());
-                if(it->path().filename()==L".sevenmania-index" || (attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT)))it.disable_recursion_pending();
+                if(it->path().filename()==L".soluthm-index" || it->path().filename()==L".sevenmania-index" || (attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT)))it.disable_recursion_pending();
             } else if(chartExtension(it->path())) {
                 const auto attributes=GetFileAttributesW(it->path().c_str());
                 if(attributes!=INVALID_FILE_ATTRIBUTES&&!(attributes&FILE_ATTRIBUTE_REPARSE_POINT)&&it->is_regular_file(ec)&&!ec)paths.push_back(it->path());

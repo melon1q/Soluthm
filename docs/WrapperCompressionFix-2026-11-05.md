@@ -43,7 +43,7 @@ Main.cpp는 이번 작업에서 변경하지 않았다. 기존 사용자 변경�
 
 ## 진단 사용
 
-선택적 SEVENMANIA_NAV_TRACE 환경 변수에 로그 파일의 절대 경로를 설정한 프로세스에서만 파일 로그를 기록한다. UI 위치나 인덱스가 바뀔 때 기록하며 동일 위치의 반복 build에서는 출력하지 않는다. UTF-8로 저장한다. 기본 실행에서는 출력하지 않는다.
+선택적 SOLUTHM_NAV_TRACE 환경 변수에 로그 파일의 절대 경로를 설정한 프로세스에서만 파일 로그를 기록한다. UI 위치나 인덱스가 바뀔 때 기록하며 동일 위치의 반복 build에서는 출력하지 않는다. UTF-8로 저장한다. 기본 실행에서는 출력하지 않는다.
 
 검증용 명령:
 
@@ -64,4 +64,4 @@ D: Wrapper/One/Two/Inner 연쇄 — 한 번 진입으로 채보 표시.
 
 최종 빌드/테스트 로그: build-rmlui-song-list/Validation/wrapper-final-build.log, wrapper-tests.log.
 
-최종 결과: 기본 BmsPlayer Release 빌드 성공. BmsLibraryTests, BmsSongSelectionTests, BmsCompatibilityPlaybackTests, SevenManiaSkinBindingTests, SevenManiaSkinApplicationTests 5/5 통과(4.81초).
+최종 결과: 기본 BmsPlayer Release 빌드 성공. BmsLibraryTests, BmsSongSelectionTests, BmsCompatibilityPlaybackTests, SoluthmSkinBindingTests, SoluthmSkinApplicationTests 5/5 통과(4.81초).

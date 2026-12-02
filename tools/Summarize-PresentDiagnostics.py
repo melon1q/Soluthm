@@ -1,4 +1,4 @@
-"""Summarize SevenMania presentation diagnostics by A/B condition.
+"""Summarize Soluthm presentation diagnostics by A/B condition.
 
 Reads %APPDATA%\\BmsPlayer\\presentation-diagnostics.csv (+ -hitches.csv) and groups
 plays by (chart, variant, vsync, target_fps). Compare conditions only on the same

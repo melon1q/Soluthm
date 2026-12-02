@@ -1,4 +1,4 @@
-SevenMania 스킨 시스템 — 남은 구현 및 검증 목록
+Soluthm 스킨 시스템 — 남은 구현 및 검증 목록
 작성일: 2026-10-28
 기준: 3.5차 초기 에디터와 4차 부분 구현(93776bc)까지의 구현 상태 문서.
 이 파일은 작업 목록이다. 여기 적힌 기능을 이번에 구현하거나 검증했다는 의미는 아니다.
@@ -179,8 +179,8 @@ SevenMania 스킨 시스템 — 남은 구현 및 검증 목록
 7) 실제 게임/에디터 출력 비교와 장시간 성능 검증
 
 참고 문서:
-- docs/SevenManiaSkin-Phase4-Progress.md
-- docs/SevenManiaSkinEditor-MVP.md
-- docs/SevenManiaSkin-ExternalApplication.md
-- docs/SevenManiaSkin-Phase3-Implementation.md
-- docs/SevenManiaSkinFormat-v1.md
+- docs/SoluthmSkin-Phase4-Progress.md
+- docs/SoluthmSkinEditor-MVP.md
+- docs/SoluthmSkin-ExternalApplication.md
+- docs/SoluthmSkin-Phase3-Implementation.md
+- docs/SoluthmSkinFormat-v1.md

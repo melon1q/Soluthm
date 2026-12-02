@@ -1,4 +1,4 @@
-# SevenMania BGA 최적화 실측 보고서
+# Soluthm BGA 최적화 실측 보고서
 
 2026년 11월 1일 · Windows Release · 실제 플레이 경로
 

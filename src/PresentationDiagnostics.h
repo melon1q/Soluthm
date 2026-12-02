@@ -26,7 +26,7 @@ struct Config {
     bool coversMonitor{};     // borderless/fullscreen candidate for independent flip
     bool vblankAligned{};     // frame starts aligned to vblanks (one wake per refresh)
     bool alignedStallClassifier{true}; // with vblankAligned: loop-stall needs > 1.4x the interval
-    std::string variant{"default"}; // A/B label (SEVENMANIA_DIAG_VARIANT and switches)
+    std::string variant{"default"}; // A/B label (SOLUTHM_DIAG_VARIANT and switches)
 };
 
 // CPU-side work observed since the previous accepted GPU submission.

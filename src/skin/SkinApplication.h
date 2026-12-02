@@ -2,7 +2,7 @@
 #include "SkinRenderer.h"
 #include <windows.h>
 
-namespace sevenmania::skin {
+namespace soluthm::skin {
 // UI-thread host for one externally selected package. Existing game UI stays active.
 class SkinApplication {
 public:

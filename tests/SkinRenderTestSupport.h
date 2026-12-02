@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <stdexcept>
 namespace skin_test {
-using namespace sevenmania::skin;
+using namespace soluthm::skin;
 using Microsoft::WRL::ComPtr;
 unsigned checks{};
 void require(bool ok,const char* message){++checks;if(!ok)throw std::runtime_error(message);}

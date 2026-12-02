@@ -6,7 +6,7 @@
 
 beatoraja `SystemSoundManager.SoundType`과 같은 이름을 쓴다. 출처: [SystemSoundManager.java](https://github.com/exch-bms2/beatoraja/blob/master/src/bms/player/beatoraja/SystemSoundManager.java), [AudioDriver.java](https://github.com/exch-bms2/beatoraja/blob/master/src/bms/player/beatoraja/audio/AudioDriver.java).
 
-| 폴더 | 파일 | SevenMania 재생 지점 |
+| 폴더 | 파일 | Soluthm 재생 지점 |
 |---|---|---|
 | 음악 | `select` | 선곡 화면 배경음, 반복 |
 | 음악 | `decide` | 곡 결정 후 진입 |
@@ -18,10 +18,10 @@ beatoraja `SystemSoundManager.SoundType`과 같은 이름을 쓴다. 출처: [Sy
 | 효과음 | `playstop` | 게이지가 바닥나거나 일시정지 QUIT으로 플레이가 끝나는 순간(LR2 스킨은 실패 셔터가 닫히기 시작할 때). 곡은 그 자리에서 멈춘다 |
 | 효과음 | `clear` / `fail` | 결과 화면 진입 (클리어 / 실패). 게임 오버·QUIT도 `fail`. `playstop`이 아직 울리는 중이면 끝난 뒤에 재생한다(시스템 효과음은 한 번에 하나만 재생) |
 | 효과음 | `resultclose` | 결과 화면에서 선곡으로 복귀 |
-| 효과음 | `click`, `levelchange` | SevenMania 전용: 버튼 클릭, 난이도 변경 |
+| 효과음 | `click`, `levelchange` | Soluthm 전용: 버튼 클릭, 난이도 변경 |
 
 - 확장자는 beatoraja `AudioDriver.getPaths`와 같은 순서로 `.wav` → `.flac` → `.ogg` → `.mp3`를 찾는다. 네 형식 모두 `AudioEngine`이 디코딩한다(Media Foundation, ogg는 stb_vorbis).
-- 사운드 세트: beatoraja처럼 표식 파일(음악은 `select.*`, 효과음은 `clear.*`)이 있는 폴더를 세트로 본다. 고른 폴더에 표식이 있으면 그 폴더, 없으면 아래 폴더(3단계까지)에서 이름순으로 처음 찾은 세트를 쓴다. beatoraja는 세트를 무작위로 고르지만 SevenMania는 매번 같은 세트를 쓴다. 표식이 없는 폴더도 들어 있는 파일은 사용한다.
+- 사운드 세트: beatoraja처럼 표식 파일(음악은 `select.*`, 효과음은 `clear.*`)이 있는 폴더를 세트로 본다. 고른 폴더에 표식이 있으면 그 폴더, 없으면 아래 폴더(3단계까지)에서 이름순으로 처음 찾은 세트를 쓴다. beatoraja는 세트를 무작위로 고르지만 Soluthm는 매번 같은 세트를 쓴다. 표식이 없는 폴더도 들어 있는 파일은 사용한다.
 - 우선순위: 사용자 폴더(세트) → 기본 스킨 `sounds` 폴더 → `Assets`. 기본 파일이 없는 이벤트(f-open, clear 등)는 사용자 파일이 없으면 무음이다. 즉 폴더를 지정하지 않으면 동작은 이전과 같다.
 - 구현: `src/SystemSoundSet.h`(이름표 · 해석 · 설정 저장, 헤더 전용), `reloadSystemSounds()` / `triggerSystemSound()`(`Main.cpp`). 다시 불러올 때는 UI 효과음 출력을 멈춘 뒤 효과음 뱅크를 바꾼다(렌더 스레드가 잠금 없이 읽기 때문).
 

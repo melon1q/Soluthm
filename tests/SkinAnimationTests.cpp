@@ -1,6 +1,6 @@
 #include "skin/SkinAnimation.h"
 #include <iostream>
-using namespace sevenmania::skin;
+using namespace soluthm::skin;
 int main(){try{
 auto json=detail::json(Bytes{'{','}'},"test",{});(void)json;AnimationTrack t;t.duration=1;t.active=true;t.keys={{0,0},{1,100}};
  if(t.sample(.5)!=50||t.sample(5)!=100)return 1;t.loop=true;if(std::abs(t.sample(1.25)-25)>1e-9)return 2;t.loop=false;t.finish="restore";if(t.running(2))return 3;

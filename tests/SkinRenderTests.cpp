@@ -9,7 +9,7 @@ using namespace skin_test;
 #include <fstream>
 #include <algorithm>
 
-using namespace sevenmania::skin;
+using namespace soluthm::skin;
 using Microsoft::WRL::ComPtr;
 namespace {
 void verify(Surface& surface,const Bytes& pixels) {
@@ -30,7 +30,7 @@ void verify(Surface& surface,const Bytes& pixels) {
 }
 int wmain(int argc,wchar_t** argv) {
     try {
-        if(argc<3)throw std::runtime_error("Usage: SevenManiaSkinRenderTests package.semaskin output-directory [--hardware]");
+        if(argc<3)throw std::runtime_error("Usage: SoluthmSkinRenderTests package.semaskin output-directory [--hardware]");
         hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
         struct Apartment {~Apartment(){CoUninitialize();}} apartment;
         const auto output=std::filesystem::path(argv[2]);std::filesystem::create_directories(output);

@@ -1,7 +1,7 @@
 #pragma once
 // User-selectable system sound folders. File names follow beatoraja's SystemSoundManager
 // (bgm folder: select / decide, sound folder: scratch, f-open, ... clear, fail) and the extensions
-// its AudioDriver tries (.wav, .flac, .ogg, .mp3). SevenMania-only events (click, levelchange)
+// its AudioDriver tries (.wav, .flac, .ogg, .mp3). Soluthm-only events (click, levelchange)
 // use their own stems. A missing file falls back to the skin / built-in asset, then to silence.
 #include <algorithm>
 #include <array>
@@ -69,7 +69,7 @@ inline std::filesystem::path findSystemSoundFile(const std::filesystem::path& fo
 }
 
 // beatoraja treats any directory holding the marker (select.* for bgm, clear.* for sound) as a set and
-// picks one at random. SevenMania keeps it deterministic: the chosen folder itself when it has the
+// picks one at random. Soluthm keeps it deterministic: the chosen folder itself when it has the
 // marker, otherwise the first set found in name order below it (a few levels deep).
 inline std::filesystem::path resolveSystemSoundSet(const std::filesystem::path& folder, bool bgm, int depth = 3) {
     std::error_code ec;

@@ -3,7 +3,7 @@
 #include <algorithm>
 
 // Finds the .lr2skin files under a folder so a settings page can offer them per screen.
-namespace sevenmania::skin::lr2 {
+namespace soluthm::skin::lr2 {
 struct SkinEntry {
     std::filesystem::path file;
     Header header;

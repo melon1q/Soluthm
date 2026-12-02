@@ -1,45 +1,119 @@
+# Builds the public distribution folder (and optionally a ZIP) from the Release build.
+# Whitelist only: nothing is copied unless it is listed here, so third-party skins in
+# Assets/Skins or Theme, test executables, personal songs and settings never ship.
+#
+#   powershell -ExecutionPolicy Bypass -File tools/Package.ps1 -Zip
+#
+# Build first:  cmake --build Build-Release --config Release --target BmsPlayer SoluthmLauncher SoluthmSkinEditor
+# Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less scripts in the ANSI code page.
 param(
-    [string]$DestinationFolder = 'dist-trial',
-    [string]$BuildFolder = 'build-rmlui-song-list/Release'
+    [string]$BuildFolder = 'Build-Release/Release',
+    [string]$DestinationFolder = '',
+    [switch]$Zip
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $buildRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot $BuildFolder))
+
+# Version: the single source is src/AppVersion.h.
+$versionHeader = Get-Content -LiteralPath (Join-Path $projectRoot 'src/AppVersion.h') -Raw
+if ($versionHeader -notmatch '#define\s+SOLUTHM_VERSION_TEXT\s+"([^"]+)"') { throw 'SOLUTHM_VERSION_TEXT not found in src/AppVersion.h.' }
+$version = $Matches[1]
+$packageName = "Soluthm-$version"
+if (-not $DestinationFolder) { $DestinationFolder = "dist/$packageName" }
 $destination = [IO.Path]::GetFullPath((Join-Path $projectRoot $DestinationFolder))
 
-# Explicit runtime list: no personal songs, settings, tests or old builds.
-$runtimeFiles = @(
-    'BmsPlayer.exe',
-    'Assets/Skins/DefaultReference.semaskin',
-    'Assets/Fonts/Michroma-Regular.ttf', 'Assets/Fonts/Oxanium-Regular.ttf', 'Assets/Fonts/Oxanium-Bold.ttf',
-    'Assets/Fonts/Licenses/Michroma-OFL.txt', 'Assets/Fonts/Licenses/Oxanium-OFL.txt',
+# Files taken from the build output (built, or copied there by post-build steps).
+$buildFiles = @(
+    'Soluthm.exe', 'SoluthmLauncher.exe', 'Soluthm Skin Editor.exe', 'FSR1-LICENSE.txt',
     'Assets/turntable.png', 'Assets/blackbutton.png', 'Assets/whitebutton.png',
-    'Assets/hud-icon-slot.png', 'Assets/hud-hi-speed.png', 'Assets/hud-gauge-mode.png', 'Assets/hit-splash.png', 'Assets/startup-splash.png',
+    'Assets/hud-icon-slot.png', 'Assets/hud-hi-speed.png', 'Assets/hud-gauge-mode.png',
+    'Assets/hud-fast.png', 'Assets/hud-slow.png', 'Assets/hit-splash.png', 'Assets/startup-splash.png',
     'Assets/levelchange.mp3', 'Assets/click.mp3',
-    'Assets/UI/song-list.rml', 'Assets/UI/song-list.rcss',
-    'Assets/UI/settings.rml', 'Assets/UI/settings.rcss', 'Assets/UI/settings-probe.rml',
-    'Assets/Licenses/Signalsmith-Stretch.txt', 'Assets/Licenses/Signalsmith-Linear.txt',
-    'Assets/Licenses/NVIDIA-NVAPI.txt', 'Assets/Licenses/RmlUi.txt',
-    'Assets/Licenses/RmlUi-Containers.txt', 'Assets/Licenses/FreeType.txt',
-    'Assets/Licenses/FreeType-Licenses.txt', 'Assets/Licenses/Zlib.txt', 'Assets/Licenses/PL_MPEG.txt'
+    'Assets/Licenses/FreeType-Licenses.txt', 'Assets/Licenses/FreeType.txt', 'Assets/Licenses/NVIDIA-NVAPI.txt',
+    'Assets/Licenses/PL_MPEG.txt', 'Assets/Licenses/RmlUi-Containers.txt', 'Assets/Licenses/RmlUi.txt',
+    'Assets/Licenses/Signalsmith-Linear.txt', 'Assets/Licenses/Signalsmith-Stretch.txt', 'Assets/Licenses/Zlib.txt'
 )
-$readme = Join-Path $projectRoot 'docs/TrialREADME.md'
-foreach ($relative in $runtimeFiles) {
+# Folders taken from the source tree (git-tracked, so no leftovers from local experiments).
+$sourceFolders = @('Assets/Fonts', 'Assets/Skins/DefaultSkin', 'Assets/Skins/Lr2Default')
+$uiFolder = 'Assets/UI'   # *.rml and *.rcss only
+$readme = Join-Path $projectRoot 'docs/BetaREADME.md'
+
+foreach ($relative in $buildFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $buildRoot $relative) -PathType Leaf)) {
-        throw "Runtime file missing: $relative. Build the default BmsPlayer target first."
+        throw "Missing in build output: $relative. Build BmsPlayer, SoluthmLauncher and SoluthmSkinEditor (Release) first."
     }
 }
-if (-not (Test-Path -LiteralPath $readme -PathType Leaf)) { throw 'Trial README is missing.' }
+foreach ($relative in $sourceFolders + $uiFolder) {
+    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $relative) -PathType Container)) { throw "Missing source folder: $relative" }
+}
+if (-not (Test-Path -LiteralPath $readme -PathType Leaf)) { throw 'docs/BetaREADME.md is missing.' }
+
+# Refuse a stale build: every shipped exe must carry the version in src/AppVersion.h.
+foreach ($exe in @('Soluthm.exe', 'SoluthmLauncher.exe', 'Soluthm Skin Editor.exe')) {
+    $actual = (Get-Item -LiteralPath (Join-Path $buildRoot $exe)).VersionInfo.ProductVersion
+    if ($actual -ne $version) { throw "$exe has version '$actual', expected '$version'. Rebuild the Release targets." }
+}
+$player = Get-Item -LiteralPath (Join-Path $buildRoot 'BmsPlayer.exe') -ErrorAction SilentlyContinue
+$shipped = Get-Item -LiteralPath (Join-Path $buildRoot 'Soluthm.exe')
+if ($player -and $player.LastWriteTime -gt $shipped.LastWriteTime.AddSeconds(5)) {
+    throw 'BmsPlayer.exe is newer than Soluthm.exe. Rebuild BmsPlayer so the post-build copy refreshes Soluthm.exe.'
+}
+
 if (Test-Path -LiteralPath $destination) {
-    throw "Destination already exists: $destination. Choose a new folder to preserve its contents."
+    throw "Destination already exists: $destination. Remove it or choose another -DestinationFolder."
 }
 New-Item -ItemType Directory -Path $destination | Out-Null
-foreach ($relative in $runtimeFiles) {
+
+function Copy-Relative([string]$root, [string]$relative) {
     $target = Join-Path $destination $relative
     New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $buildRoot $relative) -Destination $target
+    Copy-Item -LiteralPath (Join-Path $root $relative) -Destination $target
 }
-Copy-Item -LiteralPath $readme -Destination (Join-Path $destination 'README.md')
+foreach ($relative in $buildFiles) { Copy-Relative $buildRoot $relative }
+foreach ($folder in $sourceFolders) {
+    $target = Join-Path $destination $folder
+    New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $projectRoot $folder) -Destination $target -Recurse
+}
+New-Item -ItemType Directory -Force -Path (Join-Path $destination $uiFolder) | Out-Null
+Get-ChildItem -LiteralPath (Join-Path $projectRoot $uiFolder) -File |
+    Where-Object { $_.Extension -in '.rml', '.rcss' } |
+    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $destination $uiFolder) }
+
+Copy-Item -LiteralPath $readme -Destination (Join-Path $destination 'README.txt')
+$utf8Bom = New-Object System.Text.UTF8Encoding $true
 New-Item -ItemType Directory -Path (Join-Path $destination 'Songs') | Out-Null
-Write-Output "Trial distribution: $destination"
-Write-Output "Runtime files: $($runtimeFiles.Count), plus README.md and an empty Songs folder."
+[IO.File]::WriteAllText((Join-Path $destination 'Songs/README.txt'),
+    "Put your own BMS song folders here, or add a song folder from the game.`r`n", $utf8Bom)
+New-Item -ItemType Directory -Path (Join-Path $destination 'Theme') | Out-Null
+[IO.File]::WriteAllText((Join-Path $destination 'Theme/README.txt'),
+    "Put LR2 skin folders you own here (for example Theme/MySkin/...). They appear in the skin select screen.`r`n", $utf8Bom)
+
+# Final guard against anything that must not ship.
+$skinDirs = @(Get-ChildItem -LiteralPath (Join-Path $destination 'Assets/Skins') -Directory | ForEach-Object Name)
+$unexpectedSkins = @($skinDirs | Where-Object { $_ -notin 'DefaultSkin', 'Lr2Default' })
+if ($unexpectedSkins.Count) { throw "Unexpected skin folders in package: $($unexpectedSkins -join ', ')" }
+$themeItems = @(Get-ChildItem -LiteralPath (Join-Path $destination 'Theme') -Force | Where-Object Name -ne 'README.txt')
+if ($themeItems.Count) { throw 'Theme folder must ship empty (README only).' }
+$forbidden = @(Get-ChildItem -LiteralPath $destination -Recurse -File | Where-Object {
+    $_.Extension -in '.pdb', '.ilk', '.lib', '.obj', '.ini', '.dmp', '.log' -or
+    ($_.Extension -eq '.exe' -and $_.Name -notin 'Soluthm.exe', 'SoluthmLauncher.exe', 'Soluthm Skin Editor.exe')
+})
+if ($forbidden.Count) { throw "Forbidden files in package: $($forbidden.FullName -join ', ')" }
+$songFiles = @(Get-ChildItem -LiteralPath (Join-Path $destination 'Songs') -Recurse -File | Where-Object Name -ne 'README.txt')
+if ($songFiles.Count) { throw 'Songs folder must ship empty (README only).' }
+
+$files = @(Get-ChildItem -LiteralPath $destination -Recurse -File)
+$sizeMiB = [math]::Round((($files | Measure-Object Length -Sum).Sum) / 1MB, 1)
+Write-Output "Package: $destination"
+Write-Output "Version: $version, files: $($files.Count), size: $sizeMiB MiB"
+
+if ($Zip) {
+    $zipPath = Join-Path (Split-Path $destination -Parent) "$packageName.zip"
+    if (Test-Path -LiteralPath $zipPath) { throw "ZIP already exists: $zipPath" }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($destination, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $true)
+    $zipMiB = [math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)
+    Write-Output "ZIP: $zipPath ($zipMiB MiB)"
+}

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
+#include <utility>
 #include <cstdint>
 #include <array>
 #include <string>
@@ -100,6 +102,9 @@ struct Chart {
     double extendedRank = -1, total = -1, referenceBpm{}, wavVolume = 100;
     LongNoteMode longNoteMode = LongNoteMode::LN;
     std::vector<int> randomSelections;
+    // The seeds this parse used for #RANDOM/#SWITCH and for random chart options. A replay parses with
+    // the same two to get the same chart back.
+    std::uint64_t controlSeed{}, optionSeed{};
     std::vector<HiddenNote> invisible;
     std::vector<MineNote> mines;
     std::vector<ValueEvent> judgeRanks, speeds;
@@ -165,6 +170,7 @@ class BmsParser {
     };
     bool reuseDirectoryData_{};
     uint64_t seed_{};
+    std::optional<std::pair<std::uint64_t,std::uint64_t>> replaySeeds_;
     bool assetRecovery_ = true;
     mutable std::unordered_map<std::wstring, DirectoryData> directories_;
     DirectoryData& directoryData(const std::filesystem::path& directory) const;
@@ -174,6 +180,8 @@ public:
     // names once; ordinary calls refresh the snapshot on every parse.
     explicit BmsParser(bool reuseDirectoryData = false, uint64_t seed = 0, bool assetRecovery = true)
         : reuseDirectoryData_(reuseDirectoryData), seed_(seed), assetRecovery_(assetRecovery) {}
+    // Parse with the Chart::controlSeed and Chart::optionSeed of an earlier parse.
+    void useSeeds(std::uint64_t control, std::uint64_t option) { replaySeeds_ = {control, option}; }
     ParseResult parse(const std::filesystem::path& path) const;
     static std::wstring modeLabel(ChartMode mode);
 };

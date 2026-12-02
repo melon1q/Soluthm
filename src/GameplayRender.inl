@@ -1,4 +1,4 @@
-void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
+void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     gCompositionPresenter.setFrameIntro(nullptr);
     HUD_SCOPE(GamePaint);
     BMS_TRACE_ZONE("Game render CPU and GPU submission");
@@ -58,16 +58,16 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         layout.extent=right-fieldX;
         if(upscale)gCompositionPresenter.drawPlayLayersAtOutput([](ID2D1RenderTarget* target,int width,int height) {
             if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
-                width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::OutputBeforeNotes,nullptr,{},nullptr,true);
+                width,height,&gLr2Play.frame,soluthm::skin::lr2::DrawPass::OutputBeforeNotes,nullptr,{},nullptr,true);
         });
         gCompositionPresenter.setFrameOverlay([](ID2D1RenderTarget* target,int width,int height) {
             if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
                 width,height,&gLr2Play.frame,gCompositionPresenter.drawsPlayLayersAtOutput()
-                    ?sevenmania::skin::lr2::DrawPass::NativeBeforeNotes:sevenmania::skin::lr2::DrawPass::BeforeNotes);
+                    ?soluthm::skin::lr2::DrawPass::NativeBeforeNotes:soluthm::skin::lr2::DrawPass::BeforeNotes);
         });
         gCompositionPresenter.setFrameForeground([](ID2D1RenderTarget* target,int width,int height) {
             if(gLr2PlayScene)gLr2PlayScene->draw(static_cast<ID2D1DeviceContext*>(target),gLr2Play.frame.playAge+gLr2Play.sceneLead,
-                width,height,&gLr2Play.frame,sevenmania::skin::lr2::DrawPass::AfterNotes,nullptr,{},nullptr,
+                width,height,&gLr2Play.frame,soluthm::skin::lr2::DrawPass::AfterNotes,nullptr,{},nullptr,
                 gCompositionPresenter.drawsPlayLayersAtOutput());
         });
     }
@@ -124,7 +124,7 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         frame.judge2P=hideJudge?-1:state.judge2P;
         frame.judgementAge2P=frame.judge2P<0?-1:age(state.judgeAt2P);
         for(std::size_t lane=0;lane<state.keyOn.size();++lane) {
-            const int mapped=sevenmania::skin::lr2::lr2Lane(state.type,static_cast<int>(lane));
+            const int mapped=soluthm::skin::lr2::lr2Lane(state.type,static_cast<int>(lane));
             if(mapped<0)continue;
             const auto skin=static_cast<std::size_t>(mapped);
             frame.keyOn[skin]=gPressed[lane]?age(state.keyOn[lane]):-1;
@@ -144,6 +144,7 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         frame.targetExScore=currentTargetExScore(state.bestExScore,state.noteCount);
         frame.scoreGraph=state.scoreGraph;
         frame.autoplay=gAutoplay; // Options 32/33 and the skin's SRC_AUTO_* notes.
+        frame.autoScratch=gPlayAutoScratch;
         gLr2PlayScene->setAutoplay(frame.autoplay);
         // Turntables turn steadily, a turn every two seconds, and three times as fast while scratched.
         if(state.turntableAt>=0&&gPlayhead>state.turntableAt)
@@ -182,13 +183,25 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         state.previousGauge=frame.gauge;
         frame.gaugeIncreaseAge=age(state.gaugeUpAt);
         frame.gaugeMaxAge=age(state.gaugeFullAt);
-        frame.hardGauge=gGrooveGaugeMode==GrooveGaugeMode::Hard;
+        frame.hardGauge=survivalGauge(playGaugeMode());
+        frame.judgeTiming=gTimingOffsets.judgeMs; // Realtime auto judge moves it during the play.
+        frame.finishAge=age(state.allJudgedAt);
+        frame.poorBga=gPlayhead<gMissBgaUntil;
+        frame.fastSlow=state.fastSlow;
+        frame.fastCount=state.fastCount;frame.slowCount=state.slowCount;
+        // Green number: the time a note takes across the uncovered lane, 600 per second (LR2HelperG: 1200 for
+        // 2000 ms). The rate is how fast the notes scroll now; during a stop the last value stays.
+        if(const double rate=(playScrollPosition(chart,gPlayhead+.001)-scrollPosition)*1000*pixelsPerSecond;rate>0) {
+            const double lane=std::abs(judgeY-top)*(1-std::clamp(frame.laneCover,0,100)/100.);
+            frame.greenNumber=static_cast<int>(std::lround(lane/rate*600/std::max(.01,playbackTimingScale())));
+        }
+        frame.replay=replaying();
         frame.judgeLineOffset=float(judgeY-normalJudgeY);
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;
-        frame.keys=sevenmania::skin::lr2::playKeys(state.type);
+        frame.keys=soluthm::skin::lr2::playKeys(state.type);
         frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
-        frame.bgaEnabled=gBgaBrightness>0;
+        frame.bgaEnabled=gBgaBrightness>0&&!gLr2PlayScene->disablesBga();
         frame.bga=nullptr;
         if(frame.hasBga&&frame.bgaEnabled&&gLr2PlayScene->hasBga()) {
             const auto canvas=playBgaCanvas(canvasWidth,canvasHeight,upscale);
@@ -227,7 +240,7 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
     const bool star = gChartOptions.crazy.contains(L"star");
     const bool dark = gChartOptions.crazy.contains(L"dark2");
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    using sevenmania::skin::lr2::PlayNotePart;
+    using soluthm::skin::lr2::PlayNotePart;
     const auto lr2Note=[&](int lane,PlayNotePart part,int x,double y,int right,double bottom,
                            const RECT& bounds,float opacity,double heldMs=-1) {
         if(!lr2Play||star||right<=x||bottom<=y)return false;
@@ -437,6 +450,14 @@ void drawGameScreen(HDC dc, const sevenmania::skin::lr2::FrameScale* upscale) {
         fillGameRect(dc, coverRect, RGB(12, 12, 12), client);
         if (gGpuFrame) gCompositionPresenter.rectangle(static_cast<float>(coverRect.left), 0,
             static_cast<float>(coverRect.right), static_cast<float>(coverRect.bottom), RGB(12, 12, 12));
+    }
+    // LR2 HIDDEN: covers the lanes from the judge line upward, so notes vanish before they are judged.
+    if (gLaneHiddenPercent > 0 && judgeY > 0) {
+        const int hiddenTop = judgeY - judgeY * gLaneHiddenPercent / 100;
+        const RECT hiddenRect{ fieldX, hiddenTop, fieldX + layout.totalWidth(), judgeY };
+        fillGameRect(dc, hiddenRect, RGB(12, 12, 12), client);
+        if (gGpuFrame) gCompositionPresenter.rectangle(static_cast<float>(hiddenRect.left), static_cast<float>(hiddenRect.top),
+            static_cast<float>(hiddenRect.right), static_cast<float>(hiddenRect.bottom), RGB(12, 12, 12));
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
     // Non-7K modes: when the skin provides the gear, its 7K button textures are the deck; the plain engine deck would cover them.
