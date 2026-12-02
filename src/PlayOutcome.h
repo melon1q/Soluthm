@@ -9,9 +9,10 @@ namespace bms {
 // Nothing of them is saved (best score, clear lamp, play count, EX score) and no record counts as updated.
 struct PlayRecordExclusions {
     bool practice{}, noInputBenchmark{}, diagnostic{}, autoplay{}, replay{};
+    bool course{}; // a course stage: the run is recorded as a course, not as plays of its charts
 };
 constexpr bool playSavesRecord(const PlayRecordExclusions& play) noexcept {
-    return !play.practice && !play.noInputBenchmark && !play.diagnostic && !play.autoplay && !play.replay;
+    return !play.practice && !play.noInputBenchmark && !play.diagnostic && !play.autoplay && !play.replay && !play.course;
 }
 
 // What the pause menu's QUIT does. A scored play ends as a failure (the same path as an empty gauge),

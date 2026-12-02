@@ -28,6 +28,7 @@ bool skinGearForMode(int gearMode);
 #include "KeyModeFilter.h"
 #include "TargetScore.h"
 #include "LaneOption.h"
+#include "Course.h"
 #include "Replay.h"
 #include "DifficultyTableFetch.h"
 #include "KeyProfiles.h"
@@ -304,6 +305,8 @@ bms::TargetKind gTargetKind{ bms::TargetKind::MyBest };
 bms::LaneOption gLaneOption{ bms::LaneOption::Off }, gPlayLaneOption{ bms::LaneOption::Off };
 // The 2P side's option (10K/14K charts only), set apart like the 1P one.
 bms::LaneOption gLaneOption2P{ bms::LaneOption::Off }, gPlayLaneOption2P{ bms::LaneOption::Off };
+bms::course::Run gCourse;                 // the course being played; Idle outside one (CourseHost.inl)
+bms::course::LibraryIndex gCourseLibrary; // library charts by hash, rebuilt with the table levels
 int gDefaultTargetRate{ bms::initialDefaultTargetRate };
 bool gHasPartialLoadCharts{};
 std::wstring gPartialLoadSummary;
@@ -842,7 +845,7 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying()};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active()};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // The autoplay schedule for the chart being played, from where the play starts.
@@ -902,7 +905,9 @@ void requestAccuracyRestart(TimingJudgement grade){
 }
 // The gauge and judgement profile of the play: the recorded ones while a replay is watched.
 GrooveGaugeMode playGaugeMode() {
-    return gReplay ? static_cast<GrooveGaugeMode>(std::clamp(gReplay->gaugeMode, 0, grooveGaugeModeCount - 1)) : gGrooveGaugeMode;
+    const auto mode = gReplay ? static_cast<GrooveGaugeMode>(std::clamp(gReplay->gaugeMode, 0, grooveGaugeModeCount - 1)) : gGrooveGaugeMode;
+    // A class course has no EASY gauge.
+    return gCourse.running() && gCourse.constraints().grade && mode == GrooveGaugeMode::Easy ? GrooveGaugeMode::Normal : mode;
 }
 JudgementProfile playJudgementProfile() {
     return gReplay ? static_cast<JudgementProfile>(std::clamp(gReplay->judgementProfile, 0, 3)) : gJudgementProfile;
@@ -1010,7 +1015,7 @@ void restartSongInformationEntrance();
 RECT playBgaViewport();
 void layoutControls();
 void saveDisplaySettings();
-void beginSelectedChart(bool practice = false, bool autoplay = false, std::shared_ptr<const bms::ReplayData> replay = {});
+void beginSelectedChart(bool practice = false, bool autoplay = false, std::shared_ptr<const bms::ReplayData> replay = {}, int chartIndex = -1);
 void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing = false);
 void beginSongEntry(const bms::Chart&);
 bool songEntryActive();
@@ -1932,6 +1937,7 @@ void refreshSongRow(size_t index) {
 
 bms::ui::SongEntryKind navigationKind(int id);
 #include "DifficultyTableHost.inl"
+#include "CourseHost.inl"
 // The song list's filters: key mode (Tab, LR2 button 11), difficulty (LR2 button 10) and, inside a
 // difficulty table level, the charts that level lists.
 bool chartMatchesKeyMode(size_t chartIndex) {
@@ -2014,6 +2020,7 @@ void rebuildSongRows(int preferred = -1) {
         if(gTableLevel<0) {
             const auto& loaded=gTables[static_cast<size_t>(gTableView)];
             for(size_t i=0;i<loaded.levels.size();++i)folderRow(levelRowBase-int(i),tableLevelLabel(loaded,loaded.levels[i]));
+            for(size_t i=0;i<loaded.table.courses.size();++i)folderRow(courseRowBase-int(i),courseRowLabel(loaded.table.courses[i]));
         }
     } else {
         if(gLibrarySources.configured()?!gLibrarySources.roots.empty():!gCurrentFolder.empty()){if(!gSongFolders.isRoot())folderRow(-1,L"UP");else folderRow(-2,L"ALL SONGS");}
@@ -2072,6 +2079,7 @@ bool navigateSongFolder(bool back=false) {
     if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
     gSongFolders.remember(std::max(0,row));
     const int id=back?-1:int(item.lParam);
+    if(!back&&id<=courseRowBase){startTableCourse(courseRowBase-id);return true;} // before the level and table rows: its IDs are below theirs too
     if(gTableView>=0&&id==-1){if(gTableLevel>=0)gTableLevel=-1;else gTableView=-1;} // out of a level, then out of the table
     else if(id<=levelRowBase){gTableLevel=levelRowBase-id;}
     else if(id<=tableRowBase){gTableView=tableRowBase-id;gTableLevel=-1;}
@@ -2481,6 +2489,7 @@ void focusBrowseInput(bool activateWindow = false) {
 void showBrowseView() {
     if (gLoading) { if(gLoadResult.playback)gPlaybackLoad.cancel();gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
     const bool leavingResult = gShowingResult;
+    const bool courseNext = courseLeaving(leavingResult); // the next stage of a course follows this result
     gShowingResult = false;
     gSongIntro.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2555,11 +2564,13 @@ void showBrowseView() {
     gReplayRecorder.reset(false);
     gReplayClock.reset();
     setStatus(gReplayNotice.empty() ? std::wstring(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.") : gReplayNotice);
+    if (!gCourseStatus.empty()) { setStatus(gCourseStatus); gCourseStatus.clear(); }
     if (gList && ListView_GetItemCount(gList) > 0)
         ListView_RedrawItems(gList, 0, ListView_GetItemCount(gList) - 1);
     updateSelection();
     focusBrowseInput();
     if(gLibrarySources.configured())startLibraryValidation();
+    if (courseNext) { PostMessageW(gWindow, WM_COURSE_NEXT, 0, 0); return; } // straight on to the next stage, no select frame
     RedrawWindow(gWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
@@ -2580,11 +2591,12 @@ void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing) {
     beginSelectedChart(false, false, std::make_shared<const bms::ReplayData>(std::move(*data)));
 }
 
-void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms::ReplayData> replay) {
-    if(selectedIndex()>=0)gSongIndexWorker.cancel();
-    if(navigateSongFolder())return;
+void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms::ReplayData> replay, int chartIndex) {
+    const bool direct = chartIndex >= 0; // a course stage: the chart is given, not the list's selection
+    if(direct||selectedIndex()>=0)gSongIndexWorker.cancel();
+    if(!direct&&navigateSongFolder())return;
     if (gSettingsWindow || gLoading) return;
-    const int index = selectedIndex();
+    const int index = direct ? chartIndex : selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
     if(!bms::gameplayModeAllowed(gCharts[index])){setStatus(bms::gameplayModeBlockReason(gCharts[index]));return;}
     clearSongListHeldKey();
@@ -2603,7 +2615,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
         decided=true;
     // With an LR2 decide screen next, the screen changes at once with the decide sound: waiting for the
     // select fade put the entry screen about half a second behind its sound.
-    } else if(gLr2SelectActive&&gLr2SelectScene&&gLr2SelectScene->fadeoutMilliseconds()>0&&!gNoInputBenchmark&&
+    } else if(!direct&&gLr2SelectActive&&gLr2SelectScene&&gLr2SelectScene->fadeoutMilliseconds()>0&&!gNoInputBenchmark&&
               !(gIntroEnabled&&!gLr2DecideFile.empty())&&
               SetTimer(gWindow,ID_LR2_SELECT_FADE,static_cast<UINT>(gLr2SelectScene->fadeoutMilliseconds()),nullptr)) {
         gLr2SelectFadeAt=std::chrono::steady_clock::now();

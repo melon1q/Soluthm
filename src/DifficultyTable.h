@@ -3,6 +3,7 @@
 // <meta name="bmstable" content="header.json"> points at a header {name, symbol, data_url, level_order},
 // whose data_url is an array of {md5, sha256, level, title, artist}. A table URL may also point at the
 // header JSON directly. This file parses and caches; DifficultyTableFetch.h downloads.
+#include "Course.h"
 #include "JsonValue.h"
 #include <windows.h>
 #include <algorithm>
@@ -26,6 +27,7 @@ struct Table {
     std::wstring name, symbol, dataUrl;
     std::vector<std::wstring> levelOrder; // from the header; may be empty
     std::vector<Entry> entries;
+    std::vector<bms::course::Course> courses; // the header's "course" list
 };
 
 inline std::wstring lowerAscii(std::wstring text) {
@@ -140,6 +142,7 @@ inline bool parseHeader(const std::wstring& json, Table& table) {
         table.dataUrl = trimmed(root[L"data_url"].str());
         table.levelOrder.clear();
         for (const auto& level : root[L"level_order"].array) if (auto text = levelText(level); !text.empty()) table.levelOrder.push_back(text);
+        table.courses = bms::course::parseCourses(root[L"course"]);
         return !table.dataUrl.empty();
     } catch (...) { return false; }
 }

@@ -24,6 +24,10 @@ bool prepareSelectedChartData(bool deferred=false) {
     gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gLaneOption;
     gPlayLaneSeed = gReplay ? gReplay->laneSeed : (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
     gPlayLaneOption2P = gReplay ? bms::laneOptionFromInt(gReplay->laneOption2P) : gLaneOption2P;
+    if (gCourse.running()) { // a class course limits what the lane options may do
+        gPlayLaneOption = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption)));
+        gPlayLaneOption2P = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption2P)));
+    }
     bms::applyLaneOption(playingChart, gPlayLaneOption, gPlayLaneSeed);
     bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
     gPlayLayout = bms::replayLayoutFingerprint(playingChart);
@@ -46,7 +50,8 @@ bool prepareSelectedChartData(bool deferred=false) {
     gPlayAbandoned=false;
     resetFailureEnding();
     bms::configurePlaybackGauge(gGrooveGauge,gCharts[index],playGaugeMode(),gPractice.enabled);
-    if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
+    if(gChartOptions.gaugeAuthored&&!gCourse.running())gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
+    courseCarryGauge();
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
         const auto layout=bms::chartLayout(gCharts[gActiveChartIndex],0,68,104);

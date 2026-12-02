@@ -161,6 +161,12 @@ public:
         if(!authored_&&lr2AttackGauge(mode_)){if(!pressed)apply(TimingJudgement::Poor,0.5);return;}
         apply(pressed?TimingJudgement::PGreat:TimingJudgement::Poor,0.5);
     }
+    // Course play: a stage after the first starts on the gauge the stage before it ended on.
+    void carryValue(double value) {
+        if(!std::isfinite(value))return;
+        if(compatActive_){compat_.setValue(compatibilityKind(),static_cast<float>(value));compatShift_.update(compat_);return;}
+        value_=std::clamp(value,0.0,100.0);updateFailed();
+    }
     double value() const { return compatActive_?compat_.value(compatibilityKind()):value_; }
     // The border of the result's gauge chart: the clear value, or 0 for a gauge that fails when empty.
     double chartBorder() const { return authored_?clear_:survivalGauge(mode_)?0.:80.; }
