@@ -1,10 +1,15 @@
-// Courses in the host (model, parser and record: Course.h). A course is a difficulty table's course entry:
+﻿// Courses in the host (model, parser and record: Course.h). A course is a difficulty table's course entry:
 // it is listed under the table beside its levels, Enter starts its first chart, and each stage's result
 // leads on to the next stage with the gauge carried over. The last result, or the first failed stage,
 // returns to the song list with the whole run's result in the status line.
 // Included from Main.cpp after DifficultyTableHost.inl.
 constexpr UINT WM_COURSE_NEXT = WM_APP + 111;
 constexpr int courseRowBase = -3000000; // list IDs below the level rows (tableRowBase, levelRowBase)
+constexpr int courseFolderBase = -5000000; // the root folders COURSE (this ID) and the class courses (one below)
+constexpr int courseCodeStride = 1000;     // a course row's ID holds its table and its place in the table's list
+int gCourseFolder = -1;                    // select screen: inside COURSE (0) or the class courses (1), or -1
+
+int courseRowId(int table, int index) { return courseRowBase - (table * courseCodeStride + index); }
 
 std::wstring gCourseStatus; // set when a run ends, shown once the song list is back
 
@@ -13,15 +18,37 @@ std::filesystem::path courseRecordFile() {
 }
 
 const bms::course::Course* tableCourse(int table, int index) {
-    if (table < 0 || table >= static_cast<int>(gTables.size()) || index < 0) return nullptr;
+    if (table < 0 || table >= static_cast<int>(gTables.size()) || index < 0 || index >= courseCodeStride) return nullptr;
     const auto& courses = gTables[static_cast<size_t>(table)].table.courses;
     return index < static_cast<int>(courses.size()) ? &courses[static_cast<size_t>(index)] : nullptr;
 }
 
+// What the root folder lists: COURSE has every course of the registered tables, the class courses
+// (a "grade" constraint: the dan certifications) the ones a class constraint marks.
+bool courseInFolder(int folder, const bms::course::Course& course) {
+    return folder == 0 || bms::course::constraintsOf(course).grade;
+}
+struct CourseEntry { int table{}, index{}; const bms::course::Course* course{}; };
+std::vector<CourseEntry> courseFolderEntries(int folder) {
+    std::vector<CourseEntry> out;
+    for (int t = 0; t < static_cast<int>(gTables.size()); ++t) {
+        const auto& courses = gTables[static_cast<size_t>(t)].table.courses;
+        for (int i = 0; i < static_cast<int>(courses.size()) && i < courseCodeStride; ++i)
+            if (courseInFolder(folder, courses[static_cast<size_t>(i)])) out.push_back({t, i, &courses[static_cast<size_t>(i)]});
+    }
+    return out;
+}
+std::wstring courseFolderLabel(int folder) {
+    return std::wstring(folder == 0 ? L"COURSE" : L"단위인정") + L"  (" + std::to_wstring(courseFolderEntries(folder).size()) + L")";
+}
+std::wstring courseFolderLocationText() {
+    return std::wstring(L"코스: ") + (gCourseFolder == 0 ? L"COURSE" : L"단위인정");
+}
+
 // "[COURSE] name  (owned/total)", with CLEAR once the course has been cleared.
-std::wstring courseRowLabel(const bms::course::Course& course) {
+std::wstring courseRowLabel(const bms::course::Course& course, const std::wstring& tableName = L"") {
     const auto resolved = bms::course::resolve(course, gCourseLibrary);
-    std::wstring text = L"[COURSE] " + course.name + L"  (" + std::to_wstring(bms::course::ownedStages(resolved)) + L"/" + std::to_wstring(resolved.size()) + L")";
+    std::wstring text = (tableName.empty() ? std::wstring(L"[COURSE] ") : L"[" + tableName + L"] ") + course.name + L"  (" + std::to_wstring(bms::course::ownedStages(resolved)) + L"/" + std::to_wstring(resolved.size()) + L")";
     if (bms::course::loadRecord(courseRecordFile(), bms::course::recordKey(course)).cleared > 0) text += L"  CLEAR";
     return text;
 }
@@ -100,10 +127,10 @@ void courseCarryGauge() {
     if (gCourse.running() && gCourse.stage() > 0) gGrooveGauge.carryValue(gCourse.carriedGauge());
 }
 
-// Enter on a course row of the open table.
-void startTableCourse(int courseIndex) {
+// Enter on a course row (its ID's code: table * courseCodeStride + place in the table's list).
+void startCourseByCode(int code) {
     if (gPlaying || gLoading || gShowingResult || gSettingsWindow) return;
-    const auto* course = tableCourse(gTableView, courseIndex);
+    const auto* course = tableCourse(code / courseCodeStride, code % courseCodeStride);
     if (!course) return;
     const auto resolved = bms::course::resolve(*course, gCourseLibrary);
     const auto owned = bms::course::ownedStages(resolved);

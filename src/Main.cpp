@@ -2012,20 +2012,26 @@ void rebuildSongRows(int preferred = -1) {
     if(gLibrarySources.configured())gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);else gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
     if(gLibrarySources.configured())setText(gFolder,gLibrarySources.roots.empty()?L"곡 폴더: (없음)":gSongFolders.isRoot()?L"곡 폴더: ROOT":L"곡 폴더: "+gSongFolders.location().wstring());
     rebuildTableLevels();
-    const bool inTable=gTableView>=0;
+    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0;
     if(inTable)setText(gFolder,tableLocationText());
+    if(inCourses)setText(gFolder,courseFolderLocationText());
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
-    if(inTable) {
+    if(inCourses) {
+        folderRow(-1,L"UP");
+        for(const auto& entry:courseFolderEntries(gCourseFolder))folderRow(courseRowId(entry.table,entry.index),courseRowLabel(*entry.course,tableDisplayName(gTables[static_cast<size_t>(entry.table)])));
+    } else if(inTable) {
         folderRow(-1,L"UP");
         if(gTableLevel<0) {
             const auto& loaded=gTables[static_cast<size_t>(gTableView)];
             for(size_t i=0;i<loaded.levels.size();++i)folderRow(levelRowBase-int(i),tableLevelLabel(loaded,loaded.levels[i]));
-            for(size_t i=0;i<loaded.table.courses.size();++i)folderRow(courseRowBase-int(i),courseRowLabel(loaded.table.courses[i]));
+            for(size_t i=0;i<loaded.table.courses.size()&&i<size_t(courseCodeStride);++i)folderRow(courseRowId(gTableView,int(i)),courseRowLabel(loaded.table.courses[i]));
         }
     } else {
         if(gLibrarySources.configured()?!gLibrarySources.roots.empty():!gCurrentFolder.empty()){if(!gSongFolders.isRoot())folderRow(-1,L"UP");else folderRow(-2,L"ALL SONGS");}
         // Difficulty tables sit beside ALL SONGS at the root (not yet downloaded tables are not listed).
         if(gSongFolders.isRoot())for(size_t i=0;i<gTables.size();++i)if(!gTables[i].table.name.empty())folderRow(tableRowBase-int(i),tableDisplayName(gTables[i]));
+        // The course folders sit beside them: every course of the tables, and the class (dan) courses.
+        if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));}
         for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
     }
     int selectedRow = -1;
@@ -2036,7 +2042,7 @@ void rebuildSongRows(int preferred = -1) {
     for (size_t i = 0; i < groups.size(); ++i) {
         const auto& group = groups[i];
         // A table level lists charts from the whole library; a table's level list has no charts.
-        if (inTable && gTableLevel < 0) break;
+        if ((inTable && gTableLevel < 0) || inCourses) break;
         if (group.chartIndices.empty() || (!inTable && !gSongFolders.accepts(gCharts[group.chartIndices.front()].path)) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
         if (!groupMatchesKeyMode(group) || !groupMatchesSearch(group)) continue;
         normalizeGroupVariantForKeyMode(i);
@@ -2079,8 +2085,11 @@ bool navigateSongFolder(bool back=false) {
     if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
     gSongFolders.remember(std::max(0,row));
     const int id=back?-1:int(item.lParam);
-    if(!back&&id<=courseRowBase){startTableCourse(courseRowBase-id);return true;} // before the level and table rows: its IDs are below theirs too
-    if(gTableView>=0&&id==-1){if(gTableLevel>=0)gTableLevel=-1;else gTableView=-1;} // out of a level, then out of the table
+    // Course rows and folders first: their IDs are below the level and table rows' too.
+    if(!back&&id>courseFolderBase&&id<=courseRowBase){startCourseByCode(courseRowBase-id);return true;}
+    if(gCourseFolder>=0&&id==-1)gCourseFolder=-1;
+    else if(!back&&id<=courseFolderBase){gCourseFolder=courseFolderBase-id;gTableView=gTableLevel=-1;}
+    else if(gTableView>=0&&id==-1){if(gTableLevel>=0)gTableLevel=-1;else gTableView=-1;} // out of a level, then out of the table
     else if(id<=levelRowBase){gTableLevel=levelRowBase-id;}
     else if(id<=tableRowBase){gTableView=tableRowBase-id;gTableLevel=-1;}
     else if(back){if(!gSongFolders.back())return false;}
