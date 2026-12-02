@@ -36,6 +36,7 @@ ctest --test-dir Build-Release -C Release --output-on-failure
 - `Build-Release/` is the main (deliverable) build folder as of 2026-11-18: the user-facing exe is `Build-Release/Release/BmsPlayer.exe`, built there in Release config — update the deliverable only there, and don't create feature-named executables. `build-rmlui-song-list/` is FROZEN as of 2026-11-09: do not build into it or overwrite its `BmsPlayer.exe`. If the deliverable exe is locked by a running process, do not kill it or ship under another name — tell the user. Scratch build dirs and test exes are exempt.
 - Small edits: don't auto-commit. Medium+ work (features, structural or multi-file changes): after implementing and verifying, commit only the related changes. Check `git status` and the staged diff first; never commit build outputs, distribution ZIPs, personal song folders (`Songs/`), or temp test output.
 - Summarize what you changed in the reply.
+- Deployment/upload/push/release target: the only GitHub repository is https://github.com/melon1q/Soluthm. Never push or publish to any other repository (e.g. the old `BMS-Emulator`); check `git remote -v` before pushing.
 
 ## Architecture
 
