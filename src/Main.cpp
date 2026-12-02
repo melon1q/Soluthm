@@ -29,6 +29,7 @@ bool skinGearForMode(int gearMode);
 #include "TargetScore.h"
 #include "LaneOption.h"
 #include "Course.h"
+#include "Favorites.h"
 #include "Replay.h"
 #include "DifficultyTableFetch.h"
 #include "KeyProfiles.h"
@@ -1927,6 +1928,7 @@ void showSelectedChartErrors() {
     MessageBoxW(gWindow, details.c_str(), title.c_str(), MB_OK | (chart.playable ? MB_ICONINFORMATION : MB_ICONWARNING));
 }
 
+#include "FavoriteHost.inl"
 void setSongRowText(size_t index, int rowIndex) {
     const auto& groups = gSongSelection.groups();
     if (index >= groups.size()) return;
@@ -1934,7 +1936,7 @@ void setSongRowText(size_t index, int rowIndex) {
     if (group.chartIndices.empty()) return;
     const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
     const auto& chart = gCharts[group.chartIndices[variant]];
-    std::wstring title = chart.title;
+    std::wstring title = isFavoriteChart(chart) ? L"* " + chart.title : chart.title; // "*" marks a favorite
     if (!chart.subtitle.empty()) title += L"  " + chart.subtitle;
     std::wstring level = chart.playLevel.empty() ? L"-" : chart.playLevel;
     ListView_SetItemText(gList, rowIndex, 0, level.data());
@@ -1964,7 +1966,8 @@ bms::ui::SongEntryKind navigationKind(int id);
 // difficulty table level, the charts that level lists.
 bool chartMatchesKeyMode(size_t chartIndex) {
     return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
-        bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) && chartInTableLevel(gCharts[chartIndex]);
+        bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) && chartInTableLevel(gCharts[chartIndex]) &&
+        chartInFavorites(gCharts[chartIndex]);
 }
 bool groupMatchesSearch(const bms::ui::SongGroup& group) {
     if (gSongSearch.empty()) return true;
@@ -2034,13 +2037,16 @@ void rebuildSongRows(int preferred = -1) {
     if(gLibrarySources.configured())gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);else gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
     if(gLibrarySources.configured())setText(gFolder,gLibrarySources.roots.empty()?L"곡 폴더: (없음)":gSongFolders.isRoot()?L"곡 폴더: ROOT":L"곡 폴더: "+gSongFolders.location().wstring());
     rebuildTableLevels();
-    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0;
+    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0, inFavorites=gFavoriteFolder;
     if(inTable)setText(gFolder,tableLocationText());
     if(inCourses)setText(gFolder,courseFolderLocationText());
+    if(inFavorites)setText(gFolder,L"즐겨찾기 (F8로 곡을 넣고 뺍니다)");
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
     if(inCourses) {
         folderRow(-1,L"UP");
         for(const auto& entry:courseFolderEntries(gCourseFolder))folderRow(courseRowId(entry.table,entry.index),courseRowLabel(*entry.course,tableDisplayName(gTables[static_cast<size_t>(entry.table)])));
+    } else if(inFavorites) {
+        folderRow(-1,L"UP"); // then the favorite songs, listed like any song group (the filter is chartInFavorites)
     } else if(inTable) {
         folderRow(-1,L"UP");
         if(gTableLevel<0) {
@@ -2053,7 +2059,7 @@ void rebuildSongRows(int preferred = -1) {
         // Difficulty tables sit beside ALL SONGS at the root (not yet downloaded tables are not listed).
         if(gSongFolders.isRoot())for(size_t i=0;i<gTables.size();++i)if(!gTables[i].table.name.empty())folderRow(tableRowBase-int(i),tableDisplayName(gTables[i]));
         // The course folders sit beside them: every course of the tables, and the class (dan) courses.
-        if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));}
+        if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));folderRow(favoriteFolderId,favoriteFolderLabel());}
         for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
     }
     int selectedRow = -1;
@@ -2065,7 +2071,7 @@ void rebuildSongRows(int preferred = -1) {
         const auto& group = groups[i];
         // A table level lists charts from the whole library; a table's level list has no charts.
         if ((inTable && gTableLevel < 0) || inCourses) break;
-        if (group.chartIndices.empty() || (!inTable && !gSongFolders.accepts(gCharts[group.chartIndices.front()].path)) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
+        if (group.chartIndices.empty() || ((!inTable && !inFavorites) && !gSongFolders.accepts(gCharts[group.chartIndices.front()].path)) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
         if (!groupMatchesKeyMode(group) || !groupMatchesSearch(group)) continue;
         normalizeGroupVariantForKeyMode(i);
         shown.push_back(i);
@@ -2109,7 +2115,10 @@ bool navigateSongFolder(bool back=false) {
     const int id=back?-1:int(item.lParam);
     // Course rows and folders first: their IDs are below the level and table rows' too.
     if(!back&&id>courseFolderBase&&id<=courseRowBase){startCourseByCode(courseRowBase-id);return true;}
-    if(gCourseFolder>=0&&id==-1)gCourseFolder=-1;
+    // The FAVORITE folder's ID is below the course folders' (the test for those is id<=courseFolderBase), so it goes first.
+    if(gFavoriteFolder&&id==-1)gFavoriteFolder=false;
+    else if(!back&&id==favoriteFolderId){gFavoriteFolder=true;gCourseFolder=gTableView=gTableLevel=-1;}
+    else if(gCourseFolder>=0&&id==-1)gCourseFolder=-1;
     else if(!back&&id<=courseFolderBase){gCourseFolder=courseFolderBase-id;gTableView=gTableLevel=-1;}
     else if(gTableView>=0&&id==-1){if(gTableLevel>=0)gTableLevel=-1;else gTableView=-1;} // out of a level, then out of the table
     else if(id<=levelRowBase){gTableLevel=levelRowBase-id;}
@@ -4609,8 +4618,28 @@ COLORREF songDifficultyColor(const bms::Chart& chart) {
     return RGB(248, 113, 113);
 }
 
+// F8: adds the selected chart to the favorites, or removes it.
+void toggleSelectedFavorite() {
+    const int index = selectedIndex();
+    if (index < 0 || index >= static_cast<int>(gCharts.size())) { setStatus(L"즐겨찾기에 넣을 곡을 먼저 고르세요."); return; }
+    const auto& chart = gCharts[static_cast<size_t>(index)];
+    if (!bms::FavoriteSet::hasHash(chart.md5, chart.sha256)) { setStatus(L"이 채보는 해시를 알 수 없어 즐겨찾기에 넣을 수 없습니다."); return; }
+    auto& favorites = favoriteSet();
+    const bool added = favorites.toggle(chart.md5, chart.sha256);
+    const bool saved = favorites.save(favoritesFile());
+    const std::wstring title = chart.title;
+    rebuildSongRows(selectedGroupIndex()); // the "*" mark, the FAVORITE count, and a removed song leaves the FAVORITE folder
+    setStatus((added ? L"즐겨찾기에 넣었습니다: " : L"즐겨찾기에서 뺐습니다: ") + title + (saved ? L"" : L"  (favorites.txt를 저장하지 못했습니다)"));
+}
+
 bool handleBrowseShortcut(UINT message, WPARAM key, LPARAM flags) {
     if (message != WM_KEYDOWN && message != WM_KEYUP) return false;
+    if (key == VK_F8) {
+        if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
+        if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
+        if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && !gLoading) toggleSelectedFavorite();
+        return true;
+    }
     // F6 / F7 watch the selected chart's best or latest replay.
     if (key == VK_F6 || key == VK_F7) {
         if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;

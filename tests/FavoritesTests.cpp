@@ -1,0 +1,47 @@
+// Favorite charts: the hash keys, the toggle and the file.
+#include "Favorites.h"
+
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+
+namespace {
+int failures = 0;
+void check(bool ok, const char* what) {
+    if (!ok) { ++failures; std::cerr << "FAIL: " << what << "\n"; }
+}
+const std::wstring md5(32, L'a'), md5Upper(32, L'A'), other(32, L'b'), sha(64, L'c');
+} // namespace
+
+int main() {
+    bms::FavoriteSet set;
+    check(!set.contains(md5, sha) && set.size() == 0, "empty at first");
+    check(set.toggle(md5, sha) && set.contains(md5, sha) && set.size() == 1, "toggled on, stored once under the SHA-256");
+    check(set.contains(L"", sha) && set.contains(md5, L"") == false, "SHA-256 alone finds it; the MD5 alone does not (only the SHA-256 was stored)");
+    check(!set.toggle(md5, sha) && !set.contains(md5, sha) && set.size() == 0, "toggled off");
+
+    check(set.toggle(md5, L"") && set.contains(md5Upper, L"") && set.size() == 1, "MD5 is the fallback key, case does not matter");
+    check(set.contains(md5, sha), "a chart that later gets a SHA-256 still matches by its MD5");
+    check(!set.toggle(md5, sha) && set.size() == 0, "removing by either hash clears both keys");
+
+    check(!set.toggle(L"", L"") && set.size() == 0, "a chart with no hash is never added");
+    check(!set.toggle(L"not-hex!", L"") && set.size() == 0 && !bms::FavoriteSet::hasHash(L"zz", L""), "text that is not a hash is no key");
+    check(bms::FavoriteSet::hasHash(md5, L"") && bms::FavoriteSet::hasHash(L"", sha), "hasHash");
+
+    set.toggle(md5, sha);
+    set.toggle(other, L"");
+    const auto file = std::filesystem::temp_directory_path() / L"soluthm-favorites-test" / L"favorites.txt";
+    std::filesystem::remove_all(file.parent_path());
+    check(set.save(file) && std::filesystem::exists(file), "saved (the folder is created)");
+    bms::FavoriteSet loaded;
+    check(loaded.load(file) && loaded.size() == 2 && loaded.contains(md5, sha) && loaded.contains(other, L"") && !loaded.contains(L"", L""), "loaded back");
+
+    { std::ofstream out(file, std::ios::binary | std::ios::trunc); out << "sha256:" << std::string(64, 'd') << "\r\njunk\r\nmd5:xyz\r\n\r\nmd5:" << std::string(32, 'e') << "\r\n"; }
+    check(loaded.load(file) && loaded.size() == 2 && loaded.contains(L"", std::wstring(64, L'd')) && loaded.contains(std::wstring(32, L'e'), L""), "bad lines are skipped, CRLF is fine");
+    bms::FavoriteSet missing;
+    check(!missing.load(file.parent_path() / L"none.txt") && missing.size() == 0, "a missing file is an empty set");
+    std::filesystem::remove_all(file.parent_path());
+
+    if (failures == 0) std::cout << "BmsFavoritesTests passed\n";
+    return failures == 0 ? 0 : 1;
+}
