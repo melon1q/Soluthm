@@ -134,6 +134,20 @@ bool playerLaneOptionTests() {
     expect(laneOptionFromInt(4) == LaneOption::HRandom && laneOptionFromInt(5) == LaneOption::AllScr &&
            laneOptionFromName(L"H-RANDOM") == LaneOption::HRandom && laneOptionFromName(L"ALL-SCR") == LaneOption::AllScr,
            "H-RANDOM and ALL-SCR take LR2's cells 4 and 5");
+    // R-RANDOM: one rotation for the whole play, never the identity, scratch fixed, every note of a lane moves alike.
+    for (uint64_t seed = 1; seed <= 40; ++seed) {
+        auto rr = make(ChartMode::SevenKey, {{0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 5}, {6, 6}, {7, 7}, {3, 8}});
+        const auto rotated = applyLaneOption(rr, LaneOption::RRandom, seed);
+        const int shift = rotated.empty() ? -1 : (rotated[0] - 1);
+        bool rotation = rotated.size() == 7 && shift >= 1 && shift <= 6 && rr.notes[0].lane == 0 && rr.notes[8].lane == rr.notes[3].lane;
+        for (int i = 0; i < 7 && rotation; ++i) rotation = rotated[static_cast<size_t>(i)] == 1 + (i + shift) % 7 && rr.notes[static_cast<size_t>(i + 1)].lane == rotated[static_cast<size_t>(i)];
+        expect(rotation, "R-RANDOM rotates the keys by 1 to 6 places and leaves the scratch");
+    }
+    auto rrDp = make(ChartMode::FourteenKey, {{9, 0}, {15, 1}, {1, 2}});
+    applyLaneOption(rrDp, LaneOption::RRandom, 3, 1);
+    expect(rrDp.notes[0].lane != 9 && rrDp.notes[0].lane >= 9 && rrDp.notes[1].lane >= 9 && rrDp.notes[2].lane == 1, "2P R-RANDOM rotates the 2P keys only");
+    expect(laneOptionFromInt(6) == LaneOption::RRandom && laneOptionFromInt(7) == LaneOption::Off && laneOptionFromName(L"R-RANDOM") == LaneOption::RRandom,
+           "R-RANDOM is appended after ALL-SCR");
     expect(laneOptionFromInt(3) == LaneOption::SRandom && laneOptionFromInt(9) == LaneOption::Off &&
            laneOptionFromName(L"MIRROR") == LaneOption::Mirror && laneOptionFromName(L"") == LaneOption::Off &&
            std::wstring(laneOptionName(LaneOption::SRandom)) == L"S-RANDOM", "names and stored values");

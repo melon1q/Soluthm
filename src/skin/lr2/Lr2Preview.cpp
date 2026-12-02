@@ -490,8 +490,8 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
 std::optional<int> PlayFrame::buttonState(int id) const noexcept {
     switch(id) {
         case 40: return gaugeCell;
-        case 42: return laneOption;
-        case 43: return laneOption2P;
+        case 42: return laneOption==6?2:laneOption; // R-RANDOM has no LR2 cell; it shows as RANDOM
+        case 43: return laneOption2P==6?2:laneOption2P;
         case 55: return hiSpeedFix;
         case 72: return bgaEnabled?1:0;
         case 77: return targetKind+1; // As on the select screen: cell 0 is "no target".
@@ -540,10 +540,10 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
     // Rival lamps and ranks, and the course stages: Soluthm has neither.
     if((id>=640&&id<=645)||(id>=650&&id<=657)||(id>=580&&id<=584)||(id>=590&&id<=594))return false;
     // Options of the best play: its gauge when known, and the 1P lane option of the best clear (126 OFF,
-    // 127 MIRROR, 128 RANDOM, 129 S-RANDOM, 130/131 H-RANDOM and ALL-SCR, which Soluthm lacks).
+    // 127 MIRROR, 128 RANDOM, 129 S-RANDOM, 130 H-RANDOM, 131 ALL-SCR; R-RANDOM counts as RANDOM).
     // Soluthm has no assist or lane effect choice, so 134 (no effect) is the only lane effect.
     if(id>=118&&id<=123)return songSelected&&bestGauge==id-118; // Groove, survival, death, easy, p-attack, g-attack.
-    if(id>=126&&id<=131)return songSelected&&clearLamp>0&&id==126+bestLaneOption;
+    if(id>=126&&id<=131)return songSelected&&clearLamp>0&&id==126+(bestLaneOption==6?2:bestLaneOption);
     if(id>=134&&id<=137)return songSelected&&clearLamp>0&&id==134;
     if(id>=143&&id<=145)return false; // Extra mode, double battle, SP to DP.
     // The score is always saved; the clear lamp a clear could reach follows the gauge.
@@ -628,8 +628,9 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     switch(id) {
         case 10: return difficultyFilter;
         case 12: return sortMode;
-        case 42: return laneOption;          // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM, ALL-SCR.
-        case 43: return laneOption2P;
+        // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM, ALL-SCR. R-RANDOM (6) has no cell there; it shows as RANDOM.
+        case 42: return laneOption==6?2:laneOption;
+        case 43: return laneOption2P==6?2:laneOption2P;
         case 11: return keyMode;
         // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
         // Soluthm's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
@@ -675,8 +676,8 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 30: return searchEditing?searchText+L"_":searchText;
         case 62: return pick(difficultyFilter,{L"ALL",L"BEGINNER",L"NORMAL",L"HYPER",L"ANOTHER",L"INSANE"});
         case 61: return pick(sortMode,{L"DIRECTORY",L"LEVEL",L"TITLE",L"CLEAR",L"SCORE"});
-        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR"});
-        case 64: return pick(laneOption2P,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR"});
+        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM"});
+        case 64: return pick(laneOption2P,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM"});
         case 65: case 66: return pick(gaugeCell,{L"NORMAL",L"HARD",L"DEATH",L"EASY",L"P-ATTACK",L"G-ATTACK"});
         case 71: return scoreGraph?L"ON":L"OFF";
         case 73: return laneCover>0?L"ON":L"OFF";

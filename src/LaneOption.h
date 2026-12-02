@@ -1,10 +1,12 @@
 #pragma once
-// Lane options applied to a freshly loaded chart before play: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM
-// and ALL-SCR. The order and names follow LR2's random option (select button 42/43, string 63;
-// best-record conditions 126-131), so a stored value is also the LR2 button cell.
+// Lane options applied to a freshly loaded chart before play: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM,
+// ALL-SCR and R-RANDOM. The first six follow LR2's random option (select button 42/43, string 63;
+// best-record conditions 126-131), so a stored value 0-5 is also the LR2 button cell; R-RANDOM (6) is
+// beatoraja's and is appended, because the value is saved in settings, records and replays.
 //  - MIRROR / RANDOM move whole lanes; S-RANDOM places every note on its own lane.
 //  - H-RANDOM is S-RANDOM that also avoids the lanes the previous timing used (no jacks when it can be helped).
 //  - ALL-SCR is S-RANDOM with the scratch lane in the pool: scratch notes land on keys and key notes on the scratch.
+//  - R-RANDOM rotates the key lanes: every lane moves the same number of places to the right (wrapping), 1 to n-1 of them.
 // The 1P option moves the 1P side; the 2P option (LR2 button 43) moves the second side of a 10K/14K chart.
 // Without ALL-SCR the scratch never moves. A single-play chart has no 2P side, so the 2P option does nothing.
 #include "BmsParser.h"
@@ -15,7 +17,7 @@
 #include <vector>
 
 namespace bms {
-enum class LaneOption : int { Off, Mirror, Random, SRandom, HRandom, AllScr, Count };
+enum class LaneOption : int { Off, Mirror, Random, SRandom, HRandom, AllScr, RRandom, Count };
 inline constexpr int laneOptionCount = static_cast<int>(LaneOption::Count);
 
 inline LaneOption laneOptionFromInt(int value) noexcept {
@@ -28,6 +30,7 @@ inline const wchar_t* laneOptionName(LaneOption option) noexcept {
     case LaneOption::SRandom: return L"S-RANDOM";
     case LaneOption::HRandom: return L"H-RANDOM";
     case LaneOption::AllScr: return L"ALL-SCR";
+    case LaneOption::RRandom: return L"R-RANDOM";
     default: return L"OFF";
     }
 }
@@ -61,7 +64,7 @@ inline int laneOptionScratch(const Chart& chart, int side = 0) {
 }
 
 // Moves one side's key notes (with their hidden key sounds and mines) and returns, for MIRROR and
-// RANDOM, the lane each original key lane went to (index = position in laneOptionKeys); empty for the
+// RANDOM and R-RANDOM, the lane each original key lane went to (index = position in laneOptionKeys); empty for the
 // other options. S-RANDOM, H-RANDOM and ALL-SCR pick a lane per note, never one a long note is still
 // holding or one another note already uses at the same moment; a note with no such lane keeps its own.
 // The 2P side draws from its own random stream, so the same seed gives the two sides different results.
@@ -75,9 +78,11 @@ inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_
     }
     const auto isPool = [&](int lane) { return std::find(pool.begin(), pool.end(), lane) != pool.end(); };
     std::mt19937_64 random(side == 0 ? seed : seed ^ 0x9E3779B97F4A7C15ull);
-    if (option == LaneOption::Mirror || option == LaneOption::Random) {
+    if (option == LaneOption::Mirror || option == LaneOption::Random || option == LaneOption::RRandom) {
         std::vector<int> target = keys;
         if (option == LaneOption::Mirror) std::reverse(target.begin(), target.end());
+        else if (option == LaneOption::RRandom) // the n-1 non-trivial rotations, evenly
+            std::rotate(target.begin(), target.begin() + std::uniform_int_distribution<size_t>(1, target.size() - 1)(random), target.end());
         else std::shuffle(target.begin(), target.end(), random);
         const auto map = [&](int& lane) {
             const auto at = std::find(keys.begin(), keys.end(), lane);
