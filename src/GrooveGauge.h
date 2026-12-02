@@ -121,6 +121,12 @@ public:
     }
     void damage(double amount) { if(compatActive_){compat_.mineDamage(static_cast<float>(amount));compatShift_.update(compat_);return;} value_=std::max(0.0,value_-std::max(0.0,amount)); failed_=(authored_?failAtZero_:mode_==GrooveGaugeMode::Hard) && value_<=0; }
     void holdTick(bool pressed) {if(compatActive_){compat_.hcnTick(pressed);compatShift_.update(compat_);}else apply(pressed?TimingJudgement::PGreat:TimingJudgement::Poor,0.5);}
+    // Course play: a stage after the first starts on the gauge the stage before it ended on.
+    void carryValue(double value) {
+        if(!std::isfinite(value))return;
+        if(compatActive_){compat_.setValue(compatibilityKind(),static_cast<float>(value));compatShift_.update(compat_);return;}
+        value_=std::clamp(value,0.0,100.0);failed_=(authored_?failAtZero_:mode_==GrooveGaugeMode::Hard) && value_<=0;
+    }
     double value() const { return compatActive_?compat_.value(compatibilityKind()):value_; }
     GrooveGaugeMode mode() const { return mode_; }
     size_t noteCount() const { return noteCount_; }

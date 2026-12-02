@@ -26,6 +26,7 @@ bool skinGearForMode(int gearMode);
 #include "KeyModeFilter.h"
 #include "TargetScore.h"
 #include "LaneOption.h"
+#include "Course.h"
 #include "DifficultyTableFetch.h"
 #include "KeyProfiles.h"
 #include "KeyLaneMap.h"
@@ -293,6 +294,8 @@ bms::TargetKind gTargetKind{ bms::TargetKind::MyBest };
 bms::LaneOption gLaneOption{ bms::LaneOption::Off }, gPlayLaneOption{ bms::LaneOption::Off };
 // The 2P side's option (10K/14K charts only), set apart like the 1P one.
 bms::LaneOption gLaneOption2P{ bms::LaneOption::Off }, gPlayLaneOption2P{ bms::LaneOption::Off };
+bms::course::Run gCourse;                 // the course being played; Idle outside one (CourseHost.inl)
+bms::course::LibraryIndex gCourseLibrary; // library charts by hash, rebuilt with the table levels
 int gDefaultTargetRate{ bms::initialDefaultTargetRate };
 bool gHasPartialLoadCharts{};
 std::wstring gPartialLoadSummary;
@@ -805,7 +808,7 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, gCourse.active()};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // The autoplay schedule for the chart being played, from where the play starts.
@@ -847,7 +850,7 @@ bool gAccuracyRestartPending=false;
 std::uint64_t gPlaybackGeneration=0;
 void clearAccuracyRestart(){gAccuracyRestartPending=false;++gPlaybackGeneration;}
 void requestAccuracyRestart(TimingJudgement grade){
-    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||!belowAccuracyLimit(gAccuracyLimit,grade))return;
+    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||gCourse.running()||!belowAccuracyLimit(gAccuracyLimit,grade))return;
     gAccuracyRestartPending=true;
     if(!PostMessageW(gWindow,WM_ACCURACY_RESTART,static_cast<WPARAM>(gPlaybackGeneration),0))gAccuracyRestartPending=false;
 }
@@ -954,7 +957,7 @@ void restartSongInformationEntrance();
 RECT playBgaViewport();
 void layoutControls();
 void saveDisplaySettings();
-void beginSelectedChart(bool practice = false, bool autoplay = false);
+void beginSelectedChart(bool practice = false, bool autoplay = false, int chartIndex = -1);
 void beginSongEntry(const bms::Chart&);
 bool songEntryActive();
 bool skipSongEntry();
@@ -1830,6 +1833,7 @@ void refreshSongRow(size_t index) {
 
 bms::ui::SongEntryKind navigationKind(int id);
 #include "DifficultyTableHost.inl"
+#include "CourseHost.inl"
 // The song list's filters: key mode (Tab, LR2 button 11), difficulty (LR2 button 10) and, inside a
 // difficulty table level, the charts that level lists.
 bool chartMatchesKeyMode(size_t chartIndex) {
@@ -1861,19 +1865,26 @@ void rebuildSongRows(int preferred = -1) {
     if(gLibrarySources.configured())gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);else gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
     if(gLibrarySources.configured())setText(gFolder,gLibrarySources.roots.empty()?L"곡 폴더: (없음)":gSongFolders.isRoot()?L"곡 폴더: ROOT":L"곡 폴더: "+gSongFolders.location().wstring());
     rebuildTableLevels();
-    const bool inTable=gTableView>=0;
+    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0;
     if(inTable)setText(gFolder,tableLocationText());
+    if(inCourses)setText(gFolder,courseFolderLocationText());
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
-    if(inTable) {
+    if(inCourses) {
+        folderRow(-1,L"UP");
+        for(const auto& entry:courseFolderEntries(gCourseFolder))folderRow(courseRowId(entry.table,entry.index),courseRowLabel(*entry.course,tableDisplayName(gTables[static_cast<size_t>(entry.table)])));
+    } else if(inTable) {
         folderRow(-1,L"UP");
         if(gTableLevel<0) {
             const auto& loaded=gTables[static_cast<size_t>(gTableView)];
             for(size_t i=0;i<loaded.levels.size();++i)folderRow(levelRowBase-int(i),tableLevelLabel(loaded,loaded.levels[i]));
+            for(size_t i=0;i<loaded.table.courses.size()&&i<size_t(courseCodeStride);++i)folderRow(courseRowId(gTableView,int(i)),courseRowLabel(loaded.table.courses[i]));
         }
     } else {
         if(gLibrarySources.configured()?!gLibrarySources.roots.empty():!gCurrentFolder.empty()){if(!gSongFolders.isRoot())folderRow(-1,L"UP");else folderRow(-2,L"ALL SONGS");}
         // Difficulty tables sit beside ALL SONGS at the root (not yet downloaded tables are not listed).
         if(gSongFolders.isRoot())for(size_t i=0;i<gTables.size();++i)if(!gTables[i].table.name.empty())folderRow(tableRowBase-int(i),tableDisplayName(gTables[i]));
+        // The course folders sit beside them: every course of the tables, and the class (dan) courses.
+        if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));}
         for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
     }
     int selectedRow = -1;
@@ -1883,7 +1894,7 @@ void rebuildSongRows(int preferred = -1) {
     for (size_t i = 0; i < groups.size(); ++i) {
         const auto& group = groups[i];
         // A table level lists charts from the whole library; a table's level list has no charts.
-        if (inTable && gTableLevel < 0) break;
+        if ((inTable && gTableLevel < 0) || inCourses) break;
         if (group.chartIndices.empty() || (!inTable && !gSongFolders.accepts(gCharts[group.chartIndices.front()].path)) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
         if (!groupMatchesKeyMode(group)) continue;
         normalizeGroupVariantForKeyMode(i);
@@ -1915,7 +1926,11 @@ bool navigateSongFolder(bool back=false) {
     if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
     gSongFolders.remember(std::max(0,row));
     const int id=back?-1:int(item.lParam);
-    if(gTableView>=0&&id==-1){if(gTableLevel>=0)gTableLevel=-1;else gTableView=-1;} // out of a level, then out of the table
+    // Course rows and folders first: their IDs are below the level and table rows' too.
+    if(!back&&id>courseFolderBase&&id<=courseRowBase){startCourseByCode(courseRowBase-id);return true;}
+    if(gCourseFolder>=0&&id==-1)gCourseFolder=-1;
+    else if(!back&&id<=courseFolderBase){gCourseFolder=courseFolderBase-id;gTableView=gTableLevel=-1;}
+    else if(gTableView>=0&&id==-1){if(gTableLevel>=0)gTableLevel=-1;else gTableView=-1;} // out of a level, then out of the table
     else if(id<=levelRowBase){gTableLevel=levelRowBase-id;}
     else if(id<=tableRowBase){gTableView=tableRowBase-id;gTableLevel=-1;}
     else if(back){if(!gSongFolders.back())return false;}
@@ -2300,6 +2315,7 @@ void focusBrowseInput(bool activateWindow = false) {
 void showBrowseView() {
     if (gLoading) { if(gLoadResult.playback)gPlaybackLoad.cancel();gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
     const bool leavingResult = gShowingResult;
+    const bool courseNext = courseLeaving(leavingResult); // the next stage of a course follows this result
     gShowingResult = false;
     gSongIntro.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2369,6 +2385,9 @@ void showBrowseView() {
     ShowWindow(gResultNext, SW_HIDE);
     for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     setStatus(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.");
+    if (!gCourseStatus.empty()) { setStatus(gCourseStatus); gCourseStatus.clear(); }
+    // Between stages nothing refreshes the song list: the stages are library indices (checked again as the next one starts).
+    if (courseNext) { PostMessageW(gWindow, WM_COURSE_NEXT, 0, 0); return; }
     if (gList && ListView_GetItemCount(gList) > 0)
         ListView_RedrawItems(gList, 0, ListView_GetItemCount(gList) - 1);
     updateSelection();
@@ -2383,11 +2402,12 @@ void startSelectedChartFromEnter() {
     else beginSelectedChart(false, (GetKeyState(VK_CONTROL) & 0x8000) != 0);
 }
 
-void beginSelectedChart(bool practice, bool autoplay) {
-    if(selectedIndex()>=0)gSongIndexWorker.cancel();
-    if(navigateSongFolder())return;
+void beginSelectedChart(bool practice, bool autoplay, int chartIndex) {
+    const bool direct = chartIndex >= 0; // a course stage: the chart is given, not the list's selection
+    if(direct||selectedIndex()>=0)gSongIndexWorker.cancel();
+    if(!direct&&navigateSongFolder())return;
     if (gSettingsWindow || gLoading) return;
-    const int index = selectedIndex();
+    const int index = direct ? chartIndex : selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
     if(!bms::gameplayModeAllowed(gCharts[index])){setStatus(bms::gameplayModeBlockReason(gCharts[index]));return;}
     clearSongListHeldKey();
@@ -2406,7 +2426,7 @@ void beginSelectedChart(bool practice, bool autoplay) {
         decided=true;
     // With an LR2 decide screen next, the screen changes at once with the decide sound: waiting for the
     // select fade put the entry screen about half a second behind its sound.
-    } else if(gLr2SelectActive&&gLr2SelectScene&&gLr2SelectScene->fadeoutMilliseconds()>0&&!gNoInputBenchmark&&
+    } else if(!direct&&gLr2SelectActive&&gLr2SelectScene&&gLr2SelectScene->fadeoutMilliseconds()>0&&!gNoInputBenchmark&&
               !(gIntroEnabled&&!gLr2DecideFile.empty())&&
               SetTimer(gWindow,ID_LR2_SELECT_FADE,static_cast<UINT>(gLr2SelectScene->fadeoutMilliseconds()),nullptr)) {
         gLr2SelectFadeAt=std::chrono::steady_clock::now();

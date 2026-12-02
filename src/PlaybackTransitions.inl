@@ -102,7 +102,8 @@ void finishPlayback() {
     // beatoraja: playstop when the play is quit, otherwise clear / fail as the result opens.
     auto resultSound = bms::SystemSound::ResultFail;
     {
-        const auto outcome = bms::playOutcome(gGrooveGauge.clearConditionMet(), gGrooveGauge.depleted(), gPlayAbandoned);
+        auto outcome = bms::playOutcome(gGrooveGauge.clearConditionMet(), gGrooveGauge.depleted(), gPlayAbandoned);
+        courseStageFinished(outcome);
         gResultGaugeCleared = outcome.cleared;
         gResultGaugeFailed = outcome.failed;
         // playstop already sounded when the play failed; the result itself is clear or fail.
@@ -288,6 +289,7 @@ void restartPlayback() {
     gFrameStatistics.reset();
     // A failed play goes on to its result; the song it would restart is already released.
     if (!gPlaying || gLoading || gFailureEndingStarted || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
+    if (gCourse.running()) { setStatus(L"코스에서는 곡을 다시 시작할 수 없습니다."); return; } // the stages are one run
     if(gAudio.isRunning()&&!gAudio.isPaused()&&!gAudio.pause())gAudio.stop();
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     gPaused = false;
@@ -356,6 +358,7 @@ void restartPlayback() {
 }
 
 void adjustPausedSetting(WPARAM key) {
+    if ((key == VK_F1 || key == VK_F2) && gCourse.running() && gCourse.constraints().noSpeed) return; // no_speed
     if (key == VK_F1 || key == VK_F2) {
         gNoteSpeed = std::clamp(gNoteSpeed + (key == VK_F2 ? 0.25 : -0.25), 0.5, 10.0);
         saveDisplaySettings();

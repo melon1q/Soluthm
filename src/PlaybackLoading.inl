@@ -24,6 +24,10 @@ bool prepareSelectedChartData(bool deferred=false) {
     gPlayLaneOption = gLaneOption;
     gPlayLaneOption2P = gLaneOption2P;
     const uint64_t laneSeed = (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
+    if (gCourse.running()) { // a class course limits what the lane options may do
+        gPlayLaneOption = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption)));
+        gPlayLaneOption2P = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption2P)));
+    }
     bms::applyLaneOption(playingChart, gPlayLaneOption, laneSeed);
     bms::applyLaneOption(playingChart, gPlayLaneOption2P, laneSeed, 1);
     if (gPractice.enabled) {
@@ -39,8 +43,11 @@ bool prepareSelectedChartData(bool deferred=false) {
     gFeedback.reset();
     gPlayAbandoned=false;
     resetFailureEnding();
-    bms::configurePlaybackGauge(gGrooveGauge,gCharts[index],gGrooveGaugeMode,gPractice.enabled);
-    if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
+    // A class course has no EASY gauge.
+    const auto gaugeMode=gCourse.running()&&gCourse.constraints().grade&&gGrooveGaugeMode==GrooveGaugeMode::Easy?GrooveGaugeMode::Normal:gGrooveGaugeMode;
+    bms::configurePlaybackGauge(gGrooveGauge,gCharts[index],gaugeMode,gPractice.enabled);
+    if(gChartOptions.gaugeAuthored&&!gCourse.running())gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
+    courseCarryGauge();
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
         const auto layout=bms::chartLayout(gCharts[gActiveChartIndex],0,68,104);

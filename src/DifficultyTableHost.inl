@@ -57,6 +57,8 @@ void rebuildTableLevels(bool force = false) {
     lastData = gCharts.data(); lastSize = gCharts.size(); lastTables = gTables.size();
     std::set<std::wstring> md5, sha256;
     for (const auto& chart : gCharts) { if (!chart.md5.empty()) md5.insert(chart.md5); if (!chart.sha256.empty()) sha256.insert(chart.sha256); }
+    gCourseLibrary.clear();
+    for (size_t i = 0; i < gCharts.size(); ++i) gCourseLibrary.add(static_cast<int>(i), gCharts[i].md5, gCharts[i].sha256, gCharts[i].playable);
     for (auto& loaded : gTables) loaded.levels = bms::table::levelViews(loaded.table, md5, sha256);
     if (gTableView >= static_cast<int>(gTables.size())) gTableView = gTableLevel = -1;
     if (gTableView >= 0 && gTableLevel >= static_cast<int>(gTables[static_cast<size_t>(gTableView)].levels.size())) gTableLevel = -1;

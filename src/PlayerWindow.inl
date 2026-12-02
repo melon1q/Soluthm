@@ -149,6 +149,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         rebuildPartialLoadSummary();rebuildChartRecordKeys();buildSongGroups();int preferred=restoreLibraryChart(selected);
         rebuildSongRows(preferred);gLibraryIndexStatus=gLibrarySources.roots.empty()?L"곡 폴더: (없음) · F2 또는 기타 설정에서 폴더를 등록하세요.":update->warnings.empty()?L"곡 라이브러리 확인 완료":update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;
     }
+    case WM_COURSE_NEXT: startCourseStage();return 0;
     case WM_PLAY_CHART_READY: acceptPlaybackChart(static_cast<std::uintptr_t>(wParam));return 0;
     case WM_AUTO_JUDGE_SUGGEST: {
         const int current = gTimingOffsets.judgeMs, suggested = gAutoJudgeSuggestion;
@@ -341,6 +342,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 gBgaBackplateDirty=true;saveDisplaySettings();InvalidateRect(window,nullptr,FALSE);return 0;
             }
             if (wParam == VK_RETURN) return 0;
+            if ((wParam == VK_F1 || wParam == VK_F2) && gCourse.running() && gCourse.constraints().noSpeed) return 0; // no_speed
             if (wParam == VK_F1 || wParam == VK_F2) {
                 const double delta = (wParam == VK_F2) ? 0.25 : -0.25;
                 gNoteSpeed = std::clamp(gNoteSpeed + delta, 0.5, 10.0);
