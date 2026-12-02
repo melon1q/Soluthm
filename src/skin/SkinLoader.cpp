@@ -316,6 +316,19 @@ void validate(SkinPackage& p,const Limits& l) {
                 }
             }
             if(e.kind!=ElementKind::Sprite&&e.sprite)fail(ErrorCode::InvalidScreen,e.id,"Grid only belongs to a sprite");
+            if(e.spritePlayback) {
+                const auto& animation=*e.spritePlayback;
+                if(!e.sprite||!e.source||!std::isfinite(animation.cycleSeconds)||animation.cycleSeconds<=0||
+                   (animation.timer!=0&&animation.timer!=40&&animation.timer!=41&&animation.timer!=46))
+                    fail(ErrorCode::InvalidScreen,e.id,"Invalid sprite playback");
+                const auto& grid=*e.sprite;
+                const auto& source=*e.source;
+                const auto& resource=p.resources.at(e.resource);
+                if(source.width!=grid.frameWidth||source.height!=grid.frameHeight||
+                   source.x+double(grid.frameWidth)*grid.columns>resource.width||
+                   source.y+double(grid.frameHeight)*grid.rows>resource.height)
+                    fail(ErrorCode::InvalidScreen,e.id,"Animated sprite frames exceed image");
+            }
         }
         std::stable_sort(s.elements.begin(),s.elements.end(),[](const auto& a,const auto& b){return a.z<b.z;});
     }

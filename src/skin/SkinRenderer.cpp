@@ -101,6 +101,7 @@ struct SkinRenderer::Impl {
         CompiledBinding binding;std::string display;std::wstring wide;std::shared_ptr<Font> font;
         std::vector<AnimationTrack> animations;bool text{},initialized{};
         std::size_t beatorajaTimer = beatorajaTimerIds.size();
+        std::size_t spriteTimer = beatorajaTimerIds.size();
         double beatorajaFirstFrame{},beatorajaLastFrame{},beatorajaLoopStart{};
         COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
         bms::ui::Anchors anchors;bool gearLayouts{};
@@ -384,6 +385,10 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             layer.animations=parseAnimations(layer.element.extensions);
             const auto timerId=layer.element.extensions[L"beatorajaTimer"].num(-1);
             layer.beatorajaTimer=std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),timerId)-beatorajaTimerIds.begin();
+            if(layer.element.spritePlayback){
+                const auto timer=layer.element.spritePlayback->timer;
+                layer.spriteTimer=std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),timer)-beatorajaTimerIds.begin();
+            }
             layer.beatorajaFirstFrame=layer.element.extensions[L"beatorajaFirstFrame"].num(0);
             layer.beatorajaLastFrame=layer.element.extensions[L"beatorajaLastFrame"].num(0);
             layer.beatorajaLoopStart=layer.element.extensions[L"beatorajaLoopStart"].num(0);
@@ -446,9 +451,27 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     const double now=impl_->animNow();
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;
+        const bool nativeForeground=e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo";
+        const bool foreground=impl_->screen==ScreenKind::Play&&
+            (impl_->gear.mode==0?e.afterPlayfield.value_or(nativeForeground):nativeForeground);
+        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;
+        auto source=layer.source;
+        if(e.spritePlayback&&e.sprite){
+            const double age=layer.spriteTimer<beatorajaTimerIds.size()?impl_->beatorajaTimerAges[layer.spriteTimer]:now;
+            if(age>0){
+                const auto& grid=*e.sprite;
+                const double cycle=e.spritePlayback->cycleSeconds;
+                const auto count=grid.columns*grid.rows;
+                const auto frame=std::min(count-1,static_cast<unsigned>(std::fmod(age,cycle)*count/cycle));
+                const float dx=float((frame%grid.columns)*grid.frameWidth);
+                const float dy=float((frame/grid.columns)*grid.frameHeight);
+                source.left+=dx;source.right+=dx;
+                source.top+=dy;source.bottom+=dy;
+            }
+        }
         const auto drawBitmap=[&](const SkinRect& destination,float opacity,D2D1_BITMAP_INTERPOLATION_MODE interpolation){
             if(layer.rounded){auto params=D2D1::LayerParameters();params.geometricMask=layer.rounded.Get();params.maskTransform=D2D1::Matrix3x2F::Scale(float(destination.width/layer.roundedWidth),float(destination.height/layer.roundedHeight))*D2D1::Matrix3x2F::Translation(float(destination.x),float(destination.y));t->PushLayer(params,layer.roundedLayer.Get());}
-            t->DrawBitmap(layer.bitmap.Get(),rect(destination),opacity,interpolation,&layer.source);
+            t->DrawBitmap(layer.bitmap.Get(),rect(destination),opacity,interpolation,&source);
             if(layer.rounded)t->PopLayer();
         };
         const bool usesBeatorajaTimer=layer.beatorajaTimer<beatorajaTimerIds.size();
@@ -462,8 +485,6 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
                 animationTime=loop==end?end:loop+std::fmod(animationTime-loop,end-loop);
             if(animationTime<layer.beatorajaFirstFrame)continue;
         }
-        const bool foreground=impl_->screen==ScreenKind::Play&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo");
-        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;
         // Per key mode geometry/visibility (extensions.gearModes.<mode>); elements hidden in the base layout stay hidden unless a mode shows them.
         const bool gearModeActive=impl_->screen==ScreenKind::Play&&impl_->gear.active&&impl_->gear.mode>0;
         const auto& modeGeometry=e.extensions[L"gearModes"][gearModeName(gearModeActive?impl_->gear.mode:0)];
@@ -572,6 +593,7 @@ bool SkinRenderer::updateBox(std::string_view mode,const std::uint32_t* pixels,u
 bool SkinRenderer::animating() const noexcept {
     if(!impl_)return false;
     for(const auto& layer:impl_->layers){
+        if(layer.element.spritePlayback)return true;
         if(layer.beatorajaTimer<beatorajaTimerIds.size()){
             const double age=impl_->beatorajaTimerAges[layer.beatorajaTimer];
             if(age>=0&&(layer.beatorajaFirstFrame>0||layer.beatorajaLoopStart<0||!layer.animations.empty()))

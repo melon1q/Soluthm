@@ -3,6 +3,7 @@
 #include <windows.h>
 
 namespace soluthm::skin {
+enum class SkinDrawPass { All, BeforeNotes, AfterNotes };
 // UI-thread host for one externally selected package. Existing game UI stays active.
 class SkinApplication {
 public:
@@ -44,7 +45,7 @@ public:
     // Reference select slots: speed=0, judgement=1, gauge=2; -1 outside visible slots.
     int selectShortcutAt(double x,double y,int width,int height) const noexcept;
     // GDI paths: transparent cached overlay, readback only on changed content/size/screen.
-    bool drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot) noexcept;
+    bool drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot,SkinDrawPass pass=SkinDrawPass::All) noexcept;
     // GPU gameplay path: update before BeginDraw; draw inside the presenter's draw transaction.
     bool prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept;
     bool drawGpu(float width,float height) const noexcept;

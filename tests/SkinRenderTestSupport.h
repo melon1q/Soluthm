@@ -29,10 +29,10 @@ struct Surface {
         hr(factory->CreateDxgiSurfaceRenderTarget(surface.Get(),D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
             D2D1::PixelFormat(d.Format,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&target));
     }
-    Bytes render(const SkinRenderer& renderer) {
+    Bytes render(const SkinRenderer& renderer,bool foregroundOnly=false,bool skipForeground=false) {
         target->BeginDraw();target->Clear(D2D1::ColorF(0,0,0,1));
         const auto previous=D2D1::Matrix3x2F::Translation(7,9);target->SetTransform(previous);
-        require(renderer.draw(float(width),float(height)),"draw failed");
+        require(renderer.draw(float(width),float(height),foregroundOnly,skipForeground),"draw failed");
         D2D1_MATRIX_3X2_F after;target->GetTransform(&after);
         require(after._31==7&&after._32==9,"caller transform not restored");
         hr(target->EndDraw());

@@ -37,6 +37,7 @@ struct SkinResource {
     std::uint32_t width{}, height{}; // metadata only; no texture or registered font
 };
 struct SpriteGrid { std::uint32_t frameWidth{}, frameHeight{}, columns{}, rows{}; };
+struct SpritePlayback { double cycleSeconds{}; int timer{}; };
 struct SkinRect { double x{}, y{}, width{}, height{}; };
 struct SkinTint { std::uint8_t r=255, g=255, b=255, a=255; };
 using SkinValue = std::variant<std::monostate,std::string,std::int64_t,double,bool>;
@@ -75,6 +76,8 @@ struct SkinElement {
     SkinValue defaultValue;
     std::int32_t z{};
     std::optional<SpriteGrid> sprite;
+    std::optional<SpritePlayback> spritePlayback;
+    std::optional<bool> afterPlayfield;
     // Reserved declarative data only. No callbacks, scripts, or animation executor.
     bms::JsonValue extensions;
 };

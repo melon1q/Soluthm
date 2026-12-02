@@ -115,8 +115,9 @@ int wmain(int argc, wchar_t** argv) {
         write(root / L"lanes.json", R"({
           "type":0, "w":1280, "h":720,
           "source":[{"id":"atlas","path":"parts/frame-a.png"}],
-          "image":[{"id":"key","src":"atlas","w":4,"h":4,"divy":2},
+          "image":[{"id":"key","src":"atlas","w":4,"h":4,"divy":2,"cycle":400,"timer":41},
                    {"id":"scratch","src":"atlas","x":4,"w":4,"h":4}],
+          "bga":{"id":"movie"},
           "note":{"id":"lanes","size":[12],
             "note":["key","key","key","key","key","key","key","scratch"],
             "lnbody":["scratch"],"lnbodyActive":["key"],
@@ -126,11 +127,15 @@ int wmain(int argc, wchar_t** argv) {
               {"x":688,"w":32},{"x":720,"w":40},{"x":760,"w":64}
             ]
           },
-          "destination":[{"id":"lanes"}]
+          "destination":[{"id":"key","dst":[{"x":20,"y":40,"w":200,"h":100}]},
+                         {"id":"movie","dst":[{"x":850,"y":200,"w":350,"h":250}]},
+                         {"id":"lanes"},
+                         {"id":"scratch","dst":[{"x":760,"y":40,"w":64,"h":80}]}]
         })");
         const auto lanes = beatoraja::convert(root / L"lanes.json");
-        check(bool(lanes.loaded), "note-only 7KEY skin loads");
-        const auto& playfield = lanes.loaded.package->screens.at(ScreenKind::Play).playfield;
+        check(bool(lanes.loaded), "7KEY playfield skin loads");
+        const auto& laneScreen = lanes.loaded.package->screens.at(ScreenKind::Play);
+        const auto& playfield = laneScreen.playfield;
         check(playfield && playfield->top == 120 && playfield->judgeY == 620, "playfield coordinate conversion");
         check(playfield->lanes[0].x == 760 && playfield->lanes[0].width == 64 &&
               playfield->lanes[1].x == 504 && playfield->lanes[2].width == 32, "scratch-last input reordered to parser indices");
@@ -139,6 +144,15 @@ int wmain(int argc, wchar_t** argv) {
         const auto crop = [&](NotePart part) { return keyImages[static_cast<std::size_t>(part)]->source; };
         check(crop(NotePart::LongBody).x == 4 && crop(NotePart::HeldBody).x == 0 &&
               crop(NotePart::HeldBody).height == 2, "inactive and active long-note atlas crops");
+        const auto& layers = laneScreen.elements;
+        check(layers.size() == 3 && layers.front().afterPlayfield == false && layers.back().afterPlayfield == true,
+              "destination order determines note layer passes");
+        const auto& viewport = layers[1];
+        check(viewport.id == "play-bga-viewport" && viewport.x == 850 && viewport.y == 270 &&
+              viewport.width == 350 && viewport.height == 250 && viewport.opacity == 0, "BGA viewport conversion");
+        check(layers.front().sprite && layers.front().sprite->rows == 2 &&
+              layers.front().spritePlayback && layers.front().spritePlayback->timer == 41 &&
+              layers.front().spritePlayback->cycleSeconds == 0.4, "sprite grid, cycle and source timer");
 
         write(root / L"incomplete-lanes.json", R"({
           "type":0,"note":{"id":"lanes","dst":[{"x":10,"y":100,"w":40,"h":500}]},

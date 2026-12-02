@@ -171,6 +171,7 @@ struct SkinApplication::Impl {
     bool judgementRainbow{},needsText=true,imageHud{};
     double judgementOffset{},anchorX{},anchorY{},anchorWidth{},anchorHeight{};
     ScreenKind cachedScreen{};
+    SkinDrawPass cachedPass=SkinDrawPass::All;
     std::uint64_t readbacks{};
     int attemptedWidth{},attemptedHeight{};
     void resize(int w,int h) {
@@ -346,7 +347,7 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
     return error_;
 }
 void SkinApplication::releaseGpu() noexcept {if(impl_){impl_->gpu.unload();impl_->gpuTarget.Reset();impl_->gpuFailed=false;}}
-bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot) noexcept {
+bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot,SkinDrawPass pass) noexcept {
     if(!destination||!snapshot.active()||!supports(snapshot.screen()))return false;
     if(impl_->cpuFailed&&impl_->attemptedWidth==width&&impl_->attemptedHeight==height)return false;
     if(impl_->cpuFailed){impl_->cpuFailed=false;impl_->cached=false;}
@@ -365,12 +366,14 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
         const auto before=renderer.stats().textChanges;
         if(auto error=renderer.update(&snapshot))throw detail::Failure{*error};
         // Includes transitions to empty text, independently of snapshot producer/revision.
-        const bool changed=renderer.animating()||renderer.scrolling()||!impl_->cached||impl_->cachedScreen!=snapshot.screen()||before!=renderer.stats().textChanges;
+        const bool changed=renderer.animating()||renderer.scrolling()||!impl_->cached||impl_->cachedScreen!=snapshot.screen()||
+            impl_->cachedPass!=pass||before!=renderer.stats().textChanges;
         if(changed) {
             auto* target=impl_->surface->target.Get();target->BeginDraw();target->Clear(D2D1::ColorF(0,0,0,0));
-            const bool drawn=renderer.draw(float(width),float(height));const auto result=target->EndDraw();
+            const bool drawn=renderer.draw(float(width),float(height),pass==SkinDrawPass::AfterNotes,pass==SkinDrawPass::BeforeNotes);
+            const auto result=target->EndDraw();
             check(result,"Cannot draw overlay");if(!drawn)detail::fail(ErrorCode::InvalidModel,"skin application","Invalid overlay viewport");
-            impl_->surface->readback();++impl_->readbacks;impl_->cached=true;impl_->cachedScreen=snapshot.screen();
+            impl_->surface->readback();++impl_->readbacks;impl_->cached=true;impl_->cachedScreen=snapshot.screen();impl_->cachedPass=pass;
         }
         return AlphaBlend(destination,0,0,width,height,impl_->surface->dc,0,0,width,height,{AC_SRC_OVER,0,255,AC_SRC_ALPHA})!=0;
     }catch(const detail::Failure& e){error_=e.error;}

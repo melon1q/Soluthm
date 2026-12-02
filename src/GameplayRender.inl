@@ -110,7 +110,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if(lr2Play)fillRect(dc,client,RGB(0,0,0));
     else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth); }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(beatorajaPlay&&!gGpuFrame)drawAppliedSkinDc(dc);
+    if(beatorajaPlay&&!gGpuFrame)drawAppliedSkinDc(dc,soluthm::skin::SkinDrawPass::BeforeNotes);
 #endif
     if (!lr2Play && !beatorajaPlay && dc == gBackBufferDc && gBackBufferPixels) {
         BMS_PERF_SCOPE(beamsMs);
@@ -669,11 +669,11 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     }
     drawPracticeHud(dc,canvasWidth);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(!lr2Play&&!beatorajaPlay)drawAppliedSkinDc(dc);
+    if(!lr2Play)drawAppliedSkinDc(dc,beatorajaPlay?soluthm::skin::SkinDrawPass::AfterNotes:soluthm::skin::SkinDrawPass::All);
 #endif
     if (!(gAutoplay && lr2Play)) drawBenchmarkBadge(dc);
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
-    if(lr2Play)gCompositionPresenter.markFrameForegroundBoundary();
+    if(lr2Play||beatorajaPlay)gCompositionPresenter.markFrameForegroundBoundary();
     if(upscale)gCompositionPresenter.markOutputOverlayBoundary();
     if (gPaused) drawPauseOverlay(dc);
 }

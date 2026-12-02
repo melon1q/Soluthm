@@ -382,6 +382,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         };
         const auto& noteSet = root[L"note"];
         const auto noteId = key(noteSet[L"id"]);
+        const auto bgaId = key(includes.expand(root[L"bga"], file, false)[L"id"]);
         const auto convertPlayfield = [&]() -> std::optional<PlayfieldDesign> {
             const auto& rects = noteSet[L"dst"].array;
             if (type != 0 || rects.size() != 8) return {};
@@ -416,6 +417,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         screen.resolution = m.resolution;
         std::set<std::string> skippedIds;
         int index = 0;
+        bool hasBgaViewport = false;
         for (const auto& destination : root[L"destination"].array) {
             const auto id = key(destination[L"id"]);
             const auto note = [&](const std::string& why) { if (skippedIds.insert(utf8(id) + why).second) notes.push_back(utf8(id) + ": " + why); };
@@ -443,7 +445,14 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             SkinElement e;
             e.id = "bj-" + std::to_string(index);
             e.z = index;
-            if (const auto image = images.find(id); image != images.end()) {
+            const bool bga = !bgaId.empty() && id == bgaId;
+            if (bga) {
+                if (hasBgaViewport) { note("additional BGA destination is not supported"); continue; }
+                if (timer != 0) { note("BGA destination timer is not supported"); continue; }
+                e.id = "play-bga-viewport";
+                e.kind = ElementKind::Box;
+                e.boxMode = "solid";
+            } else if (const auto image = images.find(id); image != images.end()) {
                 const J& def = *image->second;
                 const auto resource = sourceIds.find(key(def[L"src"]));
                 if (resource == sourceIds.end()) { note("image source missing"); continue; }
@@ -452,12 +461,33 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 if (sw <= 0) sw = r.width - sx;
                 if (sh <= 0) sh = r.height - sy;
                 const int divx = std::max(1, integer(def[L"divx"], 1)), divy = std::max(1, integer(def[L"divy"], 1));
-                SkinRect source{sx, sy, sw / divx, sh / divy}; // first animation frame only
+                SkinRect source{sx, sy, std::floor(sw / divx), std::floor(sh / divy)};
                 if (source.width <= 0 || source.height <= 0 || sx < 0 || sy < 0 || sx + source.width > r.width || sy + source.height > r.height) { note("image rectangle outside source"); continue; }
                 e.kind = ElementKind::Image;
                 e.resource = resource->second;
                 e.source = source;
-                if (divx > 1 || divy > 1) note("sprite animation shows its first frame only");
+                const int cycle = integer(def[L"cycle"]);
+                const int imageTimer = integer(def[L"timer"], -1);
+                const bool supportedTimer = imageTimer == -1 || imageTimer == 0 || imageTimer == 40 || imageTimer == 41 || imageTimer == 46;
+                const auto count = static_cast<std::int64_t>(divx) * divy;
+                int columns = divx, rows = divy;
+                const int variants = integer(def[L"len"], 1);
+                if (variants > 1) {
+                    note("sprite uses the first image variant");
+                    // Variants can start or end partway through a row. Keep the first frame.
+                    columns = rows = 1;
+                }
+                if (columns * std::int64_t(rows) > 1 && cycle > 0) {
+                    if (!supportedTimer || count > 4096 || sx + source.width * divx > r.width ||
+                        sy + source.height * divy > r.height) {
+                        note("unsupported sprite timer or atlas grid; using the first frame");
+                    } else {
+                        e.kind = ElementKind::Sprite;
+                        e.sprite = SpriteGrid{static_cast<unsigned>(source.width), static_cast<unsigned>(source.height),
+                                              static_cast<unsigned>(columns), static_cast<unsigned>(rows)};
+                        e.spritePlayback = SpritePlayback{cycle / 1000.0, std::max(0, imageTimer)};
+                    }
+                }
             } else if (const auto value = values.find(id); value != values.end()) {
                 const J& def = *value->second;
                 const auto binding = numberBinding(integer(def[L"ref"], -1));
@@ -496,6 +526,16 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             const Frame& first = keyframes.front();
             place(first, e.x, e.y, e.width, e.height);
             if (e.width <= 0 || e.height <= 0) { note("zero-size destination"); continue; }
+            if (bga) {
+                if (first.a <= 0) { note("invisible first BGA destination"); continue; }
+                if (keyframes.size() > 1 || first.angle != 0 || first.a != 255)
+                    note("BGA uses only its first destination rectangle");
+                e.opacity = 0;
+                screen.elements.push_back(std::move(e));
+                hasBgaViewport = true;
+                ++index;
+                continue;
+            }
             e.opacity = std::clamp(first.a / 255.0, 0.0, 1.0);
             e.tint = {channel(first.r), channel(first.g), channel(first.b), 255};
             e.rotation = first.angle;
@@ -562,10 +602,14 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 setNumber(L"beatorajaLastFrame", duration);
                 setNumber(L"beatorajaLoopStart", integer(destination[L"loop"]) / 1000.0);
             }
+            // Preserve the note object's position in destination order for both render paths.
+            if (screen.playfield) e.afterPlayfield = true;
             screen.elements.push_back(std::move(e));
             ++index;
         }
         if (screen.elements.empty() && !screen.playfield) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
+        if (screen.playfield) for (auto& element : screen.elements)
+            if (!element.afterPlayfield) element.afterPlayfield = false;
         package.screens.emplace(ScreenKind::Play, std::move(screen));
         result.loaded = loader.prepare(std::move(package));
     } catch (const detail::Failure& failure) {

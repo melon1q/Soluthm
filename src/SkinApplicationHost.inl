@@ -175,7 +175,7 @@ void restoreSkinSelection() {
     else applySkinFile(defaultSkinPath(),false);
 }
 void retrySkinSelection(){if(gSkinRetryPending&&!gSkinWanted.empty()){auto path=gSkinWanted;applySkinFile(path,false);}}
-void drawAppliedSkinDc(HDC dc);
+void drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass=soluthm::skin::SkinDrawPass::All);
 bool drawSkinOnly(HDC dc){
     fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
     if(gSkinRetryPending||!gSkinApplication.active())return false;
@@ -218,9 +218,9 @@ void updateSkinJudgementAnchor() {
     gSkinApplication.setJudgementAnchor(left+width/2.0,line,gWindowWidth,gWindowHeight);
     soluthm::skin::SkinGearState gear;gear.judgementColor=gJudgementColor;gear.judgementScale=gJudgementPop.scale();gear.position=gGearPosition;gear.mirrorUi=gSkinMirrorUi;gear.mode=bms::gearModeIndex(chart.mode);gear.active=gear.mode==0||gSkinApplication.supportsGearMode(gear.mode);gear.suppressNativeGear=!gear.active;gear.centerX=left+width/2.0;gear.lineY=line;gear.scale=designWidth>0?double(width)/designWidth:gUiScale;gear.gauge=gGrooveGauge.value();gear.speed=gNoteSpeed;gear.rotation=gScratchDisc.angle()*180/3.141592653589793;gear.pressed=gPressed;gear.keyLabels=skinKeyLabels(chart.mode);gear.keyGuide=skinKeyGuideShown();gSkinApplication.setGearState(gear);
 }
-void drawAppliedSkinDc(HDC dc) {
+void drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass) {
     if(gPlaybackLoad.preparing()){
-        if(captureSoluthmSkinData(gSkinData))gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
+        if(captureSoluthmSkinData(gSkinData))gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot(),pass);
         return; // Keep prepared GPU resources; do not run browse-media decoders here.
     }
     if(gGpuFrame||gLoading||gStartupSplash||!gSkinApplication.active())return;
@@ -255,16 +255,20 @@ void drawAppliedSkinDc(HDC dc) {
     gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);
     updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
-    gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
+    gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot(),pass);
     if(!gPlaying&&!gShowingResult){
         gBrowseTextOverflow=gSkinApplication.scrolling()||(gSkinApplication.hasBox("bga")||gSkinApplication.hasBox("hybrid"));
         if(boxResized){gSkinTitleRevision=0;gSkinBgaRevision=0;InvalidateRect(gWindow,nullptr,FALSE);}
     }
 }
+bool beatorajaPlayfieldActive() {
+    return gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())&&
+        gCharts[gActiveChartIndex].mode==bms::ChartMode::SevenKey&&gSkinApplication.playfieldPackage();
+}
 void drawAppliedSkinGpu(ID2D1RenderTarget*,int width,int height) {
     gSkinApplication.drawGpu(float(width),float(height));
     // Pause commands are queued after this background pass; keep judgement below them.
-    if(gPaused)gSkinApplication.drawGpuForeground(float(width),float(height));
+    if(gPaused&&!beatorajaPlayfieldActive())gSkinApplication.drawGpuForeground(float(width),float(height));
 }
 void drawAppliedSkinForeground(ID2D1RenderTarget* target,int width,int height) {
     gSkinApplication.drawGpuForeground(float(width),float(height));
@@ -290,5 +294,5 @@ void prepareAppliedSkinGpu() {
     updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
     if(captureSoluthmSkinData(gSkinData)&&gSkinApplication.prepareGpu(gCompositionPresenter.renderTarget(),gSkinData.snapshot()))
-        {gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);if(!gPaused)gCompositionPresenter.setFrameForeground(drawAppliedSkinForeground);}
+        {gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);if(!gPaused||beatorajaPlayfieldActive())gCompositionPresenter.setFrameForeground(drawAppliedSkinForeground);}
 }

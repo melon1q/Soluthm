@@ -70,6 +70,39 @@ int main(int argc,char** argv){
             require(render({-1,-1,0}).minX==initial.minX,"new judgement restarts animation");
             require(render({-1,-1,-1}).lit==0,"next song clears timers");
         }
+        {
+            SkinPackage model;
+            model.manifest=loaded.package->manifest;
+            model.manifest.supportedScreens={ScreenKind::Play};
+            model.manifest.resourcePaths.clear();
+            auto& screen=model.screens[ScreenKind::Play];
+            screen.kind=ScreenKind::Play;screen.resolution={640,360};
+            // Opaque white and black frames make the active atlas cell observable without clock sleeps.
+            const Bytes png{137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,2,0,0,0,1,8,6,0,0,0,244,34,127,138,0,0,0,20,73,68,65,84,120,1,1,9,0,246,255,0,255,255,255,255,0,0,0,255,26,238,4,252,255,126,43,42,0,0,0,0,73,69,78,68,174,66,96,130};
+            model.manifest.resourcePaths["test-atlas"]={"assets/images/test-atlas.png",true};
+            model.resources["test-atlas"]={"test-atlas","assets/images/test-atlas.png",ResourceKind::Png,
+                std::make_shared<const Bytes>(png),2,1};
+            SkinElement back;
+            back.id="behind";back.kind=ElementKind::Box;back.boxMode="solid";
+            back.x=10;back.y=10;back.width=20;back.height=20;back.afterPlayfield=false;
+            SkinElement front=back;
+            front.id="in-front";front.kind=ElementKind::Sprite;front.x=150;front.afterPlayfield=true;
+            front.resource="test-atlas";front.source=SkinRect{0,0,1,1};
+            front.sprite=SpriteGrid{1,1,2,1};front.spritePlayback=SpritePlayback{0.4,41};
+            screen.elements={back,front};
+            SkinRenderer renderer;
+            if(auto error=renderer.prepare(std::make_shared<const SkinPackage>(model),ScreenKind::Play,surface.target.Get()))
+                throw std::runtime_error("layered sprite renderer prepare: "+error->path+": "+error->message);
+            const auto pass=[&](bool foreground) {
+                return measure(surface.render(renderer,foreground,!foreground),surface.width,surface.height);
+            };
+            require(pass(false).minX==10,"background pass skips after-note images");
+            require(pass(true).minX==150,"sprite starts at its first frame before timer turns on");
+            renderer.setBeatorajaTimerAges({-1,0.25,-1});
+            require(pass(true).lit==0,"play timer advances sprite to second frame");
+            renderer.setBeatorajaTimerAges({-1,0.45,-1});
+            require(pass(true).minX==150,"sprite wraps after one complete cycle");
+        }
         std::cout<<"text and box elements follow x keyframes\n";return 0;
     }catch(const std::exception& error){std::cerr<<"FAILED: "<<error.what()<<"\n";return 1;}
 }
