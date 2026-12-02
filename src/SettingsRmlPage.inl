@@ -78,7 +78,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
         if(binding.kind==RmlSettingBinding::Select)
             for(const char* segment:{"screen-mode","summary-screen","game-gauge","summary-gauge","intro-enabled","start-wait","auto-scratch","low-latency","audio-output","gear-position","auto-judge-mode"})
                 if(std::string(segment)==binding.element)
-                    for(int option=0;option<3;++option)gRmlSettingsPage.setClass(std::string(segment)+":"+std::to_string(option),"on",option==value);
+                    for(int option=0;option<grooveGaugeModeCount;++option)gRmlSettingsPage.setClass(std::string(segment)+":"+std::to_string(option),"on",option==value);
         if(binding.kind==RmlSettingBinding::Range) {
             const bool pixels=binding.command==ID_JUDGE_POSITION || binding.command==ID_COMBO_TEXT_Y || binding.command==ID_JUDGEMENT_TEXT_Y;
             const bool millis=binding.command==ID_AUDIO_LATENCY || binding.command==ID_NOTE_DISPLAY_OFFSET || binding.command==ID_JUDGE_TIMING_OFFSET;

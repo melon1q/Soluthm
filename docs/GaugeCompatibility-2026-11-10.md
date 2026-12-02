@@ -116,7 +116,7 @@ TOTAL 처리, LR2oraja 검증, Gauge Auto Shift의 게임 연결, 플레이 실�
 
 ## 게임에서 고르는 beatoraja 게이지 (2026-12-02)
 
-설정의 게이지 모드에 **ASSIST EASY**, **EX-HARD**, **HAZARD**가 생겼다(저장값 6·7·8, 설정 화면의 게임 페이지와 곡 선택의 게이지 메뉴).
+설정의 게이지 모드에 **ASSIST EASY**, **EX-HARD**, **HAZARD**가 생겼다(저장값 6·7·8). 설정 화면에서는 "게이지 모드" 줄 아래의 "특수 게이지" 줄(DEATH, P-ATK, G-ATK, ASSIST, EX-HARD, HAZARD)로 고르고, 곡 선택의 게이지 메뉴에서도 돌릴 수 있다.
 이 세 게이지만 위 독립 게이지 계산기(`IndependentGauge.h`, 7키 표)로 돌아가고, NORMAL·EASY·HARD·DEATH·P/G-ATTACK은 예전 게이지 그대로라서 기존 기록과 비교가 유지된다.
 
 | 게이지 | 시작 | 클리어 | 실패 |
