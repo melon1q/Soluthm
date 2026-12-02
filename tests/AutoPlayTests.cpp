@@ -173,6 +173,7 @@ int main() {
             require(!bms::playSavesRecord({.autoplay = true}), "autoplay saves no record");
             require(!bms::playSavesRecord({.practice = true}) && !bms::playSavesRecord({.noInputBenchmark = true}) &&
                 !bms::playSavesRecord({.diagnostic = true}), "practice, benchmark and diagnostics save no record");
+            require(!bms::playSavesRecord({.assist = true}), "an auto scratch play saves no record");
             require(bms::pauseQuitAction(true, false, false, true) == bms::PauseQuitAction::ReturnToSelect,
                 "quitting autoplay leaves for song select without a failure");
             require(bms::pauseQuitAction(true, false, false, false) == bms::PauseQuitAction::FailToResult, "a scored play still fails");

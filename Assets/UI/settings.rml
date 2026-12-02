@@ -26,6 +26,7 @@
 <div class="row"><label for="game-speed">노트 배속</label><div class="ctl stepper"><select id="game-speed"></select><button id="game-speed-dec" class="step">−</button><button id="game-speed-inc" class="step">+</button></div></div>
 <div class="row"><label for="game-hs-fix">HI-SPEED FIX</label><div class="ctl"><select id="game-hs-fix"></select></div></div>
 <div class="row"><label for="game-lane-option">레인 옵션 (1P)</label><div class="ctl"><select id="game-lane-option"></select></div></div>
+<div class="row"><label>오토 스크래치 (보조)</label><div class="ctl"><select id="auto-scratch" style="display:none"></select><div class="seg"><button id="auto-scratch:0">Off</button><button id="auto-scratch:1">On</button></div></div></div>
 <div class="row"><label for="game-lane-option-2p">레인 옵션 (2P, 10K/14K)</label><div class="ctl"><select id="game-lane-option-2p"></select></div></div>
 <div class="row"><label>게이지 모드</label><div class="ctl"><select id="game-gauge" style="display:none"></select><div class="seg"><button id="game-gauge:0">NORMAL</button><button id="game-gauge:1">EASY</button><button id="game-gauge:2">HARD</button></div></div></div>
 <div class="row"><label for="game-accuracy">정확도 제한</label><div class="ctl"><select id="game-accuracy"></select></div></div>

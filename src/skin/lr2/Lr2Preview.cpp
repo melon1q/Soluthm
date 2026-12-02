@@ -460,11 +460,13 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 33: return autoplay;
         case 38: return !scoreGraph;
         case 39: return scoreGraph;
-        // 54/55 and 56/57: auto scratch off/on for 1P and 2P; Soluthm has no auto scratch.
+        // 54/55 and 56/57: auto scratch off/on for 1P and 2P (one setting covers both sides).
+        case 54: case 56: return !autoScratch;
+        case 55: case 57: return autoScratch;
         case 80: return !loaded;
         case 81: return loaded;
-        case 34: case 50: case 54: case 56: return true;
-        case 35: case 36: case 37: case 51: case 55: case 57: case 83: return false;
+        case 34: case 50: return true;
+        case 35: case 36: case 37: case 51: case 83: return false;
         case 82: return !replay; // Replay off / a replay playing.
         case 84: return replay;
         case 160: return keys==7;
@@ -495,9 +497,10 @@ std::optional<int> PlayFrame::buttonState(int id) const noexcept {
         case 55: return hiSpeedFix;
         case 72: return bgaEnabled?1:0;
         case 77: return targetKind+1; // As on the select screen: cell 0 is "no target".
-        // Missing features stay on their first cell: effector (20), auto scratch (44), gauge auto shift
+        case 44: return autoScratch?1:0;
+        // Missing features stay on their first cell: effector (20), gauge auto shift
         // (78, beatoraja's name) and replay saving (83).
-        case 20: case 44: case 78: case 83: return 0;
+        case 20: case 78: case 83: return 0;
     }
     return std::nullopt;
 }
@@ -563,6 +566,8 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         case 41: return bgaEnabled;
         // Groove-type (groove, easy) or survival-type (survival, death, p-attack, g-attack) gauge.
         case 42: return gaugeCell==0||gaugeCell==3;
+        case 54: case 56: return !autoScratch;
+        case 55: case 57: return autoScratch;
         case 43: return gaugeCell!=0&&gaugeCell!=3;
         // No song text viewer.
         case 174: return true;
@@ -631,6 +636,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM, ALL-SCR. R-RANDOM (6) has no cell there; it shows as RANDOM.
         case 42: return laneOption==6?2:laneOption;
         case 43: return laneOption2P==6?2:laneOption2P;
+        case 44: return autoScratch?1:0;
         case 11: return keyMode;
         // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
         // Soluthm's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
@@ -658,7 +664,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==46||id==50||
+    return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==46||id==50||
         id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80;
 }
 

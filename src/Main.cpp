@@ -268,7 +268,7 @@ constexpr int ID_SUMMARY_GAUGE = 1265;
 constexpr int ID_TIMING_HINT=1052;
 constexpr int ID_INTRO_ENABLE=1097;
 constexpr int ID_PREVIEW_START=1099;
-constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_START_WAIT=1296,ID_LANE_OPTION_2P=1297;
+constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_START_WAIT=1296,ID_LANE_OPTION_2P=1297,ID_AUTO_SCRATCH=1298;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -318,6 +318,9 @@ PracticeMode gPractice;
 // Autoplay (Ctrl+Enter, or the LR2 select button 16): every note is pressed for the player and nothing is
 // recorded. Set when a play starts and kept through restarts and onto its result screen.
 bool gAutoplay{};
+// Auto scratch (LR2 button 44, an assist): the game plays the scratch lanes, the player the keys. gAutoScratch is the
+// setting; gPlayAutoScratch is whether the play that started (and its result) used it.
+bool gAutoScratch{}, gPlayAutoScratch{};
 bms::AutoPlayCursor gAutoPlayCursor;
 // The replay being watched (F6 / F7, or the LR2 select button 19), or null in every other play. Like
 // autoplay it is set when a play starts and kept through restarts and onto its result screen.
@@ -845,14 +848,22 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active()};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
-// The autoplay schedule for the chart being played, from where the play starts.
+// True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch.
+bool autoPlayedLane(int lane) {
+    if (gAutoplay) return true;
+    return gPlayAutoScratch && lane >= 0 && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size()) &&
+        bms::isScratchLane(gCharts[static_cast<size_t>(gActiveChartIndex)], lane);
+}
+// The autoplay schedule for the chart being played, from where the play starts (auto scratch: the scratch lanes' share).
 void resetAutoPlay() {
-    if (!gAutoplay || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) { gAutoPlayCursor.clear(); return; }
-    gAutoPlayCursor.reset(bms::buildAutoPlayEvents(gCharts[static_cast<size_t>(gActiveChartIndex)]),
-        gPractice.enabled ? gPractice.startSeconds : 0);
+    if (!(gAutoplay || gPlayAutoScratch) || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) { gAutoPlayCursor.clear(); return; }
+    const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
+    auto events = bms::buildAutoPlayEvents(chart);
+    if (!gAutoplay) std::erase_if(events, [&](const bms::AutoPlayEvent& event) { return !bms::isScratchLane(chart, event.lane); });
+    gAutoPlayCursor.reset(std::move(events), gPractice.enabled ? gPractice.startSeconds : 0);
 }
 // Replays are kept in a folder beside the play records.
 bms::ReplayStore& replayStore() {
@@ -1235,6 +1246,7 @@ void loadDisplaySettings() {
     gLaneOption2P = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption2P", 0, gSettingsFile.c_str())));
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
     gStartWaitEnabled=GetPrivateProfileIntW(L"Gameplay",L"StartWait",1,gSettingsFile.c_str())!=0;
+    gAutoScratch=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch",0,gSettingsFile.c_str())!=0;
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
     gTimingHintCondition=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"TimingHintCondition",0,gSettingsFile.c_str())),0,3);
     gAccuracyLimit=static_cast<AccuracyLimit>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AccuracyLimit",0,gSettingsFile.c_str())),0,4));
@@ -1317,6 +1329,7 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str());
     profile.write(L"Gameplay",L"SongIntroMs",nullptr); // legacy key removed
     profile.write(L"Gameplay",L"StartWait",std::to_wstring(gStartWaitEnabled).c_str());
+    profile.write(L"Gameplay",L"AutoScratch",std::to_wstring(gAutoScratch).c_str());
     profile.write(L"Gameplay",L"PreviewStart",std::to_wstring(gPreviewStartMode).c_str());
     profile.write(L"Gameplay",L"TimingHintCondition",std::to_wstring(gTimingHintCondition).c_str());
     profile.write(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str());
@@ -1573,7 +1586,7 @@ void resolveHold(size_t lane,HoldResult result) {
         // HoldResult marks an accepted release; its exact grade must still use
         // the authored rank and the player's real release offset.
         // Autoplay releases on the tail itself.
-        const auto grade=gAutoplay?TimingJudgement::PGreat:bms::judgeChartOffset(gCharts[gActiveChartIndex],gPlayhead,
+        const auto grade=autoPlayedLane(static_cast<int>(lane))?TimingJudgement::PGreat:bms::judgeChartOffset(gCharts[gActiveChartIndex],gPlayhead,
             (judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),playJudgementProfile());
         if(grade<=TimingJudgement::Good)gFeedback.addCombo(1);
         showTimingJudgement(grade,2);
@@ -2652,6 +2665,8 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     // Practice has its own start and speed; the no-input benchmark keeps its own note handling.
     gAutoplay = autoplay && !practice && !gNoInputBenchmark;
     gReplay = !gAutoplay && !practice && !gNoInputBenchmark ? std::move(replay) : nullptr;
+    // Auto scratch needs a scratch lane, and neither a course nor a replay (which plays back recorded keys) may use it.
+    gPlayAutoScratch = gAutoScratch && !gAutoplay && !gReplay && !gNoInputBenchmark && !gCourse.running() && bms::laneOptionScratch(gCharts[static_cast<size_t>(index)]) >= 0;
     gReplayNotice.clear();
     if(!decided)gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
     captureBrowseBackdrop();
@@ -2999,8 +3014,8 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
 // Always-visible marker for no-input benchmark and autoplay plays (independent of the FPS/resource line
 // and skins; an LR2 skin shows autoplay through its own option 33 instead).
 void drawBenchmarkBadge(HDC dc) {
-    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying())) return;
-    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : L"AUTO PLAY  ·  기록되지 않음";
+    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch)) return;
+    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : L"AUTO SCRATCH  ·  기록되지 않음";
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;

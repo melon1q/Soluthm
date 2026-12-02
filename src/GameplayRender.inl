@@ -144,6 +144,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.targetExScore=currentTargetExScore(state.bestExScore,state.noteCount);
         frame.scoreGraph=state.scoreGraph;
         frame.autoplay=gAutoplay; // Options 32/33 and the skin's SRC_AUTO_* notes.
+        frame.autoScratch=gPlayAutoScratch;
         gLr2PlayScene->setAutoplay(frame.autoplay);
         // Turntables turn steadily, a turn every two seconds, and three times as fast while scratched.
         if(state.turntableAt>=0&&gPlayhead>state.turntableAt)

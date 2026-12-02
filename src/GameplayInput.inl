@@ -15,7 +15,7 @@ int keyLane(WPARAM key, LPARAM detail) {
 void pressLane(int lane, int autoNote = -1) {
     HUD_SCOPE(InputDown);
     const bool automatic = autoNote >= 0;
-    if (!gPlaying || gAccuracyRestartPending || gNoInputBenchmark || gAutoplay != automatic || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
+    if (!gPlaying || gAccuracyRestartPending || gNoInputBenchmark || autoPlayedLane(lane) != automatic || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
     if (replaying() != gReplayClock.has_value()) return; // While watching, only the recorded presses count.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(lr2PlayEnding())return;
@@ -86,7 +86,7 @@ void pressLane(int lane, int autoNote = -1) {
 void releaseLaneInput(int lane, bool automatic = false, bool judged = true) {
     HUD_SCOPE(InputUp);
     if(lane<0||lane>=16||!gPressed[lane])return;
-    if(gPlaying&&gAutoplay&&!automatic)return;
+    if(gPlaying&&autoPlayedLane(lane)&&!automatic)return;
     if(gPlaying&&replaying()&&!gReplayClock)return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const bool frozen=lr2PlayEnding(); // A release during the skin's ending is not judged.

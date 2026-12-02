@@ -10,9 +10,10 @@ namespace bms {
 struct PlayRecordExclusions {
     bool practice{}, noInputBenchmark{}, diagnostic{}, autoplay{}, replay{};
     bool course{}; // a course stage: the run is recorded as a course, not as plays of its charts
+    bool assist{}; // auto scratch: the game plays the scratch (beatoraja does not update the score of an assisted play either)
 };
 constexpr bool playSavesRecord(const PlayRecordExclusions& play) noexcept {
-    return !play.practice && !play.noInputBenchmark && !play.diagnostic && !play.autoplay && !play.replay && !play.course;
+    return !play.practice && !play.noInputBenchmark && !play.diagnostic && !play.autoplay && !play.replay && !play.course && !play.assist;
 }
 
 // What the pause menu's QUIT does. A scored play ends as a failure (the same path as an empty gauge),

@@ -15,6 +15,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"auto-judge-mode",ID_AUTO_JUDGE_MODE,RmlSettingBinding::Select},
         {"intro-enabled",ID_INTRO_ENABLE,RmlSettingBinding::Select},
         {"start-wait",ID_START_WAIT,RmlSettingBinding::Select},
+        {"auto-scratch",ID_AUTO_SCRATCH,RmlSettingBinding::Select},
         {"game-speed",ID_SPEED,RmlSettingBinding::Select},
         {"game-hs-fix",ID_HI_SPEED_FIX,RmlSettingBinding::Select},
         {"game-lane-option",ID_LANE_OPTION,RmlSettingBinding::Select},

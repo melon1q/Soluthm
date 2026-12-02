@@ -63,6 +63,7 @@ struct PlayFrame {
     int keys=7;
     float judgeLineOffset{};
     bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, replay{}, hasBga{}, hasLongNotes{};
+    bool autoScratch{}; // options 54-57 and button 44: the scratch is played for the player
     // The chart being played, fixed for the play: its record's lamp before it (options 100-105, as
     // SelectFrame::clearLamp), #RANK (180-183, -1 unknown), and #STAGEFILE and #BACKBMP (190/191, 194/195).
     int clearLamp{}, judgeRank=-1;
@@ -184,6 +185,7 @@ struct SelectFrame {
     // Lane options (0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM, 4 H-RANDOM, 5 ALL-SCR, 6 R-RANDOM): 1P is button 42 / string 63,
     // 2P is button 43 / string 64. bestLaneOption is the best clear's 1P option.
     int laneOption{},laneOption2P{},bestLaneOption{};
+    bool autoScratch{}; // button 44 and options 54-57
     float listPosition{};
     bool canScroll{};
     std::array<float,3> volumes{};

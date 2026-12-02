@@ -24,7 +24,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
         gMineHit[mine]=true;changed=true;
         if(n.timeSeconds<(gPractice.enabled?gPractice.startSeconds:0))continue;
         // Autoplay steps around mines; one inside a long note it must hold, or on a note's own time, is ignored.
-        if(n.lane>=0 && n.lane<16 && gPressed[n.lane] && !gAutoplay) {
+        if(n.lane>=0 && n.lane<16 && gPressed[n.lane] && !autoPlayedLane(n.lane)) {
             gGrooveGauge.damage(n.damage);gAudio.trigger(L"00");setJudgement(L"MINE",RGB(255,64,64));
             if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return true;}
         }
@@ -122,7 +122,7 @@ void updatePlaybackFrame() {
     }
     const double judgeT=judgePlayhead();
     // Autoplay's presses and releases come before holds, mines and misses are judged at this time.
-    if (gAutoplay) {
+    if (gAutoplay || gPlayAutoScratch) {
         gAutoPlayCursor.due(judgeT, [](const bms::AutoPlayEvent& event) {
             if (!gPlaying || gAccuracyRestartPending) return;
             if (event.press) pressLane(event.lane, static_cast<int>(event.noteIndex));

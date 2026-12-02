@@ -178,6 +178,7 @@ void fillLr2PlayChartState(soluthm::skin::lr2::PlayFrame& frame,const bms::Chart
     frame.gaugeCell=lr2GaugeCell(playGaugeMode()); // A replay plays on the gauge it was recorded with.
     frame.laneOption=static_cast<int>(gReplay?bms::laneOptionFromInt(gReplay->laneOption):gLaneOption);
     frame.laneOption2P=static_cast<int>(gReplay?bms::laneOptionFromInt(gReplay->laneOption2P):gLaneOption2P);
+    frame.autoScratch=gAutoScratch;
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
     frame.targetKind=static_cast<int>(gTargetKind);
     if(gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())) {
@@ -261,6 +262,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     frame.searchEditing=gLr2SearchEditing;
     frame.laneOption=static_cast<int>(gLaneOption);
     frame.laneOption2P=static_cast<int>(gLaneOption2P);
+    frame.autoScratch=gAutoScratch;
     frame.targetKind=static_cast<int>(gTargetKind);
     frame.targetRate=gDefaultTargetRate;
     frame.gaugeCell=lr2GaugeCell(gGrooveGaugeMode);
@@ -489,6 +491,7 @@ void pressLr2OptionButton(int id,bool increment) {
         case 43:
             postSetting(ID_LANE_OPTION_2P,(static_cast<int>(gLaneOption2P)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
             break;
+        case 44: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
         case 77: gTargetKind=bms::nextTargetKind(gTargetKind,increment);saveDisplaySettings();break;
         case 76:
             gDefaultTargetRate=std::clamp(gDefaultTargetRate+(increment?1:-1),bms::minDefaultTargetRate,bms::maxDefaultTargetRate);
