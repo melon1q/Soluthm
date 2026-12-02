@@ -112,6 +112,43 @@ int wmain(int argc, wchar_t** argv) {
         };
         check(warned("cyclic include") && warned("missing.json"), "include diagnostics");
 
+        write(root / L"lanes.json", R"({
+          "type":0, "w":1280, "h":720,
+          "source":[{"id":"atlas","path":"parts/frame-a.png"}],
+          "image":[{"id":"key","src":"atlas","w":4,"h":4,"divy":2},
+                   {"id":"scratch","src":"atlas","x":4,"w":4,"h":4}],
+          "note":{"id":"lanes","size":[12],
+            "note":["key","key","key","key","key","key","key","scratch"],
+            "lnbody":["scratch"],"lnbodyActive":["key"],
+            "dst":[
+              {"x":504,"y":100,"w":40,"h":500},{"x":544,"w":32},
+              {"x":576,"w":40},{"x":616,"w":32},{"x":648,"w":40},
+              {"x":688,"w":32},{"x":720,"w":40},{"x":760,"w":64}
+            ]
+          },
+          "destination":[{"id":"lanes"}]
+        })");
+        const auto lanes = beatoraja::convert(root / L"lanes.json");
+        check(bool(lanes.loaded), "note-only 7KEY skin loads");
+        const auto& playfield = lanes.loaded.package->screens.at(ScreenKind::Play).playfield;
+        check(playfield && playfield->top == 120 && playfield->judgeY == 620, "playfield coordinate conversion");
+        check(playfield->lanes[0].x == 760 && playfield->lanes[0].width == 64 &&
+              playfield->lanes[1].x == 504 && playfield->lanes[2].width == 32, "scratch-last input reordered to parser indices");
+        check(playfield->lanes[1].noteHeight == 12 && playfield->lanes[2].noteHeight == 2, "explicit and sprite-derived note height");
+        const auto& keyImages = playfield->lanes[1].images;
+        const auto crop = [&](NotePart part) { return keyImages[static_cast<std::size_t>(part)]->source; };
+        check(crop(NotePart::LongBody).x == 4 && crop(NotePart::HeldBody).x == 0 &&
+              crop(NotePart::HeldBody).height == 2, "inactive and active long-note atlas crops");
+
+        write(root / L"incomplete-lanes.json", R"({
+          "type":0,"note":{"id":"lanes","dst":[{"x":10,"y":100,"w":40,"h":500}]},
+          "text":[{"id":"title","constantText":"Fallback"}],
+          "destination":[{"id":"lanes"},{"id":"title","dst":[{"w":100,"h":20}]}]
+        })");
+        const auto fallback = beatoraja::convert(root / L"incomplete-lanes.json");
+        check(fallback.loaded && !fallback.loaded.package->screens.at(ScreenKind::Play).playfield &&
+              !fallback.notes.empty(), "incomplete playfield falls back without losing HUD");
+
         write(root / L"select.json", R"({"type": 5, "destination": []})");
         check(!beatoraja::convert(root / L"select.json").loaded, "select skin must be rejected");
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";

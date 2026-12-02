@@ -301,6 +301,10 @@ std::optional<SkinError> SkinApplication::setHudModes(int judgement,int combo) n
     }catch(const detail::Failure& e){return e.error;}catch(...){return SkinError{ErrorCode::AllocationFailed,"HUD modes","Cannot prepare HUD mode"};}
 }
 const SkinScreen* SkinApplication::screenLayout(ScreenKind screen) const noexcept {if(!supports(screen))return nullptr;return &impl_->package->screens.at(screen);}
+const SkinPackage* SkinApplication::playfieldPackage() const noexcept {
+    const auto* screen=screenLayout(ScreenKind::Play);
+    return screen&&screen->playfield?impl_->package.get():nullptr;
+}
 bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
 std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
 std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height) noexcept {

@@ -31,6 +31,7 @@ public:
     std::shared_ptr<const Bytes> hitSplash() const noexcept;
     bool hasExternalGear() const noexcept;
     const SkinScreen* screenLayout(ScreenKind screen) const noexcept;
+    const SkinPackage* playfieldPackage() const noexcept;
     bool supports(ScreenKind screen) const noexcept;
     bool ownsJudgement() const noexcept;
     bool needsJudgementText() const noexcept;

@@ -78,11 +78,26 @@ struct SkinElement {
     // Reserved declarative data only. No callbacks, scripts, or animation executor.
     bms::JsonValue extensions;
 };
+// The playback renderer uses these lane indices in parser order, with scratch at zero.
+enum class NotePart { Tap, LongStart, LongBody, LongEnd, Mine, HeldStart, HeldBody, HeldEnd };
+struct PlayNoteImage {
+    std::string resource;
+    SkinRect source;
+};
+struct PlayLaneDesign {
+    double x{}, width{}, noteHeight{};
+    std::array<std::optional<PlayNoteImage>,8> images;
+};
+struct PlayfieldDesign {
+    double top{}, judgeY{};
+    std::array<PlayLaneDesign,8> lanes;
+};
 struct SkinScreen {
     ScreenKind kind{};
     Resolution resolution;
     std::vector<SkinElement> elements; // stable layer order after prepare()
     bms::JsonValue extensions;
+    std::optional<PlayfieldDesign> playfield;
 };
 // Container-neutral IR: a future LR2 converter constructs this same model.
 struct SkinPackage {

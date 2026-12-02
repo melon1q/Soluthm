@@ -7,7 +7,7 @@
 // Partial beatoraja JSON skin support (play screens only).
 // The beatoraja .json play skin is converted into the container-neutral SkinPackage
 // model and then validated by SkinLoader::prepare, like any native package.
-// Notes, lanes, judgement, gauge and BGA stay engine-drawn; see docs/BeatorajaSkinSupport.md.
+// A 7KEY note set can supply lane geometry and note images; see docs/BeatorajaSkinSupport.md.
 namespace soluthm::skin::beatoraja {
 // Lenient text cleanup for libGDX-style JSON: comments and trailing commas are removed.
 std::wstring sanitizeJson(const std::wstring& text);

@@ -314,6 +314,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         }
         for (const auto* field : {L"filepath", L"source", L"image", L"value", L"text", L"destination"})
             root.object[field] = includes.expand(root[field], file, true);
+        root.object[L"note"] = includes.expand(root[L"note"], file, false);
         std::map<std::wstring, std::wstring> pathDefaults;
         for (const auto& option : root[L"filepath"].array) {
             auto path = option[L"path"].string;
@@ -361,6 +362,54 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         for (const auto& item : root[L"image"].array) images[key(item[L"id"])] = &item;
         for (const auto& item : root[L"value"].array) values[key(item[L"id"])] = &item;
         for (const auto& item : root[L"text"].array) texts[key(item[L"id"])] = &item;
+        const auto noteImage = [&](const std::wstring& imageId) -> std::optional<PlayNoteImage> {
+            if (imageId.empty()) return {};
+            const auto image = images.find(imageId);
+            if (image == images.end()) return {};
+            const auto& def = *image->second;
+            const auto resource = sourceIds.find(key(def[L"src"]));
+            if (resource == sourceIds.end()) return {};
+            const auto& asset = package.resources.at(resource->second);
+            const double x = def[L"x"].num(0), y = def[L"y"].num(0);
+            const double w = def[L"w"].num(-1), h = def[L"h"].num(-1);
+            const int divx = std::max(1, integer(def[L"divx"], 1));
+            const int divy = std::max(1, integer(def[L"divy"], 1));
+            SkinRect crop{x, y, std::floor((w <= 0 ? asset.width - x : w) / divx),
+                               std::floor((h <= 0 ? asset.height - y : h) / divy)};
+            if (x < 0 || y < 0 || crop.width <= 0 || crop.height <= 0 ||
+                x + crop.width > asset.width || y + crop.height > asset.height) return {};
+            return PlayNoteImage{resource->second, crop};
+        };
+        const auto& noteSet = root[L"note"];
+        const auto noteId = key(noteSet[L"id"]);
+        const auto convertPlayfield = [&]() -> std::optional<PlayfieldDesign> {
+            const auto& rects = noteSet[L"dst"].array;
+            if (type != 0 || rects.size() != 8) return {};
+            const double y = rects.front()[L"y"].num(-1), h = rects.front()[L"h"].num(0);
+            if (y < 0 || h <= 0 || y + h > height) return {};
+            PlayfieldDesign field{};
+            field.top = height - y - h;
+            field.judgeY = height - y;
+            const auto& sizes = noteSet[L"size"].array;
+            const auto modernLongBody = !noteSet[L"lnbodyActive"].array.empty();
+            const std::array partFields{L"note", L"lnstart", modernLongBody ? L"lnbody" : L"lnactive",
+                L"lnend", L"mine", L"lnstart", modernLongBody ? L"lnbodyActive" : L"lnbody", L"lnend"};
+            for (std::size_t index = 0; index < rects.size(); ++index) {
+                // Beatoraja stores keys 1–7 then scratch, regardless of the visual ordering.
+                auto& lane = field.lanes[(index + 1) % field.lanes.size()];
+                lane.x = rects[index][L"x"].num(-1);
+                lane.width = rects[index][L"w"].num(0);
+                if (lane.x < 0 || lane.width <= 0 || lane.x + lane.width > width) return {};
+                for (std::size_t part = 0; part < partFields.size(); ++part) {
+                    const auto& ids = noteSet[partFields[part]].array;
+                    if (index < ids.size()) lane.images[part] = noteImage(key(ids[index]));
+                }
+                const auto& tap = lane.images[static_cast<std::size_t>(NotePart::Tap)];
+                lane.noteHeight = index < sizes.size() ? sizes[index].num(0) : tap ? tap->source.height : 0;
+                if (lane.noteHeight < 0 || lane.noteHeight > h) return {};
+            }
+            return field;
+        };
 
         SkinScreen screen;
         screen.kind = ScreenKind::Play;
@@ -381,6 +430,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             }
             if (!visible) continue;
 
+            if (!noteId.empty() && id == noteId) {
+                if (!screen.playfield) screen.playfield = convertPlayfield();
+                if (!screen.playfield) note("expected a 7KEY note set with eight valid lanes");
+                continue;
+            }
             const auto keyframes = frames(destination[L"dst"]);
             if (keyframes.empty()) { note("no dst keyframes"); continue; }
             const int timer = integer(destination[L"timer"], 0);
@@ -511,7 +565,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             screen.elements.push_back(std::move(e));
             ++index;
         }
-        if (screen.elements.empty()) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
+        if (screen.elements.empty() && !screen.playfield) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
         package.screens.emplace(ScreenKind::Play, std::move(screen));
         result.loaded = loader.prepare(std::move(package));
     } catch (const detail::Failure& failure) {

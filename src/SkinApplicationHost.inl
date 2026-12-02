@@ -145,6 +145,8 @@ bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
         GetPrivateProfileStringW(L"Skin", L"NoteGroup", L"", sheet, 1024, gSettingsFile.c_str());
         const bool bundledSkin = std::filesystem::equivalent(absolute, defaultSkinPath(), ec);
         for (const auto& warning : gNoteImages.load(absolute, skinSettingDecode(sheet), bundledSkin)) logSkinWarning(warning);
+        if (const auto* package=gSkinApplication.playfieldPackage())
+            for (const auto& warning : gNoteImages.loadPlayfield(*package)) logSkinWarning(warning);
     }
     for (const auto& warning : gSkinApplication.warnings()) logSkinWarning(warning);
     loadSkinHitEffects(absolute.parent_path(), gSkinApplication.hitSplash());
@@ -282,7 +284,8 @@ void prepareAppliedSkinGpu() {
         return;
     }
     if(!gGpuFrame||!gSkinApplication.active())return;
-    if (!hybridRendererEnabled) gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
+    if (!hybridRendererEnabled || gSkinApplication.playfieldPackage())
+        gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
     gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);
     updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);

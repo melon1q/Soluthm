@@ -3,22 +3,22 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <d2d1.h>
+#include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 #include "../SkinNoteGroupFiles.h"
+#include "SkinInternal.h"
 
 namespace soluthm::skin {
-// HeldStart/HeldBody/HeldEnd are the long-note images shown while the key is held; they fall back to
-// the normal long-note images when a skin has none.
-enum class NotePart { Tap, LongStart, LongBody, LongEnd, Mine, HeldStart, HeldBody, HeldEnd };
-
 class NoteImages {
 public:
     struct Image {
@@ -84,9 +84,55 @@ public:
 
     void clear() {
         images_ = {};
+        laneImages_ = {};
         bodyExtra_ = {};
         bodyFps_ = {12, 12};
         gpuTarget_.Reset();
+    }
+
+    std::vector<std::wstring> loadPlayfield(const SkinPackage& package) {
+        laneImages_ = {};
+        releaseGpu();
+        const auto& lanes = package.screens.at(ScreenKind::Play).playfield->lanes;
+        Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                   IID_PPV_ARGS(&factory)))) return {L"Beatoraja note images: WIC could not be initialized."};
+        std::vector<std::wstring> warnings;
+        std::uint64_t remainingBytes = 64ull << 20;
+        std::set<std::string> used;
+        for (const auto& lane : lanes) for (const auto& image : lane.images)
+            if (image) used.insert(image->resource);
+        for (const auto& id : used) {
+            try {
+                const auto& resource = package.resources.at(id);
+                const auto pixels = detail::decodeImage(factory.Get(), resource);
+                for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
+                    for (std::size_t part = 0; part < lanes[lane].images.size(); ++part) {
+                        const auto& image = lanes[lane].images[part];
+                        if (!image || image->resource != id) continue;
+                        const auto& crop = image->source;
+                        const auto bytes = static_cast<std::uint64_t>(crop.width) *
+                            static_cast<std::uint64_t>(crop.height) * 4;
+                        if (bytes > remainingBytes)
+                            return {L"Beatoraja note image limit reached. Remaining sprites use the default drawing."};
+                        auto output = createImage(static_cast<int>(crop.width), static_cast<int>(crop.height));
+                        if (!output) continue;
+                        remainingBytes -= bytes;
+                        for (int row = 0; row < output->height; ++row) {
+                            const auto offset = (static_cast<std::size_t>(crop.y + row) * resource.width +
+                                static_cast<std::size_t>(crop.x)) * 4;
+                            std::memcpy(output->pixels + static_cast<std::size_t>(row) * output->width,
+                                        pixels.data() + offset, static_cast<std::size_t>(output->width) * 4);
+                        }
+                        scanOpacity(*output);
+                        laneImages_[lane][part] = std::move(output);
+                    }
+                }
+            } catch (const detail::Failure& failure) {
+                warnings.push_back(L"Beatoraja note image: " + detail::wide(failure.error.message, id));
+            }
+        }
+        return warnings;
     }
 
     // Returns human-readable warnings (ignored sheet, bad manifest values) for the host to log.
@@ -94,6 +140,7 @@ public:
     // first <name>-NoteGroup.png in name order.
     std::vector<std::wstring> load(const std::filesystem::path& skinFile, const std::wstring& sheetName = {},
                                    bool bundledSkin = false) {
+        laneImages_ = {};
         std::vector<std::wstring> warnings;
         constexpr std::array names{
             std::array<const wchar_t*, kPartCount>{L"normal.png", L"long-start.png", L"long-body.png", L"long-end.png", L"mine.png",
@@ -202,6 +249,10 @@ public:
                     properties, &image->gpuBitmap);
             }
         }
+        for (const auto& lane : laneImages_)
+            for (const auto& image : lane)
+                if (image) target->CreateBitmap(D2D1::SizeU(image->width, image->height), image->pixels,
+                    image->width * 4, properties, &image->gpuBitmap);
         for (const auto& kind : bodyExtra_)
             for (const auto& frames : kind)
                 for (const auto& image : frames)
@@ -213,6 +264,9 @@ public:
         if (!gpuTarget_) return;
         for (const auto& group : images_)
             for (const auto& image : group)
+                if (image) image->gpuBitmap.Reset();
+        for (const auto& lane : laneImages_)
+            for (const auto& image : lane)
                 if (image) image->gpuBitmap.Reset();
         for (const auto& kind : bodyExtra_)
             for (const auto& frames : kind)
@@ -226,11 +280,22 @@ public:
         for (const auto& group : images_)
             for (const auto& image : group)
                 if (image) return false;
+        for (const auto& lane : laneImages_)
+            for (const auto& image : lane)
+                if (image) return false;
         return true;
     }
 
     // "tick" selects the animation frame of a long-note body (frame = tick modulo frame count).
-    const Image* find(NotePart part, bool scratch, int color = -1, long long tick = 0) const {
+    const Image* find(NotePart part, bool scratch, int color = -1, long long tick = 0, int lane = -1) const {
+        if (lane >= 0 && lane < static_cast<int>(laneImages_.size())) {
+            const auto& images = laneImages_[lane];
+            if (const auto& image = images[static_cast<std::size_t>(part)]) return image.get();
+            if (part >= NotePart::HeldStart) {
+                const auto& normal = images[static_cast<std::size_t>(part) - static_cast<std::size_t>(NotePart::HeldStart) + 1];
+                if (normal) return normal.get();
+            }
+        }
         if (part >= NotePart::HeldStart) {
             if (const auto* held = findPart(part, scratch, color, tick)) return held;
             // Fall back to the matching normal part (HeldStart -> LongStart, HeldBody -> LongBody, HeldEnd -> LongEnd).
@@ -321,10 +386,10 @@ private:
         return decodePixels(file, Gdiplus::Rect(0, 0, static_cast<int>(width), static_cast<int>(height)));
     }
 
-    static std::unique_ptr<Image> decodePixels(Gdiplus::Bitmap& file, const Gdiplus::Rect& bounds) {
+    static std::unique_ptr<Image> createImage(int width, int height) {
         auto image = std::make_unique<Image>();
-        image->width = bounds.Width;
-        image->height = bounds.Height;
+        image->width = width;
+        image->height = height;
         image->dc = CreateCompatibleDC(nullptr);
         if (!image->dc) return {};
 
@@ -340,7 +405,17 @@ private:
         image->pixels = static_cast<uint32_t*>(pixels);
         image->previous = SelectObject(image->dc, image->bitmap);
         if (!image->previous) return {};
+        return image;
+    }
 
+    static void scanOpacity(Image& image) {
+        image.opaque = std::all_of(image.pixels, image.pixels + static_cast<size_t>(image.width) * image.height,
+            [](uint32_t pixel) { return (pixel >> 24) == 255; });
+    }
+
+    static std::unique_ptr<Image> decodePixels(Gdiplus::Bitmap& file, const Gdiplus::Rect& bounds) {
+        auto image = createImage(bounds.Width, bounds.Height);
+        if (!image) return {};
         Gdiplus::BitmapData data{};
         if (file.LockBits(&bounds, Gdiplus::ImageLockModeRead, PixelFormat32bppPARGB, &data) != Gdiplus::Ok) return {};
         for (int y = 0; y < image->height; ++y) {
@@ -348,12 +423,12 @@ private:
             std::copy_n(row, image->width, image->pixels + static_cast<size_t>(y) * image->width);
         }
         file.UnlockBits(&data);
-        image->opaque = std::all_of(image->pixels, image->pixels + static_cast<size_t>(image->width) * image->height,
-            [](uint32_t pixel) { return (pixel >> 24) == 255; });
+        scanOpacity(*image);
         return image;
     }
 
     std::array<std::array<std::unique_ptr<Image>, kPartCount>, 6> images_{};
+    std::array<std::array<std::unique_ptr<Image>, kPartCount>, 8> laneImages_{};
     std::array<std::array<std::vector<std::unique_ptr<Image>>, 6>, 2> bodyExtra_{};   // [held][row]: body frames 2..n
     std::array<double, 2> bodyFps_{12, 12};
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> gpuTarget_;
