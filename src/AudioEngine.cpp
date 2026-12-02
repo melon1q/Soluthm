@@ -138,7 +138,12 @@ bool AudioEngine::decodeFile(const std::filesystem::path& path, AudioData& data,
             return false;
         }
         const auto* begin = reinterpret_cast<const int16_t*>(bytes);
-        data.pcm.insert(data.pcm.end(), begin, begin + currentLength / sizeof(int16_t));
+        try {
+            data.pcm.insert(data.pcm.end(), begin, begin + currentLength / sizeof(int16_t));
+        } catch (...) {
+            buffer->Unlock(); // a failed allocation must not leave the media buffer locked
+            throw;
+        }
         buffer->Unlock();
     }
     if (data.pcm.empty()) { error = L"음원 파일에 재생할 오디오가 없습니다: " + path.wstring(); return false; }

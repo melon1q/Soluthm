@@ -1,0 +1,20 @@
+name: 기능 제안
+description: 있었으면 하는 기능이나 바뀌었으면 하는 동작을 알려 주세요.
+labels: ["enhancement", "beta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        README의 "알려진 한계"에 이미 있는 항목인지 먼저 확인해 주세요.
+  - type: textarea
+    id: idea
+    attributes:
+      label: 제안 내용
+      description: 무엇을, 왜 원하는지 적어 주세요. 다른 BMS 플레이어(LR2, beatoraja 등)의 동작을 예로 들어도 좋습니다.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 사용 중인 버전
+      placeholder: 0.9.0-beta.1
