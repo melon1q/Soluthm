@@ -222,6 +222,8 @@ public:
         state_ = State::Playing;
         return charts_[stage_];
     }
+    // The library moved the next stage's chart: keep the course on it.
+    void retarget(int chartIndex) { if (stage_ < charts_.size() && chartIndex >= 0) charts_[stage_] = chartIndex; }
     // The player left (load failure, quit before a stage ended): the course is over, not cleared.
     void abort() {
         if (!running()) return;

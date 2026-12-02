@@ -60,7 +60,7 @@ int runPlayerLoop() {
                 if((message.lParam&(1LL<<30))==0)restartPlayback();
                 continue;
             }
-            if(gPlaying && !gPaused && message.message==WM_KEYDOWN && gChartOptions.manualHiSpeed &&
+            if(gPlaying && !gPaused && message.message==WM_KEYDOWN && gChartOptions.manualHiSpeed && !(gCourse.running() && gCourse.constraints().noSpeed) &&
                (message.wParam==VK_F1 || message.wParam==VK_F2)) {
                 gChartOptions.hiSpeed=std::clamp((gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed)+(message.wParam==VK_F2?.25:-.25),.25,100.0);
                 continue;

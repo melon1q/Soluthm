@@ -899,7 +899,7 @@ bool gAccuracyRestartPending=false;
 std::uint64_t gPlaybackGeneration=0;
 void clearAccuracyRestart(){gAccuracyRestartPending=false;++gPlaybackGeneration;}
 void requestAccuracyRestart(TimingJudgement grade){
-    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||replaying()||!belowAccuracyLimit(gAccuracyLimit,grade))return;
+    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||replaying()||gCourse.running()||!belowAccuracyLimit(gAccuracyLimit,grade))return;
     gAccuracyRestartPending=true;
     if(!PostMessageW(gWindow,WM_ACCURACY_RESTART,static_cast<WPARAM>(gPlaybackGeneration),0))gAccuracyRestartPending=false;
 }
@@ -2565,12 +2565,13 @@ void showBrowseView() {
     gReplayClock.reset();
     setStatus(gReplayNotice.empty() ? std::wstring(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.") : gReplayNotice);
     if (!gCourseStatus.empty()) { setStatus(gCourseStatus); gCourseStatus.clear(); }
+    // Between stages nothing refreshes the song list: the stages are library indices (checked again as the next one starts).
+    if (courseNext) { PostMessageW(gWindow, WM_COURSE_NEXT, 0, 0); return; }
     if (gList && ListView_GetItemCount(gList) > 0)
         ListView_RedrawItems(gList, 0, ListView_GetItemCount(gList) - 1);
     updateSelection();
     focusBrowseInput();
     if(gLibrarySources.configured())startLibraryValidation();
-    if (courseNext) { PostMessageW(gWindow, WM_COURSE_NEXT, 0, 0); return; } // straight on to the next stage, no select frame
     RedrawWindow(gWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 

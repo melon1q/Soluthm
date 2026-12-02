@@ -124,8 +124,20 @@ void startTableCourse(int courseIndex) {
 // The next stage after a result (WM_COURSE_NEXT, posted when the result was left).
 void startCourseStage() {
     if (!gCourse.continues() || gPlaying || gLoading || gShowingResult) return;
-    const int index = gCourse.advance();
+    int index = gCourse.advance();
     if (index < 0) return;
+    // The stage is a library index from when the course started; the library may have changed since.
+    const auto& stage = gCourse.course().stages[gCourse.stage()];
+    const auto matches = [&](int i) {
+        if (i < 0 || i >= static_cast<int>(gCharts.size())) return false;
+        const auto& chart = gCharts[static_cast<size_t>(i)];
+        return chart.playable && ((!stage.md5.empty() && chart.md5 == stage.md5) || (!stage.sha256.empty() && chart.sha256 == stage.sha256));
+    };
+    if (!matches(index)) {
+        index = gCourseLibrary.find(stage);
+        if (!matches(index)) { courseFinishRun(); setStatus(L"코스의 다음 곡을 라이브러리에서 찾지 못했습니다. " + gCourseStatus); gCourseStatus.clear(); return; }
+        gCourse.retarget(index);
+    }
     beginSelectedChart(false, false, {}, index);
     if (!gLoading) { courseFinishRun(); setStatus(gCourseStatus); gCourseStatus.clear(); }
 }
