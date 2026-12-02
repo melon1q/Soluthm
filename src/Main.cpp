@@ -2690,6 +2690,9 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     gLoadResult = {}; gLoadResult.playback = true; gLoadResult.index = index;
     gLoading = true; gLoadCancelled = false;
     gPlaybackLoad.begin();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    emitSoluthmSkinEvent("play.reset");
+#endif
     gPlaybackLoadStarted = std::chrono::steady_clock::now();
     gTitleFadeOutStarted = {};
     bool entryStarted=false;
@@ -4980,6 +4983,23 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         provider.set(BindingId::SongBpm,bpm);
         if(screen==ScreenKind::Play) {
             provider.set(BindingId::PlayCombo,static_cast<std::int64_t>(gFeedback.combo()));
+            provider.set(BindingId::PlayMaxCombo,static_cast<std::int64_t>(gFeedback.maxCombo()));
+            provider.set(BindingId::PlayExScore,static_cast<std::int64_t>(gResultScore.exScore()));
+            provider.setWide(BindingId::SongSubtitle,chart.subtitle);
+            provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
+            double minBpm=chart.initialBpm,maxBpm=chart.initialBpm;
+            for(const auto& tempo:chart.tempos){
+                minBpm=std::min(minBpm,tempo.bpm);
+                maxBpm=std::max(maxBpm,tempo.bpm);
+            }
+            const auto skinInteger=[](double value){
+                return static_cast<std::int64_t>(std::clamp(value,0.0,double(INT32_MAX)));
+            };
+            provider.set(BindingId::PlayMinBpm,skinInteger(minBpm));
+            provider.set(BindingId::PlayMaxBpm,skinInteger(maxBpm));
+            provider.set(BindingId::PlayCurrentBpm,skinInteger(bpm));
+            provider.set(BindingId::PlayBeatorajaGauge,skinInteger(gGrooveGauge.value()));
+            provider.set(BindingId::PlayBeatorajaPoint,gResultScore.beatorajaPoint(chart.mode,gFeedback.maxCombo()));
             provider.set(BindingId::PlayScore,static_cast<std::int64_t>(gResultScore.value()));
             provider.set(BindingId::PlayGauge,gGrooveGauge.value());
             provider.setWide(BindingId::PlayGaugeMode,activeGaugeModeText());

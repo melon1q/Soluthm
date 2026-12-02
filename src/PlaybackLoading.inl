@@ -121,6 +121,9 @@ bool startPreparedChart(bool notifyFailure=true) {
         return false;
     }
     gPlaybackLoad.started();gPlaying=true;gLoading=false;beginPresentDiagnostics();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    emitSoluthmSkinEvent("play.start");
+#endif
     triggerSystemSound(bms::SystemSound::PlayReady);
     gFpsEpoch = std::chrono::steady_clock::now();
     gFpsFrameCount = 0;
@@ -143,6 +146,11 @@ void finishSelectedChart() {
     try {
         if(!prepareSelectedChartData()) {gPlaybackLoad.fail();gLoading=false;showBrowseView();return;}
         if(gLoadCancelled){gPlaybackLoad.cancel();gLoading=false;showBrowseView();return;}
-        if(gPlaybackLoad.ready())startPreparedChart();
+        if(gPlaybackLoad.ready()){
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            emitSoluthmSkinEvent("play.ready");
+#endif
+            startPreparedChart();
+        }
     }catch(...){gPlaybackLoad.fail();gLoading=false;showBrowseView();setStatus(L"플레이 준비 중 오류가 발생했습니다.");}
 }

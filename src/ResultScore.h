@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Judgement.h"
+#include "BmsParser.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -37,6 +38,23 @@ public:
     }
     int value() const { return score_; }
     int exScore() const { return static_cast<int>(std::min<int64_t>(exHalfUnits_ / 2, INT32_MAX)); }
+    std::int64_t beatorajaPoint(bms::ChartMode mode, int maxCombo) const {
+        const auto [perfect,great,good,bad,poor]=judgementCounts();
+        const std::int64_t notes=noteCount();
+        if(notes==0)return 0;
+        switch(mode){
+        case bms::ChartMode::FiveKey:
+        case bms::ChartMode::TenKey:
+            return (100000LL*perfect+100000LL*great+50000LL*good)/notes;
+        case bms::ChartMode::SevenKey:
+        case bms::ChartMode::FourteenKey:
+            return (150000LL*perfect+100000LL*great+20000LL*good)/notes+50000LL*maxCombo/notes;
+        case bms::ChartMode::PopnNine:
+            return (100000LL*perfect+70000LL*great+40000LL*good)/notes;
+        default:
+            return (1000000LL*perfect+700000LL*great+400000LL*good)/notes;
+        }
+    }
     // Notes per judgement (PGreat, Great, Good, Bad, Poor); a long note's half units count once both halves are in.
     std::array<int, 5> judgementCounts() const {
         std::array<int, 5> counts{};

@@ -8,6 +8,8 @@
 #include <string>
 
 namespace soluthm::skin {
+inline constexpr std::array<int,3> beatorajaTimerIds{40, 41, 46};
+using BeatorajaTimerAges = std::array<double,beatorajaTimerIds.size()>;
 // suppressNativeGear: the skin has no gear for this key mode; hide its (7K) native gear parts instead of
 // drawing them unattached, so the engine deck is shown alone.
 struct SkinGearState { bool active{}; bool suppressNativeGear{}; int mode{}; int position=1; bool mirrorUi{}; std::uint32_t judgementColor=RGB(74,222,128); double judgementScale=1; double centerX{},lineY{},gauge=20,speed=1,rotation{};
@@ -38,6 +40,7 @@ public:
     // preserves target transform, performs no I/O/decoding/allocation.
     bool draw(float width, float height, bool foregroundOnly=false, bool skipForeground=false) const noexcept;
     void emit(std::string_view event) noexcept;
+    void setBeatorajaTimerAges(const BeatorajaTimerAges& ages) noexcept;
     // Freezes/resumes the animation clock (game pause). Keyframe tracks keep their progress.
     void setAnimationPaused(bool paused) noexcept;
     void setGearState(const SkinGearState& state) noexcept;

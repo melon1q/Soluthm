@@ -153,6 +153,21 @@ struct SkinApplication::Impl {
     bool gpuFailed{},cpuFailed{},cached{};
     std::array<bool,6> entered{};
     std::optional<ScreenKind> scene;
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point beatorajaPausedAt{};
+    Clock::duration beatorajaPausedTotal{};
+    std::array<std::optional<Clock::duration>,beatorajaTimerIds.size()> beatorajaTimers{};
+    Clock::duration beatorajaNow() const noexcept {
+        const auto now=beatorajaPausedAt==Clock::time_point{}?Clock::now():beatorajaPausedAt;
+        return now.time_since_epoch()-beatorajaPausedTotal;
+    }
+    BeatorajaTimerAges beatorajaAges() const noexcept {
+        BeatorajaTimerAges ages;
+        const auto now=beatorajaNow();
+        for(std::size_t i=0;i<ages.size();++i)
+            ages[i]=beatorajaTimers[i]?std::chrono::duration<double>(now-*beatorajaTimers[i]).count():-1;
+        return ages;
+    }
     bool judgementRainbow{},needsText=true,imageHud{};
     double judgementOffset{},anchorX{},anchorY{},anchorWidth{},anchorHeight{};
     ScreenKind cachedScreen{};
@@ -188,8 +203,26 @@ bool SkinApplication::supportsGearMode(int mode) const noexcept {
     const auto& renderer=impl_->renderers[static_cast<size_t>(ScreenKind::Play)];
     return renderer&&renderer->supportsGearMode(mode);
 }
-void SkinApplication::setAnimationPaused(bool paused) noexcept {if(!impl_)return;for(auto& r:impl_->renderers)if(r)r->setAnimationPaused(paused);impl_->gpu.setAnimationPaused(paused);impl_->cached=false;}
-void SkinApplication::emit(std::string_view event) noexcept {if(!impl_)return;for(auto& r:impl_->renderers)if(r)r->emit(event);impl_->gpu.emit(event);impl_->cached=false;}
+void SkinApplication::setAnimationPaused(bool paused) noexcept {
+    if(!impl_)return;
+    const auto now=Impl::Clock::now();
+    if(paused&&impl_->beatorajaPausedAt==Impl::Clock::time_point{})impl_->beatorajaPausedAt=now;
+    else if(!paused&&impl_->beatorajaPausedAt!=Impl::Clock::time_point{}){
+        impl_->beatorajaPausedTotal+=now-impl_->beatorajaPausedAt;
+        impl_->beatorajaPausedAt={};
+    }
+    for(auto& r:impl_->renderers)if(r)r->setAnimationPaused(paused);
+    impl_->gpu.setAnimationPaused(paused);impl_->cached=false;
+}
+void SkinApplication::emit(std::string_view event) noexcept {
+    if(!impl_)return;
+    if(event=="play.reset")impl_->beatorajaTimers={};
+    else if(event=="play.ready")impl_->beatorajaTimers[0]=impl_->beatorajaNow();
+    else if(event=="play.start")impl_->beatorajaTimers[1]=impl_->beatorajaNow();
+    else if(event=="judgement")impl_->beatorajaTimers[2]=impl_->beatorajaNow();
+    for(auto& r:impl_->renderers)if(r)r->emit(event);
+    impl_->gpu.emit(event);impl_->cached=false;
+}
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
 void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->cached=false;}}
@@ -321,6 +354,7 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
         const auto screen=snapshot.screen();const bool overlay=screen==ScreenKind::SongInformation||screen==ScreenKind::SettingsSummary;
         if(!impl_->entered[static_cast<std::size_t>(screen)]||(!overlay&&impl_->scene!=screen))enterScreen(screen);
         renderer.setGearState(impl_->gear);
+        renderer.setBeatorajaTimerAges(impl_->beatorajaAges());
         renderer.setJudgementRainbow(impl_->judgementRainbow);
         renderer.setJudgementOffset(impl_->judgementOffset);
         renderer.setJudgementAnchor(impl_->anchorX,impl_->anchorY,impl_->anchorWidth,impl_->anchorHeight);
@@ -353,6 +387,7 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
     if(impl_->gpuFailed)return false;
     if(impl_->scene!=ScreenKind::Play){impl_->gpu.emit("screen.enter");impl_->scene=ScreenKind::Play;}
     impl_->gpu.setGearState(impl_->gear);
+    impl_->gpu.setBeatorajaTimerAges(impl_->beatorajaAges());
     impl_->gpu.setJudgementRainbow(impl_->judgementRainbow);
     impl_->gpu.setJudgementOffset(impl_->judgementOffset);
     impl_->gpu.setJudgementAnchor(impl_->anchorX,impl_->anchorY,impl_->anchorWidth,impl_->anchorHeight);

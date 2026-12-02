@@ -38,6 +38,38 @@ int main(int argc,char** argv){
             require(first.maxX>=0,"element not drawn at start");
             require(last.minX>first.minX+30,kind==ElementKind::Text?"text did not follow x keyframes":"box did not follow x keyframes");
         }
+        {
+            auto model=*loaded.package;
+            auto& screen=model.screens.at(ScreenKind::Result);
+            const auto layer=[&](const char* id, double x, const std::string& extensions){
+                SkinElement element;
+                element.id=id;element.kind=ElementKind::Box;element.boxMode="solid";
+                element.x=x;element.y=10;element.width=30;element.height=30;element.tint={255,255,255,255};
+                element.extensions=soluthm::skin::detail::json(Bytes(extensions.begin(),extensions.end()),"timer",{});
+                return element;
+            };
+            screen.elements={
+                layer("ready",10,R"({"beatorajaTimer":40,"beatorajaFirstFrame":0.1,"beatorajaLastFrame":0.3,"beatorajaLoopStart":-0.001})"),
+                layer("play",70,R"({"beatorajaTimer":41})"),
+                layer("judge",150,R"({"beatorajaTimer":46,"beatorajaLastFrame":0.4,"beatorajaLoopStart":-0.001,"animations":[{"id":"move","property":"x","duration":0.4,"keys":[{"time":0,"value":150},{"time":0.4,"value":450}]}]})")
+            };
+            SkinRenderer renderer;
+            require(!renderer.prepare(std::make_shared<const SkinPackage>(model),ScreenKind::Result,surface.target.Get()),"timer renderer prepare");
+            const auto render=[&](const BeatorajaTimerAges& ages){
+                renderer.setBeatorajaTimerAges(ages);
+                return measure(surface.render(renderer),surface.width,surface.height);
+            };
+            require(render({-1,-1,-1}).lit==0,"timers hidden before their events");
+            require(render({0.05,-1,-1}).lit==0,"ready hidden before first keyframe");
+            const auto ready=render({0.15,-1,-1});
+            const auto play=render({0.35,0.01,-1});
+            require(ready.lit>0&&play.minX>ready.maxX,"play starts separately after ready expires");
+            const auto initial=render({-1,-1,0});
+            const auto advanced=render({-1,-1,0.35});
+            require(initial.lit>0&&advanced.minX>initial.maxX,"judgement animation advances");
+            require(render({-1,-1,0}).minX==initial.minX,"new judgement restarts animation");
+            require(render({-1,-1,-1}).lit==0,"next song clears timers");
+        }
         std::cout<<"text and box elements follow x keyframes\n";return 0;
     }catch(const std::exception& error){std::cerr<<"FAILED: "<<error.what()<<"\n";return 1;}
 }

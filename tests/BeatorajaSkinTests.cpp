@@ -1,4 +1,6 @@
 #include "skin/beatoraja/BeatorajaSkin.h"
+#include "skin/SkinData.h"
+#include "ResultScore.h"
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -46,6 +48,7 @@ int wmain(int argc, wchar_t** argv) {
     {"id": "score", "dst": [{"x": 10, "y": 600, "w": 120, "h": 40}]},
     {"id": "odd", "dst": [{"x": 10, "y": 600, "w": 120, "h": 40}]},
     {"id": "title", "timer": 46, "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
+    {"id": "title", "timer": 47, "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
     {"id": "notes", "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
   ]
 })";
@@ -57,15 +60,57 @@ int wmain(int argc, wchar_t** argv) {
         check(pkg.manifest.resolution.width == 1280 && pkg.manifest.resolution.height == 720, "resolution");
         check(pkg.manifest.supportedScreens.size() == 1 && pkg.manifest.supportedScreens[0] == ScreenKind::Play, "screens");
         const auto& screen = pkg.screens.at(ScreenKind::Play);
-        // bg (op 900 selected by default), score; op 901 bg, unsupported ref, event timer and engine object skipped.
-        check(screen.elements.size() == 2, "element count");
+        check(screen.elements.size() == 3, "element count");
         const auto& bg = screen.elements[0];
         check(bg.kind == ElementKind::Image && bg.source && std::abs(bg.source->width - 4) < 1e-9, "first sprite frame");
         check(std::abs(bg.y - (720 - 20 - 50)) < 1e-9 && std::abs(bg.x - 100) < 1e-9, "bottom-left origin flip");
         check(bg.opacity == 1 && bg.extensions[L"animations"].array.size() == 1, "fade-in track");
-        const auto* score = findBinding(screen, "play.score");
+        const auto* score = findBinding(screen, "play.exScore");
         check(score && score->kind == ElementKind::Number, "score binding");
+        const auto* title = findBinding(screen, "song.fullTitle");
+        check(title && title->extensions[L"beatorajaTimer"].num() == 46, "single-frame judgement timer");
         check(!converted.notes.empty(), "skips must be reported");
+
+        check(std::string(beatoraja::numberBinding(75)) == "play.maxCombo", "maximum combo");
+        check(std::string(beatoraja::numberBinding(104)) == "play.combo", "current combo");
+        check(std::string(beatoraja::numberBinding(90)) == "play.maxBpm", "maximum BPM");
+        check(std::string(beatoraja::numberBinding(91)) == "play.minBpm", "minimum BPM");
+        check(std::string(beatoraja::numberBinding(160)) == "play.currentBpm", "current BPM");
+        check(SkinBindingRegistry::allowed(BindingId::SongSubtitle, ScreenKind::Play), "play subtitle");
+        ResultScore points;
+        points.reset(2);
+        points.apply(TimingJudgement::PGreat);
+        points.apply(TimingJudgement::Great);
+        check(points.exScore() == 3 && points.beatorajaPoint(bms::ChartMode::SevenKey, 2) == 175000,
+              "EX score and Beatoraja points");
+
+        write(root / L"split.json", R"({
+          "type": 0, "property": [{"item":[{"op":900}]}],
+          "text":[{"id":"intro","constantText":"ready"},{"id":"start","constantText":"play"}],
+          "destination":{"include":"parts/destinations.json"}
+        })");
+        write(root / L"parts/destinations.json", R"([
+          {"include":"./destinations.json"},
+          {"include":"missing.json"},
+          {"if":[[900,901],-902],"values":[
+            [{"if":901,"value":{"id":"ignored"}},{"value":{"id":"intro","timer":40,"dst":{"include":"frames.json"}}}],
+            {"id":"start","timer":41,"dst":{"include":"frames.json"}}
+          ]}
+        ])");
+        write(root / L"parts/frames.json", R"([{"time":100,"x":0,"y":0,"w":300,"h":30}])");
+        check(beatoraja::isBeatorajaSkin(root / L"split.json"), "included destination detection");
+        const auto split = beatoraja::convert(root / L"split.json");
+        check(bool(split.loaded), "included destination conversion");
+        const auto& elements = split.loaded.package->screens.at(ScreenKind::Play).elements;
+        check(elements.size() == 2 && elements[0].text == "ready" && elements[1].text == "play", "conditional include order");
+        check(elements[0].extensions[L"beatorajaTimer"].num() == 40 &&
+              elements[1].extensions[L"beatorajaTimer"].num() == 41 &&
+              elements[1].extensions[L"beatorajaFirstFrame"].num() == 0.1, "timer conversion");
+        const auto warned = [&](std::string_view fragment) {
+            for (const auto& note : split.notes) if (note.find(fragment) != std::string::npos) return true;
+            return false;
+        };
+        check(warned("cyclic include") && warned("missing.json"), "include diagnostics");
 
         write(root / L"select.json", R"({"type": 5, "destination": []})");
         check(!beatoraja::convert(root / L"select.json").loaded, "select skin must be rejected");

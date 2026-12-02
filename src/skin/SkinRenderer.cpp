@@ -100,6 +100,8 @@ struct SkinRenderer::Impl {
         SkinElement element;ComPtr<ID2D1Bitmap> bitmap,fillMask;D2D1_RECT_F source{};SkinRect destination;
         CompiledBinding binding;std::string display;std::wstring wide;std::shared_ptr<Font> font;
         std::vector<AnimationTrack> animations;bool text{},initialized{};
+        std::size_t beatorajaTimer = beatorajaTimerIds.size();
+        double beatorajaFirstFrame{},beatorajaLastFrame{},beatorajaLoopStart{};
         COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
         bms::ui::Anchors anchors;bool gearLayouts{};
     };
@@ -108,6 +110,7 @@ struct SkinRenderer::Impl {
     // Text and HUD glyphs are rasterized at this multiple of their design size (window scale, quarter steps).
     double rasterDensity=1;
     SkinGearState gear;
+    BeatorajaTimerAges beatorajaTimerAges{-1, -1, -1};
     std::array<bool,3> legacySlotsCovered{};
     std::array<std::array<double,4>,3> legacyPanelBounds{};
     std::chrono::steady_clock::time_point animationStart=std::chrono::steady_clock::now();
@@ -379,6 +382,11 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             layer.gearLayouts=layer.element.extensions[L"gearLayouts"].type==bms::JsonValue::Type::Object;
             if(layer.element.binding=="play.judgementCombo")layer.anchors={bms::ui::Anchor::Center,bms::ui::Anchor::Center};
             layer.animations=parseAnimations(layer.element.extensions);
+            const auto timerId=layer.element.extensions[L"beatorajaTimer"].num(-1);
+            layer.beatorajaTimer=std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),timerId)-beatorajaTimerIds.begin();
+            layer.beatorajaFirstFrame=layer.element.extensions[L"beatorajaFirstFrame"].num(0);
+            layer.beatorajaLastFrame=layer.element.extensions[L"beatorajaLastFrame"].num(0);
+            layer.beatorajaLoopStart=layer.element.extensions[L"beatorajaLoopStart"].num(0);
             const auto& e=layer.element;
             if(e.cornerRadius>0&&layer.bitmap&&(e.kind==ElementKind::Image||e.kind==ElementKind::Box)){
                 ComPtr<ID2D1Factory> geometryFactory;target->GetFactory(&geometryFactory);
@@ -435,6 +443,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     t->SetTransform(D2D1::Matrix3x2F::Identity());
     t->PushAxisAlignedClip(D2D1::RectF(0,0,width,height),D2D1_ANTIALIAS_MODE_ALIASED);
     impl_->stats.hudDrawCalls=0;
+    const double now=impl_->animNow();
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;
         const auto drawBitmap=[&](const SkinRect& destination,float opacity,D2D1_BITMAP_INTERPOLATION_MODE interpolation){
@@ -442,6 +451,17 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             t->DrawBitmap(layer.bitmap.Get(),rect(destination),opacity,interpolation,&layer.source);
             if(layer.rounded)t->PopLayer();
         };
+        const bool usesBeatorajaTimer=layer.beatorajaTimer<beatorajaTimerIds.size();
+        double animationTime=now;
+        if(usesBeatorajaTimer){
+            animationTime=impl_->beatorajaTimerAges[layer.beatorajaTimer];
+            if(animationTime<0)continue;
+            const double end=layer.beatorajaLastFrame,loop=layer.beatorajaLoopStart;
+            if(loop<0&&animationTime>end)continue;
+            if(end>0&&animationTime>loop&&loop<=end)
+                animationTime=loop==end?end:loop+std::fmod(animationTime-loop,end-loop);
+            if(animationTime<layer.beatorajaFirstFrame)continue;
+        }
         const bool foreground=impl_->screen==ScreenKind::Play&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo");
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;
         // Per key mode geometry/visibility (extensions.gearModes.<mode>); elements hidden in the base layout stay hidden unless a mode shows them.
@@ -483,9 +503,9 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity;
         if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(hasModeGeometry){ax+=modeGeometry[L"x"].num(e.x)-e.x;ay+=modeGeometry[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
 
-        if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const auto anchorView=bms::ui::viewport(impl_->anchorWidth,impl_->anchorHeight,impl_->resolution.width,impl_->resolution.height);const double anchorScale=anchorView.scale;const double ox=bms::ui::anchorOffset(anchors.x,anchorView.extraX),oy=bms::ui::anchorOffset(anchors.y,anchorView.extraY);ax=layer.hud?(impl_->anchorX-ox)/anchorScale-impl_->resolution.width/2:(impl_->anchorX-ox)/anchorScale-e.width/2-e.x;ay=(impl_->anchorY-oy)/anchorScale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}const double now=impl_->animNow();
+        if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const auto anchorView=bms::ui::viewport(impl_->anchorWidth,impl_->anchorHeight,impl_->resolution.width,impl_->resolution.height);const double anchorScale=anchorView.scale;const double ox=bms::ui::anchorOffset(anchors.x,anchorView.extraX),oy=bms::ui::anchorOffset(anchors.y,anchorView.extraY);ax=layer.hud?(impl_->anchorX-ox)/anchorScale-impl_->resolution.width/2:(impl_->anchorX-ox)/anchorScale-e.width/2-e.x;ay=(impl_->anchorY-oy)/anchorScale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}
         { HUD_SCOPE_IF(Animations,foreground);
-        for(const auto& track:layer.animations)if((e.binding!="play.judgementCombo"||layer.hud)&&track.running(now)){double value=track.sample(now);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
+        for(const auto& track:layer.animations)if((e.binding!="play.judgementCombo"||layer.hud)&&track.running(animationTime)){double value=track.sample(animationTime);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
 
         }
         if(e.binding=="play.judgementCombo"&&!layer.hud)as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
@@ -531,7 +551,10 @@ bool SkinRenderer::supportsGearMode(int mode) const noexcept {
     for(const auto& layer:impl_->layers)if(layer.element.extensions[L"nativeGearPart"].boolean&&layer.element.extensions[L"gearModes"][gearModeName(mode)].type==bms::JsonValue::Type::Object)return true;
     return false;
 }
-void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=impl_->animNow();for(auto& layer:impl_->layers)for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
+void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=impl_->animNow();for(auto& layer:impl_->layers)if(layer.beatorajaTimer==beatorajaTimerIds.size())for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
+void SkinRenderer::setBeatorajaTimerAges(const BeatorajaTimerAges& ages) noexcept {
+    if(impl_)impl_->beatorajaTimerAges=ages;
+}
 void SkinRenderer::setAnimationPaused(bool paused) noexcept {if(impl_)impl_->setAnimPaused(paused);}
 void SkinRenderer::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinRenderer::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;}}
@@ -546,7 +569,19 @@ bool SkinRenderer::updateBox(std::string_view mode,const std::uint32_t* pixels,u
  if(FAILED(impl_->target->CreateBitmap(D2D1::SizeU(width,height),pixels,width*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap)))return false;
  layer.bitmap=std::move(bitmap);layer.source=D2D1::RectF(0,0,float(width),float(height));}else if(FAILED(layer.bitmap->CopyFromMemory(nullptr,pixels,width*4)))return false;updated=true;}return updated;
 }
-bool SkinRenderer::animating() const noexcept {if(!impl_)return false;double now=impl_->animNow();for(auto& l:impl_->layers){for(auto& t:l.animations)if(t.active)return true;}return false;}
+bool SkinRenderer::animating() const noexcept {
+    if(!impl_)return false;
+    for(const auto& layer:impl_->layers){
+        if(layer.beatorajaTimer<beatorajaTimerIds.size()){
+            const double age=impl_->beatorajaTimerAges[layer.beatorajaTimer];
+            if(age>=0&&(layer.beatorajaFirstFrame>0||layer.beatorajaLoopStart<0||!layer.animations.empty()))
+                return true;
+        } else if(std::any_of(layer.animations.begin(),layer.animations.end(),[](const auto& track){return track.active;})){
+            return true;
+        }
+    }
+    return false;
+}
 bool SkinRenderer::editGeometry(std::string_view id,double x,double y,double width,double height) noexcept {
     if(!impl_||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(width)||!std::isfinite(height)||std::abs(x)>1000000||std::abs(y)>1000000||width<=0||height<=0||width>1000000||height>1000000)return false;
     for(auto& layer:impl_->layers)if(layer.element.id==id){auto& e=layer.element;

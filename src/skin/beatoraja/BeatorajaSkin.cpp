@@ -36,21 +36,125 @@ std::wstring decodeText(const Bytes& data) {
     detail::fail(ErrorCode::InvalidJson, "", "Unreadable skin text encoding");
 }
 
-J parse(const std::filesystem::path& file) {
-    const auto text = sanitizeJson(decodeText(readBytes(file)));
-    try { return bms::JsonReaderCpp(text).read(); }
-    catch (const std::exception& e) { detail::fail(ErrorCode::InvalidJson, utf8(file.filename().wstring()), e.what()); }
+J parse(const std::filesystem::path& file, const Limits& limits = {}) {
+    std::error_code error;
+    const auto size = std::filesystem::file_size(file, error);
+    if (!error && size > limits.jsonBytes)
+        detail::fail(ErrorCode::LimitExceeded, utf8(file.filename().wstring()), "JSON byte limit exceeded");
+    const auto text = utf8(sanitizeJson(decodeText(readBytes(file))));
+    return detail::json(Bytes(text.begin(), text.end()), utf8(file.filename().wstring()), limits);
 }
 
 std::wstring key(const J& value) {
     if (value.type == T::String) return value.string;
-    if (value.type == T::Number) return std::to_wstring(static_cast<long long>(value.number));
+    if (value.type == T::Number && value.number >= INT_MIN && value.number <= INT_MAX)
+        return std::to_wstring(static_cast<int>(value.number));
     return {};
 }
 int integer(const J& value, int fallback = 0) {
-    if (value.type == T::Number) return static_cast<int>(value.number);
+    if (value.type == T::Number && value.number >= INT_MIN && value.number <= INT_MAX)
+        return static_cast<int>(value.number);
     if (value.type == T::String) { try { return std::stoi(value.string); } catch (...) {} }
     return fallback;
+}
+
+bool optionEnabled(const J& condition, const std::set<int>& selected) {
+    const auto enabled = [&](const J& item) {
+        if (item.type != T::Number) return false;
+        const int id = integer(item);
+        return id < 0 ? id != INT_MIN && !selected.contains(-id) : selected.contains(id);
+    };
+    if (condition.type == T::Null) return true;
+    if (condition.type != T::Array) return enabled(condition);
+    return std::all_of(condition.array.begin(), condition.array.end(), [&](const J& item) {
+        return item.type == T::Array
+            ? std::any_of(item.array.begin(), item.array.end(), enabled) : enabled(item);
+    });
+}
+
+class Includes {
+public:
+    Includes(const std::filesystem::path& entry, const Limits& limits, std::vector<std::string>& notes)
+        : limits_(limits), notes_(notes), active_{std::filesystem::weakly_canonical(entry)} {}
+
+    std::set<int> selected;
+
+    J expand(const J& value, const std::filesystem::path& file, bool array, unsigned depth = 0) {
+        J result;
+        if (depth >= limits_.jsonDepth || ++nodes_ > limits_.jsonNodes) {
+            warn(file, "JSON expansion limit exceeded");
+            return result;
+        }
+        if (value.type == T::Object && value.object.contains(L"include")) {
+            const auto& name = value[L"include"].string;
+            try {
+                if (name.empty()) { warn(file, "empty include path"); return result; }
+                const auto path = std::filesystem::weakly_canonical(file.parent_path() / name);
+                if (std::find(active_.begin(), active_.end(), path) != active_.end()) {
+                    warn(file, "cyclic include: " + utf8(name));
+                    return result;
+                }
+                if (++files_ > limits_.files) { warn(file, "include file limit exceeded"); return result; }
+                const auto document = parse(path, limits_);
+                if (document.type != T::Object && document.type != T::Array) {
+                    warn(file, "unexpected include shape: " + utf8(name));
+                    return result;
+                }
+                active_.push_back(path);
+                result = expand(document, path, array, depth + 1);
+                active_.pop_back();
+            } catch (const detail::Failure& failure) {
+                warn(file, "include " + utf8(name) + ": " + failure.error.message);
+            } catch (const std::filesystem::filesystem_error& error) {
+                warn(file, "include " + utf8(name) + ": " + error.code().message());
+            }
+            return result;
+        }
+        if (array) {
+            result.type = T::Array;
+            const auto append = [&](const J& item, bool asArray) {
+                auto expanded = expand(item, file, asArray, depth + 1);
+                if (asArray) {
+                    for (auto& entry : expanded.array) result.array.push_back(std::move(entry));
+                } else if (expanded.type != T::Null) {
+                    result.array.push_back(std::move(expanded));
+                }
+            };
+            if (value.type == T::Object) append(value, false);
+            for (const auto& item : value.array) {
+                if (item.object.contains(L"if") && (item.object.contains(L"value") || item.object.contains(L"values"))) {
+                    if (optionEnabled(item[L"if"], selected)) {
+                        if (item.object.contains(L"value")) append(item[L"value"], false);
+                        if (item.object.contains(L"values")) append(item[L"values"], true);
+                    }
+                } else append(item, item.object.contains(L"include"));
+            }
+        } else if (value.type == T::Array) {
+            for (const auto& branch : value.array)
+                if (branch.object.contains(L"value") && optionEnabled(branch[L"if"], selected))
+                    return expand(branch[L"value"], file, false, depth + 1);
+        } else if (value.type == T::Object) {
+            result = value;
+            for (const auto* field : {L"item", L"dst"})
+                if (value.object.contains(field))
+                    result.object[field] = expand(value[field], file, true, depth + 1);
+        }
+        return result;
+    }
+
+private:
+    void warn(const std::filesystem::path& file, const std::string& message) {
+        if (notes_.size() < 64) notes_.push_back(utf8(file.filename().wstring()) + ": " + message);
+    }
+    const Limits& limits_;
+    std::vector<std::string>& notes_;
+    std::vector<std::filesystem::path> active_;
+    std::size_t files_{1}, nodes_{};
+};
+
+bool hasDestination(const J& root) {
+    const auto& destination = root[L"destination"];
+    return destination.type == T::Array || destination.type == T::Object;
 }
 
 std::string identifierFrom(const std::wstring& stem) {
@@ -153,16 +257,21 @@ std::wstring sanitizeJson(const std::wstring& text) {
 
 const char* numberBinding(int ref) noexcept {
     switch (ref) {
-    case 100: case 101: case 71: return "play.score"; // score / EX score
-    case 104: case 75: return "play.combo";
-    case 107: return "play.gauge";
-    case 90: case 91: case 160: return "song.bpm";
+    case 100: return "play.beatorajaPoint";
+    case 101: case 71: return "play.exScore";
+    case 104: return "play.combo";
+    case 75: case 105: return "play.maxCombo";
+    case 107: return "play.beatorajaGauge";
+    case 90: return "play.maxBpm";
+    case 91: return "play.minBpm";
+    case 160: return "play.currentBpm";
     default: return "";
     }
 }
 const char* textBinding(int ref) noexcept {
     switch (ref) {
-    case 10: case 12: return "song.title";
+    case 10: return "song.title";
+    case 12: return "song.fullTitle";
     case 11: return "song.subtitle";
     case 13: return "song.genre";
     case 14: return "song.artist";
@@ -175,7 +284,7 @@ bool isBeatorajaSkin(const std::filesystem::path& file) noexcept {
         auto ext = file.extension().wstring();
         for (auto& c : ext) c = static_cast<wchar_t>(towlower(c));
         if (ext != L".json") return false;
-        return parse(file)[L"destination"].type == T::Array;
+        return hasDestination(parse(file));
     } catch (...) { return false; }
 }
 
@@ -184,8 +293,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
     auto& notes = result.notes;
     SkinLoader loader(limits);
     try {
-        const auto root = parse(file);
-        if (root[L"destination"].type != T::Array) detail::fail(ErrorCode::InvalidManifest, "destination", "Not a beatoraja JSON skin");
+        auto root = parse(file, limits);
+        if (!hasDestination(root)) detail::fail(ErrorCode::InvalidManifest, "destination", "Not a beatoraja JSON skin");
         const int type = integer(root[L"type"], 0);
         if (!((type >= 0 && type <= 4) || type == 16 || type == 17))
             detail::fail(ErrorCode::UnsupportedVersion, "type", "Only beatoraja play skins (type 0-4, 16, 17) are supported");
@@ -194,14 +303,17 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         const auto base = file.parent_path();
 
         // Custom options: the default ("def") item, else the first one, is selected.
-        std::set<int> selected;
-        for (const auto& property : root[L"property"].array) {
+        Includes includes(file, limits, notes);
+        const auto properties = includes.expand(root[L"property"], file, true);
+        for (const auto& property : properties.array) {
             const auto& items = property[L"item"].array;
             if (items.empty()) continue;
             const J* chosen = &items.front();
             for (const auto& item : items) if (!property[L"def"].string.empty() && item[L"name"].string == property[L"def"].string) chosen = &item;
-            selected.insert(integer((*chosen)[L"op"]));
+            includes.selected.insert(integer((*chosen)[L"op"]));
         }
+        for (const auto* field : {L"filepath", L"source", L"image", L"value", L"text", L"destination"})
+            root.object[field] = includes.expand(root[field], file, true);
         std::map<std::wstring, std::wstring> pathDefaults;
         for (const auto& option : root[L"filepath"].array) {
             auto path = option[L"path"].string;
@@ -264,14 +376,15 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             bool visible = true;
             for (const auto& op : destination[L"op"].array) {
                 const int value = integer(op);
-                if (std::abs(value) >= 900 && std::abs(value) < 1000) visible &= value > 0 ? selected.contains(value) : !selected.contains(-value);
+                if ((value >= 900 && value < 1000) || (value <= -900 && value > -1000))
+                    visible &= value > 0 ? includes.selected.contains(value) : !includes.selected.contains(-value);
             }
             if (!visible) continue;
 
             const auto keyframes = frames(destination[L"dst"]);
             if (keyframes.empty()) { note("no dst keyframes"); continue; }
             const int timer = integer(destination[L"timer"], 0);
-            if (timer != 0 && timer != 41) { note("event timer " + std::to_string(timer) + " is not supported"); continue; }
+            if (timer != 0 && timer != 40 && timer != 41 && timer != 46) { note("event timer " + std::to_string(timer) + " is not supported"); continue; }
 
             SkinElement e;
             e.id = "bj-" + std::to_string(index);
@@ -290,7 +403,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 e.kind = ElementKind::Image;
                 e.resource = resource->second;
                 e.source = source;
-                if (divx * divy > 1) note("sprite animation shows its first frame only");
+                if (divx > 1 || divy > 1) note("sprite animation shows its first frame only");
             } else if (const auto value = values.find(id); value != values.end()) {
                 const J& def = *value->second;
                 const auto binding = numberBinding(integer(def[L"ref"], -1));
@@ -357,7 +470,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 auto& list = e.extensions.object[L"animations"];
                 e.extensions.type = T::Object;
                 list.type = T::Array;
-                const bool loop = integer(destination[L"loop"], -1) >= 0;
+                const bool loop = timer == 0 && integer(destination[L"loop"], -1) >= 0;
                 for (auto& [name, keys] : tracks) {
                     if (std::all_of(keys.begin(), keys.end(), [&](const auto& k) { return std::abs(k.second - keys.front().second) < 1e-6; })) continue;
                     if (keys.size() > 256) keys.resize(256);
@@ -382,6 +495,18 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 if (std::any_of(list.array.begin(), list.array.end(), [](const J& t) { return t[L"property"].string == L"opacity"; })) e.opacity = 1;
                 if (list.array.empty()) { e.extensions = {}; }
                 else if (list.array.size() > 64) list.array.resize(64);
+            }
+            if (timer != 0) {
+                e.extensions.type = T::Object;
+                const auto setNumber = [&](const wchar_t* name, double number) {
+                    auto& field = e.extensions.object[name];
+                    field.type = T::Number;
+                    field.number = number;
+                };
+                setNumber(L"beatorajaTimer", timer);
+                setNumber(L"beatorajaFirstFrame", first.time / 1000.0);
+                setNumber(L"beatorajaLastFrame", duration);
+                setNumber(L"beatorajaLoopStart", integer(destination[L"loop"]) / 1000.0);
             }
             screen.elements.push_back(std::move(e));
             ++index;

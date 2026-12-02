@@ -82,7 +82,12 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
     const bool images=gBgaRaster.initialPrepared();
     if(images&&!j.imageMs)j.imageMs=PlaybackLoadJob::elapsed(j.imageStarted);
     if(j.consumed&&j.gpuReady&&j.painted&&images){
-        if(gPlaybackLoad.phase()==bms::PlaybackLoadPhase::PreparingPlay&&gPlaybackLoad.ready()){j.ready=PlaybackLoadJob::Clock::now();samplePlaybackLoadMemory();}
+        if(gPlaybackLoad.phase()==bms::PlaybackLoadPhase::PreparingPlay&&gPlaybackLoad.ready()){
+            j.ready=PlaybackLoadJob::Clock::now();j.previewDirty=true;samplePlaybackLoadMemory();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            emitSoluthmSkinEvent("play.ready");
+#endif
+        }
         // An LR2 play scene on screen starts the song from its own timeline: READY after
         // LOADSTART+LOADEND (or the load, if later), then the song PLAYSTART later.
         bool lr2LeadIn=false,lr2Due=false;

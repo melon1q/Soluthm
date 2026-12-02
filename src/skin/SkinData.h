@@ -20,6 +20,8 @@ enum class BindingId : std::uint8_t {
     SummarySpeed, SummaryGauge, SummaryAccuracy, SummaryVolume,
     SelectKeyMode,
     PlayKeyGuide,
+    SongFullTitle, PlayMaxCombo, PlayExScore, PlayBeatorajaPoint, PlayBeatorajaGauge,
+    PlayMinBpm, PlayMaxBpm, PlayCurrentBpm,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

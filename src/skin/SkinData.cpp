@@ -39,13 +39,21 @@ constexpr BindingDefinition definitions[]{
     {BindingId::InfoNormalNotes,"songinformation.normalNotes",BindingType::Integer,8},
     {BindingId::InfoLongNotes,"songinformation.longNotes",BindingType::Integer,8},
     {BindingId::InfoDuration,"songinformation.duration",BindingType::Real,8},
-    {BindingId::SongSubtitle,"song.subtitle",BindingType::String,16},
+    {BindingId::SongSubtitle,"song.subtitle",BindingType::String,18},
     {BindingId::SummarySpeed,"summary.speed",BindingType::String,32},
     {BindingId::SummaryGauge,"summary.gauge",BindingType::String,32},
     {BindingId::SummaryAccuracy,"summary.accuracy",BindingType::String,32},
     {BindingId::SummaryVolume,"summary.volume",BindingType::String,32},
     {BindingId::SelectKeyMode,"select.keyMode",BindingType::String,1},
     {BindingId::PlayKeyGuide,"play.keyGuide",BindingType::Boolean,2},
+    {BindingId::SongFullTitle,"song.fullTitle",BindingType::String,2},
+    {BindingId::PlayMaxCombo,"play.maxCombo",BindingType::Integer,2},
+    {BindingId::PlayExScore,"play.exScore",BindingType::Integer,2},
+    {BindingId::PlayBeatorajaPoint,"play.beatorajaPoint",BindingType::Integer,2},
+    {BindingId::PlayBeatorajaGauge,"play.beatorajaGauge",BindingType::Integer,2},
+    {BindingId::PlayMinBpm,"play.minBpm",BindingType::Integer,2},
+    {BindingId::PlayMaxBpm,"play.maxBpm",BindingType::Integer,2},
+    {BindingId::PlayCurrentBpm,"play.currentBpm",BindingType::Integer,2},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));
