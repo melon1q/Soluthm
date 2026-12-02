@@ -57,6 +57,7 @@ class GrooveGauge {
     soluthm::independent_gauge::Kind compatBottom_{soluthm::independent_gauge::Kind::AssistEasy};
     soluthm::independent_gauge::Profile compatProfile_{soluthm::independent_gauge::Profile::SevenKeys};
     std::optional<soluthm::independent_gauge::Kind> compatOverride_{};
+    soluthm::independent_gauge::Profile rules_{soluthm::independent_gauge::Profile::SevenKeys}; // the chart's key mode
     bool compatEnabled_{}, compatActive_{};
     soluthm::independent_gauge::Kind selectedCompatKind() const {
         using soluthm::independent_gauge::Kind;
@@ -72,6 +73,9 @@ class GrooveGauge {
     }
 public:
     void setCompatibilityEnabled(bool enabled) { compatEnabled_=enabled; }
+    // Which beatoraja gauge table the ASSIST EASY, EX-HARD and HAZARD gauges use (the chart's key mode). The
+    // compatibility trial's own profile takes precedence while it is on. Takes effect from the next reset().
+    void setChartRules(soluthm::independent_gauge::Profile rules) { rules_=rules; }
     void setCompatibilityTrialOptions(std::optional<soluthm::independent_gauge::Kind> selected,
         soluthm::independent_gauge::Mode mode, soluthm::independent_gauge::Kind bottom,
         soluthm::independent_gauge::Profile profile=soluthm::independent_gauge::Profile::SevenKeys) {
@@ -121,7 +125,7 @@ public:
         failed_=false;
         // The compatibility trial has no DEATH or ATTACK gauge, so those modes always use this gauge. ASSIST EASY,
         // EX-HARD and HAZARD always run on the bank, trial or not.
-        compatActive_=!authored_ && !lr2AttackGauge(mode_) && (compatEnabled_||bankGauge(mode_)) && compat_.configure(compatProfile_,total_,noteCount_);
+        compatActive_=!authored_ && !lr2AttackGauge(mode_) && (compatEnabled_||bankGauge(mode_)) && compat_.configure(compatEnabled_?compatProfile_:rules_,total_,noteCount_);
         if(compatActive_) {
             compatActive_=compatShift_.configure(selectedCompatKind(),compatShiftMode_,compatBottom_);
             if(compatActive_)compatShift_.update(compat_);
@@ -190,10 +194,7 @@ public:
     // The border of the result's gauge chart: the clear value, or 0 for a gauge that fails when empty.
     double chartBorder() const {
         if(authored_)return clear_;
-        if(compatActive_) { // the bank's borders: ASSIST EASY 60, EASY and NORMAL 80, the rest fail at empty
-            const auto kind=static_cast<unsigned>(compatibilityKind());
-            return kind==0?60.:kind<3?80.:0.;
-        }
+        if(compatActive_)return compat_.border(compatibilityKind()); // ASSIST EASY, EASY, NORMAL: their border; the rest fail at empty
         return survivalGauge(mode_)?0.:80.;
     }
     GrooveGaugeMode mode() const { return mode_; }

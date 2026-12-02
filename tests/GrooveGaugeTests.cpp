@@ -167,6 +167,23 @@ int main() {
         require(!bank.compatibilityActive() && bank.mode()==GrooveGaugeMode::Hard && bank.value()==100,"a chart without notes falls back to the native HARD gauge");
         bank.configure(200, GrooveGaugeMode::Hard);
         require(!bank.compatibilityActive(),"HARD stays on the native gauge");
+        // The key mode picks beatoraja's table: PMS (start 30, border 65, its own damage), 5K/10K (border 50), the rest SEVENKEYS.
+        using soluthm::independent_gauge::Profile;
+        bank.setChartRules(Profile::Pms);bank.configure(200, GrooveGaugeMode::AssistEasy);
+        require(bank.value()==30 && bank.chartBorder()==65,"PMS ASSIST EASY starts at 30 percent and clears at 65");
+        bank.apply(TimingJudgement::Poor);expectNear(bank.value(),28,"PMS ASSIST EASY POOR costs 2 percent");
+        bank.configure(200, GrooveGaugeMode::ExHard);
+        bank.apply(TimingJudgement::Bad);expectNear(bank.value(),90,"PMS EX-HARD BAD costs 10 percent");
+        bank.apply(TimingJudgement::Poor);expectNear(bank.value(),75,"PMS EX-HARD POOR costs 15 percent");
+        bank.setChartRules(Profile::FiveKeys);bank.configure(200, GrooveGaugeMode::AssistEasy);
+        require(bank.value()==20 && bank.chartBorder()==50,"5K ASSIST EASY clears at 50");
+        for (int i = 0; i < 30; ++i) bank.apply(TimingJudgement::PGreat);
+        require(bank.clearConditionMet(),"5K ASSIST EASY clears at 50 percent");
+        bank.configure(200, GrooveGaugeMode::ExHard);
+        bank.apply(TimingJudgement::PGreat);require(bank.value()==100,"5K EX-HARD recovers nothing");
+        bank.apply(TimingJudgement::Poor);require(bank.value()<=80,"5K EX-HARD POOR costs at least 20 percent");
+        bank.setChartRules(Profile::SevenKeys);bank.configure(200, GrooveGaugeMode::AssistEasy);
+        require(bank.value()==20 && bank.chartBorder()==60,"other modes keep the 7-key table");
         require(std::wstring(grooveGaugeModeName(GrooveGaugeMode::AssistEasy))==L"ASSIST EASY" && std::wstring(grooveGaugeModeName(GrooveGaugeMode::ExHard))==L"EX-HARD" &&
             std::wstring(grooveGaugeModeName(GrooveGaugeMode::Hazard))==L"HAZARD" && grooveGaugeModeCount==9,"names and count");
         return 0;

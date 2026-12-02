@@ -131,3 +131,18 @@ TOTAL 처리, LR2oraja 검증, Gauge Auto Shift의 게임 연결, 플레이 실�
 - 노트가 없는 차트나 채보가 게이지를 정한 차트에서는 계산기를 쓰지 않고 가장 가까운 예전 게이지(ASSIST EASY는 EASY, 나머지는 HARD)로 돈다.
 - 단위 코스(`grade`)에서는 ASSIST EASY도 EASY처럼 NORMAL로 바뀐다.
 - `--gauge-compat-test` 시험 모드와 달리 이 게이지로 한 플레이는 기록과 리플레이로 남는다.
+
+### 키 모드별 표 (DP·PMS)
+
+ASSIST EASY·EX-HARD·HAZARD는 차트의 키 모드에 따라 beatoraja의 `GaugeProperty` 표를 쓴다(2026-12-02에 beatoraja `master`의 `GaugeProperty.java`·`BMSPlayerRule.java`를 읽고 옮겼다).
+
+| 키 모드 | 표 | 달라지는 점 |
+|---|---|---|
+| 7K·14K와 그 밖 | SEVENKEYS | 위 표 그대로 (ASSIST EASY 클리어 60%, EASY·NORMAL 80%) |
+| 5K·10K | FIVEKEYS | 클리어 ASSIST EASY 50%, EASY·NORMAL 75%. HARD·EX-HARD는 회복이 없고 EX-HARD 감소가 −10/−20, 곡의 TOTAL·노트 수에 따른 감소 보정이 붙는다 |
+| 9K (PMS) | PMS | 시작 30%, 클리어 ASSIST EASY 65%, EASY·NORMAL 85%. 감소량과 EX-HARD(−10/−15)가 다르다 |
+
+- **DP는 SP와 같은 표다.** beatoraja에 DP 전용 게이지 표는 없다(10K는 5K 표, 14K는 7K 표). 그래서 "DP 전용 규칙"은 구현할 것이 없다.
+- **적용 범위:** 이 표는 위의 세 게이지에만 적용된다. NORMAL·EASY·HARD(예전 게이지)와 DEATH·ATTACK은 키 모드와 상관없이 지금 규칙 그대로이므로 PMS·5K에서 beatoraja 값과 다르다. 기존 기록과 비교가 끊기지 않게 일부러 바꾸지 않았다.
+- **beatoraja와 다른 점:** PMS의 ASSIST EASY·EASY·NORMAL은 beatoraja에서 120%까지 오르지만 여기서는 100%에서 멈춘다(게이지 막대와 결과 화면이 0~100%를 가정한다). 빈 POOR(노트 없는 곳을 친 판정)는 판정에 없어서 표의 마지막 열은 쓰지 않는다.
+- 24K 건반 모드(KEYBOARD 표)는 이 플레이어가 지원하지 않는다.
