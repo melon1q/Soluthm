@@ -15,7 +15,7 @@ bms::ReplayData sample() {
     data.chartKey = L"c:\\곡\\譜面 test.bms";
     data.layout = std::numeric_limits<std::uint64_t>::max() - 3;
     data.controlSeed = 11; data.optionSeed = 12; data.laneSeed = std::numeric_limits<std::uint64_t>::max();
-    data.laneOption = 2; data.gaugeMode = 1; data.judgementProfile = 2;
+    data.laneOption = 2; data.laneOption2P = 5; data.gaugeMode = 1; data.judgementProfile = 2;
     data.exScore = 321; data.maxCombo = 45; data.cleared = true;
     data.judgements = {150, 21, 3, 2, 1};
     data.savedAt = 1'800'000'000;

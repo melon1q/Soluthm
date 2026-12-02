@@ -23,7 +23,9 @@ bool prepareSelectedChartData(bool deferred=false) {
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
     gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gLaneOption;
     gPlayLaneSeed = gReplay ? gReplay->laneSeed : (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
+    gPlayLaneOption2P = gReplay ? bms::laneOptionFromInt(gReplay->laneOption2P) : gLaneOption2P;
     bms::applyLaneOption(playingChart, gPlayLaneOption, gPlayLaneSeed);
+    bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
     gPlayLayout = bms::replayLayoutFingerprint(playingChart);
     if (gReplay && (gReplay->layout != gPlayLayout || gReplay->chartKey != chartRecordId(playingChart).key)) {
         gReplayNotice = L"리플레이를 저장할 때와 채보 배치가 달라 재생할 수 없습니다.";

@@ -43,6 +43,7 @@ struct RecordClearInfo { RecordClearLamp lamp{RecordClearLamp::Failed}; std::wst
 struct RecordPlayOptions {
     int mode=-1;
     std::wstring gauge, random, lane;
+    std::wstring lane2P; // The 2P side's lane option name; empty for a single-play chart and for older records.
     bool operator==(const RecordPlayOptions&) const = default;
 };
 struct PlayRecord {
@@ -442,6 +443,7 @@ private:
         if(gauge)options.gauge=*gauge;
         if(random)options.random=*random;
         if(lane)options.lane=lane->substr(0,32);
+        if(const auto* lane2P=section.find(prefix+L"Lane2P"))options.lane2P=lane2P->substr(0,32);
         return options;
     }
 
@@ -534,6 +536,7 @@ private:
             line(prefix+L"Gauge",(*pair.second)->gauge);
             line(prefix+L"Random",(*pair.second)->random);
             if(!(*pair.second)->lane.empty())line(prefix+L"Lane",(*pair.second)->lane);
+            if(!(*pair.second)->lane2P.empty())line(prefix+L"Lane2P",(*pair.second)->lane2P);
         }
     }
 

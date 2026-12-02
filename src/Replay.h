@@ -48,6 +48,7 @@ struct ReplayData {
     std::uint64_t controlSeed{}, optionSeed{};    // Chart::controlSeed and Chart::optionSeed.
     std::uint64_t laneSeed{};
     int laneOption{}, gaugeMode{}, judgementProfile{};
+    int laneOption2P{};                           // The 2P side's lane option; absent (OFF) in replays saved before it existed.
     // The result of the recorded play.
     int exScore{}, maxCombo{};
     bool cleared{};
@@ -124,6 +125,7 @@ inline std::string serializeReplay(const ReplayData& data) {
     line("optionSeed", std::to_string(data.optionSeed));
     line("laneSeed", std::to_string(data.laneSeed));
     line("laneOption", std::to_string(data.laneOption));
+    line("laneOption2P", std::to_string(data.laneOption2P));
     line("gauge", std::to_string(data.gaugeMode));
     line("profile", std::to_string(data.judgementProfile));
     line("exScore", std::to_string(data.exScore));
@@ -169,6 +171,7 @@ inline std::optional<ReplayData> parseReplay(std::string_view text) {
     number("optionSeed", data.optionSeed);
     number("laneSeed", data.laneSeed);
     number("laneOption", data.laneOption);
+    if (header.find("laneOption2P") != header.end()) number("laneOption2P", data.laneOption2P);
     number("gauge", data.gaugeMode);
     number("profile", data.judgementProfile);
     number("exScore", data.exScore);

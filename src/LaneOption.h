@@ -1,9 +1,12 @@
 #pragma once
-// 1P lane option applied to a freshly loaded chart before play: OFF, MIRROR, RANDOM and S-RANDOM.
-// The order and names follow LR2's random option (select button 42, string 63; best-record
-// conditions 126-131), which also has H-RANDOM and ALL-SCR; Soluthm does not offer those two.
-// Only the 1P keys move: the scratch stays, and a double-play chart's 2P side is left as written
-// (LR2 gives the 2P side its own option, button 43).
+// Lane options applied to a freshly loaded chart before play: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM
+// and ALL-SCR. The order and names follow LR2's random option (select button 42/43, string 63;
+// best-record conditions 126-131), so a stored value is also the LR2 button cell.
+//  - MIRROR / RANDOM move whole lanes; S-RANDOM places every note on its own lane.
+//  - H-RANDOM is S-RANDOM that also avoids the lanes the previous timing used (no jacks when it can be helped).
+//  - ALL-SCR is S-RANDOM with the scratch lane in the pool: scratch notes land on keys and key notes on the scratch.
+// The 1P option moves the 1P side; the 2P option (LR2 button 43) moves the second side of a 10K/14K chart.
+// Without ALL-SCR the scratch never moves. A single-play chart has no 2P side, so the 2P option does nothing.
 #include "BmsParser.h"
 #include <algorithm>
 #include <cmath>
@@ -12,7 +15,7 @@
 #include <vector>
 
 namespace bms {
-enum class LaneOption : int { Off, Mirror, Random, SRandom, Count };
+enum class LaneOption : int { Off, Mirror, Random, SRandom, HRandom, AllScr, Count };
 inline constexpr int laneOptionCount = static_cast<int>(LaneOption::Count);
 
 inline LaneOption laneOptionFromInt(int value) noexcept {
@@ -23,6 +26,8 @@ inline const wchar_t* laneOptionName(LaneOption option) noexcept {
     case LaneOption::Mirror: return L"MIRROR";
     case LaneOption::Random: return L"RANDOM";
     case LaneOption::SRandom: return L"S-RANDOM";
+    case LaneOption::HRandom: return L"H-RANDOM";
+    case LaneOption::AllScr: return L"ALL-SCR";
     default: return L"OFF";
     }
 }
@@ -33,25 +38,43 @@ inline LaneOption laneOptionFromName(const std::wstring& name) noexcept {
     return LaneOption::Off;
 }
 
-// The 1P key lanes of a chart, left to right (Note::lane numbering).
-inline std::vector<int> laneOptionKeys(const Chart& chart) {
+// The key lanes of one side of a chart (side 0 = 1P, 1 = 2P), left to right (Note::lane numbering).
+// The 2P side exists only in 10K and 14K charts; otherwise it is empty.
+inline std::vector<int> laneOptionKeys(const Chart& chart, int side = 0) {
     std::vector<int> lanes;
-    const int first = chart.mode == ChartMode::PopnNine ? 0 : 1;
-    const int last = chart.mode == ChartMode::PopnNine ? 8 :
-        chart.mode == ChartMode::FiveKey || chart.mode == ChartMode::TenKey ? 5 : 7;
-    for (int lane = first; lane <= last; ++lane) lanes.push_back(lane);
+    if (side == 0) {
+        const int first = chart.mode == ChartMode::PopnNine ? 0 : 1;
+        const int last = chart.mode == ChartMode::PopnNine ? 8 :
+            chart.mode == ChartMode::FiveKey || chart.mode == ChartMode::TenKey ? 5 : 7;
+        for (int lane = first; lane <= last; ++lane) lanes.push_back(lane);
+    } else if (chart.mode == ChartMode::TenKey || chart.mode == ChartMode::FourteenKey) {
+        const int last = chart.mode == ChartMode::TenKey ? 13 : 15;
+        for (int lane = 9; lane <= last; ++lane) lanes.push_back(lane);
+    }
     return lanes;
 }
+// The scratch lane of that side, or -1 when it has none (PMS, the 2P side of a single-play chart).
+inline int laneOptionScratch(const Chart& chart, int side = 0) {
+    if (chart.mode == ChartMode::PopnNine || chart.mode == ChartMode::Unknown || chart.mode == ChartMode::Other) return -1;
+    if (side == 0) return 0;
+    return chart.mode == ChartMode::TenKey || chart.mode == ChartMode::FourteenKey ? 8 : -1;
+}
 
-// Moves the chart's 1P key notes (with their hidden key sounds and mines) and returns, for MIRROR and
-// RANDOM, the lane each original key lane went to (index = position in laneOptionKeys); empty for OFF
-// and S-RANDOM. S-RANDOM picks a lane per note, never one a long note is still holding or one another
-// note already uses at the same moment; a note with no such lane keeps its own.
-inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_t seed) {
-    const auto keys = laneOptionKeys(chart);
+// Moves one side's key notes (with their hidden key sounds and mines) and returns, for MIRROR and
+// RANDOM, the lane each original key lane went to (index = position in laneOptionKeys); empty for the
+// other options. S-RANDOM, H-RANDOM and ALL-SCR pick a lane per note, never one a long note is still
+// holding or one another note already uses at the same moment; a note with no such lane keeps its own.
+// The 2P side draws from its own random stream, so the same seed gives the two sides different results.
+inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_t seed, int side = 0) {
+    const auto keys = laneOptionKeys(chart, side);
     if (option == LaneOption::Off || keys.size() < 2) return {};
-    const auto isKey = [&](int lane) { return std::find(keys.begin(), keys.end(), lane) != keys.end(); };
-    std::mt19937_64 random(seed);
+    // The lanes notes may land on: the keys, plus the scratch for ALL-SCR.
+    std::vector<int> pool = keys;
+    if (option == LaneOption::AllScr) {
+        if (const int scratch = laneOptionScratch(chart, side); scratch >= 0) pool.insert(pool.begin(), scratch);
+    }
+    const auto isPool = [&](int lane) { return std::find(pool.begin(), pool.end(), lane) != pool.end(); };
+    std::mt19937_64 random(side == 0 ? seed : seed ^ 0x9E3779B97F4A7C15ull);
     if (option == LaneOption::Mirror || option == LaneOption::Random) {
         std::vector<int> target = keys;
         if (option == LaneOption::Mirror) std::reverse(target.begin(), target.end());
@@ -65,22 +88,34 @@ inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_
         for (auto& mine : chart.mines) map(mine.lane);
         return target;
     }
-    // S-RANDOM. Notes are in time order; a lane is busy until its long note's end, and taken for the
-    // instant a note lands on it.
+    // S-RANDOM, H-RANDOM, ALL-SCR. Notes are in time order; a lane is busy until its long note's end, and
+    // taken for the instant a note lands on it. H-RANDOM also steers clear of the previous timing's lanes.
     constexpr double sameMoment = 1e-6;
+    const bool avoidJacks = option == LaneOption::HRandom;
     std::vector<double> busyUntil(16, -1e300), takenAt(16, -1e300);
-    const auto pick = [&](double time, bool avoidTaken) -> int {
+    double currentTime = -1e300;
+    std::vector<int> currentLanes, previousLanes;
+    const auto pick = [&](double time, bool avoidPrevious) -> int {
         std::vector<int> free;
-        for (const int lane : keys)
+        for (const int lane : pool)
             if (busyUntil[static_cast<size_t>(lane)] < time - sameMoment &&
-                (!avoidTaken || std::abs(takenAt[static_cast<size_t>(lane)] - time) > sameMoment)) free.push_back(lane);
+                std::abs(takenAt[static_cast<size_t>(lane)] - time) > sameMoment &&
+                (!avoidPrevious || std::find(previousLanes.begin(), previousLanes.end(), lane) == previousLanes.end()))
+                free.push_back(lane);
         if (free.empty()) return -1;
         return free[std::uniform_int_distribution<size_t>(0, free.size() - 1)(random)];
     };
     for (auto& note : chart.notes) {
-        if (!isKey(note.lane)) continue;
-        const int lane = pick(note.timeSeconds, true);
+        if (!isPool(note.lane)) continue;
+        if (std::abs(note.timeSeconds - currentTime) > sameMoment) {
+            previousLanes = std::move(currentLanes);
+            currentLanes.clear();
+            currentTime = note.timeSeconds;
+        }
+        int lane = avoidJacks ? pick(note.timeSeconds, true) : -1;
+        if (lane < 0) lane = pick(note.timeSeconds, false);
         if (lane >= 0) note.lane = lane;
+        currentLanes.push_back(note.lane);
         takenAt[static_cast<size_t>(note.lane)] = note.timeSeconds;
         if (note.longNote()) busyUntil[static_cast<size_t>(note.lane)] = note.timeSeconds + note.lengthSeconds;
     }
@@ -94,11 +129,11 @@ inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_
     };
     const auto pickFree = [&](double time, int fallback) {
         std::vector<int> free;
-        for (const int lane : keys) if (!held(lane, time)) free.push_back(lane);
+        for (const int lane : pool) if (!held(lane, time)) free.push_back(lane);
         return free.empty() ? fallback : free[std::uniform_int_distribution<size_t>(0, free.size() - 1)(random)];
     };
-    for (auto& hidden : chart.invisible) if (isKey(hidden.lane)) hidden.lane = pickFree(hidden.timeSeconds, hidden.lane);
-    for (auto& mine : chart.mines) if (isKey(mine.lane)) mine.lane = pickFree(mine.timeSeconds, mine.lane);
+    for (auto& hidden : chart.invisible) if (isPool(hidden.lane)) hidden.lane = pickFree(hidden.timeSeconds, hidden.lane);
+    for (auto& mine : chart.mines) if (isPool(mine.lane)) mine.lane = pickFree(mine.timeSeconds, mine.lane);
     return {};
 }
 } // namespace bms

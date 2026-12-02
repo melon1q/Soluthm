@@ -267,7 +267,7 @@ constexpr int ID_SUMMARY_GAUGE = 1265;
 constexpr int ID_TIMING_HINT=1052;
 constexpr int ID_INTRO_ENABLE=1097;
 constexpr int ID_PREVIEW_START=1099;
-constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_START_WAIT=1296;
+constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_START_WAIT=1296,ID_LANE_OPTION_2P=1297;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -302,6 +302,8 @@ bool gLr2SearchEditing{};
 bms::TargetKind gTargetKind{ bms::TargetKind::MyBest };
 // 1P lane option for the next play, and the one the current play was arranged with.
 bms::LaneOption gLaneOption{ bms::LaneOption::Off }, gPlayLaneOption{ bms::LaneOption::Off };
+// The 2P side's option (10K/14K charts only), set apart like the 1P one.
+bms::LaneOption gLaneOption2P{ bms::LaneOption::Off }, gPlayLaneOption2P{ bms::LaneOption::Off };
 int gDefaultTargetRate{ bms::initialDefaultTargetRate };
 bool gHasPartialLoadCharts{};
 std::wstring gPartialLoadSummary;
@@ -1225,6 +1227,7 @@ void loadDisplaySettings() {
     gJudgementProfile = JudgementProfile::Normal;
     gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, grooveGaugeModeCount - 1));
     gLaneOption = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption", 0, gSettingsFile.c_str())));
+    gLaneOption2P = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption2P", 0, gSettingsFile.c_str())));
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
     gStartWaitEnabled=GetPrivateProfileIntW(L"Gameplay",L"StartWait",1,gSettingsFile.c_str())!=0;
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
@@ -1304,6 +1307,7 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay", L"JudgementProfile", judgementProfile.c_str());
     profile.write(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str());
     profile.write(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str());
+    profile.write(L"Gameplay", L"LaneOption2P", std::to_wstring(static_cast<int>(gLaneOption2P)).c_str());
     profile.write(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str());
     profile.write(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str());
     profile.write(L"Gameplay",L"SongIntroMs",nullptr); // legacy key removed
@@ -1651,6 +1655,8 @@ RecordPlayOptions currentPlayOptions(const bms::Chart& chart) {
     options.mode = static_cast<int>(chart.mode);
     options.gauge = activeGaugeModeText();
     options.lane = bms::laneOptionName(gPlayLaneOption);
+    // Only a chart that has a 2P side plays under the 2P option.
+    if (!bms::laneOptionKeys(chart, 1).empty()) options.lane2P = bms::laneOptionName(gPlayLaneOption2P);
     for (const int branch : chart.randomSelections) options.random += (options.random.empty() ? L"" : L",") + std::to_wstring(branch);
     return options;
 }
@@ -1703,6 +1709,7 @@ void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     data.optionSeed = chart.optionSeed;
     data.laneSeed = gPlayLaneSeed;
     data.laneOption = static_cast<int>(gPlayLaneOption);
+    data.laneOption2P = static_cast<int>(gPlayLaneOption2P);
     data.gaugeMode = static_cast<int>(playGaugeMode());
     data.judgementProfile = static_cast<int>(playJudgementProfile());
     data.exScore = gResultScore.exScore();

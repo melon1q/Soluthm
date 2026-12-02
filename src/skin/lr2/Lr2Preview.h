@@ -73,7 +73,7 @@ struct PlayFrame {
     std::optional<int> playCount;
     std::optional<std::array<int,5>> recordJudgements;
     // The settings play-screen buttons show, as their select-screen cells.
-    int gaugeCell{}, laneOption{}, hiSpeedFix{}, targetKind{};
+    int gaugeCell{}, laneOption{}, laneOption2P{}, hiSpeedFix{}, targetKind{};
     // Milliseconds since the last note was judged (timer 143), or -1.
     double finishAge=-1;
     // Play numbers 210/211 (the 1P and 2P latest judgement: 1 early, 2 late, 0 neither), 212 and 214 (early
@@ -181,8 +181,9 @@ struct SelectFrame {
     // Search word (string 30) and whether it is being typed (drawn with a caret).
     std::wstring searchText;
     bool searchEditing{};
-    // 1P lane option (0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM: button 42, string 63) and the best clear's.
-    int laneOption{},bestLaneOption{};
+    // Lane options (0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM, 4 H-RANDOM, 5 ALL-SCR): 1P is button 42 / string 63,
+    // 2P is button 43 / string 64. bestLaneOption is the best clear's 1P option.
+    int laneOption{},laneOption2P{},bestLaneOption{};
     float listPosition{};
     bool canScroll{};
     std::array<float,3> volumes{};

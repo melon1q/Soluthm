@@ -491,6 +491,7 @@ std::optional<int> PlayFrame::buttonState(int id) const noexcept {
     switch(id) {
         case 40: return gaugeCell;
         case 42: return laneOption;
+        case 43: return laneOption2P;
         case 55: return hiSpeedFix;
         case 72: return bgaEnabled?1:0;
         case 77: return targetKind+1; // As on the select screen: cell 0 is "no target".
@@ -627,7 +628,8 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     switch(id) {
         case 10: return difficultyFilter;
         case 12: return sortMode;
-        case 42: return laneOption;          // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM (H-RANDOM, ALL-SCR unused).
+        case 42: return laneOption;          // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM, ALL-SCR.
+        case 43: return laneOption2P;
         case 11: return keyMode;
         // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
         // Soluthm's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
@@ -656,7 +658,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 
 bool SelectFrame::clickableButton(int id) noexcept {
     return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==46||id==50||
-        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==80;
+        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80;
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
@@ -673,7 +675,8 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 30: return searchEditing?searchText+L"_":searchText;
         case 62: return pick(difficultyFilter,{L"ALL",L"BEGINNER",L"NORMAL",L"HYPER",L"ANOTHER",L"INSANE"});
         case 61: return pick(sortMode,{L"DIRECTORY",L"LEVEL",L"TITLE",L"CLEAR",L"SCORE"});
-        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM"});
+        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR"});
+        case 64: return pick(laneOption2P,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR"});
         case 65: case 66: return pick(gaugeCell,{L"NORMAL",L"HARD",L"DEATH",L"EASY",L"P-ATTACK",L"G-ATTACK"});
         case 71: return scoreGraph?L"ON":L"OFF";
         case 73: return laneCover>0?L"ON":L"OFF";
