@@ -111,11 +111,6 @@ add_executable(BmsVideoNv12Tests tests/VideoNv12Tests.cpp)
 target_include_directories(BmsVideoNv12Tests PRIVATE src)
 add_test(NAME BmsVideoNv12Tests COMMAND BmsVideoNv12Tests)
 
-foreach(test_asset turntable.png blackbutton.png whitebutton.png hud-icon-slot.png hud-hi-speed.png hud-gauge-mode.png hit-splash.png levelchange.mp3 click.mp3)
-    add_custom_command(TARGET BmsPlayerTest POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BmsPlayerTest>/Assets
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/Assets/${test_asset} $<TARGET_FILE_DIR:BmsPlayerTest>/Assets/${test_asset})
-endforeach()
 add_executable(BmsDiagnosticsTests tests/DiagnosticsTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
 target_compile_definitions(BmsDiagnosticsTests PRIVATE BMS_FRAME_DIAGNOSTICS)
 target_link_libraries(BmsDiagnosticsTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
@@ -156,7 +151,6 @@ add_test(NAME BmsSongSelectionTests COMMAND BmsSongSelectionTests)
 
 add_executable(BmsAudioTests tests/AudioTests.cpp src/AudioEngine.cpp)
 target_link_libraries(BmsAudioTests PRIVATE bms_core winmm mfplat mfreadwrite mfuuid ole32)
-add_test(NAME BmsAudioTests COMMAND BmsAudioTests --effects ${CMAKE_SOURCE_DIR}/Assets/levelchange.mp3 ${CMAKE_SOURCE_DIR}/Assets/click.mp3)
 
 add_executable(BmsSourceAuditTests tests/SourceAuditTests.cpp src/AudioEngine.cpp)
 target_link_libraries(BmsSourceAuditTests PRIVATE bms_core bms_song_selection winmm mfplat mfreadwrite mfuuid ole32)
@@ -204,7 +198,7 @@ add_test(NAME BmsTimingCalibrationTests COMMAND BmsTimingCalibrationTests)
 
 add_executable(BmsFeedbackTests tests/FeedbackTests.cpp)
 target_include_directories(BmsFeedbackTests PRIVATE src)
-add_test(NAME BmsFeedbackTests COMMAND BmsFeedbackTests ${CMAKE_SOURCE_DIR}/Validation/splash-preview.bmp ${CMAKE_SOURCE_DIR}/Assets/hit-splash.png)
+add_test(NAME BmsFeedbackTests COMMAND BmsFeedbackTests ${CMAKE_SOURCE_DIR}/Validation/splash-preview.bmp)
 
 add_executable(BmsGrooveGaugeTests tests/GrooveGaugeTests.cpp)
 target_include_directories(BmsGrooveGaugeTests PRIVATE src)
@@ -228,7 +222,7 @@ add_test(NAME BmsKeyBeamTests COMMAND BmsKeyBeamTests ${CMAKE_SOURCE_DIR}/Valida
 
 add_executable(BmsDisplayTests tests/DisplayTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
 target_link_libraries(BmsDisplayTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
-add_test(NAME BmsDisplayTests COMMAND BmsDisplayTests ${CMAKE_SOURCE_DIR}/Validation ${CMAKE_SOURCE_DIR}/Assets/turntable.png ${CMAKE_SOURCE_DIR}/Assets/hud-icon-slot.png ${CMAKE_SOURCE_DIR}/Assets/hit-splash.png)
+add_test(NAME BmsDisplayTests COMMAND BmsDisplayTests ${CMAKE_SOURCE_DIR}/Validation)
 
 # Phase 0 records existing native settings behavior; it does not enable a new UI.
 add_executable(BmsSettingsPhase0Tests tests/SettingsPhase0Tests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
@@ -266,20 +260,6 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
           "$<TARGET_FILE_DIR:BmsPlayer>/FSR1-LICENSE.txt")
 add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BmsPlayer>/Assets
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/Assets/turntable.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/turntable.png
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/Assets/blackbutton.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/blackbutton.png
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/Assets/whitebutton.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/whitebutton.png
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/Assets/hud-icon-slot.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/hud-icon-slot.png
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/Assets/hit-splash.png $<TARGET_FILE_DIR:BmsPlayer>/Assets/hit-splash.png
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/Assets/levelchange.mp3 $<TARGET_FILE_DIR:BmsPlayer>/Assets/levelchange.mp3
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/Assets/click.mp3 $<TARGET_FILE_DIR:BmsPlayer>/Assets/click.mp3
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/docs/licenses/Zlib.txt $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/Zlib.txt
@@ -481,8 +461,6 @@ add_custom_command(TARGET BmsPlayer POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses"
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/pl_mpeg/NOTICE.txt" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/PL_MPEG.txt")
 add_custom_command(TARGET BmsPlayer POST_BUILD
- COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/hud-hi-speed.png" "${CMAKE_SOURCE_DIR}/Assets/hud-gauge-mode.png" "$<TARGET_FILE_DIR:BmsPlayer>/Assets")
-add_custom_command(TARGET BmsPlayer POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/UI"
  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/UI/song-list.rml" "${CMAKE_SOURCE_DIR}/Assets/UI/song-list.rcss" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/UI")
 
@@ -520,7 +498,6 @@ target_link_libraries(BmsHudFrameProfile PRIVATE soluthm_skin_render_hud_probe b
 bms_attach_song_list_ui(BmsHudFrameProfile)
 add_custom_command(TARGET BmsHudFrameProfile POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets" "$<TARGET_FILE_DIR:BmsHudFrameProfile>/Assets")
 
-add_custom_command(TARGET BmsPlayer POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/Assets/hud-fast.png" "${CMAKE_SOURCE_DIR}/Assets/hud-slow.png" "$<TARGET_FILE_DIR:BmsPlayer>/Assets")
 
 # Launcher shares the existing native engine's configuration and metadata cache.
 add_executable(SoluthmLauncher WIN32 src/Launcher.cpp src/app.rc)

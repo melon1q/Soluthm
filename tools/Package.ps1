@@ -26,10 +26,7 @@ $destination = [IO.Path]::GetFullPath((Join-Path $projectRoot $DestinationFolder
 # Files taken from the build output (built, or copied there by post-build steps).
 $buildFiles = @(
     'Soluthm.exe', 'SoluthmLauncher.exe', 'Soluthm Skin Editor.exe', 'FSR1-LICENSE.txt',
-    'Assets/turntable.png', 'Assets/blackbutton.png', 'Assets/whitebutton.png',
-    'Assets/hud-icon-slot.png', 'Assets/hud-hi-speed.png', 'Assets/hud-gauge-mode.png',
-    'Assets/hud-fast.png', 'Assets/hud-slow.png', 'Assets/hit-splash.png', 'Assets/startup-splash.png',
-    'Assets/levelchange.mp3', 'Assets/click.mp3',
+    'Assets/startup-splash.png',
     'Assets/Licenses/FreeType-Licenses.txt', 'Assets/Licenses/FreeType.txt', 'Assets/Licenses/NVIDIA-NVAPI.txt',
     'Assets/Licenses/PL_MPEG.txt', 'Assets/Licenses/RmlUi-Containers.txt', 'Assets/Licenses/RmlUi.txt',
     'Assets/Licenses/Signalsmith-Linear.txt', 'Assets/Licenses/Signalsmith-Stretch.txt', 'Assets/Licenses/Zlib.txt'

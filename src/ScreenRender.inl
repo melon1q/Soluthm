@@ -70,22 +70,11 @@ void drawBrowseScreen(HDC dc) {
     constexpr std::array<const wchar_t*, 3> labels{L"SPEED", L"JUDGE", L"GAUGE"};
     for (int slot = 0; slot < 5; ++slot) {
         const RECT bounds = panel.slot(slot, gWindowHeight);
-        const auto& slotImage=slot==0&&gHiSpeedSlotImage.loaded()?gHiSpeedSlotImage:
-            slot==2&&gGaugeSlotImage.loaded()?gGaugeSlotImage:gHudSlotImage;
-        if (slotImage.loaded() && dc == gBackBufferDc && gBackBufferPixels) {
-            GdiFlush();
-            slotImage.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
-                bounds.left + panel.slotSize / 2, bounds.top + panel.slotSize / 2, 0, panel.slotSize);
-        } else if (slotImage.loaded() && gGdiPlusToken) {
-            Gdiplus::Bitmap image(slotImage.width(), slotImage.height(), slotImage.width() * 4,
-                PixelFormat32bppARGB, reinterpret_cast<BYTE*>(const_cast<uint32_t*>(slotImage.pixels())));
-            Gdiplus::Graphics graphics(dc);
-            graphics.DrawImage(&image, Gdiplus::Rect(bounds.left, bounds.top, panel.slotSize, panel.slotSize));
-        } else fillRect(dc, bounds, RGB(155, 155, 155));
+        fillRect(dc, bounds, RGB(155, 155, 155));
         if (slot < 3) {
             RECT label{bounds.left, bounds.top + panel.slotSize / 5, bounds.right, bounds.top + panel.slotSize / 2};
             RECT value{bounds.left, bounds.top + panel.slotSize / 2, bounds.right, bounds.bottom - 6};
-            if(slot==1||&slotImage==&gHudSlotImage)drawTextBody(dc, labels[static_cast<size_t>(slot)], label, gSmallFont, RGB(35, 35, 35));
+            drawTextBody(dc, labels[static_cast<size_t>(slot)], label, gSmallFont, RGB(35, 35, 35));
             drawTextBody(dc, values[static_cast<size_t>(slot)], value, gHudBoldFont, RGB(10, 10, 10));
         }
     }

@@ -59,8 +59,7 @@ void loadSkinHitEffects(const std::filesystem::path& root, const std::shared_ptr
                 loadRasterBitmap(bitmap, image, 0, 0);
             }
         }
-        if (!gFeedback.setSpriteSheet(image.width(), image.height(), image.pixels()) &&
-            !gFeedback.setSpriteSheet(gHitSplashSheet.width(), gHitSplashSheet.height(), gHitSplashSheet.pixels()))
+        if (!gFeedback.setSpriteSheet(image.width(), image.height(), image.pixels()))
             gFeedback.useDefaultSprites();
     }
 }

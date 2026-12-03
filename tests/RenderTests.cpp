@@ -21,12 +21,6 @@ int wmain(int argc, wchar_t** argv) {
         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI"); };
     gFont = makeFont(20); gSmallFont = makeFont(15); gHudBoldFont = makeFont(16);
     gComboFont = makeFont(64); gJudgementFont = makeFont(80);
-    loadTurntableImageFile(executableFolder() / L"Assets/turntable.png", gTurntableImage);
-    loadRasterPngFile(executableFolder() / L"Assets/blackbutton.png", gBlackKeyImage);
-    loadRasterPngFile(executableFolder() / L"Assets/whitebutton.png", gWhiteKeyImage);
-    loadRasterPngFile(executableFolder() / L"Assets/hud-icon-slot.png", gHudSlotImage);
-    loadRasterPngFile(executableFolder() / L"Assets/hit-splash.png", gHitSplashSheet);
-    if (gHitSplashSheet.loaded()) gFeedback.setSpriteSheet(gHitSplashSheet.width(), gHitSplashSheet.height(), gHitSplashSheet.pixels());
     gCharts.push_back(std::move(parsed.chart));
     gActiveChartIndex = 0;
     gHit.assign(gCharts[0].notes.size(), 0);

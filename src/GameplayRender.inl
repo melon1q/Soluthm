@@ -533,10 +533,10 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             // skin gear draws the buttons
         } else if (std::abs(gUiScale - 1.0) > 1e-6) {
             const auto design=bms::chartDeckWidths(chart);
-            KeyDeck::drawScaled(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, design.key, design.scratch, gUiScale, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
+            KeyDeck::drawScaled(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, design.key, design.scratch, gUiScale, nullptr, nullptr, nullptr);
         } else if (hybridRendererEnabled && gGpuFrame)
-            KeyDeck::drawCached(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
-        else KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
+            KeyDeck::drawCached(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth, nullptr, nullptr, nullptr);
+        else KeyDeck::draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, primaryPressed(), gScratchDisc.angle(), scratchWidth);
     }
     {
     BMS_PERF_SCOPE(feedbackMs);
@@ -605,16 +605,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     for (int slot = 0; slot < iconCount; ++slot) {
         const int x = iconLeft + slot * (iconSize + iconGap);
         const RECT iconRect{ x, iconTop, x + iconSize, iconTop + iconSize };
-        const auto& slotImage=slot==0&&gHiSpeedSlotImage.loaded()?gHiSpeedSlotImage:
-            slot==1&&gGaugeSlotImage.loaded()?gGaugeSlotImage:gHudSlotImage;
-        if (directRaster && slotImage.loaded()) {
-            GdiFlush();
-            slotImage.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
-                x + iconSize / 2, iconTop + iconSize / 2, 0.0, iconSize);
-        } else {
-            fillRect(dc, iconRect, RGB(48, 52, 58));
-            frameRect(dc, iconRect, RGB(139, 148, 160));
-        }
+        fillRect(dc, iconRect, RGB(48, 52, 58));
+        frameRect(dc, iconRect, RGB(139, 148, 160));
         if (slot <= 1) {
             const std::wstring speed = slot==0?number(gNoteSpeed,2)+L"x":activeGaugeModeText();
             RECT valueRect{ x + ui(2), iconTop + ui(12), x + iconSize - ui(2), iconTop + iconSize - ui(2) };

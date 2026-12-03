@@ -600,15 +600,9 @@ std::array<HWND, 7> gSeparatorButtons{};
 std::array<bool, 7> gLaneSeparators{ true, false, false, false, false, false, false };
 KeyBeams gKeyBeams;
 ScratchDisc gScratchDisc;
-TurntableImage gTurntableImage;
-TurntableImage gBlackKeyImage;
-TurntableImage gWhiteKeyImage;
-TurntableImage gHudSlotImage;
-TurntableImage gHiSpeedSlotImage, gGaugeSlotImage;
 TurntableImage gFastHintImage,gSlowHintImage;
 int gTimingHint=0;double gTimingHintX=0,gTimingHintY=0,gTimingHintScale=1;
 HFONT gGaugeModeFont{};
-TurntableImage gHitSplashSheet;
 int gTargetFps = 240;
 int gJudgeLineOffset{};
 int gComboTextYOffset{}, gJudgementTextYOffset=0;
@@ -4191,8 +4185,7 @@ void drawSettingsGameplayPreview(HDC dc, uint32_t* pixels, int width, int height
         GdiFlush();
         const std::array<bool, 8> idleKeys{};
         KeyDeck::draw(pixels, width, height,
-            fieldX, laneWidth, judgeY, idleKeys, 0.0, scratchWidth,
-            &gTurntableImage, &gBlackKeyImage, &gWhiteKeyImage);
+            fieldX, laneWidth, judgeY, idleKeys, 0.0, scratchWidth);
         GdiFlush();
     } else {
         const int panelTop = judgeY + 4;
@@ -4930,10 +4923,6 @@ LRESULT handleCustomDraw(LPARAM lParam) {
 
 #include "SettingsFolderHost.inl"
 #include "PlayerWindow.inl"
-
-bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& image) {
-    return loadRasterPngFile(path, image, 64, 64);
-}
 
 } // namespace
 

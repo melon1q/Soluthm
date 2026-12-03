@@ -437,49 +437,6 @@ int wmain(int argc, wchar_t** argv) {
             KeyDeck::drawCached(cachedKeys.data(), 580, 120, 0, 68, 0, releasedKeys, 0, 104, nullptr, &blackFace, &whiteFace);
             require(cachedKeys == imageKeys, "whole deck cache retained a reloaded image");
         }
-        if (argc >= 3 && std::filesystem::path(argv[2]).extension() == L".png") {
-            TurntableImage turntable;
-            require(loadTurntableImageFile(argv[2], turntable), "turntable asset must decode as a 64x64 PNG");
-            std::array<uint32_t, 64 * 64> centerMarker{};
-            centerMarker[32 * 64 + 32] = 0xffff0000u;
-            TurntableImage centeredImage;
-            require(centeredImage.setPixels(64, 64, centerMarker.data()), "center marker image setup failed");
-            std::vector<uint32_t> centeredAtZero(200 * 180, 0xff000000u), centeredAtAngle(centeredAtZero);
-            centeredImage.draw(centeredAtZero.data(), 200, 180, 100, 90, 0);
-            centeredImage.draw(centeredAtAngle.data(), 200, 180, 100, 90, 1.5);
-            require(centeredAtZero[90 * 200 + 100] == 0xffff0000u && centeredAtAngle[90 * 200 + 100] == 0xffff0000u,
-                "turntable rotation pivot must remain at the image center");
-            std::vector<uint32_t> imageDeck(580 * 120, 0xff171c22u), imageDeckRotated(imageDeck);
-            KeyDeck::draw(imageDeck.data(), 580, 120, 0, 68, 0, pressed, 0, 104, &turntable);
-            KeyDeck::draw(imageDeckRotated.data(), 580, 120, 0, 68, 0, pressed, 1.5, 104, &turntable);
-            require(imageDeck != imageDeckRotated, "loaded turntable image does not rotate");
-            const auto preview = std::filesystem::current_path() / L"turntable-preview.bmp";
-            BITMAPFILEHEADER previewFile{}; previewFile.bfType = 0x4d42; previewFile.bfOffBits = sizeof(previewFile) + sizeof(BITMAPINFOHEADER); previewFile.bfSize = previewFile.bfOffBits + static_cast<DWORD>(imageDeck.size() * 4);
-            BITMAPINFOHEADER previewInfo{}; previewInfo.biSize = sizeof(previewInfo); previewInfo.biWidth = 580; previewInfo.biHeight = -120; previewInfo.biPlanes = 1; previewInfo.biBitCount = 32;
-            std::ofstream previewOutput(preview, std::ios::binary);
-            previewOutput.write(reinterpret_cast<const char*>(&previewFile), sizeof(previewFile));
-            previewOutput.write(reinterpret_cast<const char*>(&previewInfo), sizeof(previewInfo));
-            previewOutput.write(reinterpret_cast<const char*>(imageDeck.data()), static_cast<std::streamsize>(imageDeck.size() * 4));
-        }
-        if (argc >= 4) {
-            TurntableImage iconBackground;
-            require(loadRasterPngFile(argv[3], iconBackground), "HUD icon background PNG must decode");
-            std::vector<uint32_t> iconCanvas(80 * 80, 0xff101010u);
-            iconBackground.draw(iconCanvas.data(), 80, 80, 40, 40, 0.0, 52);
-            require(iconCanvas[40 * 80 + 40] != 0xff101010u, "HUD icon background did not render");
-        }
-        if (argc == 5) {
-            TurntableImage splashSheet;
-            require(loadRasterPngFile(argv[4], splashSheet) && splashSheet.width() == 600 && splashSheet.height() == 100,
-                "cropped transparent six-frame splash asset must decode");
-            PlayFeedback animated;
-            require(animated.setSpriteSheet(splashSheet.width(), splashSheet.height(), splashSheet.pixels()), "splash sheet frame extraction");
-            animated.hit(3, 0.0);
-            std::vector<uint32_t> first(900 * 500, 0xff101010u), last(first);
-            animated.draw(first.data(), 900, 500, 100, 68, 250, 0.01, 104);
-            animated.draw(last.data(), 900, 500, 100, 68, 250, 0.16, 104);
-            require(first != last, "decoded video splash does not animate");
-        }
         auto released = deck;
         pressed[3] = false;
         KeyDeck::draw(released.data(), 580, 120, 0, 68, 0, pressed, 0, 104);

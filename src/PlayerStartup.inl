@@ -106,27 +106,6 @@ int runPlayer(HINSTANCE instance, int show) {
     gSystemResources.initialize();
     Gdiplus::GdiplusStartupInput gdiplusInput;
     if (Gdiplus::GdiplusStartup(&gGdiPlusToken, &gdiplusInput, nullptr) != Gdiplus::Ok) gGdiPlusToken = 0;
-    if (gGdiPlusToken) {
-        std::array<wchar_t, 32768> executablePath{};
-        const DWORD pathLength = GetModuleFileNameW(nullptr, executablePath.data(), static_cast<DWORD>(executablePath.size()));
-        if (pathLength > 0 && pathLength < executablePath.size()) {
-            const auto assetPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"turntable.png";
-            loadTurntableImageFile(assetPath, gTurntableImage);
-            const auto blackKeyPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"blackbutton.png";
-            loadRasterPngFile(blackKeyPath, gBlackKeyImage);
-            const auto whiteKeyPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"whitebutton.png";
-            loadRasterPngFile(whiteKeyPath, gWhiteKeyImage);
-            const auto hudSlotPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hud-icon-slot.png";
-            loadRasterPngFile(hudSlotPath, gHudSlotImage);
-            loadRasterPngFile(hudSlotPath.parent_path()/L"hud-hi-speed.png",gHiSpeedSlotImage);
-            loadRasterPngFile(hudSlotPath.parent_path()/L"hud-fast.png",gFastHintImage);
-            loadRasterPngFile(hudSlotPath.parent_path()/L"hud-slow.png",gSlowHintImage);
-            loadRasterPngFile(hudSlotPath.parent_path()/L"hud-gauge-mode.png",gGaugeSlotImage);
-            const auto hitSplashPath = std::filesystem::path(executablePath.data()).parent_path() / L"Assets" / L"hit-splash.png";
-            if (loadRasterPngFile(hitSplashPath, gHitSplashSheet))
-                gFeedback.setSpriteSheet(gHitSplashSheet.width(), gHitSplashSheet.height(), gHitSplashSheet.pixels());
-        }
-    }
     gTimerResolutionRequested = timeBeginPeriod(1) == TIMERR_NOERROR;
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     HRESULT mf = MFStartup(MF_VERSION, MFSTARTUP_LITE);

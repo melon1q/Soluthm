@@ -51,7 +51,7 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     const auto externalSkin=skinRoot/L"테스트.semaskin";
     std::filesystem::copy_file(base/L"Assets/Skins/DefaultSkin/DefaultReference.semaskin",externalSkin);
     for(const auto* name:{L"10.png",L"2.png"})
-        std::filesystem::copy_file(base/L"Assets/hit-splash.png",effectRoot/name);
+        std::filesystem::copy_file(base/L"Assets/Skins/DefaultSkin/Notes/Simple-NoteGroup.png",effectRoot/name);
     {std::ofstream invalid(effectRoot/L"1.png");invalid<<"broken";}
     SetWindowTextW(GetDlgItem(window,60),externalSkin.c_str());
     refreshLauncherHitEffects();
