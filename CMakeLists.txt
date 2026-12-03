@@ -316,6 +316,9 @@ add_executable(BmsKeyModeLaneTests tests/KeyModeLaneTests.cpp)
 target_link_libraries(BmsKeyModeLaneTests PRIVATE bms_core)
 add_test(NAME BmsKeyModeLaneTests COMMAND BmsKeyModeLaneTests)
 
+add_executable(BmsLogicalInputTests tests/LogicalInputTests.cpp)
+add_test(NAME BmsLogicalInputTests COMMAND BmsLogicalInputTests)
+
 add_executable(SoluthmSkinBindingTests tests/SkinBindingTests.cpp src/AudioEngine.cpp src/SystemResources.cpp)
 target_compile_definitions(SoluthmSkinBindingTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
 target_link_libraries(SoluthmSkinBindingTests PRIVATE soluthm_skin_render bms_core bms_song_selection
