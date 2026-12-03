@@ -581,9 +581,9 @@ bool handleControlMessage(MSG& message) {
     if (onSelectScreen()) return handleSelectMessage(message);
     const Screen screen = gControls.screen();
     const bool playScreen = screen == Screen::Play || screen == Screen::PlayAfterLastNote || screen == Screen::PlayEnding;
-#ifdef BMS_ENABLE_SKIN_BINDINGS
     // Decide, result and practice take their buttons here, and the keyboard's repeats are not presses.
     const bool menuScreen = screen == Screen::Decide || screen == Screen::Result || screen == Screen::Practice;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
     // The skin's start lock holds back presses only: a key let go during it must not stay held.
     if (!up && (playScreen || screen == Screen::Decide) && gLoading && lr2PlayInputLocked()) return true;
 #endif
