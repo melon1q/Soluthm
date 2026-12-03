@@ -105,6 +105,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         std::wstring status = L"설정을 저장했습니다.";
         for (const auto& result : results) if (!result.applied) status = result.error;
         syncRmlSettingsState(status);
+        refreshSettingFolderRows();
         if(gSettingsPreviewShowing) { InvalidateRect(gSettingsPreviewOverlay,nullptr,FALSE); UpdateWindow(gSettingsPreviewOverlay); }
         InvalidateRect(window, nullptr, FALSE);
         return 0;
@@ -312,6 +313,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if((key==VK_BACK||key==VK_ESCAPE)&&navigateSongFolder(true))return 0;
             if (key == VK_UP || key == VK_DOWN) gAudio.triggerEffect(L"songlistscroll");
             if (key == VK_RETURN) { gAudio.triggerEffect(L"click"); startSelectedChartFromEnter(); return 0; }
+            if ((key == VK_LEFT || key == VK_RIGHT) && changeSelectedSetting(key == VK_LEFT ? -1 : 1)) return 0;
             if (key == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (key == VK_RIGHT && cycleSelectedVariant(1)) return 0;
         }
@@ -381,6 +383,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 if ((lParam & (1LL << 30)) == 0) toggleSongSort();
                 return 0;
             }
+            if ((wParam == VK_LEFT || wParam == VK_RIGHT) && changeSelectedSetting(wParam == VK_LEFT ? -1 : 1)) return 0;
             if (wParam == VK_LEFT && cycleSelectedVariant(-1)) return 0;
             if (wParam == VK_RIGHT && cycleSelectedVariant(1)) return 0;
             if (wParam == VK_RETURN) { gAudio.triggerEffect(L"click"); startSelectedChartFromEnter(); return 0; }

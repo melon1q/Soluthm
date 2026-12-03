@@ -637,6 +637,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSeparatorButtons.fill(nullptr);
         EnableWindow(gWindow, TRUE);
         SetActiveWindow(gWindow);
+        PostMessageW(gWindow, WM_APPLY_SETTINGS, 0, 0);
         focusBrowseInput();
         InvalidateRect(gWindow, nullptr, FALSE);
         return 0;

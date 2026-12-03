@@ -2026,7 +2026,17 @@ bms::SongSortKey songSortKey(size_t groupIndex) {
     }
     return key;
 }
+// The virtual SETTINGS folder (SettingsFolderHost.inl).
+int gSettingsFolder=-1, gSettingsCursor=-1; // -1 outside, 0 the categories, 1.. one category; row to select next
+std::vector<std::pair<int,std::wstring>> settingFolderEntries();
+std::wstring settingFolderLocationText();
+bool navigateSettingFolder(int id,bool back);
+bool changeSelectedSetting(int delta);
+void refreshSettingFolderRows();
+
 void rebuildSongRows(int preferred = -1) {
+    // A rebuild inside a settings category (library update, filter key) stays on the same row.
+    if(gSettingsFolder>=0&&gSettingsCursor<0)gSettingsCursor=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     clearSongListHeldKey();
     stopSongListAnimationTimer();
     gSongListScroll.snap(0.0);
@@ -2042,7 +2052,10 @@ void rebuildSongRows(int preferred = -1) {
     if(inCourses)setText(gFolder,courseFolderLocationText());
     if(inFavorites)setText(gFolder,L"즐겨찾기 (F8로 곡을 넣고 뺍니다)");
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
-    if(inCourses) {
+    if(gSettingsFolder>=0)setText(gFolder,settingFolderLocationText());
+    if(gSettingsFolder>=0) {
+        for(const auto& [id,title]:settingFolderEntries())folderRow(id,title);
+    } else if(inCourses) {
         folderRow(-1,L"UP");
         for(const auto& entry:courseFolderEntries(gCourseFolder))folderRow(courseRowId(entry.table,entry.index),courseRowLabel(*entry.course,tableDisplayName(gTables[static_cast<size_t>(entry.table)])));
     } else if(inFavorites) {
@@ -2072,7 +2085,7 @@ void rebuildSongRows(int preferred = -1) {
     for (size_t i = 0; i < groups.size(); ++i) {
         const auto& group = groups[i];
         // A table level lists charts from the whole library; a table's level list has no charts.
-        if ((inTable && gTableLevel < 0) || inCourses) break;
+        if ((inTable && gTableLevel < 0) || inCourses || gSettingsFolder >= 0) break;
         if (group.chartIndices.empty() || ((!inTable && !inFavorites) && !gSongFolders.accepts(gCharts[group.chartIndices.front()].path)) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
         if (!groupMatchesKeyMode(group) || !groupMatchesSearch(group)) continue;
         normalizeGroupVariantForKeyMode(i);
@@ -2091,6 +2104,8 @@ void rebuildSongRows(int preferred = -1) {
         insertSongRow(i);
     }
     if (selectedRow < 0 && ListView_GetItemCount(gList) > 0) selectedRow = std::clamp(gSongFolders.cursor(),0,ListView_GetItemCount(gList)-1);
+    if (gSettingsCursor >= 0) selectedRow = std::min(gSettingsCursor, ListView_GetItemCount(gList) - 1);
+    gSettingsCursor = -1;
     if (selectedRow >= 0) {
         ListView_SetItemState(gList, selectedRow, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         ListView_EnsureVisible(gList, selectedRow, FALSE);
@@ -2112,9 +2127,11 @@ bool navigateSongFolder(bool back=false) {
     if(gPlaying||gShowingResult)return false;
     const int row=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
-    // SETTINGS is not a folder: open the window (also while loading, like Space) and stay on the row.
-    if(!back&&row>=0&&ListView_GetItem(gList,&item)&&item.lParam==bms::ui::settingsRowId){openSettings();return true;}
     if(gLoading)return false;
+    // The settings folder first: its row IDs are below the level and table rows' too.
+    if(back&&navigateSettingFolder(-1,true))return true;
+    if(!back&&row>=0&&ListView_GetItem(gList,&item)&&(item.lParam<=bms::ui::settingsRowId||(gSettingsFolder>=0&&item.lParam==-1)))
+        return navigateSettingFolder(int(item.lParam),false);
     if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
     gSongFolders.remember(std::max(0,row));
     const int id=back?-1:int(item.lParam);
@@ -4872,7 +4889,7 @@ LRESULT handleCustomDraw(LPARAM lParam) {
             }
             wchar_t text[1024]{};ListView_GetItemText(gList,row,1,text,1024);
             std::wstring label=text[0]?text:L"Loading...";
-            if(!gLoading&&groupIndex<=-3&&groupIndex!=bms::ui::settingsRowId)label=L"[DIR] "+label;
+            if(!gLoading&&groupIndex<=-3&&groupIndex>bms::ui::settingsItemRowBase)label=L"[DIR] "+label;
             else if(!gLoading&&groupIndex==-1)label=L"[..] "+label;
             DrawTextW(dc,label.c_str(),-1,&loading,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
         } else {
@@ -4908,6 +4925,7 @@ LRESULT handleCustomDraw(LPARAM lParam) {
     }
 }
 
+#include "SettingsFolderHost.inl"
 #include "PlayerWindow.inl"
 
 bool loadTurntableImageFile(const std::filesystem::path& path, TurntableImage& image) {
