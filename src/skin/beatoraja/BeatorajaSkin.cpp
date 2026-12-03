@@ -40,29 +40,28 @@ std::wstring extension(const std::filesystem::path& file) {
     return name;
 }
 
-J readLuaSkin(const std::filesystem::path& file, const Limits& limits) {
-    const auto label = utf8(file.filename().wstring());
-    const auto bytes = readBoundedBytes(file, limits.jsonBytes);
-    auto input = detail::wide(std::string(bytes.begin(), bytes.end()), label);
-    if (!input.empty() && input.front() == 0xfeff) input.erase(0, 1);
-    return LuaSkinTable(input, limits, label).read();
-}
-
-std::filesystem::path luaAsset(const std::filesystem::path& root, const std::wstring& name) {
+bool relativeLuaPath(const std::wstring& name) {
     if (name.empty() || name.find_first_of(L":*?|\"<>") != std::wstring::npos ||
-        std::any_of(name.begin(), name.end(), [](wchar_t c) { return c < 32; })) return {};
+        std::any_of(name.begin(), name.end(), [](wchar_t c) { return c < 32; })) return false;
     const std::filesystem::path relative(name);
-    if (relative.has_root_path()) return {};
+    if (relative.has_root_path()) return false;
     for (const auto& part : relative) {
         const auto& component = part.native();
         if (component == L".") continue;
-        if (component.empty() || component.back() == L'.' || component.back() == L' ') return {};
+        if (component.empty() || component.back() == L'.' || component.back() == L' ') return false;
     }
+    return true;
+}
+
+std::filesystem::path luaPath(const std::filesystem::path& root,
+                             const std::filesystem::path& candidate, bool directory = false) {
     std::error_code error;
-    const auto path = std::filesystem::canonical(root / relative, error);
-    if (error || !std::filesystem::is_regular_file(path, error)) return {};
+    const auto path = std::filesystem::canonical(candidate, error);
+    if (error) return {};
     const auto [rootEnd, suffix] = std::mismatch(root.begin(), root.end(), path.begin(), path.end());
-    return rootEnd == root.end() && suffix != path.end() ? path : std::filesystem::path{};
+    if (rootEnd != root.end() || (!directory && suffix == path.end())) return {};
+    const bool valid = directory ? std::filesystem::is_directory(path, error) : std::filesystem::is_regular_file(path, error);
+    return valid ? path : std::filesystem::path{};
 }
 
 // beatoraja skins are UTF-8 in practice; old Japanese skins may be Shift_JIS.
@@ -104,6 +103,19 @@ int integer(const J& value, int fallback = 0) {
     return fallback;
 }
 
+const J* defaultOption(const J& property) {
+    const auto& items = property[L"item"].array;
+    if (items.empty()) return nullptr;
+    const auto& preferred = property[L"def"].string;
+    if (!preferred.empty()) {
+        const auto item = std::find_if(items.rbegin(), items.rend(), [&](const auto& candidate) {
+            return candidate[L"name"].string == preferred;
+        });
+        if (item != items.rend()) return &*item;
+    }
+    return &items.front();
+}
+
 bool optionEnabled(const J& condition, const std::set<int>& selected) {
     const auto enabled = [&](const J& item) {
         if (item.type != T::Number) return false;
@@ -134,7 +146,7 @@ public:
             return result;
         }
         if (value.type == T::Object && value.object.contains(L"include")) {
-            if (!allowIncludes_) { warn(file, "include is unavailable in literal Lua skins"); return result; }
+            if (!allowIncludes_) { warn(file, "include is unavailable in declarative Lua skins"); return result; }
             const auto& name = value[L"include"].string;
             try {
                 if (name.empty()) { warn(file, "empty include path"); return result; }
@@ -206,6 +218,231 @@ bool hasDestination(const J& root) {
     const auto& destination = root[L"destination"];
     return destination.type == T::Array || destination.type == T::Object;
 }
+
+class LuaSkinFiles {
+public:
+    LuaSkinFiles(const std::filesystem::path& entry, const Limits& limits)
+        : limits_(limits), root_(std::filesystem::canonical(std::filesystem::absolute(entry).parent_path())),
+          entry_(std::make_shared<const std::filesystem::path>(root_ / entry.filename())),
+          remainingBytes_(limits.totalBytes) {}
+
+    J read(std::vector<std::string>& notes) {
+        const auto document = resolve(parseFile(entry_), 0);
+        if (!document || document->literal.type != T::Object)
+            detail::fail(ErrorCode::InvalidManifest, label(*entry_), "Lua skin must return a named table");
+
+        Includes sections(*entry_, limits_, notes, false);
+        const auto header = [&](const wchar_t* name) {
+            const auto field = document->fields.find(name);
+            if (field == document->fields.end()) return J{};
+            return sections.expand(materialize(resolve(field->second, 0), 0), *entry_, true);
+        };
+
+        auto config = make(T::Object);
+        auto options = make(T::Object);
+        auto enabled = make(T::Array);
+        for (const auto& property : header(L"property").array) {
+            if (const auto* chosen = defaultOption(property)) {
+                const auto id = integer((*chosen)[L"op"]);
+                sections.selected.insert(id);
+                auto value = number(id);
+                const auto& name = property[L"name"].string;
+                if (!name.empty()) options->fields.try_emplace(name, value);
+                enabled->items.push_back(std::move(value));
+            }
+        }
+        config->fields.emplace(L"option", std::move(options));
+        config->fields.emplace(L"enabled_options", std::move(enabled));
+
+        auto files = make(T::Object);
+        for (const auto& file : header(L"filepath").array) {
+            const auto& name = file[L"name"].string;
+            if (name.empty() || files->fields.contains(name)) continue;
+            const auto chosen = selectFile(file);
+            if (chosen.empty()) {
+                notes.push_back("Lua file option unavailable: " + utf8(name));
+                continue;
+            }
+            auto value = make(T::String);
+            value->literal.string = chosen.lexically_relative(root_).generic_wstring();
+            files->fields.emplace(name, std::move(value));
+        }
+        config->fields.emplace(L"file_path", std::move(files));
+
+        auto offsets = make(T::Object);
+        for (const auto& offset : header(L"offset").array) {
+            const auto& name = offset[L"name"].string;
+            if (name.empty() || offsets->fields.contains(name)) continue;
+            auto values = make(T::Object);
+            const auto zero = number(0);
+            for (const auto* key : {L"x", L"y", L"w", L"h", L"r", L"a"}) values->fields.emplace(key, zero);
+            offsets->fields.emplace(name, std::move(values));
+        }
+        config->fields.emplace(L"offset", std::move(offsets));
+        config_ = std::move(config);
+        evaluations_ = 0;
+        expandedChars_ = 0;
+        return materialize(document, 0);
+    }
+
+    std::filesystem::path asset(const J& source) const {
+        const auto& name = source[L"path"].string;
+        if (!relativeLuaPath(name)) return {};
+        return luaPath(root_, root_ / source[L"__soluthm_lua_origin"].string / name);
+    }
+
+    Bytes readAsset(const std::filesystem::path& asset) {
+        return read(asset, limits_.fileBytes);
+    }
+
+    std::size_t fileCount() const { return modules_.size(); }
+
+private:
+    std::string label(const std::filesystem::path& file) const {
+        return utf8(file.lexically_relative(root_).generic_wstring());
+    }
+    Bytes read(const std::filesystem::path& file, std::uint64_t fileLimit) {
+        auto bytes = readBoundedBytes(file, std::min(fileLimit, remainingBytes_));
+        remainingBytes_ -= bytes.size();
+        return bytes;
+    }
+    LuaNode make(T type) const {
+        auto result = std::make_shared<LuaTableNode>();
+        result->literal.type = type;
+        result->file = entry_;
+        return result;
+    }
+    LuaNode number(int value) const {
+        auto result = make(T::Number);
+        result->literal.number = value;
+        return result;
+    }
+    LuaNode parseFile(std::shared_ptr<const std::filesystem::path> file) {
+        if (const auto found = modules_.find(*file); found != modules_.end()) return found->second;
+        if (std::find(active_.begin(), active_.end(), *file) != active_.end()) {
+            std::string chain;
+            for (const auto& path : active_) chain += label(path) + " -> ";
+            detail::fail(ErrorCode::InvalidJson, label(*file), "Lua module cycle: " + chain + label(*file));
+        }
+        if (modules_.size() + active_.size() >= limits_.files ||
+            active_.size() >= std::min(limits_.jsonDepth, 64u))
+            detail::fail(ErrorCode::LimitExceeded, label(*file), "Lua module file count or depth exceeded");
+        active_.push_back(*file);
+        const auto bytes = read(*file, limits_.jsonBytes);
+        const auto path = label(*file);
+        auto input = detail::wide(std::string(bytes.begin(), bytes.end()), path);
+        if (!input.empty() && input.front() == 0xfeff) input.erase(0, 1);
+        auto result = LuaSkinTable(input, limits_, path, file, nodes_, [&](std::wstring_view name) {
+            std::wstring module(name);
+            constexpr std::wstring_view allowed = L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.";
+            if (module.empty() || module.front() == L'.' || module.back() == L'.' ||
+                module.find(L"..") != std::wstring::npos || module.find_first_not_of(allowed) != std::wstring::npos)
+                detail::fail(ErrorCode::UnsafePath, path, "Invalid Lua module name: " + utf8(module));
+            std::replace(module.begin(), module.end(), L'.', L'/');
+            auto target = luaPath(root_, root_ / (module + L".lua"));
+            if (target.empty()) target = luaPath(root_, root_ / module / L"init.lua");
+            if (target.empty())
+                detail::fail(ErrorCode::NotFound, path, "Lua module not found within skin folder: " + utf8(std::wstring(name)));
+            return parseFile(std::make_shared<const std::filesystem::path>(std::move(target)));
+        }).read();
+        active_.pop_back();
+        return modules_.emplace(*file, std::move(result)).first->second;
+    }
+    LuaNode resolve(LuaNode node, unsigned depth) {
+        if (!node) return {};
+        if (++evaluations_ > limits_.jsonNodes || depth >= std::min(limits_.jsonDepth, 64u))
+            detail::fail(ErrorCode::LimitExceeded, label(*node->file), "Expanded Lua value or depth limit exceeded");
+        if (!node->base && !node->config) return node;
+        if (node->config && !config_)
+            detail::fail(ErrorCode::InvalidJson, label(*node->file), "Lua character " + std::to_string(node->position) +
+                         ": skin_config cannot be read while resolving the skin header");
+        auto target = resolve(node->config ? config_ : node->base, depth + 1);
+        for (const auto& key : node->access) {
+            if (!target) return {};
+            if (const auto* name = std::get_if<std::wstring>(&key)) {
+                const auto field = target->fields.find(*name);
+                target = field == target->fields.end() ? LuaNode{} : resolve(field->second, depth + 1);
+            } else {
+                const auto index = std::get<std::size_t>(key) - 1;
+                target = index >= target->items.size() ? LuaNode{} : resolve(target->items[index], depth + 1);
+            }
+        }
+        return target;
+    }
+    J materialize(const LuaNode& node, unsigned depth) {
+        if (!node) return {};
+        charge(node->literal.string.size(), *node->file);
+        auto result = node->literal;
+        for (const auto& [key, child] : node->fields) {
+            charge(key.size(), *node->file);
+            const auto value = resolve(child, depth + 1);
+            result.object.emplace(key, materialize(value, depth + 1));
+            if (key == L"path" && value && value->literal.type == T::String) {
+                J origin;
+                origin.type = T::String;
+                origin.string = value->file->parent_path().lexically_relative(root_).generic_wstring();
+                charge(origin.string.size(), *value->file);
+                result.object.emplace(L"__soluthm_lua_origin", std::move(origin));
+            }
+        }
+        for (const auto& child : node->items)
+            result.array.push_back(materialize(resolve(child, depth + 1), depth + 1));
+        return result;
+    }
+    void charge(std::size_t chars, const std::filesystem::path& file) {
+        expandedChars_ += chars;
+        if (expandedChars_ > limits_.jsonBytes)
+            detail::fail(ErrorCode::LimitExceeded, label(file), "Expanded Lua text limit exceeded");
+    }
+    std::filesystem::path selectFile(const J& file) const {
+        auto pattern = file[L"path"].string;
+        std::replace(pattern.begin(), pattern.end(), L'\\', L'/');
+        const auto base = root_ / file[L"__soluthm_lua_origin"].string;
+        const auto star = pattern.find(L'*');
+        if (star == std::wstring::npos)
+            return relativeLuaPath(pattern) ? luaPath(root_, base / pattern) : std::filesystem::path{};
+        const auto slash = pattern.rfind(L'/');
+        if (pattern.find(L'*', star + 1) != std::wstring::npos || (slash != std::wstring::npos && star < slash))
+            return {};
+        const auto folder = slash == std::wstring::npos ? L"." : pattern.substr(0, slash);
+        auto probe = pattern;
+        probe[star] = L'x';
+        if (!relativeLuaPath(probe) || !relativeLuaPath(folder)) return {};
+        const auto dir = luaPath(root_, base / folder, true);
+        if (dir.empty()) return {};
+        const auto lower = [](std::wstring text) {
+            for (auto& ch : text) ch = static_cast<wchar_t>(towlower(ch));
+            return text;
+        };
+        const auto start = slash == std::wstring::npos ? 0 : slash + 1;
+        const auto prefix = lower(pattern.substr(start, star - start));
+        const auto suffix = lower(pattern.substr(star + 1));
+        const auto preferred = lower(file[L"def"].string);
+        std::filesystem::path first, match;
+        unsigned visited = 0;
+        for (const auto& item : std::filesystem::directory_iterator(dir)) {
+            if (++visited > limits_.files)
+                detail::fail(ErrorCode::LimitExceeded, label(dir), "Lua file option directory limit exceeded");
+            const auto name = lower(item.path().filename().wstring());
+            if (name.size() < prefix.size() + suffix.size() || !name.starts_with(prefix) || !name.ends_with(suffix)) continue;
+            const auto candidate = luaPath(root_, item.path());
+            if (candidate.empty()) continue;
+            if (first.empty() || candidate < first) first = candidate;
+            if (!preferred.empty() && (preferred == name || preferred == lower(item.path().stem().wstring())) &&
+                (match.empty() || candidate < match)) match = candidate;
+        }
+        return match.empty() ? first : match;
+    }
+
+    const Limits& limits_;
+    std::filesystem::path root_;
+    std::shared_ptr<const std::filesystem::path> entry_;
+    std::uint64_t remainingBytes_;
+    std::map<std::filesystem::path, LuaNode> modules_;
+    std::vector<std::filesystem::path> active_;
+    LuaNode config_;
+    std::size_t nodes_{}, evaluations_{}, expandedChars_{};
+};
 
 std::string identifierFrom(const std::wstring& stem) {
     std::string out = "beatoraja-";
@@ -343,8 +580,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
     auto& notes = result.notes;
     SkinLoader loader(limits);
     try {
-        const bool lua = extension(file) == L".luaskin";
-        auto root = lua ? readLuaSkin(file, limits) : parse(file, limits);
+        std::optional<LuaSkinFiles> lua;
+        if (extension(file) == L".luaskin") lua.emplace(file, limits);
+        auto root = lua ? lua->read(notes) : parse(file, limits);
         if (!hasDestination(root)) detail::fail(ErrorCode::InvalidManifest, "destination", "Beatoraja skin needs a destination table");
         const int type = integer(root[L"type"], 0);
         if (!((type >= 0 && type <= 4) || type == 16 || type == 17))
@@ -352,18 +590,12 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         const double width = root[L"w"].num(1280), height = root[L"h"].num(720);
         if (!(width >= 1 && width <= 16384 && height >= 1 && height <= 16384)) detail::fail(ErrorCode::InvalidManifest, "w/h", "Invalid skin resolution");
         const auto base = file.parent_path();
-        const auto luaRoot = lua ? std::filesystem::canonical(base.empty() ? std::filesystem::path(L".") : base)
-                                 : std::filesystem::path{};
 
         // Custom options: the default ("def") item, else the first one, is selected.
         Includes includes(file, limits, notes, !lua);
         const auto properties = includes.expand(root[L"property"], file, true);
         for (const auto& property : properties.array) {
-            const auto& items = property[L"item"].array;
-            if (items.empty()) continue;
-            const J* chosen = &items.front();
-            for (const auto& item : items) if (!property[L"def"].string.empty() && item[L"name"].string == property[L"def"].string) chosen = &item;
-            includes.selected.insert(integer((*chosen)[L"op"]));
+            if (const auto* chosen = defaultOption(property)) includes.selected.insert(integer((*chosen)[L"op"]));
         }
         for (const auto* field : {L"filepath", L"source", L"image", L"value", L"text", L"destination"})
             root.object[field] = includes.expand(root[field], file, true);
@@ -383,28 +615,25 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         m.name = bounded(root[L"name"].string, utf8(file.stem().wstring()).empty() ? "beatoraja skin" : utf8(file.stem().wstring()));
         m.author = bounded(root[L"author"].string, "unknown");
         m.skinVersion = "1.0.0";
-        m.description = lua ? "Converted from a literal beatoraja Lua play skin" : "Converted from a beatoraja JSON play skin";
+        m.description = lua ? "Converted from a declarative beatoraja Lua play skin" : "Converted from a beatoraja JSON play skin";
         m.resolution = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
         m.supportedScreens = {ScreenKind::Play};
 
         // Sources: PNG/JPEG only; image sizes are read now so "-1"/0 sizes can use the full image.
         std::map<std::wstring, std::string> sourceIds;
         int sourceIndex = 0;
-        auto luaAssetBudget = limits.totalBytes;
-        if (lua && root[L"source"].array.size() > limits.files)
-            detail::fail(ErrorCode::LimitExceeded, "source", "Lua skin source count limit exceeded");
+        if (lua && lua->fileCount() + root[L"source"].array.size() > limits.files)
+            detail::fail(ErrorCode::LimitExceeded, "source", "Lua skin module and source count limit exceeded");
         for (const auto& source : root[L"source"].array) {
             const auto id = key(source[L"id"]);
             const auto& name = source[L"path"].string;
-            const auto path = lua ? luaAsset(luaRoot, name) : resolveSource(base, name, pathDefaults);
+            const auto path = lua ? lua->asset(source) : resolveSource(base, name, pathDefaults);
             if (id.empty() || path.empty()) {
                 notes.push_back((lua ? "local Lua source unavailable: " : "source not found: ") + utf8(name));
                 continue;
             }
             try {
-                auto bytes = std::make_shared<Bytes>(lua ? readBoundedBytes(path, std::min<std::uint64_t>(limits.fileBytes, luaAssetBudget))
-                                                        : readBytes(path));
-                if (lua) luaAssetBudget -= bytes->size();
+                auto bytes = std::make_shared<Bytes>(lua ? lua->readAsset(path) : readBytes(path));
                 const bool png = bytes->size() > 8 && (*bytes)[0] == 0x89 && (*bytes)[1] == 'P';
                 const bool jpeg = bytes->size() > 3 && (*bytes)[0] == 0xFF && (*bytes)[1] == 0xD8;
                 if (!png && !jpeg) { notes.push_back("unsupported image format (PNG/JPEG only): " + utf8(path.filename().wstring())); continue; }

@@ -1,31 +1,48 @@
 #pragma once
 
 #include "skin/SkinInternal.h"
+#include <algorithm>
 #include <charconv>
+#include <functional>
 #include <string_view>
 
 namespace soluthm::skin::beatoraja {
-// A reader for literal Lua tables. No Lua VM or expression evaluator is used.
+struct LuaTableNode;
+using LuaNode = std::shared_ptr<LuaTableNode>;
+using LuaKey = std::variant<std::wstring, std::size_t>;
+struct LuaTableNode {
+    bms::JsonValue literal;
+    std::map<std::wstring, LuaNode> fields;
+    std::vector<LuaNode> items;
+    LuaNode base;
+    std::vector<LuaKey> access;
+    std::shared_ptr<const std::filesystem::path> file;
+    std::size_t position{};
+    unsigned height{1};
+    bool config{};
+};
+
+// Reads a bounded data grammar with lexical locals and explicit module references.
 class LuaSkinTable {
 public:
-    LuaSkinTable(std::wstring_view input, const Limits& limits, const std::string& path)
-        : input_(input), limits_(limits), path_(path) {}
+    using Require = std::function<LuaNode(std::wstring_view)>;
+    LuaSkinTable(std::wstring_view input, const Limits& limits, const std::string& path,
+                 std::shared_ptr<const std::filesystem::path> file, std::size_t& nodes, Require require)
+        : input_(input), limits_(limits), path_(path), file_(std::move(file)), nodes_(nodes), require_(std::move(require)) {}
 
-    bms::JsonValue read() {
+    LuaNode read() {
         auto keyword = identifier();
-        bms::JsonValue result;
-        if (keyword == L"local") {
+        while (keyword == L"local") {
             const auto name = identifier();
+            if (name == L"skin_config" || name == L"require") fail("Reserved name in local declaration");
             expect(L'=');
-            result = table(0);
+            auto initial = value(0);
+            if (!locals_.emplace(name, std::move(initial)).second) fail("Duplicate local declaration");
             take(L';');
-            if (identifier() != L"return" || identifier() != name)
-                fail("Expected return of the local table");
-        } else if (keyword == L"return") {
-            result = table(0);
-        } else {
-            fail("Expected a literal skin table (return or local)");
+            keyword = identifier();
         }
+        if (keyword != L"return") fail("Expected return of a declarative skin value");
+        auto result = value(0);
         take(L';');
         skip();
         if (position_ != input_.size()) fail("Unexpected code after the skin table");
@@ -33,8 +50,7 @@ public:
     }
 
 private:
-    using Value = bms::JsonValue;
-    using Type = Value::Type;
+    using Type = bms::JsonValue::Type;
 
     [[noreturn]] void fail(const char* message, ErrorCode code = ErrorCode::InvalidJson) const {
         detail::fail(code, path_, "Lua table at character " + std::to_string(position_ + 1) + ": " + message);
@@ -100,18 +116,22 @@ private:
         }
         fail("Unterminated string");
     }
-    void count(unsigned depth) {
+    LuaNode node(unsigned depth) {
         if (depth >= std::min(limits_.jsonDepth, 64u) || ++nodes_ > limits_.jsonNodes)
             fail("Table depth or value limit exceeded", ErrorCode::LimitExceeded);
+        auto result = std::make_shared<LuaTableNode>();
+        result->file = file_;
+        result->position = position_ + 1;
+        return result;
     }
-    Value value(unsigned depth) {
+    LuaNode value(unsigned depth) {
         const auto ch = peek();
         if (ch == L'{') return table(depth);
-        count(depth);
-        Value result;
+        auto result = node(depth);
+        auto& literal = result->literal;
         if (ch == L'\'' || ch == L'"') {
-            result.type = Type::String;
-            result.string = string();
+            literal.type = Type::String;
+            literal.string = string();
         } else if (digit(ch) || ch == L'-' || ch == L'.') {
             const auto start = position_;
             while (position_ < input_.size() &&
@@ -119,28 +139,70 @@ private:
                 ++position_;
             const auto number = detail::utf8(std::wstring(input_.substr(start, position_ - start)));
             const auto end = number.data() + number.size();
-            const auto parsed = std::from_chars(number.data(), end, result.number);
-            if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(result.number))
+            const auto parsed = std::from_chars(number.data(), end, literal.number);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(literal.number))
                 fail("Expected a finite decimal number");
-            result.type = Type::Number;
+            literal.type = Type::Number;
         } else if (letter(ch)) {
             const auto word = identifier();
             if (word == L"true" || word == L"false") {
-                result.type = Type::Boolean;
-                result.boolean = word == L"true";
+                literal.type = Type::Boolean;
+                literal.boolean = word == L"true";
             } else if (word != L"nil") {
-                fail("Only literal values are supported (no function calls or variables)");
+                if (word == L"require") {
+                    expect(L'(');
+                    const auto name = string();
+                    expect(L')');
+                    result->base = require_(name);
+                } else if (word == L"skin_config") {
+                    result->config = true;
+                } else if (const auto found = locals_.find(word); found != locals_.end()) {
+                    result->base = found->second;
+                } else {
+                    fail("Unknown name in declarative Lua value");
+                }
+                if (result->base) extend(*result, *result->base);
+                readAccess(*result);
             }
         } else {
             fail("Expected a literal value");
         }
         return result;
     }
-    Value table(unsigned depth) {
-        count(depth);
+    void readAccess(LuaTableNode& result) {
+        for (;;) {
+            if (take(L'.')) {
+                result.access.emplace_back(std::wstring(identifier()));
+            } else if (take(L'[')) {
+                if (peek() == L'"' || peek() == L'\'') {
+                    result.access.emplace_back(string());
+                } else {
+                    std::size_t index{};
+                    if (!digit(peek())) fail("Expected a string key or array index");
+                    while (position_ < input_.size() && digit(input_[position_])) {
+                        if (index > limits_.jsonNodes) fail("Array index exceeds limit");
+                        index = 10 * index + input_[position_++] - L'0';
+                    }
+                    if (!index || index > limits_.jsonNodes) fail("Expected a positive array index");
+                    result.access.emplace_back(index);
+                }
+                expect(L']');
+            } else {
+                break;
+            }
+            if (++nodes_ > limits_.jsonNodes) fail("Value limit exceeded", ErrorCode::LimitExceeded);
+        }
+        if (peek() == L'(') fail("Only require with a literal module name may be called");
+    }
+    void extend(LuaTableNode& parent, const LuaTableNode& child) const {
+        parent.height = std::max(parent.height, child.height + 1);
+        if (parent.height > std::min(limits_.jsonDepth, 64u))
+            fail("Table or reference depth exceeded", ErrorCode::LimitExceeded);
+    }
+    LuaNode table(unsigned depth) {
+        auto result = node(depth);
         expect(L'{');
-        Value result;
-        result.type = Type::Array;
+        result->literal.type = Type::Array;
         while (!take(L'}')) {
             std::optional<std::wstring> key;
             if (take(L'[')) {
@@ -154,14 +216,16 @@ private:
                 else position_ = start;
             }
             auto item = value(depth + 1);
+            extend(*result, *item);
             if (key) {
-                if (!result.array.empty()) fail("Mixed table keys are not supported");
-                result.type = Type::Object;
-                if (!result.object.emplace(std::move(*key), std::move(item)).second)
+                if (*key == L"__soluthm_lua_origin") fail("Reserved table key");
+                if (!result->items.empty()) fail("Mixed table keys are not supported");
+                result->literal.type = Type::Object;
+                if (!result->fields.emplace(std::move(*key), std::move(item)).second)
                     fail("Duplicate table key");
             } else {
-                if (result.type == Type::Object) fail("Mixed table keys are not supported");
-                result.array.push_back(std::move(item));
+                if (result->literal.type == Type::Object) fail("Mixed table keys are not supported");
+                result->items.push_back(std::move(item));
             }
             if (take(L'}')) break;
             if (!take(L',') && !take(L';')) fail("Expected a table field separator");
@@ -172,6 +236,10 @@ private:
     std::wstring_view input_;
     const Limits& limits_;
     const std::string& path_;
-    std::size_t position_{}, nodes_{};
+    std::shared_ptr<const std::filesystem::path> file_;
+    std::size_t& nodes_;
+    Require require_;
+    std::map<std::wstring_view, LuaNode> locals_;
+    std::size_t position_{};
 };
 }

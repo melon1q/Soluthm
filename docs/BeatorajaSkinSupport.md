@@ -3,12 +3,12 @@
 작성일: 2026-12-02. 코드: `src/skin/beatoraja/BeatorajaSkin.{h,cpp}`, 테스트: `tests/BeatorajaSkinTests.cpp` (`SoluthmBeatorajaSkinTests`).
 
 ## 사용법
-런처의 스킨 파일 선택에서 Beatoraja 플레이 스킨의 `.json`이나 정적 `.luaskin` 파일을 고른다. 변환기는 두 형식을 같은 `SkinPackage`로 만들고 `SkinLoader::prepare`로 검증한다. 경로 저장은 기존 `[Skin] PackagePath`와 같다.
+런처의 스킨 파일 선택에서 Beatoraja 플레이 스킨의 `.json`이나 선언형 `.luaskin` 파일을 고른다. 변환기는 두 형식을 같은 `SkinPackage`로 만들고 `SkinLoader::prepare`로 검증한다. 경로 저장은 기존 `[Skin] PackagePath`와 같다.
 
 ## Lua 지원 로드맵
 
-1. **정적 테이블 읽기 (구현됨).** UTF-8 파일에서 `return { ... }` 또는 `local skin = { ... }; return skin` 형태를 읽는다. 이름으로 지정한 필드와 순서형 배열, 문자열·숫자·불리언·`nil`, 주석을 지원한다. 실행 없이 선언을 읽기 때문에 기존 JSON 변환기의 플레이 객체와 레인 지원을 그대로 사용할 수 있다. 외부 경로, 와일드카드, `include`는 이 단계에서 사용할 수 없다. 이미지는 스킨 폴더 아래의 상대 경로로 지정한다. 지원 범위를 벗어난 구문은 파일 이름과 위치를 표시한다.
-2. **선언형 모듈과 기본 설정.** 스킨 폴더 안에서 데이터만 반환하는 모듈을 읽고, 모듈 순환·파일 수·총 읽기량을 제한한다. 헤더의 기본값으로 `skin_config.option`, `enabled_options`, `file_path`, `offset`을 제공한다. 모듈 안의 상대 경로와 옵션별 결과가 같은 JSON 스킨과 일치하는지 검증한다.
+1. **정적 테이블 읽기 (구현됨).** UTF-8 파일에서 `return { ... }` 또는 `local skin = { ... }; return skin` 형태를 읽는다. 이름으로 지정한 필드와 순서형 배열, 문자열·숫자·불리언·`nil`, 주석을 지원한다. 기존 JSON 변환기의 플레이 객체와 레인 지원을 그대로 사용할 수 있다. 지원 범위를 벗어난 구문은 파일 이름과 위치를 표시한다.
+2. **선언형 모듈과 기본 설정 (구현됨).** `require("parts.layout")`는 진입 파일 폴더의 `parts/layout.lua`, `parts/layout/init.lua` 순서로 찾는다. 각 모듈의 이미지 경로는 값을 선언한 파일 기준이다. `skin_config.option`과 `enabled_options`는 `property` 기본 선택을 제공한다. `file_path`는 `filepath`의 기본 파일을 제공하며, 파일명 와일드카드는 일치하는 기본값을 우선한다. `offset`의 각 좌표·크기·회전·투명도 보정값은 0이다. 모듈과 이미지는 스킨 폴더 내부에서 읽으며 파일 수·바이트·확장 깊이에 한도가 있다.
 3. **제한된 Lua 실행.** 실제 스킨에서 필요한 로드 시 계산과 읽기 전용 `main_state` 콜백을 별도 실행 환경에서 지원한다. 로드와 프레임 콜백 모두 시간·메모리 한도를 두고, 타임아웃 시 스킨을 비활성화한다. 파일 쓰기·프로세스·네트워크·네이티브 모듈 기능을 제공하지 않는다. 입력이나 게임 설정을 바꾸는 액션은 읽기 전용 콜백이 검증된 뒤에 검토한다.
 4. **실제 스킨으로 호환 범위 확대.** 대표 7KEY Lua 스킨에서 옵션·경로·판정 타이머와 콜백을 확인한 뒤, 공통 변환기가 지원하는 화면에 Lua 입력을 추가한다.
 
@@ -21,6 +21,11 @@ return {
   destination = { { id = "title", dst = { { x = 30, y = 625, w = 400, h = 40 } } } }
 }
 ```
+
+분할 예시에서 진입 파일은 `local layout = require("parts.layout")`를 선언하고
+`return { type = 0, source = layout.source, image = layout.image, destination = layout.destination }`을 반환한다.
+`parts/layout.lua`가 `source = { { id = 0, path = "panel.png" } }`를 제공하면
+`panel.png`는 `parts` 폴더에 둔다. 문자열 키는 `skin_config.option["Panel style"]`처럼 조회한다.
 
 ## 변환 규칙
 | beatoraja | Soluthm |

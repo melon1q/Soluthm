@@ -200,14 +200,98 @@ int wmain(int argc, wchar_t** argv) {
               restricted.loaded.package->screens.at(ScreenKind::Play).elements.size() == 1 &&
               restricted.notes.size() >= 2, "Lua blocks parent assets and includes");
 
-        write(root / L"executable.luaskin", R"(return { type = 0, destination = require("layout") })");
+        write(root / L"executable.luaskin", R"(return { type = 0, destination = os.execute("layout") })");
         const auto executable = beatoraja::convert(root / L"executable.luaskin");
-        check(!executable.loaded && executable.loaded.error->message.find("Only literal values") != std::string::npos,
+        check(!executable.loaded && executable.loaded.error->message.find("Unknown name") != std::string::npos,
               "Lua call rejected with diagnostic");
         Limits tiny;
         tiny.jsonBytes = 10;
         const auto oversized = beatoraja::convert(root / L"static.LUASKIN", tiny);
         check(!oversized.loaded && oversized.loaded.error->code == ErrorCode::LimitExceeded, "Lua byte limit");
+
+        write(root / L"parts/choices/frame-a.png", "not a PNG");
+        const std::string redAtlas(reinterpret_cast<const char*>(png), sizeof png);
+        write(root / L"parts/choices/frame-b.png", redAtlas);
+        write(root / L"parts/layout/local.png", redAtlas);
+        write(root / L"parts/header.lua", R"(return {
+          property = {
+            {name = 'Panel', def = 'On', item = {{name='Off', op=900}, {name='On', op=901}}},
+            {name = 'Score ref', item = {{name='EX', op=101}}},
+          },
+          filepath = {{name = 'Panel image', path = 'choices/*.png', def = 'frame-b'}},
+          offset = {{name = 'Shift', id = 7}},
+        })");
+        write(root / L"parts/geometry.lua", R"(return {dst = {
+          {x=504,y=100,w=40,h=500}, {x=544,w=32}, {x=576,w=40}, {x=616,w=32},
+          {x=648,w=40}, {x=688,w=32}, {x=720,w=40}, {x=760,w=64},
+        }})");
+        write(root / L"parts/layout/init.lua", R"(
+          local geometry = require('parts.geometry')
+          local reused = require('parts.geometry')
+          return {
+            source = {{id=0,path='local.png'}, {id=1,path=skin_config.file_path['Panel image']}},
+            image = {{id='tap',src=0,w=8,h=4}, {id='panel',src=1,w=8,h=4}},
+            value = {{id='score',ref=skin_config.option['Score ref']}},
+            note = {id='lanes',dst=reused.dst,note={'tap','tap','tap','tap','tap','tap','tap','tap'}},
+            destination = {
+              {id='lanes'}, {id='panel',op={900},dst={{w=90,h=30}}},
+              {id='panel',op={skin_config.option.Panel,skin_config.enabled_options[1]},
+               dst={{x=30,w=90,h=30},{time=500,x=skin_config.offset.Shift.x}}},
+              {id='score',dst={{w=100,h=20}}},
+            }
+          }
+        )");
+        write(root / L"modular.luaskin", R"(
+          local header = require('parts.header')
+          local layout = require('parts.layout')
+          return {type=0,property=header.property,filepath=header.filepath,offset=header.offset,
+                  source=layout.source,image=layout.image,value=layout.value,note=layout.note,destination=layout.destination}
+        )");
+        write(root / L"modular.json", R"({
+          "type":0,"property":[{"item":[{"op":901}]}],
+          "source":[{"id":0,"path":"parts/layout/local.png"},{"id":1,"path":"parts/choices/frame-b.png"}],
+          "image":[{"id":"tap","src":0,"w":8,"h":4},{"id":"panel","src":1,"w":8,"h":4}],
+          "value":[{"id":"score","ref":101}],
+          "note":{"id":"lanes","note":["tap","tap","tap","tap","tap","tap","tap","tap"],"dst":[
+              {"x":504,"y":100,"w":40,"h":500},{"x":544,"w":32},{"x":576,"w":40},{"x":616,"w":32},
+              {"x":648,"w":40},{"x":688,"w":32},{"x":720,"w":40},{"x":760,"w":64}]},
+          "destination":[{"id":"lanes"},{"id":"panel","op":[901],"dst":[{"x":30,"w":90,"h":30},{"time":500,"x":0}]},
+                         {"id":"score","dst":[{"w":100,"h":20}]}]
+        })");
+        Limits modularLimits;
+        modularLimits.files = 6;
+        const auto modular = beatoraja::convert(root / L"modular.luaskin", modularLimits);
+        const auto jsonEquivalent = beatoraja::convert(root / L"modular.json");
+        check(bool(modular.loaded), modular.loaded.error ? modular.loaded.error->message.c_str() : "declarative Lua modules");
+        check(bool(jsonEquivalent.loaded), "equivalent JSON skin");
+        const auto& modularPlay = modular.loaded.package->screens.at(ScreenKind::Play);
+        const auto& jsonPlay = jsonEquivalent.loaded.package->screens.at(ScreenKind::Play);
+        check(modular.loaded.package->resources.size() == 2 && modularPlay.elements.size() == jsonPlay.elements.size() &&
+              modularPlay.elements.size() == 2 && findBinding(modularPlay, "play.exScore"), "module images, defaults and HUD match JSON");
+        check(modularPlay.playfield && jsonPlay.playfield &&
+              modularPlay.playfield->lanes[0].x == jsonPlay.playfield->lanes[0].x &&
+              modularPlay.playfield->lanes[1].images[0].has_value(), "module note geometry and sprites match JSON");
+        const auto& moved = modularPlay.elements.front();
+        const auto& track = moved.extensions[L"animations"].array;
+        check(moved.x == jsonPlay.elements.front().x && track.size() == 1 &&
+              track.front()[L"keys"].array.back()[L"value"].num(-1) == 0, "Lua offset defaults to zero");
+
+        --modularLimits.files;
+        const auto exhausted = beatoraja::convert(root / L"modular.luaskin", modularLimits);
+        check(!exhausted.loaded && exhausted.loaded.error->code == ErrorCode::LimitExceeded, "shared module and source count");
+        write(root / L"parts/cycle-a.lua", "return require('parts.cycle-b')");
+        write(root / L"parts/cycle-b.lua", "return require('parts.cycle-a')");
+        write(root / L"cycle.luaskin", "return require('parts.cycle-a')");
+        const auto cycle = beatoraja::convert(root / L"cycle.luaskin");
+        check(!cycle.loaded && cycle.loaded.error->message.find("cycle-a.lua -> parts/cycle-b.lua") != std::string::npos,
+              "module cycle reports the path chain");
+        write(root / L"outside.luaskin", "return require('../outside')");
+        const auto outside = beatoraja::convert(root / L"outside.luaskin");
+        check(!outside.loaded && outside.loaded.error->code == ErrorCode::UnsafePath, "require cannot leave the skin folder");
+        write(root / L"config-cycle.luaskin", "return {property=skin_config.option, destination={}}");
+        const auto configCycle = beatoraja::convert(root / L"config-cycle.luaskin");
+        check(!configCycle.loaded && configCycle.loaded.error->message.find("skin header") != std::string::npos,
+              "config reads in the header are rejected");
 
         write(root / L"select.json", R"({"type": 5, "destination": []})");
         check(!beatoraja::convert(root / L"select.json").loaded, "select skin must be rejected");
