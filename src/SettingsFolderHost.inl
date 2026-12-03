@@ -11,57 +11,57 @@ constexpr std::array<SettingCategory,6> settingCategories{{{0,L"GAMEPLAY"},{1,L"
 const std::vector<SettingRow>& settingRows() {
     using K=SettingRowKind;
     static const std::vector<SettingRow> rows{
-        {0,L"노트 배속",K::Select,ID_SPEED},
+        {0,L"Note Speed",K::Select,ID_SPEED},
         {0,L"HI-SPEED FIX",K::Select,ID_HI_SPEED_FIX},
-        {0,L"레인 옵션 (1P)",K::Select,ID_LANE_OPTION},
-        {0,L"오토 스크래치 (보조)",K::Select,ID_AUTO_SCRATCH},
-        {0,L"레인 옵션 (2P, 10K/14K)",K::Select,ID_LANE_OPTION_2P},
-        {0,L"게이지 모드",K::Select,ID_GROOVE_GAUGE},
-        {0,L"정확도 제한",K::Select,ID_ACCURACY_LIMIT},
-        {0,L"FAST / SLOW 표시",K::Select,ID_TIMING_HINT},
-        {0,L"판정선 위치",K::Range,ID_JUDGE_POSITION,-4096,4096,1,L" px"},
-        {0,L"레인 커버",K::Range,ID_LANE_COVER,0,100,5,L"%"},
-        {0,L"HIDDEN (판정선 위 가림)",K::Range,ID_LANE_HIDDEN,0,100,5,L"%"},
-        {0,L"BGA 밝기",K::Range,ID_BGA_DARKNESS,0,100,10,L"%"},
-        {0,L"곡 진입 연출",K::Select,ID_INTRO_ENABLE},
-        {0,L"시작 전 3초 대기",K::Select,ID_START_WAIT},
-        {0,L"플레이 화면 미리보기...",K::Open},
-        {1,L"화면 모드",K::Select,ID_SCREEN_MODE},
-        {1,L"해상도",K::Select,ID_RESOLUTION},
-        {1,L"LR2 스킨 화면 비율",K::Select,ID_LR2_ASPECT},
-        {1,L"LR2 SD/HD 확대 필터",K::Select,ID_LR2_UPSCALE},
-        {1,L"프레임 목표",K::Select,ID_FPS},
-        {1,L"선곡 화면 프레임",K::Select,ID_SELECT_FPS},
-        {1,L"직접 지정 (1~1500)",K::Range,ID_FPS,1,1500,10,L" FPS"},
-        {1,L"저지연 기능",K::Select,ID_LOW_LATENCY},
-        {1,L"GPU 사용",K::Check,ID_COMPOSITION},
-        {1,L"GPU 사용 상한",K::Range,ID_GPU_LIMIT,10,100,5,L"%"},
+        {0,L"Lane Option (1P)",K::Select,ID_LANE_OPTION},
+        {0,L"Auto Scratch (Assist)",K::Select,ID_AUTO_SCRATCH},
+        {0,L"Lane Option (2P, 10K/14K)",K::Select,ID_LANE_OPTION_2P},
+        {0,L"Gauge Mode",K::Select,ID_GROOVE_GAUGE},
+        {0,L"Accuracy Limit",K::Select,ID_ACCURACY_LIMIT},
+        {0,L"FAST / SLOW Display",K::Select,ID_TIMING_HINT},
+        {0,L"Judge Line Position",K::Range,ID_JUDGE_POSITION,-4096,4096,1,L" px"},
+        {0,L"Lane Cover",K::Range,ID_LANE_COVER,0,100,5,L"%"},
+        {0,L"HIDDEN",K::Range,ID_LANE_HIDDEN,0,100,5,L"%"},
+        {0,L"BGA Brightness",K::Range,ID_BGA_DARKNESS,0,100,10,L"%"},
+        {0,L"Song Intro",K::Select,ID_INTRO_ENABLE},
+        {0,L"3 Second Start Wait",K::Select,ID_START_WAIT},
+        {0,L"Play Screen Preview...",K::Open},
+        {1,L"Screen Mode",K::Select,ID_SCREEN_MODE},
+        {1,L"Resolution",K::Select,ID_RESOLUTION},
+        {1,L"LR2 Skin Aspect",K::Select,ID_LR2_ASPECT},
+        {1,L"LR2 SD/HD Upscale Filter",K::Select,ID_LR2_UPSCALE},
+        {1,L"Frame Target",K::Select,ID_FPS},
+        {1,L"Select Screen FPS",K::Select,ID_SELECT_FPS},
+        {1,L"Custom FPS (1-1500)",K::Range,ID_FPS,1,1500,10,L" FPS"},
+        {1,L"Low Latency",K::Select,ID_LOW_LATENCY},
+        {1,L"Use GPU",K::Check,ID_COMPOSITION},
+        {1,L"GPU Usage Limit",K::Range,ID_GPU_LIMIT,10,100,5,L"%"},
         {1,L"DirectComposition",K::Check,ID_DIRECT_COMPOSITION},
-        {1,L"노트 서브픽셀",K::Check,ID_NOTE_SUBPIXEL},
-        {1,L"노트 안티앨리어싱",K::Check,ID_NOTE_ANTIALIAS},
-        {2,L"마스터 음량",K::Range,ID_VOLUME_BASE,0,100,5,L"%"},
-        {2,L"노래 음량",K::Range,ID_VOLUME_BASE+1,0,100,5,L"%"},
-        {2,L"키음 음량",K::Range,ID_VOLUME_BASE+2,0,100,5,L"%"},
-        {2,L"효과음 음량",K::Range,ID_VOLUME_BASE+3,0,100,5,L"%"},
-        {2,L"선곡 BGM 음량",K::Range,ID_SELECT_BGM_VOLUME,0,100,5,L"%"},
-        {2,L"하이라이트 재생",K::Check,ID_SONG_PREVIEW},
-        {2,L"미리듣기 음량",K::Range,ID_PREVIEW_VOLUME,0,100,5,L"%"},
-        {2,L"효과음 · 음악 폴더...",K::Open},
-        {2,L"오디오 레이턴시",K::Range,ID_AUDIO_LATENCY,-200,200,1,L" ms"},
-        {2,L"노트 표시 타이밍",K::Range,ID_NOTE_DISPLAY_OFFSET,-200,200,1,L" ms"},
-        {2,L"판정 타이밍",K::Range,ID_JUDGE_TIMING_OFFSET,-100,100,1,L" ms"},
-        {2,L"자동 판정 보정",K::Select,ID_AUTO_JUDGE_MODE},
-        {2,L"WASAPI 출력 모드",K::Select,ID_AUDIO_OUTPUT_MODE},
-        {2,L"출력 버퍼",K::Select,ID_SOUND_BUFFER},
-        {6,L"키 배치...",K::Open},
-        {6,L"컨트롤러 입력 설정...",K::Open},
-        {5,L"LR2 스킨 선택 · 옵션...",K::Open},
-        {3,L"시스템 자원 표시",K::Check,ID_RESOURCE_USAGE},
-        {3,L"CPU 성능 우선",K::Check,ID_CPU_PERFORMANCE},
-        {3,L"CPU 사용 상한",K::Range,ID_CPU_LIMIT,10,100,5,L"%"},
-        {3,L"메모리 사용 상한",K::Range,ID_MEMORY_LIMIT,10,100,5,L"%"},
-        {3,L"곡 라이브러리 (폴더 · 탐색 · 표시)...",K::Open},
-        {3,L"난이도표...",K::Open},
+        {1,L"Note Subpixel",K::Check,ID_NOTE_SUBPIXEL},
+        {1,L"Note Antialiasing",K::Check,ID_NOTE_ANTIALIAS},
+        {2,L"Master Volume",K::Range,ID_VOLUME_BASE,0,100,5,L"%"},
+        {2,L"Music Volume",K::Range,ID_VOLUME_BASE+1,0,100,5,L"%"},
+        {2,L"Key Sound Volume",K::Range,ID_VOLUME_BASE+2,0,100,5,L"%"},
+        {2,L"Effect Volume",K::Range,ID_VOLUME_BASE+3,0,100,5,L"%"},
+        {2,L"Select BGM Volume",K::Range,ID_SELECT_BGM_VOLUME,0,100,5,L"%"},
+        {2,L"Song Preview",K::Check,ID_SONG_PREVIEW},
+        {2,L"Preview Volume",K::Range,ID_PREVIEW_VOLUME,0,100,5,L"%"},
+        {2,L"Sound & BGM Folders...",K::Open},
+        {2,L"Audio Latency",K::Range,ID_AUDIO_LATENCY,-200,200,1,L" ms"},
+        {2,L"Note Display Timing",K::Range,ID_NOTE_DISPLAY_OFFSET,-200,200,1,L" ms"},
+        {2,L"Judge Timing",K::Range,ID_JUDGE_TIMING_OFFSET,-100,100,1,L" ms"},
+        {2,L"Auto Judge Adjust",K::Select,ID_AUTO_JUDGE_MODE},
+        {2,L"WASAPI Output Mode",K::Select,ID_AUDIO_OUTPUT_MODE},
+        {2,L"Output Buffer",K::Select,ID_SOUND_BUFFER},
+        {6,L"Key Config...",K::Open},
+        {6,L"Controller Settings...",K::Open},
+        {5,L"LR2 Skin Selection & Options...",K::Open},
+        {3,L"Resource Monitor",K::Check,ID_RESOURCE_USAGE},
+        {3,L"CPU Performance Mode",K::Check,ID_CPU_PERFORMANCE},
+        {3,L"CPU Usage Limit",K::Range,ID_CPU_LIMIT,10,100,5,L"%"},
+        {3,L"Memory Usage Limit",K::Range,ID_MEMORY_LIMIT,10,100,5,L"%"},
+        {3,L"Song Library...",K::Open},
+        {3,L"Difficulty Tables...",K::Open},
     };
     return rows;
 }
@@ -76,7 +76,36 @@ bool settingRowEnabled(int command) {
 
 std::vector<std::pair<int,std::wstring>> settingRowOptions(const SettingRow& row) {
     if(row.kind==SettingRowKind::Check)return{{0,L"Off"},{1,L"On"}};
-    if(row.command==ID_AUTO_JUDGE_MODE)return{{0,L"끔"},{1,L"곡 종료 후 제안"},{2,L"실시간"}};
+    // English labels for the lists the settings window words in Korean.
+    const auto list=[](std::initializer_list<const wchar_t*> labels){
+        std::vector<std::pair<int,std::wstring>> out;for(const auto* label:labels)out.emplace_back(int(out.size()),label);return out;};
+    switch(row.command) {
+    case ID_AUTO_JUDGE_MODE: return list({L"Off",L"Suggest After Song",L"Realtime"});
+    case ID_HI_SPEED_FIX: return list({L"Off",L"Start BPM",L"Max BPM",L"Main BPM",L"Min BPM",L"Constant"});
+    case ID_TIMING_HINT: return list({L"Below PGREAT",L"Below GREAT",L"Below GOOD",L"None"});
+    case ID_ACCURACY_LIMIT: return list({L"None",L"Below PGREAT",L"Below GREAT",L"Below GOOD",L"Below BAD"});
+    case ID_SCREEN_MODE: return list({L"Windowed",L"Borderless",L"Fullscreen"});
+    case ID_LR2_ASPECT: return list({L"Keep Aspect",L"Stretch"});
+    case ID_LR2_UPSCALE: return list({L"Original",L"Bicubic",L"Nearest Neighbor",L"Hybrid (SD, Experimental)"});
+    case ID_LOW_LATENCY: return list({L"Off",L"NVIDIA Reflex"});
+    case ID_AUDIO_OUTPUT_MODE: return list({L"WASAPI Shared",L"WASAPI Exclusive"});
+    case ID_RESOLUTION: {
+        std::vector<std::pair<int,std::wstring>> out{{0,L"Auto"}};
+        for(const auto& size:gResolutionOptions)out.emplace_back(int(out.size()),std::to_wstring(size.width)+L" × "+std::to_wstring(size.height));
+        return out;
+    }
+    case ID_FPS: {
+        std::vector<std::pair<int,std::wstring>> out;
+        for(size_t i=0;i<frameRateValues.size();++i) {
+            const int fps=frameRateValues[i];
+            if(fps==-2)continue; // the "custom" placeholder is not a value
+            out.emplace_back(fps,fps==0?std::wstring(L"Unlimited (max 1500 FPS)"):fps==uncappedFps?std::wstring(L"Uncapped (Test)"):std::wstring(frameRateLabels[i]));
+        }
+        if(gTargetFps>0&&std::find(frameRateValues.begin(),frameRateValues.end(),gTargetFps)==frameRateValues.end())
+            out.emplace_back(gTargetFps,L"Custom: "+std::to_wstring(gTargetFps)+L" FPS");
+        return out;
+    }
+    }
     std::vector<std::pair<int,std::wstring>> options;
     for(const auto& [value,label]:rmlSettingsOptions(row.command)) {
         const int length=MultiByteToWideChar(CP_UTF8,0,label.data(),int(label.size()),nullptr,0);
@@ -92,10 +121,10 @@ std::wstring settingRowText(const SettingRow& row) {
     const int value=readSettingValue(row.command);
     std::wstring shown=std::to_wstring(value)+row.unit;
     if(row.kind!=SettingRowKind::Range) {
-        shown=L"사용자 지정";
+        shown=L"Custom";
         for(const auto& option:settingRowOptions(row))if(option.first==value)shown=option.second;
     }
-    return std::wstring(row.name)+L" : "+shown+(settingRowEnabled(row.command)?L"":L" (사용 불가)");
+    return std::wstring(row.name)+L" : "+shown+(settingRowEnabled(row.command)?L"":L" (Unavailable)");
 }
 
 // Rewrites the visible values; also after the settings window or a skin button changed one.

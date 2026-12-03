@@ -111,6 +111,7 @@ struct SelectRow {
     // rank is 0 (no score), then 1 F up to 8 AAA.
     int difficulty{},levelValue=-1,rank{};
     int row=-1;
+    bool highlight{}; // tint the bar apart from the others (the SETTINGS entry)
 };
 // The best record of the selected chart. A field the record does not hold is empty and is not drawn.
 struct SelectRecord {

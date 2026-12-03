@@ -1929,6 +1929,11 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
                 D2D1::RectF(float(grid.x),float(grid.y),float(grid.x+grid.width),float(grid.y+grid.height)));
             const bool selected=slot==impl_->barCenter;
+            if(row.highlight) {
+                ComPtr<ID2D1SolidColorBrush> tint;
+                if(SUCCEEDED(target->CreateSolidColorBrush(D2D1::ColorF(0xd6a955,selected?.45f:.65f),&tint)))
+                    target->FillRectangle(D2D1::RectF(bar->x,bar->y,bar->x+bar->width,bar->y+bar->height),tint.Get());
+            }
             if(selected)for(const auto flash:impl_->barFlashes)drawPart(flash,*bar);
             if(const auto index=impl_->barLamps[std::clamp(row.lamp,0,9)])drawPart(*index,*bar);
             const auto color=selected?D2D1::ColorF(1.f,.95f,.75f):D2D1::ColorF(D2D1::ColorF::White);
