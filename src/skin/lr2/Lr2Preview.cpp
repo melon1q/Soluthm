@@ -1943,8 +1943,28 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                         drawDigits(digits,*frame,bar->x+frame->x,bar->y+frame->y,row.levelValue,milliseconds,false);
                 }
             }
-            if(!levelDrawn)drawBarText(row.level,bar->x+4*scale,bar->y+bar->height*.25f,28*scale,bar->height*.43f,color);
             const float titleLeft=bar->x+34*scale;
+            // Text such as "100%" has no digit sprites: center it on the digit field, shrunk to stay left of the title.
+            if(!levelDrawn&&row.levelAtDigits&&!row.level.empty()) {
+                if(const auto index=impl_->barLevels[0]) {
+                    const auto& digits=impl_->layers[*index];
+                    if(const auto frame=sample(digits);drawable(frame)) {
+                        const int keta=std::clamp(digits.source.parameters[2],1,15);
+                        const float field=keta*(frame->width+digits.source.parameters[4]*scale);
+                        const float center=bar->x+frame->x+field*.5f;
+                        const auto& font=impl_->barTitles[0]?impl_->barTitles[0]:impl_->barTitles[1];
+                        const float limit=font?bar->x+font->key[1]*scale:titleLeft;
+                        const float room=std::max(field,limit-bar->x-2*scale);
+                        const float advance=.65f*static_cast<float>(row.level.size());
+                        const float em=std::min(frame->height,room/advance);
+                        const float textWidth=em*advance;
+                        const float x=std::max(bar->x,std::min(center-textWidth*.5f,limit-textWidth));
+                        drawBarText(row.level,x,bar->y+frame->y+(frame->height-em*1.3f)*.5f,textWidth+em,em,color);
+                        levelDrawn=true;
+                    }
+                }
+            }
+            if(!levelDrawn)drawBarText(row.level,bar->x+4*scale,bar->y+bar->height*.25f,28*scale,bar->height*.43f,color);
             const float titleWidth=std::min(bar->x+bar->width,offsetX+w)-titleLeft-5*scale;
             // The skin's own title font and position when it can spell the title, else the system font.
             const auto& title=impl_->barTitles[0]?impl_->barTitles[0]:impl_->barTitles[1];

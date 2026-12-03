@@ -358,8 +358,13 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
             wchar_t label[1024]{};
             ListView_GetItemText(gList,row,1,label,1024);
             visual.title=label;
-            // Categories and setting rows inside SETTINGS use the song bar; the other rows the folder bar.
-            visual.body=item.lParam<bms::ui::settingsRowId?0:1;
+            // Setting rows use the song bar, with a numeric value where a song shows its level.
+            const bool setting=item.lParam<=bms::ui::settingsItemRowBase;
+            visual.body=setting?0:1;
+            if(setting) {
+                auto parts=bms::ui::splitSettingRow(visual.title);
+                visual.title=std::move(parts.title);visual.level=std::move(parts.value);visual.levelAtDigits=true;
+            }
         }
     }
     return frame;

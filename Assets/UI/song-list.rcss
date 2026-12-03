@@ -71,3 +71,5 @@ body {
 .row.settings-entry, .row.settings-entry.alternate { background-color: #d6a955; }
 .row.settings-entry.selected { background-color: #f4cd78; border-color: #a8741c; }
 .settings-entry .level { color: #4a3305; }
+/* Setting values (100%, -4096) are longer than a song level. */
+.setting-item .level { font-size: 14dp; }

@@ -4731,6 +4731,7 @@ bool paintRmlSongList(HWND window, HDC dc) {
         if (groupIndex < 0 || groupIndex >= static_cast<int>(groups.size()) || groups[static_cast<size_t>(groupIndex)].chartIndices.empty()) {
             row.kind=gLoading?bms::ui::SongEntryKind::Song:navigationKind(groupIndex);
             wchar_t label[1024]{};ListView_GetItemText(window,rowIndex,1,label,1024);row.title = label[0]?label:L"불러오는 중..."; row.level = gLoading?L"…":row.kind==bms::ui::SongEntryKind::LibraryRoot?L"LIB":bms::ui::entryTypeLabel(row.kind); row.difficultyColor = RGB(173, 215, 238);
+            if(row.kind==bms::ui::SongEntryKind::SettingItem){auto parts=bms::ui::splitSettingRow(row.title);row.title=std::move(parts.title);row.level=std::move(parts.value);}
         } else {
             const auto& group = groups[static_cast<size_t>(groupIndex)];
             const size_t variant = std::min(group.selectedVariant, group.chartIndices.size() - 1);
