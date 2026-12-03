@@ -67,3 +67,7 @@ body {
 }
 .parent-folder .title, .parent-folder .level { color: #f2f6fa; }
 .folder-entry .level, .all-songs .level { color: #394958; }
+/* The ROOT SETTINGS entry stands apart from the song folders. */
+.row.settings-entry, .row.settings-entry.alternate { background-color: #d6a955; }
+.row.settings-entry.selected { background-color: #f4cd78; border-color: #a8741c; }
+.settings-entry .level { color: #4a3305; }

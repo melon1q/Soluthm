@@ -6,7 +6,7 @@ enum class SettingRowKind { Select, Range, Check, Open };
 // category: the settings window page (0 gameplay, 1 graphics, 2 sound, 3 system, 5 skin, 6 keys).
 struct SettingRow { int category; const wchar_t* name; SettingRowKind kind; int command=0, low=0, high=0, step=1; const wchar_t* unit=L""; };
 struct SettingCategory { int page; const wchar_t* name; };
-constexpr std::array<SettingCategory,6> settingCategories{{{0,L"플레이"},{1,L"화면"},{2,L"소리"},{6,L"키 · 입력"},{5,L"스킨"},{3,L"시스템"}}};
+constexpr std::array<SettingCategory,6> settingCategories{{{0,L"GAMEPLAY"},{1,L"DISPLAY"},{2,L"SOUND"},{6,L"KEY & INPUT"},{5,L"SKIN"},{3,L"SYSTEM"}}};
 
 const std::vector<SettingRow>& settingRows() {
     using K=SettingRowKind;

@@ -4887,6 +4887,8 @@ LRESULT handleCustomDraw(LPARAM lParam) {
                 fillRect(dc,bounds,selected?RGB(82,121,149):RGB(69,103,128));
                 SetTextColor(dc,RGB(242,246,250));
             }
+            if(groupIndex==bms::ui::settingsRowId&&!gLoading) // same amber as .settings-entry
+                fillRect(dc,bounds,selected?RGB(244,205,120):RGB(214,169,85));
             wchar_t text[1024]{};ListView_GetItemText(gList,row,1,text,1024);
             std::wstring label=text[0]?text:L"Loading...";
             if(!gLoading&&groupIndex<=-3&&groupIndex>bms::ui::settingsItemRowBase)label=L"[DIR] "+label;
