@@ -1,8 +1,8 @@
-// The select screen quits only when Esc is held for three seconds. A black window over the client area
+// The select screen quits only when Esc is held for 1.5 seconds. A black window over the client area
 // darkens meanwhile; being a window of its own, it covers whatever draws the screen (GDI, the child
 // controls or the LR2 GPU scene). Letting go early removes it.
 constexpr UINT_PTR ID_QUIT_HOLD = 0xB520;
-constexpr ULONGLONG quitHoldMilliseconds = 3000;
+constexpr ULONGLONG quitHoldMilliseconds = 1500;
 HWND gQuitFade{};
 ULONGLONG gQuitHoldStarted{}; // 0 while Esc is not being held to quit.
 
