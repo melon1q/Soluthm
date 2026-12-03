@@ -210,6 +210,21 @@ soluthm::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart) {
     return data;
 }
 
+// The LR2 bar body (SRC_BAR_BODY index) of a list row that is not a song: 0 song, 1 folder, 2 custom
+// folder, 4 rival folder, 6 course folder, 8 course. Mapped as beatoraja does with skins such as WMIX:
+// difficulty tables, their levels, ALL SONGS and FAVORITE are custom folders, the course folders are
+// course folders, and SETTINGS takes the rival folder's colour so it stands apart.
+int lr2FolderBarBody(int id) {
+    if(id<=bms::ui::settingsItemRowBase)return 0;           // a setting: the song bar, with its value as the level
+    if(id==bms::ui::settingsRowId)return 4;
+    if(id<bms::ui::settingsRowId)return 1;                 // the SETTINGS categories
+    if(id==favoriteFolderId||id==-2)return 2;
+    if(id<=courseFolderBase)return 6;                      // COURSE and the class courses
+    if(id<=courseRowBase)return 8;                         // one course
+    if(id<=tableRowBase)return 2;                          // a difficulty table and its levels
+    return 1;                                              // UP and the song folders
+}
+
 soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::PreviewScene& scene,int width,int height) {
     using namespace soluthm::skin::lr2;
     SelectFrame frame;
@@ -364,7 +379,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
             visual.title=label;
             // Setting rows use the song bar, with a numeric value where a song shows its level.
             const bool setting=item.lParam<=bms::ui::settingsItemRowBase;
-            visual.body=setting?0:1;
+            visual.body=lr2FolderBarBody(static_cast<int>(item.lParam));
             if(setting) {
                 auto parts=bms::ui::splitSettingRow(visual.title);
                 visual.title=std::move(parts.title);visual.level=std::move(parts.value);visual.levelAtDigits=true;
