@@ -5037,6 +5037,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
 #endif
 
 namespace {
+#include "QuitHold.inl"
 #include "PlayerLoop.inl"
 #include "PlayerStartup.inl"
 } // namespace

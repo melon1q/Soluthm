@@ -97,15 +97,19 @@ int runPlayerLoop() {
                 }
                 continue;
             }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            if (handleSelectButtonMessage(message)) continue;
+            const bool typingSearch = gLr2SearchEditing; // Esc then clears the search word.
+#else
+            const bool typingSearch = false;
+#endif
             if (handleBrowseShortcut(message.message, message.wParam, message.lParam)) continue;
-            if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
-                if (!gLoading && (message.lParam & (1LL << 30)) == 0) {
-                    if (MessageBoxW(gWindow, L"Soluthm를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDYES)
-                        DestroyWindow(gWindow);
-                }
+            if (!gPlaying && !gShowingResult && !gSettingsWindow && !typingSearch && message.wParam == VK_ESCAPE &&
+                (message.message == WM_KEYDOWN || message.message == WM_KEYUP)) {
+                if (message.message == WM_KEYUP) endQuitHold();
+                else if (!gLoading && (message.lParam & (1LL << 30)) == 0) beginQuitHold();
                 continue;
             }
-            if (!gPlaying && !gShowingResult && !gSettingsWindow && message.message == WM_KEYUP && message.wParam == VK_ESCAPE) continue;
             if (gSettingsWindow && !gCapturingBindings && IsDialogMessageW(gSettingsWindow, &message)) continue;
             TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -121,6 +125,9 @@ int runPlayerLoop() {
             if (!latencyFrame && (gPaused || !gFramePacer.due())) retryPendingGpuOutput();
         }
         if (!gPlaying && !gShowingResult && !gLoading) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            releaseLostSelectButtons();
+#endif
             tickBrowseMedia();
             // Animated select frames follow the select FPS setting (60 or 120), not the play frame target.
             if ((gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()

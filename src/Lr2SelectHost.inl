@@ -12,6 +12,8 @@ constexpr std::array<int,3> lr2VolumeChannels{0,2,1}; // LR2 master, keys, BGM.
 // When each LR2 key (1P 0-9, 2P 10-19) went down on the select screen, and its virtual key.
 std::array<Lr2SelectClock::time_point,20> gLr2KeyDown{};
 std::array<UINT,20> gLr2KeyVk{};
+// START (Q) and SELECT (W) held on the select screen, as on an arcade controller.
+bool gSelectStartHeld{},gSelectSelectHeld{};
 
 void finishLr2SliderDrag() {
     if(!gLr2SliderDrag)return;
@@ -29,6 +31,7 @@ void resetLr2SelectControls() {
     gLr2PanelOpened={};
     gLr2PanelClosed={};
     gLr2KeyDown={};
+    gSelectStartHeld=gSelectSelectHeld=false;
     gLr2SearchEditing=false;
 }
 
@@ -535,6 +538,62 @@ bool lr2PlayInputLocked() {
     return soluthm::skin::lr2::sceneInputLocked(gLr2PlayScene->startInputMilliseconds(),gLr2Play.leadInAge());
 }
 
+// Opens option panel 1-6 or closes the open one (0), with the skin's panel timers and sounds.
+void setLr2SelectPanel(int panel) {
+    const int old=gLr2SelectPanel;
+    if(panel==old)return;
+    const auto now=Lr2SelectClock::now();
+    if(old) {
+        gLr2PanelOpened[old-1]={};
+        gLr2PanelClosed[old-1]=now;
+    }
+    gLr2SelectPanel=panel;
+    if(panel) {
+        gLr2PanelClosed[panel-1]={};
+        gLr2PanelOpened[panel-1]=now;
+    }
+    triggerSystemSound(panel?bms::SystemSound::OptionOpen:bms::SystemSound::OptionClose);
+}
+
+// A held button keeps its option panel open: START panel 1, SELECT panel 2 (beatoraja's panel states).
+// The later press wins; letting it go returns to the other button's panel if that one is still down.
+void holdSelectButton(bool start,bool down) {
+    bool& held=start?gSelectStartHeld:gSelectSelectHeld;
+    if(held==down)return; // Key repeat, or a release of a press that was never taken.
+    held=down;
+    const int panel=start?1:2;
+    if(down)setLr2SelectPanel(panel);
+    else if(gLr2SelectPanel==panel)setLr2SelectPanel((start?gSelectSelectHeld:gSelectStartHeld)?3-panel:0);
+    InvalidateRect(gWindow,nullptr,FALSE);
+}
+
+// Q / W, taken in the message loop before TranslateMessage so that no character reaches the list or the
+// IME. In Korean IME mode the key arrives as VK_PROCESSKEY, so the scan code names it.
+bool handleSelectButtonMessage(const MSG& message) {
+    if(message.message!=WM_KEYDOWN&&message.message!=WM_KEYUP)return false;
+    WPARAM key=message.wParam;
+    if(key==VK_PROCESSKEY)key=MapVirtualKeyW((static_cast<UINT>(message.lParam)>>16)&0xff,MAPVK_VSC_TO_VK);
+    if(key!='Q'&&key!='W')return false;
+    const bool start=key=='Q';
+    if(message.message==WM_KEYUP) {
+        if(!(start?gSelectStartHeld:gSelectSelectHeld))return false;
+        holdSelectButton(start,false);
+        return true;
+    }
+    if(!gLr2SelectActive||!gLr2SelectScene||gLoading||gPlaying||gShowingResult||gSongInfoVisible||gSettingsWindow||
+       gLr2SearchEditing)return false;
+    if((GetKeyState(VK_CONTROL)|GetKeyState(VK_MENU))&0x8000)return false;
+    if(!lr2SelectInputLocked(WM_KEYDOWN)&&!(message.lParam&(1LL<<30)))holdSelectButton(start,true);
+    return true;
+}
+
+// A key released while another window had focus never sent its key-up.
+void releaseLostSelectButtons() {
+    const bool foreground=GetForegroundWindow()==gWindow;
+    if(gSelectStartHeld&&(!foreground||!(GetAsyncKeyState('Q')&0x8000)))holdSelectButton(true,false);
+    if(gSelectSelectHeld&&(!foreground||!(GetAsyncKeyState('W')&0x8000)))holdSelectButton(false,false);
+}
+
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
@@ -650,18 +709,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         } else if(message==WM_LBUTTONDOWN) {
             const int id=control->button;
             if(id>=1&&id<=6) {
-                const auto now=Lr2SelectClock::now();
-                const int old=gLr2SelectPanel;
-                if(old) {
-                    gLr2PanelOpened[old-1]={};
-                    gLr2PanelClosed[old-1]=now;
-                }
-                gLr2SelectPanel=old==id?0:id;
-                if(gLr2SelectPanel) {
-                    gLr2PanelClosed[id-1]={};
-                    gLr2PanelOpened[id-1]=now;
-                }
-                triggerSystemSound(gLr2SelectPanel?bms::SystemSound::OptionOpen:bms::SystemSound::OptionClose);
+                setLr2SelectPanel(gLr2SelectPanel==id?0:id);
             } else if(id==11){cycleKeyModeFilter(control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             else if(id==12){cycleSongSort(control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             else if(id==15)beginSelectedChart();
