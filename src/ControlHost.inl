@@ -392,6 +392,54 @@ void syncControlScreen(bms::input::Commands& commands) {
     gControls.setScreen(controlScreen(), commands);
 }
 
+// ---- Controller
+
+bool controllerOwnerActive() {
+    const HWND front = GetForegroundWindow();
+    return front == gWindow || (gPracticeWindow && front == gPracticeWindow);
+}
+
+// Every sample states what is held; the layer ignores what it already knows. Sources 8 (1P) and 16 (2P).
+void feedController(const bms::controller::State& state) {
+    using bms::input::Button;
+    static bool fed = false;
+    const bool any = state.start || state.select || state.scratch[0] || state.scratch[1] ||
+        std::any_of(state.lanes.begin(), state.lanes.end(), [](bool held) { return held; });
+    if (!any && !fed) return;
+    fed = any;
+    bms::input::Commands commands;
+    syncControlScreen(commands);
+    const auto now = controlNow();
+    const auto set = [&](Button button, unsigned source, bool held) {
+        if (held) gControls.press(button, source, now, commands);
+        else gControls.release(button, source, now, commands);
+    };
+    set(Button::Start, 8, state.start);
+    set(Button::Select, 8, state.select);
+    // In a play the controller's slots are lanes of the chart's mode; everywhere else they are 7KEY's.
+    const auto screen = gControls.screen();
+    const bool playing = screen == bms::input::Screen::Play || screen == bms::input::Screen::PlayAfterLastNote ||
+        screen == bms::input::Screen::PlayEnding;
+    const auto mode = playing ? controlChartMode() : bms::ChartMode::SevenKey;
+    const bool nine = mode == bms::ChartMode::PopnNine;
+    std::array<std::array<bool, 10>, 2> keys{};
+    for (int slot = 0; slot < 16; ++slot) {
+        if (!state.lanes[static_cast<std::size_t>(slot)]) continue;
+        const int lane = playing ? bms::controllerSlotLane(mode, slot) : slot;
+        if (lane < 0) continue;
+        if (nine) { if (lane < 9) keys[0][static_cast<std::size_t>(lane + 1)] = true; }
+        else if (lane % 8) keys[lane >= 8 ? 1 : 0][static_cast<std::size_t>(lane % 8)] = true;
+    }
+    for (std::size_t side = 0; side < 2; ++side) {
+        const unsigned source = side ? 16u : 8u;
+        for (int key = 1; key <= 9; ++key) set(bms::input::keyButton(key), source, keys[side][static_cast<std::size_t>(key)]);
+        const int turn = nine ? 0 : state.scratch[side];
+        set(Button::ScratchA, source, (turn & 1) != 0);
+        set(Button::ScratchB, source, (turn & 2) != 0);
+    }
+    runControlCommands(commands);
+}
+
 // Once per loop: the long hold and the repeats of held buttons.
 void tickControls() {
     bms::input::Commands commands;

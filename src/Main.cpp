@@ -958,6 +958,9 @@ std::array<bool,16> gKeyboardPressed{};
 std::array<bool,16> gControllerPressed{};
 bms::controller::Device gController;
 bool gControllerConfiguring=false;
+// START / SELECT, scratch and keys of the controller go to the control layer (ControlHost.inl).
+void feedController(const bms::controller::State&);
+bool controllerOwnerActive();
 constexpr int ID_CONTROLLER_SETTINGS=1294;
 constexpr UINT_PTR ID_CONTROLLER_POLL=0xB510;
 std::array<LongNoteHold, 16> gHolds{};
@@ -3291,6 +3294,7 @@ LRESULT CALLBACK practiceSetupProc(HWND window, UINT message, WPARAM wParam, LPA
     case WM_DESTROY:
         KillTimer(window, 3); gPracticePreview.reset();
         gPracticeWindow = nullptr; gPracticeBack = gPracticeNext = nullptr;
+        gController.reconnect(gWindow);
         EnableWindow(gWindow, TRUE); SetActiveWindow(gWindow); focusBrowseInput(); return 0;
     }
     return DefWindowProcW(window, message, wParam, lParam);
@@ -3327,6 +3331,7 @@ void openPracticeSetup(bool keepSettings) {
             gWindow, nullptr, type.hInstance, nullptr); }
     if (!gPracticeWindow) return;
     EnableWindow(gWindow, FALSE); ShowWindow(gPracticeWindow, SW_SHOW); SetFocus(gPracticeWindow);
+    gController.reconnect(gPracticeWindow); // the device is read only by the window in front
 }
 
 bool shouldRenderGpuFrame() {

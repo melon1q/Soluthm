@@ -5,7 +5,7 @@
 // shared by every mode (controller::Config), so a button changed here shows in the other modes too.
 // Included by SettingsWindow.inl after SkinSelectScreen.inl.
 
-constexpr int keyConfigRowSlots = 18; // slot rows in keyconfig.rml
+constexpr int keyConfigRowSlots = 20; // slot rows in keyconfig.rml
 constexpr UINT_PTR keyConfigPollTimer = 1;
 
 bms::ui::RmlSettingsHost gKeyConfigPage;
@@ -39,24 +39,34 @@ int* keyConfigControllerField(bms::controller::Config& config, int controllerSlo
     if (controllerSlot >= 9 && controllerSlot <= 15) return &config.keys2p[static_cast<std::size_t>(controllerSlot - 9)];
     return nullptr;
 }
-// Rows: the mode's lanes in screen order, then one for each side's second scratch key.
-int keyConfigRows(int mode) {
+// Rows: the mode's lanes in screen order, one for each side's second scratch key, then START and SELECT
+// (their keyboard keys are Q and W; only the controller button can be changed).
+int keyConfigLaneRows(int mode) {
     return bms::KeyProfiles::counts[mode] + (bms::KeyProfiles::scratchSlot(mode, 0) >= 0) + (bms::KeyProfiles::scratchSlot(mode, 1) >= 0);
 }
+int keyConfigRows(int mode) { return keyConfigLaneRows(mode) + 2; }
+// 0 START, 1 SELECT, -1 any other row.
+int keyConfigSystemRow(int mode, int row) { return row >= keyConfigLaneRows(mode) ? row - keyConfigLaneRows(mode) : -1; }
 // The side whose second scratch key a row holds, or -1 for a lane row.
-int keyConfigScratchSide(int mode, int row) { return row < bms::KeyProfiles::counts[mode] ? -1 : row - bms::KeyProfiles::counts[mode]; }
+int keyConfigScratchSide(int mode, int row) {
+    return row < bms::KeyProfiles::counts[mode] || row >= keyConfigLaneRows(mode) ? -1 : row - bms::KeyProfiles::counts[mode];
+}
 UINT& keyConfigRowKey(int mode, int row) {
+    static std::array<UINT, 2> fixed{'Q', 'W'};
+    if (const int system = keyConfigSystemRow(mode, row); system >= 0) return fixed[static_cast<std::size_t>(system)];
     const int side = keyConfigScratchSide(mode, row);
     if (side >= 0) return gKeyProfiles.scratchB[static_cast<std::size_t>(mode)][static_cast<std::size_t>(side)];
     return gKeyProfiles.keys[static_cast<std::size_t>(mode)][static_cast<std::size_t>(bms::keyProfileCaptureSlot(mode, row))];
 }
 std::wstring keyConfigRowName(int mode, int row) {
+    if (const int system = keyConfigSystemRow(mode, row); system >= 0) return system ? L"SELECT" : L"START";
     const int side = keyConfigScratchSide(mode, row);
     if (side < 0) return bms::keyProfileSlotName(mode, bms::keyProfileCaptureSlot(mode, row));
     return bms::keyProfileSlotName(mode, bms::KeyProfiles::scratchSlot(mode, side)) + L" B";
 }
 // The controller field a row maps. A scratch's two rows are its two turning directions.
 int* keyConfigRowControllerField(bms::controller::Config& config, int mode, int row) {
+    if (const int system = keyConfigSystemRow(mode, row); system >= 0) return system ? &config.select : &config.menu;
     const int side = keyConfigScratchSide(mode, row);
     if (side >= 0) return side ? &config.scratch2pCcw : &config.scratchCcw;
     return keyConfigControllerField(config, keyConfigControllerSlot(mode, bms::keyProfileCaptureSlot(mode, row)));
@@ -122,6 +132,11 @@ void keyConfigStopListening(const std::wstring& status) {
 
 void keyConfigAssignKey(UINT key) {
     if (gKeyConfigListening < 0) return;
+    if (keyConfigSystemRow(gKeyConfigMode, gKeyConfigListening) >= 0) {
+        gKeyConfigStatus = L"START는 Q, SELECT는 W 키로 고정입니다. 컨트롤러 버튼만 지정할 수 있습니다.";
+        syncKeyConfig();
+        return;
+    }
     if (reservedBinding(key)) {
         gKeyConfigStatus = L"Enter, Esc, 방향키, F1~F12, 숫자, Q, W, Alt, Windows 키는 지정할 수 없습니다.";
         syncKeyConfig();
@@ -159,8 +174,8 @@ void keyConfigAssignController(int button, int axis) {
         if (config.mode == 0) config.mode = 1; // a turntable axis
     } else {
         // A button another lane had moves there in exchange.
-        std::array<int*, 19> fields{&config.scratchCw, &config.scratchCcw, &config.scratch2pCw, &config.scratch2pCcw, &config.menu};
-        for (std::size_t i = 0; i < 7; ++i) { fields[5 + i] = &config.keys[i]; fields[12 + i] = &config.keys2p[i]; }
+        std::array<int*, 20> fields{&config.scratchCw, &config.scratchCcw, &config.scratch2pCw, &config.scratch2pCcw, &config.menu, &config.select};
+        for (std::size_t i = 0; i < 7; ++i) { fields[6 + i] = &config.keys[i]; fields[13 + i] = &config.keys2p[i]; }
         for (int* other : fields) if (other != field && *other == button) *other = *field;
         *field = button;
     }
@@ -183,7 +198,7 @@ void keyConfigPoll() {
         }
     for (int button = 0; button < 128; ++button) // released buttons may be pressed again
         if (!sample.buttons[static_cast<std::size_t>(button)]) gKeyConfigBaseline.buttons[static_cast<std::size_t>(button)] = false;
-    if (keyConfigScratchSide(gKeyConfigMode, gKeyConfigListening) < 0 &&
+    if (keyConfigSystemRow(gKeyConfigMode, gKeyConfigListening) < 0 && keyConfigScratchSide(gKeyConfigMode, gKeyConfigListening) < 0 &&
         keyConfigControllerSlot(gKeyConfigMode, bms::keyProfileCaptureSlot(gKeyConfigMode, gKeyConfigListening)) == 0)
         for (int axis = 0; axis < 8; ++axis)
             if (std::abs(sample.axes[static_cast<std::size_t>(axis)] - gKeyConfigBaseline.axes[static_cast<std::size_t>(axis)]) > 12000) {

@@ -89,7 +89,7 @@ public:
         for(int i=0;i<7;++i)config.keys2p[i]=std::clamp(get((L"Key2P"+std::to_wstring(i+1)).c_str(),0),0,128)-1;
         config.scratch2pCw=std::clamp(get(L"Scratch2PCW",0),0,128)-1;config.scratch2pCcw=std::clamp(get(L"Scratch2PCCW",0),0,128)-1;
         config.scratchCw=std::clamp(get(L"ScratchCW",8),0,128)-1;config.scratchCcw=std::clamp(get(L"ScratchCCW",9),0,128)-1;
-        config.menu=std::clamp(get(L"Menu",0),0,128)-1;config.axis=std::clamp(get(L"Axis",1),0,8)-1;config.mode=std::clamp(get(L"AxisMode",1),0,2);
+        config.menu=std::clamp(get(L"Menu",0),0,128)-1;config.select=std::clamp(get(L"Select",0),0,128)-1;config.axisReverse=get(L"AxisReverse",0)!=0;config.axis=std::clamp(get(L"Axis",1),0,8)-1;config.mode=std::clamp(get(L"AxisMode",1),0,2);
         config.threshold=std::clamp(get(L"Threshold",256),1,8192);config.holdMs=std::clamp(get(L"ScratchHoldMs",80),20,250);mapper.reset();
     }
     bool save(const std::wstring& ini){
@@ -98,7 +98,7 @@ public:
         put(L"Enabled",config.enabled);for(int i=0;i<7;++i)put((L"Key"+std::to_wstring(i+1)).c_str(),config.keys[i]+1);
         for(int i=0;i<7;++i)put((L"Key2P"+std::to_wstring(i+1)).c_str(),config.keys2p[i]+1);
         put(L"Scratch2PCW",config.scratch2pCw+1);put(L"Scratch2PCCW",config.scratch2pCcw+1);
-        put(L"ScratchCW",config.scratchCw+1);put(L"ScratchCCW",config.scratchCcw+1);put(L"Menu",config.menu+1);put(L"Axis",config.axis+1);put(L"AxisMode",config.mode);put(L"Threshold",config.threshold);put(L"ScratchHoldMs",config.holdMs);return okay;
+        put(L"ScratchCW",config.scratchCw+1);put(L"ScratchCCW",config.scratchCcw+1);put(L"Menu",config.menu+1);put(L"Select",config.select+1);put(L"AxisReverse",config.axisReverse);put(L"Axis",config.axis+1);put(L"AxisMode",config.mode);put(L"Threshold",config.threshold);put(L"ScratchHoldMs",config.holdMs);return okay;
     }
 };
 }

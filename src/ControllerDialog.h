@@ -33,20 +33,22 @@ class SettingsDialog {
         control(L"BUTTON",L"게임 컨트롤러 입력 사용",100,20,16,300,26,BS_AUTOCHECKBOX);
         SendDlgItemMessageW(window_,100,BM_SETCHECK,original_.enabled?BST_CHECKED:BST_UNCHECKED,0);
         label(L"장치",20,55);combo(101,20,78,500);control(L"BUTTON",L"다시 검색",102,535,76,120,28);
-        for(int i=0;i<10;++i){const int x=i<7?20:350,y=125+(i<7?i:i-7)*39;
-            const std::wstring name=i<7?L"건반 "+std::to_wstring(i+1):i==7?L"스크래치 버튼 1":i==8?L"스크래치 버튼 2":L"시작 / 일시정지";
+        for(int i=0;i<11;++i){const int x=i<7?20:350,y=125+(i<7?i:i-7)*39;
+            const std::wstring name=i<7?L"건반 "+std::to_wstring(i+1):i==7?L"스크래치 A (시계)":i==8?L"스크래치 B (반시계)":i==9?L"START":L"SELECT";
             label(name.c_str(),x,y,155);auto box=combo(110+i,x+155,y-3,130);add(box,L"사용 안 함");for(int b=1;b<=128;++b)add(box,L"버튼 "+std::to_wstring(b));
-            select(110+i,(i<7?original_.keys[i]:i==7?original_.scratchCw:i==8?original_.scratchCcw:original_.menu)+1);
+            select(110+i,(i<7?original_.keys[i]:i==7?original_.scratchCw:i==8?original_.scratchCcw:i==9?original_.menu:original_.select)+1);
         }
         for(int i=0;i<9;++i){const int x=690,y=125+i*39;
             const std::wstring name=i<7?L"2P 건반 "+std::to_wstring(i+1):i==7?L"2P 스크래치 버튼 1":L"2P 스크래치 버튼 2";
             label(name.c_str(),x,y,155);auto box=combo(150+i,x+155,y-3,130);add(box,L"사용 안 함");for(int b=1;b<=128;++b)add(box,L"버튼 "+std::to_wstring(b));
             select(150+i,(i<7?original_.keys2p[i]:i==7?original_.scratch2pCw:original_.scratch2pCcw)+1);
         }
-        label(L"턴테이블 축",350,255);auto axes=combo(130,505,252,150);for(auto name:{L"사용 안 함",L"X",L"Y",L"Z",L"Rx",L"Ry",L"Rz",L"Slider 1",L"Slider 2"})add(axes,name);select(130,original_.axis+1);
-        label(L"축 동작",350,294);auto mode=combo(131,505,291,150);for(auto name:{L"버튼만 사용",L"턴테이블 회전축",L"중앙 복귀 축"})add(mode,name);select(131,original_.mode);
-        label(L"축 감도 (1~8192)",350,333);control(L"EDIT",std::to_wstring(original_.threshold).c_str(),132,540,330,115,24,WS_BORDER|ES_NUMBER|ES_AUTOHSCROLL);
-        label(L"스크래치 유지 (20~250ms)",350,372);control(L"EDIT",std::to_wstring(original_.holdMs).c_str(),133,540,369,115,24,WS_BORDER|ES_NUMBER|ES_AUTOHSCROLL);
+        control(L"BUTTON",L"턴테이블 축 방향 반대로",134,20,392,300,24,BS_AUTOCHECKBOX);
+        SendDlgItemMessageW(window_,134,BM_SETCHECK,original_.axisReverse?BST_CHECKED:BST_UNCHECKED,0);
+        label(L"턴테이블 축",350,285);auto axes=combo(130,505,282,150);for(auto name:{L"사용 안 함",L"X",L"Y",L"Z",L"Rx",L"Ry",L"Rz",L"Slider 1",L"Slider 2"})add(axes,name);select(130,original_.axis+1);
+        label(L"축 동작",350,320);auto mode=combo(131,505,317,150);for(auto name:{L"버튼만 사용",L"턴테이블 회전축",L"중앙 복귀 축"})add(mode,name);select(131,original_.mode);
+        label(L"축 감도 (1~8192)",350,355);control(L"EDIT",std::to_wstring(original_.threshold).c_str(),132,540,352,115,24,WS_BORDER|ES_NUMBER|ES_AUTOHSCROLL);
+        label(L"스크래치 유지 (20~250ms)",350,390);control(L"EDIT",std::to_wstring(original_.holdMs).c_str(),133,540,387,115,24,WS_BORDER|ES_NUMBER|ES_AUTOHSCROLL);
         label(L"입력 확인: 아래에서 연결 상태, 버튼 번호, 축 값을 확인하세요.",20,420,640);
         control(L"STATIC",L"장치를 확인하는 중...",140,20,449,635,72);
         label(L"IIDX 컨트롤러: 게임패드/HID 모드에서 건반과 축을 맞춰 주세요.",20,530,640);
@@ -59,7 +61,7 @@ class SettingsDialog {
         for(int i=0;i<7;++i)draft.keys[i]=selected(110+i)-1;
         for(int i=0;i<7;++i)draft.keys2p[i]=selected(150+i)-1;
         draft.scratch2pCw=selected(157)-1;draft.scratch2pCcw=selected(158)-1;
-        draft.scratchCw=selected(117)-1;draft.scratchCcw=selected(118)-1;draft.menu=selected(119)-1;draft.axis=selected(130)-1;draft.mode=selected(131);
+        draft.scratchCw=selected(117)-1;draft.scratchCcw=selected(118)-1;draft.menu=selected(119)-1;draft.select=selected(120)-1;draft.axisReverse=SendDlgItemMessageW(window_,134,BM_GETCHECK,0,0)==BST_CHECKED;draft.axis=selected(130)-1;draft.mode=selected(131);
         BOOL validThreshold{},validHold{};draft.threshold=int(GetDlgItemInt(window_,132,&validThreshold,FALSE));draft.holdMs=int(GetDlgItemInt(window_,133,&validHold,FALSE));
         if(!validThreshold||draft.threshold<1||draft.threshold>8192||!validHold||draft.holdMs<20||draft.holdMs>250){MessageBoxW(window_,L"축 감도와 유지시간을 표시된 범위로 입력해 주세요.",L"컨트롤러 설정",MB_OK|MB_ICONINFORMATION);return;}
         device_.config=draft;

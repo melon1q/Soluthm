@@ -147,12 +147,13 @@ void keyboardLaneUp(int lane, WPARAM key, LPARAM detail) {
 void pollControllerInput() {
     if(gControllerConfiguring)return;
     const bool wasEnabled=gController.config.enabled;
-    const bool active=GetForegroundWindow()==gWindow&&!gSettingsWindow&&(!gLoading||gPlaybackLoad.preparing())&&!gCapturingBindings;
+    const bool active=controllerOwnerActive()&&!gSettingsWindow&&!gCapturingBindings;
     gController.poll(active,[&](const bms::controller::State& state){
+        feedController(state);
         if(active&&gPlaybackLoad.preparing()){
             for(int lane=0;lane<8;++lane)gPlayPreview.held[lane]=state.lanes[lane];
             if(std::any_of(state.lanes.begin(),state.lanes.end(),[](bool held){return held;}))gPlayPreview.touched();
-            if(state.menuPressed)previewKey(VK_RETURN);return;
+            return;
         }
         const bool playing=active&&gPlaying&&!gPaused;
         auto mode=bms::ChartMode::SevenKey;

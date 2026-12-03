@@ -12,6 +12,9 @@ struct Config {
     std::array<int,7> keys2p{-1,-1,-1,-1,-1,-1,-1};
     int scratchCw=7,scratchCcw=8,axis=0,mode=1,threshold=256,holdMs=80,menu=-1;
     int scratch2pCw=-1,scratch2pCcw=-1;
+    // START is "menu" (its saved name from before SELECT existed). SELECT has no default button.
+    int select=-1;
+    bool axisReverse=false; // the turntable axis counts the other way round
 };
 struct Sample {
     bool connected=false;
@@ -19,7 +22,9 @@ struct Sample {
     std::array<int,8> axes{};
 };
 // lanes use DP numbering: 0 = 1P scratch, 1-7 = 1P keys, 8 = 2P scratch, 9-15 = 2P keys.
-struct State {std::array<bool,16> lanes{};bool scratchPulse=false,menuPressed=false;};
+// start / select are held states; scratch[side] is that scratch's turning direction held: 1 A (clockwise),
+// 2 B, 3 both.
+struct State {std::array<bool,16> lanes{};bool scratchPulse=false,menuPressed=false,start=false,select=false;std::array<std::uint8_t,2> scratch{};};
 // Pure mapping: one clock domain in milliseconds, independent of render FPS.
 class Mapper {
     bool initialized_=false,menuBefore_=false,menuBlocked_=false;
@@ -40,6 +45,8 @@ public:
         const bool hasAxis=config.axis>=0&&config.axis<8&&config.mode>0;
         const int axis=hasAxis?std::clamp(sample.axes[config.axis],0,65535):0;
         const bool menu=button(config.menu);
+        // START / SELECT are reported even on the first sample: a reset between screens must not let go of them.
+        out.start=menu;out.select=button(config.select);
         if(!initialized_){initialized_=true;lastAxis_=axis;if(hasAxis&&config.mode==2)held[0]=held[0]||std::abs(axis-32767)>=std::clamp(config.threshold,1,32767);blocked_=held;menuBlocked_=menu;menuBefore_=menu;return out;}
         bool moving=false;
         if(hasAxis&&config.mode==1){
@@ -59,6 +66,13 @@ public:
         } else if(hasAxis&&config.mode==2){moving=std::abs(axis-32767)>=std::clamp(config.threshold,1,32767);}
         held[0]=held[0]||moving;
         for(int i=0;i<16;++i){blocked_[i]=blocked_[i]&&held[i];out.lanes[i]=held[i]&&!blocked_[i];}
+        if(out.lanes[0]){
+            int turn=0;
+            if(moving)turn=config.mode==2?(axis>32767?1:-1):rotationDirection_;
+            if(config.axisReverse)turn=-turn;
+            out.scratch[0]=static_cast<std::uint8_t>((button(config.scratchCw)||turn>0?1:0)|(button(config.scratchCcw)||turn<0?2:0));
+        }
+        if(out.lanes[8])out.scratch[1]=static_cast<std::uint8_t>((button(config.scratch2pCw)?1:0)|(button(config.scratch2pCcw)?2:0));
         menuBlocked_=menuBlocked_&&menu;out.menuPressed=menu&&!menuBefore_&&!menuBlocked_;menuBefore_=menu;
         return out;
     }
