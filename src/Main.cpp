@@ -2061,6 +2061,8 @@ void rebuildSongRows(int preferred = -1) {
         // The course folders sit beside them: every course of the tables, and the class (dan) courses.
         if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));folderRow(favoriteFolderId,favoriteFolderLabel());}
         for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
+        // After the folders, so the saved row cursor of the entries above does not shift.
+        if(gSongFolders.isRoot())folderRow(bms::ui::settingsRowId,L"SETTINGS");
     }
     int selectedRow = -1;
     size_t hiddenCount = 0;
@@ -2107,9 +2109,12 @@ void rebuildSongRows(int preferred = -1) {
 }
 
 bool navigateSongFolder(bool back=false) {
-    if(gPlaying||gShowingResult||gLoading)return false;
+    if(gPlaying||gShowingResult)return false;
     const int row=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
+    // SETTINGS is not a folder: open the window (also while loading, like Space) and stay on the row.
+    if(!back&&row>=0&&ListView_GetItem(gList,&item)&&item.lParam==bms::ui::settingsRowId){openSettings();return true;}
+    if(gLoading)return false;
     if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
     gSongFolders.remember(std::max(0,row));
     const int id=back?-1:int(item.lParam);
@@ -4867,7 +4872,7 @@ LRESULT handleCustomDraw(LPARAM lParam) {
             }
             wchar_t text[1024]{};ListView_GetItemText(gList,row,1,text,1024);
             std::wstring label=text[0]?text:L"Loading...";
-            if(!gLoading&&groupIndex<=-3)label=L"[DIR] "+label;
+            if(!gLoading&&groupIndex<=-3&&groupIndex!=bms::ui::settingsRowId)label=L"[DIR] "+label;
             else if(!gLoading&&groupIndex==-1)label=L"[..] "+label;
             DrawTextW(dc,label.c_str(),-1,&loading,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
         } else {
