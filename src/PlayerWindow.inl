@@ -219,10 +219,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildChartRecordKeys();
             buildSongGroups();
             std::vector<size_t> previews;
-            for (const auto& group : gSongSelection.groups()) {
-                const auto& chart = gCharts[group.previewChartIndex];
+            for (const auto& song : gSongSiblings) {
+                const auto& chart = gCharts[song.preview];
                 if (!chart.playable && chart.previewAudio.empty()) continue;
-                previews.push_back(group.previewChartIndex);
+                previews.push_back(song.preview);
             }
             gSongPreview.prewarm(gCharts, previews);
             gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);const auto restored=gSongFolders.restoreSaved(gCharts);
@@ -313,9 +313,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if((key==VK_BACK||key==VK_ESCAPE)&&navigateSongFolder(true))return 0;
             if (key == VK_UP || key == VK_DOWN) gAudio.triggerEffect(L"songlistscroll");
             if (key == VK_RETURN) { gAudio.triggerEffect(L"click"); startSelectedChartFromEnter(); return 0; }
-            if ((key == VK_LEFT || key == VK_RIGHT) && changeSelectedSetting(key == VK_LEFT ? -1 : 1)) return 0;
-            if (key == VK_LEFT && cycleSelectedVariant(-1)) return 0;
-            if (key == VK_RIGHT && cycleSelectedVariant(1)) return 0;
         }
         if (header->hwndFrom == gList && header->code == NM_CUSTOMDRAW) return handleCustomDraw(lParam);
         break;
@@ -383,9 +380,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 if ((lParam & (1LL << 30)) == 0) toggleSongSort();
                 return 0;
             }
-            if ((wParam == VK_LEFT || wParam == VK_RIGHT) && changeSelectedSetting(wParam == VK_LEFT ? -1 : 1)) return 0;
-            if (wParam == VK_LEFT && cycleSelectedVariant(-1)) return 0;
-            if (wParam == VK_RIGHT && cycleSelectedVariant(1)) return 0;
             if (wParam == VK_RETURN) { gAudio.triggerEffect(L"click"); startSelectedChartFromEnter(); return 0; }
         }
         break;

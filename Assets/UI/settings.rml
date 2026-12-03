@@ -143,8 +143,7 @@
 <div class="row"><label for="library-sources">등록된 폴더</label><div class="ctl"><select id="library-sources" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="actions"><button id="library-add">BMS 폴더 추가</button><button id="library-remove">등록 해제</button><button id="library-rescan">선택한 폴더 재검색</button><button id="library-refresh">전체 새로고침</button></div>
 <div class="row"><label for="library-navigation">폴더 탐색</label><div class="ctl"><select id="library-navigation"></select></div></div>
-<div class="row"><label for="library-grouping">채보 표시</label><div class="ctl"><select id="library-grouping"></select></div></div>
-<div class="hint">외부 BMS 폴더를 복사 없이 등록합니다. 등록 해제해도 원본 파일은 보존됩니다. Explorer의 폴더 또는 BMS 파일을 곡 선택 화면으로 드롭해도 등록할 수 있습니다. 차분 모아 보기는 같은 폴더의 같은 곡을 SP/DP 구분 없이 묶으며, 곡 선택 후 ← / →로 채보를 변경합니다.</div>
+<div class="hint">외부 BMS 폴더를 복사 없이 등록합니다. 등록 해제해도 원본 파일은 보존됩니다. Explorer의 폴더 또는 BMS 파일을 곡 선택 화면으로 드롭해도 등록할 수 있습니다.</div>
 <div id="library-status" class="hint">대기 중</div>
 <h3>난이도표</h3>
 <div class="row"><label for="table-url">표 주소</label><div class="ctl"><input id="table-url" type="text" value="" /></div></div>

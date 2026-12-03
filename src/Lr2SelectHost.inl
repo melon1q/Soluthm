@@ -313,11 +313,12 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         frame.scroll = static_cast<float>(remaining - static_cast<double>(wholeRows));
     }
     const auto& groups=gSongSelection.groups();
-    if(const int group=selectedGroupIndex();frame.songSelected&&group>=0&&group<static_cast<int>(groups.size())) {
-        for(const auto chartIndex:groups[static_cast<std::size_t>(group)].chartIndices) {
+    const int current=selectedIndex();
+    if(const auto* song=frame.songSelected&&current>=0&&current<static_cast<int>(gCharts.size())?songSiblings(current):nullptr) {
+        for(const auto chartIndex:song->charts) {
             if(chartIndex>=gCharts.size())continue;
             const auto& sibling=gCharts[chartIndex];
-            if(sibling.difficulty<1||sibling.difficulty>5)continue;
+            if(sibling.mode!=gCharts[static_cast<std::size_t>(current)].mode||sibling.difficulty<1||sibling.difficulty>5)continue;
             const auto difficulty=static_cast<std::size_t>(sibling.difficulty-1);
             if(!frame.folderCharts[difficulty]++) {
                 // The first chart of a difficulty stands for it, for the level and the clear lamp alike.

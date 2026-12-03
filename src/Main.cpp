@@ -50,6 +50,8 @@ bool skinGearForMode(int gearMode);
 #include "SongImportDialog.h"
 #include "SystemSoundSet.h"
 #include "SongSelection.h"
+#include "SongGrouping.h"
+#include "PreviewTiming.h"
 #include "SongFolderNavigation.h"
 #include "SongMetadataCache.h"
 #include "SongIndexWorker.h"
@@ -1766,6 +1768,21 @@ void insertSongRow(size_t index);
 void refreshSongRow(size_t index);
 bool cycleSelectedVariant(int delta);
 
+// Every chart is a list row of its own, so what the charts of one song share is kept here: the charts of
+// each song (same folder and song, SP and DP together) and the one its preview plays from.
+struct SongSiblings { std::vector<size_t> charts; size_t preview{}; };
+std::vector<SongSiblings> gSongSiblings;
+std::vector<size_t> gChartSong; // chart index -> gSongSiblings index
+const SongSiblings* songSiblings(int chart) {
+    if(chart<0||chart>=static_cast<int>(gChartSong.size())||gChartSong[static_cast<size_t>(chart)]>=gSongSiblings.size())return nullptr;
+    return &gSongSiblings[gChartSong[static_cast<size_t>(chart)]];
+}
+int selectedPreviewIndex() {
+    const int index=selectedIndex();
+    const auto* song=songSiblings(index);
+    return song?static_cast<int>(song->preview):index;
+}
+
 void stopBrowseMedia() {
     gSongPreview.reset();
     gBrowseBackdrop.reset();
@@ -1776,10 +1793,7 @@ void stopBrowseMedia() {
 
 void updateBrowseMedia() {
     if (gPlaying || gShowingResult || gLoading || gPracticeWindow) { if (!gBrowseMediaKey.empty()) stopBrowseMedia(); return; }
-    const int groupIndex = selectedGroupIndex();
-    const auto& groups = gSongSelection.groups();
-    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) ?
-        static_cast<int>(groups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
+    const int index = selectedPreviewIndex();
     gSongPreview.pauseWarmup(false);
     const auto* chart = index >= 0 && index < static_cast<int>(gCharts.size()) ? &gCharts[static_cast<size_t>(index)] : nullptr;
     const std::wstring key = (chart ? chart->path.wstring() : L"") + L"|" + std::to_wstring(gBrowseBackgroundMode) +
@@ -1796,10 +1810,7 @@ void tickBrowseMedia() {
     if (gPracticeWindow) {gSelectionAudio.stopMusic();return;}
     updateBrowseMedia();
     // Debounce rapid navigation; do not decode all the songs passed by the cursor.
-    const int groupIndex = selectedGroupIndex();
-    const auto& groups = gSongSelection.groups();
-    const int index = groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) ?
-        static_cast<int>(groups[static_cast<size_t>(groupIndex)].previewChartIndex) : selectedIndex();
+    const int index = selectedPreviewIndex();
     if (gSongPreviewEnabled && gBrowseAudioKey.empty() && index >= 0 && index < static_cast<int>(gCharts.size()) &&
         std::chrono::steady_clock::now() - gBrowseSelectedAt >= std::chrono::milliseconds(500)) {
         gSongPreview.select(gCharts[static_cast<size_t>(index)]); gBrowseAudioKey = gBrowseMediaKey;
@@ -1884,7 +1895,7 @@ void updateSelection() {
         setText(gInfo, !gLoading && !gCharts.empty() && !gShowHiddenCharts &&
             !std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return chart.playable; }) ?
             L"실행 가능한 채보가 없습니다. 숨겨진 파일 보기에서 차단 이유를 확인하세요." :
-            L"곡을 선택한 뒤 ← / → 키로 같은 곡의 난이도를 고르고 Enter로 플레이하세요.");
+            L"곡을 선택한 뒤 → 키나 Enter로 플레이하세요. ← 는 폴더를 닫습니다.");
         InvalidateRect(gWindow, nullptr, FALSE);
         return;
     }
@@ -1953,10 +1964,14 @@ bms::ui::SongEntryKind navigationKind(int id);
 #include "CourseHost.inl"
 // The song list's filters: key mode (Tab, LR2 button 11), difficulty (LR2 button 10) and, inside a
 // difficulty table level, the charts that level lists.
+// The 8 key's view: only the charts that lie in one folder, over whatever list was open.
+std::wstring gSameFolder, gSameFolderTitle; // gSameFolder: its chartFolderKey, empty outside the view
+std::filesystem::path gSameFolderReturn;    // the chart to put the cursor back on
+std::wstring chartFolderKey(const bms::Chart& chart) { return bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring()); }
 bool chartMatchesKeyMode(size_t chartIndex) {
     return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
-        bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) && chartInTableLevel(gCharts[chartIndex]) &&
-        chartInFavorites(gCharts[chartIndex]);
+        bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) &&
+        (!gSameFolder.empty() || (chartInTableLevel(gCharts[chartIndex]) && chartInFavorites(gCharts[chartIndex])));
 }
 bool groupMatchesSearch(const bms::ui::SongGroup& group) {
     if (gSongSearch.empty()) return true;
@@ -2040,9 +2055,13 @@ void rebuildSongRows(int preferred = -1) {
     if(inCourses)setText(gFolder,courseFolderLocationText());
     if(inFavorites)setText(gFolder,L"즐겨찾기 (F8로 곡을 넣고 뺍니다)");
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
+    const bool sameFolder=!gSameFolder.empty();
+    if(sameFolder)setText(gFolder,L"같은 폴더: "+gSameFolderTitle);
     if(gSettingsFolder>=0)setText(gFolder,settingFolderLocationText());
     if(gSettingsFolder>=0) {
         for(const auto& [id,title]:settingFolderEntries())folderRow(id,title);
+    } else if(sameFolder) {
+        folderRow(-1,L"UP"); // then the folder's charts
     } else if(inCourses) {
         folderRow(-1,L"UP");
         for(const auto& entry:courseFolderEntries(gCourseFolder))folderRow(courseRowId(entry.table,entry.index),courseRowLabel(*entry.course,tableDisplayName(gTables[static_cast<size_t>(entry.table)])));
@@ -2073,8 +2092,11 @@ void rebuildSongRows(int preferred = -1) {
     for (size_t i = 0; i < groups.size(); ++i) {
         const auto& group = groups[i];
         // A table level lists charts from the whole library; a table's level list has no charts.
-        if ((inTable && gTableLevel < 0) || inCourses || gSettingsFolder >= 0) break;
-        if (group.chartIndices.empty() || ((!inTable && !inFavorites) && !gSongFolders.accepts(gCharts[group.chartIndices.front()].path)) || gCharts[group.chartIndices.front()].playable == gShowHiddenCharts) continue;
+        if (!sameFolder && ((inTable && gTableLevel < 0) || inCourses || gSettingsFolder >= 0)) break;
+        if (group.chartIndices.empty()) continue;
+        const auto& first = gCharts[group.chartIndices.front()];
+        if (sameFolder ? chartFolderKey(first) != gSameFolder : (!inTable && !inFavorites && !gSongFolders.accepts(first.path))) continue;
+        if (first.playable == gShowHiddenCharts) continue;
         if (!groupMatchesKeyMode(group) || !groupMatchesSearch(group)) continue;
         normalizeGroupVariantForKeyMode(i);
         shown.push_back(i);
@@ -2086,6 +2108,14 @@ void rebuildSongRows(int preferred = -1) {
         for (const size_t i : shown) keys.push_back(songSortKey(i));
         std::stable_sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) { return bms::songSortLess(gSongSort, a, b); });
         for (size_t k = 0; k < keys.size(); ++k) shown[k] = keys[k].order;
+    } else {
+        // Charts that share a title (their difficulty is in the subtitle or nowhere) stand easiest first.
+        for (size_t begin = 0, end = 0; begin < shown.size(); begin = end) {
+            for (end = begin + 1; end < shown.size() && bms::toLower(groups[shown[end]].title) == bms::toLower(groups[shown[begin]].title); ++end) {}
+            std::stable_sort(shown.begin() + begin, shown.begin() + end, [&](size_t a, size_t b) {
+                return bms::comparePlayLevelAscending(gCharts[groups[a].chartIndices.front()], gCharts[groups[b].chartIndices.front()]) < 0;
+            });
+        }
     }
     for (const size_t i : shown) {
         if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
@@ -2120,6 +2150,13 @@ bool navigateSongFolder(bool back=false) {
     if(back&&navigateSettingFolder(-1,true))return true;
     if(!back&&row>=0&&ListView_GetItem(gList,&item)&&(item.lParam<=bms::ui::settingsRowId||(gSettingsFolder>=0&&item.lParam==-1)))
         return navigateSettingFolder(int(item.lParam),false);
+    // Leaving the same-folder view returns to the list it was opened over, on the chart it was opened from.
+    if(!gSameFolder.empty()&&(back||(row>=0&&ListView_GetItem(gList,&item)&&item.lParam==-1))) {
+        gSameFolder.clear();
+        rebuildSongRows(restoreLibraryChart(gSameFolderReturn));
+        triggerSystemSound(bms::SystemSound::FolderClose);
+        return true;
+    }
     if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
     gSongFolders.remember(std::max(0,row));
     const int id=back?-1:int(item.lParam);
@@ -2138,6 +2175,18 @@ bool navigateSongFolder(bool back=false) {
     rebuildSongRows();saveLibraryNavigation();
     triggerSystemSound(back||item.lParam==-1?bms::SystemSound::FolderClose:bms::SystemSound::FolderOpen);
     return true;
+}
+
+// The 8 key. As in beatoraja it works on a song row only, and does nothing inside the view.
+void openSameFolder() {
+    const int index=selectedIndex();
+    if(gLoading||gSettingsFolder>=0||!gSameFolder.empty()||index<0||index>=static_cast<int>(gCharts.size()))return;
+    const auto& chart=gCharts[static_cast<size_t>(index)];
+    gSameFolderReturn=chart.path;
+    gSameFolderTitle=chart.title+(chart.subtitle.empty()?L"":L" "+chart.subtitle);
+    gSameFolder=chartFolderKey(chart);
+    rebuildSongRows(selectedGroupIndex());
+    triggerSystemSound(bms::SystemSound::FolderOpen);
 }
 
 int monitorRefreshHz() {
@@ -2381,9 +2430,25 @@ int currentTargetExScore(std::optional<int> bestExScore, int notes) {
 }
 
 void buildSongGroups() {
-    gSongSelection.setCollectVariants(gLibrarySources.collectVariants);
-    gSongSelection.setIndividualCharts(gLibrarySources.individualCharts);
+    gSongSelection.setIndividualCharts(true); // every difficulty is a row of its own, as in beatoraja
     gSongSelection.rebuild(gCharts);
+    const auto titles=bms::canonicalSongTitles(gCharts);
+    std::unordered_map<std::wstring,size_t> songs;
+    gSongSiblings.clear();
+    gChartSong.assign(gCharts.size(),0);
+    for(size_t i=0;i<gCharts.size();++i) {
+        const auto [entry,added]=songs.try_emplace(bms::songGroupIdentity(gCharts[i],titles[i],true),gSongSiblings.size());
+        if(added)gSongSiblings.emplace_back();
+        gSongSiblings[entry->second].charts.push_back(i);
+        gChartSong[i]=entry->second;
+    }
+    for(auto& song:gSongSiblings) {
+        std::stable_sort(song.charts.begin(),song.charts.end(),[](size_t a,size_t b){
+            if(gCharts[a].playable!=gCharts[b].playable)return gCharts[a].playable;
+            return bms::comparePlayLevelAscending(gCharts[a],gCharts[b])<0;
+        });
+        song.preview=bms::sharePreviewTiming(gCharts,song.charts);
+    }
 }
 
 bms::ui::SongEntryKind navigationKind(int id) {
@@ -4644,8 +4709,33 @@ void toggleSelectedFavorite() {
     setStatus((added ? L"즐겨찾기에 넣었습니다: " : L"즐겨찾기에서 뺐습니다: ") + title + (saved ? L"" : L"  (favorites.txt를 저장하지 못했습니다)"));
 }
 
+// beatoraja's select keys: Left closes the folder (at the root it changes the sort), Right opens a folder
+// or plays the chart, 8 shows the charts of the chart's folder.
+bool handleFolderKey(UINT message, WPARAM key, LPARAM flags) {
+    if (key == VK_PROCESSKEY) key = MapVirtualKeyW((static_cast<UINT>(flags) >> 16) & 0xff, MAPVK_VSC_TO_VK);
+    if (key != VK_LEFT && key != VK_RIGHT && key != '8') return false;
+    if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow || gLoading || gSongInfoVisible) return false;
+    if ((GetKeyState(VK_CONTROL) | GetKeyState(VK_MENU)) & 0x8000) return false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (gLr2SearchEditing) return false;
+#endif
+    if (message == WM_KEYUP) return key == '8';
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // Nothing moves while the select scene still ignores input or is fading toward a song.
+    if (lr2SelectInputLocked(WM_KEYDOWN) || gLr2SelectFadeAt != std::chrono::steady_clock::time_point{}) return true;
+#endif
+    // A setting value keeps Left / Right, repeating while held.
+    if (key != '8' && changeSelectedSetting(key == VK_LEFT ? -1 : 1)) return true;
+    if (flags & (1LL << 30)) return true; // a held key must not walk up the folders or start a song
+    if (key == '8') openSameFolder();
+    else if (key == VK_LEFT) { if (!navigateSongFolder(true)) cycleSongSort(true); }
+    else { gAudio.triggerEffect(L"click"); beginSelectedChart(); }
+    return true;
+}
+
 bool handleBrowseShortcut(UINT message, WPARAM key, LPARAM flags) {
     if (message != WM_KEYDOWN && message != WM_KEYUP) return false;
+    if (handleFolderKey(message, key, flags)) return true;
     if (key == VK_F8) {
         if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
         if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
@@ -4729,7 +4819,6 @@ bool paintRmlSongList(HWND window, HDC dc) {
             row.artist = chart.artist.empty() ? L"작곡가 미표기" : chart.artist;
             row.banner = chart.banner.generic_wstring();
             row.level = chart.playLevel.empty() ? L"-" : chart.playLevel;
-            row.variant = std::to_wstring(variant + 1) + L" / " + std::to_wstring(group.chartIndices.size());
             row.difficultyColor = songDifficultyColor(chart); row.blocked = !chart.playable || !bms::gameplayModeAllowed(chart);
             if (const auto* record = playRecordForChart(chartIndex)) row.lamp = record->cleared ? 1 : 2;
         }
