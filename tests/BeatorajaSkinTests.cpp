@@ -163,6 +163,52 @@ int wmain(int argc, wchar_t** argv) {
         check(fallback.loaded && !fallback.loaded.package->screens.at(ScreenKind::Play).playfield &&
               !fallback.notes.empty(), "incomplete playfield falls back without losing HUD");
 
+        write(root / L"static.LUASKIN", R"(
+            --[[ A Lua table with no executable expressions. ]]
+            local skin = {
+                type = 0; ["name"] = 'Literal Lua',
+                source = { { id = 0, path = "parts/frame-a.png" } },
+                image = { { id = "panel", src = 0, w = 8, h = 4 } },
+                text = { { id = "title", ref = 12 } },
+                destination = {
+                    { id = "panel", dst = { { x = 1.5e1, y = 20, w = 80, h = 40 } } },
+                    { id = "title", dst = { { w = 100, h = 20 } } },
+                },
+            }
+            return skin
+        )");
+        check(beatoraja::isBeatorajaSkin(root / L"static.LUASKIN"), "Lua extension routes to converter");
+        const auto literal = beatoraja::convert(root / L"static.LUASKIN");
+        check(literal.loaded && literal.loaded.package->manifest.name == "Literal Lua", "static Lua table converts");
+        const auto& luaScreen = literal.loaded.package->screens.at(ScreenKind::Play);
+        check(luaScreen.elements.size() == 2 && luaScreen.elements.front().x == 15 &&
+              findBinding(luaScreen, "song.fullTitle"), "Lua images and bindings reuse the play converter");
+
+        write(root / L"nested/restricted.luaskin", R"(return {
+            type = 0,
+            source = { { id = 0, path = "../parts/frame-a.png" } },
+            image = { { id = "outside", src = 0, w = 8, h = 4 } },
+            text = { { id = "title", constantText = "Inside" } },
+            destination = {
+                { include = "../select.json" },
+                { id = "outside", dst = { { w = 8, h = 4 } } },
+                { id = "title", dst = { { w = 100, h = 20 } } },
+            },
+        })");
+        const auto restricted = beatoraja::convert(root / L"nested/restricted.luaskin");
+        check(restricted.loaded && restricted.loaded.package->resources.empty() &&
+              restricted.loaded.package->screens.at(ScreenKind::Play).elements.size() == 1 &&
+              restricted.notes.size() >= 2, "Lua blocks parent assets and includes");
+
+        write(root / L"executable.luaskin", R"(return { type = 0, destination = require("layout") })");
+        const auto executable = beatoraja::convert(root / L"executable.luaskin");
+        check(!executable.loaded && executable.loaded.error->message.find("Only literal values") != std::string::npos,
+              "Lua call rejected with diagnostic");
+        Limits tiny;
+        tiny.jsonBytes = 10;
+        const auto oversized = beatoraja::convert(root / L"static.LUASKIN", tiny);
+        check(!oversized.loaded && oversized.loaded.error->code == ErrorCode::LimitExceeded, "Lua byte limit");
+
         write(root / L"select.json", R"({"type": 5, "destination": []})");
         check(!beatoraja::convert(root / L"select.json").loaded, "select skin must be rejected");
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";

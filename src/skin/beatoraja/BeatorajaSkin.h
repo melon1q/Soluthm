@@ -11,7 +11,7 @@
 namespace soluthm::skin::beatoraja {
 // Lenient text cleanup for libGDX-style JSON: comments and trailing commas are removed.
 std::wstring sanitizeJson(const std::wstring& text);
-// True if the file looks like a beatoraja JSON skin (".json" with a "destination" array).
+// Routes .luaskin files and JSON files with a Beatoraja destination to the converter.
 bool isBeatorajaSkin(const std::filesystem::path& file) noexcept;
 struct ConvertResult {
     LoadResult loaded;                 // validated package (Play screen only)

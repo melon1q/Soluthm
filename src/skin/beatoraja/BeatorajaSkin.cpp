@@ -1,4 +1,5 @@
 #include "skin/beatoraja/BeatorajaSkin.h"
+#include "skin/beatoraja/LuaSkinTable.h"
 #include "skin/SkinInternal.h"
 #include <windows.h>
 #include <algorithm>
@@ -17,6 +18,51 @@ Bytes readBytes(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) detail::fail(ErrorCode::Io, utf8(file.filename().wstring()), "Cannot open beatoraja skin file");
     return Bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+Bytes readBoundedBytes(const std::filesystem::path& file, std::uint64_t limit) {
+    const auto label = utf8(file.filename().wstring());
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    const auto size = in.tellg();
+    if (size < 0) detail::fail(ErrorCode::Io, label, "Cannot open skin file");
+    if (static_cast<std::uint64_t>(size) > limit)
+        detail::fail(ErrorCode::LimitExceeded, label, "Skin file byte limit exceeded");
+    Bytes bytes(static_cast<std::size_t>(size));
+    in.seekg(0);
+    if (!bytes.empty() && !in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+        detail::fail(ErrorCode::Io, label, "Cannot read skin file");
+    return bytes;
+}
+
+std::wstring extension(const std::filesystem::path& file) {
+    auto name = file.extension().wstring();
+    for (auto& c : name) c = static_cast<wchar_t>(towlower(c));
+    return name;
+}
+
+J readLuaSkin(const std::filesystem::path& file, const Limits& limits) {
+    const auto label = utf8(file.filename().wstring());
+    const auto bytes = readBoundedBytes(file, limits.jsonBytes);
+    auto input = detail::wide(std::string(bytes.begin(), bytes.end()), label);
+    if (!input.empty() && input.front() == 0xfeff) input.erase(0, 1);
+    return LuaSkinTable(input, limits, label).read();
+}
+
+std::filesystem::path luaAsset(const std::filesystem::path& root, const std::wstring& name) {
+    if (name.empty() || name.find_first_of(L":*?|\"<>") != std::wstring::npos ||
+        std::any_of(name.begin(), name.end(), [](wchar_t c) { return c < 32; })) return {};
+    const std::filesystem::path relative(name);
+    if (relative.has_root_path()) return {};
+    for (const auto& part : relative) {
+        const auto& component = part.native();
+        if (component == L".") continue;
+        if (component.empty() || component.back() == L'.' || component.back() == L' ') return {};
+    }
+    std::error_code error;
+    const auto path = std::filesystem::canonical(root / relative, error);
+    if (error || !std::filesystem::is_regular_file(path, error)) return {};
+    const auto [rootEnd, suffix] = std::mismatch(root.begin(), root.end(), path.begin(), path.end());
+    return rootEnd == root.end() && suffix != path.end() ? path : std::filesystem::path{};
 }
 
 // beatoraja skins are UTF-8 in practice; old Japanese skins may be Shift_JIS.
@@ -74,8 +120,10 @@ bool optionEnabled(const J& condition, const std::set<int>& selected) {
 
 class Includes {
 public:
-    Includes(const std::filesystem::path& entry, const Limits& limits, std::vector<std::string>& notes)
-        : limits_(limits), notes_(notes), active_{std::filesystem::weakly_canonical(entry)} {}
+    Includes(const std::filesystem::path& entry, const Limits& limits, std::vector<std::string>& notes, bool allowIncludes)
+        : limits_(limits), notes_(notes), allowIncludes_(allowIncludes) {
+        if (allowIncludes_) active_.push_back(std::filesystem::weakly_canonical(entry));
+    }
 
     std::set<int> selected;
 
@@ -86,6 +134,7 @@ public:
             return result;
         }
         if (value.type == T::Object && value.object.contains(L"include")) {
+            if (!allowIncludes_) { warn(file, "include is unavailable in literal Lua skins"); return result; }
             const auto& name = value[L"include"].string;
             try {
                 if (name.empty()) { warn(file, "empty include path"); return result; }
@@ -148,6 +197,7 @@ private:
     }
     const Limits& limits_;
     std::vector<std::string>& notes_;
+    bool allowIncludes_;
     std::vector<std::filesystem::path> active_;
     std::size_t files_{1}, nodes_{};
 };
@@ -281,8 +331,8 @@ const char* textBinding(int ref) noexcept {
 
 bool isBeatorajaSkin(const std::filesystem::path& file) noexcept {
     try {
-        auto ext = file.extension().wstring();
-        for (auto& c : ext) c = static_cast<wchar_t>(towlower(c));
+        const auto ext = extension(file);
+        if (ext == L".luaskin") return true;
         if (ext != L".json") return false;
         return hasDestination(parse(file));
     } catch (...) { return false; }
@@ -293,17 +343,20 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
     auto& notes = result.notes;
     SkinLoader loader(limits);
     try {
-        auto root = parse(file, limits);
-        if (!hasDestination(root)) detail::fail(ErrorCode::InvalidManifest, "destination", "Not a beatoraja JSON skin");
+        const bool lua = extension(file) == L".luaskin";
+        auto root = lua ? readLuaSkin(file, limits) : parse(file, limits);
+        if (!hasDestination(root)) detail::fail(ErrorCode::InvalidManifest, "destination", "Beatoraja skin needs a destination table");
         const int type = integer(root[L"type"], 0);
         if (!((type >= 0 && type <= 4) || type == 16 || type == 17))
             detail::fail(ErrorCode::UnsupportedVersion, "type", "Only beatoraja play skins (type 0-4, 16, 17) are supported");
         const double width = root[L"w"].num(1280), height = root[L"h"].num(720);
         if (!(width >= 1 && width <= 16384 && height >= 1 && height <= 16384)) detail::fail(ErrorCode::InvalidManifest, "w/h", "Invalid skin resolution");
         const auto base = file.parent_path();
+        const auto luaRoot = lua ? std::filesystem::canonical(base.empty() ? std::filesystem::path(L".") : base)
+                                 : std::filesystem::path{};
 
         // Custom options: the default ("def") item, else the first one, is selected.
-        Includes includes(file, limits, notes);
+        Includes includes(file, limits, notes, !lua);
         const auto properties = includes.expand(root[L"property"], file, true);
         for (const auto& property : properties.array) {
             const auto& items = property[L"item"].array;
@@ -330,19 +383,28 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         m.name = bounded(root[L"name"].string, utf8(file.stem().wstring()).empty() ? "beatoraja skin" : utf8(file.stem().wstring()));
         m.author = bounded(root[L"author"].string, "unknown");
         m.skinVersion = "1.0.0";
-        m.description = "Converted from a beatoraja JSON play skin";
+        m.description = lua ? "Converted from a literal beatoraja Lua play skin" : "Converted from a beatoraja JSON play skin";
         m.resolution = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
         m.supportedScreens = {ScreenKind::Play};
 
         // Sources: PNG/JPEG only; image sizes are read now so "-1"/0 sizes can use the full image.
         std::map<std::wstring, std::string> sourceIds;
         int sourceIndex = 0;
+        auto luaAssetBudget = limits.totalBytes;
+        if (lua && root[L"source"].array.size() > limits.files)
+            detail::fail(ErrorCode::LimitExceeded, "source", "Lua skin source count limit exceeded");
         for (const auto& source : root[L"source"].array) {
             const auto id = key(source[L"id"]);
-            const auto path = resolveSource(base, source[L"path"].string, pathDefaults);
-            if (id.empty() || path.empty()) { notes.push_back("source not found: " + utf8(source[L"path"].string)); continue; }
+            const auto& name = source[L"path"].string;
+            const auto path = lua ? luaAsset(luaRoot, name) : resolveSource(base, name, pathDefaults);
+            if (id.empty() || path.empty()) {
+                notes.push_back((lua ? "local Lua source unavailable: " : "source not found: ") + utf8(name));
+                continue;
+            }
             try {
-                auto bytes = std::make_shared<Bytes>(readBytes(path));
+                auto bytes = std::make_shared<Bytes>(lua ? readBoundedBytes(path, std::min<std::uint64_t>(limits.fileBytes, luaAssetBudget))
+                                                        : readBytes(path));
+                if (lua) luaAssetBudget -= bytes->size();
                 const bool png = bytes->size() > 8 && (*bytes)[0] == 0x89 && (*bytes)[1] == 'P';
                 const bool jpeg = bytes->size() > 3 && (*bytes)[0] == 0xFF && (*bytes)[1] == 0xD8;
                 if (!png && !jpeg) { notes.push_back("unsupported image format (PNG/JPEG only): " + utf8(path.filename().wstring())); continue; }

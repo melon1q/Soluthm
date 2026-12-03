@@ -310,7 +310,7 @@ bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&
 std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
 std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height) noexcept {
     try {
-        // beatoraja JSON play skins are converted into the same package model (docs/BeatorajaSkinSupport.md).
+        // Beatoraja JSON and literal Lua share the package model (docs/BeatorajaSkinSupport.md).
         std::vector<std::string> convertNotes;
         LoadResult loaded;
         if(beatoraja::isBeatorajaSkin(file)){auto converted=beatoraja::convert(file);loaded=std::move(converted.loaded);convertNotes=std::move(converted.notes);}

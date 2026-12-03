@@ -186,7 +186,7 @@ void createSkinSettings() {
 }
 void pickSkinAsset(bool skin){
     Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return;
-    COMDLG_FILTERSPEC filter{skin?L"Soluthm / beatoraja 스킨":L"이미지",skin?L"*.semaskin;*.json":L"*.png;*.jpg;*.jpeg;*.bmp"};dialog->SetFileTypes(1,&filter);dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_NOCHANGEDIR);
+    COMDLG_FILTERSPEC filter{skin?L"Soluthm / beatoraja 스킨":L"이미지",skin?L"*.semaskin;*.json;*.luaskin":L"*.png;*.jpg;*.jpeg;*.bmp"};dialog->SetFileTypes(1,&filter);dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_NOCHANGEDIR);
     if(dialog->Show(window)!=S_OK)return;Microsoft::WRL::ComPtr<IShellItem> item;PWSTR value{};if(FAILED(dialog->GetResult(&item))||FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&value)))return;
     const std::filesystem::path path(value);CoTaskMemFree(value);
     if(skin){auto loaded=soluthm::skin::SkinLoader{}.load(path);if(!loaded){message(L"스킨을 읽을 수 없습니다. 기존 선택을 유지합니다.");return;}SetWindowTextW(GetDlgItem(window,60),path.c_str());refreshLauncherHitEffects();}
