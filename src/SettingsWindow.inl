@@ -338,7 +338,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gAccuracyLimitChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_ACCURACY_LIMIT,400,658,300,180);
         for(const auto* label:accuracyLimitLabels)SendMessageW(gAccuracyLimitChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
         SendMessageW(gAccuracyLimitChoice,CB_SETCURSEL,static_cast<int>(gAccuracyLimit),0);
-        settingsControl(window,L"STATIC",L"기준 미만 판정 시 자동 재시작 · F5: 재시작",0,0,400,698,330,38);
+        settingsControl(window,L"STATIC",L"기준 미만 판정 시 자동 재시작",0,0,400,698,330,38);
         settingsControl(window,L"STATIC",L"FAST / SLOW 표시",0,0,24,630,300,24);
         gTimingHintChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_TIMING_HINT,24,658,300,180);
         for(const auto* label:{L"PGREAT 미만",L"GREAT 미만",L"GOOD 미만",L"없음"})SendMessageW(gTimingHintChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));

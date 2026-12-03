@@ -145,7 +145,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gCurrentFolder=gLibrarySources.roots.empty()?std::filesystem::path{}:gLibrarySources.roots.front();
         gSongFolders.invalidate();gCharts=std::move(update->charts);gSongFolders.knownFolders=std::move(update->folders);
         rebuildPartialLoadSummary();rebuildChartRecordKeys();buildSongGroups();int preferred=restoreLibraryChart(selected);
-        rebuildSongRows(preferred);gLibraryIndexStatus=gLibrarySources.roots.empty()?L"곡 폴더: (없음) · F2 또는 기타 설정에서 폴더를 등록하세요.":update->warnings.empty()?L"곡 라이브러리 확인 완료":update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;
+        rebuildSongRows(preferred);gLibraryIndexStatus=gLibrarySources.roots.empty()?L"곡 폴더: (없음) · SETTINGS > SYSTEM > Song Library에서 등록하거나 폴더를 창에 끌어다 놓으세요.":update->warnings.empty()?L"곡 라이브러리 확인 완료":update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;
     }
     case WM_COURSE_NEXT: startCourseStage();return 0;
     case WM_PLAY_CHART_READY: acceptPlaybackChart(static_cast<std::uintptr_t>(wParam));return 0;
@@ -263,7 +263,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildSongRows(gBrowseSelections[gShowHiddenCharts ? 1 : 0]);
             return 0;
         case ID_HELP:
-            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 목록의 Space: 설정창\r\nEnter: 선택 곡 시작\r\nF6 / F7: 선택 곡의 최고 기록 / 최근 플레이 리플레이 보기\r\n재생 중 F5: 즉시 재시작 / Esc: 일시정지 창\r\n일시정지 중 방향키: 메뉴 선택, Enter: 선택, Esc: 재개, R: 재시작, Q: 곡 선택으로\r\n일시정지 중 F1/F2: 노트 배속 낮추기/올리기 (0.50x~10.00x)\r\n일시정지 중 PageDown/PageUp: 레인 가드 낮추기/올리기 (5% 단위)\r\n재생 중 PageDown/PageUp: BGA 밝기 낮추기/올리기 (10단위)\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
+            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 선택: ↑↓·스크래치 이동 / Enter·→ 열기·플레이 / ← 폴더 닫기\r\n곡에서 1·3·5·7번 건반: 플레이·연습·오토플레이·리플레이 (2·4번: 폴더 닫기, 6번: 리플레이 최고·최근 전환)\r\nQ(START) 누른 채 건반: 배치·게이지·HI-SPEED FIX, 스크래치: 타깃 / Q+W(또는 5): BGA·자동 판정·표시 타이밍\r\n숫자 0 검색 / 1 키 모드 / 2 정렬 / 6 키 설정 / 8 같은 폴더 / 9 채보 오류\r\nF1 리소스 표시 / F2 다시 검색 / F4 전체화면 / F8 즐겨찾기 / F12 스킨 선택 / Esc 길게: 종료\r\n플레이: Q+홀수·짝수 건반 배속, Q+스크래치·↑↓·휠 레인 커버, Q 두 번 커버 켜기·끄기, Esc 또는 Q+W 1초 중단\r\n결과: 건반·Enter 확인, 5·7번을 누른 채 나가면 새 배치·같은 배치로 다시 시작\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
             return 0;
         }
         break;

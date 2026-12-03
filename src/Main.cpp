@@ -187,7 +187,7 @@ int gBenchmarkRepeat = 2, gBenchmarkPlays = 0;bool gBenchmarkExit = true, gBench
 std::filesystem::path gBenchmarkChart;
 
 constexpr int ID_OPEN = 1001;
-constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [Shift + Enter] 연습모드   [Ctrl + Enter] 오토플레이   [Space] 설정   [F2] 곡 폴더 열기   [F5] 다시 검색";
+constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [1·3·5·7번 건반] 플레이·연습·오토·리플레이   [Q / W] 옵션   [F2] 다시 검색   설정: SETTINGS 폴더";
 constexpr int IDI_APP_ICON = 1;
 constexpr int ID_PLAY = 1003;
 constexpr int ID_RESCAN = 1004;
@@ -2768,7 +2768,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     gSongListScroll.animating = false;
     const auto path = gCharts[static_cast<size_t>(index)].path;
     std::error_code sourceError;
-    if(!std::filesystem::is_regular_file(path,sourceError)){setStatus(L"채보가 이동되었거나 라이브러리가 연결되지 않았습니다. F5로 새로고침하세요.");return;}
+    if(!std::filesystem::is_regular_file(path,sourceError)){setStatus(L"채보가 이동되었거나 라이브러리가 연결되지 않았습니다. F2로 새로고침하세요.");return;}
     if (!gCharts[static_cast<size_t>(index)].playable) { setStatus(gCharts[static_cast<size_t>(index)].blockReason); return; }
     bool decided=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS

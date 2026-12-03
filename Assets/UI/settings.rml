@@ -15,7 +15,7 @@
 <div class="row"><label>게이지 모드</label><div class="ctl"><select id="summary-gauge" style="display:none"></select><div class="seg"><button id="summary-gauge:0">NORMAL</button><button id="summary-gauge:1">EASY</button><button id="summary-gauge:2">HARD</button></div></div></div>
 <div class="row"><label>특수 게이지</label><div class="ctl"><div class="seg"><button id="summary-gauge:3">DEATH</button><button id="summary-gauge:4">P-ATK</button><button id="summary-gauge:5">G-ATK</button><button id="summary-gauge:6">ASSIST</button><button id="summary-gauge:7">EX-HARD</button><button id="summary-gauge:8">HAZARD</button></div></div></div>
 <div class="row"><label for="summary-accuracy">정확도 제한</label><div class="ctl"><select id="summary-accuracy"></select></div></div>
-<div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다. F5로도 재시작할 수 있습니다.</div>
+<div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다.</div>
 <div class="row"><label for="summary-brightness">BGA 밝기</label><div class="ctl"><select id="summary-brightness"></select></div></div>
 <div class="row"><label for="summary-master">마스터 음량</label><div class="ctl"><input id="summary-master" type="range" min="0" max="100" step="1" value="0" /><div id="summary-master-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="summary-fps">프레임 목표</label><div class="ctl"><select id="summary-fps"></select></div></div>
@@ -32,7 +32,7 @@
 <div class="row"><label>게이지 모드</label><div class="ctl"><select id="game-gauge" style="display:none"></select><div class="seg"><button id="game-gauge:0">NORMAL</button><button id="game-gauge:1">EASY</button><button id="game-gauge:2">HARD</button></div></div></div>
 <div class="row"><label>특수 게이지</label><div class="ctl"><div class="seg"><button id="game-gauge:3">DEATH</button><button id="game-gauge:4">P-ATK</button><button id="game-gauge:5">G-ATK</button><button id="game-gauge:6">ASSIST</button><button id="game-gauge:7">EX-HARD</button><button id="game-gauge:8">HAZARD</button></div></div></div>
 <div class="row"><label for="game-accuracy">정확도 제한</label><div class="ctl"><select id="game-accuracy"></select></div></div>
-<div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다. F5로도 재시작할 수 있습니다.</div>
+<div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다.</div>
 <div class="row"><label for="game-timing-hint">FAST / SLOW 표시</label><div class="ctl"><select id="game-timing-hint"></select></div></div>
 <h3>화면 배치</h3>
 <div class="row"><label for="judge-position">판정선 위치</label><div class="ctl"><input id="judge-position" type="range" min="-4096" max="4096" step="1" /><div class="range-value" id="judge-position-value"></div></div></div>
