@@ -94,32 +94,30 @@ int lr2ChartKeys(bms::ChartMode mode) {
  return keyCounts[std::min<std::size_t>(static_cast<std::size_t>(mode),keyCounts.size()-1)];
 }
 
-// Charts filed with one chart, counted by difficulty 1 to 5.
+// The charts of one chart's song in its key mode, easiest first.
+std::vector<std::size_t> lr2SongCharts(std::size_t chartIndex) {
+ std::vector<std::size_t> charts;
+ if(chartIndex>=gCharts.size())return charts;
+ if(const auto* song=songSiblings(static_cast<int>(chartIndex)))
+  for(const auto index:song->charts)
+   if(index<gCharts.size()&&gCharts[index].mode==gCharts[chartIndex].mode&&gCharts[index].difficulty>=1&&gCharts[index].difficulty<=5)
+    charts.push_back(index);
+ return charts;
+}
+
+// Those charts counted by difficulty 1 to 5.
 std::array<int,5> lr2FolderCharts(std::size_t chartIndex) {
  std::array<int,5> counts{};
- for(const auto& group:gSongSelection.groups()) {
-  if(std::find(group.chartIndices.begin(),group.chartIndices.end(),chartIndex)==group.chartIndices.end())continue;
-  for(const auto index:group.chartIndices)
-   if(index<gCharts.size()&&gCharts[index].difficulty>=1&&gCharts[index].difficulty<=5)
-    ++counts[static_cast<std::size_t>(gCharts[index].difficulty-1)];
-  break;
- }
+ for(const auto index:lr2SongCharts(chartIndex))++counts[static_cast<std::size_t>(gCharts[index].difficulty-1)];
  return counts;
 }
 
-// Levels of the charts filed with one chart, by difficulty 1 to 5: the first chart of each, as on the
-// select screen; -1 where there is none.
+// Their levels by difficulty 1 to 5: the first chart of each, as on the select screen; -1 where there is none.
 std::array<int,5> lr2FolderLevels(std::size_t chartIndex) {
  std::array<int,5> levels{-1,-1,-1,-1,-1};
- for(const auto& group:gSongSelection.groups()) {
-  if(std::find(group.chartIndices.begin(),group.chartIndices.end(),chartIndex)==group.chartIndices.end())continue;
-  std::array<bool,5> taken{};
-  for(const auto index:group.chartIndices) {
-   if(index>=gCharts.size()||gCharts[index].difficulty<1||gCharts[index].difficulty>5)continue;
-   const auto slot=static_cast<std::size_t>(gCharts[index].difficulty-1);
-   if(!taken[slot]){taken[slot]=true;levels[slot]=lr2ChartLevel(gCharts[index]);}
-  }
-  break;
+ for(const auto index:lr2SongCharts(chartIndex)) {
+  auto& level=levels[static_cast<std::size_t>(gCharts[index].difficulty-1)];
+  if(level<0)level=lr2ChartLevel(gCharts[index]);
  }
  return levels;
 }

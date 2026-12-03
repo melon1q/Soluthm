@@ -2109,9 +2109,14 @@ void rebuildSongRows(int preferred = -1) {
         std::stable_sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) { return bms::songSortLess(gSongSort, a, b); });
         for (size_t k = 0; k < keys.size(); ++k) shown[k] = keys[k].order;
     } else {
-        // Charts that share a title (their difficulty is in the subtitle or nowhere) stand easiest first.
+        // One song's charts that share a title (their difficulty is in the subtitle or nowhere) stand easiest first.
+        const auto sameRun = [&](size_t a, size_t b) {
+            const size_t left = groups[a].chartIndices.front(), right = groups[b].chartIndices.front();
+            return songSiblings(static_cast<int>(left)) == songSiblings(static_cast<int>(right)) && groups[a].mode == groups[b].mode &&
+                bms::toLower(groups[a].title) == bms::toLower(groups[b].title);
+        };
         for (size_t begin = 0, end = 0; begin < shown.size(); begin = end) {
-            for (end = begin + 1; end < shown.size() && bms::toLower(groups[shown[end]].title) == bms::toLower(groups[shown[begin]].title); ++end) {}
+            for (end = begin + 1; end < shown.size() && sameRun(shown[begin], shown[end]); ++end) {}
             std::stable_sort(shown.begin() + begin, shown.begin() + end, [&](size_t a, size_t b) {
                 return bms::comparePlayLevelAscending(gCharts[groups[a].chartIndices.front()], gCharts[groups[b].chartIndices.front()]) < 0;
             });
@@ -4721,6 +4726,8 @@ bool handleFolderKey(UINT message, WPARAM key, LPARAM flags) {
 #endif
     if (message == WM_KEYUP) return key == '8';
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+    // As in beatoraja, these keys do nothing while START or SELECT is held.
+    if (gSelectStartHeld || gSelectSelectHeld) return true;
     // Nothing moves while the select scene still ignores input or is fading toward a song.
     if (lr2SelectInputLocked(WM_KEYDOWN) || gLr2SelectFadeAt != std::chrono::steady_clock::time_point{}) return true;
 #endif
