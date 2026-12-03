@@ -374,7 +374,9 @@ void runControlCommands(const bms::input::Commands& commands) {
             if (skipSongEntry()) InvalidateRect(gWindow, nullptr, FALSE);
             break;
         case Action::DecideCancel: stopPlay(); break;
-        case Action::ResultOk: requestResultExit(false, command.value == 5 || command.value == 7 ? command.value : 0); break;
+        case Action::ResultOk:
+            requestResultExit(false, retryAllowed() && (command.value == 5 || command.value == 7) ? command.value : 0);
+            break;
         case Action::PracticeCursor: movePracticeCursor(command.value); break;
         case Action::PracticeValue: changePracticeValue(command.value, gControls.held(bms::input::Button::K4)); break;
         case Action::PracticeStart: startPracticeFromSetup(); break;
@@ -607,7 +609,11 @@ bool handleControlMessage(MSG& message) {
         return down;
     }
     const UINT key = bms::physicalKey(message.wParam, message.lParam);
-    const auto button = controlButton(message.wParam, message.lParam);
+    auto button = controlButton(message.wParam, message.lParam);
+    // Decide, result and practice use the 7KEY bindings like the select screen (controlButton follows the chart
+    // played last); keys 7KEY does not have, such as the 2P side's, keep that chart's meaning.
+    if (menuScreen)
+        if (const auto seven = selectButton(key)) button = std::pair{*seven, 1u};
     // A key held since another screen is let go as the button it went down as.
     if (up) releaseControlKey(key, commands);
     else if (button && !(repeated && menuScreen)) pressControlKey(key, button->first, button->second, repeated, commands);
