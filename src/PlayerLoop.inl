@@ -16,6 +16,15 @@ bool handleSongInfoEscape(UINT message, WPARAM key) {
     return true;
 }
 
+// The select screen redraws on every frame of its clock while something on it moves by itself.
+bool selectSceneAnimating() {
+    return gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        || gLr2SelectActive
+#endif
+        ;
+}
+
 int runPlayerLoop() {
     MSG message{};
     bool running = true;
@@ -129,16 +138,19 @@ int runPlayerLoop() {
             releaseLostSelectButtons();
 #endif
             tickBrowseMedia();
-            // Animated select frames follow the select FPS setting (60 or 120), not the play frame target.
-            if ((gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-                || gLr2SelectActive
-#endif
-                ) && gSelectFrameClock.due(SelectFrameClock::Clock::now())) {
+            // Select frames follow the select FPS setting (60, 120 or the monitor), not the play frame target.
+            // The same clock drives held UP/DOWN and the list slide, so the list moves before it is drawn.
+            followSelectMonitor();
+            const bool listMoving = songListMoving();
+            if ((listMoving || selectSceneAnimating()) && gSelectFrameClock.due(SelectFrameClock::Clock::now())) {
                 gSelectFrameClock.advance(SelectFrameClock::Clock::now());
-                InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
+                if (listMoving) tickSongListAnimations();
+                if (selectSceneAnimating()) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
             }
-        } else {gSelectionAudio.stopMusic();if(!gBrowseMediaKey.empty())stopBrowseMedia();}
+        } else {
+            if (gSongListHeldKey || gSongListScroll.animating) tickSongListAnimations(); // drops both
+            gSelectionAudio.stopMusic();if(!gBrowseMediaKey.empty())stopBrowseMedia();
+        }
         if (!(gLoading && gLoadResult.playback) && !gShowingResult) gTransitionClockActive = false; // re-read the monitor next time
         if (gPlaying && gPaused) {
             const DWORD waitResult = waitForPlaybackWork(nullptr, gShowResourceUsage ? 500 : INFINITE);
@@ -182,12 +194,8 @@ int runPlayerLoop() {
             MsgWaitForMultipleObjectsEx(0,nullptr,transitionWaitMilliseconds(),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
 #endif
         } else {
-            const bool hasPeriodicBrowseWork = gBrowseBackgroundMode == 1 || gSongPreviewEnabled ||
-                gBrowseTextOverflow || gRmlSongList.needsAnimation()
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-                || gLr2SelectActive
-#endif
-                ;
+            const bool hasPeriodicBrowseWork = gSongPreviewEnabled || selectSceneAnimating() ||
+                (!gPlaying && !gShowingResult && !gLoading && songListMoving());
             const DWORD waitMs = hasPeriodicBrowseWork ? std::min<DWORD>(33, gSelectFrameClock.waitMilliseconds(SelectFrameClock::Clock::now())) :
                 gShowResourceUsage ? 500 : INFINITE;
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);

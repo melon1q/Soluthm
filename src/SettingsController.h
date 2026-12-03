@@ -28,7 +28,7 @@ public:
         if(id==1057){value=std::clamp(value,-100,100);return true;}
         if(id==1058)return value>=0&&value<=2;
         if(id==1290)return value>=0&&value<=5;          // HI-SPEED FIX: off, start, max, main, min, constant.
-        if(id==1291)return value==60||value==120;      // Select screen FPS.
+        if(id==1291)return value==0||value==60||value==120; // Select screen FPS; 0 follows the monitor.
         if(id==1295||id==1297)return value>=0&&value<=6; // 1P / 2P lane option: off, mirror, random, S-random, H-random, ALL-SCR, R-random.
         if(id==1097)return value==0||value==1;
         if(id==1296||id==1298)return value==0||value==1;          // 3 second wait before the song.

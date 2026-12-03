@@ -297,6 +297,9 @@ int wmain(int argc, wchar_t** argv) {
         tickSongListAnimations();
         require(ListView_GetNextItem(gList, -1, LVNI_SELECTED) == 4,
             "custom repeat stopped after wrapping to the first song");
+        // The slide must still be moving when the next repeat is due, or the held list stops at every song.
+        require(gSongListScroll.animating && gSongListScroll.ends > gSongListNextRepeat,
+            "held-key slide ends before the next repeat");
         ListView_DeleteAllItems(gList);
         require(printList() == (parentPixel & 0xFFFFFFu), "empty native list did not reveal the parent browse background");
         DestroyWindow(window); gWindow = nullptr;

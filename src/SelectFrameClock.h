@@ -9,11 +9,16 @@ class SelectFrameClock {
 public:
     using Clock = std::chrono::steady_clock;
     static constexpr int defaultFps = 60;
-    static constexpr bool validFps(int fps) noexcept { return fps == 60 || fps == 120; }
+    static constexpr int monitorFps = 0; // setting value: follow the monitor's refresh rate
+    static constexpr bool validFps(int fps) noexcept { return fps == monitorFps || fps == 60 || fps == 120; }
+    // The select FPS setting. The monitor setting runs at the default until followMonitor names the rate.
     void setFps(int fps) noexcept {
-        fps_ = validFps(fps) ? fps : defaultFps;
-        period_ = std::chrono::nanoseconds(1'000'000'000LL / fps_);
-        next_ = {};
+        setting_ = validFps(fps) ? fps : defaultFps;
+        setRate(setting_ == monitorFps ? defaultFps : setting_);
+    }
+    // Applies the monitor's rate under the monitor setting; an unchanged rate keeps the frame grid.
+    void followMonitor(int hz) noexcept {
+        if (setting_ == monitorFps && std::clamp(hz, 30, 360) != fps_) setRate(hz);
     }
     // Any rate from 30 to 360 FPS, for screens that follow the monitor (LR2 song entry, loading, result).
     void setRate(int fps) noexcept {
@@ -21,7 +26,8 @@ public:
         period_ = std::chrono::nanoseconds(1'000'000'000LL / fps_);
         next_ = {};
     }
-    int fps() const noexcept { return fps_; }
+    int setting() const noexcept { return setting_; } // what is saved and shown in the settings
+    int fps() const noexcept { return fps_; }         // the rate frames run at
     Clock::duration period() const noexcept { return period_; }
     bool due(Clock::time_point now) const noexcept { return now >= next_; }
     // Schedule the next frame one period after the previous deadline; after a stall, from now.
@@ -34,6 +40,7 @@ public:
         return static_cast<unsigned>(std::chrono::duration_cast<std::chrono::milliseconds>(next_ - now).count());
     }
 private:
+    int setting_ = defaultFps;
     int fps_ = defaultFps;
     Clock::duration period_ = std::chrono::nanoseconds(1'000'000'000LL / defaultFps);
     Clock::time_point next_{};

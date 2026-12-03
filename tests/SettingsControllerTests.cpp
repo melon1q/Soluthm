@@ -31,7 +31,8 @@ int main() {
         for(int fix=0;fix<=5;++fix)require(controller.set(1290,fix).applied&&controller.snapshot().at(1290)==fix,"HI-SPEED FIX mode failed");
         require(!controller.set(1290,-1).applied&&!controller.set(1290,6).applied,"invalid HI-SPEED FIX accepted");
         require(controller.set(1291,60).applied&&controller.set(1291,120).applied&&controller.snapshot().at(1291)==120,"select FPS failed");
-        require(!controller.set(1291,144).applied&&!controller.set(1291,0).applied,"select FPS other than 60/120 accepted");
+        require(!controller.set(1291,144).applied&&!controller.set(1291,-1).applied,"select FPS other than monitor/60/120 accepted");
+        require(controller.set(1291,0).applied&&controller.set(1291,120).applied,"monitor-rate select FPS failed");
         for(int option=0;option<=6;++option)require(controller.set(1295,option).applied&&controller.snapshot().at(1295)==option,"lane option failed");
         require(!controller.set(1295,-1).applied&&!controller.set(1295,7).applied,"invalid lane option accepted");
         for(int option=0;option<=6;++option)require(controller.set(1297,option).applied&&controller.snapshot().at(1297)==option,"2P lane option failed");

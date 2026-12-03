@@ -448,10 +448,19 @@ int main(int argc, char** argv) {
             bms::Chart flat;flat.initialBpm=120;
             require(closeTo(bms::mainBpm(flat),120)&&closeTo(bms::hiSpeedFixScale(flat,bms::HiSpeedFix::Main),1),"HI-SPEED FIX without tempo events");
         }
-        {   // Select screen frame clock: 60 or 120 FPS, anything else falls back to 60.
+        {   // Select screen frame clock: 60, 120 or the monitor's rate; anything else falls back to 60.
             SelectFrameClock clock;
             clock.setFps(144);
-            require(clock.fps()==60,"select FPS outside 60/120 falls back to 60");
+            require(clock.fps()==60&&clock.setting()==60,"select FPS outside 60/120 falls back to 60");
+            clock.followMonitor(240);
+            require(clock.fps()==60,"a fixed select FPS ignores the monitor");
+            clock.setFps(SelectFrameClock::monitorFps);
+            clock.followMonitor(240);
+            require(clock.setting()==SelectFrameClock::monitorFps&&clock.fps()==240,"monitor setting runs at the monitor rate");
+            const auto frame=SelectFrameClock::Clock::now();
+            clock.advance(frame);
+            clock.followMonitor(240);
+            require(!clock.due(frame),"an unchanged monitor rate keeps the frame grid");
             clock.setFps(120);
             const auto start=SelectFrameClock::Clock::now();
             require(clock.fps()==120&&clock.due(start)&&clock.waitMilliseconds(start)==0,"first select frame is due at once");

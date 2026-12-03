@@ -493,7 +493,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             UpdateWindow(window);
             return 0;
         }
-        if (wParam == ID_SONG_LIST_ANIMATION) { tickSongListAnimations(); return 0; }
         if (wParam == ID_BENCHMARK_NEXT) { KillTimer(window, ID_BENCHMARK_NEXT); continueBenchmarkSeries(); return 0; }
         if (wParam == ID_PAUSE_PRESENT_RETRY) {
             KillTimer(window, ID_PAUSE_PRESENT_RETRY);
@@ -515,8 +514,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             PAINTSTRUCT deferred{}; BeginPaint(window, &deferred); EndPaint(window, &deferred);
             return 0; // The simulation update below re-invalidates after input sampling.
         }
-        if (!gPlaying && !gShowingResult && gRmlSongList.enabled() && gList)
-            InvalidateRect(gList, nullptr, FALSE);
         PAINTSTRUCT ps{}; HDC dc = BeginPaint(window, &ps);
         RECT client{};
         GetClientRect(window, &client);
@@ -528,6 +525,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             EndPaint(window,&ps);
             return 0;
         }
+#endif
+        // Not reached under the LR2 select scene: the list it covers need not be redrawn every frame.
+        if (!gPlaying && !gShowingResult && gRmlSongList.enabled() && gList)
+            InvalidateRect(gList, nullptr, FALSE);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
         if(gLr2DecideScene) {
             if(gLoading&&!gLoadCancelled&&songEntryActive()) {
                 if(width>0&&height>0&&gBackBufferDc&&gBackBufferPixels) {

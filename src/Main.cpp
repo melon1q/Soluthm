@@ -714,11 +714,13 @@ std::filesystem::path& gPlayRecordsFile = gPlayRecordStore.file;
 std::vector<std::wstring> gChartRecordKeys;
 std::filesystem::path gCurrentFolder;
 std::filesystem::path gSettingsFile;
-constexpr UINT_PTR ID_SONG_LIST_ANIMATION = 0xB501;
 constexpr UINT_PTR ID_PAUSE_PRESENT_RETRY = 0xB502;
 constexpr UINT_PTR ID_BENCHMARK_NEXT = 0xB50F;
 constexpr auto songListRepeatInitialDelay = std::chrono::milliseconds(300);
 constexpr auto songListRepeatInterval = std::chrono::milliseconds(50);
+// A held key's slide lasts this much longer than the wait for the next repeat, so that repeat retargets a
+// list that is still moving (OpenLR2 takes its next step 20 ms early) instead of one that stopped for it.
+constexpr auto songListRepeatLead = std::chrono::milliseconds(20);
 constexpr auto songListPointerSlide = std::chrono::milliseconds(120);
 constexpr int songListFallbackRowHeight = 58;
 struct SongListScroll {
@@ -769,12 +771,6 @@ int gSongListWheelRemainder{};
 constexpr std::int64_t songListInvalidRenderWindow = std::numeric_limits<std::int64_t>::min();
 std::int64_t gSongListRenderWindowStart{songListInvalidRenderWindow};
 int gSongListRenderWindowSize{};
-UINT gSongListTimerInterval{};
-void scheduleSongListAnimationTimer();
-void stopSongListAnimationTimer() {
-    if (gWindow) KillTimer(gWindow, ID_SONG_LIST_ANIMATION);
-    gSongListTimerInterval = 0;
-}
 void clearSongListHeldKey();
 AudioEngine gAudio;
 bool gPlaying = false;
@@ -1315,7 +1311,7 @@ void saveDisplaySettings() {
     profile.write(L"Display", L"JudgeLineOffset", judgeOffset.c_str());
     profile.write(L"Display", L"SpeedSteps", speed.c_str());
     profile.write(L"Display", L"HiSpeedFix", std::to_wstring(static_cast<int>(gHiSpeedFix)).c_str());
-    profile.write(L"Display", L"SelectFPS", std::to_wstring(gSelectFrameClock.fps()).c_str());
+    profile.write(L"Display", L"SelectFPS", std::to_wstring(gSelectFrameClock.setting()).c_str());
     profile.write(L"Gameplay", L"JudgementProfile", judgementProfile.c_str());
     profile.write(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str());
     profile.write(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str());
@@ -1881,7 +1877,6 @@ void updateSelection() {
             gBrowseDifficultyCarousel.from = gBrowseDifficultyCarousel.target = 0.0;
             gBrowseDifficultyCarousel.animating = false;
         }
-        if (gBrowseDifficultyCarousel.active(now)) scheduleSongListAnimationTimer();
     }
     updateBrowseMedia();
     const int index = selectedIndex();
@@ -2032,7 +2027,6 @@ void rebuildSongRows(int preferred = -1) {
     // A rebuild inside a settings category (library update, filter key) stays on the same row.
     if(gSettingsFolder>=0&&gSettingsCursor<0)gSettingsCursor=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     clearSongListHeldKey();
-    stopSongListAnimationTimer();
     gSongListScroll.snap(0.0);
     gSongListRenderWindowStart = songListInvalidRenderWindow;
     gSongListRenderWindowSize = 0;
@@ -2158,8 +2152,14 @@ int monitorRefreshHz() {
     }
     return refreshHz;
 }
-UINT songListAnimationIntervalMs() {
-    return static_cast<UINT>(std::clamp(static_cast<int>(std::lround(1000.0 / monitorRefreshHz())), 4, 16));
+// The select clock set to the monitor rate looks it up again once a second (the window may have moved).
+std::chrono::steady_clock::time_point gSelectMonitorCheck{};
+void followSelectMonitor() {
+    if(gSelectFrameClock.setting()!=SelectFrameClock::monitorFps)return;
+    const auto now=std::chrono::steady_clock::now();
+    if(now<gSelectMonitorCheck)return;
+    gSelectMonitorCheck=now+std::chrono::seconds(1);
+    gSelectFrameClock.followMonitor(monitorRefreshHz());
 }
 // Frame clock of the screens between select and play (song entry, loading lead-in, result). They used
 // to repaint every 16 ms, which looked choppy on high refresh monitors; now they follow the monitor.
@@ -2174,14 +2174,10 @@ void tickTransitionFrame() {
 }
 DWORD transitionWaitMilliseconds() {return gTransitionFrameClock.waitMilliseconds(SelectFrameClock::Clock::now());}
 
-void scheduleSongListAnimationTimer() {
-    if (!gWindow || gPlaying || gShowingResult || gLoading) return;
-    const auto now = std::chrono::steady_clock::now();
-    if (gSongListScroll.animating || gSongListHeldKey || gBrowseDifficultyCarousel.active(now)) {
-        const UINT interval = songListAnimationIntervalMs();
-        if (interval != gSongListTimerInterval && SetTimer(gWindow, ID_SONG_LIST_ANIMATION, interval, nullptr))
-            gSongListTimerInterval = interval;
-    } else if (gSongListTimerInterval) stopSongListAnimationTimer();
+// True while the list slide, a held UP/DOWN or the difficulty carousel needs a tick on each select frame.
+// The select loop does the ticking: WM_TIMER came too late and too coarsely for a 50 ms repeat.
+bool songListMoving() {
+    return gSongListHeldKey || gSongListScroll.animating || gBrowseDifficultyCarousel.active(std::chrono::steady_clock::now());
 }
 
 void clearSongListHeldKey() {
@@ -2243,7 +2239,6 @@ bool selectSongListRow(int row, std::int64_t virtualRow, bool playClick = true,
     else if(current!=row)gAudio.triggerEffect(L"songlistscroll");
     if (smoothSongListActive()) {
         gSongListScroll.retarget(static_cast<double>(virtualRow), std::chrono::steady_clock::now(), duration);
-        scheduleSongListAnimationTimer();
     } else {
         gSongListScroll.snap(row);
         ListView_EnsureVisible(gList, row, FALSE);
@@ -2273,7 +2268,6 @@ void tickSongListAnimations() {
     if (gPlaying || gShowingResult || gLoading) {
         clearSongListHeldKey();
         gSongListScroll.animating = false;
-        stopSongListAnimationTimer();
         return;
     }
     const auto now = std::chrono::steady_clock::now();
@@ -2287,19 +2281,21 @@ void tickSongListAnimations() {
         const auto nextRepeat = std::max(gSongListNextRepeat + songListRepeatInterval * dueSteps,
             now + std::chrono::milliseconds(1));
         selectionChanged = navigateSongList(gSongListHeldKey == VK_DOWN ? 1 : -1, dueSteps,
-            std::chrono::ceil<std::chrono::milliseconds>(nextRepeat - now));
+            std::chrono::ceil<std::chrono::milliseconds>(nextRepeat - now) + songListRepeatLead);
         if (selectionChanged) gSongListNextRepeat = nextRepeat;
         else clearSongListHeldKey();
     }
     const bool positionChanged = std::abs(gSongListScroll.position - previousPosition) >= 0.0001;
     gSongListScroll.rebaseCycles(ListView_GetItemCount(gList));
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // The LR2 scene covers the list, and the select loop draws that scene on this same frame.
+    if (gLr2SelectActive) return;
+#endif
     if (positionChanged || selectionChanged) {
         InvalidateRect(gList, nullptr, FALSE);
         UpdateWindow(gList);
     }
     if (carouselActive) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
-    if (gSongListScroll.animating || carouselActive || gSongListHeldKey) scheduleSongListAnimationTimer();
-    else stopSongListAnimationTimer();
 }
 
 bool cycleSelectedVariant(int delta) {
@@ -2587,7 +2583,6 @@ void showBrowseView() {
     gSongListScroll.snap(static_cast<double>(std::max(0, ListView_GetNextItem(gList, -1, LVNI_SELECTED))));
     gSongListRenderWindowStart = songListInvalidRenderWindow;
     gSongListRenderWindowSize = 0;
-    stopSongListAnimationTimer();
     restorePracticeNotes();
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
@@ -2658,7 +2653,6 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     if(!bms::gameplayModeAllowed(gCharts[index])){setStatus(bms::gameplayModeBlockReason(gCharts[index]));return;}
     clearSongListHeldKey();
     gSongListScroll.animating = false;
-    stopSongListAnimationTimer();
     const auto path = gCharts[static_cast<size_t>(index)].path;
     std::error_code sourceError;
     if(!std::filesystem::is_regular_file(path,sourceError)){setStatus(L"채보가 이동되었거나 라이브러리가 연결되지 않았습니다. F5로 새로고침하세요.");return;}
@@ -4816,7 +4810,7 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
         }
     }
     if (message == WM_KEYUP && (wParam == VK_UP || wParam == VK_DOWN)) {
-        if (gSongListHeldKey == wParam) { clearSongListHeldKey(); scheduleSongListAnimationTimer(); }
+        if (gSongListHeldKey == wParam) clearSongListHeldKey();
         return 0;
     }
     // Give the list the full client width without a scrollbar gutter.
@@ -4833,17 +4827,17 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
             const auto now = std::chrono::steady_clock::now();
             const UINT direction = static_cast<UINT>(wParam);
             clearSongListHeldKey();
-            const bool moved = navigateSongList(direction == VK_DOWN ? 1 : -1, 1, songListRepeatInitialDelay);
+            const bool moved = navigateSongList(direction == VK_DOWN ? 1 : -1, 1,
+                songListRepeatInitialDelay + songListRepeatLead);
             if (moved) {
                 gSongListHeldKey = direction;
                 gSongListNextRepeat = now + songListRepeatInitialDelay;
-                scheduleSongListAnimationTimer();
             }
         }
         return 0;
     }
     if (message == WM_KILLFOCUS || message == WM_CANCELMODE || message == WM_CAPTURECHANGED) {
-        if (gSongListHeldKey) { clearSongListHeldKey(); scheduleSongListAnimationTimer(); }
+        clearSongListHeldKey();
     }
     if(message==WM_MOUSEWHEEL&&!gLoading&&!gPlaying&&!gShowingResult&&ListView_GetItemCount(window)>1&&GET_WHEEL_DELTA_WPARAM(wParam)!=0)
         gAudio.triggerEffect(L"songlistscroll");
