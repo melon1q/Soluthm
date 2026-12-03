@@ -291,7 +291,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         if (header->hwndFrom == gList && header->code == LVN_KEYDOWN) {
             const auto key = reinterpret_cast<NMLVKEYDOWN*>(lParam)->wVKey;
-            if((key==VK_BACK||key==VK_ESCAPE)&&navigateSongFolder(true))return 0;
+            if(key==VK_ESCAPE&&navigateSongFolder(true))return 0;
             if (key == VK_UP || key == VK_DOWN) gAudio.triggerEffect(L"songlistscroll");
             if (key == VK_RETURN) { gAudio.triggerEffect(L"click"); startSelectedChartFromEnter(); return 0; }
         }
@@ -300,7 +300,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     case WM_KEYDOWN:
         if(gSongInfoVisible){if(wParam==VK_ESCAPE){gSongInfoVisible=false;ShowWindow(gList,SW_SHOWNA);InvalidateRect(window,nullptr,FALSE);}return 0;}
-        if((wParam==VK_BACK||wParam==VK_ESCAPE)&&navigateSongFolder(true))return 0;
+        if(wParam==VK_ESCAPE&&navigateSongFolder(true))return 0;
     if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gLoading) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -333,14 +333,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if ((wParam == VK_RETURN || wParam == VK_ESCAPE) && (lParam & (1LL << 30)) == 0) { requestResultExit(); return 0; }
             return 0;
         } else {
-            if (wParam == VK_TAB) {
-                if ((lParam & (1LL << 30)) == 0) cycleKeyModeFilter();
-                return 0;
-            }
-            if (wParam == 'S') {
-                if ((lParam & (1LL << 30)) == 0) toggleSongSort();
-                return 0;
-            }
             if (wParam == VK_RETURN) { gAudio.triggerEffect(L"click"); startSelectedChartFromEnter(); return 0; }
         }
         break;
@@ -387,6 +379,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_ACTIVATEAPP:
         if (!wParam) {
+            releaseControls(); // no key-up will arrive
             // The play does not wait in the background: it stops (a no-input benchmark keeps running). A song
             // still loading starts only once the window is back.
             if (gPlaying && !gPaused && !gNoInputBenchmark) PostMessageW(window, WM_PLAY_FOCUS_LOST, 0, 0);

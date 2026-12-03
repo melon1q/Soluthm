@@ -1,10 +1,6 @@
 // The beatoraja controls: keyboard messages become logical buttons (LogicalInput.h) and its commands run
 // the engine's own functions. Lanes are still judged where they always were (keyLane -> pressLane).
-// Included by Main.cpp after the gameplay files.
-
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-bool lr2PlayInputLocked(); // Lr2SelectHost.inl, included later
-#endif
+// Included by Main.cpp just before the window procedure, after every function the commands run.
 
 std::int64_t controlNow() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -17,6 +13,22 @@ bool allNotesJudged() {
     for (std::size_t i = gMissScanIndex; i < notes.size() && i < gHit.size(); ++i)
         if (!gHit[i]) return false;
     return std::none_of(gHolds.begin(), gHolds.end(), [](const LongNoteHold& hold) { return hold.active(); });
+}
+
+// The song list itself is what the player is looking at (no popup, search typing or information panel).
+bool onSelectScreen() {
+    return !gPlaying && !gShowingResult && !gLoading && gList && !gSettingsWindow && !gPracticeWindow &&
+        !gStartupSplash && !gCapturingBindings && !gControllerConfiguring && !gKeyConfigWindow && !gSkinSelectWindow &&
+        !gSongInfoVisible && !gLr2SearchEditing;
+}
+
+// A chosen song is fading the select skin out: nothing moves any more.
+bool selectFading() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    return gLr2SelectFadeAt != std::chrono::steady_clock::time_point{};
+#else
+    return false;
+#endif
 }
 
 bms::input::Screen controlScreen() {
@@ -32,7 +44,7 @@ bms::input::Screen controlScreen() {
     }
     // The wait before the song takes the play's controls, so hi-speed and cover can be set there.
     if (gLoading && gLoadResult.playback) return gLoadCancelled ? Screen::Other : Screen::Play;
-    return Screen::Other;
+    return onSelectScreen() && !selectFading() ? Screen::Select : Screen::Other;
 }
 
 bms::ChartMode controlChartMode() {
@@ -55,6 +67,139 @@ std::optional<std::pair<bms::input::Button, unsigned>> controlButton(WPARAM key,
     const unsigned side = lane >= 8 ? 2u : 1u;
     if (lane % 8 == 0) return std::pair{pressed == laneScratchBKey(lane) ? Button::ScratchB : Button::ScratchA, side};
     return std::pair{bms::input::keyButton(lane % 8), side};
+}
+
+// The select screen plays every key mode with the 7KEY bindings, as beatoraja does.
+std::optional<bms::input::Button> selectButton(UINT pressed) {
+    using bms::input::Button;
+    if (pressed == 'Q') return Button::Start;
+    if (pressed == 'W') return Button::Select;
+    if (pressed == VK_UP) return Button::Up;
+    if (pressed == VK_DOWN) return Button::Down;
+    if (!pressed) return std::nullopt;
+    for (int lane = 0; lane < 8; ++lane) {
+        if (bms::laneKeyFor(gKeyProfiles, bms::ChartMode::SevenKey, lane) == pressed)
+            return lane ? bms::input::keyButton(lane) : Button::ScratchA;
+        if (!lane && bms::scratchBKeyFor(gKeyProfiles, bms::ChartMode::SevenKey, lane) == pressed) return Button::ScratchB;
+    }
+    return std::nullopt;
+}
+
+// The button each held key went down as: the screen (and with it the mapping) may change before it is let go.
+std::array<std::optional<std::pair<bms::input::Button, unsigned>>, 256> gKeyButtons;
+constexpr unsigned digitFiveSource = 4; // the 5 key stands in for START and SELECT together
+
+void pressControlKey(UINT key, bms::input::Button button, unsigned source, bms::input::Commands& out) {
+    if (key >= gKeyButtons.size() || gKeyButtons[key]) return;
+    gKeyButtons[key] = std::pair{button, source};
+    gControls.press(button, source, controlNow(), out);
+}
+void releaseControlKey(UINT key, bms::input::Commands& out) {
+    if (key >= gKeyButtons.size() || !gKeyButtons[key]) return;
+    const auto [button, source] = *std::exchange(gKeyButtons[key], std::nullopt);
+    gControls.release(button, source, controlNow(), out);
+}
+
+// ---- Select screen options (START / SELECT held)
+
+void optionChanged(const std::wstring& text) {
+    setStatus(text);
+    triggerSystemSound(bms::SystemSound::OptionChange);
+    InvalidateRect(gWindow, nullptr, FALSE);
+}
+
+void stepLaneOption(bool second, int direction) {
+    const int current = static_cast<int>(second ? gLaneOption2P : gLaneOption);
+    const int next = (current + (direction > 0 ? 1 : bms::laneOptionCount - 1)) % bms::laneOptionCount;
+    if (postSetting(second ? ID_LANE_OPTION_2P : ID_LANE_OPTION, next))
+        optionChanged(std::wstring(second ? L"2P 배치: " : L"1P 배치: ") + bms::laneOptionName(static_cast<bms::LaneOption>(next)));
+}
+
+void stepGauge() {
+    const int next = (static_cast<int>(gGrooveGaugeMode) + 1) % grooveGaugeModeCount;
+    if (postSetting(ID_GROOVE_GAUGE, next))
+        optionChanged(std::wstring(L"게이지: ") + grooveGaugeModeName(static_cast<GrooveGaugeMode>(next)));
+}
+
+void stepHiSpeedFix() {
+    static constexpr std::array<const wchar_t*, bms::hiSpeedFixCount> names{
+        L"Off", L"Start BPM", L"Max BPM", L"Main BPM", L"Min BPM", L"Constant"};
+    int count = bms::hiSpeedFixCount;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // Only the values the skin's picture shows (LR2 skins have five: OFF to MIN BPM, no CONSTANT).
+    const int shown = gLr2SelectActive && gLr2SelectScene ? gLr2SelectScene->buttonStates(55) : 0;
+    if (shown > 0) count = std::min(shown, count);
+#endif
+    const int current = static_cast<int>(gHiSpeedFix);
+    const int next = current + 1 >= count ? 0 : current + 1;
+    if (postSetting(ID_HI_SPEED_FIX, next))
+        optionChanged(std::wstring(L"HI-SPEED FIX: ") + names[static_cast<std::size_t>(next)]);
+}
+
+void stepTarget(bool forward) {
+    static constexpr std::array<const wchar_t*, bms::targetKindCount> names{
+        L"MY BEST", L"RANK AAA", L"RANK AA", L"RANK A", L"DEFAULT"};
+    gTargetKind = bms::nextTargetKind(gTargetKind, forward);
+    saveDisplaySettings();
+    optionChanged(std::wstring(L"타깃: ") + names[static_cast<std::size_t>(gTargetKind)]);
+}
+
+void toggleBga() {
+    static int remembered = 50;
+    if (gBgaBrightness > 0) remembered = gBgaBrightness;
+    const int next = gBgaBrightness > 0 ? 0 : remembered;
+    if (postSetting(ID_BGA_DARKNESS, next)) optionChanged(next ? L"BGA: 켜기" : L"BGA: 끄기");
+}
+
+void stepAutoJudge() {
+    static constexpr std::array<const wchar_t*, 3> names{L"Off", L"Suggest After Song", L"Realtime"};
+    const int next = (gAutoJudgeMode + 1) % 3;
+    if (postSetting(ID_AUTO_JUDGE_MODE, next))
+        optionChanged(std::wstring(L"자동 판정 조정: ") + names[static_cast<std::size_t>(next)]);
+}
+
+void stepNoteTiming(int direction) {
+    const int next = bms::clampOffsetMs(gTimingOffsets.displayMs + direction);
+    if (postSetting(ID_NOTE_DISPLAY_OFFSET, next))
+        optionChanged(L"노트 표시 타이밍: " + std::to_wstring(next) + L" ms");
+}
+
+// ---- Select screen actions
+
+void toggleReplaySlot() {
+    gSelectReplaySlot = gSelectReplaySlot == bms::ReplaySlot::Best ? bms::ReplaySlot::Last : bms::ReplaySlot::Best;
+    optionChanged(gSelectReplaySlot == bms::ReplaySlot::Best ? L"리플레이: 최고 기록" : L"리플레이: 최근 플레이");
+}
+
+// Key 7 on a chart: watch its replay, or play it when there is none.
+void watchOrPlaySelected() {
+    const int index = selectedIndex();
+    if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
+    const auto key = chartRecordId(gCharts[static_cast<std::size_t>(index)]).key;
+    auto data = replayStore().load(key, gSelectReplaySlot);
+    if (!data) data = replayStore().load(key, bms::ReplaySlot::Last);
+    if (data) beginSelectedChart(false, false, std::make_shared<const bms::ReplayData>(std::move(*data)));
+    else beginSelectedChart();
+}
+
+// Keys 1 / 3 / 5 / 7: a folder or settings row opens; a chart is played, practised, auto-played or watched.
+void runSelectKey(int key) {
+    gAudio.triggerEffect(L"click");
+    if (navigateSongFolder()) return;
+    if (key == 3) openPracticeSetup();
+    else if (key == 5) beginSelectedChart(false, true);
+    else if (key == 7) watchOrPlaySelected();
+    else beginSelectedChart();
+}
+
+void showSelectPanel([[maybe_unused]] int panel) {
+    if (panel) clearSongListHeldKey();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (!gLr2SelectActive) return;
+    if (panel) setLr2SelectPanel(panel);
+    else if (gLr2SelectPanel >= 1 && gLr2SelectPanel <= 3) setLr2SelectPanel(0);
+    InvalidateRect(gWindow, nullptr, FALSE);
+#endif
 }
 
 // ---- Hi-speed and lane cover while playing (and in the wait before the song)
@@ -176,6 +321,7 @@ void retryPlay(bool sameArrangement) {
 
 void runControlCommands(const bms::input::Commands& commands) {
     using bms::input::Action;
+    std::optional<int> panel; // the 5 key presses two buttons at once: only the last panel opens
     for (const auto& command : commands) {
         switch (command.action) {
         case Action::HiSpeed: changePlayHiSpeed(command.value); break;
@@ -185,9 +331,26 @@ void runControlCommands(const bms::input::Commands& commands) {
         case Action::Finish: finishPlayback(); break;
         case Action::RetryNew: gRetryRequest = 1; break;
         case Action::RetrySame: gRetryRequest = 2; break;
+        case Action::MoveStart: holdSongListMove(command.value); break;
+        case Action::MoveStop:
+            if (gSongListHeldKey == static_cast<UINT>(command.value > 0 ? VK_DOWN : VK_UP)) clearSongListHeldKey();
+            break;
+        case Action::SelectKey: runSelectKey(command.value); break;
+        case Action::FolderClose: navigateSongFolder(true); break;
+        case Action::ReplaySlot: toggleReplaySlot(); break;
+        case Action::Panel: panel = command.value; break;
+        case Action::LaneOption1: stepLaneOption(false, command.value); break;
+        case Action::LaneOption2: stepLaneOption(true, command.value); break;
+        case Action::Target: stepTarget(command.value > 0); break;
+        case Action::Gauge: stepGauge(); break;
+        case Action::HiSpeedFix: stepHiSpeedFix(); break;
+        case Action::Bga: toggleBga(); break;
+        case Action::AutoAdjust: stepAutoJudge(); break;
+        case Action::NoteTiming: stepNoteTiming(command.value); break;
         default: break;
         }
     }
+    if (panel) showSelectPanel(*panel);
 }
 
 void syncControlScreen(bms::input::Commands& commands) {
@@ -199,6 +362,11 @@ void syncControlScreen(bms::input::Commands& commands) {
 void tickControls() {
     bms::input::Commands commands;
     syncControlScreen(commands);
+    // START / SELECT let go while a dialog had the keyboard never sent their key-up.
+    if (gControls.screen() == bms::input::Screen::Select && gControls.modifierHeld())
+        for (const UINT key : {UINT{'Q'}, UINT{'W'}})
+            if (gKeyButtons[key] && (GetForegroundWindow() != gWindow || !(GetAsyncKeyState(static_cast<int>(key)) & 0x8000)))
+                releaseControlKey(key, commands);
     if (gControls.pending()) gControls.tick(controlNow(), commands);
     runControlCommands(commands);
 }
@@ -206,6 +374,7 @@ void tickControls() {
 // The window lost focus: no key-up will arrive for what is held.
 void releaseControls() {
     bms::input::Commands commands;
+    gKeyButtons = {};
     gControls.releaseAll(commands);
     runControlCommands(commands);
 }
@@ -218,6 +387,99 @@ bool playStartAllowed() {
     return !gControls.modifierHeld() && controlNow() >= gStartNotBefore;
 }
 
+// The function and number keys of the select screen. True when the key is one of them.
+bool runSelectFunctionKey(UINT key, bool press) {
+    switch (key) {
+    case '0': case '1': case '2': case '4': case '6': case '9': case VK_F1: case VK_F2: case VK_F4: case VK_F12: break;
+    default: return false;
+    }
+    if (!press) return true;
+    switch (key) {
+    case '0':
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if (gLr2SelectActive) { gLr2SearchEditing = true; InvalidateRect(gWindow, nullptr, FALSE); break; }
+#endif
+        setStatus(L"곡 검색은 LR2 선곡 스킨에서 쓸 수 있습니다.");
+        break;
+    case '1': cycleKeyModeFilter(); triggerSystemSound(bms::SystemSound::OptionChange); break;
+    case '2': cycleSongSort(true); triggerSystemSound(bms::SystemSound::OptionChange); break;
+    case '4': toggleReplaySlot(); break;
+    case '6': openKeyConfigScreen(); break;
+    case '9': showSelectedChartErrors(); break;
+    case VK_F1: postSetting(ID_RESOURCE_USAGE, gShowResourceUsage ? 0 : 1); break;
+    case VK_F2:
+        SendMessageW(gWindow, WM_COMMAND, ID_RESCAN, 0);
+        refreshDifficultyTables();
+        break;
+    case VK_F4: postSetting(ID_SCREEN_MODE, gScreenMode == 2 ? 0 : 2); break;
+    case VK_F12: openSkinSelectScreen(); break;
+    }
+    return true;
+}
+
+// The select screen. True when the message is dealt with; the arrows, wheel, Enter, Esc and 8 go on to
+// their usual handlers unless an option is being held.
+bool handleSelectMessage(const MSG& message) {
+    using bms::input::Button;
+    bms::input::Commands commands;
+    const bool locked =
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        lr2SelectInputLocked(WM_KEYDOWN) ||
+#endif
+        selectFading();
+    if (message.message == WM_MOUSEWHEEL) {
+        if (!gControls.modifierHeld()) return false;
+        static int remainder = 0;
+        remainder += GET_WHEEL_DELTA_WPARAM(message.wParam);
+        const int notches = remainder / WHEEL_DELTA;
+        remainder %= WHEEL_DELTA;
+        if (!locked && gControls.panel() == 1)
+            for (int i = 0; i < std::abs(notches); ++i) stepTarget(notches > 0);
+        return true;
+    }
+    const bool down = message.message == WM_KEYDOWN;
+    const bool repeated = down && (message.lParam & (1LL << 30)) != 0;
+    const UINT key = bms::physicalKey(message.wParam, message.lParam);
+    if (key == '5') {
+        if (!down) {
+            gControls.release(Button::Start, digitFiveSource, controlNow(), commands);
+            gControls.release(Button::Select, digitFiveSource, controlNow(), commands);
+        } else if (!repeated && !locked) {
+            gControls.press(Button::Start, digitFiveSource, controlNow(), commands);
+            gControls.press(Button::Select, digitFiveSource, controlNow(), commands);
+        }
+        runControlCommands(commands);
+        return true;
+    }
+    const auto button = selectButton(key);
+    if (button && (*button == Button::Up || *button == Button::Down)) {
+        const bool held = gControls.modifierHeld();
+        if (!down) releaseControlKey(key, commands);
+        else if (held && !repeated && !locked) pressControlKey(key, *button, 1, commands);
+        runControlCommands(commands);
+        return held;
+    }
+    // Letters never reach the list (its type-ahead) or the IME, whether or not they are bound.
+    const bool letter = (key >= 'A' && key <= 'Z') || (key >= VK_OEM_1 && key <= VK_OEM_102) || key == VK_SPACE;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    const bool skinKey = gLr2SelectActive && gLr2SelectScene && lightLr2SelectKey(message.message, message.wParam, message.lParam);
+#else
+    const bool skinKey = false;
+#endif
+    if (button) {
+        if (!down) releaseControlKey(key, commands);
+        else if (!repeated && !locked) pressControlKey(key, *button, 1, commands);
+        runControlCommands(commands);
+        return true;
+    }
+    if (letter || skinKey) {
+        if (!down) releaseControlKey(key, commands);
+        runControlCommands(commands);
+        return true;
+    }
+    return runSelectFunctionKey(key, down && !repeated && !locked && !gControls.modifierHeld());
+}
+
 // Called for every message before TranslateMessage. True when it is dealt with.
 bool handleControlMessage(MSG& message) {
     using bms::input::Screen;
@@ -228,6 +490,7 @@ bool handleControlMessage(MSG& message) {
     syncControlScreen(commands);
     runControlCommands(commands);
     commands.clear();
+    if (onSelectScreen()) return handleSelectMessage(message);
     const Screen screen = gControls.screen();
     const bool playScreen = screen == Screen::Play || screen == Screen::PlayAfterLastNote || screen == Screen::PlayEnding;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -248,11 +511,13 @@ bool handleControlMessage(MSG& message) {
         if (down && !repeated) stopPlay();
         return down;
     }
+    const UINT key = bms::physicalKey(message.wParam, message.lParam);
     const auto button = controlButton(message.wParam, message.lParam);
-    if (!button) return false;
-    if (down) gControls.press(button->first, button->second, controlNow(), commands);
-    else gControls.release(button->first, button->second, controlNow(), commands);
+    // A key held since another screen is let go as the button it went down as.
+    if (up) releaseControlKey(key, commands);
+    else if (button) pressControlKey(key, button->first, button->second, commands);
     runControlCommands(commands);
+    if (!button) return false;
     if (!playScreen) return false;
     const auto which = button->first;
     // Lanes go on to be judged, untranslated so a Korean IME composes nothing from them.

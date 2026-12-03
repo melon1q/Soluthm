@@ -73,20 +73,14 @@ int runPlayerLoop() {
                 continue;
             }
             if (!gPlaying && !gShowingResult && !gSettingsWindow && !gPracticeWindow && !gLoading &&
-                message.message == WM_KEYDOWN && message.wParam == VK_F1) {
-                if ((message.lParam & (1LL << 30)) == 0) showSelectedChartErrors();
-                continue;
-            }
-            if (!gPlaying && !gShowingResult && !gSettingsWindow && !gPracticeWindow && !gLoading &&
                 message.message == WM_KEYDOWN && message.wParam == VK_RETURN) {
                 if ((message.lParam & (1LL << 30)) == 0) {
                     gAudio.triggerEffect(L"click");
-                    startSelectedChartFromEnter(); // Shift = practice, Ctrl = autoplay.
+                    startSelectedChartFromEnter();
                 }
                 continue;
             }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-            if (handleSelectButtonMessage(message)) continue;
             const bool typingSearch = gLr2SearchEditing; // Esc then clears the search word.
 #else
             const bool typingSearch = false;
@@ -114,9 +108,6 @@ int runPlayerLoop() {
             if (!latencyFrame && (gPaused || !gFramePacer.due())) retryPendingGpuOutput();
         }
         if (!gPlaying && !gShowingResult && !gLoading) {
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-            releaseLostSelectButtons();
-#endif
             tickBrowseMedia();
             // Select frames follow the select FPS setting (60, 120 or the monitor), not the play frame target.
             // The same clock drives held UP/DOWN and the list slide, so the list moves before it is drawn.
@@ -176,8 +167,9 @@ int runPlayerLoop() {
         } else {
             const bool hasPeriodicBrowseWork = gSongPreviewEnabled || selectSceneAnimating() ||
                 (!gPlaying && !gShowingResult && !gLoading && songListMoving());
-            const DWORD waitMs = hasPeriodicBrowseWork ? std::min<DWORD>(33, gSelectFrameClock.waitMilliseconds(SelectFrameClock::Clock::now())) :
+            DWORD waitMs = hasPeriodicBrowseWork ? std::min<DWORD>(33, gSelectFrameClock.waitMilliseconds(SelectFrameClock::Clock::now())) :
                 gShowResourceUsage ? 500 : INFINITE;
+            if (gControls.pending()) waitMs = std::min<DWORD>(waitMs, 10); // a held option button repeats
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (gShowResourceUsage && !hasPeriodicBrowseWork && waitResult == WAIT_TIMEOUT) {
                 gSystemResources.sample();

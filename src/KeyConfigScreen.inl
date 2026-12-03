@@ -268,6 +268,7 @@ bool keyConfigOwns(HWND window) {
 void openKeyConfigScreen() {
     if (gPlaying || gLoading || gShowingResult) return;
     if (gKeyConfigWindow) { SetForegroundWindow(gKeyConfigWindow); return; }
+    releaseControls(); // the popup takes the keyboard
     static bool registered = false;
     if (!registered) {
         WNDCLASSW type{};

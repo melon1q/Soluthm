@@ -12,8 +12,6 @@ constexpr std::array<int,3> lr2VolumeChannels{0,2,1}; // LR2 master, keys, BGM.
 // When each LR2 key (1P 0-9, 2P 10-19) went down on the select screen, and its virtual key.
 std::array<Lr2SelectClock::time_point,20> gLr2KeyDown{};
 std::array<UINT,20> gLr2KeyVk{};
-// START (Q) and SELECT (W) held on the select screen, as on an arcade controller.
-bool gSelectStartHeld{},gSelectSelectHeld{};
 
 void finishLr2SliderDrag() {
     if(!gLr2SliderDrag)return;
@@ -31,7 +29,6 @@ void resetLr2SelectControls() {
     gLr2PanelOpened={};
     gLr2PanelClosed={};
     gLr2KeyDown={};
-    gSelectStartHeld=gSelectSelectHeld=false;
     gLr2SearchEditing=false;
 }
 
@@ -571,45 +568,6 @@ void setLr2SelectPanel(int panel) {
     triggerSystemSound(panel?bms::SystemSound::OptionOpen:bms::SystemSound::OptionClose);
 }
 
-// A held button keeps its option panel open: START panel 1, SELECT panel 2 (beatoraja's panel states).
-// The later press wins; letting it go returns to the other button's panel if that one is still down.
-void holdSelectButton(bool start,bool down) {
-    bool& held=start?gSelectStartHeld:gSelectSelectHeld;
-    if(held==down)return; // Key repeat, or a release of a press that was never taken.
-    held=down;
-    const int panel=start?1:2;
-    if(down)setLr2SelectPanel(panel);
-    else if(gLr2SelectPanel==panel)setLr2SelectPanel((start?gSelectSelectHeld:gSelectStartHeld)?3-panel:0);
-    InvalidateRect(gWindow,nullptr,FALSE);
-}
-
-// Q / W, taken in the message loop before TranslateMessage so that no character reaches the list or the
-// IME. In Korean IME mode the key arrives as VK_PROCESSKEY, so the scan code names it.
-bool handleSelectButtonMessage(const MSG& message) {
-    if(message.message!=WM_KEYDOWN&&message.message!=WM_KEYUP)return false;
-    WPARAM key=message.wParam;
-    if(key==VK_PROCESSKEY)key=MapVirtualKeyW((static_cast<UINT>(message.lParam)>>16)&0xff,MAPVK_VSC_TO_VK);
-    if(key!='Q'&&key!='W')return false;
-    const bool start=key=='Q';
-    if(message.message==WM_KEYUP) {
-        if(!(start?gSelectStartHeld:gSelectSelectHeld))return false;
-        holdSelectButton(start,false);
-        return true;
-    }
-    if(!gLr2SelectActive||!gLr2SelectScene||gLoading||gPlaying||gShowingResult||gSongInfoVisible||gSettingsWindow||
-       gLr2SearchEditing)return false;
-    if((GetKeyState(VK_CONTROL)|GetKeyState(VK_MENU))&0x8000)return false;
-    if(!lr2SelectInputLocked(WM_KEYDOWN)&&!(message.lParam&(1LL<<30)))holdSelectButton(start,true);
-    return true;
-}
-
-// A key released while another window had focus never sent its key-up.
-void releaseLostSelectButtons() {
-    const bool foreground=GetForegroundWindow()==gWindow;
-    if(gSelectStartHeld&&(!foreground||!(GetAsyncKeyState('Q')&0x8000)))holdSelectButton(true,false);
-    if(gSelectSelectHeld&&(!foreground||!(GetAsyncKeyState('W')&0x8000)))holdSelectButton(false,false);
-}
-
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
@@ -644,6 +602,21 @@ bool lr2SearchInput(UINT message,WPARAM wParam) {
     return message==WM_KEYUP||message==WM_SYSCHAR;
 }
 
+// Starts or ends the LR2 key timer a lane key stands for. False when the key stands for none.
+bool lightLr2SelectKey(UINT message,WPARAM wParam,LPARAM lParam) {
+    const int key=lr2SelectKey(wParam,lParam);
+    if(key<0)return false;
+    auto& down=gLr2KeyDown[static_cast<std::size_t>(key)];
+    if(message==WM_KEYUP)down={};
+    else if(down==Lr2SelectClock::time_point{}) {
+        down=Lr2SelectClock::now();
+        gLr2KeyVk[static_cast<std::size_t>(key)]=wParam==VK_SHIFT?
+            MapVirtualKeyW((static_cast<UINT>(lParam)>>16)&0xff,MAPVK_VSC_TO_VK_EX):static_cast<UINT>(wParam);
+    }
+    InvalidateRect(gWindow,nullptr,FALSE);
+    return true;
+}
+
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
         finishLr2SliderDrag();
@@ -653,17 +626,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SearchEditing&&lr2SearchInput(message,wParam))return true;
     // Lane keys only light the skin's key timers; the keys keep their usual meaning.
     if(message==WM_KEYDOWN||message==WM_KEYUP) {
-        const int key=lr2SelectKey(wParam,lParam);
-        if(key>=0) {
-            auto& down=gLr2KeyDown[static_cast<std::size_t>(key)];
-            if(message==WM_KEYUP)down={};
-            else if(down==Lr2SelectClock::time_point{}) {
-                down=Lr2SelectClock::now();
-                gLr2KeyVk[static_cast<std::size_t>(key)]=wParam==VK_SHIFT?
-                    MapVirtualKeyW((static_cast<UINT>(lParam)>>16)&0xff,MAPVK_VSC_TO_VK_EX):static_cast<UINT>(wParam);
-            }
-            InvalidateRect(gWindow,nullptr,FALSE);
-        }
+        lightLr2SelectKey(message,wParam,lParam);
         return false;
     }
     if(message==WM_MOUSEWHEEL) {
@@ -730,7 +693,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
             else if(id==12){cycleSongSort(control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             else if(id==15)beginSelectedChart();
             else if(id==16)beginSelectedChart(false,true); // Autoplay.
-            else if(id==19)startSelectedReplay(bms::ReplaySlot::Best,true);
+            else if(id==19)startSelectedReplay(gSelectReplaySlot,true);
             else if(id==13||id==14) {
                 // LR2/beatoraja: 13 is KEY CONFIG, 14 is SKIN SELECT.
                 resetLr2SelectControls();

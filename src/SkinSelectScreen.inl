@@ -304,6 +304,7 @@ bool skinSelectOwns(HWND window) {
 void openSkinSelectScreen() {
     if (gPlaying || gLoading || gShowingResult) return;
     if (gSkinSelectWindow) { SetForegroundWindow(gSkinSelectWindow); return; }
+    releaseControls(); // the popup takes the keyboard
     ensureLr2SkinsScanned();
     static bool registered = false;
     if (!registered) {
@@ -335,6 +336,7 @@ void openSkinSelectScreen() {
     syncSkinSelect();
 }
 #else
+HWND gSkinSelectWindow{}; // never opened without LR2 skins
 void openSkinSelectScreen() {}
 bool skinSelectOwns(HWND) { return false; }
 #endif

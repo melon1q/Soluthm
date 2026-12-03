@@ -301,6 +301,7 @@ bms::SongSort gSongSort{ bms::SongSort::Title }; // LR2 button 12; Title is the 
 // it, ignoring case. Kept while the game runs, not saved. gLr2SearchEditing: the player is typing it.
 std::wstring gSongSearch;
 bool gLr2SearchEditing{};
+bms::ReplaySlot gSelectReplaySlot{ bms::ReplaySlot::Best }; // what key 7 watches
 bms::TargetKind gTargetKind{ bms::TargetKind::MyBest };
 // 1P lane option for the next play, and the one the current play was arranged with.
 bms::LaneOption gLaneOption{ bms::LaneOption::Off }, gPlayLaneOption{ bms::LaneOption::Off };
@@ -1943,6 +1944,7 @@ void showSelectedChartErrors() {
     }
     if (details.empty()) details = L"확인된 오류가 없습니다.";
     const auto title = L"곡 오류 정보 — " + chart.title;
+    releaseControls(); // the box takes the keyboard
     MessageBoxW(gWindow, details.c_str(), title.c_str(), MB_OK | (chart.playable ? MB_ICONINFORMATION : MB_ICONWARNING));
 }
 
@@ -2335,6 +2337,16 @@ bool navigateSongList(int direction, int steps, std::chrono::milliseconds durati
     return selectSongListRow(next, virtualRow, false, duration);
 }
 
+// Moves one row now and keeps moving while held (the arrows and the scratch).
+void holdSongListMove(int direction) {
+    const auto now = std::chrono::steady_clock::now();
+    clearSongListHeldKey();
+    if (navigateSongList(direction, 1, songListRepeatInitialDelay + songListRepeatLead)) {
+        gSongListHeldKey = direction > 0 ? VK_DOWN : VK_UP;
+        gSongListNextRepeat = now + songListRepeatInitialDelay;
+    }
+}
+
 void tickSongListAnimations() {
     if (!gWindow || !gList) return;
     if (gPlaying || gShowingResult || gLoading) {
@@ -2714,10 +2726,9 @@ void showBrowseView() {
     RedrawWindow(gWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
-// Enter starts the selected chart, Shift+Enter opens practice and Ctrl+Enter starts it as autoplay.
+// Enter and a row's own activation. Nothing starts while START / SELECT choose options.
 void startSelectedChartFromEnter() {
-    if (GetKeyState(VK_SHIFT) & 0x8000) openPracticeSetup();
-    else beginSelectedChart(false, (GetKeyState(VK_CONTROL) & 0x8000) != 0);
+    if (!gControls.modifierHeld()) beginSelectedChart();
 }
 
 void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing) {
@@ -2944,7 +2955,6 @@ RECT playBgaCanvas() noexcept {
 #include "GameplayInput.inl"
 
 #include "PlaybackFrame.inl"
-#include "ControlHost.inl"
 
 void drawText(HDC dc, const std::wstring& text, int x, int y, COLORREF color, HFONT font = nullptr) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -4733,14 +4743,14 @@ bool handleFolderKey(UINT message, WPARAM key, LPARAM flags) {
     if (key == VK_PROCESSKEY) key = MapVirtualKeyW((static_cast<UINT>(flags) >> 16) & 0xff, MAPVK_VSC_TO_VK);
     if (key != VK_LEFT && key != VK_RIGHT && key != '8') return false;
     if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow || gLoading || gSongInfoVisible) return false;
-    if ((GetKeyState(VK_CONTROL) | GetKeyState(VK_MENU)) & 0x8000) return false;
+    if (GetKeyState(VK_MENU) & 0x8000) return false; // Ctrl and Shift are the scratch
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if (gLr2SearchEditing) return false;
 #endif
     if (message == WM_KEYUP) return key == '8';
-#ifdef BMS_ENABLE_SKIN_BINDINGS
     // As in beatoraja, these keys do nothing while START or SELECT is held.
-    if (gSelectStartHeld || gSelectSelectHeld) return true;
+    if (gControls.modifierHeld()) return true;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
     // Nothing moves while the select scene still ignores input or is fading toward a song.
     if (lr2SelectInputLocked(WM_KEYDOWN) || gLr2SelectFadeAt != std::chrono::steady_clock::time_point{}) return true;
 #endif
@@ -4756,25 +4766,10 @@ bool handleFolderKey(UINT message, WPARAM key, LPARAM flags) {
 bool handleBrowseShortcut(UINT message, WPARAM key, LPARAM flags) {
     if (message != WM_KEYDOWN && message != WM_KEYUP) return false;
     if (handleFolderKey(message, key, flags)) return true;
-    if (key == VK_F8) {
-        if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
-        if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
-        if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && !gLoading) toggleSelectedFavorite();
-        return true;
-    }
-    // F6 / F7 watch the selected chart's best or latest replay.
-    if (key == VK_F6 || key == VK_F7) {
-        if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
-        if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
-        if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && !gLoading)
-            startSelectedReplay(key == VK_F6 ? bms::ReplaySlot::Best : bms::ReplaySlot::Last);
-        return true;
-    }
-    const int command = key == VK_SPACE ? ID_SETTINGS : key == VK_F2 ? ID_OPEN : key == VK_F5 ? ID_RESCAN : 0;
-    if (!command || gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
-    if ((GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) || (GetKeyState(VK_SHIFT) & 0x8000)) return false;
-    if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && (!gLoading || command == ID_SETTINGS))
-        SendMessageW(gWindow, WM_COMMAND, command, 0);
+    if (key != VK_F8 && key != VK_F9) return false;
+    if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
+    if (GetKeyState(VK_MENU) & 0x8000) return false;
+    if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && !gLoading) toggleSelectedFavorite();
     return true;
 }
 
@@ -4923,26 +4918,8 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
         return 0;
     }
     // Give the list the full client width without a scrollbar gutter.
-    if (message == WM_KEYDOWN && !gLoading && wParam == VK_TAB) {
-        if ((lParam & (1LL << 30)) == 0) cycleKeyModeFilter();
-        return 0;
-    }
-    if (message == WM_KEYDOWN && !gLoading && wParam == 'S') {
-        if ((lParam & (1LL << 30)) == 0) toggleSongSort();
-        return 0;
-    }
     if (message == WM_KEYDOWN && !gLoading && (wParam == VK_UP || wParam == VK_DOWN)) {
-        if ((lParam & (1LL << 30)) == 0) {
-            const auto now = std::chrono::steady_clock::now();
-            const UINT direction = static_cast<UINT>(wParam);
-            clearSongListHeldKey();
-            const bool moved = navigateSongList(direction == VK_DOWN ? 1 : -1, 1,
-                songListRepeatInitialDelay + songListRepeatLead);
-            if (moved) {
-                gSongListHeldKey = direction;
-                gSongListNextRepeat = now + songListRepeatInitialDelay;
-            }
-        }
+        if ((lParam & (1LL << 30)) == 0) holdSongListMove(wParam == VK_DOWN ? 1 : -1);
         return 0;
     }
     if (message == WM_KILLFOCUS || message == WM_CANCELMODE || message == WM_CAPTURECHANGED) {
@@ -5025,6 +5002,7 @@ LRESULT handleCustomDraw(LPARAM lParam) {
 }
 
 #include "SettingsFolderHost.inl"
+#include "ControlHost.inl"
 #include "PlayerWindow.inl"
 
 } // namespace
