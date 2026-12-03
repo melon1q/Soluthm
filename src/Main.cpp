@@ -1919,7 +1919,7 @@ void updateSelection() {
         return;
     }
     setText(gInfo, replayStore().exists(chartRecordId(gCharts[static_cast<size_t>(index)]).key) ?
-        L"리플레이 보기: F6 최고 기록 · F7 최근 플레이" : L"");
+        L"리플레이 보기: 7번 건반 · 최고 기록/최근 플레이 전환: 6번 건반" : L"");
     InvalidateRect(gList, nullptr, FALSE);
     InvalidateRect(gWindow, nullptr, FALSE);
 }

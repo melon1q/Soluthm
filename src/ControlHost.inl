@@ -89,15 +89,24 @@ std::optional<bms::input::Button> selectButton(UINT pressed) {
 std::array<std::optional<std::pair<bms::input::Button, unsigned>>, 256> gKeyButtons;
 constexpr unsigned digitFiveSource = 4; // the 5 key stands in for START and SELECT together
 
-void pressControlKey(UINT key, bms::input::Button button, unsigned source, bms::input::Commands& out) {
-    if (key >= gKeyButtons.size() || gKeyButtons[key]) return;
-    gKeyButtons[key] = std::pair{button, source};
-    gControls.press(button, source, controlNow(), out);
-}
 void releaseControlKey(UINT key, bms::input::Commands& out) {
     if (key >= gKeyButtons.size() || !gKeyButtons[key]) return;
     const auto [button, source] = *std::exchange(gKeyButtons[key], std::nullopt);
     gControls.release(button, source, controlNow(), out);
+}
+// A new press (not the keyboard's repeat) of a key still marked as held: its key-up went elsewhere.
+void pressControlKey(UINT key, bms::input::Button button, unsigned source, bool repeated, bms::input::Commands& out) {
+    if (key >= gKeyButtons.size()) return;
+    if (!repeated) releaseControlKey(key, out);
+    if (gKeyButtons[key]) return;
+    gKeyButtons[key] = std::pair{button, source};
+    gControls.press(button, source, controlNow(), out);
+}
+bool gDigitFiveHeld{};
+void releaseDigitFive(bms::input::Commands& out) {
+    if (!std::exchange(gDigitFiveHeld, false)) return;
+    gControls.release(bms::input::Button::Start, digitFiveSource, controlNow(), out);
+    gControls.release(bms::input::Button::Select, digitFiveSource, controlNow(), out);
 }
 
 // ---- Select screen options (START / SELECT held)
@@ -367,6 +376,9 @@ void tickControls() {
         for (const UINT key : {UINT{'Q'}, UINT{'W'}})
             if (gKeyButtons[key] && (GetForegroundWindow() != gWindow || !(GetAsyncKeyState(static_cast<int>(key)) & 0x8000)))
                 releaseControlKey(key, commands);
+    if (gDigitFiveHeld && gControls.screen() == bms::input::Screen::Select &&
+        (GetForegroundWindow() != gWindow || !(GetAsyncKeyState('5') & 0x8000)))
+        releaseDigitFive(commands);
     if (gControls.pending()) gControls.tick(controlNow(), commands);
     runControlCommands(commands);
 }
@@ -375,6 +387,7 @@ void tickControls() {
 void releaseControls() {
     bms::input::Commands commands;
     gKeyButtons = {};
+    gDigitFiveHeld = false;
     gControls.releaseAll(commands);
     runControlCommands(commands);
 }
@@ -390,7 +403,9 @@ bool playStartAllowed() {
 // The function and number keys of the select screen. True when the key is one of them.
 bool runSelectFunctionKey(UINT key, bool press) {
     switch (key) {
-    case '0': case '1': case '2': case '4': case '6': case '9': case VK_F1: case VK_F2: case VK_F4: case VK_F12: break;
+    // 3 and 7 do nothing, but must not reach the list's type-ahead either.
+    case '0': case '1': case '2': case '3': case '4': case '6': case '7': case '9':
+    case VK_F1: case VK_F2: case VK_F4: case VK_F12: break;
     default: return false;
     }
     if (!press) return true;
@@ -441,10 +456,10 @@ bool handleSelectMessage(const MSG& message) {
     const bool repeated = down && (message.lParam & (1LL << 30)) != 0;
     const UINT key = bms::physicalKey(message.wParam, message.lParam);
     if (key == '5') {
-        if (!down) {
-            gControls.release(Button::Start, digitFiveSource, controlNow(), commands);
-            gControls.release(Button::Select, digitFiveSource, controlNow(), commands);
-        } else if (!repeated && !locked) {
+        if (!down) releaseDigitFive(commands);
+        else if (!repeated && !locked) {
+            releaseDigitFive(commands);
+            gDigitFiveHeld = true;
             gControls.press(Button::Start, digitFiveSource, controlNow(), commands);
             gControls.press(Button::Select, digitFiveSource, controlNow(), commands);
         }
@@ -455,7 +470,7 @@ bool handleSelectMessage(const MSG& message) {
     if (button && (*button == Button::Up || *button == Button::Down)) {
         const bool held = gControls.modifierHeld();
         if (!down) releaseControlKey(key, commands);
-        else if (held && !repeated && !locked) pressControlKey(key, *button, 1, commands);
+        else if (held && !repeated && !locked) pressControlKey(key, *button, 1, false, commands);
         runControlCommands(commands);
         return held;
     }
@@ -468,7 +483,7 @@ bool handleSelectMessage(const MSG& message) {
 #endif
     if (button) {
         if (!down) releaseControlKey(key, commands);
-        else if (!repeated && !locked) pressControlKey(key, *button, 1, commands);
+        else if (!repeated && !locked) pressControlKey(key, *button, 1, false, commands);
         runControlCommands(commands);
         return true;
     }
@@ -494,7 +509,8 @@ bool handleControlMessage(MSG& message) {
     const Screen screen = gControls.screen();
     const bool playScreen = screen == Screen::Play || screen == Screen::PlayAfterLastNote || screen == Screen::PlayEnding;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if (playScreen && gLoading && lr2PlayInputLocked()) return true;
+    // The skin's start lock holds back presses only: a key let go during it must not stay held.
+    if (!up && playScreen && gLoading && lr2PlayInputLocked()) return true;
 #endif
     if (wheel) {
         if (screen != Screen::Play) return false;
@@ -515,7 +531,7 @@ bool handleControlMessage(MSG& message) {
     const auto button = controlButton(message.wParam, message.lParam);
     // A key held since another screen is let go as the button it went down as.
     if (up) releaseControlKey(key, commands);
-    else if (button) pressControlKey(key, button->first, button->second, commands);
+    else if (button) pressControlKey(key, button->first, button->second, repeated, commands);
     runControlCommands(commands);
     if (!button) return false;
     if (!playScreen) return false;
