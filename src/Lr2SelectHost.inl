@@ -357,7 +357,9 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         } else {
             wchar_t label[1024]{};
             ListView_GetItemText(gList,row,1,label,1024);
-            visual.title=label;visual.body=1;visual.highlight=item.lParam==bms::ui::settingsRowId;
+            visual.title=label;
+            // Categories and setting rows inside SETTINGS use the song bar; the other rows the folder bar.
+            visual.body=item.lParam<bms::ui::settingsRowId?0:1;
         }
     }
     return frame;
