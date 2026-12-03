@@ -2,7 +2,8 @@
 void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int height,PracticeMode practiceSettings) {
     gPlaybackJob.begin(path);gPlaybackJob.selected=gPlaybackLoadStarted;const auto generation=gPlaybackJob.generation;
     const auto replay=gReplay;
-    gLoadWorker=std::thread([path,width,height,practiceSettings,generation,replay,loader=gAudio.makeSongLoader()]() mutable {
+    const auto retry=gRetry;
+    gLoadWorker=std::thread([path,width,height,practiceSettings,generation,replay,retry,loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
@@ -13,6 +14,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
 #endif
             // A replay needs the #RANDOM branches and random chart options of the recorded play.
             if(replay)parser.useSeeds(replay->controlSeed,replay->optionSeed);
+            else if(retry)parser.useSeeds(retry->controlSeed,retry->optionSeed);
             auto parsed=parser.parse(path).chart;
             gPlaybackJob.parseMs=PlaybackLoadJob::elapsed(begin);
             if(!bms::gameplayModeAllowed(parsed))gPlaybackJob.error=bms::gameplayModeBlockReason(parsed);

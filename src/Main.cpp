@@ -34,6 +34,7 @@ bool skinGearForMode(int gearMode);
 #include "DifficultyTableFetch.h"
 #include "KeyProfiles.h"
 #include "KeyLaneMap.h"
+#include "LogicalInput.h"
 #include "SongCatalog.h"
 #include "ChartRules.h"
 #include "ResolutionScale.h"
@@ -253,15 +254,12 @@ constexpr UINT WM_RML_SETTINGS_NAVIGATE = WM_APP + 43;
 constexpr UINT WM_RML_SETTINGS_FALLBACK = WM_APP + 44;
 constexpr UINT WM_RML_SETTINGS_ACTION = WM_APP + 46;
 constexpr UINT WM_ACCURACY_RESTART=WM_APP+47;
+constexpr UINT WM_PLAY_RETRY=WM_APP+112,WM_PLAY_FOCUS_LOST=WM_APP+113;
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
 constexpr int ID_SEPARATOR_OPACITY=1096;
 int gSeparatorOpacity=100;
 constexpr int ID_RESULT_NEXT = 1250;
-constexpr int ID_PAUSE_RESUME = 1251;
-constexpr int ID_PAUSE_RESTART = 1252;
-constexpr int ID_PAUSE_QUIT = 1253;
-constexpr int ID_PAUSE_PRACTICE = 1254;
 constexpr int ID_SUMMARY_FPS = 1260;
 constexpr int ID_SUMMARY_BGA = 1261;
 constexpr int ID_SUMMARY_SPEED = 1262;
@@ -342,9 +340,7 @@ int gPracticeStage{}, gPracticeBoundary{}, gPracticeNotesChartIndex = -1;
 std::vector<bms::Note> gPracticeOriginalNotes;
 double gPracticeOriginalDuration{};
 HWND gResultNext{};
-std::array<HWND, 4> gPauseButtons{};
 std::wstring gPracticePresetSection;
-size_t gPauseSelection{};
 HWND gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
 HWND gSettingsPreviewOverlay{};
 HWND gFpsChoice{}, gSpeedChoice{}, gJudgementChoice{}, gNoteHeightChoice{}, gGrooveGaugeChoice{};
@@ -624,9 +620,21 @@ bool gResultGaugeCleared = true;
 bool gResultGaugeFailed{};
 // Set when the player picks QUIT in the pause menu: the play then ends as a failure.
 bool gPlayAbandoned{};
-// The window lost focus while a play was loading or counting down: the song starts paused,
-// unless focus comes back first (then it starts normally).
-bool gPauseWhenPlayStarts{};
+// The controls (ControlHost.inl).
+bms::input::LogicalInput gControls;
+// The window lost focus while a play was loading or counting down: the song waits for it to come back.
+bool gStartAwaitsFocus{};
+std::int64_t gStartNotBefore{}; // controlNow() time before which a prepared song does not start
+// What "retry with the same arrangement" carries into the next load.
+struct PlayRetry { std::uint64_t controlSeed{}, optionSeed{}, laneSeed{}; int laneOption{}, laneOption2P{}; };
+std::optional<PlayRetry> gPendingRetry, gRetry;
+std::int64_t controlNow();
+bool playStartAllowed();
+void releaseControls();
+void savePlayAdjustments();
+void stopPlay();
+int takeRetryRequest(bool eligible);
+void retryPlay(bool sameArrangement);
 std::array<int, 8> gLaneColors{ 4, 7, 2, 7, 2, 7, 2, 7 };
 constexpr std::array<int, 2> noteColors(int lane) {
     return lane == 0 ? std::array{3, 4} : std::array{7, 2};
@@ -2647,7 +2655,8 @@ void showBrowseView() {
     gFeedback.reset();
     gGrooveGauge.reset();
     gPlayAbandoned = false;
-    gPauseWhenPlayStarts = false;
+    gStartAwaitsFocus = false;
+    savePlayAdjustments();
     resetFailureEnding();
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
@@ -2689,7 +2698,6 @@ void showBrowseView() {
     ShowWindow(gInfo, SW_HIDE);
     ShowWindow(gHiddenSongs, gLr2SelectControlsHeld ? SW_HIDE : SW_SHOW);
     ShowWindow(gResultNext, SW_HIDE);
-    for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     gReplay.reset();
     gReplayCursor.clear();
     gReplayRecorder.reset(false);
@@ -2764,6 +2772,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     // Practice has its own start and speed; the no-input benchmark keeps its own note handling.
     gAutoplay = autoplay && !practice && !gNoInputBenchmark;
     gReplay = !gAutoplay && !practice && !gNoInputBenchmark ? std::move(replay) : nullptr;
+    gRetry = std::exchange(gPendingRetry, std::nullopt);
     // Auto scratch needs a scratch lane, and neither a course nor a replay (which plays back recorded keys) may use it.
     gPlayAutoScratch = gAutoScratch && !gAutoplay && !gReplay && !gNoInputBenchmark && !gCourse.running() && bms::laneOptionScratch(gCharts[static_cast<size_t>(index)]) >= 0;
     gReplayNotice.clear();
@@ -2935,6 +2944,7 @@ RECT playBgaCanvas() noexcept {
 #include "GameplayInput.inl"
 
 #include "PlaybackFrame.inl"
+#include "ControlHost.inl"
 
 void drawText(HDC dc, const std::wstring& text, int x, int y, COLORREF color, HFONT font = nullptr) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -4420,7 +4430,6 @@ void refreshUiScale() {
     createScaledFonts();
     // Main-window controls (all children of the true-pixel game window) follow the scale.
     if (gResultNext) SendMessageW(gResultNext, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
-    for (HWND button : gPauseButtons) if (button) SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
     if (gList) {
         SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
         // ListView rows take the image height; the song list (and its RmlUi rows) scale with it.
@@ -4452,12 +4461,6 @@ void layoutControls() {
     MoveWindow(gInfo, margin, panel.infoY, leftWidth, panel.infoHeight, TRUE);
     MoveWindow(gHiddenSongs, rightX, gWindowHeight - 98, listWidth, 38, TRUE);
     if (gResultNext) MoveWindow(gResultNext, std::max(12, gWindowWidth - ui(196)), std::max(12, gWindowHeight - ui(82)), ui(164), ui(52), TRUE);
-    const PauseMenuLayout pauseLayout = pauseMenuLayout(gWindowWidth, gWindowHeight);
-    for (size_t i = 0; i < gPauseButtons.size(); ++i) {
-        const RECT button = pauseLayout.buttons[i];
-        if (gPauseButtons[i]) MoveWindow(gPauseButtons[i], button.left, button.top,
-            button.right - button.left, button.bottom - button.top, TRUE);
-    }
     MoveWindow(gStatus, margin, gWindowHeight - 46, totalWidth, 22, TRUE);
     // Reserve the list view's vertical scrollbar width. If the columns reach
     // past the client area, ListView can horizontally auto-scroll on selection,

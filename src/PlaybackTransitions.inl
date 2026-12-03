@@ -80,7 +80,11 @@ void finishPlayback() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(!lr2PlayEnding())sampleLr2ResultGauge();
     if(lr2HoldFinish())return;
+    const bool endingShown=gLr2PlayScene&&gLr2Play.endingAt!=std::chrono::steady_clock::time_point{};
+#else
+    const bool endingShown=false;
 #endif
+    savePlayAdjustments();
     resetResultFade();
     gResultFadeWidth = gBackBufferWidth; gResultFadeHeight = gBackBufferHeight;
     if (gBackBufferWidth > 0 && gBackBufferHeight > 0) {
@@ -152,7 +156,6 @@ void finishPlayback() {
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     resetMines();
     ShowWindow(gResultNext, SW_HIDE);
-    for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2ResultScene) {
         resetResultFade();
@@ -164,6 +167,8 @@ void finishPlayback() {
     }
     SetFocus(gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
+    // START / SELECT through a stopped or failed play's ending: straight into another try.
+    if (const int retry = takeRetryRequest(failureEnding && endingShown)) PostMessageW(gWindow, WM_PLAY_RETRY, retry == 2, 0);
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty() && !gPractice.enabled) {
         ++gBenchmarkPlays;
         SetTimer(gWindow, ID_BENCHMARK_NEXT, 3000, nullptr); // let the result fade and CSV writes finish
@@ -189,16 +194,17 @@ void continueBenchmarkSeries() {
     gBenchmarkAutoStarting = false;
 }
 
-void showPauseMenu(bool focusMenu);
-void pausePlayback(bool focusMenu) {
+void holdPlayback();
+void pausePlayback(bool) {
     HUD_SCOPE(PauseTransition);
     // The fail ending has already stopped the song; pausing would cut playstop and stall the ending.
     if (!gPlaying || gPaused || gFailureEndingStarted || !gAudio.pause()) return;
-    showPauseMenu(focusMenu);
+    holdPlayback();
 }
 
-// The pause state and menu once the song itself is held (paused, or stopped by a lost device).
-void showPauseMenu(bool focusMenu) {
+// The held state once the song itself is stopped (a lost audio device). There is no menu: any key goes
+// on, Esc stops the play.
+void holdPlayback() {
     gPlayhead = heardPlayhead();
     gPaused = true;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -206,10 +212,6 @@ void showPauseMenu(bool focusMenu) {
 #endif
     gCompositionPresenter.lowLatency().endFrame();
     gCompositionPresenter.lowLatency().request(latency::Mode::Off);
-    gPauseSelection = 0;
-    layoutControls();
-    for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_SHOW);
-    if (focusMenu) SetFocus(gPauseButtons[0] ? gPauseButtons[0] : gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
 }
 
@@ -222,7 +224,7 @@ void resumePlayback() {
 #endif
     if (!gAudio.resume()) {
         // The device the song was paused on is gone (or would not restart): open the current default
-        // device at the paused position. If that fails too, stay on the pause menu so QUIT still works.
+        // device at the paused position. If that fails too, stay held; Esc still stops the play.
         std::wstring error;
         if (!gAudio.startAt(gAudio.positionSeconds(), error, playbackTimingScale())) {
             setStatus(L"오디오 장치를 열지 못했습니다. 장치를 연결한 뒤 다시 계속하세요. " + error);
@@ -233,7 +235,6 @@ void resumePlayback() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     setSoluthmSkinAnimationPaused(false);
 #endif
-    for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetFocus(gWindow);
     gFramePacer.reset(gTargetFps);
     InvalidateRect(gWindow, nullptr, TRUE);
@@ -246,8 +247,8 @@ void pollAudioDevice() {
     switch (bms::audioRecovery(gAudio.deviceLost(), gPlaying, gPaused, gLoading, gFailureEndingStarted)) {
     case bms::AudioRecovery::PausePlay:
         gAudio.holdAfterDeviceLoss();
-        showPauseMenu(true);
-        setStatus(L"오디오 장치가 끊겼습니다. 계속하면 지금의 기본 장치로 이어서 재생합니다.");
+        holdPlayback();
+        setStatus(L"오디오 장치가 끊겼습니다. 아무 키나 누르면 지금의 기본 장치로 이어서 재생합니다.");
         break;
     case bms::AudioRecovery::RestartUi: {
         const auto now = std::chrono::steady_clock::now();
@@ -258,7 +259,7 @@ void pollAudioDevice() {
     }
 }
 
-// QUIT in the pause menu: a scored play ends like an empty gauge (LR2 skins run their #CLOSE shutters,
+// Stopping a play before its last note: a scored play ends like an empty gauge (LR2 skins run their #CLOSE shutters,
 // the default skin its result fade) and is recorded as FAILED. Practice and benchmarks just leave.
 void quitPausedPlayback() {
     if (bms::pauseQuitAction(gPlaying, gPractice.enabled, gNoInputBenchmark, gAutoplay || replaying()) == bms::PauseQuitAction::ReturnToSelect) {
@@ -266,13 +267,12 @@ void quitPausedPlayback() {
         return;
     }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    // An LR2 skin plays its #CLOSE fail animation straight from the pause menu. Like a gauge fail the
+    // A held play under an LR2 skin goes straight to its #CLOSE fail animation. Like a gauge fail the
     // play stops where it is: the song stays paused and nothing is resumed or re-prepared first, which
     // used to hold the picture for a moment before the result.
     if(gPaused&&gLr2PlayScene&&!gLr2GpuFailed&&!gAccuracyRestartPending&&gLr2PlayScene->closeMilliseconds()>0) {
         gPaused=false;
         setSoluthmSkinAnimationPaused(false);
-        for(HWND button:gPauseButtons)if(button)ShowWindow(button,SW_HIDE);
         SetFocus(gWindow);
         gReplayRecorder.add({bms::ReplayAction::Quit,0,gPlayhead,judgePlayhead()});
         gPlayAbandoned=true;
@@ -284,7 +284,8 @@ void quitPausedPlayback() {
     }
 #endif
     resumePlayback();
-    if (!gPlaying || gPaused) return; // resume failed and already left for song select
+    if (!gPlaying) return; // resume failed and already left for song select
+    gPaused = false;       // the device may be gone; the play still ends
     gReplayRecorder.add({bms::ReplayAction::Quit, 0, gPlayhead, judgePlayhead()});
     gPlayAbandoned = true;
     finishPlayback();
@@ -357,48 +358,7 @@ void restartPlayback() {
         return;
     }
     gPrewarmTextPending = true; // first gameplay frame; never between pause and audio restart
-    for (HWND button : gPauseButtons) if (button) ShowWindow(button, SW_HIDE);
     SetFocus(gWindow);
     gFramePacer.reset(gTargetFps);
     InvalidateRect(gWindow, nullptr, TRUE);
-}
-
-void adjustPausedSetting(WPARAM key) {
-    if ((key == VK_F1 || key == VK_F2) && gCourse.running() && gCourse.constraints().noSpeed) return; // no_speed
-    if (key == VK_F1 || key == VK_F2) {
-        gNoteSpeed = std::clamp(gNoteSpeed + (key == VK_F2 ? 0.25 : -0.25), 0.5, 10.0);
-        saveDisplaySettings();
-    } else if (key == VK_PRIOR || key == VK_NEXT) {
-        gLaneCoverPercent = std::clamp(gLaneCoverPercent + (key == VK_PRIOR ? 5 : -5), 0, 100);
-        saveDisplaySettings();
-    }
-    InvalidateRect(gWindow, nullptr, FALSE);
-}
-
-void handlePausedKey(WPARAM key, bool repeated) {
-    if (key == VK_ESCAPE) {
-        if (!repeated) resumePlayback();
-    } else if (key == VK_RETURN) {
-        if (!repeated) {
-            if (gPauseSelection < gPauseButtons.size() && gPauseButtons[gPauseSelection])
-                SendMessageW(gPauseButtons[gPauseSelection], BM_CLICK, 0, 0);
-            else resumePlayback();
-        }
-    } else if (key == VK_LEFT || key == VK_UP || key == VK_RIGHT || key == VK_DOWN) {
-        if (!repeated && !gPauseButtons.empty()) {
-            const int direction = (key == VK_LEFT || key == VK_UP) ? -1 : 1;
-            const int count = static_cast<int>(gPauseButtons.size());
-            gPauseSelection = static_cast<size_t>((static_cast<int>(gPauseSelection) + direction + count) % count);
-            if (gPauseButtons[gPauseSelection]) SetFocus(gPauseButtons[gPauseSelection]);
-            for (HWND button : gPauseButtons) if (button) InvalidateRect(button, nullptr, FALSE);
-            InvalidateRect(gWindow, nullptr, FALSE);
-            UpdateWindow(gWindow);
-        }
-    } else if (key == 'R' || key == VK_F5) {
-        if (!repeated) restartPlayback();
-    } else if (key == 'Q') {
-        if (!repeated) quitPausedPlayback();
-    } else if (key == VK_F1 || key == VK_F2 || key == VK_PRIOR || key == VK_NEXT) {
-        adjustPausedSetting(key);
-    }
 }

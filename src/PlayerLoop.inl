@@ -54,6 +54,7 @@ int runPlayerLoop() {
             if (gRmlSettingsHost.owns(message.hwnd) || gRmlSettingsPage.owns(message.hwnd)) {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
+            if (handleControlMessage(message)) continue;
             if (gSettingsWindow && !gCapturingBindings && message.message == WM_KEYDOWN && message.wParam == VK_F9) {
                 SendMessageW(gSettingsWindow, WM_KEYDOWN, VK_F9, message.lParam); continue;
             }
@@ -64,28 +65,6 @@ int runPlayerLoop() {
             if(gLoading&&gPlaybackLoad.preparing()&&message.message==WM_KEYDOWN&&previewKey(message.wParam))continue;
             if (gLoading && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
                 gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); continue;
-            }
-            if(gPlaying&&!gLoading&&!gSettingsWindow&&message.message==WM_KEYDOWN&&message.wParam==VK_F5){
-                if((message.lParam&(1LL<<30))==0)restartPlayback();
-                continue;
-            }
-            if(gPlaying && !gPaused && message.message==WM_KEYDOWN && gChartOptions.manualHiSpeed && !(gCourse.running() && gCourse.constraints().noSpeed) &&
-               (message.wParam==VK_F1 || message.wParam==VK_F2)) {
-                gChartOptions.hiSpeed=std::clamp((gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed)+(message.wParam==VK_F2?.25:-.25),.25,100.0);
-                continue;
-            }
-            if(gPlaying && !gPaused && message.message==WM_KEYDOWN && gChartOptions.hidden==L"m-sudden" &&
-               (message.wParam==VK_F3 || message.wParam==VK_F4)) {
-                gAuthoredCoverPercent=std::clamp(gAuthoredCoverPercent+(message.wParam==VK_F3?5:-5),0,100);
-                continue;
-            }
-            if (gPaused && message.message == WM_KEYDOWN) {
-                handlePausedKey(message.wParam, (message.lParam & (1LL << 30)) != 0);
-                continue;
-            }
-            if (gPaused && message.message == WM_KEYUP) {
-                SendMessageW(gWindow, message.message, message.wParam, message.lParam);
-                continue;
             }
             // Browse shortcuts also work while the list or hidden-files control owns focus.
             if (gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN &&
@@ -126,6 +105,7 @@ int runPlayerLoop() {
         }
         gLatencyInputPump = false;
         if (!running) { latencyControl.endFrame(); break; }
+        tickControls();
         if (!gPlaying || gPaused) latencyControl.endFrame();
         if (gOutputWakeReady) {
             gOutputWakeReady = false;

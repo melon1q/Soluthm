@@ -155,7 +155,7 @@ void step() {
         TranslateMessage(&message); DispatchMessageW(&message);
     }
     if (gPlaying && gPaused) resumePlayback(); // The test window can lose focus on a desktop in use.
-    gPauseWhenPlayStarts = false;
+    gStartAwaitsFocus = false;
     if (gPlaying) updatePlaybackFrame();
     else if (gLoading && gLoadResult.playback) { pollPreparingPlayback(true, false); tickTransitionFrame(); }
     else if (gShowingResult) tickTransitionFrame();

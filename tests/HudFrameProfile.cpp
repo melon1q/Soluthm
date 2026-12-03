@@ -185,7 +185,7 @@ void CALLBACK profileTick(HWND, UINT, UINT_PTR timer, DWORD) {
         if (profileQuitCheck) {
             pausePlayback(); UpdateWindow(gWindow);
             const bool hadSurface = FindWindowExW(gWindow,nullptr,L"BmsGpuOutputSurface",nullptr) != nullptr;
-            SendMessageW(gWindow,WM_COMMAND,ID_PAUSE_QUIT,0);
+            quitPausedPlayback();
             DwmFlush();
             const bool gone = FindWindowExW(gWindow,nullptr,L"BmsGpuOutputSurface",nullptr) == nullptr;
             GdiFlush();

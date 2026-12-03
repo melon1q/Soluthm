@@ -150,8 +150,7 @@ void pollControllerInput() {
     const bool active=GetForegroundWindow()==gWindow&&!gSettingsWindow&&(!gLoading||gPlaybackLoad.preparing())&&!gCapturingBindings;
     gController.poll(active,[&](const bms::controller::State& state){
         if(active&&gPlaybackLoad.preparing()){
-            constexpr WPARAM keys[]{VK_LEFT,VK_F1,VK_F2,VK_NEXT,VK_PRIOR,VK_UP,VK_DOWN,VK_RIGHT};
-            for(int lane=0;lane<8;++lane){if(state.lanes[lane]&&!gPlayPreview.held[lane])previewKey(keys[lane]);gPlayPreview.held[lane]=state.lanes[lane];}
+            for(int lane=0;lane<8;++lane)gPlayPreview.held[lane]=state.lanes[lane];
             if(std::any_of(state.lanes.begin(),state.lanes.end(),[](bool held){return held;}))gPlayPreview.touched();
             if(state.menuPressed)previewKey(VK_RETURN);return;
         }
@@ -169,7 +168,7 @@ void pollControllerInput() {
                 releaseLaneInput(0);pressLane(0);
             }
         }
-        if(state.menuPressed&&active&&gPlaying){if(gPaused)resumePlayback();else pausePlayback();}
+        if(state.menuPressed&&active&&gPlaying&&gPaused)resumePlayback();
     });
     if(wasEnabled&&!gController.config.enabled){
         WritePrivateProfileStringW(L"Controller",L"Enabled",L"0",gSettingsFile.c_str());

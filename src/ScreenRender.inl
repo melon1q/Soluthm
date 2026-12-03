@@ -296,65 +296,17 @@ void drawResultScreen(HDC dc) {
 #endif
 }
 
-struct PauseMenuLayout {
-    RECT title{};
-    RECT speedLine{};
-    RECT guardLine{};
-    RECT shortcuts{};
-    std::array<RECT, 4> buttons{};
-};
-
-PauseMenuLayout pauseMenuLayout(int width, int height) {
-    PauseMenuLayout layout{};
-    layout.title = {ui(24), ui(16), width - ui(24), ui(96)};
-    layout.speedLine = {ui(24), ui(104), width - ui(24), ui(134)};
-    layout.guardLine = {ui(24), ui(138), width - ui(24), ui(168)};
-    layout.shortcuts = {ui(24), std::max(0, height - ui(28)), width - ui(24), height - ui(8)};
-    const int buttonWidth = std::min(std::clamp(width * 34 / 100, ui(280), ui(560)), std::max(1, width - ui(48)));
-    const int buttonGap = std::max(ui(12), height * 2 / 100);
-    const int left = (width - buttonWidth) / 2;
-    const int top = std::min(std::max(ui(184), height * 18 / 100), std::max(ui(160), height / 2));
-    const int availableHeight = std::max(0, (height - top - ui(32) - 3 * buttonGap) / 4);
-    const int buttonHeight = std::max(ui(32), std::min(ui(144), availableHeight));
-    for (size_t i = 0; i < layout.buttons.size(); ++i) {
-        const int buttonTop = top + static_cast<int>(i) * (buttonHeight + buttonGap);
-        layout.buttons[i] = {left, buttonTop, left + buttonWidth, buttonTop + buttonHeight};
-    }
-    return layout;
-}
-
+// Only a lost audio device holds a play: dim the frame and say how to go on.
 void drawPauseOverlay(HDC dc) {
     RECT client{}; GetClientRect(gWindow, &client);
-    const PauseMenuLayout layout = pauseMenuLayout(client.right, client.bottom);
-    const auto pauseText = [&](const std::wstring& text, RECT bounds, HFONT font, COLORREF color, bool leftAligned) {
-        const auto render = leftAligned ? drawLeftTextBody : drawTextBody;
+    const auto pauseText = [&](const std::wstring& text, RECT bounds, HFONT font, COLORREF color) {
         const auto gpu = gGpuFrame ? TextRasterCache::GpuDraw(queueGpuText) : TextRasterCache::GpuDraw{};
         const bool drawn = gTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels),
-            gBackBufferWidth, gBackBufferHeight, text, bounds, font, color, 1.0, render, false, gpu, leftAligned);
-        if (!drawn && !gGpuFrame) render(dc, text, bounds, font, color);
-    };
-    const auto drawButton = [&](RECT button, size_t index, bool gpu) {
-        const int border = index == gPauseSelection ? 8 : 6;
-        const auto edge = [&](RECT rect, COLORREF color) {
-            if (gpu) gCompositionPresenter.rectangle(static_cast<float>(rect.left), static_cast<float>(rect.top),
-                static_cast<float>(rect.right), static_cast<float>(rect.bottom), color);
-            else fillRect(dc, rect, color);
-        };
-        edge(button, RGB(0, 0, 0));
-        if (index == gPauseSelection && button.right - button.left > border * 4 && button.bottom - button.top > border * 4) {
-            const int inset = border + 2;
-            edge({button.left + inset, button.top + inset, button.right - inset, button.top + inset + 2}, RGB(220, 220, 220));
-            edge({button.left + inset, button.bottom - inset - 2, button.right - inset, button.bottom - inset}, RGB(220, 220, 220));
-            edge({button.left + inset, button.top + inset, button.left + inset + 2, button.bottom - inset}, RGB(220, 220, 220));
-            edge({button.right - inset - 2, button.top + inset, button.right - inset, button.bottom - inset}, RGB(220, 220, 220));
-        }
-        wchar_t label[32]{};
-        if (gPauseButtons[index]) GetWindowTextW(gPauseButtons[index], label, static_cast<int>(std::size(label)));
-        pauseText(label, button, gResultNextFont ? gResultNextFont : gFont, RGB(245, 250, 255), false);
+            gBackBufferWidth, gBackBufferHeight, text, bounds, font, color, 1.0, drawTextBody, false, gpu, false);
+        if (!drawn && !gGpuFrame) drawTextBody(dc, text, bounds, font, color);
     };
     if (gGpuFrame) {
         gCompositionPresenter.rectangle(0, 0, static_cast<float>(client.right), static_cast<float>(client.bottom), RGB(0, 0, 0), 0.48f);
-        for (size_t i = 0; i < layout.buttons.size(); ++i) drawButton(layout.buttons[i], i, true);
     } else if (dc == gBackBufferDc && gBackBufferPixels) {
         auto* pixels = static_cast<uint32_t*>(gBackBufferPixels);
         const size_t count = static_cast<size_t>(gBackBufferWidth) * gBackBufferHeight;
@@ -371,9 +323,9 @@ void drawPauseOverlay(HDC dc) {
         graphics.FillRectangle(&overlay, Gdiplus::Rect(client.left, client.top,
             client.right - client.left, client.bottom - client.top));
     }
-    pauseText(L"MENU", layout.title, gBrowseTitleFont ? gBrowseTitleFont : gResultTitleFont, RGB(245, 248, 252), true);
-    pauseText(L"F1 / F2     노트 배속: " + number(gNoteSpeed, 2) + L"x", layout.speedLine, gFont, RGB(235, 240, 246), true);
-    pauseText(L"PageUp / PageDown     레인 가드: " + std::to_wstring(gLaneCoverPercent) + L"%", layout.guardLine, gFont, RGB(235, 240, 246), true);
-    pauseText(L"ARROWS: SELECT   ENTER: OK   ESC: RESUME   F5/R: RESTART   Q: QUIT", layout.shortcuts, gSmallFont, RGB(220, 226, 232), true);
-    if (!gGpuFrame) for (size_t i = 0; i < layout.buttons.size(); ++i) drawButton(layout.buttons[i], i, false);
+    const int middle = client.bottom / 2;
+    pauseText(L"AUDIO DEVICE LOST", {ui(24), middle - ui(80), client.right - ui(24), middle},
+        gBrowseTitleFont ? gBrowseTitleFont : gResultTitleFont, RGB(245, 248, 252));
+    pauseText(L"아무 키: 이어서 재생     ESC: 중단", {ui(24), middle + ui(8), client.right - ui(24), middle + ui(48)},
+        gFont, RGB(235, 240, 246));
 }

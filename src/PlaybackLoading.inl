@@ -21,9 +21,9 @@ bool prepareSelectedChartData(bool deferred=false) {
 #endif
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
-    gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gLaneOption;
-    gPlayLaneSeed = gReplay ? gReplay->laneSeed : (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
-    gPlayLaneOption2P = gReplay ? bms::laneOptionFromInt(gReplay->laneOption2P) : gLaneOption2P;
+    gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption) : gLaneOption;
+    gPlayLaneSeed = gReplay ? gReplay->laneSeed : gRetry ? gRetry->laneSeed : (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
+    gPlayLaneOption2P = gReplay ? bms::laneOptionFromInt(gReplay->laneOption2P) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption2P) : gLaneOption2P;
     if (gCourse.running()) { // a class course limits what the lane options may do
         gPlayLaneOption = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption)));
         gPlayLaneOption2P = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption2P)));

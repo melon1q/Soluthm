@@ -52,14 +52,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gResultNext = CreateWindowW(L"BUTTON", L"NEXT", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESULT_NEXT)), nullptr, nullptr);
         SendMessageW(gResultNext, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
         ShowWindow(gResultNext, SW_HIDE);
-        constexpr std::array<const wchar_t*, 4> pauseLabels{L"RESUME", L"RESTART", L"QUIT", L"Practice"};
-        constexpr std::array<int, 4> pauseIds{ID_PAUSE_RESUME, ID_PAUSE_RESTART, ID_PAUSE_QUIT, ID_PAUSE_PRACTICE};
-        for (size_t i = 0; i < gPauseButtons.size(); ++i) {
-            gPauseButtons[i] = CreateWindowExW(WS_EX_TRANSPARENT, L"BUTTON", pauseLabels[i], WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
-                window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(pauseIds[i])), nullptr, nullptr);
-            SendMessageW(gPauseButtons[i], WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
-            ShowWindow(gPauseButtons[i], SW_HIDE);
-        }
         EnableWindow(gHiddenSongs, FALSE);
         for (HWND control : { gFolder, gInfo, gStatus, gHiddenSongs }) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
         SendMessageW(gList, WM_SETFONT, reinterpret_cast<WPARAM>(gListFont), TRUE);
@@ -240,11 +232,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_DRAWITEM: {
         auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-        if (item && item->CtlID >= ID_PAUSE_RESUME && item->CtlID <= ID_PAUSE_PRACTICE) {
-            // The parent pause overlay draws both borders and labels on the
-            // same surface as the dimmed game, including in GPU mode.
-            return TRUE;
-        }
         if (item && item->CtlID == ID_RESULT_NEXT) {
             fillRect(item->hDC, item->rcItem, (item->itemState & ODS_SELECTED) ? RGB(32, 75, 102) : RGB(21, 54, 77));
             HBRUSH border = CreateSolidBrush(RGB(90, 205, 245));
@@ -267,12 +254,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case ID_PLAY: gAudio.triggerEffect(L"click"); beginSelectedChart(); return 0;
         case ID_PRACTICE_PLAY: gAudio.triggerEffect(L"click"); openPracticeSetup(); return 0;
         case ID_RESULT_NEXT: requestResultExit(true); return 0;
-        case ID_PAUSE_RESUME: resumePlayback(); return 0;
-        case ID_PAUSE_RESTART: restartPlayback(); return 0;
-        case ID_PAUSE_QUIT: quitPausedPlayback(); return 0;
-        case ID_PAUSE_PRACTICE:
-            if (gPlaying && gPaused) { showBrowseView(); openPracticeSetup(); }
-            return 0;
         case ID_SETTINGS: gAudio.triggerEffect(L"click"); openSettings(); return 0;
         case ID_HIDDEN_SONGS:
             gAudio.triggerEffect(L"click");
@@ -336,32 +317,15 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
         if (gPlaying) {
-            if(wParam==VK_F5&&!gSettingsWindow){if((lParam&(1LL<<30))==0)restartPlayback();return 0;}
-            if (gPaused) { handlePausedKey(wParam, (lParam & (1LL << 30)) != 0); return 0; }
-            if (wParam == VK_ESCAPE) { if ((lParam & (1LL << 30)) == 0) pausePlayback(); return 0; }
-            if((GetKeyState(VK_CONTROL)&0x8000)&&(wParam==VK_PRIOR||wParam==VK_NEXT||wParam==VK_UP||wParam==VK_DOWN)){
-                if(wParam==VK_PRIOR||wParam==VK_NEXT)gLaneCoverPercent=std::clamp(gLaneCoverPercent+(wParam==VK_PRIOR?1:-1),0,100);
-                else gJudgeLineOffset=std::clamp(gJudgeLineOffset+(wParam==VK_UP?-1:1),-4096,4096);
-                gBgaBackplateDirty=true;saveDisplaySettings();InvalidateRect(window,nullptr,FALSE);return 0;
-            }
-            if (wParam == VK_RETURN) return 0;
-            if ((wParam == VK_F1 || wParam == VK_F2) && gCourse.running() && gCourse.constraints().noSpeed) return 0; // no_speed
-            if (wParam == VK_F1 || wParam == VK_F2) {
-                const double delta = (wParam == VK_F2) ? 0.25 : -0.25;
-                gNoteSpeed = std::clamp(gNoteSpeed + delta, 0.5, 10.0);
-                saveDisplaySettings();
-                InvalidateRect(window, nullptr, FALSE);
+            const bool repeated = (lParam & (1LL << 30)) != 0;
+            // A lost audio device holds the play: any key goes on with the default device, Esc stops.
+            if (gPaused) {
+                if (!repeated) { if (wParam == VK_ESCAPE) stopPlay(); else resumePlayback(); }
                 return 0;
             }
-            if (wParam == VK_PRIOR || wParam == VK_NEXT) {
-                gBgaBrightness = std::clamp(gBgaBrightness + (wParam == VK_PRIOR ? 10 : -10), 0, 100);
-                gBgaDarkness = 100 - gBgaBrightness;
-                gBgaBackplateDirty = true;
-                saveDisplaySettings();
-                InvalidateRect(window, nullptr, FALSE);
-                return 0;
-            }
-            int lane = keyLane(wParam, lParam);
+            // Hi-speed, cover and START / SELECT arrive through handleControlMessage (ControlHost.inl).
+            if (wParam == VK_ESCAPE) { if (!repeated) stopPlay(); return 0; }
+            const int lane = keyLane(wParam, lParam);
             if (lane >= 0) { keyboardLaneDown(lane, wParam, lParam); return 0; }
         } else if (gShowingResult) {
             if (gResultFade.active()) return 0;
@@ -401,10 +365,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
     case WM_SETFOCUS:
-        gPauseWhenPlayStarts = false; // back before the song started: start it normally
-        if (gPaused && gPauseSelection < gPauseButtons.size() && gPauseButtons[gPauseSelection])
-            SetFocus(gPauseButtons[gPauseSelection]);
-        else if (!gPlaying && !gShowingResult && (!gLoading || !gLoadResult.playback) && !gSettingsWindow)
+        if (!gPlaying && !gShowingResult && (!gLoading || !gLoadResult.playback) && !gSettingsWindow)
             focusBrowseInput();
         break;
     case WM_ACTIVATE:
@@ -414,11 +375,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_KILLFOCUS:
         if (gCapturingBindings && !gSettingsWindow) cancelKeyBindingCapture();
-        // A no-input benchmark keeps running in the background (nothing to pause for).
-        if (gPlaying && !gPaused && !gNoInputBenchmark) pausePlayback(false);
-        else if (!gPlaying && gPlaybackLoad.preparing() && !gNoInputBenchmark) gPauseWhenPlayStarts = true;
+        releaseControls();
         gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
-        for(int lane=0;lane<16;++lane)releaseLaneInput(lane);
+        for(int lane=0;lane<16;++lane)releaseLaneInput(lane,false,false); // not a release the player made
         if (gShowingResult && GetFocus() != gResultNext) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             if(!gLr2ResultScene)
@@ -426,6 +385,23 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 showBrowseView();
         }
         break;
+    case WM_ACTIVATEAPP:
+        if (!wParam) {
+            // The play does not wait in the background: it stops (a no-input benchmark keeps running). A song
+            // still loading starts only once the window is back.
+            if (gPlaying && !gPaused && !gNoInputBenchmark) PostMessageW(window, WM_PLAY_FOCUS_LOST, 0, 0);
+            else if (!gPlaying && gLoading && gLoadResult.playback && !gNoInputBenchmark) gStartAwaitsFocus = true;
+        } else if (gStartAwaitsFocus) {
+            gStartAwaitsFocus = false;
+            gStartNotBefore = controlNow() + 1000;
+        }
+        break;
+    case WM_PLAY_FOCUS_LOST:
+        if (gPlaying && !gPaused) stopPlay();
+        return 0;
+    case WM_PLAY_RETRY:
+        retryPlay(wParam != 0);
+        return 0;
     case WM_ACCURACY_RESTART:
         if(gAccuracyRestartPending&&wParam==static_cast<WPARAM>(gPlaybackGeneration)){
             gAccuracyRestartPending=false;
@@ -735,6 +711,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        savePlayAdjustments();
         gTableRefresh.stop();saveLibraryNavigation();gSongIndexWorker.cancel();
         KillTimer(window,ID_CONTROLLER_POLL);gController.reconnect(nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -750,7 +727,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         BufferedPaintUnInit();
         resetResultFade();
         gLoadCancelled = true;gPlaybackLoad.cancel();
-        gPauseButtons.fill(nullptr);
         if (gLoadWorker.joinable()) gLoadWorker.join();
         if(gPlaybackJob.active){samplePlaybackLoadMemory();reportPlaybackLoad("shutdown");gPlaybackJob.releaseChart();gPlaybackJob.active=false;}
 #ifdef BMS_ENABLE_SKIN_BINDINGS

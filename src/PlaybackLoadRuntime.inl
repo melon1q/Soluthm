@@ -99,11 +99,10 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
             lr2LeadIn=true;lr2Due=lead.start;lr2Scene=lead.sceneAge;lr2Ready=std::max(0.,lead.readyAge);
         }
 #endif
+        const bool allowed=playStartAllowed(); // polled every time: it times the wait after START / SELECT
         const bool due=gPlayPreview.requested||(lr2LeadIn?lr2Due:!gStartWaitEnabled||PlaybackLoadJob::elapsed(j.ready)>=3000);
-        if(automaticStart&&!songEntryActive()&&gPlaybackLoad.canStart()&&due){
+        if(automaticStart&&allowed&&!songEntryActive()&&gPlaybackLoad.canStart()&&due){
             const bool started=startPreparedChart(notifyFailure);if(started)j.playing=PlaybackLoadJob::Clock::now();
-            // Focus left during loading or the countdown: the song opens on the pause menu.
-            if(started&&gPauseWhenPlayStarts){gPauseWhenPlayStarts=false;pausePlayback(false);}
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             if(started&&lr2LeadIn){gLr2Play.sceneLead=lr2Scene;gLr2Play.readyLead=lr2Ready;}
 #endif

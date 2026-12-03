@@ -148,7 +148,7 @@ int wmain(int argc, wchar_t** argv) {
             std::cout << "Actual MP4 BGA darkness: 0 visible, 100 black; automatic cache refresh passed.\n";
             gVideoBga.reset(); MFShutdown(); CoUninitialize();
         }
-        require(reservedBinding(VK_F1) && reservedBinding(VK_F2) && reservedBinding(VK_PRIOR) && reservedBinding(VK_NEXT), "shortcut conflicts");
+        require(reservedBinding(VK_F1) && reservedBinding(VK_F2) && reservedBinding('Q') && reservedBinding('W'), "shortcut conflicts");
         gJudgeLineOffset = 0;
         require(judgementLineY(600) == 400 && judgementLineY(900) == 600 && judgementLineY(1080) == 720, "default judgement line ratio");
         gJudgeLineOffset = -40;
@@ -156,18 +156,6 @@ int wmain(int argc, wchar_t** argv) {
         gJudgeLineOffset = 0;
         require(!keyGuideVisible(-0.01) && keyGuideVisible(0.0) && keyGuideVisible(1.999) && !keyGuideVisible(2.0),
             "key guide should be visible only during the first two seconds");
-        for (const auto [width, height] : {std::pair{960, 540}, std::pair{1280, 720}, std::pair{1920, 1080}}) {
-            const auto pause = pauseMenuLayout(width, height);
-            const int expectedWidth = std::min(std::clamp(width * 34 / 100, 280, 560), width - 48);
-            require(pause.buttons[0].left == (width - expectedWidth) / 2 &&
-                pause.buttons[0].right - pause.buttons[0].left == expectedWidth,
-                "pause buttons are not centered at the reduced width");
-            require(pause.buttons[0].top > pause.guardLine.bottom &&
-                pause.buttons[3].bottom <= pause.shortcuts.top,
-                "pause header, buttons and shortcut hint overlap");
-            for (const auto& button : pause.buttons)
-                require(button.bottom - button.top <= 144, "pause button height exceeds the reduced size");
-        }
         gWindow = CreateWindowW(L"STATIC", L"Note origin fixture", WS_OVERLAPPEDWINDOW, 0, 0, 1000, 800, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         RECT gameClient{}; GetClientRect(gWindow, &gameClient);
         gWindowWidth = gameClient.right; gWindowHeight = gameClient.bottom;
