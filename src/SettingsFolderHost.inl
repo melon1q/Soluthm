@@ -53,8 +53,6 @@ const std::vector<SettingRow>& settingRows() {
         {2,L"Auto Judge Adjust",K::Select,ID_AUTO_JUDGE_MODE},
         {2,L"WASAPI Output Mode",K::Select,ID_AUDIO_OUTPUT_MODE},
         {2,L"Output Buffer",K::Select,ID_SOUND_BUFFER},
-        {6,L"Key Config...",K::Open},
-        {6,L"Controller Settings...",K::Open},
         {5,L"LR2 Skin Selection & Options...",K::Open},
         {3,L"Resource Monitor",K::Check,ID_RESOURCE_USAGE},
         {3,L"CPU Performance Mode",K::Check,ID_CPU_PERFORMANCE},
@@ -186,6 +184,14 @@ bool navigateSettingFolder(int id,bool back) {
         gSettingsFolder=0;gSettingsCursor=1;
         gResolutionOptions=availableResolutions(gWindow); // otherwise filled only by the settings window
     } else if(id<bms::ui::settingsRowId&&id>=bms::ui::settingsRowId-int(settingCategories.size())) {
+        // KEY & INPUT is not a folder: it opens the key config screen, like the LR2 KEY CONFIG button.
+        if(settingCategories[static_cast<size_t>(bms::ui::settingsRowId-1-id)].page==6) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            resetLr2SelectControls();
+#endif
+            openKeyConfigScreen();
+            return true;
+        }
         gSettingsFolder=bms::ui::settingsRowId-id;gSettingsCursor=1;
     } else {
         const int index=bms::ui::settingsItemRowBase-id;

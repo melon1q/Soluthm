@@ -1944,21 +1944,22 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 }
             }
             const float titleLeft=bar->x+34*scale;
-            // Text such as "100%" has no digit sprites: center it on the digit field, shrunk to stay left of the title.
+            // Text such as "100%" has no digit sprites: center it on the digit field, but keep it between the
+            // field's left edge and a margin before the title (the skin's level box), shrinking to fit.
             if(!levelDrawn&&row.levelAtDigits&&!row.level.empty()) {
                 if(const auto index=impl_->barLevels[0]) {
                     const auto& digits=impl_->layers[*index];
                     if(const auto frame=sample(digits);drawable(frame)) {
                         const int keta=std::clamp(digits.source.parameters[2],1,15);
                         const float field=keta*(frame->width+digits.source.parameters[4]*scale);
-                        const float center=bar->x+frame->x+field*.5f;
+                        const float fieldLeft=bar->x+frame->x, center=fieldLeft+field*.5f;
                         const auto& font=impl_->barTitles[0]?impl_->barTitles[0]:impl_->barTitles[1];
                         const float limit=font?bar->x+font->key[1]*scale:titleLeft;
-                        const float room=std::max(field,limit-bar->x-2*scale);
+                        const float right=limit-10*scale, room=std::max(1.f,right-fieldLeft);
                         const float advance=.65f*static_cast<float>(row.level.size());
                         const float em=std::min(frame->height,room/advance);
                         const float textWidth=em*advance;
-                        const float x=std::max(bar->x,std::min(center-textWidth*.5f,limit-textWidth));
+                        const float x=std::max(fieldLeft,std::min(center-textWidth*.5f,right-textWidth));
                         drawBarText(row.level,x,bar->y+frame->y+(frame->height-em*1.3f)*.5f,textWidth+em,em,color);
                         levelDrawn=true;
                     }
