@@ -3,10 +3,15 @@ UINT laneKey(int lane) {
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size()))mode=gCharts[gActiveChartIndex].mode;
     return bms::laneKeyFor(gKeyProfiles,mode,lane);
 }
+UINT laneScratchBKey(int lane) {
+    auto mode=bms::ChartMode::SevenKey;
+    if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size()))mode=gCharts[gActiveChartIndex].mode;
+    return bms::scratchBKeyFor(gKeyProfiles,mode,lane);
+}
 int keyLane(WPARAM key, LPARAM detail) {
-    if(key==VK_SHIFT)key=MapVirtualKeyW((static_cast<UINT>(detail)>>16)&0xff,MAPVK_VSC_TO_VK_EX);
+    const UINT pressed=bms::physicalKey(key,detail);
     int count=8;if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size()))count=bms::chartLanes(gCharts[gActiveChartIndex]);
-    for(int lane=0;lane<count;++lane)if(laneKey(lane)==key)return lane;
+    for(int lane=0;lane<count;++lane)if(laneKey(lane)==pressed||(pressed&&laneScratchBKey(lane)==pressed))return lane;
     return -1;
 }
 
@@ -114,6 +119,31 @@ void releaseLaneInput(int lane, bool automatic = false, bool judged = true) {
     gKeyBeams.setPressed(lane,false,gPlayhead);
     InvalidateRect(gWindow,nullptr,FALSE);
 }
+// A scratch lane has two keys (A / B): which of them are down, while gKeyboardPressed[lane] is set.
+std::array<unsigned char,16> gScratchKeys{};
+
+void keyboardLaneDown(int lane, WPARAM key, LPARAM detail) {
+    const unsigned char bit=bms::physicalKey(key,detail)==laneScratchBKey(lane)?2:1;
+    // Bit 30 is the state of the side-less VK_SHIFT / VK_CONTROL, so pressing the other side looks like an
+    // auto-repeat. For those two, ignore it only when this lane is already down; any other repeat (e.g. a
+    // key held across a restart, which clears gKeyboardPressed) is always ignored.
+    if((detail&(1LL<<30))!=0&&((key!=VK_SHIFT&&key!=VK_CONTROL)||gKeyboardPressed[lane]))return;
+    if(!gKeyboardPressed[lane])gScratchKeys[lane]=0;
+    else if(gScratchKeys[lane]&bit)return;
+    // Turning the other way while the first key is down scratches again, unless it holds a long note.
+    const bool reversed=gKeyboardPressed[lane]&&gScratchKeys[lane]!=0;
+    gScratchKeys[lane]|=bit;
+    gKeyboardPressed[lane]=true;
+    if(reversed&&!gHolds[lane].active())releaseLaneInput(lane);
+    pressLane(lane);
+}
+void keyboardLaneUp(int lane, WPARAM key, LPARAM detail) {
+    gScratchKeys[lane]&=static_cast<unsigned char>(~(bms::physicalKey(key,detail)==laneScratchBKey(lane)?2:1));
+    if(gScratchKeys[lane])return; // the other scratch key is still down
+    gKeyboardPressed[lane]=false;
+    if(!gControllerPressed[lane])releaseLaneInput(lane);
+}
+
 void pollControllerInput() {
     if(gControllerConfiguring)return;
     const bool wasEnabled=gController.config.enabled;

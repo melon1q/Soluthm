@@ -5,7 +5,7 @@
 // shared by every mode (controller::Config), so a button changed here shows in the other modes too.
 // Included by SettingsWindow.inl after SkinSelectScreen.inl.
 
-constexpr int keyConfigRowSlots = 16; // slot rows in keyconfig.rml
+constexpr int keyConfigRowSlots = 18; // slot rows in keyconfig.rml
 constexpr UINT_PTR keyConfigPollTimer = 1;
 
 bms::ui::RmlSettingsHost gKeyConfigPage;
@@ -39,16 +39,35 @@ int* keyConfigControllerField(bms::controller::Config& config, int controllerSlo
     if (controllerSlot >= 9 && controllerSlot <= 15) return &config.keys2p[static_cast<std::size_t>(controllerSlot - 9)];
     return nullptr;
 }
-std::wstring keyConfigControllerText(int mode, int slot) {
+// Rows: the mode's lanes in screen order, then one for each side's second scratch key.
+int keyConfigRows(int mode) {
+    return bms::KeyProfiles::counts[mode] + (bms::KeyProfiles::scratchSlot(mode, 0) >= 0) + (bms::KeyProfiles::scratchSlot(mode, 1) >= 0);
+}
+// The side whose second scratch key a row holds, or -1 for a lane row.
+int keyConfigScratchSide(int mode, int row) { return row < bms::KeyProfiles::counts[mode] ? -1 : row - bms::KeyProfiles::counts[mode]; }
+UINT& keyConfigRowKey(int mode, int row) {
+    const int side = keyConfigScratchSide(mode, row);
+    if (side >= 0) return gKeyProfiles.scratchB[static_cast<std::size_t>(mode)][static_cast<std::size_t>(side)];
+    return gKeyProfiles.keys[static_cast<std::size_t>(mode)][static_cast<std::size_t>(bms::keyProfileCaptureSlot(mode, row))];
+}
+std::wstring keyConfigRowName(int mode, int row) {
+    const int side = keyConfigScratchSide(mode, row);
+    if (side < 0) return bms::keyProfileSlotName(mode, bms::keyProfileCaptureSlot(mode, row));
+    return bms::keyProfileSlotName(mode, bms::KeyProfiles::scratchSlot(mode, side)) + L" B";
+}
+// The controller field a row maps. A scratch's two rows are its two turning directions.
+int* keyConfigRowControllerField(bms::controller::Config& config, int mode, int row) {
+    const int side = keyConfigScratchSide(mode, row);
+    if (side >= 0) return side ? &config.scratch2pCcw : &config.scratchCcw;
+    return keyConfigControllerField(config, keyConfigControllerSlot(mode, bms::keyProfileCaptureSlot(mode, row)));
+}
+std::wstring keyConfigControllerText(int mode, int row) {
     auto& config = gController.config;
-    const int controllerSlot = keyConfigControllerSlot(mode, slot);
-    const int* field = keyConfigControllerField(config, controllerSlot);
+    const int* field = keyConfigRowControllerField(config, mode, row);
     if (!field) return L"-";
     std::wstring text;
     if (*field >= 0) text = L"BUTTON " + std::to_wstring(*field + 1);
-    const int other = controllerSlot == 0 ? config.scratchCcw : controllerSlot == 8 ? config.scratch2pCcw : -1;
-    if (other >= 0) text += (text.empty() ? L"BUTTON " : L", ") + std::to_wstring(other + 1);
-    if (controllerSlot == 0 && config.axis >= 0 && config.mode > 0) {
+    if (field == &config.scratchCw && config.axis >= 0 && config.mode > 0) {
         constexpr const wchar_t* axes[]{L"X", L"Y", L"Z", L"Rx", L"Ry", L"Rz", L"S1", L"S2"};
         text += (text.empty() ? L"" : L" + ") + std::wstring(L"AXIS ") + axes[std::clamp(config.axis, 0, 7)];
     }
@@ -58,19 +77,18 @@ std::wstring keyConfigControllerText(int mode, int slot) {
 void syncKeyConfig() {
     if (!gKeyConfigPage.window()) return;
     for (int mode = 0; mode < 5; ++mode) gKeyConfigPage.setClass("mode-" + std::to_string(mode), "selected", mode == gKeyConfigMode);
-    const int count = bms::KeyProfiles::counts[gKeyConfigMode];
+    const int count = keyConfigRows(gKeyConfigMode);
     gKeyConfigRow = std::clamp(gKeyConfigRow, 0, count - 1);
     for (int row = 0; row < keyConfigRowSlots; ++row) {
         const auto id = "slot-" + std::to_string(row);
         const bool shown = row < count;
         gKeyConfigPage.setVisible(id, shown);
         if (!shown) continue;
-        const int slot = bms::keyProfileCaptureSlot(gKeyConfigMode, row);
         const bool listening = row == gKeyConfigListening;
-        const UINT key = gKeyProfiles.keys[static_cast<std::size_t>(gKeyConfigMode)][static_cast<std::size_t>(slot)];
-        const auto pad = keyConfigControllerText(gKeyConfigMode, slot);
-        gKeyConfigPage.setText(id + "-label", keyConfigUtf8(bms::keyProfileSlotName(gKeyConfigMode, slot)));
-        gKeyConfigPage.setText(id + "-key", keyConfigUtf8(listening ? L"입력 대기" : keyName(key)));
+        const UINT key = keyConfigRowKey(gKeyConfigMode, row);
+        const auto pad = keyConfigControllerText(gKeyConfigMode, row);
+        gKeyConfigPage.setText(id + "-label", keyConfigUtf8(keyConfigRowName(gKeyConfigMode, row)));
+        gKeyConfigPage.setText(id + "-key", keyConfigUtf8(listening ? L"입력 대기" : key ? keyName(key) : std::wstring(L"---")));
         gKeyConfigPage.setText(id + "-pad", keyConfigUtf8(listening ? L"..." : pad));
         gKeyConfigPage.setClass(id + "-key", "listening", listening);
         gKeyConfigPage.setClass(id + "-pad", "listening", listening);
@@ -86,7 +104,7 @@ void syncKeyConfig() {
 
 // Keys go to the popup itself while listening, so the page never turns them into navigation.
 void keyConfigListen(int row) {
-    if (row < 0 || row >= bms::KeyProfiles::counts[gKeyConfigMode]) return;
+    if (row < 0 || row >= keyConfigRows(gKeyConfigMode)) return;
     gKeyConfigRow = row;
     gKeyConfigListening = row;
     gKeyConfigAwaitRelease = false;
@@ -105,21 +123,27 @@ void keyConfigStopListening(const std::wstring& status) {
 void keyConfigAssignKey(UINT key) {
     if (gKeyConfigListening < 0) return;
     if (reservedBinding(key)) {
-        gKeyConfigStatus = L"Enter, Esc, F1/F2/F5, PageUp/PageDown, Tab, Alt, Windows 키는 지정할 수 없습니다.";
+        gKeyConfigStatus = L"Enter, Esc, 방향키, F1~F12, 숫자, Q, W, Alt, Windows 키는 지정할 수 없습니다.";
         syncKeyConfig();
         return;
     }
-    const int count = bms::KeyProfiles::counts[gKeyConfigMode];
-    const int slot = bms::keyProfileCaptureSlot(gKeyConfigMode, gKeyConfigListening);
-    auto& keys = gKeyProfiles.keys[static_cast<std::size_t>(gKeyConfigMode)];
-    // A key another lane of this mode had moves there in exchange, so every lane keeps a distinct key.
-    for (int other = 0; other < count; ++other)
-        if (other != slot && keys[static_cast<std::size_t>(other)] == key) keys[static_cast<std::size_t>(other)] = keys[static_cast<std::size_t>(slot)];
-    keys[static_cast<std::size_t>(slot)] = key;
+    UINT& target = keyConfigRowKey(gKeyConfigMode, gKeyConfigListening);
+    // A key another row of this mode had moves there in exchange, so every lane keeps a distinct key.
+    for (int row = 0; row < keyConfigRows(gKeyConfigMode); ++row) {
+        UINT& other = keyConfigRowKey(gKeyConfigMode, row);
+        if (&other == &target || other != key) continue;
+        if (!target && keyConfigScratchSide(gKeyConfigMode, row) < 0) {
+            gKeyConfigStatus = L"이미 다른 레인에 지정한 키입니다.";
+            syncKeyConfig();
+            return;
+        }
+        other = target;
+    }
+    target = key;
     bool saved = true;
     if (gKeyConfigMode == 1) {
         std::array<UINT, 8> seven{};
-        std::copy_n(keys.begin(), 8, seven.begin());
+        std::copy_n(gKeyProfiles.keys[1].begin(), 8, seven.begin());
         saved = applyLaneKeys(seven); // also keeps the older [KeyBindings] section in step
     } else gKeyProfiles.save(gSettingsFile, gKeyConfigMode);
     keyConfigStopListening(saved ? L"" : L"키 배치를 저장하지 못했습니다.");
@@ -128,8 +152,7 @@ void keyConfigAssignKey(UINT key) {
 void keyConfigAssignController(int button, int axis) {
     if (gKeyConfigListening < 0) return;
     auto& config = gController.config;
-    const int controllerSlot = keyConfigControllerSlot(gKeyConfigMode, bms::keyProfileCaptureSlot(gKeyConfigMode, gKeyConfigListening));
-    int* field = keyConfigControllerField(config, controllerSlot);
+    int* field = keyConfigRowControllerField(config, gKeyConfigMode, gKeyConfigListening);
     if (!field) { keyConfigStopListening(L"이 레인에는 컨트롤러 버튼을 지정할 수 없습니다."); return; }
     if (axis >= 0) {
         config.axis = axis;
@@ -160,8 +183,8 @@ void keyConfigPoll() {
         }
     for (int button = 0; button < 128; ++button) // released buttons may be pressed again
         if (!sample.buttons[static_cast<std::size_t>(button)]) gKeyConfigBaseline.buttons[static_cast<std::size_t>(button)] = false;
-    const int controllerSlot = keyConfigControllerSlot(gKeyConfigMode, bms::keyProfileCaptureSlot(gKeyConfigMode, gKeyConfigListening));
-    if (controllerSlot == 0)
+    if (keyConfigScratchSide(gKeyConfigMode, gKeyConfigListening) < 0 &&
+        keyConfigControllerSlot(gKeyConfigMode, bms::keyProfileCaptureSlot(gKeyConfigMode, gKeyConfigListening)) == 0)
         for (int axis = 0; axis < 8; ++axis)
             if (std::abs(sample.axes[static_cast<std::size_t>(axis)] - gKeyConfigBaseline.axes[static_cast<std::size_t>(axis)]) > 12000) {
                 keyConfigAssignController(-1, axis);
@@ -195,7 +218,7 @@ void keyConfigNavigate(WPARAM key) {
     for (int i = 0; i < 5; ++i) if (order[i] == gKeyConfigMode) at = i;
     switch (key) {
     case VK_UP: gKeyConfigRow = std::max(0, gKeyConfigRow - 1); syncKeyConfig(); break;
-    case VK_DOWN: gKeyConfigRow = std::min(bms::KeyProfiles::counts[gKeyConfigMode] - 1, gKeyConfigRow + 1); syncKeyConfig(); break;
+    case VK_DOWN: gKeyConfigRow = std::min(keyConfigRows(gKeyConfigMode) - 1, gKeyConfigRow + 1); syncKeyConfig(); break;
     case VK_RETURN: keyConfigListen(gKeyConfigRow); break;
     case VK_PRIOR: case VK_NEXT: keyConfigSetMode(order[(at + 5 + (key == VK_NEXT ? 1 : -1)) % 5]); break;
     }

@@ -153,7 +153,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         else if (wParam==IDCANCEL) { if(gCapturingBindings) cancelKeyBindingCapture(); }
         else if (wParam==ID_RESET_KEYS) {
             if(gCapturingBindings) cancelKeyBindingCapture();
-            if(gBindingMode==1)applyLaneKeys(DEFAULT_KEYS);else {bms::KeyProfiles defaults;gKeyProfiles.keys[gBindingMode]=defaults.keys[gBindingMode];gKeyProfiles.save(gSettingsFile,gBindingMode);}setText(gSettingsKeys,keySummary());updateSelection();setBindingStatus(L"기본 키 배치로 복원했습니다.");
+            resetLaneKeys(gBindingMode);setText(gSettingsKeys,keySummary());updateSelection();setBindingStatus(L"기본 키 배치로 복원했습니다.");
         } else if(wParam==1) {
             if(gCapturingBindings) cancelKeyBindingCapture();
             if(gSettingsPreviewShowing) hideSettingsPreviewOverlay();else showSettingsPreviewOverlay();
@@ -549,7 +549,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (gCapturingBindings && (id == ID_HELP || id == ID_RESET_KEYS || HIWORD(wParam) == CBN_SELCHANGE)) cancelKeyBindingCapture();
         if (id == ID_HELP) { SendMessageW(gWindow, WM_COMMAND, ID_HELP, 0); return 0; }
         if (id == ID_RESET_KEYS) {
-            if(gBindingMode==1)applyLaneKeys(DEFAULT_KEYS);else {bms::KeyProfiles defaults;gKeyProfiles.keys[gBindingMode]=defaults.keys[gBindingMode];gKeyProfiles.save(gSettingsFile,gBindingMode);}
+            resetLaneKeys(gBindingMode);
             setText(gSettingsKeys, keySummary());
             setBindingStatus(L"기본 키 배치로 복원했습니다.");
             updateSelection();

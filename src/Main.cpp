@@ -289,7 +289,7 @@ constexpr std::array<PaletteColor, 10> gPalette{{
     {L"보라", RGB(167, 139, 250)}, {L"흰색", RGB(241, 245, 249)},
     {L"주황", RGB(251, 146, 60)}, {L"민트", RGB(45, 212, 191)}
 }};
-constexpr std::array<UINT, 8> DEFAULT_KEYS{ VK_LSHIFT, 'S', 'D', 'F', VK_SPACE, 'J', 'K', 'L' };
+constexpr std::array<UINT, 8> DEFAULT_KEYS{ VK_LSHIFT, 'Z', 'S', 'X', 'D', 'C', 'F', 'V' };
 
 HWND gWindow{};
 HWND gList{}, gFolder{}, gStatus{}, gInfo{};
@@ -1123,30 +1123,25 @@ std::wstring keySummary() {
 }
 
 UINT normalizedKey(WPARAM key, LPARAM detail) {
-    if (key == VK_SHIFT || key == VK_CONTROL || key == VK_MENU) {
-        UINT scan = static_cast<UINT>((detail >> 16) & 0xff);
-        if ((detail & (1LL << 24)) != 0) scan |= 0xe000;
-        const UINT mapped = MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX);
-        if (mapped != 0) return mapped;
-    }
-    return static_cast<UINT>(key);
+    return bms::physicalKey(key, detail);
 }
 
 bool reservedBinding(UINT key) {
-    return key == 0 || key == VK_ESCAPE || key == VK_RETURN || key == VK_PRIOR || key == VK_NEXT || key == VK_F1 || key == VK_F2 || key == VK_F5 ||
-        key == VK_LWIN || key == VK_RWIN || key == VK_APPS || key == VK_TAB || key == VK_LMENU || key == VK_RMENU;
+    return bms::KeyProfiles::reservedKey(key);
 }
 
 void loadKeyBindings() {
     if (gSettingsFile.empty()) return;
     constexpr std::array<const wchar_t*, 8> names{ L"Scratch", L"Key1", L"Key2", L"Key3", L"Key4", L"Key5", L"Key6", L"Key7" };
+    bms::KeyProfiles::migrateControlScheme(gSettingsFile);
     std::array<UINT, 8> loaded{};
-    for (size_t i = 0; i < loaded.size(); ++i) {
+    bool valid = true; // an unusable old [KeyBindings] section must not skip the per-mode profiles
+    for (size_t i = 0; i < loaded.size() && valid; ++i) {
         const UINT value = GetPrivateProfileIntW(L"KeyBindings", names[i], gLaneKeys[i], gSettingsFile.c_str());
-        if (value > 0xff || reservedBinding(value) || std::find(loaded.begin(), loaded.begin() + static_cast<ptrdiff_t>(i), value) != loaded.begin() + static_cast<ptrdiff_t>(i)) return;
+        valid = value <= 0xff && !reservedBinding(value) && std::find(loaded.begin(), loaded.begin() + static_cast<ptrdiff_t>(i), value) == loaded.begin() + static_cast<ptrdiff_t>(i);
         loaded[i] = value;
     }
-    gLaneKeys = loaded;
+    if (valid) gLaneKeys = loaded;
     std::copy(gLaneKeys.begin(),gLaneKeys.end(),gKeyProfiles.keys[1].begin());gKeyProfiles.load(gSettingsFile);
     std::copy_n(gKeyProfiles.keys[1].begin(),8,gLaneKeys.begin());
 }
@@ -1163,7 +1158,17 @@ void saveKeyBindings() {
 bool applyLaneKeys(const std::array<UINT, 8>& keys) {
     for (size_t i = 0; i < keys.size(); ++i)
         if (keys[i] > 255 || reservedBinding(keys[i]) || std::find(keys.begin(), keys.begin()+i, keys[i]) != keys.begin()+i) return false;
-    gLaneKeys = keys; saveKeyBindings();std::copy(keys.begin(),keys.end(),gKeyProfiles.keys[1].begin());gKeyProfiles.save(gSettingsFile,1);return true;
+    gLaneKeys = keys; saveKeyBindings();std::copy(keys.begin(),keys.end(),gKeyProfiles.keys[1].begin());
+    for(auto& second:gKeyProfiles.scratchB[1])if(std::find(keys.begin(),keys.end(),second)!=keys.end())second=0; // a lane took it
+    gKeyProfiles.save(gSettingsFile,1);return true;
+}
+
+// Back to the default keys of one key mode, its second scratch keys included.
+void resetLaneKeys(int mode) {
+    const bms::KeyProfiles defaults;
+    gKeyProfiles.scratchB[mode] = defaults.scratchB[mode];
+    if (mode == 1) applyLaneKeys(DEFAULT_KEYS);
+    else { gKeyProfiles.keys[mode] = defaults.keys[mode]; gKeyProfiles.save(gSettingsFile, mode); }
 }
 
 void loadDisplaySettings() {
@@ -1382,7 +1387,7 @@ void cancelKeyBindingCapture() {
 
 void acceptBindingKey(UINT key) {
     if (reservedBinding(key)) {
-        setBindingStatus(L"Enter, Esc, F1/F2/F5, PageUp/PageDown, Tab, Windows 키는 지정할 수 없습니다. 다른 키를 누르세요.");
+        setBindingStatus(L"Enter, Esc, 방향키, F1~F12, 숫자, Q, W, Alt, Windows 키는 지정할 수 없습니다. 다른 키를 누르세요.");
         return;
     }
     for (int captured = 0; captured < gCaptureLane; ++captured) {
@@ -1399,7 +1404,12 @@ void acceptBindingKey(UINT key) {
         return;
     }
     if(gBindingMode==1){std::array<UINT,8> seven;std::copy_n(gPendingLaneKeys.begin(),8,seven.begin());if(!applyLaneKeys(seven)){cancelKeyBindingCapture();return;}}
-    gKeyProfiles.keys[gBindingMode]=gPendingLaneKeys;gKeyProfiles.save(gSettingsFile,gBindingMode);
+    gKeyProfiles.keys[gBindingMode]=gPendingLaneKeys;
+    for(auto& second:gKeyProfiles.scratchB[gBindingMode]){
+        const auto lanesEnd=gPendingLaneKeys.begin()+bms::KeyProfiles::counts[gBindingMode];
+        if(std::find(gPendingLaneKeys.begin(),lanesEnd,second)!=lanesEnd)second=0; // a lane took it
+    }
+    gKeyProfiles.save(gSettingsFile,gBindingMode);
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
     setBindingStatus(L"키 배치를 저장했습니다.");

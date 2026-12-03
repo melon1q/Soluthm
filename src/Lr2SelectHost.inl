@@ -38,9 +38,9 @@ void resetLr2SelectControls() {
 // The LR2 key a lane key stands for: the 7KEY lanes are 1P scratch and keys 1-7, the 14KEY 2P lanes
 // are 2P 10-17. -1 for any other key.
 int lr2SelectKey(WPARAM key,LPARAM detail) {
-    if(key==VK_SHIFT)key=MapVirtualKeyW((static_cast<UINT>(detail)>>16)&0xff,MAPVK_VSC_TO_VK_EX);
-    for(int lane=0;lane<8;++lane)if(bms::laneKeyFor(gKeyProfiles,bms::ChartMode::SevenKey,lane)==key)return lane;
-    for(int lane=8;lane<16;++lane)if(bms::laneKeyFor(gKeyProfiles,bms::ChartMode::FourteenKey,lane)==key)return lane+2;
+    key=bms::physicalKey(key,detail);
+    for(int lane=0;lane<8;++lane)if(bms::laneKeyFor(gKeyProfiles,bms::ChartMode::SevenKey,lane)==key||(key&&bms::scratchBKeyFor(gKeyProfiles,bms::ChartMode::SevenKey,lane)==key))return lane;
+    for(int lane=8;lane<16;++lane)if(bms::laneKeyFor(gKeyProfiles,bms::ChartMode::FourteenKey,lane)==key||(key&&bms::scratchBKeyFor(gKeyProfiles,bms::ChartMode::FourteenKey,lane)==key))return lane+2;
     return -1;
 }
 

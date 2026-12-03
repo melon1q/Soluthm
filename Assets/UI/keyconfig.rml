@@ -27,6 +27,8 @@
 <div class="slot" id="slot-13" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-13-label"></div><div class="key" id="slot-13-key"></div><div class="key" id="slot-13-pad"></div></div></div>
 <div class="slot" id="slot-14" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-14-label"></div><div class="key" id="slot-14-key"></div><div class="key" id="slot-14-pad"></div></div></div>
 <div class="slot" id="slot-15" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-15-label"></div><div class="key" id="slot-15-key"></div><div class="key" id="slot-15-pad"></div></div></div>
+<div class="slot" id="slot-16" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-16-label"></div><div class="key" id="slot-16-key"></div><div class="key" id="slot-16-pad"></div></div></div>
+<div class="slot" id="slot-17" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-17-label"></div><div class="key" id="slot-17-key"></div><div class="key" id="slot-17-pad"></div></div></div>
 </div>
 <div id="device"></div>
 <div id="footer"><span id="status"></span>   빨간 글자 클릭 후 키·버튼 입력 · ↑↓ Enter · PgUp/PgDn 모드 · Esc 닫기</div>

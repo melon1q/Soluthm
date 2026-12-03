@@ -33,6 +33,27 @@ inline UINT laneKeyFor(const KeyProfiles& profiles, ChartMode mode, int lane) {
     return slot < 0 ? 0 : profiles.keys[keyProfileIndex(mode)][slot];
 }
 
+// The second key of a scratch lane, or 0.
+inline UINT scratchBKeyFor(const KeyProfiles& profiles, ChartMode mode, int lane) {
+    const int profile = keyProfileIndex(mode), slot = keyProfileSlot(mode, lane);
+    for (int side = 0; side < 2; ++side)
+        if (slot >= 0 && slot == KeyProfiles::scratchSlot(profile, side)) return profiles.scratchB[profile][side];
+    return 0;
+}
+
+// The key a message stands for, as bindings store it: Shift, Ctrl and Alt by side, and the scan code's key
+// while a Korean IME reports VK_PROCESSKEY (its right Ctrl arrives as VK_HANJA).
+inline UINT physicalKey(WPARAM key, LPARAM detail) {
+    UINT scan = static_cast<UINT>((detail >> 16) & 0xff);
+    if (detail & (1LL << 24)) scan |= 0xe000;
+    if (key == VK_HANJA && scan == 0xe01d) return VK_RCONTROL;
+    if (key == VK_SHIFT || key == VK_CONTROL || key == VK_MENU || key == VK_PROCESSKEY) {
+        const UINT mapped = MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX);
+        if (mapped != 0) return mapped;
+    }
+    return static_cast<UINT>(key);
+}
+
 // Key binding capture/listing follows the on-screen left-to-right order (DP: SC 1-7 | 1-7 SC), while
 // KeyProfiles keeps slots in lane order. Returns the profile slot captured at position `index`.
 inline int keyProfileCaptureSlot(int profile, int index) {

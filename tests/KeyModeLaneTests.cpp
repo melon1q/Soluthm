@@ -423,11 +423,11 @@ void testKeyProfileLoad() {
 
     // 잘못된 레인 하나는 그 레인만 기본값으로 되돌리고 나머지 사용자 설정은 유지한다.
     WritePrivateProfileStringW(L"KeyBindings14", L"Lane1", L"27", ini.c_str());   // VK_ESCAPE: 예약키
-    WritePrivateProfileStringW(L"KeyBindings14", L"Lane4", L"81", ini.c_str());   // 'Q'
+    WritePrivateProfileStringW(L"KeyBindings14", L"Lane4", L"74", ini.c_str());   // 'Q'
     bms::KeyProfiles partial;
     partial.load(ini);
     check(partial.keys[4][1] == defaults.keys[4][1], "invalid lane falls back to its default only");
-    check(partial.keys[4][4] == 'Q', "other custom lanes are kept");
+    check(partial.keys[4][4] == 'J', "other custom lanes are kept");
     check(!partial.warnings.empty(), "fallback leaves a warning");
 
     // 예전에 저장된 좌우 구분 없는 Shift(16)는 그 레인의 기본 Shift로 바꿔 읽는다(눌러도 반응하지 않던 문제).
@@ -451,6 +451,24 @@ void testKeyProfileLoad() {
     collide.load(ini);
     check(collide.keys[4] == defaults.keys[4], "colliding profile resets that mode to defaults");
     check(collide.keys[0][5] == 'K', "other modes are unaffected by the collision");
+    std::filesystem::remove(ini);
+
+    // The second scratch keys, and the one-time move to the beatoraja defaults.
+    const bms::KeyProfiles fresh;
+    check(fresh.scratchB[1][0] == VK_LCONTROL && fresh.scratchB[4][1] == VK_RCONTROL && fresh.scratchB[2][0] == 0, "scratch B defaults");
+    check(bms::scratchBKeyFor(fresh, bms::ChartMode::SevenKey, 0) == VK_LCONTROL && bms::scratchBKeyFor(fresh, bms::ChartMode::SevenKey, 1) == 0 &&
+          bms::scratchBKeyFor(fresh, bms::ChartMode::TenKey, 8) == VK_RCONTROL, "scratch B lanes");
+    WritePrivateProfileStringW(L"KeyBindings7", L"Lane1", L"74", ini.c_str());
+    check(bms::KeyProfiles::migrateControlScheme(ini), "first run migrates");
+    bms::KeyProfiles moved;
+    moved.load(ini);
+    check(moved.keys[1] == fresh.keys[1] && moved.warnings.empty(), "saved keys give way to the new defaults");
+    check(GetPrivateProfileIntW(L"KeyBindings7.bak", L"Lane1", 0, ini.c_str()) == 74, "old keys are backed up");
+    WritePrivateProfileStringW(L"KeyBindings7", L"Lane1", L"74", ini.c_str());
+    check(!bms::KeyProfiles::migrateControlScheme(ini), "migrates only once");
+    bms::KeyProfiles later;
+    later.load(ini);
+    check(later.keys[1][1] == 'J', "a later change stays");
     std::filesystem::remove(ini);
 }
 
@@ -497,7 +515,7 @@ void testCaptureOrder() {
 
 void testKeyProfiles() {
     bms::KeyProfiles profiles;
-    const std::set<UINT> reserved{VK_ESCAPE, VK_RETURN, VK_PRIOR, VK_NEXT, VK_F1, VK_F2, VK_F5, VK_TAB, VK_LWIN, VK_RWIN, VK_LMENU, VK_RMENU};
+    const std::set<UINT> reserved{VK_ESCAPE, VK_RETURN, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_F1, VK_F12, '0', '9', 'Q', 'W', VK_LWIN, VK_RWIN, VK_LMENU, VK_RMENU};
     for (int m = 0; m < 5; ++m) {
         std::set<UINT> seen;
         for (int i = 0; i < bms::KeyProfiles::counts[m]; ++i) {
