@@ -33,7 +33,8 @@ bool selectFading() {
 
 bms::input::Screen controlScreen() {
     using bms::input::Screen;
-    if (gSettingsWindow || gCapturingBindings || gPracticeWindow || gStartupSplash || gControllerConfiguring) return Screen::Other;
+    if (gSettingsWindow || gCapturingBindings || gStartupSplash || gControllerConfiguring) return Screen::Other;
+    if (gPracticeWindow) return Screen::Practice;
     if (gPlaying) {
         if (gPaused) return Screen::Other;
         if (gFailureEndingStarted) return Screen::PlayEnding;
@@ -43,7 +44,11 @@ bms::input::Screen controlScreen() {
         return allNotesJudged() ? Screen::PlayAfterLastNote : Screen::Play;
     }
     // The wait before the song takes the play's controls, so hi-speed and cover can be set there.
-    if (gLoading && gLoadResult.playback) return gLoadCancelled ? Screen::Other : Screen::Play;
+    if (gLoading && gLoadResult.playback) {
+        if (gLoadCancelled) return Screen::Other;
+        return songEntryActive() ? Screen::Decide : Screen::Play;
+    }
+    if (gShowingResult) return Screen::Result;
     return onSelectScreen() && !selectFading() ? Screen::Select : Screen::Other;
 }
 
@@ -326,6 +331,15 @@ void retryPlay(bool sameArrangement) {
     gPendingRetry.reset();
 }
 
+// The only way off the result screen: key 5 / 7 pressed there and still held starts the chart again,
+// with a new arrangement or the same one.
+void finishResultExit() {
+    KillTimer(gWindow, ID_RESULT_LEAVE);
+    const int key = std::exchange(gResultRetryKey, 0);
+    if (key && retryAllowed() && gControls.held(bms::input::keyButton(key))) retryPlay(key == 7);
+    else showBrowseView();
+}
+
 // ---- Commands
 
 void runControlCommands(const bms::input::Commands& commands) {
@@ -356,6 +370,17 @@ void runControlCommands(const bms::input::Commands& commands) {
         case Action::Bga: toggleBga(); break;
         case Action::AutoAdjust: stepAutoJudge(); break;
         case Action::NoteTiming: stepNoteTiming(command.value); break;
+        case Action::DecideSkip:
+            if (skipSongEntry()) InvalidateRect(gWindow, nullptr, FALSE);
+            break;
+        case Action::DecideCancel: stopPlay(); break;
+        case Action::ResultOk: requestResultExit(false, command.value == 5 || command.value == 7 ? command.value : 0); break;
+        case Action::PracticeCursor: movePracticeCursor(command.value); break;
+        case Action::PracticeValue: changePracticeValue(command.value, gControls.held(bms::input::Button::K4)); break;
+        case Action::PracticeStart: startPracticeFromSetup(); break;
+        case Action::PracticeBack:
+            if (gPracticeWindow) closePracticeSetup(false);
+            break;
         default: break;
         }
     }
@@ -509,8 +534,10 @@ bool handleControlMessage(MSG& message) {
     const Screen screen = gControls.screen();
     const bool playScreen = screen == Screen::Play || screen == Screen::PlayAfterLastNote || screen == Screen::PlayEnding;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+    // Decide, result and practice take their buttons here, and the keyboard's repeats are not presses.
+    const bool menuScreen = screen == Screen::Decide || screen == Screen::Result || screen == Screen::Practice;
     // The skin's start lock holds back presses only: a key let go during it must not stay held.
-    if (!up && playScreen && gLoading && lr2PlayInputLocked()) return true;
+    if (!up && (playScreen || screen == Screen::Decide) && gLoading && lr2PlayInputLocked()) return true;
 #endif
     if (wheel) {
         if (screen != Screen::Play) return false;
@@ -522,8 +549,12 @@ bool handleControlMessage(MSG& message) {
         return true;
     }
     const bool repeated = down && (message.lParam & (1LL << 30)) != 0;
+    if (screen == Screen::Result && (message.wParam == VK_ESCAPE || message.wParam == VK_RETURN)) {
+        if (down && !repeated) requestResultExit();
+        return true;
+    }
     if (message.wParam == VK_ESCAPE) {
-        if (!playScreen) return false;
+        if (!playScreen && screen != Screen::Decide) return false; // the practice window has its own
         if (down && !repeated) stopPlay();
         return down;
     }
@@ -531,9 +562,10 @@ bool handleControlMessage(MSG& message) {
     const auto button = controlButton(message.wParam, message.lParam);
     // A key held since another screen is let go as the button it went down as.
     if (up) releaseControlKey(key, commands);
-    else if (button) pressControlKey(key, button->first, button->second, repeated, commands);
+    else if (button && !(repeated && menuScreen)) pressControlKey(key, button->first, button->second, repeated, commands);
     runControlCommands(commands);
     if (!button) return false;
+    if (menuScreen) return true;
     if (!playScreen) return false;
     const auto which = button->first;
     // Lanes go on to be judged, untranslated so a Korean IME composes nothing from them.

@@ -252,7 +252,7 @@ void loadLr2Result() {
 void beginLr2ResultExit(std::chrono::steady_clock::time_point now) {
  if(gLr2ResultExitStart!=std::chrono::steady_clock::time_point{})return;
  if(gLr2ResultScene->fadeoutMilliseconds()==0) {
-  showBrowseView();
+  leaveResult();
   return;
  }
  gLr2ResultExitStart=now;
@@ -374,8 +374,9 @@ bool songEntryActive(){return gSongIntro.active();}
 // An LR2 decide screen with #SKIP ends early on a key once that many milliseconds (and #STARTINPUT) have
 // passed: timer 3 starts and the screen closes #FADEOUT later.
 bool skipSongEntry(){
+ if(!gSongIntro.active())return false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
- if(!gSongIntro.active()||!gLr2DecideScene)return false;
+ if(!gLr2DecideScene){gSongIntro.reset();return true;} // the built-in intro has nothing to fade
  const auto& scene=*gLr2DecideScene;
  const double elapsed=gSongIntro.elapsedMilliseconds();
  if(!soluthm::skin::lr2::decideCanSkip(scene.skipMilliseconds(),scene.startInputMilliseconds(),scene.sceneMilliseconds(),elapsed,gLr2DecideSkipAt))
@@ -388,7 +389,8 @@ bool skipSongEntry(){
  gSongIntro.shorten(elapsed+scene.fadeoutMilliseconds());
  return true;
 #else
- return false;
+ gSongIntro.reset();
+ return true;
 #endif
 }
 void drawSongEntry(HDC dc){

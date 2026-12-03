@@ -392,6 +392,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_PLAY_FOCUS_LOST:
         if (gPlaying && !gPaused) stopPlay();
         return 0;
+    case WM_PRACTICE_RETURN:
+        openPracticeSetup(true);
+        return 0;
     case WM_PLAY_RETRY:
         retryPlay(wParam != 0);
         return 0;
@@ -433,7 +436,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 const auto now=steady_clock::now();
                 if(gLr2ResultExitStart!=steady_clock::time_point{}&&
                    now-gLr2ResultExitStart>=milliseconds(gLr2ResultScene->fadeoutMilliseconds())) {
-                    showBrowseView();
+                    finishResultExit();
                 } else if(gLr2ResultStart!=steady_clock::time_point{}&&gLr2ResultScene->sceneMilliseconds()>0&&
                           now-gLr2ResultStart>=milliseconds(gLr2ResultScene->sceneMilliseconds())) {
                     beginLr2ResultExit(now);
@@ -443,6 +446,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
 #endif
+        if (wParam == ID_RESULT_LEAVE) {
+            KillTimer(window, ID_RESULT_LEAVE);
+            if (gShowingResult) finishResultExit();
+            return 0;
+        }
         if (wParam == ID_RESULT_FADE) {
             if (gResultFade.finished(ResultFade::Clock::now())) {
                 resetResultFade();

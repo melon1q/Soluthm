@@ -733,13 +733,13 @@ int wmain(int argc, wchar_t** argv) {
 
             WNDCLASSW setup{}; setup.lpfnWndProc = practiceSetupProc; setup.hInstance = GetModuleHandleW(nullptr);
             setup.lpszClassName = L"PracticeSetupTest"; RegisterClassW(&setup);
-            gPractice.configure(60); gPracticeStage = gPracticeBoundary = 0;
+            gPractice.configure(60); gPracticeCursor = 0;
             gPracticeWindow = CreateWindowW(setup.lpszClassName, L"Practice test", WS_POPUP, 0, 0, 600, 370, gWindow, nullptr, setup.hInstance, nullptr);
             require(gPracticeWindow != nullptr, "practice setup window failed");
             SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_RIGHT, 0);
             require(gPractice.ratePercent == 105, "arrow key did not change practice playback rate");
-            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_RETURN, 0);
-            require(gPracticeStage == 1, "Enter did not advance to section selection");
+            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_DOWN, 0);
+            require(gPracticeCursor == 1, "down arrow did not move to the section start");
             SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_RIGHT, 0);
             require(gPractice.startSeconds == 1, "section start arrow control failed");
             SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_DOWN, 0);

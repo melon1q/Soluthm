@@ -67,11 +67,6 @@ int runPlayerLoop() {
                 gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); continue;
             }
             // Browse shortcuts also work while the list or hidden-files control owns focus.
-            if (gShowingResult && !gSettingsWindow && message.message == WM_KEYDOWN &&
-                (message.wParam == VK_RETURN || message.wParam == VK_ESCAPE)) {
-                if ((message.lParam & (1LL << 30)) == 0) requestResultExit();
-                continue;
-            }
             if (!gPlaying && !gShowingResult && !gSettingsWindow && !gPracticeWindow && !gLoading &&
                 message.message == WM_KEYDOWN && message.wParam == VK_RETURN) {
                 if ((message.lParam & (1LL << 30)) == 0) {
