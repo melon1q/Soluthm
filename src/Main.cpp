@@ -1228,6 +1228,14 @@ void loadDisplaySettings() {
     for (size_t i = 0; i < volumeKeys.size(); ++i)
         gVolumes[i] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", volumeKeys[i], 100, gSettingsFile.c_str())), 0, 100);
     gAudio.setVolumes(gVolumes[0], gVolumes[1], gVolumes[2], gVolumes[3]);
+    EqualizerSettings equalizer;
+    equalizer.enabled = GetPrivateProfileIntW(L"Sound", L"Equalizer", 0, gSettingsFile.c_str()) != 0;
+    for (int band = 0; band < EqualizerSettings::bandCount; ++band) {
+        const std::wstring key = L"EqualizerBand" + std::to_wstring(band);
+        equalizer.gains[band] = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", key.c_str(), 0, gSettingsFile.c_str())),
+            -EqualizerSettings::maxGainDb, EqualizerSettings::maxGainDb);
+    }
+    AudioEngine::setEqualizer(equalizer);
     // Older configs shared MusicVolume with the select-screen BGM; keep their loudness until the new key is saved.
     gSelectBgmVolume = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"SelectBgmVolume", gVolumes[1], gSettingsFile.c_str())), 0, 100);
     gTimingOffsets.audioMs = bms::clampOffsetMs(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"AudioLatencyMs", 0, gSettingsFile.c_str())));
@@ -1316,6 +1324,10 @@ void saveDisplaySettings() {
     for (size_t i = 0; i < volumeKeys.size(); ++i)
         profile.write(L"Sound", volumeKeys[i], std::to_wstring(gVolumes[i]).c_str());
     profile.write(L"Sound", L"SelectBgmVolume", std::to_wstring(gSelectBgmVolume).c_str());
+    const EqualizerSettings equalizer = AudioEngine::equalizer();
+    profile.write(L"Sound", L"Equalizer", equalizer.enabled ? L"1" : L"0");
+    for (int band = 0; band < EqualizerSettings::bandCount; ++band)
+        profile.write(L"Sound", (L"EqualizerBand" + std::to_wstring(band)).c_str(), std::to_wstring(equalizer.gains[band]).c_str());
     profile.write(L"Sound", L"AudioLatencyMs", std::to_wstring(gTimingOffsets.audioMs).c_str());
     profile.write(L"Display", L"NoteDisplayOffsetMs", std::to_wstring(gTimingOffsets.displayMs).c_str());
     profile.write(L"Gameplay", L"JudgeOffsetMs", std::to_wstring(gTimingOffsets.judgeMs).c_str());

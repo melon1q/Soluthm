@@ -1131,10 +1131,12 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(325,105,0,0,0,"the course editor timer never starts");
     first.pixel(345,105,255,255,255,"score saved condition");
     first.pixel(365,105,0,0,0,"BGA on hides the BGA-off layer");
-    first.pixel(155,305,255,255,255,"EQ slider rests at its centre");
+    first.pixel(155,305,255,255,255,"a flat EQ slider rests at its centre");
     first.pixel(105,255,100,0,50,"hi-speed hundreds digit");
     first.pixel(115,255,100,0,125,"hi-speed tens digit");
-    require(!panelScene.selectControlAt(210,110)&&!panelScene.selectControlAt(150,305),"missing features are not controls");
+    require(!panelScene.selectControlAt(210,110),"missing features are not controls");
+    const auto band=panelScene.selectControlAt(155,305);
+    require(band&&band->slider==10&&band->sliderPosition(205,305)==1.f,"EQ band slider is a control");
     require(!panelScene.selectControlAt(110,110),"panel-1 button is inert while panel 1 is closed");
     const auto judgeButton=panelScene.selectControlAt(110,150);
     require(judgeButton&&judgeButton->button==74&&judgeButton->increment(102,150)&&judgeButton->increment(138,150),
@@ -1215,7 +1217,12 @@ int wmain(int argc,wchar_t** argv) try {
         tagged.songSelected=false;tagged.courseRow=true;
         require(tagged.text(27).empty()&&tagged.text(28).empty()&&tagged.text(170)==L"T","tag panel strings of a course row");
     }
-    require(SelectFrame::fixedSlider(16)==.5f&&SelectFrame::fixedSlider(20)==0.f&&!SelectFrame::fixedSlider(17),"fixed sliders");
+    require(SelectFrame::fixedSlider(26)==.5f&&SelectFrame::fixedSlider(20)==0.f&&!SelectFrame::fixedSlider(16)&&!SelectFrame::fixedSlider(17),"fixed sliders");
+    {
+        SelectFrame equalizer;
+        equalizer.equalizerOn=true;
+        require(SelectFrame::clickableButton(29)&&SelectFrame{}.buttonState(29)==0&&equalizer.buttonState(29)==1,"equalizer switch");
+    }
     // Clear saving follows the gauge; the score is always saved.
     panelState.saveLamp=2;
     require(*panelState.option(61)&&!*panelState.option(60)&&*panelState.option(63)&&!*panelState.option(64)&&

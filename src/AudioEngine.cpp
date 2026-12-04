@@ -523,6 +523,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
         qpcFrequency_ = static_cast<uint64_t>(qpcFrequency.QuadPart);
     mixBuffer_.resize(static_cast<size_t>(deviceBufferFrames_) * channels_);
     voices_.reserve(512);
+    equalizer_.reset();
     transportStartFrame_ = static_cast<uint64_t>(startSeconds * sampleRate_);
     lastRawPositionSeconds_ = lastPositionSeconds_ = static_cast<double>(transportStartFrame_) / sampleRate_;
     useWallClock_ = false;
@@ -773,6 +774,7 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
             for (size_t i = 0; i < count; ++i) destination[i] += source[i] * gain;
         }
     }
+    equalizer_.process(mixBuffer_.data(), frames, sampleRate_, equalizerSettings_.load(std::memory_order_relaxed));
     if (target) for (size_t i = 0, count = static_cast<size_t>(frames) * channels_; i < count; ++i)
         target[i] = static_cast<int16_t>(std::clamp(mixBuffer_[i], -32768.0f, 32767.0f));
     voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [end](const Voice& voice) {

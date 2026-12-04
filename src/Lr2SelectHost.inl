@@ -6,7 +6,7 @@ std::array<Lr2SelectClock::time_point,6> gLr2PanelOpened{},gLr2PanelClosed{};
 // When the LR2 select scene last came on screen (its timer 0); #STARTINPUT counts from here.
 Lr2SelectClock::time_point gLr2SelectShownAt{};
 std::optional<soluthm::skin::lr2::SelectControl> gLr2SliderDrag;
-bool gLr2SliderVolumeChanged{};
+bool gLr2SliderChanged{}; // A volume or equalizer drag to save when it ends.
 
 constexpr std::array<int,3> lr2VolumeChannels{0,2,1}; // LR2 master, keys, BGM.
 // When each LR2 key (1P 0-9, 2P 10-19) went down on the select screen, and its virtual key.
@@ -16,8 +16,8 @@ std::array<UINT,20> gLr2KeyVk{};
 void finishLr2SliderDrag() {
     if(!gLr2SliderDrag)return;
     gLr2SliderDrag.reset();
-    if(gLr2SliderVolumeChanged) {
-        gLr2SliderVolumeChanged=false;
+    if(gLr2SliderChanged) {
+        gLr2SliderChanged=false;
         saveDisplaySettings();
     }
     if(GetCapture()==gWindow)ReleaseCapture();
@@ -299,6 +299,9 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     frame.gaugeCell=lr2GaugeCell(gGrooveGaugeMode);
     frame.saveLamp=lr2SaveLamp(gGrooveGaugeMode);
     for(std::size_t i=0;i<lr2VolumeChannels.size();++i)frame.volumes[i]=gVolumes[lr2VolumeChannels[i]]/100.f;
+    const auto equalizer=AudioEngine::equalizer();
+    frame.equalizerOn=equalizer.enabled;
+    frame.equalizerGains=equalizer.gains;
     frame.hiSpeed=gNoteSpeed;
     frame.judgeTiming=gTimingOffsets.judgeMs;
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
@@ -469,13 +472,21 @@ void updateLr2Slider(const soluthm::skin::lr2::SelectControl& control,POINT poin
         const int row=static_cast<int>(std::lround(double(value)*(count-1)));
         if(row!=ListView_GetNextItem(gList,-1,LVNI_SELECTED))
             selectSongListRow(row,row,false,std::chrono::milliseconds::zero());
+    } else if(control.slider>=10&&control.slider<=16) {
+        auto equalizer=AudioEngine::equalizer();
+        int& gain=equalizer.gains[static_cast<std::size_t>(control.slider-10)];
+        const int decibels=static_cast<int>(std::lround(value*2*EqualizerSettings::maxGainDb))-EqualizerSettings::maxGainDb;
+        if(gain==decibels)return;
+        gain=decibels;
+        AudioEngine::setEqualizer(equalizer);
+        gLr2SliderChanged=true;
     } else {
         const int channel=lr2VolumeChannels[control.slider-17];
         const int percent=static_cast<int>(std::lround(value*100.f));
         if(gVolumes[channel]==percent)return;
         gVolumes[channel]=percent;
         gAudio.setVolumes(gVolumes[0],gVolumes[1],gVolumes[2],gVolumes[3]);
-        gLr2SliderVolumeChanged=true;
+        gLr2SliderChanged=true;
     }
     InvalidateRect(gWindow,nullptr,FALSE);
 }
@@ -521,6 +532,13 @@ void pressLr2OptionButton(int id,bool increment) {
             if(gBgaBrightness>0)bgaOn=gBgaBrightness;
             postSetting(ID_BGA_DARKNESS,gBgaBrightness>0?0:bgaOn>0?bgaOn:50);
             break;
+        case 29: {
+            auto equalizer=AudioEngine::equalizer();
+            equalizer.enabled=!equalizer.enabled;
+            AudioEngine::setEqualizer(equalizer);
+            saveDisplaySettings();
+            break;
+        }
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
         // Screen mode: window -> borderless -> fullscreen. Posted like the settings screen's choice, so the
         // window changes after this click is handled; the select scene redraws at the new size.

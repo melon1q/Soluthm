@@ -38,6 +38,8 @@ bool panelTimer(int timer) {
 }
 bool selectPanelButton(int id) {return id>=1&&id<=6;}
 bool selectVolumeSlider(int id) {return id>=17&&id<=19;}
+bool selectEqualizerSlider(int id) {return id>=10&&id<=16;}
+bool selectEqualizerNumber(int id) {return id>=50&&id<=56;}
 // Result timers: 2 the closing fade; 150 and 151 the graph (beatoraja TIMER_RESULTGRAPH_BEGIN/END, both on
 // from the start); 152 the score update (TIMER_RESULT_UPDATESCORE).
 // 11 carries on from the select screen, as on the decide screen.
@@ -69,8 +71,8 @@ bool selectCourseTimer(int timer) {return timer==17||timer==18;}
 bool selectReadmeTimer(int timer) {return timer==15||timer==16;}
 // 2 is the fade after a song is chosen.
 bool selectTimer(int timer) {return timer==2||timer==11||panelTimer(timer)||selectKeyTimer(timer)||selectCourseTimer(timer)||selectReadmeTimer(timer);}
-// Numbers that do not depend on a song: the clock and the three volume sliders.
-bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
+// Numbers that do not depend on a song: the clock, the equalizer bands and the three volume sliders.
+bool selectSystemNumber(int id) {return (id>=21&&id<=26)||selectEqualizerNumber(id)||(id>=57&&id<=59);}
 // Levels of a highlighted course's stages.
 bool selectCourseNumber(int id) {return id>=250&&id<=254;}
 // Levels of the other difficulties filed with the selected chart.
@@ -673,6 +675,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 40: return gaugeCell;
         case 46: return laneCover>0?1:0;     // Lane cover off / on.
         case 50: return (laneHidden>0?1:0)+(laneCover>0?2:0); // Off, hidden, sudden, hidden+sudden.
+        case 29: return equalizerOn?1:0;     // Equalizer off / on.
         case 70: return scoreGraph?1:0;
         case 72: return bgaEnabled?1:0;      // LR2 order: OFF, ON, AUTOPLAY ONLY (WMIX_HD, VibeCity pictures).
         case 75: return autoJudge?1:0;
@@ -681,10 +684,10 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 13: case 14: case 15: case 16: case 57: case 74: return 0;
     }
     // Replay (19) is a click area drawn at its first cell. Features Soluthm lacks, held at their first
-    // ("none") cell: text viewer, tag reset, effects/EQ/pitch, 2P and battle options, assist, flip, HS-FIX,
+    // ("none") cell: text viewer, tag reset, effects/pitch, 2P and battle options, assist, flip, HS-FIX,
     // turntable side, ghost, BGA size, replay saving, IR, help pages and the course editor.
     // The main help (200) launcher stays unsupported: its picture looks usable.
-    if((id>=17&&id<=29)||id==32||id==33||id==41||id==51||id==54||id==56||id==58||
+    if((id>=17&&id<=28)||id==32||id==33||id==41||id==51||id==54||id==56||id==58||
        id==71||id==73||id==83||(id>=92&&id<=96)||(id>=201&&id<=206)||id==210||
        (id>=230&&id<=234)||(id>=240&&id<=243)||id==253||(id>=260&&id<=268))
         return 0;
@@ -692,7 +695,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
+    return selectPanelButton(id)||id==29||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
         id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
 }
 
@@ -759,7 +762,7 @@ std::optional<int> SelectFrame::settingNumber(int id) const noexcept {
 }
 
 std::optional<float> SelectFrame::fixedSlider(int id) noexcept {
-    if((id>=10&&id<=16)||id==26)return .5f; // EQ bands and pitch at their centre.
+    if(id==26)return .5f;                  // Pitch at its centre.
     if(id>=20&&id<=25)return 0.f;          // Effect parameters.
     return std::nullopt;
 }
@@ -1186,7 +1189,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(source.kind==LayerKind::Slider) {
             const int id=source.parameters[2];
             // In play the hi-speed (2), the 1P/2P lane cover (4/5) and the song position (6) move a slider.
-            if(play?id!=2&&id!=6&&id!=4&&id!=5:id!=1&&!selectVolumeSlider(id)&&!SelectFrame::fixedSlider(id)) {
+            if(play?id!=2&&id!=6&&id!=4&&id!=5:id!=1&&!selectVolumeSlider(id)&&!selectEqualizerSlider(id)&&!SelectFrame::fixedSlider(id)) {
                 warn(location,std::string(play?"Unsupported play slider: ":"Unsupported select slider: ")+std::to_string(id));continue;
             }
         }
@@ -2192,12 +2195,13 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const float range=source.parameters[1]*scale;
             if(direction<0||direction>=4||range<0)continue;
             const bool volume=select&&selectVolumeSlider(id);
+            const bool equalizer=select&&selectEqualizerSlider(id);
             const auto fixed=select?SelectFrame::fixedSlider(id):std::nullopt;
             const float value=play?(id==2?std::clamp(float(play->hiSpeed)/10.f,0.f,1.f):
-                id==4||id==5?std::clamp(play->laneCoverShare,0.f,1.f):play->graph(1).value_or(0.f)):volume?select->volumes[id-17]:fixed?*fixed:select->listPosition;
+                id==4||id==5?std::clamp(play->laneCoverShare,0.f,1.f):play->graph(1).value_or(0.f)):volume?select->volumes[id-17]:equalizer?(select->equalizerGains[id-10]+12)/24.f:fixed?*fixed:select->listPosition;
             const float dx=horizontal[direction]*range,dy=vertical[direction]*range;
             sprite(left+dx*value,top+dy*value,frame->sourceX,frame->sourceY);
-            if(select&&range>0&&(volume||(id==1&&select->canScroll))&&source.parameters[3]==0) {
+            if(select&&range>0&&(volume||equalizer||(id==1&&select->canScroll))&&source.parameters[3]==0) {
                 impl_->controls.push_back({0,id,0,left,top,frame->width,frame->height,dx,dy,
                     0,0,0});
             }
@@ -2302,6 +2306,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 value=select->settingNumber(source.parameters[0]);
             else if(select&&SelectFrame::isTotalNumber(source.parameters[0]))
                 value=select->totalNumber(source.parameters[0]);
+            else if(select&&selectEqualizerNumber(source.parameters[0]))
+                value=select->equalizerGains[static_cast<std::size_t>(source.parameters[0]-50)];
             else if(select&&source.parameters[0]>=57&&source.parameters[0]<=59)
                 value=static_cast<int>(std::lround(select->volumes[static_cast<std::size_t>(source.parameters[0]-57)]*100));
             else if(select&&selectCourseNumber(source.parameters[0])) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AudioEqualizer.h"
 #include "BmsParser.h"
 #include "LatestEffectRequest.h"
 
@@ -65,6 +66,14 @@ public:
     }
     void setVolumes(int master, int music, int keys, int effects) noexcept;
     void setMusicFadeIn(uint32_t durationMs) noexcept;
+    // One equalizer for the whole program: every engine (play, previews, system sounds) reads it,
+    // and a change is heard from the next mixed block.
+    static void setEqualizer(const EqualizerSettings& settings) noexcept {
+        equalizerSettings_.store(settings.pack(), std::memory_order_relaxed);
+    }
+    static EqualizerSettings equalizer() noexcept {
+        return EqualizerSettings::unpack(equalizerSettings_.load(std::memory_order_relaxed));
+    }
     bool setBufferFrames(uint32_t frames) noexcept;
     uint32_t bufferFrames() const noexcept { return requestedBufferFrames_.load(); }
     uint32_t deviceBufferFrames() const noexcept { return deviceBufferFrames_; }
@@ -159,6 +168,8 @@ private:
     HANDLE stopEvent_{};
     std::thread worker_;
     std::vector<float> mixBuffer_;
+    inline static std::atomic<uint64_t> equalizerSettings_{0};
+    Equalizer equalizer_;
     mutable double lastRawPositionSeconds_{};
     mutable double lastPositionSeconds_{};
     mutable bool useWallClock_{};

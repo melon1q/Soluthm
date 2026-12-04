@@ -215,6 +215,9 @@ struct SelectFrame {
     float listPosition{};
     bool canScroll{};
     std::array<float,3> volumes{};
+    // Equalizer: button 29, sliders 10-16 and numbers 50-56 (a band's gain in dB, -12..+12).
+    bool equalizerOn{};
+    std::array<int,7> equalizerGains{};
     std::array<double,6> panelOn{-1,-1,-1,-1,-1,-1},panelOff{-1,-1,-1,-1,-1,-1};
     // Play settings the option panels show and change. hiSpeed is the note speed multiplier, judgeTiming
     // the judge offset in milliseconds, laneCover the lane cover percent (0 is off), autoJudge 0 off,
@@ -244,7 +247,7 @@ struct SelectFrame {
     // Setting numbers: 10 hi-speed x100, 12 judge timing.
     std::optional<int> settingNumber(int id) const noexcept;
     static bool isSettingNumber(int id) noexcept {return id==10||id==11||id==12||id==13;}
-    // Sliders of features Soluthm lacks (EQ, effects, pitch), held at their neutral position.
+    // Sliders of features Soluthm lacks (effects, pitch), held at their neutral position.
     static std::optional<float> fixedSlider(int id) noexcept;
 };
 struct SelectBar {float x{},y{},width{},height{};bool clickable{};};
