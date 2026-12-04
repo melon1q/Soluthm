@@ -59,7 +59,7 @@ bool playCountNumber(int id) {return id==212||id==214||id==216;}
 bool decideTimer(int timer) {return timer==2||timer==3||timer==11;}
 bool resultExComparison(int id) {return id==150||id==152||id==170||id==172;}
 // Numbers only a result screen answers: the folder's levels, rates and differences.
-bool resultOnlyNumber(int id) {return (id>=45&&id<=49)||id==73||(id>=153&&id<=158)||id==178||id==183||id==184;}
+bool resultOnlyNumber(int id) {return (id>=45&&id<=49)||(id>=250&&id<=259)||id==73||(id>=153&&id<=158)||id==178||id==183||id==184;}
 // Differences that can be negative; only a 24-cell number sheet has a minus sign.
 bool signedDifference(int id) {return id==109||id==152||id==153||id==154||id==172||id==178;}
 // Numbers a play screen alone answers: judge offset, record counts and rate, level, MY BEST and target
@@ -722,7 +722,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
+    return selectPanelButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==185||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
         id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
 }
 
@@ -817,6 +817,10 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
     if(id>=45&&id<=49) {
         const int level=folderLevels[static_cast<std::size_t>(id-45)];
         return level>=0?std::optional(level):std::nullopt;
+    }
+    if(id>=250&&id<=259) {
+        const int level=courseLevels[static_cast<std::size_t>(id-250)];
+        return result&&level>=0?std::optional(level):std::nullopt;
     }
     if(!result) {
         // MY BEST and the target are final scores; the differences compare with where each stands at this
@@ -931,7 +935,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     next->stretch=impl_->stretch;
     if(screen)next->screen=*screen;
     const bool decide=document.header.type==static_cast<int>(ScreenType::Decide);
-    const bool resultScreen=document.header.type==static_cast<int>(ScreenType::Result);
+    const bool resultScreen=isResultScreen(document.header.type);
     next->resultScreen=resultScreen;
     next->decideScreen=decide;
     // Decide #IGNOREINPUT: until then only Esc counts, so a key cannot skip the screen either.
@@ -1269,7 +1273,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         if(source.kind==LayerKind::GaugeChart||source.kind==LayerKind::ScoreChart) {
             // A line drawn from the recorded gauge or score, as thick as the destination is wide.
-            if(document.header.type!=static_cast<int>(ScreenType::Result)||source.parameters[0]<=0||source.parameters[1]<=0) {
+            if(!resultScreen||source.parameters[0]<=0||source.parameters[1]<=0) {
                 warn(location,"Unsupported result chart");continue;
             }
             // Its colour is the small SRC patch it points at: WMIX keeps the DST white and switches only that

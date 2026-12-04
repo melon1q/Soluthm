@@ -544,7 +544,8 @@ int wmain(int argc,wchar_t** argv) try {
         ScreenType type{};
         bool otherScreen=false;
         for(const auto screen:{ScreenType::Play7Key,ScreenType::Play5Key,ScreenType::Play14Key,ScreenType::Play10Key,ScreenType::Play9Key,
-                                ScreenType::Select,ScreenType::Decide,ScreenType::Result}) {
+                                ScreenType::Select,ScreenType::Decide,ScreenType::Result,
+                                ScreenType::CourseResult}) {
             Options options;
             options.screen=type=screen;
             // One representative game state per screen: a selected song, a stage image, a cleared result.
@@ -555,12 +556,13 @@ int wmain(int argc,wchar_t** argv) try {
                 state.difficulty=3;state.stageFile=true;state.folderCharts={1,1,1,1,1};
                 options.initialOptions=decideOptions(state);
             }
-            if(screen==ScreenType::Result) {
+            if(isResultScreen(static_cast<int>(screen))) {
                 // A cleared AAA play that beats an earlier best, as the host would describe it.
                 ResultState state;
                 state.cleared=true;state.exScore=190;state.noteCount=100;state.maxCombo=100;
                 state.played=true;state.bestExScore=150;state.bestMaxCombo=80;state.bestMissCount=5;
                 state.stageFile=true;
+                if(screen==ScreenType::CourseResult)state.courseStages={2,3,3,4};
                 options.initialOptions=resultOptions(state);
             }
             if(playLaneCount(static_cast<int>(screen)))options.condition=[screen](int id)->std::optional<bool> {
@@ -575,7 +577,7 @@ int wmain(int argc,wchar_t** argv) try {
             if(result||!otherScreen)break;
         }
         if(otherScreen) {
-            std::cout<<"unsupported screen type: only play (0-4), select (5), decide (6) and result (7) skins load\n";
+            std::cout<<"unsupported screen type: only play (0-4), select (5), decide (6), result (7) and course result (15) skins load\n";
             return 1;
         }
         std::size_t textures{},layers{};
@@ -861,6 +863,17 @@ int wmain(int argc,wchar_t** argv) try {
         require(themeSkin(skins,roots,L"One",0,{}).filename()=="a.lr2skin","theme first skin");
         require(themeSkin(skins,roots,L"One",0,"C:/a/Skins/One/play/b.lr2skin").filename()=="b.lr2skin","theme keeps chosen skin");
         require(themeSkin(skins,roots,L"One",5,{}).filename()=="select.lr2skin"&&themeSkin(skins,roots,L"One",6,{}).empty(),"theme screens");
+    }
+    {
+        // Course result: the stages' conditions and levels.
+        ResultState state;
+        require(!resultOptions(state).count(580),"a song result has no course stages");
+        state.courseStages={0,4};
+        const auto options=resultOptions(state);
+        require(options.at(580)&&options.at(581)&&!options.at(582)&&options.at(700)&&options.at(714)&&!options.at(704),"course stages");
+        PlayFrame numbers;
+        numbers.result=true;numbers.courseLevels[1]=12;
+        require(numbers.number(251)==12&&!numbers.number(250),"course stage levels");
     }
     const auto selectPath=path.parent_path()/"select.lr2skin";
     std::ofstream(selectPath)<<"#INFORMATION,5,Select test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
@@ -1260,7 +1273,7 @@ int wmain(int argc,wchar_t** argv) try {
         effector.skinTab=170;effector.skinTitle=L"title";effector.skinRowNames[1]=L"LANE";effector.skinRowValues[1]=L"ON";
         require(effector.buttonState(170)==1&&effector.buttonState(175)==0&&effector.buttonState(185)==0&&
             effector.buttonState(220)==0&&SelectFrame::clickableButton(177)&&SelectFrame::clickableButton(190)&&
-            SelectFrame::clickableButton(180)&&!SelectFrame::clickableButton(182)&&effector.text(50)==L"title"&&effector.text(101)==L"LANE"&&
+            SelectFrame::clickableButton(180)&&!SelectFrame::clickableButton(182)&&SelectFrame::clickableButton(185)&&effector.text(50)==L"title"&&effector.text(101)==L"LANE"&&
             effector.text(111)==L"ON"&&effector.text(104).empty()&&effector.text(81)==L"BEST+LAST","skin selector");
     }
     {

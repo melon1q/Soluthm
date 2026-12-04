@@ -12,6 +12,7 @@ int gCourseFolder = -1;                    // select screen: inside COURSE (0) o
 int courseRowId(int table, int index) { return courseRowBase - (table * courseCodeStride + index); }
 
 std::wstring gCourseStatus; // set when a run ends, shown once the song list is back
+bool gCourseResultShown{};  // the course result screen has taken over from the last stage's result
 
 std::filesystem::path courseRecordFile() {
     return (gSettingsFile.empty() ? executableFolder() : gSettingsFile.parent_path()) / L"course-records.ini";
@@ -103,6 +104,8 @@ void courseStageFinished(bms::PlayOutcome& outcome) {
     stage.exScore = gResultScore.exScore();
     stage.noteCount = gResultScore.noteCount();
     stage.missCount = gResultScore.missCount();
+    stage.maxCombo = static_cast<int>(gFeedback.maxCombo());
+    stage.points = gResultScore.value() / 5;
     stage.judgements = gResultScore.judgementCounts();
     stage.gauge = gGrooveGauge.value();
     stage.depleted = gGrooveGauge.depleted();

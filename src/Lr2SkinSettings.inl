@@ -8,7 +8,7 @@ struct Lr2ScreenSlot {
     soluthm::skin::lr2::ScreenType type;
     std::filesystem::path* file;
 };
-constexpr std::size_t lr2ScreenSlotCount=9;
+constexpr std::size_t lr2ScreenSlotCount=10;
 std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
     using soluthm::skin::lr2::ScreenType;
     return {{{"lr2-select",L"Select",L"선곡",ScreenType::Select,&gLr2SelectFile},
@@ -19,7 +19,8 @@ std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
              {"lr2-play10",L"Play10",L"10KEY 플레이",ScreenType::Play10Key,&gLr2Play10File},
              {"lr2-play9",L"Play9",L"9KEY 플레이",ScreenType::Play9Key,&gLr2Play9File},
              {"lr2-result",L"Result",L"결과",ScreenType::Result,&gLr2ResultFile},
-             {"lr2-soundset",L"SoundSet",L"사운드셋",ScreenType::SoundSet,&gLr2SoundSetFile}}};
+             {"lr2-soundset",L"SoundSet",L"사운드셋",ScreenType::SoundSet,&gLr2SoundSetFile},
+             {"lr2-courseresult",L"CourseResult",L"코스 결과",ScreenType::CourseResult,&gLr2CourseResultFile}}};
 }
 std::filesystem::path gLr2SkinRoot;
 std::filesystem::path gLr2LegacySkinRoot;
@@ -103,9 +104,10 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
             chosen.stageFile=true;
             options.initialOptions=decideOptions(chosen);
         }
-        else if(slot.type==ScreenType::Result) {
+        else if(isResultScreen(static_cast<int>(slot.type))) {
             ResultState cleared;
             cleared.cleared=true;
+            if(slot.type==ScreenType::CourseResult)cleared.courseStages={3};
             options.initialOptions=resultOptions(cleared);
         }
         else options.condition=[keys=playKeys(static_cast<int>(slot.type))](int id)->std::optional<bool> {

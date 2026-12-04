@@ -457,6 +457,7 @@ std::filesystem::path gLr2Play5File; // 5KEY charts; gLr2PlayFile is for 7KEY.
 std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
+std::filesystem::path gLr2CourseResultFile;
 std::filesystem::path gLr2SoundSetFile;
 std::filesystem::path gLr2SelectFile;
 std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2SelectScene;
@@ -2733,6 +2734,7 @@ void showBrowseView() {
     gResultRetryKey = 0;
     if (gWindow) KillTimer(gWindow, ID_RESULT_LEAVE);
     gShowingResult = false;
+    gCourseResultShown = false;
     gSongIntro.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gLr2ResultScene.reset();

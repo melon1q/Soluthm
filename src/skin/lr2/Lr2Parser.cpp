@@ -222,7 +222,7 @@ bool sceneWord(int type,const std::string& name) {
         name=="FLIPRESULT"||name=="NOBGA"||name=="SRC_BUTTON"||name=="DST_BUTTON";
     if(type==static_cast<int>(ScreenType::Select))return name=="STARTINPUT";
     // A result skin's side choice, read in body(). Soluthm never swaps 1P and 2P data.
-    if(type==static_cast<int>(ScreenType::Result))return name=="DISABLEFLIP"||name=="FLIPRESULT";
+    if(isResultScreen(type))return name=="DISABLEFLIP"||name=="FLIPRESULT";
     return type==static_cast<int>(ScreenType::Decide)&&(name=="SKIP"||name=="IGNOREINPUT");
 }
 class Parser {
@@ -388,17 +388,17 @@ class Parser {
                 layerKind(name.substr(4),true,true,document_.header.type==static_cast<int>(ScreenType::Select)).has_value();
             // Screen timing the host uses: result and decide #STARTINPUT/#SCENETIME/#FADEOUT, select #FADEOUT.
             const int screenType=document_.header.type;
-            const bool resultTiming=((screenType==static_cast<int>(ScreenType::Result)||screenType==static_cast<int>(ScreenType::Decide))&&
+            const bool resultTiming=((isResultScreen(screenType)||screenType==static_cast<int>(ScreenType::Decide))&&
                 (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT"))||(screenType==static_cast<int>(ScreenType::Select)&&name=="FADEOUT")||
                 // The 2P gauge chart belongs to a battle or ghost opponent, which Soluthm never has: known, never drawn.
-                (screenType==static_cast<int>(ScreenType::Result)&&(name=="SRC_GAUGECHART_2P"||name=="DST_GAUGECHART_2P"));
+                (isResultScreen(screenType)&&(name=="SRC_GAUGECHART_2P"||name=="DST_GAUGECHART_2P"));
             control(c,branch);c.enabled=isControl||!branch.skip();
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);
             if(c.enabled&&c.name=="RESOLUTION")readResolution(c);
             // A result skin's own file forcing a side: the later #IFs see 350 (not flipped) or 351 (flipped) so.
             // In an included side layout #DISABLEFLIP only concerns the data swap, so it changes nothing there.
-            if(c.enabled&&screenType==static_cast<int>(ScreenType::Result)&&stack_.size()==1&&
+            if(c.enabled&&isResultScreen(screenType)&&stack_.size()==1&&
                (name=="FLIPRESULT"||name=="DISABLEFLIP")) {
                 const bool flipped=c.name=="FLIPRESULT";
                 values_[350]=!flipped;values_[351]=flipped;

@@ -297,7 +297,7 @@ void stopPlay() {
 int gRetryRequest = 0; // asked for while the play's ending runs: 1 a new arrangement, 2 the same one
 
 bool retryAllowed() {
-    return !gCourse.running() && !gPractice.enabled && !gAutoplay && !replaying() && !gNoInputBenchmark;
+    return !gCourse.running() && !gCourseResultShown && !gPractice.enabled && !gAutoplay && !replaying() && !gNoInputBenchmark;
 }
 
 // As the ending of a stopped or failed play closes: START alone retries with a new arrangement, SELECT
@@ -336,8 +336,11 @@ void retryPlay(bool sameArrangement) {
 void finishResultExit() {
     KillTimer(gWindow, ID_RESULT_LEAVE);
     const int key = std::exchange(gResultRetryKey, 0);
-    if (key && retryAllowed() && gControls.held(bms::input::keyButton(key))) retryPlay(key == 7);
-    else showBrowseView();
+    if (key && retryAllowed() && gControls.held(bms::input::keyButton(key))) { retryPlay(key == 7); return; }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (showLr2CourseResult()) return;
+#endif
+    showBrowseView();
 }
 
 // ---- Commands

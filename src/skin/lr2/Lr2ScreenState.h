@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 // Clocks and conditions of the LR2 decide and result screens that depend on game events, kept apart
 // from drawing so they can be tested. IDs follow beatoraja's SkinProperty / BooleanPropertyFactory
 // (exch-bms2/beatoraja), which reproduces LR2's numbering; see docs/Lr2SkinCompatibility.md.
@@ -128,6 +129,8 @@ struct ResultState {
     bool autoScratch{};
     int stage=289;
     int courseKind{}; // options 290-293 (see courseKindOption)
+    // A course result only: each stage's #DIFFICULTY (0 unset to 5), in order.
+    std::vector<int> courseStages;
 };
 
 // Conditions the result screen decides once when it loads.
@@ -152,6 +155,14 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
     options[290]=state.courseKind!=0;
     for(const int id:{291,292,293})options[id]=state.courseKind==id;
     options[52]=true;
+    // A course result, as WMIX_HD's own comments name them: 580+i the course has an i+1th stage, and
+    // 700+10*i+d that stage's difficulty (0 unset to 5).
+    if(!state.courseStages.empty())
+        for(int i=0;i<10;++i) {
+            const bool has=i<static_cast<int>(state.courseStages.size());
+            options[580+i]=has;
+            for(int d=0;d<=5;++d)options[700+10*i+d]=has&&state.courseStages[static_cast<std::size_t>(i)]==d;
+        }
     // Auto scratch off (54/56) or on (55/57); one setting covers both sides, as on the play screen.
     options[54]=options[56]=!state.autoScratch;options[55]=options[57]=state.autoScratch;
     for(const int id:{280,281,282,283,289})options[id]=state.stage==id;

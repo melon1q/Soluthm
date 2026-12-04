@@ -262,6 +262,69 @@ void loadLr2Result() {
  }
 }
 
+// After the course's last result: the whole run on the LR2 course result skin, when one is chosen. The
+// scene takes the result screen's place, so keys, fades and leaving work as they do there.
+bool showLr2CourseResult() {
+ using namespace soluthm::skin::lr2;
+ if(gCourseResultShown||!gShowingResult||gLr2CourseResultFile.empty())return false;
+ if(!gCourse.active()||gCourse.continues()||gCourse.aborted()||gCourse.totals().noteCount==0)return false;
+ const auto& course=gCourse.course();
+ const auto& totals=gCourse.totals();
+ const bool cleared=gCourse.state()==bms::course::State::Cleared;
+ ScreenData data;
+ data.songText={course.name,L"",course.name};
+ ResultState state;
+ auto& stats=data.numbers;
+ for(std::size_t stage=0;stage<gCourse.stageCount()&&stage<stats.courseLevels.size();++stage) {
+  const int index=gCourse.chartAt(stage);
+  if(index<0||index>=static_cast<int>(gCharts.size())){state.courseStages.push_back(0);continue;}
+  const auto& chart=gCharts[static_cast<std::size_t>(index)];
+  data.optionTexts[150+static_cast<int>(stage)]=chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle;
+  stats.courseLevels[stage]=lr2ChartLevel(chart);
+  state.courseStages.push_back(chart.difficulty>=0&&chart.difficulty<=5?chart.difficulty:0);
+ }
+ stats.noteCount=totals.noteCount;
+ stats.judgedNotes=totals.noteCount;
+ stats.exScore=totals.exScore;
+ stats.points=totals.points();
+ stats.maxCombo=totals.maxCombo;
+ stats.judgementCounts=totals.judgements;
+ stats.result=true;
+ stats.gauge=gGrooveGauge.value();
+ stats.gaugeBorder=static_cast<float>(gGrooveGauge.chartBorder());
+ stats.hardGauge=survivalGauge(playGaugeMode());
+ stats.gaugeCell=lr2GaugeCell(playGaugeMode());
+ // The course record is saved as the result is left, so it still holds the best before this run.
+ const auto record=bms::course::loadRecord(courseRecordFile(),bms::course::recordKey(course));
+ if(record.cleared>0&&record.bestEx<=2LL*totals.noteCount){stats.bestExScore=record.bestEx;state.bestExScore=record.bestEx;}
+ stats.targetExScore=currentTargetExScore(stats.bestExScore,totals.noteCount);
+ state.played=record.played>0;
+ state.cleared=cleared;
+ state.exScore=totals.exScore;
+ state.noteCount=totals.noteCount;
+ state.maxCombo=totals.maxCombo;
+ state.missCount=totals.missCount;
+ state.hardGauge=stats.hardGauge;
+ state.saveLamp=lr2SaveLamp(playGaugeMode());
+ state.clearLamp=cleared?state.saveLamp:1;
+ state.courseKind=lr2CourseKind();
+ Options options;
+ options.screen=ScreenType::CourseResult;
+ options.initialOptions=resultOptions(state);
+ auto scene=loadLr2Screen(gLr2CourseResultFile,options,data);
+ if(!scene)return false;
+ if(!SetTimer(gWindow,ID_LR2_RESULT_ANIMATION,(1000+30)/60,nullptr))return false;
+ gCourseResultShown=true;
+ resetResultFade();
+ gLr2ResultScene=std::move(scene);
+ gLr2ResultStart={};
+ gLr2ResultExitStart={};
+ gLr2ResultKeyAt=-1;
+ triggerSystemSound(cleared?bms::SystemSound::CourseClear:bms::SystemSound::CourseFail);
+ InvalidateRect(gWindow,nullptr,FALSE);
+ return true;
+}
+
 void beginLr2ResultExit(std::chrono::steady_clock::time_point now) {
  if(gLr2ResultExitStart!=std::chrono::steady_clock::time_point{})return;
  if(gLr2ResultScene->fadeoutMilliseconds()==0) {

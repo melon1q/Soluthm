@@ -244,7 +244,8 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
     for(const auto& c:document.commands) {
         if(!c.enabled)continue;
         auto kind=c.name.size()>4?layerKind(std::string_view(c.name).substr(4),play,select||
-            document.header.type==static_cast<int>(ScreenType::Decide)||document.header.type==static_cast<int>(ScreenType::Result),select):std::nullopt;
+            document.header.type==static_cast<int>(ScreenType::Decide)||document.header.type==static_cast<int>(ScreenType::Result)||
+            document.header.type==static_cast<int>(ScreenType::CourseResult),select):std::nullopt;
         if(select&&c.name.size()>4&&(c.name.starts_with("SRC_")||c.name.starts_with("DST_")))
             if(const auto part=barPartKind(std::string_view(c.name).substr(4)))kind=part;
         if(select&&c.name=="SRC_BAR_BODY")kind=LayerKind::BarBody;

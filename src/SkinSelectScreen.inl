@@ -153,7 +153,8 @@ bool skinSelectLocked() { return gLr2CommandLine || gPlaying || gLoading || gSho
 std::vector<std::filesystem::path> skinThemeRoots() { return {gLr2SkinRoot, gLr2LegacySkinRoot}; }
 // The screens a theme fills. Sound sets are chosen on their own.
 bool themeFills(soluthm::skin::lr2::ScreenType type) {
-    return static_cast<int>(type) <= static_cast<int>(soluthm::skin::lr2::ScreenType::Result);
+    return static_cast<int>(type) <= static_cast<int>(soluthm::skin::lr2::ScreenType::Result) ||
+        type == soluthm::skin::lr2::ScreenType::CourseResult;
 }
 std::vector<std::wstring> skinThemes() {
     auto names = soluthm::skin::lr2::themeNames(gLr2Skins, skinThemeRoots());
@@ -468,11 +469,11 @@ void openSkinSelectScreen() {
 }
 // ---- the same choices inside a select skin's panel (LR2's skin select numbers) -----------------------
 // The screen slot a tab button stands for, -1 for none. LR2's order: 170-177 are 7KEY, 5KEY, 14KEY, 10KEY,
-// 9KEY, select, decide and result; 180 is the sound set.
+// 9KEY, select, decide and result; 180 is the sound set and 185 the course result.
 int lr2PanelSlot(int tab) {
     constexpr std::array<int, 8> screens{2, 3, 4, 5, 6, 0, 1, 7};
     if (tab >= 170 && tab <= 177) return screens[static_cast<std::size_t>(tab - 170)];
-    return tab == 180 ? 8 : -1;
+    return tab == 180 ? 8 : tab == 185 ? 9 : -1;
 }
 int gLr2PanelTab = 175; // select
 int gLr2PanelScroll{}, gLr2PanelVisibleRows{};

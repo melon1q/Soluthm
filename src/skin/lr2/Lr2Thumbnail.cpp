@@ -28,8 +28,9 @@ Options representativeOptions(ScreenType screen, const SkinChoices& choices) {
         DecideState state;
         state.difficulty = 3; state.stageFile = true; state.folderCharts = {1, 1, 1, 1, 1};
         options.initialOptions = decideOptions(state);
-    } else if (screen == ScreenType::Result) {
+    } else if (isResultScreen(static_cast<int>(screen))) {
         ResultState state;
+        if (screen == ScreenType::CourseResult) state.courseStages = {2, 3, 3, 4};
         state.cleared = true; state.exScore = 190; state.noteCount = 100; state.maxCombo = 100;
         state.played = true; state.bestExScore = 150; state.bestMaxCombo = 80; state.bestMissCount = 5;
         options.initialOptions = resultOptions(state);
@@ -224,7 +225,12 @@ bool renderThumbnail(const std::filesystem::path& skin, ScreenType screen, const
         const double scale = std::min({1.0, double(maxWidth) / std::max(1u, header.width), double(maxHeight) / std::max(1u, header.height)});
         const UINT width = std::max(1u, static_cast<UINT>(header.width * scale)), height = std::max(1u, static_cast<UINT>(header.height * scale));
         bool play = playLaneCount(static_cast<int>(screen)) > 0;
-        const ScreenData screenData = sampleScreen();
+        ScreenData screenData = sampleScreen();
+        if (screen == ScreenType::CourseResult)
+            for (int i = 0; i < 4; ++i) {
+                screenData.optionTexts[150 + i] = L"STAGE " + std::to_wstring(i + 1);
+                screenData.numbers.courseLevels[static_cast<std::size_t>(i)] = 7 + i;
+            }
         PreviewScene scene;
         scene.setStretch(true);
         // A play skin the game could not use (no lanes, say) still has pictures worth showing.

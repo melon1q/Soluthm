@@ -123,6 +123,8 @@
 <div class="row"><label for="lr2-play10">10KEY 플레이</label><div class="ctl"><select id="lr2-play10" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-play9">9KEY 플레이</label><div class="ctl"><select id="lr2-play9" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-result">결과</label><div class="ctl"><select id="lr2-result" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><label for="lr2-courseresult">코스 결과</label><div class="ctl"><select id="lr2-courseresult" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><label for="lr2-soundset">사운드셋</label><div class="ctl"><select id="lr2-soundset" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <h3>LR2 스킨 옵션</h3>
 <div class="row"><label for="lr2-custom-screen">대상 스킨</label><div class="ctl"><select id="lr2-custom-screen"></select></div></div>
 <div class="row"><label for="lr2-custom-item">항목</label><div class="ctl"><select id="lr2-custom-item" style="white-space: nowrap; overflow: hidden;"></select></div></div>

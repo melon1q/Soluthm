@@ -49,6 +49,8 @@ struct PlayFrame {
     int targetExScore{};
     // Result numbers 45-49: the level of the first chart of each difficulty filed with the played one, or -1.
     std::array<int,5> folderLevels{-1,-1,-1,-1,-1};
+    // Course result numbers 250-259: each stage's level, or -1.
+    std::array<int,10> courseLevels{};
     // Option 39 (score graph shown) and 38 (hidden).
     bool scoreGraph=true;
     // Built-in offsets 1 and 2: the 1P and 2P turntable rotation in degrees.
@@ -94,7 +96,7 @@ struct PlayFrame {
     // Cell of a play-screen button, or nothing for one this player does not understand.
     std::optional<int> buttonState(int id) const noexcept;
     ID2D1Bitmap* bga{};
-    PlayFrame() {keyOn.fill(-1);keyOff.fill(-1);hold.fill(-1);bomb.fill(-1);}
+    PlayFrame() {keyOn.fill(-1);keyOff.fill(-1);hold.fill(-1);bomb.fill(-1);courseLevels.fill(-1);}
     double timer(int id,double sceneMilliseconds) const noexcept;
     std::optional<bool> option(int id) const noexcept;
     std::optional<int> number(int id) const noexcept;

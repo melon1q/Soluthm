@@ -559,7 +559,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window,&ps);
                 return 0;
             }
-            reportLr2Failure(soluthm::skin::lr2::ScreenType::Result,gLr2ResultFile,L"GPU 출력 실패");
+            reportLr2Failure(gCourseResultShown?soluthm::skin::lr2::ScreenType::CourseResult:soluthm::skin::lr2::ScreenType::Result,
+                gCourseResultShown?gLr2CourseResultFile:gLr2ResultFile,L"GPU 출력 실패");
             gLr2ResultScene.reset();
             KillTimer(window,ID_LR2_RESULT_ANIMATION);
             gCompositionPresenter.reset();

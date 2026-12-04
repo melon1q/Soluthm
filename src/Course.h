@@ -149,6 +149,7 @@ inline size_t ownedStages(const std::vector<int>& resolved) {
 // ---- the run -------------------------------------------------------------------------------------
 struct StageResult {
     int exScore{}, noteCount{}, missCount{};
+    int maxCombo{}, points{};     // for the course result: the best stage combo, LR2 score points
     std::array<int, 5> judgements{};
     double gauge{};              // the gauge when the stage ended, carried into the next one
     bool depleted{}, abandoned{};
@@ -156,6 +157,9 @@ struct StageResult {
 };
 struct Totals {
     int exScore{}, noteCount{}, missCount{};
+    int maxCombo{};
+    long long notePoints{};       // each stage's points times its notes
+    int points() const noexcept { return noteCount > 0 ? static_cast<int>(notePoints / noteCount) : 0; }
     std::array<int, 5> judgements{};
     double exRate() const noexcept { return noteCount > 0 ? exScore * 100.0 / (noteCount * 2.0) : 0.0; }
     double missRate() const noexcept { return noteCount > 0 ? missCount * 100.0 / noteCount : 0.0; }
@@ -196,6 +200,7 @@ public:
     size_t stageCount() const noexcept { return charts_.size(); }
     bool finalStage() const noexcept { return stage_ + 1 >= charts_.size(); }
     int chartIndex() const noexcept { return stage_ < charts_.size() ? charts_[stage_] : -1; }
+    int chartAt(size_t stage) const noexcept { return stage < charts_.size() ? charts_[stage] : -1; }
     size_t failedStage() const noexcept { return failedStage_; }
     // The gauge value the next stage starts at; only meaningful from the second stage.
     double carriedGauge() const noexcept { return gauge_; }
@@ -207,6 +212,8 @@ public:
         totals_.exScore += result.exScore;
         totals_.noteCount += result.noteCount;
         totals_.missCount += result.missCount;
+        totals_.maxCombo = std::max(totals_.maxCombo, result.maxCombo);
+        totals_.notePoints += static_cast<long long>(result.points) * result.noteCount;
         for (size_t i = 0; i < totals_.judgements.size(); ++i) totals_.judgements[i] += result.judgements[i];
         gauge_ = result.gauge;
         if (result.depleted || result.abandoned) { state_ = State::Failed; failedStage_ = stage_; aborted_ = result.abandoned && !result.depleted; }
