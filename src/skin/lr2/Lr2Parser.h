@@ -9,11 +9,11 @@
 #include <vector>
 
 namespace soluthm::skin::lr2 {
-enum class ScreenType { Play7Key=0, Play5Key=1, Play14Key=2, Play10Key=3, Play9Key=4, Select=5, Decide=6, Result=7, SkinSelect=9, SoundSet=10, CourseResult=15 };
+enum class ScreenType { Play7Key=0, Play5Key=1, Play14Key=2, Play10Key=3, Play9Key=4, Select=5, Decide=6, Result=7, KeyConfig=8, SkinSelect=9, SoundSet=10, CourseResult=15 };
 // A song's result and a whole course's result read the same commands and answer the same values.
 constexpr bool isResultScreen(int type) noexcept {return type==7||type==15;}
 // The skin select screen is a select screen without song bars: the same buttons, texts, sliders and cursor.
-constexpr bool isSelectScreen(int type) noexcept {return type==5||type==9;}
+constexpr bool isSelectScreen(int type) noexcept {return type==5||type==8||type==9;}
 constexpr bool isPlayScreen(int type) noexcept {return type>=0&&type<=4;}
 // LR2 note lanes: 0 is the 1P scratch, 1-7 its keys, 10 the 2P scratch and 11-17 its keys.
 // 9KEY uses 1-9 for its nine buttons.

@@ -536,6 +536,8 @@ std::optional<int> PlayFrame::buttonState(int id) const noexcept {
 }
 
 std::optional<bool> SelectFrame::option(int id) const noexcept {
+    // The key config screen's mode; always answered, so its blocks switch while the screen runs.
+    if(id>=400&&id<=402)return bindMode==(id==400?7:id==401?9:5);
     // Panels 1-9; only 1-6 can open.
     if(id>=21&&id<=29)return panel==id-20;
     // Nothing loads on the select screen (80), and no course is being picked stage by stage (572, as Lunatic
@@ -673,8 +675,26 @@ std::optional<int> SelectFrame::totalNumber(int id) const noexcept {
     return std::nullopt;
 }
 
+std::span<const int> SelectFrame::bindInputs(int mode) noexcept {
+    // 1P keys 101-109, scratch left and right 110/111, START 112, SELECT 113; the 2P side is 20 higher.
+    static constexpr int seven[]{101,102,103,104,105,106,107,110,111,112,113,121,122,123,124,125,126,127,130,131,132,133};
+    static constexpr int nine[]{101,102,103,104,105,106,107,108,109,112,113};
+    static constexpr int five[]{101,102,103,104,105,110,111,112,113,121,122,123,124,125,130,131,132,133};
+    if(mode==9)return nine;
+    if(mode==5)return five;
+    return seven;
+}
+
 std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     if(selectPanelButton(id))return panel==id?1:0;
+    if(isKeyConfigButton(id)) {
+        if(id<140)return bindInput==id?1:0;
+        if(id==143)return bindMode==9?1:bindMode==5?2:0;
+        if(id>=150)return bindSlot==id-150?1:0;
+        const auto inputs=bindInputs(id==141?9:id==142?5:7);
+        const auto at=std::find(inputs.begin(),inputs.end(),bindInput);
+        return at==inputs.end()?0:static_cast<int>(at-inputs.begin())+1;
+    }
     switch(id) {
         case 10: return difficultyFilter;
         case 12: return sortMode;
@@ -723,7 +743,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==185||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
+    return selectPanelButton(id)||isKeyConfigButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==185||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
         id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
 }
 
@@ -767,6 +787,7 @@ std::wstring SelectFrame::optionText(int ref) const {
 }
 
 std::wstring SelectFrame::text(int ref) const {
+    if(isKeyConfigText(ref))return bindTexts[static_cast<std::size_t>(ref-40)];
     if(ref>=10&&ref<=16)return song.songText[static_cast<std::size_t>(ref-10)];
     if(isTagText(ref)) {
         // LR2 order: 20 title, 21 subtitle, 22 full title, 23 genre, 24 artist, 25 subartist.
@@ -1015,6 +1036,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     const auto stageIndex=model->images.size();
     const bool select=isSelectScreen(document.header.type);
     const bool skinSelect=document.header.type==static_cast<int>(ScreenType::SkinSelect);
+    const bool keyConfig=document.header.type==static_cast<int>(ScreenType::KeyConfig);
     // The picture a select screen is handed: the song's banner (102), or on a skin select the skin's preview (105).
     const int bannerIndex=skinSelect?105:102;
     next->bannerIndex=bannerIndex;
@@ -1218,7 +1240,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         if(source.kind==LayerKind::Button) {
             const int id=source.parameters[0];
-            if(select?!selectButton(id):!((play||resultScreen)&&PlayFrame{}.buttonState(id))) {
+            if(select?!(selectButton(id)&&(keyConfig||!SelectFrame::isKeyConfigButton(id))):!((play||resultScreen)&&PlayFrame{}.buttonState(id))) {
                 warn(location,std::string(select?"Unsupported select button: ":"Unsupported play button: ")+std::to_string(id));continue;
             }
         }
@@ -1264,7 +1286,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             if(play&&source.values[2]==22)source.values[2]=12;
             const int ref=source.values[2];
             const bool named=!select&&screen&&((play&&ref==1&&!screen->targetName.empty())||screen->optionTexts.count(ref));
-            if(!(named||(ref>=10&&ref<=16)||(select&&(SelectFrame::isOptionText(ref)||SelectFrame::isTagText(ref)||SelectFrame::isSkinText(ref))))||
+            if(!(named||(ref>=10&&ref<=16)||(select&&(SelectFrame::isOptionText(ref)||SelectFrame::isTagText(ref)||SelectFrame::isSkinText(ref)))||(keyConfig&&SelectFrame::isKeyConfigText(ref)))||
                (!select&&!named&&(!screen||screen->songText[ref-10].empty())))continue;
             const int font=useFont(source.values[1]);
             const int fontIndex=source.values[1];
@@ -1342,7 +1364,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         next->layers.push_back({*image,std::move(source),*grid,{}});
         next->layers.back().transparent=transparent;
     }
-    if(select&&!skinSelect) {
+    if(select&&!skinSelect&&!keyConfig) {
         if(next->barCenter<0||!model->barOrder||
            (!next->barPositions[0][next->barCenter]&&!next->barPositions[1][next->barCenter])||
            !next->barBodies[0]) {

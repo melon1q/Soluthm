@@ -437,6 +437,12 @@ bool presentLr2SkinSelect(int width,int height);
 bool lr2SkinSelectMouse(HWND window,UINT message,WPARAM wParam,LPARAM lParam);
 bool lr2SkinSelectHasCursor();
 void dropLr2SkinSelect();
+// The skin's own key config screen likewise (KeyConfigScreen.inl).
+bool lr2KeyConfigShowing();
+bool presentLr2KeyConfig(int width,int height);
+bool lr2KeyConfigMouse(HWND window,UINT message,WPARAM wParam,LPARAM lParam);
+bool lr2KeyConfigHasCursor();
+void dropLr2KeyConfig();
 
 bool presentLr2Select(int width,int height) {
     using namespace soluthm::skin::lr2;
@@ -446,6 +452,7 @@ bool presentLr2Select(int width,int height) {
        !gList||!gBackBufferPixels||width<=0||height<=0||!gCompositionEnabled) {
         gLr2SelectGpuFailed=false;
         dropLr2SkinSelect();
+        dropLr2KeyConfig();
         // A load, play or result hides the controls itself; any other screen here is Soluthm's.
         if(gPlaying||gShowingResult||gLoading)gLr2SelectControlsHeld=false;
         else if(!gStartupSplash)releaseLr2SelectControls();
@@ -472,6 +479,7 @@ bool presentLr2Select(int width,int height) {
     if(!gLr2SelectScene){releaseLr2SelectControls();return false;}
     if(!gLr2SelectActive)started=std::chrono::steady_clock::now();
     else if(lr2SkinSelectShowing()&&presentLr2SkinSelect(width,height))return true;
+    else if(lr2KeyConfigShowing()&&presentLr2KeyConfig(width,height))return true;
     auto frame=captureLr2Select(*gLr2SelectScene,width,height);
     const double elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
     gLr2SelectActive=presentLr2Screen(*gLr2SelectScene,elapsed,width,height,&frame);
@@ -634,7 +642,7 @@ bool lr2SelectInputLocked(UINT message) {
 // Select MOUSECURSOR: over the client area the skin draws the cursor, so the system one is hidden.
 bool lr2SelectSetCursor(LPARAM lParam) {
     if(LOWORD(lParam)!=HTCLIENT||!gLr2SelectActive||!gLr2SelectScene||
-       !(lr2SkinSelectShowing()?lr2SkinSelectHasCursor():gLr2SelectScene->hasMouseCursor())||
+       !(lr2SkinSelectShowing()?lr2SkinSelectHasCursor():lr2KeyConfigShowing()?lr2KeyConfigHasCursor():gLr2SelectScene->hasMouseCursor())||
        gLoading||gPlaying||gShowingResult||gSongInfoVisible||gSettingsWindow)return false;
     SetCursor(nullptr);
     return true;
@@ -754,6 +762,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     }
     if(!gLr2SelectActive||!gLr2SelectScene||gLoading||gPlaying||gShowingResult||gSongInfoVisible||gSettingsWindow)return false;
     if(lr2SkinSelectShowing())return lr2SkinSelectMouse(window,message,wParam,lParam);
+    if(lr2KeyConfigShowing())return lr2KeyConfigMouse(window,message,wParam,lParam);
     if(gLr2SearchEditing&&lr2SearchInput(message,wParam))return true;
     // Lane keys only light the skin's key timers; the keys keep their usual meaning.
     if(message==WM_KEYDOWN||message==WM_KEYUP) {

@@ -545,7 +545,7 @@ int wmain(int argc,wchar_t** argv) try {
         bool otherScreen=false;
         for(const auto screen:{ScreenType::Play7Key,ScreenType::Play5Key,ScreenType::Play14Key,ScreenType::Play10Key,ScreenType::Play9Key,
                                 ScreenType::Select,ScreenType::Decide,ScreenType::Result,
-                                ScreenType::CourseResult,ScreenType::SkinSelect}) {
+                                ScreenType::CourseResult,ScreenType::SkinSelect,ScreenType::KeyConfig}) {
             Options options;
             options.screen=type=screen;
             // One representative game state per screen: a selected song, a stage image, a cleared result.

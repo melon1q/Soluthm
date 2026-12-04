@@ -3,11 +3,13 @@
 // keyboard key or a controller button: the lane is mapped to it and saved at once. Opened by the LR2 select
 // skin's KEY CONFIG button (13). Keyboard keys are per mode (KeyProfiles); controller buttons are one set
 // shared by every mode (controller::Config), so a button changed here shows in the other modes too.
+// With a key config skin (screen type 8) that screen is drawn instead; see the end of this file.
 // Included by SettingsWindow.inl after SkinSelectScreen.inl.
 
 constexpr int keyConfigRowSlots = 20; // slot rows in keyconfig.rml
 constexpr UINT_PTR keyConfigPollTimer = 1;
 
+bool gLr2KeyConfigOpen{};          // the chosen key config skin (screen type 8) covers the select screen
 bms::ui::RmlSettingsHost gKeyConfigPage;
 HWND gKeyConfigWindow{};
 int gKeyConfigMode = 1;        // KeyProfiles index: 0 5K, 1 7K, 2 9K, 3 10K, 4 14K
@@ -130,45 +132,45 @@ void keyConfigStopListening(const std::wstring& status) {
     syncKeyConfig();
 }
 
-void keyConfigAssignKey(UINT key) {
-    if (gKeyConfigListening < 0) return;
-    if (keyConfigSystemRow(gKeyConfigMode, gKeyConfigListening) >= 0) {
-        gKeyConfigStatus = L"START는 Q, SELECT는 W 키로 고정입니다. 컨트롤러 버튼만 지정할 수 있습니다.";
-        syncKeyConfig();
-        return;
+// Binds a keyboard key to one row of a profile and saves it. False with why not: nothing changed.
+bool keyConfigBindKey(int mode, int row, UINT key, std::wstring& status) {
+    status.clear();
+    if (keyConfigSystemRow(mode, row) >= 0) {
+        status = L"START는 Q, SELECT는 W 키로 고정입니다. 컨트롤러 버튼만 지정할 수 있습니다.";
+        return false;
     }
     if (reservedBinding(key)) {
-        gKeyConfigStatus = L"Enter, Esc, 방향키, F1~F12, 숫자, Q, W, Alt, Windows 키는 지정할 수 없습니다.";
-        syncKeyConfig();
-        return;
+        status = L"Enter, Esc, 방향키, F1~F12, 숫자, Q, W, Alt, Windows 키는 지정할 수 없습니다.";
+        return false;
     }
-    UINT& target = keyConfigRowKey(gKeyConfigMode, gKeyConfigListening);
+    UINT& target = keyConfigRowKey(mode, row);
     // A key another row of this mode had moves there in exchange, so every lane keeps a distinct key.
-    for (int row = 0; row < keyConfigRows(gKeyConfigMode); ++row) {
-        UINT& other = keyConfigRowKey(gKeyConfigMode, row);
+    for (int i = 0; i < keyConfigRows(mode); ++i) {
+        UINT& other = keyConfigRowKey(mode, i);
         if (&other == &target || other != key) continue;
-        if (!target && keyConfigScratchSide(gKeyConfigMode, row) < 0) {
-            gKeyConfigStatus = L"이미 다른 레인에 지정한 키입니다.";
-            syncKeyConfig();
-            return;
+        if (!target && keyConfigScratchSide(mode, i) < 0) {
+            status = L"이미 다른 레인에 지정한 키입니다.";
+            return false;
         }
         other = target;
     }
     target = key;
     bool saved = true;
-    if (gKeyConfigMode == 1) {
+    if (mode == 1) {
         std::array<UINT, 8> seven{};
         std::copy_n(gKeyProfiles.keys[1].begin(), 8, seven.begin());
         saved = applyLaneKeys(seven); // also keeps the older [KeyBindings] section in step
-    } else gKeyProfiles.save(gSettingsFile, gKeyConfigMode);
-    keyConfigStopListening(saved ? L"" : L"키 배치를 저장하지 못했습니다.");
+    } else gKeyProfiles.save(gSettingsFile, mode);
+    if (!saved) status = L"키 배치를 저장하지 못했습니다.";
+    return true;
 }
 
-void keyConfigAssignController(int button, int axis) {
-    if (gKeyConfigListening < 0) return;
+// Maps a controller button, or with axis >= 0 the turntable axis, to one row and saves it.
+bool keyConfigBindController(int mode, int row, int button, int axis, std::wstring& status) {
+    status.clear();
     auto& config = gController.config;
-    int* field = keyConfigRowControllerField(config, gKeyConfigMode, gKeyConfigListening);
-    if (!field) { keyConfigStopListening(L"이 레인에는 컨트롤러 버튼을 지정할 수 없습니다."); return; }
+    int* field = keyConfigRowControllerField(config, mode, row);
+    if (!field) { status = L"이 레인에는 컨트롤러 버튼을 지정할 수 없습니다."; return false; }
     if (axis >= 0) {
         config.axis = axis;
         if (config.mode == 0) config.mode = 1; // a turntable axis
@@ -180,8 +182,53 @@ void keyConfigAssignController(int button, int axis) {
         *field = button;
     }
     config.enabled = true;
-    const bool saved = gController.save(gSettingsFile.wstring());
-    keyConfigStopListening(saved ? L"" : L"컨트롤러 설정을 저장하지 못했습니다.");
+    if (!gController.save(gSettingsFile.wstring())) status = L"컨트롤러 설정을 저장하지 못했습니다.";
+    return true;
+}
+
+void keyConfigAssignKey(UINT key) {
+    if (gKeyConfigListening < 0) return;
+    std::wstring status;
+    if (!keyConfigBindKey(gKeyConfigMode, gKeyConfigListening, key, status)) {
+        gKeyConfigStatus = status;
+        syncKeyConfig();
+        return;
+    }
+    keyConfigStopListening(status);
+}
+
+void keyConfigAssignController(int button, int axis) {
+    if (gKeyConfigListening < 0) return;
+    std::wstring status;
+    keyConfigBindController(gKeyConfigMode, gKeyConfigListening, button, axis, status);
+    keyConfigStopListening(status);
+}
+
+// Whether a row takes a turned turntable: the 1P scratch's first direction.
+bool keyConfigTakesAxis(int mode, int row) {
+    return keyConfigSystemRow(mode, row) < 0 && keyConfigScratchSide(mode, row) < 0 &&
+        keyConfigControllerSlot(mode, bms::keyProfileCaptureSlot(mode, row)) == 0;
+}
+// A button pressed since the baseline as {button, -1}, or a turned turntable as {-1, axis}. What is
+// returned joins the baseline, so holding it does not count again.
+std::optional<std::pair<int, int>> keyConfigNewPress(const bms::controller::Sample& sample,
+                                                     bms::controller::Sample& baseline, bool turntable) {
+    if (!sample.connected) return std::nullopt;
+    if (!baseline.connected) { baseline = sample; return std::nullopt; }
+    for (int button = 0; button < 128; ++button)
+        if (sample.buttons[static_cast<std::size_t>(button)] && !baseline.buttons[static_cast<std::size_t>(button)]) {
+            baseline.buttons[static_cast<std::size_t>(button)] = true;
+            return std::pair{button, -1};
+        }
+    for (int button = 0; button < 128; ++button) // released buttons may be pressed again
+        if (!sample.buttons[static_cast<std::size_t>(button)]) baseline.buttons[static_cast<std::size_t>(button)] = false;
+    if (turntable)
+        for (int axis = 0; axis < 8; ++axis)
+            if (std::abs(sample.axes[static_cast<std::size_t>(axis)] - baseline.axes[static_cast<std::size_t>(axis)]) > 12000) {
+                baseline.axes = sample.axes;
+                return std::pair{-1, axis};
+            }
+    return std::nullopt;
 }
 
 // Polled while the screen is open: the device's connection, and a new button press (or a turned
@@ -189,22 +236,9 @@ void keyConfigAssignController(int button, int axis) {
 void keyConfigPoll() {
     const auto sample = gController.poll(false, [](const bms::controller::State&) {}, true);
     if (sample.connected != gKeyConfigConnected) { gKeyConfigConnected = sample.connected; syncKeyConfig(); }
-    if (gKeyConfigListening < 0 || !sample.connected) return;
-    if (!gKeyConfigBaseline.connected) { gKeyConfigBaseline = sample; return; }
-    for (int button = 0; button < 128; ++button)
-        if (sample.buttons[static_cast<std::size_t>(button)] && !gKeyConfigBaseline.buttons[static_cast<std::size_t>(button)]) {
-            keyConfigAssignController(button, -1);
-            return;
-        }
-    for (int button = 0; button < 128; ++button) // released buttons may be pressed again
-        if (!sample.buttons[static_cast<std::size_t>(button)]) gKeyConfigBaseline.buttons[static_cast<std::size_t>(button)] = false;
-    if (keyConfigSystemRow(gKeyConfigMode, gKeyConfigListening) < 0 && keyConfigScratchSide(gKeyConfigMode, gKeyConfigListening) < 0 &&
-        keyConfigControllerSlot(gKeyConfigMode, bms::keyProfileCaptureSlot(gKeyConfigMode, gKeyConfigListening)) == 0)
-        for (int axis = 0; axis < 8; ++axis)
-            if (std::abs(sample.axes[static_cast<std::size_t>(axis)] - gKeyConfigBaseline.axes[static_cast<std::size_t>(axis)]) > 12000) {
-                keyConfigAssignController(-1, axis);
-                return;
-            }
+    if (gKeyConfigListening < 0) return;
+    if (const auto press = keyConfigNewPress(sample, gKeyConfigBaseline, keyConfigTakesAxis(gKeyConfigMode, gKeyConfigListening)))
+        keyConfigAssignController(press->first, press->second);
 }
 
 void keyConfigSetMode(int mode) {
@@ -280,7 +314,7 @@ bool keyConfigOwns(HWND window) {
 }
 
 // A popup over the game window, the size of its client area. Without RmlUi the settings window opens instead.
-void openKeyConfigScreen() {
+void openKeyConfigPopup() {
     if (gPlaying || gLoading || gShowingResult) return;
     if (gKeyConfigWindow) { SetForegroundWindow(gKeyConfigWindow); return; }
     releaseControls(); // the popup takes the keyboard
@@ -317,3 +351,255 @@ void openKeyConfigScreen() {
     SetFocus(gKeyConfigPage.window());
     syncKeyConfig();
 }
+
+// ---- the skin's own key config screen (screen type 8) ------------------------------------------------
+// As in LR2: click an input (or step through them on the name display), then press a key or a controller
+// button to bind it. Delete empties the chosen binding slot, Esc or a right click leaves, and F12 swaps the
+// skin for Soluthm's own screen. As the skin's own help lists: F1 takes back what was changed since the
+// screen opened, F2 puts the shown mode's keyboard keys back to the defaults. Slot 0 (button 150) is the keyboard key, slot 1 the controller; the rest
+// are empty. LR2 keeps one binding for single and double play, so a 1P input is written to both of
+// Soluthm's profiles (7K and 14K, 5K and 10K) and a 2P input to the double one.
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2KeyConfigScene;
+std::chrono::steady_clock::time_point gLr2KeyConfigShownAt, gLr2KeyConfigClosingAt;
+int gLr2KeyConfigMode = 7, gLr2KeyConfigInput = 0, gLr2KeyConfigSlot = 0;
+std::wstring gLr2KeyConfigNote; // why the last press was not taken, shown in the third slot
+bms::controller::Sample gLr2KeyConfigBaseline;
+// What every binding was when the screen opened (F1).
+struct Lr2KeyConfigSnapshot {
+    std::array<std::array<UINT, 16>, 5> keys{};
+    std::array<std::array<UINT, 2>, 5> scratchB{};
+    bms::controller::Config controller;
+} gLr2KeyConfigSnapshot;
+
+struct Lr2KeyTarget { int mode{}, row{}; };
+int keyConfigSlotRow(int mode, int slot) {
+    for (int row = 0; row < bms::KeyProfiles::counts[mode]; ++row)
+        if (bms::keyProfileCaptureSlot(mode, row) == slot) return row;
+    return -1;
+}
+// The profile rows an LR2 input stands for, the one that is displayed first.
+std::vector<Lr2KeyTarget> lr2KeyTargets(int skinMode, int input) {
+    if (!input) return {};
+    const int side = input >= 120 ? 1 : 0;
+    const int number = input - (side ? 120 : 100); // 1-9 keys, 10 scratch left, 11 right, 12 START, 13 SELECT
+    const int single = skinMode == 9 ? 2 : skinMode == 7 ? 1 : 0, twin = skinMode == 7 ? 4 : 3;
+    if (number >= 12) return {{single, keyConfigLaneRows(single) + number - 12}};
+    if (skinMode == 9) return {{2, keyConfigSlotRow(2, number - 1)}};
+    std::vector<Lr2KeyTarget> targets;
+    const auto add = [&](int mode) {
+        const int first = side ? bms::KeyProfiles::scratchSlot(mode, 1) : 0;
+        const int row = number == 11 ? bms::KeyProfiles::counts[mode] + side
+                                     : keyConfigSlotRow(mode, first + (number <= 9 ? number : 0));
+        if (row >= 0) targets.push_back({mode, row});
+    };
+    if (!side) add(single);
+    add(twin);
+    return targets;
+}
+void lr2KeyConfigTexts(std::array<std::wstring, 10>& texts) {
+    const auto targets = lr2KeyTargets(gLr2KeyConfigMode, gLr2KeyConfigInput);
+    if (targets.empty()) return;
+    const auto name = [](const Lr2KeyTarget& target) {
+        const UINT key = keyConfigRowKey(target.mode, target.row);
+        return key ? keyName(key) : std::wstring(L"---");
+    };
+    texts[0] = L"KEY " + name(targets.front());
+    // The popup can give the double play profile its own key; say so instead of hiding it.
+    if (targets.size() > 1 && name(targets[1]) != name(targets.front())) texts[0] += L" (DP " + name(targets[1]) + L")";
+    texts[1] = L"PAD " + keyConfigControllerText(targets.front().mode, targets.front().row);
+    texts[2] = gLr2KeyConfigNote;
+}
+void lr2KeyConfigSelect(int input) {
+    gLr2KeyConfigInput = input;
+    gLr2KeyConfigNote.clear();
+    // Buttons already held do not count.
+    gLr2KeyConfigBaseline = gController.poll(false, [](const bms::controller::State&) {}, true);
+}
+void lr2KeyConfigAssignKey(UINT key) {
+    gLr2KeyConfigNote.clear();
+    for (const auto& target : lr2KeyTargets(gLr2KeyConfigMode, gLr2KeyConfigInput)) {
+        std::wstring status;
+        const bool bound = keyConfigBindKey(target.mode, target.row, key, status);
+        if (!status.empty()) gLr2KeyConfigNote = bound ? L"SAVE FAILED" : L"NOT ALLOWED";
+        if (!bound) break;
+        triggerSystemSound(bms::SystemSound::OptionChange);
+    }
+}
+// Delete. A lane always keeps a key, so only a scratch's second key and the controller can be emptied.
+void lr2KeyConfigUnbind() {
+    gLr2KeyConfigNote.clear();
+    const auto targets = lr2KeyTargets(gLr2KeyConfigMode, gLr2KeyConfigInput);
+    if (targets.empty() || gLr2KeyConfigSlot > 1) return;
+    if (gLr2KeyConfigSlot == 0) {
+        for (const auto& target : targets) {
+            if (keyConfigScratchSide(target.mode, target.row) < 0) { gLr2KeyConfigNote = L"CAN'T BE EMPTY"; return; }
+            keyConfigRowKey(target.mode, target.row) = 0;
+            gKeyProfiles.save(gSettingsFile, target.mode);
+        }
+    } else {
+        auto& config = gController.config;
+        int* field = keyConfigRowControllerField(config, targets.front().mode, targets.front().row);
+        if (!field) return;
+        *field = -1;
+        if (field == &config.scratchCw) config.axis = -1;
+        if (!gController.save(gSettingsFile.wstring())) { gLr2KeyConfigNote = L"SAVE FAILED"; return; }
+    }
+    triggerSystemSound(bms::SystemSound::OptionChange);
+}
+// F1.
+void lr2KeyConfigRevert() {
+    gLr2KeyConfigNote.clear();
+    gKeyProfiles.keys = gLr2KeyConfigSnapshot.keys;
+    gKeyProfiles.scratchB = gLr2KeyConfigSnapshot.scratchB;
+    std::array<UINT, 8> seven{};
+    std::copy_n(gKeyProfiles.keys[1].begin(), 8, seven.begin());
+    bool saved = applyLaneKeys(seven);
+    for (const int mode : {0, 2, 3, 4}) gKeyProfiles.save(gSettingsFile, mode);
+    gController.config = gLr2KeyConfigSnapshot.controller;
+    saved = gController.save(gSettingsFile.wstring()) && saved;
+    if (!saved) { gLr2KeyConfigNote = L"SAVE FAILED"; return; }
+    triggerSystemSound(bms::SystemSound::OptionChange);
+}
+// F2. The controller buttons are shared by every mode, so they stay.
+void lr2KeyConfigDefaults() {
+    gLr2KeyConfigNote.clear();
+    if (gLr2KeyConfigMode == 9) resetLaneKeys(2);
+    else for (const int mode : {gLr2KeyConfigMode == 7 ? 1 : 0, gLr2KeyConfigMode == 7 ? 4 : 3}) resetLaneKeys(mode);
+    triggerSystemSound(bms::SystemSound::OptionChange);
+}
+void lr2KeyConfigPoll() {
+    const auto targets = lr2KeyTargets(gLr2KeyConfigMode, gLr2KeyConfigInput);
+    if (targets.empty()) return;
+    const auto sample = gController.poll(false, [](const bms::controller::State&) {}, true);
+    const auto press = keyConfigNewPress(sample, gLr2KeyConfigBaseline,
+        keyConfigTakesAxis(targets.front().mode, targets.front().row));
+    if (!press) return;
+    // One controller field serves a side in single and double play, so the first target is enough.
+    std::wstring status;
+    const bool bound = keyConfigBindController(targets.front().mode, targets.front().row, press->first, press->second, status);
+    gLr2KeyConfigNote = status.empty() ? L"" : bound ? L"SAVE FAILED" : L"NOT ALLOWED";
+    if (bound) triggerSystemSound(bms::SystemSound::OptionChange);
+}
+
+bool lr2KeyConfigShowing() { return gLr2KeyConfigOpen; }
+bool lr2KeyConfigHasCursor() { return gLr2KeyConfigScene && gLr2KeyConfigScene->hasMouseCursor(); }
+void dropLr2KeyConfig() {
+    if (!gLr2KeyConfigOpen) return;
+    gLr2KeyConfigOpen = false;
+    gLr2KeyConfigScene.reset();
+    gController.reconnect(gWindow);
+    SetTimer(gWindow, ID_CONTROLLER_POLL, gController.config.enabled ? 4 : 1000, nullptr);
+    gControllerConfiguring = false;
+    InvalidateRect(gWindow, nullptr, FALSE);
+}
+bool openLr2KeyConfig() {
+    if (gLr2KeyConfigFile.empty() || !gLr2SelectActive || gSettingsWindow) return false;
+    soluthm::skin::lr2::Options options;
+    options.screen = soluthm::skin::lr2::ScreenType::KeyConfig;
+    options.initialOptions = lr2SelectLoadOptions();
+    gLr2KeyConfigScene = loadLr2Screen(gLr2KeyConfigFile, options, {});
+    if (!gLr2KeyConfigScene) return false;
+    releaseControls();
+    gLr2KeyConfigOpen = true;
+    gLr2KeyConfigShownAt = std::chrono::steady_clock::now();
+    gLr2KeyConfigClosingAt = {};
+    gLr2KeyConfigMode = gBindingMode == 2 ? 9 : gBindingMode == 0 || gBindingMode == 3 ? 5 : 7;
+    gLr2KeyConfigSlot = 0;
+    gLr2KeyConfigSnapshot = {gKeyProfiles.keys, gKeyProfiles.scratchB, gController.config};
+    // The controller is read here; the game's own polling pauses until the screen is dropped.
+    gControllerConfiguring = true;
+    gController.initialize(gWindow);
+    gController.reconnect(gWindow);
+    lr2KeyConfigSelect(0); // nothing chosen: a stray key binds nothing
+    InvalidateRect(gWindow, nullptr, FALSE);
+    return true;
+}
+// #FADEOUT first, when the skin has one.
+void closeLr2KeyConfig() {
+    if (!gLr2KeyConfigOpen || gLr2KeyConfigClosingAt != std::chrono::steady_clock::time_point{}) return;
+    if (gLr2KeyConfigScene->fadeoutMilliseconds() <= 0) dropLr2KeyConfig();
+    else gLr2KeyConfigClosingAt = std::chrono::steady_clock::now();
+}
+bool presentLr2KeyConfig(int width, int height) {
+    using namespace soluthm::skin::lr2;
+    SelectFrame frame;
+    if (gLr2KeyConfigClosingAt != std::chrono::steady_clock::time_point{}) {
+        frame.fadeoutAge = lr2SkinSelectAge(gLr2KeyConfigClosingAt);
+        if (frame.fadeoutAge >= gLr2KeyConfigScene->fadeoutMilliseconds()) { dropLr2KeyConfig(); return false; }
+    } else lr2KeyConfigPoll();
+    frame.bindMode = gLr2KeyConfigMode;
+    frame.bindInput = gLr2KeyConfigInput;
+    frame.bindSlot = gLr2KeyConfigSlot;
+    lr2KeyConfigTexts(frame.bindTexts);
+    POINT cursor{};
+    if (GetCursorPos(&cursor) && ScreenToClient(gWindow, &cursor)) { frame.mouseX = float(cursor.x); frame.mouseY = float(cursor.y); }
+    if (presentLr2Screen(*gLr2KeyConfigScene, lr2SkinSelectAge(gLr2KeyConfigShownAt), width, height, &frame)) return true;
+    reportLr2Failure(ScreenType::KeyConfig, gLr2KeyConfigFile, L"GPU 출력 실패");
+    dropLr2KeyConfig();
+    return false;
+}
+bool lr2KeyConfigMouse(HWND window, UINT message, WPARAM, LPARAM lParam) {
+    if (message < WM_MOUSEFIRST || message > WM_MOUSELAST) return false;
+    if (gLr2KeyConfigClosingAt != std::chrono::steady_clock::time_point{}) return true;
+    const bool left = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK;
+    const bool right = message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK;
+    if (!left && !right) return true;
+    if (soluthm::skin::lr2::sceneInputLocked(gLr2KeyConfigScene->startInputMilliseconds(), lr2SkinSelectAge(gLr2KeyConfigShownAt)))
+        return true;
+    if (right) { closeLr2KeyConfig(); return true; }
+    POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+    if (window != gWindow) MapWindowPoints(window, gWindow, &point, 1);
+    const float x = float(point.x), y = float(point.y);
+    const auto control = gLr2KeyConfigScene->selectControlAt(x, y);
+    if (!control || control->slider) return true;
+    const int id = control->button;
+    const int direction = control->increment(x, y) ? 1 : -1;
+    if (id >= 101 && id <= 133) lr2KeyConfigSelect(id);
+    else if (id >= 140 && id <= 142) {
+        // The name display steps through "none" and the mode's inputs.
+        const auto inputs = soluthm::skin::lr2::SelectFrame::bindInputs(gLr2KeyConfigMode);
+        const int count = static_cast<int>(inputs.size()) + 1;
+        const auto found = std::find(inputs.begin(), inputs.end(), gLr2KeyConfigInput);
+        const int at = found == inputs.end() ? 0 : static_cast<int>(found - inputs.begin()) + 1;
+        const int next = (at + direction + count) % count;
+        lr2KeyConfigSelect(next ? inputs[static_cast<std::size_t>(next - 1)] : 0);
+    } else if (id == 143) {
+        constexpr std::array<int, 3> modes{7, 9, 5}; // the order of the button's cells
+        const int at = gLr2KeyConfigMode == 9 ? 1 : gLr2KeyConfigMode == 5 ? 2 : 0;
+        gLr2KeyConfigMode = modes[static_cast<std::size_t>((at + direction + 3) % 3)];
+        lr2KeyConfigSelect(0);
+    } else if (id >= 150 && id <= 159) {
+        gLr2KeyConfigSlot = id - 150;
+        gLr2KeyConfigNote.clear();
+    } else return true;
+    triggerSystemSound(bms::SystemSound::OptionChange);
+    InvalidateRect(gWindow, nullptr, FALSE);
+    return true;
+}
+// While it is open every key of the game window belongs to it (Alt+F4 still closes the game).
+bool lr2KeyConfigKey(const MSG& message) {
+    if (!gLr2KeyConfigOpen || message.message < WM_KEYFIRST || message.message > WM_KEYLAST) return false;
+    if (message.hwnd != gWindow && !IsChild(gWindow, message.hwnd)) return false;
+    if (message.message == WM_SYSKEYDOWN && message.wParam == VK_F4) return false;
+    if (message.message != WM_KEYDOWN || (message.lParam & (1LL << 30)) != 0 ||
+        gLr2KeyConfigClosingAt != std::chrono::steady_clock::time_point{}) return true;
+    if (message.wParam == VK_ESCAPE) closeLr2KeyConfig();
+    else if (message.wParam == VK_F12) { dropLr2KeyConfig(); openKeyConfigPopup(); }
+    else if (message.wParam == VK_DELETE) lr2KeyConfigUnbind();
+    else if (message.wParam == VK_F1) lr2KeyConfigRevert();
+    else if (message.wParam == VK_F2) lr2KeyConfigDefaults();
+    else if (gLr2KeyConfigInput) lr2KeyConfigAssignKey(normalizedKey(message.wParam, message.lParam));
+    InvalidateRect(gWindow, nullptr, FALSE);
+    return true;
+}
+// The skin's own screen when one is chosen and can be drawn, else Soluthm's.
+void openKeyConfigScreen() {
+    if (gPlaying || gLoading || gShowingResult || gLr2KeyConfigOpen || gLr2SkinSelectOpen) return;
+    if (!gKeyConfigWindow && openLr2KeyConfig()) return;
+    openKeyConfigPopup();
+}
+#else
+bool lr2KeyConfigKey(const MSG&) { return false; }
+void openKeyConfigScreen() { openKeyConfigPopup(); }
+#endif

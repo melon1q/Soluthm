@@ -265,7 +265,11 @@ bool renderThumbnail(const std::filesystem::path& skin, ScreenType screen, const
         drawing->SetDpi(96, 96);
         if (!scene.prepare(drawing.Get())) { error = "skin images did not load"; return false; }
 
-        const SelectFrame select = sampleSelect();
+        SelectFrame select = sampleSelect();
+        if (screen == ScreenType::KeyConfig) {
+            select.bindMode = 7; select.bindInput = 101;
+            select.bindTexts[0] = L"KEY Z"; select.bindTexts[1] = L"PAD BUTTON 1";
+        }
         const PlayFrame playFrame = samplePlay(screen);
         // Late enough that opening animations have settled, before any closing fade.
         const double milliseconds = isSelectScreen(static_cast<int>(screen)) ? 3000 : screen == ScreenType::Decide ? 1500 : play ? 8000 : 4000;

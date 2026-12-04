@@ -18,7 +18,7 @@ bool allNotesJudged() {
 // The song list itself is what the player is looking at (no popup, search typing or information panel).
 bool onSelectScreen() {
     return !gPlaying && !gShowingResult && !gLoading && gList && !gSettingsWindow && !gPracticeWindow &&
-        !gStartupSplash && !gCapturingBindings && !gControllerConfiguring && !gKeyConfigWindow && !gSkinSelectWindow && !gLr2SkinSelectOpen &&
+        !gStartupSplash && !gCapturingBindings && !gControllerConfiguring && !gKeyConfigWindow && !gSkinSelectWindow && !gLr2SkinSelectOpen && !gLr2KeyConfigOpen &&
         !gSongInfoVisible && !gLr2SearchEditing;
 }
 

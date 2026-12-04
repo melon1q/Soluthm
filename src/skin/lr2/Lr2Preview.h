@@ -260,6 +260,15 @@ struct SelectFrame {
     static bool isSkinText(int ref) noexcept {return ref==50||ref==51||(ref>=100&&ref<=119);}
     // Strings of the tag panel: 20-29 mirror the selected chart (read only) and 170 a course's title.
     static bool isTagText(int ref) noexcept {return (ref>=20&&ref<=29)||ref==170;}
+    // The key config screen (type 8), in LR2's numbers: the mode shown (7, 9 or 5 keys; options 400-402 and
+    // button 143), the chosen input (101-133, 0 none: buttons 101-133 and 140-142), the chosen binding
+    // slot (buttons 150-159) and what each slot holds (strings 40-49).
+    int bindMode{},bindInput{},bindSlot{};
+    std::array<std::wstring,10> bindTexts;
+    // The inputs a mode has, in the order its name display (button 140, 141 or 142) lists them after "none".
+    static std::span<const int> bindInputs(int mode) noexcept;
+    static bool isKeyConfigButton(int id) noexcept {return (id>=101&&id<=113)||(id>=121&&id<=133)||(id>=140&&id<=143)||(id>=150&&id<=159);}
+    static bool isKeyConfigText(int ref) noexcept {return ref>=40&&ref<=49;}
     // String reference 10-16 (the song), a tag panel string or an option label.
     std::wstring text(int ref) const;
     // Setting numbers: 10 hi-speed x100, 12 judge timing.

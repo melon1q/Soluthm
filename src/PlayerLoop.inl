@@ -45,6 +45,7 @@ int runPlayerLoop() {
             if (message.message == WM_QUIT) { running = false; break; }
             if (skinSelectOwns(message.hwnd)) { TranslateMessage(&message); DispatchMessageW(&message); continue; }
             if (lr2SkinSelectKey(message)) continue;
+            if (lr2KeyConfigKey(message)) continue;
             if (keyConfigOwns(message.hwnd)) {
                 // While a lane waits for its key, every key goes to the popup, whichever of its windows has focus.
                 if (keyConfigCapturesKey(message.message)) { SendMessageW(gKeyConfigWindow, message.message, message.wParam, message.lParam); continue; }

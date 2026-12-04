@@ -8,7 +8,7 @@ struct Lr2ScreenSlot {
     soluthm::skin::lr2::ScreenType type;
     std::filesystem::path* file;
 };
-constexpr std::size_t lr2ScreenSlotCount=11;
+constexpr std::size_t lr2ScreenSlotCount=12;
 std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
     using soluthm::skin::lr2::ScreenType;
     return {{{"lr2-select",L"Select",L"선곡",ScreenType::Select,&gLr2SelectFile},
@@ -21,7 +21,8 @@ std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
              {"lr2-result",L"Result",L"결과",ScreenType::Result,&gLr2ResultFile},
              {"lr2-soundset",L"SoundSet",L"사운드셋",ScreenType::SoundSet,&gLr2SoundSetFile},
              {"lr2-courseresult",L"CourseResult",L"코스 결과",ScreenType::CourseResult,&gLr2CourseResultFile},
-             {"lr2-skinselect",L"SkinSelect",L"스킨 선택",ScreenType::SkinSelect,&gLr2SkinSelectFile}}};
+             {"lr2-skinselect",L"SkinSelect",L"스킨 선택",ScreenType::SkinSelect,&gLr2SkinSelectFile},
+             {"lr2-keyconfig",L"KeyConfig",L"키 설정",ScreenType::KeyConfig,&gLr2KeyConfigFile}}};
 }
 std::filesystem::path gLr2SkinRoot;
 std::filesystem::path gLr2LegacySkinRoot;
