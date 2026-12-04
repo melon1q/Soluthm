@@ -106,6 +106,7 @@ std::vector<std::size_t> lr2SongCharts(std::size_t chartIndex) {
 }
 
 // Those charts counted by difficulty 1 to 5.
+int lr2GaugeCell(GrooveGaugeMode mode); // Lr2SelectHost.inl
 std::array<int,5> lr2FolderCharts(std::size_t chartIndex) {
  std::array<int,5> counts{};
  for(const auto index:lr2SongCharts(chartIndex))++counts[static_cast<std::size_t>(gCharts[index].difficulty-1)];
@@ -169,6 +170,14 @@ void loadLr2Result() {
  stats.judgedNotes=stats.noteCount;
  stats.result=true;
  stats.maxCombo=static_cast<int>(gFeedback.maxCombo());
+ stats.fastCount=gLr2Play.fastCount;stats.slowCount=gLr2Play.slowCount;
+ stats.gaugeCell=lr2GaugeCell(playGaugeMode()); // result button 40
+ {
+  SelectFrame labels;
+  labels.laneOption=static_cast<int>(gPlayLaneOption);
+  labels.laneOption2P=static_cast<int>(gPlayLaneOption2P);
+  data.optionTexts={{63,labels.optionText(63)},{64,labels.optionText(64)},{69,L"OFF"},{70,L"OFF"}}; // no battle or flip
+ }
  for(std::size_t grade=0;grade<stats.judgementCounts.size();++grade)
   stats.judgementCounts[grade]=gLr2Play.counts[grade]/2;
  // Slots the play never reached stay -1.

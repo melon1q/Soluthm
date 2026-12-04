@@ -65,7 +65,7 @@ void pressLane(int lane, int autoNote = -1) {
         gTimingHint=automatic||gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         // The skin's FAST/SLOW (numbers 210-214) covers every grade below PGREAT.
-        if(gLr2PlayScene&&!automatic&&grade!=TimingJudgement::PGreat&&std::abs(signedOffset)>0.000001) {
+        if((gLr2PlayScene||!gLr2ResultFile.empty())&&!automatic&&grade!=TimingJudgement::PGreat&&std::abs(signedOffset)>0.000001) {
             const bool early=signedOffset<0;
             gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=early?1:2;
             ++(early?gLr2Play.fastCount:gLr2Play.slowCount);

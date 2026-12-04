@@ -2,6 +2,7 @@
 #include "Lr2ImageModel.h"
 #include "Lr2ScreenState.h"
 #include "Lr2FrameScale.h"
+#include <map>
 #include <memory>
 #include <span>
 
@@ -103,6 +104,8 @@ struct ScreenData {
     std::filesystem::path stageImage,backImage;
     // String 1 on a play screen: the target's name.
     std::wstring targetName;
+    // Other strings the screen answers, by ID: the result's lane options (63/64) and battle/flip (69/70).
+    std::map<int,std::wstring> optionTexts;
     PlayFrame numbers;
 };
 struct SelectRow {
@@ -118,6 +121,8 @@ struct SelectRow {
 // The best record of the selected chart. A field the record does not hold is empty and is not drawn.
 struct SelectRecord {
     std::optional<int> exScore, missCount, playCount, clearCount, maxCombo;
+    // Number 70: the best score in LR2 points (200000 for every PGREAT).
+    std::optional<int> points;
     std::optional<std::array<int,5>> judgements;
     // Notes the rates divide by: the chart's when known, else the count saved with the record.
     int noteCount{};
@@ -144,6 +149,7 @@ struct SelectFrame {
     std::array<SelectRow,maxSelectBars> rows;
     bool songSelected{},hasBanner{};
     bool hasReplay{}; // The selected chart has a saved replay (options 196/197).
+    bool favorite{};  // The selected chart is a favorite (button 90).
     int difficulty{},level=-1;
     // State of the selected chart. keys is 5, 7, 9, 10 or 14; judgeRank is #RANK (0 very hard .. 3 easy)
     // or -1; clearLamp is 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
@@ -167,7 +173,7 @@ struct SelectFrame {
     std::optional<bool> option(int id) const noexcept;
     // Record numbers 71, 73 and 75-89; nothing for other IDs or when the record lacks the value.
     std::optional<int> recordNumber(int id) const noexcept;
-    static bool isRecordNumber(int id) noexcept {return id==71||id==73||(id>=75&&id<=89);}
+    static bool isRecordNumber(int id) noexcept {return id==70||id==71||id==73||(id>=75&&id<=89);}
     // Totals of every record: 30 plays, 31 clears, 32 failures, 33-37 PG GR GD BD PR. Drawn with or without a song.
     SelectTotals totals;
     std::optional<int> totalNumber(int id) const noexcept;

@@ -32,8 +32,8 @@ inline std::optional<LayerKind> layerKind(std::string_view name,bool play,bool s
     if(name=="IMAGE"||name=="IMAGE_1P")return LayerKind::Image;
     if(name=="JUDGELINE")return LayerKind::JudgeLine;
     if((screen||play)&&name=="TEXT")return LayerKind::Text;
-    // Buttons are drawn by select and play screens; the parser lists the play ones itself.
-    if((select||(play&&!screen))&&name=="BUTTON")return LayerKind::Button;
+    // Select, play and result screens draw buttons; a decide screen's are reported when it loads.
+    if((select||play||screen)&&name=="BUTTON")return LayerKind::Button;
     if((select||play)&&name=="SLIDER")return LayerKind::Slider;
     if(screen&&name=="GAUGECHART_1P")return LayerKind::GaugeChart;
     if(select&&name=="ONMOUSE")return LayerKind::OnMouse;

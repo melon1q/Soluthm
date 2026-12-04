@@ -1892,7 +1892,9 @@ int wmain(int argc,wchar_t** argv) try {
         require(play.number(210)==1&&!play.number(211)&&play.number(212)==7&&play.number(214)==4&&play.number(216)==3,
             "play FAST/SLOW and combo breaks");
         PlayFrame finished=play;finished.result=true;
-        require(!finished.number(210)&&!finished.number(212)&&!finished.number(216),"a result screen keeps those IDs unanswered");
+        // The result shows the same counts; only the latest press's FAST/SLOW stays a play matter.
+        require(!finished.number(210)&&finished.number(212)==7&&finished.number(214)==4&&finished.number(216)==3,
+            "result FAST/SLOW counts and combo breaks");
 
         const auto leftPath=path.parent_path()/"play-left.lr2skin";
         std::ofstream left(leftPath);
@@ -1994,6 +1996,42 @@ int wmain(int argc,wchar_t** argv) try {
         require(assist.buttonState(45)==0&&SelectFrame::clickableButton(45)&&play.buttonState(45)==0,"2P assist button off");
         assist.autoScratch=true;play.autoScratch=true;
         require(assist.buttonState(45)==1&&assist.buttonState(44)==1&&play.buttonState(45)==1,"2P assist follows auto scratch");
+    }
+
+    // Result buttons and strings, other blends, and the select record, graph and favorite items.
+    {
+        const auto path1=path.parent_path()/"result-wiring.lr2skin";
+        std::ofstream(path1)<<"#INFORMATION,7,Result wiring test,SevenMania\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
+            "#SRC_BUTTON,0,0,1,0,2,1,2,1,0,0,40,0,0,0\n#DST_BUTTON,0,0,0,0,10,10,0,255,255,255,255\n"
+            // Blend 6 adds, blend 255 draws as alpha: both layers stay.
+            "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,20,0,10,10,0,255,255,255,255,6\n"
+            "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,40,0,10,10,0,255,255,255,255,255\n"
+            "#SRC_TEXT,0,0,63,0,0\n#DST_TEXT,0,0,0,100,200,20,0,255,255,255,255\n"
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,212,0,2\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255\n";
+        Options resultWiringOptions;resultWiringOptions.screen=ScreenType::Result;
+        auto document=parse(path1,resultWiringOptions);
+        ScreenData finished;
+        finished.numbers.result=true;finished.numbers.gaugeCell=1;finished.optionTexts={{63,L"MIRROR"}};
+        PreviewScene scene1;
+        require(document&&scene1.load(*document.document,document.diagnostics,false,&finished)&&scene1.layerCount()==5,
+            "result buttons, lane option text, counts and other blends load");
+        require(std::count_if(document.diagnostics.begin(),document.diagnostics.end(),[](const auto& d){
+            return d.message.starts_with("Unsupported DST_IMAGE blend");})==1,"only the unknown blend is reported");
+        require(scene1.prepare(first.drawing.Get()),"result wiring upload");
+        first.render(scene1,1000);
+        first.pixel(5,5,255,255,255,"result button 40 shows the survival cell");
+        first.pixel(25,5,0,255,0,"a blend 6 layer is drawn");
+        first.pixel(45,5,0,255,0,"a blend 255 layer is drawn");
+        scene1.releaseDevice();
+
+        SelectFrame picked;
+        picked.songSelected=true;picked.record.noteCount=100;picked.record.exScore=150;picked.record.points=170000;
+        require(picked.graph(47)==.75f&&picked.recordNumber(70)==170000&&SelectFrame::isRecordNumber(70),
+            "best EX bar graph and best score points");
+        require(picked.buttonState(90)==0&&SelectFrame::clickableButton(90),"favorite button off");
+        picked.favorite=true;
+        require(picked.buttonState(90)==1&&*picked.option(572)&&!*picked.option(80)&&!*picked.option(27),
+            "favorite star and the select conditions that answer none");
     }
 
     // Select and play #STARTINPUT: locked from the first frame until the time, never before the scene is drawn.

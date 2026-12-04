@@ -72,6 +72,7 @@ std::map<int,bool> lr2SelectLoadOptions() {
 }
 
 bool postSetting(int id, int value);
+void toggleSelectedFavorite(); // Main.cpp
 
 // LR2's gauge button cells: groove, survival, death, easy, p-attack, g-attack.
 constexpr std::array lr2GaugeOrder{GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::Death,
@@ -149,6 +150,7 @@ soluthm::skin::lr2::SelectRecord lr2SelectRecord(const PlayRecord* record,int no
     };
     out.exScore=fits(record->bestExScore,2LL*notes);
     out.missCount=fits(record->minMissCount,notes);
+    if(record->bestAccuracyScore>0)out.points=static_cast<int>(record->bestAccuracyScore/5); // as result number 120
     out.playCount=record->playCount;
     out.clearCount=record->clearCount;
     out.maxCombo=static_cast<int>(std::min<unsigned>(record->maxCombo,INT32_MAX));
@@ -247,6 +249,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         frame.song.numbers.maxBpm = summary.maxBpm;
         frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
         frame.hasReplay=replayStore().exists(chartRecordId(chart).key);
+        frame.favorite=isFavoriteChart(chart);
         if(const auto* record=playRecordForChart(index)) {
             const int notes=lr2RecordNotes(record,index);
             frame.clearLamp=lr2ClearLamp(record);
@@ -520,6 +523,7 @@ void pressLr2OptionButton(int id,bool increment) {
             postSetting(ID_LANE_OPTION_2P,(static_cast<int>(gLaneOption2P)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
             break;
         case 44: case 45: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
+        case 90: toggleSelectedFavorite();break; // as F8
         case 77: gTargetKind=bms::nextTargetKind(gTargetKind,increment);saveDisplaySettings();break;
         case 76:
             gDefaultTargetRate=std::clamp(gDefaultTargetRate+(increment?1:-1),bms::minDefaultTargetRate,bms::maxDefaultTargetRate);

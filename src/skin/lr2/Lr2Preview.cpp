@@ -39,7 +39,10 @@ bool selectPanelButton(int id) {return id>=1&&id<=6;}
 bool selectVolumeSlider(int id) {return id>=17&&id<=19;}
 // Result timers: 2 the closing fade; 150 and 151 the graph (beatoraja TIMER_RESULTGRAPH_BEGIN/END, both on
 // from the start); 152 the score update (TIMER_RESULT_UPDATESCORE).
-bool resultTimer(int timer) {return timer==2||(timer>=150&&timer<=152);}
+// 11 carries on from the select screen, as on the decide screen.
+bool resultTimer(int timer) {return timer==2||timer==11||(timer>=150&&timer<=152);}
+// FAST presses, SLOW presses and combo breaks: play counts a result screen shows too (VibeCity comments).
+bool playCountNumber(int id) {return id==212||id==214||id==216;}
 // Decide timers: 2 the closing fade, 3 a key skipped the screen.
 // 11 carries on from the select screen: the song list's last move.
 bool decideTimer(int timer) {return timer==2||timer==3||timer==11;}
@@ -502,15 +505,20 @@ std::optional<int> PlayFrame::buttonState(int id) const noexcept {
         case 72: return bgaEnabled?1:0;
         case 77: return targetKind+1; // As on the select screen: cell 0 is "no target".
         case 44: case 45: return autoScratch?1:0; // 1P and 2P assist: one setting covers both sides.
-        // Missing features stay on their first cell: effector (20), gauge auto shift
+        // Missing features stay on their first cell: the 2P gauge (41), effector (20), gauge auto shift
         // (78, beatoraja's name) and replay saving (83).
-        case 20: case 78: case 83: return 0;
+        case 20: case 41: case 78: case 83: return 0;
     }
     return std::nullopt;
 }
 
 std::optional<bool> SelectFrame::option(int id) const noexcept {
-    if(id>=21&&id<=26)return panel==id-20;
+    // Panels 1-9; only 1-6 can open.
+    if(id>=21&&id<=29)return panel==id-20;
+    // Nothing loads on the select screen (80), and no course is being picked stage by stage (572, as Lunatic
+    // Vibes F answers it).
+    if(id==80)return false;
+    if(id==572)return true;
     if(id>=100&&id<=105)return songSelected&&clearLamp==id-100;
     if(id>=150&&id<=155)return songSelected&&difficulty==id-150;
     if(id>=160&&id<=164) {
@@ -605,6 +613,7 @@ std::optional<int> SelectFrame::recordNumber(int id) const noexcept {
         case 71: return record.exScore;
         case 73: return record.exScore&&record.noteCount>0?std::optional(static_cast<int>(100LL*(*record.exScore)/(2LL*record.noteCount))):std::nullopt;
         case 75: return record.maxCombo;
+        case 70: return record.points;
         case 76: return record.missCount;
         case 77: return record.playCount;
         case 78: return record.clearCount;
@@ -641,6 +650,8 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 42: return laneOption==6?2:laneOption;
         case 43: return laneOption2P==6?2:laneOption2P;
         case 44: case 45: return autoScratch?1:0; // 1P and 2P assist: one setting covers both sides.
+        // Empty and yellow star; the picture's third (red) star has no counterpart here.
+        case 90: return favorite?1:0;
         case 11: return keyMode;
         // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
         // Soluthm's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
@@ -669,7 +680,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 
 bool SelectFrame::clickableButton(int id) noexcept {
     return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
-        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80;
+        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
@@ -724,6 +735,9 @@ std::optional<float> SelectFrame::fixedSlider(int id) noexcept {
 
 std::optional<float> SelectFrame::graph(int type) const noexcept {
     int value=-1;
+    // 47: the best EX score's share of the maximum.
+    if(type==47)return songSelected&&record.exScore&&record.noteCount>0?
+        std::clamp(float(*record.exScore)/(2.f*float(record.noteCount)),0.f,1.f):0.f;
     if(type==3)value=level;
     else if(type>=5&&type<=9)value=folderLevels[static_cast<std::size_t>(type-5)];
     else return std::nullopt;
@@ -754,9 +768,6 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
             case 302: return greenNumber>0?std::optional(greenNumber):std::nullopt;
             // Neither early nor late shows nothing.
             case 210: case 211: return fastSlow[id-210]?std::optional(fastSlow[id-210]):std::nullopt;
-            case 212: return fastCount;
-            case 214: return slowCount;
-            case 216: return judgementCounts[3]+judgementCounts[4]; // BAD and POOR break the combo.
             case 77: return playCount;
             case 80: case 81: case 82: case 83: case 84:
                 return recordJudgements?std::optional((*recordJudgements)[static_cast<std::size_t>(id-80)]):std::nullopt;
@@ -768,6 +779,9 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
             case 165: return static_cast<int>(std::clamp(loadProgress,0.f,1.f)*100);
         }
     }
+    if(id==212)return fastCount;
+    if(id==214)return slowCount;
+    if(id==216)return judgementCounts[3]+judgementCounts[4]; // BAD and POOR break the combo.
     // An EX score's share of the maximum in hundredths of a percent.
     const auto exRate=[this](int score){return noteCount?static_cast<int>(10000LL*score/(2LL*noteCount)):0;};
     switch(id) {
@@ -847,6 +861,9 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
 namespace {
 // LR2 blends: 0 and 1 alpha, 2 add, 3 subtract, 4 multiply, 9 and 10 invert what is under the sprite.
 constexpr bool supportedBlend(int blend) noexcept {return (blend>=0&&blend<=4)||blend==9||blend==10;}
+// As Lunatic Vibes F reads the others: 5 and 6 (LR2's XOR) add, 11 multiplies, and anything else draws as
+// plain alpha, so a mistyped column does not lose the layer.
+constexpr int drawnBlend(int blend) noexcept {return supportedBlend(blend)?blend:blend==5||blend==6?2:blend==11?4:1;}
 }
 bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagnostics,bool play,const ScreenData* screen) {
     auto next=std::make_unique<Impl>();
@@ -1124,13 +1141,13 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                                                       SelectFrame::isRecordNumber(source.parameters[0])||
                                                       SelectFrame::isTotalNumber(source.parameters[0])))&&
            !(resultScreen&&(resultExComparison(source.parameters[0])||resultTargetNumber(source.parameters[0])||
-                            resultOnlyNumber(source.parameters[0])))&&
+                            resultOnlyNumber(source.parameters[0])||playCountNumber(source.parameters[0])))&&
            !(!playOnlyNumber(source.parameters[0])&&PlayFrame{}.number(source.parameters[0]))) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
         if(source.kind==LayerKind::Button) {
             const int id=source.parameters[0];
-            if(select?!selectButton(id):!PlayFrame{}.buttonState(id)) {
+            if(select?!selectButton(id):!((play||resultScreen)&&PlayFrame{}.buttonState(id))) {
                 warn(location,std::string(select?"Unsupported select button: ":"Unsupported play button: ")+std::to_string(id));continue;
             }
         }
@@ -1145,7 +1162,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             warn(location,"Unsupported or undeclared SRC_IMAGE index: "+std::to_string(index)); continue;
         }
         if(!supportedBlend(source.blend)) {
-            warn(location,"Unsupported DST_IMAGE blend: "+std::to_string(source.blend)); continue;
+            if(source.blend!=5&&source.blend!=6&&source.blend!=11)
+                warn(location,"Unsupported DST_IMAGE blend drawn as alpha: "+std::to_string(source.blend));
+            source.blend=drawnBlend(source.blend);
         }
         if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))&&
            !(select&&selectTimer(source.timer))&&!(resultScreen&&resultTimer(source.timer))&&!(decide&&decideTimer(source.timer))) {
@@ -1173,9 +1192,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             // FT titles its play screen with string 22, which Lunatic Vibes F names a full title; read it as 12.
             if(play&&source.values[2]==22)source.values[2]=12;
             const int ref=source.values[2];
-            const bool targetName=play&&ref==1&&screen&&!screen->targetName.empty();
-            if(!(targetName||(ref>=10&&ref<=16)||(select&&SelectFrame::isOptionText(ref)))||
-               (!select&&!targetName&&(!screen||screen->songText[ref-10].empty())))continue;
+            const bool named=!select&&screen&&((play&&ref==1&&!screen->targetName.empty())||screen->optionTexts.count(ref));
+            if(!(named||(ref>=10&&ref<=16)||(select&&SelectFrame::isOptionText(ref)))||
+               (!select&&!named&&(!screen||screen->songText[ref-10].empty())))continue;
             const int font=useFont(source.values[1]);
             const int fontIndex=source.values[1];
             const auto* declared=font<0&&fontIndex>=0&&std::size_t(fontIndex)<model->systemFonts.size()?&model->systemFonts[std::size_t(fontIndex)]:nullptr;
@@ -1676,7 +1695,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(impl_->resultScreen&&timer==152)return timers.updateScore.value_or(milliseconds);
         if(impl_->decideScreen&&timer==2)return timers.fadeout;
         if(impl_->decideScreen&&timer==3)return timers.skip;
-        if(impl_->decideScreen&&timer==11)return timers.songBar;
+        if((impl_->decideScreen||impl_->resultScreen)&&timer==11)return timers.songBar;
         if(select&&timer==2)return select->fadeoutAge;
         if(select&&selectReadmeTimer(timer))return -1.;
         if(select&&panelTimer(timer))return timer<30?select->panelOn[timer-21]:select->panelOff[timer-31];
@@ -2015,8 +2034,12 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         }
         if(layer.textFormat) {
             if(!select&&!impl_->screen)continue;
-            const auto text=select?select->text(source.values[2]):source.values[2]==1?impl_->screen->targetName:
-                impl_->screen->songText[source.values[2]-10];
+            const auto text=[&]()->std::wstring {
+                const int ref=source.values[2];
+                if(select)return select->text(ref);
+                if(const auto found=impl_->screen->optionTexts.find(ref);found!=impl_->screen->optionTexts.end())return found->second;
+                return ref==1?impl_->screen->targetName:impl_->screen->songText[static_cast<std::size_t>(ref-10)];
+            }();
             // The search word (string 30, edit 1) takes a click that starts typing. Its panel field works like
             // a button's: 0 always, -1 only while no panel is open, 1 or more only with that panel open.
             if(select&&source.values[2]==30&&source.values[4]==1) {
@@ -2060,11 +2083,13 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const auto& g=layer.grid;
             sprite(x,y,g.x+index%g.columns*g.width,g.y+index/g.columns*g.height);
         };
-        if((select||play)&&source.kind==LayerKind::Button) {
+        // A result screen's buttons show the finished play's settings.
+        const PlayFrame* buttonFrame=play?play:impl_->resultScreen&&impl_->screen?&impl_->screen->numbers:nullptr;
+        if((select||buttonFrame)&&source.kind==LayerKind::Button) {
             const int id=source.parameters[0];
             const int count=layer.grid.columns*layer.grid.rows;
             // A single picture serves every state.
-            const int state=count==1?0:(select?select->buttonState(id):play->buttonState(id)).value_or(0);
+            const int state=count==1?0:(select?select->buttonState(id):buttonFrame->buttonState(id)).value_or(0);
             const int states=source.parameters[4]>0?source.parameters[4]:count;
             const int cellsPerState=count/states;
             if(!cellsPerState)continue;
@@ -2077,7 +2102,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             // The panel field: 0 always, -1 only while no panel is open, 1 or more only with that panel open.
             const int panelField=source.parameters[2];
             const bool panelAllows=select&&(panelField==0||(panelField<0?select->panel==0:select->panel==panelField));
-            if(source.parameters[1]==1&&panelAllows&&SelectFrame::clickableButton(id)&&((id!=15&&id!=16)||select->songSelected)) {
+            if(source.parameters[1]==1&&panelAllows&&SelectFrame::clickableButton(id)&&((id!=15&&id!=16&&id!=90)||select->songSelected)) {
                 impl_->controls.push_back({id,0,source.parameters[3],left,top,frame->width,frame->height,0,0,
                     frame->angle,left+frame->width*frame->pivotX,top+frame->height*frame->pivotY});
             }

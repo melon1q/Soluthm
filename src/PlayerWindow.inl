@@ -547,6 +547,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             const double resultElapsed=std::chrono::duration<double,std::milli>(now-gLr2ResultStart).count();
             soluthm::skin::lr2::ScreenTimers resultTimers;
             resultTimers.fadeout=exitAge;
+            if(gBrowseSelectedAt!=std::chrono::steady_clock::time_point{})
+                resultTimers.songBar=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-gBrowseSelectedAt).count();
             resultTimers.updateScore=soluthm::skin::lr2::resultUpdateAge(gLr2ResultScene->resultInput(),resultElapsed,gLr2ResultKeyAt);
             if(presentLr2Screen(*gLr2ResultScene,resultElapsed,width,height,nullptr,resultTimers)) {
                 EndPaint(window,&ps);
