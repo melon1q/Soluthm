@@ -46,6 +46,7 @@ const std::vector<SettingRow>& settingRows() {
         {2,L"Select BGM Volume",K::Range,ID_SELECT_BGM_VOLUME,0,100,5,L"%"},
         {2,L"Song Preview",K::Check,ID_SONG_PREVIEW},
         {2,L"Preview Volume",K::Range,ID_PREVIEW_VOLUME,0,100,5,L"%"},
+        {2,L"Equalizer",K::Check,ID_EQUALIZER},
         {2,L"Sound & BGM Folders...",K::Open},
         {2,L"Audio Latency",K::Range,ID_AUDIO_LATENCY,-200,200,1,L" ms"},
         {2,L"Note Display Timing",K::Range,ID_NOTE_DISPLAY_OFFSET,-200,200,1,L" ms"},

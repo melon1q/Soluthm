@@ -532,13 +532,7 @@ void pressLr2OptionButton(int id,bool increment) {
             if(gBgaBrightness>0)bgaOn=gBgaBrightness;
             postSetting(ID_BGA_DARKNESS,gBgaBrightness>0?0:bgaOn>0?bgaOn:50);
             break;
-        case 29: {
-            auto equalizer=AudioEngine::equalizer();
-            equalizer.enabled=!equalizer.enabled;
-            AudioEngine::setEqualizer(equalizer);
-            saveDisplaySettings();
-            break;
-        }
+        case 29: postSetting(ID_EQUALIZER,AudioEngine::equalizer().enabled?0:1);break;
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
         // Screen mode: window -> borderless -> fullscreen. Posted like the settings screen's choice, so the
         // window changes after this click is handled; the select scene redraws at the new size.

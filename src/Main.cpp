@@ -226,6 +226,7 @@ constexpr int ID_AUDIO_LATENCY = 1055;
 constexpr int ID_NOTE_DISPLAY_OFFSET = 1056;
 constexpr int ID_JUDGE_TIMING_OFFSET = 1057;
 constexpr int ID_AUTO_JUDGE_MODE = 1058;
+constexpr int ID_EQUALIZER = 1059; // on/off only; the bands are set on the LR2 select screen
 constexpr int ID_BROWSE_BACKGROUND = 1035;
 constexpr int ID_CUSTOM_BACKGROUND = 1036;
 constexpr int ID_BACKGROUND_BLUR = 1037;
@@ -358,6 +359,7 @@ HWND gSummaryFps{}, gSummaryBga{}, gSummarySpeed{}, gSummaryJudgement{}, gSummar
 HWND gSoundBufferChoice{}, gAudioOutputModeChoice{};
 HWND gBrowseBackgroundChoice{}, gBackgroundBlurSlider{}, gBackgroundBlurValue{};
 HWND gBackgroundOpacitySlider{}, gBackgroundOpacityValue{}, gSongPreviewChoice{}, gPreviewVolumeSlider{}, gPreviewVolumeValue{};
+HWND gEqualizerChoice{};
 HWND gCpuLimitSlider{}, gCpuLimitValue{}, gMemoryLimitSlider{}, gMemoryLimitValue{}, gGpuLimitSlider{}, gGpuLimitValue{}, gResourceUsageChoice{}, gCpuPerformanceChoice{};
 HWND gComboTextYSlider{}, gComboTextYValue{}, gJudgementTextYSlider{}, gJudgementTextYValue{};
 int gBrowseBackgroundMode{2}, gBackgroundBlur = 20, gBackgroundOpacity = 10, gPreviewVolume = 50, gSelectBgmVolume = 100;

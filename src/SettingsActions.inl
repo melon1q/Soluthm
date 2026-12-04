@@ -42,6 +42,7 @@ int readSettingValue(int id) {
     case ID_SONG_PREVIEW: return gSongPreviewEnabled;
     case ID_PREVIEW_VOLUME: return gPreviewVolume;
     case ID_SELECT_BGM_VOLUME: return gSelectBgmVolume;
+    case ID_EQUALIZER: return AudioEngine::equalizer().enabled;
     case ID_AUDIO_LATENCY: return gTimingOffsets.audioMs;
     case ID_NOTE_DISPLAY_OFFSET: return gTimingOffsets.displayMs;
     case ID_JUDGE_TIMING_OFFSET: return gTimingOffsets.judgeMs;
@@ -126,6 +127,12 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_NOTE_DISPLAY_OFFSET: gTimingOffsets.displayMs = bms::clampOffsetMs(value); break;
     case ID_BROWSE_BACKGROUND: gBrowseBackgroundMode = value; updateBrowseMedia(); break;
     case ID_SONG_PREVIEW: gSongPreviewEnabled = value != 0; updateBrowseMedia(); break;
+    case ID_EQUALIZER: {
+        auto equalizer = AudioEngine::equalizer();
+        equalizer.enabled = value != 0;
+        AudioEngine::setEqualizer(equalizer);
+        break;
+    }
     case ID_CPU_LIMIT: gCpuLimitPercent = value; break;
     case ID_GPU_LIMIT: gGpuLimitPercent = value; gGpuFrameAccumulator = 100; break;
     case ID_MEMORY_LIMIT:
@@ -223,6 +230,7 @@ HWND settingControl(int id) {
     case ID_JUDGEMENT_TEXT_Y: return gJudgementTextYSlider; case ID_CPU_PERFORMANCE: return gCpuPerformanceChoice;
     case ID_NOTE_SUBPIXEL: return gSubpixelChoice; case ID_NOTE_ANTIALIAS: return gAntialiasChoice;
     case ID_LOW_LATENCY: return gLowLatencyChoice; case ID_RESOLUTION: return gResolutionChoice;
+    case ID_EQUALIZER: return gEqualizerChoice;
     default: return nullptr;
     }
 }

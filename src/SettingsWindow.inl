@@ -393,6 +393,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSongPreviewChoice = settingsControl(window, L"BUTTON", L"곡 하이라이트 부분 미리보기", WS_TABSTOP | BS_AUTOCHECKBOX, ID_SONG_PREVIEW, 24, 510, 600, 32);
         SendMessageW(gSongPreviewChoice, BM_SETCHECK, gSongPreviewEnabled ? BST_CHECKED : BST_UNCHECKED, 0);
         percentageSetting(L"미리보기 음악 볼륨", ID_PREVIEW_VOLUME, 570, gPreviewVolume, gPreviewVolumeSlider, gPreviewVolumeValue);
+        gEqualizerChoice = settingsControl(window, L"BUTTON", L"이퀄라이저 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_EQUALIZER, 24, 640, 600, 32);
+        SendMessageW(gEqualizerChoice, BM_SETCHECK, AudioEngine::equalizer().enabled ? BST_CHECKED : BST_UNCHECKED, 0);
         gCreatingSettingsCategory = 3;
         heading(L"기타", 24, 96, 710);
         heading(L"시스템 자원 사용량", 24, 520, 710);
@@ -536,7 +538,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (id == ID_LOW_LATENCY && HIWORD(wParam) == CBN_SELCHANGE) {
             applyNativeSetting(id, int(SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0))); return 0;
         }
-        if (id == ID_SONG_PREVIEW || id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS || id == ID_DIRECT_COMPOSITION ||
+        if (id == ID_SONG_PREVIEW || id == ID_EQUALIZER || id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS || id == ID_DIRECT_COMPOSITION ||
             id == ID_COMPOSITION || id == ID_RESOURCE_USAGE || id == ID_CPU_PERFORMANCE || (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7)) {
             const int value = SendMessageW(settingControl(id), BM_GETCHECK, 0, 0) == BST_CHECKED;
             if (id == ID_COMPOSITION || id == ID_DIRECT_COMPOSITION) postSetting(id, value);
