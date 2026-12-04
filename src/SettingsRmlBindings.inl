@@ -11,6 +11,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"select-bgm-volume",ID_SELECT_BGM_VOLUME,RmlSettingBinding::Range},
         {"equalizer",ID_EQUALIZER,RmlSettingBinding::Check},
         {"effector",ID_EFFECTOR,RmlSettingBinding::Check},
+        {"pitch",ID_PITCH,RmlSettingBinding::Check},
         {"audio-latency",ID_AUDIO_LATENCY,RmlSettingBinding::Range},
         {"note-display-offset",ID_NOTE_DISPLAY_OFFSET,RmlSettingBinding::Range},
         {"judge-timing-offset",ID_JUDGE_TIMING_OFFSET,RmlSettingBinding::Range},

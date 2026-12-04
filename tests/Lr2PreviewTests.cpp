@@ -1217,12 +1217,14 @@ int wmain(int argc,wchar_t** argv) try {
         tagged.songSelected=false;tagged.courseRow=true;
         require(tagged.text(27).empty()&&tagged.text(28).empty()&&tagged.text(170)==L"T","tag panel strings of a course row");
     }
-    require(SelectFrame::fixedSlider(26)==.5f&&!SelectFrame::fixedSlider(20)&&!SelectFrame::fixedSlider(16)&&!SelectFrame::fixedSlider(17),"fixed sliders");
-    {
+        {
         SelectFrame effector;
         effector.effects[1]={true,7,2,40,60};
         require(effector.buttonState(21)==7&&effector.buttonState(24)==1&&effector.buttonState(27)==2&&
             effector.buttonState(23)==0&&SelectFrame::clickableButton(20)&&SelectFrame::clickableButton(28),"effector buttons");
+        effector.pitchOn=true;effector.pitchType=2;
+        require(effector.buttonState(32)==1&&effector.buttonState(33)==2&&SelectFrame::clickableButton(32)&&
+            SelectFrame::clickableButton(33),"pitch buttons");
     }
     {
         SelectFrame equalizer;

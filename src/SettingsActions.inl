@@ -44,6 +44,7 @@ int readSettingValue(int id) {
     case ID_SELECT_BGM_VOLUME: return gSelectBgmVolume;
     case ID_EQUALIZER: return AudioEngine::equalizer().enabled;
     case ID_EFFECTOR: return AudioEngine::effector().enabled;
+    case ID_PITCH: return gPitch.on;
     case ID_AUDIO_LATENCY: return gTimingOffsets.audioMs;
     case ID_NOTE_DISPLAY_OFFSET: return gTimingOffsets.displayMs;
     case ID_JUDGE_TIMING_OFFSET: return gTimingOffsets.judgeMs;
@@ -134,6 +135,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         AudioEngine::setEqualizer(equalizer);
         break;
     }
+    case ID_PITCH: gPitch.on = value != 0; break; // from the next play
     case ID_EFFECTOR: {
         auto effector = AudioEngine::effector();
         effector.enabled = value != 0;
@@ -239,6 +241,7 @@ HWND settingControl(int id) {
     case ID_LOW_LATENCY: return gLowLatencyChoice; case ID_RESOLUTION: return gResolutionChoice;
     case ID_EQUALIZER: return gEqualizerChoice;
     case ID_EFFECTOR: return gEffectorChoice;
+    case ID_PITCH: return gPitchChoice;
     default: return nullptr;
     }
 }

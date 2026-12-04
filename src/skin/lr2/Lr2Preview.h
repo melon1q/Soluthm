@@ -222,6 +222,9 @@ struct SelectFrame {
     // (sliders 20-25 and numbers 60-65, 0..100).
     struct Effect {bool on{};int type{},target{},first{},second{};};
     std::array<Effect,3> effects{};
+    // Pitch: on (button 32), type (33), and semitones -12..+12 (slider 26, number 66).
+    bool pitchOn{};
+    int pitchType{},pitchSemitones{};
     std::array<double,6> panelOn{-1,-1,-1,-1,-1,-1},panelOff{-1,-1,-1,-1,-1,-1};
     // Play settings the option panels show and change. hiSpeed is the note speed multiplier, judgeTiming
     // the judge offset in milliseconds, laneCover the lane cover percent (0 is off), autoJudge 0 off,
@@ -251,8 +254,6 @@ struct SelectFrame {
     // Setting numbers: 10 hi-speed x100, 12 judge timing.
     std::optional<int> settingNumber(int id) const noexcept;
     static bool isSettingNumber(int id) noexcept {return id==10||id==11||id==12||id==13;}
-    // The slider of a feature Soluthm lacks (pitch), held at its neutral position.
-    static std::optional<float> fixedSlider(int id) noexcept;
 };
 struct SelectBar {float x{},y{},width{},height{};bool clickable{};};
 struct SelectControl {

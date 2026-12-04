@@ -3,7 +3,8 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     gPlaybackJob.begin(path);gPlaybackJob.selected=gPlaybackLoadStarted;const auto generation=gPlaybackJob.generation;
     const auto replay=gReplay;
     const auto retry=gRetry;
-    gLoadWorker=std::thread([path,width,height,practiceSettings,generation,replay,retry,loader=gAudio.makeSongLoader()]() mutable {
+    const auto pitch=gPlayPitch;
+    gLoadWorker=std::thread([path,width,height,practiceSettings,generation,replay,retry,pitch,loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
@@ -33,7 +34,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 if(!audio&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"키음 준비에 실패했습니다.";
                 if(failures)gPlaybackJob.partial+=L"디코딩할 수 없는 음원 "+std::to_wstring(failures)+L"개 ";
                 begin=PlaybackLoadJob::Clock::now();
-                if(audio&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!loader->preparePlaybackRate((practiceSettings.enabled?practiceSettings.rate():1.0)*bms::forcedOptions(*chart).rate,gPlaybackJob.error,&gLoadCancelled)&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"재생속도 준비에 실패했습니다.";
+                if(audio&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!loader->preparePlaybackRate((practiceSettings.enabled?practiceSettings.rate():1.0)*bms::forcedOptions(*chart).rate*pitch.speed(),gPlaybackJob.error,&gLoadCancelled,pitch.transpose())&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"재생속도 준비에 실패했습니다.";
                 gPlaybackJob.rateMs=PlaybackLoadJob::elapsed(begin);
                 begin=PlaybackLoadJob::Clock::now();
                 if(gPlaybackJob.error.empty()&&!gLoadCancelled&&!chart->fallbackVideo.empty()){

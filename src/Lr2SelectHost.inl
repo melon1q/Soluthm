@@ -6,7 +6,7 @@ std::array<Lr2SelectClock::time_point,6> gLr2PanelOpened{},gLr2PanelClosed{};
 // When the LR2 select scene last came on screen (its timer 0); #STARTINPUT counts from here.
 Lr2SelectClock::time_point gLr2SelectShownAt{};
 std::optional<soluthm::skin::lr2::SelectControl> gLr2SliderDrag;
-bool gLr2SliderChanged{}; // A volume, equalizer or effector drag to save when it ends.
+bool gLr2SliderChanged{}; // A volume or EFFECTS panel drag to save when it ends.
 
 constexpr std::array<int,3> lr2VolumeChannels{0,2,1}; // LR2 master, keys, BGM.
 // When each LR2 key (1P 0-9, 2P 10-19) went down on the select screen, and its virtual key.
@@ -307,6 +307,9 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         const auto& slot=effector.slots[i];
         frame.effects[i]={effector.enabled&&slot.on,slot.type,slot.target,slot.first,slot.second};
     }
+    frame.pitchOn=gPitch.on;
+    frame.pitchType=gPitch.type;
+    frame.pitchSemitones=gPitch.semitones;
     frame.hiSpeed=gNoteSpeed;
     frame.judgeTiming=gTimingOffsets.judgeMs;
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
@@ -494,6 +497,11 @@ void updateLr2Slider(const soluthm::skin::lr2::SelectControl& control,POINT poin
         parameter=percent;
         AudioEngine::setEffector(effector);
         gLr2SliderChanged=true;
+    } else if(control.slider==26) {
+        const int semitones=static_cast<int>(std::lround(value*2*PitchSettings::maxSemitones))-PitchSettings::maxSemitones;
+        if(gPitch.semitones==semitones)return;
+        gPitch.semitones=semitones;
+        gLr2SliderChanged=true;
     } else if(control.slider>=17&&control.slider<=19) {
         const int channel=lr2VolumeChannels[control.slider-17];
         const int percent=static_cast<int>(std::lround(value*100.f));
@@ -561,6 +569,11 @@ void pressLr2OptionButton(int id,bool increment) {
             saveDisplaySettings();
             break;
         }
+        case 32: postSetting(ID_PITCH,gPitch.on?0:1);break;
+        case 33:
+            gPitch.type=(gPitch.type+(increment?1:PitchSettings::typeCount-1))%PitchSettings::typeCount;
+            saveDisplaySettings();
+            break;
         case 29: postSetting(ID_EQUALIZER,AudioEngine::equalizer().enabled?0:1);break;
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
         // Screen mode: window -> borderless -> fullscreen. Posted like the settings screen's choice, so the
@@ -631,7 +644,7 @@ void setLr2SelectPanel(int panel) {
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return (id>=20&&id<=22)||(id>=26&&id<=28)||id==10||id==11||id==12||id==50||id==75||id==80||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
+bool lr2SteppingButton(int id) {return id==33||(id>=20&&id<=22)||(id>=26&&id<=28)||id==10||id==11||id==12||id==50||id==75||id==80||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
 
 void rebuildSongRows(int preferred);
 void applySongSearch(std::wstring word) {

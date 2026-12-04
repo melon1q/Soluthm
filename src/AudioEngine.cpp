@@ -81,6 +81,21 @@ bool decodeOggFile(const std::filesystem::path& path, std::vector<int16_t>& pcm,
     return true;
 }
 
+// Plays interleaved stereo faster (higher) or slower (lower), by linear interpolation.
+std::vector<int16_t> resampleStereo(const std::vector<int16_t>& input, double ratio) {
+    const size_t frames = input.size() / 2;
+    std::vector<int16_t> output(static_cast<size_t>(std::llround(frames / ratio)) * 2);
+    for (size_t frame = 0; frame < output.size() / 2; ++frame) {
+        const double at = frame * ratio;
+        const size_t first = std::min(frames - 1, static_cast<size_t>(at)), second = std::min(first + 1, frames - 1);
+        for (size_t channel = 0; channel < 2; ++channel) {
+            const int a = input[first * 2 + channel], b = input[second * 2 + channel];
+            output[frame * 2 + channel] = static_cast<int16_t>(std::clamp(a + (b - a) * (at - first), -32768.0, 32767.0));
+        }
+    }
+    return output;
+}
+
 } // namespace
 
 AudioEngine::~AudioEngine() { stop(); }
@@ -208,6 +223,7 @@ void AudioEngine::adoptPreparedSong(AudioEngine& loader) {
     std::swap(durationSeconds_, loader.durationSeconds_);
     std::swap(slicedChart_, loader.slicedChart_);
     std::swap(preparedRate_, loader.preparedRate_);
+    std::swap(preparedTranspose_, loader.preparedTranspose_);
     std::swap(songPcmBytes_, loader.songPcmBytes_);
     std::swap(ratePcmBytes_, loader.ratePcmBytes_);
     nextBgm_ = 0;
@@ -349,13 +365,15 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
 }
 
 bool AudioEngine::start(std::wstring& error) { return startOutput(error, false); }
-bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const std::atomic_bool* cancelled) {
-    if (!std::isfinite(rate) || rate < 0.1 || rate > 10.0 || running_) {
+bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const std::atomic_bool* cancelled,
+    double transpose) {
+    if (!std::isfinite(rate) || rate < 0.1 || rate > 10.0 || running_ ||
+        !std::isfinite(transpose) || transpose < 0.5 || transpose > 2.0) {
         error = L"배속 음원을 준비할 수 없는 상태입니다."; return false;
     }
-    if (rate == preparedRate_) return true;
-    playbackSamples_.clear(); preparedRate_ = 1.0; ratePcmBytes_ = 0;
-    if (rate == 1.0) return true;
+    if (rate == preparedRate_ && transpose == preparedTranspose_) return true;
+    playbackSamples_.clear(); preparedRate_ = preparedTranspose_ = 1.0; ratePcmBytes_ = 0;
+    if (rate == 1.0 && transpose == 1.0) return true;
     try {
         std::unordered_map<const AudioData*, std::shared_ptr<AudioData>> unique;
         size_t total = 0;
@@ -371,7 +389,12 @@ bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const st
                     return false;
                 }
                 stretched = std::make_shared<AudioData>();
-                if (!stretchPitchPreserving(sample->pcm, sampleRate_, rate, stretched->pcm, cancelled)) return false;
+                // Move the pitch by resampling, then bring the length to the song's speed keeping that pitch.
+                // FREQUENCY (rate equal to transpose) is the resampling alone.
+                std::vector<int16_t> shifted;
+                if (transpose != 1.0) shifted = resampleStereo(sample->pcm, transpose);
+                if (!stretchPitchPreserving(transpose != 1.0 ? shifted : sample->pcm, sampleRate_, rate / transpose,
+                    stretched->pcm, cancelled)) return false;
                 total += stretched->pcm.size()*sizeof(int16_t);
             }
             playbackSamples[id] = stretched;
@@ -379,6 +402,7 @@ bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const st
         playbackSamples_.swap(playbackSamples);
         ratePcmBytes_ = total;
         preparedRate_ = rate;
+        preparedTranspose_ = transpose;
         return true;
     } catch (...) {
         error = L"피치를 유지하는 배속 음원 준비에 실패했습니다.";
@@ -425,7 +449,9 @@ bool AudioEngine::resume() noexcept {
 bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double startSeconds, double playbackRate) {
     stop();
     exclusiveModeFallback_ = false;
-    if (!preparePlaybackRate(playbackRate, error)) return false;
+    // System sounds use no song bank, so there is nothing to prepare for them. A restart keeps the
+    // pitch the bank was prepared with.
+    if (!effectsOnly && !preparePlaybackRate(playbackRate, error, nullptr, preparedTranspose_)) return false;
     framesPerBuffer_ = requestedBufferFrames_.load();
     if ((effectsOnly && effects_.empty()) || (!effectsOnly && samples_.empty() && effects_.empty())) {
         error = L"재생할 음원이 없습니다."; return false;
@@ -571,7 +597,7 @@ void AudioEngine::stop() {
 
 void AudioEngine::releaseSong() {
     stop();triggeredSlices_.clear();slicedChart_=false;
-    playbackSamples_.clear(); playbackSamples_.rehash(0); preparedRate_ = 1.0;
+    playbackSamples_.clear(); playbackSamples_.rehash(0); preparedRate_ = preparedTranspose_ = 1.0;
     samples_.clear(); samples_.rehash(0);
     songPcmBytes_ = ratePcmBytes_ = 0;
     std::vector<BgmFrame>().swap(bgm_);
@@ -708,7 +734,8 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
     const uint64_t end = start + frames;
     std::fill_n(mixBuffer_.data(), static_cast<size_t>(frames) * channels_, 0.0f);
 
-    const auto& songSamples = playbackRate_ == 1.0 ? samples_ : playbackSamples_;
+    // A changed speed or pitch has its own bank (KEY PITCH changes it at normal speed).
+    const auto& songSamples = playbackSamples_.empty() ? samples_ : playbackSamples_;
     while (!effectsOnly_ && nextBgm_ < bgm_.size() && bgm_[nextBgm_].frame / playbackRate_ < end) {
         const auto& event = bgm_[nextBgm_++];
         const auto sample = songSamples.find(event.id);

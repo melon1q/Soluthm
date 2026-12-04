@@ -45,7 +45,9 @@ public:
     void loadDiagnosticBeep();
     bool start(std::wstring& error);
     bool startAt(double seconds, std::wstring& error, double playbackRate = 1.0);
-    bool preparePlaybackRate(double rate, std::wstring& error, const std::atomic_bool* cancelled = nullptr);
+    // rate: how fast the song runs. transpose: how far its pitch moves (1 keeps it).
+    bool preparePlaybackRate(double rate, std::wstring& error, const std::atomic_bool* cancelled = nullptr,
+        double transpose = 1.0);
     double playbackRate() const noexcept { return playbackRate_; }
     bool startEffectsOnly(std::wstring& error);
     bool pause() noexcept;
@@ -141,7 +143,7 @@ private:
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> playbackSamples_;
     size_t pcmBudget_ = kChartDecodeLimitBytes;
     size_t songPcmBytes_{}, ratePcmBytes_{};
-    double preparedRate_ = 1.0;
+    double preparedRate_ = 1.0, preparedTranspose_ = 1.0;
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> effects_;
     std::vector<BgmFrame> bgm_;
     double durationSeconds_{};

@@ -397,6 +397,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         SendMessageW(gEqualizerChoice, BM_SETCHECK, AudioEngine::equalizer().enabled ? BST_CHECKED : BST_UNCHECKED, 0);
         gEffectorChoice = settingsControl(window, L"BUTTON", L"이펙터(FX) 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_EFFECTOR, 24, 676, 600, 32);
         SendMessageW(gEffectorChoice, BM_SETCHECK, AudioEngine::effector().enabled ? BST_CHECKED : BST_UNCHECKED, 0);
+        gPitchChoice = settingsControl(window, L"BUTTON", L"피치 사용", WS_TABSTOP | BS_AUTOCHECKBOX, ID_PITCH, 24, 712, 600, 32);
+        SendMessageW(gPitchChoice, BM_SETCHECK, gPitch.on ? BST_CHECKED : BST_UNCHECKED, 0);
         gCreatingSettingsCategory = 3;
         heading(L"기타", 24, 96, 710);
         heading(L"시스템 자원 사용량", 24, 520, 710);
@@ -540,7 +542,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (id == ID_LOW_LATENCY && HIWORD(wParam) == CBN_SELCHANGE) {
             applyNativeSetting(id, int(SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0))); return 0;
         }
-        if (id == ID_SONG_PREVIEW || id == ID_EQUALIZER || id == ID_EFFECTOR || id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS || id == ID_DIRECT_COMPOSITION ||
+        if (id == ID_SONG_PREVIEW || id == ID_EQUALIZER || id == ID_EFFECTOR || id == ID_PITCH || id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS || id == ID_DIRECT_COMPOSITION ||
             id == ID_COMPOSITION || id == ID_RESOURCE_USAGE || id == ID_CPU_PERFORMANCE || (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7)) {
             const int value = SendMessageW(settingControl(id), BM_GETCHECK, 0, 0) == BST_CHECKED;
             if (id == ID_COMPOSITION || id == ID_DIRECT_COMPOSITION) postSetting(id, value);

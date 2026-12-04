@@ -114,7 +114,7 @@ bool startPreparedChart(bool notifyFailure=true) {
         soluthm::crash::setContext(chartContext);soluthm::crash::log(chartContext);
     }
     gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
-    if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
+    if (!gAudio.startAt(gPractice.enabled ? gPractice.startSeconds : 0, error, playbackTimingScale())) {
         setStatus(error);
         if(notifyFailure)MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         gPlaybackLoad.fail();gLoading=false;showBrowseView();

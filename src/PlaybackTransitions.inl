@@ -358,7 +358,7 @@ void restartPlayback() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     prepareSkinForPlayback();
 #endif
-    if (!(gPractice.enabled ? gAudio.startAt(gPractice.startSeconds,error,gPractice.rate()*gChartOptions.rate) : gAudio.startAt(0,error,gChartOptions.rate))) {
+    if (!gAudio.startAt(gPractice.enabled ? gPractice.startSeconds : 0, error, playbackTimingScale())) {
         showBrowseView();
         MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         return;

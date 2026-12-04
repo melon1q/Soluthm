@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "PitchSettings.h"
 #include "AppVersion.h"
 #include "CrashReporter.h"
 #include "PlaybackLoadState.h"
@@ -228,6 +229,7 @@ constexpr int ID_JUDGE_TIMING_OFFSET = 1057;
 constexpr int ID_AUTO_JUDGE_MODE = 1058;
 constexpr int ID_EQUALIZER = 1059; // on/off only; the bands are set on the LR2 select screen
 constexpr int ID_EFFECTOR = 1067;  // on/off over the three FX slots, likewise
+constexpr int ID_PITCH = 1068;     // pitch on/off, likewise (type and amount are on the panel)
 constexpr int ID_BROWSE_BACKGROUND = 1035;
 constexpr int ID_CUSTOM_BACKGROUND = 1036;
 constexpr int ID_BACKGROUND_BLUR = 1037;
@@ -360,7 +362,8 @@ HWND gSummaryFps{}, gSummaryBga{}, gSummarySpeed{}, gSummaryJudgement{}, gSummar
 HWND gSoundBufferChoice{}, gAudioOutputModeChoice{};
 HWND gBrowseBackgroundChoice{}, gBackgroundBlurSlider{}, gBackgroundBlurValue{};
 HWND gBackgroundOpacitySlider{}, gBackgroundOpacityValue{}, gSongPreviewChoice{}, gPreviewVolumeSlider{}, gPreviewVolumeValue{};
-HWND gEqualizerChoice{}, gEffectorChoice{};
+HWND gEqualizerChoice{}, gEffectorChoice{}, gPitchChoice{};
+PitchSettings gPitch, gPlayPitch; // as set, and as the current play was loaded with
 HWND gCpuLimitSlider{}, gCpuLimitValue{}, gMemoryLimitSlider{}, gMemoryLimitValue{}, gGpuLimitSlider{}, gGpuLimitValue{}, gResourceUsageChoice{}, gCpuPerformanceChoice{};
 HWND gComboTextYSlider{}, gComboTextYValue{}, gJudgementTextYSlider{}, gJudgementTextYValue{};
 int gBrowseBackgroundMode{2}, gBackgroundBlur = 20, gBackgroundOpacity = 10, gPreviewVolume = 50, gSelectBgmVolume = 100;
@@ -857,7 +860,7 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch, gPlayPitch.speed() != 1.0};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch.
@@ -1057,7 +1060,7 @@ std::wstring practiceTime(double seconds) {
         (wholeSeconds < 10 ? L"0" : L"") + std::to_wstring(wholeSeconds) + L"." + std::to_wstring(tenths % 10);
 }
 
-double playbackTimingScale() {return (gPractice.enabled?gPractice.rate():1.0)*gChartOptions.rate;}
+double playbackTimingScale() {return (gPractice.enabled?gPractice.rate():1.0)*gChartOptions.rate*gPlayPitch.speed();}
 // gPlayhead is the "heard" time: the device clock minus the user's audio-latency correction.
 bms::TimingOffsets gTimingOffsets;
 double heardPlayhead() {
@@ -1250,6 +1253,10 @@ void loadDisplaySettings() {
             read(L"Target", EffectSettings::targetCount - 1), read(L"P1", 100), read(L"P2", 100)};
     }
     AudioEngine::setEffector(effector);
+    gPitch.on = GetPrivateProfileIntW(L"Sound", L"Pitch", 0, gSettingsFile.c_str()) != 0;
+    gPitch.type = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"PitchType", 0, gSettingsFile.c_str())), 0, PitchSettings::typeCount - 1);
+    gPitch.semitones = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"PitchSemitones", 0, gSettingsFile.c_str())),
+        -PitchSettings::maxSemitones, PitchSettings::maxSemitones);
     // Older configs shared MusicVolume with the select-screen BGM; keep their loudness until the new key is saved.
     gSelectBgmVolume = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"SelectBgmVolume", gVolumes[1], gSettingsFile.c_str())), 0, 100);
     gTimingOffsets.audioMs = bms::clampOffsetMs(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"AudioLatencyMs", 0, gSettingsFile.c_str())));
@@ -1342,6 +1349,9 @@ void saveDisplaySettings() {
     profile.write(L"Sound", L"Equalizer", equalizer.enabled ? L"1" : L"0");
     for (int band = 0; band < EqualizerSettings::bandCount; ++band)
         profile.write(L"Sound", (L"EqualizerBand" + std::to_wstring(band)).c_str(), std::to_wstring(equalizer.gains[band]).c_str());
+    profile.write(L"Sound", L"Pitch", gPitch.on ? L"1" : L"0");
+    profile.write(L"Sound", L"PitchType", std::to_wstring(gPitch.type).c_str());
+    profile.write(L"Sound", L"PitchSemitones", std::to_wstring(gPitch.semitones).c_str());
     const EffectSettings effector = AudioEngine::effector();
     profile.write(L"Sound", L"Effector", effector.enabled ? L"1" : L"0");
     for (int index = 0; index < EffectSettings::slotCount; ++index) {
@@ -2856,6 +2866,8 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     gRetry = std::exchange(gPendingRetry, std::nullopt);
     // Auto scratch needs a scratch lane, and neither a course nor a replay (which plays back recorded keys) may use it.
     gPlayAutoScratch = gAutoScratch && !gAutoplay && !gReplay && !gNoInputBenchmark && !gCourse.running() && bms::laneOptionScratch(gCharts[static_cast<size_t>(index)]) >= 0;
+    // A replay and a course run as recorded or authored, at the original pitch.
+    gPlayPitch = gReplay || gCourse.running() || gNoInputBenchmark ? PitchSettings{} : gPitch;
     gReplayNotice.clear();
     if(!decided)gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
     captureBrowseBackdrop();
