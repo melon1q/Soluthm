@@ -28,7 +28,7 @@ foreach ($name in $variants) {
     & cmake --build $buildPath --config Release --target BmsPlayer BmsPerformanceExperiment
     if ($LASTEXITCODE -ne 0) { throw "Build failed: $name" }
     New-Item -ItemType Directory -Force -Path $destination | Out-Null
-    Copy-Item -LiteralPath (Join-Path $buildPath 'Release/BmsPlayer.exe') -Destination (Join-Path $destination "BmsPlayer-$name.exe")
+    Copy-Item -LiteralPath (Join-Path $buildPath 'Release/Soluthm.exe') -Destination (Join-Path $destination "BmsPlayer-$name.exe")
     if ($optimized -eq 'ON') {
         Copy-Item -LiteralPath (Join-Path $buildPath 'Release/tbb12.dll') -Destination $destination
     }

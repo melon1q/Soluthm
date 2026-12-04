@@ -2,6 +2,8 @@
 cmake_policy(SET CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 project(BmsPlayerCpp LANGUAGES CXX)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/BuildArtifacts")
+set(CMAKE_PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/BuildArtifacts")
 option(BMS_ENABLE_NVIDIA_REFLEX "Enable optional NVIDIA Reflex driver integration" ON)
 if(NOT BMS_ENABLE_NVIDIA_REFLEX)
     add_compile_definitions(BMS_DISABLE_NVIDIA_REFLEX)
@@ -256,11 +258,10 @@ add_dependencies(BmsUiTests BmsPlayer)
 add_test(NAME BmsUiTests COMMAND BmsUiTests $<TARGET_FILE:BmsPlayer> ${CMAKE_SOURCE_DIR}/Validation)
 
 add_custom_command(TARGET BmsPlayer POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/fsr1/LICENSE"
-          "$<TARGET_FILE_DIR:BmsPlayer>/FSR1-LICENSE.txt")
-add_custom_command(TARGET BmsPlayer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BmsPlayer>/Assets
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/third_party/fsr1/LICENSE" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/FSR1-LICENSE.txt"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${CMAKE_SOURCE_DIR}/docs/licenses/Zlib.txt $<TARGET_FILE_DIR:BmsPlayer>/Assets/Licenses/Zlib.txt
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -421,7 +422,9 @@ add_executable(SoluthmSkinEditor WIN32 src/editor/SkinEditor.cpp)
 add_custom_command(TARGET SoluthmSkinEditor POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SoluthmSkinEditor>/Assets/Fonts"
  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Fonts" "$<TARGET_FILE_DIR:SoluthmSkinEditor>/Assets/Fonts")
-set_target_properties(SoluthmSkinEditor PROPERTIES OUTPUT_NAME "Soluthm Skin Editor")
+set_target_properties(SoluthmSkinEditor PROPERTIES
+    OUTPUT_NAME "Soluthm Skin Editor"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/Tools")
 target_link_libraries(SoluthmSkinEditor PRIVATE soluthm_skin_render comdlg32 comctl32 d2d1 ole32)
 target_link_libraries(SoluthmSkinEditor PRIVATE shell32)
 add_test(NAME SoluthmSkinEditorSmoke COMMAND SoluthmSkinEditor --smoke)
@@ -505,8 +508,8 @@ add_custom_command(TARGET BmsHudFrameProfile POST_BUILD COMMAND ${CMAKE_COMMAND}
 # Launcher shares the existing native engine's configuration and metadata cache.
 add_executable(SoluthmLauncher WIN32 src/Launcher.cpp src/app.rc)
 target_link_libraries(SoluthmLauncher PRIVATE bms_core comctl32 shell32 ole32)
-add_custom_command(TARGET BmsPlayer POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:BmsPlayer> $<TARGET_FILE_DIR:BmsPlayer>/Soluthm.exe)
+set_target_properties(BmsPlayer PROPERTIES OUTPUT_NAME "Soluthm")
+add_dependencies(BmsPlayer SoluthmLauncher)
 add_executable(SoluthmLauncherTests tests/LauncherTests.cpp)
 target_link_libraries(SoluthmLauncherTests PRIVATE bms_core)
 add_test(NAME SoluthmLauncherTests COMMAND SoluthmLauncherTests "${CMAKE_BINARY_DIR}/Validation/Launcher")
@@ -544,15 +547,7 @@ foreach(selection_asset decide.mp3 select.mp3)
  add_custom_command(TARGET BmsPlayer POST_BUILD COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_SOURCE_DIR}/Assets/${selection_asset}" "-DDEST=$<TARGET_FILE_DIR:BmsPlayer>/Assets/${selection_asset}" -P "${CMAKE_SOURCE_DIR}/cmake/CopyOptionalAsset.cmake")
 endforeach()
 
-# 테스트/프로파일링 실행 파일은 배포 빌드(Release/BmsPlayer.exe)와 섞이지 않도록 <config>/Test 에 둔다.
 # 에셋은 실행 파일 옆에서 찾으므로 Test/Assets, Test/Materials 는 상위 폴더로의 junction 으로 연결한다.
-get_property(bms_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
-foreach(bms_target IN LISTS bms_all_targets)
-    get_target_property(bms_target_type ${bms_target} TYPE)
-    if(bms_target_type STREQUAL "EXECUTABLE" AND bms_target MATCHES "(Tests?|Profile|Experiment)$")
-        set_target_properties(${bms_target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/Test")
-    endif()
-endforeach()
 if(WIN32)
     foreach(bms_config Release Debug)
         file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/${bms_config}/Test")
@@ -583,3 +578,12 @@ add_test(NAME SoluthmIndependentGaugeOracleTests COMMAND SoluthmIndependentGauge
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/beatoraja-gauge-4307353.csv)
 add_test(NAME SoluthmLR2orajaGaugeOracleTests COMMAND SoluthmIndependentGaugeOracleTests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/lr2oraja-gauge-c1c8e4e.csv)
+
+# 테스트/프로파일링 실행 파일은 배포 실행 파일과 섞이지 않도록 <config>/Test에 둔다.
+get_property(bms_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(bms_target IN LISTS bms_all_targets)
+    get_target_property(bms_target_type ${bms_target} TYPE)
+    if(bms_target_type STREQUAL "EXECUTABLE" AND bms_target MATCHES "(Tests?|Profile|Experiment)$")
+        set_target_properties(${bms_target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/Test")
+    endif()
+endforeach()

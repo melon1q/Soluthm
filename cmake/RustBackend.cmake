@@ -33,7 +33,6 @@ if(BMS_USE_RUST_BACKEND)
     target_compile_definitions(bms_core PUBLIC "$<$<NOT:$<CONFIG:Debug>>:BMS_USE_RUST_BACKEND>")
     target_link_libraries(bms_core PUBLIC "$<$<NOT:$<CONFIG:Debug>>:bms_rust_native>"
         "$<$<NOT:$<CONFIG:Debug>>:ws2_32;userenv;ntdll;dbghelp>")
-    set_target_properties(BmsPlayer PROPERTIES OUTPUT_NAME "BmsPlayer-Rust")
     set_target_properties(BmsPlayerTest PROPERTIES OUTPUT_NAME "BmsPlayer-Rust-Test")
     add_executable(BmsRustBackendTests tests/RustBackendTests.cpp)
     target_link_libraries(BmsRustBackendTests PRIVATE bms_core)

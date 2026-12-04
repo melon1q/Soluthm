@@ -25,7 +25,7 @@ $destination = [IO.Path]::GetFullPath((Join-Path $projectRoot $DestinationFolder
 
 # Files taken from the build output (built, or copied there by post-build steps).
 $buildFiles = @(
-    'Soluthm.exe', 'SoluthmLauncher.exe', 'Soluthm Skin Editor.exe', 'FSR1-LICENSE.txt',
+    'Soluthm.exe', 'SoluthmLauncher.exe', 'Tools/Soluthm Skin Editor.exe', 'Assets/Licenses/FSR1-LICENSE.txt',
     'Assets/startup-splash.png',
     'Assets/Licenses/FreeType-Licenses.txt', 'Assets/Licenses/FreeType.txt', 'Assets/Licenses/NVIDIA-NVAPI.txt',
     'Assets/Licenses/PL_MPEG.txt', 'Assets/Licenses/RmlUi-Containers.txt', 'Assets/Licenses/RmlUi.txt',
@@ -47,14 +47,9 @@ foreach ($relative in $sourceFolders + $uiFolder) {
 if (-not (Test-Path -LiteralPath $readme -PathType Leaf)) { throw 'docs/BetaREADME.md is missing.' }
 
 # Refuse a stale build: every shipped exe must carry the version in src/AppVersion.h.
-foreach ($exe in @('Soluthm.exe', 'SoluthmLauncher.exe', 'Soluthm Skin Editor.exe')) {
+foreach ($exe in @('Soluthm.exe', 'SoluthmLauncher.exe', 'Tools/Soluthm Skin Editor.exe')) {
     $actual = (Get-Item -LiteralPath (Join-Path $buildRoot $exe)).VersionInfo.ProductVersion
     if ($actual -ne $version) { throw "$exe has version '$actual', expected '$version'. Rebuild the Release targets." }
-}
-$player = Get-Item -LiteralPath (Join-Path $buildRoot 'BmsPlayer.exe') -ErrorAction SilentlyContinue
-$shipped = Get-Item -LiteralPath (Join-Path $buildRoot 'Soluthm.exe')
-if ($player -and $player.LastWriteTime -gt $shipped.LastWriteTime.AddSeconds(5)) {
-    throw 'BmsPlayer.exe is newer than Soluthm.exe. Rebuild BmsPlayer so the post-build copy refreshes Soluthm.exe.'
 }
 
 if (Test-Path -LiteralPath $destination) {
@@ -62,12 +57,18 @@ if (Test-Path -LiteralPath $destination) {
 }
 New-Item -ItemType Directory -Path $destination | Out-Null
 
-function Copy-Relative([string]$root, [string]$relative) {
-    $target = Join-Path $destination $relative
+function Copy-Relative([string]$root, [string]$relative, [string]$output = $relative) {
+    $target = Join-Path $destination $output
     New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
     Copy-Item -LiteralPath (Join-Path $root $relative) -Destination $target
 }
-foreach ($relative in $buildFiles) { Copy-Relative $buildRoot $relative }
+foreach ($relative in $buildFiles) {
+    if ($relative -eq 'Tools/Soluthm Skin Editor.exe') {
+        Copy-Relative $buildRoot $relative 'Soluthm Skin Editor.exe'
+    } else {
+        Copy-Relative $buildRoot $relative
+    }
+}
 foreach ($folder in $sourceFolders) {
     $target = Join-Path $destination $folder
     New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
