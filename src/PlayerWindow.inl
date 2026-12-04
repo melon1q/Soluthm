@@ -217,9 +217,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 previews.push_back(song.preview);
             }
             gSongPreview.prewarm(gCharts, previews);
-            gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);const auto restored=gSongFolders.restoreSaved(gCharts);
+            gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);
+            if(!gLoadResult.cachedIndex)gSongFolders.knownFolders=std::move(gLoadResult.libraryFolders);
+            const auto restored=gSongFolders.restoreSaved(gCharts);
             rebuildSongRows(restoreLibraryChart(restored));
-            startLibraryValidation();
+            if(gLoadResult.cachedIndex)startLibraryValidation();
+            else gLibraryIndexStatus=gLoadResult.importWarnings.empty()?L"곡 라이브러리 확인 완료":gLoadResult.importWarnings.front();
             std::wstring status = std::to_wstring(ListView_GetItemCount(gList)) + L"곡 · " + std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다. 분석 " + number(gLoadResult.scanSeconds, 2) + L"초";
             if (gLoadResult.copiedFiles) status += L" · " + std::to_wstring(gLoadResult.copiedFiles) + L"개 파일을 Songs에 복사했습니다.";
             if (gLoadResult.unchangedFiles) status += L" · 변경 없는 " + std::to_wstring(gLoadResult.unchangedFiles) + L"개 파일은 유지했습니다.";

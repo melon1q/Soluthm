@@ -234,7 +234,7 @@ cmake --build Build-Release --config Release --target BmsPlayer --parallel 4
 ctest --test-dir Build-Release -C Release --output-on-failure
 ```
 
-기본 사용자용 실행파일의 경로는 프로젝트 지침상 `Build-Release/Release/BmsPlayer.exe`다(2026-11-18부터). 이전 기본 폴더 `build-rmlui-song-list/`는 2026-11-09부터 동결되어 이전 결과물로만 보존한다. CMake 옵션이나 출력 이름을 변경한 실험 빌드는 이름과 경로가 다를 수 있다. 기본 EXE가 실행 중 잠겨 있으면 프로세스를 임의로 종료하거나 다른 이름으로 대체하지 않는다.
+`Build-Release/`에서 `BmsPlayer` 타깃을 Release 구성으로 빌드하면 `Build-Release/Release/`의 `Soluthm.exe`와 `SoluthmLauncher.exe`가 갱신된다. 라이브러리와 링크 디버그 심볼은 `BuildArtifacts/`, 테스트는 `Test/`, 스킨 에디터는 `Tools/`에 있다. 이전 기본 폴더 `build-rmlui-song-list/`는 2026-11-09부터 동결되어 이전 결과물로만 보존한다. 기본 EXE가 실행 중 잠겨 있으면 사용자에게 종료를 요청한다.
 
 `ctest`에는 파서, 호환성, 음원, 판정, 롱노트, 게이지, BGA/영상, 프레임 통계, 스킨·RmlUi·설정, 런처 테스트가 등록되어 있다. 프로파일/진단 target 일부는 기본 빌드에서 제외된다. 자동 테스트 통과는 실제 고주사율 모니터, 사용자 곡·영상 코덱, 물리 입력 지연, 장시간 사용 전체 검증을 대신하지 않는다.
 

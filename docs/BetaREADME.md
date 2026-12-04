@@ -110,4 +110,4 @@ Windows 10/11 64비트용 BMS 플레이어입니다. 7+1키가 기본이며 5키
 
 ## 라이선스
 
-포함된 구성 요소의 라이선스는 `Assets/Licenses`, `Assets/Fonts/Licenses`, `FSR1-LICENSE.txt`에 있습니다.
+포함된 구성 요소의 라이선스는 `Assets/Licenses`와 `Assets/Fonts/Licenses`에 있습니다.
