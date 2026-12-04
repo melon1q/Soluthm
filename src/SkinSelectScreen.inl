@@ -376,12 +376,12 @@ void fillLr2SkinSelector(soluthm::skin::lr2::SelectFrame& frame, int visibleRows
     const auto slots = lr2ScreenSlots();
     const auto& file = *slots[lr2PanelSlots[gLr2PanelTab]].file;
     if (!gLr2PanelCache || gLr2PanelCache->file != file) {
-        ensureLr2SkinsScanned();
+        // Only this skin's own header is read: scanning the skin folders here would stall the paint.
         Lr2PanelCache cache{file, L"Soluthm 스킨", L"", skinSelectRows(file)};
         if (!file.empty()) {
-            const auto* entry = skinSelectEntry(file);
-            cache.title = entry ? lr2PanelText(entry->header.name) : file.stem().wstring();
-            if (entry) cache.maker = lr2PanelText(entry->header.author);
+            const auto document = lr2SkinHeader(file);
+            cache.title = document ? lr2PanelText(document->header.name) : file.stem().wstring();
+            if (document) cache.maker = lr2PanelText(document->header.author);
         }
         gLr2PanelCache = std::move(cache);
     }
