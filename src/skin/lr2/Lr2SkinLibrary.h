@@ -23,7 +23,7 @@ inline std::vector<SkinEntry> findSkins(const std::filesystem::path& root,const 
         if(++entries>limits.entries||skins.size()>=limits.skins)break;
         if(it.depth()>=limits.depth)it.disable_recursion_pending();
         const auto& path=it->path();
-        if(_wcsicmp(path.extension().c_str(),L".lr2skin")!=0)continue;
+        if(_wcsicmp(path.extension().c_str(),L".lr2skin")!=0&&_wcsicmp(path.extension().c_str(),L".lr2ss")!=0)continue;
         std::error_code status;
         if(!it->is_regular_file(status))continue;
         Options options;

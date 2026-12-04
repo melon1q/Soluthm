@@ -420,7 +420,7 @@ public:
     Result run(const std::filesystem::path& input) {
         try {
             std::error_code ec;auto path=std::filesystem::canonical(input,ec);if(ec)fail(input,0,"Input file not found");
-            if(!componentEqual(path.extension(),L".lr2skin"))fail(path,0,"Expected .lr2skin input");
+            if(!componentEqual(path.extension(),L".lr2skin")&&!componentEqual(path.extension(),L".lr2ss"))fail(path,0,"Expected .lr2skin input");
             if(!options_.root.empty()){root_=std::filesystem::canonical(options_.root,ec);if(ec||!inside(root_,path))fail(path,0,"Input is outside permitted root");}
             else {root_=path.parent_path();for(auto p=root_;!p.empty();p=p.parent_path()){if(componentEqual(p.filename(),L"LR2files")){root_=p;break;}if(p==p.root_path())break;}}
             stack_.push_back(path);const auto lines=read(path);

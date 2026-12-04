@@ -51,6 +51,9 @@ bool skinGearForMode(int gearMode);
 #include "SharedStartupSettings.h"
 #include "SongImportDialog.h"
 #include "SystemSoundSet.h"
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+#include "skin/lr2/Lr2SoundSet.h"
+#endif
 #include "SongSelection.h"
 #include "SongGrouping.h"
 #include "PreviewTiming.h"
@@ -454,6 +457,7 @@ std::filesystem::path gLr2Play5File; // 5KEY charts; gLr2PlayFile is for 7KEY.
 std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
+std::filesystem::path gLr2SoundSetFile;
 std::filesystem::path gLr2SelectFile;
 std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2SelectScene;
 std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2DecideScene;
@@ -470,7 +474,7 @@ std::shared_ptr<const bms::ReplayData> gLr2SelectFadeReplay;
 extern bool gLr2SelectActive;
 void loadLr2Result();
 bool lr2DecideShowing();
-std::array<std::wstring,8> gLr2RuntimeErrors;
+std::array<std::wstring,16> gLr2RuntimeErrors; // by screen type
 // The LR2 picture that fills the gap while the GPU output is rebuilt between LR2 screens.
 soluthm::Lr2FrameHold gLr2FrameHold;
 struct Lr2SceneLoad {
@@ -1533,9 +1537,15 @@ void startUiEffects() { gAudio.setWasapiExclusiveEnabled(false); std::wstring ig
 // the effect bank without a lock, so it is refused during play / loading.
 bms::SystemSoundFolders gSystemSoundFolders;
 std::filesystem::path gSystemSoundAssets, gSystemSoundSkin;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+decltype(bms::SystemSoundFolders::set) currentLr2SoundSet(); // Lr2SkinSettings.inl
+#endif
 bool reloadSystemSounds(bool restartOutput) {
     if (gPlaying || gLoading) return false;
     if (restartOutput) gAudio.stop();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gSystemSoundFolders.set = currentLr2SoundSet();
+#endif
     for (const auto& info : bms::systemSoundTable) {
         if (info.bgm) continue;
         gAudio.unloadEffect(info.effectId);

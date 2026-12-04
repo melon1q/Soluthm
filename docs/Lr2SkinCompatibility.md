@@ -781,11 +781,12 @@ offset	Judge Position	0,-20,0,0,0,0
   `.lr2skin` 헤더를 검색해 화면 종류별로 나눈다. 탭을 다시 열거나 **다시 검색**을 눌러 목록을 갱신한다.
 - **화면별 스킨**: 선곡, 곡 시작, 7KEY·5KEY·14KEY·10KEY·9KEY 플레이, 결과. "사용 안 함"이면 그 화면은 Soluthm 스킨을 쓴다.
   저장된 파일이 사라졌으면 그 화면만 Soluthm 스킨으로 돌아간다.
+- **사운드셋:** `.lr2ss`(`#INFORMATION,10`)를 고르면 효과음·BGM을 그 파일이 지정한 것으로 바꾼다. 아래 "사운드셋" 참고.
 - **스킨 옵션**: 지정한 스킨 하나를 골라 `CUSTOMOPTION` 선택지와 `CUSTOMFILE` 파일, `CUSTOMOFFSET` 값을 바꾼다.
   오프셋은 "오프셋 · 이름 · X"처럼 스킨이 켠 칸마다 항목이 하나씩 있고, 고르면 "오프셋 값" 슬라이더가 나타난다
   (x·y·w·h ±640, 회전 ±360, 투명도 ±255). 값을 바꾸면 바로 저장되고 다음에 그 화면을 그릴 때 적용된다.
 - **플레이 스코어 그래프**: 옵션 39(표시)/38(숨김). 설정 파일의 `[LR2Skin] ScoreGraph`에 저장되며 다음 플레이부터 적용된다.
-- 화면별 선택은 설정 파일의 `[LR2Skin]` 구역(`Select`, `Decide`, `Play7`, `Play5`, `Play14`, `Play10`, `Play9`, `Result`)에 저장된다.
+- 화면별 선택은 설정 파일의 `[LR2Skin]` 구역(`Select`, `Decide`, `Play7`, `Play5`, `Play14`, `Play10`, `Play9`, `Result`, `SoundSet`)에 저장된다.
   기존에 지정한 파일이 여전히 있으면 해당 화면에서 계속 사용한다. 예전 `Root` 값은 새 스킨 검색에 사용하지 않는다.
   선곡 스킨은 설정을 닫을 때, 나머지는 다음 곡 시작부터 반영된다.
 - 플레이·로딩·결과 화면 중에는 바꿀 수 없고, 명령줄로 스킨을 지정한 실행에서는 표시만 한다.
@@ -793,13 +794,24 @@ offset	Judge Position	0,-20,0,0,0,0
   페이지 아래에 표시한다. 그 화면은 Soluthm 스킨으로 나온다.
 - 네이티브(RmlUi 없는) 설정 화면에는 이 항목이 없다. 그 빌드에서는 저장된 값만 적용된다.
 
+## 사운드셋
+
+`src/skin/lr2/Lr2SoundSet.h`가 `.lr2ss`를 읽는다.
+
+- 명령: `SELECT`, `DECIDE`, `SCRATCH`, `FOLDER_OPEN`, `FOLDER_CLOSE`, `OPTION_CHANGE`, `PANEL_OPEN`, `PANEL_CLOSE`,
+  `STOP`, `CLEAR`, `FAIL`, `COURSECLEAR`, `COURSEFAIL`, `DIFFICULTY`. 그 밖의 명령은 무시한다.
+- 경로의 `*`는 `CUSTOMFILE` 선택(`lr2-skins.txt`)으로 채운다. 스킨 선택 화면에서 다른 스킨처럼 고른다.
+- 우선순위: 사운드셋에 있는 소리 → 설정의 소리 폴더 → 기본 소리. 파일이 없는 항목은 건너뛴다.
+- 검색 위치: 게임 옆 `Theme`·스킨 폴더, 그리고 설정의 소리·BGM 폴더가 LR2 설치본 안이면 그 `LR2files/Sound`.
+- 미리보기 그림은 없고 안내 문구만 보인다.
+
 ## 스킨 선택 화면
 
 LR2 선곡 스킨의 스킨 선택 버튼(14)이 연다. beatoraja의 스킨 선택 화면처럼 생겼다. 코드는 `src/SkinSelectScreen.inl`,
 문서는 `Assets/UI/skinselect.rml`·`.rcss`, 미리보기는 `src/skin/lr2/Lr2Thumbnail.cpp`.
 
-- **왼쪽:** MUSIC SELECT, DECIDE, RESULT, 7KEY, 14KEY, 5KEY, 10KEY, 9KEY를 고른다. Soluthm에 없는 화면(COURSE RESULT,
-  SOUND SET, KEY CONFIG, SKIN SELECT, THEME, 배틀, 24KEY)은 회색으로 보이고 고를 수 없다.
+- **왼쪽:** MUSIC SELECT, DECIDE, RESULT, SOUND SET, 7KEY, 14KEY, 5KEY, 10KEY, 9KEY를 고른다. Soluthm에 없는 화면(COURSE RESULT,
+  KEY CONFIG, SKIN SELECT, THEME, 배틀, 24KEY)은 회색으로 보이고 고를 수 없다.
 - **가운데:** 그 화면의 스킨 미리보기와 ◀ ▶(그 화면 종류의 스킨과 "Soluthm 스킨(사용 안 함)"을 돈다), 아래 스킨 이름·제작자.
 - **스킨 줄:** 옵션 위의 "스킨 ◀ 이름 (n/N) ▶" 줄로도 스킨 자체를 바꾼다. 맨 처음 포커스가 이 줄에 있다.
 - **아래:** `CUSTOMOPTION`(선택지), `CUSTOMFILE`(파일), `CUSTOMOFFSET`(칸마다 1씩) 행을 ◀ 값 ▶로 바꾼다.
@@ -825,7 +837,7 @@ LR2 선곡 스킨의 스킨 선택 버튼(14)이 연다. beatoraja의 스킨 선
 일부 선곡 스킨(WMIX_HD 등)은 SYSTEM OPTION 패널 안에 LR2 스킨 선택 화면의 번호를 직접 배치한다. 위 "스킨 선택 화면"과
 같은 목록·옵션·저장 위치를 쓴다. 스킨이 옵션 행 버튼(220~229)을 가지면 패널이 열려 있을 때 채운다.
 
-- **화면 탭:** 170 7KEY, 171 5KEY, 172 14KEY, 173 10KEY, 174 9KEY, 175 선곡, 176 결정, 177 결과. 사운드셋(180),
+- **화면 탭:** 170 7KEY, 171 5KEY, 172 14KEY, 173 10KEY, 174 9KEY, 175 선곡, 176 결정, 177 결과, 180 사운드셋.
   배틀(182~184), 코스 결과(185)는 해당 기능이 없어 켜지지 않고 클릭을 받지 않는다.
 - **스킨:** 문자열 50 제목, 51 제작자, 버튼 190(왼쪽 절반 이전, 오른쪽 절반 다음). 선곡 탭에서는 "Soluthm 스킨"으로
   바꿀 수 없다(패널 자체가 사라지기 때문). 끄려면 SKIN&SOUNDSET 화면이나 설정에서 바꾼다.

@@ -1,3 +1,4 @@
+#include "skin/lr2/Lr2SoundSet.h"
 #include "skin/lr2/Lr2Preview.h"
 #include "skin/lr2/Lr2Thumbnail.h"
 #include "skin/lr2/Lr2Diagnostics.h"
@@ -830,6 +831,25 @@ int wmain(int argc,wchar_t** argv) try {
     recreated.pixel(50,50,0,255,0,"reloaded scene render");
     colorKeyRenders(std::filesystem::path(argv[1])/"ImageCompatibility");
     fontRenders(std::filesystem::path(argv[1])/"Fonts");
+    {
+        // Sound set: the CUSTOMFILE choice fills the '*' folder, and a missing file leaves its sound alone.
+        const auto root=std::filesystem::path(argv[1])/"SoundSet"/"LR2files";
+        for(const char* folder:{"a","b"}) {
+            std::filesystem::create_directories(root/"Bgm"/folder);
+            std::ofstream(root/"Bgm"/folder/"select.wav",std::ios::binary).put('x');
+        }
+        std::filesystem::create_directories(root/"Sound");
+        const auto set=root/"Sound"/"set.lr2ss";
+        std::ofstream(set,std::ios::binary)<<"#INFORMATION,10,Set,Soluthm\n#CUSTOMFILE,BGM,LR2files\\Bgm\\*,a\n"
+            "#SELECT,LR2files\\Bgm\\*\\select.wav\n#CLEAR,LR2files\\Sound\\missing.wav\n";
+        const auto at=[](bms::SystemSound sound){return static_cast<std::size_t>(sound);};
+        auto files=readSoundSet(set);
+        require(files[at(bms::SystemSound::Select)].parent_path().filename()=="a"&&files[at(bms::SystemSound::ResultClear)].empty(),
+            "sound set default");
+        SkinChoices choices;choices.files["BGM"]="b";
+        files=readSoundSet(set,choices);
+        require(files[at(bms::SystemSound::Select)].parent_path().filename()=="b","sound set choice");
+    }
     const auto selectPath=path.parent_path()/"select.lr2skin";
     std::ofstream(selectPath)<<"#INFORMATION,5,Select test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
         "#SRC_BAR_BODY,0,0,0,0,1,1\n#SRC_BAR_BODY,1,0,3,0,1,1\n"
@@ -1228,7 +1248,7 @@ int wmain(int argc,wchar_t** argv) try {
         effector.skinTab=170;effector.skinTitle=L"title";effector.skinRowNames[1]=L"LANE";effector.skinRowValues[1]=L"ON";
         require(effector.buttonState(170)==1&&effector.buttonState(175)==0&&effector.buttonState(185)==0&&
             effector.buttonState(220)==0&&SelectFrame::clickableButton(177)&&SelectFrame::clickableButton(190)&&
-            !SelectFrame::clickableButton(180)&&effector.text(50)==L"title"&&effector.text(101)==L"LANE"&&
+            SelectFrame::clickableButton(180)&&!SelectFrame::clickableButton(182)&&effector.text(50)==L"title"&&effector.text(101)==L"LANE"&&
             effector.text(111)==L"ON"&&effector.text(104).empty()&&effector.text(81)==L"BEST+LAST","skin selector");
     }
     {

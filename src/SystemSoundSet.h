@@ -89,6 +89,8 @@ inline std::filesystem::path resolveSystemSoundSet(const std::filesystem::path& 
 
 struct SystemSoundFolders {
     std::filesystem::path sound, bgm;
+    // The files of a chosen LR2 sound set; they win over the folders. Empty entries fall through.
+    std::array<std::filesystem::path, static_cast<size_t>(SystemSound::Count)> set{};
     bool operator==(const SystemSoundFolders&) const = default;
 };
 
@@ -97,6 +99,7 @@ struct SystemSoundFolders {
 inline std::filesystem::path resolveSystemSound(SystemSound sound, const SystemSoundFolders& folders,
     const std::filesystem::path& skinSounds, const std::filesystem::path& assets) {
     const auto& info = systemSoundInfo(sound);
+    if (const auto& file = folders.set[static_cast<size_t>(sound)]; !file.empty()) return file;
     const auto& userFolder = info.bgm ? folders.bgm : folders.sound;
     if (!userFolder.empty()) {
         auto set = resolveSystemSoundSet(userFolder, info.bgm);

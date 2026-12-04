@@ -71,6 +71,11 @@ std::string skinSelectUtf8(const std::wstring& text) { return lr2Utf8(text); }
 
 // The picture to show for a skin with these choices; starts drawing one when there is none yet.
 void showSkinPreview(const std::filesystem::path& skin, soluthm::skin::lr2::ScreenType type) {
+    if (type == soluthm::skin::lr2::ScreenType::SoundSet) {
+        gSkinSelectPage.setImage("preview", "");
+        gSkinSelectPage.setText("preview-note", skin.empty() ? "기본 소리 (설정의 사운드 폴더)" : "사운드셋");
+        return;
+    }
     if (skin.empty()) {
         gSkinSelectPage.setImage("preview", "");
         gSkinSelectPage.setText("preview-note", "Soluthm 스킨");
@@ -348,9 +353,14 @@ void openSkinSelectScreen() {
     syncSkinSelect();
 }
 // ---- the same choices inside a select skin's panel (LR2's skin select numbers) -----------------------
-// Tabs 170-177 in LR2's order: 7KEY, 5KEY, 14KEY, 10KEY, 9KEY, select, decide, result.
-constexpr std::array<std::size_t, 8> lr2PanelSlots{2, 3, 4, 5, 6, 0, 1, 7};
-std::size_t gLr2PanelTab = 5; // select
+// The screen slot a tab button stands for, -1 for none. LR2's order: 170-177 are 7KEY, 5KEY, 14KEY, 10KEY,
+// 9KEY, select, decide and result; 180 is the sound set.
+int lr2PanelSlot(int tab) {
+    constexpr std::array<int, 8> screens{2, 3, 4, 5, 6, 0, 1, 7};
+    if (tab >= 170 && tab <= 177) return screens[static_cast<std::size_t>(tab - 170)];
+    return tab == 180 ? 8 : -1;
+}
+int gLr2PanelTab = 175; // select
 int gLr2PanelScroll{}, gLr2PanelVisibleRows{};
 // The select skin or its options changed from its own panel: it reloads once that panel is closed.
 bool gLr2SelectSkinPending{};
@@ -371,10 +381,10 @@ int lr2PanelMaxScroll() {
 void fillLr2SkinSelector(soluthm::skin::lr2::SelectFrame& frame, int visibleRows) {
     if (visibleRows <= 0) return;
     gLr2PanelVisibleRows = visibleRows;
-    frame.skinTab = 170 + static_cast<int>(gLr2PanelTab);
+    frame.skinTab = gLr2PanelTab;
     if (!frame.panel) { gLr2PanelCache.reset(); return; }
     const auto slots = lr2ScreenSlots();
-    const auto& file = *slots[lr2PanelSlots[gLr2PanelTab]].file;
+    const auto& file = *slots[static_cast<std::size_t>(lr2PanelSlot(gLr2PanelTab))].file;
     if (!gLr2PanelCache || gLr2PanelCache->file != file) {
         // Only this skin's own header is read: scanning the skin folders here would stall the paint.
         Lr2PanelCache cache{file, L"Soluthm 스킨", L"", skinSelectRows(file)};
@@ -403,8 +413,8 @@ void scrollLr2SkinSelector(float position) {
 }
 
 void pressLr2SkinSelector(int id, bool increment) {
-    if (id >= 170 && id < 170 + static_cast<int>(lr2PanelSlots.size())) {
-        gLr2PanelTab = static_cast<std::size_t>(id - 170);
+    if (lr2PanelSlot(id) >= 0) {
+        gLr2PanelTab = id;
         gLr2PanelScroll = 0;
         gLr2PanelCache.reset();
         return;
@@ -412,7 +422,7 @@ void pressLr2SkinSelector(int id, bool increment) {
     if (skinSelectLocked()) return;
     ensureLr2SkinsScanned();
     const auto slots = lr2ScreenSlots();
-    const std::size_t index = lr2PanelSlots[gLr2PanelTab];
+    const auto index = static_cast<std::size_t>(lr2PanelSlot(gLr2PanelTab));
     const int direction = increment ? 1 : -1;
     if (id == 190) {
         // The select skin stays an LR2 one here: switching to Soluthm's would take this panel away with it.
@@ -432,6 +442,7 @@ void pressLr2SkinSelector(int id, bool increment) {
         gLr2CheckedFile = {};
         gLr2RuntimeErrors = {};
         gLr2DecideScene.reset();
+        applyLr2SoundSet();
     }
     syncLr2SkinSettings();
 }

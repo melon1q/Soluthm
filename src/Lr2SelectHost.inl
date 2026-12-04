@@ -597,7 +597,7 @@ void pressLr2OptionButton(int id,bool increment) {
             break;
         case 44: case 45: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
         case 90: toggleSelectedFavorite();break; // as F8
-        case 170: case 171: case 172: case 173: case 174: case 175: case 176: case 177: case 190:
+        case 170: case 171: case 172: case 173: case 174: case 175: case 176: case 177: case 180: case 190:
         case 220: case 221: case 222: case 223: case 224: case 225: case 226: case 227: case 228: case 229:
             pressLr2SkinSelector(id,increment);
             break;

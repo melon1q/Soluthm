@@ -706,8 +706,8 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then Soluthm's constant.
         case 13: case 14: case 15: case 16: case 57: case 74: return 0;
     }
-    // Skin selector tabs, lit for the chosen screen. Soluthm has no sound set (180) or battle (182-184)
-    // choice and no course result skin (185): those stay unlit. 220-229 are the option rows' click areas.
+    // Skin selector tabs, lit for the chosen screen. Soluthm has no battle (182-184) choice and no course
+    // result skin (185): those stay unlit. 220-229 are the option rows' click areas.
     if(id>=170&&id<=185)return id==skinTab?1:0;
     if(id>=220&&id<220+skinRowSlots)return 0;
     // Replay (19) is a click area drawn at its first cell. Features Soluthm lacks, held at their first
@@ -722,7 +722,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
+    return selectPanelButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
         id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
 }
 

@@ -8,7 +8,7 @@ struct Lr2ScreenSlot {
     soluthm::skin::lr2::ScreenType type;
     std::filesystem::path* file;
 };
-constexpr std::size_t lr2ScreenSlotCount=8;
+constexpr std::size_t lr2ScreenSlotCount=9;
 std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
     using soluthm::skin::lr2::ScreenType;
     return {{{"lr2-select",L"Select",L"선곡",ScreenType::Select,&gLr2SelectFile},
@@ -18,7 +18,8 @@ std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
              {"lr2-play14",L"Play14",L"14KEY 플레이",ScreenType::Play14Key,&gLr2Play14File},
              {"lr2-play10",L"Play10",L"10KEY 플레이",ScreenType::Play10Key,&gLr2Play10File},
              {"lr2-play9",L"Play9",L"9KEY 플레이",ScreenType::Play9Key,&gLr2Play9File},
-             {"lr2-result",L"Result",L"결과",ScreenType::Result,&gLr2ResultFile}}};
+             {"lr2-result",L"Result",L"결과",ScreenType::Result,&gLr2ResultFile},
+             {"lr2-soundset",L"SoundSet",L"사운드셋",ScreenType::SoundSet,&gLr2SoundSetFile}}};
 }
 std::filesystem::path gLr2SkinRoot;
 std::filesystem::path gLr2LegacySkinRoot;
@@ -90,6 +91,7 @@ std::array<std::wstring,lr2ScreenSlotCount> gLr2SlotError;
 // Loads the skin the way the game will, without a GPU device, and reports the first fatal problem.
 std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
     using namespace soluthm::skin::lr2;
+    if(slot.type==ScreenType::SoundSet)return {}; // Sounds, not a scene.
     try {
         Options options;
         options.screen=slot.type;
@@ -133,6 +135,16 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
     }
 }
 
+// The chosen sound set's files, all empty without one.
+decltype(bms::SystemSoundFolders::set) currentLr2SoundSet() {
+    if(gLr2SoundSetFile.empty())return {};
+    return soluthm::skin::lr2::readSoundSet(gLr2SoundSetFile,lr2SkinChoices(gLr2SoundSetFile));
+}
+// Sounds are reloaded only when the set's files changed: reloading stops the menu audio for a moment.
+void applyLr2SoundSet() {
+    if(currentLr2SoundSet()!=gSystemSoundFolders.set)reloadSystemSounds(true);
+}
+
 // The next paint or play start loads the newly chosen files.
 void applyLr2SkinSettings() {
     gLr2CheckedFile={};
@@ -146,6 +158,7 @@ void applyLr2SkinSettings() {
     gLr2SelectAttempted=false;
     gLr2SelectGpuFailed=false;
     gLr2DecideScene.reset();
+    applyLr2SoundSet();
     if(gWindow)InvalidateRect(gWindow,nullptr,FALSE);
 }
 // CUSTOMOFFSET parts in LR2 order (x, y, w, h, r, a) and the slider range for each.
@@ -178,6 +191,18 @@ void ensureLr2SkinsScanned() {
         auto legacy=soluthm::skin::lr2::findSkins(gLr2LegacySkinRoot);
         gLr2Skins.insert(gLr2Skins.end(),std::make_move_iterator(legacy.begin()),std::make_move_iterator(legacy.end()));
     }
+    // Sound sets live in an LR2 installation's Sound folder; offer those of the one the sound folders point into.
+    std::vector<std::filesystem::path> searched;
+    for(const auto* folder:{&gSystemSoundFolders.sound,&gSystemSoundFolders.bgm})
+        for(auto path=*folder;!path.empty()&&path!=path.root_path();path=path.parent_path()) {
+            if(_wcsicmp(path.filename().c_str(),L"LR2files")!=0)continue;
+            if(std::find(searched.begin(),searched.end(),path)!=searched.end())break;
+            searched.push_back(path);
+            for(auto& entry:soluthm::skin::lr2::findSkins(path/L"Sound"))
+                if(entry.header.type==static_cast<int>(soluthm::skin::lr2::ScreenType::SoundSet))
+                    gLr2Skins.push_back(std::move(entry));
+            break;
+        }
 }
 
 // The skin shipped with the game (Assets/Skins/Lr2Default). Setup gives it the slots it covers.
@@ -191,6 +216,8 @@ bool finishLr2StartupSetup(bool assignSkins=true) {
     const auto skins=soluthm::skin::lr2::findSkins(gLr2SkinRoot);
     bool found=false;
     for(const auto& slot:lr2ScreenSlots()) {
+        // Only the game's own screens are set up unasked.
+        if(static_cast<int>(slot.type)>static_cast<int>(soluthm::skin::lr2::ScreenType::Result))continue;
         const auto type=[&](const auto& candidate){return candidate.header.type==static_cast<int>(slot.type);};
         auto skin=std::find_if(skins.begin(),skins.end(),[&](const auto& candidate){
             return type(candidate)&&bundledLr2Skin(candidate.file);
