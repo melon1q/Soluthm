@@ -15,9 +15,9 @@ std::optional<int> handlePlayerArguments() {
         LocalFree(arguments);
         arguments=nullptr;
         if(!options) {
-            MessageBoxW(nullptr,L"BmsPlayer.exe --lr2-preview \"play.lr2skin\" [--resolution 1920x1080]\n"
-                L"BmsPlayer.exe --lr2-play-skin \"play.lr2skin\" [--lr2-play5-skin|--lr2-play14-skin|--lr2-play10-skin|--lr2-play9-skin \"play.lr2skin\"] [--resolution 1920x1080] [--lr2-decide-skin \"decide.lr2skin\"]\n"
-                L"BmsPlayer.exe --lr2-select-skin \"select.lr2skin\" [--lr2-decide-skin \"decide.lr2skin\"] [--lr2-result-skin \"result.lr2skin\"]",
+            MessageBoxW(nullptr,L"Soluthm.exe --lr2-preview \"play.lr2skin\" [--resolution 1920x1080]\n"
+                L"Soluthm.exe --lr2-play-skin \"play.lr2skin\" [--lr2-play5-skin|--lr2-play14-skin|--lr2-play10-skin|--lr2-play9-skin \"play.lr2skin\"] [--resolution 1920x1080] [--lr2-decide-skin \"decide.lr2skin\"]\n"
+                L"Soluthm.exe --lr2-select-skin \"select.lr2skin\" [--lr2-decide-skin \"decide.lr2skin\"] [--lr2-result-skin \"result.lr2skin\"]",
                 L"Soluthm LR2 Skin",MB_ICONERROR);
             return 1;
         }

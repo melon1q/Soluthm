@@ -161,7 +161,7 @@ bool writeUtf8(FILE* stream, const std::wstring& text) {
 
 int runCatalogCommand(int argumentCount, wchar_t** arguments) {
     if (argumentCount < 3) {
-        writeUtf8(stderr, L"사용법: BmsPlayer.exe --catalog <곡 폴더> [--seed <정수>]\n");
+        writeUtf8(stderr, L"사용법: Soluthm.exe --catalog <곡 폴더> [--seed <정수>]\n");
         return 2;
     }
 
