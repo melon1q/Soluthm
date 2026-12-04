@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AudioEffects.h"
 #include "AudioEqualizer.h"
 #include "BmsParser.h"
 #include "LatestEffectRequest.h"
@@ -73,6 +74,13 @@ public:
     }
     static EqualizerSettings equalizer() noexcept {
         return EqualizerSettings::unpack(equalizerSettings_.load(std::memory_order_relaxed));
+    }
+    // The effector's three slots, shared and applied the same way (before the equalizer).
+    static void setEffector(const EffectSettings& settings) noexcept {
+        effectorSettings_.store(settings.pack(), std::memory_order_relaxed);
+    }
+    static EffectSettings effector() noexcept {
+        return EffectSettings::unpack(effectorSettings_.load(std::memory_order_relaxed));
     }
     bool setBufferFrames(uint32_t frames) noexcept;
     uint32_t bufferFrames() const noexcept { return requestedBufferFrames_.load(); }
@@ -170,6 +178,9 @@ private:
     std::vector<float> mixBuffer_;
     inline static std::atomic<uint64_t> equalizerSettings_{0};
     Equalizer equalizer_;
+    inline static std::atomic<uint64_t> effectorSettings_{0};
+    EffectRack rack_;
+    std::vector<float> keyBus_, bgmBus_; // used only while a slot targets the key or BGM sounds
     mutable double lastRawPositionSeconds_{};
     mutable double lastPositionSeconds_{};
     mutable bool useWallClock_{};

@@ -6,7 +6,7 @@ std::array<Lr2SelectClock::time_point,6> gLr2PanelOpened{},gLr2PanelClosed{};
 // When the LR2 select scene last came on screen (its timer 0); #STARTINPUT counts from here.
 Lr2SelectClock::time_point gLr2SelectShownAt{};
 std::optional<soluthm::skin::lr2::SelectControl> gLr2SliderDrag;
-bool gLr2SliderChanged{}; // A volume or equalizer drag to save when it ends.
+bool gLr2SliderChanged{}; // A volume, equalizer or effector drag to save when it ends.
 
 constexpr std::array<int,3> lr2VolumeChannels{0,2,1}; // LR2 master, keys, BGM.
 // When each LR2 key (1P 0-9, 2P 10-19) went down on the select screen, and its virtual key.
@@ -302,6 +302,11 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     const auto equalizer=AudioEngine::equalizer();
     frame.equalizerOn=equalizer.enabled;
     frame.equalizerGains=equalizer.gains;
+    const auto effector=AudioEngine::effector();
+    for(std::size_t i=0;i<frame.effects.size();++i) {
+        const auto& slot=effector.slots[i];
+        frame.effects[i]={effector.enabled&&slot.on,slot.type,slot.target,slot.first,slot.second};
+    }
     frame.hiSpeed=gNoteSpeed;
     frame.judgeTiming=gTimingOffsets.judgeMs;
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
@@ -480,7 +485,16 @@ void updateLr2Slider(const soluthm::skin::lr2::SelectControl& control,POINT poin
         gain=decibels;
         AudioEngine::setEqualizer(equalizer);
         gLr2SliderChanged=true;
-    } else {
+    } else if(control.slider>=20&&control.slider<=25) {
+        auto effector=AudioEngine::effector();
+        auto& slot=effector.slots[static_cast<std::size_t>((control.slider-20)/2)];
+        int& parameter=(control.slider-20)%2?slot.second:slot.first;
+        const int percent=static_cast<int>(std::lround(value*100.f));
+        if(parameter==percent)return;
+        parameter=percent;
+        AudioEngine::setEffector(effector);
+        gLr2SliderChanged=true;
+    } else if(control.slider>=17&&control.slider<=19) {
         const int channel=lr2VolumeChannels[control.slider-17];
         const int percent=static_cast<int>(std::lround(value*100.f));
         if(gVolumes[channel]==percent)return;
@@ -532,6 +546,21 @@ void pressLr2OptionButton(int id,bool increment) {
             if(gBgaBrightness>0)bgaOn=gBgaBrightness;
             postSetting(ID_BGA_DARKNESS,gBgaBrightness>0?0:bgaOn>0?bgaOn:50);
             break;
+        // Effector slot: 20-22 type, 23-25 on/off, 26-28 target.
+        case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: {
+            auto effector=AudioEngine::effector();
+            auto& slot=effector.slots[static_cast<std::size_t>((id-20)%3)];
+            const auto step=[increment](int value,int count){return (value+(increment?1:count-1))%count;};
+            if(id<23)slot.type=step(slot.type,EffectSettings::typeCount);
+            else if(id<26) {
+                // A slot switched on here also lifts the settings screen's effector switch.
+                slot.on=!(effector.enabled&&slot.on);
+                if(slot.on)effector.enabled=true;
+            } else slot.target=step(slot.target,EffectSettings::targetCount);
+            AudioEngine::setEffector(effector);
+            saveDisplaySettings();
+            break;
+        }
         case 29: postSetting(ID_EQUALIZER,AudioEngine::equalizer().enabled?0:1);break;
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
         // Screen mode: window -> borderless -> fullscreen. Posted like the settings screen's choice, so the
@@ -602,7 +631,7 @@ void setLr2SelectPanel(int panel) {
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return id==10||id==11||id==12||id==50||id==75||id==80||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
+bool lr2SteppingButton(int id) {return (id>=20&&id<=22)||(id>=26&&id<=28)||id==10||id==11||id==12||id==50||id==75||id==80||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
 
 void rebuildSongRows(int preferred);
 void applySongSearch(std::wstring word) {

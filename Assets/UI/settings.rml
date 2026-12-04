@@ -73,9 +73,10 @@
 <div class="row"><label for="key-volume">키음</label><div class="ctl"><input id="key-volume" type="range" min="0" max="100" step="1" value="0" /><div id="key-volume-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="sfx-volume">효과음</label><div class="ctl"><input id="sfx-volume" type="range" min="0" max="100" step="1" value="0" /><div id="sfx-volume-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="select-bgm-volume">선곡 BGM</label><div class="ctl"><input id="select-bgm-volume" type="range" min="0" max="100" step="1" value="0" /><div id="select-bgm-volume-value" class="range-value">0%</div></div></div>
-<h3>이퀄라이저</h3>
+<h3>이퀄라이저 · 이펙터</h3>
 <div class="row"><label for="equalizer">이퀄라이저 사용</label><div class="ctl"><input id="equalizer" type="checkbox" /></div></div>
-<div class="hint">7개 밴드의 값은 LR2 선곡 스킨의 EFFECTS 패널에서 바꿉니다.</div>
+<div class="row"><label for="effector">이펙터(FX) 사용</label><div class="ctl"><input id="effector" type="checkbox" /></div></div>
+<div class="hint">밴드 값과 FX 1~3의 종류·대상·값은 LR2 선곡 스킨의 EFFECTS 패널에서 바꿉니다.</div>
 <h3>곡 미리듣기</h3>
 <div class="row"><label for="song-preview">하이라이트 재생</label><div class="ctl"><input id="song-preview" type="checkbox" /></div></div>
 <div class="row"><label for="preview-volume">미리듣기 음량</label><div class="ctl"><input id="preview-volume" type="range" min="0" max="100" step="1" value="0" /><div id="preview-volume-value" class="range-value">0%</div></div></div>

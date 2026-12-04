@@ -218,6 +218,10 @@ struct SelectFrame {
     // Equalizer: button 29, sliders 10-16 and numbers 50-56 (a band's gain in dB, -12..+12).
     bool equalizerOn{};
     std::array<int,7> equalizerGains{};
+    // Effector slots 1-3: on (buttons 23-25), type (20-22), target (26-28) and the two parameters
+    // (sliders 20-25 and numbers 60-65, 0..100).
+    struct Effect {bool on{};int type{},target{},first{},second{};};
+    std::array<Effect,3> effects{};
     std::array<double,6> panelOn{-1,-1,-1,-1,-1,-1},panelOff{-1,-1,-1,-1,-1,-1};
     // Play settings the option panels show and change. hiSpeed is the note speed multiplier, judgeTiming
     // the judge offset in milliseconds, laneCover the lane cover percent (0 is off), autoJudge 0 off,
@@ -247,7 +251,7 @@ struct SelectFrame {
     // Setting numbers: 10 hi-speed x100, 12 judge timing.
     std::optional<int> settingNumber(int id) const noexcept;
     static bool isSettingNumber(int id) noexcept {return id==10||id==11||id==12||id==13;}
-    // Sliders of features Soluthm lacks (effects, pitch), held at their neutral position.
+    // The slider of a feature Soluthm lacks (pitch), held at its neutral position.
     static std::optional<float> fixedSlider(int id) noexcept;
 };
 struct SelectBar {float x{},y{},width{},height{};bool clickable{};};

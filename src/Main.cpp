@@ -227,6 +227,7 @@ constexpr int ID_NOTE_DISPLAY_OFFSET = 1056;
 constexpr int ID_JUDGE_TIMING_OFFSET = 1057;
 constexpr int ID_AUTO_JUDGE_MODE = 1058;
 constexpr int ID_EQUALIZER = 1059; // on/off only; the bands are set on the LR2 select screen
+constexpr int ID_EFFECTOR = 1067;  // on/off over the three FX slots, likewise
 constexpr int ID_BROWSE_BACKGROUND = 1035;
 constexpr int ID_CUSTOM_BACKGROUND = 1036;
 constexpr int ID_BACKGROUND_BLUR = 1037;
@@ -359,7 +360,7 @@ HWND gSummaryFps{}, gSummaryBga{}, gSummarySpeed{}, gSummaryJudgement{}, gSummar
 HWND gSoundBufferChoice{}, gAudioOutputModeChoice{};
 HWND gBrowseBackgroundChoice{}, gBackgroundBlurSlider{}, gBackgroundBlurValue{};
 HWND gBackgroundOpacitySlider{}, gBackgroundOpacityValue{}, gSongPreviewChoice{}, gPreviewVolumeSlider{}, gPreviewVolumeValue{};
-HWND gEqualizerChoice{};
+HWND gEqualizerChoice{}, gEffectorChoice{};
 HWND gCpuLimitSlider{}, gCpuLimitValue{}, gMemoryLimitSlider{}, gMemoryLimitValue{}, gGpuLimitSlider{}, gGpuLimitValue{}, gResourceUsageChoice{}, gCpuPerformanceChoice{};
 HWND gComboTextYSlider{}, gComboTextYValue{}, gJudgementTextYSlider{}, gJudgementTextYValue{};
 int gBrowseBackgroundMode{2}, gBackgroundBlur = 20, gBackgroundOpacity = 10, gPreviewVolume = 50, gSelectBgmVolume = 100;
@@ -1238,6 +1239,17 @@ void loadDisplaySettings() {
             -EqualizerSettings::maxGainDb, EqualizerSettings::maxGainDb);
     }
     AudioEngine::setEqualizer(equalizer);
+    EffectSettings effector;
+    effector.enabled = GetPrivateProfileIntW(L"Sound", L"Effector", 1, gSettingsFile.c_str()) != 0;
+    for (int index = 0; index < EffectSettings::slotCount; ++index) {
+        const std::wstring prefix = L"Fx" + std::to_wstring(index + 1);
+        const auto read = [&](const wchar_t* name, int maximum) {
+            return std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", (prefix + name).c_str(), 0, gSettingsFile.c_str())), 0, maximum);
+        };
+        effector.slots[index] = {read(L"On", 1) != 0, read(L"Type", EffectSettings::typeCount - 1),
+            read(L"Target", EffectSettings::targetCount - 1), read(L"P1", 100), read(L"P2", 100)};
+    }
+    AudioEngine::setEffector(effector);
     // Older configs shared MusicVolume with the select-screen BGM; keep their loudness until the new key is saved.
     gSelectBgmVolume = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"SelectBgmVolume", gVolumes[1], gSettingsFile.c_str())), 0, 100);
     gTimingOffsets.audioMs = bms::clampOffsetMs(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"AudioLatencyMs", 0, gSettingsFile.c_str())));
@@ -1330,6 +1342,17 @@ void saveDisplaySettings() {
     profile.write(L"Sound", L"Equalizer", equalizer.enabled ? L"1" : L"0");
     for (int band = 0; band < EqualizerSettings::bandCount; ++band)
         profile.write(L"Sound", (L"EqualizerBand" + std::to_wstring(band)).c_str(), std::to_wstring(equalizer.gains[band]).c_str());
+    const EffectSettings effector = AudioEngine::effector();
+    profile.write(L"Sound", L"Effector", effector.enabled ? L"1" : L"0");
+    for (int index = 0; index < EffectSettings::slotCount; ++index) {
+        const std::wstring prefix = L"Fx" + std::to_wstring(index + 1);
+        const auto& slot = effector.slots[index];
+        profile.write(L"Sound", (prefix + L"On").c_str(), slot.on ? L"1" : L"0");
+        profile.write(L"Sound", (prefix + L"Type").c_str(), std::to_wstring(slot.type).c_str());
+        profile.write(L"Sound", (prefix + L"Target").c_str(), std::to_wstring(slot.target).c_str());
+        profile.write(L"Sound", (prefix + L"P1").c_str(), std::to_wstring(slot.first).c_str());
+        profile.write(L"Sound", (prefix + L"P2").c_str(), std::to_wstring(slot.second).c_str());
+    }
     profile.write(L"Sound", L"AudioLatencyMs", std::to_wstring(gTimingOffsets.audioMs).c_str());
     profile.write(L"Display", L"NoteDisplayOffsetMs", std::to_wstring(gTimingOffsets.displayMs).c_str());
     profile.write(L"Gameplay", L"JudgeOffsetMs", std::to_wstring(gTimingOffsets.judgeMs).c_str());

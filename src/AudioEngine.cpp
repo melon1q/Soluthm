@@ -524,6 +524,9 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     mixBuffer_.resize(static_cast<size_t>(deviceBufferFrames_) * channels_);
     voices_.reserve(512);
     equalizer_.reset();
+    keyBus_.resize(mixBuffer_.size());
+    bgmBus_.resize(mixBuffer_.size());
+    rack_.prepare(sampleRate_);
     transportStartFrame_ = static_cast<uint64_t>(startSeconds * sampleRate_);
     lastRawPositionSeconds_ = lastPositionSeconds_ = static_cast<double>(transportStartFrame_) / sampleRate_;
     useWallClock_ = false;
@@ -739,6 +742,14 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
     const float music = master * musicVolume_.load(std::memory_order_relaxed);
     const float keys = master * keyVolume_.load(std::memory_order_relaxed);
     const float effects = master * effectVolume_.load(std::memory_order_relaxed);
+    const EffectSettings effector = AudioEngine::effector();
+    const size_t blockSamples = static_cast<size_t>(frames) * channels_;
+    // System sounds are never split off: only a master slot reaches them.
+    const bool split = effector.needsBuses() && keyBus_.size() >= blockSamples && bgmBus_.size() >= blockSamples;
+    if (split) {
+        std::fill_n(keyBus_.data(), blockSamples, 0.0f);
+        std::fill_n(bgmBus_.data(), blockSamples, 0.0f);
+    }
     // Mix contiguous spans per voice, with one gain snapshot per block.
     for (const auto& voice : voices_) {
         if (!voice.data || voice.startFrame >= end) continue;
@@ -747,7 +758,8 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
         const uint64_t last = std::min({end, voice.startFrame + voice.data->pcm.size() / channels_, cutEnd});
         if (first >= last) continue;
         const auto* source = voice.data->pcm.data() + static_cast<size_t>(first - voice.startFrame) * channels_;
-        auto* destination = mixBuffer_.data() + static_cast<size_t>(first - start) * channels_;
+        auto* bus = !split || voice.effectSound ? mixBuffer_.data() : voice.keySound ? keyBus_.data() : bgmBus_.data();
+        auto* destination = bus + static_cast<size_t>(first - start) * channels_;
         const bool musicFading = !voice.effectSound && !voice.keySound && musicFadeEndFrame_ > musicFadeStartFrame_ && first < musicFadeEndFrame_;
         const bool cutting = voice.stopFrame != noStop && last > voice.stopFrame;
         if (musicFading || cutting) {
@@ -774,6 +786,12 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
             for (size_t i = 0; i < count; ++i) destination[i] += source[i] * gain;
         }
     }
+    if (split) {
+        rack_.process(keyBus_.data(), frames, EffectTarget::Key, effector);
+        rack_.process(bgmBus_.data(), frames, EffectTarget::Bgm, effector);
+        for (size_t i = 0; i < blockSamples; ++i) mixBuffer_[i] += keyBus_[i] + bgmBus_[i];
+    }
+    rack_.process(mixBuffer_.data(), frames, EffectTarget::Master, effector);
     equalizer_.process(mixBuffer_.data(), frames, sampleRate_, equalizerSettings_.load(std::memory_order_relaxed));
     if (target) for (size_t i = 0, count = static_cast<size_t>(frames) * channels_; i < count; ++i)
         target[i] = static_cast<int16_t>(std::clamp(mixBuffer_[i], -32768.0f, 32767.0f));
