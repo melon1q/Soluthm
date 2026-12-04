@@ -227,7 +227,7 @@ void scenario(const std::filesystem::path& folder,const std::string& name,int ln
         <<(played.failed?", failed":played.cleared?", cleared":", not cleared")<<", "<<replay->events.size()<<" steps\n";
 }
 
-// The whole application: a play started the usual way, then F6 and F7 on the select screen, through the
+// The whole application: key 7 on a chart plays it, then watches its replay (best or latest), through the
 // real key handling, load worker (with the replay's parser seeds) and message loop.
 namespace app {
 std::filesystem::path chartPath;
@@ -252,7 +252,7 @@ void CALLBACK tick(HWND,UINT,UINT_PTR timer,DWORD){
         switch(state){
         case 0: {
             if(gLoading||gStartupSplash)break;
-            // Wait for the library scan, then open folders until the chart itself is selected.
+            // Wait for the library scan, then open ALL SONGS until the chart itself is selected.
             if(ListView_GetItemCount(gList)<1)break;
             {
                 static std::string last;
@@ -263,12 +263,12 @@ void CALLBACK tick(HWND,UINT,UINT_PTR timer,DWORD){
                 if(now!=last){last=now;std::cout<<now<<std::endl;}
             }
             if(selectedIndex()<0){
-                // Select the song's row, or open the first folder while the list shows only folders.
+                // Select the song's row, or open ALL SONGS while the list shows only folders.
                 int song=-1,all=-1;
                 for(int row=0;row<ListView_GetItemCount(gList);++row){
                     LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
                     if(!ListView_GetItem(gList,&item))continue;
-                    if(item.lParam>=0)song=row;else if(item.lParam<=-3&&all<0)all=row;
+                    if(item.lParam>=0)song=row;else if(item.lParam==-2)all=row;
                 }
                 const int row=song>=0?song:all;
                 if(row<0)break;
@@ -283,11 +283,11 @@ void CALLBACK tick(HWND,UINT,UINT_PTR timer,DWORD){
             require(windowText(gInfo).empty(),"a chart without a replay announced one");
             gIntroEnabled=0;gStartWaitEnabled=0;gAutoJudgeMode=bms::AutoJudgeAdjuster::Off;gLaneOption=bms::LaneOption::Random;
             gVolumes[0]=0;gPreviewVolume=0;gAudio.setVolumes(0,100,100,0);
-            key(VK_F6);state=1;break;
+            key('V');state=1;break; // the 7th key: without a replay it plays the chart
         }
         case 1:
-            require(!gLoading&&!gPlaying&&windowText(gStatus).find(L"리플레이가 없습니다")!=std::wstring::npos,"F6 without a replay did not say so");
-            beginSelectedChart();require(gLoading&&!replaying(),"play did not start loading");state=2;break;
+            if(!gLoading&&!gPlaying)break;
+            require(!replaying(),"key 7 without a replay did not start a normal play");state=2;break;
         case 2:
             if(!gPlaying){require(gLoading,"loading the play failed");break;}
             actions=script(gCharts[gActiveChartIndex]);nextAction=0;playedLayout=gPlayLayout;state=3;break;
@@ -301,12 +301,12 @@ void CALLBACK tick(HWND,UINT,UINT_PTR timer,DWORD){
         }
         case 4:
             require(playCount()==1,"the play was not recorded once");
-            updateSelection();require(windowText(gInfo).find(L"F6")!=std::wstring::npos,"the select screen does not offer the replay");
+            updateSelection();require(windowText(gInfo).find(L"7번 건반")!=std::wstring::npos,"the select screen does not offer the replay");
             gLaneOption=bms::LaneOption::Mirror;gGrooveGaugeMode=GrooveGaugeMode::Hard;
-            key(VK_F6);state=5;break;
+            key('V');state=5;break;
         case 5:
             if(!gPlaying)break;
-            require(replaying(),"F6 started a normal play");
+            require(replaying(),"key 7 started a normal play");
             require(gPlayLayout==playedLayout&&gPlayLaneOption==bms::LaneOption::Random,"the replay was arranged differently");
             watched=gReplay;state=6;break;
         case 6:
@@ -315,10 +315,10 @@ void CALLBACK tick(HWND,UINT,UINT_PTR timer,DWORD){
             same(played,outcome(),"application");showBrowseView();
             require(!replaying()&&gGrooveGaugeMode==GrooveGaugeMode::Hard&&gLaneOption==bms::LaneOption::Mirror,"the replay left its settings behind");
             require(playCount()==1,"watching counted as a play");
-            key(VK_F7);state=7;break;
+            key('4');key('V');state=7;break; // digit 4: best record -> latest play
         case 7:
             if(!gPlaying||heardPlayhead()<0.8)break;
-            require(replaying()&&*gReplay==*watched,"F7 did not play the latest replay");
+            require(replaying()&&*gReplay==*watched,"the latest replay was not played");
             restartPlayback();require(replaying()&&gPlaying&&gResultScore.exScore()==0,"restart left the replay");
             state=8;break;
         case 8:
@@ -326,7 +326,7 @@ void CALLBACK tick(HWND,UINT,UINT_PTR timer,DWORD){
             pausePlayback(false);require(gPaused,"replay pause failed");quitPausedPlayback();
             require(!gPlaying&&!gShowingResult&&!replaying(),"quitting a replay did not return to song select");
             require(playCount()==1,"quitting a replay counted as a play");
-            std::cout<<"application: F6/F7 replay of ex "<<played.exScore<<" matched; "<<checks<<" checks passed"<<std::endl;
+            std::cout<<"application: key 7 replay of ex "<<played.exScore<<" matched; "<<checks<<" checks passed"<<std::endl;
             result=0;state=9;KillTimer(nullptr,timer);DestroyWindow(gWindow);break;
         }
     }catch(const std::exception& error){std::cerr<<"application state "<<state<<": "<<error.what()<<std::endl;KillTimer(nullptr,timer);state=9;DestroyWindow(gWindow);}
@@ -340,6 +340,8 @@ int run(const std::filesystem::path& folder){
     const auto config=folder/L"replay-app.ini";
     WritePrivateProfileStringW(L"SongLibrarySources",L"Root1",(folder/L"Library").c_str(),config.c_str());
     WritePrivateProfileStringW(L"Display",L"ScreenMode",L"0",config.c_str());
+    // The fixture is a 5K chart; the select screen shows only 7K by default.
+    WritePrivateProfileStringW(L"Browse",L"KeyMode",std::to_wstring(int(bms::KeyModeFilter::All)).c_str(),config.c_str());
     WritePrivateProfileStringW(L"Display",L"ResolutionWidth",L"1280",config.c_str());
     WritePrivateProfileStringW(L"Display",L"ResolutionHeight",L"720",config.c_str());
     SetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",config.c_str());

@@ -101,7 +101,7 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     WaitForInputIdle(child,10000);Sleep(1000);
     struct Probe{DWORD pid;HWND list{};};Probe probe{childPid};
     EnumWindows([](HWND h,LPARAM data)->BOOL{auto& p=*reinterpret_cast<Probe*>(data);DWORD pid{};GetWindowThreadProcessId(h,&pid);if(pid==p.pid){p.list=FindWindowExW(h,nullptr,L"SysListView32",nullptr);if(p.list)return FALSE;}return TRUE;},reinterpret_cast<LPARAM>(&probe));
-    const bool emptyGame=WaitForSingleObject(child,0)==WAIT_TIMEOUT&&probe.list&&SendMessageW(probe.list,LVM_GETITEMCOUNT,0,0)==0;
+    const bool emptyGame=WaitForSingleObject(child,0)==WAIT_TIMEOUT&&probe.list&&SendMessageW(probe.list,LVM_GETITEMCOUNT,0,0)==4; // only the two course folders, favorites and SETTINGS: no ALL SONGS, folder or chart
     EnumWindows([](HWND h,LPARAM pid)->BOOL{DWORD owner{};GetWindowThreadProcessId(h,&owner);if(owner==DWORD(pid))PostMessageW(h,WM_CLOSE,0,0);return TRUE;},childPid);
     for(int i=0;i<500&&WaitForSingleObject(child,0)==WAIT_TIMEOUT;++i){confirmTestClose(childPid);Sleep(20);}require(WaitForSingleObject(child,0)==WAIT_OBJECT_0,"empty game did not close");CloseHandle(child);child=nullptr;
     require(emptyGame,"game automatically loaded existing Songs after all roots were removed");
