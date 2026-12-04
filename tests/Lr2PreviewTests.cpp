@@ -1963,9 +1963,9 @@ int wmain(int argc,wchar_t** argv) try {
         require(*stage.option(289)&&!*stage.option(280),"a single song is the final stage");
         stage.stage=281;
         require(*stage.option(281)&&!*stage.option(280)&&!*stage.option(289),"a middle course stage is not final");
-        ResultState played;
-        played.stage=280;played.autoScratch=true;
-        const auto during=soluthm::skin::lr2::resultOptions(played);
+        ResultState middleStage;
+        middleStage.stage=280;middleStage.autoScratch=true;
+        const auto during=soluthm::skin::lr2::resultOptions(middleStage);
         require(during.at(280)&&!during.at(281)&&!during.at(289)&&during.at(55)&&during.at(57)&&!during.at(54)&&!during.at(56),
             "result course stage and auto scratch");
         const auto plain=soluthm::skin::lr2::resultOptions(ResultState{});
