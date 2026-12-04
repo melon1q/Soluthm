@@ -1,5 +1,6 @@
 #include "SkinRenderTestSupport.h"
 #include "skin/SkinApplication.h"
+#include "skin/beatoraja/BeatorajaSkin.h"
 using namespace skin_test;
 #include <d3d11.h>
 #include <wincodec.h>
@@ -13,6 +14,44 @@ using namespace skin_test;
 using namespace soluthm::skin;
 using Microsoft::WRL::ComPtr;
 namespace {
+void verifyLuaCallbacks(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    const auto path=output/"callbacks.luaskin";
+    save(output/"callback-pixel.png",Bytes{255,255,255,255},1,1);
+    std::ofstream(path)<<R"(
+        if not skin_config then return {type=0,w=320,h=180} end
+        local state=require("main_state")
+        return {
+            source={{id=0,path="callback-pixel.png"}},
+            image={{id="lamp",src=0,w=1,h=1}},
+            value={{id="score",value=function() return state.number(101)*2 end}},
+            destination={
+                {id="lamp",draw=function() return state.number(104)>0 end,
+                 timer=function() return state.timer(41) end,dst={{x=5,y=150,w=25,h=25}}},
+                {id="score",dst={{x=200,y=100,w=80,h=24}}}
+            }
+        }
+    )";
+    const auto loaded=beatoraja::convert(path);
+    require(bool(loaded.loaded),"load executable render fixture");
+    Surface surface(320,180,driver);
+    SkinRenderer renderer;
+    require(!renderer.prepare(loaded.loaded.package,ScreenKind::Play,surface.target.Get()),"prepare Lua renderer");
+    SkinDataProvider data;
+    const auto update=[&](std::int64_t combo,const BeatorajaTimerAges& ages) {
+        data.beginFrame(ScreenKind::Play);
+        data.set(BindingId::PlayCombo,combo);
+        data.set(BindingId::PlayExScore,std::int64_t{12});
+        data.endFrame();
+        renderer.setBeatorajaTimerAges(ages);
+        require(!renderer.update(&data.snapshot()),"update Lua renderer");
+        return surface.render(renderer)[(10*320+10)*4];
+    };
+    require(update(0,{-1,.25,-1})==0,"Lua draw condition hides the lamp");
+    require(update(1,{-1,-1,-1})==0,"Lua timer OFF hides the lamp");
+    require(update(1,{-1,.25,-1})==255,"Lua condition and timer reveal the lamp");
+    require(renderer.displayText("bj-1")=="24","Lua number callback updates rendered text");
+}
+
 void verifyOverlayPassCache(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
     const auto path=output/"overlay-passes.json";
     std::ofstream(path)<<R"({
@@ -98,7 +137,10 @@ int wmain(int argc,wchar_t** argv) {
             else throw std::runtime_error("Unknown option");
         }
         const auto driver=hardware?D3D_DRIVER_TYPE_HARDWARE:D3D_DRIVER_TYPE_WARP;
-        if(!preview)verifyOverlayPassCache(output,driver);
+        if(!preview){
+            verifyOverlayPassCache(output,driver);
+            verifyLuaCallbacks(output,driver);
+        }
         if(preview) {
             loaded.package=authored;
             for(const auto& [screen,layout]:loaded.package->screens) {

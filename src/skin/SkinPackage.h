@@ -11,6 +11,7 @@
 #include <variant>
 
 namespace soluthm::skin {
+namespace beatoraja {class LuaCallbacks;}
 enum class ScreenKind { Select, Play, Result, SongInformation, SongIntro, SettingsSummary };
 enum class ElementKind { Image, Text, Number, Sprite, Box };
 enum class ResourceKind { Png, Jpeg, Font, AnimationData, Bmp, Dds };
@@ -51,6 +52,10 @@ struct SkinTextStyle {
     bool clip = true;
 };
 struct SkinNumberFormat { unsigned decimals{}, minDigits{}; bool grouping{}; };
+struct LuaElementCallbacks {
+    int value{}, timer{}, spriteTimer{};
+    std::vector<int> conditions;
+};
 // Optional combined HUD style. Resource IDs resolve only inside the package.
 struct SkinHudStyle {
     std::string judgementMode="font",comboMode="font";
@@ -78,6 +83,7 @@ struct SkinElement {
     std::optional<SpriteGrid> sprite;
     std::optional<SpritePlayback> spritePlayback;
     std::optional<bool> afterPlayfield;
+    std::optional<LuaElementCallbacks> lua;
     // Reserved declarative data only. No callbacks, scripts, or animation executor.
     bms::JsonValue extensions;
 };
@@ -108,6 +114,7 @@ struct SkinPackage {
     std::map<std::string, SkinResource> resources;
     std::map<ScreenKind, SkinScreen> screens;
     std::shared_ptr<const Bytes> hitSplash;
+    std::shared_ptr<beatoraja::LuaCallbacks> lua;
 };
 struct Limits {
     std::uint64_t archiveBytes = 64ull << 20, totalBytes = 128ull << 20;

@@ -1,4 +1,5 @@
 #include "skin/beatoraja/BeatorajaSkin.h"
+#include "skin/beatoraja/LuaExecution.h"
 #include "skin/SkinData.h"
 #include "ResultScore.h"
 #include <cmath>
@@ -202,8 +203,8 @@ int wmain(int argc, wchar_t** argv) {
 
         write(root / L"executable.luaskin", R"(return { type = 0, destination = os.execute("layout") })");
         const auto executable = beatoraja::convert(root / L"executable.luaskin");
-        check(!executable.loaded && executable.loaded.error->message.find("Unknown name") != std::string::npos,
-              "Lua call rejected with diagnostic");
+        check(!executable.loaded && executable.loaded.error->message.find("os") != std::string::npos,
+              "OS access rejected with a Lua diagnostic");
         Limits tiny;
         tiny.jsonBytes = 10;
         const auto oversized = beatoraja::convert(root / L"static.LUASKIN", tiny);
@@ -292,6 +293,77 @@ int wmain(int argc, wchar_t** argv) {
         const auto configCycle = beatoraja::convert(root / L"config-cycle.luaskin");
         check(!configCycle.loaded && configCycle.loaded.error->message.find("skin header") != std::string::npos,
               "config reads in the header are rejected");
+
+        write(root / L"parts/calculated.lua", R"(
+            return function(count, width)
+                local result = {}
+                for i = 1, count do
+                    table.insert(result, {id="label"..i, dst={{x=i*width,y=20,w=100,h=30}}})
+                end
+                return result
+            end
+        )");
+        write(root / L"calculated.luaskin", R"(
+            local header = {
+                type=0, name="Executable Lua", w=640, h=480,
+                property={{name="Layers",def="One",item={{name="One",op=900},{name="Two",op=901}}}},
+                filepath={{name="Atlas",path="parts/choices/*.png",def="frame-a"}},
+                offset={{name="Shift",id=7,x=true}}
+            }
+            if skin_config == nil then return header end
+            local create = require("parts.calculated")
+            local state = require("main_state")
+            local timers = require("timer_util")
+            local layout = create(skin_config.option.Layers - 899, 30 + skin_config.offset.Shift.x)
+            layout[1].draw = function() return state.option(skin_config.enabled_options[1]) end
+            layout[1].op = {skin_config.option.Layers, function() return state.number(104)>0 end}
+            layout[1].timer = timers.timer_function(41)
+            local filepath = skin_config.get_path("parts/choices/*.png")
+            assert(filepath == skin_config.file_path.Atlas)
+            return {
+                source={{id=0,path=filepath}},
+                text={{id="label1",value=function() return state.text(10) end},
+                      {id="label2",constantText="Second"}},
+                destination=layout
+            }
+        )");
+        auto dynamic = beatoraja::convert(root / L"calculated.luaskin");
+        check(bool(dynamic.loaded), dynamic.loaded.error ? dynamic.loaded.error->message.c_str() : "execute header/body");
+        check(dynamic.loaded.package->screens.at(ScreenKind::Play).elements.size()==1,"header default injected");
+        write(root / L"calculated.luaskin.options.json", R"({"option":{"Layers":"Two"},"file_path":{"Atlas":"frame-b"},"offset":{"Shift":{"x":5}}})");
+        dynamic = beatoraja::convert(root / L"calculated.luaskin");
+        check(bool(dynamic.loaded), dynamic.loaded.error ? dynamic.loaded.error->message.c_str() : "execute with settings");
+        const auto& program=*dynamic.loaded.package;
+        const auto& calculated=program.screens.at(ScreenKind::Play).elements;
+        check(program.manifest.name=="Executable Lua"&&program.resources.size()==1&&calculated.size()==2&&
+            calculated[0].x==35&&calculated[1].x==70,"settings drive computed body, files and offset");
+        check(program.lua&&calculated[0].lua&&calculated[0].lua->conditions.size()==2,"callbacks are retained as typed element properties");
+        SkinDataProvider state;
+        state.beginFrame(ScreenKind::Play);state.set(BindingId::PlayCombo,std::int64_t{2});
+        state.set(BindingId::SongTitle,std::string("Live title"));state.endFrame();
+        const auto& properties=*calculated[0].lua;
+        program.lua->beginFrame(&state.snapshot(),2,{-1,0.5,-1});
+        check(program.lua->evaluate(properties.value)==SkinValue(std::string("Live title"))&&
+              program.lua->evaluate(properties.timer)==SkinValue(std::int64_t{1500000})&&
+              program.lua->evaluate(properties.conditions[0])==SkinValue(true)&&
+              program.lua->evaluate(properties.conditions[1])==SkinValue(true),"read-only state available to Lua callbacks");
+        program.lua->endFrame();
+
+        write(root / L"busy.luaskin", R"(while true do end)");
+        const auto busy=beatoraja::convert(root / L"busy.luaskin");
+        check(!busy.loaded&&busy.loaded.error->code==ErrorCode::LimitExceeded,"Lua load instruction limit");
+        write(root / L"busy-callback.luaskin", R"(
+            if not skin_config then return {type=0} end
+            return {text={{id="late",value=function() while true do end end}},
+                    destination={{id="late",dst={{w=100,h=20}}}}}
+        )");
+        const auto busyFrame=beatoraja::convert(root / L"busy-callback.luaskin");
+        check(bool(busyFrame.loaded),"load bounded callback fixture");
+        const auto& busyPackage=*busyFrame.loaded.package;
+        busyPackage.lua->beginFrame(&state.snapshot(),0,{-1,-1,-1});
+        check(std::holds_alternative<std::monostate>(busyPackage.lua->evaluate(
+            busyPackage.screens.at(ScreenKind::Play).elements.front().lua->value)),"Lua callback exceeds its frame budget");
+        busyPackage.lua->endFrame();
 
         write(root / L"select.json", R"({"type": 5, "destination": []})");
         check(!beatoraja::convert(root / L"select.json").loaded, "select skin must be rejected");

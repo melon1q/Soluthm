@@ -70,5 +70,6 @@ public:
     // Reuses output capacity. No name lookup or JSON work after compile().
     static void resolve(const SkinElement& element,CompiledBinding binding,
         const SkinDataSnapshot* snapshot,std::string& output);
+    static void formatValue(const SkinElement&,const SkinValue&,std::string& output);
 };
 }

@@ -103,6 +103,9 @@ struct SkinRenderer::Impl {
         std::size_t beatorajaTimer = beatorajaTimerIds.size();
         std::size_t spriteTimer = beatorajaTimerIds.size();
         double beatorajaFirstFrame{},beatorajaLastFrame{},beatorajaLoopStart{};
+        bool luaVisible=true;
+        double luaTimerAge=-1,luaSpriteAge=-1;
+        SkinValue luaValue;
         COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
         bms::ui::Anchors anchors;bool gearLayouts{};
     };
@@ -111,6 +114,8 @@ struct SkinRenderer::Impl {
     // Text and HUD glyphs are rasterized at this multiple of their design size (window scale, quarter steps).
     double rasterDensity=1;
     SkinGearState gear;
+    std::shared_ptr<beatoraja::LuaCallbacks> lua;
+    double luaSceneStart{};
     BeatorajaTimerAges beatorajaTimerAges{-1, -1, -1};
     std::array<bool,3> legacySlotsCovered{};
     std::array<std::array<double,4>,3> legacyPanelBounds{};
@@ -163,16 +168,58 @@ struct SkinRenderer::Impl {
             textCache.prewarm(L"0123456789.,:%x+-/ ",font,RGB(e.tint.r,e.tint.g,e.tint.b),raster,false,true);
         }
     }
+    void updateLua(const SkinDataSnapshot& snapshot) {
+        struct EndFrame {beatoraja::LuaCallbacks& lua;~EndFrame(){lua.endFrame();}} endFrame{*lua};
+        const auto sceneSeconds=std::max(0.0,animNow()-luaSceneStart);
+        lua->beginFrame(&snapshot,sceneSeconds,beatorajaTimerAges);
+        const auto timerAge=[&](int ref){
+            const auto value=lua->evaluate(ref);
+            double time;
+            if(const auto* integer=std::get_if<std::int64_t>(&value))time=double(*integer);
+            else if(const auto* real=std::get_if<double>(&value))time=*real;
+            else return -1.0;
+            if(time<=double(INT64_MIN))return -1.0;
+            return std::max(-1.0,sceneSeconds-time/1e6);
+        };
+        for(auto& layer:layers) {
+            const auto& e=layer.element;
+            if(!e.lua)continue;
+            const auto& properties=*e.lua;
+            const bool visible=std::all_of(properties.conditions.begin(),properties.conditions.end(),[&](int ref){
+                const auto value=lua->evaluate(ref);
+                const auto* flag=std::get_if<bool>(&value);
+                return flag&&*flag;
+            });
+            if(std::exchange(layer.luaVisible,visible)!=visible)contentChanged(layer);
+            if(!visible)continue;
+            if(properties.timer){
+                const auto age=timerAge(properties.timer);
+                if(std::exchange(layer.luaTimerAge,age)!=age)contentChanged(layer);
+            }
+            if(properties.spriteTimer){
+                const auto age=timerAge(properties.spriteTimer);
+                if(std::exchange(layer.luaSpriteAge,age)!=age)contentChanged(layer);
+            }
+            if(properties.value)layer.luaValue=lua->evaluate(properties.value);
+        }
+    }
     void update(const SkinDataSnapshot* snapshot,const Limits& limits) {
         if(snapshot&&(!snapshot->active()||snapshot->screen()!=screen))snapshot=nullptr;
+        if(snapshot&&lua)updateLua(*snapshot);
         for(auto& layer:layers) {
+            const auto& e=layer.element;
             HUD_SCOPE_IF(HudUpdate,layer.element.binding=="play.judgementCombo");
             if(layer.hud){if(layer.hud->update(snapshot,layer.element.hud)){++stats.hudUpdates;++stats.textChanges;contentChanged(layer);}continue;}
             if(!layer.text)continue;
             HUD_SCOPE_IF(ScoreUpdate,layer.element.binding=="play.score");
             HUD_SCOPE_IF(GaugeUpdate,layer.element.binding=="play.gauge");
-            const auto& e=layer.element;
             SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
+            if(snapshot&&e.lua&&e.lua->value&&layer.luaVisible){
+                const auto& value=layer.luaValue;
+                if((e.kind==ElementKind::Number&&(std::holds_alternative<std::int64_t>(value)||std::holds_alternative<double>(value)))||
+                   (e.kind==ElementKind::Text&&std::holds_alternative<std::string>(value)))
+                    SkinBindingResolver::formatValue(e,value,scratch);
+            }
             if(e.binding=="play.keyGuide")scratch=e.text;   // key guides keep their own text (the lane's key name below)
             if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
             else if(gear.active&&gear.keyLabels&&e.id.starts_with("gear-key-guide-")){const int lane=gearGuideLane(e.id,gear.mode);if(lane>=0&&lane<16)scratch=(*gear.keyLabels)[static_cast<size_t>(lane)];}
@@ -262,7 +309,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         if(!valid)return valid.error;
         package=std::move(valid.package);
         if(!package->screens.contains(screen))detail::fail(ErrorCode::NotFound,"renderer","Skin does not support this screen");
-        auto next=std::make_unique<Impl>();next->target=target;
+        auto next=std::make_unique<Impl>();next->target=target;next->lua=package->lua;
         const auto& layout=package->screens.at(screen);next->resolution=layout.resolution;next->screen=screen;next->scratch.reserve(16384);
         {const auto size=target->GetSize();next->rasterDensity=bms::ui::rasterScale(bms::ui::viewport(size.width,size.height,layout.resolution.width,layout.resolution.height).scale);
          // Keep the largest glyph inside the bounded 512px text raster.
@@ -481,10 +528,11 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;
         const bool foreground=impl_->foreground(e);
-        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;
+        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud)||!layer.luaVisible)continue;
         auto source=layer.source;
         if(e.spritePlayback&&e.sprite){
-            const double age=layer.spriteTimer<beatorajaTimerIds.size()?impl_->beatorajaTimerAges[layer.spriteTimer]:now;
+            const double age=e.lua&&e.lua->spriteTimer?layer.luaSpriteAge:
+                layer.spriteTimer<beatorajaTimerIds.size()?impl_->beatorajaTimerAges[layer.spriteTimer]:now;
             if(age>0){
                 const auto& grid=*e.sprite;
                 const double cycle=e.spritePlayback->cycleSeconds;
@@ -501,10 +549,11 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             t->DrawBitmap(layer.bitmap.Get(),rect(destination),opacity,interpolation,&source);
             if(layer.rounded)t->PopLayer();
         };
-        const bool usesBeatorajaTimer=layer.beatorajaTimer<beatorajaTimerIds.size();
+        const bool luaTimer=e.lua&&e.lua->timer;
+        const bool usesBeatorajaTimer=luaTimer||layer.beatorajaTimer<beatorajaTimerIds.size();
         double animationTime=now;
         if(usesBeatorajaTimer){
-            animationTime=impl_->beatorajaTimerAges[layer.beatorajaTimer];
+            animationTime=luaTimer?layer.luaTimerAge:impl_->beatorajaTimerAges[layer.beatorajaTimer];
             if(animationTime<0)continue;
             const double end=layer.beatorajaLastFrame,loop=layer.beatorajaLoopStart;
             if(loop<0&&animationTime>end)continue;
@@ -599,7 +648,18 @@ bool SkinRenderer::supportsGearMode(int mode) const noexcept {
     for(const auto& layer:impl_->layers)if(layer.element.extensions[L"nativeGearPart"].boolean&&layer.element.extensions[L"gearModes"][gearModeName(mode)].type==bms::JsonValue::Type::Object)return true;
     return false;
 }
-void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=impl_->animNow();for(auto& layer:impl_->layers)if(layer.beatorajaTimer==beatorajaTimerIds.size())for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;impl_->contentChanged(layer);}}
+void SkinRenderer::emit(std::string_view event) noexcept {
+    if(!impl_)return;
+    const double now=impl_->animNow();
+    if(event=="screen.enter")impl_->luaSceneStart=now;
+    for(auto& layer:impl_->layers){
+        if(layer.beatorajaTimer<beatorajaTimerIds.size()||(layer.element.lua&&layer.element.lua->timer))continue;
+        for(auto& track:layer.animations)
+            if(track.trigger==event&&!(track.policy=="ignore"&&track.active&&(track.loop||now-track.start<track.duration))){
+                track.start=now;track.active=true;impl_->contentChanged(layer);
+            }
+    }
+}
 void SkinRenderer::setBeatorajaTimerAges(const BeatorajaTimerAges& ages) noexcept {
     if(!impl_)return;
     for(const auto& layer:impl_->layers) {
@@ -636,6 +696,7 @@ bool SkinRenderer::animating(bool foregroundOnly,bool skipForeground) const noex
     for(const auto& layer:impl_->layers){
         const bool foreground=impl_->foreground(layer.element);
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground))continue;
+        if(layer.element.lua)return true;
         if(layer.element.spritePlayback)return true;
         if(layer.beatorajaTimer<beatorajaTimerIds.size()){
             const double age=impl_->beatorajaTimerAges[layer.beatorajaTimer];

@@ -165,4 +165,7 @@ void SkinBindingResolver::resolve(const SkinElement& e,CompiledBinding binding,c
     } else if(!binding.declared&&e.kind==ElementKind::Text){output.assign(e.text);return;}
     format(*value,e,output);
 }
+void SkinBindingResolver::formatValue(const SkinElement& e,const SkinValue& value,std::string& output) {
+    format(value,e,output);
+}
 }

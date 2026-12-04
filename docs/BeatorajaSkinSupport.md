@@ -3,14 +3,23 @@
 작성일: 2026-12-02. 코드: `src/skin/beatoraja/BeatorajaSkin.{h,cpp}`, 테스트: `tests/BeatorajaSkinTests.cpp` (`SoluthmBeatorajaSkinTests`).
 
 ## 사용법
-런처의 스킨 파일 선택에서 Beatoraja 플레이 스킨의 `.json`이나 선언형 `.luaskin` 파일을 고른다. 변환기는 두 형식을 같은 `SkinPackage`로 만들고 `SkinLoader::prepare`로 검증한다. 경로 저장은 기존 `[Skin] PackagePath`와 같다.
+런처의 스킨 파일 선택에서 Beatoraja 플레이 스킨의 `.json` 또는 `.luaskin` 파일을 고른다. 두 형식 모두 `SkinPackage`로 변환한 뒤 검증한다. 경로 저장은 기존 `[Skin] PackagePath`와 같다.
 
-## Lua 지원 로드맵
+## Lua 로더
 
-1. **정적 테이블 읽기 (구현됨).** UTF-8 파일에서 `return { ... }` 또는 `local skin = { ... }; return skin` 형태를 읽는다. 이름으로 지정한 필드와 순서형 배열, 문자열·숫자·불리언·`nil`, 주석을 지원한다. 기존 JSON 변환기의 플레이 객체와 레인 지원을 그대로 사용할 수 있다. 지원 범위를 벗어난 구문은 파일 이름과 위치를 표시한다.
-2. **선언형 모듈과 기본 설정 (구현됨).** `require("parts.layout")`는 진입 파일 폴더의 `parts/layout.lua`, `parts/layout/init.lua` 순서로 찾는다. 각 모듈의 이미지 경로는 값을 선언한 파일 기준이다. `skin_config.option`과 `enabled_options`는 `property` 기본 선택을 제공한다. `file_path`는 `filepath`의 기본 파일을 제공하며, 파일명 와일드카드는 일치하는 기본값을 우선한다. `offset`의 각 좌표·크기·회전·투명도 보정값은 0이다. 모듈과 이미지는 스킨 폴더 내부에서 읽으며 파일 수·바이트·확장 깊이에 한도가 있다.
-3. **제한된 Lua 실행.** 실제 스킨에서 필요한 로드 시 계산과 읽기 전용 `main_state` 콜백을 별도 실행 환경에서 지원한다. 로드와 프레임 콜백 모두 시간·메모리 한도를 두고, 타임아웃 시 스킨을 비활성화한다. 파일 쓰기·프로세스·네트워크·네이티브 모듈 기능을 제공하지 않는다. 입력이나 게임 설정을 바꾸는 액션은 읽기 전용 콜백이 검증된 뒤에 검토한다.
-4. **실제 스킨으로 호환 범위 확대.** 대표 7KEY Lua 스킨에서 옵션·경로·판정 타이머와 콜백을 확인한 뒤, 공통 변환기가 지원하는 화면에 Lua 입력을 추가한다.
+- **선언형 스킨**은 기존 정적 파서를 사용한다. `require("parts.layout")`는 스킨 폴더의 `parts/layout.lua`와 `parts/layout/init.lua`를 순서대로 확인한다. 선언형 모듈의 이미지 경로는 값을 선언한 파일 기준이다.
+- **실행형 스킨**은 첫 평가에서 `skin_config == nil`인 상태로 헤더를 읽고, 두 번째 평가에서 `skin_config`를 받아 함수·반복문·계산식으로 본문을 만들 수 있다. 실행형 스킨의 이미지 경로는 진입 파일 폴더 기준이다. 로딩 중에는 스킨 폴더의 Lua 모듈만 읽을 수 있다.
+- **사용자 설정**은 스킨 옆의 `파일명.luaskin.options.json`에서 지정할 수 있다. 아래 예시의 옵션·파일·오프셋 이름은 스킨 헤더의 `property`, `filepath`, `offset` 이름과 일치해야 한다. 옵션 값은 항목 이름 또는 `op` 번호이고, 파일 값은 헤더 와일드카드와 일치하는 파일명이다. 오프셋은 헤더에서 허용한 항목만 적용한다. 생략한 설정에는 헤더 기본값을 사용한다.
+- **런타임 콜백**은 `value.value`, `text.value`, `destination.draw`, `destination.op` 배열의 함수, `destination.timer`, `image.timer`에서 사용할 수 있다. `require("main_state")`는 지원되는 숫자·텍스트 ref, Soluthm 바인딩 이름, 사용자 옵션 번호(900~999), 타이머 0·40·41·46과 장면 경과 시간을 조회한다. `timer_util`은 `timer_function`, `timer_observe_boolean`, `is_timer_on`, `is_timer_off`, `now_timer`를 제공한다. 타이머 콜백은 마이크로초 단위 시작 시각 또는 `main_state.timer_off_value`를 반환한다.
+- **Lua 실행 환경**은 표준 연산과 제한된 표준 라이브러리를 제공한다. OS·파일 쓰기·네트워크·네이티브 모듈·게임 상태 변경 API는 제공하지 않는다. VM당 16 MiB, 헤더·본문 각각 200만 명령, 렌더 업데이트당 10만 명령으로 제한한다. 시간 한도 또는 런타임 오류가 발생하면 해당 스킨의 Lua 콜백을 중단하고 정적 레이어와 기존 바인딩을 유지한다.
+
+```json
+{
+  "option": {"Panel": "On"},
+  "file_path": {"Panel image": "frame-b.png"},
+  "offset": {"Shift": {"x": 12}}
+}
+```
 
 최소 정적 예시
 
@@ -54,7 +63,7 @@ return {
 - 텍스트: 10 → 제목, 11 → 부제목, 12 → 전체 제목, 13 → 장르, 14 → 아티스트
 
 ## 미지원 (엔진이 계속 그리거나 생략)
-- 실행 코드나 콜백을 요구하는 Lua 스킨, 선곡/결과/결정 화면
+- 선곡/결과/결정 화면, Lua 액션과 커스텀 이벤트·타이머 등록, 지원 목록 밖의 상태 API
 - 7KEY 이외의 노트·레인, HCN 전용 이미지, 처리된 노트, 레인 마커, 판정·게이지·그래프 등 특수 객체
 - 숫자 이미지, 노트 스프라이트 애니메이션, `len`·`ref`에 따른 이미지 변형 선택, BGA 위치 애니메이션, 크기 애니메이션, 블렌드 모드, 추가 이벤트 타이머, 게임 상태 op, 커스텀 폰트
 - 건너뛴 항목은 스킨 경고 로그(`beatoraja: ...`)에 남는다.

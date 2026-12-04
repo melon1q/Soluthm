@@ -1,0 +1,507 @@
+#include "LuaExecution.h"
+#include "BeatorajaSkin.h"
+#include "skin/SkinInternal.h"
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+#include <windows.h>
+#include <algorithm>
+#include <chrono>
+#include <climits>
+#include <cstdlib>
+#include <exception>
+#include <set>
+
+namespace soluthm::skin::beatoraja {
+namespace {
+using J=bms::JsonValue;
+using T=J::Type;
+using Clock=std::chrono::steady_clock;
+constexpr auto callbackKey=L"__soluthm_callback";
+constexpr lua_Integer timerOff=LUA_MININTEGER;
+constexpr int hookInterval=1000;
+
+struct LuaMemory {
+    std::size_t bytes{};
+    static void* allocate(void* context,void* ptr,std::size_t oldSize,std::size_t size) noexcept {
+        auto& used=static_cast<LuaMemory*>(context)->bytes;
+        if(!ptr)oldSize=0;
+        if(!size){std::free(ptr);used-=oldSize;return nullptr;}
+        if(size>oldSize&&size-oldSize>(16u<<20)-used)return nullptr;
+        auto* result=std::realloc(ptr,size);
+        if(result)used=used-oldSize+size;
+        return result;
+    }
+};
+
+class Vm final:public LuaCallbacks {
+public:
+    Vm(const Limits& limits,const ReadLuaScript& reader,const ResolveLuaPath& resolve)
+        : limits_(limits),reader_(&reader),resolve_(&resolve),
+          lua_(lua_newstate(LuaMemory::allocate,&memory_),lua_close) {
+        if(!lua_)detail::fail(ErrorCode::AllocationFailed,"Lua","Cannot allocate Lua state");
+        *static_cast<Vm**>(lua_getextraspace(lua_.get()))=this;
+        lua_pushcfunction(lua_.get(),initialize);
+        check(lua_pcall(lua_.get(),0,0,0));
+    }
+
+    J load(const J* config) {
+        config_=config;
+        startBudget(2000000,std::chrono::milliseconds(250));
+        auto* l=lua_.get();
+        lua_pushcfunction(l,loadDocument);
+        check(lua_pcall(l,0,0,0));
+        lua_sethook(l,nullptr,0,0);
+        config_=nullptr;
+        return std::move(document_);
+    }
+
+    void finishLoading() noexcept {reader_=nullptr;resolve_=nullptr;}
+    bool hasCallbacks() const noexcept {return !refs_.empty();}
+
+    void beginFrame(const SkinDataSnapshot* snapshot,double sceneSeconds,const BeatorajaTimerAges& ages) noexcept override {
+        snapshot_=snapshot;
+        sceneSeconds_=sceneSeconds;
+        ages_=ages;
+        if(!disabled_)startBudget(100000,std::chrono::milliseconds(2));
+    }
+
+    SkinValue evaluate(int callback) noexcept override {
+        if(disabled_||callback<=0||std::size_t(callback)>refs_.size())return {};
+        if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return {};}
+        auto* l=lua_.get();
+        lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
+        if(lua_pcall(l,0,1,0)!=LUA_OK){
+            disable(lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):"Lua callback failed");
+            lua_pop(l,1);
+            return {};
+        }
+        SkinValue out;
+        try {
+            switch(lua_type(l,-1)){
+            case LUA_TBOOLEAN:out=bool(lua_toboolean(l,-1));break;
+            case LUA_TNUMBER:
+                if(lua_isinteger(l,-1))out=std::int64_t(lua_tointeger(l,-1));
+                else if(const auto n=lua_tonumber(l,-1);std::isfinite(n))out=n;
+                break;
+            case LUA_TSTRING:{
+                std::size_t size{};
+                const auto* text=lua_tolstring(l,-1,&size);
+                if(size<=8192){
+                    std::string value(text,size);
+                    (void)detail::wide(value,"Lua callback");
+                    out=std::move(value);
+                }
+                break;
+            }
+            }
+        } catch(...) {disable("Invalid Lua callback result");}
+        lua_pop(l,1);
+        if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return {};}
+        return out;
+    }
+
+    void endFrame() noexcept override {
+        lua_sethook(lua_.get(),nullptr,0,0);
+        snapshot_=nullptr;
+    }
+
+private:
+    static Vm& self(lua_State* l) noexcept {return **static_cast<Vm**>(lua_getextraspace(l));}
+
+    static int initialize(lua_State* l) {
+        for(const auto& lib:{luaL_Reg{"_G",luaopen_base},luaL_Reg{LUA_TABLIBNAME,luaopen_table},
+                luaL_Reg{LUA_STRLIBNAME,luaopen_string},luaL_Reg{LUA_MATHLIBNAME,luaopen_math},
+                luaL_Reg{LUA_UTF8LIBNAME,luaopen_utf8}}){
+            luaL_requiref(l,lib.name,lib.func,1);
+            lua_pop(l,1);
+        }
+        // Protected calls could catch the instruction hook. File loading and
+        // user metatables (including finalizers) are kept out of this VM.
+        for(const char* name:{"load","loadfile","dofile","print","warn","collectgarbage",
+                              "getmetatable","setmetatable","pcall","xpcall"}){
+            lua_pushnil(l);lua_setglobal(l,name);
+        }
+        lua_getglobal(l,"string");
+        // Pattern matching runs in native code outside the instruction hook.
+        for(const char* name:{"dump","find","match","gmatch","gsub"}){
+            lua_pushnil(l);lua_setfield(l,-2,name);
+        }
+        lua_pop(l,1);
+        lua_pushcfunction(l,requireModule);lua_setglobal(l,"require");
+        lua_newtable(l);
+        for(const auto& fn:stateFunctions){lua_pushcfunction(l,fn.func);lua_setfield(l,-2,fn.name);}
+        lua_pushinteger(l,timerOff);lua_setfield(l,-2,"timer_off_value");
+        lua_pushvalue(l,-1);lua_setglobal(l,"main_state");
+        self(l).mainStateRef_=luaL_ref(l,LUA_REGISTRYINDEX);
+        lua_newtable(l);
+        self(l).modulesRef_=luaL_ref(l,LUA_REGISTRYINDEX);
+        lua_newtable(l);
+        for(const auto& fn:timerFunctions){lua_pushcfunction(l,fn.func);lua_setfield(l,-2,fn.name);}
+        self(l).timerUtilRef_=luaL_ref(l,LUA_REGISTRYINDEX);
+        return 0;
+    }
+
+    static int requireModule(lua_State* l) {
+        std::size_t size{};
+        const auto* text=luaL_checklstring(l,1,&size);
+        const std::string_view name(text,size);
+        if(name.empty()||name.size()>256||name.find('\0')!=std::string_view::npos)
+            return luaL_error(l,"Invalid Lua module name");
+        auto& vm=self(l);
+        if(name=="main_state"){lua_rawgeti(l,LUA_REGISTRYINDEX,vm.mainStateRef_);return 1;}
+        if(name=="timer_util"){lua_rawgeti(l,LUA_REGISTRYINDEX,vm.timerUtilRef_);return 1;}
+        lua_rawgeti(l,LUA_REGISTRYINDEX,vm.modulesRef_);
+        lua_pushvalue(l,1);lua_rawget(l,-2);
+        if(!lua_isnil(l,-1))return 1;
+        lua_pop(l,1);
+        if(!vm.reader_)return luaL_error(l,"Lua modules must be loaded while loading the skin");
+        if(vm.activeModules_.size()>=32)return luaL_error(l,"Lua module depth limit exceeded");
+        if(std::find(vm.activeModules_.begin(),vm.activeModules_.end(),name)!=vm.activeModules_.end())
+            return luaL_error(l,"Lua module cycle: %s",name.data());
+        try {
+            const auto [label,bytes]=(*vm.reader_)(name);
+            vm.compile(label,bytes);
+        } catch(const detail::Failure& e) {
+            vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.error.message.c_str());
+        } catch(const std::exception& e) {
+            vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.what());
+        }
+        vm.activeModules_.push_back(name);
+        const int status=lua_pcall(l,0,1,0);
+        vm.activeModules_.pop_back();
+        if(status!=LUA_OK)return lua_error(l);
+        if(lua_isnil(l,-1)){lua_pop(l,1);lua_pushboolean(l,1);}
+        lua_pushvalue(l,1);lua_pushvalue(l,-2);lua_rawset(l,-4);
+        return 1;
+    }
+
+    static int getPath(lua_State* l) {
+        auto& vm=self(l);
+        if(!vm.resolve_)return luaL_error(l,"Skin paths can only be resolved while loading the skin");
+        std::size_t size{};
+        const auto* path=luaL_checklstring(l,1,&size);
+        try {
+            const auto resolved=(*vm.resolve_)(std::string_view(path,size));
+            lua_pushlstring(l,resolved.data(),resolved.size());
+        } catch(const detail::Failure& e) {
+            vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.error.message.c_str());
+        } catch(const std::exception& e) {
+            vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.what());
+        }
+        return 1;
+    }
+
+    static int loadDocument(lua_State* l) {
+        auto& vm=self(l);
+        try {
+            if(vm.config_){
+                vm.push(*vm.config_);
+                lua_pushcfunction(l,getPath);lua_setfield(l,-2,"get_path");
+                lua_setglobal(l,"skin_config");
+                for(const auto& option:(*vm.config_)[L"enabled_options"].array)
+                    vm.options_.insert(static_cast<int>(option.number));
+            }
+            const auto [label,bytes]=(*vm.reader_)({});
+            vm.compile(label,bytes);
+            if(lua_pcall(l,0,1,0)!=LUA_OK)return lua_error(l);
+            if(!lua_istable(l,-1))return luaL_error(l,"Lua skin must return a table");
+            vm.document_.type=T::Object;
+            const auto read=[&](const char* name) {
+                lua_pushstring(l,name);lua_rawget(l,-2);
+                if(!lua_isnil(l,-1))vm.document_.object.emplace(detail::wide(name,"Lua field"),vm.project(-1,0));
+                lua_pop(l,1);
+            };
+            for(const char* name:{"type","name","author","w","h","property","filepath","offset"})read(name);
+            if(vm.config_)for(const char* name:{"source","image","value","text","destination","note","bga"})read(name);
+        } catch(const detail::Failure& e) {
+            vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.error.message.c_str());
+        } catch(const std::exception& e) {
+            vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.what());
+        }
+        return 0;
+    }
+
+    void push(const J& value) {
+        auto* l=lua_.get();
+        luaL_checkstack(l,4,"skin_config");
+        switch(value.type){
+        case T::Object:
+            lua_createtable(l,0,int(value.object.size()));
+            for(const auto& [key,child]:value.object){push(child);lua_setfield(l,-2,detail::utf8(key).c_str());}
+            break;
+        case T::Array:
+            lua_createtable(l,int(value.array.size()),0);
+            for(std::size_t i=0;i<value.array.size();++i){push(value.array[i]);lua_rawseti(l,-2,i+1);}
+            break;
+        case T::String:{
+            const auto encoded=detail::utf8(value.string);lua_pushlstring(l,encoded.data(),encoded.size());break;
+        }
+        case T::Boolean:lua_pushboolean(l,value.boolean);break;
+        case T::Number:
+            if(value.number>=INT_MIN&&value.number<=INT_MAX&&std::trunc(value.number)==value.number)
+                lua_pushinteger(l,static_cast<lua_Integer>(value.number));
+            else lua_pushnumber(l,value.number);
+            break;
+        default:lua_pushnil(l);break;
+        }
+    }
+
+    std::wstring projectString(int index) {
+        std::size_t size{};
+        const auto* text=lua_tolstring(lua_.get(),index,&size);
+        if(size>limits_.jsonBytes-projectedBytes_)
+            detail::fail(ErrorCode::LimitExceeded,"Lua","Expanded Lua string byte limit exceeded");
+        projectedBytes_+=size;
+        return detail::wide(std::string(text,size),"Lua string");
+    }
+
+    J project(int index,unsigned depth) {
+        auto* l=lua_.get();
+        if(depth>=std::min(64u,limits_.jsonDepth)||++nodes_>limits_.jsonNodes||Clock::now()>=deadline_)
+            detail::fail(ErrorCode::LimitExceeded,"Lua","Lua table expansion limit exceeded");
+        J result;
+        switch(lua_type(l,index)){
+        case LUA_TNUMBER:
+            result.number=lua_tonumber(l,index);
+            if(!std::isfinite(result.number))detail::fail(ErrorCode::InvalidModel,"Lua","Non-finite skin number");
+            result.type=T::Number;break;
+        case LUA_TSTRING:result.type=T::String;result.string=projectString(index);break;
+        case LUA_TBOOLEAN:result.type=T::Boolean;result.boolean=lua_toboolean(l,index)!=0;break;
+        case LUA_TFUNCTION:{
+            if(!config_)break;
+            if(refs_.size()>=16384)detail::fail(ErrorCode::LimitExceeded,"Lua","Too many Lua callbacks");
+            lua_pushvalue(l,index);
+            refs_.push_back(luaL_ref(l,LUA_REGISTRYINDEX));
+            J id;id.type=T::Number;id.number=double(refs_.size());
+            result.type=T::Object;result.object.emplace(callbackKey,std::move(id));break;
+        }
+        case LUA_TTABLE:{
+            luaL_checkstack(l,4,"skin table");
+            index=lua_absindex(l,index);
+            const auto table=lua_topointer(l,index);
+            if(std::find(tables_.begin(),tables_.end(),table)!=tables_.end())
+                detail::fail(ErrorCode::InvalidModel,"Lua","Cyclic skin table");
+            tables_.push_back(table);
+            std::map<lua_Integer,J> array;
+            lua_pushnil(l);
+            while(lua_next(l,index)){
+                if(Clock::now()>=deadline_)detail::fail(ErrorCode::LimitExceeded,"Lua","Lua table expansion time exceeded");
+                if(lua_type(l,-2)==LUA_TSTRING){
+                    auto key=projectString(-2);
+                    if(key.starts_with(L"__soluthm_"))detail::fail(ErrorCode::InvalidModel,"Lua","Reserved skin table key");
+                    result.object.emplace(std::move(key),project(-1,depth+1));
+                } else if(lua_isinteger(l,-2)&&lua_tointeger(l,-2)>0) {
+                    const auto key=lua_tointeger(l,-2);
+                    if(key>limits_.jsonNodes)detail::fail(ErrorCode::LimitExceeded,"Lua","Lua array index limit exceeded");
+                    array.emplace(key,project(-1,depth+1));
+                }
+                lua_pop(l,1);
+            }
+            tables_.pop_back();
+            if(result.object.empty()){
+                result.type=T::Array;
+                // Preserve array indices used by note sets and atlas frames.
+                if(!array.empty()){
+                    const auto length=static_cast<std::size_t>(array.rbegin()->first);
+                    const auto holes=length-array.size();
+                    if(holes>limits_.jsonNodes-nodes_)detail::fail(ErrorCode::LimitExceeded,"Lua","Lua array size limit exceeded");
+                    nodes_+=holes;result.array.resize(length);
+                    for(auto& [key,value]:array)result.array[static_cast<std::size_t>(key-1)]=std::move(value);
+                }
+            } else {
+                result.type=T::Object;
+                for(auto& [key,value]:array)result.object.emplace(std::to_wstring(key),std::move(value));
+            }
+            break;
+        }
+        default:break;
+        }
+        return result;
+    }
+
+    void compile(const std::string& label,const Bytes& bytes) {
+        const auto skip=bytes.size()>=3&&bytes[0]==0xef&&bytes[1]==0xbb&&bytes[2]==0xbf?3u:0u;
+        const char* text=bytes.empty()?"":reinterpret_cast<const char*>(bytes.data()+skip);
+        check(luaL_loadbufferx(lua_.get(),text,bytes.size()-skip,("@"+label).c_str(),"t"));
+        if(Clock::now()>=deadline_)detail::fail(ErrorCode::LimitExceeded,label,"Lua load time limit exceeded");
+    }
+
+    void check(int status) {
+        if(status==LUA_OK)return;
+        if(loadError_)std::rethrow_exception(loadError_);
+        const auto* message=lua_type(lua_.get(),-1)==LUA_TSTRING?lua_tostring(lua_.get(),-1):nullptr;
+        const auto code=budgetExceeded_||status==LUA_ERRMEM?ErrorCode::LimitExceeded:ErrorCode::InvalidJson;
+        detail::fail(code,"Lua",message?message:"Lua evaluation failed");
+    }
+
+    void startBudget(int instructions,Clock::duration duration) noexcept {
+        remaining_=instructions;deadline_=Clock::now()+duration;budgetExceeded_=false;
+        lua_sethook(lua_.get(),hook,LUA_MASKCOUNT,hookInterval);
+    }
+    static void hook(lua_State* l,lua_Debug*) {
+        auto& vm=self(l);
+        vm.remaining_-=hookInterval;
+        if(vm.remaining_>0&&Clock::now()<vm.deadline_)return;
+        vm.budgetExceeded_=true;
+        luaL_error(l,"Lua instruction or time limit exceeded");
+    }
+    void disable(const char* error) noexcept {
+        disabled_=true;
+        OutputDebugStringA("Beatoraja Lua callbacks disabled: ");
+        if(error)OutputDebugStringA(error);
+        OutputDebugStringA("\n");
+    }
+
+    static std::string_view stringArg(lua_State* l) noexcept {
+        std::size_t size{};
+        const auto* text=lua_type(l,1)==LUA_TSTRING?lua_tolstring(l,1,&size):nullptr;
+        return text?std::string_view(text,size):std::string_view{};
+    }
+    static int idArg(lua_State* l) noexcept {
+        int valid{};
+        const auto value=lua_tointegerx(l,1,&valid);
+        return valid&&value>=INT_MIN&&value<=INT_MAX?static_cast<int>(value):INT_MIN;
+    }
+    const SkinValue& stateValue(std::string_view name) const noexcept {
+        static const SkinValue missing;
+        const auto* binding=SkinBindingRegistry::find(name);
+        return snapshot_&&binding?snapshot_->value(binding->id):missing;
+    }
+    static double numeric(const SkinValue& value) noexcept {
+        if(const auto* number=std::get_if<double>(&value))return *number;
+        if(const auto* number=std::get_if<std::int64_t>(&value))return static_cast<double>(*number);
+        return 0;
+    }
+    double timerAge(int id) const noexcept {
+        if(id==0)return sceneSeconds_;
+        const auto it=std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),id);
+        return it==beatorajaTimerIds.end()?-1:ages_[it-beatorajaTimerIds.begin()];
+    }
+    static int option(lua_State* l) {
+        const auto& vm=self(l);
+        const auto id=idArg(l);
+        bool value=false;
+        if(id>=900&&id<1000)value=vm.options_.contains(id);
+        else if(id>-1000&&id<=-900)value=!vm.options_.contains(-id);
+        else if(const auto* flag=std::get_if<bool>(&vm.stateValue(stringArg(l))))value=*flag;
+        lua_pushboolean(l,value);return 1;
+    }
+    static int number(lua_State* l) {
+        const auto name=stringArg(l);
+        const auto& value=self(l).stateValue(name.empty()?numberBinding(idArg(l)):name);
+        if(const auto* v=std::get_if<std::int64_t>(&value))lua_pushinteger(l,*v);
+        else lua_pushinteger(l,0);
+        return 1;
+    }
+    static int floatNumber(lua_State* l) {
+        const auto name=stringArg(l);
+        lua_pushnumber(l,numeric(self(l).stateValue(name.empty()?numberBinding(idArg(l)):name)));
+        return 1;
+    }
+    static int text(lua_State* l) {
+        const auto name=stringArg(l);
+        const auto* value=std::get_if<std::string>(&self(l).stateValue(name.empty()?textBinding(idArg(l)):name));
+        if(value)lua_pushlstring(l,value->data(),value->size());
+        else lua_pushliteral(l,"");
+        return 1;
+    }
+    lua_Integer nowMicros() const noexcept {return static_cast<lua_Integer>(sceneSeconds_*1e6);}
+    lua_Integer timerStart(int id) const noexcept {
+        const auto age=timerAge(id);
+        return age<0?timerOff:static_cast<lua_Integer>((sceneSeconds_-age)*1e6);
+    }
+    static int now(lua_State* l) {lua_pushinteger(l,self(l).nowMicros());return 1;}
+    static int timer(lua_State* l) {
+        lua_pushinteger(l,self(l).timerStart(idArg(l)));return 1;
+    }
+    static int timerOn(lua_State* l){lua_pushboolean(l,self(l).timerAge(idArg(l))>=0);return 1;}
+    static int timerIsOff(lua_State* l){lua_pushboolean(l,self(l).timerAge(idArg(l))<0);return 1;}
+    static int elapsed(lua_State* l){const auto age=self(l).timerAge(idArg(l));lua_pushinteger(l,age<0?-1:static_cast<lua_Integer>(age*1e6));return 1;}
+    static int elapsedMs(lua_State* l){const auto age=self(l).timerAge(idArg(l));lua_pushinteger(l,age<0?-1:static_cast<lua_Integer>(age*1000));return 1;}
+    static int elapsedSeconds(lua_State* l){lua_pushnumber(l,self(l).timerAge(idArg(l)));return 1;}
+    inline static const luaL_Reg stateFunctions[]{
+        {"option",option},{"number",number},{"float_number",floatNumber},{"text",text},
+        {"time",now},{"timer",timer},{"timer_is_on",timerOn},{"timer_is_off",timerIsOff},
+        {"timer_elapsed",elapsed},{"timer_elapsed_ms",elapsedMs},{"timer_elapsed_seconds",elapsedSeconds}};
+    static int timerFunction(lua_State* l) {
+        lua_pushinteger(l,idArg(l));
+        lua_pushcclosure(l,[](lua_State* state){
+            lua_pushinteger(state,self(state).timerStart(static_cast<int>(lua_tointeger(state,lua_upvalueindex(1)))));
+            return 1;
+        },1);
+        return 1;
+    }
+    static int observeBoolean(lua_State* l) {
+        luaL_checktype(l,1,LUA_TFUNCTION);
+        lua_pushvalue(l,1);lua_pushinteger(l,timerOff);
+        lua_pushcclosure(l,[](lua_State* state){
+            lua_pushvalue(state,lua_upvalueindex(1));
+            lua_call(state,0,1);
+            const bool on=lua_toboolean(state,-1)!=0;
+            auto value=lua_tointeger(state,lua_upvalueindex(2));
+            if(!on)value=timerOff;
+            else if(value==timerOff)value=self(state).nowMicros();
+            lua_pushinteger(state,value);lua_copy(state,-1,lua_upvalueindex(2));
+            return 1;
+        },2);
+        return 1;
+    }
+    static int timerValueOn(lua_State* l){lua_pushboolean(l,luaL_checkinteger(l,1)!=timerOff);return 1;}
+    static int timerValueOff(lua_State* l){lua_pushboolean(l,luaL_checkinteger(l,1)==timerOff);return 1;}
+    static int timerValueAge(lua_State* l){
+        const auto value=luaL_checkinteger(l,1);
+        const auto now=self(l).nowMicros();
+        // Unsigned subtraction avoids signed overflow for a script-supplied timestamp.
+        lua_pushinteger(l,value==timerOff?0:static_cast<lua_Integer>(lua_Unsigned(now)-lua_Unsigned(value)));
+        return 1;
+    }
+    inline static const luaL_Reg timerFunctions[]{
+        {"timer_function",timerFunction},{"timer_observe_boolean",observeBoolean},
+        {"is_timer_on",timerValueOn},{"is_timer_off",timerValueOff},{"now_timer",timerValueAge}};
+
+    Limits limits_;
+    const ReadLuaScript* reader_;
+    const ResolveLuaPath* resolve_;
+    LuaMemory memory_;
+    std::unique_ptr<lua_State,decltype(&lua_close)> lua_;
+    std::vector<int> refs_;
+    int modulesRef_{},mainStateRef_{},timerUtilRef_{};
+    std::set<int> options_;
+    const J* config_{};
+    J document_;
+    std::vector<std::string_view> activeModules_;
+    std::vector<const void*> tables_;
+    std::size_t nodes_{},projectedBytes_{};
+    std::exception_ptr loadError_;
+    Clock::time_point deadline_;
+    int remaining_{};
+    bool budgetExceeded_{},disabled_{};
+    const SkinDataSnapshot* snapshot_{};
+    double sceneSeconds_{};
+    BeatorajaTimerAges ages_{-1,-1,-1};
+};
+}
+
+LuaSkinDocument executeSkin(const Limits& limits,const ReadLuaScript& read,
+                            const BuildLuaConfig& build,const ResolveLuaPath& resolve) {
+    J header;
+    {
+        Vm vm(limits,read,resolve);
+        header=vm.load(nullptr);
+    }
+    const auto config=build(header);
+    auto runtime=std::make_shared<Vm>(limits,read,resolve);
+    auto root=runtime->load(&config);
+    root.object.merge(header.object);
+    runtime->finishLoading();
+    const bool callbacks=runtime->hasCallbacks();
+    return {std::move(root),callbacks?std::move(runtime):nullptr};
+}
+
+int luaCallback(const J& value) noexcept {
+    if(value.type!=T::Object)return 0;
+    const auto id=value[callbackKey].num();
+    return id>=1&&id<=16384?static_cast<int>(id):0;
+}
+}

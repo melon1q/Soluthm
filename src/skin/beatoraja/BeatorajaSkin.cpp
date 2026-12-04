@@ -1,5 +1,6 @@
 #include "skin/beatoraja/BeatorajaSkin.h"
 #include "skin/beatoraja/LuaSkinTable.h"
+#include "skin/beatoraja/LuaExecution.h"
 #include "skin/SkinInternal.h"
 #include <windows.h>
 #include <algorithm>
@@ -227,6 +228,24 @@ public:
           remainingBytes_(limits.totalBytes) {}
 
     J read(std::vector<std::string>& notes) {
+        auto optionsFile=*entry_;
+        optionsFile+=L".options.json";
+        if(std::filesystem::exists(optionsFile))return execute(notes,optionsFile);
+        const auto previousNotes=notes.size();
+        try {
+            return readDeclarative(notes);
+        } catch(const detail::Failure& error) {
+            const auto& info=error.error;
+            if(info.code!=ErrorCode::NotFound&&
+               (info.code!=ErrorCode::InvalidJson||!info.message.starts_with("Lua table at character")))throw;
+        }
+        modules_.clear();active_.clear();config_.reset();
+        remainingBytes_=limits_.totalBytes;
+        notes.resize(previousNotes);
+        return execute(notes,{});
+    }
+
+    J readDeclarative(std::vector<std::string>& notes) {
         const auto document = resolve(parseFile(entry_), 0);
         if (!document || document->literal.type != T::Object)
             detail::fail(ErrorCode::InvalidManifest, label(*entry_), "Lua skin must return a named table");
@@ -287,6 +306,15 @@ public:
 
     std::filesystem::path asset(const J& source) const {
         const auto& name = source[L"path"].string;
+        if(executable&&name.find(L'*')!=std::wstring::npos){
+            J alias=source;
+            auto& pattern=alias.object[L"path"].string;
+            std::replace(pattern.begin(),pattern.end(),L'\\',L'/');
+            if(const auto found=pathChoices_.find(pattern);found!=pathChoices_.end()){
+                auto& def=alias.object[L"def"];def.type=T::String;def.string=found->second;
+            }
+            return selectFile(alias);
+        }
         if (!relativeLuaPath(name)) return {};
         return luaPath(root_, root_ / source[L"__soluthm_lua_origin"].string / name);
     }
@@ -295,9 +323,103 @@ public:
         return read(asset, limits_.fileBytes);
     }
 
-    std::size_t fileCount() const { return modules_.size(); }
+    std::size_t fileCount() const {return modules_.size()+scripts_.size();}
+    std::shared_ptr<LuaCallbacks> callbacks;
+    std::set<int> selectedOptions;
+    bool executable{};
 
 private:
+    J execute(std::vector<std::string>& notes,const std::filesystem::path& optionsFile) {
+        executable=true;
+        J settings;
+        if(!optionsFile.empty()){
+            const auto path=luaPath(root_,optionsFile);
+            if(path.empty())detail::fail(ErrorCode::UnsafePath,label(optionsFile),"Lua options file must be inside the skin folder");
+            settings=detail::json(read(path,limits_.jsonBytes),label(path),limits_);
+            if(settings.type!=T::Object)detail::fail(ErrorCode::InvalidJson,label(path),"Expected a Lua options object");
+        }
+        std::map<std::wstring,std::wstring> choices;
+        const auto resolve=[&](std::string_view name) {
+            J file;file.type=T::Object;
+            auto& pattern=file.object[L"path"];pattern.type=T::String;pattern.string=detail::wide(std::string(name),"Lua path");
+            std::replace(pattern.string.begin(),pattern.string.end(),L'\\',L'/');
+            if(const auto chosen=choices.find(pattern.string);chosen!=choices.end()){
+                auto& def=file.object[L"def"];def.type=T::String;def.string=chosen->second;
+            }
+            const auto resolved=selectFile(file);
+            return resolved.empty()?std::string{}:utf8(resolved.lexically_relative(root_).generic_wstring());
+        };
+        auto result=executeSkin(limits_,[&](std::string_view name){return readScript(name);},
+            [&](const J& header) {
+                J config;config.type=T::Object;
+                for(const auto* name:{L"option",L"file_path",L"offset"})config.object[name].type=T::Object;
+                auto& enabled=config.object[L"enabled_options"];enabled.type=T::Array;
+                auto& options=config.object[L"option"].object;
+                auto& files=config.object[L"file_path"].object;
+                auto& offsets=config.object[L"offset"].object;
+                for(const auto& property:header[L"property"].array) {
+                    const auto& name=property[L"name"].string;
+                    const auto& choice=settings[L"option"][name];
+                    const J* item=defaultOption(property);
+                    for(const auto& candidate:property[L"item"].array)
+                        if((choice.type==T::String&&choice.string==candidate[L"name"].string)||
+                           (choice.type==T::Number&&integer(choice)==integer(candidate[L"op"]))) {item=&candidate;break;}
+                    if(!item)continue;
+                    J value;value.type=T::Number;value.number=integer((*item)[L"op"]);
+                    selectedOptions.insert(static_cast<int>(value.number));
+                    if(!name.empty())options.try_emplace(name,value);
+                    enabled.array.push_back(std::move(value));
+                }
+                for(auto file:header[L"filepath"].array){
+                    const auto& name=file[L"name"].string;
+                    if(name.empty()||files.contains(name))continue;
+                    const auto& choice=settings[L"file_path"][name];
+                    if(choice.type==T::String)file.object[L"def"]=choice;
+                    const auto selected=selectFile(file);
+                    if(selected.empty()){notes.push_back("Lua file option unavailable: "+utf8(name));continue;}
+                    auto pattern=file[L"path"].string;
+                    std::replace(pattern.begin(),pattern.end(),L'\\',L'/');
+                    choices[pattern]=selected.filename().wstring();
+                    auto& value=files[name];value.type=T::String;
+                    value.string=selected.lexically_relative(root_).generic_wstring();
+                }
+                for(const auto& offset:header[L"offset"].array){
+                    const auto& name=offset[L"name"].string;
+                    if(name.empty()||offsets.contains(name))continue;
+                    auto& row=offsets[name];row.type=T::Object;
+                    for(const auto* key:{L"x",L"y",L"w",L"h",L"r",L"a"}){
+                        auto& value=row.object[key];value.type=T::Number;
+                        if(offset[key].boolean)value.number=std::clamp(settings[L"offset"][name][key].num(),-1000000.0,1000000.0);
+                    }
+                }
+                return config;
+            },resolve);
+        pathChoices_=std::move(choices);
+        callbacks=std::move(result.callbacks);
+        return std::move(result.root);
+    }
+
+    std::pair<std::string,Bytes> readScript(std::string_view name) {
+        std::filesystem::path path;
+        if(name.empty())path=luaPath(root_,*entry_);
+        else {
+            auto module=detail::wide(std::string(name),"Lua module");
+            if(module.empty()||module.size()>256||module.front()==L'.'||module.back()==L'.'||
+               module.find(L"..")!=std::wstring::npos||
+               std::any_of(module.begin(),module.end(),[](wchar_t c){
+                   return c!=L'.'&&c!=L'_'&&c!=L'-'&&!iswalnum(c);
+               }))detail::fail(ErrorCode::UnsafePath,label(*entry_),"Invalid Lua module name");
+            std::replace(module.begin(),module.end(),L'.',L'/');
+            path=luaPath(root_,root_/(module+L".lua"));
+            if(path.empty())path=luaPath(root_,root_/module/L"init.lua");
+        }
+        if(path.empty())detail::fail(ErrorCode::NotFound,label(*entry_),"Local Lua script not found: "+std::string(name));
+        if(const auto cached=scripts_.find(path);cached!=scripts_.end())return {label(path),cached->second};
+        if(scripts_.size()>=limits_.files)detail::fail(ErrorCode::LimitExceeded,label(path),"Lua script count limit exceeded");
+        auto [stored,inserted]=scripts_.emplace(path,read(path,limits_.jsonBytes));
+        return {label(path),stored->second};
+    }
+
     std::string label(const std::filesystem::path& file) const {
         return utf8(file.lexically_relative(root_).generic_wstring());
     }
@@ -439,6 +561,8 @@ private:
     std::shared_ptr<const std::filesystem::path> entry_;
     std::uint64_t remainingBytes_;
     std::map<std::filesystem::path, LuaNode> modules_;
+    std::map<std::filesystem::path,Bytes> scripts_;
+    std::map<std::wstring,std::wstring> pathChoices_;
     std::vector<std::filesystem::path> active_;
     LuaNode config_;
     std::size_t nodes_{}, evaluations_{}, expandedChars_{};
@@ -594,9 +718,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         // Custom options: the default ("def") item, else the first one, is selected.
         Includes includes(file, limits, notes, !lua);
         const auto properties = includes.expand(root[L"property"], file, true);
-        for (const auto& property : properties.array) {
+        if(lua&&lua->executable)includes.selected=lua->selectedOptions;
+        else for (const auto& property : properties.array)
             if (const auto* chosen = defaultOption(property)) includes.selected.insert(integer((*chosen)[L"op"]));
-        }
         for (const auto* field : {L"filepath", L"source", L"image", L"value", L"text", L"destination"})
             root.object[field] = includes.expand(root[field], file, true);
         root.object[L"note"] = includes.expand(root[L"note"], file, false);
@@ -608,6 +732,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         }
 
         SkinPackage package;
+        if(lua)package.lua=lua->callbacks;
         auto& m = package.manifest;
         m.format = "Soluthm.Skin";
         m.formatVersion = 1;
@@ -615,7 +740,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         m.name = bounded(root[L"name"].string, utf8(file.stem().wstring()).empty() ? "beatoraja skin" : utf8(file.stem().wstring()));
         m.author = bounded(root[L"author"].string, "unknown");
         m.skinVersion = "1.0.0";
-        m.description = lua ? "Converted from a declarative beatoraja Lua play skin" : "Converted from a beatoraja JSON play skin";
+        m.description = lua ? "Converted from a beatoraja Lua play skin" : "Converted from a beatoraja JSON play skin";
         m.resolution = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
         m.supportedScreens = {ScreenKind::Play};
 
@@ -716,7 +841,12 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
 
             // Option conditions: custom options (900-999) are evaluated; game-state options are ignored (treated as true).
             bool visible = true;
+            LuaElementCallbacks callbacks;
+            const auto callback=[&](const J& value){return package.lua?luaCallback(value):0;};
+            if(const auto draw=callback(destination[L"draw"]);draw)callbacks.conditions.push_back(draw);
+            if(destination[L"draw"].type==T::Boolean&&!destination[L"draw"].boolean)continue;
             for (const auto& op : destination[L"op"].array) {
+                if(const auto fn=callback(op);fn){callbacks.conditions.push_back(fn);continue;}
                 const int value = integer(op);
                 if ((value >= 900 && value < 1000) || (value <= -900 && value > -1000))
                     visible &= value > 0 ? includes.selected.contains(value) : !includes.selected.contains(-value);
@@ -730,6 +860,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             }
             const auto keyframes = frames(destination[L"dst"]);
             if (keyframes.empty()) { note("no dst keyframes"); continue; }
+            callbacks.timer=callback(destination[L"timer"]);
             const int timer = integer(destination[L"timer"], 0);
             if (timer != 0 && timer != 40 && timer != 41 && timer != 46) { note("event timer " + std::to_string(timer) + " is not supported"); continue; }
 
@@ -739,7 +870,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             const bool bga = !bgaId.empty() && id == bgaId;
             if (bga) {
                 if (hasBgaViewport) { note("additional BGA destination is not supported"); continue; }
-                if (timer != 0) { note("BGA destination timer is not supported"); continue; }
+                if (timer != 0||callbacks.timer||!callbacks.conditions.empty()) { note("BGA destination timer or callback is not supported"); continue; }
                 e.id = "play-bga-viewport";
                 e.kind = ElementKind::Box;
                 e.boxMode = "solid";
@@ -777,12 +908,14 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                         e.sprite = SpriteGrid{static_cast<unsigned>(source.width), static_cast<unsigned>(source.height),
                                               static_cast<unsigned>(columns), static_cast<unsigned>(rows)};
                         e.spritePlayback = SpritePlayback{cycle / 1000.0, std::max(0, imageTimer)};
+                        callbacks.spriteTimer=callback(def[L"timer"]);
                     }
                 }
             } else if (const auto value = values.find(id); value != values.end()) {
                 const J& def = *value->second;
+                callbacks.value=callback(def[L"value"]);
                 const auto binding = numberBinding(integer(def[L"ref"], -1));
-                if (!*binding) { note("number ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
+                if (!*binding&&!callbacks.value) { note("number ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
                 e.kind = ElementKind::Number;
                 e.binding = binding;
                 e.defaultValue = std::int64_t{0};
@@ -793,9 +926,10 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 note("number digits use a system font instead of digit images");
             } else if (const auto text = texts.find(id); text != texts.end()) {
                 const J& def = *text->second;
+                callbacks.value=callback(def[L"value"]);
                 const auto binding = textBinding(integer(def[L"ref"], -1));
                 const auto constant = def[L"constantText"].string;
-                if (!*binding && constant.empty()) { note("text ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
+                if (!*binding && constant.empty()&&!callbacks.value) { note("text ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
                 e.kind = ElementKind::Text;
                 e.binding = binding;
                 e.text = utf8(constant.size() > 4000 ? constant.substr(0, 4000) : constant);
@@ -855,7 +989,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 auto& list = e.extensions.object[L"animations"];
                 e.extensions.type = T::Object;
                 list.type = T::Array;
-                const bool loop = timer == 0 && integer(destination[L"loop"], -1) >= 0;
+                const bool loop = timer == 0 && !callbacks.timer && integer(destination[L"loop"], -1) >= 0;
                 for (auto& [name, keys] : tracks) {
                     if (std::all_of(keys.begin(), keys.end(), [&](const auto& k) { return std::abs(k.second - keys.front().second) < 1e-6; })) continue;
                     if (keys.size() > 256) keys.resize(256);
@@ -881,7 +1015,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 if (list.array.empty()) { e.extensions = {}; }
                 else if (list.array.size() > 64) list.array.resize(64);
             }
-            if (timer != 0) {
+            if (timer != 0||callbacks.timer) {
                 e.extensions.type = T::Object;
                 const auto setNumber = [&](const wchar_t* name, double number) {
                     auto& field = e.extensions.object[name];
@@ -895,6 +1029,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             }
             // Preserve the note object's position in destination order for both render paths.
             if (screen.playfield) e.afterPlayfield = true;
+            if(callbacks.value||callbacks.timer||callbacks.spriteTimer||!callbacks.conditions.empty())e.lua=std::move(callbacks);
             screen.elements.push_back(std::move(e));
             ++index;
         }

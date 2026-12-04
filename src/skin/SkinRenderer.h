@@ -1,6 +1,7 @@
 #pragma once
 #include "SkinPackage.h"
 #include "SkinData.h"
+#include "beatoraja/LuaExecution.h"
 #include "GearMode.h"
 #include <d2d1.h>
 #include <array>
@@ -8,8 +9,6 @@
 #include <string>
 
 namespace soluthm::skin {
-inline constexpr std::array<int,3> beatorajaTimerIds{40, 41, 46};
-using BeatorajaTimerAges = std::array<double,beatorajaTimerIds.size()>;
 // suppressNativeGear: the skin has no gear for this key mode; hide its (7K) native gear parts instead of
 // drawing them unattached, so the engine deck is shown alone.
 struct SkinGearState { bool active{}; bool suppressNativeGear{}; int mode{}; int position=1; bool mirrorUi{}; std::uint32_t judgementColor=RGB(74,222,128); double judgementScale=1; double centerX{},lineY{},gauge=20,speed=1,rotation{};
