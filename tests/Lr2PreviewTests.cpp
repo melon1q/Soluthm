@@ -1,4 +1,5 @@
 #include "skin/lr2/Lr2SoundSet.h"
+#include "skin/lr2/Lr2SkinLibrary.h"
 #include "skin/lr2/Lr2Preview.h"
 #include "skin/lr2/Lr2Thumbnail.h"
 #include "skin/lr2/Lr2Diagnostics.h"
@@ -849,6 +850,17 @@ int wmain(int argc,wchar_t** argv) try {
         SkinChoices choices;choices.files["BGM"]="b";
         files=readSoundSet(set,choices);
         require(files[at(bms::SystemSound::Select)].parent_path().filename()=="b","sound set choice");
+    }
+    {
+        // Themes: a folder directly under a skin root, merged across roots; the chosen variant is kept.
+        const std::vector<std::filesystem::path> roots{"C:/a/Skins","C:/a/Theme"};
+        const auto skin=[](const char* file,int type) {SkinEntry entry;entry.file=file;entry.header.type=type;return entry;};
+        const std::vector<SkinEntry> skins{skin("C:/a/Skins/One/play/b.lr2skin",0),skin("C:/a/Skins/One/play/a.lr2skin",0),
+            skin("C:/a/Theme/one/select.lr2skin",5),skin("C:/a/Skins/loose.lr2skin",5)};
+        require(themeNames(skins,roots).size()==1,"theme names");
+        require(themeSkin(skins,roots,L"One",0,{}).filename()=="a.lr2skin","theme first skin");
+        require(themeSkin(skins,roots,L"One",0,"C:/a/Skins/One/play/b.lr2skin").filename()=="b.lr2skin","theme keeps chosen skin");
+        require(themeSkin(skins,roots,L"One",5,{}).filename()=="select.lr2skin"&&themeSkin(skins,roots,L"One",6,{}).empty(),"theme screens");
     }
     const auto selectPath=path.parent_path()/"select.lr2skin";
     std::ofstream(selectPath)<<"#INFORMATION,5,Select test,Soluthm\n#IMAGE,../Shared/sheet.png\n"

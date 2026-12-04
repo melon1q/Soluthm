@@ -31,6 +31,8 @@ scrollbarvertical sliderbar:hover { background-color: #8a929a; }
 .skin-row { margin-bottom: 8px; margin-right: 20px; }
 .skin-row .value-box { background-color: #1e3a48; }
 .skin-row.focused .value-box { background-color: #2c6a80; }
+#theme-apply { height: 40px; line-height: 40px; margin: 4px 20px 8px 0; text-align: center; font-size: 18px; background-color: #3a4a78; color: #e8e8e5; cursor: pointer; }
+#theme-apply:hover { background-color: #4a5c90; }
 .label { width: 42%; text-align: left; font-size: 16px; white-space: nowrap; overflow: hidden; padding: 0 10px; }
 .value-box { flex: 1; display: flex; flex-direction: row; align-items: center; height: 100%; background-color: #3a2018; }
 .step { width: 40px; text-align: center; font-size: 18px; cursor: pointer; }

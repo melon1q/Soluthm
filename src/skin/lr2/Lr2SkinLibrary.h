@@ -36,4 +36,44 @@ inline std::vector<SkinEntry> findSkins(const std::filesystem::path& root,const 
     });
     return skins;
 }
+
+// A theme is a folder directly inside a skin root. Empty for a file that is not inside one.
+inline std::wstring themeName(const std::filesystem::path& file,const std::vector<std::filesystem::path>& roots) {
+    for(const auto& root:roots) {
+        if(root.empty())continue;
+        const auto relative=file.lexically_normal().lexically_relative(root.lexically_normal());
+        if(relative.empty()||*relative.begin()==L".."||!relative.has_parent_path())continue;
+        return relative.begin()->wstring();
+    }
+    return {};
+}
+// Every theme under the roots, once each whatever the letter case, in name order.
+inline std::vector<std::wstring> themeNames(const std::vector<SkinEntry>& skins,const std::vector<std::filesystem::path>& roots) {
+    std::vector<std::wstring> names;
+    for(const auto& skin:skins) {
+        auto name=themeName(skin.file,roots);
+        if(!name.empty()&&std::none_of(names.begin(),names.end(),[&](const auto& seen){return _wcsicmp(seen.c_str(),name.c_str())==0;}))
+            names.push_back(std::move(name));
+    }
+    std::sort(names.begin(),names.end(),[](const auto& a,const auto& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
+    return names;
+}
+// The theme's skin of one screen type: `current` when it already belongs to the theme, else the first by path,
+// from the first root that has one. Empty when the theme has none.
+inline std::filesystem::path themeSkin(const std::vector<SkinEntry>& skins,const std::vector<std::filesystem::path>& roots,
+    const std::wstring& theme,int type,const std::filesystem::path& current) {
+    const auto inTheme=[&](const std::filesystem::path& file,const std::vector<std::filesystem::path>& under) {
+        return _wcsicmp(themeName(file,under).c_str(),theme.c_str())==0;
+    };
+    if(!current.empty()&&inTheme(current,roots))
+        for(const auto& skin:skins)
+            if(skin.header.type==type&&_wcsicmp(skin.file.lexically_normal().c_str(),current.lexically_normal().c_str())==0)return skin.file;
+    for(const auto& root:roots) {
+        std::filesystem::path first;
+        for(const auto& skin:skins)
+            if(skin.header.type==type&&inTheme(skin.file,{root})&&(first.empty()||skin.file<first))first=skin.file;
+        if(!first.empty())return first;
+    }
+    return {};
+}
 }

@@ -810,13 +810,18 @@ offset	Judge Position	0,-20,0,0,0,0
 LR2 선곡 스킨의 스킨 선택 버튼(14)이 연다. beatoraja의 스킨 선택 화면처럼 생겼다. 코드는 `src/SkinSelectScreen.inl`,
 문서는 `Assets/UI/skinselect.rml`·`.rcss`, 미리보기는 `src/skin/lr2/Lr2Thumbnail.cpp`.
 
-- **왼쪽:** MUSIC SELECT, DECIDE, RESULT, SOUND SET, 7KEY, 14KEY, 5KEY, 10KEY, 9KEY를 고른다. Soluthm에 없는 화면(COURSE RESULT,
-  KEY CONFIG, SKIN SELECT, THEME, 배틀, 24KEY)은 회색으로 보이고 고를 수 없다.
+- **왼쪽:** MUSIC SELECT, DECIDE, RESULT, SOUND SET, THEME, 7KEY, 14KEY, 5KEY, 10KEY, 9KEY를 고른다. Soluthm에 없는 화면(COURSE RESULT,
+  KEY CONFIG, SKIN SELECT, 배틀, 24KEY)은 회색으로 보이고 고를 수 없다.
 - **가운데:** 그 화면의 스킨 미리보기와 ◀ ▶(그 화면 종류의 스킨과 "Soluthm 스킨(사용 안 함)"을 돈다), 아래 스킨 이름·제작자.
 - **스킨 줄:** 옵션 위의 "스킨 ◀ 이름 (n/N) ▶" 줄로도 스킨 자체를 바꾼다. 맨 처음 포커스가 이 줄에 있다.
 - **아래:** `CUSTOMOPTION`(선택지), `CUSTOMFILE`(파일), `CUSTOMOFFSET`(칸마다 1씩) 행을 ◀ 값 ▶로 바꾼다.
 - **키보드:** ↑↓ 행 이동(맨 위는 스킨 줄), ←→ 바꾸기, PageUp/PageDown 화면 바꾸기, Esc 닫기. 마우스로도 된다.
 - 바꾸면 곧바로 설정 페이지와 같은 곳(`[LR2Skin]`, `lr2-skins.txt`)에 저장되고 적용된다. 플레이·로딩·결과 중에는 바꿀 수 없다.
+
+- **THEME:** 스킨 폴더(`Assets/Skins`, `Theme`) 바로 아래의 폴더 하나를 테마로 본다(두 곳의 같은 이름은 하나).
+  ◀ ▶로 넘겨보는 동안에는 바뀌지 않고, **이 테마 적용** 또는 Enter를 누르면 선곡·결정·플레이(7/5/14/10/9)·결과 중
+  그 폴더에 스킨이 있는 화면을 한꺼번에 바꾼다. 없는 화면은 그대로 둔다. 같은 종류가 여럿이면 지금 고른 것이 그 폴더에
+  있으면 유지하고, 아니면 경로 순서의 첫 파일이다. 현재 테마는 따로 저장하지 않는다.
 
 ### 미리보기를 고르는 순서
 
