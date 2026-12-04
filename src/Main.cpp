@@ -3215,11 +3215,12 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
     if (old) SelectObject(dc, old);
 }
 
-// Always-visible marker for no-input benchmark and autoplay plays (independent of the FPS/resource line
+// Always-visible marker for plays that are not records, and benchmarks (independent of the FPS/resource line
 // and skins; an LR2 skin shows autoplay through its own option 33 instead).
 void drawBenchmarkBadge(HDC dc) {
-    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch)) return;
-    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : L"AUTO SCRATCH  ·  기록되지 않음";
+    const bool changedSpeed = gPlayPitch.speed() != 1.0;
+    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !changedSpeed)) return;
+    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;

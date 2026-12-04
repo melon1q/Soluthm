@@ -18,7 +18,7 @@ void scrollSettings(HWND window, int position) {
     const int viewportHeight = std::max(1, static_cast<int>(client.bottom) - 174);
     MoveWindow(gSettingsBody, 0, 96, client.right, viewportHeight, TRUE);
     const int pageHeight = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT :
-        gSettingsCategory == 2 ? 700 : gSettingsCategory == 3 ? 820 : 530;
+        gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530;
     const int contentHeight = pageHeight - 96;
     gSettingsScroll = std::clamp(position, 0, std::max(0, contentHeight - viewportHeight));
     SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
@@ -194,7 +194,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         case SB_THUMBTRACK: case SB_THUMBPOSITION: position = info.nTrackPos; break;
         case SB_TOP: position = 0; break;
         case SB_BOTTOM: position = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT :
-            gSettingsCategory == 2 ? 700 : gSettingsCategory == 3 ? 820 : 530; break;
+            gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530; break;
         }
         scrollSettings(window, position); return 0;
     }
