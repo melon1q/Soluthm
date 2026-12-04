@@ -719,11 +719,7 @@ bms::ui::RmlSettingsHost gRmlSettingsPage;
 bool gRmlSettingsPageEnabled = bms::ui::RmlSettingsHost::available();
 bool gRmlSettingsPageActive{}, gRmlSettingsPageFailed{}, gNativeSettingsFallback{};
 std::filesystem::path gRmlSettingsAssetRoot;
-struct Lr2ChartSummary {
-    int judgementNotes{};
-    bool hasLongNotes{};
-    double minBpm{}, maxBpm{};
-};
+using Lr2ChartSummary = bms::ChartSummary;
 // UI-thread cache keyed by the current library's chart indices.
 std::unordered_map<size_t, Lr2ChartSummary> gLr2ChartSummaries;
 PlayRecordStore gPlayRecordStore;

@@ -77,6 +77,19 @@ inline bool laneNoteExpired(const Chart& chart,const Note& note,double time,doub
 inline size_t judgementNoteCount(const Chart& chart) {
     size_t count=0;for(const auto& n:chart.notes)count+=n.longNote() && n.mode!=LongNoteMode::LN?2:1;return count;
 }
+inline ChartSummary chartSummary(const Chart& chart) {
+    if(chart.catalogOnly)return chart.catalogSummary;
+    ChartSummary summary;
+    summary.judgementNotes=static_cast<int>(std::min<size_t>(judgementNoteCount(chart),2147483647u));
+    summary.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
+    summary.minBpm=summary.maxBpm=chart.initialBpm;
+    for(const auto& tempo:chart.tempos) {
+        if(!std::isfinite(tempo.bpm))continue;
+        summary.minBpm=std::min(summary.minBpm,tempo.bpm);
+        summary.maxBpm=std::max(summary.maxBpm,tempo.bpm);
+    }
+    return summary;
+}
 inline double chartTotal(const Chart& chart,size_t notes) {
     if(chart.total>0)return chart.total;
     const double n=static_cast<double>(notes);

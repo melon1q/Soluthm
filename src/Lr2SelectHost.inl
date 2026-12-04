@@ -102,22 +102,12 @@ const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex) {
     const auto found = gLr2ChartSummaries.find(chartIndex);
     if (found != gLr2ChartSummaries.end()) return found->second;
 
-    const auto& chart = gCharts[chartIndex];
-    Lr2ChartSummary summary;
-    summary.judgementNotes = static_cast<int>(std::min<size_t>(bms::judgementNoteCount(chart), INT32_MAX));
-    summary.hasLongNotes = std::any_of(chart.notes.begin(), chart.notes.end(),
-        [](const auto& note) { return note.longNote(); });
-    summary.minBpm = summary.maxBpm = chart.initialBpm;
-    for (const auto& tempo : chart.tempos) {
-        summary.minBpm = std::min(summary.minBpm, tempo.bpm);
-        summary.maxBpm = std::max(summary.maxBpm, tempo.bpm);
-    }
-    return gLr2ChartSummaries.emplace(chartIndex, summary).first->second;
+    return gLr2ChartSummaries.emplace(chartIndex, bms::chartSummary(gCharts[chartIndex])).first->second;
 }
 
 // Notes the record's EX score is out of: the count saved with the record, else (older records) the
-// chart's when its notes are loaded. Library rows may hold only metadata, and the bars ask every frame,
-// so the notes are scanned only for an older record with an EX score. 0 when unknown.
+// chart's, kept with a library row's metadata. The bars ask every frame, so it is read only for an
+// older record with an EX score. 0 when unknown.
 int lr2RecordNotes(const PlayRecord* record, size_t chartIndex) {
     if(!record)return 0;
     if(record->noteCount)return *record->noteCount;

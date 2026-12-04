@@ -83,11 +83,20 @@ struct BgaClip {
     bool cropped{};
 };
 
+// What the select screen shows about a chart's notes. Library rows drop notes and tempos, so the
+// metadata cache keeps this in their place.
+struct ChartSummary {
+    int judgementNotes{};
+    bool hasLongNotes{};
+    double minBpm{}, maxBpm{};
+};
+
 struct Chart {
     std::wstring catalogGroupKey;
     // Lowercase hex digests of the chart file's raw bytes; empty when the file could not be read.
     std::wstring md5, sha256;
     bool catalogOnly{}; // Selection metadata; reparse before preview/gameplay.
+    ChartSummary catalogSummary; // Set on catalogOnly charts only; read it through chartSummary().
     std::filesystem::path path;
     std::wstring title;
     std::wstring subtitle;

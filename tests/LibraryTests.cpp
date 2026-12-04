@@ -281,6 +281,20 @@ int wmain(int argc, wchar_t** argv) {
         require(cache.load(cachedRoot/L"A"/L"B"/L"nested.bms",metaChart),"persistent metadata cache missed unchanged nested file");
         write(cachedRoot/L"A"/L"B"/L"nested.bms",header+"#SUBTITLE changed-size\n#BMP01 still.png\n#00004:01\n#00011:01\n");
         require(!cache.load(cachedRoot/L"A"/L"B"/L"nested.bms",metaChart),"edited chart reused stale metadata");
+        {
+            // The select screen's note facts survive stripping, stripping again and the cache.
+            auto full=bms::BmsParser().parse(cachedRoot/L"root.bms").chart;
+            auto held=full.notes.at(0);held.lengthSeconds=1;full.notes.push_back(held);
+            auto faster=bms::TempoEvent{};faster.bpm=full.initialBpm*2;full.tempos.push_back(faster);
+            const auto stripped=bms::SongMetadataCache::metadata(bms::SongMetadataCache::metadata(full));
+            bms::SongMetadataCache factsCache(cachedRoot,19,root/L"summary-cache");factsCache.save(full);
+            bms::Chart restored;require(factsCache.load(full.path,restored),"summary cache missed");
+            for(const auto& chart:{stripped,restored}) {
+                const auto facts=bms::chartSummary(chart);
+                require(chart.notes.empty()&&facts.hasLongNotes&&facts.judgementNotes==bms::chartSummary(full).judgementNotes&&facts.judgementNotes>=2&&
+                    facts.minBpm==full.initialBpm&&facts.maxBpm==full.initialBpm*2,"catalog chart lost its note summary");
+            }
+        }
         require(cache.snapshot().size()==2,"cache-first snapshot failed");
         write(cachedRoot/L"A"/L"B"/L"still.png","image fixture");
         auto changed=bms::scanSongFolder(cachedRoot,nullptr,{},19,true);
