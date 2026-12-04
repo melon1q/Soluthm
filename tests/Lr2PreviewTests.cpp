@@ -1101,8 +1101,8 @@ int wmain(int argc,wchar_t** argv) try {
         "#SRC_BUTTON,0,0,0,0,0,0,0,0,0,0,57,1,1\n#DST_BUTTON,0,0,100,100,40,20,0,0,255,255,255,0,0,0,0,0,21\n"
         // Judge timing on a 1-pixel placeholder with two cells, plus-only.
         "#SRC_BUTTON,0,0,0,0,1,1,1,2,0,0,74,1,0,1\n#DST_BUTTON,0,0,100,140,40,20,0,255,255,255,255\n"
-        // Random (Soluthm has none), lane cover off/on and the autoplay launcher.
-        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,43,1,0,0\n#DST_BUTTON,0,0,200,100,40,20,0,255,255,255,255\n"
+        // Flip (Soluthm has none), lane cover off/on and the autoplay launcher.
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,54,1,0,0\n#DST_BUTTON,0,0,200,100,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,46,1,0,0\n#DST_BUTTON,0,0,200,140,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,16,1,0,0\n#DST_BUTTON,0,0,200,180,40,20,0,255,255,255,255\n"
         // 1P key 1 held, the course editor, score saved and BGA off.
@@ -1166,7 +1166,7 @@ int wmain(int argc,wchar_t** argv) try {
         "panel labels follow the settings");
     panelState.laneHidden=15;
     require(panelState.buttonState(50)==3&&panelState.optionText(84)==L"HID+SUD"&&panelState.optionText(65)==L"EASY","hidden and sudden cover");
-    panelState.laneHidden=0;panelState.gaugeCell=4;
+    panelState.laneHidden=0;panelState.gaugeCell=4;panelState.saveLamp=4;
     require(panelState.optionText(65)==L"P-ATTACK"&&panelState.option(43)==true&&panelState.option(65)==true,"P-ATTACK is a survival gauge with a HARD clear");
     panelState.gaugeCell=3;
     require(panelState.buttonState(50)==2&&panelState.buttonState(46)==1&&panelState.buttonState(72)==(panelState.bgaEnabled?1:0)&&
@@ -1175,7 +1175,7 @@ int wmain(int argc,wchar_t** argv) try {
     panelState.hiSpeedFix=5;
     require(panelState.buttonState(55)==5&&panelState.optionText(74)==L"CONSTANT"&&SelectFrame::clickableButton(55),
         "HI-SPEED FIX button and label");
-    require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(43)&&
+    require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(54)&&
         SelectFrame::clickableButton(80)&&!SelectFrame::clickableButton(73),"only connected buttons take clicks");
     {
         // Difficulty filter (10) and target (76/77, string 1, number 13).
