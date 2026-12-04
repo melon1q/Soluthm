@@ -703,6 +703,40 @@ bool lightLr2SelectKey(UINT message,WPARAM wParam,LPARAM lParam) {
     return true;
 }
 
+// Help buttons 200-206, in the order of a skin's #HELPFILE list: select screen, then panels 1-6. The texts are
+// Soluthm's own, as LR2's files describe features it does not have.
+void showLr2Help(int topic) {
+    struct Help {const wchar_t* title;const wchar_t* text;};
+    static constexpr std::array<Help,7> helps{{
+        {L"선곡 화면",
+         L"곡 이동: 방향키, 마우스 휠, 곡 바 클릭\n플레이: Enter 또는 곡 바 더블클릭\n"
+         L"검색: 검색 칸을 클릭해 입력합니다. Enter는 유지, Esc는 지우기입니다.\n"
+         L"패널의 값은 클릭해 바꾸며, 여러 값을 넘기는 버튼은 오른쪽 클릭이 반대 방향입니다."},
+        {L"플레이 옵션",
+         L"게이지, 레인 배치(미러·랜덤 등), 배속, HI-SPEED FIX, 레인 커버, 오토 스크래치를 고릅니다.\n"
+         L"오토 스크래치를 켠 플레이는 기록을 저장하지 않습니다."},
+        {L"시스템 옵션 · 스킨",
+         L"스코어 그래프, 기본 타깃, BGA, 판정 타이밍과 자동 조정, 레인 커버, 화면 모드를 바꿉니다.\n"
+         L"리플레이는 최근과 최고 기록을 저장합니다(BEST+LAST).\n"
+         L"SKIN&SOUNDSET은 스킨 선택 화면, KEY CONFIG는 키 설정 화면을 엽니다.\n"
+         L"패널 안에서 바꾼 선곡 스킨은 패널을 닫을 때 적용됩니다."},
+        {L"기록",
+         L"선택한 채보의 저장된 기록을 보여 줍니다.\n"
+         L"오토플레이, 연습, 리플레이, 속도를 바꾼 플레이는 기록에 남지 않습니다."},
+        {L"태그 정보",
+         L"선택한 채보의 제목, 아티스트, 장르, 레벨을 보여 줍니다. 읽기 전용이며 편집할 수 없습니다."},
+        {L"이펙터",
+         L"볼륨, 7밴드 이퀄라이저, FX 1~3(종류·대상·값), PITCH를 조절합니다.\n"
+         L"PITCH는 다음 플레이부터 적용됩니다. FREQ와 BGM SPEED로 속도가 바뀌면 기록과 리플레이를 저장하지 않습니다."},
+        {L"플레이어 정보",
+         L"저장된 기록을 합산한 플레이 횟수, 클리어 수, 판정 수를 보여 줍니다."},
+    }};
+    if(topic<0||topic>=static_cast<int>(helps.size()))return;
+    gLr2KeyDown={}; // Keys released while the box is up never reach the select screen.
+    MessageBoxW(gWindow,helps[static_cast<std::size_t>(topic)].text,
+        (std::wstring(L"도움말 · ")+helps[static_cast<std::size_t>(topic)].title).c_str(),MB_OK);
+}
+
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
         finishLr2SliderDrag();
@@ -785,6 +819,8 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
                 resetLr2SelectControls();
                 if(id==13)openKeyConfigScreen();else openSkinSelectScreen();
                 return true;
+            } else if(id>=200&&id<=206) {
+                showLr2Help(id-200);
             } else {pressLr2OptionButton(id,control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}
             InvalidateRect(gWindow,nullptr,FALSE);
         }

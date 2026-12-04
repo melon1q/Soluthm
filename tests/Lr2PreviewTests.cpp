@@ -1173,7 +1173,7 @@ int wmain(int argc,wchar_t** argv) try {
     panelState.gaugeCell=3;
     require(panelState.buttonState(50)==2&&panelState.buttonState(46)==1&&panelState.buttonState(72)==(panelState.bgaEnabled?1:0)&&
         panelState.buttonState(75)==1&&panelState.buttonState(42)==0&&panelState.buttonState(43)==0&&panelState.buttonState(260)==0&&
-        panelState.buttonState(16)==0&&!panelState.buttonState(200)&&!panelState.buttonState(99),"button cells");
+        panelState.buttonState(16)==0&&panelState.buttonState(200)==0&&SelectFrame::clickableButton(200)&&SelectFrame::clickableButton(206)&&!panelState.buttonState(99),"button cells");
     panelState.hiSpeedFix=5;
     require(panelState.buttonState(55)==5&&panelState.optionText(74)==L"CONSTANT"&&SelectFrame::clickableButton(55),
         "HI-SPEED FIX button and label");

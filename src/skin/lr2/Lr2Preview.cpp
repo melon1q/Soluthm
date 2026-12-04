@@ -712,17 +712,17 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     if(id>=220&&id<220+skinRowSlots)return 0;
     // Replay (19) is a click area drawn at its first cell. Features Soluthm lacks, held at their first
     // ("none") cell: text viewer, tag reset, 2P and battle options, assist, flip, HS-FIX,
-    // turntable side, ghost, BGA size, replay saving, IR, help pages and the course editor.
-    // The main help (200) launcher stays unsupported: its picture looks usable.
+    // turntable side, ghost, BGA size, replay saving, IR and the course editor.
+    // Help (200-206) is a click area too: the host shows Soluthm's own text.
     if((id>=17&&id<=19)||id==41||id==51||id==54||id==56||id==58||
-       id==71||id==73||id==83||(id>=92&&id<=96)||(id>=201&&id<=206)||id==210||
+       id==71||id==73||id==83||(id>=92&&id<=96)||(id>=200&&id<=206)||id==210||
        (id>=230&&id<=234)||(id>=240&&id<=243)||id==253||(id>=260&&id<=268))
         return 0;
     return std::nullopt;
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
+    return selectPanelButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
         id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
 }
 
