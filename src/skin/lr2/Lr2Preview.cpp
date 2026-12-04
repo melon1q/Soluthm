@@ -1224,10 +1224,10 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             next->layers.back().font=font;
             continue;
         }
-        if(source.kind==LayerKind::GaugeChart) {
-            // A line drawn from the recorded gauge, as thick as the destination is wide.
+        if(source.kind==LayerKind::GaugeChart||source.kind==LayerKind::ScoreChart) {
+            // A line drawn from the recorded gauge or score, as thick as the destination is wide.
             if(document.header.type!=static_cast<int>(ScreenType::Result)||source.parameters[0]<=0||source.parameters[1]<=0) {
-                warn(location,"Unsupported gauge chart");continue;
+                warn(location,"Unsupported result chart");continue;
             }
             // Its colour is the small SRC patch it points at: WMIX keeps the DST white and switches only that
             // picture for its normal (green), hard (red) and chart colour options. The line takes the patch's
@@ -1609,7 +1609,7 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
         if(layer.source.kind==LayerKind::Bga||
            (impl_->barCenter>=0&&layer.source.kind==LayerKind::Image&&layer.source.values[1]==102)||
            layer.source.kind==LayerKind::BarBody)continue;
-        if(layer.textFormat||layer.source.kind==LayerKind::GaugeChart) {
+        if(layer.textFormat||layer.source.kind==LayerKind::GaugeChart||layer.source.kind==LayerKind::ScoreChart) {
             if(!impl_->textBrush&&FAILED(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),&impl_->textBrush))) {
                 releaseDevice();
                 return false;
@@ -2038,8 +2038,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         // A select button keeps its click area while fully transparent, as skins use invisible buttons.
         const bool clickArea=select&&source.kind==LayerKind::Button&&frame&&frame->width>0&&frame->height>0;
         // LR2 blend 0 draws without blending, so alpha does not apply: WMIX declares its gauge chart with
-        // alpha 0. Only the chart is treated so; other blend 0 layers still use their alpha.
-        if(source.kind==LayerKind::GaugeChart&&source.blend==0&&frame)frame->alpha=1;
+        // alpha 0. Only the result charts are treated so; other blend 0 layers still use their alpha.
+        if((source.kind==LayerKind::GaugeChart||source.kind==LayerKind::ScoreChart)&&source.blend==0&&frame)frame->alpha=1;
         if(!drawable(frame)&&!clickArea)continue;
         if(play&&source.turntable)frame->angle+=play->turntableAngle[static_cast<std::size_t>(source.turntable-1)];
         float left=offsetX+frame->x, top=offsetY+frame->y;
@@ -2157,13 +2157,25 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 const float length=frame->width*filled;
                 drawSprite(layer,*frame,last[3]<0?left+frame->width-length:left,top,length,frame->height,src);
             }
-        } else if(source.kind==LayerKind::GaugeChart) {
+        } else if(source.kind==LayerKind::GaugeChart||source.kind==LayerKind::ScoreChart) {
             const auto* numbers=impl_->screen?&impl_->screen->numbers:nullptr;
-            // Index 0 is the line below the clear border (LR2 skins call it the green line) and index 1
+            // Gauge: index 0 is the line below the clear border (LR2 skins call it the green line) and index 1
             // the part at or above it (the red line); both are drawn, whatever the gauge.
+            // Score: index 0 is this play, 1 the best before it and 2 the target. Those two keep no replay of
+            // their own, so each is a straight line to its final EX score.
+            const bool scoreChart=source.kind==LayerKind::ScoreChart;
             const int part=source.values[0];
-            if(!numbers||numbers->gaugeHistory.size()<2||part<0||part>1||!impl_->textBrush)continue;
-            const auto& history=numbers->gaugeHistory;
+            if(!numbers||part<0||part>(scoreChart?2:1)||!impl_->textBrush)continue;
+            std::vector<float> pace;
+            if(scoreChart&&part>0) {
+                const auto final=part==1?numbers->bestExScore:numbers->targetExScore;
+                if(!final||numbers->noteCount<=0)continue;
+                pace=numbers->scoreHistory;
+                for(std::size_t slot=0;slot<pace.size();++slot)
+                    if(pace[slot]>=0)pace[slot]=50.f*float(*final)/float(numbers->noteCount)*float(slot)/float(pace.size()-1);
+            }
+            const auto& history=!scoreChart?numbers->gaugeHistory:part==0?numbers->scoreHistory:pace;
+            if(history.size()<2)continue;
             // The line is revealed from left to right between the two times the skin gives.
             const double start=source.parameters[2],finish=source.parameters[3];
             const double shown=finish>start?std::clamp((milliseconds-start)/(finish-start),0.,1.):1.;
@@ -2180,8 +2192,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const float border=numbers->gaugeBorder;
             for(std::size_t index=1;index<=lastPoint&&history[index]>=0;++index) {
                 const float from=history[index-1],to=history[index];
-                const bool fromAbove=from>=border,toAbove=to>=border;
-                if(fromAbove!=(part==1)&&toAbove!=(part==1))continue;
+                const bool fromAbove=!scoreChart&&from>=border,toAbove=!scoreChart&&to>=border;
+                if(!scoreChart&&fromAbove!=(part==1)&&toAbove!=(part==1))continue;
                 auto head=point(index-1),tail=point(index);
                 if(fromAbove!=toAbove) { // Cut the segment where it crosses the border.
                     const float share=(border-from)/(to-from);

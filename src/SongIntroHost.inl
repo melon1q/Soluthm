@@ -224,6 +224,10 @@ void loadLr2Result() {
  if(gLr2Play.gaugeSamples>1) {
   stats.gaugeHistory.assign(gLr2Play.gaugeHistory.size(),-1.f);
   std::copy_n(gLr2Play.gaugeHistory.begin(),gLr2Play.gaugeSamples,stats.gaugeHistory.begin());
+  if(stats.noteCount>0) {
+   stats.scoreHistory.assign(gLr2Play.scoreHistory.size(),-1.f);
+   for(std::size_t i=0;i<gLr2Play.gaugeSamples;++i)stats.scoreHistory[i]=50.f*gLr2Play.scoreHistory[i]/stats.noteCount;
+  }
  }
  // The record is saved after this, so it still holds the best before this play.
  stats.targetExScore=currentTargetExScore(std::nullopt,stats.noteCount);

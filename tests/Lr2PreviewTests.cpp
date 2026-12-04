@@ -1550,6 +1550,46 @@ int wmain(int argc,wchar_t** argv) try {
         first.pixel(200,200,0,255,0,"a blend 0 gauge chart shows in its SRC patch's colour");
         patchScene.releaseDevice();
     }
+    {
+        // The score chart: index 0 this play (blue), 1 the best before it (green), 2 the target (red). The
+        // same 200x100 field; the maximum is 200, so the best of 100 ends at half and the target at 3/4.
+        const auto scorePath=path.parent_path()/"score-chart.lr2skin";
+        std::ofstream(scorePath)<<"#INFORMATION,7,Score chart test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
+            "#SRC_SCORECHART,0,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_SCORECHART,0,0,100,300,4,4,0,255,0,0,255\n"
+            "#SRC_SCORECHART,1,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_SCORECHART,1,0,100,300,4,4,0,255,0,255,0\n"
+            "#SRC_SCORECHART,2,0,2,0,1,1,1,1,0,0,200,100,0,1000\n#DST_SCORECHART,2,0,100,300,4,4,0,255,255,0,0\n";
+        auto scored=played;
+        scored.numbers.noteCount=100;
+        scored.numbers.scoreHistory={0,50,100,-1};
+        scored.numbers.bestExScore=100;
+        scored.numbers.targetExScore=150;
+        auto scoreDocument=parse(scorePath,chartOptions);
+        PreviewScene scoreScene;
+        require(scoreDocument&&scoreScene.load(*scoreDocument.document,scoreDocument.diagnostics,false,&scored)&&
+            scoreScene.layerCount()==3&&scoreScene.prepare(first.drawing.Get()),"score chart scene");
+        first.render(scoreScene,1000);
+        first.pixel(220,210,0,0,255,"this play's score line");
+        first.pixel(220,270,0,255,0,"the previous best's line");
+        first.pixel(220,255,255,0,0,"the target's line");
+        first.pixel(280,225,0,0,0,"no score line where the play never got to");
+        scoreScene.releaseDevice();
+    }
+    {
+        // A result skin forcing its side: the main file's command moves 350/351, an included file's does not.
+        const auto sidePath=path.parent_path()/"side.lr2skin";
+        std::ofstream(path.parent_path()/"side-include.csv")<<"#DISABLEFLIP\n";
+        const auto side=[&](const char* body,bool flippedPlay) {
+            std::ofstream(sidePath)<<"#INFORMATION,7,Side test,Soluthm\n"<<body;
+            auto options=chartOptions;
+            options.initialOptions={{350,!flippedPlay},{351,flippedPlay}};
+            const auto parsed=parse(sidePath,options);
+            require(static_cast<bool>(parsed),"side skin parse");
+            return parsed.document->optionValues.at(351);
+        };
+        require(side("#FLIPRESULT\n",false),"the result skin's #FLIPRESULT takes the right side");
+        require(!side("#DISABLEFLIP\n",true),"the result skin's #DISABLEFLIP keeps the left side");
+        require(side("#INCLUDE,side-include.csv\n",true),"an included #DISABLEFLIP leaves the side alone");
+    }
     played.numbers.bestExScore=42;
     played.numbers.exScore=45;
     require(played.numbers.number(150)==42&&played.numbers.number(172)==3,"result EX comparison aliases");

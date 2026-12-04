@@ -221,8 +221,8 @@ bool sceneWord(int type,const std::string& name) {
     if(isPlayScreen(type))return name=="LOADSTART"||name=="LOADEND"||name=="PLAYSTART"||name=="SCRATCHSIDE"||name=="STARTINPUT"||
         name=="FLIPRESULT"||name=="NOBGA"||name=="SRC_BUTTON"||name=="DST_BUTTON";
     if(type==static_cast<int>(ScreenType::Select))return name=="STARTINPUT";
-    // #DISABLEFLIP keeps a result from swapping 1P and 2P data, which Soluthm never does.
-    if(type==static_cast<int>(ScreenType::Result))return name=="DISABLEFLIP";
+    // A result skin's side choice, read in body(). Soluthm never swaps 1P and 2P data.
+    if(type==static_cast<int>(ScreenType::Result))return name=="DISABLEFLIP"||name=="FLIPRESULT";
     return type==static_cast<int>(ScreenType::Decide)&&(name=="SKIP"||name=="IGNOREINPUT");
 }
 class Parser {
@@ -396,6 +396,13 @@ class Parser {
             if(document_.commands.size()>=options_.limits.commands)fail(c.source,c.line,"Command count limit exceeded");
             document_.commands.push_back(c);
             if(c.enabled&&c.name=="RESOLUTION")readResolution(c);
+            // A result skin's own file forcing a side: the later #IFs see 350 (not flipped) or 351 (flipped) so.
+            // In an included side layout #DISABLEFLIP only concerns the data swap, so it changes nothing there.
+            if(c.enabled&&screenType==static_cast<int>(ScreenType::Result)&&stack_.size()==1&&
+               (name=="FLIPRESULT"||name=="DISABLEFLIP")) {
+                const bool flipped=c.name=="FLIPRESULT";
+                values_[350]=!flipped;values_[351]=flipped;
+            }
             if(c.name=="INCLUDE"&&c.enabled){
                 auto path=includePath(c);
                 if(path.empty())continue;

@@ -115,6 +115,8 @@ ScreenData sampleScreen() {
     n.bestExScore = 1600; n.bestMaxCombo = 800; n.targetExScore = 1600; n.result = true;
     n.gaugeHistory.assign(100, 0.f);
     for (std::size_t i = 0; i < n.gaugeHistory.size(); ++i) n.gaugeHistory[i] = std::min(100.f, 20.f + float(i));
+    n.scoreHistory.assign(100, 0.f);
+    for (std::size_t i = 0; i < n.scoreHistory.size(); ++i) n.scoreHistory[i] = 91.f * float(i) / 99.f;
     return data;
 }
 SelectFrame sampleSelect() {

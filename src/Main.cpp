@@ -530,8 +530,8 @@ struct Lr2PlayState {
     std::array<int,2> fastSlow{};
     int fastCount{},slowCount{};
     double minBpm{},maxBpm{};
-    // The gauge at even intervals over the song, for the result screen's chart.
-    std::array<float,256> gaugeHistory{};
+    // The gauge and EX score at even intervals over the song, for the result screen's charts.
+    std::array<float,256> gaugeHistory{},scoreHistory{};
     std::size_t gaugeSamples{};
     // Set once the play is over and the skin's own ending (fail shutters or fade) is running.
     std::chrono::steady_clock::time_point endingAt{};

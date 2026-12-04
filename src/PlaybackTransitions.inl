@@ -24,8 +24,13 @@ void sampleLr2ResultGauge() {
     if(end<=start||!std::isfinite(gPlayhead))return;
     const auto slot=static_cast<std::size_t>(std::clamp((gPlayhead-start)/(end-start),0.,1.)*(state.gaugeHistory.size()-1));
     const auto gauge=static_cast<float>(gGrooveGauge.value());
-    while(state.gaugeSamples<=slot)state.gaugeHistory[state.gaugeSamples++]=gauge;
+    const auto score=static_cast<float>(gResultScore.exScore());
+    while(state.gaugeSamples<=slot) {
+        state.gaugeHistory[state.gaugeSamples]=gauge;
+        state.scoreHistory[state.gaugeSamples++]=score;
+    }
     state.gaugeHistory[slot]=gauge;
+    state.scoreHistory[slot]=score;
 }
 
 // The lane cover as drawn for this frame (0-1). Display only: the setting is read, never written.
