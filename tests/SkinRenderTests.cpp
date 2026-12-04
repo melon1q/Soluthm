@@ -1,4 +1,5 @@
 #include "SkinRenderTestSupport.h"
+#include "skin/SkinApplication.h"
 using namespace skin_test;
 #include <d3d11.h>
 #include <wincodec.h>
@@ -12,6 +13,54 @@ using namespace skin_test;
 using namespace soluthm::skin;
 using Microsoft::WRL::ComPtr;
 namespace {
+void verifyOverlayPassCache(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    const auto path=output/"overlay-passes.json";
+    std::ofstream(path)<<R"({
+        "type":0,"w":320,"h":180,
+        "text":[{"id":"background","constantText":"PLAIN"}],
+        "value":[{"id":"score","ref":101,"digit":3}],
+        "note":{"id":"notes","dst":[
+            {"x":0,"y":20,"w":10,"h":120},{"x":10,"y":20,"w":10,"h":120},
+            {"x":20,"y":20,"w":10,"h":120},{"x":30,"y":20,"w":10,"h":120},
+            {"x":40,"y":20,"w":10,"h":120},{"x":50,"y":20,"w":10,"h":120},
+            {"x":60,"y":20,"w":10,"h":120},{"x":70,"y":20,"w":10,"h":120}]},
+        "destination":[
+            {"id":"background","dst":[{"x":20,"y":120,"w":100,"h":24}]},
+            {"id":"notes"},
+            {"id":"score","dst":[{"x":140,"y":120,"w":100,"h":24}]}]
+    })";
+    SkinApplication application;
+    require(!application.load(path,320,180)&&application.playfieldPackage(),"imported playfield failed to load");
+    struct Destination {
+        HDC dc=CreateCompatibleDC(nullptr);
+        HBITMAP bitmap=CreateBitmap(320,180,1,32,nullptr);
+        HGDIOBJ previous=SelectObject(dc,bitmap);
+        ~Destination(){SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);}
+    } destination;
+    SkinDataProvider data;
+    const auto update=[&](std::int64_t score) {
+        data.beginFrame(ScreenKind::Play);data.set(BindingId::PlayExScore,score);data.endFrame();
+    };
+    const auto draw=[&](SkinDrawPass pass) {
+        require(application.drawDc(destination.dc,320,180,data.snapshot(),pass),"draw to overlay DC failed");
+    };
+    update(1);
+    draw(SkinDrawPass::BeforeNotes);draw(SkinDrawPass::AfterNotes);
+    const auto cached=application.readbacks();
+    require(cached==2,"both overlay passes must populate their own cache");
+    draw(SkinDrawPass::BeforeNotes);draw(SkinDrawPass::AfterNotes);
+    require(application.readbacks()==cached,"alternating passes invalidated cached overlays");
+    update(2);
+    draw(SkinDrawPass::BeforeNotes);draw(SkinDrawPass::AfterNotes);
+    require(application.readbacks()==cached+1,"changing the foreground score must keep the background cached");
+    Surface gpu(320,180,driver);
+    require(application.prepareGpu(gpu.target.Get(),data.snapshot()),"direct GPU skin prepare failed");
+    gpu.target->BeginDraw();
+    const bool drawn=application.drawGpuAll(320,180);
+    hr(gpu.target->EndDraw());
+    require(drawn&&application.readbacks()==cached+1,"direct GPU draw used overlay readback");
+}
+
 void verify(Surface& surface,const Bytes& pixels) {
     const double scale=std::min(surface.width/320.0,surface.height/180.0);
     const double ox=(surface.width-320*scale)/2,oy=(surface.height-180*scale)/2;
@@ -49,6 +98,7 @@ int wmain(int argc,wchar_t** argv) {
             else throw std::runtime_error("Unknown option");
         }
         const auto driver=hardware?D3D_DRIVER_TYPE_HARDWARE:D3D_DRIVER_TYPE_WARP;
+        if(!preview)verifyOverlayPassCache(output,driver);
         if(preview) {
             loaded.package=authored;
             for(const auto& [screen,layout]:loaded.package->screens) {

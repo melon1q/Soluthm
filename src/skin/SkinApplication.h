@@ -46,9 +46,10 @@ public:
     int selectShortcutAt(double x,double y,int width,int height) const noexcept;
     // GDI paths: transparent cached overlay, readback only on changed content/size/screen.
     bool drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot,SkinDrawPass pass=SkinDrawPass::All) noexcept;
-    // GPU gameplay path: update before BeginDraw; draw inside the presenter's draw transaction.
+    // Update before BeginDraw, then draw inside the presenter's draw transaction.
     bool prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept;
     bool drawGpu(float width,float height) const noexcept;
+    bool drawGpuAll(float width,float height) const noexcept;
     bool drawGpuForeground(float width,float height) const noexcept;
     void releaseGpu() noexcept;
     const std::optional<SkinError>& error() const noexcept {return error_;}

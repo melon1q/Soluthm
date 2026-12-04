@@ -17,12 +17,25 @@ void drawPreviewNotes(HDC dc){
  const double duration=travel/std::max(.001,speed);
  const double phase=std::fmod(time,duration+.35);
  const double y=PLAYFIELD_TOP-gNoteHeight+phase*speed;
+ gGpuNotePass=gGpuFrame;
  if(gControls.held(bms::input::Button::Start)&&phase<=duration)for(int lane=0;lane<std::min(lanes.laneCount(),PlayPreview::kLanes);++lane){
   if(!gPlayPreview.group[lane]||y+gNoteHeight<clip.top||y>=judge)continue;
   fillGameRectSubpixel(dc,lanes.left(lane),y,lanes.right(lane),y+gNoteHeight,gPalette[gLaneColors[static_cast<size_t>(lanes.colorSlot(lane))]].color,clip);
  }
+ gGpuNotePass=false;
  if(!gPlaybackLoad.canStart()){
   RECT info{left,std::max(0,judge-ui(48)),left+lanes.totalWidth(),judge-ui(8)};
+  if(gGpuFrame&&gTextRaster.draw(nullptr,gBackBufferWidth,gBackBufferHeight,L"LOADING...",info,
+      static_cast<HFONT>(GetCurrentObject(dc,OBJ_FONT)),RGB(230,230,230),1.0,
+      [](HDC target,const std::wstring& text,RECT rect,HFONT font,COLORREF color){
+          const auto old=SelectObject(target,font);SetTextColor(target,color);SetBkMode(target,TRANSPARENT);
+          DrawTextW(target,text.c_str(),-1,&rect,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+          if(old)SelectObject(target,old);
+      },false,queueGpuText))return;
+  if(gGpuFrame){
+      gCompositionPresenter.setBlackBackdrop(false);
+      fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
+  }
   SetTextColor(dc,RGB(230,230,230));SetBkMode(dc,TRANSPARENT);
   DrawTextW(dc,L"LOADING...",-1,&info,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
  }

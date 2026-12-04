@@ -16,7 +16,9 @@ struct SkinGearState { bool active{}; bool suppressNativeGear{}; int mode{}; int
     // Window pixels per gear design pixel (engine deck width / FHD deck width); 1 keeps the FHD size.
     double scale=1; bool keyGuide=true; std::array<bool,16> pressed{};
     // UTF-8 key names per lane (parser numbering) shown by gear-key-guide elements; null keeps the skin text.
-    std::shared_ptr<const std::array<std::string,16>> keyLabels; };
+    std::shared_ptr<const std::array<std::string,16>> keyLabels;
+    bool operator==(const SkinGearState&) const = default;
+};
 struct SkinRenderStats {
     std::size_t decodedImages{}, uploadedBitmaps{}, imageLayers{}, skippedLayers{};
     std::uint64_t bitmapBytes{};
@@ -44,7 +46,8 @@ public:
     // Freezes/resumes the animation clock (game pause). Keyframe tracks keep their progress.
     void setAnimationPaused(bool paused) noexcept;
     void setGearState(const SkinGearState& state) noexcept;
-    bool animating() const noexcept;
+    bool animating(bool foregroundOnly=false,bool skipForeground=false) const noexcept;
+    std::size_t contentRevision(bool foregroundOnly,bool skipForeground) const noexcept;
     bool scrolling() const noexcept;
     void setJudgementOffset(double offset) noexcept;
     // Rasterize judgement/number glyphs for every text layer before gameplay starts.

@@ -279,19 +279,26 @@ void drawAppliedSkinForeground(ID2D1RenderTarget* target,int width,int height) {
     }
     if(!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){auto* bitmap=gTimingHint<0?fast.Get():slow.Get();if(bitmap){const float w=float(90*gTimingHintScale),h=float(32*gTimingHintScale);target->DrawBitmap(bitmap,D2D1::RectF(float(gTimingHintX)-w/2,float(gTimingHintY)-h/2,float(gTimingHintX)+w/2,float(gTimingHintY)+h/2));}}
 }
-void prepareAppliedSkinGpu() {
+bool prepareAppliedSkinGpu(bool preview=false) {
     HUD_SCOPE(SkinHostPrepare);
     gCompositionPresenter.setFrameOverlay(nullptr);gCompositionPresenter.setFrameForeground(nullptr);
     if(gGpuFrame&&gPlaying&&gLr2PlayScene&&!gLr2GpuFailed&&gLr2PlayScene->playLanes(gWindowWidth,gWindowHeight)) {
         gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
-        return;
+        return true;
     }
-    if(!gGpuFrame||!gSkinApplication.active())return;
+    if(!gGpuFrame||!gSkinApplication.active())return false;
     if (!hybridRendererEnabled || gSkinApplication.playfieldPackage())
         gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
     gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);
     updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
-    if(captureSoluthmSkinData(gSkinData)&&gSkinApplication.prepareGpu(gCompositionPresenter.renderTarget(),gSkinData.snapshot()))
-        {gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);if(!gPaused||beatorajaPlayfieldActive())gCompositionPresenter.setFrameForeground(drawAppliedSkinForeground);}
+    if(!captureSoluthmSkinData(gSkinData)||!gSkinApplication.prepareGpu(gCompositionPresenter.renderTarget(),gSkinData.snapshot()))return false;
+    if(preview)gCompositionPresenter.setFrameOverlay([](ID2D1RenderTarget*,int width,int height){
+        gSkinApplication.drawGpuAll(float(width),float(height));
+    });
+    else {
+        gCompositionPresenter.setFrameOverlay(drawAppliedSkinGpu);
+        if(!gPaused||beatorajaPlayfieldActive())gCompositionPresenter.setFrameForeground(drawAppliedSkinForeground);
+    }
+    return true;
 }

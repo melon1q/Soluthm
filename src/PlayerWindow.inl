@@ -584,14 +584,19 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
 #endif
         if (gBackBufferDc && gBackBufferBitmap) {
-            gGpuFrame = gPlaying && gCompositionEnabled && !gGpuUnavailable;
+            bool gpuSkinPreview=false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            gpuSkinPreview=gLoading&&gLoadResult.playback&&gPlaybackLoad.preparing()&&gPlaybackJob.applied&&
+                !songEntryActive()&&!waitingForLr2Play()&&gSkinApplication.playfieldPackage();
+#endif
+            gGpuFrame = (gPlaying||gpuSkinPreview) && gCompositionEnabled && !gGpuUnavailable;
             gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);
             gCompositionPresenter.setVsync(gTargetFps == vsyncFps);
             gCompositionPresenter.setAntialias(gNoteAntialias);
             if(gGpuFrame) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-                const bool lr2=gLr2PlayScene&&!gLr2GpuFailed;
-                gCompositionPresenter.setModernDrawing(lr2);
+                const bool lr2=gPlaying&&gLr2PlayScene&&!gLr2GpuFailed;
+                gCompositionPresenter.setModernDrawing(lr2,!lr2&&gSkinApplication.playfieldPackage());
                 bool prepared=gCompositionPresenter.prepare(window,width,height);
                 if(lr2&&width>0&&height>0&&(!prepared||!gLr2PlayScene->prepare(
                     static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget())))) {
@@ -613,7 +618,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 gCompositionPresenter.lowLatency().request(gReflexRequested && !gPaused ? latency::Mode::Reflex : latency::Mode::Off,
                     gTargetFps == uncappedFps ? 0u : static_cast<uint32_t>((1'000'000 + limit - 1) / limit));
             }
-            if (gGpuFrame && !shouldRenderGpuFrame()) {
+            if (gPlaying && gGpuFrame && !shouldRenderGpuFrame()) {
                 gGpuFrame = false;
                 EndPaint(window, &ps);
                 return 0;
@@ -633,7 +638,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             {HUD_SCOPE(ResourceStats);recordResourceFrame(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());}
             if (!HUD_LEGACY_REFLEX()&&gPlaying && !gPaused && gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-            prepareAppliedSkinGpu();
+            if(!prepareAppliedSkinGpu(gpuSkinPreview)&&gGpuFrame&&(gpuSkinPreview||gSkinApplication.playfieldPackage()))gGpuFrame=false;
 #endif
             if (HUD_LEGACY_REFLEX()&&gPlaying&&!gPaused&&gGpuFrame) gCompositionPresenter.lowLatency().renderStart();
             if (gPlaying && gPrewarmTextPending) prewarmPlayText();
@@ -690,7 +695,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                         }
 #endif
                         gGpuFrame = false; gGpuUnavailable = true; notePresentFallback();
-                        drawGameScreen(gBackBufferDc); GdiFlush();
+                        if(gpuSkinPreview)drawPreparingPlayback(gBackBufferDc);
+                        else drawGameScreen(gBackBufferDc);
+                        GdiFlush();
                     }
                     gCompositionPresenter.reset();
                     BitBlt(dc, 0, 0, width, height, gBackBufferDc, 0, 0, SRCCOPY);

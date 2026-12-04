@@ -1,6 +1,7 @@
 #include "Lr2Preview.h"
 #include "Lr2Font.h"
 #include "skin/SkinInternal.h"
+#include "skin/SpriteBatch.h"
 #include "AsyncVideoBga.h"
 #include <d2d1_1.h>
 #include <d2d1effects.h>
@@ -252,7 +253,8 @@ struct PreviewScene::Impl {
     // Blend 3 and above: a white texel inverts the target under a sprite; blend 4 multiplies
     // the sprite with a copy of the target.
     ComPtr<ID2D1Bitmap1> white, backdrop, outputBackdrop;
-    ComPtr<ID2D1Effect> placement, multiply;
+    ComPtr<ID2D1Effect> blendCrop, placement, multiply;
+    SpriteBatch spriteBatch;
     std::array<std::optional<std::size_t>,10> barBodies{},barLamps{},barLevels{},barRanks{};
     std::vector<std::size_t> barFlashes;
     std::array<std::array<std::optional<Destination>,maxSelectBars>,2> barPositions{};
@@ -1454,10 +1456,12 @@ void PreviewScene::releaseDevice() {
     impl_->white.Reset();
     impl_->backdrop.Reset();
     impl_->outputBackdrop.Reset();
+    impl_->blendCrop.Reset();
     impl_->placement.Reset();
     impl_->multiply.Reset();
     for(auto& layer:impl_->layers)layer.color.Reset();
     for(auto& image:impl_->images)image.bitmap.Reset();
+    impl_->spriteBatch.setTarget(nullptr);
     impl_->context.Reset();
 }
 
@@ -1637,15 +1641,18 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
         const auto opaque=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
         if(FAILED(target->CreateBitmap(D2D1::SizeU(1,1),&texel,4,&opaque,&impl_->white))||
+           FAILED(target->CreateEffect(CLSID_D2D1Crop,&impl_->blendCrop))||
            FAILED(target->CreateEffect(CLSID_D2D12DAffineTransform,&impl_->placement))||
            FAILED(target->CreateEffect(CLSID_D2D1Blend,&impl_->multiply))||
            FAILED(impl_->multiply->SetValue(D2D1_BLEND_PROP_MODE,D2D1_BLEND_MODE_MULTIPLY))) {
             releaseDevice();
             return false;
         }
+        impl_->placement->SetInputEffect(0,impl_->blendCrop.Get());
         impl_->multiply->SetInputEffect(1,impl_->placement.Get());
     }
     impl_->context=target;
+    impl_->spriteBatch.setTarget(target);
     return true;
 }
 
@@ -1785,6 +1792,35 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         const bool tinted=color.r<.999f||color.g<.999f||color.b<.999f;
         if(tinted&&!loaded.tint&&(FAILED(target->CreateEffect(CLSID_D2D1ColorMatrix,&loaded.tint))||
             FAILED(loaded.tint->SetValue(D2D1_COLORMATRIX_PROP_ALPHA_MODE,D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED))))loaded.tint.Reset();
+        if(!tinted&&color.a==1&&impl_->spriteBatch.available()) {
+            std::array<BatchedSprite,64> glyphs;
+            std::size_t count=0;
+            ID2D1Bitmap* sheet=nullptr;
+            transform(Matrix3x2F::Identity());
+            const auto flush=[&] {
+                if(!count)return;
+                if(!impl_->spriteBatch.draw(sheet,{glyphs.data(),count},D2D1_BITMAP_INTERPOLATION_MODE_LINEAR)) {
+                    for(std::size_t i=0;i<count;++i) {
+                        const auto& glyph=glyphs[i];
+                        const auto src=D2D1::RectF(float(glyph.source.left),float(glyph.source.top),
+                            float(glyph.source.right),float(glyph.source.bottom));
+                        target->DrawBitmap(sheet,glyph.destination,1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,src);
+                    }
+                }
+                count=0;
+            };
+            for(const wchar_t character:text) {
+                const auto& glyph=*font.glyph(character);
+                auto* texture=impl_->fontSheet(loaded,glyph.texture);
+                if(sheet!=texture||count==glyphs.size())flush();
+                sheet=texture;
+                glyphs[count++]={D2D1::RectF(x,y,x+glyph.width*glyphScale*squeeze,y+glyph.height*glyphScale),
+                    D2D1::RectU(glyph.x,glyph.y,glyph.x+glyph.width,glyph.y+glyph.height)};
+                x+=(glyph.width+font.margin)*glyphScale*squeeze;
+            }
+            flush();
+            return true;
+        }
         for(const wchar_t character:text) {
             const auto& glyph=*font.glyph(character);
             auto* sheet=impl_->fontSheet(loaded,glyph.texture);
@@ -1842,48 +1878,48 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             target->DrawImage(impl_->white.Get(),&origin,&unit,D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,D2D1_COMPOSITE_MODE_MASK_INVERT);
         };
         if(blend==4&&impl_->multiply) {
-            // Multiply: the blend effect reads a copy of the target, so the sprite's color scales what is under it.
             ComPtr<ID2D1Image> current;
             ComPtr<ID2D1Bitmap1> drawn;
             target->GetTarget(&current);
             if(current&&SUCCEEDED(current.As(&drawn))) {
-                auto& backdrop=inheritTargetTransform?impl_->outputBackdrop:impl_->backdrop;
-                const auto size=drawn->GetPixelSize();
-                if(!backdrop||backdrop->GetPixelSize().width!=size.width||backdrop->GetPixelSize().height!=size.height) {
-                    backdrop.Reset();
-                    const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
-                        drawn->GetPixelFormat(),96,96);
-                    target->CreateBitmap(size,nullptr,0,&properties,&backdrop);
+                const auto device=Matrix3x2F::Translation(-src.left,-src.top)*placed*output;
+                auto bounds=D2D1::RectF(1e9f,1e9f,-1e9f,-1e9f);
+                for(const auto corner:{D2D1::Point2F(src.left,src.top),D2D1::Point2F(src.right,src.top),
+                                       D2D1::Point2F(src.left,src.bottom),D2D1::Point2F(src.right,src.bottom)}) {
+                    const auto point=device.TransformPoint(corner);
+                    bounds.left=std::min(bounds.left,point.x);bounds.top=std::min(bounds.top,point.y);
+                    bounds.right=std::max(bounds.right,point.x);bounds.bottom=std::max(bounds.bottom,point.y);
                 }
-                target->Flush();
-                if(backdrop&&SUCCEEDED(backdrop->CopyFromBitmap(nullptr,drawn.Get(),nullptr))) {
-                    // Only the sprite's source rectangle enters the effect graph.
-                    ComPtr<ID2D1Effect> crop;
-                    if(SUCCEEDED(target->CreateEffect(CLSID_D2D1Crop,&crop))) {
-                        crop->SetInputEffect(0,layer.color.Get());
-                        crop->SetValue(D2D1_CROP_PROP_RECT,D2D1::Vector4F(src.left,src.top,src.right,src.bottom));
-                        impl_->placement->SetInputEffect(0,crop.Get());
-                        impl_->placement->SetValue(D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX,
-                            static_cast<D2D1_MATRIX_3X2_F>(Matrix3x2F::Translation(-src.left,-src.top)*placed*output));
-                        impl_->placement->SetValue(D2D1_2DAFFINETRANSFORM_PROP_INTERPOLATION_MODE,
-                            layer.source.filter?D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_LINEAR:D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-                        impl_->multiply->SetInput(0,backdrop.Get());
-                        // Only the device-pixel bounds of the placed sprite are written back.
-                        const auto device=placed*output;
-                        float left=1e9f,top=1e9f,right=-1e9f,bottom=-1e9f;
-                        for(const auto corner:{D2D1::Point2F(x,y),D2D1::Point2F(x+spriteWidth,y),D2D1::Point2F(x,y+spriteHeight),D2D1::Point2F(x+spriteWidth,y+spriteHeight)}) {
-                            const auto local=D2D1::Point2F(src.left+(corner.x-x)*(src.right-src.left)/spriteWidth,src.top+(corner.y-y)*(src.bottom-src.top)/spriteHeight);
-                            const auto point=device.TransformPoint(local);
-                            left=std::min(left,point.x);top=std::min(top,point.y);right=std::max(right,point.x);bottom=std::max(bottom,point.y);
-                        }
-                        const auto bounds=D2D1::RectF(std::floor(left),std::floor(top),std::ceil(right),std::ceil(bottom));
-                        const auto corner=D2D1::Point2F(bounds.left,bounds.top);
-                        target->SetTransform(Matrix3x2F::Identity());
-                        target->DrawImage(impl_->multiply.Get(),&corner,&bounds,D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,D2D1_COMPOSITE_MODE_SOURCE_OVER);
-                        impl_->multiply->SetInput(0,nullptr);
-                        impl_->placement->SetInputEffect(0,nullptr);
-                        return;
-                    }
+                const auto size=drawn->GetPixelSize();
+                const auto clamp=[](float value,UINT32 limit){return static_cast<UINT32>(std::clamp(value,0.f,float(limit)));};
+                const auto region=D2D1::RectU(clamp(std::floor(bounds.left),size.width),clamp(std::floor(bounds.top),size.height),
+                    clamp(std::ceil(bounds.right),size.width),clamp(std::ceil(bounds.bottom),size.height));
+                if(region.left>=region.right||region.top>=region.bottom)return;
+                const auto extent=D2D1::SizeU(region.right-region.left,region.bottom-region.top);
+                auto& backdrop=inheritTargetTransform?impl_->outputBackdrop:impl_->backdrop;
+                const auto capacity=backdrop?backdrop->GetPixelSize():D2D1::SizeU();
+                if(!backdrop||capacity.width<extent.width||capacity.height<extent.height||backdrop->GetPixelFormat().format!=drawn->GetPixelFormat().format) {
+                    const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,drawn->GetPixelFormat(),96,96);
+                    backdrop.Reset();
+                    target->CreateBitmap(D2D1::SizeU(std::max(capacity.width,extent.width),std::max(capacity.height,extent.height)),
+                        nullptr,0,&properties,&backdrop);
+                }
+                const auto zero=D2D1::Point2U(0,0);
+                if(backdrop&&SUCCEEDED(target->Flush())&&SUCCEEDED(backdrop->CopyFromBitmap(&zero,drawn.Get(),&region))) {
+                    impl_->blendCrop->SetInputEffect(0,layer.color.Get());
+                    impl_->blendCrop->SetValue(D2D1_CROP_PROP_RECT,D2D1::Vector4F(src.left,src.top,src.right,src.bottom));
+                    impl_->placement->SetValue(D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX,
+                        static_cast<D2D1_MATRIX_3X2_F>(device*Matrix3x2F::Translation(-float(region.left),-float(region.top))));
+                    impl_->placement->SetValue(D2D1_2DAFFINETRANSFORM_PROP_INTERPOLATION_MODE,
+                        layer.source.filter?D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_LINEAR:D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+                    impl_->multiply->SetInput(0,backdrop.Get());
+                    const auto area=D2D1::RectF(0,0,float(extent.width),float(extent.height));
+                    const auto corner=D2D1::Point2F(float(region.left),float(region.top));
+                    target->SetTransform(Matrix3x2F::Identity());
+                    target->DrawImage(impl_->multiply.Get(),&corner,&area,D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,D2D1_COMPOSITE_MODE_SOURCE_OVER);
+                    impl_->multiply->SetInput(0,nullptr);
+                    impl_->blendCrop->SetInput(0,nullptr);
+                    return;
                 }
             }
         }
@@ -1924,6 +1960,20 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(setSize==24){first=0;glyphs[0]=11;}
         const float shift=combo&&align==1?(digits+first)*spacing*.5f:
             align==1?first*spacing:align==2?first*spacing*.5f:0;
+        if(!layer.color&&frame.alpha==1&&frame.angle==0&&digits-first>1&&impl_->spriteBatch.available()) {
+            std::array<BatchedSprite,16> sprites;
+            for(int slot=first;slot<digits;++slot) {
+                const int index=base+glyphs[slot];
+                const int sx=grid.x+index%grid.columns*grid.width,sy=grid.y+index/grid.columns*grid.height;
+                const float x=left+slot*spacing-shift;
+                sprites[slot-first]={D2D1::RectF(x,top,x+frame.width,top+frame.height),
+                    D2D1::RectU(sx,sy,sx+grid.width,sy+grid.height)};
+            }
+            transform(Matrix3x2F::Identity());
+            if(impl_->spriteBatch.draw(impl_->images[layer.image].bitmap.Get(),
+                {sprites.data(),static_cast<std::size_t>(digits-first)},
+                source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR))return;
+        }
         for(int slot=first;slot<digits;++slot) {
             const int index=base+glyphs[slot];
             const float sx=float(grid.x+index%grid.columns*grid.width),sy=float(grid.y+index/grid.columns*grid.height);

@@ -125,6 +125,14 @@ void drawPreparingPlayback(HDC dc){
     const auto now=PlaybackLoadJob::Clock::now();
     if(j.lastFrame!=PlaybackLoadJob::Clock::time_point{}&&j.frameCount<j.frames.size())j.frames[j.frameCount++]=PlaybackLoadJob::elapsed(j.lastFrame,now);
     j.lastFrame=now;++j.frameTotal;
+    if(gGpuFrame) {
+        gCompositionPresenter.setBlackBackdrop(true);
+        drawPreviewNotes(dc);
+        j.previewDirty=true;
+        j.painted=true;
+        if(j.frameTotal%16==0)samplePlaybackLoadMemory();
+        return;
+    }
     // Reuse the current gear/notes renderer at a frozen playhead. Backdrop rendering
     // and skin browse-video code explicitly bypass worker-owned media while preparing.
     const std::array<double,6> signature{double(gWindowWidth),double(gWindowHeight),gNoteSpeed,double(gLaneCoverPercent),double(gJudgeLineOffset),double(gGearPosition)};

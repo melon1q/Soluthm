@@ -105,13 +105,23 @@ void ensureSelectionRecordElements(SkinScreen& screen) {
 void check(HRESULT value,const char* message) {
     if(FAILED(value))detail::fail(ErrorCode::InvalidImage,"skin application",message);
 }
+struct OverlayPixels {
+    HDC dc{};HBITMAP bitmap{};HGDIOBJ original{};BYTE* pixels{};
+    ~OverlayPixels(){if(dc&&original)SelectObject(dc,original);if(bitmap)DeleteObject(bitmap);if(dc)DeleteDC(dc);}
+    void create(int w,int h) {
+        dc=CreateCompatibleDC(nullptr);BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth=w;info.bmiHeader.biHeight=-h;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
+        bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,reinterpret_cast<void**>(&pixels),nullptr,0);
+        if(!dc||!bitmap||!pixels)detail::fail(ErrorCode::AllocationFailed,"skin application","Cannot allocate overlay bitmap");
+        original=SelectObject(dc,bitmap);
+    }
+};
 struct Surface {
     ComPtr<ID3D11Device> device;ComPtr<ID3D11DeviceContext> context;
     ComPtr<ID3D11Texture2D> texture,staging;
     ComPtr<ID2D1Factory> factory;ComPtr<ID2D1RenderTarget> target;
-    HDC dc{};HBITMAP bitmap{};HGDIOBJ original{};BYTE* pixels{};
     int width{},height{};
-    ~Surface(){GdiFlush();if(dc&&original)SelectObject(dc,original);if(bitmap)DeleteObject(bitmap);if(dc)DeleteDC(dc);if(context){context->ClearState();context->Flush();}}
+    ~Surface(){GdiFlush();if(context){context->ClearState();context->Flush();}}
     void create(int w,int h) {
         if(w<=0||h<=0||w>8192||h>8192||std::uint64_t(w)*h>(16u<<20))
             detail::fail(ErrorCode::LimitExceeded,"skin application","Overlay viewport exceeds supported dimensions");
@@ -126,17 +136,13 @@ struct Surface {
         check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()),"Cannot create overlay factory");
         check(factory->CreateDxgiSurfaceRenderTarget(surface.Get(),D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
             D2D1::PixelFormat(d.Format,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&target),"Cannot create overlay target");
-        dc=CreateCompatibleDC(nullptr);BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth=w;info.bmiHeader.biHeight=-h;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
-        bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,reinterpret_cast<void**>(&pixels),nullptr,0);
-        if(!dc||!bitmap||!pixels)detail::fail(ErrorCode::AllocationFailed,"skin application","Cannot allocate overlay bitmap");
-        original=SelectObject(dc,bitmap);width=w;height=h;
+        width=w;height=h;
     }
-    void readback() {
+    void readback(OverlayPixels& output) {
         HUD_SCOPE(Readback);HUD_COUNT(Readbacks);
         GdiFlush();context->CopyResource(staging.Get(),texture.Get());D3D11_MAPPED_SUBRESOURCE mapped{};
         check(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped),"Cannot read overlay surface");
-        for(int y=0;y<height;++y)std::copy_n(static_cast<const BYTE*>(mapped.pData)+std::size_t(y)*mapped.RowPitch,std::size_t(width)*4,pixels+std::size_t(y)*width*4);
+        for(int y=0;y<height;++y)std::copy_n(static_cast<const BYTE*>(mapped.pData)+std::size_t(y)*mapped.RowPitch,std::size_t(width)*4,output.pixels+std::size_t(y)*width*4);
         context->Unmap(staging.Get(),0);
     }
 };
@@ -150,7 +156,7 @@ struct SkinApplication::Impl {
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
     float gpuWidth{},gpuHeight{};
-    bool gpuFailed{},cpuFailed{},cached{};
+    bool gpuFailed{},gpuEntered{},cpuFailed{};
     std::array<bool,6> entered{};
     std::optional<ScreenKind> scene;
     using Clock = std::chrono::steady_clock;
@@ -170,8 +176,13 @@ struct SkinApplication::Impl {
     }
     bool judgementRainbow{},needsText=true,imageHud{};
     double judgementOffset{},anchorX{},anchorY{},anchorWidth{},anchorHeight{};
-    ScreenKind cachedScreen{};
-    SkinDrawPass cachedPass=SkinDrawPass::All;
+    struct CachedOverlay {
+        std::unique_ptr<OverlayPixels> pixels;
+        std::optional<ScreenKind> screen;
+        std::size_t revision{};
+    };
+    std::array<CachedOverlay,3> overlays;
+    void invalidateOverlays() noexcept {for(auto& overlay:overlays)overlay.screen.reset();}
     std::uint64_t readbacks{};
     int attemptedWidth{},attemptedHeight{};
     void resize(int w,int h) {
@@ -186,13 +197,27 @@ struct SkinApplication::Impl {
         const auto play=package->screens.find(ScreenKind::Play);
         if(play==package->screens.end())needsText=true;
         else for(const auto& e:play->second.elements)if(e.visible){if(e.binding=="play.judgement"||(e.binding=="play.judgementCombo"&&!e.hud.images()))needsText=true;if(e.binding=="play.judgementCombo"&&e.hud.images())imageHud=true;}
-        renderers=std::move(prepared);surface=std::move(next);cached=false;cpuFailed=false;entered.fill(false);scene.reset();
+        renderers=std::move(prepared);surface=std::move(next);GdiFlush();overlays={};cpuFailed=false;entered.fill(false);scene.reset();
     }
 };
 SkinApplication::SkinApplication()=default;
 SkinApplication::~SkinApplication()=default;
 void SkinApplication::clear() noexcept {impl_.reset();error_.reset();}
-void SkinApplication::setGearState(const SkinGearState& state) noexcept {if(impl_){impl_->gear=state;if(state.active||state.suppressNativeGear)impl_->cached=false;}}
+void SkinApplication::setGearState(const SkinGearState& state) noexcept {
+    if(!impl_)return;
+    auto visual=state;
+    if(playfieldPackage()&&!impl_->externalGear) {
+        // Imported elements use the viewport and pass split. The native gear's
+        // animated state does not affect their authored image and text layers.
+        visual=SkinGearState{};
+        visual.mode=state.mode;
+        visual.active=state.active;
+        visual.mirrorUi=state.mirrorUi;
+    }
+    if(impl_->gear==visual)return;
+    impl_->gear=std::move(visual);
+    impl_->invalidateOverlays();
+}
 bool SkinApplication::hasKeyGuides() const noexcept {
     if(!impl_)return false;
     const auto& renderer=impl_->renderers[static_cast<size_t>(ScreenKind::Play)];
@@ -213,7 +238,7 @@ void SkinApplication::setAnimationPaused(bool paused) noexcept {
         impl_->beatorajaPausedAt={};
     }
     for(auto& r:impl_->renderers)if(r)r->setAnimationPaused(paused);
-    impl_->gpu.setAnimationPaused(paused);impl_->cached=false;
+    impl_->gpu.setAnimationPaused(paused);impl_->invalidateOverlays();
 }
 void SkinApplication::emit(std::string_view event) noexcept {
     if(!impl_)return;
@@ -222,19 +247,21 @@ void SkinApplication::emit(std::string_view event) noexcept {
     else if(event=="play.start")impl_->beatorajaTimers[1]=impl_->beatorajaNow();
     else if(event=="judgement")impl_->beatorajaTimers[2]=impl_->beatorajaNow();
     for(auto& r:impl_->renderers)if(r)r->emit(event);
-    impl_->gpu.emit(event);impl_->cached=false;
+    impl_->gpu.emit(event);
 }
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
 void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
-void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->cached=false;}}
-void SkinApplication::setJudgementOffset(double offset) noexcept {if(impl_&&impl_->judgementOffset!=offset){impl_->judgementOffset=offset;impl_->cached=false;}}
+void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->invalidateOverlays();}}
+void SkinApplication::setJudgementOffset(double offset) noexcept {if(impl_&&impl_->judgementOffset!=offset){impl_->judgementOffset=offset;impl_->invalidateOverlays();}}
 bool SkinApplication::scrolling() const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->scrolling();}
 bool SkinApplication::hasBox(std::string_view mode,ScreenKind screen) const noexcept {return supports(screen)&&impl_->renderers[static_cast<std::size_t>(screen)]->hasBox(mode);}
-void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height,ScreenKind screen) noexcept {if(supports(screen)&&impl_->renderers[static_cast<std::size_t>(screen)]->updateBox(mode,pixels,width,height))impl_->cached=false;}
+void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height,ScreenKind screen) noexcept {if(supports(screen)&&impl_->renderers[static_cast<std::size_t>(screen)]->updateBox(mode,pixels,width,height))impl_->invalidateOverlays();}
 void SkinApplication::enterScreen(ScreenKind screen) noexcept {
     if(!supports(screen))return;
     const auto index=static_cast<std::size_t>(screen);
-    impl_->renderers[index]->emit("screen.enter");impl_->entered[index]=true;impl_->cached=false;
+    impl_->renderers[index]->emit("screen.enter");impl_->entered[index]=true;impl_->invalidateOverlays();
+    if(screen==ScreenKind::Play&&impl_->gpuTarget){impl_->gpu.emit("screen.enter");impl_->gpuEntered=true;}
+    else if(screen!=ScreenKind::SongInformation&&screen!=ScreenKind::SettingsSummary)impl_->gpuEntered=false;
     if(screen!=ScreenKind::SongInformation&&screen!=ScreenKind::SettingsSummary)impl_->scene=screen;
 }
 bool SkinApplication::active() const noexcept {return impl_!=nullptr;}
@@ -346,11 +373,11 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
      catch(...){error_=SkinError{ErrorCode::InvalidModel,"skin application","Skin setup failed"};}
     return error_;
 }
-void SkinApplication::releaseGpu() noexcept {if(impl_){impl_->gpu.unload();impl_->gpuTarget.Reset();impl_->gpuFailed=false;}}
+void SkinApplication::releaseGpu() noexcept {if(impl_){impl_->gpu.unload();impl_->gpuTarget.Reset();impl_->gpuFailed=false;impl_->gpuEntered=false;}}
 bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot,SkinDrawPass pass) noexcept {
     if(!destination||!snapshot.active()||!supports(snapshot.screen()))return false;
     if(impl_->cpuFailed&&impl_->attemptedWidth==width&&impl_->attemptedHeight==height)return false;
-    if(impl_->cpuFailed){impl_->cpuFailed=false;impl_->cached=false;}
+    if(impl_->cpuFailed){impl_->cpuFailed=false;impl_->invalidateOverlays();}
     impl_->attemptedWidth=width;impl_->attemptedHeight=height;
     try {
         if(impl_->surface->width!=width||impl_->surface->height!=height)impl_->resize(width,height);
@@ -363,19 +390,19 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
         renderer.setJudgementRainbow(impl_->judgementRainbow);
         renderer.setJudgementOffset(impl_->judgementOffset);
         renderer.setJudgementAnchor(impl_->anchorX,impl_->anchorY,impl_->anchorWidth,impl_->anchorHeight);
-        const auto before=renderer.stats().textChanges;
         if(auto error=renderer.update(&snapshot))throw detail::Failure{*error};
-        // Includes transitions to empty text, independently of snapshot producer/revision.
-        const bool changed=renderer.animating()||renderer.scrolling()||!impl_->cached||impl_->cachedScreen!=snapshot.screen()||
-            impl_->cachedPass!=pass||before!=renderer.stats().textChanges;
-        if(changed) {
+        const bool after=pass==SkinDrawPass::AfterNotes,before=pass==SkinDrawPass::BeforeNotes;
+        const auto revision=renderer.contentRevision(after,before);
+        auto& cache=impl_->overlays[static_cast<std::size_t>(pass)];
+        if(cache.screen!=screen||cache.revision!=revision||renderer.animating(after,before)||renderer.scrolling()) {
+            if(!cache.pixels){auto pixels=std::make_unique<OverlayPixels>();pixels->create(width,height);cache.pixels=std::move(pixels);}
             auto* target=impl_->surface->target.Get();target->BeginDraw();target->Clear(D2D1::ColorF(0,0,0,0));
-            const bool drawn=renderer.draw(float(width),float(height),pass==SkinDrawPass::AfterNotes,pass==SkinDrawPass::BeforeNotes);
+            const bool drawn=renderer.draw(float(width),float(height),after,before);
             const auto result=target->EndDraw();
             check(result,"Cannot draw overlay");if(!drawn)detail::fail(ErrorCode::InvalidModel,"skin application","Invalid overlay viewport");
-            impl_->surface->readback();++impl_->readbacks;impl_->cached=true;impl_->cachedScreen=snapshot.screen();impl_->cachedPass=pass;
+            impl_->surface->readback(*cache.pixels);++impl_->readbacks;cache.screen=screen;cache.revision=revision;
         }
-        return AlphaBlend(destination,0,0,width,height,impl_->surface->dc,0,0,width,height,{AC_SRC_OVER,0,255,AC_SRC_ALPHA})!=0;
+        return AlphaBlend(destination,0,0,width,height,cache.pixels->dc,0,0,width,height,{AC_SRC_OVER,0,255,AC_SRC_ALPHA})!=0;
     }catch(const detail::Failure& e){error_=e.error;}
      catch(...){error_=SkinError{ErrorCode::InvalidModel,"skin application","Overlay update failed"};}
     impl_->cpuFailed=true;return false;
@@ -387,12 +414,13 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
     if(impl_->gpuTarget.Get()!=target||impl_->gpuWidth!=targetSize.width||impl_->gpuHeight!=targetSize.height) {
         impl_->gpuWidth=targetSize.width;impl_->gpuHeight=targetSize.height;
         HUD_COUNT(PrepareTargetChanges);
-        impl_->gpu.unload();impl_->gpuTarget=target;impl_->gpuFailed=false;
+        impl_->gpu.unload();impl_->gpuTarget=target;impl_->gpuFailed=false;impl_->gpuEntered=false;
         if(auto error=impl_->gpu.prepare(impl_->package,ScreenKind::Play,target)){error_=*error;impl_->gpuFailed=true;}
         else impl_->gpu.prewarmText();
     }
     if(impl_->gpuFailed)return false;
-    if(impl_->scene!=ScreenKind::Play){impl_->gpu.emit("screen.enter");impl_->scene=ScreenKind::Play;}
+    if(!impl_->gpuEntered){impl_->gpu.emit("screen.enter");impl_->gpuEntered=true;}
+    impl_->gpu.setAnimationPaused(impl_->beatorajaPausedAt!=Impl::Clock::time_point{});
     impl_->gpu.setGearState(impl_->gear);
     impl_->gpu.setBeatorajaTimerAges(impl_->beatorajaAges());
     impl_->gpu.setJudgementRainbow(impl_->judgementRainbow);
@@ -403,4 +431,5 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
 }
 bool SkinApplication::drawGpuForeground(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height,true,false);}
 bool SkinApplication::drawGpu(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height,false,true);}
+bool SkinApplication::drawGpuAll(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height);}
 }

@@ -11,7 +11,11 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <new>
+#include <optional>
+#include <tuple>
 #include <set>
 #include <string>
 #include <vector>
@@ -24,6 +28,7 @@ public:
     struct Image {
         int width{}, height{};
         Microsoft::WRL::ComPtr<ID2D1Bitmap> gpuBitmap;
+        std::optional<D2D1_RECT_F> gpuSource;
         HDC dc{};
         HBITMAP bitmap{};
         HGDIOBJ previous{};
@@ -106,11 +111,17 @@ public:
             try {
                 const auto& resource = package.resources.at(id);
                 const auto pixels = detail::decodeImage(factory.Get(), resource);
+                std::map<std::tuple<double,double,double,double>,std::shared_ptr<Image>> crops;
                 for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
                     for (std::size_t part = 0; part < lanes[lane].images.size(); ++part) {
                         const auto& image = lanes[lane].images[part];
                         if (!image || image->resource != id) continue;
                         const auto& crop = image->source;
+                        const auto key=std::tuple{crop.x,crop.y,crop.width,crop.height};
+                        if(const auto found=crops.find(key);found!=crops.end()) {
+                            laneImages_[lane][part]=found->second;
+                            continue;
+                        }
                         const auto bytes = static_cast<std::uint64_t>(crop.width) *
                             static_cast<std::uint64_t>(crop.height) * 4;
                         if (bytes > remainingBytes)
@@ -125,7 +136,7 @@ public:
                                         pixels.data() + offset, static_cast<std::size_t>(output->width) * 4);
                         }
                         scanOpacity(*output);
-                        laneImages_[lane][part] = std::move(output);
+                        laneImages_[lane][part] = crops.emplace(key,std::move(output)).first->second;
                     }
                 }
             } catch (const detail::Failure& failure) {
@@ -249,9 +260,10 @@ public:
                     properties, &image->gpuBitmap);
             }
         }
+        prepareLaneAtlas(target,properties);
         for (const auto& lane : laneImages_)
             for (const auto& image : lane)
-                if (image) target->CreateBitmap(D2D1::SizeU(image->width, image->height), image->pixels,
+                if (image&&!image->gpuBitmap) target->CreateBitmap(D2D1::SizeU(image->width, image->height), image->pixels,
                     image->width * 4, properties, &image->gpuBitmap);
         for (const auto& kind : bodyExtra_)
             for (const auto& frames : kind)
@@ -267,7 +279,7 @@ public:
                 if (image) image->gpuBitmap.Reset();
         for (const auto& lane : laneImages_)
             for (const auto& image : lane)
-                if (image) image->gpuBitmap.Reset();
+                if (image) {image->gpuBitmap.Reset();image->gpuSource.reset();}
         for (const auto& kind : bodyExtra_)
             for (const auto& frames : kind)
                 for (const auto& image : frames) image->gpuBitmap.Reset();
@@ -428,7 +440,59 @@ private:
     }
 
     std::array<std::array<std::unique_ptr<Image>, kPartCount>, 6> images_{};
-    std::array<std::array<std::unique_ptr<Image>, kPartCount>, 8> laneImages_{};
+    void prepareLaneAtlas(ID2D1RenderTarget* target,const D2D1_BITMAP_PROPERTIES& properties) {
+        // Pack only referenced note cells. Keep their independent CPU rasters for GDI.
+        struct Cell {Image* image;int x{},y{};};
+        std::array<Cell,8*kPartCount> cells{};
+        std::size_t count=0;
+        std::uint64_t area=0;
+        int width=0;
+        const int limit=static_cast<int>(std::min(target->GetMaximumBitmapSize(),4096u));
+        for(const auto& lane:laneImages_)for(const auto& item:lane) {
+            if(!item||item->width+2>limit||item->height+2>limit)continue;
+            const auto end=cells.begin()+count;
+            if(std::find_if(cells.begin(),end,[&](const Cell& cell){return cell.image==item.get();})!=end)continue;
+            cells[count++].image=item.get();
+            area+=std::uint64_t(item->width+2)*(item->height+2);
+            width=std::max(width,item->width+2);
+        }
+        if(count<2)return;
+        width=std::min(limit,std::max(width,static_cast<int>(std::ceil(std::sqrt(double(area))))));
+        std::sort(cells.begin(),cells.begin()+count,[](const Cell& a,const Cell& b){return a.image->height>b.image->height;});
+        int x=0,y=0,rowHeight=0,usedWidth=0;
+        for(std::size_t i=0;i<count;++i) {
+            auto& cell=cells[i];
+            const int cellWidth=cell.image->width+2,cellHeight=cell.image->height+2;
+            if(x+cellWidth>width){x=0;y+=rowHeight;rowHeight=0;}
+            if(y+cellHeight>limit)return;
+            cell.x=x+1;cell.y=y+1;x+=cellWidth;
+            usedWidth=std::max(usedWidth,x);rowHeight=std::max(rowHeight,cellHeight);
+        }
+        const int height=y+rowHeight;
+        if(std::uint64_t(usedWidth)*height>area*2)return;
+        std::vector<std::uint32_t> pixels;
+        try {pixels.resize(std::size_t(usedWidth)*height);}
+        catch(const std::bad_alloc&) {return;}
+        for(std::size_t i=0;i<count;++i) {
+            const auto& cell=cells[i];const auto& image=*cell.image;
+            // Extend the edges by one texel for linear filtering.
+            for(int row=-1;row<=image.height;++row) {
+                const auto* input=image.pixels+std::size_t(std::clamp(row,0,image.height-1))*image.width;
+                auto* output=pixels.data()+std::size_t(cell.y+row)*usedWidth+cell.x;
+                std::copy_n(input,image.width,output);
+                output[-1]=input[0];output[image.width]=input[image.width-1];
+            }
+        }
+        Microsoft::WRL::ComPtr<ID2D1Bitmap> atlas;
+        if(FAILED(target->CreateBitmap(D2D1::SizeU(usedWidth,height),pixels.data(),usedWidth*4,properties,&atlas)))return;
+        for(std::size_t i=0;i<count;++i) {
+            const auto& cell=cells[i];auto& image=*cell.image;
+            image.gpuBitmap=atlas;
+            image.gpuSource=D2D1::RectF(float(cell.x),float(cell.y),float(cell.x+image.width),float(cell.y+image.height));
+        }
+    }
+
+    std::array<std::array<std::shared_ptr<Image>, kPartCount>, 8> laneImages_{};
     std::array<std::array<std::vector<std::unique_ptr<Image>>, 6>, 2> bodyExtra_{};   // [held][row]: body frames 2..n
     std::array<double, 2> bodyFps_{12, 12};
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> gpuTarget_;

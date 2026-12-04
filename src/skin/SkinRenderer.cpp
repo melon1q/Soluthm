@@ -123,6 +123,13 @@ struct SkinRenderer::Impl {
     std::map<std::tuple<std::string,std::string,unsigned>,std::shared_ptr<Font>> fonts;
     std::vector<Layer> layers;
     SkinRenderStats stats;
+    std::array<std::size_t,2> contentRevisions{};
+    std::size_t revision{};
+    bool foreground(const SkinElement& e) const noexcept {
+        const bool native=e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo";
+        return screen==ScreenKind::Play&&(gear.mode==0?e.afterPlayfield.value_or(native):native);
+    }
+    void contentChanged(const Layer& layer) noexcept {contentRevisions[foreground(layer.element)]=++revision;}
     ScreenKind screen{};
     bool judgementRainbow{};
     double judgementOffset{}, anchorX{}, anchorY{}, anchorWidth{}, anchorHeight{};
@@ -160,7 +167,7 @@ struct SkinRenderer::Impl {
         if(snapshot&&(!snapshot->active()||snapshot->screen()!=screen))snapshot=nullptr;
         for(auto& layer:layers) {
             HUD_SCOPE_IF(HudUpdate,layer.element.binding=="play.judgementCombo");
-            if(layer.hud){if(layer.hud->update(snapshot,layer.element.hud)){++stats.hudUpdates;++stats.textChanges;}continue;}
+            if(layer.hud){if(layer.hud->update(snapshot,layer.element.hud)){++stats.hudUpdates;++stats.textChanges;contentChanged(layer);}continue;}
             if(!layer.text)continue;
             HUD_SCOPE_IF(ScoreUpdate,layer.element.binding=="play.score");
             HUD_SCOPE_IF(GaugeUpdate,layer.element.binding=="play.gauge");
@@ -238,7 +245,7 @@ struct SkinRenderer::Impl {
                 }
                 ++stats.textLayouts;
             }
-            layer.display.assign(scratch);layer.initialized=true;++stats.textChanges;
+            layer.display.assign(scratch);layer.initialized=true;++stats.textChanges;contentChanged(layer);
         }
     }
 };
@@ -269,7 +276,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)),"renderer","Cannot create WIC factory");
         struct Decoded {std::shared_ptr<const Bytes> encoded;Bytes pixels;};
         std::vector<Decoded> decoded;decoded.reserve(package->resources.size()); // Keep atlas pixel references stable during preparation.
-        using Key=std::tuple<std::size_t,unsigned,unsigned,unsigned,unsigned>;
+        using Key=std::tuple<std::size_t,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned>;
         std::map<Key,ComPtr<ID2D1Bitmap>> bitmaps;
         std::uint64_t decodedBytes=0;
         const auto getPixels=[&](const SkinResource& r)->const Bytes& {
@@ -347,34 +354,56 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             }
             const bool icon=e.id.starts_with("gear-icon-")||(e.id.starts_with("slot-")&&e.kind==ElementKind::Image);
             const unsigned rasterScale=icon&&r.width<=target->GetMaximumBitmapSize()/2&&r.height<=target->GetMaximumBitmapSize()/2?2:1;
-            const Key key{index,e.tint.r,e.tint.g,e.tint.b,rasterScale};
-            if(!bitmaps.contains(key)) {
-                next->stats.bitmapBytes+=std::uint64_t(r.width)*r.height*4*rasterScale*rasterScale;
-                if(next->stats.bitmapBytes>limits_.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,r.path,"Tint bitmap budget exceeded");
-                // Tint RGB is baked once; alpha remains a draw-time multiplier.
-                auto pixels=decoded[index].pixels;
-                for(std::size_t i=0;i<pixels.size();i+=4) {
-                    pixels[i]=std::uint8_t((unsigned(pixels[i])*e.tint.b+127)/255);
-                    pixels[i+1]=std::uint8_t((unsigned(pixels[i+1])*e.tint.g+127)/255);
-                    pixels[i+2]=std::uint8_t((unsigned(pixels[i+2])*e.tint.r+127)/255);
+            const bool tinted=e.tint.r!=255||e.tint.g!=255||e.tint.b!=255;
+            unsigned cropX=0,cropY=0,cropWidth=r.width,cropHeight=r.height;
+            // Atlas cells use nearest-neighbour sampling. Bake only the used cells
+            // for a tint, including every frame that this sprite can select.
+            if(tinted&&e.source&&rasterScale==1) {
+                const auto& source=*e.source;
+                const auto right=std::ceil(source.x+(e.spritePlayback&&e.sprite?e.sprite->frameWidth*e.sprite->columns:source.width));
+                const auto bottom=std::ceil(source.y+(e.spritePlayback&&e.sprite?e.sprite->frameHeight*e.sprite->rows:source.height));
+                if(source.x>=0&&source.y>=0&&right<=r.width&&bottom<=r.height) {
+                    cropX=static_cast<unsigned>(source.x);cropY=static_cast<unsigned>(source.y);
+                    cropWidth=static_cast<unsigned>(right)-cropX;cropHeight=static_cast<unsigned>(bottom)-cropY;
                 }
-                const unsigned pixelWidth=r.width*rasterScale,pixelHeight=r.height*rasterScale;
+            }
+            const Key key{index,e.tint.r,e.tint.g,e.tint.b,rasterScale,cropX,cropY,cropWidth,cropHeight};
+            if(!bitmaps.contains(key)) {
+                const unsigned pixelWidth=cropWidth*rasterScale,pixelHeight=cropHeight*rasterScale;
+                next->stats.bitmapBytes+=std::uint64_t(pixelWidth)*pixelHeight*4;
+                if(next->stats.bitmapBytes>limits_.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,r.path,"Tint bitmap budget exceeded");
+                const auto& original=decoded[index].pixels;
+                Bytes adjusted;
+                const auto* pixels=original.data();
+                if(tinted||rasterScale==2) {
+                    adjusted.resize(std::size_t(cropWidth)*cropHeight*4);
+                    for(unsigned y=0;y<cropHeight;++y)
+                        std::copy_n(original.data()+(std::size_t(cropY+y)*r.width+cropX)*4,
+                            std::size_t(cropWidth)*4,adjusted.data()+std::size_t(y)*cropWidth*4);
+                    for(std::size_t i=0;i<adjusted.size();i+=4) {
+                        adjusted[i]=std::uint8_t((unsigned(adjusted[i])*e.tint.b+127)/255);
+                        adjusted[i+1]=std::uint8_t((unsigned(adjusted[i+1])*e.tint.g+127)/255);
+                        adjusted[i+2]=std::uint8_t((unsigned(adjusted[i+2])*e.tint.r+127)/255);
+                    }
+                    pixels=adjusted.data();
+                }
                 if(rasterScale==2){
                     ComPtr<IWICBitmap> sourceBitmap;ComPtr<IWICBitmapScaler> scaler;
-                    check(factory->CreateBitmapFromMemory(r.width,r.height,GUID_WICPixelFormat32bppPBGRA,r.width*4,UINT(pixels.size()),pixels.data(),&sourceBitmap),r.path,"Cannot prepare icon raster");
+                    check(factory->CreateBitmapFromMemory(r.width,r.height,GUID_WICPixelFormat32bppPBGRA,r.width*4,UINT(adjusted.size()),adjusted.data(),&sourceBitmap),r.path,"Cannot prepare icon raster");
                     check(factory->CreateBitmapScaler(&scaler),r.path,"Cannot create icon scaler");
                     check(scaler->Initialize(sourceBitmap.Get(),pixelWidth,pixelHeight,WICBitmapInterpolationModeCubic),r.path,"Cannot scale icon raster");
                     Bytes enlarged(std::size_t(pixelWidth)*pixelHeight*4);
-                    check(scaler->CopyPixels(nullptr,pixelWidth*4,UINT(enlarged.size()),enlarged.data()),r.path,"Cannot read scaled icon raster");pixels=std::move(enlarged);
+                    check(scaler->CopyPixels(nullptr,pixelWidth*4,UINT(enlarged.size()),enlarged.data()),r.path,"Cannot read scaled icon raster");adjusted=std::move(enlarged);pixels=adjusted.data();
                 }
                 ComPtr<ID2D1Bitmap> bitmap;
-                check(target->CreateBitmap(D2D1::SizeU(pixelWidth,pixelHeight),pixels.data(),pixelWidth*4,
+                check(target->CreateBitmap(D2D1::SizeU(pixelWidth,pixelHeight),pixels,pixelWidth*4,
                     D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96.f*rasterScale,96.f*rasterScale),&bitmap),r.path,"Cannot upload skin bitmap");
                 bitmaps.emplace(key,std::move(bitmap));++next->stats.uploadedBitmaps;
             }
             SkinRect source{0,0,double(r.width),double(r.height)};
             if(e.kind==ElementKind::Sprite)source={0,0,double(e.sprite->frameWidth),double(e.sprite->frameHeight)};
             if(e.source)source=*e.source;
+            source.x-=cropX;source.y-=cropY;
             Impl::Layer layer;layer.element=e;layer.bitmap=bitmaps.at(key);layer.source=rect(source);layer.destination={e.x,e.y,e.width,e.height};
             next->layers.push_back(std::move(layer));++next->stats.imageLayers;
         }
@@ -451,9 +480,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     const double now=impl_->animNow();
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;
-        const bool nativeForeground=e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo";
-        const bool foreground=impl_->screen==ScreenKind::Play&&
-            (impl_->gear.mode==0?e.afterPlayfield.value_or(nativeForeground):nativeForeground);
+        const bool foreground=impl_->foreground(e);
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud))continue;
         auto source=layer.source;
         if(e.spritePlayback&&e.sprite){
@@ -572,9 +599,17 @@ bool SkinRenderer::supportsGearMode(int mode) const noexcept {
     for(const auto& layer:impl_->layers)if(layer.element.extensions[L"nativeGearPart"].boolean&&layer.element.extensions[L"gearModes"][gearModeName(mode)].type==bms::JsonValue::Type::Object)return true;
     return false;
 }
-void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=impl_->animNow();for(auto& layer:impl_->layers)if(layer.beatorajaTimer==beatorajaTimerIds.size())for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;}}
+void SkinRenderer::emit(std::string_view event) noexcept {if(!impl_)return;double now=impl_->animNow();for(auto& layer:impl_->layers)if(layer.beatorajaTimer==beatorajaTimerIds.size())for(auto& t:layer.animations)if(t.trigger==event&&!(t.policy=="ignore"&&t.active&&(t.loop||now-t.start<t.duration))){t.start=now;t.active=true;impl_->contentChanged(layer);}}
 void SkinRenderer::setBeatorajaTimerAges(const BeatorajaTimerAges& ages) noexcept {
-    if(impl_)impl_->beatorajaTimerAges=ages;
+    if(!impl_)return;
+    for(const auto& layer:impl_->layers) {
+        const auto reset=[&](std::size_t timer) {
+            return timer<ages.size()&&((ages[timer]<0)!=(impl_->beatorajaTimerAges[timer]<0)||
+                ages[timer]<impl_->beatorajaTimerAges[timer]);
+        };
+        if(reset(layer.beatorajaTimer)||reset(layer.spriteTimer))impl_->contentChanged(layer);
+    }
+    impl_->beatorajaTimerAges=ages;
 }
 void SkinRenderer::setAnimationPaused(bool paused) noexcept {if(impl_)impl_->setAnimPaused(paused);}
 void SkinRenderer::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
@@ -590,9 +625,17 @@ bool SkinRenderer::updateBox(std::string_view mode,const std::uint32_t* pixels,u
  if(FAILED(impl_->target->CreateBitmap(D2D1::SizeU(width,height),pixels,width*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap)))return false;
  layer.bitmap=std::move(bitmap);layer.source=D2D1::RectF(0,0,float(width),float(height));}else if(FAILED(layer.bitmap->CopyFromMemory(nullptr,pixels,width*4)))return false;updated=true;}return updated;
 }
-bool SkinRenderer::animating() const noexcept {
-    if(!impl_)return false;
+std::size_t SkinRenderer::contentRevision(bool foregroundOnly,bool skipForeground) const noexcept {
+    if(!impl_)return 0;
+    if(foregroundOnly)return impl_->contentRevisions[1];
+    if(skipForeground)return impl_->contentRevisions[0];
+    return impl_->revision;
+}
+bool SkinRenderer::animating(bool foregroundOnly,bool skipForeground) const noexcept {
+    if(!impl_||impl_->animPaused)return false;
     for(const auto& layer:impl_->layers){
+        const bool foreground=impl_->foreground(layer.element);
+        if((foregroundOnly&&!foreground)||(skipForeground&&foreground))continue;
         if(layer.element.spritePlayback)return true;
         if(layer.beatorajaTimer<beatorajaTimerIds.size()){
             const double age=impl_->beatorajaTimerAges[layer.beatorajaTimer];

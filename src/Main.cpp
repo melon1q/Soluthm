@@ -3635,7 +3635,7 @@ bool drawNoteImage(HDC dc, const soluthm::skin::NoteImages::Image* image,
     if (gGpuNotePass) {
         return gCompositionPresenter.bitmapSprite(image->gpuBitmap.Get(),
             D2D1::RectF(static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom)),
-            opacity, &clip);
+            opacity, &clip, image->gpuSource,true);
     }
     if (directRaster) {
         image->drawRaster(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
@@ -5078,8 +5078,11 @@ void prepareSkinForPlayback(){
         if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight))
             gLr2PlayScene->prepare(static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget()));
     }
-    else if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}
-    else {gGpuUnavailable=true;notePresentFallback();}
+    else {
+        gCompositionPresenter.setModernDrawing(false,gSkinApplication.playfieldPackage()!=nullptr);
+        if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}
+        else {gGpuUnavailable=true;notePresentFallback();}
+    }
     gGpuFrame=previous;
 }
 bool drawPreparingSkin(HDC dc){

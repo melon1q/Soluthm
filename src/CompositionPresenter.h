@@ -8,6 +8,7 @@
 #include "VideoNv12.h"
 #include "Lr2FrameScale.h"
 #include "Lr2HybridUpscale.h"
+#include "skin/SpriteBatch.h"
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dcomp.h>
@@ -55,8 +56,9 @@ class CompositionPresenter {
     std::chrono::steady_clock::time_point gpuUsageWindow_{};
     int deckWidth_{}, deckHeight_{};
     bool frameFailed_{}, presentationDeferred_{}, pendingFrame_{};
-    struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; bool clipped{};D2D1_RECT_F clip{};bool mask{}; std::optional<D2D1_RECT_F> source; };
+    struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; bool clipped{};D2D1_RECT_F clip{};bool mask{}; std::optional<D2D1_RECT_F> source; bool linearSource{}; };
     std::vector<Rectangle> rectangles_;
+    soluthm::skin::SpriteBatch noteBatch_;
     struct CachedSprite { uint64_t id{}, used{}; Ptr<ID2D1Bitmap> bitmap; };
     std::vector<CachedSprite> sprites_;
     uint64_t spriteClock_{};
@@ -68,6 +70,8 @@ class CompositionPresenter {
     bool directComposition_ = true;
     bool overlayOnly_{};
     bool modernDrawing_{};
+    bool spriteBatching_{};
+    bool blackBackdrop_{};
     HWND outputWindow_{};
     using FrameOverlay = void (*)(ID2D1RenderTarget*,int,int);
     FrameOverlay frameOverlay_{}, frameForeground_{},frameIntro_{},outputPlayOverlay_{};
@@ -237,11 +241,13 @@ public:
     std::function<void()> onReleased;
     void setVsync(bool enabled) { vsync_ = enabled; }
     void setAntialias(bool enabled) { antialias_ = enabled; }
-    void setModernDrawing(bool enabled) {
-        if(modernDrawing_==enabled)return;
+    void setModernDrawing(bool enabled,bool spriteBatching=false) {
+        if(modernDrawing_==enabled&&spriteBatching_==spriteBatching)return;
         reset();
         modernDrawing_=enabled;
+        spriteBatching_=spriteBatching;
     }
+    void setBlackBackdrop(bool enabled) noexcept {blackBackdrop_=enabled;}
     // A/B switch (default off): true skips HUD region/overlay uploads whose pixels did not
     // change. Measured on dive_l7 (cap 600, 240Hz) it raised missed intervals, so it is opt-in.
     void setSkipUnchangedUploads(bool enabled) { skipUnchangedUploads_ = enabled; }
@@ -274,6 +280,7 @@ public:
         frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false; outputPlayOverlay_=nullptr;
         nativeFrame_.Reset(); nativeBackdrop_.Reset(); failedNativeSize_={};
         nativeHybridTexture_.Reset(); hybridUpscale_={};
+        noteBatch_.setTarget(nullptr);
         lowLatency_.detach();
         hybridLayer_.Reset(); hybridLayerPixels_.reset(); uploadedLayerPixels_.reset();
         sourceBackdrop_.Reset(); hybridSource_.reset(); uploadedSource_.reset();
@@ -347,7 +354,7 @@ public:
             texture.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
             Ptr<IDXGISurface> surface;
             if (SUCCEEDED(device_->CreateTexture2D(&texture, nullptr, &frame_)) && SUCCEEDED(frame_.As(&surface))) {
-                if (overlayOnly_ || modernDrawing_) {
+                if (overlayOnly_ || modernDrawing_ || spriteBatching_) {
                     Ptr<ID2D1Device> drawingDevice;
                     Ptr<ID2D1DeviceContext> drawingContext;
                     Ptr<ID2D1Bitmap1> drawingBitmap;
@@ -360,7 +367,9 @@ public:
                         drawingContext->SetTarget(drawingBitmap.Get());
                         drawingTarget_ = drawingContext;
                     }
-                } else if (SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawingFactory_.GetAddressOf()))) {
+                }
+                if (!drawingTarget_&&!overlayOnly_&&!modernDrawing_&&
+                    SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawingFactory_.GetAddressOf()))) {
                     drawingFactory_->CreateDxgiSurfaceRenderTarget(surface.Get(),
                     D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
                         D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingTarget_);
@@ -368,6 +377,7 @@ public:
             }
             if (!drawingTarget_ ||
                 FAILED(drawingTarget_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) { fail("d2d", E_FAIL); reset(); return false; }
+            noteBatch_.setTarget(drawingTarget_.Get());
             HUD_COUNT(TargetChanges);
             D3D11_QUERY_DESC queryDesc{};
             queryDesc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
@@ -387,6 +397,7 @@ public:
         rectangles_.clear();
         frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false; outputPlayOverlay_=nullptr;
         frameFailed_ = false;
+        blackBackdrop_ = false;
         presentationDeferred_ = false; pendingFrame_ = false;
         hybridFrame_ = false;
         return true;
@@ -513,10 +524,11 @@ public:
         if (left < right && top < bottom) rectangles_.push_back({{left, top, right, bottom}, color, {}, std::clamp(opacity, 0.0f, 1.0f)});
     }
     bool bitmapSprite(ID2D1Bitmap* bitmap, D2D1_RECT_F bounds, float opacity, const RECT* clip = nullptr,
-                      std::optional<D2D1_RECT_F> source = std::nullopt) {
+                      std::optional<D2D1_RECT_F> source = std::nullopt,bool linearSource=false) {
         if (!bitmap) return false;
         rectangles_.push_back({bounds, 0, Ptr<ID2D1Bitmap>(bitmap), opacity});
         rectangles_.back().source=source;
+        rectangles_.back().linearSource=linearSource;
         if (clip) {
             auto& rectangle = rectangles_.back();
             rectangle.clipped = true;
@@ -846,7 +858,7 @@ private:
             uploadedBytes_+=uint64_t(drawWidth)*drawHeight*4;
         } else if (!scale) {
             if (hybridFrame_) { if (!uploadHybrid(static_cast<const uint32_t*>(pixels), width)) return false; }
-            else if (!overlayOnly_) { BMS_PERF_SCOPE(uploadMs);HUD_SCOPE(UploadFrame); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
+            else if (!overlayOnly_&&!blackBackdrop_) { BMS_PERF_SCOPE(uploadMs);HUD_SCOPE(UploadFrame); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
         }
         BMS_PERF_SCOPE(gpuDrawMs);HUD_SCOPE(CompositionDraw);
 #ifdef BMS_HUD_FRAME_PROBE
@@ -883,7 +895,7 @@ private:
             modern->DrawBitmap(nativeFrame_.Get(),&destination,1,filter,nullptr,nullptr);
             modern=nullptr;
         };
-        if (overlayOnly_) drawingTarget_->Clear(D2D1::ColorF(0, 0, 0));
+        if (overlayOnly_||blackBackdrop_) drawingTarget_->Clear(D2D1::ColorF(0, 0, 0));
         if (overlay.draw) overlay.draw(overlay.data, drawingTarget_.Get(), drawWidth, drawHeight);
         drawingTarget_->SetAntialiasMode(antialias_ ? D2D1_ANTIALIAS_MODE_PER_PRIMITIVE : D2D1_ANTIALIAS_MODE_ALIASED);
         if (hybridFrame_&&!scale) {
@@ -930,6 +942,26 @@ private:
                 finishUpscale();
             }
             const auto& rect=rectangles_[i];
+            if(rect.sprite&&rect.source&&!rect.mask&&rect.opacity==1&&noteBatch_.available()) {
+                std::array<soluthm::skin::BatchedSprite,64> sprites;
+                std::size_t count=0;
+                for(auto next=i;next<rectangles_.size()&&count<sprites.size();++next) {
+                    if(next!=i&&(outputOverlayBoundary_==next||foregroundBoundary_==next))break;
+                    const auto& sprite=rectangles_[next];
+                    if(sprite.sprite.Get()!=rect.sprite.Get()||!sprite.source||sprite.mask||sprite.opacity!=1||
+                       sprite.linearSource!=rect.linearSource||sprite.clipped!=rect.clipped||
+                       (rect.clipped&&std::memcmp(&sprite.clip,&rect.clip,sizeof(rect.clip))!=0))break;
+                    const auto& src=*sprite.source;
+                    sprites[count++]={sprite.bounds,D2D1::RectU(UINT32(src.left),UINT32(src.top),UINT32(src.right),UINT32(src.bottom))};
+                }
+                if(count>1) {
+                    if(rect.clipped)drawingTarget_->PushAxisAlignedClip(rect.clip,D2D1_ANTIALIAS_MODE_ALIASED);
+                    const bool drawn=noteBatch_.draw(rect.sprite.Get(),{sprites.data(),count},
+                        rect.linearSource?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+                    if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
+                    if(drawn){i+=count-1;continue;}
+                }
+            }
             if(rect.clipped)drawingTarget_->PushAxisAlignedClip(rect.clip,D2D1_ANTIALIAS_MODE_ALIASED);
             if (rect.sprite) {
                 if(rect.mask) {
@@ -938,7 +970,7 @@ private:
                     drawingTarget_->FillOpacityMask(rect.sprite.Get(),brush_.Get(),D2D1_OPACITY_MASK_CONTENT_GRAPHICS,&rect.bounds,nullptr);
                     drawingTarget_->SetAntialiasMode(aa);brush_->SetOpacity(1);
                 }else drawingTarget_->DrawBitmap(rect.sprite.Get(), &rect.bounds, rect.opacity,
-                    rect.source?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                    rect.source&&!rect.linearSource?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                     rect.source?&*rect.source:nullptr);
                 if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
                 continue;
