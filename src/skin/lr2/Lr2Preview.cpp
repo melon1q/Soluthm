@@ -70,6 +70,8 @@ bool selectReadmeTimer(int timer) {return timer==15||timer==16;}
 bool selectTimer(int timer) {return timer==2||timer==11||panelTimer(timer)||selectKeyTimer(timer)||selectCourseTimer(timer)||selectReadmeTimer(timer);}
 // Numbers that do not depend on a song: the clock and the three volume sliders.
 bool selectSystemNumber(int id) {return (id>=21&&id<=26)||(id>=57&&id<=59);}
+// Levels of a highlighted course's stages.
+bool selectCourseNumber(int id) {return id>=250&&id<=254;}
 // Levels of the other difficulties filed with the selected chart.
 bool selectFolderNumber(int id) {return id>=45&&id<=49;}
 bool usesPlayClock(int timer) {
@@ -519,6 +521,14 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
     // Vibes F answers it).
     if(id==80)return false;
     if(id==572)return true;
+    // A course row: its kind, which stages it has and their difficulties.
+    if(id==290)return courseRow;
+    if(id>=291&&id<=293)return courseRow&&courseKind==id;
+    if(id>=580&&id<=584)return courseRow&&id-580<courseStageCount;
+    if(id>=700&&id<=745&&id%10<=5&&id/10%10<=4) {
+        const auto stage=static_cast<std::size_t>(id/10%10);
+        return courseRow&&static_cast<int>(stage)<courseStageCount&&courseStages[stage].difficulty==id%10;
+    }
     if(id>=100&&id<=105)return songSelected&&clearLamp==id-100;
     if(id>=150&&id<=155)return songSelected&&difficulty==id-150;
     if(id>=160&&id<=164) {
@@ -553,7 +563,7 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
     // No internet ranking and no rival: the "idle" side of each pair is the true one.
     if(id>=601&&id<=608)return false;
     // Rival lamps and ranks, and the course stages: Soluthm has neither.
-    if((id>=640&&id<=645)||(id>=650&&id<=657)||(id>=580&&id<=584)||(id>=590&&id<=594))return false;
+    if((id>=640&&id<=645)||(id>=650&&id<=657)||(id>=590&&id<=594))return false;
     // Options of the best play: its gauge when known, and the 1P lane option of the best clear (126 OFF,
     // 127 MIRROR, 128 RANDOM, 129 S-RANDOM, 130 H-RANDOM, 131 ALL-SCR; R-RANDOM counts as RANDOM).
     // Soluthm has no assist or lane effect choice, so 134 (no effect) is the only lane effect.
@@ -587,9 +597,10 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         // No replay / the selected chart has one.
         case 196: return !(songSelected&&hasReplay);
         case 197: return songSelected&&hasReplay;
-        case 1: return !songSelected;
+        case 1: return !songSelected&&!courseRow; // A folder row.
         case 2: case 5: return songSelected;
-        case 3: case 4: return false; // Courses.
+        case 3: return courseRow;
+        case 4: return false; // A new course being edited.
         case 10: case 11: case 12: case 13: return false; // Double and battle play.
         case 170: return !(songSelected&&hasBga);
         case 171: return songSelected&&hasBga;
@@ -684,13 +695,20 @@ bool SelectFrame::clickableButton(int id) noexcept {
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
-    return ref==1||ref==30||ref==60||ref==61||ref==62||(ref>=63&&ref<=68)||(ref>=70&&ref<=76)||ref==79||ref==80||ref==84||ref==85;
+    return ref==1||ref==30||ref==60||ref==61||ref==62||(ref>=63&&ref<=68)||(ref>=70&&ref<=76)||ref==79||ref==80||ref==84||ref==85||
+        (ref>=150&&ref<=154)||(ref>=160&&ref<=164); // course stage titles and subtitles
 }
 
 std::wstring SelectFrame::optionText(int ref) const {
     const auto pick=[](int index,std::initializer_list<const wchar_t*> names) {
         return index>=0&&static_cast<std::size_t>(index)<names.size()?std::wstring(names.begin()[index]):std::wstring();
     };
+    if((ref>=150&&ref<=154)||(ref>=160&&ref<=164)) {
+        const int stage=ref%10;
+        if(!courseRow||stage>=courseStageCount)return L"";
+        const auto& song_=courseStages[static_cast<std::size_t>(stage)];
+        return ref<160?song_.title:song_.subtitle;
+    }
     switch(ref) {
         case 1: return pick(targetKind,{L"MY BEST",L"RANK AAA",L"RANK AA",L"RANK A",L"DEFAULT"});
         case 60: return pick(keyMode,{L"ALL",L"5KEYS",L"7KEYS",L"10KEYS",L"14KEYS",L"9KEYS"});
@@ -1139,7 +1157,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                                                       SelectFrame::isSettingNumber(source.parameters[0])||
                                                       selectFolderNumber(source.parameters[0])||
                                                       SelectFrame::isRecordNumber(source.parameters[0])||
-                                                      SelectFrame::isTotalNumber(source.parameters[0])))&&
+                                                      SelectFrame::isTotalNumber(source.parameters[0])||
+                                                      selectCourseNumber(source.parameters[0])))&&
            !(resultScreen&&(resultExComparison(source.parameters[0])||resultTargetNumber(source.parameters[0])||
                             resultOnlyNumber(source.parameters[0])||playCountNumber(source.parameters[0])))&&
            !(!playOnlyNumber(source.parameters[0])&&PlayFrame{}.number(source.parameters[0]))) {
@@ -2212,7 +2231,12 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 value=select->totalNumber(source.parameters[0]);
             else if(select&&source.parameters[0]>=57&&source.parameters[0]<=59)
                 value=static_cast<int>(std::lround(select->volumes[static_cast<std::size_t>(source.parameters[0]-57)]*100));
-            else if(select&&selectFolderNumber(source.parameters[0])) {
+            else if(select&&selectCourseNumber(source.parameters[0])) {
+                const int stage=source.parameters[0]-250;
+                const int level=select->courseStages[static_cast<std::size_t>(stage)].level;
+                if(!select->courseRow||stage>=select->courseStageCount||level<0)continue;
+                value=level;
+            } else if(select&&selectFolderNumber(source.parameters[0])) {
                 const int folderLevel=select->folderLevels[static_cast<std::size_t>(source.parameters[0]-45)];
                 if(!select->songSelected||folderLevel<0)continue;
                 value=folderLevel;

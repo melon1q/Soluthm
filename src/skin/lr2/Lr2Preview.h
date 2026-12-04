@@ -142,8 +142,18 @@ struct ScreenTimers {
     // Timer 11 on the decide screen: since the song list last moved, which no decide screen restarts.
     double songBar=-1;
 };
+// One stage of a highlighted course. difficulty is -1 and level -1 when the library lacks the chart.
+struct SelectCourseStage {
+    int difficulty=-1, level=-1;
+    std::wstring title,subtitle;
+};
 struct SelectFrame {
     ScreenData song;
+    // A highlighted course row (option 3): its kind (290-293), its stage count (580+i: stage i+1 exists) and
+    // its first five stages (difficulty 700-745, level 250-254, title 150-154, subtitle 160-164).
+    bool courseRow{};
+    int courseKind{}, courseStageCount{};
+    std::array<SelectCourseStage,5> courseStages;
     SelectRecord record;
     std::filesystem::path banner;
     std::array<SelectRow,maxSelectBars> rows;

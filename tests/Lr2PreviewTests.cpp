@@ -2034,6 +2034,22 @@ int wmain(int argc,wchar_t** argv) try {
             "favorite star and the select conditions that answer none");
     }
 
+    // A highlighted course row on the select screen.
+    {
+        SelectFrame row;
+        require(*row.option(1)&&!*row.option(3)&&!*row.option(290)&&!*row.option(580),"a folder row is no course");
+        row.courseRow=true;row.courseKind=293;row.courseStageCount=4;
+        row.courseStages[0]={3,9,L"First",L"Sub"};
+        row.courseStages[1]={4,11,L"Second",L""};
+        require(!*row.option(1)&&*row.option(3)&&!*row.option(2)&&*row.option(290)&&*row.option(293)&&!*row.option(291),
+            "a grade course row");
+        require(*row.option(580)&&*row.option(583)&&!*row.option(584),"four stages exist, not a fifth");
+        require(*row.option(703)&&!*row.option(702)&&*row.option(714)&&!*row.option(723)&&!*row.option(743),
+            "stage difficulties, none for a missing chart or stage");
+        require(row.text(150)==L"First"&&row.text(160)==L"Sub"&&row.text(151)==L"Second"&&row.text(152).empty()&&
+            row.text(154).empty()&&SelectFrame::isOptionText(164),"stage titles and subtitles");
+    }
+
     // Select and play #STARTINPUT: locked from the first frame until the time, never before the scene is drawn.
     require(sceneInputLocked(400,0)&&sceneInputLocked(400,399.9)&&!sceneInputLocked(400,400)&&
         !sceneInputLocked(400,-1)&&!sceneInputLocked(0,0),"scene input lock");

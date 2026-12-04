@@ -228,6 +228,24 @@ int lr2FolderBarBody(int id) {
     return 1;                                              // UP and the song folders
 }
 
+// A highlighted course row: the stages the skin's course view shows.
+void fillLr2CourseRow(soluthm::skin::lr2::SelectFrame& frame,int row) {
+    LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
+    if(!ListView_GetItem(gList,&item)||item.lParam>courseRowBase||item.lParam<=courseFolderBase)return;
+    const int code=courseRowBase-static_cast<int>(item.lParam);
+    const auto* course=tableCourse(code/courseCodeStride,code%courseCodeStride);
+    if(!course)return;
+    const auto charts=bms::course::resolve(*course,gCourseLibrary);
+    frame.courseRow=true;
+    frame.courseKind=soluthm::skin::lr2::courseKindOption(true,bms::course::constraintsOf(*course).grade,survivalGauge(gGrooveGaugeMode));
+    frame.courseStageCount=static_cast<int>(charts.size());
+    for(std::size_t i=0;i<charts.size()&&i<frame.courseStages.size();++i) {
+        if(charts[i]<0||charts[i]>=static_cast<int>(gCharts.size()))continue;
+        const auto& chart=gCharts[static_cast<std::size_t>(charts[i])];
+        frame.courseStages[i]={chart.difficulty,lr2ChartLevel(chart),chart.title,chart.subtitle};
+    }
+}
+
 soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::PreviewScene& scene,int width,int height) {
     using namespace soluthm::skin::lr2;
     SelectFrame frame;
@@ -322,6 +340,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         ListView_GetItemText(gList, selected, 1, label, 1024);
         frame.song.songText[0] = label;
         frame.song.songText[2] = label;
+        fillLr2CourseRow(frame, selected);
     }
     int barCenterRow = selected;
     const auto target = static_cast<std::int64_t>(std::llround(gSongListScroll.target));
