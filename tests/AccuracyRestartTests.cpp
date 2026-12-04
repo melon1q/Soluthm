@@ -52,11 +52,10 @@ void playback(){
     require(started,"test audio output unavailable");
     restartPlayback();require(gAudio.isRunning()&&!gPaused&&gHit.size()==2,"active restart did not initialize playback");
     gHit[0]=true;gFeedback.addCombo(4);gResultScore.apply(TimingJudgement::PGreat);
-    auto generation=gPlaybackGeneration;SendMessageW(gWindow,WM_KEYDOWN,VK_F5,0);
-    require(gPlaybackGeneration!=generation&&!gHit[0]&&gFeedback.combo()==0&&gResultScore.value()==0,"F5 failed to reset active play");
-    generation=gPlaybackGeneration;SendMessageW(gWindow,WM_KEYDOWN,VK_F5,LPARAM(1LL<<30));require(gPlaybackGeneration==generation,"held F5 repeatedly restarted");
-    require(gAudio.pause(),"pause transport failed");gPaused=true;
-    SendMessageW(gWindow,WM_KEYDOWN,VK_F5,0);require(!gPaused&&!gAudio.isPaused(),"paused F5 did not restart");
+    auto generation=gPlaybackGeneration;restartPlayback();
+    require(gPlaybackGeneration!=generation&&!gHit[0]&&gFeedback.combo()==0&&gResultScore.value()==0,"restart failed to reset active play");
+    // A play can no longer be restarted by hand.
+    generation=gPlaybackGeneration;SendMessageW(gWindow,WM_KEYDOWN,VK_F5,0);require(gPlaybackGeneration==generation,"F5 restarted the play");
     gAccuracyLimit=AccuracyLimit::BelowPGreat;
     require(gAudio.startAt(1.04,error),"input test transport seek failed");
     SendMessageW(gWindow,WM_KEYDOWN,laneKey(1),LPARAM(1LL<<30));require(!gHit[0]&&!gAccuracyRestartPending,"held lane key replayed after restart");
@@ -100,7 +99,7 @@ int wmain(int argc,wchar_t** argv){
         type(L"AccuracyOwner",windowProc);type(L"BmsPlayerSettingsWindow",settingsProc);type(L"BmsPlayerSettingsBody",settingsBodyProc);type(L"BmsPlayerSettingsPreviewOverlay",settingsPreviewOverlayProc);
         gWindow=CreateWindowW(L"AccuracyOwner",L"Accuracy restart tests",WS_OVERLAPPEDWINDOW,0,0,1280,860,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
         require(gWindow!=nullptr,"owner creation failed");settings();playback();
-        std::cout<<checks<<" accuracy/F5/settings/transport checks passed\n";
+        std::cout<<checks<<" accuracy/settings/transport checks passed\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';result=1;}
     gAudio.stop();if(IsWindow(gSettingsWindow))SendMessageW(gSettingsWindow,WM_CLOSE,0,0);if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;
     MFShutdown();CoUninitialize();Gdiplus::GdiplusShutdown(gGdiPlusToken);return result;

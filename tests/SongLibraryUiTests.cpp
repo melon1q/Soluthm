@@ -39,7 +39,7 @@ int wmain(int argc,wchar_t** argv){
         registerType(L"Library2Owner",windowProc);registerType(L"BmsPlayerSettingsWindow",settingsProc);registerType(L"BmsPlayerSettingsBody",settingsBodyProc);registerType(L"BmsPlayerSettingsPreviewOverlay",settingsPreviewOverlayProc);
         gWindow=CreateWindowW(L"Library2Owner",L"Library 2 UI Test",WS_OVERLAPPEDWINDOW,0,0,1280,900,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);require(gWindow,"owner failed");
         auto index=bms::scanSongLibraries(gLibrarySources);gCharts=std::move(index.charts);gSongFolders.knownFolders=std::move(index.folders);rebuildChartRecordKeys();buildSongGroups();rebuildSongRows();
-        require(gCharts.size()==3&&gSongSelection.groups().size()==2,"UI index/group fixture failed");
+        require(gCharts.size()==3&&gSongSelection.groups().size()==3,"UI index/group fixture failed"); // every chart is its own entry
         openSettings();require(gRmlSettingsPageActive,"actual RML settings did not open");ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(3);paint();
         for(auto id:{"library-sources","library-add","library-remove","library-rescan","library-refresh","library-navigation","library-status"}){auto r=gRmlSettingsPage.bounds(id);require(r.right>r.left&&r.bottom>r.top,"library UI control has no layout");}
         selectLast("library-navigation");require(gLibrarySources.originalFolders,"original mode selection event did not apply");
@@ -62,7 +62,9 @@ int wmain(int argc,wchar_t** argv){
         require(gSongFolders.location()==primary/L"Event","background publication lost navigation performed during scan");
         bms::SongLibrarySources restored;restored.initialize(primary,gSettingsFile);require(restored.roots.size()==2&&restored.originalFolders&&restored.individualCharts,"UI settings failed restart roundtrip");
         while(!gLibrarySources.roots.empty()){gLibrarySourceSelection=0;SendMessageW(gWindow,WM_LIBRARY_ACTION,2,0);waitIndex();}
-        require(gCharts.empty()&&ListView_GetItemCount(gList)==0,"last source removal exposed cached songs");
+        // The root keeps its course, favorite and SETTINGS rows; no row may be a song.
+        for(int row=0;row<ListView_GetItemCount(gList);++row){LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;require(ListView_GetItem(gList,&item)&&item.lParam<0,"last source removal exposed cached songs");}
+        require(gCharts.empty(),"last source removal kept cached charts");
         bms::SongLibrarySources noSources;noSources.initialize(primary,gSettingsFile);require(noSources.roots.empty(),"empty state did not persist");
         require(std::filesystem::exists(primary/L"Event"/L"Song A"/L"normal.bms"),"last source removal deleted files");
         std::cout<<"Library UI: real RML mode events, worker deferral/publication, unregister, Explorer folder/chart drops and persisted settings passed.\n";

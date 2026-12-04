@@ -90,11 +90,11 @@ int wmain(int argc,wchar_t** argv) {
         require(gSettingsPreviewOverlay,"preview window creation failed");SetLayeredWindowAttributes(gSettingsPreviewOverlay,0,255,LWA_ALPHA);
         const auto originalKeys=gLaneKeys;
         click("bind-keys");require(gCapturingBindings,"RML bind button did not start physical capture");
-        require(handleSettingsCaptureMessage(WM_KEYDOWN,VK_TAB,0)&&gCaptureLane==0,"reserved navigation key escaped capture");
-        handleSettingsCaptureMessage(WM_KEYUP,VK_TAB,0);
-        handleSettingsCaptureMessage(WM_KEYDOWN,'Q',0);require(gCaptureLane==1&&gCaptureAwaitRelease,"capture did not await release");
-        handleSettingsCaptureMessage(WM_KEYDOWN,'W',0);require(gCaptureLane==1,"held capture key advanced another lane");
-        handleSettingsCaptureMessage(WM_KEYUP,'Q',0);handleSettingsCaptureMessage(WM_KEYDOWN,'Q',0);
+        require(handleSettingsCaptureMessage(WM_KEYDOWN,VK_UP,0)&&gCaptureLane==0,"reserved navigation key escaped capture");
+        handleSettingsCaptureMessage(WM_KEYUP,VK_UP,0);
+        handleSettingsCaptureMessage(WM_KEYDOWN,'A',0);require(gCaptureLane==1&&gCaptureAwaitRelease,"capture did not await release");
+        handleSettingsCaptureMessage(WM_KEYDOWN,'B',0);require(gCaptureLane==1,"held capture key advanced another lane");
+        handleSettingsCaptureMessage(WM_KEYUP,'A',0);handleSettingsCaptureMessage(WM_KEYDOWN,'A',0);
         require(gCaptureLane==1,"duplicate physical key accepted");
         handleSettingsCaptureMessage(WM_SYSKEYDOWN,VK_MENU,0);require(gCaptureLane==1,"Alt entered binding");
         handleSettingsCaptureMessage(WM_KEYDOWN,VK_ESCAPE,0);require(!gCapturingBindings&&gLaneKeys==originalKeys&&gSettingsWindow==settings,"Escape lost original bindings or closed settings");
@@ -102,7 +102,7 @@ int wmain(int argc,wchar_t** argv) {
         require(!gCapturingBindings&&gLaneKeys==originalKeys,"focus loss failed to cancel");
         click("bind-keys");selectSettingsCategory(1);require(!gCapturingBindings,"navigation left binding capture active");
         selectSettingsCategory(6);paintPage();click("bind-keys");
-        const std::array<UINT,8> keys{'Q','W','E','R','T','Y','U','I'};
+        const std::array<UINT,8> keys{'E','R','T','Y','U','I','O','P'};
         for(UINT key:keys){handleSettingsCaptureMessage(WM_KEYDOWN,key,0);handleSettingsCaptureMessage(WM_KEYUP,key,0);}
         require(!gCapturingBindings&&gLaneKeys==keys,"complete binding capture did not apply");loadKeyBindings();require(gLaneKeys==keys,"binding INI save failed");
         click("reset-keys");require(gLaneKeys==DEFAULT_KEYS,"RML default keys failed");

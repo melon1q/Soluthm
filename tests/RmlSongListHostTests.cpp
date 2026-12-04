@@ -14,29 +14,41 @@ LRESULT CALLBACK shortcutProbe(HWND window, UINT message, WPARAM wParam, LPARAM 
     return DefSubclassProc(window, message, wParam, lParam);
 }
 
+// The list row's value: a chart's group index, or a negative id for a folder row.
+int rowParam(int row) {
+    LVITEMW item{}; item.mask = LVIF_PARAM; item.iItem = row;
+    require(ListView_GetItem(gList, &item) != FALSE, "unable to read a list row");
+    return static_cast<int>(item.lParam);
+}
+
+// What the message loop does with a key: the select screen's controls first, then the window.
+void sendKey(HWND target, UINT message, UINT key, LPARAM flags = 0) {
+    MSG queued{}; queued.hwnd = target; queued.message = message; queued.wParam = key; queued.lParam = flags;
+    if (!handleControlMessage(queued)) SendMessageW(target, message, key, flags);
+}
+
 void verifyBrowseShortcuts(HWND window) {
     require(!GetDlgItem(window, ID_SETTINGS) && !GetDlgItem(window, ID_OPEN) && !GetDlgItem(window, ID_RESCAN),
         "browse shortcut buttons still exist");
     std::vector<int> commands;
     require(SetWindowSubclass(window, shortcutProbe, 42, reinterpret_cast<DWORD_PTR>(&commands)) != FALSE,
         "unable to observe browse shortcut commands");
-    for (const auto& [key, command] : std::array<std::pair<UINT, int>, 3>{{{VK_SPACE, ID_SETTINGS}, {VK_F2, ID_OPEN}, {VK_F5, ID_RESCAN}}}) {
+    for (const HWND target : {gList, window}) {
         const size_t previous = commands.size();
-        SendMessageW(gList, WM_KEYDOWN, key, 0);
-        SendMessageW(gList, WM_KEYDOWN, key, 1LL << 30);
-        SendMessageW(gList, WM_KEYUP, key, 0);
-        require(commands.size() == previous + 1 && commands.back() == command,
-            "focused list shortcut was missing, wrong or repeated");
-        SendMessageW(window, WM_KEYDOWN, key, 0);
-        require(commands.size() == previous + 2 && commands.back() == command, "main-window shortcut failed");
+        sendKey(target, WM_KEYDOWN, VK_F2);
+        sendKey(target, WM_KEYDOWN, VK_F2, 1LL << 30);
+        sendKey(target, WM_KEYUP, VK_F2);
+        require(commands.size() == previous + 1 && commands.back() == ID_RESCAN, "F2 rescan was missing, wrong or repeated");
+        // Settings and folder opening no longer have a key of their own.
+        for (const UINT key : {UINT(VK_SPACE), UINT(VK_F5)}) { sendKey(target, WM_KEYDOWN, key); sendKey(target, WM_KEYUP, key); }
+        require(commands.size() == previous + 1, "a removed shortcut still sent a command");
     }
     const size_t previous = commands.size();
     gLoading = true;
-    SendMessageW(gList, WM_KEYDOWN, VK_F2, 0);
-    SendMessageW(gList, WM_KEYDOWN, VK_F5, 0);
+    sendKey(gList, WM_KEYDOWN, VK_F2);
     gLoading = false;
     gPlaying = true;
-    SendMessageW(gList, WM_KEYDOWN, VK_F5, 0);
+    sendKey(gList, WM_KEYDOWN, VK_F2);
     gPlaying = false;
     require(commands.size() == previous, "folder shortcuts escaped the loading/gameplay guard");
     RemoveWindowSubclass(window, shortcutProbe, 42);
@@ -160,7 +172,9 @@ int wmain(int argc, wchar_t** argv) {
         buildSongGroups(); rebuildSongRows();
         verifyBrowseShortcuts(window);
         std::cout << "Synthetic library connected.\n" << std::flush;
-        require(ListView_GetItemCount(gList) == 60 && selectedGroupIndex() == 0, "fixture grouping/initial selection failed");
+        // Every chart is a row of its own, below the root's folder rows.
+        const auto firstSongRow = [] { int row = 0; while (row < ListView_GetItemCount(gList) && rowParam(row) < 0) ++row; return row; };
+        require(ListView_GetItemCount(gList) - firstSongRow() == 120, "fixture grouping failed");
         require(!(GetWindowLongPtrW(gHiddenSongs, GWL_STYLE) & WS_VISIBLE), "hidden-file button visible with no blocked charts");
         bms::Chart blocked; blocked.path = L"C:/BmsSyntheticRmlUiFixture/blocked.bms"; blocked.title = L"Blocked fixture";
         gCharts.push_back(blocked); buildSongGroups(); rebuildSongRows();
@@ -169,6 +183,12 @@ int wmain(int argc, wchar_t** argv) {
         require(GetWindowLongPtrW(gHiddenSongs, GWL_STYLE) & WS_VISIBLE, "hidden view lost its return button");
         gCharts.pop_back(); gShowHiddenCharts = false; buildSongGroups(); rebuildSongRows();
         verifyStartupSplash(window, argc == 2 ? std::filesystem::path(argv[1]) : std::filesystem::path{});
+        const int first = firstSongRow();
+        ListView_SetItemState(gList, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+        ListView_SetItemState(gList, first, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        require(selectSongGroupFromListRow(first) && selectedGroupIndex() == rowParam(first), "first song could not be selected");
+        updateSelection();
+        gSongListScroll.snap(static_cast<double>(first));
         printList();
         std::cout << "Native list painted.\n" << std::flush;
         std::array<std::uint64_t, 2> selectionFrames{};
@@ -176,7 +196,7 @@ int wmain(int argc, wchar_t** argv) {
         for (int step = 0; step < 12; ++step) {
             SendMessageW(gList, WM_KEYDOWN, step % 2 ? VK_UP : VK_DOWN, 0);
             const size_t selected = step % 2 ? 0 : 1;
-            gSongListScroll.snap(static_cast<double>(selected));
+            gSongListScroll.snap(static_cast<double>(first + selected));
             std::uint64_t frame{}, repeatedFrame{};
             printList(&frame); printList(&repeatedFrame);
             require(frame == repeatedFrame, "cached list repaint changed pixels without a selection change");
@@ -185,12 +205,11 @@ int wmain(int argc, wchar_t** argv) {
                 "buffered selection repaint left stale, blank or inconsistent rows");
         }
         SendMessageW(gList, WM_KEYDOWN, VK_DOWN, 0);
-        require(selectedGroupIndex() == 1, "native keyboard navigation lost Rust selection");
-        const int beforeVariant = selectedIndex();
-        require(cycleSelectedVariant(1) && selectedIndex() != beforeVariant, "variant navigation failed with RmlUi painting");
+        require(selectedGroupIndex() == rowParam(first + 1), "native keyboard navigation lost Rust selection");
+        require(!cycleSelectedVariant(1), "a chart row still hid another variant");
         const auto selectedPath = gCharts[static_cast<size_t>(selectedIndex())].path;
         toggleSongSort();
-        std::cout << "Keyboard, variant and sort processed.\n" << std::flush;
+        std::cout << "Keyboard and sort processed.\n" << std::flush;
         require(gCharts[static_cast<size_t>(selectedIndex())].path == selectedPath, "sorting lost the selected chart");
         printList();
         std::cout << "Scrolled list painted.\n" << std::flush;
@@ -303,7 +322,7 @@ int wmain(int argc, wchar_t** argv) {
         ListView_DeleteAllItems(gList);
         require(printList() == (parentPixel & 0xFFFFFFu), "empty native list did not reveal the parent browse background");
         DestroyWindow(window); gWindow = nullptr;
-        std::cout << "RmlUi host: keyboard repeat, mouse mapping, sort, variant, centered boundaries, linear scrolling, resize and browse capture passed.\n";
+        std::cout << "RmlUi host: keyboard repeat, mouse mapping, sort, centered boundaries, linear scrolling, resize and browse capture passed.\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n'; result = 1;
         if (gWindow && IsWindow(gWindow)) DestroyWindow(gWindow);
