@@ -1225,6 +1225,11 @@ int wmain(int argc,wchar_t** argv) try {
         effector.pitchOn=true;effector.pitchType=2;
         require(effector.buttonState(32)==1&&effector.buttonState(33)==2&&SelectFrame::clickableButton(32)&&
             SelectFrame::clickableButton(33),"pitch buttons");
+        effector.skinTab=170;effector.skinTitle=L"title";effector.skinRowNames[1]=L"LANE";effector.skinRowValues[1]=L"ON";
+        require(effector.buttonState(170)==1&&effector.buttonState(175)==0&&effector.buttonState(185)==0&&
+            effector.buttonState(220)==0&&SelectFrame::clickableButton(177)&&SelectFrame::clickableButton(190)&&
+            !SelectFrame::clickableButton(180)&&effector.text(50)==L"title"&&effector.text(101)==L"LANE"&&
+            effector.text(111)==L"ON"&&effector.text(104).empty()&&effector.text(81)==L"BEST+LAST","skin selector");
     }
     {
         SelectFrame equalizer;

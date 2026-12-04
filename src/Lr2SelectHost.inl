@@ -1,3 +1,8 @@
+// The skin selector inside a select skin's panel, SkinSelectScreen.inl likewise.
+void fillLr2SkinSelector(soluthm::skin::lr2::SelectFrame& frame,int visibleRows);
+void pressLr2SkinSelector(int id,bool increment);
+void scrollLr2SkinSelector(float position);
+void applyPendingLr2SelectSkin();
 // The native list remains the navigation and accessibility model.
 bool gLr2SelectActive{};
 int gLr2SelectPanel{};
@@ -412,6 +417,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
             }
         }
     }
+    fillLr2SkinSelector(frame,scene.skinSelectorRows());
     return frame;
 }
 
@@ -444,6 +450,7 @@ bool presentLr2Select(int width,int height) {
         }
         return false;
     }
+    applyPendingLr2SelectSkin();
     if(gLr2SelectGpuFailed){releaseLr2SelectControls();return false;}
     auto& started=gLr2SelectShownAt;
     if(started==Lr2SelectClock::time_point{})started=Lr2SelectClock::now();
@@ -497,6 +504,8 @@ void updateLr2Slider(const soluthm::skin::lr2::SelectControl& control,POINT poin
         parameter=percent;
         AudioEngine::setEffector(effector);
         gLr2SliderChanged=true;
+    } else if(control.slider==7) {
+        scrollLr2SkinSelector(value);
     } else if(control.slider==26) {
         const int semitones=static_cast<int>(std::lround(value*2*PitchSettings::maxSemitones))-PitchSettings::maxSemitones;
         if(gPitch.semitones==semitones)return;
@@ -588,6 +597,10 @@ void pressLr2OptionButton(int id,bool increment) {
             break;
         case 44: case 45: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
         case 90: toggleSelectedFavorite();break; // as F8
+        case 170: case 171: case 172: case 173: case 174: case 175: case 176: case 177: case 190:
+        case 220: case 221: case 222: case 223: case 224: case 225: case 226: case 227: case 228: case 229:
+            pressLr2SkinSelector(id,increment);
+            break;
         case 77: gTargetKind=bms::nextTargetKind(gTargetKind,increment);saveDisplaySettings();break;
         case 76:
             gDefaultTargetRate=std::clamp(gDefaultTargetRate+(increment?1:-1),bms::minDefaultTargetRate,bms::maxDefaultTargetRate);
@@ -644,7 +657,7 @@ void setLr2SelectPanel(int panel) {
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return id==33||(id>=20&&id<=22)||(id>=26&&id<=28)||id==10||id==11||id==12||id==50||id==75||id==80||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
+bool lr2SteppingButton(int id) {return id==190||(id>=220&&id<=229)||id==33||(id>=20&&id<=22)||(id>=26&&id<=28)||id==10||id==11||id==12||id==50||id==75||id==80||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
 
 void rebuildSongRows(int preferred);
 void applySongSearch(std::wstring word) {

@@ -247,6 +247,15 @@ struct SelectFrame {
     // Option panel labels (LR2 string references 1, 60-85); empty for references without a label.
     std::wstring optionText(int ref) const;
     static bool isOptionText(int ref) noexcept;
+    // The skin selector some select skins put in a panel, in the numbers of LR2's skin select screen:
+    // screen tabs (buttons 170-185), skin title and maker (strings 50, 51), the skin change button (190),
+    // option rows (names 100-109, values 110-119, buttons 220-229) and their scroll (slider 7).
+    static constexpr int skinRowSlots=10;
+    int skinTab{175};
+    std::wstring skinTitle,skinMaker;
+    std::array<std::wstring,skinRowSlots> skinRowNames,skinRowValues;
+    float skinScroll{};
+    static bool isSkinText(int ref) noexcept {return ref==50||ref==51||(ref>=100&&ref<=119);}
     // Strings of the tag panel: 20-29 mirror the selected chart (read only) and 170 a course's title.
     static bool isTagText(int ref) noexcept {return (ref>=20&&ref<=29)||ref==170;}
     // String reference 10-16 (the song), a tag panel string or an option label.
@@ -316,6 +325,8 @@ public:
     std::size_t layerCount() const noexcept;
     // States a select button's picture shows (the fewest among its layers), or 0 without that button.
     int buttonStates(int id) const noexcept;
+    // Option rows of the skin selector this select scene lays out (buttons 220-229); 0 without one.
+    int skinSelectorRows() const noexcept;
     // Indexed by Soluthm lane (see lr2Lane); lanes the key mode lacks have zero width.
     std::optional<std::array<PlayLane,16>> playLanes(int width,int height) const noexcept;
     // Draw the skin's SRC_AUTO_* notes, where it has them, instead of its usual notes.

@@ -186,30 +186,33 @@ void syncSkinSelect() {
 
 bool skinSelectLocked() { return gLr2CommandLine || gPlaying || gLoading || gShowingResult; }
 
-// The screen's skin, one step along its candidates.
-void stepSkinSelectSkin(int direction) {
-    if (skinSelectLocked()) { syncSkinSelect(); return; }
-    const auto slots = lr2ScreenSlots();
-    const auto& slot = slots[static_cast<std::size_t>(gSkinSelectSlot)];
-    const auto candidates = skinSelectCandidates(slot.type);
+// The screen's skin, one step along its candidates, saved. soluthm: the Soluthm skin (no file) is one.
+bool cycleScreenSkin(const Lr2ScreenSlot& slot, int direction, bool soluthm) {
+    auto candidates = skinSelectCandidates(slot.type);
+    if (!soluthm) candidates.erase(candidates.begin());
+    if (candidates.empty()) return false;
     std::size_t at = 0;
     for (std::size_t i = 0; i < candidates.size(); ++i) if (!slot.file->empty() && sameLr2SkinFile(candidates[i], *slot.file)) at = i;
     *slot.file = candidates[(at + candidates.size() + static_cast<std::size_t>(direction > 0 ? 1 : candidates.size() - 1)) % candidates.size()];
     writeLr2IniPath(slot.iniKey,*slot.file);
+    return true;
+}
+
+void stepSkinSelectSkin(int direction) {
+    if (skinSelectLocked()) { syncSkinSelect(); return; }
+    const auto slots = lr2ScreenSlots();
+    cycleScreenSkin(slots[static_cast<std::size_t>(gSkinSelectSlot)], direction, true);
     applyLr2SkinSettings();
     gSkinSelectRow = -1;
     syncSkinSelect();
     syncLr2SkinSettings(); // the settings page, when open, shows the same choice
 }
 
-// One option row, one step: the next choice, the next file, or the offset by one.
-void stepSkinSelectRow(int row, int direction) {
-    if (skinSelectLocked() || row < 0 || row >= static_cast<int>(gSkinSelectRowsShown.size())) { syncSkinSelect(); return; }
-    const auto slots = lr2ScreenSlots();
-    const auto& file = *slots[static_cast<std::size_t>(gSkinSelectSlot)].file;
+// One option of a skin, one step: the next choice, the next file, or the offset by one. Saved; nullopt when
+// there was nothing to change, false when it could not be saved.
+std::optional<bool> cycleSkinRow(const std::filesystem::path& file, const SkinSelectRow& shown, int direction) {
     const auto document = file.empty() ? std::nullopt : lr2SkinHeader(file);
-    if (!document) return;
-    const auto& shown = gSkinSelectRowsShown[static_cast<std::size_t>(row)];
+    if (!document) return std::nullopt;
     auto choices = lr2SkinChoices(file);
     const auto& header = document->header;
     const auto cycle = [direction](std::size_t current, std::size_t count) {
@@ -221,7 +224,7 @@ void stepSkinSelectRow(int row, int direction) {
         choices.options[option.name] = option.choices[cycle(std::min(current, option.choices.size() - 1), option.choices.size())];
     } else if (shown.kind == 'f' && shown.item < header.files.size()) {
         const auto stems = soluthm::skin::lr2::listWildcardChoices(document->root, file, header.files[shown.item].pattern);
-        if (stems.empty()) return;
+        if (stems.empty()) return std::nullopt;
         std::size_t current = 0;
         for (std::size_t i = 0; i < stems.size(); ++i) if (stems[i] == shown.value) current = i;
         choices.files[header.files[shown.item].name] = stems[cycle(current, stems.size())];
@@ -230,8 +233,17 @@ void stepSkinSelectRow(int row, int direction) {
         auto& values = choices.offsets.try_emplace(offset.name, offset.values).first->second;
         const int range = lr2OffsetParts[shown.part].range;
         values[shown.part] = std::clamp(values[shown.part] + (direction > 0 ? 1 : -1), -range, range);
-    } else return;
-    if (!soluthm::skin::lr2::saveSkinChoices(lr2ChoiceStore(), file, choices)) gSkinSelectStatus = L"스킨 옵션을 저장하지 못했습니다.";
+    } else return std::nullopt;
+    return soluthm::skin::lr2::saveSkinChoices(lr2ChoiceStore(), file, choices);
+}
+
+void stepSkinSelectRow(int row, int direction) {
+    if (skinSelectLocked() || row < 0 || row >= static_cast<int>(gSkinSelectRowsShown.size())) { syncSkinSelect(); return; }
+    const auto slots = lr2ScreenSlots();
+    const auto saved = cycleSkinRow(*slots[static_cast<std::size_t>(gSkinSelectSlot)].file,
+        gSkinSelectRowsShown[static_cast<std::size_t>(row)], direction);
+    if (!saved) return;
+    if (!*saved) gSkinSelectStatus = L"스킨 옵션을 저장하지 못했습니다.";
     else { gSkinSelectStatus.clear(); applyLr2SkinSettings(); }
     gSkinSelectRow = row;
     syncSkinSelect();
@@ -334,6 +346,100 @@ void openSkinSelectScreen() {
     ShowWindow(gSkinSelectWindow, SW_SHOW);
     SetFocus(gSkinSelectPage.window());
     syncSkinSelect();
+}
+// ---- the same choices inside a select skin's panel (LR2's skin select numbers) -----------------------
+// Tabs 170-177 in LR2's order: 7KEY, 5KEY, 14KEY, 10KEY, 9KEY, select, decide, result.
+constexpr std::array<std::size_t, 8> lr2PanelSlots{2, 3, 4, 5, 6, 0, 1, 7};
+std::size_t gLr2PanelTab = 5; // select
+int gLr2PanelScroll{}, gLr2PanelVisibleRows{};
+// The select skin or its options changed from its own panel: it reloads once that panel is closed.
+bool gLr2SelectSkinPending{};
+struct Lr2PanelCache {
+    std::filesystem::path file;
+    std::wstring title, maker;
+    std::vector<SkinSelectRow> rows;
+};
+std::optional<Lr2PanelCache> gLr2PanelCache; // read again only after a change: it parses the skin's header
+
+std::wstring lr2PanelText(const std::string& text) {
+    try { return skinWide(text); } catch (const std::exception&) { return {}; }
+}
+int lr2PanelMaxScroll() {
+    return gLr2PanelCache ? std::max(0, static_cast<int>(gLr2PanelCache->rows.size()) - gLr2PanelVisibleRows) : 0;
+}
+
+void fillLr2SkinSelector(soluthm::skin::lr2::SelectFrame& frame, int visibleRows) {
+    if (visibleRows <= 0) return;
+    gLr2PanelVisibleRows = visibleRows;
+    frame.skinTab = 170 + static_cast<int>(gLr2PanelTab);
+    if (!frame.panel) { gLr2PanelCache.reset(); return; }
+    const auto slots = lr2ScreenSlots();
+    const auto& file = *slots[lr2PanelSlots[gLr2PanelTab]].file;
+    if (!gLr2PanelCache || gLr2PanelCache->file != file) {
+        ensureLr2SkinsScanned();
+        Lr2PanelCache cache{file, L"Soluthm 스킨", L"", skinSelectRows(file)};
+        if (!file.empty()) {
+            const auto* entry = skinSelectEntry(file);
+            cache.title = entry ? lr2PanelText(entry->header.name) : file.stem().wstring();
+            if (entry) cache.maker = lr2PanelText(entry->header.author);
+        }
+        gLr2PanelCache = std::move(cache);
+    }
+    frame.skinTitle = gLr2PanelCache->title;
+    frame.skinMaker = gLr2PanelCache->maker;
+    const int most = lr2PanelMaxScroll();
+    gLr2PanelScroll = std::clamp(gLr2PanelScroll, 0, most);
+    for (int i = 0; i < visibleRows && i < frame.skinRowSlots; ++i) {
+        const auto row = static_cast<std::size_t>(gLr2PanelScroll + i);
+        if (row >= gLr2PanelCache->rows.size()) break;
+        frame.skinRowNames[static_cast<std::size_t>(i)] = lr2PanelText(gLr2PanelCache->rows[row].label);
+        frame.skinRowValues[static_cast<std::size_t>(i)] = lr2PanelText(gLr2PanelCache->rows[row].value);
+    }
+    frame.skinScroll = most ? static_cast<float>(gLr2PanelScroll) / static_cast<float>(most) : 0.f;
+}
+
+void scrollLr2SkinSelector(float position) {
+    gLr2PanelScroll = static_cast<int>(std::lround(position * static_cast<float>(lr2PanelMaxScroll())));
+}
+
+void pressLr2SkinSelector(int id, bool increment) {
+    if (id >= 170 && id < 170 + static_cast<int>(lr2PanelSlots.size())) {
+        gLr2PanelTab = static_cast<std::size_t>(id - 170);
+        gLr2PanelScroll = 0;
+        gLr2PanelCache.reset();
+        return;
+    }
+    if (skinSelectLocked()) return;
+    ensureLr2SkinsScanned();
+    const auto slots = lr2ScreenSlots();
+    const std::size_t index = lr2PanelSlots[gLr2PanelTab];
+    const int direction = increment ? 1 : -1;
+    if (id == 190) {
+        // The select skin stays an LR2 one here: switching to Soluthm's would take this panel away with it.
+        if (!cycleScreenSkin(slots[index], direction, index != 0)) return;
+        gLr2PanelScroll = 0;
+    } else {
+        const auto row = static_cast<std::size_t>(gLr2PanelScroll + id - 220);
+        if (!gLr2PanelCache || row >= gLr2PanelCache->rows.size()) return;
+        const auto saved = cycleSkinRow(*slots[index].file, gLr2PanelCache->rows[row], direction);
+        if (!saved) return;
+        if (!*saved) { setStatus(L"스킨 옵션을 저장하지 못했습니다."); return; }
+    }
+    gLr2PanelCache.reset();
+    if (slots[index].type == soluthm::skin::lr2::ScreenType::Select) gLr2SelectSkinPending = true;
+    else {
+        // Play and result skins load when their screen starts; only the cached checks and decide scene go.
+        gLr2CheckedFile = {};
+        gLr2RuntimeErrors = {};
+        gLr2DecideScene.reset();
+    }
+    syncLr2SkinSettings();
+}
+
+void applyPendingLr2SelectSkin() {
+    if (!gLr2SelectSkinPending || gLr2SelectPanel) return;
+    gLr2SelectSkinPending = false;
+    applyLr2SkinSettings();
 }
 #else
 HWND gSkinSelectWindow{}; // never opened without LR2 skins

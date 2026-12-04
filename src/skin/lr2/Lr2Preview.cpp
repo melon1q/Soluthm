@@ -43,7 +43,7 @@ bool selectEqualizerNumber(int id) {return id>=50&&id<=56;}
 // Effector parameters: sliders 20-25 and numbers 60-65, two a slot.
 bool selectEffectSlider(int id) {return id>=20&&id<=25;}
 bool selectEffectNumber(int id) {return id>=60&&id<=65;}
-constexpr int selectPitchSlider=26,selectPitchNumber=66;
+constexpr int selectPitchSlider=26,selectPitchNumber=66,selectSkinSlider=7;
 int effectParameter(const SelectFrame& frame,int index) {
     const auto& effect=frame.effects[static_cast<std::size_t>(index/2)];
     return index%2?effect.second:effect.first;
@@ -356,6 +356,14 @@ int PreviewScene::buttonStates(int id) const noexcept {
         if(states>0&&(fewest==0||states<fewest))fewest=states;
     }
     return fewest;
+}
+int PreviewScene::skinSelectorRows() const noexcept {
+    int rows=0;
+    for(const auto& layer:impl_->layers) {
+        const int id=layer.source.parameters[0];
+        if(layer.source.kind==LayerKind::Button&&id>=220&&id<220+SelectFrame::skinRowSlots)rows=std::max(rows,id-219);
+    }
+    return rows;
 }
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
 int PreviewScene::outputBgaCanvasSize(const FrameScale& scale) const noexcept {
@@ -690,6 +698,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 26: case 27: case 28: return effects[static_cast<std::size_t>(id-26)].target;
         case 32: return pitchOn?1:0;
         case 33: return pitchType;           // Frequency, key pitch, BGM speed.
+        case 190: return 0;                  // Skin change: a click area.
         case 70: return scoreGraph?1:0;
         case 72: return bgaEnabled?1:0;      // LR2 order: OFF, ON, AUTOPLAY ONLY (WMIX_HD, VibeCity pictures).
         case 75: return autoJudge?1:0;
@@ -697,6 +706,10 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then Soluthm's constant.
         case 13: case 14: case 15: case 16: case 57: case 74: return 0;
     }
+    // Skin selector tabs, lit for the chosen screen. Soluthm has no sound set (180) or battle (182-184)
+    // choice and no course result skin (185): those stay unlit. 220-229 are the option rows' click areas.
+    if(id>=170&&id<=185)return id==skinTab?1:0;
+    if(id>=220&&id<220+skinRowSlots)return 0;
     // Replay (19) is a click area drawn at its first cell. Features Soluthm lacks, held at their first
     // ("none") cell: text viewer, tag reset, 2P and battle options, assist, flip, HS-FIX,
     // turntable side, ghost, BGA size, replay saving, IR, help pages and the course editor.
@@ -709,12 +722,12 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||(id>=20&&id<=29)||id==32||id==33||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
+    return selectPanelButton(id)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
         id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
-    return ref==1||ref==30||ref==60||ref==61||ref==62||(ref>=63&&ref<=68)||(ref>=70&&ref<=76)||ref==79||ref==80||ref==84||ref==85||
+    return ref==1||ref==30||ref==60||ref==61||ref==62||(ref>=63&&ref<=68)||(ref>=70&&ref<=76)||ref==79||ref==80||ref==81||ref==84||ref==85||
         (ref>=150&&ref<=154)||(ref>=160&&ref<=164); // course stage titles and subtitles
 }
 
@@ -744,6 +757,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 76: return bgaEnabled?L"ON":L"OFF";
         case 79: return pick(screenMode,{L"WINDOW",L"BORDERLESS",L"FULLSCREEN"});
         case 80: return pick(autoJudge,{L"OFF",L"SUGGEST",L"REALTIME"});
+        case 81: return L"BEST+LAST"; // Replay saving is fixed: every record play keeps the latest and the best.
         case 84: return pick((laneHidden>0?1:0)+(laneCover>0?2:0),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD"});
         case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
     }
@@ -763,6 +777,11 @@ std::wstring SelectFrame::text(int ref) const {
         }
         if(ref==170)return courseRow?song.songText[0]:L"";
         return L""; // 26 search tags and 29 insane level: Soluthm keeps neither.
+    }
+    if(isSkinText(ref)) {
+        if(ref==50)return skinTitle;
+        if(ref==51)return skinMaker;
+        return (ref<110?skinRowNames:skinRowValues)[static_cast<std::size_t>(ref%10)];
     }
     return optionText(ref);
 }
@@ -1197,7 +1216,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         if(source.kind==LayerKind::Slider) {
             const int id=source.parameters[2];
             // In play the hi-speed (2), the 1P/2P lane cover (4/5) and the song position (6) move a slider.
-            if(play?id!=2&&id!=6&&id!=4&&id!=5:id!=1&&!selectVolumeSlider(id)&&!selectEqualizerSlider(id)&&!selectEffectSlider(id)&&id!=selectPitchSlider) {
+            if(play?id!=2&&id!=6&&id!=4&&id!=5:id!=1&&!selectVolumeSlider(id)&&!selectEqualizerSlider(id)&&!selectEffectSlider(id)&&id!=selectPitchSlider&&id!=selectSkinSlider) {
                 warn(location,std::string(play?"Unsupported play slider: ":"Unsupported select slider: ")+std::to_string(id));continue;
             }
         }
@@ -1236,7 +1255,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             if(play&&source.values[2]==22)source.values[2]=12;
             const int ref=source.values[2];
             const bool named=!select&&screen&&((play&&ref==1&&!screen->targetName.empty())||screen->optionTexts.count(ref));
-            if(!(named||(ref>=10&&ref<=16)||(select&&(SelectFrame::isOptionText(ref)||SelectFrame::isTagText(ref))))||
+            if(!(named||(ref>=10&&ref<=16)||(select&&(SelectFrame::isOptionText(ref)||SelectFrame::isTagText(ref)||SelectFrame::isSkinText(ref))))||
                (!select&&!named&&(!screen||screen->songText[ref-10].empty())))continue;
             const int font=useFont(source.values[1]);
             const int fontIndex=source.values[1];
@@ -2206,11 +2225,12 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const bool equalizer=select&&selectEqualizerSlider(id);
             const bool effect=select&&selectEffectSlider(id);
             const bool pitch=select&&id==selectPitchSlider;
+            const bool skins=select&&id==selectSkinSlider;
             const float value=play?(id==2?std::clamp(float(play->hiSpeed)/10.f,0.f,1.f):
-                id==4||id==5?std::clamp(play->laneCoverShare,0.f,1.f):play->graph(1).value_or(0.f)):volume?select->volumes[id-17]:equalizer?(select->equalizerGains[id-10]+12)/24.f:effect?effectParameter(*select,id-20)/100.f:pitch?(select->pitchSemitones+12)/24.f:select->listPosition;
+                id==4||id==5?std::clamp(play->laneCoverShare,0.f,1.f):play->graph(1).value_or(0.f)):volume?select->volumes[id-17]:equalizer?(select->equalizerGains[id-10]+12)/24.f:effect?effectParameter(*select,id-20)/100.f:pitch?(select->pitchSemitones+12)/24.f:skins?select->skinScroll:select->listPosition;
             const float dx=horizontal[direction]*range,dy=vertical[direction]*range;
             sprite(left+dx*value,top+dy*value,frame->sourceX,frame->sourceY);
-            if(select&&range>0&&(volume||equalizer||effect||pitch||(id==1&&select->canScroll))&&source.parameters[3]==0) {
+            if(select&&range>0&&(volume||equalizer||effect||pitch||skins||(id==1&&select->canScroll))&&source.parameters[3]==0) {
                 impl_->controls.push_back({0,id,0,left,top,frame->width,frame->height,dx,dy,
                     0,0,0});
             }
