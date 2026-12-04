@@ -65,6 +65,7 @@ struct PlayFrame {
     bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, replay{}, hasBga{}, hasLongNotes{};
     bool autoScratch{}; // options 54-57 and button 44: the scratch is played for the player
     int stage=289;      // the course stage option that is true (Lr2ScreenState.h stageOption)
+    int courseKind{};   // options 290-293 (Lr2ScreenState.h courseKindOption)
     // The chart being played, fixed for the play: its record's lamp before it (options 100-105, as
     // SelectFrame::clearLamp), #RANK (180-183, -1 unknown), and #STAGEFILE and #BACKBMP (190/191, 194/195).
     int clearLamp{}, judgeRank=-1;

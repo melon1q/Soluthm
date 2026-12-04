@@ -445,8 +445,11 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
     // The course stage: 280-283 for stages 1-4, 289 for the final one. A single song counts as the final
     // stage, as Lunatic Vibes F says LR2 does.
     if((id>=280&&id<=283)||id==289)return stage==id;
-    // Course kind, stage count and stage charts are not wired to the skin.
-    if((id>=290&&id<=293)||(id>=580&&id<=584)||(id>=700&&id<=745&&id%10<=5&&id/10%10<=4))return false;
+    // A course (290) and its kind (291-293).
+    if(id==290)return courseKind!=0;
+    if(id>=291&&id<=293)return courseKind==id;
+    // Stage count and stage charts are not wired to the skin.
+    if((id>=580&&id<=584)||(id>=700&&id<=745&&id%10<=5&&id/10%10<=4))return false;
     switch(id) {
         // No battle or ghost battle, and no extra mode.
         case 11: case 13: case 623: case 53: return false;
@@ -498,7 +501,7 @@ std::optional<int> PlayFrame::buttonState(int id) const noexcept {
         case 55: return hiSpeedFix;
         case 72: return bgaEnabled?1:0;
         case 77: return targetKind+1; // As on the select screen: cell 0 is "no target".
-        case 44: return autoScratch?1:0;
+        case 44: case 45: return autoScratch?1:0; // 1P and 2P assist: one setting covers both sides.
         // Missing features stay on their first cell: effector (20), gauge auto shift
         // (78, beatoraja's name) and replay saving (83).
         case 20: case 78: case 83: return 0;
@@ -637,7 +640,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM, ALL-SCR. R-RANDOM (6) has no cell there; it shows as RANDOM.
         case 42: return laneOption==6?2:laneOption;
         case 43: return laneOption2P==6?2:laneOption2P;
-        case 44: return autoScratch?1:0;
+        case 44: case 45: return autoScratch?1:0; // 1P and 2P assist: one setting covers both sides.
         case 11: return keyMode;
         // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
         // Soluthm's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
@@ -657,7 +660,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     // ("none") cell: text viewer, tag reset, effects/EQ/pitch, 2P and battle options, assist, flip, HS-FIX,
     // turntable side, ghost, BGA size, replay saving, IR, help pages and the course editor.
     // The main help (200) launcher stays unsupported: its picture looks usable.
-    if((id>=17&&id<=29)||id==32||id==33||id==41||(id>=43&&id<=45)||id==51||id==54||id==56||id==58||
+    if((id>=17&&id<=29)||id==32||id==33||id==41||id==51||id==54||id==56||id==58||
        id==71||id==73||id==83||(id>=92&&id<=96)||(id>=201&&id<=206)||id==210||
        (id>=230&&id<=234)||(id>=240&&id<=243)||id==253||(id>=260&&id<=268))
         return 0;
@@ -665,7 +668,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==46||id==50||
+    return selectPanelButton(id)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
         id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80;
 }
 

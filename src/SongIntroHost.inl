@@ -136,6 +136,7 @@ void loadLr2Decide(const bms::Chart& chart) {
  DecideState state;
  state.difficulty=chart.difficulty;
  state.stageFile=stage;state.backBmp=back;
+ state.courseKind=lr2CourseKind();
  for(std::size_t index=0;index<gCharts.size();++index) {
   if(&gCharts[index]!=&chart)continue;
   data.numbers.folderLevels=lr2FolderLevels(index);
@@ -199,6 +200,7 @@ void loadLr2Result() {
  state.saveLamp=lr2SaveLamp(playGaugeMode());
  state.autoScratch=gPlayAutoScratch;
  state.stage=lr2StageOption();
+ state.courseKind=lr2CourseKind();
  {
   PlayRecord thisPlay;
   thisPlay.played=true;

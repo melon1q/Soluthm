@@ -182,6 +182,7 @@ void fillLr2PlayChartState(soluthm::skin::lr2::PlayFrame& frame,const bms::Chart
     frame.laneOption2P=static_cast<int>(gPlayLaneOption2P);
     frame.autoScratch=gPlayAutoScratch;
     frame.stage=lr2StageOption();
+    frame.courseKind=lr2CourseKind();
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
     frame.targetKind=static_cast<int>(gTargetKind);
     if(gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())) {
@@ -518,7 +519,7 @@ void pressLr2OptionButton(int id,bool increment) {
         case 43:
             postSetting(ID_LANE_OPTION_2P,(static_cast<int>(gLaneOption2P)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
             break;
-        case 44: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
+        case 44: case 45: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
         case 77: gTargetKind=bms::nextTargetKind(gTargetKind,increment);saveDisplaySettings();break;
         case 76:
             gDefaultTargetRate=std::clamp(gDefaultTargetRate+(increment?1:-1),bms::minDefaultTargetRate,bms::maxDefaultTargetRate);

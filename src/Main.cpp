@@ -1732,6 +1732,10 @@ int lr2SaveLamp(GrooveGaugeMode mode) {
 int lr2StageOption() {
     return soluthm::skin::lr2::stageOption(gCourse.active(), gCourse.stage(), gCourse.finalStage());
 }
+// The course kind options (290-293) of the decide, play and result screens.
+int lr2CourseKind() {
+    return soluthm::skin::lr2::courseKindOption(gCourse.active(), gCourse.constraints().grade, survivalGauge(playGaugeMode()));
+}
 #endif
 
 // Clear lamp of the play just finished: failed, the gauge's clear, full combo or perfect.

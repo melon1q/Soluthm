@@ -1973,6 +1973,29 @@ int wmain(int argc,wchar_t** argv) try {
             "a single song's result without auto scratch");
     }
 
+    // Course kinds on the decide, play and result screens, and the 2P assist button.
+    {
+        require(courseKindOption(false,true,true)==0&&courseKindOption(true,true,true)==293&&
+            courseKindOption(true,false,true)==292&&courseKindOption(true,false,false)==291,"course kinds");
+        PlayFrame play;
+        require(!*play.option(290)&&!*play.option(293),"a single song is not a course");
+        play.courseKind=293;
+        require(*play.option(290)&&*play.option(293)&&!*play.option(291)&&!*play.option(292),"a grade course on play");
+        DecideState introduced;
+        introduced.courseKind=291;
+        const auto opened=decideOptions(introduced);
+        require(opened.at(290)&&opened.at(291)&&!opened.at(292)&&!opened.at(293),"a nonstop course on decide");
+        ResultState finished;
+        finished.courseKind=292;
+        const auto closed=soluthm::skin::lr2::resultOptions(finished);
+        require(closed.at(290)&&closed.at(292)&&!closed.at(291)&&!closed.at(293),"an expert course on the result");
+
+        SelectFrame assist;
+        require(assist.buttonState(45)==0&&SelectFrame::clickableButton(45)&&play.buttonState(45)==0,"2P assist button off");
+        assist.autoScratch=true;play.autoScratch=true;
+        require(assist.buttonState(45)==1&&assist.buttonState(44)==1&&play.buttonState(45)==1,"2P assist follows auto scratch");
+    }
+
     // Select and play #STARTINPUT: locked from the first frame until the time, never before the scene is drawn.
     require(sceneInputLocked(400,0)&&sceneInputLocked(400,399.9)&&!sceneInputLocked(400,400)&&
         !sceneInputLocked(400,-1)&&!sceneInputLocked(0,0),"scene input lock");

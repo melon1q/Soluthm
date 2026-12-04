@@ -69,20 +69,30 @@ constexpr int stageOption(bool course,std::size_t stage,bool finalStage) noexcep
     return !course||finalStage?289:stage<4?280+static_cast<int>(stage):0;
 }
 
+// The course kind among options 291 (nonstop), 292 (expert) and 293 (grade, the dan certification), or 0
+// outside a course; 290 is true for any of them. WMIX comments name 292 expert and 293 grade, as Lunatic
+// Vibes F does. Soluthm's courses are either grade courses or not, so the other ones are told apart by the
+// gauge being played: a survival gauge reads as expert, a groove gauge as nonstop.
+constexpr int courseKindOption(bool course,bool grade,bool survival) noexcept {
+    return !course?0:grade?293:survival?292:291;
+}
+
 // The chart a decide screen introduces.
 struct DecideState {
     int difficulty=-1; // #DIFFICULTY 0 (unset) to 5, or unknown.
     bool stageFile{},backBmp{};
     // Charts of each difficulty 1 to 5 filed with the chosen one.
     std::array<int,5> folderCharts{};
+    int courseKind{}; // see courseKindOption
 };
 
 // Conditions the decide screen decides once when it loads. Meanings follow Lunatic Vibes F (skin_lr2_dst.cpp).
 inline std::map<int,bool> decideOptions(const DecideState& state) {
-    // A song is chosen (2), not a course (3, 290-293) or a battle (13); offline (50/51); no extra mode.
+    // A song is chosen (2), not a course row (3) or a battle (13); offline (50/51); no extra mode.
     std::map<int,bool> options{{2,true},{3,false},{13,false},{50,true},{51,false},{52,true},{53,false},
         {190,!state.stageFile},{191,state.stageFile},{194,!state.backBmp},{195,state.backBmp}};
-    for(const int id:{290,291,292,293})options[id]=false;
+    options[290]=state.courseKind!=0;
+    for(const int id:{291,292,293})options[id]=state.courseKind==id;
     for(int difficulty=0;difficulty<=5;++difficulty)options[150+difficulty]=state.difficulty==difficulty;
     // 500-504 no chart of that difficulty, 505-509 any, 510-514 exactly one, 515-519 several.
     for(int i=0;i<5;++i) {
@@ -117,6 +127,7 @@ struct ResultState {
     // The play used auto scratch (54-57), and its course stage (see stageOption).
     bool autoScratch{};
     int stage=289;
+    int courseKind{}; // options 290-293 (see courseKindOption)
 };
 
 // Conditions the result screen decides once when it loads.
@@ -135,9 +146,11 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
     };
     // The meanings below follow Lunatic Vibes F (skin_lr2_dst.cpp); docs/Lr2SkinCompatibility.md has the notes.
     // A condition left out is false even when a skin negates it, so the missing features answer too: no 2P
-    // gauge (44/45), no extra mode (52 off, 53 on) and no course kind (290-293).
+    // gauge (44/45) and no extra mode (52 off, 53 on).
     options[42]=!state.hardGauge;options[43]=state.hardGauge;
-    for(const int id:{44,45,53,290,291,292,293})options[id]=false;
+    for(const int id:{44,45,53})options[id]=false;
+    options[290]=state.courseKind!=0;
+    for(const int id:{291,292,293})options[id]=state.courseKind==id;
     options[52]=true;
     // Auto scratch off (54/56) or on (55/57); one setting covers both sides, as on the play screen.
     options[54]=options[56]=!state.autoScratch;options[55]=options[57]=state.autoScratch;
