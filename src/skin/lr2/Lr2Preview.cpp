@@ -736,6 +736,17 @@ std::wstring SelectFrame::optionText(int ref) const {
 
 std::wstring SelectFrame::text(int ref) const {
     if(ref>=10&&ref<=16)return song.songText[static_cast<std::size_t>(ref-10)];
+    if(isTagText(ref)) {
+        // LR2 order: 20 title, 21 subtitle, 22 full title, 23 genre, 24 artist, 25 subartist.
+        if(ref<=25)return song.songText[static_cast<std::size_t>(ref-20)];
+        if(ref==27)return songSelected?levelText:L"";
+        if(ref==28) {
+            constexpr const wchar_t* names[]{L"BEGINNER",L"NORMAL",L"HYPER",L"ANOTHER",L"INSANE"};
+            return songSelected&&difficulty>=1&&difficulty<=5?names[difficulty-1]:L"";
+        }
+        if(ref==170)return courseRow?song.songText[0]:L"";
+        return L""; // 26 search tags and 29 insane level: Soluthm keeps neither.
+    }
     return optionText(ref);
 }
 
@@ -1214,7 +1225,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             if(play&&source.values[2]==22)source.values[2]=12;
             const int ref=source.values[2];
             const bool named=!select&&screen&&((play&&ref==1&&!screen->targetName.empty())||screen->optionTexts.count(ref));
-            if(!(named||(ref>=10&&ref<=16)||(select&&SelectFrame::isOptionText(ref)))||
+            if(!(named||(ref>=10&&ref<=16)||(select&&(SelectFrame::isOptionText(ref)||SelectFrame::isTagText(ref))))||
                (!select&&!named&&(!screen||screen->songText[ref-10].empty())))continue;
             const int font=useFont(source.values[1]);
             const int fontIndex=source.values[1];

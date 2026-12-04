@@ -256,6 +256,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         frame.songSelected=true;
         frame.difficulty=chart.difficulty;
         frame.level=lr2ChartLevel(chart);
+        frame.levelText=chart.playLevel;
         frame.banner=chart.banner;
         frame.keys=lr2ChartKeys(chart.mode);
         frame.judgeRank=chart.rankDefaulted?-1:chart.rank;

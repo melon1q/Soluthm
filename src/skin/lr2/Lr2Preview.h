@@ -163,6 +163,8 @@ struct SelectFrame {
     bool hasReplay{}; // The selected chart has a saved replay (options 196/197).
     bool favorite{};  // The selected chart is a favorite (button 90).
     int difficulty{},level=-1;
+    // The selected chart's #PLAYLEVEL as written, for the tag panel (string 27).
+    std::wstring levelText;
     // State of the selected chart. keys is 5, 7, 9, 10 or 14; judgeRank is #RANK (0 very hard .. 3 easy)
     // or -1; clearLamp is 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
     int keys{},judgeRank=-1,clearLamp{};
@@ -235,7 +237,9 @@ struct SelectFrame {
     // Option panel labels (LR2 string references 1, 60-85); empty for references without a label.
     std::wstring optionText(int ref) const;
     static bool isOptionText(int ref) noexcept;
-    // String reference 10-16 (the song) or an option label.
+    // Strings of the tag panel: 20-29 mirror the selected chart (read only) and 170 a course's title.
+    static bool isTagText(int ref) noexcept {return (ref>=20&&ref<=29)||ref==170;}
+    // String reference 10-16 (the song), a tag panel string or an option label.
     std::wstring text(int ref) const;
     // Setting numbers: 10 hi-speed x100, 12 judge timing.
     std::optional<int> settingNumber(int id) const noexcept;

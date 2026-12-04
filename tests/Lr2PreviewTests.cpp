@@ -1205,6 +1205,16 @@ int wmain(int argc,wchar_t** argv) try {
         "difficulty filter name and search word");
     panelState.searchEditing=true;
     require(panelState.text(30)==L"abc_","the search word shows a caret while typed");
+    {
+        SelectFrame tagged;
+        tagged.song.songText={L"T",L"S",L"T S",L"G",L"A",L"SA",L"A SA"};
+        tagged.songSelected=true;tagged.levelText=L"12+";tagged.difficulty=4;
+        require(tagged.text(20)==L"T"&&tagged.text(21)==L"S"&&tagged.text(23)==L"G"&&tagged.text(24)==L"A"&&tagged.text(25)==L"SA"&&
+            tagged.text(26).empty()&&tagged.text(27)==L"12+"&&tagged.text(28)==L"ANOTHER"&&tagged.text(29).empty()&&
+            tagged.text(170).empty()&&SelectFrame::isTagText(20)&&!SelectFrame::isTagText(30),"tag panel strings mirror the selected chart");
+        tagged.songSelected=false;tagged.courseRow=true;
+        require(tagged.text(27).empty()&&tagged.text(28).empty()&&tagged.text(170)==L"T","tag panel strings of a course row");
+    }
     require(SelectFrame::fixedSlider(16)==.5f&&SelectFrame::fixedSlider(20)==0.f&&!SelectFrame::fixedSlider(17),"fixed sliders");
     // Clear saving follows the gauge; the score is always saved.
     panelState.saveLamp=2;
