@@ -8,7 +8,7 @@
 <div class="screen" id="screen-9">COURSE RESULT</div>
 <div class="screen" id="screen-8">SOUND SET</div>
 <div class="screen unsupported">KEY CONFIG</div>
-<div class="screen unsupported">SKIN SELECT</div>
+<div class="screen" id="screen-10">SKIN SELECT</div>
 <div class="screen" id="screen-theme">THEME</div>
 </div>
 <div class="group">

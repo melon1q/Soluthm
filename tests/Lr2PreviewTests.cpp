@@ -545,11 +545,11 @@ int wmain(int argc,wchar_t** argv) try {
         bool otherScreen=false;
         for(const auto screen:{ScreenType::Play7Key,ScreenType::Play5Key,ScreenType::Play14Key,ScreenType::Play10Key,ScreenType::Play9Key,
                                 ScreenType::Select,ScreenType::Decide,ScreenType::Result,
-                                ScreenType::CourseResult}) {
+                                ScreenType::CourseResult,ScreenType::SkinSelect}) {
             Options options;
             options.screen=type=screen;
             // One representative game state per screen: a selected song, a stage image, a cleared result.
-            if(screen==ScreenType::Select)options.initialOptions={{0,false},{3,false},{21,false},{22,false},{23,false},
+            if(isSelectScreen(static_cast<int>(screen)))options.initialOptions={{0,false},{3,false},{21,false},{22,false},{23,false},
                 {24,false},{25,false},{26,false},{30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
             if(screen==ScreenType::Decide) {
                 DecideState state;
@@ -577,7 +577,7 @@ int wmain(int argc,wchar_t** argv) try {
             if(result||!otherScreen)break;
         }
         if(otherScreen) {
-            std::cout<<"unsupported screen type: only play (0-4), select (5), decide (6), result (7) and course result (15) skins load\n";
+            std::cout<<"unsupported screen type: only play (0-4), select (5), decide (6), result (7), skin select (9) and course result (15) skins load\n";
             return 1;
         }
         std::size_t textures{},layers{};
@@ -874,6 +874,18 @@ int wmain(int argc,wchar_t** argv) try {
         PlayFrame numbers;
         numbers.result=true;numbers.courseLevels[1]=12;
         require(numbers.number(251)==12&&!numbers.number(250),"course stage levels");
+    }
+    {
+        // Skin select: a select screen without song bars, with the selector's buttons and the preview picture 105.
+        const auto skinSelect=path.parent_path()/"skinselect.lr2skin";
+        std::ofstream(skinSelect)<<"#INFORMATION,9,Skin select,Soluthm\n#IMAGE,../Shared/sheet.png\n"
+            "#SRC_IMAGE,0,105,0,0,640,480\n#DST_IMAGE,0,0,10,10,100,80,0,255,255,255,255\n"
+            "#SRC_BUTTON,0,0,0,0,0,0,0,0,0,0,220,1,0\n#DST_BUTTON,0,0,200,20,80,16,0,255,255,255,255\n";
+        Options options;options.screen=ScreenType::SkinSelect;
+        auto parsed=parse(skinSelect,options);
+        require(static_cast<bool>(parsed),"skin select parse");
+        PreviewScene selector;
+        require(selector.load(*parsed.document,parsed.diagnostics)&&selector.skinSelectorRows()==1,"skin select load");
     }
     const auto selectPath=path.parent_path()/"select.lr2skin";
     std::ofstream(selectPath)<<"#INFORMATION,5,Select test,Soluthm\n#IMAGE,../Shared/sheet.png\n"

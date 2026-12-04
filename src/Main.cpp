@@ -458,6 +458,7 @@ std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
 std::filesystem::path gLr2CourseResultFile;
+std::filesystem::path gLr2SkinSelectFile;
 std::filesystem::path gLr2SoundSetFile;
 std::filesystem::path gLr2SelectFile;
 std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2SelectScene;

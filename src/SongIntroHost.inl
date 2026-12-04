@@ -316,6 +316,8 @@ bool showLr2CourseResult() {
  if(!SetTimer(gWindow,ID_LR2_RESULT_ANIMATION,(1000+30)/60,nullptr))return false;
  gCourseResultShown=true;
  resetResultFade();
+ ShowWindow(gResultNext,SW_HIDE); // a built-in stage result leaves its button behind
+ SetFocus(gWindow);
  gLr2ResultScene=std::move(scene);
  gLr2ResultStart={};
  gLr2ResultExitStart={};

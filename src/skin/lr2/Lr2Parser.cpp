@@ -220,7 +220,7 @@ std::filesystem::path detachedThemeFolder(const std::filesystem::path& skin,cons
 bool sceneWord(int type,const std::string& name) {
     if(isPlayScreen(type))return name=="LOADSTART"||name=="LOADEND"||name=="PLAYSTART"||name=="SCRATCHSIDE"||name=="STARTINPUT"||
         name=="FLIPRESULT"||name=="NOBGA"||name=="SRC_BUTTON"||name=="DST_BUTTON";
-    if(type==static_cast<int>(ScreenType::Select))return name=="STARTINPUT";
+    if(isSelectScreen(type))return name=="STARTINPUT";
     // A result skin's side choice, read in body(). Soluthm never swaps 1P and 2P data.
     if(isResultScreen(type))return name=="DISABLEFLIP"||name=="FLIPRESULT";
     return type==static_cast<int>(ScreenType::Decide)&&(name=="SKIP"||name=="IGNOREINPUT");
@@ -385,11 +385,11 @@ class Parser {
             const bool isControl=c.name=="IF"||c.name=="ELSEIF"||c.name=="ELSE"||c.name=="ENDIF";
             const std::string_view name=c.name;
             const bool isLayer=(name.starts_with("SRC_")||name.starts_with("DST_"))&&
-                layerKind(name.substr(4),true,true,document_.header.type==static_cast<int>(ScreenType::Select)).has_value();
+                layerKind(name.substr(4),true,true,isSelectScreen(document_.header.type)).has_value();
             // Screen timing the host uses: result and decide #STARTINPUT/#SCENETIME/#FADEOUT, select #FADEOUT.
             const int screenType=document_.header.type;
             const bool resultTiming=((isResultScreen(screenType)||screenType==static_cast<int>(ScreenType::Decide))&&
-                (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT"))||(screenType==static_cast<int>(ScreenType::Select)&&name=="FADEOUT")||
+                (name=="STARTINPUT"||name=="SCENETIME"||name=="FADEOUT"))||(isSelectScreen(screenType)&&name=="FADEOUT")||
                 // The 2P gauge chart belongs to a battle or ghost opponent, which Soluthm never has: known, never drawn.
                 (isResultScreen(screenType)&&(name=="SRC_GAUGECHART_2P"||name=="DST_GAUGECHART_2P"));
             control(c,branch);c.enabled=isControl||!branch.skip();

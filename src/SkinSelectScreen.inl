@@ -17,6 +17,7 @@ std::wstring gSkinSelectStatus;
 // The screen list's THEME entry sits after the screen slots: one folder applied to every screen it has.
 constexpr int skinSelectThemeSlot = static_cast<int>(lr2ScreenSlotCount);
 int gSkinSelectTheme = -1;          // theme being looked at; -1 starts at the select skin's
+bool gLr2SkinSelectOpen{};          // the chosen skin select skin (screen type 9) covers the select screen
 
 // One option row: which header item it edits and how.
 struct SkinSelectRow { char kind{}; std::size_t item{}; std::size_t part{}; std::string label, value; };
@@ -72,40 +73,31 @@ std::map<std::wstring, std::filesystem::path> gSkinPreviewFound; // skin file ->
 
 std::string skinSelectUtf8(const std::wstring& text) { return lr2Utf8(text); }
 
-// The picture to show for a skin with these choices; starts drawing one when there is none yet.
-void showSkinPreview(const std::filesystem::path& skin, soluthm::skin::lr2::ScreenType type) {
-    if (type == soluthm::skin::lr2::ScreenType::SoundSet) {
-        gSkinSelectPage.setImage("preview", "");
-        gSkinSelectPage.setText("preview-note", skin.empty() ? "기본 소리 (설정의 사운드 폴더)" : "사운드셋");
-        return;
-    }
-    if (skin.empty()) {
-        gSkinSelectPage.setImage("preview", "");
-        gSkinSelectPage.setText("preview-note", "Soluthm 스킨");
-        return;
-    }
+// The picture of a skin with its current choices: one that exists, or the one being drawn, and why not yet.
+struct SkinPicture { std::filesystem::path shown, drawing; const char* note = ""; };
+std::filesystem::path gSkinPreviewRequested; // the last picture asked for, so it is not queued again
+SkinPicture skinPicture(const std::filesystem::path& skin, soluthm::skin::lr2::ScreenType type, HWND notify) {
+    if (type == soluthm::skin::lr2::ScreenType::SoundSet)
+        return {{}, {}, skin.empty() ? "기본 소리 (설정의 사운드 폴더)" : "사운드셋"};
+    if (skin.empty()) return {{}, {}, "Soluthm 스킨"};
     auto found = gSkinPreviewFound.find(skin.wstring());
     if (found == gSkinPreviewFound.end())
         found = gSkinPreviewFound.emplace(skin.wstring(), soluthm::skin::lr2::findThumbnail(skin)).first;
-    std::filesystem::path picture = found->second;
-    if (picture.empty()) {
-        const auto choices = lr2SkinChoices(skin);
-        const auto rendered = skinPreviewFolder() / soluthm::skin::lr2::thumbnailCacheName(skin, choices);
-        std::error_code ec;
-        if (std::filesystem::is_regular_file(rendered, ec)) picture = rendered;
-        else if (gSkinPreviewRender.hasFailed(rendered)) {
-            gSkinSelectPage.setImage("preview", "");
-            gSkinSelectPage.setText("preview-note", "미리보기를 만들지 못했습니다");
-            return;
-        } else {
-            gSkinPreviewRender.start({skin, rendered, type, choices}, gSkinSelectWindow);
-            gSkinSelectPage.setImage("preview", "");
-            gSkinSelectPage.setText("preview-note", "미리보기 만드는 중...");
-            return;
-        }
-    }
-    gSkinSelectPage.setImage("preview", skinSelectUtf8(picture.wstring()) + "#preview");
-    gSkinSelectPage.setText("preview-note", "");
+    if (!found->second.empty()) return {found->second};
+    const auto choices = lr2SkinChoices(skin);
+    const auto rendered = skinPreviewFolder() / soluthm::skin::lr2::thumbnailCacheName(skin, choices);
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(rendered, ec)) return {rendered};
+    if (gSkinPreviewRender.hasFailed(rendered)) return {{}, {}, "미리보기를 만들지 못했습니다"};
+    if (notify || gSkinPreviewRequested != rendered) gSkinPreviewRender.start({skin, rendered, type, choices}, notify);
+    gSkinPreviewRequested = rendered;
+    return {{}, rendered, "미리보기 만드는 중..."};
+}
+
+void showSkinPreview(const std::filesystem::path& skin, soluthm::skin::lr2::ScreenType type) {
+    const auto picture = skinPicture(skin, type, gSkinSelectWindow);
+    gSkinSelectPage.setImage("preview", picture.shown.empty() ? std::string() : skinSelectUtf8(picture.shown.wstring()) + "#preview");
+    gSkinSelectPage.setText("preview-note", picture.note);
 }
 
 // ---- the chosen skin and its rows -------------------------------------------------------------------
@@ -154,7 +146,7 @@ std::vector<std::filesystem::path> skinThemeRoots() { return {gLr2SkinRoot, gLr2
 // The screens a theme fills. Sound sets are chosen on their own.
 bool themeFills(soluthm::skin::lr2::ScreenType type) {
     return static_cast<int>(type) <= static_cast<int>(soluthm::skin::lr2::ScreenType::Result) ||
-        type == soluthm::skin::lr2::ScreenType::CourseResult;
+        type == soluthm::skin::lr2::ScreenType::CourseResult || type == soluthm::skin::lr2::ScreenType::SkinSelect;
 }
 std::vector<std::wstring> skinThemes() {
     auto names = soluthm::skin::lr2::themeNames(gLr2Skins, skinThemeRoots());
@@ -433,7 +425,7 @@ bool skinSelectOwns(HWND window) {
 }
 
 // A popup over the game window, the size of its client area.
-void openSkinSelectScreen() {
+void openSkinSelectPopup() {
     if (gPlaying || gLoading || gShowingResult) return;
     if (gSkinSelectWindow) { SetForegroundWindow(gSkinSelectWindow); return; }
     releaseControls(); // the popup takes the keyboard
@@ -483,6 +475,7 @@ struct Lr2PanelCache {
     std::filesystem::path file;
     std::wstring title, maker;
     std::vector<SkinSelectRow> rows;
+    SkinPicture picture; // filled only for the skin select screen
 };
 std::optional<Lr2PanelCache> gLr2PanelCache; // read again only after a change: it parses the skin's header
 
@@ -497,7 +490,7 @@ void fillLr2SkinSelector(soluthm::skin::lr2::SelectFrame& frame, int visibleRows
     if (visibleRows <= 0) return;
     gLr2PanelVisibleRows = visibleRows;
     frame.skinTab = gLr2PanelTab;
-    if (!frame.panel) { gLr2PanelCache.reset(); return; }
+    if (!frame.panel && !gLr2SkinSelectOpen) { gLr2PanelCache.reset(); return; }
     const auto slots = lr2ScreenSlots();
     const auto& file = *slots[static_cast<std::size_t>(lr2PanelSlot(gLr2PanelTab))].file;
     if (!gLr2PanelCache || gLr2PanelCache->file != file) {
@@ -563,12 +556,150 @@ void pressLr2SkinSelector(int id, bool increment) {
 }
 
 void applyPendingLr2SelectSkin() {
-    if (!gLr2SelectSkinPending || gLr2SelectPanel) return;
+    if (!gLr2SelectSkinPending || gLr2SelectPanel || gLr2SkinSelectOpen) return;
     gLr2SelectSkinPending = false;
     applyLr2SkinSettings();
 }
+// ---- the skin's own skin select screen (screen type 9) -----------------------------------------------
+// Drawn by the game window in place of the select scene, with the panel selector's tabs, rows and picture.
+// Esc closes it; F12 swaps it for Soluthm's own screen, which also has what LR2 has no tab for.
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2SkinSelectScene;
+std::chrono::steady_clock::time_point gLr2SkinSelectShownAt, gLr2SkinSelectClosingAt;
+std::optional<soluthm::skin::lr2::SelectControl> gLr2SkinSelectDrag;
+
+bool lr2SkinSelectShowing() { return gLr2SkinSelectOpen; }
+bool lr2SkinSelectHasCursor() { return gLr2SkinSelectScene && gLr2SkinSelectScene->hasMouseCursor(); }
+double lr2SkinSelectAge(std::chrono::steady_clock::time_point from) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+}
+void endLr2SkinSelectDrag() {
+    if (!gLr2SkinSelectDrag) return;
+    gLr2SkinSelectDrag.reset();
+    if (GetCapture() == gWindow) ReleaseCapture();
+}
+void dropLr2SkinSelect() {
+    if (!gLr2SkinSelectOpen) return;
+    gLr2SkinSelectOpen = false;
+    endLr2SkinSelectDrag();
+    gLr2SkinSelectScene.reset();
+    gLr2PanelCache.reset();
+    InvalidateRect(gWindow, nullptr, FALSE);
+}
+bool openLr2SkinSelect() {
+    if (gLr2SkinSelectFile.empty() || !gLr2SelectActive || skinSelectLocked()) return false;
+    ensureLr2SkinsScanned();
+    soluthm::skin::lr2::Options options;
+    options.screen = soluthm::skin::lr2::ScreenType::SkinSelect;
+    options.initialOptions = lr2SelectLoadOptions();
+    gLr2SkinSelectScene = loadLr2Screen(gLr2SkinSelectFile, options, {});
+    if (!gLr2SkinSelectScene) return false;
+    releaseControls();
+    gLr2SkinSelectOpen = true;
+    gLr2SkinSelectShownAt = std::chrono::steady_clock::now();
+    gLr2SkinSelectClosingAt = {};
+    gLr2PanelScroll = 0;
+    gLr2PanelCache.reset();
+    InvalidateRect(gWindow, nullptr, FALSE);
+    return true;
+}
+// #FADEOUT first, when the skin has one.
+void closeLr2SkinSelect() {
+    if (!gLr2SkinSelectOpen || gLr2SkinSelectClosingAt != std::chrono::steady_clock::time_point{}) return;
+    endLr2SkinSelectDrag();
+    if (gLr2SkinSelectScene->fadeoutMilliseconds() <= 0) dropLr2SkinSelect();
+    else gLr2SkinSelectClosingAt = std::chrono::steady_clock::now();
+}
+bool presentLr2SkinSelect(int width, int height) {
+    using namespace soluthm::skin::lr2;
+    SelectFrame frame;
+    if (gLr2SkinSelectClosingAt != std::chrono::steady_clock::time_point{}) {
+        frame.fadeoutAge = lr2SkinSelectAge(gLr2SkinSelectClosingAt);
+        if (frame.fadeoutAge >= gLr2SkinSelectScene->fadeoutMilliseconds()) { dropLr2SkinSelect(); return false; }
+    }
+    const bool fresh = !gLr2PanelCache;
+    fillLr2SkinSelector(frame, gLr2SkinSelectScene->skinSelectorRows());
+    if (gLr2PanelCache) {
+        auto& picture = gLr2PanelCache->picture;
+        if (fresh || (picture.shown.empty() && picture.drawing.empty() && !*picture.note)) {
+            const auto slot = lr2ScreenSlots()[static_cast<std::size_t>(lr2PanelSlot(gLr2PanelTab))];
+            picture = skinPicture(gLr2PanelCache->file, slot.type, nullptr);
+        }
+        std::error_code ec;
+        if (!picture.drawing.empty() && std::filesystem::is_regular_file(picture.drawing, ec)) picture = {picture.drawing};
+        frame.banner = picture.shown;
+    }
+    POINT cursor{};
+    if (GetCursorPos(&cursor) && ScreenToClient(gWindow, &cursor)) { frame.mouseX = float(cursor.x); frame.mouseY = float(cursor.y); }
+    if (presentLr2Screen(*gLr2SkinSelectScene, lr2SkinSelectAge(gLr2SkinSelectShownAt), width, height, &frame)) return true;
+    reportLr2Failure(ScreenType::SkinSelect, gLr2SkinSelectFile, L"GPU 출력 실패");
+    dropLr2SkinSelect();
+    return false;
+}
+bool lr2SkinSelectMouse(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_CAPTURECHANGED || message == WM_CANCELMODE) { gLr2SkinSelectDrag.reset(); return false; }
+    if (message < WM_MOUSEFIRST || message > WM_MOUSELAST) return false;
+    if (gLr2SkinSelectClosingAt != std::chrono::steady_clock::time_point{}) return true;
+    if (message == WM_MOUSEWHEEL) {
+        gLr2PanelScroll = std::clamp(gLr2PanelScroll - GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA, 0, lr2PanelMaxScroll());
+        InvalidateRect(gWindow, nullptr, FALSE);
+        return true;
+    }
+    const bool left = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK;
+    const bool right = message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK;
+    if (!left && !right && !(gLr2SkinSelectDrag && (message == WM_MOUSEMOVE || message == WM_LBUTTONUP))) return true;
+    POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+    if (window != gWindow) MapWindowPoints(window, gWindow, &point, 1);
+    const float x = float(point.x), y = float(point.y);
+    if (gLr2SkinSelectDrag) {
+        scrollLr2SkinSelector(gLr2SkinSelectDrag->sliderPosition(x, y));
+        if (message == WM_LBUTTONUP) endLr2SkinSelectDrag();
+        InvalidateRect(gWindow, nullptr, FALSE);
+        return true;
+    }
+    if (soluthm::skin::lr2::sceneInputLocked(gLr2SkinSelectScene->startInputMilliseconds(), lr2SkinSelectAge(gLr2SkinSelectShownAt)))
+        return true;
+    const auto control = gLr2SkinSelectScene->selectControlAt(x, y);
+    if (!control) return true;
+    if (control->slider) {
+        if (left) {
+            gLr2SkinSelectDrag = control;
+            SetCapture(gWindow);
+            scrollLr2SkinSelector(control->sliderPosition(x, y));
+        }
+    } else {
+        const int id = control->button;
+        // A right click only steps backwards; tabs take the left button.
+        if (id < 170 || (right && id != 190 && id < 220)) return true;
+        pressLr2SkinSelector(id, left && control->increment(x, y));
+        triggerSystemSound(bms::SystemSound::OptionChange);
+    }
+    InvalidateRect(gWindow, nullptr, FALSE);
+    return true;
+}
+// While it is open every key of the game window belongs to it, so the song list underneath stays put.
+bool lr2SkinSelectKey(const MSG& message) {
+    if (!gLr2SkinSelectOpen || (message.message != WM_KEYDOWN && message.message != WM_KEYUP && message.message != WM_CHAR)) return false;
+    if (message.hwnd != gWindow && !IsChild(gWindow, message.hwnd)) return false;
+    if (message.message != WM_KEYDOWN) return true;
+    const bool repeat = (message.lParam & (1LL << 30)) != 0;
+    if (message.wParam == VK_ESCAPE && !repeat) closeLr2SkinSelect();
+    else if (message.wParam == VK_F12 && !repeat) { dropLr2SkinSelect(); openSkinSelectPopup(); }
+    else if (message.wParam == VK_UP || message.wParam == VK_DOWN) {
+        gLr2PanelScroll = std::clamp(gLr2PanelScroll + (message.wParam == VK_DOWN ? 1 : -1), 0, lr2PanelMaxScroll());
+        InvalidateRect(gWindow, nullptr, FALSE);
+    }
+    return true;
+}
+// The skin's own screen when one is chosen and can be drawn, else Soluthm's.
+void openSkinSelectScreen() {
+    if (gPlaying || gLoading || gShowingResult || gLr2SkinSelectOpen) return;
+    if (!gSkinSelectWindow && openLr2SkinSelect()) return;
+    openSkinSelectPopup();
+}
 #else
 HWND gSkinSelectWindow{}; // never opened without LR2 skins
+bool gLr2SkinSelectOpen{};
+bool lr2SkinSelectKey(const MSG&) { return false; }
 void openSkinSelectScreen() {}
 bool skinSelectOwns(HWND) { return false; }
 #endif

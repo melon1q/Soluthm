@@ -234,7 +234,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
                           document.header.type==static_cast<int>(ScreenType::Play10Key);
     const auto commandSide=[](const Command& c){return c.name.ends_with("_2P")?1:0;};
     std::array<std::array<std::optional<std::size_t>,10>,3> currentBarParts{};
-    const bool select=document.header.type==static_cast<int>(ScreenType::Select);
+    const bool select=isSelectScreen(document.header.type);
     const auto currentLayer=[&](LayerKind kind,int id)->std::optional<std::size_t>& {
         if(kind==LayerKind::Judge)return currentJudges[static_cast<std::size_t>(id)];
         if(kind==LayerKind::Combo)return currentCombos[static_cast<std::size_t>(id)];

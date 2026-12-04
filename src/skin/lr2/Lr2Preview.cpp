@@ -253,6 +253,7 @@ struct PreviewScene::Impl {
     int skipMilliseconds{},loadStartMilliseconds{},loadEndMilliseconds{},playStartMilliseconds{};
     std::array<int,2> scratchSide{};
     bool resultScreen{},decideScreen{};
+    int bannerIndex=102;
     std::size_t noteOrder{};
     std::size_t outputLayerStart{};
     float outputBgaWidth{},outputBgaHeight{};
@@ -947,7 +948,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         int* duration=nullptr;
         int limit=30000;
         if((decide||resultScreen)&&command.name=="SCENETIME")duration=&next->sceneMilliseconds;
-        else if((decide||resultScreen||play||document.header.type==static_cast<int>(ScreenType::Select))&&command.name=="STARTINPUT") {
+        else if((decide||resultScreen||play||isSelectScreen(document.header.type))&&command.name=="STARTINPUT") {
             duration=&next->startInputMilliseconds;
             // Result: when the score update shows and how long it stays before a key leaves. Empty is 0.
             for(std::size_t field=2;resultScreen&&field<=3&&field<command.fields.size();++field) {
@@ -960,7 +961,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                 else diagnostics.push_back({command.source,command.line,"Invalid STARTINPUT duration",false});
             }
         }
-        else if(command.name=="FADEOUT"&&(play||resultScreen||decide||document.header.type==static_cast<int>(ScreenType::Select))) {
+        else if(command.name=="FADEOUT"&&(play||resultScreen||decide||isSelectScreen(document.header.type))) {
             duration=&next->fadeoutMilliseconds;limit=10000;
         }
         else if(play&&command.name=="CLOSE") {duration=&next->closeMilliseconds;limit=10000;}
@@ -1012,7 +1013,11 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     std::map<std::pair<std::filesystem::path,bool>,CachedImage> paths;
     struct Slot {bool visited{}; std::optional<std::size_t> image;};
     const auto stageIndex=model->images.size();
-    const bool select=document.header.type==static_cast<int>(ScreenType::Select);
+    const bool select=isSelectScreen(document.header.type);
+    const bool skinSelect=document.header.type==static_cast<int>(ScreenType::SkinSelect);
+    // The picture a select screen is handed: the song's banner (102), or on a skin select the skin's preview (105).
+    const int bannerIndex=skinSelect?105:102;
+    next->bannerIndex=bannerIndex;
     if(select) {
         next->barCenter=model->barCenter;
         next->firstClickable=model->firstClickable;
@@ -1181,7 +1186,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const bool text=source.kind==LayerKind::Text;
         const bool body=source.kind==LayerKind::BarBody;
         const bool lamp=source.kind==LayerKind::BarLamp;
-        const bool banner=select&&source.kind==LayerKind::Image&&index==102;
+        const bool banner=select&&source.kind==LayerKind::Image&&index==bannerIndex;
         const bool stage=!select&&source.kind==LayerKind::Image&&(index==100||index==101);
         const auto chartSlot=index==100?stageSlot:backSlot;
         if(stage&&!chartSlot)continue; // A chart without that picture shows nothing there.
@@ -1337,7 +1342,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         next->layers.push_back({*image,std::move(source),*grid,{}});
         next->layers.back().transparent=transparent;
     }
-    if(select) {
+    if(select&&!skinSelect) {
         if(next->barCenter<0||!model->barOrder||
            (!next->barPositions[0][next->barCenter]&&!next->barPositions[1][next->barCenter])||
            !next->barBodies[0]) {
@@ -2138,7 +2143,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(!drawable(frame)&&!clickArea)continue;
         if(play&&source.turntable)frame->angle+=play->turntableAngle[static_cast<std::size_t>(source.turntable-1)];
         float left=offsetX+frame->x, top=offsetY+frame->y;
-        if(select&&source.kind==LayerKind::Image&&source.values[1]==102) {
+        if(select&&source.kind==LayerKind::Image&&source.values[1]==impl_->bannerIndex) {
             if(impl_->banner) {
                 transform(Matrix3x2F::Identity());
                 target->DrawBitmap(impl_->banner.Get(),D2D1::RectF(left,top,left+frame->width,top+frame->height),

@@ -21,7 +21,7 @@ Options representativeOptions(ScreenType screen, const SkinChoices& choices) {
     Options options;
     options.screen = screen;
     options.choices = choices;
-    if (screen == ScreenType::Select)
+    if (isSelectScreen(static_cast<int>(screen)))
         options.initialOptions = {{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},
             {30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
     else if (screen == ScreenType::Decide) {
@@ -268,7 +268,7 @@ bool renderThumbnail(const std::filesystem::path& skin, ScreenType screen, const
         const SelectFrame select = sampleSelect();
         const PlayFrame playFrame = samplePlay(screen);
         // Late enough that opening animations have settled, before any closing fade.
-        const double milliseconds = screen == ScreenType::Select ? 3000 : screen == ScreenType::Decide ? 1500 : play ? 8000 : 4000;
+        const double milliseconds = isSelectScreen(static_cast<int>(screen)) ? 3000 : screen == ScreenType::Decide ? 1500 : play ? 8000 : 4000;
         drawing->BeginDraw();
         drawing->Clear(D2D1::ColorF(0, 0, 0));
         const auto lanes = play ? scene.playLanes(static_cast<int>(width), static_cast<int>(height)) : std::nullopt;
@@ -278,7 +278,7 @@ bool renderThumbnail(const std::filesystem::path& skin, ScreenType screen, const
             scene.draw(drawing.Get(), milliseconds, static_cast<int>(width), static_cast<int>(height), &playFrame, DrawPass::AfterNotes);
         } else {
             scene.draw(drawing.Get(), milliseconds, static_cast<int>(width), static_cast<int>(height), play ? &playFrame : nullptr,
-                       DrawPass::All, screen == ScreenType::Select ? &select : nullptr, ScreenTimers{});
+                       DrawPass::All, isSelectScreen(static_cast<int>(screen)) ? &select : nullptr, ScreenTimers{});
         }
         if (FAILED(drawing->EndDraw())) { error = "drawing failed"; return false; }
         context->CopyResource(staging.Get(), texture.Get());
