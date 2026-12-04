@@ -373,6 +373,17 @@ int wmain(int argc, wchar_t** argv) {
         require(multi.charts.size()==5&&multi.warnings.empty(),"multi-root index lost/duplicated charts");
         require(!fs::exists(external/L".soluthm-index")&&!fs::exists(primary/L"外部 音楽"),"external source was modified/copied");
         auto fast=bms::snapshotSongLibraries(sources);require(fast.size()==5,"multi-root cache snapshot lost charts");
+        const auto externalCacheDir=sources.cacheDirectory(external);
+        std::vector<fs::path> individualEntries;
+        for(const auto& entry:fs::directory_iterator(externalCacheDir))
+            if(entry.path().extension()==L".meta")individualEntries.push_back(entry.path());
+        require(!individualEntries.empty(),"startup snapshot fixture has no individual cache");
+        for(const auto& entry:individualEntries)fs::rename(entry,entry.wstring()+L".backup");
+        const auto packed=bms::snapshotSongLibraries(sources);
+        for(const auto& entry:individualEntries)fs::rename(entry.wstring()+L".backup",entry);
+        require(packed.size()==fast.size(),"startup snapshot depended on individual cache files");
+        write(externalCacheDir/L"startup.snapshot","truncated snapshot");
+        require(bms::snapshotSongLibraries(sources).size()==fast.size(),"damaged startup snapshot did not fall back to individual cache");
         const auto traverse=[&](bool original){
             bms::ui::SongFolderNavigation nav;nav.configure(sources.roots,original);nav.knownFolders=multi.folders;
             std::vector<bms::ui::SongFolderNavigation> queue{nav};std::map<std::wstring,int> paths;size_t nodes=0;

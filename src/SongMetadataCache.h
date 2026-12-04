@@ -14,6 +14,7 @@ class SongMetadataCache {
     std::filesystem::path directory_;
     std::filesystem::path sourceRoot_;
     uint64_t seed_;
+    static constexpr uint64_t snapshotVersion=0x534D535441525401ull;
     template<class T> static void io(std::iostream& f,T& v,bool write) {
         if(write)f.write(reinterpret_cast<const char*>(&v),sizeof(v));
         else f.read(reinterpret_cast<char*>(&v),sizeof(v));
@@ -32,9 +33,9 @@ class SongMetadataCache {
         return directory_/(std::to_wstring(h)+L".meta");
     }
     void transfer(std::iostream& f,Chart& c,bool w,bool validate=true){
-        uint64_t magic=0x534D434143480005ull,seed=seed_,size=(w||validate)?std::filesystem::file_size(c.path):0;
-        int64_t time=(w||validate)?std::filesystem::last_write_time(c.path).time_since_epoch().count():0;
-        int64_t parent=(w||validate)?std::filesystem::last_write_time(c.path.parent_path()).time_since_epoch().count():0;
+        uint64_t magic=0x534D434143480005ull,seed=seed_,size=validate?std::filesystem::file_size(c.path):0;
+        int64_t time=validate?std::filesystem::last_write_time(c.path).time_since_epoch().count():0;
+        int64_t parent=validate?std::filesystem::last_write_time(c.path.parent_path()).time_since_epoch().count():0;
         const auto expectedMagic=magic,expectedSeed=seed_,expectedSize=size;
         const auto expectedTime=time,expectedParent=parent;auto expectedPath=c.path;
         io(f,magic,w);io(f,seed,w);io(f,size,w);io(f,time,w);io(f,parent,w);path(f,c.path,w);
@@ -67,7 +68,58 @@ public:
     }
     void prune(const std::vector<Chart>& charts){std::set<std::filesystem::path> keep;for(const auto& c:charts)keep.insert(entry(c.path));std::error_code ec;
         for(std::filesystem::directory_iterator it(directory_,ec),end;!ec&&it!=end;it.increment(ec))if(it->path().extension()==L".meta"&&!keep.contains(it->path())){std::error_code ignored;std::filesystem::remove(it->path(),ignored);}}
-    void invalidate(){prune({});}
+    void invalidate(){
+        prune({});
+        std::error_code ec;
+        std::filesystem::remove(directory_/L"startup.snapshot",ec);
+    }
+    std::vector<Chart> startupSnapshot(const std::atomic_bool* cancel=nullptr) {
+        try {
+            std::fstream file(directory_/L"startup.snapshot",std::ios::binary|std::ios::in);
+            if(file) {
+                uint64_t version{},count{};
+                io(file,version,false);
+                if(version!=snapshotVersion)throw std::runtime_error("unsupported snapshot");
+                io(file,count,false);
+                std::vector<Chart> charts;
+                for(uint64_t i=0;i<count&&file;++i) {
+                    if(cancel&&cancel->load())return {};
+                    Chart chart;
+                    transfer(file,chart,false,false);
+                    const auto relative=chart.path.lexically_relative(sourceRoot_);
+                    if(!chart.path.is_absolute()||relative.empty()||*relative.begin()==L"..")
+                        throw std::runtime_error("snapshot path outside library");
+                    chart.catalogOnly=true;
+                    charts.push_back(std::move(chart));
+                }
+                if(file&&file.peek()==std::char_traits<char>::eof())return charts;
+            }
+        } catch(const std::exception&) {
+            // Rebuild from the individual metadata entries if the snapshot is damaged.
+        }
+        return snapshot(cancel);
+    }
+    void saveStartupSnapshot(std::vector<Chart>& charts) {
+        const auto target=directory_/L"startup.snapshot";
+        auto temporary=target;
+        temporary+=L"."+std::to_wstring(GetCurrentProcessId())+L"."+std::to_wstring(GetCurrentThreadId())+L".tmp";
+        try {
+            {
+                std::fstream file(temporary,std::ios::binary|std::ios::out|std::ios::trunc);
+                uint64_t version=snapshotVersion,count=charts.size();
+                io(file,version,true);
+                io(file,count,true);
+                for(auto& chart:charts)transfer(file,chart,true,false);
+                file.close();
+                if(!file)throw std::runtime_error("snapshot write failed");
+            }
+            if(MoveFileExW(temporary.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING))return;
+        } catch(const std::exception&) {
+            // The validated library remains usable if snapshot publication fails.
+        }
+        std::error_code ec;
+        std::filesystem::remove(temporary,ec);
+    }
     static Chart metadata(const Chart& x){Chart c;c.catalogOnly=true;
 #define META(field) c.field=x.field;
         c.catalogGroupKey=songResourceIdentity(x);

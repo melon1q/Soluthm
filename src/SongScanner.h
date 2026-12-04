@@ -19,7 +19,7 @@ inline std::vector<Chart> snapshotSongLibraries(const SongLibrarySources& source
     for(const auto& root:sources.scanRoots()) {
         if(cancelled&&*cancelled)break;
         SongMetadataCache cache(root,0,sources.cacheDirectory(root));
-        appendUniqueCharts(out,cache.snapshot(cancelled),seen);
+        appendUniqueCharts(out,cache.startupSnapshot(cancelled),seen);
     }
     return out;
 }
@@ -38,6 +38,8 @@ inline SongIndexUpdate scanSongLibraries(const SongLibrarySources& sources,const
         if(!std::filesystem::is_directory(root,ec)) {update.warnings.push_back(L"연결되지 않은 라이브러리: "+root.wstring());continue;}
         try {
             auto charts=scanSongFolder(root,cancelled,[&](size_t done,size_t total){if(progress)progress(i*1000+(total?done*1000/total:0),roots.size()*1000);},0,true,sources.cacheDirectory(root));
+            if(cancelled&&cancelled->load())return {};
+            SongMetadataCache(root,0,sources.cacheDirectory(root)).saveStartupSnapshot(charts);
             appendUniqueCharts(update.charts,std::move(charts),seen);
         } catch(const LibraryError& error) {if(cancelled&&*cancelled)return {};update.warnings.push_back(error.message);}
         for(std::filesystem::recursive_directory_iterator it(root,std::filesystem::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)) {

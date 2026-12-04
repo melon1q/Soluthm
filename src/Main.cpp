@@ -588,6 +588,7 @@ std::atomic_bool gLoadCancelled{};
 bool gLoading{};
 struct LoadResult {
     std::vector<bms::Chart> charts; bms::Chart chart; std::wstring error;
+    std::vector<std::filesystem::path> libraryFolders;
     std::vector<std::filesystem::path> skippedFiles;
     std::vector<std::wstring> importWarnings;
     std::filesystem::path folder;
@@ -2607,7 +2608,9 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     gLoadResult.cachedIndex=!charts.empty();
     if(charts.empty()){
         auto update=bms::scanSongLibraries(librarySources,&gLoadCancelled,progress(2));
-        charts=std::move(update.charts);gLoadResult.importWarnings=std::move(update.warnings);
+        charts=std::move(update.charts);
+        gLoadResult.libraryFolders=std::move(update.folders);
+        gLoadResult.importWarnings=std::move(update.warnings);
     }
     const auto pathIsWithin = [](const std::filesystem::path& parent, const std::filesystem::path& child) {
         const auto normalizedParent = std::filesystem::absolute(parent).lexically_normal();
