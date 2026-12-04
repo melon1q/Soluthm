@@ -4122,8 +4122,8 @@ void drawBrowseBackground(HDC dc, const RECT* sourceRegion = nullptr) {
 
 void drawStartupSplash(HDC dc) {
     const RECT client{0, 0, gWindowWidth, gWindowHeight};
-    fillRect(dc, client, RGB(9, 13, 18));
-    if (gStartupSplashImage && gStartupSplashImage->GetLastStatus() == Gdiplus::Ok) {
+    fillRect(dc, client, RGB(0, 0, 0));
+    if (gStartupSplashImage&& gStartupSplashImage->GetLastStatus() == Gdiplus::Ok) {
         const double scale = std::min(static_cast<double>(gWindowWidth) / gStartupSplashImage->GetWidth(),
             static_cast<double>(gWindowHeight) / gStartupSplashImage->GetHeight());
         const int width = static_cast<int>(gStartupSplashImage->GetWidth() * scale);
@@ -4137,14 +4137,8 @@ void drawStartupSplash(HDC dc) {
     }
     const int barWidth = std::min(600, gWindowWidth - 96);
     const int left = (gWindowWidth - barWidth) / 2, top = gWindowHeight - 92;
-    fillRect(dc, RECT{left, top, left + barWidth, top + 4}, RGB(36, 52, 66));
-    fillRect(dc, RECT{left, top, left + barWidth * std::clamp(gStartupProgress, 0, 100) / 100, top + 4}, RGB(101, 219, 255));
-    const int length = GetWindowTextLengthW(gStatus);
-    std::wstring status(static_cast<size_t>(length) + 1, L'\0');
-    GetWindowTextW(gStatus, status.data(), length + 1); status.resize(length);
-    if (status.empty()) status = L"곡 라이브러리를 준비하고 있습니다...";
-    RECT text{24, top + 14, gWindowWidth - 24, gWindowHeight - 20};
-    drawTextBody(dc, status, text, gSmallFont ? gSmallFont : gFont, RGB(204, 222, 235));
+    fillRect(dc, RECT{left, top, left + barWidth, top + 4}, RGB(38, 38, 38));
+    fillRect(dc, RECT{left, top, left + barWidth * std::clamp(gStartupProgress, 0, 100) / 100, top + 4}, RGB(235, 235, 235));
 }
 
 COLORREF songDifficultyColor(const bms::Chart& chart);
