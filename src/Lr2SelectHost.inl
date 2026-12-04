@@ -176,9 +176,12 @@ void fillLr2PlayChartState(soluthm::skin::lr2::PlayFrame& frame,const bms::Chart
     frame.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
     frame.judgeTiming=gTimingOffsets.judgeMs;
     frame.gaugeCell=lr2GaugeCell(playGaugeMode()); // A replay plays on the gauge it was recorded with.
-    frame.laneOption=static_cast<int>(gReplay?bms::laneOptionFromInt(gReplay->laneOption):gLaneOption);
-    frame.laneOption2P=static_cast<int>(gReplay?bms::laneOptionFromInt(gReplay->laneOption2P):gLaneOption2P);
-    frame.autoScratch=gAutoScratch;
+    // What this play uses, decided before the skin loads: a replay, a retry and a course can all differ
+    // from the settings.
+    frame.laneOption=static_cast<int>(gPlayLaneOption);
+    frame.laneOption2P=static_cast<int>(gPlayLaneOption2P);
+    frame.autoScratch=gPlayAutoScratch;
+    frame.stage=lr2StageOption();
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
     frame.targetKind=static_cast<int>(gTargetKind);
     if(gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())) {
@@ -281,6 +284,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     frame.targetKind=static_cast<int>(gTargetKind);
     frame.targetRate=gDefaultTargetRate;
     frame.gaugeCell=lr2GaugeCell(gGrooveGaugeMode);
+    frame.saveLamp=lr2SaveLamp(gGrooveGaugeMode);
     for(std::size_t i=0;i<lr2VolumeChannels.size();++i)frame.volumes[i]=gVolumes[lr2VolumeChannels[i]]/100.f;
     frame.hiSpeed=gNoteSpeed;
     frame.judgeTiming=gTimingOffsets.judgeMs;

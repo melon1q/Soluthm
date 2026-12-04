@@ -196,11 +196,9 @@ void loadLr2Result() {
  state.stageFile=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,stageError);
  if(state.stageFile)data.stageImage=chart.titleImage;
  state.hardGauge=stats.hardGauge;
- switch(gaugeClearLamp(playGaugeMode())) { // the result's save lamp: 2 easy, 3 normal, 4 hard
-  case RecordClearLamp::AssistEasy: case RecordClearLamp::Easy: state.saveLamp=2; break;
-  case RecordClearLamp::Hard: case RecordClearLamp::ExHard: state.saveLamp=4; break;
-  default: state.saveLamp=3; break;
- }
+ state.saveLamp=lr2SaveLamp(playGaugeMode());
+ state.autoScratch=gPlayAutoScratch;
+ state.stage=lr2StageOption();
  {
   PlayRecord thisPlay;
   thisPlay.played=true;

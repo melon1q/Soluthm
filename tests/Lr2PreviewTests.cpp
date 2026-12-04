@@ -1207,10 +1207,18 @@ int wmain(int argc,wchar_t** argv) try {
     require(panelState.text(30)==L"abc_","the search word shows a caret while typed");
     require(SelectFrame::fixedSlider(16)==.5f&&SelectFrame::fixedSlider(20)==0.f&&!SelectFrame::fixedSlider(17),"fixed sliders");
     // Clear saving follows the gauge; the score is always saved.
+    panelState.saveLamp=2;
     require(*panelState.option(61)&&!*panelState.option(60)&&*panelState.option(63)&&!*panelState.option(64)&&
         !*panelState.option(62)&&!*panelState.option(66),"save conditions with the easy gauge");
-    panelState.gaugeCell=1;
+    panelState.gaugeCell=1;panelState.saveLamp=4;
     require(*panelState.option(65)&&*panelState.option(43)&&!*panelState.option(42),"save and gauge conditions with the hard gauge");
+    // HAZARD sits in the DEATH cell, yet a clear on it saves the hard lamp.
+    panelState.gaugeCell=2;
+    require(*panelState.option(65)&&!*panelState.option(64),"the saved lamp does not follow the gauge cell");
+    require(panelState.optionText(67)==L"OFF"&&panelState.optionText(68)==L"OFF","assist names without auto scratch");
+    panelState.autoScratch=true;
+    require(panelState.optionText(67)==L"AUTO SCRATCH"&&panelState.optionText(68)==L"AUTO SCRATCH","assist names with auto scratch");
+    panelState.autoScratch=false;panelState.gaugeCell=1;
     panelState.scoreGraph=false;panelState.bgaEnabled=false;
     require(*panelState.option(38)&&!*panelState.option(39)&&*panelState.option(40)&&!*panelState.option(41),
         "score graph and BGA conditions");
@@ -1945,6 +1953,24 @@ int wmain(int argc,wchar_t** argv) try {
             !chosen.document->optionValues.contains(951),"a wildcard folder follows the CUSTOMFILE default");
         require(listWildcardChoices(folderPath.parent_path(),folderPath,"parts/*")==
             std::vector<std::string>({"Alpha","Beta"}),"folders are offered as choices");
+    }
+
+    // One course stage option at a time, and the result's auto scratch.
+    {
+        require(stageOption(false,0,false)==289&&stageOption(true,0,false)==280&&stageOption(true,3,false)==283&&
+            stageOption(true,2,true)==289&&stageOption(true,4,false)==0,"course stage options");
+        PlayFrame stage;
+        require(*stage.option(289)&&!*stage.option(280),"a single song is the final stage");
+        stage.stage=281;
+        require(*stage.option(281)&&!*stage.option(280)&&!*stage.option(289),"a middle course stage is not final");
+        ResultState played;
+        played.stage=280;played.autoScratch=true;
+        const auto during=soluthm::skin::lr2::resultOptions(played);
+        require(during.at(280)&&!during.at(281)&&!during.at(289)&&during.at(55)&&during.at(57)&&!during.at(54)&&!during.at(56),
+            "result course stage and auto scratch");
+        const auto plain=soluthm::skin::lr2::resultOptions(ResultState{});
+        require(plain.at(289)&&!plain.at(280)&&plain.at(54)&&plain.at(56)&&!plain.at(55)&&!plain.at(57),
+            "a single song's result without auto scratch");
     }
 
     // Select and play #STARTINPUT: locked from the first frame until the time, never before the scene is drawn.

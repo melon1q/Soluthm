@@ -63,6 +63,12 @@ constexpr bool decideCanSkip(int skip,int input,int scene,double elapsed,double 
     return skip>0&&skipAt<0&&elapsed>=std::max(skip,input)&&(scene<=0||elapsed<scene);
 }
 
+// The one of options 280-283 (course stages 1-4) and 289 (the final stage; a single song counts as one) that
+// is true on the play and result screens, or 0 on a middle stage past the fourth. stage counts from 0.
+constexpr int stageOption(bool course,std::size_t stage,bool finalStage) noexcept {
+    return !course||finalStage?289:stage<4?280+static_cast<int>(stage):0;
+}
+
 // The chart a decide screen introduces.
 struct DecideState {
     int difficulty=-1; // #DIFFICULTY 0 (unset) to 5, or unknown.
@@ -108,6 +114,9 @@ struct ResultState {
     bool bpmChange{},stageFile{};
     // The play skin declared #FLIPRESULT (options 350 not flipped / 351 flipped).
     bool flipped{};
+    // The play used auto scratch (54-57), and its course stage (see stageOption).
+    bool autoScratch{};
+    int stage=289;
 };
 
 // Conditions the result screen decides once when it loads.
@@ -126,12 +135,13 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
     };
     // The meanings below follow Lunatic Vibes F (skin_lr2_dst.cpp); docs/Lr2SkinCompatibility.md has the notes.
     // A condition left out is false even when a skin negates it, so the missing features answer too: no 2P
-    // gauge (44/45), no extra mode (52 off, 53 on) or auto scratch (54/56 off, 55/57 on) and no course
-    // (280-283, 290-293).
+    // gauge (44/45), no extra mode (52 off, 53 on) and no course kind (290-293).
     options[42]=!state.hardGauge;options[43]=state.hardGauge;
-    // 289 is true: a single song counts as the final stage, as on the play screen.
-    for(const int id:{44,45,53,55,57,280,281,282,283,290,291,292,293})options[id]=false;
-    for(const int id:{52,54,56,289})options[id]=true;
+    for(const int id:{44,45,53,290,291,292,293})options[id]=false;
+    options[52]=true;
+    // Auto scratch off (54/56) or on (55/57); one setting covers both sides, as on the play screen.
+    options[54]=options[56]=!state.autoScratch;options[55]=options[57]=state.autoScratch;
+    for(const int id:{280,281,282,283,289})options[id]=state.stage==id;
     // 10: double play. 60/61: this play's score is not saved / saved. 62-66: the lamp it can save.
     options[10]=state.keys==10||state.keys==14;
     options[60]=!state.recordSaved;options[61]=state.recordSaved;

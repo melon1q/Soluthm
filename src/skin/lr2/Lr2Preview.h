@@ -64,6 +64,7 @@ struct PlayFrame {
     float judgeLineOffset{};
     bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, replay{}, hasBga{}, hasLongNotes{};
     bool autoScratch{}; // options 54-57 and button 44: the scratch is played for the player
+    int stage=289;      // the course stage option that is true (Lr2ScreenState.h stageOption)
     // The chart being played, fixed for the play: its record's lamp before it (options 100-105, as
     // SelectFrame::clearLamp), #RANK (180-183, -1 unknown), and #STAGEFILE and #BACKBMP (190/191, 194/195).
     int clearLamp{}, judgeRank=-1;
@@ -151,6 +152,9 @@ struct SelectFrame {
     bool hasBga{},hasLongNotes{},bpmChange{};
     // Cell of the gauge button: LR2 orders groove, survival, death, easy, p-attack, g-attack.
     int gaugeCell{};
+    // The clear lamp a clear would save (options 63-65): 2 easy, 3 normal, 4 hard. Not derived from the cell:
+    // HAZARD shows in the DEATH cell but saves a hard lamp.
+    int saveLamp=3;
     // The charts filed with the selected one, by difficulty 1 to 5: how many, and the level and clear lamp
     // (as clearLamp) of the first.
     std::array<int,5> folderCharts{},folderLevels{-1,-1,-1,-1,-1},folderLamps{};

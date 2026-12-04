@@ -1718,6 +1718,22 @@ RecordClearLamp gaugeClearLamp(GrooveGaugeMode mode) {
     }
 }
 
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+// LR2 skins: the lamp a clear on the gauge saves (options 63-65: 2 easy, 3 normal, 4 hard).
+int lr2SaveLamp(GrooveGaugeMode mode) {
+    switch (gaugeClearLamp(mode)) {
+    case RecordClearLamp::AssistEasy: case RecordClearLamp::Easy: return 2;
+    case RecordClearLamp::Hard: case RecordClearLamp::ExHard: return 4;
+    default: return 3;
+    }
+}
+// The course stage the play or result screen shows (options 280-283 and 289). The run stays active on the
+// last stage's result, where it is no longer running.
+int lr2StageOption() {
+    return soluthm::skin::lr2::stageOption(gCourse.active(), gCourse.stage(), gCourse.finalStage());
+}
+#endif
+
 // Clear lamp of the play just finished: failed, the gauge's clear, full combo or perfect.
 RecordClearInfo currentClearInfo(bool cleared) {
     RecordClearInfo info{RecordClearLamp::Failed, L"7KEYS", activeGaugeModeText()};

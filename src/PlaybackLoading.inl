@@ -16,9 +16,6 @@ bool prepareSelectedChartData(bool deferred=false) {
     gLr2ChartSummaries.erase(index);
     auto& playingChart = gCharts[static_cast<size_t>(index)];
     gChartOptions=bms::forcedOptions(playingChart);gAuthoredCoverPercent=0;
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-    loadLr2PlaySkin(playingChart);
-#endif
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
     gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption) : gLaneOption;
@@ -28,6 +25,9 @@ bool prepareSelectedChartData(bool deferred=false) {
         gPlayLaneOption = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption)));
         gPlayLaneOption2P = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption2P)));
     }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    loadLr2PlaySkin(playingChart); // after the lane options are decided: the skin's buttons show them
+#endif
     bms::applyLaneOption(playingChart, gPlayLaneOption, gPlayLaneSeed);
     bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
     gPlayLayout = bms::replayLayoutFingerprint(playingChart);

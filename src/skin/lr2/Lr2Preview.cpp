@@ -442,11 +442,12 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
     if(id==248||id==268)return poorBga;
     // 44/45 the 2P gauge kind and 250-260 its tenths: there is no 2P player's gauge.
     if(id==44||id==45||(id>=250&&id<=260))return false;
-    // There is no course mode: no stage 1-4, course kind, stage count or stage chart.
-    if((id>=280&&id<=283)||(id>=290&&id<=293)||(id>=580&&id<=584)||(id>=700&&id<=745&&id%10<=5&&id/10%10<=4))return false;
+    // The course stage: 280-283 for stages 1-4, 289 for the final one. A single song counts as the final
+    // stage, as Lunatic Vibes F says LR2 does.
+    if((id>=280&&id<=283)||id==289)return stage==id;
+    // Course kind, stage count and stage charts are not wired to the skin.
+    if((id>=290&&id<=293)||(id>=580&&id<=584)||(id>=700&&id<=745&&id%10<=5&&id/10%10<=4))return false;
     switch(id) {
-        // A single song counts as the final stage, as Lunatic Vibes F says LR2 does.
-        case 289: return true;
         // No battle or ghost battle, and no extra mode.
         case 11: case 13: case 623: case 53: return false;
         case 52: return true;
@@ -553,9 +554,9 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
     if(id>=60&&id<=66) {
         switch(id) {
             case 61: return true;
-            case 63: return gaugeCell==3;
-            case 64: return gaugeCell==0||gaugeCell==2;           // DEATH clears as NORMAL
-            case 65: return gaugeCell==1||gaugeCell==4||gaugeCell==5; // P/G-ATTACK clear as HARD
+            case 63: return saveLamp==2;
+            case 64: return saveLamp==3;
+            case 65: return saveLamp==4;
             default: return false;
         }
     }
@@ -685,6 +686,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM"});
         case 64: return pick(laneOption2P,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM"});
         case 65: case 66: return pick(gaugeCell,{L"NORMAL",L"HARD",L"DEATH",L"EASY",L"P-ATTACK",L"G-ATTACK"});
+        case 67: case 68: return autoScratch?L"AUTO SCRATCH":L"OFF"; // Assist: one setting covers both sides.
         case 71: return scoreGraph?L"ON":L"OFF";
         case 73: return laneCover>0?L"ON":L"OFF";
         case 75: return L"NORMAL";
@@ -694,7 +696,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 84: return pick((laneHidden>0?1:0)+(laneCover>0?2:0),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD"});
         case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
     }
-    // Random, assist, flip and ghost for either side: Soluthm has none of them.
+    // Flip and ghost for either side: Soluthm has none of them.
     return isOptionText(ref)?L"OFF":L"";
 }
 
