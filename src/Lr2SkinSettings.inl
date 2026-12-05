@@ -201,7 +201,7 @@ void ensureLr2SkinsScanned() {
         auto legacy=soluthm::skin::lr2::findSkins(gLr2LegacySkinRoot);
         gLr2Skins.insert(gLr2Skins.end(),std::make_move_iterator(legacy.begin()),std::make_move_iterator(legacy.end()));
     }
-    // Beatoraja skins in the same folders: 7KEY play (type 0) and result (type 7) are offered in those LR2 slots.
+    // Beatoraja skins in the same folders: play skins of every key mode and result skins are offered in those LR2 slots.
     for(const auto* root:{&gLr2SkinRoot,&gLr2LegacySkinRoot}) {
         if(root->empty())continue;
         std::error_code error;
@@ -214,9 +214,10 @@ void ensureLr2SkinsScanned() {
             std::error_code status;
             if(!beatorajaSkinFile(path)||!it->is_regular_file(status))continue;
             const auto header=soluthm::skin::beatoraja::readHeader(path);
-            if(!header||(header->type!=0&&header->type!=7))continue;
+            // Beatoraja and LR2 share these type numbers: 0-4 play (7/5/14/10/9KEY), 7 result.
+            if(!header||!((header->type>=0&&header->type<=4)||header->type==7))continue;
             soluthm::skin::lr2::SkinEntry entry{path,{}};
-            entry.header.type=static_cast<int>(header->type==7?soluthm::skin::lr2::ScreenType::Result:soluthm::skin::lr2::ScreenType::Play7Key);
+            entry.header.type=header->type;
             entry.header.name="[beatoraja] "+header->name;
             entry.header.author=header->author;
             gLr2Skins.push_back(std::move(entry));

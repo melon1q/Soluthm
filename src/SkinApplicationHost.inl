@@ -218,8 +218,10 @@ bool sameSkinPath(const std::filesystem::path& a,const std::filesystem::path& b)
     return _wcsicmp(a.lexically_normal().make_preferred().c_str(),b.lexically_normal().make_preferred().c_str())==0;
 }
 void syncBeatorajaSkinSlots() {
-    if(beatorajaSkinFile(gLr2PlayFile)) {
-        if(!gBeatorajaPlayFromSlot||!sameSkinPath(gSkinSource,gLr2PlayFile))gBeatorajaPlayFromSlot=applySkinFile(gLr2PlayFile,false);
+    const auto screen=lr2PlayScreen(gBeatorajaPlayMode);
+    const auto& playFile=screen?lr2PlayFile(*screen):gLr2PlayFile;
+    if(beatorajaSkinFile(playFile)) {
+        if(!gBeatorajaPlayFromSlot||!sameSkinPath(gSkinSource,playFile))gBeatorajaPlayFromSlot=applySkinFile(playFile,false);
     } else if(gBeatorajaPlayFromSlot) {
         gBeatorajaPlayFromSlot=false;
         restoreMainSkinSelection();
@@ -322,7 +324,8 @@ void drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass) {
 }
 bool beatorajaPlayfieldActive() {
     return gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())&&
-        gCharts[gActiveChartIndex].mode==bms::ChartMode::SevenKey&&gSkinApplication.playfieldPackage();
+        gSkinApplication.playfieldPackage()&&
+        gSkinApplication.screenLayout(soluthm::skin::ScreenKind::Play)->playfield->keyMode==beatorajaKeyMode(gCharts[gActiveChartIndex].mode);
 }
 void drawAppliedSkinGpu(ID2D1RenderTarget*,int width,int height) {
     gSkinApplication.drawGpu(float(width),float(height));

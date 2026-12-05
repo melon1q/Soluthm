@@ -693,8 +693,16 @@ std::wstring sanitizeJson(const std::wstring& text) {
     std::wstring out;
     out.reserve(text.size());
     bool inString = false;
+    // libGDX also accepts values without a separating comma ("}\n{"): insert one after a finished value.
+    const auto valueEnded = [&] {
+        const auto last = out.find_last_not_of(L" \t\r\n");
+        if (last == std::wstring::npos) return false;
+        const wchar_t p = out[last];
+        return p == L'}' || p == L']' || p == L'"' || iswdigit(p) || p == L'e' || p == L'l';
+    };
     for (std::size_t i = 0; i < text.size(); ++i) {
         const wchar_t c = text[i];
+        if (!inString && (c == L'"' || c == L'{' || c == L'[') && valueEnded()) out += L',';
         if (inString) {
             out += c;
             if (c == L'\\' && i + 1 < text.size()) out += text[++i];
@@ -708,6 +716,12 @@ std::wstring sanitizeJson(const std::wstring& text) {
             i = end == std::wstring::npos ? text.size() : end + 1;
             out += L' ';
             continue;
+        }
+        // "value": {{"x":20, ...}}, in the default play5.json is a typo for one "{" (the second "}" closes the
+        // enclosing object); libGDX tolerates it, so a "{" directly after "{" is dropped.
+        if (c == L'{') {
+            const auto last = out.find_last_not_of(L" \t\r\n");
+            if (last != std::wstring::npos && out[last] == L'{') continue;
         }
         if (c == L',') {
             std::size_t next = i + 1;
@@ -948,10 +962,19 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         const auto bgaId = target == ScreenKind::Play ? key(includes.expand(root[L"bga"], file, false)[L"id"]) : std::wstring{};
         const auto convertPlayfield = [&]() -> std::optional<PlayfieldDesign> {
             const auto& rects = noteSet[L"dst"].array;
-            if (type != 0 || rects.size() != 8) return {};
+            // Beatoraja lane order per play type -> engine lane (see PlayfieldDesign::lanes).
+            static constexpr std::array<std::array<int,16>,5> engineLane{{
+                {1,2,3,4,5,6,7,0},                          // 7KEY: keys 1-7, scratch
+                {1,2,3,4,5,0},                              // 5KEY: keys 1-5, scratch
+                {1,2,3,4,5,6,7,0,9,10,11,12,13,14,15,8},    // 14KEY: 1P keys, 1P scratch, 2P keys, 2P scratch
+                {1,2,3,4,5,0,9,10,11,12,13,8},              // 10KEY
+                {0,1,2,3,4,5,6,7,8}}};                      // 9KEY: buttons 1-9
+            static constexpr std::array<std::size_t,5> laneCount{8,6,16,12,9};
+            if (type < 0 || type > 4 || rects.size() != laneCount[static_cast<std::size_t>(type)]) return {};
             const double y = rects.front()[L"y"].num(-1), h = rects.front()[L"h"].num(0);
             if (y < 0 || h <= 0 || y + h > height) return {};
             PlayfieldDesign field{};
+            field.keyMode = type;
             field.top = height - y - h;
             field.judgeY = height - y;
             const auto& sizes = noteSet[L"size"].array;
@@ -962,8 +985,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 L"hcnstart",modernHcn?L"hcnbody":L"hcnactive",L"hcnend",modernHcn?L"hcnbodyActive":L"hcnbody",
                 modernHcn?L"hcnbodyMiss":L"hcnreactive",modernHcn?L"hcnbodyReactive":L"hcndamage"};
             for (std::size_t index = 0; index < rects.size(); ++index) {
-                // Beatoraja stores keys 1–7 then scratch, regardless of the visual ordering.
-                auto& lane = field.lanes[(index + 1) % field.lanes.size()];
+                auto& lane = field.lanes[static_cast<std::size_t>(engineLane[static_cast<std::size_t>(type)][index])];
                 lane.x = rects[index][L"x"].num(-1);
                 lane.width = rects[index][L"w"].num(0);
                 if (lane.x < 0 || lane.width <= 0 || lane.x + lane.width > width) return {};
@@ -1063,7 +1085,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
 
             if (!noteId.empty() && id == noteId) {
                 if (!screen.playfield) screen.playfield = convertPlayfield();
-                if (!screen.playfield) note("expected a 7KEY note set with eight valid lanes");
+                if (!screen.playfield) note("note set lane count does not match the play type");
                 continue;
             }
             const auto keyframes = frames(destination[L"dst"]);

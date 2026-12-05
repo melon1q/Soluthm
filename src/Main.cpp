@@ -471,6 +471,19 @@ bool beatorajaSkinFile(const std::filesystem::path& file) {
     return _wcsicmp(ext.c_str(),L".json")==0||_wcsicmp(ext.c_str(),L".luaskin")==0;
 }
 bool lr2SlotActive(const std::filesystem::path& file) {return !file.empty()&&!beatorajaSkinFile(file);}
+// Key mode whose play slot decides the Beatoraja play skin: the last chart started, 7KEY before any.
+bms::ChartMode gBeatorajaPlayMode=bms::ChartMode::SevenKey;
+// Beatoraja play type of a chart (0 7KEY, 1 5KEY, 2 14KEY, 3 10KEY, 4 9KEY), -1 for others.
+int beatorajaKeyMode(bms::ChartMode mode) {
+    switch(mode){
+    case bms::ChartMode::SevenKey:return 0;
+    case bms::ChartMode::FiveKey:return 1;
+    case bms::ChartMode::FourteenKey:return 2;
+    case bms::ChartMode::TenKey:return 3;
+    case bms::ChartMode::PopnNine:return 4;
+    default:return -1;
+    }
+}
 std::filesystem::path gLr2SkinSelectFile;
 std::filesystem::path gLr2KeyConfigFile;
 std::filesystem::path gLr2SoundSetFile;
@@ -2983,8 +2996,11 @@ std::filesystem::path& lr2PlayFile(soluthm::skin::lr2::ScreenType screen) {
 // Defined in Lr2SelectHost.inl: the chart's fixed play-screen state, and its texts and pictures.
 void fillLr2PlayChartState(soluthm::skin::lr2::PlayFrame& frame,const bms::Chart& chart);
 soluthm::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart);
+void syncBeatorajaSkinSlots(); // SkinApplicationHost.inl
 void loadLr2PlaySkin(const bms::Chart& chart) {
     using namespace soluthm::skin::lr2;
+    // A Beatoraja skin in this key mode's play slot replaces the play skin before loading starts.
+    if(gBeatorajaPlayMode!=chart.mode&&beatorajaKeyMode(chart.mode)>=0){gBeatorajaPlayMode=chart.mode;syncBeatorajaSkinSlots();}
     gLr2PlayScene.reset();
     gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;

@@ -120,7 +120,9 @@ struct PlayLaneDesign {
 struct PlayfieldDesign {
     struct Marker {PlayNoteImage image;SkinRect destination;float opacity=1;};
     double top{}, judgeY{};
-    std::array<PlayLaneDesign,8> lanes;
+    int keyMode{}; // Beatoraja play type: 0 7KEY, 1 5KEY, 2 14KEY, 3 10KEY, 4 9KEY
+    // Indexed by engine lane (0 scratch, 1-7 keys; DP adds 8 2P scratch, 9-15 2P keys; 9KEY 0-8). Unused lanes have width 0.
+    std::array<PlayLaneDesign,16> lanes;
     // Measure, BPM change, STOP, time.
     std::array<std::vector<Marker>,4> markers;
 };
