@@ -11,6 +11,7 @@
 #include "skin/SkinApplication.h"
 #include "skin/SkinAnchors.h"
 #include "skin/lr2/Lr2Thumbnail.h"
+#include "skin/beatoraja/BeatorajaSkin.h"
 void emitSoluthmSkinEvent(std::string_view event);
 void enterBeatorajaResultSkin();
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart=false);
@@ -463,6 +464,13 @@ std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
 std::filesystem::path gLr2CourseResultFile;
+// A Beatoraja skin (.json/.luaskin) may sit in an LR2 slot (7KEY play, result) so the skin select screen can apply it.
+// The LR2 runtime skips such a slot; SkinApplicationHost.inl applies it through the Beatoraja converter instead.
+bool beatorajaSkinFile(const std::filesystem::path& file) {
+    const auto ext=file.extension().wstring();
+    return _wcsicmp(ext.c_str(),L".json")==0||_wcsicmp(ext.c_str(),L".luaskin")==0;
+}
+bool lr2SlotActive(const std::filesystem::path& file) {return !file.empty()&&!beatorajaSkinFile(file);}
 std::filesystem::path gLr2SkinSelectFile;
 std::filesystem::path gLr2KeyConfigFile;
 std::filesystem::path gLr2SoundSetFile;
@@ -1646,7 +1654,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2, bool mis
     if(judgement<=TimingJudgement::Good)setBeatorajaSkinTimer(446,true,true);
 #endif
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gLr2PlayScene||!gLr2ResultFile.empty()) {
+    if(gLr2PlayScene||lr2SlotActive(gLr2ResultFile)) {
         (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=missed?0:5-static_cast<int>(judgement);
         if(scoreUnits>0)gLr2Play.counts[static_cast<std::size_t>(judgement)]+=scoreUnits;
     }
@@ -2983,7 +2991,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     const auto screen=lr2PlayScreen(chart.mode);
     if(!screen)return;
     const auto& skinFile=lr2PlayFile(*screen);
-    if(skinFile.empty())return;
+    if(!lr2SlotActive(skinFile))return;
     if(!gCompositionEnabled) {
         reportLr2Failure(*screen,skinFile,L"GPU 렌더링을 사용할 수 없습니다");
         return;

@@ -195,7 +195,8 @@ void clearSkinSelection(bool persist=true) {
     unloadSkinSelection();gSkinSource.clear();if(persist)saveSkinSelection();
     applySkinFile(defaultSkinPath(),false);
 }
-void restoreSkinSelection() {
+void syncBeatorajaSkinSlots();
+void restoreMainSkinSelection() {
     unloadSkinSelection();gSkinSource.clear();const auto path=readSkinSelection();
     if(path&&!path->empty()&&std::filesystem::path(*path).is_absolute()){
         auto selected=std::filesystem::path(*path);std::error_code ec;
@@ -203,7 +204,32 @@ void restoreSkinSelection() {
         applySkinFile(selected,false);
     }
     else applySkinFile(defaultSkinPath(),false);
+}
+void restoreSkinSelection() {
+    restoreMainSkinSelection();
     restoreBeatorajaResultSkin();
+    syncBeatorajaSkinSlots();
+}
+// Beatoraja skins chosen on the skin select screen live in the LR2 7KEY play / result slots. They override the
+// launcher's skin package and result skin for this run without rewriting those settings; choosing an LR2 skin
+// or the Soluthm skin again restores them.
+bool gBeatorajaPlayFromSlot=false,gBeatorajaResultFromSlot=false;
+bool sameSkinPath(const std::filesystem::path& a,const std::filesystem::path& b) {
+    return _wcsicmp(a.lexically_normal().make_preferred().c_str(),b.lexically_normal().make_preferred().c_str())==0;
+}
+void syncBeatorajaSkinSlots() {
+    if(beatorajaSkinFile(gLr2PlayFile)) {
+        if(!gBeatorajaPlayFromSlot||!sameSkinPath(gSkinSource,gLr2PlayFile))gBeatorajaPlayFromSlot=applySkinFile(gLr2PlayFile,false);
+    } else if(gBeatorajaPlayFromSlot) {
+        gBeatorajaPlayFromSlot=false;
+        restoreMainSkinSelection();
+    }
+    if(beatorajaSkinFile(gLr2ResultFile)) {
+        if(!gBeatorajaResultFromSlot||!sameSkinPath(gBeatorajaResultSource,gLr2ResultFile))gBeatorajaResultFromSlot=applyBeatorajaResultSkin(gLr2ResultFile,false);
+    } else if(gBeatorajaResultFromSlot) {
+        gBeatorajaResultFromSlot=false;
+        restoreBeatorajaResultSkin();
+    }
 }
 void retrySkinSelection(){if(gSkinRetryPending&&!gSkinWanted.empty()){auto path=gSkinWanted;applySkinFile(path,false);}}
 void drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass=soluthm::skin::SkinDrawPass::All);

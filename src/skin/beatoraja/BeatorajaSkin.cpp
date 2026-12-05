@@ -221,13 +221,13 @@ bool hasDestination(const J& root) {
 }
 
 // Beatoraja skins often share images from the skin set folder ("skin/default/play/play7.luaskin" uses "../system.png").
-// Assets may come from the nearest ancestor directly under a "skin" folder; Lua modules stay inside the entry folder.
+// Assets may come from the nearest ancestor directly under a "skin"/"Skins"/"Theme" folder; Lua modules stay inside the entry folder.
 std::filesystem::path luaAssetRoot(const std::filesystem::path& entryFolder) {
     auto folder = entryFolder;
     for (int depth = 0; depth < 4 && folder.has_parent_path() && folder.parent_path() != folder; ++depth) {
         auto parent = folder.parent_path().filename().wstring();
         for (auto& c : parent) c = static_cast<wchar_t>(towlower(c));
-        if (parent == L"skin") return folder;
+        if (parent == L"skin" || parent == L"skins" || parent == L"theme") return folder; // beatoraja, Soluthm Assets/Skins, LR2 Theme
         folder = folder.parent_path();
     }
     return entryFolder;
@@ -772,6 +772,25 @@ bool isBeatorajaSkin(const std::filesystem::path& file) noexcept {
         if (ext != L".json") return false;
         return hasDestination(parse(file));
     } catch (...) { return false; }
+}
+
+std::optional<SkinHeader> readHeader(const std::filesystem::path& file) noexcept {
+    try {
+        const auto ext = extension(file);
+        if (ext != L".luaskin" && ext != L".json") return {};
+        if (file.filename().wstring().ends_with(L".options.json")) return {};
+        Limits limits;
+        std::vector<std::string> notes;
+        std::optional<LuaSkinFiles> lua;
+        if (ext == L".luaskin") lua.emplace(file, limits);
+        const auto root = lua ? lua->read(notes) : parse(file, limits);
+        if (!hasDestination(root) && root[L"type"].type == T::Null) return {};
+        SkinHeader header;
+        header.type = integer(root[L"type"], 0);
+        header.name = bounded(root[L"name"].string, utf8(file.stem().wstring()));
+        header.author = bounded(root[L"author"].string, "");
+        return header;
+    } catch (...) { return {}; }
 }
 
 ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKind target) noexcept {

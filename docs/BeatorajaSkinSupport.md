@@ -5,6 +5,12 @@
 ## 사용법
 런처의 스킨 파일 선택에서 Beatoraja 플레이 스킨의 `.json` 또는 `.luaskin` 파일을 고른다. 두 형식 모두 `SkinPackage`로 변환한 뒤 검증한다. 경로 저장은 기존 `[Skin] PackagePath`와 같다.
 
+## 스킨 폴더에 넣어 적용하기
+- Beatoraja 스킨 폴더를 통째로 게임 폴더의 `Assets\Skins\` 또는 `Theme\` 아래에 복사한다(예: `Assets\Skins\default\play\play7.luaskin`).
+- 스킨 선택 화면(LR2 스킨과 같은 적용 화면)의 **7KEY 플레이**, **결과** 목록에 `[beatoraja] 이름`으로 나타난다. 고르면 바로 적용되고 LR2 슬롯 설정에 저장된다.
+- 이렇게 고른 스킨은 런처의 스킨 패키지·Beatoraja 결과 스킨보다 우선한다. 런처 설정은 바꾸지 않으며, LR2 스킨이나 Soluthm 스킨을 다시 고르면 런처 설정으로 돌아간다.
+- `../system.png`처럼 스킨 세트 폴더(`skin`·`Skins`·`Theme` 바로 아래 폴더)의 이미지와 글꼴을 쓸 수 있다. Lua 모듈은 진입 파일 폴더 안에서만 읽는다.
+
 ## Lua 로더
 
 - **선언형 스킨**은 기존 정적 파서를 사용한다. `require("parts.layout")`는 스킨 폴더의 `parts/layout.lua`와 `parts/layout/init.lua`를 순서대로 확인한다. 선언형 모듈의 이미지 경로는 값을 선언한 파일 기준이다.
