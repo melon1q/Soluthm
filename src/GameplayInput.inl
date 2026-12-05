@@ -33,6 +33,7 @@ void pressLane(int lane, int autoNote = -1) {
     gPressed[static_cast<size_t>(lane)] = true;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene) {gLr2Play.keyOn[lane]=gPlayhead;gLr2Play.keyOff[lane]=-1;}
+    if(lane<8){setBeatorajaSkinTimer(100+lane,true);setBeatorajaSkinTimer(120+lane,false);}
 #endif
     lr2JudgeLane(static_cast<std::size_t>(lane));
     gBgaSwitch.press(chart,lane,gPlayhead);
@@ -52,6 +53,7 @@ void pressLane(int lane, int autoNote = -1) {
             : *bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/playbackTimingScale(),playJudgementProfile());
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(gLr2PlayScene&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
+        if(lane<8&&grade<=TimingJudgement::Good)setBeatorajaSkinTimer(50+lane,true,true);
 #endif
         if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
         if (note.longNote()) {
@@ -114,6 +116,7 @@ void releaseLaneInput(int lane, bool automatic = false, bool judged = true) {
     gPressed[lane]=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene) {gLr2Play.keyOff[lane]=gPlayhead;gLr2Play.keyOn[lane]=-1;}
+    if(lane<8){setBeatorajaSkinTimer(120+lane,true);setBeatorajaSkinTimer(100+lane,false);}
 #endif
     if(lane==0)gScratchDisc.update(gPlayhead,false);
     gKeyBeams.setPressed(lane,false,gPlayhead);

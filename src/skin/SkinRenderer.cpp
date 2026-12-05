@@ -8,6 +8,10 @@
 #include "FontPolicy.h"
 #include "SkinHudImages.h"
 #include "SkinAnchors.h"
+#include "beatoraja/BeatorajaSkin.h"
+#include <d2d1_1.h>
+#include <d2d1effects.h>
+#include <charconv>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -106,14 +110,22 @@ struct SkinRenderer::Impl {
         bool luaVisible=true;
         double luaTimerAge=-1,luaSpriteAge=-1;
         SkinValue luaValue;
+        std::vector<ComPtr<ID2D1Bitmap>> atlasBitmaps;
+        int imageIndex{};
         COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
         bms::ui::Anchors anchors;bool gearLayouts{};
     };
     ComPtr<ID2D1RenderTarget> target;
+    ComPtr<ID2D1DeviceContext> modern;
+    ComPtr<ID2D1Effect> colorMatrix;
+    ComPtr<ID2D1Effect> blendCrop, blendPlacement, blendEffect;
+    mutable ComPtr<ID2D1Bitmap1> blendBackdrop;
     Resolution resolution;
     // Text and HUD glyphs are rasterized at this multiple of their design size (window scale, quarter steps).
     double rasterDensity=1;
     SkinGearState gear;
+    BeatorajaPlayState beatorajaState;
+    std::optional<PlayfieldDesign> playfield;
     std::shared_ptr<beatoraja::LuaCallbacks> lua;
     double luaSceneStart{};
     BeatorajaTimerAges beatorajaTimerAges{-1, -1, -1};
@@ -135,6 +147,177 @@ struct SkinRenderer::Impl {
         return screen==ScreenKind::Play&&(gear.mode==0?e.afterPlayfield.value_or(native):native);
     }
     void contentChanged(const Layer& layer) noexcept {contentRevisions[foreground(layer.element)]=++revision;}
+    bool drawBackdropBlend(const D2D1_RECT_F& crop,const D2D1::Matrix3x2F& placement,
+                           D2D1_INTERPOLATION_MODE filter,int blend) const noexcept {
+        if(!blendEffect)return false;
+        ComPtr<ID2D1Image> current;
+        ComPtr<ID2D1Bitmap1> rendered;
+        modern->GetTarget(&current);
+        if(!current||FAILED(current.As(&rendered)))return false;
+        const auto size=rendered->GetPixelSize();
+        auto bounds=D2D1::RectF(float(size.width),float(size.height),0,0);
+        for(const auto corner:{D2D1::Point2F(crop.left,crop.top),D2D1::Point2F(crop.right,crop.top),
+                               D2D1::Point2F(crop.left,crop.bottom),D2D1::Point2F(crop.right,crop.bottom)}){
+            const auto point=placement.TransformPoint(corner);
+            bounds.left=std::min(bounds.left,point.x);bounds.top=std::min(bounds.top,point.y);
+            bounds.right=std::max(bounds.right,point.x);bounds.bottom=std::max(bounds.bottom,point.y);
+        }
+        const auto clamp=[](float v,UINT32 max){return static_cast<UINT32>(std::clamp(v,0.f,float(max)));};
+        const auto region=D2D1::RectU(clamp(std::floor(bounds.left),size.width),clamp(std::floor(bounds.top),size.height),
+            clamp(std::ceil(bounds.right),size.width),clamp(std::ceil(bounds.bottom),size.height));
+        if(region.left>=region.right||region.top>=region.bottom)return true;
+        const auto extent=D2D1::SizeU(region.right-region.left,region.bottom-region.top);
+        const auto capacity=blendBackdrop?blendBackdrop->GetPixelSize():D2D1::SizeU();
+        if(!blendBackdrop||capacity.width<extent.width||capacity.height<extent.height){
+            const auto props=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,rendered->GetPixelFormat(),96,96);
+            blendBackdrop.Reset();
+            if(FAILED(modern->CreateBitmap(D2D1::SizeU(std::max(extent.width,capacity.width),std::max(extent.height,capacity.height)),
+                nullptr,0,&props,&blendBackdrop)))return false;
+        }
+        const auto zero=D2D1::Point2U();
+        if(FAILED(modern->Flush())||FAILED(blendBackdrop->CopyFromBitmap(&zero,rendered.Get(),&region)))return false;
+        blendCrop->SetValue(D2D1_CROP_PROP_RECT,D2D1::Vector4F(crop.left,crop.top,crop.right,crop.bottom));
+        blendPlacement->SetValue(D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX,
+            static_cast<D2D1_MATRIX_3X2_F>(placement*D2D1::Matrix3x2F::Translation(-float(region.left),-float(region.top))));
+        blendPlacement->SetValue(D2D1_2DAFFINETRANSFORM_PROP_INTERPOLATION_MODE,
+            filter==D2D1_INTERPOLATION_MODE_LINEAR?D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_LINEAR:
+                D2D1_2DAFFINETRANSFORM_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+        blendEffect->SetValue(D2D1_BLEND_PROP_MODE,blend==4?D2D1_BLEND_MODE_MULTIPLY:D2D1_BLEND_MODE_SUBTRACT);
+        blendEffect->SetInput(0,blendBackdrop.Get());
+        modern->SetTransform(D2D1::Matrix3x2F::Identity());
+        const auto area=D2D1::RectF(0,0,float(extent.width),float(extent.height));
+        const auto point=D2D1::Point2F(float(region.left),float(region.top));
+        modern->DrawImage(blendEffect.Get(),&point,&area,D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,D2D1_COMPOSITE_MODE_SOURCE_OVER);
+        blendEffect->SetInput(0,nullptr);
+        return true;
+    }
+    void drawImported(const Layer& layer,SkinRect destination,D2D1_RECT_F source,
+                      const D2D1::Matrix3x2F& transform,float opacity,double red,double green,double blue,
+                      double sceneAge) const noexcept {
+        const auto& element=layer.element;
+        const auto& style=*element.beatoraja;
+        const auto bitmapFilter=style.linear?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
+        const auto filter=style.linear?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
+        const auto draw=[&](ID2D1Bitmap* bitmap,const SkinRect& region,const D2D1_RECT_F& crop,float alpha){
+            if(!bitmap||alpha<=0)return;
+            const auto flip=D2D1::Matrix3x2F::Scale(style.flipX?-1.f:1.f,style.flipY?-1.f:1.f,
+                D2D1::Point2F(float(region.x+region.width/2),float(region.y+region.height/2)));
+            const bool baked=layer.text&&style.kind==BeatorajaLayer::Kind::Plain&&!colorMatrix;
+            const bool useEffect=modern&&colorMatrix&&(style.blend==2||style.blend==3||style.blend==4||style.blend==9||style.blend==10||
+                (!baked&&(red!=1||green!=1||blue!=1)));
+            if(!useEffect){
+                target->SetTransform(flip*transform);
+                target->DrawBitmap(bitmap,rect(region),alpha,bitmapFilter,&crop);
+                return;
+            }
+            const auto clamp=[](double v){return static_cast<float>(std::clamp(v,0.,1.));};
+            const D2D1_MATRIX_5X4_F matrix{baked?1.f:clamp(red),0,0,0, 0,baked?1.f:clamp(green),0,0,
+                0,0,baked?1.f:clamp(blue),0, 0,0,0,alpha, 0,0,0,0};
+            colorMatrix->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX,matrix);
+            colorMatrix->SetInput(0,bitmap);
+            const auto placement=D2D1::Matrix3x2F::Translation(-crop.left,-crop.top)*
+                D2D1::Matrix3x2F::Scale(float(region.width)/(crop.right-crop.left),float(region.height)/(crop.bottom-crop.top))*
+                D2D1::Matrix3x2F::Translation(float(region.x),float(region.y))*flip*transform;
+            if((style.blend!=3&&style.blend!=4)||!drawBackdropBlend(crop,placement,filter,style.blend)){
+                modern->SetTransform(D2D1::Matrix3x2F::Translation(crop.left,crop.top)*placement);
+                const auto origin=D2D1::Point2F();
+                modern->DrawImage(colorMatrix.Get(),&origin,&crop,filter,style.blend==2?D2D1_COMPOSITE_MODE_PLUS:
+                    style.blend==9||style.blend==10?D2D1_COMPOSITE_MODE_MASK_INVERT:D2D1_COMPOSITE_MODE_SOURCE_OVER);
+            }
+            colorMatrix->SetInput(0,nullptr);
+        };
+        const auto animationFrame=[&](const SkinAtlas& atlas,unsigned count,double age){
+            return age>0&&atlas.cycle>0&&count>1?
+                std::min(count-1,static_cast<unsigned>(std::fmod(age,atlas.cycle)*count/atlas.cycle)):0u;
+        };
+        const auto cell=[&](std::size_t atlasIndex,const SkinRect& region,unsigned index,float alpha){
+            const auto& atlas=style.atlases[atlasIndex];
+            if(index>=atlas.columns*atlas.rows)return;
+            auto crop=atlas.cell;
+            crop.x+=(index%atlas.columns)*crop.width;crop.y+=(index/atlas.columns)*crop.height;
+            draw(layer.atlasBitmaps[atlasIndex].Get(),region,rect(crop),alpha);
+        };
+        const auto atlasAge=[&](const SkinAtlas& atlas){
+            return element.lua&&element.lua->spriteTimer?layer.luaSpriteAge:atlas.timer>0?
+                beatorajaTimerAges.age(atlas.timer):sceneAge;
+        };
+        switch(style.kind){
+        case BeatorajaLayer::Kind::Plain:
+            draw(layer.bitmap.Get(),destination,source,opacity);
+            break;
+        case BeatorajaLayer::Kind::ImageSet: {
+            if(layer.imageIndex<0||static_cast<std::size_t>(layer.imageIndex)>=style.atlases.size())break;
+            const auto index=static_cast<std::size_t>(layer.imageIndex);
+            const auto& atlas=style.atlases[index];
+            cell(index,destination,animationFrame(atlas,atlas.columns*atlas.rows,atlasAge(atlas)),opacity);
+            break;
+        }
+        case BeatorajaLayer::Kind::Digits: {
+            const auto& atlas=style.atlases.front();
+            const unsigned frames=atlas.columns*atlas.rows;
+            const bool decimal=element.numberFormat.decimals>0;
+            const auto text=std::string_view(layer.display);
+            if(text.empty())break;
+            const bool negative=text.front()=='-';
+            const unsigned set=decimal?(frames%26==0?26:frames%24==0?24:frames%22==0?22:frames%12==0?12:11):
+                frames%24==0?24:frames%10==0?10:11;
+            if(frames<set||frames%set)break;
+            const auto signedSet=set>=22;
+            const auto symbols=signedSet?set/2:set;
+            const unsigned base=animationFrame(atlas,frames/set,atlasAge(atlas))*set+(signedSet&&negative?symbols:0);
+            const auto magnitude=negative?text.substr(1):text;
+            const auto dot=magnitude.find('.');
+            auto whole=magnitude.substr(0,dot);
+            if(whole.size()>std::size_t(style.digits))whole.remove_prefix(whole.size()-style.digits);
+            const auto fraction=dot==std::string_view::npos?std::string_view{}:magnitude.substr(dot+1);
+            const int padding=std::max(0,style.digits-static_cast<int>(whole.size()));
+            const auto step=destination.width+style.spacing;
+            if(style.align==0)destination.x+=padding*step;
+            else if(style.align==2)destination.x+=padding*step/2.;
+            if(style.padding>0){destination.x-=padding*step;
+                if(style.align==1)destination.x+=padding*step;
+                if(style.align==2)destination.x+=padding*step/2.;
+            }
+            if(style.judgeGroup>=0)destination.x-=style.digits*destination.width/2.;
+            const auto digit=[&](unsigned symbol){cell(0,destination,base+symbol,opacity);destination.x+=step;};
+            if((!decimal&&signedSet)||(style.signedDigits&&symbols==13))digit(symbols-1);
+            if(style.padding>0)for(int i=0;i<padding;++i)digit(style.padding==2&&symbols>10?10:0);
+            for(const char ch:whole)if(ch>='0'&&ch<='9')digit(ch-'0');
+            if(decimal&&!fraction.empty()){
+                digit(symbols==11?10:11);
+                for(const char ch:fraction)if(ch>='0'&&ch<='9')digit(ch-'0');
+            }
+            break;
+        }
+        case BeatorajaLayer::Kind::Gauge: {
+            const auto& state=beatorajaState;
+            const int parts=style.segments;
+            if(parts<=0)break;
+            const auto tick=std::floor(sceneAge/style.cycle);
+            const auto traveling=int(std::fmod(tick,style.range+1.));
+            const int decay=style.gaugeAnimation==1?style.range-traveling:style.gaugeAnimation==2?traveling:
+                style.gaugeAnimation==0?int(std::fmod(tick*13.,style.range+1.)):0;
+            const int lit=state.gauge>0?std::max(1,int(state.gauge*parts/100.)):0;
+            const int kind=std::clamp(state.gaugeType,0,5)*6;
+            const auto width=destination.width/parts;
+            destination.width=width;
+            const auto segment=[&](int slot,float alpha) {
+                const auto& atlas=style.atlases[slot];
+                cell(static_cast<std::size_t>(slot),destination,animationFrame(atlas,atlas.columns*atlas.rows,sceneAge),alpha);
+            };
+            for(int i=1;i<=parts;++i){
+                const int below=i*100./parts<state.border?1:0;
+                if(style.gaugeAnimation==3){
+                    segment(kind+(i<=lit?0:2)+below,opacity);
+                    if(i==lit)segment(kind+4+below,opacity*float(1-std::abs(std::fmod(sceneAge,style.cycle)*2/style.cycle-1)));
+                }else segment(kind+(i==lit?4:i<lit-decay?0:2)+below,opacity);
+                destination.x+=width;
+            }
+            break;
+        }
+        }
+        target->SetTransform(transform);
+    }
     ScreenKind screen{};
     bool judgementRainbow{};
     double judgementOffset{}, anchorX{}, anchorY{}, anchorWidth{}, anchorHeight{};
@@ -206,8 +389,27 @@ struct SkinRenderer::Impl {
     void update(const SkinDataSnapshot* snapshot,const Limits& limits) {
         if(snapshot&&(!snapshot->active()||snapshot->screen()!=screen))snapshot=nullptr;
         if(snapshot&&lua)updateLua(*snapshot);
+        const auto prior=beatorajaState;
+        if(snapshot)beatorajaState=snapshot->beatorajaPlay();
         for(auto& layer:layers) {
             const auto& e=layer.element;
+            if(e.beatoraja){
+                const auto& imported=*e.beatoraja;
+                if(prior!=beatorajaState&&(!imported.conditions.empty()||imported.judge>=0||imported.cover||
+                   imported.kind==BeatorajaLayer::Kind::Gauge))contentChanged(layer);
+                if(imported.kind==BeatorajaLayer::Kind::ImageSet||imported.variantFrames){
+                    int index=0;
+                    const SkinValue* value=&layer.luaValue;
+                    if(!e.lua||!e.lua->value) {
+                        if(const auto* name=SkinBindingRegistry::find(beatoraja::numberBinding(imported.ref));snapshot&&name)
+                            value=&snapshot->value(name->id);
+                        if(imported.ref==520)index=beatorajaState.judgement+1;
+                    }
+                    if(const auto* n=std::get_if<std::int64_t>(value))
+                        index=static_cast<int>(std::clamp(*n,std::int64_t(-1),std::int64_t(INT32_MAX)));
+                    if(std::exchange(layer.imageIndex,index)!=index)contentChanged(layer);
+                }
+            }
             HUD_SCOPE_IF(HudUpdate,layer.element.binding=="play.judgementCombo");
             if(layer.hud){if(layer.hud->update(snapshot,layer.element.hud)){++stats.hudUpdates;++stats.textChanges;contentChanged(layer);}continue;}
             if(!layer.text)continue;
@@ -224,8 +426,17 @@ struct SkinRenderer::Impl {
             if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
             else if(gear.active&&gear.keyLabels&&e.id.starts_with("gear-key-guide-")){const int lane=gearGuideLane(e.id,gear.mode);if(lane>=0&&lane<16)scratch=(*gear.keyLabels)[static_cast<size_t>(lane)];}
             const bool rainbow=e.binding=="play.judgementCombo"&&judgementRainbow&&!scratch.empty();
+            if(e.beatoraja&&e.beatoraja->kind==BeatorajaLayer::Kind::Digits){
+                if(e.beatoraja->gain!=1){
+                    double value{};
+                    if(std::from_chars(scratch.data(),scratch.data()+scratch.size(),value).ec==std::errc{})
+                        SkinBindingResolver::formatValue(e,value*e.beatoraja->gain,scratch);
+                }
+                if(layer.display!=scratch){layer.display=scratch;++stats.textChanges;contentChanged(layer);}
+                continue;
+            }
             const int phase=rainbow?0:-1;
-            COLORREF displayColor=RGB(e.tint.r,e.tint.g,e.tint.b);
+            COLORREF displayColor=e.beatoraja&&colorMatrix?RGB(255,255,255):RGB(e.tint.r,e.tint.g,e.tint.b);
             if(screen==ScreenKind::Select&&e.binding=="chart.levelText"&&snapshot){if(const auto* color=std::get_if<std::int64_t>(&snapshot->value(BindingId::ChartDifficultyColor));color&&*color>=0&&*color<=0xffffff)displayColor=static_cast<COLORREF>(*color);}
             if(layer.initialized&&layer.display==scratch&&(layer.rainbowPhase==phase&&(e.binding=="play.judgementCombo"||layer.displayColor==displayColor)))continue;
             layer.displayColor=displayColor;
@@ -310,7 +521,21 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         package=std::move(valid.package);
         if(!package->screens.contains(screen))detail::fail(ErrorCode::NotFound,"renderer","Skin does not support this screen");
         auto next=std::make_unique<Impl>();next->target=target;next->lua=package->lua;
+        if(package->beatoraja&&SUCCEEDED(target->QueryInterface(IID_PPV_ARGS(&next->modern))))
+            next->modern->CreateEffect(CLSID_D2D1ColorMatrix,&next->colorMatrix);
         const auto& layout=package->screens.at(screen);next->resolution=layout.resolution;next->screen=screen;next->scratch.reserve(16384);
+        next->playfield=layout.playfield;
+        if(next->colorMatrix&&std::any_of(layout.elements.begin(),layout.elements.end(),[](const auto& e){
+            return e.beatoraja&&(e.beatoraja->blend==3||e.beatoraja->blend==4);
+        })){
+            if(SUCCEEDED(next->modern->CreateEffect(CLSID_D2D1Crop,&next->blendCrop))&&
+               SUCCEEDED(next->modern->CreateEffect(CLSID_D2D12DAffineTransform,&next->blendPlacement))&&
+               SUCCEEDED(next->modern->CreateEffect(CLSID_D2D1Blend,&next->blendEffect))){
+                next->blendCrop->SetInputEffect(0,next->colorMatrix.Get());
+                next->blendPlacement->SetInputEffect(0,next->blendCrop.Get());
+                next->blendEffect->SetInputEffect(1,next->blendPlacement.Get());
+            }
+        }
         {const auto size=target->GetSize();next->rasterDensity=bms::ui::rasterScale(bms::ui::viewport(size.width,size.height,layout.resolution.width,layout.resolution.height).scale);
          // Keep the largest glyph inside the bounded 512px text raster.
          unsigned largest=1;for(const auto& e:layout.elements)largest=std::max(largest,e.textStyle.fontSize);
@@ -332,6 +557,23 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             const auto bytes=std::uint64_t(r.width)*r.height*4;if(bytes>limits_.totalDecodedImageBytes-decodedBytes)detail::fail(ErrorCode::LimitExceeded,r.path,"Decoded image budget exceeded");
             auto pixels=detail::decodeImage(factory.Get(),r);decodedBytes+=bytes;decoded.push_back({r.bytes,std::move(pixels)});++next->stats.decodedImages;return decoded.back().pixels;
         };
+        std::map<std::string,ComPtr<ID2D1Bitmap>> atlasTextures;
+        const auto atlasBitmap=[&](const SkinAtlas& atlas)->ComPtr<ID2D1Bitmap>{
+            if(atlas.resource.empty())return {};
+            if(const auto found=atlasTextures.find(atlas.resource);found!=atlasTextures.end())return found->second;
+            const auto& r=package->resources.at(atlas.resource);
+            const auto bytes=std::uint64_t(r.width)*r.height*4;
+            if(bytes>limits_.totalDecodedImageBytes-next->stats.bitmapBytes)
+                detail::fail(ErrorCode::LimitExceeded,r.path,"Atlas bitmap budget exceeded");
+            const auto& pixels=getPixels(r);
+            ComPtr<ID2D1Bitmap> bitmap;
+            check(target->CreateBitmap(D2D1::SizeU(r.width,r.height),pixels.data(),r.width*4,
+                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap),
+                r.path,"Cannot upload imported atlas");
+            next->stats.bitmapBytes+=bytes;++next->stats.uploadedBitmaps;
+            atlasTextures.emplace(atlas.resource,bitmap);
+            return bitmap;
+        };
         for(std::size_t elementIndex=0;elementIndex<layout.elements.size();++elementIndex) {
             auto e=layout.elements[elementIndex];
             if(screen==ScreenKind::Play&&e.id=="play-bga-viewport")continue;
@@ -341,6 +583,13 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 if(x>=682&&x<=1238&&y>=0&&y<1080){e.extensions.type=bms::JsonValue::Type::Object;auto& follow=e.extensions.object[L"followGear"];follow.type=bms::JsonValue::Type::Boolean;follow.boolean=true;}
             }
             if(e.binding=="play.judgementCombo"&&!e.hud.images()){e.width=600;e.height=100;e.x=660;e.y=520;e.rotation=0;e.opacity=1;e.tint={255,255,255,255};e.textStyle.fontSize=80;e.textStyle.align=TextAlign::Center;e.textStyle.verticalAlign=TextVerticalAlign::Center;e.textStyle.clip=true;}
+            if(e.beatoraja&&e.beatoraja->kind!=BeatorajaLayer::Kind::Plain){
+                Impl::Layer layer;layer.element=e;layer.destination={e.x,e.y,e.width,e.height};
+                layer.text=e.beatoraja->kind==BeatorajaLayer::Kind::Digits;
+                if(layer.text)layer.binding=SkinBindingResolver::compile(e,screen,next->diagnostics);
+                for(const auto& atlas:e.beatoraja->atlases)layer.atlasBitmaps.push_back(atlasBitmap(atlas));
+                next->layers.push_back(std::move(layer));++next->stats.imageLayers;continue;
+            }
             const bool isText=e.kind==ElementKind::Text||e.kind==ElementKind::Number;
             const auto binding=isText?SkinBindingResolver::compile(e,screen,next->diagnostics):CompiledBinding{};
             if((!e.visible||e.opacity==0||e.tint.a==0)&&e.extensions[L"gearModes"].type!=bms::JsonValue::Type::Object) {++next->stats.skippedLayers;continue;}
@@ -413,6 +662,12 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                     cropX=static_cast<unsigned>(source.x);cropY=static_cast<unsigned>(source.y);
                     cropWidth=static_cast<unsigned>(right)-cropX;cropHeight=static_cast<unsigned>(bottom)-cropY;
                 }
+            }
+            if(e.beatoraja&&next->colorMatrix){
+                Impl::Layer layer;layer.element=e;layer.destination={e.x,e.y,e.width,e.height};
+                layer.source=rect(e.source.value_or(SkinRect{0,0,double(r.width),double(r.height)}));
+                layer.bitmap=atlasBitmap(SkinAtlas{e.resource});
+                next->layers.push_back(std::move(layer));++next->stats.imageLayers;continue;
             }
             const Key key{index,e.tint.r,e.tint.g,e.tint.b,rasterScale,cropX,cropY,cropWidth,cropHeight};
             if(!bitmaps.contains(key)) {
@@ -527,17 +782,38 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     const double now=impl_->animNow();
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;
+        const auto* imported=e.beatoraja.get();
+        const auto& state=impl_->beatorajaState;
         const bool foreground=impl_->foreground(e);
-        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||(!layer.bitmap&&!layer.hud)||!layer.luaVisible)continue;
+        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||
+           (!layer.bitmap&&!layer.hud&&layer.atlasBitmaps.empty())||!layer.luaVisible)continue;
+        if(imported){
+            if(std::any_of(imported->conditions.begin(),imported->conditions.end(),[&](int option){
+                return !beatorajaOption(state,option).value_or(true);
+            }))continue;
+            if(imported->judge>=0){
+                if(state.judgement<0||impl_->beatorajaTimerAges.age(46)<0)continue;
+                const auto grade=state.judgement==0&&state.gauge>=100&&std::any_of(impl_->layers.begin(),impl_->layers.end(),
+                    [&](const auto& item){return item.element.beatoraja&&item.element.beatoraja->judge==6&&
+                        item.element.beatoraja->judgeGroup==imported->judgeGroup&&!item.text;})?6:state.judgement;
+                if(grade!=imported->judge)continue;
+            }
+            if(imported->cover==1&&state.hidden<=0)continue;
+        }
         auto source=layer.source;
         if(e.spritePlayback&&e.sprite){
             const double age=e.lua&&e.lua->spriteTimer?layer.luaSpriteAge:
                 layer.spriteTimer<beatorajaTimerIds.size()?impl_->beatorajaTimerAges[layer.spriteTimer]:now;
-            if(age>0){
+            if(age>0||(imported&&imported->variantFrames)){
                 const auto& grid=*e.sprite;
                 const double cycle=e.spritePlayback->cycleSeconds;
                 const auto count=grid.columns*grid.rows;
-                const auto frame=std::min(count-1,static_cast<unsigned>(std::fmod(age,cycle)*count/cycle));
+                const auto span=imported&&imported->variantFrames?static_cast<unsigned>(imported->variantFrames):count;
+                const auto variant=imported&&imported->variantFrames?
+                    std::clamp(layer.imageIndex,0,static_cast<int>(count/span)-1):0;
+                const auto offset=age>0&&(!imported||imported->cycle>0)?
+                    std::min(span-1,static_cast<unsigned>(std::fmod(age,cycle)*span/cycle)):0;
+                const auto frame=unsigned(variant)*span+offset;
                 const float dx=float((frame%grid.columns)*grid.frameWidth);
                 const float dy=float((frame/grid.columns)*grid.frameHeight);
                 source.left+=dx;source.right+=dx;
@@ -550,15 +826,17 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             if(layer.rounded)t->PopLayer();
         };
         const bool luaTimer=e.lua&&e.lua->timer;
-        const bool usesBeatorajaTimer=luaTimer||layer.beatorajaTimer<beatorajaTimerIds.size();
+        const bool usesBeatorajaTimer=imported||luaTimer||layer.beatorajaTimer<beatorajaTimerIds.size();
         double animationTime=now;
         if(usesBeatorajaTimer){
-            animationTime=luaTimer?layer.luaTimerAge:impl_->beatorajaTimerAges[layer.beatorajaTimer];
+            animationTime=luaTimer?layer.luaTimerAge:layer.beatorajaTimer<beatorajaTimerIds.size()?
+                impl_->beatorajaTimerAges[layer.beatorajaTimer]:std::max(0.,now-impl_->luaSceneStart);
             if(animationTime<0)continue;
             const double end=layer.beatorajaLastFrame,loop=layer.beatorajaLoopStart;
-            if(loop<0&&animationTime>end)continue;
-            if(end>0&&animationTime>loop&&loop<=end)
-                animationTime=loop==end?end:loop+std::fmod(animationTime-loop,end-loop);
+            if(animationTime>end){
+                if(loop<0)continue;
+                animationTime=loop>=end?end:loop+std::fmod(animationTime-loop,end-loop);
+            }
             if(animationTime<layer.beatorajaFirstFrame)continue;
         }
         // Per key mode geometry/visibility (extensions.gearModes.<mode>); elements hidden in the base layout stay hidden unless a mode shows them.
@@ -597,25 +875,68 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             // Nearest keeps 1:1 pixel art crisp; any other scale needs filtering.
             t->SetTransform(local*gearTransform(referenceX));drawBitmap(d,opacity,std::abs(gearScale-1)<.01?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);continue;
         }
-        double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity;
+        double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity,dw=e.width,dh=e.height;
+        double red=e.tint.r/255.,green=e.tint.g/255.,blue=e.tint.b/255.;
         if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(hasModeGeometry){ax+=modeGeometry[L"x"].num(e.x)-e.x;ay+=modeGeometry[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
 
         if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const auto anchorView=bms::ui::viewport(impl_->anchorWidth,impl_->anchorHeight,impl_->resolution.width,impl_->resolution.height);const double anchorScale=anchorView.scale;const double ox=bms::ui::anchorOffset(anchors.x,anchorView.extraX),oy=bms::ui::anchorOffset(anchors.y,anchorView.extraY);ax=layer.hud?(impl_->anchorX-ox)/anchorScale-impl_->resolution.width/2:(impl_->anchorX-ox)/anchorScale-e.width/2-e.x;ay=(impl_->anchorY-oy)/anchorScale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}
         { HUD_SCOPE_IF(Animations,foreground);
-        for(const auto& track:layer.animations)if((e.binding!="play.judgementCombo"||layer.hud)&&track.running(animationTime)){double value=track.sample(animationTime);if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;else if(track.property=="opacity")ao=value;}
+        for(const auto& track:layer.animations)if((e.binding!="play.judgementCombo"||layer.hud)&&track.running(animationTime)){
+            const double value=track.sample(animationTime);
+            if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;
+            else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;
+            else if(track.property=="opacity")ao=value;else if(track.property=="width")dw=value;
+            else if(track.property=="height")dh=value;else if(track.property=="red")red=value;
+            else if(track.property=="green")green=value;else if(track.property=="blue")blue=value;
+        }
 
+        }
+        if(dw<=0||dh<=0||ao<=0)continue;
+        if(imported&&imported->cover){
+            ay+=state.lift;
+            if(imported->cover==1&&impl_->playfield)
+                ay-=(impl_->playfield->judgeY-impl_->playfield->top)*state.hidden/100.;
+        }
+        if(imported&&imported->shiftJudge){
+            const auto found=std::find_if(impl_->layers.begin(),impl_->layers.end(),[&](const auto& item){
+                const auto* sibling=item.element.beatoraja.get();
+                return sibling&&sibling->judgeGroup==imported->judgeGroup&&sibling->judge==imported->judge&&
+                    sibling->kind==BeatorajaLayer::Kind::Digits;
+            });
+            if(found!=impl_->layers.end())ax-=found->display.size()*(found->element.width+found->element.beatoraja->spacing)/2.;
         }
         if(e.binding=="play.judgementCombo"&&!layer.hud)as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
         if(cover)t->PushAxisAlignedClip(*cover,D2D1_ANTIALIAS_MODE_ALIASED);
         t->SetTransform(base);
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
-        if((layer.text||layer.hud)&&e.textStyle.clip){const double clipScale=e.binding=="play.judgementCombo"?1:as;t->PushAxisAlignedClip(rect({e.x+ax+e.width*(1-clipScale)/2,e.y+ay+e.height*(1-clipScale)/2,e.width*clipScale,e.height*clipScale}),D2D1_ANTIALIAS_MODE_ALIASED);}
-        t->SetTransform(D2D1::Matrix3x2F::Scale(float(as),float(as),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),D2D1::Point2F(float(e.x+e.width/2),float(e.y+e.height/2)))*D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base);
+        if((layer.text||layer.hud)&&e.textStyle.clip&&(!imported||imported->kind!=BeatorajaLayer::Kind::Digits)){
+            const double clipScale=e.binding=="play.judgementCombo"?1:as;
+            t->PushAxisAlignedClip(rect({e.x+ax+dw*(1-clipScale)/2,e.y+ay+dh*(1-clipScale)/2,dw*clipScale,dh*clipScale}),D2D1_ANTIALIAS_MODE_ALIASED);
+        }
+        const bool hideClip=imported&&imported->cover&&imported->coverLine>=0;
+        if(hideClip){
+            const auto line=impl_->resolution.height-imported->coverLine+(imported->linkLift?state.lift:0.);
+            t->PushAxisAlignedClip(D2D1::RectF(-1e6f,float(line),1e6f,1e6f),D2D1_ANTIALIAS_MODE_ALIASED);
+        }
+        const auto pivot=D2D1::Point2F(float(e.x+dw*(imported?imported->pivotX:.5)),float(e.y+dh*(imported?imported->pivotY:.5)));
+        const auto transform=D2D1::Matrix3x2F::Scale(float(as),float(as),pivot)*
+            D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),pivot)*
+            D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base;
+        t->SetTransform(transform);
         if(layer.hud){impl_->stats.hudDrawCalls+=layer.hud->draw(t,e,float(ao*e.tint.a/255.0));if(e.textStyle.clip)t->PopAxisAlignedClip();if(e.clip)t->PopAxisAlignedClip();if(cover)t->PopAxisAlignedClip();continue;}
         auto destination=layer.destination;
+        if(imported&&(!layer.text||imported->kind==BeatorajaLayer::Kind::Digits)){destination.width=dw;destination.height=dh;}
+        else if(imported&&layer.text&&imported->kind==BeatorajaLayer::Kind::Plain){
+            destination.x=e.x+(destination.x-e.x)*dw/e.width;destination.y=e.y+(destination.y-e.y)*dh/e.height;
+            destination.width*=dw/e.width;destination.height*=dh/e.height;
+        }
         if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count());
         { HUD_SCOPE_IF(HudBitmapGroup,foreground);if(foreground)HUD_BITMAP(layer.bitmap.Get(),1);
-        drawBitmap(destination,float(ao*e.tint.a/255.0),(e.source||e.kind==ElementKind::Sprite)?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); }
+        if(imported){
+            impl_->drawImported(layer,destination,source,transform,float(ao*e.tint.a/255.),red,green,blue,
+                std::max(0.,now-impl_->luaSceneStart));
+        }else drawBitmap(destination,float(ao*e.tint.a/255.0),(e.source||e.kind==ElementKind::Sprite)?
+            D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); }
         if(layer.fillMask) {
             HUD_SCOPE_IF(HudMask,foreground);if(foreground)HUD_COUNT(HudMasks);
             const auto color=impl_->gear.judgementColor;
@@ -625,7 +946,8 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             const auto bounds=rect(destination);t->FillOpacityMask(layer.fillMask.Get(),impl_->textBrush.Get(),D2D1_OPACITY_MASK_CONTENT_GRAPHICS,&bounds,&layer.source);
             t->SetAntialiasMode(antialias);
         }
-        if((layer.text||layer.hud)&&e.textStyle.clip)t->PopAxisAlignedClip();
+        if(hideClip)t->PopAxisAlignedClip();
+        if((layer.text||layer.hud)&&e.textStyle.clip&&(!imported||imported->kind!=BeatorajaLayer::Kind::Digits))t->PopAxisAlignedClip();
         if(e.clip)t->PopAxisAlignedClip();
         if(cover)t->PopAxisAlignedClip();
     }
@@ -653,7 +975,8 @@ void SkinRenderer::emit(std::string_view event) noexcept {
     const double now=impl_->animNow();
     if(event=="screen.enter")impl_->luaSceneStart=now;
     for(auto& layer:impl_->layers){
-        if(layer.beatorajaTimer<beatorajaTimerIds.size()||(layer.element.lua&&layer.element.lua->timer))continue;
+        if(layer.element.beatoraja||layer.beatorajaTimer<beatorajaTimerIds.size()||
+           (layer.element.lua&&layer.element.lua->timer))continue;
         for(auto& track:layer.animations)
             if(track.trigger==event&&!(track.policy=="ignore"&&track.active&&(track.loop||now-track.start<track.duration))){
                 track.start=now;track.active=true;impl_->contentChanged(layer);
@@ -697,6 +1020,9 @@ bool SkinRenderer::animating(bool foregroundOnly,bool skipForeground) const noex
         const bool foreground=impl_->foreground(layer.element);
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground))continue;
         if(layer.element.lua)return true;
+        if(const auto* imported=layer.element.beatoraja.get();imported&&
+           (imported->kind==BeatorajaLayer::Kind::Gauge||layer.beatorajaFirstFrame>0||layer.beatorajaLoopStart<0||
+            std::any_of(imported->atlases.begin(),imported->atlases.end(),[](const auto& atlas){return atlas.cycle>0;})))return true;
         if(layer.element.spritePlayback)return true;
         if(layer.beatorajaTimer<beatorajaTimerIds.size()){
             const double age=impl_->beatorajaTimerAges[layer.beatorajaTimer];

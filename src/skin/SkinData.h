@@ -25,6 +25,13 @@ enum class BindingId : std::uint8_t {
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };
+struct BeatorajaPlayState {
+    int keyMode=-1,difficulty=-1,gaugeType{},judgement=-1,autoplay{},cover{},hidden{},timing{};
+    double gauge{},border{},lift{};
+    bool hasBga{},bgaEnabled{},bgaExtended{},longNotes{},paused{},replay{};
+    bool operator==(const BeatorajaPlayState&) const = default;
+};
+std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
 class SkinBindingRegistry {
 public:
     static std::span<const BindingDefinition> definitions() noexcept;
@@ -38,12 +45,14 @@ public:
     bool active() const noexcept {return active_;}
     std::uint64_t revision() const noexcept {return revision_;}
     const SkinValue& value(BindingId id) const noexcept;
+    const BeatorajaPlayState& beatorajaPlay() const noexcept {return beatoraja_;}
 private:
     friend class SkinDataProvider;
     ScreenKind screen_{};
     bool active_{};
     std::uint64_t revision_{};
     std::array<SkinValue,static_cast<std::size_t>(BindingId::Count)> values_;
+    BeatorajaPlayState beatoraja_;
 };
 // Only the host owns this writer. Skins receive a const snapshot, never engine pointers.
 // begin/set/end and renderer update run on the same UI owner thread.
@@ -52,6 +61,7 @@ public:
     void beginFrame(ScreenKind screen);
     bool set(BindingId id,const SkinValue& value);
     bool setWide(BindingId id,std::wstring_view value);
+    void setBeatorajaPlay(BeatorajaPlayState state) noexcept {snapshot_.beatoraja_=state;}
     void endFrame();
     void clear();
     const SkinDataSnapshot& snapshot() const noexcept {return snapshot_;}

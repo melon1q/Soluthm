@@ -12,6 +12,11 @@
 #include <exception>
 #include <set>
 
+double soluthm::skin::BeatorajaTimerAges::age(int id) const noexcept {
+    const auto it=std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),id);
+    return it==beatorajaTimerIds.end()?-1:(*this)[it-beatorajaTimerIds.begin()];
+}
+
 namespace soluthm::skin::beatoraja {
 namespace {
 using J=bms::JsonValue;
@@ -213,7 +218,8 @@ private:
                 lua_pop(l,1);
             };
             for(const char* name:{"type","name","author","w","h","property","filepath","offset"})read(name);
-            if(vm.config_)for(const char* name:{"source","image","value","text","destination","note","bga"})read(name);
+            if(vm.config_)for(const char* name:{"font","source","image","imageset","value","floatvalue","text","destination",
+                "note","bga","gauge","judge","hiddenCover","liftCover"})read(name);
         } catch(const detail::Failure& e) {
             vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.error.message.c_str());
         } catch(const std::exception& e) {
@@ -375,8 +381,7 @@ private:
     }
     double timerAge(int id) const noexcept {
         if(id==0)return sceneSeconds_;
-        const auto it=std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),id);
-        return it==beatorajaTimerIds.end()?-1:ages_[it-beatorajaTimerIds.begin()];
+        return ages_.age(id);
     }
     static int option(lua_State* l) {
         const auto& vm=self(l);
@@ -384,6 +389,7 @@ private:
         bool value=false;
         if(id>=900&&id<1000)value=vm.options_.contains(id);
         else if(id>-1000&&id<=-900)value=!vm.options_.contains(-id);
+        else if(vm.snapshot_&&id!=INT_MIN)value=beatorajaOption(vm.snapshot_->beatorajaPlay(),id).value_or(false);
         else if(const auto* flag=std::get_if<bool>(&vm.stateValue(stringArg(l))))value=*flag;
         lua_pushboolean(l,value);return 1;
     }

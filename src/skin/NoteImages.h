@@ -90,6 +90,7 @@ public:
     void clear() {
         images_ = {};
         laneImages_ = {};
+        markerImages_={};
         bodyExtra_ = {};
         bodyFps_ = {12, 12};
         gpuTarget_.Reset();
@@ -98,28 +99,35 @@ public:
     std::vector<std::wstring> loadPlayfield(const SkinPackage& package) {
         laneImages_ = {};
         releaseGpu();
-        const auto& lanes = package.screens.at(ScreenKind::Play).playfield->lanes;
+        markerImages_={};
+        const auto& field=*package.screens.at(ScreenKind::Play).playfield;
+        const auto& lanes=field.lanes;
         Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
         if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                    IID_PPV_ARGS(&factory)))) return {L"Beatoraja note images: WIC could not be initialized."};
         std::vector<std::wstring> warnings;
         std::uint64_t remainingBytes = 64ull << 20;
         std::set<std::string> used;
-        for (const auto& lane : lanes) for (const auto& image : lane.images)
-            if (image) used.insert(image->resource);
+        using Slot=std::pair<const PlayNoteImage*,std::shared_ptr<Image>*>;
+        std::vector<Slot> slots;
+        for(std::size_t lane=0;lane<lanes.size();++lane)
+            for(std::size_t part=0;part<lanes[lane].images.size();++part)
+                if(const auto& image=lanes[lane].images[part])slots.emplace_back(&*image,&laneImages_[lane][part]);
+        for(std::size_t kind=0;kind<field.markers.size();++kind)
+            for(std::size_t i=0;i<field.markers[kind].size()&&i<markerImages_[kind].size();++i)
+                slots.emplace_back(&field.markers[kind][i].image,&markerImages_[kind][i]);
+        for(const auto& slot:slots)used.insert(slot.first->resource);
         for (const auto& id : used) {
             try {
                 const auto& resource = package.resources.at(id);
                 const auto pixels = detail::decodeImage(factory.Get(), resource);
                 std::map<std::tuple<double,double,double,double>,std::shared_ptr<Image>> crops;
-                for (std::size_t lane = 0; lane < lanes.size(); ++lane) {
-                    for (std::size_t part = 0; part < lanes[lane].images.size(); ++part) {
-                        const auto& image = lanes[lane].images[part];
-                        if (!image || image->resource != id) continue;
+                for(const auto& [image,destination]:slots) {
+                        if(image->resource!=id)continue;
                         const auto& crop = image->source;
                         const auto key=std::tuple{crop.x,crop.y,crop.width,crop.height};
                         if(const auto found=crops.find(key);found!=crops.end()) {
-                            laneImages_[lane][part]=found->second;
+                            *destination=found->second;
                             continue;
                         }
                         const auto bytes = static_cast<std::uint64_t>(crop.width) *
@@ -136,8 +144,7 @@ public:
                                         pixels.data() + offset, static_cast<std::size_t>(output->width) * 4);
                         }
                         scanOpacity(*output);
-                        laneImages_[lane][part] = crops.emplace(key,std::move(output)).first->second;
-                    }
+                        *destination=crops.emplace(key,std::move(output)).first->second;
                 }
             } catch (const detail::Failure& failure) {
                 warnings.push_back(L"Beatoraja note image: " + detail::wide(failure.error.message, id));
@@ -152,6 +159,7 @@ public:
     std::vector<std::wstring> load(const std::filesystem::path& skinFile, const std::wstring& sheetName = {},
                                    bool bundledSkin = false) {
         laneImages_ = {};
+        markerImages_={};
         std::vector<std::wstring> warnings;
         constexpr std::array names{
             std::array<const wchar_t*, kPartCount>{L"normal.png", L"long-start.png", L"long-body.png", L"long-end.png", L"mine.png",
@@ -261,6 +269,9 @@ public:
             }
         }
         prepareLaneAtlas(target,properties);
+        for(const auto& group:markerImages_)for(const auto& image:group)
+            if(image&&!image->gpuBitmap)target->CreateBitmap(D2D1::SizeU(image->width,image->height),image->pixels,
+                image->width*4,properties,&image->gpuBitmap);
         for (const auto& lane : laneImages_)
             for (const auto& image : lane)
                 if (image&&!image->gpuBitmap) target->CreateBitmap(D2D1::SizeU(image->width, image->height), image->pixels,
@@ -280,6 +291,8 @@ public:
         for (const auto& lane : laneImages_)
             for (const auto& image : lane)
                 if (image) {image->gpuBitmap.Reset();image->gpuSource.reset();}
+        for(const auto& group:markerImages_)for(const auto& image:group)
+            if(image)image->gpuBitmap.Reset();
         for (const auto& kind : bodyExtra_)
             for (const auto& frames : kind)
                 for (const auto& image : frames) image->gpuBitmap.Reset();
@@ -287,6 +300,7 @@ public:
     }
 
     double bodyFps(bool held = false) const { return bodyFps_[held ? 1 : 0]; }
+    const Image* marker(std::size_t kind,std::size_t index) const noexcept {return markerImages_[kind][index].get();}
 
     bool empty() const {
         for (const auto& group : images_)
@@ -295,6 +309,8 @@ public:
         for (const auto& lane : laneImages_)
             for (const auto& image : lane)
                 if (image) return false;
+        for(const auto& group:markerImages_)for(const auto& image:group)
+            if(image)return false;
         return true;
     }
 
@@ -303,11 +319,12 @@ public:
         if (lane >= 0 && lane < static_cast<int>(laneImages_.size())) {
             const auto& images = laneImages_[lane];
             if (const auto& image = images[static_cast<std::size_t>(part)]) return image.get();
-            if (part >= NotePart::HeldStart) {
+            if (part>=NotePart::HeldStart&&part<=NotePart::HeldEnd) {
                 const auto& normal = images[static_cast<std::size_t>(part) - static_cast<std::size_t>(NotePart::HeldStart) + 1];
                 if (normal) return normal.get();
             }
         }
+        if(part>=NotePart::HcnStart)return nullptr;
         if (part >= NotePart::HeldStart) {
             if (const auto* held = findPart(part, scratch, color, tick)) return held;
             // Fall back to the matching normal part (HeldStart -> LongStart, HeldBody -> LongBody, HeldEnd -> LongEnd).
@@ -443,7 +460,7 @@ private:
     void prepareLaneAtlas(ID2D1RenderTarget* target,const D2D1_BITMAP_PROPERTIES& properties) {
         // Pack only referenced note cells. Keep their independent CPU rasters for GDI.
         struct Cell {Image* image;int x{},y{};};
-        std::array<Cell,8*kPartCount> cells{};
+        std::array<Cell,8*notePartCount> cells{};
         std::size_t count=0;
         std::uint64_t area=0;
         int width=0;
@@ -492,7 +509,8 @@ private:
         }
     }
 
-    std::array<std::array<std::shared_ptr<Image>, kPartCount>, 8> laneImages_{};
+    std::array<std::array<std::shared_ptr<Image>, notePartCount>, 8> laneImages_{};
+    std::array<std::array<std::shared_ptr<Image>,8>,4> markerImages_{};
     std::array<std::array<std::vector<std::unique_ptr<Image>>, 6>, 2> bodyExtra_{};   // [held][row]: body frames 2..n
     std::array<double, 2> bodyFps_{12, 12};
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> gpuTarget_;

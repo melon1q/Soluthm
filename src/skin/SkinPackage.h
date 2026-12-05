@@ -56,6 +56,23 @@ struct LuaElementCallbacks {
     int value{}, timer{}, spriteTimer{};
     std::vector<int> conditions;
 };
+struct SkinAtlas {
+    std::string resource;
+    SkinRect cell;
+    unsigned columns=1,rows=1;
+    double cycle{};
+    int timer{};
+};
+struct BeatorajaLayer {
+    enum class Kind { Plain, Digits, ImageSet, Gauge };
+    Kind kind{};
+    std::vector<SkinAtlas> atlases;
+    std::vector<int> conditions;
+    int ref=-1,variantFrames{},digits{},padding{},align{},blend{},judge=-1,judgeGroup=-1;
+    int segments{},gaugeAnimation{},range{},cover{};
+    double spacing{},cycle{},gain=1,pivotX=.5,pivotY=.5,coverLine=-1;
+    bool linear{},flipX{},flipY{},shiftJudge{},linkLift{},signedDigits{};
+};
 // Optional combined HUD style. Resource IDs resolve only inside the package.
 struct SkinHudStyle {
     std::string judgementMode="font",comboMode="font";
@@ -84,22 +101,28 @@ struct SkinElement {
     std::optional<SpritePlayback> spritePlayback;
     std::optional<bool> afterPlayfield;
     std::optional<LuaElementCallbacks> lua;
+    std::shared_ptr<const BeatorajaLayer> beatoraja;
     // Reserved declarative data only. No callbacks, scripts, or animation executor.
     bms::JsonValue extensions;
 };
 // The playback renderer uses these lane indices in parser order, with scratch at zero.
-enum class NotePart { Tap, LongStart, LongBody, LongEnd, Mine, HeldStart, HeldBody, HeldEnd };
+enum class NotePart { Tap, LongStart, LongBody, LongEnd, Mine, HeldStart, HeldBody, HeldEnd,
+    HcnStart,HcnBody,HcnEnd,HcnActive,HcnDamage,HcnReactive,Count };
+inline constexpr auto notePartCount=static_cast<std::size_t>(NotePart::Count);
 struct PlayNoteImage {
     std::string resource;
     SkinRect source;
 };
 struct PlayLaneDesign {
     double x{}, width{}, noteHeight{};
-    std::array<std::optional<PlayNoteImage>,8> images;
+    std::array<std::optional<PlayNoteImage>,notePartCount> images;
 };
 struct PlayfieldDesign {
+    struct Marker {PlayNoteImage image;SkinRect destination;float opacity=1;};
     double top{}, judgeY{};
     std::array<PlayLaneDesign,8> lanes;
+    // Measure, BPM change, STOP, time.
+    std::array<std::vector<Marker>,4> markers;
 };
 struct SkinScreen {
     ScreenKind kind{};
@@ -115,6 +138,7 @@ struct SkinPackage {
     std::map<ScreenKind, SkinScreen> screens;
     std::shared_ptr<const Bytes> hitSplash;
     std::shared_ptr<beatoraja::LuaCallbacks> lua;
+    bool beatoraja{};
 };
 struct Limits {
     std::uint64_t archiveBytes = 64ull << 20, totalBytes = 128ull << 20;

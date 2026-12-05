@@ -365,6 +365,26 @@ int wmain(int argc, wchar_t** argv) {
             busyPackage.screens.at(ScreenKind::Play).elements.front().lua->value)),"Lua callback exceeds its frame budget");
         busyPackage.lua->endFrame();
 
+        write(root / L"configured.json", R"({
+            "type":0,
+            "property":[{"name":"Panel","item":[{"name":"A","op":900},{"name":"B","op":901}]}],
+            "filepath":[{"name":"Atlas","path":"parts/choices/*.png","def":"frame-a"}],
+            "offset":[{"name":"Shift","id":7,"x":true}],
+            "source":[{"id":0,"path":"parts/choices/*.png"}],
+            "image":[{"id":"panel","src":0,"w":8,"h":4}],
+            "destination":[{"id":"panel","offsets":[7],"op":[901,33],
+                "timer":101,"filter":1,"center":9,"dst":[{"time":100,"x":10,"w":20,"h":10},{"time":900,"w":40,"angle":45}]}]
+        })");
+        write(root / L"configured.json.options.json",
+            R"({"option":{"Panel":"B"},"file_path":{"Atlas":"frame-b.png"},"offset":{"Shift":{"x":15,"y":50}}})");
+        const auto configured=beatoraja::convert(root / L"configured.json");
+        check(bool(configured.loaded)&&configured.loaded.package->resources.size()==1,"JSON option file and image selection");
+        const auto& panel=configured.loaded.package->screens.at(ScreenKind::Play).elements.front();
+        check(panel.x==25&&panel.y==710&&panel.beatoraja&&panel.beatoraja->linear&&panel.beatoraja->pivotX==1&&
+            panel.beatoraja->conditions==std::vector<int>{33},"offset permissions and live condition preserved");
+        check(panel.extensions[L"beatorajaTimer"].num()==101&&panel.extensions[L"animations"].array.size()>=2,
+            "per-key timer and rotation/size tracks imported");
+
         write(root / L"select.json", R"({"type": 5, "destination": []})");
         check(!beatoraja::convert(root / L"select.json").loaded, "select skin must be rejected");
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";

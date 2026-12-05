@@ -12,6 +12,7 @@
 #include "skin/SkinAnchors.h"
 #include "skin/lr2/Lr2Thumbnail.h"
 void emitSoluthmSkinEvent(std::string_view event);
+void setBeatorajaSkinTimer(int id,bool enabled,bool restart=false);
 void setSoluthmSkinAnimationPaused(bool paused);
 bool skinOwnsHud();
 bool skinOwnsJudgement();
@@ -982,6 +983,9 @@ std::array<LongNoteHold, 16> gHolds{};
 std::wstring gJudgementText;
 bool gJudgementRainbow = false;
 int gSkinJudgementGrade=-1;
+int gBeatorajaJudgementLane=0;
+bool gBeatorajaMissed=false;
+double gBeatorajaLastGauge=-1;
 std::chrono::steady_clock::time_point gSkinJudgementAt{};
 int gSkinJudgementMode=-1,gSkinComboMode=-1;
 constexpr int ID_SKIN_JUDGEMENT_MODE=1050,ID_SKIN_COMBO_MODE=1051;
@@ -1512,6 +1516,7 @@ bool handleSettingsCaptureMessage(UINT message, WPARAM key, LPARAM data) {
 
 void setJudgement(const std::wstring& text, COLORREF color) {
     gTimingHint=0;
+    gBeatorajaMissed=false;
     gSkinJudgementGrade=text==L"MINE"?5:-1;gSkinJudgementAt=std::chrono::steady_clock::now();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene){
@@ -1633,7 +1638,11 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2, bool mis
     case TimingJudgement::Bad: setJudgement(L"BAD", RGB(251, 146, 60)); break;
     case TimingJudgement::Poor: setJudgement(L"POOR", RGB(248, 113, 113)); break;
     }
-    gSkinJudgementGrade=static_cast<int>(judgement);
+    gSkinJudgementGrade=static_cast<int>(judgement);gBeatorajaMissed=missed;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    setBeatorajaSkinTimer(gBeatorajaJudgementLane==0?243:240,true,true);
+    if(judgement<=TimingJudgement::Good)setBeatorajaSkinTimer(446,true,true);
+#endif
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene||!gLr2ResultFile.empty()) {
         (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=missed?0:5-static_cast<int>(judgement);
@@ -1657,6 +1666,7 @@ void showHoldJudgement(HoldResult result, int scoreUnits=1) {
 
 void lr2JudgeLane(std::size_t lane) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+    gBeatorajaJudgementLane=static_cast<int>(lane);
     gLr2Play.judgeSide=soluthm::skin::lr2::lr2Side(gLr2Play.type,static_cast<int>(lane));
 #else
     (void)lane;
@@ -5170,7 +5180,7 @@ void prepareSkinForPlayback(){
             gLr2PlayScene->prepare(static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget()));
     }
     else {
-        gCompositionPresenter.setModernDrawing(false,gSkinApplication.playfieldPackage()!=nullptr);
+        gCompositionPresenter.setModernDrawing(false,gSkinApplication.isBeatoraja());
         if(gCompositionPresenter.prepare(gWindow,gWindowWidth,gWindowHeight)){gGpuFrame=true;prepareAppliedSkinGpu();}
         else {gGpuUnavailable=true;notePresentFallback();}
     }
@@ -5184,7 +5194,11 @@ bool drawPreparingSkin(HDC dc){
 }
 bool preparingSkinAnimated(){return gSkinApplication.animating()||gSkinApplication.scrolling();}
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
-void emitSoluthmSkinEvent(std::string_view event) {gSkinApplication.emit(event);}
+void emitSoluthmSkinEvent(std::string_view event) {
+    if(event=="play.reset")gBeatorajaLastGauge=-1;
+    gSkinApplication.emit(event);
+}
+void setBeatorajaSkinTimer(int id,bool enabled,bool restart) {gSkinApplication.setBeatorajaTimer(id,enabled,restart);}
 void setSoluthmSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
 bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     HUD_SCOPE(Snapshot);
@@ -5217,6 +5231,47 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         if(const auto level=bms::numericPlayLevel(chart))provider.set(BindingId::ChartLevel,*level);
         double bpm=chart.initialBpm;
         if(screen==ScreenKind::Play) {
+            if(gSkinApplication.isBeatoraja()) {
+                BeatorajaPlayState state;
+                switch(chart.mode){
+                case bms::ChartMode::SevenKey:state.keyMode=0;break;
+                case bms::ChartMode::FiveKey:state.keyMode=1;break;
+                case bms::ChartMode::FourteenKey:state.keyMode=2;break;
+                case bms::ChartMode::TenKey:state.keyMode=3;break;
+                case bms::ChartMode::PopnNine:state.keyMode=4;break;
+                default:break;
+                }
+                switch(playGaugeMode()){
+                case GrooveGaugeMode::AssistEasy:state.gaugeType=0;break;
+                case GrooveGaugeMode::Easy:state.gaugeType=1;break;
+                case GrooveGaugeMode::Normal:state.gaugeType=2;break;
+                case GrooveGaugeMode::ExHard:state.gaugeType=4;break;
+                case GrooveGaugeMode::Death:case GrooveGaugeMode::Hazard:state.gaugeType=5;break;
+                default:state.gaugeType=3;break;
+                }
+                state.difficulty=chart.difficulty;
+                state.autoplay=gAutoplay;state.paused=gPaused;state.replay=replaying();
+                state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();state.bgaEnabled=bgaShownBrightness()>0;
+                state.longNotes=chart.catalogSummary.hasLongNotes;state.gauge=gGrooveGauge.value();state.border=gGrooveGauge.chartBorder();
+                state.cover=gLaneCoverPercent;state.hidden=gLaneHiddenPercent;
+                state.lift=gJudgeLineOffset;
+                state.timing=gTimingHint;
+                if(!gChartOptions.crazy.contains(L"hidjudge")&&gSkinJudgementGrade>=0&&
+                    (gPaused||std::chrono::steady_clock::now()<gJudgementUntil))
+                    state.judgement=gBeatorajaMissed?5:gSkinJudgementGrade;
+                if(gBeatorajaLastGauge>=0&&state.gauge>gBeatorajaLastGauge)gSkinApplication.setBeatorajaTimer(42,true,true);
+                gSkinApplication.setBeatorajaTimer(44,state.gauge>=100);
+                gBeatorajaLastGauge=state.gauge;
+                for(int lane=0;lane<8;++lane){
+                    const auto& hold=gHolds[lane];
+                    const bool held=gPlaying&&hold.active();
+                    const bool hcn=held&&hold.noteIndex()<chart.notes.size()&&chart.notes[hold.noteIndex()].mode==bms::LongNoteMode::HCN;
+                    gSkinApplication.setBeatorajaTimer(70+lane,held);
+                    gSkinApplication.setBeatorajaTimer(250+lane,hcn&&gPressed[lane]);
+                    gSkinApplication.setBeatorajaTimer(270+lane,hcn&&!gPressed[lane]);
+                }
+                provider.setBeatorajaPlay(state);
+            }
             const bms::TempoEvent* tempo=chart.tempos.empty()?nullptr:&chart.tempos.front();
             for(const auto& item:chart.tempos){if(item.timeSeconds<=gPlayhead)tempo=&item;else break;}
             if(tempo)bpm=tempo->bpm;

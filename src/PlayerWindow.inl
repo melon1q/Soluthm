@@ -597,7 +597,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if(gGpuFrame) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
                 const bool lr2=gPlaying&&gLr2PlayScene&&!gLr2GpuFailed;
-                gCompositionPresenter.setModernDrawing(lr2,!lr2&&gSkinApplication.playfieldPackage());
+                gCompositionPresenter.setModernDrawing(lr2,!lr2&&gSkinApplication.isBeatoraja());
                 bool prepared=gCompositionPresenter.prepare(window,width,height);
                 if(lr2&&width>0&&height>0&&(!prepared||!gLr2PlayScene->prepare(
                     static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget())))) {

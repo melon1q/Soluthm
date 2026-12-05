@@ -272,6 +272,52 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         noteClip = SaveDC(dc);
         IntersectClipRect(dc, noteBounds.left, noteBounds.top, noteBounds.right, noteBounds.bottom);
     }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(beatorajaPlay){
+        const auto* screen=gSkinApplication.screenLayout(soluthm::skin::ScreenKind::Play);
+        const auto& field=*screen->playfield;
+        const auto scale=bms::ui::viewport(canvasWidth,canvasHeight,screen->resolution.width,screen->resolution.height).scale;
+        const auto left=std::min_element(field.lanes.begin(),field.lanes.end(),[](const auto& a,const auto& b){return a.x<b.x;})->x;
+        const auto drawMarkers=[&](std::size_t kind,double seconds) {
+            const double position=playScrollPosition(chart,seconds);
+            const auto y=noteY((position-scrollPosition)*pixelsPerSecond);
+            if(y<top||y>fieldBottom)return;
+            for(std::size_t i=0;i<field.markers[kind].size();++i){
+                const auto& marker=field.markers[kind][i];
+                const auto& dst=marker.destination;
+                const auto x=static_cast<int>(std::lround(fieldX+(dst.x-left)*scale));
+                const auto right=x+std::max(1,static_cast<int>(std::lround(dst.width*scale)));
+                const auto markerY=y+dst.y*scale;
+                drawNoteImage(dc,gNoteImages.marker(kind,i),x,markerY,right,markerY+dst.height*scale,noteBounds,marker.opacity);
+            }
+        };
+        const auto walk=[&](const auto& list,const auto& time,const auto& visit) {
+            const bool ordered=!chart.nonMonotonicScroll&&pixelsPerSecond>0;
+            auto it=ordered?std::lower_bound(list.begin(),list.end(),firstVisiblePosition,
+                [&](const auto& item,double position){return playScrollPosition(chart,time(item))<position;}):list.begin();
+            for(;it!=list.end();++it){
+                if(ordered&&playScrollPosition(chart,time(*it))>lastVisiblePosition)break;
+                visit(it);
+            }
+        };
+        if(!field.markers[0].empty())walk(chart.measureTimes,[](double time){return time;},
+            [&](auto it){drawMarkers(0,*it);});
+        const auto time=[](const auto& item){return item.timeSeconds;};
+        if(!field.markers[1].empty())walk(chart.tempos,time,[&](auto it){
+            if(it!=chart.tempos.begin()&&std::prev(it)->bpm!=it->bpm)drawMarkers(1,it->timeSeconds);
+        });
+        if(!field.markers[2].empty())walk(chart.scroll,time,[&](auto it){
+            const auto next=std::next(it);
+            if(next!=chart.scroll.end()&&next->timeSeconds>it->timeSeconds&&next->positionSeconds==it->positionSeconds)
+                drawMarkers(2,it->timeSeconds);
+        });
+        if(!field.markers[3].empty()){
+            const auto start=std::max(0.,std::floor(gPlayhead)-2);
+            const auto end=std::min(chart.durationSeconds,start+std::min(120.,visibleAhead+4.));
+            for(double second=start;second<=end;++second)drawMarkers(3,second);
+        }
+    }
+#endif
     {
     BMS_PERF_SCOPE(notesMs);
     size_t visibleNotes = 0;
@@ -291,7 +337,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
 #endif
     const auto drawLongNote = [&](int lane,int x, int right, double headY, double tailY, int height,
         double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, int colorIndex,
-        float opacity, const LongNoteHold* hold = nullptr) {
+        float opacity, const LongNoteHold* hold = nullptr,bool hcn=false) {
         const bool held=hold!=nullptr;
         RECT clip=noteBounds;
         if(beatorajaPlay&&lane>=0&&lane<8){
@@ -311,6 +357,11 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         // While held, the long note uses its held images (they fall back to the normal ones).
         const auto bodyTick = static_cast<long long>(std::floor(gPlayhead * gNoteImages.bodyFps(held)));
         const auto image = [&](NotePart part) {
+            if(textured&&hcn&&beatorajaPlay&&lane>=0&&lane<8){
+                const auto hcnPart=part==NotePart::LongStart?NotePart::HcnStart:part==NotePart::LongEnd?NotePart::HcnEnd:
+                    !held?NotePart::HcnBody:gPressed[lane]?NotePart::HcnActive:NotePart::HcnDamage;
+                if(const auto* selected=gNoteImages.find(hcnPart,scratch,colorIndex,bodyTick,lane))return selected;
+            }
             if (held) part = part == NotePart::LongBody ? NotePart::HeldBody : part == NotePart::LongEnd ? NotePart::HeldEnd : NotePart::HeldStart;
             return textured ? gNoteImages.find(part, scratch, colorIndex, bodyTick, beatorajaPlay?lane:-1) : nullptr;
         };
@@ -384,7 +435,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             lr2Note(note.lane,PlayNotePart::Tap,x,headY,right,headY+noteHeight,tapBounds,opacity))return true;
 #endif
         if(note.longNote()) {
-            drawLongNote(note.lane,x, right, headY, tailY, noteHeight, drawTop, drawBottom, color, textured, scratch, colorIndex, opacity);
+            drawLongNote(note.lane,x,right,headY,tailY,noteHeight,drawTop,drawBottom,color,textured,scratch,colorIndex,
+                opacity,nullptr,note.mode==bms::LongNoteMode::HCN);
         } else if(gChartOptions.crazy.contains(L"spin")) {
             const auto& rotated=noteEffects::rotated(right-x,noteHeight,gPlayhead,color);
             const int left=x+(right-x-rotated.size)/2,topY=static_cast<int>(std::lround(headY))+(noteHeight-rotated.size)/2;
@@ -467,7 +519,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         const double imageTail = reverse ? std::max(tailY, double(judgeY)) : std::min(tailY, double(judgeY));
         const int height=beatorajaPlay&&note.lane>=0&&note.lane<8?beatorajaNoteHeight[note.lane]:defaultNoteHeight;
         drawLongNote(note.lane,x, right, judgeY, imageTail, height, std::min(clippedTail, double(judgeY)),
-            std::max(clippedTail, double(judgeY)), color, useNoteImages, useNoteImages && bms::isScratchLane(chart, note.lane), colorIndex, 1.0f, &hold);
+            std::max(clippedTail,double(judgeY)),color,useNoteImages,useNoteImages&&bms::isScratchLane(chart,note.lane),
+            colorIndex,1.0f,&hold,note.mode==bms::LongNoteMode::HCN);
     }
     // A cleanly released long note keeps its remaining body, inactive, until the tail reaches the line.
     for(auto it=gReleasedLongNotes.begin();it!=gReleasedLongNotes.end();) {
@@ -503,7 +556,11 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             static_cast<float>(coverRect.right), static_cast<float>(coverRect.bottom), RGB(12, 12, 12));
     }
     // LR2 HIDDEN: covers the lanes from the judge line upward, so notes vanish before they are judged.
-    if (gLaneHiddenPercent > 0 && judgeY > 0) {
+    if (gLaneHiddenPercent > 0 && judgeY > 0
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        && !(beatorajaPlay&&gSkinApplication.hasBeatorajaHiddenCover())
+#endif
+       ) {
         const int hiddenTop = judgeY - std::max(0,judgeY-(beatorajaPlay?top:0)) * gLaneHiddenPercent / 100;
         const RECT hiddenRect{ fieldX, hiddenTop, fieldX + layout.totalWidth(), judgeY };
         fillGameRect(dc, hiddenRect, RGB(12, 12, 12), client);

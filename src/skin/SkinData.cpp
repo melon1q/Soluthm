@@ -5,6 +5,39 @@
 #include <algorithm>
 
 namespace soluthm::skin {
+std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noexcept {
+    if(id==INT32_MIN)return {};
+    const bool negate=id<0;
+    const int option=negate?-id:id;
+    bool value;
+    if(option>=150&&option<=155)value=state.difficulty==option-150;
+    else if(option>=160&&option<=164)value=state.keyMode==option-160;
+    else if(option>=230&&option<=240)value=int(std::clamp(state.gauge,0.,100.))/10==option-230;
+    else if(option>=241&&option<=246)value=state.judgement==option-241;
+    else switch(option){
+    case 30:value=!state.bgaExtended;break;
+    case 31:value=state.bgaExtended;break;
+    case 32:value=!state.autoplay;break;
+    case 33:value=state.autoplay!=0;break;
+    case 40:value=!state.bgaEnabled;break;
+    case 41:value=state.bgaEnabled;break;
+    case 42:value=state.gaugeType<=2;break;
+    case 43:value=state.gaugeType==3;break;
+    case 1046:value=state.gaugeType>=4;break;
+    case 170:value=!state.hasBga;break;
+    case 171:value=state.hasBga;break;
+    case 172:value=!state.longNotes;break;
+    case 173:value=state.longNotes;break;
+    case 1240:value=state.gauge>=state.border;break;
+    case 1242:value=state.timing<0;break;
+    case 1243:value=state.timing>0;break;
+    case 271:value=state.cover>0;break;
+    case 272:value=state.lift!=0;break;
+    case 273:value=state.hidden>0;break;
+    default:return {};
+    }
+    return negate?!value:value;
+}
 namespace {
 constexpr BindingDefinition definitions[]{
     {BindingId::SongTitle,"song.title",BindingType::String,31},

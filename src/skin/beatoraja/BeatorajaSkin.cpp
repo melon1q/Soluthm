@@ -628,6 +628,50 @@ std::vector<Frame> frames(const J& dst) {
 }
 
 std::uint8_t channel(double value) { return static_cast<std::uint8_t>(std::clamp(value, 0.0, 255.0)); }
+std::vector<int> gaugeSlots(std::size_t count,std::size_t index) {
+    static const std::vector<std::vector<int>> four{{0,4,6,10,12,16,18,22,24,28,30,34},{1,5,7,11,13,17,19,23,25,29,31,35},
+        {2,8,14,20,26,32},{3,9,15,21,27,33}};
+    static const std::vector<std::vector<int>> eight{{12,16,18,22},{13,17,19,23},{14,20},{15,21},
+        {0,4,6,10,24,28,30,34},{1,5,7,11,25,29,31,35},{2,8,26,32},{3,9,27,33}};
+    static const std::vector<std::vector<int>> twelve{{12,18},{13,19},{14,20},{15,21},
+        {0,6,24,30},{1,7,25,31},{2,8,26,32},{3,9,27,33},{16,22}, {17,23}, {4,10,28,34}, {5,11,29,35}};
+    switch(count){
+    case 4:return four[index];
+    case 8:return eight[index];
+    case 12:return twelve[index];
+    case 36:return {static_cast<int>(index)};
+    default:return {};
+    }
+}
+
+// Read the family name used by the existing private GDI font loader.
+std::string fontFamily(const Bytes& bytes) {
+    const auto u16=[&](std::size_t p){return unsigned(bytes[p])*256+bytes[p+1];};
+    const auto u32=[&](std::size_t p){return std::uint32_t(u16(p))*65536+u16(p+2);};
+    if(bytes.size()<12||12+std::size_t(u16(4))*16>bytes.size())return {};
+    for(std::size_t i=0;i<u16(4);++i){
+        const auto entry=12+16*i;
+        if(u32(entry)!=0x6e616d65)continue;
+        const std::size_t start=u32(entry+8),size=u32(entry+12);
+        if(start>bytes.size()||size>bytes.size()-start||size<6)return {};
+        const auto records=u16(start+2),strings=u16(start+4);
+        if(6+12*records>size||strings>size)return {};
+        std::wstring family;
+        for(std::size_t n=0;n<records;++n){
+            const auto p=start+6+12*n;
+            const auto platform=u16(p),language=u16(p+4),id=u16(p+6),length=u16(p+8);
+            const std::size_t offset=std::size_t(strings)+u16(p+10);
+            if((id!=1&&id!=16)||(platform!=0&&platform!=3)||length%2||length>62||!length||offset+length>size)continue;
+            if(!family.empty()&&language!=0x409)continue;
+            family.clear();
+            for(std::size_t c=0;c<length;c+=2)family+=static_cast<wchar_t>(u16(start+offset+c));
+            if(family.find(L'\0')!=std::wstring::npos)family.clear();
+            else if(language==0x409&&id==16)break;
+        }
+        return utf8(family);
+    }
+    return {};
+}
 } // namespace
 
 std::wstring sanitizeJson(const std::wstring& text) {
@@ -714,24 +758,36 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         const double width = root[L"w"].num(1280), height = root[L"h"].num(720);
         if (!(width >= 1 && width <= 16384 && height >= 1 && height <= 16384)) detail::fail(ErrorCode::InvalidManifest, "w/h", "Invalid skin resolution");
         const auto base = file.parent_path();
+        J settings;
+        auto optionsFile=file;optionsFile+=L".options.json";
+        if(std::filesystem::exists(optionsFile))
+            settings=detail::json(readBoundedBytes(optionsFile,limits.jsonBytes),utf8(optionsFile.filename().wstring()),limits);
 
         // Custom options: the default ("def") item, else the first one, is selected.
         Includes includes(file, limits, notes, !lua);
         const auto properties = includes.expand(root[L"property"], file, true);
         if(lua&&lua->executable)includes.selected=lua->selectedOptions;
-        else for (const auto& property : properties.array)
-            if (const auto* chosen = defaultOption(property)) includes.selected.insert(integer((*chosen)[L"op"]));
-        for (const auto* field : {L"filepath", L"source", L"image", L"value", L"text", L"destination"})
+        else for (const auto& property : properties.array) {
+            const auto& choice=settings[L"option"][property[L"name"].string];
+            const auto* chosen=defaultOption(property);
+            for(const auto& item:property[L"item"].array)
+                if((choice.type==T::String&&choice.string==item[L"name"].string)||
+                   (choice.type==T::Number&&integer(choice)==integer(item[L"op"]))){chosen=&item;break;}
+            if(chosen)includes.selected.insert(integer((*chosen)[L"op"]));
+        }
+        for (const auto* field : {L"filepath",L"offset",L"font",L"source",L"image",L"imageset",L"value",L"floatvalue",
+                                  L"text",L"judge",L"hiddenCover",L"liftCover",L"destination"})
             root.object[field] = includes.expand(root[field], file, true);
         root.object[L"note"] = includes.expand(root[L"note"], file, false);
         std::map<std::wstring, std::wstring> pathDefaults;
         for (const auto& option : root[L"filepath"].array) {
             auto path = option[L"path"].string;
             std::replace(path.begin(), path.end(), L'\\', L'/');
-            pathDefaults[path] = option[L"def"].string;
+            pathDefaults[path] = settings[L"file_path"][option[L"name"].string].str(option[L"def"].string);
         }
 
         SkinPackage package;
+        package.beatoraja=true;
         if(lua)package.lua=lua->callbacks;
         auto& m = package.manifest;
         m.format = "Soluthm.Skin";
@@ -747,7 +803,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         // Sources: PNG/JPEG only; image sizes are read now so "-1"/0 sizes can use the full image.
         std::map<std::wstring, std::string> sourceIds;
         int sourceIndex = 0;
-        if (lua && lua->fileCount() + root[L"source"].array.size() > limits.files)
+        if (lua && lua->fileCount()+root[L"source"].array.size()+root[L"font"].array.size()>limits.files)
             detail::fail(ErrorCode::LimitExceeded, "source", "Lua skin module and source count limit exceeded");
         for (const auto& source : root[L"source"].array) {
             const auto id = key(source[L"id"]);
@@ -774,10 +830,49 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         }
 
         // Element definitions by id.
-        std::map<std::wstring, const J*> images, values, texts;
+        std::map<std::wstring, const J*> images, values, texts, sets, judges;
         for (const auto& item : root[L"image"].array) images[key(item[L"id"])] = &item;
+        for(const auto* field:{L"hiddenCover",L"liftCover"})
+            for(const auto& item:root[field].array)images[key(item[L"id"])]=&item;
         for (const auto& item : root[L"value"].array) values[key(item[L"id"])] = &item;
+        for (const auto& item : root[L"floatvalue"].array) values[key(item[L"id"])] = &item;
         for (const auto& item : root[L"text"].array) texts[key(item[L"id"])] = &item;
+        for (const auto& item : root[L"imageset"].array) sets[key(item[L"id"])] = &item;
+        for (const auto& item : root[L"judge"].array) judges[key(item[L"id"])] = &item;
+        std::map<std::wstring,std::pair<std::string,std::string>> fonts;
+        for(const auto& font:root[L"font"].array){
+            const auto id=key(font[L"id"]);
+            if(id.empty())continue;
+            const auto path=lua?lua->asset(font):resolveSource(base,font[L"path"].string,pathDefaults);
+            if(path.empty()||(extension(path)!=L".ttf"&&extension(path)!=L".otf"))continue;
+            try {
+                auto bytes=std::make_shared<Bytes>(lua?lua->readAsset(path):readBoundedBytes(path,limits.fileBytes));
+                const auto family=fontFamily(*bytes);
+                if(family.empty())continue;
+                const auto resourceId="font-"+std::to_string(fonts.size());
+                const auto name="assets/fonts/"+resourceId+utf8(extension(path));
+                if(!fonts.try_emplace(id,resourceId,family).second)continue;
+                package.resources.emplace(resourceId,SkinResource{resourceId,name,ResourceKind::Font,bytes});
+                m.resourcePaths.emplace(resourceId,ResourcePath{name,true});
+            }catch(const detail::Failure& failure){notes.push_back("font skipped: "+failure.error.message);}
+        }
+        const auto atlas=[&](const J& def)->std::optional<SkinAtlas>{
+            const auto resource=sourceIds.find(key(def[L"src"]));
+            if(resource==sourceIds.end())return {};
+            const auto& asset=package.resources.at(resource->second);
+            const auto x=def[L"x"].num(),y=def[L"y"].num();
+            const auto w=def[L"w"].num(-1),h=def[L"h"].num(-1);
+            const auto columns=std::max(1,integer(def[L"divx"],1)),rows=std::max(1,integer(def[L"divy"],1));
+            if(std::int64_t(columns)*rows>4096)return {};
+            const auto cw=std::floor((w<=0?asset.width-x:w)/columns),ch=std::floor((h<=0?asset.height-y:h)/rows);
+            if(x<0||y<0||cw<1||ch<1||x+cw*columns>asset.width||y+ch*rows>asset.height)return {};
+            return SkinAtlas{resource->second,{x,y,cw,ch},unsigned(columns),unsigned(rows),
+                std::clamp(def[L"cycle"].num()/1000.,0.,3600.),integer(def[L"timer"])};
+        };
+        const auto imageAtlas=[&](const std::wstring& id)->std::optional<SkinAtlas>{
+            const auto found=images.find(id);
+            return found==images.end()?std::nullopt:atlas(*found->second);
+        };
         const auto noteImage = [&](const std::wstring& imageId) -> std::optional<PlayNoteImage> {
             if (imageId.empty()) return {};
             const auto image = images.find(imageId);
@@ -809,8 +904,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             field.judgeY = height - y;
             const auto& sizes = noteSet[L"size"].array;
             const auto modernLongBody = !noteSet[L"lnbodyActive"].array.empty();
+            const bool modernHcn=!noteSet[L"hcnbodyActive"].array.empty();
             const std::array partFields{L"note", L"lnstart", modernLongBody ? L"lnbody" : L"lnactive",
-                L"lnend", L"mine", L"lnstart", modernLongBody ? L"lnbodyActive" : L"lnbody", L"lnend"};
+                L"lnend", L"mine", L"lnstart", modernLongBody ? L"lnbodyActive" : L"lnbody", L"lnend",
+                L"hcnstart",modernHcn?L"hcnbody":L"hcnactive",L"hcnend",modernHcn?L"hcnbodyActive":L"hcnbody",
+                modernHcn?L"hcnbodyMiss":L"hcnreactive",modernHcn?L"hcnbodyReactive":L"hcndamage"};
             for (std::size_t index = 0; index < rects.size(); ++index) {
                 // Beatoraja stores keys 1–7 then scratch, regardless of the visual ordering.
                 auto& lane = field.lanes[(index + 1) % field.lanes.size()];
@@ -825,6 +923,19 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 lane.noteHeight = index < sizes.size() ? sizes[index].num(0) : tap ? tap->source.height : 0;
                 if (lane.noteHeight < 0 || lane.noteHeight > h) return {};
             }
+            constexpr std::array markerNames{L"group",L"bpm",L"stop",L"time"};
+            for(std::size_t kind=0;kind<markerNames.size();++kind){
+                for(const auto& marker:noteSet[markerNames[kind]].array){
+                    if(field.markers[kind].size()>=8)break;
+                    const auto image=noteImage(key(marker[L"id"]));
+                    const auto geometry=frames(marker[L"dst"]);
+                    if(!image||geometry.empty())continue;
+                    const auto& f=geometry.front();
+                    if(f.w<=0||f.h<=0||f.w>width||f.h>height||std::abs(f.x)>width||std::abs(f.y)>height)continue;
+                    field.markers[kind].push_back({*image,{f.x,height-f.y-f.h-field.judgeY,f.w,f.h},
+                        static_cast<float>(std::clamp(f.a/255.,0.,1.))});
+                }
+            }
             return field;
         };
 
@@ -834,7 +945,48 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         std::set<std::string> skippedIds;
         int index = 0;
         bool hasBgaViewport = false;
-        for (const auto& destination : root[L"destination"].array) {
+        struct Destination {J fields;int grade=-1,group=-1;bool combo{},shift{};int parentDraw{};};
+        std::vector<Destination> destinations;
+        int judgeGroup=0;
+        for(const auto& parent:root[L"destination"].array){
+            if(destinations.size()>=limits.elements)break;
+            const auto found=judges.find(key(parent[L"id"]));
+            if(found==judges.end()){destinations.push_back({parent});continue;}
+            if(integer((*found->second)[L"index"])!=0)continue;
+            const auto& judgement=*found->second;
+            const auto& labels=judgement[L"images"].array;
+            const auto& numbers=judgement[L"numbers"].array;
+            for(int grade=0;grade<7&&std::size_t(grade)<labels.size();++grade){
+                if(key(labels[grade][L"id"]).empty())continue;
+                const auto add=[&](J child,bool combo) {
+                    if(child.type!=T::Object||destinations.size()>=limits.elements)return;
+                    auto& ops=child.object[L"op"];ops.type=T::Array;
+                    ops.array.insert(ops.array.end(),parent[L"op"].array.begin(),parent[L"op"].array.end());
+                    if(parent[L"draw"].type==T::Boolean&&!parent[L"draw"].boolean)return;
+                    if(child[L"timer"].type==T::Null){
+                        if(parent[L"timer"].type!=T::Null)child.object[L"timer"]=parent[L"timer"];
+                        else {auto& timer=child.object[L"timer"];timer.type=T::Number;timer.number=46;}
+                    }
+                    if(combo&&!labels[grade][L"dst"].array.empty()){
+                        const auto& origin=labels[grade][L"dst"].array.front();
+                        for(auto& frame:child.object[L"dst"].array){
+                            for(const auto* axis:{L"x",L"y"}){
+                                auto at=frame.object.find(axis);
+                                if(at!=frame.object.end())at->second.number+=origin[axis].num();
+                            }
+                        }
+                    }
+                    destinations.push_back({std::move(child),grade,judgeGroup,combo,judgement[L"shift"].boolean,
+                        package.lua?luaCallback(parent[L"draw"]):0});
+                };
+                if((grade<3||grade==6)&&std::size_t(grade)<numbers.size()&&!key(numbers[grade][L"id"]).empty())
+                    add(numbers[grade],true);
+                add(labels[grade],false);
+            }
+            ++judgeGroup;
+        }
+        for (const auto& entry : destinations) {
+            const auto& destination=entry.fields;
             const auto id = key(destination[L"id"]);
             const auto note = [&](const std::string& why) { if (skippedIds.insert(utf8(id) + why).second) notes.push_back(utf8(id) + ": " + why); };
             if (screen.elements.size() >= limits.elements) { note("element limit reached"); break; }
@@ -842,7 +994,10 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             // Option conditions: custom options (900-999) are evaluated; game-state options are ignored (treated as true).
             bool visible = true;
             LuaElementCallbacks callbacks;
+            auto visual=std::make_shared<BeatorajaLayer>();
+            visual->judge=entry.grade;visual->judgeGroup=entry.group;visual->shiftJudge=!entry.combo&&entry.shift;
             const auto callback=[&](const J& value){return package.lua?luaCallback(value):0;};
+            if(entry.parentDraw)callbacks.conditions.push_back(entry.parentDraw);
             if(const auto draw=callback(destination[L"draw"]);draw)callbacks.conditions.push_back(draw);
             if(destination[L"draw"].type==T::Boolean&&!destination[L"draw"].boolean)continue;
             for (const auto& op : destination[L"op"].array) {
@@ -850,6 +1005,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 const int value = integer(op);
                 if ((value >= 900 && value < 1000) || (value <= -900 && value > -1000))
                     visible &= value > 0 ? includes.selected.contains(value) : !includes.selected.contains(-value);
+                else if(value&&beatorajaOption({},value).has_value())visual->conditions.push_back(value);
             }
             if (!visible) continue;
 
@@ -862,7 +1018,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             if (keyframes.empty()) { note("no dst keyframes"); continue; }
             callbacks.timer=callback(destination[L"timer"]);
             const int timer = integer(destination[L"timer"], 0);
-            if (timer != 0 && timer != 40 && timer != 41 && timer != 46) { note("event timer " + std::to_string(timer) + " is not supported"); continue; }
+            if (timer!=0&&std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),timer)==beatorajaTimerIds.end()) {
+                note("event timer " + std::to_string(timer) + " is not supported");continue;
+            }
 
             SkinElement e;
             e.id = "bj-" + std::to_string(index);
@@ -874,8 +1032,40 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 e.id = "play-bga-viewport";
                 e.kind = ElementKind::Box;
                 e.boxMode = "solid";
+            } else if(id==key(root[L"gauge"][L"id"])&&!id.empty()){
+                const auto& gauge=root[L"gauge"];
+                visual->kind=BeatorajaLayer::Kind::Gauge;
+                visual->atlases.resize(36);
+                visual->segments=std::clamp(integer(gauge[L"parts"],50),1,256);
+                visual->range=std::clamp(integer(gauge[L"range"],3),0,32);
+                visual->gaugeAnimation=std::clamp(integer(gauge[L"type"]),0,3);
+                visual->cycle=std::clamp(gauge[L"cycle"].num(33)/1000.,.001,10.);
+                const auto& nodes=gauge[L"nodes"].array;
+                for(std::size_t i=0;i<nodes.size()&&i<36;++i)
+                    if(const auto sprite=imageAtlas(key(nodes[i]));sprite)
+                        for(const auto slot:gaugeSlots(nodes.size(),i))visual->atlases[slot]=*sprite;
+                if(std::none_of(visual->atlases.begin(),visual->atlases.end(),[](const auto& sprite){return !sprite.resource.empty();})){
+                    note("unsupported or empty gauge nodes");continue;
+                }
+                e.kind=ElementKind::Box;
+            } else if(const auto set=sets.find(id);set!=sets.end()){
+                const auto& def=*set->second;
+                visual->kind=BeatorajaLayer::Kind::ImageSet;
+                visual->ref=integer(def[L"ref"],-1);
+                callbacks.value=callback(def[L"value"]);
+                for(const auto& asset:def[L"images"].array){
+                    if(visual->atlases.size()>=256)break;
+                    visual->atlases.push_back(imageAtlas(key(asset)).value_or(SkinAtlas{}));
+                }
+                if(visual->atlases.empty())continue;
+                e.kind=ElementKind::Box;
             } else if (const auto image = images.find(id); image != images.end()) {
                 const J& def = *image->second;
+                for(const auto* field:{L"hiddenCover",L"liftCover"})
+                    if(std::any_of(root[field].array.begin(),root[field].array.end(),[&](const auto& cover){return &cover==&def;}))
+                        visual->cover=std::wstring_view(field)==L"hiddenCover"?1:2;
+                visual->coverLine=def[L"disapearLine"].num(-1);
+                visual->linkLift=def[L"isDisapearLineLinkLift"].type==T::Null?visual->cover==1:def[L"isDisapearLineLinkLift"].boolean;
                 const auto resource = sourceIds.find(key(def[L"src"]));
                 if (resource == sourceIds.end()) { note("image source missing"); continue; }
                 const auto& r = package.resources.at(resource->second);
@@ -890,16 +1080,15 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 e.source = source;
                 const int cycle = integer(def[L"cycle"]);
                 const int imageTimer = integer(def[L"timer"], -1);
-                const bool supportedTimer = imageTimer == -1 || imageTimer == 0 || imageTimer == 40 || imageTimer == 41 || imageTimer == 46;
+                const bool supportedTimer=imageTimer<=0||std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),imageTimer)!=beatorajaTimerIds.end();
                 const auto count = static_cast<std::int64_t>(divx) * divy;
                 int columns = divx, rows = divy;
                 const int variants = integer(def[L"len"], 1);
-                if (variants > 1) {
-                    note("sprite uses the first image variant");
-                    // Variants can start or end partway through a row. Keep the first frame.
-                    columns = rows = 1;
+                if(variants>1){
+                    if(count<=4096&&count%variants==0){visual->variantFrames=static_cast<int>(count/variants);visual->ref=integer(def[L"ref"],-1);}
+                    else {columns=rows=1;note("invalid image variant grid");}
                 }
-                if (columns * std::int64_t(rows) > 1 && cycle > 0) {
+                if (columns * std::int64_t(rows) > 1 && (cycle > 0||visual->variantFrames)) {
                     if (!supportedTimer || count > 4096 || sx + source.width * divx > r.width ||
                         sy + source.height * divy > r.height) {
                         note("unsupported sprite timer or atlas grid; using the first frame");
@@ -907,23 +1096,37 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                         e.kind = ElementKind::Sprite;
                         e.sprite = SpriteGrid{static_cast<unsigned>(source.width), static_cast<unsigned>(source.height),
                                               static_cast<unsigned>(columns), static_cast<unsigned>(rows)};
-                        e.spritePlayback = SpritePlayback{cycle / 1000.0, std::max(0, imageTimer)};
+                        e.spritePlayback = SpritePlayback{std::max(.001,cycle / 1000.0), std::max(0, imageTimer)};
+                        visual->cycle=std::max(0,cycle)/1000.;
                         callbacks.spriteTimer=callback(def[L"timer"]);
                     }
                 }
             } else if (const auto value = values.find(id); value != values.end()) {
                 const J& def = *value->second;
                 callbacks.value=callback(def[L"value"]);
-                const auto binding = numberBinding(integer(def[L"ref"], -1));
+                const bool decimal=def[L"fketa"].type!=T::Null||def[L"iketa"].type!=T::Null;
+                const auto ref=integer(def[L"ref"],-1);
+                const auto binding = entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref);
                 if (!*binding&&!callbacks.value) { note("number ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
                 e.kind = ElementKind::Number;
                 e.binding = binding;
                 e.defaultValue = std::int64_t{0};
-                const int digits = std::clamp(integer(def[L"digit"], 0), 0, 32);
+                const int digits=decimal?std::clamp(integer(def[L"iketa"],3),1,16):
+                    std::clamp(integer(def[L"digit"],0),0,32);
+                e.numberFormat.decimals=decimal?std::clamp(integer(def[L"fketa"]),0,9):0;
                 if (integer(def[L"zeropadding"], 0) > 0) e.numberFormat.minDigits = static_cast<unsigned>(digits);
                 const int align = integer(def[L"align"], 0);
                 e.textStyle.align = align == 1 ? TextAlign::Left : align == 2 ? TextAlign::Center : TextAlign::Right;
-                note("number digits use a system font instead of digit images");
+                const auto digitAtlas=atlas(def);
+                if(digitAtlas&&digitAtlas->columns*digitAtlas->rows>=10&&digits){
+                    visual->kind=BeatorajaLayer::Kind::Digits;
+                    visual->atlases.push_back(*digitAtlas);
+                    visual->digits=digits;visual->align=align;visual->padding=integer(def[L"zeropadding"],integer(def[L"padding"]));
+                    visual->spacing=std::clamp(def[L"space"].num(),-10000.,10000.);
+                    visual->gain=std::clamp(def[L"gain"].num(1),-1e6,1e6);
+                    visual->signedDigits=def[L"isSignvisible"].boolean;
+                    callbacks.spriteTimer=callback(def[L"timer"]);
+                }else note("number digits use a system font instead of digit images");
             } else if (const auto text = texts.find(id); text != texts.end()) {
                 const J& def = *text->second;
                 callbacks.value=callback(def[L"value"]);
@@ -933,6 +1136,10 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 e.kind = ElementKind::Text;
                 e.binding = binding;
                 e.text = utf8(constant.size() > 4000 ? constant.substr(0, 4000) : constant);
+                if(const auto font=fonts.find(key(def[L"font"]));font!=fonts.end()){
+                    e.resource=font->second.first;e.textStyle.font=font->second.second;
+                }
+                if(const auto size=integer(def[L"size"]);size>0)e.textStyle.fontSize=std::clamp(size,1,256);
                 const int align = integer(def[L"align"], 0);
                 e.textStyle.align = align == 1 ? TextAlign::Center : align == 2 ? TextAlign::Right : TextAlign::Left;
             } else {
@@ -940,11 +1147,26 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 continue;
             }
 
+            Frame offset{};
+            offset.a=0;
+            const auto applyOffset=[&](int id){
+                if(!id)return;
+                for(const auto& declared:root[L"offset"].array){
+                    if(integer(declared[L"id"])!=id)continue;
+                    const auto& configured=settings[L"offset"][declared[L"name"].string];
+                    const auto read=[&](const wchar_t* axis){return declared[axis].boolean?std::clamp(configured[axis].num(),-1000000.,1000000.):0.;};
+                    offset.x+=read(L"x");offset.y+=read(L"y");offset.w+=read(L"w");offset.h+=read(L"h");
+                    offset.angle+=read(L"r");offset.a+=read(L"a");
+                    break;
+                }
+            };
+            applyOffset(integer(destination[L"offset"]));
+            for(const auto& offsetId:destination[L"offsets"].array)applyOffset(integer(offsetId));
             // beatoraja uses a bottom-left origin; Soluthm uses top-left.
             const auto place = [&](const Frame& f, double& x, double& y, double& w, double& h) {
-                x = f.x; w = f.w; h = f.h;
+                x=f.x+offset.x;w=f.w+offset.w;h=f.h+offset.h;
                 if (w < 0) { x += w; w = -w; }
-                double bottom = f.y;
+                double bottom=f.y+offset.y;
                 if (h < 0) { bottom += h; h = -h; }
                 y = height - bottom - h;
             };
@@ -961,35 +1183,39 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 ++index;
                 continue;
             }
-            e.opacity = std::clamp(first.a / 255.0, 0.0, 1.0);
+            e.opacity=std::clamp((first.a+offset.a)/255.,0.,1.);
             e.tint = {channel(first.r), channel(first.g), channel(first.b), 255};
-            e.rotation = first.angle;
+            e.rotation=-first.angle-offset.angle;
+            visual->linear=integer(destination[L"filter"])!=0;
+            visual->blend=integer(destination[L"blend"]);
+            visual->flipX=first.w<0;visual->flipY=first.h<0;
+            constexpr double pivotX[]{.5,0,.5,1,0,.5,1,0,.5,1};
+            constexpr double pivotY[]{.5,1,1,1,.5,.5,.5,0,0,0};
+            const auto pivot=std::clamp(integer(destination[L"center"]),0,9);
+            visual->pivotX=pivotX[pivot];visual->pivotY=pivotY[pivot];
             if (e.kind == ElementKind::Text || e.kind == ElementKind::Number) {
-                e.textStyle.fontSize = static_cast<unsigned>(std::clamp(e.height * 0.85, 1.0, 256.0));
+                if(e.textStyle.fontSize==32)e.textStyle.fontSize=static_cast<unsigned>(std::clamp(e.height*.85,1.,256.));
                 e.textStyle.verticalAlign = TextVerticalAlign::Center;
             }
 
-            // Keyframes -> x/y/opacity animation tracks (size changes are not animated).
             const double duration = keyframes.back().time / 1000.0;
             if (keyframes.size() > 1 && duration > 0 && duration <= 3600) {
                 std::map<std::wstring, std::vector<std::pair<double, double>>> tracks;
-                bool sizeChanges = false;
                 for (const auto& f : keyframes) {
                     double x, y, w, h;
                     place(f, x, y, w, h);
-                    sizeChanges |= std::abs(w - e.width) > 0.5 || std::abs(h - e.height) > 0.5;
                     const double t = std::clamp(f.time / 1000.0, 0.0, duration);
-                    for (auto [name, v] : {std::pair{L"x", x}, std::pair{L"y", y}, std::pair{L"opacity", std::clamp(f.a / 255.0, 0.0, 1.0)}}) {
+                    for(auto [name,v]:{std::pair{L"x",x},std::pair{L"y",y},std::pair{L"width",w},std::pair{L"height",h},
+                        std::pair{L"rotation",-f.angle-offset.angle},std::pair{L"red",f.r/255.},std::pair{L"green",f.g/255.},
+                        std::pair{L"blue",f.b/255.},std::pair{L"opacity",std::clamp((f.a+offset.a)/255.,0.,1.)}}){
                         auto& keys = tracks[name];
                         if (!keys.empty() && t <= keys.back().first) keys.back().second = v; // same time: last value wins
                         else keys.emplace_back(t, v);
                     }
                 }
-                if (sizeChanges) note("size animation is not supported");
                 auto& list = e.extensions.object[L"animations"];
                 e.extensions.type = T::Object;
                 list.type = T::Array;
-                const bool loop = timer == 0 && !callbacks.timer && integer(destination[L"loop"], -1) >= 0;
                 for (auto& [name, keys] : tracks) {
                     if (std::all_of(keys.begin(), keys.end(), [&](const auto& k) { return std::abs(k.second - keys.front().second) < 1e-6; })) continue;
                     if (keys.size() > 256) keys.resize(256);
@@ -999,7 +1225,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                     text.string = L"bj-" + std::to_wstring(index) + L"-" + name; set(L"id", text);
                     text.string = name; set(L"property", text);
                     J number; number.type = T::Number; number.number = duration; set(L"duration", number);
-                    J flag; flag.type = T::Boolean; flag.boolean = loop; set(L"loop", flag);
+                    const int acc=keyframes.front().time>=0&&!destination[L"dst"].array.empty()?integer(destination[L"dst"].array.front()[L"acc"]):0;
+                    if(acc>=1&&acc<=3){text.string=acc==1?L"ease-in":acc==2?L"ease-out":L"step";set(L"easing",text);}
                     J array; array.type = T::Array;
                     for (const auto& [time, v] : keys) {
                         J k; k.type = T::Object;
@@ -1015,7 +1242,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 if (list.array.empty()) { e.extensions = {}; }
                 else if (list.array.size() > 64) list.array.resize(64);
             }
-            if (timer != 0||callbacks.timer) {
+            {
                 e.extensions.type = T::Object;
                 const auto setNumber = [&](const wchar_t* name, double number) {
                     auto& field = e.extensions.object[name];
@@ -1030,6 +1257,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             // Preserve the note object's position in destination order for both render paths.
             if (screen.playfield) e.afterPlayfield = true;
             if(callbacks.value||callbacks.timer||callbacks.spriteTimer||!callbacks.conditions.empty())e.lua=std::move(callbacks);
+            e.beatoraja=std::move(visual);
             screen.elements.push_back(std::move(e));
             ++index;
         }

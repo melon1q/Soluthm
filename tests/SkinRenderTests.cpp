@@ -14,6 +14,59 @@ using namespace skin_test;
 using namespace soluthm::skin;
 using Microsoft::WRL::ComPtr;
 namespace {
+void verifyBeatorajaPlayObjects(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    const auto path=output/"play-objects.json";
+    save(output/"play-objects.png",Bytes{0,0,255,255,0,255,0,255,255,255,255,255,255,0,0,255,
+        255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255},10,1);
+    std::ofstream(path)<<R"({
+        "type":0,"w":320,"h":180,
+        "source":[{"id":0,"path":"play-objects.png"}],
+        "image":[{"id":"red","src":0,"x":0,"w":1,"h":1},{"id":"green","src":0,"x":1,"w":1,"h":1},
+                 {"id":"white","src":0,"x":2,"w":1,"h":1}],
+        "value":[{"id":"digits","src":0,"w":10,"h":1,"divx":10,"digit":2,"ref":101}],
+        "imageset":[{"id":"variant","ref":104,"images":["red","green"]}],
+        "judge":[{"id":"judge","index":0,"images":[{}, {}, {"id":"green","dst":[{"x":20,"y":140,"w":20,"h":12}]}]}],
+        "gauge":{"id":"gauge","nodes":["green","green","red","red"],"parts":4,"type":3},
+        "destination":[
+            {"id":"judge"},
+            {"id":"digits","dst":[{"x":60,"y":140,"w":10,"h":12}]},
+            {"id":"gauge","dst":[{"x":100,"y":140,"w":80,"h":12}]},
+            {"id":"variant","op":[33],"dst":[{"x":200,"y":140,"w":15,"h":12}]},
+            {"id":"white","timer":41,"loop":500,"dst":[
+                {"time":100,"x":5,"y":100,"w":10,"h":12,"r":255,"g":0,"b":0},
+                {"time":900,"x":85,"w":30,"r":0,"g":255}]},
+            {"id":"white","dst":[{"x":220,"y":100,"w":20,"h":12}]},
+            {"id":"green","blend":4,"dst":[{"x":225,"y":100,"w":10,"h":12}]}
+        ]
+    })";
+    const auto loaded=beatoraja::convert(path);
+    require(bool(loaded.loaded),"load Beatoraja gameplay objects");
+    Surface surface(320,180,driver,true);
+    SkinRenderer renderer;
+    require(!renderer.prepare(loaded.loaded.package,ScreenKind::Play,surface.target.Get()),"prepare Beatoraja gameplay objects");
+    SkinDataProvider provider;
+    auto render=[&](int autoplay,double elapsed){
+        provider.beginFrame(ScreenKind::Play);
+        BeatorajaPlayState state;state.autoplay=autoplay;state.judgement=2;state.gauge=50;state.border=80;state.gaugeType=2;
+        provider.setBeatorajaPlay(state);
+        provider.set(BindingId::PlayExScore,std::int64_t{13});provider.set(BindingId::PlayCombo,std::int64_t{1});
+        provider.endFrame();
+        renderer.setBeatorajaTimerAges({-1,elapsed,.01});
+        require(!renderer.update(&provider.snapshot()),"update Beatoraja gameplay objects");
+        return surface.render(renderer);
+    };
+    auto pixels=render(0,.05);
+    const auto channel=[&](int x,int y,int channel){return pixels[(y*320+x)*4+channel];};
+    require(channel(25,32,1)==255,"judge displays the image for the current grade");
+    require(channel(65,32,1)==255&&channel(75,32,0)==255,"two digits use atlas cells");
+    require(channel(110,32,1)==255&&channel(170,32,2)==255,"gauge draws filled and empty segments");
+    require(channel(205,32,1)==0&&channel(8,72,2)==0,"live option and first keyframe hide sprites");
+    require(channel(222,72,2)==255&&channel(229,72,2)==0&&channel(229,72,1)==255,"multiply affects only the sprite bounds");
+    pixels=render(1,1.1);
+    require(channel(205,32,1)==255,"imageset renders by live value and option");
+    require(channel(72,72,1)>175&&channel(72,72,2)>0,"animation loops from its authored partial-loop point and interpolates RGB");
+}
+
 void verifyLuaCallbacks(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
     const auto path=output/"callbacks.luaskin";
     save(output/"callback-pixel.png",Bytes{255,255,255,255},1,1);
@@ -140,6 +193,7 @@ int wmain(int argc,wchar_t** argv) {
         if(!preview){
             verifyOverlayPassCache(output,driver);
             verifyLuaCallbacks(output,driver);
+            verifyBeatorajaPlayObjects(output,driver);
         }
         if(preview) {
             loaded.package=authored;

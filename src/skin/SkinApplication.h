@@ -21,6 +21,9 @@ public:
     bool hasBox(std::string_view mode,ScreenKind screen=ScreenKind::Select) const noexcept;
     void updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height,ScreenKind screen=ScreenKind::Select) noexcept;
     void emit(std::string_view event) noexcept;
+    void setBeatorajaTimer(int id,bool enabled,bool restart=false) noexcept;
+    bool isBeatoraja() const noexcept;
+    bool hasBeatorajaHiddenCover() const noexcept;
     void setAnimationPaused(bool paused) noexcept;
     void enterScreen(ScreenKind screen) noexcept;
     void setGearState(const SkinGearState& state) noexcept;

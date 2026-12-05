@@ -5,6 +5,7 @@
 #include "SkinAnchors.h"
 #include "beatoraja/BeatorajaSkin.h"
 #include <d3d11.h>
+#include <d2d1_1.h>
 #include <wrl/client.h>
 #include <array>
 #include <algorithm>
@@ -122,7 +123,7 @@ struct Surface {
     ComPtr<ID2D1Factory> factory;ComPtr<ID2D1RenderTarget> target;
     int width{},height{};
     ~Surface(){GdiFlush();if(context){context->ClearState();context->Flush();}}
-    void create(int w,int h) {
+    void create(int w,int h,bool modern) {
         if(w<=0||h<=0||w>8192||h>8192||std::uint64_t(w)*h>(16u<<20))
             detail::fail(ErrorCode::LimitExceeded,"skin application","Overlay viewport exceeds supported dimensions");
         auto result=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context);
@@ -133,6 +134,17 @@ struct Surface {
         d.BindFlags=0;d.Usage=D3D11_USAGE_STAGING;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         check(device->CreateTexture2D(&d,nullptr,&staging),"Cannot create overlay staging surface");
         ComPtr<IDXGISurface> surface;check(texture.As(&surface),"Cannot get overlay DXGI surface");
+        if(modern){
+            ComPtr<IDXGIDevice> dxgi;ComPtr<ID2D1Device> graphics;
+            ComPtr<ID2D1DeviceContext> drawing;ComPtr<ID2D1Bitmap1> bitmap;
+            if(SUCCEEDED(device.As(&dxgi))&&SUCCEEDED(D2D1CreateDevice(dxgi.Get(),nullptr,&graphics))&&
+               SUCCEEDED(graphics->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&drawing))&&
+               SUCCEEDED(drawing->CreateBitmapFromDxgiSurface(surface.Get(),
+                D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET|D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                    D2D1::PixelFormat(d.Format,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap))){
+                drawing->SetTarget(bitmap.Get());target=drawing;width=w;height=h;return;
+            }
+        }
         check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()),"Cannot create overlay factory");
         check(factory->CreateDxgiSurfaceRenderTarget(surface.Get(),D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
             D2D1::PixelFormat(d.Format,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&target),"Cannot create overlay target");
@@ -186,7 +198,7 @@ struct SkinApplication::Impl {
     std::uint64_t readbacks{};
     int attemptedWidth{},attemptedHeight{};
     void resize(int w,int h) {
-        auto next=std::make_unique<Surface>();next->create(w,h);
+        auto next=std::make_unique<Surface>();next->create(w,h,package->beatoraja);
         std::array<std::unique_ptr<SkinRenderer>,6> prepared;
         for(const auto& [kind,screen]:package->screens) {
             (void)screen;auto renderer=std::make_unique<SkinRenderer>();
@@ -249,6 +261,20 @@ void SkinApplication::emit(std::string_view event) noexcept {
     for(auto& r:impl_->renderers)if(r)r->emit(event);
     impl_->gpu.emit(event);
 }
+void SkinApplication::setBeatorajaTimer(int id,bool enabled,bool restart) noexcept {
+    if(!isBeatoraja())return;
+    const auto it=std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),id);
+    if(it==beatorajaTimerIds.end())return;
+    auto& timer=impl_->beatorajaTimers[it-beatorajaTimerIds.begin()];
+    if(!enabled)timer.reset();
+    else if(!timer||restart)timer=impl_->beatorajaNow();
+}
+bool SkinApplication::isBeatoraja() const noexcept {return impl_&&impl_->package->beatoraja;}
+bool SkinApplication::hasBeatorajaHiddenCover() const noexcept {
+    const auto* layout=isBeatoraja()?screenLayout(ScreenKind::Play):nullptr;
+    return layout&&std::any_of(layout->elements.begin(),layout->elements.end(),
+        [](const auto& element){return element.beatoraja&&element.beatoraja->cover==1;});
+}
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
 void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->invalidateOverlays();}}
@@ -273,7 +299,11 @@ bool SkinApplication::hasExternalGear() const noexcept { return impl_ && impl_->
 bool SkinApplication::ownsJudgement() const noexcept {
     if(!impl_||impl_->gpuFailed||impl_->cpuFailed)return false;
     const auto screen=impl_->package->screens.find(ScreenKind::Play);if(screen==impl_->package->screens.end())return false;
-    return std::any_of(screen->second.elements.begin(),screen->second.elements.end(),[](const SkinElement& e){return e.kind==ElementKind::Text&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo")&&(e.hud.images()||(e.visible&&e.opacity>0&&e.tint.a>0));});
+    return std::any_of(screen->second.elements.begin(),screen->second.elements.end(),[](const SkinElement& e){
+        return (e.beatoraja&&e.beatoraja->judge>=0&&(e.kind==ElementKind::Image||e.kind==ElementKind::Sprite))||
+            (e.kind==ElementKind::Text&&(e.binding=="play.judgement"||e.binding=="play.judgementCombo")&&
+             (e.hud.images()||(e.visible&&e.opacity>0&&e.tint.a>0)));
+    });
 }
 int SkinApplication::selectShortcutAt(double x,double y,int width,int height) const noexcept {
     if(!impl_||width<=0||height<=0)return -1;

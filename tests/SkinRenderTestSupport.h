@@ -1,6 +1,7 @@
 #pragma once
 #include "skin/SkinRenderer.h"
 #include <d3d11.h>
+#include <d2d1_1.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <iostream>
@@ -17,7 +18,7 @@ struct Surface {
     ComPtr<ID3D11Device> device;ComPtr<ID3D11DeviceContext> context;
     ComPtr<ID3D11Texture2D> texture,staging;ComPtr<ID2D1Factory> factory;ComPtr<ID2D1RenderTarget> target;
     unsigned width,height;
-    Surface(unsigned w,unsigned h,D3D_DRIVER_TYPE driver):width(w),height(h) {
+    Surface(unsigned w,unsigned h,D3D_DRIVER_TYPE driver,bool modern=false):width(w),height(h) {
         hr(D3D11CreateDevice(nullptr,driver,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context));
         D3D11_TEXTURE2D_DESC d{};d.Width=w;d.Height=h;d.MipLevels=1;d.ArraySize=1;
         d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.SampleDesc.Count=1;d.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
@@ -25,6 +26,16 @@ struct Surface {
         d.BindFlags=0;d.Usage=D3D11_USAGE_STAGING;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         hr(device->CreateTexture2D(&d,nullptr,&staging));
         ComPtr<IDXGISurface> surface;hr(texture.As(&surface));
+        if(modern){
+            ComPtr<IDXGIDevice> dxgi;hr(device.As(&dxgi));
+            ComPtr<ID2D1Device> drawing;hr(D2D1CreateDevice(dxgi.Get(),nullptr,&drawing));
+            ComPtr<ID2D1DeviceContext> context;hr(drawing->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE,&context));
+            ComPtr<ID2D1Bitmap1> bitmap;
+            hr(context->CreateBitmapFromDxgiSurface(surface.Get(),D2D1::BitmapProperties1(
+                D2D1_BITMAP_OPTIONS_TARGET|D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                D2D1::PixelFormat(d.Format,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap));
+            context->SetTarget(bitmap.Get());target=context;return;
+        }
         hr(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf()));
         hr(factory->CreateDxgiSurfaceRenderTarget(surface.Get(),D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
             D2D1::PixelFormat(d.Format,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&target));
