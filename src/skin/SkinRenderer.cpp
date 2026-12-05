@@ -577,7 +577,8 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         for(std::size_t elementIndex=0;elementIndex<layout.elements.size();++elementIndex) {
             auto e=layout.elements[elementIndex];
             if(screen==ScreenKind::Play&&e.id=="play-bga-viewport")continue;
-            if(screen==ScreenKind::Play&&e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
+            // Native skins only: imported (beatoraja) layouts are absolute and never follow the engine gear.
+            if(screen==ScreenKind::Play&&!e.beatoraja&&e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
                 const auto& center=e.extensions[L"gearLayouts"][L"center"];
                 const double x=center[L"x"].num(e.x)+e.width/2,y=center[L"y"].num(e.y);
                 if(x>=682&&x<=1238&&y>=0&&y<1080){e.extensions.type=bms::JsonValue::Type::Object;auto& follow=e.extensions.object[L"followGear"];follow.type=bms::JsonValue::Type::Boolean;follow.boolean=true;}
@@ -821,6 +822,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             }
         }
         const auto drawBitmap=[&](const SkinRect& destination,float opacity,D2D1_BITMAP_INTERPOLATION_MODE interpolation){
+            if(!layer.bitmap)return; // e.g. an empty text raster; D2D dereferences a null bitmap
             if(layer.rounded){auto params=D2D1::LayerParameters();params.geometricMask=layer.rounded.Get();params.maskTransform=D2D1::Matrix3x2F::Scale(float(destination.width/layer.roundedWidth),float(destination.height/layer.roundedHeight))*D2D1::Matrix3x2F::Translation(float(destination.x),float(destination.y));t->PushLayer(params,layer.roundedLayer.Get());}
             t->DrawBitmap(layer.bitmap.Get(),rect(destination),opacity,interpolation,&source);
             if(layer.rounded)t->PopLayer();
@@ -857,7 +859,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         std::optional<D2D1_RECT_F> cover;
         const auto base=layerBase(layer,anchors,cover);
         HUD_SCOPE_IF(HudLayer,foreground);
-        if(impl_->screen==ScreenKind::Play&&!layer.hud&&!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
+        if(impl_->screen==ScreenKind::Play&&!imported&&!layer.hud&&!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
             const auto& gear=impl_->gear;
             auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];
             if(layout.type==bms::JsonValue::Type::Object){d.x+=layout[L"x"].num(e.x)-e.x;d.y+=layout[L"y"].num(e.y)-e.y;}
@@ -877,7 +879,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         }
         double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity,dw=e.width,dh=e.height;
         double red=e.tint.r/255.,green=e.tint.g/255.,blue=e.tint.b/255.;
-        if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(hasModeGeometry){ax+=modeGeometry[L"x"].num(e.x)-e.x;ay+=modeGeometry[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
+        if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud&&!imported){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(hasModeGeometry){ax+=modeGeometry[L"x"].num(e.x)-e.x;ay+=modeGeometry[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
 
         if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const auto anchorView=bms::ui::viewport(impl_->anchorWidth,impl_->anchorHeight,impl_->resolution.width,impl_->resolution.height);const double anchorScale=anchorView.scale;const double ox=bms::ui::anchorOffset(anchors.x,anchorView.extraX),oy=bms::ui::anchorOffset(anchors.y,anchorView.extraY);ax=layer.hud?(impl_->anchorX-ox)/anchorScale-impl_->resolution.width/2:(impl_->anchorX-ox)/anchorScale-e.width/2-e.x;ay=(impl_->anchorY-oy)/anchorScale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}
         { HUD_SCOPE_IF(Animations,foreground);
