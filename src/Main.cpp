@@ -484,6 +484,13 @@ int beatorajaKeyMode(bms::ChartMode mode) {
     default:return -1;
     }
 }
+// Beatoraja per-key timer slot of an engine lane: side*10 + key (0 scratch, 1..9 keys); add it to the
+// 1P base id (bomb 50, hold 70, key on 100, key off 120, HCN 250/270). -1 when the lane has no slot.
+int beatorajaTimerSlot(int lane) {
+    if(lane<0||lane>=16)return -1;
+    if(gBeatorajaPlayMode==bms::ChartMode::PopnNine)return lane<9?lane+1:-1;
+    return lane<8?lane:10+(lane-8);
+}
 std::filesystem::path gLr2SkinSelectFile;
 std::filesystem::path gLr2KeyConfigFile;
 std::filesystem::path gLr2SoundSetFile;
@@ -1009,6 +1016,18 @@ int gSkinJudgementGrade=-1;
 int gBeatorajaJudgementLane=0;
 bool gBeatorajaMissed=false;
 double gBeatorajaLastGauge=-1;
+// Beatoraja play numbers the engine does not keep elsewhere: FAST/SLOW per grade (410-419, early first),
+// the last judgement's offset in ms (525, early positive as in beatoraja), and the visible-lane time
+// measured by the play renderer (312/313 and 1312-1327), cover share and lift (14/314, permille).
+std::array<std::array<int,2>,5> gBeatorajaEarlyLate{};
+int gBeatorajaJudgeOffsetMs=0;
+double gBeatorajaDurationMs=0,gBeatorajaUncovered=1;int gBeatorajaLiftPermille=0;
+double playbackTimingScale();
+// Time a note takes across `lanePixels` at `pixelsPerMs` of scroll, in song milliseconds. LR2's green
+// number is this x 0.6 (600 per second).
+double noteTransitMs(double lanePixels,double pixelsPerMs) {
+    return pixelsPerMs>0?lanePixels/pixelsPerMs/std::max(.01,playbackTimingScale()):0;
+}
 std::chrono::steady_clock::time_point gSkinJudgementAt{};
 int gSkinJudgementMode=-1,gSkinComboMode=-1;
 constexpr int ID_SKIN_JUDGEMENT_MODE=1050,ID_SKIN_COMBO_MODE=1051;
@@ -5222,11 +5241,97 @@ bool preparingSkinAnimated(){return gSkinApplication.animating()||gSkinApplicati
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
 void enterBeatorajaResultSkin() {enterBeatorajaResultSkinScreen();}
 void emitSoluthmSkinEvent(std::string_view event) {
-    if(event=="play.reset")gBeatorajaLastGauge=-1;
+    if(event=="play.reset"){gBeatorajaLastGauge=-1;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;}
     gSkinApplication.emit(event);
 }
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart) {gSkinApplication.setBeatorajaTimer(id,enabled,restart);}
 void setSoluthmSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
+// Beatoraja play numbers and play-only timers (docs/BeatorajaSkinSupport.md, "ref 매핑").
+void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const bms::Chart& chart,double bpm,double minBpm,double maxBpm) {
+    using namespace soluthm::skin;
+    const auto set=[&](BindingId id,double value){provider.set(id,static_cast<std::int64_t>(std::clamp(std::floor(value+1e-9),-1e9,1e9)));};
+    // Time: played and left of the chart, minutes and seconds.
+    const double elapsed=std::max(0.,gPlayhead),left=std::max(0.,chart.durationSeconds-gPlayhead);
+    set(BindingId::PlayElapsedMinute,std::floor(elapsed/60));set(BindingId::PlayElapsedSecond,std::fmod(std::floor(elapsed),60.));
+    set(BindingId::PlayRemainMinute,std::floor(left/60));set(BindingId::PlayRemainSecond,std::fmod(std::floor(left),60.));
+    const bool loaded=gPlaying&&!gPlaybackLoad.preparing();
+    set(BindingId::PlayLoadProgress,loaded?100:0);
+    // Speed, cover, lift, judge timing.
+    const double speed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
+    set(BindingId::PlayHiSpeed,std::floor(speed));set(BindingId::PlayHiSpeedDecimal,std::fmod(std::floor(speed*100+1e-6),100.));
+    set(BindingId::PlayLaneCover,std::clamp(gLaneCoverPercent,0,100)*10);
+    set(BindingId::PlayHidden,std::clamp(gLaneHiddenPercent,0,100)*10);
+    set(BindingId::PlayLift,gBeatorajaLiftPermille);
+    set(BindingId::PlayJudgeTiming,gTimingOffsets.judgeMs);
+    // Duration (white) and green number at the current, main, min and max BPM, with and without the cover.
+    double mainBpm=chart.initialBpm;
+    {
+        std::map<double,double> spans;double at=0,current=chart.initialBpm;
+        for(const auto& tempo:chart.tempos){spans[current]+=std::max(0.,tempo.timeSeconds-at);at=tempo.timeSeconds;current=tempo.bpm;}
+        spans[current]+=std::max(0.,chart.durationSeconds-at);
+        double longest=-1;for(const auto& [value,seconds]:spans)if(seconds>longest){longest=seconds;mainBpm=value;}
+    }
+    set(BindingId::PlayMainBpm,mainBpm);
+    const double coverOn=gBeatorajaDurationMs,coverOff=gBeatorajaUncovered>0.001?gBeatorajaDurationMs/gBeatorajaUncovered:gBeatorajaDurationMs;
+    set(BindingId::PlayDuration,coverOn);set(BindingId::PlayDurationGreen,coverOn*.6);
+    const auto atBpm=[&](double duration,double target){return target>0?duration*bpm/target:duration;};
+    const std::array<double,4> bpms{bpm,mainBpm,minBpm,maxBpm};
+    for(std::size_t i=0;i<bpms.size();++i){
+        const auto base=static_cast<int>(BindingId::PlayDurationRef1312)+static_cast<int>(i)*4;
+        set(static_cast<BindingId>(base),atBpm(coverOn,bpms[i]));set(static_cast<BindingId>(base+1),atBpm(coverOn,bpms[i])*.6);
+        set(static_cast<BindingId>(base+2),atBpm(coverOff,bpms[i]));set(static_cast<BindingId>(base+3),atBpm(coverOff,bpms[i])*.6);
+    }
+    set(BindingId::PlayGaugeDecimal,std::fmod(std::floor(gGrooveGauge.value()*10+1e-6),10.));
+    // Score rate so far, FAST/SLOW, miss sums, last offset.
+    const auto counts=gResultScore.judgementCounts();
+    int judged=0;for(const int count:counts)judged+=count;
+    const int ex=gResultScore.exScore(),notes=gResultScore.noteCount();
+    const double rate=judged>0?std::clamp(ex*100./(judged*2.),0.,100.):0;
+    set(BindingId::PlayRate,std::floor(rate));set(BindingId::PlayRateDecimal,std::fmod(std::floor(rate*100+1e-6),100.));
+    int early=0,late=0;
+    for(std::size_t grade=0;grade<gBeatorajaEarlyLate.size();++grade){
+        set(static_cast<BindingId>(static_cast<int>(BindingId::PlayEarlyPerfect)+static_cast<int>(grade)*2),gBeatorajaEarlyLate[grade][0]);
+        set(static_cast<BindingId>(static_cast<int>(BindingId::PlayLatePerfect)+static_cast<int>(grade)*2),gBeatorajaEarlyLate[grade][1]);
+        early+=gBeatorajaEarlyLate[grade][0];late+=gBeatorajaEarlyLate[grade][1];
+    }
+    set(BindingId::PlayTotalEarly,early);set(BindingId::PlayTotalLate,late);
+    set(BindingId::PlayComboBreak,counts[3]+counts[4]);set(BindingId::PlayPoorMiss,counts[4]);set(BindingId::PlayBadPoorMiss,counts[3]+counts[4]);
+    set(BindingId::PlayJudgeOffset,gBeatorajaJudgeOffsetMs);
+    // Best and target EX: totals, pace differences (scaled to the notes judged so far) and the next rank.
+    const PlayRecord* record=gActiveChartIndex>=0?playRecordForChart(static_cast<std::size_t>(gActiveChartIndex)):nullptr;
+    const auto bestEx=record?record->bestExScore:std::nullopt;
+    const int target=currentTargetExScore(bestEx,notes);
+    const double progress=notes>0?std::clamp(judged/double(notes),0.,1.):0;
+    set(BindingId::PlayBestExScore,bestEx.value_or(0));
+    set(BindingId::PlayTargetExScore,target);
+    set(BindingId::PlayDiffBest,ex-std::floor(bestEx.value_or(0)*progress));
+    set(BindingId::PlayDiffTarget,ex-std::floor(target*progress));
+    const int ninths=judged>0?ex*9/(judged*2):0;
+    set(BindingId::PlayDiffNextRank,ninths>=8?0:ex-std::ceil((ninths+1)*judged*2/9.));
+    const double targetRate=notes>0?std::clamp(target*100./(notes*2.),0.,100.):0;
+    set(BindingId::PlayTargetRate,std::floor(targetRate));set(BindingId::PlayTargetRateDecimal,std::fmod(std::floor(targetRate*100+1e-6),100.));
+    // Note counts by kind, once per chart.
+    static const bms::Chart* countedChart=nullptr;static std::array<int,5> kinds{};
+    if(countedChart!=&chart){
+        kinds={};
+        const bool popn=chart.mode==bms::ChartMode::PopnNine;
+        for(const auto& note:chart.notes){
+            const bool scratch=!popn&&note.lane%8==0;
+            if(note.longNote())++kinds[scratch?3:1];else if(scratch)++kinds[2];else ++kinds[0];
+        }
+        kinds[4]=static_cast<int>(chart.mines.size());countedChart=&chart;
+    }
+    set(BindingId::PlayNotesNormal,kinds[0]);set(BindingId::PlayNotesLong,kinds[1]);set(BindingId::PlayNotesScratch,kinds[2]);
+    set(BindingId::PlayNotesBss,kinds[3]);set(BindingId::PlayNotesMine,kinds[4]);
+    // Timers: rhythm (every beat of the current tempo), end of notes, full combo, failed.
+    static long long beat=-1;
+    const long long now=bpm>0?static_cast<long long>(std::floor(elapsed*bpm/60)):-1;
+    if(now!=beat){beat=now;if(now>=0)gSkinApplication.setBeatorajaTimer(140,true,true);}
+    const bool allJudged=notes>0&&judged>=notes;
+    gSkinApplication.setBeatorajaTimer(143,allJudged);
+    gSkinApplication.setBeatorajaTimer(48,allJudged&&counts[3]+counts[4]==0);
+    gSkinApplication.setBeatorajaTimer(3,gGrooveGauge.depleted());
+}
 bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     HUD_SCOPE(Snapshot);
     if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;
@@ -5245,6 +5350,12 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         provider.setWide(BindingId::SelectRecordBestRank,record?L"RANK "+std::wstring(ResultScore::rankForScore(record->bestAccuracyScore)):L"");
         provider.setWide(BindingId::SelectRecordClearType,record?(record->cleared?L"CLEAR":L"FAILED"):L"");
         provider.setWide(BindingId::SelectRecordMaxCombo,record?L"MAX COMBO "+std::to_wstring(record->maxCombo):L"");
+    }
+    {
+        SYSTEMTIME local{};GetLocalTime(&local);
+        provider.set(BindingId::ClockYear,static_cast<std::int64_t>(local.wYear));provider.set(BindingId::ClockMonth,static_cast<std::int64_t>(local.wMonth));
+        provider.set(BindingId::ClockDay,static_cast<std::int64_t>(local.wDay));provider.set(BindingId::ClockHour,static_cast<std::int64_t>(local.wHour));
+        provider.set(BindingId::ClockMinute,static_cast<std::int64_t>(local.wMinute));provider.set(BindingId::ClockSecond,static_cast<std::int64_t>(local.wSecond));
     }
     if(screen==ScreenKind::Play){constexpr std::array<const wchar_t*,4> names{L"BASIC",L"EASY",L"NORMAL",L"HARD"};provider.setWide(BindingId::PlayJudgementProfile,names[static_cast<size_t>(gJudgementProfile)]);}
     const int index=screen==ScreenKind::Select?selectedIndex():gActiveChartIndex;
@@ -5305,13 +5416,15 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 if(gBeatorajaLastGauge>=0&&state.gauge>gBeatorajaLastGauge)gSkinApplication.setBeatorajaTimer(42,true,true);
                 gSkinApplication.setBeatorajaTimer(44,state.gauge>=100);
                 gBeatorajaLastGauge=state.gauge;
-                for(int lane=0;lane<8;++lane){
+                for(int lane=0;lane<16;++lane){
+                    const int slot=beatorajaTimerSlot(lane);
+                    if(slot<0)continue;
                     const auto& hold=gHolds[lane];
                     const bool held=gPlaying&&hold.active();
                     const bool hcn=held&&hold.noteIndex()<chart.notes.size()&&chart.notes[hold.noteIndex()].mode==bms::LongNoteMode::HCN;
-                    gSkinApplication.setBeatorajaTimer(70+lane,held);
-                    gSkinApplication.setBeatorajaTimer(250+lane,hcn&&gPressed[lane]);
-                    gSkinApplication.setBeatorajaTimer(270+lane,hcn&&!gPressed[lane]);
+                    gSkinApplication.setBeatorajaTimer(70+slot,held);
+                    gSkinApplication.setBeatorajaTimer(250+slot,hcn&&gPressed[lane]);
+                    gSkinApplication.setBeatorajaTimer(270+slot,hcn&&!gPressed[lane]);
                 }
                 provider.setBeatorajaPlay(state);
             }
@@ -5332,6 +5445,8 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
             }
             provider.setWide(BindingId::SongSubtitle,chart.subtitle);
             provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
+            provider.setWide(BindingId::SongSubartist,chart.subartist);
+            provider.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
             double minBpm=chart.initialBpm,maxBpm=chart.initialBpm;
             for(const auto& tempo:chart.tempos){
                 minBpm=std::min(minBpm,tempo.bpm);
@@ -5343,6 +5458,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
             provider.set(BindingId::PlayMinBpm,skinInteger(minBpm));
             provider.set(BindingId::PlayMaxBpm,skinInteger(maxBpm));
             provider.set(BindingId::PlayCurrentBpm,skinInteger(bpm));
+            if(gSkinApplication.isBeatoraja())captureBeatorajaPlayNumbers(provider,chart,bpm,minBpm,maxBpm);
             provider.set(BindingId::PlayBeatorajaGauge,skinInteger(gGrooveGauge.value()));
             provider.set(BindingId::PlayBeatorajaPoint,gResultScore.beatorajaPoint(chart.mode,gFeedback.maxCombo()));
             provider.set(BindingId::PlayScore,static_cast<std::int64_t>(gResultScore.value()));
@@ -5378,6 +5494,8 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 provider.set(BindingId::PlayMaxBpm,static_cast<std::int64_t>(std::clamp(maxBpm,0.0,double(INT32_MAX))));
                 provider.setWide(BindingId::SongSubtitle,chart.subtitle);
                 provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
+                provider.setWide(BindingId::SongSubartist,chart.subartist);
+                provider.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
                 BeatorajaPlayState state;
                 // Beatoraja ranks by EX ratio in ninths: AAA >= 8/9 ... E >= 2/9, else F.
                 const int ninths=notes>0?static_cast<int>(std::floor(ex*9.0/(notes*2.0)+1e-9)):0;

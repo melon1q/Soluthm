@@ -59,7 +59,7 @@ int wmain(int argc, wchar_t** argv) {
     {"id": "score", "dst": [{"x": 10, "y": 600, "w": 120, "h": 40}]},
     {"id": "odd", "dst": [{"x": 10, "y": 600, "w": 120, "h": 40}]},
     {"id": "title", "timer": 46, "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
-    {"id": "title", "timer": 47, "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
+    {"id": "title", "timer": 141, "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
     {"id": "notes", "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
   ]
 })";

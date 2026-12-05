@@ -149,6 +149,15 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const double firstVisiblePosition = scrollPosition - visibleBehind - 0.01;
     const double lastVisiblePosition = scrollPosition + visibleAhead;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(beatorajaPlay) {
+        // Beatoraja duration / green number (312/313, 1312-1327) and lift (314), read by captureSoluthmSkinData.
+        const double laneLength=std::abs(judgeY-top);
+        gBeatorajaUncovered=1-std::clamp(gLaneCoverPercent,0,100)/100.;
+        if(const double rate=(playScrollPosition(chart,gPlayhead+.001)-scrollPosition)*1000*pixelsPerSecond;rate>0)
+            gBeatorajaDurationMs=noteTransitMs(laneLength*gBeatorajaUncovered,rate/1000);
+        const double fullLane=std::abs(normalJudgeY-top);
+        gBeatorajaLiftPermille=fullLane>0?static_cast<int>(std::lround(std::clamp((normalJudgeY-judgeY)/fullLane,0.,1.)*1000)):0;
+    }
     if(lr2Play) {
         auto& state=gLr2Play;
         auto& frame=state.frame;
@@ -234,7 +243,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         // 2000 ms). The rate is how fast the notes scroll now; during a stop the last value stays.
         if(const double rate=(playScrollPosition(chart,gPlayhead+.001)-scrollPosition)*1000*pixelsPerSecond;rate>0) {
             const double lane=std::abs(judgeY-top)*(1-std::clamp(frame.laneCover,0,100)/100.);
-            frame.greenNumber=static_cast<int>(std::lround(lane/rate*600/std::max(.01,playbackTimingScale())));
+            frame.greenNumber=static_cast<int>(std::lround(noteTransitMs(lane,rate/1000)*.6));
         }
         frame.replay=replaying();
         frame.judgeLineOffset=float(judgeY-normalJudgeY);

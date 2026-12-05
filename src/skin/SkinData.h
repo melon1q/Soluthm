@@ -24,6 +24,20 @@ enum class BindingId : std::uint8_t {
     PlayMinBpm, PlayMaxBpm, PlayCurrentBpm,
     ResultExScore, ResultBeatorajaPoint, ResultPerfect, ResultGreat, ResultGood, ResultBad, ResultPoor,
     ResultTotalNotes, ResultRate, ResultRateDecimal,
+    // Beatoraja play numbers (docs/BeatorajaSkinSupport.md); clock.* are every screen's local time.
+    PlayElapsedMinute, PlayElapsedSecond, PlayRemainMinute, PlayRemainSecond, PlayLoadProgress, PlayHiSpeed,
+    PlayHiSpeedDecimal, PlayDuration, PlayDurationGreen, PlayDurationRef1312, PlayDurationRef1313, PlayDurationRef1314,
+    PlayDurationRef1315, PlayDurationRef1316, PlayDurationRef1317, PlayDurationRef1318, PlayDurationRef1319, PlayDurationRef1320,
+    PlayDurationRef1321, PlayDurationRef1322, PlayDurationRef1323, PlayDurationRef1324, PlayDurationRef1325, PlayDurationRef1326,
+    PlayDurationRef1327, PlayLaneCover, PlayLift, PlayHidden, PlayJudgeTiming, PlayMainBpm,
+    PlayGaugeDecimal, PlayRate, PlayRateDecimal, PlayEarlyPerfect, PlayLatePerfect, PlayEarlyGreat,
+    PlayLateGreat, PlayEarlyGood, PlayLateGood, PlayEarlyBad, PlayLateBad, PlayEarlyPoor,
+    PlayLatePoor, PlayTotalEarly, PlayTotalLate, PlayComboBreak, PlayPoorMiss, PlayBadPoorMiss,
+    PlayJudgeOffset, PlayBestExScore, PlayTargetExScore, PlayDiffBest, PlayDiffTarget, PlayDiffNextRank,
+    PlayTargetRate, PlayTargetRateDecimal, PlayNotesNormal, PlayNotesLong, PlayNotesScratch, PlayNotesBss,
+    PlayNotesMine, ClockYear, ClockMonth, ClockDay, ClockHour, ClockMinute,
+    ClockSecond,
+    SongSubartist, SongFullArtist,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

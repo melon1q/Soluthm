@@ -33,7 +33,7 @@ void pressLane(int lane, int autoNote = -1) {
     gPressed[static_cast<size_t>(lane)] = true;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene) {gLr2Play.keyOn[lane]=gPlayhead;gLr2Play.keyOff[lane]=-1;}
-    if(lane<8){setBeatorajaSkinTimer(100+lane,true);setBeatorajaSkinTimer(120+lane,false);}
+    if(const int slot=beatorajaTimerSlot(lane);slot>=0){setBeatorajaSkinTimer(100+slot,true);setBeatorajaSkinTimer(120+slot,false);}
 #endif
     lr2JudgeLane(static_cast<std::size_t>(lane));
     gBgaSwitch.press(chart,lane,gPlayhead);
@@ -53,7 +53,7 @@ void pressLane(int lane, int autoNote = -1) {
             : *bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/playbackTimingScale(),playJudgementProfile());
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(gLr2PlayScene&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
-        if(lane<8&&grade<=TimingJudgement::Good)setBeatorajaSkinTimer(50+lane,true,true);
+        if(const int slot=beatorajaTimerSlot(lane);slot>=0&&grade<=TimingJudgement::Good)setBeatorajaSkinTimer(50+slot,true,true);
 #endif
         if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
         if (note.longNote()) {
@@ -64,6 +64,10 @@ void pressLane(int lane, int autoNote = -1) {
         if (!automatic && !replaying() && gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off && !gPractice.enabled && !bms::isScratchLane(chart,lane) && static_cast<int>(grade)<=static_cast<int>(TimingJudgement::Good))
             gAutoJudge.feed((gPlayhead-note.timeSeconds)/playbackTimingScale()*1000.0);
         const double signedOffset=judgeT-note.timeSeconds;
+        // Beatoraja FAST/SLOW counts (410-419) and last offset (525, early positive).
+        if(!automatic&&std::abs(signedOffset)>0.000001)
+            ++gBeatorajaEarlyLate[static_cast<std::size_t>(std::min(static_cast<int>(grade),4))][signedOffset<0?0:1];
+        gBeatorajaJudgeOffsetMs=static_cast<int>(std::lround(-signedOffset*1000/playbackTimingScale()));
         gTimingHint=automatic||gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         // The skin's FAST/SLOW (numbers 210-214) covers every grade below PGREAT.
@@ -116,7 +120,7 @@ void releaseLaneInput(int lane, bool automatic = false, bool judged = true) {
     gPressed[lane]=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene) {gLr2Play.keyOff[lane]=gPlayhead;gLr2Play.keyOn[lane]=-1;}
-    if(lane<8){setBeatorajaSkinTimer(120+lane,true);setBeatorajaSkinTimer(100+lane,false);}
+    if(const int slot=beatorajaTimerSlot(lane);slot>=0){setBeatorajaSkinTimer(120+slot,true);setBeatorajaSkinTimer(100+slot,false);}
 #endif
     if(lane==0)gScratchDisc.update(gPlayhead,false);
     gKeyBeams.setPressed(lane,false,gPlayhead);

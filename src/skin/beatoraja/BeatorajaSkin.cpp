@@ -754,6 +754,12 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 106: return "result.totalNotes";
     case 90: return "play.maxBpm";
     case 91: return "play.minBpm";
+    case 21: return "clock.year";
+    case 22: return "clock.month";
+    case 23: return "clock.day";
+    case 24: return "clock.hour";
+    case 25: return "clock.minute";
+    case 26: return "clock.second";
     default: return "";
     }
     switch (ref) {
@@ -772,6 +778,74 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 113: return "result.bad";
     case 114: return "result.poor";
     case 74: case 106: return "result.totalNotes";
+    case 96: return "chart.level";
+    case 161: return "play.elapsedMinute";
+    case 162: return "play.elapsedSecond";
+    case 163: return "play.remainMinute";
+    case 164: return "play.remainSecond";
+    case 165: return "play.loadProgress";
+    case 310: return "play.hiSpeed";
+    case 311: return "play.hiSpeedDecimal";
+    case 312: return "play.duration";
+    case 313: return "play.durationGreen";
+    case 1312: return "play.duration1312";
+    case 1313: return "play.duration1313";
+    case 1314: return "play.duration1314";
+    case 1315: return "play.duration1315";
+    case 1316: return "play.duration1316";
+    case 1317: return "play.duration1317";
+    case 1318: return "play.duration1318";
+    case 1319: return "play.duration1319";
+    case 1320: return "play.duration1320";
+    case 1321: return "play.duration1321";
+    case 1322: return "play.duration1322";
+    case 1323: return "play.duration1323";
+    case 1324: return "play.duration1324";
+    case 1325: return "play.duration1325";
+    case 1326: return "play.duration1326";
+    case 1327: return "play.duration1327";
+    case 14: return "play.laneCover";
+    case 314: return "play.lift";
+    case 315: return "play.hidden";
+    case 12: return "play.judgeTiming";
+    case 92: return "play.mainBpm";
+    case 407: return "play.gaugeDecimal";
+    case 102: case 155: return "play.rate";
+    case 103: case 156: return "play.rateDecimal";
+    case 410: return "play.earlyPerfect";
+    case 411: return "play.latePerfect";
+    case 412: return "play.earlyGreat";
+    case 413: return "play.lateGreat";
+    case 414: return "play.earlyGood";
+    case 415: return "play.lateGood";
+    case 416: return "play.earlyBad";
+    case 417: return "play.lateBad";
+    case 418: return "play.earlyPoor";
+    case 419: return "play.latePoor";
+    case 423: return "play.totalEarly";
+    case 424: return "play.totalLate";
+    case 425: return "play.comboBreak";
+    case 426: return "play.poorMiss";
+    case 427: return "play.badPoorMiss";
+    case 525: return "play.judgeOffset";
+    case 150: return "play.bestExScore";
+    case 121: case 151: return "play.targetExScore";
+    case 152: return "play.diffBest";
+    case 153: case 128: return "play.diffTarget";
+    case 154: return "play.diffNextRank";
+    case 122: case 157: return "play.targetRate";
+    case 123: case 158: return "play.targetRateDecimal";
+    case 350: return "play.notesNormal";
+    case 351: return "play.notesLong";
+    case 352: return "play.notesScratch";
+    case 353: return "play.notesBss";
+    case 354: return "play.notesMine";
+    case 21: return "clock.year";
+    case 22: return "clock.month";
+    case 23: return "clock.day";
+    case 24: return "clock.hour";
+    case 25: return "clock.minute";
+    case 26: return "clock.second";
     default: return "";
     }
 }
@@ -782,6 +856,8 @@ const char* textBinding(int ref) noexcept {
     case 11: return "song.subtitle";
     case 13: return "song.genre";
     case 14: return "song.artist";
+    case 15: return "song.subartist";
+    case 16: return "song.fullArtist";
     default: return "";
     }
 }
