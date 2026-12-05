@@ -23,6 +23,16 @@ static const SkinElement* findBinding(const SkinScreen& screen, const std::strin
 
 int wmain(int argc, wchar_t** argv) {
     try {
+        // Manual check of an installed skin: --real <file> [result]
+        if (argc >= 3 && std::wstring(argv[1]) == L"--real") {
+            const auto target = argc >= 4 && std::wstring(argv[3]) == L"result" ? ScreenKind::Result : ScreenKind::Play;
+            const auto converted = beatoraja::convert(argv[2], {}, target);
+            for (const auto& note : converted.notes) std::cout << "note: " << note << "\n";
+            if (!converted.loaded) { std::cout << "FAILED " << converted.loaded.error->path << ": " << converted.loaded.error->message << "\n"; return 1; }
+            const auto& screen = converted.loaded.package->screens.begin()->second;
+            std::cout << "OK " << screen.elements.size() << " elements, " << converted.loaded.package->resources.size() << " resources\n";
+            return 0;
+        }
         const std::filesystem::path root = (argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::temp_directory_path()) / L"BeatorajaSkin";
         std::filesystem::remove_all(root);
         // 8x4 opaque red RGBA PNG.

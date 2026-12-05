@@ -1,6 +1,7 @@
 ﻿#include "SkinInternal.h"
 #include "SkinAnimation.h"
 #include "FontPolicy.h"
+#include "beatoraja/LuaExecution.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -319,7 +320,7 @@ void validate(SkinPackage& p,const Limits& l) {
             if(e.spritePlayback) {
                 const auto& animation=*e.spritePlayback;
                 if(!e.sprite||!e.source||!std::isfinite(animation.cycleSeconds)||animation.cycleSeconds<=0||
-                   (animation.timer!=0&&animation.timer!=40&&animation.timer!=41&&animation.timer!=46))
+                   (animation.timer!=0&&std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),animation.timer)==beatorajaTimerIds.end()))
                     fail(ErrorCode::InvalidScreen,e.id,"Invalid sprite playback");
                 const auto& grid=*e.sprite;
                 const auto& source=*e.source;

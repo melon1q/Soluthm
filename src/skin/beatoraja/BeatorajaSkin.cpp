@@ -48,7 +48,7 @@ bool relativeLuaPath(const std::wstring& name) {
     if (relative.has_root_path()) return false;
     for (const auto& part : relative) {
         const auto& component = part.native();
-        if (component == L".") continue;
+        if (component == L"." || component == L"..") continue; // ".." stays bounded by luaPath's root check
         if (component.empty() || component.back() == L'.' || component.back() == L' ') return false;
     }
     return true;
@@ -220,10 +220,24 @@ bool hasDestination(const J& root) {
     return destination.type == T::Array || destination.type == T::Object;
 }
 
+// Beatoraja skins often share images from the skin set folder ("skin/default/play/play7.luaskin" uses "../system.png").
+// Assets may come from the nearest ancestor directly under a "skin" folder; Lua modules stay inside the entry folder.
+std::filesystem::path luaAssetRoot(const std::filesystem::path& entryFolder) {
+    auto folder = entryFolder;
+    for (int depth = 0; depth < 4 && folder.has_parent_path() && folder.parent_path() != folder; ++depth) {
+        auto parent = folder.parent_path().filename().wstring();
+        for (auto& c : parent) c = static_cast<wchar_t>(towlower(c));
+        if (parent == L"skin") return folder;
+        folder = folder.parent_path();
+    }
+    return entryFolder;
+}
+
 class LuaSkinFiles {
 public:
     LuaSkinFiles(const std::filesystem::path& entry, const Limits& limits)
         : limits_(limits), root_(std::filesystem::canonical(std::filesystem::absolute(entry).parent_path())),
+          assetRoot_(luaAssetRoot(root_)),
           entry_(std::make_shared<const std::filesystem::path>(root_ / entry.filename())),
           remainingBytes_(limits.totalBytes) {}
 
@@ -316,7 +330,7 @@ public:
             return selectFile(alias);
         }
         if (!relativeLuaPath(name)) return {};
-        return luaPath(root_, root_ / source[L"__soluthm_lua_origin"].string / name);
+        return luaPath(assetRoot_, root_ / source[L"__soluthm_lua_origin"].string / name);
     }
 
     Bytes readAsset(const std::filesystem::path& asset) {
@@ -522,7 +536,7 @@ private:
         const auto base = root_ / file[L"__soluthm_lua_origin"].string;
         const auto star = pattern.find(L'*');
         if (star == std::wstring::npos)
-            return relativeLuaPath(pattern) ? luaPath(root_, base / pattern) : std::filesystem::path{};
+            return relativeLuaPath(pattern) ? luaPath(assetRoot_, base / pattern) : std::filesystem::path{};
         const auto slash = pattern.rfind(L'/');
         if (pattern.find(L'*', star + 1) != std::wstring::npos || (slash != std::wstring::npos && star < slash))
             return {};
@@ -530,7 +544,7 @@ private:
         auto probe = pattern;
         probe[star] = L'x';
         if (!relativeLuaPath(probe) || !relativeLuaPath(folder)) return {};
-        const auto dir = luaPath(root_, base / folder, true);
+        const auto dir = luaPath(assetRoot_, base / folder, true);
         if (dir.empty()) return {};
         const auto lower = [](std::wstring text) {
             for (auto& ch : text) ch = static_cast<wchar_t>(towlower(ch));
@@ -547,7 +561,7 @@ private:
                 detail::fail(ErrorCode::LimitExceeded, label(dir), "Lua file option directory limit exceeded");
             const auto name = lower(item.path().filename().wstring());
             if (name.size() < prefix.size() + suffix.size() || !name.starts_with(prefix) || !name.ends_with(suffix)) continue;
-            const auto candidate = luaPath(root_, item.path());
+            const auto candidate = luaPath(assetRoot_, item.path());
             if (candidate.empty()) continue;
             if (first.empty() || candidate < first) first = candidate;
             if (!preferred.empty() && (preferred == name || preferred == lower(item.path().stem().wstring())) &&
@@ -558,6 +572,7 @@ private:
 
     const Limits& limits_;
     std::filesystem::path root_;
+    std::filesystem::path assetRoot_;
     std::shared_ptr<const std::filesystem::path> entry_;
     std::uint64_t remainingBytes_;
     std::map<std::filesystem::path, LuaNode> modules_;
