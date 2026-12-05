@@ -69,7 +69,8 @@ int main() {
     check(targetExScore(TargetKind::Default, std::nullopt, 1000, 75) == 1500 && targetExScore(TargetKind::Default, std::nullopt, 1000, 150) == 2000 &&
         targetExScore(TargetKind::Default, std::nullopt, 1000, -5) == 0, "default target is a clamped percent");
     check(targetExScore(TargetKind::RankA, std::nullopt, 0, 50) == 0, "a chart without notes has no target");
-    check(nextTargetKind(TargetKind::Default, true) == TargetKind::MyBest && nextTargetKind(TargetKind::MyBest, false) == TargetKind::Default &&
+    check(nextTargetKind(TargetKind::Default, true) == TargetKind::None && nextTargetKind(TargetKind::None, true) == TargetKind::MyBest &&
+        nextTargetKind(TargetKind::MyBest, false) == TargetKind::None && targetExScore(TargetKind::None, 1234, 1000, 50) == 0 &&
         targetKindFromInt(7) == TargetKind::MyBest && targetKindFromInt(2) == TargetKind::RankAA, "target kinds cycle and read back");
 
     if (failures == 0) std::cout << "KeyModeFilterTests passed\n";

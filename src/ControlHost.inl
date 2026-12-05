@@ -152,7 +152,7 @@ void stepHiSpeedFix() {
 
 void stepTarget(bool forward) {
     static constexpr std::array<const wchar_t*, bms::targetKindCount> names{
-        L"MY BEST", L"RANK AAA", L"RANK AA", L"RANK A", L"DEFAULT"};
+        L"MY BEST", L"RANK AAA", L"RANK AA", L"RANK A", L"DEFAULT", L"OFF"};
     gTargetKind = bms::nextTargetKind(gTargetKind, forward);
     saveDisplaySettings();
     optionChanged(std::wstring(L"타깃: ") + names[static_cast<std::size_t>(gTargetKind)]);
@@ -162,6 +162,7 @@ void toggleBga() {
     static int remembered = 50;
     if (gBgaBrightness > 0) remembered = gBgaBrightness;
     const int next = gBgaBrightness > 0 ? 0 : remembered;
+    if (next == 0) postSetting(ID_BGA_AUTO_ONLY, 0); // this key turns the BGA plainly off and on
     if (postSetting(ID_BGA_DARKNESS, next)) optionChanged(next ? L"BGA: 켜기" : L"BGA: 끄기");
 }
 

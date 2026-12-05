@@ -1308,7 +1308,7 @@ int wmain(int argc,wchar_t** argv) try {
     panelState.gaugeCell=2;
     require(*panelState.option(65)&&!*panelState.option(64),"the saved lamp does not follow the gauge cell");
     require(panelState.optionText(67)==L"OFF"&&panelState.optionText(68)==L"OFF","assist names without auto scratch");
-    panelState.autoScratch=true;
+    panelState.autoScratch=true;panelState.autoScratch2P=true;
     require(panelState.optionText(67)==L"AUTO SCRATCH"&&panelState.optionText(68)==L"AUTO SCRATCH","assist names with auto scratch");
     panelState.autoScratch=false;panelState.gaugeCell=1;
     panelState.scoreGraph=false;panelState.bgaEnabled=false;
@@ -2098,7 +2098,7 @@ int wmain(int argc,wchar_t** argv) try {
         stage.stage=281;
         require(*stage.option(281)&&!*stage.option(280)&&!*stage.option(289),"a middle course stage is not final");
         ResultState middleStage;
-        middleStage.stage=280;middleStage.autoScratch=true;
+        middleStage.stage=280;middleStage.autoScratch=true;middleStage.autoScratch2P=true;
         const auto during=soluthm::skin::lr2::resultOptions(middleStage);
         require(during.at(280)&&!during.at(281)&&!during.at(289)&&during.at(55)&&during.at(57)&&!during.at(54)&&!during.at(56),
             "result course stage and auto scratch");
@@ -2127,7 +2127,13 @@ int wmain(int argc,wchar_t** argv) try {
         SelectFrame assist;
         require(assist.buttonState(45)==0&&SelectFrame::clickableButton(45)&&play.buttonState(45)==0,"2P assist button off");
         assist.autoScratch=true;play.autoScratch=true;
-        require(assist.buttonState(45)==1&&assist.buttonState(44)==1&&play.buttonState(45)==1,"2P assist follows auto scratch");
+        require(assist.buttonState(44)==1&&assist.buttonState(45)==0&&play.buttonState(45)==0&&*play.option(55)&&*play.option(56),"1P assist only");
+        assist.autoScratch2P=true;play.autoScratch2P=true;
+        require(assist.buttonState(45)==1&&play.buttonState(45)==1&&*play.option(57)&&assist.optionText(68)==L"AUTO SCRATCH","2P assist is its own");
+        assist.favorite=true;require(assist.buttonState(90)==1,"favorite cell");
+        assist.ignored=true;require(assist.buttonState(90)==2,"ignore cell");
+        assist.bgaAutoOnly=true;require(assist.buttonState(72)==2&&assist.optionText(76)==L"AUTOPLAY ONLY","BGA autoplay only");
+        assist.targetKind=5;require(assist.buttonState(77)==0&&assist.optionText(1)==L"OFF","no target");
     }
 
     // Result buttons and strings, other blends, and the select record, graph and favorite items.

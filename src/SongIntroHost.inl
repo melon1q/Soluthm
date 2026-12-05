@@ -207,7 +207,7 @@ void loadLr2Result() {
  if(state.stageFile)data.stageImage=chart.titleImage;
  state.hardGauge=stats.hardGauge;
  state.saveLamp=lr2SaveLamp(playGaugeMode());
- state.autoScratch=gPlayAutoScratch;
+ state.autoScratch=gPlayAutoScratch1P;state.autoScratch2P=gPlayAutoScratch2P;
  state.stage=lr2StageOption();
  state.courseKind=lr2CourseKind();
  {

@@ -183,7 +183,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.scoreGraph=state.scoreGraph;
         frame.bgaExtended=state.bgaExtended; // options 30/31
         frame.autoplay=gAutoplay; // Options 32/33 and the skin's SRC_AUTO_* notes.
-        frame.autoScratch=gPlayAutoScratch;
+        frame.autoScratch=gPlayAutoScratch1P;frame.autoScratch2P=gPlayAutoScratch2P;
         gLr2PlayScene->setAutoplay(frame.autoplay);
         // Turntables turn steadily, a turn every two seconds, and three times as fast while scratched.
         if(state.turntableAt>=0&&gPlayhead>state.turntableAt)
@@ -240,7 +240,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.difficulty=chart.difficulty;
         frame.keys=soluthm::skin::lr2::playKeys(state.type);
         frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
-        frame.bgaEnabled=gBgaBrightness>0&&!gLr2PlayScene->disablesBga();
+        frame.bgaEnabled=bgaShownBrightness()>0&&!gLr2PlayScene->disablesBga();
         frame.bga=nullptr;
         if(frame.hasBga&&frame.bgaEnabled&&gLr2PlayScene->hasBga()) {
             const auto canvas=playBgaCanvas(canvasWidth,canvasHeight,upscale);

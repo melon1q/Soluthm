@@ -14,10 +14,31 @@ bms::FavoriteSet& favoriteSet() {
     return gFavorites;
 }
 bool isFavoriteChart(const bms::Chart& chart) { return favoriteSet().contains(chart.md5, chart.sha256); }
-// Inside the FAVORITE folder only the favorites show (a group keeps just its favorite charts as variants).
-bool chartInFavorites(const bms::Chart& chart) { return !gFavoriteFolder || isFavoriteChart(chart); }
+
+// Ignored charts (the third state of LR2 button 90) leave every list except the ROOT folder IGNORE.
+constexpr int ignoreFolderId = favoriteFolderId - 1;
+bool gIgnoreFolder = false;
+bms::FavoriteSet gIgnored;
+bool gIgnoredLoaded = false;
+std::filesystem::path ignoredFile() { return favoritesFile().parent_path() / L"ignored.txt"; }
+bms::FavoriteSet& ignoredSet() {
+    if (!gIgnoredLoaded) { gIgnored.load(ignoredFile()); gIgnoredLoaded = true; }
+    return gIgnored;
+}
+bool isIgnoredChart(const bms::Chart& chart) { return ignoredSet().contains(chart.md5, chart.sha256); }
+size_t ignoredChartCount() {
+    size_t count = 0;
+    for (const auto& chart : gCharts) if (chart.playable && isIgnoredChart(chart)) ++count;
+    return count;
+}
+// Inside the FAVORITE or IGNORE folder only its charts show (a group keeps just those as variants);
+// everywhere else the ignored charts are left out.
+bool chartInFavorites(const bms::Chart& chart) {
+    if (gIgnoreFolder) return isIgnoredChart(chart);
+    return !isIgnoredChart(chart) && (!gFavoriteFolder || isFavoriteChart(chart));
+}
 std::wstring favoriteFolderLabel() {
     size_t count = 0;
-    for (const auto& chart : gCharts) if (chart.playable && isFavoriteChart(chart)) ++count;
+    for (const auto& chart : gCharts) if (chart.playable && isFavoriteChart(chart) && !isIgnoredChart(chart)) ++count;
     return L"FAVORITE  (" + std::to_wstring(count) + L")";
 }

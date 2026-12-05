@@ -112,7 +112,7 @@ void updatePlaybackFrame() {
     }
     const auto& chart = gCharts[static_cast<size_t>(index)];
     const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
-    { BMS_PERF_SCOPE(videoMs);HUD_SCOPE(VideoUpdate); if (bgaTime >= 0 && (!hybridRendererEnabled || gBgaBrightness > 0)) gVideoBga.update(bgaTime); }
+    { BMS_PERF_SCOPE(videoMs);HUD_SCOPE(VideoUpdate); if (bgaTime >= 0 && (!hybridRendererEnabled || bgaShownBrightness() > 0)) gVideoBga.update(bgaTime); }
     {HUD_SCOPE(BgaStateUpdate);updateBgaState(chart, gPlayhead);}
     {HUD_SCOPE(GameLogic);
     // Realtime auto-adjust only moves the judge offset here (never in the input path), a couple of ms at a time.

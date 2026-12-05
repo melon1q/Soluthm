@@ -284,6 +284,7 @@ constexpr int ID_TIMING_HINT=1052;
 constexpr int ID_INTRO_ENABLE=1097;
 constexpr int ID_PREVIEW_START=1099;
 constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_START_WAIT=1296,ID_LANE_OPTION_2P=1297,ID_AUTO_SCRATCH=1298;
+constexpr int ID_AUTO_SCRATCH_2P=1300,ID_BGA_AUTO_ONLY=1301;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -334,9 +335,10 @@ PracticeMode gPractice;
 // Autoplay (Ctrl+Enter, or the LR2 select button 16): every note is pressed for the player and nothing is
 // recorded. Set when a play starts and kept through restarts and onto its result screen.
 bool gAutoplay{};
-// Auto scratch (LR2 button 44, an assist): the game plays the scratch lanes, the player the keys. gAutoScratch is the
-// setting; gPlayAutoScratch is whether the play that started (and its result) used it.
-bool gAutoScratch{}, gPlayAutoScratch{};
+// Auto scratch (LR2 buttons 44 / 45, the 1P and 2P assist): the game plays that side's scratch lane, the player the
+// keys. gAutoScratch / gAutoScratch2P are the settings; gPlayAutoScratch1P / 2P are what the play that started (and
+// its result) used, and gPlayAutoScratch is either of them.
+bool gAutoScratch{}, gAutoScratch2P{}, gPlayAutoScratch{}, gPlayAutoScratch1P{}, gPlayAutoScratch2P{};
 bms::AutoPlayCursor gAutoPlayCursor;
 // The replay being watched (F6 / F7, or the LR2 select button 19), or null in every other play. Like
 // autoplay it is set when a play starts and kept through restarts and onto its result screen.
@@ -615,6 +617,8 @@ constexpr int SETTINGS_CONTENT_HEIGHT = 1570;
 WINDOWPLACEMENT gWindowedPlacement{sizeof(WINDOWPLACEMENT)};
 std::wstring gFullscreenDevice;
 int gBgaBrightness = 50;
+bool gBgaAutoOnly{}; // LR2 button 72's AUTOPLAY ONLY: a play shows the BGA only when it is an autoplay
+int bgaShownBrightness() { return gBgaAutoOnly && !gAutoplay ? 0 : gBgaBrightness; }
 std::array<HWND, 8> gColorChoices{};
 std::array<HWND, 7> gSeparatorButtons{};
 std::array<bool, 7> gLaneSeparators{ true, false, false, false, false, false, false };
@@ -873,15 +877,16 @@ bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch.
 bool autoPlayedLane(int lane) {
     if (gAutoplay) return true;
-    return gPlayAutoScratch && lane >= 0 && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size()) &&
-        bms::isScratchLane(gCharts[static_cast<size_t>(gActiveChartIndex)], lane);
+    if (!gPlayAutoScratch || lane < 0 || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return false;
+    const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
+    return bms::isScratchLane(chart, lane) && (lane == bms::laneOptionScratch(chart, 1) ? gPlayAutoScratch2P : gPlayAutoScratch1P);
 }
 // The autoplay schedule for the chart being played, from where the play starts (auto scratch: the scratch lanes' share).
 void resetAutoPlay() {
     if (!(gAutoplay || gPlayAutoScratch) || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) { gAutoPlayCursor.clear(); return; }
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     auto events = bms::buildAutoPlayEvents(chart);
-    if (!gAutoplay) std::erase_if(events, [&](const bms::AutoPlayEvent& event) { return !bms::isScratchLane(chart, event.lane); });
+    if (!gAutoplay) std::erase_if(events, [&](const bms::AutoPlayEvent& event) { return !autoPlayedLane(event.lane); });
     gAutoPlayCursor.reset(std::move(events), gPractice.enabled ? gPractice.startSeconds : 0);
 }
 // Replays are kept in a folder beside the play records.
@@ -1297,6 +1302,9 @@ void loadDisplaySettings() {
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
     gStartWaitEnabled=GetPrivateProfileIntW(L"Gameplay",L"StartWait",1,gSettingsFile.c_str())!=0;
     gAutoScratch=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch",0,gSettingsFile.c_str())!=0;
+    // Before the sides were separate one value covered both, so a missing 2P value follows it.
+    gAutoScratch2P=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch2P",gAutoScratch?1:0,gSettingsFile.c_str())!=0;
+    gBgaAutoOnly=GetPrivateProfileIntW(L"Display",L"BgaAutoplayOnly",0,gSettingsFile.c_str())!=0;
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
     gTimingHintCondition=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"TimingHintCondition",0,gSettingsFile.c_str())),0,3);
     gAccuracyLimit=static_cast<AccuracyLimit>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AccuracyLimit",0,gSettingsFile.c_str())),0,4));
@@ -1398,6 +1406,8 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay",L"SongIntroMs",nullptr); // legacy key removed
     profile.write(L"Gameplay",L"StartWait",std::to_wstring(gStartWaitEnabled).c_str());
     profile.write(L"Gameplay",L"AutoScratch",std::to_wstring(gAutoScratch).c_str());
+    profile.write(L"Gameplay",L"AutoScratch2P",std::to_wstring(gAutoScratch2P).c_str());
+    profile.write(L"Display",L"BgaAutoplayOnly",std::to_wstring(gBgaAutoOnly).c_str());
     profile.write(L"Gameplay",L"PreviewStart",std::to_wstring(gPreviewStartMode).c_str());
     profile.write(L"Gameplay",L"TimingHintCondition",std::to_wstring(gTimingHintCondition).c_str());
     profile.write(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str());
@@ -2078,7 +2088,7 @@ std::wstring chartFolderKey(const bms::Chart& chart) { return bms::toLower(chart
 bool chartMatchesKeyMode(size_t chartIndex) {
     return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
         bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) &&
-        (!gSameFolder.empty() || (chartInTableLevel(gCharts[chartIndex]) && chartInFavorites(gCharts[chartIndex])));
+        (!gSameFolder.empty() ? !isIgnoredChart(gCharts[chartIndex]) : chartInTableLevel(gCharts[chartIndex]) && chartInFavorites(gCharts[chartIndex]));
 }
 bool groupMatchesSearch(const bms::ui::SongGroup& group) {
     if (gSongSearch.empty()) return true;
@@ -2157,10 +2167,11 @@ void rebuildSongRows(int preferred = -1) {
     if(gLibrarySources.configured())gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);else gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
     if(gLibrarySources.configured())setText(gFolder,gLibrarySources.roots.empty()?L"곡 폴더: (없음)":gSongFolders.isRoot()?L"곡 폴더: ROOT":L"곡 폴더: "+gSongFolders.location().wstring());
     rebuildTableLevels();
-    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0, inFavorites=gFavoriteFolder;
+    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0, inFavorites=gFavoriteFolder||gIgnoreFolder;
     if(inTable)setText(gFolder,tableLocationText());
     if(inCourses)setText(gFolder,courseFolderLocationText());
-    if(inFavorites)setText(gFolder,L"즐겨찾기 (F8로 곡을 넣고 뺍니다)");
+    if(gFavoriteFolder)setText(gFolder,L"즐겨찾기 (F8로 곡을 넣고 뺍니다)");
+    if(gIgnoreFolder)setText(gFolder,L"IGNORE (LR2 스킨의 즐겨찾기 버튼으로 뺍니다)");
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
     const bool sameFolder=!gSameFolder.empty();
     if(sameFolder)setText(gFolder,L"같은 폴더: "+gSameFolderTitle);
@@ -2186,7 +2197,8 @@ void rebuildSongRows(int preferred = -1) {
         // Difficulty tables sit beside ALL SONGS at the root (not yet downloaded tables are not listed).
         if(gSongFolders.isRoot())for(size_t i=0;i<gTables.size();++i)if(!gTables[i].table.name.empty())folderRow(tableRowBase-int(i),tableDisplayName(gTables[i]));
         // The course folders sit beside them: every course of the tables, and the class (dan) courses.
-        if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));folderRow(favoriteFolderId,favoriteFolderLabel());}
+        if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));folderRow(favoriteFolderId,favoriteFolderLabel());
+            if(const size_t ignored=ignoredChartCount())folderRow(ignoreFolderId,L"IGNORE  ("+std::to_wstring(ignored)+L")");}
         for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
         // After the folders, so the saved row cursor of the entries above does not shift.
         if(gSongFolders.isRoot())folderRow(bms::ui::settingsRowId,L"SETTINGS");
@@ -2275,8 +2287,9 @@ bool navigateSongFolder(bool back=false) {
     // Course rows and folders first: their IDs are below the level and table rows' too.
     if(!back&&id>courseFolderBase&&id<=courseRowBase){startCourseByCode(courseRowBase-id);return true;}
     // The FAVORITE folder's ID is below the course folders' (the test for those is id<=courseFolderBase), so it goes first.
-    if(gFavoriteFolder&&id==-1)gFavoriteFolder=false;
+    if((gFavoriteFolder||gIgnoreFolder)&&id==-1)gFavoriteFolder=gIgnoreFolder=false;
     else if(!back&&id==favoriteFolderId){gFavoriteFolder=true;gCourseFolder=gTableView=gTableLevel=-1;}
+    else if(!back&&id==ignoreFolderId){gIgnoreFolder=true;gCourseFolder=gTableView=gTableLevel=-1;}
     else if(gCourseFolder>=0&&id==-1)gCourseFolder=-1;
     else if(!back&&id<=courseFolderBase){gCourseFolder=courseFolderBase-id;gTableView=gTableLevel=-1;}
     else if(gTableView>=0&&id==-1){if(gTableLevel>=0)gTableLevel=-1;else gTableView=-1;} // out of a level, then out of the table
@@ -2879,7 +2892,10 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     gReplay = !gAutoplay && !practice && !gNoInputBenchmark ? std::move(replay) : nullptr;
     gRetry = std::exchange(gPendingRetry, std::nullopt);
     // Auto scratch needs a scratch lane, and neither a course nor a replay (which plays back recorded keys) may use it.
-    gPlayAutoScratch = gAutoScratch && !gAutoplay && !gReplay && !gNoInputBenchmark && !gCourse.running() && bms::laneOptionScratch(gCharts[static_cast<size_t>(index)]) >= 0;
+    const bool assistAllowed = !gAutoplay && !gReplay && !gNoInputBenchmark && !gCourse.running();
+    gPlayAutoScratch1P = assistAllowed && gAutoScratch && bms::laneOptionScratch(gCharts[static_cast<size_t>(index)], 0) >= 0;
+    gPlayAutoScratch2P = assistAllowed && gAutoScratch2P && bms::laneOptionScratch(gCharts[static_cast<size_t>(index)], 1) >= 0;
+    gPlayAutoScratch = gPlayAutoScratch1P || gPlayAutoScratch2P;
     // A replay and a course run as recorded or authored, at the original pitch.
     gPlayPitch = gReplay || gCourse.running() || gNoInputBenchmark ? PitchSettings{} : gPitch;
     gReplayNotice.clear();
@@ -2965,7 +2981,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         options.screen=*screen;
         PlayFrame initial;
         initial.keys=playKeys(static_cast<int>(*screen));
-        initial.bgaEnabled=gBgaBrightness>0;
+        initial.bgaEnabled=bgaShownBrightness()>0;
         initial.hardGauge=survivalGauge(playGaugeMode());
         initial.replay=replaying();
         initial.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
@@ -3820,7 +3836,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     if (previousHybrid != hybrid) { gBgaBackplateDirty = true; previousHybrid = hybrid; }
     if(previousLr2!=(lr2Revision!=nullptr)) {previousLr2=lr2Revision!=nullptr;gBgaBackplateDirty=true;}
     const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
-    if(bgaTime>=0 && (!hybridRendererEnabled || gBgaBrightness>0)) {
+    if(bgaTime>=0 && (!hybridRendererEnabled || bgaShownBrightness()>0)) {
         int videoWidth=width,videoHeight=height;
         if(gChartOptions.bgaMode>0)if(const auto current=gVideoBga.frame()) {
             const double scale=gChartOptions.bgaMode==2?.8:1;
@@ -3831,7 +3847,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const auto videoFrame = bgaTime >= 0 && !gBgaVideos.declared()?gVideoBga.frame():nullptr;
     std::array<std::shared_ptr<const AsyncVideoBga::Frame>,4> layerFrames;
     uint64_t layerGeneration=0;
-    for(int layer=0;gBgaBrightness>0 && layer<4;++layer) {
+    for(int layer=0;bgaShownBrightness()>0 && layer<4;++layer) {
         if(layer==1 && (chart.poorBgaMode==2 || gPlayhead>=gMissBgaUntil))continue;
         layerFrames[layer]=gBgaVideos.frame(chart,layer,gPlayhead,width,height,false,gPoorBgaStart);
         if(layerFrames[layer])layerGeneration=layerGeneration*131+layerFrames[layer]->generation+layer+1;
@@ -3861,20 +3877,20 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
 
     const bool missActive = chart.poorBgaMode!=2 && gPlayhead < gMissBgaUntil;
     gBgaRaster.canvas(width, height);
-    const bool opaqueMiss = chart.poorBgaMode==0 && gBgaBrightness > 0 && missActive && gGdiPlusToken && gBgaRaster.coversCanvas(chart, gBgaActiveImages[1]);
+    const bool opaqueMiss = chart.poorBgaMode==0 && bgaShownBrightness() > 0 && missActive && gGdiPlusToken && gBgaRaster.coversCanvas(chart, gBgaActiveImages[1]);
     auto visibleImages = gBgaActiveImages;
-    if (gBgaBrightness == 0) visibleImages.fill(L"");
+    if (bgaShownBrightness() == 0) visibleImages.fill(L"");
     else if (opaqueMiss) { visibleImages[0].clear(); visibleImages[2].clear(); visibleImages[3].clear(); }
     else if (!missActive) visibleImages[1].clear();
-    const uint64_t videoGeneration = gBgaBrightness > 0 && !opaqueMiss && videoFrame ? videoFrame->generation : 0;
+    const uint64_t videoGeneration = bgaShownBrightness() > 0 && !opaqueMiss && videoFrame ? videoFrame->generation : 0;
     if (visibleImages != gBgaBackplateImages || videoGeneration != gBgaBackplateVideoGeneration) gBgaBackplateDirty = true;
     if (missActive != gBgaBackplateMissState || fieldX != gBgaBackplateFieldX ||
         laneWidth != gBgaBackplateLaneWidth || layout.scratchWidth != gBgaBackplateScratchWidth || top != gBgaBackplateTop || judgeY != gBgaBackplateJudgeY ||
-        gBgaDarkness != gBgaBackplateDarkness || gLaneTransparency != gBgaBackplateTransparency || gBgaBrightness != gBgaBackplateBrightness) {
+        gBgaDarkness != gBgaBackplateDarkness || gLaneTransparency != gBgaBackplateTransparency || bgaShownBrightness() != gBgaBackplateBrightness) {
         gBgaBackplateDirty = true;
     }
     bool imagesPrepared=true;
-    if(gBgaBrightness>0) {
+    if(bgaShownBrightness()>0) {
         for(int layer=0;layer<4;++layer)if(!visibleImages[layer].empty()&&!layerFrames[layer]) {
             const auto id=bms::assetId(chart,visibleImages[layer]);const auto file=chart.bitmaps.find(id);
             if(file!=chart.bitmaps.end()&&BgaVideoLayers::isVideo(file->second))continue;
@@ -3902,7 +3918,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         BMS_PERF_SET(rebuiltBga, true); gDiagBgaRebuilt = true;
         const auto previousFrame = std::move(gDirectBgaFrame);
         gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
-        if (hybrid && gGdiPlusToken && gBgaBrightness > 0 && switchFrame.id.empty()) {
+        if (hybrid && gGdiPlusToken && bgaShownBrightness() > 0 && switchFrame.id.empty()) {
             // The topmost visible layer alone can supply the backdrop if it covers
             // every pixel opaquely. Leave transparency and partial layers to the compositor.
             bool foundLayer = false;
@@ -3945,7 +3961,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
             gBgaRaster.canvas(width, height);
             bool drewImage = false;
-            if (gGdiPlusToken && gBgaBrightness > 0) {
+            if (gGdiPlusToken && bgaShownBrightness() > 0) {
                 BMS_PERF_SCOPE(imageMs);
                 if(!opaqueMiss && videoFrame) {
                     const auto& f=*videoFrame;const int left=(width-f.width)/2;
@@ -3970,7 +3986,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                 }
                 if(!switchFrame.id.empty())drewImage|=gBgaRaster.draw(chart,switchFrame.id,pixels,255,true,&switchFrame.color);
             }
-            if (!hybrid && gBgaBrightness > 0 && (drewImage || gBgaDarkness > 0)) {
+            if (!hybrid && bgaShownBrightness() > 0 && (drewImage || gBgaDarkness > 0)) {
                 BMS_PERF_SCOPE(shadeMs);
                 if (gBgaDarkness > 0) BgaRaster::tint(pixels, width, height, cacheRect, 0xff000000u, static_cast<unsigned>(gBgaDarkness * 255 / 100));
             }
@@ -3984,7 +4000,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gBgaBackplateLaneWidth = laneWidth;
         gBgaBackplateScratchWidth = layout.scratchWidth;
         gBgaBackplateDarkness = gBgaDarkness;
-        gBgaBackplateBrightness = gBgaBrightness;
+        gBgaBackplateBrightness = bgaShownBrightness();
         gBgaBackplateVideoGeneration = videoGeneration;
         gBgaBackplateImages = visibleImages;
         gBgaBackplateTransparency = gLaneTransparency;
@@ -4018,7 +4034,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             }
         }
         const RECT lane{fieldX, 0, fieldX + layout.totalWidth(), height};
-        const int darkness = gBgaBrightness > 0 ? gBgaDarkness : 0;
+        const int darkness = bgaShownBrightness() > 0 ? gBgaDarkness : 0;
         const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
             static_cast<const uint32_t*>(gBgaBackplatePixels);
         gCompositionPresenter.hybridBackground(gpuSource, backgroundGeneration,
@@ -4838,10 +4854,29 @@ void toggleSelectedFavorite() {
     if (!bms::FavoriteSet::hasHash(chart.md5, chart.sha256)) { setStatus(L"이 채보는 해시를 알 수 없어 즐겨찾기에 넣을 수 없습니다."); return; }
     auto& favorites = favoriteSet();
     const bool added = favorites.toggle(chart.md5, chart.sha256);
-    const bool saved = favorites.save(favoritesFile());
+    bool saved = favorites.save(favoritesFile());
+    if (added && isIgnoredChart(chart)) { ignoredSet().toggle(chart.md5, chart.sha256); saved = ignoredSet().save(ignoredFile()) && saved; }
     const std::wstring title = chart.title;
     rebuildSongRows(selectedGroupIndex()); // the "*" mark, the FAVORITE count, and a removed song leaves the FAVORITE folder
     setStatus((added ? L"즐겨찾기에 넣었습니다: " : L"즐겨찾기에서 뺐습니다: ") + title + (saved ? L"" : L"  (favorites.txt를 저장하지 못했습니다)"));
+}
+
+// LR2 button 90: none -> FAVORITE -> IGNORE (right click backwards), as beatoraja steps it. A step into or out of
+// IGNORE leaves the list as it is, so the same row can be stepped again; the next rebuild applies it.
+void cycleSelectedFavorite(bool forward) {
+    const int index = selectedIndex();
+    if (index < 0 || index >= static_cast<int>(gCharts.size())) { setStatus(L"즐겨찾기에 넣을 곡을 먼저 고르세요."); return; }
+    const auto& chart = gCharts[static_cast<size_t>(index)];
+    if (!bms::FavoriteSet::hasHash(chart.md5, chart.sha256)) { setStatus(L"이 채보는 해시를 알 수 없어 즐겨찾기에 넣을 수 없습니다."); return; }
+    const bool favorite = isFavoriteChart(chart), ignored = isIgnoredChart(chart);
+    const int current = ignored ? 2 : favorite ? 1 : 0, next = (current + (forward ? 1 : 2)) % 3;
+    bool saved = true;
+    if (favorite != (next == 1)) { favoriteSet().toggle(chart.md5, chart.sha256); saved = favoriteSet().save(favoritesFile()); }
+    if (ignored != (next == 2)) { ignoredSet().toggle(chart.md5, chart.sha256); saved = ignoredSet().save(ignoredFile()) && saved; }
+    const std::wstring title = chart.title;
+    if (current != 2 && next != 2) rebuildSongRows(selectedGroupIndex());
+    setStatus((next == 1 ? L"즐겨찾기: " : next == 2 ? L"IGNORE (목록을 다시 만들면 숨깁니다): " : L"표시 해제: ") + title +
+        (saved ? L"" : L"  (목록 파일을 저장하지 못했습니다)"));
 }
 
 // beatoraja's select keys: Left closes the folder (at the root it changes the sort), Right opens a folder

@@ -5,7 +5,7 @@
 #include <optional>
 
 namespace bms {
-enum class TargetKind : int { MyBest, RankAAA, RankAA, RankA, Default, Count };
+enum class TargetKind : int { MyBest, RankAAA, RankAA, RankA, Default, None, Count }; // saved as numbers: append only
 inline constexpr int targetKindCount = static_cast<int>(TargetKind::Count);
 inline constexpr int minDefaultTargetRate = 0, maxDefaultTargetRate = 100, initialDefaultTargetRate = 50;
 
@@ -26,6 +26,7 @@ inline int targetExScore(TargetKind kind, std::optional<int> bestExScore, int no
         return static_cast<int>((maximum * numerator + denominator - 1) / denominator);
     };
     switch (kind) {
+    case TargetKind::None: return 0;
     case TargetKind::RankAAA: return share(8, 9);
     case TargetKind::RankAA: return share(7, 9);
     case TargetKind::RankA: return share(6, 9);

@@ -89,6 +89,7 @@ std::map<int,bool> lr2SelectLoadOptions() {
 
 bool postSetting(int id, int value);
 void toggleSelectedFavorite(); // Main.cpp
+void cycleSelectedFavorite(bool forward); // Main.cpp
 
 // LR2's gauge button cells: groove, survival, death, easy, p-attack, g-attack.
 constexpr std::array lr2GaugeOrder{GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::Death,
@@ -188,7 +189,7 @@ void fillLr2PlayChartState(soluthm::skin::lr2::PlayFrame& frame,const bms::Chart
     // from the settings.
     frame.laneOption=static_cast<int>(gPlayLaneOption);
     frame.laneOption2P=static_cast<int>(gPlayLaneOption2P);
-    frame.autoScratch=gPlayAutoScratch;
+    frame.autoScratch=gPlayAutoScratch1P;frame.autoScratch2P=gPlayAutoScratch2P;
     frame.stage=lr2StageOption();
     frame.courseKind=lr2CourseKind();
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
@@ -227,7 +228,7 @@ int lr2FolderBarBody(int id) {
     if(id<=bms::ui::settingsItemRowBase)return 0;           // a setting: the song bar, with its value as the level
     if(id==bms::ui::settingsRowId)return 4;
     if(id<bms::ui::settingsRowId)return 1;                 // the SETTINGS categories
-    if(id==favoriteFolderId||id==-2)return 2;
+    if(id==favoriteFolderId||id==ignoreFolderId||id==-2)return 2;
     if(id<=courseFolderBase)return 6;                      // COURSE and the class courses
     if(id<=courseRowBase)return 8;                         // one course
     if(id<=tableRowBase)return 2;                          // a difficulty table and its levels
@@ -275,6 +276,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
         frame.hasReplay=replayStore().exists(chartRecordId(chart).key);
         frame.favorite=isFavoriteChart(chart);
+        frame.ignored=isIgnoredChart(chart);
         if(const auto* record=playRecordForChart(index)) {
             const int notes=lr2RecordNotes(record,index);
             frame.clearLamp=lr2ClearLamp(record);
@@ -309,7 +311,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     frame.searchEditing=gLr2SearchEditing;
     frame.laneOption=static_cast<int>(gLaneOption);
     frame.laneOption2P=static_cast<int>(gLaneOption2P);
-    frame.autoScratch=gAutoScratch;
+    frame.autoScratch=gAutoScratch;frame.autoScratch2P=gAutoScratch2P;
     frame.targetKind=static_cast<int>(gTargetKind);
     frame.targetRate=gDefaultTargetRate;
     frame.gaugeCell=lr2GaugeCell(gGrooveGaugeMode);
@@ -334,6 +336,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     frame.autoJudge=gAutoJudgeMode;
     frame.screenMode=gScreenMode;
     frame.bgaEnabled=gBgaBrightness>0;
+    frame.bgaAutoOnly=gBgaAutoOnly;
     frame.scoreGraph=lr2ScoreGraph();
     frame.bgaExtended=lr2BgaExtend();
     // A key released while another window had focus never sent its key-up.
@@ -588,10 +591,16 @@ void pressLr2OptionButton(int id,bool increment) {
             postSetting(ID_LANE_COVER,next&2?(laneCoverOn>0?laneCoverOn:20):0);
             break;
         }
-        case 72:
+        case 72: {
+            // OFF -> ON -> AUTOPLAY ONLY (right click backwards). OFF is brightness 0; it comes back at its last amount.
             if(gBgaBrightness>0)bgaOn=gBgaBrightness;
-            postSetting(ID_BGA_DARKNESS,gBgaBrightness>0?0:bgaOn>0?bgaOn:50);
+            const int current=gBgaBrightness<=0?0:gBgaAutoOnly?2:1;
+            const int next=(current+(increment?1:2))%3;
+            const int brightness=next==0?0:gBgaBrightness>0?gBgaBrightness:bgaOn>0?bgaOn:50;
+            postSetting(ID_BGA_AUTO_ONLY,next==2?1:0);
+            postSetting(ID_BGA_DARKNESS,brightness);
             break;
+        }
         // Effector slot: 20-22 type, 23-25 on/off, 26-28 target.
         case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: {
             auto effector=AudioEngine::effector();
@@ -625,8 +634,9 @@ void pressLr2OptionButton(int id,bool increment) {
         case 43:
             postSetting(ID_LANE_OPTION_2P,(static_cast<int>(gLaneOption2P)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
             break;
-        case 44: case 45: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
-        case 90: toggleSelectedFavorite();break; // as F8
+        case 44: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
+        case 45: postSetting(ID_AUTO_SCRATCH_2P,gAutoScratch2P?0:1);break;
+        case 90: cycleSelectedFavorite(increment);break;
         case 170: case 171: case 172: case 173: case 174: case 175: case 176: case 177: case 180: case 185: case 190:
         case 220: case 221: case 222: case 223: case 224: case 225: case 226: case 227: case 228: case 229:
             pressLr2SkinSelector(id,increment);
@@ -688,7 +698,7 @@ void setLr2SelectPanel(int panel) {
 void openSkinSelectScreen(); // SkinSelectScreen.inl, included later with the settings window
 void openKeyConfigScreen(); // KeyConfigScreen.inl, likewise
 // Buttons that step through values, which a right click steps backwards.
-bool lr2SteppingButton(int id) {return id==190||(id>=220&&id<=229)||id==33||(id>=20&&id<=22)||(id>=26&&id<=28)||id==10||id==11||id==12||id==50||id==75||id==80||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
+bool lr2SteppingButton(int id) {return id==190||(id>=220&&id<=229)||id==33||(id>=20&&id<=22)||(id>=26&&id<=28)||id==10||id==11||id==12||id==50||id==72||id==90||id==75||id==80||id==40||id==42||id==43||id==55||id==57||id==74||id==76||id==77;}
 
 void rebuildSongRows(int preferred);
 void applySongSearch(std::wstring word) {

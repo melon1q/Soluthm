@@ -68,7 +68,7 @@ struct PlayFrame {
     int keys=7;
     float judgeLineOffset{};
     bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, replay{}, hasBga{}, hasLongNotes{};
-    bool autoScratch{}; // options 54-57 and button 44: the scratch is played for the player
+    bool autoScratch{},autoScratch2P{}; // options 54-57 and buttons 44 / 45: that side's scratch is played for the player
     int stage=289;      // the course stage option that is true (Lr2ScreenState.h stageOption)
     int courseKind{};   // options 290-293 (Lr2ScreenState.h courseKindOption)
     // The chart being played, fixed for the play: its record's lamp before it (options 100-105, as
@@ -164,6 +164,7 @@ struct SelectFrame {
     bool songSelected{},hasBanner{};
     bool hasReplay{}; // The selected chart has a saved replay (options 196/197).
     bool favorite{};  // The selected chart is a favorite (button 90).
+    bool ignored{}; // button 90's third cell
     int difficulty{},level=-1;
     // The selected chart's #PLAYLEVEL as written, for the tag panel (string 27).
     std::wstring levelText;
@@ -213,7 +214,7 @@ struct SelectFrame {
     // Lane options (0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM, 4 H-RANDOM, 5 ALL-SCR, 6 R-RANDOM): 1P is button 42 / string 63,
     // 2P is button 43 / string 64. bestLaneOption is the best clear's 1P option.
     int laneOption{},laneOption2P{},bestLaneOption{};
-    bool autoScratch{}; // button 44 and options 54-57
+    bool autoScratch{},autoScratch2P{}; // buttons 44 / 45 and options 54-57
     float listPosition{};
     bool canScroll{};
     std::array<float,3> volumes{};
@@ -236,7 +237,7 @@ struct SelectFrame {
     int laneHidden{}; // HIDDEN cover percent (0 off)
     // HI-SPEED FIX: 0 off, 1 start, 2 max, 3 main, 4 min BPM, 5 constant.
     int hiSpeedFix{};
-    bool bgaEnabled=true,scoreGraph=true,bgaExtended{};
+    bool bgaEnabled=true,scoreGraph=true,bgaExtended{},bgaAutoOnly{};
     // Gauge of the selected chart's best clear as a gauge cell (0 groove, 1 survival, 3 easy), or -1.
     int bestGauge=-1;
     // Milliseconds each LR2 key (0-9 1P, 10-19 2P) has been held, or -1: timers 100-119.

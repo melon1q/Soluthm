@@ -31,7 +31,7 @@ public:
         if(id==1291)return value==0||value==60||value==120; // Select screen FPS; 0 follows the monitor.
         if(id==1295||id==1297)return value>=0&&value<=6; // 1P / 2P lane option: off, mirror, random, S-random, H-random, ALL-SCR, R-random.
         if(id==1097)return value==0||value==1;
-        if(id==1296||id==1298)return value==0||value==1;          // 3 second wait before the song.
+        if(id==1296||id==1298||id==1300||id==1301)return value==0||value==1;          // 3 second wait before the song.
         if(id==1098)return value>=800&&value<=1500;
         if(id==1099)return value>=0&&value<=2;
         if(id==1052)return value>=0&&value<=3;
@@ -78,7 +78,7 @@ public:
     void clearPending() { pending_.clear(); }
     std::map<int, int> snapshot() const {
         std::map<int, int> values;
-        for (int id : {1012,1013,1018,1020,1021,1022,1023,1024,1025,1026,1027,1029,1034,1035,1037,1038,1039,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055,1056,1057,1058,1059,1067,1068,1096,1097,1098,1099,1290,1291,1295,1296,1297,1298,1270,1271,1272,1273,1274,1275,1276}) values[id] = read_(id);
+        for (int id : {1012,1013,1018,1020,1021,1022,1023,1024,1025,1026,1027,1029,1034,1035,1037,1038,1039,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055,1056,1057,1058,1059,1067,1068,1096,1097,1098,1099,1290,1291,1295,1296,1297,1298,1300,1301,1270,1271,1272,1273,1274,1275,1276}) values[id] = read_(id);
         for (const auto& range : {std::pair{1030,1033}, std::pair{1100,1107}, std::pair{1200,1206}})
             for (int id = range.first; id <= range.second; ++id) values[id] = read_(id);
         return values;

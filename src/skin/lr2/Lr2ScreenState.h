@@ -125,8 +125,8 @@ struct ResultState {
     bool bpmChange{},stageFile{};
     // The play skin declared #FLIPRESULT (options 350 not flipped / 351 flipped).
     bool flipped{};
-    // The play used auto scratch (54-57), and its course stage (see stageOption).
-    bool autoScratch{};
+    // The play used auto scratch on the 1P (54/55) or 2P (56/57) side, and its course stage (see stageOption).
+    bool autoScratch{}, autoScratch2P{};
     int stage=289;
     int courseKind{}; // options 290-293 (see courseKindOption)
     // A course result only: each stage's #DIFFICULTY (0 unset to 5), in order.
@@ -163,8 +163,9 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
             options[580+i]=has;
             for(int d=0;d<=5;++d)options[700+10*i+d]=has&&state.courseStages[static_cast<std::size_t>(i)]==d;
         }
-    // Auto scratch off (54/56) or on (55/57); one setting covers both sides, as on the play screen.
-    options[54]=options[56]=!state.autoScratch;options[55]=options[57]=state.autoScratch;
+    // Auto scratch off / on: 54/55 the 1P side, 56/57 the 2P side, as on the play screen.
+    options[54]=!state.autoScratch;options[55]=state.autoScratch;
+    options[56]=!state.autoScratch2P;options[57]=state.autoScratch2P;
     for(const int id:{280,281,282,283,289})options[id]=state.stage==id;
     // 10: double play. 60/61: this play's score is not saved / saved. 62-66: the lamp it can save.
     options[10]=state.keys==10||state.keys==14;

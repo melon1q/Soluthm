@@ -491,8 +491,10 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 38: return !scoreGraph;
         case 39: return scoreGraph;
         // 54/55 and 56/57: auto scratch off/on for 1P and 2P (one setting covers both sides).
-        case 54: case 56: return !autoScratch;
-        case 55: case 57: return autoScratch;
+        case 54: return !autoScratch;
+        case 55: return autoScratch;
+        case 56: return !autoScratch2P;
+        case 57: return autoScratch2P;
         case 80: return !loaded;
         case 81: return loaded;
         case 34: case 50: return true;
@@ -526,8 +528,9 @@ std::optional<int> PlayFrame::buttonState(int id) const noexcept {
         case 43: return laneOption2P==6?2:laneOption2P;
         case 55: return hiSpeedFix;
         case 72: return bgaEnabled?1:0;
-        case 77: return targetKind+1; // As on the select screen: cell 0 is "no target".
-        case 44: case 45: return autoScratch?1:0; // 1P and 2P assist: one setting covers both sides.
+        case 77: return (targetKind+1)%6; // As on the select screen: None (5) is cell 0.
+        case 44: return autoScratch?1:0;   // 1P assist
+        case 45: return autoScratch2P?1:0; // 2P assist
         // Missing features stay on their first cell: the 2P gauge (41), effector (20), gauge auto shift
         // (78, beatoraja's name) and replay saving (83).
         case 20: case 41: case 78: case 83: return 0;
@@ -613,8 +616,10 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         case 41: return bgaEnabled;
         // Groove-type (groove, easy) or survival-type (survival, death, p-attack, g-attack) gauge.
         case 42: return gaugeCell==0||gaugeCell==3;
-        case 54: case 56: return !autoScratch;
-        case 55: case 57: return autoScratch;
+        case 54: return !autoScratch;
+        case 55: return autoScratch;
+        case 56: return !autoScratch2P;
+        case 57: return autoScratch2P;
         case 43: return gaugeCell!=0&&gaugeCell!=3;
         // No song text viewer.
         case 174: return true;
@@ -703,13 +708,14 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM, ALL-SCR. R-RANDOM (6) has no cell there; it shows as RANDOM.
         case 42: return laneOption==6?2:laneOption;
         case 43: return laneOption2P==6?2:laneOption2P;
-        case 44: case 45: return autoScratch?1:0; // 1P and 2P assist: one setting covers both sides.
-        // Empty and yellow star; the picture's third (red) star has no counterpart here.
-        case 90: return favorite?1:0;
+        case 44: return autoScratch?1:0;   // 1P assist
+        case 45: return autoScratch2P?1:0; // 2P assist
+        // The picture's cells: none, FAVORITE (yellow star), IGNORE (red star).
+        case 90: return ignored?2:favorite?1:0;
         case 11: return keyMode;
         // TARGET's cells in LR2 order: no target, MY BEST, RANK AAA, AA, A, DEFAULT, then IR top/next/average.
-        // Soluthm's kinds start at MY BEST. DEFAULT TARGET (76) is a click area; its rate is number 13.
-        case 77: return targetKind+1;
+        // Soluthm's kinds are MY BEST to DEFAULT, then no target. DEFAULT TARGET (76) is a click area; its rate is number 13.
+        case 77: return (targetKind+1)%6; // None (5) is the first cell
         case 76: return 0;
         case 40: return gaugeCell;
         case 46: return laneCover>0?1:0;     // Lane cover off / on.
@@ -724,7 +730,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 190: return 0;                  // Skin change: a click area.
         case 70: return scoreGraph?1:0;
         case 73: return bgaExtended?1:0;    // BGA SIZE: normal, extend.
-        case 72: return bgaEnabled?1:0;      // LR2 order: OFF, ON, AUTOPLAY ONLY (WMIX_HD, VibeCity pictures).
+        case 72: return !bgaEnabled?0:bgaAutoOnly?2:1; // LR2 order: OFF, ON, AUTOPLAY ONLY (WMIX_HD, VibeCity pictures).
         case 75: return autoJudge?1:0;
         case 80: return screenMode?1:0;      // Window, fullscreen.
         case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then Soluthm's constant.
@@ -766,7 +772,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         return ref<160?song_.title:song_.subtitle;
     }
     switch(ref) {
-        case 1: return pick(targetKind,{L"MY BEST",L"RANK AAA",L"RANK AA",L"RANK A",L"DEFAULT"});
+        case 1: return pick(targetKind,{L"MY BEST",L"RANK AAA",L"RANK AA",L"RANK A",L"DEFAULT",L"OFF"});
         case 60: return pick(keyMode,{L"ALL",L"5KEYS",L"7KEYS",L"10KEYS",L"14KEYS",L"9KEYS"});
         case 30: return searchEditing?searchText+L"_":searchText;
         case 62: return pick(difficultyFilter,{L"ALL",L"BEGINNER",L"NORMAL",L"HYPER",L"ANOTHER",L"INSANE"});
@@ -774,11 +780,12 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM"});
         case 64: return pick(laneOption2P,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM"});
         case 65: case 66: return pick(gaugeCell,{L"NORMAL",L"HARD",L"DEATH",L"EASY",L"P-ATTACK",L"G-ATTACK"});
-        case 67: case 68: return autoScratch?L"AUTO SCRATCH":L"OFF"; // Assist: one setting covers both sides.
+        case 67: return autoScratch?L"AUTO SCRATCH":L"OFF";   // 1P assist
+        case 68: return autoScratch2P?L"AUTO SCRATCH":L"OFF"; // 2P assist
         case 71: return scoreGraph?L"ON":L"OFF";
         case 73: return laneCover>0?L"ON":L"OFF";
         case 75: return bgaExtended?L"EXTEND":L"NORMAL";
-        case 76: return bgaEnabled?L"ON":L"OFF";
+        case 76: return !bgaEnabled?L"OFF":bgaAutoOnly?L"AUTOPLAY ONLY":L"ON";
         case 79: return pick(screenMode,{L"WINDOW",L"BORDERLESS",L"FULLSCREEN"});
         case 80: return pick(autoJudge,{L"OFF",L"SUGGEST",L"REALTIME"});
         case 81: return L"BEST+LAST"; // Replay saving is fixed: every record play keeps the latest and the best.
