@@ -4,10 +4,10 @@
 // Keep this file preprocessor-only so the resource compiler can include it.
 
 #define SOLUTHM_VERSION_MAJOR 0
-#define SOLUTHM_VERSION_MINOR 9
+#define SOLUTHM_VERSION_MINOR 5
 #define SOLUTHM_VERSION_PATCH 0
 #define SOLUTHM_VERSION_BUILD 1
-#define SOLUTHM_VERSION_TEXT "0.9.0-beta.1"
+#define SOLUTHM_VERSION_TEXT "0.5.0-beta.1"
 
 #define SOLUTHM_WIDEN2(text) L##text
 #define SOLUTHM_WIDEN(text) SOLUTHM_WIDEN2(text)

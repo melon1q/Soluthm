@@ -54,7 +54,9 @@ Windows 설정의 앱 목록, 시작 메뉴의 `Soluthm 제거`, 설치 폴더�
 3. 패키징: `powershell -ExecutionPolicy Bypass -File tools/Package.ps1 -Installer` (NSIS 3 필요. 기본 설치 위치가 아니면 `-Makensis <makensis.exe 경로>`)
 4. 태그 `v<버전>`으로 릴리스를 만들고 `dist/SoluthmSetup-<버전>.exe`를 첨부합니다. 파일 이름은 바꾸지 마세요.
 
-게임은 릴리스 목록에서 초안이 아니고(pre-release 포함), 이름이 `SoluthmSetup-*.exe`이며, GitHub가 SHA-256 digest를 제공하는 첨부 중 현재보다 높은 최신 버전을 고릅니다. 2026-12-05 계획 시점의 공개 태그는 `v0.4.0`까지이고 소스 버전은 `0.9.0-beta.1`이었습니다.
+게임은 릴리스 목록에서 초안이 아니고(pre-release 포함), 이름이 `SoluthmSetup-*.exe`이며, GitHub가 SHA-256 digest를 제공하는 첨부 중 현재보다 높은 최신 버전을 고릅니다.
+
+버전 규칙: 알파 릴리스(`a0.1.0`~`a0.4.0`, 태그 `v0.1.0`~`v0.4.0`)에 이어 첫 베타는 `0.5.0-beta.1`입니다(2026-12-05 결정). 태그는 `v0.5.0-beta.1`, 릴리스 제목은 `Soluthm b0.5.0`처럼 쓸 수 있습니다. 업데이트는 제목이 아니라 태그를 읽으므로 태그를 `b0.5.0` 형식으로 만들면 찾지 못합니다. 다음 버전은 항상 더 높아야 합니다(`0.5.0-beta.2` < `0.5.0` < `0.5.1-beta.1`).
 
 ### 신뢰 범위
 
