@@ -112,6 +112,7 @@ struct SkinRenderer::Impl {
         SkinValue luaValue;
         std::vector<ComPtr<ID2D1Bitmap>> atlasBitmaps;
         int imageIndex{};
+        double rate{}; // beatoraja graph/slider fraction 0..1
         COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
         bms::ui::Anchors anchors;bool gearLayouts{};
     };
@@ -250,6 +251,28 @@ struct SkinRenderer::Impl {
             const auto index=static_cast<std::size_t>(layer.imageIndex);
             const auto& atlas=style.atlases[index];
             cell(index,destination,animationFrame(atlas,atlas.columns*atlas.rows,atlasAge(atlas)),opacity);
+            break;
+        }
+        case BeatorajaLayer::Kind::Graph:
+        case BeatorajaLayer::Kind::Slider: {
+            const auto& atlas=style.atlases.front();
+            const unsigned index=animationFrame(atlas,atlas.columns*atlas.rows,atlasAge(atlas));
+            auto crop=atlas.cell;
+            crop.x+=(index%atlas.columns)*crop.width;crop.y+=(index/atlas.columns)*crop.height;
+            auto region=destination;
+            if(style.kind==BeatorajaLayer::Kind::Slider){
+                // beatoraja angle 0 up, 1 right, 2 down, 3 left (screen y grows downward here).
+                const double offset=layer.rate*style.range;
+                if(style.direction==0)region.y-=offset;else if(style.direction==1)region.x+=offset;
+                else if(style.direction==2)region.y+=offset;else region.x-=offset;
+            }else{
+                if(layer.rate<=0)break;
+                if(style.direction==1){ // grows upward from the bottom edge
+                    const double cut=crop.height*(1-layer.rate);crop.y+=cut;crop.height-=cut;
+                    const double height=region.height*layer.rate;region.y+=region.height-height;region.height=height;
+                }else{crop.width*=layer.rate;region.width*=layer.rate;}
+            }
+            draw(layer.atlasBitmaps.front().Get(),region,rect(crop),opacity);
             break;
         }
         case BeatorajaLayer::Kind::Digits: {
@@ -408,6 +431,16 @@ struct SkinRenderer::Impl {
                     if(const auto* n=std::get_if<std::int64_t>(value))
                         index=static_cast<int>(std::clamp(*n,std::int64_t(-1),std::int64_t(INT32_MAX)));
                     if(std::exchange(layer.imageIndex,index)!=index)contentChanged(layer);
+                }
+                if(imported.kind==BeatorajaLayer::Kind::Graph||imported.kind==BeatorajaLayer::Kind::Slider){
+                    double rate=0;
+                    if(e.lua&&e.lua->value){
+                        if(const auto* real=std::get_if<double>(&layer.luaValue))rate=*real;
+                        else if(const auto* n=std::get_if<std::int64_t>(&layer.luaValue))rate=double(*n);
+                    }else if(snapshot)
+                        rate=snapshot->beatorajaRate(imported.ref,imported.kind==BeatorajaLayer::Kind::Slider).value_or(0.);
+                    rate=std::isfinite(rate)?std::clamp(rate,0.,1.):0.;
+                    if(std::abs(std::exchange(layer.rate,rate)-rate)>1e-6)contentChanged(layer);
                 }
             }
             HUD_SCOPE_IF(HudUpdate,layer.element.binding=="play.judgementCombo");
@@ -628,7 +661,10 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 next->layers.push_back(std::move(layer));++next->stats.textLayers;continue;
             }
             if(e.kind==ElementKind::Box) {
-                const std::uint32_t pixel=0xff000000u|(unsigned(e.tint.r)<<16)|(unsigned(e.tint.g)<<8)|e.tint.b;
+                // beatoraja reserved boxes are tinted at draw time, so their pixel stays pure black or white.
+                const int fill=e.beatoraja?e.beatoraja->fill:0;
+                const std::uint32_t pixel=fill==1?0xff000000u:fill==2?0xffffffffu:
+                    0xff000000u|(unsigned(e.tint.r)<<16)|(unsigned(e.tint.g)<<8)|e.tint.b;
                 Impl::Layer layer;layer.element=e;layer.destination={e.x,e.y,e.width,e.height};layer.source=D2D1::RectF(0,0,1,1);
                 check(target->CreateBitmap(D2D1::SizeU(1,1),&pixel,4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&layer.bitmap),e.id,"Cannot create box");
                 next->layers.push_back(std::move(layer));continue;

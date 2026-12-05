@@ -370,7 +370,7 @@ private:
             };
             for(const char* name:{"type","name","author","w","h","property","filepath","offset"})read(name);
             if(vm.config_)for(const char* name:{"font","source","image","imageset","value","floatvalue","text","destination",
-                "note","bga","gauge","judge","hiddenCover","liftCover"})read(name);
+                "note","bga","gauge","judge","hiddenCover","liftCover","graph","slider"})read(name);
         } catch(const detail::Failure& e) {
             vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.error.message.c_str());
         } catch(const std::exception& e) {

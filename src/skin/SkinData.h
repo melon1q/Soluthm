@@ -1,6 +1,9 @@
 #pragma once
 #include "SkinPackage.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <optional>
 #include <bitset>
 #include <span>
 #include <string_view>
@@ -54,6 +57,10 @@ struct BeatorajaPlayState {
     bool operator==(const BeatorajaPlayState&) const = default;
 };
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
+// beatoraja graph/slider fractions (0..1), kept out of BeatorajaPlayState so per-frame progress does not
+// redraw every conditional layer. Index with beatorajaRateSlot; -1 means the type is not supported.
+enum class BeatorajaRate { MusicProgress, LoadProgress, Score, ScoreNow, BestNow, Best, TargetNow, Target, Cover1, Cover2, Count };
+int beatorajaRateSlot(int type,bool slider) noexcept;
 class SkinBindingRegistry {
 public:
     static std::span<const BindingDefinition> definitions() noexcept;
@@ -68,6 +75,11 @@ public:
     std::uint64_t revision() const noexcept {return revision_;}
     const SkinValue& value(BindingId id) const noexcept;
     const BeatorajaPlayState& beatorajaPlay() const noexcept {return beatoraja_;}
+    std::optional<double> beatorajaRate(int type,bool slider) const noexcept {
+        const int slot=beatorajaRateSlot(type,slider);
+        if(slot<0)return std::nullopt;
+        return rates_[static_cast<std::size_t>(slot)];
+    }
 private:
     friend class SkinDataProvider;
     ScreenKind screen_{};
@@ -75,6 +87,7 @@ private:
     std::uint64_t revision_{};
     std::array<SkinValue,static_cast<std::size_t>(BindingId::Count)> values_;
     BeatorajaPlayState beatoraja_;
+    std::array<double,static_cast<std::size_t>(BeatorajaRate::Count)> rates_{};
 };
 // Only the host owns this writer. Skins receive a const snapshot, never engine pointers.
 // begin/set/end and renderer update run on the same UI owner thread.
@@ -84,6 +97,9 @@ public:
     bool set(BindingId id,const SkinValue& value);
     bool setWide(BindingId id,std::wstring_view value);
     void setBeatorajaPlay(BeatorajaPlayState state) noexcept {snapshot_.beatoraja_=state;}
+    void setBeatorajaRate(BeatorajaRate rate,double value) noexcept {
+        if(rate<BeatorajaRate::Count)snapshot_.rates_[static_cast<std::size_t>(rate)]=std::isfinite(value)?std::clamp(value,0.,1.):0.;
+    }
     void endFrame();
     void clear();
     const SkinDataSnapshot& snapshot() const noexcept {return snapshot_;}

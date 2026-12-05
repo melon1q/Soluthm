@@ -64,12 +64,13 @@ struct SkinAtlas {
     int timer{};
 };
 struct BeatorajaLayer {
-    enum class Kind { Plain, Digits, ImageSet, Gauge };
+    enum class Kind { Plain, Digits, ImageSet, Gauge, Graph, Slider };
     Kind kind{};
     std::vector<SkinAtlas> atlases;
     std::vector<int> conditions;
     int ref=-1,variantFrames{},digits{},padding{},align{},blend{},judge=-1,judgeGroup=-1;
-    int segments{},gaugeAnimation{},range{},cover{};
+    int segments{},gaugeAnimation{},range{},cover{},direction{}; // direction: graph/slider angle
+    int fill{}; // reserved solid image: 1 black (-110), 2 white (-111)
     double spacing{},cycle{},gain=1,pivotX=.5,pivotY=.5,coverLine=-1;
     bool linear{},flipX{},flipY{},shiftJudge{},linkLift{},signedDigits{};
 };

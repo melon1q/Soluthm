@@ -5310,6 +5310,18 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     set(BindingId::PlayDiffNextRank,ninths>=8?0:ex-std::ceil((ninths+1)*judged*2/9.));
     const double targetRate=notes>0?std::clamp(target*100./(notes*2.),0.,100.):0;
     set(BindingId::PlayTargetRate,std::floor(targetRate));set(BindingId::PlayTargetRateDecimal,std::fmod(std::floor(targetRate*100+1e-6),100.));
+    // Graph and slider fractions: music/load progress, score rates against all notes or the notes judged so far.
+    const double maxEx=notes*2.;
+    provider.setBeatorajaRate(BeatorajaRate::MusicProgress,chart.durationSeconds>0?elapsed/chart.durationSeconds:0);
+    provider.setBeatorajaRate(BeatorajaRate::LoadProgress,loaded?1:0);
+    provider.setBeatorajaRate(BeatorajaRate::Score,maxEx>0?ex/maxEx:0);
+    provider.setBeatorajaRate(BeatorajaRate::ScoreNow,judged>0?ex/(judged*2.):0);
+    provider.setBeatorajaRate(BeatorajaRate::Best,maxEx>0?bestEx.value_or(0)/maxEx:0);
+    provider.setBeatorajaRate(BeatorajaRate::BestNow,maxEx>0?bestEx.value_or(0)*progress/maxEx:0);
+    provider.setBeatorajaRate(BeatorajaRate::Target,maxEx>0?target/maxEx:0);
+    provider.setBeatorajaRate(BeatorajaRate::TargetNow,maxEx>0?target*progress/maxEx:0);
+    provider.setBeatorajaRate(BeatorajaRate::Cover1,std::clamp(gLaneCoverPercent,0,100)/100.);
+    provider.setBeatorajaRate(BeatorajaRate::Cover2,std::clamp(gLaneCoverPercent,0,100)/100.);
     // Note counts by kind, once per chart.
     static const bms::Chart* countedChart=nullptr;static std::array<int,5> kinds{};
     if(countedChart!=&chart){

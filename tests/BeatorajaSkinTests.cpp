@@ -78,6 +78,34 @@ int wmain(int argc, wchar_t** argv) {
         check(bg.opacity == 1 && bg.extensions[L"animations"].array.size() == 1, "fade-in track");
         const auto* score = findBinding(screen, "play.exScore");
         check(score && score->kind == ElementKind::Number, "score binding");
+        {   // Graph and slider: supported rate types convert to imported layers, distribution graphs are skipped.
+            write(root / L"graph.json", R"({"type": 0, "name": "Graph", "w": 1280, "h": 720,
+  "source": [{"id": 0, "path": "parts/frame-a.png"}],
+  "graph": [{"id": "progress", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "type": 101},
+            {"id": "spread", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "type": -1}],
+  "slider": [{"id": "cover", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "angle": 2, "range": 300, "type": 4},
+             {"id": "pitch", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "type": 20}],
+  "destination": [{"id": "progress", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
+                  {"id": "spread", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
+                  {"id": "cover", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
+                  {"id": "pitch", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]}]
+})");
+            const auto graphs = beatoraja::convert(root / L"graph.json");
+            check(static_cast<bool>(graphs.loaded), "graph skin load");
+            if (graphs.loaded) {
+                const auto& items = graphs.loaded.package->screens.at(ScreenKind::Play).elements;
+                check(items.size() == 2 && items[0].beatoraja && items[0].beatoraja->kind == BeatorajaLayer::Kind::Graph &&
+                      items[0].beatoraja->ref == 101 && items[0].beatoraja->direction == 1 &&
+                      items[1].beatoraja && items[1].beatoraja->kind == BeatorajaLayer::Kind::Slider &&
+                      items[1].beatoraja->direction == 2 && items[1].beatoraja->range == 300, "graph and slider layers");
+            }
+            SkinDataProvider rates;
+            rates.beginFrame(ScreenKind::Play);
+            rates.setBeatorajaRate(BeatorajaRate::MusicProgress, 0.25);
+            rates.setBeatorajaRate(BeatorajaRate::Cover1, 2.0);
+            check(rates.snapshot().beatorajaRate(101, false) == 0.25 && rates.snapshot().beatorajaRate(6, true) == 0.25 &&
+                  rates.snapshot().beatorajaRate(4, true) == 1.0 && !rates.snapshot().beatorajaRate(-1, false), "graph rate slots");
+        }
         const auto* title = findBinding(screen, "song.fullTitle");
         check(title && title->extensions[L"beatorajaTimer"].num() == 46, "single-frame judgement timer");
         check(!converted.notes.empty(), "skips must be reported");

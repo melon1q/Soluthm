@@ -241,8 +241,20 @@ const SkinValue& SkinDataSnapshot::value(BindingId id) const noexcept {
     static const SkinValue absent;
     const auto i=static_cast<std::size_t>(id);return active_&&i<values_.size()?values_[i]:absent;
 }
+int beatorajaRateSlot(int type,bool slider) noexcept {
+    using R=BeatorajaRate;
+    if(slider){
+        switch(type){case 4:return int(R::Cover1);case 5:return int(R::Cover2);case 6:return int(R::MusicProgress);default:return -1;}
+    }
+    switch(type){
+    case 101:return int(R::MusicProgress);case 102:return int(R::LoadProgress);
+    case 110:return int(R::Score);case 111:return int(R::ScoreNow);case 112:return int(R::BestNow);case 113:return int(R::Best);
+    case 114:return int(R::TargetNow);case 115:return int(R::Target);default:return -1;
+    }
+}
 void SkinDataProvider::clear() {
     for(auto& value:snapshot_.values_)value=std::monostate{};
+    snapshot_.rates_={};
     snapshot_.active_=false;++snapshot_.revision_;seen_.reset();
 }
 void SkinDataProvider::beginFrame(ScreenKind screen) {

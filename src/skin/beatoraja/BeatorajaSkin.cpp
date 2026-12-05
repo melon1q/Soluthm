@@ -979,7 +979,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         }
 
         // Element definitions by id.
-        std::map<std::wstring, const J*> images, values, texts, sets, judges;
+        std::map<std::wstring, const J*> images, values, texts, sets, judges, graphs, sliders;
+        for (const auto& item : root[L"graph"].array) graphs[key(item[L"id"])] = &item;
+        for (const auto& item : root[L"slider"].array) sliders[key(item[L"id"])] = &item;
         for (const auto& item : root[L"image"].array) images[key(item[L"id"])] = &item;
         for(const auto* field:{L"hiddenCover",L"liftCover"})
             for(const auto& item:root[field].array)images[key(item[L"id"])]=&item;
@@ -1205,6 +1207,30 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 if(std::none_of(visual->atlases.begin(),visual->atlases.end(),[](const auto& sprite){return !sprite.resource.empty();})){
                     note("unsupported or empty gauge nodes");continue;
                 }
+                e.kind=ElementKind::Box;
+            } else if(id==L"-110"||id==L"-111"){
+                // beatoraja reserved images: -110 solid black, -111 solid white (tinted by dst colour).
+                e.kind=ElementKind::Box;
+                e.boxMode="solid";
+                visual->fill=id==L"-110"?1:2;
+            } else if(const auto graph=graphs.find(id),slider=sliders.find(id);graph!=graphs.end()||slider!=sliders.end()){
+                // beatoraja graph: crop the image to a 0..1 rate; slider: move the image by rate*range pixels.
+                const bool isSlider=graph==graphs.end();
+                const J& def=isSlider?*slider->second:*graph->second;
+                const int rateType=integer(def[L"type"],isSlider?0:101);
+                callbacks.value=callback(def[L"value"]);
+                if(!isSlider&&rateType<0&&!callbacks.value){note("distribution graph is not supported");continue;}
+                if(!callbacks.value&&beatorajaRateSlot(rateType,isSlider)<0){
+                    note(std::string(isSlider?"slider":"graph")+" type "+std::to_string(rateType)+" is not supported");continue;
+                }
+                const auto sprite=atlas(def);
+                if(!sprite){note("graph or slider image outside source");continue;}
+                visual->kind=isSlider?BeatorajaLayer::Kind::Slider:BeatorajaLayer::Kind::Graph;
+                visual->atlases.push_back(*sprite);
+                visual->ref=rateType;
+                visual->direction=std::clamp(integer(def[L"angle"],isSlider?0:1),0,3);
+                visual->range=std::clamp(integer(def[L"range"]),-100000,100000);
+                callbacks.spriteTimer=callback(def[L"timer"]);
                 e.kind=ElementKind::Box;
             } else if(const auto set=sets.find(id);set!=sets.end()){
                 const auto& def=*set->second;
