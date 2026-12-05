@@ -765,6 +765,13 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 90: return "play.maxBpm";
     case 91: return "play.minBpm";
     case 160: return "play.currentBpm";
+    // Judgement counts and total notes so far use the result bindings, which are also filled during play.
+    case 110: return "result.perfect";
+    case 111: return "result.great";
+    case 112: return "result.good";
+    case 113: return "result.bad";
+    case 114: return "result.poor";
+    case 74: case 106: return "result.totalNotes";
     default: return "";
     }
 }
@@ -1097,6 +1104,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             }
 
             SkinElement e;
+            double textAnchor = 0; // beatoraja text: dst x is the left edge, centre or right edge by align
             e.id = "bj-" + std::to_string(index);
             e.z = index;
             const bool bga = !bgaId.empty() && id == bgaId;
@@ -1216,6 +1224,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 if(const auto size=integer(def[L"size"]);size>0)e.textStyle.fontSize=std::clamp(size,1,256);
                 const int align = integer(def[L"align"], 0);
                 e.textStyle.align = align == 1 ? TextAlign::Center : align == 2 ? TextAlign::Right : TextAlign::Left;
+                textAnchor = align == 1 ? 0.5 : align == 2 ? 1.0 : 0.0;
             } else {
                 note("engine-drawn or unsupported object");
                 continue;
@@ -1240,6 +1249,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const auto place = [&](const Frame& f, double& x, double& y, double& w, double& h) {
                 x=f.x+offset.x;w=f.w+offset.w;h=f.h+offset.h;
                 if (w < 0) { x += w; w = -w; }
+                x -= w * textAnchor;
                 double bottom=f.y+offset.y;
                 if (h < 0) { bottom += h; h = -h; }
                 y = height - bottom - h;

@@ -15,7 +15,25 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option>=230&&option<=240)value=int(std::clamp(state.gauge,0.,100.))/10==option-230;
     else if(option>=241&&option<=246)value=state.judgement==option-241;
     else if(option>=300&&option<=307)value=state.resultRank==option-300;
+    else if(option>=180&&option<=184)value=state.judgeRank==option-180;
+    else if(option>=200&&option<=207)value=state.playRank==option-200;
+    else if(option>=220&&option<=227)value=state.playRank==option-220;
+    else if(option>=2241&&option<=2246)value=(state.judgeExists>>(option-2241))&1;
     else switch(option){
+    case 80:value=!state.loaded;break;
+    case 81:value=state.loaded;break;
+    case 82:value=!state.replay;break;
+    case 83:value=false;break;
+    case 84:value=state.replay;break;
+    case 176:value=!state.bpmChange;break;
+    case 177:value=state.bpmChange;break;
+    // Stage file and back BMP images are not drawn by the skin, so skins take their "none" branch.
+    case 190:case 194:value=true;break;
+    case 191:case 195:value=false;break;
+    case 270:value=false;break; // lane cover being changed
+    case 290:value=false;break; // course mode
+    case 400:value=false;break; // constant (no hi-speed change) option
+    case 1080:value=state.practice;break;
     case 90:value=state.resultRank>=0&&state.resultCleared;break;
     case 91:value=state.resultRank>=0&&!state.resultCleared;break;
     case 30:value=!state.bgaExtended;break;
@@ -92,12 +110,12 @@ constexpr BindingDefinition definitions[]{
     {BindingId::PlayCurrentBpm,"play.currentBpm",BindingType::Integer,2},
     {BindingId::ResultExScore,"result.exScore",BindingType::Integer,4},
     {BindingId::ResultBeatorajaPoint,"result.beatorajaPoint",BindingType::Integer,4},
-    {BindingId::ResultPerfect,"result.perfect",BindingType::Integer,4},
-    {BindingId::ResultGreat,"result.great",BindingType::Integer,4},
-    {BindingId::ResultGood,"result.good",BindingType::Integer,4},
-    {BindingId::ResultBad,"result.bad",BindingType::Integer,4},
-    {BindingId::ResultPoor,"result.poor",BindingType::Integer,4},
-    {BindingId::ResultTotalNotes,"result.totalNotes",BindingType::Integer,4},
+    {BindingId::ResultPerfect,"result.perfect",BindingType::Integer,6},
+    {BindingId::ResultGreat,"result.great",BindingType::Integer,6},
+    {BindingId::ResultGood,"result.good",BindingType::Integer,6},
+    {BindingId::ResultBad,"result.bad",BindingType::Integer,6},
+    {BindingId::ResultPoor,"result.poor",BindingType::Integer,6},
+    {BindingId::ResultTotalNotes,"result.totalNotes",BindingType::Integer,6},
     {BindingId::ResultRate,"result.rate",BindingType::Integer,4},
     {BindingId::ResultRateDecimal,"result.rateDecimal",BindingType::Integer,4},
 

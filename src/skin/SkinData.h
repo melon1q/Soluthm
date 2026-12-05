@@ -33,6 +33,10 @@ struct BeatorajaPlayState {
     bool hasBga{},bgaEnabled{},bgaExtended{},longNotes{},paused{},replay{};
     int resultRank=-1; // beatoraja result rank: 0 AAA .. 7 F, -1 outside the result screen
     bool resultCleared{};
+    // Play state for beatoraja ops: loading done (80/81), BPM change (176/177), practice (1080), judge rank
+    // (180 very hard .. 184 very easy as 0..4), current 1P rank (200-207 as 0..7) and judged grades (2241-2246 bits).
+    bool loaded=true,bpmChange{},practice{};
+    int judgeRank=-1,playRank=-1,judgeExists{};
     bool operator==(const BeatorajaPlayState&) const = default;
 };
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;

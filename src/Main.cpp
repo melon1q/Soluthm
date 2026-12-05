@@ -5283,6 +5283,22 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.cover=gLaneCoverPercent;state.hidden=gLaneHiddenPercent;
                 state.lift=gJudgeLineOffset;
                 state.timing=gTimingHint;
+                state.loaded=gPlaying&&!gPlaybackLoad.preparing();
+                state.practice=gPractice.enabled;
+                state.judgeRank=static_cast<int>(gJudgementProfile)==3?1:static_cast<int>(gJudgementProfile)==1?3:2; // HARD / EASY / BASIC,NORMAL
+                {
+                    double low=chart.initialBpm,high=chart.initialBpm;
+                    for(const auto& item:chart.tempos){low=std::min(low,item.bpm);high=std::max(high,item.bpm);}
+                    state.bpmChange=high-low>1e-6;
+                    const auto counts=gResultScore.judgementCounts();
+                    std::uint64_t judged=0;
+                    for(std::size_t i=0;i<counts.size()&&i<6;++i){judged+=counts[i];if(counts[i]>0)state.judgeExists|=1<<i;}
+                    if(counts.size()>4&&counts[4]>0)state.judgeExists|=1<<5; // miss shares the POOR count
+                    if(judged>0){
+                        const auto ninths=static_cast<int>(gResultScore.exScore()*9/(judged*2));
+                        state.playRank=std::clamp(8-ninths,0,7);
+                    }
+                }
                 if(!gChartOptions.crazy.contains(L"hidjudge")&&gSkinJudgementGrade>=0&&
                     (gPaused||std::chrono::steady_clock::now()<gJudgementUntil))
                     state.judgement=gBeatorajaMissed?5:gSkinJudgementGrade;
@@ -5308,6 +5324,12 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
             provider.set(BindingId::PlayCombo,static_cast<std::int64_t>(gFeedback.combo()));
             provider.set(BindingId::PlayMaxCombo,static_cast<std::int64_t>(gFeedback.maxCombo()));
             provider.set(BindingId::PlayExScore,static_cast<std::int64_t>(gResultScore.exScore()));
+            if(gSkinApplication.isBeatoraja()){
+                const auto counts=gResultScore.judgementCounts();
+                const std::array ids{BindingId::ResultPerfect,BindingId::ResultGreat,BindingId::ResultGood,BindingId::ResultBad,BindingId::ResultPoor};
+                for(std::size_t i=0;i<ids.size()&&i<counts.size();++i)provider.set(ids[i],static_cast<std::int64_t>(counts[i]));
+                provider.set(BindingId::ResultTotalNotes,static_cast<std::int64_t>(gResultScore.noteCount()));
+            }
             provider.setWide(BindingId::SongSubtitle,chart.subtitle);
             provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
             double minBpm=chart.initialBpm,maxBpm=chart.initialBpm;
