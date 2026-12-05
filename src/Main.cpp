@@ -3000,7 +3000,7 @@ void syncBeatorajaSkinSlots(); // SkinApplicationHost.inl
 void loadLr2PlaySkin(const bms::Chart& chart) {
     using namespace soluthm::skin::lr2;
     // A Beatoraja skin in this key mode's play slot replaces the play skin before loading starts.
-    if(gBeatorajaPlayMode!=chart.mode&&beatorajaKeyMode(chart.mode)>=0){gBeatorajaPlayMode=chart.mode;syncBeatorajaSkinSlots();}
+    if(beatorajaKeyMode(chart.mode)>=0){gBeatorajaPlayMode=chart.mode;syncBeatorajaSkinSlots();} // also on the first song: startup may restore the main skin before the LR2 slots are read
     gLr2PlayScene.reset();
     gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;

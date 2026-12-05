@@ -578,7 +578,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     externalGearDeck=skinGearDeck&&gSkinApplication.hasExternalGear();
 #endif
     const bool plainDeck=beatorajaPlay||((chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)&&!skinGearDeck);
-    if (!lr2Play && directRaster && !externalGearDeck && !gChartOptions.crazy.contains(L"dark2")) {
+    // A beatoraja play skin draws its own key area (keyBg/keyflash), like an LR2 skin.
+    if (!lr2Play && !beatorajaPlay && directRaster && !externalGearDeck && !gChartOptions.crazy.contains(L"dark2")) {
         BMS_PERF_SCOPE(deckMs);HUD_SCOPE(LegacyDeck);
         if(plainDeck) {
             for(int lane=0;lane<layout.laneCount();++lane) {
@@ -604,7 +605,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if (gGpuFrame && !lr2Play) {
         const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + ui(4), 0, gWindowHeight);
         GdiFlush();
-        if (!externalGearDeck && (!hybridRendererEnabled || plainDeck)) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
+        if (!externalGearDeck && !beatorajaPlay && (!hybridRendererEnabled || plainDeck)) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
             std::max(0, std::min(gWindowWidth, fieldX + layout.totalWidth()) - left), std::min(ui(108), gWindowHeight - deckTop), gBackBufferWidth, left, deckTop);
         if(!beatorajaPlay)gFeedback.drawSprites(fieldX, laneWidth, judgeY, gPlayhead, scratchWidth,
             [](const uint32_t* pixels, int width, int height, int left, int top, int dw, int dh, uint64_t id, float opacity) {
