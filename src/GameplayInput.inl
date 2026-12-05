@@ -66,7 +66,11 @@ void pressLane(int lane, int autoNote = -1) {
         const double signedOffset=judgeT-note.timeSeconds;
         // Beatoraja FAST/SLOW counts (410-419) and last offset (525, early positive).
         if(!automatic&&std::abs(signedOffset)>0.000001)
+        {
             ++gBeatorajaEarlyLate[static_cast<std::size_t>(std::min(static_cast<int>(grade),4))][signedOffset<0?0:1];
+            if(grade!=TimingJudgement::PGreat)
+                countBeatorajaBucket(gBeatorajaTimingBuckets,note.timeSeconds,(signedOffset<0?0u:4u)+static_cast<std::size_t>(grade)-1);
+        }
         gBeatorajaJudgeOffsetMs=static_cast<int>(std::lround(-signedOffset*1000/playbackTimingScale()));
         gTimingHint=automatic||gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS

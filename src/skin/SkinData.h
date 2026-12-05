@@ -5,8 +5,11 @@
 #include <cmath>
 #include <optional>
 #include <bitset>
+#include <cstdint>
+#include <memory>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace soluthm::skin {
 enum class BindingType { String, Integer, Real, Boolean };
@@ -61,6 +64,14 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
 // redraw every conditional layer. Index with beatorajaRateSlot; -1 means the type is not supported.
 enum class BeatorajaRate { MusicProgress, LoadProgress, Score, ScoreNow, BestNow, Best, TargetNow, Target, Cover1, Cover2, Count };
 int beatorajaRateSlot(int type,bool slider) noexcept;
+// Host-baked per-chart graph image (premultiplied BGRA rows): 0 notes, 1 judge, 2 fast/slow, 3 BPM.
+// The renderer uploads it again only when revision changes.
+struct BeatorajaGraphImage {
+    std::shared_ptr<const std::vector<std::uint32_t>> pixels;
+    unsigned width{},height{};
+    std::uint64_t revision{};
+};
+inline constexpr int beatorajaGraphSlots=4;
 class SkinBindingRegistry {
 public:
     static std::span<const BindingDefinition> definitions() noexcept;
@@ -80,6 +91,10 @@ public:
         if(slot<0)return std::nullopt;
         return rates_[static_cast<std::size_t>(slot)];
     }
+    const BeatorajaGraphImage& beatorajaGraph(int slot) const noexcept {
+        static const BeatorajaGraphImage none;
+        return slot>=0&&slot<beatorajaGraphSlots?graphs_[static_cast<std::size_t>(slot)]:none;
+    }
 private:
     friend class SkinDataProvider;
     ScreenKind screen_{};
@@ -88,6 +103,7 @@ private:
     std::array<SkinValue,static_cast<std::size_t>(BindingId::Count)> values_;
     BeatorajaPlayState beatoraja_;
     std::array<double,static_cast<std::size_t>(BeatorajaRate::Count)> rates_{};
+    std::array<BeatorajaGraphImage,beatorajaGraphSlots> graphs_;
 };
 // Only the host owns this writer. Skins receive a const snapshot, never engine pointers.
 // begin/set/end and renderer update run on the same UI owner thread.
@@ -97,6 +113,9 @@ public:
     bool set(BindingId id,const SkinValue& value);
     bool setWide(BindingId id,std::wstring_view value);
     void setBeatorajaPlay(BeatorajaPlayState state) noexcept {snapshot_.beatoraja_=state;}
+    void setBeatorajaGraph(int slot,BeatorajaGraphImage image) noexcept {
+        if(slot>=0&&slot<beatorajaGraphSlots)snapshot_.graphs_[static_cast<std::size_t>(slot)]=std::move(image);
+    }
     void setBeatorajaRate(BeatorajaRate rate,double value) noexcept {
         if(rate<BeatorajaRate::Count)snapshot_.rates_[static_cast<std::size_t>(rate)]=std::isfinite(value)?std::clamp(value,0.,1.):0.;
     }

@@ -982,6 +982,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         std::map<std::wstring, const J*> images, values, texts, sets, judges, graphs, sliders;
         for (const auto& item : root[L"graph"].array) graphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"slider"].array) sliders[key(item[L"id"])] = &item;
+        std::map<std::wstring, const J*> judgeGraphs, bpmGraphs;
+        for (const auto& item : root[L"judgegraph"].array) judgeGraphs[key(item[L"id"])] = &item;
+        for (const auto& item : root[L"bpmgraph"].array) bpmGraphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"image"].array) images[key(item[L"id"])] = &item;
         for(const auto* field:{L"hiddenCover",L"liftCover"})
             for(const auto& item:root[field].array)images[key(item[L"id"])]=&item;
@@ -1207,6 +1210,16 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 if(std::none_of(visual->atlases.begin(),visual->atlases.end(),[](const auto& sprite){return !sprite.resource.empty();})){
                     note("unsupported or empty gauge nodes");continue;
                 }
+                e.kind=ElementKind::Box;
+            } else if(const auto jg=judgeGraphs.find(id),bg=bpmGraphs.find(id);
+                      target==ScreenKind::Play&&(jg!=judgeGraphs.end()||bg!=bpmGraphs.end())){
+                // judgegraph (0 notes, 1 judge, 2 fast/slow) and bpmgraph: host-baked chart images.
+                const bool bpm=jg==judgeGraphs.end();
+                const J& def=bpm?*bg->second:*jg->second;
+                visual->kind=BeatorajaLayer::Kind::Distribution;
+                visual->ref=bpm?3:std::clamp(integer(def[L"type"]),0,2);
+                visual->cycle=std::clamp(def[L"delay"].num(bpm?0:500)/1000.,0.,60.);
+                visual->background=!bpm&&integer(def[L"backTexOff"])==0;
                 e.kind=ElementKind::Box;
             } else if(id==L"-110"||id==L"-111"){
                 // beatoraja reserved images: -110 solid black, -111 solid white (tinted by dst colour).

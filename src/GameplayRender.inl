@@ -558,6 +558,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // An LR2 skin with its own cover slider draws it; otherwise the cover also closes during the LR2 ending.
     if(gLr2PlayScene&&!gLr2GpuFailed)coverShare=gLr2PlayScene->hasLaneCover()?0.:lr2LaneCoverShare(coverSetting);
+    if(beatorajaPlay&&gSkinApplication.hasBeatorajaLaneCover())coverShare=0; // the skin's cover slider draws it
 #endif
     if (coverShare > 0) {
         const int coverTop=beatorajaPlay?top:0;

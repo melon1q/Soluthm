@@ -25,6 +25,7 @@ public:
     void setBeatorajaTimer(int id,bool enabled,bool restart=false) noexcept;
     bool isBeatoraja() const noexcept;
     bool hasBeatorajaHiddenCover() const noexcept;
+    bool hasBeatorajaLaneCover() const noexcept; // a lane cover slider (type 4/5 or a Lua-valued downward slider)
     void setAnimationPaused(bool paused) noexcept;
     void enterScreen(ScreenKind screen) noexcept;
     void setGearState(const SkinGearState& state) noexcept;

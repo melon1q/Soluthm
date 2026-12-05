@@ -255,6 +255,7 @@ int beatorajaRateSlot(int type,bool slider) noexcept {
 void SkinDataProvider::clear() {
     for(auto& value:snapshot_.values_)value=std::monostate{};
     snapshot_.rates_={};
+    snapshot_.graphs_={};
     snapshot_.active_=false;++snapshot_.revision_;seen_.reset();
 }
 void SkinDataProvider::beginFrame(ScreenKind screen) {

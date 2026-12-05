@@ -1020,6 +1020,15 @@ double gBeatorajaLastGauge=-1;
 // the last judgement's offset in ms (525, early positive as in beatoraja), and the visible-lane time
 // measured by the play renderer (312/313 and 1312-1327), cover share and lift (14/314, permille).
 std::array<std::array<int,2>,5> gBeatorajaEarlyLate{};
+// beatoraja judgegraph data, one bucket per chart second: judged grades (PG..POOR) and FAST/SLOW of GREAT..POOR.
+std::vector<std::array<int,5>> gBeatorajaJudgeBuckets;
+std::vector<std::array<int,8>> gBeatorajaTimingBuckets;
+template<std::size_t N> void countBeatorajaBucket(std::vector<std::array<int,N>>& buckets,double seconds,std::size_t index){
+    if(!(seconds>=0)||seconds>=36000||index>=N)return;
+    const auto bucket=static_cast<std::size_t>(seconds);
+    if(buckets.size()<=bucket)buckets.resize(bucket+1);
+    ++buckets[bucket][index];
+}
 int gBeatorajaJudgeOffsetMs=0;
 double gBeatorajaDurationMs=0,gBeatorajaUncovered=1;int gBeatorajaLiftPermille=0;
 double playbackTimingScale();
@@ -1672,7 +1681,8 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2, bool mis
     auto gaugeJudgement=judgement;
     if((judgement==TimingJudgement::Good && (gChartOptions.crazy.contains(L"good2bad") || gChartOptions.crazy.contains(L"great2bad"))) ||
        (judgement==TimingJudgement::Great && gChartOptions.crazy.contains(L"great2bad")))gaugeJudgement=TimingJudgement::Bad;
-    if(scoreUnits>0) {gGrooveGauge.apply(gaugeJudgement);gResultScore.apply(judgement,scoreUnits);}
+    if(scoreUnits>0) {gGrooveGauge.apply(gaugeJudgement);gResultScore.apply(judgement,scoreUnits);
+        countBeatorajaBucket(gBeatorajaJudgeBuckets,gPlayhead,static_cast<std::size_t>(judgement));}
     switch (judgement) {
     case TimingJudgement::PGreat: setJudgement(L"GREAT", RGB(255, 214, 20)); gJudgementRainbow = true; break;
     case TimingJudgement::Great: setJudgement(L"GREAT", RGB(74, 222, 128)); break;
@@ -5241,12 +5251,137 @@ bool preparingSkinAnimated(){return gSkinApplication.animating()||gSkinApplicati
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
 void enterBeatorajaResultSkin() {enterBeatorajaResultSkinScreen();}
 void emitSoluthmSkinEvent(std::string_view event) {
-    if(event=="play.reset"){gBeatorajaLastGauge=-1;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;}
+    if(event=="play.reset"){gBeatorajaLastGauge=-1;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();}
     gSkinApplication.emit(event);
 }
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart) {gSkinApplication.setBeatorajaTimer(id,enabled,restart);}
 void setSoluthmSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
 // Beatoraja play numbers and play-only timers (docs/BeatorajaSkinSupport.md, "ref 매핑").
+// Identifies the loaded chart for once-per-chart caches; the chart object can be reused at the same address.
+std::uint64_t beatorajaChartKey(const bms::Chart& chart) noexcept {
+    std::uint64_t key=1469598103934665603ull;
+    const auto mix=[&](double value){key=(key^std::hash<double>{}(value))*1099511628211ull;};
+    mix(double(reinterpret_cast<std::uintptr_t>(&chart)));mix(double(chart.notes.size()));mix(double(chart.mines.size()));
+    mix(chart.durationSeconds);mix(chart.initialBpm);mix(double(chart.tempos.size()));
+    if(!chart.notes.empty()){mix(chart.notes.front().timeSeconds);mix(chart.notes.back().timeSeconds);mix(chart.notes[chart.notes.size()/2].timeSeconds);}
+    return key;
+}
+// beatoraja judgegraph image: one 5 px column per second, 4 px cells with a 1 px gap stacked from the bottom
+// (colour index 0 lowest); the scale grows from 20 cells in steps of 10 up to 100 (beatoraja's rule).
+soluthm::skin::BeatorajaGraphImage bakeBeatorajaDistribution(const std::vector<std::array<int,10>>& buckets,
+        std::span<const std::uint32_t> colors,std::uint64_t revision) {
+    int scale=20;
+    for(const auto& bucket:buckets){
+        int total=0;for(const int count:bucket)total+=count;
+        if(total>scale)scale=std::min((total+9)/10*10+10,100);
+    }
+    const unsigned width=static_cast<unsigned>(std::max<std::size_t>(1,buckets.size())*5),height=static_cast<unsigned>(scale*5);
+    auto pixels=std::make_shared<std::vector<std::uint32_t>>(std::size_t(width)*height,0u);
+    for(std::size_t b=0;b<buckets.size();++b){
+        int row=0;
+        for(std::size_t kind=0;kind<colors.size()&&kind<buckets[b].size();++kind)
+            for(int n=0;n<buckets[b][kind]&&row<scale;++n,++row){
+                const unsigned top=height-static_cast<unsigned>(row+1)*5;
+                for(unsigned y=top;y<top+4;++y)for(unsigned x=0;x<4;++x)(*pixels)[std::size_t(y)*width+b*5+x]=colors[kind];
+            }
+    }
+    return {std::move(pixels),width,height,revision};
+}
+// beatoraja bpmgraph image: log-scale BPM relative to the main BPM (1/8..8), coloured main/min/max/stop/other.
+soluthm::skin::BeatorajaGraphImage bakeBeatorajaBpmGraph(const bms::Chart& chart,double mainBpm,std::uint64_t revision) {
+    constexpr unsigned width=1024,height=256,line=4;
+    auto pixels=std::make_shared<std::vector<std::uint32_t>>(std::size_t(width)*height,0u);
+    std::vector<std::pair<double,double>> points{{0.,chart.initialBpm}};
+    for(const auto& tempo:chart.tempos)points.emplace_back(tempo.timeSeconds,tempo.bpm);
+    double low=chart.initialBpm,high=chart.initialBpm;
+    for(const auto& [time,value]:points){low=std::min(low,value);high=std::max(high,value);}
+    const double last=std::min(points.back().first,std::max(0.,chart.durationSeconds))+1;
+    const auto xAt=[&](double t){return static_cast<int>(std::clamp(t/last,0.,1.)*(width-1));};
+    const auto yAt=[&](double value){
+        const double ratio=value>0&&mainBpm>0?std::clamp(value/mainBpm,1/8.,8.):1/8.;
+        const double up=(std::log10(ratio)+std::log10(8.))/(2*std::log10(8.))*(height-line);
+        return static_cast<int>(height-line-up);
+    };
+    const auto fill=[&](int x0,int y0,int x1,int y1,std::uint32_t color){
+        for(int y=std::max(0,y0);y<std::min<int>(height,y1);++y)for(int x=std::max(0,x0);x<std::min<int>(width,x1);++x)
+            (*pixels)[std::size_t(y)*width+x]=color;
+    };
+    for(std::size_t i=0;i<points.size();++i){
+        const double value=points[i].second;
+        const double end=i+1<points.size()?points[i+1].first:last;
+        const std::uint32_t color=std::abs(value-mainBpm)<1e-6?0xff00ff00u:std::abs(value-low)<1e-6?0xff0000ffu:
+            std::abs(value-high)<1e-6?0xffff0000u:value<=0?0xffff00ffu:0xffffff00u;
+        const int y=yAt(value);
+        fill(xAt(points[i].first),y,xAt(end)+1,y+line,color);
+        if(i+1<points.size()){
+            const int next=yAt(points[i+1].second),x=xAt(end);
+            fill(x,std::min(y,next),x+line/2,std::max(y,next)+line,0xff7f7f7fu);
+        }
+    }
+    return {std::move(pixels),width,height,revision};
+}
+void captureBeatorajaGraphs(soluthm::skin::SkinDataProvider& provider,const bms::Chart& chart,double mainBpm) {
+    using namespace soluthm::skin;
+    static std::uint64_t bakedChart=0;
+    static std::uint64_t revision=0;
+    static std::array<BeatorajaGraphImage,beatorajaGraphSlots> images;
+    static std::vector<int> totals;
+    static int judgedAtBake=-1;
+    static std::chrono::steady_clock::time_point bakedAt{};
+    const auto counts=gResultScore.judgementCounts();
+    int judged=0;for(const int count:counts)judged+=count;
+    const auto now=std::chrono::steady_clock::now();
+    const auto chartKey=beatorajaChartKey(chart);
+    const bool newChart=bakedChart!=chartKey;
+    if(newChart){
+        bakedChart=chartKey;judgedAtBake=-1;
+        // Notes by second: scratch LN end/body/normal, key LN end/body/normal, mine (beatoraja colour order).
+        std::vector<std::array<int,10>> notes;
+        const auto add=[&](double seconds,std::size_t kind){
+            if(!(seconds>=0)||seconds>=36000)return;
+            const auto bucket=static_cast<std::size_t>(seconds);
+            if(notes.size()<=bucket)notes.resize(bucket+1);
+            ++notes[bucket][kind];
+        };
+        const bool popn=chart.mode==bms::ChartMode::PopnNine;
+        for(const auto& note:chart.notes){
+            const std::size_t base=!popn&&note.lane%8==0?0:3;
+            if(note.longNote()){add(note.timeSeconds,base+1);add(note.timeSeconds+note.lengthSeconds,base);}
+            else add(note.timeSeconds,base+2);
+        }
+        for(const auto& mine:chart.mines)add(mine.timeSeconds,6);
+        totals.assign(notes.size(),0);
+        for(const auto& note:chart.notes)if(note.timeSeconds>=0&&note.timeSeconds<36000){
+            const auto bucket=static_cast<std::size_t>(note.timeSeconds);
+            if(bucket<totals.size())++totals[bucket];
+        }
+        static constexpr std::array<std::uint32_t,7> noteColors{0xff44ff44u,0xff228822u,0xffff4444u,0xff4444ffu,0xff222288u,0xffccccccu,0xff880000u};
+        images[0]=bakeBeatorajaDistribution(notes,noteColors,++revision);
+        images[3]=bakeBeatorajaBpmGraph(chart,mainBpm,++revision);
+    }
+    // Judge and FAST/SLOW graphs follow the play at most every 750 ms, like beatoraja.
+    if(newChart||(judged!=judgedAtBake&&now-bakedAt>=std::chrono::milliseconds(750))){
+        judgedAtBake=judged;bakedAt=now;
+        std::vector<std::array<int,10>> judge(totals.size()),timing(totals.size());
+        for(std::size_t b=0;b<totals.size();++b){
+            int done=0;
+            if(b<gBeatorajaJudgeBuckets.size())for(std::size_t g=0;g<5;++g){judge[b][g+1]=gBeatorajaJudgeBuckets[b][g];done+=gBeatorajaJudgeBuckets[b][g];}
+            const int waiting=std::max(0,totals[b]-done);
+            judge[b][0]=waiting;
+            // FAST/SLOW: unjudged, PGREAT, FAST GREAT..POOR, SLOW GREAT..POOR; untimed misses count as SLOW POOR.
+            timing[b][0]=waiting;timing[b][1]=judge[b][1];
+            int timed=0;
+            if(b<gBeatorajaTimingBuckets.size())for(std::size_t i=0;i<8;++i){timing[b][2+i]=gBeatorajaTimingBuckets[b][i];timed+=gBeatorajaTimingBuckets[b][i];}
+            timing[b][9]+=std::max(0,done-judge[b][1]-timed);
+        }
+        static constexpr std::array<std::uint32_t,6> judgeColors{0xff555555u,0xff0088ffu,0xff00ff88u,0xffffff00u,0xffff8800u,0xffff0000u};
+        static constexpr std::array<std::uint32_t,10> timingColors{0xff555555u,0xff44ff44u,0xff0088ffu,0xff0066ccu,0xff004488u,
+            0xff002244u,0xffff8800u,0xffcc6600u,0xff884400u,0xff442200u};
+        images[1]=bakeBeatorajaDistribution(judge,judgeColors,++revision);
+        images[2]=bakeBeatorajaDistribution(timing,timingColors,++revision);
+    }
+    for(int slot=0;slot<beatorajaGraphSlots;++slot)provider.setBeatorajaGraph(slot,images[static_cast<std::size_t>(slot)]);
+}
 void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const bms::Chart& chart,double bpm,double minBpm,double maxBpm) {
     using namespace soluthm::skin;
     const auto set=[&](BindingId id,double value){provider.set(id,static_cast<std::int64_t>(std::clamp(std::floor(value+1e-9),-1e9,1e9)));};
@@ -5272,6 +5407,7 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
         double longest=-1;for(const auto& [value,seconds]:spans)if(seconds>longest){longest=seconds;mainBpm=value;}
     }
     set(BindingId::PlayMainBpm,mainBpm);
+    captureBeatorajaGraphs(provider,chart,mainBpm);
     const double coverOn=gBeatorajaDurationMs,coverOff=gBeatorajaUncovered>0.001?gBeatorajaDurationMs/gBeatorajaUncovered:gBeatorajaDurationMs;
     set(BindingId::PlayDuration,coverOn);set(BindingId::PlayDurationGreen,coverOn*.6);
     const auto atBpm=[&](double duration,double target){return target>0?duration*bpm/target:duration;};
@@ -5320,18 +5456,19 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     provider.setBeatorajaRate(BeatorajaRate::BestNow,maxEx>0?bestEx.value_or(0)*progress/maxEx:0);
     provider.setBeatorajaRate(BeatorajaRate::Target,maxEx>0?target/maxEx:0);
     provider.setBeatorajaRate(BeatorajaRate::TargetNow,maxEx>0?target*progress/maxEx:0);
-    provider.setBeatorajaRate(BeatorajaRate::Cover1,std::clamp(gLaneCoverPercent,0,100)/100.);
-    provider.setBeatorajaRate(BeatorajaRate::Cover2,std::clamp(gLaneCoverPercent,0,100)/100.);
+    const int cover=std::clamp(std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0),0,100);
+    provider.setBeatorajaRate(BeatorajaRate::Cover1,cover/100.);
+    provider.setBeatorajaRate(BeatorajaRate::Cover2,cover/100.);
     // Note counts by kind, once per chart.
-    static const bms::Chart* countedChart=nullptr;static std::array<int,5> kinds{};
-    if(countedChart!=&chart){
+    static std::uint64_t countedChart=0;static std::array<int,5> kinds{};
+    if(const auto chartKey=beatorajaChartKey(chart);countedChart!=chartKey){countedChart=chartKey;
         kinds={};
         const bool popn=chart.mode==bms::ChartMode::PopnNine;
         for(const auto& note:chart.notes){
             const bool scratch=!popn&&note.lane%8==0;
             if(note.longNote())++kinds[scratch?3:1];else if(scratch)++kinds[2];else ++kinds[0];
         }
-        kinds[4]=static_cast<int>(chart.mines.size());countedChart=&chart;
+        kinds[4]=static_cast<int>(chart.mines.size());
     }
     set(BindingId::PlayNotesNormal,kinds[0]);set(BindingId::PlayNotesLong,kinds[1]);set(BindingId::PlayNotesScratch,kinds[2]);
     set(BindingId::PlayNotesBss,kinds[3]);set(BindingId::PlayNotesMine,kinds[4]);

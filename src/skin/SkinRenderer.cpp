@@ -113,6 +113,7 @@ struct SkinRenderer::Impl {
         std::vector<ComPtr<ID2D1Bitmap>> atlasBitmaps;
         int imageIndex{};
         double rate{}; // beatoraja graph/slider fraction 0..1
+        std::uint64_t graphRevision{};
         COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
         bms::ui::Anchors anchors;bool gearLayouts{};
     };
@@ -251,6 +252,20 @@ struct SkinRenderer::Impl {
             const auto index=static_cast<std::size_t>(layer.imageIndex);
             const auto& atlas=style.atlases[index];
             cell(index,destination,animationFrame(atlas,atlas.columns*atlas.rows,atlasAge(atlas)),opacity);
+            break;
+        }
+        case BeatorajaLayer::Kind::Distribution: {
+            if(layer.atlasBitmaps.size()<3)break;
+            if(style.background)draw(layer.atlasBitmaps[2].Get(),destination,D2D1::RectF(0,0,1,1),opacity*.8f);
+            if(auto* image=layer.atlasBitmaps[0].Get()){
+                const double reveal=style.cycle>0?std::clamp(sceneAge/style.cycle,0.,1.):1.;
+                const auto size=image->GetSize();
+                auto region=destination;region.width*=reveal;
+                if(reveal>0)draw(image,region,D2D1::RectF(0,0,float(size.width*reveal),size.height),opacity);
+            }
+            if(style.ref<3&&layer.rate>0) // current play position
+                draw(layer.atlasBitmaps[1].Get(),{destination.x+destination.width*layer.rate-1,destination.y,2,destination.height},
+                     D2D1::RectF(0,0,1,1),opacity);
             break;
         }
         case BeatorajaLayer::Kind::Graph:
@@ -431,6 +446,22 @@ struct SkinRenderer::Impl {
                     if(const auto* n=std::get_if<std::int64_t>(value))
                         index=static_cast<int>(std::clamp(*n,std::int64_t(-1),std::int64_t(INT32_MAX)));
                     if(std::exchange(layer.imageIndex,index)!=index)contentChanged(layer);
+                }
+                if(imported.kind==BeatorajaLayer::Kind::Distribution&&snapshot&&layer.atlasBitmaps.size()==3){
+                    const auto& image=snapshot->beatorajaGraph(imported.ref);
+                    if(image.revision!=layer.graphRevision){
+                        layer.graphRevision=image.revision;
+                        layer.atlasBitmaps[0].Reset();
+                        const auto limit=target->GetMaximumBitmapSize();
+                        if(image.pixels&&image.width&&image.height&&image.width<=limit&&image.height<=limit&&
+                           image.pixels->size()>=std::size_t(image.width)*image.height)
+                            (void)target->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels->data(),image.width*4,
+                                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),
+                                &layer.atlasBitmaps[0]);
+                        contentChanged(layer);
+                    }
+                    const double progress=imported.ref<3?snapshot->beatorajaRate(101,false).value_or(0.):0.;
+                    if(std::abs(std::exchange(layer.rate,progress)-progress)>1e-4)contentChanged(layer);
                 }
                 if(imported.kind==BeatorajaLayer::Kind::Graph||imported.kind==BeatorajaLayer::Kind::Slider){
                     double rate=0;
@@ -622,6 +653,14 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 layer.text=e.beatoraja->kind==BeatorajaLayer::Kind::Digits;
                 if(layer.text)layer.binding=SkinBindingResolver::compile(e,screen,next->diagnostics);
                 for(const auto& atlas:e.beatoraja->atlases)layer.atlasBitmaps.push_back(atlasBitmap(atlas));
+                if(e.beatoraja->kind==BeatorajaLayer::Kind::Distribution){
+                    // [0] chart image (uploaded on revision change), [1] white position line, [2] black backdrop.
+                    layer.atlasBitmaps.resize(3);
+                    const auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+                    const std::uint32_t white=0xffffffffu,black=0xff000000u;
+                    check(target->CreateBitmap(D2D1::SizeU(1,1),&white,4,props,&layer.atlasBitmaps[1]),e.id,"Cannot create graph line");
+                    check(target->CreateBitmap(D2D1::SizeU(1,1),&black,4,props,&layer.atlasBitmaps[2]),e.id,"Cannot create graph backdrop");
+                }
                 next->layers.push_back(std::move(layer));++next->stats.imageLayers;continue;
             }
             const bool isText=e.kind==ElementKind::Text||e.kind==ElementKind::Number;

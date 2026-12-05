@@ -85,16 +85,22 @@ int wmain(int argc, wchar_t** argv) {
             {"id": "spread", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "type": -1}],
   "slider": [{"id": "cover", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "angle": 2, "range": 300, "type": 4},
              {"id": "pitch", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "type": 20}],
+  "judgegraph": [{"id": "density", "type": 1, "backTexOff": 1}], "bpmgraph": [{"id": "tempo"}],
   "destination": [{"id": "progress", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
                   {"id": "spread", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
                   {"id": "cover", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
-                  {"id": "pitch", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]}]
+                  {"id": "pitch", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
+                  {"id": "density", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
+                  {"id": "tempo", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]}]
 })");
             const auto graphs = beatoraja::convert(root / L"graph.json");
             check(static_cast<bool>(graphs.loaded), "graph skin load");
             if (graphs.loaded) {
                 const auto& items = graphs.loaded.package->screens.at(ScreenKind::Play).elements;
-                check(items.size() == 2 && items[0].beatoraja && items[0].beatoraja->kind == BeatorajaLayer::Kind::Graph &&
+                check(items.size() == 4 && items[2].beatoraja && items[2].beatoraja->kind == BeatorajaLayer::Kind::Distribution &&
+                      items[2].beatoraja->ref == 1 && !items[2].beatoraja->background && items[3].beatoraja->ref == 3,
+                      "judgegraph and bpmgraph layers");
+                check(items.size() >= 2 && items[0].beatoraja && items[0].beatoraja->kind == BeatorajaLayer::Kind::Graph &&
                       items[0].beatoraja->ref == 101 && items[0].beatoraja->direction == 1 &&
                       items[1].beatoraja && items[1].beatoraja->kind == BeatorajaLayer::Kind::Slider &&
                       items[1].beatoraja->direction == 2 && items[1].beatoraja->range == 300, "graph and slider layers");

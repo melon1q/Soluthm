@@ -370,7 +370,7 @@ private:
             };
             for(const char* name:{"type","name","author","w","h","property","filepath","offset"})read(name);
             if(vm.config_)for(const char* name:{"font","source","image","imageset","value","floatvalue","text","destination",
-                "note","bga","gauge","judge","hiddenCover","liftCover","graph","slider"})read(name);
+                "note","bga","gauge","judge","hiddenCover","liftCover","graph","slider","judgegraph","bpmgraph"})read(name);
         } catch(const detail::Failure& e) {
             vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.error.message.c_str());
         } catch(const std::exception& e) {
@@ -577,7 +577,28 @@ private:
     static int elapsed(lua_State* l){const auto age=self(l).timerAge(idArg(l));lua_pushinteger(l,age<0?-1:static_cast<lua_Integer>(age*1e6));return 1;}
     static int elapsedMs(lua_State* l){const auto age=self(l).timerAge(idArg(l));lua_pushinteger(l,age<0?-1:static_cast<lua_Integer>(age*1000));return 1;}
     static int elapsedSeconds(lua_State* l){lua_pushnumber(l,self(l).timerAge(idArg(l)));return 1;}
+    // Score and gauge accessors beatoraja exposes beside number(); volumes are fixed and audio/event calls do nothing.
+    ScreenKind screenKind() const noexcept {return snapshot_?snapshot_->screen():ScreenKind::Play;}
+    static int judgeCount(lua_State* l){
+        const int grade=idArg(l);
+        lua_pushinteger(l,grade>=0&&grade<5?lua_Integer(numeric(self(l).stateValue(numberBinding(110+grade,self(l).screenKind())))):0);
+        return 1;
+    }
+    static int exScore(lua_State* l){lua_pushinteger(l,lua_Integer(numeric(self(l).stateValue(numberBinding(71,self(l).screenKind())))));return 1;}
+    static int scoreRate(lua_State* l){
+        const auto* snapshot=self(l).snapshot_;
+        lua_pushnumber(l,snapshot?snapshot->beatorajaRate(110,false).value_or(0.):0.);return 1;
+    }
+    static int gauge(lua_State* l){const auto* s=self(l).snapshot_;lua_pushnumber(l,s?s->beatorajaPlay().gauge:0.);return 1;}
+    static int gaugeType(lua_State* l){const auto* s=self(l).snapshot_;lua_pushinteger(l,s?s->beatorajaPlay().gaugeType:0);return 1;}
+    static int zero(lua_State* l){lua_pushinteger(l,0);return 1;}
+    static int fullVolume(lua_State* l){lua_pushnumber(l,1.);return 1;}
+    static int nothing(lua_State*){return 0;}
     inline static const luaL_Reg stateFunctions[]{
+        {"judge",judgeCount},{"exscore",exScore},{"rate",scoreRate},{"gauge",gauge},{"gauge_type",gaugeType},
+        {"event_index",zero},{"audio_play",nothing},{"audio_stop",nothing},
+        {"volume_sys",fullVolume},{"volume_key",fullVolume},{"volume_bg",fullVolume},
+        {"set_volume_sys",nothing},{"set_volume_key",nothing},{"set_volume_bg",nothing},
         {"option",option},{"number",number},{"float_number",floatNumber},{"text",text},
         {"time",now},{"timer",timer},{"timer_is_on",timerOn},{"timer_is_off",timerIsOff},
         {"timer_elapsed",elapsed},{"timer_elapsed_ms",elapsedMs},{"timer_elapsed_seconds",elapsedSeconds}};
