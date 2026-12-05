@@ -710,7 +710,23 @@ std::wstring sanitizeJson(const std::wstring& text) {
     return out;
 }
 
-const char* numberBinding(int ref) noexcept {
+const char* numberBinding(int ref, ScreenKind screen) noexcept {
+    if (screen == ScreenKind::Result) switch (ref) {
+    case 110: return "result.perfect";
+    case 111: return "result.great";
+    case 112: return "result.good";
+    case 113: return "result.bad";
+    case 114: return "result.poor";
+    case 101: case 71: return "result.exScore";
+    case 100: return "result.beatorajaPoint";
+    case 75: case 105: return "result.maxCombo";
+    case 102: return "result.rate";
+    case 103: return "result.rateDecimal";
+    case 106: return "result.totalNotes";
+    case 90: return "play.maxBpm";
+    case 91: return "play.minBpm";
+    default: return "";
+    }
     switch (ref) {
     case 100: return "play.beatorajaPoint";
     case 101: case 71: return "play.exScore";
@@ -743,7 +759,7 @@ bool isBeatorajaSkin(const std::filesystem::path& file) noexcept {
     } catch (...) { return false; }
 }
 
-ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept {
+ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKind target) noexcept {
     ConvertResult result;
     auto& notes = result.notes;
     SkinLoader loader(limits);
@@ -753,7 +769,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         auto root = lua ? lua->read(notes) : parse(file, limits);
         if (!hasDestination(root)) detail::fail(ErrorCode::InvalidManifest, "destination", "Beatoraja skin needs a destination table");
         const int type = integer(root[L"type"], 0);
-        if (!((type >= 0 && type <= 4) || type == 16 || type == 17))
+        if (target == ScreenKind::Result) {
+            if (type != 7) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja result skin (type 7)");
+        } else if (target != ScreenKind::Play || !((type >= 0 && type <= 4) || type == 16 || type == 17))
             detail::fail(ErrorCode::UnsupportedVersion, "type", "Only beatoraja play skins (type 0-4, 16, 17) are supported");
         const double width = root[L"w"].num(1280), height = root[L"h"].num(720);
         if (!(width >= 1 && width <= 16384 && height >= 1 && height <= 16384)) detail::fail(ErrorCode::InvalidManifest, "w/h", "Invalid skin resolution");
@@ -796,9 +814,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         m.name = bounded(root[L"name"].string, utf8(file.stem().wstring()).empty() ? "beatoraja skin" : utf8(file.stem().wstring()));
         m.author = bounded(root[L"author"].string, "unknown");
         m.skinVersion = "1.0.0";
-        m.description = lua ? "Converted from a beatoraja Lua play skin" : "Converted from a beatoraja JSON play skin";
+        m.description = std::string("Converted from a beatoraja ") + (lua ? "Lua " : "JSON ") + (target == ScreenKind::Result ? "result skin" : "play skin");
         m.resolution = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
-        m.supportedScreens = {ScreenKind::Play};
+        m.supportedScreens = {target};
 
         // Sources: PNG/JPEG only; image sizes are read now so "-1"/0 sizes can use the full image.
         std::map<std::wstring, std::string> sourceIds;
@@ -893,7 +911,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         };
         const auto& noteSet = root[L"note"];
         const auto noteId = key(noteSet[L"id"]);
-        const auto bgaId = key(includes.expand(root[L"bga"], file, false)[L"id"]);
+        const auto bgaId = target == ScreenKind::Play ? key(includes.expand(root[L"bga"], file, false)[L"id"]) : std::wstring{};
         const auto convertPlayfield = [&]() -> std::optional<PlayfieldDesign> {
             const auto& rects = noteSet[L"dst"].array;
             if (type != 0 || rects.size() != 8) return {};
@@ -940,7 +958,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         };
 
         SkinScreen screen;
-        screen.kind = ScreenKind::Play;
+        screen.kind = target;
         screen.resolution = m.resolution;
         std::set<std::string> skippedIds;
         int index = 0;
@@ -1106,7 +1124,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 callbacks.value=callback(def[L"value"]);
                 const bool decimal=def[L"fketa"].type!=T::Null||def[L"iketa"].type!=T::Null;
                 const auto ref=integer(def[L"ref"],-1);
-                const auto binding = entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref);
+                const auto binding = entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref,target);
                 if (!*binding&&!callbacks.value) { note("number ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
                 e.kind = ElementKind::Number;
                 e.binding = binding;
@@ -1264,7 +1282,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         if (screen.elements.empty() && !screen.playfield) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
         if (screen.playfield) for (auto& element : screen.elements)
             if (!element.afterPlayfield) element.afterPlayfield = false;
-        package.screens.emplace(ScreenKind::Play, std::move(screen));
+        package.screens.emplace(target, std::move(screen));
         result.loaded = loader.prepare(std::move(package));
     } catch (const detail::Failure& failure) {
         result.loaded = LoadResult{{}, failure.error};

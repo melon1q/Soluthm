@@ -14,7 +14,10 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option>=160&&option<=164)value=state.keyMode==option-160;
     else if(option>=230&&option<=240)value=int(std::clamp(state.gauge,0.,100.))/10==option-230;
     else if(option>=241&&option<=246)value=state.judgement==option-241;
+    else if(option>=300&&option<=307)value=state.resultRank==option-300;
     else switch(option){
+    case 90:value=state.resultRank>=0&&state.resultCleared;break;
+    case 91:value=state.resultRank>=0&&!state.resultCleared;break;
     case 30:value=!state.bgaExtended;break;
     case 31:value=state.bgaExtended;break;
     case 32:value=!state.autoplay;break;
@@ -72,21 +75,31 @@ constexpr BindingDefinition definitions[]{
     {BindingId::InfoNormalNotes,"songinformation.normalNotes",BindingType::Integer,8},
     {BindingId::InfoLongNotes,"songinformation.longNotes",BindingType::Integer,8},
     {BindingId::InfoDuration,"songinformation.duration",BindingType::Real,8},
-    {BindingId::SongSubtitle,"song.subtitle",BindingType::String,18},
+    {BindingId::SongSubtitle,"song.subtitle",BindingType::String,22},
     {BindingId::SummarySpeed,"summary.speed",BindingType::String,32},
     {BindingId::SummaryGauge,"summary.gauge",BindingType::String,32},
     {BindingId::SummaryAccuracy,"summary.accuracy",BindingType::String,32},
     {BindingId::SummaryVolume,"summary.volume",BindingType::String,32},
     {BindingId::SelectKeyMode,"select.keyMode",BindingType::String,1},
     {BindingId::PlayKeyGuide,"play.keyGuide",BindingType::Boolean,2},
-    {BindingId::SongFullTitle,"song.fullTitle",BindingType::String,2},
+    {BindingId::SongFullTitle,"song.fullTitle",BindingType::String,6},
     {BindingId::PlayMaxCombo,"play.maxCombo",BindingType::Integer,2},
     {BindingId::PlayExScore,"play.exScore",BindingType::Integer,2},
     {BindingId::PlayBeatorajaPoint,"play.beatorajaPoint",BindingType::Integer,2},
     {BindingId::PlayBeatorajaGauge,"play.beatorajaGauge",BindingType::Integer,2},
-    {BindingId::PlayMinBpm,"play.minBpm",BindingType::Integer,2},
-    {BindingId::PlayMaxBpm,"play.maxBpm",BindingType::Integer,2},
+    {BindingId::PlayMinBpm,"play.minBpm",BindingType::Integer,6},
+    {BindingId::PlayMaxBpm,"play.maxBpm",BindingType::Integer,6},
     {BindingId::PlayCurrentBpm,"play.currentBpm",BindingType::Integer,2},
+    {BindingId::ResultExScore,"result.exScore",BindingType::Integer,4},
+    {BindingId::ResultBeatorajaPoint,"result.beatorajaPoint",BindingType::Integer,4},
+    {BindingId::ResultPerfect,"result.perfect",BindingType::Integer,4},
+    {BindingId::ResultGreat,"result.great",BindingType::Integer,4},
+    {BindingId::ResultGood,"result.good",BindingType::Integer,4},
+    {BindingId::ResultBad,"result.bad",BindingType::Integer,4},
+    {BindingId::ResultPoor,"result.poor",BindingType::Integer,4},
+    {BindingId::ResultTotalNotes,"result.totalNotes",BindingType::Integer,4},
+    {BindingId::ResultRate,"result.rate",BindingType::Integer,4},
+    {BindingId::ResultRateDecimal,"result.rateDecimal",BindingType::Integer,4},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));

@@ -109,6 +109,7 @@ void finishPlayback() {
     gPlaybackLoad.reset();
     gPaused = false;
     gShowingResult = true;
+    enterBeatorajaResultSkin();
     gResultRetryKey = 0;
     // beatoraja: playstop when the play is quit, otherwise clear / fail as the result opens.
     auto resultSound = bms::SystemSound::ResultFail;

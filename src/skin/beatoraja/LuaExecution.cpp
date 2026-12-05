@@ -395,14 +395,14 @@ private:
     }
     static int number(lua_State* l) {
         const auto name=stringArg(l);
-        const auto& value=self(l).stateValue(name.empty()?numberBinding(idArg(l)):name);
+        const auto& value=self(l).stateValue(name.empty()?numberBinding(idArg(l),self(l).snapshot_?self(l).snapshot_->screen():ScreenKind::Play):name);
         if(const auto* v=std::get_if<std::int64_t>(&value))lua_pushinteger(l,*v);
         else lua_pushinteger(l,0);
         return 1;
     }
     static int floatNumber(lua_State* l) {
         const auto name=stringArg(l);
-        lua_pushnumber(l,numeric(self(l).stateValue(name.empty()?numberBinding(idArg(l)):name)));
+        lua_pushnumber(l,numeric(self(l).stateValue(name.empty()?numberBinding(idArg(l),self(l).snapshot_?self(l).snapshot_->screen():ScreenKind::Play):name)));
         return 1;
     }
     static int text(lua_State* l) {

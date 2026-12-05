@@ -387,6 +387,37 @@ int wmain(int argc, wchar_t** argv) {
 
         write(root / L"select.json", R"({"type": 5, "destination": []})");
         check(!beatoraja::convert(root / L"select.json").loaded, "select skin must be rejected");
+
+        // Result skin (type 7): judgement-count refs, clear/fail options and screen routing.
+        write(root / L"result.json", R"({
+  "type": 7, "name": "Result", "w": 1280, "h": 720,
+  "source": [{"id": 0, "path": "parts/frame-a.png"}],
+  "image": [{"id": "clear", "src": 0, "x": 0, "y": 0, "w": 8, "h": 4}, {"id": "fail", "src": 0, "x": 0, "y": 0, "w": 8, "h": 4}],
+  "value": [{"id": "pg", "src": 0, "digit": 4, "ref": 110}, {"id": "ex", "src": 0, "digit": 5, "ref": 101}],
+  "destination": [
+    {"id": "clear", "op": [90], "dst": [{"x": 0, "y": 0, "w": 100, "h": 40}]},
+    {"id": "fail", "op": [91], "dst": [{"x": 0, "y": 0, "w": 100, "h": 40}]},
+    {"id": "pg", "dst": [{"x": 10, "y": 300, "w": 80, "h": 20}]},
+    {"id": "ex", "dst": [{"x": 10, "y": 200, "w": 100, "h": 20}]}
+  ]
+})");
+        const auto resultSkin = beatoraja::convert(root / L"result.json", {}, ScreenKind::Result);
+        if (!resultSkin.loaded) { std::cerr << resultSkin.loaded.error->message << '\n'; return 1; }
+        const auto& resultPackage = *resultSkin.loaded.package;
+        check(resultPackage.screens.size() == 1 && resultPackage.screens.contains(ScreenKind::Result), "result screen only");
+        const auto& resultScreen = resultPackage.screens.at(ScreenKind::Result);
+        check(findBinding(resultScreen, "result.perfect") && findBinding(resultScreen, "result.exScore"), "result refs bound");
+        int clearLayers = 0, failLayers = 0;
+        for (const auto& e : resultScreen.elements) if (e.beatoraja) {
+            for (int c : e.beatoraja->conditions) { clearLayers += c == 90; failLayers += c == 91; }
+        }
+        check(clearLayers == 1 && failLayers == 1, "clear/fail options kept as live conditions");
+        BeatorajaPlayState cleared; cleared.resultRank = 1; cleared.resultCleared = true;
+        check(beatorajaOption(cleared, 90) == true && beatorajaOption(cleared, 91) == false, "clear option");
+        check(beatorajaOption(cleared, 301) == true && beatorajaOption(cleared, 300) == false, "rank option");
+        check(beatorajaOption(BeatorajaPlayState{}, 90) == false, "clear option is off outside the result screen");
+        check(!beatoraja::convert(root / L"result.json").loaded, "result skin is not a play skin");
+        check(!beatoraja::convert(root / L"play.json", {}, ScreenKind::Result).loaded, "play skin is not a result skin");
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";
         return 0;
     } catch (const std::exception& e) {

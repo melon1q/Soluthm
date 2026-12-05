@@ -64,6 +64,9 @@ void loadSkinHitEffects(const std::filesystem::path& root, const std::shared_ptr
     }
 }
 soluthm::skin::SkinApplication gSkinApplication;
+// Optional Beatoraja result skin (type 7), loaded separately; it replaces only the result screen.
+soluthm::skin::SkinApplication gBeatorajaResultSkin;
+std::filesystem::path gBeatorajaResultSource;
 soluthm::skin::SkinDataProvider gSkinData;
 void restartSongInformationEntrance(){gSkinApplication.enterScreen(soluthm::skin::ScreenKind::SongInformation);}
 BrowseBackdrop gSkinTitleBackdrop, gSkinBgaBackdrop, gSkinHybridBackdrop;
@@ -103,20 +106,20 @@ std::wstring skinSummary() {
     if(gSkinApplication.error())summary+=L"\n최근 스킨 오류: "+skinWide(gSkinApplication.error()->message);
     return summary;
 }
-bool saveSkinSelection() {
+bool saveSkinPathSetting(const wchar_t* key,const std::wstring& source) {
     // Existing INI files can be ANSI. Keep paths lossless across Windows code pages.
-    const auto source=gSkinSource.wstring();
-    if(source.empty())return WritePrivateProfileStringW(L"Skin",L"PackagePath",L"",gSettingsFile.c_str())!=0;
+    if(source.empty())return WritePrivateProfileStringW(L"Skin",key,L"",gSettingsFile.c_str())!=0;
     const auto size=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,source.data(),static_cast<int>(source.size()),nullptr,0,nullptr,nullptr);
     if(!size||size>16380)return false;
     std::string utf8(static_cast<std::size_t>(size),'\0');WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,source.data(),static_cast<int>(source.size()),utf8.data(),size,nullptr,nullptr);
     constexpr wchar_t hex[]=L"0123456789abcdef";std::wstring encoded=L"utf8:";encoded.reserve(5+utf8.size()*2);
     for(unsigned char c:utf8){encoded.push_back(hex[c>>4]);encoded.push_back(hex[c&15]);}
-    return WritePrivateProfileStringW(L"Skin",L"PackagePath",encoded.c_str(),gSettingsFile.c_str())!=0;
+    return WritePrivateProfileStringW(L"Skin",key,encoded.c_str(),gSettingsFile.c_str())!=0;
 }
-std::optional<std::wstring> readSkinSelection() {
+bool saveSkinSelection(){return saveSkinPathSetting(L"PackagePath",gSkinSource.wstring());}
+std::optional<std::wstring> readSkinPathSetting(const wchar_t* key) {
     std::wstring path(32768,L'\0');
-    const auto count=GetPrivateProfileStringW(L"Skin",L"PackagePath",L"",path.data(),static_cast<DWORD>(path.size()),gSettingsFile.c_str());
+    const auto count=GetPrivateProfileStringW(L"Skin",key,L"",path.data(),static_cast<DWORD>(path.size()),gSettingsFile.c_str());
     if(count>=path.size()-1)return {};
     path.resize(count);if(!path.starts_with(L"utf8:"))return path; // Legacy/manual absolute paths.
     if((path.size()-5)%2)return {};
@@ -125,6 +128,34 @@ std::optional<std::wstring> readSkinSelection() {
     for(std::size_t i=5;i<path.size();i+=2){const int hi=digit(path[i]),lo=digit(path[i+1]);if(hi<0||lo<0)return {};bytes.push_back(static_cast<char>((hi<<4)|lo));}
     if(bytes.find('\0')!=std::string::npos)return {};
     const auto decoded=skinWide(bytes);if(!bytes.empty()&&decoded.empty())return {};return decoded;
+}
+std::optional<std::wstring> readSkinSelection(){return readSkinPathSetting(L"PackagePath");}
+// Loads (or with an empty path clears) the Beatoraja result skin. Failure keeps the main skin untouched.
+bool applyBeatorajaResultSkin(const std::filesystem::path& file,bool persist=true) {
+    gBeatorajaResultSkin.clear();gBeatorajaResultSource.clear();
+    if(file.empty()){if(persist)saveSkinPathSetting(L"BeatorajaResultPath",L"");return true;}
+    std::error_code ec;const auto absolute=std::filesystem::absolute(file,ec);
+    std::optional<soluthm::skin::SkinError> error;
+    if(ec)error=soluthm::skin::SkinError{soluthm::skin::ErrorCode::Io,"","Cannot resolve the result skin path"};
+    else error=gBeatorajaResultSkin.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight),soluthm::skin::ScreenKind::Result);
+    if(error){
+        std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);log<<"beatoraja result: "<<error->path<<": "<<error->message<<'\n';
+        gBeatorajaResultSkin.clear();return false;
+    }
+    for(const auto& warning:gBeatorajaResultSkin.warnings())logSkinWarning(warning);
+    gBeatorajaResultSource=absolute;
+    if(persist)saveSkinPathSetting(L"BeatorajaResultPath",absolute.wstring());
+    return true;
+}
+void restoreBeatorajaResultSkin() {
+    const auto path=readSkinPathSetting(L"BeatorajaResultPath");
+    if(path&&!path->empty()&&std::filesystem::path(*path).is_absolute())applyBeatorajaResultSkin(*path,false);
+    else gBeatorajaResultSkin.clear();
+}
+void enterBeatorajaResultSkinScreen() {
+    if(!gBeatorajaResultSkin.active())return;
+    gBeatorajaResultSkin.enterScreen(soluthm::skin::ScreenKind::Result);
+    if(gBeatorajaResultSkin.animating()&&IsWindow(gWindow))SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
 }
 bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
     std::error_code ec;const auto absolute=std::filesystem::absolute(file,ec);
@@ -172,11 +203,14 @@ void restoreSkinSelection() {
         applySkinFile(selected,false);
     }
     else applySkinFile(defaultSkinPath(),false);
+    restoreBeatorajaResultSkin();
 }
 void retrySkinSelection(){if(gSkinRetryPending&&!gSkinWanted.empty()){auto path=gSkinWanted;applySkinFile(path,false);}}
 void drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass=soluthm::skin::SkinDrawPass::All);
 bool drawSkinOnly(HDC dc){
     fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
+    if(gShowingResult&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaResultSkin.active()&&captureSoluthmSkinData(gSkinData)&&
+        gBeatorajaResultSkin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot()))return true;
     if(gSkinRetryPending||!gSkinApplication.active())return false;
     drawAppliedSkinDc(dc);return true;
 }

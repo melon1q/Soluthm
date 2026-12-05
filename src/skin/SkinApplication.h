@@ -10,7 +10,8 @@ public:
     SkinApplication();
     ~SkinApplication();
     // Validate/prepare all declared screens before replacing the old selection.
-    std::optional<SkinError> load(const std::filesystem::path& file,int width,int height) noexcept;
+    // beatorajaTarget picks the screen a Beatoraja skin file is converted for (Play or Result).
+    std::optional<SkinError> load(const std::filesystem::path& file,int width,int height,ScreenKind beatorajaTarget=ScreenKind::Play) noexcept;
     void clear() noexcept;
     bool active() const noexcept;
     bool animating() const noexcept;

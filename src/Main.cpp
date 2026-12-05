@@ -12,6 +12,7 @@
 #include "skin/SkinAnchors.h"
 #include "skin/lr2/Lr2Thumbnail.h"
 void emitSoluthmSkinEvent(std::string_view event);
+void enterBeatorajaResultSkin();
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart=false);
 void setSoluthmSkinAnimationPaused(bool paused);
 bool skinOwnsHud();
@@ -5195,6 +5196,7 @@ bool drawPreparingSkin(HDC dc){
 }
 bool preparingSkinAnimated(){return gSkinApplication.animating()||gSkinApplication.scrolling();}
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
+void enterBeatorajaResultSkin() {enterBeatorajaResultSkinScreen();}
 void emitSoluthmSkinEvent(std::string_view event) {
     if(event=="play.reset")gBeatorajaLastGauge=-1;
     gSkinApplication.emit(event);
@@ -5311,6 +5313,33 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
             provider.setWide(BindingId::ResultClearType,gPractice.enabled?L"PRACTICE":gAutoplay?L"AUTO PLAY":replaying()?L"REPLAY":gResultGaugeFailed?L"FAILED":gResultGaugeCleared?L"CLEAR":L"NO CLEAR");
             provider.set(BindingId::ResultMaxCombo,static_cast<std::int64_t>(gFeedback.maxCombo()));
             provider.set(BindingId::ResultCleared,gResultGaugeCleared);
+            if(gBeatorajaResultSkin.active()) {
+                // Beatoraja result refs (docs/BeatorajaSkinSupport.md): judgement counts, EX score, rate and rank options.
+                const auto counts=gResultScore.judgementCounts();
+                const std::array ids{BindingId::ResultPerfect,BindingId::ResultGreat,BindingId::ResultGood,BindingId::ResultBad,BindingId::ResultPoor};
+                for(std::size_t i=0;i<ids.size();++i)provider.set(ids[i],static_cast<std::int64_t>(counts[i]));
+                const auto ex=gResultScore.exScore(),notes=gResultScore.noteCount();
+                provider.set(BindingId::ResultExScore,static_cast<std::int64_t>(ex));
+                provider.set(BindingId::ResultTotalNotes,static_cast<std::int64_t>(notes));
+                provider.set(BindingId::ResultBeatorajaPoint,gResultScore.beatorajaPoint(chart.mode,gFeedback.maxCombo()));
+                const double rate=notes>0?std::clamp(ex*100.0/(notes*2.0),0.0,100.0):0.0;
+                const auto hundredths=static_cast<std::int64_t>(std::floor(rate*100+1e-6));
+                provider.set(BindingId::ResultRate,hundredths/100);
+                provider.set(BindingId::ResultRateDecimal,hundredths%100);
+                double minBpm=chart.initialBpm,maxBpm=chart.initialBpm;
+                for(const auto& tempo:chart.tempos){minBpm=std::min(minBpm,tempo.bpm);maxBpm=std::max(maxBpm,tempo.bpm);}
+                provider.set(BindingId::PlayMinBpm,static_cast<std::int64_t>(std::clamp(minBpm,0.0,double(INT32_MAX))));
+                provider.set(BindingId::PlayMaxBpm,static_cast<std::int64_t>(std::clamp(maxBpm,0.0,double(INT32_MAX))));
+                provider.setWide(BindingId::SongSubtitle,chart.subtitle);
+                provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
+                BeatorajaPlayState state;
+                // Beatoraja ranks by EX ratio in ninths: AAA >= 8/9 ... E >= 2/9, else F.
+                const int ninths=notes>0?static_cast<int>(std::floor(ex*9.0/(notes*2.0)+1e-9)):0;
+                state.resultRank=std::clamp(8-ninths,0,7);
+                state.resultCleared=gResultGaugeCleared;
+                state.autoplay=gAutoplay;state.difficulty=chart.difficulty;
+                provider.setBeatorajaPlay(state);
+            }
         }
     }
     provider.endFrame();

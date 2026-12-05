@@ -22,6 +22,8 @@ enum class BindingId : std::uint8_t {
     PlayKeyGuide,
     SongFullTitle, PlayMaxCombo, PlayExScore, PlayBeatorajaPoint, PlayBeatorajaGauge,
     PlayMinBpm, PlayMaxBpm, PlayCurrentBpm,
+    ResultExScore, ResultBeatorajaPoint, ResultPerfect, ResultGreat, ResultGood, ResultBad, ResultPoor,
+    ResultTotalNotes, ResultRate, ResultRateDecimal,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };
@@ -29,6 +31,8 @@ struct BeatorajaPlayState {
     int keyMode=-1,difficulty=-1,gaugeType{},judgement=-1,autoplay{},cover{},hidden{},timing{};
     double gauge{},border{},lift{};
     bool hasBga{},bgaEnabled{},bgaExtended{},longNotes{},paused{},replay{};
+    int resultRank=-1; // beatoraja result rank: 0 AAA .. 7 F, -1 outside the result screen
+    bool resultCleared{};
     bool operator==(const BeatorajaPlayState&) const = default;
 };
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;

@@ -365,12 +365,13 @@ const SkinPackage* SkinApplication::playfieldPackage() const noexcept {
 }
 bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
 std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
-std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height) noexcept {
+std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height,ScreenKind beatorajaTarget) noexcept {
     try {
         // Beatoraja JSON and declarative Lua share the package model (docs/BeatorajaSkinSupport.md).
         std::vector<std::string> convertNotes;
         LoadResult loaded;
-        if(beatoraja::isBeatorajaSkin(file)){auto converted=beatoraja::convert(file);loaded=std::move(converted.loaded);convertNotes=std::move(converted.notes);}
+        if(beatoraja::isBeatorajaSkin(file)){auto converted=beatoraja::convert(file,{},beatorajaTarget);loaded=std::move(converted.loaded);convertNotes=std::move(converted.notes);}
+        else if(beatorajaTarget!=ScreenKind::Play){error_=SkinError{ErrorCode::UnsupportedResource,"","Expected a Beatoraja result skin (.json or .luaskin)"};return error_;}
         else loaded=SkinLoader{}.load(file);
         if(!loaded){error_=loaded.error;return error_;}
         // Editing references are displayed by the editor only; the live engine owns notes and key input.

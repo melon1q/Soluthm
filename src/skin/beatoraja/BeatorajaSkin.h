@@ -17,8 +17,9 @@ struct ConvertResult {
     LoadResult loaded;                 // validated package (Play screen only)
     std::vector<std::string> notes;    // skipped/unsupported parts, for diagnostics
 };
-ConvertResult convert(const std::filesystem::path& file, Limits limits = {}) noexcept;
+// target: ScreenKind::Play accepts play skins (type 0-4, 16, 17); ScreenKind::Result accepts result skins (type 7).
+ConvertResult convert(const std::filesystem::path& file, Limits limits = {}, ScreenKind target = ScreenKind::Play) noexcept;
 // beatoraja/LR2 reference IDs mapped to Soluthm binding names (empty when unsupported).
-const char* numberBinding(int ref) noexcept;
+const char* numberBinding(int ref, ScreenKind screen = ScreenKind::Play) noexcept;
 const char* textBinding(int ref) noexcept;
 }
