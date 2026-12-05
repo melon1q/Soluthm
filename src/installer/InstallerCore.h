@@ -4,8 +4,6 @@
 // one-time settings in the game's own formats. See docs/Installer-2026-12-05.md.
 #include "SharedStartupSettings.h"
 #include "SongLibrarySources.h"
-#include "ControllerDevice.h"
-#include "KeyConfigModel.h"
 #include "skin/lr2/Lr2SkinLibrary.h"
 #include <array>
 #include <fstream>
@@ -276,19 +274,12 @@ enum class SkinChoice { Keep, BundledLr2, Soluthm, Theme };
 struct Setup {
     std::optional<std::vector<fs::path>> songRoots; // empty optional: leave as it is
     SkinChoice skin{SkinChoice::Keep};
-    std::wstring theme;                 // a folder name under <install>/Theme
-    bms::KeyProfiles keys;
-    std::array<bool, 5> keyModes{};     // which of keys' modes to write
-    std::optional<bms::controller::Config> controller;
-    std::wstring controllerDevice;
+    std::wstring theme; // a folder name under <install>/Theme
     std::optional<bool> autoUpdate;
 };
 
 struct Current {
     std::vector<fs::path> songRoots;
-    bms::KeyProfiles keys;
-    bms::controller::Config controller;
-    std::wstring controllerDevice;
     bool autoUpdate{true};
     bool exists{};
 };
@@ -298,23 +289,80 @@ inline Current readCurrent(const fs::path& settings, const fs::path& installFold
     Current current;
     std::error_code error;
     current.exists = fs::is_regular_file(settings, error);
-    bms::controller::Device device;
-    device.load(settings.wstring());
-    current.controller = device.config;
-    current.controllerDevice = device.deviceId;
     if (!current.exists) return current;
     bms::SongLibrarySources sources;
     sources.initialize(installFolder / L"Songs", settings);
     current.songRoots = sources.roots;
     current.autoUpdate = soluthm::iniText(settings, L"Update", L"Mode") != L"manual";
-    // Before the control scheme migration the saved lane keys are replaced by the defaults.
-    if (GetPrivateProfileIntW(L"Controls", L"SchemeVersion", 0, settings.c_str()) >= 1) {
-        constexpr const wchar_t* names[]{L"Scratch", L"Key1", L"Key2", L"Key3", L"Key4", L"Key5", L"Key6", L"Key7"};
-        for (int i = 0; i < 8; ++i)
-            current.keys.keys[1][std::size_t(i)] = GetPrivateProfileIntW(L"KeyBindings", names[i], current.keys.keys[1][std::size_t(i)], settings.c_str());
-        current.keys.load(settings);
-    }
     return current;
+}
+
+// ---- what the setup pages and this code pass each other ------------------------------------------
+// One "key=value" per line in UTF-16LE, which NSIS reads and writes with FileReadUTF16LE and
+// FileWriteUTF16LE. A command line would be cut at NSIS's 1024 character strings.
+inline std::vector<std::wstring> readLines(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+    std::vector<std::wstring> lines;
+    std::wstring line;
+    for (std::size_t i = 0; i + 1 < bytes.size(); i += 2) {
+        const auto c = wchar_t((unsigned char)bytes[i] | ((unsigned char)bytes[i + 1] << 8));
+        if (!i && c == 0xFEFF) continue;
+        if (c == L'\n') {
+            lines.push_back(std::move(line));
+            line.clear();
+        } else if (c != L'\r') line += c;
+    }
+    if (!line.empty()) lines.push_back(std::move(line));
+    return lines;
+}
+inline bool writeLines(const fs::path& file, const std::vector<std::wstring>& lines) {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    for (const auto& line : lines) {
+        const auto text = line + L"\r\n";
+        out.write(reinterpret_cast<const char*>(text.data()), std::streamsize(text.size() * sizeof(wchar_t)));
+    }
+    out.flush();
+    return bool(out);
+}
+// What the pages start from.
+inline std::vector<std::wstring> currentLines(const Current& current) {
+    std::vector<std::wstring> lines{std::wstring(L"exists=") + (current.exists ? L"1" : L"0"),
+                                    std::wstring(L"update=") + (current.autoUpdate ? L"auto" : L"manual")};
+    for (const auto& root : current.songRoots) lines.push_back(L"song=" + root.wstring());
+    return lines;
+}
+
+struct Choices {
+    Setup setup;
+    fs::path themeSource; // with SkinChoice::Theme: the folder to copy into Theme
+};
+// The pages' answers. The song list replaces the saved one only with "songs=changed", so a page that
+// could not show the saved list cannot empty it. Nothing for a line that cannot be understood.
+inline std::optional<Choices> readChoices(const fs::path& file) {
+    std::error_code error;
+    if (!fs::is_regular_file(file, error)) return std::nullopt;
+    Choices choices;
+    std::vector<fs::path> songs;
+    bool songsChanged = false;
+    for (const auto& line : readLines(file)) {
+        if (line.empty()) continue;
+        const auto equal = line.find(L'=');
+        if (equal == line.npos) return std::nullopt;
+        const auto key = line.substr(0, equal), value = line.substr(equal + 1);
+        if (key == L"songs" && value == L"changed") songsChanged = true;
+        else if (key == L"song" && fs::path(value).is_absolute()) songs.emplace_back(value);
+        else if (key == L"skin" && value == L"keep") choices.setup.skin = SkinChoice::Keep;
+        else if (key == L"skin" && value == L"lr2") choices.setup.skin = SkinChoice::BundledLr2;
+        else if (key == L"skin" && value == L"soluthm") choices.setup.skin = SkinChoice::Soluthm;
+        else if (key == L"skin" && value == L"theme") choices.setup.skin = SkinChoice::Theme;
+        else if (key == L"theme" && (value.empty() || fs::path(value).is_absolute())) choices.themeSource = value;
+        else if (key == L"update" && (value == L"auto" || value == L"manual")) choices.setup.autoUpdate = value == L"auto";
+        else return std::nullopt;
+    }
+    if (songsChanged) choices.setup.songRoots = std::move(songs);
+    if (choices.setup.skin == SkinChoice::Theme && choices.themeSource.empty()) return std::nullopt;
+    return choices;
 }
 
 inline std::wstring encodeSkinPath(const fs::path& path) {
@@ -373,19 +421,6 @@ inline bool applySettings(const fs::path& settings, const fs::path& installFolde
                 if (!write(L"LR2Skin", lr2Slots[i].key, encodeSkinPath(skins[i]))) return false;
             if (setup.skin == SkinChoice::Soluthm && !write(L"Skin", L"PackagePath", L"")) return false;
             if (!write(L"LR2Skin", L"SetupPending", L"0")) return false;
-        }
-        if (std::any_of(setup.keyModes.begin(), setup.keyModes.end(), [](bool changed) { return changed; })) {
-            // First: otherwise the game's one-time migration replaces these keys with the defaults.
-            bms::KeyProfiles::migrateControlScheme(temp);
-            if (GetPrivateProfileIntW(L"Controls", L"SchemeVersion", 0, temp.c_str()) < 1) return false;
-            for (int mode = 0; mode < 5; ++mode)
-                if (setup.keyModes[std::size_t(mode)] && !bms::keyconfig::saveKeys(temp, setup.keys, mode)) return false;
-        }
-        if (setup.controller) {
-            bms::controller::Device device;
-            device.config = *setup.controller;
-            device.deviceId = setup.controllerDevice;
-            if (!device.save(temp.wstring())) return false;
         }
         if (setup.autoUpdate && !write(L"Update", L"Mode", *setup.autoUpdate ? L"auto" : L"manual")) return false;
         return write(L"Soluthm", L"SettingsVersion", L"1");

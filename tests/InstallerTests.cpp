@@ -1,5 +1,5 @@
 // Installer core without any window: folder choice, install/uninstall, one-time settings read back with
-// the game's own code, key binding rules and release selection. Works only inside the folder given
+// the game's own code, the file the setup pages pass over, and release selection. Works only inside the folder given
 // as the first argument; touches no registry, profile or network.
 #include "installer/InstallerCore.h"
 #include "installer/UpdateCheck.h"
@@ -86,6 +86,7 @@ static void testSettings(const fs::path& root) {
     namespace lr2parser = soluthm::skin::lr2;
     const auto install = root / L"game", settings = root / L"profile/keybindings.ini", songs = root / L"곡 폴더";
     fs::create_directories(songs);
+    // A bundled screen the theme lacks fills the slot (the shipped skin has only 7-key play).
     put(install / L"Assets/Skins/Lr2Default/select.lr2skin", lr2(5, "default select"));
     put(install / L"Assets/Skins/Lr2Default/play.lr2skin", lr2(0, "default play"));
     put(root / L"MySkin/play.lr2skin", lr2(0, "mine"));
@@ -97,34 +98,40 @@ static void testSettings(const fs::path& root) {
     CHECK(again && *again == L"MySkin (2)"); // an existing theme is not overwritten
     CHECK(!core::importTheme(songs, install, error));
 
-    core::Setup setup;
-    setup.songRoots = std::vector<fs::path>{songs};
-    setup.skin = core::SkinChoice::Theme;
+    // As the setup pages write it: UTF-16LE lines.
+    const auto choices = root / L"choices.txt";
+    CHECK(core::writeLines(choices, {L"songs=changed", L"song=" + songs.wstring(), L"skin=theme",
+                                     L"theme=" + (root / L"MySkin").wstring(), L"update=auto"}));
+    const auto read = core::readChoices(choices);
+    CHECK(read && read->setup.skin == core::SkinChoice::Theme && read->themeSource == root / L"MySkin");
+    CHECK(read && read->setup.songRoots && read->setup.songRoots->size() == 1 && read->setup.songRoots->front() == songs);
+    core::Setup setup = read ? read->setup : core::Setup{};
     setup.theme = *theme;
-    setup.keys.keys[1][1] = 'A';
-    setup.keys.keys[4][1] = 'H';
-    setup.keyModes[1] = setup.keyModes[4] = true;
-    bms::controller::Config pad;
-    pad.enabled = true;
-    pad.keys[0] = 11;
-    setup.controller = pad;
-    setup.autoUpdate = true;
     CHECK(core::applySettings(settings, install, setup, error));
 
-    // As the game starts: the one-time key migration must find nothing to replace.
-    CHECK(!bms::KeyProfiles::migrateControlScheme(settings));
     const auto current = core::readCurrent(settings, install);
     CHECK(current.exists && current.autoUpdate);
     CHECK(current.songRoots.size() == 1 && bms::libraryPathKey(current.songRoots[0]) == bms::libraryPathKey(songs));
-    CHECK(current.keys.keys[1][1] == 'A' && current.keys.keys[4][1] == 'H');
-    CHECK(current.controller.enabled && current.controller.keys[0] == 11);
-    CHECK(GetPrivateProfileIntW(L"KeyBindings", L"Key1", 0, settings.c_str()) == 'A');
     CHECK(GetPrivateProfileIntW(L"LR2Skin", L"SetupPending", 1, settings.c_str()) == 0);
     // Stored paths are encoded byte for byte, so the expected ones need native separators.
     const auto stored = [&](const wchar_t* relative) { return core::encodeSkinPath(install / fs::path(relative).make_preferred()); };
     CHECK(soluthm::iniText(settings, L"LR2Skin", L"Play7") == stored(L"Theme/MySkin/play.lr2skin"));
     CHECK(soluthm::iniText(settings, L"LR2Skin", L"Select") == // the theme has no select screen
           stored(L"Assets/Skins/Lr2Default/select.lr2skin"));
+
+    const auto prefill = core::currentLines(current);
+    CHECK(prefill.size() == 3 && prefill[0] == L"exists=1" && prefill[1] == L"update=auto" && prefill[2].starts_with(L"song="));
+
+    // Without "songs=changed" an empty list does not empty the saved one.
+    CHECK(core::writeLines(choices, {L"skin=keep", L"update=manual"}));
+    const auto untouched = core::readChoices(choices);
+    CHECK(untouched && !untouched->setup.songRoots && core::applySettings(settings, install, untouched->setup, error));
+    CHECK(core::readCurrent(settings, install).songRoots.size() == 1 && !core::readCurrent(settings, install).autoUpdate);
+    CHECK(core::writeLines(choices, {L"skin=other"}));
+    CHECK(!core::readChoices(choices));
+    CHECK(core::writeLines(choices, {L"skin=theme"}));
+    CHECK(!core::readChoices(choices));
+    CHECK(!core::readChoices(root / L"missing.txt"));
 
     core::Setup plain;
     plain.skin = core::SkinChoice::Soluthm;
@@ -136,20 +143,6 @@ static void testSettings(const fs::path& root) {
     const auto fresh = root / L"fresh/keybindings.ini";
     CHECK(core::applySettings(fresh, install, core::Setup{}, error));
     CHECK(GetPrivateProfileIntW(L"LR2Skin", L"SetupPending", 0, fresh.c_str()) == 1);
-}
-
-static void testKeys() {
-    bms::KeyProfiles keys;
-    std::wstring status;
-    const UINT first = bms::keyconfig::rowKey(keys, 1, 1), second = bms::keyconfig::rowKey(keys, 1, 2);
-    CHECK(bms::keyconfig::bindKey(keys, 1, 1, second, status));
-    CHECK(bms::keyconfig::rowKey(keys, 1, 1) == second && bms::keyconfig::rowKey(keys, 1, 2) == first); // exchanged
-    CHECK(!bms::keyconfig::bindKey(keys, 1, 1, VK_RETURN, status) && !status.empty());
-    CHECK(!bms::keyconfig::bindKey(keys, 1, bms::keyconfig::laneRows(1), 'A', status)); // START is fixed
-    bms::controller::Config pad;
-    const int held = pad.keys[1];
-    CHECK(bms::keyconfig::bindController(pad, 1, 1, held, -1, status));
-    CHECK(pad.keys[0] == held && pad.keys[1] != held && pad.enabled);
 }
 
 static void testReleases() {
@@ -194,7 +187,6 @@ int wmain(int argc, wchar_t** argv) {
         testPaths();
         testInstall(root / L"files");
         testSettings(root / L"settings");
-        testKeys();
         testReleases();
     } catch (const std::exception& error) {
         ++failures;
