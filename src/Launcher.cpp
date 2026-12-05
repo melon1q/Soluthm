@@ -1,4 +1,5 @@
 ﻿#include "SharedStartupSettings.h"
+#include "UpdateLaunch.h"
 #include "AppVersion.h"
 #include "skin/SkinPackage.h"
 #include "SkinHitEffectFiles.h"
@@ -25,7 +26,8 @@ bms::SongLibrarySources sources;std::vector<std::filesystem::path> originalRoots
 struct Monitor{std::wstring name,label;bool primary{};};std::vector<Monitor> monitors;
 std::vector<std::pair<int,int>> resolutions;
 struct Field{HWND control;std::wstring section,key,baseline;};std::vector<Field> fields;
-std::vector<std::pair<HWND,int>> pages;HWND monitorChoice,resolutionChoice,modeChoice,fpsChoice,bgaCheck,bufferChoice,rootList;
+std::vector<std::pair<HWND,int>> pages;HWND monitorChoice,resolutionChoice,modeChoice,fpsChoice,bgaCheck,bufferChoice,rootList,updateChoice;
+bool installedCopy{};
 soluthm::StartupSettings initial;
 std::wstring widthBaseline,heightBaseline;
 constexpr UINT complete=WM_APP+100;
@@ -59,7 +61,9 @@ void refreshResolutions(int width=0,int height=0){
     }
     int index=0;for(auto [w,h]:modes){if(w==width&&h==height)index=int(resolutions.size());resolutions.emplace_back(w,h);add(resolutionChoice,std::to_wstring(w)+L" × "+std::to_wstring(h));}select(resolutionChoice,index);
 }
-void captureBaseline(){widthBaseline=soluthm::iniText(config,L"Display",L"ResolutionWidth");heightBaseline=soluthm::iniText(config,L"Display",L"ResolutionHeight");fields.clear();for(auto [c,section,key]:{std::tuple{monitorChoice,L"Display",L"Monitor"},std::tuple{modeChoice,L"Display",L"ScreenMode"},std::tuple{fpsChoice,L"Display",L"FPS"},std::tuple{bgaCheck,L"Display",L"Brightness"},std::tuple{bufferChoice,L"Sound",L"BufferFrames"}})fields.push_back({c,section,key,soluthm::iniText(config,section,key)});}
+void captureBaseline(){widthBaseline=soluthm::iniText(config,L"Display",L"ResolutionWidth");heightBaseline=soluthm::iniText(config,L"Display",L"ResolutionHeight");fields.clear();for(auto [c,section,key]:{std::tuple{monitorChoice,L"Display",L"Monitor"},std::tuple{modeChoice,L"Display",L"ScreenMode"},std::tuple{fpsChoice,L"Display",L"FPS"},std::tuple{bgaCheck,L"Display",L"Brightness"},std::tuple{bufferChoice,L"Sound",L"BufferFrames"},std::tuple{updateChoice,L"Update",L"Mode"}})fields.push_back({c,section,key,soluthm::iniText(config,section,key)});}
+// 0 automatic, 1 manual. Without a saved choice nothing is checked on its own.
+int updateIndex(){return soluthm::iniText(config,L"Update",L"Mode")==L"auto"?0:1;}
 bool save(){
     if(scanning){message(L"인덱싱이 끝나거나 취소된 뒤 적용하세요.");return false;}
     struct Change{std::wstring section,key,expected,value;};std::vector<Change> changes;
@@ -77,6 +81,7 @@ bool save(){
     auto resolution=resolutions[std::clamp(selected(resolutionChoice),0,int(resolutions.size())-1)];
     change(L"Display",L"ResolutionWidth",std::to_wstring(resolution.first),resolution.first!=initial.width||resolution.second!=initial.height);
     change(L"Display",L"ResolutionHeight",std::to_wstring(resolution.second),resolution.first!=initial.width||resolution.second!=initial.height);
+    if(installedCopy){const std::wstring mode=selected(updateChoice)==0?L"auto":L"manual";field(updateChoice,mode,selected(updateChoice)!=updateIndex());}
     for(const auto& f:skinFields){
         auto value=skinFieldValue(f);
         if(value==f.initial)continue;
@@ -100,7 +105,7 @@ bool save(){
     for(size_t i=0;i<soluthm::startupBuffers.size();++i)if(soluthm::startupBuffers[i]==initial.buffer)select(bufferChoice,int(i));
     SendMessageW(bgaCheck,BM_SETCHECK,initial.brightness?BST_CHECKED:BST_UNCHECKED,0);
     const auto currentMonitor=soluthm::iniText(config,L"Display",L"Monitor");for(size_t i=0;i<monitors.size();++i)if(monitors[i].name==currentMonitor)select(monitorChoice,int(i));
-    refreshResolutions(initial.width,initial.height);refreshRoots();
+    refreshResolutions(initial.width,initial.height);refreshRoots();select(updateChoice,updateIndex());
     for(size_t i=0;i<sources.roots.size();++i)if(sources.roots[i]==selectedRoot)SendMessageW(rootList,LB_SETCURSEL,i,0);
     captureBaseline();message(L"적용했습니다. 게임을 시작하면 같은 설정을 사용합니다.");return true;
 }
@@ -117,6 +122,14 @@ void scan(bool all){
         text=cancelScan?L"인덱싱을 취소했습니다.":L"완료: "+std::to_wstring(result.charts.size())+L"개 채보 · 오류/경고 "+std::to_wstring(errors)+L"개";
     }}catch(...){text=L"인덱싱 실패: 경로와 권한을 확인하세요.";}
     {std::lock_guard lock(resultMutex);resultText=text;}scanning=false;PostMessageW(window,complete,0,0);});
+}
+void checkForUpdate(){
+    if(!save())return;
+    const auto exe=base/L"SoluthmMaintenance.exe";
+    std::wstring command=L"\""+exe.wstring()+L"\" --check --app SoluthmLauncher.exe --wait-pid "+std::to_wstring(GetCurrentProcessId());
+    STARTUPINFOW startup{};startup.cb=sizeof(startup);PROCESS_INFORMATION process{};
+    if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,base.c_str(),&startup,&process)){message(L"업데이트 확인 실패 · 설치 프로그램으로 설치한 폴더에서만 사용할 수 있습니다.");return;}
+    CloseHandle(process.hThread);CloseHandle(process.hProcess);message(L"업데이트를 확인합니다. 새 버전을 설치하면 런처는 닫혔다가 다시 열립니다.");
 }
 void launch(){
     if(gameProcess&&WaitForSingleObject(gameProcess,0)==WAIT_TIMEOUT){message(L"이 런처에서 시작한 게임이 실행 중입니다.");return;}
@@ -144,6 +157,9 @@ case WM_CREATE:{window=hwnd;launcherFont=CreateFontW(-scaled(16),0,0,0,FW_NORMAL
     int x=35;for(auto [text,id]:{std::pair{L"폴더 추가",31},{L"등록 해제",32},{L"선택 재검색 / 취소",33},{L"전체 갱신 / 취소",34}}){control(L"BUTTON",text,x,355,195,35,id,3,WS_TABSTOP);x+=210;}refreshRoots();
     control(L"STATIC",L"외부 파일을 복사하지 않습니다. 메타데이터 캐시는 게임과 공유합니다.\n등록 해제해도 실제 파일과 플레이 기록은 삭제하지 않습니다.",35,410,830,60,0,3);
     control(L"STATIC",(L"공유 설정 파일:\n"+config.wstring()+L"\n\n게임 실행 중에는 설정 저장/캐시 갱신을 차단합니다.\n같은 설정을 다른 런처에서 바꾸면 저장을 거부합니다.\n변경 사항은 적용 또는 게임 시작을 누를 때 저장합니다.").c_str(),35,75,820,260,0,4);
+    label(L"업데이트",345,4);updateChoice=choice(255,340,120,4);add(updateChoice,L"자동 (시작할 때 확인하고 바로 설치)");add(updateChoice,L"수동 (직접 확인)");select(updateChoice,updateIndex());
+    control(L"BUTTON",L"업데이트 확인",255,385,180,35,121,4,WS_TABSTOP);EnableWindow(updateChoice,installedCopy);EnableWindow(GetDlgItem(window,121),installedCopy);
+    control(L"STATIC",installedCopy?(L"현재 버전 " SOLUTHM_VERSION_WTEXT):L"설치 프로그램으로 설치한 폴더에서만 업데이트합니다.",35,435,830,28,0,4);
     statusText=control(L"STATIC",L"준비됨",25,520,870,55,0,-1);
     control(L"BUTTON",L"비디오/버퍼 기본값",25,595,210,40,40,-1,WS_TABSTOP);control(L"BUTTON",L"적용",600,595,140,40,41,-1,WS_TABSTOP);startButton=control(L"BUTTON",L"게임 시작",755,595,145,40,42,-1,WS_TABSTOP);
     captureBaseline();showPage();return 0;}
@@ -156,6 +172,7 @@ case WM_COMMAND:{int id=LOWORD(w);if(id==61||id==68)pickSkinAsset(id==61);if(id=
     if(id==32&&!scanning){int index=int(SendMessageW(rootList,LB_GETCURSEL,0,0));if(index>=0)sources.remove(size_t(index));refreshRoots();}
     if(id==33||id==34)scan(id==34);
     if(id==40){select(modeChoice,0);select(fpsChoice,2);select(bufferChoice,3);select(resolutionChoice,0);SendMessageW(bgaCheck,BM_SETCHECK,BST_CHECKED,0);}
+    if(id==121)checkForUpdate();
     if(id==41)save();if(id==42)launch();return 0;}
 case complete:{if(scanning)return 0;if(worker.joinable())worker.join();std::lock_guard lock(resultMutex);message(resultText);return 0;}
 case WM_CLOSE:DestroyWindow(hwnd);return 0;
@@ -164,7 +181,9 @@ case WM_DESTROY:cancelScan=true;if(worker.joinable())worker.join();if(gameProces
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
-    wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);base=std::filesystem::path(path).parent_path();config=soluthm::settingsPath();initial=soluthm::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;
+    wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);base=std::filesystem::path(path).parent_path();config=soluthm::settingsPath();{std::error_code ec;installedCopy=std::filesystem::is_regular_file(base/L"install-manifest.txt",ec)&&std::filesystem::is_regular_file(base/L"SoluthmMaintenance.exe",ec);}
+    if(soluthm::update::runStartupCheck(base,config,L"SoluthmLauncher.exe"))return 0;
+    initial=soluthm::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;
     INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_TAB_CLASSES};InitCommonControlsEx(&controls);WNDCLASSW cls{};cls.lpfnWndProc=proc;cls.hInstance=instance;cls.lpszClassName=L"SoluthmLauncher";cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);RegisterClassW(&cls);
     auto hwnd=CreateWindowExW(WS_EX_CONTROLPARENT,cls.lpszClassName,L"SOLUTHM LAUNCHER " SOLUTHM_VERSION_WTEXT,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_VSCROLL,CW_USEDEFAULT,CW_USEDEFAULT,scaled(950),std::min(scaled(700),GetSystemMetrics(SM_CYSCREEN)-50),nullptr,nullptr,instance,nullptr);if(!hwnd)return 1;ShowWindow(hwnd,show);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0)if(!IsDialogMessageW(hwnd,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}CoUninitialize();return int(msg.wParam);

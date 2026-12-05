@@ -581,6 +581,8 @@ add_test(NAME SoluthmIndependentGaugeOracleTests COMMAND SoluthmIndependentGauge
 add_test(NAME SoluthmLR2orajaGaugeOracleTests COMMAND SoluthmIndependentGaugeOracleTests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/lr2oraja-gauge-c1c8e4e.csv)
 
+include(cmake/Installer.cmake)
+
 # 테스트/프로파일링 실행 파일은 배포 실행 파일과 섞이지 않도록 <config>/Test에 둔다.
 get_property(bms_all_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(bms_target IN LISTS bms_all_targets)

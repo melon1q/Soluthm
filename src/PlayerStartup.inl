@@ -82,6 +82,8 @@ int runPlayer(HINSTANCE instance, int show) {
         soluthm::crash::setContext(L"startup");
         reportPreviousCrash(previousCrash);
     }
+    // Before the gate is taken: an update replaces the files and starts the game again.
+    if(soluthm::update::runStartupCheck(executableFolder(),gSettingsFile,L"Soluthm.exe"))return 0;
     soluthm::SettingsGate settingsGate(gSettingsFile);
     if(!settingsGate.acquire()){MessageBoxW(nullptr,L"게임 또는 런처의 설정/캐시 작업이 실행 중입니다.",L"Soluthm",MB_ICONINFORMATION);return 0;}
     // An existing file becomes UTF-16 before anything is written; a missing one is created by the

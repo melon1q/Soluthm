@@ -35,6 +35,7 @@ bool skinGearForMode(int gearMode);
 #include "DifficultyTableFetch.h"
 #include "KeyProfiles.h"
 #include "KeyLaneMap.h"
+#include "KeyConfigModel.h"
 #include "LogicalInput.h"
 #include "SongCatalog.h"
 #include "ChartRules.h"
@@ -49,6 +50,7 @@ bool skinGearForMode(int gearMode);
 #include "ChartOrdering.h"
 #include "SongLibrary.h"
 #include "SharedStartupSettings.h"
+#include "UpdateLaunch.h"
 #include "SongImportDialog.h"
 #include "SystemSoundSet.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -1130,25 +1132,7 @@ void setBindingStatus(const std::wstring& text) {
     if (gRmlSettingsPageActive) syncRmlSettingsState(text);
 }
 
-std::wstring keyName(UINT key) {
-    if (key == VK_LSHIFT) return L"L-SHIFT";
-    if (key == VK_RSHIFT) return L"R-SHIFT";
-    if (key == VK_LCONTROL) return L"L-CTRL";
-    if (key == VK_RCONTROL) return L"R-CTRL";
-    if (key == VK_LMENU) return L"L-ALT";
-    if (key == VK_RMENU) return L"R-ALT";
-    if (key == VK_SPACE) return L"SPACE";
-    if (key >= 'A' && key <= 'Z') return std::wstring(1, static_cast<wchar_t>(key));
-    if (key >= '0' && key <= '9') return std::wstring(1, static_cast<wchar_t>(key));
-    if (key >= VK_NUMPAD0 && key <= VK_NUMPAD9) return L"NUM " + std::to_wstring(key - VK_NUMPAD0);
-    if (key >= VK_F1 && key <= VK_F24) return L"F" + std::to_wstring(key - VK_F1 + 1);
-    wchar_t name[80]{};
-    UINT scan = MapVirtualKeyW(key, MAPVK_VK_TO_VSC_EX);
-    LONG keyData = static_cast<LONG>(scan << 16);
-    if ((scan & 0xff00) == 0xe000) keyData |= (1L << 24);
-    if (GetKeyNameTextW(keyData, name, static_cast<int>(std::size(name))) > 0) return name;
-    return L"VK " + std::to_wstring(key);
-}
+std::wstring keyName(UINT key) { return bms::keyconfig::keyName(key); }
 
 std::wstring keySummary() {
     std::wstring text = L"SCR " + keyName(gLaneKeys[0]);
