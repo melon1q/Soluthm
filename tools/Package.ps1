@@ -1,15 +1,17 @@
-# Builds the public distribution folder (and optionally a ZIP) from the Release build.
+# Builds the public distribution folder (and optionally a ZIP and an NSIS setup exe) from the Release build.
 # Whitelist only: nothing is copied unless it is listed here, so third-party skins in
 # Assets/Skins or Theme, test executables, personal songs and settings never ship.
 #
-#   powershell -ExecutionPolicy Bypass -File tools/Package.ps1 -Zip
+#   powershell -ExecutionPolicy Bypass -File tools/Package.ps1 -Zip -Installer
 #
-# Build first:  cmake --build Build-Release --config Release --target BmsPlayer SoluthmLauncher SoluthmSkinEditor
+# Build first:  cmake --build Build-Release --config Release --target BmsPlayer SoluthmLauncher SoluthmSkinEditor SoluthmMaintenance
 # Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less scripts in the ANSI code page.
 param(
     [string]$BuildFolder = 'Build-Release/Release',
     [string]$DestinationFolder = '',
-    [switch]$Zip
+    [switch]$Zip,
+    [switch]$Installer,
+    [string]$Makensis = ''
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -50,6 +52,24 @@ if (-not (Test-Path -LiteralPath $readme -PathType Leaf)) { throw 'docs/BetaREAD
 foreach ($exe in @('Soluthm.exe', 'SoluthmLauncher.exe', 'Tools/Soluthm Skin Editor.exe')) {
     $actual = (Get-Item -LiteralPath (Join-Path $buildRoot $exe)).VersionInfo.ProductVersion
     if ($actual -ne $version) { throw "$exe has version '$actual', expected '$version'. Rebuild the Release targets." }
+}
+
+# The setup needs NSIS 3 (makensis) and the helper built from src/installer.
+$helper = Join-Path $buildRoot 'Tools/SoluthmMaintenance.exe'
+if ($Installer) {
+    if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { throw 'Missing Tools/SoluthmMaintenance.exe. Build SoluthmMaintenance (Release) first.' }
+    $helperVersion = (Get-Item -LiteralPath $helper).VersionInfo.ProductVersion
+    if ($helperVersion -ne $version) { throw "SoluthmMaintenance.exe has version '$helperVersion', expected '$version'. Rebuild it." }
+    if (-not $Makensis) {
+        $command = Get-Command makensis.exe -ErrorAction SilentlyContinue
+        if ($command) { $Makensis = $command.Source }
+        else { $Makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe' }
+    }
+    if (-not (Test-Path -LiteralPath $Makensis -PathType Leaf)) { throw 'makensis.exe not found. Install NSIS 3 or pass -Makensis <path>.' }
+    $numbers = foreach ($part in 'MAJOR', 'MINOR', 'PATCH', 'BUILD') {
+        if ($versionHeader -notmatch "#define\s+SOLUTHM_VERSION_$part\s+(\d+)") { throw "SOLUTHM_VERSION_$part not found in src/AppVersion.h." }
+        $Matches[1]
+    }
 }
 
 if (Test-Path -LiteralPath $destination) {
@@ -114,4 +134,18 @@ if ($Zip) {
     [IO.Compression.ZipFile]::CreateFromDirectory($destination, $zipPath, [IO.Compression.CompressionLevel]::Optimal, $true)
     $zipMiB = [math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)
     Write-Output "ZIP: $zipPath ($zipMiB MiB)"
+}
+
+if ($Installer) {
+    # The release asset the automatic update looks for: its name must stay SoluthmSetup-<version>.exe.
+    $setupPath = Join-Path (Split-Path $destination -Parent) "SoluthmSetup-$version.exe"
+    if (Test-Path -LiteralPath $setupPath) { throw "Setup already exists: $setupPath" }
+    $script = Join-Path $projectRoot 'src/installer/Soluthm.nsi'
+    $icon = Join-Path $projectRoot 'Assets/app-icon.ico'
+    & $Makensis /INPUTCHARSET UTF8 /V2 /WX "/DVERSION=$version" "/DVERSION4=$($numbers -join '.')" `
+        "/DPACKAGE=$destination" "/DHELPER=$([IO.Path]::GetFullPath($helper))" "/DICON=$([IO.Path]::GetFullPath($icon))" `
+        "/DOUTFILE=$setupPath" ([IO.Path]::GetFullPath($script))
+    if ($LASTEXITCODE -ne 0) { throw "makensis failed (exit $LASTEXITCODE)." }
+    $setupMiB = [math]::Round((Get-Item -LiteralPath $setupPath).Length / 1MB, 1)
+    Write-Output "Setup: $setupPath ($setupMiB MiB)"
 }

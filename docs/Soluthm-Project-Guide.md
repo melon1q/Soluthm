@@ -278,6 +278,10 @@ ctest --test-dir Build-Release -C Release --output-on-failure
 - [beatoraja JSON 스킨 부분 지원 (플레이 화면)](BeatorajaSkinSupport.md)
 - [런처](Launcher-2026-11-03.md), [결과 기록 표시](PreviousRecordDisplayFix-2026-11-02.md)
 
+### 설치·배포
+
+- [설치 프로그램과 자동 업데이트](Installer-2026-12-05.md): NSIS 설치(곡 폴더·스킨)·삭제, 자동/수동 업데이트, 릴리스 게시 방법
+
 ## 11. 확인이 필요한 항목과 운영 원칙
 
 - 현재 실행파일이 현재 소스와 같은 커밋·옵션으로 빌드됐는지 확인한다.

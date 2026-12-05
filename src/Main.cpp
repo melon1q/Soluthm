@@ -50,6 +50,7 @@ bool skinGearForMode(int gearMode);
 #include "ChartOrdering.h"
 #include "SongLibrary.h"
 #include "SharedStartupSettings.h"
+#include "UpdateLaunch.h"
 #include "SongImportDialog.h"
 #include "SystemSoundSet.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
