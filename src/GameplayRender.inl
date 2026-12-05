@@ -181,6 +181,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.bestExScore=state.bestExScore;
         frame.targetExScore=currentTargetExScore(state.bestExScore,state.noteCount);
         frame.scoreGraph=state.scoreGraph;
+        frame.bgaExtended=state.bgaExtended; // options 30/31
         frame.autoplay=gAutoplay; // Options 32/33 and the skin's SRC_AUTO_* notes.
         frame.autoScratch=gPlayAutoScratch;
         gLr2PlayScene->setAutoplay(frame.autoplay);

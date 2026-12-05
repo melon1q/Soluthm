@@ -554,7 +554,7 @@ struct Lr2PlayState {
     // first frame cannot use up the fail animation.
     bool endingClockPending{};
     int judge=-1,noteCount{};
-    bool hasLongNotes{},scoreGraph=true;
+    bool hasLongNotes{},scoreGraph=true,bgaExtended{};
     // The best EX score before this play, which is also the target score (LR2's MY BEST target).
     std::optional<int> bestExScore;
     // Turntable rotation in degrees for 1P and 2P, and the playhead it was last advanced at.
@@ -2972,6 +2972,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         initial.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
         initial.difficulty=chart.difficulty;
         initial.scoreGraph=GetPrivateProfileIntW(L"LR2Skin",L"ScoreGraph",1,gSettingsFile.c_str())!=0;
+        initial.bgaExtended=GetPrivateProfileIntW(L"LR2Skin",L"BgaExtend",0,gSettingsFile.c_str())!=0;
         initial.autoplay=gAutoplay; // #IF 32/33 are read while the skin loads.
         fillLr2PlayChartState(initial,chart);
         initial.minBpm=initial.maxBpm=chart.initialBpm;
@@ -2993,6 +2994,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
             gLr2Play.hasLongNotes=initial.hasLongNotes;
             gLr2Play.minBpm=initial.minBpm;gLr2Play.maxBpm=initial.maxBpm;
             gLr2Play.scoreGraph=initial.scoreGraph;
+            gLr2Play.bgaExtended=initial.bgaExtended;
             gLr2Play.bestExScore=initial.bestExScore;
             gLr2Play.flipResult=result.scene->flipsResult();
             auto& positions=gLr2Play.measurePositions;

@@ -1231,11 +1231,16 @@ int wmain(int argc,wchar_t** argv) try {
     require(panelState.buttonState(50)==2&&panelState.buttonState(46)==1&&panelState.buttonState(72)==(panelState.bgaEnabled?1:0)&&
         panelState.buttonState(75)==1&&panelState.buttonState(42)==0&&panelState.buttonState(43)==0&&panelState.buttonState(260)==0&&
         panelState.buttonState(16)==0&&panelState.buttonState(200)==0&&SelectFrame::clickableButton(200)&&SelectFrame::clickableButton(206)&&!panelState.buttonState(99),"button cells");
+    require(SelectFrame::clickableButton(73)&&panelState.buttonState(73)==0&&panelState.optionText(75)==L"NORMAL"&&
+        panelState.option(30)==true&&panelState.option(31)==false,"BGA SIZE normal");
+    panelState.bgaExtended=true;
+    require(panelState.buttonState(73)==1&&panelState.optionText(75)==L"EXTEND"&&
+        panelState.option(30)==false&&panelState.option(31)==true,"BGA SIZE extend");
     panelState.hiSpeedFix=5;
     require(panelState.buttonState(55)==5&&panelState.optionText(74)==L"CONSTANT"&&SelectFrame::clickableButton(55),
         "HI-SPEED FIX button and label");
     require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(54)&&
-        SelectFrame::clickableButton(80)&&!SelectFrame::clickableButton(73),"only connected buttons take clicks");
+        SelectFrame::clickableButton(80)&&!SelectFrame::clickableButton(71),"only connected buttons take clicks");
     {
         // Difficulty filter (10) and target (76/77, string 1, number 13).
         SelectFrame target;

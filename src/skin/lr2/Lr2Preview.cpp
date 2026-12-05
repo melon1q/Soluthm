@@ -605,6 +605,8 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         }
     }
     switch(id) {
+        case 30: return !bgaExtended;
+        case 31: return bgaExtended;
         case 38: return !scoreGraph;
         case 39: return scoreGraph;
         case 40: return !bgaEnabled;
@@ -721,6 +723,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 33: return pitchType;           // Frequency, key pitch, BGM speed.
         case 190: return 0;                  // Skin change: a click area.
         case 70: return scoreGraph?1:0;
+        case 73: return bgaExtended?1:0;    // BGA SIZE: normal, extend.
         case 72: return bgaEnabled?1:0;      // LR2 order: OFF, ON, AUTOPLAY ONLY (WMIX_HD, VibeCity pictures).
         case 75: return autoJudge?1:0;
         case 80: return screenMode?1:0;      // Window, fullscreen.
@@ -733,10 +736,10 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     if(id>=220&&id<220+skinRowSlots)return 0;
     // Replay (19) is a click area drawn at its first cell. Features Soluthm lacks, held at their first
     // ("none") cell: text viewer, tag reset, 2P and battle options, assist, flip, HS-FIX,
-    // turntable side, ghost, BGA size, replay saving, IR and the course editor.
+    // turntable side, ghost, replay saving, IR and the course editor.
     // Help (200-206) is a click area too: the host shows Soluthm's own text.
     if((id>=17&&id<=19)||id==41||id==51||id==54||id==56||id==58||
-       id==71||id==73||id==83||(id>=92&&id<=96)||(id>=200&&id<=206)||id==210||
+       id==71||id==83||(id>=92&&id<=96)||(id>=200&&id<=206)||id==210||
        (id>=230&&id<=234)||(id>=240&&id<=243)||id==253||(id>=260&&id<=268))
         return 0;
     return std::nullopt;
@@ -744,7 +747,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 
 bool SelectFrame::clickableButton(int id) noexcept {
     return selectPanelButton(id)||isKeyConfigButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==185||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
-        id==55||id==57||id==70||id==72||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
+        id==55||id==57||id==70||id==72||id==73||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
@@ -774,7 +777,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 67: case 68: return autoScratch?L"AUTO SCRATCH":L"OFF"; // Assist: one setting covers both sides.
         case 71: return scoreGraph?L"ON":L"OFF";
         case 73: return laneCover>0?L"ON":L"OFF";
-        case 75: return L"NORMAL";
+        case 75: return bgaExtended?L"EXTEND":L"NORMAL";
         case 76: return bgaEnabled?L"ON":L"OFF";
         case 79: return pick(screenMode,{L"WINDOW",L"BORDERLESS",L"FULLSCREEN"});
         case 80: return pick(autoJudge,{L"OFF",L"SUGGEST",L"REALTIME"});

@@ -236,7 +236,7 @@ struct SelectFrame {
     int laneHidden{}; // HIDDEN cover percent (0 off)
     // HI-SPEED FIX: 0 off, 1 start, 2 max, 3 main, 4 min BPM, 5 constant.
     int hiSpeedFix{};
-    bool bgaEnabled=true,scoreGraph=true;
+    bool bgaEnabled=true,scoreGraph=true,bgaExtended{};
     // Gauge of the selected chart's best clear as a gauge cell (0 groove, 1 survival, 3 easy), or -1.
     int bestGauge=-1;
     // Milliseconds each LR2 key (0-9 1P, 10-19 2P) has been held, or -1: timers 100-119.

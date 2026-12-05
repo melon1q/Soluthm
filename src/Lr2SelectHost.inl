@@ -57,6 +57,17 @@ bool lr2ScoreGraph(std::optional<bool> set=std::nullopt) {
     return *shown;
 }
 
+// [LR2Skin] BgaExtend: BGA SIZE (button 73), options 30/31. The skin places the BGA for each.
+bool lr2BgaExtend(std::optional<bool> set=std::nullopt) {
+    static std::optional<bool> extend;
+    if(set) {
+        extend=*set;
+        WritePrivateProfileStringW(L"LR2Skin",L"BgaExtend",*set?L"1":L"0",gSettingsFile.c_str());
+    }
+    if(!extend)extend=GetPrivateProfileIntW(L"LR2Skin",L"BgaExtend",0,gSettingsFile.c_str())!=0;
+    return *extend;
+}
+
 // Gauge cell (0 groove, 1 survival, 3 easy) of the chart's best known clear, or -1.
 int lr2BestGauge(const PlayRecord* record) {
     if(!record||!record->bestKnownClear)return -1;
@@ -324,6 +335,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     frame.screenMode=gScreenMode;
     frame.bgaEnabled=gBgaBrightness>0;
     frame.scoreGraph=lr2ScoreGraph();
+    frame.bgaExtended=lr2BgaExtend();
     // A key released while another window had focus never sent its key-up.
     const bool foreground=GetForegroundWindow()==gWindow;
     for(std::size_t key=0;key<gLr2KeyDown.size();++key) {
@@ -602,6 +614,7 @@ void pressLr2OptionButton(int id,bool increment) {
             break;
         case 29: postSetting(ID_EQUALIZER,AudioEngine::equalizer().enabled?0:1);break;
         case 70: lr2ScoreGraph(!lr2ScoreGraph());break;
+        case 73: lr2BgaExtend(!lr2BgaExtend());break;
         // Screen mode: window -> borderless -> fullscreen. Posted like the settings screen's choice, so the
         // window changes after this click is handled; the select scene redraws at the new size.
         case 80: postSetting(ID_SCREEN_MODE,(gScreenMode+(increment?1:2))%3);break;
