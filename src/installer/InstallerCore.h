@@ -1,15 +1,13 @@
 #pragma once
-// Everything the installer does that needs no window: the payload appended to the setup exe, putting
-// the files in place (all or nothing), removing them again, and writing the one-time settings in the
-// game's own formats. See docs/Installer-2026-12-05.md.
+// What the setup (src/installer/Soluthm.nsi) leaves to the game's own code, with no window: checking
+// the chosen folder, putting the files in place (all or nothing), removing them again, and writing the
+// one-time settings in the game's own formats. See docs/Installer-2026-12-05.md.
 #include "SharedStartupSettings.h"
 #include "SongLibrarySources.h"
 #include "ControllerDevice.h"
 #include "KeyConfigModel.h"
 #include "skin/lr2/Lr2SkinLibrary.h"
 #include <array>
-#include <atomic>
-#include <cstring>
 #include <fstream>
 #include <functional>
 #include <optional>
@@ -21,8 +19,6 @@ namespace fs = std::filesystem;
 inline constexpr wchar_t manifestName[] = L"install-manifest.txt";
 inline constexpr wchar_t maintenanceName[] = L"SoluthmMaintenance.exe";
 inline constexpr wchar_t backupExtension[] = L".soluthm-old";
-inline constexpr char payloadMagic[8] = {'S','O','L','U','P','K','G','1'};
-inline constexpr std::size_t footerBytes = 8 + 8 + 4 + 8; // index offset, stub size, count, magic
 
 inline std::string utf8(const std::wstring& text) {
     if (text.empty()) return {};
@@ -53,99 +49,6 @@ inline bool safeRelative(const std::wstring& text) {
     }
 }
 
-// ---- payload -------------------------------------------------------------------------------------
-struct PayloadEntry { std::wstring path; std::uint64_t offset{}, size{}; };
-struct Payload { std::vector<PayloadEntry> files; std::uint64_t stubSize{}; };
-
-// Empty for a file with no payload (the stub itself, the maintenance exe) or a damaged one.
-inline std::optional<Payload> readPayload(const fs::path& file) {
-    std::ifstream in(file, std::ios::binary | std::ios::ate);
-    if (!in) return std::nullopt;
-    const auto length = std::uint64_t(in.tellg());
-    if (length < footerBytes) return std::nullopt;
-    char footer[footerBytes];
-    in.seekg(std::streamoff(length - footerBytes));
-    if (!in.read(footer, footerBytes) || std::memcmp(footer + 20, payloadMagic, 8) != 0) return std::nullopt;
-    std::uint64_t index{}, stub{};
-    std::uint32_t count{};
-    std::memcpy(&index, footer, 8);
-    std::memcpy(&stub, footer + 8, 8);
-    std::memcpy(&count, footer + 16, 4);
-    if (!stub || stub > index || index > length - footerBytes || !count || count > 20000) return std::nullopt;
-    Payload payload;
-    payload.stubSize = stub;
-    in.seekg(std::streamoff(index));
-    for (std::uint32_t i = 0; i < count; ++i) {
-        std::uint32_t nameBytes{};
-        if (!in.read(reinterpret_cast<char*>(&nameBytes), 4) || !nameBytes || nameBytes > 2000) return std::nullopt;
-        std::string name(nameBytes, '\0');
-        PayloadEntry entry;
-        if (!in.read(name.data(), nameBytes) || !in.read(reinterpret_cast<char*>(&entry.offset), 8) ||
-            !in.read(reinterpret_cast<char*>(&entry.size), 8)) return std::nullopt;
-        entry.path = wide(name);
-        if (!safeRelative(entry.path) || entry.offset < stub || entry.offset > index || entry.size > index - entry.offset)
-            return std::nullopt;
-        payload.files.push_back(std::move(entry));
-    }
-    return payload;
-}
-
-inline bool copyBytes(std::ifstream& in, std::ofstream& out, std::uint64_t offset, std::uint64_t size) {
-    std::vector<char> buffer(1 << 16);
-    in.clear();
-    in.seekg(std::streamoff(offset));
-    while (size) {
-        const auto chunk = std::streamsize(std::min<std::uint64_t>(size, buffer.size()));
-        if (!in.read(buffer.data(), chunk) || !out.write(buffer.data(), chunk)) return false;
-        size -= std::uint64_t(chunk);
-    }
-    return true;
-}
-
-// Writes `stub` followed by every file under `folder` to `output`.
-inline bool packPayload(const fs::path& stub, const fs::path& folder, const fs::path& output, std::wstring& error) {
-    try {
-        const auto existing = readPayload(stub);
-        const std::uint64_t stubSize = existing ? existing->stubSize : fs::file_size(stub);
-        std::vector<fs::path> files;
-        for (const auto& item : fs::recursive_directory_iterator(folder))
-            if (item.is_regular_file()) files.push_back(item.path());
-        std::sort(files.begin(), files.end());
-        if (files.empty()) { error = L"담을 파일이 없습니다: " + folder.wstring(); return false; }
-        std::ofstream out(output, std::ios::binary | std::ios::trunc);
-        std::ifstream head(stub, std::ios::binary);
-        if (!out || !head || !copyBytes(head, out, 0, stubSize)) { error = L"설치 파일을 쓸 수 없습니다."; return false; }
-        std::vector<PayloadEntry> entries;
-        std::uint64_t at = stubSize;
-        for (const auto& file : files) {
-            PayloadEntry entry{file.lexically_relative(folder).generic_wstring(), at, fs::file_size(file)};
-            std::ifstream in(file, std::ios::binary);
-            if (!safeRelative(entry.path) || !in || !copyBytes(in, out, 0, entry.size)) { error = L"파일을 담지 못했습니다: " + entry.path; return false; }
-            at += entry.size;
-            entries.push_back(std::move(entry));
-        }
-        for (const auto& entry : entries) {
-            const auto name = utf8(entry.path);
-            const auto nameBytes = std::uint32_t(name.size());
-            out.write(reinterpret_cast<const char*>(&nameBytes), 4);
-            out.write(name.data(), nameBytes);
-            out.write(reinterpret_cast<const char*>(&entry.offset), 8);
-            out.write(reinterpret_cast<const char*>(&entry.size), 8);
-        }
-        const auto count = std::uint32_t(entries.size());
-        out.write(reinterpret_cast<const char*>(&at), 8);
-        out.write(reinterpret_cast<const char*>(&stubSize), 8);
-        out.write(reinterpret_cast<const char*>(&count), 4);
-        out.write(payloadMagic, 8);
-        out.flush();
-        if (!out) { error = L"설치 파일을 쓸 수 없습니다."; return false; }
-        return true;
-    } catch (const std::exception&) {
-        error = L"설치 파일을 만들지 못했습니다.";
-        return false;
-    }
-}
-
 // ---- install folder ------------------------------------------------------------------------------
 inline fs::path environmentFolder(const wchar_t* name) {
     wchar_t text[32768]{};
@@ -162,16 +65,36 @@ inline bool hasInstallation(const fs::path& folder) {
     std::error_code error;
     return fs::is_regular_file(folder / manifestName, error);
 }
+// What an uninstall leaves behind: only the user's own songs and skins.
+inline bool onlyUserFolders(const fs::path& folder) {
+    std::error_code error;
+    for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+        const auto name = it->path().filename().wstring();
+        std::error_code status;
+        if (!it->is_directory(status) || (_wcsicmp(name.c_str(), L"Songs") != 0 && _wcsicmp(name.c_str(), L"Theme") != 0)) return false;
+    }
+    return !error;
+}
 // A folder holding other things gets a "Soluthm" subfolder, so removing the game later cannot touch
 // them. A portable (unzipped) copy of the game is installed over.
 inline fs::path chooseInstallFolder(const fs::path& requested) {
     std::error_code error;
     const auto folder = fs::absolute(requested).lexically_normal();
     if (folder != folder.root_path()) {
-        if (!fs::exists(folder, error) || fs::is_empty(folder, error)) return folder;
+        if (!fs::exists(folder, error) || onlyUserFolders(folder)) return folder;
         if (hasInstallation(folder) || fs::is_regular_file(folder / L"Soluthm.exe", error)) return folder;
     }
     return folder / L"Soluthm";
+}
+// The answer the setup gets for a folder: its exit code from --check-folder.
+enum class FolderState { Ready = 0, Protected = 1, UseSubfolder = 2, PortableCopy = 3, GameRunning = 4 };
+inline FolderState folderState(const fs::path& requested) {
+    const auto folder = fs::absolute(requested).lexically_normal();
+    const auto chosen = chooseInstallFolder(folder);
+    if (protectedFolder(chosen)) return FolderState::Protected;
+    if (chosen != folder) return FolderState::UseSubfolder;
+    std::error_code error;
+    return !hasInstallation(folder) && fs::is_regular_file(folder / L"Soluthm.exe", error) ? FolderState::PortableCopy : FolderState::Ready;
 }
 
 // ---- files ---------------------------------------------------------------------------------------
@@ -247,41 +170,43 @@ inline void removeEmptyParents(const fs::path& folder, const std::vector<std::ws
     for (const auto& directory : deepest) RemoveDirectoryW((folder / directory).c_str()); // fails unless empty
 }
 
-// Puts the payload of `source` into `folder`, with the stub itself as the maintenance exe.
-// `progress` gets (done, total); setting `cancel` stops and undoes.
-inline bool installFiles(const fs::path& source, const fs::path& folder, std::wstring& error,
-                         const std::function<void(std::size_t, std::size_t)>& progress = {},
-                         const std::atomic_bool* cancel = nullptr) {
+// Copies everything under `source` into `folder`, plus `maintenance` as the maintenance exe, lists
+// them in the manifest and removes what the previous version had and this one does not.
+inline bool installFiles(const fs::path& source, const fs::path& maintenance, const fs::path& folder, std::wstring& error) {
     try {
-        const auto payload = readPayload(source);
-        std::ifstream in(source, std::ios::binary);
-        if (!payload || !in) { error = L"설치 파일이 손상되었습니다."; return false; }
+        std::vector<std::pair<std::wstring, fs::path>> files; // name in the folder, file to copy
+        for (const auto& item : fs::recursive_directory_iterator(source)) {
+            if (!item.is_regular_file()) continue;
+            const auto relative = item.path().lexically_relative(source).generic_wstring();
+            if (!safeRelative(relative)) { error = L"설치할 수 없는 파일 이름입니다: " + relative; return false; }
+            if (_wcsicmp(relative.c_str(), maintenanceName) != 0) files.emplace_back(relative, item.path());
+        }
+        if (files.empty()) { error = L"설치할 파일이 없습니다."; return false; }
+        std::sort(files.begin(), files.end());
+        files.emplace_back(maintenanceName, maintenance);
         const auto previous = readManifest(folder);
         fs::create_directories(folder);
         std::vector<std::wstring> written;
         {
             Replacement replacement;
-            const auto put = [&](const std::wstring& relative, std::uint64_t offset, std::uint64_t size) {
-                if (cancel && cancel->load()) { error = L"취소했습니다."; return false; }
-                if (!replacement.write(folder / fs::path(relative).make_preferred(),
-                                       [&](std::ofstream& out) { return copyBytes(in, out, offset, size); })) {
+            for (const auto& [relative, from] : files) {
+                const auto size = fs::file_size(from);
+                if (!replacement.write(folder / fs::path(relative).make_preferred(), [&](std::ofstream& out) {
+                        if (!size) return true;
+                        std::ifstream in(from, std::ios::binary);
+                        return in && out << in.rdbuf() && std::uintmax_t(out.tellp()) == size;
+                    })) {
                     error = L"파일을 쓸 수 없습니다: " + relative + L"\n게임·런처·편집기를 닫고 다시 시도하세요.";
                     return false;
                 }
                 written.push_back(relative);
-                if (progress) progress(written.size(), payload->files.size() + 1);
-                return true;
-            };
-            for (const auto& entry : payload->files)
-                if (!put(entry.path, entry.offset, entry.size)) return false;
-            if (!put(maintenanceName, 0, payload->stubSize)) return false;
+            }
             if (!replacement.write(folder / manifestName, [&](std::ofstream& out) {
                     for (const auto& file : written) out << utf8(file) << "\r\n";
                     return bool(out);
                 })) { error = L"설치 목록을 쓸 수 없습니다."; return false; }
             replacement.commit();
         }
-        // Files the previous version had and this one does not.
         std::vector<std::wstring> stale;
         for (const auto& file : previous)
             if (std::none_of(written.begin(), written.end(), [&](const auto& now) { return _wcsicmp(now.c_str(), file.c_str()) == 0; })) stale.push_back(file);

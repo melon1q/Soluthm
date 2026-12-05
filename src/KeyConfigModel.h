@@ -1,7 +1,7 @@
 #pragma once
 // Key config rules without any window: which rows a key mode has, which controller field a row maps, and
 // how binding a key or a button that another row holds exchanges them. Shared by the game's key config
-// screens (KeyConfigScreen.inl) and the installer (installer/Installer.cpp), so both bind the same way.
+// screens (KeyConfigScreen.inl) and the installer (installer/Maintenance.cpp), so both bind the same way.
 #include "ControllerModel.h"
 #include "KeyLaneMap.h"
 #include <array>

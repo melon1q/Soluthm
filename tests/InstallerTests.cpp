@@ -1,4 +1,4 @@
-// Installer core without any window: payload, install/uninstall, one-time settings read back with
+// Installer core without any window: folder choice, install/uninstall, one-time settings read back with
 // the game's own code, key binding rules and release selection. Works only inside the folder given
 // as the first argument; touches no registry, profile or network.
 #include "installer/InstallerCore.h"
@@ -36,31 +36,28 @@ static void testInstall(const fs::path& root) {
     put(source / L"Assets/UI/a.rml", "ui");
     put(source / L"Songs/README.txt", "songs");
     put(source / L"old-only.txt", "old");
-    put(root / L"stub.exe", "STUB");
+    const auto helper = root / L"helper.exe";
+    put(helper, "HELPER");
+    put(source / L"empty.txt", "");
     std::wstring error;
-    CHECK(core::packPayload(root / L"stub.exe", source, root / L"setup-1.exe", error));
-    const auto payload = core::readPayload(root / L"setup-1.exe");
-    CHECK(payload && payload->files.size() == 4 && payload->stubSize == 4);
-    CHECK(!core::readPayload(root / L"stub.exe"));
-
-    CHECK(core::installFiles(root / L"setup-1.exe", target, error));
+    CHECK(core::installFiles(source, helper, target, error));
     CHECK(get(target / L"Soluthm.exe") == "game-1");
-    CHECK(get(target / core::maintenanceName) == "STUB");
-    CHECK(core::readManifest(target).size() == 5);
+    CHECK(get(target / core::maintenanceName) == "HELPER");
+    CHECK(fs::exists(target / L"empty.txt"));
+    CHECK(core::readManifest(target).size() == 6);
     put(target / L"Songs/mine/chart.bms", "user");
 
     // An update that cannot finish leaves the previous version.
     fs::remove(source / L"old-only.txt");
     put(source / L"Soluthm.exe", "game-2");
     put(source / L"zz-blocked", "new");
-    CHECK(core::packPayload(root / L"stub.exe", source, root / L"setup-2.exe", error));
     fs::create_directories(target / L"zz-blocked"); // a folder where a file must go
-    CHECK(!core::installFiles(root / L"setup-2.exe", target, error));
+    CHECK(!core::installFiles(source, helper, target, error));
     CHECK(get(target / L"Soluthm.exe") == "game-1");
     CHECK(get(target / L"old-only.txt") == "old");
     fs::remove(target / L"zz-blocked");
 
-    CHECK(core::installFiles(root / L"setup-2.exe", target, error));
+    CHECK(core::installFiles(source, helper, target, error));
     CHECK(get(target / L"Soluthm.exe") == "game-2");
     CHECK(!fs::exists(target / L"old-only.txt"));
     for (const auto& item : fs::recursive_directory_iterator(target)) CHECK(item.path().extension() != core::backupExtension);
@@ -75,7 +72,13 @@ static void testInstall(const fs::path& root) {
     CHECK(!core::uninstallFiles(target, error)); // nothing listed any more
 
     CHECK(core::chooseInstallFolder(root / L"new-place") == root / L"new-place");
-    CHECK(core::chooseInstallFolder(target) == target / L"Soluthm"); // holds the user's own files
+    CHECK(core::chooseInstallFolder(target) == target);              // only the user's songs are left
+    CHECK(core::chooseInstallFolder(root) == root / L"Soluthm");     // holds other things
+    CHECK(core::folderState(root / L"new-place") == core::FolderState::Ready);
+    CHECK(core::folderState(root) == core::FolderState::UseSubfolder);
+    put(root / L"portable/Soluthm.exe", "unzipped");
+    CHECK(core::folderState(root / L"portable") == core::FolderState::PortableCopy);
+    CHECK(core::folderState(core::environmentFolder(L"ProgramFiles") / L"Soluthm") == core::FolderState::Protected);
     CHECK(!core::removeUserData(root / L"settings/keybindings.ini", error));
 }
 

@@ -17,7 +17,7 @@ BEGIN
         BLOCK "041204b0"
         BEGIN
             VALUE "CompanyName", "Soluthm"
-            VALUE "FileDescription", "Soluthm Setup"
+            VALUE "FileDescription", "Soluthm Maintenance"
             VALUE "FileVersion", SOLUTHM_VERSION_TEXT
             VALUE "ProductName", "Soluthm"
             VALUE "ProductVersion", SOLUTHM_VERSION_TEXT

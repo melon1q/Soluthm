@@ -1,6 +1,6 @@
 #pragma once
 // Which release to update to, and whether the downloaded file is the one the release lists.
-// No downloading here; Installer.cpp fetches with bms::table::httpGet.
+// No downloading here; Maintenance.cpp fetches with bms::table::httpGet.
 #include "JsonValue.h"
 #include <windows.h>
 #include <bcrypt.h>
