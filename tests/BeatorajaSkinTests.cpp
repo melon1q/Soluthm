@@ -213,8 +213,30 @@ int wmain(int argc, wchar_t** argv) {
 
         write(root / L"executable.luaskin", R"(return { type = 0, destination = os.execute("layout") })");
         const auto executable = beatoraja::convert(root / L"executable.luaskin");
-        check(!executable.loaded && executable.loaded.error->message.find("os") != std::string::npos,
+        check(!executable.loaded && executable.loaded.error->message.find("execute") != std::string::npos,
               "OS access rejected with a Lua diagnostic");
+
+        // LuaJ compatibility (ModernChic-style skins): pcall, dofile through skin_config.get_path,
+        // an inert luajava stub, write-free io and os date helpers.
+        write(root / L"compat/parts/box.lua", R"(return { load = function() return { id = "box" } end })");
+        write(root / L"compat/compat.luaskin", R"(
+local luajava = require("luajava")
+local Gdx = luajava.bindClass("com.badlogic.gdx.Gdx")
+local pressed = Gdx.input:isKeyPressed(1)
+local f = io.open("history.txt", "w"); f:write("x"); f:close()
+for line in io.open("history.txt"):lines() do error("io read must be empty") end
+local ok = pcall(function() error("ignored") end)
+local missing = pcall(dofile, "missing.lua")
+local stamp = os.date("%Y-%m-%d", os.time())
+if not skin_config then return { type = 0, name = "Compat", w = 1280, h = 720 } end
+local loaded, part = pcall(function() return dofile(skin_config.get_path("parts/box.lua")).load() end)
+assert(loaded and part.id == "box" and not ok and not missing and not pressed and #stamp == 10 and unpack({7}) == 7)
+return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path = "panel.png" } },
+  image = { { id = part.id, src = 0, x = 0, y = 0, w = 1, h = 1 } },
+  destination = { { id = part.id, dst = { { x = 0, y = 0, w = 10, h = 10 } } } } })");
+        std::filesystem::copy_file(root / L"parts/frame-a.png", root / L"compat/panel.png", std::filesystem::copy_options::overwrite_existing);
+        const auto compat = beatoraja::convert(root / L"compat/compat.luaskin");
+        check(static_cast<bool>(compat.loaded), "LuaJ compatibility helpers");
         Limits tiny;
         tiny.jsonBytes = 10;
         const auto oversized = beatoraja::convert(root / L"static.LUASKIN", tiny);
