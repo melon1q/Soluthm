@@ -203,7 +203,7 @@ struct SelectFrame {
     int levelLimit() const noexcept {return keys==5||keys==10?9:keys==9?42:12;}
     double selectionAge{};
     int panel{},keyMode{};
-    // Difficulty filter cell (0 all, 1-5 BEGINNER..INSANE), target kind (0 MY BEST, 1-3 RANK AAA/AA/A,
+    // Difficulty filter cell (0 all, 1-5 BEGINNER..INSANE), target kind (0 MY BEST, 5 none, 1-3 RANK AAA/AA/A,
     // 4 DEFAULT) and the default target's percent (number 13).
     int difficultyFilter{},targetKind{},targetRate=50;
     // Song sort cell (button 12, string 61): 0 DIRECTORY, 1 LEVEL, 2 TITLE, 3 CLEAR, 4 SCORE.

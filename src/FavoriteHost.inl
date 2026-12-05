@@ -25,7 +25,8 @@ bms::FavoriteSet& ignoredSet() {
     if (!gIgnoredLoaded) { gIgnored.load(ignoredFile()); gIgnoredLoaded = true; }
     return gIgnored;
 }
-bool isIgnoredChart(const bms::Chart& chart) { return ignoredSet().contains(chart.md5, chart.sha256); }
+// Every list rebuild asks this of every chart: with nothing ignored, skip the hash comparison.
+bool isIgnoredChart(const bms::Chart& chart) { return ignoredSet().size() != 0 && ignoredSet().contains(chart.md5, chart.sha256); }
 size_t ignoredChartCount() {
     size_t count = 0;
     for (const auto& chart : gCharts) if (chart.playable && isIgnoredChart(chart)) ++count;
