@@ -497,7 +497,7 @@ bool presentBeatorajaDecide(int width,int height) {
      {[](void*,ID2D1RenderTarget* drawing,int w,int h) {
          drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
          gBeatorajaDecideSkin.drawGpuAll(float(w),float(h));
-     },nullptr});
+     },nullptr,true});
  // As with the LR2 decide screen, the clock starts once the first frame (and its texture upload) is done.
  if(shown&&gLr2DecideClockPending) {
   gLr2DecideClockPending=false;

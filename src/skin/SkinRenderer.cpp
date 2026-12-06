@@ -272,6 +272,8 @@ struct SkinRenderer::Impl {
     std::vector<std::unique_ptr<MemoryFont>> memoryFonts;
     std::map<std::tuple<std::string,std::string,unsigned>,std::shared_ptr<Font>> fonts;
     std::vector<Layer> layers;
+    std::vector<std::size_t> luaLayers;
+    std::vector<std::size_t> timerLayers;
     SkinRenderStats stats;
     std::array<std::size_t,2> contentRevisions{};
     std::size_t revision{};
@@ -331,18 +333,25 @@ struct SkinRenderer::Impl {
         const auto& style=*element.beatoraja;
         const auto bitmapFilter=style.linear?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
         const auto filter=style.linear?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
+        bool transformChanged=false;
         const auto draw=[&](ID2D1Bitmap* bitmap,const SkinRect& region,const D2D1_RECT_F& crop,float alpha){
             if(!bitmap||alpha<=0)return;
-            const auto flip=D2D1::Matrix3x2F::Scale(style.flipX?-1.f:1.f,style.flipY?-1.f:1.f,
-                D2D1::Point2F(float(region.x+region.width/2),float(region.y+region.height/2)));
+            const auto flip=[&]{
+                return D2D1::Matrix3x2F::Scale(style.flipX?-1.f:1.f,style.flipY?-1.f:1.f,
+                    D2D1::Point2F(float(region.x+region.width/2),float(region.y+region.height/2)));
+            };
             const bool baked=layer.text&&style.kind==BeatorajaLayer::Kind::Plain&&!colorMatrix;
             const bool useEffect=modern&&colorMatrix&&(style.blend==2||style.blend==3||style.blend==4||style.blend==9||style.blend==10||
                 (!baked&&(red!=1||green!=1||blue!=1)));
             if(!useEffect){
-                target->SetTransform(flip*transform);
+                if(style.flipX||style.flipY){
+                    target->SetTransform(flip()*transform);
+                    transformChanged=true;
+                }
                 target->DrawBitmap(bitmap,rect(region),alpha,bitmapFilter,&crop);
                 return;
             }
+            transformChanged=true;
             const auto clamp=[](double v){return static_cast<float>(std::clamp(v,0.,1.));};
             const D2D1_MATRIX_5X4_F matrix{baked?1.f:clamp(red),0,0,0, 0,baked?1.f:clamp(green),0,0,
                 0,0,baked?1.f:clamp(blue),0, 0,0,0,alpha, 0,0,0,0};
@@ -350,7 +359,7 @@ struct SkinRenderer::Impl {
             colorMatrix->SetInput(0,bitmap);
             const auto placement=D2D1::Matrix3x2F::Translation(-crop.left,-crop.top)*
                 D2D1::Matrix3x2F::Scale(float(region.width)/(crop.right-crop.left),float(region.height)/(crop.bottom-crop.top))*
-                D2D1::Matrix3x2F::Translation(float(region.x),float(region.y))*flip*transform;
+                D2D1::Matrix3x2F::Translation(float(region.x),float(region.y))*flip()*transform;
             if((style.blend!=3&&style.blend!=4)||!drawBackdropBlend(crop,placement,filter,style.blend)){
                 modern->SetTransform(D2D1::Matrix3x2F::Translation(crop.left,crop.top)*placement);
                 const auto origin=D2D1::Point2F();
@@ -515,7 +524,7 @@ struct SkinRenderer::Impl {
             break;
         }
         }
-        target->SetTransform(transform);
+        if(transformChanged)target->SetTransform(transform);
     }
     ScreenKind screen{};
     bool judgementRainbow{};
@@ -568,9 +577,9 @@ struct SkinRenderer::Impl {
             if(time<=double(INT64_MIN))return -1.0;
             return std::max(-1.0,sceneSeconds-time/1e6);
         };
-        for(auto& layer:layers) {
+        for(const auto index:luaLayers) {
+            auto& layer=layers[index];
             const auto& e=layer.element;
-            if(!e.lua)continue;
             const auto& properties=*e.lua;
             const bool visible=std::all_of(properties.conditions.begin(),properties.conditions.end(),[&](int ref){
                 const auto value=lua->evaluate(ref);
@@ -592,7 +601,7 @@ struct SkinRenderer::Impl {
     }
     void update(const SkinDataSnapshot* snapshot,const Limits& limits) {
         if(snapshot&&(!snapshot->active()||snapshot->screen()!=screen))snapshot=nullptr;
-        if(snapshot&&lua)updateLua(*snapshot);
+        if(snapshot&&lua&&!luaLayers.empty())updateLua(*snapshot);
         const auto prior=beatorajaState;
         if(snapshot)beatorajaState=snapshot->beatorajaPlay();
         const bool stateChanged=prior!=beatorajaState;
@@ -1050,7 +1059,11 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 check(target->CreateLayer(nullptr,&layer.roundedLayer),e.id,"Cannot create rounded clipping layer");layer.roundedWidth=e.width;layer.roundedHeight=e.height;
             }
         }
-        for(auto& layer:next->layers){
+        for(std::size_t index=0;index<next->layers.size();++index){
+            auto& layer=next->layers[index];
+            if(layer.element.lua)next->luaLayers.push_back(index);
+            if(layer.beatorajaTimer<beatorajaTimerIds.size()||layer.spriteTimer<beatorajaTimerIds.size())
+                next->timerLayers.push_back(index);
             const auto* imported=layer.element.beatoraja.get();
             if(!imported)continue;
             if(imported->kind==BeatorajaLayer::Kind::ImageSet||imported->variantFrames)
@@ -1373,11 +1386,12 @@ void SkinRenderer::emit(std::string_view event) noexcept {
 }
 void SkinRenderer::setBeatorajaTimerAges(const BeatorajaTimerAges& ages) noexcept {
     if(!impl_)return;
-    for(const auto& layer:impl_->layers) {
-        const auto reset=[&](std::size_t timer) {
-            return timer<ages.size()&&((ages[timer]<0)!=(impl_->beatorajaTimerAges[timer]<0)||
-                ages[timer]<impl_->beatorajaTimerAges[timer]);
-        };
+    const auto reset=[&](std::size_t timer) {
+        return timer<ages.size()&&((ages[timer]<0)!=(impl_->beatorajaTimerAges[timer]<0)||
+            ages[timer]<impl_->beatorajaTimerAges[timer]);
+    };
+    for(const auto index:impl_->timerLayers) {
+        const auto& layer=impl_->layers[index];
         if(reset(layer.beatorajaTimer)||reset(layer.spriteTimer))impl_->contentChanged(layer);
     }
     impl_->beatorajaTimerAges=ages;

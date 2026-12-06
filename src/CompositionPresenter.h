@@ -594,6 +594,7 @@ public:
     struct OverlayDraw {
         void (*draw)(void*, ID2D1RenderTarget*, int, int);
         void* data;
+        bool replacesBackdrop;
     };
     bool present(HWND window, const void* pixels, int width, int height,
         const uint32_t* foreground = nullptr, int fw = 0, int fh = 0, int foregroundX = 0,
@@ -858,7 +859,7 @@ private:
             uploadedBytes_+=uint64_t(drawWidth)*drawHeight*4;
         } else if (!scale) {
             if (hybridFrame_) { if (!uploadHybrid(static_cast<const uint32_t*>(pixels), width)) return false; }
-            else if (!overlayOnly_&&!blackBackdrop_) { BMS_PERF_SCOPE(uploadMs);HUD_SCOPE(UploadFrame); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
+            else if (!overlayOnly_&&!blackBackdrop_&&!overlay.replacesBackdrop) { BMS_PERF_SCOPE(uploadMs);HUD_SCOPE(UploadFrame); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
         }
         BMS_PERF_SCOPE(gpuDrawMs);HUD_SCOPE(CompositionDraw);
 #ifdef BMS_HUD_FRAME_PROBE

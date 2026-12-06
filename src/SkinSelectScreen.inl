@@ -734,7 +734,7 @@ bool presentBeatorajaSkinSelect(int width, int height) {
         {[](void*, ID2D1RenderTarget* drawing, int w, int h) {
             drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
             gBeatorajaSkinSelectSkin.drawGpuAll(float(w), float(h));
-        }, nullptr});
+        }, nullptr, true});
 }
 bool beatorajaSkinSelectMouse(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     if (message == WM_MOUSEWHEEL) {

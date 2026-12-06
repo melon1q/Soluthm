@@ -644,15 +644,12 @@ std::shared_ptr<soluthm::skin::BeatorajaSelectList> captureBeatorajaSelectBars(i
         barCenterRow=wrapSongListRow(target-wholeRows,count);
         list->scroll=static_cast<float>(remaining-static_cast<double>(wholeRows));
     }
-    // Slots nearest the cursor claim their row first, so a short list is drawn once, not cycled.
-    std::vector<int> order(list->bars.size());
-    for(std::size_t slot=0;slot<order.size();++slot)order[slot]=static_cast<int>(slot);
-    std::stable_sort(order.begin(),order.end(),[center](int a,int b){return std::abs(a-center)<std::abs(b-center);});
-    std::vector<bool> shown(static_cast<std::size_t>(count));
-    for(const int slot:order) {
+    // The nearest slots form a contiguous window. The left slot wins a distance tie.
+    const int slotCount=static_cast<int>(list->bars.size());
+    const int visible=std::min(count,slotCount);
+    const int first=std::clamp(center-visible/2,0,slotCount-visible);
+    for(int slot=first;slot<first+visible;++slot) {
         const int row=wrapSongListRow(static_cast<std::int64_t>(barCenterRow)+slot-center,count);
-        if(row<0||row>=count||shown[static_cast<std::size_t>(row)])continue;
-        shown[static_cast<std::size_t>(row)]=true;
         list->bars[static_cast<std::size_t>(slot)]=row==selected?selectedBar:beatorajaSelectBar(row);
     }
     return list;
@@ -892,7 +889,7 @@ bool presentBeatorajaSelect(int width,int height) {
         {[](void*,ID2D1RenderTarget* drawing,int w,int h) {
             drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
             gBeatorajaSelectSkin.drawGpuAll(float(w),float(h));
-        },nullptr});
+        },nullptr,true});
 }
 
 bool presentLr2Select(int width,int height) {

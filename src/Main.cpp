@@ -5864,8 +5864,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 const auto hundredths=static_cast<std::int64_t>(std::floor(rate*100+1e-6));
                 provider.set(BindingId::ResultRate,hundredths/100);
                 provider.set(BindingId::ResultRateDecimal,hundredths%100);
-                double minBpm=chart.initialBpm,maxBpm=chart.initialBpm;
-                for(const auto& tempo:chart.tempos){minBpm=std::min(minBpm,tempo.bpm);maxBpm=std::max(maxBpm,tempo.bpm);}
+                const auto& [mainBpm,minBpm,maxBpm]=chartTempoSummary(chart);
                 provider.set(BindingId::PlayMinBpm,static_cast<std::int64_t>(std::clamp(minBpm,0.0,double(INT32_MAX))));
                 provider.set(BindingId::PlayMaxBpm,static_cast<std::int64_t>(std::clamp(maxBpm,0.0,double(INT32_MAX))));
                 if(courseResult){
@@ -5897,7 +5896,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 provider.set(BindingId::ResultBestClearLamp,static_cast<std::int64_t>(best.lamp));
                 // No course-wide gauge or judgement history is kept, so the course result has no graphs.
                 if(!courseResult&&gBeatorajaResultSkin.usesBeatorajaGraphs()){
-                    captureBeatorajaGraphs(provider,chart,chartTempoSummary(chart).mainBpm,true);
+                    captureBeatorajaGraphs(provider,chart,mainBpm,true);
                     provider.setBeatorajaGraph(4,gBeatorajaResultGauge);
                 }
             }
