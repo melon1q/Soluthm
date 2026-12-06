@@ -30,6 +30,7 @@ constexpr auto callbackKey=L"__soluthm_callback";
 constexpr lua_Integer timerOff=LUA_MININTEGER;
 constexpr int hookInterval=1000;
 
+int gLoadDifficulty=-1; // see setLoadDifficulty
 struct LuaMemory {
     std::size_t bytes{};
     static void* allocate(void* context,void* ptr,std::size_t oldSize,std::size_t size) noexcept {
@@ -377,7 +378,7 @@ private:
                 if(!lua_isnil(l,-1))vm.document_.object.emplace(detail::wide(name,"Lua field"),vm.project(-1,0));
                 lua_pop(l,1);
             };
-            for(const char* name:{"type","name","author","w","h","property","filepath","offset","close","fadeout"})read(name);
+            for(const char* name:{"type","name","author","w","h","property","filepath","offset","close","fadeout","scene","input"})read(name);
             if(vm.config_)for(const char* name:{"font","source","image","imageset","value","floatvalue","text","destination",
                 "note","bga","gauge","judge","hiddenCover","liftCover","graph","slider","judgegraph","bpmgraph","songlist"})read(name);
         } catch(const detail::Failure& e) {
@@ -559,6 +560,8 @@ private:
         // The skin is built once, before any chart is known; beatoraja builds it per chart. Answer the
         // chart-type branch skins pick between at load (172 NO_LN / 173 LN) as "no LN" so one is always built.
         else if(!vm.snapshot_&&id==172)value=true;
+        // Difficulty branches (150 unknown .. 155 insane): the chart the host is loading for, or "unknown".
+        else if(!vm.snapshot_&&id>=150&&id<=155)value=std::clamp(gLoadDifficulty,0,5)==id-150;
         // Same for play-kind branches: a normal play (32 autoplay off, 33 on, 290 course mode).
         else if(!vm.snapshot_&&(std::abs(id)==32||std::abs(id)==33||std::abs(id)==290))
             value=beatorajaOption(BeatorajaPlayState{},id).value_or(false);
@@ -702,6 +705,7 @@ LuaSkinDocument executeSkin(const Limits& limits,const ReadLuaScript& read,
     return {std::move(root),callbacks?std::move(runtime):nullptr};
 }
 
+void setLoadDifficulty(int difficulty) noexcept {gLoadDifficulty=difficulty;}
 int luaCallback(const J& value) noexcept {
     if(value.type!=T::Object)return 0;
     const auto id=value[callbackKey].num();

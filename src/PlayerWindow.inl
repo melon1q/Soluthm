@@ -502,6 +502,24 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (!gPlaying && !gShowingResult && gRmlSongList.enabled() && gList)
             InvalidateRect(gList, nullptr, FALSE);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(gBeatorajaDecideOn) {
+            if(gLoading&&!gLoadCancelled&&songEntryActive()) {
+                if(width>0&&height>0&&gBackBufferPixels&&presentBeatorajaDecide(width,height)) {
+                    EndPaint(window,&ps);
+                    return 0;
+                }
+                if(width>0&&height>0) {
+                    reportLr2Failure(soluthm::skin::lr2::ScreenType::Decide,gLr2DecideFile,L"GPU 출력 실패");
+                    gBeatorajaDecideOn=false;
+                    gBeatorajaDecideSkin.releaseGpu();
+                    gCompositionPresenter.reset();
+                }
+            } else {
+                gBeatorajaDecideOn=false;
+                gBeatorajaDecideSkin.releaseGpu();
+                gCompositionPresenter.reset();
+            }
+        }
         if(gLr2DecideScene) {
             if(gLoading&&!gLoadCancelled&&songEntryActive()) {
                 if(width>0&&height>0&&gBackBufferDc&&gBackBufferPixels) {

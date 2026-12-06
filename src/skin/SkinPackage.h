@@ -70,7 +70,7 @@ struct BeatorajaLayer {
     std::vector<int> conditions;
     int ref=-1,variantFrames{},digits{},padding{},align{},blend{},judge=-1,judgeGroup=-1;
     int segments{},gaugeAnimation{},range{},cover{},direction{}; // direction: graph/slider angle
-    int fill{}; // reserved solid image: 1 black (-110), 2 white (-111)
+    int fill{}; // reserved solid image: 1 black (-110), 2 white (-111), 3 clear until the host fills it (-100 stagefile)
     double spacing{},cycle{},gain=1,pivotX=.5,pivotY=.5,coverLine=-1;
     bool linear{},flipX{},flipY{},shiftJudge{},linkLift{},signedDigits{},background{};
     // Select screen songlist part, one copy per bar slot (barSlot >= 0). Parts other than the bar are placed

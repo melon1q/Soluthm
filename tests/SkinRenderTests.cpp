@@ -252,8 +252,52 @@ void renderBeatorajaSelect(const std::filesystem::path& skin,const std::filesyst
     for(std::size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
     save(png,pixels,1920,1080);
 }
+// Beatoraja decide skin (type 6) as the host shows it: song texts, a stage image in the title box, then
+// the fade-out (timer 2) started fadeMs into the scene when fadeMs >= 0.
+void renderBeatorajaDecide(const std::filesystem::path& skin,const std::filesystem::path& png,int fadeMs) {
+    SkinApplication application;
+    beatoraja::setLoadDifficulty(4);
+    const auto loadError=application.load(skin,1920,1080,ScreenKind::SongIntro);
+    beatoraja::setLoadDifficulty(-1);
+    if(const auto& error=loadError){std::cerr<<error->path<<": "<<error->message<<"\n";require(false,"beatoraja decide load failed");}
+    for(const auto& warning:application.warnings())std::wcerr<<warning<<L"\n";
+    const auto times=application.beatorajaSceneTimes(ScreenKind::SongIntro);
+    std::cout<<"scene "<<times.scene<<" input "<<times.input<<" fadeout "<<times.fadeout<<"\n";
+    application.enterScreen(ScreenKind::SongIntro);
+    std::vector<std::uint32_t> stage(64*48);
+    for(unsigned y=0;y<48;++y)for(unsigned x=0;x<64;++x)stage[y*64+x]=0xff000000u|((x*4)<<16)|((y*5)<<8)|0x80u;
+    application.updateBox("title",stage.data(),64,48,ScreenKind::SongIntro);
+    SkinDataProvider data;
+    data.beginFrame(ScreenKind::SongIntro);
+    data.setWide(BindingId::SongTitle,L"Selected Song");data.setWide(BindingId::SongSubtitle,L"[ANOTHER]");
+    data.setWide(BindingId::SongFullTitle,L"Selected Song [ANOTHER]");
+    data.setWide(BindingId::SongArtist,L"Sample Artist");data.setWide(BindingId::SongGenre,L"TECHNO");
+    data.endFrame();
+    Surface gpu(1920,1080,D3D_DRIVER_TYPE_WARP,true);
+    for(int step=0;step<12;++step){
+        if(fadeMs>=0&&step*100>=fadeMs)application.setBeatorajaTimer(2,true);
+        require(application.prepareGpu(gpu.target.Get(),data.snapshot()),"decide prepare failed");Sleep(100);
+    }
+    gpu.target->BeginDraw();gpu.target->Clear(D2D1::ColorF(0,0,0,1));
+    require(application.drawGpuAll(1920,1080),"decide draw failed");
+    hr(gpu.target->EndDraw());
+    gpu.context->CopyResource(gpu.staging.Get(),gpu.texture.Get());
+    D3D11_MAPPED_SUBRESOURCE m{};hr(gpu.context->Map(gpu.staging.Get(),0,D3D11_MAP_READ,0,&m));
+    Bytes pixels(std::size_t(1920)*1080*4);
+    for(unsigned y=0;y<1080;++y)std::copy_n(static_cast<const BYTE*>(m.pData)+std::size_t(y)*m.RowPitch,1920*4,pixels.data()+std::size_t(y)*1920*4);
+    gpu.context->Unmap(gpu.staging.Get(),0);
+    for(std::size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
+    save(png,pixels,1920,1080);
+}
 int wmain(int argc,wchar_t** argv) {
     try {
+        if((argc==4||argc==5)&&std::wstring_view(argv[1])==L"--beatoraja-decide"){
+            hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
+            renderBeatorajaDecide(argv[2],argv[3],argc==5?std::stoi(argv[4]):-1);
+            std::wcout<<L"rendered: "<<argv[3]<<L"\n";
+            CoUninitialize();
+            return 0;
+        }
         if(argc==4&&std::wstring_view(argv[1])==L"--beatoraja-select"){
             hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
             renderBeatorajaSelect(argv[2],argv[3]);

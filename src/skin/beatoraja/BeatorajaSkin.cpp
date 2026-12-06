@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
+#include <cwctype>
 #include <fstream>
 #include <map>
 #include <set>
@@ -904,6 +905,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             if (type != 7) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja result skin (type 7)");
         } else if (target == ScreenKind::Select) {
             if (type != 5) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja select skin (type 5)");
+        } else if (target == ScreenKind::SongIntro) {
+            if (type != 6) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja decide skin (type 6)");
         } else if (target != ScreenKind::Play || !((type >= 0 && type <= 4) || type == 16 || type == 17))
             detail::fail(ErrorCode::UnsupportedVersion, "type", "Only beatoraja play skins (type 0-4, 16, 17) are supported");
         const double width = root[L"w"].num(1280), height = root[L"h"].num(720);
@@ -947,7 +950,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         m.name = bounded(root[L"name"].string, utf8(file.stem().wstring()).empty() ? "beatoraja skin" : utf8(file.stem().wstring()));
         m.author = bounded(root[L"author"].string, "unknown");
         m.skinVersion = "1.0.0";
-        m.description = std::string("Converted from a beatoraja ") + (lua ? "Lua " : "JSON ") + (target == ScreenKind::Result ? "result skin" : target == ScreenKind::Select ? "select skin" : "play skin");
+        m.description = std::string("Converted from a beatoraja ") + (lua ? "Lua " : "JSON ") + (target == ScreenKind::Result ? "result skin" : target == ScreenKind::Select ? "select skin" : target == ScreenKind::SongIntro ? "decide skin" : "play skin");
         m.resolution = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
         m.supportedScreens = {target};
 
@@ -1250,6 +1253,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
 
             SkinElement e;
             double textAnchor = 0; // beatoraja text: dst x is the left edge, centre or right edge by align
+            bool textScaled = false; // beatoraja draws a sized font at dst h / size, so its em is the dst height
             e.id = "bj-" + std::to_string(index);
             e.z = index;
             const bool bga = !bgaId.empty() && id == bgaId;
@@ -1285,6 +1289,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 visual->cycle=std::clamp(def[L"delay"].num(bpm?0:500)/1000.,0.,60.);
                 visual->background=!bpm&&integer(def[L"backTexOff"])==0;
                 e.kind=ElementKind::Box;
+            } else if(id==L"-100"&&target==ScreenKind::SongIntro){
+                // beatoraja stagefile: the host fills the title box with the chart's stage image (clear without one).
+                e.kind=ElementKind::Box;
+                e.boxMode="title";
+                visual->fill=3;
             } else if(id==L"-110"||id==L"-111"){
                 // beatoraja reserved images: -110 solid black, -111 solid white (tinted by dst colour).
                 e.kind=ElementKind::Box;
@@ -1401,7 +1410,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 if(const auto font=fonts.find(key(def[L"font"]));font!=fonts.end()){
                     e.resource=font->second.first;e.textStyle.font=font->second.second;
                 }
-                if(const auto size=integer(def[L"size"]);size>0)e.textStyle.fontSize=std::clamp(size,1,256);
+                if(const auto size=integer(def[L"size"]);size>0){e.textStyle.fontSize=std::clamp(size,1,256);textScaled=true;}
+                // beatoraja overflow: 0 runs past the box, 1 shrinks to fit, 2 truncates; only 0 is drawn unclipped.
+                e.textStyle.clip=integer(def[L"overflow"],0)!=0;
                 const int align = integer(def[L"align"], 0);
                 e.textStyle.align = align == 1 ? TextAlign::Center : align == 2 ? TextAlign::Right : TextAlign::Left;
                 textAnchor = align == 1 ? 0.5 : align == 2 ? 1.0 : 0.0;
@@ -1458,7 +1469,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const auto pivot=std::clamp(integer(destination[L"center"]),0,9);
             visual->pivotX=pivotX[pivot];visual->pivotY=pivotY[pivot];
             if (e.kind == ElementKind::Text || e.kind == ElementKind::Number) {
-                if(e.textStyle.fontSize==32)e.textStyle.fontSize=static_cast<unsigned>(std::clamp(e.height*.85,1.,256.));
+                if(textScaled)e.textStyle.fontSize=static_cast<unsigned>(std::clamp(std::round(e.height),1.,256.));
+                else if(e.textStyle.fontSize==32)e.textStyle.fontSize=static_cast<unsigned>(std::clamp(e.height*.85,1.,256.));
                 e.textStyle.verticalAlign = TextVerticalAlign::Center;
             }
 
@@ -1533,10 +1545,12 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             if (!element.afterPlayfield) element.afterPlayfield = false;
         // Play skins state how long the fail shutters (close, timer 3) and the clear fade (fadeout, timer 2)
         // run before the next scene; the host holds the result screen for that long.
-        for (const auto* field : {L"close", L"fadeout"}) {
+        // Decide skins add scene (when timer 2 starts by itself) and input (when keys are accepted).
+        for (const auto* field : {L"close", L"fadeout", L"scene", L"input"}) {
             const double ms = root[field].num(0);
             if (ms > 0 && std::isfinite(ms)) {
-                auto& value = screen.extensions.object[std::wstring(L"beatoraja") + (field[0] == L'c' ? L"Close" : L"Fadeout")];
+                std::wstring name = field; name[0] = static_cast<wchar_t>(std::towupper(name[0]));
+                auto& value = screen.extensions.object[L"beatoraja" + name];
                 value.type = T::Number; value.number = std::min(ms, 60000.);
             }
         }
