@@ -1407,7 +1407,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 visual->direction=std::clamp(integer(def[L"angle"],isSlider?0:1),0,3);
                 visual->range=std::clamp(integer(def[L"range"]),-100000,100000);
                 visual->selectSlider=target==ScreenKind::Select&&isSlider&&!callbacks.value&&visual->range!=0&&
-                    (rateType==1||(rateType>=17&&rateType<=19))&&
+                    (rateType==1||rateType==7||(rateType>=17&&rateType<=19))&&
                     (def[L"changeable"].type==T::Null||def[L"changeable"].boolean);
                 callbacks.spriteTimer=callback(def[L"timer"]);
                 e.kind=ElementKind::Box;
