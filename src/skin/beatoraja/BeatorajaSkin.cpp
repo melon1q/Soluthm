@@ -1547,17 +1547,18 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             place(first, e.x, e.y, e.width, e.height);
             if (e.width <= 0 || e.height <= 0) { note("zero-size destination"); continue; }
             if (bga) {
-                if (first.a <= 0) { note("invisible first BGA destination"); continue; }
-                if (std::any_of(keyframes.begin(), keyframes.end(), [](const Frame& f) { return f.angle != 0 || f.a != 255; }))
-                    note("BGA rotation and transparency are not supported");
-                if (keyframes.size() > 1) {
-                    // Moving BGA: the host interpolates these rectangles on the play clock (playBgaViewport).
+                if (std::none_of(keyframes.begin(), keyframes.end(), [](const Frame& f) { return f.a > 0; })) { note("invisible BGA destination"); continue; }
+                if (std::any_of(keyframes.begin(), keyframes.end(), [](const Frame& f) { return f.angle != 0; }))
+                    note("BGA rotation is not supported");
+                const bool fades = std::any_of(keyframes.begin(), keyframes.end(), [](const Frame& f) { return f.a != 255; });
+                if (keyframes.size() > 1 || fades) {
+                    // Moving or faded BGA: the host interpolates these rectangles and alpha on the play clock (playBgaViewport).
                     J list; list.type = T::Array;
                     for (const auto& f : keyframes) {
                         if (list.array.size() >= 256) break;
                         double x, y, w, h; place(f, x, y, w, h);
                         J key; key.type = T::Array;
-                        for (const double v : {f.time / 1000.0, x, y, w, h}) { J n; n.type = T::Number; n.number = v; key.array.push_back(n); }
+                        for (const double v : {f.time / 1000.0, x, y, w, h, std::clamp(f.a / 255.0, 0.0, 1.0)}) { J n; n.type = T::Number; n.number = v; key.array.push_back(n); }
                         list.array.push_back(std::move(key));
                     }
                     e.extensions.type = T::Object;
