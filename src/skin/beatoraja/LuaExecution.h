@@ -41,5 +41,9 @@ struct LuaSkinDocument {
 };
 LuaSkinDocument executeSkin(const Limits&,const ReadLuaScript&,const BuildLuaConfig&,const ResolveLuaPath&);
 int luaCallback(const bms::JsonValue&) noexcept;
+// Chart difficulty (0 unknown .. 5 insane) that main_state.option(150..155) reports while a skin is built,
+// as beatoraja builds skins per chart. -1 (the default): no chart, answered as 0 so one branch is taken.
+// UI thread only; set it before load and reset it after.
+void setLoadDifficulty(int difficulty) noexcept;
 }
 }

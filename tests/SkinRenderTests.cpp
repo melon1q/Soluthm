@@ -256,7 +256,10 @@ void renderBeatorajaSelect(const std::filesystem::path& skin,const std::filesyst
 // the fade-out (timer 2) started fadeMs into the scene when fadeMs >= 0.
 void renderBeatorajaDecide(const std::filesystem::path& skin,const std::filesystem::path& png,int fadeMs) {
     SkinApplication application;
-    if(const auto error=application.load(skin,1920,1080,ScreenKind::SongIntro)){std::cerr<<error->path<<": "<<error->message<<"\n";require(false,"beatoraja decide load failed");}
+    beatoraja::setLoadDifficulty(4);
+    const auto loadError=application.load(skin,1920,1080,ScreenKind::SongIntro);
+    beatoraja::setLoadDifficulty(-1);
+    if(const auto& error=loadError){std::cerr<<error->path<<": "<<error->message<<"\n";require(false,"beatoraja decide load failed");}
     for(const auto& warning:application.warnings())std::wcerr<<warning<<L"\n";
     const auto times=application.beatorajaSceneTimes(ScreenKind::SongIntro);
     std::cout<<"scene "<<times.scene<<" input "<<times.input<<" fadeout "<<times.fadeout<<"\n";

@@ -154,6 +154,7 @@ void loadLr2Decide(const bms::Chart& chart) {
 // each song; gBeatorajaDecideOn says the current song entry shows it.
 soluthm::skin::SkinApplication gBeatorajaDecideSkin;
 std::filesystem::path gBeatorajaDecideSource; // the file last loaded (or that failed to load)
+int gBeatorajaDecideDifficulty=-1;            // the chart difficulty it was built for
 bool gBeatorajaDecideOn{};
 int gBeatorajaDecideScene{};      // ms until timer 2 (fade-out) starts by itself
 double gBeatorajaDecideSkipAt=-1; // scene time of the key that started the fade-out early; -1 before
@@ -170,10 +171,15 @@ bool loadBeatorajaDecide(const bms::Chart& chart) {
  using namespace soluthm::skin;
  gBeatorajaDecideOn=false;
  if(!beatorajaSkinFile(gLr2DecideFile))return false;
- if(gBeatorajaDecideSource!=gLr2DecideFile) {
+ // Skins pick colours and parts by difficulty while they are built (ModernChic), so a new difficulty rebuilds.
+ if(gBeatorajaDecideSource!=gLr2DecideFile||gBeatorajaDecideDifficulty!=chart.difficulty) {
   gBeatorajaDecideSkin.clear();
   gBeatorajaDecideSource=gLr2DecideFile;
-  if(const auto error=gBeatorajaDecideSkin.load(gLr2DecideFile,std::max(1,gWindowWidth),std::max(1,gWindowHeight),ScreenKind::SongIntro)) {
+  gBeatorajaDecideDifficulty=chart.difficulty;
+  soluthm::skin::beatoraja::setLoadDifficulty(chart.difficulty);
+  const auto error=gBeatorajaDecideSkin.load(gLr2DecideFile,std::max(1,gWindowWidth),std::max(1,gWindowHeight),ScreenKind::SongIntro);
+  soluthm::skin::beatoraja::setLoadDifficulty(-1);
+  if(error) {
    std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
    log<<"beatoraja decide: "<<error->path<<": "<<error->message<<'\n';
    gBeatorajaDecideSkin.clear();
