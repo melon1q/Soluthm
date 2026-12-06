@@ -1225,6 +1225,13 @@ int wmain(int argc,wchar_t** argv) try {
         "panel labels follow the settings");
     panelState.laneHidden=15;
     require(panelState.buttonState(50)==3&&panelState.optionText(84)==L"HID+SUD"&&panelState.optionText(65)==L"EASY","hidden and sudden cover");
+    panelState.lift=true;
+    require(panelState.buttonState(50)==2&&panelState.optionText(84)==L"SUD+LIFT","sudden and lift on a 4-cell button");
+    panelState.laneOptionCells=6;
+    require(panelState.buttonState(50)==5,"sudden and lift cell");
+    panelState.laneCover=0;
+    require(panelState.buttonState(50)==4&&panelState.optionText(84)==L"LIFT","lift cell");
+    panelState.laneCover=10;panelState.lift=false;panelState.laneOptionCells=4;
     panelState.laneHidden=0;panelState.gaugeCell=4;panelState.saveLamp=4;
     require(panelState.optionText(65)==L"P-ATTACK"&&panelState.option(43)==true&&panelState.option(65)==true,"P-ATTACK is a survival gauge with a HARD clear");
     panelState.gaugeCell=3;

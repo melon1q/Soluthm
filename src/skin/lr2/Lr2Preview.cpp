@@ -719,7 +719,10 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 76: return 0;
         case 40: return gaugeCell;
         case 46: return laneCover>0?1:0;     // Lane cover off / on.
-        case 50: return (laneHidden>0?1:0)+(laneCover>0?2:0); // Off, hidden, sudden, hidden+sudden.
+        case 50: { // Off, hidden, sudden, hidden+sudden, lift, sudden+lift. A 4-cell picture shows lift as off, sud+lift as sudden.
+            const int state=laneOptionState();
+            return state<4||laneOptionCells>=6?state:state==5?2:0;
+        }
         case 29: return equalizerOn?1:0;     // Equalizer off / on.
         // Effector: type (none, reverb, delay, low pass, high pass, flanger, chorus, distortion), on, target.
         case 20: case 21: case 22: return effects[static_cast<std::size_t>(id-20)].type;
@@ -789,7 +792,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 79: return pick(screenMode,{L"WINDOW",L"BORDERLESS",L"FULLSCREEN"});
         case 80: return pick(autoJudge,{L"OFF",L"SUGGEST",L"REALTIME"});
         case 81: return L"BEST+LAST"; // Replay saving is fixed: every record play keeps the latest and the best.
-        case 84: return pick((laneHidden>0?1:0)+(laneCover>0?2:0),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD"});
+        case 84: return pick(laneOptionState(),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD",L"LIFT",L"SUD+LIFT"});
         case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
     }
     // Flip and ghost for either side: Soluthm has none of them.
