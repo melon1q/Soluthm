@@ -226,10 +226,11 @@ soluthm::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart) {
 }
 
 // The LR2 bar body (SRC_BAR_BODY index) of a list row that is not a song: 0 song, 1 folder, 2 custom
-// folder, 4 rival folder, 6 course folder, 8 course. Mapped as beatoraja does with skins such as WMIX:
-// difficulty tables, their levels, ALL SONGS and FAVORITE are custom folders, the course folders are
-// course folders, and SETTINGS takes the rival folder's colour so it stands apart.
+// folder, 4 rival folder, 5 random select, 6 course folder, 8 course. Mapped as beatoraja does with
+// skins such as WMIX: difficulty tables, their levels, ALL SONGS and FAVORITE are custom folders, the
+// course folders are course folders, and SETTINGS takes the rival folder's colour so it stands apart.
 int lr2FolderBarBody(int id) {
+    if(id==bms::ui::randomSelectRowId)return 5;            // RANDOM of a song folder
     if(id<=bms::ui::settingsItemRowBase)return 0;           // a setting: the song bar, with its value as the level
     if(id==bms::ui::settingsRowId)return 4;
     if(id<bms::ui::settingsRowId)return 1;                 // the SETTINGS categories
@@ -605,7 +606,7 @@ soluthm::skin::BeatorajaSelectBar beatorajaSelectBar(int row) {
     switch(setting?0:lr2FolderBarBody(static_cast<int>(item.lParam))){
     case 2:bar.type=2;bar.text=6;break;   // difficulty table
     case 8:bar.type=3;bar.text=7;break;   // one course
-    case 0:case 4:bar.type=5;bar.text=9;break; // settings
+    case 0:case 4:case 5:bar.type=5;bar.text=9;break; // settings, and the RANDOM row (a command bar)
     default:bar.type=1;bar.text=4;break;  // folders, course folders, UP
     }
     if(gBeatorajaSelectFolderBars&&(bar.type==1||bar.type==2))bar.folderLamps=beatorajaFolderStats(group).lamps;

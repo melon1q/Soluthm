@@ -198,6 +198,7 @@ struct RmlSongListRenderer::Impl {
                 else if(row.kind==SongEntryKind::AllSongs)markup+=" all-songs";
                 else if(row.kind==SongEntryKind::LibraryRoot)markup+=" library-root";
                 else if(row.kind==SongEntryKind::Settings)markup+=" settings-entry";
+                else if(row.kind==SongEntryKind::RandomSelect)markup+=" random-select";
                 else if(row.kind==SongEntryKind::SettingItem)markup+=" setting-item";
                 if (row.selected) markup += " selected";
                 if (row.blocked) markup += " blocked";

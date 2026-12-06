@@ -6,6 +6,7 @@
 #include "PlaybackLoadJob.h"
 #include <psapi.h>
 #include <future>
+#include <random>
 #include "ControllerDialog.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/SoluthmSkinData.h"
@@ -2313,6 +2314,11 @@ void rebuildSongRows(int preferred = -1) {
             });
         }
     }
+    // Every song folder (not the ROOT list, a table, the same-folder view or the hidden files) offers a
+    // RANDOM row ahead of its songs; it picks one of the songs listed below and plays it.
+    if (!shown.empty() && !sameFolder && !inTable && !inCourses && !inFavorites && gSettingsFolder < 0 && !gShowHiddenCharts &&
+        !gSongFolders.isRoot() && (gLibrarySources.configured() ? !gLibrarySources.roots.empty() : !gCurrentFolder.empty()))
+        folderRow(bms::ui::randomSelectRowId, L"RANDOM");
     for (const size_t i : shown) {
         if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
         insertSongRow(i);
@@ -2337,6 +2343,29 @@ void rebuildSongRows(int preferred = -1) {
     InvalidateRect(gWindow, nullptr, FALSE);
 }
 
+// The RANDOM row: moves the cursor to one of the songs listed in this folder, then plays it as if it had
+// been chosen by hand (so the select skin's fade-out, the decide screen and every play check still run).
+bool startRandomSelectedSong() {
+    std::vector<int> songRows;
+    const int count=ListView_GetItemCount(gList);
+    const auto& groups=gSongSelection.groups();
+    for(int row=0;row<count;++row){
+        LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
+        if(ListView_GetItem(gList,&item)&&item.lParam>=0&&size_t(item.lParam)<groups.size()&&!groups[size_t(item.lParam)].chartIndices.empty())songRows.push_back(row);
+    }
+    if(songRows.empty()){setStatus(L"이 폴더에는 무작위로 고를 수 있는 곡이 없습니다.");return true;}
+    static std::mt19937 generator{std::random_device{}()};
+    const int pick=songRows[std::uniform_int_distribution<size_t>(0,songRows.size()-1)(generator)];
+    gSongFolders.remember(pick);
+    ListView_SetItemState(gList,pick,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+    ListView_EnsureVisible(gList,pick,FALSE);
+    selectSongGroupFromListRow(pick);
+    gSongListScroll.snap(static_cast<double>(pick));
+    updateSelection();
+    beginSelectedChart();
+    return true;
+}
+
 bool navigateSongFolder(bool back=false) {
     if(gPlaying||gShowingResult)return false;
     const int row=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
@@ -2354,6 +2383,7 @@ bool navigateSongFolder(bool back=false) {
         return true;
     }
     if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
+    if(!back&&item.lParam==bms::ui::randomSelectRowId)return startRandomSelectedSong();
     gSongFolders.remember(std::max(0,row));
     const int id=back?-1:int(item.lParam);
     // Course rows and folders first: their IDs are below the level and table rows' too.
@@ -5181,11 +5211,14 @@ LRESULT handleCustomDraw(LPARAM lParam) {
                 fillRect(dc,bounds,selected?RGB(82,121,149):RGB(69,103,128));
                 SetTextColor(dc,RGB(242,246,250));
             }
+            if(groupIndex==bms::ui::randomSelectRowId&&!gLoading) // same violet as .random-select
+                fillRect(dc,bounds,selected?RGB(156,134,200):RGB(127,106,168));
             if(groupIndex==bms::ui::settingsRowId&&!gLoading) // same amber as .settings-entry
                 fillRect(dc,bounds,selected?RGB(244,205,120):RGB(214,169,85));
             wchar_t text[1024]{};ListView_GetItemText(gList,row,1,text,1024);
             std::wstring label=text[0]?text:L"Loading...";
-            if(!gLoading&&groupIndex<=-3&&groupIndex>bms::ui::settingsItemRowBase)label=L"[DIR] "+label;
+            if(!gLoading&&groupIndex==bms::ui::randomSelectRowId)label=L"[RND] "+label;
+            else if(!gLoading&&groupIndex<=-3&&groupIndex>bms::ui::settingsItemRowBase)label=L"[DIR] "+label;
             else if(!gLoading&&groupIndex==-1)label=L"[..] "+label;
             DrawTextW(dc,label.c_str(),-1,&loading,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
         } else {

@@ -365,6 +365,7 @@ int wmain(int argc, wchar_t** argv) {
         auto cachedView=graphRoot;cachedView.build(metadataGraph,&graphGroups);require(cachedView.folders==graphRoot.folders,"cache metadata changed folder classification");
         graphRoot.enter(-2);for(const auto& c:graph)require(graphRoot.accepts(c.path),"ALL SONGS lost an automatically exposed chart");
         require(std::wstring(bms::ui::entryTypeLabel(bms::ui::SongEntryKind::Folder))==L"DIR"&&std::wstring(bms::ui::entryTypeLabel(bms::ui::SongEntryKind::AllSongs)).empty(),"entry label/type separation regressed");
+        require(bms::ui::navigationEntryKind(bms::ui::randomSelectRowId)==bms::ui::SongEntryKind::RandomSelect&&std::wstring(bms::ui::entryTypeLabel(bms::ui::SongEntryKind::RandomSelect))==L"RND"&&bms::ui::randomSelectRowId<-3&&bms::ui::randomSelectRowId>-1000000,"RANDOM row kind/label/id range regressed");
         // Real paths, source registration and navigation are independent views.
         const auto primary=root/L"Library2"/L"Songs",external=root/L"外部 音楽";
         write(primary/L"Event"/L"Song A"/L"normal.bms",header+"#00011:01\n");

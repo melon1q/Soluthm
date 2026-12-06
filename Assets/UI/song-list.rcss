@@ -71,5 +71,9 @@ body {
 .row.settings-entry, .row.settings-entry.alternate { background-color: #d6a955; }
 .row.settings-entry.selected { background-color: #f4cd78; border-color: #a8741c; }
 .settings-entry .level { color: #4a3305; }
+/* The RANDOM row of a song folder (plays a random song of the folder). */
+.row.random-select, .row.random-select.alternate { background-color: #7f6aa8; }
+.row.random-select.selected { background-color: #9c86c8; border-color: #4f3d78; }
+.random-select .level, .random-select .title { color: #f6f1ff; }
 /* Setting values (100%, -4096) are longer than a song level. */
 .setting-item .level { font-size: 14dp; }
