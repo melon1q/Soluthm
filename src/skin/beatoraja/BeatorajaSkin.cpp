@@ -1654,6 +1654,26 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             ++index;
         }
         if (screen.elements.empty() && !screen.playfield) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
+        // beatoraja draws the BGA in destination order, but Soluthm draws it beneath the whole skin. A solid box or
+        // image placed before the BGA inside its area (e.g. simple-play's black -110 backing) would then cover the
+        // BGA; beatoraja shows the BGA over it, so leave it out.
+        if (const auto viewport = std::find_if(screen.elements.begin(), screen.elements.end(),
+                [](const SkinElement& e) { return e.id == "play-bga-viewport"; }); viewport != screen.elements.end()) {
+            const SkinRect area{viewport->x, viewport->y, viewport->width, viewport->height};
+            const int bgaZ = viewport->z;
+            const auto covered = [&](const SkinElement& e) {
+                constexpr double slack = 1;
+                const bool still = e.extensions[L"animations"].array.empty() && !e.lua;
+                const bool plain = e.kind == ElementKind::Image || (e.kind == ElementKind::Box && e.boxMode == "solid");
+                return e.z < bgaZ && still && plain && e.rotation == 0 &&
+                    e.x >= area.x - slack && e.y >= area.y - slack &&
+                    e.x + e.width <= area.x + area.width + slack && e.y + e.height <= area.y + area.height + slack;
+            };
+            const auto before = screen.elements.size();
+            std::erase_if(screen.elements, covered);
+            if (screen.elements.size() != before)
+                notes.push_back(std::to_string(before - screen.elements.size()) + " layer(s) under the BGA area left out (drawn beneath the BGA)");
+        }
         if (screen.playfield) for (auto& element : screen.elements)
             if (!element.afterPlayfield) element.afterPlayfield = false;
         // Play skins state how long the fail shutters (close, timer 3) and the clear fade (fadeout, timer 2)
