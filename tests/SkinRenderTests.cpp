@@ -212,8 +212,55 @@ void renderBeatorajaPlay(const std::filesystem::path& skin,const std::filesystem
     for(std::size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
     save(png,pixels,1920,1080);
 }
+// A beatoraja select skin (type 5) with sample song bars around the cursor.
+void renderBeatorajaSelect(const std::filesystem::path& skin,const std::filesystem::path& png) {
+    SkinApplication application;
+    if(const auto error=application.load(skin,1920,1080,ScreenKind::Select)){std::cerr<<error->path<<": "<<error->message<<"\n";require(false,"beatoraja select load failed");}
+    for(const auto& warning:application.warnings())std::wcerr<<warning<<L"\n";
+    application.enterScreen(ScreenKind::Select);
+    auto list=std::make_shared<BeatorajaSelectList>();
+    const char* titles[]={"Folder: Insane","Folder: Normal","Clear Blue Sky","Night Drive [ANOTHER]","Starlight","Gravity Well","Echo Chamber",
+        "Moonlit Path","Selected Song [HYPER]","Rainfall","Tachyon","Paper Plane","Missing Song","Polaris","Vortex","Last Light","Ending"};
+    for(int slot=0;slot<17;++slot){
+        BeatorajaSelectBar bar;
+        bar.title=titles[slot];
+        bar.type=slot<2?1:slot==12?4:0;
+        bar.text=slot<2?4:slot==12?8:slot==5?3:2;
+        bar.difficulty=1+slot%5;bar.level=3+slot;bar.lamp=slot<2||slot==12?-1:slot%11;
+        bar.labels=slot==3?1:slot==6?6:0;
+        list->bars.push_back(bar);
+    }
+    SkinDataProvider data;
+    const auto frame=[&]{
+        data.beginFrame(ScreenKind::Select);
+        data.setWide(BindingId::SongTitle,L"Selected Song");data.setWide(BindingId::SongArtist,L"Sample Artist");data.setWide(BindingId::SongGenre,L"TECHNO");
+        data.setBeatorajaSelect(list);
+        BeatorajaPlayState state;state.keyMode=0;state.difficulty=3;state.selectBar=0;state.selectLamp=5;state.playRank=2;state.hasBga=true;
+        data.setBeatorajaPlay(state);
+        data.endFrame();
+    };
+    Surface gpu(1920,1080,D3D_DRIVER_TYPE_WARP,true);
+    for(int step=0;step<40;++step){frame();require(application.prepareGpu(gpu.target.Get(),data.snapshot()),"select prepare failed");Sleep(100);}
+    gpu.target->BeginDraw();gpu.target->Clear(D2D1::ColorF(0,0,0,1));
+    require(application.drawGpuAll(1920,1080),"select draw failed");
+    hr(gpu.target->EndDraw());
+    gpu.context->CopyResource(gpu.staging.Get(),gpu.texture.Get());
+    D3D11_MAPPED_SUBRESOURCE m{};hr(gpu.context->Map(gpu.staging.Get(),0,D3D11_MAP_READ,0,&m));
+    Bytes pixels(std::size_t(1920)*1080*4);
+    for(unsigned y=0;y<1080;++y)std::copy_n(static_cast<const BYTE*>(m.pData)+std::size_t(y)*m.RowPitch,1920*4,pixels.data()+std::size_t(y)*1920*4);
+    gpu.context->Unmap(gpu.staging.Get(),0);
+    for(std::size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
+    save(png,pixels,1920,1080);
+}
 int wmain(int argc,wchar_t** argv) {
     try {
+        if(argc==4&&std::wstring_view(argv[1])==L"--beatoraja-select"){
+            hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
+            renderBeatorajaSelect(argv[2],argv[3]);
+            std::wcout<<L"rendered: "<<argv[3]<<L"\n";
+            CoUninitialize();
+            return 0;
+        }
         if((argc==4||argc==5)&&std::wstring_view(argv[1])==L"--beatoraja-play"){
             hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
             renderBeatorajaPlay(argv[2],argv[3],argc==5?std::stoi(argv[4]):-1);

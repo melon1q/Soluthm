@@ -57,6 +57,8 @@ struct BeatorajaPlayState {
     // (180 very hard .. 184 very easy as 0..4), current 1P rank (200-207 as 0..7) and judged grades (2241-2246 bits).
     bool loaded=true,bpmChange{},practice{};
     int judgeRank=-1,playRank=-1,judgeExists{};
+    // Select screen: the highlighted bar's type (BeatorajaSelectBar::type, -1 elsewhere) and its lamp (0..10).
+    int selectBar=-1,selectLamp=-1;
     bool operator==(const BeatorajaPlayState&) const = default;
 };
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
@@ -72,6 +74,20 @@ struct BeatorajaGraphImage {
     std::uint64_t revision{};
 };
 inline constexpr int beatorajaGraphSlots=4;
+// beatoraja select screen song bars, one per skin bar slot (slot 0 first, as the skin's songlist lists them).
+//   type : bar image frame, -1 = empty slot. 0 song, 1 folder, 2 table, 3 grade, 4 missing song, 5 command, 6 search
+//   text : title text index 0..10 (0 normal, 1 new, 2/3 song, 4/5 folder, 6 table, 7 grade, 8 missing, 9 command, 10 search)
+//   lamp : 0 no play, 1 failed, 2 assist, 3 light assist, 4 easy, 5 normal, 6 hard, 7 ex-hard, 8 full combo, 9 perfect, 10 max
+//   label: bit 0 long notes, bit 1 random, bit 2 mines, bit 3 charge notes, bit 4 hell charge notes
+struct BeatorajaSelectBar {
+    int type=-1,text=0,difficulty=0,level=-1,lamp=0,labels=0,trophy=-1;
+    std::string title;
+    bool operator==(const BeatorajaSelectBar&) const = default;
+};
+struct BeatorajaSelectList {
+    std::vector<BeatorajaSelectBar> bars;
+    float scroll{}; // remaining rows of a scroll: each bar is drawn moved toward slot+sign(scroll) by |scroll|
+};
 class SkinBindingRegistry {
 public:
     static std::span<const BindingDefinition> definitions() noexcept;
@@ -95,6 +111,7 @@ public:
         static const BeatorajaGraphImage none;
         return slot>=0&&slot<beatorajaGraphSlots?graphs_[static_cast<std::size_t>(slot)]:none;
     }
+    const std::shared_ptr<const BeatorajaSelectList>& beatorajaSelect() const noexcept {return select_;}
 private:
     friend class SkinDataProvider;
     ScreenKind screen_{};
@@ -104,6 +121,7 @@ private:
     BeatorajaPlayState beatoraja_;
     std::array<double,static_cast<std::size_t>(BeatorajaRate::Count)> rates_{};
     std::array<BeatorajaGraphImage,beatorajaGraphSlots> graphs_;
+    std::shared_ptr<const BeatorajaSelectList> select_;
 };
 // Only the host owns this writer. Skins receive a const snapshot, never engine pointers.
 // begin/set/end and renderer update run on the same UI owner thread.
@@ -113,6 +131,7 @@ public:
     bool set(BindingId id,const SkinValue& value);
     bool setWide(BindingId id,std::wstring_view value);
     void setBeatorajaPlay(BeatorajaPlayState state) noexcept {snapshot_.beatoraja_=state;}
+    void setBeatorajaSelect(std::shared_ptr<const BeatorajaSelectList> list) noexcept {snapshot_.select_=std::move(list);}
     void setBeatorajaGraph(int slot,BeatorajaGraphImage image) noexcept {
         if(slot>=0&&slot<beatorajaGraphSlots)snapshot_.graphs_[static_cast<std::size_t>(slot)]=std::move(image);
     }

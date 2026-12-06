@@ -19,7 +19,33 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option>=200&&option<=207)value=state.playRank==option-200;
     else if(option>=220&&option<=227)value=state.playRank==option-220;
     else if(option>=2241&&option<=2246)value=(state.judgeExists>>(option-2241))&1;
+    else if(option>=1003&&option<=1017)value=false; // course constraints (select grade bars)
     else switch(option){
+    // Select screen bar kind and lamp of the highlighted bar.
+    case 1:value=state.selectBar==1;break;                        // folder
+    case 2:value=state.selectBar==0||state.selectBar==4;break;    // song (with or without the file)
+    case 3:value=state.selectBar==3;break;                        // grade course
+    case 5:value=state.selectBar==0||state.selectBar==3;break;    // playable
+    case 100:value=state.selectLamp==0;break;
+    case 101:value=state.selectLamp==1;break;
+    case 1100:value=state.selectLamp==2;break;
+    case 1101:value=state.selectLamp==3;break;
+    case 102:value=state.selectLamp==4;break;
+    case 103:value=state.selectLamp==5;break;
+    case 104:value=state.selectLamp==6;break;
+    case 1102:value=state.selectLamp==7;break;
+    case 105:value=state.selectLamp==8;break;
+    case 1103:value=state.selectLamp==9;break;
+    case 1104:value=state.selectLamp==10;break;
+    case 197:value=state.replay;break;                            // replay slot 1 exists
+    case 1197:case 1200:case 1203:value=false;break;              // replay slots 2-4 are not kept
+    case 1205:value=state.replay;break;                           // replay slot 1 selected
+    case 1206:case 1207:case 1208:value=false;break;
+    // Not provided by Soluthm: option panels (21-23), online/IR (51, 602, 606), rival comparison (352, 353,
+    // 625), song text file (175), random select bar (1030), course constraints (1003-1017), 24KEY (1160/1161).
+    case 50:value=true;break;
+    case 21:case 22:case 23:case 51:case 602:case 606:case 352:case 353:case 625:case 175:case 1030:
+    case 1160:case 1161:value=false;break;
     case 80:value=!state.loaded;break;
     case 81:value=state.loaded;break;
     case 82:value=!state.replay;break;

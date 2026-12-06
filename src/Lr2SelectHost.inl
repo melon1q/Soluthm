@@ -460,6 +460,132 @@ bool lr2KeyConfigMouse(HWND window,UINT message,WPARAM wParam,LPARAM lParam);
 bool lr2KeyConfigHasCursor();
 void dropLr2KeyConfig();
 
+// A beatoraja select skin (type 5) in the select slot. The LR2 select host keeps input, focus, scrolling
+// and the list rows; this skin only draws (keyboard and wheel only: bar clicks and panels are not wired).
+soluthm::skin::SkinApplication gBeatorajaSelectSkin;
+soluthm::skin::SkinDataProvider gBeatorajaSelectData;
+
+// beatoraja lamps: 0 no play, 1 failed, 2 assist, 3 light assist, 4 easy, 5 normal, 6 hard, 7 ex-hard,
+// 8 full combo, 9 perfect, 10 max. A clear whose gauge is unknown counts as normal.
+int beatorajaLamp(const PlayRecord* record) {
+    if(!record||(!record->played&&!record->cleared))return 0;
+    if(record->bestKnownClear) {
+        constexpr std::array<int,9> lamps{1,2,4,5,6,7,8,9,10}; // Indexed by RecordClearLamp.
+        const int lamp=lamps[std::min<std::size_t>(static_cast<std::size_t>(record->bestKnownClear->lamp),lamps.size()-1)];
+        return record->cleared&&lamp<2?5:lamp;
+    }
+    return record->cleared?5:1;
+}
+
+// One list row as a beatoraja bar (see BeatorajaSelectBar for the numbering).
+soluthm::skin::BeatorajaSelectBar beatorajaSelectBar(int row) {
+    soluthm::skin::BeatorajaSelectBar bar;
+    LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
+    if(!ListView_GetItem(gList,&item))return bar;
+    const auto& groups=gSongSelection.groups();
+    const auto group=static_cast<int>(item.lParam);
+    if(group>=0&&group<static_cast<int>(groups.size())&&!groups[group].chartIndices.empty()) {
+        const auto& charts=groups[group];
+        const auto chartIndex=charts.chartIndices[std::min(charts.selectedVariant,charts.chartIndices.size()-1)];
+        if(chartIndex>=gCharts.size())return bar;
+        const auto& chart=gCharts[chartIndex];
+        bar.type=0;bar.text=2;
+        bar.title=bms::table::utf8(chart.title+(chart.subtitle.empty()?L"":L" "+chart.subtitle));
+        bar.difficulty=chart.difficulty>=0&&chart.difficulty<=5?chart.difficulty:0;
+        bar.level=lr2ChartLevel(chart);
+        const auto* record=playRecordForChart(chartIndex);
+        bar.lamp=beatorajaLamp(record);
+        if(lr2ChartSummary(chartIndex).hasLongNotes)bar.labels|=1;
+        if(!chart.randomSelections.empty())bar.labels|=2;
+        if(!chart.mines.empty())bar.labels|=4;
+        return bar;
+    }
+    wchar_t label[1024]{};
+    ListView_GetItemText(gList,row,1,label,1024);
+    std::wstring title=label;
+    const bool setting=item.lParam<=bms::ui::settingsItemRowBase;
+    if(setting){auto parts=bms::ui::splitSettingRow(title);title=parts.value.empty()?parts.title:parts.title+L" : "+parts.value;}
+    bar.title=bms::table::utf8(title);
+    bar.lamp=-1;
+    switch(setting?0:lr2FolderBarBody(static_cast<int>(item.lParam))){
+    case 2:bar.type=2;bar.text=6;break;   // difficulty table
+    case 8:bar.type=3;bar.text=7;break;   // one course
+    case 0:case 4:bar.type=5;bar.text=9;break; // settings
+    default:bar.type=1;bar.text=4;break;  // folders, course folders, UP
+    }
+    return bar;
+}
+
+// The bars around the cursor, the scroll fraction, and the highlighted bar's state for the skin's ops.
+std::shared_ptr<soluthm::skin::BeatorajaSelectList> captureBeatorajaSelectBars(int slots,int center,soluthm::skin::BeatorajaPlayState& state) {
+    auto list=std::make_shared<soluthm::skin::BeatorajaSelectList>();
+    list->bars.resize(static_cast<std::size_t>(std::clamp(slots,0,60)));
+    const int count=ListView_GetItemCount(gList);
+    const int selected=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
+    if(count<=0||selected<0)return list;
+    const auto selectedBar=beatorajaSelectBar(selected);
+    state.selectBar=selectedBar.type;state.selectLamp=std::max(0,selectedBar.lamp);
+    int barCenterRow=selected;
+    const auto target=static_cast<std::int64_t>(std::llround(gSongListScroll.target));
+    if(count>1&&wrapSongListRow(target,count)==selected) {
+        const double remaining=gSongListScroll.target-gSongListScroll.positionAt(Lr2SelectClock::now());
+        const auto wholeRows=static_cast<std::int64_t>(remaining);
+        barCenterRow=wrapSongListRow(target-wholeRows,count);
+        list->scroll=static_cast<float>(remaining-static_cast<double>(wholeRows));
+    }
+    // Slots nearest the cursor claim their row first, so a short list is drawn once, not cycled.
+    std::vector<int> order(list->bars.size());
+    for(std::size_t slot=0;slot<order.size();++slot)order[slot]=static_cast<int>(slot);
+    std::stable_sort(order.begin(),order.end(),[center](int a,int b){return std::abs(a-center)<std::abs(b-center);});
+    std::vector<bool> shown(static_cast<std::size_t>(count));
+    for(const int slot:order) {
+        const int row=wrapSongListRow(static_cast<std::int64_t>(barCenterRow)+slot-center,count);
+        if(row<0||row>=count||shown[static_cast<std::size_t>(row)])continue;
+        shown[static_cast<std::size_t>(row)]=true;
+        list->bars[static_cast<std::size_t>(slot)]=row==selected?selectedBar:beatorajaSelectBar(row);
+    }
+    return list;
+}
+
+bool presentBeatorajaSelect(int width,int height) {
+    using namespace soluthm::skin;
+    if(!gBeatorajaSelectSkin.active())return false;
+    gCompositionPresenter.setModernDrawing(false,true);
+    gCompositionPresenter.setDirectComposition(true);
+    gCompositionPresenter.setVsync(gTargetFps==vsyncFps);
+    if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
+    auto* target=gCompositionPresenter.renderTarget();
+    if(!captureSoluthmSkinData(gBeatorajaSelectData))return false;
+    const auto [slots,center]=gBeatorajaSelectSkin.beatorajaSongBars();
+    BeatorajaPlayState state;
+    const int index=selectedIndex();
+    if(index>=0&&index<static_cast<int>(gCharts.size())) {
+        const auto& chart=gCharts[static_cast<std::size_t>(index)];
+        state.keyMode=beatorajaKeyMode(chart.mode);
+        state.difficulty=chart.difficulty;
+        state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
+        const auto& summary=lr2ChartSummary(static_cast<std::size_t>(index));
+        state.longNotes=summary.hasLongNotes;
+        state.bpmChange=summary.minBpm!=summary.maxBpm;
+        state.replay=replayStore().exists(chartRecordId(chart).key);
+        const auto* record=playRecordForChart(static_cast<std::size_t>(index));
+        const int rank=lr2BarRank(record,lr2RecordNotes(record,static_cast<std::size_t>(index)));
+        state.playRank=rank>0?8-rank:-1; // LR2 1 F .. 8 AAA -> beatoraja 0 AAA .. 7 F
+    }
+    state.bgaEnabled=gBgaBrightness>0;
+    gBeatorajaSelectData.setBeatorajaSelect(captureBeatorajaSelectBars(slots,center,state));
+    gBeatorajaSelectData.setBeatorajaPlay(state);
+    if(!target||!gBeatorajaSelectSkin.prepareGpu(target,gBeatorajaSelectData.snapshot()))return false;
+    gCompositionPresenter.setFrameOverlay(nullptr);
+    gCompositionPresenter.setFrameForeground(nullptr);
+    gCompositionPresenter.setFrameIntro(nullptr);
+    return gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
+        {[](void*,ID2D1RenderTarget* drawing,int w,int h) {
+            drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
+            gBeatorajaSelectSkin.drawGpuAll(float(w),float(h));
+        },nullptr});
+}
+
 bool presentLr2Select(int width,int height) {
     using namespace soluthm::skin::lr2;
     if(gLr2SelectFile.empty()){releaseLr2SelectControls();return false;}
@@ -475,7 +601,7 @@ bool presentLr2Select(int width,int height) {
         if(gLr2SelectActive) {
             gLr2SelectActive=false;
             resetLr2SelectControls();
-            gLr2SelectScene->releaseDevice();
+            if(gLr2SelectScene)gLr2SelectScene->releaseDevice();
             // The LR2 decide screen draws on the same presenter; rebuilding it would only delay that screen.
             if(!lr2DecideShowing())gCompositionPresenter.reset();
         }
@@ -485,6 +611,31 @@ bool presentLr2Select(int width,int height) {
     if(gLr2SelectGpuFailed){releaseLr2SelectControls();return false;}
     auto& started=gLr2SelectShownAt;
     if(started==Lr2SelectClock::time_point{})started=Lr2SelectClock::now();
+    if(beatorajaSkinFile(gLr2SelectFile)) {
+        if(!gLr2SelectAttempted) {
+            gLr2SelectAttempted=true;
+            gBeatorajaSelectSkin.clear();
+            if(const auto error=gBeatorajaSelectSkin.load(gLr2SelectFile,std::max(1,width),std::max(1,height),soluthm::skin::ScreenKind::Select)) {
+                std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
+                log<<"beatoraja select: "<<error->path<<": "<<error->message<<'\n';
+                gBeatorajaSelectSkin.clear();
+            } else {
+                for(const auto& warning:gBeatorajaSelectSkin.warnings())logSkinWarning(warning);
+                gBeatorajaSelectSkin.enterScreen(soluthm::skin::ScreenKind::Select);
+            }
+        }
+        if(!gBeatorajaSelectSkin.active()){releaseLr2SelectControls();return false;}
+        if(!gLr2SelectActive){started=std::chrono::steady_clock::now();gBeatorajaSelectSkin.enterScreen(soluthm::skin::ScreenKind::Select);}
+        gLr2SelectActive=presentBeatorajaSelect(width,height);
+        if(!gLr2SelectActive) {
+            resetLr2SelectControls();
+            gLr2SelectGpuFailed=true;
+            reportLr2Failure(ScreenType::Select,gLr2SelectFile,L"GPU 출력 실패");
+            gCompositionPresenter.reset();
+        }
+        if(!gLr2SelectActive||gCompositionPresenter.showing())releaseLr2SelectControls();
+        return gLr2SelectActive;
+    }
     if(!gLr2SelectAttempted) {
         gLr2SelectAttempted=true;
         Options options;

@@ -131,6 +131,34 @@ struct SkinRenderer::Impl {
     double rasterDensity=1;
     SkinGearState gear;
     BeatorajaPlayState beatorajaState;
+    // beatoraja select songlist: this frame's bars, each slot's settled bar position, and the bar's drawn
+    // top-left that the slot's other parts are placed from (reset at the start of every draw).
+    std::shared_ptr<const BeatorajaSelectList> select;
+    static constexpr int maxBarSlots=64;
+    std::array<std::optional<D2D1_POINT_2F>,maxBarSlots> barRest,barOrigin;
+    const BeatorajaSelectBar* selectBar(int slot) const noexcept {
+        return select&&slot>=0&&std::size_t(slot)<select->bars.size()?&select->bars[std::size_t(slot)]:nullptr;
+    }
+    // beatoraja's title fallback: an undefined text index uses 0, except new song/folder (3/5), which try 1 first.
+    static int barTextIndex(int type,unsigned mask) noexcept {
+        if(type>=0&&type<11&&((mask>>type)&1u))return type;
+        if((type==3||type==5)&&(mask&2u))return 1;
+        return 0;
+    }
+    bool barPartVisible(const BeatorajaLayer& part) const noexcept {
+        const auto* bar=selectBar(part.barSlot);
+        if(!bar||bar->type<0)return false;
+        using Part=BeatorajaLayer::BarPart;
+        switch(part.barPart){
+        case Part::Bar:return true;
+        case Part::Text:return !bar->title.empty()&&barTextIndex(bar->text,part.barTextMask)==part.barIndex;
+        case Part::Level:return bar->type==0&&bar->level>=0&&(bar->difficulty>=0&&bar->difficulty<=6?bar->difficulty:0)==part.barIndex;
+        case Part::Lamp:return bar->lamp==part.barIndex;
+        case Part::Label:return part.barIndex<16&&((bar->labels>>part.barIndex)&1);
+        case Part::Trophy:return bar->trophy==part.barIndex;
+        }
+        return false;
+    }
     std::optional<PlayfieldDesign> playfield;
     std::shared_ptr<beatoraja::LuaCallbacks> lua;
     double luaSceneStart{};
@@ -437,13 +465,18 @@ struct SkinRenderer::Impl {
         if(snapshot&&lua)updateLua(*snapshot);
         const auto prior=beatorajaState;
         if(snapshot)beatorajaState=snapshot->beatorajaPlay();
+        if(snapshot&&screen==ScreenKind::Select)select=snapshot->beatorajaSelect();
         for(auto& layer:layers) {
             const auto& e=layer.element;
             if(e.beatoraja){
                 const auto& imported=*e.beatoraja;
                 if(prior!=beatorajaState&&(!imported.conditions.empty()||imported.judge>=0||imported.cover||
                    imported.kind==BeatorajaLayer::Kind::Gauge))contentChanged(layer);
-                if(imported.kind==BeatorajaLayer::Kind::ImageSet||imported.variantFrames){
+                if(imported.barSlot>=0&&imported.barPart==BeatorajaLayer::BarPart::Bar){
+                    const auto* bar=selectBar(imported.barSlot);
+                    const int index=bar?bar->type:-1;
+                    if(std::exchange(layer.imageIndex,index)!=index)contentChanged(layer);
+                } else if(imported.kind==BeatorajaLayer::Kind::ImageSet||imported.variantFrames){
                     int index=0;
                     const SkinValue* value=&layer.luaValue;
                     if(!e.lua||!e.lua->value) {
@@ -499,6 +532,14 @@ struct SkinRenderer::Impl {
                 if((e.kind==ElementKind::Number&&(std::holds_alternative<std::int64_t>(value)||std::holds_alternative<double>(value)))||
                    (e.kind==ElementKind::Text&&std::holds_alternative<std::string>(value)))
                     SkinBindingResolver::formatValue(e,value,scratch);
+            }
+            if(e.beatoraja&&e.beatoraja->barSlot>=0){
+                // Only the slot's shown title/level carries text, so hidden copies never rasterize.
+                scratch.clear();
+                if(const auto* bar=selectBar(e.beatoraja->barSlot);bar&&barPartVisible(*e.beatoraja)){
+                    if(e.beatoraja->barPart==BeatorajaLayer::BarPart::Text)scratch=bar->title;
+                    else if(e.beatoraja->barPart==BeatorajaLayer::BarPart::Level)scratch=std::to_string(bar->level);
+                }
             }
             if(e.binding=="play.keyGuide")scratch=e.text;   // key guides keep their own text (the lane's key name below)
             if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
@@ -831,6 +872,8 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         for(auto& layer:next->layers){
             const auto* imported=layer.element.beatoraja.get();
             if(!imported)continue;
+            if(imported->barSlot>=0&&imported->barSlot<Impl::maxBarSlots&&imported->barPart==BeatorajaLayer::BarPart::Bar)
+                next->barRest[std::size_t(imported->barSlot)]=D2D1::Point2F(float(imported->barRestX),float(imported->barRestY));
             const auto& all=next->layers;
             if(imported->judge>=0)layer.groupHasJudge6=std::any_of(all.begin(),all.end(),[&](const auto& item){
                 return item.element.beatoraja&&item.element.beatoraja->judge==6&&item.element.beatoraja->judgeGroup==imported->judgeGroup&&!item.text;});
@@ -891,6 +934,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     t->PushAxisAlignedClip(D2D1::RectF(0,0,width,height),D2D1_ANTIALIAS_MODE_ALIASED);
     impl_->stats.hudDrawCalls=0;
     const double now=impl_->animNow();
+    impl_->barOrigin.fill(std::nullopt);
     for(const auto& layer:impl_->layers) {
         const auto& e=layer.element;
         const auto* imported=e.beatoraja.get();
@@ -908,6 +952,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
                 if(grade!=imported->judge)continue;
             }
             if(imported->cover==1&&state.hidden<=0)continue;
+            if(imported->barSlot>=0&&!impl_->barPartVisible(*imported))continue;
         }
         auto source=layer.source;
         if(e.spritePlayback&&e.sprite){
@@ -1002,6 +1047,23 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
 
         }
         if(dw<=0||dh<=0||ao<=0)continue;
+        if(imported&&imported->barSlot>=0&&imported->barSlot<Impl::maxBarSlots){
+            const auto slot=std::size_t(imported->barSlot);
+            if(imported->barPart==BeatorajaLayer::BarPart::Bar){
+                // While the list moves, a bar is on its way from the neighbouring slot (beatoraja BarRenderer).
+                const float scroll=impl_->select?impl_->select->scroll:0.f;
+                const auto next=imported->barSlot+(scroll>0?1:-1);
+                if(scroll!=0&&next>=0&&next<Impl::maxBarSlots&&impl_->barRest[std::size_t(next)]&&impl_->barRest[slot]){
+                    const double travelled=std::min(1.f,std::abs(scroll));
+                    ax+=(impl_->barRest[std::size_t(next)]->x-impl_->barRest[slot]->x)*travelled;
+                    ay+=(impl_->barRest[std::size_t(next)]->y-impl_->barRest[slot]->y)*travelled;
+                }
+                impl_->barOrigin[slot]=D2D1::Point2F(float(e.x+ax),float(e.y+ay));
+            } else {
+                if(!impl_->barOrigin[slot])continue;
+                ax+=impl_->barOrigin[slot]->x;ay+=impl_->barOrigin[slot]->y;
+            }
+        }
         if(imported&&imported->cover){
             ay+=state.lift;
             if(imported->cover==1&&impl_->playfield)
