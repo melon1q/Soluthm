@@ -434,14 +434,47 @@ void colorKeyRenders(const std::filesystem::path& dir) {
 
 int wmain(int argc,wchar_t** argv) try {
     const bool comparison=argc==6&&std::wstring_view(argv[1])==L"--compare-upscale";
+    const bool selectRender=argc==5&&std::wstring_view(argv[1])==L"--render-select-options";
     const bool thumbnail=argc==4&&(std::wstring_view(argv[1])==L"--thumbnail"||std::wstring_view(argv[1])==L"--render-thumbnail");
-    require(argc==2||argc==3||comparison||thumbnail,
+    require(argc==2||argc==3||comparison||thumbnail||selectRender,
         "expected output folder, --report FILE, --thumbnail SKIN PNG, --render-thumbnail SKIN PNG or --compare-upscale SELECT PLAY CHART NEW_OUTPUT_FOLDER");
     const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     hr(initialized);
     struct Apartment {~Apartment(){CoUninitialize();}} apartment;
     if(comparison) {
         compareLr2Upscale(argv[2],argv[3],argv[4],argv[5]);
+        return 0;
+    }
+    if(argc==5&&std::wstring_view(argv[1])==L"--render-select-options") {
+        // A select skin at 1920x1080 with the play option panel open and the HID+/SUD+ value (0-5) given.
+        Options options;
+        options.screen=ScreenType::Select;
+        options.initialOptions={{0,false},{3,false},{21,false},{22,false},{23,false},{24,false},{25,false},{26,false},
+            {30,true},{31,false},{40,false},{41,true},{46,true},{47,false},{50,true},{51,false},{52,true},{53,false}};
+        auto result=parse(argv[2],options);
+        require(static_cast<bool>(result),"select skin parses");
+        PreviewScene scene;
+        ScreenData song;
+        song.songText.fill(L"Text");
+        require(scene.load(*result.document,result.diagnostics,false,&song),"select skin loads");
+        SelectFrame select;
+        select.panel=1;
+        const int state=std::stoi(argv[4]);
+        select.laneHidden=state==1||state==3?20:0;
+        select.laneCover=state==2||state==3||state==5?20:0;
+        select.lift=state>=4;
+        select.panelOn[0]=1000; // play option panel opened at 1 s
+        PreviewSurface surface(1920,1080);
+        require(scene.prepare(surface.drawing.Get()),"select skin images load");
+        surface.render(scene,3000,nullptr,&select);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        hr(surface.context->Map(surface.staging.Get(),0,D3D11_MAP_READ,0,&mapped));
+        Bytes pixels(std::size_t(1920)*1080*4);
+        for(unsigned y=0;y<1080;++y)std::copy_n(static_cast<const BYTE*>(mapped.pData)+std::size_t(y)*mapped.RowPitch,1920*4,pixels.data()+std::size_t(y)*1920*4);
+        surface.context->Unmap(surface.staging.Get(),0);
+        for(std::size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
+        save(argv[3],pixels,1920,1080);
+        std::wcout<<L"rendered: "<<argv[3]<<L"\n";
         return 0;
     }
     if(argc==3&&(std::wstring_view(argv[1])==L"--bench"||std::wstring_view(argv[1])==L"--bench-select")) {
@@ -1226,12 +1259,10 @@ int wmain(int argc,wchar_t** argv) try {
     panelState.laneHidden=15;
     require(panelState.buttonState(50)==3&&panelState.optionText(84)==L"HID+SUD"&&panelState.optionText(65)==L"EASY","hidden and sudden cover");
     panelState.lift=true;
-    require(panelState.buttonState(50)==2&&panelState.optionText(84)==L"SUD+LIFT","sudden and lift on a 4-cell button");
-    panelState.laneOptionCells=6;
-    require(panelState.buttonState(50)==5,"sudden and lift cell");
+    require(panelState.buttonState(50)==5&&panelState.optionText(84)==L"SUD+LIFT","sudden and lift");
     panelState.laneCover=0;
     require(panelState.buttonState(50)==4&&panelState.optionText(84)==L"LIFT","lift cell");
-    panelState.laneCover=10;panelState.lift=false;panelState.laneOptionCells=4;
+    panelState.laneCover=10;panelState.lift=false;
     panelState.laneHidden=0;panelState.gaugeCell=4;panelState.saveLamp=4;
     require(panelState.optionText(65)==L"P-ATTACK"&&panelState.option(43)==true&&panelState.option(65)==true,"P-ATTACK is a survival gauge with a HARD clear");
     panelState.gaugeCell=3;

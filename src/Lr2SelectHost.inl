@@ -334,7 +334,6 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     frame.laneCover=gLaneCoverPercent;
     frame.laneHidden=gLaneHiddenPercent;
     frame.lift=gJudgeLineOffset<0;
-    frame.laneOptionCells=gLr2SelectScene?std::max(4,gLr2SelectScene->buttonStates(50)):4;
     frame.autoJudge=gAutoJudgeMode;
     frame.screenMode=gScreenMode;
     frame.bgaEnabled=gBgaBrightness>0;
