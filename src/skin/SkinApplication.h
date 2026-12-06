@@ -36,6 +36,8 @@ public:
     bool hasBeatorajaLaneCover() const noexcept; // a lane cover slider (type 4/5 or a Lua-valued downward slider)
     // True if the Play screen draws a host-baked chart graph (judgegraph/bpmgraph); otherwise the host skips baking them.
     bool usesBeatorajaGraphs() const noexcept;
+    // The first gaugegraph's 24 colours (empty without one).
+    std::vector<std::uint32_t> beatorajaGaugeGraphColors() const;
     void setAnimationPaused(bool paused) noexcept;
     void enterScreen(ScreenKind screen) noexcept;
     void setGearState(const SkinGearState& state) noexcept;

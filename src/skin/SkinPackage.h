@@ -80,6 +80,7 @@ struct BeatorajaLayer {
     enum class BarPart { Bar, Text, Level, Lamp, Label, Trophy, Graph };
     int barSlot=-1,barIndex{};BarPart barPart{};unsigned barTextMask{};
     double barRestX{},barRestY{}; // the bar's settled top-left (Bar part), for scroll motion toward a neighbour
+    std::vector<std::uint32_t> colors; // gaugegraph: 24 ARGB colours (see BeatorajaSkin.cpp)
 };
 // Optional combined HUD style. Resource IDs resolve only inside the package.
 struct SkinHudStyle {

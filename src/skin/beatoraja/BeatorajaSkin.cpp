@@ -753,7 +753,16 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 75: case 105: return "result.maxCombo";
     case 102: return "result.rate";
     case 103: return "result.rateDecimal";
-    case 106: return "result.totalNotes";
+    case 74: case 106: return "result.totalNotes";
+    case 150: case 151: return "result.bestExScore";
+    case 152: case 153: return "result.diffBest";
+    case 173: return "result.bestMaxCombo";
+    case 175: return "result.diffMaxCombo";
+    case 76: return "result.missCount";
+    case 176: return "result.bestMissCount";
+    case 178: return "result.diffMissCount";
+    case 370: return "result.clearLamp";
+    case 371: return "result.bestClearLamp";
     case 90: return "play.maxBpm";
     case 91: return "play.minBpm";
     case 21: return "clock.year";
@@ -988,7 +997,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         std::map<std::wstring, const J*> images, values, texts, sets, judges, graphs, sliders;
         for (const auto& item : root[L"graph"].array) graphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"slider"].array) sliders[key(item[L"id"])] = &item;
-        std::map<std::wstring, const J*> judgeGraphs, bpmGraphs;
+        std::map<std::wstring, const J*> judgeGraphs, bpmGraphs, gaugeGraphs;
+        for (const auto& item : root[L"gaugegraph"].array) gaugeGraphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"judgegraph"].array) judgeGraphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"bpmgraph"].array) bpmGraphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"image"].array) images[key(item[L"id"])] = &item;
@@ -1298,8 +1308,29 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                     note("unsupported or empty gauge nodes");continue;
                 }
                 e.kind=ElementKind::Box;
+            } else if(const auto gg=gaugeGraphs.find(id);gg!=gaugeGraphs.end()&&target==ScreenKind::Result){
+                // gaugegraph: the host bakes the play's gauge history with the skin's colours (graph slot 4).
+                // color: 4 per gauge type (assist easy, easy, normal, hard, ex-hard, hazard): line and area
+                // at or above the border, then line and area below it.
+                const J& def=*gg->second;
+                static constexpr std::array<std::uint32_t,24> defaults{0xffff8888u,0xff442222u,0xffff00ffu,0xff440044u,
+                    0xffff0088u,0xff440022u,0xff00ffffu,0xff004444u,0xffff0000u,0xff440000u,0xff00ff00u,0xff004400u,
+                    0xffff0000u,0xff440000u,0xffff0000u,0xff440000u,0xffffff00u,0xff444400u,0xffffff00u,0xff444400u,
+                    0xffccccccu,0xff444444u,0xffccccccu,0xff444444u};
+                visual->colors.assign(defaults.begin(),defaults.end());
+                const auto& colors=def[L"color"].array;
+                for(std::size_t i=0;i<colors.size()&&i<defaults.size();++i){
+                    const auto text=colors[i].str();
+                    if(text.size()<6)continue;
+                    const auto rgb=std::wcstoul(text.substr(0,6).c_str(),nullptr,16);
+                    visual->colors[i]=0xff000000u|static_cast<std::uint32_t>(rgb);
+                }
+                visual->kind=BeatorajaLayer::Kind::Distribution;
+                visual->ref=4;
+                visual->cycle=std::clamp(def[L"delay"].num(0)/1000.,0.,60.);
+                e.kind=ElementKind::Box;
             } else if(const auto jg=judgeGraphs.find(id),bg=bpmGraphs.find(id);
-                      (target==ScreenKind::Play||(target==ScreenKind::Select&&
+                      (target==ScreenKind::Play||target==ScreenKind::Result||(target==ScreenKind::Select&&
                           (bg!=bpmGraphs.end()||(jg!=judgeGraphs.end()&&integer((*jg->second)[L"type"])==0))))&&
                       (jg!=judgeGraphs.end()||bg!=bpmGraphs.end())){
                 // judgegraph (0 notes, 1 judge, 2 fast/slow) and bpmgraph: host-baked chart images.

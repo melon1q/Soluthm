@@ -200,6 +200,7 @@ struct SkinApplication::Impl {
     std::array<CachedOverlay,3> overlays;
     void invalidateOverlays() noexcept {for(auto& overlay:overlays)overlay.screen.reset();}
     std::uint64_t readbacks{};
+    std::vector<std::uint32_t> gaugeGraphColors;
     int attemptedWidth{},attemptedHeight{};
     void resize(int w,int h) {
         auto next=std::make_unique<Surface>();next->create(w,h,package->beatoraja);
@@ -211,8 +212,14 @@ struct SkinApplication::Impl {
         }
         needsText=false;imageHud=false;playGraphs=false;
         const auto play=package->screens.find(ScreenKind::Play);
-        if(play!=package->screens.end())playGraphs=std::any_of(play->second.elements.begin(),play->second.elements.end(),[](const auto& e){
-            return e.beatoraja&&e.beatoraja->kind==BeatorajaLayer::Kind::Distribution;});
+        gaugeGraphColors.clear();
+        for(const auto kind:{ScreenKind::Play,ScreenKind::Result})
+            if(const auto found=package->screens.find(kind);found!=package->screens.end())
+                for(const auto& e:found->second.elements)
+                    if(e.beatoraja&&e.beatoraja->kind==BeatorajaLayer::Kind::Distribution){
+                        playGraphs=true;
+                        if(e.beatoraja->ref==4&&gaugeGraphColors.empty())gaugeGraphColors=e.beatoraja->colors;
+                    }
         if(play==package->screens.end())needsText=true;
         else for(const auto& e:play->second.elements)if(e.visible){if(e.binding=="play.judgement"||(e.binding=="play.judgementCombo"&&!e.hud.images()))needsText=true;if(e.binding=="play.judgementCombo"&&e.hud.images())imageHud=true;}
         renderers=std::move(prepared);surface=std::move(next);GdiFlush();overlays={};cpuFailed=false;entered.fill(false);scene.reset();
@@ -306,6 +313,7 @@ bool SkinApplication::hasBeatorajaLaneCover() const noexcept {
     });
 }
 bool SkinApplication::usesBeatorajaGraphs() const noexcept {return impl_&&impl_->playGraphs;}
+std::vector<std::uint32_t> SkinApplication::beatorajaGaugeGraphColors() const {return impl_?impl_->gaugeGraphColors:std::vector<std::uint32_t>{};}
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
 void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->invalidateOverlays();}}
