@@ -43,10 +43,10 @@ int wmain(int argc,wchar_t** argv){if(argc!=3)return 2;HANDLE child{};DWORD chil
     WritePrivateProfileStringW(L"Sound",L"SongPreview",L"0",config.c_str());WritePrivateProfileStringW(L"Unknown",L"Keep",L"yes",config.c_str());
     {std::ofstream f(base/L"Songs"/L"test.bms");f<<"#PLAYER 1\n#TITLE launcher fixture\n#BPM 120\n#00011:01\n";}
     initial=soluthm::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;require(sources.roots.empty(),"launcher automatically registered Songs");
-    INITCOMMONCONTROLSEX init{sizeof(init),ICC_TAB_CLASSES};InitCommonControlsEx(&init);WNDCLASSW cls{};cls.lpfnWndProc=proc;cls.hInstance=GetModuleHandleW(nullptr);cls.lpszClassName=L"LauncherTest";RegisterClassW(&cls);
+    INITCOMMONCONTROLSEX init{sizeof(init),ICC_TAB_CLASSES|ICC_UPDOWN_CLASS};InitCommonControlsEx(&init);WNDCLASSW cls{};cls.lpfnWndProc=proc;cls.hInstance=GetModuleHandleW(nullptr);cls.lpszClassName=L"LauncherTest";RegisterClassW(&cls);
     window=CreateWindowExW(0,cls.lpszClassName,L"Launcher test",WS_OVERLAPPEDWINDOW,0,0,950,700,nullptr,nullptr,cls.hInstance,nullptr);require(window,"launcher native window failed");
     const auto externalSkin=base/L"Assets/Skins/launcher-test.lr2skin";
-    SetWindowTextW(GetDlgItem(window,skinEditId+2),externalSkin.c_str());
+    slotState[0].path=externalSkin;
     SetWindowTextW(GetDlgItem(window,131),L"5");
     selectSkinChoice(GetDlgItem(window,130),L"2",L"0");
     require(save()&&skinPathDecode(soluthm::iniText(config,L"LR2Skin",L"Play7"))==externalSkin.wstring() &&
