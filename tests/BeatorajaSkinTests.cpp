@@ -23,6 +23,16 @@ static const SkinElement* findBinding(const SkinScreen& screen, const std::strin
 
 int wmain(int argc, wchar_t** argv) {
     try {
+        // Manual check of an installed skin: --real <file> [result]
+        if (argc >= 3 && std::wstring(argv[1]) == L"--real") {
+            const auto target = argc >= 4 && std::wstring(argv[3]) == L"result" ? ScreenKind::Result : ScreenKind::Play;
+            const auto converted = beatoraja::convert(argv[2], {}, target);
+            for (const auto& note : converted.notes) std::cout << "note: " << note << "\n";
+            if (!converted.loaded) { std::cout << "FAILED " << converted.loaded.error->path << ": " << converted.loaded.error->message << "\n"; return 1; }
+            const auto& screen = converted.loaded.package->screens.begin()->second;
+            std::cout << "OK " << screen.elements.size() << " elements, " << converted.loaded.package->resources.size() << " resources\n";
+            return 0;
+        }
         const std::filesystem::path root = (argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::temp_directory_path()) / L"BeatorajaSkin";
         std::filesystem::remove_all(root);
         // 8x4 opaque red RGBA PNG.
@@ -49,7 +59,7 @@ int wmain(int argc, wchar_t** argv) {
     {"id": "score", "dst": [{"x": 10, "y": 600, "w": 120, "h": 40}]},
     {"id": "odd", "dst": [{"x": 10, "y": 600, "w": 120, "h": 40}]},
     {"id": "title", "timer": 46, "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
-    {"id": "title", "timer": 47, "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
+    {"id": "title", "timer": 141, "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
     {"id": "notes", "dst": [{"x": 0, "y": 0, "w": 300, "h": 30}]},
   ]
 })";
@@ -68,6 +78,40 @@ int wmain(int argc, wchar_t** argv) {
         check(bg.opacity == 1 && bg.extensions[L"animations"].array.size() == 1, "fade-in track");
         const auto* score = findBinding(screen, "play.exScore");
         check(score && score->kind == ElementKind::Number, "score binding");
+        {   // Graph and slider: supported rate types convert to imported layers, distribution graphs are skipped.
+            write(root / L"graph.json", R"({"type": 0, "name": "Graph", "w": 1280, "h": 720,
+  "source": [{"id": 0, "path": "parts/frame-a.png"}],
+  "graph": [{"id": "progress", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "type": 101},
+            {"id": "spread", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "type": -1}],
+  "slider": [{"id": "cover", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "angle": 2, "range": 300, "type": 4},
+             {"id": "pitch", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4, "type": 20}],
+  "judgegraph": [{"id": "density", "type": 1, "backTexOff": 1}], "bpmgraph": [{"id": "tempo"}],
+  "destination": [{"id": "progress", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
+                  {"id": "spread", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
+                  {"id": "cover", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
+                  {"id": "pitch", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
+                  {"id": "density", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]},
+                  {"id": "tempo", "dst": [{"x": 0, "y": 0, "w": 100, "h": 10}]}]
+})");
+            const auto graphs = beatoraja::convert(root / L"graph.json");
+            check(static_cast<bool>(graphs.loaded), "graph skin load");
+            if (graphs.loaded) {
+                const auto& items = graphs.loaded.package->screens.at(ScreenKind::Play).elements;
+                check(items.size() == 4 && items[2].beatoraja && items[2].beatoraja->kind == BeatorajaLayer::Kind::Distribution &&
+                      items[2].beatoraja->ref == 1 && !items[2].beatoraja->background && items[3].beatoraja->ref == 3,
+                      "judgegraph and bpmgraph layers");
+                check(items.size() >= 2 && items[0].beatoraja && items[0].beatoraja->kind == BeatorajaLayer::Kind::Graph &&
+                      items[0].beatoraja->ref == 101 && items[0].beatoraja->direction == 1 &&
+                      items[1].beatoraja && items[1].beatoraja->kind == BeatorajaLayer::Kind::Slider &&
+                      items[1].beatoraja->direction == 2 && items[1].beatoraja->range == 300, "graph and slider layers");
+            }
+            SkinDataProvider rates;
+            rates.beginFrame(ScreenKind::Play);
+            rates.setBeatorajaRate(BeatorajaRate::MusicProgress, 0.25);
+            rates.setBeatorajaRate(BeatorajaRate::Cover1, 2.0);
+            check(rates.snapshot().beatorajaRate(101, false) == 0.25 && rates.snapshot().beatorajaRate(6, true) == 0.25 &&
+                  rates.snapshot().beatorajaRate(4, true) == 1.0 && !rates.snapshot().beatorajaRate(-1, false), "graph rate slots");
+        }
         const auto* title = findBinding(screen, "song.fullTitle");
         check(title && title->extensions[L"beatorajaTimer"].num() == 46, "single-frame judgement timer");
         check(!converted.notes.empty(), "skips must be reported");
@@ -203,8 +247,30 @@ int wmain(int argc, wchar_t** argv) {
 
         write(root / L"executable.luaskin", R"(return { type = 0, destination = os.execute("layout") })");
         const auto executable = beatoraja::convert(root / L"executable.luaskin");
-        check(!executable.loaded && executable.loaded.error->message.find("os") != std::string::npos,
+        check(!executable.loaded && executable.loaded.error->message.find("execute") != std::string::npos,
               "OS access rejected with a Lua diagnostic");
+
+        // LuaJ compatibility (ModernChic-style skins): pcall, dofile through skin_config.get_path,
+        // an inert luajava stub, write-free io and os date helpers.
+        write(root / L"compat/parts/box.lua", R"(return { load = function() return { id = "box" } end })");
+        write(root / L"compat/compat.luaskin", R"(
+local luajava = require("luajava")
+local Gdx = luajava.bindClass("com.badlogic.gdx.Gdx")
+local pressed = Gdx.input:isKeyPressed(1)
+local f = io.open("history.txt", "w"); f:write("x"); f:close()
+for line in io.open("history.txt"):lines() do error("io read must be empty") end
+local ok = pcall(function() error("ignored") end)
+local missing = pcall(dofile, "missing.lua")
+local stamp = os.date("%Y-%m-%d", os.time())
+if not skin_config then return { type = 0, name = "Compat", w = 1280, h = 720 } end
+local loaded, part = pcall(function() return dofile(skin_config.get_path("parts/box.lua")).load() end)
+assert(loaded and part.id == "box" and not ok and not missing and not pressed and #stamp == 10 and unpack({7}) == 7)
+return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path = "panel.png" } },
+  image = { { id = part.id, src = 0, x = 0, y = 0, w = 1, h = 1 } },
+  destination = { { id = part.id, dst = { { x = 0, y = 0, w = 10, h = 10 } } } } })");
+        std::filesystem::copy_file(root / L"parts/frame-a.png", root / L"compat/panel.png", std::filesystem::copy_options::overwrite_existing);
+        const auto compat = beatoraja::convert(root / L"compat/compat.luaskin");
+        check(static_cast<bool>(compat.loaded), "LuaJ compatibility helpers");
         Limits tiny;
         tiny.jsonBytes = 10;
         const auto oversized = beatoraja::convert(root / L"static.LUASKIN", tiny);
@@ -387,6 +453,37 @@ int wmain(int argc, wchar_t** argv) {
 
         write(root / L"select.json", R"({"type": 5, "destination": []})");
         check(!beatoraja::convert(root / L"select.json").loaded, "select skin must be rejected");
+
+        // Result skin (type 7): judgement-count refs, clear/fail options and screen routing.
+        write(root / L"result.json", R"({
+  "type": 7, "name": "Result", "w": 1280, "h": 720,
+  "source": [{"id": 0, "path": "parts/frame-a.png"}],
+  "image": [{"id": "clear", "src": 0, "x": 0, "y": 0, "w": 8, "h": 4}, {"id": "fail", "src": 0, "x": 0, "y": 0, "w": 8, "h": 4}],
+  "value": [{"id": "pg", "src": 0, "digit": 4, "ref": 110}, {"id": "ex", "src": 0, "digit": 5, "ref": 101}],
+  "destination": [
+    {"id": "clear", "op": [90], "dst": [{"x": 0, "y": 0, "w": 100, "h": 40}]},
+    {"id": "fail", "op": [91], "dst": [{"x": 0, "y": 0, "w": 100, "h": 40}]},
+    {"id": "pg", "dst": [{"x": 10, "y": 300, "w": 80, "h": 20}]},
+    {"id": "ex", "dst": [{"x": 10, "y": 200, "w": 100, "h": 20}]}
+  ]
+})");
+        const auto resultSkin = beatoraja::convert(root / L"result.json", {}, ScreenKind::Result);
+        if (!resultSkin.loaded) { std::cerr << resultSkin.loaded.error->message << '\n'; return 1; }
+        const auto& resultPackage = *resultSkin.loaded.package;
+        check(resultPackage.screens.size() == 1 && resultPackage.screens.contains(ScreenKind::Result), "result screen only");
+        const auto& resultScreen = resultPackage.screens.at(ScreenKind::Result);
+        check(findBinding(resultScreen, "result.perfect") && findBinding(resultScreen, "result.exScore"), "result refs bound");
+        int clearLayers = 0, failLayers = 0;
+        for (const auto& e : resultScreen.elements) if (e.beatoraja) {
+            for (int c : e.beatoraja->conditions) { clearLayers += c == 90; failLayers += c == 91; }
+        }
+        check(clearLayers == 1 && failLayers == 1, "clear/fail options kept as live conditions");
+        BeatorajaPlayState cleared; cleared.resultRank = 1; cleared.resultCleared = true;
+        check(beatorajaOption(cleared, 90) == true && beatorajaOption(cleared, 91) == false, "clear option");
+        check(beatorajaOption(cleared, 301) == true && beatorajaOption(cleared, 300) == false, "rank option");
+        check(beatorajaOption(BeatorajaPlayState{}, 90) == false, "clear option is off outside the result screen");
+        check(!beatoraja::convert(root / L"result.json").loaded, "result skin is not a play skin");
+        check(!beatoraja::convert(root / L"play.json", {}, ScreenKind::Result).loaded, "play skin is not a result skin");
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";
         return 0;
     } catch (const std::exception& e) {

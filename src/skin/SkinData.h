@@ -1,9 +1,15 @@
 #pragma once
 #include "SkinPackage.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <optional>
 #include <bitset>
+#include <cstdint>
+#include <memory>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace soluthm::skin {
 enum class BindingType { String, Integer, Real, Boolean };
@@ -22,6 +28,22 @@ enum class BindingId : std::uint8_t {
     PlayKeyGuide,
     SongFullTitle, PlayMaxCombo, PlayExScore, PlayBeatorajaPoint, PlayBeatorajaGauge,
     PlayMinBpm, PlayMaxBpm, PlayCurrentBpm,
+    ResultExScore, ResultBeatorajaPoint, ResultPerfect, ResultGreat, ResultGood, ResultBad, ResultPoor,
+    ResultTotalNotes, ResultRate, ResultRateDecimal,
+    // Beatoraja play numbers (docs/BeatorajaSkinSupport.md); clock.* are every screen's local time.
+    PlayElapsedMinute, PlayElapsedSecond, PlayRemainMinute, PlayRemainSecond, PlayLoadProgress, PlayHiSpeed,
+    PlayHiSpeedDecimal, PlayDuration, PlayDurationGreen, PlayDurationRef1312, PlayDurationRef1313, PlayDurationRef1314,
+    PlayDurationRef1315, PlayDurationRef1316, PlayDurationRef1317, PlayDurationRef1318, PlayDurationRef1319, PlayDurationRef1320,
+    PlayDurationRef1321, PlayDurationRef1322, PlayDurationRef1323, PlayDurationRef1324, PlayDurationRef1325, PlayDurationRef1326,
+    PlayDurationRef1327, PlayLaneCover, PlayLift, PlayHidden, PlayJudgeTiming, PlayMainBpm,
+    PlayGaugeDecimal, PlayRate, PlayRateDecimal, PlayEarlyPerfect, PlayLatePerfect, PlayEarlyGreat,
+    PlayLateGreat, PlayEarlyGood, PlayLateGood, PlayEarlyBad, PlayLateBad, PlayEarlyPoor,
+    PlayLatePoor, PlayTotalEarly, PlayTotalLate, PlayComboBreak, PlayPoorMiss, PlayBadPoorMiss,
+    PlayJudgeOffset, PlayBestExScore, PlayTargetExScore, PlayDiffBest, PlayDiffTarget, PlayDiffNextRank,
+    PlayTargetRate, PlayTargetRateDecimal, PlayNotesNormal, PlayNotesLong, PlayNotesScratch, PlayNotesBss,
+    PlayNotesMine, ClockYear, ClockMonth, ClockDay, ClockHour, ClockMinute,
+    ClockSecond,
+    SongSubartist, SongFullArtist,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };
@@ -29,9 +51,27 @@ struct BeatorajaPlayState {
     int keyMode=-1,difficulty=-1,gaugeType{},judgement=-1,autoplay{},cover{},hidden{},timing{};
     double gauge{},border{},lift{};
     bool hasBga{},bgaEnabled{},bgaExtended{},longNotes{},paused{},replay{};
+    int resultRank=-1; // beatoraja result rank: 0 AAA .. 7 F, -1 outside the result screen
+    bool resultCleared{};
+    // Play state for beatoraja ops: loading done (80/81), BPM change (176/177), practice (1080), judge rank
+    // (180 very hard .. 184 very easy as 0..4), current 1P rank (200-207 as 0..7) and judged grades (2241-2246 bits).
+    bool loaded=true,bpmChange{},practice{};
+    int judgeRank=-1,playRank=-1,judgeExists{};
     bool operator==(const BeatorajaPlayState&) const = default;
 };
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
+// beatoraja graph/slider fractions (0..1), kept out of BeatorajaPlayState so per-frame progress does not
+// redraw every conditional layer. Index with beatorajaRateSlot; -1 means the type is not supported.
+enum class BeatorajaRate { MusicProgress, LoadProgress, Score, ScoreNow, BestNow, Best, TargetNow, Target, Cover1, Cover2, Count };
+int beatorajaRateSlot(int type,bool slider) noexcept;
+// Host-baked per-chart graph image (premultiplied BGRA rows): 0 notes, 1 judge, 2 fast/slow, 3 BPM.
+// The renderer uploads it again only when revision changes.
+struct BeatorajaGraphImage {
+    std::shared_ptr<const std::vector<std::uint32_t>> pixels;
+    unsigned width{},height{};
+    std::uint64_t revision{};
+};
+inline constexpr int beatorajaGraphSlots=4;
 class SkinBindingRegistry {
 public:
     static std::span<const BindingDefinition> definitions() noexcept;
@@ -46,6 +86,15 @@ public:
     std::uint64_t revision() const noexcept {return revision_;}
     const SkinValue& value(BindingId id) const noexcept;
     const BeatorajaPlayState& beatorajaPlay() const noexcept {return beatoraja_;}
+    std::optional<double> beatorajaRate(int type,bool slider) const noexcept {
+        const int slot=beatorajaRateSlot(type,slider);
+        if(slot<0)return std::nullopt;
+        return rates_[static_cast<std::size_t>(slot)];
+    }
+    const BeatorajaGraphImage& beatorajaGraph(int slot) const noexcept {
+        static const BeatorajaGraphImage none;
+        return slot>=0&&slot<beatorajaGraphSlots?graphs_[static_cast<std::size_t>(slot)]:none;
+    }
 private:
     friend class SkinDataProvider;
     ScreenKind screen_{};
@@ -53,6 +102,8 @@ private:
     std::uint64_t revision_{};
     std::array<SkinValue,static_cast<std::size_t>(BindingId::Count)> values_;
     BeatorajaPlayState beatoraja_;
+    std::array<double,static_cast<std::size_t>(BeatorajaRate::Count)> rates_{};
+    std::array<BeatorajaGraphImage,beatorajaGraphSlots> graphs_;
 };
 // Only the host owns this writer. Skins receive a const snapshot, never engine pointers.
 // begin/set/end and renderer update run on the same UI owner thread.
@@ -62,6 +113,12 @@ public:
     bool set(BindingId id,const SkinValue& value);
     bool setWide(BindingId id,std::wstring_view value);
     void setBeatorajaPlay(BeatorajaPlayState state) noexcept {snapshot_.beatoraja_=state;}
+    void setBeatorajaGraph(int slot,BeatorajaGraphImage image) noexcept {
+        if(slot>=0&&slot<beatorajaGraphSlots)snapshot_.graphs_[static_cast<std::size_t>(slot)]=std::move(image);
+    }
+    void setBeatorajaRate(BeatorajaRate rate,double value) noexcept {
+        if(rate<BeatorajaRate::Count)snapshot_.rates_[static_cast<std::size_t>(rate)]=std::isfinite(value)?std::clamp(value,0.,1.):0.;
+    }
     void endFrame();
     void clear();
     const SkinDataSnapshot& snapshot() const noexcept {return snapshot_;}

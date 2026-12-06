@@ -143,7 +143,7 @@ void captureBrowseBackdrop() {
     gResultBackdropValid = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // The native loading fallback draws the current selection when there is no fresh capture.
-    if (gLr2SelectActive && !gLr2ResultFile.empty()) return;
+    if (gLr2SelectActive && lr2SlotActive(gLr2ResultFile)) return;
 #endif
     RECT client{};
     if (!gWindow || !GetClientRect(gWindow, &client)) return;

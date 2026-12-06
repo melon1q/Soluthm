@@ -95,6 +95,11 @@ std::array<std::wstring,lr2ScreenSlotCount> gLr2SlotError;
 std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
     using namespace soluthm::skin::lr2;
     if(slot.type==ScreenType::SoundSet)return {}; // Sounds, not a scene.
+    if(beatorajaSkinFile(*slot.file)) {
+        const auto target=slot.type==ScreenType::Result?soluthm::skin::ScreenKind::Result:soluthm::skin::ScreenKind::Play;
+        const auto converted=soluthm::skin::beatoraja::convert(*slot.file,{},target);
+        return converted.loaded?std::wstring{}:skinWide(converted.loaded.error->message);
+    }
     try {
         Options options;
         options.screen=slot.type;
@@ -162,6 +167,7 @@ void applyLr2SkinSettings() {
     gLr2SelectAttempted=false;
     gLr2SelectGpuFailed=false;
     gLr2DecideScene.reset();
+    syncBeatorajaSkinSlots();
     applyLr2SoundSet();
     if(gWindow)InvalidateRect(gWindow,nullptr,FALSE);
 }
@@ -194,6 +200,29 @@ void ensureLr2SkinsScanned() {
     if(!gLr2LegacySkinRoot.empty()) {
         auto legacy=soluthm::skin::lr2::findSkins(gLr2LegacySkinRoot);
         gLr2Skins.insert(gLr2Skins.end(),std::make_move_iterator(legacy.begin()),std::make_move_iterator(legacy.end()));
+    }
+    // Beatoraja skins in the same folders: play skins of every key mode and result skins are offered in those LR2 slots.
+    for(const auto* root:{&gLr2SkinRoot,&gLr2LegacySkinRoot}) {
+        if(root->empty())continue;
+        std::error_code error;
+        std::filesystem::recursive_directory_iterator it(*root,std::filesystem::directory_options::skip_permission_denied,error);
+        std::size_t entries=0,found=0;
+        for(;!error&&it!=std::filesystem::recursive_directory_iterator{};it.increment(error)) {
+            if(++entries>50000||found>=256)break;
+            if(it.depth()>=8)it.disable_recursion_pending();
+            const auto& path=it->path();
+            std::error_code status;
+            if(!beatorajaSkinFile(path)||!it->is_regular_file(status))continue;
+            const auto header=soluthm::skin::beatoraja::readHeader(path);
+            // Beatoraja and LR2 share these type numbers: 0-4 play (7/5/14/10/9KEY), 7 result.
+            if(!header||!((header->type>=0&&header->type<=4)||header->type==7))continue;
+            soluthm::skin::lr2::SkinEntry entry{path,{}};
+            entry.header.type=header->type;
+            entry.header.name="[beatoraja] "+header->name;
+            entry.header.author=header->author;
+            gLr2Skins.push_back(std::move(entry));
+            ++found;
+        }
     }
     // Sound sets live in an LR2 installation's Sound folder; offer those of the one the sound folders point into.
     std::vector<std::filesystem::path> searched;

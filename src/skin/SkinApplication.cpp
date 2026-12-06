@@ -275,6 +275,14 @@ bool SkinApplication::hasBeatorajaHiddenCover() const noexcept {
     return layout&&std::any_of(layout->elements.begin(),layout->elements.end(),
         [](const auto& element){return element.beatoraja&&element.beatoraja->cover==1;});
 }
+bool SkinApplication::hasBeatorajaLaneCover() const noexcept {
+    const auto* layout=isBeatoraja()?screenLayout(ScreenKind::Play):nullptr;
+    return layout&&std::any_of(layout->elements.begin(),layout->elements.end(),[](const auto& element){
+        const auto* layer=element.beatoraja.get();
+        return layer&&layer->kind==BeatorajaLayer::Kind::Slider&&
+            (layer->ref==4||layer->ref==5||(element.lua&&element.lua->value&&layer->direction==2));
+    });
+}
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
 void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->invalidateOverlays();}}
@@ -365,12 +373,13 @@ const SkinPackage* SkinApplication::playfieldPackage() const noexcept {
 }
 bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
 std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
-std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height) noexcept {
+std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height,ScreenKind beatorajaTarget) noexcept {
     try {
         // Beatoraja JSON and declarative Lua share the package model (docs/BeatorajaSkinSupport.md).
         std::vector<std::string> convertNotes;
         LoadResult loaded;
-        if(beatoraja::isBeatorajaSkin(file)){auto converted=beatoraja::convert(file);loaded=std::move(converted.loaded);convertNotes=std::move(converted.notes);}
+        if(beatoraja::isBeatorajaSkin(file)){auto converted=beatoraja::convert(file,{},beatorajaTarget);loaded=std::move(converted.loaded);convertNotes=std::move(converted.notes);}
+        else if(beatorajaTarget!=ScreenKind::Play){error_=SkinError{ErrorCode::UnsupportedResource,"","Expected a Beatoraja result skin (.json or .luaskin)"};return error_;}
         else loaded=SkinLoader{}.load(file);
         if(!loaded){error_=loaded.error;return error_;}
         // Editing references are displayed by the editor only; the live engine owns notes and key input.

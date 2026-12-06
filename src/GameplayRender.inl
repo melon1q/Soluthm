@@ -42,8 +42,9 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     bool lr2Play=false;
     bool beatorajaPlay=false;
     int top=PLAYFIELD_TOP;
-    std::array<int,8> beatorajaNoteHeight{};
+    std::array<int,16> beatorajaNoteHeight{};
     int normalJudgeY=judgementLineY(canvasHeight);
+    int beatorajaBaseJudgeY=normalJudgeY; // the skin's own judge line before LIFT
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const auto lr2Lanes=gGpuFrame&&gLr2PlayScene&&!gLr2GpuFailed?
         gLr2PlayScene->playLanes(canvasWidth,canvasHeight):std::nullopt;
@@ -74,13 +75,14 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
                 gCompositionPresenter.drawsPlayLayersAtOutput());
         });
     }
-    else if(chart.mode==bms::ChartMode::SevenKey){
+    else {
         const auto* screen=gSkinApplication.screenLayout(soluthm::skin::ScreenKind::Play);
-        if(screen&&screen->playfield){
+        if(screen&&screen->playfield&&screen->playfield->keyMode==beatorajaKeyMode(chart.mode)){
             const auto& playfield=*screen->playfield;
             const auto view=bms::ui::viewport(canvasWidth,canvasHeight,screen->resolution.width,screen->resolution.height);
             double left=screen->resolution.width,right=0;
             for(const auto& lane:playfield.lanes){
+                if(lane.width<=0)continue;
                 left=std::min(left,lane.x);
                 right=std::max(right,lane.x+lane.width);
             }
@@ -92,10 +94,13 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             layout.authored=beatorajaPlay=true;
             fieldX=x(left);
             layout.extent=std::max(1,x(right)-fieldX);
-            normalJudgeY=std::clamp(y(playfield.judgeY),1,std::max(1,canvasHeight));
-            top=std::clamp(y(playfield.top),0,normalJudgeY-1);
+            beatorajaBaseJudgeY=std::clamp(y(playfield.judgeY),1,std::max(1,canvasHeight));
+            top=std::clamp(y(playfield.top),0,beatorajaBaseJudgeY-1);
+            // LIFT: a negative judge-line offset raises the judge line in skin pixels, as the skin's lift offset does.
+            normalJudgeY=std::clamp(y(playfield.judgeY+std::min(0,gJudgeLineOffset)),top+1,beatorajaBaseJudgeY);
             for(std::size_t i=0;i<playfield.lanes.size();++i){
                 const auto& lane=playfield.lanes[i];
+                if(lane.width<=0){layout.edges[i]={fieldX,fieldX};beatorajaNoteHeight[i]=defaultNoteHeight;continue;}
                 const int start=x(lane.x);
                 layout.edges[i]={start,std::max(start+1,x(lane.x+lane.width))};
                 beatorajaNoteHeight[i]=lane.noteHeight>0?std::max(1,static_cast<int>(std::lround(lane.noteHeight*view.scale))):defaultNoteHeight;
@@ -147,6 +152,15 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const double firstVisiblePosition = scrollPosition - visibleBehind - 0.01;
     const double lastVisiblePosition = scrollPosition + visibleAhead;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(beatorajaPlay) {
+        // Beatoraja duration / green number (312/313, 1312-1327) and lift (314), read by captureSoluthmSkinData.
+        const double laneLength=std::abs(judgeY-top);
+        gBeatorajaUncovered=1-std::clamp(gLaneCoverPercent,0,100)/100.;
+        if(const double rate=(playScrollPosition(chart,gPlayhead+.001)-scrollPosition)*1000*pixelsPerSecond;rate>0)
+            gBeatorajaDurationMs=noteTransitMs(laneLength*gBeatorajaUncovered,rate/1000);
+        const double fullLane=std::abs(beatorajaBaseJudgeY-top);
+        gBeatorajaLiftPermille=fullLane>0?static_cast<int>(std::lround(std::clamp((beatorajaBaseJudgeY-judgeY)/fullLane,0.,1.)*1000)):0;
+    }
     if(lr2Play) {
         auto& state=gLr2Play;
         auto& frame=state.frame;
@@ -232,7 +246,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         // 2000 ms). The rate is how fast the notes scroll now; during a stop the last value stays.
         if(const double rate=(playScrollPosition(chart,gPlayhead+.001)-scrollPosition)*1000*pixelsPerSecond;rate>0) {
             const double lane=std::abs(judgeY-top)*(1-std::clamp(frame.laneCover,0,100)/100.);
-            frame.greenNumber=static_cast<int>(std::lround(lane/rate*600/std::max(.01,playbackTimingScale())));
+            frame.greenNumber=static_cast<int>(std::lround(noteTransitMs(lane,rate/1000)*.6));
         }
         frame.replay=replaying();
         frame.judgeLineOffset=float(judgeY-normalJudgeY);
@@ -277,7 +291,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         const auto* screen=gSkinApplication.screenLayout(soluthm::skin::ScreenKind::Play);
         const auto& field=*screen->playfield;
         const auto scale=bms::ui::viewport(canvasWidth,canvasHeight,screen->resolution.width,screen->resolution.height).scale;
-        const auto left=std::min_element(field.lanes.begin(),field.lanes.end(),[](const auto& a,const auto& b){return a.x<b.x;})->x;
+        double left=screen->resolution.width;
+        for(const auto& lane:field.lanes)if(lane.width>0)left=std::min(left,lane.x);
         const auto drawMarkers=[&](std::size_t kind,double seconds) {
             const double position=playScrollPosition(chart,seconds);
             const auto y=noteY((position-scrollPosition)*pixelsPerSecond);
@@ -408,7 +423,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
                 static_cast<LONG>(judgeY+lane.noteBottom-normalJudgeY));
         }
 #endif
-        if(beatorajaPlay&&note.lane>=0&&note.lane<8)baseNoteHeight=beatorajaNoteHeight[note.lane];
+        if(beatorajaPlay&&note.lane>=0&&note.lane<16)baseNoteHeight=beatorajaNoteHeight[note.lane];
         const int noteHeight=std::max(1,static_cast<int>(baseNoteHeight*visual.scale));
         if(beatorajaPlay&&!reverse&&!note.longNote())headY-=noteHeight;
         double tailY=headY;
@@ -481,7 +496,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         const auto& mine=chart.mines[i];if(i<gMineHit.size() && gMineHit[i])continue;
         double y=noteY((playScrollPosition(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);
         int height=defaultNoteHeight;
-        if(beatorajaPlay&&mine.lane>=0&&mine.lane<8){
+        if(beatorajaPlay&&mine.lane>=0&&mine.lane<16){
             height=beatorajaNoteHeight[mine.lane];
             if(!reverse)y-=height;
         }
@@ -517,7 +532,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         const int colorIndex = gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
         const COLORREF color = gPalette[colorIndex].color;
         const double imageTail = reverse ? std::max(tailY, double(judgeY)) : std::min(tailY, double(judgeY));
-        const int height=beatorajaPlay&&note.lane>=0&&note.lane<8?beatorajaNoteHeight[note.lane]:defaultNoteHeight;
+        const int height=beatorajaPlay&&note.lane>=0&&note.lane<16?beatorajaNoteHeight[note.lane]:defaultNoteHeight;
         drawLongNote(note.lane,x, right, judgeY, imageTail, height, std::min(clippedTail, double(judgeY)),
             std::max(clippedTail,double(judgeY)),color,useNoteImages,useNoteImages&&bms::isScratchLane(chart,note.lane),
             colorIndex,1.0f,&hold,note.mode==bms::LongNoteMode::HCN);
@@ -530,7 +545,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         if(reverse?tailY<=judgeY:tailY>=judgeY){it=gReleasedLongNotes.erase(it);continue;}
         const int colorIndex=gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
         const double clippedTail=std::clamp(tailY,static_cast<double>(reverse?judgeY:top),static_cast<double>(reverse?fieldBottom:judgeY));
-        const int height=beatorajaPlay&&note.lane>=0&&note.lane<8?beatorajaNoteHeight[note.lane]:defaultNoteHeight;
+        const int height=beatorajaPlay&&note.lane>=0&&note.lane<16?beatorajaNoteHeight[note.lane]:defaultNoteHeight;
         drawLongNote(note.lane,layout.left(note.lane),layout.right(note.lane),judgeY,tailY,height,std::min(clippedTail,double(judgeY)),std::max(clippedTail,double(judgeY)),
             gPalette[colorIndex].color,useNoteImages,useNoteImages&&bms::isScratchLane(chart,note.lane),colorIndex,1.0f);
         ++it;
@@ -546,6 +561,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // An LR2 skin with its own cover slider draws it; otherwise the cover also closes during the LR2 ending.
     if(gLr2PlayScene&&!gLr2GpuFailed)coverShare=gLr2PlayScene->hasLaneCover()?0.:lr2LaneCoverShare(coverSetting);
+    if(beatorajaPlay&&gSkinApplication.hasBeatorajaLaneCover())coverShare=0; // the skin's cover slider draws it
 #endif
     if (coverShare > 0) {
         const int coverTop=beatorajaPlay?top:0;
@@ -575,7 +591,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     externalGearDeck=skinGearDeck&&gSkinApplication.hasExternalGear();
 #endif
     const bool plainDeck=beatorajaPlay||((chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)&&!skinGearDeck);
-    if (!lr2Play && directRaster && !externalGearDeck && !gChartOptions.crazy.contains(L"dark2")) {
+    // A beatoraja play skin draws its own key area (keyBg/keyflash), like an LR2 skin.
+    if (!lr2Play && !beatorajaPlay && directRaster && !externalGearDeck && !gChartOptions.crazy.contains(L"dark2")) {
         BMS_PERF_SCOPE(deckMs);HUD_SCOPE(LegacyDeck);
         if(plainDeck) {
             for(int lane=0;lane<layout.laneCount();++lane) {
@@ -601,7 +618,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if (gGpuFrame && !lr2Play) {
         const int left = std::max(0, fieldX), deckTop = std::clamp(judgeY + ui(4), 0, gWindowHeight);
         GdiFlush();
-        if (!externalGearDeck && (!hybridRendererEnabled || plainDeck)) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
+        if (!externalGearDeck && !beatorajaPlay && (!hybridRendererEnabled || plainDeck)) gCompositionPresenter.deck(static_cast<const uint32_t*>(gBackBufferPixels) + static_cast<size_t>(deckTop) * gBackBufferWidth + left,
             std::max(0, std::min(gWindowWidth, fieldX + layout.totalWidth()) - left), std::min(ui(108), gWindowHeight - deckTop), gBackBufferWidth, left, deckTop);
         if(!beatorajaPlay)gFeedback.drawSprites(fieldX, laneWidth, judgeY, gPlayhead, scratchWidth,
             [](const uint32_t* pixels, int width, int height, int left, int top, int dw, int dh, uint64_t id, float opacity) {

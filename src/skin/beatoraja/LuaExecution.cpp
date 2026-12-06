@@ -9,6 +9,8 @@
 #include <chrono>
 #include <climits>
 #include <cstdlib>
+#include <ctime>
+#include <string>
 #include <exception>
 #include <set>
 
@@ -127,11 +129,36 @@ private:
                               "getmetatable","setmetatable","pcall","xpcall"}){
             lua_pushnil(l);lua_setglobal(l,name);
         }
+        // beatoraja (LuaJ) skins such as ModernChic call these; each is a bounded replacement.
+        lua_pushcfunction(l,safePcall);lua_setglobal(l,"pcall");
+        lua_pushcfunction(l,doFile);lua_setglobal(l,"dofile");
+        lua_pushcfunction(l,noop);lua_setglobal(l,"print");
+        lua_getglobal(l,"table");lua_getfield(l,-1,"unpack");lua_setglobal(l,"unpack");lua_pop(l,1);
         lua_getglobal(l,"string");
-        // Pattern matching runs in native code outside the instruction hook.
-        for(const char* name:{"dump","find","match","gmatch","gsub"}){
-            lua_pushnil(l);lua_setfield(l,-2,name);
+        lua_pushnil(l);lua_setfield(l,-2,"dump");
+        // Pattern matching runs in native code outside the instruction hook, so inputs are bounded.
+        for(const char* name:{"find","match","gmatch","gsub"}){
+            lua_getfield(l,-1,name);lua_pushcclosure(l,guardedPattern,1);lua_setfield(l,-2,name);
         }
+        lua_pop(l,1);
+        // os: clock and date only. io: files are never opened; writes are dropped and reads see an empty file.
+        lua_newtable(l);
+        lua_pushcfunction(l,osTime);lua_setfield(l,-2,"time");
+        lua_pushcfunction(l,osDate);lua_setfield(l,-2,"date");
+        lua_pushcfunction(l,osClock);lua_setfield(l,-2,"clock");
+        lua_setglobal(l,"os");
+        lua_newtable(l);lua_pushcfunction(l,ioOpen);lua_setfield(l,-2,"open");lua_setglobal(l,"io");
+        // luajava: Java objects become an inert stub; every field is the stub and every call returns nil.
+        lua_newtable(l);
+        lua_newtable(l);
+        lua_pushcfunction(l,stubIndex);lua_setfield(l,-2,"__index");
+        lua_pushcfunction(l,noop);lua_setfield(l,-2,"__call");
+        lua_setmetatable(l,-2);
+        lua_newtable(l);
+        for(const char* name:{"bindClass","new","newInstance","createProxy","loadLib"}){
+            lua_pushvalue(l,-2);lua_pushcclosure(l,stubValue,1);lua_setfield(l,-2,name);
+        }
+        self(l).luajavaRef_=luaL_ref(l,LUA_REGISTRYINDEX);
         lua_pop(l,1);
         lua_pushcfunction(l,requireModule);lua_setglobal(l,"require");
         lua_newtable(l);
@@ -156,6 +183,7 @@ private:
         auto& vm=self(l);
         if(name=="main_state"){lua_rawgeti(l,LUA_REGISTRYINDEX,vm.mainStateRef_);return 1;}
         if(name=="timer_util"){lua_rawgeti(l,LUA_REGISTRYINDEX,vm.timerUtilRef_);return 1;}
+        if(name=="luajava"){lua_rawgeti(l,LUA_REGISTRYINDEX,vm.luajavaRef_);return 1;}
         lua_rawgeti(l,LUA_REGISTRYINDEX,vm.modulesRef_);
         lua_pushvalue(l,1);lua_rawget(l,-2);
         if(!lua_isnil(l,-1))return 1;
@@ -179,6 +207,129 @@ private:
         if(lua_isnil(l,-1)){lua_pop(l,1);lua_pushboolean(l,1);}
         lua_pushvalue(l,1);lua_pushvalue(l,-2);lua_rawset(l,-4);
         return 1;
+    }
+
+    static int osClock(lua_State* l) {lua_pushnumber(l,static_cast<lua_Number>(std::clock())/CLOCKS_PER_SEC);return 1;}
+    static int osTime(lua_State* l) {
+        if(lua_isnoneornil(l,1)){lua_pushinteger(l,static_cast<lua_Integer>(std::time(nullptr)));return 1;}
+        luaL_checktype(l,1,LUA_TTABLE);
+        std::tm value{};
+        const auto field=[&](const char* name,int fallback) {
+            lua_getfield(l,1,name);
+            const auto result=lua_isinteger(l,-1)?static_cast<int>(std::clamp<lua_Integer>(lua_tointeger(l,-1),-100000,100000)):fallback;
+            lua_pop(l,1);
+            return result;
+        };
+        value.tm_year=field("year",1970)-1900;value.tm_mon=field("month",1)-1;value.tm_mday=field("day",1);
+        value.tm_hour=field("hour",12);value.tm_min=field("min",0);value.tm_sec=field("sec",0);value.tm_isdst=-1;
+        const auto result=std::mktime(&value);
+        if(result==-1)lua_pushnil(l);else lua_pushinteger(l,static_cast<lua_Integer>(result));
+        return 1;
+    }
+    // os.date with "*t" or a strftime format limited to conversions the CRT accepts (others are dropped).
+    static int osDate(lua_State* l) {
+        std::size_t size{};
+        const auto* format=luaL_optlstring(l,1,"%c",&size);
+        const auto when=static_cast<std::time_t>(luaL_optinteger(l,2,static_cast<lua_Integer>(std::time(nullptr))));
+        std::string_view text(format,std::min<std::size_t>(size,128));
+        const bool utc=!text.empty()&&text.front()=='!';
+        if(utc)text.remove_prefix(1);
+        std::tm value{};
+        if((utc?gmtime_s(&value,&when):localtime_s(&value,&when))!=0){lua_pushnil(l);return 1;}
+        if(text.substr(0,2)=="*t"){
+            lua_createtable(l,0,9);
+            const std::pair<const char*,int> fields[]{{"year",value.tm_year+1900},{"month",value.tm_mon+1},{"day",value.tm_mday},
+                {"hour",value.tm_hour},{"min",value.tm_min},{"sec",value.tm_sec},{"wday",value.tm_wday+1},{"yday",value.tm_yday+1}};
+            for(const auto& [name,number]:fields){lua_pushinteger(l,number);lua_setfield(l,-2,name);}
+            lua_pushboolean(l,value.tm_isdst>0);lua_setfield(l,-2,"isdst");
+            return 1;
+        }
+        std::string safe;
+        for(std::size_t i=0;i<text.size();++i){
+            if(text[i]!='%'){safe+=text[i];continue;}
+            if(++i>=text.size())break;
+            if(std::string_view("aAbBcdHIjmMpSUwWxXyYZ%").find(text[i])!=std::string_view::npos){safe+='%';safe+=text[i];}
+        }
+        char out[512]{};
+        const auto written=safe.empty()?0:std::strftime(out,sizeof(out),safe.c_str(),&value);
+        lua_pushlstring(l,out,written);
+        return 1;
+    }
+    static int noop(lua_State*) {return 0;}
+    static int stubIndex(lua_State* l) {lua_pushvalue(l,1);return 1;}
+    static int stubValue(lua_State* l) {lua_pushvalue(l,lua_upvalueindex(1));return 1;}
+    static int fileSelf(lua_State* l) {lua_pushvalue(l,1);return 1;}
+    static int fileLines(lua_State* l) {lua_pushcfunction(l,noop);return 1;}
+    static int ioOpen(lua_State* l) {
+        luaL_checkstring(l,1);
+        lua_newtable(l);
+        lua_pushcfunction(l,fileSelf);lua_setfield(l,-2,"write");
+        lua_pushcfunction(l,fileLines);lua_setfield(l,-2,"lines");
+        for(const char* name:{"read","close","flush","seek","setvbuf"}){lua_pushcfunction(l,noop);lua_setfield(l,-2,name);}
+        return 1;
+    }
+
+    // pcall that cannot catch the instruction/time limit, an allocation failure or a skin limit error.
+    static int safePcall(lua_State* l) {
+        luaL_checkany(l,1);
+        auto& vm=self(l);
+        const bool hadLoadError=static_cast<bool>(vm.loadError_);
+        const int status=lua_pcall(l,lua_gettop(l)-1,LUA_MULTRET,0);
+        if(status==LUA_OK){lua_pushboolean(l,1);lua_insert(l,1);return lua_gettop(l);}
+        bool propagate=vm.budgetExceeded_||status==LUA_ERRMEM;
+        if(!propagate&&!hadLoadError&&vm.loadError_){
+            try {std::rethrow_exception(vm.loadError_);}
+            catch(const detail::Failure& e){propagate=e.error.code==ErrorCode::LimitExceeded;}
+            catch(...){propagate=true;}
+            if(!propagate)vm.loadError_=nullptr;
+        }
+        if(propagate)return lua_error(l);
+        lua_pushboolean(l,0);lua_insert(l,-2);
+        return 2;
+    }
+
+    // dofile(skin_config.get_path("dir/file.lua")): runs a .lua file of the skin folder through the module reader.
+    static int doFile(lua_State* l) {
+        auto& vm=self(l);
+        if(!vm.reader_)return luaL_error(l,"dofile is only available while loading the skin");
+        std::size_t size{};
+        const auto* text=luaL_checklstring(l,1,&size);
+        if(size<5||size>256||std::string_view(text+size-4,4)!=".lua")return luaL_error(l,"dofile needs a skin .lua path");
+        const int base=lua_gettop(l);
+        if(!vm.loadScript(std::string_view(text,size-4)))return lua_error(l);
+        lua_call(l,0,LUA_MULTRET);
+        return lua_gettop(l)-base;
+    }
+    bool loadScript(std::string_view path) noexcept {
+        auto* l=lua_.get();
+        try {
+            std::string name(path);
+            std::replace(name.begin(),name.end(),'\\','/');
+            std::replace(name.begin(),name.end(),'/','.');
+            const auto [label,bytes]=(*reader_)(name);
+            compile(label,bytes);
+            return true;
+        } catch(const detail::Failure& e) {
+            loadError_=std::current_exception();lua_pushstring(l,e.error.message.c_str());
+        } catch(const std::exception& e) {
+            loadError_=std::current_exception();lua_pushstring(l,e.what());
+        }
+        return false;
+    }
+
+    static int guardedPattern(lua_State* l) {
+        std::size_t subject{},pattern{};
+        luaL_checklstring(l,1,&subject);
+        const auto* p=luaL_checklstring(l,2,&pattern);
+        int quantifiers=0;
+        for(std::size_t i=0;i<pattern;++i){
+            if(p[i]=='%'){++i;continue;}
+            if(p[i]=='*'||p[i]=='+'||p[i]=='-')++quantifiers;
+        }
+        if(subject>8192||pattern>128||quantifiers>4)return luaL_error(l,"Lua pattern input is too large");
+        lua_pushvalue(l,lua_upvalueindex(1));lua_insert(l,1);
+        lua_call(l,lua_gettop(l)-1,LUA_MULTRET);
+        return lua_gettop(l);
     }
 
     static int getPath(lua_State* l) {
@@ -219,7 +370,7 @@ private:
             };
             for(const char* name:{"type","name","author","w","h","property","filepath","offset"})read(name);
             if(vm.config_)for(const char* name:{"font","source","image","imageset","value","floatvalue","text","destination",
-                "note","bga","gauge","judge","hiddenCover","liftCover"})read(name);
+                "note","bga","gauge","judge","hiddenCover","liftCover","graph","slider","judgegraph","bpmgraph"})read(name);
         } catch(const detail::Failure& e) {
             vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.error.message.c_str());
         } catch(const std::exception& e) {
@@ -395,14 +546,14 @@ private:
     }
     static int number(lua_State* l) {
         const auto name=stringArg(l);
-        const auto& value=self(l).stateValue(name.empty()?numberBinding(idArg(l)):name);
+        const auto& value=self(l).stateValue(name.empty()?numberBinding(idArg(l),self(l).snapshot_?self(l).snapshot_->screen():ScreenKind::Play):name);
         if(const auto* v=std::get_if<std::int64_t>(&value))lua_pushinteger(l,*v);
         else lua_pushinteger(l,0);
         return 1;
     }
     static int floatNumber(lua_State* l) {
         const auto name=stringArg(l);
-        lua_pushnumber(l,numeric(self(l).stateValue(name.empty()?numberBinding(idArg(l)):name)));
+        lua_pushnumber(l,numeric(self(l).stateValue(name.empty()?numberBinding(idArg(l),self(l).snapshot_?self(l).snapshot_->screen():ScreenKind::Play):name)));
         return 1;
     }
     static int text(lua_State* l) {
@@ -426,7 +577,28 @@ private:
     static int elapsed(lua_State* l){const auto age=self(l).timerAge(idArg(l));lua_pushinteger(l,age<0?-1:static_cast<lua_Integer>(age*1e6));return 1;}
     static int elapsedMs(lua_State* l){const auto age=self(l).timerAge(idArg(l));lua_pushinteger(l,age<0?-1:static_cast<lua_Integer>(age*1000));return 1;}
     static int elapsedSeconds(lua_State* l){lua_pushnumber(l,self(l).timerAge(idArg(l)));return 1;}
+    // Score and gauge accessors beatoraja exposes beside number(); volumes are fixed and audio/event calls do nothing.
+    ScreenKind screenKind() const noexcept {return snapshot_?snapshot_->screen():ScreenKind::Play;}
+    static int judgeCount(lua_State* l){
+        const int grade=idArg(l);
+        lua_pushinteger(l,grade>=0&&grade<5?lua_Integer(numeric(self(l).stateValue(numberBinding(110+grade,self(l).screenKind())))):0);
+        return 1;
+    }
+    static int exScore(lua_State* l){lua_pushinteger(l,lua_Integer(numeric(self(l).stateValue(numberBinding(71,self(l).screenKind())))));return 1;}
+    static int scoreRate(lua_State* l){
+        const auto* snapshot=self(l).snapshot_;
+        lua_pushnumber(l,snapshot?snapshot->beatorajaRate(110,false).value_or(0.):0.);return 1;
+    }
+    static int gauge(lua_State* l){const auto* s=self(l).snapshot_;lua_pushnumber(l,s?s->beatorajaPlay().gauge:0.);return 1;}
+    static int gaugeType(lua_State* l){const auto* s=self(l).snapshot_;lua_pushinteger(l,s?s->beatorajaPlay().gaugeType:0);return 1;}
+    static int zero(lua_State* l){lua_pushinteger(l,0);return 1;}
+    static int fullVolume(lua_State* l){lua_pushnumber(l,1.);return 1;}
+    static int nothing(lua_State*){return 0;}
     inline static const luaL_Reg stateFunctions[]{
+        {"judge",judgeCount},{"exscore",exScore},{"rate",scoreRate},{"gauge",gauge},{"gauge_type",gaugeType},
+        {"event_index",zero},{"audio_play",nothing},{"audio_stop",nothing},
+        {"volume_sys",fullVolume},{"volume_key",fullVolume},{"volume_bg",fullVolume},
+        {"set_volume_sys",nothing},{"set_volume_key",nothing},{"set_volume_bg",nothing},
         {"option",option},{"number",number},{"float_number",floatNumber},{"text",text},
         {"time",now},{"timer",timer},{"timer_is_on",timerOn},{"timer_is_off",timerIsOff},
         {"timer_elapsed",elapsed},{"timer_elapsed_ms",elapsedMs},{"timer_elapsed_seconds",elapsedSeconds}};
@@ -472,7 +644,7 @@ private:
     LuaMemory memory_;
     std::unique_ptr<lua_State,decltype(&lua_close)> lua_;
     std::vector<int> refs_;
-    int modulesRef_{},mainStateRef_{},timerUtilRef_{};
+    int modulesRef_{},mainStateRef_{},timerUtilRef_{},luajavaRef_{};
     std::set<int> options_;
     const J* config_{};
     J document_;

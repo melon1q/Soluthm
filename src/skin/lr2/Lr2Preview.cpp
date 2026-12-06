@@ -275,6 +275,7 @@ struct PreviewScene::Impl {
     SelectBar controlClip;
     std::optional<FrameScale> controlScale;
     ComPtr<IDWriteTextFormat> barText;
+    ComPtr<IDWriteTextFormat> buttonLabel; // a value the button picture has no cell for (LIFT on HID+/SUD+)
     ComPtr<ID2D1Bitmap1> banner;
     Bytes bannerPixels;
     UINT bannerWidth{},bannerHeight{};
@@ -719,7 +720,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 76: return 0;
         case 40: return gaugeCell;
         case 46: return laneCover>0?1:0;     // Lane cover off / on.
-        case 50: return (laneHidden>0?1:0)+(laneCover>0?2:0); // Off, hidden, sudden, hidden+sudden.
+        case 50: return laneOptionState(); // Off, hidden, sudden, hidden+sudden, lift, sudden+lift.
         case 29: return equalizerOn?1:0;     // Equalizer off / on.
         // Effector: type (none, reverb, delay, low pass, high pass, flanger, chorus, distortion), on, target.
         case 20: case 21: case 22: return effects[static_cast<std::size_t>(id-20)].type;
@@ -789,7 +790,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 79: return pick(screenMode,{L"WINDOW",L"BORDERLESS",L"FULLSCREEN"});
         case 80: return pick(autoJudge,{L"OFF",L"SUGGEST",L"REALTIME"});
         case 81: return L"BEST+LAST"; // Replay saving is fixed: every record play keeps the latest and the best.
-        case 84: return pick((laneHidden>0?1:0)+(laneCover>0?2:0),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD"});
+        case 84: return pick(laneOptionState(),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD",L"LIFT",L"SUD+LIFT"});
         case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
     }
     // Flip and ghost for either side: Soluthm has none of them.
@@ -1383,6 +1384,12 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         next->barText=makeTextFormat(DWRITE_TEXT_ALIGNMENT_LEADING);
         if(!next->barText)return false;
+        if(SUCCEEDED(textFactory->CreateTextFormat(L"Segoe UI",nullptr,DWRITE_FONT_WEIGHT_BOLD,DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,32.f,L"",&next->buttonLabel))) {
+            next->buttonLabel->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            next->buttonLabel->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            next->buttonLabel->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
         for(std::size_t type=0;type<model->barTitles.size();++type) {
             const auto& title=model->barTitles[type];
             if(!title.destination)continue;
@@ -2250,6 +2257,18 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             // A value the picture has no cell for draws nothing, but the button stays clickable so the
             // player can move on to a value it does show.
             if(state<states&&!layer.transparent&&frame->alpha>0)cell(left,top,state*cellsPerState+animationCell);
+            // HID+/SUD+ pictures stop at HID+SUD: LIFT and SUD+LIFT are written in the button's place instead.
+            else if(select&&id==50&&state>=states&&impl_->buttonLabel&&frame->alpha>0&&frame->height>0) {
+                if(!impl_->textBrush)target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),&impl_->textBrush);
+                if(impl_->textBrush) {
+                    const auto label=select->optionText(84);
+                    const float glyphScale=frame->height*.52f/32.f;
+                    transform(Matrix3x2F::Scale(glyphScale,glyphScale)*Matrix3x2F::Translation(left,top));
+                    impl_->textBrush->SetColor(D2D1::ColorF(.8f,.8f,.8f,frame->alpha));
+                    target->DrawText(label.data(),static_cast<UINT32>(label.size()),impl_->buttonLabel.Get(),
+                        D2D1::RectF(0,0,frame->width/glyphScale,frame->height/glyphScale),impl_->textBrush.Get());
+                }
+            }
             // The panel field: 0 always, -1 only while no panel is open, 1 or more only with that panel open.
             const int panelField=source.parameters[2];
             const bool panelAllows=select&&(panelField==0||(panelField<0?select->panel==0:select->panel==panelField));

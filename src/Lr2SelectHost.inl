@@ -333,6 +333,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     frame.hiSpeedFix=static_cast<int>(gHiSpeedFix);
     frame.laneCover=gLaneCoverPercent;
     frame.laneHidden=gLaneHiddenPercent;
+    frame.lift=gJudgeLineOffset<0;
     frame.autoJudge=gAutoJudgeMode;
     frame.screenMode=gScreenMode;
     frame.bgaEnabled=gBgaBrightness>0;
@@ -557,7 +558,7 @@ void updateLr2Slider(const soluthm::skin::lr2::SelectControl& control,POINT poin
 // An option panel button: the value moves through the settings controller, which applies and saves it
 // like the settings screen. Off/on toggles remember the last "on" value for this run.
 void pressLr2OptionButton(int id,bool increment) {
-    static int laneCoverOn=0,hiddenOn=0,bgaOn=0;
+    static int laneCoverOn=0,hiddenOn=0,bgaOn=0,liftOn=0;
     switch(id) {
         case 40: {
             // LR2's order: GROOVE, SURVIVAL, DEATH, EASY, P-ATTACK, G-ATTACK.
@@ -582,13 +583,20 @@ void pressLr2OptionButton(int id,bool increment) {
             postSetting(ID_LANE_COVER,gLaneCoverPercent>0?0:laneCoverOn>0?laneCoverOn:20);
             break;
         case 50: {
-            // OFF -> HIDDEN -> SUDDEN -> HID+SUD (right click backwards). Each cover comes back at its last amount.
+            // OFF -> HIDDEN -> SUDDEN -> HID+SUD -> LIFT -> SUD+LIFT (right click backwards). Each cover and LIFT
+            // comes back at its last amount. LIFT is a raised judge line; turning it off returns the line to normal,
+            // and a lowered line (a positive offset) is left alone.
             if(gLaneCoverPercent>0)laneCoverOn=gLaneCoverPercent;
             if(gLaneHiddenPercent>0)hiddenOn=gLaneHiddenPercent;
-            const int current=(gLaneHiddenPercent>0?1:0)+(gLaneCoverPercent>0?2:0);
-            const int next=(current+(increment?1:3))%4;
-            postSetting(ID_LANE_HIDDEN,next&1?(hiddenOn>0?hiddenOn:20):0);
-            postSetting(ID_LANE_COVER,next&2?(laneCoverOn>0?laneCoverOn:20):0);
+            if(gJudgeLineOffset<0)liftOn=gJudgeLineOffset;
+            const bool lift=gJudgeLineOffset<0;
+            const int current=lift?(gLaneCoverPercent>0?5:4):(gLaneHiddenPercent>0?1:0)+(gLaneCoverPercent>0?2:0);
+            const int next=(current+(increment?1:5))%6;
+            const bool hidden=next==1||next==3,cover=next==2||next==3||next==5,lifted=next>=4;
+            postSetting(ID_LANE_HIDDEN,hidden?(hiddenOn>0?hiddenOn:20):0);
+            postSetting(ID_LANE_COVER,cover?(laneCoverOn>0?laneCoverOn:20):0);
+            if(lifted)postSetting(ID_JUDGE_POSITION,liftOn<0?liftOn:-std::max(1,gWindowHeight/10));
+            else if(lift)postSetting(ID_JUDGE_POSITION,0);
             break;
         }
         case 72: {

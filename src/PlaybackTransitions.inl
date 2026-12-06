@@ -17,7 +17,7 @@ void reportLr2PlayGpuFailure(std::wstring_view stage) {
 }
 
 void sampleLr2ResultGauge() {
-    if(gLr2ResultFile.empty()||gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
+    if(!lr2SlotActive(gLr2ResultFile)||gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
     auto& state=gLr2Play;
     const double start=gPractice.enabled?gPractice.startSeconds:0.;
     const double end=gPractice.enabled?gPractice.endSeconds:gCharts[gActiveChartIndex].durationSeconds;
@@ -109,6 +109,7 @@ void finishPlayback() {
     gPlaybackLoad.reset();
     gPaused = false;
     gShowingResult = true;
+    enterBeatorajaResultSkin();
     gResultRetryKey = 0;
     // beatoraja: playstop when the play is quit, otherwise clear / fail as the result opens.
     auto resultSound = bms::SystemSound::ResultFail;
@@ -310,7 +311,7 @@ void restartPlayback() {
 #endif
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gLr2PlayScene||!gLr2ResultFile.empty())gLr2Play.resetTimers(gPlayhead);
+    if(gLr2PlayScene||lr2SlotActive(gLr2ResultFile))gLr2Play.resetTimers(gPlayhead);
     if(gLr2PlayScene&&gLr2GpuFailed&&gCompositionEnabled) {
         gLr2GpuFailed=false;
         gGpuUnavailable=false;

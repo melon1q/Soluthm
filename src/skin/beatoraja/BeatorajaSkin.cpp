@@ -48,7 +48,7 @@ bool relativeLuaPath(const std::wstring& name) {
     if (relative.has_root_path()) return false;
     for (const auto& part : relative) {
         const auto& component = part.native();
-        if (component == L".") continue;
+        if (component == L"." || component == L"..") continue; // ".." stays bounded by luaPath's root check
         if (component.empty() || component.back() == L'.' || component.back() == L' ') return false;
     }
     return true;
@@ -220,10 +220,24 @@ bool hasDestination(const J& root) {
     return destination.type == T::Array || destination.type == T::Object;
 }
 
+// Beatoraja skins often share images from the skin set folder ("skin/default/play/play7.luaskin" uses "../system.png").
+// Assets may come from the nearest ancestor directly under a "skin"/"Skins"/"Theme" folder; Lua modules stay inside the entry folder.
+std::filesystem::path luaAssetRoot(const std::filesystem::path& entryFolder) {
+    auto folder = entryFolder;
+    for (int depth = 0; depth < 4 && folder.has_parent_path() && folder.parent_path() != folder; ++depth) {
+        auto parent = folder.parent_path().filename().wstring();
+        for (auto& c : parent) c = static_cast<wchar_t>(towlower(c));
+        if (parent == L"skin" || parent == L"skins" || parent == L"theme") return folder; // beatoraja, Soluthm Assets/Skins, LR2 Theme
+        folder = folder.parent_path();
+    }
+    return entryFolder;
+}
+
 class LuaSkinFiles {
 public:
     LuaSkinFiles(const std::filesystem::path& entry, const Limits& limits)
         : limits_(limits), root_(std::filesystem::canonical(std::filesystem::absolute(entry).parent_path())),
+          assetRoot_(luaAssetRoot(root_)),
           entry_(std::make_shared<const std::filesystem::path>(root_ / entry.filename())),
           remainingBytes_(limits.totalBytes) {}
 
@@ -316,7 +330,7 @@ public:
             return selectFile(alias);
         }
         if (!relativeLuaPath(name)) return {};
-        return luaPath(root_, root_ / source[L"__soluthm_lua_origin"].string / name);
+        return luaPath(assetRoot_, root_ / source[L"__soluthm_lua_origin"].string / name);
     }
 
     Bytes readAsset(const std::filesystem::path& asset) {
@@ -522,7 +536,7 @@ private:
         const auto base = root_ / file[L"__soluthm_lua_origin"].string;
         const auto star = pattern.find(L'*');
         if (star == std::wstring::npos)
-            return relativeLuaPath(pattern) ? luaPath(root_, base / pattern) : std::filesystem::path{};
+            return relativeLuaPath(pattern) ? luaPath(assetRoot_, base / pattern) : std::filesystem::path{};
         const auto slash = pattern.rfind(L'/');
         if (pattern.find(L'*', star + 1) != std::wstring::npos || (slash != std::wstring::npos && star < slash))
             return {};
@@ -530,7 +544,7 @@ private:
         auto probe = pattern;
         probe[star] = L'x';
         if (!relativeLuaPath(probe) || !relativeLuaPath(folder)) return {};
-        const auto dir = luaPath(root_, base / folder, true);
+        const auto dir = luaPath(assetRoot_, base / folder, true);
         if (dir.empty()) return {};
         const auto lower = [](std::wstring text) {
             for (auto& ch : text) ch = static_cast<wchar_t>(towlower(ch));
@@ -547,7 +561,7 @@ private:
                 detail::fail(ErrorCode::LimitExceeded, label(dir), "Lua file option directory limit exceeded");
             const auto name = lower(item.path().filename().wstring());
             if (name.size() < prefix.size() + suffix.size() || !name.starts_with(prefix) || !name.ends_with(suffix)) continue;
-            const auto candidate = luaPath(root_, item.path());
+            const auto candidate = luaPath(assetRoot_, item.path());
             if (candidate.empty()) continue;
             if (first.empty() || candidate < first) first = candidate;
             if (!preferred.empty() && (preferred == name || preferred == lower(item.path().stem().wstring())) &&
@@ -558,6 +572,7 @@ private:
 
     const Limits& limits_;
     std::filesystem::path root_;
+    std::filesystem::path assetRoot_;
     std::shared_ptr<const std::filesystem::path> entry_;
     std::uint64_t remainingBytes_;
     std::map<std::filesystem::path, LuaNode> modules_;
@@ -678,8 +693,16 @@ std::wstring sanitizeJson(const std::wstring& text) {
     std::wstring out;
     out.reserve(text.size());
     bool inString = false;
+    // libGDX also accepts values without a separating comma ("}\n{"): insert one after a finished value.
+    const auto valueEnded = [&] {
+        const auto last = out.find_last_not_of(L" \t\r\n");
+        if (last == std::wstring::npos) return false;
+        const wchar_t p = out[last];
+        return p == L'}' || p == L']' || p == L'"' || iswdigit(p) || p == L'e' || p == L'l';
+    };
     for (std::size_t i = 0; i < text.size(); ++i) {
         const wchar_t c = text[i];
+        if (!inString && (c == L'"' || c == L'{' || c == L'[') && valueEnded()) out += L',';
         if (inString) {
             out += c;
             if (c == L'\\' && i + 1 < text.size()) out += text[++i];
@@ -693,6 +716,12 @@ std::wstring sanitizeJson(const std::wstring& text) {
             i = end == std::wstring::npos ? text.size() : end + 1;
             out += L' ';
             continue;
+        }
+        // "value": {{"x":20, ...}}, in the default play5.json is a typo for one "{" (the second "}" closes the
+        // enclosing object); libGDX tolerates it, so a "{" directly after "{" is dropped.
+        if (c == L'{') {
+            const auto last = out.find_last_not_of(L" \t\r\n");
+            if (last != std::wstring::npos && out[last] == L'{') continue;
         }
         if (c == L',') {
             std::size_t next = i + 1;
@@ -710,7 +739,29 @@ std::wstring sanitizeJson(const std::wstring& text) {
     return out;
 }
 
-const char* numberBinding(int ref) noexcept {
+const char* numberBinding(int ref, ScreenKind screen) noexcept {
+    if (screen == ScreenKind::Result) switch (ref) {
+    case 110: return "result.perfect";
+    case 111: return "result.great";
+    case 112: return "result.good";
+    case 113: return "result.bad";
+    case 114: return "result.poor";
+    case 101: case 71: return "result.exScore";
+    case 100: return "result.beatorajaPoint";
+    case 75: case 105: return "result.maxCombo";
+    case 102: return "result.rate";
+    case 103: return "result.rateDecimal";
+    case 106: return "result.totalNotes";
+    case 90: return "play.maxBpm";
+    case 91: return "play.minBpm";
+    case 21: return "clock.year";
+    case 22: return "clock.month";
+    case 23: return "clock.day";
+    case 24: return "clock.hour";
+    case 25: return "clock.minute";
+    case 26: return "clock.second";
+    default: return "";
+    }
     switch (ref) {
     case 100: return "play.beatorajaPoint";
     case 101: case 71: return "play.exScore";
@@ -720,6 +771,81 @@ const char* numberBinding(int ref) noexcept {
     case 90: return "play.maxBpm";
     case 91: return "play.minBpm";
     case 160: return "play.currentBpm";
+    // Judgement counts and total notes so far use the result bindings, which are also filled during play.
+    case 110: return "result.perfect";
+    case 111: return "result.great";
+    case 112: return "result.good";
+    case 113: return "result.bad";
+    case 114: return "result.poor";
+    case 74: case 106: return "result.totalNotes";
+    case 96: return "chart.level";
+    case 161: return "play.elapsedMinute";
+    case 162: return "play.elapsedSecond";
+    case 163: return "play.remainMinute";
+    case 164: return "play.remainSecond";
+    case 165: return "play.loadProgress";
+    case 310: return "play.hiSpeed";
+    case 311: return "play.hiSpeedDecimal";
+    case 312: return "play.duration";
+    case 313: return "play.durationGreen";
+    case 1312: return "play.duration1312";
+    case 1313: return "play.duration1313";
+    case 1314: return "play.duration1314";
+    case 1315: return "play.duration1315";
+    case 1316: return "play.duration1316";
+    case 1317: return "play.duration1317";
+    case 1318: return "play.duration1318";
+    case 1319: return "play.duration1319";
+    case 1320: return "play.duration1320";
+    case 1321: return "play.duration1321";
+    case 1322: return "play.duration1322";
+    case 1323: return "play.duration1323";
+    case 1324: return "play.duration1324";
+    case 1325: return "play.duration1325";
+    case 1326: return "play.duration1326";
+    case 1327: return "play.duration1327";
+    case 14: return "play.laneCover";
+    case 314: return "play.lift";
+    case 315: return "play.hidden";
+    case 12: return "play.judgeTiming";
+    case 92: return "play.mainBpm";
+    case 407: return "play.gaugeDecimal";
+    case 102: case 155: return "play.rate";
+    case 103: case 156: return "play.rateDecimal";
+    case 410: return "play.earlyPerfect";
+    case 411: return "play.latePerfect";
+    case 412: return "play.earlyGreat";
+    case 413: return "play.lateGreat";
+    case 414: return "play.earlyGood";
+    case 415: return "play.lateGood";
+    case 416: return "play.earlyBad";
+    case 417: return "play.lateBad";
+    case 418: return "play.earlyPoor";
+    case 419: return "play.latePoor";
+    case 423: return "play.totalEarly";
+    case 424: return "play.totalLate";
+    case 425: return "play.comboBreak";
+    case 426: return "play.poorMiss";
+    case 427: return "play.badPoorMiss";
+    case 525: return "play.judgeOffset";
+    case 150: return "play.bestExScore";
+    case 121: case 151: return "play.targetExScore";
+    case 152: return "play.diffBest";
+    case 153: case 128: return "play.diffTarget";
+    case 154: return "play.diffNextRank";
+    case 122: case 157: return "play.targetRate";
+    case 123: case 158: return "play.targetRateDecimal";
+    case 350: return "play.notesNormal";
+    case 351: return "play.notesLong";
+    case 352: return "play.notesScratch";
+    case 353: return "play.notesBss";
+    case 354: return "play.notesMine";
+    case 21: return "clock.year";
+    case 22: return "clock.month";
+    case 23: return "clock.day";
+    case 24: return "clock.hour";
+    case 25: return "clock.minute";
+    case 26: return "clock.second";
     default: return "";
     }
 }
@@ -730,6 +856,8 @@ const char* textBinding(int ref) noexcept {
     case 11: return "song.subtitle";
     case 13: return "song.genre";
     case 14: return "song.artist";
+    case 15: return "song.subartist";
+    case 16: return "song.fullArtist";
     default: return "";
     }
 }
@@ -743,7 +871,26 @@ bool isBeatorajaSkin(const std::filesystem::path& file) noexcept {
     } catch (...) { return false; }
 }
 
-ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept {
+std::optional<SkinHeader> readHeader(const std::filesystem::path& file) noexcept {
+    try {
+        const auto ext = extension(file);
+        if (ext != L".luaskin" && ext != L".json") return {};
+        if (file.filename().wstring().ends_with(L".options.json")) return {};
+        Limits limits;
+        std::vector<std::string> notes;
+        std::optional<LuaSkinFiles> lua;
+        if (ext == L".luaskin") lua.emplace(file, limits);
+        const auto root = lua ? lua->read(notes) : parse(file, limits);
+        if (!hasDestination(root) && root[L"type"].type == T::Null) return {};
+        SkinHeader header;
+        header.type = integer(root[L"type"], 0);
+        header.name = bounded(root[L"name"].string, utf8(file.stem().wstring()));
+        header.author = bounded(root[L"author"].string, "");
+        return header;
+    } catch (...) { return {}; }
+}
+
+ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKind target) noexcept {
     ConvertResult result;
     auto& notes = result.notes;
     SkinLoader loader(limits);
@@ -753,7 +900,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         auto root = lua ? lua->read(notes) : parse(file, limits);
         if (!hasDestination(root)) detail::fail(ErrorCode::InvalidManifest, "destination", "Beatoraja skin needs a destination table");
         const int type = integer(root[L"type"], 0);
-        if (!((type >= 0 && type <= 4) || type == 16 || type == 17))
+        if (target == ScreenKind::Result) {
+            if (type != 7) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja result skin (type 7)");
+        } else if (target != ScreenKind::Play || !((type >= 0 && type <= 4) || type == 16 || type == 17))
             detail::fail(ErrorCode::UnsupportedVersion, "type", "Only beatoraja play skins (type 0-4, 16, 17) are supported");
         const double width = root[L"w"].num(1280), height = root[L"h"].num(720);
         if (!(width >= 1 && width <= 16384 && height >= 1 && height <= 16384)) detail::fail(ErrorCode::InvalidManifest, "w/h", "Invalid skin resolution");
@@ -796,9 +945,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         m.name = bounded(root[L"name"].string, utf8(file.stem().wstring()).empty() ? "beatoraja skin" : utf8(file.stem().wstring()));
         m.author = bounded(root[L"author"].string, "unknown");
         m.skinVersion = "1.0.0";
-        m.description = lua ? "Converted from a beatoraja Lua play skin" : "Converted from a beatoraja JSON play skin";
+        m.description = std::string("Converted from a beatoraja ") + (lua ? "Lua " : "JSON ") + (target == ScreenKind::Result ? "result skin" : "play skin");
         m.resolution = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
-        m.supportedScreens = {ScreenKind::Play};
+        m.supportedScreens = {target};
 
         // Sources: PNG/JPEG only; image sizes are read now so "-1"/0 sizes can use the full image.
         std::map<std::wstring, std::string> sourceIds;
@@ -830,7 +979,12 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         }
 
         // Element definitions by id.
-        std::map<std::wstring, const J*> images, values, texts, sets, judges;
+        std::map<std::wstring, const J*> images, values, texts, sets, judges, graphs, sliders;
+        for (const auto& item : root[L"graph"].array) graphs[key(item[L"id"])] = &item;
+        for (const auto& item : root[L"slider"].array) sliders[key(item[L"id"])] = &item;
+        std::map<std::wstring, const J*> judgeGraphs, bpmGraphs;
+        for (const auto& item : root[L"judgegraph"].array) judgeGraphs[key(item[L"id"])] = &item;
+        for (const auto& item : root[L"bpmgraph"].array) bpmGraphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"image"].array) images[key(item[L"id"])] = &item;
         for(const auto* field:{L"hiddenCover",L"liftCover"})
             for(const auto& item:root[field].array)images[key(item[L"id"])]=&item;
@@ -893,13 +1047,22 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         };
         const auto& noteSet = root[L"note"];
         const auto noteId = key(noteSet[L"id"]);
-        const auto bgaId = key(includes.expand(root[L"bga"], file, false)[L"id"]);
+        const auto bgaId = target == ScreenKind::Play ? key(includes.expand(root[L"bga"], file, false)[L"id"]) : std::wstring{};
         const auto convertPlayfield = [&]() -> std::optional<PlayfieldDesign> {
             const auto& rects = noteSet[L"dst"].array;
-            if (type != 0 || rects.size() != 8) return {};
+            // Beatoraja lane order per play type -> engine lane (see PlayfieldDesign::lanes).
+            static constexpr std::array<std::array<int,16>,5> engineLane{{
+                {1,2,3,4,5,6,7,0},                          // 7KEY: keys 1-7, scratch
+                {1,2,3,4,5,0},                              // 5KEY: keys 1-5, scratch
+                {1,2,3,4,5,6,7,0,9,10,11,12,13,14,15,8},    // 14KEY: 1P keys, 1P scratch, 2P keys, 2P scratch
+                {1,2,3,4,5,0,9,10,11,12,13,8},              // 10KEY
+                {0,1,2,3,4,5,6,7,8}}};                      // 9KEY: buttons 1-9
+            static constexpr std::array<std::size_t,5> laneCount{8,6,16,12,9};
+            if (type < 0 || type > 4 || rects.size() != laneCount[static_cast<std::size_t>(type)]) return {};
             const double y = rects.front()[L"y"].num(-1), h = rects.front()[L"h"].num(0);
             if (y < 0 || h <= 0 || y + h > height) return {};
             PlayfieldDesign field{};
+            field.keyMode = type;
             field.top = height - y - h;
             field.judgeY = height - y;
             const auto& sizes = noteSet[L"size"].array;
@@ -910,8 +1073,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 L"hcnstart",modernHcn?L"hcnbody":L"hcnactive",L"hcnend",modernHcn?L"hcnbodyActive":L"hcnbody",
                 modernHcn?L"hcnbodyMiss":L"hcnreactive",modernHcn?L"hcnbodyReactive":L"hcndamage"};
             for (std::size_t index = 0; index < rects.size(); ++index) {
-                // Beatoraja stores keys 1–7 then scratch, regardless of the visual ordering.
-                auto& lane = field.lanes[(index + 1) % field.lanes.size()];
+                auto& lane = field.lanes[static_cast<std::size_t>(engineLane[static_cast<std::size_t>(type)][index])];
                 lane.x = rects[index][L"x"].num(-1);
                 lane.width = rects[index][L"w"].num(0);
                 if (lane.x < 0 || lane.width <= 0 || lane.x + lane.width > width) return {};
@@ -940,7 +1102,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         };
 
         SkinScreen screen;
-        screen.kind = ScreenKind::Play;
+        screen.kind = target;
         screen.resolution = m.resolution;
         std::set<std::string> skippedIds;
         int index = 0;
@@ -1011,7 +1173,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
 
             if (!noteId.empty() && id == noteId) {
                 if (!screen.playfield) screen.playfield = convertPlayfield();
-                if (!screen.playfield) note("expected a 7KEY note set with eight valid lanes");
+                if (!screen.playfield) note("note set lane count does not match the play type");
                 continue;
             }
             const auto keyframes = frames(destination[L"dst"]);
@@ -1023,6 +1185,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             }
 
             SkinElement e;
+            double textAnchor = 0; // beatoraja text: dst x is the left edge, centre or right edge by align
             e.id = "bj-" + std::to_string(index);
             e.z = index;
             const bool bga = !bgaId.empty() && id == bgaId;
@@ -1047,6 +1210,40 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 if(std::none_of(visual->atlases.begin(),visual->atlases.end(),[](const auto& sprite){return !sprite.resource.empty();})){
                     note("unsupported or empty gauge nodes");continue;
                 }
+                e.kind=ElementKind::Box;
+            } else if(const auto jg=judgeGraphs.find(id),bg=bpmGraphs.find(id);
+                      target==ScreenKind::Play&&(jg!=judgeGraphs.end()||bg!=bpmGraphs.end())){
+                // judgegraph (0 notes, 1 judge, 2 fast/slow) and bpmgraph: host-baked chart images.
+                const bool bpm=jg==judgeGraphs.end();
+                const J& def=bpm?*bg->second:*jg->second;
+                visual->kind=BeatorajaLayer::Kind::Distribution;
+                visual->ref=bpm?3:std::clamp(integer(def[L"type"]),0,2);
+                visual->cycle=std::clamp(def[L"delay"].num(bpm?0:500)/1000.,0.,60.);
+                visual->background=!bpm&&integer(def[L"backTexOff"])==0;
+                e.kind=ElementKind::Box;
+            } else if(id==L"-110"||id==L"-111"){
+                // beatoraja reserved images: -110 solid black, -111 solid white (tinted by dst colour).
+                e.kind=ElementKind::Box;
+                e.boxMode="solid";
+                visual->fill=id==L"-110"?1:2;
+            } else if(const auto graph=graphs.find(id),slider=sliders.find(id);graph!=graphs.end()||slider!=sliders.end()){
+                // beatoraja graph: crop the image to a 0..1 rate; slider: move the image by rate*range pixels.
+                const bool isSlider=graph==graphs.end();
+                const J& def=isSlider?*slider->second:*graph->second;
+                const int rateType=integer(def[L"type"],isSlider?0:101);
+                callbacks.value=callback(def[L"value"]);
+                if(!isSlider&&rateType<0&&!callbacks.value){note("distribution graph is not supported");continue;}
+                if(!callbacks.value&&beatorajaRateSlot(rateType,isSlider)<0){
+                    note(std::string(isSlider?"slider":"graph")+" type "+std::to_string(rateType)+" is not supported");continue;
+                }
+                const auto sprite=atlas(def);
+                if(!sprite){note("graph or slider image outside source");continue;}
+                visual->kind=isSlider?BeatorajaLayer::Kind::Slider:BeatorajaLayer::Kind::Graph;
+                visual->atlases.push_back(*sprite);
+                visual->ref=rateType;
+                visual->direction=std::clamp(integer(def[L"angle"],isSlider?0:1),0,3);
+                visual->range=std::clamp(integer(def[L"range"]),-100000,100000);
+                callbacks.spriteTimer=callback(def[L"timer"]);
                 e.kind=ElementKind::Box;
             } else if(const auto set=sets.find(id);set!=sets.end()){
                 const auto& def=*set->second;
@@ -1106,7 +1303,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 callbacks.value=callback(def[L"value"]);
                 const bool decimal=def[L"fketa"].type!=T::Null||def[L"iketa"].type!=T::Null;
                 const auto ref=integer(def[L"ref"],-1);
-                const auto binding = entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref);
+                const auto binding = entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref,target);
                 if (!*binding&&!callbacks.value) { note("number ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
                 e.kind = ElementKind::Number;
                 e.binding = binding;
@@ -1142,6 +1339,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
                 if(const auto size=integer(def[L"size"]);size>0)e.textStyle.fontSize=std::clamp(size,1,256);
                 const int align = integer(def[L"align"], 0);
                 e.textStyle.align = align == 1 ? TextAlign::Center : align == 2 ? TextAlign::Right : TextAlign::Left;
+                textAnchor = align == 1 ? 0.5 : align == 2 ? 1.0 : 0.0;
             } else {
                 note("engine-drawn or unsupported object");
                 continue;
@@ -1166,6 +1364,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
             const auto place = [&](const Frame& f, double& x, double& y, double& w, double& h) {
                 x=f.x+offset.x;w=f.w+offset.w;h=f.h+offset.h;
                 if (w < 0) { x += w; w = -w; }
+                x -= w * textAnchor;
                 double bottom=f.y+offset.y;
                 if (h < 0) { bottom += h; h = -h; }
                 y = height - bottom - h;
@@ -1264,7 +1463,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits) noexcept
         if (screen.elements.empty() && !screen.playfield) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
         if (screen.playfield) for (auto& element : screen.elements)
             if (!element.afterPlayfield) element.afterPlayfield = false;
-        package.screens.emplace(ScreenKind::Play, std::move(screen));
+        package.screens.emplace(target, std::move(screen));
         result.loaded = loader.prepare(std::move(package));
     } catch (const detail::Failure& failure) {
         result.loaded = LoadResult{{}, failure.error};

@@ -509,7 +509,7 @@ private:
         }
     }
 
-    std::array<std::array<std::shared_ptr<Image>, notePartCount>, 8> laneImages_{};
+    std::array<std::array<std::shared_ptr<Image>, notePartCount>, 16> laneImages_{};
     std::array<std::array<std::shared_ptr<Image>,8>,4> markerImages_{};
     std::array<std::array<std::vector<std::unique_ptr<Image>>, 6>, 2> bodyExtra_{};   // [held][row]: body frames 2..n
     std::array<double, 2> bodyFps_{12, 12};

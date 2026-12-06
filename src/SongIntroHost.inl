@@ -160,7 +160,7 @@ double gLr2ResultKeyAt=-1;
 void loadLr2Result() {
  using namespace soluthm::skin::lr2;
  gLr2ResultScene.reset();
- if(gLr2ResultFile.empty()||gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
+ if(!lr2SlotActive(gLr2ResultFile)||gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
  const auto& chart=gCharts[gActiveChartIndex];
  auto data=lr2SongData(chart);
  auto& stats=data.numbers;

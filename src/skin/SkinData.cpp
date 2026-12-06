@@ -14,7 +14,28 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option>=160&&option<=164)value=state.keyMode==option-160;
     else if(option>=230&&option<=240)value=int(std::clamp(state.gauge,0.,100.))/10==option-230;
     else if(option>=241&&option<=246)value=state.judgement==option-241;
+    else if(option>=300&&option<=307)value=state.resultRank==option-300;
+    else if(option>=180&&option<=184)value=state.judgeRank==option-180;
+    else if(option>=200&&option<=207)value=state.playRank==option-200;
+    else if(option>=220&&option<=227)value=state.playRank==option-220;
+    else if(option>=2241&&option<=2246)value=(state.judgeExists>>(option-2241))&1;
     else switch(option){
+    case 80:value=!state.loaded;break;
+    case 81:value=state.loaded;break;
+    case 82:value=!state.replay;break;
+    case 83:value=false;break;
+    case 84:value=state.replay;break;
+    case 176:value=!state.bpmChange;break;
+    case 177:value=state.bpmChange;break;
+    // Stage file and back BMP images are not drawn by the skin, so skins take their "none" branch.
+    case 190:case 194:value=true;break;
+    case 191:case 195:value=false;break;
+    case 270:value=false;break; // lane cover being changed
+    case 290:value=false;break; // course mode
+    case 400:value=false;break; // constant (no hi-speed change) option
+    case 1080:value=state.practice;break;
+    case 90:value=state.resultRank>=0&&state.resultCleared;break;
+    case 91:value=state.resultRank>=0&&!state.resultCleared;break;
     case 30:value=!state.bgaExtended;break;
     case 31:value=state.bgaExtended;break;
     case 32:value=!state.autoplay;break;
@@ -72,21 +93,100 @@ constexpr BindingDefinition definitions[]{
     {BindingId::InfoNormalNotes,"songinformation.normalNotes",BindingType::Integer,8},
     {BindingId::InfoLongNotes,"songinformation.longNotes",BindingType::Integer,8},
     {BindingId::InfoDuration,"songinformation.duration",BindingType::Real,8},
-    {BindingId::SongSubtitle,"song.subtitle",BindingType::String,18},
+    {BindingId::SongSubtitle,"song.subtitle",BindingType::String,22},
     {BindingId::SummarySpeed,"summary.speed",BindingType::String,32},
     {BindingId::SummaryGauge,"summary.gauge",BindingType::String,32},
     {BindingId::SummaryAccuracy,"summary.accuracy",BindingType::String,32},
     {BindingId::SummaryVolume,"summary.volume",BindingType::String,32},
     {BindingId::SelectKeyMode,"select.keyMode",BindingType::String,1},
     {BindingId::PlayKeyGuide,"play.keyGuide",BindingType::Boolean,2},
-    {BindingId::SongFullTitle,"song.fullTitle",BindingType::String,2},
+    {BindingId::SongFullTitle,"song.fullTitle",BindingType::String,6},
     {BindingId::PlayMaxCombo,"play.maxCombo",BindingType::Integer,2},
     {BindingId::PlayExScore,"play.exScore",BindingType::Integer,2},
     {BindingId::PlayBeatorajaPoint,"play.beatorajaPoint",BindingType::Integer,2},
     {BindingId::PlayBeatorajaGauge,"play.beatorajaGauge",BindingType::Integer,2},
-    {BindingId::PlayMinBpm,"play.minBpm",BindingType::Integer,2},
-    {BindingId::PlayMaxBpm,"play.maxBpm",BindingType::Integer,2},
+    {BindingId::PlayMinBpm,"play.minBpm",BindingType::Integer,6},
+    {BindingId::PlayMaxBpm,"play.maxBpm",BindingType::Integer,6},
     {BindingId::PlayCurrentBpm,"play.currentBpm",BindingType::Integer,2},
+    {BindingId::ResultExScore,"result.exScore",BindingType::Integer,4},
+    {BindingId::ResultBeatorajaPoint,"result.beatorajaPoint",BindingType::Integer,4},
+    {BindingId::ResultPerfect,"result.perfect",BindingType::Integer,6},
+    {BindingId::ResultGreat,"result.great",BindingType::Integer,6},
+    {BindingId::ResultGood,"result.good",BindingType::Integer,6},
+    {BindingId::ResultBad,"result.bad",BindingType::Integer,6},
+    {BindingId::ResultPoor,"result.poor",BindingType::Integer,6},
+    {BindingId::ResultTotalNotes,"result.totalNotes",BindingType::Integer,6},
+    {BindingId::ResultRate,"result.rate",BindingType::Integer,4},
+    {BindingId::ResultRateDecimal,"result.rateDecimal",BindingType::Integer,4},
+    {BindingId::PlayElapsedMinute,"play.elapsedMinute",BindingType::Integer,2},
+    {BindingId::PlayElapsedSecond,"play.elapsedSecond",BindingType::Integer,2},
+    {BindingId::PlayRemainMinute,"play.remainMinute",BindingType::Integer,2},
+    {BindingId::PlayRemainSecond,"play.remainSecond",BindingType::Integer,2},
+    {BindingId::PlayLoadProgress,"play.loadProgress",BindingType::Integer,2},
+    {BindingId::PlayHiSpeed,"play.hiSpeed",BindingType::Integer,2},
+    {BindingId::PlayHiSpeedDecimal,"play.hiSpeedDecimal",BindingType::Integer,2},
+    {BindingId::PlayDuration,"play.duration",BindingType::Integer,2},
+    {BindingId::PlayDurationGreen,"play.durationGreen",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1312,"play.duration1312",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1313,"play.duration1313",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1314,"play.duration1314",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1315,"play.duration1315",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1316,"play.duration1316",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1317,"play.duration1317",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1318,"play.duration1318",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1319,"play.duration1319",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1320,"play.duration1320",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1321,"play.duration1321",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1322,"play.duration1322",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1323,"play.duration1323",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1324,"play.duration1324",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1325,"play.duration1325",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1326,"play.duration1326",BindingType::Integer,2},
+    {BindingId::PlayDurationRef1327,"play.duration1327",BindingType::Integer,2},
+    {BindingId::PlayLaneCover,"play.laneCover",BindingType::Integer,2},
+    {BindingId::PlayLift,"play.lift",BindingType::Integer,2},
+    {BindingId::PlayHidden,"play.hidden",BindingType::Integer,2},
+    {BindingId::PlayJudgeTiming,"play.judgeTiming",BindingType::Integer,2},
+    {BindingId::PlayMainBpm,"play.mainBpm",BindingType::Integer,2},
+    {BindingId::PlayGaugeDecimal,"play.gaugeDecimal",BindingType::Integer,2},
+    {BindingId::PlayRate,"play.rate",BindingType::Integer,2},
+    {BindingId::PlayRateDecimal,"play.rateDecimal",BindingType::Integer,2},
+    {BindingId::PlayEarlyPerfect,"play.earlyPerfect",BindingType::Integer,2},
+    {BindingId::PlayLatePerfect,"play.latePerfect",BindingType::Integer,2},
+    {BindingId::PlayEarlyGreat,"play.earlyGreat",BindingType::Integer,2},
+    {BindingId::PlayLateGreat,"play.lateGreat",BindingType::Integer,2},
+    {BindingId::PlayEarlyGood,"play.earlyGood",BindingType::Integer,2},
+    {BindingId::PlayLateGood,"play.lateGood",BindingType::Integer,2},
+    {BindingId::PlayEarlyBad,"play.earlyBad",BindingType::Integer,2},
+    {BindingId::PlayLateBad,"play.lateBad",BindingType::Integer,2},
+    {BindingId::PlayEarlyPoor,"play.earlyPoor",BindingType::Integer,2},
+    {BindingId::PlayLatePoor,"play.latePoor",BindingType::Integer,2},
+    {BindingId::PlayTotalEarly,"play.totalEarly",BindingType::Integer,2},
+    {BindingId::PlayTotalLate,"play.totalLate",BindingType::Integer,2},
+    {BindingId::PlayComboBreak,"play.comboBreak",BindingType::Integer,2},
+    {BindingId::PlayPoorMiss,"play.poorMiss",BindingType::Integer,2},
+    {BindingId::PlayBadPoorMiss,"play.badPoorMiss",BindingType::Integer,2},
+    {BindingId::PlayJudgeOffset,"play.judgeOffset",BindingType::Integer,2},
+    {BindingId::PlayBestExScore,"play.bestExScore",BindingType::Integer,2},
+    {BindingId::PlayTargetExScore,"play.targetExScore",BindingType::Integer,2},
+    {BindingId::PlayDiffBest,"play.diffBest",BindingType::Integer,2},
+    {BindingId::PlayDiffTarget,"play.diffTarget",BindingType::Integer,2},
+    {BindingId::PlayDiffNextRank,"play.diffNextRank",BindingType::Integer,2},
+    {BindingId::PlayTargetRate,"play.targetRate",BindingType::Integer,2},
+    {BindingId::PlayTargetRateDecimal,"play.targetRateDecimal",BindingType::Integer,2},
+    {BindingId::PlayNotesNormal,"play.notesNormal",BindingType::Integer,2},
+    {BindingId::PlayNotesLong,"play.notesLong",BindingType::Integer,2},
+    {BindingId::PlayNotesScratch,"play.notesScratch",BindingType::Integer,2},
+    {BindingId::PlayNotesBss,"play.notesBss",BindingType::Integer,2},
+    {BindingId::PlayNotesMine,"play.notesMine",BindingType::Integer,2},
+    {BindingId::ClockYear,"clock.year",BindingType::Integer,7},
+    {BindingId::ClockMonth,"clock.month",BindingType::Integer,7},
+    {BindingId::ClockDay,"clock.day",BindingType::Integer,7},
+    {BindingId::ClockHour,"clock.hour",BindingType::Integer,7},
+    {BindingId::ClockMinute,"clock.minute",BindingType::Integer,7},
+    {BindingId::ClockSecond,"clock.second",BindingType::Integer,7},
+    {BindingId::SongSubartist,"song.subartist",BindingType::String,6},
+    {BindingId::SongFullArtist,"song.fullArtist",BindingType::String,6},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));
@@ -141,8 +241,21 @@ const SkinValue& SkinDataSnapshot::value(BindingId id) const noexcept {
     static const SkinValue absent;
     const auto i=static_cast<std::size_t>(id);return active_&&i<values_.size()?values_[i]:absent;
 }
+int beatorajaRateSlot(int type,bool slider) noexcept {
+    using R=BeatorajaRate;
+    if(slider){
+        switch(type){case 4:return int(R::Cover1);case 5:return int(R::Cover2);case 6:return int(R::MusicProgress);default:return -1;}
+    }
+    switch(type){
+    case 101:return int(R::MusicProgress);case 102:return int(R::LoadProgress);
+    case 110:return int(R::Score);case 111:return int(R::ScoreNow);case 112:return int(R::BestNow);case 113:return int(R::Best);
+    case 114:return int(R::TargetNow);case 115:return int(R::Target);default:return -1;
+    }
+}
 void SkinDataProvider::clear() {
     for(auto& value:snapshot_.values_)value=std::monostate{};
+    snapshot_.rates_={};
+    snapshot_.graphs_={};
     snapshot_.active_=false;++snapshot_.revision_;seen_.reset();
 }
 void SkinDataProvider::beginFrame(ScreenKind screen) {

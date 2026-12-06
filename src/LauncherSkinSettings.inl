@@ -182,13 +182,29 @@ void createSkinSettings() {
         addSkinChoice(input,lane==0?4:2,lane==0?L"빨강":L"파랑");
         skinFields.push_back({input,L"NoteColors",L"Lane"+std::to_wstring(lane),lane==0?L"4":lane%2?L"7":L"2",{},{},false,true});
     }
+    // Beatoraja result skin (type 7): replaces only the result screen; empty keeps the package's result screen.
+    edit(L"Beatoraja 결과 스킨",35,486,430,80,L"Skin",L"BeatorajaResultPath",L"",0,0,false,true);
+    control(L"BUTTON",L"선택...",650,486,96,28,81,2,WS_TABSTOP);
+    control(L"BUTTON",L"해제",757,486,108,28,82,2,WS_TABSTOP);
     reloadSkinFields();
+}
+// Validates a Beatoraja file for the given screen with the same converter the game uses.
+bool beatorajaSkinReadable(const std::filesystem::path& path,soluthm::skin::ScreenKind screen){
+    return soluthm::skin::beatoraja::isBeatorajaSkin(path)&&bool(soluthm::skin::beatoraja::convert(path,{},screen).loaded);
+}
+void pickBeatorajaResultSkin(){
+    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return;
+    COMDLG_FILTERSPEC filter{L"Beatoraja 결과 스킨",L"*.json;*.luaskin"};dialog->SetFileTypes(1,&filter);dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_NOCHANGEDIR);
+    if(dialog->Show(window)!=S_OK)return;Microsoft::WRL::ComPtr<IShellItem> item;PWSTR value{};if(FAILED(dialog->GetResult(&item))||FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&value)))return;
+    const std::filesystem::path path(value);CoTaskMemFree(value);
+    if(!beatorajaSkinReadable(path,soluthm::skin::ScreenKind::Result)){message(L"Beatoraja 결과 스킨(type 7)을 읽을 수 없습니다. 기존 선택을 유지합니다.");return;}
+    SetWindowTextW(GetDlgItem(window,80),path.c_str());
 }
 void pickSkinAsset(bool skin){
     Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return;
     COMDLG_FILTERSPEC filter{skin?L"Soluthm / beatoraja 스킨":L"이미지",skin?L"*.semaskin;*.json;*.luaskin":L"*.png;*.jpg;*.jpeg;*.bmp"};dialog->SetFileTypes(1,&filter);dialog->SetOptions(FOS_FORCEFILESYSTEM|FOS_FILEMUSTEXIST|FOS_NOCHANGEDIR);
     if(dialog->Show(window)!=S_OK)return;Microsoft::WRL::ComPtr<IShellItem> item;PWSTR value{};if(FAILED(dialog->GetResult(&item))||FAILED(item->GetDisplayName(SIGDN_FILESYSPATH,&value)))return;
     const std::filesystem::path path(value);CoTaskMemFree(value);
-    if(skin){auto loaded=soluthm::skin::SkinLoader{}.load(path);if(!loaded){message(L"스킨을 읽을 수 없습니다. 기존 선택을 유지합니다.");return;}SetWindowTextW(GetDlgItem(window,60),path.c_str());refreshLauncherHitEffects();}
+    if(skin){const bool readable=soluthm::skin::beatoraja::isBeatorajaSkin(path)?beatorajaSkinReadable(path,soluthm::skin::ScreenKind::Play):bool(soluthm::skin::SkinLoader{}.load(path));if(!readable){message(L"스킨을 읽을 수 없습니다. 기존 선택을 유지합니다.");return;}SetWindowTextW(GetDlgItem(window,60),path.c_str());refreshLauncherHitEffects();}
     else {soluthm::SettingsGate gate(config);if(!gate.acquire()){message(L"게임을 종료한 뒤 이미지를 바꾸세요.");return;}ULONG_PTR token{};Gdiplus::GdiplusStartupInput startup;Gdiplus::GdiplusStartup(&token,&startup,nullptr);std::wstring name,error;const bool copied=copyUserBackgroundImage(path,base/L"Assets",name,error);Gdiplus::GdiplusShutdown(token);if(!copied){message(error);return;}SetWindowTextW(GetDlgItem(window,67),name.c_str());select(GetDlgItem(window,64),3);}
 }

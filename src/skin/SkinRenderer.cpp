@@ -112,6 +112,8 @@ struct SkinRenderer::Impl {
         SkinValue luaValue;
         std::vector<ComPtr<ID2D1Bitmap>> atlasBitmaps;
         int imageIndex{};
+        double rate{}; // beatoraja graph/slider fraction 0..1
+        std::uint64_t graphRevision{};
         COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
         bms::ui::Anchors anchors;bool gearLayouts{};
     };
@@ -250,6 +252,42 @@ struct SkinRenderer::Impl {
             const auto index=static_cast<std::size_t>(layer.imageIndex);
             const auto& atlas=style.atlases[index];
             cell(index,destination,animationFrame(atlas,atlas.columns*atlas.rows,atlasAge(atlas)),opacity);
+            break;
+        }
+        case BeatorajaLayer::Kind::Distribution: {
+            if(layer.atlasBitmaps.size()<3)break;
+            if(style.background)draw(layer.atlasBitmaps[2].Get(),destination,D2D1::RectF(0,0,1,1),opacity*.8f);
+            if(auto* image=layer.atlasBitmaps[0].Get()){
+                const double reveal=style.cycle>0?std::clamp(sceneAge/style.cycle,0.,1.):1.;
+                const auto size=image->GetSize();
+                auto region=destination;region.width*=reveal;
+                if(reveal>0)draw(image,region,D2D1::RectF(0,0,float(size.width*reveal),size.height),opacity);
+            }
+            if(style.ref<3&&layer.rate>0) // current play position
+                draw(layer.atlasBitmaps[1].Get(),{destination.x+destination.width*layer.rate-1,destination.y,2,destination.height},
+                     D2D1::RectF(0,0,1,1),opacity);
+            break;
+        }
+        case BeatorajaLayer::Kind::Graph:
+        case BeatorajaLayer::Kind::Slider: {
+            const auto& atlas=style.atlases.front();
+            const unsigned index=animationFrame(atlas,atlas.columns*atlas.rows,atlasAge(atlas));
+            auto crop=atlas.cell;
+            crop.x+=(index%atlas.columns)*crop.width;crop.y+=(index/atlas.columns)*crop.height;
+            auto region=destination;
+            if(style.kind==BeatorajaLayer::Kind::Slider){
+                // beatoraja angle 0 up, 1 right, 2 down, 3 left (screen y grows downward here).
+                const double offset=layer.rate*style.range;
+                if(style.direction==0)region.y-=offset;else if(style.direction==1)region.x+=offset;
+                else if(style.direction==2)region.y+=offset;else region.x-=offset;
+            }else{
+                if(layer.rate<=0)break;
+                if(style.direction==1){ // grows upward from the bottom edge
+                    const double cut=crop.height*(1-layer.rate);crop.y+=cut;crop.height-=cut;
+                    const double height=region.height*layer.rate;region.y+=region.height-height;region.height=height;
+                }else{crop.width*=layer.rate;region.width*=layer.rate;}
+            }
+            draw(layer.atlasBitmaps.front().Get(),region,rect(crop),opacity);
             break;
         }
         case BeatorajaLayer::Kind::Digits: {
@@ -408,6 +446,32 @@ struct SkinRenderer::Impl {
                     if(const auto* n=std::get_if<std::int64_t>(value))
                         index=static_cast<int>(std::clamp(*n,std::int64_t(-1),std::int64_t(INT32_MAX)));
                     if(std::exchange(layer.imageIndex,index)!=index)contentChanged(layer);
+                }
+                if(imported.kind==BeatorajaLayer::Kind::Distribution&&snapshot&&layer.atlasBitmaps.size()==3){
+                    const auto& image=snapshot->beatorajaGraph(imported.ref);
+                    if(image.revision!=layer.graphRevision){
+                        layer.graphRevision=image.revision;
+                        layer.atlasBitmaps[0].Reset();
+                        const auto limit=target->GetMaximumBitmapSize();
+                        if(image.pixels&&image.width&&image.height&&image.width<=limit&&image.height<=limit&&
+                           image.pixels->size()>=std::size_t(image.width)*image.height)
+                            (void)target->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels->data(),image.width*4,
+                                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),
+                                &layer.atlasBitmaps[0]);
+                        contentChanged(layer);
+                    }
+                    const double progress=imported.ref<3?snapshot->beatorajaRate(101,false).value_or(0.):0.;
+                    if(std::abs(std::exchange(layer.rate,progress)-progress)>1e-4)contentChanged(layer);
+                }
+                if(imported.kind==BeatorajaLayer::Kind::Graph||imported.kind==BeatorajaLayer::Kind::Slider){
+                    double rate=0;
+                    if(e.lua&&e.lua->value){
+                        if(const auto* real=std::get_if<double>(&layer.luaValue))rate=*real;
+                        else if(const auto* n=std::get_if<std::int64_t>(&layer.luaValue))rate=double(*n);
+                    }else if(snapshot)
+                        rate=snapshot->beatorajaRate(imported.ref,imported.kind==BeatorajaLayer::Kind::Slider).value_or(0.);
+                    rate=std::isfinite(rate)?std::clamp(rate,0.,1.):0.;
+                    if(std::abs(std::exchange(layer.rate,rate)-rate)>1e-6)contentChanged(layer);
                 }
             }
             HUD_SCOPE_IF(HudUpdate,layer.element.binding=="play.judgementCombo");
@@ -577,7 +641,8 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         for(std::size_t elementIndex=0;elementIndex<layout.elements.size();++elementIndex) {
             auto e=layout.elements[elementIndex];
             if(screen==ScreenKind::Play&&e.id=="play-bga-viewport")continue;
-            if(screen==ScreenKind::Play&&e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
+            // Native skins only: imported (beatoraja) layouts are absolute and never follow the engine gear.
+            if(screen==ScreenKind::Play&&!e.beatoraja&&e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
                 const auto& center=e.extensions[L"gearLayouts"][L"center"];
                 const double x=center[L"x"].num(e.x)+e.width/2,y=center[L"y"].num(e.y);
                 if(x>=682&&x<=1238&&y>=0&&y<1080){e.extensions.type=bms::JsonValue::Type::Object;auto& follow=e.extensions.object[L"followGear"];follow.type=bms::JsonValue::Type::Boolean;follow.boolean=true;}
@@ -588,6 +653,14 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 layer.text=e.beatoraja->kind==BeatorajaLayer::Kind::Digits;
                 if(layer.text)layer.binding=SkinBindingResolver::compile(e,screen,next->diagnostics);
                 for(const auto& atlas:e.beatoraja->atlases)layer.atlasBitmaps.push_back(atlasBitmap(atlas));
+                if(e.beatoraja->kind==BeatorajaLayer::Kind::Distribution){
+                    // [0] chart image (uploaded on revision change), [1] white position line, [2] black backdrop.
+                    layer.atlasBitmaps.resize(3);
+                    const auto props=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+                    const std::uint32_t white=0xffffffffu,black=0xff000000u;
+                    check(target->CreateBitmap(D2D1::SizeU(1,1),&white,4,props,&layer.atlasBitmaps[1]),e.id,"Cannot create graph line");
+                    check(target->CreateBitmap(D2D1::SizeU(1,1),&black,4,props,&layer.atlasBitmaps[2]),e.id,"Cannot create graph backdrop");
+                }
                 next->layers.push_back(std::move(layer));++next->stats.imageLayers;continue;
             }
             const bool isText=e.kind==ElementKind::Text||e.kind==ElementKind::Number;
@@ -627,7 +700,10 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 next->layers.push_back(std::move(layer));++next->stats.textLayers;continue;
             }
             if(e.kind==ElementKind::Box) {
-                const std::uint32_t pixel=0xff000000u|(unsigned(e.tint.r)<<16)|(unsigned(e.tint.g)<<8)|e.tint.b;
+                // beatoraja reserved boxes are tinted at draw time, so their pixel stays pure black or white.
+                const int fill=e.beatoraja?e.beatoraja->fill:0;
+                const std::uint32_t pixel=fill==1?0xff000000u:fill==2?0xffffffffu:
+                    0xff000000u|(unsigned(e.tint.r)<<16)|(unsigned(e.tint.g)<<8)|e.tint.b;
                 Impl::Layer layer;layer.element=e;layer.destination={e.x,e.y,e.width,e.height};layer.source=D2D1::RectF(0,0,1,1);
                 check(target->CreateBitmap(D2D1::SizeU(1,1),&pixel,4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&layer.bitmap),e.id,"Cannot create box");
                 next->layers.push_back(std::move(layer));continue;
@@ -821,6 +897,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             }
         }
         const auto drawBitmap=[&](const SkinRect& destination,float opacity,D2D1_BITMAP_INTERPOLATION_MODE interpolation){
+            if(!layer.bitmap)return; // e.g. an empty text raster; D2D dereferences a null bitmap
             if(layer.rounded){auto params=D2D1::LayerParameters();params.geometricMask=layer.rounded.Get();params.maskTransform=D2D1::Matrix3x2F::Scale(float(destination.width/layer.roundedWidth),float(destination.height/layer.roundedHeight))*D2D1::Matrix3x2F::Translation(float(destination.x),float(destination.y));t->PushLayer(params,layer.roundedLayer.Get());}
             t->DrawBitmap(layer.bitmap.Get(),rect(destination),opacity,interpolation,&source);
             if(layer.rounded)t->PopLayer();
@@ -857,7 +934,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         std::optional<D2D1_RECT_F> cover;
         const auto base=layerBase(layer,anchors,cover);
         HUD_SCOPE_IF(HudLayer,foreground);
-        if(impl_->screen==ScreenKind::Play&&!layer.hud&&!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
+        if(impl_->screen==ScreenKind::Play&&!imported&&!layer.hud&&!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
             const auto& gear=impl_->gear;
             auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];
             if(layout.type==bms::JsonValue::Type::Object){d.x+=layout[L"x"].num(e.x)-e.x;d.y+=layout[L"y"].num(e.y)-e.y;}
@@ -877,7 +954,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         }
         double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity,dw=e.width,dh=e.height;
         double red=e.tint.r/255.,green=e.tint.g/255.,blue=e.tint.b/255.;
-        if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(hasModeGeometry){ax+=modeGeometry[L"x"].num(e.x)-e.x;ay+=modeGeometry[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
+        if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud&&!imported){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(hasModeGeometry){ax+=modeGeometry[L"x"].num(e.x)-e.x;ay+=modeGeometry[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
 
         if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const auto anchorView=bms::ui::viewport(impl_->anchorWidth,impl_->anchorHeight,impl_->resolution.width,impl_->resolution.height);const double anchorScale=anchorView.scale;const double ox=bms::ui::anchorOffset(anchors.x,anchorView.extraX),oy=bms::ui::anchorOffset(anchors.y,anchorView.extraY);ax=layer.hud?(impl_->anchorX-ox)/anchorScale-impl_->resolution.width/2:(impl_->anchorX-ox)/anchorScale-e.width/2-e.x;ay=(impl_->anchorY-oy)/anchorScale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}
         { HUD_SCOPE_IF(Animations,foreground);

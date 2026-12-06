@@ -235,6 +235,9 @@ struct SelectFrame {
     double hiSpeed=1;
     int judgeTiming{},laneCover{},autoJudge{},screenMode{};
     int laneHidden{}; // HIDDEN cover percent (0 off)
+    bool lift{};       // LIFT on: the judge line raised
+    // HID+/SUD+ state: 0 off, 1 hidden, 2 sudden, 3 hid+sud, 4 lift, 5 sud+lift.
+    int laneOptionState() const noexcept {return lift?(laneCover>0?5:4):(laneHidden>0?1:0)+(laneCover>0?2:0);}
     // HI-SPEED FIX: 0 off, 1 start, 2 max, 3 main, 4 min BPM, 5 constant.
     int hiSpeedFix{};
     bool bgaEnabled=true,scoreGraph=true,bgaExtended{},bgaAutoOnly{};
