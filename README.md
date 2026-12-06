@@ -28,6 +28,7 @@ Bring your own charts. The download contains no songs. Soluthm reads `.bms`, `.b
 | Space | Open settings |
 | F2 / F5 | Add a song folder / Rescan the library |
 | F6 / F7 | Replay your best run / Replay your most recent run |
+| F10 | Open Internet Ranking for the selected chart |
 
 ### During play
 
@@ -39,6 +40,10 @@ Bring your own charts. The download contains no songs. Soluthm reads `.bms`, `.b
 | Esc | Pause |
 
 To change key bindings or audio levels, press **Space** on the song select screen.
+
+## Internet Ranking
+
+Connect to a self-hosted Soluthm IR server with a participant token. Press **F10** on song select to look up a chart or on the result screen to submit your score. See the [server and player guide (Korean)](docs/InternetRanking.md).
 
 ## LR2 skins
 

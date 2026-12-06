@@ -56,6 +56,7 @@ int runPlayerLoop() {
             if (gRmlSettingsHost.owns(message.hwnd) || gRmlSettingsPage.owns(message.hwnd)) {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
+            if (handleInternetRankingShortcut(message)) continue;
             if (handleControlMessage(message)) continue;
             if (gSettingsWindow && !gCapturingBindings && message.message == WM_KEYDOWN && message.wParam == VK_F9) {
                 SendMessageW(gSettingsWindow, WM_KEYDOWN, VK_F9, message.lParam); continue;

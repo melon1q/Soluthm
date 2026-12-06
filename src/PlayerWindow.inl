@@ -375,7 +375,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         releaseControls();
         gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
         for(int lane=0;lane<16;++lane)releaseLaneInput(lane,false,false); // not a release the player made
-        if (gShowingResult && GetFocus() != gResultNext) {
+        if (gShowingResult && !gIrDialogOpen && GetFocus() != gResultNext) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             if(!gLr2ResultScene)
 #endif

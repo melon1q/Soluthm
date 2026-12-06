@@ -119,6 +119,11 @@ void finishPlayback() {
     gShowingResult = true;
     enterBeatorajaResultSkin();
     gResultRetryKey = 0;
+    gIrResult.reset();
+    if (playSavesRecord() && !gPlayAbandoned && !gAutoJudgeUsedThisPlay && gChartOptions.rate == 1.0 &&
+        playJudgementProfile() == JudgementProfile::Normal) {
+        gIrResult = bms::ir::Score{gResultScore.exScore(), gResultScore.value()};
+    }
     // beatoraja: playstop when the play is quit, otherwise clear / fail as the result opens.
     auto resultSound = bms::SystemSound::ResultFail;
     {

@@ -1,0 +1,11 @@
+#pragma once
+
+#define IDD_INTERNET_RANKING 2400
+#define IDC_IR_CHART 2401
+#define IDC_IR_ADDRESS 2402
+#define IDC_IR_TOKEN 2403
+#define IDC_IR_REFRESH 2404
+#define IDC_IR_SUBMIT 2405
+#define IDC_IR_LIST 2406
+#define IDC_IR_OWN 2407
+#define IDC_IR_STATUS 2408

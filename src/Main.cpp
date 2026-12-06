@@ -118,6 +118,8 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "GaugeTrialOptions.h"
 #include "ResultScore.h"
 #include "PlayRecordStore.h"
+#include "InternetRanking.h"
+#include "InternetRankingDialogIds.h"
 #include "PracticeMode.h"
 #include "AutoPlay.h"
 #include "PracticePreview.h"
@@ -201,7 +203,7 @@ int gBenchmarkRepeat = 2, gBenchmarkPlays = 0;bool gBenchmarkExit = true, gBench
 std::filesystem::path gBenchmarkChart;
 
 constexpr int ID_OPEN = 1001;
-constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [1·3·5·7번 건반] 플레이·연습·오토·리플레이   [Q / W] 옵션   [F2] 다시 검색   설정: SETTINGS 폴더";
+constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [1·3·5·7번 건반] 플레이·연습·오토·리플레이   [Q / W] 옵션   [F2] 다시 검색   [F10] IR   설정: SETTINGS 폴더";
 constexpr int IDI_APP_ICON = 1;
 constexpr int ID_PLAY = 1003;
 constexpr int ID_RESCAN = 1004;
@@ -846,6 +848,7 @@ bool gPlaying = false;
 bool gPaused{};
 bool gShowingResult = false;
 ResultFade gResultFade;
+std::optional<bms::ir::Score> gIrResult;
 constexpr UINT_PTR ID_RESULT_FADE = 0xB503;
 std::vector<uint32_t> gResultFadePixels;
 int gResultFadeWidth{}, gResultFadeHeight{};
@@ -4467,6 +4470,7 @@ void leaveResult() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "Lr2SelectHost.inl"
 #endif
+#include "InternetRankingHost.inl"
 #include "PlayBgaViewport.inl"
 
 #include "ScreenRender.inl"
