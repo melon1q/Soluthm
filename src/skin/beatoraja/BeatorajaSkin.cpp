@@ -1654,6 +1654,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             ++index;
         }
         if (screen.elements.empty() && !screen.playfield) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
+        if (screen.playfield) for (auto& element : screen.elements)
+            if (!element.afterPlayfield) element.afterPlayfield = false;
         // Play skins state how long the fail shutters (close, timer 3) and the clear fade (fadeout, timer 2)
         // run before the next scene; the host holds the result screen for that long.
         // Decide skins add scene (when timer 2 starts by itself) and input (when keys are accepted).
