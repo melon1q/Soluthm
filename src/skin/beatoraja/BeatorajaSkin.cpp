@@ -1548,8 +1548,23 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             if (e.width <= 0 || e.height <= 0) { note("zero-size destination"); continue; }
             if (bga) {
                 if (first.a <= 0) { note("invisible first BGA destination"); continue; }
-                if (keyframes.size() > 1 || first.angle != 0 || first.a != 255)
-                    note("BGA uses only its first destination rectangle");
+                if (std::any_of(keyframes.begin(), keyframes.end(), [](const Frame& f) { return f.angle != 0 || f.a != 255; }))
+                    note("BGA rotation and transparency are not supported");
+                if (keyframes.size() > 1) {
+                    // Moving BGA: the host interpolates these rectangles on the play clock (playBgaViewport).
+                    J list; list.type = T::Array;
+                    for (const auto& f : keyframes) {
+                        if (list.array.size() >= 256) break;
+                        double x, y, w, h; place(f, x, y, w, h);
+                        J key; key.type = T::Array;
+                        for (const double v : {f.time / 1000.0, x, y, w, h}) { J n; n.type = T::Number; n.number = v; key.array.push_back(n); }
+                        list.array.push_back(std::move(key));
+                    }
+                    e.extensions.type = T::Object;
+                    e.extensions.object[L"bgaFrames"] = std::move(list);
+                    J loop; loop.type = T::Number; loop.number = integer(destination[L"loop"], -1) / 1000.0;
+                    e.extensions.object[L"bgaLoop"] = loop;
+                }
                 e.opacity = 0;
                 screen.elements.push_back(std::move(e));
                 hasBgaViewport = true;

@@ -91,6 +91,7 @@ public:
         images_ = {};
         laneImages_ = {};
         laneFrames_ = {};
+        markerFrames_ = {};
         markerImages_={};
         bodyExtra_ = {};
         bodyFps_ = {12, 12};
@@ -110,6 +111,7 @@ public:
         std::uint64_t remainingBytes = 64ull << 20;
         std::set<std::string> used;
         laneFrames_ = {};
+        markerFrames_ = {};
         using Slot=std::pair<PlayNoteImage,std::shared_ptr<Image>*>;
         std::vector<Slot> slots;
         for(std::size_t lane=0;lane<lanes.size();++lane)
@@ -130,7 +132,21 @@ public:
                 }
         for(std::size_t kind=0;kind<field.markers.size();++kind)
             for(std::size_t i=0;i<field.markers[kind].size()&&i<markerImages_[kind].size();++i)
-                slots.emplace_back(field.markers[kind][i].image,&markerImages_[kind][i]);
+            {
+                const auto& image=field.markers[kind][i].image;
+                slots.emplace_back(image,&markerImages_[kind][i]);
+                const unsigned count=std::min(64u,image.columns*image.rows);
+                if(count>1&&image.cycle>0){
+                    auto& animated=markerFrames_[kind][i];
+                    animated.frames.resize(count);animated.cycle=image.cycle;
+                    for(unsigned frame=0;frame<count;++frame){
+                        auto cell=image;
+                        cell.source.x+=(frame%image.columns)*image.source.width;
+                        cell.source.y+=(frame/image.columns)*image.source.height;
+                        slots.emplace_back(cell,&animated.frames[frame]);
+                    }
+                }
+            }
         for(const auto& slot:slots)used.insert(slot.first.resource);
         for (const auto& id : used) {
             try {
@@ -288,6 +304,11 @@ public:
         for(const auto& group:markerImages_)for(const auto& image:group)
             if(image&&!image->gpuBitmap)target->CreateBitmap(D2D1::SizeU(image->width,image->height),image->pixels,
                 image->width*4,properties,&image->gpuBitmap);
+        for (const auto& group : markerFrames_)
+            for (const auto& part : group)
+                for (const auto& image : part.frames)
+                    if (image&&!image->gpuBitmap) target->CreateBitmap(D2D1::SizeU(image->width, image->height), image->pixels,
+                        image->width * 4, properties, &image->gpuBitmap);
         for (const auto& lane : laneFrames_)
             for (const auto& part : lane)
                 for (const auto& image : part.frames)
@@ -317,6 +338,9 @@ public:
         for (const auto& lane : laneFrames_)
             for (const auto& part : lane)
                 for (const auto& image : part.frames) if (image) image->gpuBitmap.Reset();
+        for (const auto& group : markerFrames_)
+            for (const auto& part : group)
+                for (const auto& image : part.frames) if (image) image->gpuBitmap.Reset();
         for (const auto& kind : bodyExtra_)
             for (const auto& frames : kind)
                 for (const auto& image : frames) image->gpuBitmap.Reset();
@@ -326,7 +350,16 @@ public:
     double bodyFps(bool held = false) const { return bodyFps_[held ? 1 : 0]; }
     // Clock for beatoraja note sprite animation (seconds since the scene began).
     void setAnimationTime(double seconds) noexcept { animationSeconds_ = seconds; }
-    const Image* marker(std::size_t kind,std::size_t index) const noexcept {return markerImages_[kind][index].get();}
+    const Image* marker(std::size_t kind,std::size_t index) const noexcept {
+        if(const auto* frame=animatedFrame(markerFrames_[kind][index]))return frame;
+        return markerImages_[kind][index].get();
+    }
+    const Image* animatedFrame(const auto& animated) const noexcept {
+        if(animated.frames.empty()||animated.cycle<=0)return nullptr;
+        const auto count=animated.frames.size();
+        const auto frame=std::min(count-1,static_cast<std::size_t>(std::fmod(std::max(0.0,animationSeconds_),animated.cycle)*count/animated.cycle));
+        return animated.frames[frame].get();
+    }
 
     bool empty() const {
         for (const auto& group : images_)
@@ -546,6 +579,7 @@ private:
     // Beatoraja animated note parts: every frame (frame 0 is also in laneImages_) and the loop length.
     struct LaneFrames {std::vector<std::shared_ptr<Image>> frames;double cycle{};};
     std::array<std::array<LaneFrames, notePartCount>, 16> laneFrames_{};
+    std::array<std::array<LaneFrames,8>,4> markerFrames_{};
     double animationSeconds_{};
     std::array<std::array<std::shared_ptr<Image>,8>,4> markerImages_{};
     std::array<std::array<std::vector<std::unique_ptr<Image>>, 6>, 2> bodyExtra_{};   // [held][row]: body frames 2..n
