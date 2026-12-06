@@ -169,8 +169,55 @@ void verify(Surface& surface,const Bytes& pixels) {
     require(pixels[0]==0&&pixels[1]==0&&pixels[2]==0,"contain margin not preserved");
 }
 }
+// A beatoraja play skin at 1920x1080 mid-play (7KEY, NORMAL gauge, some judgements), written to a PNG.
+void renderBeatorajaPlay(const std::filesystem::path& skin,const std::filesystem::path& png) {
+    SkinApplication application;
+    if(const auto error=application.load(skin,1920,1080)){std::cerr<<error->message<<"\n";require(false,"beatoraja skin load failed");}
+    application.enterScreen(ScreenKind::Play);
+    for(const int timer:{40,41})application.setBeatorajaTimer(timer,true);
+    SkinDataProvider data;
+    const auto frame=[&]{
+        data.beginFrame(ScreenKind::Play);
+        data.set(BindingId::PlayExScore,std::int64_t(54));data.set(BindingId::PlayBeatorajaPoint,std::int64_t(12071));
+        data.set(BindingId::PlayCombo,std::int64_t(12));data.set(BindingId::PlayMaxCombo,std::int64_t(37));
+        data.set(BindingId::PlayCurrentBpm,std::int64_t(262));data.set(BindingId::PlayMinBpm,std::int64_t(262));data.set(BindingId::PlayMaxBpm,std::int64_t(262));
+        data.set(BindingId::PlayBeatorajaGauge,std::int64_t(2));
+        data.set(BindingId::ResultPerfect,std::int64_t(15));data.set(BindingId::ResultGreat,std::int64_t(24));data.set(BindingId::ResultGood,std::int64_t(10));
+        data.set(BindingId::ResultBad,std::int64_t(7));data.set(BindingId::ResultPoor,std::int64_t(255));data.set(BindingId::ResultTotalNotes,std::int64_t(1000));
+        data.set(BindingId::PlayElapsedMinute,std::int64_t(0));data.set(BindingId::PlayElapsedSecond,std::int64_t(30));
+        data.set(BindingId::PlayRemainMinute,std::int64_t(0));data.set(BindingId::PlayRemainSecond,std::int64_t(56));
+        BeatorajaPlayState state;
+        state.keyMode=0;state.difficulty=1;state.gaugeType=2;state.gauge=2;state.border=80;state.loaded=true;state.judgeRank=2;
+        data.setBeatorajaPlay(state);
+        data.setBeatorajaRate(BeatorajaRate::MusicProgress,.3);data.setBeatorajaRate(BeatorajaRate::LoadProgress,1);
+        data.endFrame();
+    };
+    Surface gpu(1920,1080,D3D_DRIVER_TYPE_WARP,true);
+    for(int step=0;step<60;++step){ // let entry animations settle (about 6 s of skin time)
+        frame();
+        require(application.prepareGpu(gpu.target.Get(),data.snapshot()),"beatoraja prepare failed");
+        Sleep(100);
+    }
+    gpu.target->BeginDraw();gpu.target->Clear(D2D1::ColorF(0,0,0,1));
+    require(application.drawGpuAll(1920,1080),"beatoraja draw failed");
+    hr(gpu.target->EndDraw());
+    gpu.context->CopyResource(gpu.staging.Get(),gpu.texture.Get());
+    D3D11_MAPPED_SUBRESOURCE m{};hr(gpu.context->Map(gpu.staging.Get(),0,D3D11_MAP_READ,0,&m));
+    Bytes pixels(std::size_t(1920)*1080*4);
+    for(unsigned y=0;y<1080;++y)std::copy_n(static_cast<const BYTE*>(m.pData)+std::size_t(y)*m.RowPitch,1920*4,pixels.data()+std::size_t(y)*1920*4);
+    gpu.context->Unmap(gpu.staging.Get(),0);
+    for(std::size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
+    save(png,pixels,1920,1080);
+}
 int wmain(int argc,wchar_t** argv) {
     try {
+        if(argc==4&&std::wstring_view(argv[1])==L"--beatoraja-play"){
+            hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
+            renderBeatorajaPlay(argv[2],argv[3]);
+            std::wcout<<L"rendered: "<<argv[3]<<L"\n";
+            CoUninitialize();
+            return 0;
+        }
         if(argc<3)throw std::runtime_error("Usage: SoluthmSkinRenderTests package.semaskin output-directory [--hardware]");
         hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
         struct Apartment {~Apartment(){CoUninitialize();}} apartment;

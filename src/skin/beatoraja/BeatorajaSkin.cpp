@@ -1124,7 +1124,6 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                     if(child.type!=T::Object||destinations.size()>=limits.elements)return;
                     auto& ops=child.object[L"op"];ops.type=T::Array;
                     ops.array.insert(ops.array.end(),parent[L"op"].array.begin(),parent[L"op"].array.end());
-                    if(parent[L"draw"].type==T::Boolean&&!parent[L"draw"].boolean)return;
                     if(child[L"timer"].type==T::Null){
                         if(parent[L"timer"].type!=T::Null)child.object[L"timer"]=parent[L"timer"];
                         else {auto& timer=child.object[L"timer"];timer.type=T::Number;timer.number=46;}
@@ -1161,7 +1160,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const auto callback=[&](const J& value){return package.lua?luaCallback(value):0;};
             if(entry.parentDraw)callbacks.conditions.push_back(entry.parentDraw);
             if(const auto draw=callback(destination[L"draw"]);draw)callbacks.conditions.push_back(draw);
-            if(destination[L"draw"].type==T::Boolean&&!destination[L"draw"].boolean)continue;
+            // A plain boolean `draw` (e.g. `not someFunction` -> false) is ignored by beatoraja's loader, not a hide.
             for (const auto& op : destination[L"op"].array) {
                 if(const auto fn=callback(op);fn){callbacks.conditions.push_back(fn);continue;}
                 const int value = integer(op);
@@ -1319,6 +1318,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                     visual->kind=BeatorajaLayer::Kind::Digits;
                     visual->atlases.push_back(*digitAtlas);
                     visual->digits=digits;visual->align=align;visual->padding=integer(def[L"zeropadding"],integer(def[L"padding"]));
+                    e.numberFormat.minDigits=0; // the digit layer fills leading positions itself (see SkinRenderer)
                     visual->spacing=std::clamp(def[L"space"].num(),-10000.,10000.);
                     visual->gain=std::clamp(def[L"gain"].num(1),-1e6,1e6);
                     visual->signedDigits=def[L"isSignvisible"].boolean;
@@ -1452,6 +1452,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 setNumber(L"beatorajaFirstFrame", first.time / 1000.0);
                 setNumber(L"beatorajaLastFrame", duration);
                 setNumber(L"beatorajaLoopStart", integer(destination[L"loop"]) / 1000.0);
+                auto& source = e.extensions.object[L"beatorajaId"]; // the skin's object id, for diagnostics
+                source.type = T::String;
+                source.string = id;
             }
             // Preserve the note object's position in destination order for both render paths.
             if (screen.playfield) e.afterPlayfield = true;

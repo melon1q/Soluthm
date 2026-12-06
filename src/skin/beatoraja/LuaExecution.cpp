@@ -541,6 +541,9 @@ private:
         if(id>=900&&id<1000)value=vm.options_.contains(id);
         else if(id>-1000&&id<=-900)value=!vm.options_.contains(-id);
         else if(vm.snapshot_&&id!=INT_MIN)value=beatorajaOption(vm.snapshot_->beatorajaPlay(),id).value_or(false);
+        // The skin is built once, before any chart is known; beatoraja builds it per chart. Answer the
+        // chart-type branch skins pick between at load (172 NO_LN / 173 LN) as "no LN" so one is always built.
+        else if(!vm.snapshot_&&id==172)value=true;
         else if(const auto* flag=std::get_if<bool>(&vm.stateValue(stringArg(l))))value=*flag;
         lua_pushboolean(l,value);return 1;
     }
