@@ -5,14 +5,16 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace bms {
 struct JsonValue {
     enum class Type { Null,Number,String,Boolean,Array,Object } type=Type::Null;
     double number{};bool boolean{};std::wstring string;
-    std::vector<JsonValue> array;std::map<std::wstring,JsonValue> object;
-    const JsonValue& operator[](const std::wstring& key) const {static const JsonValue missing;const auto i=object.find(key);return i==object.end()?missing:i->second;}
+    // std::less<> lets lookups by literal or view skip building a temporary std::wstring (per-frame skin paths).
+    std::vector<JsonValue> array;std::map<std::wstring,JsonValue,std::less<>> object;
+    const JsonValue& operator[](std::wstring_view key) const {static const JsonValue missing;const auto i=object.find(key);return i==object.end()?missing:i->second;}
     double num(double fallback=0) const {return type==Type::Number?number:fallback;}
     std::wstring str(const std::wstring& fallback=L"") const {return type==Type::String?string:fallback;}
 };

@@ -12,7 +12,9 @@
 #include <ctime>
 #include <string>
 #include <exception>
+#include <map>
 #include <set>
+#include <stdexcept>
 
 double soluthm::skin::BeatorajaTimerAges::age(int id) const noexcept {
     const auto it=std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),id);
@@ -70,11 +72,17 @@ public:
         snapshot_=snapshot;
         sceneSeconds_=sceneSeconds;
         ages_=ages;
+        ++frame_; // results computed in an earlier frame are stale from here on
         if(!disabled_)startBudget(100000,std::chrono::milliseconds(2));
     }
 
     SkinValue evaluate(int callback) noexcept override {
         if(disabled_||callback<=0||std::size_t(callback)>refs_.size())return {};
+        // A callback's inputs (snapshot, scene time, timer ages) are fixed for the frame, so many layers sharing
+        // one function (e.g. a judge parent's draw, a common CUSTOM.OP helper) run it once per frame.
+        const auto slot=std::size_t(callback)-1;
+        if(cacheFrame_.size()!=refs_.size()){cacheFrame_.assign(refs_.size(),0);cache_.assign(refs_.size(),{});}
+        if(cacheFrame_[slot]==frame_&&frame_!=0)return cache_[slot];
         if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return {};}
         auto* l=lua_.get();
         lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
@@ -95,9 +103,9 @@ public:
                 std::size_t size{};
                 const auto* text=lua_tolstring(l,-1,&size);
                 if(size<=8192){
-                    std::string value(text,size);
-                    (void)detail::wide(value,"Lua callback");
-                    out=std::move(value);
+                    if(size>0&&MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text,int(size),nullptr,0)==0)
+                        throw std::runtime_error("invalid UTF-8");
+                    out=std::string(text,size);
                 }
                 break;
             }
@@ -105,6 +113,7 @@ public:
         } catch(...) {disable("Invalid Lua callback result");}
         lua_pop(l,1);
         if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return {};}
+        cacheFrame_[slot]=frame_;cache_[slot]=out;
         return out;
     }
 
@@ -427,9 +436,15 @@ private:
         case LUA_TBOOLEAN:result.type=T::Boolean;result.boolean=lua_toboolean(l,index)!=0;break;
         case LUA_TFUNCTION:{
             if(!config_)break;
+            // The same Lua function used by several destinations gets one id, so its per-frame result is shared.
+            if(const auto known=functionIds_.find(lua_topointer(l,index));known!=functionIds_.end()){
+                J id;id.type=T::Number;id.number=double(known->second);
+                result.type=T::Object;result.object.emplace(callbackKey,std::move(id));break;
+            }
             if(refs_.size()>=16384)detail::fail(ErrorCode::LimitExceeded,"Lua","Too many Lua callbacks");
             lua_pushvalue(l,index);
             refs_.push_back(luaL_ref(l,LUA_REGISTRYINDEX));
+            functionIds_.emplace(lua_topointer(l,index),int(refs_.size()));
             J id;id.type=T::Number;id.number=double(refs_.size());
             result.type=T::Object;result.object.emplace(callbackKey,std::move(id));break;
         }
@@ -647,6 +662,10 @@ private:
     LuaMemory memory_;
     std::unique_ptr<lua_State,decltype(&lua_close)> lua_;
     std::vector<int> refs_;
+    std::map<const void*,int> functionIds_;
+    std::vector<SkinValue> cache_;
+    std::vector<std::uint32_t> cacheFrame_;
+    std::uint32_t frame_{};
     int modulesRef_{},mainStateRef_{},timerUtilRef_{},luajavaRef_{};
     std::set<int> options_;
     const J* config_{};
