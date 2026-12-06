@@ -16,6 +16,7 @@
 #include "skin/beatoraja/BeatorajaSkin.h"
 void emitSoluthmSkinEvent(std::string_view event);
 void enterBeatorajaResultSkin();
+bool beatorajaResultSkinActive();
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart=false);
 void setSoluthmSkinAnimationPaused(bool paused);
 bool beatorajaSkinActive();
@@ -5295,7 +5296,68 @@ bool drawPreparingSkin(HDC dc){
 }
 bool preparingSkinAnimated(){return gSkinApplication.animating()||gSkinApplication.scrolling();}
 bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();}
-void enterBeatorajaResultSkin() {enterBeatorajaResultSkinScreen();}
+// beatoraja result comparison: the chart's record before this play (captured before it is saved) and the
+// gauge graph baked from the play's gauge history with the skin's colours.
+struct BeatorajaResultBest {bool played{};int lamp{};std::optional<int> exScore,maxCombo,missCount;};
+BeatorajaResultBest gBeatorajaResultBest;
+soluthm::skin::BeatorajaGraphImage gBeatorajaResultGauge;
+soluthm::skin::BeatorajaGraphImage bakeBeatorajaGaugeGraph(std::span<const float> history,double border,int group,
+        const std::vector<std::uint32_t>& colors,std::uint64_t revision) {
+    constexpr unsigned width=512,height=200;
+    auto pixels=std::make_shared<std::vector<std::uint32_t>>(std::size_t(width)*height,0u);
+    if(history.empty()||colors.size()<24)return {std::move(pixels),width,height,revision};
+    const auto color=[&](int index){return colors[static_cast<std::size_t>(group*4+index)];};
+    const auto yAt=[&](double gauge){return static_cast<int>(std::lround((1-std::clamp(gauge,0.,100.)/100.)*(height-2)));};
+    const int borderY=yAt(border);
+    for(unsigned y=0;y<height;++y){
+        const auto area=color(static_cast<int>(y)<=borderY?1:3);
+        for(unsigned x=0;x<width;++x)(*pixels)[std::size_t(y)*width+x]=area;
+    }
+    const auto plot=[&](int x,int y0,int y1,std::uint32_t c){
+        for(int y=std::max(0,std::min(y0,y1));y<=std::min<int>(height-1,std::max(y0,y1)+1);++y)
+            for(int dx=0;dx<2;++dx)if(x+dx>=0&&x+dx<static_cast<int>(width))(*pixels)[std::size_t(y)*width+x+dx]=c;
+    };
+    int previous=-1;
+    for(unsigned x=0;x<width;++x){
+        const double gauge=history[std::min<std::size_t>(history.size()-1,std::size_t(x)*history.size()/width)];
+        const int y=yAt(gauge);
+        plot(static_cast<int>(x),previous<0?y:previous,y,color(gauge>=border?0:2));
+        previous=y;
+    }
+    return {std::move(pixels),width,height,revision};
+}
+int beatorajaGaugeGroup(GrooveGaugeMode mode) noexcept {
+    switch(mode){
+    case GrooveGaugeMode::AssistEasy:return 0;
+    case GrooveGaugeMode::Easy:return 1;
+    case GrooveGaugeMode::Normal:return 2;
+    case GrooveGaugeMode::ExHard:return 4;
+    case GrooveGaugeMode::Death:case GrooveGaugeMode::Hazard:return 5;
+    default:return 3;
+    }
+}
+bool beatorajaResultSkinActive() {return gBeatorajaResultSkin.active();}
+void enterBeatorajaResultSkin() {
+    if(gBeatorajaResultSkin.active()){
+        // Runs before savePlayRecord, so the record still holds the best before this play.
+        gBeatorajaResultBest={};
+        if(gActiveChartIndex>=0)if(const auto* record=playRecordForChart(static_cast<std::size_t>(gActiveChartIndex));record&&record->played){
+            const long long notes=static_cast<long long>(gResultScore.noteCount());
+            auto& best=gBeatorajaResultBest;
+            best.played=true;best.lamp=beatorajaLamp(record);
+            if(record->bestExScore&&*record->bestExScore<=2*notes)best.exScore=static_cast<int>(*record->bestExScore);
+            best.maxCombo=static_cast<int>(record->maxCombo);
+            if(record->minMissCount&&*record->minMissCount<=notes)best.missCount=static_cast<int>(*record->minMissCount);
+        }
+        static std::uint64_t revision=0;
+        const auto samples=std::min(gLr2Play.gaugeSamples,gLr2Play.gaugeHistory.size());
+        auto colors=gBeatorajaResultSkin.beatorajaGaugeGraphColors();
+        gBeatorajaResultGauge=colors.empty()?soluthm::skin::BeatorajaGraphImage{}:
+            bakeBeatorajaGaugeGraph(std::span<const float>(gLr2Play.gaugeHistory.data(),samples),gGrooveGauge.chartBorder(),
+                beatorajaGaugeGroup(playGaugeMode()),colors,++revision);
+    }
+    enterBeatorajaResultSkinScreen();
+}
 void emitSoluthmSkinEvent(std::string_view event) {
     if(event=="play.reset"){gBeatorajaLastGauge=-1;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();}
     gSkinApplication.emit(event);
@@ -5395,18 +5457,18 @@ soluthm::skin::BeatorajaGraphImage bakeBeatorajaNotesGraph(const bms::Chart& cha
     static constexpr std::array<std::uint32_t,7> noteColors{0xff44ff44u,0xff228822u,0xffff4444u,0xff4444ffu,0xff222288u,0xffccccccu,0xff880000u};
     return bakeBeatorajaDistribution(notes,noteColors,revision);
 }
-void captureBeatorajaGraphs(soluthm::skin::SkinDataProvider& provider,const bms::Chart& chart,double mainBpm) {
+void captureBeatorajaGraphs(soluthm::skin::SkinDataProvider& provider,const bms::Chart& chart,double mainBpm,bool result=false) {
     using namespace soluthm::skin;
     static std::uint64_t bakedChart=0;
     static std::uint64_t revision=0;
-    static std::array<BeatorajaGraphImage,beatorajaGraphSlots> images;
+    static std::array<BeatorajaGraphImage,4> images;
     static std::vector<int> totals;
     static int judgedAtBake=-1;
     static std::chrono::steady_clock::time_point bakedAt{};
     // The baked images only feed the skin's judgegraph/bpmgraph layers. A skin without them never reads
     // them, so skip the megabyte-sized bakes (and their 750 ms rebakes during play). Re-checked per frame, so a
     // skin switch is picked up; the next frame after a switch to a graph skin treats the chart as new.
-    if(!gSkinApplication.usesBeatorajaGraphs()){bakedChart=0;return;}
+    if(!result&&!gSkinApplication.usesBeatorajaGraphs()){bakedChart=0;return;}
     const auto counts=gResultScore.judgementCounts();
     int judged=0;for(const int count:counts)judged+=count;
     const auto now=std::chrono::steady_clock::now();
@@ -5438,7 +5500,7 @@ void captureBeatorajaGraphs(soluthm::skin::SkinDataProvider& provider,const bms:
         images[1]=bakeBeatorajaDistribution(judge,judgeColors,++revision);
         images[2]=bakeBeatorajaDistribution(timing,timingColors,++revision);
     }
-    for(int slot=0;slot<beatorajaGraphSlots;++slot)provider.setBeatorajaGraph(slot,images[static_cast<std::size_t>(slot)]);
+    for(int slot=0;slot<4;++slot)provider.setBeatorajaGraph(slot,images[static_cast<std::size_t>(slot)]);
 }
 // Main (longest-lasting), lowest and highest BPM only change with the chart, but skin data is captured every
 // frame; soflan charts can carry thousands of tempo events, so the scan runs once per chart.
@@ -5774,6 +5836,21 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.resultCleared=gResultGaugeCleared;
                 state.autoplay=gAutoplay;state.difficulty=chart.difficulty;
                 provider.setBeatorajaPlay(state);
+                // Best before this play and the difference (beatoraja hides these without a record).
+                const auto& best=gBeatorajaResultBest;
+                const auto miss=static_cast<std::int64_t>(gResultScore.missCount());
+                const auto combo=static_cast<std::int64_t>(gFeedback.maxCombo());
+                provider.set(BindingId::ResultMissCount,miss);
+                if(best.exScore){provider.set(BindingId::ResultBestExScore,std::int64_t(*best.exScore));provider.set(BindingId::ResultDiffBest,std::int64_t(ex)-*best.exScore);}
+                if(best.played&&best.maxCombo){provider.set(BindingId::ResultBestMaxCombo,std::int64_t(*best.maxCombo));provider.set(BindingId::ResultDiffMaxCombo,combo-*best.maxCombo);}
+                if(best.missCount){provider.set(BindingId::ResultBestMissCount,std::int64_t(*best.missCount));provider.set(BindingId::ResultDiffMissCount,miss-*best.missCount);}
+                PlayRecord thisPlay;thisPlay.played=true;thisPlay.cleared=gResultGaugeCleared;thisPlay.bestKnownClear=currentClearInfo(gResultGaugeCleared);
+                provider.set(BindingId::ResultClearLamp,static_cast<std::int64_t>(beatorajaLamp(&thisPlay)));
+                provider.set(BindingId::ResultBestClearLamp,static_cast<std::int64_t>(best.lamp));
+                if(gBeatorajaResultSkin.usesBeatorajaGraphs()){
+                    captureBeatorajaGraphs(provider,chart,chartTempoSummary(chart).mainBpm,true);
+                    provider.setBeatorajaGraph(4,gBeatorajaResultGauge);
+                }
             }
         }
     }

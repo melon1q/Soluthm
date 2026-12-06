@@ -25,7 +25,7 @@ void reportLr2PlayGpuFailure(std::wstring_view stage) {
 }
 
 void sampleLr2ResultGauge() {
-    if(!lr2SlotActive(gLr2ResultFile)||gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
+    if((!lr2SlotActive(gLr2ResultFile)&&!beatorajaResultSkinActive())||gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
     auto& state=gLr2Play;
     const double start=gPractice.enabled?gPractice.startSeconds:0.;
     const double end=gPractice.enabled?gPractice.endSeconds:gCharts[gActiveChartIndex].durationSeconds;

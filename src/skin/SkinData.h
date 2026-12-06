@@ -44,6 +44,9 @@ enum class BindingId : std::uint8_t {
     PlayNotesMine, ClockYear, ClockMonth, ClockDay, ClockHour, ClockMinute,
     ClockSecond,
     SongSubartist, SongFullArtist,
+    // Beatoraja result: best before this play, its difference, and clear lamps (0..10).
+    ResultBestExScore, ResultDiffBest, ResultBestMaxCombo, ResultDiffMaxCombo, ResultMissCount, ResultBestMissCount,
+    ResultDiffMissCount, ResultClearLamp, ResultBestClearLamp,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };
@@ -73,14 +76,14 @@ int beatorajaRateSlot(int type,bool slider) noexcept;
 bool beatorajaSelectNumberRef(int ref) noexcept;
 int beatorajaSelectTextSlot(int ref) noexcept;
 inline constexpr std::size_t beatorajaLampCount=11;
-// Host-baked per-chart graph image (premultiplied BGRA rows): 0 notes, 1 judge, 2 fast/slow, 3 BPM.
+// Host-baked per-chart graph image (premultiplied BGRA rows): 0 notes, 1 judge, 2 fast/slow, 3 BPM, 4 result gauge.
 // The renderer uploads it again only when revision changes.
 struct BeatorajaGraphImage {
     std::shared_ptr<const std::vector<std::uint32_t>> pixels;
     unsigned width{},height{};
     std::uint64_t revision{};
 };
-inline constexpr int beatorajaGraphSlots=4;
+inline constexpr int beatorajaGraphSlots=5;
 // beatoraja select screen song bars, one per skin bar slot (slot 0 first, as the skin's songlist lists them).
 //   type : bar image frame, -1 = empty slot. 0 song, 1 folder, 2 table, 3 grade, 4 missing song, 5 command, 6 search
 //   text : title text index 0..10 (0 normal, 1 new, 2/3 song, 4/5 folder, 6 table, 7 grade, 8 missing, 9 command, 10 search)

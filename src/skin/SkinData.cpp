@@ -224,6 +224,15 @@ constexpr BindingDefinition definitions[]{
     {BindingId::ClockSecond,"clock.second",BindingType::Integer,23},
     {BindingId::SongSubartist,"song.subartist",BindingType::String,23},
     {BindingId::SongFullArtist,"song.fullArtist",BindingType::String,23},
+    {BindingId::ResultBestExScore,"result.bestExScore",BindingType::Integer,4},
+    {BindingId::ResultDiffBest,"result.diffBest",BindingType::Integer,4},
+    {BindingId::ResultBestMaxCombo,"result.bestMaxCombo",BindingType::Integer,4},
+    {BindingId::ResultDiffMaxCombo,"result.diffMaxCombo",BindingType::Integer,4},
+    {BindingId::ResultMissCount,"result.missCount",BindingType::Integer,4},
+    {BindingId::ResultBestMissCount,"result.bestMissCount",BindingType::Integer,4},
+    {BindingId::ResultDiffMissCount,"result.diffMissCount",BindingType::Integer,4},
+    {BindingId::ResultClearLamp,"result.clearLamp",BindingType::Integer,4},
+    {BindingId::ResultBestClearLamp,"result.bestClearLamp",BindingType::Integer,4},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));

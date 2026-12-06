@@ -561,7 +561,7 @@ struct SkinRenderer::Impl {
                                 &layer.atlasBitmaps[0]);
                         contentChanged(layer);
                     }
-                    const double progress=imported.ref<3?snapshot->beatorajaRate(101,false).value_or(0.):0.;
+                    const double progress=imported.ref<3&&screen!=ScreenKind::Result?snapshot->beatorajaRate(101,false).value_or(0.):0.;
                     if(std::abs(std::exchange(layer.rate,progress)-progress)>1e-4)contentChanged(layer);
                 }
                 if(imported.kind==BeatorajaLayer::Kind::Graph||imported.kind==BeatorajaLayer::Kind::Slider){
