@@ -5,6 +5,9 @@ void scrollLr2SkinSelector(float position);
 void applyPendingLr2SelectSkin();
 // The native list remains the navigation and accessibility model.
 bool gLr2SelectActive{};
+// The selector can change the saved path while the current skin still owns its panel.
+std::filesystem::path gLr2SelectRuntimeFile;
+bool gLr2SelectSkinPending{};
 int gLr2SelectPanel{};
 using Lr2SelectClock=std::chrono::steady_clock;
 std::array<Lr2SelectClock::time_point,6> gLr2PanelOpened{},gLr2PanelClosed{};
@@ -893,7 +896,7 @@ bool presentBeatorajaSelect(int width,int height) {
 
 bool presentLr2Select(int width,int height) {
     using namespace soluthm::skin::lr2;
-    if(gLr2SelectFile.empty()){releaseLr2SelectControls();return false;}
+    if(gLr2SelectFile.empty()&&gLr2SelectRuntimeFile.empty()){releaseLr2SelectControls();return false;}
     // The owned settings window blocks input while the LR2 select scene stays visible behind it.
     if(gPlaying||gShowingResult||gLoading||gStartupSplash||gSongInfoVisible||
        !gList||!gBackBufferPixels||width<=0||height<=0||!gCompositionEnabled) {
@@ -913,14 +916,17 @@ bool presentLr2Select(int width,int height) {
         return false;
     }
     applyPendingLr2SelectSkin();
+    if(!gLr2SelectAttempted)gLr2SelectRuntimeFile=gLr2SelectFile;
+    const auto& file=gLr2SelectRuntimeFile;
+    if(file.empty()){releaseLr2SelectControls();return false;}
     if(gLr2SelectGpuFailed){releaseLr2SelectControls();return false;}
     auto& started=gLr2SelectShownAt;
     if(started==Lr2SelectClock::time_point{})started=Lr2SelectClock::now();
-    if(beatorajaSkinFile(gLr2SelectFile)) {
+    if(beatorajaSkinFile(file)) {
         if(!gLr2SelectAttempted) {
             gLr2SelectAttempted=true;
             gBeatorajaSelectSkin.clear();
-            if(const auto error=gBeatorajaSelectSkin.load(gLr2SelectFile,std::max(1,width),std::max(1,height),soluthm::skin::ScreenKind::Select)) {
+            if(const auto error=gBeatorajaSelectSkin.load(file,std::max(1,width),std::max(1,height),soluthm::skin::ScreenKind::Select)) {
                 std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
                 log<<"beatoraja select: "<<error->path<<": "<<error->message<<'\n';
                 gBeatorajaSelectSkin.clear();
@@ -955,7 +961,7 @@ bool presentLr2Select(int width,int height) {
         if(!gLr2SelectActive) {
             resetLr2SelectControls();
             gLr2SelectGpuFailed=true;
-            reportLr2Failure(ScreenType::Select,gLr2SelectFile,L"GPU 출력 실패");
+            reportLr2Failure(ScreenType::Select,file,L"GPU 출력 실패");
             gCompositionPresenter.reset();
         }
         if(!gLr2SelectActive||gCompositionPresenter.showing())releaseLr2SelectControls();
@@ -966,7 +972,7 @@ bool presentLr2Select(int width,int height) {
         Options options;
         options.screen=ScreenType::Select;
         options.initialOptions=lr2SelectLoadOptions();
-        gLr2SelectScene=loadLr2Screen(gLr2SelectFile,options,{});
+        gLr2SelectScene=loadLr2Screen(file,options,{});
     }
     if(!gLr2SelectScene){releaseLr2SelectControls();return false;}
     if(!gLr2SelectActive)started=std::chrono::steady_clock::now();
@@ -979,7 +985,7 @@ bool presentLr2Select(int width,int height) {
         resetLr2SelectControls();
         gLr2SelectScene->releaseDevice();
         gLr2SelectGpuFailed=true;
-        reportLr2Failure(ScreenType::Select,gLr2SelectFile,L"GPU 출력 실패");
+        reportLr2Failure(ScreenType::Select,file,L"GPU 출력 실패");
         gCompositionPresenter.reset();
     } else {
         gLr2RuntimeErrors[static_cast<std::size_t>(ScreenType::Select)].clear();

@@ -470,8 +470,6 @@ int lr2PanelSlot(int tab) {
 }
 int gLr2PanelTab = 175; // select
 int gLr2PanelScroll{}, gLr2PanelVisibleRows{};
-// The select skin or its options changed from its own panel: it reloads once that panel is closed.
-bool gLr2SelectSkinPending{};
 struct Lr2PanelCache {
     std::filesystem::path file;
     std::wstring title, maker;
@@ -558,7 +556,6 @@ void pressLr2SkinSelector(int id, bool increment) {
 
 void applyPendingLr2SelectSkin() {
     if (!gLr2SelectSkinPending || gLr2SelectPanel || gLr2SkinSelectOpen) return;
-    gLr2SelectSkinPending = false;
     applyLr2SkinSettings();
 }
 // ---- the skin's own skin select screen (screen type 9) -----------------------------------------------

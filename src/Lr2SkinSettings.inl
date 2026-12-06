@@ -160,17 +160,23 @@ void applyLr2SoundSet() {
 void applyLr2SkinSettings() {
     gLr2CheckedFile={};
     gLr2RuntimeErrors={};
-    if(gLr2SelectScene) {
+    if(gLr2SelectActive||gLr2SelectScene||gBeatorajaSelectSkin.active()) {
         gLr2SelectActive=false;
+        dropLr2SkinSelect();
+        dropLr2KeyConfig();
         resetLr2SelectControls();
         gLr2SelectScene.reset();
-        gCompositionPresenter.reset();
-    }
-    if(gBeatorajaSelectSkin.active()) {
-        gLr2SelectActive=false;
-        resetLr2SelectControls();
         gBeatorajaSelectSkin.clear();
         gCompositionPresenter.reset();
+    }
+    gLr2SelectRuntimeFile.clear();
+    gLr2SelectSkinPending=false;
+    gLr2SelectShownAt={};
+    if(gLr2SelectFadeAt!=Lr2SelectClock::time_point{}){
+        KillTimer(gWindow,ID_LR2_SELECT_FADE);
+        gLr2SelectFadeAt={};
+        gLr2SelectFadeIndex=-1;
+        gLr2SelectFadeReplay.reset();
     }
     gLr2SelectAttempted=false;
     gLr2SelectGpuFailed=false;
