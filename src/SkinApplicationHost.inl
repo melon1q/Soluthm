@@ -67,6 +67,9 @@ soluthm::skin::SkinApplication gSkinApplication;
 // Optional Beatoraja result skin (type 7), loaded separately; it replaces only the result screen.
 soluthm::skin::SkinApplication gBeatorajaResultSkin;
 std::filesystem::path gBeatorajaResultSource;
+// Beatoraja course result (type 15) from the LR2 course result slot.
+soluthm::skin::SkinApplication gBeatorajaCourseResultSkin;
+std::filesystem::path gBeatorajaCourseResultSource;
 soluthm::skin::SkinDataProvider gSkinData;
 void restartSongInformationEntrance(){gSkinApplication.enterScreen(soluthm::skin::ScreenKind::SongInformation);}
 BrowseBackdrop gSkinTitleBackdrop, gSkinBgaBackdrop, gSkinHybridBackdrop;
@@ -217,6 +220,8 @@ bool gBeatorajaPlayFromSlot=false,gBeatorajaResultFromSlot=false;
 bool sameSkinPath(const std::filesystem::path& a,const std::filesystem::path& b) {
     return _wcsicmp(a.lexically_normal().make_preferred().c_str(),b.lexically_normal().make_preferred().c_str())==0;
 }
+void syncBeatorajaSlotSkin(soluthm::skin::SkinApplication& skin,std::filesystem::path& source,const std::filesystem::path& file,
+        soluthm::skin::ScreenKind screen,const char* tag);
 void syncBeatorajaSkinSlots() {
     const auto screen=lr2PlayScreen(gBeatorajaPlayMode);
     const auto& playFile=screen?lr2PlayFile(*screen):gLr2PlayFile;
@@ -232,11 +237,29 @@ void syncBeatorajaSkinSlots() {
         gBeatorajaResultFromSlot=false;
         restoreBeatorajaResultSkin();
     }
+    syncBeatorajaSlotSkin(gBeatorajaCourseResultSkin,gBeatorajaCourseResultSource,gLr2CourseResultFile,soluthm::skin::ScreenKind::Result,"course result");
+}
+// Loads a beatoraja skin chosen in an LR2 screen slot into its own instance; failure leaves it cleared.
+void syncBeatorajaSlotSkin(soluthm::skin::SkinApplication& skin,std::filesystem::path& source,const std::filesystem::path& file,
+        soluthm::skin::ScreenKind screen,const char* tag) {
+    if(!beatorajaSkinFile(file)){if(!source.empty()){skin.clear();source.clear();}return;}
+    if(!source.empty()&&sameSkinPath(source,file)&&skin.active())return;
+    skin.clear();source=file;
+    std::error_code ec;const auto absolute=std::filesystem::absolute(file,ec);
+    const auto error=ec?std::optional<soluthm::skin::SkinError>{soluthm::skin::SkinError{soluthm::skin::ErrorCode::Io,"","Cannot resolve the skin path"}}:
+        skin.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight),screen);
+    if(error){
+        std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);log<<"beatoraja "<<tag<<": "<<error->path<<": "<<error->message<<'\n';
+        skin.clear();return;
+    }
+    for(const auto& warning:skin.warnings())logSkinWarning(warning);
 }
 void retrySkinSelection(){if(gSkinRetryPending&&!gSkinWanted.empty()){auto path=gSkinWanted;applySkinFile(path,false);}}
 void drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass=soluthm::skin::SkinDrawPass::All);
 bool drawSkinOnly(HDC dc){
     fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
+    if(gShowingResult&&gCourseResultShown&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaCourseResultSkin.active()&&captureSoluthmSkinData(gSkinData)&&
+        gBeatorajaCourseResultSkin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot()))return true;
     if(gShowingResult&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaResultSkin.active()&&captureSoluthmSkinData(gSkinData)&&
         gBeatorajaResultSkin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot()))return true;
     if(gSkinRetryPending||!gSkinApplication.active())return false;

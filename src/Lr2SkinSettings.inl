@@ -96,8 +96,8 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
     using namespace soluthm::skin::lr2;
     if(slot.type==ScreenType::SoundSet)return {}; // Sounds, not a scene.
     if(beatorajaSkinFile(*slot.file)) {
-        const auto target=slot.type==ScreenType::Result?soluthm::skin::ScreenKind::Result:
-            slot.type==ScreenType::Select?soluthm::skin::ScreenKind::Select:
+        const auto target=isResultScreen(static_cast<int>(slot.type))?soluthm::skin::ScreenKind::Result:
+            isSelectScreen(static_cast<int>(slot.type))?soluthm::skin::ScreenKind::Select:
             slot.type==ScreenType::Decide?soluthm::skin::ScreenKind::SongIntro:soluthm::skin::ScreenKind::Play;
         const auto converted=soluthm::skin::beatoraja::convert(*slot.file,{},target);
         return converted.loaded?std::wstring{}:skinWide(converted.loaded.error->message);
@@ -229,8 +229,9 @@ void ensureLr2SkinsScanned() {
             std::error_code status;
             if(!beatorajaSkinFile(path)||!it->is_regular_file(status))continue;
             const auto header=soluthm::skin::beatoraja::readHeader(path);
-            // Beatoraja and LR2 share these type numbers: 0-4 play (7/5/14/10/9KEY), 5 select, 6 decide, 7 result.
-            if(!header||!(header->type>=0&&header->type<=7))continue;
+            // Beatoraja and LR2 share these type numbers: 0-4 play (7/5/14/10/9KEY), 5 select, 6 decide, 7 result,
+            // 8 key config, 9 skin select, 15 course result.
+            if(!header||!((header->type>=0&&header->type<=9)||header->type==15))continue;
             soluthm::skin::lr2::SkinEntry entry{path,{}};
             entry.header.type=header->type;
             entry.header.name="[beatoraja] "+header->name;
