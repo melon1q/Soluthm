@@ -310,16 +310,20 @@ struct SkinRenderer::Impl {
             const auto fraction=dot==std::string_view::npos?std::string_view{}:magnitude.substr(dot+1);
             const int padding=std::max(0,style.digits-static_cast<int>(whole.size()));
             const auto step=destination.width+style.spacing;
-            if(style.align==0)destination.x+=padding*step;
-            else if(style.align==2)destination.x+=padding*step/2.;
-            if(style.padding>0){destination.x-=padding*step;
-                if(style.align==1)destination.x+=padding*step;
-                if(style.align==2)destination.x+=padding*step/2.;
+            // Leading positions, as beatoraja 0.8.8 draws them: a set with an 11th symbol always fills them with
+            // it (skins draw a dim "back zero" there, or leave it blank); a 10-symbol set fills with 0 only
+            // for zeropadding 1, otherwise they stay empty and align shifts the digits.
+            const bool backZero=symbols>10&&!(decimal&&symbols==11); // an 11-symbol decimal set uses 10 as its point
+            const bool fill=backZero||style.padding==1;
+            const unsigned fillSymbol=backZero?10u:0u;
+            if(!fill){
+                if(style.align==0)destination.x+=padding*step;
+                else if(style.align==2)destination.x+=padding*step/2.;
             }
             if(style.judgeGroup>=0)destination.x-=style.digits*destination.width/2.;
             const auto digit=[&](unsigned symbol){cell(0,destination,base+symbol,opacity);destination.x+=step;};
             if((!decimal&&signedSet)||(style.signedDigits&&symbols==13))digit(symbols-1);
-            if(style.padding>0)for(int i=0;i<padding;++i)digit(style.padding==2&&symbols>10?10:0);
+            if(fill)for(int i=0;i<padding;++i)digit(fillSymbol);
             for(const char ch:whole)if(ch>='0'&&ch<='9')digit(ch-'0');
             if(decimal&&!fraction.empty()){
                 digit(symbols==11?10:11);
@@ -993,7 +997,8 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const bool hideClip=imported&&imported->cover&&imported->coverLine>=0;
         if(hideClip){
             const auto line=impl_->resolution.height-imported->coverLine+(imported->linkLift?state.lift:0.);
-            t->PushAxisAlignedClip(D2D1::RectF(-1e6f,float(line),1e6f,1e6f),D2D1_ANTIALIAS_MODE_ALIASED);
+            // beatoraja's SkinHidden cuts off whatever falls below disapearLine; only the part above it shows.
+            t->PushAxisAlignedClip(D2D1::RectF(-1e6f,-1e6f,1e6f,float(line)),D2D1_ANTIALIAS_MODE_ALIASED);
         }
         const auto pivot=D2D1::Point2F(float(e.x+dw*(imported?imported->pivotX:.5)),float(e.y+dh*(imported?imported->pivotY:.5)));
         const auto transform=D2D1::Matrix3x2F::Scale(float(as),float(as),pivot)*

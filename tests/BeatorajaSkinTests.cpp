@@ -31,6 +31,14 @@ int wmain(int argc, wchar_t** argv) {
             if (!converted.loaded) { std::cout << "FAILED " << converted.loaded.error->path << ": " << converted.loaded.error->message << "\n"; return 1; }
             const auto& screen = converted.loaded.package->screens.begin()->second;
             std::cout << "OK " << screen.elements.size() << " elements, " << converted.loaded.package->resources.size() << " resources\n";
+            if (argc >= 4 && std::wstring(argv[argc - 1]) == L"dump")
+                for (const auto& e : screen.elements) {
+                    const auto& source = e.extensions[L"beatorajaId"].string;
+                    std::cout << e.id << " " << std::string(source.begin(), source.end()) << " kind=" << int(e.kind)
+                              << " layer=" << (e.beatoraja ? int(e.beatoraja->kind) : -1) << " xywh=" << e.x << "," << e.y << ","
+                              << e.width << "," << e.height << " op=" << (e.beatoraja ? e.beatoraja->conditions.size() : 0)
+                              << " lua=" << (e.lua ? e.lua->conditions.size() : 0) << " timer=" << e.extensions[L"beatorajaTimer"].num(0) << "\n";
+                }
             return 0;
         }
         const std::filesystem::path root = (argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::temp_directory_path()) / L"BeatorajaSkin";
