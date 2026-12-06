@@ -203,7 +203,7 @@ int gBenchmarkRepeat = 2, gBenchmarkPlays = 0;bool gBenchmarkExit = true, gBench
 std::filesystem::path gBenchmarkChart;
 
 constexpr int ID_OPEN = 1001;
-constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [1·3·5·7번 건반] 플레이·연습·오토·리플레이   [Q / W] 옵션   [F2] 다시 검색   [F10] IR   설정: SETTINGS 폴더";
+constexpr wchar_t BROWSE_SHORTCUT_HINT[] = L"[Enter] 플레이   [1·3·5·7번 건반] 플레이·연습·오토·리플레이   [Q / W] 옵션   [F2] 다시 검색   [F11] IR   설정: SETTINGS 폴더";
 constexpr int IDI_APP_ICON = 1;
 constexpr int ID_PLAY = 1003;
 constexpr int ID_RESCAN = 1004;

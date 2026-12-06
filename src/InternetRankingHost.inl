@@ -131,7 +131,7 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
 
 bool handleInternetRankingShortcut(const MSG& message) {
     if ((message.message != WM_KEYDOWN && message.message != WM_SYSKEYDOWN) ||
-        message.wParam != VK_F10 || (message.lParam & (1LL << 29)) || gStartupSplash ||
+        message.wParam != VK_F11 || (message.lParam & (1LL << 29)) || gStartupSplash ||
         gPlaying || gLoading || gSettingsWindow || gPracticeWindow || gCapturingBindings || gSongInfoVisible)
         return false;
     if (message.hwnd != gWindow && !IsChild(gWindow, message.hwnd)) return false;
