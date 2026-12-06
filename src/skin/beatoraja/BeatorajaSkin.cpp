@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cwctype>
 #include <fstream>
 #include <map>
@@ -899,6 +900,122 @@ std::optional<SkinHeader> readHeader(const std::filesystem::path& file) noexcept
         header.author = bounded(root[L"author"].string, "");
         return header;
     } catch (...) { return {}; }
+}
+
+std::optional<SkinCustomization> readCustomization(const std::filesystem::path& file) noexcept {
+    try {
+        if (!readHeader(file)) return {};
+        Limits limits;
+        std::vector<std::string> notes;
+        std::optional<LuaSkinFiles> lua;
+        if (extension(file) == L".luaskin") lua.emplace(file, limits);
+        const auto root = lua ? lua->read(notes) : parse(file, limits);
+        J settings;
+        auto optionsFile = file; optionsFile += L".options.json";
+        if (std::filesystem::exists(optionsFile))
+            settings = detail::json(readBoundedBytes(optionsFile, limits.jsonBytes), utf8(optionsFile.filename().wstring()), limits);
+        SkinCustomization out;
+        for (const auto& property : root[L"property"].array) {
+            const auto& items = property[L"item"].array;
+            if (items.empty() || out.options.size() >= 256) continue;
+            SkinCustomization::Option option{property[L"name"].string, {}, 0};
+            const auto& choice = settings[L"option"][option.name];
+            const auto* chosen = defaultOption(property);
+            for (const auto& item : items)
+                if ((choice.type == T::String && choice.string == item[L"name"].string) ||
+                    (choice.type == T::Number && integer(choice) == integer(item[L"op"]))) { chosen = &item; break; }
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                option.items.push_back(items[i][L"name"].string);
+                if (&items[i] == chosen) option.selected = i;
+            }
+            out.options.push_back(std::move(option));
+        }
+        const auto lower = [](std::wstring s) { for (auto& c : s) c = static_cast<wchar_t>(towlower(c)); return s; };
+        for (const auto& entry : root[L"filepath"].array) {
+            auto pattern = entry[L"path"].string;
+            std::replace(pattern.begin(), pattern.end(), L'\\', L'/');
+            if (const auto bar = pattern.find(L'|'); bar != std::wstring::npos) pattern = pattern.substr(0, bar);
+            const auto star = pattern.find(L'*');
+            if (star == std::wstring::npos || out.files.size() >= 256) continue;
+            const auto slash = pattern.rfind(L'/', star);
+            const auto folder = file.parent_path() / entry[L"__soluthm_lua_origin"].string / (slash == std::wstring::npos ? L"" : pattern.substr(0, slash));
+            const auto name = slash == std::wstring::npos ? pattern : pattern.substr(slash + 1);
+            const auto prefix = lower(name.substr(0, name.find(L'*'))), suffix = lower(name.substr(name.find(L'*') + 1));
+            SkinCustomization::File option{entry[L"name"].string, {}, 0};
+            std::error_code error;
+            for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end && option.choices.size() < 512; it.increment(error)) {
+                const auto candidate = lower(it->path().filename().wstring());
+                if (candidate.size() >= prefix.size() + suffix.size() && candidate.starts_with(prefix) && candidate.ends_with(suffix))
+                    option.choices.push_back(it->path().filename().wstring());
+            }
+            if (option.choices.empty()) continue;
+            std::sort(option.choices.begin(), option.choices.end());
+            const auto wanted = lower(settings[L"file_path"][option.name].str(entry[L"def"].string));
+            for (std::size_t i = 0; i < option.choices.size(); ++i)
+                if (lower(option.choices[i]) == wanted || lower(std::filesystem::path(option.choices[i]).stem().wstring()) == wanted) { option.selected = i; break; }
+            out.files.push_back(std::move(option));
+        }
+        constexpr std::array<const wchar_t*, 6> axes{L"x", L"y", L"w", L"h", L"r", L"a"};
+        for (const auto& entry : root[L"offset"].array) {
+            if (out.offsets.size() >= 256) break;
+            SkinCustomization::Offset offset{entry[L"name"].string, {}, {}};
+            for (std::size_t i = 0; i < axes.size(); ++i) {
+                offset.axes[i] = entry[axes[i]].boolean;
+                offset.values[i] = static_cast<int>(std::clamp(settings[L"offset"][offset.name][axes[i]].num(), -9999.0, 9999.0));
+            }
+            if (std::any_of(offset.axes.begin(), offset.axes.end(), [](bool on) { return on; })) out.offsets.push_back(std::move(offset));
+        }
+        return out;
+    } catch (...) { return {}; }
+}
+
+bool saveCustomization(const std::filesystem::path& file, const SkinCustomization& customization) noexcept {
+    try {
+        const auto quote = [](const std::wstring& text) {
+            std::string out = "\"";
+            for (const char c : utf8(text)) {
+                if (c == '"' || c == '\\') { out += '\\'; out += c; }
+                else if (static_cast<unsigned char>(c) < 0x20) { char code[8]; std::snprintf(code, sizeof code, "\\u%04x", c); out += code; }
+                else out += c;
+            }
+            return out + "\"";
+        };
+        std::string json = "{\n  \"option\": {";
+        const char* separator = "";
+        for (const auto& option : customization.options) {
+            if (option.items.empty()) continue;
+            json += separator; json += "\n    " + quote(option.name) + ": " + quote(option.items[std::min(option.selected, option.items.size() - 1)]);
+            separator = ",";
+        }
+        json += "\n  },\n  \"file_path\": {";
+        separator = "";
+        for (const auto& entry : customization.files) {
+            if (entry.choices.empty()) continue;
+            json += separator; json += "\n    " + quote(entry.name) + ": " + quote(entry.choices[std::min(entry.selected, entry.choices.size() - 1)]);
+            separator = ",";
+        }
+        json += "\n  },\n  \"offset\": {";
+        separator = "";
+        constexpr std::array<const char*, 6> axes{"x", "y", "w", "h", "r", "a"};
+        for (const auto& offset : customization.offsets) {
+            json += separator; json += "\n    " + quote(offset.name) + ": {";
+            for (std::size_t i = 0; i < axes.size(); ++i)
+                json += std::string(i ? ", \"" : "\"") + axes[i] + "\": " + std::to_string(offset.values[i]);
+            json += "}";
+            separator = ",";
+        }
+        json += "\n  }\n}\n";
+        auto optionsFile = file; optionsFile += L".options.json";
+        auto temporary = optionsFile; temporary += L".tmp";
+        {
+            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+            if (!out.write(json.data(), static_cast<std::streamsize>(json.size()))) return false;
+        }
+        std::error_code error;
+        std::filesystem::rename(temporary, optionsFile, error);
+        if (error) { std::filesystem::remove(temporary, error); return false; }
+        return true;
+    } catch (...) { return false; }
 }
 
 ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKind target) noexcept {
