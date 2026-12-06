@@ -252,10 +252,26 @@ void changePlayHiSpeed(int direction) {
     playViewAdjusted();
 }
 
-// direction +1 covers more from the top. With the cover off and HIDDEN on, it moves HIDDEN instead, the
-// other way round (its edge follows the same turn of the scratch).
+// LIFT raises the judge line (a negative judge-line offset). direction +1 lowers it, like the cover's edge;
+// it stops at the normal position, which turns LIFT off.
+void changePlayLift(int direction) {
+    const int nominal = int(std::lround(gWindowHeight * 2.0 / 3.0));
+    const int step = std::max(1, int(std::lround(gWindowHeight / 200.0)));
+    gJudgeLineOffset = std::clamp(gJudgeLineOffset + direction * step, std::min(0, 40 - nominal), 0);
+    gPlayAdjusted = true;
+    playViewAdjusted();
+}
+
+// direction +1 covers more from the top. Like IIDX, SUDDEN+ moves first while it is open; with SUDDEN+ at 0%
+// and LIFT on, LIFT moves. With the cover off and HIDDEN on, it moves HIDDEN instead, the other way round
+// (its edge follows the same turn of the scratch).
 void changePlayCover(int direction) {
-    if (playChartPrepared() && gChartOptions.hidden == L"m-sudden" && gLaneCoverPercent == 0)
+    const bool authored = playChartPrepared() && gChartOptions.hidden == L"m-sudden" && gLaneCoverPercent == 0;
+    if ((authored ? gAuthoredCoverPercent : gLaneCoverPercent) == 0 && gJudgeLineOffset < 0) {
+        changePlayLift(direction);
+        return;
+    }
+    if (authored)
         gAuthoredCoverPercent = std::clamp(gAuthoredCoverPercent + direction, 0, 100);
     else {
         if (gLaneCoverPercent == 0 && gLaneHiddenPercent > 0) gLaneHiddenPercent = std::clamp(gLaneHiddenPercent - direction, 0, 100);

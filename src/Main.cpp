@@ -5541,7 +5541,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();state.bgaEnabled=bgaShownBrightness()>0;
                 state.longNotes=chart.catalogSummary.hasLongNotes;state.gauge=gGrooveGauge.value();state.border=gGrooveGauge.chartBorder();
                 state.cover=gLaneCoverPercent;state.hidden=gLaneHiddenPercent;
-                state.lift=gJudgeLineOffset;
+                state.lift=std::min(0,gJudgeLineOffset); // LIFT only raises, like the note judge line
                 state.timing=gTimingHint;
                 state.loaded=gPlaying&&!gPlaybackLoad.preparing();
                 state.practice=gPractice.enabled;

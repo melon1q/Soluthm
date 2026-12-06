@@ -44,6 +44,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     int top=PLAYFIELD_TOP;
     std::array<int,16> beatorajaNoteHeight{};
     int normalJudgeY=judgementLineY(canvasHeight);
+    int beatorajaBaseJudgeY=normalJudgeY; // the skin's own judge line before LIFT
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const auto lr2Lanes=gGpuFrame&&gLr2PlayScene&&!gLr2GpuFailed?
         gLr2PlayScene->playLanes(canvasWidth,canvasHeight):std::nullopt;
@@ -93,8 +94,10 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             layout.authored=beatorajaPlay=true;
             fieldX=x(left);
             layout.extent=std::max(1,x(right)-fieldX);
-            normalJudgeY=std::clamp(y(playfield.judgeY),1,std::max(1,canvasHeight));
-            top=std::clamp(y(playfield.top),0,normalJudgeY-1);
+            beatorajaBaseJudgeY=std::clamp(y(playfield.judgeY),1,std::max(1,canvasHeight));
+            top=std::clamp(y(playfield.top),0,beatorajaBaseJudgeY-1);
+            // LIFT: a negative judge-line offset raises the judge line in skin pixels, as the skin's lift offset does.
+            normalJudgeY=std::clamp(y(playfield.judgeY+std::min(0,gJudgeLineOffset)),top+1,beatorajaBaseJudgeY);
             for(std::size_t i=0;i<playfield.lanes.size();++i){
                 const auto& lane=playfield.lanes[i];
                 if(lane.width<=0){layout.edges[i]={fieldX,fieldX};beatorajaNoteHeight[i]=defaultNoteHeight;continue;}
@@ -155,8 +158,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         gBeatorajaUncovered=1-std::clamp(gLaneCoverPercent,0,100)/100.;
         if(const double rate=(playScrollPosition(chart,gPlayhead+.001)-scrollPosition)*1000*pixelsPerSecond;rate>0)
             gBeatorajaDurationMs=noteTransitMs(laneLength*gBeatorajaUncovered,rate/1000);
-        const double fullLane=std::abs(normalJudgeY-top);
-        gBeatorajaLiftPermille=fullLane>0?static_cast<int>(std::lround(std::clamp((normalJudgeY-judgeY)/fullLane,0.,1.)*1000)):0;
+        const double fullLane=std::abs(beatorajaBaseJudgeY-top);
+        gBeatorajaLiftPermille=fullLane>0?static_cast<int>(std::lround(std::clamp((beatorajaBaseJudgeY-judgeY)/fullLane,0.,1.)*1000)):0;
     }
     if(lr2Play) {
         auto& state=gLr2Play;
