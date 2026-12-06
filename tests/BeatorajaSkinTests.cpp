@@ -580,6 +580,28 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
             check(!beatoraja::convert(root / L"skinselect.json", {}, ScreenKind::Result).loaded, "skin select is not a result skin");
             check(beatorajaSelectTextSlot(50) >= 0 && beatorajaSelectTextSlot(115) >= 0 && beatorajaRateSlot(7, true) >= 0, "skin select refs");
         }
+        // Custom settings: options, file choices and offsets round-trip through <skin>.options.json.
+        {
+            std::filesystem::create_directories(root / L"custom" / L"bg");
+            write(root / L"custom" / L"bg" / L"a.png", "x"); write(root / L"custom" / L"bg" / L"b.png", "x");
+            write(root / L"custom" / L"skin.json", R"({
+  "type": 7, "name": "Custom", "w": 1280, "h": 720,
+  "property": [{"name": "Style", "item": [{"name": "Dark", "op": 900}, {"name": "Light", "op": 901}], "def": "Light"}],
+  "filepath": [{"name": "Background", "path": "bg/*.png", "def": "b"}],
+  "offset": [{"name": "Panel", "id": 40, "x": true, "y": true}],
+  "destination": []
+})");
+            auto custom = beatoraja::readCustomization(root / L"custom" / L"skin.json");
+            check(custom && custom->options.size() == 1 && custom->options[0].selected == 1, "default option read");
+            check(custom && custom->files.size() == 1 && custom->files[0].choices.size() == 2 && custom->files[0].selected == 1, "file choice read");
+            check(custom && custom->offsets.size() == 1 && custom->offsets[0].axes[0] && !custom->offsets[0].axes[2], "offset axes read");
+            if (custom) {
+                custom->options[0].selected = 0; custom->files[0].selected = 0; custom->offsets[0].values[1] = -7;
+                check(beatoraja::saveCustomization(root / L"custom" / L"skin.json", *custom), "settings saved");
+                const auto again = beatoraja::readCustomization(root / L"custom" / L"skin.json");
+                check(again && again->options[0].selected == 0 && again->files[0].selected == 0 && again->offsets[0].values[1] == -7, "settings round-trip");
+            }
+        }
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";
         return 0;
     } catch (const std::exception& e) {

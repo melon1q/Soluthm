@@ -112,9 +112,69 @@ const soluthm::skin::lr2::SkinEntry* skinSelectEntry(const std::filesystem::path
     return nullptr;
 }
 
+// beatoraja skins: custom options, file choices and offsets from the skin, stored in <file>.options.json.
+constexpr std::array<const char*, 6> beatorajaOffsetAxes{"X", "Y", "W", "H", "R", "A"};
+std::string beatorajaRowText(const std::wstring& text) {
+    if (text.empty()) return {};
+    const int length = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(std::max(0, length)), ' ');
+    if (length > 0) WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), length, nullptr, nullptr);
+    return out;
+}
+std::vector<SkinSelectRow> beatorajaCustomRows(const std::filesystem::path& file) {
+    std::vector<SkinSelectRow> rows;
+    const auto custom = soluthm::skin::beatoraja::readCustomization(file);
+    if (!custom) return rows;
+    for (std::size_t i = 0; i < custom->options.size(); ++i) {
+        const auto& option = custom->options[i];
+        rows.push_back({'o', i, 0, beatorajaRowText(option.name), beatorajaRowText(option.items[option.selected])});
+    }
+    for (std::size_t i = 0; i < custom->files.size(); ++i) {
+        const auto& entry = custom->files[i];
+        rows.push_back({'f', i, 0, beatorajaRowText(entry.name),
+            beatorajaRowText(std::filesystem::path(entry.choices[entry.selected]).stem().wstring())});
+    }
+    for (std::size_t i = 0; i < custom->offsets.size(); ++i)
+        for (std::size_t axis = 0; axis < beatorajaOffsetAxes.size(); ++axis)
+            if (custom->offsets[i].axes[axis])
+                rows.push_back({'k', i, axis, beatorajaRowText(custom->offsets[i].name) + " " + beatorajaOffsetAxes[axis],
+                    std::to_string(custom->offsets[i].values[axis])});
+    return rows;
+}
+// A changed beatoraja skin is loaded again the next time its screen needs it.
+void beatorajaSkinOptionsChanged(const std::filesystem::path& file) {
+    if (sameSkinPath(gSkinSource, file)) gBeatorajaPlayFromSlot = false;
+    if (sameSkinPath(gBeatorajaResultSource, file)) gBeatorajaResultFromSlot = false;
+    if (sameSkinPath(gBeatorajaCourseResultSource, file)) { gBeatorajaCourseResultSkin.clear(); gBeatorajaCourseResultSource.clear(); }
+    if (sameSkinPath(gBeatorajaDecideSource, file)) gBeatorajaDecideSource.clear();
+    if (sameLr2SkinFile(gLr2SelectFile, file)) gLr2SelectSkinPending = true;
+    syncBeatorajaSkinSlots();
+}
+std::optional<bool> cycleBeatorajaSkinRow(const std::filesystem::path& file, const SkinSelectRow& shown, int direction) {
+    auto custom = soluthm::skin::beatoraja::readCustomization(file);
+    if (!custom) return std::nullopt;
+    const auto cycle = [direction](std::size_t current, std::size_t count) {
+        return (current + count + static_cast<std::size_t>(direction > 0 ? 1 : count - 1)) % count;
+    };
+    if (shown.kind == 'o' && shown.item < custom->options.size()) {
+        auto& option = custom->options[shown.item];
+        option.selected = cycle(option.selected, option.items.size());
+    } else if (shown.kind == 'f' && shown.item < custom->files.size()) {
+        auto& entry = custom->files[shown.item];
+        entry.selected = cycle(entry.selected, entry.choices.size());
+    } else if (shown.kind == 'k' && shown.item < custom->offsets.size() && shown.part < beatorajaOffsetAxes.size()) {
+        auto& value = custom->offsets[shown.item].values[shown.part];
+        value = std::clamp(value + (direction > 0 ? 1 : -1), -9999, 9999);
+    } else return std::nullopt;
+    if (!soluthm::skin::beatoraja::saveCustomization(file, *custom)) return false;
+    beatorajaSkinOptionsChanged(file);
+    return true;
+}
+
 std::vector<SkinSelectRow> skinSelectRows(const std::filesystem::path& file) {
     std::vector<SkinSelectRow> rows;
     if (file.empty()) return rows;
+    if (beatorajaSkinFile(file)) return beatorajaCustomRows(file);
     const auto document = lr2SkinHeader(file);
     if (!document) return rows;
     const auto& header = document->header;
@@ -318,6 +378,7 @@ void stepSkinSelectSkin(int direction) {
 // One option of a skin, one step: the next choice, the next file, or the offset by one. Saved; nullopt when
 // there was nothing to change, false when it could not be saved.
 std::optional<bool> cycleSkinRow(const std::filesystem::path& file, const SkinSelectRow& shown, int direction) {
+    if (!file.empty() && beatorajaSkinFile(file)) return cycleBeatorajaSkinRow(file, shown, direction);
     const auto document = file.empty() ? std::nullopt : lr2SkinHeader(file);
     if (!document) return std::nullopt;
     auto choices = lr2SkinChoices(file);

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include "skin/SkinPackage.h"
 #include <filesystem>
 #include <optional>
@@ -23,6 +24,18 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits = {}, Scr
 // Header of a Beatoraja skin file (type, name, author) for skin lists. Empty when it is not one.
 struct SkinHeader { int type = -1; std::string name, author; };
 std::optional<SkinHeader> readHeader(const std::filesystem::path& file) noexcept;
+// A skin's custom options (property), file choices (filepath) and offsets with the selections stored in
+// <skin file>.options.json, which convert() reads. Empty when the file is not a readable beatoraja skin.
+struct SkinCustomization {
+    struct Option { std::wstring name; std::vector<std::wstring> items; std::size_t selected{}; };
+    struct File { std::wstring name; std::vector<std::wstring> choices; std::size_t selected{}; }; // file names
+    struct Offset { std::wstring name; std::array<bool,6> axes{}; std::array<int,6> values{}; };    // x y w h r a
+    std::vector<Option> options;
+    std::vector<File> files;
+    std::vector<Offset> offsets;
+};
+std::optional<SkinCustomization> readCustomization(const std::filesystem::path& file) noexcept;
+bool saveCustomization(const std::filesystem::path& file, const SkinCustomization& customization) noexcept;
 // beatoraja/LR2 reference IDs mapped to Soluthm binding names (empty when unsupported).
 const char* numberBinding(int ref, ScreenKind screen = ScreenKind::Play) noexcept;
 const char* textBinding(int ref) noexcept;
