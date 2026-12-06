@@ -419,7 +419,8 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
         warnings_.clear();
         for(const auto& note:convertNotes)if(warnings_.size()<64)warnings_.push_back(L"beatoraja: "+detail::wide(note,"beatoraja"));
         const bool externalGear = applyExternalGear(*runtime, file.parent_path(), warnings_);
-        if(auto select=runtime->screens.find(ScreenKind::Select);select!=runtime->screens.end())ensureSelectionRecordElements(select->second);
+        if(auto select=runtime->screens.find(ScreenKind::Select);!runtime->beatoraja&&select!=runtime->screens.end())
+            ensureSelectionRecordElements(select->second);
         // Upgrade only the original reference controls in memory. Never rewrite a user's skin.
         if(auto select=runtime->screens.find(ScreenKind::Select);select!=runtime->screens.end())for(auto& e:select->second.elements){
             if(e.binding.empty()){

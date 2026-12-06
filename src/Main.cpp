@@ -5582,13 +5582,10 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         provider.setWide(BindingId::SelectKeyMode,bms::keyModeFilterLabel(gKeyModeFilter));
         const int selected=selectedIndex();
         const PlayRecord* record=selected>=0&&selected<static_cast<int>(gCharts.size())?playRecordForChart(static_cast<size_t>(selected)):nullptr;
-        // The Beatoraja select skin draws its own records. Empty the native skin's text
-        // even while its browse frame is used underneath the select scene.
-        const bool hideNativeRecord=&provider==&gSkinData&&beatorajaSkinFile(gLr2SelectFile);
-        provider.setWide(BindingId::SelectRecordBestScore,hideNativeRecord?L"":record?L"BEST "+groupedRecordScore(record->bestAccuracyScore):L"NO RECORD");
-        provider.setWide(BindingId::SelectRecordBestRank,!hideNativeRecord&&record?L"RANK "+std::wstring(ResultScore::rankForScore(record->bestAccuracyScore)):L"");
-        provider.setWide(BindingId::SelectRecordClearType,!hideNativeRecord&&record?(record->cleared?L"CLEAR":L"FAILED"):L"");
-        provider.setWide(BindingId::SelectRecordMaxCombo,!hideNativeRecord&&record?L"MAX COMBO "+std::to_wstring(record->maxCombo):L"");
+        provider.setWide(BindingId::SelectRecordBestScore,record?L"BEST "+groupedRecordScore(record->bestAccuracyScore):L"NO RECORD");
+        provider.setWide(BindingId::SelectRecordBestRank,record?L"RANK "+std::wstring(ResultScore::rankForScore(record->bestAccuracyScore)):L"");
+        provider.setWide(BindingId::SelectRecordClearType,record?(record->cleared?L"CLEAR":L"FAILED"):L"");
+        provider.setWide(BindingId::SelectRecordMaxCombo,record?L"MAX COMBO "+std::to_wstring(record->maxCombo):L"");
     }
     {
         SYSTEMTIME local{};GetLocalTime(&local);
