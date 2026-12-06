@@ -1466,6 +1466,16 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         if (screen.elements.empty() && !screen.playfield) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
         if (screen.playfield) for (auto& element : screen.elements)
             if (!element.afterPlayfield) element.afterPlayfield = false;
+        // Play skins state how long the fail shutters (close, timer 3) and the clear fade (fadeout, timer 2)
+        // run before the next scene; the host holds the result screen for that long.
+        for (const auto* field : {L"close", L"fadeout"}) {
+            const double ms = root[field].num(0);
+            if (ms > 0 && std::isfinite(ms)) {
+                auto& value = screen.extensions.object[std::wstring(L"beatoraja") + (field[0] == L'c' ? L"Close" : L"Fadeout")];
+                value.type = T::Number; value.number = std::min(ms, 60000.);
+            }
+        }
+        if (screen.extensions.type == T::Null && !screen.extensions.object.empty()) screen.extensions.type = T::Object;
         package.screens.emplace(target, std::move(screen));
         result.loaded = loader.prepare(std::move(package));
     } catch (const detail::Failure& failure) {

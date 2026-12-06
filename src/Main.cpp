@@ -16,6 +16,8 @@ void emitSoluthmSkinEvent(std::string_view event);
 void enterBeatorajaResultSkin();
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart=false);
 void setSoluthmSkinAnimationPaused(bool paused);
+bool beatorajaSkinActive();
+int beatorajaPlayEndingMilliseconds(bool failed);
 bool skinOwnsHud();
 bool skinOwnsJudgement();
 int selectSkinShortcutAt(int x,int y);
@@ -5256,6 +5258,8 @@ void emitSoluthmSkinEvent(std::string_view event) {
 }
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart) {gSkinApplication.setBeatorajaTimer(id,enabled,restart);}
 void setSoluthmSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
+bool beatorajaSkinActive() {return gSkinApplication.isBeatoraja();}
+int beatorajaPlayEndingMilliseconds(bool failed) {return gSkinApplication.beatorajaEndingMilliseconds(failed);}
 // Beatoraja play numbers and play-only timers (docs/BeatorajaSkinSupport.md, "ref 매핑").
 // Identifies the loaded chart for once-per-chart caches; the chart object can be reused at the same address.
 std::uint64_t beatorajaChartKey(const bms::Chart& chart) noexcept {
@@ -5491,7 +5495,10 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     const bool allJudged=notes>0&&judged>=notes;
     gSkinApplication.setBeatorajaTimer(143,allJudged);
     gSkinApplication.setBeatorajaTimer(48,allJudged&&counts[3]+counts[4]==0);
-    gSkinApplication.setBeatorajaTimer(3,gGrooveGauge.depleted());
+    // Timer 3 (FAILED) runs the fail shutters, also for a quit; timer 2 (FADEOUT) the clear fade.
+    const bool ending=gLr2Play.endingAt!=std::chrono::steady_clock::time_point{};
+    gSkinApplication.setBeatorajaTimer(3,gGrooveGauge.depleted()||(ending&&gLr2Play.endingFailed));
+    gSkinApplication.setBeatorajaTimer(2,ending&&!gLr2Play.endingFailed);
 }
 bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     HUD_SCOPE(Snapshot);

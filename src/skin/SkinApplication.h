@@ -24,6 +24,8 @@ public:
     void emit(std::string_view event) noexcept;
     void setBeatorajaTimer(int id,bool enabled,bool restart=false) noexcept;
     bool isBeatoraja() const noexcept;
+    // Beatoraja play skin's ending length in ms: close (failed / quit) or fadeout (cleared); 0 if none.
+    int beatorajaEndingMilliseconds(bool failed) const noexcept;
     bool hasBeatorajaHiddenCover() const noexcept;
     bool hasBeatorajaLaneCover() const noexcept; // a lane cover slider (type 4/5 or a Lua-valued downward slider)
     void setAnimationPaused(bool paused) noexcept;

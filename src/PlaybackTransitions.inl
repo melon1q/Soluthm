@@ -1,6 +1,14 @@
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+// The play skin's own ending length: an LR2 scene's #CLOSE/#FADEOUT, else a beatoraja play skin's
+// close/fadeout (its fail shutters run on timer 3, the clear fade on timer 2). 0 = no ending to wait for.
+int skinPlayEndingMilliseconds(bool failed) {
+    if(gLr2PlayScene)return gLr2GpuFailed?0:failed?gLr2PlayScene->closeMilliseconds():gLr2PlayScene->fadeoutMilliseconds();
+    return beatorajaPlayEndingMilliseconds(failed);
+}
+bool skinPlayEndingAvailable() {return gLr2PlayScene||beatorajaSkinActive();}
+
 bool lr2PlayEnding() {
-    return gPlaying&&gLr2PlayScene&&gLr2Play.endingAt!=std::chrono::steady_clock::time_point{};
+    return gPlaying&&skinPlayEndingAvailable()&&gLr2Play.endingAt!=std::chrono::steady_clock::time_point{};
 }
 
 // An LR2 play skin shows its own ending before the result: the fail shutters for #CLOSE milliseconds,
@@ -46,12 +54,12 @@ float lr2LaneCoverShare(int settingPercent) {
         soluthm::skin::lr2::laneCoverClosingAge(judgedAge,endingAge),duration);
 }
 bool lr2HoldFinish() {
-    if(!gPlaying||!gLr2PlayScene||gLr2GpuFailed||gPractice.enabled||gNoInputBenchmark||gAccuracyRestartPending)return false;
+    if(!gPlaying||!skinPlayEndingAvailable()||gPractice.enabled||gNoInputBenchmark||gAccuracyRestartPending)return false;
     auto& state=gLr2Play;
     const auto now=std::chrono::steady_clock::now();
     if(state.endingAt==std::chrono::steady_clock::time_point{}) {
         state.endingFailed=gGrooveGauge.depleted()||gPlayAbandoned;
-        state.endingMilliseconds=state.endingFailed?gLr2PlayScene->closeMilliseconds():gLr2PlayScene->fadeoutMilliseconds();
+        state.endingMilliseconds=skinPlayEndingMilliseconds(state.endingFailed);
         if(state.endingMilliseconds<=0)return false;
         state.endingAt=now;
     }
@@ -85,7 +93,7 @@ void finishPlayback() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(!lr2PlayEnding())sampleLr2ResultGauge();
     if(lr2HoldFinish())return;
-    const bool endingShown=gLr2PlayScene&&gLr2Play.endingAt!=std::chrono::steady_clock::time_point{};
+    const bool endingShown=skinPlayEndingAvailable()&&gLr2Play.endingAt!=std::chrono::steady_clock::time_point{};
 #else
     const bool endingShown=false;
 #endif
@@ -277,14 +285,15 @@ void quitPausedPlayback() {
     // A held play under an LR2 skin goes straight to its #CLOSE fail animation. Like a gauge fail the
     // play stops where it is: the song stays paused and nothing is resumed or re-prepared first, which
     // used to hold the picture for a moment before the result.
-    if(gPaused&&gLr2PlayScene&&!gLr2GpuFailed&&!gAccuracyRestartPending&&gLr2PlayScene->closeMilliseconds()>0) {
+    if(gPaused&&skinPlayEndingAvailable()&&!gAccuracyRestartPending&&skinPlayEndingMilliseconds(true)>0) {
         gPaused=false;
         setSoluthmSkinAnimationPaused(false);
         SetFocus(gWindow);
         gReplayRecorder.add({bms::ReplayAction::Quit,0,gPlayhead,judgePlayhead()});
         gPlayAbandoned=true;
         finishPlayback(); // starts the ending and holds
-        if(lr2PlayEnding())gLr2Play.endingClockPending=true;
+        // An LR2 ending starts its clock on the first frame drawn; beatoraja timers already started.
+        if(lr2PlayEnding()&&gLr2PlayScene)gLr2Play.endingClockPending=true;
         gFramePacer.reset(gTargetFps);
         InvalidateRect(gWindow,nullptr,FALSE);
         return;
@@ -311,7 +320,7 @@ void restartPlayback() {
 #endif
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gLr2PlayScene||lr2SlotActive(gLr2ResultFile))gLr2Play.resetTimers(gPlayhead);
+    if(gLr2PlayScene||beatorajaSkinActive()||lr2SlotActive(gLr2ResultFile))gLr2Play.resetTimers(gPlayhead);
     if(gLr2PlayScene&&gLr2GpuFailed&&gCompositionEnabled) {
         gLr2GpuFailed=false;
         gGpuUnavailable=false;

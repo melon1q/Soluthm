@@ -270,6 +270,11 @@ void SkinApplication::setBeatorajaTimer(int id,bool enabled,bool restart) noexce
     else if(!timer||restart)timer=impl_->beatorajaNow();
 }
 bool SkinApplication::isBeatoraja() const noexcept {return impl_&&impl_->package->beatoraja;}
+int SkinApplication::beatorajaEndingMilliseconds(bool failed) const noexcept {
+    const auto* layout=isBeatoraja()?screenLayout(ScreenKind::Play):nullptr;
+    if(!layout)return 0;
+    return static_cast<int>(layout->extensions[failed?L"beatorajaClose":L"beatorajaFadeout"].num(0));
+}
 bool SkinApplication::hasBeatorajaHiddenCover() const noexcept {
     const auto* layout=isBeatoraja()?screenLayout(ScreenKind::Play):nullptr;
     return layout&&std::any_of(layout->elements.begin(),layout->elements.end(),

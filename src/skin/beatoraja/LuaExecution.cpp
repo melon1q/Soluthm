@@ -377,7 +377,7 @@ private:
                 if(!lua_isnil(l,-1))vm.document_.object.emplace(detail::wide(name,"Lua field"),vm.project(-1,0));
                 lua_pop(l,1);
             };
-            for(const char* name:{"type","name","author","w","h","property","filepath","offset"})read(name);
+            for(const char* name:{"type","name","author","w","h","property","filepath","offset","close","fadeout"})read(name);
             if(vm.config_)for(const char* name:{"font","source","image","imageset","value","floatvalue","text","destination",
                 "note","bga","gauge","judge","hiddenCover","liftCover","graph","slider","judgegraph","bpmgraph"})read(name);
         } catch(const detail::Failure& e) {
@@ -559,6 +559,9 @@ private:
         // The skin is built once, before any chart is known; beatoraja builds it per chart. Answer the
         // chart-type branch skins pick between at load (172 NO_LN / 173 LN) as "no LN" so one is always built.
         else if(!vm.snapshot_&&id==172)value=true;
+        // Same for play-kind branches: a normal play (32 autoplay off, 33 on, 290 course mode).
+        else if(!vm.snapshot_&&(std::abs(id)==32||std::abs(id)==33||std::abs(id)==290))
+            value=beatorajaOption(BeatorajaPlayState{},id).value_or(false);
         else if(const auto* flag=std::get_if<bool>(&vm.stateValue(stringArg(l))))value=*flag;
         lua_pushboolean(l,value);return 1;
     }
