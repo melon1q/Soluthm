@@ -523,6 +523,11 @@ struct SkinRenderer::Impl {
     std::vector<BindingDiagnostic> diagnostics;
     TextRasterCache textCache,maskCache;
     ComPtr<ID2D1SolidColorBrush> textBrush;
+    // beatoraja play skins: layers placed before the BGA are drawn with the BGA area cut out, because the BGA is
+    // drawn beneath the whole skin (beatoraja draws it over them). bgaZ < 0: no BGA destination.
+    int bgaZ=-1;
+    ComPtr<ID2D1PathGeometry> bgaHole;
+    ComPtr<ID2D1Layer> bgaHoleLayer;
     std::string scratch;
     HDC measure{};
     ~Impl(){if(measure)DeleteDC(measure);}
@@ -852,7 +857,25 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         };
         for(std::size_t elementIndex=0;elementIndex<layout.elements.size();++elementIndex) {
             auto e=layout.elements[elementIndex];
-            if(screen==ScreenKind::Play&&e.id=="play-bga-viewport")continue;
+            if(screen==ScreenKind::Play&&e.id=="play-bga-viewport"){
+                if(package->beatoraja&&e.width>0&&e.height>0){
+                    ComPtr<ID2D1Factory> holeFactory;target->GetFactory(&holeFactory);
+                    ComPtr<ID2D1GeometrySink> sink;
+                    if(holeFactory&&SUCCEEDED(holeFactory->CreatePathGeometry(&next->bgaHole))&&SUCCEEDED(next->bgaHole->Open(&sink))){
+                        // Even-odd fill: everything except the BGA rectangle.
+                        sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+                        const auto figure=[&](float l,float t,float r,float b){
+                            sink->BeginFigure(D2D1::Point2F(l,t),D2D1_FIGURE_BEGIN_FILLED);
+                            const D2D1_POINT_2F points[]{{r,t},{r,b},{l,b}};
+                            sink->AddLines(points,3);sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+                        };
+                        figure(-1e5f,-1e5f,1e5f,1e5f);
+                        figure(float(e.x),float(e.y),float(e.x+e.width),float(e.y+e.height));
+                        if(SUCCEEDED(sink->Close())&&SUCCEEDED(target->CreateLayer(&next->bgaHoleLayer)))next->bgaZ=e.z;
+                    }
+                }
+                continue;
+            }
             // Native skins only: imported (beatoraja) layouts are absolute and never follow the engine gear.
             if(screen==ScreenKind::Play&&!e.beatoraja&&e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
                 const auto& center=e.extensions[L"gearLayouts"][L"center"];
@@ -1289,8 +1312,17 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count());
         { HUD_SCOPE_IF(HudBitmapGroup,foreground);if(foreground)HUD_BITMAP(layer.bitmap.Get(),1);
         if(imported){
+            const bool hole=impl_->bgaZ>=0&&e.z<impl_->bgaZ&&impl_->bgaHole&&impl_->bgaHoleLayer;
+            if(hole){
+                // The mask is in design units: place it with the layer's base (design -> target) transform only.
+                t->SetTransform(D2D1::Matrix3x2F::Identity());
+                t->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),impl_->bgaHole.Get(),
+                    D2D1_ANTIALIAS_MODE_ALIASED,base),impl_->bgaHoleLayer.Get());
+                t->SetTransform(transform);
+            }
             impl_->drawImported(layer,destination,source,transform,float(ao*e.tint.a/255.),red,green,blue,
                 std::max(0.,now-impl_->luaSceneStart));
+            if(hole)t->PopLayer();
         }else drawBitmap(destination,float(ao*e.tint.a/255.0),(e.source||e.kind==ElementKind::Sprite)?
             D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); }
         if(layer.fillMask) {
