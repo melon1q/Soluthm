@@ -1678,6 +1678,24 @@ JudgementWindows currentJudgementWindows() {
     if(gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size())) return judgementWindows(playJudgementProfile());
     return bms::chartJudgementWindows(gCharts[gActiveChartIndex],gPlayhead,playJudgementProfile());
 }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+// Recent presses for the beatoraja timing / hit-error visualizers; replaced (not edited) so snapshots stay valid.
+std::shared_ptr<const soluthm::skin::BeatorajaRecentJudges> gBeatorajaRecentJudges;
+void pushBeatorajaRecentJudge(int offsetMs) {
+    static std::uint64_t revision=0;
+    auto next=gBeatorajaRecentJudges?std::make_shared<soluthm::skin::BeatorajaRecentJudges>(*gBeatorajaRecentJudges):
+        std::make_shared<soluthm::skin::BeatorajaRecentJudges>();
+    next->index=(next->index+1)%static_cast<int>(next->offsets.size());
+    next->offsets[static_cast<std::size_t>(next->index)]=offsetMs;
+    const auto w=currentJudgementWindows();
+    const auto ms=[](double v){return static_cast<int>(std::lround(v));};
+    // beatoraja's PR window reaches further early than BAD; Soluthm has none, so use twice BAD early.
+    next->area={-ms(w.pGreatMs),ms(w.pGreatMs),-ms(w.greatMs),ms(w.greatMs),-ms(w.goodMs),ms(w.goodMs),
+        -ms(w.badMs),ms(w.badMs),-ms(w.badMs*2),ms(w.badMs)};
+    next->revision=++revision;
+    gBeatorajaRecentJudges=std::move(next);
+}
+#endif
 std::array<bool,8> primaryPressed() { std::array<bool,8> keys{};std::copy_n(gPressed.begin(),8,keys.begin());return keys; }
 void resetMines() {
     gMineHit.clear();
@@ -5359,7 +5377,7 @@ void enterBeatorajaResultSkin() {
     enterBeatorajaResultSkinScreen();
 }
 void emitSoluthmSkinEvent(std::string_view event) {
-    if(event=="play.reset"){gBeatorajaLastGauge=-1;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();}
+    if(event=="play.reset"){gBeatorajaLastGauge=-1;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();gBeatorajaRecentJudges.reset();}
     gSkinApplication.emit(event);
 }
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart) {gSkinApplication.setBeatorajaTimer(id,enabled,restart);}
@@ -5591,6 +5609,7 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     const double mainBpm=chartTempoSummary(chart).mainBpm;
     set(BindingId::PlayMainBpm,mainBpm);
     captureBeatorajaGraphs(provider,chart,mainBpm);
+    provider.setBeatorajaRecentJudges(gBeatorajaRecentJudges);
     const double coverOn=gBeatorajaDurationMs,coverOff=gBeatorajaUncovered>0.001?gBeatorajaDurationMs/gBeatorajaUncovered:gBeatorajaDurationMs;
     set(BindingId::PlayDuration,coverOn);set(BindingId::PlayDurationGreen,coverOn*.6);
     const auto atBpm=[&](double duration,double target){return target>0?duration*bpm/target:duration;};

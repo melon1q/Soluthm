@@ -84,6 +84,15 @@ struct BeatorajaGraphImage {
     std::uint64_t revision{};
 };
 inline constexpr int beatorajaGraphSlots=5;
+// The latest 100 judged presses for the timing / hit-error visualizers: offsets in ms (early positive,
+// INT32_MIN empty), index of the newest, judge windows as early/late pairs PG, GR, GD, BD, PR.
+struct BeatorajaRecentJudges {
+    std::array<int,100> offsets;
+    int index{};
+    std::array<int,10> area{};
+    std::uint64_t revision{};
+    BeatorajaRecentJudges() {offsets.fill(INT32_MIN);}
+};
 // beatoraja select screen song bars, one per skin bar slot (slot 0 first, as the skin's songlist lists them).
 //   type : bar image frame, -1 = empty slot. 0 song, 1 folder, 2 table, 3 grade, 4 missing song, 5 command, 6 search
 //   text : title text index 0..10 (0 normal, 1 new, 2/3 song, 4/5 folder, 6 table, 7 grade, 8 missing, 9 command, 10 search)
@@ -124,6 +133,7 @@ public:
         return slot>=0&&slot<beatorajaGraphSlots?graphs_[static_cast<std::size_t>(slot)]:none;
     }
     const std::shared_ptr<const BeatorajaSelectList>& beatorajaSelect() const noexcept {return select_;}
+    const std::shared_ptr<const BeatorajaRecentJudges>& beatorajaRecentJudges() const noexcept {return recent_;}
     std::optional<std::int64_t> beatorajaSelectNumber(int ref) const noexcept;
     std::string_view beatorajaSelectText(int ref) const noexcept;
     std::optional<int> beatorajaSelectEventIndex(int ref) const noexcept;
@@ -137,6 +147,7 @@ private:
     std::array<double,static_cast<std::size_t>(BeatorajaRate::Count)> rates_{};
     std::array<BeatorajaGraphImage,beatorajaGraphSlots> graphs_;
     std::shared_ptr<const BeatorajaSelectList> select_;
+    std::shared_ptr<const BeatorajaRecentJudges> recent_;
     std::array<std::optional<std::int64_t>,1165> selectNumbers_{};
     std::array<std::string,13> selectTexts_;
     std::array<std::optional<int>,401> selectEvents_{};
@@ -150,6 +161,7 @@ public:
     bool setWide(BindingId id,std::wstring_view value);
     void setBeatorajaPlay(BeatorajaPlayState state) noexcept {snapshot_.beatoraja_=state;}
     void setBeatorajaSelect(std::shared_ptr<const BeatorajaSelectList> list) noexcept {snapshot_.select_=std::move(list);}
+    void setBeatorajaRecentJudges(std::shared_ptr<const BeatorajaRecentJudges> recent) noexcept {snapshot_.recent_=std::move(recent);}
     void resetBeatorajaSelectRefs() noexcept;
     void setBeatorajaSelectNumber(int ref,std::int64_t value) noexcept;
     void setBeatorajaSelectText(int ref,std::wstring_view value);

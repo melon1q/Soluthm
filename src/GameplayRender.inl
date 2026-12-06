@@ -337,6 +337,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     BMS_PERF_SCOPE(notesMs);
     size_t visibleNotes = 0;
     const bool useNoteImages = !gNoteImages.empty();
+    // beatoraja note sprites loop on wall time (divx x divy frames per `cycle`).
+    gNoteImages.setAnimationTime(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
     const bool star = gChartOptions.crazy.contains(L"star");
     const bool dark = gChartOptions.crazy.contains(L"dark2");
 #ifdef BMS_ENABLE_SKIN_BINDINGS

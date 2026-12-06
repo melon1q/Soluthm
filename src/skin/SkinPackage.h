@@ -63,8 +63,16 @@ struct SkinAtlas {
     double cycle{};
     int timer{};
 };
+// beatoraja timingvisualizer (type 0) / hiterrorvisualizer (type 1) settings. colors are RGBA:
+// line, center, PG, GR, GD, BD, PR, EMA.
+struct BeatorajaVisualizer {
+    int type{},width=301,judgeMs=150,lineWidth=1,colorMode=1,hiterrorMode=1,emaMode=1,window=30;
+    bool transparent{},decay=true;
+    double alpha=.1;
+    std::array<std::uint32_t,8> colors{};
+};
 struct BeatorajaLayer {
-    enum class Kind { Plain, Digits, ImageSet, Gauge, Graph, Slider, Distribution, FolderLamps };
+    enum class Kind { Plain, Digits, ImageSet, Gauge, Graph, Slider, Distribution, FolderLamps, Visualizer };
     Kind kind{};
     std::vector<SkinAtlas> atlases;
     std::vector<int> conditions;
@@ -81,6 +89,7 @@ struct BeatorajaLayer {
     int barSlot=-1,barIndex{};BarPart barPart{};unsigned barTextMask{};
     double barRestX{},barRestY{}; // the bar's settled top-left (Bar part), for scroll motion toward a neighbour
     std::vector<std::uint32_t> colors; // gaugegraph: 24 ARGB colours (see BeatorajaSkin.cpp)
+    BeatorajaVisualizer visualizer;    // Kind::Visualizer
 };
 // Optional combined HUD style. Resource IDs resolve only inside the package.
 struct SkinHudStyle {
@@ -121,6 +130,9 @@ inline constexpr auto notePartCount=static_cast<std::size_t>(NotePart::Count);
 struct PlayNoteImage {
     std::string resource;
     SkinRect source;
+    // Sprite animation: frames laid out divx across then divy down from source, `cycle` seconds per loop.
+    unsigned columns=1,rows=1;
+    double cycle{};
 };
 struct PlayLaneDesign {
     double x{}, width{}, noteHeight{};

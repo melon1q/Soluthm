@@ -43,6 +43,78 @@ float BeatorajaSelectControl::sliderPosition(float x,float y) const noexcept {
 }
 using Microsoft::WRL::ComPtr;
 namespace {
+// beatoraja timing / hit-error visualizer image (premultiplied BGRA), following SkinTimingVisualizer and
+// SkinHitErrorVisualizer. Timing: width x 100, the judge bands with a 10 ms grid and one line per recent press
+// (newest most opaque, shorter toward the centre when decaying); early presses sit right. Hit error:
+// width x window*2, the last `window` presses (early left), centre line and EMA marker.
+struct VisualizerImage {std::vector<std::uint32_t> pixels;unsigned width{},height{};};
+VisualizerImage bakeVisualizer(const BeatorajaVisualizer& v,const BeatorajaRecentJudges& r,double& ema) {
+    VisualizerImage out;
+    const bool hit=v.type==1;
+    const int W=v.width,H=hit?v.window*2:100,c=v.judgeMs,lw=v.lineWidth;
+    out.width=static_cast<unsigned>(W);out.height=static_cast<unsigned>(H);
+    out.pixels.assign(std::size_t(W)*H,0u);
+    const double rate=W/double(c*2+1);
+    const auto blend=[&](int x,int y,std::uint32_t rgba,double alphaScale=1){
+        if(x<0||y<0||x>=W||y>=H)return;
+        const double a=std::clamp((rgba&0xff)/255.*alphaScale,0.,1.);
+        if(a<=0)return;
+        auto& d=out.pixels[std::size_t(y)*W+x];
+        const double rr=(rgba>>24&0xff)*a,gg=(rgba>>16&0xff)*a,bb=(rgba>>8&0xff)*a;
+        const double keep=1-a;
+        const auto ch=[&](int shift,double add){return static_cast<std::uint32_t>(std::clamp((d>>shift&0xff)*keep+add,0.,255.))<<shift;};
+        d=ch(24,a*255)|ch(16,rr)|ch(8,gg)|ch(0,bb);
+    };
+    const auto fill=[&](int x,int y,int w,int h,std::uint32_t rgba,double alphaScale=1){
+        for(int yy=y;yy<y+h;++yy)for(int xx=x;xx<x+w;++xx)blend(xx,yy,rgba,alphaScale);
+    };
+    const auto& off=r.offsets;
+    const int n=static_cast<int>(off.size());
+    if(!hit){
+        for(int x=0;x<W;++x){
+            const double ms=(x+.5)/rate-c-.5;
+            for(int band=0;band<5;++band)
+                if(ms>=std::clamp(r.area[band*2],-c,c)-.5&&ms<=std::clamp(r.area[band*2+1],-c,c)+.5){fill(x,0,1,H,v.colors[2+band]);break;}
+            if(std::abs(std::fmod(ms+c*10.,10.))<.5/rate+1e-9||std::abs(std::fmod(ms+c*10.,10.)-10)<.5/rate)fill(x,0,1,H,0x00000040u);
+        }
+        fill(static_cast<int>(c*rate),0,std::max(1,static_cast<int>(rate)),H,v.colors[1]);
+        for(int i=0;i<n;++i){
+            const int j=(r.index+i+1)%n;
+            if(off[j]==INT32_MIN||off[j]<-c||off[j]>c)continue;
+            const int x=static_cast<int>((W-lw)/2.+off[j]*rate);
+            const double alpha=(i+1)/100.;
+            if(v.decay)fill(x,H*(n-i)/n/2,lw,H*i/n,v.colors[0],alpha);
+            else fill(x,0,lw,H,v.colors[0],alpha);
+        }
+        return out;
+    }
+    if(v.hiterrorMode==1)for(int i=v.window;i>0;--i){
+        const int j=-v.window+i+r.index,cycle=((j%n)+n)%n;
+        const int judge=off[cycle];
+        if(judge==INT32_MIN)continue;
+        std::uint32_t color=v.colors[6];double alpha=1;
+        if(v.colorMode==1){
+            for(int band=0;band<4;++band)if(judge>r.area[band*2]&&judge<r.area[band*2+1]){color=v.colors[2+band];break;}
+        } else {color=v.colors[0];alpha=i/(v.window/2.);}
+        const int x=(W-lw)/2+static_cast<int>(std::clamp(judge,-c,c)*-rate);
+        if(v.decay)fill(x,v.window-i,lw,i*2,color,alpha);
+        else fill(x,0,lw,H,color,alpha);
+    }
+    fill((W-lw)/2,0,lw,H,v.colors[1]);
+    if(v.emaMode!=0){
+        const int last=off[static_cast<std::size_t>(((r.index%n)+n)%n)];
+        if(last!=INT32_MIN&&last>r.area[6]&&last<r.area[7])ema+=std::trunc(v.alpha*(last-ema));
+        int x=(W-lw)/2+static_cast<int>(std::clamp(static_cast<int>(ema),-c,c)*-rate);
+        int w=static_cast<int>(W*.01);
+        if(v.emaMode==1||v.emaMode==3)fill(x,0,lw,H,v.colors[7]);
+        if(v.emaMode==2||v.emaMode==3){
+            x+=lw/2;if(w%2!=0)++w;
+            const int tip=H/3; // triangle from (x-w..x+w, 0) down to (x, tip)
+            for(int y=0;y<=tip;++y){const int half=tip>0?w*(tip-y)/tip:w;fill(x-half,y,half*2+1,1,v.colors[7]);}
+        }
+    }
+    return out;
+}
 void check(HRESULT hr,const std::string& path,const char* message) {
     if(FAILED(hr))detail::fail(ErrorCode::InvalidImage,path,message);
 }
@@ -137,6 +209,7 @@ struct SkinRenderer::Impl {
         int imageIndex{};
         double rate{}; // beatoraja graph/slider fraction 0..1
         std::uint64_t graphRevision{};
+        double visualizerEma{};
         COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
         bms::ui::Anchors anchors;bool gearLayouts{};
         // Per-frame lookups resolved once in prepare (JSON extensions, binding names, sibling scans).
@@ -326,6 +399,12 @@ struct SkinRenderer::Impl {
                      D2D1::RectF(0,0,1,1),opacity);
             break;
         }
+        case BeatorajaLayer::Kind::Visualizer:
+            if(!layer.atlasBitmaps.empty()&&layer.atlasBitmaps[0]){
+                const auto size=layer.atlasBitmaps[0]->GetSize();
+                draw(layer.atlasBitmaps[0].Get(),destination,D2D1::RectF(0,0,size.width,size.height),opacity);
+            }
+            break;
         case BeatorajaLayer::Kind::FolderLamps: {
             if(!select)break;
             const auto* bar=selectBar(style.barSlot);
@@ -444,6 +523,11 @@ struct SkinRenderer::Impl {
     std::vector<BindingDiagnostic> diagnostics;
     TextRasterCache textCache,maskCache;
     ComPtr<ID2D1SolidColorBrush> textBrush;
+    // beatoraja play skins: layers placed before the BGA are drawn with the BGA area cut out, because the BGA is
+    // drawn beneath the whole skin (beatoraja draws it over them). bgaZ < 0: no BGA destination.
+    int bgaZ=-1;
+    ComPtr<ID2D1PathGeometry> bgaHole;
+    ComPtr<ID2D1Layer> bgaHoleLayer;
     std::string scratch;
     HDC measure{};
     ~Impl(){if(measure)DeleteDC(measure);}
@@ -541,6 +625,22 @@ struct SkinRenderer::Impl {
                         if(const auto event=snapshot->beatorajaSelectEventIndex(imported.ref))index=*event;
                     }
                     if(std::exchange(layer.imageIndex,index)!=index)contentChanged(layer);
+                }
+                if(imported.kind==BeatorajaLayer::Kind::Visualizer&&snapshot&&!layer.atlasBitmaps.empty()){
+                    const auto& recent=snapshot->beatorajaRecentJudges();
+                    const std::uint64_t recentRevision=recent?recent->revision:0;
+                    if(recentRevision!=layer.graphRevision){
+                        if(recentRevision<layer.graphRevision||!recent)layer.visualizerEma=0; // a new play
+                        layer.graphRevision=recentRevision;
+                        layer.atlasBitmaps[0].Reset();
+                        if(recent){
+                            const auto image=bakeVisualizer(imported.visualizer,*recent,layer.visualizerEma);
+                            (void)target->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels.data(),image.width*4,
+                                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),
+                                &layer.atlasBitmaps[0]);
+                        }
+                        contentChanged(layer);
+                    }
                 }
                 if(imported.kind==BeatorajaLayer::Kind::Distribution&&snapshot&&layer.atlasBitmaps.size()==3){
                     const auto& image=snapshot->beatorajaGraph(imported.ref);
@@ -757,7 +857,25 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         };
         for(std::size_t elementIndex=0;elementIndex<layout.elements.size();++elementIndex) {
             auto e=layout.elements[elementIndex];
-            if(screen==ScreenKind::Play&&e.id=="play-bga-viewport")continue;
+            if(screen==ScreenKind::Play&&e.id=="play-bga-viewport"){
+                if(package->beatoraja&&e.width>0&&e.height>0){
+                    ComPtr<ID2D1Factory> holeFactory;target->GetFactory(&holeFactory);
+                    ComPtr<ID2D1GeometrySink> sink;
+                    if(holeFactory&&SUCCEEDED(holeFactory->CreatePathGeometry(&next->bgaHole))&&SUCCEEDED(next->bgaHole->Open(&sink))){
+                        // Even-odd fill: everything except the BGA rectangle.
+                        sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+                        const auto figure=[&](float l,float t,float r,float b){
+                            sink->BeginFigure(D2D1::Point2F(l,t),D2D1_FIGURE_BEGIN_FILLED);
+                            const D2D1_POINT_2F points[]{{r,t},{r,b},{l,b}};
+                            sink->AddLines(points,3);sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+                        };
+                        figure(-1e5f,-1e5f,1e5f,1e5f);
+                        figure(float(e.x),float(e.y),float(e.x+e.width),float(e.y+e.height));
+                        if(SUCCEEDED(sink->Close())&&SUCCEEDED(target->CreateLayer(&next->bgaHoleLayer)))next->bgaZ=e.z;
+                    }
+                }
+                continue;
+            }
             // Native skins only: imported (beatoraja) layouts are absolute and never follow the engine gear.
             if(screen==ScreenKind::Play&&!e.beatoraja&&e.binding!="play.judgementCombo"&&(e.kind==ElementKind::Text||e.kind==ElementKind::Number)){
                 const auto& center=e.extensions[L"gearLayouts"][L"center"];
@@ -770,6 +888,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 layer.text=e.beatoraja->kind==BeatorajaLayer::Kind::Digits;
                 if(layer.text)layer.binding=SkinBindingResolver::compile(e,screen,next->diagnostics);
                 for(const auto& atlas:e.beatoraja->atlases)layer.atlasBitmaps.push_back(atlasBitmap(atlas));
+                if(e.beatoraja->kind==BeatorajaLayer::Kind::Visualizer)layer.atlasBitmaps.resize(1);
                 if(e.beatoraja->kind==BeatorajaLayer::Kind::Distribution){
                     // [0] chart image (uploaded on revision change), [1] white position line, [2] black backdrop.
                     layer.atlasBitmaps.resize(3);
@@ -1193,8 +1312,17 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count());
         { HUD_SCOPE_IF(HudBitmapGroup,foreground);if(foreground)HUD_BITMAP(layer.bitmap.Get(),1);
         if(imported){
+            const bool hole=impl_->bgaZ>=0&&e.z<impl_->bgaZ&&impl_->bgaHole&&impl_->bgaHoleLayer;
+            if(hole){
+                // The mask is in design units: place it with the layer's base (design -> target) transform only.
+                t->SetTransform(D2D1::Matrix3x2F::Identity());
+                t->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),impl_->bgaHole.Get(),
+                    D2D1_ANTIALIAS_MODE_ALIASED,base),impl_->bgaHoleLayer.Get());
+                t->SetTransform(transform);
+            }
             impl_->drawImported(layer,destination,source,transform,float(ao*e.tint.a/255.),red,green,blue,
                 std::max(0.,now-impl_->luaSceneStart));
+            if(hole)t->PopLayer();
         }else drawBitmap(destination,float(ao*e.tint.a/255.0),(e.source||e.kind==ElementKind::Sprite)?
             D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); }
         if(layer.fillMask) {
