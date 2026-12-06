@@ -3,10 +3,6 @@
 #include "AppVersion.h"
 #include "skin/SkinPackage.h"
 #include "skin/beatoraja/BeatorajaSkin.h"
-#include "SkinHitEffectFiles.h"
-#include "SkinNoteGroupFiles.h"
-#include "SkinRasterImage.h"
-#include "UserBackground.h"
 #include <wrl/client.h>
 #include "SongLibrarySources.h"
 #include "SongScanner.h"
@@ -18,6 +14,8 @@
 #include <mutex>
 #include <set>
 #include <tuple>
+#include <array>
+#include <optional>
 
 namespace {
 std::filesystem::path base,config;HWND window,tab,statusText,startButton;
@@ -32,7 +30,7 @@ bool installedCopy{};
 soluthm::StartupSettings initial;
 std::wstring widthBaseline,heightBaseline;
 constexpr UINT complete=WM_APP+100;
-constexpr int songsPage=1,othersPage=2;
+constexpr int songsPage=1,othersPage=3;
 constexpr std::array<const wchar_t*,11> launcherFpsLabels{L"60 FPS",L"144 FPS",L"240 FPS",L"400 FPS",L"Unlimited (max 1500)",L"VSync",L"600 FPS",L"800 FPS",L"1000 FPS",L"Custom",L"Uncapped (test)"};
 int scaled(int value){return MulDiv(value,int(GetDpiForSystem()),96);}
 void scrollTo(int position){SCROLLINFO info{sizeof(info),SIF_ALL};GetScrollInfo(window,SB_VERT,&info);int before=info.nPos;info.fMask=SIF_POS;info.nPos=position;SetScrollInfo(window,SB_VERT,&info,TRUE);GetScrollInfo(window,SB_VERT,&info);ScrollWindowEx(window,0,before-info.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);}
@@ -143,12 +141,14 @@ void launch(){
 }
 LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){switch(msg){
 case WM_CREATE:{window=hwnd;launcherFont=CreateFontW(-scaled(16),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,L"Segoe UI");
-    tab=control(WC_TABCONTROLW,L"",15,15,900,490,1,-1,WS_TABSTOP);int i=0;for(auto text:{L"Skin",L"Songs",L"Others",L"Player"}){TCITEMW item{};item.mask=TCIF_TEXT;item.pszText=const_cast<wchar_t*>(text);TabCtrl_InsertItem(tab,i++,&item);}
-    // [Skin] skin package and skin settings.
-    createSkinSettings();
+    tab=control(WC_TABCONTROLW,L"",15,15,900,490,1,-1,WS_TABSTOP);int i=0;for(auto text:{L"Player",L"Songs",L"Skin",L"Others"}){TCITEMW item{};item.mask=TCIF_TEXT;item.pszText=const_cast<wchar_t*>(text);TabCtrl_InsertItem(tab,i++,&item);}
+    // [Player] gameplay and player options.
+    createPlayerSettings();
     // [Songs] song folders and chart files.
     rootList=control(L"LISTBOX",L"",35,65,830,270,30,songsPage,LBS_NOTIFY|WS_BORDER|WS_VSCROLL|WS_HSCROLL|WS_TABSTOP);
     int x=35;for(auto [text,id]:{std::pair{L"Add",31},{L"Remove",32},{L"Edit",35},{L"Rescan",33},{L"Rescan All",34}}){control(L"BUTTON",text,x,355,158,35,id,songsPage,WS_TABSTOP);x+=168;}refreshRoots();
+    // [Skin] LR2 and beatoraja skins.
+    createSkinSettings();
     // [Others] display, audio buffer, BGA and update.
     label(L"Monitor",65,othersPage);monitorChoice=choice(255,60,10,othersPage);
     DISPLAY_DEVICEW device{};for(DWORD n=0;;++n){device.cb=sizeof(device);if(!EnumDisplayDevicesW(nullptr,n,&device,0))break;if(device.StateFlags&DISPLAY_DEVICE_ATTACHED_TO_DESKTOP){monitors.push_back({device.DeviceName,device.DeviceString,(device.StateFlags&DISPLAY_DEVICE_PRIMARY_DEVICE)!=0});add(monitorChoice,std::wstring(device.DeviceName)+L" · "+device.DeviceString);}}
@@ -162,8 +162,7 @@ case WM_CREATE:{window=hwnd;launcherFont=CreateFontW(-scaled(16),0,0,0,FW_NORMAL
     label(L"Update",380,othersPage);updateChoice=choice(255,375,120,othersPage);add(updateChoice,L"Auto");add(updateChoice,L"Manual");select(updateChoice,updateIndex());
     control(L"BUTTON",L"Check for update",255,420,180,35,121,othersPage,WS_TABSTOP);EnableWindow(updateChoice,installedCopy);EnableWindow(GetDlgItem(window,121),installedCopy);
     control(L"STATIC",installedCopy?(L"Version " SOLUTHM_VERSION_WTEXT):L"Installed copy only",455,427,410,28,0,othersPage);
-    // [Player] gameplay and player options.
-    createPlayerSettings();reloadSkinFields();
+    reloadSkinFields();
     statusText=control(L"STATIC",L"Ready",25,520,870,55,0,-1);
     control(L"BUTTON",L"Reset Others",25,595,210,40,40,-1,WS_TABSTOP);control(L"BUTTON",L"Apply",600,595,140,40,41,-1,WS_TABSTOP);startButton=control(L"BUTTON",L"Start Game",755,595,145,40,42,-1,WS_TABSTOP);
     captureBaseline();showPage();return 0;}
@@ -171,7 +170,7 @@ case WM_SIZE:{SCROLLINFO info{sizeof(info),SIF_RANGE|SIF_PAGE};info.nMax=scaled(
 case WM_VSCROLL:{SCROLLINFO info{sizeof(info),SIF_ALL};GetScrollInfo(hwnd,SB_VERT,&info);int position=info.nPos;switch(LOWORD(w)){case SB_LINEUP:position-=scaled(30);break;case SB_LINEDOWN:position+=scaled(30);break;case SB_PAGEUP:position-=info.nPage;break;case SB_PAGEDOWN:position+=info.nPage;break;case SB_THUMBTRACK:position=info.nTrackPos;break;}scrollTo(position);return 0;}
 case WM_MOUSEWHEEL:{SCROLLINFO info{sizeof(info),SIF_POS};GetScrollInfo(hwnd,SB_VERT,&info);scrollTo(info.nPos-GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA*scaled(60));return 0;}
 case WM_NOTIFY:if(reinterpret_cast<NMHDR*>(l)->hwndFrom==tab){showPage();return 0;}break;
-case WM_COMMAND:{int id=LOWORD(w);if(id==61||id==68)pickSkinAsset(id==61);if(id==62){SetWindowTextW(GetDlgItem(window,60),L"");refreshLauncherHitEffects();}if(id==81)pickBeatorajaResultSkin();if(id==82)SetWindowTextW(GetDlgItem(window,80),L"");if(id==10&&HIWORD(w)==CBN_SELCHANGE)refreshResolutions();
+case WM_COMMAND:{int id=LOWORD(w);if(id>=skinBrowseId&&id<skinBrowseId+12)pickSkinSlot(id-skinBrowseId);if(id>=skinClearId&&id<skinClearId+12)SetWindowTextW(GetDlgItem(window,skinEditId+id-skinClearId),L"");if(id==10&&HIWORD(w)==CBN_SELCHANGE)refreshResolutions();
     if(id==31&&!scanning){std::vector<std::filesystem::path> paths;if(bms::ui::chooseSongSources(window,base,paths)){for(auto path:paths){std::error_code ec;if(!std::filesystem::is_directory(path,ec))path=path.parent_path();sources.add(path);}refreshRoots();}}
     if(id==32&&!scanning){int index=int(SendMessageW(rootList,LB_GETCURSEL,0,0));if(index>=0)sources.remove(size_t(index));refreshRoots();}
     if(id==35&&!scanning){const int index=int(SendMessageW(rootList,LB_GETCURSEL,0,0));if(index<0||index>=int(sources.roots.size()))message(L"Select a path to edit.");else{std::vector<std::filesystem::path> paths;if(bms::ui::chooseSongSources(window,base,paths)&&!paths.empty()){auto path=paths.front();std::error_code ec;if(!std::filesystem::is_directory(path,ec))path=path.parent_path();if(sources.add(path)){sources.remove(size_t(index));refreshRoots();SendMessageW(rootList,LB_SETCURSEL,sources.roots.size()-1,0);}else message(L"That path is already registered.");}}}
