@@ -1111,6 +1111,7 @@ std::filesystem::path executableFolder();
 void openSettings();
 void restartSongInformationEntrance();
 RECT playBgaViewport();
+int bgaDarknessShown();
 void layoutControls();
 void saveDisplaySettings();
 void beginSelectedChart(bool practice = false, bool autoplay = false, std::shared_ptr<const bms::ReplayData> replay = {}, int chartIndex = -1);
@@ -4010,7 +4011,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     if (visibleImages != gBgaBackplateImages || videoGeneration != gBgaBackplateVideoGeneration) gBgaBackplateDirty = true;
     if (missActive != gBgaBackplateMissState || fieldX != gBgaBackplateFieldX ||
         laneWidth != gBgaBackplateLaneWidth || layout.scratchWidth != gBgaBackplateScratchWidth || top != gBgaBackplateTop || judgeY != gBgaBackplateJudgeY ||
-        gBgaDarkness != gBgaBackplateDarkness || gLaneTransparency != gBgaBackplateTransparency || bgaShownBrightness() != gBgaBackplateBrightness) {
+        bgaDarknessShown() != gBgaBackplateDarkness || gLaneTransparency != gBgaBackplateTransparency || bgaShownBrightness() != gBgaBackplateBrightness) {
         gBgaBackplateDirty = true;
     }
     bool imagesPrepared=true;
@@ -4110,9 +4111,9 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                 }
                 if(!switchFrame.id.empty())drewImage|=gBgaRaster.draw(chart,switchFrame.id,pixels,255,true,&switchFrame.color);
             }
-            if (!hybrid && bgaShownBrightness() > 0 && (drewImage || gBgaDarkness > 0)) {
+            if (!hybrid && bgaShownBrightness() > 0 && (drewImage || bgaDarknessShown() > 0)) {
                 BMS_PERF_SCOPE(shadeMs);
-                if (gBgaDarkness > 0) BgaRaster::tint(pixels, width, height, cacheRect, 0xff000000u, static_cast<unsigned>(gBgaDarkness * 255 / 100));
+                if (bgaDarknessShown() > 0) BgaRaster::tint(pixels, width, height, cacheRect, 0xff000000u, static_cast<unsigned>(bgaDarknessShown() * 255 / 100));
             }
             if (!hybrid&&!customViewport) {
                 BMS_PERF_SCOPE(tintMs);
@@ -4123,7 +4124,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gBgaBackplateFieldX = fieldX;
         gBgaBackplateLaneWidth = laneWidth;
         gBgaBackplateScratchWidth = layout.scratchWidth;
-        gBgaBackplateDarkness = gBgaDarkness;
+        gBgaBackplateDarkness = bgaDarknessShown();
         gBgaBackplateBrightness = bgaShownBrightness();
         gBgaBackplateVideoGeneration = videoGeneration;
         gBgaBackplateImages = visibleImages;
@@ -4158,7 +4159,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             }
         }
         const RECT lane{fieldX, 0, fieldX + layout.totalWidth(), height};
-        const int darkness = bgaShownBrightness() > 0 ? gBgaDarkness : 0;
+        const int darkness = bgaShownBrightness() > 0 ? bgaDarknessShown() : 0;
         const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
             static_cast<const uint32_t*>(gBgaBackplatePixels);
         gCompositionPresenter.hybridBackground(gpuSource, backgroundGeneration,

@@ -310,7 +310,8 @@ int beatorajaRateSlot(int type,bool slider) noexcept {
     case 110:return int(R::Score);case 111:return int(R::ScoreNow);case 112:return int(R::BestNow);case 113:return int(R::Best);
     case 114:return int(R::TargetNow);case 115:return int(R::Target);
     case 140:case 141:case 142:case 143:case 144:return int(R::SelectPerfect)+type-140;
-    case 145:return int(R::SelectCombo);case 147:return int(R::SelectExScore);
+    // beatoraja scores only in EX, so 146 (score rate) and 147 (EX score rate) are the same value.
+    case 145:return int(R::SelectCombo);case 146:case 147:return int(R::SelectExScore);
     default:return -1;
     }
 }
