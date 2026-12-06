@@ -3,6 +3,7 @@
 #include <charconv>
 #include <cmath>
 #include <algorithm>
+#include <unordered_map>
 
 namespace soluthm::skin {
 std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noexcept {
@@ -263,7 +264,15 @@ void format(const SkinValue& value,const SkinElement& element,std::string& outpu
 }
 std::span<const BindingDefinition> SkinBindingRegistry::definitions() noexcept {return soluthm::skin::definitions;}
 const BindingDefinition* SkinBindingRegistry::find(std::string_view name) noexcept {
-    for(const auto& d:soluthm::skin::definitions)if(d.name==name)return &d;return nullptr;
+    // Hot in Lua number()/option()/text() calls and per-layer lookups; built once, first definition wins.
+    static const auto index=[]{
+        std::unordered_map<std::string_view,const BindingDefinition*> names;
+        names.reserve(std::size(soluthm::skin::definitions)*2);
+        for(const auto& d:soluthm::skin::definitions)names.emplace(d.name,&d);
+        return names;
+    }();
+    const auto found=index.find(name);
+    return found==index.end()?nullptr:found->second;
 }
 const BindingDefinition* SkinBindingRegistry::find(BindingId id) noexcept {
     const auto index=static_cast<std::size_t>(id);

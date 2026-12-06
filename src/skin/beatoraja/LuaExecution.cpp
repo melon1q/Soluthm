@@ -17,8 +17,8 @@
 #include <stdexcept>
 
 double soluthm::skin::BeatorajaTimerAges::age(int id) const noexcept {
-    const auto it=std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),id);
-    return it==beatorajaTimerIds.end()?-1:(*this)[it-beatorajaTimerIds.begin()];
+    const auto slot=beatorajaTimerIndex(id);
+    return slot>=beatorajaTimerIds.size()?-1:(*this)[slot];
 }
 
 namespace soluthm::skin::beatoraja {

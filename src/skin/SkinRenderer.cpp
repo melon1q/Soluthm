@@ -127,6 +127,10 @@ struct SkinRenderer::Impl {
         std::size_t spriteTimer = beatorajaTimerIds.size();
         double beatorajaFirstFrame{},beatorajaLastFrame{},beatorajaLoopStart{};
         bool luaVisible=true;
+        // beatoraja op conditions against the play state; refreshed in update() only when the state changes.
+        bool conditionsMet=true;
+        // Number binding of an ImageSet/variant layer (screen is fixed per renderer), resolved once in prepare.
+        const BindingDefinition* imageBinding=nullptr;
         double luaTimerAge=-1,luaSpriteAge=-1;
         SkinValue luaValue;
         std::vector<ComPtr<ID2D1Bitmap>> atlasBitmaps;
@@ -150,6 +154,7 @@ struct SkinRenderer::Impl {
     double rasterDensity=1;
     SkinGearState gear;
     BeatorajaPlayState beatorajaState;
+    bool conditionsReady=false;
     // beatoraja select songlist: this frame's bars, each slot's settled bar position, and the bar's drawn
     // top-left that the slot's other parts are placed from (reset at the start of every draw).
     std::shared_ptr<const BeatorajaSelectList> select;
@@ -506,12 +511,17 @@ struct SkinRenderer::Impl {
         if(snapshot&&lua)updateLua(*snapshot);
         const auto prior=beatorajaState;
         if(snapshot)beatorajaState=snapshot->beatorajaPlay();
+        const bool stateChanged=prior!=beatorajaState;
+        const bool refreshConditions=stateChanged||!conditionsReady;
         if(screen==ScreenKind::Select)select=snapshot?snapshot->beatorajaSelect():nullptr;
         for(auto& layer:layers) {
             const auto& e=layer.element;
             if(e.beatoraja){
                 const auto& imported=*e.beatoraja;
-                if(prior!=beatorajaState&&(!imported.conditions.empty()||imported.judge>=0||imported.cover||
+                if(refreshConditions)layer.conditionsMet=std::all_of(imported.conditions.begin(),imported.conditions.end(),[&](int option){
+                    return beatorajaOption(beatorajaState,option).value_or(true);
+                });
+                if(stateChanged&&(!imported.conditions.empty()||imported.judge>=0||imported.cover||
                    imported.kind==BeatorajaLayer::Kind::Gauge))contentChanged(layer);
                 if(imported.barSlot>=0&&imported.barPart==BeatorajaLayer::BarPart::Bar){
                     const auto* bar=selectBar(imported.barSlot);
@@ -521,7 +531,7 @@ struct SkinRenderer::Impl {
                     int index=0;
                     const SkinValue* value=&layer.luaValue;
                     if(!e.lua||!e.lua->value) {
-                        if(const auto* name=SkinBindingRegistry::find(beatoraja::numberBinding(imported.ref,screen));snapshot&&name)
+                        if(const auto* name=layer.imageBinding;snapshot&&name)
                             value=&snapshot->value(name->id);
                         if(imported.ref==520)index=beatorajaState.judgement+1;
                     }
@@ -675,6 +685,7 @@ struct SkinRenderer::Impl {
             }
             layer.display.assign(scratch);layer.initialized=true;++stats.textChanges;contentChanged(layer);
         }
+        conditionsReady=true;
     }
 };
 SkinRenderer::SkinRenderer(Limits limits):limits_(limits){}
@@ -923,6 +934,8 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         for(auto& layer:next->layers){
             const auto* imported=layer.element.beatoraja.get();
             if(!imported)continue;
+            if(imported->kind==BeatorajaLayer::Kind::ImageSet||imported->variantFrames)
+                layer.imageBinding=SkinBindingRegistry::find(beatoraja::numberBinding(imported->ref,screen));
             if(imported->barSlot>=0&&imported->barSlot<Impl::maxBarSlots&&imported->barPart==BeatorajaLayer::BarPart::Bar)
                 next->barRest[std::size_t(imported->barSlot)]=D2D1::Point2F(float(imported->barRestX),float(imported->barRestY));
             const auto& all=next->layers;
@@ -996,9 +1009,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||
            (!layer.bitmap&&!layer.hud&&layer.atlasBitmaps.empty()&&!(imported&&imported->selectSearch))||!layer.luaVisible)continue;
         if(imported){
-            if(std::any_of(imported->conditions.begin(),imported->conditions.end(),[&](int option){
-                return !beatorajaOption(state,option).value_or(true);
-            }))continue;
+            if(!layer.conditionsMet)continue;
             if(imported->judge>=0){
                 if(state.judgement<0||impl_->beatorajaTimerAges.age(46)<0)continue;
                 const auto grade=state.judgement==0&&state.gauge>=100&&layer.groupHasJudge6?6:state.judgement;

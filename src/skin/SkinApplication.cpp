@@ -190,7 +190,7 @@ struct SkinApplication::Impl {
             ages[i]=beatorajaTimers[i]?std::chrono::duration<double>(now-*beatorajaTimers[i]).count():-1;
         return ages;
     }
-    bool judgementRainbow{},needsText=true,imageHud{};
+    bool judgementRainbow{},needsText=true,imageHud{},playGraphs{};
     double judgementOffset{},anchorX{},anchorY{},anchorWidth{},anchorHeight{};
     struct CachedOverlay {
         std::unique_ptr<OverlayPixels> pixels;
@@ -209,8 +209,10 @@ struct SkinApplication::Impl {
             if(auto error=renderer->prepare(package,kind,next->target.Get()))throw detail::Failure{*error};
             prepared[static_cast<std::size_t>(kind)]=std::move(renderer);
         }
-        needsText=false;imageHud=false;
+        needsText=false;imageHud=false;playGraphs=false;
         const auto play=package->screens.find(ScreenKind::Play);
+        if(play!=package->screens.end())playGraphs=std::any_of(play->second.elements.begin(),play->second.elements.end(),[](const auto& e){
+            return e.beatoraja&&e.beatoraja->kind==BeatorajaLayer::Kind::Distribution;});
         if(play==package->screens.end())needsText=true;
         else for(const auto& e:play->second.elements)if(e.visible){if(e.binding=="play.judgement"||(e.binding=="play.judgementCombo"&&!e.hud.images()))needsText=true;if(e.binding=="play.judgementCombo"&&e.hud.images())imageHud=true;}
         renderers=std::move(prepared);surface=std::move(next);GdiFlush();overlays={};cpuFailed=false;entered.fill(false);scene.reset();
@@ -267,9 +269,9 @@ void SkinApplication::emit(std::string_view event) noexcept {
 }
 void SkinApplication::setBeatorajaTimer(int id,bool enabled,bool restart) noexcept {
     if(!isBeatoraja())return;
-    const auto it=std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),id);
-    if(it==beatorajaTimerIds.end())return;
-    auto& timer=impl_->beatorajaTimers[it-beatorajaTimerIds.begin()];
+    const auto slot=beatorajaTimerIndex(id);
+    if(slot>=beatorajaTimerIds.size())return;
+    auto& timer=impl_->beatorajaTimers[slot];
     if(!enabled)timer.reset();
     else if(!timer||restart)timer=impl_->beatorajaNow();
 }
@@ -303,6 +305,7 @@ bool SkinApplication::hasBeatorajaLaneCover() const noexcept {
             (layer->ref==4||layer->ref==5||(element.lua&&element.lua->value&&layer->direction==2));
     });
 }
+bool SkinApplication::usesBeatorajaGraphs() const noexcept {return impl_&&impl_->playGraphs;}
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
 void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->invalidateOverlays();}}

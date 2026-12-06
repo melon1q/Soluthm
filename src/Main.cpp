@@ -5403,6 +5403,10 @@ void captureBeatorajaGraphs(soluthm::skin::SkinDataProvider& provider,const bms:
     static std::vector<int> totals;
     static int judgedAtBake=-1;
     static std::chrono::steady_clock::time_point bakedAt{};
+    // The baked images only feed the skin's judgegraph/bpmgraph layers. A skin without them never reads
+    // them, so skip the megabyte-sized bakes (and their 750 ms rebakes during play). Re-checked per frame, so a
+    // skin switch is picked up; the next frame after a switch to a graph skin treats the chart as new.
+    if(!gSkinApplication.usesBeatorajaGraphs()){bakedChart=0;return;}
     const auto counts=gResultScore.judgementCounts();
     int judged=0;for(const int count:counts)judged+=count;
     const auto now=std::chrono::steady_clock::now();
