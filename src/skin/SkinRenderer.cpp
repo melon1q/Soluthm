@@ -757,7 +757,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             if(e.kind==ElementKind::Box) {
                 // beatoraja reserved boxes are tinted at draw time, so their pixel stays pure black or white.
                 const int fill=e.beatoraja?e.beatoraja->fill:0;
-                const std::uint32_t pixel=fill==1?0xff000000u:fill==2?0xffffffffu:
+                const std::uint32_t pixel=fill==1?0xff000000u:fill==2?0xffffffffu:fill==3?0u:
                     0xff000000u|(unsigned(e.tint.r)<<16)|(unsigned(e.tint.g)<<8)|e.tint.b;
                 Impl::Layer layer;layer.element=e;layer.destination={e.x,e.y,e.width,e.height};layer.source=D2D1::RectF(0,0,1,1);
                 check(target->CreateBitmap(D2D1::SizeU(1,1),&pixel,4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&layer.bitmap),e.id,"Cannot create box");

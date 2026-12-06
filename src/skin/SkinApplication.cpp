@@ -8,6 +8,7 @@
 #include <d2d1_1.h>
 #include <wrl/client.h>
 #include <array>
+#include <map>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -176,6 +177,8 @@ struct SkinApplication::Impl {
     Clock::time_point beatorajaPausedAt{};
     Clock::duration beatorajaPausedTotal{};
     std::array<std::optional<Clock::duration>,beatorajaTimerIds.size()> beatorajaTimers{};
+    struct GpuBox {ScreenKind screen{};unsigned width{},height{};std::vector<std::uint32_t> pixels;};
+    std::map<std::string,GpuBox,std::less<>> gpuBoxes; // beatoraja box images to give the GPU renderer after each prepare
     Clock::duration beatorajaNow() const noexcept {
         const auto now=beatorajaPausedAt==Clock::time_point{}?Clock::now():beatorajaPausedAt;
         return now.time_since_epoch()-beatorajaPausedTotal;
@@ -276,6 +279,12 @@ std::pair<int,int> SkinApplication::beatorajaSongBars() const noexcept {
     if(!layout)return {0,0};
     return {static_cast<int>(layout->extensions[L"beatorajaBarSlots"].num(0)),static_cast<int>(layout->extensions[L"beatorajaBarCenter"].num(0))};
 }
+SkinApplication::BeatorajaSceneTimes SkinApplication::beatorajaSceneTimes(ScreenKind screen) const noexcept {
+    const auto* layout=isBeatoraja()?screenLayout(screen):nullptr;
+    if(!layout)return {};
+    const auto ms=[&](const wchar_t* name){return static_cast<int>(layout->extensions[name].num(0));};
+    return {ms(L"beatorajaScene"),ms(L"beatorajaInput"),ms(L"beatorajaFadeout")};
+}
 int SkinApplication::beatorajaEndingMilliseconds(bool failed) const noexcept {
     const auto* layout=isBeatoraja()?screenLayout(ScreenKind::Play):nullptr;
     if(!layout)return 0;
@@ -300,7 +309,18 @@ void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) no
 void SkinApplication::setJudgementOffset(double offset) noexcept {if(impl_&&impl_->judgementOffset!=offset){impl_->judgementOffset=offset;impl_->invalidateOverlays();}}
 bool SkinApplication::scrolling() const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->scrolling();}
 bool SkinApplication::hasBox(std::string_view mode,ScreenKind screen) const noexcept {return supports(screen)&&impl_->renderers[static_cast<std::size_t>(screen)]->hasBox(mode);}
-void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height,ScreenKind screen) noexcept {if(supports(screen)&&impl_->renderers[static_cast<std::size_t>(screen)]->updateBox(mode,pixels,width,height))impl_->invalidateOverlays();}
+void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height,ScreenKind screen) noexcept {
+    if(!supports(screen))return;
+    if(impl_->renderers[static_cast<std::size_t>(screen)]->updateBox(mode,pixels,width,height))impl_->invalidateOverlays();
+    // Beatoraja screens other than Play draw on the GPU renderer, which is prepared later and again on a new target.
+    if(!isBeatoraja()||screen==ScreenKind::Play||!pixels||!width||!height)return;
+    try {
+        auto& box=impl_->gpuBoxes[std::string(mode)];
+        box.screen=screen;box.width=width;box.height=height;
+        box.pixels.assign(pixels,pixels+std::size_t(width)*height);
+    } catch(...) {impl_->gpuBoxes.erase(std::string(mode));return;}
+    if(impl_->gpuTarget&&impl_->gpuScreen==screen&&!impl_->gpuFailed)impl_->gpu.updateBox(mode,pixels,width,height);
+}
 void SkinApplication::enterScreen(ScreenKind screen) noexcept {
     if(!supports(screen))return;
     const auto index=static_cast<std::size_t>(screen);
@@ -459,9 +479,9 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
 }
 bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept {
     HUD_SCOPE(PrepareCheck);
-    // The GPU path draws the play screen, and a beatoraja select skin's select screen.
+    // The GPU path draws the play screen, and a beatoraja skin's select and decide screens.
     const auto screen=snapshot.screen();
-    const bool gpuScreen=screen==ScreenKind::Play||(screen==ScreenKind::Select&&isBeatoraja());
+    const bool gpuScreen=screen==ScreenKind::Play||((screen==ScreenKind::Select||screen==ScreenKind::SongIntro)&&isBeatoraja());
     if(!target||!snapshot.active()||!gpuScreen||!supports(screen))return false;
     const auto targetSize=target->GetSize();
     if(impl_->gpuTarget.Get()!=target||impl_->gpuWidth!=targetSize.width||impl_->gpuHeight!=targetSize.height||impl_->gpuScreen!=screen) {
@@ -469,7 +489,11 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
         HUD_COUNT(PrepareTargetChanges);
         impl_->gpu.unload();impl_->gpuTarget=target;impl_->gpuFailed=false;impl_->gpuEntered=false;
         if(auto error=impl_->gpu.prepare(impl_->package,screen,target)){error_=*error;impl_->gpuFailed=true;}
-        else impl_->gpu.prewarmText();
+        else {
+            impl_->gpu.prewarmText();
+            for(const auto& [mode,box]:impl_->gpuBoxes)
+                if(box.screen==screen)impl_->gpu.updateBox(mode,box.pixels.data(),box.width,box.height);
+        }
     }
     if(impl_->gpuFailed)return false;
     if(!impl_->gpuEntered){impl_->gpu.emit("screen.enter");impl_->gpuEntered=true;}

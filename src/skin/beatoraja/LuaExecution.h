@@ -5,7 +5,7 @@
 namespace soluthm::skin {
 // Per-key timers cover 1P (base+0..9) and 2P (base+10..19): bomb 50, hold 70, key on 100, key off 120,
 // HCN active 250 and HCN damage 270. Then fade-out 2, failed 3, 2P judge 47, full combo 48,
-// rhythm 140 and end of notes 143.
+// rhythm 140, end of notes 143 and start input 1 (decide screen).
 inline constexpr std::array beatorajaTimerIds{40,41,46,42,44,240,243,446,
     50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,
     70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,
@@ -13,7 +13,7 @@ inline constexpr std::array beatorajaTimerIds{40,41,46,42,44,240,243,446,
     120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,
     250,251,252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,
     270,271,272,273,274,275,276,277,278,279,280,281,282,283,284,285,286,287,288,289,
-    2,3,47,48,140,143};
+    2,3,47,48,140,143,1};
 struct BeatorajaTimerAges : std::array<double,beatorajaTimerIds.size()> {
     BeatorajaTimerAges(double ready=-1,double play=-1,double judge=-1) noexcept {
         fill(-1);(*this)[0]=ready;(*this)[1]=play;(*this)[2]=judge;

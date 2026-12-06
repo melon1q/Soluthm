@@ -377,7 +377,7 @@ private:
                 if(!lua_isnil(l,-1))vm.document_.object.emplace(detail::wide(name,"Lua field"),vm.project(-1,0));
                 lua_pop(l,1);
             };
-            for(const char* name:{"type","name","author","w","h","property","filepath","offset","close","fadeout"})read(name);
+            for(const char* name:{"type","name","author","w","h","property","filepath","offset","close","fadeout","scene","input"})read(name);
             if(vm.config_)for(const char* name:{"font","source","image","imageset","value","floatvalue","text","destination",
                 "note","bga","gauge","judge","hiddenCover","liftCover","graph","slider","judgegraph","bpmgraph","songlist"})read(name);
         } catch(const detail::Failure& e) {

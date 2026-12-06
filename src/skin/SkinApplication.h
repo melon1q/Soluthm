@@ -29,6 +29,9 @@ public:
     int beatorajaEndingMilliseconds(bool failed) const noexcept;
     // Beatoraja select skin's songlist: bar slot count and the centre (highlighted) slot; {0,0} without one.
     std::pair<int,int> beatorajaSongBars() const noexcept;
+    // Beatoraja decide skin's header times in ms: scene (timer 2 starts), input (keys accepted), fadeout; 0 if unset.
+    struct BeatorajaSceneTimes {int scene{},input{},fadeout{};};
+    BeatorajaSceneTimes beatorajaSceneTimes(ScreenKind screen) const noexcept;
     bool hasBeatorajaHiddenCover() const noexcept;
     bool hasBeatorajaLaneCover() const noexcept; // a lane cover slider (type 4/5 or a Lua-valued downward slider)
     void setAnimationPaused(bool paused) noexcept;

@@ -125,7 +125,7 @@ std::array<int,5> lr2FolderLevels(std::size_t chartIndex) {
 
 void loadLr2Decide(const bms::Chart& chart) {
  using namespace soluthm::skin::lr2;
- if(gLr2DecideFile.empty())return;
+ if(gLr2DecideFile.empty()||beatorajaSkinFile(gLr2DecideFile))return;
  auto data=lr2SongData(chart);
  std::error_code error;
  const bool stage=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error);
@@ -150,7 +150,51 @@ void loadLr2Decide(const bms::Chart& chart) {
  gLr2DecideScene=loadLr2Screen(gLr2DecideFile,options,data);
 }
 
-bool lr2DecideShowing() {return gLoading&&songEntryActive()&&gLr2DecideScene!=nullptr;}
+// A beatoraja decide skin (type 6) chosen in the LR2 decide slot. It is loaded once per file and reused for
+// each song; gBeatorajaDecideOn says the current song entry shows it.
+soluthm::skin::SkinApplication gBeatorajaDecideSkin;
+std::filesystem::path gBeatorajaDecideSource; // the file last loaded (or that failed to load)
+bool gBeatorajaDecideOn{};
+int gBeatorajaDecideScene{};      // ms until timer 2 (fade-out) starts by itself
+double gBeatorajaDecideSkipAt=-1; // scene time of the key that started the fade-out early; -1 before
+
+bool lr2DecideShowing() {return gLoading&&songEntryActive()&&(gLr2DecideScene!=nullptr||gBeatorajaDecideOn);}
+
+void resetBeatorajaDecide() {
+ gBeatorajaDecideOn=false;
+ gBeatorajaDecideSkin.clear();
+ gBeatorajaDecideSource.clear();
+}
+
+bool loadBeatorajaDecide(const bms::Chart& chart) {
+ using namespace soluthm::skin;
+ gBeatorajaDecideOn=false;
+ if(!beatorajaSkinFile(gLr2DecideFile))return false;
+ if(gBeatorajaDecideSource!=gLr2DecideFile) {
+  gBeatorajaDecideSkin.clear();
+  gBeatorajaDecideSource=gLr2DecideFile;
+  if(const auto error=gBeatorajaDecideSkin.load(gLr2DecideFile,std::max(1,gWindowWidth),std::max(1,gWindowHeight),ScreenKind::SongIntro)) {
+   std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
+   log<<"beatoraja decide: "<<error->path<<": "<<error->message<<'\n';
+   gBeatorajaDecideSkin.clear();
+   reportLr2Failure(lr2::ScreenType::Decide,gLr2DecideFile,L"불러오기 실패");
+  } else for(const auto& warning:gBeatorajaDecideSkin.warnings())logSkinWarning(warning);
+ }
+ if(!gBeatorajaDecideSkin.active())return false;
+ // Stage file (-100): the chart's stage image, or a clear pixel without one.
+ std::error_code ec;
+ const auto& pixels=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,ec)?
+     gSkinTitleBackdrop.render(&chart,2,{},0,100,640,480,0):std::vector<uint32_t>{};
+ if(pixels.size()==640u*480u)gBeatorajaDecideSkin.updateBox("title",pixels.data(),640,480,ScreenKind::SongIntro);
+ else {const std::uint32_t clear=0;gBeatorajaDecideSkin.updateBox("title",&clear,1,1,ScreenKind::SongIntro);}
+ gSkinTitleRevision=0; // Browse refresh must restore its own selected image.
+ gBeatorajaDecideSkin.setBeatorajaTimer(1,false);
+ gBeatorajaDecideSkin.setBeatorajaTimer(2,false);
+ gBeatorajaDecideSkin.enterScreen(ScreenKind::SongIntro);
+ gBeatorajaDecideSkipAt=-1;
+ gBeatorajaDecideOn=true;
+ return true;
+}
 
 // Scene time of the first key on the LR2 decide screen that skipped it, and of the first key on the
 // result screen (it shows the score update early); -1 before.
@@ -411,12 +455,45 @@ bool presentLr2Decide(int width,int height) {
   timers.songBar=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-gBrowseSelectedAt).count();
  return presentLr2Screen(*gLr2DecideScene,elapsed,width,height,nullptr,timers);
 }
+// beatoraja MusicDecide: timer 1 once input is accepted, timer 2 (fade-out) at the scene time or on a key,
+// and the song starts when the fade-out ends.
+bool presentBeatorajaDecide(int width,int height) {
+ using namespace soluthm::skin;
+ if(!gBeatorajaDecideSkin.active()||!gCompositionEnabled)return false;
+ gCompositionPresenter.setModernDrawing(false,true);
+ gCompositionPresenter.setDirectComposition(true);
+ gCompositionPresenter.setVsync(gTargetFps==vsyncFps);
+ if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
+ auto* target=gCompositionPresenter.renderTarget();
+ if(!gLr2DecideClockPending) {
+  const double elapsed=gSongIntro.elapsedMilliseconds();
+  const auto times=gBeatorajaDecideSkin.beatorajaSceneTimes(ScreenKind::SongIntro);
+  if(elapsed>=times.input)gBeatorajaDecideSkin.setBeatorajaTimer(1,true);
+  if(elapsed>=gBeatorajaDecideScene)gBeatorajaDecideSkin.setBeatorajaTimer(2,true);
+ }
+ if(!target||!gBeatorajaDecideSkin.prepareGpu(target,gSongEntryData.snapshot()))return false;
+ gCompositionPresenter.setFrameOverlay(nullptr);
+ gCompositionPresenter.setFrameForeground(nullptr);
+ gCompositionPresenter.setFrameIntro(nullptr);
+ const bool shown=gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
+     {[](void*,ID2D1RenderTarget* drawing,int w,int h) {
+         drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
+         gBeatorajaDecideSkin.drawGpuAll(float(w),float(h));
+     },nullptr});
+ // As with the LR2 decide screen, the clock starts once the first frame (and its texture upload) is done.
+ if(shown&&gLr2DecideClockPending) {
+  gLr2DecideClockPending=false;
+  gSongIntro.start(gSongEntryDuration);
+ }
+ return shown;
+}
 #endif
 void beginSongEntry(const bms::Chart& chart){
  int duration=SongIntroOverlay::kFixedMilliseconds;
  gSongIntro.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
  gLr2DecideScene.reset();
+ gBeatorajaDecideOn=false;
 #endif
  if(!gIntroEnabled)return;
  gSongIntro.prepare(chart,RECT{0,0,gWindowWidth,gWindowHeight},SongIntroOverlay::kFixedMilliseconds,nullptr);
@@ -426,13 +503,29 @@ void beginSongEntry(const bms::Chart& chart){
  // #SCENETIME, then timer 2 for #FADEOUT.
  if(gLr2DecideScene&&gLr2DecideScene->sceneMilliseconds()>0)
   duration=soluthm::skin::lr2::decideDuration(gLr2DecideScene->sceneMilliseconds(),gLr2DecideScene->fadeoutMilliseconds());
+ if(loadBeatorajaDecide(chart)) {
+  const auto times=gBeatorajaDecideSkin.beatorajaSceneTimes(soluthm::skin::ScreenKind::SongIntro);
+  gBeatorajaDecideScene=times.scene>0?times.scene:3000; // beatoraja's default scene length
+  duration=gBeatorajaDecideScene+std::max(0,times.fadeout);
+ }
  using namespace soluthm::skin;
  gSongEntryData.beginFrame(ScreenKind::SongIntro);
  gSongEntryData.setWide(BindingId::SongTitle,chart.title);gSongEntryData.setWide(BindingId::SongSubtitle,chart.subtitle);
  gSongEntryData.setWide(BindingId::SongArtist,chart.artist);gSongEntryData.setWide(BindingId::SongGenre,chart.genre);
  gSongEntryData.set(BindingId::SongBpm,chart.initialBpm);gSongEntryData.setWide(BindingId::ChartLevelText,chart.playLevel);
  if(const auto level=bms::numericPlayLevel(chart))gSongEntryData.set(BindingId::ChartLevel,*level);
+ gSongEntryData.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
+ gSongEntryData.setWide(BindingId::SongSubartist,chart.subartist);
+ gSongEntryData.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
  gSongEntryData.endFrame();
+ if(gBeatorajaDecideOn) {
+  BeatorajaPlayState state;
+  state.keyMode=beatorajaKeyMode(chart.mode);
+  state.difficulty=chart.difficulty;
+  state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
+  state.bgaEnabled=gBgaBrightness>0;
+  gSongEntryData.setBeatorajaPlay(state);
+ }
  if(gSkinApplication.supports(ScreenKind::SongIntro)&&gSkinApplication.hasBox("title",ScreenKind::SongIntro)){
   const int w=std::clamp(gWindowWidth,1,1920),h=std::clamp(gWindowHeight,1,1080);
   std::error_code ec;const std::vector<uint32_t> empty;
@@ -445,7 +538,7 @@ void beginSongEntry(const bms::Chart& chart){
  gSongIntro.start(duration);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
  gSongEntryDuration=duration;
- gLr2DecideClockPending=gLr2DecideScene!=nullptr;
+ gLr2DecideClockPending=gLr2DecideScene!=nullptr||gBeatorajaDecideOn;
 #endif
 }
 bool songEntryActive(){return gSongIntro.active();}
@@ -454,6 +547,17 @@ bool songEntryActive(){return gSongIntro.active();}
 bool skipSongEntry(){
  if(!gSongIntro.active())return false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+ if(gBeatorajaDecideOn) {
+  // beatoraja: a key after the input time starts the fade-out (timer 2) unless it already runs.
+  const double elapsed=gSongIntro.elapsedMilliseconds();
+  const auto times=gBeatorajaDecideSkin.beatorajaSceneTimes(soluthm::skin::ScreenKind::SongIntro);
+  if(gLr2DecideClockPending||elapsed<times.input||gBeatorajaDecideSkipAt>=0||elapsed>=gBeatorajaDecideScene)return false;
+  gBeatorajaDecideSkipAt=elapsed;
+  gBeatorajaDecideSkin.setBeatorajaTimer(2,true);
+  if(times.fadeout<=0)gSongIntro.reset();
+  else gSongIntro.shorten(elapsed+times.fadeout);
+  return true;
+ }
  if(!gLr2DecideScene){gSongIntro.reset();return true;} // the built-in intro has nothing to fade
  const auto& scene=*gLr2DecideScene;
  const double elapsed=gSongIntro.elapsedMilliseconds();
