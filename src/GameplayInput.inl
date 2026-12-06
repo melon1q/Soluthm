@@ -72,6 +72,9 @@ void pressLane(int lane, int autoNote = -1) {
                 countBeatorajaBucket(gBeatorajaTimingBuckets,note.timeSeconds,(signedOffset<0?0u:4u)+static_cast<std::size_t>(grade)-1);
         }
         gBeatorajaJudgeOffsetMs=static_cast<int>(std::lround(-signedOffset*1000/playbackTimingScale()));
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        pushBeatorajaRecentJudge(gBeatorajaJudgeOffsetMs);
+#endif
         gTimingHint=automatic||gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         // The skin's FAST/SLOW (numbers 210-214) covers every grade below PGREAT.

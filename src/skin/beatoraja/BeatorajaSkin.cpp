@@ -999,6 +999,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         for (const auto& item : root[L"slider"].array) sliders[key(item[L"id"])] = &item;
         std::map<std::wstring, const J*> judgeGraphs, bpmGraphs, gaugeGraphs;
         for (const auto& item : root[L"gaugegraph"].array) gaugeGraphs[key(item[L"id"])] = &item;
+        std::map<std::wstring, std::pair<const J*,int>> visualizers;
+        for (const auto& item : root[L"timingvisualizer"].array) visualizers[key(item[L"id"])] = {&item,0};
+        for (const auto& item : root[L"hiterrorvisualizer"].array) visualizers[key(item[L"id"])] = {&item,1};
         for (const auto& item : root[L"judgegraph"].array) judgeGraphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"bpmgraph"].array) bpmGraphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"image"].array) images[key(item[L"id"])] = &item;
@@ -1059,7 +1062,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                                std::floor((h <= 0 ? asset.height - y : h) / divy)};
             if (x < 0 || y < 0 || crop.width <= 0 || crop.height <= 0 ||
                 x + crop.width > asset.width || y + crop.height > asset.height) return {};
-            return PlayNoteImage{resource->second, crop};
+            const double cycle = std::clamp(def[L"cycle"].num(0) / 1000., 0., 3600.);
+            return PlayNoteImage{resource->second, crop, unsigned(divx), unsigned(divy), cycle};
         };
         const auto& noteSet = root[L"note"];
         const auto noteId = key(noteSet[L"id"]);
@@ -1328,6 +1332,34 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 visual->kind=BeatorajaLayer::Kind::Distribution;
                 visual->ref=4;
                 visual->cycle=std::clamp(def[L"delay"].num(0)/1000.,0.,60.);
+                e.kind=ElementKind::Box;
+            } else if(const auto viz=visualizers.find(id);viz!=visualizers.end()&&target==ScreenKind::Play){
+                // timingvisualizer / hiterrorvisualizer: the renderer bakes the recent judges with these settings
+                // (beatoraja SkinTimingVisualizer / SkinHitErrorVisualizer; JsonSkin defaults).
+                const J& def=*viz->second.first;
+                auto& v=visual->visualizer;
+                v.type=viz->second.second;
+                const bool hit=v.type==1;
+                v.width=std::clamp(integer(def[L"width"],301),1,4096);
+                v.judgeMs=std::clamp(integer(def[L"judgeWidthMillis"],150),1,2000);
+                v.lineWidth=std::clamp(integer(def[L"lineWidth"],1),1,4);
+                v.colorMode=integer(def[L"colorMode"],1);v.hiterrorMode=integer(def[L"hiterrorMode"],1);
+                v.emaMode=integer(def[L"emaMode"],1);v.window=std::clamp(integer(def[L"windowLength"],30),1,100);
+                v.transparent=integer(def[L"transparent"])==1;v.decay=integer(def[L"drawDecay"],1)==1;
+                v.alpha=def[L"alpha"].num(.1);
+                const auto rgba=[&](const wchar_t* field,const wchar_t* fallback){
+                    auto text=def[field].str(fallback);
+                    const bool valid=text.size()>=6&&std::all_of(text.begin(),text.end(),[](wchar_t c){return iswxdigit(c)!=0;});
+                    if(!valid)text=L"FF0000FF";
+                    if(text.size()<8)text=text.substr(0,6)+L"FF";
+                    return static_cast<std::uint32_t>(std::wcstoul(text.substr(0,8).c_str(),nullptr,16));
+                };
+                v.colors={rgba(L"lineColor",hit?L"99CCFF80":L"00FF00FF"),rgba(L"centerColor",L"FFFFFFFF"),
+                    rgba(L"PGColor",hit?L"99CCFF80":L"000088FF"),rgba(L"GRColor",hit?L"F2CB3080":L"008800FF"),
+                    rgba(L"GDColor",hit?L"14CC8f80":L"888800FF"),rgba(L"BDColor",hit?L"FF1AB380":L"880000FF"),
+                    rgba(L"PRColor",hit?L"CC292980":L"000000FF"),rgba(L"emaColor",L"FF0000FF")};
+                if(v.transparent)v.colors[6]=0;
+                visual->kind=BeatorajaLayer::Kind::Visualizer;
                 e.kind=ElementKind::Box;
             } else if(const auto jg=judgeGraphs.find(id),bg=bpmGraphs.find(id);
                       (target==ScreenKind::Play||target==ScreenKind::Result||(target==ScreenKind::Select&&
