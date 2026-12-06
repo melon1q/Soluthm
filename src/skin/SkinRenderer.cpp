@@ -116,6 +116,10 @@ struct SkinRenderer::Impl {
         std::uint64_t graphRevision{};
         COLORREF displayColor{};int rainbowPhase=-1;double overflow{};std::chrono::steady_clock::time_point marqueeStart{};std::uint64_t bitmapBytes{};
         bms::ui::Anchors anchors;bool gearLayouts{};
+        // Per-frame lookups resolved once in prepare (JSON extensions, binding names, sibling scans).
+        std::array<const bms::JsonValue*,gearModeCount> modeGeometry{};
+        bool nativeGearPart{},followGear{},judgementCombo{},keyGuide{},nativeForeground{},groupHasJudge6{};
+        std::ptrdiff_t judgeDigits=-1; // index of the Digits sibling a shiftJudge layer centres on
     };
     ComPtr<ID2D1RenderTarget> target;
     ComPtr<ID2D1DeviceContext> modern;
@@ -144,11 +148,11 @@ struct SkinRenderer::Impl {
     SkinRenderStats stats;
     std::array<std::size_t,2> contentRevisions{};
     std::size_t revision{};
-    bool foreground(const SkinElement& e) const noexcept {
-        const bool native=e.binding=="play.judgement"||e.binding=="play.judgementCombo"||e.binding=="play.combo";
-        return screen==ScreenKind::Play&&(gear.mode==0?e.afterPlayfield.value_or(native):native);
+    bool foreground(const Layer& layer) const noexcept {
+        const bool native=layer.nativeForeground;
+        return screen==ScreenKind::Play&&(gear.mode==0?layer.element.afterPlayfield.value_or(native):native);
     }
-    void contentChanged(const Layer& layer) noexcept {contentRevisions[foreground(layer.element)]=++revision;}
+    void contentChanged(const Layer& layer) noexcept {contentRevisions[foreground(layer)]=++revision;}
     bool drawBackdropBlend(const D2D1_RECT_F& crop,const D2D1::Matrix3x2F& placement,
                            D2D1_INTERPOLATION_MODE filter,int blend) const noexcept {
         if(!blendEffect)return false;
@@ -455,10 +459,16 @@ struct SkinRenderer::Impl {
                     const auto& image=snapshot->beatorajaGraph(imported.ref);
                     if(image.revision!=layer.graphRevision){
                         layer.graphRevision=image.revision;
-                        layer.atlasBitmaps[0].Reset();
                         const auto limit=target->GetMaximumBitmapSize();
-                        if(image.pixels&&image.width&&image.height&&image.width<=limit&&image.height<=limit&&
-                           image.pixels->size()>=std::size_t(image.width)*image.height)
+                        const bool valid=image.pixels&&image.width&&image.height&&image.width<=limit&&image.height<=limit&&
+                           image.pixels->size()>=std::size_t(image.width)*image.height;
+                        // Judge graphs are re-baked during play at the same size; refill the existing bitmap
+                        // instead of allocating a new GPU texture each time.
+                        auto& current=layer.atlasBitmaps[0];
+                        const bool reuse=valid&&current&&current->GetPixelSize().width==image.width&&current->GetPixelSize().height==image.height&&
+                            SUCCEEDED(current->CopyFromMemory(nullptr,image.pixels->data(),image.width*4));
+                        if(!reuse)current.Reset();
+                        if(valid&&!reuse)
                             (void)target->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels->data(),image.width*4,
                                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),
                                 &layer.atlasBitmaps[0]);
@@ -478,7 +488,7 @@ struct SkinRenderer::Impl {
                     if(std::abs(std::exchange(layer.rate,rate)-rate)>1e-6)contentChanged(layer);
                 }
             }
-            HUD_SCOPE_IF(HudUpdate,layer.element.binding=="play.judgementCombo");
+            HUD_SCOPE_IF(HudUpdate,layer.judgementCombo);
             if(layer.hud){if(layer.hud->update(snapshot,layer.element.hud)){++stats.hudUpdates;++stats.textChanges;contentChanged(layer);}continue;}
             if(!layer.text)continue;
             HUD_SCOPE_IF(ScoreUpdate,layer.element.binding=="play.score");
@@ -493,7 +503,7 @@ struct SkinRenderer::Impl {
             if(e.binding=="play.keyGuide")scratch=e.text;   // key guides keep their own text (the lane's key name below)
             if(gear.active&&e.id=="gear-speed-reference"){char value[64];std::snprintf(value,sizeof(value),"%.2fx",gear.speed);scratch=value;}
             else if(gear.active&&gear.keyLabels&&e.id.starts_with("gear-key-guide-")){const int lane=gearGuideLane(e.id,gear.mode);if(lane>=0&&lane<16)scratch=(*gear.keyLabels)[static_cast<size_t>(lane)];}
-            const bool rainbow=e.binding=="play.judgementCombo"&&judgementRainbow&&!scratch.empty();
+            const bool rainbow=layer.judgementCombo&&judgementRainbow&&!scratch.empty();
             if(e.beatoraja&&e.beatoraja->kind==BeatorajaLayer::Kind::Digits){
                 if(e.beatoraja->gain!=1){
                     double value{};
@@ -506,7 +516,7 @@ struct SkinRenderer::Impl {
             const int phase=rainbow?0:-1;
             COLORREF displayColor=e.beatoraja&&colorMatrix?RGB(255,255,255):RGB(e.tint.r,e.tint.g,e.tint.b);
             if(screen==ScreenKind::Select&&e.binding=="chart.levelText"&&snapshot){if(const auto* color=std::get_if<std::int64_t>(&snapshot->value(BindingId::ChartDifficultyColor));color&&*color>=0&&*color<=0xffffff)displayColor=static_cast<COLORREF>(*color);}
-            if(layer.initialized&&layer.display==scratch&&(layer.rainbowPhase==phase&&(e.binding=="play.judgementCombo"||layer.displayColor==displayColor)))continue;
+            if(layer.initialized&&layer.display==scratch&&(layer.rainbowPhase==phase&&(layer.judgementCombo||layer.displayColor==displayColor)))continue;
             layer.displayColor=displayColor;
             layer.rainbowPhase=phase;
             const int count=scratch.empty()?0:MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),nullptr,0);
@@ -524,7 +534,7 @@ struct SkinRenderer::Impl {
                 layer.wide.resize(static_cast<std::size_t>(fit));
             }
             const auto raster=[&](HDC dc,const std::wstring& text,RECT bounds,HFONT font,COLORREF color) {
-                if(e.binding=="play.judgementCombo"){drawHudTextBody(dc,text,bounds,font,RGB(0,0,0),phase);return;}
+                if(layer.judgementCombo){drawHudTextBody(dc,text,bounds,font,RGB(0,0,0),phase);return;}
                 const auto oldFont=SelectObject(dc,font);const int mode=SetBkMode(dc,TRANSPARENT);const auto oldColor=SetTextColor(dc,color);
                 DrawTextW(dc,text.c_str(),static_cast<int>(text.size()),&bounds,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_NOPREFIX);
                 SetTextColor(dc,oldColor);SetBkMode(dc,mode);if(oldFont)SelectObject(dc,oldFont);
@@ -533,7 +543,7 @@ struct SkinRenderer::Impl {
                 stats.bitmapBytes-=layer.bitmapBytes;layer.bitmapBytes=0;layer.bitmap.Reset();layer.fillMask.Reset();layer.overflow=0;
             } else {
                 const TextRasterCache::GpuDraw upload=[&](const std::uint32_t* pixels,int w,int h,int,int,int,int,std::uint64_t) {
-                    const auto bytes=std::uint64_t(w)*h*4*(e.binding=="play.judgementCombo"?2:1);
+                    const auto bytes=std::uint64_t(w)*h*4*(layer.judgementCombo?2:1);
                     if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");
                     const auto existing=layer.bitmap?layer.bitmap->GetPixelSize():D2D1::SizeU(0,0);
                     if(existing.width==static_cast<UINT>(w)&&existing.height==static_cast<UINT>(h)) {
@@ -544,7 +554,7 @@ struct SkinRenderer::Impl {
                             D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&next),e.id,"Cannot upload text bitmap");
                         layer.bitmap=std::move(next);
                     }
-                    stats.bitmapBytes=stats.bitmapBytes-layer.bitmapBytes+bytes;layer.bitmapBytes=bytes;++stats.textUploads;HUD_COUNT(TextUploads);if(e.binding=="play.judgementCombo")HUD_COUNT(HudTextUploads);
+                    stats.bitmapBytes=stats.bitmapBytes-layer.bitmapBytes+bytes;layer.bitmapBytes=bytes;++stats.textUploads;HUD_COUNT(TextUploads);if(layer.judgementCombo)HUD_COUNT(HudTextUploads);
                     // The raster is `raster` times the design size; place it in design units. The 8px raster
                     // padding keeps its design-unit position so glyphs land where they did at 1:1.
                     const double r=rasterDensity,dw=w/r,dh=h/r,pad=8-8/r;
@@ -555,16 +565,16 @@ struct SkinRenderer::Impl {
                     layer.destination={e.x+dx+pad,e.y+dy+pad,dw,dh};
                     layer.source=D2D1::RectF(0,0,float(w),float(h));return true;
                 };
-                const auto color=e.binding=="play.judgementCombo"?(rainbow?RGB(0,0,1):RGB(0,0,0)):displayColor;
+                const auto color=layer.judgementCombo?(rainbow?RGB(0,0,1):RGB(0,0,0)):displayColor;
                 if(!textCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,color,1,raster,false,upload,true))
                     detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize bounded text");
                 if(rainbow)layer.fillMask.Reset();
-                if(e.binding=="play.judgementCombo"&&!rainbow) {
+                if(layer.judgementCombo&&!rainbow) {
                     const TextRasterCache::GpuDraw maskUpload=[&](const std::uint32_t* pixels,int w,int h,int,int,int,int,std::uint64_t) {
                         const auto size=layer.fillMask?layer.fillMask->GetPixelSize():D2D1::SizeU(0,0);
                         if(size.width==UINT(w)&&size.height==UINT(h))check(layer.fillMask->CopyFromMemory(nullptr,pixels,w*4),e.id,"Cannot update glyph mask");
                         else {layer.fillMask.Reset();check(target->CreateBitmap(D2D1::SizeU(w,h),pixels,w*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&layer.fillMask),e.id,"Cannot upload glyph mask");}
-                        ++stats.textUploads;HUD_COUNT(TextUploads);if(e.binding=="play.judgementCombo")HUD_COUNT(HudTextUploads);return true;
+                        ++stats.textUploads;HUD_COUNT(TextUploads);if(layer.judgementCombo)HUD_COUNT(HudTextUploads);return true;
                     };
                     if(!maskCache.draw(nullptr,4096,512,layer.wide,{0,0,4096,512},layer.font->handle,RGB(255,255,255),1,drawHudGlyphMask,false,maskUpload,true))
                         detail::fail(ErrorCode::InvalidModel,e.id,"Cannot rasterize glyph mask");
@@ -792,6 +802,13 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         for(auto& layer:next->layers){
             for(std::size_t i=0;i<layout.elements.size();++i)if(layout.elements[i].id==layer.element.id){layer.anchors=anchors[i];break;}
             layer.gearLayouts=layer.element.extensions[L"gearLayouts"].type==bms::JsonValue::Type::Object;
+            {
+                const auto& x=layer.element.extensions;const auto& b=layer.element.binding;
+                for(int mode=0;mode<gearModeCount;++mode)layer.modeGeometry[std::size_t(mode)]=&x[L"gearModes"][gearModeName(mode)];
+                layer.nativeGearPart=x[L"nativeGearPart"].boolean;layer.followGear=x[L"followGear"].boolean;
+                layer.judgementCombo=b=="play.judgementCombo";layer.keyGuide=b=="play.keyGuide";
+                layer.nativeForeground=b=="play.judgement"||layer.judgementCombo||b=="play.combo";
+            }
             if(layer.element.binding=="play.judgementCombo")layer.anchors={bms::ui::Anchor::Center,bms::ui::Anchor::Center};
             layer.animations=parseAnimations(layer.element.extensions);
             const auto timerId=layer.element.extensions[L"beatorajaTimer"].num(-1);
@@ -809,6 +826,20 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 const float radius=float(std::min({e.cornerRadius,e.width/2,e.height/2}));
                 check(geometryFactory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(D2D1::RectF(0,0,float(e.width),float(e.height)),radius,radius),&layer.rounded),e.id,"Cannot create rounded corners");
                 check(target->CreateLayer(nullptr,&layer.roundedLayer),e.id,"Cannot create rounded clipping layer");layer.roundedWidth=e.width;layer.roundedHeight=e.height;
+            }
+        }
+        for(auto& layer:next->layers){
+            const auto* imported=layer.element.beatoraja.get();
+            if(!imported)continue;
+            const auto& all=next->layers;
+            if(imported->judge>=0)layer.groupHasJudge6=std::any_of(all.begin(),all.end(),[&](const auto& item){
+                return item.element.beatoraja&&item.element.beatoraja->judge==6&&item.element.beatoraja->judgeGroup==imported->judgeGroup&&!item.text;});
+            if(imported->shiftJudge){
+                const auto found=std::find_if(all.begin(),all.end(),[&](const auto& item){
+                    const auto* sibling=item.element.beatoraja.get();
+                    return sibling&&sibling->judgeGroup==imported->judgeGroup&&sibling->judge==imported->judge&&
+                        sibling->kind==BeatorajaLayer::Kind::Digits;});
+                if(found!=all.end())layer.judgeDigits=found-all.begin();
             }
         }
         next->update(nullptr,limits_);impl_=std::move(next);return {};
@@ -864,7 +895,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const auto& e=layer.element;
         const auto* imported=e.beatoraja.get();
         const auto& state=impl_->beatorajaState;
-        const bool foreground=impl_->foreground(e);
+        const bool foreground=impl_->foreground(layer);
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||
            (!layer.bitmap&&!layer.hud&&layer.atlasBitmaps.empty())||!layer.luaVisible)continue;
         if(imported){
@@ -873,9 +904,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             }))continue;
             if(imported->judge>=0){
                 if(state.judgement<0||impl_->beatorajaTimerAges.age(46)<0)continue;
-                const auto grade=state.judgement==0&&state.gauge>=100&&std::any_of(impl_->layers.begin(),impl_->layers.end(),
-                    [&](const auto& item){return item.element.beatoraja&&item.element.beatoraja->judge==6&&
-                        item.element.beatoraja->judgeGroup==imported->judgeGroup&&!item.text;})?6:state.judgement;
+                const auto grade=state.judgement==0&&state.gauge>=100&&layer.groupHasJudge6?6:state.judgement;
                 if(grade!=imported->judge)continue;
             }
             if(imported->cover==1&&state.hidden<=0)continue;
@@ -922,13 +951,13 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         }
         // Per key mode geometry/visibility (extensions.gearModes.<mode>); elements hidden in the base layout stay hidden unless a mode shows them.
         const bool gearModeActive=impl_->screen==ScreenKind::Play&&impl_->gear.active&&impl_->gear.mode>0;
-        const auto& modeGeometry=e.extensions[L"gearModes"][gearModeName(gearModeActive?impl_->gear.mode:0)];
+        const auto& modeGeometry=*layer.modeGeometry[std::size_t(std::clamp(gearModeActive?impl_->gear.mode:0,0,gearModeCount-1))];
         const bool hasModeGeometry=gearModeActive&&modeGeometry.type==bms::JsonValue::Type::Object;
         const bool shown=hasModeGeometry&&modeGeometry[L"visible"].type==bms::JsonValue::Type::Boolean?modeGeometry[L"visible"].boolean:(e.visible&&e.opacity>0&&e.tint.a>0);
         if(!shown)continue;
         // Elements bound to play.keyGuide are only shown until the song starts.
-        if(impl_->screen==ScreenKind::Play&&e.binding=="play.keyGuide"&&!impl_->gear.keyGuide)continue;
-        if(impl_->screen==ScreenKind::Play&&!impl_->gear.active&&impl_->gear.suppressNativeGear&&e.extensions[L"nativeGearPart"].boolean)continue;
+        if(impl_->screen==ScreenKind::Play&&layer.keyGuide&&!impl_->gear.keyGuide)continue;
+        if(impl_->screen==ScreenKind::Play&&!impl_->gear.active&&impl_->gear.suppressNativeGear&&layer.nativeGearPart)continue;
         // Play elements that move with the gear follow the gear's screen edge; mirrored UI swaps edges.
         auto anchors=layer.anchors;
         if(impl_->screen==ScreenKind::Play&&impl_->gear.active){
@@ -938,7 +967,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         std::optional<D2D1_RECT_F> cover;
         const auto base=layerBase(layer,anchors,cover);
         HUD_SCOPE_IF(HudLayer,foreground);
-        if(impl_->screen==ScreenKind::Play&&!imported&&!layer.hud&&!layer.fillMask&&(e.extensions[L"nativeGearPart"].boolean||e.extensions[L"followGear"].boolean)&&impl_->gear.active){
+        if(impl_->screen==ScreenKind::Play&&!imported&&!layer.hud&&!layer.fillMask&&(layer.nativeGearPart||layer.followGear)&&impl_->gear.active){
             const auto& gear=impl_->gear;
             auto d=layer.destination;const auto& layout=e.extensions[L"gearLayouts"][gear.position==0?L"left":gear.position==2?L"right":L"center"];
             if(layout.type==bms::JsonValue::Type::Object){d.x+=layout[L"x"].num(e.x)-e.x;d.y+=layout[L"y"].num(e.y)-e.y;}
@@ -960,9 +989,9 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         double red=e.tint.r/255.,green=e.tint.g/255.,blue=e.tint.b/255.;
         if(impl_->screen==ScreenKind::Play&&impl_->gear.active&&!layer.hud&&!imported){const auto& layout=e.extensions[L"gearLayouts"][(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==0?L"left":(impl_->gear.mirrorUi?2-impl_->gear.position:impl_->gear.position)==2?L"right":L"center"];if(layout.type==bms::JsonValue::Type::Object){ax=layout[L"x"].num(e.x)-e.x;ay=layout[L"y"].num(e.y)-e.y;}if(hasModeGeometry){ax+=modeGeometry[L"x"].num(e.x)-e.x;ay+=modeGeometry[L"y"].num(e.y)-e.y;}if(impl_->gear.mirrorUi)ax=impl_->resolution.width-(e.x+ax)-e.width-e.x;}
 
-        if(impl_->screen==ScreenKind::Play&&e.binding=="play.judgementCombo"){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const auto anchorView=bms::ui::viewport(impl_->anchorWidth,impl_->anchorHeight,impl_->resolution.width,impl_->resolution.height);const double anchorScale=anchorView.scale;const double ox=bms::ui::anchorOffset(anchors.x,anchorView.extraX),oy=bms::ui::anchorOffset(anchors.y,anchorView.extraY);ax=layer.hud?(impl_->anchorX-ox)/anchorScale-impl_->resolution.width/2:(impl_->anchorX-ox)/anchorScale-e.width/2-e.x;ay=(impl_->anchorY-oy)/anchorScale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}
+        if(impl_->screen==ScreenKind::Play&&layer.judgementCombo){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const auto anchorView=bms::ui::viewport(impl_->anchorWidth,impl_->anchorHeight,impl_->resolution.width,impl_->resolution.height);const double anchorScale=anchorView.scale;const double ox=bms::ui::anchorOffset(anchors.x,anchorView.extraX),oy=bms::ui::anchorOffset(anchors.y,anchorView.extraY);ax=layer.hud?(impl_->anchorX-ox)/anchorScale-impl_->resolution.width/2:(impl_->anchorX-ox)/anchorScale-e.width/2-e.x;ay=(impl_->anchorY-oy)/anchorScale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}
         { HUD_SCOPE_IF(Animations,foreground);
-        for(const auto& track:layer.animations)if((e.binding!="play.judgementCombo"||layer.hud)&&track.running(animationTime)){
+        for(const auto& track:layer.animations)if((!layer.judgementCombo||layer.hud)&&track.running(animationTime)){
             const double value=track.sample(animationTime);
             if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;
             else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;
@@ -979,19 +1008,17 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
                 ay-=(impl_->playfield->judgeY-impl_->playfield->top)*state.hidden/100.;
         }
         if(imported&&imported->shiftJudge){
-            const auto found=std::find_if(impl_->layers.begin(),impl_->layers.end(),[&](const auto& item){
-                const auto* sibling=item.element.beatoraja.get();
-                return sibling&&sibling->judgeGroup==imported->judgeGroup&&sibling->judge==imported->judge&&
-                    sibling->kind==BeatorajaLayer::Kind::Digits;
-            });
-            if(found!=impl_->layers.end())ax-=found->display.size()*(found->element.width+found->element.beatoraja->spacing)/2.;
+            if(layer.judgeDigits>=0){
+                const auto& found=impl_->layers[std::size_t(layer.judgeDigits)];
+                ax-=found.display.size()*(found.element.width+found.element.beatoraja->spacing)/2.;
+            }
         }
-        if(e.binding=="play.judgementCombo"&&!layer.hud)as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
+        if(layer.judgementCombo&&!layer.hud)as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
         if(cover)t->PushAxisAlignedClip(*cover,D2D1_ANTIALIAS_MODE_ALIASED);
         t->SetTransform(base);
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
         if((layer.text||layer.hud)&&e.textStyle.clip&&(!imported||imported->kind!=BeatorajaLayer::Kind::Digits)){
-            const double clipScale=e.binding=="play.judgementCombo"?1:as;
+            const double clipScale=layer.judgementCombo?1:as;
             t->PushAxisAlignedClip(rect({e.x+ax+dw*(1-clipScale)/2,e.y+ay+dh*(1-clipScale)/2,dw*clipScale,dh*clipScale}),D2D1_ANTIALIAS_MODE_ALIASED);
         }
         const bool hideClip=imported&&imported->cover&&imported->coverLine>=0;
@@ -1099,7 +1126,7 @@ std::size_t SkinRenderer::contentRevision(bool foregroundOnly,bool skipForegroun
 bool SkinRenderer::animating(bool foregroundOnly,bool skipForeground) const noexcept {
     if(!impl_||impl_->animPaused)return false;
     for(const auto& layer:impl_->layers){
-        const bool foreground=impl_->foreground(layer.element);
+        const bool foreground=impl_->foreground(layer);
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground))continue;
         if(layer.element.lua)return true;
         if(const auto* imported=layer.element.beatoraja.get();imported&&

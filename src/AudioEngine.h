@@ -4,6 +4,7 @@
 #include "AudioEqualizer.h"
 #include "BmsParser.h"
 #include "LatestEffectRequest.h"
+#include "PlayheadSmoother.h"
 
 #include <atomic>
 #include <algorithm>
@@ -186,4 +187,7 @@ private:
     mutable double lastRawPositionSeconds_{};
     mutable double lastPositionSeconds_{};
     mutable bool useWallClock_{};
+    mutable bms::PlayheadSmoother smoother_;
+    mutable std::chrono::steady_clock::time_point smootherEpoch_{};
+    mutable uint64_t smootherStartFrame_{};
 };

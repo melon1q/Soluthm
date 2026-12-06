@@ -170,7 +170,8 @@ void verify(Surface& surface,const Bytes& pixels) {
 }
 }
 // A beatoraja play skin at 1920x1080 mid-play (7KEY, NORMAL gauge, some judgements), written to a PNG.
-void renderBeatorajaPlay(const std::filesystem::path& skin,const std::filesystem::path& png) {
+// failedMs >= 0: the gauge failed that long before the capture (timer 3, the fail shutters).
+void renderBeatorajaPlay(const std::filesystem::path& skin,const std::filesystem::path& png,int failedMs=-1) {
     SkinApplication application;
     if(const auto error=application.load(skin,1920,1080)){std::cerr<<error->message<<"\n";require(false,"beatoraja skin load failed");}
     application.enterScreen(ScreenKind::Play);
@@ -193,7 +194,9 @@ void renderBeatorajaPlay(const std::filesystem::path& skin,const std::filesystem
         data.endFrame();
     };
     Surface gpu(1920,1080,D3D_DRIVER_TYPE_WARP,true);
+    if(failedMs>=0)std::cout<<"close: "<<application.beatorajaEndingMilliseconds(true)<<" ms, fadeout: "<<application.beatorajaEndingMilliseconds(false)<<" ms\n";
     for(int step=0;step<60;++step){ // let entry animations settle (about 6 s of skin time)
+        if(failedMs>=0&&step==60-failedMs/100)application.setBeatorajaTimer(3,true);
         frame();
         require(application.prepareGpu(gpu.target.Get(),data.snapshot()),"beatoraja prepare failed");
         Sleep(100);
@@ -211,9 +214,9 @@ void renderBeatorajaPlay(const std::filesystem::path& skin,const std::filesystem
 }
 int wmain(int argc,wchar_t** argv) {
     try {
-        if(argc==4&&std::wstring_view(argv[1])==L"--beatoraja-play"){
+        if((argc==4||argc==5)&&std::wstring_view(argv[1])==L"--beatoraja-play"){
             hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
-            renderBeatorajaPlay(argv[2],argv[3]);
+            renderBeatorajaPlay(argv[2],argv[3],argc==5?std::stoi(argv[4]):-1);
             std::wcout<<L"rendered: "<<argv[3]<<L"\n";
             CoUninitialize();
             return 0;

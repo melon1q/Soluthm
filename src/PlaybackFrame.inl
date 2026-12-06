@@ -20,7 +20,9 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
     }
     if(gMineHit.size()!=chart.mines.size())gMineHit.assign(chart.mines.size(),false);
     for(size_t mine=0;mine<chart.mines.size();++mine) {
-        const auto& n=chart.mines[mine];if(gMineHit[mine] || n.timeSeconds>judgeT)continue;
+        const auto& n=chart.mines[mine];
+        if(n.timeSeconds>judgeT)break; // mines are time-sorted (applyStaticOptions)
+        if(gMineHit[mine])continue;
         gMineHit[mine]=true;changed=true;
         if(n.timeSeconds<(gPractice.enabled?gPractice.startSeconds:0))continue;
         // Autoplay steps around mines; one inside a long note it must hold, or on a note's own time, is ignored.

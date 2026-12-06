@@ -16,6 +16,8 @@ void emitSoluthmSkinEvent(std::string_view event);
 void enterBeatorajaResultSkin();
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart=false);
 void setSoluthmSkinAnimationPaused(bool paused);
+bool beatorajaSkinActive();
+int beatorajaPlayEndingMilliseconds(bool failed);
 bool skinOwnsHud();
 bool skinOwnsJudgement();
 int selectSkinShortcutAt(int x,int y);
@@ -5256,6 +5258,8 @@ void emitSoluthmSkinEvent(std::string_view event) {
 }
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart) {gSkinApplication.setBeatorajaTimer(id,enabled,restart);}
 void setSoluthmSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
+bool beatorajaSkinActive() {return gSkinApplication.isBeatoraja();}
+int beatorajaPlayEndingMilliseconds(bool failed) {return gSkinApplication.beatorajaEndingMilliseconds(failed);}
 // Beatoraja play numbers and play-only timers (docs/BeatorajaSkinSupport.md, "ref 매핑").
 // Identifies the loaded chart for once-per-chart caches; the chart object can be reused at the same address.
 std::uint64_t beatorajaChartKey(const bms::Chart& chart) noexcept {
@@ -5382,6 +5386,24 @@ void captureBeatorajaGraphs(soluthm::skin::SkinDataProvider& provider,const bms:
     }
     for(int slot=0;slot<beatorajaGraphSlots;++slot)provider.setBeatorajaGraph(slot,images[static_cast<std::size_t>(slot)]);
 }
+// Main (longest-lasting), lowest and highest BPM only change with the chart, but skin data is captured every
+// frame; soflan charts can carry thousands of tempo events, so the scan runs once per chart.
+struct ChartTempoSummary {double mainBpm{},minBpm{},maxBpm{};};
+const ChartTempoSummary& chartTempoSummary(const bms::Chart& chart) {
+    static struct {const void* chart{};const void* tempos{};std::size_t count{};double initial{},duration{};ChartTempoSummary value;} cache;
+    if(cache.chart==&chart&&cache.tempos==chart.tempos.data()&&cache.count==chart.tempos.size()&&
+       cache.initial==chart.initialBpm&&cache.duration==chart.durationSeconds)return cache.value;
+    ChartTempoSummary out{chart.initialBpm,chart.initialBpm,chart.initialBpm};
+    std::map<double,double> spans;double at=0,current=chart.initialBpm;
+    for(const auto& tempo:chart.tempos){
+        spans[current]+=std::max(0.,tempo.timeSeconds-at);at=tempo.timeSeconds;current=tempo.bpm;
+        out.minBpm=std::min(out.minBpm,tempo.bpm);out.maxBpm=std::max(out.maxBpm,tempo.bpm);
+    }
+    spans[current]+=std::max(0.,chart.durationSeconds-at);
+    double longest=-1;for(const auto& [value,seconds]:spans)if(seconds>longest){longest=seconds;out.mainBpm=value;}
+    cache={&chart,chart.tempos.data(),chart.tempos.size(),chart.initialBpm,chart.durationSeconds,out};
+    return cache.value;
+}
 void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const bms::Chart& chart,double bpm,double minBpm,double maxBpm) {
     using namespace soluthm::skin;
     const auto set=[&](BindingId id,double value){provider.set(id,static_cast<std::int64_t>(std::clamp(std::floor(value+1e-9),-1e9,1e9)));};
@@ -5399,13 +5421,7 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     set(BindingId::PlayLift,gBeatorajaLiftPermille);
     set(BindingId::PlayJudgeTiming,gTimingOffsets.judgeMs);
     // Duration (white) and green number at the current, main, min and max BPM, with and without the cover.
-    double mainBpm=chart.initialBpm;
-    {
-        std::map<double,double> spans;double at=0,current=chart.initialBpm;
-        for(const auto& tempo:chart.tempos){spans[current]+=std::max(0.,tempo.timeSeconds-at);at=tempo.timeSeconds;current=tempo.bpm;}
-        spans[current]+=std::max(0.,chart.durationSeconds-at);
-        double longest=-1;for(const auto& [value,seconds]:spans)if(seconds>longest){longest=seconds;mainBpm=value;}
-    }
+    const double mainBpm=chartTempoSummary(chart).mainBpm;
     set(BindingId::PlayMainBpm,mainBpm);
     captureBeatorajaGraphs(provider,chart,mainBpm);
     const double coverOn=gBeatorajaDurationMs,coverOff=gBeatorajaUncovered>0.001?gBeatorajaDurationMs/gBeatorajaUncovered:gBeatorajaDurationMs;
@@ -5479,7 +5495,10 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     const bool allJudged=notes>0&&judged>=notes;
     gSkinApplication.setBeatorajaTimer(143,allJudged);
     gSkinApplication.setBeatorajaTimer(48,allJudged&&counts[3]+counts[4]==0);
-    gSkinApplication.setBeatorajaTimer(3,gGrooveGauge.depleted());
+    // Timer 3 (FAILED) runs the fail shutters, also for a quit; timer 2 (FADEOUT) the clear fade.
+    const bool ending=gLr2Play.endingAt!=std::chrono::steady_clock::time_point{};
+    gSkinApplication.setBeatorajaTimer(3,gGrooveGauge.depleted()||(ending&&gLr2Play.endingFailed));
+    gSkinApplication.setBeatorajaTimer(2,ending&&!gLr2Play.endingFailed);
 }
 bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     HUD_SCOPE(Snapshot);
@@ -5547,9 +5566,8 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.practice=gPractice.enabled;
                 state.judgeRank=static_cast<int>(gJudgementProfile)==3?1:static_cast<int>(gJudgementProfile)==1?3:2; // HARD / EASY / BASIC,NORMAL
                 {
-                    double low=chart.initialBpm,high=chart.initialBpm;
-                    for(const auto& item:chart.tempos){low=std::min(low,item.bpm);high=std::max(high,item.bpm);}
-                    state.bpmChange=high-low>1e-6;
+                    const auto& tempos=chartTempoSummary(chart);
+                    state.bpmChange=tempos.maxBpm-tempos.minBpm>1e-6;
                     const auto counts=gResultScore.judgementCounts();
                     std::uint64_t judged=0;
                     for(std::size_t i=0;i<counts.size()&&i<6;++i){judged+=counts[i];if(counts[i]>0)state.judgeExists|=1<<i;}
@@ -5577,9 +5595,10 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 }
                 provider.setBeatorajaPlay(state);
             }
-            const bms::TempoEvent* tempo=chart.tempos.empty()?nullptr:&chart.tempos.front();
-            for(const auto& item:chart.tempos){if(item.timeSeconds<=gPlayhead)tempo=&item;else break;}
-            if(tempo)bpm=tempo->bpm;
+            // Last tempo at or before the playhead (the first one if none has started yet).
+            const auto after=std::upper_bound(chart.tempos.begin(),chart.tempos.end(),gPlayhead,
+                [](double time,const bms::TempoEvent& item){return time<item.timeSeconds;});
+            if(!chart.tempos.empty())bpm=(after==chart.tempos.begin()?chart.tempos.front():*std::prev(after)).bpm;
         }
         provider.set(BindingId::SongBpm,bpm);
         if(screen==ScreenKind::Play) {
@@ -5596,11 +5615,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
             provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
             provider.setWide(BindingId::SongSubartist,chart.subartist);
             provider.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
-            double minBpm=chart.initialBpm,maxBpm=chart.initialBpm;
-            for(const auto& tempo:chart.tempos){
-                minBpm=std::min(minBpm,tempo.bpm);
-                maxBpm=std::max(maxBpm,tempo.bpm);
-            }
+            const double minBpm=chartTempoSummary(chart).minBpm,maxBpm=chartTempoSummary(chart).maxBpm;
             const auto skinInteger=[](double value){
                 return static_cast<std::int64_t>(std::clamp(value,0.0,double(INT32_MAX)));
             };

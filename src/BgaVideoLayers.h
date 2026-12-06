@@ -100,7 +100,12 @@ public:
     std::shared_ptr<const AsyncVideoBga::Frame> frame(const bms::Chart&,int layer,double time,int width,int height,bool wait=false,double poorTime=-1){
         if(!declared_||layer<0||layer>=4)return {};
         const auto id=idAt(layer,time);const auto* event=active(layer,time);const double start=layer==1&&poorTime>=0?poorTime:(event?event->timeSeconds:0);
-        std::unique_lock lock(mutex_);time_=time;width_=width;height_=height;poorTime_=poorTime;const auto serial=++request_;changed_.notify_all();
+        std::unique_lock lock(mutex_);
+        // Every layer of one frame asks with the same time/size; only the first such call wakes the worker.
+        const bool fresh=wait||time_!=time||width_!=width||height_!=height||poorTime_!=poorTime;
+        time_=time;width_=width;height_=height;poorTime_=poorTime;
+        const auto serial=fresh?++request_:request_;
+        if(fresh)changed_.notify_all();
         if(wait)changed_.wait(lock,[&]{return stop_||completed_>=serial;});
         const auto& output=output_[layer];return output.id==id&&output.start==start?output.frame:nullptr;
     }

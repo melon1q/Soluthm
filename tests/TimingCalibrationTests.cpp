@@ -1,5 +1,6 @@
 #include "TimingCalibration.h"
 #include "TimingOffsets.h"
+#include "PlayheadSmoother.h"
 
 #include <cmath>
 #include <iostream>
@@ -24,6 +25,23 @@ int main() {
         require(std::abs(bms::judgeSeconds(1.0, o, 1.0) - 1.005) < 1e-9, "judge offset only moves judgement");
         require(std::abs(bms::drawSeconds(1.0, o, 1.0) - 1.01) < 1e-9, "display offset only moves drawing");
         require(bms::clampOffsetMs(999) == 200 && bms::clampOffsetMs(-999) == -200, "offset clamp");
+
+        // Playhead smoother: a 10 ms staircase audio clock read at 240 FPS advances evenly.
+        {
+            bms::PlayheadSmoother s; const double frame = 1.0 / 240;
+            double last = s.next(0, 0, 1.0), minStep = 1, maxStep = 0, worst = 0;
+            for (int i = 1; i <= 240 * 5; ++i) {
+                const double now = i * frame, stair = std::floor(now / 0.01) * 0.01;
+                const double out = s.next(stair, now, 1.0);
+                if (i > 240) { minStep = std::min(minStep, out - last); maxStep = std::max(maxStep, out - last); worst = std::max(worst, std::abs(out - now)); }
+                last = out;
+            }
+            require(maxStep - minStep < frame * 0.05, "smoothed steps stay within 5% of a frame");
+            require(worst < 0.012, "smoothed clock stays within about one device period of real time");
+            const double before = s.next(5.0, 5.0, 1.0);
+            require(std::abs(s.next(7.0, 5.0 + frame, 1.0) - 7.0) < 1e-9, "a large forward jump snaps");
+            require(s.next(1.0, 5.0 + 2 * frame, 1.0) >= 7.0 && before <= 7.0, "a large backward jump holds instead of rewinding");
+        }
 
         // Not enough data: no estimate.
         require(!filled(10, 5, 29).suggestion(0), "needs at least 30 samples");
