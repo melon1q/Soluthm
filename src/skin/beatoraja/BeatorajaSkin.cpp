@@ -912,9 +912,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         if (!hasDestination(root)) detail::fail(ErrorCode::InvalidManifest, "destination", "Beatoraja skin needs a destination table");
         const int type = integer(root[L"type"], 0);
         if (target == ScreenKind::Result) {
-            if (type != 7) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja result skin (type 7)");
+            // 15 (course result) reads the same refs as a song's result; the host feeds it the course totals.
+            if (type != 7 && type != 15) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja result skin (type 7 or 15)");
         } else if (target == ScreenKind::Select) {
-            if (type != 5) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja select skin (type 5)");
+            // 8 (key config) and 9 (skin select) are select screens without song bars, as in LR2.
+            if (type != 5 && type != 8 && type != 9) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja select skin (type 5, 8 or 9)");
         } else if (target == ScreenKind::SongIntro) {
             if (type != 6) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja decide skin (type 6)");
         } else if (target != ScreenKind::Play || !((type >= 0 && type <= 4) || type == 16 || type == 17))
@@ -1405,7 +1407,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 visual->direction=std::clamp(integer(def[L"angle"],isSlider?0:1),0,3);
                 visual->range=std::clamp(integer(def[L"range"]),-100000,100000);
                 visual->selectSlider=target==ScreenKind::Select&&isSlider&&!callbacks.value&&visual->range!=0&&
-                    (rateType==1||(rateType>=17&&rateType<=19))&&
+                    (rateType==1||rateType==7||(rateType>=17&&rateType<=19))&&
                     (def[L"changeable"].type==T::Null||def[L"changeable"].boolean);
                 callbacks.spriteTimer=callback(def[L"timer"]);
                 e.kind=ElementKind::Box;

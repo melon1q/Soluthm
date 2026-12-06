@@ -16,6 +16,7 @@
 #include "skin/beatoraja/BeatorajaSkin.h"
 void emitSoluthmSkinEvent(std::string_view event);
 void enterBeatorajaResultSkin();
+bool enterBeatorajaCourseResultSkin();
 bool beatorajaResultSkinActive();
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart=false);
 void setSoluthmSkinAnimationPaused(bool paused);
@@ -5356,6 +5357,20 @@ int beatorajaGaugeGroup(GrooveGaugeMode mode) noexcept {
     }
 }
 bool beatorajaResultSkinActive() {return gBeatorajaResultSkin.active();}
+// Course result (beatoraja type 15): takes over after the course's last stage result, fed the course totals.
+bool beatorajaCourseResultShowing() {return gCourseResultShown&&gBeatorajaCourseResultSkin.active();}
+bool enterBeatorajaCourseResultSkin() {
+    if(!gBeatorajaCourseResultSkin.active())return false;
+    // The course record is saved as the result is left, so it still holds the best before this run.
+    const auto& totals=gCourse.totals();
+    const auto record=bms::course::loadRecord(courseRecordFile(),bms::course::recordKey(gCourse.course()));
+    gBeatorajaResultBest={};
+    gBeatorajaResultBest.played=record.played>0;
+    if(record.cleared>0&&record.bestEx<=2LL*totals.noteCount)gBeatorajaResultBest.exScore=record.bestEx;
+    gBeatorajaCourseResultSkin.enterScreen(soluthm::skin::ScreenKind::Result);
+    if(gBeatorajaCourseResultSkin.animating()&&IsWindow(gWindow))SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
+    return true;
+}
 void enterBeatorajaResultSkin() {
     if(gBeatorajaResultSkin.active()){
         // Runs before savePlayRecord, so the record still holds the best before this play.
@@ -5828,15 +5843,19 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
             provider.setWide(BindingId::ResultClearType,gPractice.enabled?L"PRACTICE":gAutoplay?L"AUTO PLAY":replaying()?L"REPLAY":gResultGaugeFailed?L"FAILED":gResultGaugeCleared?L"CLEAR":L"NO CLEAR");
             provider.set(BindingId::ResultMaxCombo,static_cast<std::int64_t>(gFeedback.maxCombo()));
             provider.set(BindingId::ResultCleared,gResultGaugeCleared);
-            if(gBeatorajaResultSkin.active()) {
+            const bool courseResult=beatorajaCourseResultShowing();
+            if(gBeatorajaResultSkin.active()||courseResult) {
                 // Beatoraja result refs (docs/BeatorajaSkinSupport.md): judgement counts, EX score, rate and rank options.
-                const auto counts=gResultScore.judgementCounts();
+                // The course result reads the same refs from the whole run's totals.
+                const auto& totals=gCourse.totals();
+                const bool cleared=courseResult?gCourse.state()==bms::course::State::Cleared:gResultGaugeCleared;
+                const auto counts=courseResult?totals.judgements:gResultScore.judgementCounts();
                 const std::array ids{BindingId::ResultPerfect,BindingId::ResultGreat,BindingId::ResultGood,BindingId::ResultBad,BindingId::ResultPoor};
                 for(std::size_t i=0;i<ids.size();++i)provider.set(ids[i],static_cast<std::int64_t>(counts[i]));
-                const auto ex=gResultScore.exScore(),notes=gResultScore.noteCount();
+                const long long ex=courseResult?totals.exScore:gResultScore.exScore(),notes=courseResult?totals.noteCount:gResultScore.noteCount();
                 provider.set(BindingId::ResultExScore,static_cast<std::int64_t>(ex));
                 provider.set(BindingId::ResultTotalNotes,static_cast<std::int64_t>(notes));
-                provider.set(BindingId::ResultBeatorajaPoint,gResultScore.beatorajaPoint(chart.mode,gFeedback.maxCombo()));
+                provider.set(BindingId::ResultBeatorajaPoint,courseResult?static_cast<std::int64_t>(totals.points()):gResultScore.beatorajaPoint(chart.mode,gFeedback.maxCombo()));
                 const double rate=notes>0?std::clamp(ex*100.0/(notes*2.0),0.0,100.0):0.0;
                 const auto hundredths=static_cast<std::int64_t>(std::floor(rate*100+1e-6));
                 provider.set(BindingId::ResultRate,hundredths/100);
@@ -5845,29 +5864,35 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 for(const auto& tempo:chart.tempos){minBpm=std::min(minBpm,tempo.bpm);maxBpm=std::max(maxBpm,tempo.bpm);}
                 provider.set(BindingId::PlayMinBpm,static_cast<std::int64_t>(std::clamp(minBpm,0.0,double(INT32_MAX))));
                 provider.set(BindingId::PlayMaxBpm,static_cast<std::int64_t>(std::clamp(maxBpm,0.0,double(INT32_MAX))));
-                provider.setWide(BindingId::SongSubtitle,chart.subtitle);
-                provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
+                if(courseResult){
+                    provider.setWide(BindingId::SongTitle,gCourse.course().name);provider.setWide(BindingId::SongSubtitle,L"");
+                    provider.setWide(BindingId::SongFullTitle,gCourse.course().name);
+                } else {
+                    provider.setWide(BindingId::SongSubtitle,chart.subtitle);
+                    provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
+                }
                 provider.setWide(BindingId::SongSubartist,chart.subartist);
                 provider.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
                 BeatorajaPlayState state;
                 // Beatoraja ranks by EX ratio in ninths: AAA >= 8/9 ... E >= 2/9, else F.
                 const int ninths=notes>0?static_cast<int>(std::floor(ex*9.0/(notes*2.0)+1e-9)):0;
                 state.resultRank=std::clamp(8-ninths,0,7);
-                state.resultCleared=gResultGaugeCleared;
+                state.resultCleared=cleared;
                 state.autoplay=gAutoplay;state.difficulty=chart.difficulty;
                 provider.setBeatorajaPlay(state);
                 // Best before this play and the difference (beatoraja hides these without a record).
                 const auto& best=gBeatorajaResultBest;
-                const auto miss=static_cast<std::int64_t>(gResultScore.missCount());
-                const auto combo=static_cast<std::int64_t>(gFeedback.maxCombo());
+                const auto miss=static_cast<std::int64_t>(courseResult?totals.missCount:gResultScore.missCount());
+                const auto combo=static_cast<std::int64_t>(courseResult?totals.maxCombo:gFeedback.maxCombo());
                 provider.set(BindingId::ResultMissCount,miss);
                 if(best.exScore){provider.set(BindingId::ResultBestExScore,std::int64_t(*best.exScore));provider.set(BindingId::ResultDiffBest,std::int64_t(ex)-*best.exScore);}
                 if(best.played&&best.maxCombo){provider.set(BindingId::ResultBestMaxCombo,std::int64_t(*best.maxCombo));provider.set(BindingId::ResultDiffMaxCombo,combo-*best.maxCombo);}
                 if(best.missCount){provider.set(BindingId::ResultBestMissCount,std::int64_t(*best.missCount));provider.set(BindingId::ResultDiffMissCount,miss-*best.missCount);}
-                PlayRecord thisPlay;thisPlay.played=true;thisPlay.cleared=gResultGaugeCleared;thisPlay.bestKnownClear=currentClearInfo(gResultGaugeCleared);
+                PlayRecord thisPlay;thisPlay.played=true;thisPlay.cleared=cleared;thisPlay.bestKnownClear=currentClearInfo(cleared);
                 provider.set(BindingId::ResultClearLamp,static_cast<std::int64_t>(beatorajaLamp(&thisPlay)));
                 provider.set(BindingId::ResultBestClearLamp,static_cast<std::int64_t>(best.lamp));
-                if(gBeatorajaResultSkin.usesBeatorajaGraphs()){
+                // No course-wide gauge or judgement history is kept, so the course result has no graphs.
+                if(!courseResult&&gBeatorajaResultSkin.usesBeatorajaGraphs()){
                     captureBeatorajaGraphs(provider,chart,chartTempoSummary(chart).mainBpm,true);
                     provider.setBeatorajaGraph(4,gBeatorajaResultGauge);
                 }

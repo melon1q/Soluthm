@@ -318,6 +318,18 @@ bool showLr2CourseResult() {
  using namespace soluthm::skin::lr2;
  if(gCourseResultShown||!gShowingResult||gLr2CourseResultFile.empty())return false;
  if(!gCourse.active()||gCourse.continues()||gCourse.aborted()||gCourse.totals().noteCount==0)return false;
+ if(beatorajaSkinFile(gLr2CourseResultFile)) {
+  // beatoraja course result skin: the normal result screen stays underneath, so keys and leaving work as there.
+  if(!enterBeatorajaCourseResultSkin())return false;
+  gCourseResultShown=true;
+  gLr2ResultScene.reset();
+  resetResultFade();
+  ShowWindow(gResultNext,SW_HIDE);
+  SetFocus(gWindow);
+  triggerSystemSound(gCourse.state()==bms::course::State::Cleared?bms::SystemSound::CourseClear:bms::SystemSound::CourseFail);
+  InvalidateRect(gWindow,nullptr,FALSE);
+  return true;
+ }
  const auto& course=gCourse.course();
  const auto& totals=gCourse.totals();
  const bool cleared=gCourse.state()==bms::course::State::Cleared;

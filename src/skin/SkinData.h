@@ -71,7 +71,7 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
 // redraw every conditional layer. Index with beatorajaRateSlot; -1 means the type is not supported.
 enum class BeatorajaRate { MusicProgress, LoadProgress, Score, ScoreNow, BestNow, Best, TargetNow, Target, Cover1, Cover2,
     SelectPosition, MasterVolume, KeyVolume, BgmVolume, SelectCombo, SelectExScore, SelectPerfect, SelectGreat,
-    SelectGood, SelectBad, SelectPoor, Count };
+    SelectGood, SelectBad, SelectPoor, SkinSelectScroll, Count };
 int beatorajaRateSlot(int type,bool slider) noexcept;
 bool beatorajaSelectNumberRef(int ref) noexcept;
 int beatorajaSelectTextSlot(int ref) noexcept;
@@ -149,7 +149,7 @@ private:
     std::shared_ptr<const BeatorajaSelectList> select_;
     std::shared_ptr<const BeatorajaRecentJudges> recent_;
     std::array<std::optional<std::int64_t>,1165> selectNumbers_{};
-    std::array<std::string,13> selectTexts_;
+    std::array<std::string,26> selectTexts_;
     std::array<std::optional<int>,401> selectEvents_{};
 };
 // Only the host owns this writer. Skins receive a const snapshot, never engine pointers.
