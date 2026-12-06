@@ -671,6 +671,13 @@ double AudioEngine::positionSeconds() const {
             useWallClock_ = true;
         if (!useWallClock_) positionSeconds = audioPositionSeconds;
     }
+    // The endpoint clock moves in device-period steps; follow it with an evenly advancing clock so notes
+    // scroll the same distance per frame. A new start, seek or resume changes the epoch and restarts it.
+    if (smootherEpoch_ != playbackEpoch_ || smootherStartFrame_ != transportStartFrame_) {
+        smoother_.reset(); smootherEpoch_ = playbackEpoch_; smootherStartFrame_ = transportStartFrame_;
+    }
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    positionSeconds = smoother_.next(positionSeconds, now, playbackRate_);
     // Keep transport monotonic if the endpoint briefly reports an older sample position.
     lastPositionSeconds_ = std::max(lastPositionSeconds_, positionSeconds);
     return lastPositionSeconds_;

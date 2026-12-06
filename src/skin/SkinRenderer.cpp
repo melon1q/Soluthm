@@ -459,10 +459,16 @@ struct SkinRenderer::Impl {
                     const auto& image=snapshot->beatorajaGraph(imported.ref);
                     if(image.revision!=layer.graphRevision){
                         layer.graphRevision=image.revision;
-                        layer.atlasBitmaps[0].Reset();
                         const auto limit=target->GetMaximumBitmapSize();
-                        if(image.pixels&&image.width&&image.height&&image.width<=limit&&image.height<=limit&&
-                           image.pixels->size()>=std::size_t(image.width)*image.height)
+                        const bool valid=image.pixels&&image.width&&image.height&&image.width<=limit&&image.height<=limit&&
+                           image.pixels->size()>=std::size_t(image.width)*image.height;
+                        // Judge graphs are re-baked during play at the same size; refill the existing bitmap
+                        // instead of allocating a new GPU texture each time.
+                        auto& current=layer.atlasBitmaps[0];
+                        const bool reuse=valid&&current&&current->GetPixelSize().width==image.width&&current->GetPixelSize().height==image.height&&
+                            SUCCEEDED(current->CopyFromMemory(nullptr,image.pixels->data(),image.width*4));
+                        if(!reuse)current.Reset();
+                        if(valid&&!reuse)
                             (void)target->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels->data(),image.width*4,
                                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),
                                 &layer.atlasBitmaps[0]);
