@@ -1,6 +1,7 @@
 #pragma once
 #include "SkinRenderer.h"
 #include <windows.h>
+#include <utility>
 
 namespace soluthm::skin {
 enum class SkinDrawPass { All, BeforeNotes, AfterNotes };
@@ -26,6 +27,8 @@ public:
     bool isBeatoraja() const noexcept;
     // Beatoraja play skin's ending length in ms: close (failed / quit) or fadeout (cleared); 0 if none.
     int beatorajaEndingMilliseconds(bool failed) const noexcept;
+    // Beatoraja select skin's songlist: bar slot count and the centre (highlighted) slot; {0,0} without one.
+    std::pair<int,int> beatorajaSongBars() const noexcept;
     bool hasBeatorajaHiddenCover() const noexcept;
     bool hasBeatorajaLaneCover() const noexcept; // a lane cover slider (type 4/5 or a Lua-valued downward slider)
     void setAnimationPaused(bool paused) noexcept;

@@ -73,6 +73,11 @@ struct BeatorajaLayer {
     int fill{}; // reserved solid image: 1 black (-110), 2 white (-111)
     double spacing{},cycle{},gain=1,pivotX=.5,pivotY=.5,coverLine=-1;
     bool linear{},flipX{},flipY{},shiftJudge{},linkLift{},signedDigits{},background{};
+    // Select screen songlist part, one copy per bar slot (barSlot >= 0). Parts other than the bar are placed
+    // relative to their bar's top-left. barIndex: text/level/lamp/label/trophy index; barTextMask: defined texts.
+    enum class BarPart { Bar, Text, Level, Lamp, Label, Trophy };
+    int barSlot=-1,barIndex{};BarPart barPart{};unsigned barTextMask{};
+    double barRestX{},barRestY{}; // the bar's settled top-left (Bar part), for scroll motion toward a neighbour
 };
 // Optional combined HUD style. Resource IDs resolve only inside the package.
 struct SkinHudStyle {

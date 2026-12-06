@@ -902,6 +902,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         const int type = integer(root[L"type"], 0);
         if (target == ScreenKind::Result) {
             if (type != 7) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja result skin (type 7)");
+        } else if (target == ScreenKind::Select) {
+            if (type != 5) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja select skin (type 5)");
         } else if (target != ScreenKind::Play || !((type >= 0 && type <= 4) || type == 16 || type == 17))
             detail::fail(ErrorCode::UnsupportedVersion, "type", "Only beatoraja play skins (type 0-4, 16, 17) are supported");
         const double width = root[L"w"].num(1280), height = root[L"h"].num(720);
@@ -945,7 +947,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         m.name = bounded(root[L"name"].string, utf8(file.stem().wstring()).empty() ? "beatoraja skin" : utf8(file.stem().wstring()));
         m.author = bounded(root[L"author"].string, "unknown");
         m.skinVersion = "1.0.0";
-        m.description = std::string("Converted from a beatoraja ") + (lua ? "Lua " : "JSON ") + (target == ScreenKind::Result ? "result skin" : "play skin");
+        m.description = std::string("Converted from a beatoraja ") + (lua ? "Lua " : "JSON ") + (target == ScreenKind::Result ? "result skin" : target == ScreenKind::Select ? "select skin" : "play skin");
         m.resolution = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
         m.supportedScreens = {target};
 
@@ -1107,11 +1109,72 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         std::set<std::string> skippedIds;
         int index = 0;
         bool hasBgaViewport = false;
-        struct Destination {J fields;int grade=-1,group=-1;bool combo{},shift{};int parentDraw{};};
+        struct Destination {J fields;int grade=-1,group=-1;bool combo{},shift{};int parentDraw{};
+            int barSlot=-1,barIndex=0;BeatorajaLayer::BarPart barPart{};unsigned barTextMask{};double barRestX{},barRestY{};};
         std::vector<Destination> destinations;
         int judgeGroup=0;
+        // Select songlist: its destination entry expands into one bar per slot (liston for the centre slot,
+        // listoff for the rest, both drawn with liston's image set), then the bar parts per slot. Parts are
+        // authored relative to their bar (origin bottom-left of the bar); they are rebased so the renderer
+        // only adds the bar's drawn top-left. Order follows beatoraja: bars, titles, trophies, lamps, levels, labels.
+        const J& songlist = root[L"songlist"];
+        const auto expandSonglist = [&] {
+            const auto& on = songlist[L"liston"].array;
+            const auto& off = songlist[L"listoff"].array;
+            const int center = integer(songlist[L"center"], 0);
+            const int slots = std::min<int>(static_cast<int>(std::max(on.size(), off.size())), 60);
+            const auto last = [](const J& d, const wchar_t* axis) {
+                double v = 0;
+                for (const auto& f : d[L"dst"].array) if (f[axis].type == T::Number) v = f[axis].number;
+                return v;
+            };
+            std::vector<double> barHeight(static_cast<std::size_t>(std::max(slots, 0)), -1);
+            for (const auto& [name, value] : {std::pair{L"beatorajaBarSlots", slots}, std::pair{L"beatorajaBarCenter", center}}) {
+                auto& field = screen.extensions.object[name]; field.type = T::Number; field.number = value;
+            }
+            screen.extensions.type = T::Object;
+            for (int s = 0; s < slots; ++s) {
+                const auto& list = s == center ? on : off;
+                if (std::size_t(s) >= list.size() || list[s].type != T::Object || std::size_t(s) >= on.size()) continue;
+                J bar = list[s];
+                bar.object[L"id"] = on[s][L"id"];
+                const double x = last(list[s], L"x"), y = last(list[s], L"y"), h = last(list[s], L"h");
+                if (h <= 0) continue;
+                barHeight[std::size_t(s)] = h;
+                Destination entry{std::move(bar)};
+                entry.barSlot = s; entry.barPart = BeatorajaLayer::BarPart::Bar;
+                entry.barRestX = x; entry.barRestY = height - y - h;
+                destinations.push_back(std::move(entry));
+            }
+            unsigned textMask = 0;
+            const auto& textList = songlist[L"text"].array;
+            for (std::size_t k = 0; k < textList.size() && k < 11; ++k) if (!key(textList[k][L"id"]).empty()) textMask |= 1u << k;
+            const std::pair<const wchar_t*, BeatorajaLayer::BarPart> parts[] = {
+                {L"text", BeatorajaLayer::BarPart::Text}, {L"trophy", BeatorajaLayer::BarPart::Trophy},
+                {L"lamp", BeatorajaLayer::BarPart::Lamp}, {L"level", BeatorajaLayer::BarPart::Level},
+                {L"label", BeatorajaLayer::BarPart::Label}};
+            for (const auto& [field, part] : parts) {
+                const auto& entries = songlist[field].array;
+                for (int s = 0; s < slots; ++s) {
+                    if (barHeight[std::size_t(s)] <= 0) continue;
+                    for (std::size_t k = 0; k < entries.size() && k < 16; ++k) {
+                        if (entries[k].type != T::Object || key(entries[k][L"id"]).empty()) continue;
+                        if (destinations.size() >= limits.elements) return;
+                        J child = entries[k];
+                        for (auto& frame : child.object[L"dst"].array)
+                            if (auto at = frame.object.find(L"y"); at != frame.object.end() && at->second.type == T::Number)
+                                at->second.number += height - barHeight[std::size_t(s)];
+                        Destination entry{std::move(child)};
+                        entry.barSlot = s; entry.barPart = part; entry.barIndex = static_cast<int>(k); entry.barTextMask = textMask;
+                        destinations.push_back(std::move(entry));
+                    }
+                }
+            }
+        };
         for(const auto& parent:root[L"destination"].array){
             if(destinations.size()>=limits.elements)break;
+            if (target == ScreenKind::Select && songlist.type == T::Object && !key(songlist[L"id"]).empty() &&
+                key(parent[L"id"]) == key(songlist[L"id"])) { expandSonglist(); continue; }
             const auto found=judges.find(key(parent[L"id"]));
             if(found==judges.end()){destinations.push_back({parent});continue;}
             if(integer((*found->second)[L"index"])!=0)continue;
@@ -1157,6 +1220,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             LuaElementCallbacks callbacks;
             auto visual=std::make_shared<BeatorajaLayer>();
             visual->judge=entry.grade;visual->judgeGroup=entry.group;visual->shiftJudge=!entry.combo&&entry.shift;
+            visual->barSlot=entry.barSlot;visual->barPart=entry.barPart;visual->barIndex=entry.barIndex;
+            visual->barTextMask=entry.barTextMask;visual->barRestX=entry.barRestX;visual->barRestY=entry.barRestY;
             const auto callback=[&](const J& value){return package.lua?luaCallback(value):0;};
             if(entry.parentDraw)callbacks.conditions.push_back(entry.parentDraw);
             if(const auto draw=callback(destination[L"draw"]);draw)callbacks.conditions.push_back(draw);
@@ -1329,7 +1394,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 callbacks.value=callback(def[L"value"]);
                 const auto binding = textBinding(integer(def[L"ref"], -1));
                 const auto constant = def[L"constantText"].string;
-                if (!*binding && constant.empty()&&!callbacks.value) { note("text ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
+                if (!*binding && constant.empty()&&!callbacks.value&&entry.barSlot<0) { note("text ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
                 e.kind = ElementKind::Text;
                 e.binding = binding;
                 e.text = utf8(constant.size() > 4000 ? constant.substr(0, 4000) : constant);

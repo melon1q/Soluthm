@@ -168,6 +168,7 @@ struct SkinApplication::Impl {
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
     float gpuWidth{},gpuHeight{};
+    ScreenKind gpuScreen=ScreenKind::Play;
     bool gpuFailed{},gpuEntered{},cpuFailed{};
     std::array<bool,6> entered{};
     std::optional<ScreenKind> scene;
@@ -270,6 +271,11 @@ void SkinApplication::setBeatorajaTimer(int id,bool enabled,bool restart) noexce
     else if(!timer||restart)timer=impl_->beatorajaNow();
 }
 bool SkinApplication::isBeatoraja() const noexcept {return impl_&&impl_->package->beatoraja;}
+std::pair<int,int> SkinApplication::beatorajaSongBars() const noexcept {
+    const auto* layout=isBeatoraja()?screenLayout(ScreenKind::Select):nullptr;
+    if(!layout)return {0,0};
+    return {static_cast<int>(layout->extensions[L"beatorajaBarSlots"].num(0)),static_cast<int>(layout->extensions[L"beatorajaBarCenter"].num(0))};
+}
 int SkinApplication::beatorajaEndingMilliseconds(bool failed) const noexcept {
     const auto* layout=isBeatoraja()?screenLayout(ScreenKind::Play):nullptr;
     if(!layout)return 0;
@@ -453,13 +459,16 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
 }
 bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept {
     HUD_SCOPE(PrepareCheck);
-    if(!target||!snapshot.active()||snapshot.screen()!=ScreenKind::Play||!supports(ScreenKind::Play))return false;
+    // The GPU path draws the play screen, and a beatoraja select skin's select screen.
+    const auto screen=snapshot.screen();
+    const bool gpuScreen=screen==ScreenKind::Play||(screen==ScreenKind::Select&&isBeatoraja());
+    if(!target||!snapshot.active()||!gpuScreen||!supports(screen))return false;
     const auto targetSize=target->GetSize();
-    if(impl_->gpuTarget.Get()!=target||impl_->gpuWidth!=targetSize.width||impl_->gpuHeight!=targetSize.height) {
-        impl_->gpuWidth=targetSize.width;impl_->gpuHeight=targetSize.height;
+    if(impl_->gpuTarget.Get()!=target||impl_->gpuWidth!=targetSize.width||impl_->gpuHeight!=targetSize.height||impl_->gpuScreen!=screen) {
+        impl_->gpuWidth=targetSize.width;impl_->gpuHeight=targetSize.height;impl_->gpuScreen=screen;
         HUD_COUNT(PrepareTargetChanges);
         impl_->gpu.unload();impl_->gpuTarget=target;impl_->gpuFailed=false;impl_->gpuEntered=false;
-        if(auto error=impl_->gpu.prepare(impl_->package,ScreenKind::Play,target)){error_=*error;impl_->gpuFailed=true;}
+        if(auto error=impl_->gpu.prepare(impl_->package,screen,target)){error_=*error;impl_->gpuFailed=true;}
         else impl_->gpu.prewarmText();
     }
     if(impl_->gpuFailed)return false;
