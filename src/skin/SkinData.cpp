@@ -301,6 +301,7 @@ int beatorajaRateSlot(int type,bool slider) noexcept {
         switch(type){
         case 1:return int(R::SelectPosition);
         case 4:return int(R::Cover1);case 5:return int(R::Cover2);case 6:return int(R::MusicProgress);
+        case 7:return int(R::SkinSelectScroll); // skin select: custom option list position
         case 17:return int(R::MasterVolume);case 18:return int(R::KeyVolume);case 19:return int(R::BgmVolume);
         default:return -1;
         }
@@ -324,7 +325,10 @@ bool beatorajaSelectNumberRef(int ref) noexcept {
 }
 int beatorajaSelectTextSlot(int ref) noexcept {
     if(ref>=150&&ref<=159)return ref-150;
-    switch(ref){case 3:return 10;case 30:return 11;case 1000:return 12;default:return -1;}
+    // Skin select (type 9): 50 skin name, 100-105 custom option names, 110-115 their values.
+    if(ref>=100&&ref<=105)return 14+ref-100;
+    if(ref>=110&&ref<=115)return 20+ref-110;
+    switch(ref){case 3:return 10;case 30:return 11;case 1000:return 12;case 50:return 13;default:return -1;}
 }
 std::optional<std::int64_t> SkinDataSnapshot::beatorajaSelectNumber(int ref) const noexcept {
     if(ref<0||ref>=static_cast<int>(selectNumbers_.size()))return {};

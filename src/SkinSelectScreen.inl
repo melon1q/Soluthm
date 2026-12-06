@@ -466,7 +466,8 @@ void openSkinSelectPopup() {
 int lr2PanelSlot(int tab) {
     constexpr std::array<int, 8> screens{2, 3, 4, 5, 6, 0, 1, 7};
     if (tab >= 170 && tab <= 177) return screens[static_cast<std::size_t>(tab - 170)];
-    return tab == 180 ? 8 : tab == 185 ? 9 : -1;
+    // Tabs are 170 + the screen type: 178 key config and 179 skin select come from beatoraja's screen.
+    return tab == 178 ? 11 : tab == 179 ? 10 : tab == 180 ? 8 : tab == 185 ? 9 : -1;
 }
 int gLr2PanelTab = 175; // select
 int gLr2PanelScroll{}, gLr2PanelVisibleRows{};
@@ -565,6 +566,14 @@ std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2SkinSelectScene;
 std::chrono::steady_clock::time_point gLr2SkinSelectShownAt, gLr2SkinSelectClosingAt;
 std::optional<soluthm::skin::lr2::SelectControl> gLr2SkinSelectDrag;
 
+// A beatoraja skin select skin (type 9) in the slot: drawn by its own skin instance over the same panel state.
+soluthm::skin::SkinApplication gBeatorajaSkinSelectSkin;
+soluthm::skin::SkinDataProvider gBeatorajaSkinSelectData;
+std::filesystem::path gBeatorajaSkinSelectSource;
+bool gBeatorajaSkinSelectShown{};
+std::optional<soluthm::skin::BeatorajaSelectControl> gBeatorajaSkinSelectDrag;
+constexpr int beatorajaSkinSelectRows = 6; // text refs 100-105 / 110-115, buttons 220-225
+
 bool lr2SkinSelectShowing() { return gLr2SkinSelectOpen; }
 bool lr2SkinSelectHasCursor() { return gLr2SkinSelectScene && gLr2SkinSelectScene->hasMouseCursor(); }
 double lr2SkinSelectAge(std::chrono::steady_clock::time_point from) {
@@ -578,13 +587,33 @@ void endLr2SkinSelectDrag() {
 void dropLr2SkinSelect() {
     if (!gLr2SkinSelectOpen) return;
     gLr2SkinSelectOpen = false;
+    gBeatorajaSkinSelectShown = false;
+    if (std::exchange(gBeatorajaSkinSelectDrag, std::nullopt) && GetCapture() == gWindow) ReleaseCapture();
     endLr2SkinSelectDrag();
     gLr2SkinSelectScene.reset();
     gLr2PanelCache.reset();
     InvalidateRect(gWindow, nullptr, FALSE);
 }
+bool openBeatorajaSkinSelect() {
+    syncBeatorajaSlotSkin(gBeatorajaSkinSelectSkin, gBeatorajaSkinSelectSource, gLr2SkinSelectFile,
+        soluthm::skin::ScreenKind::Select, "skin select");
+    if (!gBeatorajaSkinSelectSkin.active()) return false;
+    releaseControls();
+    gLr2SkinSelectOpen = true;
+    gBeatorajaSkinSelectShown = true;
+    gLr2SkinSelectShownAt = std::chrono::steady_clock::now();
+    gLr2SkinSelectClosingAt = {};
+    gLr2PanelScroll = 0;
+    gLr2PanelCache.reset();
+    gBeatorajaSkinSelectSkin.setBeatorajaTimer(1, false);
+    gBeatorajaSkinSelectSkin.setBeatorajaTimer(2, false);
+    gBeatorajaSkinSelectSkin.enterScreen(soluthm::skin::ScreenKind::Select);
+    InvalidateRect(gWindow, nullptr, FALSE);
+    return true;
+}
 bool openLr2SkinSelect() {
     if (gLr2SkinSelectFile.empty() || !gLr2SelectActive || skinSelectLocked()) return false;
+    if (beatorajaSkinFile(gLr2SkinSelectFile)) return openBeatorajaSkinSelect();
     ensureLr2SkinsScanned();
     soluthm::skin::lr2::Options options;
     options.screen = soluthm::skin::lr2::ScreenType::SkinSelect;
@@ -604,11 +633,93 @@ bool openLr2SkinSelect() {
 void closeLr2SkinSelect() {
     if (!gLr2SkinSelectOpen || gLr2SkinSelectClosingAt != std::chrono::steady_clock::time_point{}) return;
     endLr2SkinSelectDrag();
-    if (gLr2SkinSelectScene->fadeoutMilliseconds() <= 0) dropLr2SkinSelect();
+    const int fadeout = gBeatorajaSkinSelectShown ?
+        gBeatorajaSkinSelectSkin.beatorajaSceneTimes(soluthm::skin::ScreenKind::Select).fadeout : gLr2SkinSelectScene->fadeoutMilliseconds();
+    if (fadeout <= 0) dropLr2SkinSelect();
     else gLr2SkinSelectClosingAt = std::chrono::steady_clock::now();
+}
+// beatoraja skin select: tabs 170+type (imageset ref), skin name 50, option names 100-105 and values 110-115,
+// option list slider type 7. Clicks go through the same handlers as the LR2 screen.
+bool presentBeatorajaSkinSelect(int width, int height) {
+    using namespace soluthm::skin;
+    auto& skin = gBeatorajaSkinSelectSkin;
+    auto& data = gBeatorajaSkinSelectData;
+    const auto times = skin.beatorajaSceneTimes(ScreenKind::Select);
+    if (gLr2SkinSelectClosingAt != std::chrono::steady_clock::time_point{} &&
+        lr2SkinSelectAge(gLr2SkinSelectClosingAt) >= times.fadeout) { dropLr2SkinSelect(); return false; }
+    gCompositionPresenter.setModernDrawing(false, true);
+    gCompositionPresenter.setDirectComposition(true);
+    gCompositionPresenter.setVsync(gTargetFps == vsyncFps);
+    if (!gCompositionPresenter.prepare(gWindow, width, height)) return false;
+    auto* target = gCompositionPresenter.renderTarget();
+    if (!captureSoluthmSkinData(data)) return false;
+    data.resetBeatorajaSelectRefs();
+    lr2::SelectFrame frame;
+    fillLr2SkinSelector(frame, beatorajaSkinSelectRows);
+    data.setBeatorajaSelectText(50, frame.skinTitle);
+    for (int i = 0; i < beatorajaSkinSelectRows; ++i) {
+        data.setBeatorajaSelectText(100 + i, frame.skinRowNames[static_cast<std::size_t>(i)]);
+        data.setBeatorajaSelectText(110 + i, frame.skinRowValues[static_cast<std::size_t>(i)]);
+    }
+    for (int type = 0; type <= 18; ++type) data.setBeatorajaSelectEventIndex(170 + type, gLr2PanelTab == 170 + type ? 1 : 0);
+    data.setBeatorajaRate(BeatorajaRate::SkinSelectScroll, frame.skinScroll);
+    skin.setBeatorajaTimer(1, lr2SkinSelectAge(gLr2SkinSelectShownAt) >= times.input);
+    skin.setBeatorajaTimer(2, gLr2SkinSelectClosingAt != std::chrono::steady_clock::time_point{});
+    if (!target || !skin.prepareGpu(target, data.snapshot())) return false;
+    gCompositionPresenter.setFrameOverlay(nullptr);
+    gCompositionPresenter.setFrameForeground(nullptr);
+    gCompositionPresenter.setFrameIntro(nullptr);
+    return gCompositionPresenter.present(gWindow, gBackBufferPixels, width, height, nullptr, 0, 0, 0,
+        {[](void*, ID2D1RenderTarget* drawing, int w, int h) {
+            drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
+            gBeatorajaSkinSelectSkin.drawGpuAll(float(w), float(h));
+        }, nullptr});
+}
+bool beatorajaSkinSelectMouse(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_MOUSEWHEEL) {
+        gLr2PanelScroll = std::clamp(gLr2PanelScroll - GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA, 0, lr2PanelMaxScroll());
+        InvalidateRect(gWindow, nullptr, FALSE);
+        return true;
+    }
+    const bool left = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK;
+    const bool right = message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK;
+    POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+    if (window != gWindow) MapWindowPoints(window, gWindow, &point, 1);
+    const float x = float(point.x), y = float(point.y);
+    if (gBeatorajaSkinSelectDrag) {
+        if (message == WM_MOUSEMOVE || message == WM_LBUTTONUP) {
+            scrollLr2SkinSelector(gBeatorajaSkinSelectDrag->sliderPosition(x, y));
+            if (message == WM_LBUTTONUP) { gBeatorajaSkinSelectDrag.reset(); if (GetCapture() == gWindow) ReleaseCapture(); }
+            InvalidateRect(gWindow, nullptr, FALSE);
+        }
+        return true;
+    }
+    if (!left && !right) return true;
+    if (lr2SkinSelectAge(gLr2SkinSelectShownAt) < gBeatorajaSkinSelectSkin.beatorajaSceneTimes(soluthm::skin::ScreenKind::Select).input)
+        return true;
+    const auto control = gBeatorajaSkinSelectSkin.beatorajaSelectControlAt(x, y);
+    if (!control) { if (right) closeLr2SkinSelect(); return true; }
+    if (control->slider == static_cast<int>(7)) {
+        if (left) {
+            gBeatorajaSkinSelectDrag = control;
+            SetCapture(gWindow);
+            scrollLr2SkinSelector(control->sliderPosition(x, y));
+        }
+    } else {
+        const int id = control->button;
+        const bool tab = lr2PanelSlot(id) >= 0;
+        const bool option = id == 190 || (id >= 220 && id < 220 + beatorajaSkinSelectRows);
+        if (!tab && !option) return true;
+        if (tab && !left) return true;
+        pressLr2SkinSelector(id, control->direction(x, y, right) > 0);
+        triggerSystemSound(bms::SystemSound::OptionChange);
+    }
+    InvalidateRect(gWindow, nullptr, FALSE);
+    return true;
 }
 bool presentLr2SkinSelect(int width, int height) {
     using namespace soluthm::skin::lr2;
+    if (gBeatorajaSkinSelectShown) return presentBeatorajaSkinSelect(width, height);
     SelectFrame frame;
     if (gLr2SkinSelectClosingAt != std::chrono::steady_clock::time_point{}) {
         frame.fadeoutAge = lr2SkinSelectAge(gLr2SkinSelectClosingAt);
@@ -634,9 +745,10 @@ bool presentLr2SkinSelect(int width, int height) {
     return false;
 }
 bool lr2SkinSelectMouse(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    if (message == WM_CAPTURECHANGED || message == WM_CANCELMODE) { gLr2SkinSelectDrag.reset(); return false; }
+    if (message == WM_CAPTURECHANGED || message == WM_CANCELMODE) { gLr2SkinSelectDrag.reset(); gBeatorajaSkinSelectDrag.reset(); return false; }
     if (message < WM_MOUSEFIRST || message > WM_MOUSELAST) return false;
     if (gLr2SkinSelectClosingAt != std::chrono::steady_clock::time_point{}) return true;
+    if (gBeatorajaSkinSelectShown) return beatorajaSkinSelectMouse(window, message, wParam, lParam);
     if (message == WM_MOUSEWHEEL) {
         gLr2PanelScroll = std::clamp(gLr2PanelScroll - GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA, 0, lr2PanelMaxScroll());
         InvalidateRect(gWindow, nullptr, FALSE);

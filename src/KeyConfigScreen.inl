@@ -495,6 +495,8 @@ void dropLr2KeyConfig() {
 }
 bool openLr2KeyConfig() {
     if (gLr2KeyConfigFile.empty() || !gLr2SelectActive || gSettingsWindow) return false;
+    // beatoraja draws its key list itself over a type 8 skin; Soluthm's own key config screen stands in for it.
+    if (beatorajaSkinFile(gLr2KeyConfigFile)) return false;
     soluthm::skin::lr2::Options options;
     options.screen = soluthm::skin::lr2::ScreenType::KeyConfig;
     options.initialOptions = lr2SelectLoadOptions();

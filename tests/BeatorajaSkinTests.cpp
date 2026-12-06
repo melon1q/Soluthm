@@ -565,6 +565,21 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
         check(beatorajaOption(BeatorajaPlayState{}, 90) == false, "clear option is off outside the result screen");
         check(!beatoraja::convert(root / L"result.json").loaded, "result skin is not a play skin");
         check(!beatoraja::convert(root / L"play.json", {}, ScreenKind::Result).loaded, "play skin is not a result skin");
+        // Course result (15) loads as a result screen; key config (8) and skin select (9) as select screens.
+        {
+            std::ifstream in(root / L"result.json", std::ios::binary);
+            std::string text((std::istreambuf_iterator<char>(in)), {});
+            const auto retype = [&](const wchar_t* name, const char* type) {
+                auto copy = text; copy.replace(copy.find("\"type\": 7"), 10, std::string("\"type\": ") + type);
+                write(root / name, copy);
+            };
+            retype(L"course.json", "15"); retype(L"keyconfig.json", " 8"); retype(L"skinselect.json", " 9");
+            check(bool(beatoraja::convert(root / L"course.json", {}, ScreenKind::Result).loaded), "course result skin loads");
+            check(bool(beatoraja::convert(root / L"keyconfig.json", {}, ScreenKind::Select).loaded), "key config skin loads");
+            check(bool(beatoraja::convert(root / L"skinselect.json", {}, ScreenKind::Select).loaded), "skin select skin loads");
+            check(!beatoraja::convert(root / L"skinselect.json", {}, ScreenKind::Result).loaded, "skin select is not a result skin");
+            check(beatorajaSelectTextSlot(50) >= 0 && beatorajaSelectTextSlot(115) >= 0 && beatorajaRateSlot(7, true) >= 0, "skin select refs");
+        }
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";
         return 0;
     } catch (const std::exception& e) {
