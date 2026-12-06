@@ -9,6 +9,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <span>
 
 namespace soluthm::skin::beatoraja {
 namespace {
@@ -1112,8 +1113,15 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         std::set<std::string> skippedIds;
         int index = 0;
         bool hasBgaViewport = false;
+        const auto supportsTimer=[target](int timer) {
+            const bool selectTimer=(timer>=10&&timer<=14)||(timer>=21&&timer<=26)||
+                (timer>=31&&timer<=36)||timer==141;
+            return (!selectTimer||target==ScreenKind::Select)&&
+                std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),timer)!=beatorajaTimerIds.end();
+        };
         struct Destination {J fields;int grade=-1,group=-1;bool combo{},shift{};int parentDraw{};
-            int barSlot=-1,barIndex=0;BeatorajaLayer::BarPart barPart{};unsigned barTextMask{};double barRestX{},barRestY{};};
+            int barSlot=-1,barIndex=0;BeatorajaLayer::BarPart barPart{};unsigned barTextMask{};double barRestX{},barRestY{};
+            bool clickable{};};
         std::vector<Destination> destinations;
         int judgeGroup=0;
         // Select songlist: its destination entry expands into one bar per slot (liston for the centre slot,
@@ -1124,8 +1132,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         const auto expandSonglist = [&] {
             const auto& on = songlist[L"liston"].array;
             const auto& off = songlist[L"listoff"].array;
-            const int center = integer(songlist[L"center"], 0);
             const int slots = std::min<int>(static_cast<int>(std::max(on.size(), off.size())), 60);
+            const int center = std::clamp(integer(songlist[L"center"], 0),0,std::max(0,slots-1));
+            const auto& clickable = songlist[L"clickable"];
             const auto last = [](const J& d, const wchar_t* axis) {
                 double v = 0;
                 for (const auto& f : d[L"dst"].array) if (f[axis].type == T::Number) v = f[axis].number;
@@ -1146,6 +1155,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 barHeight[std::size_t(s)] = h;
                 Destination entry{std::move(bar)};
                 entry.barSlot = s; entry.barPart = BeatorajaLayer::BarPart::Bar;
+                entry.clickable=clickable.type==T::Null||std::any_of(clickable.array.begin(),clickable.array.end(),
+                    [s](const auto& slot){return integer(slot,-1)==s;});
                 entry.barRestX = x; entry.barRestY = height - y - h;
                 destinations.push_back(std::move(entry));
             }
@@ -1155,9 +1166,10 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const std::pair<const wchar_t*, BeatorajaLayer::BarPart> parts[] = {
                 {L"text", BeatorajaLayer::BarPart::Text}, {L"trophy", BeatorajaLayer::BarPart::Trophy},
                 {L"lamp", BeatorajaLayer::BarPart::Lamp}, {L"level", BeatorajaLayer::BarPart::Level},
-                {L"label", BeatorajaLayer::BarPart::Label}};
+                {L"label", BeatorajaLayer::BarPart::Label}, {L"graph", BeatorajaLayer::BarPart::Graph}};
             for (const auto& [field, part] : parts) {
-                const auto& entries = songlist[field].array;
+                const auto& object=songlist[field];
+                const auto entries=object.type==T::Object?std::span<const J>(&object,1):std::span<const J>(object.array);
                 for (int s = 0; s < slots; ++s) {
                     if (barHeight[std::size_t(s)] <= 0) continue;
                     for (std::size_t k = 0; k < entries.size() && k < 16; ++k) {
@@ -1225,7 +1237,14 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             visual->judge=entry.grade;visual->judgeGroup=entry.group;visual->shiftJudge=!entry.combo&&entry.shift;
             visual->barSlot=entry.barSlot;visual->barPart=entry.barPart;visual->barIndex=entry.barIndex;
             visual->barTextMask=entry.barTextMask;visual->barRestX=entry.barRestX;visual->barRestY=entry.barRestY;
+            visual->selectBarClickable=entry.clickable;
             const auto callback=[&](const J& value){return package.lua?luaCallback(value):0;};
+            const auto selectAction=[&](const J& def){
+                if(target!=ScreenKind::Select||entry.barSlot>=0)return;
+                visual->selectButton=std::max(0,integer(def[L"act"]));
+                visual->selectAction=callback(def[L"act"]);
+                visual->clickMode=std::clamp(integer(def[L"click"]),0,3);
+            };
             if(entry.parentDraw)callbacks.conditions.push_back(entry.parentDraw);
             if(const auto draw=callback(destination[L"draw"]);draw)callbacks.conditions.push_back(draw);
             // A plain boolean `draw` (e.g. `not someFunction` -> false) is ignored by beatoraja's loader, not a hide.
@@ -1247,7 +1266,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             if (keyframes.empty()) { note("no dst keyframes"); continue; }
             callbacks.timer=callback(destination[L"timer"]);
             const int timer = integer(destination[L"timer"], 0);
-            if (timer!=0&&std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),timer)==beatorajaTimerIds.end()) {
+            if (timer!=0&&!supportsTimer(timer)) {
                 note("event timer " + std::to_string(timer) + " is not supported");continue;
             }
 
@@ -1280,7 +1299,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 }
                 e.kind=ElementKind::Box;
             } else if(const auto jg=judgeGraphs.find(id),bg=bpmGraphs.find(id);
-                      target==ScreenKind::Play&&(jg!=judgeGraphs.end()||bg!=bpmGraphs.end())){
+                      (target==ScreenKind::Play||(target==ScreenKind::Select&&
+                          (bg!=bpmGraphs.end()||(jg!=judgeGraphs.end()&&integer((*jg->second)[L"type"])==0))))&&
+                      (jg!=judgeGraphs.end()||bg!=bpmGraphs.end())){
                 // judgegraph (0 notes, 1 judge, 2 fast/slow) and bpmgraph: host-baked chart images.
                 const bool bpm=jg==judgeGraphs.end();
                 const J& def=bpm?*bg->second:*jg->second;
@@ -1289,10 +1310,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 visual->cycle=std::clamp(def[L"delay"].num(bpm?0:500)/1000.,0.,60.);
                 visual->background=!bpm&&integer(def[L"backTexOff"])==0;
                 e.kind=ElementKind::Box;
-            } else if(id==L"-100"&&target==ScreenKind::SongIntro){
+            } else if((id==L"-100"&&target==ScreenKind::SongIntro)||
+                      (target==ScreenKind::Select&&(id==L"-100"||id==L"-101"||id==L"-102"))){
                 // beatoraja stagefile: the host fills the title box with the chart's stage image (clear without one).
                 e.kind=ElementKind::Box;
-                e.boxMode="title";
+                e.boxMode=id==L"-100"?"title":id==L"-101"?"backbmp":"banner";
                 visual->fill=3;
             } else if(id==L"-110"||id==L"-111"){
                 // beatoraja reserved images: -110 solid black, -111 solid white (tinted by dst colour).
@@ -1305,21 +1327,28 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 const J& def=isSlider?*slider->second:*graph->second;
                 const int rateType=integer(def[L"type"],isSlider?0:101);
                 callbacks.value=callback(def[L"value"]);
-                if(!isSlider&&rateType<0&&!callbacks.value){note("distribution graph is not supported");continue;}
-                if(!callbacks.value&&beatorajaRateSlot(rateType,isSlider)<0){
+                const bool folderLamps=target==ScreenKind::Select&&!isSlider&&rateType==-1;
+                if(!folderLamps&&!callbacks.value&&beatorajaRateSlot(rateType,isSlider)<0){
                     note(std::string(isSlider?"slider":"graph")+" type "+std::to_string(rateType)+" is not supported");continue;
                 }
                 const auto sprite=atlas(def);
-                if(!sprite){note("graph or slider image outside source");continue;}
-                visual->kind=isSlider?BeatorajaLayer::Kind::Slider:BeatorajaLayer::Kind::Graph;
+                if(!sprite||(folderLamps&&sprite->columns*sprite->rows%beatorajaLampCount!=0)){
+                    note("invalid graph or slider atlas");continue;
+                }
+                visual->kind=folderLamps?BeatorajaLayer::Kind::FolderLamps:
+                    isSlider?BeatorajaLayer::Kind::Slider:BeatorajaLayer::Kind::Graph;
                 visual->atlases.push_back(*sprite);
                 visual->ref=rateType;
                 visual->direction=std::clamp(integer(def[L"angle"],isSlider?0:1),0,3);
                 visual->range=std::clamp(integer(def[L"range"]),-100000,100000);
+                visual->selectSlider=target==ScreenKind::Select&&isSlider&&!callbacks.value&&visual->range!=0&&
+                    (rateType==1||(rateType>=17&&rateType<=19))&&
+                    (def[L"changeable"].type==T::Null||def[L"changeable"].boolean);
                 callbacks.spriteTimer=callback(def[L"timer"]);
                 e.kind=ElementKind::Box;
             } else if(const auto set=sets.find(id);set!=sets.end()){
                 const auto& def=*set->second;
+                selectAction(def);
                 visual->kind=BeatorajaLayer::Kind::ImageSet;
                 visual->ref=integer(def[L"ref"],-1);
                 callbacks.value=callback(def[L"value"]);
@@ -1331,6 +1360,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 e.kind=ElementKind::Box;
             } else if (const auto image = images.find(id); image != images.end()) {
                 const J& def = *image->second;
+                selectAction(def);
                 for(const auto* field:{L"hiddenCover",L"liftCover"})
                     if(std::any_of(root[field].array.begin(),root[field].array.end(),[&](const auto& cover){return &cover==&def;}))
                         visual->cover=std::wstring_view(field)==L"hiddenCover"?1:2;
@@ -1350,7 +1380,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 e.source = source;
                 const int cycle = integer(def[L"cycle"]);
                 const int imageTimer = integer(def[L"timer"], -1);
-                const bool supportedTimer=imageTimer<=0||std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),imageTimer)!=beatorajaTimerIds.end();
+                const bool supportedTimer=imageTimer<=0||supportsTimer(imageTimer);
                 const auto count = static_cast<std::int64_t>(divx) * divy;
                 int columns = divx, rows = divy;
                 const int variants = integer(def[L"len"], 1);
@@ -1376,8 +1406,10 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 callbacks.value=callback(def[L"value"]);
                 const bool decimal=def[L"fketa"].type!=T::Null||def[L"iketa"].type!=T::Null;
                 const auto ref=integer(def[L"ref"],-1);
-                const auto binding = entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref,target);
-                if (!*binding&&!callbacks.value) { note("number ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
+                const bool selectRef=target==ScreenKind::Select&&beatorajaSelectNumberRef(ref);
+                if(selectRef)visual->selectNumber=ref;
+                const auto binding = selectRef?"":entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref,target);
+                if (!*binding&&!callbacks.value&&!selectRef&&entry.barSlot<0) { note("number ref " + std::to_string(ref) + " is not supported"); continue; }
                 e.kind = ElementKind::Number;
                 e.binding = binding;
                 e.defaultValue = std::int64_t{0};
@@ -1401,9 +1433,12 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             } else if (const auto text = texts.find(id); text != texts.end()) {
                 const J& def = *text->second;
                 callbacks.value=callback(def[L"value"]);
-                const auto binding = textBinding(integer(def[L"ref"], -1));
+                const int ref=integer(def[L"ref"],-1);
+                if(target==ScreenKind::Select&&beatorajaSelectTextSlot(ref)>=0)visual->selectText=ref;
+                visual->selectSearch=target==ScreenKind::Select&&ref==30;
+                const auto binding = textBinding(ref);
                 const auto constant = def[L"constantText"].string;
-                if (!*binding && constant.empty()&&!callbacks.value&&entry.barSlot<0) { note("text ref " + std::to_string(integer(def[L"ref"], -1)) + " is not supported"); continue; }
+                if (!*binding&&constant.empty()&&!callbacks.value&&entry.barSlot<0&&visual->selectText<0) { note("text ref " + std::to_string(ref) + " is not supported"); continue; }
                 e.kind = ElementKind::Text;
                 e.binding = binding;
                 e.text = utf8(constant.size() > 4000 ? constant.substr(0, 4000) : constant);

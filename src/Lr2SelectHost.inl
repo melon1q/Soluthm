@@ -11,6 +11,7 @@ std::array<Lr2SelectClock::time_point,6> gLr2PanelOpened{},gLr2PanelClosed{};
 // When the LR2 select scene last came on screen (its timer 0); #STARTINPUT counts from here.
 Lr2SelectClock::time_point gLr2SelectShownAt{};
 std::optional<soluthm::skin::lr2::SelectControl> gLr2SliderDrag;
+std::optional<soluthm::skin::BeatorajaSelectControl> gBeatorajaSelectDrag;
 bool gLr2SliderChanged{}; // A volume or EFFECTS panel drag to save when it ends.
 
 constexpr std::array<int,3> lr2VolumeChannels{0,2,1}; // LR2 master, keys, BGM.
@@ -19,8 +20,9 @@ std::array<Lr2SelectClock::time_point,20> gLr2KeyDown{};
 std::array<UINT,20> gLr2KeyVk{};
 
 void finishLr2SliderDrag() {
-    if(!gLr2SliderDrag)return;
+    if(!gLr2SliderDrag&&!gBeatorajaSelectDrag)return;
     gLr2SliderDrag.reset();
+    gBeatorajaSelectDrag.reset();
     if(gLr2SliderChanged) {
         gLr2SliderChanged=false;
         saveDisplaySettings();
@@ -235,12 +237,16 @@ int lr2FolderBarBody(int id) {
     return 1;                                              // UP and the song folders
 }
 
+const bms::course::Course* selectCourseAt(int row) {
+    LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
+    if(!ListView_GetItem(gList,&item)||item.lParam>courseRowBase||item.lParam<=courseFolderBase)return nullptr;
+    const int code=courseRowBase-static_cast<int>(item.lParam);
+    return tableCourse(code/courseCodeStride,code%courseCodeStride);
+}
+
 // A highlighted course row: the stages the skin's course view shows.
 void fillLr2CourseRow(soluthm::skin::lr2::SelectFrame& frame,int row) {
-    LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
-    if(!ListView_GetItem(gList,&item)||item.lParam>courseRowBase||item.lParam<=courseFolderBase)return;
-    const int code=courseRowBase-static_cast<int>(item.lParam);
-    const auto* course=tableCourse(code/courseCodeStride,code%courseCodeStride);
+    const auto* course=selectCourseAt(row);
     if(!course)return;
     const auto charts=bms::course::resolve(*course,gCourseLibrary);
     frame.courseRow=true;
@@ -460,10 +466,18 @@ bool lr2KeyConfigMouse(HWND window,UINT message,WPARAM wParam,LPARAM lParam);
 bool lr2KeyConfigHasCursor();
 void dropLr2KeyConfig();
 
-// A beatoraja select skin (type 5) in the select slot. The LR2 select host keeps input, focus, scrolling
-// and the list rows; this skin only draws (keyboard and wheel only: bar clicks and panels are not wired).
+// Beatoraja type 5 uses the same list, scrolling, settings and transition handlers as the LR2 host.
 soluthm::skin::SkinApplication gBeatorajaSelectSkin;
 soluthm::skin::SkinDataProvider gBeatorajaSelectData;
+bool gBeatorajaSelectNeedsAnalysis{};
+bool gBeatorajaSelectFolderBars{};
+
+int selectSkinFadeoutMilliseconds() {
+    if(!gLr2SelectActive)return 0;
+    if(gBeatorajaSelectSkin.active())
+        return gBeatorajaSelectSkin.beatorajaSceneTimes(soluthm::skin::ScreenKind::Select).fadeout;
+    return gLr2SelectScene?gLr2SelectScene->fadeoutMilliseconds():0;
+}
 
 // beatoraja lamps: 0 no play, 1 failed, 2 assist, 3 light assist, 4 easy, 5 normal, 6 hard, 7 ex-hard,
 // 8 full combo, 9 perfect, 10 max. A clear whose gauge is unknown counts as normal.
@@ -477,17 +491,95 @@ int beatorajaLamp(const PlayRecord* record) {
     return record->cleared?5:1;
 }
 
+struct BeatorajaFolderStats {
+    std::array<int,soluthm::skin::beatorajaLampCount> lamps{};
+    std::array<int,5> difficulties{};
+    int charts{};
+};
+std::unordered_map<int,BeatorajaFolderStats> gBeatorajaFolderStats;
+struct BeatorajaFolderChart {
+    std::size_t index{};
+    std::wstring directory;
+    bool favorite{},ignored{};
+};
+std::optional<std::vector<BeatorajaFolderChart>> gBeatorajaFolderCharts;
+
+void invalidateBeatorajaFolderStats() {
+    gBeatorajaFolderStats.clear();
+    gBeatorajaFolderCharts.reset();
+}
+
+const BeatorajaFolderStats& beatorajaFolderStats(int id) {
+    const auto [entry,inserted]=gBeatorajaFolderStats.try_emplace(id);
+    auto& stats=entry->second;
+    if(!inserted||id==-1||id>=0)return stats;
+    const std::vector<bms::table::LevelView>* levels=nullptr;
+    const bms::table::LevelView* level=nullptr;
+    std::wstring directory;
+    bool rootSongs=false;
+    if(id!=favoriteFolderId&&id!=ignoreFolderId&&id!=-2){
+        if(id<=courseRowBase)return stats;
+        if(id<=levelRowBase){
+            const auto i=static_cast<std::size_t>(levelRowBase-id);
+            if(gTableView<0||static_cast<std::size_t>(gTableView)>=gTables.size()||i>=gTables[gTableView].levels.size())return stats;
+            level=&gTables[gTableView].levels[i];
+        }else if(id<=tableRowBase){
+            const auto i=static_cast<std::size_t>(tableRowBase-id);
+            if(i>=gTables.size())return stats;
+            levels=&gTables[i].levels;
+        }else{
+            const auto i=static_cast<std::size_t>(-3-id);
+            if(i>=gSongFolders.folders.size())return stats;
+            const auto& path=gSongFolders.folders[i];
+            rootSongs=path==L"ROOT SONGS";
+            directory=bms::libraryPathKey(rootSongs?gSongFolders.location():path);
+        }
+    }
+    if(!gBeatorajaFolderCharts){
+        auto& charts=gBeatorajaFolderCharts.emplace();
+        for(std::size_t i=0;i<gCharts.size();++i){
+            const auto& chart=gCharts[i];
+            if(chart.playable==gShowHiddenCharts||!bms::keyModeFilterMatches(gKeyModeFilter,chart.mode)||
+                !bms::difficultyFilterMatches(gDifficultyFilter,chart.difficulty))continue;
+            const auto parent=gSongFolders.displayParent(chart.path);
+            charts.push_back({i,bms::libraryPathKey(parent.empty()?chart.path.parent_path():parent),
+                isFavoriteChart(chart),isIgnoredChart(chart)});
+        }
+    }
+    const auto matches=[&](const BeatorajaFolderChart& item){
+        if(id==ignoreFolderId)return item.ignored;
+        if(item.ignored)return false;
+        if(id==favoriteFolderId)return item.favorite;
+        if(id==-2)return true;
+        const auto& chart=gCharts[item.index];
+        const auto contains=[&](const auto& member){return bms::table::levelHas(member,chart.md5,chart.sha256);};
+        if(level)return contains(*level);
+        if(levels)return std::any_of(levels->begin(),levels->end(),contains);
+        return item.directory==directory||(!rootSongs&&!directory.empty()&&item.directory.starts_with(directory)&&
+            (directory.back()==L'/'||item.directory[directory.size()]==L'/'));
+    };
+    for(const auto& item:*gBeatorajaFolderCharts){
+        if(!matches(item))continue;
+        ++stats.charts;
+        ++stats.lamps[static_cast<std::size_t>(beatorajaLamp(playRecordForChart(item.index)))];
+        const int difficulty=gCharts[item.index].difficulty;
+        if(difficulty>=1&&difficulty<=5)++stats.difficulties[static_cast<std::size_t>(difficulty-1)];
+    }
+    return stats;
+}
+
 // One list row as a beatoraja bar (see BeatorajaSelectBar for the numbering).
 soluthm::skin::BeatorajaSelectBar beatorajaSelectBar(int row) {
     soluthm::skin::BeatorajaSelectBar bar;
     LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
     if(!ListView_GetItem(gList,&item))return bar;
+    bar.row=row;
     const auto& groups=gSongSelection.groups();
     const auto group=static_cast<int>(item.lParam);
     if(group>=0&&group<static_cast<int>(groups.size())&&!groups[group].chartIndices.empty()) {
         const auto& charts=groups[group];
         const auto chartIndex=charts.chartIndices[std::min(charts.selectedVariant,charts.chartIndices.size()-1)];
-        if(chartIndex>=gCharts.size())return bar;
+        if(chartIndex>=gCharts.size())return {};
         const auto& chart=gCharts[chartIndex];
         bar.type=0;bar.text=2;
         bar.title=bms::table::utf8(chart.title+(chart.subtitle.empty()?L"":L" "+chart.subtitle));
@@ -513,6 +605,7 @@ soluthm::skin::BeatorajaSelectBar beatorajaSelectBar(int row) {
     case 0:case 4:bar.type=5;bar.text=9;break; // settings
     default:bar.type=1;bar.text=4;break;  // folders, course folders, UP
     }
+    if(gBeatorajaSelectFolderBars&&(bar.type==1||bar.type==2))bar.folderLamps=beatorajaFolderStats(group).lamps;
     return bar;
 }
 
@@ -522,9 +615,23 @@ std::shared_ptr<soluthm::skin::BeatorajaSelectList> captureBeatorajaSelectBars(i
     list->bars.resize(static_cast<std::size_t>(std::clamp(slots,0,60)));
     const int count=ListView_GetItemCount(gList);
     const int selected=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
+    gBeatorajaSelectData.setBeatorajaRate(soluthm::skin::BeatorajaRate::SelectPosition,
+        count>1&&selected>=0?double(selected)/(count-1):0.);
     if(count<=0||selected<0)return list;
     const auto selectedBar=beatorajaSelectBar(selected);
     state.selectBar=selectedBar.type;state.selectLamp=std::max(0,selectedBar.lamp);
+    if(state.selectBar==1||state.selectBar==2){
+        LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=selected;
+        if(ListView_GetItem(gList,&item)){
+            const auto& stats=beatorajaFolderStats(static_cast<int>(item.lParam));
+            list->selectedFolderLamps=stats.lamps;
+            gBeatorajaSelectData.setBeatorajaSelectNumber(300,stats.charts);
+            for(std::size_t i=0;i<stats.lamps.size();++i)
+                gBeatorajaSelectData.setBeatorajaSelectNumber(320+static_cast<int>(i),stats.lamps[i]);
+            for(std::size_t i=0;i<stats.difficulties.size();++i)
+                gBeatorajaSelectData.setBeatorajaSelectNumber(45+static_cast<int>(i),stats.difficulties[i]);
+        }
+    }
     int barCenterRow=selected;
     const auto target=static_cast<std::int64_t>(std::llround(gSongListScroll.target));
     if(count>1&&wrapSongListRow(target,count)==selected) {
@@ -547,6 +654,163 @@ std::shared_ptr<soluthm::skin::BeatorajaSelectList> captureBeatorajaSelectBars(i
     return list;
 }
 
+void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,
+    const bms::Chart* chart,bool needed,Lr2SelectClock::time_point selectedAt);
+
+int beatorajaSelectGauge() {
+    switch(gGrooveGaugeMode){
+    case GrooveGaugeMode::AssistEasy:return 0;
+    case GrooveGaugeMode::Easy:return 1;
+    case GrooveGaugeMode::Normal:return 2;
+    case GrooveGaugeMode::Hard:return 3;
+    case GrooveGaugeMode::ExHard:return 4;
+    default:return 5;
+    }
+}
+
+void captureBeatorajaSelectRecord(const PlayRecord* record,int notes) {
+    using R=soluthm::skin::BeatorajaRate;
+    auto& data=gBeatorajaSelectData;
+    const auto best=lr2SelectRecord(record,notes);
+    if(notes>0){
+        data.setBeatorajaSelectNumber(72,2LL*notes);
+        data.setBeatorajaSelectNumber(74,notes);
+        data.setBeatorajaSelectNumber(106,notes);
+    }
+    const auto set=[&](int ref,std::optional<int> number){
+        if(number)data.setBeatorajaSelectNumber(ref,*number);
+    };
+    set(71,best.exScore);set(101,best.exScore);
+    set(75,best.maxCombo);set(105,best.maxCombo);
+    set(76,best.missCount);set(77,best.playCount);set(78,best.clearCount);
+    const double scoreRate=notes>0?double(best.exScore.value_or(0))/(2.*notes):0.;
+    if(best.exScore&&notes>0){
+        const auto hundredths=10000LL*(*best.exScore)/(2LL*notes);
+        data.setBeatorajaSelectNumber(102,hundredths/100);
+        data.setBeatorajaSelectNumber(103,hundredths%100);
+    }
+    data.setBeatorajaRate(R::Score,scoreRate);
+    data.setBeatorajaRate(R::ScoreNow,scoreRate);
+    data.setBeatorajaRate(R::SelectExScore,scoreRate);
+    data.setBeatorajaRate(R::Best,scoreRate);
+    data.setBeatorajaRate(R::SelectCombo,notes>0?double(best.maxCombo.value_or(0))/notes:0.);
+    const int target=currentTargetExScore(best.exScore,notes);
+    data.setBeatorajaRate(R::Target,notes>0?double(target)/(2.*notes):0.);
+    for(int grade=0;grade<5;++grade){
+        const int count=best.judgements?(*best.judgements)[static_cast<std::size_t>(grade)]:0;
+        if(best.judgements)data.setBeatorajaSelectNumber(110+grade,count);
+        data.setBeatorajaRate(static_cast<R>(int(R::SelectPerfect)+grade),notes>0?double(count)/notes:0.);
+    }
+}
+
+void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
+    using R=soluthm::skin::BeatorajaRate;
+    auto& data=gBeatorajaSelectData;
+    state.selectPanel=gLr2SelectPanel;
+    state.gaugeType=beatorajaSelectGauge();
+    state.bgaEnabled=gBgaBrightness>0;
+    state.cover=gLaneCoverPercent;
+    state.hidden=gLaneHiddenPercent;
+    state.lift=std::min(0,gJudgeLineOffset);
+    constexpr std::array keyModes{2,1,4,3,5,0}; // Beatoraja filter cells, in Soluthm KeyModeFilter order.
+    constexpr std::array sortModes{0,4,0,5,6}; // Directory uses the title cell when the skin has no directory sort.
+    constexpr std::array laneOptions{0,1,2,4,3,5,6};
+    for(const auto [id,value]:{std::pair{10,gDifficultyFilter},std::pair{11,keyModes[static_cast<std::size_t>(gKeyModeFilter)]},
+        std::pair{12,sortModes[static_cast<std::size_t>(gSongSort)]},std::pair{40,state.gaugeType},
+        std::pair{42,laneOptions[static_cast<std::size_t>(gLaneOption)]},std::pair{43,laneOptions[static_cast<std::size_t>(gLaneOption2P)]},
+        std::pair{55,static_cast<int>(gHiSpeedFix)},std::pair{72,gBgaBrightness<=0?0:gBgaAutoOnly?2:1},
+        std::pair{74,gTimingOffsets.judgeMs},std::pair{75,gAutoJudgeMode},
+        std::pair{330,int(state.cover>0)},std::pair{331,int(state.lift<0)},std::pair{332,int(state.hidden>0)},
+        std::pair{302,int(gHiSpeedFix==bms::HiSpeedFix::Constant)},std::pair{400,int(gHiSpeedFix==bms::HiSpeedFix::Constant)}})
+        data.setBeatorajaSelectEventIndex(id,value);
+    const auto speed=static_cast<std::int64_t>(std::lround(gNoteSpeed*100));
+    data.setBeatorajaSelectNumber(10,speed);
+    data.setBeatorajaSelectNumber(12,gTimingOffsets.judgeMs);
+    data.setBeatorajaSelectNumber(310,speed/100);
+    data.setBeatorajaSelectNumber(311,speed%100);
+    for(std::size_t channel=0;channel<lr2VolumeChannels.size();++channel)
+        data.setBeatorajaRate(static_cast<R>(int(R::MasterVolume)+channel),gVolumes[lr2VolumeChannels[channel]]/100.);
+    data.setBeatorajaSelectText(30,gSongSearch);
+    data.setBeatorajaSelectText(1000,gSongFolders.isRoot()?L"ROOT":gSongFolders.location().filename().wstring());
+    soluthm::skin::lr2::SelectFrame labels;
+    labels.targetKind=static_cast<int>(gTargetKind);
+    data.setBeatorajaSelectText(3,labels.optionText(1));
+    const auto& totals=gPlayRecordStore.totals();
+    data.setBeatorajaSelectNumber(30,totals.playCount);
+    data.setBeatorajaSelectNumber(31,totals.clearCount);
+    data.setBeatorajaSelectNumber(32,std::max(0LL,totals.playCount-totals.clearCount));
+    for(int grade=0;grade<5;++grade)data.setBeatorajaSelectNumber(33+grade,totals.judgements[static_cast<std::size_t>(grade)]);
+}
+
+void captureBeatorajaSelectArtwork(const bms::Chart* chart,soluthm::skin::BeatorajaPlayState& state) {
+    using soluthm::skin::ScreenKind;
+    static std::array<std::filesystem::path,3> previous;
+    static std::array<bool,3> available{};
+    const std::array paths{chart?chart->titleImage:std::filesystem::path{},
+        chart&&chart->finishImage!=chart->titleImage?chart->finishImage:std::filesystem::path{},
+        chart?chart->banner:std::filesystem::path{}};
+    constexpr std::array modes{"title","backbmp","banner"};
+    for(std::size_t i=0;i<paths.size();++i){
+        if(gLr2SelectActive&&previous[i]==paths[i])continue;
+        previous[i]=paths[i];
+        std::error_code error;
+        available[i]=!paths[i].empty()&&std::filesystem::is_regular_file(paths[i],error);
+        if(!gBeatorajaSelectSkin.hasBox(modes[i],ScreenKind::Select))continue;
+        TurntableImage image;
+        if(available[i]){
+            Gdiplus::Bitmap bitmap(paths[i].c_str());
+            available[i]=loadRasterBitmap(bitmap,image,0,0,true);
+        }
+        const std::uint32_t clear=0;
+        gBeatorajaSelectSkin.updateBox(modes[i],available[i]?image.pixels():&clear,available[i]?image.width():1,
+            available[i]?image.height():1,ScreenKind::Select);
+    }
+    state.stageFile=available[0];state.backBmp=available[1];state.banner=available[2];
+}
+
+const std::filesystem::path& beatorajaSongDocument(const bms::Chart* chart) {
+    static std::filesystem::path directory,document;
+    const auto next=chart?chart->path.parent_path():std::filesystem::path{};
+    if(next==directory)return document;
+    directory=next;
+    document.clear();
+    if(directory.empty())return document;
+    std::error_code error;
+    const std::filesystem::directory_iterator end;
+    for(std::filesystem::directory_iterator it(directory,error);!error&&it!=end;it.increment(error)){
+        std::error_code entryError;
+        if(bms::toLower(it->path().extension().wstring())!=L".txt"||!it->is_regular_file(entryError))continue;
+        const auto name=bms::toLower(it->path().stem().wstring());
+        if(name.starts_with(L"readme")){document=it->path();break;}
+        if(document.empty()||it->path()<document)document=it->path();
+    }
+    return document;
+}
+
+Lr2SelectClock::time_point updateBeatorajaSelectTimers(int index,int row) {
+    static Lr2SelectClock::time_point selectedAt;
+    static std::pair<int,int> previous{-1,-1};
+    const auto now=Lr2SelectClock::now();
+    const bool changed=!gLr2SelectActive||previous!=std::pair{index,row};
+    if(changed){
+        selectedAt=now;
+        previous={index,row};
+    }
+    const double remaining=gSongListScroll.target-gSongListScroll.positionAt(now);
+    const bool moving=std::abs(remaining)>1e-3;
+    auto& skin=gBeatorajaSelectSkin;
+    skin.setBeatorajaTimer(11,true,changed);
+    skin.setBeatorajaTimer(10,moving);
+    skin.setBeatorajaTimer(12,moving&&remaining<0);
+    skin.setBeatorajaTimer(13,moving&&remaining>0);
+    skin.setBeatorajaTimer(14,!moving,changed);
+    skin.setBeatorajaTimer(1,now-gLr2SelectShownAt>=
+        std::chrono::milliseconds(skin.beatorajaSceneTimes(soluthm::skin::ScreenKind::Select).input));
+    skin.setBeatorajaTimer(2,gLr2SelectFadeAt!=Lr2SelectClock::time_point{});
+    skin.setBeatorajaTimer(141,gSongPreview.playing());
+    return selectedAt;
+}
+
 bool presentBeatorajaSelect(int width,int height) {
     using namespace soluthm::skin;
     if(!gBeatorajaSelectSkin.active())return false;
@@ -556,24 +820,65 @@ bool presentBeatorajaSelect(int width,int height) {
     if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
     auto* target=gCompositionPresenter.renderTarget();
     if(!captureSoluthmSkinData(gBeatorajaSelectData))return false;
+    gBeatorajaSelectData.resetBeatorajaSelectRefs();
     const auto [slots,center]=gBeatorajaSelectSkin.beatorajaSongBars();
     BeatorajaPlayState state;
     const int index=selectedIndex();
-    if(index>=0&&index<static_cast<int>(gCharts.size())) {
-        const auto& chart=gCharts[static_cast<std::size_t>(index)];
+    const int row=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
+    const auto selectedAt=updateBeatorajaSelectTimers(index,row);
+    const auto* selected=index>=0&&index<static_cast<int>(gCharts.size())?&gCharts[static_cast<std::size_t>(index)]:nullptr;
+    auto list=captureBeatorajaSelectBars(slots,center,state);
+    captureBeatorajaSelectOptions(state);
+    captureBeatorajaSelectArtwork(selected,state);
+    state.songDocument=!beatorajaSongDocument(selected).empty();
+    if(selected) {
+        const auto& chart=*selected;
         state.keyMode=beatorajaKeyMode(chart.mode);
         state.difficulty=chart.difficulty;
+        state.selectPlayable=chart.playable&&bms::gameplayModeAllowed(chart);
+        state.judgeRank=std::clamp(chart.rank,0,4);
         state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
         const auto& summary=lr2ChartSummary(static_cast<std::size_t>(index));
         state.longNotes=summary.hasLongNotes;
         state.bpmChange=summary.minBpm!=summary.maxBpm;
-        state.replay=replayStore().exists(chartRecordId(chart).key);
+        const auto replays=replayStore().availableSlots(chartRecordId(chart).key);
+        state.replay=replays[0];state.secondReplay=replays[1];
+        const int replaySlot=gSelectReplaySlot==bms::ReplaySlot::Best?0:1;
+        state.selectReplaySlot=replays[replaySlot]?replaySlot:replays[1-replaySlot]?1-replaySlot:-1;
         const auto* record=playRecordForChart(static_cast<std::size_t>(index));
         const int rank=lr2BarRank(record,lr2RecordNotes(record,static_cast<std::size_t>(index)));
         state.playRank=rank>0?8-rank:-1; // LR2 1 F .. 8 AAA -> beatoraja 0 AAA .. 7 F
+        captureBeatorajaSelectRecord(record,summary.judgementNotes);
+        auto& data=gBeatorajaSelectData;
+        data.setBeatorajaSelectNumber(90,static_cast<int>(summary.maxBpm));
+        data.setBeatorajaSelectNumber(91,static_cast<int>(summary.minBpm));
+        data.setBeatorajaSelectNumber(92,static_cast<int>(chart.referenceBpm>0?chart.referenceBpm:chart.initialBpm));
+        if(chart.total>=0)data.setBeatorajaSelectNumber(368,static_cast<int>(chart.total));
+        const auto seconds=static_cast<std::int64_t>(chart.durationSeconds);
+        data.setBeatorajaSelectNumber(1163,seconds/60);
+        data.setBeatorajaSelectNumber(1164,seconds%60);
+        data.setBeatorajaSelectNumber(370,std::max(0,state.selectLamp));
+        data.setBeatorajaSelectEventIndex(90,isIgnoredChart(chart)?2:isFavoriteChart(chart)?1:0);
+    } else {
+        captureBeatorajaSelectRecord(nullptr,0);
+        if(const auto* course=selectCourseAt(row)){
+            const auto charts=bms::course::resolve(*course,gCourseLibrary);
+            const auto constraints=bms::course::constraintsOf(*course);
+            state.selectPlayable=!charts.empty()&&bms::course::ownedStages(charts)==charts.size()&&constraints.unsupported.empty();
+            using bms::course::LaneRule;
+            state.courseOptions=(constraints.grade?1u:0u)|(constraints.laneRule==LaneRule::Mirror?2u:0u)|
+                (constraints.laneRule==LaneRule::Random?4u:0u)|(constraints.noSpeed?8u:0u);
+            gBeatorajaSelectData.setWide(BindingId::SongTitle,course->name);
+            gBeatorajaSelectData.setWide(BindingId::SongFullTitle,course->name);
+            for(std::size_t i=0;i<std::min<std::size_t>(10,charts.size());++i){
+                const auto* stage=charts[i]>=0&&static_cast<std::size_t>(charts[i])<gCharts.size()?&gCharts[charts[i]]:nullptr;
+                gBeatorajaSelectData.setBeatorajaSelectText(150+static_cast<int>(i),stage?
+                    (stage->subtitle.empty()?stage->title:stage->title+L" "+stage->subtitle):L"미보유 채보");
+            }
+        }
     }
-    state.bgaEnabled=gBgaBrightness>0;
-    gBeatorajaSelectData.setBeatorajaSelect(captureBeatorajaSelectBars(slots,center,state));
+    captureBeatorajaSelectAnalysis(gBeatorajaSelectData,selected,gBeatorajaSelectNeedsAnalysis,selectedAt);
+    gBeatorajaSelectData.setBeatorajaSelect(std::move(list));
     gBeatorajaSelectData.setBeatorajaPlay(state);
     if(!target||!gBeatorajaSelectSkin.prepareGpu(target,gBeatorajaSelectData.snapshot()))return false;
     gCompositionPresenter.setFrameOverlay(nullptr);
@@ -621,11 +926,31 @@ bool presentLr2Select(int width,int height) {
                 gBeatorajaSelectSkin.clear();
             } else {
                 for(const auto& warning:gBeatorajaSelectSkin.warnings())logSkinWarning(warning);
-                gBeatorajaSelectSkin.enterScreen(soluthm::skin::ScreenKind::Select);
+                const auto* layout=gBeatorajaSelectSkin.screenLayout(soluthm::skin::ScreenKind::Select);
+                gBeatorajaSelectNeedsAnalysis=layout&&std::any_of(layout->elements.begin(),layout->elements.end(),[](const auto& element){
+                    const auto& layer=element.beatoraja;
+                    return layer&&(layer->kind==soluthm::skin::BeatorajaLayer::Kind::Distribution||
+                        (layer->selectNumber>=350&&layer->selectNumber<=354));
+                });
+                gBeatorajaSelectFolderBars=layout&&std::any_of(layout->elements.begin(),layout->elements.end(),[](const auto& element){
+                    return element.beatoraja&&element.beatoraja->kind==soluthm::skin::BeatorajaLayer::Kind::FolderLamps&&
+                        element.beatoraja->barSlot>=0;
+                });
             }
         }
         if(!gBeatorajaSelectSkin.active()){releaseLr2SelectControls();return false;}
-        if(!gLr2SelectActive){started=std::chrono::steady_clock::now();gBeatorajaSelectSkin.enterScreen(soluthm::skin::ScreenKind::Select);}
+        if(lr2SkinSelectShowing()&&presentLr2SkinSelect(width,height))return true;
+        if(lr2KeyConfigShowing()&&presentLr2KeyConfig(width,height))return true;
+        if(!gLr2SelectActive){
+            started=Lr2SelectClock::now();
+            invalidateBeatorajaFolderStats();
+            for(int i=1;i<=6;++i){
+                gBeatorajaSelectSkin.setBeatorajaTimer(20+i,false);
+                gBeatorajaSelectSkin.setBeatorajaTimer(30+i,false);
+            }
+            gBeatorajaSelectSkin.setBeatorajaTimer(1,false);
+            gBeatorajaSelectSkin.enterScreen(soluthm::skin::ScreenKind::Select);
+        }
         gLr2SelectActive=presentBeatorajaSelect(width,height);
         if(!gLr2SelectActive) {
             resetLr2SelectControls();
@@ -663,40 +988,39 @@ bool presentLr2Select(int width,int height) {
     return gLr2SelectActive;
 }
 
-void updateLr2Slider(const soluthm::skin::lr2::SelectControl& control,POINT point) {
-    const float value=control.sliderPosition(float(point.x),float(point.y));
-    if(control.slider==1) {
+void setSelectSliderValue(int slider,float value) {
+    if(slider==1) {
         const int count=ListView_GetItemCount(gList);
         if(count<=1)return;
         const int row=static_cast<int>(std::lround(double(value)*(count-1)));
         if(row!=ListView_GetNextItem(gList,-1,LVNI_SELECTED))
             selectSongListRow(row,row,false,std::chrono::milliseconds::zero());
-    } else if(control.slider>=10&&control.slider<=16) {
+    } else if(slider>=10&&slider<=16) {
         auto equalizer=AudioEngine::equalizer();
-        int& gain=equalizer.gains[static_cast<std::size_t>(control.slider-10)];
+        int& gain=equalizer.gains[static_cast<std::size_t>(slider-10)];
         const int decibels=static_cast<int>(std::lround(value*2*EqualizerSettings::maxGainDb))-EqualizerSettings::maxGainDb;
         if(gain==decibels)return;
         gain=decibels;
         AudioEngine::setEqualizer(equalizer);
         gLr2SliderChanged=true;
-    } else if(control.slider>=20&&control.slider<=25) {
+    } else if(slider>=20&&slider<=25) {
         auto effector=AudioEngine::effector();
-        auto& slot=effector.slots[static_cast<std::size_t>((control.slider-20)/2)];
-        int& parameter=(control.slider-20)%2?slot.second:slot.first;
+        auto& slot=effector.slots[static_cast<std::size_t>((slider-20)/2)];
+        int& parameter=(slider-20)%2?slot.second:slot.first;
         const int percent=static_cast<int>(std::lround(value*100.f));
         if(parameter==percent)return;
         parameter=percent;
         AudioEngine::setEffector(effector);
         gLr2SliderChanged=true;
-    } else if(control.slider==7) {
+    } else if(slider==7) {
         scrollLr2SkinSelector(value);
-    } else if(control.slider==26) {
+    } else if(slider==26) {
         const int semitones=static_cast<int>(std::lround(value*2*PitchSettings::maxSemitones))-PitchSettings::maxSemitones;
         if(gPitch.semitones==semitones)return;
         gPitch.semitones=semitones;
         gLr2SliderChanged=true;
-    } else if(control.slider>=17&&control.slider<=19) {
-        const int channel=lr2VolumeChannels[control.slider-17];
+    } else if(slider>=17&&slider<=19) {
+        const int channel=lr2VolumeChannels[slider-17];
         const int percent=static_cast<int>(std::lround(value*100.f));
         if(gVolumes[channel]==percent)return;
         gVolumes[channel]=percent;
@@ -732,6 +1056,14 @@ void pressLr2OptionButton(int id,bool increment) {
         case 46:
             if(gLaneCoverPercent>0)laneCoverOn=gLaneCoverPercent;
             postSetting(ID_LANE_COVER,gLaneCoverPercent>0?0:laneCoverOn>0?laneCoverOn:20);
+            break;
+        case 331:
+            if(gJudgeLineOffset<0)liftOn=gJudgeLineOffset;
+            postSetting(ID_JUDGE_POSITION,gJudgeLineOffset<0?0:liftOn<0?liftOn:-std::max(1,gWindowHeight/10));
+            break;
+        case 332:
+            if(gLaneHiddenPercent>0)hiddenOn=gLaneHiddenPercent;
+            postSetting(ID_LANE_HIDDEN,gLaneHiddenPercent>0?0:hiddenOn>0?hiddenOn:20);
             break;
         case 50: {
             // OFF -> HIDDEN -> SUDDEN -> HID+SUD -> LIFT -> SUD+LIFT (right click backwards). Each cover and LIFT
@@ -811,14 +1143,18 @@ void pressLr2OptionButton(int id,bool increment) {
 // Select #STARTINPUT: keys, clicks and the wheel do nothing until the scene has been up that long.
 // Swallows the message while locked; lr2SelectInput and the list never see it.
 bool lr2SelectInputLocked(UINT message) {
-    if(!gLr2SelectActive||!gLr2SelectScene||gLoading||gPlaying||gShowingResult||gSettingsWindow)return false;
+    if(!gLr2SelectActive||gLoading||gPlaying||gShowingResult||gSettingsWindow||
+       lr2SkinSelectShowing()||lr2KeyConfigShowing())return false;
     switch(message) {
     case WM_KEYDOWN: case WM_CHAR: case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
     case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: case WM_MOUSEWHEEL: break;
     default: return false;
     }
+    if(gLr2SelectFadeAt!=Lr2SelectClock::time_point{})return true;
     const double age=std::chrono::duration<double,std::milli>(Lr2SelectClock::now()-gLr2SelectShownAt).count();
-    return soluthm::skin::lr2::sceneInputLocked(gLr2SelectScene->startInputMilliseconds(),age);
+    const int input=gBeatorajaSelectSkin.active()?gBeatorajaSelectSkin.beatorajaSceneTimes(soluthm::skin::ScreenKind::Select).input:
+        gLr2SelectScene?gLr2SelectScene->startInputMilliseconds():0;
+    return soluthm::skin::lr2::sceneInputLocked(input,age);
 }
 
 // Select MOUSECURSOR: over the client area the skin draws the cursor, so the system one is hidden.
@@ -845,11 +1181,15 @@ void setLr2SelectPanel(int panel) {
     if(old) {
         gLr2PanelOpened[old-1]={};
         gLr2PanelClosed[old-1]=now;
+        gBeatorajaSelectSkin.setBeatorajaTimer(20+old,false);
+        gBeatorajaSelectSkin.setBeatorajaTimer(30+old,true,true);
     }
     gLr2SelectPanel=panel;
     if(panel) {
         gLr2PanelClosed[panel-1]={};
         gLr2PanelOpened[panel-1]=now;
+        gBeatorajaSelectSkin.setBeatorajaTimer(30+panel,false);
+        gBeatorajaSelectSkin.setBeatorajaTimer(20+panel,true,true);
     }
     triggerSystemSound(panel?bms::SystemSound::OptionOpen:bms::SystemSound::OptionClose);
 }
@@ -937,18 +1277,112 @@ void showLr2Help(int topic) {
         (std::wstring(L"도움말 · ")+helps[static_cast<std::size_t>(topic)].title).c_str(),MB_OK);
 }
 
+void pressBeatorajaSelectButton(int id,bool forward) {
+    if(id>=1&&id<=6){
+        setLr2SelectPanel(gLr2SelectPanel==id?0:id);
+        return;
+    }
+    switch(id){
+    case 11:cycleKeyModeFilter(forward);break;
+    case 12:case 312:cycleSongSort(forward);break;
+    case 13:case 14:
+        resetLr2SelectControls();
+        if(id==13)openKeyConfigScreen();else openSkinSelectScreen();
+        return;
+    case 15:beginSelectedChart();return;
+    case 16:beginSelectedChart(false,true);return;
+    case 17:{
+        const int index=selectedIndex();
+        if(index>=0&&static_cast<std::size_t>(index)<gCharts.size()){
+            const auto& file=beatorajaSongDocument(&gCharts[static_cast<std::size_t>(index)]);
+            if(!file.empty()&&reinterpret_cast<INT_PTR>(ShellExecuteW(gWindow,L"open",file.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
+                setStatus(L"곡 설명 파일을 열 수 없습니다.");
+        }
+        return;
+    }
+    case 19:startSelectedReplay(bms::ReplaySlot::Best);return;
+    case 316:startSelectedReplay(bms::ReplaySlot::Last);return;
+    case 315:openPracticeSetup();return;
+    case 40:{
+        constexpr std::array gauges{GrooveGaugeMode::AssistEasy,GrooveGaugeMode::Easy,GrooveGaugeMode::Normal,
+            GrooveGaugeMode::Hard,GrooveGaugeMode::ExHard,GrooveGaugeMode::Hazard};
+        const auto next=(static_cast<std::size_t>(beatorajaSelectGauge())+(forward?1:gauges.size()-1))%gauges.size();
+        postSetting(ID_GROOVE_GAUGE,static_cast<int>(gauges[next]));
+        break;
+    }
+    case 302:case 400:
+        postSetting(ID_HI_SPEED_FIX,static_cast<int>(gHiSpeedFix==bms::HiSpeedFix::Constant?
+            bms::HiSpeedFix::Off:bms::HiSpeedFix::Constant));
+        break;
+    case 10:case 42:case 43:case 55:case 72:case 74:case 75:case 76:case 77:case 90:case 331:case 332:
+        pressLr2OptionButton(id,forward);break;
+    case 330:pressLr2OptionButton(46,forward);break;
+    default:return;
+    }
+    triggerSystemSound(bms::SystemSound::OptionChange);
+}
+
+bool selectSkinListRow(int row) {
+    const int count=ListView_GetItemCount(gList);
+    if(row<0||row>=count)return false;
+    const double position=gSongListScroll.positionAt(Lr2SelectClock::now());
+    const auto cycle=std::llround((position-row)/count);
+    return selectSongListRow(row,row+cycle*count);
+}
+
+bool beatorajaSelectMouse(HWND window,UINT message,LPARAM lParam) {
+    if(message<WM_MOUSEFIRST||message>WM_MOUSELAST)return false;
+    const bool left=message==WM_LBUTTONDOWN||message==WM_LBUTTONDBLCLK;
+    const bool right=message==WM_RBUTTONDOWN;
+    if(!left&&!right&&(!gBeatorajaSelectDrag||(message!=WM_MOUSEMOVE&&message!=WM_LBUTTONUP)))return true;
+    POINT point{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
+    if(window!=gWindow)MapWindowPoints(window,gWindow,&point,1);
+    const auto x=static_cast<float>(point.x),y=static_cast<float>(point.y);
+    if(gBeatorajaSelectDrag){
+        if(!right)setSelectSliderValue(gBeatorajaSelectDrag->slider,gBeatorajaSelectDrag->sliderPosition(x,y));
+        if(message==WM_LBUTTONUP)finishLr2SliderDrag();
+        InvalidateRect(gWindow,nullptr,FALSE);
+        return true;
+    }
+    if(left)gLr2SearchEditing=false;
+    if(const auto control=gBeatorajaSelectSkin.beatorajaSelectControlAt(x,y)){
+        SetFocus(gList);
+        if(control->slider&&left){
+            SetCapture(gWindow);
+            gBeatorajaSelectDrag=control;
+            setSelectSliderValue(control->slider,control->sliderPosition(x,y));
+            if(GetCapture()!=gWindow)finishLr2SliderDrag();
+        }else if(control->row>=0&&left){
+            if(selectSkinListRow(control->row)&&message==WM_LBUTTONDBLCLK)beginSelectedChart();
+        }else if(control->search&&left)gLr2SearchEditing=true;
+        else if(message!=WM_LBUTTONDBLCLK){
+            const int direction=control->direction(x,y,right);
+            if(control->button)pressBeatorajaSelectButton(control->button,direction>0);
+            else if(control->action){
+                const auto volumes=gBeatorajaSelectSkin.activateBeatorajaSelect(control->action,direction,gBeatorajaSelectData.snapshot());
+                for(std::size_t channel=0;channel<volumes.size();++channel)
+                    if(volumes[channel])setSelectSliderValue(17+static_cast<int>(channel),static_cast<float>(*volumes[channel]));
+                if(std::exchange(gLr2SliderChanged,false))saveDisplaySettings();
+            }
+        }
+    }
+    InvalidateRect(gWindow,nullptr,FALSE);
+    return true;
+}
+
 bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
-    if(gLr2SliderDrag&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
+    if((gLr2SliderDrag||gBeatorajaSelectDrag)&&(message==WM_CAPTURECHANGED||message==WM_CANCELMODE)) {
         finishLr2SliderDrag();
         return false;
     }
-    if(!gLr2SelectActive||!gLr2SelectScene||gLoading||gPlaying||gShowingResult||gSongInfoVisible||gSettingsWindow)return false;
+    if(!gLr2SelectActive||(!gLr2SelectScene&&!gBeatorajaSelectSkin.active())||gLoading||gPlaying||gShowingResult||
+       gSongInfoVisible||gSettingsWindow||gPracticeWindow)return false;
     if(lr2SkinSelectShowing())return lr2SkinSelectMouse(window,message,wParam,lParam);
     if(lr2KeyConfigShowing())return lr2KeyConfigMouse(window,message,wParam,lParam);
     if(gLr2SearchEditing&&lr2SearchInput(message,wParam))return true;
     // Lane keys only light the skin's key timers; the keys keep their usual meaning.
     if(message==WM_KEYDOWN||message==WM_KEYUP) {
-        lightLr2SelectKey(message,wParam,lParam);
+        if(gLr2SelectScene)lightLr2SelectKey(message,wParam,lParam);
         return false;
     }
     if(message==WM_MOUSEWHEEL) {
@@ -958,6 +1392,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         if(notches)navigateSongList(notches>0?-1:1,std::abs(notches),songListPointerSlide);
         return true;
     }
+    if(gBeatorajaSelectSkin.active())return beatorajaSelectMouse(window,message,lParam);
     // Right click turns a stepping button the other way (hi-speed down, the previous gauge, ...).
     if((message==WM_RBUTTONDOWN||message==WM_RBUTTONDBLCLK)&&!gLr2SliderDrag) {
         POINT point{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
@@ -980,7 +1415,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     POINT point{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
     if(window!=gWindow)MapWindowPoints(window,gWindow,&point,1);
     if(!press) {
-        updateLr2Slider(*gLr2SliderDrag,point);
+        setSelectSliderValue(gLr2SliderDrag->slider,gLr2SliderDrag->sliderPosition(float(point.x),float(point.y)));
         if(message==WM_LBUTTONUP)finishLr2SliderDrag();
         return true;
     }
@@ -994,18 +1429,14 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
             return true;
         }
         if(control->row>=0) {
-            const int count = ListView_GetItemCount(gList);
-            if (count <= 0) return true;
-            const double position = gSongListScroll.positionAt(Lr2SelectClock::now());
-            const auto cycle = std::llround((position - control->row) / count);
-            if(selectSongListRow(control->row,control->row + cycle * count)) {
+            if(selectSkinListRow(control->row)) {
                 if(message==WM_LBUTTONDBLCLK)beginSelectedChart();
                 else InvalidateRect(gWindow,nullptr,FALSE);
             }
         } else if(control->slider) {
             SetCapture(gWindow);
             gLr2SliderDrag=control;
-            updateLr2Slider(*control,point);
+            setSelectSliderValue(control->slider,control->sliderPosition(float(point.x),float(point.y)));
             if(GetCapture()!=gWindow)finishLr2SliderDrag();
         } else if(message==WM_LBUTTONDOWN) {
             const int id=control->button;

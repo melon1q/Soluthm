@@ -58,14 +58,21 @@ struct BeatorajaPlayState {
     bool loaded=true,bpmChange{},practice{};
     int judgeRank=-1,playRank=-1,judgeExists{};
     // Select screen: the highlighted bar's type (BeatorajaSelectBar::type, -1 elsewhere) and its lamp (0..10).
-    int selectBar=-1,selectLamp=-1;
+    int selectBar=-1,selectLamp=-1,selectPanel{},selectReplaySlot=-1;
+    unsigned courseOptions{};
+    bool stageFile{},backBmp{},banner{},secondReplay{},selectPlayable{},songDocument{};
     bool operator==(const BeatorajaPlayState&) const = default;
 };
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
 // beatoraja graph/slider fractions (0..1), kept out of BeatorajaPlayState so per-frame progress does not
 // redraw every conditional layer. Index with beatorajaRateSlot; -1 means the type is not supported.
-enum class BeatorajaRate { MusicProgress, LoadProgress, Score, ScoreNow, BestNow, Best, TargetNow, Target, Cover1, Cover2, Count };
+enum class BeatorajaRate { MusicProgress, LoadProgress, Score, ScoreNow, BestNow, Best, TargetNow, Target, Cover1, Cover2,
+    SelectPosition, MasterVolume, KeyVolume, BgmVolume, SelectCombo, SelectExScore, SelectPerfect, SelectGreat,
+    SelectGood, SelectBad, SelectPoor, Count };
 int beatorajaRateSlot(int type,bool slider) noexcept;
+bool beatorajaSelectNumberRef(int ref) noexcept;
+int beatorajaSelectTextSlot(int ref) noexcept;
+inline constexpr std::size_t beatorajaLampCount=11;
 // Host-baked per-chart graph image (premultiplied BGRA rows): 0 notes, 1 judge, 2 fast/slow, 3 BPM.
 // The renderer uploads it again only when revision changes.
 struct BeatorajaGraphImage {
@@ -80,12 +87,14 @@ inline constexpr int beatorajaGraphSlots=4;
 //   lamp : 0 no play, 1 failed, 2 assist, 3 light assist, 4 easy, 5 normal, 6 hard, 7 ex-hard, 8 full combo, 9 perfect, 10 max
 //   label: bit 0 long notes, bit 1 random, bit 2 mines, bit 3 charge notes, bit 4 hell charge notes
 struct BeatorajaSelectBar {
-    int type=-1,text=0,difficulty=0,level=-1,lamp=0,labels=0,trophy=-1;
+    int row=-1,type=-1,text=0,difficulty=0,level=-1,lamp=0,labels=0,trophy=-1;
     std::string title;
+    std::array<int,beatorajaLampCount> folderLamps{};
     bool operator==(const BeatorajaSelectBar&) const = default;
 };
 struct BeatorajaSelectList {
     std::vector<BeatorajaSelectBar> bars;
+    std::array<int,beatorajaLampCount> selectedFolderLamps{};
     float scroll{}; // remaining rows of a scroll: each bar is drawn moved toward slot+sign(scroll) by |scroll|
 };
 class SkinBindingRegistry {
@@ -112,6 +121,9 @@ public:
         return slot>=0&&slot<beatorajaGraphSlots?graphs_[static_cast<std::size_t>(slot)]:none;
     }
     const std::shared_ptr<const BeatorajaSelectList>& beatorajaSelect() const noexcept {return select_;}
+    std::optional<std::int64_t> beatorajaSelectNumber(int ref) const noexcept;
+    std::string_view beatorajaSelectText(int ref) const noexcept;
+    std::optional<int> beatorajaSelectEventIndex(int ref) const noexcept;
 private:
     friend class SkinDataProvider;
     ScreenKind screen_{};
@@ -122,6 +134,9 @@ private:
     std::array<double,static_cast<std::size_t>(BeatorajaRate::Count)> rates_{};
     std::array<BeatorajaGraphImage,beatorajaGraphSlots> graphs_;
     std::shared_ptr<const BeatorajaSelectList> select_;
+    std::array<std::optional<std::int64_t>,1165> selectNumbers_{};
+    std::array<std::string,13> selectTexts_;
+    std::array<std::optional<int>,401> selectEvents_{};
 };
 // Only the host owns this writer. Skins receive a const snapshot, never engine pointers.
 // begin/set/end and renderer update run on the same UI owner thread.
@@ -132,6 +147,10 @@ public:
     bool setWide(BindingId id,std::wstring_view value);
     void setBeatorajaPlay(BeatorajaPlayState state) noexcept {snapshot_.beatoraja_=state;}
     void setBeatorajaSelect(std::shared_ptr<const BeatorajaSelectList> list) noexcept {snapshot_.select_=std::move(list);}
+    void resetBeatorajaSelectRefs() noexcept;
+    void setBeatorajaSelectNumber(int ref,std::int64_t value) noexcept;
+    void setBeatorajaSelectText(int ref,std::wstring_view value);
+    void setBeatorajaSelectEventIndex(int ref,int value) noexcept;
     void setBeatorajaGraph(int slot,BeatorajaGraphImage image) noexcept {
         if(slot>=0&&slot<beatorajaGraphSlots)snapshot_.graphs_[static_cast<std::size_t>(slot)]=std::move(image);
     }

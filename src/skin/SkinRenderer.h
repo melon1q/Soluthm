@@ -24,6 +24,16 @@ struct SkinRenderStats {
     std::size_t textLayers{}, textLayouts{}, textUploads{}, textChanges{};
     std::size_t hudAtlases{},hudFontGlyphs{},hudUpdates{},hudDrawCalls{};
 };
+struct BeatorajaSelectControl {
+    int row=-1,button{},action{},clickMode{},slider{};
+    bool search{};
+    SkinRect region;
+    D2D1_MATRIX_3X2_F windowToDesign{};
+    float dx{},dy{};
+    bool contains(float x,float y) const noexcept;
+    int direction(float x,float y,bool reverse) const noexcept;
+    float sliderPosition(float x,float y) const noexcept;
+};
 // Uses the engine's existing D3D11/Direct2D bitmap rendering path.
 // One owner thread, same as the supplied target. No BeginDraw/EndDraw or Present here.
 class SkinRenderer {
@@ -40,6 +50,8 @@ public:
     // Height-based scaling with per-element screen anchors (ResolutionScale.h, SkinAnchors.h);
     // preserves target transform, performs no I/O/decoding/allocation.
     bool draw(float width, float height, bool foregroundOnly=false, bool skipForeground=false) const noexcept;
+    std::optional<BeatorajaSelectControl> beatorajaSelectControlAt(float x,float y) const noexcept;
+    std::array<std::optional<double>,3> activateBeatorajaSelect(int callback,int direction,const SkinDataSnapshot&) noexcept;
     void emit(std::string_view event) noexcept;
     void setBeatorajaTimerAges(const BeatorajaTimerAges& ages) noexcept;
     // Freezes/resumes the animation clock (game pause). Keyframe tracks keep their progress.

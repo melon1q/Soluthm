@@ -22,6 +22,25 @@
 #include <zlib.h>
 
 namespace soluthm::skin {
+bool BeatorajaSelectControl::contains(float x,float y) const noexcept {
+    const auto& matrix=windowToDesign;
+    const float localX=x*matrix._11+y*matrix._21+matrix._31;
+    const float localY=x*matrix._12+y*matrix._22+matrix._32;
+    return localX>=region.x+std::min(0.f,dx)&&localX<region.x+region.width+std::max(0.f,dx)&&
+        localY>=region.y+std::min(0.f,dy)&&localY<region.y+region.height+std::max(0.f,dy);
+}
+int BeatorajaSelectControl::direction(float x,float y,bool reverse) const noexcept {
+    const auto& matrix=windowToDesign;
+    if(clickMode==2)return x*matrix._11+y*matrix._21+matrix._31>=region.x+region.width/2?1:-1;
+    if(clickMode==3)return x*matrix._12+y*matrix._22+matrix._32<region.y+region.height/2?1:-1;
+    return (reverse!=(clickMode==1))?-1:1;
+}
+float BeatorajaSelectControl::sliderPosition(float x,float y) const noexcept {
+    const auto& matrix=windowToDesign;
+    const double position=dx!=0?(x*matrix._11+y*matrix._21+matrix._31-region.x-region.width/2)/dx:
+        dy!=0?(x*matrix._12+y*matrix._22+matrix._32-region.y-region.height/2)/dy:0.;
+    return static_cast<float>(std::clamp(position,0.,1.));
+}
 using Microsoft::WRL::ComPtr;
 namespace {
 void check(HRESULT hr,const std::string& path,const char* message) {
@@ -134,6 +153,7 @@ struct SkinRenderer::Impl {
     // beatoraja select songlist: this frame's bars, each slot's settled bar position, and the bar's drawn
     // top-left that the slot's other parts are placed from (reset at the start of every draw).
     std::shared_ptr<const BeatorajaSelectList> select;
+    std::vector<BeatorajaSelectControl> selectControls;
     static constexpr int maxBarSlots=64;
     std::array<std::optional<D2D1_POINT_2F>,maxBarSlots> barRest,barOrigin;
     const BeatorajaSelectBar* selectBar(int slot) const noexcept {
@@ -156,6 +176,7 @@ struct SkinRenderer::Impl {
         case Part::Lamp:return bar->lamp==part.barIndex;
         case Part::Label:return part.barIndex<16&&((bar->labels>>part.barIndex)&1);
         case Part::Trophy:return bar->trophy==part.barIndex;
+        case Part::Graph:return true;
         }
         return false;
     }
@@ -298,6 +319,26 @@ struct SkinRenderer::Impl {
             if(style.ref<3&&layer.rate>0) // current play position
                 draw(layer.atlasBitmaps[1].Get(),{destination.x+destination.width*layer.rate-1,destination.y,2,destination.height},
                      D2D1::RectF(0,0,1,1),opacity);
+            break;
+        }
+        case BeatorajaLayer::Kind::FolderLamps: {
+            if(!select)break;
+            const auto* bar=selectBar(style.barSlot);
+            const auto& lamps=bar?bar->folderLamps:select->selectedFolderLamps;
+            double total=0;
+            for(const int count:lamps)total+=count;
+            if(total<=0)break;
+            const auto& atlas=style.atlases.front();
+            const unsigned frames=atlas.columns*atlas.rows/static_cast<unsigned>(beatorajaLampCount);
+            const unsigned frame=animationFrame(atlas,frames,atlasAge(atlas));
+            double x=destination.x;
+            for(std::size_t lamp=0;lamp<lamps.size();++lamp){
+                if(!lamps[lamp])continue;
+                const double width=destination.width*lamps[lamp]/total;
+                cell(0,{x,destination.y,width,destination.height},
+                    frame*static_cast<unsigned>(beatorajaLampCount)+static_cast<unsigned>(lamp),opacity);
+                x+=width;
+            }
             break;
         }
         case BeatorajaLayer::Kind::Graph:
@@ -465,7 +506,7 @@ struct SkinRenderer::Impl {
         if(snapshot&&lua)updateLua(*snapshot);
         const auto prior=beatorajaState;
         if(snapshot)beatorajaState=snapshot->beatorajaPlay();
-        if(snapshot&&screen==ScreenKind::Select)select=snapshot->beatorajaSelect();
+        if(screen==ScreenKind::Select)select=snapshot?snapshot->beatorajaSelect():nullptr;
         for(auto& layer:layers) {
             const auto& e=layer.element;
             if(e.beatoraja){
@@ -480,12 +521,15 @@ struct SkinRenderer::Impl {
                     int index=0;
                     const SkinValue* value=&layer.luaValue;
                     if(!e.lua||!e.lua->value) {
-                        if(const auto* name=SkinBindingRegistry::find(beatoraja::numberBinding(imported.ref));snapshot&&name)
+                        if(const auto* name=SkinBindingRegistry::find(beatoraja::numberBinding(imported.ref,screen));snapshot&&name)
                             value=&snapshot->value(name->id);
                         if(imported.ref==520)index=beatorajaState.judgement+1;
                     }
                     if(const auto* n=std::get_if<std::int64_t>(value))
                         index=static_cast<int>(std::clamp(*n,std::int64_t(-1),std::int64_t(INT32_MAX)));
+                    if(snapshot&&screen==ScreenKind::Select&&(!e.lua||!e.lua->value)){
+                        if(const auto event=snapshot->beatorajaSelectEventIndex(imported.ref))index=*event;
+                    }
                     if(std::exchange(layer.imageIndex,index)!=index)contentChanged(layer);
                 }
                 if(imported.kind==BeatorajaLayer::Kind::Distribution&&snapshot&&layer.atlasBitmaps.size()==3){
@@ -527,6 +571,13 @@ struct SkinRenderer::Impl {
             HUD_SCOPE_IF(ScoreUpdate,layer.element.binding=="play.score");
             HUD_SCOPE_IF(GaugeUpdate,layer.element.binding=="play.gauge");
             SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
+            if(e.beatoraja&&snapshot&&screen==ScreenKind::Select){
+                if(e.beatoraja->selectNumber>=0){
+                    scratch.clear();
+                    if(const auto value=snapshot->beatorajaSelectNumber(e.beatoraja->selectNumber))
+                        SkinBindingResolver::formatValue(e,*value,scratch);
+                }else if(e.beatoraja->selectText>=0)scratch=snapshot->beatorajaSelectText(e.beatoraja->selectText);
+            }
             if(snapshot&&e.lua&&e.lua->value&&layer.luaVisible){
                 const auto& value=layer.luaValue;
                 if((e.kind==ElementKind::Number&&(std::holds_alternative<std::int64_t>(value)||std::holds_alternative<double>(value)))||
@@ -885,6 +936,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 if(found!=all.end())layer.judgeDigits=found-all.begin();
             }
         }
+        if(screen==ScreenKind::Select)next->selectControls.reserve(next->layers.size());
         next->update(nullptr,limits_);impl_=std::move(next);return {};
     } catch(const detail::Failure& e){return e.error;}
       catch(const std::bad_alloc&){return SkinError{ErrorCode::AllocationFailed,"renderer","Skin render allocation failed"};}
@@ -907,6 +959,7 @@ std::string_view SkinRenderer::displayText(std::string_view id) const noexcept {
 }
 bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipForeground) const noexcept {
     HUD_SCOPE(SkinDraw);
+    if(impl_&&impl_->screen==ScreenKind::Select)impl_->selectControls.clear();
     if(!impl_||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0)return false;
     const auto size=impl_->target->GetSize();
     if(width>size.width||height>size.height)return false;
@@ -941,7 +994,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const auto& state=impl_->beatorajaState;
         const bool foreground=impl_->foreground(layer);
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||
-           (!layer.bitmap&&!layer.hud&&layer.atlasBitmaps.empty())||!layer.luaVisible)continue;
+           (!layer.bitmap&&!layer.hud&&layer.atlasBitmaps.empty()&&!(imported&&imported->selectSearch))||!layer.luaVisible)continue;
         if(imported){
             if(std::any_of(imported->conditions.begin(),imported->conditions.end(),[&](int option){
                 return !beatorajaOption(state,option).value_or(true);
@@ -1093,6 +1146,31 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const auto transform=D2D1::Matrix3x2F::Scale(float(as),float(as),pivot)*
             D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),pivot)*
             D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base;
+        if(impl_->screen==ScreenKind::Select&&imported&&(imported->selectBarClickable||imported->selectSearch||
+           imported->selectSlider||imported->selectButton||imported->selectAction)){
+            auto inverse=transform*old;
+            if(D2D1InvertMatrix(&inverse)){
+                BeatorajaSelectControl control;
+                control.windowToDesign=inverse;
+                control.region={e.x,e.y,dw,dh};
+                control.button=imported->selectButton;
+                control.action=imported->selectAction;
+                control.clickMode=imported->clickMode;
+                control.search=imported->selectSearch;
+                if(imported->selectBarClickable)
+                    if(const auto* bar=impl_->selectBar(imported->barSlot))control.row=bar->row;
+                if(imported->selectSlider){
+                    control.slider=imported->ref;
+                    const float range=static_cast<float>(imported->range);
+                    if(imported->direction==0)control.dy=-range;
+                    else if(imported->direction==1)control.dx=range;
+                    else if(imported->direction==2)control.dy=range;
+                    else control.dx=-range;
+                }
+                if(control.row>=0||control.search||control.slider||control.button||control.action)
+                    impl_->selectControls.push_back(control);
+            }
+        }
         t->SetTransform(transform);
         if(layer.hud){impl_->stats.hudDrawCalls+=layer.hud->draw(t,e,float(ao*e.tint.a/255.0));if(e.textStyle.clip)t->PopAxisAlignedClip();if(e.clip)t->PopAxisAlignedClip();if(cover)t->PopAxisAlignedClip();continue;}
         auto destination=layer.destination;
@@ -1171,6 +1249,20 @@ void SkinRenderer::setJudgementAnchor(double x,double y,double w,double h) noexc
 void SkinRenderer::setJudgementOffset(double offset) noexcept {if(impl_)impl_->judgementOffset=offset;}
 void SkinRenderer::prewarmText() noexcept {if(impl_)try{impl_->prewarmText();}catch(...){}}
 bool SkinRenderer::scrolling() const noexcept {if(impl_)for(const auto& layer:impl_->layers)if(layer.overflow>0)return true;return false;}
+std::optional<BeatorajaSelectControl> SkinRenderer::beatorajaSelectControlAt(float x,float y) const noexcept {
+    if(impl_)for(auto control=impl_->selectControls.rbegin();control!=impl_->selectControls.rend();++control)
+        if(control->contains(x,y))return *control;
+    return std::nullopt;
+}
+
+std::array<std::optional<double>,3> SkinRenderer::activateBeatorajaSelect(int callback,int direction,const SkinDataSnapshot& snapshot) noexcept {
+    if(!impl_||!impl_->lua||impl_->screen!=ScreenKind::Select||snapshot.screen()!=ScreenKind::Select)return {};
+    impl_->lua->beginFrame(&snapshot,std::max(0.,impl_->animNow()-impl_->luaSceneStart),impl_->beatorajaTimerAges);
+    const auto writes=impl_->lua->activate(callback,direction);
+    impl_->lua->endFrame();
+    return writes;
+}
+
 bool SkinRenderer::hasBox(std::string_view mode) const noexcept {if(impl_)for(const auto& layer:impl_->layers)if(layer.element.kind==ElementKind::Box&&layer.element.boxMode==mode)return true;return false;}
 bool SkinRenderer::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept {
  if(!impl_||!pixels||!width||!height||width>8192||height>8192||std::uint64_t(width)*height>limits_.imagePixels)return false;

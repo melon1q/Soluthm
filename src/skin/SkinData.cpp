@@ -19,13 +19,13 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option>=200&&option<=207)value=state.playRank==option-200;
     else if(option>=220&&option<=227)value=state.playRank==option-220;
     else if(option>=2241&&option<=2246)value=(state.judgeExists>>(option-2241))&1;
-    else if(option>=1003&&option<=1017)value=false; // course constraints (select grade bars)
+    else if(option>=1002&&option<=1017)value=(state.courseOptions>>(option-1002))&1;
     else switch(option){
     // Select screen bar kind and lamp of the highlighted bar.
-    case 1:value=state.selectBar==1;break;                        // folder
+    case 1:value=state.selectBar==1||state.selectBar==2||state.selectBar==5||state.selectBar==6;break;
     case 2:value=state.selectBar==0||state.selectBar==4;break;    // song (with or without the file)
     case 3:value=state.selectBar==3;break;                        // grade course
-    case 5:value=state.selectBar==0||state.selectBar==3;break;    // playable
+    case 5:value=state.selectPlayable;break;
     case 100:value=state.selectLamp==0;break;
     case 101:value=state.selectLamp==1;break;
     case 1100:value=state.selectLamp==2;break;
@@ -37,14 +37,19 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 105:value=state.selectLamp==8;break;
     case 1103:value=state.selectLamp==9;break;
     case 1104:value=state.selectLamp==10;break;
-    case 197:value=state.replay;break;                            // replay slot 1 exists
-    case 1197:case 1200:case 1203:value=false;break;              // replay slots 2-4 are not kept
-    case 1205:value=state.replay;break;                           // replay slot 1 selected
-    case 1206:case 1207:case 1208:value=false;break;
-    // Not provided by Soluthm: option panels (21-23), online/IR (51, 602, 606), rival comparison (352, 353,
-    // 625), song text file (175), random select bar (1030), course constraints (1003-1017), 24KEY (1160/1161).
+    case 196:value=!state.replay;break;
+    case 197:value=state.replay;break;
+    case 1196:value=!state.secondReplay;break;
+    case 1197:value=state.secondReplay;break;
+    case 1205:value=state.selectReplaySlot==0;break;
+    case 1206:value=state.selectReplaySlot==1;break;
+    case 1199:case 1202:value=true;break;
+    case 1198:case 1200:case 1201:case 1203:case 1204:case 1207:case 1208:value=false;break;
+    // Not provided by Soluthm: online/IR (51, 602, 606), rival comparison (352, 353,
+    // 625), random select bar (1030), 24KEY (1160/1161).
     case 50:value=true;break;
-    case 21:case 22:case 23:case 51:case 602:case 606:case 352:case 353:case 625:case 175:case 1030:
+    case 21:case 22:case 23:case 24:case 25:case 26:value=state.selectPanel==option-20;break;
+    case 51:case 602:case 606:case 352:case 353:case 625:case 1030:
     case 1160:case 1161:value=false;break;
     case 80:value=!state.loaded;break;
     case 81:value=state.loaded;break;
@@ -53,9 +58,12 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 84:value=state.replay;break;
     case 176:value=!state.bpmChange;break;
     case 177:value=state.bpmChange;break;
-    // Stage file and back BMP images are not drawn by the skin, so skins take their "none" branch.
-    case 190:case 194:value=true;break;
-    case 191:case 195:value=false;break;
+    case 190:value=!state.stageFile;break;
+    case 191:value=state.stageFile;break;
+    case 192:value=!state.banner;break;
+    case 193:value=state.banner;break;
+    case 194:value=!state.backBmp;break;
+    case 195:value=state.backBmp;break;
     case 270:value=false;break; // lane cover being changed
     case 290:value=false;break; // course mode
     case 400:value=false;break; // constant (no hi-speed change) option
@@ -75,6 +83,8 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 171:value=state.hasBga;break;
     case 172:value=!state.longNotes;break;
     case 173:value=state.longNotes;break;
+    case 174:value=!state.songDocument;break;
+    case 175:value=state.songDocument;break;
     case 1240:value=state.gauge>=state.border;break;
     case 1242:value=state.timing<0;break;
     case 1243:value=state.timing>0;break;
@@ -119,14 +129,14 @@ constexpr BindingDefinition definitions[]{
     {BindingId::InfoNormalNotes,"songinformation.normalNotes",BindingType::Integer,8},
     {BindingId::InfoLongNotes,"songinformation.longNotes",BindingType::Integer,8},
     {BindingId::InfoDuration,"songinformation.duration",BindingType::Real,8},
-    {BindingId::SongSubtitle,"song.subtitle",BindingType::String,22},
+    {BindingId::SongSubtitle,"song.subtitle",BindingType::String,23},
     {BindingId::SummarySpeed,"summary.speed",BindingType::String,32},
     {BindingId::SummaryGauge,"summary.gauge",BindingType::String,32},
     {BindingId::SummaryAccuracy,"summary.accuracy",BindingType::String,32},
     {BindingId::SummaryVolume,"summary.volume",BindingType::String,32},
     {BindingId::SelectKeyMode,"select.keyMode",BindingType::String,1},
     {BindingId::PlayKeyGuide,"play.keyGuide",BindingType::Boolean,2},
-    {BindingId::SongFullTitle,"song.fullTitle",BindingType::String,22},
+    {BindingId::SongFullTitle,"song.fullTitle",BindingType::String,23},
     {BindingId::PlayMaxCombo,"play.maxCombo",BindingType::Integer,2},
     {BindingId::PlayExScore,"play.exScore",BindingType::Integer,2},
     {BindingId::PlayBeatorajaPoint,"play.beatorajaPoint",BindingType::Integer,2},
@@ -211,8 +221,8 @@ constexpr BindingDefinition definitions[]{
     {BindingId::ClockHour,"clock.hour",BindingType::Integer,23},
     {BindingId::ClockMinute,"clock.minute",BindingType::Integer,23},
     {BindingId::ClockSecond,"clock.second",BindingType::Integer,23},
-    {BindingId::SongSubartist,"song.subartist",BindingType::String,22},
-    {BindingId::SongFullArtist,"song.fullArtist",BindingType::String,22},
+    {BindingId::SongSubartist,"song.subartist",BindingType::String,23},
+    {BindingId::SongFullArtist,"song.fullArtist",BindingType::String,23},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));
@@ -270,13 +280,65 @@ const SkinValue& SkinDataSnapshot::value(BindingId id) const noexcept {
 int beatorajaRateSlot(int type,bool slider) noexcept {
     using R=BeatorajaRate;
     if(slider){
-        switch(type){case 4:return int(R::Cover1);case 5:return int(R::Cover2);case 6:return int(R::MusicProgress);default:return -1;}
+        switch(type){
+        case 1:return int(R::SelectPosition);
+        case 4:return int(R::Cover1);case 5:return int(R::Cover2);case 6:return int(R::MusicProgress);
+        case 17:return int(R::MasterVolume);case 18:return int(R::KeyVolume);case 19:return int(R::BgmVolume);
+        default:return -1;
+        }
     }
     switch(type){
     case 101:return int(R::MusicProgress);case 102:return int(R::LoadProgress);
     case 110:return int(R::Score);case 111:return int(R::ScoreNow);case 112:return int(R::BestNow);case 113:return int(R::Best);
-    case 114:return int(R::TargetNow);case 115:return int(R::Target);default:return -1;
+    case 114:return int(R::TargetNow);case 115:return int(R::Target);
+    case 140:case 141:case 142:case 143:case 144:return int(R::SelectPerfect)+type-140;
+    case 145:return int(R::SelectCombo);case 147:return int(R::SelectExScore);
+    default:return -1;
     }
+}
+bool beatorajaSelectNumberRef(int ref) noexcept {
+    return (ref>=30&&ref<=37)||(ref>=45&&ref<=49)||(ref>=71&&ref<=78)||
+        (ref>=90&&ref<=92)||(ref>=101&&ref<=106)||(ref>=110&&ref<=114)||
+        (ref>=320&&ref<=330)||(ref>=350&&ref<=354)||
+        ref==10||ref==12||ref==300||ref==310||ref==311||ref==368||ref==370||
+        ref==1163||ref==1164;
+}
+int beatorajaSelectTextSlot(int ref) noexcept {
+    if(ref>=150&&ref<=159)return ref-150;
+    switch(ref){case 3:return 10;case 30:return 11;case 1000:return 12;default:return -1;}
+}
+std::optional<std::int64_t> SkinDataSnapshot::beatorajaSelectNumber(int ref) const noexcept {
+    if(ref<0||ref>=static_cast<int>(selectNumbers_.size()))return {};
+    return selectNumbers_[static_cast<std::size_t>(ref)];
+}
+std::string_view SkinDataSnapshot::beatorajaSelectText(int ref) const noexcept {
+    const int slot=beatorajaSelectTextSlot(ref);
+    return slot<0?std::string_view{}:selectTexts_[static_cast<std::size_t>(slot)];
+}
+std::optional<int> SkinDataSnapshot::beatorajaSelectEventIndex(int ref) const noexcept {
+    if(ref<0||ref>=static_cast<int>(selectEvents_.size()))return {};
+    return selectEvents_[static_cast<std::size_t>(ref)];
+}
+void SkinDataProvider::resetBeatorajaSelectRefs() noexcept {
+    snapshot_.selectNumbers_.fill(std::nullopt);
+    snapshot_.selectEvents_.fill(std::nullopt);
+    for(auto& text:snapshot_.selectTexts_)text.clear();
+}
+void SkinDataProvider::setBeatorajaSelectEventIndex(int ref,int value) noexcept {
+    if(ref>=0&&ref<static_cast<int>(snapshot_.selectEvents_.size()))
+        snapshot_.selectEvents_[static_cast<std::size_t>(ref)]=value;
+}
+void SkinDataProvider::setBeatorajaSelectNumber(int ref,std::int64_t value) noexcept {
+    if(ref>=0&&ref<static_cast<int>(snapshot_.selectNumbers_.size()))
+        snapshot_.selectNumbers_[static_cast<std::size_t>(ref)]=value;
+}
+void SkinDataProvider::setBeatorajaSelectText(int ref,std::wstring_view value) {
+    const int slot=beatorajaSelectTextSlot(ref);
+    if(slot<0||value.empty())return;
+    const int length=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0,nullptr,nullptr);
+    auto& text=snapshot_.selectTexts_[static_cast<std::size_t>(slot)];
+    text.resize(static_cast<std::size_t>(length));
+    if(length)WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),text.data(),length,nullptr,nullptr);
 }
 void SkinDataProvider::clear() {
     for(auto& value:snapshot_.values_)value=std::monostate{};

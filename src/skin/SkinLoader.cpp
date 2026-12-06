@@ -296,7 +296,12 @@ void validate(SkinPackage& p,const Limits& l) {
             for(const auto& id:hud.digits)if(!id.empty())identifier(id,e.id);
             extension(e.extensions,e.id);
             if(e.kind!=ElementKind::Image&&e.kind!=ElementKind::Sprite&&e.kind!=ElementKind::Text&&e.kind!=ElementKind::Number&&e.kind!=ElementKind::Box)fail(ErrorCode::InvalidScreen,e.id,"Unknown element kind");
-            if(e.kind==ElementKind::Box&&(e.boxMode!="solid"&&e.boxMode!="title"&&e.boxMode!="bga"&&e.boxMode!="hybrid"))fail(ErrorCode::InvalidScreen,e.id,"Invalid box mode");
+            if(e.kind==ElementKind::Box) {
+                const bool selectArtwork=p.beatoraja&&kind==ScreenKind::Select&&e.beatoraja&&e.beatoraja->fill==3&&
+                    (e.boxMode=="backbmp"||e.boxMode=="banner");
+                if(!selectArtwork&&e.boxMode!="solid"&&e.boxMode!="title"&&e.boxMode!="bga"&&e.boxMode!="hybrid")
+                    fail(ErrorCode::InvalidScreen,e.id,"Invalid box mode");
+            }
             if(e.kind==ElementKind::Box&&!e.resource.empty())fail(ErrorCode::InvalidScreen,e.id,"Box cannot use a resource");
             const bool image=e.kind==ElementKind::Image||e.kind==ElementKind::Sprite;
             if(image&&e.resource.empty())fail(ErrorCode::MissingFile,e.id,"Image/sprite needs a resource ID");

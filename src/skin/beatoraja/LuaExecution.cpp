@@ -123,6 +123,24 @@ public:
         snapshot_=nullptr;
     }
 
+    std::array<std::optional<double>,3> activate(int callback,int direction) noexcept override {
+        if(disabled_||!snapshot_||snapshot_->screen()!=ScreenKind::Select||
+           callback<=0||std::size_t(callback)>refs_.size())return {};
+        auto* l=lua_.get();
+        volumeWrites_={};
+        acceptingInput_=true;
+        lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
+        lua_pushinteger(l,direction);
+        lua_pushinteger(l,0);
+        const int result=lua_pcall(l,2,0,0);
+        acceptingInput_=false;
+        if(result!=LUA_OK){
+            disable(lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):"Lua input callback failed");
+            lua_pop(l,1);
+        }else if(Clock::now()>=deadline_)disable("Lua input callback time budget exceeded");
+        return disabled_?std::array<std::optional<double>,3>{}:volumeWrites_;
+    }
+
 private:
     static Vm& self(lua_State* l) noexcept {return **static_cast<Vm**>(lua_getextraspace(l));}
 
@@ -569,20 +587,31 @@ private:
         lua_pushboolean(l,value);return 1;
     }
     static int number(lua_State* l) {
+        const auto& vm=self(l);
         const auto name=stringArg(l);
-        const auto& value=self(l).stateValue(name.empty()?numberBinding(idArg(l),self(l).snapshot_?self(l).snapshot_->screen():ScreenKind::Play):name);
+        if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select)
+            if(const auto value=vm.snapshot_->beatorajaSelectNumber(idArg(l))){lua_pushinteger(l,*value);return 1;}
+        const auto& value=vm.stateValue(name.empty()?numberBinding(idArg(l),vm.screenKind()):name);
         if(const auto* v=std::get_if<std::int64_t>(&value))lua_pushinteger(l,*v);
         else lua_pushinteger(l,0);
         return 1;
     }
     static int floatNumber(lua_State* l) {
+        const auto& vm=self(l);
         const auto name=stringArg(l);
-        lua_pushnumber(l,numeric(self(l).stateValue(name.empty()?numberBinding(idArg(l),self(l).snapshot_?self(l).snapshot_->screen():ScreenKind::Play):name)));
+        if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select)
+            if(const auto value=vm.snapshot_->beatorajaSelectNumber(idArg(l))){lua_pushnumber(l,double(*value));return 1;}
+        lua_pushnumber(l,numeric(vm.stateValue(name.empty()?numberBinding(idArg(l),vm.screenKind()):name)));
         return 1;
     }
     static int text(lua_State* l) {
+        const auto& vm=self(l);
         const auto name=stringArg(l);
-        const auto* value=std::get_if<std::string>(&self(l).stateValue(name.empty()?textBinding(idArg(l)):name));
+        if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select&&beatorajaSelectTextSlot(idArg(l))>=0){
+            const auto value=vm.snapshot_->beatorajaSelectText(idArg(l));
+            lua_pushlstring(l,value.empty()?"":value.data(),value.size());return 1;
+        }
+        const auto* value=std::get_if<std::string>(&vm.stateValue(name.empty()?textBinding(idArg(l)):name));
         if(value)lua_pushlstring(l,value->data(),value->size());
         else lua_pushliteral(l,"");
         return 1;
@@ -605,24 +634,50 @@ private:
     ScreenKind screenKind() const noexcept {return snapshot_?snapshot_->screen():ScreenKind::Play;}
     static int judgeCount(lua_State* l){
         const int grade=idArg(l);
-        lua_pushinteger(l,grade>=0&&grade<5?lua_Integer(numeric(self(l).stateValue(numberBinding(110+grade,self(l).screenKind())))):0);
+        const auto& vm=self(l);
+        lua_Integer count=0;
+        if(grade>=0&&grade<5)
+            count=vm.screenKind()==ScreenKind::Select?vm.snapshot_->beatorajaSelectNumber(110+grade).value_or(0):
+                lua_Integer(numeric(vm.stateValue(numberBinding(110+grade,vm.screenKind()))));
+        lua_pushinteger(l,count);
         return 1;
     }
-    static int exScore(lua_State* l){lua_pushinteger(l,lua_Integer(numeric(self(l).stateValue(numberBinding(71,self(l).screenKind())))));return 1;}
+    static int exScore(lua_State* l){
+        const auto& vm=self(l);
+        lua_pushinteger(l,vm.screenKind()==ScreenKind::Select?vm.snapshot_->beatorajaSelectNumber(71).value_or(0):
+            lua_Integer(numeric(vm.stateValue(numberBinding(71,vm.screenKind())))));return 1;
+    }
     static int scoreRate(lua_State* l){
         const auto* snapshot=self(l).snapshot_;
         lua_pushnumber(l,snapshot?snapshot->beatorajaRate(110,false).value_or(0.):0.);return 1;
     }
     static int gauge(lua_State* l){const auto* s=self(l).snapshot_;lua_pushnumber(l,s?s->beatorajaPlay().gauge:0.);return 1;}
     static int gaugeType(lua_State* l){const auto* s=self(l).snapshot_;lua_pushinteger(l,s?s->beatorajaPlay().gaugeType:0);return 1;}
-    static int zero(lua_State* l){lua_pushinteger(l,0);return 1;}
-    static int fullVolume(lua_State* l){lua_pushnumber(l,1.);return 1;}
+    static int eventIndex(lua_State* l){
+        const auto* s=self(l).snapshot_;
+        lua_pushinteger(l,s&&s->screen()==ScreenKind::Select?s->beatorajaSelectEventIndex(idArg(l)).value_or(0):0);
+        return 1;
+    }
+    template<int Channel> static int volume(lua_State* l){
+        const auto& vm=self(l);
+        lua_pushnumber(l,vm.snapshot_&&vm.screenKind()==ScreenKind::Select?
+            (vm.acceptingInput_&&vm.volumeWrites_[Channel]?*vm.volumeWrites_[Channel]:
+                vm.snapshot_->beatorajaRate(17+Channel,true).value_or(1.)):1.);
+        return 1;
+    }
+    template<int Channel> static int setVolume(lua_State* l){
+        auto& vm=self(l);
+        int valid{};
+        const double value=lua_tonumberx(l,1,&valid);
+        if(vm.acceptingInput_&&valid&&std::isfinite(value))vm.volumeWrites_[Channel]=std::clamp(value,0.,1.);
+        return 0;
+    }
     static int nothing(lua_State*){return 0;}
     inline static const luaL_Reg stateFunctions[]{
         {"judge",judgeCount},{"exscore",exScore},{"rate",scoreRate},{"gauge",gauge},{"gauge_type",gaugeType},
-        {"event_index",zero},{"audio_play",nothing},{"audio_stop",nothing},
-        {"volume_sys",fullVolume},{"volume_key",fullVolume},{"volume_bg",fullVolume},
-        {"set_volume_sys",nothing},{"set_volume_key",nothing},{"set_volume_bg",nothing},
+        {"event_index",eventIndex},{"audio_play",nothing},{"audio_stop",nothing},
+        {"volume_sys",volume<0>},{"volume_key",volume<1>},{"volume_bg",volume<2>},
+        {"set_volume_sys",setVolume<0>},{"set_volume_key",setVolume<1>},{"set_volume_bg",setVolume<2>},
         {"option",option},{"number",number},{"float_number",floatNumber},{"text",text},
         {"time",now},{"timer",timer},{"timer_is_on",timerOn},{"timer_is_off",timerIsOff},
         {"timer_elapsed",elapsed},{"timer_elapsed_ms",elapsedMs},{"timer_elapsed_seconds",elapsedSeconds}};
@@ -673,6 +728,8 @@ private:
     std::vector<std::uint32_t> cacheFrame_;
     std::uint32_t frame_{};
     int modulesRef_{},mainStateRef_{},timerUtilRef_{},luajavaRef_{};
+    bool acceptingInput_{};
+    std::array<std::optional<double>,3> volumeWrites_{};
     std::set<int> options_;
     const J* config_{};
     J document_;

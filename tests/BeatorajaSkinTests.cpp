@@ -461,6 +461,52 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
 
         write(root / L"select.json", R"({"type": 5, "destination": []})");
         check(!beatoraja::convert(root / L"select.json").loaded, "select skin must be rejected");
+        write(root / L"select.luaskin", R"(
+            local state=require("main_state")
+            if not skin_config then return {type=5} end
+            return {
+                source={{id=0,path="parts/frame-a.png"}},
+                image={{id="button",src=0,act=12,click=2},
+                       {id="lua",src=0,act=function(direction) state.set_volume_key(state.volume_key()+direction/4) end}},
+                slider={{id="scroll",src=0,type=1,angle=2,range=100}},
+                value={{id="score",ref=71},{id="live",value=function()
+                    state.set_volume_key(0)
+                    return state.number(71)+state.event_index(12)
+                end}},
+                text={{id="search",ref=30}},
+                destination={
+                    {id="button",op={21},timer=21,dst={{w=40,h=20}}},
+                    {id="lua",dst={{w=40,h=20}}},
+                    {id="scroll",dst={{w=10,h=20}}},
+                    {id="score",dst={{w=40,h=20}}},
+                    {id="live",dst={{w=40,h=20}}},
+                    {id="search",dst={{w=40,h=20}}},
+                    {id=-102,timer=11,dst={{w=40,h=20}}},
+                    {id=-101,timer=141,dst={{w=40,h=20}}}
+                }
+            }
+        )");
+        const auto selectSkin=beatoraja::convert(root / L"select.luaskin",{},ScreenKind::Select);
+        check(bool(selectSkin.loaded),"select skin imports interactive elements");
+        const auto& selectPackage=*selectSkin.loaded.package;
+        const auto& selectElements=selectPackage.screens.at(ScreenKind::Select).elements;
+        check(selectElements.size()==8&&selectElements[0].beatoraja->selectButton==12&&selectElements[0].beatoraja->clickMode==2&&
+            selectElements[0].beatoraja->conditions==std::vector<int>{21},"select button retains its event and panel condition");
+        check(selectElements[2].beatoraja->selectSlider&&selectElements[3].beatoraja->selectNumber==71&&
+            selectElements[5].beatoraja->selectSearch&&selectElements[6].boxMode=="banner"&&selectElements[7].boxMode=="backbmp"&&
+            selectElements[7].extensions[L"beatorajaTimer"].num()==141,"select slider, score, search and timed artwork imported");
+        SkinDataProvider selectData;
+        selectData.beginFrame(ScreenKind::Select);
+        selectData.setBeatorajaSelectNumber(71,425);
+        selectData.setBeatorajaSelectEventIndex(12,4);
+        selectData.setBeatorajaRate(BeatorajaRate::KeyVolume,.5);
+        selectData.endFrame();
+        selectPackage.lua->beginFrame(&selectData.snapshot(),0,{});
+        const auto live=selectPackage.lua->evaluate(selectElements[4].lua->value);
+        const auto volumeWrites=selectPackage.lua->activate(selectElements[1].beatoraja->selectAction,1);
+        selectPackage.lua->endFrame();
+        check(std::get_if<std::int64_t>(&live)&&std::get<std::int64_t>(live)==429&&volumeWrites[1]==.75,
+            "select Lua reads records and option cells, with volume writes scoped to click events");
 
         // Result skin (type 7): judgement-count refs, clear/fail options and screen routing.
         write(root / L"result.json", R"({

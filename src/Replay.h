@@ -291,11 +291,15 @@ public:
     }
     // Whether the chart has a replay file. The answer is remembered, since the select screen asks every frame.
     bool exists(const std::wstring& chartKey) {
-        if (directory_.empty() || chartKey.empty()) return false;
+        const auto slots=availableSlots(chartKey);
+        return slots[0]||slots[1];
+    }
+    std::array<bool,2> availableSlots(const std::wstring& chartKey) {
+        if (directory_.empty() || chartKey.empty()) return {};
         if (const auto found = known_.find(chartKey); found != known_.end()) return found->second;
         std::error_code ec;
-        const bool found = std::filesystem::is_regular_file(file(chartKey, ReplaySlot::Best), ec) ||
-            std::filesystem::is_regular_file(file(chartKey, ReplaySlot::Last), ec);
+        const std::array found{std::filesystem::is_regular_file(file(chartKey, ReplaySlot::Best), ec),
+            std::filesystem::is_regular_file(file(chartKey, ReplaySlot::Last), ec)};
         known_.emplace(chartKey, found);
         return found;
     }
@@ -318,7 +322,7 @@ private:
         return false;
     }
     std::filesystem::path directory_;
-    std::unordered_map<std::wstring, bool> known_;
+    std::unordered_map<std::wstring, std::array<bool,2>> known_;
 };
 
 } // namespace bms

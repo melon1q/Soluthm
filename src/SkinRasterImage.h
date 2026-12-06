@@ -5,7 +5,8 @@
 #include <filesystem>
 #include "TurntableImage.h"
 
-inline bool loadRasterBitmap(Gdiplus::Bitmap& bitmap, TurntableImage& image, UINT expectedWidth, UINT expectedHeight) {
+inline bool loadRasterBitmap(Gdiplus::Bitmap& bitmap, TurntableImage& image, UINT expectedWidth, UINT expectedHeight,
+    bool premultiplied = false) {
     const UINT width = bitmap.GetWidth(), height = bitmap.GetHeight();
     if (bitmap.GetLastStatus() != Gdiplus::Ok || width == 0 || height == 0 || width > 4096 || height > 4096 ||
         (expectedWidth && width != expectedWidth) || (expectedHeight && height != expectedHeight)) return false;
@@ -13,7 +14,8 @@ inline bool loadRasterBitmap(Gdiplus::Bitmap& bitmap, TurntableImage& image, UIN
     // Allocate before LockBits: a bad_alloc must not leave the bitmap locked.
     std::vector<uint32_t> pixels(static_cast<size_t>(width) * height);
     Gdiplus::BitmapData data{};
-    if (bitmap.LockBits(&bounds, Gdiplus::ImageLockModeRead, PixelFormat32bppARGB, &data) != Gdiplus::Ok) return false;
+    if (bitmap.LockBits(&bounds, Gdiplus::ImageLockModeRead,
+        premultiplied?PixelFormat32bppPARGB:PixelFormat32bppARGB,&data) != Gdiplus::Ok) return false;
     const auto* bytes = static_cast<const uint8_t*>(data.Scan0);
     for (UINT y = 0; y < height; ++y) {
         const auto* row = reinterpret_cast<const uint32_t*>(bytes + static_cast<ptrdiff_t>(y) * data.Stride);

@@ -218,11 +218,14 @@ void renderBeatorajaSelect(const std::filesystem::path& skin,const std::filesyst
     if(const auto error=application.load(skin,1920,1080,ScreenKind::Select)){std::cerr<<error->path<<": "<<error->message<<"\n";require(false,"beatoraja select load failed");}
     for(const auto& warning:application.warnings())std::wcerr<<warning<<L"\n";
     application.enterScreen(ScreenKind::Select);
+    application.setBeatorajaTimer(1,true);
+    application.setBeatorajaTimer(11,true);
     auto list=std::make_shared<BeatorajaSelectList>();
     const char* titles[]={"Folder: Insane","Folder: Normal","Clear Blue Sky","Night Drive [ANOTHER]","Starlight","Gravity Well","Echo Chamber",
         "Moonlit Path","Selected Song [HYPER]","Rainfall","Tachyon","Paper Plane","Missing Song","Polaris","Vortex","Last Light","Ending"};
     for(int slot=0;slot<17;++slot){
         BeatorajaSelectBar bar;
+        bar.row=slot;
         bar.title=titles[slot];
         bar.type=slot<2?1:slot==12?4:0;
         bar.text=slot<2?4:slot==12?8:slot==5?3:2;
@@ -234,8 +237,18 @@ void renderBeatorajaSelect(const std::filesystem::path& skin,const std::filesyst
     const auto frame=[&]{
         data.beginFrame(ScreenKind::Select);
         data.setWide(BindingId::SongTitle,L"Selected Song");data.setWide(BindingId::SongArtist,L"Sample Artist");data.setWide(BindingId::SongGenre,L"TECHNO");
+        data.setBeatorajaSelectText(30,L"Selected");
+        data.setBeatorajaSelectNumber(71,1360);
+        data.setBeatorajaSelectNumber(72,1600);
+        data.setBeatorajaSelectNumber(74,800);
+        data.setBeatorajaSelectNumber(90,175);
+        data.setBeatorajaSelectNumber(91,175);
+        data.setBeatorajaSelectNumber(92,175);
+        data.setBeatorajaRate(BeatorajaRate::SelectPosition,.5);
+        data.setBeatorajaRate(BeatorajaRate::SelectExScore,.85);
         data.setBeatorajaSelect(list);
         BeatorajaPlayState state;state.keyMode=0;state.difficulty=3;state.selectBar=0;state.selectLamp=5;state.playRank=2;state.hasBga=true;
+        state.selectPlayable=true;
         data.setBeatorajaPlay(state);
         data.endFrame();
     };

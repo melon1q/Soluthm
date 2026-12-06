@@ -509,4 +509,11 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
 bool SkinApplication::drawGpuForeground(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height,true,false);}
 bool SkinApplication::drawGpu(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height,false,true);}
 bool SkinApplication::drawGpuAll(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height);}
+std::optional<BeatorajaSelectControl> SkinApplication::beatorajaSelectControlAt(float x,float y) const noexcept {
+    return impl_&&!impl_->gpuFailed?impl_->gpu.beatorajaSelectControlAt(x,y):std::nullopt;
+}
+std::array<std::optional<double>,3> SkinApplication::activateBeatorajaSelect(int callback,int direction,const SkinDataSnapshot& snapshot) noexcept {
+    return impl_&&!impl_->gpuFailed?impl_->gpu.activateBeatorajaSelect(callback,direction,snapshot):
+        std::array<std::optional<double>,3>{};
+}
 }

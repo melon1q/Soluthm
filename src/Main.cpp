@@ -5,6 +5,7 @@
 #include "PlaybackLoadState.h"
 #include "PlaybackLoadJob.h"
 #include <psapi.h>
+#include <future>
 #include "ControllerDialog.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/SoluthmSkinData.h"
@@ -1111,6 +1112,10 @@ RECT playBgaViewport();
 void layoutControls();
 void saveDisplaySettings();
 void beginSelectedChart(bool practice = false, bool autoplay = false, std::shared_ptr<const bms::ReplayData> replay = {}, int chartIndex = -1);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+int selectSkinFadeoutMilliseconds();
+void invalidateBeatorajaFolderStats();
+#endif
 void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing = false);
 void beginSongEntry(const bms::Chart&);
 bool songEntryActive();
@@ -2010,7 +2015,7 @@ bool gLr2SelectControlsHeld{};
 bool holdSelectControlsForLr2() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gLr2SelectControlsHeld = !gLr2SelectFile.empty() && gCompositionEnabled && !gLr2SelectGpuFailed &&
-        !(gLr2SelectAttempted && !gLr2SelectScene) && !gSongInfoVisible;
+        !(gLr2SelectAttempted && !gLr2SelectScene && !beatorajaSkinFile(gLr2SelectFile)) && !gSongInfoVisible;
 #endif
     return gLr2SelectControlsHeld;
 }
@@ -2220,6 +2225,9 @@ bool changeSelectedSetting(int delta);
 void refreshSettingFolderRows();
 
 void rebuildSongRows(int preferred = -1) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    invalidateBeatorajaFolderStats();
+#endif
     // A rebuild inside a settings category (library update, filter key) stays on the same row.
     if(gSettingsFolder>=0&&gSettingsCursor<0)gSettingsCursor=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     clearSongListHeldKey();
@@ -2936,9 +2944,9 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
         decided=true;
     // With an LR2 decide screen next, the screen changes at once with the decide sound: waiting for the
     // select fade put the entry screen about half a second behind its sound.
-    } else if(!direct&&gLr2SelectActive&&gLr2SelectScene&&gLr2SelectScene->fadeoutMilliseconds()>0&&!gNoInputBenchmark&&
+    } else if(const int fade=selectSkinFadeoutMilliseconds();!direct&&fade>0&&!gNoInputBenchmark&&
               !(gIntroEnabled&&!gLr2DecideFile.empty())&&
-              SetTimer(gWindow,ID_LR2_SELECT_FADE,static_cast<UINT>(gLr2SelectScene->fadeoutMilliseconds()),nullptr)) {
+              SetTimer(gWindow,ID_LR2_SELECT_FADE,static_cast<UINT>(fade),nullptr)) {
         gLr2SelectFadeAt=std::chrono::steady_clock::now();
         gLr2SelectFadeIndex=index;
         gLr2SelectFadePractice=practice;
@@ -4940,6 +4948,9 @@ void cycleSelectedFavorite(bool forward) {
     bool saved = true;
     if (favorite != (next == 1)) { favoriteSet().toggle(chart.md5, chart.sha256); saved = favoriteSet().save(favoritesFile()); }
     if (ignored != (next == 2)) { ignoredSet().toggle(chart.md5, chart.sha256); saved = ignoredSet().save(ignoredFile()) && saved; }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    invalidateBeatorajaFolderStats();
+#endif
     const std::wstring title = chart.title;
     if (current != 2 && next != 2) rebuildSongRows(selectedGroupIndex());
     setStatus((next == 1 ? L"즐겨찾기: " : next == 2 ? L"IGNORE (목록을 다시 만들면 숨깁니다): " : L"표시 해제: ") + title +
@@ -5324,6 +5335,33 @@ soluthm::skin::BeatorajaGraphImage bakeBeatorajaBpmGraph(const bms::Chart& chart
     }
     return {std::move(pixels),width,height,revision};
 }
+soluthm::skin::BeatorajaGraphImage bakeBeatorajaNotesGraph(const bms::Chart& chart,std::uint64_t revision,
+    std::vector<int>* totals=nullptr) {
+    // Notes by second: scratch LN end/body/normal, key LN end/body/normal, mine.
+    std::vector<std::array<int,10>> notes;
+    const auto add=[&](double seconds,std::size_t kind){
+        if(!(seconds>=0)||seconds>=36000)return;
+        const auto bucket=static_cast<std::size_t>(seconds);
+        if(notes.size()<=bucket)notes.resize(bucket+1);
+        ++notes[bucket][kind];
+    };
+    const bool popn=chart.mode==bms::ChartMode::PopnNine;
+    for(const auto& note:chart.notes){
+        const std::size_t base=!popn&&note.lane%8==0?0:3;
+        if(note.longNote()){add(note.timeSeconds,base+1);add(note.timeSeconds+note.lengthSeconds,base);}
+        else add(note.timeSeconds,base+2);
+    }
+    for(const auto& mine:chart.mines)add(mine.timeSeconds,6);
+    if(totals){
+        totals->assign(notes.size(),0);
+        for(const auto& note:chart.notes)if(note.timeSeconds>=0&&note.timeSeconds<36000){
+            const auto bucket=static_cast<std::size_t>(note.timeSeconds);
+            if(bucket<totals->size())++(*totals)[bucket];
+        }
+    }
+    static constexpr std::array<std::uint32_t,7> noteColors{0xff44ff44u,0xff228822u,0xffff4444u,0xff4444ffu,0xff222288u,0xffccccccu,0xff880000u};
+    return bakeBeatorajaDistribution(notes,noteColors,revision);
+}
 void captureBeatorajaGraphs(soluthm::skin::SkinDataProvider& provider,const bms::Chart& chart,double mainBpm) {
     using namespace soluthm::skin;
     static std::uint64_t bakedChart=0;
@@ -5339,28 +5377,7 @@ void captureBeatorajaGraphs(soluthm::skin::SkinDataProvider& provider,const bms:
     const bool newChart=bakedChart!=chartKey;
     if(newChart){
         bakedChart=chartKey;judgedAtBake=-1;
-        // Notes by second: scratch LN end/body/normal, key LN end/body/normal, mine (beatoraja colour order).
-        std::vector<std::array<int,10>> notes;
-        const auto add=[&](double seconds,std::size_t kind){
-            if(!(seconds>=0)||seconds>=36000)return;
-            const auto bucket=static_cast<std::size_t>(seconds);
-            if(notes.size()<=bucket)notes.resize(bucket+1);
-            ++notes[bucket][kind];
-        };
-        const bool popn=chart.mode==bms::ChartMode::PopnNine;
-        for(const auto& note:chart.notes){
-            const std::size_t base=!popn&&note.lane%8==0?0:3;
-            if(note.longNote()){add(note.timeSeconds,base+1);add(note.timeSeconds+note.lengthSeconds,base);}
-            else add(note.timeSeconds,base+2);
-        }
-        for(const auto& mine:chart.mines)add(mine.timeSeconds,6);
-        totals.assign(notes.size(),0);
-        for(const auto& note:chart.notes)if(note.timeSeconds>=0&&note.timeSeconds<36000){
-            const auto bucket=static_cast<std::size_t>(note.timeSeconds);
-            if(bucket<totals.size())++totals[bucket];
-        }
-        static constexpr std::array<std::uint32_t,7> noteColors{0xff44ff44u,0xff228822u,0xffff4444u,0xff4444ffu,0xff222288u,0xffccccccu,0xff880000u};
-        images[0]=bakeBeatorajaDistribution(notes,noteColors,++revision);
+        images[0]=bakeBeatorajaNotesGraph(chart,++revision,&totals);
         images[3]=bakeBeatorajaBpmGraph(chart,mainBpm,++revision);
     }
     // Judge and FAST/SLOW graphs follow the play at most every 750 ms, like beatoraja.
@@ -5389,10 +5406,7 @@ void captureBeatorajaGraphs(soluthm::skin::SkinDataProvider& provider,const bms:
 // Main (longest-lasting), lowest and highest BPM only change with the chart, but skin data is captured every
 // frame; soflan charts can carry thousands of tempo events, so the scan runs once per chart.
 struct ChartTempoSummary {double mainBpm{},minBpm{},maxBpm{};};
-const ChartTempoSummary& chartTempoSummary(const bms::Chart& chart) {
-    static struct {const void* chart{};const void* tempos{};std::size_t count{};double initial{},duration{};ChartTempoSummary value;} cache;
-    if(cache.chart==&chart&&cache.tempos==chart.tempos.data()&&cache.count==chart.tempos.size()&&
-       cache.initial==chart.initialBpm&&cache.duration==chart.durationSeconds)return cache.value;
+ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
     ChartTempoSummary out{chart.initialBpm,chart.initialBpm,chart.initialBpm};
     std::map<double,double> spans;double at=0,current=chart.initialBpm;
     for(const auto& tempo:chart.tempos){
@@ -5401,8 +5415,62 @@ const ChartTempoSummary& chartTempoSummary(const bms::Chart& chart) {
     }
     spans[current]+=std::max(0.,chart.durationSeconds-at);
     double longest=-1;for(const auto& [value,seconds]:spans)if(seconds>longest){longest=seconds;out.mainBpm=value;}
-    cache={&chart,chart.tempos.data(),chart.tempos.size(),chart.initialBpm,chart.durationSeconds,out};
+    return out;
+}
+const ChartTempoSummary& chartTempoSummary(const bms::Chart& chart) {
+    static struct {const void* chart{};const void* tempos{};std::size_t count{};double initial{},duration{};ChartTempoSummary value;} cache;
+    if(cache.chart==&chart&&cache.tempos==chart.tempos.data()&&cache.count==chart.tempos.size()&&
+       cache.initial==chart.initialBpm&&cache.duration==chart.durationSeconds)return cache.value;
+    cache={&chart,chart.tempos.data(),chart.tempos.size(),chart.initialBpm,chart.durationSeconds,calculateChartTempoSummary(chart)};
     return cache.value;
+}
+
+namespace {
+void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,const bms::Chart* chart,
+    bool needed,Lr2SelectClock::time_point selectedAt) {
+    using soluthm::skin::BeatorajaGraphImage;
+    struct Analysis {
+        BeatorajaGraphImage notes,bpm;
+        std::array<int,5> counts{};
+        int mainBpm{};
+    };
+    static std::future<Analysis> pending;
+    static std::filesystem::path requested,complete;
+    static Analysis result;
+    static std::uint64_t revision{};
+    if(pending.valid()&&pending.wait_for(std::chrono::seconds::zero())==std::future_status::ready){
+        try{result=pending.get();}catch(...){result={};}
+        complete=requested;
+    }
+    const bool available=needed&&chart&&chart->path==complete&&result.mainBpm>0;
+    provider.setBeatorajaGraph(0,available?result.notes:BeatorajaGraphImage{});
+    provider.setBeatorajaGraph(3,available?result.bpm:BeatorajaGraphImage{});
+    if(available){
+        provider.setBeatorajaSelectNumber(92,result.mainBpm);
+        for(std::size_t i=0;i<result.counts.size();++i)
+            provider.setBeatorajaSelectNumber(350+static_cast<int>(i),result.counts[i]);
+    }
+    if(!needed||!chart||chart->path.empty()||chart->path==complete||pending.valid()||
+        Lr2SelectClock::now()-selectedAt<std::chrono::milliseconds(350))return;
+    requested=chart->path;
+    try {
+        pending=std::async(std::launch::async,[path=requested,rev=++revision]{
+            const auto parsed=bms::BmsParser(false,0,false).parse(path);
+            const auto& chart=parsed.chart;
+            Analysis data;
+            const double mainBpm=calculateChartTempoSummary(chart).mainBpm;
+            data.mainBpm=static_cast<int>(mainBpm);
+            data.notes=bakeBeatorajaNotesGraph(chart,rev);
+            data.bpm=bakeBeatorajaBpmGraph(chart,mainBpm,rev);
+            for(const auto& note:chart.notes){
+                const bool scratch=chart.mode!=bms::ChartMode::PopnNine&&note.lane%8==0;
+                ++data.counts[static_cast<std::size_t>(scratch?note.longNote()?3:2:note.longNote()?1:0)];
+            }
+            data.counts[4]=static_cast<int>(chart.mines.size());
+            return data;
+        });
+    }catch(...){complete=requested;result={};}
+}
 }
 void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const bms::Chart& chart,double bpm,double minBpm,double maxBpm) {
     using namespace soluthm::skin;
@@ -5531,6 +5599,12 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         const auto& chart=gCharts[static_cast<std::size_t>(index)];
         provider.setWide(BindingId::SongTitle,chart.title);
         provider.setWide(BindingId::SongArtist,chart.artist);
+        if(screen==ScreenKind::Select||screen==ScreenKind::Play){
+            provider.setWide(BindingId::SongSubtitle,chart.subtitle);
+            provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
+            provider.setWide(BindingId::SongSubartist,chart.subartist);
+            provider.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
+        }
         provider.setWide(BindingId::SongGenre,chart.genre.empty()?L"장르 미표기":chart.genre);
         provider.setWide(BindingId::ChartLevelText,chart.playLevel);
         if(screen==ScreenKind::Select)provider.set(BindingId::ChartDifficultyColor,static_cast<std::int64_t>(songDifficultyColor(chart)));
@@ -5611,10 +5685,6 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 for(std::size_t i=0;i<ids.size()&&i<counts.size();++i)provider.set(ids[i],static_cast<std::int64_t>(counts[i]));
                 provider.set(BindingId::ResultTotalNotes,static_cast<std::int64_t>(gResultScore.noteCount()));
             }
-            provider.setWide(BindingId::SongSubtitle,chart.subtitle);
-            provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
-            provider.setWide(BindingId::SongSubartist,chart.subartist);
-            provider.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
             const double minBpm=chartTempoSummary(chart).minBpm,maxBpm=chartTempoSummary(chart).maxBpm;
             const auto skinInteger=[](double value){
                 return static_cast<std::int64_t>(std::clamp(value,0.0,double(INT32_MAX)));
