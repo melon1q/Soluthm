@@ -19,6 +19,7 @@
 - **런타임 콜백**은 `value.value`, `floatvalue.value`, `text.value`, `imageset.value`, `destination.draw`, `destination.op` 배열의 함수, `destination.timer`, `image.timer`에서 사용할 수 있다. `require("main_state")`는 지원되는 숫자·텍스트 ref, Soluthm 바인딩 이름, 옵션·타이머와 장면 경과 시간을 조회한다. `timer_util`은 `timer_function`, `timer_observe_boolean`, `is_timer_on`, `is_timer_off`, `now_timer`를 제공한다. 타이머 콜백은 마이크로초 단위 시작 시각 또는 `main_state.timer_off_value`를 반환한다.
 - **Lua 실행 환경**은 표준 연산과 제한된 표준 라이브러리를 제공한다. OS·파일 쓰기·네트워크·네이티브 모듈·게임 상태 변경 API는 제공하지 않는다.
 - **LuaJ 호환**(ModernChic 등): `pcall`은 시간·명령 한도와 메모리 오류를 잡지 않는다. `dofile`은 스킨 폴더의 `.lua`만 실행하며, 보통 `skin_config.get_path(...)`로 얻은 경로를 받는다. `unpack`을 쓸 수 있다. 문자열 패턴 함수는 대상 8 KiB, 패턴 128자, 반복자 4개까지만 받는다. `os`는 `time`, `date`, `clock`만 있다. `io.open`은 실제 파일을 열지 않고, 쓰기는 버리며 읽기는 빈 파일처럼 동작한다(스킨의 기록·히스토리 파일 기능은 동작하지 않음). `require("luajava")`는 Java를 호출하지 않는 빈 객체를 돌려주고, 그 메서드 호출은 모두 `nil`을 반환한다. VM당 16 MiB, 헤더·본문 각각 200만 명령, 렌더 업데이트당 10만 명령으로 제한한다. 시간 한도 또는 런타임 오류가 발생하면 해당 스킨의 Lua 콜백을 중단하고 정적 레이어와 기존 바인딩을 유지한다.
+- 선곡 버튼은 실행 중에도 `skin_config.get_path(...)`의 반환 문자열을 음향·설정 API에 전달할 수 있다. 실행 중 경로 조회는 파일에 접근하지 않는다. 버튼 콜백에 오류가 나면 해당 콜백을 중단하고 화면 갱신과 다른 버튼 입력은 계속 처리한다.
 
 ```json
 {

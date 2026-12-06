@@ -66,7 +66,11 @@ public:
         return std::move(document_);
     }
 
-    void finishLoading() noexcept {reader_=nullptr;resolve_=nullptr;}
+    void finishLoading() {
+        failedActions_.resize(refs_.size());
+        reader_=nullptr;
+        resolve_=nullptr;
+    }
     bool hasCallbacks() const noexcept {return !refs_.empty();}
 
     void beginFrame(const SkinDataSnapshot* snapshot,double sceneSeconds,const BeatorajaTimerAges& ages) noexcept override {
@@ -126,19 +130,25 @@ public:
     std::array<std::optional<double>,3> activate(int callback,int direction) noexcept override {
         if(disabled_||!snapshot_||snapshot_->screen()!=ScreenKind::Select||
            callback<=0||std::size_t(callback)>refs_.size())return {};
+        const auto slot=std::size_t(callback)-1;
+        if(failedActions_[slot])return {};
         auto* l=lua_.get();
         volumeWrites_={};
         acceptingInput_=true;
-        lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
+        lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[slot]);
         lua_pushinteger(l,direction);
         lua_pushinteger(l,0);
         const int result=lua_pcall(l,2,0,0);
         acceptingInput_=false;
-        if(result!=LUA_OK){
-            disable(lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):"Lua input callback failed");
-            lua_pop(l,1);
-        }else if(Clock::now()>=deadline_)disable("Lua input callback time budget exceeded");
-        return disabled_?std::array<std::optional<double>,3>{}:volumeWrites_;
+        if(result==LUA_OK&&Clock::now()<deadline_)return volumeWrites_;
+        failedActions_[slot]=true;
+        const auto* error=result==LUA_OK?"Lua input callback time budget exceeded":
+            lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):"Lua input callback failed";
+        OutputDebugStringA("Beatoraja Lua input callback disabled: ");
+        OutputDebugStringA(error);
+        OutputDebugStringA("\n");
+        if(result!=LUA_OK)lua_pop(l,1);
+        return {};
     }
 
 private:
@@ -362,9 +372,16 @@ private:
 
     static int getPath(lua_State* l) {
         auto& vm=self(l);
-        if(!vm.resolve_)return luaL_error(l,"Skin paths can only be resolved while loading the skin");
         std::size_t size{};
         const auto* path=luaL_checklstring(l,1,&size);
+        if(!vm.resolve_){
+            // At runtime, menu scripts pass paths to the audio and settings stubs.
+            // Keep their string arguments usable without resolving or opening a file.
+            luaL_argcheck(l,size>0&&size<=1024&&std::string_view(path,size).find('\0')==std::string_view::npos,
+                1,"invalid skin path");
+            lua_pushvalue(l,1);
+            return 1;
+        }
         try {
             const auto resolved=(*vm.resolve_)(std::string_view(path,size));
             lua_pushlstring(l,resolved.data(),resolved.size());
@@ -723,6 +740,7 @@ private:
     LuaMemory memory_;
     std::unique_ptr<lua_State,decltype(&lua_close)> lua_;
     std::vector<int> refs_;
+    std::vector<bool> failedActions_;
     std::map<const void*,int> functionIds_;
     std::vector<SkinValue> cache_;
     std::vector<std::uint32_t> cacheFrame_;

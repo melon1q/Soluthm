@@ -213,7 +213,7 @@ void renderBeatorajaPlay(const std::filesystem::path& skin,const std::filesystem
     save(png,pixels,1920,1080);
 }
 // A beatoraja select skin (type 5) with sample song bars around the cursor.
-void renderBeatorajaSelect(const std::filesystem::path& skin,const std::filesystem::path& png) {
+void renderBeatorajaSelect(const std::filesystem::path& skin,const std::filesystem::path& png,bool modernChicMenu=false) {
     SkinApplication application;
     if(const auto error=application.load(skin,1920,1080,ScreenKind::Select)){std::cerr<<error->path<<": "<<error->message<<"\n";require(false,"beatoraja select load failed");}
     for(const auto& warning:application.warnings())std::wcerr<<warning<<L"\n";
@@ -254,9 +254,36 @@ void renderBeatorajaSelect(const std::filesystem::path& skin,const std::filesyst
     };
     Surface gpu(1920,1080,D3D_DRIVER_TYPE_WARP,true);
     for(int step=0;step<40;++step){frame();require(application.prepareGpu(gpu.target.Get(),data.snapshot()),"select prepare failed");Sleep(100);}
-    gpu.target->BeginDraw();gpu.target->Clear(D2D1::ColorF(0,0,0,1));
-    require(application.drawGpuAll(1920,1080),"select draw failed");
-    hr(gpu.target->EndDraw());
+    const auto draw=[&]{
+        require(application.prepareGpu(gpu.target.Get(),data.snapshot()),"select prepare failed");
+        gpu.target->BeginDraw();gpu.target->Clear(D2D1::ColorF(0,0,0,1));
+        require(application.drawGpuAll(1920,1080),"select draw failed");
+        hr(gpu.target->EndDraw());
+    };
+    draw();
+    if(modernChicMenu){
+        // ModernChic 4.4 places four 62-pixel menu buttons at x=2, 80 pixels apart.
+        for(const float y:{339.f,419.f,499.f,579.f}){
+            const auto closed=application.beatorajaSelectControlAt(32,y);
+            require(closed&&closed->action>0,"ModernChic side menu button did not accept a click");
+            application.activateBeatorajaSelect(closed->action,1,data.snapshot());
+            draw();
+            const auto open=application.beatorajaSelectControlAt(32,y);
+            require(open&&open->action>0&&open->action!=closed->action,"ModernChic side menu did not open");
+            if(y==499.f){
+                Sleep(210);
+                draw();
+                const auto volume=application.beatorajaSelectControlAt(500,445);
+                require(volume&&volume->slider==17,"ModernChic master volume slider did not accept input");
+            }
+            application.activateBeatorajaSelect(open->action,1,data.snapshot());
+            draw();
+            const auto restored=application.beatorajaSelectControlAt(32,y);
+            require(restored&&restored->action==closed->action,"ModernChic side menu did not close");
+        }
+        Sleep(210);
+        draw();
+    }
     gpu.context->CopyResource(gpu.staging.Get(),gpu.texture.Get());
     D3D11_MAPPED_SUBRESOURCE m{};hr(gpu.context->Map(gpu.staging.Get(),0,D3D11_MAP_READ,0,&m));
     Bytes pixels(std::size_t(1920)*1080*4);
@@ -311,9 +338,10 @@ int wmain(int argc,wchar_t** argv) {
             CoUninitialize();
             return 0;
         }
-        if(argc==4&&std::wstring_view(argv[1])==L"--beatoraja-select"){
+        if((argc==4||argc==5)&&std::wstring_view(argv[1])==L"--beatoraja-select"){
             hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
-            renderBeatorajaSelect(argv[2],argv[3]);
+            require(argc==4||std::wstring_view(argv[4])==L"--modern-chic-menu","Unknown select test option");
+            renderBeatorajaSelect(argv[2],argv[3],argc==5);
             std::wcout<<L"rendered: "<<argv[3]<<L"\n";
             CoUninitialize();
             return 0;
