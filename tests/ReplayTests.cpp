@@ -16,7 +16,7 @@ bms::ReplayData sample() {
     data.layout = std::numeric_limits<std::uint64_t>::max() - 3;
     data.controlSeed = 11; data.optionSeed = 12; data.laneSeed = std::numeric_limits<std::uint64_t>::max();
     data.laneOption = 2; data.laneOption2P = 5; data.gaugeMode = 1; data.judgementProfile = 2;
-    data.exScore = 321; data.maxCombo = 45; data.cleared = true;
+    data.exScore = 321; data.maxCombo = 45; data.cleared = true; data.missCount = 12;
     data.judgements = {150, 21, 3, 2, 1};
     data.savedAt = 1'800'000'000;
     data.events = {
@@ -135,6 +135,18 @@ void store(const std::filesystem::path& folder) {
     data.exScore = 400;
     store.saveFinished(data);
     require(store.load(data.chartKey, bms::ReplaySlot::Best)->exScore == 400, "a better play did not replace the best");
+    // The fewest-misses and longest-combo slots follow their own measure, whatever the score does.
+    data.exScore = 1; data.missCount = 2; data.maxCombo = 200;
+    store.saveFinished(data);
+    require(store.load(data.chartKey, bms::ReplaySlot::LongestCombo)->maxCombo == 200, "a longer combo was not kept");
+    data.missCount = 9; data.maxCombo = 10;
+    store.saveFinished(data);
+    require(store.load(data.chartKey, bms::ReplaySlot::LongestCombo)->maxCombo == 200, "a shorter combo replaced the longest");
+    require(store.load(data.chartKey, bms::ReplaySlot::FewestMisses)->missCount == 2, "the fewest misses were not kept");
+    require(store.availableSlots(data.chartKey) == bms::ReplaySlots{true, true, true, true}, "four slots were not filled");
+    require(bms::nextReplaySlot(bms::ReplaySlot::Last, {true, true, false, true}) == bms::ReplaySlot::LongestCombo,
+        "an empty slot was not skipped");
+    require(bms::nextReplaySlot(bms::ReplaySlot::LongestCombo, {}) == bms::ReplaySlot::Best, "the slots did not wrap");
     // A file under another chart's name is not that chart's replay.
     std::filesystem::copy_file(store.file(data.chartKey, bms::ReplaySlot::Last), store.file(L"other", bms::ReplaySlot::Last));
     require(!store.load(L"other", bms::ReplaySlot::Last), "another chart's replay was loaded");

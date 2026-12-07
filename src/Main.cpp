@@ -151,6 +151,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #pragma comment(lib, "msimg32.lib")
 #include <gdiplus.h>
 #include <mmsystem.h>
+#include "Screenshot.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -274,6 +275,7 @@ constexpr UINT WM_RML_SETTINGS_FALLBACK = WM_APP + 44;
 constexpr UINT WM_RML_SETTINGS_ACTION = WM_APP + 46;
 constexpr UINT WM_ACCURACY_RESTART=WM_APP+47;
 constexpr UINT WM_PLAY_RETRY=WM_APP+112,WM_PLAY_FOCUS_LOST=WM_APP+113,WM_PRACTICE_RETURN=WM_APP+114;
+constexpr UINT WM_SCREENSHOT_DONE=WM_APP+115;
 // A result left with key 5 / 7 held starts the chart again: the 5 / 7 pressed on this result screen, and the
 // wait that gives the hold a meaning where leaving has no fade of its own.
 constexpr UINT_PTR ID_RESULT_LEAVE=0xB58C;
@@ -358,6 +360,7 @@ std::shared_ptr<const bms::ReplayData> gReplay;
 bms::ReplayCursor gReplayCursor;
 bms::ReplayRecorder gReplayRecorder;
 bms::ReplayStore gReplayStore;
+bms::ScreenshotWriter gScreenshot; // F6
 // While a recorded step runs, the playhead and judge time it was recorded with stand in for the clock.
 std::optional<bms::ReplayEvent> gReplayClock;
 std::uint64_t gPlayLaneSeed{}, gPlayLayout{};
@@ -1929,7 +1932,7 @@ void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsign
     savePlayRecord(chart, cleared, maxCombo, accuracyScore, spec, rank);
 }
 
-// Keeps the play that just ended as the chart's latest replay, and as its best one if it is.
+// Keeps the play that just ended as the chart's latest replay, and in each other slot it now leads.
 void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     if (!gReplayRecorder.active() || !playSavesRecord()) return;
     bms::ReplayData data;
@@ -1945,6 +1948,7 @@ void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     data.exScore = gResultScore.exScore();
     data.maxCombo = static_cast<int>(gFeedback.maxCombo());
     data.cleared = cleared;
+    data.missCount = gResultScore.missCount();
     data.judgements = gResultScore.judgementCounts();
     data.savedAt = static_cast<long long>(std::time(nullptr));
     data.events = gReplayRecorder.events();

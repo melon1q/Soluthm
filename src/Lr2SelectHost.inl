@@ -832,9 +832,10 @@ bool presentBeatorajaSelect(int width,int height) {
         state.longNotes=summary.hasLongNotes;
         state.bpmChange=summary.minBpm!=summary.maxBpm;
         const auto replays=replayStore().availableSlots(chartRecordId(chart).key);
-        state.replay=replays[0];state.secondReplay=replays[1];
-        const int replaySlot=gSelectReplaySlot==bms::ReplaySlot::Best?0:1;
-        state.selectReplaySlot=replays[replaySlot]?replaySlot:replays[1-replaySlot]?1-replaySlot:-1;
+        state.replay=replays[0];state.secondReplay=replays[1];state.thirdReplay=replays[2];state.fourthReplay=replays[3];
+        // A slot this chart has not filled shows what would be watched instead: the latest play.
+        const int replaySlot=static_cast<int>(gSelectReplaySlot);
+        state.selectReplaySlot=replays[static_cast<std::size_t>(replaySlot)]?replaySlot:replays[1]?1:-1;
         const auto* record=playRecordForChart(static_cast<std::size_t>(index));
         const int rank=lr2BarRank(record,lr2RecordNotes(record,static_cast<std::size_t>(index)));
         state.playRank=rank>0?8-rank:-1; // LR2 1 F .. 8 AAA -> beatoraja 0 AAA .. 7 F
@@ -1250,7 +1251,7 @@ void showLr2Help(int topic) {
          L"오토 스크래치를 켠 플레이는 기록을 저장하지 않습니다."},
         {L"시스템 옵션 · 스킨",
          L"스코어 그래프, 기본 타깃, BGA, 판정 타이밍과 자동 조정, 레인 커버, 화면 모드를 바꿉니다.\n"
-         L"리플레이는 최근과 최고 기록을 저장합니다(BEST+LAST).\n"
+         L"리플레이는 최고 점수·최근·최소 미스·최대 콤보 4칸에 저장합니다.\n"
          L"SKIN&SOUNDSET은 스킨 선택 화면, KEY CONFIG는 키 설정 화면을 엽니다.\n"
          L"패널 안에서 바꾼 선곡 스킨은 패널을 닫을 때 적용됩니다."},
         {L"기록",
@@ -1295,6 +1296,8 @@ void pressBeatorajaSelectButton(int id,bool forward) {
     }
     case 19:startSelectedReplay(bms::ReplaySlot::Best);return;
     case 316:startSelectedReplay(bms::ReplaySlot::Last);return;
+    case 317:startSelectedReplay(bms::ReplaySlot::FewestMisses);return;
+    case 318:startSelectedReplay(bms::ReplaySlot::LongestCombo);return;
     case 315:openPracticeSetup();return;
     case 40:{
         constexpr std::array gauges{GrooveGaugeMode::AssistEasy,GrooveGaugeMode::Easy,GrooveGaugeMode::Normal,

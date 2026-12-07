@@ -789,7 +789,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 76: return !bgaEnabled?L"OFF":bgaAutoOnly?L"AUTOPLAY ONLY":L"ON";
         case 79: return pick(screenMode,{L"WINDOW",L"BORDERLESS",L"FULLSCREEN"});
         case 80: return pick(autoJudge,{L"OFF",L"SUGGEST",L"REALTIME"});
-        case 81: return L"BEST+LAST"; // Replay saving is fixed: every record play keeps the latest and the best.
+        case 81: return L"4 SLOTS"; // Replay saving is fixed: best score, latest, fewest misses and longest combo.
         case 84: return pick(laneOptionState(),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD",L"LIFT",L"SUD+LIFT"});
         case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
     }

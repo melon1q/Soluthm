@@ -16,6 +16,16 @@ bool handleSongInfoEscape(UINT message, WPARAM key) {
     return true;
 }
 
+// F6 (as in beatoraja and LR2) saves a screenshot on any screen, into screenshot\ beside the program.
+bool handleScreenshotShortcut(const MSG& message) {
+    if (message.message != WM_KEYDOWN || message.wParam != VK_F6) return false;
+    if ((message.lParam & (1LL << 30)) || !gWindow || IsIconic(gWindow)) return true; // key repeat, or nothing to see
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    gScreenshot.request(gWindow, executableFolder() / L"screenshot" / bms::screenshotFileName(now), WM_SCREENSHOT_DONE);
+    return true;
+}
+
 // The select screen redraws on every frame of its clock while something on it moves by itself.
 bool selectSceneAnimating() {
     return gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()
@@ -43,6 +53,7 @@ int runPlayerLoop() {
         // Bound message processing so continuous input cannot starve a due frame.
         for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
             if (message.message == WM_QUIT) { running = false; break; }
+            if (handleScreenshotShortcut(message)) continue;
             if (skinSelectOwns(message.hwnd)) { TranslateMessage(&message); DispatchMessageW(&message); continue; }
             if (lr2SkinSelectKey(message)) continue;
             if (lr2KeyConfigKey(message)) continue;

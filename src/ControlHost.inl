@@ -181,9 +181,16 @@ void stepNoteTiming(int direction) {
 
 // ---- Select screen actions
 
+// Moves to the next replay slot the selected chart has (any slot when it has none).
 void toggleReplaySlot() {
-    gSelectReplaySlot = gSelectReplaySlot == bms::ReplaySlot::Best ? bms::ReplaySlot::Last : bms::ReplaySlot::Best;
-    optionChanged(gSelectReplaySlot == bms::ReplaySlot::Best ? L"리플레이: 최고 기록" : L"리플레이: 최근 플레이");
+    bms::ReplaySlots available{};
+    const int index = selectedIndex();
+    if (index >= 0 && index < static_cast<int>(gCharts.size()))
+        available = replayStore().availableSlots(chartRecordId(gCharts[static_cast<std::size_t>(index)]).key);
+    gSelectReplaySlot = bms::nextReplaySlot(gSelectReplaySlot, available);
+    constexpr std::array<const wchar_t*, bms::replaySlotCount> names{L"최고 점수", L"최근 플레이", L"최소 미스", L"최대 콤보"};
+    const auto slot = static_cast<std::size_t>(gSelectReplaySlot);
+    optionChanged(L"리플레이 " + std::to_wstring(slot + 1) + L": " + names[slot]);
 }
 
 // Key 7 on a chart: watch its replay, or play it when there is none.

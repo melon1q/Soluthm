@@ -42,10 +42,15 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 197:value=state.replay;break;
     case 1196:value=!state.secondReplay;break;
     case 1197:value=state.secondReplay;break;
+    case 1199:value=!state.thirdReplay;break;
+    case 1200:value=state.thirdReplay;break;
+    case 1202:value=!state.fourthReplay;break;
+    case 1203:value=state.fourthReplay;break;
     case 1205:value=state.selectReplaySlot==0;break;
     case 1206:value=state.selectReplaySlot==1;break;
-    case 1199:case 1202:value=true;break;
-    case 1198:case 1200:case 1201:case 1203:case 1204:case 1207:case 1208:value=false;break;
+    case 1207:value=state.selectReplaySlot==2;break;
+    case 1208:value=state.selectReplaySlot==3;break;
+    case 1198:case 1201:case 1204:value=false;break;
     // Not provided by Soluthm: online/IR (51, 602, 606), rival comparison (352, 353,
     // 625), random select bar (1030), 24KEY (1160/1161).
     case 50:value=true;break;

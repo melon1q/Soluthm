@@ -52,6 +52,7 @@ struct ReplayData {
     // The result of the recorded play.
     int exScore{}, maxCombo{};
     bool cleared{};
+    int missCount{};                              // BP, counting the notes an early end never reached; absent in older replays.
     std::array<int,5> judgements{};
     long long savedAt{};                          // Seconds since 1970.
     std::vector<ReplayEvent> events;
@@ -131,6 +132,7 @@ inline std::string serializeReplay(const ReplayData& data) {
     line("exScore", std::to_string(data.exScore));
     line("maxCombo", std::to_string(data.maxCombo));
     line("cleared", data.cleared ? "1" : "0");
+    line("missCount", std::to_string(data.missCount));
     for (std::size_t i = 0; i < data.judgements.size(); ++i)
         line(("judge" + std::to_string(i)).c_str(), std::to_string(data.judgements[i]));
     line("savedAt", std::to_string(data.savedAt));
@@ -179,6 +181,7 @@ inline std::optional<ReplayData> parseReplay(std::string_view text) {
     int cleared = 0;
     number("cleared", cleared);
     data.cleared = cleared != 0;
+    if (header.find("missCount") != header.end()) number("missCount", data.missCount);
     for (std::size_t i = 0; i < data.judgements.size(); ++i) number(("judge" + std::to_string(i)).c_str(), data.judgements[i]);
     number("savedAt", data.savedAt);
     std::size_t count = 0;
@@ -245,8 +248,19 @@ private:
     std::size_t next_{};
 };
 
-// The two replays kept per chart.
-enum class ReplaySlot { Best, Last };
+// The four replays kept per chart, each replaced by its own measure: the best EX score, the latest
+// play, the fewest misses and the longest combo. The order is the skins' replay slots 1 to 4.
+enum class ReplaySlot { Best, Last, FewestMisses, LongestCombo };
+inline constexpr std::size_t replaySlotCount = 4;
+using ReplaySlots = std::array<bool, replaySlotCount>; // which slots a chart has
+
+// The slot the select screen moves to: the next one the chart has, or simply the next when it has none.
+inline ReplaySlot nextReplaySlot(ReplaySlot from, const ReplaySlots& available) noexcept {
+    const auto at = static_cast<std::size_t>(from);
+    for (std::size_t step = 1; step <= replaySlotCount; ++step)
+        if (available[(at + step) % replaySlotCount]) return static_cast<ReplaySlot>((at + step) % replaySlotCount);
+    return static_cast<ReplaySlot>((at + 1) % replaySlotCount);
+}
 
 // One file per chart and slot in a folder beside the play records.
 class ReplayStore {
@@ -262,7 +276,8 @@ public:
             hash ^= static_cast<std::uint16_t>(ch);
             hash *= 1099511628211ull;
         }
-        return directory_ / (std::to_wstring(hash) + (slot == ReplaySlot::Best ? L"-best.smreplay" : L"-last.smreplay"));
+        constexpr std::array<const wchar_t*, replaySlotCount> suffixes{L"-best", L"-last", L"-bp", L"-combo"};
+        return directory_ / (std::to_wstring(hash) + suffixes[static_cast<std::size_t>(slot)] + L".smreplay");
     }
     // Nothing for a missing or damaged file, or one that belongs to another chart.
     std::optional<ReplayData> load(const std::wstring& chartKey, ReplaySlot slot) const {
@@ -278,28 +293,36 @@ public:
         if (!data || data->chartKey != chartKey) return std::nullopt;
         return data;
     }
-    // Keeps a finished play as the latest one, and as the best one when its EX score is higher than the
-    // best kept so far (or equal, and it cleared where that one did not). False if a write failed.
+    // Keeps a finished play as the latest one, and in each other slot where it beats the replay kept
+    // there: a higher EX score, fewer misses or a longer combo (or an equal one that cleared where the
+    // kept one did not). False if a write failed.
     bool saveFinished(const ReplayData& data) {
         if (directory_.empty() || data.chartKey.empty()) return false;
         known_.erase(data.chartKey);
         bool saved = write(file(data.chartKey, ReplaySlot::Last), data);
-        const auto best = load(data.chartKey, ReplaySlot::Best);
-        if (!best || data.exScore > best->exScore || (data.exScore == best->exScore && data.cleared && !best->cleared))
-            saved = write(file(data.chartKey, ReplaySlot::Best), data) && saved;
+        // gain: how much better this play is than the kept one by the slot's measure.
+        const auto keep = [&](ReplaySlot slot, auto gain) {
+            const auto kept = load(data.chartKey, slot);
+            if (!kept || gain(*kept) > 0 || (gain(*kept) == 0 && data.cleared && !kept->cleared))
+                saved = write(file(data.chartKey, slot), data) && saved;
+        };
+        keep(ReplaySlot::Best, [&](const ReplayData& kept) { return data.exScore - kept.exScore; });
+        keep(ReplaySlot::FewestMisses, [&](const ReplayData& kept) { return kept.missCount - data.missCount; });
+        keep(ReplaySlot::LongestCombo, [&](const ReplayData& kept) { return data.maxCombo - kept.maxCombo; });
         return saved;
     }
     // Whether the chart has a replay file. The answer is remembered, since the select screen asks every frame.
     bool exists(const std::wstring& chartKey) {
-        const auto slots=availableSlots(chartKey);
-        return slots[0]||slots[1];
+        const auto slots = availableSlots(chartKey);
+        return std::find(slots.begin(), slots.end(), true) != slots.end();
     }
-    std::array<bool,2> availableSlots(const std::wstring& chartKey) {
+    ReplaySlots availableSlots(const std::wstring& chartKey) {
         if (directory_.empty() || chartKey.empty()) return {};
         if (const auto found = known_.find(chartKey); found != known_.end()) return found->second;
+        ReplaySlots found{};
         std::error_code ec;
-        const std::array found{std::filesystem::is_regular_file(file(chartKey, ReplaySlot::Best), ec),
-            std::filesystem::is_regular_file(file(chartKey, ReplaySlot::Last), ec)};
+        for (std::size_t slot = 0; slot < replaySlotCount; ++slot)
+            found[slot] = std::filesystem::is_regular_file(file(chartKey, static_cast<ReplaySlot>(slot)), ec);
         known_.emplace(chartKey, found);
         return found;
     }
@@ -322,7 +345,7 @@ private:
         return false;
     }
     std::filesystem::path directory_;
-    std::unordered_map<std::wstring, std::array<bool,2>> known_;
+    std::unordered_map<std::wstring, ReplaySlots> known_;
 };
 
 } // namespace bms

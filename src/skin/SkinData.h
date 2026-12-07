@@ -63,7 +63,7 @@ struct BeatorajaPlayState {
     // Select screen: the highlighted bar's type (BeatorajaSelectBar::type, -1 elsewhere) and its lamp (0..10).
     int selectBar=-1,selectLamp=-1,selectPanel{},selectReplaySlot=-1;
     unsigned courseOptions{};
-    bool stageFile{},backBmp{},banner{},secondReplay{},selectPlayable{},songDocument{};
+    bool stageFile{},backBmp{},banner{},secondReplay{},thirdReplay{},fourthReplay{},selectPlayable{},songDocument{};
     bool operator==(const BeatorajaPlayState&) const = default;
 };
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;

@@ -1329,7 +1329,7 @@ int wmain(int argc,wchar_t** argv) try {
         require(effector.buttonState(170)==1&&effector.buttonState(175)==0&&effector.buttonState(185)==0&&
             effector.buttonState(220)==0&&SelectFrame::clickableButton(177)&&SelectFrame::clickableButton(190)&&
             SelectFrame::clickableButton(180)&&!SelectFrame::clickableButton(182)&&SelectFrame::clickableButton(185)&&effector.text(50)==L"title"&&effector.text(101)==L"LANE"&&
-            effector.text(111)==L"ON"&&effector.text(104).empty()&&effector.text(81)==L"BEST+LAST","skin selector");
+            effector.text(111)==L"ON"&&effector.text(104).empty()&&effector.text(81)==L"4 SLOTS","skin selector");
     }
     {
         SelectFrame equalizer;

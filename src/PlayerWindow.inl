@@ -148,6 +148,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         rebuildSongRows(preferred);gLibraryIndexStatus=gLibrarySources.roots.empty()?L"곡 폴더: (없음) · SETTINGS > SYSTEM > Song Library에서 등록하거나 폴더를 창에 끌어다 놓으세요.":update->warnings.empty()?L"곡 라이브러리 확인 완료":update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;
     }
     case WM_COURSE_NEXT: startCourseStage();return 0;
+    case WM_SCREENSHOT_DONE:
+        setStatus(wParam ? L"스크린샷 저장: " + gScreenshot.path().wstring() : std::wstring(L"스크린샷을 저장하지 못했습니다."));
+        // Skins show no status line, so say it with a sound too; never over a song.
+        if (wParam && !gPlaying && !gLoading) triggerSystemSound(bms::SystemSound::OptionChange);
+        return 0;
     case WM_PLAY_CHART_READY: acceptPlaybackChart(static_cast<std::uintptr_t>(wParam));return 0;
     case WM_AUTO_JUDGE_SUGGEST: {
         const int current = gTimingOffsets.judgeMs, suggested = gAutoJudgeSuggestion;
@@ -747,6 +752,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_DESTROY:
         savePlayAdjustments();
         gTableRefresh.stop();saveLibraryNavigation();gSongIndexWorker.cancel();
+        gScreenshot.wait(); // before GDI+ shuts down
         KillTimer(window,ID_CONTROLLER_POLL);gController.reconnect(nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         unloadSkinSelection();
