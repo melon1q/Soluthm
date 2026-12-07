@@ -424,6 +424,27 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
               program.lua->evaluate(properties.conditions[1])==SkinValue(true),"read-only state available to Lua callbacks");
         program.lua->endFrame();
 
+        write(root / L"observe.luaskin", R"(
+            if not skin_config then return {type=0} end
+            local timers = require("timer_util")
+            return {text={{id="label",constantText="x"}},
+                    destination={{id="label",timer=timers.timer_observe_boolean(function() return true end),
+                                  dst={{w=100,h=20}}}}}
+        )");
+        const auto observed=beatoraja::convert(root / L"observe.luaskin");
+        check(bool(observed.loaded),"load observed timer fixture");
+        const auto& observedPackage=*observed.loaded.package;
+        const auto startedAt=[&](double sceneSeconds) {
+            observedPackage.lua->beginFrame(&state.snapshot(),sceneSeconds,{-1,-1,-1});
+            const auto value=observedPackage.lua->evaluate(
+                observedPackage.screens.at(ScreenKind::Play).elements.front().lua->timer);
+            observedPackage.lua->endFrame();
+            return value;
+        };
+        check(startedAt(5)==SkinValue(std::int64_t{5000000})&&startedAt(6)==SkinValue(std::int64_t{5000000}),
+              "observed timer keeps its start");
+        check(startedAt(0.5)==SkinValue(std::int64_t{500000}),"observed timer restarts with the scene clock");
+
         write(root / L"busy.luaskin", R"(while true do end)");
         const auto busy=beatoraja::convert(root / L"busy.luaskin");
         check(!busy.loaded&&busy.loaded.error->code==ErrorCode::LimitExceeded,"Lua load instruction limit");

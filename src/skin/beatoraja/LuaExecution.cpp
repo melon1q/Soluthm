@@ -714,8 +714,11 @@ private:
             lua_call(state,0,1);
             const bool on=lua_toboolean(state,-1)!=0;
             auto value=lua_tointeger(state,lua_upvalueindex(2));
+            const auto current=self(state).nowMicros();
+            // A start later than now is from before the scene clock restarted (the screen was entered again, as after
+            // a song): latch it anew, or the element would stay hidden until the clock caught up.
             if(!on)value=timerOff;
-            else if(value==timerOff)value=self(state).nowMicros();
+            else if(value==timerOff||value>current)value=current;
             lua_pushinteger(state,value);lua_copy(state,-1,lua_upvalueindex(2));
             return 1;
         },2);
