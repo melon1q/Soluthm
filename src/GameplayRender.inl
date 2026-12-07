@@ -693,7 +693,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     skinGuides=skinDrawsKeyGuides(bms::gearModeIndex(chart.mode));
 #endif
-    if (!skinGuides && keyGuideVisible((gPlayhead - (gPractice.enabled ? gPractice.startSeconds : 0)) / playbackTimingScale())) {
+    if (!skinGuides && keyGuideVisible((gPlayhead - (gPractice.enabled ? gPractice.playFromSeconds() : 0)) / playbackTimingScale())) {
         for (int lane = 0; lane < layout.laneCount(); ++lane) {
             if(layout.width(lane)==0)continue;
             const std::wstring label = keyName(laneKey(lane));

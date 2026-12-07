@@ -27,7 +27,7 @@ inline double rankPercent(const Chart& chart,double time) {
 }
 inline JudgementWindows chartJudgementWindows(const Chart& chart,double time,JudgementProfile profile) {
     auto w=judgementWindows(profile);
-    const double factor=rankPercent(chart,time)/75.0*(chart.halfJudgement?.5:1);
+    const double factor=rankPercent(chart,time)/75.0*(chart.halfJudgement?.5:1)*chart.judgeScale;
     w.pGreatMs*=factor;w.greatMs*=factor;w.goodMs*=factor;w.badMs*=factor;
     return w;
 }
@@ -50,10 +50,10 @@ inline bool usesOfficialLane(const Chart& chart,int lane) {
 }
 inline double laneBadMilliseconds(const Chart& chart,double time,int lane,bool slow,JudgementProfile profile) {
     if(!usesOfficialLane(chart,lane))return chartJudgementWindows(chart,time,profile).badMs;
-    const auto& w=officialJudgeWindow(chart.rank);return slow?w.badSlow:w.badFast;
+    const auto& w=officialJudgeWindow(chart.rank);return (slow?w.badSlow:w.badFast)*chart.judgeScale;
 }
 inline std::optional<TimingJudgement> judgeLaneOffset(const Chart& chart,double time,int lane,double seconds,JudgementProfile profile) {
-    if(usesOfficialLane(chart,lane))return judgeOfficialMilliseconds(seconds*1000,chart.rank);
+    if(usesOfficialLane(chart,lane))return judgeOfficialMilliseconds(seconds*1000/chart.judgeScale,chart.rank);
     const auto grade=judgeChartOffset(chart,time,seconds,profile);
     return grade==TimingJudgement::Poor?std::nullopt:std::optional{grade};
 }

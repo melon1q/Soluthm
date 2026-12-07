@@ -55,6 +55,19 @@ inline const wchar_t* grooveGaugeModeName(GrooveGaugeMode mode) noexcept {
     }
 }
 
+// The groove gauge that looks like a beatoraja gauge kind; the class gauges are drawn as hard gauges.
+inline constexpr GrooveGaugeMode grooveModeFor(soluthm::independent_gauge::Kind kind) noexcept {
+    using soluthm::independent_gauge::Kind;
+    switch(kind) {
+    case Kind::AssistEasy: return GrooveGaugeMode::AssistEasy;
+    case Kind::Easy: return GrooveGaugeMode::Easy;
+    case Kind::Normal: return GrooveGaugeMode::Normal;
+    case Kind::Hard: case Kind::Class: return GrooveGaugeMode::Hard;
+    case Kind::Hazard: return GrooveGaugeMode::Hazard;
+    default: return GrooveGaugeMode::ExHard;
+    }
+}
+
 class GrooveGauge {
     double value_ = 20.0;
     size_t noteCount_{};
@@ -103,6 +116,17 @@ public:
         mode_ = mode;
         reset();
     }
+    // beatoraja practice: any of the nine gauges of any category, from a chosen value. configure() drops it.
+    void configurePractice(size_t noteCount, soluthm::independent_gauge::Kind kind,
+        soluthm::independent_gauge::Profile profile, double total, double startValue) {
+        using namespace soluthm::independent_gauge;
+        configure(noteCount, grooveModeFor(kind), total);
+        compatActive_ = compat_.configure(profile, total_, noteCount_) && compatShift_.configure(kind, Mode::None, Kind::AssistEasy);
+        if (!compatActive_) return;
+        compat_.setValue(kind, static_cast<float>(startValue));
+        compatShift_.update(compat_);
+    }
+    bool practiceKind(soluthm::independent_gauge::Kind kind) const { return compatActive_ && compatShift_.current() == kind; }
     void configureAuthored(std::wstring level,std::wstring extra) {
         // Published nanasigroove 1.552 compatibility table. Older 1.2x
         // releases interpret these aliases differently.

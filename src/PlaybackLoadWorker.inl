@@ -29,7 +29,9 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 if(!gBgaVideos.declared()&&!chart->fallbackVideo.empty())gVideoBga.open(chart->fallbackVideo,width,height,true,chart->videoFps);
                 gPlaybackJob.videoMs=PlaybackLoadJob::elapsed(begin);
                 size_t failures{};begin=PlaybackLoadJob::Clock::now();
-                const bool audio=loader->prepare(*chart,gPlaybackJob.error,&gLoadCancelled,true,&failures);
+                std::optional<bms::Chart> practiceChart; // notes outside a practice section sound as BGM
+                if(practiceSettings.enabled){practiceChart=*chart;practiceSettings.apply(*practiceChart);}
+                const bool audio=loader->prepare(practiceChart?*practiceChart:*chart,gPlaybackJob.error,&gLoadCancelled,true,&failures);
                 gPlaybackJob.audioMs=PlaybackLoadJob::elapsed(begin);
                 if(!audio&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"키음 준비에 실패했습니다.";
                 if(failures)gPlaybackJob.partial+=L"디코딩할 수 없는 음원 "+std::to_wstring(failures)+L"개 ";
@@ -38,7 +40,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 gPlaybackJob.rateMs=PlaybackLoadJob::elapsed(begin);
                 begin=PlaybackLoadJob::Clock::now();
                 if(gPlaybackJob.error.empty()&&!gLoadCancelled&&!chart->fallbackVideo.empty()){
-                    if(practiceSettings.enabled)gVideoBga.request(std::max(0.0,practiceSettings.startSeconds-bms::bgaVideoStartSeconds(*chart)),width,height);
+                    if(practiceSettings.enabled)gVideoBga.request(std::max(0.0,practiceSettings.playFromSeconds()-bms::bgaVideoStartSeconds(*chart)),width,height);
                     if(!gBgaVideos.declared()&&!gVideoBga.waitUntilPrepared(&gLoadCancelled))gPlaybackJob.partial+=L"시작 영상 준비 실패 ";
                 }
                 gPlaybackJob.videoMs+=PlaybackLoadJob::elapsed(begin);

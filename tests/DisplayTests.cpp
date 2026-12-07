@@ -718,18 +718,17 @@ int wmain(int argc, wchar_t** argv) {
             const auto recordCount = gPlayRecords.size();
             gPlaying = true; gShowingResult = false; gGrooveGauge.configure(1, GrooveGaugeMode::Hard); gResultScore.reset(1);
             for (int i = 0; i < 20; ++i) showTimingJudgement(TimingJudgement::Poor);
-            require(gPlaying && !gShowingResult, "practice mode ended when its gauge depleted");
-            gActiveChartIndex = gPracticeNotesChartIndex = 0;
-            gPracticeOriginalDuration = gCharts[0].durationSeconds;
+            require(gPlaying && !gShowingResult && gPracticeEndPending, "a depleted practice gauge did not queue the return to the setup");
+            gActiveChartIndex = 0;
             const auto originalCount = gCharts[0].notes.size();
-            gPracticeOriginalNotes = std::move(gCharts[0].notes);
-            gCharts[0].notes = gPractice.notesFor(gPracticeOriginalNotes);
+            applyPracticeChart(0);
             finishPlayback();
+            require(!gShowingResult, "practice showed a result screen");
             require(!std::filesystem::exists(gPlayRecordsFile) && gPlayRecords.size() == recordCount,
                 "practice result modified normal play records");
             restorePracticeNotes();
             require(gCharts[0].notes.size() == originalCount && !gPractice.enabled, "leaving practice lost the full chart");
-            gShowingResult = false; gPlayRecordsFile = savedRecordsFile;
+            gPlaying = false; clearAccuracyRestart(); gShowingResult = false; gPlayRecordsFile = savedRecordsFile;
 
             WNDCLASSW setup{}; setup.lpfnWndProc = practiceSetupProc; setup.hInstance = GetModuleHandleW(nullptr);
             setup.lpszClassName = L"PracticeSetupTest"; RegisterClassW(&setup);
@@ -737,14 +736,14 @@ int wmain(int argc, wchar_t** argv) {
             gPracticeWindow = CreateWindowW(setup.lpszClassName, L"Practice test", WS_POPUP, 0, 0, 600, 370, gWindow, nullptr, setup.hInstance, nullptr);
             require(gPracticeWindow != nullptr, "practice setup window failed");
             SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_RIGHT, 0);
-            require(gPractice.ratePercent == 105, "arrow key did not change practice playback rate");
+            require(std::abs(gPractice.startSeconds - 0.1) < 1e-6, "arrow key did not change the section start");
             SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_DOWN, 0);
-            require(gPracticeCursor == 1, "down arrow did not move to the section start");
-            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_RIGHT, 0);
-            require(gPractice.startSeconds == 1, "section start arrow control failed");
-            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_DOWN, 0);
+            require(gPracticeCursor == PracticeMode::EndTime, "down arrow did not move to the section end");
             SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_LEFT, 0);
-            require(gPractice.endSeconds == 60, "section end arrow control failed");
+            require(std::abs(gPractice.endSeconds - 60.9) < 1e-6, "section end arrow control failed");
+            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_DOWN, 0);
+            SendMessageW(gPracticeWindow, WM_KEYDOWN, VK_RIGHT, 0);
+            require(gPractice.gaugeType == 3, "gauge type arrow control failed");
             SendMessageW(gPracticeWindow, WM_CLOSE, 0, 0);
             require(!gPracticeWindow && IsWindowEnabled(gWindow), "cancel did not restore browse input");
             gTextRaster.clear(); DeleteObject(gPracticeHudFont); gPracticeHudFont = nullptr;

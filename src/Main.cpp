@@ -276,6 +276,7 @@ constexpr UINT WM_RML_SETTINGS_ACTION = WM_APP + 46;
 constexpr UINT WM_ACCURACY_RESTART=WM_APP+47;
 constexpr UINT WM_PLAY_RETRY=WM_APP+112,WM_PLAY_FOCUS_LOST=WM_APP+113,WM_PRACTICE_RETURN=WM_APP+114;
 constexpr UINT WM_SCREENSHOT_DONE=WM_APP+115;
+constexpr UINT WM_PRACTICE_END=WM_APP+116;
 // A result left with key 5 / 7 held starts the chart again: the 5 / 7 pressed on this result screen, and the
 // wait that gives the hold a meaning where leaving has no fade of its own.
 constexpr UINT_PTR ID_RESULT_LEAVE=0xB58C;
@@ -344,7 +345,7 @@ bool gHasPartialLoadCharts{};
 std::wstring gPartialLoadSummary;
 std::array<int, 2> gBrowseSelections{ -1, -1 };
 HWND gHelp{}, gBind{};
-HWND gPracticeWindow{}, gPracticeNext{}, gPracticeBack{};
+HWND gPracticeWindow{};
 HFONT gPracticeHudFont{};
 PracticeMode gPractice;
 // Autoplay (Ctrl+Enter, or the LR2 select button 16): every note is pressed for the player and nothing is
@@ -372,9 +373,15 @@ std::uint64_t gPlayLaneSeed{}, gPlayLayout{};
 std::wstring gReplayNotice;
 bool replaying() { return gReplay != nullptr; }
 PracticePreview gPracticePreview;
-int gPracticeCursor{}, gPracticeNotesChartIndex = -1; // cursor: 0 rate, 1 start, 2 end
-std::vector<bms::Note> gPracticeOriginalNotes;
-double gPracticeOriginalDuration{};
+int gPracticeCursor{}, gPracticeNotesChartIndex = -1; // cursor: a PracticeMode::Row
+// The chart as it was before the practice section was applied to gCharts[gPracticeNotesChartIndex].
+std::optional<bms::Chart> gPracticeOriginalChart;
+// The setup screen's chart and graphs (per chart second: note kinds, judgements, FAST/SLOW).
+std::optional<bms::Chart> gPracticeChart;
+std::wstring gPracticeTitle;
+std::vector<std::array<int,4>> gPracticeNotes;
+std::vector<std::array<int,5>> gPracticeJudges;
+std::vector<std::array<int,8>> gPracticeTimings;
 HWND gResultNext{};
 std::wstring gPracticePresetSection;
 HWND gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
@@ -978,8 +985,10 @@ GrooveGaugeMode gGrooveGaugeMode = GrooveGaugeMode::Normal;
 int gTimingHintCondition=0;
 AccuracyLimit gAccuracyLimit=AccuracyLimit::None;
 bool gAccuracyRestartPending=false;
+// A practice run has ended and the return to its setup is queued (WM_PRACTICE_END).
+bool gPracticeEndPending=false;
 std::uint64_t gPlaybackGeneration=0;
-void clearAccuracyRestart(){gAccuracyRestartPending=false;++gPlaybackGeneration;}
+void clearAccuracyRestart(){gAccuracyRestartPending=false;gPracticeEndPending=false;++gPlaybackGeneration;}
 void requestAccuracyRestart(TimingJudgement grade){
     if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||replaying()||gCourse.running()||!belowAccuracyLimit(gAccuracyLimit,grade))return;
     gAccuracyRestartPending=true;
@@ -987,6 +996,7 @@ void requestAccuracyRestart(TimingJudgement grade){
 }
 // The gauge and judgement profile of the play: the recorded ones while a replay is watched.
 GrooveGaugeMode playGaugeMode() {
+    if (gPractice.enabled) return grooveModeFor(gPractice.gaugeKind()); // the practice setup's gauge
     const auto mode = gReplay ? static_cast<GrooveGaugeMode>(std::clamp(gReplay->gaugeMode, 0, grooveGaugeModeCount - 1)) : gGrooveGaugeMode;
     // A class course has no EASY gauge.
     return gCourse.running() && gCourse.constraints().grade && (mode == GrooveGaugeMode::Easy || mode == GrooveGaugeMode::AssistEasy) ? GrooveGaugeMode::Normal : mode;
@@ -995,6 +1005,7 @@ JudgementProfile playJudgementProfile() {
     return gReplay ? static_cast<JudgementProfile>(std::clamp(gReplay->judgementProfile, 0, 3)) : gJudgementProfile;
 }
 const wchar_t* activeGaugeModeText() {
+    if(gPractice.enabled)return PracticeMode::gaugeTypeName(gPractice.gaugeType);
     if(gGaugeCompatibilityTest && ((gPlaying||gShowingResult)?gGrooveGauge.compatibilityActive():gGrooveGauge.hasCompatibilityOverride()))
         return soluthm::gauge_trial::trialKindName(gGrooveGauge.compatibilityKind());
     return grooveGaugeModeName(playGaugeMode());
@@ -1141,13 +1152,6 @@ bool previewKey(WPARAM);
 void beginPlaybackLoadWorker(const std::filesystem::path&,int,int,PracticeMode);
 void openPracticeSetup(bool keepSettings = false);
 
-std::wstring practiceTime(double seconds) {
-    const int tenths = static_cast<int>(std::lround(std::max(0.0, seconds) * 10));
-    const int minutes = tenths / 600, wholeSeconds = tenths / 10 % 60;
-    return (minutes < 10 ? L"0" : L"") + std::to_wstring(minutes) + L":" +
-        (wholeSeconds < 10 ? L"0" : L"") + std::to_wstring(wholeSeconds) + L"." + std::to_wstring(tenths % 10);
-}
-
 double playbackTimingScale() {return (gPractice.enabled?gPractice.rate():1.0)*gChartOptions.rate*gPlayPitch.speed();}
 // gPlayhead is the "heard" time: the device clock minus the user's audio-latency correction.
 bms::TimingOffsets gTimingOffsets;
@@ -1164,14 +1168,28 @@ bool gAutoJudgeUsedThisPlay{};
 int gAutoJudgeSuggestion{};
 bool gAutoJudgePending{};
 
+// Applies the practice section to the chart about to be played, keeping what it changes for restorePracticeNotes.
+void applyPracticeChart(int index) {
+    auto& chart = gCharts[static_cast<size_t>(index)];
+    gPracticeNotesChartIndex = index;
+    gPracticeOriginalChart = chart;
+    gPractice.apply(chart);
+}
+
 void restorePracticeNotes() {
-    if (gPracticeNotesChartIndex >= 0 && gPracticeNotesChartIndex < static_cast<int>(gCharts.size())) {
+    if (gPracticeOriginalChart && gPracticeNotesChartIndex >= 0 && gPracticeNotesChartIndex < static_cast<int>(gCharts.size())) {
         auto& chart = gCharts[static_cast<size_t>(gPracticeNotesChartIndex)];
-        chart.notes = std::move(gPracticeOriginalNotes);
+        auto& original = *gPracticeOriginalChart;
+        chart.notes = std::move(original.notes);
+        chart.invisible = std::move(original.invisible);
+        chart.mines = std::move(original.mines);
+        chart.bgm = std::move(original.bgm);
+        chart.total = original.total;
+        chart.judgeScale = original.judgeScale;
+        chart.durationSeconds = original.durationSeconds;
         gLr2ChartSummaries.erase(gPracticeNotesChartIndex);
-        chart.durationSeconds = gPracticeOriginalDuration;
     }
-    gPracticeOriginalNotes.clear();
+    gPracticeOriginalChart.reset();
     gPracticeNotesChartIndex = -1;
     gPractice.enabled = false;
 }
@@ -1749,7 +1767,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2, bool mis
     (void)missed;
 #endif
     requestAccuracyRestart(judgement);
-    if (gPlaying && !gAccuracyRestartPending && !gPractice.enabled && !gNoInputBenchmark && gGrooveGauge.depleted()) finishPlayback();
+    if (gPlaying && !gAccuracyRestartPending && !gNoInputBenchmark && gGrooveGauge.depleted()) finishPlayback();
 }
 
 void showHoldJudgement(HoldResult result, int scoreUnits=1) {
@@ -2885,7 +2903,10 @@ void showBrowseView() {
     const bool leavingResult = gShowingResult;
     const bool courseNext = courseLeaving(leavingResult); // the next stage of a course follows this result
     const bool practiceRun = gPractice.enabled && (gPlaying || gShowingResult);
-    if (practiceRun) PostMessageW(gWindow, WM_PRACTICE_RETURN, 0, 0);
+    if (practiceRun) {
+        gPracticeJudges = gBeatorajaJudgeBuckets; gPracticeTimings = gBeatorajaTimingBuckets; // for the setup's graphs
+        PostMessageW(gWindow, WM_PRACTICE_RETURN, 0, 0);
+    }
     gResultRetryKey = 0;
     if (gWindow) KillTimer(gWindow, ID_RESULT_LEAVE);
     gShowingResult = false;
@@ -3417,7 +3438,7 @@ void drawBenchmarkBadge(HDC dc) {
 void drawPracticeHud(HDC dc,int width) {
     if (!gPractice.enabled) return;
     const std::array<std::wstring, 2> lines{L"배속: " + number(gPractice.rate(), 2) + L"x",
-        L"구간: " + practiceTime(gPractice.startSeconds) + L" ~ " + practiceTime(gPractice.endSeconds)};
+        L"구간: " + PracticeMode::timeText(gPractice.startSeconds) + L" ~ " + PracticeMode::timeText(gPractice.endSeconds)};
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
     static HFONT measuredFont{};
     static std::array<std::wstring, 2> measuredLines;
@@ -3442,146 +3463,7 @@ void drawPracticeHud(HDC dc,int width) {
     }
 }
 
-void previewPracticeRow() {
-    gPracticePreview.select(gPractice.previewStart(gPracticeCursor == 2), gPractice.endSeconds, gPractice.rate());
-}
-
-void movePracticeCursor(int direction) {
-    if (!gPracticeWindow) return;
-    gPracticeCursor = (gPracticeCursor + (direction > 0 ? 1 : 2)) % 3;
-    previewPracticeRow();
-    InvalidateRect(gPracticeWindow, nullptr, FALSE);
-}
-
-// fast (key 4 held): ten seconds, or two rate steps.
-void changePracticeValue(int direction, bool fast) {
-    if (!gPracticeWindow) return;
-    if (gPracticeCursor == 0) gPractice.adjustRate(direction * (fast ? 2 : 1));
-    else gPractice.adjustBoundary(gPracticeCursor == 2, direction * (fast ? 10.0 : 1.0));
-    previewPracticeRow();
-    InvalidateRect(gPracticeWindow, nullptr, FALSE);
-}
-
-void closePracticeSetup(bool start) {
-    if (start && !gSettingsFile.empty() && !gPracticePresetSection.empty()) {
-        WritePrivateProfileStringW(gPracticePresetSection.c_str(), L"Start", std::to_wstring(gPractice.startSeconds).c_str(), gSettingsFile.c_str());
-        WritePrivateProfileStringW(gPracticePresetSection.c_str(), L"End", std::to_wstring(gPractice.endSeconds).c_str(), gSettingsFile.c_str());
-    }
-    if (gPracticeWindow) DestroyWindow(gPracticeWindow);
-    if (start) beginSelectedChart(true);
-    else updateSelection();
-}
-
-void startPracticeFromSetup() {
-    if (gPracticeWindow && gPractice.valid()) closePracticeSetup(true);
-}
-
-// One list: speed, section start, section end. The keys and the scratch move and change it (ControlHost.inl).
-LRESULT CALLBACK practiceSetupProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    static bool previewFailed = false;
-    constexpr int rowTop = 66, rowStep = 50, rowHeight = 44;
-    switch (message) {
-    case WM_CREATE:
-        previewFailed = false;
-        SetTimer(window, 3, 15, nullptr);
-        gPracticeBack = CreateWindowW(L"BUTTON", L"취소 (Esc)", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 32, 276, 180, 38,
-            window, reinterpret_cast<HMENU>(1), nullptr, nullptr);
-        gPracticeNext = CreateWindowW(L"BUTTON", L"연습 시작 (Enter)", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 336, 276, 210, 38,
-            window, reinterpret_cast<HMENU>(2), nullptr, nullptr);
-        for (auto button : {gPracticeBack, gPracticeNext}) SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(gFont), TRUE);
-        return 0;
-    case WM_TIMER:
-        if (wParam == 3) {
-            gPracticePreview.tick(gVolumes[0], gPreviewVolume, static_cast<uint32_t>(gSoundBufferFrames));
-            const bool failed = gPracticePreview.failed();
-            if (previewFailed != failed) {
-                previewFailed = failed;
-                RECT status{32, 249, 546, 275};
-                InvalidateRect(window, &status, FALSE);
-            }
-        }
-        return 0;
-    case WM_ERASEBKGND: return 1;
-    case WM_PAINT: {
-        PAINTSTRUCT paint{}; const auto dc = BeginPaint(window, &paint);
-        RECT client{}; GetClientRect(window, &client); FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-        drawText(dc, L"연습 모드", 32, 24, RGB(255, 255, 255), gFont);
-        const std::array<std::wstring, 3> rows{L"배속   <  " + number(gPractice.rate(), 2) + L"x  >",
-            L"시작   <  " + practiceTime(gPractice.startSeconds) + L"  >",
-            L"종료   <  " + practiceTime(gPractice.endSeconds) + L"  >"};
-        for (int i = 0; i < 3; ++i) {
-            const RECT bounds{32, rowTop + i * rowStep, 546, rowTop + i * rowStep + rowHeight};
-            if (gPracticeCursor == i) FrameRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-            drawTextBody(dc, rows[static_cast<size_t>(i)], bounds, gFont, RGB(255, 255, 255));
-        }
-        drawText(dc, L"↑↓·스크래치 선택   ←→·2번+스크래치 변경   4번: 빠르게   1번: 시작", 32, 225, RGB(220, 220, 220), gSmallFont);
-        if (gPracticePreview.failed())
-            drawText(dc, L"연습 미리듣기를 재생하지 못했습니다.", 32, 251, RGB(255, 170, 150), gSmallFont);
-        EndPaint(window, &paint); return 0;
-    }
-    case WM_KEYDOWN:
-        if (wParam == VK_RETURN) { if (!(lParam & (1LL << 30))) startPracticeFromSetup(); return 0; }
-        if (wParam == VK_ESCAPE) { closePracticeSetup(false); return 0; }
-        if (wParam == VK_UP || wParam == VK_DOWN) movePracticeCursor(wParam == VK_DOWN ? 1 : -1);
-        else if (wParam == VK_LEFT || wParam == VK_RIGHT)
-            changePracticeValue(wParam == VK_RIGHT ? 1 : -1, gControls.held(bms::input::Button::K4));
-        return 0;
-    case WM_LBUTTONDOWN: {
-        const int x = static_cast<short>(LOWORD(lParam)), y = static_cast<short>(HIWORD(lParam));
-        if (y >= rowTop && y < rowTop + 3 * rowStep) {
-            gPracticeCursor = (y - rowTop) / rowStep;
-            if (x < 180 || x > 400) changePracticeValue(x < 180 ? -1 : 1, false);
-            else previewPracticeRow();
-        }
-        InvalidateRect(window, nullptr, FALSE); return 0;
-    }
-    case WM_COMMAND:
-        if (LOWORD(wParam) == 2) { startPracticeFromSetup(); return 0; }
-        if (LOWORD(wParam) == 1) { closePracticeSetup(false); return 0; }
-        break;
-    case WM_CLOSE: closePracticeSetup(false); return 0;
-    case WM_DESTROY:
-        KillTimer(window, 3); gPracticePreview.reset();
-        gPracticeWindow = nullptr; gPracticeBack = gPracticeNext = nullptr;
-        gController.reconnect(gWindow);
-        EnableWindow(gWindow, TRUE); SetActiveWindow(gWindow); focusBrowseInput(); return 0;
-    }
-    return DefWindowProcW(window, message, wParam, lParam);
-}
-
-void openPracticeSetup(bool keepSettings) {
-    if (gLoading || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return;
-    const int index = selectedIndex();
-    if (index < 0 || index >= static_cast<int>(gCharts.size()) || !gCharts[static_cast<size_t>(index)].playable) return;
-    const auto section = L"Practice_" + recordSectionForPath(normalizedRecordPath(gCharts[static_cast<size_t>(index)].path));
-    // Coming back from a run of the same chart keeps its speed, section and row.
-    if (!keepSettings || section != gPracticePresetSection) {
-        gPractice.configure(gCharts[static_cast<size_t>(index)].durationSeconds);
-        gPracticePresetSection = section;
-        if (!gSettingsFile.empty()) {
-            wchar_t start[64]{}, end[64]{};
-            GetPrivateProfileStringW(gPracticePresetSection.c_str(), L"Start", L"0", start, 64, gSettingsFile.c_str());
-            GetPrivateProfileStringW(gPracticePresetSection.c_str(), L"End", L"0", end, 64, gSettingsFile.c_str());
-            gPractice.restoreRange(wcstod(start, nullptr), wcstod(end, nullptr));
-        }
-        gPracticeCursor = 0;
-    }
-    stopBrowseMedia(); gSongPreview.pauseWarmup(true);
-    gPracticePreview.prepare(gCharts[static_cast<size_t>(index)]);
-    previewPracticeRow();
-    WNDCLASSW type{}; type.lpfnWndProc = practiceSetupProc; type.hInstance = GetModuleHandleW(nullptr);
-    type.lpszClassName = L"BmsPlayerPracticeSetup"; type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    type.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)); RegisterClassW(&type);
-    RECT owner{}; GetWindowRect(gWindow, &owner);
-    {   DpiContextScope unaware(DPI_AWARENESS_CONTEXT_UNAWARE);
-        GetWindowRect(gWindow, &owner);   // owner position in the dialog's (unaware) coordinates
-        gPracticeWindow = CreateWindowExW(WS_EX_DLGMODALFRAME, type.lpszClassName, L"연습 모드 설정", WS_POPUP | WS_CAPTION | WS_SYSMENU,
-            std::max(0L, (owner.left + owner.right - 600) / 2), std::max(0L, (owner.top + owner.bottom - 370) / 2), 600, 370,
-            gWindow, nullptr, type.hInstance, nullptr); }
-    if (!gPracticeWindow) return;
-    EnableWindow(gWindow, FALSE); ShowWindow(gPracticeWindow, SW_SHOW); SetFocus(gPracticeWindow);
-    gController.reconnect(gPracticeWindow); // the device is read only by the window in front
-}
+#include "PracticeSetup.inl"
 
 bool shouldRenderGpuFrame() {
     if (gPaused || gGpuLimitPercent >= 100) return true;

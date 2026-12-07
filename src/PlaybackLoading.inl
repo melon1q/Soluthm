@@ -1,4 +1,15 @@
 ﻿// Included after loading worker setup; shares the existing UI-owned engine state.
+// The play's gauge, on the first start and on a restart. Practice uses the gauge its setup chose.
+void configurePlayGauge(const bms::Chart& chart) {
+    if(gPractice.enabled) {
+        const auto count=bms::judgementNoteCount(chart);
+        gGrooveGauge.configurePractice(count,gPractice.gaugeKind(),gPractice.gaugeProfile(),bms::chartTotal(chart,count),gPractice.gaugeValue);
+        return;
+    }
+    bms::configurePlaybackGauge(gGrooveGauge,chart,playGaugeMode(),false);
+    if(gChartOptions.gaugeAuthored&&!gCourse.running())gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
+}
+
 bool prepareSelectedChartData(bool deferred=false) {
     if(gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::PreparingPlay)return false;
     if(!bms::gameplayModeAllowed(gLoadResult.chart)){
@@ -18,9 +29,12 @@ bool prepareSelectedChartData(bool deferred=false) {
     gChartOptions=bms::forcedOptions(playingChart);gAuthoredCoverPercent=0;
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
-    gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption) : gLaneOption;
+    // Practice has its own lane options and never changes the saved ones.
+    gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption) :
+        gPractice.enabled ? PracticeMode::laneChoice(gPractice.option1P) : gLaneOption;
     gPlayLaneSeed = gReplay ? gReplay->laneSeed : gRetry ? gRetry->laneSeed : (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
-    gPlayLaneOption2P = gReplay ? bms::laneOptionFromInt(gReplay->laneOption2P) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption2P) : gLaneOption2P;
+    gPlayLaneOption2P = gReplay ? bms::laneOptionFromInt(gReplay->laneOption2P) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption2P) :
+        gPractice.enabled ? PracticeMode::laneChoice(gPractice.option2P) : gLaneOption2P;
     if (gCourse.running()) { // a class course limits what the lane options may do
         gPlayLaneOption = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption)));
         gPlayLaneOption2P = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption2P)));
@@ -28,6 +42,7 @@ bool prepareSelectedChartData(bool deferred=false) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     loadLr2PlaySkin(playingChart); // after the lane options are decided: the skin's buttons show them
 #endif
+    if (gPractice.enabled) applyPracticeChart(index); // the section and FLIP come before the lane options
     bms::applyLaneOption(playingChart, gPlayLaneOption, gPlayLaneSeed);
     bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
     gPlayLayout = bms::replayLayoutFingerprint(playingChart);
@@ -36,12 +51,6 @@ bool prepareSelectedChartData(bool deferred=false) {
         setStatus(gReplayNotice);
         return false;
     }
-    if (gPractice.enabled) {
-        gPracticeNotesChartIndex = index;
-        gPracticeOriginalDuration = playingChart.durationSeconds;
-        gPracticeOriginalNotes = std::move(playingChart.notes);
-        playingChart.notes = gPractice.notesFor(gPracticeOriginalNotes);
-    }
     rebuildPartialLoadSummary();
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
@@ -49,8 +58,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gFeedback.reset();
     gPlayAbandoned=false;
     resetFailureEnding();
-    bms::configurePlaybackGauge(gGrooveGauge,gCharts[index],playGaugeMode(),gPractice.enabled);
-    if(gChartOptions.gaugeAuthored&&!gCourse.running())gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
+    configurePlayGauge(gCharts[index]);
     courseCarryGauge();
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
@@ -75,7 +83,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gPlayBpmGuide = gPractice.enabled || (gBpmGuide && !gCourse.running() && !gNoInputBenchmark);
     gPlayBpmGuideAssist = gPlayBpmGuide && !gPractice.enabled && !gAutoplay && !gReplay && bms::tempoVaries(playingChart);
     resetReplaySession();
-    gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
+    gPlayhead = gPractice.enabled ? gPractice.playFromSeconds() : 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
     gMissBgaUntil = 0;
@@ -118,7 +126,7 @@ bool startPreparedChart(bool notifyFailure=true) {
         soluthm::crash::setContext(chartContext);soluthm::crash::log(chartContext);
     }
     gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
-    if (!gAudio.startAt(gPractice.enabled ? gPractice.startSeconds : 0, error, playbackTimingScale())) {
+    if (!gAudio.startAt(gPractice.enabled ? gPractice.playFromSeconds() : 0, error, playbackTimingScale())) {
         setStatus(error);
         if(notifyFailure)MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         gPlaybackLoad.fail();gLoading=false;showBrowseView();
@@ -134,7 +142,7 @@ bool startPreparedChart(bool notifyFailure=true) {
     gMeasuredFps = 0;
     gFrameStatistics.reset();
     BMS_PERF_SESSION(executableFolder() / L"BmsPlayer-performance.csv");
-    gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
+    gPlayhead = gPractice.enabled ? gPractice.playFromSeconds() : 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
     updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);

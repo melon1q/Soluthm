@@ -7,7 +7,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
         const unsigned ticks=gHolds[lane].takeGaugeTicks(judgeT);
         if(ticks)changed=true;
         for(unsigned tick=0;tick<ticks;++tick)gGrooveGauge.holdTick(gPressed[lane]);
-        if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return changed;}
+        if(gGrooveGauge.depleted() && !gNoInputBenchmark){finishPlayback();return changed;}
         const HoldResult result=gHolds[lane].update(judgeT,gPressed[lane],currentJudgementWindows().goodMs/1000.0*playbackTimingScale());
         if(result!=HoldResult::None)changed=true;
         resolveHold(lane,result);
@@ -28,7 +28,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
         // Autoplay steps around mines; one inside a long note it must hold, or on a note's own time, is ignored.
         if(n.lane>=0 && n.lane<16 && gPressed[n.lane] && !autoPlayedLane(n.lane)) {
             gGrooveGauge.damage(n.damage);gAudio.trigger(L"00");setJudgement(L"MINE",RGB(255,64,64));
-            if(gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return true;}
+            if(gGrooveGauge.depleted() && !gNoInputBenchmark){finishPlayback();return true;}
         }
     }
     if (gNoInputBenchmark) {
@@ -42,7 +42,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
     // A scratch may have a longer legacy deadline than a following key note.
     // Expire each eligible note independently; advance only over resolved heads.
     const double legacySlow=currentJudgementWindows().badMs;
-    const double minimumSlow=bms::usesOfficialJudgement(chart)?std::min(legacySlow,double(bms::officialJudgeWindow(chart.rank).badSlow)):legacySlow;
+    const double minimumSlow=bms::usesOfficialJudgement(chart)?std::min(legacySlow,bms::officialJudgeWindow(chart.rank).badSlow*chart.judgeScale):legacySlow;
     for(size_t i=gMissScanIndex;i<notes.size() && notes[i].timeSeconds<judgeT-minimumSlow/1000*playbackTimingScale();++i) {
         if(gPractice.enabled&&notes[i].timeSeconds<gPractice.startSeconds){gHit[i]=true;continue;}
         if(!gHit[i] && bms::laneNoteExpired(chart,notes[i],judgeT,playbackTimingScale(),playJudgementProfile())) {
@@ -51,7 +51,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
             lr2JudgeLane(static_cast<std::size_t>(std::max(0,notes[i].lane)));
             showTimingJudgement(TimingJudgement::Poor,2,true);
             if(!gPlaying||gAccuracyRestartPending)return true;
-            if(bms::applyMissedChargeTail(gGrooveGauge,notes[i]) && gGrooveGauge.depleted() && !gPractice.enabled && !gNoInputBenchmark){finishPlayback();return true;}
+            if(bms::applyMissedChargeTail(gGrooveGauge,notes[i]) && gGrooveGauge.depleted() && !gNoInputBenchmark){finishPlayback();return true;}
         }
     }
     while(gMissScanIndex<notes.size() && gHit[gMissScanIndex])++gMissScanIndex;
@@ -104,8 +104,8 @@ void updatePlaybackFrame() {
     sampleLr2ResultGauge();
 #endif
     const int index = gActiveChartIndex;
-    const double endSeconds = gPractice.enabled ? gPractice.endSeconds : gAudio.durationSeconds();
-    if (index < 0 || index >= static_cast<int>(gCharts.size()) || gPlayhead >= endSeconds + 0.25 * (gPractice.enabled ? gPractice.rate() : 1.0)) {
+    const double endSeconds = gPractice.enabled ? gPractice.finishSeconds() : gAudio.durationSeconds() + 0.25;
+    if (index < 0 || index >= static_cast<int>(gCharts.size()) || gPlayhead >= endSeconds) {
         // Steps recorded after this run's last frame, in the final moments of the song, still count.
         if (replaying() && index >= 0 && index < static_cast<int>(gCharts.size()))
             runReplayUntil(gCharts[static_cast<size_t>(index)], std::numeric_limits<double>::infinity());

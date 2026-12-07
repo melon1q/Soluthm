@@ -402,6 +402,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_PLAY_FOCUS_LOST:
         if (gPlaying && !gPaused) stopPlay();
         return 0;
+    case WM_PRACTICE_END:
+        if (gPracticeEndPending && wParam == static_cast<WPARAM>(gPlaybackGeneration)) {
+            gPracticeEndPending = false;
+            if (gPlaying && gPractice.enabled) showBrowseView(); // posts WM_PRACTICE_RETURN
+        }
+        return 0;
     case WM_PRACTICE_RETURN:
         openPracticeSetup(true);
         return 0;

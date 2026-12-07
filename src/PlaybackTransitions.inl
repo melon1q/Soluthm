@@ -89,6 +89,12 @@ void beginFailureEnding() {
 
 void finishPlayback() {
     if (!gPlaying) return; // Finalize scores and capture the frame only once.
+    // beatoraja practice has no result screen: the section's end, an empty gauge and giving up go back to the
+    // setup. Posted, because callers are still walking the chart that leaving restores.
+    if (gPractice.enabled) {
+        if (!gPracticeEndPending) gPracticeEndPending = PostMessageW(gWindow, WM_PRACTICE_END, static_cast<WPARAM>(gPlaybackGeneration), 0) != FALSE;
+        return;
+    }
     beginFailureEnding();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(!lr2PlayEnding())sampleLr2ResultGauge();
@@ -323,7 +329,7 @@ void restartPlayback() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     setSoluthmSkinAnimationPaused(false);
 #endif
-    gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
+    gPlayhead = gPractice.enabled ? gPractice.playFromSeconds() : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene||beatorajaSkinActive()||lr2SlotActive(gLr2ResultFile))gLr2Play.resetTimers(gPlayhead);
     if(gLr2PlayScene&&gLr2GpuFailed&&gCompositionEnabled) {
@@ -337,8 +343,7 @@ void restartPlayback() {
     gFeedback.reset();
     gPlayAbandoned=false;
     resetFailureEnding();
-    bms::configurePlaybackGauge(gGrooveGauge,chart,playGaugeMode(),gPractice.enabled);
-    if(gChartOptions.gaugeAuthored)gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
+    configurePlayGauge(chart);
     gKeyBeams.reset();
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size())) {
         const auto layout=bms::chartLayout(gCharts[gActiveChartIndex],0,68,104);
@@ -373,7 +378,7 @@ void restartPlayback() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     prepareSkinForPlayback();
 #endif
-    if (!gAudio.startAt(gPractice.enabled ? gPractice.startSeconds : 0, error, playbackTimingScale())) {
+    if (!gAudio.startAt(gPractice.enabled ? gPractice.playFromSeconds() : 0, error, playbackTimingScale())) {
         showBrowseView();
         MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         return;

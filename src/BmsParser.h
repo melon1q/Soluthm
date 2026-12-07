@@ -109,6 +109,7 @@ struct Chart {
     bool rankDefaulted = true;
     std::wstring judgementSpec = L"SM-JUDGE-1";
     double extendedRank = -1, total = -1, referenceBpm{}, wavVolume = 100;
+    double judgeScale = 1; // practice JUDGERANK: every judge window is multiplied by it
     LongNoteMode longNoteMode = LongNoteMode::LN;
     std::vector<int> randomSelections;
     // The seeds this parse used for #RANDOM/#SWITCH and for random chart options. A replay parses with

@@ -1,52 +1,86 @@
 #include "PracticeMode.h"
 #include "ResultScore.h"
 #include <iostream>
+#include <map>
 #include <stdexcept>
 
 void require(bool value, const char* text) { if (!value) throw std::runtime_error(text); }
+bool near(double a, double b) { return std::abs(a - b) < 1e-6; }
+
 int main() {
     try {
         PracticeMode practice;
         practice.configure(60);
+        require(practice.startSeconds == 0 && near(practice.endSeconds, 61) && practice.ratePercent == 100 &&
+            practice.gaugeType == 2 && practice.gaugeValue == 20 && practice.valid(), "wrong practice defaults");
         practice.restoreRange(10, 20);
-        require(practice.rate() == 1 && practice.startSeconds == 10 && practice.endSeconds == 20,
-            "saved practice range did not restore at normal speed");
-        require(practice.previewStart(false) == 10 && practice.previewStart(true) == 17,
-            "boundary preview did not use start or final three seconds");
-        practice.restoreRange(19, 20);
-        require(practice.previewStart(true) == 19, "end preview escaped a short selected range");
-        practice.configure(5); practice.restoreRange(10, 20);
-        require(practice.valid() && practice.endSeconds == 6 && practice.startSeconds == 5,
-            "saved range was not clamped to a changed chart duration");
-        practice.configure(60);
-        for (int i = 0; i < 50; ++i) practice.adjustRate(-1);
-        require(practice.rate() == 0.5, "practice rate fell below 0.5x");
-        for (int i = 0; i < 50; ++i) practice.adjustRate(1);
-        require(practice.rate() == 1.5, "practice rate exceeded 1.5x");
-        practice.adjustBoundary(false, 10);
-        practice.adjustBoundary(true, -41);
-        require(practice.valid() && practice.startSeconds == 10 && practice.endSeconds == 20, "practice boundaries are invalid");
-        const std::vector<bms::Note> full{
-            {1, 0, 0, L"01"}, {2, 8, 7, L"02"}, {3, 12, 0, L"03"}, {4, 18, 7, L"04"}, {5, 20, 0, L"05"}
-        };
-        const auto notes = practice.notesFor(full);
-        require(notes.size() == 3 && notes[0].timeSeconds == 10 && notes[0].lengthSeconds == 5 && notes[0].sampleId.empty(),
-            "section start lost a crossing long note or replayed an old keysound");
-        require(notes[1].timeSeconds == 12 && notes[2].lengthSeconds == 2 && full[1].timeSeconds == 8,
-            "section filtering changed the source chart or failed to crop its ending");
-        ResultScore score; score.reset(static_cast<int>(notes.size()));
-        for (const auto& note : notes) {
-            score.apply(TimingJudgement::PGreat, note.longNote() ? 1 : 2);
-            if (note.longNote()) score.apply(TimingJudgement::PGreat, 1);
-        }
-        require(score.value() == 1'000'000, "practice score includes notes outside the selected section");
-        practice.adjustBoundary(false, 1000);
-        require(practice.startSeconds == practice.endSeconds - 1 && practice.valid(), "start crossed end");
-        practice.adjustBoundary(true, -1000);
-        require(practice.valid(), "end crossed start");
+        require(practice.playFromSeconds() == 9 && practice.finishSeconds() == 21, "wrong lead-in or tail");
+        require(practice.previewStart(false) == 10 && practice.previewStart(true) == 17, "wrong preview start");
+
+        practice.adjust(PracticeMode::StartTime, 1, false);
+        require(near(practice.startSeconds, 10.1) && near(practice.endSeconds, 20), "start step is not 0.1 s");
+        for (int i = 0; i < 6; ++i) practice.adjust(PracticeMode::StartTime, 1, true);
+        require(near(practice.startSeconds, 25.1) && near(practice.endSeconds, 26.1), "raising the start did not push the end");
+        for (int i = 0; i < 100; ++i) practice.adjust(PracticeMode::StartTime, 1, true);
+        require(near(practice.startSeconds, 58) && practice.valid(), "start passed the chart's last two seconds");
+        for (int i = 0; i < 100; ++i) practice.adjust(PracticeMode::EndTime, -1, true);
+        require(near(practice.endSeconds, 59), "end crossed the start");
+
+        for (int i = 0; i < 50; ++i) practice.adjust(PracticeMode::Frequency, -1, false);
+        require(practice.ratePercent == 50, "frequency fell below 50");
+        for (int i = 0; i < 50; ++i) practice.adjust(PracticeMode::Frequency, 1, false);
+        require(practice.ratePercent == 200, "frequency exceeded 200");
+        practice.adjust(PracticeMode::GaugeType, -1, false);
+        require(practice.gaugeType == 1, "gauge type did not step back");
+        practice.adjust(PracticeMode::GaugeCategory, 1, false);
+        require(practice.category == 2 && practice.gaugeValue == 30, "category change did not reset the gauge value");
+        practice.gaugeValue = 1; practice.adjust(PracticeMode::GaugeValue, 1, true);
+        require(practice.gaugeValue == 10, "turbo from 1 did not go to 10");
+        require(practice.rows() == PracticeMode::Option2P && practice.nextRow(0, -1) == PracticeMode::Option1P,
+            "single play shows the double play rows");
+        for (int i = 0; i < 10; ++i) practice.adjust(PracticeMode::Option1P, 1, false);
+        require(practice.option1P == 0, "lane option did not wrap");
+
+        // A section [10, 20): outside notes sound as BGM, a long note leaves whole, outside mines vanish.
+        bms::Chart chart;
+        chart.mode = bms::ChartMode::SevenKey;
+        chart.durationSeconds = 60;
+        chart.total = 300;
+        chart.notes = {{1, 0, 0, L"01"}, {2, 8, 7, L"02", L"0A"}, {3, 10, 0, L"03"}, {4, 18, 7, L"04"}, {5, 20, 0, L"05"}, {6, 12, 2, L"06"}};
+        chart.bgm = {{1, L"zz"}};
+        chart.mines = {{1, 5, 1}, {1, 15, 1}};
+        practice.configure(chart);
+        require(practice.chartJudgeRank == 75 && practice.chartTotalValue == 300 && practice.category == 1, "chart defaults are wrong");
+        practice.restoreRange(10, 20);
+        auto section = chart;
+        practice.apply(section);
+        require(section.notes.size() == 2 && section.notes[0].sampleId == L"03" && section.notes[1].sampleId == L"06",
+            "the section did not keep exactly the notes inside it");
+        require(section.bgm.size() == 6 && section.bgm.front().sampleId == L"01" && section.mines.size() == 1,
+            "outside keysounds or mines were handled wrongly");
+        require(near(section.total, 300.0 * 2 / 6), "TOTAL was not scaled to the section for a groove gauge");
+        require(section.judgeScale == 1 && chart.notes.size() == 6, "the chart's own judge rank changed the windows");
+
+        practice.gaugeType = 3; practice.judgeRank = 150;
+        section = chart; practice.apply(section);
+        require(section.total == 300 && near(section.judgeScale, 2), "survival TOTAL or judge rank scale is wrong");
+
+        std::map<std::wstring, std::wstring> saved;
+        practice.option1P = 3;
+        practice.save([&](const wchar_t* key, const std::wstring& value) { if (!value.empty()) saved[key] = value; });
+        require(!saved.contains(L"Total") && saved.contains(L"JudgeRank"), "values following the chart were saved");
+        PracticeMode restored; restored.configure(chart);
+        restored.load([&](const wchar_t* key) { return saved.contains(key) ? saved[key] : std::wstring{}; });
+        require(near(restored.startSeconds, 10) && near(restored.endSeconds, 20) && restored.judgeRank == 150 &&
+            restored.gaugeType == 3 && restored.option1P == 3 && restored.total == 300, "saved settings did not restore");
+
+        bms::Chart dp = chart; dp.mode = bms::ChartMode::FourteenKey; dp.notes = {{1, 12, 0, L"01"}}; dp.mines = {};
+        practice.configure(dp); practice.flip = true; practice.apply(dp);
+        require(practice.rows() == PracticeMode::rowCount && dp.notes[0].lane == 9, "FLIP did not swap the sides");
+
         practice.configure(0);
-        require(practice.valid() && practice.endSeconds == 1, "short chart produced an unusable section");
-        std::cout << "Practice rate bounds, section boundaries, long-note clipping, source preservation and scoring passed.\n";
+        require(practice.valid() && practice.endSeconds == 1 && practice.startLimit() == 0, "short chart produced an unusable section");
+        std::cout << "Practice rows, section conversion, TOTAL, judge rank, FLIP and persistence passed.\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
     return 0;
 }
