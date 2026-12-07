@@ -3168,7 +3168,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         const auto screenData=lr2PlayScreenData(chart);
         auto result=inspectLr2Scene(skinFile,options,&screenData,gLr2PlayWidth,gLr2PlayHeight);
         if(result.scene) {
-            gLr2Play.start=gPractice.enabled?gPractice.startSeconds:0;
+            gLr2Play.start=gPractice.enabled?gPractice.playFromSeconds():0;
             gLr2Play.type=static_cast<int>(*screen);
             gLr2Play.noteCount=static_cast<int>(bms::judgementNoteCount(chart));
             gLr2Play.hasLongNotes=initial.hasLongNotes;
