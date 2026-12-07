@@ -658,17 +658,6 @@ std::shared_ptr<soluthm::skin::BeatorajaSelectList> captureBeatorajaSelectBars(i
 void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,
     const bms::Chart* chart,bool needed,Lr2SelectClock::time_point selectedAt);
 
-int beatorajaSelectGauge() {
-    switch(gGrooveGaugeMode){
-    case GrooveGaugeMode::AssistEasy:return 0;
-    case GrooveGaugeMode::Easy:return 1;
-    case GrooveGaugeMode::Normal:return 2;
-    case GrooveGaugeMode::Hard:return 3;
-    case GrooveGaugeMode::ExHard:return 4;
-    default:return 5;
-    }
-}
-
 void captureBeatorajaSelectRecord(const PlayRecord* record,int notes) {
     using R=soluthm::skin::BeatorajaRate;
     auto& data=gBeatorajaSelectData;
@@ -708,7 +697,7 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     using R=soluthm::skin::BeatorajaRate;
     auto& data=gBeatorajaSelectData;
     state.selectPanel=gLr2SelectPanel;
-    state.gaugeType=beatorajaSelectGauge();
+    state.gaugeType=beatorajaGaugeType(gGrooveGaugeMode);
     state.bgaEnabled=gBgaBrightness>0;
     state.cover=gLaneCoverPercent;
     state.hidden=gLaneHiddenPercent;
@@ -1310,7 +1299,7 @@ void pressBeatorajaSelectButton(int id,bool forward) {
     case 40:{
         constexpr std::array gauges{GrooveGaugeMode::AssistEasy,GrooveGaugeMode::Easy,GrooveGaugeMode::Normal,
             GrooveGaugeMode::Hard,GrooveGaugeMode::ExHard,GrooveGaugeMode::Hazard};
-        const auto next=(static_cast<std::size_t>(beatorajaSelectGauge())+(forward?1:gauges.size()-1))%gauges.size();
+        const auto next=(static_cast<std::size_t>(beatorajaGaugeType(gGrooveGaugeMode))+(forward?1:gauges.size()-1))%gauges.size();
         postSetting(ID_GROOVE_GAUGE,static_cast<int>(gauges[next]));
         break;
     }

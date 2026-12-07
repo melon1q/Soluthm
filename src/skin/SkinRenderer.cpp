@@ -508,6 +508,9 @@ struct SkinRenderer::Impl {
             const int lit=state.gauge>0?std::max(1,int(state.gauge*parts/100.)):0;
             const int kind=std::clamp(state.gaugeType,0,5)*6;
             const auto width=destination.width/parts;
+            // A negative width in the skin (flipX) runs the gauge right to left, as beatoraja does.
+            const auto step=style.flipX?-width:width;
+            if(style.flipX)destination.x+=destination.width-width;
             destination.width=width;
             const auto segment=[&](int slot,float alpha) {
                 const auto& atlas=style.atlases[slot];
@@ -519,7 +522,7 @@ struct SkinRenderer::Impl {
                     segment(kind+(i<=lit?0:2)+below,opacity);
                     if(i==lit)segment(kind+4+below,opacity*float(1-std::abs(std::fmod(sceneAge,style.cycle)*2/style.cycle-1)));
                 }else segment(kind+(i==lit?4:i<lit-decay?0:2)+below,opacity);
-                destination.x+=width;
+                destination.x+=step;
             }
             break;
         }

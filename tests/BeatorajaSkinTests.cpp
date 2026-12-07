@@ -563,6 +563,12 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
         check(beatorajaOption(cleared, 90) == true && beatorajaOption(cleared, 91) == false, "clear option");
         check(beatorajaOption(cleared, 301) == true && beatorajaOption(cleared, 300) == false, "rank option");
         check(beatorajaOption(BeatorajaPlayState{}, 90) == false, "clear option is off outside the result screen");
+        // beatoraja gauge types 0 assist easy .. 5 hazard: 42 groove, 43 hard family, 1046 EX-style gauges.
+        for (int type = 0; type <= 5; ++type) {
+            BeatorajaPlayState gauge; gauge.gaugeType = type;
+            check(beatorajaOption(gauge, 42) == (type <= 2) && beatorajaOption(gauge, 43) == (type >= 3) &&
+                  beatorajaOption(gauge, 1046) == (type != 2 && type != 3), "gauge type options");
+        }
         check(!beatoraja::convert(root / L"result.json").loaded, "result skin is not a play skin");
         check(!beatoraja::convert(root / L"play.json", {}, ScreenKind::Result).loaded, "play skin is not a result skin");
         // Course result (15) loads as a result screen; key config (8) and skin select (9) as select screens.

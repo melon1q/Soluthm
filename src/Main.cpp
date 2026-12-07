@@ -5350,16 +5350,6 @@ soluthm::skin::BeatorajaGraphImage bakeBeatorajaGaugeGraph(std::span<const float
     }
     return {std::move(pixels),width,height,revision};
 }
-int beatorajaGaugeGroup(GrooveGaugeMode mode) noexcept {
-    switch(mode){
-    case GrooveGaugeMode::AssistEasy:return 0;
-    case GrooveGaugeMode::Easy:return 1;
-    case GrooveGaugeMode::Normal:return 2;
-    case GrooveGaugeMode::ExHard:return 4;
-    case GrooveGaugeMode::Death:case GrooveGaugeMode::Hazard:return 5;
-    default:return 3;
-    }
-}
 bool beatorajaResultSkinActive() {return gBeatorajaResultSkin.active();}
 // Course result (beatoraja type 15): takes over after the course's last stage result, fed the course totals.
 bool beatorajaCourseResultShowing() {return gCourseResultShown&&gBeatorajaCourseResultSkin.active();}
@@ -5392,7 +5382,7 @@ void enterBeatorajaResultSkin() {
         auto colors=gBeatorajaResultSkin.beatorajaGaugeGraphColors();
         gBeatorajaResultGauge=colors.empty()?soluthm::skin::BeatorajaGraphImage{}:
             bakeBeatorajaGaugeGraph(std::span<const float>(gLr2Play.gaugeHistory.data(),samples),gGrooveGauge.chartBorder(),
-                beatorajaGaugeGroup(playGaugeMode()),colors,++revision);
+                beatorajaGaugeType(playGaugeMode()),colors,++revision);
     }
     enterBeatorajaResultSkinScreen();
 }
@@ -5759,14 +5749,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 case bms::ChartMode::PopnNine:state.keyMode=4;break;
                 default:break;
                 }
-                switch(playGaugeMode()){
-                case GrooveGaugeMode::AssistEasy:state.gaugeType=0;break;
-                case GrooveGaugeMode::Easy:state.gaugeType=1;break;
-                case GrooveGaugeMode::Normal:state.gaugeType=2;break;
-                case GrooveGaugeMode::ExHard:state.gaugeType=4;break;
-                case GrooveGaugeMode::Death:case GrooveGaugeMode::Hazard:state.gaugeType=5;break;
-                default:state.gaugeType=3;break;
-                }
+                state.gaugeType=beatorajaGaugeType(playGaugeMode());
                 state.difficulty=chart.difficulty;
                 state.autoplay=gAutoplay;state.paused=gPaused;state.replay=replaying();
                 state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();state.bgaEnabled=bgaShownBrightness()>0;
@@ -5882,6 +5865,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.resultRank=std::clamp(8-ninths,0,7);
                 state.resultCleared=cleared;
                 state.autoplay=gAutoplay;state.difficulty=chart.difficulty;
+                state.gaugeType=beatorajaGaugeType(playGaugeMode());
                 provider.setBeatorajaPlay(state);
                 // Best before this play and the difference (beatoraja hides these without a record).
                 const auto& best=gBeatorajaResultBest;

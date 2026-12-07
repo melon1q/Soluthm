@@ -78,8 +78,8 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 40:value=!state.bgaEnabled;break;
     case 41:value=state.bgaEnabled;break;
     case 42:value=state.gaugeType<=2;break;
-    case 43:value=state.gaugeType==3;break;
-    case 1046:value=state.gaugeType>=4;break;
+    case 43:value=state.gaugeType>=3;break;
+    case 1046:value=state.gaugeType==0||state.gaugeType==1||state.gaugeType==4||state.gaugeType==5||state.gaugeType==7||state.gaugeType==8;break;
     case 170:value=!state.hasBga;break;
     case 171:value=state.hasBga;break;
     case 172:value=!state.longNotes;break;

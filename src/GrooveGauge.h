@@ -29,6 +29,18 @@ inline constexpr bool survivalGauge(GrooveGaugeMode mode) noexcept {
 inline constexpr bool hardClearGauge(GrooveGaugeMode mode) noexcept {
     return mode==GrooveGaugeMode::Hard||mode==GrooveGaugeMode::PAttack||mode==GrooveGaugeMode::GAttack;
 }
+// beatoraja's gauge type (0 assist easy .. 5 hazard) for skins. DEATH looks like HAZARD, P.ATTACK and G.ATTACK
+// like HARD (as their clear lamp does).
+inline constexpr int beatorajaGaugeType(GrooveGaugeMode mode) noexcept {
+    switch(mode) {
+    case GrooveGaugeMode::AssistEasy: return 0;
+    case GrooveGaugeMode::Easy: return 1;
+    case GrooveGaugeMode::Normal: return 2;
+    case GrooveGaugeMode::ExHard: return 4;
+    case GrooveGaugeMode::Death: case GrooveGaugeMode::Hazard: return 5;
+    default: return 3;
+    }
+}
 inline const wchar_t* grooveGaugeModeName(GrooveGaugeMode mode) noexcept {
     switch(mode) {
     case GrooveGaugeMode::Easy: return L"EASY";

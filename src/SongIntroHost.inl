@@ -542,6 +542,7 @@ void beginSongEntry(const bms::Chart& chart){
   state.difficulty=chart.difficulty;
   state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
   state.bgaEnabled=gBgaBrightness>0;
+  state.gaugeType=beatorajaGaugeType(playGaugeMode());
   gSongEntryData.setBeatorajaPlay(state);
  }
  if(gSkinApplication.supports(ScreenKind::SongIntro)&&gSkinApplication.hasBox("title",ScreenKind::SongIntro)){

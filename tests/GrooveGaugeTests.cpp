@@ -145,6 +145,8 @@ int main() {
         gauge.damage(.2);require(gauge.depleted(),"G-ATTACK fails below 2 percent");
         require(hardClearGauge(GrooveGaugeMode::PAttack) && hardClearGauge(GrooveGaugeMode::GAttack) && !hardClearGauge(GrooveGaugeMode::Death) &&
             survivalGauge(GrooveGaugeMode::Death),"P/G-ATTACK clear as HARD, DEATH as NORMAL; all are survival gauges");
+        require(beatorajaGaugeType(GrooveGaugeMode::PAttack)==3 && beatorajaGaugeType(GrooveGaugeMode::GAttack)==3 &&
+            beatorajaGaugeType(GrooveGaugeMode::Death)==5 && beatorajaGaugeType(GrooveGaugeMode::ExHard)==4,"skin gauge types");
         // ASSIST EASY, EX-HARD and HAZARD run on the independent gauge bank even without the compatibility trial.
         GrooveGauge bank;
         bank.configure(200, GrooveGaugeMode::ExHard);
