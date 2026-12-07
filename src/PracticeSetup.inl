@@ -59,6 +59,7 @@ void enterPracticeStandby() {
     gAudio.stop();
     clearAccuracyRestart(); // drops a queued end or restart of the run just left
     gPracticeStandby = true;
+    ++gPracticePanelRevision;
     gPaused = false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     setSoluthmSkinAnimationPaused(false);
@@ -99,6 +100,7 @@ void startPracticeRun() {
 void movePracticeCursor(int direction) {
     if (!gPracticeStandby) return;
     gPracticeCursor = gPractice.nextRow(gPracticeCursor, direction);
+    ++gPracticePanelRevision;
     gBgaBackplateDirty = true;
 }
 
@@ -112,6 +114,7 @@ void changePracticeValue(int direction, bool fast) {
     gLr2Play.start = gPlayhead;
 #endif
     configurePlayGauge(gCharts[static_cast<size_t>(index)]); // the gauge on screen follows its rows
+    ++gPracticePanelRevision;
     gBgaBackplateDirty = true;
 }
 
@@ -217,6 +220,56 @@ void drawPracticePanel(HDC dc, const RECT& area, double shownX, double shownY) {
     SetWorldTransform(dc, &transform);
     drawPracticeRows(dc);
     RestoreDC(dc, saved);
+}
+
+// A screen with no BGA box of its own: the wider side of the lanes.
+RECT practiceBesideLanes(int width, int height, int fieldX, int fieldWidth) {
+    const int right = fieldX + fieldWidth;
+    RECT area = width - right >= fieldX ? RECT{right, height / 8, width, height * 7 / 8} : RECT{0, height / 8, fieldX, height * 7 / 8};
+    InflateRect(&area, -width / 100, 0);
+    return area;
+}
+
+// beatoraja skins layer their own art over the BGA (a black plate during practice), so there the setup goes on top
+// of the finished frame. area is in window pixels.
+void drawPracticeOverlay(HDC dc, const RECT& area) {
+    struct Canvas {
+        HDC dc = CreateCompatibleDC(nullptr);
+        HBITMAP bitmap{};
+        HGDIOBJ initial{};
+        uint32_t* pixels{};
+        int width{}, height{};
+        uint64_t revision{}, id{0x5052414354000000ull}; // "PRACT"; the presenter caches sprites by id
+        ~Canvas() { if (initial) SelectObject(dc, initial); if (bitmap) DeleteObject(bitmap); DeleteDC(dc); }
+    };
+    static Canvas canvas;
+    const int width = area.right - area.left, height = area.bottom - area.top;
+    if (width <= 0 || height <= 0 || !canvas.dc) return;
+    const bool resized = width != canvas.width || height != canvas.height;
+    if (resized) {
+        BITMAPINFO info{};
+        info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB};
+        void* bits{};
+        const HBITMAP bitmap = CreateDIBSection(canvas.dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!bitmap) return;
+        const HGDIOBJ replaced = SelectObject(canvas.dc, bitmap);
+        if (!canvas.initial) canvas.initial = replaced;
+        if (canvas.bitmap) DeleteObject(canvas.bitmap);
+        canvas.bitmap = bitmap;
+        canvas.pixels = static_cast<uint32_t*>(bits);
+        canvas.width = width; canvas.height = height;
+    }
+    if (resized || canvas.revision != gPracticePanelRevision) {
+        canvas.revision = gPracticePanelRevision;
+        ++canvas.id;
+        const RECT whole{0, 0, width, height};
+        FillRect(canvas.dc, &whole, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        drawPracticePanel(canvas.dc, whole, 1, 1);
+        GdiFlush();
+        for (size_t i = 0, count = static_cast<size_t>(width) * height; i < count; ++i) canvas.pixels[i] |= 0xff000000u;
+    }
+    if (gGpuFrame) gCompositionPresenter.sprite(canvas.pixels, width, height, area.left, area.top, width, height, canvas.id);
+    else BitBlt(dc, area.left, area.top, width, height, canvas.dc, 0, 0, SRCCOPY);
 }
 
 // beatoraja has the practice option on the select screen only as a way in; the setup itself is the play screen.

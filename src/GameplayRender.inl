@@ -804,6 +804,14 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
     if(lr2Play||beatorajaPlay)gCompositionPresenter.markFrameForegroundBoundary();
     if(upscale)gCompositionPresenter.markOutputOverlayBoundary();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gPracticeStandby&&beatorajaPlayfieldActive()){
+        RECT area=practicePanelViewport();
+        if(area.right-area.left>=gWindowWidth&&area.bottom-area.top>=gWindowHeight)
+            area=practiceBesideLanes(gWindowWidth,gWindowHeight,fieldX,layout.totalWidth());
+        drawPracticeOverlay(dc,area);
+    }
+#endif
     if (gPaused) drawPauseOverlay(dc);
 }
 

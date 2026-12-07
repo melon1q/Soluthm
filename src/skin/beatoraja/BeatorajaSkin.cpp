@@ -1410,8 +1410,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             e.id = "bj-" + std::to_string(index);
             e.z = index;
             const bool bga = !bgaId.empty() && id == bgaId;
+            // A skin may place the BGA a second time for the practice setup (STATE_PRACTICE, 1080).
+            const bool practiceBga = bga && std::any_of(destination[L"op"].array.begin(), destination[L"op"].array.end(),
+                [](const J& op) { return integer(op) == 1080; });
             if (bga) {
-                if (hasBgaViewport) { note("additional BGA destination is not supported"); continue; }
+                if (hasBgaViewport && !practiceBga) { note("additional BGA destination is not supported"); continue; }
                 if (timer != 0||callbacks.timer||!callbacks.conditions.empty()) { note("BGA destination timer or callback is not supported"); continue; }
                 e.id = "play-bga-viewport";
                 e.kind = ElementKind::Box;
@@ -1666,6 +1669,16 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const Frame& first = keyframes.front();
             place(first, e.x, e.y, e.width, e.height);
             if (e.width <= 0 || e.height <= 0) { note("zero-size destination"); continue; }
+            if (practiceBga && hasBgaViewport) {
+                // beatoraja draws its practice setup into this box; the host puts its rows there.
+                for (auto& viewport : screen.elements) if (viewport.id == "play-bga-viewport") {
+                    J rect; rect.type = T::Array;
+                    for (const double v : {e.x, e.y, e.width, e.height}) { J n; n.type = T::Number; n.number = v; rect.array.push_back(n); }
+                    viewport.extensions.type = T::Object;
+                    viewport.extensions.object[L"practiceRect"] = std::move(rect);
+                }
+                continue;
+            }
             if (bga) {
                 if (std::none_of(keyframes.begin(), keyframes.end(), [](const Frame& f) { return f.a > 0; })) { note("invisible BGA destination"); continue; }
                 if (std::any_of(keyframes.begin(), keyframes.end(), [](const Frame& f) { return f.angle != 0; }))

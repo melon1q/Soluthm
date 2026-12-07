@@ -346,6 +346,7 @@ std::array<int, 2> gBrowseSelections{ -1, -1 };
 HWND gHelp{}, gBind{};
 // The loaded practice play is waiting on its setup rows (PracticeSetup.inl); no song is running.
 bool gPracticeStandby{};
+uint64_t gPracticePanelRevision{}; // bumped when the setup rows or their graph change
 HFONT gPracticeHudFont{};
 PracticeMode gPractice;
 // Autoplay (Ctrl+Enter, or the LR2 select button 16): every note is pressed for the player and nothing is
@@ -1158,6 +1159,12 @@ void indexLaneNotes(const bms::Chart&);
 void resetPlayState(const bms::Chart&);
 void restartPlayback();
 void drawPracticePanel(HDC,const RECT&,double,double);
+void drawPracticeOverlay(HDC,const RECT&);
+RECT practiceBesideLanes(int,int,int,int);
+RECT practicePanelViewport();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+bool beatorajaPlayfieldActive();
+#endif
 
 double playbackTimingScale() {return (gPractice.enabled?gPractice.rate():1.0)*gChartOptions.rate*gPlayPitch.speed();}
 // gPlayhead is the "heard" time: the device clock minus the user's audio-latency correction.
@@ -3943,6 +3950,10 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             std::fill_n(pixels, count, 0xff000000u);
             RECT area{0, 0, width, height};
             double shownX = 1, shownY = 1;
+            bool onTop = false; // a beatoraja skin covers this canvas; drawPracticeOverlay shows the setup instead
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+            onTop = beatorajaPlayfieldActive();
+#endif
             if (lr2Revision) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
                 if (gLr2PlayScene) shownX = gLr2PlayScene->bgaAspect(); // the square canvas fills the skin's BGA box
@@ -3951,12 +3962,9 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                 shownX = static_cast<double>(bgaViewport.right - bgaViewport.left) / width;
                 shownY = static_cast<double>(bgaViewport.bottom - bgaViewport.top) / height;
             } else {
-                // A full-screen BGA has no box of its own: use the wider side of the lanes.
-                const int right = fieldX + layout.totalWidth();
-                area = width - right >= fieldX ? RECT{right, height / 8, width, height * 7 / 8} : RECT{0, height / 8, fieldX, height * 7 / 8};
-                InflateRect(&area, -width / 100, 0);
+                area = practiceBesideLanes(width, height, fieldX, layout.totalWidth()); // a full-screen BGA
             }
-            drawPracticePanel(gBgaBackplateDc, area, shownX, shownY);
+            if (!onTop) drawPracticePanel(gBgaBackplateDc, area, shownX, shownY);
             GdiFlush();
             for (size_t i = 0; i < count; ++i) pixels[i] |= 0xff000000u; // GDI leaves alpha at 0
             gBgaBackplateDirty = false;
@@ -5721,7 +5729,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.lift=std::min(0,gJudgeLineOffset); // LIFT only raises, like the note judge line
                 state.timing=gTimingHint;
                 state.loaded=gPlaying&&!gPlaybackLoad.preparing();
-                state.practice=gPractice.enabled;
+                state.practice=gPracticeStandby; // beatoraja STATE_PRACTICE: the setup only, not a run
                 state.judgeRank=static_cast<int>(gJudgementProfile)==3?1:static_cast<int>(gJudgementProfile)==1?3:2; // HARD / EASY / BASIC,NORMAL
                 {
                     const auto& tempos=chartTempoSummary(chart);

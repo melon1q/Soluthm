@@ -35,3 +35,19 @@ RECT playBgaViewport(){
 #endif
  return full;
 }
+// Where a beatoraja skin puts its practice setup (its second, STATE_PRACTICE BGA box), else its BGA box.
+RECT practicePanelViewport(){
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+ using namespace soluthm::skin;
+ if(const auto* screen=gSkinApplication.screenLayout(ScreenKind::Play))for(const auto& e:screen->elements)if(e.id=="play-bga-viewport"){
+  const auto& box=e.extensions[L"practiceRect"].array;
+  if(box.size()!=4)break;
+  const auto view=bms::ui::viewport(gWindowWidth,gWindowHeight,screen->resolution.width,screen->resolution.height);
+  const auto anchors=computeAnchors(screen->elements,screen->resolution);
+  const auto r=bms::ui::mapRect(view,{box[0].number,box[1].number,box[2].number,box[3].number},
+   anchors[static_cast<size_t>(&e-screen->elements.data())]);
+  return RECT{LONG(std::lround(r.x)),LONG(std::lround(r.y)),LONG(std::lround(r.x+r.width)),LONG(std::lround(r.y+r.height))};
+ }
+#endif
+ return playBgaViewport();
+}
