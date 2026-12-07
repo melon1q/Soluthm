@@ -215,6 +215,7 @@ struct SelectFrame {
     // 8 CROSS, 9 RANDOM-EX, 10 S-RANDOM-EX): 1P is button 42 / string 63,
     // 2P is button 43 / string 64. bestLaneOption is the best clear's 1P option.
     int laneOption{},laneOption2P{},bestLaneOption{};
+    int dpOption{}; // bms::DpOption: OFF, FLIP, BATTLE, L-ASSIST (buttons 54 / 56, strings 70 / 69)
     bool autoScratch{},autoScratch2P{}; // buttons 44 / 45 and options 54-57
     float listPosition{};
     bool canScroll{};

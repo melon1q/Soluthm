@@ -718,6 +718,9 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 43: return lr2LaneCell(laneOption2P);
         case 44: return autoScratch?1:0;   // 1P assist
         case 45: return autoScratch2P?1:0; // 2P assist
+        case 54: return dpOption==1?1:0;   // FLIP off / on
+        // LR2 order: OFF, BATTLE, D-BATTLE, SP TO DP, G-BATTLE. Soluthm's BATTLE (and L-ASSIST) is the double one.
+        case 56: return dpOption>=2?2:0;
         // The picture's cells: none, FAVORITE (yellow star), IGNORE (red star).
         case 90: return ignored?2:favorite?1:0;
         case 11: return keyMode;
@@ -749,10 +752,10 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     if(id>=170&&id<=185)return id==skinTab?1:0;
     if(id>=220&&id<220+skinRowSlots)return 0;
     // Replay (19) is a click area drawn at its first cell. Features Soluthm lacks, held at their first
-    // ("none") cell: text viewer, tag reset, 2P and battle options, assist, flip, HS-FIX,
+    // ("none") cell: text viewer, tag reset, 2P options, assist, HS-FIX,
     // turntable side, ghost, replay saving, IR and the course editor.
     // Help (200-206) is a click area too: the host shows Soluthm's own text.
-    if((id>=17&&id<=19)||id==41||id==51||id==54||id==56||id==58||
+    if((id>=17&&id<=19)||id==41||id==51||id==58||
        id==71||id==83||(id>=92&&id<=96)||(id>=200&&id<=206)||id==210||
        (id>=230&&id<=234)||(id>=240&&id<=243)||id==253||(id>=260&&id<=268))
         return 0;
@@ -760,12 +763,12 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||isKeyConfigButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==185||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||
+    return selectPanelButton(id)||isKeyConfigButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==185||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||id==54||id==56||
         id==55||id==57||id==70||id==72||id==73||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
-    return ref==1||ref==30||ref==60||ref==61||ref==62||(ref>=63&&ref<=68)||(ref>=70&&ref<=76)||ref==79||ref==80||ref==81||ref==84||ref==85||
+    return ref==1||ref==30||ref==60||ref==61||ref==62||(ref>=63&&ref<=76)||ref==79||ref==80||ref==81||ref==84||ref==85||
         (ref>=150&&ref<=154)||(ref>=160&&ref<=164); // course stage titles and subtitles
 }
 
@@ -799,8 +802,10 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 81: return L"4 SLOTS"; // Replay saving is fixed: best score, latest, fewest misses and longest combo.
         case 84: return pick(laneOptionState(),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD",L"LIFT",L"SUD+LIFT"});
         case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
+        case 69: return dpOption==2?L"BATTLE":dpOption==3?L"L-ASSIST":L"OFF";
+        case 70: return dpOption==1?L"FLIP":L"OFF";
     }
-    // Flip and ghost for either side: Soluthm has none of them.
+    // Ghost and the rest: Soluthm has none of them.
     return isOptionText(ref)?L"OFF":L"";
 }
 

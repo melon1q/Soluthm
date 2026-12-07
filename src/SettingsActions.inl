@@ -11,6 +11,7 @@ int readSettingValue(int id) {
     case ID_HI_SPEED_FIX: return int(gHiSpeedFix);
     case ID_LANE_OPTION: return int(gLaneOption);
     case ID_LANE_OPTION_2P: return int(gLaneOption2P);
+    case ID_DP_OPTION: return int(gDpOption);
     case ID_SELECT_FPS: return gSelectFrameClock.setting();
     case ID_SKIN_JUDGEMENT_MODE:return gSkinJudgementMode;
     case ID_SKIN_COMBO_MODE:return gSkinComboMode;
@@ -92,6 +93,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_HI_SPEED_FIX: gHiSpeedFix = static_cast<bms::HiSpeedFix>(value); break;
     case ID_LANE_OPTION: gLaneOption = bms::laneOptionFromInt(value); break; // takes effect from the next play
     case ID_LANE_OPTION_2P: gLaneOption2P = bms::laneOptionFromInt(value); break;
+    case ID_DP_OPTION: gDpOption = bms::dpOptionFromInt(value); break;
     case ID_SELECT_FPS: gSelectFrameClock.setFps(value); gSelectMonitorCheck = {}; break;
     case ID_SKIN_JUDGEMENT_MODE:case ID_SKIN_COMBO_MODE:
         value=1;

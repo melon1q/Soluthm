@@ -321,6 +321,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     frame.searchEditing=gLr2SearchEditing;
     frame.laneOption=static_cast<int>(gLaneOption);
     frame.laneOption2P=static_cast<int>(gLaneOption2P);
+    frame.dpOption=static_cast<int>(gDpOption);
     frame.autoScratch=gAutoScratch;frame.autoScratch2P=gAutoScratch2P;
     frame.targetKind=static_cast<int>(gTargetKind);
     frame.targetRate=gDefaultTargetRate;
@@ -707,6 +708,7 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     for(const auto [id,value]:{std::pair{10,gDifficultyFilter},std::pair{11,keyModes[static_cast<std::size_t>(gKeyModeFilter)]},
         std::pair{12,sortModes[static_cast<std::size_t>(gSongSort)]},std::pair{40,state.gaugeType},
         std::pair{42,bms::beatorajaLaneOptionCell(gLaneOption)},std::pair{43,bms::beatorajaLaneOptionCell(gLaneOption2P)},
+        std::pair{54,static_cast<int>(gDpOption)},
         std::pair{55,static_cast<int>(gHiSpeedFix)},std::pair{72,gBgaBrightness<=0?0:gBgaAutoOnly?2:1},
         std::pair{74,gTimingOffsets.judgeMs},std::pair{75,gAutoJudgeMode},
         std::pair{330,int(state.cover>0)},std::pair{331,int(state.lift<0)},std::pair{332,int(state.hidden>0)},
@@ -1119,6 +1121,15 @@ void pressLr2OptionButton(int id,bool increment) {
             postSetting(ID_LANE_OPTION_2P,(static_cast<int>(gLaneOption2P)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
             break;
         case 44: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
+        // LR2 has two buttons for the DP option: FLIP (54) on / off, and BATTLE (56) off, BATTLE, L-ASSIST.
+        case 54: postSetting(ID_DP_OPTION,static_cast<int>(gDpOption==bms::DpOption::Flip?bms::DpOption::Off:bms::DpOption::Flip));break;
+        case 56: {
+            const auto next=gDpOption==bms::DpOption::Battle?(increment?bms::DpOption::LAssist:bms::DpOption::Off):
+                gDpOption==bms::DpOption::LAssist?(increment?bms::DpOption::Off:bms::DpOption::Battle):
+                increment?bms::DpOption::Battle:bms::DpOption::LAssist;
+            postSetting(ID_DP_OPTION,static_cast<int>(next));
+            break;
+        }
         case 45: postSetting(ID_AUTO_SCRATCH_2P,gAutoScratch2P?0:1);break;
         case 90: cycleSelectedFavorite(increment);break;
         case 170: case 171: case 172: case 173: case 174: case 175: case 176: case 177: case 180: case 185: case 190:
@@ -1305,6 +1316,9 @@ void pressBeatorajaSelectButton(int id,bool forward) {
         postSetting(ID_GROOVE_GAUGE,static_cast<int>(gauges[next]));
         break;
     }
+    case 54: // beatoraja: one button over all four
+        postSetting(ID_DP_OPTION,(static_cast<int>(gDpOption)+(forward?1:bms::dpOptionCount-1))%bms::dpOptionCount);
+        break;
     case 302:case 400:
         postSetting(ID_HI_SPEED_FIX,static_cast<int>(gHiSpeedFix==bms::HiSpeedFix::Constant?
             bms::HiSpeedFix::Off:bms::HiSpeedFix::Constant));

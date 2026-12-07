@@ -6,7 +6,7 @@ bool waitingForLr2Play() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gPlaybackJob.active&&gPlaybackJob.applied)return gLr2PlayScene!=nullptr;
     if(!gCompositionEnabled||gLoadResult.index<0||gLoadResult.index>=static_cast<int>(gCharts.size()))return false;
-    const auto screen=lr2PlayScreen(gCharts[gLoadResult.index].mode);
+    const auto screen=lr2PlayScreen(bms::dpPlayMode(gCharts[gLoadResult.index].mode,gPlayDpOption));
     return screen&&lr2SlotActive(lr2PlayFile(*screen));
 #else
     return false;

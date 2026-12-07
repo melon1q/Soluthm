@@ -233,4 +233,80 @@ inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_
     for (auto& mine : chart.mines) if (isPool(mine.lane)) mine.lane = pickFree(mine.timeSeconds, mine.lane);
     return {};
 }
+
+// DP options, as beatoraja's double option (select event 54). Saved in settings and replays: append only.
+//  - FLIP swaps the two sides of a 10K/14K chart, scratches included.
+//  - BATTLE makes a 5K/7K chart 10K/14K by copying the 1P side to 2P as it is (not mirrored); both copies sound.
+//  - L-ASSIST is BATTLE with the scratch notes played as BGM, so neither side has a scratch to turn
+//    (beatoraja's "BATTLE AS").
+// BATTLE and L-ASSIST are assists: such a play is not a record. The lane options come after, on the arranged chart.
+enum class DpOption : int { Off, Flip, Battle, LAssist, Count };
+inline constexpr int dpOptionCount = static_cast<int>(DpOption::Count);
+
+inline DpOption dpOptionFromInt(int value) noexcept {
+    return value >= 0 && value < dpOptionCount ? static_cast<DpOption>(value) : DpOption::Off;
+}
+inline const wchar_t* dpOptionName(DpOption option) noexcept {
+    switch (option) {
+    case DpOption::Flip: return L"FLIP";
+    case DpOption::Battle: return L"BATTLE";
+    case DpOption::LAssist: return L"L-ASSIST";
+    default: return L"OFF";
+    }
+}
+inline bool dpOptionBattle(DpOption option) noexcept { return option == DpOption::Battle || option == DpOption::LAssist; }
+// What the option does on a chart of this mode: OFF where it has nothing to do.
+inline DpOption effectiveDpOption(DpOption option, ChartMode mode) noexcept {
+    if (option == DpOption::Flip) return mode == ChartMode::TenKey || mode == ChartMode::FourteenKey ? option : DpOption::Off;
+    if (dpOptionBattle(option)) return mode == ChartMode::FiveKey || mode == ChartMode::SevenKey ? option : DpOption::Off;
+    return DpOption::Off;
+}
+// The key mode a chart of this mode is played in under the option.
+inline ChartMode dpPlayMode(ChartMode mode, DpOption option) noexcept {
+    if (!dpOptionBattle(effectiveDpOption(option, mode))) return mode;
+    return mode == ChartMode::FiveKey ? ChartMode::TenKey : ChartMode::FourteenKey;
+}
+
+// Arranges a freshly parsed chart, before its sounds are prepared (L-ASSIST adds BGM). Returns what was applied
+// and leaves it in Chart::dpOption.
+inline DpOption applyDpOption(Chart& chart, DpOption option) {
+    const auto applied = effectiveDpOption(option, chart.mode);
+    chart.dpOption = static_cast<int>(applied);
+    if (applied == DpOption::Flip) {
+        const auto swapSide = [](int& lane) { if (lane >= 0 && lane < 16) lane ^= 8; };
+        for (auto& note : chart.notes) swapSide(note.lane);
+        for (auto& hidden : chart.invisible) swapSide(hidden.lane);
+        for (auto& mine : chart.mines) swapSide(mine.lane);
+    } else if (dpOptionBattle(applied)) {
+        const auto earlier = [](const auto& a, const auto& b) { return a.timeSeconds < b.timeSeconds; };
+        chart.mode = dpPlayMode(chart.mode, applied);
+        if (applied == DpOption::LAssist) {
+            // Before the copy, so each scratch sound is queued once. A long note's end sound goes along.
+            std::erase_if(chart.notes, [&chart](const Note& note) {
+                if (note.lane != 0) return false;
+                if (!note.sampleId.empty()) chart.bgm.push_back({note.timeSeconds, note.sampleId});
+                if (note.longNote() && !note.endSampleId.empty())
+                    chart.bgm.push_back({note.timeSeconds + note.lengthSeconds, note.endSampleId});
+                return true;
+            });
+            std::erase_if(chart.mines, [](const MineNote& mine) { return mine.lane == 0; });
+            std::stable_sort(chart.bgm.begin(), chart.bgm.end(), earlier);
+        }
+        const auto copySide = [&earlier](auto& list) {
+            const size_t count = list.size();
+            list.reserve(count * 2);
+            for (size_t i = 0; i < count; ++i) {
+                if (list[i].lane < 0 || list[i].lane >= 8) continue;
+                auto copy = list[i];
+                copy.lane += 8;
+                list.push_back(std::move(copy));
+            }
+            std::stable_sort(list.begin(), list.end(), earlier);
+        };
+        copySide(chart.notes);
+        copySide(chart.invisible);
+        copySide(chart.mines);
+    }
+    return applied;
+}
 } // namespace bms

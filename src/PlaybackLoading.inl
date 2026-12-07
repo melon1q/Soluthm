@@ -30,6 +30,12 @@ bool prepareSelectedChartData(bool deferred=false) {
     appendPartialLoadReason(gLoadResult.chart, gCharts[static_cast<size_t>(index)].partialLoadReason);
     gLoadResult.chart.previewStartSeconds = gCharts[static_cast<size_t>(index)].previewStartSeconds;
     gLoadResult.chart.previewDurationSeconds = gCharts[static_cast<size_t>(index)].previewDurationSeconds;
+    // What the DP option did to the parsed chart (nothing where it has no use). The entry it replaces is kept.
+    gPlayDpOption = bms::dpOptionFromInt(gLoadResult.chart.dpOption);
+    if (gPlayDpOption != bms::DpOption::Off) {
+        gDpLibraryChart = std::move(gCharts[static_cast<size_t>(index)]);
+        gDpLibraryIndex = index;
+    }
     gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
     gLr2ChartSummaries.erase(index);
     auto& playingChart = gCharts[static_cast<size_t>(index)];

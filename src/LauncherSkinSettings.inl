@@ -504,6 +504,7 @@ void createPlayerSettings() {
     settingCheck(page,L"Auto scratch 2P",470,256,220,141,L"Gameplay",L"AutoScratch2P",scratch.empty()||scratch==L"0"?L"0":L"1");
     settingCheck(page,L"Song intro",35,295,220,142,L"Gameplay",L"SongIntro",L"1");
     settingCheck(page,L"Start wait",470,295,220,143,L"Gameplay",L"StartWait",L"1");
+    settingCombo(page,L"DP option",35,334,220,144,L"Gameplay",L"DpOption",L"0",{{0,L"OFF"},{1,L"FLIP"},{2,L"BATTLE"},{3,L"L-ASSIST"}});
 }
 // Validates a beatoraja file for the given screen with the same converter the game uses.
 bool beatorajaSkinReadable(const std::filesystem::path& path,soluthm::skin::ScreenKind screen){

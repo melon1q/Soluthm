@@ -121,6 +121,33 @@ bool playerLaneOptionTests() {
            laneOptionKeys(make(ChartMode::SevenKey, {}), 1).empty() &&
            laneOptionScratch(make(ChartMode::FourteenKey, {}), 1) == 8 && laneOptionScratch(make(ChartMode::SevenKey, {}), 1) == -1,
            "2P lanes per mode");
+    // DP options: FLIP swaps the sides of a DP chart; BATTLE doubles an SP chart; L-ASSIST also takes the scratch away.
+    {
+        auto flipped = make(ChartMode::FourteenKey, {{0, 0}, {1, 1}, {8, 2}, {15, 3}});
+        expect(applyDpOption(flipped, DpOption::Flip) == DpOption::Flip && lanes(flipped) == std::vector<int>{8, 9, 0, 7} &&
+               flipped.mode == ChartMode::FourteenKey && flipped.dpOption == 1, "FLIP swaps the sides, scratches included");
+        const auto sp = make(ChartMode::SevenKey, {{0, 0}, {1, 1}, {7, 1}});
+        auto battle = sp;
+        battle.mines.push_back({2, 2.0, 1.0});
+        expect(applyDpOption(battle, DpOption::Battle) == DpOption::Battle && battle.mode == ChartMode::FourteenKey &&
+               lanes(battle) == std::vector<int>{0, 8, 1, 7, 9, 15} && battle.mines.size() == 2 && battle.mines[1].lane == 10 &&
+               battle.bgm.empty(), "BATTLE copies the 1P side to 2P unmirrored, in time order");
+        auto assisted = sp;
+        assisted.notes[0].sampleId = L"01";
+        assisted.notes[0].endSampleId = L"02";
+        assisted.notes[0].lengthSeconds = 3;
+        expect(applyDpOption(assisted, DpOption::LAssist) == DpOption::LAssist && lanes(assisted) == std::vector<int>{1, 7, 9, 15} &&
+               assisted.bgm.size() == 2 && assisted.bgm[0].sampleId == L"01" && assisted.bgm[1].timeSeconds == 3.0,
+               "L-ASSIST plays the scratch as BGM, once");
+        auto five = make(ChartMode::FiveKey, {{5, 0}});
+        applyDpOption(five, DpOption::Battle);
+        expect(five.mode == ChartMode::TenKey && lanes(five) == std::vector<int>{5, 13}, "5K BATTLE is 10K");
+        auto unchanged = sp;
+        expect(applyDpOption(unchanged, DpOption::Flip) == DpOption::Off && lanes(unchanged) == lanes(sp) &&
+               effectiveDpOption(DpOption::Battle, ChartMode::FourteenKey) == DpOption::Off &&
+               effectiveDpOption(DpOption::Battle, ChartMode::PopnNine) == DpOption::Off &&
+               dpPlayMode(ChartMode::SevenKey, DpOption::Flip) == ChartMode::SevenKey, "options do nothing off their modes");
+    }
     auto dp2 = make(ChartMode::FourteenKey, {{1, 0}, {9, 1}, {8, 2}, {15, 3}});
     applyLaneOption(dp2, LaneOption::Mirror, 1, 1);
     expect(lanes(dp2) == std::vector<int>{1, 15, 8, 9}, "2P MIRROR reverses the 2P keys only");

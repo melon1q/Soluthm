@@ -4,7 +4,8 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     const auto replay=gReplay;
     const auto retry=gRetry;
     const auto pitch=gPlayPitch;
-    gLoadWorker=std::thread([path,width,height,generation,replay,retry,pitch,loader=gAudio.makeSongLoader()]() mutable {
+    const auto dp=gPlayDpOption;
+    gLoadWorker=std::thread([path,width,height,generation,replay,retry,pitch,dp,loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
@@ -21,6 +22,8 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
             if(!bms::gameplayModeAllowed(parsed))gPlaybackJob.error=bms::gameplayModeBlockReason(parsed);
             else if(!parsed.playable)gPlaybackJob.error=parsed.blockReason;
             else if(!gLoadCancelled){
+                // Before publishing: the layout, the skin and the sounds all follow the arranged chart.
+                bms::applyDpOption(parsed,dp);
                 const auto chart=std::make_shared<const bms::Chart>(std::move(parsed));gPlaybackJob.publish(chart);
                 PostMessageW(gWindow,WM_PLAY_CHART_READY,generation,0);
                 begin=PlaybackLoadJob::Clock::now();

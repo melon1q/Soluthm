@@ -299,7 +299,7 @@ constexpr int ID_INTRO_ENABLE=1097;
 constexpr int ID_PREVIEW_START=1099;
 constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_START_WAIT=1296,ID_LANE_OPTION_2P=1297,ID_AUTO_SCRATCH=1298;
 constexpr int ID_AUTO_SCRATCH_2P=1300,ID_BGA_AUTO_ONLY=1301;
-constexpr int ID_BPM_GUIDE=1302,ID_HIDDEN_NOTE=1303,ID_PROCESSED_NOTE=1304;
+constexpr int ID_BPM_GUIDE=1302,ID_HIDDEN_NOTE=1303,ID_PROCESSED_NOTE=1304,ID_DP_OPTION=1305;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -337,6 +337,11 @@ bms::TargetKind gTargetKind{ bms::TargetKind::MyBest };
 bms::LaneOption gLaneOption{ bms::LaneOption::Off }, gPlayLaneOption{ bms::LaneOption::Off };
 // The 2P side's option (10K/14K charts only), set apart like the 1P one.
 bms::LaneOption gLaneOption2P{ bms::LaneOption::Off }, gPlayLaneOption2P{ bms::LaneOption::Off };
+// The DP option: the setting, and what the play uses (as requested until the chart is parsed, then what applied).
+bms::DpOption gDpOption{ bms::DpOption::Off }, gPlayDpOption{ bms::DpOption::Off };
+// The library entry a DP option replaced for the play, put back by restoreDpChart.
+std::optional<bms::Chart> gDpLibraryChart;
+int gDpLibraryIndex = -1;
 bms::course::Run gCourse;                 // the course being played; Idle outside one (CourseHost.inl)
 bms::course::LibraryIndex gCourseLibrary; // library charts by hash, rebuilt with the table levels
 int gDefaultTargetRate{ bms::initialDefaultTargetRate };
@@ -705,7 +710,7 @@ bms::input::LogicalInput gControls;
 bool gStartAwaitsFocus{};
 std::int64_t gStartNotBefore{}; // controlNow() time before which a prepared song does not start
 // What "retry with the same arrangement" carries into the next load.
-struct PlayRetry { std::uint64_t controlSeed{}, optionSeed{}, laneSeed{}; int laneOption{}, laneOption2P{}; };
+struct PlayRetry { std::uint64_t controlSeed{}, optionSeed{}, laneSeed{}; int laneOption{}, laneOption2P{}, dpOption{}; };
 std::optional<PlayRetry> gPendingRetry, gRetry;
 std::int64_t controlNow();
 bool playStartAllowed();
@@ -925,7 +930,7 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist, gPlayPitch.speed() != 1.0};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist || bms::dpOptionBattle(gPlayDpOption), gPlayPitch.speed() != 1.0};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch.
@@ -1229,6 +1234,22 @@ void restorePracticeNotes() {
     gPractice.enabled = false;
 }
 
+// A DP option rearranges (BATTLE: doubles) the entry being played; the library entry goes back on the way out.
+// The checks keep a list that was rebuilt meanwhile as it is.
+void restoreDpChart() {
+    if (gDpLibraryChart && gDpLibraryIndex >= 0 && gDpLibraryIndex < static_cast<int>(gCharts.size())) {
+        auto& chart = gCharts[static_cast<size_t>(gDpLibraryIndex)];
+        if (chart.dpOption != 0 && chart.path == gDpLibraryChart->path) {
+            gDpLibraryChart->partialLoad = chart.partialLoad;
+            gDpLibraryChart->partialLoadReason = chart.partialLoadReason;
+            chart = std::move(*gDpLibraryChart);
+            gLr2ChartSummaries.erase(gDpLibraryIndex);
+        }
+    }
+    gDpLibraryChart.reset();
+    gDpLibraryIndex = -1;
+}
+
 void appendPartialLoadReason(bms::Chart& chart, const std::wstring& reason) {
     if (reason.empty() || chart.partialLoadReason.find(reason) != std::wstring::npos) return;
     if (!chart.partialLoadReason.empty()) chart.partialLoadReason += L" · ";
@@ -1428,6 +1449,7 @@ void loadDisplaySettings() {
     gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, grooveGaugeModeCount - 1));
     gLaneOption = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption", 0, gSettingsFile.c_str())));
     gLaneOption2P = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption2P", 0, gSettingsFile.c_str())));
+    gDpOption = bms::dpOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"DpOption", 0, gSettingsFile.c_str())));
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
     gStartWaitEnabled=GetPrivateProfileIntW(L"Gameplay",L"StartWait",1,gSettingsFile.c_str())!=0;
     gAutoScratch=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch",0,gSettingsFile.c_str())!=0;
@@ -1533,6 +1555,7 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str());
     profile.write(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str());
     profile.write(L"Gameplay", L"LaneOption2P", std::to_wstring(static_cast<int>(gLaneOption2P)).c_str());
+    profile.write(L"Gameplay", L"DpOption", std::to_wstring(static_cast<int>(gDpOption)).c_str());
     profile.write(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str());
     profile.write(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str());
     profile.write(L"Gameplay",L"SongIntroMs",nullptr); // legacy key removed
@@ -1979,6 +2002,8 @@ RecordClearInfo currentClearInfo(bool cleared) {
 
 const PlayRecord* playRecordForChart(size_t chartIndex) {
     if (chartIndex >= gChartRecordKeys.size()) return nullptr;
+    // While BATTLE has doubled the entry, the chart's best score and lamp are not what is being played.
+    if (chartIndex < gCharts.size() && bms::dpOptionBattle(bms::dpOptionFromInt(gCharts[chartIndex].dpOption))) return nullptr;
     return gPlayRecordStore.findPlayed(gChartRecordKeys[chartIndex]);
 }
 
@@ -2006,6 +2031,7 @@ void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     data.laneSeed = gPlayLaneSeed;
     data.laneOption = static_cast<int>(gPlayLaneOption);
     data.laneOption2P = static_cast<int>(gPlayLaneOption2P);
+    data.dpOption = static_cast<int>(gPlayDpOption);
     data.gaugeMode = static_cast<int>(playGaugeMode());
     data.judgementProfile = static_cast<int>(playJudgementProfile());
     data.exScore = gResultScore.exScore();
@@ -2984,6 +3010,7 @@ void showBrowseView() {
     gSongListRenderWindowStart = songListInvalidRenderWindow;
     gSongListRenderWindowSize = 0;
     restorePracticeNotes();
+    restoreDpChart();
     gCapturingBindings = false;
     gCaptureAwaitRelease = false;
     gAudio.releaseSong();
@@ -3046,6 +3073,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     if(direct||selectedIndex()>=0)gSongIndexWorker.cancel();
     if(!direct&&navigateSongFolder())return;
     if (gSettingsWindow || gLoading) return;
+    restoreDpChart();
     const int index = direct ? chartIndex : selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
     if(!bms::gameplayModeAllowed(gCharts[index])){setStatus(bms::gameplayModeBlockReason(gCharts[index]));return;}
@@ -3088,7 +3116,13 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     // Auto scratch needs a scratch lane, and neither a course nor a replay (which plays back recorded keys) may use it.
     const bool assistAllowed = !gAutoplay && !gReplay && !gNoInputBenchmark && !gCourse.running();
     gPlayAutoScratch1P = assistAllowed && gAutoScratch && bms::laneOptionScratch(gCharts[static_cast<size_t>(index)], 0) >= 0;
-    gPlayAutoScratch2P = assistAllowed && gAutoScratch2P && bms::laneOptionScratch(gCharts[static_cast<size_t>(index)], 1) >= 0;
+    // The DP option: a replay or a same-arrangement retry keeps its own, practice has its own FLIP, a class course
+    // plays its charts as written and no course takes a BATTLE.
+    gPlayDpOption = gReplay ? bms::dpOptionFromInt(gReplay->dpOption) : practice || gNoInputBenchmark ? bms::DpOption::Off :
+        gRetry ? bms::dpOptionFromInt(gRetry->dpOption) : gDpOption;
+    if (gCourse.running() && (bms::dpOptionBattle(gPlayDpOption) || gCourse.constraints().grade)) gPlayDpOption = bms::DpOption::Off;
+    gPlayAutoScratch2P = assistAllowed && gAutoScratch2P && (bms::laneOptionScratch(gCharts[static_cast<size_t>(index)], 1) >= 0 ||
+        bms::dpOptionBattle(bms::effectiveDpOption(gPlayDpOption, gCharts[static_cast<size_t>(index)].mode)));
     gPlayAutoScratch = gPlayAutoScratch1P || gPlayAutoScratch2P;
     // A replay and a course run as recorded or authored, at the original pitch.
     gPlayPitch = gReplay || gCourse.running() || gNoInputBenchmark ? PitchSettings{} : gPitch;
@@ -3452,8 +3486,9 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
 // and skins; an LR2 skin shows autoplay through its own option 33 instead).
 void drawBenchmarkBadge(HDC dc) {
     const bool changedSpeed = gPlayPitch.speed() != 1.0;
-    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !changedSpeed)) return;
-    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
+    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !changedSpeed &&
+        !bms::dpOptionBattle(gPlayDpOption))) return;
+    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;

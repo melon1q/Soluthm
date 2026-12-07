@@ -21,6 +21,7 @@ const std::vector<SettingRow>& settingRows() {
         {0,L"Show Hidden Notes",K::Select,ID_HIDDEN_NOTE},
         {0,L"Mark Processed Notes",K::Select,ID_PROCESSED_NOTE},
         {0,L"Lane Option (2P, 10K/14K)",K::Select,ID_LANE_OPTION_2P},
+        {0,L"DP Option (FLIP / BATTLE)",K::Select,ID_DP_OPTION},
         {0,L"Gauge Mode",K::Select,ID_GROOVE_GAUGE},
         {0,L"Accuracy Limit",K::Select,ID_ACCURACY_LIMIT},
         {0,L"FAST / SLOW Display",K::Select,ID_TIMING_HINT},

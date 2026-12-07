@@ -1191,8 +1191,8 @@ int wmain(int argc,wchar_t** argv) try {
         "#SRC_BUTTON,0,0,0,0,0,0,0,0,0,0,57,1,1\n#DST_BUTTON,0,0,100,100,40,20,0,0,255,255,255,0,0,0,0,0,21\n"
         // Judge timing on a 1-pixel placeholder with two cells, plus-only.
         "#SRC_BUTTON,0,0,0,0,1,1,1,2,0,0,74,1,0,1\n#DST_BUTTON,0,0,100,140,40,20,0,255,255,255,255\n"
-        // Flip (Soluthm has none), lane cover off/on and the autoplay launcher.
-        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,54,1,0,0\n#DST_BUTTON,0,0,200,100,40,20,0,255,255,255,255\n"
+        // 2P gauge (Soluthm has none), lane cover off/on and the autoplay launcher.
+        "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,41,1,0,0\n#DST_BUTTON,0,0,200,100,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,46,1,0,0\n#DST_BUTTON,0,0,200,140,40,20,0,255,255,255,255\n"
         "#SRC_BUTTON,0,0,0,0,4,1,2,1,0,0,16,1,0,0\n#DST_BUTTON,0,0,200,180,40,20,0,255,255,255,255\n"
         // 1P key 1 held, the course editor, score saved and BGA off.
@@ -1251,7 +1251,13 @@ int wmain(int argc,wchar_t** argv) try {
     SelectFrame panelState;
     require(panelState.optionText(65)==L"NORMAL"&&panelState.optionText(63)==L"OFF"&&panelState.optionText(1)==L"MY BEST"&&
         panelState.optionText(76)==L"ON"&&panelState.optionText(84)==L"OFF"&&panelState.optionText(60)==L"ALL"&&
-        panelState.optionText(80)==L"OFF"&&panelState.optionText(99).empty()&&!SelectFrame::isOptionText(69),"default panel labels");
+        panelState.optionText(80)==L"OFF"&&panelState.optionText(99).empty()&&panelState.optionText(69)==L"OFF"&&panelState.optionText(70)==L"OFF"&&
+        panelState.buttonState(54)==0&&panelState.buttonState(56)==0&&SelectFrame::clickableButton(54)&&
+        SelectFrame::clickableButton(56),"default panel labels");
+    SelectFrame dpState;dpState.dpOption=1;
+    require(dpState.buttonState(54)==1&&dpState.buttonState(56)==0&&dpState.optionText(70)==L"FLIP","FLIP button");
+    dpState.dpOption=3;
+    require(dpState.buttonState(54)==0&&dpState.buttonState(56)==2&&dpState.optionText(69)==L"L-ASSIST","BATTLE button");
     panelState.gaugeCell=3;panelState.laneCover=10;panelState.keyMode=2;panelState.autoJudge=1;panelState.screenMode=2;
     require(panelState.optionText(65)==L"EASY"&&panelState.optionText(84)==L"SUDDEN"&&panelState.optionText(73)==L"ON"&&
         panelState.optionText(60)==L"7KEYS"&&panelState.optionText(80)==L"SUGGEST"&&panelState.optionText(79)==L"FULLSCREEN",
@@ -1277,7 +1283,7 @@ int wmain(int argc,wchar_t** argv) try {
     panelState.hiSpeedFix=5;
     require(panelState.buttonState(55)==5&&panelState.optionText(74)==L"CONSTANT"&&SelectFrame::clickableButton(55),
         "HI-SPEED FIX button and label");
-    require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(54)&&
+    require(SelectFrame::clickableButton(57)&&SelectFrame::clickableButton(13)&&!SelectFrame::clickableButton(41)&&
         SelectFrame::clickableButton(80)&&!SelectFrame::clickableButton(71),"only connected buttons take clicks");
     {
         // Difficulty filter (10) and target (76/77, string 1, number 13).

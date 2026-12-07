@@ -39,6 +39,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
         for(const auto mode:{GrooveGaugeMode::AssistEasy,GrooveGaugeMode::Easy,GrooveGaugeMode::Normal,GrooveGaugeMode::Hard,GrooveGaugeMode::ExHard,GrooveGaugeMode::Hazard,GrooveGaugeMode::Death,GrooveGaugeMode::PAttack,GrooveGaugeMode::GAttack})
             add(static_cast<int>(mode),grooveGaugeModeName(mode));
     }
+    else if (id == ID_DP_OPTION) { for (int i=0; i<bms::dpOptionCount; ++i) add(i, bms::dpOptionName(bms::dpOptionFromInt(i))); }
     else if (id == ID_LANE_OPTION || id == ID_LANE_OPTION_2P) { for (int i=0; i<bms::laneOptionCount; ++i) add(i, bms::laneOptionName(bms::laneOptionFromInt(i))); }
     else if(id==ID_INTRO_ENABLE||id==ID_START_WAIT||id==ID_AUTO_SCRATCH||id==ID_AUTO_SCRATCH_2P||id==ID_BGA_AUTO_ONLY||id==ID_BPM_GUIDE||id==ID_HIDDEN_NOTE||id==ID_PROCESSED_NOTE){add(0,L"Off");add(1,L"On");}
     else if(id==ID_PREVIEW_START){add(0,L"즉시 자동 시작");add(1,L"프리뷰 자동 시작");add(2,L"수동 시작");}

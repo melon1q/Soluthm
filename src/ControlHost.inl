@@ -122,6 +122,12 @@ void optionChanged(const std::wstring& text) {
     InvalidateRect(gWindow, nullptr, FALSE);
 }
 
+void stepDoubleOption(int direction) {
+    const int next = (static_cast<int>(gDpOption) + (direction > 0 ? 1 : bms::dpOptionCount - 1)) % bms::dpOptionCount;
+    if (postSetting(ID_DP_OPTION, next))
+        optionChanged(std::wstring(L"DP 옵션: ") + bms::dpOptionName(bms::dpOptionFromInt(next)));
+}
+
 void stepLaneOption(bool second, int direction) {
     const int current = static_cast<int>(second ? gLaneOption2P : gLaneOption);
     const int next = (current + (direction > 0 ? 1 : bms::laneOptionCount - 1)) % bms::laneOptionCount;
@@ -345,7 +351,7 @@ void retryPlay(bool sameArrangement) {
     if (sameArrangement) {
         const auto& chart = gCharts[static_cast<std::size_t>(index)];
         same = PlayRetry{chart.controlSeed, chart.optionSeed, gPlayLaneSeed,
-            static_cast<int>(gPlayLaneOption), static_cast<int>(gPlayLaneOption2P)};
+            static_cast<int>(gPlayLaneOption), static_cast<int>(gPlayLaneOption2P), static_cast<int>(gPlayDpOption)};
     }
     gAutoJudgePending = false; // its question would hold up the next play
     showBrowseView();
@@ -393,6 +399,7 @@ void runControlCommands(const bms::input::Commands& commands) {
         case Action::Panel: panel = command.value; break;
         case Action::LaneOption1: stepLaneOption(false, command.value); break;
         case Action::LaneOption2: stepLaneOption(true, command.value); break;
+        case Action::DoubleOption: stepDoubleOption(command.value); break;
         case Action::Target: stepTarget(command.value > 0); break;
         case Action::Gauge: stepGauge(); break;
         case Action::HiSpeedFix: stepHiSpeedFix(); break;

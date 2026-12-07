@@ -46,6 +46,7 @@ Windows 10/11 64비트용 BMS 플레이어입니다. 7+1키가 기본이며 5키
 | --- | --- | --- |
 | START | 1 / 2번 | 1P 배치 다음 / 이전 |
 | START | 3 / 5번 | 게이지 / HI-SPEED FIX |
+| START | 4번 | DP 옵션 (OFF → FLIP → BATTLE → L-ASSIST) |
 | START | 6 / 7번 | 2P 배치 이전 / 다음 |
 | START | 스크래치, ↑ / ↓, 휠 | 타깃 |
 | START + SELECT (또는 숫자 5) | 1 / 3번 | BGA 켜기·끄기 / 자동 판정 조정 |

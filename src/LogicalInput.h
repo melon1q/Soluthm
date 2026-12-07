@@ -28,7 +28,7 @@ enum class Action : std::uint8_t {
     FolderClose, ReplaySlot,
     // Select, START / SELECT held
     Panel, // value: 0 none, 1 START, 2 SELECT, 3 both
-    LaneOption1, LaneOption2, Target, // value: +1 / -1
+    LaneOption1, LaneOption2, Target, DoubleOption, // value: +1 / -1
     Gauge, HiSpeedFix, Bga, AutoAdjust, NoteTiming, // NoteTiming value: +1 / -1
     // Play
     HiSpeed, Cover, // value: +1 / -1 (Cover: +1 covers more)
@@ -206,6 +206,7 @@ private:
                 if (turnsOrArrow(b)) repeating(b, {Action::Target, direction(b) > 0 ? -1 : 1}, now, out);
                 else if (key == 1 || key == 2) out.push_back({Action::LaneOption1, key == 1 ? 1 : -1});
                 else if (key == 3) out.push_back({Action::Gauge, 1});
+                else if (key == 4) out.push_back({Action::DoubleOption, 1}); // beatoraja's DP option key
                 else if (key == 5) out.push_back({Action::HiSpeedFix, 1});
                 else if (key == 6 || key == 7) out.push_back({Action::LaneOption2, key == 7 ? 1 : -1});
             } else if (!select) {

@@ -129,6 +129,8 @@ struct Chart {
     std::unordered_map<std::wstring,std::vector<std::wstring>> sampleGroups;
     double initialBpm{};
     ChartMode mode{ ChartMode::Unknown };
+    // The DP option this loaded chart was arranged with (bms::DpOption in LaneOption.h); 0 for a parsed chart.
+    int dpOption{};
     bool playable{};
     bool partialLoad{};
     bool sharedSampleDefinitions{};

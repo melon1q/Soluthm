@@ -226,7 +226,8 @@ void loadLr2Result() {
   SelectFrame labels;
   labels.laneOption=static_cast<int>(gPlayLaneOption);
   labels.laneOption2P=static_cast<int>(gPlayLaneOption2P);
-  data.optionTexts={{63,labels.optionText(63)},{64,labels.optionText(64)},{69,L"OFF"},{70,L"OFF"}}; // no battle or flip
+  labels.dpOption=static_cast<int>(gPlayDpOption);
+  data.optionTexts={{63,labels.optionText(63)},{64,labels.optionText(64)},{69,labels.optionText(69)},{70,labels.optionText(70)}};
  }
  for(std::size_t grade=0;grade<stats.judgementCounts.size();++grade)
   stats.judgementCounts[grade]=gLr2Play.counts[grade]/2;

@@ -148,6 +148,10 @@ bool handleInternetRankingShortcut(const MSG& message) {
         return true;
     }
     const auto& chart = gCharts[static_cast<size_t>(index)];
+    if (bms::dpOptionBattle(bms::dpOptionFromInt(chart.dpOption))) {
+        MessageBoxW(gWindow, L"BATTLE 플레이는 IR 대상이 아닙니다.", L"Soluthm IR", MB_OK | MB_ICONINFORMATION);
+        return true;
+    }
     IrDialog state;
     if (!gShowingResult && chart.catalogOnly) state.catalogPath = chart.path;
     else state.chart = bms::ir::chartKey(chart, gShowingResult ? gResultScore.noteCount() : bms::chartSummary(chart).judgementNotes);
