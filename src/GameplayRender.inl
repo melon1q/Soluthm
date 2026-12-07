@@ -254,8 +254,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;
         frame.keys=soluthm::skin::lr2::playKeys(state.type);
-        frame.hasBga=gPracticeStandby||!chart.bga.empty()||!chart.fallbackVideo.empty(); // the practice setup uses the box
-        frame.bgaEnabled=(gPracticeStandby||bgaShownBrightness()>0)&&!gLr2PlayScene->disablesBga();
+        frame.hasBga=gPractice.enabled||!chart.bga.empty()||!chart.fallbackVideo.empty(); // the practice setup uses the box
+        frame.bgaEnabled=(gPractice.enabled||bgaShownBrightness()>0)&&!gLr2PlayScene->disablesBga();
         frame.bga=nullptr;
         if(frame.hasBga&&frame.bgaEnabled&&gLr2PlayScene->hasBga()) {
             const auto canvas=playBgaCanvas(canvasWidth,canvasHeight,upscale);
@@ -805,7 +805,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if(lr2Play||beatorajaPlay)gCompositionPresenter.markFrameForegroundBoundary();
     if(upscale)gCompositionPresenter.markOutputOverlayBoundary();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gPracticeStandby&&beatorajaPlayfieldActive()){
+    if(gPractice.enabled&&beatorajaPlayfieldActive()){ // setup and runs alike, as beatoraja
         RECT area=practicePanelViewport();
         if(area.right-area.left>=gWindowWidth&&area.bottom-area.top>=gWindowHeight)
             area=practiceBesideLanes(gWindowWidth,gWindowHeight,fieldX,layout.totalWidth());

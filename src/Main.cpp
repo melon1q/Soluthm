@@ -3876,6 +3876,7 @@ bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
     gBgaBackplateWidth = width;
     gBgaBackplateHeight = height;
     gBgaBackplateDirty = true;
+    ++gPracticePanelRevision; // a new canvas has no practice panel yet
     return true;
 }
 
@@ -3936,13 +3937,21 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         return;
     }
 
-    if (gPracticeStandby) {
-        // The practice setup takes the BGA's place: every renderer already puts this canvas where the BGA goes.
-        const std::array<long, 9> shape{width, height, fieldX, layout.totalWidth(), bgaViewport.left, bgaViewport.top,
-            bgaViewport.right, bgaViewport.bottom, lr2Revision != nullptr};
-        static std::array<long, 9> previousShape{};
-        if (gBgaBackplateDirty || shape != previousShape) {
+    if (gPractice.enabled) {
+        // As in beatoraja, practice never shows the BGA: the setup takes its place, during runs too. Every renderer
+        // already puts this canvas where the BGA goes.
+        bool onTop = false; // a beatoraja skin covers this canvas; drawPracticeOverlay shows the setup instead
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        onTop = beatorajaPlayfieldActive();
+#endif
+        const std::array<long, 11> shape{width, height, fieldX, layout.totalWidth(), bgaViewport.left, bgaViewport.top,
+            bgaViewport.right, bgaViewport.bottom, lr2Revision != nullptr, hybrid, onTop};
+        static std::array<long, 11> previousShape{};
+        static uint64_t paintedRevision = 0;
+        // Not gBgaBackplateDirty: the chart's BGA events set it all through a run.
+        if (shape != previousShape || paintedRevision != gPracticePanelRevision) {
             previousShape = shape;
+            paintedRevision = gPracticePanelRevision;
             gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
             GdiFlush();
             auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
@@ -3950,10 +3959,6 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             std::fill_n(pixels, count, 0xff000000u);
             RECT area{0, 0, width, height};
             double shownX = 1, shownY = 1;
-            bool onTop = false; // a beatoraja skin covers this canvas; drawPracticeOverlay shows the setup instead
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-            onTop = beatorajaPlayfieldActive();
-#endif
             if (lr2Revision) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
                 if (gLr2PlayScene) shownX = gLr2PlayScene->bgaAspect(); // the square canvas fills the skin's BGA box
@@ -4111,7 +4116,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     }
     if(lr2Revision){*lr2Revision=backdropRevision;return;}
     // The setup rows are neither darkened nor shaded by the lanes.
-    const int laneShade = gPracticeStandby ? 0 : 100 - gLaneTransparency;
+    const int laneShade = gPractice.enabled ? 0 : 100 - gLaneTransparency;
     if (hybrid) {
         gCompositionPresenter.setBgaViewport(bgaViewport);
         const auto regions = hybridCpuRegions(width, height, fieldX, layout.totalWidth());
@@ -4134,7 +4139,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             }
         }
         const RECT lane{fieldX, 0, fieldX + layout.totalWidth(), height};
-        const int darkness = !gPracticeStandby && bgaShownBrightness() > 0 ? bgaDarknessShown() : 0;
+        const int darkness = !gPractice.enabled && bgaShownBrightness() > 0 ? bgaDarknessShown() : 0;
         const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
             static_cast<const uint32_t*>(gBgaBackplatePixels);
         gCompositionPresenter.hybridBackground(gpuSource, backgroundGeneration,

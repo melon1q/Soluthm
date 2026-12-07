@@ -42,11 +42,18 @@ RECT practicePanelViewport(){
  if(const auto* screen=gSkinApplication.screenLayout(ScreenKind::Play))for(const auto& e:screen->elements)if(e.id=="play-bga-viewport"){
   const auto& box=e.extensions[L"practiceRect"].array;
   if(box.size()!=4)break;
+  // Drawn every frame of a practice run, and computeAnchors walks every pair of elements: keep the last answer.
+  const std::array<double,7> key{double(reinterpret_cast<std::uintptr_t>(screen)),double(gWindowWidth),double(gWindowHeight),
+   box[0].number,box[1].number,box[2].number,box[3].number};
+  static std::array<double,7> cachedKey{};
+  static RECT cached{};
+  if(key==cachedKey)return cached;
+  cachedKey=key;
   const auto view=bms::ui::viewport(gWindowWidth,gWindowHeight,screen->resolution.width,screen->resolution.height);
   const auto anchors=computeAnchors(screen->elements,screen->resolution);
   const auto r=bms::ui::mapRect(view,{box[0].number,box[1].number,box[2].number,box[3].number},
    anchors[static_cast<size_t>(&e-screen->elements.data())]);
-  return RECT{LONG(std::lround(r.x)),LONG(std::lround(r.y)),LONG(std::lround(r.x+r.width)),LONG(std::lround(r.y+r.height))};
+  return cached=RECT{LONG(std::lround(r.x)),LONG(std::lround(r.y)),LONG(std::lround(r.x+r.width)),LONG(std::lround(r.y+r.height))};
  }
 #endif
  return playBgaViewport();

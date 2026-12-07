@@ -1,6 +1,6 @@
-// Included into Main.cpp: practice on the play screen, as beatoraja does it. The loaded play waits with the setup
-// rows where the BGA goes; key 1 starts a run of the section, and the run's end comes back here without loading
-// again. PracticeMode.h owns the values and rules.
+// Included into Main.cpp: practice on the play screen, as beatoraja does it. The setup rows stay where the BGA goes
+// for the whole practice, which shows no BGA. The loaded play waits on them; key 1 starts a run of the section, and
+// the run's end comes back here without loading again. PracticeMode.h owns the values and rules.
 
 // Notes of each chart second: keys, scratch, long notes, mines.
 std::vector<std::array<int, 4>> practiceNoteBuckets(const bms::Chart& chart) {
