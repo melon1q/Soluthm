@@ -1,17 +1,6 @@
-// Included into Main.cpp: the practice setup screen (beatoraja's practice rows and note graph). It is a
-// borderless window over the game window; PracticeMode.h owns the values and rules.
-
-namespace practice_screen {
-// Layout in a 1280x720 design that is scaled to the window.
-constexpr int width = 1280, height = 720, rowLeft = 48, rowRight = 608, rowTop = 128, rowStep = 38, rowHeight = 34, valueLeft = 300;
-constexpr RECT graph{640, 128, 1232, 540}, backButton{48, 656, 248, 700}, startButton{1032, 656, 1232, 700};
-struct View { double scale; int x, y; };
-View view(HWND window) {
-    RECT client{}; GetClientRect(window, &client);
-    const double scale = std::max(0.1, std::min(client.right / static_cast<double>(width), client.bottom / static_cast<double>(height)));
-    return {scale, static_cast<int>((client.right - width * scale) / 2), static_cast<int>((client.bottom - height * scale) / 2)};
-}
-}
+// Included into Main.cpp: practice on the play screen, as beatoraja does it. The loaded play waits with the setup
+// rows where the BGA goes; key 1 starts a run of the section, and the run's end comes back here without loading
+// again. PracticeMode.h owns the values and rules.
 
 // Notes of each chart second: keys, scratch, long notes, mines.
 std::vector<std::array<int, 4>> practiceNoteBuckets(const bms::Chart& chart) {
@@ -34,85 +23,133 @@ void savePracticeSettings() {
     });
 }
 
-// The song preview follows the section and speed rows; the others stay quiet.
-void previewPracticeRow() {
-    if (gPracticeCursor == PracticeMode::StartTime || gPracticeCursor == PracticeMode::EndTime || gPracticeCursor == PracticeMode::Frequency)
-        gPracticePreview.select(gPractice.previewStart(gPracticeCursor == PracticeMode::EndTime), gPractice.endSeconds, gPractice.rate());
-    else gPracticePreview.stop();
+// A fully parsed chart about to be practised: the rows' defaults, then what was saved for this chart.
+void loadPracticeSetup(const bms::Chart& chart) {
+    gPracticePresetSection = L"Practice_" + recordSectionForPath(normalizedRecordPath(chart.path));
+    gPracticeTitle = chart.title + (chart.subtitle.empty() ? L"" : L"  " + chart.subtitle);
+    gPracticeNotes = practiceNoteBuckets(chart);
+    gPracticeJudges.clear(); gPracticeTimings.clear();
+    gPractice.configure(chart);
+    gPractice.enabled = true;
+    if (!gSettingsFile.empty()) gPractice.load([](const wchar_t* key) {
+        wchar_t value[64]{};
+        GetPrivateProfileStringW(gPracticePresetSection.c_str(), key, L"", value, 64, gSettingsFile.c_str());
+        return std::wstring(value);
+    });
+    gPracticeCursor = 0;
+}
+
+// The chart for one run: the section and FLIP, then the practice lane options with a new arrangement.
+void armPracticeRun(int index) {
+    applyPracticeChart(index);
+    auto& chart = gCharts[static_cast<size_t>(index)];
+    gPlayLaneOption = PracticeMode::laneChoice(gPractice.option1P);
+    gPlayLaneOption2P = PracticeMode::laneChoice(gPractice.option2P);
+    gPlayLaneSeed = (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
+    bms::applyLaneOption(chart, gPlayLaneOption, gPlayLaneSeed);
+    bms::applyLaneOption(chart, gPlayLaneOption2P, gPlayLaneSeed, 1);
+    gPlayLayout = bms::replayLayoutFingerprint(chart);
+    indexLaneNotes(chart);
+}
+
+// Shows the setup on the play screen: after loading, and again when a run ends. The song stays loaded.
+void enterPracticeStandby() {
+    const int index = gActiveChartIndex;
+    if (!gPlaying || !gPractice.enabled || index < 0 || index >= static_cast<int>(gCharts.size())) return;
+    gAudio.stop();
+    clearAccuracyRestart(); // drops a queued end or restart of the run just left
+    gPracticeStandby = true;
+    gPaused = false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    setSoluthmSkinAnimationPaused(false);
+#endif
+    showPracticeChart(index); // the whole chart again, so the lanes show what follows START
+    indexLaneNotes(gCharts[static_cast<size_t>(index)]);
+    resetPlayState(gCharts[static_cast<size_t>(index)]);
+    gFramePacer.reset(gTargetFps);
+    SetFocus(gWindow);
+    InvalidateRect(gWindow, nullptr, FALSE);
+}
+
+// A run is over (section end, empty gauge, giving up): keep its judgement graphs and show the setup.
+void endPracticeRun() {
+    if (!gPlaying || !gPractice.enabled || gPracticeStandby) return;
+    gPracticeJudges = gBeatorajaJudgeBuckets;
+    gPracticeTimings = gBeatorajaTimingBuckets;
+    enterPracticeStandby();
+}
+
+// Key 1: play the section as the rows are set.
+void startPracticeRun() {
+    const int index = gActiveChartIndex;
+    if (!gPracticeStandby || !gPlaying || !gPractice.valid() || index < 0 || index >= static_cast<int>(gCharts.size())) return;
+    savePracticeSettings();
+    gPracticeStandby = false;
+    armPracticeRun(index);
+    gAudio.stop();
+    gAudio.rescheduleSong(gCharts[static_cast<size_t>(index)]); // notes outside the section now sound as BGM
+    restartPlayback(); // prepares FREQUENCY and starts one second before the section
+    if (!gPlaying) return;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    emitSoluthmSkinEvent("play.start");
+#endif
+    triggerSystemSound(bms::SystemSound::PlayReady);
 }
 
 void movePracticeCursor(int direction) {
-    if (!gPracticeWindow) return;
+    if (!gPracticeStandby) return;
     gPracticeCursor = gPractice.nextRow(gPracticeCursor, direction);
-    previewPracticeRow();
-    InvalidateRect(gPracticeWindow, nullptr, FALSE);
+    gBgaBackplateDirty = true;
 }
 
 // fast (key 4 held): beatoraja's turbo steps.
 void changePracticeValue(int direction, bool fast) {
-    if (!gPracticeWindow) return;
+    const int index = gActiveChartIndex;
+    if (!gPracticeStandby || index < 0 || index >= static_cast<int>(gCharts.size())) return;
     gPractice.adjust(gPracticeCursor, direction, fast);
-    if (gPracticeCursor == PracticeMode::StartTime || gPracticeCursor == PracticeMode::EndTime || gPracticeCursor == PracticeMode::Frequency)
-        previewPracticeRow();
-    InvalidateRect(gPracticeWindow, nullptr, FALSE);
+    gPlayhead = gPractice.playFromSeconds(); // the lanes follow START
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gLr2Play.start = gPlayhead;
+#endif
+    configurePlayGauge(gCharts[static_cast<size_t>(index)]); // the gauge on screen follows its rows
+    gBgaBackplateDirty = true;
 }
 
-void closePracticeSetup(bool start) {
-    savePracticeSettings();
-    if (gPracticeWindow) DestroyWindow(gPracticeWindow);
-    if (start) beginSelectedChart(true);
-    else updateSelection();
-}
-
-void startPracticeFromSetup() {
-    if (gPracticeWindow && gPractice.valid()) closePracticeSetup(true);
-}
-
-void drawPracticeScreen(HDC dc, const practice_screen::View& view, bool previewFailed) {
-    using namespace practice_screen;
-    const auto px = [&](int x) { return view.x + static_cast<int>(std::lround(x * view.scale)); };
-    const auto py = [&](int y) { return view.y + static_cast<int>(std::lround(y * view.scale)); };
-    const auto scaled = [&](RECT r) { return RECT{px(r.left), py(r.top), px(r.right), py(r.bottom)}; };
+// The rows and the graph, drawn in a 600x600 design.
+void drawPracticeRows(HDC dc) {
     const auto fill = [&](RECT r, COLORREF color) {
-        const RECT bounds = scaled(r); SetDCBrushColor(dc, color);
-        FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        SetDCBrushColor(dc, color);
+        FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
     };
-    const auto frame = [&](RECT r, COLORREF color) {
-        const RECT bounds = scaled(r); SetDCBrushColor(dc, color);
-        FrameRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    const auto font = [](int size, int weight) {
+        return CreateFontW(-size, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+            ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     };
-    const auto font = [&](int size, int weight) {
-        return CreateFontW(-std::max(8, static_cast<int>(std::lround(size * view.scale))), 0, 0, 0, weight, FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    };
-    const HFONT large = font(36, FW_BOLD), normal = font(20, FW_SEMIBOLD), caption = font(16, FW_NORMAL);
+    const HFONT large = font(24, FW_BOLD), normal = font(19, FW_SEMIBOLD), caption = font(13, FW_NORMAL);
     const auto old = SelectObject(dc, normal);
     SetBkMode(dc, TRANSPARENT);
     const auto text = [&](const std::wstring& value, RECT r, HFONT face, COLORREF color, UINT align = DT_LEFT) {
-        RECT bounds = scaled(r); SelectObject(dc, face); SetTextColor(dc, color);
-        DrawTextW(dc, value.c_str(), -1, &bounds, align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(dc, face); SetTextColor(dc, color);
+        DrawTextW(dc, value.c_str(), -1, &r, align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
     };
     constexpr COLORREF white = RGB(240, 244, 250), dim = RGB(150, 160, 180), accent = RGB(255, 214, 20);
 
-    text(L"PRACTICE MODE", {48, 24, 640, 76}, large, accent);
-    text(gPracticeTitle, {48, 80, 1232, 112}, normal, white);
+    fill({0, 0, 600, 600}, RGB(10, 12, 18));
+    text(L"PRACTICE MODE", {20, 6, 580, 40}, large, accent);
+    text(gPracticeTitle, {20, 40, 580, 64}, normal, white);
 
+    constexpr int rowTop = 70, rowStep = 29, rowHeight = 27;
     for (int row = 0; row < gPractice.rows(); ++row) {
         const int top = rowTop + row * rowStep;
         const bool selected = row == gPracticeCursor;
-        const RECT bounds{rowLeft, top, rowRight, top + rowHeight};
-        fill(bounds, selected ? RGB(42, 56, 92) : RGB(22, 26, 36));
-        if (selected) frame(bounds, accent);
-        text(PracticeMode::label(row), {rowLeft + 14, top, valueLeft, top + rowHeight}, normal, selected ? white : dim);
-        text(L":  " + gPractice.value(row), {valueLeft + 28, top, rowRight - 30, top + rowHeight}, normal, white);
-        if (selected) {
-            text(L"<", {valueLeft, top, valueLeft + 22, top + rowHeight}, normal, accent, DT_CENTER);
-            text(L">", {rowRight - 28, top, rowRight - 6, top + rowHeight}, normal, accent, DT_CENTER);
-        }
+        if (selected) fill({14, top, 586, top + rowHeight}, RGB(48, 66, 112));
+        text(PracticeMode::label(row), {24, top, 270, top + rowHeight}, normal, selected ? white : dim);
+        text(L":  " + gPractice.value(row), {290, top, 560, top + rowHeight}, normal, selected ? accent : white);
     }
 
-    // Per-second graph of the chart (NOTETYPE) or of the last practice run (JUDGE, EARLYLATE).
-    fill(graph, RGB(18, 21, 30));
+    // Per-second graph of the chart (NOTETYPE) or of the last run (JUDGE, EARLYLATE).
+    constexpr RECT graph{20, 424, 580, 520};
+    fill(graph, RGB(22, 26, 38));
     std::vector<std::vector<int>> columns;
     std::vector<std::pair<const wchar_t*, COLORREF>> legend;
     if (gPractice.graphType == 0) {
@@ -150,129 +187,42 @@ void drawPracticeScreen(HDC dc, const practice_screen::View& view, bool previewF
     const int startX = xAt(gPractice.startSeconds), endX = xAt(gPractice.endSeconds);
     fill({startX, graph.top, startX + 2, graph.bottom}, RGB(80, 235, 130));
     fill({std::max<int>(graph.left, endX - 2), graph.top, std::max<int>(graph.left + 2, endX), graph.bottom}, RGB(255, 90, 90));
-    frame(graph, RGB(70, 80, 105));
-    text(PracticeMode::graphName(gPractice.graphType), {graph.left + 8, graph.top + 4, graph.right, graph.top + 30}, caption, white);
     int legendX = graph.left;
     for (const auto& [name, color] : legend) {
-        fill({legendX, 554, legendX + 14, 568}, color);
-        text(name, {legendX + 20, 548, legendX + 112, 574}, caption, dim);
-        legendX += 112;
+        fill({legendX, 528, legendX + 11, 539}, color);
+        text(name, {legendX + 16, 523, legendX + 108, 544}, caption, dim);
+        legendX += 110;
     }
 
-    text(L"↑↓·스크래치: 선택    ←→·2번+스크래치: 변경    4번: 크게 변경", {48, 590, 1232, 616}, caption, dim);
-    if (previewFailed) text(L"연습 미리듣기를 재생하지 못했습니다.", {48, 620, 640, 646}, caption, RGB(255, 170, 150));
-    text(L"PRESS 1KEY TO PLAY", {360, 656, 920, 700}, normal, accent, DT_CENTER);
-    for (const RECT& button : {backButton, startButton}) { fill(button, RGB(34, 40, 56)); frame(button, RGB(90, 102, 132)); }
-    text(L"취소 (Esc)", backButton, normal, white, DT_CENTER);
-    text(L"연습 시작 (Enter)", startButton, normal, white, DT_CENTER);
+    text(L"PRESS 1KEY TO PLAY", {20, 546, 580, 574}, large, accent, DT_CENTER);
+    text(L"↑↓·스크래치: 선택   ←→·2번+스크래치: 변경   4번: 크게   Esc: 나가기", {20, 576, 580, 596}, caption, dim, DT_CENTER);
 
     SelectObject(dc, old);
     DeleteObject(large); DeleteObject(normal); DeleteObject(caption);
 }
 
-LRESULT CALLBACK practiceSetupProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    using namespace practice_screen;
-    static bool previewFailed = false;
-    switch (message) {
-    case WM_CREATE:
-        previewFailed = false;
-        SetTimer(window, 3, 15, nullptr);
-        return 0;
-    case WM_TIMER:
-        if (wParam == 3) {
-            gPracticePreview.tick(gVolumes[0], gPreviewVolume, static_cast<uint32_t>(gSoundBufferFrames));
-            if (previewFailed != gPracticePreview.failed()) {
-                previewFailed = !previewFailed;
-                InvalidateRect(window, nullptr, FALSE);
-            }
-        }
-        return 0;
-    case WM_ERASEBKGND: return 1;
-    case WM_PAINT: {
-        PAINTSTRUCT paint{}; const auto dc = BeginPaint(window, &paint);
-        RECT client{}; GetClientRect(window, &client);
-        const auto memory = CreateCompatibleDC(dc);
-        const auto bitmap = CreateCompatibleBitmap(dc, std::max(1L, client.right), std::max(1L, client.bottom));
-        const auto oldBitmap = SelectObject(memory, bitmap);
-        SetDCBrushColor(memory, RGB(10, 12, 18));
-        FillRect(memory, &client, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-        drawPracticeScreen(memory, view(window), previewFailed);
-        BitBlt(dc, 0, 0, client.right, client.bottom, memory, 0, 0, SRCCOPY);
-        SelectObject(memory, oldBitmap); DeleteObject(bitmap); DeleteDC(memory);
-        EndPaint(window, &paint); return 0;
-    }
-    case WM_KEYDOWN:
-        if (wParam == VK_RETURN) { if (!(lParam & (1LL << 30))) startPracticeFromSetup(); return 0; }
-        if (wParam == VK_ESCAPE) { closePracticeSetup(false); return 0; }
-        if (wParam == VK_UP || wParam == VK_DOWN) movePracticeCursor(wParam == VK_DOWN ? 1 : -1);
-        else if (wParam == VK_LEFT || wParam == VK_RIGHT)
-            changePracticeValue(wParam == VK_RIGHT ? 1 : -1, gControls.held(bms::input::Button::K4));
-        return 0;
-    case WM_LBUTTONDOWN: {
-        const auto at = view(window);
-        const POINT point{static_cast<int>((static_cast<short>(LOWORD(lParam)) - at.x) / at.scale),
-            static_cast<int>((static_cast<short>(HIWORD(lParam)) - at.y) / at.scale)};
-        if (PtInRect(&startButton, point)) { startPracticeFromSetup(); return 0; }
-        if (PtInRect(&backButton, point)) { closePracticeSetup(false); return 0; }
-        if (point.x >= rowLeft && point.x < rowRight && point.y >= rowTop && point.y < rowTop + gPractice.rows() * rowStep) {
-            gPracticeCursor = (point.y - rowTop) / rowStep;
-            if (point.x >= valueLeft) changePracticeValue(point.x < (valueLeft + rowRight) / 2 ? -1 : 1, false);
-            else { previewPracticeRow(); InvalidateRect(window, nullptr, FALSE); }
-        }
-        return 0;
-    }
-    case WM_MOUSEWHEEL:
-        changePracticeValue(GET_WHEEL_DELTA_WPARAM(wParam) > 0 ? 1 : -1, false);
-        return 0;
-    case WM_CLOSE: closePracticeSetup(false); return 0;
-    case WM_DESTROY:
-        KillTimer(window, 3); gPracticePreview.reset();
-        gPracticeWindow = nullptr;
-        gController.reconnect(gWindow);
-        EnableWindow(gWindow, TRUE); SetActiveWindow(gWindow); focusBrowseInput(); return 0;
-    }
-    return DefWindowProcW(window, message, wParam, lParam);
+// Draws the setup into a canvas. area is where it goes, in canvas pixels; shownX / shownY say how the canvas is
+// stretched when it reaches the screen, so the text keeps its shape there.
+void drawPracticePanel(HDC dc, const RECT& area, double shownX, double shownY) {
+    const double areaWidth = area.right - area.left, areaHeight = area.bottom - area.top;
+    if (areaWidth <= 0 || areaHeight <= 0 || !(shownX > 0) || !(shownY > 0)) return;
+    const double scale = std::min(areaWidth * shownX, areaHeight * shownY) / 600.0;
+    const int saved = SaveDC(dc);
+    SetGraphicsMode(dc, GM_ADVANCED);
+    XFORM transform{};
+    transform.eM11 = static_cast<FLOAT>(scale / shownX);
+    transform.eM22 = static_cast<FLOAT>(scale / shownY);
+    transform.eDx = static_cast<FLOAT>(area.left + (areaWidth - 600 * scale / shownX) / 2);
+    transform.eDy = static_cast<FLOAT>(area.top + (areaHeight - 600 * scale / shownY) / 2);
+    SetWorldTransform(dc, &transform);
+    drawPracticeRows(dc);
+    RestoreDC(dc, saved);
 }
 
-void openPracticeSetup(bool keepSettings) {
-    if (gLoading || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return;
+// beatoraja has the practice option on the select screen only as a way in; the setup itself is the play screen.
+void openPracticeSetup() {
+    if (gLoading || gPlaying || gShowingResult || gSettingsWindow) return;
     const int index = selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size()) || !gCharts[static_cast<size_t>(index)].playable) return;
-    const auto path = gCharts[static_cast<size_t>(index)].path;
-    const auto section = L"Practice_" + recordSectionForPath(normalizedRecordPath(path));
-    // Coming back from a run of the same chart keeps its settings, row and judgement graph.
-    if (!keepSettings || section != gPracticePresetSection || !gPracticeChart) {
-        // A library row may hold metadata only; the rows' defaults and the graph need the notes.
-        std::optional<bms::Chart> parsed;
-        try { bms::BmsParser parser; parsed = parser.parse(path).chart; } catch (...) {}
-        if (!parsed || !parsed->playable) {
-            setStatus(parsed && !parsed->blockReason.empty() ? parsed->blockReason : std::wstring(L"연습할 채보를 읽지 못했습니다."));
-            return;
-        }
-        gPracticeChart = std::move(parsed);
-        gPracticePresetSection = section;
-        gPracticeTitle = gPracticeChart->title + (gPracticeChart->subtitle.empty() ? L"" : L"  " + gPracticeChart->subtitle);
-        gPracticeNotes = practiceNoteBuckets(*gPracticeChart);
-        gPracticeJudges.clear(); gPracticeTimings.clear();
-        gPractice.configure(*gPracticeChart);
-        if (!gSettingsFile.empty()) gPractice.load([](const wchar_t* key) {
-            wchar_t value[64]{};
-            GetPrivateProfileStringW(gPracticePresetSection.c_str(), key, L"", value, 64, gSettingsFile.c_str());
-            return std::wstring(value);
-        });
-        gPracticeCursor = 0;
-    }
-    stopBrowseMedia(); gSongPreview.pauseWarmup(true);
-    gPracticePreview.prepare(*gPracticeChart);
-    previewPracticeRow();
-    WNDCLASSW type{}; type.lpfnWndProc = practiceSetupProc; type.hInstance = GetModuleHandleW(nullptr);
-    type.lpszClassName = L"BmsPlayerPracticeSetup"; type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    type.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)); RegisterClassW(&type);
-    RECT client{}; GetClientRect(gWindow, &client);
-    POINT origin{}; ClientToScreen(gWindow, &origin);
-    gPracticeWindow = CreateWindowExW(0, type.lpszClassName, L"연습 모드 설정", WS_POPUP,
-        origin.x, origin.y, client.right, client.bottom, gWindow, nullptr, type.hInstance, nullptr);
-    if (!gPracticeWindow) return;
-    EnableWindow(gWindow, FALSE); ShowWindow(gPracticeWindow, SW_SHOW); SetFocus(gPracticeWindow);
-    gController.reconnect(gPracticeWindow); // the device is read only by the window in front
+    beginSelectedChart(true);
 }

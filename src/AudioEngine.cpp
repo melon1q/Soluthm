@@ -235,7 +235,7 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
     configureDecodeRate();
     if (decodeFailureCount) *decodeFailureCount = 0;
     releaseSong();
-    double duration = chart.durationSeconds;
+    double duration = 0;
     decltype(samples_) samples;
     decltype(bgm_) bgm;
     size_t decodedBytes = 0;
@@ -344,16 +344,7 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
         }
         samples[id]=std::move(combined);
     }
-    for(const auto& note:chart.notes)if(samples.contains(note.sampleId))
-        duration=std::max(duration,note.timeSeconds+samples.at(note.sampleId)->pcm.size()/double(sampleRate_*channels_));
-    for (const auto& event : chart.bgm)
-        bgm.push_back({ static_cast<uint64_t>(std::max(0.0, event.timeSeconds) * sampleRate_), event.sampleId });
-    std::stable_sort(bgm.begin(), bgm.end(), [](const BgmFrame& a, const BgmFrame& b) { return a.frame < b.frame; });
-    for (const auto& event : bgm) {
-        if (!samples.contains(event.id)) continue;
-        const double sampleLength = static_cast<double>(samples.at(event.id)->pcm.size()) / (sampleRate_ * channels_);
-        duration = std::max(duration, static_cast<double>(event.frame) / sampleRate_ + sampleLength);
-    }
+    bgm = bgmSchedule(chart, samples, duration);
     if (cancelledLoading()) return false;
     songPcmBytes_ = countPcm(samples);
     samples_.swap(samples);
@@ -362,6 +353,31 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
     slicedChart_ = chart.bmson;
     error.clear();
     return true;
+}
+
+std::vector<AudioEngine::BgmFrame> AudioEngine::bgmSchedule(const bms::Chart& chart,
+    const std::unordered_map<std::wstring, std::shared_ptr<AudioData>>& samples, double& duration) const {
+    duration = chart.durationSeconds;
+    for (const auto& note : chart.notes) if (samples.contains(note.sampleId))
+        duration = std::max(duration, note.timeSeconds + samples.at(note.sampleId)->pcm.size() / double(sampleRate_ * channels_));
+    std::vector<BgmFrame> bgm;
+    for (const auto& event : chart.bgm)
+        bgm.push_back({ static_cast<uint64_t>(std::max(0.0, event.timeSeconds) * sampleRate_), event.sampleId });
+    std::stable_sort(bgm.begin(), bgm.end(), [](const BgmFrame& a, const BgmFrame& b) { return a.frame < b.frame; });
+    for (const auto& event : bgm) {
+        if (!samples.contains(event.id)) continue;
+        const double sampleLength = static_cast<double>(samples.at(event.id)->pcm.size()) / (sampleRate_ * channels_);
+        duration = std::max(duration, static_cast<double>(event.frame) / sampleRate_ + sampleLength);
+    }
+    return bgm;
+}
+
+void AudioEngine::rescheduleSong(const bms::Chart& chart) {
+    if (running_ || worker_.joinable()) return; // the render thread reads the schedule without a lock
+    double duration = 0;
+    bgm_ = bgmSchedule(chart, samples_, duration);
+    durationSeconds_ = duration;
+    nextBgm_ = 0;
 }
 
 bool AudioEngine::start(std::wstring& error) { return startOutput(error, false); }

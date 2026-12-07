@@ -62,7 +62,7 @@ int runPlayerLoop() {
                 if (keyConfigCapturesKey(message.message)) { SendMessageW(gKeyConfigWindow, message.message, message.wParam, message.lParam); continue; }
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
-            if(!gSettingsWindow&&!gPracticeWindow&&handleSongInfoEscape(message.message,message.wParam))continue;
+            if(!gSettingsWindow&&handleSongInfoEscape(message.message,message.wParam))continue;
             if (handleSettingsCaptureMessage(message.message,message.wParam,message.lParam)) continue;
             if (gRmlSettingsHost.owns(message.hwnd) || gRmlSettingsPage.owns(message.hwnd)) {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
@@ -72,16 +72,12 @@ int runPlayerLoop() {
             if (gSettingsWindow && !gCapturingBindings && message.message == WM_KEYDOWN && message.wParam == VK_F9) {
                 SendMessageW(gSettingsWindow, WM_KEYDOWN, VK_F9, message.lParam); continue;
             }
-            if (gPracticeWindow && (message.message == WM_KEYDOWN || message.message == WM_KEYUP)) {
-                if (message.message == WM_KEYDOWN) SendMessageW(gPracticeWindow, WM_KEYDOWN, message.wParam, message.lParam);
-                continue;
-            }
             if(gLoading&&gPlaybackLoad.preparing()&&message.message==WM_KEYDOWN&&previewKey(message.wParam))continue;
             if (gLoading && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
                 gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); continue;
             }
             // Browse shortcuts also work while the list or hidden-files control owns focus.
-            if (!gPlaying && !gShowingResult && !gSettingsWindow && !gPracticeWindow && !gLoading &&
+            if (!gPlaying && !gShowingResult && !gSettingsWindow && !gLoading &&
                 message.message == WM_KEYDOWN && message.wParam == VK_RETURN) {
                 if ((message.lParam & (1LL << 30)) == 0) {
                     gAudio.triggerEffect(L"click");

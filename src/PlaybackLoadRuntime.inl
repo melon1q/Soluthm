@@ -100,7 +100,8 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
         }
 #endif
         const bool allowed=playStartAllowed(); // polled every time: it times the wait after START / SELECT
-        const bool due=gPlayPreview.requested||(lr2LeadIn?lr2Due:!gStartWaitEnabled||PlaybackLoadJob::elapsed(j.ready)>=3000);
+        // Practice has no start wait of its own: its setup screen is the wait.
+        const bool due=gPlayPreview.requested||(lr2LeadIn?lr2Due:gPractice.enabled||!gStartWaitEnabled||PlaybackLoadJob::elapsed(j.ready)>=3000);
         if(automaticStart&&allowed&&!songEntryActive()&&gPlaybackLoad.canStart()&&due){
             const bool started=startPreparedChart(notifyFailure);if(started)j.playing=PlaybackLoadJob::Clock::now();
 #ifdef BMS_ENABLE_SKIN_BINDINGS

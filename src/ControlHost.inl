@@ -17,7 +17,7 @@ bool allNotesJudged() {
 
 // The song list itself is what the player is looking at (no popup, search typing or information panel).
 bool onSelectScreen() {
-    return !gPlaying && !gShowingResult && !gLoading && gList && !gSettingsWindow && !gPracticeWindow &&
+    return !gPlaying && !gShowingResult && !gLoading && gList && !gSettingsWindow &&
         !gStartupSplash && !gCapturingBindings && !gControllerConfiguring && !gKeyConfigWindow && !gSkinSelectWindow && !gLr2SkinSelectOpen && !gLr2KeyConfigOpen &&
         !gSongInfoVisible && !gLr2SearchEditing;
 }
@@ -34,7 +34,7 @@ bool selectFading() {
 bms::input::Screen controlScreen() {
     using bms::input::Screen;
     if (gSettingsWindow || gCapturingBindings || gStartupSplash || gControllerConfiguring) return Screen::Other;
-    if (gPracticeWindow) return Screen::Practice;
+    if (gPlaying && gPracticeStandby) return Screen::Practice;
     if (gPlaying) {
         if (gPaused) return Screen::Other;
         if (gFailureEndingStarted) return Screen::PlayEnding;
@@ -313,7 +313,9 @@ void stopPlay() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if (lr2PlayEnding()) return;
 #endif
+    if (gPracticeStandby) { showBrowseView(); return; } // from the setup, back to the song list
     clearAccuracyRestart();
+    if (gPractice.enabled) { endPracticeRun(); return; } // from a run, back to the setup
     if (!gPaused && allNotesJudged()) finishPlayback();
     else quitPausedPlayback();
 }
@@ -406,9 +408,9 @@ void runControlCommands(const bms::input::Commands& commands) {
             break;
         case Action::PracticeCursor: movePracticeCursor(command.value); break;
         case Action::PracticeValue: changePracticeValue(command.value, gControls.held(bms::input::Button::K4)); break;
-        case Action::PracticeStart: startPracticeFromSetup(); break;
+        case Action::PracticeStart: startPracticeRun(); break;
         case Action::PracticeBack:
-            if (gPracticeWindow) closePracticeSetup(false);
+            if (gPracticeStandby) showBrowseView();
             break;
         default: break;
         }
@@ -425,7 +427,7 @@ void syncControlScreen(bms::input::Commands& commands) {
 
 bool controllerOwnerActive() {
     const HWND front = GetForegroundWindow();
-    return front == gWindow || (gPracticeWindow && front == gPracticeWindow);
+    return front == gWindow;
 }
 
 // Every sample states what is held; the layer ignores what it already knows. Sources 8 (1P) and 16 (2P).
@@ -617,6 +619,10 @@ bool handleControlMessage(MSG& message) {
     if (!up && (playScreen || screen == Screen::Decide) && gLoading && lr2PlayInputLocked()) return true;
 #endif
     if (wheel) {
+        if (screen == Screen::Practice) {
+            changePracticeValue(GET_WHEEL_DELTA_WPARAM(message.wParam) > 0 ? 1 : -1, false);
+            return true;
+        }
         if (screen != Screen::Play) return false;
         static int remainder = 0;
         remainder += GET_WHEEL_DELTA_WPARAM(message.wParam);
@@ -631,9 +637,15 @@ bool handleControlMessage(MSG& message) {
         return true;
     }
     if (message.wParam == VK_ESCAPE) {
-        if (!playScreen && screen != Screen::Decide) return false; // the practice window has its own
+        if (!playScreen && screen != Screen::Decide && screen != Screen::Practice) return false;
         if (down && !repeated) stopPlay();
         return down;
+    }
+    // The practice setup also takes Enter and the left / right arrows, which are not buttons.
+    if (screen == Screen::Practice && (message.wParam == VK_RETURN || message.wParam == VK_LEFT || message.wParam == VK_RIGHT)) {
+        if (down && message.wParam == VK_RETURN) { if (!repeated) startPracticeRun(); }
+        else if (down) changePracticeValue(message.wParam == VK_RIGHT ? 1 : -1, gControls.held(bms::input::Button::K4));
+        return true;
     }
     const UINT key = bms::physicalKey(message.wParam, message.lParam);
     auto button = controlButton(message.wParam, message.lParam);

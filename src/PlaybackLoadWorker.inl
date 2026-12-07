@@ -1,10 +1,10 @@
 ﻿// Existing decoder sequence, now publishing an immutable chart before media preparation.
-void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int height,PracticeMode practiceSettings) {
+void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int height) {
     gPlaybackJob.begin(path);gPlaybackJob.selected=gPlaybackLoadStarted;const auto generation=gPlaybackJob.generation;
     const auto replay=gReplay;
     const auto retry=gRetry;
     const auto pitch=gPlayPitch;
-    gLoadWorker=std::thread([path,width,height,practiceSettings,generation,replay,retry,pitch,loader=gAudio.makeSongLoader()]() mutable {
+    gLoadWorker=std::thread([path,width,height,generation,replay,retry,pitch,loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
@@ -29,18 +29,15 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 if(!gBgaVideos.declared()&&!chart->fallbackVideo.empty())gVideoBga.open(chart->fallbackVideo,width,height,true,chart->videoFps);
                 gPlaybackJob.videoMs=PlaybackLoadJob::elapsed(begin);
                 size_t failures{};begin=PlaybackLoadJob::Clock::now();
-                std::optional<bms::Chart> practiceChart; // notes outside a practice section sound as BGM
-                if(practiceSettings.enabled){practiceChart=*chart;practiceSettings.apply(*practiceChart);}
-                const bool audio=loader->prepare(practiceChart?*practiceChart:*chart,gPlaybackJob.error,&gLoadCancelled,true,&failures);
+                const bool audio=loader->prepare(*chart,gPlaybackJob.error,&gLoadCancelled,true,&failures);
                 gPlaybackJob.audioMs=PlaybackLoadJob::elapsed(begin);
                 if(!audio&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"키음 준비에 실패했습니다.";
                 if(failures)gPlaybackJob.partial+=L"디코딩할 수 없는 음원 "+std::to_wstring(failures)+L"개 ";
                 begin=PlaybackLoadJob::Clock::now();
-                if(audio&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!loader->preparePlaybackRate((practiceSettings.enabled?practiceSettings.rate():1.0)*bms::forcedOptions(*chart).rate*pitch.speed(),gPlaybackJob.error,&gLoadCancelled,pitch.transpose())&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"재생속도 준비에 실패했습니다.";
+                if(audio&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!loader->preparePlaybackRate(bms::forcedOptions(*chart).rate*pitch.speed(),gPlaybackJob.error,&gLoadCancelled,pitch.transpose())&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"재생속도 준비에 실패했습니다.";
                 gPlaybackJob.rateMs=PlaybackLoadJob::elapsed(begin);
                 begin=PlaybackLoadJob::Clock::now();
                 if(gPlaybackJob.error.empty()&&!gLoadCancelled&&!chart->fallbackVideo.empty()){
-                    if(practiceSettings.enabled)gVideoBga.request(std::max(0.0,practiceSettings.playFromSeconds()-bms::bgaVideoStartSeconds(*chart)),width,height);
                     if(!gBgaVideos.declared()&&!gVideoBga.waitUntilPrepared(&gLoadCancelled))gPlaybackJob.partial+=L"시작 영상 준비 실패 ";
                 }
                 gPlaybackJob.videoMs+=PlaybackLoadJob::elapsed(begin);

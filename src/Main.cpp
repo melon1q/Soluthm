@@ -122,7 +122,6 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "InternetRankingDialogIds.h"
 #include "PracticeMode.h"
 #include "AutoPlay.h"
-#include "PracticePreview.h"
 #include "KeyBeams.h"
 #include "KeyDeck.h"
 #include "TurntableImage.h"
@@ -274,7 +273,7 @@ constexpr UINT WM_RML_SETTINGS_NAVIGATE = WM_APP + 43;
 constexpr UINT WM_RML_SETTINGS_FALLBACK = WM_APP + 44;
 constexpr UINT WM_RML_SETTINGS_ACTION = WM_APP + 46;
 constexpr UINT WM_ACCURACY_RESTART=WM_APP+47;
-constexpr UINT WM_PLAY_RETRY=WM_APP+112,WM_PLAY_FOCUS_LOST=WM_APP+113,WM_PRACTICE_RETURN=WM_APP+114;
+constexpr UINT WM_PLAY_RETRY=WM_APP+112,WM_PLAY_FOCUS_LOST=WM_APP+113;
 constexpr UINT WM_SCREENSHOT_DONE=WM_APP+115;
 constexpr UINT WM_PRACTICE_END=WM_APP+116;
 // A result left with key 5 / 7 held starts the chart again: the 5 / 7 pressed on this result screen, and the
@@ -345,7 +344,8 @@ bool gHasPartialLoadCharts{};
 std::wstring gPartialLoadSummary;
 std::array<int, 2> gBrowseSelections{ -1, -1 };
 HWND gHelp{}, gBind{};
-HWND gPracticeWindow{};
+// The loaded practice play is waiting on its setup rows (PracticeSetup.inl); no song is running.
+bool gPracticeStandby{};
 HFONT gPracticeHudFont{};
 PracticeMode gPractice;
 // Autoplay (Ctrl+Enter, or the LR2 select button 16): every note is pressed for the player and nothing is
@@ -372,12 +372,10 @@ std::uint64_t gPlayLaneSeed{}, gPlayLayout{};
 // Why a replay could not be played; shown in place of the usual status line on the way back to song select.
 std::wstring gReplayNotice;
 bool replaying() { return gReplay != nullptr; }
-PracticePreview gPracticePreview;
 int gPracticeCursor{}, gPracticeNotesChartIndex = -1; // cursor: a PracticeMode::Row
 // The chart as it was before the practice section was applied to gCharts[gPracticeNotesChartIndex].
 std::optional<bms::Chart> gPracticeOriginalChart;
-// The setup screen's chart and graphs (per chart second: note kinds, judgements, FAST/SLOW).
-std::optional<bms::Chart> gPracticeChart;
+// The setup's title and graphs (per chart second: note kinds, judgements, FAST/SLOW).
 std::wstring gPracticeTitle;
 std::vector<std::array<int,4>> gPracticeNotes;
 std::vector<std::array<int,5>> gPracticeJudges;
@@ -1149,8 +1147,17 @@ void drawSongEntry(HDC);
 
 void drawPreviewNotes(HDC);
 bool previewKey(WPARAM);
-void beginPlaybackLoadWorker(const std::filesystem::path&,int,int,PracticeMode);
-void openPracticeSetup(bool keepSettings = false);
+void beginPlaybackLoadWorker(const std::filesystem::path&,int,int);
+void openPracticeSetup();
+void loadPracticeSetup(const bms::Chart&);
+void enterPracticeStandby();
+void endPracticeRun();
+void startPracticeRun();
+void savePracticeSettings();
+void indexLaneNotes(const bms::Chart&);
+void resetPlayState(const bms::Chart&);
+void restartPlayback();
+void drawPracticePanel(HDC,const RECT&,double,double);
 
 double playbackTimingScale() {return (gPractice.enabled?gPractice.rate():1.0)*gChartOptions.rate*gPlayPitch.speed();}
 // gPlayhead is the "heard" time: the device clock minus the user's audio-latency correction.
@@ -1168,12 +1175,32 @@ bool gAutoJudgeUsedThisPlay{};
 int gAutoJudgeSuggestion{};
 bool gAutoJudgePending{};
 
+// What a practice run changes in a chart.
+void copyPracticeFields(bms::Chart& to, const bms::Chart& from) {
+    to.notes = from.notes;
+    to.invisible = from.invisible;
+    to.mines = from.mines;
+    to.bgm = from.bgm;
+    to.total = from.total;
+    to.judgeScale = from.judgeScale;
+    to.durationSeconds = from.durationSeconds;
+}
+
+// The chart as loaded: kept the first time, put back before each later change.
+void showPracticeChart(int index) {
+    auto& chart = gCharts[static_cast<size_t>(index)];
+    if (gPracticeOriginalChart && gPracticeNotesChartIndex == index) copyPracticeFields(chart, *gPracticeOriginalChart);
+    else {
+        gPracticeNotesChartIndex = index;
+        gPracticeOriginalChart = chart;
+    }
+    gLr2ChartSummaries.erase(index);
+}
+
 // Applies the practice section to the chart about to be played, keeping what it changes for restorePracticeNotes.
 void applyPracticeChart(int index) {
-    auto& chart = gCharts[static_cast<size_t>(index)];
-    gPracticeNotesChartIndex = index;
-    gPracticeOriginalChart = chart;
-    gPractice.apply(chart);
+    showPracticeChart(index);
+    gPractice.apply(gCharts[static_cast<size_t>(index)]);
 }
 
 void restorePracticeNotes() {
@@ -2034,7 +2061,7 @@ void stopBrowseMedia() {
 }
 
 void updateBrowseMedia() {
-    if (gPlaying || gShowingResult || gLoading || gPracticeWindow) { if (!gBrowseMediaKey.empty()) stopBrowseMedia(); return; }
+    if (gPlaying || gShowingResult || gLoading) { if (!gBrowseMediaKey.empty()) stopBrowseMedia(); return; }
     const int index = selectedPreviewIndex();
     gSongPreview.pauseWarmup(false);
     const auto* chart = index >= 0 && index < static_cast<int>(gCharts.size()) ? &gCharts[static_cast<size_t>(index)] : nullptr;
@@ -2048,8 +2075,7 @@ void updateBrowseMedia() {
 }
 
 void tickBrowseMedia() {
-    if(!gPracticeWindow&&!gSettingsWindow&&!gPlaying&&!gLoading&&gSongIndexWorker.hasPending())PostMessageW(gWindow,WM_LIBRARY_INDEX,0,0);
-    if (gPracticeWindow) {gSelectionAudio.stopMusic();return;}
+    if(!gSettingsWindow&&!gPlaying&&!gLoading&&gSongIndexWorker.hasPending())PostMessageW(gWindow,WM_LIBRARY_INDEX,0,0);
     updateBrowseMedia();
     // Debounce rapid navigation; do not decode all the songs passed by the cursor.
     const int index = selectedPreviewIndex();
@@ -2889,7 +2915,7 @@ void releaseBgaBackplate() {
 
 void focusBrowseInput(bool activateWindow = false) {
     if (!gWindow || !IsWindow(gWindow) || gPlaying || gShowingResult ||
-        (gLoading && gLoadResult.playback) || gSettingsWindow || gPracticeWindow) return;
+        (gLoading && gLoadResult.playback) || gSettingsWindow) return;
     if (activateWindow) {
         SetForegroundWindow(gWindow);
         SetActiveWindow(gWindow);
@@ -2902,11 +2928,8 @@ void showBrowseView() {
     if (gLoading) { if(gLoadResult.playback)gPlaybackLoad.cancel();gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); return; }
     const bool leavingResult = gShowingResult;
     const bool courseNext = courseLeaving(leavingResult); // the next stage of a course follows this result
-    const bool practiceRun = gPractice.enabled && (gPlaying || gShowingResult);
-    if (practiceRun) {
-        gPracticeJudges = gBeatorajaJudgeBuckets; gPracticeTimings = gBeatorajaTimingBuckets; // for the setup's graphs
-        PostMessageW(gWindow, WM_PRACTICE_RETURN, 0, 0);
-    }
+    if (gPractice.enabled && gPlaying) savePracticeSettings();
+    gPracticeStandby = false;
     gResultRetryKey = 0;
     if (gWindow) KillTimer(gWindow, ID_RESULT_LEAVE);
     gShowingResult = false;
@@ -3047,7 +3070,9 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     }
 #endif
     if (gNoInputBenchmark && !gBenchmarkAutoStarting) { gBenchmarkPlays = 0; gBenchmarkChart = path; }
+    if (practice) gPractice = PracticeMode{}; // the rows are read from the chart once it is parsed
     gPractice.enabled = practice;
+    gPracticeStandby = false;
     // Practice has its own start and speed; the no-input benchmark keeps its own note handling.
     gAutoplay = autoplay && !practice && !gNoInputBenchmark;
     gReplay = !gAutoplay && !practice && !gNoInputBenchmark ? std::move(replay) : nullptr;
@@ -3090,8 +3115,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     setStatus(L"음원을 미리 디코딩하고 있습니다. 파일 수에 따라 잠시 걸릴 수 있습니다.");
     UpdateWindow(gWindow);
     const int videoWidth = gWindowWidth, videoHeight = gWindowHeight;
-    const auto practiceSettings = gPractice;
-    beginPlaybackLoadWorker(path,videoWidth,videoHeight,practiceSettings);
+    beginPlaybackLoadWorker(path,videoWidth,videoHeight);
     if(!entryStarted)beginSongEntry(gCharts[index]);
     InvalidateRect(gWindow,nullptr,FALSE);UpdateWindow(gWindow);
 }
@@ -3905,6 +3929,41 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         return;
     }
 
+    if (gPracticeStandby) {
+        // The practice setup takes the BGA's place: every renderer already puts this canvas where the BGA goes.
+        const std::array<long, 9> shape{width, height, fieldX, layout.totalWidth(), bgaViewport.left, bgaViewport.top,
+            bgaViewport.right, bgaViewport.bottom, lr2Revision != nullptr};
+        static std::array<long, 9> previousShape{};
+        if (gBgaBackplateDirty || shape != previousShape) {
+            previousShape = shape;
+            gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
+            GdiFlush();
+            auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
+            const size_t count = static_cast<size_t>(width) * height;
+            std::fill_n(pixels, count, 0xff000000u);
+            RECT area{0, 0, width, height};
+            double shownX = 1, shownY = 1;
+            if (lr2Revision) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+                if (gLr2PlayScene) shownX = gLr2PlayScene->bgaAspect(); // the square canvas fills the skin's BGA box
+#endif
+            } else if (customViewport) {
+                shownX = static_cast<double>(bgaViewport.right - bgaViewport.left) / width;
+                shownY = static_cast<double>(bgaViewport.bottom - bgaViewport.top) / height;
+            } else {
+                // A full-screen BGA has no box of its own: use the wider side of the lanes.
+                const int right = fieldX + layout.totalWidth();
+                area = width - right >= fieldX ? RECT{right, height / 8, width, height * 7 / 8} : RECT{0, height / 8, fieldX, height * 7 / 8};
+                InflateRect(&area, -width / 100, 0);
+            }
+            drawPracticePanel(gBgaBackplateDc, area, shownX, shownY);
+            GdiFlush();
+            for (size_t i = 0; i < count; ++i) pixels[i] |= 0xff000000u; // GDI leaves alpha at 0
+            gBgaBackplateDirty = false;
+            ++backdropRevision;
+            ++backgroundGeneration;
+        }
+    } else {
     const bool missActive = chart.poorBgaMode!=2 && gPlayhead < gMissBgaUntil;
     gBgaRaster.canvas(width, height);
     const bool opaqueMiss = chart.poorBgaMode==0 && bgaShownBrightness() > 0 && missActive && gGdiPlusToken && gBgaRaster.coversCanvas(chart, gBgaActiveImages[1]);
@@ -4041,7 +4100,10 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         ++backdropRevision;
         if (!gDirectBgaFrame || gDirectBgaFrame != previousFrame) ++backgroundGeneration;
     }
+    }
     if(lr2Revision){*lr2Revision=backdropRevision;return;}
+    // The setup rows are neither darkened nor shaded by the lanes.
+    const int laneShade = gPracticeStandby ? 0 : 100 - gLaneTransparency;
     if (hybrid) {
         gCompositionPresenter.setBgaViewport(bgaViewport);
         const auto regions = hybridCpuRegions(width, height, fieldX, layout.totalWidth());
@@ -4064,11 +4126,11 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             }
         }
         const RECT lane{fieldX, 0, fieldX + layout.totalWidth(), height};
-        const int darkness = bgaShownBrightness() > 0 ? bgaDarknessShown() : 0;
+        const int darkness = !gPracticeStandby && bgaShownBrightness() > 0 ? bgaDarknessShown() : 0;
         const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
             static_cast<const uint32_t*>(gBgaBackplatePixels);
         gCompositionPresenter.hybridBackground(gpuSource, backgroundGeneration,
-            darkness, lane, 100 - gLaneTransparency, regions, gDirectBgaFrame, gDirectBgaOverlay, gDirectBgaSource, gDirectBgaVideo);
+            darkness, lane, laneShade, regions, gDirectBgaFrame, gDirectBgaOverlay, gDirectBgaSource, gDirectBgaVideo);
         BMS_PERF_SCOPE(bgaCopyMs);
         GdiFlush();
         auto* destination = static_cast<uint32_t*>(gBackBufferPixels);
@@ -4076,7 +4138,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         for (const auto& region : regions) {
             RECT overlap{};
             const bool intersects = IntersectRect(&overlap, &region, &lane) != FALSE;
-            if (gLaneTransparency == 0 && intersects && EqualRect(&overlap, &region)) {
+            if (laneShade == 100 && intersects && EqualRect(&overlap, &region)) {
                 for (int y = region.top; y < region.bottom; ++y)
                     std::fill_n(destination + static_cast<size_t>(y) * width + region.left, region.right - region.left, 0xff000000u);
                 continue;
@@ -4091,12 +4153,12 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             }
             BgaRaster::tint(destination, width, height, region, 0xff000000u, static_cast<unsigned>(darkness * 255 / 100));
             if (intersects)
-                BgaRaster::tint(destination, width, height, overlap, 0xff000000u, static_cast<unsigned>((100 - gLaneTransparency) * 255 / 100));
+                BgaRaster::tint(destination, width, height, overlap, 0xff000000u, static_cast<unsigned>(laneShade * 255 / 100));
         }
         return;
     }
     { BMS_PERF_SCOPE(bgaCopyMs);
-      if(customViewport){FillRect(dc,&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));SetStretchBltMode(dc,HALFTONE);StretchBlt(dc,bgaViewport.left,bgaViewport.top,bgaViewport.right-bgaViewport.left,bgaViewport.bottom-bgaViewport.top,gBgaBackplateDc,0,0,width,height,SRCCOPY);if(dc==gBackBufferDc&&gBackBufferPixels){GdiFlush();const RECT laneField{fieldX,0,fieldX+layout.totalWidth(),height};BgaRaster::tint(static_cast<uint32_t*>(gBackBufferPixels),width,height,laneField,0xff000000u,static_cast<unsigned>((100-gLaneTransparency)*255/100));}}
+      if(customViewport){FillRect(dc,&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));SetStretchBltMode(dc,HALFTONE);StretchBlt(dc,bgaViewport.left,bgaViewport.top,bgaViewport.right-bgaViewport.left,bgaViewport.bottom-bgaViewport.top,gBgaBackplateDc,0,0,width,height,SRCCOPY);if(dc==gBackBufferDc&&gBackBufferPixels){GdiFlush();const RECT laneField{fieldX,0,fieldX+layout.totalWidth(),height};BgaRaster::tint(static_cast<uint32_t*>(gBackBufferPixels),width,height,laneField,0xff000000u,static_cast<unsigned>(laneShade*255/100));}}
       else BitBlt(dc,client.left,client.top,width,height,gBgaBackplateDc,0,0,SRCCOPY);
     }
 }
@@ -4918,7 +4980,7 @@ void cycleSelectedFavorite(bool forward) {
 bool handleFolderKey(UINT message, WPARAM key, LPARAM flags) {
     if (key == VK_PROCESSKEY) key = MapVirtualKeyW((static_cast<UINT>(flags) >> 16) & 0xff, MAPVK_VSC_TO_VK);
     if (key != VK_LEFT && key != VK_RIGHT && key != '8') return false;
-    if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow || gLoading || gSongInfoVisible) return false;
+    if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gLoading || gSongInfoVisible) return false;
     if (GetKeyState(VK_MENU) & 0x8000) return false; // Ctrl and Shift are the scratch
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if (gLr2SearchEditing) return false;
@@ -4943,7 +5005,7 @@ bool handleBrowseShortcut(UINT message, WPARAM key, LPARAM flags) {
     if (message != WM_KEYDOWN && message != WM_KEYUP) return false;
     if (handleFolderKey(message, key, flags)) return true;
     if (key != VK_F8 && key != VK_F9) return false;
-    if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow || gPracticeWindow) return false;
+    if (gStartupSplash || gPlaying || gShowingResult || gSettingsWindow) return false;
     if (GetKeyState(VK_MENU) & 0x8000) return false;
     if (message == WM_KEYDOWN && (flags & (1LL << 30)) == 0 && !gLoading) toggleSelectedFavorite();
     return true;

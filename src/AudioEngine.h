@@ -35,6 +35,9 @@ public:
 
     bool prepare(const bms::Chart& chart, std::wstring& error, const std::atomic_bool* cancelled = nullptr,
         bool tolerateDecodeFailures = false, size_t* decodeFailureCount = nullptr);
+    // Replaces the prepared song's BGM with the chart's, without decoding again (a practice section moves notes
+    // into BGM before each run). Only while output is stopped.
+    void rescheduleSong(const bms::Chart& chart);
     // The output owner creates the loader, a worker prepares it without opening
     // output, and the owner adopts its song only after the worker has finished.
     [[nodiscard]] std::unique_ptr<AudioEngine> makeSongLoader();
@@ -147,6 +150,9 @@ private:
     double preparedRate_ = 1.0, preparedTranspose_ = 1.0;
     std::unordered_map<std::wstring, std::shared_ptr<AudioData>> effects_;
     std::vector<BgmFrame> bgm_;
+    // The BGM schedule of a chart, and how long the song lasts with these samples.
+    std::vector<BgmFrame> bgmSchedule(const bms::Chart& chart,
+        const std::unordered_map<std::wstring, std::shared_ptr<AudioData>>& samples, double& duration) const;
     double durationSeconds_{};
     size_t nextBgm_{};
     std::vector<Voice> voices_;

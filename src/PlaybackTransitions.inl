@@ -90,7 +90,7 @@ void beginFailureEnding() {
 void finishPlayback() {
     if (!gPlaying) return; // Finalize scores and capture the frame only once.
     // beatoraja practice has no result screen: the section's end, an empty gauge and giving up go back to the
-    // setup. Posted, because callers are still walking the chart that leaving restores.
+    // setup. Posted, because callers are still walking the chart that going back restores.
     if (gPractice.enabled) {
         if (!gPracticeEndPending) gPracticeEndPending = PostMessageW(gWindow, WM_PRACTICE_END, static_cast<WPARAM>(gPlaybackGeneration), 0) != FALSE;
         return;
@@ -270,6 +270,7 @@ void resumePlayback() {
 // are reopened, at most once a second while no device answers.
 void pollAudioDevice() {
     static std::chrono::steady_clock::time_point lastRetry{};
+    if (gPracticeStandby) return; // nothing is playing; the next run opens the device again
     switch (bms::audioRecovery(gAudio.deviceLost(), gPlaying, gPaused, gLoading, gFailureEndingStarted)) {
     case bms::AudioRecovery::PausePlay:
         gAudio.holdAfterDeviceLoss();
@@ -318,20 +319,16 @@ void quitPausedPlayback() {
     finishPlayback();
 }
 
-void restartPlayback() {
-    gFrameStatistics.reset();
-    // A failed play goes on to its result; the song it would restart is already released.
-    if (!gPlaying || gLoading || gFailureEndingStarted || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
-    if (gCourse.running()) { setStatus(L"코스에서는 곡을 다시 시작할 수 없습니다."); return; } // the stages are one run
-    if(gAudio.isRunning()&&!gAudio.isPaused()&&!gAudio.pause())gAudio.stop();
-    const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
-    gPaused = false;
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-    setSoluthmSkinAnimationPaused(false);
-#endif
+// Everything a run starts from, on the chart as it is now: a restart, and the practice setup and its runs.
+void resetPlayState(const bms::Chart& chart) {
     gPlayhead = gPractice.enabled ? gPractice.playFromSeconds() : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gLr2PlayScene||beatorajaSkinActive()||lr2SlotActive(gLr2ResultFile))gLr2Play.resetTimers(gPlayhead);
+    if(gLr2PlayScene||beatorajaSkinActive()||lr2SlotActive(gLr2ResultFile)) {
+        // Practice stays on this screen between runs, so the skin's lead-in is not played again.
+        const double sceneLead=gPractice.enabled?gLr2Play.sceneLead:0,readyLead=gPractice.enabled?gLr2Play.readyLead:0;
+        gLr2Play.resetTimers(gPlayhead);
+        gLr2Play.sceneLead=sceneLead;gLr2Play.readyLead=readyLead;
+    }
     if(gLr2PlayScene&&gLr2GpuFailed&&gCompositionEnabled) {
         gLr2GpuFailed=false;
         gGpuUnavailable=false;
@@ -374,10 +371,25 @@ void restartPlayback() {
     }
     releaseBgaBackplate();
     updateBgaState(chart, gPlayhead);
-    std::wstring error;
+    // The practice graphs show one run.
+    if (gPractice.enabled) { gBeatorajaJudgeBuckets.clear(); gBeatorajaTimingBuckets.clear(); gBeatorajaEarlyLate = {}; }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     prepareSkinForPlayback();
 #endif
+}
+
+void restartPlayback() {
+    gFrameStatistics.reset();
+    // A failed play goes on to its result; the song it would restart is already released.
+    if (!gPlaying || gLoading || gPracticeStandby || gFailureEndingStarted || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
+    if (gCourse.running()) { setStatus(L"코스에서는 곡을 다시 시작할 수 없습니다."); return; } // the stages are one run
+    if(gAudio.isRunning()&&!gAudio.isPaused()&&!gAudio.pause())gAudio.stop();
+    gPaused = false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    setSoluthmSkinAnimationPaused(false);
+#endif
+    resetPlayState(gCharts[static_cast<size_t>(gActiveChartIndex)]);
+    std::wstring error;
     if (!gAudio.startAt(gPractice.enabled ? gPractice.playFromSeconds() : 0, error, playbackTimingScale())) {
         showBrowseView();
         MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);

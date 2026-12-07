@@ -89,6 +89,12 @@ void updatePlaybackFrame() {
     BMS_TRACE_ZONE("Playback update");
     BMS_TRACE_FRAME();
     if (!gPlaying||gAccuracyRestartPending) return;
+    if (gPracticeStandby) { // the picture waits at the section start; nothing is judged
+        gPlayhead = gPractice.playFromSeconds();
+        InvalidateRect(gWindow, nullptr, FALSE);
+        UpdateWindow(gWindow);
+        return;
+    }
     BMS_PERF_BEGIN();HUD_FRAME_BEGIN();
     { BMS_PERF_SCOPE(positionMs);HUD_SCOPE(AudioPosition); gPlayhead = heardPlayhead(); }
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());

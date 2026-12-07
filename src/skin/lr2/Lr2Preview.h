@@ -312,6 +312,8 @@ public:
     std::optional<SelectControl> selectControlAt(float x,float y) const noexcept;
     bool updateSelectBanner(const std::filesystem::path& path);
     bool hasBga() const noexcept;
+    // Width over height of the skin's largest BGA box; 1 without one.
+    double bgaAspect() const noexcept;
     // Zero keeps the original BGA canvas for skins with any BGA layer in the native pass.
     int outputBgaCanvasSize(const FrameScale& scale) const noexcept;
     // The skin draws the lane cover itself (play slider 4 or 5), so the player's own cover stays off.

@@ -20,7 +20,7 @@ int keyLane(WPARAM key, LPARAM detail) {
 void pressLane(int lane, int autoNote = -1) {
     HUD_SCOPE(InputDown);
     const bool automatic = autoNote >= 0;
-    if (!gPlaying || gAccuracyRestartPending || gNoInputBenchmark || autoPlayedLane(lane) != automatic || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
+    if (!gPlaying || gPracticeStandby || gAccuracyRestartPending || gNoInputBenchmark || autoPlayedLane(lane) != automatic || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
     if (replaying() != gReplayClock.has_value()) return; // While watching, only the recorded presses count.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(lr2PlayEnding())return;

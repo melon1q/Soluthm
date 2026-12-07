@@ -1371,7 +1371,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         return false;
     }
     if(!gLr2SelectActive||(!gLr2SelectScene&&!gBeatorajaSelectSkin.active())||gLoading||gPlaying||gShowingResult||
-       gSongInfoVisible||gSettingsWindow||gPracticeWindow)return false;
+       gSongInfoVisible||gSettingsWindow)return false;
     if(lr2SkinSelectShowing())return lr2SkinSelectMouse(window,message,wParam,lParam);
     if(lr2KeyConfigShowing())return lr2KeyConfigMouse(window,message,wParam,lParam);
     if(gLr2SearchEditing&&lr2SearchInput(message,wParam))return true;

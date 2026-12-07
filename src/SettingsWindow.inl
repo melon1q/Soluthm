@@ -652,7 +652,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 }
 
 void openSettings() {
-    if (gPlaying || gPracticeWindow || (gLoading && gLoadResult.playback)) return;
+    if (gPlaying || (gLoading && gLoadResult.playback)) return;
     if (gSettingsWindow) { selectSettingsCategory(4); SetForegroundWindow(gSettingsWindow); return; }
     releaseControls(); // the window takes the keyboard
     HWND settings{};

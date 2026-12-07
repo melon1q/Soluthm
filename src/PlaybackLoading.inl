@@ -10,6 +10,13 @@ void configurePlayGauge(const bms::Chart& chart) {
     if(gChartOptions.gaugeAuthored&&!gCourse.running())gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
 }
 
+void indexLaneNotes(const bms::Chart& chart) {
+    for (auto& indices : gLaneNoteIndices) indices.clear();
+    for (size_t i = 0; i < chart.notes.size(); ++i)
+        if (chart.notes[i].lane >= 0 && chart.notes[i].lane < 16)
+            gLaneNoteIndices[static_cast<size_t>(chart.notes[i].lane)].push_back(i);
+}
+
 bool prepareSelectedChartData(bool deferred=false) {
     if(gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::PreparingPlay)return false;
     if(!bms::gameplayModeAllowed(gLoadResult.chart)){
@@ -28,6 +35,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     auto& playingChart = gCharts[static_cast<size_t>(index)];
     gChartOptions=bms::forcedOptions(playingChart);gAuthoredCoverPercent=0;
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
+    if (gPractice.enabled) loadPracticeSetup(playingChart);
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
     // Practice has its own lane options and never changes the saved ones.
     gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption) :
@@ -42,9 +50,14 @@ bool prepareSelectedChartData(bool deferred=false) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     loadLr2PlaySkin(playingChart); // after the lane options are decided: the skin's buttons show them
 #endif
-    if (gPractice.enabled) applyPracticeChart(index); // the section and FLIP come before the lane options
-    bms::applyLaneOption(playingChart, gPlayLaneOption, gPlayLaneSeed);
-    bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
+    if (gPractice.enabled) {
+        // The chart stays whole until a run starts: the section, FLIP and lane options are applied then.
+        gPracticeOriginalChart.reset();
+        showPracticeChart(index);
+    } else {
+        bms::applyLaneOption(playingChart, gPlayLaneOption, gPlayLaneSeed);
+        bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
+    }
     gPlayLayout = bms::replayLayoutFingerprint(playingChart);
     if (gReplay && (gReplay->layout != gPlayLayout || gReplay->chartKey != chartRecordId(playingChart).key)) {
         gReplayNotice = L"리플레이를 저장할 때와 채보 배치가 달라 재생할 수 없습니다.";
@@ -66,12 +79,7 @@ bool prepareSelectedChartData(bool deferred=false) {
         gKeyBeams.configure(layout);gFeedback.configure(layout);
     }
     gScratchDisc.reset();
-    for (auto& indices : gLaneNoteIndices) indices.clear();
-    const auto& chartNotes = gCharts[static_cast<size_t>(index)].notes;
-    for (size_t i = 0; i < chartNotes.size(); ++i) {
-        if (chartNotes[i].lane >= 0 && chartNotes[i].lane < 16)
-            gLaneNoteIndices[static_cast<size_t>(chartNotes[i].lane)].push_back(i);
-    }
+    indexLaneNotes(gCharts[static_cast<size_t>(index)]);
     gMissScanIndex = 0;
     gAutoJudge.reset();gAutoJudgeUsedThisPlay=false;gAutoJudgePending=false;
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
@@ -126,7 +134,14 @@ bool startPreparedChart(bool notifyFailure=true) {
         soluthm::crash::setContext(chartContext);soluthm::crash::log(chartContext);
     }
     gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
-    if (!gAudio.startAt(gPractice.enabled ? gPractice.playFromSeconds() : 0, error, playbackTimingScale())) {
+    if (gPractice.enabled) {
+        // beatoraja practice: the play screen opens on the setup rows and waits for key 1.
+        gPlaybackLoad.started();gPlaying=true;gLoading=false;beginPresentDiagnostics();
+        gFpsEpoch = std::chrono::steady_clock::now();gFpsFrameCount = 0;gMeasuredFps = 0;
+        enterPracticeStandby();
+        return true;
+    }
+    if (!gAudio.startAt(0, error, playbackTimingScale())) {
         setStatus(error);
         if(notifyFailure)MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         gPlaybackLoad.fail();gLoading=false;showBrowseView();
@@ -142,7 +157,7 @@ bool startPreparedChart(bool notifyFailure=true) {
     gMeasuredFps = 0;
     gFrameStatistics.reset();
     BMS_PERF_SESSION(executableFolder() / L"BmsPlayer-performance.csv");
-    gPlayhead = gPractice.enabled ? gPractice.playFromSeconds() : 0;
+    gPlayhead = 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
     updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);

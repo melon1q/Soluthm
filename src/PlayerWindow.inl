@@ -137,7 +137,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if(gSettingsWindow&&gSongIndexWorker.hasPending()){
             gLibraryIndexStatus=L"라이브러리 확인 완료 · 설정을 닫으면 목록에 반영됩니다.";syncLibrarySettings();return 0;
         }
-        if(gPlaying||gShowingResult||gLoading||gSettingsWindow||gPracticeWindow)return 0;
+        if(gPlaying||gShowingResult||gLoading||gSettingsWindow)return 0;
         auto update=gSongIndexWorker.take();if(!update)return 0;
         if(!update->complete){gLibraryIndexStatus=update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;}
         const int oldIndex=selectedIndex();const auto selected=oldIndex>=0&&oldIndex<int(gCharts.size())?gCharts[size_t(oldIndex)].path:std::filesystem::path{};
@@ -400,16 +400,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
     case WM_PLAY_FOCUS_LOST:
-        if (gPlaying && !gPaused) stopPlay();
+        if (gPlaying && !gPaused && !gPracticeStandby) stopPlay(); // the practice setup just waits
         return 0;
     case WM_PRACTICE_END:
         if (gPracticeEndPending && wParam == static_cast<WPARAM>(gPlaybackGeneration)) {
             gPracticeEndPending = false;
-            if (gPlaying && gPractice.enabled) showBrowseView(); // posts WM_PRACTICE_RETURN
+            endPracticeRun();
         }
-        return 0;
-    case WM_PRACTICE_RETURN:
-        openPracticeSetup(true);
         return 0;
     case WM_PLAY_RETRY:
         retryPlay(wParam != 0);
@@ -783,8 +780,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         KillTimer(window,ID_LR2_RESULT_ANIMATION);
 #endif
         gCompositionPresenter.reset();
-        if (gPracticeWindow) DestroyWindow(gPracticeWindow);
-        gPracticePreview.reset();
+        if (gPracticeStandby) savePracticeSettings();
         gAudio.stop();
         gSongPreview.shutdown();
         gSelectionAudio.shutdown();

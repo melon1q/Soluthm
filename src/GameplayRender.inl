@@ -254,8 +254,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;
         frame.keys=soluthm::skin::lr2::playKeys(state.type);
-        frame.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
-        frame.bgaEnabled=bgaShownBrightness()>0&&!gLr2PlayScene->disablesBga();
+        frame.hasBga=gPracticeStandby||!chart.bga.empty()||!chart.fallbackVideo.empty(); // the practice setup uses the box
+        frame.bgaEnabled=(gPracticeStandby||bgaShownBrightness()>0)&&!gLr2PlayScene->disablesBga();
         frame.bga=nullptr;
         if(frame.hasBga&&frame.bgaEnabled&&gLr2PlayScene->hasBga()) {
             const auto canvas=playBgaCanvas(canvasWidth,canvasHeight,upscale);

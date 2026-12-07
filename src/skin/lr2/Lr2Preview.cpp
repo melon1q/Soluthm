@@ -260,6 +260,7 @@ struct PreviewScene::Impl {
     std::size_t noteOrder{};
     std::size_t outputLayerStart{};
     float outputBgaWidth{},outputBgaHeight{};
+    float bgaBoxWidth{},bgaBoxHeight{};
     bool hasBga{},hasLaneCover{},hasMouseCursor{};
     bool flipsResult{},disablesBga{};
     std::optional<ScreenData> screen;
@@ -371,6 +372,9 @@ int PreviewScene::skinSelectorRows() const noexcept {
     return rows;
 }
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
+double PreviewScene::bgaAspect() const noexcept {
+    return impl_->bgaBoxWidth>0&&impl_->bgaBoxHeight>0?double(impl_->bgaBoxWidth)/impl_->bgaBoxHeight:1.0;
+}
 int PreviewScene::outputBgaCanvasSize(const FrameScale& scale) const noexcept {
     if(impl_->outputBgaWidth<=0||impl_->outputBgaHeight<=0)return 0;
     const float pixels=std::max(impl_->outputBgaWidth*scale.outputWidth/scale.width,
@@ -1408,6 +1412,13 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     if(!model->noteOrder||model->noteOrder==model->sources.size())next->noteOrder=next->layers.size();
     next->outputLayerStart=next->noteOrder;
     if(play) {
+        for(const auto& layer:next->layers) {
+            if(layer.source.kind!=LayerKind::Bga)continue;
+            for(const auto& key:layer.source.destinations) {
+                const float width=std::abs(float(key[3])),height=std::abs(float(key[4]));
+                if(width*height>next->bgaBoxWidth*next->bgaBoxHeight) {next->bgaBoxWidth=width;next->bgaBoxHeight=height;}
+            }
+        }
         // Only split the source-over suffix before the notes. Moving an early
         // layer on its own would put it above sprites that originally covered it.
         for(std::size_t i=next->noteOrder;i>0;--i) {
