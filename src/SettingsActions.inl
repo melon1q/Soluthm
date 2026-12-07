@@ -33,6 +33,9 @@ int readSettingValue(int id) {
     case ID_AUTO_SCRATCH: return gAutoScratch;
     case ID_AUTO_SCRATCH_2P: return gAutoScratch2P;
     case ID_BGA_AUTO_ONLY: return gBgaAutoOnly;
+    case ID_BPM_GUIDE: return gBpmGuide;
+    case ID_HIDDEN_NOTE: return gShowHiddenNotes;
+    case ID_PROCESSED_NOTE: return gMarkProcessedNotes;
     case ID_PREVIEW_START: return gPreviewStartMode;
     case ID_TIMING_HINT: return gTimingHintCondition;
     case ID_ACCURACY_LIMIT: return int(gAccuracyLimit);
@@ -103,6 +106,9 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_AUTO_SCRATCH:gAutoScratch=value!=0;break;
     case ID_AUTO_SCRATCH_2P:gAutoScratch2P=value!=0;break;
     case ID_BGA_AUTO_ONLY:gBgaAutoOnly=value!=0;gBgaBackplateDirty=true;break;
+    case ID_BPM_GUIDE:gBpmGuide=value!=0;break; // takes effect from the next play
+    case ID_HIDDEN_NOTE:gShowHiddenNotes=value!=0;break;
+    case ID_PROCESSED_NOTE:gMarkProcessedNotes=value!=0;break;
     case ID_PREVIEW_START: gPreviewStartMode=std::clamp(value,0,2);break;
     case ID_TIMING_HINT: gTimingHintCondition=value;gTimingHint=0;break;
     case ID_ACCURACY_LIMIT: gAccuracyLimit=static_cast<AccuracyLimit>(value);clearAccuracyRestart();break;

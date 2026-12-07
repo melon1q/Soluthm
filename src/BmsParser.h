@@ -138,6 +138,7 @@ struct Chart {
     std::vector<Note> notes;
     std::vector<BgmEvent> bgm;
     std::vector<TempoEvent> tempos;
+    std::vector<ValueEvent> stops; // STOP pauses: start time and length, both in seconds.
     std::vector<double> measureTimes;
     std::vector<ScrollEvent> scroll;
     std::vector<BgaEvent> bga;
@@ -162,6 +163,23 @@ struct Chart {
     std::unordered_map<std::wstring, BgaClip> bgaClips;
     double durationSeconds{};
 };
+
+// Records a STOP; back-to-back ones (several on one beat) are one pause.
+inline void addStop(Chart& chart, double begin, double end) {
+    if (!chart.stops.empty()) {
+        auto& last = chart.stops.back();
+        const double gap = begin - (last.timeSeconds + last.value);
+        if (gap < 1e-9 && gap > -1e-9) { last.value = end - last.timeSeconds; return; }
+    }
+    chart.stops.push_back({begin, end - begin});
+}
+
+// True when the BPM changes during the chart (beatoraja's minBPM < maxBPM): the case where BPM guide is an assist.
+inline bool tempoVaries(const Chart& chart) {
+    for (const auto& tempo : chart.tempos)
+        if (tempo.bpm != chart.tempos.front().bpm) return true;
+    return false;
+}
 
 struct ParseResult {
     Chart chart;

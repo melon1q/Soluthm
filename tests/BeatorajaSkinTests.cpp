@@ -173,7 +173,7 @@ int wmain(int argc, wchar_t** argv) {
           "bga":{"id":"movie"},
           "note":{"id":"lanes","size":[12],
             "note":["key","key","key","key","key","key","key","scratch"],
-            "lnbody":["scratch"],"lnbodyActive":["key"],
+            "lnbody":["scratch"],"lnbodyActive":["key"],"processed":["scratch"],"hidden":["key"],
             "dst":[
               {"x":504,"y":100,"w":40,"h":500},{"x":544,"w":32},
               {"x":576,"w":40},{"x":616,"w":32},{"x":648,"w":40},
@@ -197,6 +197,7 @@ int wmain(int argc, wchar_t** argv) {
         const auto crop = [&](NotePart part) { return keyImages[static_cast<std::size_t>(part)]->source; };
         check(crop(NotePart::LongBody).x == 4 && crop(NotePart::HeldBody).x == 0 &&
               crop(NotePart::HeldBody).height == 2, "inactive and active long-note atlas crops");
+        check(crop(NotePart::Processed).x == 4 && crop(NotePart::Hidden).x == 0, "processed and hidden note images");
         const auto& layers = laneScreen.elements;
         check(layers.size() == 3 && layers.front().afterPlayfield == false && layers.back().afterPlayfield == true,
               "destination order determines note layer passes");

@@ -526,7 +526,7 @@ private:
     void prepareLaneAtlas(ID2D1RenderTarget* target,const D2D1_BITMAP_PROPERTIES& properties) {
         // Pack only referenced note cells. Keep their independent CPU rasters for GDI.
         struct Cell {Image* image;int x{},y{};};
-        std::array<Cell,8*notePartCount> cells{};
+        std::array<Cell,16*notePartCount> cells{}; // one per lane image
         std::size_t count=0;
         std::uint64_t area=0;
         int width=0;

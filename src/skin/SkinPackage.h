@@ -125,7 +125,7 @@ struct SkinElement {
 };
 // The playback renderer uses these lane indices in parser order, with scratch at zero.
 enum class NotePart { Tap, LongStart, LongBody, LongEnd, Mine, HeldStart, HeldBody, HeldEnd,
-    HcnStart,HcnBody,HcnEnd,HcnActive,HcnDamage,HcnReactive,Count };
+    HcnStart,HcnBody,HcnEnd,HcnActive,HcnDamage,HcnReactive,Processed,Hidden,Count };
 inline constexpr auto notePartCount=static_cast<std::size_t>(NotePart::Count);
 struct PlayNoteImage {
     std::string resource;

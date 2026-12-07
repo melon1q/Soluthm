@@ -1210,7 +1210,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const std::array partFields{L"note", L"lnstart", modernLongBody ? L"lnbody" : L"lnactive",
                 L"lnend", L"mine", L"lnstart", modernLongBody ? L"lnbodyActive" : L"lnbody", L"lnend",
                 L"hcnstart",modernHcn?L"hcnbody":L"hcnactive",L"hcnend",modernHcn?L"hcnbodyActive":L"hcnbody",
-                modernHcn?L"hcnbodyMiss":L"hcnreactive",modernHcn?L"hcnbodyReactive":L"hcndamage"};
+                modernHcn?L"hcnbodyMiss":L"hcnreactive",modernHcn?L"hcnbodyReactive":L"hcndamage",
+                L"processed",L"hidden"};
             for (std::size_t index = 0; index < rects.size(); ++index) {
                 auto& lane = field.lanes[static_cast<std::size_t>(engineLane[static_cast<std::size_t>(type)][index])];
                 lane.x = rects[index][L"x"].num(-1);

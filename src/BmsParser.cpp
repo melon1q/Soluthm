@@ -626,6 +626,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
             else if (stopDefinitions.contains(id)) seconds += stopDefinitions[id] * 60.0 / bpm / 48.0;
             else result.errors.push_back(L"STOP 정의가 없습니다: #STOP"+o.id);
             if (seconds > stopBegin) {
+                addStop(chart, stopBegin, seconds);
                 scrollEvent(stopBegin, o.beat, 0);
                 scrollEvent(seconds, o.beat, bpm / reference * scrollFactor);
             }

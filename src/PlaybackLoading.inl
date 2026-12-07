@@ -70,6 +70,10 @@ bool prepareSelectedChartData(bool deferred=false) {
     gHolds.fill(LongNoteHold{});
     resetMines();
     resetAutoPlay();
+    // Like auto scratch, the guide stays off in a course and the no-input benchmark. Whether it is an assist needs the
+    // fully parsed chart (a library row may hold metadata only), so it is decided here, before recording starts.
+    gPlayBpmGuide = gPractice.enabled || (gBpmGuide && !gCourse.running() && !gNoInputBenchmark);
+    gPlayBpmGuideAssist = gPlayBpmGuide && !gPractice.enabled && !gAutoplay && !gReplay && bms::tempoVaries(playingChart);
     resetReplaySession();
     gPlayhead = gPractice.enabled ? gPractice.startSeconds : 0;
     gBgaEventIndex = 0;

@@ -299,6 +299,7 @@ constexpr int ID_INTRO_ENABLE=1097;
 constexpr int ID_PREVIEW_START=1099;
 constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_START_WAIT=1296,ID_LANE_OPTION_2P=1297,ID_AUTO_SCRATCH=1298;
 constexpr int ID_AUTO_SCRATCH_2P=1300,ID_BGA_AUTO_ONLY=1301;
+constexpr int ID_BPM_GUIDE=1302,ID_HIDDEN_NOTE=1303,ID_PROCESSED_NOTE=1304;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -353,6 +354,9 @@ bool gAutoplay{};
 // keys. gAutoScratch / gAutoScratch2P are the settings; gPlayAutoScratch1P / 2P are what the play that started (and
 // its result) used, and gPlayAutoScratch is either of them.
 bool gAutoScratch{}, gAutoScratch2P{}, gPlayAutoScratch{}, gPlayAutoScratch1P{}, gPlayAutoScratch2P{};
+// Display options (beatoraja bpmguide, showhiddennote, markprocessednote). BPM guide draws the coming BPM changes and
+// STOPs; on a chart whose BPM changes it is an assist (gPlayBpmGuideAssist), so that play is not a record.
+bool gBpmGuide{}, gShowHiddenNotes{}, gMarkProcessedNotes{}, gPlayBpmGuide{}, gPlayBpmGuideAssist{};
 bms::AutoPlayCursor gAutoPlayCursor;
 // The replay being watched (F6 / F7, or the LR2 select button 19), or null in every other play. Like
 // autoplay it is set when a play starts and kept through restarts and onto its result screen.
@@ -914,7 +918,7 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch, gPlayPitch.speed() != 1.0};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist, gPlayPitch.speed() != 1.0};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch.
@@ -1377,6 +1381,9 @@ void loadDisplaySettings() {
     // Before the sides were separate one value covered both, so a missing 2P value follows it.
     gAutoScratch2P=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch2P",gAutoScratch?1:0,gSettingsFile.c_str())!=0;
     gBgaAutoOnly=GetPrivateProfileIntW(L"Display",L"BgaAutoplayOnly",0,gSettingsFile.c_str())!=0;
+    gBpmGuide=GetPrivateProfileIntW(L"Gameplay",L"BpmGuide",0,gSettingsFile.c_str())!=0;
+    gShowHiddenNotes=GetPrivateProfileIntW(L"Gameplay",L"ShowHiddenNote",0,gSettingsFile.c_str())!=0;
+    gMarkProcessedNotes=GetPrivateProfileIntW(L"Gameplay",L"MarkProcessedNote",0,gSettingsFile.c_str())!=0;
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
     gTimingHintCondition=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"TimingHintCondition",0,gSettingsFile.c_str())),0,3);
     gAccuracyLimit=static_cast<AccuracyLimit>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AccuracyLimit",0,gSettingsFile.c_str())),0,4));
@@ -1480,6 +1487,9 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay",L"AutoScratch",std::to_wstring(gAutoScratch).c_str());
     profile.write(L"Gameplay",L"AutoScratch2P",std::to_wstring(gAutoScratch2P).c_str());
     profile.write(L"Display",L"BgaAutoplayOnly",std::to_wstring(gBgaAutoOnly).c_str());
+    profile.write(L"Gameplay",L"BpmGuide",std::to_wstring(gBpmGuide).c_str());
+    profile.write(L"Gameplay",L"ShowHiddenNote",std::to_wstring(gShowHiddenNotes).c_str());
+    profile.write(L"Gameplay",L"MarkProcessedNote",std::to_wstring(gMarkProcessedNotes).c_str());
     profile.write(L"Gameplay",L"PreviewStart",std::to_wstring(gPreviewStartMode).c_str());
     profile.write(L"Gameplay",L"TimingHintCondition",std::to_wstring(gTimingHintCondition).c_str());
     profile.write(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str());
@@ -3372,6 +3382,11 @@ bool queueGpuText(const uint32_t* pixels, int width, int height, int left, int t
 #endif
     return gCompositionPresenter.sprite(pixels, width, height, left, top, drawWidth, drawHeight, id);
 }
+// Text a skin does not draw itself (BPM guide labels and its badge): queued even while a skin owns the HUD. Bit 58
+// keeps these ids apart from the HUD cache's, which are tagged with bit 60 alone.
+bool queueGpuTextOverSkin(const uint32_t* pixels, int width, int height, int left, int top, int drawWidth, int drawHeight, uint64_t id) {
+    return queueGpuText(pixels, width, height, left, top, drawWidth, drawHeight, id | (uint64_t{1} << 60) | (uint64_t{1} << 58));
+}
 
 void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color) {
     const auto old = font ? SelectObject(dc, font) : nullptr;
@@ -3384,8 +3399,8 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
 // and skins; an LR2 skin shows autoplay through its own option 33 instead).
 void drawBenchmarkBadge(HDC dc) {
     const bool changedSpeed = gPlayPitch.speed() != 1.0;
-    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !changedSpeed)) return;
-    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
+    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !changedSpeed)) return;
+    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
@@ -3394,7 +3409,7 @@ void drawBenchmarkBadge(HDC dc) {
         GdiFlush();
         if (gTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
             text, bounds, font, RGB(255, 214, 20), 1.0, drawLeftTextBody, false,
-            gGpuFrame ? TextRasterCache::GpuDraw(queueGpuText) : TextRasterCache::GpuDraw{}, true)) return;
+            gGpuFrame ? TextRasterCache::GpuDraw(gPlayBpmGuideAssist ? queueGpuTextOverSkin : queueGpuText) : TextRasterCache::GpuDraw{}, true)) return;
     }
     drawLeftTextBody(dc, text, bounds, font, RGB(255, 214, 20));
 }

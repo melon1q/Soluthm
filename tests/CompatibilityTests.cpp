@@ -49,6 +49,9 @@ int wmain(int argc,wchar_t** argv){
         for(uint64_t seed=1;seed<=64;++seed){bms::BmsControlFlow c(seed);std::vector<std::wstring> e;c.consume(L"random",L"4",e);choices.insert(c.selections[0]);}
         require(choices.size()==4,"random selection still fixed");
         auto stp=parse("03-stp-stop","#TITLE STP and last STOP\n#STOP01 48\n#STOP02 96\n#00009:01\n#00009:02\n#STP 000.500 250\n#00119:01\n");checkNear(stp.chart.notes[0].timeSeconds,3.25,"STOP duplicate or STP units incorrect");
+        require(stp.chart.stops.size()==2 && !bms::tempoVaries(stp.chart),"STOP list or constant tempo wrong");checkNear(stp.chart.stops[1].value,.25,"STOP length not recorded");
+        {bms::Chart changed;changed.tempos={{0,120},{1,180}};require(bms::tempoVaries(changed),"BPM change not detected");
+         bms::addStop(changed,1,1.5);bms::addStop(changed,1.5,2);require(changed.stops.size()==1 && changed.stops[0].value==1,"back-to-back STOPs not merged");}
         auto visual=parse("04-scroll-speed","#TITLE Signed SCROLL and interpolated SPEED\n#SCROLL01 -1\n#SCROLL02 0\n#SCROLL03 1\n#SPEED01 2\n#001SC:01\n#002SC:02\n#003SC:03\n#001SP:01\n#00019:01\n#00419:01\n");
         require(visual.chart.nonMonotonicScroll,"reverse scrolling not marked");checkNear(bms::scrollPositionSeconds(visual.chart,3),1,"SCROLL not integrated");checkNear(bms::scrollPositionSeconds(visual.chart,5),0,"zero SCROLL moved");checkNear(bms::speedAt(visual.chart,1),1.5,"SPEED interpolation missing");
         auto events=parse("05-rules-invisible-mine-text","#TITLE Extended play rules\n#RANK 0\n#DEFEXRANK 100\n#TOTAL 420\n#EXRANK01 50\n#TEXT01 Compatibility sample\n#00031:02\n#001D1:0A\n#001A0:01\n#00199:01\n#00219:01\n");

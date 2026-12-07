@@ -58,7 +58,7 @@ inline ParseResult parseBmson(const std::filesystem::path& path,const std::wstri
             c.tempos.push_back({now,bpm});c.scroll.push_back({now,position,bpm/c.initialBpm*scroll});
             if(scroll<0)c.nonMonotonicScroll=true;
             const double begin=now;
-            if(p.stop>0){c.scroll.back().speed=0;now+=p.stop*60/bpm/resolution;c.scroll.push_back({now,position,bpm/c.initialBpm*scroll});}
+            if(p.stop>0){c.scroll.back().speed=0;now+=p.stop*60/bpm/resolution;c.scroll.push_back({now,position,bpm/c.initialBpm*scroll});addStop(c,begin,now);}
             clock.push_back({y,begin,now,bpm});
         }
         const auto timeAt=[&](double y){
