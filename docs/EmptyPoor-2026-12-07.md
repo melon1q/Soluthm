@@ -48,5 +48,5 @@
 
 ## beatoraja·LR2와 다른 점
 
-- beatoraja는 5K·10K·PMS에서 空POOR이 콤보를 끊는다. Soluthm은 모든 키 모드에서 유지한다(LR2, beatoraja 7K·14K와 같음).
+- beatoraja는 5K·10K·PMS에서 空POOR이 콤보를 끊는다. Soluthm은 모든 키 모드에서 유지한다(beatoraja의 7K·14K 규칙과 LR2 규칙 모드와 같음).
 - 범위는 beatoraja의 값이다. LR2 자체의 범위는 확인하지 않았다.
