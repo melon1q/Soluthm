@@ -704,10 +704,9 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     state.lift=std::min(0,gJudgeLineOffset);
     constexpr std::array keyModes{2,1,4,3,5,0}; // Beatoraja filter cells, in Soluthm KeyModeFilter order.
     constexpr std::array sortModes{0,4,0,5,6}; // Directory uses the title cell when the skin has no directory sort.
-    constexpr std::array laneOptions{0,1,2,4,3,5,6};
     for(const auto [id,value]:{std::pair{10,gDifficultyFilter},std::pair{11,keyModes[static_cast<std::size_t>(gKeyModeFilter)]},
         std::pair{12,sortModes[static_cast<std::size_t>(gSongSort)]},std::pair{40,state.gaugeType},
-        std::pair{42,laneOptions[static_cast<std::size_t>(gLaneOption)]},std::pair{43,laneOptions[static_cast<std::size_t>(gLaneOption2P)]},
+        std::pair{42,bms::beatorajaLaneOptionCell(gLaneOption)},std::pair{43,bms::beatorajaLaneOptionCell(gLaneOption2P)},
         std::pair{55,static_cast<int>(gHiSpeedFix)},std::pair{72,gBgaBrightness<=0?0:gBgaAutoOnly?2:1},
         std::pair{74,gTimingOffsets.judgeMs},std::pair{75,gAutoJudgeMode},
         std::pair{330,int(state.cover>0)},std::pair{331,int(state.lift<0)},std::pair{332,int(state.hidden>0)},

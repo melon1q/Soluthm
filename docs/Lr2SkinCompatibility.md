@@ -100,7 +100,7 @@ LR2 기본 테마의 패널 1(플레이 옵션)·2(그 밖의 옵션)에 있는 
   23 장르, 24 아티스트, 25 부아티스트, 27 `#PLAYLEVEL`, 28 `#DIFFICULTY` 이름, 170 코스 제목. 폴더 행은 제목만 채운다.
   26(검색 태그)·29(발광 레벨)는 Soluthm에 없는 값이라 비우며, 글자 편집·저장은 하지 않는다.
 
-- **레인 옵션(42, 문자열 63)**: 1P 랜덤 옵션. OFF → MIRROR → RANDOM → S-RANDOM → H-RANDOM → ALL-SCR → R-RANDOM(beatoraja 것, 버튼 칸은 RANDOM으로 표시)을 돈다(우클릭은 반대).
+- **레인 옵션(42, 문자열 63)**: 1P 랜덤 옵션. OFF → MIRROR → RANDOM → S-RANDOM → H-RANDOM → ALL-SCR → R-RANDOM → SPIRAL → CROSS → RANDOM-EX → S-RANDOM-EX를 돈다(우클릭은 반대). R-RANDOM부터는 beatoraja 것이라 버튼 칸은 S-RANDOM-EX만 S-RANDOM, 나머지는 RANDOM으로 표시한다.
   게임 설정 "게임플레이"의 "레인 옵션 (1P)"과 같은 설정(`[Gameplay] LaneOption`)이며 다음 플레이부터 적용된다.
   동작은 [키 모드 지원 현황](KeyModeSupport-2026-11-09.md)의 "레인 옵션"을 본다. 2P 쪽(버튼 43, 문자열 64)도 같은 여섯 칸을 돌며 설정의 "레인 옵션 (2P, 10K/14K)"(`[Gameplay] LaneOption2P`)과 같은 설정이다.
 - **난이도 필터(10)**: 6칸(ALL, BEGINNER, NORMAL, HYPER, ANOTHER, INSANE). 누를 때마다 다음 칸(우클릭은 이전 칸)으로

@@ -71,6 +71,9 @@ bool playOnlyNumber(int id) {
 // MY BEST target numbers and the previous min BP, which depend on the record.
 bool resultTargetNumber(int id) {return (id>=120&&id<=123)||id==125||id==126||(id>=130&&id<=134)||id==176;}
 bool selectButton(int id) {return SelectFrame{}.buttonState(id).has_value();}
+// LR2 has cells for the first six lane options only. R-RANDOM (6), SPIRAL (7), CROSS (8) and RANDOM-EX (9)
+// show as RANDOM, S-RANDOM-EX (10) as S-RANDOM.
+int lr2LaneCell(int option) noexcept {return option<6?option:option==10?3:2;}
 // Select timers 100-119: an LR2 key held (1P 0-9, 2P 10-19). 17 and 18 open and close the course editor,
 // which Soluthm lacks, so they never start.
 bool selectKeyTimer(int timer) {return timer>=100&&timer<=119;}
@@ -525,8 +528,8 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
 std::optional<int> PlayFrame::buttonState(int id) const noexcept {
     switch(id) {
         case 40: return gaugeCell;
-        case 42: return laneOption==6?2:laneOption; // R-RANDOM has no LR2 cell; it shows as RANDOM
-        case 43: return laneOption2P==6?2:laneOption2P;
+        case 42: return lr2LaneCell(laneOption);
+        case 43: return lr2LaneCell(laneOption2P);
         case 55: return hiSpeedFix;
         case 72: return bgaEnabled?1:0;
         case 77: return (targetKind+1)%6; // As on the select screen: None (5) is cell 0.
@@ -592,10 +595,10 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
     // Rival lamps and ranks, and the course stages: Soluthm has neither.
     if((id>=640&&id<=645)||(id>=650&&id<=657)||(id>=590&&id<=594))return false;
     // Options of the best play: its gauge when known, and the 1P lane option of the best clear (126 OFF,
-    // 127 MIRROR, 128 RANDOM, 129 S-RANDOM, 130 H-RANDOM, 131 ALL-SCR; R-RANDOM counts as RANDOM).
+    // 127 MIRROR, 128 RANDOM, 129 S-RANDOM, 130 H-RANDOM, 131 ALL-SCR; the others count as their lr2LaneCell).
     // Soluthm has no assist or lane effect choice, so 134 (no effect) is the only lane effect.
     if(id>=118&&id<=123)return songSelected&&bestGauge==id-118; // Groove, survival, death, easy, p-attack, g-attack.
-    if(id>=126&&id<=131)return songSelected&&clearLamp>0&&id==126+(bestLaneOption==6?2:bestLaneOption);
+    if(id>=126&&id<=131)return songSelected&&clearLamp>0&&id==126+lr2LaneCell(bestLaneOption);
     if(id>=134&&id<=137)return songSelected&&clearLamp>0&&id==134;
     if(id>=143&&id<=145)return false; // Extra mode, double battle, SP to DP.
     // The score is always saved; the clear lamp a clear could reach follows the gauge.
@@ -706,9 +709,9 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
     switch(id) {
         case 10: return difficultyFilter;
         case 12: return sortMode;
-        // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM, ALL-SCR. R-RANDOM (6) has no cell there; it shows as RANDOM.
-        case 42: return laneOption==6?2:laneOption;
-        case 43: return laneOption2P==6?2:laneOption2P;
+        // LR2 order: OFF, MIRROR, RANDOM, S-RANDOM, H-RANDOM, ALL-SCR; see lr2LaneCell for the others.
+        case 42: return lr2LaneCell(laneOption);
+        case 43: return lr2LaneCell(laneOption2P);
         case 44: return autoScratch?1:0;   // 1P assist
         case 45: return autoScratch2P?1:0; // 2P assist
         // The picture's cells: none, FAVORITE (yellow star), IGNORE (red star).
@@ -778,8 +781,8 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 30: return searchEditing?searchText+L"_":searchText;
         case 62: return pick(difficultyFilter,{L"ALL",L"BEGINNER",L"NORMAL",L"HYPER",L"ANOTHER",L"INSANE"});
         case 61: return pick(sortMode,{L"DIRECTORY",L"LEVEL",L"TITLE",L"CLEAR",L"SCORE"});
-        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM"});
-        case 64: return pick(laneOption2P,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM"});
+        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM",L"SPIRAL",L"CROSS",L"RANDOM-EX",L"S-RANDOM-EX"});
+        case 64: return pick(laneOption2P,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM",L"SPIRAL",L"CROSS",L"RANDOM-EX",L"S-RANDOM-EX"});
         case 65: case 66: return pick(gaugeCell,{L"NORMAL",L"HARD",L"DEATH",L"EASY",L"P-ATTACK",L"G-ATTACK"});
         case 67: return autoScratch?L"AUTO SCRATCH":L"OFF";   // 1P assist
         case 68: return autoScratch2P?L"AUTO SCRATCH":L"OFF"; // 2P assist

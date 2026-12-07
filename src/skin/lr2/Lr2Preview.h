@@ -211,7 +211,8 @@ struct SelectFrame {
     // Search word (string 30) and whether it is being typed (drawn with a caret).
     std::wstring searchText;
     bool searchEditing{};
-    // Lane options (0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM, 4 H-RANDOM, 5 ALL-SCR, 6 R-RANDOM): 1P is button 42 / string 63,
+    // Lane options (bms::LaneOption: 0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM, 4 H-RANDOM, 5 ALL-SCR, 6 R-RANDOM, 7 SPIRAL,
+    // 8 CROSS, 9 RANDOM-EX, 10 S-RANDOM-EX): 1P is button 42 / string 63,
     // 2P is button 43 / string 64. bestLaneOption is the best clear's 1P option.
     int laneOption{},laneOption2P{},bestLaneOption{};
     bool autoScratch{},autoScratch2P{}; // buttons 44 / 45 and options 54-57

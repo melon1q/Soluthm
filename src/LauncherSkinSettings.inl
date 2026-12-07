@@ -482,7 +482,8 @@ void createSkinSettings() {
 void createPlayerSettings() {
     const int page=playerPage;
     const std::initializer_list<std::pair<int,const wchar_t*>> laneOptions{
-        {0,L"OFF"},{1,L"MIRROR"},{2,L"RANDOM"},{3,L"S-RANDOM"},{4,L"H-RANDOM"},{5,L"ALL-SCR"},{6,L"R-RANDOM"}};
+        {0,L"OFF"},{1,L"MIRROR"},{2,L"RANDOM"},{3,L"S-RANDOM"},{4,L"H-RANDOM"},{5,L"ALL-SCR"},{6,L"R-RANDOM"},
+        {7,L"SPIRAL"},{8,L"CROSS"},{9,L"RANDOM-EX"},{10,L"S-RANDOM-EX"}};
     settingCombo(page,L"Gauge",35,57,220,130,L"Gameplay",L"GrooveGaugeMode",L"0",
         {{0,L"NORMAL"},{1,L"EASY"},{2,L"HARD"},{3,L"DEATH"},{4,L"P-ATTACK"},{5,L"G-ATTACK"},{6,L"ASSIST EASY"},{7,L"EX-HARD"},{8,L"HAZARD"}});
     settingEdit(page,L"Judge offset (ms)",470,57,220,131,L"Gameplay",L"JudgeOffsetMs",L"0",-100,100);

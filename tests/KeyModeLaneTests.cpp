@@ -146,11 +146,70 @@ bool playerLaneOptionTests() {
     auto rrDp = make(ChartMode::FourteenKey, {{9, 0}, {15, 1}, {1, 2}});
     applyLaneOption(rrDp, LaneOption::RRandom, 3, 1);
     expect(rrDp.notes[0].lane != 9 && rrDp.notes[0].lane >= 9 && rrDp.notes[1].lane >= 9 && rrDp.notes[2].lane == 1, "2P R-RANDOM rotates the 2P keys only");
-    expect(laneOptionFromInt(6) == LaneOption::RRandom && laneOptionFromInt(7) == LaneOption::Off && laneOptionFromName(L"R-RANDOM") == LaneOption::RRandom,
+    expect(laneOptionFromInt(6) == LaneOption::RRandom && laneOptionFromInt(11) == LaneOption::Off && laneOptionFromName(L"R-RANDOM") == LaneOption::RRandom,
            "R-RANDOM is appended after ALL-SCR");
-    expect(laneOptionFromInt(3) == LaneOption::SRandom && laneOptionFromInt(9) == LaneOption::Off &&
+    expect(laneOptionFromInt(3) == LaneOption::SRandom && laneOptionFromInt(-1) == LaneOption::Off &&
            laneOptionFromName(L"MIRROR") == LaneOption::Mirror && laneOptionFromName(L"") == LaneOption::Off &&
            std::wstring(laneOptionName(LaneOption::SRandom)) == L"S-RANDOM", "names and stored values");
+    expect(laneOptionFromInt(7) == LaneOption::Spiral && laneOptionFromInt(8) == LaneOption::Cross &&
+           laneOptionFromInt(9) == LaneOption::RandomEx && laneOptionFromInt(10) == LaneOption::SRandomEx &&
+           laneOptionFromName(L"S-RANDOM-EX") == LaneOption::SRandomEx && laneOptionFromName(L"RANDOM-EX") == LaneOption::RandomEx &&
+           beatorajaLaneOptionCell(LaneOption::RRandom) == 3 && beatorajaLaneOptionCell(LaneOption::HRandom) == 6 &&
+           beatorajaLaneOptionCell(LaneOption::AllScr) == 7 && beatorajaLaneOptionCell(LaneOption::SRandomEx) == 9,
+           "the new options are appended, and beatoraja's button cells are its own order");
+
+    // CROSS: fixed pairs from both edges, whatever the seed; the scratch stays.
+    auto cross7 = make(ChartMode::SevenKey, {{0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 5}, {6, 6}, {7, 7}});
+    applyLaneOption(cross7, LaneOption::Cross, 99);
+    auto cross5 = make(ChartMode::FiveKey, {{1, 0}, {2, 1}, {3, 2}, {4, 3}, {5, 4}});
+    applyLaneOption(cross5, LaneOption::Cross, 1);
+    auto cross9 = make(ChartMode::PopnNine, {{0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 5}, {6, 6}, {7, 7}, {8, 8}});
+    applyLaneOption(cross9, LaneOption::Cross, 1);
+    expect(lanes(cross7) == std::vector<int>{0, 2, 1, 3, 4, 5, 7, 6} && lanes(cross5) == std::vector<int>{2, 1, 3, 5, 4} &&
+           lanes(cross9) == std::vector<int>{1, 0, 3, 2, 4, 6, 5, 8, 7}, "CROSS swaps neighbouring keys from the edges");
+
+    // RANDOM-EX: one permutation of the keys and the scratch together.
+    bool scratchMoved = false;
+    for (uint64_t seed = 1; seed <= 40; ++seed) {
+        auto ex = make(ChartMode::SevenKey, {{0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 5}, {6, 6}, {7, 7}, {0, 8}});
+        const auto target = applyLaneOption(ex, LaneOption::RandomEx, seed);
+        auto all = target; std::sort(all.begin(), all.end());
+        expect(all == std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7} && ex.notes[8].lane == ex.notes[0].lane && ex.notes[0].lane == target[0],
+               "RANDOM-EX moves whole lanes, the scratch among them");
+        scratchMoved = scratchMoved || ex.notes[0].lane != 0;
+    }
+    expect(scratchMoved, "RANDOM-EX does move the scratch");
+
+    // SPIRAL: every timing turns the keys one more step; a held long note stops the turning through its end.
+    for (uint64_t seed = 1; seed <= 30; ++seed) {
+        auto spiral = make(ChartMode::SevenKey, {{1, 0}, {1, 1}, {1, 2}, {1, 3}, {2, 4}, {1, 5}, {1, 6}, {1, 7}, {0, 8}, {1, 9}});
+        spiral.notes[3].lengthSeconds = 2; // held from 3 to 5
+        applyLaneOption(spiral, LaneOption::Spiral, seed);
+        const int step = (spiral.notes[0].lane - 1 + 7) % 7;
+        const auto after = [&](int from, int turns) { return 1 + (from - 1 + turns * step) % 7; };
+        expect(step >= 1 && step <= 6 && spiral.notes[1].lane == after(1, 2) && spiral.notes[2].lane == after(1, 3) &&
+               spiral.notes[3].lane == after(1, 4), "SPIRAL turns one step per timing");
+        expect(spiral.notes[4].lane == after(2, 4) && spiral.notes[5].lane == after(1, 4),
+               "SPIRAL stands still while a long note is held and at its end");
+        expect(spiral.notes[6].lane == after(1, 5) && spiral.notes[8].lane == 0 && spiral.notes[9].lane == after(1, 8),
+               "SPIRAL turns again after the long note; a scratch timing turns it too");
+    }
+
+    // S-RANDOM-EX: the scratch is in the pool, and a lane used within 40 ms is left to rest while others are free.
+    bool exScratch = false;
+    for (uint64_t seed = 1; seed <= 30; ++seed) {
+        std::vector<std::pair<int, double>> stream;
+        for (int i = 0; i < 64; ++i) stream.push_back({1 + i % 7, i * 0.01});
+        auto fast = make(ChartMode::SevenKey, stream);
+        applyLaneOption(fast, LaneOption::SRandomEx, seed);
+        bool rested = true;
+        for (size_t i = 0; i < fast.notes.size(); ++i) {
+            exScratch = exScratch || fast.notes[i].lane == 0;
+            for (size_t back = 1; back <= 4 && back <= i; ++back) rested = rested && fast.notes[i].lane != fast.notes[i - back].lane;
+        }
+        expect(rested, "S-RANDOM-EX does not reuse a lane within 40 ms while another has rested");
+    }
+    expect(exScratch, "S-RANDOM-EX drops keys onto the scratch");
     return bad == 0;
 }
 

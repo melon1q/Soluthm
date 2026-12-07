@@ -33,10 +33,10 @@ int main() {
         require(controller.set(1291,60).applied&&controller.set(1291,120).applied&&controller.snapshot().at(1291)==120,"select FPS failed");
         require(!controller.set(1291,144).applied&&!controller.set(1291,-1).applied,"select FPS other than monitor/60/120 accepted");
         require(controller.set(1291,0).applied&&controller.set(1291,120).applied,"monitor-rate select FPS failed");
-        for(int option=0;option<=6;++option)require(controller.set(1295,option).applied&&controller.snapshot().at(1295)==option,"lane option failed");
-        require(!controller.set(1295,-1).applied&&!controller.set(1295,7).applied,"invalid lane option accepted");
-        for(int option=0;option<=6;++option)require(controller.set(1297,option).applied&&controller.snapshot().at(1297)==option,"2P lane option failed");
-        require(!controller.set(1297,-1).applied&&!controller.set(1297,7).applied,"invalid 2P lane option accepted");
+        for(int option=0;option<=10;++option)require(controller.set(1295,option).applied&&controller.snapshot().at(1295)==option,"lane option failed");
+        require(!controller.set(1295,-1).applied&&!controller.set(1295,11).applied,"invalid lane option accepted");
+        for(int option=0;option<=10;++option)require(controller.set(1297,option).applied&&controller.snapshot().at(1297)==option,"2P lane option failed");
+        require(!controller.set(1297,-1).applied&&!controller.set(1297,11).applied,"invalid 2P lane option accepted");
         require(controller.set(1296,0).applied&&controller.snapshot().at(1296)==0&&controller.set(1296,1).applied&&controller.snapshot().at(1296)==1,"start wait toggle failed");
         require(!controller.set(1296,-1).applied&&!controller.set(1296,2).applied,"invalid start wait accepted");
         std::cout << "Settings controller: units, validation, summary mapping, failures, persistence and deferred commands passed.\n";
