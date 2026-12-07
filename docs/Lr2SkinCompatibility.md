@@ -607,7 +607,8 @@ ID와 동작은 beatoraja(`exch-bms2/beatoraja`)의 `SkinProperty.java`, `MusicR
 - 타이머 50~69(폭발), 70~89(홀드), 100~119/120~139(키 누름/뗌)는 LR2 레인 번호를 그대로 더한 값이다(1P 0~9, 2P 10~19).
 - 명령줄 `--lr2-play-skin`(7KEY), `--lr2-play5-skin`, `--lr2-play14-skin`, `--lr2-play10-skin`, `--lr2-play9-skin`은
   해당 슬롯을 그 실행에만 덮어쓴다. 주지 않은 슬롯은 비어 Soluthm 스킨을 쓴다.
-- 배틀(같은 채보를 1P·2P가 함께 치는 모드)은 Soluthm에 그 플레이 모드가 없어 지원하지 않는다.
+- 배틀(같은 채보를 1P·2P가 함께 치는 모드)은 Soluthm에 그 플레이 모드가 없어 지원하지 않는다. 한 사람이 양쪽을 치는
+  DP 옵션 BATTLE·L-ASSIST는 14KEY·10KEY 슬롯의 스킨으로 플레이한다([키 모드 지원](KeyModeSupport-2026-11-09.md)).
   9KEY 레인 1~9 대응은 기본 테마 `play_9.lr2skin`의 `DST_NOTE` 1~9 배치로 확인했다. `play_7_battle`·`play_5_battle`은 `--report`가 "unsupported screen type"으로 거부한다.
 
 ## 기본 테마 기준 누락 (경고 집계)
