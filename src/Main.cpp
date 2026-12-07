@@ -376,11 +376,12 @@ bool replaying() { return gReplay != nullptr; }
 int gPracticeCursor{}, gPracticeNotesChartIndex = -1; // cursor: a PracticeMode::Row
 // The chart as it was before the practice section was applied to gCharts[gPracticeNotesChartIndex].
 std::optional<bms::Chart> gPracticeOriginalChart;
-// The setup's title and graphs (per chart second: note kinds, judgements, FAST/SLOW).
-std::wstring gPracticeTitle;
+// The practice panel's graph data (per chart second: note kinds, judgements, FAST/SLOW).
 std::vector<std::array<int,4>> gPracticeNotes;
 std::vector<std::array<int,5>> gPracticeJudges;
 std::vector<std::array<int,8>> gPracticeTimings;
+using PracticeCounts = std::array<std::array<int,3>,5>; // per grade: total, FAST, SLOW
+PracticeCounts gPracticeCounts{}; // the last practice run's
 HWND gResultNext{};
 std::wstring gPracticePresetSection;
 HWND gSettingsWindow{}, gSettingsStatus{}, gSettingsKeys{};
@@ -3947,11 +3948,12 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         const std::array<long, 11> shape{width, height, fieldX, layout.totalWidth(), bgaViewport.left, bgaViewport.top,
             bgaViewport.right, bgaViewport.bottom, lr2Revision != nullptr, hybrid, onTop};
         static std::array<long, 11> previousShape{};
-        static uint64_t paintedRevision = 0;
+        static uint64_t paintedStamp = 0;
         // Not gBgaBackplateDirty: the chart's BGA events set it all through a run.
-        if (shape != previousShape || paintedRevision != gPracticePanelRevision) {
+        const uint64_t stamp = onTop ? gPracticePanelRevision : practiceCanvasStamp();
+        if (shape != previousShape || paintedStamp != stamp) {
             previousShape = shape;
-            paintedRevision = gPracticePanelRevision;
+            paintedStamp = stamp;
             gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
             GdiFlush();
             auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
