@@ -12,11 +12,12 @@ class ResultScore {
     int score_ = 0;
     int64_t totalUnits_{}, processedUnits_{}, earnedWeight_{}, exHalfUnits_{};
     std::array<int64_t, 5> judgementUnits_{}; // Indexed by TimingJudgement.
+    std::array<int, 2> emptyPoors_{}; // early, late
 public:
     // Every note has two units. Ordinary notes earn both at the head;
     // long notes split them equally between head and release.
     void reset(int totalNotes) {
-        score_ = 0; processedUnits_ = earnedWeight_ = exHalfUnits_ = 0; judgementUnits_.fill(0);
+        score_ = 0; processedUnits_ = earnedWeight_ = exHalfUnits_ = 0; judgementUnits_.fill(0); emptyPoors_.fill(0);
         totalUnits_ = static_cast<int64_t>(std::max(0, totalNotes)) * 2;
     }
     void apply(TimingJudgement judgement, int units = 2) {
@@ -36,6 +37,10 @@ public:
         // Round only the cumulative display value, keeping fractional awards.
         score_ = static_cast<int>(earnedWeight_ * maximumScore_ / (totalUnits_ * 100));
     }
+    // An empty POOR (a press near a note that hits nothing) judges no note: it only counts, and joins BP.
+    void addEmptyPoor(bool early) { auto& count = emptyPoors_[early ? 0 : 1]; if (count < INT32_MAX / 2) ++count; }
+    int emptyPoors(bool early) const { return emptyPoors_[early ? 0 : 1]; }
+    int emptyPoorCount() const { return emptyPoors_[0] + emptyPoors_[1]; }
     int value() const { return score_; }
     int exScore() const { return static_cast<int>(std::min<int64_t>(exHalfUnits_ / 2, INT32_MAX)); }
     std::int64_t beatorajaPoint(bms::ChartMode mode, int maxCombo) const {
@@ -62,10 +67,14 @@ public:
             counts[grade] = static_cast<int>(std::min<int64_t>(judgementUnits_[grade] / 2, INT32_MAX));
         return counts;
     }
-    // LR2's miss count (BP): Bad and Poor, plus the notes a failed or abandoned play never reached.
-    int missCount() const {
+    // Notes that broke the combo: Bad and Poor, plus the notes a failed or abandoned play never reached.
+    int noteMissCount() const {
         const int64_t units = judgementUnits_[3] + judgementUnits_[4] + (totalUnits_ - processedUnits_);
         return static_cast<int>(std::min<int64_t>((units + 1) / 2, INT32_MAX));
+    }
+    // The miss count (BP) of LR2 and beatoraja: the missed notes and the empty POORs.
+    int missCount() const {
+        return static_cast<int>(std::min<int64_t>(int64_t{noteMissCount()} + emptyPoorCount(), INT32_MAX));
     }
     int noteCount() const { return static_cast<int>(std::min<int64_t>(totalUnits_ / 2, INT32_MAX)); }
     static std::wstring_view rankForScore(int score) {

@@ -38,7 +38,7 @@ enum class BindingId : std::uint8_t {
     PlayDurationRef1327, PlayLaneCover, PlayLift, PlayHidden, PlayJudgeTiming, PlayMainBpm,
     PlayGaugeDecimal, PlayRate, PlayRateDecimal, PlayEarlyPerfect, PlayLatePerfect, PlayEarlyGreat,
     PlayLateGreat, PlayEarlyGood, PlayLateGood, PlayEarlyBad, PlayLateBad, PlayEarlyPoor,
-    PlayLatePoor, PlayTotalEarly, PlayTotalLate, PlayComboBreak, PlayPoorMiss, PlayBadPoorMiss,
+    PlayLatePoor, PlayMiss, PlayEarlyMiss, PlayLateMiss, PlayTotalEarly, PlayTotalLate, PlayComboBreak, PlayPoorMiss, PlayBadPoorMiss,
     PlayJudgeOffset, PlayBestExScore, PlayTargetExScore, PlayDiffBest, PlayDiffTarget, PlayDiffNextRank,
     PlayTargetRate, PlayTargetRateDecimal, PlayNotesNormal, PlayNotesLong, PlayNotesScratch, PlayNotesBss,
     PlayNotesMine, ClockYear, ClockMonth, ClockDay, ClockHour, ClockMinute,

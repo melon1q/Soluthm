@@ -212,6 +212,17 @@ public:
         value_=std::clamp(value_+delta*weight,0.0,100.0);
         updateFailed();
     }
+    // An empty POOR. The bank gauges have their own column; the native NORMAL, EASY and HARD take LR2's
+    // amounts, and DEATH none. A chart-authored #GAUGE has no published value, so it does not change.
+    void applyEmptyPoor() {
+        if(compatActive_){compat_.apply(soluthm::independent_gauge::Event::EmptyPoor,1.f);compatShift_.update(compat_);return;}
+        if(failed_||authored_)return;
+        double delta=mode_==GrooveGaugeMode::Easy?-1.6:-2.0;
+        if(mode_==GrooveGaugeMode::Death)delta=0;
+        else if(mode_==GrooveGaugeMode::PAttack)delta=-100;
+        value_=std::clamp(value_+delta,0.0,100.0);
+        updateFailed();
+    }
     void damage(double amount) { if(compatActive_){compat_.mineDamage(static_cast<float>(amount));compatShift_.update(compat_);return;} if(failed_)return; value_=std::max(0.0,value_-std::max(0.0,amount)); updateFailed(); }
     // Hell charge note ticks. LR2 has none; on DEATH and ATTACK gauges holding does nothing (a PGREAT tick
     // would drain G.ATTACK) and letting go counts half a POOR.

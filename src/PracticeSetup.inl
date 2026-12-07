@@ -200,12 +200,13 @@ void paintPracticeRows(HDC dc, const PracticeFrame& frame) {
 PracticeCounts livePracticeCounts() {
     PracticeCounts counts{};
     const auto totals = gResultScore.judgementCounts();
-    for (size_t grade = 0; grade < counts.size(); ++grade) {
+    for (size_t grade = 0; grade < totals.size(); ++grade) {
         const int total = totals[grade], fast = gBeatorajaEarlyLate[grade][0];
         int slow = gBeatorajaEarlyLate[grade][1];
         if (grade == 4) slow = std::max(slow, total - fast); // a note never pressed is a SLOW POOR in beatoraja
         counts[grade] = {total, fast, slow};
     }
+    counts[5] = {gResultScore.emptyPoorCount(), gResultScore.emptyPoors(true), gResultScore.emptyPoors(false)};
     return counts;
 }
 
@@ -220,11 +221,11 @@ uint64_t practiceCountsStamp() {
 }
 
 void paintPracticeCounts(HDC dc, const PracticeFrame& frame) {
-    // KPOOR (a press on an already judged note) is not a judgement Soluthm makes, so it stays 0.
+    // beatoraja calls the empty POOR KPOOR here.
     static constexpr const wchar_t* labels[]{L"PGREAT :", L"GREAT  :", L"GOOD   :", L"BAD    :", L"POOR   :", L"KPOOR  :"};
     const auto counts = shownPracticeCounts();
     for (size_t row = 0; row < std::size(labels); ++row) {
-        const auto value = row < counts.size() ? counts[row] : std::array<int, 3>{};
+        const auto& value = counts[row];
         practiceText(dc, frame, frame.counts.left, frame.counts.top + frame.px(22.0 * row),
             std::wstring(labels[row]) + L" " + std::to_wstring(value[0]) + L" " + std::to_wstring(value[1]) + L" " +
             std::to_wstring(value[2]), RGB(255, 255, 255));

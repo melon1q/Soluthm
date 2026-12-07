@@ -834,6 +834,9 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 417: return "play.lateBad";
     case 418: return "play.earlyPoor";
     case 419: return "play.latePoor";
+    case 420: return "play.miss";
+    case 421: return "play.earlyMiss";
+    case 422: return "play.lateMiss";
     case 423: return "play.totalEarly";
     case 424: return "play.totalLate";
     case 425: return "play.comboBreak";

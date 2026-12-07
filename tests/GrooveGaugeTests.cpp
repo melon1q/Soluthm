@@ -77,6 +77,21 @@ int main() {
         require(gauge.depleted() && !gauge.clearConditionMet(), "compatibility HARD zero must fail");
         gauge.apply(TimingJudgement::PGreat);require(gauge.depleted(), "compatibility HARD must not revive");
         gauge.reset();expectNear(gauge.value(),100, "compatibility reset must reset bank");
+        {
+            GrooveGauge empty;
+            const std::pair<GrooveGaugeMode, double> native[]{{GrooveGaugeMode::Normal, 18}, {GrooveGaugeMode::Easy, 18.4},
+                {GrooveGaugeMode::Hard, 98}, {GrooveGaugeMode::Death, 100}, {GrooveGaugeMode::PAttack, 0},
+                {GrooveGaugeMode::GAttack, 98}};
+            for (const auto& [mode, value] : native) {
+                empty.configure(1000, mode, 300);
+                empty.applyEmptyPoor();
+                expectNear(empty.value(), value, "native empty POOR amount");
+                require(empty.depleted() == (mode == GrooveGaugeMode::PAttack), "only P-ATTACK dies on an empty POOR");
+            }
+            empty.configure(1000, GrooveGaugeMode::Hazard, 300);
+            empty.applyEmptyPoor();
+            expectNear(empty.value(), 90, "bank HAZARD loses 10 on an empty POOR");
+        }
         gauge.configureAuthored(L"normal",L"off");
         require(!gauge.compatibilityActive(), "authored gauge must retain its own rules");
         gauge.configure(0, GrooveGaugeMode::Normal, 300);

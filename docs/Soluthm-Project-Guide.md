@@ -264,6 +264,7 @@ ctest --test-dir Build-Release -C Release --output-on-failure
 
 - [BMS 호환성 감사](BMS-Compatibility-Audit-2026-10-23.md), [BMS 호환성 구현 결과](BMS-Compatibility-Implementation-2026-10-23.md)
 - [Song Library](SongLibrary.md), [Song Library 2](SongLibrary2-2026-11-03.md), [자동 폴더](AutomaticSongFolders-2026-11-03.md)
+- [空POOR 판정](EmptyPoor-2026-12-07.md): 판정 범위, 게이지·BP·콤보, 스킨·리플레이 처리
 - [난이도표](DifficultyTables-2026-11-22.md): 표 등록·새로고침, 곡 선택 화면의 표·레벨 폴더, MD5/SHA-256 대조
 - [선곡·설정](SelectionAndSettings-2026-11-05.md), [플레이 로딩 상태](PlaybackLoadState-Phase2-2026-11-05.md), [비동기 로딩](AsyncPlaybackLoading-Phase3-2026-11-05.md)
 - [연습 모드 (beatoraja 방식)](PracticeMode-2026-12-07.md)

@@ -914,8 +914,8 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
         case 157: return result?std::optional(exRate(targetExScore)/100):std::nullopt;
         case 158: return result?std::optional(exRate(targetExScore)%100):std::nullopt;
         // This play's misses (177) against the lowest before it (176).
-        case 178: return result&&bestMissCount?std::optional(judgementCounts[3]+judgementCounts[4]-*bestMissCount):std::nullopt;
-        case 76: case 177: return judgementCounts[3]+judgementCounts[4];
+        case 178: return result&&bestMissCount?std::optional(judgementCounts[3]+judgementCounts[4]+emptyPoors-*bestMissCount):std::nullopt;
+        case 76: case 177: return judgementCounts[3]+judgementCounts[4]+emptyPoors;
         case 120: return result?bestPoints:std::nullopt;
         case 121: return result?bestExScore:std::nullopt;
         case 122: case 123: {
@@ -958,7 +958,8 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
         case 75: case 105: return maxCombo;
         case 74: case 106: return noteCount;
         case 107: return static_cast<int>(gauge/2)*2;
-        case 110: case 111: case 112: case 113: case 114: return judgementCounts[id-110];
+        case 110: case 111: case 112: case 113: return judgementCounts[id-110];
+        case 114: return judgementCounts[4]+emptyPoors;
         case 160: return static_cast<int>(bpm+.5);
         case 161: return static_cast<int>(elapsed)/60;
         case 162: return static_cast<int>(elapsed)%60;

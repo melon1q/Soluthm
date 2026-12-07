@@ -189,6 +189,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.maxCombo=static_cast<int>(gFeedback.maxCombo());
         for(std::size_t grade=0;grade<frame.judgementCounts.size();++grade)
             frame.judgementCounts[grade]=state.counts[grade]/2;
+        frame.emptyPoors=gResultScore.emptyPoorCount();
         frame.noteCount=state.noteCount;
         frame.exScore=gResultScore.exScore();
         frame.judgedNotes=0;

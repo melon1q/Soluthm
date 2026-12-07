@@ -16,6 +16,7 @@ struct PlayFrame {
     // Indexed by LR2 lane (0-9 1P, 10-19 2P), matching timers 50-69, 70-89, 100-119 and 120-139.
     std::array<double,maxPlayLanes> keyOn{}, keyOff{}, hold{}, bomb{};
     std::array<int,5> judgementCounts{};
+    int emptyPoors{}; // in the POOR and BP numbers, not in judged notes or combo breaks
     std::span<const float> measureOffsets;
     double judgementAge=-1, readyAge=-1, playAge=-1, gaugeIncreaseAge=-1, gaugeMaxAge=-1;
     // Before the song: false while loading (option 80/81), and the load bar (graph 2).

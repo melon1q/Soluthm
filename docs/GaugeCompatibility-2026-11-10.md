@@ -144,5 +144,5 @@ ASSIST EASY·EX-HARD·HAZARD는 차트의 키 모드에 따라 beatoraja의 `Gau
 
 - **DP는 SP와 같은 표다.** beatoraja에 DP 전용 게이지 표는 없다(10K는 5K 표, 14K는 7K 표). 그래서 "DP 전용 규칙"은 구현할 것이 없다.
 - **적용 범위:** 이 표는 위의 세 게이지에만 적용된다. NORMAL·EASY·HARD(예전 게이지)와 DEATH·ATTACK은 키 모드와 상관없이 지금 규칙 그대로이므로 PMS·5K에서 beatoraja 값과 다르다. 기존 기록과 비교가 끊기지 않게 일부러 바꾸지 않았다.
-- **beatoraja와 다른 점:** PMS의 ASSIST EASY·EASY·NORMAL은 beatoraja에서 120%까지 오르지만 여기서는 100%에서 멈춘다(게이지 막대와 결과 화면이 0~100%를 가정한다). 빈 POOR(노트 없는 곳을 친 판정)는 판정에 없어서 표의 마지막 열은 쓰지 않는다.
+- **beatoraja와 다른 점:** PMS의 ASSIST EASY·EASY·NORMAL은 beatoraja에서 120%까지 오르지만 여기서는 100%에서 멈춘다(게이지 막대와 결과 화면이 0~100%를 가정한다). 표의 마지막 열은 [빈 POOR](EmptyPoor-2026-12-07.md)(2026-12-07 추가)에 쓴다.
 - 24K 건반 모드(KEYBOARD 표)는 이 플레이어가 지원하지 않는다.

@@ -85,6 +85,8 @@ void pressLane(int lane, int autoNote = -1) {
         }
 #endif
     } else {
+        const auto emptyPoor=!automatic&&playUsesEmptyPoor()
+            ? bms::emptyPoorOffset(chart,lane,judgeT,playbackTimingScale(),gPractice.enabled?gPractice.startSeconds:0) : std::nullopt;
         const auto& indices = gLaneNoteIndices[static_cast<size_t>(lane)];
         if (!indices.empty()) {
             const auto next = std::upper_bound(indices.begin(), indices.end(), gPlayhead,
@@ -94,6 +96,7 @@ void pressLane(int lane, int autoNote = -1) {
             if(hidden && (notes[noteIndex].timeSeconds>gPlayhead || hidden->timeSeconds>=notes[noteIndex].timeSeconds)) gAudio.trigger(hidden->sampleId);
             else if (!notes[noteIndex].sampleId.empty()) gAudio.trigger(notes[noteIndex].sampleId);
         } else if(const auto hidden=bms::hiddenAt(chart,lane,gPlayhead)) gAudio.trigger(hidden->sampleId);
+        if(emptyPoor)showEmptyPoor(*emptyPoor); // last: an emptied gauge ends the play
     }
     InvalidateRect(gWindow, nullptr, FALSE);
 }

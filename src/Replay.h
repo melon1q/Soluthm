@@ -56,6 +56,7 @@ struct ReplayData {
     int missCount{};                              // BP, counting the notes an early end never reached; absent in older replays.
     std::array<int,5> judgements{};
     long long savedAt{};                          // Seconds since 1970.
+    bool emptyPoor{};                             // Played with empty POOR; absent in older replays, which play back without it.
     std::vector<ReplayEvent> events;
     bool operator==(const ReplayData&) const = default;
 };
@@ -138,6 +139,7 @@ inline std::string serializeReplay(const ReplayData& data) {
     for (std::size_t i = 0; i < data.judgements.size(); ++i)
         line(("judge" + std::to_string(i)).c_str(), std::to_string(data.judgements[i]));
     line("savedAt", std::to_string(data.savedAt));
+    line("emptyPoor", data.emptyPoor ? "1" : "0");
     line("events", std::to_string(data.events.size()));
     out.reserve(out.size() + data.events.size() * 48);
     for (const auto& event : data.events) {
@@ -187,6 +189,11 @@ inline std::optional<ReplayData> parseReplay(std::string_view text) {
     if (header.find("missCount") != header.end()) number("missCount", data.missCount);
     for (std::size_t i = 0; i < data.judgements.size(); ++i) number(("judge" + std::to_string(i)).c_str(), data.judgements[i]);
     number("savedAt", data.savedAt);
+    if (header.find("emptyPoor") != header.end()) {
+        int emptyPoor = 0;
+        number("emptyPoor", emptyPoor);
+        data.emptyPoor = emptyPoor != 0;
+    }
     std::size_t count = 0;
     number("events", count);
     if (const auto chart = header.find("chart"); chart != header.end()) data.chartKey = replay_detail::widen(chart->second);

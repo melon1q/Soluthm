@@ -385,7 +385,7 @@ std::optional<bms::Chart> gPracticeOriginalChart;
 std::vector<std::array<int,4>> gPracticeNotes;
 std::vector<std::array<int,5>> gPracticeJudges;
 std::vector<std::array<int,8>> gPracticeTimings;
-using PracticeCounts = std::array<std::array<int,3>,5>; // per grade: total, FAST, SLOW
+using PracticeCounts = std::array<std::array<int,3>,6>; // per grade and the empty POOR: total, FAST, SLOW
 PracticeCounts gPracticeCounts{}; // the last practice run's
 HWND gResultNext{};
 std::wstring gPracticePresetSection;
@@ -1046,7 +1046,7 @@ std::wstring gJudgementText;
 bool gJudgementRainbow = false;
 int gSkinJudgementGrade=-1;
 int gBeatorajaJudgementLane=0;
-bool gBeatorajaMissed=false;
+bool gBeatorajaEmptyPoor=false;
 double gBeatorajaLastGauge=-1;
 // Beatoraja play numbers the engine does not keep elsewhere: FAST/SLOW per grade (410-419, early first),
 // the last judgement's offset in ms (525, early positive as in beatoraja), and the visible-lane time
@@ -1668,9 +1668,10 @@ bool handleSettingsCaptureMessage(UINT message, WPARAM key, LPARAM data) {
     return message==WM_SYSKEYUP || message==WM_CHAR || message==WM_DEADCHAR;
 }
 
-void setJudgement(const std::wstring& text, COLORREF color) {
+// An empty POOR shows POOR but keeps the combo, as LR2 and beatoraja's 7-key rule do.
+void setJudgement(const std::wstring& text, COLORREF color, bool emptyPoor=false) {
     gTimingHint=0;
-    gBeatorajaMissed=false;
+    gBeatorajaEmptyPoor=false;
     gSkinJudgementGrade=text==L"MINE"?5:-1;gSkinJudgementAt=std::chrono::steady_clock::now();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene){
@@ -1692,12 +1693,13 @@ void setJudgement(const std::wstring& text, COLORREF color) {
 #endif
     const bool poor = text.find(L"POOR") != std::wstring::npos || text.find(L"MISS") != std::wstring::npos;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if (poor) emitSoluthmSkinEvent("combo.break");
+    if (poor && !emptyPoor) emitSoluthmSkinEvent("combo.break");
 #endif
     const bool bad = text.find(L"BAD") != std::wstring::npos;
-    if (poor || bad) gFeedback.miss();
+    if ((poor && !emptyPoor) || bad) gFeedback.miss();
     // No-input benchmark: every note misses; keep the normal BGA layers (closer to real play).
-    if (poor && !gNoInputBenchmark) {gMissBgaUntil=gPlayhead+2.5;gPoorBgaStart=gPlayhead;}
+    // beatoraja shows the miss layer while the combo is 0, so an empty POOR does only then.
+    if (poor && (!emptyPoor || !gFeedback.combo()) && !gNoInputBenchmark) {gMissBgaUntil=gPlayhead+2.5;gPoorBgaStart=gPlayhead;}
 }
 
 void finishPlayback();
@@ -1796,7 +1798,7 @@ void resetMines() {
     if(gActiveChartIndex>=0 && gActiveChartIndex<static_cast<int>(gCharts.size()))
         gMineHit.resize(gCharts[gActiveChartIndex].mines.size());
 }
-void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2, bool missed=false) {
+void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     BMS_PERF_SCOPE(judgeLogicMs);BMS_PERF_COUNT(judgements);BMS_PERF_EVENT(3,static_cast<int>(judgement),gPlayhead);
     if (gShowingResult||gAccuracyRestartPending) return;
     auto gaugeJudgement=judgement;
@@ -1811,21 +1813,45 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2, bool mis
     case TimingJudgement::Bad: setJudgement(L"BAD", RGB(251, 146, 60)); break;
     case TimingJudgement::Poor: setJudgement(L"POOR", RGB(248, 113, 113)); break;
     }
-    gSkinJudgementGrade=static_cast<int>(judgement);gBeatorajaMissed=missed;
+    gSkinJudgementGrade=static_cast<int>(judgement);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     setBeatorajaSkinTimer(gBeatorajaJudgementLane==0?243:240,true,true);
     if(judgement<=TimingJudgement::Good)setBeatorajaSkinTimer(446,true,true);
 #endif
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene||lr2SlotActive(gLr2ResultFile)) {
-        (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=missed?0:5-static_cast<int>(judgement);
+        // 5 PGREAT down to 1 POOR; 0 is the empty POOR's own picture (showEmptyPoor).
+        (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=5-static_cast<int>(judgement);
         if(scoreUnits>0)gLr2Play.counts[static_cast<std::size_t>(judgement)]+=scoreUnits;
     }
-#else
-    (void)missed;
 #endif
     requestAccuracyRestart(judgement);
     if (gPlaying && !gAccuracyRestartPending && !gNoInputBenchmark && gGrooveGauge.depleted()) finishPlayback();
+}
+
+// A replay saved before empty POOR existed plays back without it.
+bool playUsesEmptyPoor() { return !gReplay || gReplay->emptyPoor; }
+
+// A press that hit no note, near one (LR2's empty POOR, beatoraja's MS): it costs gauge and counts in BP,
+// but judges no note, keeps the combo and the EX score, and does not trigger the accuracy restart.
+void showEmptyPoor(double signedOffset) {
+    if (gShowingResult||gAccuracyRestartPending) return;
+    const bool early=signedOffset<0;
+    gGrooveGauge.applyEmptyPoor();
+    gResultScore.addEmptyPoor(early);
+    setJudgement(L"POOR", RGB(248, 113, 113), true);
+    gSkinJudgementGrade=static_cast<int>(TimingJudgement::Poor);gBeatorajaEmptyPoor=true;
+    gTimingHint=gTimingHintCondition==3 ? 0 : early ? -1 : 1;
+    gBeatorajaJudgeOffsetMs=static_cast<int>(std::lround(-signedOffset*1000/playbackTimingScale()));
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    setBeatorajaSkinTimer(gBeatorajaJudgementLane==0?243:240,true,true);
+    if(gLr2PlayScene||lr2SlotActive(gLr2ResultFile)) {
+        (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=0;
+        gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=early?1:2;
+        ++(early?gLr2Play.fastCount:gLr2Play.slowCount);
+    }
+#endif
+    if (gPlaying && !gNoInputBenchmark && gGrooveGauge.depleted()) finishPlayback();
 }
 
 void showHoldJudgement(HoldResult result, int scoreUnits=1) {
@@ -1993,7 +2019,8 @@ RecordClearInfo currentClearInfo(bool cleared) {
     RecordClearInfo info{RecordClearLamp::Failed, L"7KEYS", activeGaugeModeText()};
     if (!cleared) return info;
     const auto counts = gResultScore.judgementCounts();
-    if (gResultScore.missCount() == 0 && gResultScore.noteCount() > 0)
+    // The lamp follows the combo, so an empty POOR (in BP, but not a combo break) does not remove it.
+    if (gResultScore.noteMissCount() == 0 && gResultScore.noteCount() > 0)
         info.lamp = counts[1] == 0 && counts[2] == 0 ? RecordClearLamp::Perfect : RecordClearLamp::FullCombo;
     else
         info.lamp = gaugeClearLamp(playGaugeMode());
@@ -2040,6 +2067,7 @@ void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     data.missCount = gResultScore.missCount();
     data.judgements = gResultScore.judgementCounts();
     data.savedAt = static_cast<long long>(std::time(nullptr));
+    data.emptyPoor = true;
     data.events = gReplayRecorder.events();
     gReplayRecorder.reset(false);
     if (!replayStore().saveFinished(data)) OutputDebugStringW(L"Soluthm: could not save the replay\n");
@@ -5655,8 +5683,11 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
         set(static_cast<BindingId>(static_cast<int>(BindingId::PlayLatePerfect)+static_cast<int>(grade)*2),gBeatorajaEarlyLate[grade][1]);
         early+=gBeatorajaEarlyLate[grade][0];late+=gBeatorajaEarlyLate[grade][1];
     }
-    set(BindingId::PlayTotalEarly,early);set(BindingId::PlayTotalLate,late);
-    set(BindingId::PlayComboBreak,counts[3]+counts[4]);set(BindingId::PlayPoorMiss,counts[4]);set(BindingId::PlayBadPoorMiss,counts[3]+counts[4]);
+    const int emptyPoors=gResultScore.emptyPoorCount();
+    set(BindingId::PlayMiss,emptyPoors);
+    set(BindingId::PlayEarlyMiss,gResultScore.emptyPoors(true));set(BindingId::PlayLateMiss,gResultScore.emptyPoors(false));
+    set(BindingId::PlayTotalEarly,early+gResultScore.emptyPoors(true));set(BindingId::PlayTotalLate,late+gResultScore.emptyPoors(false));
+    set(BindingId::PlayComboBreak,counts[3]+counts[4]);set(BindingId::PlayPoorMiss,counts[4]+emptyPoors);set(BindingId::PlayBadPoorMiss,counts[3]+counts[4]+emptyPoors);
     set(BindingId::PlayJudgeOffset,gBeatorajaJudgeOffsetMs);
     // Best and target EX: totals, pace differences (scaled to the notes judged so far) and the next rank.
     const PlayRecord* record=gActiveChartIndex>=0?playRecordForChart(static_cast<std::size_t>(gActiveChartIndex)):nullptr;
@@ -5779,7 +5810,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                     const auto counts=gResultScore.judgementCounts();
                     std::uint64_t judged=0;
                     for(std::size_t i=0;i<counts.size()&&i<6;++i){judged+=counts[i];if(counts[i]>0)state.judgeExists|=1<<i;}
-                    if(counts.size()>4&&counts[4]>0)state.judgeExists|=1<<5; // miss shares the POOR count
+                    if(gResultScore.emptyPoorCount()>0)state.judgeExists|=1<<5; // beatoraja's MS
                     if(judged>0){
                         const auto ninths=static_cast<int>(gResultScore.exScore()*9/(judged*2));
                         state.playRank=std::clamp(8-ninths,0,7);
@@ -5787,7 +5818,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 }
                 if(!gChartOptions.crazy.contains(L"hidjudge")&&gSkinJudgementGrade>=0&&
                     (gPaused||std::chrono::steady_clock::now()<gJudgementUntil))
-                    state.judgement=gBeatorajaMissed?5:gSkinJudgementGrade;
+                    state.judgement=gBeatorajaEmptyPoor?5:gSkinJudgementGrade;
                 if(gBeatorajaLastGauge>=0&&state.gauge>gBeatorajaLastGauge)gSkinApplication.setBeatorajaTimer(42,true,true);
                 gSkinApplication.setBeatorajaTimer(44,state.gauge>=100);
                 gBeatorajaLastGauge=state.gauge;
@@ -5852,6 +5883,11 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 const auto counts=courseResult?totals.judgements:gResultScore.judgementCounts();
                 const std::array ids{BindingId::ResultPerfect,BindingId::ResultGreat,BindingId::ResultGood,BindingId::ResultBad,BindingId::ResultPoor};
                 for(std::size_t i=0;i<ids.size();++i)provider.set(ids[i],static_cast<std::int64_t>(counts[i]));
+                if(!courseResult){ // course totals keep BP only, not the empty POORs on their own
+                    provider.set(BindingId::PlayMiss,static_cast<std::int64_t>(gResultScore.emptyPoorCount()));
+                    provider.set(BindingId::PlayEarlyMiss,static_cast<std::int64_t>(gResultScore.emptyPoors(true)));
+                    provider.set(BindingId::PlayLateMiss,static_cast<std::int64_t>(gResultScore.emptyPoors(false)));
+                }
                 const long long ex=courseResult?totals.exScore:gResultScore.exScore(),notes=courseResult?totals.noteCount:gResultScore.noteCount();
                 provider.set(BindingId::ResultExScore,static_cast<std::int64_t>(ex));
                 provider.set(BindingId::ResultTotalNotes,static_cast<std::int64_t>(notes));

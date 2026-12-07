@@ -71,6 +71,26 @@ inline int nearestLaneNote(const Chart& chart,const std::vector<uint8_t>& hit,in
     }
     return nearest;
 }
+// beatoraja's empty POOR (MS) window around a note, in milliseconds. It is fixed: RANK, EXRANK and the
+// judgement profile do not scale it.
+inline constexpr double emptyPoorEarlyMilliseconds=500;
+inline double emptyPoorLateMilliseconds(const Chart& chart,int lane) {
+    return chart.mode==ChartMode::PopnNine?175:isScratchLane(chart,lane)?160:150;
+}
+// For a press that hit no note (nearestLaneNote returned -1): the signed offset (seconds, negative when
+// early) to the closest note of the lane, judged or not, whose window holds the press. Nothing without one.
+inline std::optional<double> emptyPoorOffset(const Chart& chart,int lane,double time,double timingScale,double start=0) {
+    const double late=emptyPoorLateMilliseconds(chart,lane)/1000*timingScale;
+    const double early=emptyPoorEarlyMilliseconds/1000*timingScale;
+    std::optional<double> offset;
+    auto it=std::lower_bound(chart.notes.begin(),chart.notes.end(),time-late,[](const Note& n,double t){return n.timeSeconds<t;});
+    for(;it!=chart.notes.end() && it->timeSeconds<=time+early;++it) {
+        if(it->lane!=lane || it->timeSeconds<start)continue;
+        const double delta=time-it->timeSeconds;
+        if(!offset || std::abs(delta)<std::abs(*offset))offset=delta;
+    }
+    return offset;
+}
 inline bool laneNoteExpired(const Chart& chart,const Note& note,double time,double timingScale,JudgementProfile profile) {
     return (time-note.timeSeconds)/timingScale*1000>laneBadMilliseconds(chart,time,note.lane,true,profile);
 }
