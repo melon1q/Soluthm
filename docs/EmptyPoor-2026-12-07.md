@@ -49,4 +49,4 @@
 ## beatoraja·LR2와 다른 점
 
 - beatoraja는 5K·10K·PMS에서 空POOR이 콤보를 끊는다. Soluthm은 모든 키 모드에서 유지한다(LR2, beatoraja 7K·14K와 같음).
-- LR2의 空POOR 범위(이른 쪽 약 1000ms)가 아니라 beatoraja의 범위를 쓴다.
+- 범위는 beatoraja의 값이다. LR2 자체의 범위는 확인하지 않았다.
