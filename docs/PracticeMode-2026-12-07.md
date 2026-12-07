@@ -23,7 +23,8 @@
 | GAUGE VALUE | 시작 게이지 1 ~ 100 (1 / 10) | 20 |
 | JUDGERANK | 1 ~ 400 % (1 / 25) | 채보 값 |
 | TOTAL | 10 ~ 5000 (5 / 25) | 채보 값 |
-| FREQUENCY | 50 ~ 200 % (5 / 25) | 100 |
+| FREQUENCY | 50 ~ 200 % (5 / 25). 속도와 음높이가 함께 바뀐다 | 100 |
+| SONG SPEED (Soluthm 전용) | 0.5 ~ 2.0 (0.1 / 0.5). 음높이를 유지하고 속도만 바뀐다 | 1.0 |
 | GRAPHTYPE | NOTETYPE, JUDGE, EARLYLATE | NOTETYPE |
 | OPTION-1P | NORMAL, MIRROR, RANDOM, R-RANDOM, S-RANDOM, SPIRAL, H-RANDOM, ALL-SCR, RANDOM-EX, S-RANDOM-EX (PMS는 앞의 7개) | NORMAL |
 | OPTION-2P | 위와 같음 (10K/14K만) | NORMAL |
@@ -39,6 +40,7 @@
 - 게이지가 ASSIST EASY·EASY·NORMAL이면 TOTAL을 `남은 노트 / 전체 노트`로 줄인다.
 - JUDGERANK는 `설정값 / 채보 값`을 판정 폭에 곱한다. 채보 값 그대로면 판정은 일반 플레이와 같다.
 - FLIP으로 좌우를 바꾼 뒤 2P·1P 랜덤을 적용한다.
+- 재생 속도는 FREQUENCY × SONG SPEED이고 판정 폭도 그 속도를 따른다. 음높이는 FREQUENCY만 따른다(beatoraja의 기본 오디오 설정과 같음).
 
 ## 설정 표시
 
@@ -58,7 +60,7 @@
 - 조작 안내 줄은 표시하지 않는다. 조작은 `↑↓`·스크래치로 선택, `←→`·2번+스크래치로 변경, 4번을 누르면 크게, Esc로 나가기다.
 - beatoraja 스킨에서는 설정을 맨 위에 그리므로, 연습 플레이 중 BGA 영역에 겹치는 스킨 연출은 가려진다.
 - LR2 스킨이 `#NOBGA`이거나 BGA 영역이 없으면 설정이 보이지 않는다(조작은 된다).
-- FREQUENCY를 바꾸고 시작하면 키음을 다시 만드느라 큰 곡에서는 잠깐 멈춘다.
+- FREQUENCY나 SONG SPEED를 바꾸고 시작하면 키음을 다시 만드느라 큰 곡에서는 잠깐 멈춘다. 느리게 할수록 메모리를 더 쓰며, 한도를 넘으면 알리고 설정에 머문다.
 - 24KEY가 없어 KEYBOARD 게이지 분류는 없다.
 - PMS 게이지는 beatoraja의 최대 120 대신 100까지다(기존 게이지 구현과 같음).
 - 클래스(GRADE) 게이지는 스킨에서 하드 게이지 모양으로 보인다.

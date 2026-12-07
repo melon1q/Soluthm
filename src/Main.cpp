@@ -1167,7 +1167,7 @@ RECT practicePanelViewport();
 bool beatorajaPlayfieldActive();
 #endif
 
-double playbackTimingScale() {return (gPractice.enabled?gPractice.rate():1.0)*gChartOptions.rate*gPlayPitch.speed();}
+double playbackTimingScale() {return (gPractice.enabled?gPractice.timeScale():1.0)*gChartOptions.rate*gPlayPitch.speed();}
 // gPlayhead is the "heard" time: the device clock minus the user's audio-latency correction.
 bms::TimingOffsets gTimingOffsets;
 double heardPlayhead() {
@@ -3469,7 +3469,7 @@ void drawBenchmarkBadge(HDC dc) {
 
 void drawPracticeHud(HDC dc,int width) {
     if (!gPractice.enabled) return;
-    const std::array<std::wstring, 2> lines{L"배속: " + number(gPractice.rate(), 2) + L"x",
+    const std::array<std::wstring, 2> lines{L"배속: " + number(gPractice.timeScale(), 2) + L"x",
         L"구간: " + PracticeMode::timeText(gPractice.startSeconds) + L" ~ " + PracticeMode::timeText(gPractice.endSeconds)};
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
     static HFONT measuredFont{};

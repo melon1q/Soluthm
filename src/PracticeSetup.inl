@@ -87,11 +87,19 @@ void startPracticeRun() {
     const int index = gActiveChartIndex;
     if (!gPracticeStandby || !gPlaying || !gPractice.valid() || index < 0 || index >= static_cast<int>(gCharts.size())) return;
     savePracticeSettings();
+    gAudio.stop();
+    // The sounds for this speed: FREQUENCY moves their pitch with it, as in beatoraja; SONG SPEED keeps the pitch.
+    // Made here so that a failure leaves the player on the setup; the start below then finds them ready.
+    std::wstring error;
+    if (!gAudio.preparePlaybackRate(playbackTimingScale(), error, nullptr,
+            std::clamp(gPractice.rate() * gPlayPitch.transpose(), 0.5, 2.0))) {
+        MessageBoxW(gWindow, error.c_str(), L"배속 음원을 준비하지 못했습니다", MB_ICONERROR | MB_OK);
+        return;
+    }
     gPracticeStandby = false;
     armPracticeRun(index);
-    gAudio.stop();
     gAudio.rescheduleSong(gCharts[static_cast<size_t>(index)]); // notes outside the section now sound as BGM
-    restartPlayback(); // prepares FREQUENCY and starts one second before the section
+    restartPlayback(); // starts one second before the section
     if (!gPlaying) return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     emitSoluthmSkinEvent("play.start");
@@ -179,13 +187,13 @@ void paintPracticeRows(HDC dc, const PracticeFrame& frame) {
     const bool turbo = practiceKeyHeld(bms::input::Button::K4), sideways = practiceKeyHeld(bms::input::Button::K2);
     for (int row = 0; row < gPractice.rows(); ++row) {
         std::wstring value = gPractice.value(row);
-        if (value.ends_with(L".0") && value.find(L':') == std::wstring::npos) value.resize(value.size() - 2); // TOTAL : 280
+        if (row == PracticeMode::Total && value.ends_with(L".0")) value.resize(value.size() - 2); // TOTAL : 280
         const COLORREF color = row == gPracticeCursor ? (turbo ? practiceOrange : RGB(255, 255, 0)) :
             sideways ? RGB(127, 127, 127) : RGB(0, 255, 255);
         practiceText(dc, frame, frame.x, frame.y + frame.px(22.0 * row), std::wstring(PracticeMode::label(row)) + L" : " + value, color);
     }
     if (!gPlaybackLoad.preparing())
-        practiceText(dc, frame, frame.x, frame.y + frame.px(22 * 12 + 12), L"PRESS 1KEY TO PLAY", practiceOrange);
+        practiceText(dc, frame, frame.x, frame.y + frame.px(22.0 * std::max(12, gPractice.rows()) + 12), L"PRESS 1KEY TO PLAY", practiceOrange);
 }
 
 // This run's judgements as total, FAST, SLOW.

@@ -30,6 +30,13 @@ int main() {
         require(practice.ratePercent == 50, "frequency fell below 50");
         for (int i = 0; i < 50; ++i) practice.adjust(PracticeMode::Frequency, 1, false);
         require(practice.ratePercent == 200, "frequency exceeded 200");
+        require(practice.songSpeedTenths == 10 && practice.value(PracticeMode::SongSpeed) == L"1.0", "song speed does not default to 1.0");
+        practice.adjust(PracticeMode::SongSpeed, 1, false);
+        require(practice.value(PracticeMode::SongSpeed) == L"1.1" && near(practice.timeScale(), 2.2), "song speed step is not 0.1");
+        for (int i = 0; i < 50; ++i) practice.adjust(PracticeMode::SongSpeed, -1, false);
+        require(practice.songSpeedTenths == 5, "song speed fell below 0.5");
+        for (int i = 0; i < 50; ++i) practice.adjust(PracticeMode::SongSpeed, 1, false);
+        require(practice.songSpeedTenths == 20, "song speed exceeded 2.0");
         practice.adjust(PracticeMode::GaugeType, -1, false);
         require(practice.gaugeType == 1, "gauge type did not step back");
         practice.adjust(PracticeMode::GaugeCategory, 1, false);

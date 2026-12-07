@@ -12,11 +12,12 @@
 #include <cwchar>
 #include <string>
 
-// The practice setup (beatoraja's rows, ranges and steps) and what it does to the chart being practised.
+// The practice setup (beatoraja's rows, ranges and steps, plus Soluthm's SONG SPEED) and what it does to the chart
+// being practised.
 struct PracticeMode {
-    // Setup rows in beatoraja's order. The last two show only for 10K / 14K charts.
-    enum Row : int { StartTime, EndTime, GaugeType, GaugeCategory, GaugeValue, JudgeRank, Total, Frequency, GraphType,
-        Option1P, Option2P, OptionDP, rowCount };
+    // Setup rows in beatoraja's order, with SONG SPEED beside FREQUENCY. The last two show only for 10K / 14K charts.
+    enum Row : int { StartTime, EndTime, GaugeType, GaugeCategory, GaugeValue, JudgeRank, Total, Frequency, SongSpeed,
+        GraphType, Option1P, Option2P, OptionDP, rowCount };
     static constexpr int gaugeTypeCount = 9, categoryCount = 4, graphTypeCount = 3, laneChoiceCount = 10, popnLaneChoiceCount = 7;
 
     bool enabled{};
@@ -25,12 +26,16 @@ struct PracticeMode {
     int judgeRank = 75, chartJudgeRank = 75;               // percent; the second is the chart's own
     double total = 260, chartTotalValue = 260;             // TOTAL; the second is the chart's own
     int ratePercent = 100, graphType = 0;
+    int songSpeedTenths = 10;                              // SONG SPEED 0.5 .. 2.0, in tenths so steps do not drift
     int option1P = 0, option2P = 0;                        // beatoraja's list order, see laneChoice()
     bool flip{}, doublePlay{}, popn{};
 
     static double floorTenth(double seconds) { return std::floor(seconds * 10 + 1e-6) / 10; }
     static double roundTenth(double seconds) { return std::round(seconds * 10) / 10; }
+    // FREQUENCY moves speed and pitch together; SONG SPEED changes only the speed. The run is at their product.
     double rate() const noexcept { return ratePercent / 100.0; }
+    double songSpeed() const noexcept { return songSpeedTenths / 10.0; }
+    double timeScale() const noexcept { return rate() * songSpeed(); }
 
     // Defaults for a chart that lasts duration seconds.
     void configure(double duration) {
@@ -80,6 +85,7 @@ struct PracticeMode {
             break;
         case Total: total = std::clamp(total + step * (fast ? 25.0 : 5.0), 10.0, 5000.0); break;
         case Frequency: ratePercent = std::clamp(ratePercent + step * (fast ? 25 : 5), 50, 200); break;
+        case SongSpeed: songSpeedTenths = std::clamp(songSpeedTenths + step * (fast ? 5 : 1), 5, 20); break;
         case GraphType: graphType = wrap(graphType, graphTypeCount); break;
         case Option1P: option1P = wrap(option1P, popn ? popnLaneChoiceCount : laneChoiceCount); break;
         case Option2P: option2P = wrap(option2P, laneChoiceCount); break;
@@ -105,7 +111,7 @@ struct PracticeMode {
     }
     static const wchar_t* label(int row) noexcept {
         static constexpr const wchar_t* labels[]{L"START TIME", L"END TIME", L"GAUGE TYPE", L"GAUGE CATEGORY", L"GAUGE VALUE",
-            L"JUDGERANK", L"TOTAL", L"FREQUENCY", L"GRAPHTYPE", L"OPTION-1P", L"OPTION-2P", L"OPTION-DP"};
+            L"JUDGERANK", L"TOTAL", L"FREQUENCY", L"SONG SPEED", L"GRAPHTYPE", L"OPTION-1P", L"OPTION-2P", L"OPTION-DP"};
         return labels[std::clamp(row, 0, rowCount - 1)];
     }
     static std::wstring timeText(double seconds) {
@@ -126,6 +132,7 @@ struct PracticeMode {
         case JudgeRank: return std::to_wstring(judgeRank);
         case Total: { wchar_t text[32]{}; std::swprintf(text, 32, L"%.1f", total); return text; }
         case Frequency: return std::to_wstring(ratePercent);
+        case SongSpeed: return std::to_wstring(songSpeedTenths / 10) + L"." + std::to_wstring(songSpeedTenths % 10);
         case GraphType: return graphName(graphType);
         case Option1P: return lane(option1P);
         case Option2P: return lane(option2P);
@@ -155,7 +162,8 @@ struct PracticeMode {
         startSeconds = std::clamp(roundTenth(start), 0.0, std::min(startLimit(), endSeconds - 1.0));
     }
     bool valid() const noexcept {
-        return ratePercent >= 50 && ratePercent <= 200 && std::isfinite(startSeconds) && std::isfinite(endSeconds) &&
+        return ratePercent >= 50 && ratePercent <= 200 && songSpeedTenths >= 5 && songSpeedTenths <= 20 &&
+            std::isfinite(startSeconds) && std::isfinite(endSeconds) &&
             startSeconds >= 0 && endSeconds - startSeconds >= 1.0 - 1e-6 && endSeconds <= maximumSeconds + 1e-6;
     }
 
@@ -199,6 +207,7 @@ struct PracticeMode {
         write(L"JudgeRank", judgeRank == chartJudgeRank ? std::wstring{} : std::to_wstring(judgeRank));
         write(L"Total", total == chartTotalValue ? std::wstring{} : std::to_wstring(total));
         write(L"Frequency", std::to_wstring(ratePercent));
+        write(L"SongSpeedTenths", std::to_wstring(songSpeedTenths));
         write(L"GraphType", std::to_wstring(graphType));
         write(L"Option1P", std::to_wstring(option1P));
         write(L"Option2P", std::to_wstring(option2P));
@@ -222,6 +231,7 @@ struct PracticeMode {
         judgeRank = integer(L"JudgeRank", judgeRank, 1, 400);
         total = number(L"Total", total, 10, 5000);
         ratePercent = integer(L"Frequency", ratePercent, 50, 200);
+        songSpeedTenths = integer(L"SongSpeedTenths", songSpeedTenths, 5, 20);
         graphType = integer(L"GraphType", graphType, 0, graphTypeCount - 1);
         option1P = integer(L"Option1P", option1P, 0, (popn ? popnLaneChoiceCount : laneChoiceCount) - 1);
         option2P = integer(L"Option2P", option2P, 0, laneChoiceCount - 1);
