@@ -37,6 +37,8 @@
 <div class="row"><label for="game-dp-option">DP 옵션 (FLIP: 10K/14K · BATTLE: 5K/7K)</label><div class="ctl"><select id="game-dp-option"></select></div></div>
 <div class="row"><label>게이지 모드</label><div class="ctl"><select id="game-gauge" style="display:none"></select><div class="seg"><button id="game-gauge:0">NORMAL</button><button id="game-gauge:1">EASY</button><button id="game-gauge:2">HARD</button></div></div></div>
 <div class="row"><label>특수 게이지</label><div class="ctl"><div class="seg"><button id="game-gauge:3">DEATH</button><button id="game-gauge:4">P-ATK</button><button id="game-gauge:5">G-ATK</button><button id="game-gauge:6">ASSIST</button><button id="game-gauge:7">EX-HARD</button><button id="game-gauge:8">HAZARD</button></div></div></div>
+<div class="row"><label for="game-gauge-shift">게이지 오토 시프트 (켜면 NORMAL·EASY·HARD도 beatoraja 표)</label><div class="ctl"><select id="game-gauge-shift"></select></div></div>
+<div class="row"><label for="game-gauge-bottom">시프트 하한 (BEST CLEAR · SELECT TO UNDER)</label><div class="ctl"><select id="game-gauge-bottom"></select></div></div>
 <div class="row"><label for="game-accuracy">정확도 제한</label><div class="ctl"><select id="game-accuracy"></select></div></div>
 <div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다.</div>
 <div class="row"><label for="game-timing-hint">FAST / SLOW 표시</label><div class="ctl"><select id="game-timing-hint"></select></div></div>

@@ -709,7 +709,7 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     for(const auto [id,value]:{std::pair{10,gDifficultyFilter},std::pair{11,keyModes[static_cast<std::size_t>(gKeyModeFilter)]},
         std::pair{12,sortModes[static_cast<std::size_t>(gSongSort)]},std::pair{40,state.gaugeType},
         std::pair{42,bms::beatorajaLaneOptionCell(gLaneOption)},std::pair{43,bms::beatorajaLaneOptionCell(gLaneOption2P)},
-        std::pair{54,static_cast<int>(gDpOption)},
+        std::pair{54,static_cast<int>(gDpOption)},std::pair{78,gGaugeAutoShift},std::pair{341,gGaugeShiftBottom},
         std::pair{55,static_cast<int>(gHiSpeedFix)},std::pair{72,gBgaBrightness<=0?0:gBgaAutoOnly?2:1},
         std::pair{74,gTimingOffsets.judgeMs},std::pair{75,gAutoJudgeMode},
         std::pair{330,int(state.cover>0)},std::pair{331,int(state.lift<0)},std::pair{332,int(state.hidden>0)},
@@ -1320,6 +1320,12 @@ void pressBeatorajaSelectButton(int id,bool forward) {
         postSetting(ID_GROOVE_GAUGE,static_cast<int>(gauges[next]));
         break;
     }
+    case 78:
+        postSetting(ID_GAUGE_AUTO_SHIFT,(gGaugeAutoShift+(forward?1:gaugeAutoShiftCount-1))%gaugeAutoShiftCount);
+        break;
+    case 341:
+        postSetting(ID_GAUGE_SHIFT_BOTTOM,(gGaugeShiftBottom+(forward?1:gaugeShiftBottomCount-1))%gaugeShiftBottomCount);
+        break;
     case 54: // beatoraja: one button over all four
         postSetting(ID_DP_OPTION,(static_cast<int>(gDpOption)+(forward?1:bms::dpOptionCount-1))%bms::dpOptionCount);
         break;

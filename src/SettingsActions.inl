@@ -12,6 +12,8 @@ int readSettingValue(int id) {
     case ID_LANE_OPTION: return int(gLaneOption);
     case ID_LANE_OPTION_2P: return int(gLaneOption2P);
     case ID_DP_OPTION: return int(gDpOption);
+    case ID_GAUGE_AUTO_SHIFT: return gGaugeAutoShift;
+    case ID_GAUGE_SHIFT_BOTTOM: return gGaugeShiftBottom;
     case ID_SELECT_FPS: return gSelectFrameClock.setting();
     case ID_SKIN_JUDGEMENT_MODE:return gSkinJudgementMode;
     case ID_SKIN_COMBO_MODE:return gSkinComboMode;
@@ -94,6 +96,8 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_LANE_OPTION: gLaneOption = bms::laneOptionFromInt(value); break; // takes effect from the next play
     case ID_LANE_OPTION_2P: gLaneOption2P = bms::laneOptionFromInt(value); break;
     case ID_DP_OPTION: gDpOption = bms::dpOptionFromInt(value); break;
+    case ID_GAUGE_AUTO_SHIFT: gGaugeAutoShift = value; break; // takes effect from the next play
+    case ID_GAUGE_SHIFT_BOTTOM: gGaugeShiftBottom = value; break;
     case ID_SELECT_FPS: gSelectFrameClock.setFps(value); gSelectMonitorCheck = {}; break;
     case ID_SKIN_JUDGEMENT_MODE:case ID_SKIN_COMBO_MODE:
         value=1;

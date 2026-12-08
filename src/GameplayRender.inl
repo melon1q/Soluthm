@@ -238,7 +238,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         state.previousGauge=frame.gauge;
         frame.gaugeIncreaseAge=age(state.gaugeUpAt);
         frame.gaugeMaxAge=age(state.gaugeFullAt);
-        frame.hardGauge=survivalGauge(playGaugeMode());
+        frame.hardGauge=survivalGauge(shownGaugeMode());
         frame.judgeTiming=gTimingOffsets.judgeMs; // Realtime auto judge moves it during the play.
         frame.finishAge=age(state.allJudgedAt);
         frame.poorBga=gPlayhead<gMissBgaUntil;

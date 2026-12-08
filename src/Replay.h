@@ -50,6 +50,8 @@ struct ReplayData {
     int laneOption{}, gaugeMode{}, judgementProfile{};
     int laneOption2P{};                           // The 2P side's lane option; absent (OFF) in replays saved before it existed.
     int dpOption{};                               // bms::DpOption (only FLIP is ever recorded); absent (OFF) in older replays.
+    // Gauge auto shift and its bottom gauge (GrooveGauge.h); absent (OFF) in older replays.
+    int gaugeAutoShift{}, gaugeShiftBottom{};
     // The result of the recorded play.
     int exScore{}, maxCombo{};
     bool cleared{};
@@ -131,6 +133,8 @@ inline std::string serializeReplay(const ReplayData& data) {
     line("laneOption2P", std::to_string(data.laneOption2P));
     line("dpOption", std::to_string(data.dpOption));
     line("gauge", std::to_string(data.gaugeMode));
+    line("gaugeAutoShift", std::to_string(data.gaugeAutoShift));
+    line("gaugeShiftBottom", std::to_string(data.gaugeShiftBottom));
     line("profile", std::to_string(data.judgementProfile));
     line("exScore", std::to_string(data.exScore));
     line("maxCombo", std::to_string(data.maxCombo));
@@ -180,6 +184,8 @@ inline std::optional<ReplayData> parseReplay(std::string_view text) {
     if (header.find("laneOption2P") != header.end()) number("laneOption2P", data.laneOption2P);
     if (header.find("dpOption") != header.end()) number("dpOption", data.dpOption);
     number("gauge", data.gaugeMode);
+    if (header.find("gaugeAutoShift") != header.end()) number("gaugeAutoShift", data.gaugeAutoShift);
+    if (header.find("gaugeShiftBottom") != header.end()) number("gaugeShiftBottom", data.gaugeShiftBottom);
     number("profile", data.judgementProfile);
     number("exScore", data.exScore);
     number("maxCombo", data.maxCombo);

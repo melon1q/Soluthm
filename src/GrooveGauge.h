@@ -68,6 +68,15 @@ inline constexpr GrooveGaugeMode grooveModeFor(soluthm::independent_gauge::Kind 
     }
 }
 
+// beatoraja's gauge auto shift ([Gameplay] GaugeAutoShift, in the order of independent_gauge::Mode) and the
+// lowest gauge BEST CLEAR and SELECT TO UNDER drop to ([Gameplay] BottomShiftableGauge: ASSIST EASY, EASY, NORMAL).
+inline constexpr int gaugeAutoShiftCount = 5;
+inline constexpr int gaugeShiftBottomCount = 3;
+inline const wchar_t* gaugeAutoShiftName(int mode) noexcept {
+    constexpr const wchar_t* names[gaugeAutoShiftCount]{L"OFF", L"CONTINUE", L"SURVIVAL TO GROOVE", L"BEST CLEAR", L"SELECT TO UNDER"};
+    return names[mode >= 0 && mode < gaugeAutoShiftCount ? mode : 0];
+}
+
 class GrooveGauge {
     double value_ = 20.0;
     size_t noteCount_{};
@@ -84,6 +93,10 @@ class GrooveGauge {
     std::optional<soluthm::independent_gauge::Kind> compatOverride_{};
     soluthm::independent_gauge::Profile rules_{soluthm::independent_gauge::Profile::SevenKeys}; // the chart's key mode
     bool compatEnabled_{}, compatActive_{};
+    // The player's gauge auto shift, apart from the compatibility trial's own options above.
+    soluthm::independent_gauge::Mode autoShift_{soluthm::independent_gauge::Mode::None};
+    soluthm::independent_gauge::Kind autoBottom_{soluthm::independent_gauge::Kind::AssistEasy};
+    bool shifting_{};
     soluthm::independent_gauge::Kind selectedCompatKind() const {
         using soluthm::independent_gauge::Kind;
         if(compatOverride_)return *compatOverride_;
@@ -106,6 +119,17 @@ public:
         soluthm::independent_gauge::Profile profile=soluthm::independent_gauge::Profile::SevenKeys) {
         compatOverride_=selected;compatShiftMode_=mode;compatBottom_=bottom;compatProfile_=profile;
     }
+    // Takes effect from the next reset(). With a mode other than None, NORMAL, EASY and HARD also run on the bank
+    // (beatoraja's tables), since shifting needs every gauge counted from the start of the song. DEATH, P-ATTACK,
+    // G-ATTACK, a chart's own #GAUGE and practice have no shift.
+    void setAutoShift(soluthm::independent_gauge::Mode mode, soluthm::independent_gauge::Kind bottom) {
+        autoShift_=mode;autoBottom_=bottom;
+    }
+    soluthm::independent_gauge::Mode autoShift() const { return autoShift_; }
+    soluthm::independent_gauge::Kind autoShiftBottom() const { return autoBottom_; }
+    bool autoShiftActive() const { return shifting_; }
+    // The gauge the play is on now: the chosen one unless the auto shift has moved it.
+    GrooveGaugeMode currentMode() const { return shifting_?grooveModeFor(compatShift_.current()):mode_; }
     bool compatibilityActive() const { return compatActive_; }
     bool usesLr2orajaTrial() const {return compatEnabled_ && compatProfile_==soluthm::independent_gauge::Profile::LR2oraja;}
     bool hasCompatibilityOverride() const {return compatOverride_.has_value();}
@@ -121,6 +145,7 @@ public:
         soluthm::independent_gauge::Profile profile, double total, double startValue) {
         using namespace soluthm::independent_gauge;
         configure(noteCount, grooveModeFor(kind), total);
+        shifting_ = false;
         compatActive_ = compat_.configure(profile, total_, noteCount_) && compatShift_.configure(kind, Mode::None, Kind::AssistEasy);
         if (!compatActive_) return;
         compat_.setValue(kind, static_cast<float>(startValue));
@@ -137,7 +162,7 @@ public:
         } else if(level==L"gtp-10miss") {
             level=L"danger";extra=extra==L"easy"?L"off":extra==L"off"?L"hard":extra;
         }
-        authored_=true;compatActive_=false;initial_=25;clear_=80;failAtZero_=false;awards_={1,1,.5,-3,-5};
+        authored_=true;compatActive_=false;shifting_=false;initial_=25;clear_=80;failAtZero_=false;awards_={1,1,.5,-3,-5};
         if(level==L"beginner") {initial_=30;clear_=70;awards_={1.2,1.2,.6,-2.4,-4};}
         if(level==L"hyper") {initial_=50;clear_=90;failAtZero_=true;awards_={1,.9,0,-4.5,-7.5};}
         if(level==L"danger") {initial_=100;clear_=0;failAtZero_=true;awards_={0,0,0,-20,-20};}
@@ -161,11 +186,13 @@ public:
         failed_=false;
         // The compatibility trial has no DEATH or ATTACK gauge, so those modes always use this gauge. ASSIST EASY,
         // EX-HARD and HAZARD always run on the bank, trial or not.
-        compatActive_=!authored_ && !lr2AttackGauge(mode_) && (compatEnabled_||bankGauge(mode_)) && compat_.configure(compatEnabled_?compatProfile_:rules_,total_,noteCount_);
+        const bool autoShifted=!compatEnabled_ && autoShift_!=soluthm::independent_gauge::Mode::None;
+        compatActive_=!authored_ && !lr2AttackGauge(mode_) && (compatEnabled_||autoShifted||bankGauge(mode_)) && compat_.configure(compatEnabled_?compatProfile_:rules_,total_,noteCount_);
         if(compatActive_) {
-            compatActive_=compatShift_.configure(selectedCompatKind(),compatShiftMode_,compatBottom_);
+            compatActive_=compatShift_.configure(selectedCompatKind(),autoShifted?autoShift_:compatShiftMode_,autoShifted?autoBottom_:compatBottom_);
             if(compatActive_)compatShift_.update(compat_);
         }
+        shifting_=autoShifted && compatActive_;
         // No bank (a chart without notes, or an authored #GAUGE chart): the nearest native gauge stands in.
         if(!compatActive_&&bankGauge(mode_))mode_=mode_==GrooveGaugeMode::AssistEasy?GrooveGaugeMode::Easy:GrooveGaugeMode::Hard;
         value_=authored_?initial_:(survivalGauge(mode_)?100.0:20.0);

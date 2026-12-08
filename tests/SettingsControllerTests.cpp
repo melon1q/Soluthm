@@ -41,6 +41,10 @@ int main() {
         require(!controller.set(1296,-1).applied&&!controller.set(1296,2).applied,"invalid start wait accepted");
         for(int option=0;option<=3;++option)require(controller.set(1305,option).applied&&controller.snapshot().at(1305)==option,"DP option failed");
         require(!controller.set(1305,-1).applied&&!controller.set(1305,4).applied,"invalid DP option accepted");
+        for(int mode=0;mode<=4;++mode)require(controller.set(1306,mode).applied&&controller.snapshot().at(1306)==mode,"gauge auto shift failed");
+        require(!controller.set(1306,-1).applied&&!controller.set(1306,5).applied,"invalid gauge auto shift accepted");
+        for(int bottom=0;bottom<=2;++bottom)require(controller.set(1307,bottom).applied&&controller.snapshot().at(1307)==bottom,"bottom gauge failed");
+        require(!controller.set(1307,-1).applied&&!controller.set(1307,3).applied,"invalid bottom gauge accepted");
         std::cout << "Settings controller: units, validation, summary mapping, failures, persistence and deferred commands passed.\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

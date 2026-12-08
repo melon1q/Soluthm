@@ -505,6 +505,9 @@ void createPlayerSettings() {
     settingCheck(page,L"Song intro",35,295,220,142,L"Gameplay",L"SongIntro",L"1");
     settingCheck(page,L"Start wait",470,295,220,143,L"Gameplay",L"StartWait",L"1");
     settingCombo(page,L"DP option",35,334,220,144,L"Gameplay",L"DpOption",L"0",{{0,L"OFF"},{1,L"FLIP"},{2,L"BATTLE"},{3,L"L-ASSIST"}});
+    settingCombo(page,L"Gauge auto shift",470,334,220,145,L"Gameplay",L"GaugeAutoShift",L"0",
+        {{0,L"OFF"},{1,L"CONTINUE"},{2,L"SURVIVAL TO GROOVE"},{3,L"BEST CLEAR"},{4,L"SELECT TO UNDER"}});
+    settingCombo(page,L"Bottom shift gauge",35,373,220,146,L"Gameplay",L"BottomShiftableGauge",L"0",{{0,L"ASSIST EASY"},{1,L"EASY"},{2,L"NORMAL"}});
 }
 // Validates a beatoraja file for the given screen with the same converter the game uses.
 bool beatorajaSkinReadable(const std::filesystem::path& path,soluthm::skin::ScreenKind screen){

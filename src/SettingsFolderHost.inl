@@ -23,6 +23,8 @@ const std::vector<SettingRow>& settingRows() {
         {0,L"Lane Option (2P, 10K/14K)",K::Select,ID_LANE_OPTION_2P},
         {0,L"DP Option (FLIP / BATTLE)",K::Select,ID_DP_OPTION},
         {0,L"Gauge Mode",K::Select,ID_GROOVE_GAUGE},
+        {0,L"Gauge Auto Shift",K::Select,ID_GAUGE_AUTO_SHIFT},
+        {0,L"Bottom Shiftable Gauge",K::Select,ID_GAUGE_SHIFT_BOTTOM},
         {0,L"Accuracy Limit",K::Select,ID_ACCURACY_LIMIT},
         {0,L"FAST / SLOW Display",K::Select,ID_TIMING_HINT},
         {0,L"Judge Line Position",K::Range,ID_JUDGE_POSITION,-4096,4096,1,L" px"},

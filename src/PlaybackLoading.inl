@@ -6,6 +6,7 @@ void configurePlayGauge(const bms::Chart& chart) {
         gGrooveGauge.configurePractice(count,gPractice.gaugeKind(),gPractice.gaugeProfile(),bms::chartTotal(chart,count),gPractice.gaugeValue);
         return;
     }
+    gGrooveGauge.setAutoShift(playGaugeAutoShift(),playGaugeShiftBottom());
     bms::configurePlaybackGauge(gGrooveGauge,chart,playGaugeMode(),false);
     if(gChartOptions.gaugeAuthored&&!gCourse.running())gGrooveGauge.configureAuthored(gChartOptions.gameLevel,gChartOptions.extra);
 }

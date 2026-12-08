@@ -138,6 +138,36 @@ int main() {
         gauge.setCompatibilityTrialOptions(std::nullopt,AutoShiftMode::None,Kind::AssistEasy);
         gauge.setCompatibilityEnabled(false);gauge.configure(200, GrooveGaugeMode::Normal);
         gauge.apply(TimingJudgement::Bad);expectNear(gauge.value(),18, "normal mode must retain legacy rules");
+        // The player's gauge auto shift, with no compatibility trial.
+        {
+            using Mode=soluthm::independent_gauge::Mode;
+            GrooveGauge shifted;
+            const auto poors=[&shifted](int count){for(int i=0;i<count;++i)shifted.apply(TimingJudgement::Poor);};
+            shifted.setAutoShift(Mode::SurvivalToGroove,Kind::AssistEasy);
+            shifted.configure(1000,GrooveGaugeMode::Hard,300);
+            require(shifted.autoShiftActive()&&shifted.currentMode()==GrooveGaugeMode::Hard,"shift starts on the chosen gauge");
+            poors(30);
+            require(shifted.currentMode()==GrooveGaugeMode::Normal&&shifted.mode()==GrooveGaugeMode::Hard&&!shifted.depleted(),
+                "an empty HARD moves to NORMAL and the play goes on");
+            shifted.reset();
+            require(shifted.currentMode()==GrooveGaugeMode::Hard,"a restart returns to the chosen gauge");
+            shifted.setAutoShift(Mode::Continue,Kind::AssistEasy);
+            shifted.configure(1000,GrooveGaugeMode::Hard,300);poors(30);
+            require(!shifted.depleted()&&!shifted.clearConditionMet()&&shifted.value()==0,"CONTINUE plays on without a clear");
+            shifted.setAutoShift(Mode::BestClear,Kind::AssistEasy);
+            shifted.configure(1000,GrooveGaugeMode::Normal,300);
+            require(shifted.currentMode()==GrooveGaugeMode::Hazard,"BEST CLEAR takes the highest gauge still alive");
+            shifted.setAutoShift(Mode::SurvivalToGroove,Kind::AssistEasy);
+            shifted.configure(1000,GrooveGaugeMode::Death,300);
+            require(!shifted.autoShiftActive()&&shifted.currentMode()==GrooveGaugeMode::Death,"DEATH does not shift");
+            shifted.apply(TimingJudgement::Poor);
+            require(shifted.depleted(),"DEATH still ends the play");
+            shifted.configurePractice(1000,Kind::Hard,soluthm::independent_gauge::Profile::SevenKeys,300,100);
+            require(!shifted.autoShiftActive(),"practice does not shift");
+            shifted.setAutoShift(Mode::None,Kind::AssistEasy);
+            shifted.configure(200,GrooveGaugeMode::Normal);shifted.apply(TimingJudgement::Bad);
+            expectNear(shifted.value(),18,"with the shift off NORMAL keeps its own rules");
+        }
         std::cout << "Groove gauge: legacy and experimental compatibility paths passed.\n";
         // LR2 DEATH, P-ATTACK and G-ATTACK: start full, fail below 2 percent, no compatibility trial.
         gauge.configure(200, GrooveGaugeMode::Death);

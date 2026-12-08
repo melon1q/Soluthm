@@ -221,7 +221,7 @@ void loadLr2Result() {
  stats.result=true;
  stats.maxCombo=static_cast<int>(gFeedback.maxCombo());
  stats.fastCount=gLr2Play.fastCount;stats.slowCount=gLr2Play.slowCount;
- stats.gaugeCell=lr2GaugeCell(playGaugeMode()); // result button 40
+ stats.gaugeCell=lr2GaugeCell(shownGaugeMode()); // result button 40
  {
   SelectFrame labels;
   labels.laneOption=static_cast<int>(gPlayLaneOption);
@@ -232,7 +232,7 @@ void loadLr2Result() {
  for(std::size_t grade=0;grade<stats.judgementCounts.size();++grade)
   stats.judgementCounts[grade]=gLr2Play.counts[grade]/2;
  // Slots the play never reached stay -1.
- stats.hardGauge=survivalGauge(playGaugeMode());
+ stats.hardGauge=survivalGauge(shownGaugeMode());
  // The record as it was before this play, for the new-record conditions.
  ResultState state;
  state.irOnline=!gIrSessionToken.empty();
@@ -258,7 +258,7 @@ void loadLr2Result() {
  state.stageFile=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,stageError);
  if(state.stageFile)data.stageImage=chart.titleImage;
  state.hardGauge=stats.hardGauge;
- state.saveLamp=lr2SaveLamp(playGaugeMode());
+ state.saveLamp=lr2SaveLamp(shownGaugeMode());
  state.autoScratch=gPlayAutoScratch1P;state.autoScratch2P=gPlayAutoScratch2P;
  state.stage=lr2StageOption();
  state.courseKind=lr2CourseKind();
@@ -356,8 +356,8 @@ bool showLr2CourseResult() {
  stats.result=true;
  stats.gauge=gGrooveGauge.value();
  stats.gaugeBorder=static_cast<float>(gGrooveGauge.chartBorder());
- stats.hardGauge=survivalGauge(playGaugeMode());
- stats.gaugeCell=lr2GaugeCell(playGaugeMode());
+ stats.hardGauge=survivalGauge(shownGaugeMode());
+ stats.gaugeCell=lr2GaugeCell(shownGaugeMode());
  // The course record is saved as the result is left, so it still holds the best before this run.
  const auto record=bms::course::loadRecord(courseRecordFile(),bms::course::recordKey(course));
  if(record.cleared>0&&record.bestEx<=2LL*totals.noteCount){stats.bestExScore=record.bestEx;state.bestExScore=record.bestEx;}
@@ -369,7 +369,7 @@ bool showLr2CourseResult() {
  state.maxCombo=totals.maxCombo;
  state.missCount=totals.missCount;
  state.hardGauge=stats.hardGauge;
- state.saveLamp=lr2SaveLamp(playGaugeMode());
+ state.saveLamp=lr2SaveLamp(shownGaugeMode());
  state.clearLamp=cleared?state.saveLamp:1;
  state.courseKind=lr2CourseKind();
  Options options;

@@ -114,6 +114,8 @@ TOTAL 처리, LR2oraja 검증, Gauge Auto Shift의 게임 연결, 플레이 실�
 코스 진행, 스킨/UI, 결과·기록 마이그레이션, 기준 구동기와의 이벤트별
 대조 및 회귀 테스트. 이 항목은 구현된 것으로 간주하지 않는다.
 
+> 2026-12-08: 위 남은 작업 중 Gauge Auto Shift의 게임 연결은 끝났다. 아래 "게이지 오토 시프트" 절을 본다.
+
 ## 게임에서 고르는 beatoraja 게이지 (2026-12-02)
 
 설정의 게이지 모드에 **ASSIST EASY**, **EX-HARD**, **HAZARD**가 생겼다(저장값 6·7·8). 설정 화면에서는 "게이지 모드" 줄 아래의 "특수 게이지" 줄(DEATH, P-ATK, G-ATK, ASSIST, EX-HARD, HAZARD)로 고르고, 곡 선택의 게이지 메뉴에서도 돌릴 수 있다.
@@ -146,3 +148,28 @@ ASSIST EASY·EX-HARD·HAZARD는 차트의 키 모드에 따라 beatoraja의 `Gau
 - **적용 범위:** 이 표는 위의 세 게이지에만 적용된다. NORMAL·EASY·HARD(예전 게이지)와 DEATH·ATTACK은 키 모드와 상관없이 지금 규칙 그대로이므로 PMS·5K에서 beatoraja 값과 다르다. 기존 기록과 비교가 끊기지 않게 일부러 바꾸지 않았다.
 - **beatoraja와 다른 점:** PMS의 ASSIST EASY·EASY·NORMAL은 beatoraja에서 120%까지 오르지만 여기서는 100%에서 멈춘다(게이지 막대와 결과 화면이 0~100%를 가정한다). 표의 마지막 열은 [빈 POOR](EmptyPoor-2026-12-07.md)(2026-12-07 추가)에 쓴다.
 - 24K 건반 모드(KEYBOARD 표)는 이 플레이어가 지원하지 않는다.
+
+## 게이지 오토 시프트 (2026-12-08)
+
+설정 "게임플레이"의 "게이지 오토 시프트"와 "시프트 하한", 곡 목록의 `SETTINGS > GAMEPLAY`, 런처의 Player 탭,
+beatoraja 선곡 스킨의 버튼 78·341에서 고른다. 저장값은 `[Gameplay] GaugeAutoShift`(0~4)와
+`BottomShiftableGauge`(0~2: ASSIST EASY, EASY, NORMAL)이며 기본은 OFF와 ASSIST EASY다.
+버튼 번호·값의 순서·범위는 2026-12-08에 beatoraja `master`의 `EventFactory.java`·`PlayerConfig.java`에서 확인했다.
+
+| 값 | 동작 |
+|---|---|
+| OFF | 평소대로 |
+| CONTINUE | 게이지가 비어도 곡 끝까지 간다. 클리어는 되지 않는다 |
+| SURVIVAL TO GROOVE | HARD·EX-HARD·HAZARD가 비면 NORMAL로 바꿔 계속한다 |
+| BEST CLEAR | 클리어 조건을 만족하는 가장 높은 게이지를 따라간다(HAZARD까지) |
+| SELECT TO UNDER | 고른 게이지에서 시작해 하한까지 내려간다 |
+
+- **게이지 표가 달라진다.** 시프트를 켜면 NORMAL·EASY·HARD도 beatoraja 표(채보 키 모드별)로 계산한다. 모든 게이지를
+  곡 처음부터 함께 세어야 하기 때문이다. OFF에서는 예전 게이지 그대로다. 그래서 켠 플레이와 끈 플레이의
+  NORMAL·EASY·HARD 램프는 난이도가 완전히 같지 않다.
+- **기록:** 클리어 램프, 기록의 게이지 이름, IR 제출 램프는 플레이가 끝난 시점의 게이지를 따른다.
+  리플레이에는 선택한 게이지와 함께 `gaugeAutoShift`·`gaugeShiftBottom`을 저장한다. 값이 없는 예전 리플레이는 OFF로 재생한다.
+- **적용하지 않는 경우:** DEATH·P-ATTACK·G-ATTACK, 채보가 `#GAUGE`를 정한 곡, 연습, 코스, 입력 없는 벤치마크.
+- **한계:** 결과 화면의 게이지 그래프는 그 순간 표시한 게이지의 값을 잇는다(게이지별 전체 이력은 없다).
+  LR2 스킨에는 이 옵션의 버튼이 없고, 네이티브 Win32 설정 폴백 창에도 항목이 없다.
+  실제 곡을 완주하며 확인하는 수동 플레이는 하지 않았다.

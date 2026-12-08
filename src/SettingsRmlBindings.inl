@@ -29,6 +29,8 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"game-lane-option",ID_LANE_OPTION,RmlSettingBinding::Select},
         {"game-lane-option-2p",ID_LANE_OPTION_2P,RmlSettingBinding::Select},
         {"game-dp-option",ID_DP_OPTION,RmlSettingBinding::Select},
+        {"game-gauge-shift",ID_GAUGE_AUTO_SHIFT,RmlSettingBinding::Select},
+        {"game-gauge-bottom",ID_GAUGE_SHIFT_BOTTOM,RmlSettingBinding::Select},
         {"game-brightness",ID_BGA_DARKNESS,RmlSettingBinding::Range},
         {"game-gauge",ID_GROOVE_GAUGE,RmlSettingBinding::Select},
         {"game-timing-hint",ID_TIMING_HINT,RmlSettingBinding::Select},

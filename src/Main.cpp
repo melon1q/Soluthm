@@ -302,6 +302,7 @@ constexpr int ID_PREVIEW_START=1099;
 constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_START_WAIT=1296,ID_LANE_OPTION_2P=1297,ID_AUTO_SCRATCH=1298;
 constexpr int ID_AUTO_SCRATCH_2P=1300,ID_BGA_AUTO_ONLY=1301;
 constexpr int ID_BPM_GUIDE=1302,ID_HIDDEN_NOTE=1303,ID_PROCESSED_NOTE=1304,ID_DP_OPTION=1305;
+constexpr int ID_GAUGE_AUTO_SHIFT=1306,ID_GAUGE_SHIFT_BOTTOM=1307;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -1005,6 +1006,7 @@ constexpr int kFixedNoteHeight = 36;
 int gNoteHeight = kFixedNoteHeight;
 JudgementProfile gJudgementProfile = JudgementProfile::Normal;
 GrooveGaugeMode gGrooveGaugeMode = GrooveGaugeMode::Normal;
+int gGaugeAutoShift = 0, gGaugeShiftBottom = 0; // gaugeAutoShiftName order; ASSIST EASY, EASY, NORMAL
 int gTimingHintCondition=0;
 AccuracyLimit gAccuracyLimit=AccuracyLimit::None;
 bool gAccuracyRestartPending=false;
@@ -1024,6 +1026,20 @@ GrooveGaugeMode playGaugeMode() {
     // A class course has no EASY gauge.
     return gCourse.running() && gCourse.constraints().grade && (mode == GrooveGaugeMode::Easy || mode == GrooveGaugeMode::AssistEasy) ? GrooveGaugeMode::Normal : mode;
 }
+// The gauge auto shift of the play: the recorded one while a replay is watched. A course carries one gauge from
+// stage to stage, so it does not shift, and neither does the no-input benchmark.
+soluthm::independent_gauge::Mode playGaugeAutoShift() {
+    const int mode = gCourse.running() || gNoInputBenchmark ? 0 : gReplay ? gReplay->gaugeAutoShift : gGaugeAutoShift;
+    return static_cast<soluthm::independent_gauge::Mode>(std::clamp(mode, 0, gaugeAutoShiftCount - 1));
+}
+soluthm::independent_gauge::Kind playGaugeShiftBottom() {
+    const int bottom = gReplay ? gReplay->gaugeShiftBottom : gGaugeShiftBottom;
+    return static_cast<soluthm::independent_gauge::Kind>(std::clamp(bottom, 0, gaugeShiftBottomCount - 1));
+}
+// The gauge a play or its result stands on, for the lamp and the screen. playGaugeMode() stays the chosen one.
+GrooveGaugeMode shownGaugeMode() {
+    return (gPlaying || gShowingResult) && gGrooveGauge.autoShiftActive() ? gGrooveGauge.currentMode() : playGaugeMode();
+}
 JudgementProfile playJudgementProfile() {
     return gReplay ? static_cast<JudgementProfile>(std::clamp(gReplay->judgementProfile, 0, 3)) : gJudgementProfile;
 }
@@ -1031,7 +1047,7 @@ const wchar_t* activeGaugeModeText() {
     if(gPractice.enabled)return PracticeMode::gaugeTypeName(gPractice.gaugeType);
     if(gGaugeCompatibilityTest && ((gPlaying||gShowingResult)?gGrooveGauge.compatibilityActive():gGrooveGauge.hasCompatibilityOverride()))
         return soluthm::gauge_trial::trialKindName(gGrooveGauge.compatibilityKind());
-    return grooveGaugeModeName(playGaugeMode());
+    return grooveGaugeModeName(shownGaugeMode());
 }
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
 std::array<UINT, 16> gPendingLaneKeys{};
@@ -1468,6 +1484,8 @@ void loadDisplaySettings() {
     gLaneOption = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption", 0, gSettingsFile.c_str())));
     gLaneOption2P = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption2P", 0, gSettingsFile.c_str())));
     gDpOption = bms::dpOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"DpOption", 0, gSettingsFile.c_str())));
+    gGaugeAutoShift = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GaugeAutoShift", 0, gSettingsFile.c_str())), 0, gaugeAutoShiftCount - 1);
+    gGaugeShiftBottom = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"BottomShiftableGauge", 0, gSettingsFile.c_str())), 0, gaugeShiftBottomCount - 1);
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
     gStartWaitEnabled=GetPrivateProfileIntW(L"Gameplay",L"StartWait",1,gSettingsFile.c_str())!=0;
     gAutoScratch=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch",0,gSettingsFile.c_str())!=0;
@@ -1574,6 +1592,8 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str());
     profile.write(L"Gameplay", L"LaneOption2P", std::to_wstring(static_cast<int>(gLaneOption2P)).c_str());
     profile.write(L"Gameplay", L"DpOption", std::to_wstring(static_cast<int>(gDpOption)).c_str());
+    profile.write(L"Gameplay", L"GaugeAutoShift", std::to_wstring(gGaugeAutoShift).c_str());
+    profile.write(L"Gameplay", L"BottomShiftableGauge", std::to_wstring(gGaugeShiftBottom).c_str());
     profile.write(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str());
     profile.write(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str());
     profile.write(L"Gameplay",L"SongIntroMs",nullptr); // legacy key removed
@@ -2041,7 +2061,7 @@ RecordClearInfo currentClearInfo(bool cleared) {
     if (gResultScore.noteMissCount() == 0 && gResultScore.noteCount() > 0)
         info.lamp = counts[1] == 0 && counts[2] == 0 ? RecordClearLamp::Perfect : RecordClearLamp::FullCombo;
     else
-        info.lamp = gaugeClearLamp(playGaugeMode());
+        info.lamp = gaugeClearLamp(shownGaugeMode());
     return info;
 }
 
@@ -2078,6 +2098,8 @@ void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     data.laneOption2P = static_cast<int>(gPlayLaneOption2P);
     data.dpOption = static_cast<int>(gPlayDpOption);
     data.gaugeMode = static_cast<int>(playGaugeMode());
+    data.gaugeAutoShift = static_cast<int>(gGrooveGauge.autoShift());
+    data.gaugeShiftBottom = static_cast<int>(gGrooveGauge.autoShiftBottom());
     data.judgementProfile = static_cast<int>(playJudgementProfile());
     data.exScore = gResultScore.exScore();
     data.maxCombo = static_cast<int>(gFeedback.maxCombo());
@@ -5444,7 +5466,7 @@ void enterBeatorajaResultSkin() {
         auto colors=gBeatorajaResultSkin.beatorajaGaugeGraphColors();
         gBeatorajaResultGauge=colors.empty()?soluthm::skin::BeatorajaGraphImage{}:
             bakeBeatorajaGaugeGraph(std::span<const float>(gLr2Play.gaugeHistory.data(),samples),gGrooveGauge.chartBorder(),
-                beatorajaGaugeType(playGaugeMode()),colors,++revision);
+                beatorajaGaugeType(shownGaugeMode()),colors,++revision);
     }
     enterBeatorajaResultSkinScreen();
 }
@@ -5814,7 +5836,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 case bms::ChartMode::PopnNine:state.keyMode=4;break;
                 default:break;
                 }
-                state.gaugeType=beatorajaGaugeType(playGaugeMode());
+                state.gaugeType=beatorajaGaugeType(shownGaugeMode());
                 state.difficulty=chart.difficulty;
                 state.autoplay=gAutoplay;state.paused=gPaused;state.replay=replaying();
                 state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();state.bgaEnabled=bgaShownBrightness()>0;
@@ -5937,7 +5959,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.resultRank=std::clamp(8-ninths,0,7);
                 state.resultCleared=cleared;
                 state.autoplay=gAutoplay;state.difficulty=chart.difficulty;
-                state.gaugeType=beatorajaGaugeType(playGaugeMode());
+                state.gaugeType=beatorajaGaugeType(shownGaugeMode());
                 provider.setBeatorajaPlay(state);
                 // Best before this play and the difference (beatoraja hides these without a record).
                 const auto& best=gBeatorajaResultBest;
