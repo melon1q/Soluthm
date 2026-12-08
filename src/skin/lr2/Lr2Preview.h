@@ -30,6 +30,8 @@ struct PlayFrame {
     int judgedNotes{};
     // A result screen: its graph and score-update timers run from the start of the scene.
     bool result{};
+    std::optional<int> irRank;
+    bool irOnline{};
     // Milliseconds since the play failed, since the closing fade began and since the full combo; -1 before.
     double failedAge=-1, fadeoutAge=-1, fullComboAge=-1;
     // For the result screen: the gauge over the whole song at even intervals, 0 to 100, with -1 where
@@ -304,6 +306,7 @@ public:
     bool prepare(ID2D1DeviceContext* target);
     void releaseDevice();
     void setStretch(bool stretch) noexcept;
+    void setResultIrRank(std::optional<int> rank, bool online) noexcept;
     std::optional<FrameScale> upscale(UpscaleFilter filter, int width, int height) const noexcept;
     void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height,
               const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All,const SelectFrame* select=nullptr,

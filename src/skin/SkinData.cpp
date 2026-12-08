@@ -241,6 +241,7 @@ constexpr BindingDefinition definitions[]{
     {BindingId::ResultDiffMissCount,"result.diffMissCount",BindingType::Integer,4},
     {BindingId::ResultClearLamp,"result.clearLamp",BindingType::Integer,4},
     {BindingId::ResultBestClearLamp,"result.bestClearLamp",BindingType::Integer,4},
+    {BindingId::ResultIrRank,"result.irRank",BindingType::Integer,4},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));

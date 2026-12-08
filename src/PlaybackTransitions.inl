@@ -126,6 +126,8 @@ void finishPlayback() {
     enterBeatorajaResultSkin();
     gResultRetryKey = 0;
     gIrResult.reset();
+    gIrResultRank.reset();
+    gIrResultSubmitted = false;
     if (playSavesRecord() && !gPlayAbandoned && !gAutoJudgeUsedThisPlay && gChartOptions.rate == 1.0 &&
         playJudgementProfile() == JudgementProfile::Normal) {
         auto attempt = bms::ir::newAttempt();

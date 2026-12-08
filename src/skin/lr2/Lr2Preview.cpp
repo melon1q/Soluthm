@@ -59,7 +59,7 @@ bool playCountNumber(int id) {return id==212||id==214||id==216;}
 bool decideTimer(int timer) {return timer==2||timer==3||timer==11;}
 bool resultExComparison(int id) {return id==150||id==152||id==170||id==172;}
 // Numbers only a result screen answers: the folder's levels, rates and differences.
-bool resultOnlyNumber(int id) {return (id>=45&&id<=49)||(id>=250&&id<=259)||id==73||(id>=153&&id<=158)||id==178||id==183||id==184;}
+bool resultOnlyNumber(int id) {return (id>=45&&id<=49)||(id>=250&&id<=259)||id==73||(id>=153&&id<=158)||id==178||id==179||id==183||id==184;}
 // Differences that can be negative; only a 24-cell number sheet has a minus sign.
 bool signedDifference(int id) {return id==109||id==152||id==153||id==154||id==172||id==178;}
 // Numbers a play screen alone answers: judge offset, record counts and rate, level, MY BEST and target
@@ -852,6 +852,7 @@ std::optional<float> SelectFrame::graph(int type) const noexcept {
 }
 
 std::optional<int> PlayFrame::number(int id) const noexcept {
+    if (id == 179) return result ? irRank : std::nullopt;
     if(id>=21&&id<=26) {
         const std::time_t now=std::time(nullptr);
         std::tm local{};
@@ -1244,9 +1245,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
            !(play&&PlayFrame{}.graph(source.parameters[0]))) {
             warn(location,"Unsupported bar graph: "+std::to_string(source.parameters[0]));continue;
         }
-        // Result IR rank and player count (179/180): Soluthm is always offline (option 50), and an
-        // offline LR2 leaves them blank.
-        if(source.kind==LayerKind::Number&&resultScreen&&(source.parameters[0]==179||source.parameters[0]==180))continue;
+        // The IR API does not return the total number of participants.
+        if(source.kind==LayerKind::Number&&resultScreen&&source.parameters[0]==180)continue;
         // Play number 65 is the effector, which Soluthm lacks: it stays blank.
         if(source.kind==LayerKind::Number&&play&&source.parameters[0]==65)continue;
         const bool playScreenNumber=play&&(playOnlyNumber(source.parameters[0])||selectFolderNumber(source.parameters[0]));
@@ -1291,6 +1291,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         for(const int condition:source.conditions) {
             if(!condition)continue;
             if(condition==std::numeric_limits<int>::min()) {visible=false; break;}
+            if(resultScreen&&(std::abs(condition)==50||std::abs(condition)==51))continue;
             if(select&&SelectFrame{}.option(std::abs(condition)).has_value())continue;
             if(play&&PlayFrame{}.option(std::abs(condition)).has_value())continue;
             const auto found=document.optionValues.find(std::abs(condition));
@@ -1550,6 +1551,12 @@ NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart pa
 }
 
 void PreviewScene::setAutoplay(bool autoplay) noexcept {impl_->autoplay=autoplay;}
+void PreviewScene::setResultIrRank(std::optional<int> rank, bool online) noexcept {
+    if (impl_->resultScreen && impl_->screen) {
+        impl_->screen->numbers.irRank = rank;
+        impl_->screen->numbers.irOnline = online;
+    }
+}
 
 void PreviewScene::releaseDevice() {
     impl_->controls.clear();
@@ -1816,6 +1823,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     const auto visible=[&](const ImageSource& source) {
         for(int id:source.conditions) {
             const int option=std::abs(id);
+            if(impl_->resultScreen&&impl_->screen&&(option==50||option==51)) {
+                if ((impl_->screen->numbers.irOnline==(option==51))!=(id>0)) return false;
+            }
             if(play) {
                 if(const auto value=play->option(option);value&&*value!=(id>0))return false;
             }

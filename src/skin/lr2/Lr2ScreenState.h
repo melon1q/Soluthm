@@ -105,6 +105,7 @@ inline std::map<int,bool> decideOptions(const DecideState& state) {
 
 // The play a result screen shows and the record as it was before it.
 struct ResultState {
+    bool irOnline{};
     bool cleared{};
     int exScore{},noteCount{},maxCombo{},missCount{};
     // False in practice, diagnostic and autoplay runs, whose plays are not saved: nothing counts as updated.
@@ -138,11 +139,11 @@ inline std::map<int,bool> resultOptions(const ResultState& state) {
     std::map<int,bool> options{
         {90,state.cleared},{91,!state.cleared},
         {80,false},{81,true},{32,!state.autoplay},{33,state.autoplay},
-        // No internet ranking (50 offline, 51 online), no battle or double play (11, 13), the result flip a
+        // Internet ranking (50 offline, 51 online), no battle or double play (11, 13), the result flip a
         // play skin asks for (350 off, 351 on), no rival to win, lose or draw against (352-354), no dan
         // trial (333) and no IR rank (334). Soluthm never swaps 1P and 2P data, which is what a result
         // skin's #DISABLEFLIP asks for.
-        {50,true},{51,false},{11,false},{13,false},{350,!state.flipped},{351,state.flipped},
+        {50,!state.irOnline},{51,state.irOnline},{11,false},{13,false},{350,!state.flipped},{351,state.flipped},
         {352,false},{353,false},{354,false},{333,false},{334,false},
         // No ghost battle (623; the default theme's result.lr2skin: "ゴーストバトルの場合").
         {623,false},

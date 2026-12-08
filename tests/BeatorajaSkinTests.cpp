@@ -125,6 +125,7 @@ int wmain(int argc, wchar_t** argv) {
         check(!converted.notes.empty(), "skips must be reported");
 
         check(std::string(beatoraja::numberBinding(75)) == "play.maxCombo", "maximum combo");
+        check(std::string(beatoraja::numberBinding(179, ScreenKind::Result)) == "result.irRank", "result IR rank");
         check(std::string(beatoraja::numberBinding(104)) == "play.combo", "current combo");
         check(std::string(beatoraja::numberBinding(90)) == "play.maxBpm", "maximum BPM");
         check(std::string(beatoraja::numberBinding(91)) == "play.minBpm", "minimum BPM");

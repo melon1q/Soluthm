@@ -1,4 +1,11 @@
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_COMMAND && LOWORD(wParam) == IDC_IR_SKIN && HIWORD(wParam) == BN_CLICKED &&
+            reinterpret_cast<HWND>(lParam) == gIrSkinButton) {
+        // Keep the keyboard on the game after the mouse opens the IR dialog.
+        SetFocus(window);
+        openInternetRanking();
+        return 0;
+    }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(lr2SelectInputLocked(message))return 0;
     if(message==WM_SETCURSOR&&lr2SelectSetCursor(lParam))return TRUE;
@@ -30,6 +37,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gControlBrush = CreateSolidBrush(RGB(16, 20, 28));
         gFont = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
         gSmallFont = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        gIrSkinButton = CreateWindowW(L"BUTTON", L"IR (F11)", WS_CHILD | BS_PUSHBUTTON,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_IR_SKIN)), nullptr, nullptr);
+        SendMessageW(gIrSkinButton, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), FALSE);
         refreshUiScale();
         gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하세요.", WS_CHILD | SS_ENDELLIPSIS | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
         gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
@@ -450,7 +460,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 if(gLr2ResultExitStart!=steady_clock::time_point{}&&
                    now-gLr2ResultExitStart>=milliseconds(gLr2ResultScene->fadeoutMilliseconds())) {
                     finishResultExit();
-                } else if(gLr2ResultStart!=steady_clock::time_point{}&&gLr2ResultScene->sceneMilliseconds()>0&&
+                } else if(!gIrDialogOpen&&gLr2ResultStart!=steady_clock::time_point{}&&gLr2ResultScene->sceneMilliseconds()>0&&
                           now-gLr2ResultStart>=milliseconds(gLr2ResultScene->sceneMilliseconds())) {
                     beginLr2ResultExit(now);
                 }
@@ -498,6 +508,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         RECT client{};
         GetClientRect(window, &client);
         const int width = client.right - client.left;
+        syncIrSkinButton(width);
         const int height = client.bottom - client.top;
         ensureBackBuffer(dc, width, height);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -581,6 +592,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if(gBrowseSelectedAt!=std::chrono::steady_clock::time_point{})
                 resultTimers.songBar=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-gBrowseSelectedAt).count();
             resultTimers.updateScore=soluthm::skin::lr2::resultUpdateAge(gLr2ResultScene->resultInput(),resultElapsed,gLr2ResultKeyAt);
+            gLr2ResultScene->setResultIrRank(gCourseResultShown ? std::nullopt : gIrResultRank,
+                !gCourseResultShown && !gIrSessionToken.empty());
             if(presentLr2Screen(*gLr2ResultScene,resultElapsed,width,height,nullptr,resultTimers)) {
                 EndPaint(window,&ps);
                 return 0;

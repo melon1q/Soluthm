@@ -1,6 +1,7 @@
 bool gIrDialogOpen{};
-std::wstring gIrSessionAddress, gIrSessionToken;
+std::wstring gIrSessionAddress;
 bool gIrLegacySession{};
+HWND gIrSkinButton{};
 
 struct IrDialog {
     bms::ir::ChartKey chart;
@@ -126,6 +127,8 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
     if (gIrSessionAddress != address) {
         gIrSessionToken.clear();
         gIrLegacySession = false;
+        gIrResultRank.reset();
+        gIrResultSubmitted = false;
     }
     gIrSessionAddress = address;
     if (suppliedLegacy) { gIrSessionToken = token; gIrLegacySession = true; }
@@ -197,8 +200,19 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             if (response.error.empty() && !response.token.empty()) {
                 gIrSessionToken = response.token;
                 gIrLegacySession = false;
+                gIrResultRank.reset();
+                gIrResultSubmitted = false;
             }
-            if (response.error.empty() && state->action == IDC_IR_LOGOUT) gIrSessionToken.clear();
+            if (response.error.empty() && state->action == IDC_IR_LOGOUT) {
+                gIrSessionToken.clear();
+                gIrResultRank.reset();
+                gIrResultSubmitted = false;
+            }
+            if (gShowingResult && response.error.empty() &&
+                    (state->action == IDC_IR_REFRESH || state->action == IDC_IR_SUBMIT)) {
+                gIrResultRank = response.own ? std::optional(response.own->rank) : std::nullopt;
+                if (state->action == IDC_IR_SUBMIT) gIrResultSubmitted = true;
+            }
             SetDlgItemTextW(dialog, IDC_IR_STATUS, !response.error.empty() ? response.error.c_str() :
                 state->action == IDC_IR_SUBMIT ? L"제출했습니다. 내 최고 기록을 표시합니다." :
                 state->action == IDC_IR_HISTORY ? L"이 채보의 최근 플레이를 표시합니다 (UTC)." :
@@ -216,19 +230,48 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
     return FALSE;
 }
 
-bool handleInternetRankingShortcut(const MSG& message) {
-    if ((message.message != WM_KEYDOWN && message.message != WM_SYSKEYDOWN) ||
-        message.wParam != VK_F11 || (message.lParam & (1LL << 29)) || gStartupSplash ||
-        gPlaying || gLoading || gSettingsWindow || gCapturingBindings || gSongInfoVisible)
-        return false;
-    if (message.hwnd != gWindow && !IsChild(gWindow, message.hwnd)) return false;
-    if (message.lParam & (1LL << 30)) return true;
-    if (gShowingResult && (gResultFade.active() || gCourseResultShown || gResultRetryKey)) return true;
+bool irScreenAvailable() {
+    if (gStartupSplash || gPlaying || gLoading || gSettingsWindow || gSettingsFolder >= 0 ||
+        gRmlSettingsPageActive || gCapturingBindings || gSongInfoVisible) return false;
+    if (gShowingResult && (gResultFade.active() || gCourseResultShown || gResultRetryKey)) return false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if (gLr2SearchEditing || lr2SelectInputLocked(WM_KEYDOWN) ||
+    if (lr2SkinSelectShowing() || lr2KeyConfigShowing() || gLr2SearchEditing || lr2SelectInputLocked(WM_KEYDOWN) ||
         gLr2SelectFadeAt != std::chrono::steady_clock::time_point{} ||
-        gLr2ResultExitStart != std::chrono::steady_clock::time_point{}) return true;
+        gLr2ResultExitStart != std::chrono::steady_clock::time_point{}) return false;
 #endif
+    return true;
+}
+
+void syncIrSkinButton(int width) {
+    if (!irScreenAvailable() || width < ui(180)) {
+        if (IsWindowVisible(gIrSkinButton)) ShowWindow(gIrSkinButton, SW_HIDE);
+        return;
+    }
+    const int index = gShowingResult ? gActiveChartIndex : selectedIndex();
+    const bool visible = index >= 0 && index < static_cast<int>(gCharts.size()) &&
+        !bms::dpOptionBattle(bms::dpOptionFromInt(gCharts[static_cast<size_t>(index)].dpOption));
+    if (!visible) {
+        if (IsWindowVisible(gIrSkinButton)) ShowWindow(gIrSkinButton, SW_HIDE);
+        return;
+    }
+    std::wstring title = L"IR (F11)";
+    if (gShowingResult && gIrResultRank) title += L" · " + std::to_wstring(*gIrResultRank) + L"위";
+    if (gShowingResult && gIrResultSubmitted) title += L" · 제출됨";
+    wchar_t previous[80]{};
+    GetWindowTextW(gIrSkinButton, previous, static_cast<int>(std::size(previous)));
+    if (title != previous) SetWindowTextW(gIrSkinButton, title.c_str());
+    const int margin = ui(12), buttonWidth = ui(156), height = ui(30);
+    const RECT target{width-margin-buttonWidth, margin, width-margin, margin+height};
+    RECT current{};
+    GetWindowRect(gIrSkinButton, &current);
+    MapWindowPoints(nullptr, gWindow, reinterpret_cast<POINT*>(&current), 2);
+    if (!EqualRect(&target, &current) || !IsWindowVisible(gIrSkinButton))
+        SetWindowPos(gIrSkinButton, HWND_TOP, target.left, target.top, buttonWidth, height,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+bool openInternetRanking() {
+    if (!irScreenAvailable() || gIrDialogOpen) return false;
     const int index = gShowingResult ? gActiveChartIndex : selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) {
         MessageBoxW(gWindow, L"순위를 볼 채보를 선택하세요.", L"Soluthm IR", MB_OK | MB_ICONINFORMATION);
@@ -248,10 +291,26 @@ bool handleInternetRankingShortcut(const MSG& message) {
     }
     state.title = chart.title + (chart.subtitle.empty() ? L"" : L" " + chart.subtitle);
     if (gShowingResult) state.score = gIrResult;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    const auto openedAt = std::chrono::steady_clock::now();
+#endif
     gIrDialogOpen = true;
     const auto shown = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_INTERNET_RANKING),
         gWindow, irDialogProc, reinterpret_cast<LPARAM>(&state));
     gIrDialogOpen = false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (gShowingResult && gLr2ResultStart != std::chrono::steady_clock::time_point{})
+        gLr2ResultStart += std::chrono::steady_clock::now() - openedAt;
+#endif
+    InvalidateRect(gWindow, nullptr, FALSE);
     if (shown == -1) MessageBoxW(gWindow, L"IR 창을 열지 못했습니다.", L"Soluthm IR", MB_OK | MB_ICONERROR);
     return true;
+}
+
+bool handleInternetRankingShortcut(const MSG& message) {
+    if ((message.message != WM_KEYDOWN && message.message != WM_SYSKEYDOWN) ||
+        message.wParam != VK_F11 || (message.lParam & (1LL << 29)) ||
+        (message.hwnd != gWindow && !IsChild(gWindow, message.hwnd))) return false;
+    if (message.lParam & (1LL << 30)) return true;
+    return openInternetRanking();
 }

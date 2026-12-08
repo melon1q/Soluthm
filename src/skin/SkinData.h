@@ -47,6 +47,7 @@ enum class BindingId : std::uint8_t {
     // Beatoraja result: best before this play, its difference, and clear lamps (0..10).
     ResultBestExScore, ResultDiffBest, ResultBestMaxCombo, ResultDiffMaxCombo, ResultMissCount, ResultBestMissCount,
     ResultDiffMissCount, ResultClearLamp, ResultBestClearLamp,
+    ResultIrRank,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

@@ -868,6 +868,9 @@ bool gPaused{};
 bool gShowingResult = false;
 ResultFade gResultFade;
 std::optional<bms::ir::Score> gIrResult;
+std::optional<int> gIrResultRank;
+bool gIrResultSubmitted{};
+std::wstring gIrSessionToken;
 constexpr UINT_PTR ID_RESULT_FADE = 0xB503;
 std::vector<uint32_t> gResultFadePixels;
 int gResultFadeWidth{}, gResultFadeHeight{};
@@ -5903,6 +5906,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                     provider.setWide(BindingId::SongTitle,gCourse.course().name);provider.setWide(BindingId::SongSubtitle,L"");
                     provider.setWide(BindingId::SongFullTitle,gCourse.course().name);
                 } else {
+                    if (gIrResultRank) provider.set(BindingId::ResultIrRank, static_cast<std::int64_t>(*gIrResultRank));
                     provider.setWide(BindingId::SongSubtitle,chart.subtitle);
                     provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
                 }

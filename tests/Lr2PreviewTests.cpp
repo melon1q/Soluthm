@@ -1869,7 +1869,15 @@ int wmain(int argc,wchar_t** argv) try {
         require(conditions[330]&&conditions[336]&&!conditions[331]&&conditions[332]&&conditions[335],"score, miss and rank updates");
         require(conditions[50]&&!conditions[51]&&!conditions[333]&&!conditions[334]&&!conditions[352]&&!conditions[353]&&!conditions[354]&&
             conditions[350]&&!conditions[351]&&!conditions[11]&&!conditions[13]&&conditions.count(623)&&!conditions[623],
-            "IR, trial, battle, ghost battle and flip are fixed to none");
+            "offline IR, trial, battle, ghost battle and flip defaults");
+        state.irOnline=true;
+        const auto online=soluthm::skin::lr2::resultOptions(state);
+        require(!online.at(50)&&online.at(51),"a signed-in result enables the IR skin condition");
+        PlayFrame irResult;
+        irResult.result=true;
+        require(!irResult.number(179),"the IR rank is blank before the server replies");
+        irResult.irRank=7;
+        require(irResult.number(179)==7,"the result exposes the server rank to number 179");
         state.exScore=150;state.maxCombo=96;state.missCount=6;
         conditions=soluthm::skin::lr2::resultOptions(state);
         require(!conditions[330]&&conditions[331]&&!conditions[332]&&!conditions[335],"an equal score or miss count is not a new record");

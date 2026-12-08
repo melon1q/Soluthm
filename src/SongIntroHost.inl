@@ -235,6 +235,7 @@ void loadLr2Result() {
  stats.hardGauge=survivalGauge(playGaugeMode());
  // The record as it was before this play, for the new-record conditions.
  ResultState state;
+ state.irOnline=!gIrSessionToken.empty();
  state.cleared=gResultGaugeCleared;
  state.exScore=stats.exScore;
  state.noteCount=stats.noteCount;
