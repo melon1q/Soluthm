@@ -31,6 +31,7 @@ IrShown gIrShown;
 std::map<std::wstring, IrCached> gIrCache;
 std::future<bms::ir::Reply> gIrFetch;
 std::wstring gIrFetchKey;
+bool gIrFetchResult{};
 unsigned gIrGeneration{}, gIrFetchGeneration{};
 std::chrono::steady_clock::time_point gIrPausedUntil;
 
@@ -76,7 +77,8 @@ std::optional<IrTarget> irTargetFor(int index) {
     }
     target.chart = bms::ir::chartKey(chart, gShowingResult ? gResultScore.noteCount() : bms::chartSummary(chart).judgementNotes);
     if (!target.chart.valid()) return std::nullopt;
-    target.key = target.chart.id + L"/" + std::to_wstring(target.chart.notes);
+    // Kept apart from the song list's entry: on a result, "my rank" waits for this play to be sent.
+    target.key = (gShowingResult ? L"result:" : L"") + target.chart.id + L"/" + std::to_wstring(target.chart.notes);
     return target;
 }
 
@@ -97,7 +99,8 @@ void irSkinInvalidate() {
     if (gWindow) InvalidateRect(gWindow, nullptr, FALSE);
 }
 
-void irRemember(const std::wstring& key, const bms::ir::Reply& reply, std::optional<int> previousRank) {
+void irRemember(const std::wstring& key, const bms::ir::Reply& reply, std::optional<int> previousRank,
+        bool onResult, bool automatic) {
     using soluthm::skin::IrRankingView;
     auto view = std::make_shared<IrRankingView>();
     const bool answered = reply.error.empty();
@@ -109,10 +112,15 @@ void irRemember(const std::wstring& key, const bms::ir::Reply& reply, std::optio
         view->count(reply.top);
         if (reply.own) { view->rank = reply.own->rank; view->player = reply.own->alias; }
         view->previousRank = previousRank;
+        // Nothing has been sent yet: the server's rank is the one held before this play.
+        if (onResult && automatic) { view->previousRank = view->rank; view->rank.reset(); }
     }
     const auto now = std::chrono::steady_clock::now();
     if (gIrCache.size() >= 256) gIrCache.clear();
-    gIrCache[key] = {std::move(view), now + (answered ? irFreshFor : irRetryFailedAfter)};
+    // A result is read once: a later automatic read would undo what a submission showed.
+    const auto expires = !answered ? now + irRetryFailedAfter :
+        onResult ? std::chrono::steady_clock::time_point::max() : now + irFreshFor;
+    gIrCache[key] = {std::move(view), expires};
     if (!answered) gIrPausedUntil = now + irPauseAfterFailure;
 }
 
@@ -127,7 +135,7 @@ void irSkinStore(const bms::ir::Reply& reply, bool submitted) {
     }
     ++gIrGeneration; // an older read must not replace this
     gIrFetchKey.clear();
-    irRemember(gIrShown.target->key, reply, previous);
+    irRemember(gIrShown.target->key, reply, previous, gIrShown.result, false);
     InvalidateRect(gWindow, nullptr, FALSE);
 }
 
@@ -155,6 +163,7 @@ void irSkinFetch(const IrTarget& target) {
         std::thread(std::move(task)).detach();
         gIrFetch = std::move(pending);
         gIrFetchKey = target.key;
+        gIrFetchResult = gIrShown.result;
         gIrFetchGeneration = gIrGeneration;
         InvalidateRect(gWindow, nullptr, FALSE);
     } catch (const std::exception&) {
@@ -171,7 +180,7 @@ void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
                 gIrSessionToken.clear();
                 irSkinInvalidate();
             } else {
-                irRemember(gIrFetchKey, reply, std::nullopt);
+                irRemember(gIrFetchKey, reply, std::nullopt, gIrFetchResult, true);
                 gIrFetchKey.clear();
             }
             InvalidateRect(window, nullptr, FALSE);

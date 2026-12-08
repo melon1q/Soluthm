@@ -875,12 +875,14 @@ std::wstring gIrSessionToken;
 std::shared_ptr<const soluthm::skin::IrRankingView> irSkinView();
 void irSkinInvalidate();
 bool openInternetRanking();
-// beatoraja's ranking request timers: begun (172), answered (173) and failed (174).
+// beatoraja's ranking request timers: begun (172), answered (173) and failed (174). On a result they mean
+// that the score was sent, so reading the ranking alone starts none of them.
 template<class Skin> void irSkinTimers(Skin& skin) {
     using soluthm::skin::IrStatus;
-    const auto status=irSkinView()->status;
-    skin.setBeatorajaTimer(172,status==IrStatus::Loading);
-    skin.setBeatorajaTimer(173,status==IrStatus::Loaded);
+    const auto status=gShowingResult?IrStatus::None:irSkinView()->status;
+    const bool sent=gShowingResult&&gIrResultSubmitted;
+    skin.setBeatorajaTimer(172,sent||status==IrStatus::Loading);
+    skin.setBeatorajaTimer(173,sent||status==IrStatus::Loaded);
     skin.setBeatorajaTimer(174,status==IrStatus::Failed);
 }
 constexpr UINT_PTR ID_RESULT_FADE = 0xB503;
