@@ -31,6 +31,16 @@ npx --yes wrangler@4.171.1 dev --ip 127.0.0.1 --port 8787 --persist-to .wrangler
 
 ## 채보 키와 점수 검증
 
+Windows에서 채보 폴더를 일괄 등록하려면 저장소 루트에서 도구를 먼저 빌드합니다. 파일 하나를 지정하거나 폴더와 그 하위 폴더를 함께 검색할 수 있습니다. 채보 파일은 PC에서 파싱하며, D1에는 해시와 판정 노트 수만 보냅니다. 이미 등록된 해시는 그대로 둡니다.
+
+```powershell
+cmake --build Build-Release --config Release --target SoluthmIRChartCatalog
+.\tools\ir\cloudflare\Register-Charts.ps1 -Path 'C:\BMS\Song Folder'
+.\tools\ir\cloudflare\Register-Charts.ps1 -Path 'C:\BMS\Song Folder' -Mode Remote
+```
+
+첫 등록 명령은 미리보기입니다. `-Mode Remote`는 `wrangler.production.toml`을 사용하므로 운영 변경을 승인받은 후 실행합니다. `-Mode Local`로 검증할 때는 먼저 이 폴더의 Wrangler에서 `d1 migrations apply DB --local --persist-to .wrangler/ir-import`를 실행합니다. 분기별 등록이 필요한 RANDOM 채보와 별도 콤보 상한이 필요한 HCN 채보는 파일 이름과 이유를 표시하고 건너뜁니다.
+
 - 일반 채보의 키는 **원본 파일 바이트의 SHA-256 소문자 hex**입니다. MD5는 난이도표 등 다른 기능에서 쓰이며 IR 키에는 사용하지 않습니다.
 - `RANDOM` 분기가 실행된 채보의 키는 `원본SHA256:선택값1:선택값2:…` ASCII 문자열을 다시 SHA-256으로 해싱한 값입니다. 원본 SHA-256의 바이너리 다이제스트 대신 64자리 소문자 문자열을 사용합니다.
 - 운영자는 해당 분기의 Soluthm 판정 대상 노트 수를 확인해 `INSERT INTO ir_charts(chart_hash,notes) VALUES (...)`으로 등록합니다. HCN 몸통 틱으로 콤보가 노트 수를 초과할 수 있는 채보는 틱을 포함한 최대값을 `combo_limit`에 따로 설정합니다. 등록 여부와 노트 수를 서버가 검사합니다. 게이지 소진으로 실패한 일반 플레이는 미판정 노트가 있어도 제출할 수 있습니다.

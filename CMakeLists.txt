@@ -420,6 +420,11 @@ target_link_libraries(BmsControllerTests PRIVATE ole32 comctl32)
 add_test(NAME BmsControllerTests COMMAND BmsControllerTests "${CMAKE_BINARY_DIR}/Validation/Controller")
 set_tests_properties(BmsControllerTests PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 
+add_executable(SoluthmIRChartCatalog tools/ir/cloudflare/ChartCatalog.cpp)
+set_target_properties(SoluthmIRChartCatalog PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIG>/Tools")
+target_link_libraries(SoluthmIRChartCatalog PRIVATE bms_core)
+
 add_executable(SoluthmSkinEditor WIN32 src/editor/SkinEditor.cpp)
 add_custom_command(TARGET SoluthmSkinEditor POST_BUILD
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:SoluthmSkinEditor>/Assets/Fonts"
