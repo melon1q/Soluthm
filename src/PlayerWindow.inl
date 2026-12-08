@@ -592,8 +592,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if(gBrowseSelectedAt!=std::chrono::steady_clock::time_point{})
                 resultTimers.songBar=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-gBrowseSelectedAt).count();
             resultTimers.updateScore=soluthm::skin::lr2::resultUpdateAge(gLr2ResultScene->resultInput(),resultElapsed,gLr2ResultKeyAt);
-            gLr2ResultScene->setResultIrRank(gCourseResultShown ? std::nullopt : gIrResultRank,
-                !gCourseResultShown && !gIrSessionToken.empty());
+            gLr2ResultScene->setResultIr(gCourseResultShown ? nullptr : irSkinView());
             if(presentLr2Screen(*gLr2ResultScene,resultElapsed,width,height,nullptr,resultTimers)) {
                 EndPaint(window,&ps);
                 return 0;

@@ -1598,8 +1598,12 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 const auto ref=integer(def[L"ref"],-1);
                 const bool selectRef=target==ScreenKind::Select&&beatorajaSelectNumberRef(ref);
                 if(selectRef)visual->selectNumber=ref;
-                const auto binding = selectRef?"":entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref,target);
-                if (!*binding&&!callbacks.value&&!selectRef&&entry.barSlot<0) { note("number ref " + std::to_string(ref) + " is not supported"); continue; }
+                // Ranking values stay blank until the server answers, so they take no binding and its default of 0.
+                const bool irRef=(target==ScreenKind::Select||target==ScreenKind::Result)&&entry.barSlot<0&&
+                    !callbacks.value&&IrRankingView::isBeatorajaNumber(ref);
+                if(irRef)visual->irNumber=ref;
+                const auto binding = selectRef||irRef?"":entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref,target);
+                if (!*binding&&!callbacks.value&&!selectRef&&!irRef&&entry.barSlot<0) { note("number ref " + std::to_string(ref) + " is not supported"); continue; }
                 e.kind = ElementKind::Number;
                 e.binding = binding;
                 e.defaultValue = std::int64_t{0};
@@ -1626,9 +1630,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 const int ref=integer(def[L"ref"],-1);
                 if(target==ScreenKind::Select&&beatorajaSelectTextSlot(ref)>=0)visual->selectText=ref;
                 visual->selectSearch=target==ScreenKind::Select&&ref==30;
+                if((target==ScreenKind::Select||target==ScreenKind::Result)&&entry.barSlot<0&&!callbacks.value&&
+                   IrRankingView::isBeatorajaText(ref))visual->irText=ref;
                 const auto binding = textBinding(ref);
                 const auto constant = def[L"constantText"].string;
-                if (!*binding&&constant.empty()&&!callbacks.value&&entry.barSlot<0&&visual->selectText<0) { note("text ref " + std::to_string(ref) + " is not supported"); continue; }
+                if (!*binding&&constant.empty()&&!callbacks.value&&entry.barSlot<0&&visual->selectText<0&&visual->irText<0) { note("text ref " + std::to_string(ref) + " is not supported"); continue; }
                 e.kind = ElementKind::Text;
                 e.binding = binding;
                 e.text = utf8(constant.size() > 4000 ? constant.substr(0, 4000) : constant);

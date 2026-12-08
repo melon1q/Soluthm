@@ -82,6 +82,7 @@ struct BeatorajaLayer {
     double spacing{},cycle{},gain=1,pivotX=.5,pivotY=.5,coverLine=-1;
     bool linear{},flipX{},flipY{},shiftJudge{},linkLift{},signedDigits{},background{};
     int selectNumber=-1,selectText=-1,selectButton{},selectAction{},clickMode{};
+    int irNumber=-1,irText=-1; // internet ranking value and text refs (select and result)
     bool selectBarClickable{},selectSlider{},selectSearch{};
     // Select screen songlist part, one copy per bar slot (barSlot >= 0). Parts other than the bar are placed
     // relative to their bar's top-left. barIndex: text/level/lamp/label/trophy index; barTextMask: defined texts.

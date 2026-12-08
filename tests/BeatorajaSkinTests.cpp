@@ -126,6 +126,36 @@ int wmain(int argc, wchar_t** argv) {
 
         check(std::string(beatoraja::numberBinding(75)) == "play.maxCombo", "maximum combo");
         check(std::string(beatoraja::numberBinding(179, ScreenKind::Result)) == "result.irRank", "result IR rank");
+        {
+            struct Entry { struct { int lamp; } score; };
+            auto ranked = std::make_shared<IrRankingView>();
+            ranked->status = IrStatus::Loaded;
+            ranked->rank = 2;
+            ranked->previousRank = 5;
+            ranked->rows[0] = {L"first", 1900, 1, 8};
+            ranked->rows[1] = {L"second", 1800, 2, 3};
+            ranked->rowCount = 2;
+            ranked->count(std::vector<Entry>{{{8}}, {{3}}});
+            check(ranked->beatorajaNumber(380) == 1900 && ranked->beatorajaNumber(391) == 2 && !ranked->beatorajaNumber(382) &&
+                  ranked->beatorajaText(121) == L"second", "ranking rows");
+            check(ranked->beatorajaClearImage(390) == 9 && ranked->beatorajaClearImage(391) == 4 &&
+                  ranked->beatorajaClearImage(392) == -1, "row clear types");
+            check(ranked->beatorajaNumber(180) == 2 && ranked->beatorajaNumber(212) == 1 && ranked->beatorajaNumber(222) == 1 &&
+                  ranked->beatorajaNumber(227) == 100 && ranked->beatorajaNumber(228) == 1, "clear distribution");
+            IrRankingView full;
+            full.count(std::vector<Entry>(IrRankingView::serverRows, Entry{{4}}));
+            check(!full.players && !full.lamps && !full.beatorajaNumber(180), "a cut-off answer gives no totals");
+
+            SkinDataProvider provider;
+            provider.beginFrame(ScreenKind::Result);
+            check(*beatorajaOption(provider.snapshot().beatorajaPlay(), 50) && !*beatorajaOption(provider.snapshot().beatorajaPlay(), 602),
+                  "signed out");
+            provider.setInternetRanking(ranked);
+            provider.setBeatorajaPlay({});
+            const auto& state = provider.snapshot().beatorajaPlay();
+            check(!*beatorajaOption(state, 50) && *beatorajaOption(state, 51) && *beatorajaOption(state, 334) &&
+                  *beatorajaOption(state, 602) && !*beatorajaOption(state, 606) && *beatorajaOption(state, -604), "ranking options");
+        }
         check(std::string(beatoraja::numberBinding(104)) == "play.combo", "current combo");
         check(std::string(beatoraja::numberBinding(90)) == "play.maxBpm", "maximum BPM");
         check(std::string(beatoraja::numberBinding(91)) == "play.minBpm", "minimum BPM");

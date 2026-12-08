@@ -59,7 +59,7 @@ bool playCountNumber(int id) {return id==212||id==214||id==216;}
 bool decideTimer(int timer) {return timer==2||timer==3||timer==11;}
 bool resultExComparison(int id) {return id==150||id==152||id==170||id==172;}
 // Numbers only a result screen answers: the folder's levels, rates and differences.
-bool resultOnlyNumber(int id) {return (id>=45&&id<=49)||(id>=250&&id<=259)||id==73||(id>=153&&id<=158)||id==178||id==179||id==183||id==184;}
+bool resultOnlyNumber(int id) {return (id>=45&&id<=49)||(id>=250&&id<=259)||id==73||(id>=153&&id<=158)||id==178||id==183||id==184;}
 // Differences that can be negative; only a 24-cell number sheet has a minus sign.
 bool signedDifference(int id) {return id==109||id==152||id==153||id==154||id==172||id==178;}
 // Numbers a play screen alone answers: judge offset, record counts and rate, level, MY BEST and target
@@ -594,8 +594,7 @@ std::optional<bool> SelectFrame::option(int id) const noexcept {
         const auto slot=static_cast<std::size_t>(id/10-52);
         return songSelected&&folderCharts[slot]>0&&folderLamps[slot]==id%10;
     }
-    // No internet ranking and no rival: the "idle" side of each pair is the true one.
-    if(id>=601&&id<=608)return false;
+    if(IrRankingView::isOption(id))return ir.option(id,false);
     // Rival lamps and ranks, and the course stages: Soluthm has neither.
     if((id>=640&&id<=645)||(id>=650&&id<=657)||(id>=590&&id<=594))return false;
     // Options of the best play: its gauge when known, and the 1P lane option of the best clear (126 OFF,
@@ -764,7 +763,8 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 
 bool SelectFrame::clickableButton(int id) noexcept {
     return selectPanelButton(id)||isKeyConfigButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==185||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||id==54||id==56||
-        id==55||id==57||id==70||id==72||id==73||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90;
+        id==55||id==57||id==70||id==72||id==73||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90||
+        id==210; // internet ranking: opens the ranking window
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
@@ -852,7 +852,7 @@ std::optional<float> SelectFrame::graph(int type) const noexcept {
 }
 
 std::optional<int> PlayFrame::number(int id) const noexcept {
-    if (id == 179) return result ? irRank : std::nullopt;
+    if(IrRankingView::isLr2ResultNumber(id))return result&&ir?ir->lr2Number(id):std::nullopt;
     if(id>=21&&id<=26) {
         const std::time_t now=std::time(nullptr);
         std::tm local{};
@@ -1245,8 +1245,6 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
            !(play&&PlayFrame{}.graph(source.parameters[0]))) {
             warn(location,"Unsupported bar graph: "+std::to_string(source.parameters[0]));continue;
         }
-        // The IR API does not return the total number of participants.
-        if(source.kind==LayerKind::Number&&resultScreen&&source.parameters[0]==180)continue;
         // Play number 65 is the effector, which Soluthm lacks: it stays blank.
         if(source.kind==LayerKind::Number&&play&&source.parameters[0]==65)continue;
         const bool playScreenNumber=play&&(playOnlyNumber(source.parameters[0])||selectFolderNumber(source.parameters[0]));
@@ -1256,9 +1254,11 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                                                       selectFolderNumber(source.parameters[0])||
                                                       SelectFrame::isRecordNumber(source.parameters[0])||
                                                       SelectFrame::isTotalNumber(source.parameters[0])||
+                                                      IrRankingView::isLr2SelectNumber(source.parameters[0])||
                                                       selectCourseNumber(source.parameters[0])))&&
            !(resultScreen&&(resultExComparison(source.parameters[0])||resultTargetNumber(source.parameters[0])||
-                            resultOnlyNumber(source.parameters[0])||playCountNumber(source.parameters[0])))&&
+                            resultOnlyNumber(source.parameters[0])||playCountNumber(source.parameters[0])||
+                            IrRankingView::isLr2ResultNumber(source.parameters[0])))&&
            !(!playOnlyNumber(source.parameters[0])&&PlayFrame{}.number(source.parameters[0]))) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
@@ -1291,7 +1291,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         for(const int condition:source.conditions) {
             if(!condition)continue;
             if(condition==std::numeric_limits<int>::min()) {visible=false; break;}
-            if(resultScreen&&(std::abs(condition)==50||std::abs(condition)==51))continue;
+            if(resultScreen&&IrRankingView::isOption(std::abs(condition)))continue; // decided as the screen draws
             if(select&&SelectFrame{}.option(std::abs(condition)).has_value())continue;
             if(play&&PlayFrame{}.option(std::abs(condition)).has_value())continue;
             const auto found=document.optionValues.find(std::abs(condition));
@@ -1551,11 +1551,8 @@ NoteSprite PreviewScene::noteSprite(int lane,double milliseconds,PlayNotePart pa
 }
 
 void PreviewScene::setAutoplay(bool autoplay) noexcept {impl_->autoplay=autoplay;}
-void PreviewScene::setResultIrRank(std::optional<int> rank, bool online) noexcept {
-    if (impl_->resultScreen && impl_->screen) {
-        impl_->screen->numbers.irRank = rank;
-        impl_->screen->numbers.irOnline = online;
-    }
+void PreviewScene::setResultIr(std::shared_ptr<const IrRankingView> ir) noexcept {
+    if(impl_->resultScreen&&impl_->screen)impl_->screen->numbers.ir=std::move(ir);
 }
 
 void PreviewScene::releaseDevice() {
@@ -1823,8 +1820,10 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     const auto visible=[&](const ImageSource& source) {
         for(int id:source.conditions) {
             const int option=std::abs(id);
-            if(impl_->resultScreen&&impl_->screen&&(option==50||option==51)) {
-                if ((impl_->screen->numbers.irOnline==(option==51))!=(id>0)) return false;
+            if(impl_->resultScreen&&impl_->screen&&IrRankingView::isOption(option)) {
+                static const IrRankingView signedOut;
+                const auto& ir=impl_->screen->numbers.ir?*impl_->screen->numbers.ir:signedOut;
+                if(*ir.option(option,false)!=(id>0))return false;
             }
             if(play) {
                 if(const auto value=play->option(option);value&&*value!=(id>0))return false;
@@ -2421,7 +2420,11 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const auto* numbers=play?play:select?&select->song.numbers:impl_->screen?&impl_->screen->numbers:nullptr;
             if(!numbers)continue;
             auto value=combo?std::optional(numbers->combo):numbers->number(source.parameters[0]);
-            if(select&&SelectFrame::isSettingNumber(source.parameters[0]))
+            if(select&&IrRankingView::isLr2SelectNumber(source.parameters[0])) {
+                // These IDs are FAST/SLOW counts elsewhere, so a blank ranking must not fall back to them.
+                if(!select->songSelected)continue;
+                value=select->ir.lr2Number(source.parameters[0]);
+            } else if(select&&SelectFrame::isSettingNumber(source.parameters[0]))
                 value=select->settingNumber(source.parameters[0]);
             else if(select&&SelectFrame::isTotalNumber(source.parameters[0]))
                 value=select->totalNumber(source.parameters[0]);

@@ -1817,17 +1817,19 @@ int wmain(int argc,wchar_t** argv) try {
     updateScene.releaseDevice();
     {
         // Default theme leftovers: a DST field LR2's atoi reads past ("¥206" is 0, "5JUNK" is 5), the 2P gauge
-        // chart (never drawn) and the IR numbers 179/180 (blank offline) load without warnings.
+        // chart (never drawn) and the IR numbers 179/180 (blank offline) load without warnings. The numbers
+        // read the ten-digit sheet, as the 4x2 one is too small for them.
         const auto leftoverPath=path.parent_path()/"result-leftovers.lr2skin";
-        std::ofstream(leftoverPath)<<"#INFORMATION,7,Leftover test,Soluthm\n#IMAGE,../Shared/sheet.png\n"
+        std::ofstream(leftoverPath)<<"#INFORMATION,7,Leftover test,Soluthm\n#IMAGE,../Shared/sheet.png\n#IMAGE,../Shared/digits.png\n"
             "#SRC_IMAGE,0,0,0,0,1,1\n#DST_IMAGE,0,0,\\206,5JUNK,10,10,0,255,255,255,255,0,0,,,,\n"
             "#SRC_GAUGECHART_2P,0,0,0,0,1,1,1,1,0,0,100,50,0,100\n#DST_GAUGECHART_2P,0,0,0,0,1,1,0,255,0,255,0,0,1,0,0,0,0\n"
-            "#SRC_NUMBER,0,0,0,0,10,1,10,1,0,0,179,0,3\n#DST_NUMBER,0,0,0,0,1,1,0,255,255,255,255,0,0,0,0,0,0\n";
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,179,0,3\n#DST_NUMBER,0,0,0,0,1,1,0,255,255,255,255,0,0,0,0,0,0\n"
+            "#SRC_NUMBER,0,1,0,0,10,1,10,1,0,0,180,0,3\n#DST_NUMBER,0,0,0,0,1,1,0,255,255,255,255,0,0,0,0,0,0\n";
         auto leftovers=parse(leftoverPath,resultOptions);
         PreviewScene leftoverScene;
         require(leftovers&&leftoverScene.load(*leftovers.document,leftovers.diagnostics)&&leftovers.diagnostics.empty(),
             "atoi-style DST fields, 2P gauge chart and IR numbers load without warnings");
-        require(leftoverScene.layerCount()==1,"only the image is drawn");
+        require(leftoverScene.layerCount()==3,"the image and the two ranking numbers, which draw nothing offline");
     }
     {
         // A movie #IMAGE (select background MOVIE): the first frame is drawn at once, and the scene clock plays it.
@@ -1876,8 +1878,22 @@ int wmain(int argc,wchar_t** argv) try {
         PlayFrame irResult;
         irResult.result=true;
         require(!irResult.number(179),"the IR rank is blank before the server replies");
-        irResult.irRank=7;
-        require(irResult.number(179)==7,"the result exposes the server rank to number 179");
+        auto ranked=std::make_shared<soluthm::skin::IrRankingView>();
+        ranked->status=soluthm::skin::IrStatus::Loaded;
+        ranked->rank=7;ranked->previousRank=9;ranked->players=12;ranked->rowCount=1;
+        ranked->lamps=std::array<int,9>{0,2,1,3,2,1,1,1,1};
+        irResult.ir=ranked;
+        require(irResult.number(179)==7&&irResult.number(180)==12&&irResult.number(181)==83&&irResult.number(182)==9,
+            "the result exposes the server rank, players, clear rate and previous rank");
+        SelectFrame irSelect;
+        require(*irSelect.option(50)&&!*irSelect.option(51)&&!*irSelect.option(602),"signed out is offline");
+        irSelect.ir=*ranked;
+        require(*irSelect.option(51)&&*irSelect.option(602)&&!*irSelect.option(601)&&!*irSelect.option(603),"a loaded ranking");
+        require(irSelect.ir.lr2Number(92)==7&&irSelect.ir.lr2Number(93)==12&&irSelect.ir.lr2Number(94)==83,"select rank, players and clear rate");
+        require(irSelect.ir.lr2Number(210)==2&&irSelect.ir.lr2Number(212)==4&&irSelect.ir.lr2Number(214)==2&&
+            irSelect.ir.lr2Number(216)==2&&irSelect.ir.lr2Number(218)==2&&irSelect.ir.lr2Number(211)==16,
+            "assist counts as easy and EX HARD as hard");
+        require(SelectFrame::clickableButton(210),"the skin's IR button opens the ranking window");
         state.exScore=150;state.maxCombo=96;state.missCount=6;
         conditions=soluthm::skin::lr2::resultOptions(state);
         require(!conditions[330]&&conditions[331]&&!conditions[332]&&!conditions[335],"an equal score or miss count is not a new record");

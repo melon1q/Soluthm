@@ -51,11 +51,14 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 1207:value=state.selectReplaySlot==2;break;
     case 1208:value=state.selectReplaySlot==3;break;
     case 1198:case 1201:case 1204:value=false;break;
-    // Not provided by Soluthm: online/IR (51, 602, 606), rival comparison (352, 353,
-    // 625), random select bar (1030), 24KEY (1160/1161).
-    case 50:value=true;break;
+    // Internet ranking: offline / online, rank updated and the request states (605 banned and 607 never).
+    case 50:value=!(state.irOptions&1);break;
+    case 51:case 334:case 601:case 602:case 603:case 604:case 606:case 608:
+        value=(state.irOptions>>(std::find(irStateOptions.begin(),irStateOptions.end(),option)-irStateOptions.begin()))&1;break;
+    case 605:case 607:value=false;break;
+    // Not provided by Soluthm: rival comparison (352, 353, 625), random select bar (1030), 24KEY (1160/1161).
     case 21:case 22:case 23:case 24:case 25:case 26:value=state.selectPanel==option-20;break;
-    case 51:case 602:case 606:case 352:case 353:case 625:case 1030:
+    case 352:case 353:case 625:case 1030:
     case 1160:case 1161:value=false;break;
     case 80:value=!state.loaded;break;
     case 81:value=state.loaded;break;
@@ -376,6 +379,8 @@ void SkinDataProvider::clear() {
     for(auto& value:snapshot_.values_)value=std::monostate{};
     snapshot_.rates_={};
     snapshot_.graphs_={};
+    snapshot_.ir_.reset();
+    snapshot_.beatoraja_.irOptions=0;
     snapshot_.active_=false;++snapshot_.revision_;seen_.reset();
 }
 void SkinDataProvider::beginFrame(ScreenKind screen) {

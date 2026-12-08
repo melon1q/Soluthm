@@ -67,6 +67,7 @@ soluthm::skin::SkinApplication gSkinApplication;
 // Optional Beatoraja result skin (type 7), loaded separately; it replaces only the result screen.
 soluthm::skin::SkinApplication gBeatorajaResultSkin;
 std::filesystem::path gBeatorajaResultSource;
+bool gBeatorajaResultBuiltOnline{}; // the sign-in state the result skin was built with
 // Beatoraja course result (type 15) from the LR2 course result slot.
 soluthm::skin::SkinApplication gBeatorajaCourseResultSkin;
 std::filesystem::path gBeatorajaCourseResultSource;
@@ -140,7 +141,12 @@ bool applyBeatorajaResultSkin(const std::filesystem::path& file,bool persist=tru
     std::error_code ec;const auto absolute=std::filesystem::absolute(file,ec);
     std::optional<soluthm::skin::SkinError> error;
     if(ec)error=soluthm::skin::SkinError{soluthm::skin::ErrorCode::Io,"","Cannot resolve the result skin path"};
-    else error=gBeatorajaResultSkin.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight),soluthm::skin::ScreenKind::Result);
+    else {
+        gBeatorajaResultBuiltOnline=!gIrSessionToken.empty();
+        soluthm::skin::beatoraja::setLoadOnline(gBeatorajaResultBuiltOnline);
+        error=gBeatorajaResultSkin.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight),soluthm::skin::ScreenKind::Result);
+        soluthm::skin::beatoraja::setLoadOnline(false);
+    }
     if(error){
         std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);log<<"beatoraja result: "<<error->path<<": "<<error->message<<'\n';
         gBeatorajaResultSkin.clear();return false;
@@ -260,6 +266,7 @@ bool drawSkinOnly(HDC dc){
     fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
     if(gShowingResult&&gCourseResultShown&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaCourseResultSkin.active()&&captureSoluthmSkinData(gSkinData)&&
         gBeatorajaCourseResultSkin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot()))return true;
+    if(gShowingResult&&!gCourseResultShown&&gBeatorajaResultSkin.active())irSkinTimers(gBeatorajaResultSkin);
     if(gShowingResult&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaResultSkin.active()&&captureSoluthmSkinData(gSkinData)&&
         gBeatorajaResultSkin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot()))return true;
     if(gSkinRetryPending||!gSkinApplication.active())return false;

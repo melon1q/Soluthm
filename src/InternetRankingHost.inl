@@ -3,6 +3,204 @@ std::wstring gIrSessionAddress;
 bool gIrLegacySession{};
 HWND gIrSkinButton{};
 
+// The ranking skins show. Only reads (GET) are made on their own, and only while signed in, once the
+// chart on screen has stayed for a moment; a score is still sent only from the ranking window.
+constexpr UINT_PTR ID_IR_SKIN_TIMER = 0xB5A0;
+constexpr auto irSettle = std::chrono::milliseconds(600);
+constexpr auto irFreshFor = std::chrono::seconds(120);
+constexpr auto irRetryFailedAfter = std::chrono::seconds(60);
+constexpr auto irPauseAfterFailure = std::chrono::seconds(10);
+
+struct IrTarget {
+    std::wstring key;
+    bms::ir::ChartKey chart;
+    std::filesystem::path catalog; // a library-only chart is parsed on the request thread
+};
+struct IrCached {
+    std::shared_ptr<const soluthm::skin::IrRankingView> view;
+    std::chrono::steady_clock::time_point expires;
+};
+struct IrShown {
+    int index = -1;
+    bool result{};
+    std::filesystem::path path;
+    std::optional<IrTarget> target;
+    std::chrono::steady_clock::time_point since;
+};
+IrShown gIrShown;
+std::map<std::wstring, IrCached> gIrCache;
+std::future<bms::ir::Reply> gIrFetch;
+std::wstring gIrFetchKey;
+unsigned gIrGeneration{}, gIrFetchGeneration{};
+std::chrono::steady_clock::time_point gIrPausedUntil;
+
+int irChartIndex() {
+    const int index = !gShowingResult ? selectedIndex() : gCourseResultShown ? -1 : gActiveChartIndex;
+    return index >= 0 && index < static_cast<int>(gCharts.size()) ? index : -1;
+}
+
+std::shared_ptr<const soluthm::skin::IrRankingView> irPlainView(soluthm::skin::IrStatus status) {
+    static const auto views = [] {
+        std::array<std::shared_ptr<const soluthm::skin::IrRankingView>, 6> made;
+        for (std::size_t i = 0; i < made.size(); ++i) {
+            auto view = std::make_shared<soluthm::skin::IrRankingView>();
+            view->status = static_cast<soluthm::skin::IrStatus>(i);
+            made[i] = std::move(view);
+        }
+        return made;
+    }();
+    return views[static_cast<std::size_t>(status)];
+}
+
+std::shared_ptr<const soluthm::skin::IrRankingView> irSkinView() {
+    using soluthm::skin::IrStatus;
+    if (gIrSessionToken.empty()) return irPlainView(IrStatus::Offline);
+    const int index = irChartIndex();
+    if (index < 0) return irPlainView(IrStatus::None);
+    // The timer has not seen this chart yet: never show the previous one's ranking for it.
+    if (index != gIrShown.index || gShowingResult != gIrShown.result ||
+        gCharts[static_cast<std::size_t>(index)].path != gIrShown.path) return irPlainView(IrStatus::Waiting);
+    if (!gIrShown.target) return irPlainView(IrStatus::None);
+    if (const auto found = gIrCache.find(gIrShown.target->key); found != gIrCache.end()) return found->second.view;
+    return irPlainView(gIrFetchKey == gIrShown.target->key ? IrStatus::Loading : IrStatus::Waiting);
+}
+
+std::optional<IrTarget> irTargetFor(int index) {
+    const auto& chart = gCharts[static_cast<std::size_t>(index)];
+    if (bms::dpOptionBattle(bms::dpOptionFromInt(chart.dpOption))) return std::nullopt;
+    IrTarget target;
+    if (!gShowingResult && chart.catalogOnly) {
+        target.catalog = chart.path;
+        target.key = L"file:" + chart.path.wstring();
+        return target;
+    }
+    target.chart = bms::ir::chartKey(chart, gShowingResult ? gResultScore.noteCount() : bms::chartSummary(chart).judgementNotes);
+    if (!target.chart.valid()) return std::nullopt;
+    target.key = target.chart.id + L"/" + std::to_wstring(target.chart.notes);
+    return target;
+}
+
+void irTrackShown() {
+    const int index = irChartIndex();
+    const auto path = index < 0 ? std::filesystem::path{} : gCharts[static_cast<std::size_t>(index)].path;
+    if (index == gIrShown.index && gShowingResult == gIrShown.result && path == gIrShown.path) return;
+    gIrShown = {index, gShowingResult, path, index < 0 ? std::nullopt : irTargetFor(index), std::chrono::steady_clock::now()};
+    InvalidateRect(gWindow, nullptr, FALSE);
+}
+
+void irSkinInvalidate() {
+    ++gIrGeneration; // a reply still on its way belongs to what was just dropped
+    gIrFetchKey.clear();
+    gIrCache.clear();
+    gIrShown = {};
+    gIrPausedUntil = {};
+    if (gWindow) InvalidateRect(gWindow, nullptr, FALSE);
+}
+
+void irRemember(const std::wstring& key, const bms::ir::Reply& reply, std::optional<int> previousRank) {
+    using soluthm::skin::IrRankingView;
+    auto view = std::make_shared<IrRankingView>();
+    const bool answered = reply.error.empty();
+    view->status = answered ? soluthm::skin::IrStatus::Loaded : soluthm::skin::IrStatus::Failed;
+    if (answered) {
+        view->rowCount = std::min(reply.top.size(), IrRankingView::rowSlots);
+        for (std::size_t i = 0; i < view->rowCount; ++i)
+            view->rows[i] = {reply.top[i].alias, reply.top[i].score.ex, reply.top[i].rank, reply.top[i].score.lamp};
+        view->count(reply.top);
+        if (reply.own) { view->rank = reply.own->rank; view->player = reply.own->alias; }
+        view->previousRank = previousRank;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (gIrCache.size() >= 256) gIrCache.clear();
+    gIrCache[key] = {std::move(view), now + (answered ? irFreshFor : irRetryFailedAfter)};
+    if (!answered) gIrPausedUntil = now + irPauseAfterFailure;
+}
+
+// A leaderboard the ranking window itself read or wrote.
+void irSkinStore(const bms::ir::Reply& reply, bool submitted) {
+    irTrackShown();
+    if (!reply.error.empty() || !gIrShown.target) return;
+    std::optional<int> previous;
+    if (const auto found = gIrCache.find(gIrShown.target->key); found != gIrCache.end()) {
+        previous = found->second.view->previousRank;
+        if (submitted && !previous) previous = found->second.view->rank;
+    }
+    ++gIrGeneration; // an older read must not replace this
+    gIrFetchKey.clear();
+    irRemember(gIrShown.target->key, reply, previous);
+    InvalidateRect(gWindow, nullptr, FALSE);
+}
+
+bool irScreenAvailable();
+
+void irSkinFetch(const IrTarget& target) {
+    const auto server = bms::ir::parseAddress(gIrSessionAddress);
+    if (!server) return;
+    try {
+        std::packaged_task<bms::ir::Reply()> task(
+            [server = *server, token = gIrSessionToken, target, legacy = gIrLegacySession]() -> bms::ir::Reply {
+                try {
+                    auto chart = target.chart;
+                    if (!target.catalog.empty()) {
+                        const auto parsed = bms::BmsParser(false, 0, false).parse(target.catalog);
+                        chart = bms::ir::chartKey(parsed.chart, bms::chartSummary(parsed.chart).judgementNotes);
+                    }
+                    if (!chart.valid()) return {{}, {}, L"이 채보의 IR 식별 정보를 확인할 수 없습니다."};
+                    return bms::ir::request(server, token, chart, std::nullopt, legacy);
+                } catch (const std::exception&) {
+                    return {{}, {}, L"IR 요청을 완료하지 못했습니다."};
+                }
+            });
+        auto pending = task.get_future();
+        std::thread(std::move(task)).detach();
+        gIrFetch = std::move(pending);
+        gIrFetchKey = target.key;
+        gIrFetchGeneration = gIrGeneration;
+        InvalidateRect(gWindow, nullptr, FALSE);
+    } catch (const std::exception&) {
+        gIrPausedUntil = std::chrono::steady_clock::now() + irRetryFailedAfter;
+    }
+}
+
+void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
+    if (gIrFetch.valid() && gIrFetch.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        bms::ir::Reply reply;
+        try { reply = gIrFetch.get(); } catch (const std::exception&) { reply.error = L"IR 요청을 완료하지 못했습니다."; }
+        if (gIrFetchGeneration == gIrGeneration) {
+            if (reply.error == bms::ir::statusError(401)) { // the session ran out: show signed out
+                gIrSessionToken.clear();
+                irSkinInvalidate();
+            } else {
+                irRemember(gIrFetchKey, reply, std::nullopt);
+                gIrFetchKey.clear();
+            }
+            InvalidateRect(window, nullptr, FALSE);
+        }
+    }
+    if (gIrSessionToken.empty()) {
+        if (!gIrFetch.valid()) KillTimer(window, ID_IR_SKIN_TIMER);
+        return;
+    }
+    if (!irScreenAvailable()) return;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // On the song list only an LR2 or beatoraja skin shows the ranking.
+    if (!gShowingResult && !gLr2SelectActive) return;
+#else
+    if (!gShowingResult) return;
+#endif
+    irTrackShown();
+    if (!gIrShown.target || gIrFetch.valid()) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (now < gIrPausedUntil || now - gIrShown.since < irSettle) return;
+    const auto found = gIrCache.find(gIrShown.target->key);
+    if (found != gIrCache.end() && now < found->second.expires) return;
+    irSkinFetch(*gIrShown.target);
+}
+
+void irSkinStart() {
+    SetTimer(gWindow, ID_IR_SKIN_TIMER, 200, irSkinTick);
+}
+
 struct IrDialog {
     bms::ir::ChartKey chart;
     std::filesystem::path catalogPath;
@@ -127,11 +325,11 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
     if (gIrSessionAddress != address) {
         gIrSessionToken.clear();
         gIrLegacySession = false;
-        gIrResultRank.reset();
+        irSkinInvalidate();
         gIrResultSubmitted = false;
     }
     gIrSessionAddress = address;
-    if (suppliedLegacy) { gIrSessionToken = token; gIrLegacySession = true; }
+    if (suppliedLegacy) { gIrSessionToken = token; gIrLegacySession = true; irSkinStart(); }
     SetDlgItemTextW(dialog, IDC_IR_TOKEN, L"");
     WritePrivateProfileStringW(L"InternetRanking", L"Server", address, gSettingsFile.c_str());
     SendDlgItemMessageW(dialog, IDC_IR_LIST, LB_RESETCONTENT, 0, 0);
@@ -200,18 +398,18 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             if (response.error.empty() && !response.token.empty()) {
                 gIrSessionToken = response.token;
                 gIrLegacySession = false;
-                gIrResultRank.reset();
+                irSkinInvalidate();
+                irSkinStart();
                 gIrResultSubmitted = false;
             }
             if (response.error.empty() && state->action == IDC_IR_LOGOUT) {
                 gIrSessionToken.clear();
-                gIrResultRank.reset();
+                irSkinInvalidate();
                 gIrResultSubmitted = false;
             }
-            if (gShowingResult && response.error.empty() &&
-                    (state->action == IDC_IR_REFRESH || state->action == IDC_IR_SUBMIT)) {
-                gIrResultRank = response.own ? std::optional(response.own->rank) : std::nullopt;
-                if (state->action == IDC_IR_SUBMIT) gIrResultSubmitted = true;
+            if (response.error.empty() && (state->action == IDC_IR_REFRESH || state->action == IDC_IR_SUBMIT)) {
+                irSkinStore(response, state->action == IDC_IR_SUBMIT);
+                if (gShowingResult && state->action == IDC_IR_SUBMIT) gIrResultSubmitted = true;
             }
             SetDlgItemTextW(dialog, IDC_IR_STATUS, !response.error.empty() ? response.error.c_str() :
                 state->action == IDC_IR_SUBMIT ? L"제출했습니다. 내 최고 기록을 표시합니다." :
@@ -255,7 +453,9 @@ void syncIrSkinButton(int width) {
         return;
     }
     std::wstring title = L"IR (F11)";
-    if (gShowingResult && gIrResultRank) title += L" · " + std::to_wstring(*gIrResultRank) + L"위";
+    if (gShowingResult) {
+        if (const auto rank = irSkinView()->rank) title += L" · " + std::to_wstring(*rank) + L"위";
+    }
     if (gShowingResult && gIrResultSubmitted) title += L" · 제출됨";
     wchar_t previous[80]{};
     GetWindowTextW(gIrSkinButton, previous, static_cast<int>(std::size(previous)));

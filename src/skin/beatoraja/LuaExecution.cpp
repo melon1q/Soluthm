@@ -31,6 +31,7 @@ constexpr lua_Integer timerOff=LUA_MININTEGER;
 constexpr int hookInterval=1000;
 
 int gLoadDifficulty=-1; // see setLoadDifficulty
+bool gLoadOnline=false; // see setLoadOnline
 struct LuaMemory {
     std::size_t bytes{};
     static void* allocate(void* context,void* ptr,std::size_t oldSize,std::size_t size) noexcept {
@@ -571,6 +572,15 @@ private:
         const auto value=lua_tointegerx(l,1,&valid);
         return valid&&value>=INT_MIN&&value<=INT_MAX?static_cast<int>(value):INT_MIN;
     }
+    bool rankingScreen() const noexcept {
+        return snapshot_&&(screenKind()==ScreenKind::Select||screenKind()==ScreenKind::Result);
+    }
+    // beatoraja answers a ranking value it does not have with Integer.MIN_VALUE, and skins test for it.
+    lua_Integer rankingNumber(int id) const noexcept {
+        const auto* ir=snapshot_->internetRanking();
+        const auto value=ir?ir->beatorajaNumber(id):std::nullopt;
+        return value?*value:INT_MIN;
+    }
     const SkinValue& stateValue(std::string_view name) const noexcept {
         static const SkinValue missing;
         const auto* binding=SkinBindingRegistry::find(name);
@@ -595,6 +605,7 @@ private:
         // The skin is built once, before any chart is known; beatoraja builds it per chart. Answer the
         // chart-type branch skins pick between at load (172 NO_LN / 173 LN) as "no LN" so one is always built.
         else if(!vm.snapshot_&&id==172)value=true;
+        else if(!vm.snapshot_&&(id==50||id==51))value=gLoadOnline==(id==51);
         // Difficulty branches (150 unknown .. 155 insane): the chart the host is loading for, or "unknown".
         else if(!vm.snapshot_&&id>=150&&id<=155)value=std::clamp(gLoadDifficulty,0,5)==id-150;
         // Same for play-kind branches: a normal play (32 autoplay off, 33 on, 290 course mode).
@@ -606,6 +617,9 @@ private:
     static int number(lua_State* l) {
         const auto& vm=self(l);
         const auto name=stringArg(l);
+        if(name.empty()&&vm.rankingScreen()&&IrRankingView::isBeatorajaNumber(idArg(l))){
+            lua_pushinteger(l,vm.rankingNumber(idArg(l)));return 1;
+        }
         if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select)
             if(const auto value=vm.snapshot_->beatorajaSelectNumber(idArg(l))){lua_pushinteger(l,*value);return 1;}
         const auto& value=vm.stateValue(name.empty()?numberBinding(idArg(l),vm.screenKind()):name);
@@ -616,6 +630,9 @@ private:
     static int floatNumber(lua_State* l) {
         const auto& vm=self(l);
         const auto name=stringArg(l);
+        if(name.empty()&&vm.rankingScreen()&&IrRankingView::isBeatorajaNumber(idArg(l))){
+            lua_pushnumber(l,double(vm.rankingNumber(idArg(l))));return 1;
+        }
         if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select)
             if(const auto value=vm.snapshot_->beatorajaSelectNumber(idArg(l))){lua_pushnumber(l,double(*value));return 1;}
         lua_pushnumber(l,numeric(vm.stateValue(name.empty()?numberBinding(idArg(l),vm.screenKind()):name)));
@@ -624,6 +641,11 @@ private:
     static int text(lua_State* l) {
         const auto& vm=self(l);
         const auto name=stringArg(l);
+        if(name.empty()&&vm.rankingScreen()&&IrRankingView::isBeatorajaText(idArg(l))){
+            const auto* ir=vm.snapshot_->internetRanking();
+            const auto value=ir?detail::utf8(ir->beatorajaText(idArg(l))):std::string{};
+            lua_pushlstring(l,value.data(),value.size());return 1;
+        }
         if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select&&beatorajaSelectTextSlot(idArg(l))>=0){
             const auto value=vm.snapshot_->beatorajaSelectText(idArg(l));
             lua_pushlstring(l,value.empty()?"":value.data(),value.size());return 1;
@@ -784,6 +806,7 @@ LuaSkinDocument executeSkin(const Limits& limits,const ReadLuaScript& read,
 }
 
 void setLoadDifficulty(int difficulty) noexcept {gLoadDifficulty=difficulty;}
+void setLoadOnline(bool online) noexcept {gLoadOnline=online;}
 int luaCallback(const J& value) noexcept {
     if(value.type!=T::Object)return 0;
     const auto id=value[callbackKey].num();

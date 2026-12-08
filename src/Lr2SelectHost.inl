@@ -266,6 +266,7 @@ void fillLr2CourseRow(soluthm::skin::lr2::SelectFrame& frame,int row) {
 soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::PreviewScene& scene,int width,int height) {
     using namespace soluthm::skin::lr2;
     SelectFrame frame;
+    frame.ir=*irSkinView();
     const int index=selectedIndex();
     if(index>=0&&index<static_cast<int>(gCharts.size())) {
         const auto& chart=gCharts[index];
@@ -799,6 +800,7 @@ Lr2SelectClock::time_point updateBeatorajaSelectTimers(int index,int row) {
         std::chrono::milliseconds(skin.beatorajaSceneTimes(soluthm::skin::ScreenKind::Select).input));
     skin.setBeatorajaTimer(2,gLr2SelectFadeAt!=Lr2SelectClock::time_point{});
     skin.setBeatorajaTimer(141,gSongPreview.playing());
+    irSkinTimers(skin);
     return selectedAt;
 }
 
@@ -871,6 +873,7 @@ bool presentBeatorajaSelect(int width,int height) {
     }
     captureBeatorajaSelectAnalysis(gBeatorajaSelectData,selected,gBeatorajaSelectNeedsAnalysis,selectedAt);
     gBeatorajaSelectData.setBeatorajaSelect(std::move(list));
+    gBeatorajaSelectData.setInternetRanking(irSkinView());
     gBeatorajaSelectData.setBeatorajaPlay(state);
     if(!target||!gBeatorajaSelectSkin.prepareGpu(target,gBeatorajaSelectData.snapshot()))return false;
     gCompositionPresenter.setFrameOverlay(nullptr);
@@ -1295,6 +1298,7 @@ void pressBeatorajaSelectButton(int id,bool forward) {
         return;
     case 15:beginSelectedChart();return;
     case 16:beginSelectedChart(false,true);return;
+    case 210:gLr2KeyDown={};openInternetRanking();return;
     case 17:{
         const int index=selectedIndex();
         if(index>=0&&static_cast<std::size_t>(index)<gCharts.size()){
@@ -1461,6 +1465,9 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
                 resetLr2SelectControls();
                 if(id==13)openKeyConfigScreen();else openSkinSelectScreen();
                 return true;
+            } else if(id==210) {
+                gLr2KeyDown={}; // Keys released while the window is up never reach the select screen.
+                openInternetRanking();
             } else if(id>=200&&id<=206) {
                 showLr2Help(id-200);
             } else {pressLr2OptionButton(id,control->increment(float(point.x),float(point.y)));triggerSystemSound(bms::SystemSound::OptionChange);}

@@ -636,6 +636,11 @@ struct SkinRenderer::Impl {
                     if(snapshot&&screen==ScreenKind::Select&&(!e.lua||!e.lua->value)){
                         if(const auto event=snapshot->beatorajaSelectEventIndex(imported.ref))index=*event;
                     }
+                    if((screen==ScreenKind::Select||screen==ScreenKind::Result)&&(!e.lua||!e.lua->value)&&
+                       IrRankingView::isBeatorajaClearImage(imported.ref)){
+                        const auto* ir=snapshot?snapshot->internetRanking():nullptr;
+                        index=ir?ir->beatorajaClearImage(imported.ref):-1;
+                    }
                     if(std::exchange(layer.imageIndex,index)!=index)contentChanged(layer);
                 }
                 if(imported.kind==BeatorajaLayer::Kind::Visualizer&&snapshot&&!layer.atlasBitmaps.empty()){
@@ -699,6 +704,14 @@ struct SkinRenderer::Impl {
                     if(const auto value=snapshot->beatorajaSelectNumber(e.beatoraja->selectNumber))
                         SkinBindingResolver::formatValue(e,*value,scratch);
                 }else if(e.beatoraja->selectText>=0)scratch=snapshot->beatorajaSelectText(e.beatoraja->selectText);
+            }
+            if(e.beatoraja&&(e.beatoraja->irNumber>=0||e.beatoraja->irText>=0)){
+                scratch.clear();
+                if(const auto* ir=snapshot?snapshot->internetRanking():nullptr){
+                    if(e.beatoraja->irText>=0)scratch=detail::utf8(ir->beatorajaText(e.beatoraja->irText));
+                    else if(const auto value=ir->beatorajaNumber(e.beatoraja->irNumber))
+                        SkinBindingResolver::formatValue(e,std::int64_t{*value},scratch);
+                }
             }
             if(snapshot&&e.lua&&e.lua->value&&layer.luaVisible){
                 const auto& value=layer.luaValue;

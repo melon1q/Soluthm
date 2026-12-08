@@ -1,4 +1,5 @@
 #pragma once
+#include "IrRankingView.h"
 #include "SkinPackage.h"
 #include <algorithm>
 #include <array>
@@ -65,8 +66,18 @@ struct BeatorajaPlayState {
     int selectBar=-1,selectLamp=-1,selectPanel{},selectReplaySlot=-1;
     unsigned courseOptions{};
     bool stageFile{},backBmp{},banner{},secondReplay{},thirdReplay{},fourthReplay{},selectPlayable{},songDocument{};
+    // Internet ranking options that are true, by irOptionBit. SkinDataProvider fills it from the ranking.
+    unsigned irOptions{};
     bool operator==(const BeatorajaPlayState&) const = default;
 };
+// Online (51), rank updated (334) and the request states; 50 is the reverse of 51.
+inline constexpr std::array irStateOptions{51,334,601,602,603,604,606,608};
+inline unsigned irOptionBits(const IrRankingView* ir) noexcept {
+    unsigned bits=0;
+    for(std::size_t i=0;ir&&i<irStateOptions.size();++i)
+        if(ir->option(irStateOptions[i],true).value_or(false))bits|=1u<<i;
+    return bits;
+}
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
 // beatoraja graph/slider fractions (0..1), kept out of BeatorajaPlayState so per-frame progress does not
 // redraw every conditional layer. Index with beatorajaRateSlot; -1 means the type is not supported.
@@ -138,6 +149,8 @@ public:
     std::optional<std::int64_t> beatorajaSelectNumber(int ref) const noexcept;
     std::string_view beatorajaSelectText(int ref) const noexcept;
     std::optional<int> beatorajaSelectEventIndex(int ref) const noexcept;
+    // The internet ranking of the chart the screen shows; null on screens without one.
+    const IrRankingView* internetRanking() const noexcept {return ir_.get();}
 private:
     friend class SkinDataProvider;
     ScreenKind screen_{};
@@ -152,6 +165,7 @@ private:
     std::array<std::optional<std::int64_t>,1165> selectNumbers_{};
     std::array<std::string,26> selectTexts_;
     std::array<std::optional<int>,401> selectEvents_{};
+    std::shared_ptr<const IrRankingView> ir_;
 };
 // Only the host owns this writer. Skins receive a const snapshot, never engine pointers.
 // begin/set/end and renderer update run on the same UI owner thread.
@@ -160,7 +174,17 @@ public:
     void beginFrame(ScreenKind screen);
     bool set(BindingId id,const SkinValue& value);
     bool setWide(BindingId id,std::wstring_view value);
-    void setBeatorajaPlay(BeatorajaPlayState state) noexcept {snapshot_.beatoraja_=state;}
+    void setBeatorajaPlay(BeatorajaPlayState state) noexcept {
+        state.irOptions=irOptionBits(snapshot_.ir_.get());
+        snapshot_.beatoraja_=state;
+    }
+    // A view is never changed once handed over, so the pointer tells whether anything differs.
+    void setInternetRanking(std::shared_ptr<const IrRankingView> ir) noexcept {
+        if(ir==snapshot_.ir_)return;
+        snapshot_.ir_=std::move(ir);
+        snapshot_.beatoraja_.irOptions=irOptionBits(snapshot_.ir_.get());
+        ++snapshot_.revision_;
+    }
     void setBeatorajaSelect(std::shared_ptr<const BeatorajaSelectList> list) noexcept {snapshot_.select_=std::move(list);}
     void setBeatorajaRecentJudges(std::shared_ptr<const BeatorajaRecentJudges> recent) noexcept {snapshot_.recent_=std::move(recent);}
     void resetBeatorajaSelectRefs() noexcept;

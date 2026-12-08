@@ -2,6 +2,7 @@
 #include "Lr2ImageModel.h"
 #include "Lr2ScreenState.h"
 #include "Lr2FrameScale.h"
+#include "../IrRankingView.h"
 #include <map>
 #include <memory>
 #include <span>
@@ -30,8 +31,8 @@ struct PlayFrame {
     int judgedNotes{};
     // A result screen: its graph and score-update timers run from the start of the scene.
     bool result{};
-    std::optional<int> irRank;
-    bool irOnline{};
+    // Internet ranking of the played chart (numbers 179-182 and its options); null while signed out.
+    std::shared_ptr<const IrRankingView> ir;
     // Milliseconds since the play failed, since the closing fade began and since the full combo; -1 before.
     double failedAge=-1, fadeoutAge=-1, fullComboAge=-1;
     // For the result screen: the gauge over the whole song at even intervals, 0 to 100, with -1 where
@@ -156,6 +157,8 @@ struct SelectCourseStage {
 };
 struct SelectFrame {
     ScreenData song;
+    // Internet ranking of the selected chart: numbers 92-94, 200 and 210-219, options 50/51 and 601-608.
+    IrRankingView ir;
     // A highlighted course row (option 3): its kind (290-293), its stage count (580+i: stage i+1 exists) and
     // its first five stages (difficulty 700-745, level 250-254, title 150-154, subtitle 160-164).
     bool courseRow{};
@@ -306,7 +309,7 @@ public:
     bool prepare(ID2D1DeviceContext* target);
     void releaseDevice();
     void setStretch(bool stretch) noexcept;
-    void setResultIrRank(std::optional<int> rank, bool online) noexcept;
+    void setResultIr(std::shared_ptr<const IrRankingView> ir) noexcept;
     std::optional<FrameScale> upscale(UpscaleFilter filter, int width, int height) const noexcept;
     void draw(ID2D1DeviceContext* target, double milliseconds, int width, int height,
               const PlayFrame* play=nullptr,DrawPass pass=DrawPass::All,const SelectFrame* select=nullptr,

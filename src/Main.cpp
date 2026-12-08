@@ -14,6 +14,7 @@
 #include "skin/SkinAnchors.h"
 #include "skin/lr2/Lr2Thumbnail.h"
 #include "skin/beatoraja/BeatorajaSkin.h"
+#include "skin/IrRankingView.h"
 void emitSoluthmSkinEvent(std::string_view event);
 void enterBeatorajaResultSkin();
 bool enterBeatorajaCourseResultSkin();
@@ -868,9 +869,20 @@ bool gPaused{};
 bool gShowingResult = false;
 ResultFade gResultFade;
 std::optional<bms::ir::Score> gIrResult;
-std::optional<int> gIrResultRank;
 bool gIrResultSubmitted{};
 std::wstring gIrSessionToken;
+// InternetRankingHost.inl: the ranking skins show for the chart on screen (never null).
+std::shared_ptr<const soluthm::skin::IrRankingView> irSkinView();
+void irSkinInvalidate();
+bool openInternetRanking();
+// beatoraja's ranking request timers: begun (172), answered (173) and failed (174).
+template<class Skin> void irSkinTimers(Skin& skin) {
+    using soluthm::skin::IrStatus;
+    const auto status=irSkinView()->status;
+    skin.setBeatorajaTimer(172,status==IrStatus::Loading);
+    skin.setBeatorajaTimer(173,status==IrStatus::Loaded);
+    skin.setBeatorajaTimer(174,status==IrStatus::Failed);
+}
 constexpr UINT_PTR ID_RESULT_FADE = 0xB503;
 std::vector<uint32_t> gResultFadePixels;
 int gResultFadeWidth{}, gResultFadeHeight{};
@@ -5410,6 +5422,9 @@ bool enterBeatorajaCourseResultSkin() {
     return true;
 }
 void enterBeatorajaResultSkin() {
+    // A skin may build its ranking parts only for a signed-in player, so signing in or out rebuilds it.
+    if(gBeatorajaResultSkin.active()&&gBeatorajaResultBuiltOnline!=!gIrSessionToken.empty())
+        applyBeatorajaResultSkin(std::filesystem::path(gBeatorajaResultSource),false);
     if(gBeatorajaResultSkin.active()){
         // Runs before savePlayRecord, so the record still holds the best before this play.
         gBeatorajaResultBest={};
@@ -5906,12 +5921,13 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                     provider.setWide(BindingId::SongTitle,gCourse.course().name);provider.setWide(BindingId::SongSubtitle,L"");
                     provider.setWide(BindingId::SongFullTitle,gCourse.course().name);
                 } else {
-                    if (gIrResultRank) provider.set(BindingId::ResultIrRank, static_cast<std::int64_t>(*gIrResultRank));
+                    if (const auto rank = irSkinView()->rank) provider.set(BindingId::ResultIrRank, static_cast<std::int64_t>(*rank));
                     provider.setWide(BindingId::SongSubtitle,chart.subtitle);
                     provider.setWide(BindingId::SongFullTitle,chart.subtitle.empty()?chart.title:chart.title+L" "+chart.subtitle);
                 }
                 provider.setWide(BindingId::SongSubartist,chart.subartist);
                 provider.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
+                provider.setInternetRanking(courseResult?nullptr:irSkinView());
                 BeatorajaPlayState state;
                 // Beatoraja ranks by EX ratio in ninths: AAA >= 8/9 ... E >= 2/9, else F.
                 const int ninths=notes>0?static_cast<int>(std::floor(ex*9.0/(notes*2.0)+1e-9)):0;

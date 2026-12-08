@@ -13,7 +13,8 @@ inline constexpr std::array beatorajaTimerIds{40,41,46,42,44,240,243,446,
     120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,
     250,251,252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,
     270,271,272,273,274,275,276,277,278,279,280,281,282,283,284,285,286,287,288,289,
-    2,3,47,48,140,141,143,1,10,11,12,13,14,21,22,23,24,25,26,31,32,33,34,35,36};
+    2,3,47,48,140,141,143,1,10,11,12,13,14,21,22,23,24,25,26,31,32,33,34,35,36,
+    172,173,174}; // internet ranking request: begun, answered, failed
 // Timer id -> index into beatorajaTimerIds (-1 when unknown); the first occurrence wins, as std::find did.
 inline constexpr int beatorajaTimerIdLimit=447;
 inline constexpr auto beatorajaTimerIndices=[]{
@@ -62,5 +63,8 @@ int luaCallback(const bms::JsonValue&) noexcept;
 // as beatoraja builds skins per chart. -1 (the default): no chart, answered as 0 so one branch is taken.
 // UI thread only; set it before load and reset it after.
 void setLoadDifficulty(int difficulty) noexcept;
+// Whether main_state.option(50/51) reports a signed-in player while a skin is built: ModernChic builds its
+// ranking menu only then. Same use as setLoadDifficulty; false is the default.
+void setLoadOnline(bool online) noexcept;
 }
 }
