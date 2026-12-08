@@ -30,6 +30,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gDefaultThreadPriority = currentThreadPriority;
         loadKeyBindings();
         loadDisplaySettings();
+        irSignIn();
         gController.initialize(window);gController.load(gSettingsFile.wstring());
         if(gController.disableIfUnavailable())WritePrivateProfileStringW(L"Controller",L"Enabled",L"0",gSettingsFile.c_str());
         SetTimer(window,ID_CONTROLLER_POLL,gController.config.enabled?4:1000,nullptr);

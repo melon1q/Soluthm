@@ -3,6 +3,14 @@ std::wstring gIrSessionAddress;
 bool gIrLegacySession{};
 HWND gIrSkinButton{};
 
+// The saved account signs in at every start. Account actions in the ranking window drop a sign-in that is
+// still on its way, and an expired session is renewed at most once in a while.
+std::future<bms::ir::Reply> gIrLogin;
+unsigned gIrAccountGeneration{}, gIrLoginAccount{};
+std::wstring gIrLoginError;
+std::chrono::steady_clock::time_point gIrReloginAllowedAt;
+constexpr auto irReloginEvery = std::chrono::minutes(5);
+
 // The ranking skins show. Only reads (GET) are made on their own, and only while signed in, once the
 // chart on screen has stayed for a moment; a score is still sent only from the ranking window.
 constexpr UINT_PTR ID_IR_SKIN_TIMER = 0xB5A0;
@@ -171,14 +179,51 @@ void irSkinFetch(const IrTarget& target) {
     }
 }
 
+// Asks for a session with an account's name and password. Runs on a request thread.
+bms::ir::Reply irRequestSession(const bms::ir::ServerAddress& server, const wchar_t* route, std::string credentials) {
+    bms::ir::Reply reply;
+    try {
+        reply.token = bms::ir::requestJson(server, {}, route, L"POST", std::move(credentials))[L"token"].str();
+        if (!bms::ir::validToken(reply.token)) reply.error = L"서버가 유효한 세션을 발급하지 않았습니다.";
+    } catch (const std::wstring& error) {
+        reply.error = error;
+    } catch (const std::exception&) {
+        reply.error = L"IR 요청을 완료하지 못했습니다.";
+    }
+    return reply;
+}
+
+void irSignIn();
+
+// Sessions last a day: a game left running longer signs in again with the saved account.
+void irSessionExpired() {
+    gIrSessionToken.clear();
+    irSkinInvalidate();
+    const auto now = std::chrono::steady_clock::now();
+    if (gIrLegacySession || now < gIrReloginAllowedAt) return;
+    gIrReloginAllowedAt = now + irReloginEvery;
+    irSignIn();
+}
+
 void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
+    if (gIrLogin.valid() && gIrLogin.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        bms::ir::Reply reply;
+        try { reply = gIrLogin.get(); } catch (const std::exception&) { reply.error = L"IR 요청을 완료하지 못했습니다."; }
+        if (gIrLoginAccount == gIrAccountGeneration) {
+            gIrLoginError = reply.error;
+            if (reply.error.empty()) {
+                gIrSessionToken = reply.token;
+                gIrLegacySession = false;
+                irSkinInvalidate();
+            }
+        }
+    }
     if (gIrFetch.valid() && gIrFetch.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         bms::ir::Reply reply;
         try { reply = gIrFetch.get(); } catch (const std::exception&) { reply.error = L"IR 요청을 완료하지 못했습니다."; }
         if (gIrFetchGeneration == gIrGeneration) {
-            if (reply.error == bms::ir::statusError(401)) { // the session ran out: show signed out
-                gIrSessionToken.clear();
-                irSkinInvalidate();
+            if (reply.error == bms::ir::statusError(401)) {
+                irSessionExpired();
             } else {
                 irRemember(gIrFetchKey, reply, std::nullopt, gIrFetchResult, true);
                 gIrFetchKey.clear();
@@ -187,7 +232,7 @@ void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
         }
     }
     if (gIrSessionToken.empty()) {
-        if (!gIrFetch.valid()) KillTimer(window, ID_IR_SKIN_TIMER);
+        if (!gIrFetch.valid() && !gIrLogin.valid()) KillTimer(window, ID_IR_SKIN_TIMER);
         return;
     }
     if (!irScreenAvailable()) return;
@@ -210,6 +255,34 @@ void irSkinStart() {
     SetTimer(gWindow, ID_IR_SKIN_TIMER, 200, irSkinTick);
 }
 
+// Signs in with the saved account, as beatoraja does when it starts. Never blocks: the tick takes the
+// reply, and a failure leaves the game signed out.
+void irSignIn() {
+    if (gIrLogin.valid()) return;
+    const auto saved = bms::ir::loadAccount(gSettingsFile);
+    if (!saved) return;
+    const auto server = bms::ir::parseAddress(saved->server);
+    auto password = bms::ir::openPassword(*saved);
+    if (!server || password.empty()) return;
+    auto credentials = bms::ir::accountBody(saved->alias, password);
+    SecureZeroMemory(password.data(), password.size() * sizeof(wchar_t));
+    try {
+        std::packaged_task<bms::ir::Reply()> task(
+            [server = *server, credentials = std::move(credentials)]() mutable {
+                return irRequestSession(server, L"/v2/login", std::move(credentials));
+            });
+        auto pending = task.get_future();
+        std::thread(std::move(task)).detach();
+        gIrLogin = std::move(pending);
+        gIrLoginAccount = gIrAccountGeneration;
+        gIrLoginError.clear();
+        gIrSessionAddress = saved->server;
+        irSkinStart();
+    } catch (const std::exception&) {
+        gIrLoginError = L"IR 요청을 시작하지 못했습니다.";
+    }
+}
+
 struct IrDialog {
     bms::ir::ChartKey chart;
     std::filesystem::path catalogPath;
@@ -217,6 +290,7 @@ struct IrDialog {
     std::optional<bms::ir::Score> score;
     std::future<bms::ir::Reply> pending;
     int action{};
+    bms::ir::SavedAccount account; // of a login on its way, saved once the server accepts it
 };
 
 std::wstring irScoreText(const bms::ir::Score& score) {
@@ -251,11 +325,29 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
     const bool suppliedLegacy = (submit || action == IDC_IR_REFRESH) && !alias[0] && bms::ir::validToken(password);
     const bool legacy = suppliedLegacy || (!token.empty() && gIrLegacySession);
     if (suppliedLegacy) token = password;
-    auto credentials = account && bms::ir::validAlias(alias) ? bms::ir::accountBody(alias, password) : std::string{};
+    // An empty password signs in with the saved one, for this server and name only.
+    if (action == IDC_IR_LOGIN && !password[0]) {
+        if (const auto saved = bms::ir::loadAccount(gSettingsFile);
+                saved && saved->server == address && saved->alias == alias) {
+            auto remembered = bms::ir::openPassword(*saved);
+            wcsncpy_s(password, remembered.c_str(), _TRUNCATE);
+            SecureZeroMemory(remembered.data(), remembered.size() * sizeof(wchar_t));
+        }
+    }
+    const bool usableAccount = account && bms::ir::validAlias(alias);
+    auto credentials = usableAccount ? bms::ir::accountBody(alias, password) : std::string{};
+    auto sealed = usableAccount && password[0] ? bms::ir::sealPassword(address, alias, password) : std::wstring{};
     const bool hasPassword = password[0] != L'\0';
     SecureZeroMemory(password, sizeof(password));
+    // Signing out forgets the password even when no session is left to close.
+    if (action == IDC_IR_LOGOUT) {
+        ++gIrAccountGeneration;
+        gIrLoginError.clear();
+        bms::ir::forgetPassword(gSettingsFile);
+    }
     const wchar_t* problem = nullptr;
-    if (!server) problem = L"HTTPS 서버 주소를 입력하세요. 로컬 테스트는 HTTP를 쓸 수 있습니다.";
+    if (action == IDC_IR_LOGOUT && (token.empty() || legacy)) problem = L"저장한 비밀번호를 지웠습니다.";
+    else if (!server) problem = L"HTTPS 서버 주소를 입력하세요. 로컬 테스트는 HTTP를 쓸 수 있습니다.";
     else if ((account || rivalEdit) && !bms::ir::validAlias(alias)) problem = L"이름은 영문 소문자, 숫자, 밑줄 3~24자로 입력하세요.";
     else if (account && !hasPassword) problem = L"비밀번호를 입력하세요.";
     else if (!account && (token.empty() || (legacy && !submit && action != IDC_IR_REFRESH)))
@@ -272,13 +364,9 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
                     account, rivalEdit, legacy, alias = std::wstring(alias), credentials = std::move(credentials)]() mutable {
                 using namespace bms::ir;
                 try {
-                    if (account) {
-                        Reply reply;
-                        reply.token = requestJson(server, {}, action == IDC_IR_LOGIN ? L"/v2/login" : L"/v2/register",
-                            L"POST", std::move(credentials))[L"token"].str();
-                        if (!validToken(reply.token)) reply.error = L"서버가 유효한 세션을 발급하지 않았습니다.";
-                        return reply;
-                    }
+                    if (account)
+                        return irRequestSession(server, action == IDC_IR_LOGIN ? L"/v2/login" : L"/v2/register",
+                            std::move(credentials));
                     if (action == IDC_IR_LOGOUT) {
                         requestJson(server, token, L"/v2/logout", L"POST");
                         return Reply{};
@@ -331,6 +419,11 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
         return;
     }
     state.action = action;
+    if (account) state.account = {address, alias, std::move(sealed)};
+    if (account || suppliedLegacy || gIrSessionAddress != address) ++gIrAccountGeneration;
+    // A saved password belongs to one server: choosing another one forgets it.
+    if (const auto saved = bms::ir::loadAccount(gSettingsFile); saved && saved->server != address)
+        bms::ir::forgetPassword(gSettingsFile);
     if (gIrSessionAddress != address) {
         gIrSessionToken.clear();
         gIrLegacySession = false;
@@ -362,10 +455,16 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
         GetPrivateProfileStringW(L"InternetRanking", L"Server", L"", savedAddress,
             static_cast<DWORD>(std::size(savedAddress)), gSettingsFile.c_str());
         SetDlgItemTextW(dialog, IDC_IR_ADDRESS, gIrSessionAddress.empty() ? savedAddress : gIrSessionAddress.c_str());
+        if (const auto saved = bms::ir::loadAccount(gSettingsFile))
+            SetDlgItemTextW(dialog, IDC_IR_ALIAS, saved->alias.c_str());
+        const auto session = !gIrSessionToken.empty() ? std::wstring(L"로그인되어 있습니다.") :
+            gIrLogin.valid() ? std::wstring(L"저장한 계정으로 로그인하는 중입니다.") :
+            !gIrLoginError.empty() ? L"자동 로그인 실패: " + gIrLoginError :
+            std::wstring(L"서버 주소를 입력하고 로그인하세요.");
         const auto status = state->score ?
             L"이번 결과  EX " + std::to_wstring(state->score->ex) + L"   /   정확도 " +
                 std::to_wstring(state->score->accuracy) :
-            (gShowingResult ? L"이 결과는 IR에 제출할 수 없습니다." : L"서버 주소를 입력하고 로그인하세요.");
+            (gShowingResult ? std::wstring(L"이 결과는 IR에 제출할 수 없습니다.") : session);
         SetDlgItemTextW(dialog, IDC_IR_STATUS, status.c_str());
         setIrBusy(dialog, *state, false);
         SetWindowLongPtrW(dialog, DWLP_USER, lParam);
@@ -410,7 +509,12 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
                 irSkinInvalidate();
                 irSkinStart();
                 gIrResultSubmitted = false;
+                gIrLoginError.clear();
+                bms::ir::saveAccount(gSettingsFile, state->account);
             }
+            if (response.error == bms::ir::statusError(401) && state->action != IDC_IR_LOGIN &&
+                    state->action != IDC_IR_REGISTER && !gIrLegacySession)
+                irSessionExpired();
             if (response.error.empty() && state->action == IDC_IR_LOGOUT) {
                 gIrSessionToken.clear();
                 irSkinInvalidate();

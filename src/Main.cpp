@@ -120,6 +120,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "ResultScore.h"
 #include "PlayRecordStore.h"
 #include "InternetRanking.h"
+#include "InternetRankingAccount.h"
 #include "InternetRankingDialogIds.h"
 #include "PracticeMode.h"
 #include "AutoPlay.h"
