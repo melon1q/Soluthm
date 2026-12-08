@@ -1,5 +1,6 @@
 bool gIrDialogOpen{};
 std::wstring gIrSessionAddress, gIrSessionToken;
+bool gIrLegacySession{};
 
 struct IrDialog {
     bms::ir::ChartKey chart;
@@ -7,31 +8,51 @@ struct IrDialog {
     std::wstring title;
     std::optional<bms::ir::Score> score;
     std::future<bms::ir::Reply> pending;
-    bool submitting{};
+    int action{};
 };
 
+std::wstring irScoreText(const bms::ir::Score& score) {
+    auto text = std::to_wstring(score.ex) + L"   /   " + std::to_wstring(score.accuracy);
+    if (score.lamp) text += L"   /   " + bms::ir::lampText(score.lamp) + L"   /   " + std::to_wstring(score.combo);
+    return text;
+}
+
 std::wstring irRowText(const bms::ir::Row& row) {
-    return std::to_wstring(row.rank) + L"위   /   " + row.alias + L"   /   " +
-        std::to_wstring(row.score.ex) + L"   /   " + std::to_wstring(row.score.accuracy);
+    return std::to_wstring(row.rank) + L"위   /   " + row.alias + L"   /   " + irScoreText(row.score);
 }
 
 void setIrBusy(HWND dialog, const IrDialog& state, bool busy) {
-    for (int id : {IDC_IR_ADDRESS, IDC_IR_TOKEN, IDC_IR_REFRESH})
+    for (int id : {IDC_IR_ADDRESS, IDC_IR_TOKEN, IDC_IR_ALIAS, IDC_IR_REFRESH, IDC_IR_LOGIN, IDC_IR_REGISTER,
+            IDC_IR_LOGOUT, IDC_IR_HISTORY, IDC_IR_RIVALS, IDC_IR_RIVAL_ALIAS, IDC_IR_RIVAL_ADD, IDC_IR_RIVAL_DELETE})
         EnableWindow(GetDlgItem(dialog, id), !busy);
     EnableWindow(GetDlgItem(dialog, IDC_IR_SUBMIT), !busy && state.score.has_value());
 }
 
-void startIrRequest(HWND dialog, IrDialog& state, bool submit) {
+void startIrRequest(HWND dialog, IrDialog& state, int action) {
+    const bool submit = action == IDC_IR_SUBMIT;
+    const bool account = action == IDC_IR_LOGIN || action == IDC_IR_REGISTER;
+    const bool rivalEdit = action == IDC_IR_RIVAL_ADD || action == IDC_IR_RIVAL_DELETE;
     if (state.pending.valid() || (submit && !state.score)) return;
-    wchar_t address[1024]{}, token[65]{};
+    wchar_t address[1024]{}, password[257]{}, alias[25]{};
     GetDlgItemTextW(dialog, IDC_IR_ADDRESS, address, static_cast<int>(std::size(address)));
-    GetDlgItemTextW(dialog, IDC_IR_TOKEN, token, static_cast<int>(std::size(token)));
+    GetDlgItemTextW(dialog, rivalEdit ? IDC_IR_RIVAL_ALIAS : IDC_IR_ALIAS,
+        alias, static_cast<int>(std::size(alias)));
+    GetDlgItemTextW(dialog, IDC_IR_TOKEN, password, static_cast<int>(std::size(password)));
     const auto server = bms::ir::parseAddress(address);
-    if (!server || !bms::ir::validToken(token)) {
-        SetDlgItemTextW(dialog, IDC_IR_STATUS,
-            server ? L"서버 운영자가 발급한 참가 토큰을 입력하세요." : L"HTTPS 서버 주소를 입력하세요. 로컬 테스트는 HTTP를 쓸 수 있습니다.");
-        return;
-    }
+    auto token = gIrSessionAddress == address ? gIrSessionToken : std::wstring{};
+    const bool suppliedLegacy = (submit || action == IDC_IR_REFRESH) && !alias[0] && bms::ir::validToken(password);
+    const bool legacy = suppliedLegacy || (!token.empty() && gIrLegacySession);
+    if (suppliedLegacy) token = password;
+    auto credentials = account && bms::ir::validAlias(alias) ? bms::ir::accountBody(alias, password) : std::string{};
+    const bool hasPassword = password[0] != L'\0';
+    SecureZeroMemory(password, sizeof(password));
+    const wchar_t* problem = nullptr;
+    if (!server) problem = L"HTTPS 서버 주소를 입력하세요. 로컬 테스트는 HTTP를 쓸 수 있습니다.";
+    else if ((account || rivalEdit) && !bms::ir::validAlias(alias)) problem = L"이름은 영문 소문자, 숫자, 밑줄 3~24자로 입력하세요.";
+    else if (account && !hasPassword) problem = L"비밀번호를 입력하세요.";
+    else if (!account && (token.empty() || (legacy && !submit && action != IDC_IR_REFRESH)))
+        problem = L"먼저 IR 계정에 로그인하세요.";
+    if (problem) { SetDlgItemTextW(dialog, IDC_IR_STATUS, problem); return; }
     const auto score = submit ? state.score : std::nullopt;
     if (!SetTimer(dialog, 1, 100, nullptr)) {
         SetDlgItemTextW(dialog, IDC_IR_STATUS, L"IR 요청을 시작하지 못했습니다.");
@@ -39,13 +60,59 @@ void startIrRequest(HWND dialog, IrDialog& state, bool submit) {
     }
     try {
         std::packaged_task<bms::ir::Reply()> task(
-            [server = *server, token = std::wstring(token), chart = state.chart, path = state.catalogPath, score]() mutable {
-                if (!path.empty()) {
-                    const auto parsed = bms::BmsParser(false, 0, false).parse(path);
-                    chart = bms::ir::chartKey(parsed.chart, bms::chartSummary(parsed.chart).judgementNotes);
+            [server = *server, token, chart = state.chart, path = state.catalogPath, score, action,
+                    account, rivalEdit, legacy, alias = std::wstring(alias), credentials = std::move(credentials)]() mutable {
+                using namespace bms::ir;
+                try {
+                    if (account) {
+                        Reply reply;
+                        reply.token = requestJson(server, {}, action == IDC_IR_LOGIN ? L"/v2/login" : L"/v2/register",
+                            L"POST", std::move(credentials))[L"token"].str();
+                        if (!validToken(reply.token)) reply.error = L"서버가 유효한 세션을 발급하지 않았습니다.";
+                        return reply;
+                    }
+                    if (action == IDC_IR_LOGOUT) {
+                        requestJson(server, token, L"/v2/logout", L"POST");
+                        return Reply{};
+                    }
+                    if (rivalEdit) {
+                        requestJson(server, token, L"/v2/rivals/" + alias, action == IDC_IR_RIVAL_ADD ? L"PUT" : L"DELETE");
+                        return Reply{};
+                    }
+                    if (!path.empty()) {
+                        const auto parsed = bms::BmsParser(false, 0, false).parse(path);
+                        chart = bms::ir::chartKey(parsed.chart, bms::chartSummary(parsed.chart).judgementNotes);
+                    }
+                    if (!chart.valid()) return Reply{{}, {}, L"이 채보의 IR 식별 정보를 확인할 수 없습니다."};
+                    if (action != IDC_IR_HISTORY && action != IDC_IR_RIVALS) return request(server, token, chart, score, legacy);
+                    const bool history = action == IDC_IR_HISTORY;
+                    const auto data = requestJson(server, token, std::wstring(history ? L"/v2/history/" : L"/v2/rivals/") +
+                        chart.id + L"/" + std::to_wstring(chart.notes), L"GET");
+                    const auto& rows = data[history ? L"plays" : L"rivals"];
+                    if (rows.type != bms::JsonValue::Type::Array || rows.array.size() > 20)
+                        return Reply{{}, {}, L"IR 서버 응답을 읽지 못했습니다."};
+                    const auto displayScore = [notes = chart.notes](const bms::JsonValue& row) {
+                        if (row[L"ex_score"].type == bms::JsonValue::Type::Null) return std::wstring(L"기록 없음");
+                        const auto bounded = [&row](const wchar_t* key, int max) {
+                            const auto value = row[key].num(-1);
+                            if (value < 0 || value > max || value != std::floor(value)) throw std::runtime_error("invalid score");
+                            return static_cast<int>(value);
+                        };
+                        return irScoreText({bounded(L"ex_score", 2 * notes), bounded(L"accuracy_score", 1'000'000),
+                            bounded(L"lamp", 8), bounded(L"combo", 10'000'000)});
+                    };
+                    Reply reply;
+                    if (!history) reply.details.push_back(L"내 최고 기록   /   " + displayScore(data[L"own"]));
+                    for (const auto& row : rows.array) {
+                        const auto label = row[history ? L"played_at_utc" : L"alias"].str();
+                        if (label.empty() || label.size() > 24 ||
+                            label.find_first_of(L"\r\n\t") != std::wstring::npos) throw std::runtime_error("invalid label");
+                        reply.details.push_back(label + L"   /   " + displayScore(row));
+                    }
+                    return reply;
+                } catch (const std::wstring& error) {
+                    return Reply{{}, {}, error};
                 }
-                if (!chart.valid()) return bms::ir::Reply{{}, {}, L"이 채보의 IR 식별 정보를 확인할 수 없습니다."};
-                return bms::ir::request(server, token, chart, score);
             });
         auto pending = task.get_future();
         std::thread(std::move(task)).detach();
@@ -55,13 +122,18 @@ void startIrRequest(HWND dialog, IrDialog& state, bool submit) {
         SetDlgItemTextW(dialog, IDC_IR_STATUS, L"IR 요청을 시작하지 못했습니다.");
         return;
     }
-    state.submitting = submit;
+    state.action = action;
+    if (gIrSessionAddress != address) {
+        gIrSessionToken.clear();
+        gIrLegacySession = false;
+    }
     gIrSessionAddress = address;
-    gIrSessionToken = token;
+    if (suppliedLegacy) { gIrSessionToken = token; gIrLegacySession = true; }
+    SetDlgItemTextW(dialog, IDC_IR_TOKEN, L"");
     WritePrivateProfileStringW(L"InternetRanking", L"Server", address, gSettingsFile.c_str());
     SendDlgItemMessageW(dialog, IDC_IR_LIST, LB_RESETCONTENT, 0, 0);
     SetDlgItemTextW(dialog, IDC_IR_OWN, L"");
-    SetDlgItemTextW(dialog, IDC_IR_STATUS, submit ? L"이번 결과를 제출하는 중…" : L"순위를 불러오는 중…");
+    SetDlgItemTextW(dialog, IDC_IR_STATUS, L"IR 요청 처리 중…");
     SetFocus(GetDlgItem(dialog, IDCANCEL));
     setIrBusy(dialog, state, true);
 }
@@ -73,16 +145,17 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
         state = reinterpret_cast<IrDialog*>(lParam);
         SetDlgItemTextW(dialog, IDC_IR_CHART, state->title.c_str());
         SendDlgItemMessageW(dialog, IDC_IR_ADDRESS, EM_SETLIMITTEXT, 1023, 0);
-        SendDlgItemMessageW(dialog, IDC_IR_TOKEN, EM_SETLIMITTEXT, 64, 0);
+        SendDlgItemMessageW(dialog, IDC_IR_TOKEN, EM_SETLIMITTEXT, 256, 0);
+        SendDlgItemMessageW(dialog, IDC_IR_ALIAS, EM_SETLIMITTEXT, 24, 0);
+        SendDlgItemMessageW(dialog, IDC_IR_RIVAL_ALIAS, EM_SETLIMITTEXT, 24, 0);
         wchar_t savedAddress[1024]{};
         GetPrivateProfileStringW(L"InternetRanking", L"Server", L"", savedAddress,
             static_cast<DWORD>(std::size(savedAddress)), gSettingsFile.c_str());
         SetDlgItemTextW(dialog, IDC_IR_ADDRESS, gIrSessionAddress.empty() ? savedAddress : gIrSessionAddress.c_str());
-        SetDlgItemTextW(dialog, IDC_IR_TOKEN, gIrSessionToken.c_str());
         const auto status = state->score ?
             L"이번 결과  EX " + std::to_wstring(state->score->ex) + L"   /   정확도 " +
                 std::to_wstring(state->score->accuracy) :
-            (gShowingResult ? L"이 결과는 IR에 제출할 수 없습니다." : L"서버 주소와 참가 토큰을 입력한 뒤 조회하세요.");
+            (gShowingResult ? L"이 결과는 IR에 제출할 수 없습니다." : L"서버 주소를 입력하고 로그인하세요.");
         SetDlgItemTextW(dialog, IDC_IR_STATUS, status.c_str());
         setIrBusy(dialog, *state, false);
         SetWindowLongPtrW(dialog, DWLP_USER, lParam);
@@ -97,9 +170,13 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             SetDlgItemTextW(dialog, IDC_IR_OWN, L"");
             return TRUE;
         }
-        if (HIWORD(wParam) == BN_CLICKED && (LOWORD(wParam) == IDC_IR_REFRESH || LOWORD(wParam) == IDC_IR_SUBMIT)) {
-            startIrRequest(dialog, *state, LOWORD(wParam) == IDC_IR_SUBMIT);
-            return TRUE;
+        if (HIWORD(wParam) == BN_CLICKED) {
+            switch (LOWORD(wParam)) {
+            case IDC_IR_REFRESH: case IDC_IR_SUBMIT: case IDC_IR_LOGIN: case IDC_IR_REGISTER:
+            case IDC_IR_LOGOUT: case IDC_IR_HISTORY: case IDC_IR_RIVALS: case IDC_IR_RIVAL_ADD: case IDC_IR_RIVAL_DELETE:
+                startIrRequest(dialog, *state, LOWORD(wParam));
+                return TRUE;
+            }
         }
         break;
     case WM_TIMER:
@@ -115,8 +192,18 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             }
             if (response.own)
                 SetDlgItemTextW(dialog, IDC_IR_OWN, (L"내 기록  " + irRowText(*response.own)).c_str());
+            for (const auto& line : response.details)
+                SendDlgItemMessageW(dialog, IDC_IR_LIST, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line.c_str()));
+            if (response.error.empty() && !response.token.empty()) {
+                gIrSessionToken = response.token;
+                gIrLegacySession = false;
+            }
+            if (response.error.empty() && state->action == IDC_IR_LOGOUT) gIrSessionToken.clear();
             SetDlgItemTextW(dialog, IDC_IR_STATUS, !response.error.empty() ? response.error.c_str() :
-                state->submitting ? L"제출했습니다. 내 최고 기록을 표시합니다." :
+                state->action == IDC_IR_SUBMIT ? L"제출했습니다. 내 최고 기록을 표시합니다." :
+                state->action == IDC_IR_HISTORY ? L"이 채보의 최근 플레이를 표시합니다 (UTC)." :
+                state->action == IDC_IR_RIVALS ? L"이 채보의 라이벌 최고 기록을 표시합니다." :
+                state->action != IDC_IR_REFRESH ? L"완료했습니다." :
                 response.top.empty() ? L"아직 등록된 기록이 없습니다." : L"상위 20명을 표시합니다.");
         } catch (const std::exception&) {
             SetDlgItemTextW(dialog, IDC_IR_STATUS, L"IR 요청을 완료하지 못했습니다.");

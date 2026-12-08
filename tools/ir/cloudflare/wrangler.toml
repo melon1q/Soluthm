@@ -1,0 +1,25 @@
+name = "soluthm-ir"
+main = "worker.mjs"
+compatibility_date = "2026-08-04"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "soluthm-ir-local"
+database_id = "00000000-0000-0000-0000-000000000001"
+
+[[ratelimits]]
+name = "REQUEST_LIMIT"
+namespace_id = "1901"
+simple = { limit = 120, period = 60 }
+
+[[ratelimits]]
+name = "AUTH_LIMIT"
+namespace_id = "1902"
+simple = { limit = 6, period = 60 }
+
+[[ratelimits]]
+name = "WRITE_LIMIT"
+namespace_id = "1903"
+simple = { limit = 12, period = 60 }

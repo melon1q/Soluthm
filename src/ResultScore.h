@@ -43,6 +43,7 @@ public:
     int emptyPoorCount() const { return emptyPoors_[0] + emptyPoors_[1]; }
     int value() const { return score_; }
     int exScore() const { return static_cast<int>(std::min<int64_t>(exHalfUnits_ / 2, INT32_MAX)); }
+    const std::array<int64_t, 5>& judgementUnits() const { return judgementUnits_; }
     std::int64_t beatorajaPoint(bms::ChartMode mode, int maxCombo) const {
         const auto [perfect,great,good,bad,poor]=judgementCounts();
         const std::int64_t notes=noteCount();

@@ -1,0 +1,59 @@
+# Soluthm IR · Cloudflare Workers + D1
+
+## 게임에서 사용
+
+선곡 또는 결과 화면에서 **F11**을 누릅니다. 서버의 HTTPS 주소와 계정 이름, 비밀번호를 입력해 회원가입하거나 로그인합니다. 이름은 영문 소문자·숫자·밑줄 3~24자, 비밀번호는 유니코드 15자 이상 및 UTF-8 256바이트 이하입니다. 서버 주소는 게임 설정에 저장합니다. 비밀번호 및 세션 토큰을 파일에 기록하지 않습니다. 세션은 발급 후 24시간 동안 유효하고, 로그아웃하면 해당 세션이 즉시 만료됩니다.
+
+- **순위**는 채보별 상위 20명과 내 순위를 표시합니다. EX SCORE 동점은 공동 순위입니다. 같은 사람의 EX SCORE 동점 기록은 정확도 점수가 높은 것을 우선합니다.
+- **이번 결과 제출**은 일반 플레이의 결과 화면에서 사용할 수 있습니다. EX SCORE, 클리어 램프, 최대 콤보의 최고 기록은 각각 독립적으로 갱신합니다.
+- **내 기록**은 이 채보의 최근 플레이 20개를 UTC로 표시합니다.
+- 라이벌 이름을 입력해 추가하거나 삭제하고, **라이벌 비교**에서 채보별 최고 기록을 확인합니다. 계정당 최대 20명을 등록할 수 있습니다.
+- 기존 Python v1 서버를 계속 이용할 때는 계정 이름을 비우고 비밀번호 칸에 참가 토큰을 넣어 순위 조회나 결과 제출을 누릅니다. v1 서버의 운영 방법은 [기존 IR 문서](../../../docs/InternetRanking.md)를 참고하세요.
+
+## 로컬 검증
+
+Node.js, Wrangler 4.171.1, Python 3.10 이상이 필요합니다. 이 폴더에서 아래 명령을 실행합니다. `.wrangler/ir-test`는 전용 테스트 DB입니다. 로컬 pepper 예시는 이 테스트에서만 사용합니다.
+
+```sh
+npx --yes wrangler@4.171.1 d1 migrations apply DB --local --persist-to .wrangler/ir-test
+npx --yes wrangler@4.171.1 d1 execute DB --local --persist-to .wrangler/ir-test --file test_fixture.sql
+npx --yes wrangler@4.171.1 dev --ip 127.0.0.1 --port 8787 --persist-to .wrangler/ir-test --var PASSWORD_PEPPER:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+```
+
+다른 터미널에서 `python test_api.py --port 8787`을 실행합니다. 테스트 DB의 계정과 기록은 다음 실행 때도 남으므로 운영 데이터베이스에 이 테스트를 연결하지 마세요. 반복 실행할 때는 60초 제한 창이 지나도록 기다리거나 새 로컬 상태 경로를 사용하세요.
+
+## 운영 DB 연결 순서
+
+1. 기존 Worker와 D1의 바인딩, 스키마, 마이그레이션 이력을 확인하고 D1을 내보내 보관합니다. 운영 DB 복제본에서 먼저 적용합니다. `0001_ir_accounts.sql`은 `ir_*` 테이블, 인덱스, 트리거만 추가합니다. 같은 이름이 이미 있으면 실패하도록 구성했습니다. 기존 테이블의 레코드는 유지되며, 기존 점수나 토큰을 v2 계정으로 자동 연결하지 않습니다. 실제 스키마와 계정 소유권이 확인되면 데이터 이관을 별도 결정합니다.
+2. `wrangler.toml`을 `wrangler.production.toml`로 복사해서 실제 D1 이름과 ID를 넣습니다. 기존 Worker에 덮어쓰기 전에 v1 호출자와의 호환성을 확인합니다. 새 Worker의 v2 API는 v1 라우트를 제공하지 않으므로 기존 URL이 필요하면 기존 Worker를 유지합니다.
+3. 32바이트 난수를 64자리 소문자 hex로 만들어 Cloudflare Worker의 `PASSWORD_PEPPER` 시크릿에 보관합니다. 저장소나 클라이언트에 넣지 않습니다. 로그인 및 가입 해시에 필요하므로 복구 가능한 저장소에 보관합니다. 값을 교체하면 기존 비밀번호를 검증할 수 없습니다.
+4. 운영자의 승인 후에만 `wrangler d1 migrations apply DB --remote --config wrangler.production.toml`을 적용합니다. 아래 규격으로 채보를 등록하고, 승인된 Worker 환경에서 `wrangler deploy --config wrangler.production.toml`을 사용합니다.
+
+## 채보 키와 점수 검증
+
+- 일반 채보의 키는 **원본 파일 바이트의 SHA-256 소문자 hex**입니다. MD5는 난이도표 등 다른 기능에서 쓰이며 IR 키에는 사용하지 않습니다.
+- `RANDOM` 분기가 실행된 채보의 키는 `원본SHA256:선택값1:선택값2:…` ASCII 문자열을 다시 SHA-256으로 해싱한 값입니다. 원본 SHA-256의 바이너리 다이제스트 대신 64자리 소문자 문자열을 사용합니다.
+- 운영자는 해당 분기의 Soluthm 판정 대상 노트 수를 확인해 `INSERT INTO ir_charts(chart_hash,notes) VALUES (...)`으로 등록합니다. HCN 몸통 틱으로 콤보가 노트 수를 초과할 수 있는 채보는 틱을 포함한 최대값을 `combo_limit`에 따로 설정합니다. 등록 여부와 노트 수를 서버가 검사합니다. 게이지 소진으로 실패한 일반 플레이는 미판정 노트가 있어도 제출할 수 있습니다.
+- 일반 노트는 2단위, 롱노트 헤드·릴리스는 각각 1단위입니다. 서버는 PGREAT/GREAT/GOOD/BAD/POOR 단위 수로 EX SCORE와 정확도를 재계산해 요청값을 대조하고, 총량·램프·최대 콤보의 범위 및 풀콤보/퍼펙트 조건을 검사합니다. 한 플레이의 식별값은 계정 내에서 중복 등록을 막습니다. 충돌하는 제출값은 거부합니다.
+- 램프 값은 FAIL=1, ASSIST EASY=2, EASY=3, NORMAL=4, HARD=5, EX HARD=6, FULL COMBO=7, PERFECT=8입니다. 램프별 게이지 진행이나 판정 시각은 재현하지 않습니다. 변조 클라이언트가 내부적으로 일관된 집계를 보내는 경우까지 검증하려면 리플레이 및 실제 채보를 사용한 서버 판정이 필요합니다.
+
+## v2 요청
+
+모든 보호 라우트는 `Authorization: Bearer <token>`을 사용합니다. JSON 요청의 `Content-Type`은 `application/json`입니다. 아래 `<chart>`는 `<hash>/<notes>`입니다.
+
+| 요청 | 데이터 |
+| --- | --- |
+| `POST /v2/register`, `POST /v2/login` | `alias`, `password`를 받아 `token`, `expires_at`(UTC Unix 초)을 반환 |
+| `POST /v2/logout` | 현재 토큰을 폐기 |
+| `GET /v2/leaderboard/<chart>` | `top`, `own` 순위 |
+| `POST /v2/leaderboard/<chart>` | `attempt`(32자리 소문자 hex), `ex_score`, `accuracy_score`, `lamp`, `combo`, `units` |
+| `GET /v2/history/<chart>?before=<id>` | 내 기록 `plays`, 다음 페이지용 `next_before`. 첫 페이지는 `before` 생략 |
+| `PUT /v2/rivals/<alias>`, `DELETE /v2/rivals/<alias>` | 라이벌 추가 및 삭제 |
+| `GET /v2/rivals/<chart>` | 라이벌 목록과 해당 채보의 최고 기록, 내 최고 기록 |
+
+## 무료 플랜 및 보안 한계
+
+- 요청은 IP당 분당 120회, 인증은 IP 및 계정 이름별 분당 6회, 보호된 쓰기는 계정당 분당 12회 제한합니다. Workers의 제한 카운터는 위치별 근사값입니다. D1 매 요청 카운터 저장이 필요 없습니다. [Cloudflare Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+- 비밀번호는 서버 pepper로 HMAC 처리한 뒤 계정별 임의 salt를 사용하는 PBKDF2-HMAC-SHA256 100,000회로 해싱합니다. 세션에는 256비트 난수를 사용하며, D1에는 토큰의 SHA-256과 만료 시각만 저장합니다. SQL은 바인딩 매개변수를 사용합니다.
+- Free 플랜의 HTTP CPU 예산은 10ms입니다. 로컬 Wrangler는 운영 엣지의 비밀번호 계산 CPU 예산을 입증하지 못합니다. 배포 승인 뒤 운영 전 테스트 환경에서 인증 경로를 측정해야 합니다. [Workers 한도](https://developers.cloudflare.com/workers/platform/limits/)
+- 플레이 기록과 인덱스는 D1 무료 플랜의 일별 쓰기·읽기 및 DB 용량을 사용합니다. 특히 내 순위 계산은 더 높은 점수의 인덱스 항목을 읽습니다. 대규모 공개 운영에 필요한 기록 보존 정책, 관리 화면, 계정 복구, 다중 위치 전역 제한은 구현 범위에 포함되지 않습니다. [D1 한도](https://developers.cloudflare.com/d1/platform/limits/) · [D1 무료 요금](https://developers.cloudflare.com/workers/platform/pricing/#d1)

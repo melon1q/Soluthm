@@ -128,7 +128,15 @@ void finishPlayback() {
     gIrResult.reset();
     if (playSavesRecord() && !gPlayAbandoned && !gAutoJudgeUsedThisPlay && gChartOptions.rate == 1.0 &&
         playJudgementProfile() == JudgementProfile::Normal) {
-        gIrResult = bms::ir::Score{gResultScore.exScore(), gResultScore.value()};
+        auto attempt = bms::ir::newAttempt();
+        if (!attempt.empty()) {
+            auto lamp = currentClearInfo(bms::playOutcome(gGrooveGauge.clearConditionMet(),
+                gGrooveGauge.depleted(), gPlayAbandoned).cleared).lamp;
+            const auto& units = gResultScore.judgementUnits();
+            if (lamp == RecordClearLamp::Perfect && (units[1] || units[2])) lamp = RecordClearLamp::FullCombo;
+            gIrResult = bms::ir::Score{gResultScore.exScore(), gResultScore.value(), static_cast<int>(lamp) + 1,
+                static_cast<int>(gFeedback.maxCombo()), units, std::move(attempt)};
+        }
     }
     // beatoraja: playstop when the play is quit, otherwise clear / fail as the result opens.
     auto resultSound = bms::SystemSound::ResultFail;
