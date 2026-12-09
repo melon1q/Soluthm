@@ -2209,7 +2209,13 @@ bool holdSelectControlsForLr2() {
 void updateHiddenSongsVisibility() {
     if (!gHiddenSongs) return;
     const bool hasHidden = std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; });
-    ShowWindow(gHiddenSongs, hasHidden && !gStartupSplash && !gPlaying && !gShowingResult && !gLr2SelectControlsHeld ? SW_SHOWNA : SW_HIDE);
+    // A select skin that is drawing covers the whole screen; this native button would sit on top of it and take the clicks
+    // meant for the skin's own buttons.
+    bool underSkin = false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    underSkin = gLr2SelectActive;
+#endif
+    ShowWindow(gHiddenSongs, hasHidden && !gStartupSplash && !gPlaying && !gShowingResult && !gLr2SelectControlsHeld && !underSkin ? SW_SHOWNA : SW_HIDE);
     EnableWindow(gHiddenSongs, hasHidden && !gLoading);
 }
 
