@@ -4,6 +4,7 @@ struct SkinField {
     std::wstring key, fallback, baseline, initial;
     bool path{}, choice{}, numeric{}, check{};
     int minimum{}, maximum{};
+    bool folder{}; // a typed or picked directory; a changed value must exist
 };
 std::vector<SkinField> skinFields;
 HWND customFps{};
@@ -450,11 +451,11 @@ HWND settingCheck(int page,const wchar_t* title,int x,int y,int width,int id,con
     skinFields.push_back({input,section,key,fallback,{},{},false,false,false,true});
     return input;
 }
-// A read-only path box with Browse / Clear, stored as the plain text the game reads.
+// A path box (type or Browse) with Clear, stored as the plain text the game reads.
 void settingFolder(int page,const wchar_t* title,int y,int editId,int browseId,int clearId,const wchar_t* section,const wchar_t* key) {
     settingCaption(page,title,35,y,130);
-    HWND input=control(L"EDIT",L"",165,y,520,28,editId,page,WS_BORDER|ES_AUTOHSCROLL|ES_READONLY|WS_TABSTOP);
-    skinFields.push_back({input,section,key,L"",{},{},false,false,false,false});
+    HWND input=control(L"EDIT",L"",165,y,520,28,editId,page,WS_BORDER|ES_AUTOHSCROLL|WS_TABSTOP);
+    skinFields.push_back({input,section,key,L"",{},{},false,false,false,false,0,0,true});
     control(L"BUTTON",L"Browse",695,y,85,28,browseId,page,WS_TABSTOP);
     control(L"BUTTON",L"Clear",790,y,75,28,clearId,page,WS_TABSTOP);
 }
@@ -476,8 +477,13 @@ void createSkinSettings() {
         scaled(35),scaled(95),scaled(830),scaled(285),window,nullptr,panelClass.hInstance,nullptr);
     if(skinPanel)pages.emplace_back(skinPanel,page);
     settingCheck(page,L"Score graph",35,392,200,160,L"LR2Skin",L"ScoreGraph",L"1");
-    settingFolder(page,L"BGM Path (LR2)",427,158,bgmBrowseId,bgmClearId,L"Sound",L"SystemBgmFolder");
-    settingFolder(page,L"Sound Path (LR2)",462,159,soundBrowseId,soundClearId,L"Sound",L"SystemSoundFolder");
+}
+// [Songs] menu music and system sound folders. Same [Sound] keys the game reads at startup;
+// an empty value keeps the built-in sounds.
+void createSongSoundSettings() {
+    sectionHeader(songsPage,L"BGM AND SOUNDS",35,402);
+    settingFolder(songsPage,L"BGM folder",435,158,bgmBrowseId,bgmClearId,L"Sound",L"SystemBgmFolder");
+    settingFolder(songsPage,L"Sounds folder",470,159,soundBrowseId,soundClearId,L"Sound",L"SystemSoundFolder");
 }
 void createPlayerSettings() {
     const int page=playerPage;
