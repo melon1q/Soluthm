@@ -23,3 +23,8 @@ simple = { limit = 6, period = 60 }
 name = "WRITE_LIMIT"
 namespace_id = "1903"
 simple = { limit = 12, period = 60 }
+
+[[ratelimits]]
+name = "LOOKUP_LIMIT"
+namespace_id = "1904"
+simple = { limit = 6, period = 60 }

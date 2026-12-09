@@ -49,6 +49,7 @@ struct Reply {
     std::wstring error;
     std::wstring token;
     std::vector<std::wstring> details;
+    bool registered{}; // the chart was registered on the way
 };
 
 inline std::wstring newAttempt() {
@@ -134,7 +135,16 @@ inline std::optional<Row> parseRow(const JsonValue& value, int notes) {
         {static_cast<int>(ex), static_cast<int>(accuracy), static_cast<int>(lamp), static_cast<int>(combo)}};
 }
 
-inline std::wstring statusError(DWORD status) {
+// The server's own words for why a chart cannot be registered on its own; everything else follows the status.
+inline std::wstring statusError(DWORD status, std::string_view code = {}) {
+    if (code == "chart_unknown") return L"BMS-IR에도 없는 채보라 자동 등록할 수 없습니다. 운영자에게 등록을 요청하세요.";
+    if (code == "notes_mismatch") return L"BMS-IR의 노트 수와 달라 자동 등록할 수 없습니다. 운영자에게 등록을 요청하세요.";
+    if (code == "notes_conflict") return L"서버에 등록된 노트 수와 달라 등록할 수 없습니다.";
+    if (code == "chart_too_large") return L"채보 파일이 커서 자동 등록할 수 없습니다. 운영자에게 등록을 요청하세요.";
+    if (code == "file_mismatch") return L"채보 파일이 플레이한 파일과 다릅니다.";
+    if (code == "retry_later") return L"BMS-IR에서 채보 정보를 확인하지 못했습니다. 잠시 후 다시 시도하세요.";
+    if (code == "quota_exceeded") return L"오늘 자동 등록 한도에 도달했습니다. 내일 다시 시도하세요.";
+    if (code == "auto_registration_unavailable") return L"서버가 자동 등록을 쓸 수 없는 상태입니다. 운영자에게 등록을 요청하세요.";
     if (status == 401) return L"로그인 정보 또는 세션 만료를 확인하세요.";
     if (status == 404) return L"서버 주소와 Soluthm IR 서버 버전을 확인하세요.";
     if (status == 400) return L"서버에서 채보 또는 점수 형식을 거부했습니다.";
@@ -144,8 +154,21 @@ inline std::wstring statusError(DWORD status) {
     return L"IR 서버 응답 오류 (HTTP " + std::to_wstring(status) + L").";
 }
 
+// The reason a server gave for refusing a request: the "error" word of its JSON answer.
+inline std::string errorCode(const std::string& bytes) {
+    constexpr std::string_view key = "\"error\":\"";
+    const auto start = bytes.find(key);
+    if (start == std::string::npos) return {};
+    const auto end = bytes.find('"', start + key.size());
+    if (end == std::string::npos || end - start - key.size() > 40) return {};
+    auto code = bytes.substr(start + key.size(), end - start - key.size());
+    const bool word = std::all_of(code.begin(), code.end(), [](char ch) { return (ch >= 'a' && ch <= 'z') || ch == '_'; });
+    return word ? code : std::string{};
+}
+
 inline JsonValue requestJson(const ServerAddress& server, const std::wstring& token,
-        const std::wstring& route, const wchar_t* method, std::string body = {}) {
+        const std::wstring& route, const wchar_t* method, std::string body = {},
+        const wchar_t* contentType = L"application/json") {
     const auto connectionError = [] { return std::wstring(L"IR 서버에 연결하지 못했습니다."); };
     const auto responseError = [] { return std::wstring(L"IR 서버 응답을 읽지 못했습니다."); };
     struct Handle {
@@ -166,26 +189,27 @@ inline JsonValue requestJson(const ServerAddress& server, const std::wstring& to
 
     std::wstring headers = L"Accept: application/json\r\n";
     if (!token.empty()) headers += L"Authorization: Bearer " + token + L"\r\n";
-    if (!body.empty()) headers += L"Content-Type: application/json\r\n";
+    if (!body.empty()) headers += std::wstring(L"Content-Type: ") + contentType + L"\r\n";
     const auto length = static_cast<DWORD>(body.size());
     if (!WinHttpSendRequest(http.value, headers.c_str(), DWORD(-1), body.empty() ? nullptr : body.data(), length, length, 0)
         || !WinHttpReceiveResponse(http.value, nullptr)) throw connectionError();
     DWORD status{}, statusSize = sizeof(status);
     if (!WinHttpQueryHeaders(http.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
             WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX)) throw responseError();
-    if (status != 200) throw statusError(status);
 
     std::string bytes;
     char buffer[4096];
+    bool complete = true;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
     for (;;) {
         DWORD read{};
-        if (std::chrono::steady_clock::now() > deadline) throw responseError();
-        if (!WinHttpReadData(http.value, buffer, sizeof(buffer), &read)) throw responseError();
+        if (std::chrono::steady_clock::now() > deadline || !WinHttpReadData(http.value, buffer, sizeof(buffer), &read) ||
+                bytes.size() + read > sizeof(buffer) * 4) { complete = false; break; }
         if (!read) break;
-        if (bytes.size() + read > sizeof(buffer) * 4) throw responseError();
         bytes.append(buffer, read);
     }
+    if (status != 200) throw statusError(status, complete ? errorCode(bytes) : std::string{});
+    if (!complete) throw responseError();
     const auto size = static_cast<int>(bytes.size());
     const int chars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), size, nullptr, 0);
     if (!chars) throw responseError();
@@ -238,6 +262,22 @@ inline Reply request(const ServerAddress& server, const std::wstring& token,
         return Reply{{}, {}, error};
     } catch (const std::exception&) {
         return responseError();
+    }
+}
+
+// Asks the server to register a chart it does not know: it hashes these exact bytes itself and has BMS-IR confirm
+// the note count. Returns what to tell the player, empty once the chart is registered.
+inline std::wstring registerChart(const ServerAddress& server, const std::wstring& token,
+        const ChartKey& chart, std::string bytes) {
+    try {
+        const auto route = L"/v2/charts/" + chart.id + L"/" + std::to_wstring(chart.notes);
+        const auto answer = requestJson(server, token, route, L"PUT", std::move(bytes), L"application/octet-stream");
+        if (answer[L"registered"].type == JsonValue::Type::Boolean && answer[L"registered"].boolean) return {};
+        return L"IR 서버 응답을 읽지 못했습니다.";
+    } catch (const std::wstring& error) {
+        return error;
+    } catch (const std::exception&) {
+        return L"IR 서버 응답을 읽지 못했습니다.";
     }
 }
 } // namespace bms::ir
