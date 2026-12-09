@@ -470,6 +470,7 @@ Section "바탕 화면 바로가기" SecDesktop
   ${EndIf}
   SetOutPath "$INSTDIR"
   CreateShortcut "$DESKTOP\Soluthm.lnk" "$INSTDIR\Soluthm.exe"
+  CreateShortcut "$DESKTOP\Soluthm 런처.lnk" "$INSTDIR\SoluthmLauncher.exe"
 SectionEnd
 
 ; After the files, which the theme import and the skin paths need. A problem here is reported and the
@@ -493,7 +494,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecProgram} "게임, 런처, 스킨 에디터와 기본 스킨입니다."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} "게임, 런처, 제거 바로가기를 시작 메뉴에 만듭니다."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "바탕 화면에 게임 바로가기를 만듭니다."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "바탕 화면에 게임과 런처 바로가기를 만듭니다."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ; ---- uninstall -----------------------------------------------------------------------------------
@@ -519,6 +520,7 @@ Section "un.Soluthm 프로그램" UnProgram
     Delete "$SMPROGRAMS\Soluthm\Soluthm 제거.lnk"
     RMDir "$SMPROGRAMS\Soluthm"
     Delete "$DESKTOP\Soluthm.lnk"
+    Delete "$DESKTOP\Soluthm 런처.lnk"
     DeleteRegKey HKCU "${UNINSTALL_KEY}"
   ${EndIf}
 
