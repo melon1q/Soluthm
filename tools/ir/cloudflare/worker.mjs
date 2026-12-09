@@ -110,8 +110,9 @@ async function leaderboard(db, chart, user) {
 
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
-// Automatic chart registration: the server hashes the chart file itself and asks BMS-IR for its note count.
+// Automatic chart registration: the server hashes the chart file itself and asks BMS-IR, then BMS Search, for its note count.
 const defaultChartSource = "https://www.bms-ir.org/new/api/v1/public/chart.json";
+const defaultSearchSource = "https://api.bmssearch.net/v1/patterns/sha256";
 const negativeTtl = { not_found: 86400, notes_mismatch: 604800 };
 const setting = (value, fallback) => integer(Number(value), 1, 1e9) ? Number(value) : fallback;
 
@@ -135,19 +136,52 @@ async function readBytes(stream, limit) {
     }
 }
 
-// { found: false }, { found: true, notes }, or null when BMS-IR could not give a usable answer.
-async function sourceNotes(env, md5) {
+// The status and JSON body of an outside service's answer; null when it cannot be read.
+async function fetchJson(url) {
     try {
-        const url = new URL(env.CHART_SOURCE_URL || defaultChartSource);
-        url.searchParams.set("md5", md5);
         const response = await fetch(url, {
             headers: { Accept: "application/json", "User-Agent": "Soluthm-IR/1.0" },
             redirect: "manual", signal: AbortSignal.timeout(3000) // a redirect is a 3xx, which is not ok
         });
-        if (!response.ok || !response.body) return null;
+        if (!response.body) return null;
         const bytes = await readBytes(response.body, 65536);
         if (!bytes) return null;
-        const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+        return { status: response.status, data: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+    } catch {
+        return null;
+    }
+}
+
+// BMS Search answers by SHA-256 and repeats both file hashes, so the answer must be for this very file.
+// { found: false }, { found: true, notes }, or null when it could not give a usable answer.
+async function searchNotes(env, hash, md5) {
+    const answer = await fetchJson(`${env.SEARCH_SOURCE_URL || defaultSearchSource}/${hash}`);
+    if (!answer) return null;
+    if (answer.status === 404) return answer.data?.message === "Not Found" ? { found: false } : null;
+    const { data } = answer;
+    if (answer.status !== 200 || String(data?.file?.hashSha256).toLowerCase() !== hash ||
+        String(data.file.hashMd5).toLowerCase() !== md5 || !integer(data.totalNotes, 1, 1000000)) return null;
+    return { found: true, notes: data.totalNotes };
+}
+
+// BMS-IR first, then BMS Search. { found: false } only when both answered that they do not know the chart;
+// null when one could not answer and the other did not find it.
+async function sourceNotes(env, hash, md5) {
+    const first = await irNotes(env, md5);
+    if (first?.found) return { ...first, by: "bms-ir" };
+    const second = await searchNotes(env, hash, md5);
+    if (second?.found) return { ...second, by: "bms-search" };
+    return first && second ? { found: false } : null;
+}
+
+// { found: false }, { found: true, notes }, or null when BMS-IR could not give a usable answer.
+async function irNotes(env, md5) {
+    try {
+        const url = new URL(env.CHART_SOURCE_URL || defaultChartSource);
+        url.searchParams.set("md5", md5);
+        const answer = await fetchJson(url);
+        if (answer?.status !== 200) return null;
+        const data = answer.data;
         const chart = data?.charts?.[0];
         if (data?.ok !== true || data.schema_version !== 1 || data.charts.length !== 1 ||
             String(chart?.md5).toLowerCase() !== md5) return null;
@@ -179,9 +213,9 @@ async function registerChart(request, env, user, hash, notes, now) {
     if (hex(await crypto.subtle.digest("SHA-256", bytes)) !== hash) return error(400, "file_mismatch");
     const md5 = hex(await crypto.subtle.digest("MD5", bytes));
     const db = env.DB;
-    const registered = row => json({ registered: true, source: row.source, notes: row.notes });
+    const registered = row => json({ registered: true, source: row.verified_by ?? row.source, notes: row.notes });
 
-    const known = await db.prepare("SELECT notes,source FROM ir_charts WHERE chart_hash=?").bind(hash).first();
+    const known = await db.prepare("SELECT notes,source,verified_by FROM ir_charts WHERE chart_hash=?").bind(hash).first();
     if (known) return known.notes === notes ? registered(known) : error(409, "notes_conflict");
 
     const cached = await db.prepare("SELECT notes,outcome,checked_at FROM ir_chart_requests WHERE chart_hash=?")
@@ -200,8 +234,8 @@ async function registerChart(request, env, user, hash, notes, now) {
     await db.prepare(`DELETE FROM ir_chart_quota WHERE rowid IN
         (SELECT rowid FROM ir_chart_quota WHERE day<? LIMIT 16)`).bind(day).run();
 
-    const external = await sourceNotes(env, md5);
-    if (!external) { // BMS-IR could not answer: nothing is remembered and the lookup is not charged
+    const external = await sourceNotes(env, hash, md5);
+    if (!external) { // a source could not answer: nothing is remembered and the lookup is not charged
         await db.batch([returnLookup(db, user, day), returnLookup(db, 0, day)]);
         return error(503, "retry_later");
     }
@@ -214,11 +248,11 @@ async function registerChart(request, env, user, hash, notes, now) {
         return external.found ? error(409, "notes_mismatch") : error(404, "chart_unknown");
     }
     await db.batch([
-        db.prepare(`INSERT OR IGNORE INTO ir_charts(chart_hash,notes,source,md5,registered_at)
-            VALUES(?,?,'bms-ir',?,?)`).bind(hash, notes, md5, now),
+        db.prepare(`INSERT OR IGNORE INTO ir_charts(chart_hash,notes,source,md5,registered_at,verified_by)
+            VALUES(?,?,'bms-ir',?,?,?)`).bind(hash, notes, md5, now, external.by),
         db.prepare("DELETE FROM ir_chart_requests WHERE chart_hash=?").bind(hash)
     ]);
-    const stored = await db.prepare("SELECT notes,source FROM ir_charts WHERE chart_hash=?").bind(hash).first();
+    const stored = await db.prepare("SELECT notes,source,verified_by FROM ir_charts WHERE chart_hash=?").bind(hash).first();
     return stored?.notes === notes ? registered(stored) : error(409, "notes_conflict");
 }
 

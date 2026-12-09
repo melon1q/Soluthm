@@ -118,11 +118,16 @@ class InternetRankingTest(unittest.TestCase):
 
 
 class ChartSource(BaseHTTPRequestHandler):
-    """Stands in for BMS-IR: answers by the MD5 a test programmed, and remembers every lookup."""
+    """Stands in for BMS-IR (by MD5) and BMS Search (by SHA-256, under /search/): answers what a test programmed
+    and remembers every lookup. A chart nobody programmed is unknown to both."""
     answers = {}
+    search_answers = {}
     calls = []
+    search_calls = []
 
     def do_GET(self):
+        if self.path.startswith("/search/"):
+            return self.search(self.path.rsplit("/", 1)[1])
         md5 = parse_qs(urlparse(self.path).query).get("md5", [""])[0]
         ChartSource.calls.append(md5)
         answer = ChartSource.answers.get(md5, ("missing",))
@@ -143,15 +148,37 @@ class ChartSource(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def search(self, sha):
+        ChartSource.search_calls.append(sha)
+        kind, *rest = ChartSource.search_answers.get(sha, ("missing",))
+        if kind == "status":
+            self.send_response(rest[0])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if kind == "missing":
+            body, status = b'{"message":"Not Found"}', 404
+        else:  # ("found", notes, md5) or ("wrong_file", notes, md5): the answer names another file
+            file_sha = "0" * 64 if kind == "wrong_file" else sha
+            body = json.dumps({"format": "CONVENTIONAL", "totalNotes": rest[0],
+                               "file": {"hashSha256": file_sha, "hashMd5": rest[1]}}).encode()
+            status = 200
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def log_message(self, *args):
         pass
 
 
 class ChartRegistrationTest(unittest.TestCase):
-    """Needs Wrangler dev started with CHART_SOURCE_URL pointing at the stub, MAX_CHART_BYTES=2048 and QUOTA_USER=4."""
+    """Needs Wrangler dev started with CHART_SOURCE_URL and SEARCH_SOURCE_URL pointing at the stub (/chart.json and
+    /search), MAX_CHART_BYTES=2048 and QUOTA_USER=4."""
     base = "http://127.0.0.1:8787"
     stub_port = 8788
-    tokens = {n: str(n) * 64 for n in range(1, 5)}  # fixture players; see test_fixture.sql
+    tokens = {n: str(n) * 64 for n in range(1, 7)}  # fixture players; see test_fixture.sql
     operator_chart = b"operator fixture chart\n"
 
     @classmethod
@@ -216,6 +243,36 @@ class ChartRegistrationTest(unittest.TestCase):
         big, big_sha, _ = self.chart(3000)
         self.put(2, big_sha, 10, big, 413)
         self.put(2, missing_sha, 10, missing, 400, content_type="application/json")
+
+    def test_falls_back_to_bms_search_when_bms_ir_does_not_know_the_chart(self):
+        data, sha, md5 = self.chart()
+        ChartSource.search_answers[sha] = ("found", 10, md5)
+        self.assertEqual(self.put(5, sha, 10, data, 200), {"registered": True, "source": "bms-search", "notes": 10})
+        self.assertEqual((self.lookups(md5), ChartSource.search_calls.count(sha)), (1, 1))
+        # BMS-IR down: BMS Search alone is enough
+        data, sha, md5 = self.chart()
+        ChartSource.answers[md5] = ("status", 503)
+        ChartSource.search_answers[sha] = ("found", 10, md5)
+        self.assertEqual(self.put(5, sha, 10, data, 200)["source"], "bms-search")
+        # BMS-IR knows it: BMS Search is not asked
+        data, sha, md5 = self.chart()
+        ChartSource.answers[md5] = ("found", 10)
+        ChartSource.search_answers[sha] = ("found", 99, md5)
+        self.assertEqual(self.put(5, sha, 10, data, 200)["source"], "bms-ir")
+        self.assertEqual(ChartSource.search_calls.count(sha), 0)
+
+    def test_bms_search_answers_are_checked(self):
+        data, sha, md5 = self.chart()
+        ChartSource.search_answers[sha] = ("found", 9, md5)           # another note count
+        self.put(6, sha, 10, data, 409)
+        data, sha, md5 = self.chart()
+        ChartSource.search_answers[sha] = ("wrong_file", 10, md5)     # an answer about another file
+        self.put(6, sha, 10, data, 503)
+        data, sha, md5 = self.chart()
+        ChartSource.search_answers[sha] = ("status", 503)             # BMS-IR does not know it, BMS Search is down
+        self.put(6, sha, 10, data, 503)
+        ChartSource.search_answers[sha] = ("found", 10, md5)          # nothing was remembered
+        self.put(6, sha, 10, data, 200)
 
     def test_a_source_that_cannot_answer_is_not_remembered_or_charged(self):
         data, sha, md5 = self.chart()
