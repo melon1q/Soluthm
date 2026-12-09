@@ -33,7 +33,9 @@ BLUE = (88, 168, 255)
 RED = (255, 86, 120)
 YELLOW = (255, 214, 80)
 GREEN = (96, 220, 120)
-ACCENT = (96, 196, 255)
+ACCENT = (225, 225, 225)  # no hue: only state colours (lamps, notes, judgements, gauge) carry colour
+LIT = (78, 78, 78)        # a pressed or open button, and the chosen replay
+LIT_EDGE = (190, 190, 190)
 TEXT = (236, 236, 236)
 DIM = (150, 150, 150)
 PANEL = (16, 16, 16)
@@ -67,7 +69,7 @@ def shade(color, f):
     return tuple(max(0, min(255, int(c * f))) for c in color[:3])
 
 
-def gradient_block(size, color, top_f=1.25, bottom_f=0.72, radius=5):
+def gradient_block(size, color, top_f=1.0, bottom_f=0.85, radius=3):
     w, h = size
 
     def paint(d, s):
@@ -168,15 +170,14 @@ def make_gauge():
 
 
 BAR_W, BAR_H = 1060, 70
-BAR_FRAMES = [(30, 30, 30), (24, 40, 62), (24, 54, 48), (60, 36, 74), (30, 30, 30), (46, 46, 46)]
+BAR_FRAMES = [(26, 26, 26), (46, 46, 46), (46, 46, 46), (46, 46, 46), (26, 26, 26), (46, 46, 46)]  # folders, tables and courses are lighter
 
 
 def make_bars():
     sheet = Image.new("RGBA", (BAR_W, BAR_H * 6), (0, 0, 0, 0))
     for i, color in enumerate(BAR_FRAMES):
         def paint(d, s, color=color):
-            d.rounded_rectangle([0, 0, BAR_W * s - 1, BAR_H * s - 1], 8 * s, fill=color + (240,), outline=shade(color, 2.1) + (255,), width=2 * s)
-            d.rounded_rectangle([0, 0, 14 * s, BAR_H * s - 1], 8 * s, fill=shade(color, 1.8) + (255,))
+            d.rounded_rectangle([0, 0, BAR_W * s - 1, BAR_H * s - 1], 3 * s, fill=color + (240,), outline=shade(color, 2.0) + (255,), width=s)
         sheet.paste(smooth((BAR_W, BAR_H), paint), (0, i * BAR_H))
     sheet.save(IMG / "bars.png", optimize=True)
 
@@ -246,7 +247,7 @@ TABS = [(170, "7KEY PLAY"), (171, "5KEY PLAY"), (172, "14KEY PLAY"), (173, "10KE
 
 def pill(w, h, label, value=None, fill=(28, 28, 28), edge=EDGE, text_color=TEXT, sizes=(15, 20)):
     def paint(d, s):
-        d.rounded_rectangle([0, 0, w * s - 1, h * s - 1], 9 * s, fill=fill + (245,), outline=edge + (255,), width=2 * s)
+        d.rounded_rectangle([0, 0, w * s - 1, h * s - 1], 3 * s, fill=fill + (245,), outline=edge + (255,), width=s)
     img = smooth((w, h), paint)
     d = ImageDraw.Draw(img)
     if value is None:
@@ -261,22 +262,20 @@ def pill(w, h, label, value=None, fill=(28, 28, 28), edge=EDGE, text_color=TEXT,
 def make_buttons():
     rows = []
     for name in ACTION_BUTTONS:
-        accent = name == "PLAY"
-        rows.append((("action", name), pill(PILL_W - 38, PILL_H + 8, name, fill=(32, 92, 150) if accent else (28, 28, 28),
-                                             edge=ACCENT if accent else EDGE)))
+        rows.append((("action", name), pill(PILL_W - 38, PILL_H + 8, name)))
     for key, (prefix, values) in STATE_BUTTONS.items():
         for index, value in enumerate(values):
             rows.append((("state", key, index), pill(PILL_W, PILL_H, prefix, value)))
     for index, (label, *_rest) in enumerate(REPLAYS):
         rows.append((("replay", index, 1), pill(REPLAY_W, REPLAY_H, label)))
-        rows.append((("replay", index, 2), pill(REPLAY_W, REPLAY_H, label, fill=(32, 92, 150), edge=ACCENT)))
+        rows.append((("replay", index, 2), pill(REPLAY_W, REPLAY_H, label, fill=LIT, edge=LIT_EDGE)))
         rows.append((("replay", index, 0), pill(REPLAY_W, REPLAY_H, label, fill=(18, 18, 18), edge=(50, 50, 50), text_color=(90, 90, 90))))
     for n, name in ((1, PANELS[1][3]), (2, PANELS[2][3]), (3, PANEL3[3])):
         rows.append((("panelbtn", n, 0), pill(*PANEL_BTN, name)))
-        rows.append((("panelbtn", n, 1), pill(*PANEL_BTN, name, fill=(32, 92, 150), edge=ACCENT)))
+        rows.append((("panelbtn", n, 1), pill(*PANEL_BTN, name, fill=LIT, edge=LIT_EDGE)))
     for ref, label in TABS:
         rows.append((("tab", ref, 0), pill(300, 44, label)))
-        rows.append((("tab", ref, 1), pill(300, 44, label, fill=(32, 92, 150), edge=ACCENT)))
+        rows.append((("tab", ref, 1), pill(300, 44, label, fill=LIT, edge=LIT_EDGE)))
     columns = 4
     cell_w, cell_h = 312, 56
     sheet = Image.new("RGBA", (columns * cell_w, ((len(rows) + columns - 1) // columns) * cell_h), (0, 0, 0, 0))
@@ -298,7 +297,7 @@ def make_options():
             for index, value in enumerate(values):
                 rows.append((("opt", name, index), pill(OPT_W, OPT_H, label, value, sizes=(22, 30))))
     rows.append(("judge", pill(OPT_W, OPT_H, "JUDGE TIMING", "", sizes=(22, 30))))
-    rows.append(("close", pill(OPT_W, OPT_H, "CLOSE", sizes=(22, 30), fill=(32, 92, 150), edge=ACCENT)))
+    rows.append(("close", pill(OPT_W, OPT_H, "CLOSE", sizes=(22, 30))))
     sheet = Image.new("RGBA", (OPT_W, OPT_H * len(rows)), (0, 0, 0, 0))
     for n, (key, image) in enumerate(rows):
         sheet.paste(image, (0, n * OPT_H))
@@ -733,7 +732,7 @@ def build_select():
     sk.text("bar-song", 30)
     sk.text("bar-folder", 30)
     texts = [{"id": "bar-song", "dst": [{"x": 40, "y": 17, "w": 840, "h": 34, "r": 238, "g": 242, "b": 255}]},
-             {"id": "bar-folder", "dst": [{"x": 40, "y": 17, "w": 840, "h": 34, "r": 140, "g": 205, "b": 255}]}]
+             {"id": "bar-folder", "dst": [{"x": 40, "y": 17, "w": 840, "h": 34, "r": 238, "g": 242, "b": 255}]}]
     lamps = [{"dst": [{"x": 0, "y": 0, "w": 0, "h": 0}]}]
     for i in range(1, 11):
         color = LAMP_COLORS[i]
@@ -788,7 +787,6 @@ def option_panels(sk: Skin):
         # so it cannot reach the song list underneath.
         sk.image(f"pbg{n}", "bg.png", act=n)
         win(n, sk.place, f"pbg{n}", 0, 0, W, H)
-        win(n, sk.box, 0, 0, W, 4, ACCENT)
         sk.text(f"pt{n}", 64, const=title)
         sk.text(f"pk{n}", 28, const=key, align=2)
         sk.text(f"ph{n}", 24, const=hint)
@@ -843,7 +841,6 @@ def build_decide():
     sk = Skin(6, "Soluthm Default Decide", scene=3000, input=500, fadeout=600)
     background(sk)
     sk.black(612, 130, 696, 548, 220)
-    sk.box(612, 130, 696, 3, ACCENT, 255)
     sk.place(-100, 640, 150, 640, 480)
     sk.text("title", 54, ref=12, align=1)
     sk.text("artist", 34, ref=14, align=1)
