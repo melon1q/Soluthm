@@ -201,6 +201,30 @@ STATE_BUTTONS = {
     "gauge": ("GAUGE", ["ASSIST", "EASY", "NORMAL", "HARD", "EX-HARD", "HAZARD"]),
     "random": ("RAN", ["OFF", "MIRROR", "RANDOM", "R-RANDOM", "S-RANDOM", "SPIRAL", "H-RANDOM", "ALL-SCR", "RAND-EX", "S-RAND-EX"]),
 }
+# Option windows. The host opens panel 1 on START, 2 on SELECT, 3 on both, and on buttons 1-3 (a second press closes).
+OPT_W, OPT_H = 300, 44
+PANEL_BTN = (136, 40)
+ON_OFF = ["OFF", "ON"]
+PANELS = {
+    1: ("PLAY OPTION", "START", "LEFT CLICK: NEXT    RIGHT CLICK: PREVIOUS", "OPTION", [
+        ("arr1", "ARRANGE 1P", 42, STATE_BUTTONS["random"][1]),
+        ("arr2", "ARRANGE 2P", 43, STATE_BUTTONS["random"][1]),
+        ("dp", "DP OPTION", 54, ["OFF", "FLIP", "BATTLE", "L-ASSIST"]),
+        ("gauge", "GAUGE", 40, STATE_BUTTONS["gauge"][1]),
+        ("hsfix", "HS FIX", 55, ["OFF", "START", "MAX", "MAIN", "MIN", "CONSTANT"]),
+        ("bga", "BGA", 72, ["OFF", "ON", "AUTOPLAY"]),
+        ("cover", "LANE COVER", 330, ON_OFF),
+        ("lift", "LIFT", 331, ON_OFF),
+        ("hidden", "HIDDEN", 332, ON_OFF)]),
+    2: ("GAUGE ASSIST", "SELECT", "LEFT CLICK: NEXT    RIGHT CLICK: PREVIOUS", "ASSIST", [
+        ("shift", "GAUGE SHIFT", 78, ["OFF", "CONTINUE", "TO GROOVE", "BEST CLEAR", "SELECT UNDER"]),
+        ("floor", "SHIFT FLOOR", 341, ["ASSIST", "EASY", "NORMAL"]),
+        ("judge", "AUTO JUDGE", 75, ["OFF", "SUGGEST", "REALTIME"])]),
+}
+# Panel 3 lists the four replay slots: (label, button, op when empty, op when saved).
+REPLAYS = [("BEST SCORE", 19, 196, 197), ("LATEST", 316, 1196, 1197), ("FEWEST MISS", 317, 1199, 1200),
+           ("LONGEST COMBO", 318, 1202, 1203)]
+PANEL3 = ("REPLAY", "START + SELECT", "CLICK A SAVED REPLAY TO WATCH IT", "REPLAY")
 ACTION_BUTTONS = ["PLAY", "AUTO PLAY", "PRACTICE", "KEY CONFIG", "SKIN", "IR"]
 TABS = [(170, "7KEY PLAY"), (171, "5KEY PLAY"), (172, "14KEY PLAY"), (173, "10KEY PLAY"), (174, "9KEY PLAY"),
         (175, "MUSIC SELECT"), (176, "DECIDE"), (177, "RESULT"), (178, "KEY CONFIG"), (179, "SKIN SELECT"), (185, "COURSE RESULT")]
@@ -228,6 +252,17 @@ def make_buttons():
     for key, (prefix, values) in STATE_BUTTONS.items():
         for index, value in enumerate(values):
             rows.append((("state", key, index), pill(PILL_W, PILL_H, prefix, value)))
+    for n, panel in PANELS.items():
+        for key, label, _ref, values in panel[4]:
+            for index, value in enumerate(values):
+                rows.append((("opt", key, index), pill(OPT_W, OPT_H, label, value)))
+    for index, (label, *_rest) in enumerate(REPLAYS):
+        rows.append((("replay", index, 1), pill(OPT_W, OPT_H, label)))
+        rows.append((("replay", index, 0), pill(OPT_W, OPT_H, label, fill=(18, 18, 18), edge=(50, 50, 50), text_color=(90, 90, 90))))
+    for n, name in ((1, PANELS[1][3]), (2, PANELS[2][3]), (3, PANEL3[3])):
+        rows.append((("panelbtn", n, 0), pill(*PANEL_BTN, name)))
+        rows.append((("panelbtn", n, 1), pill(*PANEL_BTN, name, fill=(32, 92, 150), edge=ACCENT)))
+    rows.append((("close", 0, 0), pill(OPT_W, OPT_H, "CLOSE")))
     for ref, label in TABS:
         rows.append((("tab", ref, 0), pill(300, 44, label)))
         rows.append((("tab", ref, 1), pill(300, 44, label, fill=(32, 92, 150), edge=ACCENT)))
@@ -695,7 +730,53 @@ def build_select():
     for i, name in enumerate(ACTION_BUTTONS):
         ident = sk.image(f"act-{i}", "buttons.png", BUTTONS[("action", name)], act=acts[name], click=1)
         sk.place(ident, 780 + i * 184, 988, PILL_W - 38, PILL_H + 8)
+    option_panels(sk)
     sk.save("select.json")
+
+
+def option_panels(sk: Skin):
+    """The windows START, SELECT and START+SELECT open over the artwork, and the buttons that open them.
+    Each element shows on op 20+n (panel n is open) and fades in on timer 20+n, which the host restarts on open."""
+    def win(n, fn, *args, target=255, **kw):
+        ops = kw.pop("op", []) + [20 + n]
+        fn(*args, a=0, frames=[{"time": 120, "a": target}], op=ops, timer=20 + n, **kw)
+
+    for n, name in ((1, PANELS[1][3]), (2, PANELS[2][3]), (3, PANEL3[3])):
+        x = 292 + (n - 1) * 144
+        sk.image(f"pn-{n}", "buttons.png", BUTTONS[("panelbtn", n, 0)], act=n)
+        sk.place(f"pn-{n}", x, 28, *PANEL_BTN)
+        sk.image(f"pn-{n}-on", "buttons.png", BUTTONS[("panelbtn", n, 1)], act=n)
+        sk.place(f"pn-{n}-on", x, 28, *PANEL_BTN, op=[20 + n])
+
+    def frame(n, title, key, hint):
+        win(n, sk.black, 52, 178, 656, 496, target=250)
+        win(n, sk.box, 52, 178, 656, 3, ACCENT)
+        sk.text(f"pt{n}", 30, const=title)
+        sk.text(f"pk{n}", 20, const=key, align=2)
+        sk.text(f"ph{n}", 20, const=hint)
+        win(n, sk.label, f"pt{n}", 72, 192, 420, 40, ACCENT)
+        win(n, sk.label, f"pk{n}", 488, 200, 200, 28, DIM)
+        win(n, sk.label, f"ph{n}", 68, 566, 620, 26, DIM)
+        sk.image(f"pc{n}", "buttons.png", BUTTONS[("close", 0, 0)], act=n)
+        win(n, sk.place, f"pc{n}", 230, 616, OPT_W, OPT_H)
+
+    def cell(index):
+        return 68 + (index % 2) * 324, 250 + (index // 2) * 58
+
+    for n, (title, key, hint, _name, items) in PANELS.items():
+        frame(n, title, key, hint)
+        for index, (name, label, ref, values) in enumerate(items):
+            cells = [sk.image(f"o-{name}-{v}", "buttons.png", BUTTONS[("opt", name, v)]) for v in range(len(values))]
+            sk.imageset(f"o-{name}", ref, cells, act=ref)
+            win(n, sk.place, f"o-{name}", *cell(index), OPT_W, OPT_H)
+    title, key, hint, _name = PANEL3
+    frame(3, title, key, hint)
+    for index, (label, button, empty, saved) in enumerate(REPLAYS):
+        x, t = cell(index)
+        sk.image(f"rp-{index}", "buttons.png", BUTTONS[("replay", index, 1)], act=button)
+        win(3, sk.place, f"rp-{index}", x, t, OPT_W, OPT_H, op=[saved])
+        sk.image(f"rp-{index}-off", "buttons.png", BUTTONS[("replay", index, 0)])
+        win(3, sk.place, f"rp-{index}-off", x, t, OPT_W, OPT_H, op=[empty])
 
 
 # ------------------------------------------------------------------ decide
