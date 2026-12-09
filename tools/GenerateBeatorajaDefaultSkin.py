@@ -28,16 +28,16 @@ IMG = OUT / "img"
 W, H = 1920, 1080
 
 # ------------------------------------------------------------------ palette
-WHITE = (236, 242, 255)
+WHITE = (240, 240, 240)
 BLUE = (88, 168, 255)
 RED = (255, 86, 120)
 YELLOW = (255, 214, 80)
 GREEN = (96, 220, 120)
 ACCENT = (96, 196, 255)
-TEXT = (232, 238, 250)
-DIM = (132, 146, 182)
-PANEL = (14, 18, 32)
-EDGE = (64, 80, 124)
+TEXT = (236, 236, 236)
+DIM = (150, 150, 150)
+PANEL = (16, 16, 16)
+EDGE = (84, 84, 84)
 JUDGE_COLORS = [(120, 230, 255), (255, 214, 80), (120, 224, 140), (110, 150, 255), (255, 96, 110), (170, 170, 190)]
 JUDGE_NAMES = ["PGREAT", "GREAT", "GOOD", "BAD", "POOR", "MISS"]
 LAMP_COLORS = [None, (170, 60, 60), (150, 90, 200), (190, 120, 230), (110, 220, 120), (90, 160, 255),
@@ -85,16 +85,8 @@ def gradient_block(size, color, top_f=1.25, bottom_f=0.72, radius=5):
 
 
 def make_background():
-    # 480x270, scaled up with linear filtering by the skin: a smooth vignette costs a few KB.
-    img = Image.new("RGB", (480, 270))
-    px = img.load()
-    for y in range(270):
-        for x in range(480):
-            t = y / 269
-            dx, dy = (x - 240) / 240, (y - 135) / 135
-            v = max(0.0, 1 - (dx * dx * 0.5 + dy * dy * 0.7))
-            px[x, y] = (int(9 + 7 * (1 - t) + 10 * v), int(12 + 8 * (1 - t) + 14 * v), int(22 + 12 * (1 - t) + 26 * v))
-    img.save(IMG / "bg.png", optimize=True)
+    # Plain black on every screen; the skin scales this 480x270 picture up, so it stays a few hundred bytes.
+    Image.new("RGB", (480, 270), (0, 0, 0)).save(IMG / "bg.png", optimize=True)
 
 
 def make_digits(name, cw, ch):
@@ -151,7 +143,7 @@ def make_judge():
 
 GAUGE_TILE = (12, 28)
 # lit below the border, unlit below, lit above, unlit above, flash lit below
-GAUGE_TILES = [(50, 150, 255), (14, 30, 56), (255, 64, 96), (62, 14, 26), (150, 205, 255)]
+GAUGE_TILES = [(50, 150, 255), (30, 30, 30), (255, 64, 96), (62, 14, 26), (150, 205, 255)]
 
 
 def make_gauge():
@@ -164,7 +156,7 @@ def make_gauge():
 
 
 BAR_W, BAR_H = 1060, 70
-BAR_FRAMES = [(26, 32, 54), (22, 44, 78), (24, 60, 54), (66, 36, 84), (26, 32, 54), (46, 46, 56)]
+BAR_FRAMES = [(30, 30, 30), (24, 40, 62), (24, 54, 48), (60, 36, 74), (30, 30, 30), (46, 46, 46)]
 
 
 def make_bars():
@@ -214,7 +206,7 @@ TABS = [(170, "7KEY PLAY"), (171, "5KEY PLAY"), (172, "14KEY PLAY"), (173, "10KE
         (175, "MUSIC SELECT"), (176, "DECIDE"), (177, "RESULT"), (178, "KEY CONFIG"), (179, "SKIN SELECT"), (185, "COURSE RESULT")]
 
 
-def pill(w, h, label, value=None, fill=(24, 30, 52), edge=EDGE, text_color=TEXT):
+def pill(w, h, label, value=None, fill=(28, 28, 28), edge=EDGE, text_color=TEXT):
     def paint(d, s):
         d.rounded_rectangle([0, 0, w * s - 1, h * s - 1], 9 * s, fill=fill + (245,), outline=edge + (255,), width=2 * s)
     img = smooth((w, h), paint)
@@ -231,7 +223,7 @@ def make_buttons():
     rows = []
     for name in ACTION_BUTTONS:
         accent = name == "PLAY"
-        rows.append((("action", name), pill(PILL_W - 38, PILL_H + 8, name, fill=(32, 92, 150) if accent else (24, 30, 52),
+        rows.append((("action", name), pill(PILL_W - 38, PILL_H + 8, name, fill=(32, 92, 150) if accent else (28, 28, 28),
                                              edge=ACCENT if accent else EDGE)))
     for key, (prefix, values) in STATE_BUTTONS.items():
         for index, value in enumerate(values):
@@ -261,7 +253,7 @@ def make_ui():
     mark = gradient_block((16, 16), ACCENT, 1.1, 0.7, 5)
     sheet.paste(mark, (24, 0))
     UI["mark"] = (24, 0, 16, 16)
-    option = pill(640, 60, "", fill=(24, 30, 52))
+    option = pill(640, 60, "", fill=(28, 28, 28))
     d = ImageDraw.Draw(option)
     d.text((24, 30), "<", font=font(30), fill=ACCENT + (255,), anchor="lm")
     d.text((616, 30), ">", font=font(30), fill=ACCENT + (255,), anchor="rm")
