@@ -102,6 +102,22 @@ int wmain(int argc,wchar_t** argv) {
             gSettingsFile=output/L"new-profile.ini";
             loadLr2SkinSettings(output);
         }
+        {
+            // The game's own beatoraja skins cover play, select, skin select and course result slots, ahead of any LR2 skin.
+            const auto own=output/L"Assets/Skins/DefaultSkin/beatoraja";
+            writeText(own/L"play7.json",R"({"type":0,"name":"Bundled","destination":[]})");
+            writeText(own/L"skinselect.json",R"({"type":9,"name":"Bundled","destination":[]})");
+            writeText(own/L"courseresult.json",R"({"type":15,"name":"Bundled","destination":[]})");
+            gSettingsFile=output/L"beatoraja-profile.ini";
+            require(soluthm::seedLr2SetupForNewSettings(gSettingsFile,gSettingsFile),"beatoraja profile setup initialized");
+            loadLr2SkinSettings(output);
+            require(finishLr2StartupSetup()&&samePath(gLr2PlayFile,own/L"play7.json")&&
+                samePath(gLr2SkinSelectFile,own/L"skinselect.json")&&samePath(gLr2CourseResultFile,own/L"courseresult.json")&&
+                gLr2ResultFile.empty(),"new profile gets the bundled beatoraja skin for the screens it covers");
+            std::filesystem::remove_all(output/L"Assets/Skins/DefaultSkin");
+            gSettingsFile=output/L"new-profile.ini";
+            loadLr2SkinSettings(output);
+        }
         std::filesystem::remove(installedPlay);
         std::filesystem::remove(legacy/L"legacy.lr2skin");
 

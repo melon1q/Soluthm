@@ -546,6 +546,7 @@
    "divx": 10,
    "digit": 2,
    "align": 1,
+   "zeropadding": 1,
    "ref": 311
   },
   {

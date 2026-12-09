@@ -50,7 +50,7 @@
   {
    "id": "stage",
    "size": 24,
-   "align": 0,
+   "align": 1,
    "overflow": 2,
    "constantText": "NOW PLAYING"
   }

@@ -333,8 +333,10 @@ class Skin:
     def black(self, x, t, w, h, a=255, **extra):
         self.place(-110, x, t, w, h, None, a, **extra)
 
-    def label(self, ident, x, t, w, h, color=TEXT, align=0, **extra):
-        """Text destination: beatoraja anchors centred/right-aligned text at x, so convert from the box's left edge."""
+    def label(self, ident, x, t, w, h, color=TEXT, **extra):
+        """Text destination. beatoraja anchors centred/right-aligned text at x, so the box's left edge is
+        converted using the alignment of the text object itself (they cannot disagree)."""
+        align = next(d["align"] for d in self.d["text"] if d["id"] == ident)
         anchor = x + (w / 2 if align == 1 else w if align == 2 else 0)
         self.place(ident, anchor, t, w, h, color, **extra)
 
@@ -586,7 +588,7 @@ def build_play(mode: int):
     sk.label("l-hs", xs[2], ya + 62, col - 10, 22, DIM)
     sk.place(small(310, 1, 0), xs[2], ya + 88, 16, 24, WHITE)
     sk.box(xs[2] + 20, ya + 108, 4, 4, WHITE, 255)
-    sk.place(small(311, 2, 1), xs[2] + 28, ya + 88, 16, 24, WHITE)
+    sk.place(small(311, 2, 1, zeropadding=1), xs[2] + 28, ya + 88, 16, 24, WHITE)
     sk.text("l-time", 20, const="REMAIN")
     sk.label("l-time", xs[2], ya + 124, col - 10, 22, DIM)
     sk.place(small(163, 2, 0, zeropadding=1), xs[2], ya + 148, 16, 24, WHITE)
@@ -640,7 +642,7 @@ def build_select():
         elif label == "SPEED":
             sk.place(nums(310, 1, 0), x + 130, y, 16, 24, WHITE)
             sk.box(x + 150, y + 20, 3, 3, DIM, 255)
-            sk.place(nums(311, 2, 1), x + 158, y, 16, 24, WHITE)
+            sk.place(nums(311, 2, 1, zeropadding=1), x + 158, y, 16, 24, WHITE)
         else:
             sk.place(nums(ref, 5 if ref != 106 else 5, 0), x + 130, y, 16, 24, WHITE)
     sk.d["judgegraph"] = [{"id": "notes-graph", "type": 0}]
@@ -680,7 +682,7 @@ def build_select():
     sk.d["songlist"] = {"id": "songlist", "center": center, "clickable": list(range(slots)),
                         "listoff": listoff, "liston": liston, "text": texts, "lamp": lamps, "level": levels}
     ct = first + center * step
-    sk.box(752, ct - 5, BAR_W + 76 + 12, BAR_H + 10, ACCENT, 255)
+    sk.box(752, ct - 5, BAR_W + 36 + 4, BAR_H + 10, ACCENT, 255)
     sk.d["destination"].append({"id": "songlist"})
     # scroll bar (type 1)
     sk.box(1894, first, 6, step * slots - 8, EDGE, 140)
@@ -713,11 +715,11 @@ def build_decide():
     sk.text("title", 54, ref=12, align=1)
     sk.text("artist", 34, ref=14, align=1)
     sk.text("genre", 26, ref=13, align=1)
-    sk.label("title", 160, 716, 1600, 64, TEXT, align=1)
-    sk.label("artist", 160, 792, 1600, 42, WHITE, align=1)
-    sk.label("genre", 160, 842, 1600, 32, DIM, align=1)
-    sk.text("stage", 24, const="NOW PLAYING")
-    sk.label("stage", 160, 96, 1600, 28, ACCENT, align=1)
+    sk.label("title", 160, 716, 1600, 64, TEXT)
+    sk.label("artist", 160, 792, 1600, 42, WHITE)
+    sk.label("genre", 160, 842, 1600, 32, DIM)
+    sk.text("stage", 24, const="NOW PLAYING", align=1)
+    sk.label("stage", 160, 96, 1600, 28, ACCENT)
     fade_in(sk, 400)
     sk.black(0, 0, W, H, 0, timer=2, frames=[{"time": 600, "a": 255}])
     sk.save("decide.json")
@@ -742,11 +744,11 @@ def build_result(course: bool):
     sk.black(52, 220, 440, 380, 215)
     for i, (rank, color) in enumerate(zip(RANKS, RANK_COLORS)):
         sk.text(f"rank{i}", 240, const=rank, align=1)
-        sk.label(f"rank{i}", 52, 232, 440, 280, color, align=1, op=[300 + i])
+        sk.label(f"rank{i}", 52, 232, 440, 280, color, op=[300 + i])
     sk.text("clear", 54, const="CLEAR", align=1)
     sk.text("failed", 54, const="FAILED", align=1)
-    sk.label("clear", 52, 524, 440, 66, GREEN, align=1, op=[90])
-    sk.label("failed", 52, 524, 440, 66, RED, align=1, op=[91])
+    sk.label("clear", 52, 524, 440, 66, GREEN, op=[90])
+    sk.label("failed", 52, 524, 440, 66, RED, op=[91])
     # scores
     nums = digits_set(sk, "rn", "digits-m.png", (24, 34))
     big = digits_set(sk, "rb", "digits-l.png", (44, 64))
@@ -782,7 +784,7 @@ def build_result(course: bool):
     else:
         sk.black(52, 620, 1808, 420, 215)
         sk.text("course-note", 28, const="COURSE TOTAL", align=1)
-        sk.label("course-note", 52, 800, 1808, 40, DIM, align=1)
+        sk.label("course-note", 52, 800, 1808, 40, DIM)
     fade_in(sk, 350)
     sk.black(0, 0, W, H, 0, timer=2, frames=[{"time": 500, "a": 255}])
     sk.save("courseresult.json" if course else "result.json")
@@ -801,7 +803,7 @@ def build_skin_select():
         sk.place(f"tab{ref}", 60, 120 + i * 56, 300, 44)
     sk.black(680, 120, 1140, 120, 215)
     sk.text("skin-name", 48, ref=50, align=1)
-    sk.label("skin-name", 700, 142, 1100, 64, TEXT, align=1)
+    sk.label("skin-name", 700, 142, 1100, 64, TEXT)
     sk.image("skin-change", "ui.png", UI["option"], act=190, click=2)
     sk.place("skin-change", 680, 250, 640, 60)
     sk.text("skin-hint", 22, const="Click left / right half to change the skin", align=0)
@@ -814,7 +816,7 @@ def build_skin_select():
         sk.label(f"opt-name{i}", 700, y + 20, 440, 36, DIM)
         sk.image(f"opt-pill{i}", "ui.png", UI["option"], act=220 + i, click=2)
         sk.place(f"opt-pill{i}", 1160, y + 8, 640, 60)
-        sk.label(f"opt-value{i}", 1190, y + 20, 580, 36, WHITE, align=1)
+        sk.label(f"opt-value{i}", 1190, y + 20, 580, 36, WHITE)
     sk.box(1886, 340, 6, 570, EDGE, 140)
     sk.slider("opt-slider", "ui.png", UI["handle"], 2, 570 - 40, 7)
     sk.place("opt-slider", 1881, 340, 16, 40)
