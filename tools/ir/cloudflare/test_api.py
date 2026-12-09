@@ -1,12 +1,17 @@
 """Run against a disposable Wrangler dev instance seeded with the fixture chart."""
 import argparse
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import runpy
 import secrets
 import sqlite3
+import threading
+import time
 import unittest
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, urlopen
 
 
@@ -112,9 +117,139 @@ class InternetRankingTest(unittest.TestCase):
         self.api("GET", rank, token=first["token"])
 
 
+class ChartSource(BaseHTTPRequestHandler):
+    """Stands in for BMS-IR: answers by the MD5 a test programmed, and remembers every lookup."""
+    answers = {}
+    calls = []
+
+    def do_GET(self):
+        md5 = parse_qs(urlparse(self.path).query).get("md5", [""])[0]
+        ChartSource.calls.append(md5)
+        answer = ChartSource.answers.get(md5, ("missing",))
+        if answer[0] == "slow":
+            time.sleep(4)
+        if answer[0] in ("status", "slow"):
+            self.send_response(answer[1] if answer[0] == "status" else 200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        body = b"not json" if answer[0] == "garbage" else json.dumps({
+            "schema_version": 1, "ok": True,
+            "charts": [{"md5": md5, "found": answer[0] == "found", **({"notes": answer[1]} if answer[0] == "found" else {})}],
+        }).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+class ChartRegistrationTest(unittest.TestCase):
+    """Needs Wrangler dev started with CHART_SOURCE_URL pointing at the stub, MAX_CHART_BYTES=2048 and QUOTA_USER=4."""
+    base = "http://127.0.0.1:8787"
+    stub_port = 8788
+    tokens = {n: str(n) * 64 for n in range(1, 5)}  # fixture players; see test_fixture.sql
+    operator_chart = b"operator fixture chart\n"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stub = ThreadingHTTPServer(("127.0.0.1", cls.stub_port), ChartSource)
+        threading.Thread(target=cls.stub.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.stub.shutdown()
+        cls.stub.server_close()
+
+    def chart(self, size=300):
+        data = b"#TITLE registration test\n" + secrets.token_bytes(size)
+        return data, hashlib.sha256(data).hexdigest(), hashlib.md5(data).hexdigest()
+
+    def put(self, player, sha, notes, data, expected, content_type="application/octet-stream"):
+        headers = {"Content-Type": content_type}
+        if player:
+            headers["Authorization"] = f"Bearer {self.tokens[player]}"
+        request = Request(f"{self.base}/v2/charts/{sha}/{notes}", data=data, headers=headers, method="PUT")
+        try:
+            response = urlopen(request, timeout=15)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            payload = json.load(response)
+            self.assertEqual(response.status, expected, payload)
+            return payload
+
+    def lookups(self, md5):
+        return ChartSource.calls.count(md5)
+
+    def test_registers_a_chart_that_bms_ir_confirms_and_accepts_its_scores(self):
+        data, sha, md5 = self.chart()
+        ChartSource.answers[md5] = ("found", 10)
+        self.put(None, sha, 10, data, 401)
+        self.assertEqual(self.put(1, sha, 10, data, 200), {"registered": True, "source": "bms-ir", "notes": 10})
+        self.assertEqual(self.lookups(md5), 1)
+        self.assertEqual(self.put(1, sha, 10, data, 200)["source"], "bms-ir")
+        self.assertEqual(self.lookups(md5), 1)  # a registered chart is not looked up again
+        other, _, _ = self.chart()
+        self.put(1, sha, 10, other, 400)        # the file is not the one the hash names
+        self.put(1, sha, 11, data, 409)         # a registered chart keeps its note count
+        play = {"attempt": secrets.token_hex(16), "ex_score": 20, "accuracy_score": 1000000,
+                "lamp": 8, "combo": 10, "units": [20, 0, 0, 0, 0]}
+        request = Request(f"{self.base}/v2/leaderboard/{sha}/10", data=json.dumps(play).encode(), method="POST",
+                          headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.tokens[1]}"})
+        with urlopen(request, timeout=10) as response:
+            self.assertEqual(json.load(response)["own"]["ex_score"], 20)
+
+    def test_refuses_what_bms_ir_does_not_confirm_and_remembers_it(self):
+        missing, missing_sha, missing_md5 = self.chart()
+        wrong, wrong_sha, wrong_md5 = self.chart()
+        ChartSource.answers[wrong_md5] = ("found", 9)
+        self.put(2, missing_sha, 10, missing, 404)
+        self.put(2, missing_sha, 10, missing, 404)
+        self.assertEqual(self.lookups(missing_md5), 1)
+        self.put(2, wrong_sha, 10, wrong, 409)
+        self.put(2, wrong_sha, 10, wrong, 409)
+        self.assertEqual(self.lookups(wrong_md5), 1)
+        big, big_sha, _ = self.chart(3000)
+        self.put(2, big_sha, 10, big, 413)
+        self.put(2, missing_sha, 10, missing, 400, content_type="application/json")
+
+    def test_a_source_that_cannot_answer_is_not_remembered_or_charged(self):
+        data, sha, md5 = self.chart()
+        ChartSource.answers[md5] = ("status", 503)
+        self.put(3, sha, 10, data, 503)
+        ChartSource.answers[md5] = ("found", 10)
+        self.put(3, sha, 10, data, 200)
+        for kind in (("garbage",), ("status", 429), ("slow", 0)):
+            data, sha, md5 = self.chart()
+            ChartSource.answers[md5] = kind
+            self.put(3, sha, 10, data, 503)
+        # the four failed lookups were given back, so one more of the account's four lookups is still left
+        data, sha, md5 = self.chart()
+        ChartSource.answers[md5] = ("found", 10)
+        self.put(3, sha, 10, data, 200)
+
+    def test_operator_charts_and_the_daily_quota(self):
+        sha = hashlib.sha256(self.operator_chart).hexdigest()
+        self.assertEqual(self.put(4, sha, 10, self.operator_chart, 200)["source"], "operator")
+        self.put(4, sha, 12, self.operator_chart, 409)
+        self.assertEqual(self.lookups(hashlib.md5(self.operator_chart).hexdigest()), 0)
+        for _ in range(4):
+            data, sha, _ = self.chart()
+            self.put(4, sha, 10, data, 404)
+        data, sha, md5 = self.chart()
+        self.put(4, sha, 10, data, 429)
+        self.assertEqual(self.lookups(md5), 0)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--stub-port", type=int, default=8788)
     args = parser.parse_args()
-    InternetRankingTest.base = f"http://127.0.0.1:{args.port}"
+    InternetRankingTest.base = ChartRegistrationTest.base = f"http://127.0.0.1:{args.port}"
+    ChartRegistrationTest.stub_port = args.stub_port
     unittest.main(argv=[__file__])

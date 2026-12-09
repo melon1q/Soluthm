@@ -110,6 +110,118 @@ async function leaderboard(db, chart, user) {
 
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
+// Automatic chart registration: the server hashes the chart file itself and asks BMS-IR for its note count.
+const defaultChartSource = "https://www.bms-ir.org/new/api/v1/public/chart.json";
+const negativeTtl = { not_found: 86400, notes_mismatch: 604800 };
+const setting = (value, fallback) => integer(Number(value), 1, 1e9) ? Number(value) : fallback;
+
+async function readBytes(stream, limit) {
+    const reader = stream.getReader();
+    const bytes = new Uint8Array(limit);
+    let length = 0;
+    try {
+        for (;;) {
+            const { value, done } = await reader.read();
+            if (done) return bytes.subarray(0, length);
+            if (length + value.length > limit) {
+                await reader.cancel();
+                return null;
+            }
+            bytes.set(value, length);
+            length += value.length;
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
+// { found: false }, { found: true, notes }, or null when BMS-IR could not give a usable answer.
+async function sourceNotes(env, md5) {
+    try {
+        const url = new URL(env.CHART_SOURCE_URL || defaultChartSource);
+        url.searchParams.set("md5", md5);
+        const response = await fetch(url, {
+            headers: { Accept: "application/json", "User-Agent": "Soluthm-IR/1.0" },
+            redirect: "manual", signal: AbortSignal.timeout(3000) // a redirect is a 3xx, which is not ok
+        });
+        if (!response.ok || !response.body) return null;
+        const bytes = await readBytes(response.body, 65536);
+        if (!bytes) return null;
+        const data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+        const chart = data?.charts?.[0];
+        if (data?.ok !== true || data.schema_version !== 1 || data.charts.length !== 1 ||
+            String(chart?.md5).toLowerCase() !== md5) return null;
+        if (chart.found === false) return { found: false };
+        return chart.found === true && integer(chart.notes, 1, 1000000) ? { found: true, notes: chart.notes } : null;
+    } catch {
+        return null;
+    }
+}
+
+const takeLookup = async (db, id, day, limit) => await db.prepare(`INSERT INTO ir_chart_quota(user_id,day,lookups)
+    VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE SET lookups=lookups+1 WHERE lookups<? RETURNING lookups`)
+    .bind(id, day, limit).first() !== null;
+const returnLookup = (db, id, day) => db.prepare(
+    "UPDATE ir_chart_quota SET lookups=lookups-1 WHERE user_id=? AND day=? AND lookups>0").bind(id, day);
+
+async function registerChart(request, env, user, hash, notes, now) {
+    if (!env.LOOKUP_LIMIT) return error(503, "auto_registration_unavailable");
+    if (notes > 1000000) return error(400, "invalid_notes");
+    if (!await allowed(env.LOOKUP_LIMIT, String(user))) return error(429, "rate_limited");
+    if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/octet-stream" || !request.body)
+        return error(400, "invalid_chart");
+    const limit = setting(env.MAX_CHART_BYTES, 262144);
+    if (Number(request.headers.get("Content-Length")) > limit) return error(413, "chart_too_large");
+    const bytes = await readBytes(request.body, limit);
+    if (!bytes) return error(413, "chart_too_large");
+    if (!bytes.length) return error(400, "invalid_chart");
+
+    if (hex(await crypto.subtle.digest("SHA-256", bytes)) !== hash) return error(400, "file_mismatch");
+    const md5 = hex(await crypto.subtle.digest("MD5", bytes));
+    const db = env.DB;
+    const registered = row => json({ registered: true, source: row.source, notes: row.notes });
+
+    const known = await db.prepare("SELECT notes,source FROM ir_charts WHERE chart_hash=?").bind(hash).first();
+    if (known) return known.notes === notes ? registered(known) : error(409, "notes_conflict");
+
+    const cached = await db.prepare("SELECT notes,outcome,checked_at FROM ir_chart_requests WHERE chart_hash=?")
+        .bind(hash).first();
+    if (cached && cached.notes === notes && now - cached.checked_at < negativeTtl[cached.outcome]) {
+        await db.prepare("UPDATE ir_chart_requests SET requests=requests+1 WHERE chart_hash=?").bind(hash).run();
+        return cached.outcome === "not_found" ? error(404, "chart_unknown") : error(409, "notes_mismatch");
+    }
+
+    const day = Math.floor(now / 86400);
+    if (!await takeLookup(db, user, day, setting(env.QUOTA_USER, 30))) return error(429, "quota_exceeded");
+    if (!await takeLookup(db, 0, day, setting(env.QUOTA_GLOBAL, 2000))) {
+        await returnLookup(db, user, day).run();
+        return error(429, "quota_exceeded");
+    }
+    await db.prepare(`DELETE FROM ir_chart_quota WHERE rowid IN
+        (SELECT rowid FROM ir_chart_quota WHERE day<? LIMIT 16)`).bind(day).run();
+
+    const external = await sourceNotes(env, md5);
+    if (!external) { // BMS-IR could not answer: nothing is remembered and the lookup is not charged
+        await db.batch([returnLookup(db, user, day), returnLookup(db, 0, day)]);
+        return error(503, "retry_later");
+    }
+    if (!external.found || external.notes !== notes) {
+        await db.prepare(`INSERT INTO ir_chart_requests(chart_hash,notes,md5,outcome,external_notes,requests,first_at,checked_at)
+            VALUES(?,?,?,?,?,1,?,?) ON CONFLICT(chart_hash) DO UPDATE SET notes=excluded.notes,md5=excluded.md5,
+            outcome=excluded.outcome,external_notes=excluded.external_notes,requests=requests+1,checked_at=excluded.checked_at`)
+            .bind(hash, notes, md5, external.found ? "notes_mismatch" : "not_found",
+                external.found ? external.notes : null, now, now).run();
+        return external.found ? error(409, "notes_mismatch") : error(404, "chart_unknown");
+    }
+    await db.batch([
+        db.prepare(`INSERT OR IGNORE INTO ir_charts(chart_hash,notes,source,md5,registered_at)
+            VALUES(?,?,'bms-ir',?,?)`).bind(hash, notes, md5, now),
+        db.prepare("DELETE FROM ir_chart_requests WHERE chart_hash=?").bind(hash)
+    ]);
+    const stored = await db.prepare("SELECT notes,source FROM ir_charts WHERE chart_hash=?").bind(hash).first();
+    return stored?.notes === notes ? registered(stored) : error(409, "notes_conflict");
+}
+
 function validatePlay(data, notes, comboLimit) {
     const units = data?.units;
     if (!Array.isArray(units) || units.length !== 5 || !units.every(n => integer(n, 0, 2 * notes)) ||
@@ -137,8 +249,9 @@ async function handle(request, env) {
 
     const chartRoute = /^\/v2\/(leaderboard|history|rivals)\/([0-9a-f]{64})\/([1-9][0-9]{0,6})$/.exec(pathname);
     const rivalRoute = /^\/v2\/rivals\/([a-z0-9_]{3,24})$/.exec(pathname);
+    const registerRoute = method === "PUT" ? /^\/v2\/charts\/([0-9a-f]{64})\/([1-9][0-9]{0,6})$/.exec(pathname) : null;
     const logout = method === "POST" && pathname === "/v2/logout";
-    if (!chartRoute && !rivalRoute && !logout) return error(404, "unknown_route");
+    if (!chartRoute && !rivalRoute && !registerRoute && !logout) return error(404, "unknown_route");
 
     const match = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("Authorization") ?? "");
     if (!match) return error(401, "session_required");
@@ -154,6 +267,8 @@ async function handle(request, env) {
         await db.prepare("DELETE FROM ir_sessions WHERE token_hash=?").bind(tokenHash).run();
         return json({});
     }
+
+    if (registerRoute) return registerChart(request, env, user, registerRoute[1], Number(registerRoute[2]), now);
 
     if (rivalRoute) {
         const alias = rivalRoute[1];

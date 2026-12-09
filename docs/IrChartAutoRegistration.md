@@ -153,7 +153,7 @@ SELECT chart_hash, notes, outcome, external_notes, requests FROM ir_chart_reques
 
 ## 11. 구현 전에 확인해야 할 것 (미검증)
 
-1. **Worker의 MD5.** `crypto.subtle.digest("MD5")` 또는 `node:crypto`의 `createHash`가 현재 `wrangler.toml`(`compatibility_flags` 없음)에서 동작하는지 `wrangler dev`로 확인한다. 안 되면 순수 JS MD5 구현을 쓰되 CPU 예산을 다시 잰다.
+1. **Worker의 MD5.** ✅ 확인됨(2026-12-09): `crypto.subtle.digest("MD5")`가 `wrangler dev` 4.171.1에서 `compatibility_flags` 없이 동작한다. 이때 `fetch`의 `redirect: "error"`는 `fetch_redirect_error` 플래그가 없어 예외가 나므로 `redirect: "manual"`을 쓰고 3xx는 `ok`가 아닌 응답으로 거부한다. 로컬 `wrangler dev`는 운영 엣지의 CPU 시간을 보증하지 않는다(2번).
 2. **무료 플랜 CPU 10ms.** 업로드 한 건을 두 번 해시해도 들어가야 한다. 운영 배포 전에 측정한다(README의 PBKDF2 항목과 같은 방식).
 3. **크기 상한.** 이 PC의 `Documents\BMS` 371개 파일 기준: 중앙값 83 KiB, 90% 141 KiB, 99% 2.6 MiB. 256 KiB를 넘는 파일이 7.0%, 1 MiB를 넘는 파일이 6.5%이고 분포가 두 덩어리다. **초기 상한은 256 KiB**(이 라이브러리의 약 93%)로 잡고, 측정 후 올린다. 넘는 채보는 수동 등록으로 넘어간다.
 4. **표본 확대.** 노트 수 비교는 30곡이다. 구현 전후로 100곡 이상, 특히 CN·HCN이 섞인 곡을 확인한다.

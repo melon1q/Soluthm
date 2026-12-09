@@ -1,3 +1,4 @@
+#include "ChartRegistration.h"
 #include "ChartRules.h"
 #include <filesystem>
 #include <iostream>
@@ -38,15 +39,9 @@ int wmain(int argc, wchar_t** argv) {
                 skipped(path, "invalid or unsupported chart");
                 return;
             }
-            if (!chart.randomSelections.empty()) {
-                skipped(path, "RANDOM chart requires registration per branch");
+            if (const char* reason = bms::ir::registrationBlocker(chart)) {
+                skipped(path, reason);
                 return;
-            }
-            for (const auto& note : chart.notes) {
-                if (note.longNote() && note.mode == bms::LongNoteMode::HCN) {
-                    skipped(path, "HCN chart requires a verified combo_limit");
-                    return;
-                }
             }
             if (seen.insert(chart.sha256).second) {
                 for (auto ch : chart.sha256) std::cout.put(static_cast<char>(ch));

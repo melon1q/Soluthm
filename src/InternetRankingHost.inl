@@ -291,7 +291,27 @@ struct IrDialog {
     std::future<bms::ir::Reply> pending;
     int action{};
     bms::ir::SavedAccount account; // of a login on its way, saved once the server accepts it
+    std::filesystem::path chartFile; // of the chart played, when it may be uploaded to register it
 };
+
+// Sends the chart file just played so the server can register it; returns what to tell the player, empty when done.
+std::wstring irUploadChart(const bms::ir::ServerAddress& server, const std::wstring& token,
+        const bms::ir::ChartKey& chart, const std::filesystem::path& file) {
+    try {
+        std::error_code failure;
+        const auto size = std::filesystem::file_size(file, failure);
+        if (failure || size == 0) return L"채보 파일을 읽지 못했습니다.";
+        if (size > bms::ir::maxRegistrationBytes) return bms::ir::statusError(400, "chart_too_large");
+        std::string bytes(static_cast<std::size_t>(size), '\0');
+        std::ifstream stream(file, std::ios::binary);
+        if (!stream.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) return L"채보 파일을 읽지 못했습니다.";
+        if (bms::detail::bcryptHexDigest(BCRYPT_SHA256_ALGORITHM, bytes.data(), bytes.size()) != chart.id)
+            return bms::ir::statusError(400, "file_mismatch");
+        return bms::ir::registerChart(server, token, chart, std::move(bytes));
+    } catch (const std::exception&) {
+        return L"채보 파일을 읽지 못했습니다.";
+    }
+}
 
 std::wstring irScoreText(const bms::ir::Score& score) {
     auto text = std::to_wstring(score.ex) + L"   /   " + std::to_wstring(score.accuracy);
@@ -360,7 +380,7 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
     }
     try {
         std::packaged_task<bms::ir::Reply()> task(
-            [server = *server, token, chart = state.chart, path = state.catalogPath, score, action,
+            [server = *server, token, chart = state.chart, path = state.catalogPath, chartFile = state.chartFile, score, action,
                     account, rivalEdit, legacy, alias = std::wstring(alias), credentials = std::move(credentials)]() mutable {
                 using namespace bms::ir;
                 try {
@@ -380,7 +400,16 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
                         chart = bms::ir::chartKey(parsed.chart, bms::chartSummary(parsed.chart).judgementNotes);
                     }
                     if (!chart.valid()) return Reply{{}, {}, L"이 채보의 IR 식별 정보를 확인할 수 없습니다."};
-                    if (action != IDC_IR_HISTORY && action != IDC_IR_RIVALS) return request(server, token, chart, score, legacy);
+                    if (action != IDC_IR_HISTORY && action != IDC_IR_RIVALS) {
+                        auto reply = request(server, token, chart, score, legacy);
+                        // An unregistered chart is registered on the spot and the same attempt is sent again.
+                        if (!score || legacy || chartFile.empty() || reply.error != statusError(422)) return reply;
+                        const auto failure = irUploadChart(server, token, chart, chartFile);
+                        if (!failure.empty()) return failure == statusError(404) ? reply : Reply{{}, {}, failure};
+                        reply = request(server, token, chart, score, legacy);
+                        reply.registered = reply.error.empty();
+                        return reply;
+                    }
                     const bool history = action == IDC_IR_HISTORY;
                     const auto data = requestJson(server, token, std::wstring(history ? L"/v2/history/" : L"/v2/rivals/") +
                         chart.id + L"/" + std::to_wstring(chart.notes), L"GET");
@@ -525,7 +554,9 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
                 if (gShowingResult && state->action == IDC_IR_SUBMIT) gIrResultSubmitted = true;
             }
             SetDlgItemTextW(dialog, IDC_IR_STATUS, !response.error.empty() ? response.error.c_str() :
-                state->action == IDC_IR_SUBMIT ? L"제출했습니다. 내 최고 기록을 표시합니다." :
+                state->action == IDC_IR_SUBMIT ? (response.registered ?
+                    L"채보를 자동 등록하고 제출했습니다. 내 최고 기록을 표시합니다." :
+                    L"제출했습니다. 내 최고 기록을 표시합니다.") :
                 state->action == IDC_IR_HISTORY ? L"이 채보의 최근 플레이를 표시합니다 (UTC)." :
                 state->action == IDC_IR_RIVALS ? L"이 채보의 라이벌 최고 기록을 표시합니다." :
                 state->action != IDC_IR_REFRESH ? L"완료했습니다." :
@@ -604,6 +635,8 @@ bool openInternetRanking() {
     }
     state.title = chart.title + (chart.subtitle.empty() ? L"" : L" " + chart.subtitle);
     if (gShowingResult) state.score = gIrResult;
+    if (gShowingResult && !chart.catalogOnly && !bms::ir::registrationBlocker(chart) && bms::ir::uploadableFormat(chart.path))
+        state.chartFile = chart.path;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const auto openedAt = std::chrono::steady_clock::now();
 #endif
