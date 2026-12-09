@@ -98,6 +98,18 @@ def make_digits(name, cw, ch):
     sheet.save(IMG / name, optimize=True)
 
 
+def make_signed_digits(name, cw, ch):
+    """24 cells: digits, a blank back zero and a blank sign (positive set), then the same with a minus (negative set)."""
+    sheet = Image.new("RGBA", (cw * 24, ch), (0, 0, 0, 0))
+    f = font(int(ch * 0.86))
+    d = ImageDraw.Draw(sheet)
+    for group in range(2):
+        for i in range(10):
+            d.text(((group * 12 + i) * cw + cw / 2, ch / 2), str(i), font=f, fill=(255, 255, 255, 255), anchor="mm")
+    d.rectangle([23 * cw + cw * 0.2, ch / 2 - 1.5, 23 * cw + cw * 0.8, ch / 2 + 1.5], fill=(255, 255, 255, 255))
+    sheet.save(IMG / name, optimize=True)
+
+
 NOTE_COLORS = {"w": WHITE, "b": BLUE, "s": RED, "y": YELLOW, "g": GREEN}
 NOTE_ORDER = ["w", "b", "s", "y", "g"]
 NOTE_CELL_W, NOTE_H, BODY_H = 64, 24, 16
@@ -221,10 +233,12 @@ PANELS = {
         ("floor", "SHIFT FLOOR", 341, ["ASSIST", "EASY", "NORMAL"]),
         ("judge", "AUTO JUDGE", 75, ["OFF", "SUGGEST", "REALTIME"])]),
 }
-# Panel 3 lists the four replay slots: (label, button, op when empty, op when saved).
-REPLAYS = [("BEST SCORE", 19, 196, 197), ("LATEST", 316, 1196, 1197), ("FEWEST MISS", 317, 1199, 1200),
-           ("LONGEST COMBO", 318, 1202, 1203)]
-PANEL3 = ("REPLAY", "START + SELECT", "CLICK A SAVED REPLAY TO WATCH IT", "REPLAY")
+# The four replay slots stay on the select screen: (label, button, op when empty, op when saved, op when chosen).
+REPLAYS = [("BEST SCORE", 19, 196, 197, 1205), ("LATEST", 316, 1196, 1197, 1206), ("MIN MISS", 317, 1199, 1200, 1207),
+           ("MAX COMBO", 318, 1202, 1203, 1208)]
+REPLAY_W, REPLAY_H = 164, 36
+# Panel 3 (START + SELECT, the 5 key) lists every option of panels 1 and 2, plus the judge timing.
+PANEL3 = ("SUB OPTION", "START + SELECT", "LEFT CLICK: NEXT    RIGHT CLICK: PREVIOUS", "SUB")
 ACTION_BUTTONS = ["PLAY", "AUTO PLAY", "PRACTICE", "KEY CONFIG", "SKIN", "IR"]
 TABS = [(170, "7KEY PLAY"), (171, "5KEY PLAY"), (172, "14KEY PLAY"), (173, "10KEY PLAY"), (174, "9KEY PLAY"),
         (175, "MUSIC SELECT"), (176, "DECIDE"), (177, "RESULT"), (178, "KEY CONFIG"), (179, "SKIN SELECT"), (185, "COURSE RESULT")]
@@ -257,8 +271,10 @@ def make_buttons():
             for index, value in enumerate(values):
                 rows.append((("opt", key, index), pill(OPT_W, OPT_H, label, value)))
     for index, (label, *_rest) in enumerate(REPLAYS):
-        rows.append((("replay", index, 1), pill(OPT_W, OPT_H, label)))
-        rows.append((("replay", index, 0), pill(OPT_W, OPT_H, label, fill=(18, 18, 18), edge=(50, 50, 50), text_color=(90, 90, 90))))
+        rows.append((("replay", index, 1), pill(REPLAY_W, REPLAY_H, label)))
+        rows.append((("replay", index, 2), pill(REPLAY_W, REPLAY_H, label, fill=(32, 92, 150), edge=ACCENT)))
+        rows.append((("replay", index, 0), pill(REPLAY_W, REPLAY_H, label, fill=(18, 18, 18), edge=(50, 50, 50), text_color=(90, 90, 90))))
+    rows.append((("judgetiming", 0, 0), pill(OPT_W, OPT_H, "JUDGE TIMING", "")))
     for n, name in ((1, PANELS[1][3]), (2, PANELS[2][3]), (3, PANEL3[3])):
         rows.append((("panelbtn", n, 0), pill(*PANEL_BTN, name)))
         rows.append((("panelbtn", n, 1), pill(*PANEL_BTN, name, fill=(32, 92, 150), edge=ACCENT)))
@@ -323,8 +339,8 @@ class Skin:
         self.d["imageset"].append({"id": ident, "ref": ref, "images": images, **extra})
         return ident
 
-    def value(self, ident, sheet, cell, ref=None, digit=4, align=0, **extra):
-        entry = {"id": ident, "src": self.source(sheet), "x": 0, "y": 0, "w": cell[0] * 10, "h": cell[1], "divx": 10,
+    def value(self, ident, sheet, cell, ref=None, digit=4, align=0, cells=10, **extra):
+        entry = {"id": ident, "src": self.source(sheet), "x": 0, "y": 0, "w": cell[0] * cells, "h": cell[1], "divx": cells,
                  "digit": digit, "align": align, **extra}
         if ref is not None:
             entry["ref"] = ref
@@ -679,8 +695,9 @@ def build_select():
         else:
             sk.place(nums(ref, 5 if ref != 106 else 5, 0), x + 130, y, 16, 24, WHITE)
     sk.d["judgegraph"] = [{"id": "notes-graph", "type": 0}]
-    sk.black(60, 954, 680, 78, 200)
-    sk.place("notes-graph", 60, 954, 680, 78)
+    sk.black(60, 990, 680, 42, 200)
+    sk.place("notes-graph", 60, 990, 680, 42)
+    replay_strip(sk)
 
     # song list
     slots, step, first = 11, 78, 96
@@ -739,13 +756,13 @@ def build_select():
 
 
 def option_panels(sk: Skin):
-    """The windows START, SELECT and START+SELECT open over the artwork, and the buttons that open them.
+    """The windows START, SELECT and START+SELECT (the 5 key) open over the artwork, and the buttons that open them.
     Each element shows on op 20+n (panel n is open) and fades in on timer 20+n, which the host restarts on open."""
     def win(n, fn, *args, target=255, **kw):
         ops = kw.pop("op", []) + [20 + n]
         fn(*args, a=0, frames=[{"time": 120, "a": target}], op=ops, timer=20 + n, **kw)
 
-    for n, name in ((1, PANELS[1][3]), (2, PANELS[2][3]), (3, PANEL3[3])):
+    for n, name in ((1, PANELS[1][3]), (2, PANELS[2][3]), (3, "SUB")):
         x = 292 + (n - 1) * 144
         sk.image(f"pn-{n}", "buttons.png", BUTTONS[("panelbtn", n, 0)], act=n)
         sk.place(f"pn-{n}", x, 28, *PANEL_BTN)
@@ -760,27 +777,46 @@ def option_panels(sk: Skin):
         sk.text(f"ph{n}", 20, const=hint)
         win(n, sk.label, f"pt{n}", 72, 192, 420, 40, ACCENT)
         win(n, sk.label, f"pk{n}", 488, 200, 200, 28, DIM)
-        win(n, sk.label, f"ph{n}", 68, 566, 620, 26, DIM)
+        win(n, sk.label, f"ph{n}", 68, 574, 620, 26, DIM)
         sk.image(f"pc{n}", "buttons.png", BUTTONS[("close", 0, 0)], act=n)
-        win(n, sk.place, f"pc{n}", 230, 616, OPT_W, OPT_H)
+        win(n, sk.place, f"pc{n}", 230, 620, OPT_W, OPT_H)
 
     def cell(index):
-        return 68 + (index % 2) * 324, 250 + (index // 2) * 58
+        return 68 + (index % 2) * 324, 232 + (index // 2) * 48
+
+    # One imageset per option, placed in every window that lists it.
+    for n, panel in PANELS.items():
+        for name, label, ref, values in panel[4]:
+            cells = [sk.image(f"o-{name}-{v}", "buttons.png", BUTTONS[("opt", name, v)]) for v in range(len(values))]
+            sk.imageset(f"o-{name}", ref, cells, act=ref)
+    sk.image("o-judge", "buttons.png", BUTTONS[("judgetiming", 0, 0)], act=74)
+    signed = sk.value("o-judge-ms", "digits-sg.png", (16, 24), ref=12, digit=3, align=0, cells=24)
 
     for n, (title, key, hint, _name, items) in PANELS.items():
         frame(n, title, key, hint)
-        for index, (name, label, ref, values) in enumerate(items):
-            cells = [sk.image(f"o-{name}-{v}", "buttons.png", BUTTONS[("opt", name, v)]) for v in range(len(values))]
-            sk.imageset(f"o-{name}", ref, cells, act=ref)
+        for index, (name, *_rest) in enumerate(items):
             win(n, sk.place, f"o-{name}", *cell(index), OPT_W, OPT_H)
     title, key, hint, _name = PANEL3
     frame(3, title, key, hint)
-    for index, (label, button, empty, saved) in enumerate(REPLAYS):
-        x, t = cell(index)
+    names = [item[0] for n in (1, 2) for item in PANELS[n][4]]
+    for index, name in enumerate(names):
+        win(3, sk.place, f"o-{name}", *cell(index), OPT_W, OPT_H)
+    x, t = cell(len(names))
+    win(3, sk.place, "o-judge", x, t, OPT_W, OPT_H)
+    win(3, sk.place, signed, x + OPT_W - 14 - 4 * 16, t + 10, 16, 24, WHITE)
+
+
+def replay_strip(sk: Skin):
+    """The four replay slots, always shown under the song information. A slot with nothing saved is dimmed;
+    the one the host would watch next is lit."""
+    for index, (label, button, empty, saved, chosen) in enumerate(REPLAYS):
+        x = 60 + index * (REPLAY_W + 8)
         sk.image(f"rp-{index}", "buttons.png", BUTTONS[("replay", index, 1)], act=button)
-        win(3, sk.place, f"rp-{index}", x, t, OPT_W, OPT_H, op=[saved])
+        sk.place(f"rp-{index}", x, 948, REPLAY_W, REPLAY_H, op=[saved])
+        sk.image(f"rp-{index}-on", "buttons.png", BUTTONS[("replay", index, 2)], act=button)
+        sk.place(f"rp-{index}-on", x, 948, REPLAY_W, REPLAY_H, op=[saved, chosen])
         sk.image(f"rp-{index}-off", "buttons.png", BUTTONS[("replay", index, 0)])
-        win(3, sk.place, f"rp-{index}-off", x, t, OPT_W, OPT_H, op=[empty])
+        sk.place(f"rp-{index}-off", x, 948, REPLAY_W, REPLAY_H, op=[empty])
 
 
 # ------------------------------------------------------------------ decide
@@ -911,6 +947,7 @@ def main():
     make_digits("digits-s.png", 16, 24)
     make_digits("digits-m.png", 24, 34)
     make_digits("digits-l.png", 44, 64)
+    make_signed_digits("digits-sg.png", 16, 24)
     make_notes()
     make_judge()
     make_gauge()
