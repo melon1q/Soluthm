@@ -137,12 +137,12 @@ inline std::optional<Row> parseRow(const JsonValue& value, int notes) {
 
 // The server's own words for why a chart cannot be registered on its own; everything else follows the status.
 inline std::wstring statusError(DWORD status, std::string_view code = {}) {
-    if (code == "chart_unknown") return L"BMS-IR에도 없는 채보라 자동 등록할 수 없습니다. 운영자에게 등록을 요청하세요.";
-    if (code == "notes_mismatch") return L"BMS-IR의 노트 수와 달라 자동 등록할 수 없습니다. 운영자에게 등록을 요청하세요.";
+    if (code == "chart_unknown") return L"BMS-IR과 BMS Search에도 없는 채보라 자동 등록할 수 없습니다. 운영자에게 등록을 요청하세요.";
+    if (code == "notes_mismatch") return L"BMS-IR·BMS Search의 노트 수와 달라 자동 등록할 수 없습니다. 운영자에게 등록을 요청하세요.";
     if (code == "notes_conflict") return L"서버에 등록된 노트 수와 달라 등록할 수 없습니다.";
     if (code == "chart_too_large") return L"채보 파일이 커서 자동 등록할 수 없습니다. 운영자에게 등록을 요청하세요.";
     if (code == "file_mismatch") return L"채보 파일이 플레이한 파일과 다릅니다.";
-    if (code == "retry_later") return L"BMS-IR에서 채보 정보를 확인하지 못했습니다. 잠시 후 다시 시도하세요.";
+    if (code == "retry_later") return L"BMS-IR과 BMS Search에서 채보 정보를 확인하지 못했습니다. 잠시 후 다시 시도하세요.";
     if (code == "quota_exceeded") return L"오늘 자동 등록 한도에 도달했습니다. 내일 다시 시도하세요.";
     if (code == "auto_registration_unavailable") return L"서버가 자동 등록을 쓸 수 없는 상태입니다. 운영자에게 등록을 요청하세요.";
     if (status == 401) return L"로그인 정보 또는 세션 만료를 확인하세요.";

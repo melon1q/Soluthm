@@ -185,3 +185,14 @@ SELECT chart_hash, notes, outcome, external_notes, requests FROM ir_chart_reques
 3. F11 창의 안내 문구만 둘지, 설정으로 끌 수 있게 할지.
 4. `Register-Charts.ps1`이 자동 등록 행을 덮어쓰게 할지.
 5. BMS-IR 운영자에게 사전에 알릴지.
+
+## 15. BMS Search 폴백 (2026-12-09 추가)
+
+BMS-IR이 모르는 채보는 BMS Search에서 다시 찾는다. 4장의 "BMS Search 우선" 가정과 달리 순서는 **BMS-IR → BMS Search**다. BMS-IR은 MD5로만, BMS Search는 SHA-256으로 조회한다.
+
+- 경로: `GET https://api.bmssearch.net/v1/patterns/sha256/<SHA-256>`. 있으면 `200`과 `totalNotes`, `file.hashSha256`, `file.hashMd5`, 모르면 `404 {"message":"Not Found"}`. 인증과 속도 제한 헤더는 없다. Heroku 위의 비공식 공개 API이고 문서는 찾지 못했다.
+- 측정(`Documents\BMS` 무작위 60개, Soluthm 노트 수와 비교): BMS-IR 57개 발견·57개 일치, BMS Search 45개 발견·45개 일치, 둘 다 없는 채보 0개. BMS Search만 아는 채보가 3개(5%) 있어 폴백이 그만큼 더한다.
+- 신뢰 조건: BMS Search 응답의 `file.hashSha256`과 `file.hashMd5`가 올라온 파일의 값과 같아야 한다. 아니면 "답 없음"으로 본다.
+- 판정: BMS-IR이 찾으면 그 값으로 결정하고 BMS Search는 묻지 않는다. 둘 다 "모른다"고 답했을 때만 `chart_unknown`을 기억하고, 한쪽이 답하지 못하고 다른 쪽이 못 찾으면 `retry_later`(기억·차감 없음).
+- 저장: `ir_charts.source`의 CHECK는 0002에서 고정돼 있어 `'bms-ir'`(서버 등록)을 유지하고, 확인한 서비스는 0003의 `verified_by`(`bms-ir`/`bms-search`)에 둔다.
+- 위험: BMS Search는 약관·속도 제한이 공개돼 있지 않다. 계정·서버 일일 한도가 두 서비스의 호출 상한을 함께 제한한다(등록 1건당 최대 2회 호출).

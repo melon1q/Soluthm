@@ -23,12 +23,12 @@
 
 운영자가 등록하지 않은 채보를 결과 화면에서 제출하면(`422 chart_not_registered`) 게임이 채보 파일을 서버에 보내 등록하고 같은 제출을 다시 보냅니다. 설계와 판단 근거는 [IrChartAutoRegistration.md](../../../docs/IrChartAutoRegistration.md)입니다.
 
-- 서버는 올라온 바이트의 SHA-256이 경로의 해시와 같은지 확인하고, MD5를 계산해 BMS-IR 공개 API에 노트 수를 물어 클라이언트 값과 같을 때만 `source='bms-ir'`로 등록합니다. 파일 바이트는 해시 계산 뒤 버리며 저장하지 않습니다.
+- 서버는 올라온 바이트의 SHA-256이 경로의 해시와 같은지 확인하고, MD5를 계산해 BMS-IR 공개 API에 노트 수를 묻습니다. BMS-IR이 모르는 채보는 BMS Search(`api.bmssearch.net`, SHA-256 조회)에 다시 묻고, 응답의 파일 해시 두 개가 이 파일과 같아야 인정합니다. 서비스가 알려 준 노트 수가 클라이언트 값과 같을 때만 등록하며, 확인한 서비스는 `verified_by`(`bms-ir`/`bms-search`)에 남습니다. 한쪽이 답하지 못하고 다른 쪽이 못 찾았으면 `503`이고 기억하지 않습니다. 파일 바이트는 해시 계산 뒤 버리며 저장하지 않습니다.
 - 대상은 `.bms/.bme/.bml/.pms`입니다. bmson, RANDOM 분기, HCN 채보와 256 KiB를 넘는 파일은 운영자가 등록합니다. 운영자가 등록한 행은 덮어쓰지 않습니다.
 - BMS-IR에 없거나(24시간) 노트 수가 다른(7일) 채보는 `ir_chart_requests`에 기억해 다시 묻지 않고, 조회가 실패하면 기억하지 않고 쿼터도 돌려줍니다. 계정당 하루 30건, 서버 전체 하루 2,000건이 `ir_chart_quota`에 기록됩니다.
 - `PUT /v2/charts/<hash>/<notes>`: `Content-Type: application/octet-stream` 본문. 성공 `200 {registered, source, notes}`, 오류 `404 chart_unknown`, `409 notes_mismatch|notes_conflict`, `413 chart_too_large`, `400 file_mismatch|invalid_chart`, `429 quota_exceeded|rate_limited`, `503 retry_later|auto_registration_unavailable`.
-- 운영 설정: `wrangler.production.toml`에도 `LOOKUP_LIMIT` 레이트 리밋 바인딩(`wrangler.toml` 참고)을 추가해야 하며 없으면 `503`으로 닫힙니다. 선택 변수는 `CHART_SOURCE_URL`, `MAX_CHART_BYTES`, `QUOTA_USER`, `QUOTA_GLOBAL`입니다. `0002_ir_chart_auto_registration.sql`을 마이그레이션해야 합니다.
-- 잘못 등록된 채보는 `UPDATE ir_charts SET notes=?, source='operator' WHERE chart_hash=?`로 고칩니다.
+- 운영 설정: `wrangler.production.toml`에도 `LOOKUP_LIMIT` 레이트 리밋 바인딩(`wrangler.toml` 참고)을 추가해야 하며 없으면 `503`으로 닫힙니다. `0003_ir_chart_verified_by.sql`도 마이그레이션해야 합니다. 선택 변수는 `CHART_SOURCE_URL`, `SEARCH_SOURCE_URL`, `MAX_CHART_BYTES`, `QUOTA_USER`, `QUOTA_GLOBAL`입니다. `0002_ir_chart_auto_registration.sql`을 마이그레이션해야 합니다.
+- 잘못 등록된 채보는 `UPDATE ir_charts SET notes=?, source='operator', verified_by=NULL WHERE chart_hash=?`로 고칩니다.
 
 ## 로컬 검증
 
@@ -40,7 +40,7 @@ npx --yes wrangler@4.171.1 d1 execute DB --local --persist-to .wrangler/ir-test 
 npx --yes wrangler@4.171.1 dev --ip 127.0.0.1 --port 8787 --persist-to .wrangler/ir-test --var PASSWORD_PEPPER:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 ```
 
-자동 등록 테스트는 `dev` 명령에 `--var CHART_SOURCE_URL:http://127.0.0.1:8788/chart.json --var MAX_CHART_BYTES:2048 --var QUOTA_USER:4`를 더해 실행해야 합니다(스텁 BMS-IR 서버는 테스트가 8788 포트에 띄웁니다). 다른 터미널에서 `python test_api.py --port 8787`을 실행합니다. 테스트 DB의 계정과 기록은 다음 실행 때도 남으므로 운영 데이터베이스에 이 테스트를 연결하지 마세요. 반복 실행할 때는 60초 제한 창이 지나도록 기다리거나 새 로컬 상태 경로를 사용하세요.
+자동 등록 테스트는 `dev` 명령에 `--var CHART_SOURCE_URL:http://127.0.0.1:8788/chart.json --var SEARCH_SOURCE_URL:http://127.0.0.1:8788/search --var MAX_CHART_BYTES:2048 --var QUOTA_USER:4`를 더해 실행해야 합니다(스텁 BMS-IR 서버는 테스트가 8788 포트에 띄웁니다). 다른 터미널에서 `python test_api.py --port 8787`을 실행합니다. 테스트 DB의 계정과 기록은 다음 실행 때도 남으므로 운영 데이터베이스에 이 테스트를 연결하지 마세요. 반복 실행할 때는 60초 제한 창이 지나도록 기다리거나 새 로컬 상태 경로를 사용하세요.
 
 ## 운영 DB 연결 순서
 
