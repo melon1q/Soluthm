@@ -352,6 +352,8 @@ def background(sk: Skin, fade_ms=350):
 
 
 def fade_in(sk: Skin, ms=350):
+    """Black-to-clear on the scene clock. Only for screens entered once per visit (play, decide, result):
+    the host restarts that clock whenever the select screen is re-entered, so select screens must not use it."""
     sk.black(0, 0, W, H, 255, frames=[{"time": ms, "a": 0}])
 
 
@@ -701,7 +703,6 @@ def build_select():
     for i, name in enumerate(ACTION_BUTTONS):
         ident = sk.image(f"act-{i}", "buttons.png", BUTTONS[("action", name)], act=acts[name], click=1)
         sk.place(ident, 780 + i * 184, 988, PILL_W - 38, PILL_H + 8)
-    fade_in(sk, 300)
     sk.save("select.json")
 
 
@@ -822,7 +823,6 @@ def build_skin_select():
     sk.place("opt-slider", 1881, 340, 16, 40)
     sk.text("exit", 22, const="ESC: back    F12: Soluthm skin select")
     sk.label("exit", 60, 1030, 900, 28, DIM)
-    fade_in(sk, 250)
     sk.save("skinselect.json")
 
 
