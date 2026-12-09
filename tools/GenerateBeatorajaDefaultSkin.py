@@ -265,7 +265,7 @@ def make_buttons():
         rows.append((("action", name), pill(PILL_W - 38, PILL_H + 8, name)))
     for key, (prefix, values) in STATE_BUTTONS.items():
         for index, value in enumerate(values):
-            rows.append((("state", key, index), pill(PILL_W, PILL_H, prefix, value)))
+            rows.append((("state", key, index), pill(PILL_W, PILL_H, value)))
     for index, (label, *_rest) in enumerate(REPLAYS):
         rows.append((("replay", index, 1), pill(REPLAY_W, REPLAY_H, label)))
         rows.append((("replay", index, 2), pill(REPLAY_W, REPLAY_H, label, fill=LIT, edge=LIT_EDGE)))
@@ -670,31 +670,23 @@ def build_select():
     sk = Skin(5, "Soluthm Default Select")
     background(sk)
     # left column
-    sk.text("logo", 44, const="SOLUTHM")
-    sk.label("logo", 60, 22, 680, 54, ACCENT)
-    sk.text("folder", 26, ref=1000)
-    sk.label("folder", 60, 80, 680, 32, DIM)
-    sk.text("l-search", 20, const="SEARCH")
-    sk.label("l-search", 60, 128, 90, 24, DIM)
-    sk.black(150, 118, 590, 44, 200)
-    sk.box(150, 160, 590, 2, EDGE, 255)
+    sk.text("folder", 30, ref=1000)
+    sk.label("folder", 60, 70, 680, 36, DIM)
+    sk.black(60, 118, 680, 44, 200)
+    sk.box(60, 160, 680, 2, EDGE, 255)
     sk.text("search", 28, ref=30)
-    sk.label("search", 160, 124, 570, 32, TEXT)
+    sk.label("search", 72, 124, 660, 32, TEXT)
     sk.black(52, 178, 656, 496, 230)
     sk.place(-100, 60, 186, 640, 480)
     sk.text("t-title", 40, ref=10)
-    sk.text("t-sub", 24, ref=11)
     sk.text("t-artist", 30, ref=14)
-    sk.text("t-genre", 24, ref=13)
     sk.label("t-title", 60, 688, 680, 46, TEXT)
-    sk.label("t-sub", 60, 736, 680, 28, DIM)
-    sk.label("t-artist", 60, 768, 680, 34, WHITE)
-    sk.label("t-genre", 60, 806, 680, 28, DIM)
+    sk.label("t-artist", 60, 738, 680, 34, DIM)
     nums = digits_set(sk, "sn", "digits-s.png", (16, 24))
-    info = [("BPM", None), ("NOTES", 106), ("EX SCORE", 71), ("MAX COMBO", 75), ("MISS", 76), ("SPEED", None)]
+    info = [("BPM", None), ("NOTES", 106), ("EX SCORE", 71), ("SPEED", None)]
     for i, (label, ref) in enumerate(info):
         x = 60 + (i % 2) * 340
-        y = 848 + (i // 2) * 34
+        y = 820 + (i // 2) * 40
         sk.text(f"l-info{i}", 20, const=label)
         sk.label(f"l-info{i}", x, y + 2, 120, 24, DIM)
         if label == "BPM":
@@ -788,11 +780,8 @@ def option_panels(sk: Skin):
         sk.image(f"pbg{n}", "bg.png", act=n)
         win(n, sk.place, f"pbg{n}", 0, 0, W, H)
         sk.text(f"pt{n}", 64, const=title)
-        sk.text(f"pk{n}", 28, const=key, align=2)
         win(n, sk.label, f"pt{n}", 200, 48, 900, 80, ACCENT)
-        win(n, sk.label, f"pk{n}", 1320, 76, 400, 40, DIM)
         win(n, sk.box, 200, 140, 1520, 2, EDGE)
-        win(n, sk.label, "t-title", 200, 980, 1520, 46, TEXT)
         sk.image(f"pc{n}", "options.png", OPTIONS["close"], act=n)
         win(n, sk.place, f"pc{n}", 720, 900, OPT_W, OPT_H)
 
@@ -838,16 +827,9 @@ def replay_strip(sk: Skin):
 def build_decide():
     sk = Skin(6, "Soluthm Default Decide", scene=3000, input=500, fadeout=600)
     background(sk)
-    sk.black(612, 130, 696, 548, 220)
     sk.place(-100, 640, 150, 640, 480)
     sk.text("title", 54, ref=12, align=1)
-    sk.text("artist", 34, ref=14, align=1)
-    sk.text("genre", 26, ref=13, align=1)
     sk.label("title", 160, 716, 1600, 64, TEXT)
-    sk.label("artist", 160, 792, 1600, 42, WHITE)
-    sk.label("genre", 160, 842, 1600, 32, DIM)
-    sk.text("stage", 24, const="NOW PLAYING", align=1)
-    sk.label("stage", 160, 96, 1600, 28, ACCENT)
     fade_in(sk, 400)
     sk.black(0, 0, W, H, 0, timer=2, frames=[{"time": 600, "a": 255}])
     sk.save("decide.json")
