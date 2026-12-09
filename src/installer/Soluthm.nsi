@@ -55,7 +55,6 @@ Var ThemePath
 Var UpdateMode     ; auto | manual
 Var SongList
 Var RadioKeep
-Var RadioLr2
 Var RadioSoluthm
 Var RadioTheme
 Var ThemeText
@@ -199,7 +198,7 @@ Function ReadCurrent
   ${If} $SettingsExist == 1
     StrCpy $SkinMode "keep"
   ${Else}
-    StrCpy $SkinMode "lr2"
+    StrCpy $SkinMode "soluthm"
   ${EndIf}
 FunctionEnd
 
@@ -291,18 +290,16 @@ Function SkinPage
 
   ${NSD_CreateFirstRadioButton} 0 0 100% 11u "현재 설정 유지"
   Pop $RadioKeep
-  ${NSD_CreateAdditionalRadioButton} 0 11u 100% 11u "기본 LR2 스킨 (7키 플레이 화면)"
-  Pop $RadioLr2
-  ${NSD_CreateAdditionalRadioButton} 0 22u 100% 11u "Soluthm 기본 스킨"
+  ${NSD_CreateAdditionalRadioButton} 0 11u 100% 11u "Soluthm 기본 스킨"
   Pop $RadioSoluthm
-  ${NSD_CreateAdditionalRadioButton} 0 33u 100% 11u "가지고 있는 LR2 스킨 폴더 가져오기"
+  ${NSD_CreateAdditionalRadioButton} 0 22u 100% 11u "가지고 있는 LR2 스킨 폴더 가져오기"
   Pop $RadioTheme
-  ${NSD_CreateText} 12u 45u 230u 13u "$ThemePath"
+  ${NSD_CreateText} 12u 34u 230u 13u "$ThemePath"
   Pop $ThemeText
-  ${NSD_CreateButton} 246u 44u 54u 15u "찾아보기..."
+  ${NSD_CreateButton} 246u 33u 54u 15u "찾아보기..."
   Pop $0
   ${NSD_OnClick} $0 BrowseTheme
-  ${NSD_CreateLabel} 12u 60u -12u 17u "설치 위치의 Theme 폴더로 복사합니다. 테마에 없는 화면은 기본 스킨이 그립니다."
+  ${NSD_CreateLabel} 12u 49u -12u 17u "설치 위치의 Theme 폴더로 복사합니다. 테마에 없는 화면은 기본 스킨이 그립니다."
   Pop $0
 
   ${NSD_CreateLabel} 0 82u 100% 10u "업데이트"
@@ -319,8 +316,6 @@ Function SkinPage
   ${EndIf}
   ${If} $SkinMode == "keep"
     ${NSD_Check} $RadioKeep
-  ${ElseIf} $SkinMode == "lr2"
-    ${NSD_Check} $RadioLr2
   ${ElseIf} $SkinMode == "soluthm"
     ${NSD_Check} $RadioSoluthm
   ${Else}
@@ -344,7 +339,6 @@ Function BrowseTheme
   ${If} $0 != error
     ${NSD_SetText} $ThemeText "$0"
     ${NSD_Uncheck} $RadioKeep
-    ${NSD_Uncheck} $RadioLr2
     ${NSD_Uncheck} $RadioSoluthm
     ${NSD_Check} $RadioTheme
   ${EndIf}
@@ -352,10 +346,6 @@ FunctionEnd
 
 Function SaveSkin
   StrCpy $SkinMode "keep"
-  ${NSD_GetState} $RadioLr2 $0
-  ${If} $0 == ${BST_CHECKED}
-    StrCpy $SkinMode "lr2"
-  ${EndIf}
   ${NSD_GetState} $RadioSoluthm $0
   ${If} $0 == ${BST_CHECKED}
     StrCpy $SkinMode "soluthm"

@@ -94,6 +94,9 @@ foreach ($folder in $sourceFolders) {
     New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
     Copy-Item -LiteralPath (Join-Path $projectRoot $folder) -Destination $target -Recurse
 }
+# The package ships without built-in system sounds for now: the game stays silent until a sound set is chosen.
+$shippedSounds = Join-Path $destination 'Assets/Skins/DefaultSkin/sounds'
+if (Test-Path -LiteralPath $shippedSounds) { Remove-Item -LiteralPath $shippedSounds -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $destination $uiFolder) | Out-Null
 Get-ChildItem -LiteralPath (Join-Path $projectRoot $uiFolder) -File |
     Where-Object { $_.Extension -in '.rml', '.rcss' } |

@@ -137,6 +137,7 @@ static void testSettings(const fs::path& root) {
     plain.skin = core::SkinChoice::Soluthm;
     CHECK(core::applySettings(settings, install, plain, error));
     CHECK(soluthm::iniText(settings, L"LR2Skin", L"Play7").empty());
+    CHECK(GetPrivateProfileIntW(L"LR2Skin", L"SetupPending", 0, settings.c_str()) == 1); // the game assigns its skins on the next start
     CHECK(core::readCurrent(settings, install).songRoots.size() == 1); // untouched parts stay
 
     // A new profile with nothing chosen still gets the bundled skin on the first start.

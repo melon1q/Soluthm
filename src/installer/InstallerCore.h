@@ -420,7 +420,9 @@ inline bool applySettings(const fs::path& settings, const fs::path& installFolde
             for (std::size_t i = 0; i < lr2Slots.size(); ++i)
                 if (!write(L"LR2Skin", lr2Slots[i].key, encodeSkinPath(skins[i]))) return false;
             if (setup.skin == SkinChoice::Soluthm && !write(L"Skin", L"PackagePath", L"")) return false;
-            if (!write(L"LR2Skin", L"SetupPending", L"0")) return false;
+            // The Soluthm skin leaves the slots empty on purpose: the game fills them with its bundled skins on the
+            // next start, which only happens while SetupPending is on.
+            if (!write(L"LR2Skin", L"SetupPending", setup.skin == SkinChoice::Soluthm ? L"1" : L"0")) return false;
         }
         if (setup.autoUpdate && !write(L"Update", L"Mode", *setup.autoUpdate ? L"auto" : L"manual")) return false;
         return write(L"Soluthm", L"SettingsVersion", L"1");
