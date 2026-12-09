@@ -23,9 +23,9 @@ static const SkinElement* findBinding(const SkinScreen& screen, const std::strin
 
 int wmain(int argc, wchar_t** argv) {
     try {
-        // Manual check of an installed skin: --real <file> [result]
+        // Manual check of an installed skin: --real <file> [result|select|decide]
         if (argc >= 3 && std::wstring(argv[1]) == L"--real") {
-            const auto target = argc >= 4 && std::wstring(argv[3]) == L"result" ? ScreenKind::Result : argc >= 4 && std::wstring(argv[3]) == L"select" ? ScreenKind::Select : ScreenKind::Play;
+            const auto target = argc >= 4 && std::wstring(argv[3]) == L"result" ? ScreenKind::Result : argc >= 4 && std::wstring(argv[3]) == L"select" ? ScreenKind::Select : argc >= 4 && std::wstring(argv[3]) == L"decide" ? ScreenKind::SongIntro : ScreenKind::Play;
             const auto converted = beatoraja::convert(argv[2], {}, target);
             for (const auto& note : converted.notes) std::cout << "note: " << note << "\n";
             if (!converted.loaded) { std::cout << "FAILED " << converted.loaded.error->path << ": " << converted.loaded.error->message << "\n"; return 1; }

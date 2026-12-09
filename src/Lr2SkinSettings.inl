@@ -261,10 +261,34 @@ bool bundledLr2Skin(const std::filesystem::path& file) {
     return !relative.empty()&&*relative.begin()!=L"..";
 }
 
+// The game's own beatoraja-format skins (Assets/Skins/DefaultSkin/beatoraja, tools/GenerateBeatorajaDefaultSkin.py),
+// one file per screen type: play 7/5/14/10/9KEY, select, decide, result, skin select and course result.
+std::map<int,std::filesystem::path> bundledBeatorajaSkins() {
+    std::map<int,std::filesystem::path> found;
+    std::error_code error;
+    std::filesystem::directory_iterator it(gLr2SkinRoot/L"DefaultSkin"/L"beatoraja",error);
+    for(;!error&&it!=std::filesystem::directory_iterator{};it.increment(error)) {
+        const auto& path=it->path();
+        if(!beatorajaSkinFile(path))continue;
+        if(const auto header=soluthm::skin::beatoraja::readHeader(path))found.emplace(header->type,path);
+    }
+    return found;
+}
+
 bool finishLr2StartupSetup(bool assignSkins=true) {
     const auto skins=soluthm::skin::lr2::findSkins(gLr2SkinRoot);
+    const auto own=bundledBeatorajaSkins();
     bool found=false;
     for(const auto& slot:lr2ScreenSlots()) {
+        // The bundled beatoraja skin wins for every screen it covers, including skin select and course result.
+        if(const auto bundled=own.find(static_cast<int>(slot.type));bundled!=own.end()) {
+            found=true;
+            if(assignSkins&&slot.file->empty()) {
+                *slot.file=bundled->second;
+                writeLr2IniPath(slot.iniKey,*slot.file);
+            }
+            continue;
+        }
         // Only the game's own screens are set up unasked.
         if(static_cast<int>(slot.type)>static_cast<int>(soluthm::skin::lr2::ScreenType::Result))continue;
         const auto type=[&](const auto& candidate){return candidate.header.type==static_cast<int>(slot.type);};

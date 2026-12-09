@@ -451,6 +451,22 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
 
 // The controls held back by holdSelectControlsForLr2 return: under the LR2 scene once it covers them,
 // or on Soluthm's own select screen when the scene cannot draw.
+// A select skin draws the whole screen, so Soluthm's own hidden-files button must not stay on top of it:
+// it would take the clicks meant for the skin's buttons. Called every frame the skin is presented.
+bool gHiddenSongsHiddenBySkin{};
+void hideHiddenSongsUnderSkin() {
+    gHiddenSongsHiddenBySkin=true;
+    if(gHiddenSongs&&IsWindowVisible(gHiddenSongs))ShowWindow(gHiddenSongs,SW_HIDE);
+}
+// Brings the button back once no select skin is in use (the skin was cleared or failed to load). A skin that is only
+// between two presentations, such as after a play, keeps it hidden.
+void restoreHiddenSongsWithoutSkin() {
+    if(!gHiddenSongsHiddenBySkin||gLr2SelectActive)return;
+    if((!gLr2SelectFile.empty()||!gLr2SelectRuntimeFile.empty())&&!gLr2SelectGpuFailed)return;
+    gHiddenSongsHiddenBySkin=false;
+    updateHiddenSongsVisibility();
+}
+
 void releaseLr2SelectControls() {
     if(!gLr2SelectControlsHeld)return;
     gLr2SelectControlsHeld=false;
@@ -888,6 +904,7 @@ bool presentBeatorajaSelect(int width,int height) {
 
 bool presentLr2Select(int width,int height) {
     using namespace soluthm::skin::lr2;
+    restoreHiddenSongsWithoutSkin();
     if(gLr2SelectFile.empty()&&gLr2SelectRuntimeFile.empty()){releaseLr2SelectControls();return false;}
     // The owned settings window blocks input while the LR2 select scene stays visible behind it.
     if(gPlaying||gShowingResult||gLoading||gStartupSplash||gSongInfoVisible||
@@ -957,6 +974,7 @@ bool presentLr2Select(int width,int height) {
             gCompositionPresenter.reset();
         }
         if(!gLr2SelectActive||gCompositionPresenter.showing())releaseLr2SelectControls();
+        if(gLr2SelectActive)hideHiddenSongsUnderSkin();
         return gLr2SelectActive;
     }
     if(!gLr2SelectAttempted) {
@@ -983,6 +1001,7 @@ bool presentLr2Select(int width,int height) {
         gLr2RuntimeErrors[static_cast<std::size_t>(ScreenType::Select)].clear();
     }
     if(!gLr2SelectActive||gCompositionPresenter.showing())releaseLr2SelectControls();
+    if(gLr2SelectActive)hideHiddenSongsUnderSkin();
     return gLr2SelectActive;
 }
 
