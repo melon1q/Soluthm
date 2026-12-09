@@ -214,7 +214,7 @@ STATE_BUTTONS = {
     "random": ("RAN", ["OFF", "MIRROR", "RANDOM", "R-RANDOM", "S-RANDOM", "SPIRAL", "H-RANDOM", "ALL-SCR", "RAND-EX", "S-RAND-EX"]),
 }
 # Option windows. The host opens panel 1 on START, 2 on SELECT, 3 on both, and on buttons 1-3 (a second press closes).
-OPT_W, OPT_H = 300, 44
+OPT_W, OPT_H = 480, 64  # the full-screen option windows use large pills, packed in options.png
 PANEL_BTN = (136, 40)
 ON_OFF = ["OFF", "ON"]
 PANELS = {
@@ -244,16 +244,17 @@ TABS = [(170, "7KEY PLAY"), (171, "5KEY PLAY"), (172, "14KEY PLAY"), (173, "10KE
         (175, "MUSIC SELECT"), (176, "DECIDE"), (177, "RESULT"), (178, "KEY CONFIG"), (179, "SKIN SELECT"), (185, "COURSE RESULT")]
 
 
-def pill(w, h, label, value=None, fill=(28, 28, 28), edge=EDGE, text_color=TEXT):
+def pill(w, h, label, value=None, fill=(28, 28, 28), edge=EDGE, text_color=TEXT, sizes=(15, 20)):
     def paint(d, s):
         d.rounded_rectangle([0, 0, w * s - 1, h * s - 1], 9 * s, fill=fill + (245,), outline=edge + (255,), width=2 * s)
     img = smooth((w, h), paint)
     d = ImageDraw.Draw(img)
     if value is None:
-        d.text((w / 2, h / 2), label, font=font(20), fill=text_color + (255,), anchor="mm")
+        d.text((w / 2, h / 2), label, font=font(sizes[1]), fill=text_color + (255,), anchor="mm")
     else:
-        d.text((14, h / 2), label, font=font(15), fill=DIM + (255,), anchor="lm")
-        d.text((w - 14, h / 2), value, font=font(20), fill=text_color + (255,), anchor="rm")
+        pad = 14 if h < 50 else 24
+        d.text((pad, h / 2), label, font=font(sizes[0]), fill=DIM + (255,), anchor="lm")
+        d.text((w - pad, h / 2), value, font=font(sizes[1]), fill=text_color + (255,), anchor="rm")
     return img
 
 
@@ -266,19 +267,13 @@ def make_buttons():
     for key, (prefix, values) in STATE_BUTTONS.items():
         for index, value in enumerate(values):
             rows.append((("state", key, index), pill(PILL_W, PILL_H, prefix, value)))
-    for n, panel in PANELS.items():
-        for key, label, _ref, values in panel[4]:
-            for index, value in enumerate(values):
-                rows.append((("opt", key, index), pill(OPT_W, OPT_H, label, value)))
     for index, (label, *_rest) in enumerate(REPLAYS):
         rows.append((("replay", index, 1), pill(REPLAY_W, REPLAY_H, label)))
         rows.append((("replay", index, 2), pill(REPLAY_W, REPLAY_H, label, fill=(32, 92, 150), edge=ACCENT)))
         rows.append((("replay", index, 0), pill(REPLAY_W, REPLAY_H, label, fill=(18, 18, 18), edge=(50, 50, 50), text_color=(90, 90, 90))))
-    rows.append((("judgetiming", 0, 0), pill(OPT_W, OPT_H, "JUDGE TIMING", "")))
     for n, name in ((1, PANELS[1][3]), (2, PANELS[2][3]), (3, PANEL3[3])):
         rows.append((("panelbtn", n, 0), pill(*PANEL_BTN, name)))
         rows.append((("panelbtn", n, 1), pill(*PANEL_BTN, name, fill=(32, 92, 150), edge=ACCENT)))
-    rows.append((("close", 0, 0), pill(OPT_W, OPT_H, "CLOSE")))
     for ref, label in TABS:
         rows.append((("tab", ref, 0), pill(300, 44, label)))
         rows.append((("tab", ref, 1), pill(300, 44, label, fill=(32, 92, 150), edge=ACCENT)))
@@ -290,6 +285,25 @@ def make_buttons():
         sheet.paste(image, (x, y))
         BUTTONS[key] = (x, y, image.size[0], image.size[1])
     sheet.save(IMG / "buttons.png", optimize=True)
+
+
+OPTIONS = {}  # ("opt", name, value) / "judge" / "close" -> box in options.png
+
+
+def make_options():
+    """Large pills for the full-screen option windows, one per option value, in a single column."""
+    rows = []
+    for panel in PANELS.values():
+        for name, label, _ref, values in panel[4]:
+            for index, value in enumerate(values):
+                rows.append((("opt", name, index), pill(OPT_W, OPT_H, label, value, sizes=(22, 30))))
+    rows.append(("judge", pill(OPT_W, OPT_H, "JUDGE TIMING", "", sizes=(22, 30))))
+    rows.append(("close", pill(OPT_W, OPT_H, "CLOSE", sizes=(22, 30), fill=(32, 92, 150), edge=ACCENT)))
+    sheet = Image.new("RGBA", (OPT_W, OPT_H * len(rows)), (0, 0, 0, 0))
+    for n, (key, image) in enumerate(rows):
+        sheet.paste(image, (0, n * OPT_H))
+        OPTIONS[key] = (0, n * OPT_H, OPT_W, OPT_H)
+    sheet.save(IMG / "options.png", optimize=True)
 
 
 UI = {}
@@ -770,27 +784,32 @@ def option_panels(sk: Skin):
         sk.place(f"pn-{n}-on", x, 28, *PANEL_BTN, op=[20 + n])
 
     def frame(n, title, key, hint):
-        win(n, sk.black, 52, 178, 656, 496, target=250)
-        win(n, sk.box, 52, 178, 656, 3, ACCENT)
-        sk.text(f"pt{n}", 30, const=title)
-        sk.text(f"pk{n}", 20, const=key, align=2)
-        sk.text(f"ph{n}", 20, const=hint)
-        win(n, sk.label, f"pt{n}", 72, 192, 420, 40, ACCENT)
-        win(n, sk.label, f"pk{n}", 488, 200, 200, 28, DIM)
-        win(n, sk.label, f"ph{n}", 68, 574, 620, 26, DIM)
-        sk.image(f"pc{n}", "buttons.png", BUTTONS[("close", 0, 0)], act=n)
-        win(n, sk.place, f"pc{n}", 230, 620, OPT_W, OPT_H)
+        # Fills the whole screen. The first element is a button too: a click on the empty part closes the window,
+        # so it cannot reach the song list underneath.
+        sk.image(f"pbg{n}", "bg.png", act=n)
+        win(n, sk.place, f"pbg{n}", 0, 0, W, H)
+        win(n, sk.box, 0, 0, W, 4, ACCENT)
+        sk.text(f"pt{n}", 64, const=title)
+        sk.text(f"pk{n}", 28, const=key, align=2)
+        sk.text(f"ph{n}", 24, const=hint)
+        win(n, sk.label, f"pt{n}", 200, 48, 900, 80, ACCENT)
+        win(n, sk.label, f"pk{n}", 1320, 76, 400, 40, DIM)
+        win(n, sk.box, 200, 140, 1520, 2, EDGE)
+        win(n, sk.label, f"ph{n}", 200, 836, 1520, 32, DIM)
+        win(n, sk.label, "t-title", 200, 980, 1520, 46, TEXT)
+        sk.image(f"pc{n}", "options.png", OPTIONS["close"], act=n)
+        win(n, sk.place, f"pc{n}", 720, 900, OPT_W, OPT_H)
 
     def cell(index):
-        return 68 + (index % 2) * 324, 232 + (index // 2) * 48
+        return 200 + (index % 3) * 520, 190 + (index // 3) * 86
 
     # One imageset per option, placed in every window that lists it.
     for n, panel in PANELS.items():
         for name, label, ref, values in panel[4]:
-            cells = [sk.image(f"o-{name}-{v}", "buttons.png", BUTTONS[("opt", name, v)]) for v in range(len(values))]
+            cells = [sk.image(f"o-{name}-{v}", "options.png", OPTIONS[("opt", name, v)]) for v in range(len(values))]
             sk.imageset(f"o-{name}", ref, cells, act=ref)
-    sk.image("o-judge", "buttons.png", BUTTONS[("judgetiming", 0, 0)], act=74)
-    signed = sk.value("o-judge-ms", "digits-sg.png", (16, 24), ref=12, digit=3, align=0, cells=24)
+    sk.image("o-judge", "options.png", OPTIONS["judge"], act=74)
+    signed = sk.value("o-judge-ms", "digits-sg.png", (24, 34), ref=12, digit=3, align=0, cells=24)
 
     for n, (title, key, hint, _name, items) in PANELS.items():
         frame(n, title, key, hint)
@@ -803,7 +822,7 @@ def option_panels(sk: Skin):
         win(3, sk.place, f"o-{name}", *cell(index), OPT_W, OPT_H)
     x, t = cell(len(names))
     win(3, sk.place, "o-judge", x, t, OPT_W, OPT_H)
-    win(3, sk.place, signed, x + OPT_W - 14 - 4 * 16, t + 10, 16, 24, WHITE)
+    win(3, sk.place, signed, x + OPT_W - 24 - 4 * 24, t + (OPT_H - 34) // 2, 24, 34, WHITE)
 
 
 def replay_strip(sk: Skin):
@@ -947,7 +966,7 @@ def main():
     make_digits("digits-s.png", 16, 24)
     make_digits("digits-m.png", 24, 34)
     make_digits("digits-l.png", 44, 64)
-    make_signed_digits("digits-sg.png", 16, 24)
+    make_signed_digits("digits-sg.png", 24, 34)
     make_notes()
     make_judge()
     make_gauge()
@@ -955,6 +974,7 @@ def main():
     make_glow()
     make_beam()
     make_buttons()
+    make_options()
     make_ui()
     for mode in range(5):
         build_play(mode)
