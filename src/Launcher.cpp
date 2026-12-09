@@ -93,6 +93,7 @@ bool save(){
         if(f.numeric&&!validSkinNumber(value,f.minimum,f.maximum)){
             message(L"Check the numeric ranges in Skin and Player.");return false;
         }
+        if(f.folder&&!value.empty()){std::error_code ec;if(!std::filesystem::is_directory(std::filesystem::path(value),ec)){message(L"BGM / Sounds folder does not exist: "+value);return false;}}
         if(value!=f.baseline)changes.push_back({f.section,f.key,f.baseline,std::move(value)});
     }
     for(size_t i=0;i<slotState.size();++i){
@@ -158,6 +159,7 @@ case WM_CREATE:{window=hwnd;launcherFont=CreateFontW(-scaled(16),0,0,0,FW_NORMAL
     int x=35;for(auto [text,id]:{std::pair{L"Add",31},{L"Remove",32},{L"Edit",35},{L"Rescan",33},{L"Rescan All",34}}){control(L"BUTTON",text,x,355,158,35,id,songsPage,WS_TABSTOP);x+=168;}refreshRoots();
     // [Skin] LR2 and beatoraja skins.
     createSkinSettings();
+    createSongSoundSettings();
     // [Others] display, BGA, audio and update.
     sectionHeader(othersPage,L"DISPLAY",35,52);
     labelAt(L"Monitor",35,90,115,othersPage);monitorChoice=choice(150,85,10,othersPage,285);

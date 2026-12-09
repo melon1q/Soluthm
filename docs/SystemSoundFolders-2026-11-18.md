@@ -43,3 +43,7 @@ LR2는 `LR2files/Sound` 아래 사운드 세트 정의 파일로 이벤트별 �
 ## 검증
 
 `BmsSystemSoundTests`: 이름표, 확장자 순서, 세트 탐색, 대체 순서, ini 저장/불러오기(한글 · 일본어 경로, 비우기). `BmsAudioTests --selection-policy`: 파일이 없는 폴더를 지정해도 선곡 BGM · decide가 무음으로 남는지. 실제 소리 청취 검증은 하지 않았다.
+
+## 런처 Songs 탭 (2026-12-09)
+
+런처 **Songs** 탭 아래쪽의 "BGM folder" / "Sounds folder" 행에서 같은 두 값(`[Sound] SystemBgmFolder`, `SystemSoundFolder`)을 직접 입력하거나 Browse로 고르고 Clear로 비울 수 있다. 이전에 Skin 탭에 있던 "BGM Path / Sound Path (LR2)" 행을 옮긴 것이라 키는 같고 게임 쪽 변경은 없다. Apply 때 새로 바꾼 경로가 폴더가 아니면 저장을 거부한다(이미 저장돼 있던 값은 그대로 둔다). 비워 두면 기존 내장 소리를 쓴다.
