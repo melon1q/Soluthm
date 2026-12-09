@@ -352,6 +352,10 @@ class Skin:
         if color:
             frame.update(r=color[0], g=color[1], b=color[2])
         dst = [{"time": 0, **frame}] + (frames or [])
+        # beatoraja reads a missing "loop" as 0, which restarts the animation after its last key: a fade would
+        # replay for ever. Looping at the last key holds the final state.
+        if frames:
+            extra.setdefault("loop", max(f["time"] for f in dst))
         self.d["destination"].append({"id": ident, "dst": dst, **extra})
 
     def box(self, x, t, w, h, color, a=255, **extra):
