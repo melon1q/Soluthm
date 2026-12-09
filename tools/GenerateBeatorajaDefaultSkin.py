@@ -219,7 +219,7 @@ OPT_W, OPT_H = 480, 64  # the full-screen option windows use large pills, packed
 PANEL_BTN = (136, 40)
 ON_OFF = ["OFF", "ON"]
 PANELS = {
-    1: ("PLAY OPTION", "START", "LEFT CLICK: NEXT    RIGHT CLICK: PREVIOUS", "OPTION", [
+    1: ("PLAY OPTION", "START", "OPTION", [
         ("arr1", "ARRANGE 1P", 42, STATE_BUTTONS["random"][1]),
         ("arr2", "ARRANGE 2P", 43, STATE_BUTTONS["random"][1]),
         ("dp", "DP OPTION", 54, ["OFF", "FLIP", "BATTLE", "L-ASSIST"]),
@@ -229,7 +229,7 @@ PANELS = {
         ("cover", "LANE COVER", 330, ON_OFF),
         ("lift", "LIFT", 331, ON_OFF),
         ("hidden", "HIDDEN", 332, ON_OFF)]),
-    2: ("GAUGE ASSIST", "SELECT", "LEFT CLICK: NEXT    RIGHT CLICK: PREVIOUS", "ASSIST", [
+    2: ("GAUGE ASSIST", "SELECT", "ASSIST", [
         ("shift", "GAUGE SHIFT", 78, ["OFF", "CONTINUE", "TO GROOVE", "BEST CLEAR", "SELECT UNDER"]),
         ("floor", "SHIFT FLOOR", 341, ["ASSIST", "EASY", "NORMAL"]),
         ("judge", "AUTO JUDGE", 75, ["OFF", "SUGGEST", "REALTIME"])]),
@@ -239,7 +239,7 @@ REPLAYS = [("BEST SCORE", 19, 196, 197, 1205), ("LATEST", 316, 1196, 1197, 1206)
            ("MAX COMBO", 318, 1202, 1203, 1208)]
 REPLAY_W, REPLAY_H = 164, 36
 # Panel 3 (START + SELECT, the 5 key) lists every option of panels 1 and 2, plus the judge timing.
-PANEL3 = ("SUB OPTION", "START + SELECT", "LEFT CLICK: NEXT    RIGHT CLICK: PREVIOUS", "SUB")
+PANEL3 = ("SUB OPTION", "START + SELECT", "SUB")
 ACTION_BUTTONS = ["PLAY", "AUTO PLAY", "PRACTICE", "KEY CONFIG", "SKIN", "IR"]
 TABS = [(170, "7KEY PLAY"), (171, "5KEY PLAY"), (172, "14KEY PLAY"), (173, "10KEY PLAY"), (174, "9KEY PLAY"),
         (175, "MUSIC SELECT"), (176, "DECIDE"), (177, "RESULT"), (178, "KEY CONFIG"), (179, "SKIN SELECT"), (185, "COURSE RESULT")]
@@ -270,7 +270,7 @@ def make_buttons():
         rows.append((("replay", index, 1), pill(REPLAY_W, REPLAY_H, label)))
         rows.append((("replay", index, 2), pill(REPLAY_W, REPLAY_H, label, fill=LIT, edge=LIT_EDGE)))
         rows.append((("replay", index, 0), pill(REPLAY_W, REPLAY_H, label, fill=(18, 18, 18), edge=(50, 50, 50), text_color=(90, 90, 90))))
-    for n, name in ((1, PANELS[1][3]), (2, PANELS[2][3]), (3, PANEL3[3])):
+    for n, name in ((1, PANELS[1][2]), (2, PANELS[2][2]), (3, PANEL3[2])):
         rows.append((("panelbtn", n, 0), pill(*PANEL_BTN, name)))
         rows.append((("panelbtn", n, 1), pill(*PANEL_BTN, name, fill=LIT, edge=LIT_EDGE)))
     for ref, label in TABS:
@@ -293,7 +293,7 @@ def make_options():
     """Large pills for the full-screen option windows, one per option value, in a single column."""
     rows = []
     for panel in PANELS.values():
-        for name, label, _ref, values in panel[4]:
+        for name, label, _ref, values in panel[3]:
             for index, value in enumerate(values):
                 rows.append((("opt", name, index), pill(OPT_W, OPT_H, label, value, sizes=(22, 30))))
     rows.append(("judge", pill(OPT_W, OPT_H, "JUDGE TIMING", "", sizes=(22, 30))))
@@ -775,25 +775,23 @@ def option_panels(sk: Skin):
         ops = kw.pop("op", []) + [20 + n]
         fn(*args, a=0, frames=[{"time": 120, "a": target}], op=ops, timer=20 + n, **kw)
 
-    for n, name in ((1, PANELS[1][3]), (2, PANELS[2][3]), (3, "SUB")):
+    for n, name in ((1, PANELS[1][2]), (2, PANELS[2][2]), (3, "SUB")):
         x = 292 + (n - 1) * 144
         sk.image(f"pn-{n}", "buttons.png", BUTTONS[("panelbtn", n, 0)], act=n)
         sk.place(f"pn-{n}", x, 28, *PANEL_BTN)
         sk.image(f"pn-{n}-on", "buttons.png", BUTTONS[("panelbtn", n, 1)], act=n)
         sk.place(f"pn-{n}-on", x, 28, *PANEL_BTN, op=[20 + n])
 
-    def frame(n, title, key, hint):
+    def frame(n, title, key):
         # Fills the whole screen. The first element is a button too: a click on the empty part closes the window,
         # so it cannot reach the song list underneath.
         sk.image(f"pbg{n}", "bg.png", act=n)
         win(n, sk.place, f"pbg{n}", 0, 0, W, H)
         sk.text(f"pt{n}", 64, const=title)
         sk.text(f"pk{n}", 28, const=key, align=2)
-        sk.text(f"ph{n}", 24, const=hint)
         win(n, sk.label, f"pt{n}", 200, 48, 900, 80, ACCENT)
         win(n, sk.label, f"pk{n}", 1320, 76, 400, 40, DIM)
         win(n, sk.box, 200, 140, 1520, 2, EDGE)
-        win(n, sk.label, f"ph{n}", 200, 836, 1520, 32, DIM)
         win(n, sk.label, "t-title", 200, 980, 1520, 46, TEXT)
         sk.image(f"pc{n}", "options.png", OPTIONS["close"], act=n)
         win(n, sk.place, f"pc{n}", 720, 900, OPT_W, OPT_H)
@@ -803,19 +801,19 @@ def option_panels(sk: Skin):
 
     # One imageset per option, placed in every window that lists it.
     for n, panel in PANELS.items():
-        for name, label, ref, values in panel[4]:
+        for name, label, ref, values in panel[3]:
             cells = [sk.image(f"o-{name}-{v}", "options.png", OPTIONS[("opt", name, v)]) for v in range(len(values))]
             sk.imageset(f"o-{name}", ref, cells, act=ref)
     sk.image("o-judge", "options.png", OPTIONS["judge"], act=74)
     signed = sk.value("o-judge-ms", "digits-sg.png", (24, 34), ref=12, digit=3, align=0, cells=24)
 
-    for n, (title, key, hint, _name, items) in PANELS.items():
-        frame(n, title, key, hint)
+    for n, (title, key, _name, items) in PANELS.items():
+        frame(n, title, key)
         for index, (name, *_rest) in enumerate(items):
             win(n, sk.place, f"o-{name}", *cell(index), OPT_W, OPT_H)
-    title, key, hint, _name = PANEL3
-    frame(3, title, key, hint)
-    names = [item[0] for n in (1, 2) for item in PANELS[n][4]]
+    title, key, _name = PANEL3
+    frame(3, title, key)
+    names = [item[0] for n in (1, 2) for item in PANELS[n][3]]
     for index, name in enumerate(names):
         win(3, sk.place, f"o-{name}", *cell(index), OPT_W, OPT_H)
     x, t = cell(len(names))
