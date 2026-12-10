@@ -1347,8 +1347,14 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 }
             }
         };
+        // Where each root id's last placement ends, for the soluthm block's "after".
+        std::map<std::wstring, std::size_t> rootEnds;
+        std::wstring placing;
+        const auto closeRoot = [&] { if (!placing.empty()) rootEnds[placing] = destinations.size(); };
         for(const auto& parent:root[L"destination"].array){
+            closeRoot();
             if(destinations.size()>=limits.elements)break;
+            placing = key(parent[L"id"]);
             if (target == ScreenKind::Select && songlist.type == T::Object && !key(songlist[L"id"]).empty() &&
                 key(parent[L"id"]) == key(songlist[L"id"])) { expandSonglist(); continue; }
             const auto found=judges.find(key(parent[L"id"]));
@@ -1385,12 +1391,23 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             }
             ++judgeGroup;
         }
-        // The block's placements go above every root one.
+        closeRoot();
+        // A block placement goes just above the last root placement named by "after", else above them all.
+        std::multimap<std::size_t, const J*> added;
         for (const auto& item : block[L"destination"].array) {
-            if (destinations.size() >= limits.elements) break;
-            Destination entry{item};
+            if (destinations.size() + added.size() >= limits.elements) break;
+            const auto after = key(item[L"after"]);
+            const auto at = rootEnds.find(after);
+            if (!after.empty() && at == rootEnds.end())
+                notes.push_back(utf8(key(item[L"id"])) + ": no root placement to draw after: " + utf8(after));
+            added.emplace(at == rootEnds.end() ? destinations.size() : at->second, &item);
+        }
+        // From the back, so earlier positions stay valid; equal positions keep the block's order.
+        for (auto it = added.end(); it != added.begin();) {
+            --it;
+            Destination entry{*it->second};
             entry.soluthm = true;
-            destinations.push_back(std::move(entry));
+            destinations.insert(destinations.begin() + static_cast<std::ptrdiff_t>(it->first), std::move(entry));
         }
         // A string that is not a number is a Soluthm name.
         const auto isName = [](const J& v) { return v.type == T::String && integer(v, INT_MIN) == INT_MIN; };

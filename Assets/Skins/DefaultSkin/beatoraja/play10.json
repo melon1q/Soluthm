@@ -3578,5 +3578,68 @@
     }
    ]
   }
- ]
+ ],
+ "soluthm": {
+  "version": 1,
+  "image": [],
+  "value": [],
+  "text": [
+   {
+    "id": "sm-limit-head",
+    "size": 20,
+    "align": 0,
+    "overflow": 2,
+    "constantText": "ACCURACY LIMIT"
+   },
+   {
+    "id": "sm-limit",
+    "size": 22,
+    "align": 0,
+    "overflow": 2,
+    "ref": "play.accuracyLimitText"
+   }
+  ],
+  "destination": [
+   {
+    "id": "sm-limit-head",
+    "dst": [
+     {
+      "time": 0,
+      "x": 876,
+      "y": 100,
+      "w": 180,
+      "h": 24,
+      "a": 255,
+      "r": 150,
+      "g": 150,
+      "b": 150
+     }
+    ],
+    "op": [
+     "play.accuracyLimitActive"
+    ],
+    "after": "artist"
+   },
+   {
+    "id": "sm-limit",
+    "dst": [
+     {
+      "time": 0,
+      "x": 1066,
+      "y": 98,
+      "w": 300,
+      "h": 28,
+      "a": 255,
+      "r": 255,
+      "g": 214,
+      "b": 80
+     }
+    ],
+    "op": [
+     "play.accuracyLimitActive"
+    ],
+    "after": "artist"
+   }
+  ]
+ }
 }

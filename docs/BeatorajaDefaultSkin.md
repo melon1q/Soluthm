@@ -29,12 +29,14 @@ START(키보드 Q), SELECT(W)를 누르고 있는 동안, 또는 둘을 함께 �
 | 패널 | 열기 | 내용 |
 |---|---|---|
 | 1 PLAY OPTION | START | 1P·2P 배치, DP 옵션, 게이지, HS FIX, BGA, 레인 커버·리프트·히든 |
-| 2 GAUGE ASSIST | SELECT | 게이지 자동 전환, 전환 하한, 자동 판정 조정 |
+| 2 GAUGE ASSIST | SELECT | 게이지 자동 전환, 전환 하한, 자동 판정 조정, 정확도 제한 |
 | 3 SUB OPTION | START + SELECT (숫자 5 키) | 패널 1·2의 모든 항목과 판정 타이밍(ms, 음수 표시) |
 
 리플레이 4칸(최고 점수·최근·최소 미스·최대 콤보)은 창이 아니라 선곡 화면 왼쪽 아래에 항상 표시된다. 저장된 칸은 눌러 볼 수 있고, 없는 칸은 흐리게, 다음에 볼 칸은 강조해서 보여 준다.
 
 값 버튼은 왼쪽 클릭이 다음 값, 오른쪽 클릭이 이전 값이다.
+
+정확도 제한 버튼과 플레이 화면의 `ACCURACY LIMIT` 표시(제한이 걸리는 플레이에서만)는 `soluthm` 블록에 있다([SoluthmSkinExtension-v1-draft.md](SoluthmSkinExtension-v1-draft.md)). 원본 beatoraja에는 나타나지 않는다.
 
 ## 적용 방식
 

@@ -16,6 +16,7 @@ All beatoraja coordinates have a bottom-left origin; top() converts from the top
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 import shutil
@@ -297,6 +298,7 @@ def make_options():
             for index, value in enumerate(values):
                 rows.append((("opt", name, index), pill(OPT_W, OPT_H, label, value, sizes=(22, 30))))
     rows.append(("judge", pill(OPT_W, OPT_H, "JUDGE TIMING", "", sizes=(22, 30))))
+    rows.append(("limit", pill(OPT_W, OPT_H, "ACCURACY LIMIT", "", sizes=(22, 30))))
     rows.append(("close", pill(OPT_W, OPT_H, "CLOSE", sizes=(22, 30))))
     sheet = Image.new("RGBA", (OPT_W, OPT_H * len(rows)), (0, 0, 0, 0))
     for n, (key, image) in enumerate(rows):
@@ -399,6 +401,22 @@ class Skin:
         align = next(d["align"] for d in self.d["text"] if d["id"] == ident)
         anchor = x + (w / 2 if align == 1 else w if align == 2 else 0)
         self.place(ident, anchor, t, w, h, color, **extra)
+
+    @contextlib.contextmanager
+    def soluthm(self, after=None):
+        """Definitions and placements made inside go to the "soluthm" block (docs/SoluthmSkinExtension-v1-draft.md),
+        which only this player reads. after: the root id they are drawn just above; on top without one."""
+        block = self.d.setdefault("soluthm", {"version": 1, "image": [], "value": [], "text": [], "destination": []})
+        root = {key: self.d[key] for key in ("image", "value", "text", "destination")}
+        start = len(block["destination"])
+        self.d.update({key: block[key] for key in root})
+        try:
+            yield
+        finally:
+            self.d.update(root)
+            if after is not None:
+                for entry in block["destination"][start:]:
+                    entry["after"] = after
 
     def save(self, name: str):
         text = json.dumps(self.d, ensure_ascii=False, indent=1)
@@ -658,6 +676,14 @@ def build_play(mode: int):
     sk.label("colon", xs[2] + 34, ya + 146, 12, 26, WHITE)
     sk.place(small(164, 2, 0, zeropadding=1), xs[2] + 46, ya + 148, 16, 24, WHITE)
 
+    # The accuracy limit, while it can restart this play. Under the scene fades like the rest of the panel.
+    with sk.soluthm(after="artist"):
+        sk.text("sm-limit-head", 20, const="ACCURACY LIMIT")
+        sk.text("sm-limit", 22, ref="play.accuracyLimitText")
+        shown = {"op": ["play.accuracyLimitActive"]}
+        sk.label("sm-limit-head", xs[0], ya + 198, 180, 24, DIM, **shown)
+        sk.label("sm-limit", xs[0] + 190, ya + 196, 300, 28, YELLOW, **shown)
+
     # Scene fades: fade in at the start, clear fade (timer 2) and fail shutter (timer 3)
     fade_in(sk, 350)
     sk.black(0, 0, W, H, 0, timer=2, frames=[{"time": 700, "a": 255}])
@@ -808,6 +834,16 @@ def option_panels(sk: Skin):
     x, t = cell(len(names))
     win(3, sk.place, "o-judge", x, t, OPT_W, OPT_H)
     win(3, sk.place, signed, x + OPT_W - 24 - 4 * 24, t + (OPT_H - 34) // 2, 24, 34, WHITE)
+
+    # Accuracy limit (this player only): the next free cell of the GAUGE ASSIST and SUB OPTION windows.
+    # A pill that cycles the setting, with the current one written on its right.
+    with sk.soluthm():
+        sk.image("sm-limit", "options.png", OPTIONS["limit"], act="accuracyLimit")
+        sk.text("sm-limit-value", 30, ref="select.accuracyLimitText", align=2)
+        for n, index in ((2, len(PANELS[2][3])), (3, len(names) + 1)):
+            x, t = cell(index)
+            win(n, sk.place, "sm-limit", x, t, OPT_W, OPT_H)
+            win(n, sk.label, "sm-limit-value", x + 220, t + 14, OPT_W - 244, 36, WHITE)
 
 
 def replay_strip(sk: Skin):

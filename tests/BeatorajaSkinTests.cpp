@@ -700,6 +700,20 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
             const auto newer = beatoraja::convert(root / L"soluthm.json");
             check(newer.loaded && newer.loaded.package->screens.at(ScreenKind::Play).elements.size() == 1, "newer block ignored");
 
+            write(root / L"soluthm-after.json", R"({
+  "type": 0, "w": 1280, "h": 720,
+  "source": [{"id": 0, "path": "parts/frame-a.png"}],
+  "image": [{"id": "low", "src": 0, "x": 0, "y": 0, "w": 8, "h": 4}, {"id": "high", "src": 0, "x": 0, "y": 0, "w": 8, "h": 4}],
+  "destination": [{"id": "low", "dst": [{"x": 0, "y": 0, "w": 10, "h": 10}]}, {"id": "high", "dst": [{"x": 0, "y": 0, "w": 10, "h": 10}]}],
+  "soluthm": {"version": 1,
+    "text": [{"id": "label", "size": 24, "ref": "play.accuracyLimitText"}],
+    "destination": [{"id": "label", "after": "low", "dst": [{"x": 0, "y": 0, "w": 100, "h": 20}]}]}
+})");
+            const auto ordered = beatoraja::convert(root / L"soluthm-after.json");
+            check(ordered.loaded && ordered.loaded.package->screens.at(ScreenKind::Play).elements.size() == 3 &&
+                ordered.loaded.package->screens.at(ScreenKind::Play).elements[1].binding == "play.accuracyLimitText",
+                "block placement drawn after a root one");
+
             write(root / L"soluthm-select.json", R"({
   "type": 5, "w": 1280, "h": 720,
   "source": [{"id": 0, "path": "parts/frame-a.png"}],

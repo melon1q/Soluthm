@@ -1,7 +1,7 @@
 # Soluthm 전용 스킨 규격 초안 (beatoraja 확장)
 
 **상태: 1차 구현(판정 제한).** `soluthm` 블록의 `image`·`value`·`text`·`destination`, `value`·`text`의 이름 `ref`, 이름 `op`, 6절의 바인딩과 동작이 들어갔다.
-`after`, `imageset`과 그 이름 `ref`는 아직 없다. 블록의 배치는 항상 루트 배치 위(노트 위)에 그린다. 실행 중 표시 전환과 버튼 클릭은 게임 화면에서 확인하지 않았다.
+`imageset`과 그 이름 `ref`는 아직 없다. 실행 중 표시 전환과 버튼 클릭은 게임 화면에서 확인하지 않았다.
 작성일: 2026-12-10. beatoraja 스킨 전반의 지원 범위는 [BeatorajaSkinSupport.md](BeatorajaSkinSupport.md)를 본다.
 
 ## 1. 방향
@@ -52,7 +52,7 @@
 | --- | --- |
 | `version` | 필수 정수. 초안은 `1`. 없거나 지원 범위보다 크면 경고를 남기고 블록 전체를 무시한다 |
 | `image`, `value`, `text` (`imageset`은 미구현) | beatoraja와 같은 정의. `source`·`font`는 루트의 것을 쓴다. `id`는 루트 정의와 겹치면 안 된다 |
-| `destination` | beatoraja와 같은 배치. 루트 배치 위에 그린다. 노트·BGA는 놓을 수 없다. `after`(루트 배치 id)로 순서를 정하는 것은 미구현 |
+| `destination` | beatoraja와 같은 배치. `after`(루트 배치 id)가 있으면 그 id의 마지막 배치 바로 위에, 없으면 맨 위에 그린다. 노트·BGA는 놓을 수 없다 |
 
 루트 요소의 표시 조건을 블록에서 바꾸는 기능은 넣지 않는다. 구버전과 화면이 달라지기 때문이다.
 
