@@ -22,6 +22,7 @@
     -NoVideoNv12        upload BGA video as RGB again (NV12 GPU conversion is the default;
                         -VideoNv12 is accepted and keeps the default)
   Diagnostics
+    -ProfileRendering   record GPU timestamps, process GPU utilization and DXGI memory usage
     -RawStallClassifier with aligned pacing, keep the old loop-stall threshold (1.0x interval)
   Benchmark
     -NoInputBenchmark   every note MISS, keysounds at note time, BGA/notes rendered, no miss
@@ -44,6 +45,7 @@ param(
     [switch]$NoReadyWake,
     [switch]$VblankPacing,
     [switch]$RawStallClassifier,
+    [switch]$ProfileRendering,
     [switch]$BgaGpuScale,
     [switch]$VideoNv12,
     [switch]$NoVideoNv12,
@@ -55,8 +57,9 @@ param(
     [string]$Exe
 )
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $Exe) { $Exe = Join-Path $root 'build-rmlui-song-list\Release\BmsPlayer.exe' }
-if (-not (Test-Path $Exe)) { throw "BmsPlayer.exe not found: $Exe" }
+if (-not $Exe) { $Exe = Join-Path $root 'Build-Release\Release\Soluthm.exe' }
+if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "Soluthm executable not found: $Exe" }
+$Exe = (Resolve-Path -LiteralPath $Exe).Path
 $on = { param($value) if ($value) { '1' } else { '0' } }
 Remove-Item Env:SOLUTHM_VBLANK_PACING -ErrorAction SilentlyContinue
 $env:SOLUTHM_DIAG_VARIANT = $Variant
@@ -65,6 +68,7 @@ $env:SOLUTHM_CAP_VBLANK_PACING = & $on ($VblankPacing -or $CapPacing -eq 'On')
 $env:SOLUTHM_VSYNC_VBLANK_PACING = & $on ($VblankPacing -or $VsyncPacing)
 $env:SOLUTHM_VSYNC_READY_WAKE = & $on (-not $NoReadyWake)
 $env:SOLUTHM_ALIGNED_STALL_CLASSIFIER = & $on (-not $RawStallClassifier)
+$env:SOLUTHM_PROFILE_RENDERING = & $on $ProfileRendering
 $env:SOLUTHM_VBLANK_LEAD_US = "$VblankLeadUs"
 $env:SOLUTHM_FRAME_LATENCY = "$FrameLatency"
 $env:SOLUTHM_BGA_GPU_SCALE = & $on $BgaGpuScale
