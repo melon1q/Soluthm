@@ -11,6 +11,10 @@
 // model and then validated by SkinLoader::prepare, like any native package.
 // A 7KEY note set can supply lane geometry and note images; see docs/BeatorajaSkinSupport.md.
 namespace soluthm::skin::beatoraja {
+// "soluthm" block extension (docs/SoluthmSkinExtension-v1-draft.md): the version this build reads, and the
+// select button id of each named action. Negative, because a plain beatoraja "act" is clamped to 0 or more.
+inline constexpr int soluthmExtensionVersion = 1;
+inline constexpr int soluthmAccuracyLimitAction = -100;
 // Lenient text cleanup for libGDX-style JSON: comments and trailing commas are removed.
 std::wstring sanitizeJson(const std::wstring& text);
 // Routes .luaskin files and JSON files with a Beatoraja destination to the converter.

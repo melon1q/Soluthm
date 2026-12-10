@@ -661,6 +661,66 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
                 check(again && again->options[0].selected == 0 && again->files[0].selected == 0 && again->offsets[0].values[1] == -7, "settings round-trip");
             }
         }
+        // soluthm block: names work there only, a bad name hides its element, root definitions stay.
+        {
+            std::string skin = R"({
+  "type": 0, "w": 1280, "h": 720,
+  "source": [{"id": 0, "path": "parts/frame-a.png"}],
+  "image": [{"id": "bg", "src": 0, "x": 0, "y": 0, "w": 8, "h": 4}],
+  "destination": [{"id": "bg", "op": ["play.accuracyLimitActive"], "dst": [{"x": 0, "y": 0, "w": 10, "h": 10}]}],
+  "soluthm": {"version": 1,
+    "image": [{"id": "bg", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4}],
+    "value": [{"id": "number", "ref": "play.accuracyLimit"}, {"id": "wrong", "ref": "play.accuracyLimitText"}],
+    "text": [{"id": "label", "size": 24, "ref": "play.accuracyLimitText"}],
+    "destination": [
+      {"id": "label", "op": ["play.accuracyLimitActive"], "dst": [{"x": 0, "y": 0, "w": 100, "h": 20}]},
+      {"id": "number", "op": ["!play.accuracyLimitActive"], "dst": [{"x": 0, "y": 0, "w": 100, "h": 20}]},
+      {"id": "wrong", "dst": [{"x": 0, "y": 0, "w": 100, "h": 20}]},
+      {"id": "bg", "op": ["play.noSuchName"], "dst": [{"x": 0, "y": 0, "w": 10, "h": 10}]}
+    ]}
+})";
+            write(root / L"soluthm.json", skin);
+            const auto extended = beatoraja::convert(root / L"soluthm.json");
+            check(bool(extended.loaded), "soluthm skin loads");
+            const auto& placed = extended.loaded.package->screens.at(ScreenKind::Play).elements;
+            check(placed.size() == 3 && placed[0].source && placed[0].source->width == 8 &&
+                placed[0].beatoraja->bindingConditions.empty(), "root image and placement unchanged");
+            check(placed[1].binding == "play.accuracyLimitText" &&
+                placed[1].beatoraja->bindingConditions == std::vector<std::string>{"play.accuracyLimitActive"} &&
+                placed[2].binding == "play.accuracyLimit" &&
+                placed[2].beatoraja->bindingConditions == std::vector<std::string>{"!play.accuracyLimitActive"},
+                "named refs and conditions");
+            const auto noted = [&](const char* text) {
+                for (const auto& note : extended.notes) if (note.find(text) != std::string::npos) return true;
+                return false;
+            };
+            check(noted("play.noSuchName") && noted("is not a number") && noted("already used"), "bad names reported");
+            skin.replace(skin.find("\"version\": 1"), 12, "\"version\": 2");
+            write(root / L"soluthm.json", skin);
+            const auto newer = beatoraja::convert(root / L"soluthm.json");
+            check(newer.loaded && newer.loaded.package->screens.at(ScreenKind::Play).elements.size() == 1, "newer block ignored");
+
+            write(root / L"soluthm-select.json", R"({
+  "type": 5, "w": 1280, "h": 720,
+  "source": [{"id": 0, "path": "parts/frame-a.png"}],
+  "destination": [],
+  "soluthm": {"version": 1,
+    "image": [{"id": "limit", "src": 0, "x": 0, "y": 0, "w": 8, "h": 4, "act": "accuracyLimit"}],
+    "destination": [{"id": "limit", "dst": [{"x": 0, "y": 0, "w": 40, "h": 20}]}]}
+})");
+            const auto button = beatoraja::convert(root / L"soluthm-select.json", {}, ScreenKind::Select);
+            check(button.loaded && button.loaded.package->screens.at(ScreenKind::Select).elements.size() == 1 &&
+                button.loaded.package->screens.at(ScreenKind::Select).elements[0].beatoraja->selectButton ==
+                    beatoraja::soluthmAccuracyLimitAction, "named select action");
+
+            write(root / L"soluthm.luaskin", R"(return { type = 0, w = 1280, h = 720, destination = {},
+  soluthm = { version = 1, text = { { id = "label", size = 24, ref = "play.accuracyLimitText" } },
+    destination = { { id = "label", op = { "play.accuracyLimitActive" }, dst = { { x = 0, y = 0, w = 100, h = 20 } } } } } })");
+            const auto lua = beatoraja::convert(root / L"soluthm.luaskin");
+            check(lua.loaded && lua.loaded.package->screens.at(ScreenKind::Play).elements.size() == 1 &&
+                lua.loaded.package->screens.at(ScreenKind::Play).elements[0].binding == "play.accuracyLimitText",
+                "soluthm block from a Lua skin");
+        }
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";
         return 0;
     } catch (const std::exception& e) {

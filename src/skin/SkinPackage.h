@@ -76,6 +76,8 @@ struct BeatorajaLayer {
     Kind kind{};
     std::vector<SkinAtlas> atlases;
     std::vector<int> conditions;
+    // soluthm block only: Boolean binding names that must all hold; a leading '!' negates one.
+    std::vector<std::string> bindingConditions;
     int ref=-1,variantFrames{},digits{},padding{},align{},blend{},judge=-1,judgeGroup=-1;
     int segments{},gaugeAnimation{},range{},cover{},direction{}; // direction: graph/slider angle
     int fill{}; // reserved solid image: 1 black (-110), 2 white (-111), 3 clear until the host fills it (-100 stagefile)

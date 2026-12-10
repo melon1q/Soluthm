@@ -1,7 +1,8 @@
 # Soluthm 전용 스킨 규격 초안 (beatoraja 확장)
 
-**상태: 제안. 아직 구현하지 않았다.** `soluthm` 블록, 이름 참조, 아래 새 바인딩·동작은 현재 구동기에 없다.
-작성일: 2026-12-10. 지금 동작하는 범위는 [BeatorajaSkinSupport.md](BeatorajaSkinSupport.md)를 본다.
+**상태: 1차 구현(판정 제한).** `soluthm` 블록의 `image`·`value`·`text`·`destination`, `value`·`text`의 이름 `ref`, 이름 `op`, 6절의 바인딩과 동작이 들어갔다.
+`after`, `imageset`과 그 이름 `ref`는 아직 없다. 블록의 배치는 항상 루트 배치 위(노트 위)에 그린다. 실행 중 표시 전환과 버튼 클릭은 게임 화면에서 확인하지 않았다.
+작성일: 2026-12-10. beatoraja 스킨 전반의 지원 범위는 [BeatorajaSkinSupport.md](BeatorajaSkinSupport.md)를 본다.
 
 ## 1. 방향
 
@@ -24,7 +25,7 @@
 | `op` | 0으로 읽어 **조건을 건너뛴다. 요소가 항상 보인다** |
 
 따라서 **이름은 `soluthm` 블록 안에서만 허용한다.** 구버전은 블록을 읽지 않으므로 전용 요소를 아예 그리지 않는다.
-표준 위치의 이름은 새 로더에서 오류 진단을 남기고 그 요소를 버린다.
+블록 밖의 이름은 해석하지 않는다. 블록 없는 기존 스킨의 동작을 바꾸지 않기 위해, 위 표의 처리를 그대로 둔다.
 
 ## 3. 블록 구조
 
@@ -50,8 +51,8 @@
 | 키 | 의미 |
 | --- | --- |
 | `version` | 필수 정수. 초안은 `1`. 없거나 지원 범위보다 크면 경고를 남기고 블록 전체를 무시한다 |
-| `image`, `imageset`, `value`, `text` | beatoraja와 같은 정의. `source`·`font`는 루트의 것을 쓴다. `id`는 루트 정의와 겹치면 안 된다 |
-| `destination` | beatoraja와 같은 배치. `after`(루트 배치 id)가 있으면 그 배치 바로 위에, 없으면 맨 위에 그린다 |
+| `image`, `value`, `text` (`imageset`은 미구현) | beatoraja와 같은 정의. `source`·`font`는 루트의 것을 쓴다. `id`는 루트 정의와 겹치면 안 된다 |
+| `destination` | beatoraja와 같은 배치. 루트 배치 위에 그린다. 노트·BGA는 놓을 수 없다. `after`(루트 배치 id)로 순서를 정하는 것은 미구현 |
 
 루트 요소의 표시 조건을 블록에서 바꾸는 기능은 넣지 않는다. 구버전과 화면이 달라지기 때문이다.
 
@@ -64,15 +65,15 @@
 | --- | --- | --- |
 | `value.ref` | Integer, Real | |
 | `text.ref` | String | |
-| `imageset.ref` | Integer, Boolean | 값이 변형 번호(Boolean은 0/1) |
+| `imageset.ref` | Integer, Boolean | 미구현. 값이 변형 번호(Boolean은 0/1) |
 | `destination.op` | Boolean | 앞에 `!`를 붙이면 부정. 배열의 조건은 모두 참이어야 한다. 표준 번호와 섞어 쓸 수 있다 |
-| `image.act`, `imageset.act` | 5절의 동작 이름 | 선곡 화면만 |
+| `image.act` | 5절의 동작 이름 | 선곡 화면만 |
 
 **모르는 이름, 화면에 맞지 않는 이름, 자료형이 틀린 이름의 `op`는 거짓이다.** 진단을 남긴다.
 지원 목록 밖의 번호 `op`를 참으로 보는 현재 규칙과 반대다. 번호 `op`의 규칙은 바꾸지 않는다.
 
 Lua `main_state.number()`·`text()`는 지금도 바인딩 이름을 받는다. 레지스트리에 이름을 추가하면 Lua에서도 조회할 수 있다.
-Lua 스킨이 반환한 표의 `soluthm` 키를 변환기가 그대로 읽는지는 확인이 필요하다.
+Lua 스킨이 반환한 표의 `soluthm` 키도 같은 규칙으로 읽는다.
 
 ## 5. 동작(`act`)
 
@@ -84,7 +85,7 @@ Lua 스킨이 반환한 표의 `soluthm` 키를 변환기가 그대로 읽는지
 
 기준 미만 판정이 나오면 곡을 자동으로 다시 시작하는 설정이다(`src/AccuracyLimit.h`).
 
-| 제안 이름 (모두 미구현) | 자료형 | 화면 | 값 |
+| 이름 | 자료형 | 화면 | 값 |
 | --- | --- | --- | --- |
 | `play.accuracyLimit` | Integer | 플레이 | 0 없음, 1 PGREAT 미만, 2 GREAT 미만, 3 GOOD 미만, 4 BAD 미만 |
 | `play.accuracyLimitText` | String | 플레이 | `accuracyLimitLabels`의 문구 |
