@@ -48,7 +48,7 @@ Under **SETTINGS > GAMEPLAY**, **BPM Guide** marks upcoming BPM changes and STOP
 
 ## Internet Ranking
 
-Connect to a self-hosted Soluthm IR server with a participant token. Press **F11** on song select to look up a chart or on the result screen to submit your score. See the [server and player guide (Korean)](docs/InternetRanking.md).
+Soluthm IR is self-hosted, and no server address is built into the download: you need one from an operator. Press **F11**, enter the HTTPS address and create an account or sign in (the password needs at least 15 characters). Use **F11** on song select to look up a chart, or on the result screen to submit your score; scores are never submitted automatically. Submitting a chart the server does not know sends the chart file to it for registration. See the [server and player guide (Korean)](tools/ir/cloudflare/README.md).
 
 ## Skins
 

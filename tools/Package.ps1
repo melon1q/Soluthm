@@ -31,8 +31,14 @@ $buildFiles = @(
     'Assets/startup-splash.png',
     'Assets/Licenses/FreeType-Licenses.txt', 'Assets/Licenses/FreeType.txt', 'Assets/Licenses/NVIDIA-NVAPI.txt',
     'Assets/Licenses/PL_MPEG.txt', 'Assets/Licenses/RmlUi-Containers.txt', 'Assets/Licenses/RmlUi.txt',
-    'Assets/Licenses/Signalsmith-Linear.txt', 'Assets/Licenses/Signalsmith-Stretch.txt', 'Assets/Licenses/Zlib.txt'
+    'Assets/Licenses/Signalsmith-Linear.txt', 'Assets/Licenses/Signalsmith-Stretch.txt', 'Assets/Licenses/Zlib.txt',
+    'Assets/Licenses/Lua.txt'
 )
+# License texts taken from the source tree: package path = source path.
+$licenseFiles = @{
+    'LICENSE.txt'                          = 'LICENSE'
+    'Assets/Licenses/beatoraja-GPL-3.0.txt' = 'docs/licenses/beatoraja-GPL-3.0.txt'
+}
 # Folders taken from the source tree (git-tracked, so no leftovers from local experiments).
 $sourceFolders = @('Assets/Fonts', 'Assets/Skins/DefaultSkin', 'Assets/Skins/Lr2Default')
 $uiFolder = 'Assets/UI'   # *.rml and *.rcss only
@@ -47,6 +53,9 @@ foreach ($relative in $sourceFolders + $uiFolder) {
     if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $relative) -PathType Container)) { throw "Missing source folder: $relative" }
 }
 if (-not (Test-Path -LiteralPath $readme -PathType Leaf)) { throw 'docs/BetaREADME.md is missing.' }
+foreach ($relative in $licenseFiles.Values) {
+    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $relative) -PathType Leaf)) { throw "Missing license file: $relative" }
+}
 
 # Refuse a stale build: every shipped exe must carry the version in src/AppVersion.h.
 foreach ($exe in @('Soluthm.exe', 'SoluthmLauncher.exe', 'Tools/Soluthm Skin Editor.exe')) {
@@ -102,6 +111,7 @@ Get-ChildItem -LiteralPath (Join-Path $projectRoot $uiFolder) -File |
     Where-Object { $_.Extension -in '.rml', '.rcss' } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $destination $uiFolder) }
 
+foreach ($entry in $licenseFiles.GetEnumerator()) { Copy-Relative $projectRoot $entry.Value $entry.Key }
 Copy-Item -LiteralPath $readme -Destination (Join-Path $destination 'README.txt')
 $utf8Bom = New-Object System.Text.UTF8Encoding $true
 New-Item -ItemType Directory -Path (Join-Path $destination 'Songs') | Out-Null
@@ -109,7 +119,7 @@ New-Item -ItemType Directory -Path (Join-Path $destination 'Songs') | Out-Null
     "Put your own BMS song folders here, or add a song folder from the game.`r`n", $utf8Bom)
 New-Item -ItemType Directory -Path (Join-Path $destination 'Theme') | Out-Null
 [IO.File]::WriteAllText((Join-Path $destination 'Theme/README.txt'),
-    "Put LR2 skin folders you own here (for example Theme/MySkin/...). They appear in the skin select screen.`r`n", $utf8Bom)
+    "Put LR2 or beatoraja skin folders you own here (for example Theme/MySkin/...). They appear in the skin select screen.`r`n", $utf8Bom)
 
 # Final guard against anything that must not ship.
 $skinDirs = @(Get-ChildItem -LiteralPath (Join-Path $destination 'Assets/Skins') -Directory | ForEach-Object Name)
