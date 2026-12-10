@@ -1066,6 +1066,15 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                                   L"text",L"judge",L"hiddenCover",L"liftCover",L"destination"})
             root.object[field] = includes.expand(root[field], file, true);
         root.object[L"note"] = includes.expand(root[L"note"], file, false);
+        // Soluthm extensions. Names are read only inside this block, so an older build draws none of it.
+        J block;
+        if (const auto& declared = root[L"soluthm"]; declared.type != T::Null) {
+            if (declared[L"version"].type == T::Number && integer(declared[L"version"]) == soluthmExtensionVersion) {
+                block = declared;
+                for (const auto* field : {L"image", L"value", L"text", L"destination"})
+                    block.object[field] = includes.expand(declared[field], file, true);
+            } else notes.push_back("soluthm block ignored: unsupported or missing version");
+        }
         std::map<std::wstring, std::wstring> pathDefaults;
         for (const auto& option : root[L"filepath"].array) {
             auto path = option[L"path"].string;
@@ -1135,6 +1144,20 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         for (const auto& item : root[L"text"].array) texts[key(item[L"id"])] = &item;
         for (const auto& item : root[L"imageset"].array) sets[key(item[L"id"])] = &item;
         for (const auto& item : root[L"judge"].array) judges[key(item[L"id"])] = &item;
+        std::set<const J*> soluthmDefs;
+        const std::pair<const wchar_t*, std::map<std::wstring, const J*>*> blockTables[] = {
+            {L"image", &images}, {L"value", &values}, {L"text", &texts}};
+        for (const auto& [field, table] : blockTables)
+            for (const auto& item : block[field].array) {
+                const auto id = key(item[L"id"]);
+                if (id.empty() || images.contains(id) || values.contains(id) || texts.contains(id) || sets.contains(id) ||
+                    judges.contains(id) || graphs.contains(id) || sliders.contains(id)) {
+                    notes.push_back(utf8(id) + ": soluthm definition id is empty or already used");
+                    continue;
+                }
+                (*table)[id] = &item;
+                soluthmDefs.insert(&item);
+            }
         std::map<std::wstring,std::pair<std::string,std::string>> fonts;
         for(const auto& font:root[L"font"].array){
             const auto id=key(font[L"id"]);
@@ -1259,7 +1282,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         };
         struct Destination {J fields;int grade=-1,group=-1;bool combo{},shift{};int parentDraw{};
             int barSlot=-1,barIndex=0;BeatorajaLayer::BarPart barPart{};unsigned barTextMask{};double barRestX{},barRestY{};
-            bool clickable{};};
+            bool clickable{},soluthm{};};
         std::vector<Destination> destinations;
         int judgeGroup=0;
         // Select songlist: its destination entry expands into one bar per slot (liston for the centre slot,
@@ -1324,8 +1347,14 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 }
             }
         };
+        // Where each root id's last placement ends, for the soluthm block's "after".
+        std::map<std::wstring, std::size_t> rootEnds;
+        std::wstring placing;
+        const auto closeRoot = [&] { if (!placing.empty()) rootEnds[placing] = destinations.size(); };
         for(const auto& parent:root[L"destination"].array){
+            closeRoot();
             if(destinations.size()>=limits.elements)break;
+            placing = key(parent[L"id"]);
             if (target == ScreenKind::Select && songlist.type == T::Object && !key(songlist[L"id"]).empty() &&
                 key(parent[L"id"]) == key(songlist[L"id"])) { expandSonglist(); continue; }
             const auto found=judges.find(key(parent[L"id"]));
@@ -1362,6 +1391,31 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             }
             ++judgeGroup;
         }
+        closeRoot();
+        // A block placement goes just above the last root placement named by "after", else above them all.
+        std::multimap<std::size_t, const J*> added;
+        for (const auto& item : block[L"destination"].array) {
+            if (destinations.size() + added.size() >= limits.elements) break;
+            const auto after = key(item[L"after"]);
+            const auto at = rootEnds.find(after);
+            if (!after.empty() && at == rootEnds.end())
+                notes.push_back(utf8(key(item[L"id"])) + ": no root placement to draw after: " + utf8(after));
+            added.emplace(at == rootEnds.end() ? destinations.size() : at->second, &item);
+        }
+        // From the back, so earlier positions stay valid; equal positions keep the block's order.
+        for (auto it = added.end(); it != added.begin();) {
+            --it;
+            Destination entry{*it->second};
+            entry.soluthm = true;
+            destinations.insert(destinations.begin() + static_cast<std::ptrdiff_t>(it->first), std::move(entry));
+        }
+        // A string that is not a number is a Soluthm name.
+        const auto isName = [](const J& v) { return v.type == T::String && integer(v, INT_MIN) == INT_MIN; };
+        const auto bindable = [target](std::string_view name, std::initializer_list<BindingType> types) {
+            const auto* binding = SkinBindingRegistry::find(name);
+            return binding && std::find(types.begin(), types.end(), binding->type) != types.end() &&
+                SkinBindingRegistry::allowed(binding->id, target);
+        };
         for (const auto& entry : destinations) {
             const auto& destination=entry.fields;
             const auto id = key(destination[L"id"]);
@@ -1380,6 +1434,10 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const auto selectAction=[&](const J& def){
                 if(target!=ScreenKind::Select||entry.barSlot>=0)return;
                 visual->selectButton=std::max(0,integer(def[L"act"]));
+                if(soluthmDefs.contains(&def)&&isName(def[L"act"])){
+                    if(def[L"act"].string==L"accuracyLimit")visual->selectButton=soluthmAccuracyLimitAction;
+                    else note("soluthm action '"+utf8(def[L"act"].string)+"' is not supported");
+                }
                 visual->selectAction=callback(def[L"act"]);
                 visual->clickMode=std::clamp(integer(def[L"click"]),0,3);
             };
@@ -1388,12 +1446,24 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             // A plain boolean `draw` (e.g. `not someFunction` -> false) is ignored by beatoraja's loader, not a hide.
             for (const auto& op : destination[L"op"].array) {
                 if(const auto fn=callback(op);fn){callbacks.conditions.push_back(fn);continue;}
+                if(entry.soluthm&&isName(op)){
+                    // Unlike an unknown number (treated as true), a name that cannot be read hides the element.
+                    const auto name=utf8(op.string);
+                    if(bindable(std::string_view(name).substr(name.starts_with('!')?1:0),{BindingType::Boolean}))
+                        visual->bindingConditions.push_back(name);
+                    else {note("soluthm condition '"+name+"' is not a boolean of this screen");visible=false;}
+                    continue;
+                }
                 const int value = integer(op);
                 if ((value >= 900 && value < 1000) || (value <= -900 && value > -1000))
                     visible &= value > 0 ? includes.selected.contains(value) : !includes.selected.contains(-value);
                 else if(value&&beatorajaOption({},value).has_value())visual->conditions.push_back(value);
             }
             if (!visible) continue;
+            if (entry.soluthm && ((!noteId.empty() && id == noteId) || (!bgaId.empty() && id == bgaId))) {
+                note("notes and BGA cannot be placed from the soluthm block");
+                continue;
+            }
 
             if (!noteId.empty() && id == noteId) {
                 if (!screen.playfield) screen.playfield = convertPlayfield();
@@ -1595,6 +1665,10 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 const J& def = *value->second;
                 callbacks.value=callback(def[L"value"]);
                 const bool decimal=def[L"fketa"].type!=T::Null||def[L"iketa"].type!=T::Null;
+                const auto named=soluthmDefs.contains(&def)&&isName(def[L"ref"])?utf8(def[L"ref"].string):std::string{};
+                if(!named.empty()&&!bindable(named,{BindingType::Integer,BindingType::Real})){
+                    note("soluthm ref '"+named+"' is not a number of this screen");continue;
+                }
                 const auto ref=integer(def[L"ref"],-1);
                 const bool selectRef=target==ScreenKind::Select&&beatorajaSelectNumberRef(ref);
                 if(selectRef)visual->selectNumber=ref;
@@ -1602,7 +1676,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 const bool irRef=(target==ScreenKind::Select||target==ScreenKind::Result)&&entry.barSlot<0&&
                     !callbacks.value&&IrRankingView::isBeatorajaNumber(ref);
                 if(irRef)visual->irNumber=ref;
-                const auto binding = selectRef||irRef?"":entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref,target);
+                const auto binding = !named.empty()?named.c_str():selectRef||irRef?"":entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref,target);
                 if (!*binding&&!callbacks.value&&!selectRef&&!irRef&&entry.barSlot<0) { note("number ref " + std::to_string(ref) + " is not supported"); continue; }
                 e.kind = ElementKind::Number;
                 e.binding = binding;
@@ -1627,12 +1701,16 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             } else if (const auto text = texts.find(id); text != texts.end()) {
                 const J& def = *text->second;
                 callbacks.value=callback(def[L"value"]);
+                const auto named=soluthmDefs.contains(&def)&&isName(def[L"ref"])?utf8(def[L"ref"].string):std::string{};
+                if(!named.empty()&&!bindable(named,{BindingType::String})){
+                    note("soluthm ref '"+named+"' is not a text of this screen");continue;
+                }
                 const int ref=integer(def[L"ref"],-1);
                 if(target==ScreenKind::Select&&beatorajaSelectTextSlot(ref)>=0)visual->selectText=ref;
                 visual->selectSearch=target==ScreenKind::Select&&ref==30;
                 if((target==ScreenKind::Select||target==ScreenKind::Result)&&entry.barSlot<0&&!callbacks.value&&
                    IrRankingView::isBeatorajaText(ref))visual->irText=ref;
-                const auto binding = textBinding(ref);
+                const auto binding = !named.empty()?named.c_str():textBinding(ref);
                 const auto constant = def[L"constantText"].string;
                 if (!*binding&&constant.empty()&&!callbacks.value&&entry.barSlot<0&&visual->selectText<0&&visual->irText<0) { note("text ref " + std::to_string(ref) + " is not supported"); continue; }
                 e.kind = ElementKind::Text;

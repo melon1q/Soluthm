@@ -279,6 +279,7 @@ ctest --test-dir Build-Release -C Release --output-on-failure
 - [LR2 스킨 호환 현황](Lr2SkinCompatibility.md), [LR2 파서 규칙](Lr2SkinPhase1.md)
 - [beatoraja JSON 스킨 부분 지원 (플레이 화면)](BeatorajaSkinSupport.md)
 - [기본 스킨 (beatoraja 형식, 전 화면)](BeatorajaDefaultSkin.md)
+- [Soluthm 전용 스킨 규격 초안 (beatoraja 확장, 판정 제한까지 구현)](SoluthmSkinExtension-v1-draft.md)
 - [런처](Launcher-2026-11-03.md), [결과 기록 표시](PreviousRecordDisplayFix-2026-11-02.md)
 
 ### 설치·배포

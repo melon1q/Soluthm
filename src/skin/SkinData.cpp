@@ -245,6 +245,11 @@ constexpr BindingDefinition definitions[]{
     {BindingId::ResultClearLamp,"result.clearLamp",BindingType::Integer,4},
     {BindingId::ResultBestClearLamp,"result.bestClearLamp",BindingType::Integer,4},
     {BindingId::ResultIrRank,"result.irRank",BindingType::Integer,4},
+    {BindingId::PlayAccuracyLimit,"play.accuracyLimit",BindingType::Integer,2},
+    {BindingId::PlayAccuracyLimitText,"play.accuracyLimitText",BindingType::String,2},
+    {BindingId::PlayAccuracyLimitActive,"play.accuracyLimitActive",BindingType::Boolean,2},
+    {BindingId::SelectAccuracyLimit,"select.accuracyLimit",BindingType::Integer,1},
+    {BindingId::SelectAccuracyLimitText,"select.accuracyLimitText",BindingType::String,1},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));

@@ -201,6 +201,10 @@ struct SkinRenderer::Impl {
         bool luaVisible=true;
         // beatoraja op conditions against the play state; refreshed in update() only when the state changes.
         bool conditionsMet=true;
+        // soluthm block conditions: bindings resolved in prepare, checked every update as their values are
+        // not part of the play state above. Without a snapshot value they stay false.
+        std::vector<std::pair<const BindingDefinition*,bool>> bindingConditions; // binding, negated
+        bool bindingConditionsMet=true;
         // Number binding of an ImageSet/variant layer (screen is fixed per renderer), resolved once in prepare.
         const BindingDefinition* imageBinding=nullptr;
         double luaTimerAge=-1,luaSpriteAge=-1;
@@ -619,6 +623,14 @@ struct SkinRenderer::Impl {
                 });
                 if(stateChanged&&(!imported.conditions.empty()||imported.judge>=0||imported.cover||
                    imported.kind==BeatorajaLayer::Kind::Gauge))contentChanged(layer);
+                if(!layer.bindingConditions.empty()){
+                    const bool met=snapshot&&std::all_of(layer.bindingConditions.begin(),layer.bindingConditions.end(),
+                        [&](const auto& condition){
+                            const auto* flag=std::get_if<bool>(&snapshot->value(condition.first->id));
+                            return flag&&*flag!=condition.second;
+                        });
+                    if(std::exchange(layer.bindingConditionsMet,met)!=met)contentChanged(layer);
+                }
                 if(imported.barSlot>=0&&imported.barPart==BeatorajaLayer::BarPart::Bar){
                     const auto* bar=selectBar(imported.barSlot);
                     const int index=bar?bar->type:-1;
@@ -1082,6 +1094,12 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 next->timerLayers.push_back(index);
             const auto* imported=layer.element.beatoraja.get();
             if(!imported)continue;
+            for(const auto& condition:imported->bindingConditions){
+                const bool negated=condition.starts_with('!');
+                if(const auto* binding=SkinBindingRegistry::find(std::string_view(condition).substr(negated?1:0)))
+                    layer.bindingConditions.push_back({binding,negated});
+            }
+            layer.bindingConditionsMet=layer.bindingConditions.empty();
             if(imported->kind==BeatorajaLayer::Kind::ImageSet||imported->variantFrames)
                 layer.imageBinding=SkinBindingRegistry::find(beatoraja::numberBinding(imported->ref,screen));
             if(imported->barSlot>=0&&imported->barSlot<Impl::maxBarSlots&&imported->barPart==BeatorajaLayer::BarPart::Bar)
@@ -1157,7 +1175,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||
            (!layer.bitmap&&!layer.hud&&layer.atlasBitmaps.empty()&&!(imported&&imported->selectSearch))||!layer.luaVisible)continue;
         if(imported){
-            if(!layer.conditionsMet)continue;
+            if(!layer.conditionsMet||!layer.bindingConditionsMet)continue;
             if(imported->judge>=0){
                 if(state.judgement<0||impl_->beatorajaTimerAges.age(46)<0)continue;
                 const auto grade=state.judgement==0&&state.gauge>=100&&layer.groupHasJudge6?6:state.judgement;

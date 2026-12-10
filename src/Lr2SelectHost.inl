@@ -1355,6 +1355,11 @@ void pressBeatorajaSelectButton(int id,bool forward) {
     case 10:case 42:case 43:case 55:case 72:case 74:case 75:case 76:case 77:case 90:case 331:case 332:
         pressLr2OptionButton(id,forward);break;
     case 330:pressLr2OptionButton(46,forward);break;
+    case soluthm::skin::beatoraja::soluthmAccuracyLimitAction:{
+        const int count=static_cast<int>(accuracyLimitLabels.size());
+        postSetting(ID_ACCURACY_LIMIT,(static_cast<int>(gAccuracyLimit)+(forward?1:count-1))%count);
+        break;
+    }
     default:return;
     }
     triggerSystemSound(bms::SystemSound::OptionChange);

@@ -1015,8 +1015,10 @@ bool gAccuracyRestartPending=false;
 bool gPracticeEndPending=false;
 std::uint64_t gPlaybackGeneration=0;
 void clearAccuracyRestart(){gAccuracyRestartPending=false;gPracticeEndPending=false;++gPlaybackGeneration;}
+// Whether the limit can restart the current play at all; skins read it as play.accuracyLimitActive.
+bool accuracyLimitArmed(){return gAccuracyLimit!=AccuracyLimit::None&&!gNoInputBenchmark&&!replaying()&&!gCourse.running();}
 void requestAccuracyRestart(TimingJudgement grade){
-    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||gNoInputBenchmark||replaying()||gCourse.running()||!belowAccuracyLimit(gAccuracyLimit,grade))return;
+    if(!gPlaying||gPaused||gLoading||gAccuracyRestartPending||!accuracyLimitArmed()||!belowAccuracyLimit(gAccuracyLimit,grade))return;
     gAccuracyRestartPending=true;
     if(!PostMessageW(gWindow,WM_ACCURACY_RESTART,static_cast<WPARAM>(gPlaybackGeneration),0))gAccuracyRestartPending=false;
 }
@@ -5802,6 +5804,8 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         provider.setWide(BindingId::SelectJudgementText,judgementNames[static_cast<size_t>(gJudgementProfile)]);
         provider.setWide(BindingId::SelectGaugeMode,activeGaugeModeText());
         provider.setWide(BindingId::SelectKeyMode,bms::keyModeFilterLabel(gKeyModeFilter));
+        provider.set(BindingId::SelectAccuracyLimit,static_cast<std::int64_t>(gAccuracyLimit));
+        provider.setWide(BindingId::SelectAccuracyLimitText,accuracyLimitLabels[static_cast<size_t>(gAccuracyLimit)]);
         const int selected=selectedIndex();
         const PlayRecord* record=selected>=0&&selected<static_cast<int>(gCharts.size())?playRecordForChart(static_cast<size_t>(selected)):nullptr;
         provider.setWide(BindingId::SelectRecordBestScore,record?L"BEST "+groupedRecordScore(record->bestAccuracyScore):L"NO RECORD");
@@ -5816,6 +5820,11 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         provider.set(BindingId::ClockMinute,static_cast<std::int64_t>(local.wMinute));provider.set(BindingId::ClockSecond,static_cast<std::int64_t>(local.wSecond));
     }
     if(screen==ScreenKind::Play){constexpr std::array<const wchar_t*,4> names{L"BASIC",L"EASY",L"NORMAL",L"HARD"};provider.setWide(BindingId::PlayJudgementProfile,names[static_cast<size_t>(gJudgementProfile)]);}
+    if(screen==ScreenKind::Play){
+        provider.set(BindingId::PlayAccuracyLimit,static_cast<std::int64_t>(gAccuracyLimit));
+        provider.setWide(BindingId::PlayAccuracyLimitText,accuracyLimitLabels[static_cast<size_t>(gAccuracyLimit)]);
+        provider.set(BindingId::PlayAccuracyLimitActive,accuracyLimitArmed());
+    }
     const int index=screen==ScreenKind::Select?selectedIndex():gActiveChartIndex;
     if((!gLoading||gPlaybackLoad.preparing())&&!gStartupSplash&&index>=0&&index<static_cast<int>(gCharts.size())) {
         const auto& chart=gCharts[static_cast<std::size_t>(index)];

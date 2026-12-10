@@ -49,6 +49,8 @@ enum class BindingId : std::uint8_t {
     ResultBestExScore, ResultDiffBest, ResultBestMaxCombo, ResultDiffMaxCombo, ResultMissCount, ResultBestMissCount,
     ResultDiffMissCount, ResultClearLamp, ResultBestClearLamp,
     ResultIrRank,
+    // Soluthm accuracy limit (docs/SoluthmSkinExtension-v1-draft.md): the setting, and whether this play can use it.
+    PlayAccuracyLimit, PlayAccuracyLimitText, PlayAccuracyLimitActive, SelectAccuracyLimit, SelectAccuracyLimitText,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

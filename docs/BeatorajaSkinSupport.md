@@ -3,6 +3,7 @@
 작성일: 2026-12-02. 코드: `src/skin/beatoraja/BeatorajaSkin.{h,cpp}`, 테스트: `tests/BeatorajaSkinTests.cpp` (`SoluthmBeatorajaSkinTests`).
 
 게임이 기본으로 들고 다니는 스킨도 이 형식으로 만들어져 있다: [BeatorajaDefaultSkin.md](BeatorajaDefaultSkin.md).
+Soluthm 전용 `soluthm` 블록(판정 제한 표시·변경)은 [SoluthmSkinExtension-v1-draft.md](SoluthmSkinExtension-v1-draft.md)를 본다.
 
 ## 사용법
 런처의 스킨 파일 선택에서 Beatoraja 플레이 스킨의 `.json` 또는 `.luaskin` 파일을 고른다. 두 형식 모두 `SkinPackage`로 변환한 뒤 검증한다. 경로 저장은 기존 `[Skin] PackagePath`와 같다.
