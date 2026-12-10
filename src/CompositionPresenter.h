@@ -55,7 +55,7 @@ class CompositionPresenter {
     bool gpuTimingReady_{};
     std::chrono::steady_clock::time_point gpuUsageWindow_{};
     int deckWidth_{}, deckHeight_{};
-    bool frameFailed_{}, presentationDeferred_{}, pendingFrame_{};
+    bool frameFailed_{}, presentationDeferred_{}, pendingFrame_{}, copiedForPresent_{};
     struct Rectangle { D2D1_RECT_F bounds; COLORREF color{}; Ptr<ID2D1Bitmap> sprite; float opacity = 1; bool clipped{};D2D1_RECT_F clip{};bool mask{}; std::optional<D2D1_RECT_F> source; bool linearSource{}; };
     std::vector<Rectangle> rectangles_;
     soluthm::skin::SpriteBatch noteBatch_;
@@ -209,6 +209,7 @@ class CompositionPresenter {
     std::shared_ptr<const uint32_t> hybridPixelOwner_, uploadedPixels_;
     const uint32_t* hybridPixels_{};
     uint64_t hybridGeneration_{}, uploadedHybridGeneration_{};
+    SIZE hybridSize_{};
     bool hybridFrame_{};
     float hybridDarkness_{}, hybridLaneOpacity_{};
     RECT hybridLane_{};
@@ -292,7 +293,7 @@ public:
         if (target_) { target_->SetRoot(nullptr); composition_->Commit(); }
         if (presentationReady_) { CloseHandle(presentationReady_); presentationReady_ = nullptr; }
         rectangles_.clear(); sprites_.clear(); frame_.Reset();
-        presentationDeferred_ = false; pendingFrame_ = false;
+        presentationDeferred_ = false; pendingFrame_ = false; copiedForPresent_ = false;
         overlay_.Reset(); deck_.Reset(); deckWidth_ = deckHeight_ = 0;
         for (auto& timing : gpuTiming_) { timing.disjoint.Reset(); timing.start.Reset(); timing.end.Reset(); timing.pending = false; }
         nextGpuTiming_ = 0; pendingGpuMilliseconds_ = 0; gpuUsagePercent_ = 0; gpuTimingReady_ = false;
@@ -398,7 +399,7 @@ public:
         frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false; outputPlayOverlay_=nullptr;
         frameFailed_ = false;
         blackBackdrop_ = false;
-        presentationDeferred_ = false; pendingFrame_ = false;
+        presentationDeferred_ = false; pendingFrame_ = false; copiedForPresent_ = false;
         hybridFrame_ = false;
         return true;
     }
@@ -465,7 +466,13 @@ public:
     void setBgaViewport(RECT area){bgaViewport_=area;}
     void hybridBackground(const uint32_t* pixels, uint64_t generation, int darkness,
         RECT lane, int laneOpacity, const std::vector<RECT>& regions, std::shared_ptr<const uint32_t> owner = {},
-        std::shared_ptr<const uint32_t> layer = {}, std::shared_ptr<const BgaSourceImage> source = {}, nv12::View video = {}) {
+        std::shared_ptr<const uint32_t> layer = {}, std::shared_ptr<const BgaSourceImage> source = {}, nv12::View video = {}, SIZE rasterSize = {}) {
+        if (rasterSize.cx <= 0 || rasterSize.cy <= 0) rasterSize = {width_, height_};
+        if (hybridSize_.cx != rasterSize.cx || hybridSize_.cy != rasterSize.cy) {
+            hybridBackdrop_.Reset(); uploadedPixels_.reset();
+            hybridLayer_.Reset(); uploadedLayerPixels_.reset();
+        }
+        hybridSize_ = rasterSize;
         hybridVideo_ = video && !(video.width & 1) && !(video.height & 1) ? std::move(video) : nv12::View{};
         hybridSource_ = source && source->width > 0 && source->height > 0 &&
             source->pixels.size() == static_cast<size_t>(source->width) * source->height ? std::move(source) : nullptr;
@@ -605,6 +612,7 @@ public:
         if (frameFailed_) { fail("frame-resource", deviceStatus()); reset(); return false; }
         presentationDeferred_ = false;
         pendingFrame_ = true;
+        copiedForPresent_ = false;
         collectGpuTiming();
         // Check before uploading/drawing in both rendering modes. Retain only
         // the latest CPU frame while the output queue is occupied.
@@ -629,7 +637,18 @@ public:
         Ptr<ID3D11Texture2D> buffer;
         {HUD_SCOPE(SwapBufferGet);if (const HRESULT got = swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)); FAILED(got)) { fail("getbuffer", got); reset(); return false; }}
         {HUD_SCOPE(Copy);context_->CopyResource(buffer.Get(), frame_.Get());}
+        copiedForPresent_ = true;
         lowLatency_.renderEnd();
+        return submitBackBuffer();
+    }
+    // A rejected nonblocking Present leaves the same completed back buffer available.
+    bool retryPendingFrame(HWND window, const void* pixels, int width, int height) {
+        if (pendingFrame_ && copiedForPresent_ && width == width_ && height == height_)
+            return submitBackBuffer();
+        return present(window, pixels, width, height);
+    }
+private:
+    bool submitBackBuffer() {
         lowLatency_.presentStart();
         // Synchronization is opt-in; numeric/unlimited limits submit the newest
         // frame without requesting an additional vertical-blank interval.
@@ -638,6 +657,7 @@ public:
         lowLatency_.presentEnd();
         return finishPresentation(shown);
     }
+public:
     int gpuUtilizationPercent() const { return gpuTimingReady_ ? gpuUsagePercent_ : -1; }
     bool presentationDeferred() const { return presentationDeferred_; }
     // Why the last GPU frame/prepare failed (kept across reset() for diagnostics).
@@ -718,29 +738,29 @@ private:
             uploadedPixels_.reset(); uploadedHybridGeneration_ = ~uint64_t{};
         } else if (!hybridBackdrop_) {
             HUD_SCOPE(BackdropCreate);
-            if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(width_, height_), hybridPixels_, width_ * 4,
+            if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(hybridSize_.cx, hybridSize_.cy), hybridPixels_, hybridSize_.cx * 4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &hybridBackdrop_))) return false;
             {HUD_SCOPE(BackdropRetain);uploadedPixels_ = hybridPixelOwner_;}
-            uploadedHybridGeneration_ = hybridGeneration_; uploadedBytes_ += uint64_t(width_) * height_ * 4;
+            uploadedHybridGeneration_ = hybridGeneration_; uploadedBytes_ += uint64_t(hybridSize_.cx) * hybridSize_.cy * 4;
         } else if (uploadedHybridGeneration_ != hybridGeneration_) {
-            RECT dirty{0, 0, width_, height_};
+            RECT dirty{0, 0, hybridSize_.cx, hybridSize_.cy};
             // Compare with the last successful upload, even when presentation skipped generations.
             // Full-width row band only: narrow partial updates of a bitmap the GPU may still
             // read cost more in GPU synchronization than the bytes they save (measured).
             if (uploadedPixels_ && hybridPixelOwner_) {
                 HUD_SCOPE(BackdropCompare);
-                dirty = dirtyrect::rows(uploadedPixels_.get(), size_t(width_), hybridPixels_, size_t(width_), width_, height_);
+                dirty = dirtyrect::rows(uploadedPixels_.get(), size_t(hybridSize_.cx), hybridPixels_, size_t(hybridSize_.cx), hybridSize_.cx, hybridSize_.cy);
             }
             if (!dirtyrect::empty(dirty)) {
                 const auto rect = D2D1::RectU(dirty.left, dirty.top, dirty.right, dirty.bottom);
                 HUD_SCOPE(BackdropCopy);HUD_COUNT(BackdropCopyCalls);
-                if (FAILED(hybridBackdrop_->CopyFromMemory(&rect, hybridPixels_ + static_cast<size_t>(dirty.top) * width_ + dirty.left, width_ * 4))) return false;
+                if (FAILED(hybridBackdrop_->CopyFromMemory(&rect, hybridPixels_ + static_cast<size_t>(dirty.top) * hybridSize_.cx + dirty.left, hybridSize_.cx * 4))) return false;
                 uploadedBytes_ += dirtyrect::bytes(dirty);
 #ifdef BMS_HUD_FRAME_PROBE
                 hudprobe::recorder.count(hudprobe::BackdropUploadBytes,unsigned(dirtyrect::bytes(dirty)));
 #endif
             }
-            BMS_PERF_SET(backdropSavedBytes, uint64_t(width_) * height_ * 4 - dirtyrect::bytes(dirty));
+            BMS_PERF_SET(backdropSavedBytes, uint64_t(hybridSize_.cx) * hybridSize_.cy * 4 - dirtyrect::bytes(dirty));
             {HUD_SCOPE(BackdropRetain);uploadedPixels_ = hybridPixelOwner_;}
             uploadedHybridGeneration_ = hybridGeneration_;
         }
@@ -749,17 +769,17 @@ private:
         if (hybridLayerPixels_ != uploadedLayerPixels_) {
             if (!hybridLayerPixels_) hybridLayer_.Reset();
             else if (!hybridLayer_) {
-                if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(width_,height_),hybridLayerPixels_.get(),width_*4,
+                if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(hybridSize_.cx,hybridSize_.cy),hybridLayerPixels_.get(),hybridSize_.cx*4,
                     D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)), &hybridLayer_))) return false;
-                uploadedBytes_ += uint64_t(width_)*height_*4;
+                uploadedBytes_ += uint64_t(hybridSize_.cx)*hybridSize_.cy*4;
             } else {
                 // Layer buffers are immutable once published. Skip an identical one; otherwise
                 // overwrite the whole bitmap so the driver need not wait for the GPU.
-                const bool same = skipUnchangedUploads_ && uploadedLayerPixels_ && dirtyrect::same(uploadedLayerPixels_.get(), size_t(width_),
-                    hybridLayerPixels_.get(), size_t(width_), width_, height_);
+                const bool same = skipUnchangedUploads_ && uploadedLayerPixels_ && dirtyrect::same(uploadedLayerPixels_.get(), size_t(hybridSize_.cx),
+                    hybridLayerPixels_.get(), size_t(hybridSize_.cx), hybridSize_.cx, hybridSize_.cy);
                 if (!same) {
-                    if (FAILED(hybridLayer_->CopyFromMemory(nullptr, hybridLayerPixels_.get(), width_ * 4))) return false;
-                    uploadedBytes_ += uint64_t(width_) * height_ * 4;
+                    if (FAILED(hybridLayer_->CopyFromMemory(nullptr, hybridLayerPixels_.get(), hybridSize_.cx * 4))) return false;
+                    uploadedBytes_ += uint64_t(hybridSize_.cx) * hybridSize_.cy * 4;
                 }
             }
             uploadedLayerPixels_=hybridLayerPixels_;
@@ -906,11 +926,16 @@ private:
             else if (hybridSource_ && sourceBackdrop_) drawingTarget_->DrawBitmap(sourceBackdrop_.Get(), area, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             else drawingTarget_->DrawBitmap(hybridBackdrop_.Get(),area);
             if (hybridLayer_) drawingTarget_->DrawBitmap(hybridLayer_.Get(),area);
-            brush_->SetColor(D2D1::ColorF(0, 0, 0)); brush_->SetOpacity(hybridDarkness_);
-            drawingTarget_->FillRectangle(D2D1::RectF(0, 0, static_cast<float>(width_), static_cast<float>(height_)), brush_.Get());
-            brush_->SetOpacity(hybridLaneOpacity_);
-            drawingTarget_->FillRectangle(D2D1::RectF(static_cast<float>(hybridLane_.left), static_cast<float>(hybridLane_.top),
-                static_cast<float>(hybridLane_.right), static_cast<float>(hybridLane_.bottom)), brush_.Get());
+            brush_->SetColor(D2D1::ColorF(0, 0, 0));
+            if (hybridDarkness_ > 0) {
+                brush_->SetOpacity(hybridDarkness_);
+                drawingTarget_->FillRectangle(D2D1::RectF(0, 0, float(width_), float(height_)), brush_.Get());
+            }
+            if (hybridLaneOpacity_ > 0) {
+                brush_->SetOpacity(hybridLaneOpacity_);
+                drawingTarget_->FillRectangle(D2D1::RectF(float(hybridLane_.left), float(hybridLane_.top),
+                    float(hybridLane_.right), float(hybridLane_.bottom)), brush_.Get());
+            }
             brush_->SetOpacity(1);
             for (const auto& region : hybridRegions_) drawingTarget_->DrawBitmap(region.bitmap.Get(),
                 D2D1::RectF(static_cast<float>(region.rect.left), static_cast<float>(region.rect.top),

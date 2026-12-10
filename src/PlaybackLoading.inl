@@ -12,6 +12,7 @@ void configurePlayGauge(const bms::Chart& chart) {
 }
 
 void indexLaneNotes(const bms::Chart& chart) {
+    gLongNoteIndex = {};
     for (auto& indices : gLaneNoteIndices) indices.clear();
     for (size_t i = 0; i < chart.notes.size(); ++i)
         if (chart.notes[i].lane >= 0 && chart.notes[i].lane < 16)
@@ -102,10 +103,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
     gMissBgaUntil = 0;
-    gBgaRaster.reset();
-    const auto bgaCanvas=playBgaCanvas();
-    if(deferred)gBgaRaster.begin(gCharts[static_cast<size_t>(index)],bgaCanvas.right,bgaCanvas.bottom,gPlayhead);
-    else gBgaRaster.start(gCharts[static_cast<size_t>(index)],bgaCanvas.right,bgaCanvas.bottom,gPlayhead);
+    startPlayBgaRaster(playingChart, deferred);
     gBgaBackplateDirty = true;
     updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
     gJudgementText.clear();

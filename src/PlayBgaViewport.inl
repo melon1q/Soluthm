@@ -2,7 +2,8 @@
 double gBgaSkinAlpha=1;
 // The BGA sits on black, so a skin alpha below 1 is the same as darkening it further.
 int bgaDarknessShown(){return 100-static_cast<int>(std::lround((100-gBgaDarkness)*std::clamp(gBgaSkinAlpha,0.,1.)));}
-RECT playBgaViewport(){
+RECT playBgaViewport(bool* fixedSize){
+ if(fixedSize)*fixedSize=false;
  RECT full{0,0,gWindowWidth,gWindowHeight};
  gBgaSkinAlpha=1;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -13,6 +14,7 @@ RECT playBgaViewport(){
   const auto anchors=computeAnchors(screen->elements,screen->resolution);
   bms::ui::Rect place{e.x,e.y,e.width,e.height};
   // beatoraja BGA: [seconds,x,y,w,h,alpha] keyframes on the play clock; loop (seconds, <0 none) restarts there.
+  if(fixedSize)*fixedSize=e.extensions[L"bgaFrames"].array.size()<=1;
   if(const auto& frames=e.extensions[L"bgaFrames"].array;frames.size()==1){
    if(frames[0].array.size()>5)gBgaSkinAlpha=frames[0].array[5].number;
   } else if(frames.size()>1){

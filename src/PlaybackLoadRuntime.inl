@@ -69,7 +69,9 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
     if(j.assetWidth!=gWindowWidth||j.assetHeight!=gWindowHeight){
         j.gpuReady=false;
         if(!gBgaRaster.initialPrepared())return; // Retire old-size CPU jobs without joining.
-        gBgaRaster.canvas(gWindowWidth,gWindowHeight);gBgaRaster.update(gPlayhead);
+        const auto canvas = playBgaCanvas();
+        gBgaRaster.canvas(canvas.right, canvas.bottom);
+        if (playBgaImagesVisible()) gBgaRaster.update(gPlayhead);
         j.assetWidth=gWindowWidth;j.assetHeight=gWindowHeight;j.imageStarted=PlaybackLoadJob::Clock::now();j.imageMs=0;
     }
     if(!j.gpuReady&&j.painted){

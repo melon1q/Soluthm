@@ -374,8 +374,8 @@ void resetPlayState(const bms::Chart& chart) {
     gJudgementPop.reset();
     gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
     const auto bgaCanvas=playBgaCanvas();
-    gBgaRaster.start(chart,bgaCanvas.right,bgaCanvas.bottom,gPlayhead);
-    if (!chart.fallbackVideo.empty()) {
+    startPlayBgaRaster(chart, false);
+    if (playBgaImagesVisible() && !chart.fallbackVideo.empty()) {
         gVideoBga.request(std::max(0.0, gPlayhead - gBgaVideoStartSeconds), bgaCanvas.right, bgaCanvas.bottom);
         gVideoBga.waitUntilPrepared();
     }

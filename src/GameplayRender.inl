@@ -113,7 +113,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const auto noteY=[&](double distance){return judgeY+(reverse?distance:-distance);};
     const int fieldBottom=reverse?canvasHeight:(beatorajaPlay?std::max(top,judgeY):judgeY+ui(38));
     if(lr2Play)fillRect(dc,client,RGB(0,0,0));
-    else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth); }
+    else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth, nullptr, layout.totalWidth()); }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(beatorajaPlay&&!gGpuFrame)drawAppliedSkinDc(dc,soluthm::skin::SkinDrawPass::BeforeNotes);
 #endif
@@ -123,7 +123,9 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         gKeyBeams.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
     }
     const bms::TempoEvent* tempo = chart.tempos.empty() ? nullptr : &chart.tempos.front();
-    for (const auto& item : chart.tempos) { if (item.timeSeconds <= gPlayhead) tempo = &item; else break; }
+    const auto nextTempo = std::upper_bound(chart.tempos.begin(), chart.tempos.end(), gPlayhead,
+        [](double time, const bms::TempoEvent& event) { return time < event.timeSeconds; });
+    if (nextTempo != chart.tempos.begin()) tempo = &*std::prev(nextTempo);
     {
     BMS_PERF_SCOPE(hudMs);
     for (int lane = 0; !lr2Play && !gChartOptions.crazy.contains(L"dark") && !gChartOptions.crazy.contains(L"dark2") && lane < layout.laneCount(); ++lane) {
@@ -537,10 +539,20 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if (!fullScan) {
         if (gLongNoteIndex.data != chart.notes.data() || gLongNoteIndex.size != chart.notes.size()) {
             gLongNoteIndex = {chart.notes.data(), chart.notes.size(), {}};
-            for (size_t i = 0; i < chart.notes.size(); ++i) if (chart.notes[i].longNote()) gLongNoteIndex.indices.push_back(i);
+            double latestTail = -std::numeric_limits<double>::infinity();
+            for (size_t i = 0; i < chart.notes.size(); ++i) {
+                const auto& note = chart.notes[i];
+                if (!note.longNote()) continue;
+                latestTail = std::max(latestTail, note.timeSeconds + note.lengthSeconds);
+                gLongNoteIndex.entries.push_back({i, latestTail});
+            }
         }
         const size_t firstIndex = static_cast<size_t>(firstNote - chart.notes.begin());
-        for (const size_t i : gLongNoteIndex.indices) {
+        const auto& entries = gLongNoteIndex.entries;
+        auto entry = std::lower_bound(entries.begin(), entries.end(), firstVisiblePosition,
+            [&](const auto& item, double position) { return playScrollPosition(chart, item.latestTail) < position; });
+        for (; entry != entries.end(); ++entry) {
+            const size_t i = entry->index;
             if (i >= firstIndex) break;
             if (gHit[i]) continue;
             const auto& note = chart.notes[i];
@@ -555,8 +567,23 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         if(*it>=chart.notes.size() || !drawNote(chart.notes[*it]))it=gLingeringLongNotes.erase(it);
         else {++visibleNotes;++it;}
     }
-    for(size_t i=0;i<chart.mines.size();++i) {
-        const auto& mine=chart.mines[i];if(i<gMineHit.size() && gMineHit[i])continue;
+    auto firstMine = chart.mines.begin(), lastMine = chart.mines.end();
+    if (!fullScan && firstMine != lastMine) {
+        double margin = tallestNote;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if (lr2Lanes) for (const auto& lane : *lr2Lanes)
+            margin = std::max(margin, double(std::abs(lane.noteBottom - normalJudgeY) + lane.noteHeight));
+#endif
+        const double reach = (std::max(std::abs(fieldBottom - judgeY), std::abs(top - judgeY)) + margin) / pixelsPerSecond;
+        firstMine = std::lower_bound(firstMine, lastMine, scrollPosition - reach,
+            [&](const auto& mine, double position) { return playScrollPosition(chart, mine.timeSeconds) < position; });
+        lastMine = std::upper_bound(firstMine, lastMine, scrollPosition + reach,
+            [&](double position, const auto& mine) { return position < playScrollPosition(chart, mine.timeSeconds); });
+    }
+    for (auto it = firstMine; it != lastMine; ++it) {
+        const size_t i = static_cast<size_t>(it - chart.mines.begin());
+        const auto& mine = *it;
+        if (i < gMineHit.size() && gMineHit[i]) continue;
         double y=noteY((playScrollPosition(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);
         int height=defaultNoteHeight;
         if(beatorajaPlay&&mine.lane>=0&&mine.lane<16){
@@ -722,8 +749,6 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if (gaugeFillWidth > 0) {
         const RECT gaugeFill{ gaugeInterior.left, gaugeInterior.top, gaugeInterior.left + gaugeFillWidth, gaugeInterior.bottom };
         fillRect(dc, gaugeFill, RGB(255, 255, 255));
-        const RECT gaugeHighlight{ gaugeFill.left, gaugeFill.top, gaugeFill.right, gaugeFill.top + gaugeBorder };
-        fillRect(dc, gaugeHighlight, RGB(255, 255, 255));
     }
     frameRect(dc, gaugeBackground, RGB(157, 178, 193));
 
