@@ -3,6 +3,7 @@
 // (bgm folder: select / decide, sound folder: scratch, f-open, ... clear, fail) and the extensions
 // its AudioDriver tries (.wav, .flac, .ogg, .mp3). Soluthm-only events (click, levelchange)
 // use their own stems. A missing file falls back to the skin / built-in asset, then to silence.
+// Built-in files are looked up by name with the same extensions, so adding a file is enough.
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -27,28 +28,28 @@ struct SystemSoundInfo {
     const wchar_t* effectId;    // id passed to AudioEngine::loadEffect / triggerEffect
     const wchar_t* stem;        // file name without extension inside the chosen folder
     bool bgm;                   // true: bgm folder, false: sound folder
-    const wchar_t* builtinFile; // skin "sounds" / Assets fallback, nullptr when none ships
+    const wchar_t* builtinStem; // file name without extension in the skin "sounds" / Assets fallback
 };
 
 inline constexpr std::array<SystemSoundInfo, static_cast<size_t>(SystemSound::Count)> systemSoundTable{{
-    {SystemSound::Select, L"select", L"select", true, L"select.mp3"},
-    {SystemSound::Decide, L"decide", L"decide", true, L"decide.mp3"},
-    {SystemSound::Scratch, L"songlistscroll", L"scratch", false, L"songlistscroll.mp3"},
-    {SystemSound::FolderOpen, L"f-open", L"f-open", false, nullptr},
-    {SystemSound::FolderClose, L"f-close", L"f-close", false, nullptr},
-    {SystemSound::OptionChange, L"o-change", L"o-change", false, nullptr},
-    {SystemSound::OptionOpen, L"o-open", L"o-open", false, nullptr},
-    {SystemSound::OptionClose, L"o-close", L"o-close", false, nullptr},
-    {SystemSound::PlayReady, L"playready", L"playready", false, nullptr},
-    {SystemSound::PlayStop, L"playstop", L"playstop", false, nullptr},
-    {SystemSound::ResultClear, L"clear", L"clear", false, nullptr},
-    {SystemSound::ResultFail, L"fail", L"fail", false, nullptr},
-    {SystemSound::ResultClose, L"resultclose", L"resultclose", false, nullptr},
-    {SystemSound::CourseClear, L"course_clear", L"course_clear", false, nullptr},
-    {SystemSound::CourseFail, L"course_fail", L"course_fail", false, nullptr},
-    {SystemSound::CourseClose, L"course_close", L"course_close", false, nullptr},
-    {SystemSound::Click, L"click", L"click", false, L"click.mp3"},
-    {SystemSound::DifficultyChange, L"levelchange", L"levelchange", false, L"levelchange.mp3"},
+    {SystemSound::Select, L"select", L"select", true, L"select"},
+    {SystemSound::Decide, L"decide", L"decide", true, L"decide"},
+    {SystemSound::Scratch, L"songlistscroll", L"scratch", false, L"songlistscroll"},
+    {SystemSound::FolderOpen, L"f-open", L"f-open", false, L"f-open"},
+    {SystemSound::FolderClose, L"f-close", L"f-close", false, L"f-close"},
+    {SystemSound::OptionChange, L"o-change", L"o-change", false, L"o-change"},
+    {SystemSound::OptionOpen, L"o-open", L"o-open", false, L"o-open"},
+    {SystemSound::OptionClose, L"o-close", L"o-close", false, L"o-close"},
+    {SystemSound::PlayReady, L"playready", L"playready", false, L"playready"},
+    {SystemSound::PlayStop, L"playstop", L"playstop", false, L"playstop"},
+    {SystemSound::ResultClear, L"clear", L"clear", false, L"clear"},
+    {SystemSound::ResultFail, L"fail", L"fail", false, L"fail"},
+    {SystemSound::ResultClose, L"resultclose", L"resultclose", false, L"resultclose"},
+    {SystemSound::CourseClear, L"course_clear", L"course_clear", false, L"course_clear"},
+    {SystemSound::CourseFail, L"course_fail", L"course_fail", false, L"course_fail"},
+    {SystemSound::CourseClose, L"course_close", L"course_close", false, L"course_close"},
+    {SystemSound::Click, L"click", L"click", false, L"click"},
+    {SystemSound::DifficultyChange, L"levelchange", L"levelchange", false, L"levelchange"},
 }};
 
 inline const SystemSoundInfo& systemSoundInfo(SystemSound sound) noexcept { return systemSoundTable[static_cast<size_t>(sound)]; }
@@ -106,14 +107,8 @@ inline std::filesystem::path resolveSystemSound(SystemSound sound, const SystemS
         if (set.empty()) set = userFolder;
         if (auto file = findSystemSoundFile(set, info.stem); !file.empty()) return file;
     }
-    if (!info.builtinFile) return {};
-    std::error_code ec;
-    for (const auto* folder : {&skinSounds, &assets}) {
-        if (folder->empty()) continue;
-        auto file = *folder / info.builtinFile;
-        if (std::filesystem::is_regular_file(file, ec)) return file;
-        ec.clear();
-    }
+    for (const auto* folder : {&skinSounds, &assets})
+        if (auto file = findSystemSoundFile(*folder, info.builtinStem); !file.empty()) return file;
     return {};
 }
 

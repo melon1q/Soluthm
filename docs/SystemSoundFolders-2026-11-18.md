@@ -47,3 +47,7 @@ LR2는 `LR2files/Sound` 아래 사운드 세트 정의 파일로 이벤트별 �
 ## 런처 Songs 탭 (2026-12-09)
 
 런처 **Songs** 탭 아래쪽의 "BGM folder" / "Sounds folder" 행에서 같은 두 값(`[Sound] SystemBgmFolder`, `SystemSoundFolder`)을 직접 입력하거나 Browse로 고르고 Clear로 비울 수 있다. 이전에 Skin 탭에 있던 "BGM Path / Sound Path (LR2)" 행을 옮긴 것이라 키는 같고 게임 쪽 변경은 없다. Apply 때 새로 바꾼 경로가 폴더가 아니면 저장을 거부한다(이미 저장돼 있던 값은 그대로 둔다). 비워 두면 기존 내장 소리를 쓴다.
+
+## 기본 효과음 (2026-12-10)
+
+기본 효과음은 `Assets/Skins/DefaultSkin/sounds/`에 위 표의 파일 이름으로 넣는다. 확장자는 `.wav` → `.flac` → `.ogg` → `.mp3` 순서로 찾으므로 파일만 넣으면 연결된다. 곡 목록 이동음만 기본 폴더에서는 `songlistscroll`이다(사용자 폴더에서는 `scratch`). 지금 배포본에는 `select`, `decide`, `f-open`, `f-close`, `o-open`, `o-close`, `levelchange`가 들어 있다.

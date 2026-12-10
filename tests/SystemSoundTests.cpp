@@ -82,6 +82,11 @@ int main() {
         check(bms::resolveSystemSound(SystemSound::FolderOpen, folders, skin, assets) == sounds / L"b-set" / L"f-open.wav", "explicit set folder");
         check(bms::resolveSystemSound(SystemSound::Scratch, folders, skin, assets) == skin / L"songlistscroll.mp3", "skin sound before Assets");
         check(bms::resolveSystemSound(SystemSound::ResultFail, {}, skin, assets).empty(), "no builtin file means silence");
+        touch(skin / L"f-close.ogg");
+        touch(skin / L"click.mp3");
+        touch(skin / L"click.ogg");
+        check(bms::resolveSystemSound(SystemSound::FolderClose, {}, skin, assets) == skin / L"f-close.ogg", "builtin sound found by name");
+        check(bms::resolveSystemSound(SystemSound::Click, {}, skin, assets) == skin / L"click.ogg", "builtin ogg ranks before mp3");
 
         // A folder without the marker still supplies the files it has.
         const auto loose = root / L"loose";
