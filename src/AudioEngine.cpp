@@ -319,6 +319,8 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
     decodedFiles.clear();
     decodedBytes = countPcm(samples);
     // bmson stems are decoded once, then sliced at authored pulse boundaries.
+    // A restarted stem is often cut at the same range again; equal ranges share one buffer.
+    std::map<std::tuple<const AudioData*, size_t, size_t>, std::shared_ptr<AudioData>> cuts;
     for(const auto& [id,slice]:chart.sampleSlices) {
         if (cancelledLoading()) return false;
         const auto source=samples.find(slice.source);if(source==samples.end())continue;
@@ -326,11 +328,16 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
         const size_t first=static_cast<size_t>(std::min(static_cast<double>(frames), std::max(0.0, slice.offset * sampleRate_)));
         const size_t length=slice.duration<0?frames-first:static_cast<size_t>(std::clamp(
             std::max(0.0, slice.duration * sampleRate_), 0.0, static_cast<double>(frames-first)));
-        if (!reservePcm(length * channels_)) return false;
-        auto sliced=std::make_shared<AudioData>();
-        sliced->pcm.assign(pcm.begin()+first*channels_,pcm.begin()+(first+length)*channels_);
-        samples[id]=std::move(sliced);
+        auto& sliced=cuts[{source->second.get(),first,length}];
+        if (!sliced) {
+            if (!reservePcm(length * channels_)) return false;
+            sliced=std::make_shared<AudioData>();
+            sliced->pcm.assign(pcm.begin()+first*channels_,pcm.begin()+(first+length)*channels_);
+        }
+        samples[id]=sliced;
     }
+    // Notes and BGM name the slices, never the stem, so keeping it would only hold memory.
+    for(const auto& [id,slice]:chart.sampleSlices) samples.erase(slice.source);
     for(const auto& [id,group]:chart.sampleGroups) {
         if (cancelledLoading()) return false;
         size_t size=0;

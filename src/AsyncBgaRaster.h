@@ -33,7 +33,8 @@ class AsyncBgaRaster : public BgaRaster {
     void request(const std::wstring& id,bool black,const bms::BgaColor* color) {
         if(id.empty()||!chart_)return;
         const auto key=keyFor(*chart_,id,black,color);
-        if(scaled_.contains(key))return;
+        // Still wanted: make the images already shown the ones to evict.
+        if(const auto found=scaled_.find(key);found!=scaled_.end()){found->second->lastUsed=++clock_;return;}
         std::lock_guard lock(mutex_);
         if(pending_.contains(key)||failed_.contains(key)||jobs_.size()>=8)return;
         Job job{id,key,black,color!=nullptr,color?*color:bms::BgaColor{},width_,height_};
@@ -99,7 +100,7 @@ public:
             if(item.job.width!=width_||item.job.height!=height_)continue;
             const auto bytes=item.image.pixels.size()*4;
             if(scaled_.contains(item.job.key))continue;
-            makeRoom(scaled_,scaledBytes_,bytes,scaledLimit);scaledBytes_+=bytes;item.image.lastUsed=++clock_;
+            makeRoom(scaled_,scaledBytes_,bytes,scaledBudget());scaledBytes_+=bytes;item.image.lastUsed=++clock_;
             scaled_.emplace(std::move(item.job.key),std::make_shared<Scaled>(std::move(item.image)));changed=true;
         }return changed;
     }
@@ -120,7 +121,7 @@ public:
         for(const auto* event:active)if(event)schedule(*event,time);
         if(chart_->bitmaps.contains(L"00"))request(L"00",false,nullptr);
         const auto frameBytes=uint64_t(std::max(1,width_))*std::max(1,height_)*4;
-        const int ahead=std::clamp(int(scaledLimit/frameBytes)-6,0,8);
+        const int ahead=std::clamp(int(scaledBudget()/frameBytes)-6,0,8);
         for(int count=0;next!=chart_->bga.end()&&next->timeSeconds<=time+2&&count<ahead;++next,++count)schedule(*next,next->timeSeconds);
         return changed;
     }

@@ -134,6 +134,10 @@ struct AudioEngineTestAccess {
         sliced.bmson = true;
         sliced.sampleSlices[L"slice"] = {L"01", 0, -1};
         reject(sliced, pcmBytes * 2 - 4, "BMSON slice ignored the PCM budget");
+        sliced.sampleSlices[L"again"] = {L"01", 0, -1};
+        audio.pcmBudget_ = pcmBytes * 2;
+        require(audio.prepare(sliced, error) && audio.decodedBytes() == pcmBytes && !audio.samples_.contains(L"01") &&
+            audio.samples_.at(L"slice") == audio.samples_.at(L"again"), "BMSON stem was kept or equal slices were copied");
         auto grouped = base;
         grouped.sampleGroups[L"group"] = {L"01"};
         reject(grouped, pcmBytes * 2 - 4, "sample group ignored the PCM budget");
