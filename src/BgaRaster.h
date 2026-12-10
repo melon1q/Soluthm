@@ -37,7 +37,14 @@ class BgaRaster {
     unsigned long long clock_{};
     bool backgroundDecode_{};
     static constexpr size_t sourceLimit = 64ull * 1024 * 1024;
-    static constexpr size_t scaledLimit = 256ull * 1024 * 1024;
+    static constexpr size_t scaledLimit = 256ull * 1024 * 1024; // cache ceiling and largest single image
+    static constexpr size_t scaledFloor = 64ull * 1024 * 1024;  // small canvases keep many images cheaply
+    // 14 canvases hold all AsyncBgaRaster wants at once (4 layers, POOR, 8 ahead) with one to spare;
+    // anything beyond that is only images already shown.
+    size_t scaledBudget() const {
+        const auto canvases = static_cast<uint64_t>(std::max(width_, 0)) * static_cast<uint64_t>(std::max(height_, 0)) * 4 * 14;
+        return static_cast<size_t>(std::clamp<uint64_t>(canvases, scaledFloor, scaledLimit));
+    }
 
     static const Image& cacheImage(const Image& image) { return image; }
     static const Image& cacheImage(const std::shared_ptr<Scaled>& image) { return *image; }
@@ -181,7 +188,7 @@ class BgaRaster {
             result.gpuSource = std::move(source);
         }
         result.lastUsed = ++clock_;
-        makeRoom(scaled_, scaledBytes_, static_cast<size_t>(bytes), scaledLimit);
+        makeRoom(scaled_, scaledBytes_, static_cast<size_t>(bytes), scaledBudget());
         scaledBytes_ += static_cast<size_t>(bytes);
         return scaled_.emplace(key, std::make_shared<Scaled>(std::move(result))).first->second.get();
     }
