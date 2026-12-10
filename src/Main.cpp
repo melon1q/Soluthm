@@ -1064,7 +1064,12 @@ std::vector<size_t> gLingeringLongNotes;
 std::vector<size_t> gReleasedLongNotes;
 // Indices of the long notes of the active chart (ascending). The note scan starts near the playhead by head
 // time, so a long note whose head has scrolled far past the line is drawn from this list while its body is visible.
-struct LongNoteIndex { const bms::Note* data{}; size_t size{}; std::vector<size_t> indices; };
+struct LongNoteIndex {
+    struct Entry { size_t index; double latestTail; };
+    const bms::Note* data{};
+    size_t size{};
+    std::vector<Entry> entries;
+};
 LongNoteIndex gLongNoteIndex;
 std::array<std::vector<size_t>, 16> gLaneNoteIndices;
 std::vector<bool> gMineHit;
@@ -1174,7 +1179,7 @@ void stopBrowseMedia();
 std::filesystem::path executableFolder();
 void openSettings();
 void restartSongInformationEntrance();
-RECT playBgaViewport();
+RECT playBgaViewport(bool* fixedSize = nullptr);
 int bgaDarknessShown();
 void layoutControls();
 void saveDisplaySettings();
@@ -3347,6 +3352,14 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     }
 }
 #endif
+SIZE playRasterSize(int width, int height, RECT viewport, bool fixedSize) {
+    if (fixedSize && !gPractice.enabled && gChartOptions.bgaMode == 0) {
+        const int w = viewport.right - viewport.left, h = viewport.bottom - viewport.top;
+        if (w > 0 && h > 0 && w <= width && h <= height) return {w, h};
+    }
+    return {width, height};
+}
+
 RECT playBgaCanvas(int width,int height,const soluthm::skin::lr2::FrameScale* upscale=nullptr) noexcept {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene&&!gLr2GpuFailed&&gLr2PlayScene->hasBga()) {
@@ -3359,14 +3372,28 @@ RECT playBgaCanvas(int width,int height,const soluthm::skin::lr2::FrameScale* up
 #endif
     return {0,0,width,height};
 }
-RECT playBgaCanvas() noexcept {
+RECT playBgaCanvas() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gCompositionEnabled&&gLr2PlayScene&&!gLr2GpuFailed) {
         const auto scale=gLr2PlayScene->upscale(gLr2UpscaleFilter,gWindowWidth,gWindowHeight);
         if(scale)return playBgaCanvas(scale->width,scale->height,&*scale);
+        return playBgaCanvas(gWindowWidth,gWindowHeight);
     }
 #endif
-    return playBgaCanvas(gWindowWidth,gWindowHeight);
+    bool fixedSize = false;
+    const auto viewport = playBgaViewport(&fixedSize);
+    const auto size = playRasterSize(gWindowWidth, gWindowHeight, viewport, fixedSize);
+    return {0,0,size.cx,size.cy};
+}
+
+bool playBgaImagesVisible() { return !gPractice.enabled && bgaShownBrightness() > 0; }
+bool deferredBgaRaster{};
+void startPlayBgaRaster(const bms::Chart& chart, bool asynchronous) {
+    deferredBgaRaster = !playBgaImagesVisible();
+    if (deferredBgaRaster) { gBgaRaster.reset(); return; }
+    const auto canvas = playBgaCanvas();
+    if (asynchronous) gBgaRaster.begin(chart, canvas.right, canvas.bottom, gPlayhead);
+    else gBgaRaster.start(chart, canvas.right, canvas.bottom, gPlayhead);
 }
 #include "PlaybackLoading.inl"
 #include "PlaybackLoadRuntime.inl"
@@ -3779,7 +3806,7 @@ void retryPendingGpuOutput() {
         // Submit the newest already-painted frame. Do not run input, judgement,
         // audio or the CPU render loop again, or bypass its FPS ceiling.
         const uint64_t submittedBefore = gCompositionPresenter.submittedFrames();
-        if (!gCompositionPresenter.present(gWindow, gBackBufferPixels, gBackBufferWidth, gBackBufferHeight)) {
+        if (!gCompositionPresenter.retryPendingFrame(gWindow, gBackBufferPixels, gBackBufferWidth, gBackBufferHeight)) {
             if(std::string_view(gCompositionPresenter.lastFailureStage())!="lr2-upscale-draw")gGpuUnavailable=true;
             notePresentFallback();
             InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
@@ -3995,15 +4022,23 @@ bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
 
 void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     int fieldX, int laneWidth, int top, int judgeY, int scratchWidth = 0,
-    std::uint64_t* lr2Revision = nullptr) {
-    const RECT bgaViewport=playBgaViewport();
+    std::uint64_t* lr2Revision = nullptr, int gearWidth = 0) {
+    bool fixedSize = false;
+    const RECT bgaViewport=playBgaViewport(&fixedSize);
     const bool customViewport=lr2Revision||bgaViewport.left!=0||bgaViewport.top!=0||bgaViewport.right!=client.right||bgaViewport.bottom!=client.bottom;
     if(gPlaybackLoad.preparing()){if(!lr2Revision)FillRect(dc,&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));return;}
     const auto layout=bms::chartLayout(chart,fieldX,laneWidth,scratchWidth>0?scratchWidth:laneWidth);
-    const int width = client.right - client.left;
-    const int height = client.bottom - client.top;
-    gBgaRaster.canvas(width, height);
-    if (gBgaRaster.update(gPlayhead)) gBgaBackplateDirty = true;
+    const int outputWidth = client.right - client.left, outputHeight = client.bottom - client.top;
+    const auto size = playRasterSize(outputWidth, outputHeight, bgaViewport, fixedSize && !lr2Revision);
+    const int width = size.cx, height = size.cy;
+    if (playBgaImagesVisible()) {
+        if (deferredBgaRaster) {
+            gBgaRaster.begin(chart, width, height, gPlayhead);
+            deferredBgaRaster = false;
+        }
+        gBgaRaster.canvas(width, height);
+        if (gBgaRaster.update(gPlayhead)) gBgaBackplateDirty = true;
+    }
     const bool hybrid = !lr2Revision && hybridRendererEnabled && gGpuFrame && dc == gBackBufferDc && gBackBufferPixels;
     static bool previousHybrid = false;
     static bool previousLr2 = false;
@@ -4011,7 +4046,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     if (previousHybrid != hybrid) { gBgaBackplateDirty = true; previousHybrid = hybrid; }
     if(previousLr2!=(lr2Revision!=nullptr)) {previousLr2=lr2Revision!=nullptr;gBgaBackplateDirty=true;}
     const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
-    if(bgaTime>=0 && (!hybridRendererEnabled || bgaShownBrightness()>0)) {
+    if(bgaTime>=0 && playBgaImagesVisible()) {
         int videoWidth=width,videoHeight=height;
         if(gChartOptions.bgaMode>0)if(const auto current=gVideoBga.frame()) {
             const double scale=gChartOptions.bgaMode==2?.8:1;
@@ -4022,7 +4057,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const auto videoFrame = bgaTime >= 0 && !gBgaVideos.declared()?gVideoBga.frame():nullptr;
     std::array<std::shared_ptr<const AsyncVideoBga::Frame>,4> layerFrames;
     uint64_t layerGeneration=0;
-    for(int layer=0;bgaShownBrightness()>0 && layer<4;++layer) {
+    for(int layer=0;playBgaImagesVisible() && layer<4;++layer) {
         if(layer==1 && (chart.poorBgaMode==2 || gPlayhead>=gMissBgaUntil))continue;
         layerFrames[layer]=gBgaVideos.frame(chart,layer,gPlayhead,width,height,false,gPoorBgaStart);
         if(layerFrames[layer])layerGeneration=layerGeneration*131+layerFrames[layer]->generation+layer+1;
@@ -4233,10 +4268,18 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const int laneShade = gPractice.enabled ? 0 : 100 - gLaneTransparency;
     if (hybrid) {
         gCompositionPresenter.setBgaViewport(bgaViewport);
-        const auto regions = hybridCpuRegions(width, height, fieldX, layout.totalWidth());
+        const int cpuGearWidth = gearWidth > 0 ? gearWidth : layout.totalWidth();
+        // Keep the fallback HUD pixels where the legacy gear or its icons can extend into a corner.
+        // Four legacy icons, 52 units each with three 7-unit gaps, are centered on the gear.
+        const int padding = std::max(0, (4 * bms::ui::scaled(52, gUiScale) +
+            3 * bms::ui::scaled(7, gUiScale) - cpuGearWidth + 1) / 2);
+        const bool leftHud = gShowResourceUsage || !chart.texts.empty() || fieldX < 420 + padding || gPaused;
+        const bool rightHud = gShowResourceUsage || gPractice.enabled || gPaused ||
+            fieldX + cpuGearWidth > outputWidth - 450 - padding;
+        const auto regions = hybridCpuRegions(outputWidth, outputHeight, fieldX, cpuGearWidth, leftHud, rightHud);
         static uint64_t preparedRevision = 0;
-        static std::array<int,4> preparedGeometry{};
-        const std::array<int,4> geometry{width,height,fieldX,layout.totalWidth()};
+        static std::array<int,7> preparedGeometry{};
+        const std::array<int,7> geometry{width,height,fieldX,cpuGearWidth,leftHud,rightHud,customViewport};
         if (gDirectBgaOverlay && (preparedRevision != backdropRevision || geometry != preparedGeometry)) {
             preparedRevision = backdropRevision;
             preparedGeometry = geometry;
@@ -4244,7 +4287,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             // once per changed backdrop, then reuse them for subsequent HUD paints.
             GdiFlush();
             auto* prepared = static_cast<uint32_t*>(gBgaBackplatePixels);
-            for (const RECT& rect : regions) {
+            const std::vector<RECT> compositeRegions = customViewport ? std::vector<RECT>{{0,0,width,height}} : regions;
+            for (const RECT& rect : compositeRegions) {
                 for (int y=rect.top;y<rect.bottom;++y) {
                     const size_t start=static_cast<size_t>(y)*width+rect.left;
                     std::copy_n(gDirectBgaFrame.get()+start, rect.right-rect.left, prepared+start);
@@ -4252,12 +4296,12 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                 videoComposite::over(gDirectBgaOverlay.get(),prepared,width,rect);
             }
         }
-        const RECT lane{fieldX, 0, fieldX + layout.totalWidth(), height};
+        const RECT lane{fieldX, 0, fieldX + cpuGearWidth, outputHeight};
         const int darkness = !gPractice.enabled && bgaShownBrightness() > 0 ? bgaDarknessShown() : 0;
         const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
             static_cast<const uint32_t*>(gBgaBackplatePixels);
         gCompositionPresenter.hybridBackground(gpuSource, backgroundGeneration,
-            darkness, lane, laneShade, regions, gDirectBgaFrame, gDirectBgaOverlay, gDirectBgaSource, gDirectBgaVideo);
+            darkness, lane, laneShade, regions, gDirectBgaFrame, gDirectBgaOverlay, gDirectBgaSource, gDirectBgaVideo, size);
         BMS_PERF_SCOPE(bgaCopyMs);
         GdiFlush();
         auto* destination = static_cast<uint32_t*>(gBackBufferPixels);
@@ -4267,7 +4311,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             const bool intersects = IntersectRect(&overlap, &region, &lane) != FALSE;
             if (laneShade == 100 && intersects && EqualRect(&overlap, &region)) {
                 for (int y = region.top; y < region.bottom; ++y)
-                    std::fill_n(destination + static_cast<size_t>(y) * width + region.left, region.right - region.left, 0xff000000u);
+                    std::fill_n(destination + static_cast<size_t>(y) * outputWidth + region.left, region.right - region.left, 0xff000000u);
                 continue;
             }
             for (int y = region.top; y < region.bottom; ++y){
@@ -4275,17 +4319,17 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                 else for(int x=region.left;x<region.right;++x){
                     const int sx=int((int64_t(x)-bgaViewport.left)*width/std::max(1L,bgaViewport.right-bgaViewport.left));
                     const int sy=int((int64_t(y)-bgaViewport.top)*height/std::max(1L,bgaViewport.bottom-bgaViewport.top));
-                    destination[size_t(y)*width+x]=x>=bgaViewport.left&&x<bgaViewport.right&&y>=bgaViewport.top&&y<bgaViewport.bottom&&sx>=0&&sx<width&&sy>=0&&sy<height?source[size_t(sy)*width+sx]:0xff000000u;
+                    destination[size_t(y)*outputWidth+x]=x>=bgaViewport.left&&x<bgaViewport.right&&y>=bgaViewport.top&&y<bgaViewport.bottom&&sx>=0&&sx<width&&sy>=0&&sy<height?source[size_t(sy)*width+sx]:0xff000000u;
                 }
             }
-            BgaRaster::tint(destination, width, height, region, 0xff000000u, static_cast<unsigned>(darkness * 255 / 100));
+            BgaRaster::tint(destination, outputWidth, outputHeight, region, 0xff000000u, static_cast<unsigned>(darkness * 255 / 100));
             if (intersects)
-                BgaRaster::tint(destination, width, height, overlap, 0xff000000u, static_cast<unsigned>(laneShade * 255 / 100));
+                BgaRaster::tint(destination, outputWidth, outputHeight, overlap, 0xff000000u, static_cast<unsigned>(laneShade * 255 / 100));
         }
         return;
     }
     { BMS_PERF_SCOPE(bgaCopyMs);
-      if(customViewport){FillRect(dc,&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));SetStretchBltMode(dc,HALFTONE);StretchBlt(dc,bgaViewport.left,bgaViewport.top,bgaViewport.right-bgaViewport.left,bgaViewport.bottom-bgaViewport.top,gBgaBackplateDc,0,0,width,height,SRCCOPY);if(dc==gBackBufferDc&&gBackBufferPixels){GdiFlush();const RECT laneField{fieldX,0,fieldX+layout.totalWidth(),height};BgaRaster::tint(static_cast<uint32_t*>(gBackBufferPixels),width,height,laneField,0xff000000u,static_cast<unsigned>(laneShade*255/100));}}
+      if(customViewport){FillRect(dc,&client,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));SetStretchBltMode(dc,HALFTONE);StretchBlt(dc,bgaViewport.left,bgaViewport.top,bgaViewport.right-bgaViewport.left,bgaViewport.bottom-bgaViewport.top,gBgaBackplateDc,0,0,width,height,SRCCOPY);if(dc==gBackBufferDc&&gBackBufferPixels){GdiFlush();const RECT laneField{fieldX,0,fieldX+layout.totalWidth(),outputHeight};BgaRaster::tint(static_cast<uint32_t*>(gBackBufferPixels),outputWidth,outputHeight,laneField,0xff000000u,static_cast<unsigned>(laneShade*255/100));}}
       else BitBlt(dc,client.left,client.top,width,height,gBgaBackplateDc,0,0,SRCCOPY);
     }
 }

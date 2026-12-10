@@ -663,10 +663,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window, &ps);
                 return 0;
             }
-            if (hybridRendererEnabled && gGpuFrame && gTargetFps == vsyncFps && !gCompositionPresenter.canBeginHybridFrame()) {
+            if (gGpuFrame && (gPlaying || gTargetFps == vsyncFps) && !gCompositionPresenter.canBeginHybridFrame()) {
                 // Aligned VSync found the queue still busy: paint on the ready signal (the
                 // pre-alignment behaviour) for ~0.25 s rather than waiting for the next slot.
-                if (gVsyncReadyWake && gFramePacer.vblankAligned()) gFramePacer.suspendVblank(60);
+                if (gTargetFps == vsyncFps && gVsyncReadyWake && gFramePacer.vblankAligned()) gFramePacer.suspendVblank(60);
                 // Keep audio/input/judgement updates running, but avoid painting
                 // CPU gear/HUD frames the compositor cannot accept yet.
                 BMS_PERF_SET(presentDeferred, true);

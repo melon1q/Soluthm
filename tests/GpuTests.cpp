@@ -338,7 +338,27 @@ int main(int argc,char** argv) {
     int result = 0;
     try {
         require(window != nullptr, "GPU test window failed");
-        if(argc==2&&std::string_view(argv[1])=="--lr2-upscale") {
+        if (argc == 2 && std::string_view(argv[1]) == "--hybrid-viewport") {
+            constexpr int output = 64;
+            CompositionPresenter renderer;
+            std::vector<uint32_t> cpu(output * output, 0xff224466), overlay(output * output, 0);
+            for (const SIZE raster : {SIZE{16, 8}, SIZE{8, 16}, SIZE{64, 64}}) {
+                require(renderer.prepare(window, output, output), "viewport renderer setup failed");
+                const RECT viewport{8, 12, 40, 44};
+                renderer.setBgaViewport(viewport);
+                std::vector<uint32_t> source(raster.cx * raster.cy, 0xffbb4422);
+                std::fill(source.begin() + source.size() / 2, source.end(), 0xff448822);
+                renderer.hybridBackground(source.data(), 1, 0, {}, 0, {{48, 48, 56, 56}},
+                    {}, {}, {}, {}, raster);
+                const auto before = renderer.uploadedBytes();
+                const auto frame = GpuTestAccess::renderAndRead(renderer, cpu, overlay, output);
+                require((frame[0] & 0xffffff) == 0 && (frame[18 * output + 20] & 0xffffff) == 0xbb4422 &&
+                    (frame[38 * output + 20] & 0xffffff) == 0x448822 &&
+                    (frame[52 * output + 52] & 0xffffff) == 0x224466, "viewport or HUD stride changed");
+                require(renderer.uploadedBytes() - before == (source.size() + 8 * 8) * 4,
+                    "viewport upload did not follow raster dimensions");
+            }
+        } else if(argc==2&&std::string_view(argv[1])=="--lr2-upscale") {
             GpuTestAccess::verifyLr2Upscale(window);
             GpuTestAccess::verifyLr2OutputNotes(window);
 #if BMS_HAS_LR2_HYBRID
