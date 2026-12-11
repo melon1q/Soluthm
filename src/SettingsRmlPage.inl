@@ -115,7 +115,6 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     gRmlSettingsPage.setEnabled("bind-keys",!gCapturingBindings);
     gRmlSettingsPage.setEnabled("cancel-keys",gCapturingBindings);
     gRmlSettingsPage.setText("game-preview",gSettingsPreviewShowing?"플레이 화면 미리보기 끄기":"플레이 화면 미리보기 켜기");
-    gRmlSettingsPage.setText("resource-state", gShowResourceUsage ? "켜짐" : "꺼짐");
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gRmlSettingsPage.setText("skin-state",settingsUtf8(skinSummary()));
     gRmlSettingsPage.setText("skin-path",settingsUtf8(gSkinSource.wstring()));
@@ -130,7 +129,8 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     gRmlSettingsPage.setText("system-sound-folder",folderText(gSystemSoundFolders.sound,"기본 효과음"));
     gRmlSettingsPage.setText("system-bgm-folder",folderText(gSystemSoundFolders.bgm,"기본 선곡 음악"));
     for(auto id:{"system-sound-pick","system-sound-clear","system-bgm-pick","system-bgm-clear"})gRmlSettingsPage.setEnabled(id,!gPlaying&&!gLoading);
-    gRmlSettingsPage.setText("settings-status", status.empty() ? "변경사항이 자동으로 저장됩니다." : settingsUtf8(status));
+    gRmlSettingsPage.setText("settings-status", settingsUtf8(status));
+    gRmlSettingsPage.setVisible("settings-status", !status.empty());
 }
 void hideRmlSettingsPage() {
     if (gRmlSettingsPage.window()) ShowWindow(gRmlSettingsPage.window(), SW_HIDE);
@@ -197,7 +197,7 @@ bool showRmlSettingsPage() {
             if (!gRmlSettingsPage.openEmbedded(gSettingsWindow, root / L"settings.rml", changed, failed, false))
                 throw std::runtime_error(settingsUtf8(gRmlSettingsPage.error()));
             if (!gRmlSettingsPage.setChecked("resource-usage", gShowResourceUsage) ||
-                !gRmlSettingsPage.setText("settings-status", "변경사항이 자동으로 저장됩니다."))
+                !gRmlSettingsPage.setText("settings-status", ""))
                 throw std::runtime_error("Settings document is missing required controls");
             for(const auto& binding:rmlSettingBindings()) {
                 if(binding.kind==RmlSettingBinding::Select) gRmlSettingsPage.setOptions(binding.element,rmlSettingsOptions(binding.command));

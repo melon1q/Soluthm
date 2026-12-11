@@ -104,10 +104,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_APPLY_SETTINGS: {
         const auto results = settingsController().drain();
         for (const auto& [id, value] : settingsController().snapshot()) { (void)value; refreshSettingControls(id); }
-        for (const auto& result : results) if (!result.applied) setBindingStatus(result.error);
-        std::wstring status = L"설정을 저장했습니다.";
+        std::wstring status;
         for (const auto& result : results) if (!result.applied) status = result.error;
-        syncRmlSettingsState(status);
+        if (gSettingsWindow || !status.empty()) setBindingStatus(status);
         refreshSettingFolderRows();
         if(gSettingsPreviewShowing) { InvalidateRect(gSettingsPreviewOverlay,nullptr,FALSE); UpdateWindow(gSettingsPreviewOverlay); }
         InvalidateRect(window, nullptr, FALSE);

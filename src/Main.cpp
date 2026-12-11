@@ -76,7 +76,7 @@ bms::SongLibrarySources gLibrarySources;
 size_t gLibrarySourceSelection{};
 constexpr UINT WM_LIBRARY_ACTION=WM_APP+96;
 constexpr UINT WM_LIBRARY_PROGRESS=WM_APP+97;
-std::wstring gLibraryIndexStatus=L"대기 중";
+std::wstring gLibraryIndexStatus;
 constexpr UINT WM_LIBRARY_INDEX=WM_APP+95;
 bool gForceLibraryRescan{};
 bms::ui::SongFolderNavigation gSongFolders;

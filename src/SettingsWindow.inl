@@ -612,7 +612,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
                 value = SOUND_BUFFER_OPTIONS[selection];
             }
             if (id == ID_SCREEN_MODE || id == ID_RESOLUTION) postSetting(id, value);
-            else if (applyNativeSetting(id, value)) setBindingStatus(L"설정을 저장했습니다.");
+            else if (applyNativeSetting(id, value)) setBindingStatus(L"");
             return 0;
         }
         break;

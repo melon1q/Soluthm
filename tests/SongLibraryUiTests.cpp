@@ -41,7 +41,7 @@ int wmain(int argc,wchar_t** argv){
         auto index=bms::scanSongLibraries(gLibrarySources);gCharts=std::move(index.charts);gSongFolders.knownFolders=std::move(index.folders);rebuildChartRecordKeys();buildSongGroups();rebuildSongRows();
         require(gCharts.size()==3&&gSongSelection.groups().size()==3,"UI index/group fixture failed"); // every chart is its own entry
         openSettings();require(gRmlSettingsPageActive,"actual RML settings did not open");ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(3);paint();
-        for(auto id:{"library-sources","library-add","library-remove","library-rescan","library-refresh","library-navigation","library-status"}){auto r=gRmlSettingsPage.bounds(id);require(r.right>r.left&&r.bottom>r.top,"library UI control has no layout");}
+        for(auto id:{"library-sources","library-add","library-remove","library-rescan","library-refresh","library-navigation"}){auto r=gRmlSettingsPage.bounds(id);require(r.right>r.left&&r.bottom>r.top,"library UI control has no layout");}
         selectLast("library-navigation");require(gLibrarySources.originalFolders,"original mode selection event did not apply");
         gLibrarySources.individualCharts=true;gLibrarySources.collectVariants=false;applyLibraryView();syncLibrarySettings();
         gRmlSettingsPage.focus("library-refresh");paint();
