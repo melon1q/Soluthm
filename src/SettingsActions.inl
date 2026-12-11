@@ -169,7 +169,11 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         if (!applyCpuPerformanceMode()) { gCpuPerformanceMode = previous; error = L"CPU 성능 우선 모드를 적용하지 못했습니다."; return false; }
         break;
     }
-    case ID_SOUND_BUFFER: gSoundBufferFrames = value; gAudio.setBufferFrames(value); startUiEffects(); break;
+    case ID_SOUND_BUFFER:
+        gSoundBufferFrames = value;
+        gAudio.setBufferFrames(value);
+        if (!gPlaying && !(gLoading && gLoadResult.playback)) startUiEffects();
+        break;
     case ID_AUDIO_OUTPUT_MODE:
         if (value < 0 || value > 1) { error = L"지원하지 않는 WASAPI 출력 모드입니다."; return false; }
         gAudioOutputMode = value;

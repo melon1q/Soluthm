@@ -506,7 +506,7 @@ void releaseControls() {
 // START / SELECT held before the song keeps it waiting until a second after they are let go; so does a
 // window that lost focus, until a second after it is back.
 bool playStartAllowed() {
-    if (gStartAwaitsFocus) return false;
+    if (gStartAwaitsFocus || gSettingsWindow) return false;
     if (gControls.modifierHeld()) gStartNotBefore = controlNow() + 1000;
     return !gControls.modifierHeld() && controlNow() >= gStartNotBefore;
 }
@@ -516,7 +516,7 @@ bool runSelectFunctionKey(UINT key, bool press) {
     switch (key) {
     // 3 and 7 do nothing, but must not reach the list's type-ahead either.
     case '0': case '1': case '2': case '3': case '4': case '6': case '7': case '9':
-    case VK_F1: case VK_F2: case VK_F4: case VK_F12: break;
+    case VK_F2: case VK_F3: case VK_F4: case VK_F12: break;
     default: return false;
     }
     if (!press) return true;
@@ -532,7 +532,7 @@ bool runSelectFunctionKey(UINT key, bool press) {
     case '4': toggleReplaySlot(); break;
     case '6': openKeyConfigScreen(); break;
     case '9': showSelectedChartErrors(); break;
-    case VK_F1: postSetting(ID_RESOURCE_USAGE, gShowResourceUsage ? 0 : 1); break;
+    case VK_F3: postSetting(ID_RESOURCE_USAGE, gShowResourceUsage ? 0 : 1); break;
     case VK_F2:
         SendMessageW(gWindow, WM_COMMAND, ID_RESCAN, 0);
         refreshDifficultyTables();

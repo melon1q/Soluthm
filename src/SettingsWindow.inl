@@ -643,6 +643,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSeparatorButtons.fill(nullptr);
         EnableWindow(gWindow, TRUE);
         SetActiveWindow(gWindow);
+        SetFocus(gWindow);
         PostMessageW(gWindow, WM_APPLY_SETTINGS, 0, 0);
         focusBrowseInput();
         InvalidateRect(gWindow, nullptr, FALSE);
@@ -652,7 +653,6 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 }
 
 void openSettings() {
-    if (gPlaying || (gLoading && gLoadResult.playback)) return;
     if (gSettingsWindow) { selectSettingsCategory(4); SetForegroundWindow(gSettingsWindow); return; }
     releaseControls(); // the window takes the keyboard
     HWND settings{};
@@ -666,6 +666,7 @@ void openSettings() {
         settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"SETTINGS",
             WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr); }
     if (!settings) return;
+    if (gPlaying && !gPracticeStandby) pausePlayback();
     if (!gSettingsPreviewOverlay) {
         DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         gSettingsPreviewOverlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
@@ -673,7 +674,8 @@ void openSettings() {
         if (gSettingsPreviewOverlay) SetLayeredWindowAttributes(gSettingsPreviewOverlay, 0, 255, LWA_ALPHA);
     }
     EnableWindow(gWindow, FALSE);
-    if(gList)ShowWindow(gList,SW_SHOWNA);
+    if (gList && !gPlaying && !gShowingResult && !(gLoading && gLoadResult.playback))
+        ShowWindow(gList, SW_SHOWNA);
     InvalidateRect(gWindow,nullptr,FALSE);
     ShowWindow(settings, SW_SHOW);
     // All categories are connected; open the summary by default. Keep native fallback.

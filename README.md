@@ -28,7 +28,9 @@ Soluthm uses beatoraja-style controls. **Q** is START and **W** is SELECT. Song 
 | Key 6 (F by default) or number 4 | Cycle through available replay slots |
 | Number 1 | Cycle the key mode filter |
 | Number 6 | Open key configuration |
+| F1 | Open settings |
 | F2 | Rescan the library |
+| F3 | Toggle resource usage on song select, or undo edits on the LR2 key configuration screen |
 | F11 | Open Internet Ranking for the selected chart |
 | F12 | Open skin selection |
 

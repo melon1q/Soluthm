@@ -355,7 +355,7 @@ void openKeyConfigPopup() {
 // ---- the skin's own key config screen (screen type 8) ------------------------------------------------
 // As in LR2: click an input (or step through them on the name display), then press a key or a controller
 // button to bind it. Delete empties the chosen binding slot, Esc or a right click leaves, and F12 swaps the
-// skin for Soluthm's own screen. As the skin's own help lists: F1 takes back what was changed since the
+// skin for Soluthm's own screen. F3 takes back what was changed since the
 // screen opened, F2 puts the shown mode's keyboard keys back to the defaults. Slot 0 (button 150) is the keyboard key, slot 1 the controller; the rest
 // are empty. LR2 keeps one binding for single and double play, so a 1P input is written to both of
 // Soluthm's profiles (7K and 14K, 5K and 10K) and a 2P input to the double one.
@@ -365,7 +365,7 @@ std::chrono::steady_clock::time_point gLr2KeyConfigShownAt, gLr2KeyConfigClosing
 int gLr2KeyConfigMode = 7, gLr2KeyConfigInput = 0, gLr2KeyConfigSlot = 0;
 std::wstring gLr2KeyConfigNote; // why the last press was not taken, shown in the third slot
 bms::controller::Sample gLr2KeyConfigBaseline;
-// What every binding was when the screen opened (F1).
+// What every binding was when the screen opened (F3).
 struct Lr2KeyConfigSnapshot {
     std::array<std::array<UINT, 16>, 5> keys{};
     std::array<std::array<UINT, 2>, 5> scratchB{};
@@ -447,7 +447,7 @@ void lr2KeyConfigUnbind() {
     }
     triggerSystemSound(bms::SystemSound::OptionChange);
 }
-// F1.
+// Restore the bindings from when the screen opened.
 void lr2KeyConfigRevert() {
     gLr2KeyConfigNote.clear();
     gKeyProfiles.keys = gLr2KeyConfigSnapshot.keys;
@@ -589,7 +589,7 @@ bool lr2KeyConfigKey(const MSG& message) {
     if (message.wParam == VK_ESCAPE) closeLr2KeyConfig();
     else if (message.wParam == VK_F12) { dropLr2KeyConfig(); openKeyConfigPopup(); }
     else if (message.wParam == VK_DELETE) lr2KeyConfigUnbind();
-    else if (message.wParam == VK_F1) lr2KeyConfigRevert();
+    else if (message.wParam == VK_F3) lr2KeyConfigRevert();
     else if (message.wParam == VK_F2) lr2KeyConfigDefaults();
     else if (gLr2KeyConfigInput) lr2KeyConfigAssignKey(normalizedKey(message.wParam, message.lParam));
     InvalidateRect(gWindow, nullptr, FALSE);

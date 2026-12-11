@@ -71,9 +71,20 @@ int wmain(int argc,wchar_t** argv) {
         require(gWindow&&bms::ui::RmlSettingsHost::available(),"default RML host unavailable");
         bms::Chart chart;chart.path=L"synthetic.bms";chart.title=L"Phase6";chart.playable=true;chart.initialBpm=120;
         gCharts={chart};gActiveChartIndex=0;buildSongGroups();rebuildSongRows();
-        // Probe the actual permitted route; gameplay (including pause) remains blocked.
-        for(bool paused:{false,true}) {gPlaying=true;gPaused=paused;openSettings();require(!gSettingsWindow,"settings unexpectedly opened during gameplay");}
-        gPlaying=false;gPaused=false;gLoading=true;gLoadResult.playback=true;openSettings();require(!gSettingsWindow,"playback-loading guard changed");gLoading=false;gLoadResult={};
+        MSG shortcut{gWindow, WM_KEYDOWN, VK_F1};
+        gPlaying = gPaused = true;
+        require(handleSettingsShortcut(shortcut) && gSettingsWindow, "F1 did not open settings during gameplay");
+        require(GetWindow(gSettingsWindow, GW_OWNER) == gWindow && !(GetWindowLongPtrW(gSettingsWindow, GWL_STYLE) & WS_CHILD),
+            "F1 did not use the original settings popup");
+        require(handleSettingsShortcut(shortcut) && gSettingsWindow, "F1 closed the existing settings popup");
+        SendMessageW(gSettingsWindow, WM_CLOSE, 0, 0);
+        require(!gSettingsWindow && gPaused, "closing settings did not leave gameplay paused");
+        gPlaying = gPaused = false;
+        gLoading = gLoadResult.playback = true;
+        require(handleSettingsShortcut(shortcut) && gSettingsWindow && !playStartAllowed(),
+            "F1 did not open settings and hold the song start during loading");
+        SendMessageW(gSettingsWindow, WM_CLOSE, 0, 0);
+        gLoading = false; gLoadResult = {};
         openSettings();require(gSettingsWindow&&gSettingsCategory==4&&gRmlSettingsPageActive,"default route did not open RML summary");
         ShowWindow(gSettingsWindow,SW_HIDE);selectSettingsCategory(6);paintPage(output/L"keys.png");selectSettingsCategory(4);paintPage();
         for(const auto& [id,value]:settingsController().snapshot()) {

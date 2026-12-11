@@ -26,6 +26,17 @@ bool handleScreenshotShortcut(const MSG& message) {
     return true;
 }
 
+bool handleSettingsShortcut(const MSG& message) {
+    if ((message.message != WM_KEYDOWN && message.message != WM_KEYUP) || message.wParam != VK_F1) return false;
+    if (message.message == WM_KEYDOWN && (message.lParam & (1LL << 30)) == 0 && !gSettingsWindow) {
+        endQuitHold();
+        if (skinSelectOwns(message.hwnd) || keyConfigOwns(message.hwnd))
+            SendMessageW(GetAncestor(message.hwnd, GA_ROOT), WM_CLOSE, 0, 0);
+        openSettings();
+    }
+    return true;
+}
+
 // The select screen redraws on every frame of its clock while something on it moves by itself.
 bool selectSceneAnimating() {
     return gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()
@@ -53,6 +64,7 @@ int runPlayerLoop() {
         // Bound message processing so continuous input cannot starve a due frame.
         for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
             if (message.message == WM_QUIT) { running = false; break; }
+            if (handleSettingsShortcut(message)) continue;
             if (handleScreenshotShortcut(message)) continue;
             if (skinSelectOwns(message.hwnd)) { TranslateMessage(&message); DispatchMessageW(&message); continue; }
             if (lr2SkinSelectKey(message)) continue;
@@ -72,9 +84,11 @@ int runPlayerLoop() {
             if (gSettingsWindow && !gCapturingBindings && message.message == WM_KEYDOWN && message.wParam == VK_F9) {
                 SendMessageW(gSettingsWindow, WM_KEYDOWN, VK_F9, message.lParam); continue;
             }
-            if(gLoading&&gPlaybackLoad.preparing()&&message.message==WM_KEYDOWN&&previewKey(message.wParam))continue;
-            if (gLoading && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
-                gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); continue;
+            if (!gSettingsWindow && gLoading && message.message == WM_KEYDOWN) {
+                if (gPlaybackLoad.preparing() && previewKey(message.wParam)) continue;
+                if (message.wParam == VK_ESCAPE) {
+                    gLoadCancelled = true; setStatus(L"불러오기를 취소하고 있습니다..."); continue;
+                }
             }
             // Browse shortcuts also work while the list or hidden-files control owns focus.
             if (!gPlaying && !gShowingResult && !gSettingsWindow && !gLoading &&
