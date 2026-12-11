@@ -35,10 +35,13 @@ std::string replaced(std::string text, const std::string& from, const std::strin
 }
 
 void format() {
-    const auto data = sample();
+    auto data = sample();
+    data.lr2Judgement = true;
     const auto text = bms::serializeReplay(data);
     const auto read = bms::parseReplay(text);
     require(read && *read == data, "a replay does not read back exactly");
+    const auto old = bms::parseReplay(replaced(text, "lr2Judgement=1\n", ""));
+    require(old && !old->lr2Judgement, "old replays must keep the original judgement rules");
     require(!bms::parseReplay(""), "empty file accepted");
     require(!bms::parseReplay(text.substr(0, text.size() - 4)), "file without its end accepted");
     require(!bms::parseReplay(text.substr(0, text.size() / 2)), "truncated file accepted");

@@ -59,6 +59,7 @@ struct ReplayData {
     std::array<int,5> judgements{};
     long long savedAt{};                          // Seconds since 1970.
     bool emptyPoor{};                             // Played with empty POOR; absent in older replays, which play back without it.
+    bool lr2Judgement{};                          // Absent in replays recorded with the original Soluthm timing rules.
     std::vector<ReplayEvent> events;
     bool operator==(const ReplayData&) const = default;
 };
@@ -144,6 +145,7 @@ inline std::string serializeReplay(const ReplayData& data) {
         line(("judge" + std::to_string(i)).c_str(), std::to_string(data.judgements[i]));
     line("savedAt", std::to_string(data.savedAt));
     line("emptyPoor", data.emptyPoor ? "1" : "0");
+    line("lr2Judgement", data.lr2Judgement ? "1" : "0");
     line("events", std::to_string(data.events.size()));
     out.reserve(out.size() + data.events.size() * 48);
     for (const auto& event : data.events) {
@@ -199,6 +201,11 @@ inline std::optional<ReplayData> parseReplay(std::string_view text) {
         int emptyPoor = 0;
         number("emptyPoor", emptyPoor);
         data.emptyPoor = emptyPoor != 0;
+    }
+    if (header.find("lr2Judgement") != header.end()) {
+        int lr2Judgement = 0;
+        number("lr2Judgement", lr2Judgement);
+        data.lr2Judgement = lr2Judgement == 1;
     }
     std::size_t count = 0;
     number("events", count);

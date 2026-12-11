@@ -25,19 +25,46 @@ inline double rankPercent(const Chart& chart,double time) {
     double percent=chart.extendedRank>0?chart.extendedRank*.75:ranks[std::clamp(chart.rank,0,4)];
     return valueAt(chart.judgeRanks,time,percent/.75)*.75;
 }
+inline constexpr double lr2EmptyPoorMs = 1000;
+inline double lr2RankPercent(const Chart& chart, double time) {
+    const int rank = chart.rank >= 0 && chart.rank <= 3 ? chart.rank : 2;
+    const double authored = chart.extendedRank > 0 ? chart.extendedRank : (rank + 1) * 25;
+    return valueAt(chart.judgeRanks, time, authored);
+}
+inline JudgementWindows lr2JudgementWindows(const Chart& chart, double time) {
+    static constexpr JudgementWindows ranks[]{
+        {0,0,0,200}, {8,24,40,200}, {15,30,60,200}, {18,40,100,200}, {21,60,120,200}
+    };
+    const double percent = std::max(0.0, lr2RankPercent(chart,time) * chart.judgeScale);
+    const int lower = static_cast<int>(std::min(percent, 75.0) / 25);
+    const double fraction = (percent - lower * 25) / 25;
+    const double expansion = chart.halfJudgement ? 0.5 : 1.0;
+    const double bad = 200 * expansion;
+    const auto width = [&](double JudgementWindows::*member) {
+        const double base = percent <= 100
+            ? std::lerp(ranks[lower].*member, ranks[lower + 1].*member, fraction)
+            : ranks[4].*member * percent / 100;
+        return std::min(base * expansion, bad);
+    };
+    return {width(&JudgementWindows::pGreatMs), width(&JudgementWindows::greatMs),
+        width(&JudgementWindows::goodMs), bad};
+}
 inline JudgementWindows chartJudgementWindows(const Chart& chart,double time,JudgementProfile profile) {
     auto w=judgementWindows(profile);
     const double factor=rankPercent(chart,time)/75.0*(chart.halfJudgement?.5:1)*chart.judgeScale;
     w.pGreatMs*=factor;w.greatMs*=factor;w.goodMs*=factor;w.badMs*=factor;
     return w;
 }
-inline TimingJudgement judgeChartOffset(const Chart& chart,double time,double offset,JudgementProfile profile) {
-    const double ms=std::abs(offset)*1000;const auto w=chartJudgementWindows(chart,time,profile);
+inline TimingJudgement judgeOffset(double offset, const JudgementWindows& w) {
+    const double ms=std::abs(offset)*1000;
     if(ms<=w.pGreatMs)return TimingJudgement::PGreat;
     if(ms<=w.greatMs)return TimingJudgement::Great;
     if(ms<=w.goodMs)return TimingJudgement::Good;
     if(ms<=w.badMs)return TimingJudgement::Bad;
     return TimingJudgement::Poor;
+}
+inline TimingJudgement judgeChartOffset(const Chart& chart,double time,double offset,JudgementProfile profile) {
+    return judgeOffset(offset, chartJudgementWindows(chart,time,profile));
 }
 inline bool usesOfficialJudgement(const Chart& chart) {
     return chart.extendedRank<=0 && chart.judgeRanks.empty() && !chart.halfJudgement;
@@ -70,6 +97,57 @@ inline int nearestLaneNote(const Chart& chart,const std::vector<uint8_t>& hit,in
         if(delta<=distance){nearest=static_cast<int>(i);distance=delta;}
     }
     return nearest;
+}
+struct Lr2PressJudgement {
+    int noteIndex = -1;
+    TimingJudgement grade = TimingJudgement::Poor;
+    std::vector<size_t> extraBads;
+    std::optional<double> emptyPoor;
+};
+inline Lr2PressJudgement judgeLr2Press(const Chart& chart, const std::vector<uint8_t>& hit,
+    int lane, double time, double timingScale, double start = 0) {
+    const auto windows = lr2JudgementWindows(chart,time);
+    const double bad = windows.badMs / 1000 * timingScale;
+    const double early = lr2EmptyPoorMs / 1000 * timingScale;
+    const auto first = std::lower_bound(chart.notes.begin(),chart.notes.end(),time-bad,
+        [](const Note& note,double t){return note.timeSeconds<t;});
+    Lr2PressJudgement result;
+    for (auto it = first; it != chart.notes.end() && it->timeSeconds <= time + early; ++it) {
+        const auto index = static_cast<size_t>(it - chart.notes.begin());
+        if (index >= hit.size() || it->lane != lane || it->timeSeconds < start) continue;
+        const double offset = time - it->timeSeconds;
+        if (offset < 0 && !result.emptyPoor) result.emptyPoor = offset;
+        if (hit[index]) continue;
+        const auto grade = judgeOffset(offset / timingScale, windows);
+        if (grade == TimingJudgement::Poor) continue;
+        if (grade <= TimingJudgement::Good) {
+            if (result.grade > TimingJudgement::Good) {
+                result.noteIndex = static_cast<int>(index);
+                result.grade = grade;
+            }
+        } else {
+            result.extraBads.push_back(index);
+            // A late BAD cannot start an LN. It may be picked up by another hit.
+            if (result.noteIndex < 0 && !(offset > 0 && it->longNote() && it->mode == LongNoteMode::LN)) {
+                result.noteIndex = static_cast<int>(index);
+                result.grade = grade;
+            }
+        }
+    }
+    if (result.noteIndex >= 0) {
+        const auto chosen = static_cast<size_t>(result.noteIndex);
+        const bool beforeOnly = result.grade <= TimingJudgement::Good || chart.notes[chosen].longNote();
+        // Earlier long notes are skipped until a tap note qualifies for the extra BAD.
+        auto firstBad = std::find_if(result.extraBads.begin(), result.extraBads.end(), [&](size_t index) {
+            return index > chosen || (index != chosen && !chart.notes[index].longNote());
+        });
+        result.extraBads.erase(result.extraBads.begin(), firstBad);
+        std::erase_if(result.extraBads, [&](size_t index) { return index == chosen || (beforeOnly && index > chosen); });
+        result.emptyPoor.reset();
+    } else {
+        result.extraBads.clear();
+    }
+    return result;
 }
 // beatoraja's empty POOR (MS) window around a note, in milliseconds. It is fixed: RANK, EXRANK and the
 // judgement profile do not scale it.

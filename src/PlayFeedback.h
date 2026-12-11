@@ -80,9 +80,9 @@ public:
         combo_ += count;
         maxCombo_ = std::max(maxCombo_, combo_);
     }
-    void hit(int lane, double time) {
+    void hit(int lane, double time, bool countCombo = true) {
         if (lane < 0 || lane >= 16) return;
-        addCombo(1);
+        if (countCombo) addCombo(1);
         splashes_[next_] = { lane, time };
         next_ = (next_ + 1) % splashes_.size();
     }

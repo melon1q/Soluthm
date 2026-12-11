@@ -23,6 +23,7 @@ public:
         nextComboTickSeconds_ = startSeconds + comboIntervalSeconds_;
     }
     TimingJudgement headJudgement()const{return head_;}
+    bool isLn() const { return mode_ == bms::LongNoteMode::LN; }
     bool active() const { return active_; }
     size_t noteIndex() const { return noteIndex_; }
     double startSeconds() const { return startSeconds_; }
@@ -36,24 +37,26 @@ public:
         nextComboTickSeconds_ += count * comboIntervalSeconds_;
         return count;
     }
-    HoldResult update(double timeSeconds, bool pressed, double releaseWindow = LONG_NOTE_RELEASE_WINDOW_SECONDS) {
+    HoldResult update(double timeSeconds, bool pressed, double releaseWindow = LONG_NOTE_RELEASE_WINDOW_SECONDS,
+        bool lr2 = false) {
         if (!active_) return HoldResult::None;
         if(mode_==bms::LongNoteMode::LN && pressed && timeSeconds>=endSeconds_) {active_=false;return HoldResult::PGreat;}
         if(mode_==bms::LongNoteMode::HCN) {
             if(timeSeconds>=endSeconds_) {active_=false;return pressed?HoldResult::PGreat:HoldResult::Poor;}
             return HoldResult::None;
         }
-        if (!pressed) return release(timeSeconds, releaseWindow);
+        if (!pressed) return release(timeSeconds, releaseWindow, lr2);
         if (timeSeconds >= endSeconds_ + releaseWindow) {
             active_ = false;
             return HoldResult::Bad;
         }
         return HoldResult::None;
     }
-    HoldResult release(double timeSeconds, double releaseWindow = LONG_NOTE_RELEASE_WINDOW_SECONDS) {
+    HoldResult release(double timeSeconds, double releaseWindow = LONG_NOTE_RELEASE_WINDOW_SECONDS, bool lr2 = false) {
         if (!active_) return HoldResult::None;
         if(mode_==bms::LongNoteMode::HCN && timeSeconds<endSeconds_) return HoldResult::None;
         active_ = false;
+        if (lr2 && isLn()) return timeSeconds < endSeconds_ - releaseWindow ? HoldResult::Bad : HoldResult::PGreat;
         if (timeSeconds < endSeconds_ - releaseWindow) return HoldResult::Poor;
         if (timeSeconds <= endSeconds_ + releaseWindow) return HoldResult::PGreat;
         return HoldResult::Bad;

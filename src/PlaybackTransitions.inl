@@ -163,7 +163,7 @@ void finishPlayback() {
     }
     if (playSavesRecord() && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
         savePlayRecord(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared,
-            gFeedback.maxCombo(), gResultScore.value(), gCharts[gActiveChartIndex].judgementSpec,gCharts[gActiveChartIndex].rank);
+            gFeedback.maxCombo(), gResultScore.value(), L"LR2-JUDGE-1",gCharts[gActiveChartIndex].rank);
         saveReplayOfPlay(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared);
     }
     gReplayCursor.clear();

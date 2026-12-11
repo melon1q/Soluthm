@@ -49,7 +49,7 @@ struct PracticeMode {
         doublePlay = chart.mode == bms::ChartMode::TenKey || chart.mode == bms::ChartMode::FourteenKey;
         popn = chart.mode == bms::ChartMode::PopnNine;
         category = popn ? 2 : chart.mode == bms::ChartMode::FiveKey || chart.mode == bms::ChartMode::TenKey ? 0 : 1;
-        chartJudgeRank = judgeRank = std::clamp(static_cast<int>(std::lround(bms::rankPercent(chart, 0))), 1, 400);
+        chartJudgeRank = judgeRank = std::clamp(static_cast<int>(std::lround(bms::lr2RankPercent(chart, 0))), 1, 400);
         chartTotalValue = total = bms::chartTotal(chart, bms::judgementNoteCount(chart));
     }
     // The latest section start: two seconds before the chart ends.

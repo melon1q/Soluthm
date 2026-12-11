@@ -42,15 +42,33 @@ void pressLane(int lane, int autoNote = -1) {
     if(gHolds[lane].active() && chart.notes[gHolds[lane].noteIndex()].mode==bms::LongNoteMode::HCN) return;
     const auto& notes=chart.notes;
     const double judgeT=judgePlayhead();
+    const bool lr2 = playUsesLr2Judgement();
+    const double scale = playbackTimingScale();
+    const double start = gPractice.enabled ? gPractice.startSeconds : 0;
+    const auto lr2Press = lr2 && !automatic ? bms::judgeLr2Press(chart,gHit,lane,judgeT,scale,start)
+        : bms::Lr2PressJudgement{};
+    for (const auto index : lr2Press.extraBads) {
+        gHit[index] = true;
+        if (notes[index].longNote()) gLingeringLongNotes.push_back(index);
+        const bool early = judgeT < notes[index].timeSeconds;
+        ++gBeatorajaEarlyLate[static_cast<size_t>(TimingJudgement::Bad)][early ? 0 : 1];
+        countBeatorajaBucket(gBeatorajaTimingBuckets,notes[index].timeSeconds,early ? 2u : 6u);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if (gLr2PlayScene || lr2SlotActive(gLr2ResultFile)) ++(early ? gLr2Play.fastCount : gLr2Play.slowCount);
+#endif
+        showTimingJudgement(TimingJudgement::Bad, 2);
+        if (!gPlaying || gAccuracyRestartPending || gFailureEndingStarted) return;
+    }
     const int nearest=automatic ? (static_cast<size_t>(autoNote)<gHit.size()&&!gHit[static_cast<size_t>(autoNote)]?autoNote:-1)
-        : bms::nearestLaneNote(chart,gHit,lane,judgeT,playbackTimingScale(),playJudgementProfile(),gPractice.enabled?gPractice.startSeconds:0);
+        : lr2 ? lr2Press.noteIndex : bms::nearestLaneNote(chart,gHit,lane,judgeT,scale,playJudgementProfile(),start);
     if (nearest >= 0) {
-        gFeedback.hit(lane, gPlayhead);
-        gComboPop.start();
         gHit[static_cast<size_t>(nearest)] = true;
         const auto& note = notes[static_cast<size_t>(nearest)];
         const auto grade=automatic ? TimingJudgement::PGreat
-            : *bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/playbackTimingScale(),playJudgementProfile());
+            : lr2 ? lr2Press.grade : *bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/scale,playJudgementProfile());
+        const bool deferLn = lr2 && note.longNote() && note.mode == bms::LongNoteMode::LN;
+        if (!lr2 || grade <= TimingJudgement::Good) gFeedback.hit(lane, gPlayhead, !deferLn);
+        gComboPop.start();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(gLr2PlayScene&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
         if(const int slot=beatorajaTimerSlot(lane);slot>=0&&grade<=TimingJudgement::Good)setBeatorajaSkinTimer(50+slot,true,true);
@@ -59,7 +77,7 @@ void pressLane(int lane, int autoNote = -1) {
         if (note.longNote()) {
             gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,judgeT,note.mode,grade);
         }
-        showTimingJudgement(grade,note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
+        if (!deferLn) showTimingJudgement(grade,note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
         // Auto-adjust learns from the raw offset (before the judge offset) so the correction cannot feed back into itself.
         if (!automatic && !replaying() && gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off && !gPractice.enabled && !bms::isScratchLane(chart,lane) && static_cast<int>(grade)<=static_cast<int>(TimingJudgement::Good))
             gAutoJudge.feed((gPlayhead-note.timeSeconds)/playbackTimingScale()*1000.0);
@@ -86,7 +104,7 @@ void pressLane(int lane, int autoNote = -1) {
 #endif
     } else {
         const auto emptyPoor=!automatic&&playUsesEmptyPoor()
-            ? bms::emptyPoorOffset(chart,lane,judgeT,playbackTimingScale(),gPractice.enabled?gPractice.startSeconds:0) : std::nullopt;
+            ? (lr2 ? lr2Press.emptyPoor : bms::emptyPoorOffset(chart,lane,judgeT,scale,start)) : std::nullopt;
         const auto& indices = gLaneNoteIndices[static_cast<size_t>(lane)];
         if (!indices.empty()) {
             const auto next = std::upper_bound(indices.begin(), indices.end(), gPlayhead,
@@ -122,10 +140,11 @@ void releaseLaneInput(int lane, bool automatic = false, bool judged = true) {
         const double judgeT=judgePlayhead();
         gReplayRecorder.add({bms::ReplayAction::Release,lane,gPlayhead,judgeT});
         lr2JudgeLane(static_cast<std::size_t>(lane));
-        showHoldCombo(gHolds[lane].takeComboTicks(judgeT));
+        const bool lr2 = playUsesLr2Judgement();
+        if (!lr2 || !gHolds[lane].isLn()) showHoldCombo(gHolds[lane].takeComboTicks(judgeT));
         // Autoplay lets go exactly at the tail, so a late frame still ends the hold as a clean release.
         resolveHold(lane,gHolds[lane].release(judgeT,automatic?std::numeric_limits<double>::max():
-            currentJudgementWindows().goodMs/1000.0*playbackTimingScale()));
+            currentJudgementWindows().goodMs/1000.0*playbackTimingScale(),lr2));
     }
     gPressed[lane]=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS

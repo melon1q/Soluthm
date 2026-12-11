@@ -1,5 +1,6 @@
 #include "Judgement.h"
 #include "ChartRules.h"
+#include "LongNoteHold.h"
 #include "ResultScore.h"
 
 #include <array>
@@ -62,6 +63,51 @@ int main() {
             require(at(0, 10.159) && !at(0, 10.161), "scratch late window is 160 ms");
             chart.mode = bms::ChartMode::PopnNine;
             require(at(0, 10.174) && !at(0, 10.176), "PMS late window is 175 ms");
+        }
+        {
+            bms::Chart chart;
+            const std::array<JudgementWindows, 4> ranks{{
+                {8,24,40,200}, {15,30,60,200}, {18,40,100,200}, {21,60,120,200}
+            }};
+            for (int rank = 0; rank < 4; ++rank) {
+                chart.rank = rank;
+                const auto expected = ranks[rank];
+                const auto windows = bms::lr2JudgementWindows(chart, 0);
+                require(windows.pGreatMs == expected.pGreatMs && windows.greatMs == expected.greatMs &&
+                    windows.goodMs == expected.goodMs && windows.badMs == expected.badMs, "LR2 RANK windows");
+                for (const double sign : {-1.0, 1.0}) {
+                    require(bms::judgeOffset(sign * expected.pGreatMs / 1000, windows) == TimingJudgement::PGreat, "LR2 PGREAT edge");
+                    require(bms::judgeOffset(sign * (expected.greatMs + 0.01) / 1000, windows) == TimingJudgement::Good, "LR2 GOOD edge");
+                    require(bms::judgeOffset(sign * 0.2, windows) == TimingJudgement::Bad, "LR2 BAD edge");
+                    require(bms::judgeOffset(sign * 0.20001, windows) == TimingJudgement::Poor, "LR2 outside BAD");
+                }
+            }
+            chart.rank = 2;
+            chart.extendedRank = 62.5;
+            const auto interpolated = bms::lr2JudgementWindows(chart, 0);
+            require(interpolated.pGreatMs == 16.5 && interpolated.goodMs == 80 && interpolated.badMs == 200,
+                "extended rank interpolates PGREAT to GOOD");
+            chart.extendedRank = -1;
+            chart.notes = {{0,1,0,L""}, {0,1.18,0,L""}, {0,1.2,0,L""}};
+            std::vector<uint8_t> hit(3);
+            const auto press = [&](double time) { return bms::judgeLr2Press(chart,hit,0,time,1); };
+            const auto combo = press(1.09);
+            require(combo.noteIndex == 0 && combo.grade == TimingJudgement::Good && combo.extraBads.empty(),
+                "earliest GOOD takes precedence on the scratch lane");
+            const auto overlapping = press(1.17);
+            require(overlapping.noteIndex == 1 && overlapping.grade == TimingJudgement::PGreat &&
+                overlapping.extraBads == std::vector<size_t>{0}, "overlapping late BAD is consumed before the hit");
+            require(press(0.0).emptyPoor && !press(-0.001).emptyPoor, "LR2 early empty POOR edge");
+            require(!press(1.401).emptyPoor, "late press never gives empty POOR");
+            hit = {1,1,1};
+            require(press(1.15).noteIndex < 0 && press(1.15).emptyPoor, "empty POOR does not consume future notes");
+
+            LongNoteHold hold;
+            hold.start(0, 2, 1, bms::LongNoteMode::LN, TimingJudgement::Great);
+            require(hold.release(1.899, 0.1, true) == HoldResult::Bad, "premature LR2 LN release is BAD");
+            hold.start(0, 2, 1, bms::LongNoteMode::LN, TimingJudgement::Great);
+            require(hold.release(1.9, 0.1, true) == HoldResult::PGreat &&
+                hold.headJudgement() == TimingJudgement::Great, "LR2 LN keeps the head grade");
         }
         {
             ResultScore score;

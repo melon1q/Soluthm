@@ -1046,6 +1046,7 @@ GrooveGaugeMode shownGaugeMode() {
 JudgementProfile playJudgementProfile() {
     return gReplay ? static_cast<JudgementProfile>(std::clamp(gReplay->judgementProfile, 0, 3)) : gJudgementProfile;
 }
+bool playUsesLr2Judgement() { return !gReplay || gReplay->lr2Judgement; }
 const wchar_t* activeGaugeModeText() {
     if(gPractice.enabled)return PracticeMode::gaugeTypeName(gPractice.gaugeType);
     if(gGaugeCompatibilityTest && ((gPlaying||gShowingResult)?gGrooveGauge.compatibilityActive():gGrooveGauge.hasCompatibilityOverride()))
@@ -1818,6 +1819,7 @@ std::wstring applySystemSoundFolderAction(HWND owner, WPARAM action) {
 
 JudgementWindows currentJudgementWindows() {
     if(gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size())) return judgementWindows(playJudgementProfile());
+    if (playUsesLr2Judgement()) return bms::lr2JudgementWindows(gCharts[gActiveChartIndex], judgePlayhead());
     return bms::chartJudgementWindows(gCharts[gActiveChartIndex],gPlayhead,playJudgementProfile());
 }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -1831,9 +1833,10 @@ void pushBeatorajaRecentJudge(int offsetMs) {
     next->offsets[static_cast<std::size_t>(next->index)]=offsetMs;
     const auto w=currentJudgementWindows();
     const auto ms=[](double v){return static_cast<int>(std::lround(v));};
-    // beatoraja's PR window reaches further early than BAD; Soluthm has none, so use twice BAD early.
+    const int earlyPoor = playUsesLr2Judgement() ? ms(bms::lr2EmptyPoorMs) : ms(w.badMs*2);
+    const int latePoor = playUsesLr2Judgement() ? 0 : ms(w.badMs);
     next->area={-ms(w.pGreatMs),ms(w.pGreatMs),-ms(w.greatMs),ms(w.greatMs),-ms(w.goodMs),ms(w.goodMs),
-        -ms(w.badMs),ms(w.badMs),-ms(w.badMs*2),ms(w.badMs)};
+        -ms(w.badMs),ms(w.badMs),-earlyPoor,latePoor};
     next->revision=++revision;
     gBeatorajaRecentJudges=std::move(next);
 }
@@ -1925,13 +1928,19 @@ void resolveHold(size_t lane,HoldResult result) {
     if(result!=HoldResult::PGreat && note.longNote())gLingeringLongNotes.push_back(index);
     else if(result==HoldResult::PGreat && note.longNote() && judgePlayhead()<note.timeSeconds+note.lengthSeconds)gReleasedLongNotes.push_back(index);
     if(result==HoldResult::PGreat && !note.endSampleId.empty())gAudio.trigger(note.endSampleId);
-    if(note.mode==bms::LongNoteMode::LN)showTimingJudgement(result==HoldResult::PGreat?gHolds[lane].headJudgement():TimingJudgement::Poor,2);
+    if(note.mode==bms::LongNoteMode::LN) {
+        const bool lr2 = playUsesLr2Judgement();
+        const auto grade = result == HoldResult::PGreat ? gHolds[lane].headJudgement()
+            : lr2 ? TimingJudgement::Bad : TimingJudgement::Poor;
+        if (lr2 && grade <= TimingJudgement::Good) gFeedback.addCombo(1);
+        showTimingJudgement(grade, 2);
+    }
     else if(note.mode==bms::LongNoteMode::CN && result==HoldResult::PGreat) {
         // HoldResult marks an accepted release; its exact grade must still use
         // the authored rank and the player's real release offset.
         // Autoplay releases on the tail itself.
-        const auto grade=autoPlayedLane(static_cast<int>(lane))?TimingJudgement::PGreat:bms::judgeChartOffset(gCharts[gActiveChartIndex],gPlayhead,
-            (judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),playJudgementProfile());
+        const auto grade=autoPlayedLane(static_cast<int>(lane))?TimingJudgement::PGreat:
+            bms::judgeOffset((judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),currentJudgementWindows());
         if(grade<=TimingJudgement::Good)gFeedback.addCombo(1);
         showTimingJudgement(grade,2);
     } else {if(result==HoldResult::PGreat)gFeedback.addCombo(1);showHoldJudgement(result,2);}
@@ -2116,6 +2125,7 @@ void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     data.judgements = gResultScore.judgementCounts();
     data.savedAt = static_cast<long long>(std::time(nullptr));
     data.emptyPoor = true;
+    data.lr2Judgement = playUsesLr2Judgement();
     data.events = gReplayRecorder.events();
     gReplayRecorder.reset(false);
     if (!replayStore().saveFinished(data)) OutputDebugStringW(L"Soluthm: could not save the replay\n");

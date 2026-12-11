@@ -3,16 +3,19 @@
 bool judgeElapsed(const bms::Chart& chart, double judgeT) {
     const auto& notes = chart.notes;
     bool changed = false;
+    const bool lr2 = playUsesLr2Judgement();
+    const double scale = playbackTimingScale();
+    const auto windows = currentJudgementWindows();
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
         const unsigned ticks=gHolds[lane].takeGaugeTicks(judgeT);
         if(ticks)changed=true;
         for(unsigned tick=0;tick<ticks;++tick)gGrooveGauge.holdTick(gPressed[lane]);
         if(gGrooveGauge.depleted() && !gNoInputBenchmark){finishPlayback();return changed;}
-        const HoldResult result=gHolds[lane].update(judgeT,gPressed[lane],currentJudgementWindows().goodMs/1000.0*playbackTimingScale());
+        const HoldResult result=gHolds[lane].update(judgeT,gPressed[lane],windows.goodMs/1000.0*scale,lr2);
         if(result!=HoldResult::None)changed=true;
         resolveHold(lane,result);
         if (!gPlaying||gAccuracyRestartPending) return changed;
-        if (gPressed[lane]) {
+        if (gPressed[lane] && (!lr2 || !gHolds[lane].isLn())) {
             const unsigned combo=gHolds[lane].takeComboTicks(judgeT);
             if(combo)changed=true;
             showHoldCombo(combo);
@@ -41,11 +44,11 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
     }
     // A scratch may have a longer legacy deadline than a following key note.
     // Expire each eligible note independently; advance only over resolved heads.
-    const double legacySlow=currentJudgementWindows().badMs;
-    const double minimumSlow=bms::usesOfficialJudgement(chart)?std::min(legacySlow,bms::officialJudgeWindow(chart.rank).badSlow*chart.judgeScale):legacySlow;
-    for(size_t i=gMissScanIndex;i<notes.size() && notes[i].timeSeconds<judgeT-minimumSlow/1000*playbackTimingScale();++i) {
+    const double minimumSlow=!lr2 && bms::usesOfficialJudgement(chart)
+        ? std::min(windows.badMs,bms::officialJudgeWindow(chart.rank).badSlow*chart.judgeScale) : windows.badMs;
+    for(size_t i=gMissScanIndex;i<notes.size() && notes[i].timeSeconds<judgeT-minimumSlow/1000*scale;++i) {
         if(gPractice.enabled&&notes[i].timeSeconds<gPractice.startSeconds){gHit[i]=true;continue;}
-        if(!gHit[i] && bms::laneNoteExpired(chart,notes[i],judgeT,playbackTimingScale(),playJudgementProfile())) {
+        if(!gHit[i] && (lr2 || bms::laneNoteExpired(chart,notes[i],judgeT,scale,playJudgementProfile()))) {
             gHit[i]=true;changed=true;
             if(notes[i].longNote())gLingeringLongNotes.push_back(i);
             lr2JudgeLane(static_cast<std::size_t>(std::max(0,notes[i].lane)));
