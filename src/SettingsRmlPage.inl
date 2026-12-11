@@ -23,6 +23,22 @@ void syncLibrarySettings() {
 }
 #include "SettingsRmlBindings.inl"
 constexpr std::array<const char*,7> rmlPageNames{"gameplay","graphics","sound","other","summary","skin","keys"};
+constexpr std::string_view rmlHelpTogglePrefix = "help-toggle-";
+std::string rmlOpenHelp;
+
+void setRmlSettingsHelp(const std::string& option) {
+    const bool open = !option.empty() && option != rmlOpenHelp;
+    if (!rmlOpenHelp.empty()) {
+        gRmlSettingsPage.setVisible("help-text-" + rmlOpenHelp, false);
+        gRmlSettingsPage.setClass("help-toggle-" + rmlOpenHelp, "expanded", false);
+        rmlOpenHelp.clear();
+    }
+    if (open && gRmlSettingsPage.setVisible("help-text-" + option, true)) {
+        gRmlSettingsPage.setClass("help-toggle-" + option, "expanded", true);
+        rmlOpenHelp = option;
+    }
+}
+
 std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) {
     const int id = bms::SettingsController::canonicalId(command);
     std::vector<std::pair<std::string,std::string>> options;
@@ -128,6 +144,10 @@ bool showRmlSettingsPage() {
             std::error_code ec;
             if (!std::filesystem::is_regular_file(root / L"settings.rcss", ec)) throw std::runtime_error("Missing settings.rcss");
             const auto changed = [](const std::string& rawId, const std::string& rawValue) {
+                if (rawId.starts_with(rmlHelpTogglePrefix)) {
+                    setRmlSettingsHelp(rawId.substr(rmlHelpTogglePrefix.size()));
+                    return;
+                }
                 std::string id=rawId, value=rawValue;
                 // Segment buttons are named "<select-id>:<value>" and drive the hidden select's binding.
                 if(const auto colon=id.find(':');colon!=std::string::npos){value=id.substr(colon+1);id.resize(colon);}
@@ -185,6 +205,7 @@ bool showRmlSettingsPage() {
                 if(!gRmlSettingsPage.setValue(binding.element,"0")) throw std::runtime_error("Missing settings control");
             }
         }
+        setRmlSettingsHelp({});
         syncRmlSettingsState();
         for(size_t i=0;i<rmlPageNames.size();++i) {
             gRmlSettingsPage.setVisible(std::string("page-")+rmlPageNames[i],int(i)==gSettingsCategory);

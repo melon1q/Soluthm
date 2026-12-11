@@ -14,8 +14,8 @@
 <div class="row"><label for="summary-speed">노트 배속</label><div class="ctl stepper"><select id="summary-speed"></select><button id="summary-speed-dec" class="step">−</button><button id="summary-speed-inc" class="step">+</button></div></div>
 <div class="row"><label>게이지 모드</label><div class="ctl"><select id="summary-gauge" style="display:none"></select><div class="seg"><button id="summary-gauge:0">NORMAL</button><button id="summary-gauge:1">EASY</button><button id="summary-gauge:2">HARD</button></div></div></div>
 <div class="row"><label>특수 게이지</label><div class="ctl"><div class="seg"><button id="summary-gauge:3">DEATH</button><button id="summary-gauge:4">P-ATK</button><button id="summary-gauge:5">G-ATK</button><button id="summary-gauge:6">ASSIST</button><button id="summary-gauge:7">EX-HARD</button><button id="summary-gauge:8">HAZARD</button></div></div></div>
-<div class="row"><label for="summary-accuracy">정확도 제한</label><div class="ctl"><select id="summary-accuracy"></select></div></div>
-<div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-summary-accuracy">정확도 제한 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="summary-accuracy"></select></div></div>
+<div class="description" id="help-text-summary-accuracy">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다.</div>
 <div class="row"><label for="summary-brightness">BGA 밝기</label><div class="ctl"><select id="summary-brightness"></select></div></div>
 <div class="row"><label for="summary-master">마스터 음량</label><div class="ctl"><input id="summary-master" type="range" min="0" max="100" step="1" value="0" /><div id="summary-master-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="summary-fps">프레임 목표</label><div class="ctl"><select id="summary-fps"></select></div></div>
@@ -30,30 +30,35 @@
 <div class="row"><label>오토 스크래치 1P (보조)</label><div class="ctl"><select id="auto-scratch" style="display:none"></select><div class="seg"><button id="auto-scratch:0">Off</button><button id="auto-scratch:1">On</button></div></div></div>
 <div class="row"><label>오토 스크래치 2P (10K/14K)</label><div class="ctl"><select id="auto-scratch-2p" style="display:none"></select><div class="seg"><button id="auto-scratch-2p:0">Off</button><button id="auto-scratch-2p:1">On</button></div></div></div>
 <div class="row"><label>BGA는 오토플레이에서만</label><div class="ctl"><select id="bga-auto-only" style="display:none"></select><div class="seg"><button id="bga-auto-only:0">Off</button><button id="bga-auto-only:1">On</button></div></div></div>
-<div class="row"><label>BPM 가이드 (BPM이 변하면 기록 안 됨)</label><div class="ctl"><select id="bpm-guide" style="display:none"></select><div class="seg"><button id="bpm-guide:0">Off</button><button id="bpm-guide:1">On</button></div></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-bpm-guide">BPM 가이드 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="bpm-guide" style="display:none"></select><div class="seg"><button id="bpm-guide:0">Off</button><button id="bpm-guide:1">On</button></div></div></div>
+<div class="description" id="help-text-bpm-guide">BPM이 변하는 채보에서는 플레이 기록을 저장하지 않습니다.</div>
 <div class="row"><label>숨은 노트 표시</label><div class="ctl"><select id="hidden-note" style="display:none"></select><div class="seg"><button id="hidden-note:0">Off</button><button id="hidden-note:1">On</button></div></div></div>
 <div class="row"><label>처리된 노트 표시</label><div class="ctl"><select id="processed-note" style="display:none"></select><div class="seg"><button id="processed-note:0">Off</button><button id="processed-note:1">On</button></div></div></div>
 <div class="row"><label for="game-lane-option-2p">레인 옵션 (2P, 10K/14K)</label><div class="ctl"><select id="game-lane-option-2p"></select></div></div>
-<div class="row"><label for="game-dp-option">DP 옵션 (FLIP: 10K/14K · BATTLE: 5K/7K)</label><div class="ctl"><select id="game-dp-option"></select></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-game-dp-option">DP 옵션 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="game-dp-option"></select></div></div>
+<div class="description" id="help-text-game-dp-option">FLIP은 10K·14K, BATTLE은 5K·7K에서 적용됩니다.</div>
 <div class="row"><label>게이지 모드</label><div class="ctl"><select id="game-gauge" style="display:none"></select><div class="seg"><button id="game-gauge:0">NORMAL</button><button id="game-gauge:1">EASY</button><button id="game-gauge:2">HARD</button></div></div></div>
 <div class="row"><label>특수 게이지</label><div class="ctl"><div class="seg"><button id="game-gauge:3">DEATH</button><button id="game-gauge:4">P-ATK</button><button id="game-gauge:5">G-ATK</button><button id="game-gauge:6">ASSIST</button><button id="game-gauge:7">EX-HARD</button><button id="game-gauge:8">HAZARD</button></div></div></div>
-<div class="row"><label for="game-gauge-shift">게이지 오토 시프트 (켜면 NORMAL·EASY·HARD도 beatoraja 표)</label><div class="ctl"><select id="game-gauge-shift"></select></div></div>
-<div class="row"><label for="game-gauge-bottom">시프트 하한 (BEST CLEAR · SELECT TO UNDER)</label><div class="ctl"><select id="game-gauge-bottom"></select></div></div>
-<div class="row"><label for="game-accuracy">정확도 제한</label><div class="ctl"><select id="game-accuracy"></select></div></div>
-<div class="hint">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-game-gauge-shift">게이지 오토 시프트 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="game-gauge-shift"></select></div></div>
+<div class="description" id="help-text-game-gauge-shift">켜면 NORMAL·EASY·HARD에도 beatoraja 게이지 표를 적용합니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-game-gauge-bottom">시프트 하한 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="game-gauge-bottom"></select></div></div>
+<div class="description" id="help-text-game-gauge-bottom">BEST CLEAR와 SELECT TO UNDER에서 게이지를 낮출 수 있는 한계를 정합니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-game-accuracy">정확도 제한 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="game-accuracy"></select></div></div>
+<div class="description" id="help-text-game-accuracy">선택한 판정보다 낮은 판정이 나오면 자동으로 재시작합니다.</div>
 <div class="row"><label for="game-timing-hint">FAST / SLOW 표시</label><div class="ctl"><select id="game-timing-hint"></select></div></div>
 <h3>화면 배치</h3>
 <div class="row"><label for="judge-position">판정선 위치</label><div class="ctl"><input id="judge-position" type="range" min="-4096" max="4096" step="1" /><div class="range-value" id="judge-position-value"></div></div></div>
 <div class="row"><label for="lane-cover">레인 커버</label><div class="ctl"><input id="lane-cover" type="range" min="0" max="100" step="1" value="0" /><div id="lane-cover-value" class="range-value">0%</div></div></div>
-<div class="row"><label for="lane-hidden">HIDDEN (판정선 위 가림)</label><div class="ctl"><input id="lane-hidden" type="range" min="0" max="100" step="1" value="0" /><div id="lane-hidden-value" class="range-value">0%</div></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-lane-hidden">HIDDEN <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="lane-hidden" type="range" min="0" max="100" step="1" value="0" /><div id="lane-hidden-value" class="range-value">0%</div></div></div>
+<div class="description" id="help-text-lane-hidden">판정선 위의 노트를 가립니다.</div>
 <div class="row"><label for="game-brightness">BGA 밝기</label><div class="ctl"><input id="game-brightness" type="range" min="0" max="100" step="10" value="0" /><div id="game-brightness-value" class="range-value">0%</div></div></div>
 <h3>곡 진입 연출</h3>
 <div class="row"><label>연출 사용</label><div class="ctl"><select id="intro-enabled" style="display:none"></select><div class="seg"><button id="intro-enabled:0">Off</button><button id="intro-enabled:1">On</button></div></div></div>
-<div class="row"><label>시작 전 3초 대기</label><div class="ctl"><select id="start-wait" style="display:none"></select><div class="seg"><button id="start-wait:0">Off</button><button id="start-wait:1">On</button></div></div></div>
-<div class="hint">끄면 로딩과 곡 진입 연출이 끝나는 대로 시작합니다. 끈 상태에서는 시작 전에 배속·레인 커버를 맞출 시간이 없을 수 있습니다. LR2 플레이 스킨은 스킨에 정해진 시작 시간을 따릅니다.</div>
-<h3>미리보기</h3>
+<div class="row"><button class="help-toggle" id="help-toggle-start-wait">시작 전 3초 대기 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="start-wait" style="display:none"></select><div class="seg"><button id="start-wait:0">Off</button><button id="start-wait:1">On</button></div></div></div>
+<div class="description" id="help-text-start-wait">끄면 로딩과 곡 진입 연출이 끝나는 대로 시작합니다. 끈 상태에서는 시작 전에 배속·레인 커버를 맞출 시간이 없을 수 있습니다. LR2 플레이 스킨은 스킨에 정해진 시작 시간을 따릅니다.</div>
+<h3><button class="help-toggle" id="help-toggle-game-preview">미리보기 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button></h3>
+<div class="description" id="help-text-game-preview">설정 창을 옆으로 이동하면 미리보기를 함께 볼 수 있습니다.</div>
 <div class="actions"><button id="game-preview">플레이 화면 미리보기 켜기 / 끄기</button></div>
-<div class="hint">설정 창을 옆으로 이동하면 미리보기를 함께 볼 수 있습니다.</div>
 </div>
 
 <div id="page-graphics" style="display:none"><h2>화면</h2>
@@ -81,32 +86,32 @@
 <div class="row"><label for="key-volume">키음</label><div class="ctl"><input id="key-volume" type="range" min="0" max="100" step="1" value="0" /><div id="key-volume-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="sfx-volume">효과음</label><div class="ctl"><input id="sfx-volume" type="range" min="0" max="100" step="1" value="0" /><div id="sfx-volume-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="select-bgm-volume">선곡 BGM</label><div class="ctl"><input id="select-bgm-volume" type="range" min="0" max="100" step="1" value="0" /><div id="select-bgm-volume-value" class="range-value">0%</div></div></div>
-<h3>이퀄라이저 · 이펙터 · 피치</h3>
+<h3><button class="help-toggle" id="help-toggle-audio-effects">이퀄라이저 · 이펙터 · 피치 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button></h3>
+<div class="description" id="help-text-audio-effects">밴드, FX 1~3, 피치의 종류와 값은 LR2 선곡 스킨의 EFFECTS 패널에서 바꿉니다. 피치로 곡 속도가 바뀐 플레이는 기록과 리플레이를 저장하지 않습니다.</div>
 <div class="row"><label for="equalizer">이퀄라이저 사용</label><div class="ctl"><input id="equalizer" type="checkbox" /></div></div>
 <div class="row"><label for="effector">이펙터(FX) 사용</label><div class="ctl"><input id="effector" type="checkbox" /></div></div>
 <div class="row"><label for="pitch">피치 사용</label><div class="ctl"><input id="pitch" type="checkbox" /></div></div>
-<div class="hint">밴드, FX 1~3, 피치의 종류와 값은 LR2 선곡 스킨의 EFFECTS 패널에서 바꿉니다. 피치로 곡 속도가 바뀐 플레이는 기록과 리플레이를 저장하지 않습니다.</div>
 <h3>곡 미리듣기</h3>
 <div class="row"><label for="song-preview">하이라이트 재생</label><div class="ctl"><input id="song-preview" type="checkbox" /></div></div>
 <div class="row"><label for="preview-volume">미리듣기 음량</label><div class="ctl"><input id="preview-volume" type="range" min="0" max="100" step="1" value="0" /><div id="preview-volume-value" class="range-value">0%</div></div></div>
-<h3>시스템 사운드</h3>
+<h3><button class="help-toggle" id="help-toggle-system-audio">시스템 사운드 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button></h3>
+<div class="description" id="help-text-system-audio">beatoraja 사운드 세트와 같은 이름을 씁니다. 음악: select(선곡 반복), decide. 효과음: scratch, f-open, f-close, o-open, o-close, o-change, playready, playstop, clear, fail, resultclose, click, levelchange. 확장자는 wav · flac · ogg · mp3 순서로 찾고, 없는 소리는 기본 소리(또는 무음)를 씁니다. 선곡 음악은 곡 미리듣기가 나오는 동안 5% 이하로 줄어듭니다.</div>
 <div class="row"><div class="name">효과음 폴더</div><div id="system-sound-folder" class="hint">기본 효과음</div></div>
 <div class="actions"><button id="system-sound-pick">효과음 폴더 선택...</button><button id="system-sound-clear">기본 효과음 사용</button></div>
 <div class="row"><div class="name">음악(BGM) 폴더</div><div id="system-bgm-folder" class="hint">기본 선곡 음악</div></div>
 <div class="actions"><button id="system-bgm-pick">음악 폴더 선택...</button><button id="system-bgm-clear">기본 선곡 음악 사용</button></div>
-<div class="hint">beatoraja 사운드 세트와 같은 이름을 씁니다. 음악: select(선곡 반복), decide. 효과음: scratch, f-open, f-close, o-open, o-close, o-change, playready, playstop, clear, fail, resultclose, click, levelchange. 확장자는 wav · flac · ogg · mp3 순서로 찾고, 없는 소리는 기본 소리(또는 무음)를 씁니다. 선곡 음악은 곡 미리듣기가 나오는 동안 5% 이하로 줄어듭니다.</div>
 <h3>소리 보정</h3>
-<div class="row"><label for="audio-latency">오디오 레이턴시</label><div class="ctl"><input id="audio-latency" type="range" min="-200" max="200" step="1" value="0" /><div id="audio-latency-value" class="range-value">0 ms</div></div></div>
-<div class="hint">소리가 화면보다 늦게 들리면 + 값을 올립니다. 노트 화면, 판정, BGA가 함께 이동하며 키음 재생 시점은 바뀌지 않습니다.</div>
-<div class="row"><label for="note-display-offset">노트 표시 타이밍</label><div class="ctl"><input id="note-display-offset" type="range" min="-200" max="200" step="1" value="0" /><div id="note-display-offset-value" class="range-value">0 ms</div></div></div>
-<div class="hint">화면이 늦게 보이면 + 값을 올립니다. 노트 위치만 이동하며 판정은 바뀌지 않습니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-audio-latency">오디오 레이턴시 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="audio-latency" type="range" min="-200" max="200" step="1" value="0" /><div id="audio-latency-value" class="range-value">0 ms</div></div></div>
+<div class="description" id="help-text-audio-latency">소리가 화면보다 늦게 들리면 + 값을 올립니다. 노트 화면, 판정, BGA가 함께 이동하며 키음 재생 시점은 바뀌지 않습니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-note-display-offset">노트 표시 타이밍 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="note-display-offset" type="range" min="-200" max="200" step="1" value="0" /><div id="note-display-offset-value" class="range-value">0 ms</div></div></div>
+<div class="description" id="help-text-note-display-offset">화면이 늦게 보이면 + 값을 올립니다. 노트 위치만 이동하며 판정은 바뀌지 않습니다.</div>
 <div class="row"><label for="judge-timing-offset">판정 타이밍</label><div class="ctl"><input id="judge-timing-offset" type="range" min="-100" max="100" step="1" value="0" /><div id="judge-timing-offset-value" class="range-value">0 ms</div></div></div>
-<div class="row"><label>자동 판정 보정</label><div class="ctl"><select id="auto-judge-mode" style="display:none"></select><div class="seg"><button id="auto-judge-mode:0">끔</button><button id="auto-judge-mode:1">곡 종료 후 제안</button><button id="auto-judge-mode:2">실시간</button></div></div></div>
-<div class="hint">FAST/SLOW 경향을 분석해 판정 타이밍만 조정합니다(화면·소리는 그대로). 실시간은 곡 중 2ms 이내로 천천히 이동하며, 연습 모드·스크래치·BAD 이하 판정은 분석에서 제외됩니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-auto-judge-mode">자동 판정 보정 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="auto-judge-mode" style="display:none"></select><div class="seg"><button id="auto-judge-mode:0">끔</button><button id="auto-judge-mode:1">곡 종료 후 제안</button><button id="auto-judge-mode:2">실시간</button></div></div></div>
+<div class="description" id="help-text-auto-judge-mode">FAST/SLOW 경향을 분석해 판정 타이밍만 조정합니다(화면·소리는 그대로). 실시간은 곡 중 2ms 이내로 천천히 이동하며, 연습 모드·스크래치·BAD 이하 판정은 분석에서 제외됩니다.</div>
 <h3>출력 장치</h3>
-<div class="row"><label>WASAPI 출력 모드</label><div class="ctl"><select id="audio-output" style="display:none"></select><div class="seg"><button id="audio-output:0">공유</button><button id="audio-output:1">독점</button></div></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-audio-output">WASAPI 출력 모드 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="audio-output" style="display:none"></select><div class="seg"><button id="audio-output:0">공유</button><button id="audio-output:1">독점</button></div></div></div>
+<div class="description" id="help-text-audio-output">독점 모드는 게임 중 지연 감소를 시도합니다. 다른 앱 소리가 중단될 수 있으며, 장치가 지원하지 않으면 공유 모드로 전환합니다.</div>
 <div class="row"><label for="sound-buffer">출력 버퍼</label><div class="ctl"><select id="sound-buffer"></select></div></div>
-<div class="hint">독점 모드는 게임 중 지연 감소를 시도합니다. 다른 앱 소리가 중단될 수 있으며, 장치가 지원하지 않으면 공유 모드로 전환합니다.</div>
 </div>
 
 <div id="page-keys" style="display:none"><h2>키 · 입력</h2>
@@ -114,9 +119,9 @@
 <div class="row"><label for="key-mode">키 모드</label><div class="ctl"><select id="key-mode"></select></div></div>
 <div class="row"><div class="name">현재 키</div><div id="key-summary" class="ctl"></div></div>
 <div class="actions"><button id="bind-keys">키 순서대로 지정</button><button id="cancel-keys">지정 취소</button><button id="reset-keys">기본 키로 복원</button><button id="settings-help">사용법</button></div>
-<h3>컨트롤러</h3>
+<h3><button class="help-toggle" id="help-toggle-controller">컨트롤러 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button></h3>
+<div class="description" id="help-text-controller">IIDX 컨트롤러의 건반 버튼과 턴테이블 축을 지정하고 입력을 확인합니다.</div>
 <div class="actions"><button id="controller-settings">컨트롤러 입력 설정...</button></div>
-<div class="hint">IIDX 컨트롤러의 건반 버튼과 턴테이블 축을 지정하고 입력을 확인합니다.</div>
 </div>
 
 <div id="page-skin" style="display:none"><h2>스킨</h2>
@@ -142,25 +147,25 @@
 <div class="row" id="lr2-custom-offset-row" style="display:none"><label for="lr2-custom-offset">오프셋 값</label><div class="ctl"><input id="lr2-custom-offset" type="range" min="-640" max="640" step="1" value="0" /><div id="lr2-custom-offset-value" class="range-value">0</div></div></div>
 <div class="row"><label for="lr2-score-graph">플레이 스코어 그래프</label><div class="ctl"><select id="lr2-score-graph" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div id="lr2-status" class="hint"></div>
-<h3>Soluthm 기본 스킨</h3>
+<h3><button class="help-toggle" id="help-toggle-default-skin">Soluthm 기본 스킨 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button></h3>
+<div class="description" id="help-text-default-skin">LR2 스킨을 지정하지 않은 화면이나 로드에 실패한 화면에 적용됩니다. Soluthm 런처에서 바꿀 수 있습니다.</div>
 <div id="skin-state" class="hint">기본 화면 사용 중</div>
 <div id="skin-path" class="hint"></div>
-<div class="hint">LR2 스킨을 지정하지 않은 화면이나 로드에 실패한 화면에 적용됩니다. Soluthm 런처에서 바꿀 수 있습니다.</div>
 </div>
 
 <div id="page-other" style="display:none"><h2>시스템</h2>
 <h3>표시</h3>
-<div class="row"><label for="resource-usage">시스템 자원 표시</label><div class="ctl"><input id="resource-usage" type="checkbox" /><div id="resource-state">꺼짐</div></div></div>
-<div class="hint">CPU · 메모리 · GPU 사용량과 플레이 화면의 FPS · BPM · 배속을 함께 표시합니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-resource-usage">시스템 자원 표시 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="resource-usage" type="checkbox" /><div id="resource-state">꺼짐</div></div></div>
+<div class="description" id="help-text-resource-usage">CPU · 메모리 · GPU 사용량과 플레이 화면의 FPS · BPM · 배속을 함께 표시합니다.</div>
 <h3>성능 제한</h3>
 <div class="row"><label for="cpu-performance">CPU 성능 우선</label><div class="ctl"><input id="cpu-performance" type="checkbox" /></div></div>
 <div class="row"><label for="cpu-limit">CPU 사용 상한</label><div class="ctl"><input id="cpu-limit" type="range" min="10" max="100" step="1" /><div class="range-value" id="cpu-limit-value"></div></div></div>
 <div class="row"><label for="memory-limit">메모리 사용 상한</label><div class="ctl"><input id="memory-limit" type="range" min="10" max="100" step="1" /><div class="range-value" id="memory-limit-value"></div></div></div>
 <h3>곡 라이브러리</h3>
-<div class="row"><label for="library-sources">등록된 폴더</label><div class="ctl"><select id="library-sources" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-library-sources">등록된 폴더 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="library-sources" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="description" id="help-text-library-sources">외부 BMS 폴더를 복사 없이 등록합니다. 등록 해제해도 원본 파일은 보존됩니다. Explorer의 폴더 또는 BMS 파일을 곡 선택 화면으로 드롭해도 등록할 수 있습니다.</div>
 <div class="actions"><button id="library-add">BMS 폴더 추가</button><button id="library-remove">등록 해제</button><button id="library-rescan">선택한 폴더 재검색</button><button id="library-refresh">전체 새로고침</button></div>
 <div class="row"><label for="library-navigation">폴더 탐색</label><div class="ctl"><select id="library-navigation"></select></div></div>
-<div class="hint">외부 BMS 폴더를 복사 없이 등록합니다. 등록 해제해도 원본 파일은 보존됩니다. Explorer의 폴더 또는 BMS 파일을 곡 선택 화면으로 드롭해도 등록할 수 있습니다.</div>
 <div id="library-status" class="hint">대기 중</div>
 <h3>난이도표</h3>
 <div class="row"><label for="table-url">표 주소</label><div class="ctl"><input id="table-url" type="text" value="" /></div></div>
