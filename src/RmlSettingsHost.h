@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <utility>
 
@@ -19,6 +20,7 @@ public:
     bool open(HWND owner, const std::filesystem::path& document, Change change = {}, bool visible = true);
     bool openEmbedded(HWND parent, const std::filesystem::path& document, Change change = {}, Failure failure = {}, bool visible = true);
     bool setChecked(const std::string& id, bool checked);
+    void translateDocument(const std::function<std::string(std::string_view)>& translate);
     bool setText(const std::string& id, const std::string& text);
     bool setValue(const std::string& id, const std::string& value);
     bool setRange(const std::string& id, int minimum, int maximum);

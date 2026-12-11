@@ -148,6 +148,7 @@
 </div>
 
 <div id="page-other" style="display:none">
+<div class="row"><label for="settings-language">언어</label><div class="ctl"><select id="settings-language"></select></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-resource-usage">시스템 자원 표시 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="resource-usage" type="checkbox" /></div></div>
 <div class="description" id="help-text-resource-usage">CPU · 메모리 · GPU 사용량과 플레이 화면의 FPS · BPM · 배속을 함께 표시합니다.</div>
 <h3>성능 제한</h3>

@@ -2,6 +2,7 @@
 #ifdef BMS_ENABLE_RMLUI_SETTINGS
 #include "RmlUiRuntime.h"
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/Elements/ElementFormControl.h>
 #include <algorithm>
@@ -16,6 +17,19 @@ namespace bms::ui {
 bool RmlSettingsHost::available() noexcept { return true; }
 namespace {
 void checked(HRESULT hr) { if (FAILED(hr)) throw std::runtime_error("RmlUi settings graphics operation failed"); }
+
+void translateTextNodes(Rml::Element& element, const std::function<std::string(std::string_view)>& translate) {
+    if (auto* text = dynamic_cast<Rml::ElementText*>(&element)) {
+        const std::string_view source = text->GetText();
+        const auto start = source.find_first_not_of(" \t\r\n");
+        if (start == std::string_view::npos) return;
+        const auto end = source.find_last_not_of(" \t\r\n") + 1;
+        text->SetText(std::string(source.substr(0, start)) + translate(source.substr(start, end - start)) + std::string(source.substr(end)));
+        return;
+    }
+    for (int i = 0; i < element.GetNumChildren(); ++i)
+        translateTextNodes(*element.GetChild(i), translate);
+}
 }
 struct RmlSettingsHost::Impl : Rml::EventListener {
     std::shared_ptr<RmlUiRuntime> runtime;
@@ -275,6 +289,14 @@ bool RmlSettingsHost::openImpl(HWND owner, const std::filesystem::path& path, Ch
         const std::string message = e.what(); error_.assign(message.begin(), message.end()); close(); return false;
     }
 }
+void RmlSettingsHost::translateDocument(const std::function<std::string(std::string_view)>& translate) {
+    if (!impl_ || !impl_->document) return;
+    impl_->runtime->requireThread();
+    translateTextNodes(*impl_->document, translate);
+    impl_->document->SetTitle(translate(impl_->document->GetTitle()));
+    impl_->dirty = true;
+    InvalidateRect(impl_->hwnd, nullptr, FALSE);
+}
 bool RmlSettingsHost::setChecked(const std::string& id, bool checked) {
     if (!impl_ || !impl_->document) return false;
     impl_->runtime->requireThread();
@@ -391,6 +413,7 @@ RmlSettingsHost::RmlSettingsHost() = default;
 RmlSettingsHost::~RmlSettingsHost() = default;
 bool RmlSettingsHost::open(HWND, const std::filesystem::path&, Change, bool) { error_ = L"RmlUi settings host is disabled in this build"; return false; }
 bool RmlSettingsHost::openEmbedded(HWND, const std::filesystem::path&, Change, Failure, bool) { error_ = L"RmlUi settings host is disabled in this build"; return false; }
+void RmlSettingsHost::translateDocument(const std::function<std::string(std::string_view)>&) {}
 bool RmlSettingsHost::setChecked(const std::string&, bool) { return false; }
 bool RmlSettingsHost::setText(const std::string&, const std::string&) { return false; }
 bool RmlSettingsHost::setValue(const std::string&,const std::string&) { return false; }

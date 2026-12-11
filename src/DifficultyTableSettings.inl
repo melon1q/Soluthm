@@ -7,12 +7,12 @@ void syncTableSettings(const std::wstring& status) {
     std::vector<std::pair<std::string,std::string>> options;
     for (size_t i = 0; i < gTables.size(); ++i) {
         const auto& loaded = gTables[i];
-        std::wstring label = tableDisplayName(loaded);
-        if (!loaded.table.name.empty()) label += L"  · " + std::to_wstring(loaded.table.entries.size()) + L"개";
-        if (!loaded.status.empty()) label += L"  · " + loaded.status;
-        options.emplace_back(std::to_string(i), bms::table::utf8(label));
+        std::string label = bms::table::utf8(tableDisplayName(loaded));
+        if (!loaded.table.name.empty()) label += "  · " + std::to_string(loaded.table.entries.size()) + settingsText("개");
+        if (!loaded.status.empty()) label += "  · " + settingsText(bms::table::utf8(loaded.status));
+        options.emplace_back(std::to_string(i), std::move(label));
     }
-    if (options.empty()) options.emplace_back("none", "(등록된 난이도표 없음)");
+    if (options.empty()) options.emplace_back("none", settingsText("(등록된 난이도표 없음)"));
     gTableSelection = std::clamp(gTableSelection, 0, std::max(0, static_cast<int>(gTables.size()) - 1));
     gRmlSettingsPage.setOptions("table-list", options);
     gRmlSettingsPage.setValue("table-list", gTables.empty() ? "none" : std::to_string(gTableSelection));
@@ -21,7 +21,7 @@ void syncTableSettings(const std::wstring& status) {
     const std::wstring state = !status.empty() ? status : gTableRefresh.running() ? L"난이도표를 내려받는 중입니다..." :
         gTables.empty() ? L"난이도표 주소(bmstable 페이지 또는 header.json)를 넣고 추가를 누르세요." :
         L"새로고침을 눌러야 인터넷에서 최신 표를 받습니다. 곡 선택 화면의 맨 위 폴더에 표가 나타납니다.";
-    gRmlSettingsPage.setText("table-status", bms::table::utf8(state));
+    gRmlSettingsPage.setText("table-status", settingsText(bms::table::utf8(state)));
 }
 
 // True when the element belongs to this section.

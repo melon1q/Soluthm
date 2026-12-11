@@ -326,7 +326,7 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
     Options assigned;
     for(std::size_t index=0;index<slots.size();++index) {
         const auto& slot=slots[index];
-        Options options{{"none","사용 안 함 (Soluthm 스킨)"}};
+        Options options{{"none",settingsText("사용 안 함 (Soluthm 스킨)")}};
         std::string selected="none";
         for(std::size_t i=0;i<gLr2Skins.size();++i) {
             const auto& skin=gLr2Skins[i];
@@ -337,30 +337,31 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
             if(sameLr2SkinFile(skin.file,*slot.file))selected=std::to_string(i);
         }
         if(!slot.file->empty()&&selected=="none") {
-            options.emplace_back("current",lr2Utf8(slot.file->filename().wstring())+" (목록 밖)");
+            options.emplace_back("current",lr2Utf8(slot.file->filename().wstring())+" "+settingsText("(목록 밖)"));
             selected="current";
         }
         gRmlSettingsPage.setOptions(slot.element,options);
         gRmlSettingsPage.setValue(slot.element,selected);
         gRmlSettingsPage.setEnabled(slot.element,allowed);
-        if(!slot.file->empty())assigned.emplace_back(std::to_string(index),lr2Utf8(slot.label));
+        if(!slot.file->empty())assigned.emplace_back(std::to_string(index),settingsText(lr2Utf8(slot.label)));
         if(slot.file->empty())gLr2SlotError[index].clear();
         else if(gLr2CheckedFile[index].empty()||!sameLr2SkinFile(gLr2CheckedFile[index],*slot.file)) {
             gLr2CheckedFile[index]=*slot.file;
             gLr2SlotError[index]=lr2SkinLoadError(slot);
         }
     }
-    std::wstring failures;
+    std::string failures;
     for(std::size_t index=0;index<slots.size();++index) {
-        if(!gLr2SlotError[index].empty())failures+=std::wstring(L"  [")+slots[index].label+L" 사전 검사] "+gLr2SlotError[index];
+        const auto label = settingsText(lr2Utf8(slots[index].label));
+        if(!gLr2SlotError[index].empty()) failures+="  ["+label+" "+settingsText("사전 검사")+"] "+lr2Utf8(gLr2SlotError[index]);
         if(const auto& runtime=gLr2RuntimeErrors[static_cast<std::size_t>(slots[index].type)];!runtime.empty())
-            failures+=std::wstring(L"  [")+slots[index].label+L" 실행 중] "+runtime;
+            failures+="  ["+label+" "+settingsText("실행 중")+"] "+lr2Utf8(runtime);
     }
     // Options of one assigned skin at a time: screen, then item, then its value.
     Options items,values;
     std::string value="none";
     bool offsetShown=false;int offsetRange=640,offsetValue=0;
-    if(assigned.empty())assigned.emplace_back("none","(지정된 LR2 스킨 없음)");
+    if(assigned.empty())assigned.emplace_back("none",settingsText("(지정된 LR2 스킨 없음)"));
     else {
         if(std::none_of(assigned.begin(),assigned.end(),[](const auto& entry){return entry.first==std::to_string(gLr2CustomScreen);}))
             gLr2CustomScreen=std::stoi(assigned.front().first);
@@ -368,12 +369,12 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
         if(const auto document=lr2SkinHeader(file)) {
             const auto& header=document->header;
             for(std::size_t i=0;i<header.options.size();++i)
-                if(!header.options[i].choices.empty())items.emplace_back("o"+std::to_string(i),"옵션 · "+header.options[i].name);
-            for(std::size_t i=0;i<header.files.size();++i)items.emplace_back("f"+std::to_string(i),"파일 · "+header.files[i].name);
+                if(!header.options[i].choices.empty())items.emplace_back("o"+std::to_string(i),settingsText("옵션")+" · "+header.options[i].name);
+            for(std::size_t i=0;i<header.files.size();++i)items.emplace_back("f"+std::to_string(i),settingsText("파일")+" · "+header.files[i].name);
             for(std::size_t i=0;i<header.offsets.size();++i)
                 for(std::size_t part=0;part<lr2OffsetParts.size();++part)
                     if(header.offsets[i].enabled[part])
-                        items.emplace_back("k"+std::to_string(i)+"."+std::to_string(part),"오프셋 · "+header.offsets[i].name+" · "+lr2OffsetParts[part].label);
+                        items.emplace_back("k"+std::to_string(i)+"."+std::to_string(part),settingsText("오프셋")+" · "+header.offsets[i].name+" · "+settingsText(lr2OffsetParts[part].label));
             if(std::none_of(items.begin(),items.end(),[](const auto& entry){return entry.first==gLr2CustomItem;}))
                 gLr2CustomItem=items.empty()?std::string{}:items.front().first;
             if(!gLr2CustomItem.empty()) {
@@ -403,8 +404,8 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
             }
         }
     }
-    if(items.empty())items.emplace_back("none","(바꿀 항목 없음)");
-    if(values.empty())values.emplace_back("none","(선택지 없음)");
+    if(items.empty())items.emplace_back("none",settingsText("(바꿀 항목 없음)"));
+    if(values.empty())values.emplace_back("none",settingsText("(선택지 없음)"));
     gRmlSettingsPage.setOptions("lr2-custom-screen",assigned);
     gRmlSettingsPage.setValue("lr2-custom-screen",assigned.front().first=="none"?"none":std::to_string(gLr2CustomScreen));
     gRmlSettingsPage.setOptions("lr2-custom-item",items);
@@ -419,14 +420,18 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
         gRmlSettingsPage.setText("lr2-custom-offset-value",std::to_string(offsetValue));
         gRmlSettingsPage.setEnabled("lr2-custom-offset",allowed);
     }
-    gRmlSettingsPage.setOptions("lr2-score-graph",{{"1","표시 (옵션 39)"},{"0","숨김 (옵션 38)"}});
+    gRmlSettingsPage.setOptions("lr2-score-graph",{{"1",settingsText("표시 (옵션 39)")},{"0",settingsText("숨김 (옵션 38)")}});
     gRmlSettingsPage.setValue("lr2-score-graph",lr2ScoreGraph()?"1":"0");
-    const std::wstring state=!status.empty()?status:gLr2CommandLine?L"명령줄 인자로 지정한 LR2 스킨을 사용 중입니다. 이번 실행에서는 여기서 바꿀 수 없습니다.":
-        !gCompositionEnabled?L"LR2 스킨은 GPU 렌더링이 켜져 있어야 표시됩니다.":
-        !failures.empty()?L"불러올 수 없는 스킨이 있습니다. 해당 화면은 Soluthm 스킨으로 표시됩니다."+failures:
-        gLr2Skins.empty()?L"실행 파일 옆 Theme 폴더에 LR2 스킨 폴더를 넣어 주세요.":
-        L"스킨 "+std::to_wstring(gLr2Skins.size())+L"개를 찾았습니다.";
-    gRmlSettingsPage.setText("lr2-status",lr2Utf8(state));
+    const auto count = std::to_string(gLr2Skins.size());
+    const std::string state=!status.empty()?settingsText(lr2Utf8(status)):
+        gLr2CommandLine?settingsText("명령줄 인자로 지정한 LR2 스킨을 사용 중입니다. 이번 실행에서는 여기서 바꿀 수 없습니다."):
+        !gCompositionEnabled?settingsText("LR2 스킨은 GPU 렌더링이 켜져 있어야 표시됩니다."):
+        !failures.empty()?settingsText("불러올 수 없는 스킨이 있습니다. 해당 화면은 Soluthm 스킨으로 표시됩니다.")+failures:
+        gLr2Skins.empty()?settingsText("실행 파일 옆 Theme 폴더에 LR2 스킨 폴더를 넣어 주세요."):
+        effectiveSettingsLanguage()==SettingsLanguage::Korean?"스킨 "+count+"개를 찾았습니다.":
+        effectiveSettingsLanguage()==SettingsLanguage::Japanese?count+"件のスキンが見つかりました。":
+        count+(gLr2Skins.size()==1?" skin found.":" skins found.");
+    gRmlSettingsPage.setText("lr2-status",state);
 }
 
 // Returns true when the element belongs to this section, handled or not.

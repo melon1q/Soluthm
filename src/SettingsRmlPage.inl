@@ -8,18 +8,20 @@ void syncLibrarySettings() {
     if(!gRmlSettingsPage.window())return;
     std::vector<std::pair<std::string,std::string>> options;
     for(size_t i=0;i<gLibrarySources.roots.size();++i){std::error_code ec;const auto& root=gLibrarySources.roots[i];
-        options.emplace_back(std::to_string(i),settingsUtf8(root.filename().wstring()+L" · "+root.wstring()+(std::filesystem::is_directory(root,ec)?L"":L" [연결 끊김]")));}
-    if(options.empty())options.emplace_back("none","(없음)");
+        auto label = settingsUtf8(root.filename().wstring()+L" · "+root.wstring());
+        if (!std::filesystem::is_directory(root,ec)) label += " " + settingsText("[연결 끊김]");
+        options.emplace_back(std::to_string(i),std::move(label));}
+    if(options.empty())options.emplace_back("none",settingsText("(없음)"));
     if(gLibrarySourceSelection>=gLibrarySources.roots.size())gLibrarySourceSelection=0;
     gRmlSettingsPage.setOptions("library-sources",options);
     gRmlSettingsPage.setValue("library-sources",gLibrarySources.roots.empty()?"none":std::to_string(gLibrarySourceSelection));
-    gRmlSettingsPage.setOptions("library-navigation",{{"0","스마트 탐색"},{"1","원본 폴더 탐색"}});
+    gRmlSettingsPage.setOptions("library-navigation",{{"0",settingsText("스마트 탐색")},{"1",settingsText("원본 폴더 탐색")}});
     gRmlSettingsPage.setValue("library-navigation",gLibrarySources.originalFolders?"1":"0");
     const bool allowed=!gPlaying&&!gShowingResult&&!gLoading;
     for(auto id:{"library-add","library-refresh","library-rescan","library-navigation"})gRmlSettingsPage.setEnabled(id,allowed);
     gRmlSettingsPage.setEnabled("library-remove",allowed&&gLibrarySourceSelection<gLibrarySources.roots.size());
     gRmlSettingsPage.setEnabled("library-rescan",allowed&&!gLibrarySources.roots.empty());
-    gRmlSettingsPage.setText("library-status",settingsUtf8(gLibraryIndexStatus));
+    gRmlSettingsPage.setText("library-status",settingsStatusText(settingsUtf8(gLibraryIndexStatus)));
 }
 #include "SettingsRmlBindings.inl"
 constexpr std::array<const char*,7> rmlPageNames{"gameplay","graphics","sound","other","summary","skin","keys"};
@@ -42,8 +44,12 @@ void setRmlSettingsHelp(const std::string& option) {
 std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) {
     const int id = bms::SettingsController::canonicalId(command);
     std::vector<std::pair<std::string,std::string>> options;
-    auto add = [&](int value, const std::wstring& label) { options.emplace_back(std::to_string(value), settingsUtf8(label)); };
-    if (id == ID_FPS) {for (size_t i=0;i<frameRateValues.size();++i) add(frameRateValues[i],frameRateLabels[i]);if(gTargetFps>0&&std::find(frameRateValues.begin(),frameRateValues.end(),gTargetFps)==frameRateValues.end())add(gTargetFps,L"사용자 설정: "+std::to_wstring(gTargetFps)+L" FPS");}
+    auto add = [&](int value, const std::wstring& label) { options.emplace_back(std::to_string(value), settingsText(settingsUtf8(label))); };
+    if (id == ID_FPS) {
+        for (size_t i=0;i<frameRateValues.size();++i) add(frameRateValues[i],frameRateLabels[i]);
+        if(gTargetFps>0&&std::find(frameRateValues.begin(),frameRateValues.end(),gTargetFps)==frameRateValues.end())
+            options.emplace_back(std::to_string(gTargetFps),settingsText("사용자 설정")+": "+std::to_string(gTargetFps)+" FPS");
+    }
     else if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE){add(-1,L"스킨 설정");add(0,L"폰트");add(1,L"이미지");}
     else if (id == ID_SPEED) for(int i=2;i<=40;++i) add(i,number(i/4.0,2)+L"x");
     else if (id == ID_HI_SPEED_FIX) { int i=0; for(auto s:{L"끔",L"시작 BPM",L"최대 BPM",L"주 BPM",L"최소 BPM",L"일정 (BPM 변화 무시)"}) add(i++,s); }
@@ -108,28 +114,42 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
         gCompositionPresenter.lowLatency().status(latency::Mode::Reflex)!=latency::Status::SessionDisabled;
     gRmlSettingsPage.setEnabled("low-latency",reflexAvailable || gReflexRequested);
     for(int option=0;option<2;++option)gRmlSettingsPage.setClass("low-latency:"+std::to_string(option),"disabled",!(reflexAvailable || gReflexRequested));
-    gRmlSettingsPage.setOptions("key-mode",{{"0","5키"},{"1","7키"},{"2","9키"},{"3","10키"},{"4","14키"}});
+    gRmlSettingsPage.setOptions("key-mode",{{"0",settingsText("5키")},{"1",settingsText("7키")},{"2",settingsText("9키")},{"3",settingsText("10키")},{"4",settingsText("14키")}});
     gRmlSettingsPage.setValue("key-mode",std::to_string(gBindingMode));
     std::wstring summary;for(int i=0;i<bms::KeyProfiles::counts[gBindingMode];++i){summary+=keyName(gKeyProfiles.keys[gBindingMode][static_cast<size_t>(bms::keyProfileCaptureSlot(gBindingMode,i))])+((gBindingMode==3&&i==5)||(gBindingMode==4&&i==7)?L"  |  ":L"  ");}
     gRmlSettingsPage.setText("key-summary",settingsUtf8(summary));
     gRmlSettingsPage.setEnabled("bind-keys",!gCapturingBindings);
     gRmlSettingsPage.setEnabled("cancel-keys",gCapturingBindings);
-    gRmlSettingsPage.setText("game-preview",gSettingsPreviewShowing?"플레이 화면 미리보기 끄기":"플레이 화면 미리보기 켜기");
+    gRmlSettingsPage.setText("game-preview",settingsText(gSettingsPreviewShowing?"플레이 화면 미리보기 끄기":"플레이 화면 미리보기 켜기"));
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    gRmlSettingsPage.setText("skin-state",settingsUtf8(skinSummary()));
+    auto skinState = settingsStatusText(settingsUtf8(gSkinStatus));
+    if (const auto* manifest = gSkinApplication.manifest()) {
+        skinState += "\n" + settingsText("지원 화면:");
+        for (const auto kind : manifest->supportedScreens) {
+            if (kind == soluthm::skin::ScreenKind::Select) skinState += "  " + settingsText("곡 선택");
+            else if (kind == soluthm::skin::ScreenKind::Play) skinState += "  " + settingsText("플레이");
+            else skinState += "  " + settingsText("리절트");
+        }
+    }
+    if (gSkinApplication.error()) skinState += "\n" + settingsText("최근 스킨 오류:") + " " + gSkinApplication.error()->message;
+    gRmlSettingsPage.setText("skin-state",skinState);
     gRmlSettingsPage.setText("skin-path",settingsUtf8(gSkinSource.wstring()));
 #else
-    gRmlSettingsPage.setText("skin-state","이 빌드에서는 외부 스킨을 지원하지 않습니다.");
+    gRmlSettingsPage.setText("skin-state",settingsText("이 빌드에서는 외부 스킨을 지원하지 않습니다."));
 #endif
     syncLr2SkinSettings();
     syncTableSettings();
     const auto folderText=[](const std::filesystem::path& folder,const char* fallback){
-        if(folder.empty())return std::string(fallback);std::error_code ec;
-        return settingsUtf8(folder.wstring()+(std::filesystem::is_directory(folder,ec)?L"":L" [찾을 수 없음]"));};
+        if(folder.empty())return settingsText(fallback);
+        std::error_code ec;
+        auto label = settingsUtf8(folder.wstring());
+        if (!std::filesystem::is_directory(folder,ec)) label += " " + settingsText("[찾을 수 없음]");
+        return label;
+    };
     gRmlSettingsPage.setText("system-sound-folder",folderText(gSystemSoundFolders.sound,"기본 효과음"));
     gRmlSettingsPage.setText("system-bgm-folder",folderText(gSystemSoundFolders.bgm,"기본 선곡 음악"));
     for(auto id:{"system-sound-pick","system-sound-clear","system-bgm-pick","system-bgm-clear"})gRmlSettingsPage.setEnabled(id,!gPlaying&&!gLoading);
-    gRmlSettingsPage.setText("settings-status", settingsUtf8(status));
+    gRmlSettingsPage.setText("settings-status", settingsStatusText(settingsUtf8(status)));
     gRmlSettingsPage.setVisible("settings-status", !status.empty());
 }
 void hideRmlSettingsPage() {
@@ -140,10 +160,16 @@ bool showRmlSettingsPage() {
     if (!gRmlSettingsPageEnabled || gRmlSettingsPageFailed || gNativeSettingsFallback || !gSettingsWindow) return false;
     try {
         if (!gRmlSettingsPage.window()) {
+            loadSettingsLanguage();
             const auto root = gRmlSettingsAssetRoot.empty() ? executableFolder() / L"Assets/UI" : gRmlSettingsAssetRoot;
             std::error_code ec;
             if (!std::filesystem::is_regular_file(root / L"settings.rcss", ec)) throw std::runtime_error("Missing settings.rcss");
             const auto changed = [](const std::string& rawId, const std::string& rawValue) {
+                if (rawId == "settings-language") {
+                    if (rawValue.size() == 1 && rawValue[0] >= '0' && rawValue[0] <= '3')
+                        PostMessageW(gSettingsWindow, WM_RML_SETTINGS_ACTION, rmlSettingsLanguageAction, rawValue[0] - '0');
+                    return;
+                }
                 if (rawId.starts_with(rmlHelpTogglePrefix)) {
                     setRmlSettingsHelp(rawId.substr(rmlHelpTogglePrefix.size()));
                     return;
@@ -196,6 +222,13 @@ bool showRmlSettingsPage() {
             const auto failed = [] { if (gSettingsWindow) PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 0, 0); };
             if (!gRmlSettingsPage.openEmbedded(gSettingsWindow, root / L"settings.rml", changed, failed, false))
                 throw std::runtime_error(settingsUtf8(gRmlSettingsPage.error()));
+            gRmlSettingsPage.translateDocument(settingsText);
+            constexpr const wchar_t* titles[]{L"Settings", L"Settings", L"設定", L"설정"};
+            SetWindowTextW(gSettingsWindow, titles[static_cast<unsigned>(effectiveSettingsLanguage())]);
+            gRmlSettingsPage.setOptions("settings-language",
+                {{"0",settingsText("시스템 기본값")},{"1","English"},{"2","日本語"},{"3","한국어"}});
+            if (!gRmlSettingsPage.setValue("settings-language", std::to_string(static_cast<unsigned>(settingsLanguageChoice))))
+                throw std::runtime_error("Missing settings language control");
             if (!gRmlSettingsPage.setChecked("resource-usage", gShowResourceUsage) ||
                 !gRmlSettingsPage.setText("settings-status", ""))
                 throw std::runtime_error("Settings document is missing required controls");

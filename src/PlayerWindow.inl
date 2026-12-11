@@ -119,7 +119,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         return 0;
     case WM_LIBRARY_PROGRESS:
-        if(!gPlaying&&!gShowingResult){gLibraryIndexStatus=L"라이브러리 확인 중... "+std::to_wstring(wParam)+L"%";setStatus(gLibraryIndexStatus);if(gRmlSettingsPage.window())gRmlSettingsPage.setText("library-status",settingsUtf8(gLibraryIndexStatus));}
+        if(!gPlaying&&!gShowingResult){gLibraryIndexStatus=L"라이브러리 확인 중... "+std::to_wstring(wParam)+L"%";setStatus(gLibraryIndexStatus);if(gRmlSettingsPage.window())gRmlSettingsPage.setText("library-status",settingsStatusText(settingsUtf8(gLibraryIndexStatus)));}
         return 0;
     case WM_LIBRARY_ACTION: {
         if(gPlaying||gShowingResult||gLoading){setStatus(L"곡 선택 화면에서 라이브러리를 관리하세요.");return 0;}

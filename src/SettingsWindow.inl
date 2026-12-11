@@ -142,6 +142,7 @@ std::wstring hudTextYOffsetLabel(int offset) {
 }
 
 #include "SettingsActions.inl"
+#include "SettingsLocalization.inl"
 #include "Lr2SkinSettings.inl"
 #include "DifficultyTableSettings.inl"
 #include "SkinSelectScreen.inl"
@@ -168,6 +169,24 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         return 0;
     case WM_RML_SETTINGS_ACTION:
+        if (wParam == rmlSettingsLanguageAction) {
+            if (!gRmlSettingsPageActive || lParam < 0 || static_cast<size_t>(lParam) >= std::size(settingsLanguageCodes)) return 0;
+            if (static_cast<SettingsLanguage>(lParam) == settingsLanguageChoice) return 0;
+            if (gSettingsFile.empty() || !WritePrivateProfileStringW(L"SettingsWindow", L"Language", settingsLanguageCodes[lParam], gSettingsFile.c_str())) {
+                gRmlSettingsPage.setValue("settings-language", std::to_string(static_cast<unsigned>(settingsLanguageChoice)));
+                syncRmlSettingsState(L"언어 설정을 저장할 수 없습니다.");
+                return 0;
+            }
+            const auto tableUrl = gRmlSettingsPage.value("table-url");
+            gRmlSettingsPage.close();
+            gRmlSettingsPageActive = false;
+            selectSettingsCategory(gSettingsCategory);
+            if (gRmlSettingsPageActive) {
+                gRmlSettingsPage.setValue("table-url", tableUrl);
+                gRmlSettingsPage.focus("settings-language");
+            }
+            return 0;
+        }
         if (wParam >= RML_ACTION_PICK_SOUND_FOLDER && wParam <= RML_ACTION_CLEAR_BGM_FOLDER) {
             hideSettingsPreviewOverlay();
             const auto status = applySystemSoundFolderAction(window, wParam);
