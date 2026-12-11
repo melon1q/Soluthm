@@ -2,6 +2,7 @@
 #include "Lr2Font.h"
 #include "skin/SkinInternal.h"
 #include "skin/SpriteBatch.h"
+#include "skin/DrawTransform.h"
 #include "AsyncVideoBga.h"
 #include <d2d1_1.h>
 #include <d2d1effects.h>
@@ -1814,7 +1815,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     auto output=Matrix3x2F::Scale(viewport.stretchX,viewport.stretchY)*Matrix3x2F::Translation(translateX,translateY);
     if(inheritTargetTransform)
         output=output*Matrix3x2F(previous._11,previous._12,previous._21,previous._22,previous._31,previous._32);
-    const auto transform=[&](const Matrix3x2F& matrix) {target->SetTransform(matrix*output);};
+    DrawTransform drawTransform(*target, previous);
+    const auto transform=[&](const Matrix3x2F& matrix) {drawTransform.set(matrix*output);};
     transform(Matrix3x2F::Identity());
     target->PushAxisAlignedClip(D2D1::RectF(offsetX,offsetY,offsetX+w,offsetY+h),D2D1_ANTIALIAS_MODE_ALIASED);
     const auto visible=[&](const ImageSource& source) {
@@ -1976,6 +1978,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         const int blend=layer.source.blend;
         const auto interpolation=layer.source.filter?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
         if(!layer.color) {
+            if(frame.alpha<=0)return;
             transform(rotation);
             target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
                 D2D1::RectF(x,y,x+spriteWidth,y+spriteHeight),frame.alpha,
@@ -2033,7 +2036,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                     impl_->multiply->SetInput(0,backdrop.Get());
                     const auto area=D2D1::RectF(0,0,float(extent.width),float(extent.height));
                     const auto corner=D2D1::Point2F(float(region.left),float(region.top));
-                    target->SetTransform(Matrix3x2F::Identity());
+                    drawTransform.set(Matrix3x2F::Identity());
                     target->DrawImage(impl_->multiply.Get(),&corner,&area,D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,D2D1_COMPOSITE_MODE_SOURCE_OVER);
                     impl_->multiply->SetInput(0,nullptr);
                     impl_->blendCrop->SetInput(0,nullptr);
@@ -2479,6 +2482,6 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         control.viewportOffsetX=translateX;control.viewportOffsetY=translateY;
     }
     target->PopAxisAlignedClip();
-    target->SetTransform(previous);
+    drawTransform.set(previous);
 }
 }

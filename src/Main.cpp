@@ -3646,6 +3646,13 @@ bool shouldRenderGpuFrame() {
 
 // Per-play presentation diagnostics (%APPDATA%\BmsPlayer\presentation-diagnostics.csv).
 presentdiag::Session gPresentDiag;
+bool gProfileRendering{};
+struct RenderingSamples {
+    std::chrono::steady_clock::time_point next{};
+    double gpuMsBase{}, utilizationTotal{};
+    uint64_t gpuSamplesBase{}, utilizationSamples{};
+    std::optional<uint64_t> localPeak, nonLocalPeak;
+} gRenderingSamples;
 // Per-frame CPU work for hitch attribution. Timestamps are set in WM_PAINT.
 std::chrono::steady_clock::time_point gDiagPaintStart{}, gDiagPresentStart{}, gDiagLastPaintEntry{};
 double gDiagLoopGapMs = 0;
@@ -3655,6 +3662,7 @@ presentdiag::Config currentPresentConfig() {
     presentdiag::Config c;
     c.vsync = gTargetFps == vsyncFps; c.targetFps = gTargetFps < 0 ? 0 : gTargetFps;
     c.composition = gCompositionEnabled; c.directComposition = gDirectCompositionEnabled; c.hybrid = hybridRendererEnabled;
+    c.bgaBrightness = bgaShownBrightness();
     c.width = gWindowWidth; c.height = gWindowHeight;
     {
         wchar_t label[128]{};
@@ -3709,6 +3717,7 @@ void applyPresentTuning() {
     gVsyncReadyWake = environmentInteger(L"SOLUTHM_VSYNC_READY_WAKE", 1) == 1;
     gAlignedStallClassifier = environmentInteger(L"SOLUTHM_ALIGNED_STALL_CLASSIFIER", 1) == 1;
     gNoInputBenchmark = environmentInteger(L"SOLUTHM_NO_INPUT_BENCHMARK", 0) == 1;
+    gProfileRendering = environmentInteger(L"SOLUTHM_PROFILE_RENDERING", 0) == 1;
     BgaRaster::gpuSourceEnabled = environmentInteger(L"SOLUTHM_BGA_GPU_SCALE", 0) == 1;
     VideoBga::nv12Output = environmentInteger(L"SOLUTHM_VIDEO_NV12", 1) == 1; // default on (measured: fewer hitches, 3.1 MB vs 8.3 MB per 1080p frame)
     gBenchmarkRepeat = static_cast<int>(std::clamp<long long>(environmentInteger(L"SOLUTHM_BENCH_REPEAT", 2), 0, 100));
@@ -3742,6 +3751,9 @@ void beginPresentDiagnostics() {
     const DWORD skipLength = GetEnvironmentVariableW(L"SOLUTHM_SKIP_UNCHANGED_UPLOADS", skip, 8);
     gCompositionPresenter.setSkipUnchangedUploads(skipLength && skip[0] == L'1');
     gPresentDiag.begin(currentPresentConfig(), gCompositionPresenter.deferredFrames());
+    gRenderingSamples = {};
+    gRenderingSamples.gpuMsBase = gCompositionPresenter.gpuMilliseconds();
+    gRenderingSamples.gpuSamplesBase = gCompositionPresenter.gpuSamples();
     gDiagLastPaintEntry = {}; gDiagLoopGapMs = 0; gDiagBgaRebuilt = false;
     gDiagUploadBase = gCompositionPresenter.uploadedBytes(); gDiagTextBase = gTextRasterCacheMisses;
 }
@@ -3751,6 +3763,16 @@ void finishPresentDiagnostics() {
     summary.videoNv12Offered = gCompositionPresenter.videoOffered() - gDiagVideoOfferedBase;
     summary.videoNv12Uploads = gCompositionPresenter.videoUploads() - gDiagVideoUploadsBase;
     summary.videoNv12Fail = gCompositionPresenter.videoFailStage();
+    if (gProfileRendering) {
+        summary.gpuSamples = gCompositionPresenter.gpuSamples() - gRenderingSamples.gpuSamplesBase;
+        if (summary.gpuSamples)
+            summary.gpuMeanMs = (gCompositionPresenter.gpuMilliseconds() - gRenderingSamples.gpuMsBase) / summary.gpuSamples;
+        summary.gpuUsageSamples = gRenderingSamples.utilizationSamples;
+        if (summary.gpuUsageSamples)
+            summary.gpuUsageMean = gRenderingSamples.utilizationTotal / summary.gpuUsageSamples;
+        summary.localMemoryPeak = gRenderingSamples.localPeak;
+        summary.nonLocalMemoryPeak = gRenderingSamples.nonLocalPeak;
+    }
     std::string chart;
     if (gActiveChartIndex >= 0 && gActiveChartIndex < int(gCharts.size())) {
         const auto name = gCharts[gActiveChartIndex].path.filename().u8string(); chart.assign(name.begin(), name.end());
@@ -3778,6 +3800,20 @@ void notePresentWork() {
         work.textMisses = text >= gDiagTextBase ? text - gDiagTextBase : 0;
         work.bgaRebuilt = gDiagBgaRebuilt;
         gPresentDiag.work(work);
+        if (gProfileRendering && gPresentDiag.active() && now >= gRenderingSamples.next) {
+            gRenderingSamples.next = now + std::chrono::seconds(1);
+            const auto resources = gSystemResources.sample();
+            if (resources.gpuAvailable) {
+                gRenderingSamples.utilizationTotal += resources.gpuPercent;
+                ++gRenderingSamples.utilizationSamples;
+            }
+            const auto updatePeak = [&](DXGI_MEMORY_SEGMENT_GROUP group, std::optional<uint64_t>& peak) {
+                if (const auto usage = gCompositionPresenter.videoMemoryUsage(group))
+                    peak = std::max(peak.value_or(0), *usage);
+            };
+            updatePeak(DXGI_MEMORY_SEGMENT_GROUP_LOCAL, gRenderingSamples.localPeak);
+            updatePeak(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, gRenderingSamples.nonLocalPeak);
+        }
     }
     gDiagLoopGapMs = 0; gDiagUploadBase = upload; gDiagTextBase = text; gDiagBgaRebuilt = false;
 }
@@ -4300,8 +4336,10 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         const int darkness = !gPractice.enabled && bgaShownBrightness() > 0 ? bgaDarknessShown() : 0;
         const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
             static_cast<const uint32_t*>(gBgaBackplatePixels);
-        gCompositionPresenter.hybridBackground(gpuSource, backgroundGeneration,
-            darkness, lane, laneShade, regions, gDirectBgaFrame, gDirectBgaOverlay, gDirectBgaSource, gDirectBgaVideo, size);
+        const bool visibleBga = gPractice.enabled || bgaShownBrightness() > 0;
+        gCompositionPresenter.hybridBackground(visibleBga ? gpuSource : nullptr, backgroundGeneration,
+            darkness, lane, visibleBga ? laneShade : 0, regions, gDirectBgaFrame, gDirectBgaOverlay,
+            gDirectBgaSource, gDirectBgaVideo, size);
         BMS_PERF_SCOPE(bgaCopyMs);
         GdiFlush();
         auto* destination = static_cast<uint32_t*>(gBackBufferPixels);

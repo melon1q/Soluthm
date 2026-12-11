@@ -23,6 +23,9 @@ int main() { try {
     check(clean.p50Ms > 6.9 && clean.p50Ms < 7.0, "p50 interval wrong");
     auto missed = run(vsync, 2000, 6944, 20);
     check(missed.classification == "vsync-frame-miss" && missed.missedIntervals == 99, "vsync misses not detected");
+    check(missed.averageFps > 137 && missed.averageFps < 138 &&
+        missed.lowOnePercentFps > 72 && missed.lowOnePercentFps < 73 && missed.intervalSamples == 1999,
+        "submission FPS or slowest 1% aggregation is wrong");
     auto gdi = run(vsync, 100, 6944, 0, true);
     check(gdi.classification == "gdi-fallback" && gdi.firstFallbackStage == "present" && gdi.fallbacks == 1, "gdi fallback not classified");
     presentdiag::Config capped{}; capped.targetFps = 500; capped.refreshHz = 144;
@@ -75,7 +78,7 @@ int main() { try {
     const auto row = presentdiag::csvRow("a\"b.bms", gdi);
     {   presentdiag::Summary labeled = gdi; labeled.config.variant = "B"; labeled.runId = 42;
         const auto r = presentdiag::csvRow("x.bms", labeled);
-        check(r.find(",\"B\",42,0,0,-\n") != std::string::npos, "variant/run_id/video columns missing");
+        check(r.find(",\"B\",42,0,0,-,") != std::string::npos, "variant/run_id/video columns missing");
         presentdiag::Hitch h; h.cause = "loop-stall";
         const auto hr = presentdiag::hitchRow("x.bms", h, 42);
         check(hr.size() > 4 && hr.compare(hr.size() - 4, 4, ",42\n") == 0, "hitch run_id missing");

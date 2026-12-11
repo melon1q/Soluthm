@@ -707,6 +707,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             { BMS_PERF_SCOPE(presentMs);
                 const uint64_t submittedBefore = gCompositionPresenter.submittedFrames();
                 gDiagPresentStart = std::chrono::steady_clock::now();
+#if defined(BMS_PERF_DIAGNOSTICS) || defined(BMS_HUD_FRAME_PROBE)
+                gCompositionPresenter.setGpuTimingEnabled(true);
+#else
+                gCompositionPresenter.setGpuTimingEnabled(gProfileRendering || gShowResourceUsage);
+#endif
                 bool presented = gGpuFrame && gCompositionPresenter.present(window, gBackBufferPixels, width, height);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
                 if(!presented&&upscale&&std::string_view(gCompositionPresenter.lastFailureStage())=="lr2-upscale-draw") {

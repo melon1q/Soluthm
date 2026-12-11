@@ -357,6 +357,14 @@ int main(int argc,char** argv) {
                     (frame[52 * output + 52] & 0xffffff) == 0x224466, "viewport or HUD stride changed");
                 require(renderer.uploadedBytes() - before == (source.size() + 8 * 8) * 4,
                     "viewport upload did not follow raster dimensions");
+                require(renderer.prepare(window, output, output), "disabled BGA setup failed");
+                renderer.hybridBackground(nullptr, 2, 0, {}, 0, {{48, 48, 56, 56}}, {}, {}, {}, {}, raster);
+                const auto beforeHidden = renderer.uploadedBytes();
+                const auto hidden = GpuTestAccess::renderAndRead(renderer, cpu, overlay, output);
+                require((hidden[18 * output + 20] & 0xffffff) == 0 &&
+                    (hidden[52 * output + 52] & 0xffffff) == 0x224466, "disabled BGA affected the CPU HUD");
+                require(renderer.uploadedBytes() - beforeHidden == 8 * 8 * 4,
+                    "disabled BGA still uploaded a backdrop");
             }
         } else if(argc==2&&std::string_view(argv[1])=="--lr2-upscale") {
             GpuTestAccess::verifyLr2Upscale(window);

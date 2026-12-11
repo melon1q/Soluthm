@@ -1,4 +1,5 @@
 #include "SkinRenderer.h"
+#include "DrawTransform.h"
 #include "HudFrameProbe.h"
 #include "SkinInternal.h"
 #include "SkinAnimation.h"
@@ -1162,7 +1163,8 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         }
         return D2D1::Matrix3x2F::Translation(float(-design.x),float(-design.y))*D2D1::Matrix3x2F::Scale(float(sx),float(sy))*D2D1::Matrix3x2F::Translation(float(mapped.x),float(mapped.y));
     };
-    t->SetTransform(D2D1::Matrix3x2F::Identity());
+    DrawTransform drawTransform(*t, old);
+    drawTransform.set(D2D1::Matrix3x2F::Identity());
     t->PushAxisAlignedClip(D2D1::RectF(0,0,width,height),D2D1_ANTIALIAS_MODE_ALIASED);
     impl_->stats.hudDrawCalls=0;
     const double now=impl_->animNow();
@@ -1205,7 +1207,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             }
         }
         const auto drawBitmap=[&](const SkinRect& destination,float opacity,D2D1_BITMAP_INTERPOLATION_MODE interpolation){
-            if(!layer.bitmap)return; // e.g. an empty text raster; D2D dereferences a null bitmap
+            if(!layer.bitmap||opacity<=0)return;
             if(layer.rounded){auto params=D2D1::LayerParameters();params.geometricMask=layer.rounded.Get();params.maskTransform=D2D1::Matrix3x2F::Scale(float(destination.width/layer.roundedWidth),float(destination.height/layer.roundedHeight))*D2D1::Matrix3x2F::Translation(float(destination.x),float(destination.y));t->PushLayer(params,layer.roundedLayer.Get());}
             t->DrawBitmap(layer.bitmap.Get(),rect(destination),opacity,interpolation,&source);
             if(layer.rounded)t->PopLayer();
@@ -1251,14 +1253,14 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             // the engine deck about the engine's gear anchor.
             const double gearScale=gear.scale>0&&std::isfinite(gear.scale)?gear.scale:1.0;
             const auto gearTransform=[&](double referenceX){return D2D1::Matrix3x2F::Translation(float(-referenceX),-720.f)*D2D1::Matrix3x2F::Scale(float(gearScale),float(gearScale))*D2D1::Matrix3x2F::Translation(float(gear.centerX),float(gear.lineY));};
-            if(!e.extensions[L"nativeGearPart"].boolean&&e.extensions[L"followGear"].boolean){const auto& center=e.extensions[L"gearLayouts"][L"center"];d.x=layer.destination.x+center[L"x"].num(e.x)-e.x;d.y=layer.destination.y+center[L"y"].num(e.y)-e.y;if(hasModeGeometry){d.x+=modeGeometry[L"x"].num(e.x)-e.x;d.y+=modeGeometry[L"y"].num(e.y)-e.y;}t->SetTransform(gearTransform(960));drawBitmap(d,float(e.opacity*e.tint.a/255.0),D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);continue;}
+            if(!e.extensions[L"nativeGearPart"].boolean&&e.extensions[L"followGear"].boolean){const auto& center=e.extensions[L"gearLayouts"][L"center"];d.x=layer.destination.x+center[L"x"].num(e.x)-e.x;d.y=layer.destination.y+center[L"y"].num(e.y)-e.y;if(hasModeGeometry){d.x+=modeGeometry[L"x"].num(e.x)-e.x;d.y+=modeGeometry[L"y"].num(e.y)-e.y;}drawTransform.set(gearTransform(960));drawBitmap(d,float(e.opacity*e.tint.a/255.0),D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);continue;}
             const double centers[]={342,960,1578};const double referenceX=layout.type==bms::JsonValue::Type::Object?centers[gear.position]:960;
             float opacity=float(e.opacity*e.tint.a/255.0);
             if(e.id=="gear-gauge-fill-reference")d.width=(hasModeGeometry?modeGeometry[L"fullWidth"].num(556-8):556-8)*std::clamp(gear.gauge,0.0,100.0)/100;
             if(e.id.starts_with("gear-key-")&&!e.id.starts_with("gear-key-guide-")){const int lane=gearKeyLane(e.id,gear.mode);if(lane>=0&&lane<16&&gear.pressed[static_cast<size_t>(lane)])opacity*=.6f;}
             const auto local=(e.id=="gear-scratch-disc"||e.id=="gear-scratch-disc-p2")?D2D1::Matrix3x2F::Rotation(float(gear.rotation),D2D1::Point2F(float(d.x+d.width/2),float(d.y+d.height/2))):D2D1::Matrix3x2F::Identity();
             // Nearest keeps 1:1 pixel art crisp; any other scale needs filtering.
-            t->SetTransform(local*gearTransform(referenceX));drawBitmap(d,opacity,std::abs(gearScale-1)<.01?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);continue;
+            drawTransform.set(local*gearTransform(referenceX));drawBitmap(d,opacity,std::abs(gearScale-1)<.01?D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);continue;
         }
         double ax=0,ay=0,as=1,ar=e.rotation,ao=e.opacity,dw=e.width,dh=e.height;
         double red=e.tint.r/255.,green=e.tint.g/255.,blue=e.tint.b/255.;
@@ -1307,13 +1309,14 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         }
         if(layer.judgementCombo&&!layer.hud)as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
         if(cover)t->PushAxisAlignedClip(*cover,D2D1_ANTIALIAS_MODE_ALIASED);
-        t->SetTransform(base);
+        const bool textClip=(layer.text||layer.hud)&&e.textStyle.clip&&(!imported||imported->kind!=BeatorajaLayer::Kind::Digits);
+        const bool hideClip=imported&&imported->cover&&imported->coverLine>=0;
+        if(e.clip||textClip||hideClip)drawTransform.set(base);
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
-        if((layer.text||layer.hud)&&e.textStyle.clip&&(!imported||imported->kind!=BeatorajaLayer::Kind::Digits)){
+        if(textClip){
             const double clipScale=layer.judgementCombo?1:as;
             t->PushAxisAlignedClip(rect({e.x+ax+dw*(1-clipScale)/2,e.y+ay+dh*(1-clipScale)/2,dw*clipScale,dh*clipScale}),D2D1_ANTIALIAS_MODE_ALIASED);
         }
-        const bool hideClip=imported&&imported->cover&&imported->coverLine>=0;
         if(hideClip){
             const auto line=impl_->resolution.height-imported->coverLine+(imported->linkLift?state.lift:0.);
             // beatoraja's SkinHidden cuts off whatever falls below disapearLine; only the part above it shows.
@@ -1348,7 +1351,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
                     impl_->selectControls.push_back(control);
             }
         }
-        t->SetTransform(transform);
+        drawTransform.set(transform);
         if(layer.hud){impl_->stats.hudDrawCalls+=layer.hud->draw(t,e,float(ao*e.tint.a/255.0));if(e.textStyle.clip)t->PopAxisAlignedClip();if(e.clip)t->PopAxisAlignedClip();if(cover)t->PopAxisAlignedClip();continue;}
         auto destination=layer.destination;
         if(imported&&(!layer.text||imported->kind==BeatorajaLayer::Kind::Digits)){destination.width=dw;destination.height=dh;}
@@ -1362,10 +1365,10 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             const bool hole=impl_->bgaZ>=0&&e.z<impl_->bgaZ&&impl_->bgaHole&&impl_->bgaHoleLayer;
             if(hole){
                 // The mask is in design units: place it with the layer's base (design -> target) transform only.
-                t->SetTransform(D2D1::Matrix3x2F::Identity());
+                drawTransform.set(D2D1::Matrix3x2F::Identity());
                 t->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),impl_->bgaHole.Get(),
                     D2D1_ANTIALIAS_MODE_ALIASED,base),impl_->bgaHoleLayer.Get());
-                t->SetTransform(transform);
+                drawTransform.set(transform);
             }
             impl_->drawImported(layer,destination,source,transform,float(ao*e.tint.a/255.),red,green,blue,
                 std::max(0.,now-impl_->luaSceneStart));
@@ -1382,11 +1385,11 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             t->SetAntialiasMode(antialias);
         }
         if(hideClip)t->PopAxisAlignedClip();
-        if((layer.text||layer.hud)&&e.textStyle.clip&&(!imported||imported->kind!=BeatorajaLayer::Kind::Digits))t->PopAxisAlignedClip();
+        if(textClip)t->PopAxisAlignedClip();
         if(e.clip)t->PopAxisAlignedClip();
         if(cover)t->PopAxisAlignedClip();
     }
-    t->PopAxisAlignedClip();t->SetTransform(old);return true;
+    t->PopAxisAlignedClip();drawTransform.set(old);return true;
 }
 bool SkinRenderer::coversLegacySlots(int position,double left,double top,double right,double bottom) const noexcept {
     if(!impl_||position<0||position>2||!impl_->legacySlotsCovered[position])return false;

@@ -10,7 +10,7 @@
 #include "Lr2HybridUpscale.h"
 #include "skin/SpriteBatch.h"
 #include <d3d11.h>
-#include <dxgi1_3.h>
+#include <dxgi1_4.h>
 #include <dcomp.h>
 #include <wrl/client.h>
 #include <d2d1.h>
@@ -33,6 +33,7 @@ class CompositionPresenter {
     Ptr<ID3D11DeviceContext> context_;
     Ptr<ID3D11Texture2D> frame_;
     Ptr<IDXGISwapChain1> swap_;
+    Ptr<IDXGIAdapter3> memoryAdapter_;
     Ptr<IDCompositionDevice> composition_;
     Ptr<IDCompositionTarget> target_;
     Ptr<IDCompositionVisual> visual_;
@@ -53,6 +54,7 @@ class CompositionPresenter {
     double pendingGpuMilliseconds_{};
     int gpuUsagePercent_{};
     bool gpuTimingReady_{};
+    bool gpuTimingEnabled_{};
     std::chrono::steady_clock::time_point gpuUsageWindow_{};
     int deckWidth_{}, deckHeight_{};
     bool frameFailed_{}, presentationDeferred_{}, pendingFrame_{}, copiedForPresent_{};
@@ -182,17 +184,15 @@ class CompositionPresenter {
         return true;
     }
     bool uploadVideo() {
-        HUD_SCOPE(UploadVideoNv12);
         const auto& v = hybridVideo_;
         if (!prepareVideo(v.width, v.height)) return false;
         if (v.owner == uploadedVideoOwner_ && v.generation == uploadedVideoGeneration_) return true;
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(context_->Map(videoNv12Upload_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) { videoFailStage_ = "nv12-map"; return false; } // renamed: no GPU wait
         auto* target = static_cast<uint8_t*>(mapped.pData);
-        for (int y = 0; y < v.height; ++y) std::memcpy(target + size_t(y) * mapped.RowPitch, v.data + size_t(y) * v.width, size_t(v.width));
-        const uint8_t* uv = v.data + size_t(v.width) * v.height;
-        auto* uvTarget = target + size_t(mapped.RowPitch) * v.height;
-        for (int y = 0; y < v.height / 2; ++y) std::memcpy(uvTarget + size_t(y) * mapped.RowPitch, uv + size_t(y) * v.width, size_t(v.width));
+        if (mapped.RowPitch == UINT(v.width)) std::memcpy(target, v.data, nv12::bytes(v.width, v.height));
+        else for (int y = 0; y < v.height + v.height / 2; ++y)
+            std::memcpy(target + size_t(y) * mapped.RowPitch, v.data + size_t(y) * v.width, size_t(v.width));
         context_->Unmap(videoNv12Upload_.Get(), 0);
         context_->CopyResource(videoNv12_.Get(), videoNv12Upload_.Get()); // GPU-side copy, both planes
         D3D11_VIDEO_PROCESSOR_COLOR_SPACE in{};
@@ -300,7 +300,7 @@ public:
         gpuUsageWindow_ = {};
         brush_.Reset(); drawingTarget_.Reset(); drawingFactory_.Reset();
         rectangles_.clear(); overlayWidth_ = overlayHeight_ = 0;
-        visual_.Reset(); target_.Reset(); composition_.Reset(); swap_.Reset();
+        visual_.Reset(); target_.Reset(); composition_.Reset(); swap_.Reset(); memoryAdapter_.Reset();
         if (context_) { context_->ClearState(); context_->Flush(); }
         context_.Reset(); device_.Reset(); width_ = height_ = 0;
         if (outputWindow_) { DestroyWindow(outputWindow_); outputWindow_ = nullptr; }
@@ -343,6 +343,7 @@ public:
             width_ = width; height_ = height;
             DXGI_ADAPTER_DESC adapterInfo{};
             adapter->GetDesc(&adapterInfo);
+            adapter.As(&memoryAdapter_);
             lowLatency_.attach({device_.Get(), adapterInfo.VendorId});
             Ptr<IDXGISwapChain2> latencySwap;
             if (FAILED(swap_.As(&latencySwap)) || FAILED(latencySwap->SetMaximumFrameLatency(frameLatency_)) ||
@@ -497,6 +498,12 @@ public:
     uint64_t uploadedBytes() const { return uploadedBytes_; }
     double gpuMilliseconds() const { return totalGpuMilliseconds_; }
     uint64_t gpuSamples() const { return gpuSamples_; }
+    void setGpuTimingEnabled(bool enabled) { gpuTimingEnabled_ = enabled; }
+    std::optional<uint64_t> videoMemoryUsage(DXGI_MEMORY_SEGMENT_GROUP segment) const {
+        DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+        if (!memoryAdapter_ || FAILED(memoryAdapter_->QueryVideoMemoryInfo(0, segment, &info))) return std::nullopt;
+        return info.CurrentUsage;
+    }
     // Read back once at the end of a song, never in the gameplay frame loop.
     bool captureLastFrame(std::vector<uint32_t>& pixels, int width, int height) {
         if (!frame_ || width != width_ || height != height_) return false;
@@ -528,11 +535,13 @@ public:
     }
     bool hasPendingFrame() const { return pendingFrame_; }
     void rectangle(float left, float top, float right, float bottom, COLORREF color, float opacity = 1.0f) {
-        if (left < right && top < bottom) rectangles_.push_back({{left, top, right, bottom}, color, {}, std::clamp(opacity, 0.0f, 1.0f)});
+        if (left < right && top < bottom && opacity > 0) rectangles_.push_back({{left, top, right, bottom}, color, {}, std::min(opacity, 1.0f)});
     }
     bool bitmapSprite(ID2D1Bitmap* bitmap, D2D1_RECT_F bounds, float opacity, const RECT* clip = nullptr,
                       std::optional<D2D1_RECT_F> source = std::nullopt,bool linearSource=false) {
         if (!bitmap) return false;
+        if (opacity <= 0 || (clip && (bounds.right <= clip->left || bounds.left >= clip->right ||
+                                     bounds.bottom <= clip->top || bounds.top >= clip->bottom))) return true;
         rectangles_.push_back({bounds, 0, Ptr<ID2D1Bitmap>(bitmap), opacity});
         rectangles_.back().source=source;
         rectangles_.back().linearSource=linearSource;
@@ -613,17 +622,17 @@ public:
         presentationDeferred_ = false;
         pendingFrame_ = true;
         copiedForPresent_ = false;
-        collectGpuTiming();
+        if (gpuTimingEnabled_) collectGpuTiming();
         // Check before uploading/drawing in both rendering modes. Retain only
         // the latest CPU frame while the output queue is occupied.
         const DWORD ready = hybridReadyPermit_ ? WAIT_OBJECT_0 : WaitForSingleObject(presentationReady_, 0);
         if (ready == WAIT_TIMEOUT) { HUD_COUNT(QueueDeferred);presentationDeferred_ = true; ++deferredFrames_; return true; }
         if (ready != WAIT_OBJECT_0) { fail("wait", HRESULT_FROM_WIN32(GetLastError())); reset(); return false; }
         hybridReadyPermit_ = true;
-        GpuTimingSlot* timing = beginGpuTiming();
+        GpuTimingSlot* timing = gpuTimingEnabled_ ? beginGpuTiming() : nullptr;
         const bool drawn = drawFrame(pixels, width, foreground, fw, fh, foregroundX, overlay);
-        finishGpuTiming(timing);
         if (!drawn) {
+            finishGpuTiming(timing);
             const HRESULT status=deviceStatus();
             if (frameScale_) {
                 upscaleDrawFailed_=SUCCEEDED(status);
@@ -635,8 +644,9 @@ public:
         // newest frame and submit only when there is room; never wait for a refresh.
         BMS_PERF_SCOPE(gpuQueueMs);
         Ptr<ID3D11Texture2D> buffer;
-        {HUD_SCOPE(SwapBufferGet);if (const HRESULT got = swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)); FAILED(got)) { fail("getbuffer", got); reset(); return false; }}
+        {HUD_SCOPE(SwapBufferGet);if (const HRESULT got = swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)); FAILED(got)) { finishGpuTiming(timing); fail("getbuffer", got); reset(); return false; }}
         {HUD_SCOPE(Copy);context_->CopyResource(buffer.Get(), frame_.Get());}
+        finishGpuTiming(timing);
         copiedForPresent_ = true;
         lowLatency_.renderEnd();
         return submitBackBuffer();
@@ -703,11 +713,17 @@ private:
         }
         return true;
     }
-    bool uploadHybrid(const uint32_t* pixels, int width) {
-        HUD_SCOPE(UploadHybrid);
-        BMS_PERF_SCOPE(uploadMs);
-        if (!hybridPixels_) return false;
-        {HUD_SCOPE(UploadBackdrop);
+    bool uploadHybridBackdrop() {
+        if (!hybridPixels_) {
+            // No visible BGA. Clear the output and retain only the CPU HUD regions.
+            if (videoProcessor_) releaseVideo();
+            videoActive_ = false;
+            sourceBackdrop_.Reset(); uploadedSource_.reset();
+            hybridBackdrop_.Reset(); uploadedPixels_.reset();
+            hybridLayer_.Reset(); uploadedLayerPixels_.reset();
+            return true;
+        }
+        HUD_SCOPE(UploadBackdrop);
         videoActive_ = false;
         if (hybridVideo_) ++videoOffered_;
         if (hybridVideo_ && !videoFailed_) {
@@ -764,9 +780,14 @@ private:
             {HUD_SCOPE(BackdropRetain);uploadedPixels_ = hybridPixelOwner_;}
             uploadedHybridGeneration_ = hybridGeneration_;
         }
-        }
+        return true;
+    }
+    bool uploadHybrid(const uint32_t* pixels, int width) {
+        HUD_SCOPE(UploadHybrid);
+        BMS_PERF_SCOPE(uploadMs);
+        if (!uploadHybridBackdrop()) return false;
         {HUD_SCOPE(UploadOverlay);
-        if (hybridLayerPixels_ != uploadedLayerPixels_) {
+        if (hybridPixels_ && hybridLayerPixels_ != uploadedLayerPixels_) {
             if (!hybridLayerPixels_) hybridLayer_.Reset();
             else if (!hybridLayer_) {
                 if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(hybridSize_.cx,hybridSize_.cy),hybridLayerPixels_.get(),hybridSize_.cx*4,
@@ -839,18 +860,11 @@ private:
             uint64_t start = 0, end = 0;
             const HRESULT ready = context_->GetData(slot.disjoint.Get(), &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH);
             if (ready == S_FALSE) continue;
-#ifdef BMS_HUD_FRAME_PROBE
             if(FAILED(ready)||disjoint.Disjoint||!disjoint.Frequency){slot.pending=false;continue;}
             const auto sr=context_->GetData(slot.start.Get(),&start,sizeof(start),D3D11_ASYNC_GETDATA_DONOTFLUSH);
             const auto er=context_->GetData(slot.end.Get(),&end,sizeof(end),D3D11_ASYNC_GETDATA_DONOTFLUSH);
             if(sr==S_FALSE||er==S_FALSE)continue;
             slot.pending=false;if(sr!=S_OK||er!=S_OK||end<start)continue;
-#else
-            slot.pending = false;
-            if (FAILED(ready) || disjoint.Disjoint || disjoint.Frequency == 0 ||
-                FAILED(context_->GetData(slot.start.Get(), &start, sizeof(start), D3D11_ASYNC_GETDATA_DONOTFLUSH)) ||
-                FAILED(context_->GetData(slot.end.Get(), &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH)) || end < start) continue;
-#endif
             const double elapsed = static_cast<double>(end - start) * 1000.0 / static_cast<double>(disjoint.Frequency);
 #ifdef BMS_HUD_FRAME_PROBE
             hudprobe::recorder.gpuSample(slot.serial,elapsed);
@@ -924,7 +938,7 @@ private:
             const auto area=bgaViewport_.right>bgaViewport_.left&&bgaViewport_.bottom>bgaViewport_.top?D2D1::RectF(float(bgaViewport_.left),float(bgaViewport_.top),float(bgaViewport_.right),float(bgaViewport_.bottom)):D2D1::RectF(0,0,float(width_),float(height_));
             if (videoActive_ && videoBitmap_) drawingTarget_->DrawBitmap(videoBitmap_.Get(), area, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             else if (hybridSource_ && sourceBackdrop_) drawingTarget_->DrawBitmap(sourceBackdrop_.Get(), area, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-            else drawingTarget_->DrawBitmap(hybridBackdrop_.Get(),area);
+            else if (hybridBackdrop_) drawingTarget_->DrawBitmap(hybridBackdrop_.Get(),area);
             if (hybridLayer_) drawingTarget_->DrawBitmap(hybridLayer_.Get(),area);
             brush_->SetColor(D2D1::ColorF(0, 0, 0));
             if (hybridDarkness_ > 0) {

@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <numeric>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +29,7 @@ struct Config {
     bool vblankAligned{};     // frame starts aligned to vblanks (one wake per refresh)
     bool alignedStallClassifier{true}; // with vblankAligned: loop-stall needs > 1.4x the interval
     std::string variant{"default"}; // A/B label (SOLUTHM_DIAG_VARIANT and switches)
+    int bgaBrightness{};
 };
 
 // CPU-side work observed since the previous accepted GPU submission.
@@ -65,6 +68,11 @@ struct Summary {
     long firstFallbackHr{};
     double firstFallbackSeconds{-1};
     double p50Ms{}, p99Ms{}, maxMs{};
+    uint64_t intervalSamples{}, intervalsObserved{}, cpuSamples{}, gpuSamples{}, uploadBytes{};
+    double averageFps{}, lowOnePercentFps{}, cpuMeanMs{}, gpuMeanMs{};
+    uint64_t gpuUsageSamples{};
+    double gpuUsageMean{};
+    std::optional<uint64_t> localMemoryPeak, nonLocalMemoryPeak;
     uint64_t missedIntervals{}; // submit gap > 1.5 refresh periods
     std::string classification;
     std::vector<Hitch> hitches;
@@ -89,6 +97,8 @@ class Session {
     Clock::time_point start_{}, last_{};
     std::vector<float> intervals_;
     uint64_t gpu_{}, gdi_{}, fallbacks_{}, deferredBase_{};
+    uint64_t cpuSamples_{}, uploadBytes_{}, intervalCount_{}, missedIntervals_{};
+    double cpuMs_{}, intervalMs_{};
     std::string stage_; long hr_{}; double fallbackAt_{-1};
     double expectedMs_{};
     long long runId_{};
@@ -109,6 +119,9 @@ public:
     void work(const FrameWork& w) {
         if (!active_) return;
         ++pending_.cpuFrames;
+        ++cpuSamples_;
+        cpuMs_ += w.paintMs + w.presentMs;
+        uploadBytes_ += w.uploadBytes;
         pending_.maxPaintMs = std::max(pending_.maxPaintMs, w.paintMs);
         pending_.maxPresentMs = std::max(pending_.maxPresentMs, w.presentMs);
         pending_.maxLoopGapMs = std::max(pending_.maxLoopGapMs, w.loopGapMs);
@@ -121,6 +134,9 @@ public:
         if (gpu) {
             if (last_ != Clock::time_point{}) {
                 const float interval = std::chrono::duration<float, std::milli>(now - last_).count();
+                ++intervalCount_;
+                intervalMs_ += interval;
+                if (expectedMs_ > 0 && interval > expectedMs_ * 1.5) ++missedIntervals_;
                 if (intervals_.size() < intervals_.capacity()) intervals_.push_back(interval);
                 if (expectedMs_ > 0 && interval > expectedMs_ * 1.5 && hitches_.size() < 4096) {
                     Hitch h = pending_; h.atSeconds = seconds(now); h.intervalMs = interval;
@@ -146,13 +162,20 @@ public:
         s.seconds = seconds(now); s.gpuSubmits = gpu_; s.gdiFrames = gdi_; s.fallbacks = fallbacks_;
         s.deferred = deferredCounter >= deferredBase_ ? deferredCounter - deferredBase_ : 0;
         s.firstFallbackStage = stage_; s.firstFallbackHr = hr_; s.firstFallbackSeconds = fallbackAt_;
+        s.cpuSamples = cpuSamples_;
+        if (cpuSamples_) s.cpuMeanMs = cpuMs_ / cpuSamples_;
+        s.uploadBytes = uploadBytes_;
+        s.intervalSamples = intervals_.size();
+        s.intervalsObserved = intervalCount_;
+        s.missedIntervals = missedIntervals_;
+        if (intervalMs_ > 0) s.averageFps = 1000.0 * intervalCount_ / intervalMs_;
         if (!intervals_.empty()) {
             auto v = intervals_; std::sort(v.begin(), v.end());
             const auto at = [&](double p) { return double(v[std::min(v.size() - 1, size_t(p * (v.size() - 1) + 0.5))]); };
             s.p50Ms = at(.5); s.p99Ms = at(.99); s.maxMs = v.back();
-            const double expected = expectedMs_;
-            if (expected > 0) s.missedIntervals = uint64_t(std::count_if(intervals_.begin(), intervals_.end(),
-                [&](float ms) { return ms > expected * 1.5; }));
+            const auto tailCount = (v.size() + 99) / 100;
+            const double tailMs = std::accumulate(v.end() - tailCount, v.end(), 0.0);
+            if (tailMs > 0) s.lowOnePercentFps = 1000.0 * tailCount / tailMs;
         }
         s.classification = classify(s);
         s.hitches = std::move(hitches_);
@@ -165,7 +188,10 @@ inline std::string csvHeader() {
            "covers_monitor,gpu_submits,gdi_frames,deferred,fallbacks,first_fallback_stage,first_fallback_hr,"
            "first_fallback_seconds,interval_p50_ms,interval_p99_ms,interval_max_ms,missed_intervals,"
            "hitch_cpu_paint,hitch_cpu_present,hitch_cpu_bga_rebuild,hitch_cpu_text_miss,hitch_cpu_upload,hitch_loop_stall,hitch_gpu_or_compositor,"
-           "variant,run_id,video_nv12_offered,video_nv12_uploads,video_nv12_fail\n";
+           "variant,run_id,video_nv12_offered,video_nv12_uploads,video_nv12_fail,"
+           "bga_brightness,interval_samples,intervals_observed,avg_submit_fps,one_percent_low_submit_fps,"
+           "cpu_samples,cpu_mean_ms,tracked_upload_bytes,gpu_samples,gpu_mean_ms,pdh_gpu_samples,pdh_gpu_mean_pct,"
+           "dxgi_local_peak_bytes,dxgi_nonlocal_peak_bytes\n";
 }
 
 inline std::string quoted(const std::string& text) {
@@ -192,8 +218,15 @@ inline std::string csvRow(const std::string& chartUtf8, const Summary& s) {
         (unsigned long long)s.hitchCount("gpu-or-compositor"));
     std::string row = name + buffer;
     row.pop_back(); // newline
+    const auto metric = [](double value, uint64_t samples) { return samples ? std::to_string(value) : std::string{}; };
+    const auto memory = [](std::optional<uint64_t> peak) { return peak ? std::to_string(*peak) : std::string{}; };
     return row + ',' + quoted(c.variant) + ',' + std::to_string(s.runId) + ',' + std::to_string(s.videoNv12Offered) + ',' +
-        std::to_string(s.videoNv12Uploads) + ',' + (s.videoNv12Fail.empty() ? std::string("-") : s.videoNv12Fail) + '\n';
+        std::to_string(s.videoNv12Uploads) + ',' + (s.videoNv12Fail.empty() ? std::string("-") : s.videoNv12Fail) + ',' +
+        std::to_string(c.bgaBrightness) + ',' + std::to_string(s.intervalSamples) + ',' + std::to_string(s.intervalsObserved) + ',' +
+        metric(s.averageFps, s.intervalsObserved) + ',' + metric(s.lowOnePercentFps, s.intervalSamples) + ',' +
+        std::to_string(s.cpuSamples) + ',' + metric(s.cpuMeanMs, s.cpuSamples) + ',' + std::to_string(s.uploadBytes) + ',' +
+        std::to_string(s.gpuSamples) + ',' + metric(s.gpuMeanMs, s.gpuSamples) + ',' + std::to_string(s.gpuUsageSamples) + ',' +
+        metric(s.gpuUsageMean, s.gpuUsageSamples) + ',' + memory(s.localMemoryPeak) + ',' + memory(s.nonLocalMemoryPeak) + '\n';
 }
 
 inline std::string hitchHeader() {
