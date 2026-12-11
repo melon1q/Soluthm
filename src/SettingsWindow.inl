@@ -12,6 +12,32 @@ LRESULT CALLBACK settingsBodyProc(HWND window, UINT message, WPARAM wParam, LPAR
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
+constexpr int settingsWidth = 620;
+constexpr int settingsHeight = 440;
+constexpr int nativeSettingsWidth = 780;
+constexpr int nativeSettingsHeight = 820;
+
+RECT settingsWorkArea(HWND window) {
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
+        return monitor.rcWork;
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    return work;
+}
+
+void fitNativeSettingsWidth(HWND window) {
+    DpiContextScope unaware(DPI_AWARENESS_CONTEXT_UNAWARE);
+    RECT bounds{};
+    if (!GetWindowRect(window, &bounds) || bounds.right - bounds.left >= nativeSettingsWidth) return;
+
+    const RECT work = settingsWorkArea(window);
+    const int width = std::min(nativeSettingsWidth, int(work.right - work.left));
+    if (width <= bounds.right - bounds.left) return;
+    const int x = std::clamp(int(bounds.left), int(work.left), int(work.right) - width);
+    SetWindowPos(window, nullptr, x, bounds.top, width, bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 void scrollSettings(HWND window, int position) {
     if (!window || !gSettingsBody) return;
     RECT client{}; GetClientRect(window, &client);
@@ -53,6 +79,7 @@ void selectSettingsCategory(int category) {
     // Prepare the migrated page before replacing the visible native surface.
     if (showRmlSettingsPage()) return;
     hideRmlSettingsPage();
+    fitNativeSettingsWidth(gSettingsWindow);
     ShowWindow(gSettingsBody, SW_SHOW);
     for (const auto& [control, group] : gSettingsControlCategory)
         ShowWindow(control, (group < 0 || group == gSettingsCategory) &&
@@ -175,7 +202,10 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
-        limits->ptMinTrackSize = {780, 400}; return 0;
+        const bool useCompactSize = gRmlSettingsPageEnabled &&
+            (window != gSettingsWindow || (!gRmlSettingsPageFailed && !gNativeSettingsFallback));
+        limits->ptMinTrackSize = useCompactSize ? POINT{560, 350} : POINT{nativeSettingsWidth, 400};
+        return 0;
     }
     case WM_MOUSEWHEEL: {
         for (HWND combo : {gFpsChoice, gSpeedChoice, gJudgementChoice, gNoteHeightChoice, gGrooveGaugeChoice, gAccuracyLimitChoice, gSummaryAccuracyLimit, gSkinJudgementChoice, gSkinComboChoice, gSoundBufferChoice, gAudioOutputModeChoice, gBgaDarknessChoice, gScreenModeChoice, gResolutionChoice, gGearChoice}) if (combo) SendMessageW(combo, CB_SHOWDROPDOWN, FALSE, 0);
@@ -657,15 +687,18 @@ void openSettings() {
     releaseControls(); // the window takes the keyboard
     HWND settings{};
     {   DpiContextScope unaware(DPI_AWARENESS_CONTEXT_UNAWARE);
-        RECT owner{}, work{};
+        RECT owner{};
         GetWindowRect(gWindow, &owner);
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-        const int width = 780, height = std::min(820, static_cast<int>(work.bottom - work.top) - 30);
-        const int x = std::clamp((owner.left + owner.right - width) / 2, work.left, std::max(work.left, work.right - width));
-        const int y = std::clamp((owner.top + owner.bottom - height) / 2, work.top, std::max(work.top, work.bottom - height));
+        const RECT work = settingsWorkArea(gWindow);
+        const int width = std::min(gRmlSettingsPageEnabled ? settingsWidth : nativeSettingsWidth, int(work.right - work.left));
+        const int height = std::min(gRmlSettingsPageEnabled ? settingsHeight : nativeSettingsHeight, int(work.bottom - work.top));
+        const int x = std::clamp(int((owner.left + owner.right - width) / 2), int(work.left), int(work.right) - width);
+        const int y = std::clamp(int((owner.top + owner.bottom - height) / 2), int(work.top), int(work.bottom) - height);
         settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"SETTINGS",
             WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr); }
     if (!settings) return;
+    const BOOL darkCaption = TRUE;
+    DwmSetWindowAttribute(settings, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkCaption, sizeof(darkCaption));
     if (gPlaying && !gPracticeStandby) pausePlayback();
     if (!gSettingsPreviewOverlay) {
         DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
