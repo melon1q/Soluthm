@@ -47,9 +47,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { border-color: 
 .stepper select { width: auto; flex-grow: 1; }
 .step { flex-shrink: 0; width: 32px; margin-left: 6px; padding: 5px 0; text-align: center; }
 
-.footer { display: flex; align-items: center; padding: 7px 16px; background-color: #0b0b0b; border-top: 1px #343434; flex-shrink: 0; }
-#settings-status { flex-grow: 1; min-width: 0; font-size: 13px; color: #b6b6b6; margin-right: 12px; }
-.close-button { flex-shrink: 0; }
+.footer { padding: 7px 16px; flex-shrink: 0; }
+#settings-status { font-size: 13px; color: #b6b6b6; }
 scrollbarvertical { width: 8px; }
 scrollbarvertical slidertrack { background-color: transparent; }
 scrollbarvertical sliderbar { width: 6px; min-height: 24px; background-color: #606060; }

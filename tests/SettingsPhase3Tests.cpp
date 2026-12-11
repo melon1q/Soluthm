@@ -150,9 +150,9 @@ int wmain(int argc,wchar_t** argv) {
             gStartWaitEnabled=1-wait;loadDisplaySettings();require(gStartWaitEnabled==wait,"start wait did not survive INI reload");
         }
         selectSettingsCategory(3);paintPage();
-        const auto fixedNav=gRmlSettingsPage.bounds("nav-other"),fixedClose=gRmlSettingsPage.bounds("settings-close");
+        const auto fixedNav=gRmlSettingsPage.bounds("nav-other"),fixedStatus=gRmlSettingsPage.bounds("settings-status");
         gRmlSettingsPage.focus("library-refresh");paintPage();
-        require(gRmlSettingsPage.bounds("nav-other").top==fixedNav.top && gRmlSettingsPage.bounds("settings-close").top==fixedClose.top,"body scroll moved fixed navigation/footer");
+        require(gRmlSettingsPage.bounds("nav-other").top==fixedNav.top && gRmlSettingsPage.bounds("settings-status").top==fixedStatus.top,"body scroll moved fixed navigation/footer");
         click("nav-sound"); require(gSettingsWindow==settings && gSettingsCategory==2 && gRmlSettingsPageActive,"category switch did not preserve embedded window");
         SendMessageW(settings,WM_RML_SETTINGS_NAVIGATE,2,1);
         require(GetWindowLongPtrW(gSettingsBody,GWL_STYLE)&WS_VISIBLE,"native sound page did not return");
@@ -164,16 +164,16 @@ int wmain(int argc,wchar_t** argv) {
         require(gRmlSettingsPage.value("resource-usage")=="0","native and RML views diverged");
         SetWindowPos(settings,nullptr,0,0,780,400,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE); paintPage(output/L"settings-small.png");
         RECT smallClient{}; GetClientRect(gRmlSettingsPage.window(),&smallClient);
-        const auto closeBounds=gRmlSettingsPage.bounds("settings-close");
-        require(closeBounds.top>=0 && closeBounds.bottom<=smallClient.bottom,"small settings window clipped the close footer");
+        const auto statusBounds=gRmlSettingsPage.bounds("settings-status");
+        require(statusBounds.top>=0 && statusBounds.bottom<=smallClient.bottom,"small settings window clipped the status message");
         selectSettingsCategory(0);paintPage();click("game-speed");paintPage();
         const auto smallPopup=gRmlSettingsPage.bounds("game-speed/selectbox");
         require(smallPopup.top>=0&&smallPopup.bottom<=smallClient.bottom,"small-window dropdown escaped viewport");
         SendMessageW(gRmlSettingsPage.window(),WM_MOUSEWHEEL,MAKEWPARAM(0,-WHEEL_DELTA),MAKELPARAM(700,200));pump();paintPage();
         require(gRmlSettingsPage.value("game-speed")==changedSpeed,"body wheel changed selected speed");
         SendMessageW(gRmlSettingsPage.window(),WM_DPICHANGED,MAKEWPARAM(192,192),0);paintPage();
-        const auto dpiClose=gRmlSettingsPage.bounds("settings-close");
-        require(dpiClose.top>=0&&dpiClose.bottom<=smallClient.bottom,"high-DPI update clipped footer");
+        const auto dpiStatus=gRmlSettingsPage.bounds("settings-status");
+        require(dpiStatus.top>=0&&dpiStatus.bottom<=smallClient.bottom,"high-DPI update clipped footer");
         SendMessageW(gRmlSettingsPage.window(),WM_DPICHANGED,MAKEWPARAM(96,96),0);
         selectSettingsCategory(3);paintPage();
         SetWindowPos(settings,nullptr,0,0,780,820,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);

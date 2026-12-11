@@ -181,7 +181,6 @@ bool showRmlSettingsPage() {
                     return;
                 }
                 if(id=="graphics-fps"&&value=="-2"){return;}
-                if (id == "settings-close") { PostMessageW(gSettingsWindow, WM_CLOSE, 0, 0); return; }
                 for(const auto& [name,action]:{std::pair{"system-sound-pick",RML_ACTION_PICK_SOUND_FOLDER},{"system-sound-clear",RML_ACTION_CLEAR_SOUND_FOLDER},
                         {"system-bgm-pick",RML_ACTION_PICK_BGM_FOLDER},{"system-bgm-clear",RML_ACTION_CLEAR_BGM_FOLDER}})
                     if(id==name){PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return;}
