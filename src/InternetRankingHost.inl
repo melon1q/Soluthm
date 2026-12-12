@@ -194,15 +194,18 @@ bms::ir::Reply irRequestSession(const bms::ir::ServerAddress& server, const wcha
 }
 
 void irSignIn();
+void syncPlayerSettings(); // the settings Player page shows the sign-in state
 
 // Sessions last a day: a game left running longer signs in again with the saved account.
 void irSessionExpired() {
     gIrSessionToken.clear();
     irSkinInvalidate();
     const auto now = std::chrono::steady_clock::now();
-    if (gIrLegacySession || now < gIrReloginAllowedAt) return;
-    gIrReloginAllowedAt = now + irReloginEvery;
-    irSignIn();
+    if (!gIrLegacySession && now >= gIrReloginAllowedAt) {
+        gIrReloginAllowedAt = now + irReloginEvery;
+        irSignIn();
+    }
+    if (gRmlSettingsPageActive) syncPlayerSettings();
 }
 
 void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
@@ -216,6 +219,7 @@ void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
                 gIrLegacySession = false;
                 irSkinInvalidate();
             }
+            if (gRmlSettingsPageActive) syncPlayerSettings();
         }
     }
     if (gIrFetch.valid() && gIrFetch.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
