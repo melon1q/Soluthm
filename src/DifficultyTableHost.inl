@@ -19,7 +19,7 @@ int gTableView = -1, gTableLevel = -1;     // select screen: inside a table, and
 int gTableSelection = 0;                   // settings page: the table the buttons act on
 
 std::filesystem::path tableCacheFolder() {
-    return (gSettingsFile.empty() ? executableFolder() : gSettingsFile.parent_path()) / L"tables";
+    return (gSettingsFile.empty() ? executableFolder() : soluthm::sharedDataFolder(gSettingsFile)) / L"tables"; // shared by profiles
 }
 std::wstring tableDisplayName(const LoadedTable& loaded) {
     return loaded.table.name.empty() ? loaded.table.url : loaded.table.name;

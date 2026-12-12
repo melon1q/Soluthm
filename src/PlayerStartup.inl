@@ -76,7 +76,7 @@ void reportPreviousCrash(const std::filesystem::path& report) {
 int runPlayer(HINSTANCE instance, int show) {
     initializeSettingsPath();
     {
-        const auto reportFolder=gSettingsFile.empty()?executableFolder()/L"Config":gSettingsFile.parent_path();
+        const auto reportFolder=gSettingsFile.empty()?executableFolder()/L"Config":rootSettingsFile().parent_path();
         const auto previousCrash=soluthm::crash::install(reportFolder);
         soluthm::crash::log(L"START "+soluthm::crash::systemSummary());
         soluthm::crash::setContext(L"startup");
@@ -84,7 +84,7 @@ int runPlayer(HINSTANCE instance, int show) {
     }
     // Before the gate is taken: an update replaces the files and starts the game again.
     if(soluthm::update::runStartupCheck(executableFolder(),gSettingsFile,L"Soluthm.exe"))return 0;
-    soluthm::SettingsGate settingsGate(gSettingsFile);
+    soluthm::SettingsGate settingsGate(rootSettingsFile()); // one gate for every profile, as the launcher takes
     if(!settingsGate.acquire()){MessageBoxW(nullptr,L"게임 또는 런처의 설정/캐시 작업이 실행 중입니다.",L"Soluthm",MB_ICONINFORMATION);return 0;}
     // An existing file becomes UTF-16 before anything is written; a missing one is created by the
     // first-run check below (so it still counts as new) or right after it.

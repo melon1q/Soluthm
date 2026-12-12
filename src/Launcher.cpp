@@ -126,7 +126,7 @@ void scan(bool all){
     auto copy=sources;auto root=std::filesystem::path{};const int index=int(SendMessageW(rootList,LB_GETCURSEL,0,0));
     if(!all){if(index<0||index>=int(copy.roots.size())){scanning=false;message(L"Select a folder to rescan.");return;}root=copy.roots[index];}
     message(L"Indexing... press the button again to cancel.");
-    worker=std::thread([copy,root]{std::wstring text;try{soluthm::SettingsGate gate(config);if(!gate.acquire())text=L"Game or another indexing is running.";else{
+    worker=std::thread([copy,root]{std::wstring text;try{soluthm::SettingsGate gate(soluthm::settingsPath());if(!gate.acquire())text=L"Game or another indexing is running.";else{
         auto previous=root.empty()?std::vector<bms::Chart>{}:bms::snapshotSongLibraries(copy,&cancelScan);
         auto result=bms::scanSongLibraries(copy,&cancelScan,{},root,std::move(previous));
         size_t errors=result.warnings.size();for(const auto& c:result.charts)if(!c.playable)++errors;
@@ -208,7 +208,7 @@ case WM_DESTROY:cancelScan=true;if(worker.joinable())worker.join();if(gameProces
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
     try{SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
-    wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);base=std::filesystem::path(path).parent_path();config=soluthm::settingsPath();{std::error_code ec;installedCopy=std::filesystem::is_regular_file(base/L"install-manifest.txt",ec)&&std::filesystem::is_regular_file(base/L"SoluthmMaintenance.exe",ec);}
+    wchar_t path[32768]{};GetModuleFileNameW(nullptr,path,32768);base=std::filesystem::path(path).parent_path();config=soluthm::activeSettingsPath();{std::error_code ec;installedCopy=std::filesystem::is_regular_file(base/L"install-manifest.txt",ec)&&std::filesystem::is_regular_file(base/L"SoluthmMaintenance.exe",ec);}
     if(soluthm::update::runStartupCheck(base,config,L"SoluthmLauncher.exe"))return 0;
     initial=soluthm::readStartupSettings(config);sources.initialize(base/L"Songs",config);originalRoots=sources.roots;
     INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_TAB_CLASSES|ICC_UPDOWN_CLASS};InitCommonControlsEx(&controls);WNDCLASSW cls{};cls.lpfnWndProc=proc;cls.hInstance=instance;cls.lpszClassName=L"SoluthmLauncher";cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);RegisterClassW(&cls);

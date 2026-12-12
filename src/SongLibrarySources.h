@@ -55,7 +55,11 @@ public:
     bool originalFolders{}, individualCharts{}, collectVariants{};
     void initialize(const std::filesystem::path& primary,const std::filesystem::path& settings) {
         settings_=settings;initialized_=true;roots.clear();
-        cacheRoot_=settings.empty()?libraryResolvedPath(primary).parent_path()/L".soluthm-index"/L"libraries":std::filesystem::absolute(settings).parent_path()/L".soluthm-index"/L"libraries";
+        // The song index is shared by every player profile: a profile's settings sit in <root>\players\<id>\.
+        auto settingsFolder=settings.empty()?std::filesystem::path{}:std::filesystem::absolute(settings).parent_path();
+        if(!settingsFolder.empty()&&_wcsicmp(settingsFolder.parent_path().filename().c_str(),L"players")==0)
+            settingsFolder=settingsFolder.parent_path().parent_path();
+        cacheRoot_=settings.empty()?libraryResolvedPath(primary).parent_path()/L".soluthm-index"/L"libraries":settingsFolder/L".soluthm-index"/L"libraries";
         originalFolders=GetPrivateProfileIntW(L"SongLibrary",L"OriginalFolders",0,settings.c_str())!=0;
         collectVariants=GetPrivateProfileIntW(L"SongLibrary",L"CollectVariants",0,settings.c_str())!=0;
         individualCharts=GetPrivateProfileIntW(L"SongLibrary",L"IndividualCharts",0,settings.c_str())!=0;

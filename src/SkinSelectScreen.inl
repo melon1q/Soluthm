@@ -25,7 +25,7 @@ std::vector<SkinSelectRow> gSkinSelectRowsShown;
 
 // ---- previews --------------------------------------------------------------------------------------
 std::filesystem::path skinPreviewFolder() {
-    return (gSettingsFile.empty() ? executableFolder() : gSettingsFile.parent_path()) / L"skin-previews";
+    return (gSettingsFile.empty() ? executableFolder() : soluthm::sharedDataFolder(gSettingsFile)) / L"skin-previews";
 }
 struct SkinPreviewRender {
     struct Job { std::filesystem::path skin, output; soluthm::skin::lr2::ScreenType type{}; soluthm::skin::lr2::SkinChoices choices; std::wstring playerName; };

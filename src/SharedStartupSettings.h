@@ -124,6 +124,39 @@ inline std::filesystem::path settingsPath() {
     else {if(!GetModuleFileNameW(nullptr,text,32768))throw std::runtime_error("executable path unavailable");folder=std::filesystem::path(text).parent_path()/L"Config";}
     std::error_code error;std::filesystem::create_directories(folder,error);return folder/L"keybindings.ini";
 }
+// ---- player profiles ----
+// The default profile is settingsPath() itself, so an install without profiles is unchanged. Other profiles
+// live in players\<id>\ beside it, each with its own settings, records, replays and favorites; players.ini
+// there names the one in use. BMS_PLAYER_CONFIG_PATH (tests, diagnostics) turns profiles off.
+inline bool validProfileId(std::wstring_view id) {
+    if(id.empty()||id.size()>16)return false;
+    return std::all_of(id.begin(),id.end(),[](wchar_t c){return (c>=L'a'&&c<=L'z')||(c>=L'0'&&c<=L'9');});
+}
+inline std::filesystem::path profilesFile(const std::filesystem::path& root){return root.parent_path()/L"players.ini";}
+inline std::filesystem::path profileSettingsPath(const std::filesystem::path& root,const std::wstring& id) {
+    return id.empty()?root:root.parent_path()/L"players"/id/L"keybindings.ini";
+}
+inline bool profilesEnabled(){return GetEnvironmentVariableW(L"BMS_PLAYER_CONFIG_PATH",nullptr,0)==0;}
+// The profile in use: empty for the default one, also when the named one is gone.
+inline std::wstring currentProfileId(const std::filesystem::path& root) {
+    if(!profilesEnabled()||root.empty())return {};
+    wchar_t id[64]{};
+    GetPrivateProfileStringW(L"Profiles",L"Current",L"",id,64,profilesFile(root).c_str());
+    std::error_code error;
+    if(!validProfileId(id)||!std::filesystem::is_regular_file(profileSettingsPath(root,id),error))return {};
+    return id;
+}
+inline std::filesystem::path activeSettingsPath() {
+    const auto root=settingsPath();
+    return profileSettingsPath(root,currentProfileId(root));
+}
+// The folder every profile shares (song index, difficulty table downloads, skin previews).
+inline std::filesystem::path sharedDataFolder(const std::filesystem::path& settings) {
+    auto folder=settings.parent_path();
+    if(_wcsicmp(folder.parent_path().filename().c_str(),L"players")==0)folder=folder.parent_path().parent_path();
+    return folder;
+}
+
 inline std::wstring iniText(const std::filesystem::path& file,const wchar_t* section,const wchar_t* key) {
     std::wstring out(32768,L'\0');out.resize(GetPrivateProfileStringW(section,key,L"",out.data(),DWORD(out.size()),file.c_str()));return out;
 }

@@ -765,7 +765,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         EndPaint(window, &ps); return 0;
     }
     case WM_CLOSE:
-        if (!gPlaying && MessageBoxW(window, L"Soluthm를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
+        if (!gPlaying && !gRestartForProfile && MessageBoxW(window, L"Soluthm를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
         if (gLoading) gLoadCancelled = true;
         DestroyWindow(window);
         return 0;

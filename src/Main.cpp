@@ -875,6 +875,7 @@ bool gShowingResult = false;
 ResultFade gResultFade;
 std::optional<bms::ir::Score> gIrResult;
 bool gIrResultSubmitted{};
+bool gRestartForProfile{}; // Settings > Player switched profiles: start again once closed
 void irAutoSubmitResult(bool cleared, bool improved); // InternetRankingHost.inl
 std::wstring gIrSessionToken;
 // InternetRankingHost.inl: the ranking skins show for the chart on screen (never null).
@@ -2009,7 +2010,13 @@ void initializeSettingsPath() {
     gSettingsFile = executableFolder() / L"BmsPlayer-profile.ini";
     return;
 #endif
-    try { gSettingsFile=soluthm::settingsPath(); } catch(...) { gSettingsFile.clear(); }
+    // The player profile in use (Settings > Player); the default profile is the root file itself.
+    try { gSettingsFile=soluthm::activeSettingsPath(); } catch(...) { gSettingsFile.clear(); }
+}
+// The file the settings gate and per-install data go by: the same for every player profile.
+std::filesystem::path rootSettingsFile() {
+    if (!soluthm::profilesEnabled()) return gSettingsFile;
+    try { return soluthm::settingsPath(); } catch (...) { return gSettingsFile; }
 }
 
 void loadPlayRecords() { gPlayRecordStore.load(); }
@@ -6160,5 +6167,19 @@ namespace {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (const auto result = handlePlayerArguments()) return *result;
-    return runPlayer(instance, show);
+    const int exitCode = runPlayer(instance, show);
+    // After runPlayer, so the settings gate is released before the next process takes it.
+    if (gRestartForProfile) {
+        std::wstring self(32768, L'\0');
+        self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+        std::wstring command = GetCommandLineW();
+        STARTUPINFOW startup{sizeof(startup)};
+        PROCESS_INFORMATION process{};
+        if (CreateProcessW(self.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                executableFolder().c_str(), &startup, &process)) {
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+        }
+    }
+    return exitCode;
 }
