@@ -81,6 +81,8 @@
 <div class="row"><button class="help-toggle" id="help-toggle-bpm-guide">BPM 가이드 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="bpm-guide" style="display:none"></select><div class="seg"><button id="bpm-guide:0">끔</button><button id="bpm-guide:1">켬</button></div></div></div>
 <div class="description" id="help-text-bpm-guide">BPM이 변하는 채보에서는 플레이 기록을 저장하지 않습니다.</div>
 <div class="row"><label>BGA는 오토플레이에서만</label><div class="ctl"><select id="bga-auto-only" style="display:none"></select><div class="seg"><button id="bga-auto-only:0">끔</button><button id="bga-auto-only:1">켬</button></div></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-bga-extend">LR2 BGA 크기 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="display-bga-extend" style="display:none"></select><div class="seg"><button id="display-bga-extend:0">보통</button><button id="display-bga-extend:1">확대 (EXTEND)</button></div></div></div>
+<div class="description" id="help-text-bga-extend">LR2 플레이 스킨이 BGA를 놓는 크기입니다. 선곡 화면의 BGA SIZE 버튼과 같은 설정입니다.</div>
 <h3>곡 진입 연출</h3>
 <div class="row"><label>연출 사용</label><div class="ctl"><select id="intro-enabled" style="display:none"></select><div class="seg"><button id="intro-enabled:0">끔</button><button id="intro-enabled:1">켬</button></div></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-start-wait">시작 전 3초 대기 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="start-wait" style="display:none"></select><div class="seg"><button id="start-wait:0">끔</button><button id="start-wait:1">켬</button></div></div></div>
@@ -90,6 +92,7 @@
 
 <div id="page-graphics" style="display:none">
 <h3>출력</h3>
+<div class="row"><label for="display-monitor">모니터</label><div class="ctl"><select id="display-monitor" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label>화면 모드</label><div class="ctl"><select id="screen-mode" style="display:none"></select><div class="seg"><button id="screen-mode:0">창화면</button><button id="screen-mode:1">보더리스</button><button id="screen-mode:2">전체화면</button></div></div></div>
 <div class="row"><label for="resolution">해상도</label><div class="ctl"><select id="resolution"></select></div></div>
 <div class="row"><label for="graphics-fps">목표 FPS</label><div class="ctl"><select id="graphics-fps"></select></div></div>
@@ -182,7 +185,7 @@
 <h3>곡 라이브러리</h3>
 <div class="row"><button class="help-toggle" id="help-toggle-library-sources">등록된 폴더 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="library-sources" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="description" id="help-text-library-sources">폴더를 등록 해제해도 원본 파일은 그대로입니다. 선곡 화면에 폴더를 끌어 놓아 등록할 수도 있습니다.</div>
-<div class="actions"><button id="library-add">BMS 폴더 추가</button><button id="library-remove">등록 해제</button><button id="library-rescan">선택한 폴더 재검색</button><button id="library-refresh">전체 새로고침</button></div>
+<div class="actions"><button id="library-add">BMS 폴더 추가</button><button id="library-edit">경로 변경</button><button id="library-remove">등록 해제</button><button id="library-rescan">선택한 폴더 재검색</button><button id="library-refresh">전체 새로고침</button></div>
 <div class="row"><label for="library-navigation">폴더 탐색</label><div class="ctl"><select id="library-navigation"></select></div></div>
 <div id="library-status" class="hint"></div>
 <h3>난이도표</h3>
@@ -194,6 +197,10 @@
 <div class="row"><label for="settings-language">언어</label><div class="ctl"><select id="settings-language"></select></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-resource-usage">시스템 자원 표시 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="resource-usage" type="checkbox" /></div></div>
 <div class="description" id="help-text-resource-usage">CPU · 메모리 · GPU 사용량과 플레이 화면의 FPS · BPM · 배속을 함께 표시합니다.</div>
+<h3>업데이트</h3>
+<div class="row"><label>업데이트 방식</label><div class="ctl"><select id="update-mode" style="display:none"></select><div class="seg"><button id="update-mode:0">자동</button><button id="update-mode:1">수동</button></div></div></div>
+<div class="actions"><button id="update-check">지금 업데이트 확인</button></div>
+<div id="update-status" class="hint"></div>
 <h3>성능 제한</h3>
 <div class="row"><label for="cpu-performance">CPU 성능 우선</label><div class="ctl"><input id="cpu-performance" type="checkbox" /></div></div>
 <div class="row"><label for="cpu-limit">CPU 사용 상한</label><div class="ctl"><input id="cpu-limit" type="range" min="10" max="100" step="1" /><div class="range-value" id="cpu-limit-value"></div></div></div>

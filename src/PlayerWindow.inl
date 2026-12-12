@@ -129,6 +129,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         } else if(wParam==3&&gLibrarySourceSelection<gLibrarySources.roots.size())startLibraryValidation(gLibrarySources.roots[gLibrarySourceSelection]);
         else if(wParam==4){gSongPreview.clearCache();gBrowseAudioKey.clear();startLibraryValidation();}
         else if(wParam==5||wParam==6)applyLibraryView();
+        else if(wParam==8&&gLibrarySourceSelection<gLibrarySources.roots.size()){
+            // Change a registered folder's path, as the launcher's Edit does: the new one replaces it.
+            const auto old=gLibrarySourceSelection;std::vector<std::filesystem::path> paths;
+            if(bms::ui::chooseSongSources(gSettingsWindow?gSettingsWindow:window,gLibrarySources.roots[old],paths)&&!paths.empty()){
+                auto path=paths.front();std::error_code ec;if(!std::filesystem::is_directory(path,ec))path=path.parent_path();
+                gSongIndexWorker.cancel();
+                if(gLibrarySources.add(path)){gLibrarySources.remove(old);gLibrarySourceSelection=gLibrarySources.roots.size()-1;gLibrarySources.save();startLibraryValidation();}
+                else gLibraryIndexStatus=L"이미 등록된 폴더입니다.";
+            }
+        }
         syncLibrarySettings();return 0;
     }
     case WM_DROPFILES: {

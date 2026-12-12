@@ -147,6 +147,7 @@ std::wstring hudTextYOffsetLabel(int offset) {
 #include "Lr2SkinSettings.inl"
 #include "DifficultyTableSettings.inl"
 #include "PlayerSettings.inl"
+#include "LauncherParitySettings.inl"
 #include "SkinSelectScreen.inl"
 #include "KeyConfigScreen.inl"
 #include "SettingsRmlPage.inl"

@@ -20,6 +20,7 @@ void syncLibrarySettings() {
     const bool allowed=!gPlaying&&!gShowingResult&&!gLoading;
     for(auto id:{"library-add","library-refresh","library-rescan","library-navigation"})gRmlSettingsPage.setEnabled(id,allowed);
     gRmlSettingsPage.setEnabled("library-remove",allowed&&gLibrarySourceSelection<gLibrarySources.roots.size());
+    gRmlSettingsPage.setEnabled("library-edit",allowed&&gLibrarySourceSelection<gLibrarySources.roots.size());
     gRmlSettingsPage.setEnabled("library-rescan",allowed&&!gLibrarySources.roots.empty());
     gRmlSettingsPage.setText("library-status",settingsStatusText(settingsUtf8(gLibraryIndexStatus)));
 }
@@ -141,6 +142,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     syncLr2SkinSettings();
     syncTableSettings();
     syncPlayerSettings();
+    syncLauncherParitySettings();
     const auto folderText=[](const std::filesystem::path& folder,const char* fallback){
         if(folder.empty())return settingsText(fallback);
         std::error_code ec;
@@ -191,6 +193,7 @@ bool showRmlSettingsPage() {
                 if(handleLr2SkinSetting(id,value))return;
                 if(handleTableSetting(id,value))return;
                 if(handlePlayerSetting(id,value))return;
+                if(handleLauncherParitySetting(id,value))return;
                 if(id=="key-mode"){if(gCapturingBindings)cancelKeyBindingCapture();try{gBindingMode=std::clamp(std::stoi(value),0,4);}catch(...){}syncRmlSettingsState();return;}
                 if(id.starts_with("library-")) {
                     if(id=="library-sources"){try{gLibrarySourceSelection=std::stoull(value);}catch(...){}PostMessageW(gWindow,WM_LIBRARY_ACTION,7,0);return;}
@@ -240,6 +243,7 @@ bool showRmlSettingsPage() {
                 if(!gRmlSettingsPage.setValue(binding.element,"0")) throw std::runtime_error("Missing settings control");
             }
             fillPlayerSettings();
+            fillLauncherParitySettings();
         }
         setRmlSettingsHelp({});
         syncRmlSettingsState();
