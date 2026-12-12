@@ -34,7 +34,7 @@ soluthm::StartupSettings initial;
 std::wstring widthBaseline,heightBaseline;
 constexpr UINT complete=WM_APP+100;
 constexpr int songsPage=1,othersPage=3;
-constexpr std::array<const wchar_t*,11> launcherFpsLabels{L"60 FPS",L"144 FPS",L"240 FPS",L"400 FPS",L"Unlimited (max 1500)",L"VSync",L"600 FPS",L"800 FPS",L"1000 FPS",L"Custom",L"Uncapped (test)"};
+constexpr std::array<const wchar_t*,11> launcherFpsLabels{L"60 FPS",L"144 FPS",L"240 FPS",L"400 FPS",L"600 FPS",L"800 FPS",L"1000 FPS",L"Unlimited (max 1500)",L"VSync",L"Custom",L"Uncapped (test)"};
 int scaled(int value){return MulDiv(value,int(GetDpiForSystem()),96);}
 void scrollTo(int position){SCROLLINFO info{sizeof(info),SIF_ALL};GetScrollInfo(window,SB_VERT,&info);int before=info.nPos;info.fMask=SIF_POS;info.nPos=position;SetScrollInfo(window,SB_VERT,&info,TRUE);GetScrollInfo(window,SB_VERT,&info);ScrollWindowEx(window,0,before-info.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);}
 

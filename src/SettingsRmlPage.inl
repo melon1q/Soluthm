@@ -52,7 +52,8 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     }
     else if(id==ID_SKIN_JUDGEMENT_MODE||id==ID_SKIN_COMBO_MODE){add(-1,L"스킨 설정");add(0,L"폰트");add(1,L"이미지");}
     else if (id == ID_SPEED) for(int i=2;i<=40;++i) add(i,number(i/4.0,2)+L"x");
-    else if (id == ID_HI_SPEED_FIX) { int i=0; for(auto s:{L"끔",L"시작 BPM",L"최대 BPM",L"주 BPM",L"최소 BPM",L"일정 (BPM 변화 무시)"}) add(i++,s); }
+    // Display order differs from the stored value: off, then BPM bases from lowest to highest, then constant.
+    else if (id == ID_HI_SPEED_FIX) { add(0,L"끔");add(1,L"시작 BPM");add(4,L"최소 BPM");add(3,L"주 BPM");add(2,L"최대 BPM");add(5,L"일정 (BPM 변화 무시)"); }
     else if (id == ID_SELECT_FPS) { add(60,L"60 FPS"); add(120,L"120 FPS"); add(SelectFrameClock::monitorFps,L"모니터 주사율"); }
     else if (id == ID_BGA_DARKNESS) for(int i=0;i<=100;i+=10) add(i,std::to_wstring(i)+L"%");
     else if (id == ID_NOTE_HEIGHT) add(36,L"36 px");
@@ -67,7 +68,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     else if (id == ID_LANE_OPTION || id == ID_LANE_OPTION_2P) { for (int i=0; i<bms::laneOptionCount; ++i) add(i, bms::laneOptionName(bms::laneOptionFromInt(i))); }
     else if(id==ID_INTRO_ENABLE||id==ID_START_WAIT||id==ID_AUTO_SCRATCH||id==ID_AUTO_SCRATCH_2P||id==ID_BGA_AUTO_ONLY||id==ID_BPM_GUIDE||id==ID_HIDDEN_NOTE||id==ID_PROCESSED_NOTE){add(0,L"Off");add(1,L"On");}
     else if(id==ID_PREVIEW_START){add(0,L"즉시 자동 시작");add(1,L"프리뷰 자동 시작");add(2,L"수동 시작");}
-    else if(id==ID_TIMING_HINT){add(0,L"PGREAT 미만");add(1,L"GREAT 미만");add(2,L"GOOD 미만");add(3,L"없음");}
+    else if(id==ID_TIMING_HINT){add(3,L"없음");add(0,L"PGREAT 미만");add(1,L"GREAT 미만");add(2,L"GOOD 미만");}
     else if (id == ID_ACCURACY_LIMIT) { for(int i=0;i<int(accuracyLimitLabels.size());++i)add(i,accuracyLimitLabels[i]); }
     else if (id == ID_BROWSE_BACKGROUND) { int i=0; for(auto s:{L"단색",L"BGA",L"타이틀 이미지",L"사용자 이미지"}) add(i++,s); }
     else if (id == ID_SCREEN_MODE) { add(0,L"창화면");add(1,L"보더리스 창화면");add(2,L"전체화면"); }

@@ -350,6 +350,12 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
             gLr2SlotError[index]=lr2SkinLoadError(slot);
         }
     }
+    // List assigned screens in page order (5/7/9/10/14 keys ascending); option values stay slot indices.
+    constexpr std::array<int,lr2ScreenSlotCount> slotDisplayRank{0,1,3,2,6,5,4,7,10,8,11,12};
+    std::stable_sort(assigned.begin(),assigned.end(),[&](const auto& a,const auto& b){
+        const auto rank=[&](const std::string& value){return slotDisplayRank[static_cast<std::size_t>(std::stoi(value))];};
+        return rank(a.first)<rank(b.first);
+    });
     std::string failures;
     for(std::size_t index=0;index<slots.size();++index) {
         const auto label = settingsText(lr2Utf8(slots[index].label));
