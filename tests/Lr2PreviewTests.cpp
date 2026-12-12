@@ -1732,6 +1732,7 @@ int wmain(int argc,wchar_t** argv) try {
     {
         PlayFrame target=played.numbers;
         target.noteCount=40;
+        target.targetExScore=42; // 121-123 follow the target, as on the play screen
         require(!target.number(120)&&!target.number(130)&&!target.number(176)&&target.number(121)==42&&
             target.number(122)==52&&target.number(123)==50&&target.number(125)==42&&target.number(126)==40,
             "target numbers of a record saved before judgements were kept");
@@ -2015,7 +2016,7 @@ int wmain(int argc,wchar_t** argv) try {
             play.number(153)==10&&play.number(108)==10&&play.number(154)==90-112,"play score numbers and differences");
         require(!PlayFrame{}.number(77)&&!PlayFrame{}.number(96)&&!PlayFrame{}.number(80),"unknown play numbers stay blank");
 
-        play.gaugeCell=1;play.laneOption=2;play.hiSpeedFix=3;play.targetKind=1;play.bgaEnabled=true;play.finishAge=40;
+        play.gaugeCell=1;play.laneOption=2;play.hiSpeedFix=3;play.targetKind=1;play.bgaButton=1;play.finishAge=40;
         require(play.buttonState(40)==1&&play.buttonState(42)==2&&play.buttonState(55)==3&&play.buttonState(72)==1&&
             play.buttonState(77)==2&&play.buttonState(20)==0&&play.buttonState(83)==0&&!play.buttonState(15),"play button cells");
         require(play.timer(143,1000)==40&&PlayFrame{}.timer(143,1000)<0,"timer 143 runs from the last note");

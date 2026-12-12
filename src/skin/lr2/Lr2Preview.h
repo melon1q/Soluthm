@@ -72,6 +72,7 @@ struct PlayFrame {
     int keys=7;
     float judgeLineOffset{};
     bool bgaEnabled{}, bgaExtended{}, hardGauge{}, autoplay{}, replay{}, hasBga{}, hasLongNotes{};
+    int bgaButton{}; // button 72: the BGA setting in LR2 order (OFF, ON, AUTOPLAY ONLY), as on the select screen
     bool autoScratch{},autoScratch2P{}; // options 54-57 and buttons 44 / 45: that side's scratch is played for the player
     int stage=289;      // the course stage option that is true (Lr2ScreenState.h stageOption)
     int courseKind{};   // options 290-293 (Lr2ScreenState.h courseKindOption)

@@ -541,7 +541,7 @@ std::optional<int> PlayFrame::buttonState(int id) const noexcept {
         case 42: return lr2LaneCell(laneOption);
         case 43: return lr2LaneCell(laneOption2P);
         case 55: return hiSpeedFix;
-        case 72: return bgaEnabled?1:0;
+        case 72: return bgaButton;
         case 77: return (targetKind+1)%6; // As on the select screen: None (5) is cell 0.
         case 44: return autoScratch?1:0;   // 1P assist
         case 45: return autoScratch2P?1:0; // 2P assist
@@ -925,10 +925,11 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
         case 178: return result&&bestMissCount?std::optional(judgementCounts[3]+judgementCounts[4]+emptyPoors-*bestMissCount):std::nullopt;
         case 76: case 177: return judgementCounts[3]+judgementCounts[4]+emptyPoors;
         case 120: return result?bestPoints:std::nullopt;
-        case 121: return result?bestExScore:std::nullopt;
+        // 121-123 the target score and its rate (beatoraja NUMBER_TARGET_SCORE), as on the play screen.
+        case 121: return result?std::optional(targetExScore):std::nullopt;
         case 122: case 123: {
-            if(!result||!bestExScore)return std::nullopt;
-            const int rate=noteCount?static_cast<int>(10000LL*(*bestExScore)/(2LL*noteCount)):0;
+            if(!result)return std::nullopt;
+            const int rate=exRate(targetExScore);
             return id==122?rate/100:rate%100;
         }
         case 125: return result&&bestMaxCombo>=0?std::optional(bestMaxCombo):std::nullopt;
