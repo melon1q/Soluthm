@@ -489,6 +489,7 @@ public:
         }
     }
     uint64_t submittedFrames() const { return submittedFrames_; }
+    bool videoActive() const { return videoActive_; }
     uint64_t videoOffered() const { return videoOffered_; }
     uint64_t videoUploads() const { return videoUploads_; }
     const char* videoFailStage() const { return videoFailStage_; }
@@ -729,6 +730,13 @@ private:
         if (hybridVideo_ && !videoFailed_) {
             // Any failure (no video processor, driver quirk) falls back to the RGB upload for good.
             if (uploadVideo()) videoActive_ = true; else { videoFailed_ = true; releaseVideo(); }
+        }
+        if (!videoActive_ && hybridVideo_.complete) {
+            // The worker may have prepared only the HUD for this frame.
+            try {
+                hybridPixels_ = hybridVideo_.complete(hybridVideo_.owner.get());
+                hybridPixelOwner_ = {hybridVideo_.owner, hybridPixels_};
+            } catch (...) { return false; }
         }
         if (videoActive_) {
             uploadedPixels_.reset(); uploadedHybridGeneration_ = ~uint64_t{}; // full RGB refresh when leaving video

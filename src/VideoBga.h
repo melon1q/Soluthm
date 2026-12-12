@@ -7,6 +7,8 @@
 #include <propvarutil.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -19,7 +21,26 @@ using Microsoft::WRL::ComPtr;
 class VideoBga {
     static constexpr DWORD videoStream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
     static constexpr DWORD mediaSource = static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE);
-    struct Frame { LONGLONG time{}; std::vector<uint32_t> pixels; std::vector<uint8_t> nv12; };
+    using Plane = std::vector<uint8_t>;
+    struct Frame {
+        LONGLONG time{};
+        mutable std::vector<uint32_t> pixels;
+        mutable bool converted{};
+        std::shared_ptr<Plane> plane;
+    };
+    // Two decoder frames plus up to three published frames. Never overwrite
+    // a plane retained by the presenter or by an external frame snapshot.
+    std::array<std::shared_ptr<Plane>, 5> planes_;
+    std::shared_ptr<Plane> acquirePlane() {
+        for (auto& slot : planes_) {
+            if (!slot) slot = std::make_shared<Plane>();
+            if (slot.use_count() == 1) {
+                std::atomic_thread_fence(std::memory_order_acquire);
+                return slot;
+            }
+        }
+        return std::make_shared<Plane>();
+    }
     ComPtr<IMFSourceReader> reader_;
     Mpeg1Video mpeg1_;
     Frame current_, pending_;
@@ -53,6 +74,11 @@ class VideoBga {
             if (!sample) continue;
             ComPtr<IMFMediaBuffer> buffer;
             if (FAILED(sample->ConvertToContiguousBuffer(&buffer))) return false;
+            if (nv12_) {
+                frame.plane.reset();
+                frame.plane = acquirePlane();
+                frame.plane->resize(nv12::bytes(width_, height_));
+            }
             BYTE* bytes{}; DWORD maximum{}, length{};
             if (FAILED(buffer->Lock(&bytes, &maximum, &length))) return false;
             if (nv12_) {
@@ -65,11 +91,10 @@ class VideoBga {
                 const int reported = int(std::max(planeHeight_, height_));
                 const int derived = pitch ? int(length / pitch * 2 / 3) : 0;
                 const int alignedHeight = derived >= reported && derived <= reported + 64 ? derived : reported;
-                const bool packed = nv12::pack(bytes, length, pitch, int(width_), int(height_), alignedHeight, frame.nv12);
+                const bool packed = nv12::pack(bytes, length, pitch, int(width_), int(height_), alignedHeight, *frame.plane);
                 buffer->Unlock();
                 if (!packed) return false;
-                frame.pixels.resize(static_cast<size_t>(width_) * height_);
-                nv12::toBgra(frame.nv12.data(), int(width_), int(height_), matrix_, fullRange_, frame.pixels.data());
+                frame.converted = false; // Keep the old allocation until CPU pixels are requested.
                 if (!hasTimestampOrigin_) { timestampOrigin_ = std::max<LONGLONG>(0, timestamp); hasTimestampOrigin_ = true; }
                 frame.time = timestamp - timestampOrigin_;
                 return true;
@@ -110,7 +135,7 @@ class VideoBga {
 
 public:
     void reset() {
-        reader_.Reset();mpeg1_.reset(); current_ = {}; pending_ = {}; hasPending_ = false;
+        reader_.Reset();mpeg1_.reset(); planes_ = {}; current_ = {}; pending_ = {}; hasPending_ = false;
         width_ = height_ = 0; stride_ = 0; duration_ = 0; nv12_ = false; fullRange_ = false; matrix_ = nv12::Matrix::Bt709; planeHeight_ = 0;
         timestampOrigin_ = 0; hasTimestampOrigin_ = false;frameRate_=30;
     }
@@ -177,13 +202,13 @@ public:
         // ahead, otherwise that seek's first sample would become time zero.
         if (firstUpdate) {
             bool eos{};
-            if (!readFrame(current_, eos)) return false;
+            if (!readFrame(current_, eos)) { current_ = {}; return false; }
             changed = true;
         }
         const LONGLONG target = duration_ > 0
             ? static_cast<LONGLONG>((loop ? std::fmod(std::max(0.0, seconds),duration_/10'000'000.0) : std::clamp(seconds,0.0,std::max(0.0,duration_/10'000'000.0-0.000001))) * 10'000'000.0)
             : static_cast<LONGLONG>(std::max(0.0, seconds) * 10'000'000.0);
-        if ((!current_.pixels.empty() && target < current_.time) ||
+        if ((ready() && target < current_.time) ||
             (firstUpdate && target > 10'000'000)) {
             if (!seekStart(target)) return false;
             current_ = {};
@@ -192,12 +217,11 @@ public:
         for (;;) {
             if (hasPending_) {
                 if (pending_.time > target) break;
-                current_ = std::move(pending_); pending_ = {}; hasPending_ = false; changed = true;
+                std::swap(current_, pending_); hasPending_ = false; changed = true;
             }
             bool eos{};
-            Frame next;
-            if (readFrame(next, eos)) { pending_ = std::move(next); hasPending_ = true; continue; }
-            if (eos && loop && duration_ <= 0 && !current_.pixels.empty()) {
+            if (readFrame(pending_, eos)) { hasPending_ = true; continue; }
+            if (eos && loop && duration_ <= 0 && ready()) {
                 duration_ = current_.time + static_cast<LONGLONG>(std::llround(10'000'000.0/frameRate_));
                 if(target>=duration_&&seekStart()) {
                     current_={};pending_={};hasPending_=false;
@@ -209,13 +233,21 @@ public:
         return changed;
     }
 
-    const std::vector<uint32_t>& pixels() const { return current_.pixels; }
-    const std::vector<uint8_t>& nv12Pixels() const { return current_.nv12; }
+    const std::vector<uint32_t>& pixels() const {
+        if (current_.plane && !current_.converted) {
+            current_.pixels.resize(size_t(width_) * height_);
+            nv12::toBgra(current_.plane->data(), width_, height_, matrix_, fullRange_, current_.pixels.data());
+            current_.converted = true;
+        }
+        return current_.pixels;
+    }
+    std::shared_ptr<const Plane> sharedNv12() const { return current_.plane; }
+    const std::vector<uint8_t>& nv12Pixels() const { static const Plane empty; return current_.plane ? *current_.plane : empty; }
     nv12::Matrix nv12Matrix() const { return matrix_; }
     bool nv12FullRange() const { return fullRange_; }
     double frameRate() const{return frameRate_;}
     double positionSeconds() const{return current_.time/10'000'000.0;}
     int width() const { return static_cast<int>(width_); }
     int height() const { return static_cast<int>(height_); }
-    bool ready() const { return !current_.pixels.empty(); }
+    bool ready() const { return current_.plane || !current_.pixels.empty(); }
 };

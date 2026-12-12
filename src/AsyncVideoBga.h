@@ -28,10 +28,54 @@ struct VideoFrameMetrics {
 // so video cannot build an unbounded queue or block the note/input loop.
 class AsyncVideoBga {
 public:
+    using Regions = std::vector<VideoFrameScaler::Region>;
+    struct CpuPlan {
+        std::mutex mutex;
+        int width{}, height{};
+        Regions regions;
+    };
     struct Frame {
         int width{}, height{},sourceWidth{},sourceHeight{}; uint64_t generation{}; double timeSeconds{},requestedSeconds{}; std::vector<uint32_t> pixels;
-        // Source-resolution NV12 copy (SOLUTHM_VIDEO_NV12) for GPU conversion/scaling; empty otherwise.
-        std::vector<uint8_t> nv12; nv12::Matrix nv12Matrix{nv12::Matrix::Bt709}; bool nv12FullRange{};
+        std::shared_ptr<const std::vector<uint8_t>> plane;
+        nv12::Matrix nv12Matrix{nv12::Matrix::Bt709};
+        bool nv12FullRange{};
+        std::shared_ptr<CpuPlan> plan;
+        bool partial{};
+        Regions prepared;
+        mutable std::mutex fallbackMutex;
+        mutable std::vector<uint32_t> fallback;
+
+        // A prediction for subsequent frames only. Always check the published
+        // coverage before reading, since layout and GPU availability can change.
+        void predict(const Regions* regions) const {
+            if (!plan) return;
+            std::lock_guard lock(plan->mutex);
+            plan->width = regions ? width : 0;
+            plan->height = height;
+            if (regions) plan->regions = *regions;
+        }
+        const uint32_t* cpuPixels(const Regions* needed = nullptr) const {
+            if (needed) {
+                for (const auto& r : *needed) {
+                    if (r.left < 0 || r.top < 0 || r.right > width || r.bottom > height ||
+                        r.left >= r.right || r.top >= r.bottom) {
+                        needed = nullptr;
+                        break;
+                    }
+                }
+            }
+            predict(needed);
+            if (!partial || (needed && prepared == *needed)) return pixels.data();
+            std::lock_guard lock(fallbackMutex);
+            if (fallback.empty()) {
+                VideoFrameScaler scaler;
+                std::vector<uint32_t> complete;
+                scaler.scaleRegions(plane->data(),sourceWidth,sourceHeight,nv12Matrix,nv12FullRange,
+                                    width,height,{{0,0,width,height}},complete);
+                fallback.swap(complete);
+            }
+            return fallback.data();
+        }
 #ifdef BMS_HUD_FRAME_PROBE
         Frame(){++VideoFrameMetrics::created;}
         ~Frame(){
@@ -73,6 +117,7 @@ public:
             if (SUCCEEDED(initialized)) try {
                 VideoBga video;
                 VideoFrameScaler scaler;
+                auto plan = std::make_shared<CpuPlan>();
                 if (video.open(path)) {
                     // Worker-owned strong references keep normal frame destruction
                     // off the rendering thread. Never write into a published frame:
@@ -126,7 +171,27 @@ public:
 #ifdef BMS_HUD_FRAME_PROBE
                             const auto oldCapacity=frame->pixels.capacity();
 #endif
-                            const bool scaled=scaler.scale(video.width(), video.height(), video.pixels(), width, height, frame->pixels);
+                            frame->plane = video.sharedNv12();
+                            frame->nv12Matrix = video.nv12Matrix();
+                            frame->nv12FullRange = video.nv12FullRange();
+                            frame->plan = frame->plane ? plan : nullptr;
+                            frame->partial = false;
+                            frame->prepared.clear();
+                            std::vector<uint32_t>().swap(frame->fallback);
+                            if (frame->plane) {
+                                std::lock_guard lock(plan->mutex);
+                                if (width > 0 && plan->width == width && plan->height == height) {
+                                    frame->partial = true;
+                                    frame->prepared = plan->regions;
+                                }
+                            }
+                            bool scaled = true;
+                            if (!frame->partial) {
+                                scaled = scaler.scale(video.width(),video.height(),video.pixels(),width,height,frame->pixels);
+                            } else {
+                                scaler.scaleRegions(frame->plane->data(),video.width(),video.height(),
+                                    frame->nv12Matrix,frame->nv12FullRange,width,height,frame->prepared,frame->pixels);
+                            }
 #ifdef BMS_HUD_FRAME_PROBE
                             VideoFrameMetrics::capacity(oldCapacity,frame->pixels.capacity());
 #endif
@@ -134,10 +199,6 @@ public:
                             // implementation reserves more than the requested size.
                             if(frame->pixels.capacity()*4>slotBytes)for(auto& slot:frames)if(slot==frame)slot.reset();
                             if (scaled) {
-                                if (!video.nv12Pixels().empty()) {
-                                    frame->nv12.assign(video.nv12Pixels().begin(), video.nv12Pixels().end());
-                                    frame->nv12Matrix = video.nv12Matrix(); frame->nv12FullRange = video.nv12FullRange();
-                                } else frame->nv12.clear();
                                 frame->generation = ++generation;
                                 scaledWidth = width; scaledHeight = height;
                             } else frame.reset();

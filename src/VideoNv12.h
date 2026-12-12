@@ -19,6 +19,8 @@ struct View {
     uint64_t generation{};
     const uint8_t* data{};
     std::shared_ptr<const void> owner; // keeps `data` alive
+    // Partial CPU frames must be completed before a failed video upload falls back to RGB.
+    const uint32_t* (*complete)(const void*){};
     explicit operator bool() const { return data && width > 0 && height > 0; }
 };
 
@@ -26,7 +28,8 @@ inline size_t bytes(int width, int height) { return static_cast<size_t>(width) *
 
 // Fixed-point (x1024) YUV -> BGRA, matching the D3D11 video processor's nominal
 // ranges (16-235 limited, or 0-255 full). Chroma is shared by each 2x2 block.
-inline void toBgra(const uint8_t* source, int width, int height, Matrix matrix, bool fullRange, uint32_t* out) {
+inline void convertRow(const uint8_t* source, int width, int height, Matrix matrix, bool fullRange,
+                       int y, int left, int right, uint32_t* row) {
     struct Coefficients { int y, rv, gu, gv, bu; };
     const Coefficients c = fullRange
         ? (matrix == Matrix::Bt709 ? Coefficients{1024, 1613, 192, 479, 1900} : Coefficients{1024, 1436, 352, 731, 1815})
@@ -34,16 +37,18 @@ inline void toBgra(const uint8_t* source, int width, int height, Matrix matrix, 
     const int yOffset = fullRange ? 0 : 16;
     const uint8_t* uvPlane = source + static_cast<size_t>(width) * height;
     const auto clamp = [](int v) { return static_cast<uint32_t>(std::clamp(v >> 10, 0, 255)); };
-    for (int y = 0; y < height; ++y) {
-        const uint8_t* luma = source + static_cast<size_t>(y) * width;
-        const uint8_t* uv = uvPlane + static_cast<size_t>(y / 2) * width;
-        uint32_t* row = out + static_cast<size_t>(y) * width;
-        for (int x = 0; x < width; ++x) {
-            const int l = (luma[x] - yOffset) * c.y + 512;
-            const int u = uv[x & ~1] - 128, v = uv[(x & ~1) + 1] - 128;
-            row[x] = 0xff000000u | (clamp(l + c.rv * v) << 16) | (clamp(l - c.gu * u - c.gv * v) << 8) | clamp(l + c.bu * u);
-        }
+    const uint8_t* luma = source + static_cast<size_t>(y) * width;
+    const uint8_t* uv = uvPlane + static_cast<size_t>(y / 2) * width;
+    for (int x = left; x < right; ++x) {
+        const int l = (luma[x] - yOffset) * c.y + 512;
+        const int u = uv[x & ~1] - 128, v = uv[(x & ~1) + 1] - 128;
+        row[x] = 0xff000000u | (clamp(l + c.rv * v) << 16) | (clamp(l - c.gu * u - c.gv * v) << 8) | clamp(l + c.bu * u);
     }
+}
+
+inline void toBgra(const uint8_t* source, int width, int height, Matrix matrix, bool fullRange, uint32_t* out) {
+    for (int y = 0; y < height; ++y)
+        convertRow(source, width, height, matrix, fullRange, y, 0, width, out + size_t(y) * width);
 }
 
 // Copy a decoder buffer (luma pitch `pitch`, chroma plane starting after `alignedHeight`

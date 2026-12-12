@@ -762,11 +762,12 @@ void* gBgaBackplatePixels{};
 std::shared_ptr<const uint32_t> gDirectBgaFrame, gDirectBgaOverlay;
 std::shared_ptr<const BgaSourceImage> gDirectBgaSource; // GPU-scaled still (SOLUTHM_BGA_GPU_SCALE)
 nv12::View gDirectBgaVideo; // NV12 video backdrop (SOLUTHM_VIDEO_NV12)
-template<class VideoFrame> nv12::View nv12ViewOf(const std::shared_ptr<VideoFrame>& frame) {
+nv12::View nv12ViewOf(const std::shared_ptr<const AsyncVideoBga::Frame>& frame) {
     nv12::View view;
-    if (!frame || frame->nv12.size() != nv12::bytes(frame->sourceWidth, frame->sourceHeight)) return view;
+    if (!frame || !frame->plane || frame->plane->size() != nv12::bytes(frame->sourceWidth, frame->sourceHeight)) return view;
     view.width = frame->sourceWidth; view.height = frame->sourceHeight; view.matrix = frame->nv12Matrix;
-    view.fullRange = frame->nv12FullRange; view.generation = frame->generation; view.data = frame->nv12.data(); view.owner = frame;
+    view.fullRange = frame->nv12FullRange; view.generation = frame->generation; view.data = frame->plane->data(); view.owner = frame;
+    view.complete = [](const void* owner) { return static_cast<const AsyncVideoBga::Frame*>(owner)->cpuPixels(); };
     return view;
 }
 int gBgaBackplateWidth{}, gBgaBackplateHeight{};
@@ -4200,7 +4201,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         if (!imagesPrepared) {
             auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
             GdiFlush();
-            std::copy_n(gDirectBgaFrame.get(), static_cast<size_t>(width) * height, pixels);
+            const auto* complete = gDirectBgaVideo ? gDirectBgaVideo.complete(gDirectBgaVideo.owner.get()) : gDirectBgaFrame.get();
+            std::copy_n(complete, static_cast<size_t>(width) * height, pixels);
             const RECT canvas{0,0,width,height};
             if (gDirectBgaOverlay) videoComposite::over(gDirectBgaOverlay.get(),pixels,width,canvas);
             BgaRaster::tint(pixels,width,height,canvas,0xff000000u,gBgaBackplateDarkness*255/100);
@@ -4261,9 +4263,9 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             if (gGdiPlusToken && bgaShownBrightness() > 0) {
                 BMS_PERF_SCOPE(imageMs);
                 if(!opaqueMiss && videoFrame) {
-                    const auto& f=*videoFrame;const int left=(width-f.width)/2;
+                    const auto& f=*videoFrame;const auto* rgb=f.cpuPixels();const int left=(width-f.width)/2;
                     for(int y=0;y<std::min(height,f.height);++y)for(int x=std::max(0,left);x<std::min(width,left+f.width);++x)
-                        pixels[y*width+x]=f.pixels[y*f.width+x-left];
+                        pixels[y*width+x]=rgb[y*f.width+x-left];
                     drewImage=true;
                 }
                 for(int layer:{0,2,3,1}) {
@@ -4277,7 +4279,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                             (!chart.bmson && layer!=0)?&blackKey:nullptr;
                         const unsigned effectiveAlpha=alpha*(authoredColor[layer]?colors[layer].alpha:255)/255*
                             (defined!=chart.bitmapColors.end()?defined->second.alpha:255)/255;
-                        videoComposite::blend(f.pixels.data(),f.width,f.height,pixels,width,height,(width-f.width)/2,effectiveAlpha,key);
+                        videoComposite::blend(f.cpuPixels(),f.width,f.height,pixels,width,height,(width-f.width)/2,effectiveAlpha,key);
                         drewImage=true;
                     } else drewImage|=gBgaRaster.draw(chart,visibleImages[layer],pixels,alpha,!chart.bmson && (layer==2 || layer==3),authoredColor[layer]?&colors[layer]:nullptr);
                 }
@@ -4323,6 +4325,26 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         const bool rightHud = gShowResourceUsage || gPractice.enabled || gPaused ||
             fieldX + cpuGearWidth > outputWidth - 450 - padding;
         const auto regions = hybridCpuRegions(outputWidth, outputHeight, fieldX, cpuGearWidth, leftHud, rightHud);
+        if (gDirectBgaVideo) {
+            const auto frame = std::static_pointer_cast<const AsyncVideoBga::Frame>(gDirectBgaVideo.owner);
+            static AsyncVideoBga::Regions needed;
+            needed.clear();
+            const bool partial = gCompositionPresenter.videoActive() && !(customViewport && gDirectBgaOverlay);
+            if (partial) {
+                // Match the integer sampling below, including the last visible pixel.
+                const int vw = bgaViewport.right - bgaViewport.left;
+                const int vh = bgaViewport.bottom - bgaViewport.top;
+                for (const auto& r : regions) {
+                    if (!gDirectBgaOverlay && laneShade == 100 && r.left >= fieldX && r.right <= fieldX + cpuGearWidth) continue;
+                    RECT visible{};
+                    if (!IntersectRect(&visible, &r, &bgaViewport)) continue;
+                    const auto sx = [&](LONG x) { return int((int64_t(x)-bgaViewport.left)*width/vw); };
+                    const auto sy = [&](LONG y) { return int((int64_t(y)-bgaViewport.top)*height/vh); };
+                    needed.push_back({sx(visible.left),sy(visible.top),sx(visible.right-1)+1,sy(visible.bottom-1)+1});
+                }
+            }
+            gDirectBgaFrame = {frame, frame->cpuPixels(partial ? &needed : nullptr)};
+        }
         static uint64_t preparedRevision = 0;
         static std::array<int,7> preparedGeometry{};
         const std::array<int,7> geometry{width,height,fieldX,cpuGearWidth,leftHud,rightHud,customViewport};
