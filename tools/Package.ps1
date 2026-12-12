@@ -4,7 +4,8 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tools/Package.ps1 -Zip -Installer
 #
-# Build first:  cmake --build Build-Release --config Release --target BmsPlayer SoluthmLauncher SoluthmSkinEditor SoluthmMaintenance
+# Build first:  cmake --build Build-Release --config Release --target BmsPlayer SoluthmSkinEditor SoluthmMaintenance
+# The launcher (SoluthmLauncher.exe) is not shipped since 0.5.5: its settings are in the game's settings window.
 # Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less scripts in the ANSI code page.
 param(
     [string]$BuildFolder = 'Build-Release/Release',
@@ -27,7 +28,7 @@ $destination = [IO.Path]::GetFullPath((Join-Path $projectRoot $DestinationFolder
 
 # Files taken from the build output (built, or copied there by post-build steps).
 $buildFiles = @(
-    'Soluthm.exe', 'SoluthmLauncher.exe', 'Tools/Soluthm Skin Editor.exe', 'Assets/Licenses/FSR1-LICENSE.txt',
+    'Soluthm.exe', 'Tools/Soluthm Skin Editor.exe', 'Assets/Licenses/FSR1-LICENSE.txt',
     'Assets/startup-splash.png',
     'Assets/Licenses/FreeType-Licenses.txt', 'Assets/Licenses/FreeType.txt', 'Assets/Licenses/NVIDIA-NVAPI.txt',
     'Assets/Licenses/PL_MPEG.txt', 'Assets/Licenses/RmlUi-Containers.txt', 'Assets/Licenses/RmlUi.txt',
@@ -46,7 +47,7 @@ $readme = Join-Path $projectRoot 'docs/BetaREADME.md'
 
 foreach ($relative in $buildFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $buildRoot $relative) -PathType Leaf)) {
-        throw "Missing in build output: $relative. Build BmsPlayer, SoluthmLauncher and SoluthmSkinEditor (Release) first."
+        throw "Missing in build output: $relative. Build BmsPlayer and SoluthmSkinEditor (Release) first."
     }
 }
 foreach ($relative in $sourceFolders + $uiFolder) {
@@ -58,7 +59,7 @@ foreach ($relative in $licenseFiles.Values) {
 }
 
 # Refuse a stale build: every shipped exe must carry the version in src/AppVersion.h.
-foreach ($exe in @('Soluthm.exe', 'SoluthmLauncher.exe', 'Tools/Soluthm Skin Editor.exe')) {
+foreach ($exe in @('Soluthm.exe', 'Tools/Soluthm Skin Editor.exe')) {
     $actual = (Get-Item -LiteralPath (Join-Path $buildRoot $exe)).VersionInfo.ProductVersion
     if ($actual -ne $version) { throw "$exe has version '$actual', expected '$version'. Rebuild the Release targets." }
 }
@@ -131,7 +132,7 @@ $themeItems = @(Get-ChildItem -LiteralPath (Join-Path $destination 'Theme') -For
 if ($themeItems.Count) { throw 'Theme folder must ship empty (README only).' }
 $forbidden = @(Get-ChildItem -LiteralPath $destination -Recurse -File | Where-Object {
     $_.Extension -in '.pdb', '.ilk', '.lib', '.obj', '.ini', '.dmp', '.log' -or
-    ($_.Extension -eq '.exe' -and $_.Name -notin 'Soluthm.exe', 'SoluthmLauncher.exe', 'Soluthm Skin Editor.exe')
+    ($_.Extension -eq '.exe' -and $_.Name -notin 'Soluthm.exe', 'Soluthm Skin Editor.exe')
 })
 if ($forbidden.Count) { throw "Forbidden files in package: $($forbidden.FullName -join ', ')" }
 $songFiles = @(Get-ChildItem -LiteralPath (Join-Path $destination 'Songs') -Recurse -File | Where-Object Name -ne 'README.txt')

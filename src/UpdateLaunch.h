@@ -11,6 +11,9 @@ namespace soluthm::update {
 inline constexpr DWORD exitUpdating = 10;
 // Set by the updater on the program it restarts, so a failed update cannot repeat itself.
 inline constexpr wchar_t skipVariable[] = L"SOLUTHM_SKIP_UPDATE";
+// lParam of the WM_CLOSE the updater sends the game it is about to update: the game closes without asking,
+// since the updater waits only so long for it.
+inline constexpr LPARAM closeForUpdate = 0x55504454;
 
 inline bool automaticUpdateWanted(const std::filesystem::path& folder, const std::filesystem::path& settings) {
     std::error_code error;

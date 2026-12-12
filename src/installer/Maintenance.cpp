@@ -43,6 +43,7 @@ JobResult jobResult;
 
 fs::path self, settings, installFolder, appToRestart, messageFile;
 DWORD launcherProcess{}; // closed before an update it asked for
+bool requestedByGame{};   // that process is the game itself (Settings > Other > Check for Updates)
 
 // ---- small helpers ---------------------------------------------------------------------------------
 int scaled(int value) { return MulDiv(value, int(GetDpiForSystem()), 96); }
@@ -106,7 +107,7 @@ void closeProcessWindows(DWORD id) {
     EnumWindows([](HWND top, LPARAM target) -> BOOL {
         DWORD owner{};
         GetWindowThreadProcessId(top, &owner);
-        if (owner == DWORD(target) && IsWindowVisible(top)) PostMessageW(top, WM_CLOSE, 0, 0);
+        if (owner == DWORD(target) && IsWindowVisible(top)) PostMessageW(top, WM_CLOSE, 0, update::closeForUpdate);
         return TRUE;
     }, LPARAM(id));
 }
@@ -203,8 +204,9 @@ void finishJob() {
         if (!outcome.ok) inform(outcome.message, MB_ICONWARNING);
         else if (!outcome.release) inform(std::wstring(L"최신 버전입니다. (") + SOLUTHM_VERSION_WTEXT + L")");
         else if (ask(L"새 버전 " + outcome.release->version + L"이(가) 있습니다. 지금 설치할까요?" +
-                     (launcherProcess ? L"\n런처를 닫고 설치한 뒤 다시 엽니다." : L""))) {
-            if (gameIsRunning()) inform(L"게임을 종료한 뒤 다시 확인하세요.");
+                     (requestedByGame ? L"\nSoluthm을 닫고 설치한 뒤 다시 엽니다." : launcherProcess ? L"\n런처를 닫고 설치한 뒤 다시 엽니다." : L""))) {
+            // The game that asked holds the settings gate itself; it is closed below and waited for.
+            if (!requestedByGame && gameIsRunning()) inform(L"게임을 종료한 뒤 다시 확인하세요.");
             else {
                 closeProcessWindows(launcherProcess);
                 if (!handOverToTemp(*outcome.release, installFolder, launcherProcess ? launcherProcess : GetCurrentProcessId()))
@@ -383,6 +385,7 @@ int run(int show) {
         startDownload(release, wait);
     } else { // --check, or started by hand
         if (verb == L"--check") launcherProcess = wait;
+        requestedByGame = launcherProcess && appToRestart == L"Soluthm.exe";
         startManualCheck();
     }
     ShowWindow(window, show);

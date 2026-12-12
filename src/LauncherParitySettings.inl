@@ -75,7 +75,7 @@ void syncLauncherParitySettings() {
     gRmlSettingsPage.setClass("update-mode:0", "on", automatic);
     gRmlSettingsPage.setClass("update-mode:1", "on", !automatic);
     gRmlSettingsPage.setEnabled("update-mode", installed);
-    gRmlSettingsPage.setEnabled("update-check", installed);
+    gRmlSettingsPage.setEnabled("update-check", installed && !gPlaying && !gShowingResult && !gLoading); // installing closes the game
     gRmlSettingsPage.setText("update-status", settingsText(parityUtf8(!gUpdateMessage.empty() ? gUpdateMessage :
         installed ? L"자동이면 게임을 시작할 때 새 버전을 확인합니다." : L"설치 프로그램으로 설치한 경우에만 업데이트를 확인할 수 있습니다.")));
 }
@@ -97,11 +97,11 @@ void moveToMonitor(const std::wstring& device) {
     gRmlSettingsPage.setOptions("resolution", rmlSettingsOptions(ID_RESOLUTION));
 }
 
-// Starts the maintenance tool's check. While the game runs it only reports: installing needs the game closed,
-// so no --wait-pid (that is for the launcher, which the tool may close itself).
+// Starts the maintenance tool's check. If the user installs, it closes this game, waits for it to exit
+// (which releases the settings gate), installs, and starts Soluthm.exe again.
 void checkForUpdateNow() {
     const auto exe = executableFolder() / L"SoluthmMaintenance.exe";
-    std::wstring command = L"\"" + exe.wstring() + L"\" --check";
+    std::wstring command = L"\"" + exe.wstring() + L"\" --check --app Soluthm.exe --wait-pid " + std::to_wstring(GetCurrentProcessId());
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION process{};
     if (!updatesAvailableHere() || !CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
@@ -111,7 +111,7 @@ void checkForUpdateNow() {
     }
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
-    gUpdateMessage = L"업데이트를 확인하고 있습니다. 새 버전은 Soluthm을 닫은 뒤 런처에서 설치하거나, 자동이면 다음 실행 때 설치됩니다.";
+    gUpdateMessage = L"업데이트를 확인하고 있습니다. 새 버전을 설치하면 Soluthm이 닫히고 설치가 끝난 뒤 다시 열립니다.";
 }
 
 // True when the element belongs to this section.

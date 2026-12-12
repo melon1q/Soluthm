@@ -304,9 +304,9 @@ Function SkinPage
 
   ${NSD_CreateLabel} 0 82u 100% 10u "업데이트"
   Pop $0
-  ${NSD_CreateFirstRadioButton} 0 93u 100% 11u "자동 (게임·런처를 시작할 때 확인하고 묻지 않고 설치)"
+  ${NSD_CreateFirstRadioButton} 0 93u 100% 11u "자동 (게임을 시작할 때 확인하고 묻지 않고 설치)"
   Pop $RadioAuto
-  ${NSD_CreateAdditionalRadioButton} 0 104u 100% 11u "수동 (런처에서 직접 확인)"
+  ${NSD_CreateAdditionalRadioButton} 0 104u 100% 11u "수동 (게임 설정의 기타 › 업데이트에서 직접 확인)"
   Pop $RadioManual
   ${NSD_CreateLabel} 0 118u 100% 18u "새 버전은 GitHub(melon1q/Soluthm)에서 받고 SHA-256을 확인합니다. 설치 파일에 코드 서명은 없습니다."
   Pop $0
@@ -448,6 +448,10 @@ Section "Soluthm" SecProgram
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" $2
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+  ; 0.5.5 no longer ships the launcher: an update removes SoluthmLauncher.exe (it is not in the new
+  ; manifest), so its shortcuts from an earlier version go too, silent updates included.
+  Delete "$SMPROGRAMS\Soluthm\Soluthm 런처.lnk"
+  Delete "$DESKTOP\Soluthm 런처.lnk"
 SectionEnd
 
 ; A silent update leaves shortcuts alone, so one the user deleted does not come back.
@@ -459,7 +463,6 @@ Section "시작 메뉴 바로가기" SecStartMenu
   SetOutPath "$INSTDIR"
   CreateDirectory "$SMPROGRAMS\Soluthm"
   CreateShortcut "$SMPROGRAMS\Soluthm\Soluthm.lnk" "$INSTDIR\Soluthm.exe"
-  CreateShortcut "$SMPROGRAMS\Soluthm\Soluthm 런처.lnk" "$INSTDIR\SoluthmLauncher.exe"
   CreateShortcut "$SMPROGRAMS\Soluthm\Soluthm 제거.lnk" "$INSTDIR\Uninstall.exe"
 SectionEnd
 
@@ -470,7 +473,6 @@ Section "바탕 화면 바로가기" SecDesktop
   ${EndIf}
   SetOutPath "$INSTDIR"
   CreateShortcut "$DESKTOP\Soluthm.lnk" "$INSTDIR\Soluthm.exe"
-  CreateShortcut "$DESKTOP\Soluthm 런처.lnk" "$INSTDIR\SoluthmLauncher.exe"
 SectionEnd
 
 ; After the files, which the theme import and the skin paths need. A problem here is reported and the
@@ -492,9 +494,9 @@ Section "-Settings"
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecProgram} "게임, 런처, 스킨 에디터와 기본 스킨입니다."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} "게임, 런처, 제거 바로가기를 시작 메뉴에 만듭니다."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "바탕 화면에 게임과 런처 바로가기를 만듭니다."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecProgram} "게임, 스킨 에디터와 기본 스킨입니다."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecStartMenu} "게임과 제거 바로가기를 시작 메뉴에 만듭니다."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "바탕 화면에 게임 바로가기를 만듭니다."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ; ---- uninstall -----------------------------------------------------------------------------------
