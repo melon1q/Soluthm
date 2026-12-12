@@ -728,7 +728,8 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
         std::pair{54,static_cast<int>(gDpOption)},std::pair{78,gGaugeAutoShift},std::pair{341,gGaugeShiftBottom},
         // beatoraja's BGA cells are ON, AUTO, OFF (Config.BGA_ON 0, BGA_AUTO 1, BGA_OFF 2), not LR2's OFF, ON, AUTOPLAY.
         std::pair{55,static_cast<int>(gHiSpeedFix)},std::pair{72,gBgaBrightness<=0?2:gBgaAutoOnly?1:0},
-        std::pair{74,gTimingOffsets.judgeMs},std::pair{75,gAutoJudgeMode},
+        // beatoraja's 75 is an OFF / ON switch; SUGGEST and REALTIME both show as ON.
+        std::pair{74,gTimingOffsets.judgeMs},std::pair{75,int(gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off)},
         std::pair{330,int(state.cover>0)},std::pair{331,int(state.lift<0)},std::pair{332,int(state.hidden>0)},
         std::pair{302,int(gHiSpeedFix==bms::HiSpeedFix::Constant)},std::pair{400,int(gHiSpeedFix==bms::HiSpeedFix::Constant)}})
         data.setBeatorajaSelectEventIndex(id,value);
@@ -1368,7 +1369,15 @@ void pressBeatorajaSelectButton(int id,bool forward) {
         postSetting(id==42?ID_LANE_OPTION:ID_LANE_OPTION_2P,static_cast<int>(next));
         break;
     }
-    case 10:case 55:case 72:case 74:case 75:case 76:case 77:case 90:case 331:case 332:
+    case 75:{
+        // beatoraja: notes display timing auto adjust on / off. Turning it on brings back the last mode used
+        // (SUGGEST or REALTIME); with none yet, REALTIME, which adjusts during play as beatoraja does.
+        static int lastOn=bms::AutoJudgeAdjuster::Realtime;
+        if(gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off)lastOn=gAutoJudgeMode;
+        postSetting(ID_AUTO_JUDGE_MODE,gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off?bms::AutoJudgeAdjuster::Off:lastOn);
+        break;
+    }
+    case 10:case 55:case 72:case 74:case 76:case 77:case 90:case 331:case 332:
         pressLr2OptionButton(id,forward);break;
     case 330:pressLr2OptionButton(46,forward);break;
     case soluthm::skin::beatoraja::soluthmAccuracyLimitAction:{

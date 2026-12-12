@@ -757,9 +757,10 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 102: return "result.rate";
     case 103: return "result.rateDecimal";
     case 74: case 106: return "result.totalNotes";
-    // 151 / 153 are the target's score and difference; the result screen keeps no target, so they show the best.
-    case 150: case 151: case 170: return "result.bestExScore";
-    case 152: case 153: case 172: return "result.diffBest";
+    case 150: case 170: return "result.bestExScore";
+    case 152: case 172: return "result.diffBest";
+    case 121: case 151: return "result.targetExScore"; // TARGET_SCORE, TARGET_SCORE2
+    case 153: return "result.diffTarget";              // DIFF_TARGETSCORE
     case 173: return "result.bestMaxCombo";
     case 175: return "result.diffMaxCombo";
     case 76: case 177: return "result.missCount";

@@ -51,6 +51,7 @@ enum class BindingId : std::uint8_t {
     ResultIrRank,
     // Soluthm accuracy limit (docs/SoluthmSkinExtension-v1-draft.md): the setting, and whether this play can use it.
     PlayAccuracyLimit, PlayAccuracyLimitText, PlayAccuracyLimitActive, SelectAccuracyLimit, SelectAccuracyLimitText,
+    ResultTargetExScore, ResultDiffTarget,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

@@ -253,6 +253,8 @@ constexpr BindingDefinition definitions[]{
     {BindingId::PlayAccuracyLimitActive,"play.accuracyLimitActive",BindingType::Boolean,2},
     {BindingId::SelectAccuracyLimit,"select.accuracyLimit",BindingType::Integer,1},
     {BindingId::SelectAccuracyLimitText,"select.accuracyLimitText",BindingType::String,1},
+    {BindingId::ResultTargetExScore,"result.targetExScore",BindingType::Integer,4},
+    {BindingId::ResultDiffTarget,"result.diffTarget",BindingType::Integer,4},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));

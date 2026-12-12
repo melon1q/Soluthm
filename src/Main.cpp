@@ -6125,6 +6125,10 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 const auto combo=static_cast<std::int64_t>(courseResult?totals.maxCombo:gFeedback.maxCombo());
                 provider.set(BindingId::ResultMissCount,miss);
                 if(best.exScore){provider.set(BindingId::ResultBestExScore,std::int64_t(*best.exScore));provider.set(BindingId::ResultDiffBest,std::int64_t(ex)-*best.exScore);}
+                // The target this play raced against (beatoraja 121 / 151) and the final difference (153).
+                const int target=currentTargetExScore(best.exScore,static_cast<int>(std::clamp<long long>(notes,0,INT32_MAX)));
+                provider.set(BindingId::ResultTargetExScore,std::int64_t(target));
+                provider.set(BindingId::ResultDiffTarget,std::int64_t(ex)-target);
                 if(best.played&&best.maxCombo){provider.set(BindingId::ResultBestMaxCombo,std::int64_t(*best.maxCombo));provider.set(BindingId::ResultDiffMaxCombo,combo-*best.maxCombo);}
                 if(best.missCount){provider.set(BindingId::ResultBestMissCount,std::int64_t(*best.missCount));provider.set(BindingId::ResultDiffMissCount,miss-*best.missCount);}
                 PlayRecord thisPlay;thisPlay.played=true;thisPlay.cleared=cleared;thisPlay.bestKnownClear=currentClearInfo(cleared);
