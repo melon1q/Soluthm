@@ -117,7 +117,7 @@ constexpr SettingsTranslation settingsTranslations[] = {
     {"자동이면 게임을 시작할 때 새 버전을 확인합니다.", "When set to Auto, new versions are checked when the game starts.", "自動にするとゲーム起動時に新しいバージョンを確認します。"},
     {"설치 프로그램으로 설치한 경우에만 업데이트를 확인할 수 있습니다.", "Updates can only be checked in a copy installed with the installer.", "インストーラーでインストールした場合のみアップデートを確認できます。"},
     {"업데이트 확인을 시작하지 못했습니다.", "Could not start the update check.", "アップデートの確認を開始できませんでした。"},
-    {"업데이트를 확인하고 있습니다. 새 버전이 있으면 안내 창이 열리고, 설치는 Soluthm을 닫은 뒤 진행됩니다.", "Checking for updates. If there is a new version a window opens, and it installs after Soluthm closes.", "アップデートを確認しています。新しいバージョンがあれば案内画面が開き、インストールはSoluthm終了後に行われます。"},
+    {"업데이트를 확인하고 있습니다. 새 버전은 Soluthm을 닫은 뒤 런처에서 설치하거나, 자동이면 다음 실행 때 설치됩니다.", "Checking for updates. Install a new version from the launcher after closing Soluthm, or it installs on the next start when set to Auto.", "アップデートを確認しています。新しいバージョンはSoluthm終了後にランチャーからインストールするか、自動なら次回起動時にインストールされます。"},
     {"이미 등록된 폴더입니다.", "That folder is already registered.", "既に登録されているフォルダーです。"},
     {"프로필", "Profiles", "プロフィール"},
     {"플레이어 프로필", "Player Profile", "プレイヤープロフィール"},

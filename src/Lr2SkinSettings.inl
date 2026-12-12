@@ -375,7 +375,41 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
         if(std::none_of(assigned.begin(),assigned.end(),[](const auto& entry){return entry.first==std::to_string(gLr2CustomScreen);}))
             gLr2CustomScreen=std::stoi(assigned.front().first);
         const auto& file=*slots[static_cast<std::size_t>(gLr2CustomScreen)].file;
-        if(const auto document=lr2SkinHeader(file)) {
+        if(beatorajaSkinFile(file)) {
+            // A beatoraja skin's property, filepath and offset entries, as the launcher's skin tab shows them.
+            if(const auto bea=soluthm::skin::beatoraja::readCustomization(file)) {
+                for(std::size_t i=0;i<bea->options.size();++i)
+                    if(!bea->options[i].items.empty())items.emplace_back("o"+std::to_string(i),settingsText("옵션")+" · "+lr2Utf8(bea->options[i].name));
+                for(std::size_t i=0;i<bea->files.size();++i)
+                    if(!bea->files[i].choices.empty())items.emplace_back("f"+std::to_string(i),settingsText("파일")+" · "+lr2Utf8(bea->files[i].name));
+                for(std::size_t i=0;i<bea->offsets.size();++i)
+                    for(std::size_t part=0;part<lr2OffsetParts.size();++part)
+                        if(bea->offsets[i].axes[part])
+                            items.emplace_back("k"+std::to_string(i)+"."+std::to_string(part),settingsText("오프셋")+" · "+lr2Utf8(bea->offsets[i].name)+" · "+settingsText(lr2OffsetParts[part].label));
+                if(std::none_of(items.begin(),items.end(),[](const auto& entry){return entry.first==gLr2CustomItem;}))
+                    gLr2CustomItem=items.empty()?std::string{}:items.front().first;
+                if(!gLr2CustomItem.empty()) {
+                    const auto index=static_cast<std::size_t>(std::stoul(gLr2CustomItem.substr(1)));
+                    if(gLr2CustomItem.front()=='k') {
+                        const auto part=lr2OffsetPart(gLr2CustomItem);
+                        if(index<bea->offsets.size()&&part<lr2OffsetParts.size()) {
+                            offsetShown=true;
+                            offsetValue=bea->offsets[index].values[part];
+                            offsetRange=std::max(lr2OffsetParts[part].range,std::abs(offsetValue));
+                        }
+                    } else if(gLr2CustomItem.front()=='o'&&index<bea->options.size()) {
+                        const auto& option=bea->options[index];
+                        for(std::size_t i=0;i<option.items.size();++i)values.emplace_back(std::to_string(i),lr2Utf8(option.items[i]));
+                        value=std::to_string(std::min(option.selected,option.items.size()-1));
+                    } else if(gLr2CustomItem.front()=='f'&&index<bea->files.size()) {
+                        const auto& entry=bea->files[index];
+                        for(std::size_t i=0;i<entry.choices.size();++i)
+                            values.emplace_back(std::to_string(i),lr2Utf8(std::filesystem::path(entry.choices[i]).stem().wstring()));
+                        value=std::to_string(std::min(entry.selected,entry.choices.size()-1));
+                    }
+                }
+            }
+        } else if(const auto document=lr2SkinHeader(file)) {
             const auto& header=document->header;
             for(std::size_t i=0;i<header.options.size();++i)
                 if(!header.options[i].choices.empty())items.emplace_back("o"+std::to_string(i),settingsText("옵션")+" · "+header.options[i].name);
@@ -478,6 +512,31 @@ bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
         if(value!="current")writeLr2IniPath(slot.iniKey,*slot.file);
         applyLr2SkinSettings();
         syncLr2SkinSettings();
+        return true;
+    }
+    // beatoraja skins keep their choices in their own customization store.
+    if((id=="lr2-custom-offset"||id=="lr2-custom-value")&&value!="none"&&!gLr2CustomItem.empty()&&gLr2CustomScreen>=0&&
+            gLr2CustomScreen<static_cast<int>(lr2ScreenSlotCount)&&beatorajaSkinFile(*slots[static_cast<std::size_t>(gLr2CustomScreen)].file)) {
+        const auto& file=*slots[static_cast<std::size_t>(gLr2CustomScreen)].file;
+        bool saved=false;
+        try {
+            auto bea=soluthm::skin::beatoraja::readCustomization(file);
+            const auto index=static_cast<std::size_t>(std::stoul(gLr2CustomItem.substr(1)));
+            const int number=std::stoi(value);
+            bool changed=false;
+            if(bea&&id=="lr2-custom-offset"&&gLr2CustomItem.front()=='k') {
+                const auto part=lr2OffsetPart(gLr2CustomItem);
+                if(index<bea->offsets.size()&&part<lr2OffsetParts.size()&&bea->offsets[index].axes[part]){bea->offsets[index].values[part]=std::clamp(number,-9999,9999);changed=true;}
+            } else if(bea&&id=="lr2-custom-value"&&gLr2CustomItem.front()=='o'&&index<bea->options.size()&&number>=0&&std::size_t(number)<bea->options[index].items.size()) {
+                bea->options[index].selected=std::size_t(number);changed=true;
+            } else if(bea&&id=="lr2-custom-value"&&gLr2CustomItem.front()=='f'&&index<bea->files.size()&&number>=0&&std::size_t(number)<bea->files[index].choices.size()) {
+                bea->files[index].selected=std::size_t(number);changed=true;
+            }
+            saved=changed&&soluthm::skin::beatoraja::saveCustomization(file,*bea);
+        } catch(const std::exception&) {
+        }
+        if(saved)applyLr2SkinSettings();
+        syncLr2SkinSettings(saved?L"":L"스킨 옵션을 저장하지 못했습니다.");
         return true;
     }
     if(id=="lr2-custom-offset"&&gLr2CustomItem.starts_with("k")&&gLr2CustomScreen>=0&&gLr2CustomScreen<static_cast<int>(lr2ScreenSlotCount)) {

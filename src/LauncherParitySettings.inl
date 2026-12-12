@@ -85,15 +85,23 @@ void moveToMonitor(const std::wstring& device) {
     if (gSettingsFile.empty() || !WritePrivateProfileStringW(L"Display", L"Monitor", device.c_str(), gSettingsFile.c_str())) return;
     restoreFullscreenDisplay();
     soluthm::placeConfiguredMonitor(gWindow, gSettingsFile);
+    // The new monitor may offer other sizes; a chosen size it lacks falls back to Auto, as the settings window does.
+    gResolutionOptions = availableResolutions(gWindow);
+    if (gResolutionConfigured && std::none_of(gResolutionOptions.begin(), gResolutionOptions.end(), [](const auto& resolution) {
+            return resolution.width == gResolutionWidth && resolution.height == gResolutionHeight; })) {
+        gResolutionConfigured = false;
+        gResolutionWidth = gResolutionHeight = 0;
+    }
     applyScreenMode(true);
-    gResolutionOptions = availableResolutions(gWindow); // the new monitor may offer other sizes
+    saveDisplaySettings();
     gRmlSettingsPage.setOptions("resolution", rmlSettingsOptions(ID_RESOLUTION));
 }
 
-// Starts the maintenance tool as the launcher's Check button does; it asks before changing anything.
+// Starts the maintenance tool's check. While the game runs it only reports: installing needs the game closed,
+// so no --wait-pid (that is for the launcher, which the tool may close itself).
 void checkForUpdateNow() {
     const auto exe = executableFolder() / L"SoluthmMaintenance.exe";
-    std::wstring command = L"\"" + exe.wstring() + L"\" --check --app Soluthm.exe --wait-pid " + std::to_wstring(GetCurrentProcessId());
+    std::wstring command = L"\"" + exe.wstring() + L"\" --check";
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION process{};
     if (!updatesAvailableHere() || !CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
@@ -103,7 +111,7 @@ void checkForUpdateNow() {
     }
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
-    gUpdateMessage = L"업데이트를 확인하고 있습니다. 새 버전이 있으면 안내 창이 열리고, 설치는 Soluthm을 닫은 뒤 진행됩니다.";
+    gUpdateMessage = L"업데이트를 확인하고 있습니다. 새 버전은 Soluthm을 닫은 뒤 런처에서 설치하거나, 자동이면 다음 실행 때 설치됩니다.";
 }
 
 // True when the element belongs to this section.

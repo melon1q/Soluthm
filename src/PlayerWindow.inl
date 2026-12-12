@@ -134,8 +134,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             const auto old=gLibrarySourceSelection;std::vector<std::filesystem::path> paths;
             if(bms::ui::chooseSongSources(gSettingsWindow?gSettingsWindow:window,gLibrarySources.roots[old],paths)&&!paths.empty()){
                 auto path=paths.front();std::error_code ec;if(!std::filesystem::is_directory(path,ec))path=path.parent_path();
-                gSongIndexWorker.cancel();
-                if(gLibrarySources.add(path)){gLibrarySources.remove(old);gLibrarySourceSelection=gLibrarySources.roots.size()-1;gLibrarySources.save();startLibraryValidation();}
+                if(gLibrarySources.add(path)){gSongIndexWorker.cancel();gLibrarySources.remove(old);gLibrarySourceSelection=gLibrarySources.roots.size()-1;gLibrarySources.save();startLibraryValidation();}
                 else gLibraryIndexStatus=L"이미 등록된 폴더입니다.";
             }
         }
