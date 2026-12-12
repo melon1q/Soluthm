@@ -34,6 +34,8 @@
 <div class="row"><label for="ir-password">비밀번호</label><div class="ctl"><input id="ir-password" type="password" value="" /></div></div>
 <div class="actions"><button id="ir-login">로그인</button><button id="ir-register">회원가입</button><button id="ir-logout">로그아웃</button></div>
 <div id="ir-state" class="hint"></div>
+<div class="row"><button class="help-toggle" id="help-toggle-ir-auto-submit">기록 자동 제출 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="ir-auto-submit"></select></div></div>
+<div class="description" id="help-text-ir-auto-submit">로그인한 상태에서 결과 화면이 열리면 기록을 IR에 보냅니다. 기록 갱신은 저장된 기록보다 EX SCORE나 클리어 램프가 올랐을 때입니다. F11로 제출할 수 없는 플레이는 자동으로도 보내지 않습니다.</div>
 <h3>라이벌</h3>
 <div class="row"><label for="ir-rival">라이벌 ID</label><div class="ctl"><input id="ir-rival" type="text" value="" /></div></div>
 <div class="actions"><button id="ir-rival-add">라이벌 추가</button><button id="ir-rival-delete">라이벌 삭제</button></div>

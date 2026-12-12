@@ -161,11 +161,20 @@ void finishPlayback() {
             gAutoJudgePending = true; // asked when the player leaves the result screen
         }
     }
+    // Automatic IR submission on a new record compares with the record saved before this play.
+    bool beatRecord = false;
+    if (gIrResult && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
+        const auto* previous = playRecordForChart(static_cast<size_t>(gActiveChartIndex));
+        const int previousLamp = !previous ? -1 : previous->bestKnownClear ? static_cast<int>(previous->bestKnownClear->lamp) + 1 :
+            previous->cleared ? static_cast<int>(RecordClearLamp::Normal) + 1 : static_cast<int>(RecordClearLamp::Failed) + 1;
+        beatRecord = !previous || !previous->bestExScore || gIrResult->ex > *previous->bestExScore || gIrResult->lamp > previousLamp;
+    }
     if (playSavesRecord() && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
         savePlayRecord(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared,
             gFeedback.maxCombo(), gResultScore.value(), L"LR2-JUDGE-1",gCharts[gActiveChartIndex].rank);
         saveReplayOfPlay(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared);
     }
+    irAutoSubmitResult(gResultGaugeCleared, beatRecord);
     gReplayCursor.clear();
     // A fail ending already swapped the song for UI output; stopping it again would cut playstop.
     const bool failureEnding = gFailureEndingStarted;

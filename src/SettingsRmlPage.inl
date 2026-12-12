@@ -190,7 +190,7 @@ bool showRmlSettingsPage() {
                 }
                 if(handleLr2SkinSetting(id,value))return;
                 if(handleTableSetting(id,value))return;
-                if(handlePlayerSetting(id))return;
+                if(handlePlayerSetting(id,value))return;
                 if(id=="key-mode"){if(gCapturingBindings)cancelKeyBindingCapture();try{gBindingMode=std::clamp(std::stoi(value),0,4);}catch(...){}syncRmlSettingsState();return;}
                 if(id.starts_with("library-")) {
                     if(id=="library-sources"){try{gLibrarySourceSelection=std::stoull(value);}catch(...){}PostMessageW(gWindow,WM_LIBRARY_ACTION,7,0);return;}

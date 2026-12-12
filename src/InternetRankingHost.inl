@@ -10,6 +10,9 @@ unsigned gIrAccountGeneration{}, gIrLoginAccount{};
 std::wstring gIrLoginError;
 std::chrono::steady_clock::time_point gIrReloginAllowedAt;
 constexpr auto irReloginEvery = std::chrono::minutes(5);
+// A result being sent on its own (Settings > Player: automatic submission), and which result screen it is for.
+std::future<bms::ir::Reply> gIrAutoSubmit;
+unsigned gIrResultSerial{}, gIrAutoSubmitResult{};
 
 // The ranking skins show. Only reads (GET) are made on their own, and only while signed in, once the
 // chart on screen has stayed for a moment; a score is still sent only from the ranking window.
@@ -222,6 +225,20 @@ void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
             if (gRmlSettingsPageActive) syncPlayerSettings();
         }
     }
+    if (gIrAutoSubmit.valid() && gIrAutoSubmit.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        bms::ir::Reply reply;
+        try { reply = gIrAutoSubmit.get(); } catch (const std::exception&) { reply.error = L"IR 요청을 완료하지 못했습니다."; }
+        // Shown only on the result it was sent from; the server keeps the score either way.
+        if (gIrAutoSubmitResult == gIrResultSerial && gShowingResult) {
+            if (reply.error.empty()) {
+                irSkinStore(reply, true);
+                gIrResultSubmitted = true;
+            } else if (reply.error == bms::ir::statusError(401)) {
+                irSessionExpired();
+            }
+            InvalidateRect(window, nullptr, FALSE);
+        }
+    }
     if (gIrFetch.valid() && gIrFetch.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         bms::ir::Reply reply;
         try { reply = gIrFetch.get(); } catch (const std::exception&) { reply.error = L"IR 요청을 완료하지 못했습니다."; }
@@ -236,7 +253,7 @@ void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
         }
     }
     if (gIrSessionToken.empty()) {
-        if (!gIrFetch.valid() && !gIrLogin.valid()) KillTimer(window, ID_IR_SKIN_TIMER);
+        if (!gIrFetch.valid() && !gIrLogin.valid() && !gIrAutoSubmit.valid()) KillTimer(window, ID_IR_SKIN_TIMER);
         return;
     }
     if (!irScreenAvailable()) return;
@@ -352,6 +369,54 @@ std::wstring irUploadChart(const bms::ir::ServerAddress& server, const std::wstr
     }
 }
 
+// Sends a score with a v2 session; a chart the server does not know is registered from its file and sent again.
+bms::ir::Reply irSendScore(const bms::ir::ServerAddress& server, const std::wstring& token, const bms::ir::ChartKey& chart,
+        const bms::ir::Score& score, const std::filesystem::path& chartFile) {
+    using namespace bms::ir;
+    auto reply = request(server, token, chart, score, false);
+    if (chartFile.empty() || reply.error != statusError(422)) return reply;
+    const auto failure = irUploadChart(server, token, chart, chartFile);
+    if (!failure.empty()) return failure == statusError(404) ? reply : Reply{{}, {}, failure};
+    reply = request(server, token, chart, score, false);
+    reply.registered = reply.error.empty();
+    return reply;
+}
+
+// ---- automatic submission (Settings > Player), as beatoraja's IR send mode ----
+// 0 off, 1 every eligible result, 2 cleared results, 3 results that beat the saved record.
+constexpr int irAutoSubmitModes = 4;
+int irAutoSubmitMode() {
+    if (gSettingsFile.empty()) return 0;
+    return std::clamp(static_cast<int>(GetPrivateProfileIntW(L"InternetRanking", L"AutoSubmit", 0, gSettingsFile.c_str())),
+        0, irAutoSubmitModes - 1);
+}
+// Called once a result has opened and its record is saved. Never blocks; irSkinTick takes the reply.
+void irAutoSubmitResult(bool cleared, bool improved) {
+    ++gIrResultSerial;
+    const int mode = irAutoSubmitMode();
+    if (!mode || !gIrResult || gIrSessionToken.empty() || gIrLegacySession || gIrAutoSubmit.valid()) return;
+    if ((mode == 2 && !cleared) || (mode == 3 && !improved)) return;
+    if (gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
+    const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
+    if (chart.catalogOnly || bms::dpOptionBattle(bms::dpOptionFromInt(chart.dpOption))) return;
+    const auto key = bms::ir::chartKey(chart, gResultScore.noteCount());
+    const auto server = bms::ir::parseAddress(gIrSessionAddress);
+    if (!key.valid() || !server) return;
+    const auto file = !bms::ir::registrationBlocker(chart) && bms::ir::uploadableFormat(chart.path) ? chart.path : std::filesystem::path{};
+    try {
+        std::packaged_task<bms::ir::Reply()> task(
+            [server = *server, token = gIrSessionToken, key, score = *gIrResult, file]() -> bms::ir::Reply {
+                try { return irSendScore(server, token, key, score, file); }
+                catch (const std::wstring& error) { return {{}, {}, error}; }
+                catch (const std::exception&) { return {{}, {}, L"IR 요청을 완료하지 못했습니다."}; }
+            });
+        gIrAutoSubmit = task.get_future();
+        std::thread(std::move(task)).detach();
+        gIrAutoSubmitResult = gIrResultSerial;
+        irSkinStart();
+    } catch (const std::exception&) {}
+}
+
 std::wstring irScoreText(const bms::ir::Score& score) {
     auto text = std::to_wstring(score.ex) + L"   /   " + std::to_wstring(score.accuracy);
     if (score.lamp) text += L"   /   " + bms::ir::lampText(score.lamp) + L"   /   " + std::to_wstring(score.combo);
@@ -440,14 +505,9 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
                     }
                     if (!chart.valid()) return Reply{{}, {}, L"이 채보의 IR 식별 정보를 확인할 수 없습니다."};
                     if (action != IDC_IR_HISTORY && action != IDC_IR_RIVALS) {
-                        auto reply = request(server, token, chart, score, legacy);
                         // An unregistered chart is registered on the spot and the same attempt is sent again.
-                        if (!score || legacy || chartFile.empty() || reply.error != statusError(422)) return reply;
-                        const auto failure = irUploadChart(server, token, chart, chartFile);
-                        if (!failure.empty()) return failure == statusError(404) ? reply : Reply{{}, {}, failure};
-                        reply = request(server, token, chart, score, legacy);
-                        reply.registered = reply.error.empty();
-                        return reply;
+                        if (score && !legacy) return irSendScore(server, token, chart, *score, chartFile);
+                        return request(server, token, chart, score, legacy);
                     }
                     const bool history = action == IDC_IR_HISTORY;
                     const auto data = requestJson(server, token, std::wstring(history ? L"/v2/history/" : L"/v2/rivals/") +

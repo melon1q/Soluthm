@@ -71,6 +71,9 @@ void fillPlayerSettings() {
     const auto saved = bms::ir::loadAccount(gSettingsFile);
     gRmlSettingsPage.setValue("ir-alias", saved ? playerUtf8(saved->alias) : std::string{});
     gRmlSettingsPage.setValue("ir-password", "");
+    gRmlSettingsPage.setOptions("ir-auto-submit", {{"0", settingsText("끔")}, {"1", settingsText("항상")},
+        {"2", settingsText("클리어 시")}, {"3", settingsText("기록 갱신 시")}});
+    gRmlSettingsPage.setValue("ir-auto-submit", std::to_string(irAutoSubmitMode()));
 }
 
 void syncPlayerSettings() {
@@ -210,7 +213,13 @@ void startPlayerIrRequest(const std::string& action) {
 }
 
 // True when the element belongs to this page.
-bool handlePlayerSetting(const std::string& id) {
+bool handlePlayerSetting(const std::string& id, const std::string& value) {
+    if (id == "ir-auto-submit") {
+        if (value.size() == 1 && value[0] >= '0' && value[0] < '0' + irAutoSubmitModes && !gSettingsFile.empty())
+            WritePrivateProfileStringW(L"InternetRanking", L"AutoSubmit", std::to_wstring(value[0] - '0').c_str(), gSettingsFile.c_str());
+        else gRmlSettingsPage.setValue("ir-auto-submit", std::to_string(irAutoSubmitMode()));
+        return true;
+    }
     if (id == "player-name") {
         savePlayerName(gRmlSettingsPage.value("player-name"));
         syncPlayerSettings();

@@ -875,6 +875,7 @@ bool gShowingResult = false;
 ResultFade gResultFade;
 std::optional<bms::ir::Score> gIrResult;
 bool gIrResultSubmitted{};
+void irAutoSubmitResult(bool cleared, bool improved); // InternetRankingHost.inl
 std::wstring gIrSessionToken;
 // InternetRankingHost.inl: the ranking skins show for the chart on screen (never null).
 std::shared_ptr<const soluthm::skin::IrRankingView> irSkinView();
