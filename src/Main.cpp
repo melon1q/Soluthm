@@ -6004,7 +6004,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.timing=gTimingHint;
                 state.loaded=gPlaying&&!gPlaybackLoad.preparing();
                 state.practice=gPracticeStandby; // beatoraja STATE_PRACTICE: the setup only, not a run
-                state.judgeRank=static_cast<int>(gJudgementProfile)==3?1:static_cast<int>(gJudgementProfile)==1?3:2; // HARD / EASY / BASIC,NORMAL
+                state.judgeRank=std::clamp(chart.rank,0,4); // beatoraja 180-184: the chart's #RANK, as on the select screen
                 {
                     const auto& tempos=chartTempoSummary(chart);
                     state.bpmChange=tempos.maxBpm-tempos.minBpm>1e-6;
