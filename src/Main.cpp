@@ -1143,11 +1143,11 @@ struct DpiContextScope {
     DpiContextScope& operator=(const DpiContextScope&) = delete;
 };
 
-int judgementLineY(int height, int offset = gJudgeLineOffset) {
+int judgementLineY(int height) {
     const int nominal = static_cast<int>(std::lround(height * 2.0 / 3.0));
     const int upper = ui(40);
     const int lower = std::max(upper, height - ui(112));
-    return std::clamp(nominal + ui(offset), upper, lower);
+    return std::clamp(nominal + ui(gJudgeLineOffset), upper, lower);
 }
 
 double speedNumberScrollRate(const bms::Chart& chart, double pixelsPerSecond, double drawNow) {

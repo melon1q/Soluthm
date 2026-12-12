@@ -312,19 +312,6 @@ bool SkinApplication::hasBeatorajaLaneCover() const noexcept {
             (layer->ref==4||layer->ref==5||(element.lua&&element.lua->value&&layer->direction==2));
     });
 }
-bool SkinApplication::hasBeatorajaCoverNumbers(bool lift) const noexcept {
-    const auto* layout=screenLayout(ScreenKind::Play);
-    if(!layout)return false;
-    bool green=false,white=false;
-    for(const auto& element:layout->elements) {
-        if(!element.beatoraja||element.beatoraja->kind!=BeatorajaLayer::Kind::Digits)continue;
-        green |= element.binding=="play.durationGreen" || element.binding=="play.durationRef1313";
-        white |= lift ? element.binding=="play.lift" :
-            element.binding=="play.laneCover" || element.binding=="play.laneCoverFull";
-        if(green&&white)return true;
-    }
-    return false;
-}
 bool SkinApplication::usesBeatorajaGraphs() const noexcept {return impl_&&impl_->playGraphs;}
 std::vector<std::uint32_t> SkinApplication::beatorajaGaugeGraphColors() const {return impl_?impl_->gaugeGraphColors:std::vector<std::uint32_t>{};}
 bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}

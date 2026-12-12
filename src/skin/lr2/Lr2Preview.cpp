@@ -262,7 +262,7 @@ struct PreviewScene::Impl {
     std::size_t outputLayerStart{};
     float outputBgaWidth{},outputBgaHeight{};
     float bgaBoxWidth{},bgaBoxHeight{};
-    bool hasBga{},hasLaneCover{},hasMouseCursor{},hasGreenNumber{},hasWhiteNumber{};
+    bool hasBga{},hasLaneCover{},hasMouseCursor{};
     bool flipsResult{},disablesBga{};
     std::optional<ScreenData> screen;
     ComPtr<ID2D1SolidColorBrush> textBrush;
@@ -384,7 +384,6 @@ int PreviewScene::outputBgaCanvasSize(const FrameScale& scale) const noexcept {
     return int(std::ceil(std::clamp(pixels,1.f,1080.f)));
 }
 bool PreviewScene::hasLaneCover() const noexcept {return impl_->hasLaneCover;}
-bool PreviewScene::hasCoverNumbers() const noexcept {return impl_->hasGreenNumber&&impl_->hasWhiteNumber;}
 bool PreviewScene::hasMouseCursor() const noexcept {return impl_->hasMouseCursor;}
 bool PreviewScene::flipsResult() const noexcept {return impl_->flipsResult;}
 bool PreviewScene::disablesBga() const noexcept {return impl_->disablesBga;}
@@ -1393,10 +1392,6 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             (source.kind==LayerKind::BarLevel?next->barLevels:next->barRanks)[static_cast<std::size_t>(source.values[0])]=next->layers.size();
         if(source.kind==LayerKind::BarFlash)next->barFlashes.push_back(next->layers.size());
         if(play&&source.kind==LayerKind::Slider&&(source.parameters[2]==4||source.parameters[2]==5))next->hasLaneCover=true;
-        if(play&&source.kind==LayerKind::Number) {
-            next->hasGreenNumber |= source.parameters[0]==302;
-            next->hasWhiteNumber |= source.parameters[0]==303;
-        }
         if(source.kind==LayerKind::MouseCursor)next->hasMouseCursor=true;
         next->layers.push_back({*image,std::move(source),*grid,{}});
         next->layers.back().transparent=transparent;

@@ -23,19 +23,6 @@ void drawPreviewNotes(HDC dc){
   fillGameRectSubpixel(dc,lanes.left(lane),y,lanes.right(lane),y+gNoteHeight,gPalette[gLaneColors[static_cast<size_t>(lanes.colorSlot(lane))]].color,clip);
  }
  gGpuNotePass=false;
- if(gGpuFrame && !gChartOptions.crazy.contains(L"reverse")) {
-  const auto& chart = gCharts[gActiveChartIndex];
-  const int unliftedY = bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight, 0),gWindowHeight);
-  const int cover = std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
-  const double coverPixels = judge * cover / 100.0;
-  const double drawNow = bms::drawSeconds(gPlayhead,gTimingOffsets,playbackTimingScale());
-  const auto numbers = bms::iidxSpeedNumbers(unliftedY, judge, coverPixels, judge * gLaneHiddenPercent / 100.0,
-      speedNumberScrollRate(chart,playScrollPixelsPerSecond(chart,gWindowHeight),drawNow));
-  if (cover>0 || (numbers.lift==0 && gControls.modifierHeld()))
-   drawIidxCoverNumbers(dc,numbers,numbers.white,{left,PLAYFIELD_TOP,left+lanes.totalWidth(),static_cast<LONG>(coverPixels)},false);
-  if (numbers.lift>0)
-   drawIidxCoverNumbers(dc,numbers,numbers.lift,{left,judge,left+lanes.totalWidth(),unliftedY},true);
- }
  if(!gPlaybackLoad.canStart()){
   RECT info{left,std::max(0,judge-ui(48)),left+lanes.totalWidth(),judge-ui(8)};
   if(gGpuFrame&&gTextRaster.draw(nullptr,gBackBufferWidth,gBackBufferHeight,L"LOADING...",info,

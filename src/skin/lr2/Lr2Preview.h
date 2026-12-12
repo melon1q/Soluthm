@@ -328,7 +328,6 @@ public:
     int outputBgaCanvasSize(const FrameScale& scale) const noexcept;
     // The skin draws the lane cover itself (play slider 4 or 5), so the player's own cover stays off.
     bool hasLaneCover() const noexcept;
-    bool hasCoverNumbers() const noexcept;
     // Play #FLIPRESULT: the result screen takes its flipped side. #NOBGA: no BGA is drawn.
     bool flipsResult() const noexcept;
     bool disablesBga() const noexcept;
