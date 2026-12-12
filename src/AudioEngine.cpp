@@ -82,7 +82,7 @@ bool decodeOggFile(const std::filesystem::path& path, std::vector<int16_t>& pcm,
 }
 
 // Plays interleaved stereo faster (higher) or slower (lower), by linear interpolation.
-std::vector<int16_t> resampleStereo(const std::vector<int16_t>& input, double ratio) {
+std::vector<int16_t> resampleStereo(std::span<const int16_t> input, double ratio) {
     const size_t frames = input.size() / 2;
     std::vector<int16_t> output(static_cast<size_t>(std::llround(frames / ratio)) * 2);
     for (size_t frame = 0; frame < output.size() / 2; ++frame) {
@@ -255,8 +255,10 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
     const auto countPcm = [](const auto& bank) {
         size_t bytes = 0;
         std::unordered_set<const AudioData*> counted;
-        for (const auto& [id, sample] : bank)
-            if (counted.insert(sample.get()).second) bytes += sample->pcm.size() * sizeof(int16_t);
+        for (const auto& [id, sample] : bank) {
+            const auto* owner = sample->stem ? sample->stem.get() : sample.get();
+            if (counted.insert(owner).second) bytes += owner->pcm.size() * sizeof(int16_t);
+        }
         return bytes;
     };
     BMS_TRACE_ZONE("Audio prepare");
@@ -321,6 +323,8 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
     // bmson stems are decoded once, then sliced at authored pulse boundaries.
     // A restarted stem is often cut at the same range again; equal ranges share one buffer.
     std::map<std::tuple<const AudioData*, size_t, size_t>, std::shared_ptr<AudioData>> cuts;
+    struct CutUsage { size_t samples{}, ranges{}; bool compact{}; };
+    std::unordered_map<const AudioData*, CutUsage> usage;
     for(const auto& [id,slice]:chart.sampleSlices) {
         if (cancelledLoading()) return false;
         const auto source=samples.find(slice.source);if(source==samples.end())continue;
@@ -330,23 +334,44 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
             std::max(0.0, slice.duration * sampleRate_), 0.0, static_cast<double>(frames-first)));
         auto& sliced=cuts[{source->second.get(),first,length}];
         if (!sliced) {
-            if (!reservePcm(length * channels_)) return false;
             sliced=std::make_shared<AudioData>();
-            sliced->pcm.assign(pcm.begin()+first*channels_,pcm.begin()+(first+length)*channels_);
+            sliced->stem = source->second;
+            sliced->offset = first * channels_;
+            sliced->length = length * channels_;
+            auto& used = usage[sliced->stem.get()];
+            used.samples += sliced->length;
+            ++used.ranges;
         }
         samples[id]=sliced;
     }
-    // Notes and BGM name the slices, never the stem, so keeping it would only hold memory.
+    // Remove stem IDs before rate preparation. Dense cuts share immutable storage.
+    // For sparse stems retain only the smaller set of distinct cuts.
     for(const auto& [id,slice]:chart.sampleSlices) samples.erase(slice.source);
+    // Rounding each pulse interval down can leave a frame per cut unused.
+    // Copy only if it saves more than that and the temporary storage fits.
+    for (auto& [stem, used] : usage) {
+        if (used.samples + used.ranges * channels_ >= stem->pcm.size()) continue;
+        if (used.samples > (pcmBudget_ - decodedBytes) / sizeof(int16_t)) continue;
+        decodedBytes += used.samples * sizeof(int16_t);
+        used.compact = true;
+    }
+    for (auto& [key, cut] : cuts) {
+        if (cancelledLoading()) return false;
+        if (!usage.at(cut->stem.get()).compact) continue;
+        const auto range = cut->samples();
+        cut->pcm.assign(range.begin(), range.end());
+        cut->stem.reset();
+    }
+    if (!cuts.empty()) decodedBytes = countPcm(samples);
     for(const auto& [id,group]:chart.sampleGroups) {
         if (cancelledLoading()) return false;
         size_t size=0;
-        for(const auto& member:group)if(samples.contains(member))size=std::max(size,samples.at(member)->pcm.size());
+        for(const auto& member:group)if(samples.contains(member))size=std::max(size,samples.at(member)->samples().size());
         if (!reservePcm(size)) return false;
         auto combined=std::make_shared<AudioData>();
         combined->pcm.resize(size);std::set<std::wstring> seen;
         for(const auto& member:group)if(seen.insert(member).second && samples.contains(member)) {
-            const auto& pcm=samples.at(member)->pcm;
+            const auto pcm=samples.at(member)->samples();
             for(size_t i=0;i<pcm.size();++i)combined->pcm[i]=static_cast<int16_t>(std::clamp(int(combined->pcm[i])+int(pcm[i]),-32768,32767));
         }
         samples[id]=std::move(combined);
@@ -366,14 +391,14 @@ std::vector<AudioEngine::BgmFrame> AudioEngine::bgmSchedule(const bms::Chart& ch
     const std::unordered_map<std::wstring, std::shared_ptr<AudioData>>& samples, double& duration) const {
     duration = chart.durationSeconds;
     for (const auto& note : chart.notes) if (samples.contains(note.sampleId))
-        duration = std::max(duration, note.timeSeconds + samples.at(note.sampleId)->pcm.size() / double(sampleRate_ * channels_));
+        duration = std::max(duration, note.timeSeconds + samples.at(note.sampleId)->samples().size() / double(sampleRate_ * channels_));
     std::vector<BgmFrame> bgm;
     for (const auto& event : chart.bgm)
         bgm.push_back({ static_cast<uint64_t>(std::max(0.0, event.timeSeconds) * sampleRate_), event.sampleId });
     std::stable_sort(bgm.begin(), bgm.end(), [](const BgmFrame& a, const BgmFrame& b) { return a.frame < b.frame; });
     for (const auto& event : bgm) {
         if (!samples.contains(event.id)) continue;
-        const double sampleLength = static_cast<double>(samples.at(event.id)->pcm.size()) / (sampleRate_ * channels_);
+        const double sampleLength = static_cast<double>(samples.at(event.id)->samples().size()) / (sampleRate_ * channels_);
         duration = std::max(duration, static_cast<double>(event.frame) / sampleRate_ + sampleLength);
     }
     return bgm;
@@ -406,7 +431,7 @@ bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const st
             if (cancelled && cancelled->load()) return false;
             auto& stretched = unique[sample.get()];
             if (!stretched) {
-                const auto outputFrames = std::llround((sample->pcm.size() / channels_) / rate);
+                const auto outputFrames = std::llround((sample->samples().size() / channels_) / rate);
                 if (static_cast<uint64_t>(outputFrames) > (available - total) / (channels_ * sizeof(int16_t))) {
                     error = L"채보의 배속 음원이 전체 PCM 메모리 한도를 넘었습니다.";
                     return false;
@@ -415,10 +440,10 @@ bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const st
                 // Move the pitch by resampling, then bring the length to the song's speed keeping that pitch.
                 // FREQUENCY (rate equal to transpose) is the resampling alone.
                 std::vector<int16_t> shifted;
-                if (transpose != 1.0) shifted = resampleStereo(sample->pcm, transpose);
-                if (!stretchPitchPreserving(transpose != 1.0 ? shifted : sample->pcm, sampleRate_, rate / transpose,
+                if (transpose != 1.0) shifted = resampleStereo(sample->samples(), transpose);
+                if (!stretchPitchPreserving(transpose != 1.0 ? std::span<const int16_t>(shifted) : sample->samples(), sampleRate_, rate / transpose,
                     stretched->pcm, cancelled)) return false;
-                total += stretched->pcm.size()*sizeof(int16_t);
+                total += stretched->samples().size()*sizeof(int16_t);
             }
             playbackSamples[id] = stretched;
         }
@@ -812,9 +837,9 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
         if (!voice.data || voice.startFrame >= end) continue;
         const uint64_t first = std::max(start, voice.startFrame);
         const uint64_t cutEnd = voice.stopFrame == noStop ? noStop : voice.stopFrame + cutFadeFrames;
-        const uint64_t last = std::min({end, voice.startFrame + voice.data->pcm.size() / channels_, cutEnd});
+        const uint64_t last = std::min({end, voice.startFrame + voice.data->samples().size() / channels_, cutEnd});
         if (first >= last) continue;
-        const auto* source = voice.data->pcm.data() + static_cast<size_t>(first - voice.startFrame) * channels_;
+        const auto* source = voice.data->samples().data() + static_cast<size_t>(first - voice.startFrame) * channels_;
         auto* bus = !split || voice.effectSound ? mixBuffer_.data() : voice.keySound ? keyBus_.data() : bgmBus_.data();
         auto* destination = bus + static_cast<size_t>(first - start) * channels_;
         const bool musicFading = !voice.effectSound && !voice.keySound && musicFadeEndFrame_ > musicFadeStartFrame_ && first < musicFadeEndFrame_;
@@ -853,7 +878,7 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
     if (target) for (size_t i = 0, count = static_cast<size_t>(frames) * channels_; i < count; ++i)
         target[i] = static_cast<int16_t>(std::clamp(mixBuffer_[i], -32768.0f, 32767.0f));
     voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [end](const Voice& voice) {
-        return !voice.data || voice.startFrame + voice.data->pcm.size() / channels_ <= end ||
+        return !voice.data || voice.startFrame + voice.data->samples().size() / channels_ <= end ||
             (voice.stopFrame != noStop && voice.stopFrame + cutFadeFrames <= end);
     }), voices_.end());
     nextFrame_ = end;

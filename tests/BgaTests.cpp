@@ -65,6 +65,11 @@ int wmain(int argc, wchar_t** argv) {
             std::abs(static_cast<int>((center >> 8) & 255) - 64) <= 1 &&
             std::abs(static_cast<int>(center & 255) - 64) <= 1, "bilinear center has incorrect weights");
         const auto resized = target;
+        const bms::BgaColor redKey{255,255,0,0};
+        target.assign(16,0xff000000u);
+        require(raster.draw(chart,L"01",target.data(),255,true,&redKey) &&
+            target[0]==0xff000000u && target[1]==0xff003f00u,
+            "color key must be applied before bilinear interpolation");
         target.assign(16, 0xff000000); raster.draw(chart, L"01", target.data());
         require(target == resized, "cached resize changed pixels");
         raster.canvas(2, 1); target.assign(2, 0xff0000ff);
@@ -125,10 +130,17 @@ int wmain(int argc, wchar_t** argv) {
         {
             bms::Chart asyncChart;asyncChart.bitmaps[L"01"]=colors;asyncChart.bitmaps[L"02"]=alpha;
             asyncChart.bga={{0,bms::BgaLayer::Base,L"01"},{1,bms::BgaLayer::Layer,L"02"}};
+            BgaRaster::gpuSourceEnabled = true;
             AsyncBgaRaster background;background.start(asyncChart,7,5,0);
+            auto original = background.gpuSourceFrame(asyncChart,L"01",false);
+            require(original && original->pixels.size()==4,"GPU still lost its source pixels");
             BgaRaster baseline;baseline.canvas(7,5);
             std::vector<uint32_t> expected(35,0xff123456u),actual=expected;
             require(baseline.draw(asyncChart,L"01",expected.data())&&background.draw(asyncChart,L"01",actual.data())&&actual==expected,"async first image pixels changed");
+            std::vector<uint32_t> hud(35);
+            BgaRaster::sampleRegions(*original,7,5,{{1,1,6,4}},hud.data());
+            for(int y=0;y<5;++y)for(int x=0;x<7;++x)
+                require(hud[y*7+x]==(x>=1&&x<6&&y>=1&&y<4?expected[y*7+x]:0u),"HUD scaling changed coverage or color");
             auto retained = background.canvasFrame(asyncChart,L"01",false,true);
             require(retained && std::equal(expected.begin(),expected.end(),retained.get()),"direct image differs from CPU composition");
             require(!background.canvasFrame(asyncChart,L"02",true,true),"transparent layer incorrectly occludes the backdrop");
@@ -140,6 +152,7 @@ int wmain(int argc, wchar_t** argv) {
             baseline.canvas(9,7);expected.assign(63,0xff000000);require(baseline.draw(asyncChart,L"01",expected.data())&&actual==expected,"async resize failed");
             require(std::equal(oldPixels.begin(),oldPixels.end(),retained.get()),"resize invalidated retained backdrop");
             background.reset();background.start(asyncChart,2,2,1);background.reset();
+            BgaRaster::gpuSourceEnabled = false;
         }
         std::cout << "BGA colors, bilinear resize, cached frames, alpha layers, crop, bounds, missing assets, tint, reset: passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; result = 1; }

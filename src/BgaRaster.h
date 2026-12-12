@@ -21,16 +21,14 @@
 // GDI+'s per-event full-screen software DrawImage resampling.
 class BgaRaster {
     friend class AsyncBgaRaster;
-    struct Image {
-        int width{}, height{};
+    struct Image : BgaSourceImage {
         bool opaque = true;
-        std::vector<uint32_t> pixels;
         unsigned long long lastUsed{};
     };
-    // gpuSource: unscaled copy for GPU scaling, only for a plain full-canvas still
+    // gpuSource: shared original for GPU scaling, only for a plain full-canvas still
     // (no crop, no forced size mode, no black key) that is much smaller than the canvas.
     struct Scaled : Image { int x{}, y{}; std::shared_ptr<const BgaSourceImage> gpuSource; };
-    std::unordered_map<std::wstring, Image> sources_;
+    std::unordered_map<std::wstring, std::shared_ptr<Image>> sources_;
     std::unordered_map<std::wstring, std::shared_ptr<Scaled>> scaled_;
     size_t sourceBytes_{}, scaledBytes_{};
     int width_{}, height_{};
@@ -46,27 +44,28 @@ class BgaRaster {
         return static_cast<size_t>(std::clamp<uint64_t>(canvases, scaledFloor, scaledLimit));
     }
 
-    static const Image& cacheImage(const Image& image) { return image; }
+    static const Image& cacheImage(const std::shared_ptr<Image>& image) { return *image; }
     static const Image& cacheImage(const std::shared_ptr<Scaled>& image) { return *image; }
     template<class Cache> static void makeRoom(Cache& cache, size_t& bytes, size_t needed, size_t limit) {
         while (!cache.empty() && bytes + needed > limit) {
             const auto oldest = std::min_element(cache.begin(), cache.end(),
                 [](const auto& a, const auto& b) { return cacheImage(a.second).lastUsed < cacheImage(b.second).lastUsed; });
-            bytes -= cacheImage(oldest->second).pixels.size() * sizeof(uint32_t);
+            const auto& image = cacheImage(oldest->second);
+            bytes -= size_t(image.width) * image.height * sizeof(uint32_t);
             cache.erase(oldest);
         }
     }
-    Image* source(const std::filesystem::path& path) {
+    std::shared_ptr<Image> source(const std::filesystem::path& path) {
         if(backgroundDecode_)return decodeSource(path);
         BMS_PERF_SCOPE(decodeMs);
         return decodeSource(path);
     }
-    Image* decodeSource(const std::filesystem::path& path) {
+    std::shared_ptr<Image> decodeSource(const std::filesystem::path& path) {
         const auto extension = bms::toLower(path.extension().wstring());
         if (extension == L".mp4" || extension == L".mpeg" || extension == L".mpg" || extension == L".wmv" || extension == L".avi" || extension == L".mov" || extension == L".m4v" || extension==L".m1v" || extension==L".m2v") return nullptr;
         const auto key = path.wstring();
         if (auto found = sources_.find(key); found != sources_.end()) {
-            found->second.lastUsed = ++clock_; return &found->second;
+            found->second->lastUsed = ++clock_; return found->second;
         }
         Gdiplus::Bitmap file(path.c_str(), FALSE);
         const int width = static_cast<int>(file.GetWidth()), height = static_cast<int>(file.GetHeight());
@@ -89,7 +88,7 @@ class BgaRaster {
         const size_t bytes = image.pixels.size() * 4;
         makeRoom(sources_, sourceBytes_, bytes, sourceLimit);
         sourceBytes_ += bytes;
-        return &sources_.emplace(key, std::move(image)).first->second;
+        return sources_.emplace(key, std::make_shared<Image>(std::move(image))).first->second;
     }
     static uint32_t mix(uint32_t a, uint32_t b, unsigned weight) {
         const unsigned inverse = 256 - weight;
@@ -108,13 +107,25 @@ class BgaRaster {
         }
         return result;
     }
-    static void resize(const Image& sourceImage, int sx, int sy, int sw, int sh, Scaled& result) {
+    static void resize(const BgaSourceImage& sourceImage, int sx, int sy, int sw, int sh, Scaled& result,
+                       bool keyed = false, const bms::BgaColor* color = nullptr) {
         result.pixels.resize(static_cast<size_t>(result.width) * result.height);
         const auto xAxis = axis(sw, result.width), yAxis = axis(sh, result.height);
         std::vector<uint32_t> firstRow(static_cast<size_t>(result.width)), secondRow(firstRow.size());
+        // Key only the cropped row, before bilinear filtering to preserve alpha edges.
+        std::vector<uint32_t> keyedRow(keyed ? sw : 0);
         int previousFirst = -1, previousSecond = -1;
         const auto horizontal = [&](int y, std::vector<uint32_t>& row) {
             const auto* input = sourceImage.pixels.data() + static_cast<size_t>(sy + y) * sourceImage.width + sx;
+            if (keyed) {
+                for (int x = 0; x < sw; ++x) {
+                    const auto pixel = input[x];
+                    keyedRow[x] = int((pixel>>16)&255) <= (color ? color->red : 0) &&
+                        int((pixel>>8)&255) <= (color ? color->green : 0) &&
+                        int(pixel&255) <= (color ? color->blue : 0) ? 0 : pixel;
+                }
+                input = keyedRow.data();
+            }
             for (int x = 0; x < result.width; ++x) {
                 const auto& position = xAxis[static_cast<size_t>(x)];
                 row[static_cast<size_t>(x)] = mix(input[position.first], input[position.second], position.weight);
@@ -147,7 +158,7 @@ class BgaRaster {
         const auto bitmapId = clip == chart.bgaClips.end() ? id : bms::assetId(chart,clip->second.bitmapId);
         const auto file = chart.bitmaps.find(bitmapId);
         if (file == chart.bitmaps.end()) return nullptr;
-        const Image* image = source(file->second);
+        const auto image = source(file->second);
         if (!image) return nullptr;
         int sx = 0, sy = 0, sw = image->width, sh = image->height;
         Scaled result; result.width = width_; result.height = height_; result.opaque = image->opaque;
@@ -171,28 +182,48 @@ class BgaRaster {
         }
         const uint64_t bytes = static_cast<uint64_t>(result.width) * result.height * 4;
         if (bytes > scaledLimit) return nullptr;
-        if(blackKey) {
-            Image transparent=*image;transparent.opaque=false;
-            for(auto& pixel:transparent.pixels)if(
-                int((pixel>>16)&255)<=(color?color->red:0) && int((pixel>>8)&255)<=(color?color->green:0) && int(pixel&255)<=(color?color->blue:0))pixel=0;
-            resize(transparent,sx,sy,sw,sh,result);
-            result.opaque = std::all_of(result.pixels.begin(),result.pixels.end(),
-                [](uint32_t pixel) { return (pixel >> 24) == 255; });
-        } else resize(*image,sx,sy,sw,sh,result);
         if (gpuSourceEnabled && !blackKey && image->opaque && clip == chart.bgaClips.end() && sx == 0 && sy == 0 &&
             sw == image->width && sh == image->height && result.x == 0 && result.y == 0 &&
             result.width == width_ && result.height == height_ &&
             static_cast<uint64_t>(image->width) * image->height * 4 * 4 <= bytes) {
-            auto source = std::make_shared<BgaSourceImage>();
-            source->width = image->width; source->height = image->height; source->pixels = image->pixels;
-            result.gpuSource = std::move(source);
+            result.gpuSource = image;
+        } else {
+            resize(*image,sx,sy,sw,sh,result,blackKey,color);
+            if (blackKey) result.opaque = std::all_of(result.pixels.begin(),result.pixels.end(),
+                [](uint32_t pixel) { return (pixel >> 24) == 255; });
         }
         result.lastUsed = ++clock_;
         makeRoom(scaled_, scaledBytes_, static_cast<size_t>(bytes), scaledBudget());
         scaledBytes_ += static_cast<size_t>(bytes);
         return scaled_.emplace(key, std::make_shared<Scaled>(std::move(result))).first->second.get();
     }
+    static void ensureCanvas(Scaled& image) {
+        if (image.gpuSource && image.pixels.empty()) {
+            const auto& src = *image.gpuSource;
+            Scaled complete;
+            complete.width = image.width;
+            complete.height = image.height;
+            resize(src,0,0,src.width,src.height,complete);
+            image.pixels.swap(complete.pixels);
+        }
+    }
 public:
+    // Sample only the rectangles read by CPU HUD painting. The GPU scales the backdrop.
+    static void sampleRegions(const BgaSourceImage& src, int width, int height,
+                              const std::vector<VideoFrameScaler::Region>& regions, uint32_t* target) {
+        if (regions.empty()) return;
+        const auto xs = axis(src.width,width), ys = axis(src.height,height);
+        for (const auto& r : regions) for (int y=r.top; y<r.bottom; ++y) {
+            const auto& v = ys[y];
+            const auto* a = src.pixels.data() + size_t(v.first)*src.width;
+            const auto* b = src.pixels.data() + size_t(v.second)*src.width;
+            auto* out = target + size_t(y)*width;
+            for (int x=r.left; x<r.right; ++x) {
+                const auto& u = xs[x];
+                out[x] = mix(mix(a[u.first],a[u.second],u.weight),mix(b[u.first],b[u.second],u.weight),v.weight);
+            }
+        }
+    }
     // Set once at startup (SOLUTHM_BGA_GPU_SCALE); read by the decode worker.
     inline static bool gpuSourceEnabled = false;
     void reset() { sources_.clear(); scaled_.clear(); sourceBytes_ = scaledBytes_ = 0; width_ = height_ = 0; }
@@ -207,8 +238,9 @@ public:
         if(defined!=chart.bitmapColors.end())opacity=opacity*defined->second.alpha/255;
         if(color)opacity=opacity*color->alpha/255;
         try {
-        const Scaled* image = scaled(chart, imageId, blackKey, color);
+        Scaled* image = scaled(chart, imageId, blackKey, color);
         if (!image) return false;
+        ensureCanvas(*image);
         const int left = std::max(0, image->x), top = std::max(0, image->y);
         const int right = std::min(width_, image->x + image->width), bottom = std::min(height_, image->y + image->height);
         if (left >= right || top >= bottom) return true;

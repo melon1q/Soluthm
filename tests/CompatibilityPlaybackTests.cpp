@@ -10,7 +10,7 @@ static void writeChart(const std::filesystem::path& path,const std::string& text
 struct AudioEngineTestAccess {
     static void clock(AudioEngine& audio,double time){audio.paused_=true;audio.pausedPositionSeconds_=time;audio.running_=true;}
     static std::wstring lastTrigger(AudioEngine& audio){return audio.pendingTriggers_.empty()?L"":audio.pendingTriggers_.back();}
-    static size_t frames(const AudioEngine& audio,const std::wstring& id){const auto it=audio.samples_.find(id);return it==audio.samples_.end()?0:it->second->pcm.size()/2;}
+    static size_t frames(const AudioEngine& audio,const std::wstring& id){const auto it=audio.samples_.find(id);return it==audio.samples_.end()?0:it->second->samples().size()/2;}
     static std::vector<int16_t> mix(AudioEngine& audio,double time,unsigned frames){
         audio.nextFrame_=static_cast<uint64_t>(time*audio.sampleRate_);audio.mixBuffer_.resize(frames*2);
         std::vector<int16_t> out(frames*2);audio.fillBuffer(out.data(),frames);return out;

@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <span>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -14,12 +15,12 @@
 
 // Offline, stereo-linked preparation. No FFT, extra lookahead or allocations are
 // added to the WASAPI callback; the original 1x PCM is copied exactly.
-inline bool stretchPitchPreserving(const std::vector<int16_t>& input, uint32_t sampleRate,
+inline bool stretchPitchPreserving(std::span<const int16_t> input, uint32_t sampleRate,
     double rate, std::vector<int16_t>& output, const std::atomic_bool* cancelled = nullptr) {
     if (!std::isfinite(rate) || rate < 0.1 || rate > 10.0 || !sampleRate || input.size() % 2)
         throw std::invalid_argument("invalid pitch-preserving stretch parameters");
     if (cancelled && cancelled->load()) return false;
-    if (rate == 1.0 || input.empty()) { output = input; return true; }
+    if (rate == 1.0 || input.empty()) { output.assign(input.begin(), input.end()); return true; }
     const size_t frames = input.size()/2;
     const size_t outFrames = static_cast<size_t>(std::llround(frames/rate));
     if (outFrames > std::numeric_limits<size_t>::max()/2) throw std::length_error("stretch output too large");
@@ -27,10 +28,10 @@ inline bool stretchPitchPreserving(const std::vector<int16_t>& input, uint32_t s
     signalsmith::stretch::SignalsmithStretch<float> stretch(0);
     stretch.presetDefault(2, static_cast<float>(sampleRate));
     struct Input {
-        const std::vector<int16_t>& pcm;
+        std::span<const int16_t> pcm;
         size_t offset{};
         struct Channel {
-            const std::vector<int16_t>& pcm;
+            std::span<const int16_t> pcm;
             size_t offset{}; int channel{};
             float operator[](int index) const {
                 const int64_t frame = static_cast<int64_t>(offset) + index;

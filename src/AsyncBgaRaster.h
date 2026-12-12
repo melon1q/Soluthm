@@ -68,7 +68,7 @@ public:
                         auto* image=raster.scaled(*chart_,job.id,job.black,job.colored?&job.color:nullptr);
                         if(image){
                             Scaled completed=std::move(*image);raster.scaled_.clear();raster.scaledBytes_=0;
-                            const auto bytes=completed.pixels.size()*4;
+                            const auto bytes=size_t(completed.width)*completed.height*4;
                             std::unique_lock lock(mutex_);
                             changed_.wait(lock,[&]{return stop_||(ready_.size()<2&&(ready_.empty()||readyBytes_+bytes<=64ull*1024*1024));});
                             if(stop_)break;
@@ -98,7 +98,7 @@ public:
         changed_.notify_all();
         for(auto& item:complete){
             if(item.job.width!=width_||item.job.height!=height_)continue;
-            const auto bytes=item.image.pixels.size()*4;
+            const auto bytes=size_t(item.image.width)*item.image.height*4;
             if(scaled_.contains(item.job.key))continue;
             makeRoom(scaled_,scaledBytes_,bytes,scaledBudget());scaledBytes_+=bytes;item.image.lastUsed=++clock_;
             scaled_.emplace(std::move(item.job.key),std::make_shared<Scaled>(std::move(item.image)));changed=true;
@@ -143,15 +143,17 @@ public:
         const auto& image = entry->second;
         if ((requireOpaque && !image->opaque) || image->x || image->y || image->width != width_ || image->height != height_) return {};
         image->lastUsed = ++clock_;
+        ensureCanvas(*image);
         return {image, image->pixels.data()};
     }
-    // Same eligibility as canvasFrame(), plus an unscaled copy for GPU scaling.
+    // Same eligibility as canvasFrame(), plus a shared original for GPU scaling.
     std::shared_ptr<const BgaSourceImage> gpuSourceFrame(const bms::Chart& chart, const std::wstring& id, bool blackKey) {
         if (id.empty() || blackKey) return {};
         const auto entry = scaled_.find(keyFor(chart,id,blackKey,nullptr));
         if (entry == scaled_.end()) return {};
         const auto& image = entry->second;
         if (!image->opaque || image->x || image->y || image->width != width_ || image->height != height_) return {};
+        image->lastUsed = ++clock_;
         return image->gpuSource;
     }
     bool coversCanvas(const bms::Chart& chart,const std::wstring& id){

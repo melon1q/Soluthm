@@ -1,4 +1,5 @@
 #pragma once
+#include <span>
 
 #include "AudioEffects.h"
 #include "AudioEqualizer.h"
@@ -69,7 +70,7 @@ public:
     double effectSeconds(const std::wstring& effectId) const {
         const auto found = effects_.find(effectId);
         return found == effects_.end() || !found->second || sampleRate_ == 0 ? 0.0 :
-            static_cast<double>(found->second->pcm.size() / channels_) / sampleRate_;
+            static_cast<double>(found->second->samples().size() / channels_) / sampleRate_;
     }
     void setVolumes(int master, int music, int keys, int effects) noexcept;
     void setMusicFadeIn(uint32_t durationMs) noexcept;
@@ -114,7 +115,15 @@ private:
 #ifdef BMS_PERF_DIAGNOSTICS
     std::atomic<uint64_t> emptyPaddingEvents_{}, renderFailures_{};
 #endif
-    struct AudioData { std::vector<int16_t> pcm; };
+    struct AudioData {
+        std::vector<int16_t> pcm;
+        std::shared_ptr<const AudioData> stem;
+        size_t offset{}, length{}; // interleaved samples
+        std::span<const int16_t> samples() const {
+            if (stem) return std::span<const int16_t>(stem->pcm).subspan(offset, length);
+            return pcm;
+        }
+    };
     struct BgmFrame { uint64_t frame{}; std::wstring id; };
     // sampleId points at the voice's key in the song sample map (stable while the song is loaded); a new
     // voice of the same WAV id cuts the older one at its start (LR2 / beatoraja), fading over cutFadeFrames.

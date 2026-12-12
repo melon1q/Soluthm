@@ -133,11 +133,16 @@ struct AudioEngineTestAccess {
         auto sliced = base;
         sliced.bmson = true;
         sliced.sampleSlices[L"slice"] = {L"01", 0, -1};
-        reject(sliced, pcmBytes * 2 - 4, "BMSON slice ignored the PCM budget");
+        reject(sliced, pcmBytes - 4, "BMSON stem ignored the PCM budget");
         sliced.sampleSlices[L"again"] = {L"01", 0, -1};
-        audio.pcmBudget_ = pcmBytes * 2;
+        sliced.sampleSlices[L"tail"] = {L"01", 0.01, -1};
+        audio.pcmBudget_ = pcmBytes;
         require(audio.prepare(sliced, error) && audio.decodedBytes() == pcmBytes && !audio.samples_.contains(L"01") &&
-            audio.samples_.at(L"slice") == audio.samples_.at(L"again"), "BMSON stem was kept or equal slices were copied");
+            audio.samples_.at(L"slice") == audio.samples_.at(L"again"), "BMSON stem ID retained or equal slices copied");
+        const auto full = audio.samples_.at(L"slice")->samples();
+        const auto tail = audio.samples_.at(L"tail")->samples();
+        require(tail.data() == full.data() + 882 && tail.size() + 882 == full.size(),
+            "BMSON tail did not share its stereo sample range");
         auto grouped = base;
         grouped.sampleGroups[L"group"] = {L"01"};
         reject(grouped, pcmBytes * 2 - 4, "sample group ignored the PCM budget");
