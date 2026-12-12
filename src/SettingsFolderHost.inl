@@ -78,7 +78,7 @@ const std::vector<SettingRow>& settingRows() {
 // The same conditions under which the settings window disables a control.
 bool settingRowEnabled(int command) {
     if(command==ID_GPU_LIMIT||command==ID_DIRECT_COMPOSITION)return gCompositionEnabled;
-    if(command==ID_LOW_LATENCY)return gReflexRequested||(gCompositionEnabled&&latency::probeReflex().supported&&
+    if(command==ID_LOW_LATENCY)return gReflexRequested||(gCompositionEnabled&&latency::cachedReflexCapability().supported&&
         gCompositionPresenter.lowLatency().status(latency::Mode::Reflex)!=latency::Status::SessionDisabled);
     return true;
 }

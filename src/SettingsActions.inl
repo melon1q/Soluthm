@@ -271,7 +271,7 @@ void refreshSettingControls(int id) {
     const int value = readSettingValue(id); HWND control = settingControl(id);
     if (id == ID_COMPOSITION) {
         if (gGpuLimitSlider) EnableWindow(gGpuLimitSlider, gCompositionEnabled);
-        if (gLowLatencyChoice) EnableWindow(gLowLatencyChoice, gCompositionEnabled && latency::probeReflex().supported &&
+        if (gLowLatencyChoice) EnableWindow(gLowLatencyChoice, gCompositionEnabled && latency::cachedReflexCapability().supported &&
             gCompositionPresenter.lowLatency().status(latency::Mode::Reflex) != latency::Status::SessionDisabled);
         if (gDirectCompositionChoice) ShowWindow(gDirectCompositionChoice, gCompositionEnabled && gSettingsCategory == 1 ? SW_SHOW : SW_HIDE);
     }

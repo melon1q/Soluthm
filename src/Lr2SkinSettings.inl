@@ -317,6 +317,9 @@ bool needsLr2StartupSetup() {
 
 void syncLr2SkinSettings(const std::wstring& status=L"") {
     if(!gRmlSettingsPage.window())return;
+    // The folder scan and the per-slot skin load are slow (every assigned skin is fully loaded),
+    // so run them only for the skin page; opening that page calls this again.
+    if(gSettingsCategory!=5)return;
     using Options=std::vector<std::pair<std::string,std::string>>;
     ensureLr2SkinsScanned();
     const bool allowed=!gLr2CommandLine&&!gPlaying&&!gShowingResult&&!gLoading;

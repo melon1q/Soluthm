@@ -323,7 +323,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         SendMessageW(gAntialiasChoice, BM_SETCHECK, gNoteAntialias ? BST_CHECKED : BST_UNCHECKED, 0);
         settingsControl(window, L"STATIC", L"저지연 기능", 0, 0, 24, 414, 300, 24);
         gLowLatencyChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_LOW_LATENCY, 24, 442, 330, 160);
-        const auto reflexCapability = latency::probeReflex();
+        const auto reflexCapability = latency::cachedReflexCapability();
         const bool reflexAvailable = reflexCapability.supported && gCompositionEnabled &&
             gCompositionPresenter.lowLatency().status(latency::Mode::Reflex) != latency::Status::SessionDisabled;
         for (const wchar_t* name : {L"끔", L"NVIDIA Reflex"}) SendMessageW(gLowLatencyChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));

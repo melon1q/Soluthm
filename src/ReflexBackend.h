@@ -129,3 +129,10 @@ public:
 inline Capability probeReflex() noexcept { return {}; }
 }
 #endif
+namespace latency {
+// probeReflex() creates a D3D11 device and loads NVAPI (slow); the GPU does not change while running.
+inline Capability cachedReflexCapability() noexcept {
+    static const Capability capability = probeReflex();
+    return capability;
+}
+}

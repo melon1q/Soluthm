@@ -111,7 +111,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     }
     gRmlSettingsPage.setEnabled("gpu-limit",snapshot.at(ID_COMPOSITION)!=0);
     gRmlSettingsPage.setEnabled("direct-composition",gCompositionEnabled);
-    const bool reflexAvailable=latency::probeReflex().supported && gCompositionEnabled &&
+    const bool reflexAvailable=latency::cachedReflexCapability().supported && gCompositionEnabled &&
         gCompositionPresenter.lowLatency().status(latency::Mode::Reflex)!=latency::Status::SessionDisabled;
     gRmlSettingsPage.setEnabled("low-latency",reflexAvailable || gReflexRequested);
     for(int option=0;option<2;++option)gRmlSettingsPage.setClass("low-latency:"+std::to_string(option),"disabled",!(reflexAvailable || gReflexRequested));
