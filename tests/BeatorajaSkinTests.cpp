@@ -616,6 +616,13 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
         check(beatorajaOption(cleared, 90) == true && beatorajaOption(cleared, 91) == false, "clear option");
         check(beatorajaOption(cleared, 301) == true && beatorajaOption(cleared, 300) == false, "rank option");
         check(beatorajaOption(BeatorajaPlayState{}, 90) == false, "clear option is off outside the result screen");
+        BeatorajaPlayState cover;
+        cover.adjustingCover = true; cover.cover = 20; cover.lift = -30;
+        check(beatorajaOption(cover, 270) == true && beatorajaOption(cover, 271) == true &&
+              beatorajaOption(cover, 272) == true && beatorajaOption(cover, 273) == false, "play cover options");
+        check(std::string_view(beatoraja::numberBinding(316, ScreenKind::Play)) == "play.laneCoverFull" &&
+              std::string_view(beatoraja::numberBinding(313, ScreenKind::Play)) == "play.durationGreen",
+              "IIDX cover and green number refs");
         // beatoraja gauge types 0 assist easy .. 5 hazard: 42 groove, 43 hard family, 1046 EX-style gauges.
         for (int type = 0; type <= 5; ++type) {
             BeatorajaPlayState gauge; gauge.gaugeType = type;

@@ -1,33 +1,34 @@
-void drawIidxSpeedNumbers(HDC dc, const bms::Chart& chart, int height, int top, int judgeY,
-    int baseJudgeY, int coverSetting, double pixelsPerSecond, double drawNow, bool reverse) {
-    const int baseY = bms::optionJudgeLine(gChartOptions, gPlayhead, baseJudgeY, height);
-    const double fullLane = reverse ? height - baseY : std::max(0, baseY - top);
-    const double liftedLane = reverse ? height - judgeY : std::max(0, judgeY - top);
-    const double scrollRate = gHiSpeedFix == bms::HiSpeedFix::Constant ? 1.0 : bms::scrollRateAt(chart, drawNow);
-    // Reverse notes approach from below, beyond the reach of the lane covers.
-    const double sudden = reverse ? 0 : liftedLane * coverSetting / 100.0;
-    const double hidden = reverse ? 0 : liftedLane * gLaneHiddenPercent / 100.0;
-    const auto numbers = bms::iidxSpeedNumbers(fullLane, liftedLane, sudden, hidden,
-        pixelsPerSecond * scrollRate * playbackTimingScale());
-    const int column = ui(112), padding = ui(8);
-    const int width = (numbers.lift > 0 ? 3 : 2) * column + 2 * padding;
-    const int left = (gWindowWidth - width) / 2;
-    const RECT panel{left, ui(10), left + width, ui(36)};
+void drawIidxCoverNumbers(HDC dc, const bms::IidxSpeedNumbers& numbers, int white, RECT cover, bool bottomCover,
+    const soluthm::skin::lr2::FrameScale* upscale = nullptr) {
+    if (upscale) {
+        const double sx = upscale->outputWidth / double(upscale->width);
+        const double sy = upscale->outputHeight / double(upscale->height);
+        const auto x = [&](int value) { return std::lround(upscale->x + sx * value); };
+        const auto y = [&](int value) { return std::lround(upscale->y + sy * value); };
+        cover = {x(cover.left), y(cover.top), x(cover.right), y(cover.bottom)};
+    }
+    const int width = std::min<int>(ui(130), cover.right - cover.left);
+    if (width <= 0) return;
+    const int height = ui(22);
+    const int left = (cover.left + cover.right - width) / 2;
+    const int top = std::clamp(bottomCover ? int(cover.top) : std::max<int>(cover.top, cover.bottom - height),
+        0, std::max(0, gWindowHeight - height));
+    const RECT panel{left, top, left + width, top + height};
     const COLORREF background = RGB(12, 16, 22);
     if (gGpuFrame)
         gCompositionPresenter.rectangle(float(panel.left), float(panel.top), float(panel.right), float(panel.bottom), background);
     else
         fillRect(dc, panel, background);
     const auto label = [&](int index, const std::wstring& text, COLORREF color) {
-        const int x = left + padding + index * column;
-        const RECT bounds{x, panel.top, x + column, panel.bottom};
+        const int column = width / 2;
+        const int x = left + index * column;
+        const RECT bounds{x, panel.top, x + column - ui(6), panel.bottom};
         if (gGpuFrame && gTextRaster.draw(nullptr, gBackBufferWidth, gBackBufferHeight, text, bounds,
-            gPlaySmallFont, color, 1.0, drawLeftTextBody, false, queueGpuTextOverSkin)) return;
-        drawLeftTextBody(dc, text, bounds, gPlaySmallFont, color);
+            gPlaySmallFont, color, 1.0, drawRightTextBody, false, queueGpuTextOverSkin)) return;
+        drawRightTextBody(dc, text, bounds, gPlaySmallFont, color);
     };
-    label(0, L"GREEN  " + (numbers.green ? std::to_wstring(*numbers.green) : L"\x2014"), RGB(126, 232, 141));
-    label(1, L"WHITE  " + std::to_wstring(numbers.white), RGB(248, 250, 252));
-    if (numbers.lift > 0) label(2, L"LIFT  " + std::to_wstring(numbers.lift), RGB(248, 250, 252));
+    label(0, numbers.green ? std::to_wstring(*numbers.green) : L"\x2014", RGB(126, 232, 141));
+    label(1, std::to_wstring(white), RGB(248, 250, 252));
 }
 
 void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
@@ -140,15 +141,32 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         }
     }
 #endif
-    const int judgeY=bms::optionJudgeLine(gChartOptions,gPlayhead,normalJudgeY,canvasHeight);
+    const int baseJudgeY = lr2Play ? normalJudgeY : beatorajaPlay ? beatorajaBaseJudgeY : judgementLineY(canvasHeight, 0);
+    const int lr2Lift = lr2Play ? ui(std::min(0,gJudgeLineOffset)) : 0;
+    const int judgeY=bms::optionJudgeLine(gChartOptions,gPlayhead,normalJudgeY+lr2Lift,canvasHeight);
+    const int unliftedY=bms::optionJudgeLine(gChartOptions,gPlayhead,baseJudgeY,canvasHeight);
     const bool reverse=gChartOptions.crazy.contains(L"reverse");
     const int coverSetting=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
     const auto noteY=[&](double distance){return judgeY+(reverse?distance:-distance);};
     const int fieldBottom=reverse?canvasHeight:(beatorajaPlay?std::max(top,judgeY):judgeY+ui(38));
+    const double pixelsPerSecond = playScrollPixelsPerSecond(chart, canvasHeight);
+    const double drawNow = bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale());
+    const double fullLane = reverse ? canvasHeight - unliftedY : std::max(0, unliftedY - top);
+    const double liftedLane = reverse ? canvasHeight - judgeY : std::max(0, judgeY - top);
+    const double suddenPixels = reverse ? 0 : liftedLane * coverSetting / 100.0;
+    const double hiddenPixels = reverse ? 0 : liftedLane * gLaneHiddenPercent / 100.0;
+    const double screenSpeed = speedNumberScrollRate(chart, pixelsPerSecond, drawNow);
+    const auto speedNumbers = bms::iidxSpeedNumbers(fullLane, liftedLane, suddenPixels, hiddenPixels, screenSpeed);
     if(lr2Play)fillRect(dc,client,RGB(0,0,0));
     else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth, nullptr, layout.totalWidth()); }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(beatorajaPlay&&!gGpuFrame)drawAppliedSkinDc(dc,soluthm::skin::SkinDrawPass::BeforeNotes);
+    if(beatorajaPlay) {
+        gBeatorajaSpeedNumbers = speedNumbers;
+        const double uncovered = std::max(0.0, liftedLane - hiddenPixels);
+        gBeatorajaDurationWithoutCoverMs = screenSpeed > 0 ? uncovered / screenSpeed * 1000 : 0;
+        gBeatorajaDurationMs = screenSpeed > 0 ? std::max(0.0, uncovered - suddenPixels) / screenSpeed * 1000 : 0;
+        if(!gGpuFrame)drawAppliedSkinDc(dc,soluthm::skin::SkinDrawPass::BeforeNotes);
+    }
 #endif
     if (!lr2Play && !beatorajaPlay && dc == gBackBufferDc && gBackBufferPixels) {
         BMS_PERF_SCOPE(beamsMs);
@@ -176,8 +194,6 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     }
     }
 
-    const double pixelsPerSecond = playScrollPixelsPerSecond(chart, canvasHeight);
-    const double drawNow = bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale());
     const double scrollPosition = playScrollPosition(chart, drawNow);
     const double visibleBehind = 42.0 * renderScale / std::max(0.001,std::abs(pixelsPerSecond));
     const int tallestNote=beatorajaPlay?*std::max_element(beatorajaNoteHeight.begin(),beatorajaNoteHeight.end()):defaultNoteHeight;
@@ -185,15 +201,6 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const double firstVisiblePosition = scrollPosition - visibleBehind - 0.01;
     const double lastVisiblePosition = scrollPosition + visibleAhead;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(beatorajaPlay) {
-        // Beatoraja duration / green number (312/313, 1312-1327) and lift (314), read by captureSoluthmSkinData.
-        const double laneLength=std::abs(judgeY-top);
-        gBeatorajaUncovered=1-std::clamp(gLaneCoverPercent,0,100)/100.;
-        if(const double rate=(playScrollPosition(chart,gPlayhead+.001)-scrollPosition)*1000*pixelsPerSecond;rate>0)
-            gBeatorajaDurationMs=noteTransitMs(laneLength*gBeatorajaUncovered,rate/1000);
-        const double fullLane=std::abs(beatorajaBaseJudgeY-top);
-        gBeatorajaLiftPermille=fullLane>0?static_cast<int>(std::lround(std::clamp((beatorajaBaseJudgeY-judgeY)/fullLane,0.,1.)*1000)):0;
-    }
     if(lr2Play) {
         auto& state=gLr2Play;
         auto& frame=state.frame;
@@ -276,12 +283,11 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.poorBga=gPlayhead<gMissBgaUntil;
         frame.fastSlow=state.fastSlow;
         frame.fastCount=state.fastCount;frame.slowCount=state.slowCount;
-        // Green number: the time a note takes across the uncovered lane, 600 per second (LR2HelperG: 1200 for
-        // 2000 ms). The rate is how fast the notes scroll now; during a stop the last value stays.
-        if(const double rate=(playScrollPosition(chart,gPlayhead+.001)-scrollPosition)*1000*pixelsPerSecond;rate>0) {
-            const double lane=std::abs(judgeY-top)*(1-std::clamp(frame.laneCover,0,100)/100.);
-            frame.greenNumber=static_cast<int>(std::lround(noteTransitMs(lane,rate/1000)*.6));
-        }
+        frame.greenNumber=speedNumbers.green;
+        frame.whiteNumber=speedNumbers.white;
+        frame.liftActive=speedNumbers.lift>0;
+        frame.hiddenCover=gLaneHiddenPercent>0;
+        frame.adjustingCover=gControls.modifierHeld()&&!gPaused;
         frame.replay=replaying();
         frame.judgeLineOffset=float(judgeY-normalJudgeY);
         frame.hasLongNotes=state.hasLongNotes;
@@ -859,9 +865,34 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}
     if(lr2Play||beatorajaPlay)gCompositionPresenter.markFrameForegroundBoundary();
     if(upscale)gCompositionPresenter.markOutputOverlayBoundary();
-    const int baseJudgeY = lr2Play ? normalJudgeY : beatorajaPlay ? beatorajaBaseJudgeY : judgementLineY(canvasHeight, 0);
-    drawIidxSpeedNumbers(dc, chart, canvasHeight, top, judgeY, baseJudgeY, coverSetting,
-        pixelsPerSecond, drawNow, reverse);
+    if (!gPaused && !reverse) {
+        bool skinShowsSuddenNumbers=false,skinShowsLiftNumbers=false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if(lr2Play)skinShowsSuddenNumbers=gLr2PlayScene->hasCoverNumbers();
+        if(beatorajaPlay) {
+            skinShowsSuddenNumbers=gSkinApplication.hasBeatorajaCoverNumbers(false);
+            skinShowsLiftNumbers=gSkinApplication.hasBeatorajaCoverNumbers(true);
+        }
+#endif
+        const bool showSudden = !skinShowsSuddenNumbers && (coverSetting > 0 || (speedNumbers.lift == 0 && gControls.modifierHeld()));
+        const bool showLift = !skinShowsLiftNumbers && speedNumbers.lift > 0;
+        if (showSudden || showLift) {
+            const int decks = layout.players;
+            for (int deck = 0; deck < decks; ++deck) {
+                int left = canvasWidth, right = 0;
+                const int first = deck * 8, last = decks == 2 ? first + 8 : layout.laneCount();
+                for (int lane = first; lane < last; ++lane) {
+                    if (layout.width(lane) <= 0) continue;
+                    left = std::min(left, layout.left(lane));
+                    right = std::max(right, layout.right(lane));
+                }
+                if (showSudden) drawIidxCoverNumbers(dc, speedNumbers, speedNumbers.white,
+                    {left, top, right, top + static_cast<LONG>(suddenPixels)}, false, upscale);
+                if (showLift) drawIidxCoverNumbers(dc, speedNumbers, speedNumbers.lift,
+                    {left, judgeY, right, unliftedY}, true, upscale);
+            }
+        }
+    }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gPractice.enabled&&beatorajaPlayfieldActive()){ // setup and runs alike, as beatoraja
         RECT area=practicePanelViewport();

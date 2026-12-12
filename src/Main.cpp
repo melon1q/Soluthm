@@ -1113,13 +1113,9 @@ template<std::size_t N> void countBeatorajaBucket(std::vector<std::array<int,N>>
     ++buckets[bucket][index];
 }
 int gBeatorajaJudgeOffsetMs=0;
-double gBeatorajaDurationMs=0,gBeatorajaUncovered=1;int gBeatorajaLiftPermille=0;
+double gBeatorajaDurationMs=0,gBeatorajaDurationWithoutCoverMs=0;
+bms::IidxSpeedNumbers gBeatorajaSpeedNumbers;
 double playbackTimingScale();
-// Time a note takes across `lanePixels` at `pixelsPerMs` of scroll, in song milliseconds. LR2's green
-// number is this x 0.6 (600 per second).
-double noteTransitMs(double lanePixels,double pixelsPerMs) {
-    return pixelsPerMs>0?lanePixels/pixelsPerMs/std::max(.01,playbackTimingScale()):0;
-}
 std::chrono::steady_clock::time_point gSkinJudgementAt{};
 int gSkinJudgementMode=-1,gSkinComboMode=-1;
 constexpr int ID_SKIN_JUDGEMENT_MODE=1050,ID_SKIN_COMBO_MODE=1051;
@@ -1152,6 +1148,11 @@ int judgementLineY(int height, int offset = gJudgeLineOffset) {
     const int upper = ui(40);
     const int lower = std::max(upper, height - ui(112));
     return std::clamp(nominal + ui(offset), upper, lower);
+}
+
+double speedNumberScrollRate(const bms::Chart& chart, double pixelsPerSecond, double drawNow) {
+    const double scrollRate = gHiSpeedFix == bms::HiSpeedFix::Constant ? 1.0 : bms::scrollRateAt(chart, drawNow);
+    return pixelsPerSecond * scrollRate * playbackTimingScale();
 }
 
 bool keyGuideVisible(double playhead) {
@@ -5841,18 +5842,21 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     // Speed, cover, lift, judge timing.
     const double speed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
     set(BindingId::PlayHiSpeed,std::floor(speed));set(BindingId::PlayHiSpeedDecimal,std::fmod(std::floor(speed*100+1e-6),100.));
-    set(BindingId::PlayLaneCover,std::clamp(gLaneCoverPercent,0,100)*10);
+    const int cover=std::clamp(std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0),0,100);
+    set(BindingId::PlayLaneCover,cover*10);
+    set(BindingId::PlayLaneCoverFull,gBeatorajaSpeedNumbers.white);
     set(BindingId::PlayHidden,std::clamp(gLaneHiddenPercent,0,100)*10);
-    set(BindingId::PlayLift,gBeatorajaLiftPermille);
+    set(BindingId::PlayLift,gBeatorajaSpeedNumbers.lift);
     set(BindingId::PlayJudgeTiming,gTimingOffsets.judgeMs);
     // Duration (white) and green number at the current, main, min and max BPM, with and without the cover.
     const double mainBpm=chartTempoSummary(chart).mainBpm;
     set(BindingId::PlayMainBpm,mainBpm);
     captureBeatorajaGraphs(provider,chart,mainBpm);
     provider.setBeatorajaRecentJudges(gBeatorajaRecentJudges);
-    const double coverOn=gBeatorajaDurationMs,coverOff=gBeatorajaUncovered>0.001?gBeatorajaDurationMs/gBeatorajaUncovered:gBeatorajaDurationMs;
-    set(BindingId::PlayDuration,coverOn);set(BindingId::PlayDurationGreen,coverOn*.6);
-    const auto atBpm=[&](double duration,double target){return target>0?duration*bpm/target:duration;};
+    const double coverOn=gBeatorajaDurationMs,coverOff=gBeatorajaDurationWithoutCoverMs;
+    set(BindingId::PlayDuration,coverOn);
+    if(gBeatorajaSpeedNumbers.green)set(BindingId::PlayDurationGreen,*gBeatorajaSpeedNumbers.green);
+    const auto atBpm=[&](double duration,double target){return gHiSpeedFix!=bms::HiSpeedFix::Constant && target>0?duration*bpm/target:duration;};
     const std::array<double,4> bpms{bpm,mainBpm,minBpm,maxBpm};
     for(std::size_t i=0;i<bpms.size();++i){
         const auto base=static_cast<int>(BindingId::PlayDurationRef1312)+static_cast<int>(i)*4;
@@ -5901,7 +5905,6 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     provider.setBeatorajaRate(BeatorajaRate::BestNow,maxEx>0?bestEx.value_or(0)*progress/maxEx:0);
     provider.setBeatorajaRate(BeatorajaRate::Target,maxEx>0?target/maxEx:0);
     provider.setBeatorajaRate(BeatorajaRate::TargetNow,maxEx>0?target*progress/maxEx:0);
-    const int cover=std::clamp(std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0),0,100);
     provider.setBeatorajaRate(BeatorajaRate::Cover1,cover/100.);
     provider.setBeatorajaRate(BeatorajaRate::Cover2,cover/100.);
     // Note counts by kind, once per chart.
@@ -5994,7 +5997,9 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.autoplay=gAutoplay;state.paused=gPaused;state.replay=replaying();
                 state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();state.bgaEnabled=bgaShownBrightness()>0;
                 state.longNotes=chart.catalogSummary.hasLongNotes;state.gauge=gGrooveGauge.value();state.border=gGrooveGauge.chartBorder();
-                state.cover=gLaneCoverPercent;state.hidden=gLaneHiddenPercent;
+                state.cover=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
+                state.hidden=gLaneHiddenPercent;
+                state.adjustingCover=gControls.modifierHeld()&&!gPaused;
                 state.lift=std::min(0,gJudgeLineOffset); // LIFT only raises, like the note judge line
                 state.timing=gTimingHint;
                 state.loaded=gPlaying&&!gPlaybackLoad.preparing();

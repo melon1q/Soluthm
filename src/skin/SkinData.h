@@ -36,7 +36,7 @@ enum class BindingId : std::uint8_t {
     PlayHiSpeedDecimal, PlayDuration, PlayDurationGreen, PlayDurationRef1312, PlayDurationRef1313, PlayDurationRef1314,
     PlayDurationRef1315, PlayDurationRef1316, PlayDurationRef1317, PlayDurationRef1318, PlayDurationRef1319, PlayDurationRef1320,
     PlayDurationRef1321, PlayDurationRef1322, PlayDurationRef1323, PlayDurationRef1324, PlayDurationRef1325, PlayDurationRef1326,
-    PlayDurationRef1327, PlayLaneCover, PlayLift, PlayHidden, PlayJudgeTiming, PlayMainBpm,
+    PlayDurationRef1327, PlayLaneCover, PlayLaneCoverFull, PlayLift, PlayHidden, PlayJudgeTiming, PlayMainBpm,
     PlayGaugeDecimal, PlayRate, PlayRateDecimal, PlayEarlyPerfect, PlayLatePerfect, PlayEarlyGreat,
     PlayLateGreat, PlayEarlyGood, PlayLateGood, PlayEarlyBad, PlayLateBad, PlayEarlyPoor,
     PlayLatePoor, PlayMiss, PlayEarlyMiss, PlayLateMiss, PlayTotalEarly, PlayTotalLate, PlayComboBreak, PlayPoorMiss, PlayBadPoorMiss,
@@ -62,7 +62,7 @@ struct BeatorajaPlayState {
     bool resultCleared{};
     // Play state for beatoraja ops: loading done (80/81), BPM change (176/177), practice (1080), judge rank
     // (180 very hard .. 184 very easy as 0..4), current 1P rank (200-207 as 0..7) and judged grades (2241-2246 bits).
-    bool loaded=true,bpmChange{},practice{};
+    bool loaded=true,bpmChange{},practice{},adjustingCover{};
     int judgeRank=-1,playRank=-1,judgeExists{};
     // Select screen: the highlighted bar's type (BeatorajaSelectBar::type, -1 elsewhere) and its lamp (0..10).
     int selectBar=-1,selectLamp=-1,selectPanel{},selectReplaySlot=-1;

@@ -67,7 +67,7 @@ bool signedDifference(int id) {return id==109||id==152||id==153||id==154||id==17
 // scores with their differences, the next rank, load progress, FAST/SLOW, combo breaks and the green number.
 bool playOnlyNumber(int id) {
     return id==12||id==73||id==77||(id>=80&&id<=84)||id==96||id==109||id==121||id==150||(id>=152&&id<=154)||id==165||
-        (id>=210&&id<=212)||id==214||id==216||id==302;
+        (id>=210&&id<=212)||id==214||id==216||id==302||id==303;
 }
 // MY BEST target numbers and the previous min BP, which depend on the record.
 bool resultTargetNumber(int id) {return (id>=120&&id<=123)||id==125||id==126||(id>=130&&id<=134)||id==176;}
@@ -262,7 +262,7 @@ struct PreviewScene::Impl {
     std::size_t outputLayerStart{};
     float outputBgaWidth{},outputBgaHeight{};
     float bgaBoxWidth{},bgaBoxHeight{};
-    bool hasBga{},hasLaneCover{},hasMouseCursor{};
+    bool hasBga{},hasLaneCover{},hasMouseCursor{},hasGreenNumber{},hasWhiteNumber{};
     bool flipsResult{},disablesBga{};
     std::optional<ScreenData> screen;
     ComPtr<ID2D1SolidColorBrush> textBrush;
@@ -384,6 +384,7 @@ int PreviewScene::outputBgaCanvasSize(const FrameScale& scale) const noexcept {
     return int(std::ceil(std::clamp(pixels,1.f,1080.f)));
 }
 bool PreviewScene::hasLaneCover() const noexcept {return impl_->hasLaneCover;}
+bool PreviewScene::hasCoverNumbers() const noexcept {return impl_->hasGreenNumber&&impl_->hasWhiteNumber;}
 bool PreviewScene::hasMouseCursor() const noexcept {return impl_->hasMouseCursor;}
 bool PreviewScene::flipsResult() const noexcept {return impl_->flipsResult;}
 bool PreviewScene::disablesBga() const noexcept {return impl_->disablesBga;}
@@ -525,7 +526,12 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 173: return hasLongNotes;
         case 176: return minBpm==maxBpm;
         case 177: return minBpm!=maxBpm;
-        case 270: return false;
+        case 270: case 272: return adjustingCover;
+        case 273: return keys>=10 && adjustingCover;
+        case 274: return laneCover>0;
+        case 275: return keys>=10 && laneCover>0;
+        case 276: return liftActive || hiddenCover;
+        case 277: return keys>=10 && (liftActive || hiddenCover);
     }
     return std::nullopt;
 }
@@ -877,7 +883,8 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
             case 12: return judgeTiming;
             // The record's best EX rate, as the select screen's 73.
             case 73: return bestExScore&&noteCount>0?std::optional(static_cast<int>(100LL*(*bestExScore)/(2LL*noteCount))):std::nullopt;
-            case 302: return greenNumber>0?std::optional(greenNumber):std::nullopt;
+            case 302: return greenNumber;
+            case 303: return whiteNumber;
             // Neither early nor late shows nothing.
             case 210: case 211: return fastSlow[id-210]?std::optional(fastSlow[id-210]):std::nullopt;
             case 77: return playCount;
@@ -1386,6 +1393,10 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             (source.kind==LayerKind::BarLevel?next->barLevels:next->barRanks)[static_cast<std::size_t>(source.values[0])]=next->layers.size();
         if(source.kind==LayerKind::BarFlash)next->barFlashes.push_back(next->layers.size());
         if(play&&source.kind==LayerKind::Slider&&(source.parameters[2]==4||source.parameters[2]==5))next->hasLaneCover=true;
+        if(play&&source.kind==LayerKind::Number) {
+            next->hasGreenNumber |= source.parameters[0]==302;
+            next->hasWhiteNumber |= source.parameters[0]==303;
+        }
         if(source.kind==LayerKind::MouseCursor)next->hasMouseCursor=true;
         next->layers.push_back({*image,std::move(source),*grid,{}});
         next->layers.back().transparent=transparent;

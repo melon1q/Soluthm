@@ -2083,6 +2083,9 @@ int wmain(int argc,wchar_t** argv) try {
         require(!*play.option(247)&&*play.option(248)&&!*play.option(267)&&*play.option(268),"POOR BGA after a miss");
         for(const int id:{44,45,250,258,260})require(play.option(id)&&!*play.option(id),"there is no 2P gauge");
         play.noteCount=100;play.exScore=90;play.bestExScore=150;play.greenNumber=312;
+        play.whiteNumber=180;play.laneCover=20;play.liftActive=true;play.adjustingCover=true;
+        require(play.number(303)==180&&play.number(14)==200&&play.option(270)==true&&play.option(272)==true&&
+            play.option(274)==true&&play.option(276)==true&&play.option(275)==false,"cover numbers and adjustment options");
         require(play.number(73)==75&&play.number(302)==312&&play.number(109)==90-112&&play.number(109)==play.number(154),
             "record rate, green number and the next rank");
         require(!PlayFrame{}.number(73)&&!PlayFrame{}.number(302)&&!PlayFrame{}.number(109),"unknown ones stay blank");

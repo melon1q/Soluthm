@@ -95,8 +95,10 @@ struct PlayFrame {
     int fastCount{},slowCount{};
     // The miss picture of the BGA is up (options 248/268; 247/267 while it is not).
     bool poorBga{};
-    // Number 302, the green number: how long a note stays visible, 600 per second; 0 when unknown.
-    int greenNumber{};
+    // LR2HelperG numbers 302/303. A stopped scroll has no green number.
+    std::optional<int> greenNumber;
+    int whiteNumber{};
+    bool adjustingCover{}, liftActive{}, hiddenCover{};
     // Cell of a play-screen button, or nothing for one this player does not understand.
     std::optional<int> buttonState(int id) const noexcept;
     ID2D1Bitmap* bga{};
@@ -326,6 +328,7 @@ public:
     int outputBgaCanvasSize(const FrameScale& scale) const noexcept;
     // The skin draws the lane cover itself (play slider 4 or 5), so the player's own cover stays off.
     bool hasLaneCover() const noexcept;
+    bool hasCoverNumbers() const noexcept;
     // Play #FLIPRESULT: the result screen takes its flipped side. #NOBGA: no BGA is drawn.
     bool flipsResult() const noexcept;
     bool disablesBga() const noexcept;

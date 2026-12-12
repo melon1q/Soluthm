@@ -447,7 +447,23 @@ bool presentLr2PlayLeadIn(int width,int height) {
  // The values the song starts with, so the loading screen does not show zeroes.
  frame.hiSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
  frame.gauge=gGrooveGauge.value();
- if(gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size()))frame.bpm=gCharts[gActiveChartIndex].initialBpm;
+ if(gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())) {
+  const auto& chart=gCharts[gActiveChartIndex];
+  frame.bpm=chart.initialBpm;
+  const auto lanes=gLr2PlayScene->playLanes(width,height);
+  if(lanes && !gChartOptions.crazy.contains(L"reverse")) {
+   const int base=bms::optionJudgeLine(gChartOptions,0,(*lanes)[0].noteBottom,height);
+   const int judge=bms::optionJudgeLine(gChartOptions,0,(*lanes)[0].noteBottom+ui(std::min(0,gJudgeLineOffset)),height);
+   const auto numbers=bms::iidxSpeedNumbers(base,judge,judge*frame.laneCover/100.0,judge*gLaneHiddenPercent/100.0,
+       speedNumberScrollRate(chart,playScrollPixelsPerSecond(chart,height),0));
+   frame.greenNumber=numbers.green;
+   frame.whiteNumber=numbers.white;
+   frame.liftActive=numbers.lift>0;
+   frame.hiddenCover=gLaneHiddenPercent>0;
+   frame.adjustingCover=gControls.modifierHeld();
+   frame.judgeLineOffset=float(judge-(*lanes)[0].noteBottom);
+  }
+ }
  if(!presentLr2Screen(*gLr2PlayScene,lead.sceneAge,width,height,nullptr,{},&frame)) {
   state.leadInFailed=true;
   return false;

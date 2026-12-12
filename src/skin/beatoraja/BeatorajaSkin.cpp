@@ -819,6 +819,7 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 1327: return "play.duration1327";
     case 14: return "play.laneCover";
     case 314: return "play.lift";
+    case 316: return "play.laneCoverFull";
     case 315: return "play.hidden";
     case 12: return "play.judgeTiming";
     case 92: return "play.mainBpm";

@@ -73,7 +73,7 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 193:value=state.banner;break;
     case 194:value=!state.backBmp;break;
     case 195:value=state.backBmp;break;
-    case 270:value=false;break; // lane cover being changed
+    case 270:value=state.adjustingCover;break;
     case 290:value=false;break; // course mode
     case 400:value=false;break; // constant (no hi-speed change) option
     case 1080:value=state.practice;break;
@@ -189,6 +189,7 @@ constexpr BindingDefinition definitions[]{
     {BindingId::PlayDurationRef1326,"play.duration1326",BindingType::Integer,2},
     {BindingId::PlayDurationRef1327,"play.duration1327",BindingType::Integer,2},
     {BindingId::PlayLaneCover,"play.laneCover",BindingType::Integer,2},
+    {BindingId::PlayLaneCoverFull,"play.laneCoverFull",BindingType::Integer,2},
     {BindingId::PlayLift,"play.lift",BindingType::Integer,2},
     {BindingId::PlayHidden,"play.hidden",BindingType::Integer,2},
     {BindingId::PlayJudgeTiming,"play.judgeTiming",BindingType::Integer,2},
