@@ -8,7 +8,7 @@ h3 { font-size: 14px; font-weight: normal; color: #b6b6b6; margin: 22px 0 4px; p
 .sidebar { width: 106px; height: 100%; box-sizing: border-box; padding: 8px 0; background-color: #0b0b0b; border-right: 1px #343434; flex-shrink: 0; overflow-y: auto; }
 .content { flex-grow: 1; min-width: 0; height: 100%; box-sizing: border-box; padding: 14px 16px 16px; overflow-y: auto; }
 
-button, select, input[type=text] { display: block; box-sizing: border-box; tab-index: auto; color: #ededed; background-color: #1c1c1c; border: 1px #505050; font-size: 14px; }
+button, select, input[type=text], input[type=password] { display: block; box-sizing: border-box; tab-index: auto; color: #ededed; background-color: #1c1c1c; border: 1px #505050; font-size: 14px; }
 button { padding: 7px 12px; }
 button:disabled, .seg button.disabled, select:disabled, input:disabled { opacity: 0.45; }
 .sidebar button { width: 100%; text-align: left; margin: 0; padding: 8px 12px; background-color: transparent; border-color: transparent; font-size: 15px; }
@@ -28,7 +28,7 @@ button:disabled, .seg button.disabled, select:disabled, input:disabled { opacity
 .actions { display: flex; flex-wrap: wrap; margin-top: 8px; }
 .actions button { margin: 0 8px 8px 0; }
 
-select, input[type=text] { width: 100%; height: 32px; padding: 5px 8px; }
+select, input[type=text], input[type=password] { width: 100%; height: 32px; padding: 5px 8px; }
 select selectbox { max-height: 200px; overflow-y: auto; background-color: #1c1c1c; border: 1px #686868; z-index: 20; }
 select option { display: block; padding: 6px 8px; }
 input[type=range] { display: block; height: 24px; flex-grow: 1; min-width: 0; border: 1px transparent; box-sizing: border-box; }

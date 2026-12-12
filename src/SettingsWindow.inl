@@ -71,7 +71,7 @@ void hideRmlSettingsPage();
 void refreshAllNativeSettings();
 void selectSettingsCategory(int category) {
     if (gCapturingBindings) cancelKeyBindingCapture();
-    gSettingsCategory = std::clamp(category, 0, 6);
+    gSettingsCategory = std::clamp(category, 0, 7); // 7: Player, a page only the new settings screen has
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gSettingsCategory==5)gLr2SkinsScanned=false;
 #endif
@@ -79,6 +79,7 @@ void selectSettingsCategory(int category) {
     // Prepare the migrated page before replacing the visible native surface.
     if (showRmlSettingsPage()) return;
     hideRmlSettingsPage();
+    if (gSettingsCategory == 7) gSettingsCategory = 4; // the native settings have no Player page
     fitNativeSettingsWidth(gSettingsWindow);
     ShowWindow(gSettingsBody, SW_SHOW);
     for (const auto& [control, group] : gSettingsControlCategory)
@@ -145,6 +146,7 @@ std::wstring hudTextYOffsetLabel(int offset) {
 #include "SettingsLocalization.inl"
 #include "Lr2SkinSettings.inl"
 #include "DifficultyTableSettings.inl"
+#include "PlayerSettings.inl"
 #include "SkinSelectScreen.inl"
 #include "KeyConfigScreen.inl"
 #include "SettingsRmlPage.inl"
@@ -178,11 +180,14 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
                 return 0;
             }
             const auto tableUrl = gRmlSettingsPage.value("table-url");
+            const auto irServer = gRmlSettingsPage.value("ir-server"), irAlias = gRmlSettingsPage.value("ir-alias");
             gRmlSettingsPage.close();
             gRmlSettingsPageActive = false;
             selectSettingsCategory(gSettingsCategory);
             if (gRmlSettingsPageActive) {
                 gRmlSettingsPage.setValue("table-url", tableUrl);
+                gRmlSettingsPage.setValue("ir-server", irServer);
+                gRmlSettingsPage.setValue("ir-alias", irAlias);
                 gRmlSettingsPage.focus("settings-language");
             }
             return 0;

@@ -472,7 +472,7 @@ HWND gSubpixelChoice{}, gAntialiasChoice{}, gLowLatencyChoice{};
 bool gNoteSubpixel = true, gNoteAntialias = true;
 bool gReflexRequested = false;
 bool gLatencyInputPump = false;
-std::array<HWND, 7> gCategoryButtons{};
+std::array<HWND, 8> gCategoryButtons{}; // the 8th, Player, exists only in the new settings screen
 std::array<HWND, 4> gVolumeSliders{}, gVolumeValues{};
 std::unordered_map<HWND, int> gSettingsControlCategory;
 std::unordered_map<HWND, RECT> gSettingsControlRects;

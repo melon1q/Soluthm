@@ -283,6 +283,40 @@ void irSignIn() {
     }
 }
 
+// Account steps shared by the ranking window and the settings Player page.
+// Makes the given server the one in use: a saved password belongs to one server, and a session on another one ends.
+void irUseServer(const std::wstring& address) {
+    if (const auto saved = bms::ir::loadAccount(gSettingsFile); saved && saved->server != address)
+        bms::ir::forgetPassword(gSettingsFile);
+    if (gIrSessionAddress != address) {
+        gIrSessionToken.clear();
+        gIrLegacySession = false;
+        irSkinInvalidate();
+        gIrResultSubmitted = false;
+    }
+    gIrSessionAddress = address;
+    WritePrivateProfileStringW(L"InternetRanking", L"Server", address.c_str(), gSettingsFile.c_str());
+}
+
+// A login or registration the server accepted: use its session and keep the account for the next start.
+void irAcceptSession(const std::wstring& token, const bms::ir::SavedAccount& account) {
+    gIrSessionToken = token;
+    gIrLegacySession = false;
+    irSkinInvalidate();
+    irSkinStart();
+    gIrResultSubmitted = false;
+    gIrLoginError.clear();
+    bms::ir::saveAccount(gSettingsFile, account);
+}
+
+// Signed in, signing in, or why not. Shared by the ranking window and the Player page.
+std::wstring irSessionText() {
+    return !gIrSessionToken.empty() ? std::wstring(L"로그인되어 있습니다.") :
+        gIrLogin.valid() ? std::wstring(L"저장한 계정으로 로그인하는 중입니다.") :
+        !gIrLoginError.empty() ? L"자동 로그인 실패: " + gIrLoginError :
+        std::wstring(L"서버 주소를 입력하고 로그인하세요.");
+}
+
 struct IrDialog {
     bms::ir::ChartKey chart;
     std::filesystem::path catalogPath;
@@ -450,19 +484,9 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
     state.action = action;
     if (account) state.account = {address, alias, std::move(sealed)};
     if (account || suppliedLegacy || gIrSessionAddress != address) ++gIrAccountGeneration;
-    // A saved password belongs to one server: choosing another one forgets it.
-    if (const auto saved = bms::ir::loadAccount(gSettingsFile); saved && saved->server != address)
-        bms::ir::forgetPassword(gSettingsFile);
-    if (gIrSessionAddress != address) {
-        gIrSessionToken.clear();
-        gIrLegacySession = false;
-        irSkinInvalidate();
-        gIrResultSubmitted = false;
-    }
-    gIrSessionAddress = address;
+    irUseServer(address);
     if (suppliedLegacy) { gIrSessionToken = token; gIrLegacySession = true; irSkinStart(); }
     SetDlgItemTextW(dialog, IDC_IR_TOKEN, L"");
-    WritePrivateProfileStringW(L"InternetRanking", L"Server", address, gSettingsFile.c_str());
     SendDlgItemMessageW(dialog, IDC_IR_LIST, LB_RESETCONTENT, 0, 0);
     SetDlgItemTextW(dialog, IDC_IR_OWN, L"");
     SetDlgItemTextW(dialog, IDC_IR_STATUS, L"IR 요청 처리 중…");
@@ -486,10 +510,7 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
         SetDlgItemTextW(dialog, IDC_IR_ADDRESS, gIrSessionAddress.empty() ? savedAddress : gIrSessionAddress.c_str());
         if (const auto saved = bms::ir::loadAccount(gSettingsFile))
             SetDlgItemTextW(dialog, IDC_IR_ALIAS, saved->alias.c_str());
-        const auto session = !gIrSessionToken.empty() ? std::wstring(L"로그인되어 있습니다.") :
-            gIrLogin.valid() ? std::wstring(L"저장한 계정으로 로그인하는 중입니다.") :
-            !gIrLoginError.empty() ? L"자동 로그인 실패: " + gIrLoginError :
-            std::wstring(L"서버 주소를 입력하고 로그인하세요.");
+        const auto session = irSessionText();
         const auto status = state->score ?
             L"이번 결과  EX " + std::to_wstring(state->score->ex) + L"   /   정확도 " +
                 std::to_wstring(state->score->accuracy) :
@@ -532,15 +553,7 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
                 SetDlgItemTextW(dialog, IDC_IR_OWN, (L"내 기록  " + irRowText(*response.own)).c_str());
             for (const auto& line : response.details)
                 SendDlgItemMessageW(dialog, IDC_IR_LIST, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line.c_str()));
-            if (response.error.empty() && !response.token.empty()) {
-                gIrSessionToken = response.token;
-                gIrLegacySession = false;
-                irSkinInvalidate();
-                irSkinStart();
-                gIrResultSubmitted = false;
-                gIrLoginError.clear();
-                bms::ir::saveAccount(gSettingsFile, state->account);
-            }
+            if (response.error.empty() && !response.token.empty()) irAcceptSession(response.token, state->account);
             if (response.error == bms::ir::statusError(401) && state->action != IDC_IR_LOGIN &&
                     state->action != IDC_IR_REGISTER && !gIrLegacySession)
                 irSessionExpired();

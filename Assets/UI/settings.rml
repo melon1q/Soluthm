@@ -1,6 +1,7 @@
 <rml><head><title>설정</title><link type="text/rcss" href="settings.rcss" /></head><body>
 <div id="settings-shell"><div class="workspace"><div class="sidebar">
 <button id="nav-summary">빠른 설정</button>
+<button id="nav-player">플레이어</button>
 <button id="nav-gameplay">플레이</button>
 <button id="nav-graphics">화면</button>
 <button id="nav-sound">소리</button>
@@ -19,6 +20,22 @@
 <div class="row"><label for="summary-brightness">BGA 밝기</label><div class="ctl"><select id="summary-brightness"></select></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-summary-accuracy">낮은 판정 시 재시작 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="summary-accuracy"></select></div></div>
 <div class="description" id="help-text-summary-accuracy">선택한 판정보다 낮으면 곡을 다시 시작합니다.</div>
+</div>
+
+<div id="page-player" style="display:none">
+<h3>플레이어</h3>
+<div class="row"><div class="name">현재 플레이어</div><div id="ir-player" class="hint"></div></div>
+<h3><button class="help-toggle" id="help-toggle-ir-account">인터넷 랭킹 (IR) <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button></h3>
+<div class="description" id="help-text-ir-account">순위표에는 사용자 ID가 플레이어 이름으로 표시됩니다. 로그인하면 비밀번호를 이 Windows 사용자만 풀 수 있게 암호화해 저장하고, 게임을 시작할 때마다 자동으로 로그인합니다. 저장한 비밀번호로 다시 로그인할 때는 비밀번호를 비워 두고 로그인을 누르세요.</div>
+<div class="row"><label for="ir-server">서버 주소</label><div class="ctl"><input id="ir-server" type="text" value="" /></div></div>
+<div class="row"><label for="ir-alias">사용자 ID</label><div class="ctl"><input id="ir-alias" type="text" value="" /></div></div>
+<div class="row"><label for="ir-password">비밀번호</label><div class="ctl"><input id="ir-password" type="password" value="" /></div></div>
+<div class="actions"><button id="ir-login">로그인</button><button id="ir-register">회원가입</button><button id="ir-logout">로그아웃</button></div>
+<div id="ir-state" class="hint"></div>
+<h3>라이벌</h3>
+<div class="row"><label for="ir-rival">라이벌 ID</label><div class="ctl"><input id="ir-rival" type="text" value="" /></div></div>
+<div class="actions"><button id="ir-rival-add">라이벌 추가</button><button id="ir-rival-delete">라이벌 삭제</button></div>
+<div class="hint">채보별 순위 확인과 기록 제출은 선곡 · 결과 화면에서 F11로 엽니다.</div>
 </div>
 
 <div id="page-gameplay" style="display:none">

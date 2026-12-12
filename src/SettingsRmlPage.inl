@@ -24,7 +24,7 @@ void syncLibrarySettings() {
     gRmlSettingsPage.setText("library-status",settingsStatusText(settingsUtf8(gLibraryIndexStatus)));
 }
 #include "SettingsRmlBindings.inl"
-constexpr std::array<const char*,7> rmlPageNames{"gameplay","graphics","sound","other","summary","skin","keys"};
+constexpr std::array<const char*,8> rmlPageNames{"gameplay","graphics","sound","other","summary","skin","keys","player"};
 constexpr std::string_view rmlHelpTogglePrefix = "help-toggle-";
 std::string rmlOpenHelp;
 
@@ -140,6 +140,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
 #endif
     syncLr2SkinSettings();
     syncTableSettings();
+    syncPlayerSettings();
     const auto folderText=[](const std::filesystem::path& folder,const char* fallback){
         if(folder.empty())return settingsText(fallback);
         std::error_code ec;
@@ -189,6 +190,7 @@ bool showRmlSettingsPage() {
                 }
                 if(handleLr2SkinSetting(id,value))return;
                 if(handleTableSetting(id,value))return;
+                if(handlePlayerSetting(id))return;
                 if(id=="key-mode"){if(gCapturingBindings)cancelKeyBindingCapture();try{gBindingMode=std::clamp(std::stoi(value),0,4);}catch(...){}syncRmlSettingsState();return;}
                 if(id.starts_with("library-")) {
                     if(id=="library-sources"){try{gLibrarySourceSelection=std::stoull(value);}catch(...){}PostMessageW(gWindow,WM_LIBRARY_ACTION,7,0);return;}
@@ -217,7 +219,7 @@ bool showRmlSettingsPage() {
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }
                 for(size_t i=0;i<rmlPageNames.size();++i)
                     if(id==std::string("native-")+rmlPageNames[i]) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_NAVIGATE,i,1); return; }
-                for (const auto& [name, category] : {std::pair{"nav-summary",4}, {"nav-gameplay",0}, {"nav-graphics",1}, {"nav-sound",2}, {"nav-other",3}, {"nav-skin",5}, {"nav-keys",6}})
+                for (const auto& [name, category] : {std::pair{"nav-summary",4}, {"nav-gameplay",0}, {"nav-graphics",1}, {"nav-sound",2}, {"nav-other",3}, {"nav-skin",5}, {"nav-keys",6}, {"nav-player",7}})
                     if (id == name) { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_NAVIGATE, category, 0); return; }
             };
             const auto failed = [] { if (gSettingsWindow) PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 0, 0); };
@@ -237,6 +239,7 @@ bool showRmlSettingsPage() {
                 if(binding.kind==RmlSettingBinding::Select) gRmlSettingsPage.setOptions(binding.element,rmlSettingsOptions(binding.command));
                 if(!gRmlSettingsPage.setValue(binding.element,"0")) throw std::runtime_error("Missing settings control");
             }
+            fillPlayerSettings();
         }
         setRmlSettingsHelp({});
         syncRmlSettingsState();
