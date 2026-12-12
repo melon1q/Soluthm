@@ -44,6 +44,10 @@ public:
         Regions prepared;
         mutable std::mutex fallbackMutex;
         mutable std::vector<uint32_t> fallback;
+        // Published lazily by the renderer. Never inspect a live fallback vector
+        // from the worker or wait for the renderer's conversion lock.
+        mutable std::atomic<size_t> fallbackCapacity{};
+
 
         // A prediction for subsequent frames only. Always check the published
         // coverage before reading, since layout and GPU availability can change.
@@ -73,6 +77,7 @@ public:
                 scaler.scaleRegions(plane->data(),sourceWidth,sourceHeight,nv12Matrix,nv12FullRange,
                                     width,height,{{0,0,width,height}},complete);
                 fallback.swap(complete);
+                fallbackCapacity.store(fallback.capacity());
             }
             return fallback.data();
         }
@@ -91,6 +96,27 @@ public:
 #endif
     };
 private:
+    using Pool = std::array<std::shared_ptr<Frame>, VideoBga::slotCount>;
+    static void trimCache(VideoBga& video, Pool& frames) {
+        size_t remaining = VideoBga::cacheBytes;
+        std::array<const VideoBga::Plane*, VideoBga::slotCount> charged{};
+        size_t count = 0;
+        for (auto& slot : frames) {
+            if (!slot) continue;
+            const auto pixels = uint64_t(slot->pixels.capacity()) + slot->fallbackCapacity.load();
+            const auto* plane = slot->plane.get();
+            if (!VideoBga::fitsSlot(pixels, plane ? plane->capacity() : 0)) {
+                slot.reset();
+                continue;
+            }
+            remaining -= size_t(pixels) * sizeof(uint32_t);
+            if (plane && std::find(charged.begin(),charged.end(),plane) == charged.end()) {
+                charged[count++] = plane;
+                remaining -= plane->capacity();
+            }
+        }
+        video.trimPlaneCache(remaining, charged);
+    }
     mutable std::mutex mutex_;
     std::condition_variable changed_;
     std::thread worker_;
@@ -124,8 +150,7 @@ public:
                     // use_count==1 means this worker's pool is the only owner.
                     // Three slots, at most 8MiB each. Larger frames and exhausted
                     // slots retain the old allocation path; no wait or stale frame.
-                    std::array<std::shared_ptr<Frame>,3> frames;
-                    constexpr size_t slotBytes=8*1024*1024;
+                    Pool frames;
 #ifdef BMS_HUD_FRAME_PROBE
                     const bool legacyFrames=GetEnvironmentVariableW(L"BMS_PROBE_LEGACY_VIDEO_FRAMES",nullptr,0)!=0;
 #else
@@ -144,7 +169,9 @@ public:
                         const bool updated = video.update(time*(overrideFps>0?overrideFps/video.frameRate():1),loop);
                         std::shared_ptr<Frame> frame;
                         if (video.ready() && (updated || width != scaledWidth || height != scaledHeight)) {
-                            if(!legacyFrames&&width>0&&height>0&&uint64_t(width)*height*4<=slotBytes){
+                            auto plane = video.sharedNv12();
+                            if (!legacyFrames && width > 0 && height > 0 &&
+                                VideoBga::fitsSlot(uint64_t(width)*height, plane ? plane->capacity() : 0)) {
                                 for(auto& slot:frames){
                                     if(slot&&slot.use_count()!=1)continue;
                                     // Pair the observed final consumer refcount
@@ -171,13 +198,14 @@ public:
 #ifdef BMS_HUD_FRAME_PROBE
                             const auto oldCapacity=frame->pixels.capacity();
 #endif
-                            frame->plane = video.sharedNv12();
+                            frame->plane = std::move(plane);
                             frame->nv12Matrix = video.nv12Matrix();
                             frame->nv12FullRange = video.nv12FullRange();
                             frame->plan = frame->plane ? plan : nullptr;
                             frame->partial = false;
                             frame->prepared.clear();
                             std::vector<uint32_t>().swap(frame->fallback);
+                            frame->fallbackCapacity.store(0);
                             if (frame->plane) {
                                 std::lock_guard lock(plan->mutex);
                                 if (width > 0 && plan->width == width && plan->height == height) {
@@ -195,14 +223,13 @@ public:
 #ifdef BMS_HUD_FRAME_PROBE
                             VideoFrameMetrics::capacity(oldCapacity,frame->pixels.capacity());
 #endif
-                            // Enforce the retention limit even if a library's vector
-                            // implementation reserves more than the requested size.
-                            if(frame->pixels.capacity()*4>slotBytes)for(auto& slot:frames)if(slot==frame)slot.reset();
                             if (scaled) {
                                 frame->generation = ++generation;
                                 scaledWidth = width; scaledHeight = height;
                             } else frame.reset();
                         }
+                        // Also recheck late RGB fallbacks on requests with no new frame.
+                        trimCache(video, frames);
                         {
                             std::lock_guard lock(mutex_);
                             if (stopping_) break;

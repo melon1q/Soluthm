@@ -21,7 +21,15 @@ using Microsoft::WRL::ComPtr;
 class VideoBga {
     static constexpr DWORD videoStream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
     static constexpr DWORD mediaSource = static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE);
+public:
     using Plane = std::vector<uint8_t>;
+    static constexpr size_t slotBytes = 8u * 1024 * 1024;
+    static constexpr size_t slotCount = 3;
+    static constexpr size_t cacheBytes = slotCount * slotBytes;
+    static constexpr bool fitsSlot(uint64_t pixelCount, size_t planeBytes) {
+        return planeBytes <= slotBytes && pixelCount <= (slotBytes - planeBytes) / sizeof(uint32_t);
+    }
+private:
     struct Frame {
         LONGLONG time{};
         mutable std::vector<uint32_t> pixels;
@@ -32,14 +40,21 @@ class VideoBga {
     // a plane retained by the presenter or by an external frame snapshot.
     std::array<std::shared_ptr<Plane>, 5> planes_;
     std::shared_ptr<Plane> acquirePlane() {
+        const size_t bytes = nv12::bytes(width_, height_);
+        if (bytes > slotBytes) return std::make_shared<Plane>();
+        size_t remaining = cacheBytes;
+        std::shared_ptr<Plane>* vacant = nullptr;
         for (auto& slot : planes_) {
-            if (!slot) slot = std::make_shared<Plane>();
+            if (!slot) { vacant = &slot; continue; }
             if (slot.use_count() == 1) {
                 std::atomic_thread_fence(std::memory_order_acquire);
                 return slot;
             }
+            remaining -= slot->capacity();
         }
-        return std::make_shared<Plane>();
+        auto plane = std::make_shared<Plane>(bytes);
+        if (vacant && plane->capacity() <= std::min(slotBytes,remaining)) *vacant = plane;
+        return plane;
     }
     ComPtr<IMFSourceReader> reader_;
     Mpeg1Video mpeg1_;
@@ -134,6 +149,16 @@ class VideoBga {
     }
 
 public:
+    // The decoder and the async output pool share the same NV12 allocations.
+    // Drop only cache references. Current, pending and published frames remain valid.
+    void trimPlaneCache(size_t remaining = cacheBytes,
+                        const std::array<const Plane*, slotCount>& charged = {}) {
+        for (auto& plane : planes_) {
+            if (!plane || std::find(charged.begin(),charged.end(),plane.get()) != charged.end()) continue;
+            if (plane->capacity() > remaining) plane.reset();
+            else remaining -= plane->capacity();
+        }
+    }
     void reset() {
         reader_.Reset();mpeg1_.reset(); planes_ = {}; current_ = {}; pending_ = {}; hasPending_ = false;
         width_ = height_ = 0; stride_ = 0; duration_ = 0; nv12_ = false; fullRange_ = false; matrix_ = nv12::Matrix::Bt709; planeHeight_ = 0;

@@ -11,6 +11,13 @@ void require(bool value, const char* message) { if (!value) throw std::runtime_e
 #include "VideoFixtures.h"
 using fixtures::writeVideo;
 
+static_assert(VideoBga::cacheBytes == 24u * 1024 * 1024);
+static_assert(VideoBga::fitsSlot(1920u * 1080, 0));
+static_assert(!VideoBga::fitsSlot(1920u * 1080, 1920u * 1080 * 3 / 2));
+static_assert(VideoBga::fitsSlot(1024u * 1024, 4u * 1024 * 1024));
+static_assert(!VideoBga::fitsSlot(1024u * 1024, 4u * 1024 * 1024 + 1));
+static_assert(!VideoBga::fitsSlot(0, VideoBga::slotBytes + 1));
+
 int wmain(int argc, wchar_t** argv) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return 1;
     if (FAILED(MFStartup(MF_VERSION))) { CoUninitialize(); return 1; }
@@ -90,8 +97,14 @@ int wmain(int argc, wchar_t** argv) {
             require(video.open(h264) && video.update(0) && video.ready(), "NV12 video did not open");
             require(video.nv12Pixels().size() == nv12::bytes(64, 48), "NV12 frame not kept");
             require(closeTo(video.pixels().front(), 0xffff0000u), "NV12 first frame color wrong");
+            const auto heldPlane = video.sharedNv12();
+            const auto original = *heldPlane;
+            video.trimPlaneCache(0);
+            require(video.sharedNv12() == heldPlane, "cache trim dropped the active frame");
             require(video.update(1.1) && closeTo(video.pixels().front(), 0xff00ff00u), "NV12 video clock advanced incorrectly");
             require(video.update(2.1) && closeTo(video.pixels().front(), 0xff0000ffu), "NV12 third frame color wrong");
+            video.reset();
+            require(*heldPlane == original, "cache trim invalidated a retained NV12 frame");
             }
             VideoBga::nv12Output = false;
             VideoBga rgb;
