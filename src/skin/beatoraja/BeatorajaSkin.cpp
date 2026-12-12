@@ -749,17 +749,20 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 112: return "result.good";
     case 113: return "result.bad";
     case 114: return "result.poor";
-    case 101: case 71: return "result.exScore";
+    // 170-178 are beatoraja's best-before / this play / difference rows (HIGHSCORE2, SCORE3, DIFF_HIGHSCORE2,
+    // TARGET_MAXCOMBO, MAXCOMBO3, DIFF_MAXCOMBO, TARGET_MISSCOUNT, MISSCOUNT2, DIFF_MISSCOUNT).
+    case 101: case 71: case 171: return "result.exScore";
     case 100: return "result.beatorajaPoint";
-    case 75: case 105: return "result.maxCombo";
+    case 75: case 105: case 174: return "result.maxCombo";
     case 102: return "result.rate";
     case 103: return "result.rateDecimal";
     case 74: case 106: return "result.totalNotes";
-    case 150: case 151: return "result.bestExScore";
-    case 152: case 153: return "result.diffBest";
+    // 151 / 153 are the target's score and difference; the result screen keeps no target, so they show the best.
+    case 150: case 151: case 170: return "result.bestExScore";
+    case 152: case 153: case 172: return "result.diffBest";
     case 173: return "result.bestMaxCombo";
     case 175: return "result.diffMaxCombo";
-    case 76: return "result.missCount";
+    case 76: case 177: return "result.missCount";
     case 176: return "result.bestMissCount";
     case 178: return "result.diffMissCount";
     case 179: return "result.irRank";
