@@ -558,6 +558,7 @@ void beginSongEntry(const bms::Chart& chart){
   BeatorajaPlayState state;
   state.keyMode=beatorajaKeyMode(chart.mode);
   state.difficulty=chart.difficulty;
+  state.judgeRank=std::clamp(chart.rank,0,4); // 180-184: the chart's #RANK, as on the select and play screens
   state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
   state.bgaEnabled=gBgaBrightness>0;
   state.gaugeType=beatorajaGaugeType(playGaugeMode());
