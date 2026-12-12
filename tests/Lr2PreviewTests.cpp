@@ -2085,7 +2085,7 @@ int wmain(int argc,wchar_t** argv) try {
         for(const int id:{44,45,250,258,260})require(play.option(id)&&!*play.option(id),"there is no 2P gauge");
         play.noteCount=100;play.exScore=90;play.bestExScore=150;play.greenNumber=312;
         play.whiteNumber=180;play.laneCover=20;play.liftActive=true;play.adjustingCover=true;
-        require(play.number(303)==180&&play.number(14)==200&&play.option(270)==true&&play.option(272)==true&&
+        require(play.number(303)==180&&play.number(14)==200&&play.option(270)==true&&play.option(271)==true&&play.option(272)==true&&play.option(273)==false&&
             play.option(274)==true&&play.option(276)==true&&play.option(275)==false,"cover numbers and adjustment options");
         require(play.number(73)==75&&play.number(302)==312&&play.number(109)==90-112&&play.number(109)==play.number(154),
             "record rate, green number and the next rank");

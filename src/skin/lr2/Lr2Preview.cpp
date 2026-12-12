@@ -525,8 +525,12 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 173: return hasLongNotes;
         case 176: return minBpm==maxBpm;
         case 177: return minBpm!=maxBpm;
-        case 270: case 272: return adjustingCover;
-        case 273: return keys>=10 && adjustingCover;
+        // 270-273 as beatoraja (OPTION_LANECOVER1_CHANGING, _LANECOVER1_ON, _LIFT1_ON, _HIDDEN1_ON).
+        // Experimental: 272/273 used to answer the cover being adjusted (1P / 2P side).
+        case 270: return adjustingCover;
+        case 271: return laneCover>0;
+        case 272: return liftActive;
+        case 273: return hiddenCover;
         case 274: return laneCover>0;
         case 275: return keys>=10 && laneCover>0;
         case 276: return liftActive || hiddenCover;
