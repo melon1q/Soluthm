@@ -23,6 +23,13 @@ void drawPreviewNotes(HDC dc){
   fillGameRectSubpixel(dc,lanes.left(lane),y,lanes.right(lane),y+gNoteHeight,gPalette[gLaneColors[static_cast<size_t>(lanes.colorSlot(lane))]].color,clip);
  }
  gGpuNotePass=false;
+ if(gGpuFrame) {
+  const auto& chart = gCharts[gActiveChartIndex];
+  const int cover = std::max(gLaneCoverPercent, gChartOptions.hidden == L"m-sudden" ? gAuthoredCoverPercent : 0);
+  drawIidxSpeedNumbers(dc, chart, gWindowHeight, PLAYFIELD_TOP, judge, judgementLineY(gWindowHeight, 0), cover,
+      playScrollPixelsPerSecond(chart, gWindowHeight), bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale()),
+      gChartOptions.crazy.contains(L"reverse"));
+ }
  if(!gPlaybackLoad.canStart()){
   RECT info{left,std::max(0,judge-ui(48)),left+lanes.totalWidth(),judge-ui(8)};
   if(gGpuFrame&&gTextRaster.draw(nullptr,gBackBufferWidth,gBackBufferHeight,L"LOADING...",info,

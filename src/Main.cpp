@@ -87,6 +87,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "TextMarquee.h"
 #include "FramePacer.h"
 #include "HiSpeedFix.h"
+#include "IidxSpeedNumbers.h"
 #include "SelectFrameClock.h"
 #include "ResultFade.h"
 #include "FrameStatistics.h"
@@ -1003,6 +1004,12 @@ double playHiSpeedScale(const bms::Chart& chart) {
     return scale;
 }
 double playScrollPosition(const bms::Chart& chart,double seconds){return bms::fixedScrollPosition(chart,seconds,gHiSpeedFix);}
+double playScrollPixelsPerSecond(const bms::Chart& chart, int height) {
+    // Scale the FHD rate by window height so the transit time also matches on 4:3 and 5:4 displays.
+    const double hiSpeed = gChartOptions.hiSpeed > 0 ? gChartOptions.hiSpeed : gNoteSpeed;
+    const double speed = gHiSpeedFix == bms::HiSpeedFix::Constant ? 1.0 : bms::speedAt(chart, gPlayhead);
+    return 270.0 * bms::ui::scrollScale(height) * hiSpeed * playHiSpeedScale(chart) * speed;
+}
 // Test: the note height is fixed to the NoteGroup sheet cell height (36px); it is no longer a setting.
 constexpr int kFixedNoteHeight = 36;
 int gNoteHeight = kFixedNoteHeight;
@@ -1140,11 +1147,11 @@ struct DpiContextScope {
     DpiContextScope& operator=(const DpiContextScope&) = delete;
 };
 
-int judgementLineY(int height) {
+int judgementLineY(int height, int offset = gJudgeLineOffset) {
     const int nominal = static_cast<int>(std::lround(height * 2.0 / 3.0));
     const int upper = ui(40);
     const int lower = std::max(upper, height - ui(112));
-    return std::clamp(nominal + ui(gJudgeLineOffset), upper, lower);
+    return std::clamp(nominal + ui(offset), upper, lower);
 }
 
 bool keyGuideVisible(double playhead) {

@@ -4,6 +4,7 @@
 #include "PreviewTiming.h"
 #include "ScrollTimeline.h"
 #include "HiSpeedFix.h"
+#include "IidxSpeedNumbers.h"
 #include "SelectFrameClock.h"
 #include "ChartHash.h"
 #include "SongMetadataCache.h"
@@ -447,6 +448,20 @@ int main(int argc, char** argv) {
                 "HI-SPEED FIX against #BASEBPM");
             bms::Chart flat;flat.initialBpm=120;
             require(closeTo(bms::mainBpm(flat),120)&&closeTo(bms::hiSpeedFixScale(flat,bms::HiSpeedFix::Main),1),"HI-SPEED FIX without tempo events");
+        }
+        {
+            bms::Chart chart;
+            chart.scroll = {{0, 0, 1}, {1, 1, 2}, {2, 3, 0}, {3, 3, 2, -1}};
+            const auto numbersAt = [&](double seconds) {
+                return bms::iidxSpeedNumbers(800, 720, 144, 0, 1280 * bms::scrollRateAt(chart, seconds));
+            };
+            const auto start = numbersAt(0);
+            require(start.green == 270 && start.white == 180 && start.lift == 100,
+                "IIDX green uses 600 per second; cover and lift use the full lane");
+            require(numbersAt(1).green == 135 && !numbersAt(2).green && numbersAt(4).green == 270,
+                "IIDX green follows scroll changes, stops and acceleration");
+            require(bms::iidxSpeedNumbers(800, 800, 400, 400, 1280).green == 0,
+                "IIDX green is zero when no visible lane remains");
         }
         {   // Select screen frame clock: 60, 120 or the monitor's rate; anything else falls back to 60.
             SelectFrameClock clock;
