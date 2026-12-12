@@ -181,6 +181,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             }
             const auto tableUrl = gRmlSettingsPage.value("table-url");
             const auto irServer = gRmlSettingsPage.value("ir-server"), irAlias = gRmlSettingsPage.value("ir-alias");
+            savePlayerName(gRmlSettingsPage.value("player-name"));
             gRmlSettingsPage.close();
             gRmlSettingsPageActive = false;
             selectSettingsCategory(gSettingsCategory);

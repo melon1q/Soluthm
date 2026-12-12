@@ -33,8 +33,24 @@ std::wstring playerTrimmed(std::wstring text) {
     return text.substr(first, text.find_last_not_of(L" \t\r\n") - first + 1);
 }
 
+// The player's own name, kept apart from the IR user ID as beatoraja keeps it in the player config.
+constexpr std::size_t playerNameLimit = 32;
+std::wstring playerName() {
+    wchar_t value[playerNameLimit + 1]{};
+    GetPrivateProfileStringW(L"Player", L"Name", L"", value, static_cast<DWORD>(std::size(value)), gSettingsFile.c_str());
+    return value;
+}
+// Saved as typed; surrounding spaces are dropped and the length is capped.
+void savePlayerName(const std::string& typed) {
+    auto name = playerTrimmed(playerWide(typed));
+    std::erase_if(name, [](wchar_t c) { return c < L' '; });
+    if (name.size() > playerNameLimit) name.resize(playerNameLimit);
+    if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Player", L"Name", name.empty() ? nullptr : name.c_str(), gSettingsFile.c_str());
+}
+
 // Fills the fields from the saved account. Only when the page is built: later syncs must not undo typing.
 void fillPlayerSettings() {
+    gRmlSettingsPage.setValue("player-name", playerUtf8(playerName()));
     wchar_t savedAddress[1024]{};
     GetPrivateProfileStringW(L"InternetRanking", L"Server", L"", savedAddress,
         static_cast<DWORD>(std::size(savedAddress)), gSettingsFile.c_str());
@@ -49,8 +65,11 @@ void syncPlayerSettings() {
     const bool busy = gPlayerIrRequest.pending.valid();
     const bool signedIn = !gIrSessionToken.empty() && !gIrLegacySession;
     const auto saved = bms::ir::loadAccount(gSettingsFile);
-    gRmlSettingsPage.setText("ir-player", signedIn && saved ? playerUtf8(saved->alias) :
-        settingsText("(로그인하지 않음)"));
+    // The player name first, with the IR ID beside it when signed in.
+    const auto name = playerName();
+    std::string shown = !name.empty() ? playerUtf8(name) : signedIn && saved ? playerUtf8(saved->alias) : settingsText("(이름 없음)");
+    shown += signedIn && saved ? "  ·  IR: " + playerUtf8(saved->alias) : "  ·  " + settingsText("(로그인하지 않음)");
+    gRmlSettingsPage.setText("ir-player", shown);
     // The ranking window's wording; a server's own error is shown as it came.
     auto state = busy ? settingsText("IR 요청 처리 중…") :
         !gIrSessionToken.empty() ? settingsText("로그인되어 있습니다.") :
@@ -179,6 +198,11 @@ void startPlayerIrRequest(const std::string& action) {
 
 // True when the element belongs to this page.
 bool handlePlayerSetting(const std::string& id) {
+    if (id == "player-name") {
+        savePlayerName(gRmlSettingsPage.value("player-name"));
+        syncPlayerSettings();
+        return true;
+    }
     if (!id.starts_with("ir-")) return false;
     if (id == "ir-server" || id == "ir-alias" || id == "ir-password" || id == "ir-rival") return true; // typing
     if (id == "ir-login" || id == "ir-register" || id == "ir-logout" || id == "ir-rival-add" || id == "ir-rival-delete")
