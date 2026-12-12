@@ -255,6 +255,7 @@ constexpr BindingDefinition definitions[]{
     {BindingId::SelectAccuracyLimitText,"select.accuracyLimitText",BindingType::String,1},
     {BindingId::ResultTargetExScore,"result.targetExScore",BindingType::Integer,4},
     {BindingId::ResultDiffTarget,"result.diffTarget",BindingType::Integer,4},
+    {BindingId::PlayerName,"player.name",BindingType::String,31},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));

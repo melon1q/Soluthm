@@ -311,6 +311,7 @@ void irAcceptSession(const std::wstring& token, const bms::ir::SavedAccount& acc
     gIrResultSubmitted = false;
     gIrLoginError.clear();
     bms::ir::saveAccount(gSettingsFile, account);
+    gDisplayPlayerNameStale = true; // a new IR user ID stands in for an empty player name
 }
 
 // Signed in, signing in, or why not. Shared by the ranking window and the Player page.

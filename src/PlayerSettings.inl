@@ -40,12 +40,25 @@ std::wstring playerName() {
     GetPrivateProfileStringW(L"Player", L"Name", L"", value, static_cast<DWORD>(std::size(value)), gSettingsFile.c_str());
     return value;
 }
+// What skins show as the player: the name, or the IR user ID without one. Skins ask every frame, so it is
+// read from the settings file only after a change.
+std::wstring displayPlayerName() {
+    if (gDisplayPlayerNameStale && !gSettingsFile.empty()) {
+        gDisplayPlayerName = playerName();
+        if (gDisplayPlayerName.empty())
+            if (const auto saved = bms::ir::loadAccount(gSettingsFile)) gDisplayPlayerName = saved->alias;
+        gDisplayPlayerNameStale = false;
+    }
+    return gDisplayPlayerName;
+}
+
 // Saved as typed; surrounding spaces are dropped and the length is capped.
 void savePlayerName(const std::string& typed) {
     auto name = playerTrimmed(playerWide(typed));
     std::erase_if(name, [](wchar_t c) { return c < L' '; });
     if (name.size() > playerNameLimit) name.resize(playerNameLimit);
     if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Player", L"Name", name.empty() ? nullptr : name.c_str(), gSettingsFile.c_str());
+    gDisplayPlayerNameStale = true;
 }
 
 // Fills the fields from the saved account. Only when the page is built: later syncs must not undo typing.

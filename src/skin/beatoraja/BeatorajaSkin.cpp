@@ -872,6 +872,7 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
 }
 const char* textBinding(int ref) noexcept {
     switch (ref) {
+    case 2: return "player.name"; // beatoraja STRING_PLAYER
     case 10: return "song.title";
     case 12: return "song.fullTitle";
     case 11: return "song.subtitle";

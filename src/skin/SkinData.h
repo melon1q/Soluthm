@@ -52,6 +52,8 @@ enum class BindingId : std::uint8_t {
     // Soluthm accuracy limit (docs/SoluthmSkinExtension-v1-draft.md): the setting, and whether this play can use it.
     PlayAccuracyLimit, PlayAccuracyLimitText, PlayAccuracyLimitActive, SelectAccuracyLimit, SelectAccuracyLimitText,
     ResultTargetExScore, ResultDiffTarget,
+    // The player's name (Settings > Player), or the IR user ID when no name is set. beatoraja/LR2 string 2.
+    PlayerName,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

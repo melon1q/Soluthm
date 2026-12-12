@@ -267,6 +267,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     using namespace soluthm::skin::lr2;
     SelectFrame frame;
     frame.ir=*irSkinView();
+    frame.playerName=displayPlayerName();
     const int index=selectedIndex();
     if(index>=0&&index<static_cast<int>(gCharts.size())) {
         const auto& chart=gCharts[index];

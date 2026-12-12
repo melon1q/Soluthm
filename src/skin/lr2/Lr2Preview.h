@@ -219,6 +219,7 @@ struct SelectFrame {
     int sortMode=2;
     // Search word (string 30) and whether it is being typed (drawn with a caret).
     std::wstring searchText;
+    std::wstring playerName; // string 2
     bool searchEditing{};
     // Lane options (bms::LaneOption: 0 OFF, 1 MIRROR, 2 RANDOM, 3 S-RANDOM, 4 H-RANDOM, 5 ALL-SCR, 6 R-RANDOM, 7 SPIRAL,
     // 8 CROSS, 9 RANDOM-EX, 10 S-RANDOM-EX): 1P is button 42 / string 63,

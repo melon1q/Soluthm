@@ -4655,6 +4655,9 @@ void drawBrowseDifficultyCarousel(HDC dc, const BrowsePanelLayout& panel, const 
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "SkinApplicationHost.inl"
 #endif
+std::wstring displayPlayerName(); // PlayerSettings.inl: what skins show as the player (string 2)
+std::wstring gDisplayPlayerName;
+bool gDisplayPlayerNameStale = true; // set when the name or the saved IR account changes
 #include "SongIntroHost.inl"
 // retryKey: 5 or 7 when that key asked. It counts only if this press really leaves (on an LR2 result the
 // first key may only show the score update).
@@ -5938,6 +5941,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     using namespace soluthm::skin;
     const auto screen=(gPlaying||gPlaybackLoad.preparing())?ScreenKind::Play:gShowingResult?ScreenKind::Result:ScreenKind::Select;
     provider.beginFrame(screen);
+    provider.setWide(BindingId::PlayerName,displayPlayerName());
     if(screen==ScreenKind::Select){
         constexpr std::array<const wchar_t*,4> judgementNames{L"BASIC",L"EASY",L"NORMAL",L"HARD"};
         provider.setWide(BindingId::SelectSpeedText,number(gNoteSpeed,2)+L"x");

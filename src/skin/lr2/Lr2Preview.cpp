@@ -778,7 +778,7 @@ bool SelectFrame::clickableButton(int id) noexcept {
 }
 
 bool SelectFrame::isOptionText(int ref) noexcept {
-    return ref==1||ref==30||ref==60||ref==61||ref==62||(ref>=63&&ref<=76)||ref==79||ref==80||ref==81||ref==84||ref==85||
+    return ref==1||ref==2||ref==30||ref==60||ref==61||ref==62||(ref>=63&&ref<=76)||ref==79||ref==80||ref==81||ref==84||ref==85||
         (ref>=150&&ref<=154)||(ref>=160&&ref<=164); // course stage titles and subtitles
 }
 
@@ -795,6 +795,7 @@ std::wstring SelectFrame::optionText(int ref) const {
     switch(ref) {
         case 1: return pick(targetKind,{L"MY BEST",L"RANK AAA",L"RANK AA",L"RANK A",L"DEFAULT",L"OFF"});
         case 60: return pick(keyMode,{L"ALL",L"5KEYS",L"7KEYS",L"10KEYS",L"14KEYS",L"9KEYS"});
+        case 2: return playerName;
         case 30: return searchEditing?searchText+L"_":searchText;
         case 62: return pick(difficultyFilter,{L"ALL",L"BEGINNER",L"NORMAL",L"HYPER",L"ANOTHER",L"INSANE"});
         case 61: return pick(sortMode,{L"DIRECTORY",L"LEVEL",L"TITLE",L"CLEAR",L"SCORE"});

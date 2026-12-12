@@ -50,6 +50,7 @@ soluthm::skin::lr2::ScreenData lr2SongData(const bms::Chart& chart) {
  soluthm::skin::lr2::ScreenData data;
  data.songText={chart.title,chart.subtitle,join(chart.title,chart.subtitle),chart.genre,
      chart.artist,chart.subartist,join(chart.artist,chart.subartist)};
+ data.optionTexts[2]=displayPlayerName(); // the player's name on decide, play and result skins
  return data;
 }
 
