@@ -28,7 +28,7 @@ std::filesystem::path skinPreviewFolder() {
     return (gSettingsFile.empty() ? executableFolder() : gSettingsFile.parent_path()) / L"skin-previews";
 }
 struct SkinPreviewRender {
-    struct Job { std::filesystem::path skin, output; soluthm::skin::lr2::ScreenType type{}; soluthm::skin::lr2::SkinChoices choices; };
+    struct Job { std::filesystem::path skin, output; soluthm::skin::lr2::ScreenType type{}; soluthm::skin::lr2::SkinChoices choices; std::wstring playerName; };
     std::thread worker;
     std::mutex mutex;
     std::condition_variable changed;
@@ -51,7 +51,7 @@ struct SkinPreviewRender {
                     next.swap(pending);
                 }
                 std::string error;
-                const bool rendered = soluthm::skin::lr2::renderThumbnail(next->skin, next->type, next->choices, next->output, error);
+                const bool rendered = soluthm::skin::lr2::renderThumbnail(next->skin, next->type, next->choices, next->output, error, 1280, 720, next->playerName);
                 std::lock_guard lock(mutex);
                 if (!rendered) failed.insert(next->output.wstring());
                 if (notifyWindow) PostMessageW(notifyWindow, WM_SKIN_PREVIEW_READY, 0, 0);
@@ -85,11 +85,12 @@ SkinPicture skinPicture(const std::filesystem::path& skin, soluthm::skin::lr2::S
         found = gSkinPreviewFound.emplace(skin.wstring(), soluthm::skin::lr2::findThumbnail(skin)).first;
     if (!found->second.empty()) return {found->second};
     const auto choices = lr2SkinChoices(skin);
-    const auto rendered = skinPreviewFolder() / soluthm::skin::lr2::thumbnailCacheName(skin, choices);
+    const auto playerName = displayPlayerName();
+    const auto rendered = skinPreviewFolder() / soluthm::skin::lr2::thumbnailCacheName(skin, choices, playerName);
     std::error_code ec;
     if (std::filesystem::is_regular_file(rendered, ec)) return {rendered};
     if (gSkinPreviewRender.hasFailed(rendered)) return {{}, {}, "미리보기를 만들지 못했습니다"};
-    if (notify || gSkinPreviewRequested != rendered) gSkinPreviewRender.start({skin, rendered, type, choices}, notify);
+    if (notify || gSkinPreviewRequested != rendered) gSkinPreviewRender.start({skin, rendered, type, choices, playerName}, notify);
     gSkinPreviewRequested = rendered;
     return {{}, rendered, "미리보기 만드는 중..."};
 }
@@ -782,6 +783,7 @@ bool presentLr2SkinSelect(int width, int height) {
     using namespace soluthm::skin::lr2;
     if (gBeatorajaSkinSelectShown) return presentBeatorajaSkinSelect(width, height);
     SelectFrame frame;
+    frame.playerName = displayPlayerName();
     if (gLr2SkinSelectClosingAt != std::chrono::steady_clock::time_point{}) {
         frame.fadeoutAge = lr2SkinSelectAge(gLr2SkinSelectClosingAt);
         if (frame.fadeoutAge >= gLr2SkinSelectScene->fadeoutMilliseconds()) { dropLr2SkinSelect(); return false; }

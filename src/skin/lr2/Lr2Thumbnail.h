@@ -18,8 +18,9 @@ std::filesystem::path findThumbnail(const std::filesystem::path& skin);
 // Runs without a window on a WARP device; call from any thread that has initialized COM.
 bool renderThumbnail(const std::filesystem::path& skin, ScreenType screen, const SkinChoices& choices,
                      const std::filesystem::path& output, std::string& error,
-                     unsigned maxWidth = 1280, unsigned maxHeight = 720);
+                     unsigned maxWidth = 1280, unsigned maxHeight = 720, const std::wstring& playerName = {});
 
-// File name for a rendered preview: changes with the skin file, its modification time and the choices.
-std::wstring thumbnailCacheName(const std::filesystem::path& skin, const SkinChoices& choices);
+// File name for a rendered preview: changes with the skin file, its modification time, the choices and
+// the player name drawn as string 2 (when there is one).
+std::wstring thumbnailCacheName(const std::filesystem::path& skin, const SkinChoices& choices, const std::wstring& playerName = {});
 }

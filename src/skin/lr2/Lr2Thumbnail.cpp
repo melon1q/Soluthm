@@ -213,7 +213,8 @@ bool writePng(const std::filesystem::path& output,const BYTE* pixels, UINT pitch
 } // namespace
 
 bool renderThumbnail(const std::filesystem::path& skin, ScreenType screen, const SkinChoices& choices,
-                     const std::filesystem::path& output, std::string& error, unsigned maxWidth, unsigned maxHeight) {
+                     const std::filesystem::path& output, std::string& error, unsigned maxWidth, unsigned maxHeight,
+                     const std::wstring& playerName) {
     try {
         auto result = parse(skin, representativeOptions(screen, choices));
         if (!result) {
@@ -226,6 +227,7 @@ bool renderThumbnail(const std::filesystem::path& skin, ScreenType screen, const
         const UINT width = std::max(1u, static_cast<UINT>(header.width * scale)), height = std::max(1u, static_cast<UINT>(header.height * scale));
         bool play = playLaneCount(static_cast<int>(screen)) > 0;
         ScreenData screenData = sampleScreen();
+        if (!playerName.empty()) screenData.optionTexts[2] = playerName;
         if (screen == ScreenType::CourseResult)
             for (int i = 0; i < 4; ++i) {
                 screenData.optionTexts[150 + i] = L"STAGE " + std::to_wstring(i + 1);
@@ -266,6 +268,7 @@ bool renderThumbnail(const std::filesystem::path& skin, ScreenType screen, const
         if (!scene.prepare(drawing.Get())) { error = "skin images did not load"; return false; }
 
         SelectFrame select = sampleSelect();
+        select.playerName = playerName;
         if (screen == ScreenType::KeyConfig) {
             select.bindMode = 7; select.bindInput = 101;
             select.bindTexts[0] = L"KEY Z"; select.bindTexts[1] = L"PAD BUTTON 1";
@@ -298,7 +301,7 @@ bool renderThumbnail(const std::filesystem::path& skin, ScreenType screen, const
     }
 }
 
-std::wstring thumbnailCacheName(const std::filesystem::path& skin, const SkinChoices& choices) {
+std::wstring thumbnailCacheName(const std::filesystem::path& skin, const SkinChoices& choices, const std::wstring& playerName) {
     uint64_t hash = 14695981039346656037ull;
     const auto mix = [&](const std::wstring& text) { for (wchar_t c : text) { hash ^= static_cast<uint16_t>(c); hash *= 1099511628211ull; } hash ^= 0xff; hash *= 1099511628211ull; };
     std::error_code ec;
@@ -309,6 +312,7 @@ std::wstring thumbnailCacheName(const std::filesystem::path& skin, const SkinCho
     for (const auto& [name, value] : choices.options) { mix(wide(name)); mix(wide(value)); }
     for (const auto& [name, value] : choices.files) { mix(wide(name)); mix(wide(value)); }
     for (const auto& [name, values] : choices.offsets) { mix(wide(name)); for (int v : values) mix(std::to_wstring(v)); }
+    if (!playerName.empty()) { mix(L"player"); mix(playerName); } // no name keeps the earlier pictures' names
     wchar_t text[17]{};
     swprintf_s(text, L"%016llx", static_cast<unsigned long long>(hash));
     return std::wstring(text) + L".png";
