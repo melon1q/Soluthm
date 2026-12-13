@@ -80,7 +80,10 @@ public:
         sceneSeconds_=sceneSeconds;
         ages_=ages;
         ++frame_; // results computed in an earlier frame are stale from here on
+        if(sceneSeconds<lastSceneSeconds_)customTimers_.clear(); // the scene restarted
+        lastSceneSeconds_=sceneSeconds;
         if(!disabled_)startBudget(100000,std::chrono::milliseconds(2));
+        if(!disabled_&&snapshot)runCustomTimers();
     }
 
     SkinValue evaluate(int callback) noexcept override {
@@ -513,7 +516,7 @@ return E)lua";
                 lua_pop(l,1);
             };
             for(const char* name:{"type","name","author","w","h","property","filepath","offset","close","fadeout","scene","input"})read(name);
-            if(vm.config_)for(const char* name:{"font","source","image","imageset","value","floatvalue","text","destination",
+            if(vm.config_)for(const char* name:{"customTimers","font","source","image","imageset","value","floatvalue","text","destination",
                 "note","bga","gauge","judge","hiddenCover","liftCover","graph","slider","judgegraph","bpmgraph","songlist"})read(name);
         } catch(const detail::Failure& e) {
             vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.error.message.c_str());
@@ -762,8 +765,13 @@ return H
         if(const auto* number=std::get_if<std::int64_t>(&value))return static_cast<double>(*number);
         return 0;
     }
+    static constexpr bool customTimer(int id) noexcept {return id>=10000&&id<20000;}
     double timerAge(int id) const noexcept {
         if(id==0)return sceneSeconds_;
+        if(customTimer(id)){
+            const auto found=customTimers_.find(id);
+            return found==customTimers_.end()?-1:sceneSeconds_-double(found->second)/1e6;
+        }
         return ages_.age(id);
     }
     static int option(lua_State* l) {
@@ -896,13 +904,64 @@ return H
         return 0;
     }
     static int nothing(lua_State*){return 0;}
+    // main_state.set_timer(id, time): only the skin's own custom timers can be set; timer_off_value turns one off.
+    static int setTimer(lua_State* l){
+        auto& vm=self(l);
+        const int id=idArg(l);
+        const auto value=luaL_optinteger(l,2,timerOff);
+        if(customTimer(id)){
+            if(value==timerOff)vm.customTimers_.erase(id);
+            else if(vm.customTimers_.size()<4096||vm.customTimers_.contains(id))vm.customTimers_[id]=value;
+        }
+        return 0;
+    }
+    void runCustomTimers() noexcept {
+        auto* l=lua_.get();
+        for(const auto& [id,callback]:customTimerFunctions_){
+            if(Clock::now()>=deadline_){disable("Lua custom timer time budget exceeded");return;}
+            lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
+            if(lua_pcall(l,0,1,0)!=LUA_OK){disable(lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):"Lua custom timer failed");lua_pop(l,1);return;}
+            if(lua_isinteger(l,-1)){
+                const auto value=lua_tointeger(l,-1);
+                if(value==timerOff)customTimers_.erase(id);else customTimers_[id]=value;
+            }
+            lua_pop(l,1);
+        }
+    }
+public:
+    // After loading: customTimers functions run every frame; a destination timed by a custom timer id gets a
+    // callback that answers that timer's start, so it animates like any Lua timer.
+    void bindCustomTimers(J& root) {
+        for(const auto& entry:root[L"customTimers"].array){
+            const int id=int(entry[L"id"].num());
+            if(const int callback=luaCallback(entry[L"timer"]);customTimer(id)&&callback>0)
+                customTimerFunctions_.emplace_back(id,callback);
+        }
+        auto* l=lua_.get();
+        for(auto& destination:root.object[L"destination"].array){
+            if(destination.type!=T::Object)continue;
+            const auto& timer=destination[L"timer"];
+            if(timer.type!=T::Number||!customTimer(int(timer.num())))continue;
+            if(refs_.size()>=16384)detail::fail(ErrorCode::LimitExceeded,"Lua","Too many Lua callbacks");
+            lua_pushinteger(l,lua_Integer(timer.num()));
+            lua_pushcclosure(l,[](lua_State* state){
+                lua_pushinteger(state,self(state).timerStart(static_cast<int>(lua_tointeger(state,lua_upvalueindex(1)))));
+                return 1;
+            },1);
+            refs_.push_back(luaL_ref(l,LUA_REGISTRYINDEX));
+            J id;id.type=T::Number;id.number=double(refs_.size());
+            J callback;callback.type=T::Object;callback.object.emplace(callbackKey,std::move(id));
+            destination.object[L"timer"]=std::move(callback);
+        }
+    }
+private:
     inline static const luaL_Reg stateFunctions[]{
         {"judge",judgeCount},{"exscore",exScore},{"rate",scoreRate},{"gauge",gauge},{"gauge_type",gaugeType},
         {"event_index",eventIndex},{"offset",offset},{"audio_play",nothing},{"audio_stop",nothing},
         {"volume_sys",volume<0>},{"volume_key",volume<1>},{"volume_bg",volume<2>},
         {"set_volume_sys",setVolume<0>},{"set_volume_key",setVolume<1>},{"set_volume_bg",setVolume<2>},
         {"option",option},{"number",number},{"float_number",floatNumber},{"text",text},
-        {"time",now},{"timer",timer},{"timer_is_on",timerOn},{"timer_is_off",timerIsOff},
+        {"time",now},{"timer",timer},{"timer_is_on",timerOn},{"timer_is_off",timerIsOff},{"set_timer",setTimer},
         {"timer_elapsed",elapsed},{"timer_elapsed_ms",elapsedMs},{"timer_elapsed_seconds",elapsedSeconds}};
     static int timerFunction(lua_State* l) {
         lua_pushinteger(l,idArg(l));
@@ -949,6 +1008,10 @@ return H
     LuaMemory memory_;
     std::unique_ptr<lua_State,decltype(&lua_close)> lua_;
     std::vector<int> refs_;
+    // Skin custom timers (beatoraja 10000-19999): start times in scene microseconds, set by main_state.set_timer or
+    // each frame by a customTimers function. A timer that is absent is off.
+    std::map<int,lua_Integer> customTimers_;
+    std::vector<std::pair<int,int>> customTimerFunctions_; // timer id, callback
     std::vector<bool> failedActions_;
     std::map<const void*,int> functionIds_;
     std::vector<SkinValue> cache_;
@@ -968,7 +1031,7 @@ return H
     int remaining_{};
     bool budgetExceeded_{},disabled_{};
     const SkinDataSnapshot* snapshot_{};
-    double sceneSeconds_{};
+    double sceneSeconds_{},lastSceneSeconds_{};
     BeatorajaTimerAges ages_{-1,-1,-1};
 };
 }
@@ -988,6 +1051,7 @@ LuaSkinDocument executeSkin(const Limits& limits,const ReadLuaScript& read,
         runtime->hideBmz();
     auto root=runtime->load(&config);
     root.object.merge(header.object);
+    runtime->bindCustomTimers(root);
     runtime->finishLoading();
     const bool callbacks=runtime->hasCallbacks();
     return {std::move(root),callbacks?std::move(runtime):nullptr};

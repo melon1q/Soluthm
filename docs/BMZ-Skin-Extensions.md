@@ -88,6 +88,12 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
   - 읽을 수 없는 파일은 이전처럼 빈 파일로 열린다.
   - 쓰기(`"w"`)는 받기만 하고 버린다.
 - `dofile`도 같은 경로 변환을 거친다.
+- 스킨 커스텀 타이머(10000–19999, beatoraja 공통 기능):
+  - `main_state.set_timer(id, time)`로 켜고, `main_state.timer_off_value`를 주면 끈다. 엔진 타이머(10000 미만)는 바꿀 수 없다.
+  - `customTimers`에 `timer` 함수가 있으면 매 프레임 실행한다. 함수가 정수를 돌려주면 그 값이 타이머 시작 시각이 된다.
+  - 정수 커스텀 타이머 번호를 쓰는 `destination`도 그린다. 이전에는 "event timer N is not supported"로 버렸다.
+  - 선곡 화면에 다시 들어오면 모두 꺼진 상태로 시작한다. 스킨이 켤 수 있는 타이머는 4,096개까지다.
+  - 이전에는 `set_timer`가 없어, 설정·도움말·점수 창 버튼을 누르면 Lua 오류가 나고 창이 열리지 않았다.
 
 **BMZ 선곡 값**
 - 20208: 선택한 차트의 키 수(7/5/14/10/9, 없으면 0)
@@ -99,6 +105,7 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 - Luxez-Flat 선곡 스킨이 요소 1,747개로 로드된다. 이전에는 `event_util`이 없어 로드되지 않았다.
 - Lua 콜백 667개를 세 프레임 동안 실행해도 꺼지지 않았다.
 - 설치된 선곡 스킨 9개가 모두 로드된다.
+- Luxez-Flat에서 SETTINGS를 누르면 설정 창이 열리고 닫기 버튼으로 닫힌다(오프스크린 렌더로 확인).
 
 **미지원**
 - BMZ 상세 옵션 메뉴(`bmz.get_option("bmz_detail_menu")`): BMZ 설정값이 없으므로 기본값 "0"으로 꺼진 채 둔다.

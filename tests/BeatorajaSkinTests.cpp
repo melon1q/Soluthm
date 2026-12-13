@@ -4,6 +4,7 @@
 #include "skin/BeatorajaBitmapFont.h"
 #include "ResultScore.h"
 #include <cmath>
+#include <limits>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -568,6 +569,32 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
             check(elements.size()==1&&elements[0].beatoraja&&elements[0].beatoraja->selectText==beatorajaBmzSelectModeText,
                   "BMZ select mode text");
             check(!std::filesystem::exists(root / L"log.txt"),"Lua writes are discarded");
+        }
+
+        // Skin custom timers (10000+): set_timer from a callback, a customTimers function, and destinations
+        // timed by those ids.
+        write(root / L"customtimer.luaskin", R"lua(
+            if not skin_config then return {type=5} end
+            return {text={{id="a",constantText="a"},{id="b",constantText="b"}},
+                    customTimers={{id=10000},{id=10001,timer=function() return 7 end}},
+                    destination={{id="a",timer=10000,dst={{w=1,h=1}}},
+                                 {id="b",timer=10001,draw=function() main_state.set_timer(10000,5000000) return true end,dst={{w=1,h=1}}}}}
+        )lua");
+        const auto customTimer=beatoraja::convert(root / L"customtimer.luaskin",{},ScreenKind::Select);
+        check(bool(customTimer.loaded),customTimer.loaded.error?customTimer.loaded.error->message.c_str():"load custom timer fixture");
+        {
+            const auto& package=*customTimer.loaded.package;
+            const auto& elements=package.screens.at(ScreenKind::Select).elements;
+            check(elements.size()==2&&elements[0].lua&&elements[0].lua->timer&&elements[1].lua&&elements[1].lua->timer,"custom timer destinations kept");
+            SkinDataProvider data;data.beginFrame(ScreenKind::Select);data.endFrame();
+            const auto timerOf=[&](std::size_t i){return package.lua->evaluate(elements[i].lua->timer);};
+            package.lua->beginFrame(&data.snapshot(),10,{});
+            check(timerOf(0)==SkinValue(std::numeric_limits<std::int64_t>::min())&&timerOf(1)==SkinValue(std::int64_t{7}),"custom timers start off / from their function");
+            package.lua->evaluate(elements[1].lua->conditions.front());
+            package.lua->endFrame();
+            package.lua->beginFrame(&data.snapshot(),11,{});
+            check(timerOf(0)==SkinValue(std::int64_t{5000000}),"set_timer sets a custom timer");
+            package.lua->endFrame();
         }
 
         write(root / L"busy.luaskin", R"(while true do end)");
