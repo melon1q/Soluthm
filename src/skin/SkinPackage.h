@@ -71,6 +71,7 @@ struct BeatorajaVisualizer {
     double alpha=.1;
     std::array<std::uint32_t,8> colors{};
 };
+struct BitmapFont; // BeatorajaBitmapFont.h
 struct BeatorajaLayer {
     enum class Kind { Plain, Digits, ImageSet, Gauge, Graph, Slider, Distribution, FolderLamps, Visualizer };
     Kind kind{};
@@ -94,6 +95,7 @@ struct BeatorajaLayer {
     double barRestX{},barRestY{}; // the bar's settled top-left (Bar part), for scroll motion toward a neighbour
     std::vector<std::uint32_t> colors; // gaugegraph: 24 ARGB colours (see BeatorajaSkin.cpp)
     BeatorajaVisualizer visualizer;    // Kind::Visualizer
+    std::shared_ptr<const BitmapFont> bitmapFont; // text drawn with a .fnt bitmap font
 };
 // Optional combined HUD style. Resource IDs resolve only inside the package.
 struct SkinHudStyle {

@@ -2,6 +2,7 @@
 #include "skin/beatoraja/LuaSkinTable.h"
 #include "skin/beatoraja/LuaExecution.h"
 #include "skin/SkinInternal.h"
+#include "skin/BeatorajaBitmapFont.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -1198,10 +1199,22 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 soluthmDefs.insert(&item);
             }
         std::map<std::wstring,std::pair<std::string,std::string>> fonts;
+        std::map<std::wstring,std::shared_ptr<const BitmapFont>> bitmapFonts;
         for(const auto& font:root[L"font"].array){
             const auto id=key(font[L"id"]);
             if(id.empty())continue;
             const auto path=lua?lua->asset(font):resolveSource(base,font[L"path"].string,pathDefaults);
+            if(!path.empty()&&extension(path)==L".fnt"){
+                // Only the glyph table is read here; the renderer decodes the pages it needs.
+                try {
+                    const auto bytes=lua?lua->readAsset(path):readBoundedBytes(path,limits.fileBytes);
+                    auto parsed=parseBitmapFont({reinterpret_cast<const char*>(bytes.data()),bytes.size()},path.parent_path());
+                    if(!parsed){notes.push_back("bitmap font skipped: "+utf8(path.filename().wstring()));continue;}
+                    parsed->distanceField=integer(font[L"type"])==1;
+                    bitmapFonts.try_emplace(id,std::make_shared<const BitmapFont>(std::move(*parsed)));
+                }catch(const detail::Failure& failure){notes.push_back("bitmap font skipped: "+failure.error.message);}
+                continue;
+            }
             if(path.empty()||(extension(path)!=L".ttf"&&extension(path)!=L".otf"))continue;
             try {
                 auto bytes=std::make_shared<Bytes>(lua?lua->readAsset(path):readBoundedBytes(path,limits.fileBytes));
@@ -1758,6 +1771,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 if(const auto font=fonts.find(key(def[L"font"]));font!=fonts.end()){
                     e.resource=font->second.first;e.textStyle.font=font->second.second;
                 }
+                if(const auto font=bitmapFonts.find(key(def[L"font"]));font!=bitmapFonts.end())visual->bitmapFont=font->second;
                 if(const auto size=integer(def[L"size"]);size>0){e.textStyle.fontSize=std::clamp(size,1,256);textScaled=true;}
                 // beatoraja overflow: 0 runs past the box, 1 shrinks to fit, 2 truncates; only 0 is drawn unclipped.
                 e.textStyle.clip=integer(def[L"overflow"],0)!=0;

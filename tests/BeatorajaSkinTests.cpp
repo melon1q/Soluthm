@@ -1,6 +1,7 @@
 #include "skin/beatoraja/BeatorajaSkin.h"
 #include "skin/beatoraja/LuaExecution.h"
 #include "skin/SkinData.h"
+#include "skin/BeatorajaBitmapFont.h"
 #include "ResultScore.h"
 #include <cmath>
 #include <filesystem>
@@ -507,6 +508,35 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
                 bmzPackage.lua->evaluate(bmzElements[i].lua->conditions.front())==SkinValue(true);};
             check(bmzElements.size()==5&&bmzElements[4].height==50&&bmzElements[4].beatoraja&&bmzElements[4].beatoraja->turntable==1&&shown(0)&&!shown(1)&&shown(2)&&!shown(3),"BMZ draw expressions");
             bmzPackage.lua->endFrame();
+        }
+
+        // beatoraja bitmap font: a .fnt glyph table with a TGA page, two 2x2 glyphs (A red, B blue).
+        std::filesystem::create_directories(root / L"fnt");
+        write(root / L"fnt/font.fnt",
+            "info face=\"t\" size=2 bold=0\ncommon lineHeight=2 base=2 scaleW=4 scaleH=2 pages=1\n"
+            "page id=0 file=\"p.tga\"\nchars count=2\n"
+            "char id=65 x=0 y=0 width=2 height=2 xoffset=0 yoffset=0 xadvance=2 page=0 chnl=0\n"
+            "char id=66 x=2 y=0 width=2 height=2 xoffset=0 yoffset=0 xadvance=2 page=0 chnl=0\n");
+        {
+            std::string tga{0,0,2,0,0,0,0,0,0,0,0,0,4,0,2,0,32,0x28};
+            for(int row=0;row<2;++row)for(int x=0;x<4;++x)tga+=x<2?std::string{0,0,char(255),char(255)}:std::string{char(255),0,0,char(255)};
+            write(root / L"fnt/p.tga",tga);
+        }
+        write(root / L"fnt.luaskin", R"lua(
+            if not skin_config then return {type=0} end
+            return {font={{id=0,path="fnt/font.fnt"}},text={{id="t",font=0,size=8,constantText="AB"}},
+                    destination={{id="t",dst={{w=16,h=8}}}}}
+        )lua");
+        const auto fntSkin=beatoraja::convert(root / L"fnt.luaskin");
+        check(bool(fntSkin.loaded),fntSkin.loaded.error?fntSkin.loaded.error->message.c_str():"load bitmap font fixture");
+        {
+            const auto& text=fntSkin.loaded.package->screens.at(ScreenKind::Play).elements.front();
+            check(text.beatoraja&&text.beatoraja->bitmapFont,"text keeps its bitmap font");
+            const auto& font=*text.beatoraja->bitmapFont;
+            check(font.size==2&&!font.codepoints(L"AC"),"bitmap font lacks C");
+            BitmapFontCache cache;std::vector<std::uint32_t> pixels;int w{},h{};
+            check(cache.compose(font,*font.codepoints(L"BA"),pixels,w,h)&&w==4&&h==2&&
+                  pixels[0]==0xff0000ffu&&pixels[2]==0xffff0000u&&pixels[7]==0xffff0000u,"bitmap font composes glyphs");
         }
 
         write(root / L"busy.luaskin", R"(while true do end)");

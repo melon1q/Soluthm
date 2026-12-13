@@ -4,6 +4,7 @@
 #include "SkinInternal.h"
 #include "SkinAnimation.h"
 #include "TextRasterCache.h"
+#include "BeatorajaBitmapFont.h"
 #include "TextMarquee.h"
 #include "HudTextStyle.h"
 #include "FontPolicy.h"
@@ -547,6 +548,7 @@ struct SkinRenderer::Impl {
     double judgementOffset{}, anchorX{}, anchorY{}, anchorWidth{}, anchorHeight{};
     std::vector<BindingDiagnostic> diagnostics;
     TextRasterCache textCache,maskCache;
+    BitmapFontCache bitmapFonts;
     ComPtr<ID2D1SolidColorBrush> textBrush;
     // beatoraja play skins: layers placed before the BGA are drawn with the BGA area cut out, because the BGA is
     // drawn beneath the whole skin (beatoraja draws it over them). bgaZ < 0: no BGA destination.
@@ -772,6 +774,36 @@ struct SkinRenderer::Impl {
             if(count>4096)detail::fail(ErrorCode::LimitExceeded,e.id,"Snapshot text too long");
             layer.wide.resize(static_cast<std::size_t>(count));
             if(count)MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),layer.wide.data(),count);
+            if(const auto* font=e.beatoraja?e.beatoraja->bitmapFont.get():nullptr;font&&!layer.wide.empty()&&!layer.judgementCombo){
+                // beatoraja bitmap font: glyphs from the skin's own pages, scaled from the font's size to the text's.
+                // A string with a character the font lacks falls through to the system font below.
+                std::vector<std::uint32_t> pixels;int w{},h{};
+                if(const auto text=font->codepoints(layer.wide);text&&bitmapFonts.compose(*font,*text,pixels,w,h)){
+                    const auto bytes=std::uint64_t(w)*h*4;
+                    if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");
+                    const auto existing=layer.bitmap?layer.bitmap->GetPixelSize():D2D1::SizeU(0,0);
+                    if(existing.width==UINT(w)&&existing.height==UINT(h))
+                        check(layer.bitmap->CopyFromMemory(nullptr,pixels.data(),UINT(w)*4),e.id,"Cannot update text bitmap");
+                    else {
+                        ComPtr<ID2D1Bitmap> next;
+                        check(target->CreateBitmap(D2D1::SizeU(w,h),pixels.data(),UINT(w)*4,
+                            D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&next),e.id,"Cannot upload text bitmap");
+                        layer.bitmap=std::move(next);
+                    }
+                    stats.bitmapBytes=stats.bitmapBytes-layer.bitmapBytes+bytes;layer.bitmapBytes=bytes;++stats.textUploads;
+                    layer.fillMask.Reset();layer.overflow=0;
+                    const double scale=e.textStyle.fontSize>0?double(e.textStyle.fontSize)/font->size:e.height>0?e.height/font->lineHeight:1.;
+                    double dw=w*scale;const double dh=h*scale;
+                    if(e.textStyle.clip&&e.width>0&&dw>e.width)dw=e.width; // overflow 1/2: fit the box width
+                    const double dx=e.textStyle.align==TextAlign::Left?0:e.textStyle.align==TextAlign::Center?(e.width-dw)/2:e.width-dw;
+                    const double dy=e.textStyle.verticalAlign==TextVerticalAlign::Top?0:e.textStyle.verticalAlign==TextVerticalAlign::Center?(e.height-dh)/2:e.height-dh;
+                    layer.destination={e.x+dx,e.y+dy,dw,dh};
+                    layer.source=D2D1::RectF(0,0,float(w),float(h));
+                    ++stats.textLayouts;
+                    layer.display.assign(scratch);layer.initialized=true;++stats.textChanges;contentChanged(layer);
+                    continue;
+                }
+            }
             if(!measure)detail::fail(ErrorCode::AllocationFailed,e.id,"Cannot create text measure DC");
             const auto old=SelectObject(measure,layer.font->handle);SIZE size{};int fit{};
             const bool measured=GetTextExtentExPointW(measure,layer.wide.data(),count,4080,&fit,nullptr,&size)!=0;
