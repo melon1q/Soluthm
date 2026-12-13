@@ -192,6 +192,10 @@ void historyRecordPlay(const bms::Chart& chart,const std::optional<PlayRecord>& 
     p.improvedLamp=!abandoned&&(!previous||p.lamp>recordLampValue(*previous));
     if(replay){p.keyPresses=replayKeyPresses(replay->events);p.replay=bms::serializeReplay(*replay);}
     if(p.rule==gHistorySets.rule){
+        // Past midnight since the sets were loaded: today's lists start over (RECENT keeps its 7 days).
+        if(const auto today=localDayStart(p.playedAt);today!=gHistorySets.today){
+            gHistorySets.today=today;gHistorySets.updated.clear();gHistorySets.todayPlays=gHistorySets.todayKeys=0;
+        }
         gHistorySets.recent.insert(p.chart);
         if(p.improvedScore||p.improvedLamp)gHistorySets.updated.insert(p.chart);
         ++gHistorySets.todayPlays;gHistorySets.todayKeys+=p.keyPresses;++gHistorySets.totalPlays;gHistorySets.totalKeys+=p.keyPresses;

@@ -118,6 +118,8 @@ int wmain(int argc, wchar_t** argv) {
         require(store.replay(plays.front().id)==std::string("R")+std::to_string(bms::history::replaysKeptPerChart+1)&&!store.replay(plays[size_t(bms::history::replaysKeptPerChart)].id),"replay cap");
         require(store.chartsSince(L"",1000,true).size()==1&&store.chartsSince(L"",2000,false).empty()&&store.chartsSince(L"-legacy",0,false).empty(),"today sets");
         require(store.totals().first==bms::history::replaysKeptPerChart+2&&store.days(0).size()==1,"history totals");
+        bms::history::Play other;other.chart=L"sha256:b";other.playedAt=5000;other.replay="B";
+        require(store.insert(other,3)&&store.replay(other.id)&&store.replay(plays[0].id)&&!store.replay(plays[3].id),"replay cap in all");
     }
     {
         bms::Chart c;c.playLevel=L"12";c.initialBpm=195;c.artist=L"Xi";

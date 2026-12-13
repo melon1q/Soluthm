@@ -21,6 +21,8 @@ namespace bms::history {
 
 inline constexpr int schemaVersion = 1;
 inline constexpr int replaysKeptPerChart = 20;
+// Over every chart: replays measured about 24 KB on average (79 KB at most), so about 50 MB typically.
+inline constexpr int replaysKeptInAll = 2000;
 
 struct Play {
     long long id{};
@@ -138,7 +140,7 @@ public:
         return false;
     }
 
-    bool insert(Play& p) {
+    bool insert(Play& p,int keptInAll=replaysKeptInAll) {
         if(!db_||p.migrated)return false;
         if(!insertRow(p))return false;
         if(!p.replay.empty()){
@@ -146,6 +148,9 @@ public:
             auto trim=prepare("UPDATE plays SET replay=NULL WHERE chart=?1 AND rule=?2 AND replay IS NOT NULL AND id NOT IN "
                               "(SELECT id FROM plays WHERE chart=?1 AND rule=?2 AND replay IS NOT NULL ORDER BY id DESC LIMIT ?3)");
             if(trim){text(trim.get(),1,p.chart);text(trim.get(),2,p.rule);sqlite3_bind_int(trim.get(),3,replaysKeptPerChart);sqlite3_step(trim.get());}
+            auto all=prepare("UPDATE plays SET replay=NULL WHERE replay IS NOT NULL AND id NOT IN "
+                             "(SELECT id FROM plays WHERE replay IS NOT NULL ORDER BY id DESC LIMIT ?)");
+            if(all){sqlite3_bind_int(all.get(),1,keptInAll);sqlite3_step(all.get());}
         }
         return true;
     }
