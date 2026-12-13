@@ -73,6 +73,8 @@ struct BeatorajaPlayState {
     // Play state for beatoraja ops: loading done (80/81), BPM change (176/177), practice (1080), judge rank
     // (180 very hard .. 184 very easy as 0..4), current 1P rank (200-207 as 0..7) and judged grades (2241-2246 bits).
     bool loaded=true,bpmChange{},practice{},adjustingCover{};
+    // Course: the stage being played (0-based, -1 outside a course) and whether it is the last (280-283, 289, 290).
+    int courseStage=-1;bool courseFinal{};
     int judgeRank=-1,playRank=-1,judgeExists{};
     // Select screen: the highlighted bar's type (BeatorajaSelectBar::type, -1 elsewhere) and its lamp (0..10).
     int selectBar=-1,selectLamp=-1,selectPanel{},selectReplaySlot=-1;

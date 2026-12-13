@@ -69,7 +69,13 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 
 ## 코스 스테이지 옵션
 
-옵션 280–283(STAGE1–4)과 289(STAGEFINAL)을 거짓으로 둔다. Soluthm에는 코스 모드가 없고, 290(COURSE)도 이미 거짓이다. 이전에는 모르는 옵션이라 조건에서 빠져서 WMII의 FIRST~FINAL STAGE 배너가 EXTRA STAGE 위에 전부 겹쳐 그려졌다.
+코스(`bms::course::Run`)를 진행하는 동안 플레이·결정·결과 화면에 현재 스테이지를 넘긴다.
+- 마지막 스테이지는 289(STAGEFINAL)이다.
+- 그 앞의 1–4번째 스테이지는 280–283(STAGE1–4)이다.
+- 코스 중에는 290(COURSE)이 참이다.
+- 코스가 끝난 직후의 결과 화면에서도 마지막 스테이지 값을 유지한다.
+
+코스가 아니면 이 옵션들은 모두 거짓이다. 이전에는 모르는 옵션이라 조건에서 빠져서, WMII의 FIRST~FINAL STAGE 배너가 EXTRA STAGE 위에 전부 겹쳐 그려졌다.
 
 ## 미지원
 

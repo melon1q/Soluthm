@@ -78,8 +78,10 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 194:value=!state.backBmp;break;
     case 195:value=state.backBmp;break;
     case 270:value=state.adjustingCover;break;
-    case 280:case 281:case 282:case 283:case 289:value=false;break; // course stage 1-4 / final
-    case 290:value=false;break; // course mode
+    // Course stages: the last stage is FINAL, the ones before it STAGE1-4 by position.
+    case 280:case 281:case 282:case 283:value=state.courseStage==option-280&&!state.courseFinal;break;
+    case 289:value=state.courseStage>=0&&state.courseFinal;break;
+    case 290:value=state.courseStage>=0;break; // course mode
     case 400:value=false;break; // constant (no hi-speed change) option
     case 1080:value=state.practice;break;
     case 90:value=state.resultRank>=0&&state.resultCleared;break;

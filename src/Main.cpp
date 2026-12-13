@@ -6181,7 +6181,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         double bpm=chart.initialBpm;
         if(screen==ScreenKind::Play) {
             if(gSkinApplication.isBeatoraja()) {
-                BeatorajaPlayState state;
+                BeatorajaPlayState state;if(gCourse.active()){state.courseStage=int(gCourse.stage());state.courseFinal=gCourse.finalStage();}
                 switch(chart.mode){
                 case bms::ChartMode::SevenKey:state.keyMode=0;break;
                 case bms::ChartMode::FiveKey:state.keyMode=1;break;
@@ -6311,7 +6311,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 provider.setWide(BindingId::SongSubartist,chart.subartist);
                 provider.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
                 provider.setInternetRanking(courseResult?nullptr:irSkinView());
-                BeatorajaPlayState state;
+                BeatorajaPlayState state;if(gCourse.active()){state.courseStage=int(gCourse.stage());state.courseFinal=gCourse.finalStage();}
                 // Beatoraja ranks by EX ratio in ninths: AAA >= 8/9 ... E >= 2/9, else F.
                 const int ninths=notes>0?static_cast<int>(std::floor(ex*9.0/(notes*2.0)+1e-9)):0;
                 state.resultRank=std::clamp(8-ninths,0,7);
