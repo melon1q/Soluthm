@@ -1,5 +1,6 @@
 #include "PerformanceTrace.h"
 #include "AudioEngine.h"
+#include <fstream>
 #include <map>
 #include <tuple>
 #include <unordered_set>
@@ -217,6 +218,7 @@ std::unique_ptr<AudioEngine> AudioEngine::makeSongLoader() {
 
 void AudioEngine::adoptPreparedSong(AudioEngine& loader) {
     stop();
+    songGain_=loader.songGain_;
     samples_.swap(loader.samples_);
     playbackSamples_.swap(loader.playbackSamples_);
     bgm_.swap(loader.bgm_);
@@ -379,6 +381,7 @@ bool AudioEngine::prepare(const bms::Chart& chart, std::wstring& error, const st
     bgm = bgmSchedule(chart, samples, duration);
     if (cancelledLoading()) return false;
     songPcmBytes_ = countPcm(samples);
+    songGain_=1;
     samples_.swap(samples);
     bgm_.swap(bgm);
     durationSeconds_ = duration;
@@ -457,6 +460,80 @@ bool AudioEngine::preparePlaybackRate(double rate, std::wstring& error, const st
         return false;
     }
 }
+// Worker-only, one second of stereo scratch space. Limit event metadata and
+// work for pathological charts. Cache slots are shared by foreground/preview.
+void AudioEngine::normalize(const bms::Chart& chart,const std::filesystem::path& root,const std::atomic_bool* cancel) {
+    if(!sampleRate_||durationSeconds_>1200||bgm_.size()>200000||chart.notes.size()>100000)return;
+    struct Event {uint64_t start;std::span<const int16_t> pcm;};
+    std::vector<Event> events;
+    uint64_t hash=1469598103934665603ull;
+    auto add=[&](uint64_t word){hash=(hash^word)*1099511628211ull;};
+    add(sampleRate_);
+    for(auto c:chart.sha256)add(c);
+    std::unordered_map<const AudioData*,uint64_t> digests;
+    uint64_t work{};
+    auto schedule=[&](uint64_t start,const std::wstring& id){
+        auto it=samples_.find(id);
+        if(it==samples_.end()||cancel->load())return;
+        auto pcm=it->second->samples();
+        auto [d,fresh]=digests.try_emplace(it->second.get(),0);
+        if(fresh){
+            for(size_t i=0;i<pcm.size();++i){
+                if(!(i%65536)&&cancel->load())return;
+                d->second=(d->second^uint16_t(pcm[i]))*1099511628211ull;
+            }
+        }
+        add(start);add(pcm.size());add(d->second);
+        events.push_back({start*2,pcm});
+        work+=pcm.size();
+    };
+    for(auto& e:bgm_)schedule(e.frame,e.id);
+    for(auto& n:chart.notes){
+        schedule(uint64_t(std::max(0.,n.timeSeconds)*sampleRate_),n.sampleId);
+        if(n.longNote())schedule(uint64_t(std::max(0.,n.timeSeconds+n.lengthSeconds)*sampleRate_),n.endSampleId);
+    }
+    if(cancel->load()||events.empty()||work>600000000)return;
+    auto dir=root/L"VolumeCache";
+    auto file=dir/(std::to_wstring(hash%1024)+L".gain");
+    uint64_t key{};float gain{};
+    if(std::ifstream(file)>>key>>gain && key==hash && gain>0 && gain<=4){songGain_=gain;return;}
+    std::sort(events.begin(),events.end(),[](auto& a,auto& b){return a.start<b.start;});
+    std::vector<float> mix(sampleRate_*2);
+    double peak{},energy{};
+    uint64_t count{};
+    size_t first{};
+    for(uint64_t base=0;first<events.size();base+=mix.size()){
+        if(cancel->load()||base>uint64_t(sampleRate_)*2400)return;
+        std::fill(mix.begin(),mix.end(),0.f);
+        for(size_t i=first;i<events.size()&&events[i].start<base+mix.size();++i){
+            auto& e=events[i];
+            const auto end=std::min(base+mix.size(),e.start+e.pcm.size());
+            for(auto j=std::max(base,e.start);j<end;++j)mix[j-base]+=e.pcm[j-e.start];
+            if(i==first&&end==e.start+e.pcm.size())++first;
+        }
+        double block{};
+        for(double x:mix){peak=std::max(peak,std::abs(x));block+=x*x;}
+        if(block>mix.size()*1024.){energy+=block;count+=mix.size();}
+    }
+    if(!count||!peak)return;
+    songGain_=float(std::min({4.,30000./peak,3600./std::sqrt(energy/count)}));
+    std::error_code ec;
+    std::filesystem::create_directories(dir,ec);
+    if(!ec)std::ofstream(file)<<hash<<' '<<songGain_;
+}
+
+bool AudioEngine::setReplayRate(double rate){
+    if(!replayClock_||!audioClient_||paused_)return false;
+    IAudioClockAdjustment* clock{};
+    if(FAILED(audioClient_->GetService(IID_PPV_ARGS(&clock))))return false;
+    const auto hr=clock->SetSampleRate(float(sampleRate_*rate));
+    clock->Release();
+    if(FAILED(hr))return false;
+    replaySpeed_=rate;
+    smoother_.reset();
+    return true;
+}
+
 bool AudioEngine::startAt(double seconds, std::wstring& error, double playbackRate) {
     if (!std::isfinite(seconds) || seconds < 0 || seconds > durationSeconds_ ||
         !std::isfinite(playbackRate) || playbackRate < 0.1 || playbackRate > 10.0) {
@@ -529,10 +606,10 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     outputFloat_ = floatFormat && deviceFormat->nSamplesPerSec == format.nSamplesPerSec && deviceFormat->nChannels >= 1 && deviceFormat->nChannels <= 8;
     outputChannels_ = outputFloat_ ? deviceFormat->nChannels : channels_;
     WAVEFORMATEX* streamFormat = outputFloat_ ? deviceFormat : &format;
-    const DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | (outputFloat_ ? 0 : AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY);
+    const DWORD flags = (replayClock_?AUDCLNT_STREAMFLAGS_RATEADJUST:0) | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | (outputFloat_ ? 0 : AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY);
     ComPtr<IAudioClient3> lowLatency;
     bool initialized = false;
-    const bool requestExclusive = exclusiveOutputRequested_.load(std::memory_order_relaxed);
+    const bool requestExclusive = !replayClock_ && exclusiveOutputRequested_.load(std::memory_order_relaxed);
     exclusiveModeActive_ = false;
     if (requestExclusive) {
         WAVEFORMATEX* closestMatch{};
@@ -572,7 +649,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
             hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&audioClient_));
             if (FAILED(hr)) { error = L"WASAPI 출력 장치를 다시 열지 못했습니다."; stop(); return false; }
         }
-        if (SUCCEEDED(audioClient_->QueryInterface(IID_PPV_ARGS(&lowLatency)))) {
+        if (!replayClock_ && SUCCEEDED(audioClient_->QueryInterface(IID_PPV_ARGS(&lowLatency)))) {
             UINT32 defaultPeriod{}, fundamental{}, minimum{}, maximum{};
             hr = lowLatency->GetSharedModeEnginePeriod(streamFormat, &defaultPeriod, &fundamental, &minimum, &maximum);
             if (SUCCEEDED(hr) && fundamental > 0) {
@@ -711,11 +788,11 @@ double AudioEngine::positionSeconds() const {
         if (qpcPosition && qpcFrequency_ && QueryPerformanceCounter(&qpcNow)) {
             const double now100ns = static_cast<double>(qpcNow.QuadPart) * 10'000'000.0 / qpcFrequency_;
             const double elapsedSinceSample = (now100ns - static_cast<double>(qpcPosition)) / 10'000'000.0;
-            audioPositionSeconds += std::clamp(elapsedSinceSample, 0.0, 0.05) * playbackRate_;
+            audioPositionSeconds += std::clamp(elapsedSinceSample, 0.0, 0.05) * playbackRate_ * replaySpeed_;
         }
         // An output underrun can stop the stream clock while the device emits silence.
         // Preserve the game's real-time transport, then keep it on wall time for this run.
-        if (!useWallClock_ && wallPositionSeconds - audioPositionSeconds > 0.10 * playbackRate_)
+        if (!replayClock_ && !useWallClock_ && wallPositionSeconds - audioPositionSeconds > 0.10 * playbackRate_)
             useWallClock_ = true;
         if (!useWallClock_) positionSeconds = audioPositionSeconds;
     }
@@ -725,7 +802,7 @@ double AudioEngine::positionSeconds() const {
         smoother_.reset(); smootherEpoch_ = playbackEpoch_; smootherStartFrame_ = transportStartFrame_;
     }
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    positionSeconds = smoother_.next(positionSeconds, now, playbackRate_);
+    positionSeconds = smoother_.next(positionSeconds, now, playbackRate_*replaySpeed_);
     // Keep transport monotonic if the endpoint briefly reports an older sample position.
     lastPositionSeconds_ = std::max(lastPositionSeconds_, positionSeconds);
     return lastPositionSeconds_;
@@ -821,8 +898,8 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
     }
 
     const float master = masterVolume_.load(std::memory_order_relaxed);
-    const float music = master * musicVolume_.load(std::memory_order_relaxed);
-    const float keys = master * keyVolume_.load(std::memory_order_relaxed);
+    const float music = master * songGain_ * musicVolume_.load(std::memory_order_relaxed);
+    const float keys = master * songGain_ * keyVolume_.load(std::memory_order_relaxed);
     const float effects = master * effectVolume_.load(std::memory_order_relaxed);
     const EffectSettings effector = AudioEngine::effector();
     const size_t blockSamples = static_cast<size_t>(frames) * channels_;

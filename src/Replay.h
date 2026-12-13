@@ -47,6 +47,7 @@ struct ReplayData {
     std::uint64_t layout{};                       // replayLayoutFingerprint of the arranged chart.
     std::uint64_t controlSeed{}, optionSeed{};    // Chart::controlSeed and Chart::optionSeed.
     std::uint64_t laneSeed{};
+    int trainer{},assists{};
     int laneOption{}, gaugeMode{}, judgementProfile{};
     int laneOption2P{};                           // The 2P side's lane option; absent (OFF) in replays saved before it existed.
     int dpOption{};                               // bms::DpOption (only FLIP is ever recorded); absent (OFF) in older replays.
@@ -129,6 +130,8 @@ inline std::string serializeReplay(const ReplayData& data) {
     line("layout", std::to_string(data.layout));
     line("controlSeed", std::to_string(data.controlSeed));
     line("optionSeed", std::to_string(data.optionSeed));
+    if(data.trainer)line("trainer",std::to_string(data.trainer));
+    if(data.assists)line("assists",std::to_string(data.assists));
     line("laneSeed", std::to_string(data.laneSeed));
     line("laneOption", std::to_string(data.laneOption));
     line("laneOption2P", std::to_string(data.laneOption2P));
@@ -181,6 +184,8 @@ inline std::optional<ReplayData> parseReplay(std::string_view text) {
     number("layout", data.layout);
     number("controlSeed", data.controlSeed);
     number("optionSeed", data.optionSeed);
+    if(header.count("trainer"))number("trainer",data.trainer);
+    if(header.count("assists"))number("assists",data.assists);
     number("laneSeed", data.laneSeed);
     number("laneOption", data.laneOption);
     if (header.find("laneOption2P") != header.end()) number("laneOption2P", data.laneOption2P);

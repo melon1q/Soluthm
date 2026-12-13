@@ -30,6 +30,8 @@ struct IrTarget {
 struct IrCached {
     std::shared_ptr<const soluthm::skin::IrRankingView> view;
     std::chrono::steady_clock::time_point expires;
+    bms::ir::ChartKey chart;
+    std::optional<int> target;
 };
 struct IrShown {
     int index = -1;
@@ -45,6 +47,18 @@ std::wstring gIrFetchKey;
 bool gIrFetchResult{};
 unsigned gIrGeneration{}, gIrFetchGeneration{};
 std::chrono::steady_clock::time_point gIrPausedUntil;
+
+std::optional<int> onlineTarget(int notes){
+    if(gIrSessionToken.empty()||!gIrShown.target||gIrShown.result)return {};
+    const int index=gPlaying||gShowingResult?gActiveChartIndex:selectedIndex();
+    if(index<0||index>=int(gCharts.size())||index!=gIrShown.index)return {};
+    auto it=gIrCache.find(gIrShown.target->key);
+    if(it==gIrCache.end()||it->second.chart.notes!=notes)return {};
+    auto& chart=gCharts[index];
+    if(chart.dpOption||!chart.randomSelections.empty()||it->second.chart.id!=chart.sha256)return {};
+    if(gPlaying&&gChartOptions.rate!=1)return {};
+    return it->second.target;
+}
 
 int irChartIndex() {
     const int index = !gShowingResult ? selectedIndex() : gCourseResultShown ? -1 : gActiveChartIndex;
@@ -131,7 +145,7 @@ void irRemember(const std::wstring& key, const bms::ir::Reply& reply, std::optio
     // A result is read once: a later automatic read would undo what a submission showed.
     const auto expires = !answered ? now + irRetryFailedAfter :
         onResult ? std::chrono::steady_clock::time_point::max() : now + irFreshFor;
-    gIrCache[key] = {std::move(view), expires};
+    gIrCache[key] = {std::move(view), expires,reply.targetChart,reply.targetEx};
     if (!answered) gIrPausedUntil = now + irPauseAfterFailure;
 }
 
@@ -157,7 +171,7 @@ void irSkinFetch(const IrTarget& target) {
     if (!server) return;
     try {
         std::packaged_task<bms::ir::Reply()> task(
-            [server = *server, token = gIrSessionToken, target, legacy = gIrLegacySession]() -> bms::ir::Reply {
+            [server = *server, token = gIrSessionToken, target, choice=gOnlineTarget, legacy = gIrLegacySession]() -> bms::ir::Reply {
                 try {
                     auto chart = target.chart;
                     if (!target.catalog.empty()) {
@@ -165,7 +179,26 @@ void irSkinFetch(const IrTarget& target) {
                         chart = bms::ir::chartKey(parsed.chart, bms::chartSummary(parsed.chart).judgementNotes);
                     }
                     if (!chart.valid()) return {{}, {}, L"이 채보의 IR 식별 정보를 확인할 수 없습니다."};
-                    return bms::ir::request(server, token, chart, std::nullopt, legacy);
+                    auto reply=bms::ir::request(server,token,chart,std::nullopt,legacy);
+                    if(!reply.error.empty()||choice.empty())return reply;
+                    reply.targetChart=chart;
+                    if(choice==L"#1"||choice==L"next"){
+                        for(auto& row:reply.top){
+                            if(choice==L"#1"&&row.rank==1)reply.targetEx=row.score.ex;
+                            if(choice==L"next"&&reply.own&&row.rank<reply.own->rank&&
+                               (!reply.targetEx||row.score.ex<*reply.targetEx))reply.targetEx=row.score.ex;
+                        }
+                    }else if(!legacy){
+                        auto data=bms::ir::requestJson(server,token,L"/v2/rivals/"+chart.id+L"/"+std::to_wstring(chart.notes),L"GET");
+                        auto& rows=data[L"rivals"];
+                        if(rows.array.size()<=20)for(auto& row:rows.array){
+                            double ex=row[L"ex_score"].num(-1);
+                            if(!(ex>=0&&ex<=2*chart.notes&&ex==std::floor(ex)))continue;
+                            if(choice==L"@"+row[L"alias"].str()||(choice==L"best"&&(!reply.targetEx||ex>*reply.targetEx)))
+                                reply.targetEx=int(ex);
+                        }
+                    }
+                    return reply;
                 } catch (const std::exception&) {
                     return {{}, {}, L"IR 요청을 완료하지 못했습니다."};
                 }
@@ -259,7 +292,7 @@ void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
     if (!irScreenAvailable()) return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // On the song list only an LR2 or beatoraja skin shows the ranking.
-    if (!gShowingResult && !gLr2SelectActive) return;
+    if (!gShowingResult && !gLr2SelectActive&&gOnlineTarget.empty()) return;
 #else
     if (!gShowingResult) return;
 #endif

@@ -1,3 +1,4 @@
+#include "PlayToolsHost.inl"
 #include "LibraryShortcuts.inl"
 // Consume the whole Esc press so key repeat cannot close the player after dismissing song info.
 bool handleSongInfoEscape(UINT message, WPARAM key) {
@@ -81,6 +82,19 @@ int runPlayerLoop() {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
             if (handleInternetRankingShortcut(message)) continue;
+            if(message.message==WM_KEYDOWN&&!gSettingsWindow){
+                if(gQueueRunning&&(message.wParam==VK_ESCAPE||message.wParam==VK_F10)){
+                    if(message.wParam==VK_ESCAPE){gQueueRunning=false;gContinuous.clear();}
+                    if(!(message.lParam&(1LL<<30)))stopPlay();
+                    continue;
+                }
+                if(gReplay&&gPlaying&&!gPaused&&message.wParam>=VK_F7&&message.wParam<=VK_F10){
+                    constexpr double rates[]={0.25,0.5,1,2};
+                    if(!(message.lParam&(1LL<<30))&&!gAudio.setReplayRate(rates[message.wParam-VK_F7]))
+                        setStatus(L"이 오디오 장치에서 리플레이 배속을 지원하지 않습니다.");
+                    continue;
+                }
+            }
             if(libraryShortcut(message))continue;
             if (handleControlMessage(message)) continue;
             if (gSettingsWindow && !gCapturingBindings && message.message == WM_KEYDOWN && message.wParam == VK_F9) {
@@ -121,6 +135,7 @@ int runPlayerLoop() {
         gLatencyInputPump = false;
         if (!running) { latencyControl.endFrame(); break; }
         tickControls();
+        if(gQueueRunning||!gDirectSong.empty())tickDirectPlay();
         if (!gPlaying || gPaused) latencyControl.endFrame();
         if (gOutputWakeReady) {
             gOutputWakeReady = false;

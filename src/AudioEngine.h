@@ -51,6 +51,9 @@ public:
     bool start(std::wstring& error);
     bool startAt(double seconds, std::wstring& error, double playbackRate = 1.0);
     // rate: how fast the song runs. transpose: how far its pitch moves (1 keeps it).
+    void normalize(const bms::Chart&,const std::filesystem::path&,const std::atomic_bool*);
+    bool setReplayRate(double rate);
+    void enableReplayClock(bool enabled){replayClock_=enabled; replaySpeed_=1;}
     bool preparePlaybackRate(double rate, std::wstring& error, const std::atomic_bool* cancelled = nullptr,
         double transpose = 1.0);
     double playbackRate() const noexcept { return playbackRate_; }
@@ -183,6 +186,9 @@ private:
     std::atomic<uint64_t> musicFadeDurationFrames_{};
     uint64_t musicFadeStartFrame_{}, musicFadeEndFrame_{};
     std::atomic<float> masterVolume_{ 1.0f }, musicVolume_{ 1.0f }, keyVolume_{ 1.0f }, effectVolume_{ 1.0f };
+    float songGain_=1;
+    bool replayClock_{};
+    double replaySpeed_=1;
     IAudioClient* audioClient_{};
     IAudioRenderClient* renderClient_{};
     IAudioClock* audioClock_{};

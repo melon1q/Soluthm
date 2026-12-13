@@ -96,7 +96,7 @@ inline int laneOptionScratch(const Chart& chart, int side = 0) {
 // per note, never one a long note is still holding or one another note already uses at the same moment; a note with
 // no such lane keeps its own.
 // The 2P side draws from its own random stream, so the same seed gives the two sides different results.
-inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_t seed, int side = 0) {
+inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_t seed, int side = 0, const std::wstring& arrangement = {}) {
     const auto keys = laneOptionKeys(chart, side);
     if (option == LaneOption::Off || keys.size() < 2) return {};
     // The lanes notes may land on: the keys, plus the scratch for ALL-SCR and the two EX options.
@@ -119,6 +119,8 @@ inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_
                 std::swap(target[i], target[i + 1]);
                 std::swap(target[count - 1 - i], target[count - 2 - i]);
             }
+        } else if(option==LaneOption::Random&&arrangement.size()==7&&pool.size()==7){
+            for(size_t i=0;i<7;++i)target[i]=arrangement[i]-L'0';
         } else std::shuffle(target.begin(), target.end(), random);
         const auto map = [&](int& lane) {
             const auto at = std::find(pool.begin(), pool.end(), lane);

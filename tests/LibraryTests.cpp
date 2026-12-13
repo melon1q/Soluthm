@@ -1,4 +1,5 @@
 #include "SongLibrary.h"
+#include "PlayTools.h"
 #include "ScoreImport.h"
 #include "SongMetadataCache.h"
 #include "SongIndexWorker.h"
@@ -92,6 +93,18 @@ void wrapperTests(){
     }
 }
 int wmain(int argc, wchar_t** argv) {
+    {
+        bms::Chart c;c.playLevel=L"12";c.initialBpm=195;c.artist=L"Xi";
+        bms::ChartSummary s;s.judgementNotes=1600;s.hasLongNotes=true;
+        bms::SongQuery q(L"level:12 bpm:180-200 artist:xi ln:true played:false notes:>1500 lamp:<hard");
+        require(q.matches(c,s,3,false)&&!q.matches(c,s,4,false)&&!q.matches(c,s,0,true),"combined filters");
+        require(!bms::SongQuery(L"ordinary song").active()&&!bms::SongQuery(L"level:abc").error.empty(),"search validation");
+        auto a=bms::trainerMap(L"1xx4xxx",42);
+        require(a==bms::trainerMap(L"1xx4xxx",42)&&a[0]=='1'&&a[3]=='4'&&bms::validTrainer(a)&&!bms::validTrainer(L"11xxxxx"),"trainer");
+        c.notes.push_back({1,0,2,L"a",L"b"});c.mines.emplace_back();
+        bms::applyAssists(c,true,true);
+        require(c.mines.empty()&&!c.notes.front().longNote()&&c.notes.front().endSampleId.empty(),"assists");
+    }
     if(argc==3&&std::wstring(argv[1])==L"--navigation-trace"){
         const auto library=fs::absolute(argv[2]);std::vector<bms::Chart> charts;
         for(const auto& e:fs::recursive_directory_iterator(library/L"yamajet_is_sugoi"))if(e.is_regular_file()&&(e.path().extension()==L".bms"||e.path().extension()==L".bme"||e.path().extension()==L".bml"))charts.push_back(bms::BmsParser().parse(e.path()).chart);

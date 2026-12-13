@@ -41,7 +41,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gLoadResult.chart.previewDurationSeconds = gCharts[static_cast<size_t>(index)].previewDurationSeconds;
     // What the DP option did to the parsed chart (nothing where it has no use). The entry it replaces is kept.
     gPlayDpOption = bms::dpOptionFromInt(gLoadResult.chart.dpOption);
-    if (gPlayDpOption != bms::DpOption::Off || gLnChoice || gCourse.running()) {
+    if (gPlayDpOption != bms::DpOption::Off || !ruleSuffix().empty() || gCourse.running()) {
         gDpLibraryChart = std::move(gCharts[static_cast<size_t>(index)]);
         gDpLibraryIndex = index;
     }
@@ -71,7 +71,19 @@ bool prepareSelectedChartData(bool deferred=false) {
         gPracticeOriginalChart.reset();
         showPracticeChart(index);
     } else {
-        bms::applyLaneOption(playingChart, gPlayLaneOption, gPlayLaneSeed);
+        gArrangement=gReplay?(gReplay->trainer?std::to_wstring(gReplay->trainer):L""):
+            gCourse.running()?L"":bms::trainerMap(gTrainer,gPlayLaneSeed);
+        if(!gArrangement.empty()){
+            if(!bms::validTrainer(gArrangement))return false;
+            gPlayLaneOption=bms::LaneOption::Random;
+            WritePrivateProfileStringW(L"PlayTools",L"Last",gArrangement.c_str(),gSettingsFile.c_str());
+        }
+        const auto actual=bms::applyLaneOption(playingChart,gPlayLaneOption,gPlayLaneSeed,0,gArrangement);
+        if(gReplay&&playingChart.mode==bms::ChartMode::SevenKey&&actual.size()==7){
+            std::wstring lanes;
+            for(auto lane:actual)lanes+=wchar_t(L'0'+lane);
+            if(bms::validTrainer(lanes))WritePrivateProfileStringW(L"PlayTools",L"Replay",lanes.c_str(),gSettingsFile.c_str());
+        }
         bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
     }
     gPlayLayout = bms::replayLayoutFingerprint(playingChart);
@@ -154,6 +166,7 @@ bool startPreparedChart(bool notifyFailure=true) {
         enterPracticeStandby();
         return true;
     }
+    gAudio.enableReplayClock(bool(gReplay));
     if (!gAudio.startAt(0, error, playbackTimingScale())) {
         setStatus(error);
         if(notifyFailure)MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);

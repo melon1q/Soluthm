@@ -106,6 +106,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "BgaSwitchState.h"
 #include "BrowseBackdrop.h"
 #include "SongPreview.h"
+#include "PlayTools.h"
 #include "TimingOffsets.h"
 #include "TimingCalibration.h"
 #include "UserBackground.h"
@@ -805,7 +806,27 @@ using Lr2ChartSummary = bms::ChartSummary;
 std::unordered_map<size_t, Lr2ChartSummary> gLr2ChartSummaries;
 int gLnChoice{}, gLampFilter = -1;
 std::filesystem::path gOriginalRecords;
-std::wstring ruleSuffix() { return gLnChoice ? L"-v2-lr2-ln" + std::to_wstring(gLnChoice) : L""; }
+std::filesystem::path gSettingsFile;
+int gGreenTarget{};
+double gEffectiveSpeed=1;
+bool gNoMine{},gLegacy{},gNormalizePlay{},gNormalizePreview{};
+std::wstring gTrainer,gArrangement,gOnlineTarget;
+bms::SongQuery gQuery;
+std::filesystem::path gDirectSong;
+bool gDirectAuto{};
+std::vector<std::filesystem::path> gContinuous;
+std::wstring toolSetting(const wchar_t* key,const wchar_t* section=L"PlayTools"){
+    wchar_t value[256]{};
+    GetPrivateProfileStringW(section,key,L"",value,256,gSettingsFile.c_str());
+    return value;
+}
+std::wstring ruleSuffix() {
+    std::wstring s=gLnChoice ? L"-v2-lr2-ln"+std::to_wstring(gLnChoice) : L"";
+    if(gNoMine)s+=L"-nomine";
+    if(gLegacy)s+=L"-legacy";
+    if(!gTrainer.empty())s+=L"-trainer-"+gTrainer;
+    return s;
+}
 int gScoreSource{};
 PlayRecordStore gImported;
 PlayRecordStore gPlayRecordStore;
@@ -814,7 +835,7 @@ std::unordered_map<std::wstring, PlayRecord>& gPlayRecords = gPlayRecordStore.re
 std::filesystem::path& gPlayRecordsFile = gPlayRecordStore.file;
 std::vector<std::wstring> gChartRecordKeys;
 std::filesystem::path gCurrentFolder;
-std::filesystem::path gSettingsFile;
+
 constexpr UINT_PTR ID_PAUSE_PRESENT_RETRY = 0xB502;
 constexpr UINT_PTR ID_BENCHMARK_NEXT = 0xB50F;
 constexpr auto songListRepeatInitialDelay = std::chrono::milliseconds(300);
@@ -2028,6 +2049,15 @@ std::filesystem::path rootSettingsFile() {
 void loadPlayRecords() {
     if (gOriginalRecords.empty()) gOriginalRecords = gPlayRecordsFile;
     gLnChoice = std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"LnChoice",0,gSettingsFile.c_str())),0,5);
+    gGreenTarget=std::clamp(_wtoi(toolSetting(L"Green").c_str()),0,2000);
+    gTrainer=toolSetting(L"Trainer");
+    if(!bms::validTrainer(gTrainer))gTrainer.clear();
+    gNoMine=toolSetting(L"NoMine")==L"1";
+    gLegacy=toolSetting(L"Legacy")==L"1";
+    gNormalizePlay=toolSetting(L"Normalize")==L"1";
+    gNormalizePreview=toolSetting(L"Preview")==L"1";
+    gOnlineTarget=toolSetting(L"Target");
+    gSongPreview.setNormalization(gNormalizePreview?gSettingsFile.parent_path():std::filesystem::path{});
     gPlayRecordsFile = gOriginalRecords;
     if(!gLnChoice && !gOriginalRecords.empty()){
         // Preserve untagged original records before legacy path adoption or a v2 write.
@@ -2039,7 +2069,7 @@ void loadPlayRecords() {
             if(ec){gPlayRecordsFile.clear();setStatus(L"기록 백업 실패 · 저장 비활성화");}
         }
     }
-    if(gLnChoice) gPlayRecordsFile.replace_filename(gOriginalRecords.stem().wstring()+ruleSuffix()+L".ini");
+    if(!ruleSuffix().empty()&&!gOriginalRecords.empty()) gPlayRecordsFile.replace_filename(gOriginalRecords.stem().wstring()+ruleSuffix()+L".ini");
     gPlayRecordStore.load();
 }
 
@@ -2150,6 +2180,8 @@ void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     data.controlSeed = chart.controlSeed;
     data.optionSeed = chart.optionSeed;
     data.laneSeed = gPlayLaneSeed;
+    data.trainer=_wtoi(gArrangement.c_str());
+    data.assists=int(gNoMine)+2*int(gLegacy);
     data.laneOption = static_cast<int>(gPlayLaneOption);
     data.laneOption2P = static_cast<int>(gPlayLaneOption2P);
     data.dpOption = static_cast<int>(gPlayDpOption);
@@ -2413,12 +2445,17 @@ std::wstring gSameFolder, gSameFolderTitle; // gSameFolder: its chartFolderKey, 
 std::filesystem::path gSameFolderReturn;    // the chart to put the cursor back on
 std::wstring chartFolderKey(const bms::Chart& chart) { return bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring()); }
 bool chartMatchesKeyMode(size_t chartIndex) {
+    if(gQuery.active()&&chartIndex<gCharts.size()){
+        const auto& c=gCharts[chartIndex];
+        const auto* r=playRecordForChart(chartIndex);
+        if(!gQuery.matches(c,bms::selectionSummary(c,gLnChoice),lr2ClearLamp(r),r&&r->played))return false;
+    }
     return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
         (gLampFilter<0 || lr2ClearLamp(playRecordForChart(chartIndex))==gLampFilter) && bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) &&
         (!gSameFolder.empty() ? !isIgnoredChart(gCharts[chartIndex]) : chartInTableLevel(gCharts[chartIndex]) && chartInFavorites(gCharts[chartIndex]));
 }
 bool groupMatchesSearch(const bms::ui::SongGroup& group) {
-    if (gSongSearch.empty()) return true;
+    if (gSongSearch.empty()||gQuery.active()) return true;
     const auto word = bms::toLower(gSongSearch);
     for (const size_t c : group.chartIndices) {
         if (c >= gCharts.size()) continue;
@@ -2922,7 +2959,10 @@ void cycleSongSort(bool forward = true) {
 }
 
 // EX score the play races against (LR2 play numbers 151 / 108, bar graphs 14 / 15).
+std::optional<int> onlineTarget(int notes);
 int currentTargetExScore(std::optional<int> bestExScore, int notes) {
+    if(!gOnlineTarget.empty()&&ruleSuffix().empty()&&!gCourse.active()&&playJudgementProfile()==JudgementProfile::Normal)
+        if(auto ex=onlineTarget(notes))return *ex;
     return bms::targetExScore(gTargetKind, bestExScore, notes, gDefaultTargetRate);
 }
 
@@ -5887,7 +5927,7 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     const bool loaded=gPlaying&&!gPlaybackLoad.preparing();
     set(BindingId::PlayLoadProgress,loaded?100:0);
     // Speed, cover, lift, judge timing.
-    const double speed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
+    const double speed=gGreenTarget?gEffectiveSpeed:(gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed);
     set(BindingId::PlayHiSpeed,std::floor(speed));set(BindingId::PlayHiSpeedDecimal,std::fmod(std::floor(speed*100+1e-6),100.));
     const int cover=std::clamp(std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0),0,100);
     set(BindingId::PlayLaneCover,cover*10);

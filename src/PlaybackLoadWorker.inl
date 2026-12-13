@@ -6,7 +6,12 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     const auto pitch=gPlayPitch;
     const auto dp=gPlayDpOption;
     const int lnChoice = gCourse.running() ? (gCourse.constraints().lnOverride ? gCourse.constraints().lnOverride + 2 : 0) : gLnChoice;
-    gLoadWorker=std::thread([lnChoice,path,width,height,generation,replay,retry,pitch,dp,loader=gAudio.makeSongLoader()]() mutable {
+    // A replay plays with the assists and trainer it was recorded with, not the current F7 settings.
+    const bool noMine=replay?(replay->assists&1)!=0:gNoMine&&!gCourse.running();
+    const bool legacy=replay?(replay->assists&2)!=0:gLegacy&&!gCourse.running();
+    const bool trainer=replay?replay->trainer!=0:!gTrainer.empty()&&!gCourse.running()&&!gPractice.enabled;
+    const auto cache=gNormalizePlay?gSettingsFile.parent_path():std::filesystem::path{};
+    gLoadWorker=std::thread([cache,trainer,noMine,legacy,lnChoice,path,width,height,generation,replay,retry,pitch,dp,loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
@@ -24,7 +29,10 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 for(auto& note:parsed.notes) if(note.longNote()) note.mode=parsed.longNoteMode;
             }
             gPlaybackJob.parseMs=PlaybackLoadJob::elapsed(begin);
-            if(!bms::gameplayModeAllowed(parsed))gPlaybackJob.error=bms::gameplayModeBlockReason(parsed);
+            bms::applyAssists(parsed,noMine,legacy);
+            if(trainer&&(parsed.mode!=bms::ChartMode::SevenKey||dp!=bms::DpOption::Off))
+                gPlaybackJob.error=L"TRAINER는 DP 옵션을 끈 7KEY만 지원합니다. F7에서 해제하세요.";
+            else if(!bms::gameplayModeAllowed(parsed))gPlaybackJob.error=bms::gameplayModeBlockReason(parsed);
             else if(!parsed.playable)gPlaybackJob.error=parsed.blockReason;
             else if(!gLoadCancelled){
                 // Before publishing: the layout, the skin and the sounds all follow the arranged chart.
@@ -38,6 +46,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 gPlaybackJob.videoMs=PlaybackLoadJob::elapsed(begin);
                 size_t failures{};begin=PlaybackLoadJob::Clock::now();
                 const bool audio=loader->prepare(*chart,gPlaybackJob.error,&gLoadCancelled,true,&failures);
+                if(audio&&!cache.empty())loader->normalize(*chart,cache,&gLoadCancelled);
                 gPlaybackJob.audioMs=PlaybackLoadJob::elapsed(begin);
                 if(!audio&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"키음 준비에 실패했습니다.";
                 if(failures)gPlaybackJob.partial+=L"디코딩할 수 없는 음원 "+std::to_wstring(failures)+L"개 ";

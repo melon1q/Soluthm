@@ -15,6 +15,7 @@ class SongPreview {
         double start{}, length{}, chartOffset{};
         uint64_t age{};
     };
+    std::filesystem::path normalization_;
     std::mutex mutex_;
     std::condition_variable changed_;
     std::thread worker_;
@@ -74,6 +75,8 @@ class SongPreview {
             }
             std::wstring error;
             try {
+                std::filesystem::path cache;
+                {std::lock_guard lock(mutex_);cache=normalization_;}
                 if(chart.catalogOnly)chart=bms::BmsParser().parse(chart.path).chart;
                 if (warmupRange) {
                     chart.previewStartSeconds = warmupRange->first;
@@ -91,6 +94,7 @@ class SongPreview {
                     previewChart.samples[L"preview"] = file;
                     previewChart.bgm.push_back({0, L"preview"});
                     if (result.audio->prepare(previewChart, error, cancellation.get())) {
+                        if(!cache.empty())result.audio->normalize(previewChart,cache,cancellation.get());
                         result.chartOffset = chart.previewStartSeconds;
                         result.start = 0; result.length = result.audio->durationSeconds();
                         prepared = true; break;
@@ -109,6 +113,10 @@ class SongPreview {
                     });
                     if(!chart.bmson)std::erase_if(chart.samples,[&](const auto& entry){return !used.contains(entry.first);});
                     prepared = result.audio->prepare(chart, error, cancellation.get(), true);
+                    if(prepared&&!cache.empty()){
+                        chart.notes.clear(); // already included in preview BGM
+                        result.audio->normalize(chart,cache,cancellation.get());
+                    }
                 }
                 if (prepared && !cancellation->load()) {
                     if (result.start >= result.audio->durationSeconds()) result.start = 0;
@@ -130,10 +138,15 @@ public:
     std::wstring lastError() { std::lock_guard lock(mutex_); return error_; }
     double chartTime(double fallback) const { return playing() ? active_->chartOffset + active_->audio->positionSeconds() : fallback; }
     bool cached(const std::filesystem::path& path) { std::lock_guard lock(mutex_); return cache_.contains(path.wstring()) || (!activeKey_.empty() && activeKey_ == path.wstring()); }
+    void setNormalization(const std::filesystem::path& cache){
+        { std::lock_guard lock(mutex_);if(normalization_==cache)return;normalization_=cache; }
+        clearCache();
+    }
     void prewarm(const std::vector<bms::Chart>& charts, const std::vector<size_t>& indices) {
         clearCache();
         {
             std::lock_guard lock(mutex_);
+            if(!normalization_.empty())return;
             for (const auto index : indices) {
                 const auto& chart = charts[index];
                 WarmupEntry entry{chart.path};

@@ -49,6 +49,8 @@ struct Reply {
     std::wstring error;
     std::wstring token;
     std::vector<std::wstring> details;
+    ChartKey targetChart;
+    std::optional<int> targetEx;
     bool registered{}; // the chart was registered on the way
 };
 

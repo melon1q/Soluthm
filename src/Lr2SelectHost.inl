@@ -1225,10 +1225,11 @@ void applySongSearch(std::wstring word) {
     if(word==gSongSearch)return;
     const int previous=gSongSelection.selectedGroupIndex();
     gSongSearch=std::move(word);
+    gQuery=bms::SongQuery(bms::toLower(gSongSearch));
     gBrowseSelections.fill(-1);
     gBrowseSelections[gShowHiddenCharts?1:0]=previous;
     rebuildSongRows(previous);
-    setStatus(gSongSearch.empty()?std::wstring(L"검색 해제"):L"검색: "+gSongSearch);
+    setStatus(!gQuery.error.empty()?gQuery.error:gSongSearch.empty()?std::wstring(L"검색 해제"):L"검색: "+gSongSearch);
 }
 // Typing the search word: characters filter the list as they are typed, Backspace deletes, Enter keeps
 // the word and stops typing, Esc clears it. Keys do nothing else meanwhile (Enter does not start a song).

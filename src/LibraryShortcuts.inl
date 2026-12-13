@@ -57,6 +57,10 @@ bool libraryShortcut(const MSG& m) {
     const bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
     const auto k=m.wParam;
     const bool repeated=(m.lParam&(1LL<<30))!=0;
+    if(!gShowingResult&&!ctrl&&(k==VK_F7||k==VK_F10)){
+        if(!repeated){if(k==VK_F7)openPlayTools();else startFolderAuto();}
+        return true;
+    }
     if(!gShowingResult&&ctrl&&(k=='I'||k=='J')){
         if(!repeated){
             if(k=='I')importScores();

@@ -40,6 +40,19 @@ std::optional<int> handlePlayerArguments() {
         LocalFree(arguments);
         return result;
     }
+    if(arguments&&argumentCount>1&&(arguments[1][0]!=L'-'||!wcscmp(arguments[1],L"--autoplay"))){
+        gDirectAuto=!wcscmp(arguments[1],L"--autoplay");
+        std::error_code ec;
+        if(argumentCount==2+int(gDirectAuto))gDirectSong=std::filesystem::absolute(arguments[argumentCount-1],ec);
+        LocalFree(arguments);arguments=nullptr;
+        const auto ext=bms::toLower(gDirectSong.extension().wstring());
+        if(ec||!std::filesystem::is_regular_file(gDirectSong,ec)){
+            MessageBoxW(nullptr,L"채보 파일을 찾을 수 없습니다. Soluthm.exe [--autoplay] \"song.bms\"",L"Soluthm",MB_ICONERROR);return 1;
+        }
+        if(ext!=L".bms"&&ext!=L".bme"&&ext!=L".bml"&&ext!=L".pms"&&ext!=L".bmson"){
+            MessageBoxW(nullptr,L"지원하지 않는 채보 형식입니다.",L"Soluthm",MB_ICONERROR);return 1;
+        }
+    }
     soluthm::gauge_trial::TrialOptions gaugeTrialOptions;
     bool hasGaugeTrialOption=false,invalidGaugeTrialOption=false;
     for(int i=1;arguments && i<argumentCount;++i) {

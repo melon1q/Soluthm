@@ -114,8 +114,19 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const int coverSetting=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
     const auto noteY=[&](double distance){return judgeY+(reverse?distance:-distance);};
     const int fieldBottom=reverse?canvasHeight:(beatorajaPlay?std::max(top,judgeY):judgeY+ui(38));
-    const double pixelsPerSecond = playScrollPixelsPerSecond(chart, canvasHeight);
     const double drawNow = bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale());
+    double pixelsPerSecond = playScrollPixelsPerSecond(chart, canvasHeight);
+    gEffectiveSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
+    if(gGreenTarget && gChartOptions.hiSpeed<=0){
+        const double visible=reverse?canvasHeight-judgeY:(judgeY-top)*std::max(0,100-coverSetting-gLaneHiddenPercent)/100.0;
+        const double speed=speedNumberScrollRate(chart,pixelsPerSecond,drawNow);
+        if(speed>0 && visible>0){
+            const double factor=visible*600.0/(speed*gGreenTarget);
+            pixelsPerSecond*=factor;
+            gEffectiveSpeed*=factor;
+        }
+    }
+
     if(lr2Play)fillRect(dc,client,RGB(0,0,0));
     else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth, nullptr, layout.totalWidth()); }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -238,7 +249,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.rhythmAge=beat>0?std::fmod(frame.playAge,beat):-1;
         frame.minBpm=state.minBpm;
         frame.maxBpm=state.maxBpm;
-        frame.hiSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
+        frame.hiSpeed=gEffectiveSpeed;
         frame.laneCover=coverSetting;
         if(state.allJudgedAt<0&&frame.noteCount>0&&frame.judgedNotes>=frame.noteCount&&
            std::none_of(std::begin(gHolds),std::end(gHolds),[](const auto& hold){return hold.active();}))
