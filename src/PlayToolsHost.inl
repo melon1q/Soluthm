@@ -55,7 +55,7 @@ INT_PTR CALLBACK playToolsDialog(HWND w,UINT msg,WPARAM wp,LPARAM) {
     if(!ok||green>2000)return problem(L"녹색 숫자는 0~2000 사이로 입력하세요.");
     auto trainer=bms::toLower(get(3106)),target=bms::toLower(get(3107));
     if(!bms::validTrainer(trainer))return problem(L"1~7을 중복 없이 입력하고 랜덤 자리는 x로 채우세요.");
-    if(!target.empty()&&target!=L"#1"&&target!=L"best"&&target!=L"next"&&
+    if(!target.empty()&&target!=L"#1"&&target!=L"best"&&target!=L"next"&&!rivalProfileId(target)&&
         !(target.front()==L'@'&&bms::ir::validAlias(target.substr(1))))return problem(L"타깃을 확인하세요.");
     auto save=[&](const wchar_t* key,std::wstring v){return WritePrivateProfileStringW(L"PlayTools",key,v.c_str(),gSettingsFile.c_str());};
     if(!save(L"Green",std::to_wstring(green))||!save(L"Trainer",trainer)||!save(L"Target",target)||

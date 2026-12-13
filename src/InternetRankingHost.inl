@@ -292,7 +292,7 @@ void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
     if (!irScreenAvailable()) return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // On the song list only an LR2 or beatoraja skin shows the ranking.
-    if (!gShowingResult && !gLr2SelectActive&&gOnlineTarget.empty()) return;
+    if (!gShowingResult && !gLr2SelectActive&&(gOnlineTarget.empty()||gOnlineTarget.rfind(L"profile:",0)==0)) return;
 #else
     if (!gShowingResult) return;
 #endif

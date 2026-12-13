@@ -2057,6 +2057,7 @@ std::filesystem::path rootSettingsFile() {
 }
 
 void historyAttach();
+void loadRivalProfile();
 void loadPlayRecords() {
     if (gOriginalRecords.empty()) gOriginalRecords = gPlayRecordsFile;
     gLnChoice = std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"LnChoice",0,gSettingsFile.c_str())),0,5);
@@ -2094,6 +2095,7 @@ void loadPlayRecords() {
     }
     if(!ruleSuffix().empty()&&!gOriginalRecords.empty()) gPlayRecordsFile.replace_filename(gOriginalRecords.stem().wstring()+ruleSuffix()+L".ini");
     gPlayRecordStore.load();
+    loadRivalProfile();
     historyAttach();
 }
 
@@ -2602,6 +2604,7 @@ void rebuildSongRows(int preferred = -1) {
         if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));folderRow(favoriteFolderId,favoriteFolderLabel());
             if(const size_t ignored=ignoredChartCount())folderRow(ignoreFolderId,L"IGNORE  ("+std::to_wstring(ignored)+L")");
             folderRow(historyTodayFolderId,historyFolderLabel(0));folderRow(historyRecentFolderId,historyFolderLabel(1));
+            if(!gRivalProfile.empty())folderRow(historyTodayFolderId-2,L"RIVAL AHEAD  ("+gRivalProfile+L")");
             for(size_t i=0;i<gFilterFolders.size();++i)folderRow(filterFolderBase-int(i),gFilterFolders[i].first);}
         for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
         // After the folders, so the saved row cursor of the entries above does not shift.
@@ -2721,7 +2724,7 @@ bool navigateSongFolder(bool back=false) {
     if(!back&&id>courseFolderBase&&id<=courseRowBase){startCourseByCode(courseRowBase-id);return true;}
     // The FAVORITE folder's ID is below the course folders' (the test for those is id<=courseFolderBase), so it goes first.
     if((gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0||gHistoryFolder>=0)&&id==-1){gFavoriteFolder=gIgnoreFolder=false;gFilterFolder=gHistoryFolder=-1;}
-    else if(!back&&isHistoryFolderId(id)){gHistoryFolder=id==historyTodayFolderId?0:1;gCourseFolder=gTableView=gTableLevel=-1;}
+    else if(!back&&isHistoryFolderId(id)){gHistoryFolder=historyTodayFolderId-id;gCourseFolder=gTableView=gTableLevel=-1;}
     else if(!back&&isFilterFolderId(id)&&size_t(filterFolderBase-id)<gFilterFolders.size()){
         gFilterFolder=filterFolderBase-id;gFilterQuery=bms::SongQuery(bms::toLower(gFilterFolders[size_t(gFilterFolder)].second));
         gCourseFolder=gTableView=gTableLevel=-1;
@@ -3005,10 +3008,17 @@ std::optional<int> onlineTarget(int notes);
 void announceOnlineTarget() {
     if(gOnlineTarget.empty()||gReplay||gAutoplay||gActiveChartIndex<0||gActiveChartIndex>=int(gCharts.size()))return;
     const int notes=int(bms::judgementNoteCount(gCharts[size_t(gActiveChartIndex)]));
+    if(rivalProfileId(gOnlineTarget)){
+        const bool rival=!gCourse.active()&&rivalProfileTarget(notes);
+        setStatus(rival?L"라이벌 프로필 타깃 "+gRivalProfile:L"라이벌 프로필("+gOnlineTarget.substr(8)+L") 기록이 없어 로컬 타깃을 사용합니다");
+        return;
+    }
     const bool used=ruleSuffix().empty()&&!gCourse.active()&&playJudgementProfile()==JudgementProfile::Normal&&onlineTarget(notes);
     setStatus(used?L"IR 타깃 "+gOnlineTarget:L"IR 타깃("+gOnlineTarget+L")을 받지 못해 로컬 타깃을 사용합니다");
 }
 int currentTargetExScore(std::optional<int> bestExScore, int notes) {
+    if(!gCourse.active()&&rivalProfileId(gOnlineTarget))
+        if(auto ex=rivalProfileTarget(notes))return *ex;
     if(!gOnlineTarget.empty()&&ruleSuffix().empty()&&!gCourse.active()&&playJudgementProfile()==JudgementProfile::Normal)
         if(auto ex=onlineTarget(notes))return *ex;
     return bms::targetExScore(gTargetKind, bestExScore, notes, gDefaultTargetRate);

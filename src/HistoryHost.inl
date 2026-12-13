@@ -9,7 +9,7 @@
 constexpr UINT WM_HISTORY_READY=WM_APP+117, WM_HISTORY_TEXT=WM_APP+118, WM_HISTORY_REPLAY=WM_APP+119;
 // ROOT folder rows below the saved filters (-6000100 and 63 below).
 constexpr int historyTodayFolderId=-6000200, historyRecentFolderId=-6000201;
-bool isHistoryFolderId(int id){return id==historyTodayFolderId||id==historyRecentFolderId;}
+bool isHistoryFolderId(int id){return id<=historyTodayFolderId&&id>=historyTodayFolderId-2;} // TODAY, RECENT, RIVAL AHEAD
 
 struct HistorySets {
     std::wstring rule;
@@ -20,7 +20,7 @@ struct HistorySets {
     bool failed{};
 };
 HistorySets gHistorySets;
-int gHistoryFolder=-1; // 0 TODAY UPDATED, 1 RECENT PLAYS
+int gHistoryFolder=-1; // 0 TODAY UPDATED, 1 RECENT PLAYS, 2 RIVAL AHEAD
 bool gHistoryFailureShown{};
 
 class HistoryWorker {
@@ -140,8 +140,10 @@ void historyReady(std::unique_ptr<HistorySets> sets) {
     if(gHistoryFolder>=0&&!gPlaying&&!gShowingResult&&!gLoading)rebuildSongRows(selectedGroupIndex());
 }
 
+bool rivalAhead(size_t chartIndex);
 bool chartInHistoryFolder(size_t chartIndex) {
     if(gHistoryFolder<0)return true;
+    if(gHistoryFolder==2)return rivalAhead(chartIndex);
     if(chartIndex>=gChartRecordKeys.size())return false;
     const auto& set=gHistoryFolder==0?gHistorySets.updated:gHistorySets.recent;
     return set.contains(gChartRecordKeys[chartIndex]);
@@ -151,6 +153,7 @@ std::wstring historyFolderLabel(int folder) {
                      L"RECENT 7 DAYS  ("+std::to_wstring(gHistorySets.recent.size())+L")";
 }
 std::wstring historyFolderLocation() {
+    if(gHistoryFolder==2)return L"라이벌 프로필 앞선 채보";
     return std::wstring(gHistoryFolder==0?L"오늘 기록 갱신":L"최근 7일 플레이")+L" · 오늘 "+std::to_wstring(gHistorySets.todayPlays)+
         L"회 · 타건 "+std::to_wstring(gHistorySets.todayKeys)+L" · 누적 "+std::to_wstring(gHistorySets.totalPlays)+L"회";
 }
@@ -249,4 +252,49 @@ void historyPlayReplay(size_t chartIndex,int nth) {
         }
         if(!PostMessageW(window,WM_HISTORY_REPLAY,WPARAM(chartIndex),LPARAM(out)))delete out;
     });
+}
+
+// ---- Another local profile as the rival (F7 target "profile:<id>", "profile:default" for the first one) ----
+// Its best records of the same rule are read once, read-only, from its own file; records are keyed by
+// chart hash, so they match across profiles. Nothing is ever written to it.
+constexpr int rivalAheadFolderId=-6000202;
+PlayRecordStore gRivalRecords;
+std::wstring gRivalProfile; // the id loaded, empty when the target is not a profile
+
+std::optional<std::wstring> rivalProfileId(const std::wstring& target) {
+    if(target.rfind(L"profile:",0)!=0)return std::nullopt;
+    auto id=target.substr(8);
+    if(id==L"default")return std::wstring{};
+    if(!soluthm::validProfileId(id))return std::nullopt;
+    return id;
+}
+void loadRivalProfile() {
+    gRivalRecords.records.clear();gRivalRecords.file.clear();gRivalProfile.clear();
+    const auto id=rivalProfileId(gOnlineTarget);
+    if(!id||!soluthm::profilesEnabled())return;
+    std::filesystem::path file;
+    try{file=soluthm::profileSettingsPath(soluthm::settingsPath(),*id).parent_path()/(L"BmsPlayer-records"+ruleSuffix()+L".ini");}catch(...){return;}
+    std::error_code ec;
+    if(file==gPlayRecordsFile||!std::filesystem::is_regular_file(file,ec))return;
+    gRivalRecords.file=file;gRivalRecords.load();
+    gRivalProfile=id->empty()?L"default":*id;
+}
+const PlayRecord* rivalRecordForChart(size_t chartIndex) {
+    if(gRivalProfile.empty()||chartIndex>=gChartRecordKeys.size())return nullptr;
+    return gRivalRecords.findPlayed(gChartRecordKeys[chartIndex]);
+}
+std::optional<int> rivalProfileTarget(int notes) {
+    const int index=gPlaying||gShowingResult?gActiveChartIndex:selectedIndex();
+    if(index<0)return std::nullopt;
+    const auto* r=rivalRecordForChart(size_t(index));
+    if(!r||!r->bestExScore||(r->noteCount&&*r->noteCount!=notes))return std::nullopt;
+    return r->bestExScore;
+}
+// RIVAL AHEAD: charts where the rival's EX score or lamp is above mine.
+bool rivalAhead(size_t chartIndex) {
+    const auto* rival=rivalRecordForChart(chartIndex);
+    if(!rival)return false;
+    const auto* mine=playRecordForChart(chartIndex);
+    if(!mine)return true;
+    return rival->bestExScore.value_or(0)>mine->bestExScore.value_or(0)||recordLampValue(*rival)>recordLampValue(*mine);
 }

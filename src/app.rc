@@ -81,7 +81,7 @@ BEGIN
  EDITTEXT 3106,167,65,57,14,ES_AUTOHSCROLL
  PUSHBUTTON "Last",3111,226,65,30,14
  PUSHBUTTON "Replay",3112,258,65,32,14
- LTEXT "Target  /  #1, next, best, @alias  (blank = local)",-1,10,87,182,12
+ LTEXT "Target  /  #1, next, best, @alias, profile:id",-1,10,87,182,12
  EDITTEXT 3107,192,85,98,14,ES_AUTOHSCROLL
  GROUPBOX "Library filters",-1,7,107,287,99
  LTEXT "Query  /  level:12  lamp:<hard  artist:xi  ln:true",-1,15,121,265,11
