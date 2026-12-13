@@ -97,6 +97,9 @@ struct BeatorajaLayer {
     BeatorajaVisualizer visualizer;    // Kind::Visualizer
     std::shared_ptr<const BitmapFont> bitmapFont; // text drawn with a .fnt bitmap font
     int bitmapFontSize{}; // its text size: glyphs scale by size / the font's own size, not by the dst height
+    // An image whose source is a movie (boxMode "movie", fill 3): the renderer decodes it off the drawing thread
+    // and draws the whole frame, looping from the screen's start, as beatoraja's movie images do.
+    std::filesystem::path video;
 };
 // Optional combined HUD style. Resource IDs resolve only inside the package.
 struct SkinHudStyle {

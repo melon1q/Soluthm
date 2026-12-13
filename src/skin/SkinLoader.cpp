@@ -301,7 +301,8 @@ void validate(SkinPackage& p,const Limits& l) {
             if(e.kind==ElementKind::Box) {
                 const bool selectArtwork=p.beatoraja&&kind==ScreenKind::Select&&e.beatoraja&&e.beatoraja->fill==3&&
                     (e.boxMode=="backbmp"||e.boxMode=="banner");
-                if(!selectArtwork&&e.boxMode!="solid"&&e.boxMode!="title"&&e.boxMode!="bga"&&e.boxMode!="hybrid")
+                const bool movie=p.beatoraja&&e.beatoraja&&e.beatoraja->fill==3&&!e.beatoraja->video.empty()&&e.boxMode=="movie";
+                if(!selectArtwork&&!movie&&e.boxMode!="solid"&&e.boxMode!="title"&&e.boxMode!="bga"&&e.boxMode!="hybrid")
                     fail(ErrorCode::InvalidScreen,e.id,"Invalid box mode");
             }
             if(e.kind==ElementKind::Box&&!e.resource.empty())fail(ErrorCode::InvalidScreen,e.id,"Box cannot use a resource");

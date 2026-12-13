@@ -5,6 +5,7 @@
 #include "SkinAnimation.h"
 #include "TextRasterCache.h"
 #include "BeatorajaBitmapFont.h"
+#include "AsyncVideoBga.h"
 #include "TextMarquee.h"
 #include "HudTextStyle.h"
 #include "FontPolicy.h"
@@ -201,6 +202,8 @@ struct SkinRenderer::Impl {
         std::size_t spriteTimer = beatorajaTimerIds.size();
         double beatorajaFirstFrame{},beatorajaLastFrame{},beatorajaLoopStart{};
         bool luaVisible=true;
+        // beatoraja movie image: decoded on its own thread at the requested size; only newer frames are uploaded.
+        std::shared_ptr<AsyncVideoBga> video;int videoWidth{},videoHeight{};double videoStart=-1; // scene time of its first update
         // beatoraja op conditions against the play state; refreshed in update() only when the state changes.
         bool conditionsMet=true;
         // soluthm block conditions: bindings resolved in prepare, checked every update as their values are
@@ -625,6 +628,19 @@ struct SkinRenderer::Impl {
         const bool stateChanged=prior!=beatorajaState;
         const bool refreshConditions=stateChanged||!conditionsReady;
         if(screen==ScreenKind::Select)select=snapshot?snapshot->beatorajaSelect():nullptr;
+        for(auto& layer:layers)if(layer.video&&layer.video->update(animNow()-(layer.videoStart<0?(layer.videoStart=animNow()):layer.videoStart))){
+            const auto frame=layer.video->frame();
+            const auto w=unsigned(layer.videoWidth),h=unsigned(layer.videoHeight);
+            if(!frame||unsigned(frame->width)!=w||unsigned(frame->height)!=h||frame->pixels.size()!=std::size_t(w)*h)continue;
+            const auto size=layer.bitmap->GetPixelSize();
+            if(size.width!=w||size.height!=h){
+                ComPtr<ID2D1Bitmap> bitmap;
+                if(FAILED(target->CreateBitmap(D2D1::SizeU(w,h),frame->pixels.data(),w*4,
+                    D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap)))continue;
+                layer.bitmap=std::move(bitmap);layer.source=D2D1::RectF(0,0,float(w),float(h));
+            } else if(FAILED(layer.bitmap->CopyFromMemory(nullptr,frame->pixels.data(),w*4)))continue;
+            contentChanged(layer);
+        }
         for(auto& layer:layers) {
             const auto& e=layer.element;
             if(e.beatoraja){
@@ -1020,6 +1036,16 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                     0xff000000u|(unsigned(e.tint.r)<<16)|(unsigned(e.tint.g)<<8)|e.tint.b;
                 Impl::Layer layer;layer.element=e;layer.destination={e.x,e.y,e.width,e.height};layer.source=D2D1::RectF(0,0,1,1);
                 check(target->CreateBitmap(D2D1::SizeU(1,1),&pixel,4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&layer.bitmap),e.id,"Cannot create box");
+                if(fill==3&&e.boxMode=="movie"&&!e.beatoraja->video.empty()){
+                    // Frames are scaled to the drawn size (at most 1920x1080) on the decoder thread; until the first
+                    // one arrives the box stays clear. The game starts Media Foundation at launch; tools may not have,
+                    // and MFStartup is reference counted.
+                    static const bool mediaFoundation=SUCCEEDED(MFStartup(MF_VERSION,MFSTARTUP_LITE));(void)mediaFoundation;
+                    const double fit=std::min({1.0,1920/std::max(1.0,e.width),1080/std::max(1.0,e.height)});
+                    layer.videoWidth=std::max(2,int(std::lround(e.width*fit)));layer.videoHeight=std::max(2,int(std::lround(e.height*fit)));
+                    layer.video=std::make_shared<AsyncVideoBga>();
+                    layer.video->open(e.beatoraja->video,layer.videoWidth,layer.videoHeight,true);
+                }
                 next->layers.push_back(std::move(layer));continue;
             }
             const auto& r=package->resources.at(e.resource);
@@ -1516,7 +1542,7 @@ bool SkinRenderer::animating(bool foregroundOnly,bool skipForeground) const noex
     for(const auto& layer:impl_->layers){
         const bool foreground=impl_->foreground(layer);
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground))continue;
-        if(layer.element.lua)return true;
+        if(layer.element.lua||layer.video)return true;
         if(const auto* imported=layer.element.beatoraja.get();imported&&
            (imported->kind==BeatorajaLayer::Kind::Gauge||layer.beatorajaFirstFrame>0||layer.beatorajaLoopStart<0||
             std::any_of(imported->atlases.begin(),imported->atlases.end(),[](const auto& atlas){return atlas.cycle>0;})))return true;

@@ -15,6 +15,7 @@
 
 namespace soluthm::skin::beatoraja {
 namespace {
+constexpr std::size_t maxSkinVideos = 4; // movie images per screen; each has its own decoder thread
 using J = bms::JsonValue;
 using T = J::Type;
 using detail::utf8;
@@ -1147,6 +1148,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
 
         // Sources: PNG/JPEG only; image sizes are read now so "-1"/0 sizes can use the full image.
         std::map<std::wstring, std::string> sourceIds;
+        std::map<std::wstring, std::filesystem::path> videoSources; // movie sources: drawn by the renderer's decoder
         int sourceIndex = 0;
         if (lua && lua->fileCount()+root[L"source"].array.size()+root[L"font"].array.size()>limits.files)
             detail::fail(ErrorCode::LimitExceeded, "source", "Lua skin module and source count limit exceeded");
@@ -1156,6 +1158,14 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const auto path = lua ? lua->asset(source) : resolveSource(base, name, pathDefaults);
             if (id.empty() || path.empty()) {
                 notes.push_back((lua ? "local Lua source unavailable: " : "source not found: ") + utf8(name));
+                continue;
+            }
+            if (const auto ext = extension(path); ext == L".mp4" || ext == L".m4v" || ext == L".wmv" || ext == L".avi" ||
+                ext == L".mpg" || ext == L".mpeg" || ext == L".m1v" || ext == L".webm" || ext == L".mkv") {
+                std::error_code missing;
+                if (!std::filesystem::is_regular_file(path, missing)) { notes.push_back("movie not found: " + utf8(name)); continue; }
+                if (videoSources.size() >= maxSkinVideos) { notes.push_back("movie skipped (at most 4 per screen): " + utf8(name)); continue; }
+                videoSources[id] = path;
                 continue;
             }
             try {
@@ -1687,6 +1697,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                         visual->cover=std::wstring_view(field)==L"hiddenCover"?1:2;
                 visual->coverLine=def[L"disapearLine"].num(-1);
                 visual->linkLift=def[L"isDisapearLineLinkLift"].type==T::Null?visual->cover==1:def[L"isDisapearLineLinkLift"].boolean;
+                // A movie is drawn whole: beatoraja ignores the image rectangle for a movie source.
+                if (const auto movie = videoSources.find(key(def[L"src"])); movie != videoSources.end()) {
+                    e.kind = ElementKind::Box; e.boxMode = "movie";
+                    visual->fill = 3; visual->video = movie->second;
+                } else {
                 const auto resource = sourceIds.find(key(def[L"src"]));
                 if (resource == sourceIds.end()) { note("image source missing"); continue; }
                 const auto& r = package.resources.at(resource->second);
@@ -1721,6 +1736,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                         visual->cycle=std::max(0,cycle)/1000.;
                         callbacks.spriteTimer=callback(def[L"timer"]);
                     }
+                }
                 }
             } else if (const auto value = values.find(id); value != values.end()) {
                 const J& def = *value->second;

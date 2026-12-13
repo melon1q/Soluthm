@@ -597,6 +597,20 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
             package.lua->endFrame();
         }
 
+        // A movie source becomes a "movie" box that the renderer decodes; its image rectangle is ignored.
+        write(root / L"movie" / L"bg.mp4", "not decoded by the converter");
+        write(root / L"movie" / L"select.json", R"({"type":5,"w":1920,"h":1080,
+            "source":[{"id":1,"path":"bg.mp4"},{"id":2,"path":"missing.mp4"}],
+            "image":[{"id":"bg","src":1,"x":0,"y":0,"w":1920,"h":1080},{"id":"gone","src":2}],
+            "destination":[{"id":"bg","dst":[{"x":0,"y":0,"w":1920,"h":1080}]},{"id":"gone","dst":[{"x":0,"y":0,"w":10,"h":10}]}]})");
+        const auto movie=beatoraja::convert(root / L"movie" / L"select.json",{},ScreenKind::Select);
+        check(bool(movie.loaded),movie.loaded.error?movie.loaded.error->message.c_str():"load movie fixture");
+        {
+            const auto& elements=movie.loaded.package->screens.at(ScreenKind::Select).elements;
+            check(elements.size()==1&&elements[0].kind==ElementKind::Box&&elements[0].boxMode=="movie"&&elements[0].beatoraja&&
+                  elements[0].beatoraja->fill==3&&elements[0].beatoraja->video.filename()==L"bg.mp4","movie source becomes a movie box");
+        }
+
         write(root / L"busy.luaskin", R"(while true do end)");
         const auto busy=beatoraja::convert(root / L"busy.luaskin");
         check(!busy.loaded&&busy.loaded.error->code==ErrorCode::LimitExceeded,"Lua load instruction limit");
