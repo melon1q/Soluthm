@@ -96,6 +96,7 @@ struct BeatorajaLayer {
     std::vector<std::uint32_t> colors; // gaugegraph: 24 ARGB colours (see BeatorajaSkin.cpp)
     BeatorajaVisualizer visualizer;    // Kind::Visualizer
     std::shared_ptr<const BitmapFont> bitmapFont; // text drawn with a .fnt bitmap font
+    int bitmapFontSize{}; // its text size: glyphs scale by size / the font's own size, not by the dst height
 };
 // Optional combined HUD style. Resource IDs resolve only inside the package.
 struct SkinHudStyle {

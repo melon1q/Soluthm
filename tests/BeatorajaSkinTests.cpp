@@ -531,7 +531,7 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
         check(bool(fntSkin.loaded),fntSkin.loaded.error?fntSkin.loaded.error->message.c_str():"load bitmap font fixture");
         {
             const auto& text=fntSkin.loaded.package->screens.at(ScreenKind::Play).elements.front();
-            check(text.beatoraja&&text.beatoraja->bitmapFont,"text keeps its bitmap font");
+            check(text.beatoraja&&text.beatoraja->bitmapFont&&text.beatoraja->bitmapFontSize==8,"text keeps its bitmap font and size");
             const auto& font=*text.beatoraja->bitmapFont;
             check(font.size==2&&!font.codepoints(L"AC"),"bitmap font lacks C");
             BitmapFontCache cache;std::vector<std::uint32_t> pixels;int w{},h{};

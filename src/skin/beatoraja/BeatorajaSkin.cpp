@@ -1771,7 +1771,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 if(const auto font=fonts.find(key(def[L"font"]));font!=fonts.end()){
                     e.resource=font->second.first;e.textStyle.font=font->second.second;
                 }
-                if(const auto font=bitmapFonts.find(key(def[L"font"]));font!=bitmapFonts.end())visual->bitmapFont=font->second;
+                if(const auto font=bitmapFonts.find(key(def[L"font"]));font!=bitmapFonts.end()){visual->bitmapFont=font->second;visual->bitmapFontSize=std::max(0,integer(def[L"size"]));}
                 if(const auto size=integer(def[L"size"]);size>0){e.textStyle.fontSize=std::clamp(size,1,256);textScaled=true;}
                 // beatoraja overflow: 0 runs past the box, 1 shrinks to fit, 2 truncates; only 0 is drawn unclipped.
                 e.textStyle.clip=integer(def[L"overflow"],0)!=0;

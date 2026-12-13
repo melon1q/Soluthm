@@ -792,7 +792,7 @@ struct SkinRenderer::Impl {
                     }
                     stats.bitmapBytes=stats.bitmapBytes-layer.bitmapBytes+bytes;layer.bitmapBytes=bytes;++stats.textUploads;
                     layer.fillMask.Reset();layer.overflow=0;
-                    const double scale=e.textStyle.fontSize>0?double(e.textStyle.fontSize)/font->size:e.height>0?e.height/font->lineHeight:1.;
+                    const double scale=e.beatoraja->bitmapFontSize>0?double(e.beatoraja->bitmapFontSize)/font->size:e.height>0?e.height/font->lineHeight:1.;
                     double dw=w*scale;const double dh=h*scale;
                     if(e.textStyle.clip&&e.width>0&&dw>e.width)dw=e.width; // overflow 1/2: fit the box width
                     const double dx=e.textStyle.align==TextAlign::Left?0:e.textStyle.align==TextAlign::Center?(e.width-dw)/2:e.width-dw;
