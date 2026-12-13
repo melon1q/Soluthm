@@ -238,6 +238,9 @@ void SkinApplication::setGearState(const SkinGearState& state) noexcept {
         visual.mode=state.mode;
         visual.active=state.active;
         visual.mirrorUi=state.mirrorUi;
+        // beatoraja offset 1/2 layers turn with the turntable, so they still need its angle.
+        if(const auto* screen=screenLayout(ScreenKind::Play))
+            for(const auto& e:screen->elements)if(e.beatoraja&&e.beatoraja->turntable){visual.rotation=state.rotation;break;}
     }
     if(impl_->gear==visual)return;
     impl_->gear=std::move(visual);
