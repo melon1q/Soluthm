@@ -1,4 +1,4 @@
-﻿// Courses in the host (model, parser and record: Course.h). A course is a difficulty table's course entry:
+// Courses in the host (model, parser and record: Course.h). A course is a difficulty table's course entry:
 // it is listed under the table beside its levels, Enter starts its first chart, and each stage's result
 // leads on to the next stage with the gauge carried over. The last result, or the first failed stage,
 // returns to the song list with the whole run's result in the status line.
@@ -85,7 +85,7 @@ void courseFinishRun() {
     if (!gCourse.active()) return;
     gCourse.abort();
     int trophy = -1;
-    if (gCourse.totals().noteCount > 0) {
+    if (gCourse.constraints().unsupported.empty() && gCourse.totals().noteCount > 0) {
         const auto key = bms::course::recordKey(gCourse.course());
         auto record = bms::course::loadRecord(courseRecordFile(), key);
         bms::course::applyRun(record, gCourse);
@@ -145,6 +145,13 @@ void startCourseByCode(int code) {
         const auto& chart = gCharts[static_cast<size_t>(index)];
         if (!chart.playable) { setStatus(chart.blockReason.empty() ? L"코스에 플레이할 수 없는 채보가 있습니다." : chart.blockReason); return; }
         if (!bms::gameplayModeAllowed(chart)) { setStatus(bms::gameplayModeBlockReason(chart)); return; }
+    }
+    const auto limits = bms::course::constraintsOf(*course);
+    if (!limits.unsupported.empty()) {
+        std::wstring warning = L"지원하지 않는 코스 조건";
+        for (const auto& name : limits.unsupported) warning += L" " + name;
+        warning += L"\n코스 기록과 IR 제출 없이 진행하시겠습니까?";
+        if (MessageBoxW(gWindow, warning.c_str(), L"Soluthm", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
     }
     if (!gCourse.start(*course, resolved)) return;
     beginSelectedChart(false, false, {}, resolved.front());

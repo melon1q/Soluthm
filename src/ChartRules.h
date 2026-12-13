@@ -46,8 +46,9 @@ inline JudgementWindows lr2JudgementWindows(const Chart& chart, double time) {
             : ranks[4].*member * percent / 100;
         return std::min(base * expansion, bad);
     };
-    return {width(&JudgementWindows::pGreatMs), width(&JudgementWindows::greatMs),
-        width(&JudgementWindows::goodMs), bad};
+    const double pg=width(&JudgementWindows::pGreatMs);
+    const double great=chart.courseJudgeLimit>=2?pg:width(&JudgementWindows::greatMs);
+    return {pg,great,chart.courseJudgeLimit?great:width(&JudgementWindows::goodMs),bad};
 }
 inline JudgementWindows chartJudgementWindows(const Chart& chart,double time,JudgementProfile profile) {
     auto w=judgementWindows(profile);

@@ -13,8 +13,17 @@ enum class HoldResult { None, PGreat, Poor, Bad };
 // reaches the judgement line and its release window expires, or the player
 // releases the key and the release offset can be judged.
 class LongNoteHold {
+    int direction_{};
 public:
-    void start(size_t noteIndex, double endSeconds, double startSeconds = 0, bms::LongNoteMode mode = bms::LongNoteMode::CN, TimingJudgement head = TimingJudgement::PGreat) {
+    bool bss() const {return direction_!=0;}
+    bool reversed(int direction) const {return active_ && bss() && direction==3-direction_;}
+    HoldResult reverse(double time,double window) {
+        if(!active_||!bss())return HoldResult::None;
+        active_=false;
+        return std::abs(time-endSeconds_)<=window?HoldResult::PGreat:HoldResult::Bad;
+    }
+    void start(size_t noteIndex, double endSeconds, double startSeconds = 0, bms::LongNoteMode mode = bms::LongNoteMode::CN, TimingJudgement head = TimingJudgement::PGreat,int direction=0) {
+        direction_=mode!=bms::LongNoteMode::LN && (direction==1||direction==2)?direction:0;
         noteIndex_ = noteIndex; mode_=mode;head_=head;
         nextGaugeTick_=startSeconds+0.2;
         endSeconds_ = endSeconds;
@@ -40,6 +49,10 @@ public:
     HoldResult update(double timeSeconds, bool pressed, double releaseWindow = LONG_NOTE_RELEASE_WINDOW_SECONDS,
         bool lr2 = false) {
         if (!active_) return HoldResult::None;
+        if(bss()){
+            if(timeSeconds<endSeconds_+releaseWindow)return HoldResult::None;
+            active_=false;return HoldResult::Bad;
+        }
         if(mode_==bms::LongNoteMode::LN && pressed && timeSeconds>=endSeconds_) {active_=false;return HoldResult::PGreat;}
         if(mode_==bms::LongNoteMode::HCN) {
             if(timeSeconds>=endSeconds_) {active_=false;return pressed?HoldResult::PGreat:HoldResult::Poor;}
@@ -54,6 +67,7 @@ public:
     }
     HoldResult release(double timeSeconds, double releaseWindow = LONG_NOTE_RELEASE_WINDOW_SECONDS, bool lr2 = false) {
         if (!active_) return HoldResult::None;
+        if(bss())return HoldResult::None;
         if(mode_==bms::LongNoteMode::HCN && timeSeconds<endSeconds_) return HoldResult::None;
         active_ = false;
         if (lr2 && isLn()) return timeSeconds < endSeconds_ - releaseWindow ? HoldResult::Bad : HoldResult::PGreat;

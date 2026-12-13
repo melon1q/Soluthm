@@ -1,4 +1,6 @@
+#define NOMINMAX
 #include "LongNoteHold.h"
+#include "Replay.h"
 #include <array>
 #include <iostream>
 #include <stdexcept>
@@ -9,6 +11,22 @@ void require(bool condition, const char* message) {
 
 int main() {
     try {
+        bms::ReplayData replay;
+        replay.chartKey=L"bss";
+        replay.events={{bms::ReplayAction::ScratchA,0,1,1},{bms::ReplayAction::Reverse,0,2,2},
+                       {bms::ReplayAction::ScratchB,0,3,3},{bms::ReplayAction::Reverse,0,4,4}};
+        auto decoded=bms::parseReplay(bms::serializeReplay(replay));
+        require(decoded && decoded->events==replay.events,"BSS replay directions");
+        for(auto mode:{bms::LongNoteMode::CN,bms::LongNoteMode::HCN})for(int dir:{1,2}){
+            LongNoteHold h;
+            h.start(0,2,1,mode,TimingJudgement::PGreat,dir);
+            require(!h.reversed(dir)&&h.reversed(3-dir),"BSS direction");
+            require(h.release(1.98)==HoldResult::None && h.reverse(2,.1)==HoldResult::PGreat,"reverse tail");
+            h.start(0,2,1,mode,TimingJudgement::PGreat,dir);
+            require(h.reverse(1.5,.1)==HoldResult::Bad,"early reversal");
+            h.start(0,2,1,mode,TimingJudgement::PGreat,dir);
+            require(h.update(2.2,true,.1)==HoldResult::Bad,"missing reversal");
+        }
         for (int fps : {30, 60, 240, 1500}) {
             LongNoteHold ticking;
             ticking.start(1, 13.0, 3.0);

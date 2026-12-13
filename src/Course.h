@@ -6,8 +6,7 @@
 // host (Main.cpp) only starts stages and forwards what each stage scored.
 //
 // Constraints that are applied: grade / grade_mirror / grade_random (lane option limit, and no EASY gauge),
-// no_speed (hi-speed is locked). Others (no_good, no_great, ln/cn/hcn, gauge_5k...) are listed in
-// Constraints::unsupported and not enforced.
+// no_speed, judge restrictions, LN types and 5/7/9-key gauges. Unknown rules prevent ranked saves.
 #include "JsonValue.h"
 #include <windows.h>
 #include <algorithm>
@@ -87,6 +86,7 @@ inline std::vector<Course> parseCourses(const JsonValue& list) {
 // ---- constraints ---------------------------------------------------------------------------------
 enum class LaneRule { Free, Off, Mirror, Random }; // the most a course lets the player's lane option do
 struct Constraints {
+    int lnOverride{},judgeLimit{},gaugeKeys{};
     bool grade{};                       // class course: no EASY gauge, lane option limited by laneRule
     LaneRule laneRule{LaneRule::Free};
     bool noSpeed{};                     // hi-speed cannot be changed
@@ -100,7 +100,17 @@ inline Constraints constraintsOf(const Course& course) {
         else if (text == L"grade_random") { out.grade = true; out.laneRule = LaneRule::Random; }
         else if (text == L"no_speed") out.noSpeed = true;
         else if (text == L"gauge_lr2") {} // this player's gauges are LR2's already
-        else out.unsupported.push_back(text);
+        else if(text==L"no_good"||text==L"no_great")out.judgeLimit=std::max(out.judgeLimit,text==L"no_good"?1:2);
+        else if(text==L"gauge_5k"||text==L"gauge_7k"||text==L"gauge_9k"){
+            const int keys=text[6]-L'0';
+            if(out.gaugeKeys && out.gaugeKeys!=keys)out.unsupported.push_back(text);
+            out.gaugeKeys=keys;
+        }
+        else if (text == L"ln" || text == L"cn" || text == L"hcn") {
+            const int mode = text == L"ln" ? 1 : text == L"cn" ? 2 : 3;
+            if (out.lnOverride && out.lnOverride != mode) out.unsupported.push_back(text);
+            out.lnOverride = mode;
+        } else out.unsupported.push_back(text);
     }
     return out;
 }

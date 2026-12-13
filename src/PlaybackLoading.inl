@@ -1,9 +1,16 @@
-﻿// Included after loading worker setup; shares the existing UI-owned engine state.
+// Included after loading worker setup; shares the existing UI-owned engine state.
 // The play's gauge, on the first start and on a restart. Practice uses the gauge its setup chose.
 void configurePlayGauge(const bms::Chart& chart) {
     if(gPractice.enabled) {
         const auto count=bms::judgementNoteCount(chart);
         gGrooveGauge.configurePractice(count,gPractice.gaugeKind(),gPractice.gaugeProfile(),bms::chartTotal(chart,count),gPractice.gaugeValue);
+        return;
+    }
+    if(gCourse.running()&&gCourse.constraints().gaugeKeys){
+        using namespace soluthm::independent_gauge;
+        const int keys=gCourse.constraints().gaugeKeys;
+        const auto count=bms::judgementNoteCount(chart);
+        gGrooveGauge.configureCourse(count,playGaugeMode(),keys==5?Profile::FiveKeys:keys==9?Profile::Pms:Profile::SevenKeys,bms::chartTotal(chart,count));
         return;
     }
     gGrooveGauge.setAutoShift(playGaugeAutoShift(),playGaugeShiftBottom());
@@ -34,13 +41,14 @@ bool prepareSelectedChartData(bool deferred=false) {
     gLoadResult.chart.previewDurationSeconds = gCharts[static_cast<size_t>(index)].previewDurationSeconds;
     // What the DP option did to the parsed chart (nothing where it has no use). The entry it replaces is kept.
     gPlayDpOption = bms::dpOptionFromInt(gLoadResult.chart.dpOption);
-    if (gPlayDpOption != bms::DpOption::Off) {
+    if (gPlayDpOption != bms::DpOption::Off || gLnChoice || gCourse.running()) {
         gDpLibraryChart = std::move(gCharts[static_cast<size_t>(index)]);
         gDpLibraryIndex = index;
     }
     gCharts[static_cast<size_t>(index)] = std::move(gLoadResult.chart);
     gLr2ChartSummaries.erase(index);
     auto& playingChart = gCharts[static_cast<size_t>(index)];
+    playingChart.courseJudgeLimit=gCourse.running()?gCourse.constraints().judgeLimit:0;
     gChartOptions=bms::forcedOptions(playingChart);gAuthoredCoverPercent=0;
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
     if (gPractice.enabled) loadPracticeSetup(playingChart);

@@ -318,7 +318,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     constexpr std::array<int,6> keyCells{2,1,4,3,5,0}; // Same order as KeyModeFilter.
     frame.keyMode=keyCells[static_cast<std::size_t>(gKeyModeFilter)];
     frame.difficultyFilter=gDifficultyFilter;
-    frame.sortMode=static_cast<int>(gSongSort);
+    frame.sortMode=static_cast<int>(gSongSort)<5?static_cast<int>(gSongSort):2;
     frame.searchText=gSongSearch;
     frame.searchEditing=gLr2SearchEditing;
     frame.laneOption=static_cast<int>(gLaneOption);
@@ -722,7 +722,7 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     state.hidden=gLaneHiddenPercent;
     state.lift=std::min(0,gJudgeLineOffset);
     constexpr std::array keyModes{2,1,4,3,5,0}; // Beatoraja filter cells, in Soluthm KeyModeFilter order.
-    constexpr std::array sortModes{0,4,0,5,6}; // Directory uses the title cell when the skin has no directory sort.
+    constexpr std::array sortModes{0,4,0,5,6,1,2,3,7}; // Directory uses the title cell when the skin has no directory sort.
     for(const auto [id,value]:{std::pair{10,gDifficultyFilter},std::pair{11,keyModes[static_cast<std::size_t>(gKeyModeFilter)]},
         std::pair{12,sortModes[static_cast<std::size_t>(gSongSort)]},std::pair{40,state.gaugeType},
         std::pair{42,bms::beatorajaLaneOptionCell(gLaneOption)},std::pair{43,bms::beatorajaLaneOptionCell(gLaneOption2P)},
@@ -1248,7 +1248,17 @@ bool lr2SearchInput(UINT message,WPARAM wParam) {
         return true;
     }
     if(message==WM_KEYDOWN) {
-        if(wParam==VK_RETURN)gLr2SearchEditing=false;
+        if(wParam==VK_RETURN){
+            gLr2SearchEditing=false;
+            if(!gSongSearch.empty()){
+                wchar_t previous[128]{};
+                for(int i=8;i>1;--i){
+                    GetPrivateProfileStringW(L"Search",std::to_wstring(i-1).c_str(),L"",previous,128,gSettingsFile.c_str());
+                    WritePrivateProfileStringW(L"Search",std::to_wstring(i).c_str(),previous,gSettingsFile.c_str());
+                }
+                WritePrivateProfileStringW(L"Search",L"1",gSongSearch.c_str(),gSettingsFile.c_str());
+            }
+        }
         else if(wParam==VK_ESCAPE){gLr2SearchEditing=false;applySongSearch({});}
         else if(wParam==VK_BACK&&!gSongSearch.empty())applySongSearch(gSongSearch.substr(0,gSongSearch.size()-1));
         InvalidateRect(gWindow,nullptr,FALSE);

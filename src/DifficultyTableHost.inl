@@ -107,11 +107,11 @@ struct TableRefresh {
 
 void applyTableResults();
 
-bool refreshDifficultyTables() {
+bool refreshDifficultyTables(int only=-1) {
     if (gTableRefresh.running() || gTables.empty()) return false;
     applyTableResults();
     std::vector<std::wstring> urls;
-    for (auto& loaded : gTables) { urls.push_back(loaded.table.url); loaded.status = L"내려받는 중..."; }
+    for (auto& loaded : gTables) { if(only>=0 && &loaded!=gTables.data()+only)continue; urls.push_back(loaded.table.url); loaded.status = L"내려받는 중..."; }
     auto request = std::make_shared<TableRefresh::Request>();
     request->window = gWindow;
     // A blocking WinHTTP call may outlive the window. Only this per-request

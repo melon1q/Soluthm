@@ -62,6 +62,7 @@ struct PlayRecord {
     std::optional<int> minMissCount, playCount, clearCount, noteCount;
     // Seconds of song played in every play saved since this field was added (LR2 select numbers 17-19).
     std::optional<int> playSeconds;
+    int importDate{};
     RecordJudgement scoreJudgement,comboJudgement,clearJudgement;
     bool legacyClearUnknown{};
     std::optional<RecordClearInfo> bestKnownClear;
@@ -466,6 +467,7 @@ private:
         if (storedPath) record.path = storedKey ? *storedPath : key;
         if (const auto* md5 = section.find(L"Md5")) record.md5 = *md5;
         if (storedKey) record.sha256 = storedKey->substr(7);
+        record.importDate=iniInt(section.find(L"ImportDate"),0);
         record.played = iniInt(section.find(L"Played"), 0) != 0;
         record.cleared = iniInt(section.find(L"Cleared"), 0) != 0;
         record.maxCombo = static_cast<unsigned>(std::max(0, iniInt(section.find(L"MaxCombo"), 0)));
@@ -508,6 +510,8 @@ private:
         // Older builds identify a section by its Path; a hashed record's section never matches it, so they skip it.
         line(L"Path", hashed ? record.path : key);
         if (!record.md5.empty()) line(L"Md5", record.md5);
+        line(L"RecordVersion",L"2");
+        if(record.importDate>0)line(L"ImportDate",std::to_wstring(record.importDate));
         line(L"Played", record.played ? L"1" : L"0");
         line(L"Cleared", record.cleared ? L"1" : L"0");
         line(L"MaxCombo", std::to_wstring(record.maxCombo));

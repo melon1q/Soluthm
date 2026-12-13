@@ -32,7 +32,7 @@ inline ParseResult parseBmson(const std::filesystem::path& path,const std::wstri
         if(hint==L"beat-5k")c.mode=ChartMode::FiveKey;else if(hint==L"beat-10k")c.mode=ChartMode::TenKey;
         else if(hint==L"beat-14k")c.mode=ChartMode::FourteenKey;else if(hint==L"popn-9k")c.mode=ChartMode::PopnNine;
         else if(hint==L"beat-7k" || hint.empty())c.mode=ChartMode::SevenKey;else throw std::runtime_error("unsupported bmson mode");
-        int lnmode=static_cast<int>(info[L"ln_type"].num(1));c.longNoteMode=static_cast<LongNoteMode>(std::clamp(lnmode,1,3));
+        int lnmode=static_cast<int>(info[L"ln_type"].num(1));c.explicitLnMode=info[L"ln_type"].num(0)>0;c.longNoteMode=static_cast<LongNoteMode>(std::clamp(lnmode,1,3));
         const auto asset=[&](const std::wstring& name) {
             if(name.empty())return std::filesystem::path{};
             auto file=(path.parent_path()/name).lexically_normal();

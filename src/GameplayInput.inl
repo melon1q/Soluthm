@@ -17,7 +17,7 @@ int keyLane(WPARAM key, LPARAM detail) {
 
 // autoNote >= 0 is an autoplay press: it judges that note as PGREAT whatever the frame's exact time.
 // The player's own keys do nothing during autoplay.
-void pressLane(int lane, int autoNote = -1) {
+void pressLane(int lane, int autoNote = -1,int direction=0) {
     HUD_SCOPE(InputDown);
     const bool automatic = autoNote >= 0;
     if (!gPlaying || gPracticeStandby || gAccuracyRestartPending || gNoInputBenchmark || autoPlayedLane(lane) != automatic || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
@@ -27,7 +27,7 @@ void pressLane(int lane, int autoNote = -1) {
 #endif
     BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyDown);
     gPlayhead = heardPlayhead();BMS_PERF_EVENT(1,lane,gPlayhead);
-    gReplayRecorder.add({bms::ReplayAction::Press,lane,gPlayhead,judgePlayhead()});
+    gReplayRecorder.add({direction==1?bms::ReplayAction::ScratchA:direction==2?bms::ReplayAction::ScratchB:bms::ReplayAction::Press,lane,gPlayhead,judgePlayhead()});
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     updateBgaState(chart, gPlayhead);
     gPressed[static_cast<size_t>(lane)] = true;
@@ -75,7 +75,7 @@ void pressLane(int lane, int autoNote = -1) {
 #endif
         if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
         if (note.longNote()) {
-            gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,judgeT,note.mode,grade);
+            gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,judgeT,note.mode,grade,bms::isScratchLane(chart,lane)?direction:0);
         }
         if (!deferLn) showTimingJudgement(grade,note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
         // Auto-adjust learns from the raw offset (before the judge offset) so the correction cannot feed back into itself.
@@ -158,6 +158,13 @@ void releaseLaneInput(int lane, bool automatic = false, bool judged = true) {
 // A scratch lane has two keys (A / B): which of them are down, while gKeyboardPressed[lane] is set.
 std::array<unsigned char,16> gScratchKeys{};
 
+void reverseScratch(int lane){
+    if(!gPlaying||gPaused||gActiveChartIndex<0||!gHolds[lane].bss()||!gHolds[lane].active()||(replaying()&&!gReplayClock))return;
+    gPlayhead=heardPlayhead();
+    const auto t=judgePlayhead();
+    gReplayRecorder.add({bms::ReplayAction::Reverse,lane,gPlayhead,t});
+    resolveHold(lane,gHolds[lane].reverse(t,currentJudgementWindows().goodMs/1000.0*playbackTimingScale()));
+}
 void keyboardLaneDown(int lane, WPARAM key, LPARAM detail) {
     const unsigned char bit=bms::physicalKey(key,detail)==laneScratchBKey(lane)?2:1;
     // Bit 30 is the state of the side-less VK_SHIFT / VK_CONTROL, so pressing the other side looks like an
@@ -170,8 +177,9 @@ void keyboardLaneDown(int lane, WPARAM key, LPARAM detail) {
     const bool reversed=gKeyboardPressed[lane]&&gScratchKeys[lane]!=0;
     gScratchKeys[lane]|=bit;
     gKeyboardPressed[lane]=true;
+    if(gHolds[lane].reversed(bit)){reverseScratch(lane);return;}
     if(reversed&&!gHolds[lane].active())releaseLaneInput(lane);
-    pressLane(lane);
+    pressLane(lane,-1,laneScratchBKey(lane)?bit:0);
 }
 void keyboardLaneUp(int lane, WPARAM key, LPARAM detail) {
     gScratchKeys[lane]&=static_cast<unsigned char>(~(bms::physicalKey(key,detail)==laneScratchBKey(lane)?2:1));
@@ -199,10 +207,12 @@ void pollControllerInput() {
             if(lane<0)continue;
             const bool previous=gControllerPressed[lane],next=playing&&state.lanes[slot];
             gControllerPressed[lane]=next;
-            if(next&&!previous)pressLane(lane);
+            const int direction=(lane==0||lane==8)?state.scratch[lane/8]:0;
+            if(next&&gHolds[lane].reversed(direction)){reverseScratch(lane);continue;}
+            if(next&&!previous)pressLane(lane,-1,direction);
             else if(previous&&!next&&!gKeyboardPressed[lane])releaseLaneInput(lane);
             if(lane==0&&next&&previous&&state.scratchPulse&&!gKeyboardPressed[0]&&!gHolds[0].active()){
-                releaseLaneInput(0);pressLane(0);
+                releaseLaneInput(0);pressLane(0,-1,direction);
             }
         }
         if(state.menuPressed&&active&&gPlaying&&gPaused)resumePlayback();

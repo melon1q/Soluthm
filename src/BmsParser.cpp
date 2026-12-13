@@ -499,7 +499,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     parseDouble(headers.contains(L"defexrank")?headers[L"defexrank"]:headers[L"exrank"],chart.extendedRank);
     parseDouble(headers[L"total"],chart.total); parseDouble(headers[L"basebpm"],chart.referenceBpm);
     parseDouble(headers[L"volwav"],chart.wavVolume); chart.wavVolume=std::max(0.0,chart.wavVolume);
-    int lnMode=1; parseInt(headers[L"lnmode"],lnMode);
+    int lnMode=1; chart.explicitLnMode=parseInt(headers[L"lnmode"],lnMode) && lnMode>0;
     if(lnMode<0 || lnMode>3){result.errors.push_back(L"LNMODE 값은 0부터 3까지여야 합니다.");lnMode=1;}
     chart.longNoteMode=static_cast<LongNoteMode>(std::clamp(lnMode,1,3));
     if (headers.contains(L"banner")) chart.banner=std::filesystem::absolute(path.parent_path()/unquote(headers[L"banner"]));

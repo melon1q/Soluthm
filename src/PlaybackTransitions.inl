@@ -128,7 +128,7 @@ void finishPlayback() {
     gIrResult.reset();
     irSkinInvalidate(); // A new result asks again, so the rank before this play is known.
     gIrResultSubmitted = false;
-    if (playSavesRecord() && !gPlayAbandoned && !gAutoJudgeUsedThisPlay && gChartOptions.rate == 1.0 &&
+    if (!gLnChoice && !gCourse.active() && playSavesRecord() && !gPlayAbandoned && !gAutoJudgeUsedThisPlay && gChartOptions.rate == 1.0 &&
         playJudgementProfile() == JudgementProfile::Normal) {
         auto attempt = bms::ir::newAttempt();
         if (!attempt.empty()) {

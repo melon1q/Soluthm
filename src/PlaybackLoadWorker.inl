@@ -1,11 +1,12 @@
-﻿// Existing decoder sequence, now publishing an immutable chart before media preparation.
+// Existing decoder sequence, now publishing an immutable chart before media preparation.
 void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int height) {
     gPlaybackJob.begin(path);gPlaybackJob.selected=gPlaybackLoadStarted;const auto generation=gPlaybackJob.generation;
     const auto replay=gReplay;
     const auto retry=gRetry;
     const auto pitch=gPlayPitch;
     const auto dp=gPlayDpOption;
-    gLoadWorker=std::thread([path,width,height,generation,replay,retry,pitch,dp,loader=gAudio.makeSongLoader()]() mutable {
+    const int lnChoice = gCourse.running() ? (gCourse.constraints().lnOverride ? gCourse.constraints().lnOverride + 2 : 0) : gLnChoice;
+    gLoadWorker=std::thread([lnChoice,path,width,height,generation,replay,retry,pitch,dp,loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
@@ -18,6 +19,10 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
             if(replay)parser.useSeeds(replay->controlSeed,replay->optionSeed);
             else if(retry)parser.useSeeds(retry->controlSeed,retry->optionSeed);
             auto parsed=parser.parse(path).chart;
+            if (lnChoice >= 3 || (lnChoice && !parsed.explicitLnMode && parsed.longNoteMode==bms::LongNoteMode::LN)) {
+                parsed.longNoteMode=static_cast<bms::LongNoteMode>(lnChoice%3+1);
+                for(auto& note:parsed.notes) if(note.longNote()) note.mode=parsed.longNoteMode;
+            }
             gPlaybackJob.parseMs=PlaybackLoadJob::elapsed(begin);
             if(!bms::gameplayModeAllowed(parsed))gPlaybackJob.error=bms::gameplayModeBlockReason(parsed);
             else if(!parsed.playable)gPlaybackJob.error=parsed.blockReason;

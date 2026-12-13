@@ -141,6 +141,13 @@ public:
         reset();
     }
     // beatoraja practice: any of the nine gauges of any category, from a chosen value. configure() drops it.
+    void configureCourse(size_t count,GrooveGaugeMode mode,soluthm::independent_gauge::Profile profile,double total){
+        using namespace soluthm::independent_gauge;
+        configure(count,mode,total);
+        shifting_=false;
+        compatActive_=compat_.configure(profile,total_,noteCount_) && compatShift_.configure(selectedCompatKind(),Mode::None,Kind::AssistEasy);
+        if(compatActive_)compatShift_.update(compat_);
+    }
     void configurePractice(size_t noteCount, soluthm::independent_gauge::Kind kind,
         soluthm::independent_gauge::Profile profile, double total, double startValue) {
         using namespace soluthm::independent_gauge;

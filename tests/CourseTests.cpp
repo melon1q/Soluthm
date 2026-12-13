@@ -1,6 +1,7 @@
 // Courses: header parsing (the shape published tables use), constraints, finding charts, the run state
 // machine, trophies and the course record.
 #include "Course.h"
+#include "LongNoteHold.h"
 #include "DifficultyTable.h"
 
 #include <filesystem>
@@ -55,14 +56,19 @@ void constraints() {
     using namespace bms::course;
     const auto grade = constraintsOf(sampleCourse());
     check(grade.grade && grade.laneRule == LaneRule::Mirror, "grade_mirror");
-    check(grade.unsupported == std::vector<std::wstring>{L"ln"}, "gauge_lr2 is fine; ln is not enforced");
+    check(grade.unsupported.empty() && grade.lnOverride == 1, "course forces LN");
     check(restrictLaneOption(grade, 0) == 0 && restrictLaneOption(grade, 1) == 1 && restrictLaneOption(grade, 2) == 0 &&
           restrictLaneOption(grade, 3) == 0 && restrictLaneOption(grade, 5) == 0, "mirror course: OFF and MIRROR only");
     bms::table::Table table;
     bms::table::parseHeader(headerJson, table);
     const auto freeCourse = constraintsOf(table.courses[1]);
-    check(!freeCourse.grade && freeCourse.noSpeed && freeCourse.unsupported == std::vector<std::wstring>{L"no_good"} &&
+    check(!freeCourse.grade && freeCourse.noSpeed && freeCourse.unsupported.empty() && freeCourse.judgeLimit==1 &&
           restrictLaneOption(freeCourse, 4) == 4, "no constraint on lanes leaves the option alone");
+    Course extra;
+    extra.constraint={L"gauge_9k",L"hcn",L"no_great",L"gauge_24k"};
+    const auto limits=constraintsOf(extra);
+    check(limits.gaugeKeys==9&&limits.lnOverride==3&&limits.judgeLimit==2&&
+          limits.unsupported==std::vector<std::wstring>{L"gauge_24k"},"course constraint isolation");
     Constraints random; random.laneRule = LaneRule::Random;
     check(restrictLaneOption(random, 2) == 2 && restrictLaneOption(random, 3) == 0, "random course: up to RANDOM");
 }
@@ -196,6 +202,21 @@ void records() {
 } // namespace
 
 int main() {
+    wchar_t path[32768]{};
+    const auto length=GetEnvironmentVariableW(L"SOLUTHM_TEST_CN_PATH",path,32768);
+    if(length>0&&length<32768){
+        const auto chart=bms::BmsParser().parse(path).chart;
+        int tested=0;
+        for(const auto& note:chart.notes)if(note.lane==0&&note.longNote()&&note.mode==bms::LongNoteMode::CN){
+            LongNoteHold hold;
+            const double end=note.timeSeconds+note.lengthSeconds;
+            hold.start(0,end,note.timeSeconds,note.mode,TimingJudgement::PGreat,1);
+            check(hold.reversed(2)&&hold.reverse(end,.08)==HoldResult::PGreat,"parsed BSS tail");
+            ++tested;
+        }
+        check(tested>0,"CN fixture has a scratch");
+        std::cout<<"Parsed BSS tails: "<<tested<<"\n";
+    }
     parsing();
     constraints();
     library();

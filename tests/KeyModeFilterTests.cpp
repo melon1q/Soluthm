@@ -43,9 +43,9 @@ int main() {
     check(std::wstring(difficultyFilterLabel(5)) == L"INSANE" && std::wstring(difficultyFilterLabel(0)) == L"ALL", "difficulty labels");
 
     // Song sort (LR2 button 12): DIRECTORY, LEVEL, TITLE, CLEAR, SCORE; both directions wrap.
-    check(nextSongSort(SongSort::Score, true) == SongSort::Directory && nextSongSort(SongSort::Directory, false) == SongSort::Score &&
+    check(nextSongSort(SongSort::Miss, true) == SongSort::Directory && nextSongSort(SongSort::Directory, false) == SongSort::Miss &&
         nextSongSort(SongSort::Title, true) == SongSort::Clear, "song sort cycles");
-    check(songSortFromInt(7) == SongSort::Title && songSortFromInt(-1) == SongSort::Title && songSortFromInt(1) == SongSort::Level,
+    check(songSortFromInt(9) == SongSort::Title && songSortFromInt(-1) == SongSort::Title && songSortFromInt(1) == SongSort::Level,
         "bad ini value falls back to TITLE");
     check(std::wstring(songSortLabel(SongSort::Directory)) == L"DIRECTORY" && std::wstring(songSortLabel(SongSort::Score)) == L"SCORE",
         "song sort labels");
@@ -56,6 +56,8 @@ int main() {
         check(songSortLess(SongSort::Clear, b, a) && songSortLess(SongSort::Clear, b, c) && !songSortLess(SongSort::Clear, c, b),
             "clear lamp ascending, ties keep order");
         check(songSortLess(SongSort::Score, b, c) && songSortLess(SongSort::Score, c, a), "unplayed first, then score ascending");
+        a.numeric=0;
+        check(songSortLess(SongSort::Miss,a,b),"unknown BP last");
         check(songSortLess(SongSort::Title, a, b) && songSortLess(SongSort::Title, b, c), "title keeps the model's order");
     }
 

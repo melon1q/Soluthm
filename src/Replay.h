@@ -32,7 +32,7 @@ namespace bms {
 
 // Press and Release are judged key input. Lift is a key that came up without being judged (paused,
 // or the window lost focus). Tick is a frame whose time alone changed the play. Quit ends the play.
-enum class ReplayAction : char { Press = 'P', Release = 'R', Lift = 'L', Tick = 'T', Quit = 'Q' };
+enum class ReplayAction : char { Press = 'P', ScratchA='A', ScratchB='B', Reverse='V', Release = 'R', Lift = 'L', Tick = 'T', Quit = 'Q' };
 
 struct ReplayEvent {
     ReplayAction action{ReplayAction::Tick};
@@ -216,7 +216,7 @@ inline std::optional<ReplayData> parseReplay(std::string_view text) {
         auto row = takeUntil(text, '\n');
         const auto action = takeUntil(row, ' ');
         ReplayEvent event;
-        if (action.size() != 1 || std::string_view("PRLTQ").find(action[0]) == std::string_view::npos) return std::nullopt;
+        if (action.size() != 1 || std::string_view("PRLTQABV").find(action[0]) == std::string_view::npos) return std::nullopt;
         event.action = static_cast<ReplayAction>(action[0]);
         const bool fields = read(takeUntil(row, ' '), event.lane) && read(takeUntil(row, ' '), event.playhead) && read(row, event.judge);
         if (!fields || event.lane < 0 || event.lane > 15 || !std::isfinite(event.playhead) || !std::isfinite(event.judge))
@@ -303,9 +303,10 @@ public:
         return directory_ / (std::to_wstring(hash) + suffixes[static_cast<std::size_t>(slot)] + L".smreplay");
     }
     // Nothing for a missing or damaged file, or one that belongs to another chart.
-    std::optional<ReplayData> load(const std::wstring& chartKey, ReplaySlot slot) const {
+    std::optional<ReplayData> load(const std::wstring& chartKey, ReplaySlot slot, int manual=0) const {
         if (directory_.empty() || chartKey.empty()) return std::nullopt;
-        const auto path = file(chartKey, slot);
+        auto path = file(chartKey, slot);
+        if(manual)path+=L".manual"+std::to_wstring(manual);
         std::error_code ec;
         const auto size = std::filesystem::file_size(path, ec);
         if (ec || size == 0 || size > replayFileByteLimit) return std::nullopt;
@@ -349,8 +350,13 @@ public:
         known_.emplace(chartKey, found);
         return found;
     }
+    // Manual slots are independent of automatic bests.
+    bool saveManual(const ReplayData& data,int slot) const {
+        auto path=file(data.chartKey,ReplaySlot::Last);
+        path+=L".manual"+std::to_wstring(slot);
+        return write(path,data);
+    }
 private:
-    // Writes a temporary file next to the target, then swaps it in.
     bool write(const std::filesystem::path& path, const ReplayData& data) const {
         std::error_code ec;
         std::filesystem::create_directories(directory_, ec);

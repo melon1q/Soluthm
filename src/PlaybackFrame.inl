@@ -74,6 +74,9 @@ void runReplayUntil(const bms::Chart& chart, double playhead) {
         gReplayClock = event;
         gPlayhead = event.playhead;
         switch (event.action) {
+        case bms::ReplayAction::Reverse: reverseScratch(event.lane);break;
+        case bms::ReplayAction::ScratchA: pressLane(event.lane,-1,1);break;
+        case bms::ReplayAction::ScratchB: pressLane(event.lane,-1,2);break;
         case bms::ReplayAction::Press: pressLane(event.lane); break;
         case bms::ReplayAction::Release: releaseLaneInput(event.lane); break;
         case bms::ReplayAction::Lift: releaseLaneInput(event.lane, false, false); break;

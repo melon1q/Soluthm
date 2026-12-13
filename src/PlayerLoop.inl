@@ -1,3 +1,4 @@
+#include "LibraryShortcuts.inl"
 // Consume the whole Esc press so key repeat cannot close the player after dismissing song info.
 bool handleSongInfoEscape(UINT message, WPARAM key) {
     static bool consumed = false;
@@ -22,7 +23,7 @@ bool handleScreenshotShortcut(const MSG& message) {
     if ((message.lParam & (1LL << 30)) || !gWindow || IsIconic(gWindow)) return true; // key repeat, or nothing to see
     SYSTEMTIME now{};
     GetLocalTime(&now);
-    gScreenshot.request(gWindow, executableFolder() / L"screenshot" / bms::screenshotFileName(now), WM_SCREENSHOT_DONE);
+    gScreenshot.request(gWindow, screenshotDestination(now), WM_SCREENSHOT_DONE);
     return true;
 }
 
@@ -80,6 +81,7 @@ int runPlayerLoop() {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
             if (handleInternetRankingShortcut(message)) continue;
+            if(libraryShortcut(message))continue;
             if (handleControlMessage(message)) continue;
             if (gSettingsWindow && !gCapturingBindings && message.message == WM_KEYDOWN && message.wParam == VK_F9) {
                 SendMessageW(gSettingsWindow, WM_KEYDOWN, VK_F9, message.lParam); continue;

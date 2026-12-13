@@ -705,7 +705,7 @@ EmbeddedHudFont gEmbeddedHudFont;
 TextRasterCache gResourceTextRaster;
 GrooveGauge gGrooveGauge;
 bool gGaugeCompatibilityTest = false;
-bool gResultGaugeCleared = true;
+bool gResultGaugeCleared = true, gManualAvailable = false;
 bool gResultGaugeFailed{};
 // Set when the player picks QUIT in the pause menu: the play then ends as a failure.
 bool gPlayAbandoned{};
@@ -803,6 +803,11 @@ std::filesystem::path gRmlSettingsAssetRoot;
 using Lr2ChartSummary = bms::ChartSummary;
 // UI-thread cache keyed by the current library's chart indices.
 std::unordered_map<size_t, Lr2ChartSummary> gLr2ChartSummaries;
+int gLnChoice{}, gLampFilter = -1;
+std::filesystem::path gOriginalRecords;
+std::wstring ruleSuffix() { return gLnChoice ? L"-v2-lr2-ln" + std::to_wstring(gLnChoice) : L""; }
+int gScoreSource{};
+PlayRecordStore gImported;
 PlayRecordStore gPlayRecordStore;
 // Aliases kept so host code and the tests that include Main.cpp see the same names.
 std::unordered_map<std::wstring, PlayRecord>& gPlayRecords = gPlayRecordStore.records;
@@ -974,11 +979,12 @@ void resetAutoPlay() {
 }
 // Replays are kept in a folder beside the play records.
 bms::ReplayStore& replayStore() {
-    gReplayStore.setDirectory(gPlayRecordsFile.empty() ? std::filesystem::path{} : gPlayRecordsFile.parent_path() / L"replays");
+    gReplayStore.setDirectory(gPlayRecordsFile.empty() ? std::filesystem::path{} : gPlayRecordsFile.parent_path() / (L"replays" + ruleSuffix()));
     return gReplayStore;
 }
 // A play or restart begins: record it if it will be saved, or rewind the replay being watched.
 void resetReplaySession() {
+    gManualAvailable=false;
     gReplayRecorder.reset(playSavesRecord());
     gReplayCursor.reset(gReplay);
     gReplayClock.reset();
@@ -1293,7 +1299,7 @@ void restorePracticeNotes() {
 void restoreDpChart() {
     if (gDpLibraryChart && gDpLibraryIndex >= 0 && gDpLibraryIndex < static_cast<int>(gCharts.size())) {
         auto& chart = gCharts[static_cast<size_t>(gDpLibraryIndex)];
-        if (chart.dpOption != 0 && chart.path == gDpLibraryChart->path) {
+        if (chart.path == gDpLibraryChart->path) {
             gDpLibraryChart->partialLoad = chart.partialLoad;
             gDpLibraryChart->partialLoadReason = chart.partialLoadReason;
             chart = std::move(*gDpLibraryChart);
@@ -1946,7 +1952,7 @@ void resolveHold(size_t lane,HoldResult result) {
         if (lr2 && grade <= TimingJudgement::Good) gFeedback.addCombo(1);
         showTimingJudgement(grade, 2);
     }
-    else if(note.mode==bms::LongNoteMode::CN && result==HoldResult::PGreat) {
+    else if((note.mode==bms::LongNoteMode::CN || gHolds[lane].bss()) && result==HoldResult::PGreat) {
         // HoldResult marks an accepted release; its exact grade must still use
         // the authored rank and the player's real release offset.
         // Autoplay releases on the tail itself.
@@ -2019,7 +2025,23 @@ std::filesystem::path rootSettingsFile() {
     try { return soluthm::settingsPath(); } catch (...) { return gSettingsFile; }
 }
 
-void loadPlayRecords() { gPlayRecordStore.load(); }
+void loadPlayRecords() {
+    if (gOriginalRecords.empty()) gOriginalRecords = gPlayRecordsFile;
+    gLnChoice = std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"LnChoice",0,gSettingsFile.c_str())),0,5);
+    gPlayRecordsFile = gOriginalRecords;
+    if(!gLnChoice && !gOriginalRecords.empty()){
+        // Preserve untagged original records before legacy path adoption or a v2 write.
+        std::error_code ec;
+        if(std::filesystem::exists(gOriginalRecords,ec)){
+            auto backup=gOriginalRecords;
+            backup+=L".pre-v2.bak";
+            std::filesystem::copy_file(gOriginalRecords,backup,std::filesystem::copy_options::skip_existing,ec);
+            if(ec){gPlayRecordsFile.clear();setStatus(L"기록 백업 실패 · 저장 비활성화");}
+        }
+    }
+    if(gLnChoice) gPlayRecordsFile.replace_filename(gOriginalRecords.stem().wstring()+ruleSuffix()+L".ini");
+    gPlayRecordStore.load();
+}
 
 RecordChartId chartRecordId(const bms::Chart& chart) { return recordChartId(chart.path, chart.md5, chart.sha256); }
 
@@ -2103,7 +2125,7 @@ const PlayRecord* playRecordForChart(size_t chartIndex) {
     if (chartIndex >= gChartRecordKeys.size()) return nullptr;
     // While BATTLE has doubled the entry, the chart's best score and lamp are not what is being played.
     if (chartIndex < gCharts.size() && bms::dpOptionBattle(bms::dpOptionFromInt(gCharts[chartIndex].dpOption))) return nullptr;
-    return gPlayRecordStore.findPlayed(gChartRecordKeys[chartIndex]);
+    return (gScoreSource?gImported:gPlayRecordStore).findPlayed(gChartRecordKeys[chartIndex]);
 }
 
 void savePlayRecord(const bms::Chart& chart, bool cleared, unsigned maxCombo, int accuracyScore, const std::wstring& spec=L"LEGACY", int rank=-1) {
@@ -2145,7 +2167,8 @@ void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     data.lr2Judgement = playUsesLr2Judgement();
     data.events = gReplayRecorder.events();
     gReplayRecorder.reset(false);
-    if (!replayStore().saveFinished(data)) OutputDebugStringW(L"Soluthm: could not save the replay\n");
+    gManualAvailable=replayStore().saveFinished(data);
+    if (!gManualAvailable) OutputDebugStringW(L"Soluthm: could not save the replay\n");
 }
 
 int selectedGroupIndex() {
@@ -2377,12 +2400,13 @@ bms::ui::SongEntryKind navigationKind(int id);
 // The song list's filters: key mode (Tab, LR2 button 11), difficulty (LR2 button 10) and, inside a
 // difficulty table level, the charts that level lists.
 // The 8 key's view: only the charts that lie in one folder, over whatever list was open.
+int lr2ClearLamp(const PlayRecord*);
 std::wstring gSameFolder, gSameFolderTitle; // gSameFolder: its chartFolderKey, empty outside the view
 std::filesystem::path gSameFolderReturn;    // the chart to put the cursor back on
 std::wstring chartFolderKey(const bms::Chart& chart) { return bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring()); }
 bool chartMatchesKeyMode(size_t chartIndex) {
     return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
-        bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) &&
+        (gLampFilter<0 || lr2ClearLamp(playRecordForChart(chartIndex))==gLampFilter) && bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) &&
         (!gSameFolder.empty() ? !isIgnoredChart(gCharts[chartIndex]) : chartInTableLevel(gCharts[chartIndex]) && chartInFavorites(gCharts[chartIndex]));
 }
 bool groupMatchesSearch(const bms::ui::SongGroup& group) {
@@ -2423,6 +2447,10 @@ bms::SongSortKey songSortKey(size_t groupIndex) {
     const size_t chartIndex = group.chartIndices[std::min(group.selectedVariant, group.chartIndices.size() - 1)];
     const auto& chart = gCharts[chartIndex];
     switch (gSongSort) {
+    case bms::SongSort::Artist: key.directory=bms::toLower(chart.artist);break;
+    case bms::SongSort::Bpm: if(std::isfinite(chart.initialBpm)&&chart.initialBpm>0)key.numeric=chart.initialBpm;break;
+    case bms::SongSort::Length: if(std::isfinite(chart.durationSeconds)&&chart.durationSeconds>0)key.numeric=chart.durationSeconds;break;
+    case bms::SongSort::Miss: if(auto* r=playRecordForChart(chartIndex))key.numeric=r->minMissCount.value_or(-1);break;
     case bms::SongSort::Directory: key.directory = bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring()); break;
     case bms::SongSort::Level:
         if (const auto level = bms::numericPlayLevel(chart)) key.level = static_cast<int>(std::clamp(double(*level), 0., 9999.));
@@ -3181,6 +3209,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     const bool direct = chartIndex >= 0; // a course stage: the chart is given, not the list's selection
     if(direct||selectedIndex()>=0)gSongIndexWorker.cancel();
     if(!direct&&navigateSongFolder())return;
+    gScoreSource=0;
     if (gSettingsWindow || gLoading) return;
     restoreDpChart();
     const int index = direct ? chartIndex : selectedIndex();

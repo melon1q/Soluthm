@@ -63,14 +63,14 @@ inline KeyModeFilter keyModeFilterFromInt(int v) noexcept {
 // Song list sort (LR2 select button 12, string 61), in the cell order of LR2's sort button.
 // Title is the selection model's own order (A-Z or Z-A); the others reorder its rows, ascending as in
 // LR2, so unplayed and failed songs come first under CLEAR and SCORE. Ties keep the model's order.
-enum class SongSort { Directory, Level, Title, Clear, Score };
-inline constexpr int songSortCount = 5;
+enum class SongSort { Directory, Level, Title, Clear, Score, Artist, Bpm, Length, Miss };
+inline constexpr int songSortCount = 9;
 inline SongSort songSortFromInt(int v) noexcept { return v >= 0 && v < songSortCount ? static_cast<SongSort>(v) : SongSort::Title; }
 inline SongSort nextSongSort(SongSort s, bool forward) noexcept {
     return static_cast<SongSort>((static_cast<int>(s) + (forward ? 1 : songSortCount - 1)) % songSortCount);
 }
 inline const wchar_t* songSortLabel(SongSort s) noexcept {
-    static constexpr const wchar_t* names[] = {L"DIRECTORY", L"LEVEL", L"TITLE", L"CLEAR", L"SCORE"};
+    static constexpr const wchar_t* names[] = {L"DIRECTORY", L"LEVEL", L"TITLE", L"CLEAR", L"SCORE",L"ARTIST",L"BPM",L"LENGTH",L"MISS"};
     return names[static_cast<int>(songSortFromInt(static_cast<int>(s)))];
 }
 
@@ -83,10 +83,18 @@ struct SongSortKey {
     int lamp = 0;
     double score = -1;
     std::size_t order = 0;
+    double numeric = -1;
 };
 inline bool songSortLess(SongSort s, const SongSortKey& a, const SongSortKey& b) noexcept {
     switch (s) {
+    case SongSort::Artist:
+        if(a.directory.empty()!=b.directory.empty())return !a.directory.empty();
+        [[fallthrough]];
     case SongSort::Directory: if (a.directory != b.directory) return a.directory < b.directory; break;
+    case SongSort::Bpm: case SongSort::Length: case SongSort::Miss:
+        if((a.numeric>=0)!=(b.numeric>=0))return a.numeric>=0;
+        if(a.numeric!=b.numeric)return a.numeric<b.numeric;
+        break;
     case SongSort::Level:
         if ((a.level >= 0) != (b.level >= 0)) return a.level >= 0;
         if (a.level != b.level) return a.level < b.level;
