@@ -419,6 +419,15 @@ private:
 
     std::pair<std::string,Bytes> readScript(std::string_view name) {
         std::filesystem::path path;
+        if(name.starts_with("file:")){
+            // io.open(path, "r"): a text file inside the skin folder, read-only.
+            path=luaPath(root_,root_/detail::wide(std::string(name.substr(5)),"Lua file path"));
+            if(path.empty())detail::fail(ErrorCode::NotFound,label(*entry_),"Skin file not found: "+std::string(name.substr(5)));
+            if(const auto cached=scripts_.find(path);cached!=scripts_.end())return {label(path),cached->second};
+            if(scripts_.size()>=limits_.files)detail::fail(ErrorCode::LimitExceeded,label(path),"Lua script count limit exceeded");
+            auto [stored,inserted]=scripts_.emplace(path,read(path,limits_.jsonBytes));
+            return {label(path),stored->second};
+        }
         if(name.empty())path=luaPath(root_,*entry_);
         else {
             // "lua.utils" and "lua/utils" (LuaJ's package.path accepts both, e.g. WMII) name the same file.
@@ -1759,6 +1768,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 }
                 const int ref=integer(def[L"ref"],-1);
                 if(target==ScreenKind::Select&&beatorajaSelectTextSlot(ref)>=0)visual->selectText=ref;
+                // BMZ fills this select text by its id: the key mode filter.
+                if(target==ScreenKind::Select&&id==L"bmz_select_mode"&&def[L"ref"].type==T::Null)visual->selectText=beatorajaBmzSelectModeText;
                 visual->selectSearch=target==ScreenKind::Select&&ref==30;
                 if((target==ScreenKind::Select||target==ScreenKind::Result)&&entry.barSlot<0&&!callbacks.value&&
                    IrRankingView::isBeatorajaText(ref))visual->irText=ref;

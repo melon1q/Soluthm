@@ -735,6 +735,11 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     for(std::size_t channel=0;channel<lr2VolumeChannels.size();++channel)
         data.setBeatorajaRate(static_cast<R>(int(R::MasterVolume)+channel),gVolumes[lr2VolumeChannels[channel]]/100.);
     data.setBeatorajaSelectText(30,gSongSearch);
+    state.lnForce=gLnChoice>=3; // FORCE LN / CN / HCN
+    {
+        constexpr std::array names{L"7KEYS",L"5KEYS",L"14KEYS",L"10KEYS",L"9KEYS",L"ALL"}; // KeyModeFilter order
+        data.setBeatorajaSelectText(soluthm::skin::beatorajaBmzSelectModeText,names[static_cast<std::size_t>(gKeyModeFilter)]);
+    }
     data.setBeatorajaSelectText(1000,gSongFolders.isRoot()?L"ROOT":gSongFolders.location().filename().wstring());
     soluthm::skin::lr2::SelectFrame labels;
     labels.targetKind=static_cast<int>(gTargetKind);

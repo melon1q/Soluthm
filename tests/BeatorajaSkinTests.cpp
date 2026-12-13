@@ -539,6 +539,37 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
                   pixels[0]==0xff0000ffu&&pixels[2]==0xffff0000u&&pixels[7]==0xffff0000u,"bitmap font composes glyphs");
         }
 
+        // BMZ select skins (Luxez-Flat): parts listed in a text file and loaded by beatoraja-relative paths,
+        // the event_util module, and BMZ's id-filled mode text.
+        std::filesystem::create_directories(root / L"parts");
+        write(root / L"parts/enable.txt", "a.lua\r\nb.lua\r\n");
+        write(root / L"parts/a.lua", R"lua(return {text={{id="bmz_select_mode",font=0,size=20,align=1}}})lua");
+        write(root / L"parts/b.lua", R"lua(return {destination={{id="bmz_select_mode",dst={{w=100,h=20}}}}})lua");
+        write(root / L"bmzselect.luaskin", R"lua(
+            assert(type(require("event_util").event_observe_turn_true)=="function")
+            if not skin_config then return {type=5} end
+            assert(type(bmz)=="table")
+            local skin={text={},destination={}}
+            local f=io.open("skin/AnyFolder/parts/enable.txt","r")
+            for line in f:lines() do
+                local part=dofile("skin/AnyFolder/parts/"..line)
+                for _,t in ipairs(part.text or {}) do table.insert(skin.text,t) end
+                for _,d in ipairs(part.destination or {}) do table.insert(skin.destination,d) end
+            end
+            f:close()
+            for _ in io.open("skin/AnyFolder/missing.txt","r"):lines() do error("missing file must be empty") end
+            io.open("skin/AnyFolder/log.txt","w"):write("ignored")
+            return skin
+        )lua");
+        const auto bmzSelect=beatoraja::convert(root / L"bmzselect.luaskin",{},ScreenKind::Select);
+        check(bool(bmzSelect.loaded),bmzSelect.loaded.error?bmzSelect.loaded.error->message.c_str():"load BMZ select fixture");
+        {
+            const auto& elements=bmzSelect.loaded.package->screens.at(ScreenKind::Select).elements;
+            check(elements.size()==1&&elements[0].beatoraja&&elements[0].beatoraja->selectText==beatorajaBmzSelectModeText,
+                  "BMZ select mode text");
+            check(!std::filesystem::exists(root / L"log.txt"),"Lua writes are discarded");
+        }
+
         write(root / L"busy.luaskin", R"(while true do end)");
         const auto busy=beatoraja::convert(root / L"busy.luaskin");
         check(!busy.loaded&&busy.loaded.error->code==ErrorCode::LimitExceeded,"Lua load instruction limit");

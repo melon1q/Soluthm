@@ -77,6 +77,32 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 
 코스가 아니면 이 옵션들은 모두 거짓이다. 이전에는 모르는 옵션이라 조건에서 빠져서, WMII의 FIRST~FINAL STAGE 배너가 EXTRA STAGE 위에 전부 겹쳐 그려졌다.
 
+## 선곡 화면 (Luxez-Flat 기준)
+
+`bmz` 테이블을 선곡 스킨(type 5)에도 노출한다. 결정 화면 등 나머지 화면은 여전히 숨긴다.
+
+**Lua 실행 환경**
+- `require("event_util")`: beatoraja 내장 모듈이다. 조건이 바뀔 때 동작을 호출하는 `event_observe_turn_true` / `turn_false` / `boolean` / `event_min_interval`을 제공한다.
+- `io.open(path, "r")`: 스킨을 불러오는 동안 스킨 폴더 안의 텍스트 파일을 읽기 전용으로 연다.
+  - beatoraja 실행 폴더 기준 경로(`skin/<폴더>/...`)는 스킨 폴더 기준으로 바꾼다. 스킨 폴더 이름이 원래 이름과 달라도 된다(예: `Luxe_Flat` → `Luxez-Flat`).
+  - 읽을 수 없는 파일은 이전처럼 빈 파일로 열린다.
+  - 쓰기(`"w"`)는 받기만 하고 버린다.
+- `dofile`도 같은 경로 변환을 거친다.
+
+**BMZ 선곡 값**
+- 20208: 선택한 차트의 키 수(7/5/14/10/9, 없으면 0)
+- 19168: LN 모드가 FORCE LN/CN/HCN인지 여부
+- 20200–20203: G-BATTLE 상대 정보. Soluthm에는 없으므로 거짓이다. 그래서 BMZ 배틀 정보 패널은 숨고 원래 패널이 보인다.
+- `bmz_select_mode` 텍스트(ref 없음): 키 모드 필터 이름(ALL, 7KEYS, 5KEYS, 14KEYS, 10KEYS, 9KEYS)
+
+**확인한 것**
+- Luxez-Flat 선곡 스킨이 요소 1,747개로 로드된다. 이전에는 `event_util`이 없어 로드되지 않았다.
+- Lua 콜백 667개를 세 프레임 동안 실행해도 꺼지지 않았다.
+- 설치된 선곡 스킨 9개가 모두 로드된다.
+
+**미지원**
+- BMZ 상세 옵션 메뉴(`bmz.get_option("bmz_detail_menu")`): BMZ 설정값이 없으므로 기본값 "0"으로 꺼진 채 둔다.
+
 ## 미지원
 
 | 확장 | 결과 |

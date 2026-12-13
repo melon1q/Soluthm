@@ -75,6 +75,7 @@ struct BeatorajaPlayState {
     bool loaded=true,bpmChange{},practice{},adjustingCover{};
     // Course: the stage being played (0-based, -1 outside a course) and whether it is the last (280-283, 289, 290).
     int courseStage=-1;bool courseFinal{};
+    bool lnForce{}; // BMZ 19168: the LN mode is a FORCE choice (select screen)
     int judgeRank=-1,playRank=-1,judgeExists{};
     // Select screen: the highlighted bar's type (BeatorajaSelectBar::type, -1 elsewhere) and its lamp (0..10).
     int selectBar=-1,selectLamp=-1,selectPanel{},selectReplaySlot=-1;
@@ -103,6 +104,8 @@ enum class BeatorajaRate { MusicProgress, LoadProgress, Score, ScoreNow, BestNow
     SelectGood, SelectBad, SelectPoor, SkinSelectScroll, Count };
 int beatorajaRateSlot(int type,bool slider) noexcept;
 bool beatorajaSelectNumberRef(int ref) noexcept;
+// BMZ select text "bmz_select_mode" has no ref; this internal ref carries the key mode filter name.
+inline constexpr int beatorajaBmzSelectModeText=20900;
 int beatorajaSelectTextSlot(int ref) noexcept;
 inline constexpr std::size_t beatorajaLampCount=11;
 // Host-baked per-chart graph image (premultiplied BGRA rows): 0 notes, 1 judge, 2 fast/slow, 3 BPM, 4 result gauge.
@@ -180,7 +183,7 @@ private:
     std::shared_ptr<const BeatorajaSelectList> select_;
     std::shared_ptr<const BeatorajaRecentJudges> recent_;
     std::array<std::optional<std::int64_t>,1165> selectNumbers_{};
-    std::array<std::string,26> selectTexts_;
+    std::array<std::string,27> selectTexts_;
     std::array<std::optional<int>,401> selectEvents_{};
     std::shared_ptr<const IrRankingView> ir_;
 };
