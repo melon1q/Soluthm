@@ -2,6 +2,7 @@
 #include "PlayTools.h"
 #include "Replay.h"
 #include "PlayHistory.h"
+#include "TimingStats.h"
 #include "ScoreImport.h"
 #include "SongMetadataCache.h"
 #include "SongIndexWorker.h"
@@ -95,6 +96,12 @@ void wrapperTests(){
     }
 }
 int wmain(int argc, wchar_t** argv) {
+    {
+        bms::TimingStats t;
+        for(int i=0;i<30;++i){t.add(1,-10);t.add(2,i%2?5:-5);}
+        require(t.count==60&&std::abs(t.mean()+5)<1e-9&&t.mostUneven()==1&&t.lanes[1][0]==30&&t.sparkline().size()==11,"timing stats");
+        t.add(1,1e9);require(t.histogram.back()==1,"timing outlier bin");
+    }
     {
         bms::history::Store store(L":memory:");
         require(store.open(),"history open");

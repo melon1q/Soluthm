@@ -178,6 +178,8 @@ void finishPlayback() {
             gFeedback.maxCombo(), gResultScore.value(), L"LR2-JUDGE-1",gCharts[gActiveChartIndex].rank);
         const auto replay = saveReplayOfPlay(playedChart, gResultGaugeCleared);
         historyRecordPlay(playedChart, before, gResultGaugeCleared, playAbandoned, replay);
+    } else if (!gAutoplay && !replaying()) {
+        if (const auto timing = timingSummaryText(); !timing.empty()) setStatus(timing);
     }
     irAutoSubmitResult(gResultGaugeCleared, beatRecord);
     gReplayCursor.clear();

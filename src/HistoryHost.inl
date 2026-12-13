@@ -162,6 +162,18 @@ int replayKeyPresses(const std::vector<bms::ReplayEvent>& events) {
     return presses;
 }
 
+// The result line on timing: mean and spread of the errors, a histogram, and the lane leaning most to one side.
+std::wstring timingSummaryText() {
+    const auto& t=gTimingStats;
+    if(t.count<1)return {};
+    wchar_t text[160]{};
+    swprintf_s(text,L"평균 %+.1fms · σ %.1fms · [%ls]",t.mean(),t.deviation(),t.sparkline().c_str());
+    std::wstring out=text;
+    if(const int lane=t.mostUneven();lane>=0)
+        out+=L" · 레인 "+std::to_wstring(lane)+L" FAST "+std::to_wstring(t.lanes[size_t(lane)][0])+L" / SLOW "+std::to_wstring(t.lanes[size_t(lane)][1]);
+    return out;
+}
+
 // A finished play that saves records: one history row. previous is the best record before this play.
 void historyRecordPlay(const bms::Chart& chart,const std::optional<PlayRecord>& previous,bool cleared,bool abandoned,
                        const std::optional<bms::ReplayData>& replay) {
@@ -184,6 +196,7 @@ void historyRecordPlay(const bms::Chart& chart,const std::optional<PlayRecord>& 
     // Against the best before this play (known here) and the last play saved before it (asked of the file).
     std::wstring best;
     if(previous&&previous->bestExScore){const int d=p.ex-*previous->bestExScore;best=L" · 최고 대비 EX "+std::wstring(d>=0?L"+":L"")+std::to_wstring(d);}
+    if(const auto timing=timingSummaryText();!timing.empty())best+=L" · "+timing;
     gHistory.post([p=std::move(p),best,window=gWindow](bms::history::Store& store)mutable{
         if(!store.insert(p))return;
         const auto plays=store.chartPlays(p.chart,p.rule,3);

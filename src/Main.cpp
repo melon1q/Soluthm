@@ -108,6 +108,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "SongPreview.h"
 #include "PlayTools.h"
 #include "PlayHistory.h"
+#include "TimingStats.h"
 #include "TimingOffsets.h"
 #include "TimingCalibration.h"
 #include "UserBackground.h"
@@ -1150,6 +1151,7 @@ template<std::size_t N> void countBeatorajaBucket(std::vector<std::array<int,N>>
     ++buckets[bucket][index];
 }
 int gBeatorajaJudgeOffsetMs=0;
+bms::TimingStats gTimingStats; // this play's timing errors, for the result line
 double gBeatorajaDurationMs=0,gBeatorajaDurationWithoutCoverMs=0;
 bms::IidxSpeedNumbers gBeatorajaSpeedNumbers;
 double playbackTimingScale();
