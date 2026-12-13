@@ -1,0 +1,239 @@
+// Play history host (PlayHistory.h). One worker thread owns the SQLite connection: the window thread never
+// reads or writes the file. It posts jobs and gets answers back as WM_HISTORY_* messages. When the file
+// cannot be opened, history is skipped with one status message; the ini records are never affected.
+// Included from Main.cpp after loadPlayRecords and the favorites host.
+
+#include <deque>
+#include <functional>
+
+constexpr UINT WM_HISTORY_READY=WM_APP+117, WM_HISTORY_TEXT=WM_APP+118, WM_HISTORY_REPLAY=WM_APP+119;
+// ROOT folder rows below the saved filters (-6000100 and 63 below).
+constexpr int historyTodayFolderId=-6000200, historyRecentFolderId=-6000201;
+bool isHistoryFolderId(int id){return id==historyTodayFolderId||id==historyRecentFolderId;}
+
+struct HistorySets {
+    std::wstring rule;
+    long long today{};
+    std::unordered_set<std::wstring> updated, recent; // charts improved today / played in the last 7 days
+    int todayPlays{}, todayKeys{};
+    long long totalPlays{}, totalKeys{};
+    bool failed{};
+};
+HistorySets gHistorySets;
+int gHistoryFolder=-1; // 0 TODAY UPDATED, 1 RECENT PLAYS
+bool gHistoryFailureShown{};
+
+class HistoryWorker {
+    std::thread thread_;
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::deque<std::function<void(bms::history::Store&)>> jobs_;
+    bool stop_{};
+    std::filesystem::path file_;
+    void run(std::filesystem::path file,HWND window) {
+        bms::history::Store store(std::move(file));
+        if(!store.open()){
+            auto* sets=new HistorySets;sets->failed=true;
+            if(!PostMessageW(window,WM_HISTORY_READY,0,LPARAM(sets)))delete sets;
+        }
+        for(;;){
+            std::function<void(bms::history::Store&)> job;
+            {
+                std::unique_lock lock(mutex_);
+                changed_.wait(lock,[&]{return stop_||!jobs_.empty();});
+                if(jobs_.empty())return; // stop only once every queued write has run
+                job=std::move(jobs_.front());jobs_.pop_front();
+            }
+            if(store.isOpen())try{job(store);}catch(...){}
+        }
+    }
+public:
+    const std::filesystem::path& file() const { return file_; }
+    void start(const std::filesystem::path& file,HWND window) {
+        if(thread_.joinable()&&file==file_)return;
+        stop();
+        file_=file;
+        if(file.empty())return;
+        {std::lock_guard lock(mutex_);stop_=false;}
+        thread_=std::thread([this,file,window]{run(file,window);});
+    }
+    void post(std::function<void(bms::history::Store&)> job) {
+        if(!thread_.joinable())return;
+        {std::lock_guard lock(mutex_);jobs_.push_back(std::move(job));}
+        changed_.notify_one();
+    }
+    void stop() {
+        if(!thread_.joinable())return;
+        {std::lock_guard lock(mutex_);stop_=true;}
+        changed_.notify_one();
+        thread_.join();
+        jobs_.clear();
+    }
+    ~HistoryWorker(){stop();}
+};
+HistoryWorker gHistory;
+
+long long localDayStart(long long now) {
+    const time_t t=time_t(now);
+    tm local{};
+    if(localtime_s(&local,&t))return now-now%86400;
+    local.tm_hour=local.tm_min=local.tm_sec=0;local.tm_isdst=-1;
+    return (long long)mktime(&local);
+}
+// Seconds to add to a Unix time so whole days fall on local midnights (for days()).
+long long localDayOffset(long long now) { return ((-localDayStart(now))%86400+86400)%86400; }
+
+int recordLampValue(const PlayRecord& r) {
+    if(r.bestKnownClear)return int(r.bestKnownClear->lamp);
+    return r.cleared?int(RecordClearLamp::Normal):r.played?int(RecordClearLamp::Failed):-1;
+}
+
+// The ini best records of the rule in use, copied once into the history as 'migrated' rows.
+std::vector<bms::history::Play> historyMigrationRows() {
+    std::vector<bms::history::Play> rows;
+    rows.reserve(gPlayRecords.size());
+    for(const auto& [key,r]:gPlayRecords){
+        if(!r.played)continue;
+        bms::history::Play p;
+        p.chart=key;p.ex=r.bestExScore.value_or(0);p.notes=r.noteCount.value_or(0);
+        p.miss=r.minMissCount.value_or(0);p.combo=int(r.maxCombo);p.lamp=recordLampValue(r);p.cleared=r.cleared;
+        if(r.bestJudgements)p.judgements=*r.bestJudgements;
+        rows.push_back(std::move(p));
+    }
+    return rows;
+}
+
+std::filesystem::path historyFile() {
+    return gSettingsFile.empty()?std::filesystem::path{}:gSettingsFile.parent_path()/L"history.sqlite";
+}
+
+// After loadPlayRecords: open this profile's history, migrate the rule once, and load the folder sets.
+void historyAttach() {
+#if defined(BMS_PERF_DIAGNOSTICS) || defined(BMS_FRAME_DIAGNOSTICS)
+    return;
+#endif
+    if(!gWindow)return;
+    gHistory.start(historyFile(),gWindow);
+    const auto rule=ruleSuffix();
+    const long long now=(long long)std::time(nullptr), today=localDayStart(now), offset=localDayOffset(now);
+    gHistory.post([rule,rows=historyMigrationRows(),today,offset,window=gWindow](bms::history::Store& store){
+        store.migrate(rule,rows);
+        auto* sets=new HistorySets;
+        sets->rule=rule;sets->today=today;
+        sets->updated=store.chartsSince(rule,today,true);
+        sets->recent=store.chartsSince(rule,today-6*86400,false);
+        const auto days=store.days(offset,1);
+        if(!days.empty()&&days.front().start==today){sets->todayPlays=days.front().plays;sets->todayKeys=days.front().keyPresses;}
+        std::tie(sets->totalPlays,sets->totalKeys)=store.totals();
+        if(!PostMessageW(window,WM_HISTORY_READY,0,LPARAM(sets)))delete sets;
+    });
+}
+
+void historyReady(std::unique_ptr<HistorySets> sets) {
+    if(sets->failed){
+        if(!gHistoryFailureShown)setStatus(L"플레이 이력 파일을 열 수 없어 이력 저장을 건너뜁니다");
+        gHistoryFailureShown=true;
+        return;
+    }
+    if(sets->rule!=ruleSuffix())return; // a later attach is on its way
+    gHistorySets=std::move(*sets);
+    if(gHistoryFolder>=0&&!gPlaying&&!gShowingResult&&!gLoading)rebuildSongRows(selectedGroupIndex());
+}
+
+bool chartInHistoryFolder(size_t chartIndex) {
+    if(gHistoryFolder<0)return true;
+    if(chartIndex>=gChartRecordKeys.size())return false;
+    const auto& set=gHistoryFolder==0?gHistorySets.updated:gHistorySets.recent;
+    return set.contains(gChartRecordKeys[chartIndex]);
+}
+std::wstring historyFolderLabel(int folder) {
+    return folder==0?L"TODAY UPDATED  ("+std::to_wstring(gHistorySets.updated.size())+L")":
+                     L"RECENT 7 DAYS  ("+std::to_wstring(gHistorySets.recent.size())+L")";
+}
+std::wstring historyFolderLocation() {
+    return std::wstring(gHistoryFolder==0?L"오늘 기록 갱신":L"최근 7일 플레이")+L" · 오늘 "+std::to_wstring(gHistorySets.todayPlays)+
+        L"회 · 타건 "+std::to_wstring(gHistorySets.todayKeys)+L" · 누적 "+std::to_wstring(gHistorySets.totalPlays)+L"회";
+}
+
+int replayKeyPresses(const std::vector<bms::ReplayEvent>& events) {
+    int presses=0;
+    for(const auto& e:events)
+        presses+=e.action==bms::ReplayAction::Press||e.action==bms::ReplayAction::ScratchA||e.action==bms::ReplayAction::ScratchB;
+    return presses;
+}
+
+// A finished play that saves records: one history row. previous is the best record before this play.
+void historyRecordPlay(const bms::Chart& chart,const std::optional<PlayRecord>& previous,bool cleared,bool abandoned,
+                       const std::optional<bms::ReplayData>& replay) {
+    if(gHistory.file().empty())return;
+    bms::history::Play p;
+    p.chart=chartRecordId(chart).key;p.rule=ruleSuffix();
+    p.playedAt=(long long)std::time(nullptr);
+    p.ex=gResultScore.exScore();p.notes=gResultScore.noteCount();p.miss=gResultScore.missCount();
+    p.combo=int(gFeedback.maxCombo());p.lamp=int(currentClearInfo(cleared).lamp);p.cleared=cleared;p.abandoned=abandoned;
+    p.judgements=gResultScore.judgementCounts();
+    const auto options=currentPlayOptions(chart);p.gauge=options.gauge;p.lane=options.lane;
+    p.improvedScore=!abandoned&&(!previous||!previous->bestExScore||p.ex>*previous->bestExScore);
+    p.improvedLamp=!abandoned&&(!previous||p.lamp>recordLampValue(*previous));
+    if(replay){p.keyPresses=replayKeyPresses(replay->events);p.replay=bms::serializeReplay(*replay);}
+    if(p.rule==gHistorySets.rule){
+        gHistorySets.recent.insert(p.chart);
+        if(p.improvedScore||p.improvedLamp)gHistorySets.updated.insert(p.chart);
+        ++gHistorySets.todayPlays;gHistorySets.todayKeys+=p.keyPresses;++gHistorySets.totalPlays;gHistorySets.totalKeys+=p.keyPresses;
+    }
+    // Against the best before this play (known here) and the last play saved before it (asked of the file).
+    std::wstring best;
+    if(previous&&previous->bestExScore){const int d=p.ex-*previous->bestExScore;best=L" · 최고 대비 EX "+std::wstring(d>=0?L"+":L"")+std::to_wstring(d);}
+    gHistory.post([p=std::move(p),best,window=gWindow](bms::history::Store& store)mutable{
+        if(!store.insert(p))return;
+        const auto plays=store.chartPlays(p.chart,p.rule,3);
+        std::wstring text;
+        for(const auto& last:plays)if(last.id!=p.id&&!last.migrated){
+            const int ex=p.ex-last.ex,miss=p.miss-last.miss;
+            text=L"이전 플레이 대비 EX "+std::wstring(ex>=0?L"+":L"")+std::to_wstring(ex)+L" · BP "+(miss>=0?L"+":L"")+std::to_wstring(miss);
+            break;
+        }
+        if(text.empty()&&best.empty())return;
+        auto* out=new std::wstring(text.empty()?best.substr(3):text+best);
+        if(!PostMessageW(window,WM_HISTORY_TEXT,0,LPARAM(out)))delete out;
+    });
+}
+
+// The song information panel: the chart's latest plays as a small text graph (EX against the maximum).
+void historyRequestChartText(size_t chartIndex) {
+    if(chartIndex>=gCharts.size())return;
+    const auto key=chartRecordId(gCharts[chartIndex]).key;
+    gHistory.post([key,rule=ruleSuffix(),chartIndex,window=gWindow](bms::history::Store& store){
+        const auto plays=store.chartPlays(key,rule,10);
+        std::wstring text=L"\n\n최근 플레이 (Ctrl+Shift+번호: 리플레이)";
+        int n=0;
+        for(const auto& p:plays){
+            if(p.migrated)continue;
+            wchar_t date[32]{};
+            const time_t t=time_t(p.playedAt);tm local{};
+            if(!localtime_s(&local,&t))wcsftime(date,32,L"%m/%d %H:%M",&local);
+            const int max=std::max(1,p.notes*2);
+            const int bar=std::clamp(p.ex*10/max,0,10);
+            text+=L"\n"+std::to_wstring(++n)+L". "+date+L"  "+std::wstring(size_t(bar),L'■')+std::wstring(size_t(10-bar),L'□')+
+                L"  EX "+std::to_wstring(p.ex)+L"  BP "+std::to_wstring(p.miss)+(p.abandoned?L"  QUIT":L"")+(p.hasReplay?L"  ▶":L"");
+        }
+        if(!n)text+=L"\n(아직 없음)";
+        auto* out=new std::wstring(std::move(text));
+        if(!PostMessageW(window,WM_HISTORY_TEXT,WPARAM(chartIndex)+1,LPARAM(out)))delete out;
+    });
+}
+
+// Ctrl+Shift+1..9 on the select screen: the replay kept with the Nth latest play of the selected chart.
+void historyPlayReplay(size_t chartIndex,int nth) {
+    if(chartIndex>=gCharts.size())return;
+    const auto key=chartRecordId(gCharts[chartIndex]).key;
+    gHistory.post([key,rule=ruleSuffix(),chartIndex,nth,window=gWindow](bms::history::Store& store){
+        int n=0;
+        auto* out=new std::string;
+        for(const auto& p:store.chartPlays(key,rule,50))if(!p.migrated&&++n==nth){
+            if(auto text=store.replay(p.id))*out=std::move(*text);
+            break;
+        }
+        if(!PostMessageW(window,WM_HISTORY_REPLAY,WPARAM(chartIndex),LPARAM(out)))delete out;
+    });
+}

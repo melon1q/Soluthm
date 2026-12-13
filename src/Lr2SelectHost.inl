@@ -226,7 +226,7 @@ int lr2FolderBarBody(int id) {
     if(id<=bms::ui::settingsItemRowBase)return 0;           // a setting: the song bar, with its value as the level
     if(id==bms::ui::settingsRowId)return 4;
     if(id<bms::ui::settingsRowId)return 1;                 // the SETTINGS categories
-    if(id==favoriteFolderId||id==ignoreFolderId||id==-2||isFilterFolderId(id))return 2;
+    if(id==favoriteFolderId||id==ignoreFolderId||id==-2||isFilterFolderId(id)||isHistoryFolderId(id))return 2;
     if(id<=courseFolderBase)return 6;                      // COURSE and the class courses
     if(id<=courseRowBase)return 8;                         // one course
     if(id<=tableRowBase)return 2;                          // a difficulty table and its levels

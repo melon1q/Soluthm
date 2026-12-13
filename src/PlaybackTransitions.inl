@@ -128,6 +128,7 @@ void finishPlayback() {
     gIrResult.reset();
     irSkinInvalidate(); // A new result asks again, so the rank before this play is known.
     gIrResultSubmitted = false;
+    const bool playAbandoned = gPlayAbandoned; // cleared below, before the history row is written
     if (ruleSuffix().empty() && !gCourse.active() && playSavesRecord() && !gPlayAbandoned && !gAutoJudgeUsedThisPlay && gChartOptions.rate == 1.0 &&
         playJudgementProfile() == JudgementProfile::Normal) {
         auto attempt = bms::ir::newAttempt();
@@ -170,9 +171,13 @@ void finishPlayback() {
         beatRecord = !previous || !previous->bestExScore || gIrResult->ex > *previous->bestExScore || gIrResult->lamp > previousLamp;
     }
     if (playSavesRecord() && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
+        const auto& playedChart = gCharts[static_cast<size_t>(gActiveChartIndex)];
+        std::optional<PlayRecord> before;
+        if (const auto* record = playRecordForChart(static_cast<size_t>(gActiveChartIndex))) before = *record;
         savePlayRecord(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared,
             gFeedback.maxCombo(), gResultScore.value(), L"LR2-JUDGE-1",gCharts[gActiveChartIndex].rank);
-        saveReplayOfPlay(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared);
+        const auto replay = saveReplayOfPlay(playedChart, gResultGaugeCleared);
+        historyRecordPlay(playedChart, before, gResultGaugeCleared, playAbandoned, replay);
     }
     irAutoSubmitResult(gResultGaugeCleared, beatRecord);
     gReplayCursor.clear();

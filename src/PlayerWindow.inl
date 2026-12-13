@@ -18,6 +18,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         break;
     case WM_CREATE: {
         gWindow = window;
+        historyAttach(); // the records were loaded before the window existed
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         gCompositionPresenter.onRetire=[](const std::vector<uint32_t>& pixels,int width,int height){
             gLr2FrameHold.keep(gWindow,pixels,width,height);
@@ -152,6 +153,24 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_TABLES_UPDATED:
         applyTableResults();
         return 0;
+    case WM_HISTORY_READY:
+        historyReady(std::unique_ptr<HistorySets>(reinterpret_cast<HistorySets*>(lParam)));
+        return 0;
+    case WM_HISTORY_TEXT: {
+        const std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(lParam));
+        if (!wParam) { if (gShowingResult) setStatus(*text); return 0; }
+        // The song information panel, if it still shows the chart asked about.
+        if (gSongInfoVisible && selectedIndex() == int(wParam) - 1) { gSongInfoText += *text; InvalidateRect(window, nullptr, FALSE); }
+        return 0;
+    }
+    case WM_HISTORY_REPLAY: {
+        const std::unique_ptr<std::string> text(reinterpret_cast<std::string*>(lParam));
+        auto data = text->empty() ? std::nullopt : bms::parseReplay(*text);
+        if (!data) { setStatus(L"이 플레이의 리플레이가 없습니다"); return 0; }
+        if (gPlaying || gLoading || gShowingResult || selectedIndex() != int(wParam)) return 0;
+        beginSelectedChart(false, false, std::make_shared<const bms::ReplayData>(std::move(*data)));
+        return 0;
+    }
     case WM_LIBRARY_INDEX: {
         if(gSettingsWindow&&gSongIndexWorker.hasPending()){
             gLibraryIndexStatus=L"라이브러리 확인 완료 · 설정을 닫으면 목록에 반영됩니다.";syncLibrarySettings();return 0;
@@ -782,6 +801,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         savePlayAdjustments();
         gTableRefresh.stop();saveLibraryNavigation();gSongIndexWorker.cancel();
         gScreenshot.wait(); // before GDI+ shuts down
+        gHistory.stop();    // after every queued history write
         KillTimer(window,ID_CONTROLLER_POLL);gController.reconnect(nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         unloadSkinSelection();

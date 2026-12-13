@@ -80,7 +80,7 @@ void openPlayTools(){
         for(size_t i=0;i<gFilterFolders.size();++i)if(gFilterFolders[i].first==gOpenFilter){
             gSameFolder.clear();gFavoriteFolder=gIgnoreFolder=false;
             gCourseFolder=gTableView=gTableLevel=gSettingsFolder=-1;
-            gFilterFolder=int(i);gFilterQuery=bms::SongQuery(bms::toLower(gFilterFolders[i].second));
+            gFilterFolder=int(i);gHistoryFolder=-1;gFilterQuery=bms::SongQuery(bms::toLower(gFilterFolders[i].second));
             gSongSearch.clear();gQuery=bms::SongQuery();
         }
         gOpenFilter.clear();

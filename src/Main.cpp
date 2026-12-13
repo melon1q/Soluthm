@@ -107,6 +107,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "BrowseBackdrop.h"
 #include "SongPreview.h"
 #include "PlayTools.h"
+#include "PlayHistory.h"
 #include "TimingOffsets.h"
 #include "TimingCalibration.h"
 #include "UserBackground.h"
@@ -2053,6 +2054,7 @@ std::filesystem::path rootSettingsFile() {
     try { return soluthm::settingsPath(); } catch (...) { return gSettingsFile; }
 }
 
+void historyAttach();
 void loadPlayRecords() {
     if (gOriginalRecords.empty()) gOriginalRecords = gPlayRecordsFile;
     gLnChoice = std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"LnChoice",0,gSettingsFile.c_str())),0,5);
@@ -2090,6 +2092,7 @@ void loadPlayRecords() {
     }
     if(!ruleSuffix().empty()&&!gOriginalRecords.empty()) gPlayRecordsFile.replace_filename(gOriginalRecords.stem().wstring()+ruleSuffix()+L".ini");
     gPlayRecordStore.load();
+    historyAttach();
 }
 
 RecordChartId chartRecordId(const bms::Chart& chart) { return recordChartId(chart.path, chart.md5, chart.sha256); }
@@ -2191,8 +2194,8 @@ void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsign
 }
 
 // Keeps the play that just ended as the chart's latest replay, and in each other slot it now leads.
-void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
-    if (!gReplayRecorder.active() || !playSavesRecord()) return;
+std::optional<bms::ReplayData> saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
+    if (!gReplayRecorder.active() || !playSavesRecord()) return std::nullopt;
     bms::ReplayData data;
     data.chartKey = chartRecordId(chart).key;
     data.layout = gPlayLayout;
@@ -2220,6 +2223,7 @@ void saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
     gReplayRecorder.reset(false);
     gManualAvailable=replayStore().saveFinished(data);
     if (!gManualAvailable) OutputDebugStringW(L"Soluthm: could not save the replay\n");
+    return data;
 }
 
 int selectedGroupIndex() {
@@ -2415,6 +2419,8 @@ void showSelectedChartErrors() {
 }
 
 #include "FavoriteHost.inl"
+void rebuildSongRows(int preferred);
+#include "HistoryHost.inl"
 void setSongRowText(size_t index, int rowIndex) {
     const auto& groups = gSongSelection.groups();
     if (index >= groups.size()) return;
@@ -2470,6 +2476,7 @@ bool chartMatchesKeyMode(size_t chartIndex) {
         const auto* r=playRecordForChart(chartIndex);
         if(!query->matches(gCharts[chartIndex],lr2ChartSummary(chartIndex),lr2ClearLamp(r),r&&r->played))return false;
     }
+    if(!chartInHistoryFolder(chartIndex))return false;
     return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
         (gLampFilter<0 || lr2ClearLamp(playRecordForChart(chartIndex))==gLampFilter) && bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) &&
         (!gSameFolder.empty() ? !isIgnoredChart(gCharts[chartIndex]) : chartInTableLevel(gCharts[chartIndex]) && chartInFavorites(gCharts[chartIndex]));
@@ -2557,11 +2564,12 @@ void rebuildSongRows(int preferred = -1) {
     if(gLibrarySources.configured())gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);else gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
     if(gLibrarySources.configured())setText(gFolder,gLibrarySources.roots.empty()?L"곡 폴더: (없음)":gSongFolders.isRoot()?L"곡 폴더: ROOT":L"곡 폴더: "+gSongFolders.location().wstring());
     rebuildTableLevels();
-    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0, inFavorites=gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0;
+    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0, inFavorites=gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0||gHistoryFolder>=0;
     if(inTable)setText(gFolder,tableLocationText());
     if(inCourses)setText(gFolder,courseFolderLocationText());
     if(gFavoriteFolder)setText(gFolder,L"즐겨찾기 (F8로 곡을 넣고 뺍니다)");
     if(gIgnoreFolder)setText(gFolder,L"IGNORE (LR2 스킨의 즐겨찾기 버튼으로 뺍니다)");
+    if(gHistoryFolder>=0)setText(gFolder,historyFolderLocation());
     if(gFilterFolder>=0&&gFilterFolder<int(gFilterFolders.size()))
         setText(gFolder,L"필터: "+gFilterFolders[size_t(gFilterFolder)].first+L"  ("+gFilterFolders[size_t(gFilterFolder)].second+L")");
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
@@ -2591,6 +2599,7 @@ void rebuildSongRows(int preferred = -1) {
         // The course folders sit beside them: every course of the tables, and the class (dan) courses.
         if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));folderRow(favoriteFolderId,favoriteFolderLabel());
             if(const size_t ignored=ignoredChartCount())folderRow(ignoreFolderId,L"IGNORE  ("+std::to_wstring(ignored)+L")");
+            folderRow(historyTodayFolderId,historyFolderLabel(0));folderRow(historyRecentFolderId,historyFolderLabel(1));
             for(size_t i=0;i<gFilterFolders.size();++i)folderRow(filterFolderBase-int(i),gFilterFolders[i].first);}
         for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
         // After the folders, so the saved row cursor of the entries above does not shift.
@@ -2709,7 +2718,8 @@ bool navigateSongFolder(bool back=false) {
     // Course rows and folders first: their IDs are below the level and table rows' too.
     if(!back&&id>courseFolderBase&&id<=courseRowBase){startCourseByCode(courseRowBase-id);return true;}
     // The FAVORITE folder's ID is below the course folders' (the test for those is id<=courseFolderBase), so it goes first.
-    if((gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0)&&id==-1){gFavoriteFolder=gIgnoreFolder=false;gFilterFolder=-1;}
+    if((gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0||gHistoryFolder>=0)&&id==-1){gFavoriteFolder=gIgnoreFolder=false;gFilterFolder=gHistoryFolder=-1;}
+    else if(!back&&isHistoryFolderId(id)){gHistoryFolder=id==historyTodayFolderId?0:1;gCourseFolder=gTableView=gTableLevel=-1;}
     else if(!back&&isFilterFolderId(id)&&size_t(filterFolderBase-id)<gFilterFolders.size()){
         gFilterFolder=filterFolderBase-id;gFilterQuery=bms::SongQuery(bms::toLower(gFilterFolders[size_t(gFilterFolder)].second));
         gCourseFolder=gTableView=gTableLevel=-1;
@@ -4595,7 +4605,8 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
         gSongInformationData.setWide(BindingId::SongTitle,chart.title);gSongInformationData.setWide(BindingId::SongArtist,chart.artist);gSongInformationData.setWide(BindingId::SongGenre,chart.genre);gSongInformationData.setWide(BindingId::ChartLevelText,chart.playLevel);
         gSongInformationData.set(BindingId::SongBpm,chart.initialBpm);gSongInformationData.set(BindingId::InfoNormalNotes,std::int64_t(normal));gSongInformationData.set(BindingId::InfoLongNotes,std::int64_t(holds));gSongInformationData.set(BindingId::InfoDuration,chart.durationSeconds);gSongInformationData.endFrame();
         gSongInfoText=chart.title+L"\n\n"+chart.artist+L"\n"+chart.genre+L"\nBPM  "+number(chart.initialBpm,1)+L"\n"+bms::BmsParser::modeLabel(chart.mode)+L"   LEVEL "+chart.playLevel+L"\n일반 노트  "+std::to_wstring(normal)+L"   롱노트  "+std::to_wstring(holds)+L"\n채보 길이  "+number(chart.durationSeconds,1)+L"초\n\nEsc 또는 클릭으로 닫기";
-        restartSongInformationEntrance();gSongInfoVisible=true;ShowWindow(gList,SW_SHOWNA);InvalidateRect(gWindow,nullptr,FALSE);return true;
+        restartSongInformationEntrance();gSongInfoVisible=true;ShowWindow(gList,SW_SHOWNA);InvalidateRect(gWindow,nullptr,FALSE);
+        historyRequestChartText(size_t(i));return true;
     }catch(...){setStatus(L"곡 정보를 읽을 수 없습니다. 파일 경로와 채보를 확인하세요.");return true;}}
 #endif
     for (int slot = 0; slot < 3; ++slot) {

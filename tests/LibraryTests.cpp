@@ -1,6 +1,7 @@
 #include "SongLibrary.h"
 #include "PlayTools.h"
 #include "Replay.h"
+#include "PlayHistory.h"
 #include "ScoreImport.h"
 #include "SongMetadataCache.h"
 #include "SongIndexWorker.h"
@@ -94,6 +95,23 @@ void wrapperTests(){
     }
 }
 int wmain(int argc, wchar_t** argv) {
+    {
+        bms::history::Store store(L":memory:");
+        require(store.open(),"history open");
+        bms::history::Play best;best.chart=L"sha256:a";best.ex=900;best.lamp=3;
+        require(store.migrate(L"",{best})&&store.migrate(L"",{best}),"history migrate");
+        require(store.chartPlays(L"sha256:a",L"").size()==1,"migration runs once per rule");
+        require(store.chartsSince(L"",0,false).empty(),"migrated rows are not plays");
+        for(int i=0;i<bms::history::replaysKeptPerChart+2;++i){
+            bms::history::Play p;p.chart=L"sha256:a";p.playedAt=1000+i;p.ex=1000+i;p.improvedScore=i==0;p.keyPresses=10;p.replay="R"+std::to_string(i);
+            require(store.insert(p)&&p.id>0,"history insert");
+        }
+        const auto plays=store.chartPlays(L"sha256:a",L"");
+        require(plays.size()==size_t(bms::history::replaysKeptPerChart)+3&&plays.front().ex==1000+bms::history::replaysKeptPerChart+1,"history order");
+        require(store.replay(plays.front().id)==std::string("R")+std::to_string(bms::history::replaysKeptPerChart+1)&&!store.replay(plays[size_t(bms::history::replaysKeptPerChart)].id),"replay cap");
+        require(store.chartsSince(L"",1000,true).size()==1&&store.chartsSince(L"",2000,false).empty()&&store.chartsSince(L"-legacy",0,false).empty(),"today sets");
+        require(store.totals().first==bms::history::replaysKeptPerChart+2&&store.days(0).size()==1,"history totals");
+    }
     {
         bms::Chart c;c.playLevel=L"12";c.initialBpm=195;c.artist=L"Xi";
         bms::ChartSummary s;s.judgementNotes=1600;s.hasLongNotes=true;

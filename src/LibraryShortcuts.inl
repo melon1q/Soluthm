@@ -57,6 +57,11 @@ bool libraryShortcut(const MSG& m) {
     const bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
     const auto k=m.wParam;
     const bool repeated=(m.lParam&(1LL<<30))!=0;
+    if(!gShowingResult&&ctrl&&(GetKeyState(VK_SHIFT)&0x8000)&&k>='1'&&k<='9'){
+        const int index=selectedIndex();
+        if(!repeated&&index>=0)historyPlayReplay(size_t(index),int(k-'0'));
+        return true;
+    }
     if(!gShowingResult&&!ctrl&&(k==VK_F7||k==VK_F10)){
         if(!repeated){if(k==VK_F7)openPlayTools();else startFolderAuto();}
         return true;
