@@ -67,6 +67,7 @@ public:
         return std::move(document_);
     }
 
+    void hideBmz() {lua_pushnil(lua_.get());lua_setglobal(lua_.get(),"bmz");}
     void finishLoading() {
         failedActions_.resize(refs_.size());
         reader_=nullptr;
@@ -556,7 +557,7 @@ private:
             else if(c=='!'){expression+=" not ";}
             else expression+=c;
         }
-        const auto chunk="local ok,value=pcall(function() return ("+expression+") end) return ok and value==true";
+        const auto chunk="local ok,value=pcall(function() return ("+expression+") end) return ok and value~=nil and value~=false";
         if(luaL_loadbufferx(l,chunk.data(),chunk.size(),"=draw","t")!=LUA_OK){lua_pop(l,1);return std::nullopt;}
         lua_rawgeti(l,LUA_REGISTRYINDEX,expressionEnvironment());
         if(!lua_setupvalue(l,-2,1))lua_pop(l,1);
@@ -886,6 +887,10 @@ LuaSkinDocument executeSkin(const Limits& limits,const ReadLuaScript& read,
     }
     const auto config=build(header);
     auto runtime=std::make_shared<Vm>(limits,read,resolve);
+    // BMZ's extensions are supported on play (7/5/14/10/9 keys, battle, 24 keys) and result screens only; other
+    // skins (music select's daily statistics, decide, ...) would take BMZ paths whose data Soluthm lacks.
+    if(const int type=static_cast<int>(header[L"type"].num());!((type>=0&&type<=4)||type==7||(type>=12&&type<=18)))
+        runtime->hideBmz();
     auto root=runtime->load(&config);
     root.object.merge(header.object);
     runtime->finishLoading();

@@ -63,6 +63,7 @@ struct BeatorajaPlayState {
     int keyMode=-1,difficulty=-1,gaugeType{},judgement=-1,autoplay{},cover{},hidden{},timing{};
     double gauge{},border{},lift{};
     bool hasBga{},bgaEnabled{},bgaExtended{},longNotes{},paused{},replay{};
+    bool selectHeld{}; // BMZ option 1921: the SELECT (E2) button is held
     int ruleMode=-1;   // BMZ options 1988..1990: 0 beatoraja, 1 LR2oraja, 2 DX judgement; -1 unknown
     int resultRank=-1; // beatoraja result rank: 0 AAA .. 7 F, -1 outside the result screen
     bool resultCleared{};

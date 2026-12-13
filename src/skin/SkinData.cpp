@@ -21,6 +21,7 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option>=220&&option<=227)value=state.playRank==option-220;
     else if(option>=2241&&option<=2246)value=(state.judgeExists>>(option-2241))&1;
     else if(option>=1988&&option<=1990)value=state.ruleMode==option-1988;
+    else if(option==1921)value=state.selectHeld;
     else if(option>=1002&&option<=1017)value=(state.courseOptions>>(option-1002))&1;
     else switch(option){
     // Select screen bar kind and lamp of the highlighted bar.

@@ -6207,6 +6207,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                     gSkinApplication.setBeatorajaTimer(270+slot,hcn&&!gPressed[lane]);
                 }
                 state.ruleMode=playUsesLr2Judgement()?1:0;
+                state.selectHeld=gControls.held(bms::input::Button::Select);
                 provider.setBeatorajaPlay(state);
             }
             // Last tempo at or before the playhead (the first one if none has started yet).
@@ -6293,6 +6294,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.autoplay=gAutoplay;state.difficulty=chart.difficulty;
                 state.gaugeType=beatorajaGaugeType(shownGaugeMode());
                 state.ruleMode=playUsesLr2Judgement()?1:0;
+                state.selectHeld=gControls.held(bms::input::Button::Select);
                 provider.setBeatorajaPlay(state);
                 provider.set(BindingId::PlayDiffNextBorder,static_cast<std::int64_t>(bmzNextBorderDiff(int(ex),int(notes))));
                 // Best before this play and the difference (beatoraja hides these without a record).
