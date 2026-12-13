@@ -117,6 +117,9 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const double drawNow = bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale());
     double pixelsPerSecond = playScrollPixelsPerSecond(chart, canvasHeight);
     gEffectiveSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
+    // FLOATING: hold the green number (visible time = green/600 s) over the lane left open by SUDDEN+ and
+    // HIDDEN. It follows the scroll rate at this moment (current BPM and SCROLL, or 1 under CONSTANT), like
+    // IIDX floating. REVERSE draws no cover, so its whole lane counts. A manual chart HI-SPEED wins.
     if(gGreenTarget && gChartOptions.hiSpeed<=0){
         const double visible=reverse?canvasHeight-judgeY:(judgeY-top)*std::max(0,100-coverSetting-gLaneHiddenPercent)/100.0;
         const double speed=speedNumberScrollRate(chart,pixelsPerSecond,drawNow);

@@ -116,7 +116,7 @@ const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex) {
     const auto found = gLr2ChartSummaries.find(chartIndex);
     if (found != gLr2ChartSummaries.end()) return found->second;
 
-    return gLr2ChartSummaries.emplace(chartIndex, bms::selectionSummary(gCharts[chartIndex],gLnChoice)).first->second;
+    return gLr2ChartSummaries.emplace(chartIndex, bms::assistedSummary(bms::selectionSummary(gCharts[chartIndex],gLnChoice),gLegacy)).first->second;
 }
 
 // Notes the record's EX score is out of: the count saved with the record, else (older records) the
@@ -226,7 +226,7 @@ int lr2FolderBarBody(int id) {
     if(id<=bms::ui::settingsItemRowBase)return 0;           // a setting: the song bar, with its value as the level
     if(id==bms::ui::settingsRowId)return 4;
     if(id<bms::ui::settingsRowId)return 1;                 // the SETTINGS categories
-    if(id==favoriteFolderId||id==ignoreFolderId||id==-2)return 2;
+    if(id==favoriteFolderId||id==ignoreFolderId||id==-2||isFilterFolderId(id))return 2;
     if(id<=courseFolderBase)return 6;                      // COURSE and the class courses
     if(id<=courseRowBase)return 8;                         // one course
     if(id<=tableRowBase)return 2;                          // a difficulty table and its levels

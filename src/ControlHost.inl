@@ -248,6 +248,8 @@ void savePlayAdjustments() {
     if (!gPlayAdjusted) return;
     gPlayAdjusted = false;
     saveDisplaySettings();
+    if (gGreenTarget > 0)
+        WritePrivateProfileStringW(L"PlayTools", L"Green", std::to_wstring(gGreenTarget).c_str(), gSettingsFile.c_str());
 }
 
 // The chart's own options exist only once this play's chart is prepared.
@@ -256,7 +258,17 @@ bool playChartPrepared() { return gPlaying || (gPlaybackJob.active && gPlaybackJ
 void changePlayHiSpeed(int direction) {
     if (gCourse.running() && gCourse.constraints().noSpeed) return; // no_speed
     const double delta = 0.25 * direction;
-    if (playChartPrepared() && gChartOptions.manualHiSpeed)
+    const bool manual = playChartPrepared() && gChartOptions.manualHiSpeed;
+    // FLOATING: the speed keys move the green number instead (10 per press, 1 with Shift). Faster is smaller.
+    if (gGreenTarget > 0 && !manual) {
+        const int step = (GetKeyState(VK_SHIFT) & 0x8000) ? 1 : 10;
+        gGreenTarget = std::clamp(gGreenTarget - direction * step, 1, 2000);
+        gPlayAdjusted = true; // written with the other play adjustments, not on every key press
+        setStatus(L"GREEN " + std::to_wstring(gGreenTarget));
+        playViewAdjusted();
+        return;
+    }
+    if (manual)
         gChartOptions.hiSpeed = std::clamp((gChartOptions.hiSpeed > 0 ? gChartOptions.hiSpeed : gNoteSpeed) + delta, 0.25, 100.0);
     else {
         gNoteSpeed = std::clamp(gNoteSpeed + delta, 0.5, 10.0);

@@ -174,6 +174,7 @@ bool startPreparedChart(bool notifyFailure=true) {
         return false;
     }
     gPlaybackLoad.started();gPlaying=true;gLoading=false;beginPresentDiagnostics();
+    announceOnlineTarget();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     emitSoluthmSkinEvent("play.start");
 #endif

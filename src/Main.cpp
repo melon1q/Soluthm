@@ -812,6 +812,13 @@ double gEffectiveSpeed=1;
 bool gNoMine{},gLegacy{},gNormalizePlay{},gNormalizePreview{};
 std::wstring gTrainer,gArrangement,gOnlineTarget;
 bms::SongQuery gQuery;
+// Saved F7 filters ([Filters] name=query): ROOT folder rows below FAVORITE and IGNORE. gFilterFolder is
+// the one open (-1 none); its query is parsed once on entry, not per list rebuild.
+constexpr int filterFolderBase = -6000100, filterFolderLimit = 64;
+std::vector<std::pair<std::wstring,std::wstring>> gFilterFolders;
+int gFilterFolder = -1;
+bms::SongQuery gFilterQuery;
+bool isFilterFolderId(int id) { return id<=filterFolderBase && id>filterFolderBase-filterFolderLimit; }
 std::filesystem::path gDirectSong;
 bool gDirectAuto{};
 std::vector<std::filesystem::path> gContinuous;
@@ -2057,6 +2064,18 @@ void loadPlayRecords() {
     gNormalizePlay=toolSetting(L"Normalize")==L"1";
     gNormalizePreview=toolSetting(L"Preview")==L"1";
     gOnlineTarget=toolSetting(L"Target");
+    {
+        const auto open=gFilterFolder>=0&&gFilterFolder<int(gFilterFolders.size())?gFilterFolders[size_t(gFilterFolder)].first:L"";
+        gFilterFolders.clear();gFilterFolder=-1;
+        std::vector<wchar_t> keys(32768);
+        GetPrivateProfileStringW(L"Filters",nullptr,L"",keys.data(),DWORD(keys.size()),gSettingsFile.c_str());
+        for(auto p=keys.data();*p&&gFilterFolders.size()<size_t(filterFolderLimit);p+=wcslen(p)+1){
+            auto query=toolSetting(p,L"Filters");
+            if(query.empty())continue;
+            if(p==open){gFilterFolder=int(gFilterFolders.size());gFilterQuery=bms::SongQuery(bms::toLower(query));}
+            gFilterFolders.emplace_back(p,std::move(query));
+        }
+    }
     gSongPreview.setNormalization(gNormalizePreview?gSettingsFile.parent_path():std::filesystem::path{});
     gPlayRecordsFile = gOriginalRecords;
     if(!gLnChoice && !gOriginalRecords.empty()){
@@ -2444,11 +2463,12 @@ int lr2ClearLamp(const PlayRecord* record) {
 std::wstring gSameFolder, gSameFolderTitle; // gSameFolder: its chartFolderKey, empty outside the view
 std::filesystem::path gSameFolderReturn;    // the chart to put the cursor back on
 std::wstring chartFolderKey(const bms::Chart& chart) { return bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring()); }
+const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex);
 bool chartMatchesKeyMode(size_t chartIndex) {
-    if(gQuery.active()&&chartIndex<gCharts.size()){
-        const auto& c=gCharts[chartIndex];
+    for(const auto* query:{&gQuery,gFilterFolder>=0?&gFilterQuery:nullptr}){
+        if(!query||!query->active()||chartIndex>=gCharts.size())continue;
         const auto* r=playRecordForChart(chartIndex);
-        if(!gQuery.matches(c,bms::selectionSummary(c,gLnChoice),lr2ClearLamp(r),r&&r->played))return false;
+        if(!query->matches(gCharts[chartIndex],lr2ChartSummary(chartIndex),lr2ClearLamp(r),r&&r->played))return false;
     }
     return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
         (gLampFilter<0 || lr2ClearLamp(playRecordForChart(chartIndex))==gLampFilter) && bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) &&
@@ -2537,11 +2557,13 @@ void rebuildSongRows(int preferred = -1) {
     if(gLibrarySources.configured())gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);else gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
     if(gLibrarySources.configured())setText(gFolder,gLibrarySources.roots.empty()?L"곡 폴더: (없음)":gSongFolders.isRoot()?L"곡 폴더: ROOT":L"곡 폴더: "+gSongFolders.location().wstring());
     rebuildTableLevels();
-    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0, inFavorites=gFavoriteFolder||gIgnoreFolder;
+    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0, inFavorites=gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0;
     if(inTable)setText(gFolder,tableLocationText());
     if(inCourses)setText(gFolder,courseFolderLocationText());
     if(gFavoriteFolder)setText(gFolder,L"즐겨찾기 (F8로 곡을 넣고 뺍니다)");
     if(gIgnoreFolder)setText(gFolder,L"IGNORE (LR2 스킨의 즐겨찾기 버튼으로 뺍니다)");
+    if(gFilterFolder>=0&&gFilterFolder<int(gFilterFolders.size()))
+        setText(gFolder,L"필터: "+gFilterFolders[size_t(gFilterFolder)].first+L"  ("+gFilterFolders[size_t(gFilterFolder)].second+L")");
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
     const bool sameFolder=!gSameFolder.empty();
     if(sameFolder)setText(gFolder,L"같은 폴더: "+gSameFolderTitle);
@@ -2568,7 +2590,8 @@ void rebuildSongRows(int preferred = -1) {
         if(gSongFolders.isRoot())for(size_t i=0;i<gTables.size();++i)if(!gTables[i].table.name.empty())folderRow(tableRowBase-int(i),tableDisplayName(gTables[i]));
         // The course folders sit beside them: every course of the tables, and the class (dan) courses.
         if(gSongFolders.isRoot()){folderRow(courseFolderBase,courseFolderLabel(0));folderRow(courseFolderBase-1,courseFolderLabel(1));folderRow(favoriteFolderId,favoriteFolderLabel());
-            if(const size_t ignored=ignoredChartCount())folderRow(ignoreFolderId,L"IGNORE  ("+std::to_wstring(ignored)+L")");}
+            if(const size_t ignored=ignoredChartCount())folderRow(ignoreFolderId,L"IGNORE  ("+std::to_wstring(ignored)+L")");
+            for(size_t i=0;i<gFilterFolders.size();++i)folderRow(filterFolderBase-int(i),gFilterFolders[i].first);}
         for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
         // After the folders, so the saved row cursor of the entries above does not shift.
         if(gSongFolders.isRoot())folderRow(bms::ui::settingsRowId,L"SETTINGS");
@@ -2686,7 +2709,12 @@ bool navigateSongFolder(bool back=false) {
     // Course rows and folders first: their IDs are below the level and table rows' too.
     if(!back&&id>courseFolderBase&&id<=courseRowBase){startCourseByCode(courseRowBase-id);return true;}
     // The FAVORITE folder's ID is below the course folders' (the test for those is id<=courseFolderBase), so it goes first.
-    if((gFavoriteFolder||gIgnoreFolder)&&id==-1)gFavoriteFolder=gIgnoreFolder=false;
+    if((gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0)&&id==-1){gFavoriteFolder=gIgnoreFolder=false;gFilterFolder=-1;}
+    else if(!back&&isFilterFolderId(id)&&size_t(filterFolderBase-id)<gFilterFolders.size()){
+        gFilterFolder=filterFolderBase-id;gFilterQuery=bms::SongQuery(bms::toLower(gFilterFolders[size_t(gFilterFolder)].second));
+        gCourseFolder=gTableView=gTableLevel=-1;
+        if(!gFilterQuery.error.empty())setStatus(gFilterQuery.error);
+    }
     else if(!back&&id==favoriteFolderId){gFavoriteFolder=true;gCourseFolder=gTableView=gTableLevel=-1;}
     else if(!back&&id==ignoreFolderId){gIgnoreFolder=true;gCourseFolder=gTableView=gTableLevel=-1;}
     else if(gCourseFolder>=0&&id==-1)gCourseFolder=-1;
@@ -2960,6 +2988,14 @@ void cycleSongSort(bool forward = true) {
 
 // EX score the play races against (LR2 play numbers 151 / 108, bar graphs 14 / 15).
 std::optional<int> onlineTarget(int notes);
+// Said once when a play starts: whether the F7 IR target is in use or the local target stands in for it
+// (offline, not signed in, no answer yet, another rule or rate).
+void announceOnlineTarget() {
+    if(gOnlineTarget.empty()||gReplay||gAutoplay||gActiveChartIndex<0||gActiveChartIndex>=int(gCharts.size()))return;
+    const int notes=int(bms::judgementNoteCount(gCharts[size_t(gActiveChartIndex)]));
+    const bool used=ruleSuffix().empty()&&!gCourse.active()&&playJudgementProfile()==JudgementProfile::Normal&&onlineTarget(notes);
+    setStatus(used?L"IR 타깃 "+gOnlineTarget:L"IR 타깃("+gOnlineTarget+L")을 받지 못해 로컬 타깃을 사용합니다");
+}
 int currentTargetExScore(std::optional<int> bestExScore, int notes) {
     if(!gOnlineTarget.empty()&&ruleSuffix().empty()&&!gCourse.active()&&playJudgementProfile()==JudgementProfile::Normal)
         if(auto ex=onlineTarget(notes))return *ex;

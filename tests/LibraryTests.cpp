@@ -1,5 +1,6 @@
 #include "SongLibrary.h"
 #include "PlayTools.h"
+#include "Replay.h"
 #include "ScoreImport.h"
 #include "SongMetadataCache.h"
 #include "SongIndexWorker.h"
@@ -105,6 +106,14 @@ int wmain(int argc, wchar_t** argv) {
         auto a=bms::trainerMap(L"1xx4xxx",42);
         require(a==bms::trainerMap(L"1xx4xxx",42)&&a[0]=='1'&&a[3]=='4'&&bms::validTrainer(a)&&!bms::validTrainer(L"11xxxxx"),"trainer");
         c.notes.push_back({1,0,2,L"a",L"b"});c.mines.emplace_back();
+        {
+            bms::ChartSummary cn;cn.judgementNotes=110;cn.longNoteCount=10;cn.chargeTailCount=10;cn.hasLongNotes=true;
+            const auto legacy=bms::assistedSummary(cn,true);
+            require(legacy.judgementNotes==100&&!legacy.hasLongNotes&&bms::assistedSummary(cn,false).judgementNotes==110,"assisted summary");
+            bms::ReplayData replay;replay.chartKey=L"trainer";replay.trainer=1234567;replay.assists=3;
+            const auto parsed=bms::parseReplay(bms::serializeReplay(replay));
+            require(parsed&&parsed->trainer==1234567&&parsed->assists==3,"replay keeps trainer and assists");
+        }
         bms::applyAssists(c,true,true);
         require(c.mines.empty()&&!c.notes.front().longNote()&&c.notes.front().endSampleId.empty(),"assists");
     }

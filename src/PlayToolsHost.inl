@@ -1,3 +1,4 @@
+std::wstring gOpenFilter; // a saved filter Apply opens as its ROOT folder
 INT_PTR CALLBACK playToolsDialog(HWND w,UINT msg,WPARAM wp,LPARAM) {
     auto get=[&](int id){wchar_t s[256]{};GetDlgItemTextW(w,id,s,256);return std::wstring(s);};
     auto put=[&](int id,const std::wstring& value){SetDlgItemTextW(w,id,value.c_str());};
@@ -61,13 +62,12 @@ INT_PTR CALLBACK playToolsDialog(HWND w,UINT msg,WPARAM wp,LPARAM) {
        !save(L"Normalize",std::to_wstring(IsDlgButtonChecked(w,3102)))||!save(L"Preview",std::to_wstring(IsDlgButtonChecked(w,3103)))||
        !save(L"NoMine",std::to_wstring(IsDlgButtonChecked(w,3104)))||!save(L"Legacy",std::to_wstring(IsDlgButtonChecked(w,3105))))
         return problem(L"설정 저장 실패");
-    if(!word.empty()&&word!=gSongSearch)WritePrivateProfileStringW(L"Search",L"1",word.c_str(),gSettingsFile.c_str());
-    if(!word.empty()&&!name.empty()){
-        gSameFolder.clear();gFavoriteFolder=gIgnoreFolder=false;
-        gCourseFolder=gTableView=gTableLevel=gSettingsFolder=-1;
-        gSongFolders.enter(-2);
+    // A saved filter opens as its folder; any other query filters the current list like a search word.
+    gOpenFilter=!name.empty()&&!toolSetting(name.c_str(),L"Filters").empty()?name:L"";
+    if(gOpenFilter.empty()){
+        if(!word.empty()&&word!=gSongSearch)WritePrivateProfileStringW(L"Search",L"1",word.c_str(),gSettingsFile.c_str());
+        gSongSearch=word;gQuery=std::move(q);
     }
-    gSongSearch=word;gQuery=std::move(q);
     EndDialog(w,IDOK);return TRUE;
 }
 
@@ -76,8 +76,17 @@ void openPlayTools(){
     gScoreSource=0;
     gBrowseAudioKey.clear();
     loadPlayRecords();rebuildChartRecordKeys();irSkinInvalidate();
+    if(!gOpenFilter.empty()){
+        for(size_t i=0;i<gFilterFolders.size();++i)if(gFilterFolders[i].first==gOpenFilter){
+            gSameFolder.clear();gFavoriteFolder=gIgnoreFolder=false;
+            gCourseFolder=gTableView=gTableLevel=gSettingsFolder=-1;
+            gFilterFolder=int(i);gFilterQuery=bms::SongQuery(bms::toLower(gFilterFolders[i].second));
+            gSongSearch.clear();gQuery=bms::SongQuery();
+        }
+        gOpenFilter.clear();
+    }
     rebuildSongRows(selectedGroupIndex());
-    setStatus(L"F7 "+ruleSuffix()+L" "+gOnlineTarget+L" "+gSongSearch);
+    setStatus(L"F7 "+ruleSuffix()+L" "+gOnlineTarget+L" "+(gFilterFolder>=0?gFilterFolders[size_t(gFilterFolder)].first:gSongSearch));
     InvalidateRect(gWindow,nullptr,FALSE);
 }
 

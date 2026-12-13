@@ -90,7 +90,7 @@ BEGIN
  COMBOBOX 3109,15,171,157,110,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
  PUSHBUTTON "Save",3113,177,170,50,16
  PUSHBUTTON "Delete",3114,232,170,50,16
- LTEXT "Apply opens the query. Clear it to reset the filter.",-1,15,190,267,10
+ LTEXT "Apply: a saved name opens its ROOT folder, else the query filters the list.",-1,15,190,267,10
  DEFPUSHBUTTON "Apply",IDOK,169,217,57,18
  PUSHBUTTON "Cancel",IDCANCEL,232,217,58,18
 END

@@ -29,6 +29,15 @@ inline void applyAssists(Chart& chart,bool noMine,bool legacy) {
         n.mode=LongNoteMode::LN;
     }
 }
+// The selection screen's counts for a chart played with LEGACY NOTE: every long note is one plain note,
+// so the end judgements of CN/HCN drop out. NO MINE changes no count (mines are never judged notes).
+inline ChartSummary assistedSummary(ChartSummary summary,bool legacy) {
+    if(!legacy)return summary;
+    summary.judgementNotes-=summary.chargeTailCount;
+    summary.chargeTailCount=summary.longNoteCount=0;
+    summary.hasLongNotes=false;
+    return summary;
+}
 
 struct SongQuery {
     struct Term {
