@@ -1,18 +1,124 @@
-# Repository instructions
+# AGENTS.md — Soluthm 공통 작업 지침
 
+이 문서는 이 저장소에서 일하는 모든 에이전트(Codex, Claude Code 등)의 **공통 지침의 단일 기준**이다. `CLAUDE.md`는 이 문서를 참조만 하며, 두 문서가 다르면 이 문서가 우선한다. 상세 기술 사양·측정 결과·단계별 보고서는 `docs/`에서 관리하고 여기에는 규칙과 지도만 둔다(입구: `docs/Soluthm-Project-Guide.md`).
+
+## 1. 프로젝트 개요
+
+- Windows 전용 C++20 BMS 플레이어. 제품명 **Soluthm**, CMake 프로젝트 `BmsPlayerCpp`, 메인 타깃 `BmsPlayer`(출력 `Soluthm.exe`). 버전의 단일 출처는 `src/AppVersion.h`.
+- 툴체인: MSVC(`/W4 /permissive-`), Win32, Direct3D 11/DirectComposition, WASAPI, Media Foundation, Rust(`rust-toolchain.toml`에 고정, `x86_64-pc-windows-msvc`).
+- 문서·커밋 요약·보고는 한국어로 쓴다.
+
+## 2. 사용자 지정 규칙 (유지)
+
+### 보고·커밋
 - 변경한 부분을 요약해 설명한다.
 - 작은 수정은 별도 요청이 없는 한 자동으로 커밋하지 않는다.
-- 기본 빌드 폴더는 `Build-Release/`다. `BmsPlayer` 타깃을 Release로 빌드하면 `Build-Release/Release/Soluthm.exe`와 `SoluthmLauncher.exe`를 갱신한다. 라이브러리와 링크 디버그 심볼은 `BuildArtifacts/`, 테스트는 `Test/`, 스킨 에디터는 `Tools/`, 리소스와 라이선스는 `Assets/`에 둔다. 별도 요청이나 불가피한 사유가 없으면 기능별 이름의 실행 파일을 추가로 만들지 않는다.
-- `build-rmlui-song-list/`는 2026-11-09부터 동결한다. 이 폴더는 더 이상 빌드·갱신하지 않으며(실행 파일 교체 포함) 이전 결과물로만 보존한다.
-- 실행 중인 기본 실행 파일이 잠겨 교체할 수 없으면 기존 프로세스를 임의로 종료하거나 다른 이름의 배포 파일을 만들지 말고, 종료가 필요한 상황을 사용자에게 알린다. 검증용 임시 빌드 폴더와 테스트 실행 파일은 이 제한의 대상이 아니다.
 - 기능 추가, 구조 변경, 여러 파일에 걸친 수정처럼 중간 규모 이상인 작업은 구현과 검증을 마친 뒤 관련 변경만 Git에 커밋한다.
-- 커밋 전에 `git status`와 staged diff를 확인하고, 빌드 산출물·배포 ZIP·개인 곡 폴더·임시 테스트 출력은 커밋에 포함하지 않는다.
+- 커밋 전에 `git status`와 staged diff를 확인하고, 빌드 산출물·배포 ZIP·개인 곡 폴더(`Songs/`)·임시 테스트 출력은 커밋에 포함하지 않는다.
 - 커밋 메시지는 변경 목적을 드러내도록 작성한다.
-- **테스트는 최소한으로 한다(2026-11-29 사용자 요청). 이 규칙은 다른 검증 관련 지침보다 우선한다.**
-  - 기본 확인은 배포 대상 `BmsPlayer`의 Release 빌드 성공이다. 배포 실행 파일 갱신을 테스트보다 먼저 한다.
-  - 빌드 외에는 변경한 부분을 직접 다루는 테스트만 1~2개 골라 각각 한 번 실행한다. 해당하는 테스트가 없거나 문서만 고쳤으면 테스트를 생략하고 그 사실을 보고한다.
-  - 사용자가 요청하지 않으면 전체 `ctest` 실행, 같은 테스트의 반복 실행, 수정을 되돌린 상태의 비교 실행, 변경과 무관해 보이는 실패의 원인 추적을 하지 않는다.
-  - 창을 띄우는 GUI 테스트와 새 검사 도구 제작은 사용자가 요청한 경우에만 한다.
-  - 테스트가 실패하거나 결과가 불안정하면 조사를 이어가지 말고, 확인한 것과 확인하지 못한 것을 그대로 보고한 뒤 사용자의 판단을 받는다.
-- 모든 개발 작업이 끝나면 위 최소 테스트 규칙에 따라 확인하고 현재 작업 브랜치에 커밋하세요. 그다음 원본 저장소의 main 브랜치와 차이를 확인하고, 머지 가능 여부를 보고하세요. 충돌이 있다면 해결 방안을 제시하세요. 별도 승인 없이 원본 브랜치에 머지하거나 기존 작업을 덮어쓰지 마세요. 최종 보고 마지막에는 [머지 필요] 또는 [머지 완료] 상태를 반드시 표시하세요.
-- 배포·업로드·푸시·릴리스의 대상 GitHub 저장소는 https://github.com/melon1q/Soluthm 하나뿐입니다. 다른 저장소(예: 옛 `BMS-Emulator`)에는 올리지 마세요. 푸시 전 `git remote -v`로 대상 URL을 확인하세요.
+
+### 빌드 산출물 배치
+- 기본 빌드 폴더는 `Build-Release/`다. `BmsPlayer` 타깃을 Release로 빌드하면 `Build-Release/Release/Soluthm.exe`와(빌드 의존성으로) `SoluthmLauncher.exe`를 갱신한다.
+- 라이브러리와 링크 디버그 심볼은 `BuildArtifacts/`, 테스트 실행 파일은 `Test/`, 스킨 에디터·유지보수 도구는 `Tools/`, 리소스와 라이선스는 `Assets/`에 둔다(경로는 `CMakeLists.txt`가 `<빌드폴더>/<구성>/` 아래로 지정). 별도 요청이나 불가피한 사유가 없으면 기능별 이름의 실행 파일을 추가로 만들지 않는다.
+- `build-rmlui-song-list/`는 2026-11-09부터 동결한다. 더 이상 빌드·갱신하지 않으며(실행 파일 교체 포함) 이전 결과물로만 보존한다.
+- 실행 중인 기본 실행 파일이 잠겨 교체할 수 없으면 기존 프로세스를 임의로 종료하거나 다른 이름의 배포 파일을 만들지 말고, 종료가 필요한 상황을 사용자에게 알린다. 검증용 임시 빌드 폴더와 테스트 실행 파일은 이 제한의 대상이 아니다.
+
+### 테스트는 최소한으로 (2026-11-29 사용자 요청, 다른 모든 검증 지침보다 우선)
+- 기본 확인은 배포 대상 `BmsPlayer`의 Release 빌드 성공이다. 배포 실행 파일 갱신을 테스트보다 먼저 한다.
+- 빌드 외에는 변경한 부분을 직접 다루는 테스트만 1~2개 골라 각각 한 번 실행한다. 해당하는 테스트가 없거나 문서만 고쳤으면 테스트를 생략하고 그 사실을 보고한다.
+- 사용자가 요청하지 않으면 전체 `ctest` 실행, 같은 테스트의 반복 실행, 수정을 되돌린 상태의 비교 실행, 변경과 무관해 보이는 실패의 원인 추적을 하지 않는다.
+- 창을 띄우는 GUI 테스트와 새 검사 도구 제작은 사용자가 요청한 경우에만 한다.
+- 테스트가 실패하거나 결과가 불안정하면 조사를 이어가지 말고, 확인한 것과 확인하지 못한 것을 그대로 보고한 뒤 사용자의 판단을 받는다.
+
+### 마무리·머지 보고
+- 모든 개발 작업이 끝나면 위 최소 테스트 규칙에 따라 확인하고 현재 작업 브랜치에 커밋한다.
+- 그다음 원본 저장소의 `main` 브랜치와 차이를 확인하고 머지 가능 여부를 보고한다. 충돌이 있으면 해결 방안을 제시한다.
+- 별도 승인 없이 원본 브랜치에 머지하거나 기존 작업을 덮어쓰지 않는다.
+- 최종 보고 마지막에 **[머지 필요함]** 또는 **[머지 완료]** 상태를 반드시 표시한다.
+
+### 배포 대상
+- 배포·업로드·푸시·릴리스의 대상 GitHub 저장소는 https://github.com/melon1q/Soluthm 하나뿐이다. 다른 저장소(예: 옛 `BMS-Emulator`)에는 올리지 않는다. 푸시 전 `git remote -v`로 대상 URL을 확인한다.
+
+## 3. 빌드 환경
+
+```powershell
+git submodule update --init --recursive      # third_party/RmlUi, third_party/freetype (기본 빌드에 필요)
+cmake -S . -B Build-Release -G "Visual Studio 18 2026" -A x64
+cmake --build Build-Release --config Release --target BmsPlayer --parallel 4
+ctest --test-dir Build-Release -C Release -R <테스트이름> --output-on-failure
+```
+
+- 서브모듈은 RmlUi와 freetype 둘뿐이다. 그 밖의 `third_party/`(lua, fsr1, nvapi, pl_mpeg, signalsmith-stretch, stb_vorbis.c)는 저장소에 포함돼 있다. 플레이 기록 DB는 Windows 내장 `winsqlite3`를 쓴다.
+- 테스트는 각각 독립 실행 파일(`Bms*Tests`, `Soluthm*Tests`)이며 `CMakeLists.txt`와 `cmake/*.cmake`에 정의된다. `--target BmsPlayer`만으로는 테스트가 빌드되지 않으므로 필요한 테스트 타깃을 따로 빌드한다.
+- `EXCLUDE_FROM_ALL` 타깃(`BmsPlayerTest`, `BmsPlayerProfile`, `BmsRenderTests`, `BmsSongCompatibilityTests`, `BmsPerformanceExperiment`, `BmsGameplayProfile`, `BmsOutputCadenceProfile` 등)은 진단·프로파일링용이며 명시적으로 빌드한다.
+- 린터는 없다. 경고 수준은 `/W4 /permissive-`.
+- CMake 옵션(소스 기본값):
+
+| 옵션 | 기본 | 의미 |
+|---|---|---|
+| `BMS_ENABLE_RUST_SONG_SELECTION` | ON | Release에서 Rust 선곡 모델 정적 라이브러리 사용. Debug는 CRT 차이로 C++ 구현 사용 → 두 구현의 동작이 같아야 한다 |
+| `BMS_USE_RUST_BACKEND` | OFF | `rust/bms_backend` 실험 helper(Release 전용). 기본 파서가 아니다 |
+| `BMS_ENABLE_RMLUI` / `_SONG_LIST` / `_SETTINGS` | ON | RmlUi 런타임·곡 목록·설정(네이티브 fallback 유지) |
+| `BMS_ENABLE_SONG_LIST_DIAGNOSTICS` | OFF | 곡 목록 단계별 시간 출력 |
+| `BMS_HYBRID_RENDERER` | ON | GPU 배경 유지 + CPU 영역만 업로드 |
+| `BMS_ENABLE_NVIDIA_REFLEX` | ON | 선택적 Reflex 연동 |
+| `BMS_USE_TRACY` / `_MIMALLOC` / `_ONETBB` | OFF | 실험용 계측·할당기·스캔 스케줄러 |
+
+- 루트의 여러 `build-*` 폴더는 옛 실험 캐시이며 옵션이 소스 기본값과 다를 수 있다. 신뢰하기 전에 `CMakeCache.txt`를 확인한다.
+- 배포 패키지는 `tools/Package.ps1`, 설치기는 `src/installer/`(NSIS `Soluthm.nsi`, `SoluthmMaintenance`)와 `cmake/Installer.cmake`가 담당한다. 0.5.5-beta부터 배포본에는 런처가 들어가지 않고 설정은 게임 안의 설정 창에서 한다. `SoluthmLauncher` 타깃은 아직 빌드된다.
+
+## 4. 소스 구조
+
+흐름: 곡 폴더 → `SongIndexWorker`/`SongCatalog`/`SongLibrary`(인덱스·메타데이터 캐시) → `BmsParser`/`BmsonParser` → 공통 `Chart` → `SongSelection`(그룹·정렬·난이도 변형) → Win32 선곡 호스트 + RmlUi 행 → `PlaybackLoadState` 단계적 비동기 로딩 → `AudioEngine` + BGA 레이어 + 판정·게이지 → `CompositionPresenter`(D3D11) 또는 GDI fallback → 결과(기록·이력·리플레이) → 선곡 복귀.
+
+| 경로 | 내용 |
+|---|---|
+| `src/Main.cpp` | Win32 메시지 루프와 선곡/준비/플레이/일시정지/결과 상태 기계를 가진 호스트. 다수의 `.inl`(`Playback*.inl`, `Player*.inl`, `Settings*.inl`, `Lr2*.inl`, `*Host.inl`, `GameplayInput.inl`, `GameplayRender.inl` 등)이 텍스트로 포함되며 별도 번역 단위가 아니다. 범위 밖 리팩터링을 피한다 |
+| `src/*.h` | 대부분 헤더 전용 서브시스템(`Judgement.h`, `GrooveGauge.h`, `IndependentGauge*.h`, `LongNoteHold.h`, `BgaTimeline.h`, `FramePacer.h`, `Replay.h`, `PlayHistory.h`, `Course.h`, `DifficultyTable*.h`, `PlayTools.h`, `ScoreImport.h` 등). 테스트가 필요한 것만 컴파일하도록 한 설계다 |
+| `src/*.cpp` | 컴파일 단위: `Main`, `AudioEngine`, `SystemResources`, `BmsParser`, `Launcher`, `SongCatalog`, `SongLibrary`, `SongSelection`, `SongSelectionRust`, `Rml*`, `RustBackend`, `Mpeg1Video`, `ExperimentalAllocator` |
+| `src/skin/` | `.semaskin` 로더·바인딩·레이아웃·애니메이션·`SkinRenderer`; `beatoraja/`(JSON·Lua 스킨 변환, Lua 실행), `lr2/`(LR2 CSV 스킨 파서·미리보기·폰트·설정) |
+| `src/editor/` | 스킨 에디터(`Soluthm Skin Editor.exe`) |
+| `src/installer/` | 설치기·유지보수·업데이트 확인 |
+| `rust/song_selection` | 선곡 모델의 고정 폭 C ABI(`include/BmsSongSelectionAbi.h`, UTF-8 포인터+길이, 불투명 핸들, 호출자 소유 출력 버퍼). 어댑터 `src/SongSelectionRust.cpp`. Win32가 입력·포커스·스크롤의 권위를 가진다 |
+| `rust/bms_backend` | 선택적 실험 helper |
+| `Assets/UI/` | RmlUi 문서(`song-list`, `settings`, `keyconfig`, `skinselect`). RmlUi는 표시 전용이며 선택 상태·입력을 소유하지 않는다 |
+| `Assets/Skins/` | `DefaultSkin/`(기본 `.semaskin` + `beatoraja/` 기본 스킨), `Lr2Default/`(동봉 LR2 스킨) |
+| `tests/`, `samples/` | 테스트 소스와 작은 합성 샘플 |
+| `tools/` | 측정·분석·에셋 생성·패키징 스크립트(PowerShell/Python), `tools/ir/` IR 관련 |
+
+작업 시 유의점:
+- **플레이 로딩**은 세대 번호가 붙은 취소 가능 단계 파이프라인(`PlaybackLoadState/Job/Worker`)이다. 취소·세대 검사와 자원 소유권을 지킨다. 라이브러리용 메타데이터 차트는 플레이 전에 전체 재파싱될 수 있다.
+- **용어 구분:** update FPS ≠ draw FPS ≠ Present 제출 간격 ≠ 실제 출력 FPS. DirectComposition 토글 ≠ `BMS_HYBRID_RENDERER`. "GPU 렌더링"을 켜도 BGA 확대·레이어, HUD, 백버퍼 업로드는 CPU에 남는다.
+- 설정은 `%APPDATA%\BmsPlayer\keybindings.ini`, 개인 곡은 실행 파일 옆 `Songs/`에 둔다(커밋 금지).
+
+## 5. 스킨 호환 및 독자 확장 정책
+
+- **지원 형식:** Soluthm `.semaskin`(`docs/SoluthmSkinFormat-v1.md`), beatoraja JSON/`.luaskin`(`docs/BeatorajaSkinSupport.md`), LR2 CSV 스킨(`docs/Lr2SkinCompatibility.md`). 스킨은 일부 화면만 대체할 수 있으며 나머지는 엔진이 그린다.
+- **호환 우선:** 외부 형식 스킨은 원 실행기에서의 의미를 기준으로 해석한다. 지원하지 않는 기능은 조용히 다르게 동작시키지 말고 건너뛰거나 진단으로 남기며, 지원 범위의 변화는 해당 `docs/` 문서에 기록한다.
+- **기존 동작 불변:** 확장을 추가해도 확장을 쓰지 않는 기존 beatoraja·LR2 스킨의 동작은 바뀌지 않아야 한다.
+- **독자 확장은 beatoraja 형식의 `soluthm` 블록으로만 한다**(`docs/SoluthmSkinExtension-v1-draft.md`). 새 `ref`·`op`·`act` **번호**를 만들지 않고 **이름**으로 참조하며, 이름은 블록 안에서만 해석한다. 구버전 구동기가 블록을 무시해 전용 요소를 그리지 않게 하기 위함이다. 원본 beatoraja에서 열리는지는 요구 사항이 아니다. LR2 문법 상위집합 방향(`docs/SoluthmSkin-V2-Roadmap.md`)은 이 방향으로 대체 중이다.
+- **샌드박스:** 스킨 Lua는 제한된 표준 라이브러리만 쓰며 OS·파일 쓰기·네트워크·네이티브 모듈·게임 상태 변경 API를 열지 않는다. VM 메모리·명령 수 한도와 오류 시 콜백 중단 후 정적 레이어 유지 동작을 유지한다. 파일 읽기는 스킨 폴더 범위로 제한한다.
+- **동봉 스킨:** 기본 스킨과 `Lr2Default`는 `tools/GenerateBeatorajaDefaultSkin.py`, `tools/GenerateLr2DefaultSkin.py`로 생성하며 다른 스킨의 파일을 복사하지 않는다. 생성 결과를 고칠 때는 생성기도 함께 고친다.
+
+## 6. 성능 및 메모리 관리 정책
+
+### 측정
+- 비교는 같은 바이너리·채보·시드·설정·입력 리플레이로, 교대 순서로 반복해 수행하고 평균 FPS가 아닌 P99/P99.9/1% Low로 판단한다.
+- 중첩된 부모·자식 scope를 합산하지 않고, CPU API 소요시간을 "GPU 시간"이라 부르지 않는다.
+- 과거 측정에서 입력·판정·오디오 락 비용은 무시할 수준이었고, 텍스트 캐시 미스와 BGA 프레임 복사·업로드가 더 강한 병목 후보였다(`docs/frame_bottleneck_analysis.md`, `docs/HybridUploadOptimization-2026-11-02.md`). 날짜가 붙은 보고서는 그 시점의 커밋·실행 파일 기준이다.
+- 측정 스크립트는 `tools/`, 출력은 `Validation/`·`PerformanceSamples/`(산출물이며 소스가 아님).
+
+### 실시간 경로
+- 플레이 중 렌더·입력·오디오 스레드에서 파일 I/O, 큰 할당·해제, 디코딩, 동기 대기를 새로 만들지 않는다. 무거운 작업은 로딩 단계나 worker로 보낸다(예: 영상 프레임 버퍼는 decoder worker에서 재사용).
+- 프레임 상한(`FrameRateSettings.h`, 무제한 시 1500)과 프레임 페이싱 정책을 우회하지 않는다.
+
+### 메모리·입력 크기 상한
+- 외부 입력(채보, 스킨, 리플레이, 다운로드, 기록 DB)은 크기·개수 상한을 두고 읽는다. 현재 상한 예: 리플레이 이벤트 50만·파일 32 MiB(`Replay.h`), 난이도표 다운로드 64 MiB(`DifficultyTableFetch.h`), BGA 확대 캐시 256 MiB(`BgaRaster.h`), IR 차트 등록 256 KiB(`ChartRegistration.h`), LR2 폰트·스킨 설정 한도(`src/skin/lr2/`), 스킨 Lua VM 16 MiB, 플레이 이력 리플레이 보관 전체 2000개(`PlayHistory.h`).
+- 새 캐시·풀·보관소를 추가하면 상한과 해제 시점(화면 전환, 곡 변경, 종료)을 함께 정한다. 무제한으로 자라는 캐시를 만들지 않는다.
+- 자원은 RAII(`unique_ptr` + 해제 함수 등)로 소유하고, 비동기 로딩의 취소·세대 교체 시 해제를 보장한다.
+- 메모리 누수 판단은 단일 최고치가 아닌 반복 전환 후 예열 기준과의 비교로 한다(`docs/MemoryTransitionReport-2026-10-31.md`, `tools/Run-MemoryTransitions.ps1`).
+
+## 7. 문서 관리
+- 상세 사양·측정·단계 보고서는 `docs/`에 둔다. 이 문서에는 규칙과 지도만 남긴다.
+- 기능 현황은 `docs/Feature-Gap-Status-*.md`, 최근 단계 기록은 `docs/Phase*-*.md`를 본다.
+- 작업 트리는 진행 중인 변경과 추적되지 않는 산출물(`Validation/`, `PerformanceSamples/`, `GitHub-Upload/`, `.vs/`, `dist-trial/`, `build-*`)로 자주 더럽다. 체크아웃된 파일이 HEAD나 배포 실행 파일과 같다고 가정하지 않는다.
