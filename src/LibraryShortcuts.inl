@@ -1,4 +1,19 @@
 #include "ScoreImport.inl"
+void cycleLnChoice(bool forward) {
+    constexpr const wchar_t* names[]={L"AUTO LN",L"AUTO CN",L"AUTO HCN",L"FORCE LN",L"FORCE CN",L"FORCE HCN"};
+    const int next=(gLnChoice+(forward?1:5))%6;
+    if(!WritePrivateProfileStringW(L"Gameplay",L"LnChoice",std::to_wstring(next).c_str(),gSettingsFile.c_str())){
+        setStatus(L"LN 설정 저장 실패");
+        return;
+    }
+    gScoreSource=0;
+    loadPlayRecords();
+    rebuildChartRecordKeys();
+    rebuildSongRows(selectedGroupIndex());
+    setStatus(names[gLnChoice]);
+    InvalidateRect(gWindow,nullptr,FALSE);
+}
+
 // Window thread only. All shortcuts run outside key configuration and text input.
 bool copySongText(const std::wstring& text) {
     if(text.empty() || !OpenClipboard(gWindow))return false;
@@ -28,14 +43,16 @@ void changeFavorite(int index,bool wholeSong) {
         if(add&&isIgnoredChart(chart))ignoredSet().toggle(chart.md5,chart.sha256);
     }
     const bool saved=list.save(favoritesFile()) && (!add||ignoredSet().save(ignoredFile()));
-    invalidateBeatorajaFolderStats();
     if(!gShowingResult)rebuildSongRows(selectedGroupIndex());
     setStatus(!saved?L"즐겨찾기 저장 실패":add?L"즐겨찾기 추가":L"즐겨찾기 해제");
 }
 
 bool libraryShortcut(const MSG& m) {
     if(m.message!=WM_KEYDOWN || gSettingsWindow || gPlaying || gLoading || gStartupSplash ||
-       gLr2SearchEditing || gCourse.active() || gCourseResultShown || gSongInfoVisible ||
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+       gSongInfoVisible ||
+#endif
+       gLr2SearchEditing || gCourse.active() || gCourseResultShown ||
        GetAncestor(m.hwnd,GA_ROOT)!=gWindow || (GetKeyState(VK_MENU)&0x8000))return false;
     const bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
     const auto k=m.wParam;
@@ -58,6 +75,7 @@ bool libraryShortcut(const MSG& m) {
         gLampFilter=(gLampFilter+2)%7-1;
         rebuildSongRows(selectedGroupIndex());setStatus(labels[gLampFilter+1]);return true;
     }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
     if(!gShowingResult && ctrl && k=='H'){
         static int cursor=0;
         if(repeated)return true;
@@ -68,6 +86,7 @@ bool libraryShortcut(const MSG& m) {
         }
         applySongSearch(word);return true;
     }
+#endif
     if(!gShowingResult && ctrl && k==VK_F2){
         if(repeated)return true;
         const int row=ListView_GetNextItem(gList,-1,LVNI_SELECTED);

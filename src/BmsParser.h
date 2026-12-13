@@ -89,6 +89,7 @@ struct ChartSummary {
     int judgementNotes{};
     bool hasLongNotes{};
     double minBpm{}, maxBpm{};
+    int longNoteCount{}, chargeTailCount{};
 };
 
 struct Chart {

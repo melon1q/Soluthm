@@ -192,13 +192,27 @@ inline int songBarLongNoteLabel(const Chart& chart,int choice) {
 inline ChartSummary chartSummary(const Chart& chart) {
     if(chart.catalogOnly)return chart.catalogSummary;
     ChartSummary summary;
-    summary.judgementNotes=static_cast<int>(std::min<size_t>(judgementNoteCount(chart),2147483647u));
-    summary.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
+    for(const auto& note:chart.notes)if(note.longNote()){
+        ++summary.longNoteCount;
+        if(note.mode!=LongNoteMode::LN)++summary.chargeTailCount;
+    }
+    summary.hasLongNotes=summary.longNoteCount!=0;
+    summary.judgementNotes=static_cast<int>(std::min<size_t>(chart.notes.size()+summary.chargeTailCount,2147483647u));
     summary.minBpm=summary.maxBpm=chart.initialBpm;
     for(const auto& tempo:chart.tempos) {
         if(!std::isfinite(tempo.bpm))continue;
         summary.minBpm=std::min(summary.minBpm,tempo.bpm);
         summary.maxBpm=std::max(summary.maxBpm,tempo.bpm);
+    }
+    return summary;
+}
+inline ChartSummary selectionSummary(const Chart& chart,int choice) {
+    auto summary=chartSummary(chart);
+    const auto mode=selectedLongNoteMode(chart,choice);
+    if(mode!=chart.longNoteMode){
+        const int tails=mode==LongNoteMode::LN?0:summary.longNoteCount;
+        summary.judgementNotes+=tails-summary.chargeTailCount;
+        summary.chargeTailCount=tails;
     }
     return summary;
 }

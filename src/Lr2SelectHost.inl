@@ -110,21 +110,13 @@ int lr2GaugeCell(GrooveGaugeMode mode) {
 
 // LR2 lamps: 0 not played, 1 failed, 2 easy, 3 normal, 4 hard, 5 full combo.
 // A clear whose gauge is unknown counts as normal.
-int lr2ClearLamp(const PlayRecord* record) {
-    if(!record||(!record->played&&!record->cleared))return 0;
-    if(record->bestKnownClear) {
-        constexpr std::array<int,9> lamps{1,2,2,3,4,4,5,5,5}; // Indexed by RecordClearLamp.
-        const int lamp=lamps[std::min<std::size_t>(static_cast<std::size_t>(record->bestKnownClear->lamp),lamps.size()-1)];
-        return record->cleared&&lamp<2?3:lamp; // a known failure never hides an older, unclassified clear
-    }
-    return record->cleared?3:1;
-}
+
 
 const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex) {
     const auto found = gLr2ChartSummaries.find(chartIndex);
     if (found != gLr2ChartSummaries.end()) return found->second;
 
-    return gLr2ChartSummaries.emplace(chartIndex, bms::chartSummary(gCharts[chartIndex])).first->second;
+    return gLr2ChartSummaries.emplace(chartIndex, bms::selectionSummary(gCharts[chartIndex],gLnChoice)).first->second;
 }
 
 // Notes the record's EX score is out of: the count saved with the record, else (older records) the
@@ -1316,21 +1308,7 @@ void showLr2Help(int topic) {
         (std::wstring(L"도움말 · ")+helps[static_cast<std::size_t>(topic)].title).c_str(),MB_OK);
 }
 
-void cycleLnChoice(bool forward) {
-    constexpr const wchar_t* names[]={L"AUTO LN",L"AUTO CN",L"AUTO HCN",L"FORCE LN",L"FORCE CN",L"FORCE HCN"};
-    const int next=(gLnChoice+(forward?1:5))%6;
-    if(!WritePrivateProfileStringW(L"Gameplay",L"LnChoice",std::to_wstring(next).c_str(),gSettingsFile.c_str())){
-        setStatus(L"LN 설정 저장 실패");
-        return;
-    }
-    gScoreSource=0;
-    loadPlayRecords();
-    rebuildChartRecordKeys();
-    invalidateBeatorajaFolderStats();
-    rebuildSongRows(selectedGroupIndex());
-    setStatus(names[gLnChoice]);
-    InvalidateRect(gWindow,nullptr,FALSE);
-}
+
 
 void pressBeatorajaSelectButton(int id,bool forward) {
     if(id>=1&&id<=6){

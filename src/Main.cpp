@@ -2400,7 +2400,15 @@ bms::ui::SongEntryKind navigationKind(int id);
 // The song list's filters: key mode (Tab, LR2 button 11), difficulty (LR2 button 10) and, inside a
 // difficulty table level, the charts that level lists.
 // The 8 key's view: only the charts that lie in one folder, over whatever list was open.
-int lr2ClearLamp(const PlayRecord*);
+int lr2ClearLamp(const PlayRecord* record) {
+    if(!record||(!record->played&&!record->cleared))return 0;
+    if(record->bestKnownClear) {
+        constexpr std::array<int,9> lamps{1,2,2,3,4,4,5,5,5}; // Indexed by RecordClearLamp.
+        const int lamp=lamps[std::min<std::size_t>(static_cast<std::size_t>(record->bestKnownClear->lamp),lamps.size()-1)];
+        return record->cleared&&lamp<2?3:lamp; // a known failure never hides an older, unclassified clear
+    }
+    return record->cleared?3:1;
+}
 std::wstring gSameFolder, gSameFolderTitle; // gSameFolder: its chartFolderKey, empty outside the view
 std::filesystem::path gSameFolderReturn;    // the chart to put the cursor back on
 std::wstring chartFolderKey(const bms::Chart& chart) { return bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring()); }
@@ -2435,8 +2443,7 @@ void normalizeGroupVariantForKeyMode(size_t index) {
         if (!gSongSelection.cycleSelectedVariant(1)) break;
 }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-// Lr2SelectHost.inl, included later: LR2 clear lamp and the notes a record's EX score is out of.
-int lr2ClearLamp(const PlayRecord* record);
+void cycleLnChoice(bool forward);
 int lr2RecordNotes(const PlayRecord* record, size_t chartIndex);
 #endif
 // What the group's row is sorted by under gSongSort, from the chart the row shows.

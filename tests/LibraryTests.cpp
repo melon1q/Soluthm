@@ -1,4 +1,5 @@
 #include "SongLibrary.h"
+#include "ScoreImport.h"
 #include "SongMetadataCache.h"
 #include "SongIndexWorker.h"
 #include "SelectedBgaMetadata.h"
@@ -23,6 +24,34 @@ std::string read(const fs::path& file) {
     std::ifstream input(file, std::ios::binary);
     return {(std::istreambuf_iterator<char>(input)), {}};
 }
+void scoreImportTests(){
+    sqlite3* raw=nullptr;
+    require(sqlite3_open(":memory:",&raw)==SQLITE_OK,"SQLite fixture");
+    std::unique_ptr<sqlite3,decltype(&sqlite3_close)> db(raw,sqlite3_close);
+    auto exec=[&](const char* sql){require(sqlite3_exec(raw,sql,nullptr,nullptr,nullptr)==SQLITE_OK,"score fixture");};
+    bms::Chart chart;
+    chart.path=L"import.bms";chart.md5=std::wstring(32,L'a');chart.sha256=std::wstring(64,L'b');
+    chart.playable=true;
+    chart.notes.resize(2);chart.notes[0].lengthSeconds=1;chart.notes[0].mode=bms::LongNoteMode::LN;
+    const std::vector<bms::Chart> songs{bms::SongMetadataCache::metadata(chart)};
+    std::array<PlayRecordStore,5> views;
+    std::array<int,5> matches{};
+    int skipped=0;
+    exec("CREATE TABLE score(hash,clear,perfect,great,minbp,maxcombo,totalnotes);"
+         "INSERT INTO score VALUES('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',4,1,1,0,2,2);");
+    require(readScoreRows(raw,songs,views,matches,skipped)&&matches[1]==1,"LR2 optional columns");
+    const auto& lr=views[1].records.begin()->second;
+    require(lr.bestExScore==3&&lr.minMissCount==0&&lr.maxCombo==2&&!lr.playCount&&
+            lr.bestKnownClear->lamp==RecordClearLamp::Hard,"LR2 fields");
+    exec("DROP TABLE score;CREATE TABLE score(sha256,clear,epg,lpg,egr,lgr,minbp,combo,notes,mode,playcount,clearcount,date);"
+         "INSERT INTO score VALUES('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',6,1,1,1,0,1,3,3,1,7,4,1234);"
+         "INSERT INTO score SELECT sha256,clear,epg,lpg,egr,lgr,minbp,combo,notes,0,playcount,clearcount,date FROM score;");
+    for(int i=0;i<2;++i)require(readScoreRows(raw,songs,views,matches,skipped),"beatoraja read");
+    require(skipped==2&&matches[3]==2&&views[2].records.empty(),"wrong LN count rejected");
+    const auto& cn=views[3].records.begin()->second;
+    require(cn.bestExScore==5&&cn.playCount==7&&cn.clearCount==4&&cn.importDate==1234,"idempotent beatoraja scores");
+}
+
 void phaseNavigationTests(){
     const auto root=fs::absolute(L"Validation/LogicalTree"),home=root.parent_path()/L"ManagedHome";
     std::vector<bms::Chart> charts;
@@ -70,7 +99,7 @@ int wmain(int argc, wchar_t** argv) {
         std::wostringstream out;nav.trace(out,charts);for(size_t i=0;i<nav.folders.size();++i)if(nav.folders[i].filename()==L"yamajet_is_sugoi"){nav.enter(-3-int(i));nav.build(charts);out<<L"AFTER ENTER\n";nav.trace(out,charts);break;}
         const auto w=out.str();int n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string u(n,0);WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),u.data(),n,nullptr,nullptr);std::cout<<u;return 0;
     }
-    wrapperTests();phaseNavigationTests();
+    wrapperTests();phaseNavigationTests();scoreImportTests();
     if(argc==3&&std::wstring(argv[1])==L"--collect-variants"){
         auto charts=bms::SongMetadataCache(fs::absolute(argv[2]),0).snapshot();bms::ui::SongSelectionModel model;model.setCollectVariants(true);model.rebuild(charts);
         std::set<size_t> seen;std::map<fs::path,size_t> expected,actual;size_t oekakiGroups=0;
@@ -294,6 +323,9 @@ int wmain(int argc, wchar_t** argv) {
             bms::Chart restored;require(factsCache.load(full.path,restored),"summary cache missed");
             for(const auto& chart:{stripped,restored}) {
                 const auto facts=bms::chartSummary(chart);
+                require(bms::selectionSummary(chart,3).judgementNotes==facts.judgementNotes-1&&
+                        bms::selectionSummary(chart,0).judgementNotes==facts.judgementNotes,"forced LN removes CN tail only");
+                require(facts.longNoteCount==1&&facts.chargeTailCount==1,"cached charge count");
                 require(chart.explicitLnMode&&bms::songBarLongNoteLabel(chart,2)==3&&
                         bms::songBarLongNoteLabel(chart,3)==0&&bms::songBarLongNoteLabel(chart,5)==4,"cached AUTO/FORCE labels");
                 require(chart.notes.empty()&&facts.hasLongNotes&&facts.judgementNotes==bms::chartSummary(full).judgementNotes&&facts.judgementNotes>=2&&

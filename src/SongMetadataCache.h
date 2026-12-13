@@ -15,7 +15,7 @@ class SongMetadataCache {
     std::filesystem::path directory_;
     std::filesystem::path sourceRoot_;
     uint64_t seed_;
-    static constexpr uint64_t snapshotVersion=0x534D535441525403ull;
+    static constexpr uint64_t snapshotVersion=0x534D535441525404ull;
     template<class T> static void io(std::iostream& f,T& v,bool write) {
         if(write)f.write(reinterpret_cast<const char*>(&v),sizeof(v));
         else f.read(reinterpret_cast<char*>(&v),sizeof(v));
@@ -34,7 +34,7 @@ class SongMetadataCache {
         return directory_/(std::to_wstring(h)+L".meta");
     }
     void transfer(std::iostream& f,Chart& c,bool w,bool validate=true){
-        uint64_t magic=0x534D434143480007ull,seed=seed_,size=validate?std::filesystem::file_size(c.path):0;
+        uint64_t magic=0x534D434143480008ull,seed=seed_,size=validate?std::filesystem::file_size(c.path):0;
         int64_t time=validate?std::filesystem::last_write_time(c.path).time_since_epoch().count():0;
         int64_t parent=validate?std::filesystem::last_write_time(c.path.parent_path()).time_since_epoch().count():0;
         const auto expectedMagic=magic,expectedSeed=seed_,expectedSize=size;
@@ -53,6 +53,11 @@ class SongMetadataCache {
         io(f,summary.judgementNotes,w);io(f,longNotes,w);io(f,summary.minBpm,w);io(f,summary.maxBpm,w);
         if(summary.judgementNotes<0||longNotes<0||longNotes>1||!std::isfinite(summary.minBpm)||!std::isfinite(summary.maxBpm))throw std::runtime_error("invalid summary cache");
         summary.hasLongNotes=longNotes!=0;
+        io(f,summary.longNoteCount,w);io(f,summary.chargeTailCount,w);
+        if(summary.longNoteCount<0||summary.chargeTailCount<0||summary.chargeTailCount>summary.longNoteCount||
+           summary.longNoteCount>summary.judgementNotes-summary.chargeTailCount||
+           summary.longNoteCount>INT_MAX-summary.judgementNotes||summary.hasLongNotes!=(summary.longNoteCount!=0))
+            throw std::runtime_error("invalid cached long note counts");
         int lnMode=static_cast<int>(c.longNoteMode),declared=c.explicitLnMode;
         io(f,lnMode,w);io(f,declared,w);
         if(lnMode<1||lnMode>3||declared<0||declared>1)throw std::runtime_error("invalid LN mode");
