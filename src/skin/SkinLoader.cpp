@@ -241,7 +241,9 @@ void validate(SkinPackage& p,const Limits& l) {
             if(value->object.size()+value->array.size()>l.jsonNodes-extensionNodes)fail(ErrorCode::LimitExceeded,path,"Extension node limit exceeded");
             for(const auto& [key,child]:value->object){extensionText+=key.size()*sizeof(wchar_t);(void)utf8(key);stack.emplace_back(&child,depth+1);}
             for(const auto& child:value->array)stack.emplace_back(&child,depth+1);
-            if(extensionText>l.jsonBytes)fail(ErrorCode::LimitExceeded,path,"Extension text budget exceeded");
+            // Converted beatoraja skins keep each element's animation tracks here; a large select skin (ModernChic,
+            // 2,400+ elements) needs more than one JSON file's budget.
+            if(extensionText>std::uint64_t(l.jsonBytes)*4)fail(ErrorCode::LimitExceeded,path,"Extension text budget exceeded");
         }
     };
     for(const auto& [id,path]:m.resourcePaths) {
