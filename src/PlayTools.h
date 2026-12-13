@@ -45,10 +45,16 @@ struct SongQuery {
         return !*end&&std::isfinite(n);
     }
     explicit SongQuery(std::wstring text={}) {
+        static const std::wstring fields[]={L"artist",L"ln",L"played",L"level",L"notes",L"bpm",L"lamp"};
         std::wistringstream in(text);
+        std::vector<std::wstring> words;
         for(std::wstring token;in>>token;){
             const auto pos=token.find(L':');
-            if(pos==token.npos)continue;
+            // Only a known field starts a condition: "re:zero" stays an ordinary search word.
+            if(pos==token.npos||std::find(std::begin(fields),std::end(fields),token.substr(0,pos))==std::end(fields)){
+                words.push_back(token);
+                continue;
+            }
             Term t{token.substr(0,pos),token.substr(pos+1)};
             auto& v=t.value;
             error=L"잘못된 검색 조건: "+token;
@@ -77,10 +83,7 @@ struct SongQuery {
             terms.push_back(t);
             error.clear();
         }
-        if(active()){
-            in.clear();in.seekg(0);
-            for(std::wstring token;in>>token;)if(token.find(L':')==token.npos)terms.push_back({L"text",token});
-        }
+        if(active())for(auto& word:words)terms.push_back({L"text",word});
     }
     bool matches(const Chart& c,const ChartSummary& summary,int lamp,bool played)const{
         if(!error.empty())return false;

@@ -99,6 +99,9 @@ int wmain(int argc, wchar_t** argv) {
         bms::SongQuery q(L"level:12 bpm:180-200 artist:xi ln:true played:false notes:>1500 lamp:<hard");
         require(q.matches(c,s,3,false)&&!q.matches(c,s,4,false)&&!q.matches(c,s,0,true),"combined filters");
         require(!bms::SongQuery(L"ordinary song").active()&&!bms::SongQuery(L"level:abc").error.empty(),"search validation");
+        c.title=L"Re:Zero";
+        require(!bms::SongQuery(L"re:zero").active()&&bms::SongQuery(L"level:12 re:zero").matches(c,s,3,false)&&
+            !bms::SongQuery(L"level:12 re:one").matches(c,s,3,false),"colon in plain search words");
         auto a=bms::trainerMap(L"1xx4xxx",42);
         require(a==bms::trainerMap(L"1xx4xxx",42)&&a[0]=='1'&&a[3]=='4'&&bms::validTrainer(a)&&!bms::validTrainer(L"11xxxxx"),"trainer");
         c.notes.push_back({1,0,2,L"a",L"b"});c.mines.emplace_back();
