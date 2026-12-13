@@ -54,6 +54,8 @@ enum class BindingId : std::uint8_t {
     ResultTargetExScore, ResultDiffTarget,
     // The player's name (Settings > Player), or the IR user ID when no name is set. beatoraja/LR2 string 2.
     PlayerName,
+    // BMZ ref 1978: EX score minus the next grade border over all notes (E 2/9 .. AAA 8/9, MAX); 0 at MAX.
+    PlayDiffNextBorder,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };
@@ -61,6 +63,7 @@ struct BeatorajaPlayState {
     int keyMode=-1,difficulty=-1,gaugeType{},judgement=-1,autoplay{},cover{},hidden{},timing{};
     double gauge{},border{},lift{};
     bool hasBga{},bgaEnabled{},bgaExtended{},longNotes{},paused{},replay{};
+    int ruleMode=-1;   // BMZ options 1988..1990: 0 beatoraja, 1 LR2oraja, 2 DX judgement; -1 unknown
     int resultRank=-1; // beatoraja result rank: 0 AAA .. 7 F, -1 outside the result screen
     bool resultCleared{};
     // Play state for beatoraja ops: loading done (80/81), BPM change (176/177), practice (1080), judge rank
@@ -84,6 +87,9 @@ inline unsigned irOptionBits(const IrRankingView* ir) noexcept {
     return bits;
 }
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
+// Event indices the host fills on every screen, not just music select: LN mode 308 and the lane option
+// (beatoraja 42/43, BMZ arrange 344/345).
+constexpr bool beatorajaEventOnEveryScreen(int ref) noexcept {return ref==308||ref==42||ref==43||ref==344||ref==345;}
 // beatoraja graph/slider fractions (0..1), kept out of BeatorajaPlayState so per-frame progress does not
 // redraw every conditional layer. Index with beatorajaRateSlot; -1 means the type is not supported.
 enum class BeatorajaRate { MusicProgress, LoadProgress, Score, ScoreNow, BestNow, Best, TargetNow, Target, Cover1, Cover2,

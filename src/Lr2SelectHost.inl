@@ -718,6 +718,7 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     for(const auto [id,value]:{std::pair{10,gDifficultyFilter},std::pair{11,keyModes[static_cast<std::size_t>(gKeyModeFilter)]},
         std::pair{12,sortModes[static_cast<std::size_t>(gSongSort)]},std::pair{40,state.gaugeType},
         std::pair{42,bms::beatorajaLaneOptionCell(gLaneOption)},std::pair{43,bms::beatorajaLaneOptionCell(gLaneOption2P)},
+        std::pair{344,bms::beatorajaLaneOptionCell(gLaneOption)},std::pair{345,bms::beatorajaLaneOptionCell(gLaneOption2P)},
         std::pair{54,static_cast<int>(gDpOption)},std::pair{78,gGaugeAutoShift},std::pair{341,gGaugeShiftBottom},
         // beatoraja's BGA cells are ON, AUTO, OFF (Config.BGA_ON 0, BGA_AUTO 1, BGA_OFF 2), not LR2's OFF, ON, AUTOPLAY.
         std::pair{55,static_cast<int>(gHiSpeedFix)},std::pair{72,gBgaBrightness<=0?2:gBgaAutoOnly?1:0},

@@ -20,6 +20,7 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option>=200&&option<=207)value=state.playRank==option-200;
     else if(option>=220&&option<=227)value=state.playRank==option-220;
     else if(option>=2241&&option<=2246)value=(state.judgeExists>>(option-2241))&1;
+    else if(option>=1988&&option<=1990)value=state.ruleMode==option-1988;
     else if(option>=1002&&option<=1017)value=(state.courseOptions>>(option-1002))&1;
     else switch(option){
     // Select screen bar kind and lamp of the highlighted bar.
@@ -256,6 +257,7 @@ constexpr BindingDefinition definitions[]{
     {BindingId::ResultTargetExScore,"result.targetExScore",BindingType::Integer,4},
     {BindingId::ResultDiffTarget,"result.diffTarget",BindingType::Integer,4},
     {BindingId::PlayerName,"player.name",BindingType::String,31},
+    {BindingId::PlayDiffNextBorder,"play.diffNextBorder",BindingType::Integer,6},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));

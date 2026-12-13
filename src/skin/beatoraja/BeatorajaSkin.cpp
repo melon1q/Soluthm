@@ -768,6 +768,7 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 178: return "result.diffMissCount";
     case 179: return "result.irRank";
     case 370: return "result.clearLamp";
+    case 1978: return "play.diffNextBorder";
     case 371: return "result.bestClearLamp";
     case 90: return "play.maxBpm";
     case 91: return "play.minBpm";
@@ -854,6 +855,7 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 152: return "play.diffBest";
     case 153: case 128: return "play.diffTarget";
     case 154: return "play.diffNextRank";
+    case 1978: return "play.diffNextBorder";
     case 122: case 157: return "play.targetRate";
     case 123: case 158: return "play.targetRateDecimal";
     case 350: return "play.notesNormal";

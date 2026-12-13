@@ -3016,6 +3016,15 @@ void announceOnlineTarget() {
     const bool used=ruleSuffix().empty()&&!gCourse.active()&&playJudgementProfile()==JudgementProfile::Normal&&onlineTarget(notes);
     setStatus(used?L"IR 타깃 "+gOnlineTarget:L"IR 타깃("+gOnlineTarget+L")을 받지 못해 로컬 타깃을 사용합니다");
 }
+// BMZ ref 1978: EX score minus the next DJ grade border over all notes (borders ceil(k*M/9), k=2..8, then M).
+int bmzNextBorderDiff(int ex, int notes) {
+    const long long maxEx=2LL*std::max(notes,0);
+    for(int k=2;k<=9;++k){
+        const long long border=(maxEx*k+8)/9;
+        if(ex<border)return static_cast<int>(ex-border);
+    }
+    return 0;
+}
 int currentTargetExScore(std::optional<int> bestExScore, int notes) {
     if(!gCourse.active()&&rivalProfileId(gOnlineTarget))
         if(auto ex=rivalProfileTarget(notes))return *ex;
@@ -6039,6 +6048,7 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     set(BindingId::PlayDiffTarget,ex-std::floor(target*progress));
     const int ninths=judged>0?ex*9/(judged*2):0;
     set(BindingId::PlayDiffNextRank,ninths>=8?0:ex-std::ceil((ninths+1)*judged*2/9.));
+    set(BindingId::PlayDiffNextBorder,bmzNextBorderDiff(int(ex),int(notes)));
     const double targetRate=notes>0?std::clamp(target*100./(notes*2.),0.,100.):0;
     set(BindingId::PlayTargetRate,std::floor(targetRate));set(BindingId::PlayTargetRateDecimal,std::fmod(std::floor(targetRate*100+1e-6),100.));
     // Graph and slider fractions: music/load progress, score rates against all notes or the notes judged so far.
@@ -6090,6 +6100,16 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     if(screen!=ScreenKind::Select && gActiveChartIndex>=0 && gActiveChartIndex<int(gCharts.size()))
         lnCell=static_cast<int>(gCharts[gActiveChartIndex].longNoteMode)-1;
     provider.setBeatorajaSelectEventIndex(308,lnCell);
+    // The lane option on every screen: beatoraja 42/43 (0..9) and BMZ's arrange index 344/345 (same cells; BMZ's
+    // F-RANDOM 10 and MF-RANDOM 11 are not Soluthm options). A replay shows the option it was played with.
+    if(screen!=ScreenKind::Select){
+        const int laneOption=gReplay?gReplay->laneOption:static_cast<int>(gLaneOption);
+        const int laneOption2P=gReplay?gReplay->laneOption2P:static_cast<int>(gLaneOption2P);
+        for(const auto [ids,option]:{std::pair{std::pair{42,344},laneOption},std::pair{std::pair{43,345},laneOption2P}}){
+            const int cell=bms::beatorajaLaneOptionCell(bms::laneOptionFromInt(option));
+            provider.setBeatorajaSelectEventIndex(ids.first,cell);provider.setBeatorajaSelectEventIndex(ids.second,cell);
+        }
+    }
     provider.setWide(BindingId::PlayerName,displayPlayerName());
     if(screen==ScreenKind::Select){
         constexpr std::array<const wchar_t*,4> judgementNames{L"BASIC",L"EASY",L"NORMAL",L"HARD"};
@@ -6186,6 +6206,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                     gSkinApplication.setBeatorajaTimer(250+slot,hcn&&gPressed[lane]);
                     gSkinApplication.setBeatorajaTimer(270+slot,hcn&&!gPressed[lane]);
                 }
+                state.ruleMode=playUsesLr2Judgement()?1:0;
                 provider.setBeatorajaPlay(state);
             }
             // Last tempo at or before the playhead (the first one if none has started yet).
@@ -6271,7 +6292,9 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.resultCleared=cleared;
                 state.autoplay=gAutoplay;state.difficulty=chart.difficulty;
                 state.gaugeType=beatorajaGaugeType(shownGaugeMode());
+                state.ruleMode=playUsesLr2Judgement()?1:0;
                 provider.setBeatorajaPlay(state);
+                provider.set(BindingId::PlayDiffNextBorder,static_cast<std::int64_t>(bmzNextBorderDiff(int(ex),int(notes))));
                 // Best before this play and the difference (beatoraja hides these without a record).
                 const auto& best=gBeatorajaResultBest;
                 const auto miss=static_cast<std::int64_t>(courseResult?totals.missCount:gResultScore.missCount());
