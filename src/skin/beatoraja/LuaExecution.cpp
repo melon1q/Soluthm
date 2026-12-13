@@ -304,6 +304,13 @@ private:
     }
     static int noop(lua_State*) {return 0;}
     static int bmzOption(lua_State* l) {lua_settop(l,2);return 1;}
+    // beatoraja's main_state.offset(id): the player's adjustment of a skin offset as {x,y,w,h,r,a}. Soluthm has no
+    // per-offset adjustments, so every field is 0.
+    static int offset(lua_State* l) {
+        lua_createtable(l,0,6);
+        for(const char* field:{"x","y","w","h","r","a"}){lua_pushinteger(l,0);lua_setfield(l,-2,field);}
+        return 1;
+    }
     static int stubIndex(lua_State* l) {lua_pushvalue(l,1);return 1;}
     static int stubValue(lua_State* l) {lua_pushvalue(l,lua_upvalueindex(1));return 1;}
     static int fileSelf(lua_State* l) {lua_pushvalue(l,1);return 1;}
@@ -803,7 +810,7 @@ return H
     static int nothing(lua_State*){return 0;}
     inline static const luaL_Reg stateFunctions[]{
         {"judge",judgeCount},{"exscore",exScore},{"rate",scoreRate},{"gauge",gauge},{"gauge_type",gaugeType},
-        {"event_index",eventIndex},{"audio_play",nothing},{"audio_stop",nothing},
+        {"event_index",eventIndex},{"offset",offset},{"audio_play",nothing},{"audio_stop",nothing},
         {"volume_sys",volume<0>},{"volume_key",volume<1>},{"volume_bg",volume<2>},
         {"set_volume_sys",setVolume<0>},{"set_volume_key",setVolume<1>},{"set_volume_bg",setVolume<2>},
         {"option",option},{"number",number},{"float_number",floatNumber},{"text",text},

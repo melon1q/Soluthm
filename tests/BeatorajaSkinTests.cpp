@@ -477,8 +477,12 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
         check(startedAt(0.5)==SkinValue(std::int64_t{500000}),"observed timer restarts with the scene clock");
 
         // BMZ extensions: the bmz table, main_state.float, and string draw expressions over the grade borders.
+        std::filesystem::create_directories(root / L"lua");
+        write(root / L"lua/shared.lua", R"lua(return {ready=true})lua");
         write(root / L"bmz.luaskin", R"lua(
             assert(type(bmz)=="table" and bmz.get_option("mode","keep")=="keep")
+            assert(require("lua/shared").ready) -- LuaJ-style path module names
+            assert(main_state.offset(4).y==0)
             if not skin_config then return {type=0} end
             assert(main_state.float==main_state.float_number or type(main_state.float)=="function")
             return {text={{id="a",constantText="a"},{id="b",constantText="b"},{id="c",constantText="c"},{id="d",constantText="d"}},

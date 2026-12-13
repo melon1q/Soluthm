@@ -27,6 +27,14 @@ BMZ Player는 별도의 스킨 형식 없이 beatoraja JSON/Lua 스킨에 BMZ �
 
 `nearest_rank`는 가장 가까운 등급 경계와, 점수가 그 경계 위(plus)인지 아래(minus)인지를 판정한다. `wmii_next_rank_stage`는 다음 목표 등급을 판정하며 7이 E, 1이 AAA, 0이 MAX다. 두 함수 모두 BMZ 문서에 정의가 없어서, WMII 스킨의 non-BMZ 경로 함수(`utils.lua`)와 같은 결과가 나오도록 맞췄다.
 
+## WMII가 스킨 목록에 나오지 않던 문제
+
+BMZ 확장과는 별개로, beatoraja Lua 호환성 문제 두 가지 때문에 스킨 헤더를 읽지 못해 목록에서 빠져 있었다.
+- `require("lua/constants")`처럼 `/`로 구분한 모듈 이름을 거부했다. 이제 `lua.constants`와 같은 파일로 읽는다. 앞뒤 구분자와 `..`는 계속 거부한다.
+- `main_state.offset(id)`가 없었다. 이제 `{x,y,w,h,r,a}`를 모두 0으로 돌려준다. Soluthm에는 플레이어별 오프셋 조정이 없다.
+
+WMII 플레이 스킨 8종(7·5·14·10키, wide·ac)은 헤더 읽기와 본문 로드까지 확인했다. 결과·코스 결과 스킨은 헤더 읽기(종류 7, 15)까지만 확인했다.
+
 ## 미지원
 
 | 확장 | 결과 |

@@ -420,7 +420,9 @@ private:
         std::filesystem::path path;
         if(name.empty())path=luaPath(root_,*entry_);
         else {
+            // "lua.utils" and "lua/utils" (LuaJ's package.path accepts both, e.g. WMII) name the same file.
             auto module=detail::wide(std::string(name),"Lua module");
+            std::replace(module.begin(),module.end(),L'/',L'.');
             if(module.empty()||module.size()>256||module.front()==L'.'||module.back()==L'.'||
                module.find(L"..")!=std::wstring::npos||
                std::any_of(module.begin(),module.end(),[](wchar_t c){
@@ -473,6 +475,7 @@ private:
         if (!input.empty() && input.front() == 0xfeff) input.erase(0, 1);
         auto result = LuaSkinTable(input, limits_, path, file, nodes_, [&](std::wstring_view name) {
             std::wstring module(name);
+            std::replace(module.begin(), module.end(), L'/', L'.'); // "lua/utils" is "lua.utils"
             constexpr std::wstring_view allowed = L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.";
             if (module.empty() || module.front() == L'.' || module.back() == L'.' ||
                 module.find(L"..") != std::wstring::npos || module.find_first_not_of(allowed) != std::wstring::npos)
