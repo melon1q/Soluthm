@@ -56,6 +56,9 @@ enum class BindingId : std::uint8_t {
     PlayerName,
     // BMZ ref 1978: EX score minus the next grade border over all notes (E 2/9 .. AAA 8/9, MAX); 0 at MAX.
     PlayDiffNextBorder,
+    // beatoraja 374/375 and 376/377: mean timing error of this play in ms (+ late) and its standard deviation,
+    // whole part and two decimals.
+    PlayTimingMean, PlayTimingMeanDecimal, PlayTimingDeviation, PlayTimingDeviationDecimal,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

@@ -3025,6 +3025,30 @@ int bmzNextBorderDiff(int ex, int notes) {
     }
     return 0;
 }
+// beatoraja numbers kept on the result screen: FAST/SLOW by grade (410-419), miss sums (420-427), the gauge (107)
+// and the timing mean / deviation of the play (374-377).
+void captureBeatorajaJudgeTotals(soluthm::skin::SkinDataProvider& provider) {
+    using soluthm::skin::BindingId;
+    const auto set=[&](BindingId id,double value){provider.set(id,static_cast<std::int64_t>(std::clamp(std::floor(value+1e-9),-1e9,1e9)));};
+    const auto counts=gResultScore.judgementCounts();
+    int early=0,late=0;
+    for(std::size_t grade=0;grade<gBeatorajaEarlyLate.size();++grade){
+        set(static_cast<BindingId>(static_cast<int>(BindingId::PlayEarlyPerfect)+static_cast<int>(grade)*2),gBeatorajaEarlyLate[grade][0]);
+        set(static_cast<BindingId>(static_cast<int>(BindingId::PlayLatePerfect)+static_cast<int>(grade)*2),gBeatorajaEarlyLate[grade][1]);
+        early+=gBeatorajaEarlyLate[grade][0];late+=gBeatorajaEarlyLate[grade][1];
+    }
+    const int emptyPoors=gResultScore.emptyPoorCount();
+    set(BindingId::PlayMiss,emptyPoors);
+    set(BindingId::PlayEarlyMiss,gResultScore.emptyPoors(true));set(BindingId::PlayLateMiss,gResultScore.emptyPoors(false));
+    set(BindingId::PlayTotalEarly,early+gResultScore.emptyPoors(true));set(BindingId::PlayTotalLate,late+gResultScore.emptyPoors(false));
+    set(BindingId::PlayComboBreak,counts[3]+counts[4]);set(BindingId::PlayPoorMiss,counts[4]+emptyPoors);set(BindingId::PlayBadPoorMiss,counts[3]+counts[4]+emptyPoors);
+    set(BindingId::PlayBeatorajaGauge,gGrooveGauge.value());
+    const auto split=[&](BindingId whole,BindingId decimals,double value){
+        set(whole,std::trunc(value));set(decimals,std::floor(std::abs(value-std::trunc(value))*100+1e-6));
+    };
+    split(BindingId::PlayTimingMean,BindingId::PlayTimingMeanDecimal,gTimingStats.count?gTimingStats.mean():0.);
+    split(BindingId::PlayTimingDeviation,BindingId::PlayTimingDeviationDecimal,gTimingStats.count?gTimingStats.deviation():0.);
+}
 int currentTargetExScore(std::optional<int> bestExScore, int notes) {
     if(!gCourse.active()&&rivalProfileId(gOnlineTarget))
         if(auto ex=rivalProfileTarget(notes))return *ex;
@@ -6049,6 +6073,7 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     const int ninths=judged>0?ex*9/(judged*2):0;
     set(BindingId::PlayDiffNextRank,ninths>=8?0:ex-std::ceil((ninths+1)*judged*2/9.));
     set(BindingId::PlayDiffNextBorder,bmzNextBorderDiff(int(ex),int(notes)));
+    captureBeatorajaJudgeTotals(provider);
     const double targetRate=notes>0?std::clamp(target*100./(notes*2.),0.,100.):0;
     set(BindingId::PlayTargetRate,std::floor(targetRate));set(BindingId::PlayTargetRateDecimal,std::fmod(std::floor(targetRate*100+1e-6),100.));
     // Graph and slider fractions: music/load progress, score rates against all notes or the notes judged so far.
@@ -6296,6 +6321,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.ruleMode=playUsesLr2Judgement()?1:0;
                 state.selectHeld=gControls.held(bms::input::Button::Select);
                 provider.setBeatorajaPlay(state);
+                captureBeatorajaJudgeTotals(provider);
                 provider.set(BindingId::PlayDiffNextBorder,static_cast<std::int64_t>(bmzNextBorderDiff(int(ex),int(notes))));
                 // Best before this play and the difference (beatoraja hides these without a record).
                 const auto& best=gBeatorajaResultBest;

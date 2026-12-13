@@ -489,7 +489,8 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
                     destination={{id="a",draw="nearest_rank(AA,plus)",dst={{w=1,h=1}}},
                                  {id="b",draw="nearest_rank(AA,minus) || number(71) != 160",dst={{w=1,h=1}}},
                                  {id="c",draw="wmii_next_rank_stage(1) && timer(143) == timer_off",dst={{w=1,h=1}}},
-                                 {id="d",draw="no_such_function(1)",dst={{w=1,h=1}}}}}
+                                 {id="d",draw="no_such_function(1)",dst={{w=1,h=1}}},
+                                 {id="a",offset=1,dst={{time=0,w=10,h=0},{time=100,h=50}}}}}
         )lua");
         const auto bmzSkin=beatoraja::convert(root / L"bmz.luaskin");
         check(bool(bmzSkin.loaded),bmzSkin.loaded.error?bmzSkin.loaded.error->message.c_str():"load BMZ expression fixture");
@@ -504,7 +505,7 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
             // 160 of 200: AA border 156 (4 above), AAA border 178 (18 below), so AA plus and next AAA (stage 1).
             const auto shown=[&](std::size_t i){return bmzElements[i].lua&&!bmzElements[i].lua->conditions.empty()&&
                 bmzPackage.lua->evaluate(bmzElements[i].lua->conditions.front())==SkinValue(true);};
-            check(bmzElements.size()==4&&shown(0)&&!shown(1)&&shown(2)&&!shown(3),"BMZ draw expressions");
+            check(bmzElements.size()==5&&bmzElements[4].height==50&&bmzElements[4].beatoraja&&bmzElements[4].beatoraja->turntable==1&&shown(0)&&!shown(1)&&shown(2)&&!shown(3),"BMZ draw expressions");
             bmzPackage.lua->endFrame();
         }
 

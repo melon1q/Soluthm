@@ -1287,6 +1287,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             else if(track.property=="height")dh=value;else if(track.property=="red")red=value;
             else if(track.property=="green")green=value;else if(track.property=="blue")blue=value;
         }
+        if(imported&&imported->turntable&&impl_->screen==ScreenKind::Play)ar+=impl_->gear.rotation;
 
         }
         if(dw<=0||dh<=0||ao<=0)continue;
