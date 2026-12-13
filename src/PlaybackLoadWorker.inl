@@ -19,8 +19,8 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
             if(replay)parser.useSeeds(replay->controlSeed,replay->optionSeed);
             else if(retry)parser.useSeeds(retry->controlSeed,retry->optionSeed);
             auto parsed=parser.parse(path).chart;
-            if (lnChoice >= 3 || (lnChoice && !parsed.explicitLnMode && parsed.longNoteMode==bms::LongNoteMode::LN)) {
-                parsed.longNoteMode=static_cast<bms::LongNoteMode>(lnChoice%3+1);
+            if (const auto mode=bms::selectedLongNoteMode(parsed,lnChoice);mode!=parsed.longNoteMode) {
+                parsed.longNoteMode=mode;
                 for(auto& note:parsed.notes) if(note.longNote()) note.mode=parsed.longNoteMode;
             }
             gPlaybackJob.parseMs=PlaybackLoadJob::elapsed(begin);

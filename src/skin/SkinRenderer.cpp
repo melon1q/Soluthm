@@ -238,6 +238,7 @@ struct SkinRenderer::Impl {
     std::shared_ptr<const BeatorajaSelectList> select;
     std::vector<BeatorajaSelectControl> selectControls;
     static constexpr int maxBarSlots=64;
+    std::array<unsigned,maxBarSlots> barLabelMasks{};
     std::array<std::optional<D2D1_POINT_2F>,maxBarSlots> barRest,barOrigin;
     const BeatorajaSelectBar* selectBar(int slot) const noexcept {
         return select&&slot>=0&&std::size_t(slot)<select->bars.size()?&select->bars[std::size_t(slot)]:nullptr;
@@ -257,7 +258,14 @@ struct SkinRenderer::Impl {
         case Part::Text:return !bar->title.empty()&&barTextIndex(bar->text,part.barTextMask)==part.barIndex;
         case Part::Level:return bar->type==0&&bar->level>=0&&(bar->difficulty>=0&&bar->difficulty<=6?bar->difficulty:0)==part.barIndex;
         case Part::Lamp:return bar->lamp==part.barIndex;
-        case Part::Label:return part.barIndex<16&&((bar->labels>>part.barIndex)&1);
+        case Part::Label:{
+            // Older skins only supply label 0 for all long notes.
+            constexpr unsigned chargeLabels=(1u<<3)|(1u<<4);
+            if(part.barSlot<0||part.barSlot>=maxBarSlots)return false;
+            const unsigned missing=bar->labels & chargeLabels & ~barLabelMasks[part.barSlot];
+            if(part.barIndex==0 && missing)return true;
+            return part.barIndex>=0&&part.barIndex<16&&((bar->labels>>part.barIndex)&1);
+        }
         case Part::Trophy:return bar->trophy==part.barIndex;
         case Part::Graph:return true;
         }
@@ -1103,6 +1111,9 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             layer.bindingConditionsMet=layer.bindingConditions.empty();
             if(imported->kind==BeatorajaLayer::Kind::ImageSet||imported->variantFrames)
                 layer.imageBinding=SkinBindingRegistry::find(beatoraja::numberBinding(imported->ref,screen));
+            if(imported->barSlot>=0&&imported->barSlot<Impl::maxBarSlots&&imported->barPart==BeatorajaLayer::BarPart::Label
+               &&imported->barIndex>=0&&imported->barIndex<16)
+                next->barLabelMasks[imported->barSlot]|=1u<<imported->barIndex;
             if(imported->barSlot>=0&&imported->barSlot<Impl::maxBarSlots&&imported->barPart==BeatorajaLayer::BarPart::Bar)
                 next->barRest[std::size_t(imported->barSlot)]=D2D1::Point2F(float(imported->barRestX),float(imported->barRestY));
             const auto& all=next->layers;

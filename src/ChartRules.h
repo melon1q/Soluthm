@@ -176,6 +176,19 @@ inline bool laneNoteExpired(const Chart& chart,const Note& note,double time,doub
 inline size_t judgementNoteCount(const Chart& chart) {
     size_t count=0;for(const auto& n:chart.notes)count+=n.longNote() && n.mode!=LongNoteMode::LN?2:1;return count;
 }
+// AUTO respects declared modes and chart options. FORCE overrides both.
+inline LongNoteMode selectedLongNoteMode(const Chart& chart,int choice) {
+    if(choice<3 && (chart.explicitLnMode || chart.longNoteMode!=LongNoteMode::LN))
+        return chart.longNoteMode;
+    return static_cast<LongNoteMode>(choice%3+1);
+}
+inline int songBarLongNoteLabel(const Chart& chart,int choice) {
+    switch(selectedLongNoteMode(chart,choice)){
+    case LongNoteMode::CN:return 3;
+    case LongNoteMode::HCN:return 4;
+    default:return 0;
+    }
+}
 inline ChartSummary chartSummary(const Chart& chart) {
     if(chart.catalogOnly)return chart.catalogSummary;
     ChartSummary summary;

@@ -15,7 +15,7 @@ class SongMetadataCache {
     std::filesystem::path directory_;
     std::filesystem::path sourceRoot_;
     uint64_t seed_;
-    static constexpr uint64_t snapshotVersion=0x534D535441525402ull;
+    static constexpr uint64_t snapshotVersion=0x534D535441525403ull;
     template<class T> static void io(std::iostream& f,T& v,bool write) {
         if(write)f.write(reinterpret_cast<const char*>(&v),sizeof(v));
         else f.read(reinterpret_cast<char*>(&v),sizeof(v));
@@ -34,7 +34,7 @@ class SongMetadataCache {
         return directory_/(std::to_wstring(h)+L".meta");
     }
     void transfer(std::iostream& f,Chart& c,bool w,bool validate=true){
-        uint64_t magic=0x534D434143480006ull,seed=seed_,size=validate?std::filesystem::file_size(c.path):0;
+        uint64_t magic=0x534D434143480007ull,seed=seed_,size=validate?std::filesystem::file_size(c.path):0;
         int64_t time=validate?std::filesystem::last_write_time(c.path).time_since_epoch().count():0;
         int64_t parent=validate?std::filesystem::last_write_time(c.path.parent_path()).time_since_epoch().count():0;
         const auto expectedMagic=magic,expectedSeed=seed_,expectedSize=size;
@@ -53,6 +53,11 @@ class SongMetadataCache {
         io(f,summary.judgementNotes,w);io(f,longNotes,w);io(f,summary.minBpm,w);io(f,summary.maxBpm,w);
         if(summary.judgementNotes<0||longNotes<0||longNotes>1||!std::isfinite(summary.minBpm)||!std::isfinite(summary.maxBpm))throw std::runtime_error("invalid summary cache");
         summary.hasLongNotes=longNotes!=0;
+        int lnMode=static_cast<int>(c.longNoteMode),declared=c.explicitLnMode;
+        io(f,lnMode,w);io(f,declared,w);
+        if(lnMode<1||lnMode>3||declared<0||declared>1)throw std::runtime_error("invalid LN mode");
+        c.longNoteMode=static_cast<LongNoteMode>(lnMode);
+        c.explicitLnMode=declared!=0;
         if(!f||mode<0||mode>int(ChartMode::Other)||!std::isfinite(c.initialBpm)||!std::isfinite(c.durationSeconds)||!std::isfinite(c.previewStartSeconds)||!std::isfinite(c.previewDurationSeconds)||c.durationSeconds<0||c.previewStartSeconds<0||c.previewDurationSeconds<0||c.durationSeconds>1e9||c.previewStartSeconds>1e9||c.previewDurationSeconds>1e9||play<0||play>1||partial<0||partial>1||defined<0||defined>1)throw std::runtime_error("invalid cache");
         c.mode=static_cast<ChartMode>(mode);c.playable=play!=0;c.partialLoad=partial!=0;c.previewStartDefined=defined!=0;
     }
@@ -129,6 +134,7 @@ public:
 #define META(field) c.field=x.field;
         c.catalogGroupKey=songResourceIdentity(x);
         c.catalogSummary=chartSummary(x); // A catalog chart has no notes left; this keeps what it had.
+        META(longNoteMode) META(explicitLnMode)
         META(path) META(title) META(subtitle) META(artist) META(genre) META(playLevel) META(subartist) META(comment) META(blockReason) META(partialLoadReason) META(md5) META(sha256)
         META(banner) META(titleImage) META(previewAudio) META(fallbackVideo) META(finishImage) META(mode) META(playable) META(partialLoad) META(previewStartDefined)
         META(rank) META(rankDefaulted) META(judgementSpec) META(difficulty) META(initialBpm) META(durationSeconds) META(previewStartSeconds) META(previewDurationSeconds)

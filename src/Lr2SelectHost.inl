@@ -610,7 +610,7 @@ soluthm::skin::BeatorajaSelectBar beatorajaSelectBar(int row) {
         bar.level=lr2ChartLevel(chart);
         const auto* record=playRecordForChart(chartIndex);
         bar.lamp=beatorajaLamp(record);
-        if(lr2ChartSummary(chartIndex).hasLongNotes)bar.labels|=1;
+        if(lr2ChartSummary(chartIndex).hasLongNotes)bar.labels|=1<<bms::songBarLongNoteLabel(chart,gLnChoice);
         if(!chart.randomSelections.empty())bar.labels|=2;
         if(!chart.mines.empty())bar.labels|=4;
         return bar;

@@ -284,13 +284,18 @@ int wmain(int argc, wchar_t** argv) {
         {
             // The select screen's note facts survive stripping, stripping again and the cache.
             auto full=bms::BmsParser().parse(cachedRoot/L"root.bms").chart;
-            auto held=full.notes.at(0);held.lengthSeconds=1;full.notes.push_back(held);
+            require(bms::songBarLongNoteLabel(full,0)==0&&bms::songBarLongNoteLabel(full,1)==3&&
+                    bms::songBarLongNoteLabel(full,2)==4,"AUTO long note labels");
+            full.explicitLnMode=true;full.longNoteMode=bms::LongNoteMode::CN;
+            auto held=full.notes.at(0);held.lengthSeconds=1;held.mode=full.longNoteMode;full.notes.push_back(held);
             auto faster=bms::TempoEvent{};faster.bpm=full.initialBpm*2;full.tempos.push_back(faster);
             const auto stripped=bms::SongMetadataCache::metadata(bms::SongMetadataCache::metadata(full));
             bms::SongMetadataCache factsCache(cachedRoot,19,root/L"summary-cache");factsCache.save(full);
             bms::Chart restored;require(factsCache.load(full.path,restored),"summary cache missed");
             for(const auto& chart:{stripped,restored}) {
                 const auto facts=bms::chartSummary(chart);
+                require(chart.explicitLnMode&&bms::songBarLongNoteLabel(chart,2)==3&&
+                        bms::songBarLongNoteLabel(chart,3)==0&&bms::songBarLongNoteLabel(chart,5)==4,"cached AUTO/FORCE labels");
                 require(chart.notes.empty()&&facts.hasLongNotes&&facts.judgementNotes==bms::chartSummary(full).judgementNotes&&facts.judgementNotes>=2&&
                     facts.minBpm==full.initialBpm&&facts.maxBpm==full.initialBpm*2,"catalog chart lost its note summary");
             }
