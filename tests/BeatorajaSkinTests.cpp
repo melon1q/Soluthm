@@ -476,6 +476,39 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
               "observed timer keeps its start");
         check(startedAt(0.5)==SkinValue(std::int64_t{500000}),"observed timer restarts with the scene clock");
 
+        // BMZ extensions: the bmz table, main_state.float, and string draw expressions over the grade borders.
+        std::filesystem::create_directories(root / L"lua");
+        write(root / L"lua/shared.lua", R"lua(return {ready=true})lua");
+        write(root / L"bmz.luaskin", R"lua(
+            assert(type(bmz)=="table" and bmz.get_option("mode","keep")=="keep")
+            assert(require("lua/shared").ready) -- LuaJ-style path module names
+            assert(main_state.offset(4).y==0)
+            if not skin_config then return {type=0} end
+            assert(main_state.float==main_state.float_number or type(main_state.float)=="function")
+            return {text={{id="a",constantText="a"},{id="b",constantText="b"},{id="c",constantText="c"},{id="d",constantText="d"}},
+                    destination={{id="a",draw="nearest_rank(AA,plus)",dst={{w=1,h=1}}},
+                                 {id="b",draw="nearest_rank(AA,minus) || number(71) != 160",dst={{w=1,h=1}}},
+                                 {id="c",draw="wmii_next_rank_stage(1) && timer(143) == timer_off",dst={{w=1,h=1}}},
+                                 {id="d",draw="no_such_function(1)",dst={{w=1,h=1}}},
+                                 {id="a",offset=1,dst={{time=0,w=10,h=0},{time=100,h=50}}}}}
+        )lua");
+        const auto bmzSkin=beatoraja::convert(root / L"bmz.luaskin");
+        check(bool(bmzSkin.loaded),bmzSkin.loaded.error?bmzSkin.loaded.error->message.c_str():"load BMZ expression fixture");
+        {
+            const auto& bmzPackage=*bmzSkin.loaded.package;
+            const auto& bmzElements=bmzPackage.screens.at(ScreenKind::Play).elements;
+            SkinDataProvider scores;
+            scores.beginFrame(ScreenKind::Play);
+            scores.set(BindingId::PlayExScore,std::int64_t{160});scores.set(BindingId::ResultTotalNotes,std::int64_t{100});
+            scores.endFrame();
+            bmzPackage.lua->beginFrame(&scores.snapshot(),0,{-1,-1,-1});
+            // 160 of 200: AA border 156 (4 above), AAA border 178 (18 below), so AA plus and next AAA (stage 1).
+            const auto shown=[&](std::size_t i){return bmzElements[i].lua&&!bmzElements[i].lua->conditions.empty()&&
+                bmzPackage.lua->evaluate(bmzElements[i].lua->conditions.front())==SkinValue(true);};
+            check(bmzElements.size()==5&&bmzElements[4].height==50&&bmzElements[4].beatoraja&&bmzElements[4].beatoraja->turntable==1&&shown(0)&&!shown(1)&&shown(2)&&!shown(3),"BMZ draw expressions");
+            bmzPackage.lua->endFrame();
+        }
+
         write(root / L"busy.luaskin", R"(while true do end)");
         const auto busy=beatoraja::convert(root / L"busy.luaskin");
         check(!busy.loaded&&busy.loaded.error->code==ErrorCode::LimitExceeded,"Lua load instruction limit");

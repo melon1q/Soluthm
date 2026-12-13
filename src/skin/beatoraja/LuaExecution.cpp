@@ -67,6 +67,7 @@ public:
         return std::move(document_);
     }
 
+    void hideBmz() {lua_pushnil(lua_.get());lua_setglobal(lua_.get(),"bmz");}
     void finishLoading() {
         failedActions_.resize(refs_.size());
         reader_=nullptr;
@@ -203,7 +204,14 @@ private:
         lua_newtable(l);
         for(const auto& fn:stateFunctions){lua_pushcfunction(l,fn.func);lua_setfield(l,-2,fn.name);}
         lua_pushinteger(l,timerOff);lua_setfield(l,-2,"timer_off_value");
+        lua_pushcfunction(l,floatNumber);lua_setfield(l,-2,"float"); // BMZ alias of float_number
         lua_pushvalue(l,-1);lua_setglobal(l,"main_state");
+        // BMZ skins take their BMZ paths when this table exists. Its options are the player's BMZ settings,
+        // which Soluthm does not have, so option(name, default) and get_option(name, default) give the default.
+        lua_newtable(l);
+        lua_pushcfunction(l,bmzOption);lua_setfield(l,-2,"option");
+        lua_pushcfunction(l,bmzOption);lua_setfield(l,-2,"get_option");
+        lua_setglobal(l,"bmz");
         self(l).mainStateRef_=luaL_ref(l,LUA_REGISTRYINDEX);
         lua_newtable(l);
         self(l).modulesRef_=luaL_ref(l,LUA_REGISTRYINDEX);
@@ -295,6 +303,14 @@ private:
         return 1;
     }
     static int noop(lua_State*) {return 0;}
+    static int bmzOption(lua_State* l) {lua_settop(l,2);return 1;}
+    // beatoraja's main_state.offset(id): the player's adjustment of a skin offset as {x,y,w,h,r,a}. Soluthm has no
+    // per-offset adjustments, so every field is 0.
+    static int offset(lua_State* l) {
+        lua_createtable(l,0,6);
+        for(const char* field:{"x","y","w","h","r","a"}){lua_pushinteger(l,0);lua_setfield(l,-2,field);}
+        return 1;
+    }
     static int stubIndex(lua_State* l) {lua_pushvalue(l,1);return 1;}
     static int stubValue(lua_State* l) {lua_pushvalue(l,lua_upvalueindex(1));return 1;}
     static int fileSelf(lua_State* l) {lua_pushvalue(l,1);return 1;}
@@ -499,6 +515,8 @@ private:
                 if(lua_type(l,-2)==LUA_TSTRING){
                     auto key=projectString(-2);
                     if(key.starts_with(L"__soluthm_"))detail::fail(ErrorCode::InvalidModel,"Lua","Reserved skin table key");
+                    if(config_&&key==L"draw"&&lua_type(l,-1)==LUA_TSTRING)
+                        if(auto expression=drawExpression(-1)){result.object.emplace(std::move(key),std::move(*expression));lua_pop(l,1);continue;}
                     result.object.emplace(std::move(key),project(-1,depth+1));
                 } else if(lua_isinteger(l,-2)&&lua_tointeger(l,-2)>0) {
                     const auto key=lua_tointeger(l,-2);
@@ -527,6 +545,77 @@ private:
         default:break;
         }
         return result;
+    }
+
+    // A string `draw` (BMZ, and beatoraja's script conditions) is a boolean expression such as
+    // "number(1901)==1 && !option(32)" or "nearest_rank(AA,plus)". It becomes a callback that runs the expression
+    // with the main_state functions and BMZ's grade helpers as names; a failing expression is false, not an error.
+    std::optional<J> drawExpression(int index) {
+        auto* l=lua_.get();
+        std::size_t size{};
+        const char* text=lua_tolstring(l,index,&size);
+        if(size==0||size>4096)return std::nullopt;
+        std::string expression;
+        for(std::size_t i=0;i<size;++i){
+            const char c=text[i],next=i+1<size?text[i+1]:'\0';
+            if(c=='&'&&next=='&'){expression+=" and ";++i;}
+            else if(c=='|'&&next=='|'){expression+=" or ";++i;}
+            else if(c=='!'&&next=='='){expression+="~=";++i;}
+            else if(c=='!'){expression+=" not ";}
+            else expression+=c;
+        }
+        const auto chunk="local ok,value=pcall(function() return ("+expression+") end) return ok and value~=nil and value~=false";
+        if(luaL_loadbufferx(l,chunk.data(),chunk.size(),"=draw","t")!=LUA_OK){lua_pop(l,1);return std::nullopt;}
+        lua_rawgeti(l,LUA_REGISTRYINDEX,expressionEnvironment());
+        if(!lua_setupvalue(l,-2,1))lua_pop(l,1);
+        if(refs_.size()>=16384)detail::fail(ErrorCode::LimitExceeded,"Lua","Too many Lua callbacks");
+        refs_.push_back(luaL_ref(l,LUA_REGISTRYINDEX));
+        J id;id.type=T::Number;id.number=double(refs_.size());
+        J result;result.type=T::Object;result.object.emplace(callbackKey,std::move(id));
+        return result;
+    }
+    // Names for draw expressions: the helpers below, then the skin's globals.
+    int expressionEnvironment() {
+        if(expressionEnvRef_)return expressionEnvRef_;
+        auto* l=lua_.get();
+        static constexpr std::string_view helpers=R"lua(
+local ms=main_state
+local H={MAX=9,AAA=8,AA=7,A=6,B=5,C=4,D=3,E=2,F=0,plus=1,minus=-1,timer_off=ms.timer_off_value,
+  timer=ms.timer,number=ms.number,option=ms.option,float_number=ms.float_number,text=ms.text}
+local function nearest()
+  local m=2*(ms.number(74) or 0)
+  local ex=math.floor(ms.number(71) or 0)
+  if m<=0 then return 0,1 end
+  ex=math.max(0,math.min(ex,m))
+  if ex>=m then return 9,1 end
+  local ranks={0,2,3,4,5,6,7,8,9}
+  local current=1
+  for i,n in ipairs(ranks) do if ex*9>=n*m then current=i end end
+  local low=ranks[current];local high=ranks[current+1] or low
+  local below=math.max(0,ex-math.ceil(low*m/9));local above=math.max(0,math.ceil(high*m/9)-ex)
+  if below<=above then return low,1 end
+  return high,-1
+end
+-- The grade (in ninths, F 0 .. MAX 9) whose border is nearest, and whether the score is at or above it.
+function H.nearest_rank(rank,side) local r,s=nearest() return r==rank and s==side end
+function H.nearest_rank_sign(side) local _,s=nearest() return s==side end
+-- The next grade to reach as a WMII stage: 7 E .. 1 AAA, 0 MAX (and when MAX is reached).
+function H.wmii_next_rank_stage(stage)
+  local m=2*(ms.number(74) or 0)
+  local ex=math.floor(ms.exscore() or 0)
+  if m<=0 then return stage==7 end
+  for k=2,9 do if ex<math.ceil(k*m/9) then return stage==9-k end end
+  return stage==0
+end
+return H
+)lua";
+        check(luaL_loadbufferx(l,helpers.data(),helpers.size(),"=bmz-expressions","t"));
+        check(lua_pcall(l,0,1,0));
+        lua_newtable(l);                       // metatable: unknown names fall through to the globals
+        lua_pushglobaltable(l);lua_setfield(l,-2,"__index");
+        lua_setmetatable(l,-2);
+        expressionEnvRef_=luaL_ref(l,LUA_REGISTRYINDEX);
+        return expressionEnvRef_;
     }
 
     void compile(const std::string& label,const Bytes& bytes) {
@@ -630,6 +719,12 @@ private:
     static int floatNumber(lua_State* l) {
         const auto& vm=self(l);
         const auto name=stringArg(l);
+        // BMZ float 113, used by skins as "a best score exists": the best EX score rate, 0..1.
+        if(name.empty()&&idArg(l)==113&&vm.screenKind()!=ScreenKind::Select){
+            const double best=numeric(vm.stateValue(numberBinding(150,vm.screenKind())));
+            const double notes=numeric(vm.stateValue(numberBinding(74,vm.screenKind())));
+            lua_pushnumber(l,notes>0?std::clamp(best/(notes*2),0.,1.):0.);return 1;
+        }
         if(name.empty()&&vm.rankingScreen()&&IrRankingView::isBeatorajaNumber(idArg(l))){
             lua_pushnumber(l,double(vm.rankingNumber(idArg(l))));return 1;
         }
@@ -695,7 +790,7 @@ private:
     static int eventIndex(lua_State* l){
         const auto* s=self(l).snapshot_;
         const int id=idArg(l);
-        lua_pushinteger(l,s&&(s->screen()==ScreenKind::Select||id==308)?s->beatorajaSelectEventIndex(id).value_or(0):0);
+        lua_pushinteger(l,s&&(s->screen()==ScreenKind::Select||beatorajaEventOnEveryScreen(id))?s->beatorajaSelectEventIndex(id).value_or(0):0);
         return 1;
     }
     template<int Channel> static int volume(lua_State* l){
@@ -715,7 +810,7 @@ private:
     static int nothing(lua_State*){return 0;}
     inline static const luaL_Reg stateFunctions[]{
         {"judge",judgeCount},{"exscore",exScore},{"rate",scoreRate},{"gauge",gauge},{"gauge_type",gaugeType},
-        {"event_index",eventIndex},{"audio_play",nothing},{"audio_stop",nothing},
+        {"event_index",eventIndex},{"offset",offset},{"audio_play",nothing},{"audio_stop",nothing},
         {"volume_sys",volume<0>},{"volume_key",volume<1>},{"volume_bg",volume<2>},
         {"set_volume_sys",setVolume<0>},{"set_volume_key",setVolume<1>},{"set_volume_bg",setVolume<2>},
         {"option",option},{"number",number},{"float_number",floatNumber},{"text",text},
@@ -771,7 +866,7 @@ private:
     std::vector<SkinValue> cache_;
     std::vector<std::uint32_t> cacheFrame_;
     std::uint32_t frame_{};
-    int modulesRef_{},mainStateRef_{},timerUtilRef_{},luajavaRef_{};
+    int modulesRef_{},mainStateRef_{},timerUtilRef_{},luajavaRef_{},expressionEnvRef_{};
     bool acceptingInput_{};
     std::array<std::optional<double>,3> volumeWrites_{};
     std::set<int> options_;
@@ -799,6 +894,10 @@ LuaSkinDocument executeSkin(const Limits& limits,const ReadLuaScript& read,
     }
     const auto config=build(header);
     auto runtime=std::make_shared<Vm>(limits,read,resolve);
+    // BMZ's extensions are supported on play (7/5/14/10/9 keys, battle, 24 keys) and result screens only; other
+    // skins (music select's daily statistics, decide, ...) would take BMZ paths whose data Soluthm lacks.
+    if(const int type=static_cast<int>(header[L"type"].num());!((type>=0&&type<=4)||type==7||(type>=12&&type<=18)))
+        runtime->hideBmz();
     auto root=runtime->load(&config);
     root.object.merge(header.object);
     runtime->finishLoading();

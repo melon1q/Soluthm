@@ -420,7 +420,9 @@ private:
         std::filesystem::path path;
         if(name.empty())path=luaPath(root_,*entry_);
         else {
+            // "lua.utils" and "lua/utils" (LuaJ's package.path accepts both, e.g. WMII) name the same file.
             auto module=detail::wide(std::string(name),"Lua module");
+            std::replace(module.begin(),module.end(),L'/',L'.');
             if(module.empty()||module.size()>256||module.front()==L'.'||module.back()==L'.'||
                module.find(L"..")!=std::wstring::npos||
                std::any_of(module.begin(),module.end(),[](wchar_t c){
@@ -473,6 +475,7 @@ private:
         if (!input.empty() && input.front() == 0xfeff) input.erase(0, 1);
         auto result = LuaSkinTable(input, limits_, path, file, nodes_, [&](std::wstring_view name) {
             std::wstring module(name);
+            std::replace(module.begin(), module.end(), L'/', L'.'); // "lua/utils" is "lua.utils"
             constexpr std::wstring_view allowed = L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.";
             if (module.empty() || module.front() == L'.' || module.back() == L'.' ||
                 module.find(L"..") != std::wstring::npos || module.find_first_not_of(allowed) != std::wstring::npos)
@@ -768,6 +771,31 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 178: return "result.diffMissCount";
     case 179: return "result.irRank";
     case 370: return "result.clearLamp";
+    case 1978: return "play.diffNextBorder";
+    case 374: return "play.timingMean";
+    case 375: return "play.timingMeanDecimal";
+    case 376: return "play.timingDeviation";
+    case 377: return "play.timingDeviationDecimal";
+    case 96: return "chart.level";
+    case 107: return "play.beatorajaGauge";
+    case 410: return "play.earlyPerfect";
+    case 411: return "play.latePerfect";
+    case 412: return "play.earlyGreat";
+    case 413: return "play.lateGreat";
+    case 414: return "play.earlyGood";
+    case 415: return "play.lateGood";
+    case 416: return "play.earlyBad";
+    case 417: return "play.lateBad";
+    case 418: return "play.earlyPoor";
+    case 419: return "play.latePoor";
+    case 420: return "play.miss";
+    case 421: return "play.earlyMiss";
+    case 422: return "play.lateMiss";
+    case 423: return "play.totalEarly";
+    case 424: return "play.totalLate";
+    case 425: return "play.comboBreak";
+    case 426: return "play.poorMiss";
+    case 427: return "play.badPoorMiss";
     case 371: return "result.bestClearLamp";
     case 90: return "play.maxBpm";
     case 91: return "play.minBpm";
@@ -854,6 +882,11 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 152: return "play.diffBest";
     case 153: case 128: return "play.diffTarget";
     case 154: return "play.diffNextRank";
+    case 374: return "play.timingMean";
+    case 375: return "play.timingMeanDecimal";
+    case 376: return "play.timingDeviation";
+    case 377: return "play.timingDeviationDecimal";
+    case 1978: return "play.diffNextBorder";
     case 122: case 157: return "play.targetRate";
     case 123: case 158: return "play.targetRateDecimal";
     case 350: return "play.notesNormal";
@@ -1750,6 +1783,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 }
             };
             applyOffset(integer(destination[L"offset"]));
+            // Offsets 1 and 2 are beatoraja's turntable angles, read every frame rather than from the settings.
+            for(const int id:{integer(destination[L"offset"])})if(id==1||id==2)visual->turntable=id;
+            for(const auto& offsetId:destination[L"offsets"].array)if(const int id=integer(offsetId);id==1||id==2)visual->turntable=id;
             for(const auto& offsetId:destination[L"offsets"].array)applyOffset(integer(offsetId));
             // beatoraja uses a bottom-left origin; Soluthm uses top-left.
             const auto place = [&](const Frame& f, double& x, double& y, double& w, double& h) {
@@ -1762,7 +1798,17 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             };
             const Frame& first = keyframes.front();
             place(first, e.x, e.y, e.width, e.height);
-            if (e.width <= 0 || e.height <= 0) { note("zero-size destination"); continue; }
+            // A destination may start at zero size and grow (a score graph rising from h=0); only one that never
+            // has an area is dropped.
+            if (e.width <= 0 || e.height <= 0) {
+                // The resting box takes the first frame with an area; the width/height tracks still start at zero.
+                bool grows = false;
+                for (const auto& f : keyframes) {
+                    double x{}, y{}, w{}, h{}; place(f, x, y, w, h);
+                    if (w > 0 && h > 0) { e.width = w; e.height = h; grows = true; break; }
+                }
+                if (!grows) { note("zero-size destination"); continue; }
+            }
             if (practiceBga && hasBgaViewport) {
                 // beatoraja draws its practice setup into this box; the host puts its rows there.
                 for (auto& viewport : screen.elements) if (viewport.id == "play-bga-viewport") {

@@ -654,7 +654,7 @@ struct SkinRenderer::Impl {
                     }
                     if(const auto* n=std::get_if<std::int64_t>(value))
                         index=static_cast<int>(std::clamp(*n,std::int64_t(-1),std::int64_t(INT32_MAX)));
-                    if(snapshot&&(screen==ScreenKind::Select||imported.ref==308)&&(!e.lua||!e.lua->value)){
+                    if(snapshot&&(screen==ScreenKind::Select||beatorajaEventOnEveryScreen(imported.ref))&&(!e.lua||!e.lua->value)){
                         if(const auto event=snapshot->beatorajaSelectEventIndex(imported.ref))index=*event;
                     }
                     if((screen==ScreenKind::Select||screen==ScreenKind::Result)&&(!e.lua||!e.lua->value)&&
@@ -1287,6 +1287,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             else if(track.property=="height")dh=value;else if(track.property=="red")red=value;
             else if(track.property=="green")green=value;else if(track.property=="blue")blue=value;
         }
+        if(imported&&imported->turntable&&impl_->screen==ScreenKind::Play)ar+=impl_->gear.rotation;
 
         }
         if(dw<=0||dh<=0||ao<=0)continue;
