@@ -536,7 +536,7 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
                 slider={{id="scroll",src=0,type=1,angle=2,range=100}},
                 value={{id="score",ref=71},{id="live",value=function()
                     state.set_volume_key(0)
-                    return state.number(71)+state.event_index(12)
+                    return state.number(71)+state.event_index(12)+state.event_index(308)
                 end}},
                 text={{id="search",ref=30}},
                 destination={
@@ -565,13 +565,14 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
         selectData.beginFrame(ScreenKind::Select);
         selectData.setBeatorajaSelectNumber(71,425);
         selectData.setBeatorajaSelectEventIndex(12,4);
+        selectData.setBeatorajaSelectEventIndex(308,2);
         selectData.setBeatorajaRate(BeatorajaRate::KeyVolume,.5);
         selectData.endFrame();
         selectPackage.lua->beginFrame(&selectData.snapshot(),0,{});
         const auto live=selectPackage.lua->evaluate(selectElements[4].lua->value);
         const auto volumeWrites=selectPackage.lua->activate(selectElements[1].beatoraja->selectAction,1);
         selectPackage.lua->endFrame();
-        check(std::get_if<std::int64_t>(&live)&&std::get<std::int64_t>(live)==429&&volumeWrites[1]==.75,
+        check(std::get_if<std::int64_t>(&live)&&std::get<std::int64_t>(live)==431&&volumeWrites[1]==.75,
             "select Lua reads records and option cells, with volume writes scoped to click events");
         selectPackage.lua->beginFrame(&selectData.snapshot(),0.1,{});
         const auto failedWrite=selectPackage.lua->activate(selectElements[8].beatoraja->selectAction,1);

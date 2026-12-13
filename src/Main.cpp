@@ -5978,6 +5978,12 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     using namespace soluthm::skin;
     const auto screen=(gPlaying||gPlaybackLoad.preparing())?ScreenKind::Play:gShowingResult?ScreenKind::Result:ScreenKind::Select;
     provider.beginFrame(screen);
+    if(screen==ScreenKind::Select)provider.resetBeatorajaSelectRefs();
+    // beatoraja's LNMODE sprite shares three cells between AUTO and FORCE.
+    int lnCell=gLnChoice%3;
+    if(screen!=ScreenKind::Select && gActiveChartIndex>=0 && gActiveChartIndex<int(gCharts.size()))
+        lnCell=static_cast<int>(gCharts[gActiveChartIndex].longNoteMode)-1;
+    provider.setBeatorajaSelectEventIndex(308,lnCell);
     provider.setWide(BindingId::PlayerName,displayPlayerName());
     if(screen==ScreenKind::Select){
         constexpr std::array<const wchar_t*,4> judgementNames{L"BASIC",L"EASY",L"NORMAL",L"HARD"};

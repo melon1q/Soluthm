@@ -832,7 +832,7 @@ bool presentBeatorajaSelect(int width,int height) {
     if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
     auto* target=gCompositionPresenter.renderTarget();
     if(!captureSoluthmSkinData(gBeatorajaSelectData))return false;
-    gBeatorajaSelectData.resetBeatorajaSelectRefs();
+
     const auto [slots,center]=gBeatorajaSelectSkin.beatorajaSongBars();
     BeatorajaPlayState state;
     const int index=selectedIndex();
@@ -1316,6 +1316,22 @@ void showLr2Help(int topic) {
         (std::wstring(L"도움말 · ")+helps[static_cast<std::size_t>(topic)].title).c_str(),MB_OK);
 }
 
+void cycleLnChoice(bool forward) {
+    constexpr const wchar_t* names[]={L"AUTO LN",L"AUTO CN",L"AUTO HCN",L"FORCE LN",L"FORCE CN",L"FORCE HCN"};
+    const int next=(gLnChoice+(forward?1:5))%6;
+    if(!WritePrivateProfileStringW(L"Gameplay",L"LnChoice",std::to_wstring(next).c_str(),gSettingsFile.c_str())){
+        setStatus(L"LN 설정 저장 실패");
+        return;
+    }
+    gScoreSource=0;
+    loadPlayRecords();
+    rebuildChartRecordKeys();
+    invalidateBeatorajaFolderStats();
+    rebuildSongRows(selectedGroupIndex());
+    setStatus(names[gLnChoice]);
+    InvalidateRect(gWindow,nullptr,FALSE);
+}
+
 void pressBeatorajaSelectButton(int id,bool forward) {
     if(id>=1&&id<=6){
         setLr2SelectPanel(gLr2SelectPanel==id?0:id);
@@ -1324,6 +1340,7 @@ void pressBeatorajaSelectButton(int id,bool forward) {
     switch(id){
     case 11:cycleKeyModeFilter(forward);break;
     case 12:case 312:cycleSongSort(forward);break;
+    case 308:cycleLnChoice(forward);break;
     case 13:case 14:
         resetLr2SelectControls();
         if(id==13)openKeyConfigScreen();else openSkinSelectScreen();

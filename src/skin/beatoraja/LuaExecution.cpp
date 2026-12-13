@@ -694,7 +694,8 @@ private:
     static int gaugeType(lua_State* l){const auto* s=self(l).snapshot_;lua_pushinteger(l,s?s->beatorajaPlay().gaugeType:0);return 1;}
     static int eventIndex(lua_State* l){
         const auto* s=self(l).snapshot_;
-        lua_pushinteger(l,s&&s->screen()==ScreenKind::Select?s->beatorajaSelectEventIndex(idArg(l)).value_or(0):0);
+        const int id=idArg(l);
+        lua_pushinteger(l,s&&(s->screen()==ScreenKind::Select||id==308)?s->beatorajaSelectEventIndex(id).value_or(0):0);
         return 1;
     }
     template<int Channel> static int volume(lua_State* l){

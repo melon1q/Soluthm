@@ -49,12 +49,8 @@ bool libraryShortcut(const MSG& m) {
     }
     if(!gShowingResult && k=='3' && !ctrl){
         if(repeated)return true;
-        constexpr const wchar_t* names[]={L"AUTO LN",L"AUTO CN",L"AUTO HCN",L"FORCE LN",L"FORCE CN",L"FORCE HCN"};
-        if(!WritePrivateProfileStringW(L"Gameplay",L"LnChoice",std::to_wstring((gLnChoice+1)%6).c_str(),gSettingsFile.c_str())){
-            setStatus(L"LN 설정 저장 실패");return true;
-        }
-        gScoreSource=0;loadPlayRecords();rebuildChartRecordKeys();invalidateBeatorajaFolderStats();rebuildSongRows(selectedGroupIndex());
-        setStatus(names[gLnChoice]);return true;
+        cycleLnChoice(true);
+        return true;
     }
     if(!gShowingResult && ctrl && k=='L'){
         if(repeated)return true;
