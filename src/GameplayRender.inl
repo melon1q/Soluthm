@@ -367,6 +367,26 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         }
     }
 #endif
+    if(gJudgeArea) {
+        // JUDGE AREA (beatoraja): on every lane, from the judge line toward the coming notes, see-through bands
+        // for the early PGREAT, GREAT, GOOD, BAD and empty POOR windows. A band ends where a note that close in
+        // time is drawn now, so it follows hi-speed, BPM and SCROLL. Under the notes and the lane cover.
+        static constexpr std::array<COLORREF,5> colors{RGB(0,0,255),RGB(0,255,0),RGB(255,255,0),RGB(255,128,0),RGB(255,0,0)};
+        const double scale=playbackTimingScale();
+        for(int lane=0;lane<layout.laneCount();++lane) {
+            if(layout.width(lane)<=0)continue;
+            const auto windows=judgeAreaWindows(chart,lane);
+            double inner=judgeY;
+            for(std::size_t band=0;band<windows.size();++band) {
+                const double outer=noteY((playScrollPosition(chart,drawNow+windows[band]/1000*scale)-scrollPosition)*pixelsPerSecond);
+                const auto low=static_cast<LONG>(std::lround(std::min(inner,outer))),high=static_cast<LONG>(std::lround(std::max(inner,outer)));
+                const RECT area{std::max<LONG>(layout.left(lane),noteBounds.left),std::max<LONG>(low,top),
+                    std::min<LONG>(layout.right(lane),noteBounds.right),std::min<LONG>(high,fieldBottom)};
+                if(area.top<area.bottom)fillGameRectBlend(dc,area,colors[band],32/255.0,noteBounds);
+                inner=outer;
+            }
+        }
+    }
     if(gPlayBpmGuide) {
         // The coming BPM changes (green, label on the left half) and STOPs (yellow, right half), in beatoraja's colours.
         const HFONT font=!upscale&&gPracticeHudFont?gPracticeHudFont:gSmallFont;

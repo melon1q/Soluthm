@@ -112,6 +112,10 @@ struct Chart {
     double extendedRank = -1, total = -1, referenceBpm{}, wavVolume = 100;
     double judgeScale = 1; // practice JUDGERANK: every judge window is multiplied by it
     int courseJudgeLimit{};
+    // EXPAND JUDGE (ExtraModes.h): PGREAT / GREAT windows widened. extraAssist: EX NOTE / EX LONG NOTE changed
+    // the chart in a way that makes the play an assist (not a record).
+    // extraChanged: EX NOTE / EX LONG NOTE changed any note (the library keeps the unchanged chart).
+    bool expandJudge{}, extraAssist{}, extraChanged{};
     bool explicitLnMode{};
     LongNoteMode longNoteMode = LongNoteMode::LN;
     std::vector<int> randomSelections;

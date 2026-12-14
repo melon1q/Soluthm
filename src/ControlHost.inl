@@ -418,6 +418,12 @@ void runControlCommands(const bms::input::Commands& commands) {
         case Action::Bga: toggleBga(); break;
         case Action::AutoAdjust: stepAutoJudge(); break;
         case Action::NoteTiming: stepNoteTiming(command.value); break;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        // beatoraja select skins only: LR2 skins keep SELECT alone and both + 2 / 4 / 6 without actions.
+        case Action::Assist: if (gBeatorajaSelectSkin.active()) pressBeatorajaAssistKey(command.value); break;
+        case Action::GaugeShift: if (gBeatorajaSelectSkin.active()) pressBeatorajaSelectButton(78, true); break;
+        case Action::Duration: if (gBeatorajaSelectSkin.active()) stepBeatorajaDuration(command.value); break;
+#endif
         case Action::DecideSkip:
             if (skipSongEntry()) InvalidateRect(gWindow, nullptr, FALSE);
             break;

@@ -108,6 +108,21 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 - Luxez-Flat에서 SETTINGS를 누르면 설정 창이 열리고 닫기 버튼으로 닫힌다(오프스크린 렌더로 확인).
 - Q·W·5 옵션 패널(PLAY / ASSIST / DETAIL OPTION)의 배경 이미지가 x=-1920에서 미끄러져 들어온다. 이전에는 화면 전체 크기 요소의 클립이 처음 위치(화면 밖)에 고정돼 있어 패널 이미지가 잘려 사라졌다. 지금은 클립이 애니메이션 이동을 따라간다.
 
+**옵션 패널 (Q·W·5)**
+- PLAY OPTION의 TARGET SCORE 목록: 텍스트 3이 현재 목표, 201~209가 그 위(가까운 것이 아래), 210~218이 그 아래다. Soluthm 목표 6가지(MY BEST, RANK AAA/AA/A, DEFAULT, OFF)를 버튼 77처럼 돌려 가며 채우고, 한 바퀴를 넘는 칸은 비운다.
+- ASSIST OPTION(SELECT를 누른 채 건반 1~7, 또는 `act` 클릭)은 Soluthm 설정과 연결된다.
+  - 302 REGUL SPEED → 하이스피드 고정 CONSTANT, 304 LEGACY NOTE → 플레이 도구의 LEGACY, 305 MARK NOTE → 처리한 노트 표시, 306 BPM GUIDE → BPM 가이드, 307 NO MINE → 플레이 도구의 지뢰 없음. 표시(OFF/ON)와 전환 모두 실제 설정을 쓰고 저장한다. LEGACY·NO MINE을 바꾸면 LN 모드를 바꿀 때처럼 기록 목록을 다시 읽는다.
+  - 아래 네 옵션은 beatoraja·BMZ의 공개 동작을 바탕으로 새로 구현했다(`src/ExtraModes.h`). 설정은 `[PlayTools]`의 `ExpandJudge`, `JudgeArea`, `ExtraNote`(0~3), `ExtraLongNote`(0~5)에 저장한다. 코스 플레이에서는 꺼진다.
+  - 301 EXPAND JUDGE(SELECT+1): beatoraja 기본 비율대로 PGREAT·GREAT 폭을 4배로 넓히되 BAD를 넘지 않게 하고, GOOD은 GREAT보다 좁아지지 않게 한다. BAD·POOR는 그대로다. 공식 키 판정, RANK 비례 판정, LR2 판정에 모두 적용한다. 켜면 기록되지 않는다. Soluthm은 LN 떼기 허용 폭을 GOOD 폭으로 잡으므로 이것도 함께 넓어진다(beatoraja는 기본 설정에서 LN 떼기 폭을 바꾸지 않는다).
+  - 303 JUDGE AREA(SELECT+3): 플레이 중 레인마다 판정선에서 위쪽으로 이른 쪽 PGREAT(파랑)·GREAT(초록)·GOOD(노랑)·BAD(주황)·공POOR(빨강) 구간을 투명도 약 12.5%의 띠로 그린다. 그 시간만큼 떨어진 노트가 지금 그려지는 위치까지가 띠의 끝이라 하이스피드·BPM·SCROLL을 따른다. 노트와 레인 커버 아래에 그린다. 기록에는 영향이 없다. GDI 대체 렌더에서는 그리지 않는다.
+  - 350 EX NOTE(클릭, OFF / ADD LEVEL 1~3): beatoraja EXTRA NOTE 방식. 같은 시각의 BGM 키음을 최대 레벨 개수만큼 그 시각에 빈 건반 레인(스크래치 제외)으로 옮겨 연주 노트로 만든다. 소리와 시각은 그대로다. 같은 소리는 전에 쓴 레인을 우선하고, 아니면 레인을 차례로 돈다. Soluthm은 같은 레인의 다른 노트·LN·지뢰와 50ms 이상 떨어진 경우만 빈 레인으로 본다. 같은 채보면 늘 같은 결과다. 실제로 옮긴 소리가 있으면 기록되지 않는다.
+  - 353 EX LONG NOTE(클릭, OFF / REMOVE LN / ADD LN / ADD CN / ADD HCN / ADD ALL): beatoraja LongNoteModifier 방식. REMOVE는 모든 LN을 시작 위치의 일반 노트로 바꾸고 끝 소리를 없앤다. ADD는 일반 노트를 채보의 다음 시점(어느 레인의 노트, BGM, BPM 변화, STOP, 마디선)까지의 LN으로 바꾼다(그때 같은 레인이 비어 있을 때만). ADD ALL은 노트마다 LN/CN/HCN 중 하나를 채보의 옵션 시드로 고르므로 리플레이에서도 같다. beatoraja처럼 REMOVE나 CN·HCN이 실제로 생기면 기록되지 않고, ADD LN만은 평소처럼 기록된다.
+  - 기록되지 않는 플레이는 화면에 "ASSIST · 기록되지 않음"이 표시된다. 리플레이의 `assists`에 4(EXPAND), 8×EX NOTE 레벨, 32×EX LONG NOTE 값을 함께 저장한다(1 NO MINE, 2 LEGACY는 기존 값). 선곡 화면의 노트 수 표시는 원래 채보 기준이다.
+- DETAIL OPTION 건반(START+SELECT): 1 BGA, 2 GAS(새로 연결), 3 판정 자동 조정, 4/6 HI-SPEED ADJUST(새로 연결, FLOATING 녹색 목표 ∓1, FLOATING이 꺼져 있으면 안내만), 5/7 판정 타이밍.
+- SELECT 단독 + 건반, START+SELECT + 2/4/6은 beatoraja 선곡 스킨에서만 동작한다. LR2 선곡 스킨에서는 이전처럼 아무 동작도 하지 않는다.
+- DETAIL OPTION의 HI-SPEED ADJUST(312 표시 시간 ms, 313 녹색 숫자)는 FLOATING 녹색 목표값을 보여 준다. FLOATING이 꺼져 있으면 목표가 없어 이전처럼 0이다(하단 바의 HI-SPEED 칸도 같은 값을 쓴다). 판정 타이밍(12), GAS(78)·GAS 하한(341), BGA(72), 판정 자동 조정(75)은 기존처럼 실제 설정을 보여 준다.
+- EX NOTE·EX LONG NOTE·GAS 하한 버튼이 비어 보이던 원인은 두 가지였다. 같은 시각의 키프레임 두 개(`a=0` 뒤 `a=255`) 중 처음 것을 써서 투명했고, `mouseRect` 강조 사각형이 늘 위에 그려졌다.
+
 **미지원**
 - BMZ 상세 옵션 메뉴(`bmz.get_option("bmz_detail_menu")`): BMZ 설정값이 없으므로 기본값 "0"으로 꺼진 채 둔다.
 

@@ -30,6 +30,8 @@ enum class Action : std::uint8_t {
     Panel, // value: 0 none, 1 START, 2 SELECT, 3 both
     LaneOption1, LaneOption2, Target, DoubleOption, // value: +1 / -1
     Gauge, HiSpeedFix, Bga, AutoAdjust, NoteTiming, // NoteTiming value: +1 / -1
+    // beatoraja select panels: Assist (SELECT + key, value 1-7), GaugeShift and Duration (both + 2, + 4 / 6)
+    Assist, GaugeShift, Duration, // Duration value: +1 / -1
     // Play
     HiSpeed, Cover, // value: +1 / -1 (Cover: +1 covers more)
     CoverToggle, Stop, Finish, RetryNew, RetrySame,
@@ -199,7 +201,9 @@ private:
         case Screen::Select:
             if (start && select) {
                 if (key == 1) out.push_back({Action::Bga});
+                else if (key == 2) out.push_back({Action::GaugeShift});
                 else if (key == 3) out.push_back({Action::AutoAdjust});
+                else if (key == 4 || key == 6) repeating(b, {Action::Duration, key == 6 ? 1 : -1}, now, out);
                 else if (key == 5) repeating(b, {Action::NoteTiming, -1}, now, out);
                 else if (key == 7) repeating(b, {Action::NoteTiming, 1}, now, out);
             } else if (start) {
@@ -209,7 +213,9 @@ private:
                 else if (key == 4) out.push_back({Action::DoubleOption, 1}); // beatoraja's DP option key
                 else if (key == 5) out.push_back({Action::HiSpeedFix, 1});
                 else if (key == 6 || key == 7) out.push_back({Action::LaneOption2, key == 7 ? 1 : -1});
-            } else if (!select) {
+            } else if (select) {
+                if (key >= 1 && key <= 7) out.push_back({Action::Assist, key});
+            } else {
                 if (turns(b)) {
                     state(b).moving = true;
                     out.push_back({Action::MoveStart, direction(b)});

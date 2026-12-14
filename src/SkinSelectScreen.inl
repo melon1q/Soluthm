@@ -727,6 +727,7 @@ bool presentBeatorajaSkinSelect(int width, int height) {
     data.setBeatorajaRate(BeatorajaRate::SkinSelectScroll, frame.skinScroll);
     skin.setBeatorajaTimer(1, lr2SkinSelectAge(gLr2SkinSelectShownAt) >= times.input);
     skin.setBeatorajaTimer(2, gLr2SkinSelectClosingAt != std::chrono::steady_clock::time_point{});
+    setBeatorajaSkinPointer(skin);
     if (!target || !skin.prepareGpu(target, data.snapshot())) return false;
     gCompositionPresenter.setFrameOverlay(nullptr);
     gCompositionPresenter.setFrameForeground(nullptr);

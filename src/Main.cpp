@@ -812,6 +812,10 @@ std::filesystem::path gSettingsFile;
 int gGreenTarget{};
 double gEffectiveSpeed=1;
 bool gNoMine{},gLegacy{},gNormalizePlay{},gNormalizePreview{};
+// beatoraja / BMZ ASSIST and EXTRA MODE options ([PlayTools], ExtraModes.h): EXPAND JUDGE, JUDGE AREA, EX NOTE
+// depth (0-3) and EX LONG NOTE (bms::ExtraLongNote). gPlayExtraAssist: this play uses one that is not a record.
+bool gExpandJudge{},gJudgeArea{},gPlayExtraAssist{};
+int gExtraNoteDepth{},gExtraLongNote{};
 std::wstring gTrainer,gArrangement,gOnlineTarget;
 bms::SongQuery gQuery;
 // Saved F7 filters ([Filters] name=query): ROOT folder rows below FAVORITE and IGNORE. gFilterFolder is
@@ -989,7 +993,7 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist || bms::dpOptionBattle(gPlayDpOption), gPlayPitch.speed() != 1.0};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist || gPlayExtraAssist || bms::dpOptionBattle(gPlayDpOption), gPlayPitch.speed() != 1.0};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch.
@@ -1865,6 +1869,25 @@ std::wstring applySystemSoundFolderAction(HWND owner, WPARAM action) {
     return (bgm ? L"음악 폴더 적용: " : L"효과음 폴더 적용: ") + set.wstring();
 }
 
+// JUDGE AREA: the early side of a lane's windows, in milliseconds: PGREAT, GREAT, GOOD, BAD and the empty POOR
+// reach. The same windows the press is judged with (LR2 rules, the official key windows or the RANK windows).
+std::array<double,5> judgeAreaWindows(const bms::Chart& chart, int lane) {
+    if (playUsesLr2Judgement()) {
+        const auto w = bms::lr2JudgementWindows(chart, judgePlayhead());
+        return {w.pGreatMs, w.greatMs, w.goodMs, w.badMs, bms::lr2EmptyPoorMs};
+    }
+    if (bms::usesOfficialLane(chart, lane)) {
+        const auto& o = bms::officialJudgeWindow(chart.rank);
+        const double bad = o.badFast;
+        JudgementWindows w{double(o.pgreat), double(o.great), double(o.good), bad};
+        if (chart.expandJudge) w = bms::expandJudgementWindows(w, bad);
+        return {w.pGreatMs * chart.judgeScale, w.greatMs * chart.judgeScale, w.goodMs * chart.judgeScale, bad * chart.judgeScale,
+            bms::emptyPoorEarlyMilliseconds};
+    }
+    const auto w = bms::chartJudgementWindows(chart, gPlayhead, playJudgementProfile());
+    return {w.pGreatMs, w.greatMs, w.goodMs, w.badMs, std::max(w.badMs, bms::emptyPoorEarlyMilliseconds)};
+}
+
 JudgementWindows currentJudgementWindows() {
     if(gActiveChartIndex<0 || gActiveChartIndex>=static_cast<int>(gCharts.size())) return judgementWindows(playJudgementProfile());
     if (playUsesLr2Judgement()) return bms::lr2JudgementWindows(gCharts[gActiveChartIndex], judgePlayhead());
@@ -2066,6 +2089,10 @@ void loadPlayRecords() {
     if(!bms::validTrainer(gTrainer))gTrainer.clear();
     gNoMine=toolSetting(L"NoMine")==L"1";
     gLegacy=toolSetting(L"Legacy")==L"1";
+    gExpandJudge=toolSetting(L"ExpandJudge")==L"1";
+    gJudgeArea=toolSetting(L"JudgeArea")==L"1";
+    gExtraNoteDepth=std::clamp(_wtoi(toolSetting(L"ExtraNote").c_str()),0,bms::extraNoteMaxDepth);
+    gExtraLongNote=std::clamp(_wtoi(toolSetting(L"ExtraLongNote").c_str()),0,bms::extraLongNoteCount-1);
     gNormalizePlay=toolSetting(L"Normalize")==L"1";
     gNormalizePreview=toolSetting(L"Preview")==L"1";
     gOnlineTarget=toolSetting(L"Target");
@@ -2207,7 +2234,8 @@ std::optional<bms::ReplayData> saveReplayOfPlay(const bms::Chart& chart, bool cl
     data.optionSeed = chart.optionSeed;
     data.laneSeed = gPlayLaneSeed;
     data.trainer=_wtoi(gArrangement.c_str());
-    data.assists=int(gNoMine)+2*int(gLegacy);
+    // 1 NO MINE, 2 LEGACY, 4 EXPAND JUDGE, 8.. EX NOTE depth (2 bits), 32.. EX LONG NOTE (3 bits)
+    data.assists=int(gNoMine)+2*int(gLegacy)+4*int(gExpandJudge)+8*gExtraNoteDepth+32*gExtraLongNote;
     data.laneOption = static_cast<int>(gPlayLaneOption);
     data.laneOption2P = static_cast<int>(gPlayLaneOption2P);
     data.dpOption = static_cast<int>(gPlayDpOption);
@@ -3784,9 +3812,9 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
 // and skins; an LR2 skin shows autoplay through its own option 33 instead).
 void drawBenchmarkBadge(HDC dc) {
     const bool changedSpeed = gPlayPitch.speed() != 1.0;
-    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !changedSpeed &&
+    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !gPlayExtraAssist && !changedSpeed &&
         !bms::dpOptionBattle(gPlayDpOption))) return;
-    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
+    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
@@ -4181,6 +4209,34 @@ void fillGameRect(HDC dc, RECT rect, COLORREF color, const RECT& clip) {
     const size_t count = static_cast<size_t>(rect.right - rect.left);
     for (int y = rect.top; y < rect.bottom; ++y)
         std::fill_n(pixels + static_cast<size_t>(y) * stride + static_cast<size_t>(rect.left), count, pixel);
+}
+
+// A see-through rectangle (JUDGE AREA). The GDI fallback, which has no alpha, draws nothing.
+void fillGameRectBlend(HDC dc, RECT rect, COLORREF color, double opacity, const RECT& clip) {
+    opacity = std::clamp(opacity, 0.0, 1.0);
+    if (opacity <= 0) return;
+    if (gGpuNotePass) {
+        gCompositionPresenter.rectangle(static_cast<float>(std::max(rect.left, clip.left)), static_cast<float>(std::max(rect.top, clip.top)),
+            static_cast<float>(std::min(rect.right, clip.right)), static_cast<float>(std::min(rect.bottom, clip.bottom)), color, static_cast<float>(opacity));
+        return;
+    }
+    if (dc != gBackBufferDc || !gBackBufferPixels) return;
+    rect.left = std::max({ static_cast<int>(rect.left), static_cast<int>(clip.left), 0 });
+    rect.top = std::max({ static_cast<int>(rect.top), static_cast<int>(clip.top), 0 });
+    rect.right = std::min({ static_cast<int>(rect.right), static_cast<int>(clip.right), gBackBufferWidth });
+    rect.bottom = std::min({ static_cast<int>(rect.bottom), static_cast<int>(clip.bottom), gBackBufferHeight });
+    if (rect.left >= rect.right || rect.top >= rect.bottom) return;
+    const unsigned alpha = static_cast<unsigned>(std::lround(opacity * 255)), inverse = 255 - alpha;
+    const unsigned red = GetRValue(color) * alpha, green = GetGValue(color) * alpha, blue = GetBValue(color) * alpha;
+    auto* pixels = static_cast<uint32_t*>(gBackBufferPixels);
+    for (int y = rect.top; y < rect.bottom; ++y) {
+        auto* row = pixels + static_cast<size_t>(y) * gBackBufferWidth;
+        for (int x = rect.left; x < rect.right; ++x) {
+            const uint32_t before = row[x];
+            row[x] = (((red + ((before >> 16) & 255) * inverse + 127) / 255) << 16) |
+                (((green + ((before >> 8) & 255) * inverse + 127) / 255) << 8) | ((blue + (before & 255) * inverse + 127) / 255);
+        }
+    }
 }
 
 void fillGameRectSubpixel(HDC dc, int left, double top, int right, double bottom, COLORREF color, const RECT& clip) {

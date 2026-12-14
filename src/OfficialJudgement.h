@@ -1,5 +1,6 @@
 #pragma once
 #include "Judgement.h"
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string_view>
@@ -16,12 +17,18 @@ inline constexpr const OfficialJudgeWindow& officialJudgeWindow(int rank) {
 }
 // Absence means outside the hit window, not an instruction to consume a note
 // or award a miss. Candidate selection and expiration own that policy.
-inline std::optional<TimingJudgement> judgeOfficialMilliseconds(double deltaMs,int rank) {
+// expand: EXPAND JUDGE (PGREAT / GREAT x4, inside BAD of the press's side, GOOD at least GREAT).
+inline std::optional<TimingJudgement> judgeOfficialMilliseconds(double deltaMs,int rank,bool expand=false) {
     if(!std::isfinite(deltaMs))return {};
     const auto& w=officialJudgeWindow(rank);const double magnitude=std::abs(deltaMs);
-    if(magnitude<=w.pgreat)return TimingJudgement::PGreat;
-    if(magnitude<=w.great)return TimingJudgement::Great;
-    if(magnitude<=w.good)return TimingJudgement::Good;
+    double pgreat=w.pgreat,great=w.great,good=w.good;
+    if(expand){
+        const double bad=deltaMs<0?w.badFast:w.badSlow;
+        pgreat=std::min(pgreat*4,bad);great=std::clamp(great*4,pgreat,bad);good=std::clamp(good,great,bad);
+    }
+    if(magnitude<=pgreat)return TimingJudgement::PGreat;
+    if(magnitude<=great)return TimingJudgement::Great;
+    if(magnitude<=good)return TimingJudgement::Good;
     if(deltaMs<0?magnitude<=w.badFast:magnitude<=w.badSlow)return TimingJudgement::Bad;
     return {};
 }

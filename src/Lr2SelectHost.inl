@@ -725,13 +725,21 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
         // beatoraja's 75 is an OFF / ON switch; SUGGEST and REALTIME both show as ON.
         std::pair{74,gTimingOffsets.judgeMs},std::pair{75,int(gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off)},
         std::pair{330,int(state.cover>0)},std::pair{331,int(state.lift<0)},std::pair{332,int(state.hidden>0)},
-        std::pair{302,int(gHiSpeedFix==bms::HiSpeedFix::Constant)},std::pair{400,int(gHiSpeedFix==bms::HiSpeedFix::Constant)}})
+        std::pair{302,int(gHiSpeedFix==bms::HiSpeedFix::Constant)},std::pair{400,int(gHiSpeedFix==bms::HiSpeedFix::Constant)},
+        // ASSIST OPTION 301-307 (302 REGUL SPEED is CONSTANT above) and BMZ EXTRA MODE 350 EX NOTE (0-3),
+        // 353 EX LONG NOTE (OFF, REMOVE, ADD LN / CN / HCN / ALL); see ExtraModes.h.
+        std::pair{304,int(gLegacy)},std::pair{305,int(gMarkProcessedNotes)},std::pair{306,int(gBpmGuide)},std::pair{307,int(gNoMine)},
+        std::pair{301,int(gExpandJudge)},std::pair{303,int(gJudgeArea)},std::pair{350,gExtraNoteDepth},std::pair{353,gExtraLongNote}})
         data.setBeatorajaSelectEventIndex(id,value);
     const auto speed=static_cast<std::int64_t>(std::lround(gNoteSpeed*100));
     data.setBeatorajaSelectNumber(10,speed);
     data.setBeatorajaSelectNumber(12,gTimingOffsets.judgeMs);
     data.setBeatorajaSelectNumber(310,speed/100);
     data.setBeatorajaSelectNumber(311,speed%100);
+    // HI-SPEED ADJUST (312 duration ms, 313 green number) is the FLOATING green target; green counts tenths of a
+    // 60 Hz frame, so duration = green / 0.6 ms. Without FLOATING there is no target: 0, as before.
+    data.setBeatorajaSelectNumber(312,gGreenTarget>0?std::lround(gGreenTarget/0.6):0);
+    data.setBeatorajaSelectNumber(313,gGreenTarget);
     for(std::size_t channel=0;channel<lr2VolumeChannels.size();++channel)
         data.setBeatorajaRate(static_cast<R>(int(R::MasterVolume)+channel),gVolumes[lr2VolumeChannels[channel]]/100.);
     data.setBeatorajaSelectText(30,gSongSearch);
@@ -744,6 +752,15 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     soluthm::skin::lr2::SelectFrame labels;
     labels.targetKind=static_cast<int>(gTargetKind);
     data.setBeatorajaSelectText(3,labels.optionText(1));
+    // The target list as a wheel around the current target (Luxez-Flat PLAY OPTION): 201-209 above it, nearest
+    // last, and 210-218 below it, nearest first. The list wraps, as button 77 cycles through it, but stops
+    // before it would show the current target again; the rest stay blank.
+    for(int offset=1;offset<bms::targetKindCount&&offset<=9;++offset)
+        for(const int side:{-1,1}) {
+            soluthm::skin::lr2::SelectFrame neighbour;
+            neighbour.targetKind=((static_cast<int>(gTargetKind)+side*offset)%bms::targetKindCount+bms::targetKindCount)%bms::targetKindCount;
+            data.setBeatorajaSelectText(side<0?210-offset:209+offset,neighbour.optionText(1));
+        }
     const auto& totals=gPlayRecordStore.totals();
     data.setBeatorajaSelectNumber(30,totals.playCount);
     data.setBeatorajaSelectNumber(31,totals.clearCount);
@@ -830,6 +847,7 @@ bool presentBeatorajaSelect(int width,int height) {
     if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
     auto* target=gCompositionPresenter.renderTarget();
     if(!captureSoluthmSkinData(gBeatorajaSelectData))return false;
+    setBeatorajaSkinPointer(gBeatorajaSelectSkin);
 
     const auto [slots,center]=gBeatorajaSelectSkin.beatorajaSongBars();
     BeatorajaPlayState state;
@@ -1317,6 +1335,42 @@ void showLr2Help(int topic) {
 
 
 
+// NO MINE and LEGACY NOTE live with the play tools ([PlayTools]); LEGACY also changes which records a chart
+// shows, so the lists are rebuilt as for the LN mode.
+void toggleBeatorajaPlayTool(const wchar_t* key,bool on) {
+    if(!WritePrivateProfileStringW(L"PlayTools",key,on?L"1":L"0",gSettingsFile.c_str())){setStatus(L"설정 저장 실패");return;}
+    gScoreSource=0;
+    loadPlayRecords();
+    rebuildChartRecordKeys();
+    rebuildSongRows(selectedGroupIndex());
+}
+
+// EXPAND JUDGE, JUDGE AREA, EX NOTE and EX LONG NOTE ([PlayTools]); none of them changes which records a chart
+// shows (an assisted play is simply not a record), so the lists stay as they are.
+bool saveBeatorajaExtraTool(const wchar_t* key,int value) {
+    if(WritePrivateProfileStringW(L"PlayTools",key,std::to_wstring(value).c_str(),gSettingsFile.c_str()))return true;
+    setStatus(L"설정 저장 실패");
+    return false;
+}
+
+// HI-SPEED ADJUST keys (both + 4 / 6): the FLOATING green target, 1 per press. Without FLOATING nothing changes.
+void stepBeatorajaDuration(int direction) {
+    if(gGreenTarget<=0){setStatus(L"FLOATING(녹색 숫자 고정)이 꺼져 있습니다");return;}
+    const int next=std::clamp(gGreenTarget+direction,1,2000);
+    if(next==gGreenTarget)return;
+    if(!WritePrivateProfileStringW(L"PlayTools",L"Green",std::to_wstring(next).c_str(),gSettingsFile.c_str())){setStatus(L"설정 저장 실패");return;}
+    gGreenTarget=next;
+    setStatus(L"GREEN "+std::to_wstring(next));
+    InvalidateRect(gWindow,nullptr,FALSE);
+}
+
+void pressBeatorajaSelectButton(int id,bool forward);
+// ASSIST OPTION keys 1-7 (SELECT held): beatoraja's 301-307 in key order.
+void pressBeatorajaAssistKey(int key) {
+    if(key<1||key>7)return;
+    pressBeatorajaSelectButton(300+key,true);
+}
+
 void pressBeatorajaSelectButton(int id,bool forward) {
     if(id>=1&&id<=6){
         setLr2SelectPanel(gLr2SelectPanel==id?0:id);
@@ -1363,6 +1417,24 @@ void pressBeatorajaSelectButton(int id,bool forward) {
     case 54: // beatoraja: one button over all four
         postSetting(ID_DP_OPTION,(static_cast<int>(gDpOption)+(forward?1:bms::dpOptionCount-1))%bms::dpOptionCount);
         break;
+    case 301:if(saveBeatorajaExtraTool(L"ExpandJudge",!gExpandJudge)){gExpandJudge=!gExpandJudge;setStatus(gExpandJudge?L"EXPAND JUDGE ON (기록되지 않음)":L"EXPAND JUDGE OFF");}break;
+    case 303:if(saveBeatorajaExtraTool(L"JudgeArea",!gJudgeArea)){gJudgeArea=!gJudgeArea;setStatus(gJudgeArea?L"JUDGE AREA ON":L"JUDGE AREA OFF");}break;
+    case 350:{
+        const int next=(gExtraNoteDepth+(forward?1:bms::extraNoteMaxDepth))%(bms::extraNoteMaxDepth+1);
+        if(saveBeatorajaExtraTool(L"ExtraNote",next)){gExtraNoteDepth=next;setStatus(next?L"EX NOTE ADD LEVEL "+std::to_wstring(next)+L" (기록되지 않음)":L"EX NOTE OFF");}
+        break;
+    }
+    case 353:{
+        constexpr const wchar_t* names[]{L"OFF",L"REMOVE LN (기록되지 않음)",L"ADD LN",L"ADD CN (기록되지 않음)",L"ADD HCN (기록되지 않음)",L"ADD ALL (기록되지 않음)"};
+        static_assert(std::size(names)==bms::extraLongNoteCount);
+        const int next=(gExtraLongNote+(forward?1:bms::extraLongNoteCount-1))%bms::extraLongNoteCount;
+        if(saveBeatorajaExtraTool(L"ExtraLongNote",next)){gExtraLongNote=next;setStatus(std::wstring(L"EX LONG NOTE ")+names[next]);}
+        break;
+    }
+    case 304:toggleBeatorajaPlayTool(L"Legacy",!gLegacy);setStatus(gLegacy?L"LEGACY NOTE ON":L"LEGACY NOTE OFF");break;
+    case 305:postSetting(ID_PROCESSED_NOTE,gMarkProcessedNotes?0:1);break;
+    case 306:postSetting(ID_BPM_GUIDE,gBpmGuide?0:1);break;
+    case 307:toggleBeatorajaPlayTool(L"NoMine",!gNoMine);setStatus(gNoMine?L"NO MINE ON":L"NO MINE OFF");break;
     case 302:case 400:
         postSetting(ID_HI_SPEED_FIX,static_cast<int>(gHiSpeedFix==bms::HiSpeedFix::Constant?
             bms::HiSpeedFix::Off:bms::HiSpeedFix::Constant));

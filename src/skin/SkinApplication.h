@@ -39,6 +39,7 @@ public:
     // The first gaugegraph's 24 colours (empty without one).
     std::vector<std::uint32_t> beatorajaGaugeGraphColors() const;
     void setAnimationPaused(bool paused) noexcept;
+    void setPointer(float x,float y) noexcept; // window pixels; negative = no pointer (beatoraja mouseRect)
     void enterScreen(ScreenKind screen) noexcept;
     void setGearState(const SkinGearState& state) noexcept;
     // True if the active skin has a native gear for this key mode (0 = 7K).
