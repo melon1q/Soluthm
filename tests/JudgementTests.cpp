@@ -1,6 +1,7 @@
 #include "Judgement.h"
 #include "ChartRules.h"
 #include "LongNoteHold.h"
+#include "NoteDensity.h"
 #include "ResultScore.h"
 
 #include <array>
@@ -161,6 +162,17 @@ int main() {
                 chart.notes[0].mode == bms::LongNoteMode::CN, "ADD CN ends at the next moment");
             require(std::abs(chart.notes[1].lengthSeconds - 1.0) < 1e-6 && !chart.notes[2].longNote(),
                 "ADD reaches the next note on another lane; the last note stays plain");
+        }
+        { // Note density (select screen 360-365): one-second bins, held LN seconds count, mines do not.
+            bms::Chart chart;
+            for (int i = 0; i < 8; ++i) chart.notes.push_back({1 + i % 7, 0.1 * i, 0, L"01"});
+            chart.notes.push_back({1, 2.5, 0, L"01"});
+            chart.notes.push_back({2, 3.0, 2.0, L"01", L"", bms::LongNoteMode::CN});
+            chart.mines.push_back({3, 1.5});
+            const auto density = bms::noteDensity(chart);
+            require(density.peak == 8, "peak is the busiest second");
+            require(density.end > 0 && density.end <= density.peak && density.average <= density.peak, "end and average stay under the peak");
+            require(bms::noteDensity(bms::Chart{}).peak == 0, "an empty chart has no density");
         }
         std::cout << "JudgementTests: symmetric PGREAT/GREAT/GOOD/BAD/POOR boundaries passed.\n";
         return 0;
