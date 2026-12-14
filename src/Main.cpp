@@ -816,6 +816,7 @@ bool gNoMine{},gLegacy{},gNormalizePlay{},gNormalizePreview{};
 // beatoraja / BMZ ASSIST and EXTRA MODE options ([PlayTools], ExtraModes.h): EXPAND JUDGE, JUDGE AREA, EX NOTE
 // depth (0-3) and EX LONG NOTE (bms::ExtraLongNote). gPlayExtraAssist: this play uses one that is not a record.
 bool gExpandJudge{},gJudgeArea{},gPlayExtraAssist{};
+bool gPlayArtworkStale=true; // the play skin's stage file / BACKBMP need reading for this play
 int gExtraNoteDepth{},gExtraLongNote{};
 std::wstring gTrainer,gArrangement,gOnlineTarget;
 bms::SongQuery gQuery;
@@ -6074,7 +6075,28 @@ void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,co
     }catch(...){complete=requested;result={};}
 }
 }
+// beatoraja -100 (stage file) and -101 (BACKBMP) on the play skin: read once per play, while it loads.
+void captureBeatorajaPlayArtwork(const bms::Chart& chart) {
+    if(!gPlayArtworkStale)return;
+    gPlayArtworkStale=false;
+    const std::uint32_t clear=0;
+    std::error_code error;
+    if(gSkinApplication.hasBox("title")){
+        const auto& pixels=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error)?
+            gSkinTitleBackdrop.render(&chart,2,{},0,100,640,480,0):std::vector<uint32_t>{};
+        if(pixels.size()==640u*480u)gSkinApplication.updateBox("title",pixels.data(),640,480);
+        else gSkinApplication.updateBox("title",&clear,1,1);
+        gSkinTitleRevision=0; // the music select restores its own image
+    }
+    if(gSkinApplication.hasBox("backbmp")){
+        TurntableImage image;
+        bool available=!chart.finishImage.empty()&&chart.finishImage!=chart.titleImage&&std::filesystem::is_regular_file(chart.finishImage,error);
+        if(available){Gdiplus::Bitmap bitmap(chart.finishImage.c_str());available=loadRasterBitmap(bitmap,image,0,0,true);}
+        gSkinApplication.updateBox("backbmp",available?image.pixels():&clear,available?image.width():1,available?image.height():1);
+    }
+}
 void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const bms::Chart& chart,double bpm,double minBpm,double maxBpm) {
+    captureBeatorajaPlayArtwork(chart);
     using namespace soluthm::skin;
     const auto set=[&](BindingId id,double value){provider.set(id,static_cast<std::int64_t>(std::clamp(std::floor(value+1e-9),-1e9,1e9)));};
     // Time: played and left of the chart, minutes and seconds.
@@ -6172,6 +6194,10 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     if(now!=beat){beat=now;if(now>=0)gSkinApplication.setBeatorajaTimer(140,true,true);}
     const bool allJudged=notes>0&&judged>=notes;
     gSkinApplication.setBeatorajaTimer(143,allJudged);
+    // 348-350: the EX score reached A, AA, AAA over all notes (it only grows, so the timers stay on).
+    for(int grade=0;grade<3;++grade)gSkinApplication.setBeatorajaTimer(348+grade,maxEx>0&&ex*9.>=(6+grade)*maxEx);
+    set(BindingId::PlayChartTotal,static_cast<std::int64_t>(std::max(0.,chart.total)));
+    set(BindingId::PlayFps,static_cast<std::int64_t>(gMeasuredFps));
     gSkinApplication.setBeatorajaTimer(48,allJudged&&counts[3]+counts[4]==0);
     // Timer 3 (FAILED) runs the fail shutters, also for a quit; timer 2 (FADEOUT) the clear fade.
     const bool ending=gLr2Play.endingAt!=std::chrono::steady_clock::time_point{};
@@ -6221,6 +6247,13 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         provider.set(BindingId::ClockYear,static_cast<std::int64_t>(local.wYear));provider.set(BindingId::ClockMonth,static_cast<std::int64_t>(local.wMonth));
         provider.set(BindingId::ClockDay,static_cast<std::int64_t>(local.wDay));provider.set(BindingId::ClockHour,static_cast<std::int64_t>(local.wHour));
         provider.set(BindingId::ClockMinute,static_cast<std::int64_t>(local.wMinute));provider.set(BindingId::ClockSecond,static_cast<std::int64_t>(local.wSecond));
+        FILETIME created{},exited{},kernel{},user{},now{};
+        if(GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user)){
+            GetSystemTimeAsFileTime(&now);
+            const auto ticks=[](FILETIME t){return (static_cast<std::uint64_t>(t.dwHighDateTime)<<32)|t.dwLowDateTime;};
+            const auto up=static_cast<std::int64_t>(ticks(now)>ticks(created)?(ticks(now)-ticks(created))/10000000:0);
+            provider.set(BindingId::AppUptimeHour,up/3600);provider.set(BindingId::AppUptimeMinute,up/60%60);provider.set(BindingId::AppUptimeSecond,up%60);
+        }
     }
     if(screen==ScreenKind::Play){constexpr std::array<const wchar_t*,4> names{L"BASIC",L"EASY",L"NORMAL",L"HARD"};provider.setWide(BindingId::PlayJudgementProfile,names[static_cast<size_t>(gJudgementProfile)]);}
     if(screen==ScreenKind::Play){

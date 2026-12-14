@@ -180,7 +180,9 @@ struct Limits {
     std::uint64_t archiveBytes = 64ull << 20, totalBytes = 128ull << 20;
     std::uint32_t fileBytes = 16u << 20, jsonBytes = 1u << 20;
     std::uint32_t files = 1024, compressionRatio = 200;
-    std::uint32_t imageDimension = 8192, imagePixels = 16u << 20;
+    // 16384: a beatoraja effect strip may be one long row (Rmz-skin bombs, 9600 x 450). The pixel count limit is
+    // unchanged, and an image the GPU cannot hold is skipped when drawn.
+    std::uint32_t imageDimension = 16384, imagePixels = 16u << 20;
     std::uint64_t totalDecodedImageBytes = 256ull << 20;
     std::uint32_t jsonDepth = 64, jsonNodes = 100000, elements = 4096;
 };

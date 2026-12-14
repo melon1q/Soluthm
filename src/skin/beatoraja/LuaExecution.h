@@ -14,7 +14,8 @@ inline constexpr std::array beatorajaTimerIds{40,41,46,42,44,240,243,446,
     250,251,252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,
     270,271,272,273,274,275,276,277,278,279,280,281,282,283,284,285,286,287,288,289,
     2,3,47,48,140,141,143,1,10,11,12,13,14,21,22,23,24,25,26,31,32,33,34,35,36,
-    172,173,174}; // internet ranking request: begun, answered, failed
+    172,173,174, // internet ranking request: begun, answered, failed
+    348,349,350}; // play: the score reached A, AA, AAA (6/9, 7/9, 8/9 of all notes)
 // Timer id -> index into beatorajaTimerIds (-1 when unknown); the first occurrence wins, as std::find did.
 inline constexpr int beatorajaTimerIdLimit=447;
 inline constexpr auto beatorajaTimerIndices=[]{

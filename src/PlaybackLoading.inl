@@ -27,6 +27,7 @@ void indexLaneNotes(const bms::Chart& chart) {
 }
 
 bool prepareSelectedChartData(bool deferred=false) {
+    gPlayArtworkStale=true;
     if(gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::PreparingPlay)return false;
     if(!bms::gameplayModeAllowed(gLoadResult.chart)){
         const auto reason=bms::gameplayModeBlockReason(gLoadResult.chart);

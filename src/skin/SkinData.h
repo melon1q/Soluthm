@@ -59,6 +59,8 @@ enum class BindingId : std::uint8_t {
     // beatoraja 374/375 and 376/377: mean timing error of this play in ms (+ late) and its standard deviation,
     // whole part and two decimals.
     PlayTimingMean, PlayTimingMeanDecimal, PlayTimingDeviation, PlayTimingDeviationDecimal,
+    // beatoraja 368 the chart's TOTAL, 20 frames per second, 27-29 how long Soluthm has been running.
+    PlayChartTotal, PlayFps, AppUptimeHour, AppUptimeMinute, AppUptimeSecond,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

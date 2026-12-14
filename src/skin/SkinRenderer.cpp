@@ -938,6 +938,8 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             if(atlas.resource.empty())return {};
             if(const auto found=atlasTextures.find(atlas.resource);found!=atlasTextures.end())return found->second;
             const auto& r=package->resources.at(atlas.resource);
+            // Larger than this GPU's biggest texture (the loader allows up to 16384 px): not drawn.
+            if(r.width>target->GetMaximumBitmapSize()||r.height>target->GetMaximumBitmapSize())return {};
             const auto bytes=std::uint64_t(r.width)*r.height*4;
             if(bytes>limits_.totalDecodedImageBytes-next->stats.bitmapBytes)
                 detail::fail(ErrorCode::LimitExceeded,r.path,"Atlas bitmap budget exceeded");
@@ -1050,6 +1052,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 next->layers.push_back(std::move(layer));continue;
             }
             const auto& r=package->resources.at(e.resource);
+            if(r.width>target->GetMaximumBitmapSize()||r.height>target->GetMaximumBitmapSize())continue; // see atlasBitmap
             (void)getPixels(r);
             const auto found=std::find_if(decoded.begin(),decoded.end(),[&](const auto& d){return d.encoded==r.bytes||*d.encoded==*r.bytes;});
             const auto index=std::size_t(found-decoded.begin());
