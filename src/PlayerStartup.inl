@@ -193,6 +193,9 @@ int runPlayer(HINSTANCE instance, int show) {
     const int exitCode = runPlayerLoop();
     DeleteObject(cls.hbrBackground);
     gBgaRaster.reset();
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gBeatorajaSelectMedia.waitForArtwork();
+#endif
     if (gGdiPlusToken) Gdiplus::GdiplusShutdown(gGdiPlusToken);
     MFShutdown();
     if (gTimerResolutionRequested) timeEndPeriod(1);

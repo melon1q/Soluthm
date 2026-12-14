@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <tuple>
+#include <list>
 #include <limits>
 #include <zlib.h>
 
@@ -552,6 +553,47 @@ struct SkinRenderer::Impl {
     double judgementOffset{}, anchorX{}, anchorY{}, anchorWidth{}, anchorHeight{};
     std::vector<BindingDiagnostic> diagnostics;
     TextRasterCache textCache,maskCache;
+    // The texture is immutable and the geometry is relative to the song list slot.
+    struct SongTitleKey {
+        std::string text;
+        HFONT systemFont{};
+        const BitmapFont* bitmapFont{};
+        double bitmapFontSize{};
+        COLORREF color{};
+        double width{},height{};
+        TextAlign align{};
+        TextVerticalAlign verticalAlign{};
+        bool clip{},marquee{};
+        bool operator==(const SongTitleKey&) const = default;
+    };
+    struct SongTitleTexture {
+        SongTitleKey key;
+        ComPtr<ID2D1Bitmap> bitmap;
+        D2D1_RECT_F source{};
+        SkinRect destination;
+        double overflow{};
+        std::uint64_t bytes{};
+    };
+    std::list<SongTitleTexture> songTitleTextures;
+    std::uint64_t songTitleTextureBytes{};
+
+    void rememberSongTitle(SongTitleKey key,const Layer& layer,const Limits& limits) {
+        constexpr std::uint64_t maxBytes=8*1024*1024;
+        constexpr std::size_t maxEntries=256;
+        const auto budget=std::min<std::uint64_t>(maxBytes,limits.totalDecodedImageBytes-stats.bitmapBytes);
+        if(layer.bitmapBytes>budget||!layer.bitmap)return;
+        while(!songTitleTextures.empty()&&(songTitleTextures.size()>=maxEntries||
+            songTitleTextureBytes+layer.bitmapBytes>budget)){
+            songTitleTextureBytes-=songTitleTextures.back().bytes;
+            songTitleTextures.pop_back();
+        }
+        auto destination=layer.destination;
+        destination.x-=layer.element.x;
+        destination.y-=layer.element.y;
+        songTitleTextures.push_front({std::move(key),layer.bitmap,layer.source,destination,layer.overflow,layer.bitmapBytes});
+        songTitleTextureBytes+=layer.bitmapBytes;
+    }
+
     BitmapFontCache bitmapFonts;
     ComPtr<ID2D1SolidColorBrush> textBrush;
     // beatoraja play skins: layers placed before the BGA are drawn with the BGA area cut out, because the BGA is
@@ -786,6 +828,33 @@ struct SkinRenderer::Impl {
             if(layer.initialized&&layer.display==scratch&&(layer.rainbowPhase==phase&&(layer.judgementCombo||layer.displayColor==displayColor)))continue;
             layer.displayColor=displayColor;
             layer.rainbowPhase=phase;
+            std::optional<SongTitleKey> titleKey;
+            if(!scratch.empty()&&e.beatoraja&&e.beatoraja->barSlot>=0&&
+                e.beatoraja->barPart==BeatorajaLayer::BarPart::Text&&!layer.judgementCombo){
+                titleKey.emplace(scratch,layer.font->handle,e.beatoraja->bitmapFont.get(),e.beatoraja->bitmapFontSize,
+                    displayColor,e.width,e.height,e.textStyle.align,e.textStyle.verticalAlign,e.textStyle.clip,
+                    e.binding=="song.title");
+                const auto cached=std::find_if(songTitleTextures.begin(),songTitleTextures.end(),
+                    [&](const SongTitleTexture& texture){return texture.key==*titleKey;});
+                if(cached!=songTitleTextures.end()&&
+                    stats.bitmapBytes-layer.bitmapBytes+cached->bytes<=limits.totalDecodedImageBytes){
+                    stats.bitmapBytes=stats.bitmapBytes-layer.bitmapBytes+cached->bytes;
+                    layer.bitmapBytes=cached->bytes;
+                    layer.bitmap=cached->bitmap;
+                    layer.source=cached->source;
+                    layer.destination=cached->destination;
+                    layer.destination.x+=e.x;
+                    layer.destination.y+=e.y;
+                    layer.overflow=cached->overflow;
+                    layer.marqueeStart=std::chrono::steady_clock::now();
+                    layer.display.assign(scratch);
+                    layer.initialized=true;
+                    ++stats.textChanges;
+                    contentChanged(layer);
+                    songTitleTextures.splice(songTitleTextures.begin(),songTitleTextures,cached);
+                    continue;
+                }
+            }
             const int count=scratch.empty()?0:MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),nullptr,0);
             if(!scratch.empty()&&!count)detail::fail(ErrorCode::InvalidModel,e.id,"Invalid UTF-8 snapshot value");
             if(count>4096)detail::fail(ErrorCode::LimitExceeded,e.id,"Snapshot text too long");
@@ -799,7 +868,7 @@ struct SkinRenderer::Impl {
                     const auto bytes=std::uint64_t(w)*h*4;
                     if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");
                     const auto existing=layer.bitmap?layer.bitmap->GetPixelSize():D2D1::SizeU(0,0);
-                    if(existing.width==UINT(w)&&existing.height==UINT(h))
+                    if(!titleKey&&existing.width==UINT(w)&&existing.height==UINT(h))
                         check(layer.bitmap->CopyFromMemory(nullptr,pixels.data(),UINT(w)*4),e.id,"Cannot update text bitmap");
                     else {
                         ComPtr<ID2D1Bitmap> next;
@@ -817,6 +886,7 @@ struct SkinRenderer::Impl {
                     layer.destination={e.x+dx,e.y+dy,dw,dh};
                     layer.source=D2D1::RectF(0,0,float(w),float(h));
                     ++stats.textLayouts;
+                    if(titleKey)rememberSongTitle(std::move(*titleKey),layer,limits);
                     layer.display.assign(scratch);layer.initialized=true;++stats.textChanges;contentChanged(layer);
                     continue;
                 }
@@ -843,7 +913,7 @@ struct SkinRenderer::Impl {
                     const auto bytes=std::uint64_t(w)*h*4*(layer.judgementCombo?2:1);
                     if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");
                     const auto existing=layer.bitmap?layer.bitmap->GetPixelSize():D2D1::SizeU(0,0);
-                    if(existing.width==static_cast<UINT>(w)&&existing.height==static_cast<UINT>(h)) {
+                    if(!titleKey&&existing.width==static_cast<UINT>(w)&&existing.height==static_cast<UINT>(h)) {
                         check(layer.bitmap->CopyFromMemory(nullptr,pixels,static_cast<UINT>(w)*4),e.id,"Cannot update text bitmap");
                     } else {
                         ComPtr<ID2D1Bitmap> next;
@@ -878,6 +948,7 @@ struct SkinRenderer::Impl {
                 }
                 ++stats.textLayouts;
             }
+            if(titleKey)rememberSongTitle(std::move(*titleKey),layer,limits);
             layer.display.assign(scratch);layer.initialized=true;++stats.textChanges;contentChanged(layer);
         }
         conditionsReady=true;
