@@ -1405,7 +1405,10 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
         if(textClip){
             const double clipScale=layer.judgementCombo?1:as;
-            t->PushAxisAlignedClip(rect({e.x+ax+dw*(1-clipScale)/2,e.y+ay+dh*(1-clipScale)/2,dw*clipScale,dh*clipScale}),D2D1_ANTIALIAS_MODE_ALIASED);
+            // beatoraja's overflow only limits the width: letters taller than the box (the font draws from the
+            // capital line, so l, [ and accents reach above it) are not cut at the top or bottom.
+            const double clipY=imported?e.y+ay-dh*2:e.y+ay+dh*(1-clipScale)/2,clipH=imported?dh*5:dh*clipScale;
+            t->PushAxisAlignedClip(rect({e.x+ax+dw*(1-clipScale)/2,clipY,dw*clipScale,clipH}),D2D1_ANTIALIAS_MODE_ALIASED);
         }
         if(hideClip){
             const auto line=impl_->resolution.height-imported->coverLine+(imported->linkLift?state.lift:0.);
