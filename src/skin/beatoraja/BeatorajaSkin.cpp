@@ -1541,8 +1541,12 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 if (!screen.playfield) note("note set lane count does not match the play type");
                 continue;
             }
-            const auto keyframes = frames(destination[L"dst"]);
+            auto keyframes = frames(destination[L"dst"]);
             if (keyframes.empty()) { note("no dst keyframes"); continue; }
+            // Keyframes at the same time: beatoraja uses the last of them from that time on, so
+            // {time=300,a=0},{time=300,a=255} (Luxez-Flat's option buttons) shows at full alpha, not hidden.
+            for (std::size_t i = keyframes.size(); i-- > 1;)
+                if (keyframes[i - 1].time == keyframes[i].time) keyframes.erase(keyframes.begin() + static_cast<std::ptrdiff_t>(i - 1));
             callbacks.timer=callback(destination[L"timer"]);
             const int timer = integer(destination[L"timer"], 0);
             if (timer!=0&&!supportsTimer(timer)) {
@@ -1891,6 +1895,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             e.rotation=-first.angle-offset.angle;
             visual->linear=integer(destination[L"filter"])!=0;
             visual->blend=integer(destination[L"blend"]);
+            if(const auto& mouse=destination[L"mouseRect"];mouse.type==T::Object)
+                visual->mouseRect=SkinRect{mouse[L"x"].num(0),mouse[L"y"].num(0),mouse[L"w"].num(0),mouse[L"h"].num(0)};
             visual->flipX=first.w<0;visual->flipY=first.h<0;
             constexpr double pivotX[]{.5,0,.5,1,0,.5,1,0,.5,1};
             constexpr double pivotY[]{.5,1,1,1,.5,.5,.5,0,0,0};

@@ -597,6 +597,20 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
             package.lua->endFrame();
         }
 
+        // Luxez-Flat option buttons: two keyframes at the same time take the last one (fully visible), and a
+        // mouseRect hover highlight keeps its rectangle for the renderer.
+        write(root / L"samekey.json", R"({"type":5,"w":1920,"h":1080,"text":[{"id":"t","constantText":"t"},{"id":"h","constantText":"h"}],
+            "destination":[{"id":"t","loop":300,"dst":[{"time":300,"x":0,"y":0,"w":175,"h":45,"a":0},{"time":300,"a":255}]},
+                           {"id":"h","dst":[{"x":0,"y":0,"w":175,"h":45}],"mouseRect":{"x":0,"y":5,"w":175,"h":40}}]})");
+        const auto sameKey=beatoraja::convert(root / L"samekey.json",{},ScreenKind::Select);
+        check(bool(sameKey.loaded),sameKey.loaded.error?sameKey.loaded.error->message.c_str():"load same-time keyframe fixture");
+        {
+            const auto& elements=sameKey.loaded.package->screens.at(ScreenKind::Select).elements;
+            check(elements.size()==2&&elements[0].opacity==1,"same-time keyframes: the last one wins");
+            const auto& hover=elements[1].beatoraja;
+            check(hover&&hover->mouseRect&&hover->mouseRect->y==5&&hover->mouseRect->height==40,"mouseRect kept");
+        }
+
         // A movie source becomes a "movie" box that the renderer decodes; its image rectangle is ignored.
         write(root / L"movie" / L"bg.mp4", "not decoded by the converter");
         write(root / L"movie" / L"select.json", R"({"type":5,"w":1920,"h":1080,

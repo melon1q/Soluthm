@@ -268,6 +268,11 @@ void SkinApplication::setAnimationPaused(bool paused) noexcept {
     for(auto& r:impl_->renderers)if(r)r->setAnimationPaused(paused);
     impl_->gpu.setAnimationPaused(paused);impl_->invalidateOverlays();
 }
+void SkinApplication::setPointer(float x,float y) noexcept {
+    if(!impl_)return;
+    for(auto& r:impl_->renderers)if(r)r->setPointer(x,y);
+    impl_->gpu.setPointer(x,y);
+}
 void SkinApplication::emit(std::string_view event) noexcept {
     if(!impl_)return;
     if(event=="play.reset")impl_->beatorajaTimers={};

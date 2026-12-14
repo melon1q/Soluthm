@@ -183,7 +183,7 @@ private:
     std::shared_ptr<const BeatorajaSelectList> select_;
     std::shared_ptr<const BeatorajaRecentJudges> recent_;
     std::array<std::optional<std::int64_t>,1165> selectNumbers_{};
-    std::array<std::string,27> selectTexts_;
+    std::array<std::string,45> selectTexts_; // see beatorajaSelectTextSlot
     std::array<std::optional<int>,401> selectEvents_{};
     std::shared_ptr<const IrRankingView> ir_;
 };

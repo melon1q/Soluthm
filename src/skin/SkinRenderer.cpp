@@ -299,6 +299,7 @@ struct SkinRenderer::Impl {
         return screen==ScreenKind::Play&&(gear.mode==0?layer.element.afterPlayfield.value_or(native):native);
     }
     void contentChanged(const Layer& layer) noexcept {contentRevisions[foreground(layer)]=++revision;}
+    float pointerX=-1,pointerY=-1; // window pixels, for beatoraja mouseRect
     bool drawBackdropBlend(const D2D1_RECT_F& crop,const D2D1::Matrix3x2F& placement,
                            D2D1_INTERPOLATION_MODE filter,int blend) const noexcept {
         if(!blendEffect)return false;
@@ -1378,6 +1379,19 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             }
         }
         if(layer.judgementCombo&&!layer.hud)as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
+        if(imported&&imported->mouseRect){
+            // beatoraja draws a mouseRect object only while the pointer is inside it, measured from the bottom-left
+            // of the region the object is drawn at now (after animation), y up.
+            if(impl_->pointerX<0)continue;
+            const auto& m=*imported->mouseRect;
+            const auto at=D2D1::Point2F(float(e.x+dw*imported->pivotX),float(e.y+dh*imported->pivotY));
+            D2D1::Matrix3x2F inverse=D2D1::Matrix3x2F::Scale(float(as),float(as),at)*D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),at)*
+                D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base**D2D1::Matrix3x2F::ReinterpretBaseType(&old);
+            if(!D2D1InvertMatrix(&inverse))continue;
+            const auto p=inverse.TransformPoint(D2D1::Point2F(impl_->pointerX,impl_->pointerY));
+            const double left=e.x+m.x,top=e.y+dh-m.y-m.height;
+            if(!(p.x>=left&&p.x<left+m.width&&p.y>=top&&p.y<top+m.height))continue;
+        }
         if(cover){
             // The cover clip is the layer's own window rectangle: it moves with the layer's animated offset, so
             // full-screen art that slides in from off screen (beatoraja option panels) is not clipped away.
@@ -1510,6 +1524,14 @@ void SkinRenderer::setBeatorajaTimerAges(const BeatorajaTimerAges& ages) noexcep
     impl_->beatorajaTimerAges=ages;
 }
 void SkinRenderer::setAnimationPaused(bool paused) noexcept {if(impl_)impl_->setAnimPaused(paused);}
+void SkinRenderer::setPointer(float x,float y) noexcept {
+    if(!impl_)return;
+    if(!std::isfinite(x)||!std::isfinite(y)||x<0||y<0)x=y=-1;
+    if(impl_->pointerX==x&&impl_->pointerY==y)return;
+    impl_->pointerX=x;impl_->pointerY=y;
+    // Hover objects depend on the pointer, not on the skin data: redraw them when it moves.
+    for(const auto& layer:impl_->layers)if(layer.element.beatoraja&&layer.element.beatoraja->mouseRect)impl_->contentChanged(layer);
+}
 void SkinRenderer::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinRenderer::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;}}
 void SkinRenderer::setJudgementOffset(double offset) noexcept {if(impl_)impl_->judgementOffset=offset;}

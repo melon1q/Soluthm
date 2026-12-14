@@ -725,13 +725,20 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
         // beatoraja's 75 is an OFF / ON switch; SUGGEST and REALTIME both show as ON.
         std::pair{74,gTimingOffsets.judgeMs},std::pair{75,int(gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off)},
         std::pair{330,int(state.cover>0)},std::pair{331,int(state.lift<0)},std::pair{332,int(state.hidden>0)},
-        std::pair{302,int(gHiSpeedFix==bms::HiSpeedFix::Constant)},std::pair{400,int(gHiSpeedFix==bms::HiSpeedFix::Constant)}})
+        std::pair{302,int(gHiSpeedFix==bms::HiSpeedFix::Constant)},std::pair{400,int(gHiSpeedFix==bms::HiSpeedFix::Constant)},
+        // Assist options and BMZ EXTRA MODE (350 EX NOTE, 353 EX LONG NOTE) Soluthm does not have: shown as OFF.
+        std::pair{301,0},std::pair{303,0},std::pair{304,0},std::pair{305,0},std::pair{306,0},std::pair{307,0},
+        std::pair{350,0},std::pair{353,0}})
         data.setBeatorajaSelectEventIndex(id,value);
     const auto speed=static_cast<std::int64_t>(std::lround(gNoteSpeed*100));
     data.setBeatorajaSelectNumber(10,speed);
     data.setBeatorajaSelectNumber(12,gTimingOffsets.judgeMs);
     data.setBeatorajaSelectNumber(310,speed/100);
     data.setBeatorajaSelectNumber(311,speed%100);
+    // HI-SPEED ADJUST (312 duration ms, 313 green number) is the FLOATING green target; green counts tenths of a
+    // 60 Hz frame, so duration = green / 0.6 ms. Without FLOATING there is no target: 0, as before.
+    data.setBeatorajaSelectNumber(312,gGreenTarget>0?std::lround(gGreenTarget/0.6):0);
+    data.setBeatorajaSelectNumber(313,gGreenTarget);
     for(std::size_t channel=0;channel<lr2VolumeChannels.size();++channel)
         data.setBeatorajaRate(static_cast<R>(int(R::MasterVolume)+channel),gVolumes[lr2VolumeChannels[channel]]/100.);
     data.setBeatorajaSelectText(30,gSongSearch);
@@ -744,6 +751,15 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     soluthm::skin::lr2::SelectFrame labels;
     labels.targetKind=static_cast<int>(gTargetKind);
     data.setBeatorajaSelectText(3,labels.optionText(1));
+    // The target list as a wheel around the current target (Luxez-Flat PLAY OPTION): 201-209 above it, nearest
+    // last, and 210-218 below it, nearest first. The list wraps, as button 77 cycles through it, but stops
+    // before it would show the current target again; the rest stay blank.
+    for(int offset=1;offset<bms::targetKindCount&&offset<=9;++offset)
+        for(const int side:{-1,1}) {
+            soluthm::skin::lr2::SelectFrame neighbour;
+            neighbour.targetKind=((static_cast<int>(gTargetKind)+side*offset)%bms::targetKindCount+bms::targetKindCount)%bms::targetKindCount;
+            data.setBeatorajaSelectText(side<0?210-offset:209+offset,neighbour.optionText(1));
+        }
     const auto& totals=gPlayRecordStore.totals();
     data.setBeatorajaSelectNumber(30,totals.playCount);
     data.setBeatorajaSelectNumber(31,totals.clearCount);
@@ -830,6 +846,7 @@ bool presentBeatorajaSelect(int width,int height) {
     if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
     auto* target=gCompositionPresenter.renderTarget();
     if(!captureSoluthmSkinData(gBeatorajaSelectData))return false;
+    setBeatorajaSkinPointer(gBeatorajaSelectSkin);
 
     const auto [slots,center]=gBeatorajaSelectSkin.beatorajaSongBars();
     BeatorajaPlayState state;

@@ -100,6 +100,9 @@ struct BeatorajaLayer {
     // An image whose source is a movie (boxMode "movie", fill 3): the renderer decodes it off the drawing thread
     // and draws the whole frame, looping from the screen's start, as beatoraja's movie images do.
     std::filesystem::path video;
+    // beatoraja mouseRect: the object is drawn only while the pointer is inside this rectangle, given as the
+    // skin wrote it (x, y from the drawn region's bottom-left, y up, design units).
+    std::optional<SkinRect> mouseRect;
 };
 // Optional combined HUD style. Resource IDs resolve only inside the package.
 struct SkinHudStyle {

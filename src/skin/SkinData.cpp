@@ -356,7 +356,7 @@ bool beatorajaSelectNumberRef(int ref) noexcept {
     return (ref>=30&&ref<=37)||(ref>=45&&ref<=49)||(ref>=71&&ref<=78)||
         (ref>=90&&ref<=92)||(ref>=101&&ref<=106)||(ref>=110&&ref<=114)||
         (ref>=320&&ref<=330)||(ref>=350&&ref<=354)||
-        ref==10||ref==12||ref==300||ref==310||ref==311||ref==368||ref==370||
+        ref==10||ref==12||ref==300||ref==310||ref==311||ref==312||ref==313||ref==368||ref==370||
         ref==1163||ref==1164;
 }
 int beatorajaSelectTextSlot(int ref) noexcept {
@@ -364,6 +364,8 @@ int beatorajaSelectTextSlot(int ref) noexcept {
     // Skin select (type 9): 50 skin name, 100-105 custom option names, 110-115 their values.
     if(ref>=100&&ref<=105)return 14+ref-100;
     if(ref>=110&&ref<=115)return 20+ref-110;
+    // Target list around the current target (text 3): 201-209 the 9th..1st previous, 210-218 the 1st..9th next.
+    if(ref>=201&&ref<=218)return 27+ref-201;
     switch(ref){case 3:return 10;case 30:return 11;case 1000:return 12;case 50:return 13;
     case beatorajaBmzSelectModeText:return 26;default:return -1;}
 }

@@ -108,6 +108,12 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 - Luxez-Flat에서 SETTINGS를 누르면 설정 창이 열리고 닫기 버튼으로 닫힌다(오프스크린 렌더로 확인).
 - Q·W·5 옵션 패널(PLAY / ASSIST / DETAIL OPTION)의 배경 이미지가 x=-1920에서 미끄러져 들어온다. 이전에는 화면 전체 크기 요소의 클립이 처음 위치(화면 밖)에 고정돼 있어 패널 이미지가 잘려 사라졌다. 지금은 클립이 애니메이션 이동을 따라간다.
 
+**옵션 패널 (Q·W·5)**
+- PLAY OPTION의 TARGET SCORE 목록: 텍스트 3이 현재 목표, 201~209가 그 위(가까운 것이 아래), 210~218이 그 아래다. Soluthm 목표 6가지(MY BEST, RANK AAA/AA/A, DEFAULT, OFF)를 버튼 77처럼 돌려 가며 채우고, 한 바퀴를 넘는 칸은 비운다.
+- ASSIST OPTION의 301·303~307(EXPAND JUDGE, JUDGE AREA, LEGACY NOTE, MARK NOTE, BPM GUIDE, NO MINE)과 BMZ EXTRA MODE 350(EX NOTE)·353(EX LONG NOTE)은 Soluthm에 없는 옵션이라 OFF로 보인다. 누르면 바뀌지 않는다. 302(REGUL SPEED)는 하이스피드 고정 CONSTANT를 따르며 누르면 바뀐다.
+- DETAIL OPTION의 HI-SPEED ADJUST(312 표시 시간 ms, 313 녹색 숫자)는 FLOATING 녹색 목표값을 보여 준다. FLOATING이 꺼져 있으면 목표가 없어 이전처럼 0이다(하단 바의 HI-SPEED 칸도 같은 값을 쓴다). 판정 타이밍(12), GAS(78)·GAS 하한(341), BGA(72), 판정 자동 조정(75)은 기존처럼 실제 설정을 보여 준다.
+- EX NOTE·EX LONG NOTE·GAS 하한 버튼이 비어 보이던 원인은 두 가지였다. 같은 시각의 키프레임 두 개(`a=0` 뒤 `a=255`) 중 처음 것을 써서 투명했고, `mouseRect` 강조 사각형이 늘 위에 그려졌다.
+
 **미지원**
 - BMZ 상세 옵션 메뉴(`bmz.get_option("bmz_detail_menu")`): BMZ 설정값이 없으므로 기본값 "0"으로 꺼진 채 둔다.
 

@@ -56,6 +56,8 @@ public:
     void setBeatorajaTimerAges(const BeatorajaTimerAges& ages) noexcept;
     // Freezes/resumes the animation clock (game pause). Keyframe tracks keep their progress.
     void setAnimationPaused(bool paused) noexcept;
+    // Pointer in window pixels for beatoraja mouseRect objects; a negative coordinate means none.
+    void setPointer(float x,float y) noexcept;
     void setGearState(const SkinGearState& state) noexcept;
     bool animating(bool foregroundOnly=false,bool skipForeground=false) const noexcept;
     std::size_t contentRevision(bool foregroundOnly,bool skipForeground) const noexcept;
