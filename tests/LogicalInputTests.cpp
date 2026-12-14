@@ -43,7 +43,7 @@ int main() {
             require(r.wait(500).empty(), "releasing START stops the repeat");
             r.release(Button::K1);
             require(r.press(Button::Select) == Commands{{Action::Panel, 2}}, "select panel");
-            require(r.press(Button::K1).empty(), "SELECT alone has no actions");
+            require(r.press(Button::K1) == Commands{{Action::Assist, 1}}, "SELECT + 1: assist option");
             r.release(Button::K1);
             require(r.press(Button::Start) == Commands{{Action::Panel, 3}}, "both panel");
             require(r.press(Button::K1) == Commands{{Action::Bga}}, "both + 1");

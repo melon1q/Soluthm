@@ -110,7 +110,11 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 
 **옵션 패널 (Q·W·5)**
 - PLAY OPTION의 TARGET SCORE 목록: 텍스트 3이 현재 목표, 201~209가 그 위(가까운 것이 아래), 210~218이 그 아래다. Soluthm 목표 6가지(MY BEST, RANK AAA/AA/A, DEFAULT, OFF)를 버튼 77처럼 돌려 가며 채우고, 한 바퀴를 넘는 칸은 비운다.
-- ASSIST OPTION의 301·303~307(EXPAND JUDGE, JUDGE AREA, LEGACY NOTE, MARK NOTE, BPM GUIDE, NO MINE)과 BMZ EXTRA MODE 350(EX NOTE)·353(EX LONG NOTE)은 Soluthm에 없는 옵션이라 OFF로 보인다. 누르면 바뀌지 않는다. 302(REGUL SPEED)는 하이스피드 고정 CONSTANT를 따르며 누르면 바뀐다.
+- ASSIST OPTION(SELECT를 누른 채 건반 1~7, 또는 `act` 클릭)은 Soluthm 설정과 연결된다.
+  - 302 REGUL SPEED → 하이스피드 고정 CONSTANT, 304 LEGACY NOTE → 플레이 도구의 LEGACY, 305 MARK NOTE → 처리한 노트 표시, 306 BPM GUIDE → BPM 가이드, 307 NO MINE → 플레이 도구의 지뢰 없음. 표시(OFF/ON)와 전환 모두 실제 설정을 쓰고 저장한다. LEGACY·NO MINE을 바꾸면 LN 모드를 바꿀 때처럼 기록 목록을 다시 읽는다.
+  - 301 EXPAND JUDGE, 303 JUDGE AREA, BMZ EXTRA MODE 350(EX NOTE)·353(EX LONG NOTE)은 Soluthm에 없는 옵션이라 OFF로 보이고, 눌러도 상태 표시줄에 안내만 나온다.
+- DETAIL OPTION 건반(START+SELECT): 1 BGA, 2 GAS(새로 연결), 3 판정 자동 조정, 4/6 HI-SPEED ADJUST(새로 연결, FLOATING 녹색 목표 ∓1, FLOATING이 꺼져 있으면 안내만), 5/7 판정 타이밍.
+- SELECT 단독 + 건반, START+SELECT + 2/4/6은 beatoraja 선곡 스킨에서만 동작한다. LR2 선곡 스킨에서는 이전처럼 아무 동작도 하지 않는다.
 - DETAIL OPTION의 HI-SPEED ADJUST(312 표시 시간 ms, 313 녹색 숫자)는 FLOATING 녹색 목표값을 보여 준다. FLOATING이 꺼져 있으면 목표가 없어 이전처럼 0이다(하단 바의 HI-SPEED 칸도 같은 값을 쓴다). 판정 타이밍(12), GAS(78)·GAS 하한(341), BGA(72), 판정 자동 조정(75)은 기존처럼 실제 설정을 보여 준다.
 - EX NOTE·EX LONG NOTE·GAS 하한 버튼이 비어 보이던 원인은 두 가지였다. 같은 시각의 키프레임 두 개(`a=0` 뒤 `a=255`) 중 처음 것을 써서 투명했고, `mouseRect` 강조 사각형이 늘 위에 그려졌다.
 
