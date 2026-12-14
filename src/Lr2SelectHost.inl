@@ -272,7 +272,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         frame.song.numbers.minBpm = summary.minBpm;
         frame.song.numbers.maxBpm = summary.maxBpm;
         frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
-        frame.hasReplay=replayStore().exists(chartRecordId(chart).key);
+        frame.hasReplay=replayStore().hasCachedReplay(chartRecordId(chart).key);
         frame.favorite=isFavoriteChart(chart);
         frame.ignored=isIgnoredChart(chart);
         if(const auto* record=playRecordForChart(index)) {
@@ -1002,6 +1002,7 @@ bool presentBeatorajaSelect(int width,int height) {
     gCompositionPresenter.setDirectComposition(true);
     gCompositionPresenter.setVsync(gTargetFps==vsyncFps);
     if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
+    if(!gCompositionPresenter.canBeginHybridFrame())return true;
     auto* target=gCompositionPresenter.renderTarget();
     if(!captureSoluthmSkinData(gBeatorajaSelectData))return false;
     setBeatorajaSkinPointer(gBeatorajaSelectSkin);
@@ -1027,7 +1028,7 @@ bool presentBeatorajaSelect(int width,int height) {
         const auto& summary=lr2ChartSummary(static_cast<std::size_t>(index));
         state.longNotes=summary.hasLongNotes;
         state.bpmChange=summary.minBpm!=summary.maxBpm;
-        const auto replays=replayStore().availableSlots(chartRecordId(chart).key);
+        const auto replays=replayStore().cachedSlots(chartRecordId(chart).key);
         state.replay=replays[0];state.secondReplay=replays[1];state.thirdReplay=replays[2];state.fourthReplay=replays[3];
         // A slot this chart has not filled shows what would be watched instead: the latest play.
         const int replaySlot=static_cast<int>(gSelectReplaySlot);

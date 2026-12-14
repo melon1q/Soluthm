@@ -1231,7 +1231,8 @@ void setStatus(const std::wstring& text) {
 }
 void updateSelection();
 void updateBrowseMedia();
-void stopBrowseMedia();
+void stopBrowseMedia(bool deferPreviewStop = false);
+bool songListMoving();
 std::filesystem::path executableFolder();
 void openSettings();
 void restartSongInformationEntrance();
@@ -2303,8 +2304,8 @@ int selectedPreviewIndex() {
     return song?static_cast<int>(song->preview):index;
 }
 
-void stopBrowseMedia() {
-    gSongPreview.reset();
+void stopBrowseMedia(bool deferPreviewStop) {
+    gSongPreview.reset(deferPreviewStop);
     gBrowseBackdrop.reset();
     gBrowseMediaKey.clear();
     gBrowseAudioKey.clear();
@@ -2320,13 +2321,15 @@ void updateBrowseMedia() {
         L"|" + (gSongPreviewEnabled ? L"1" : L"0");
     if (key != gBrowseMediaKey) {
         if (!gBrowseAudioError.empty()) setStatus(L"");
-        stopBrowseMedia(); gBrowseMediaKey = key;
+        stopBrowseMedia(true); gBrowseMediaKey = key;
         gBrowseSelectedAt = std::chrono::steady_clock::now();
     }
 }
 
 void tickBrowseMedia() {
-    if(!gSettingsWindow&&!gPlaying&&!gLoading&&gSongIndexWorker.hasPending())PostMessageW(gWindow,WM_LIBRARY_INDEX,0,0);
+    if (!gSettingsWindow && !songListMoving() && gSongIndexWorker.hasPending())
+        PostMessageW(gWindow, WM_LIBRARY_INDEX, 0, 0);
+    if (gReplayStore.pollDisplaySlots()) updateSelection();
     updateBrowseMedia();
     // Debounce rapid navigation; do not decode all the songs passed by the cursor.
     const int index = selectedPreviewIndex();
@@ -2424,7 +2427,10 @@ void updateSelection() {
         InvalidateRect(gWindow, nullptr, FALSE);
         return;
     }
-    setText(gInfo, replayStore().exists(chartRecordId(gCharts[static_cast<size_t>(index)]).key) ?
+    auto& store = replayStore();
+    const auto key = chartRecordId(gCharts[static_cast<size_t>(index)]).key;
+    store.requestDisplaySlots(key);
+    setText(gInfo, store.hasCachedReplay(key) ?
         L"리플레이 보기: 7번 건반 · 최고 기록/최근 플레이 전환: 6번 건반" : L"");
     InvalidateRect(gList, nullptr, FALSE);
     InvalidateRect(gWindow, nullptr, FALSE);

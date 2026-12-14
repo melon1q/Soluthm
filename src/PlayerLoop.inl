@@ -201,9 +201,14 @@ int runPlayerLoop() {
             MsgWaitForMultipleObjectsEx(0,nullptr,transitionWaitMilliseconds(),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
 #endif
         } else {
-            const bool hasPeriodicBrowseWork = gSongPreviewEnabled || selectSceneAnimating() ||
+            const bool hasFrameDrivenBrowseWork = gSongPreviewEnabled || selectSceneAnimating() ||
                 (!gPlaying && !gShowingResult && !gLoading && songListMoving());
-            DWORD waitMs = hasPeriodicBrowseWork ? std::min<DWORD>(33, gSelectFrameClock.waitMilliseconds(SelectFrameClock::Clock::now())) :
+            const bool browseWorkerPending = !gLoading && !gShowingResult &&
+                (gSongPreview.retiring() || gReplayStore.hasPendingDisplaySlots() ||
+                 (!gSettingsWindow && gSongIndexWorker.hasPending()));
+            const bool hasPeriodicBrowseWork = hasFrameDrivenBrowseWork || browseWorkerPending;
+            DWORD waitMs = hasFrameDrivenBrowseWork ? std::min<DWORD>(33, gSelectFrameClock.waitMilliseconds(SelectFrameClock::Clock::now())) :
+                browseWorkerPending ? 33 :
                 gShowResourceUsage ? 500 : INFINITE;
             if (gControls.pending()) waitMs = std::min<DWORD>(waitMs, 10); // a held option button repeats
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);

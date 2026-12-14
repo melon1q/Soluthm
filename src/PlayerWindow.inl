@@ -175,7 +175,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if(gSettingsWindow&&gSongIndexWorker.hasPending()){
             gLibraryIndexStatus=L"라이브러리 확인 완료 · 설정을 닫으면 목록에 반영됩니다.";syncLibrarySettings();return 0;
         }
-        if(gPlaying||gShowingResult||gLoading||gSettingsWindow)return 0;
+        if(gPlaying||gShowingResult||gLoading||gSettingsWindow||songListMoving())return 0;
         auto update=gSongIndexWorker.take();if(!update)return 0;
         if(!update->complete){gLibraryIndexStatus=update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;}
         const int oldIndex=selectedIndex();const auto selected=oldIndex>=0&&oldIndex<int(gCharts.size())?gCharts[size_t(oldIndex)].path:std::filesystem::path{};

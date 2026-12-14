@@ -113,7 +113,7 @@ struct SelectionGroup {
 pub struct BmsSongSelectionModel {
     snapshot: BmsSongSelectionSnapshot,
     groups: Vec<SelectionGroup>,
-    selected_directory: Option<String>,
+    selected_group: Option<usize>,
     sort_descending: bool,
 }
 
@@ -362,6 +362,11 @@ fn build_groups(charts: &[ChartSummary], descending: bool) -> Vec<SelectionGroup
         });
     }
 
+    sort_groups(&mut groups, descending);
+    groups
+}
+
+fn sort_groups(groups: &mut [SelectionGroup], descending: bool) {
     groups.sort_by(|left, right| {
         let order = left
             .title_group
@@ -372,22 +377,19 @@ fn build_groups(charts: &[ChartSummary], descending: bool) -> Vec<SelectionGroup
             .then_with(|| compare_text(&left.directory, &right.directory, 2));
         if descending { order.reverse() } else { order }
     });
-    groups
 }
 
-fn selected_group_index(model: &BmsSongSelectionModel) -> Option<usize> {
-    let directory = model.selected_directory.as_ref()?;
-    if directory.is_empty() {
-        return None;
-    }
-    model
-        .groups
-        .iter()
-        .position(|group| group.directory == *directory)
+fn sort_model_groups(model: &mut BmsSongSelectionModel) {
+    let selected_directory = model
+        .selected_group
+        .map(|index| model.groups[index].directory.clone());
+    sort_groups(&mut model.groups, model.sort_descending);
+    model.selected_group = selected_directory
+        .and_then(|directory| model.groups.iter().position(|group| group.directory == directory));
 }
 
 fn selected_chart_index(model: &BmsSongSelectionModel) -> Option<u32> {
-    let group = model.groups.get(selected_group_index(model)?)?;
+    let group = model.groups.get(model.selected_group?)?;
     group.chart_indices.get(group.selected_variant).copied()
 }
 
@@ -396,7 +398,7 @@ fn model_info(model: &BmsSongSelectionModel) -> Result<BmsSongSelectionModelInfo
         generation: model.snapshot.generation,
         sort_descending: u32::from(model.sort_descending),
         group_count: u32::try_from(model.groups.len()).map_err(|_| LENGTH_OVERFLOW)?,
-        selected_group_index: selected_group_index(model)
+        selected_group_index: model.selected_group
             .map(|index| i32::try_from(index).unwrap_or(i32::MAX))
             .unwrap_or(-1),
         selected_chart_index: selected_chart_index(model)
@@ -411,7 +413,7 @@ fn clear_model(model: &mut BmsSongSelectionModel) {
         charts: Vec::new(),
     };
     model.groups.clear();
-    model.selected_directory = None;
+    model.selected_group = None;
 }
 
 fn model_text_field(group: &SelectionGroup, field: u32) -> Result<&str, u32> {
@@ -604,7 +606,7 @@ pub unsafe extern "C" fn bms_song_selection_model_create(
                 charts: Vec::new(),
             },
             groups: Vec::new(),
-            selected_directory: None,
+            selected_group: None,
             sort_descending: false,
         });
         unsafe { out_model.write(Box::into_raw(model)) };
@@ -654,7 +656,7 @@ pub unsafe extern "C" fn bms_song_selection_model_rebuild(
         let groups = build_groups(&snapshot.charts, model.sort_descending);
         model.snapshot = snapshot;
         model.groups = groups;
-        model.selected_directory = None;
+        model.selected_group = None;
         OK
     })
 }
@@ -681,20 +683,7 @@ pub unsafe extern "C" fn bms_song_selection_model_sort(model: *mut BmsSongSelect
     }
     guarded(|| {
         let model = unsafe { &mut *model };
-        model.groups.sort_by(|left, right| {
-            let order = left
-                .title_group
-                .cmp(&right.title_group)
-                .then_with(|| compare_text(&left.title, &right.title, left.title_group))
-                .then_with(|| compare_text(&left.artist, &right.artist, 2))
-                .then_with(|| left.mode.cmp(&right.mode))
-                .then_with(|| compare_text(&left.directory, &right.directory, 2));
-            if model.sort_descending {
-                order.reverse()
-            } else {
-                order
-            }
-        });
+        sort_model_groups(model);
         OK
     })
 }
@@ -711,20 +700,7 @@ pub unsafe extern "C" fn bms_song_selection_model_toggle_sort(
     guarded(|| {
         let model = unsafe { &mut *model };
         model.sort_descending = !model.sort_descending;
-        model.groups.sort_by(|left, right| {
-            let order = left
-                .title_group
-                .cmp(&right.title_group)
-                .then_with(|| compare_text(&left.title, &right.title, left.title_group))
-                .then_with(|| compare_text(&left.artist, &right.artist, 2))
-                .then_with(|| left.mode.cmp(&right.mode))
-                .then_with(|| compare_text(&left.directory, &right.directory, 2));
-            if model.sort_descending {
-                order.reverse()
-            } else {
-                order
-            }
-        });
+        sort_model_groups(model);
         OK
     })
 }
@@ -834,7 +810,7 @@ pub unsafe extern "C" fn bms_song_selection_model_select_group(
             Some(value) => value,
             None => return OK,
         };
-        model.selected_directory = Some(group.directory.clone());
+        model.selected_group = (!group.directory.is_empty()).then_some(index);
         unsafe { out_selected.write(1) };
         OK
     })
@@ -850,7 +826,7 @@ pub unsafe extern "C" fn bms_song_selection_model_clear_selection(
         return INVALID_ARGUMENT;
     }
     guarded(|| {
-        unsafe { &mut *model }.selected_directory = None;
+        unsafe { &mut *model }.selected_group = None;
         OK
     })
 }
@@ -869,7 +845,7 @@ pub unsafe extern "C" fn bms_song_selection_model_cycle_selected_variant(
     unsafe { out_changed.write(0) };
     guarded(|| {
         let model = unsafe { &mut *model };
-        let group_index = match selected_group_index(model) {
+        let group_index = match model.selected_group {
             Some(value) => value,
             None => return OK,
         };

@@ -693,17 +693,23 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     }
     playbackEpoch_ = std::chrono::steady_clock::now();
     deviceLost_ = false;
+    renderWorkerActive_ = true;
     worker_ = std::thread(&AudioEngine::workerLoop, this);
     return true;
 }
 
-void AudioEngine::stop() {
+void AudioEngine::requestStop() noexcept {
     running_ = false;
+    if (stopEvent_) SetEvent(stopEvent_);
+}
+
+void AudioEngine::stop() {
+    requestStop();
     paused_ = false;
     pausedAt_ = {};
     pausedPositionSeconds_ = 0;
-    if (stopEvent_) SetEvent(stopEvent_);
     if (worker_.joinable()) worker_.join();
+    renderWorkerActive_ = false;
     if (audioClient_) { audioClient_->Stop(); audioClient_->Reset(); }
     if (audioClock_) { audioClock_->Release(); audioClock_ = nullptr; }
     if (renderClient_) { renderClient_->Release(); renderClient_ = nullptr; }
@@ -995,4 +1001,5 @@ void AudioEngine::workerLoop() {
     }
     if (task) AvRevertMmThreadCharacteristics(task);
     if (SUCCEEDED(com)) CoUninitialize();
+    renderWorkerActive_ = false;
 }
