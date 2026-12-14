@@ -9,9 +9,12 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     // A replay plays with the assists and trainer it was recorded with, not the current F7 settings.
     const bool noMine=replay?(replay->assists&1)!=0:gNoMine&&!gCourse.running();
     const bool legacy=replay?(replay->assists&2)!=0:gLegacy&&!gCourse.running();
+    const bool expand=replay?(replay->assists&4)!=0:gExpandJudge&&!gCourse.running();
+    const int extraNote=replay?(replay->assists>>3)&3:gCourse.running()?0:gExtraNoteDepth;
+    const auto extraLong=static_cast<bms::ExtraLongNote>(replay?std::min((replay->assists>>5)&7,bms::extraLongNoteCount-1):gCourse.running()?0:gExtraLongNote);
     const bool trainer=replay?replay->trainer!=0:!gTrainer.empty()&&!gCourse.running()&&!gPractice.enabled;
     const auto cache=gNormalizePlay?gSettingsFile.parent_path():std::filesystem::path{};
-    gLoadWorker=std::thread([cache,trainer,noMine,legacy,lnChoice,path,width,height,generation,replay,retry,pitch,dp,loader=gAudio.makeSongLoader()]() mutable {
+    gLoadWorker=std::thread([cache,trainer,noMine,legacy,expand,extraNote,extraLong,lnChoice,path,width,height,generation,replay,retry,pitch,dp,loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
@@ -30,6 +33,13 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
             }
             gPlaybackJob.parseMs=PlaybackLoadJob::elapsed(begin);
             bms::applyAssists(parsed,noMine,legacy);
+            // EX LONG NOTE before EX NOTE, so the sounds EX NOTE moves stay plain notes.
+            const auto longNotes=bms::applyExtraLongNotes(parsed,extraLong,parsed.optionSeed);
+            const int movedSounds=bms::applyExtraNotes(parsed,extraNote);
+            parsed.expandJudge=expand;
+            // As in beatoraja: REMOVE, CN / HCN and moved sounds make the play an assist; ADD LN alone does not.
+            parsed.extraAssist=movedSounds>0||longNotes.removed>0||longNotes.addedCharge>0;
+            parsed.extraChanged=parsed.extraAssist||longNotes.addedLn>0;
             if(trainer&&(parsed.mode!=bms::ChartMode::SevenKey||dp!=bms::DpOption::Off))
                 gPlaybackJob.error=L"TRAINER는 DP 옵션을 끈 7KEY만 지원합니다. F7에서 해제하세요.";
             else if(!bms::gameplayModeAllowed(parsed))gPlaybackJob.error=bms::gameplayModeBlockReason(parsed);

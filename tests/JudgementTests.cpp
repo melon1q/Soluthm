@@ -121,6 +121,47 @@ int main() {
             score.reset(1);
             require(score.emptyPoorCount() == 0, "reset clears empty POOR");
         }
+        { // EXPAND JUDGE: PGREAT / GREAT x4 inside BAD, GOOD at least GREAT, BAD unchanged.
+            using bms::judgeOfficialMilliseconds;
+            require(judgeOfficialMilliseconds(-60, 2, true) == TimingJudgement::PGreat, "expanded official PGREAT");
+            require(judgeOfficialMilliseconds(-60, 2, false) == TimingJudgement::Good, "plain official GOOD");
+            require(judgeOfficialMilliseconds(-170, 2, true) == TimingJudgement::Great, "expanded official GREAT stays inside BAD");
+            require(judgeOfficialMilliseconds(190, 2, true) == TimingJudgement::Bad, "BAD not widened");
+            bms::Chart chart;
+            chart.rank = 2;
+            const auto plain = bms::chartJudgementWindows(chart, 0, JudgementProfile::Normal);
+            chart.expandJudge = true;
+            const auto wide = bms::chartJudgementWindows(chart, 0, JudgementProfile::Normal);
+            require(std::abs(wide.pGreatMs - plain.pGreatMs * 4) < 1e-9 && wide.badMs == plain.badMs, "expanded RANK windows");
+            require(wide.greatMs <= wide.badMs && wide.goodMs >= wide.greatMs, "expanded windows stay ordered");
+        }
+        { // EX NOTE: up to depth BGM sounds a moment become notes on free key lanes, never the scratch.
+            bms::Chart chart;
+            chart.mode = bms::ChartMode::SevenKey;
+            chart.notes = {{1, 1.0, 0, L"0A"}};
+            chart.bgm = {{1.0, L"01"}, {1.0, L"02"}, {2.0, L"03"}};
+            require(bms::applyExtraNotes(chart, 1) == 2, "EX NOTE level 1 moves one sound a moment");
+            require(chart.notes.size() == 3 && chart.bgm.size() == 1 && chart.bgm[0].sampleId == L"02", "the second sound stays BGM");
+            for (const auto& note : chart.notes)
+                require(note.lane >= 1 && note.lane <= 7 && !(note.timeSeconds == 1.0 && note.lane == 1 && note.sampleId != L"0A"),
+                    "moved notes use free key lanes");
+            require(std::is_sorted(chart.notes.begin(), chart.notes.end(), [](const auto& a, const auto& b) { return a.timeSeconds < b.timeSeconds; }),
+                "notes stay in time order");
+        }
+        { // EX LONG NOTE: REMOVE, and ADD up to the chart's next moment when the lane is free then.
+            bms::Chart chart;
+            chart.mode = bms::ChartMode::SevenKey;
+            chart.notes = {{1, 1.0, 0.5, L"01", L"02", bms::LongNoteMode::CN}};
+            require(bms::applyExtraLongNotes(chart, bms::ExtraLongNote::Remove, 1).removed == 1 &&
+                !chart.notes[0].longNote() && chart.notes[0].endSampleId.empty(), "REMOVE makes a plain note");
+            chart.notes = {{1, 1.0, 0, L"01"}, {2, 2.0, 0, L"02"}, {1, 3.0, 0, L"03"}};
+            chart.measureTimes = {1.5};
+            const auto added = bms::applyExtraLongNotes(chart, bms::ExtraLongNote::AddCn, 1);
+            require(added.addedCharge == 2 && std::abs(chart.notes[0].lengthSeconds - 0.5) < 1e-6 &&
+                chart.notes[0].mode == bms::LongNoteMode::CN, "ADD CN ends at the next moment");
+            require(std::abs(chart.notes[1].lengthSeconds - 1.0) < 1e-6 && !chart.notes[2].longNote(),
+                "ADD reaches the next note on another lane; the last note stays plain");
+        }
         std::cout << "JudgementTests: symmetric PGREAT/GREAT/GOOD/BAD/POOR boundaries passed.\n";
         return 0;
     } catch (const std::exception& error) {

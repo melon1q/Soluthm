@@ -41,7 +41,8 @@ bool prepareSelectedChartData(bool deferred=false) {
     gLoadResult.chart.previewDurationSeconds = gCharts[static_cast<size_t>(index)].previewDurationSeconds;
     // What the DP option did to the parsed chart (nothing where it has no use). The entry it replaces is kept.
     gPlayDpOption = bms::dpOptionFromInt(gLoadResult.chart.dpOption);
-    if (gPlayDpOption != bms::DpOption::Off || !ruleSuffix().empty() || gCourse.running()) {
+    if (gPlayDpOption != bms::DpOption::Off || !ruleSuffix().empty() || gCourse.running() || gLoadResult.chart.extraChanged ||
+        gLoadResult.chart.expandJudge) {
         gDpLibraryChart = std::move(gCharts[static_cast<size_t>(index)]);
         gDpLibraryIndex = index;
     }
@@ -118,6 +119,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     // fully parsed chart (a library row may hold metadata only), so it is decided here, before recording starts.
     gPlayBpmGuide = gPractice.enabled || (gBpmGuide && !gCourse.running() && !gNoInputBenchmark);
     gPlayBpmGuideAssist = gPlayBpmGuide && !gPractice.enabled && !gAutoplay && !gReplay && bms::tempoVaries(playingChart);
+    gPlayExtraAssist = !gPractice.enabled && !gAutoplay && !gReplay && (playingChart.expandJudge || playingChart.extraAssist);
     resetReplaySession();
     gPlayhead = gPractice.enabled ? gPractice.playFromSeconds() : 0;
     gBgaEventIndex = 0;

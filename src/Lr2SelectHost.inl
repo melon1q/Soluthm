@@ -726,11 +726,10 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
         std::pair{74,gTimingOffsets.judgeMs},std::pair{75,int(gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off)},
         std::pair{330,int(state.cover>0)},std::pair{331,int(state.lift<0)},std::pair{332,int(state.hidden>0)},
         std::pair{302,int(gHiSpeedFix==bms::HiSpeedFix::Constant)},std::pair{400,int(gHiSpeedFix==bms::HiSpeedFix::Constant)},
-        // ASSIST OPTION: 302 REGUL SPEED is CONSTANT above; 304 LEGACY NOTE, 305 MARK NOTE, 306 BPM GUIDE, 307 NO MINE
-        // are Soluthm's own. 301 EXPAND JUDGE, 303 JUDGE AREA and BMZ EXTRA MODE (350 EX NOTE, 353 EX LONG NOTE)
-        // Soluthm does not have: shown as OFF.
+        // ASSIST OPTION 301-307 (302 REGUL SPEED is CONSTANT above) and BMZ EXTRA MODE 350 EX NOTE (0-3),
+        // 353 EX LONG NOTE (OFF, REMOVE, ADD LN / CN / HCN / ALL); see ExtraModes.h.
         std::pair{304,int(gLegacy)},std::pair{305,int(gMarkProcessedNotes)},std::pair{306,int(gBpmGuide)},std::pair{307,int(gNoMine)},
-        std::pair{301,0},std::pair{303,0},std::pair{350,0},std::pair{353,0}})
+        std::pair{301,int(gExpandJudge)},std::pair{303,int(gJudgeArea)},std::pair{350,gExtraNoteDepth},std::pair{353,gExtraLongNote}})
         data.setBeatorajaSelectEventIndex(id,value);
     const auto speed=static_cast<std::int64_t>(std::lround(gNoteSpeed*100));
     data.setBeatorajaSelectNumber(10,speed);
@@ -1346,6 +1345,14 @@ void toggleBeatorajaPlayTool(const wchar_t* key,bool on) {
     rebuildSongRows(selectedGroupIndex());
 }
 
+// EXPAND JUDGE, JUDGE AREA, EX NOTE and EX LONG NOTE ([PlayTools]); none of them changes which records a chart
+// shows (an assisted play is simply not a record), so the lists stay as they are.
+bool saveBeatorajaExtraTool(const wchar_t* key,int value) {
+    if(WritePrivateProfileStringW(L"PlayTools",key,std::to_wstring(value).c_str(),gSettingsFile.c_str()))return true;
+    setStatus(L"설정 저장 실패");
+    return false;
+}
+
 // HI-SPEED ADJUST keys (both + 4 / 6): the FLOATING green target, 1 per press. Without FLOATING nothing changes.
 void stepBeatorajaDuration(int direction) {
     if(gGreenTarget<=0){setStatus(L"FLOATING(녹색 숫자 고정)이 꺼져 있습니다");return;}
@@ -1361,7 +1368,6 @@ void pressBeatorajaSelectButton(int id,bool forward);
 // ASSIST OPTION keys 1-7 (SELECT held): beatoraja's 301-307 in key order.
 void pressBeatorajaAssistKey(int key) {
     if(key<1||key>7)return;
-    if(key==1||key==3){setStatus(key==1?L"EXPAND JUDGE는 Soluthm에 없는 옵션입니다":L"JUDGE AREA는 Soluthm에 없는 옵션입니다");return;}
     pressBeatorajaSelectButton(300+key,true);
 }
 
@@ -1411,6 +1417,20 @@ void pressBeatorajaSelectButton(int id,bool forward) {
     case 54: // beatoraja: one button over all four
         postSetting(ID_DP_OPTION,(static_cast<int>(gDpOption)+(forward?1:bms::dpOptionCount-1))%bms::dpOptionCount);
         break;
+    case 301:if(saveBeatorajaExtraTool(L"ExpandJudge",!gExpandJudge)){gExpandJudge=!gExpandJudge;setStatus(gExpandJudge?L"EXPAND JUDGE ON (기록되지 않음)":L"EXPAND JUDGE OFF");}break;
+    case 303:if(saveBeatorajaExtraTool(L"JudgeArea",!gJudgeArea)){gJudgeArea=!gJudgeArea;setStatus(gJudgeArea?L"JUDGE AREA ON":L"JUDGE AREA OFF");}break;
+    case 350:{
+        const int next=(gExtraNoteDepth+(forward?1:bms::extraNoteMaxDepth))%(bms::extraNoteMaxDepth+1);
+        if(saveBeatorajaExtraTool(L"ExtraNote",next)){gExtraNoteDepth=next;setStatus(next?L"EX NOTE ADD LEVEL "+std::to_wstring(next)+L" (기록되지 않음)":L"EX NOTE OFF");}
+        break;
+    }
+    case 353:{
+        constexpr const wchar_t* names[]{L"OFF",L"REMOVE LN (기록되지 않음)",L"ADD LN",L"ADD CN (기록되지 않음)",L"ADD HCN (기록되지 않음)",L"ADD ALL (기록되지 않음)"};
+        static_assert(std::size(names)==bms::extraLongNoteCount);
+        const int next=(gExtraLongNote+(forward?1:bms::extraLongNoteCount-1))%bms::extraLongNoteCount;
+        if(saveBeatorajaExtraTool(L"ExtraLongNote",next)){gExtraLongNote=next;setStatus(std::wstring(L"EX LONG NOTE ")+names[next]);}
+        break;
+    }
     case 304:toggleBeatorajaPlayTool(L"Legacy",!gLegacy);setStatus(gLegacy?L"LEGACY NOTE ON":L"LEGACY NOTE OFF");break;
     case 305:postSetting(ID_PROCESSED_NOTE,gMarkProcessedNotes?0:1);break;
     case 306:postSetting(ID_BPM_GUIDE,gBpmGuide?0:1);break;

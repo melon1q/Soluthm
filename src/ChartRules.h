@@ -2,6 +2,7 @@
 #include "BmsParser.h"
 #include "Judgement.h"
 #include "OfficialJudgement.h"
+#include "ExtraModes.h"
 #include "LaneLayout.h"
 #include <algorithm>
 #include <cmath>
@@ -48,13 +49,14 @@ inline JudgementWindows lr2JudgementWindows(const Chart& chart, double time) {
     };
     const double pg=width(&JudgementWindows::pGreatMs);
     const double great=chart.courseJudgeLimit>=2?pg:width(&JudgementWindows::greatMs);
-    return {pg,great,chart.courseJudgeLimit?great:width(&JudgementWindows::goodMs),bad};
+    const JudgementWindows w{pg,great,chart.courseJudgeLimit?great:width(&JudgementWindows::goodMs),bad};
+    return chart.expandJudge&&!chart.courseJudgeLimit?expandJudgementWindows(w,bad):w;
 }
 inline JudgementWindows chartJudgementWindows(const Chart& chart,double time,JudgementProfile profile) {
     auto w=judgementWindows(profile);
     const double factor=rankPercent(chart,time)/75.0*(chart.halfJudgement?.5:1)*chart.judgeScale;
     w.pGreatMs*=factor;w.greatMs*=factor;w.goodMs*=factor;w.badMs*=factor;
-    return w;
+    return chart.expandJudge?expandJudgementWindows(w,w.badMs):w;
 }
 inline TimingJudgement judgeOffset(double offset, const JudgementWindows& w) {
     const double ms=std::abs(offset)*1000;
@@ -81,7 +83,7 @@ inline double laneBadMilliseconds(const Chart& chart,double time,int lane,bool s
     const auto& w=officialJudgeWindow(chart.rank);return (slow?w.badSlow:w.badFast)*chart.judgeScale;
 }
 inline std::optional<TimingJudgement> judgeLaneOffset(const Chart& chart,double time,int lane,double seconds,JudgementProfile profile) {
-    if(usesOfficialLane(chart,lane))return judgeOfficialMilliseconds(seconds*1000/chart.judgeScale,chart.rank);
+    if(usesOfficialLane(chart,lane))return judgeOfficialMilliseconds(seconds*1000/chart.judgeScale,chart.rank,chart.expandJudge);
     const auto grade=judgeChartOffset(chart,time,seconds,profile);
     return grade==TimingJudgement::Poor?std::nullopt:std::optional{grade};
 }
