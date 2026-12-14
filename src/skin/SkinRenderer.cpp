@@ -241,6 +241,7 @@ struct SkinRenderer::Impl {
     // beatoraja select songlist: this frame's bars, each slot's settled bar position, and the bar's drawn
     // top-left that the slot's other parts are placed from (reset at the start of every draw).
     std::shared_ptr<const BeatorajaSelectList> select;
+    float selectScroll{};
     std::vector<BeatorajaSelectControl> selectControls;
     static constexpr int maxBarSlots=64;
     std::array<unsigned,maxBarSlots> barLabelMasks{};
@@ -670,7 +671,10 @@ struct SkinRenderer::Impl {
         if(snapshot)beatorajaState=snapshot->beatorajaPlay();
         const bool stateChanged=prior!=beatorajaState;
         const bool refreshConditions=stateChanged||!conditionsReady;
-        if(screen==ScreenKind::Select)select=snapshot?snapshot->beatorajaSelect():nullptr;
+        if(screen==ScreenKind::Select){
+            select=snapshot?snapshot->beatorajaSelect():nullptr;
+            selectScroll=snapshot?snapshot->beatorajaSelectScroll():0.f;
+        }
         for(auto& layer:layers)if(layer.video&&layer.video->update(animNow()-(layer.videoStart<0?(layer.videoStart=animNow()):layer.videoStart))){
             const auto frame=layer.video->frame();
             const auto w=unsigned(layer.videoWidth),h=unsigned(layer.videoHeight);
@@ -1425,7 +1429,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             const auto slot=std::size_t(imported->barSlot);
             if(imported->barPart==BeatorajaLayer::BarPart::Bar){
                 // While the list moves, a bar is on its way from the neighbouring slot (beatoraja BarRenderer).
-                const float scroll=impl_->select?impl_->select->scroll:0.f;
+                const float scroll=impl_->selectScroll;
                 const auto next=imported->barSlot+(scroll>0?1:-1);
                 if(scroll!=0&&next>=0&&next<Impl::maxBarSlots&&impl_->barRest[std::size_t(next)]&&impl_->barRest[slot]){
                     const double travelled=std::min(1.f,std::abs(scroll));

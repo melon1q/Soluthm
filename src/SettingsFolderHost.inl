@@ -139,6 +139,9 @@ std::wstring settingRowText(const SettingRow& row) {
 // Rewrites the visible values; also after the settings window or a skin button changed one.
 void refreshSettingFolderRows() {
     if(gSettingsFolder<1||!gList)return;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    invalidateBeatorajaSelectBars();
+#endif
     for(int row=0;row<ListView_GetItemCount(gList);++row) {
         LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
         if(!ListView_GetItem(gList,&item))continue;
