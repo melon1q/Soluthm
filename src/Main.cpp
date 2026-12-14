@@ -1241,7 +1241,8 @@ void saveDisplaySettings();
 void beginSelectedChart(bool practice = false, bool autoplay = false, std::shared_ptr<const bms::ReplayData> replay = {}, int chartIndex = -1);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 int selectSkinFadeoutMilliseconds();
-void invalidateBeatorajaFolderStats();
+void rebuildBeatorajaFolderStats();
+void invalidateBeatorajaSelectBars();
 #endif
 void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing = false);
 void beginSongEntry(const bms::Chart&);
@@ -2482,7 +2483,12 @@ void insertSongRow(size_t index) {
 void refreshSongRow(size_t index) {
     LVFINDINFOW find{}; find.flags = LVFI_PARAM; find.lParam = static_cast<LPARAM>(index);
     const int row = ListView_FindItem(gList, -1, &find);
-    if (index < gSongSelection.groups().size() && row >= 0) setSongRowText(index, row);
+    if (index < gSongSelection.groups().size() && row >= 0) {
+        setSongRowText(index, row);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        invalidateBeatorajaSelectBars();
+#endif
+    }
 }
 
 bms::ui::SongEntryKind navigationKind(int id);
@@ -2585,7 +2591,7 @@ void refreshSettingFolderRows();
 
 void rebuildSongRows(int preferred = -1) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    invalidateBeatorajaFolderStats();
+    invalidateBeatorajaSelectBars();
 #endif
     // A rebuild inside a settings category (library update, filter key) stays on the same row.
     if(gSettingsFolder>=0&&gSettingsCursor<0)gSettingsCursor=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
@@ -2698,6 +2704,9 @@ void rebuildSongRows(int preferred = -1) {
         gSongSelection.clearSelection();
     }
     gSongListScroll.snap(static_cast<double>(std::max(0, selectedRow)));
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2SelectActive&&beatorajaSkinFile(gLr2SelectFile))rebuildBeatorajaFolderStats();
+#endif
     SendMessageW(gList, WM_SETREDRAW, TRUE, 0);
     setText(gHiddenSongs, gShowHiddenCharts ? L"곡 목록으로 돌아가기" : L"숨겨진 파일 보기 (" + std::to_wstring(hiddenCount) + L")");
     EnableWindow(gHiddenSongs, !gLoading && (gShowHiddenCharts || hiddenCount != 0));
@@ -5468,11 +5477,14 @@ void cycleSelectedFavorite(bool forward) {
     bool saved = true;
     if (favorite != (next == 1)) { favoriteSet().toggle(chart.md5, chart.sha256); saved = favoriteSet().save(favoritesFile()); }
     if (ignored != (next == 2)) { ignoredSet().toggle(chart.md5, chart.sha256); saved = ignoredSet().save(ignoredFile()) && saved; }
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-    invalidateBeatorajaFolderStats();
-#endif
     const std::wstring title = chart.title;
     if (current != 2 && next != 2) rebuildSongRows(selectedGroupIndex());
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    else if(gLr2SelectActive&&beatorajaSkinFile(gLr2SelectFile)){
+        rebuildBeatorajaFolderStats();
+        invalidateBeatorajaSelectBars();
+    }
+#endif
     setStatus((next == 1 ? L"즐겨찾기: " : next == 2 ? L"IGNORE (목록을 다시 만들면 숨깁니다): " : L"표시 해제: ") + title +
         (saved ? L"" : L"  (목록 파일을 저장하지 못했습니다)"));
 }

@@ -512,85 +512,111 @@ struct BeatorajaFolderStats {
     int charts{};
 };
 std::unordered_map<int,BeatorajaFolderStats> gBeatorajaFolderStats;
-struct BeatorajaFolderChart {
-    std::size_t index{};
-    std::wstring directory;
-    bool favorite{},ignored{};
-};
-std::optional<std::vector<BeatorajaFolderChart>> gBeatorajaFolderCharts;
-
-void invalidateBeatorajaFolderStats() {
+void rebuildBeatorajaFolderStats() {
     gBeatorajaFolderStats.clear();
-    gBeatorajaFolderCharts.reset();
+    // Index only the folders shown in this list. Table levels and songs use their own list on entry.
+    std::map<std::wstring,int,std::less<>> directories;
+    std::optional<std::pair<std::wstring,int>> rootSongs;
+    std::unordered_map<std::wstring_view,std::vector<int>> md5Folders,sha256Folders;
+    const auto indexLevel=[&](const bms::table::LevelView& level,int id){
+        for(const auto& hash:level.md5)md5Folders[hash].push_back(id);
+        for(const auto& hash:level.sha256)sha256Folders[hash].push_back(id);
+    };
+    const int rows=ListView_GetItemCount(gList);
+    for(int row=0;row<rows;++row){
+        LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
+        if(!ListView_GetItem(gList,&item))continue;
+        const int id=static_cast<int>(item.lParam);
+        if(id>=0)break; // folder and command rows precede song rows
+        if(id==-1)continue;
+        if(id==favoriteFolderId||id==ignoreFolderId||id==-2){
+            gBeatorajaFolderStats.try_emplace(id);
+        }else if(id<=courseRowBase){
+            continue;
+        }else if(id<=levelRowBase){
+            const auto index=static_cast<std::size_t>(levelRowBase-id);
+            if(gTableView<0||static_cast<std::size_t>(gTableView)>=gTables.size())continue;
+            const auto& levels=gTables[gTableView].levels;
+            if(index<levels.size())indexLevel(levels[index],id);
+        }else if(id<=tableRowBase){
+            const auto index=static_cast<std::size_t>(tableRowBase-id);
+            if(index<gTables.size())
+                for(const auto& level:gTables[index].levels)indexLevel(level,id);
+        }else{
+            const auto index=static_cast<std::size_t>(-3-id);
+            if(index>=gSongFolders.folders.size())continue;
+            const auto& path=gSongFolders.folders[index];
+            if(path==L"ROOT SONGS")rootSongs.emplace(bms::libraryPathKey(gSongFolders.location()),id);
+            else directories.emplace(bms::libraryPathKey(path),id);
+        }
+    }
+    if(gBeatorajaFolderStats.empty()&&directories.empty()&&!rootSongs&&md5Folders.empty()&&sha256Folders.empty())return;
+
+    const bool all=gBeatorajaFolderStats.contains(-2);
+    const bool favorites=gBeatorajaFolderStats.contains(favoriteFolderId);
+    const bool ignored=gBeatorajaFolderStats.contains(ignoreFolderId);
+    std::unordered_map<int,std::size_t> lastTableChart;
+    for(std::size_t i=0;i<gCharts.size();++i){
+        const auto& chart=gCharts[i];
+        if(chart.playable==gShowHiddenCharts||!bms::keyModeFilterMatches(gKeyModeFilter,chart.mode)||
+            !bms::difficultyFilterMatches(gDifficultyFilter,chart.difficulty))continue;
+        int lamp=-1;
+        const auto add=[&](int id){
+            if(lamp<0)lamp=beatorajaLamp(playRecordForChart(i));
+            auto& stats=gBeatorajaFolderStats[id];
+            ++stats.charts;
+            ++stats.lamps[static_cast<std::size_t>(lamp)];
+            if(chart.difficulty>=1&&chart.difficulty<=5)++stats.difficulties[static_cast<std::size_t>(chart.difficulty-1)];
+        };
+        if(isIgnoredChart(chart)){
+            if(ignored)add(ignoreFolderId);
+            continue;
+        }
+        if(all)add(-2);
+        if(favorites&&isFavoriteChart(chart))add(favoriteFolderId);
+        const auto addTableMatches=[&](const auto& index,const std::wstring& hash){
+            if(hash.empty())return;
+            const auto matches=index.find(hash);
+            if(matches==index.end())return;
+            for(const auto id:matches->second){
+                auto& last=lastTableChart[id];
+                if(last==i+1)continue; // the two hashes or multiple levels can match the same folder
+                last=i+1;
+                add(id);
+            }
+        };
+        addTableMatches(md5Folders,chart.md5);
+        addTableMatches(sha256Folders,chart.sha256);
+        if(directories.empty()&&!rootSongs)continue;
+        const auto parent=gSongFolders.displayParent(chart.path);
+        const auto key=bms::libraryPathKey(parent.empty()?chart.path.parent_path():parent);
+        const std::wstring_view directory=key;
+        if(rootSongs&&directory==rootSongs->first)add(rootSongs->second);
+        const auto addDirectory=[&](std::wstring_view prefix){
+            if(const auto it=directories.find(prefix);it!=directories.end())add(it->second);
+        };
+        addDirectory(directory);
+        for(std::size_t slash=directory.find(L'/');slash!=directory.npos;slash=directory.find(L'/',slash+1)){
+            if(slash>0)addDirectory(directory.substr(0,slash));
+            if(slash+1<directory.size())addDirectory(directory.substr(0,slash+1));
+        }
+    }
 }
 
 const BeatorajaFolderStats& beatorajaFolderStats(int id) {
-    const auto [entry,inserted]=gBeatorajaFolderStats.try_emplace(id);
-    auto& stats=entry->second;
-    if(!inserted||id==-1||id>=0)return stats;
-    const std::vector<bms::table::LevelView>* levels=nullptr;
-    const bms::table::LevelView* level=nullptr;
-    std::wstring directory;
-    bool rootSongs=false;
-    if(id!=favoriteFolderId&&id!=ignoreFolderId&&id!=-2){
-        if(id<=courseRowBase)return stats;
-        if(id<=levelRowBase){
-            const auto i=static_cast<std::size_t>(levelRowBase-id);
-            if(gTableView<0||static_cast<std::size_t>(gTableView)>=gTables.size()||i>=gTables[gTableView].levels.size())return stats;
-            level=&gTables[gTableView].levels[i];
-        }else if(id<=tableRowBase){
-            const auto i=static_cast<std::size_t>(tableRowBase-id);
-            if(i>=gTables.size())return stats;
-            levels=&gTables[i].levels;
-        }else{
-            const auto i=static_cast<std::size_t>(-3-id);
-            if(i>=gSongFolders.folders.size())return stats;
-            const auto& path=gSongFolders.folders[i];
-            rootSongs=path==L"ROOT SONGS";
-            directory=bms::libraryPathKey(rootSongs?gSongFolders.location():path);
-        }
-    }
-    if(!gBeatorajaFolderCharts){
-        auto& charts=gBeatorajaFolderCharts.emplace();
-        for(std::size_t i=0;i<gCharts.size();++i){
-            const auto& chart=gCharts[i];
-            if(chart.playable==gShowHiddenCharts||!bms::keyModeFilterMatches(gKeyModeFilter,chart.mode)||
-                !bms::difficultyFilterMatches(gDifficultyFilter,chart.difficulty))continue;
-            const auto parent=gSongFolders.displayParent(chart.path);
-            charts.push_back({i,bms::libraryPathKey(parent.empty()?chart.path.parent_path():parent),
-                isFavoriteChart(chart),isIgnoredChart(chart)});
-        }
-    }
-    const auto matches=[&](const BeatorajaFolderChart& item){
-        if(id==ignoreFolderId)return item.ignored;
-        if(item.ignored)return false;
-        if(id==favoriteFolderId)return item.favorite;
-        if(id==-2)return true;
-        const auto& chart=gCharts[item.index];
-        const auto contains=[&](const auto& member){return bms::table::levelHas(member,chart.md5,chart.sha256);};
-        if(level)return contains(*level);
-        if(levels)return std::any_of(levels->begin(),levels->end(),contains);
-        return item.directory==directory||(!rootSongs&&!directory.empty()&&item.directory.starts_with(directory)&&
-            (directory.back()==L'/'||item.directory[directory.size()]==L'/'));
-    };
-    for(const auto& item:*gBeatorajaFolderCharts){
-        if(!matches(item))continue;
-        ++stats.charts;
-        ++stats.lamps[static_cast<std::size_t>(beatorajaLamp(playRecordForChart(item.index)))];
-        const int difficulty=gCharts[item.index].difficulty;
-        if(difficulty>=1&&difficulty<=5)++stats.difficulties[static_cast<std::size_t>(difficulty-1)];
-    }
-    return stats;
+    static const BeatorajaFolderStats empty;
+    const auto found=gBeatorajaFolderStats.find(id);
+    return found!=gBeatorajaFolderStats.end()?found->second:empty;
 }
-
 // One list row as a beatoraja bar (see BeatorajaSelectBar for the numbering).
-soluthm::skin::BeatorajaSelectBar beatorajaSelectBar(int row) {
+soluthm::skin::BeatorajaSelectBar buildBeatorajaSelectBar(int row,int& id) {
     soluthm::skin::BeatorajaSelectBar bar;
     LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
     if(!ListView_GetItem(gList,&item))return bar;
     bar.row=row;
     const auto& groups=gSongSelection.groups();
     const auto group=static_cast<int>(item.lParam);
+    id=group;
     if(group>=0&&group<static_cast<int>(groups.size())&&!groups[group].chartIndices.empty()) {
         const auto& charts=groups[group];
         const auto chartIndex=charts.chartIndices[std::min(charts.selectedVariant,charts.chartIndices.size()-1)];
@@ -624,48 +650,81 @@ soluthm::skin::BeatorajaSelectBar beatorajaSelectBar(int row) {
     return bar;
 }
 
-// The bars around the cursor, the scroll fraction, and the highlighted bar's state for the skin's ops.
-std::shared_ptr<soluthm::skin::BeatorajaSelectList> captureBeatorajaSelectBars(int slots,int center,soluthm::skin::BeatorajaPlayState& state) {
-    auto list=std::make_shared<soluthm::skin::BeatorajaSelectList>();
-    list->bars.resize(static_cast<std::size_t>(std::clamp(slots,0,60)));
+struct BeatorajaSelectBarCache {
+    struct Row {
+        int index=-1,id=-1;
+        soluthm::skin::BeatorajaSelectBar bar;
+    };
+    // A window uses up to 60 slots. Retain recently visited rows without storing the entire library.
+    std::array<Row,128> rows;
+    std::array<int,5> window{};
+    std::shared_ptr<const soluthm::skin::BeatorajaSelectList> list;
+
+    const Row& at(int row) {
+        auto& entry=rows[static_cast<std::size_t>(row)%rows.size()];
+        if(entry.index!=row){
+            entry={};
+            entry.index=row;
+            entry.bar=buildBeatorajaSelectBar(row,entry.id);
+        }
+        return entry;
+    }
+} gBeatorajaSelectBarCache;
+
+void invalidateBeatorajaSelectBars() {
+    gBeatorajaSelectBarCache={};
+}
+
+// Each frame has its own scroll fraction, while the row window is shared until its contents change.
+void captureBeatorajaSelectBars(int slots,int center,int selected,soluthm::skin::BeatorajaPlayState& state) {
+    auto& cache=gBeatorajaSelectBarCache;
+    const int slotCount=std::clamp(slots,0,60);
     const int count=ListView_GetItemCount(gList);
-    const int selected=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     gBeatorajaSelectData.setBeatorajaRate(soluthm::skin::BeatorajaRate::SelectPosition,
         count>1&&selected>=0?double(selected)/(count-1):0.);
-    if(count<=0||selected<0)return list;
-    const auto selectedBar=beatorajaSelectBar(selected);
-    state.selectBar=selectedBar.type;state.selectLamp=std::max(0,selectedBar.lamp);
-    if(state.selectBar==1||state.selectBar==2){
-        LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=selected;
-        if(ListView_GetItem(gList,&item)){
-            const auto& stats=beatorajaFolderStats(static_cast<int>(item.lParam));
-            list->selectedFolderLamps=stats.lamps;
+    int barCenterRow=selected;
+    float scroll=0;
+    std::array<int,soluthm::skin::beatorajaLampCount> selectedFolderLamps{};
+    if(count>0&&selected>=0){
+        const auto& entry=cache.at(selected);
+        state.selectBar=entry.bar.type;
+        state.selectLamp=std::max(0,entry.bar.lamp);
+        if(state.selectBar==1||state.selectBar==2){
+            const auto& stats=beatorajaFolderStats(entry.id);
+            selectedFolderLamps=stats.lamps;
             gBeatorajaSelectData.setBeatorajaSelectNumber(300,stats.charts);
             for(std::size_t i=0;i<stats.lamps.size();++i)
                 gBeatorajaSelectData.setBeatorajaSelectNumber(320+static_cast<int>(i),stats.lamps[i]);
             for(std::size_t i=0;i<stats.difficulties.size();++i)
                 gBeatorajaSelectData.setBeatorajaSelectNumber(45+static_cast<int>(i),stats.difficulties[i]);
         }
+        const auto target=static_cast<std::int64_t>(std::llround(gSongListScroll.target));
+        if(count>1&&wrapSongListRow(target,count)==selected){
+            const double remaining=gSongListScroll.target-gSongListScroll.positionAt(Lr2SelectClock::now());
+            const auto wholeRows=static_cast<std::int64_t>(remaining);
+            barCenterRow=wrapSongListRow(target-wholeRows,count);
+            scroll=static_cast<float>(remaining-static_cast<double>(wholeRows));
+        }
     }
-    int barCenterRow=selected;
-    const auto target=static_cast<std::int64_t>(std::llround(gSongListScroll.target));
-    if(count>1&&wrapSongListRow(target,count)==selected) {
-        const double remaining=gSongListScroll.target-gSongListScroll.positionAt(Lr2SelectClock::now());
-        const auto wholeRows=static_cast<std::int64_t>(remaining);
-        barCenterRow=wrapSongListRow(target-wholeRows,count);
-        list->scroll=static_cast<float>(remaining-static_cast<double>(wholeRows));
+    const std::array window{slotCount,center,count,selected,barCenterRow};
+    if(!cache.list||cache.window!=window){
+        auto list=std::make_shared<soluthm::skin::BeatorajaSelectList>();
+        list->bars.resize(static_cast<std::size_t>(slotCount));
+        list->selectedFolderLamps=selectedFolderLamps;
+        if(count>0&&selected>=0){
+            // Keep the nearest slots contiguous. The left slot wins a distance tie.
+            const int visible=std::min(count,slotCount);
+            const int first=std::clamp(center-visible/2,0,slotCount-visible);
+            for(int slot=first;slot<first+visible;++slot){
+                const int row=wrapSongListRow(static_cast<std::int64_t>(barCenterRow)+slot-center,count);
+                list->bars[static_cast<std::size_t>(slot)]=cache.at(row).bar;
+            }
+        }
+        cache.window=window;
+        cache.list=std::move(list);
     }
-    // The nearest slots form a contiguous window. The left slot wins a distance tie.
-    const int slotCount=static_cast<int>(list->bars.size());
-    const int visible=std::min(count,slotCount);
-    const int first=std::clamp(center-visible/2,0,slotCount-visible);
-    for(int slot=first;slot<first+visible;++slot) {
-        const int row=wrapSongListRow(static_cast<std::int64_t>(barCenterRow)+slot-center,count);
-        list->bars[static_cast<std::size_t>(slot)]=row==selected?selectedBar:beatorajaSelectBar(row);
-    }
-    return list;
+    gBeatorajaSelectData.setBeatorajaSelect(cache.list,scroll);
 }
-
 void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,
     const bms::Chart* chart,bool needed,Lr2SelectClock::time_point selectedAt);
 
@@ -788,51 +847,135 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     data.setBeatorajaSelectNumber(17,played/3600);data.setBeatorajaSelectNumber(18,played/60%60);data.setBeatorajaSelectNumber(19,played%60);
 }
 
-void captureBeatorajaSelectArtwork(const bms::Chart* chart,soluthm::skin::BeatorajaPlayState& state) {
-    using soluthm::skin::ScreenKind;
-    static std::array<std::filesystem::path,3> previous;
-    static std::array<bool,3> available{};
-    const std::array paths{chart?chart->titleImage:std::filesystem::path{},
-        chart&&chart->finishImage!=chart->titleImage?chart->finishImage:std::filesystem::path{},
-        chart?chart->banner:std::filesystem::path{}};
-    constexpr std::array modes{"title","backbmp","banner"};
-    for(std::size_t i=0;i<paths.size();++i){
-        if(gLr2SelectActive&&previous[i]==paths[i])continue;
-        previous[i]=paths[i];
-        std::error_code error;
-        available[i]=!paths[i].empty()&&std::filesystem::is_regular_file(paths[i],error);
-        if(!gBeatorajaSelectSkin.hasBox(modes[i],ScreenKind::Select))continue;
-        TurntableImage image;
-        if(available[i]){
-            Gdiplus::Bitmap bitmap(paths[i].c_str());
-            available[i]=loadRasterBitmap(bitmap,image,0,0,true);
+constexpr std::array<std::string_view,3> beatorajaArtworkModes{"title","backbmp","banner"};
+
+struct BeatorajaArtworkRequest {
+    std::array<std::filesystem::path,3> paths;
+    std::array<bool,3> decode{};
+    bool operator==(const BeatorajaArtworkRequest&) const = default;
+};
+
+struct BeatorajaSelectMedia {
+    struct Artwork {
+        BeatorajaArtworkRequest request;
+        std::array<TurntableImage,3> images;
+        std::array<bool,3> available{};
+    };
+    struct Document {
+        std::filesystem::path directory, file;
+    };
+
+    std::future<Artwork> artworkJob;
+    std::future<Document> documentJob;
+    BeatorajaArtworkRequest currentArtwork;
+    bool artworkReady{};
+    std::array<bool,3> artworkBoxes{};
+    std::array<bool,3> available{};
+    std::vector<Document> documents;
+    std::filesystem::path openDocument;
+
+    static Artwork loadArtwork(BeatorajaArtworkRequest request) {
+        Artwork result;
+        result.request=std::move(request);
+        for(std::size_t i=0;i<result.request.paths.size();++i){
+            const auto& path=result.request.paths[i];
+            std::error_code error;
+            if(path.empty()||!std::filesystem::is_regular_file(path,error))continue;
+            if(result.request.decode[i]){
+                Gdiplus::Bitmap bitmap(path.c_str());
+                if(!loadRasterBitmap(bitmap,result.images[i],0,0,true))continue;
+            }
+            result.available[i]=true;
         }
+        return result;
+    }
+
+    static Document findDocument(std::filesystem::path directory) {
+        Document result{std::move(directory),{}};
+        std::error_code error;
+        const std::filesystem::directory_iterator end;
+        for(std::filesystem::directory_iterator it(result.directory,error);!error&&it!=end;it.increment(error)){
+            std::error_code entryError;
+            if(bms::toLower(it->path().extension().wstring())!=L".txt"||!it->is_regular_file(entryError))continue;
+            if(bms::toLower(it->path().stem().wstring()).starts_with(L"readme")){
+                result.file=it->path();
+                break;
+            }
+            if(result.file.empty()||it->path()<result.file)result.file=it->path();
+        }
+        return result;
+    }
+
+    void updateArtwork(const bms::Chart* chart,bool settled,soluthm::skin::BeatorajaPlayState& state) {
+        BeatorajaArtworkRequest request;
+        if(chart)request.paths={chart->titleImage,
+            chart->finishImage!=chart->titleImage?chart->finishImage:std::filesystem::path{},chart->banner};
+        request.decode=artworkBoxes;
+
         const std::uint32_t clear=0;
-        gBeatorajaSelectSkin.updateBox(modes[i],available[i]?image.pixels():&clear,available[i]?image.width():1,
-            available[i]?image.height():1,ScreenKind::Select);
+        if(!gLr2SelectActive||currentArtwork!=request){
+            for(std::size_t i=0;i<request.decode.size();++i)
+                if(request.decode[i])gBeatorajaSelectSkin.updateBox(beatorajaArtworkModes[i],&clear,1,1);
+            currentArtwork=request;
+            available={};
+            artworkReady=std::all_of(request.paths.begin(),request.paths.end(),[](const auto& path){return path.empty();});
+        }
+        if(artworkJob.valid()&&artworkJob.wait_for(std::chrono::seconds::zero())==std::future_status::ready){
+            auto result=artworkJob.get();
+            if(result.request==request){
+                for(std::size_t i=0;i<request.decode.size();++i){
+                    if(!request.decode[i])continue;
+                    const auto& image=result.images[i];
+                    gBeatorajaSelectSkin.updateBox(beatorajaArtworkModes[i],image.loaded()?image.pixels():&clear,
+                        image.loaded()?image.width():1,image.loaded()?image.height():1);
+                }
+                artworkReady=true;
+                available=result.available;
+            }
+        }
+        if(settled&&!artworkJob.valid()&&!artworkReady){
+            artworkJob=std::async(std::launch::async,[request]{
+                try{return loadArtwork(request);}
+                catch(...){Artwork failed;failed.request=request;return failed;}
+            });
+        }
+        state.stageFile=available[0];state.backBmp=available[1];state.banner=available[2];
     }
-    state.stageFile=available[0];state.backBmp=available[1];state.banner=available[2];
-}
 
-const std::filesystem::path& beatorajaSongDocument(const bms::Chart* chart) {
-    static std::filesystem::path directory,document;
-    const auto next=chart?chart->path.parent_path():std::filesystem::path{};
-    if(next==directory)return document;
-    directory=next;
-    document.clear();
-    if(directory.empty())return document;
-    std::error_code error;
-    const std::filesystem::directory_iterator end;
-    for(std::filesystem::directory_iterator it(directory,error);!error&&it!=end;it.increment(error)){
-        std::error_code entryError;
-        if(bms::toLower(it->path().extension().wstring())!=L".txt"||!it->is_regular_file(entryError))continue;
-        const auto name=bms::toLower(it->path().stem().wstring());
-        if(name.starts_with(L"readme")){document=it->path();break;}
-        if(document.empty()||it->path()<document)document=it->path();
+    bool updateDocument(const bms::Chart* chart,bool settled) {
+        const auto directory=chart?chart->path.parent_path():std::filesystem::path{};
+        if(directory!=openDocument)openDocument.clear();
+        if(documentJob.valid()&&documentJob.wait_for(std::chrono::seconds::zero())==std::future_status::ready){
+            auto result=documentJob.get();
+            if(documents.size()==256)documents.erase(documents.begin());
+            documents.push_back(std::move(result));
+        }
+        if(directory.empty())return false;
+        const auto found=std::find_if(documents.rbegin(),documents.rend(),
+            [&](const Document& entry){return entry.directory==directory;});
+        if(found==documents.rend()){
+            if((settled||!openDocument.empty())&&!documentJob.valid())
+                documentJob=std::async(std::launch::async,[directory]{
+                    try{return findDocument(directory);}
+                    catch(...){return Document{directory,{}};}
+                });
+            return false;
+        }
+        // Keep recently used entries, including directories with no description.
+        std::rotate(found.base()-1,found.base(),documents.end());
+        const auto& file=documents.back().file;
+        if(!openDocument.empty()){
+            openDocument.clear();
+            if(!file.empty()&&reinterpret_cast<INT_PTR>(ShellExecuteW(gWindow,L"open",file.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
+                setStatus(L"곡 설명 파일을 열 수 없습니다.");
+        }
+        return !file.empty();
     }
-    return document;
-}
 
+    void waitForArtwork() {
+        if(artworkJob.valid())artworkJob.wait();
+    }
+} gBeatorajaSelectMedia;
 Lr2SelectClock::time_point updateBeatorajaSelectTimers(int index,int row) {
     static Lr2SelectClock::time_point selectedAt;
     static std::pair<int,int> previous{-1,-1};
@@ -875,10 +1018,11 @@ bool presentBeatorajaSelect(int width,int height) {
     const int row=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
     const auto selectedAt=updateBeatorajaSelectTimers(index,row);
     const auto* selected=index>=0&&index<static_cast<int>(gCharts.size())?&gCharts[static_cast<std::size_t>(index)]:nullptr;
-    auto list=captureBeatorajaSelectBars(slots,center,state);
+    captureBeatorajaSelectBars(slots,center,row,state);
     captureBeatorajaSelectOptions(state);
-    captureBeatorajaSelectArtwork(selected,state);
-    state.songDocument=!beatorajaSongDocument(selected).empty();
+    const bool mediaSettled=Lr2SelectClock::now()-selectedAt>=std::chrono::milliseconds(120);
+    gBeatorajaSelectMedia.updateArtwork(selected,mediaSettled,state);
+    state.songDocument=gBeatorajaSelectMedia.updateDocument(selected,mediaSettled);
     if(selected) {
         const auto& chart=*selected;
         state.keyMode=beatorajaKeyMode(chart.mode);
@@ -927,7 +1071,6 @@ bool presentBeatorajaSelect(int width,int height) {
         }
     }
     captureBeatorajaSelectAnalysis(gBeatorajaSelectData,selected,gBeatorajaSelectNeedsAnalysis,selectedAt);
-    gBeatorajaSelectData.setBeatorajaSelect(std::move(list));
     gBeatorajaSelectData.setInternetRanking(irSkinView());
     gBeatorajaSelectData.setBeatorajaPlay(state);
     if(!target||!gBeatorajaSelectSkin.prepareGpu(target,gBeatorajaSelectData.snapshot()))return false;
@@ -948,6 +1091,7 @@ bool presentLr2Select(int width,int height) {
     // The owned settings window blocks input while the LR2 select scene stays visible behind it.
     if(gPlaying||gShowingResult||gLoading||gStartupSplash||gSongInfoVisible||
        !gList||!gBackBufferPixels||width<=0||height<=0||!gCompositionEnabled) {
+        gBeatorajaSelectMedia.openDocument.clear();
         gLr2SelectGpuFailed=false;
         dropLr2SkinSelect();
         dropLr2KeyConfig();
@@ -980,6 +1124,8 @@ bool presentLr2Select(int width,int height) {
                 gBeatorajaSelectSkin.clear();
             } else {
                 for(const auto& warning:gBeatorajaSelectSkin.warnings())logSkinWarning(warning);
+                for(std::size_t i=0;i<beatorajaArtworkModes.size();++i)
+                    gBeatorajaSelectMedia.artworkBoxes[i]=gBeatorajaSelectSkin.hasBox(beatorajaArtworkModes[i]);
                 const auto* layout=gBeatorajaSelectSkin.screenLayout(soluthm::skin::ScreenKind::Select);
                 gBeatorajaSelectNeedsAnalysis=layout&&std::any_of(layout->elements.begin(),layout->elements.end(),[](const auto& element){
                     const auto& layer=element.beatoraja;
@@ -997,7 +1143,8 @@ bool presentLr2Select(int width,int height) {
         if(lr2KeyConfigShowing()&&presentLr2KeyConfig(width,height))return true;
         if(!gLr2SelectActive){
             started=Lr2SelectClock::now();
-            invalidateBeatorajaFolderStats();
+            rebuildBeatorajaFolderStats();
+            invalidateBeatorajaSelectBars();
             for(int i=1;i<=6;++i){
                 gBeatorajaSelectSkin.setBeatorajaTimer(20+i,false);
                 gBeatorajaSelectSkin.setBeatorajaTimer(30+i,false);
@@ -1410,9 +1557,9 @@ void pressBeatorajaSelectButton(int id,bool forward) {
     case 17:{
         const int index=selectedIndex();
         if(index>=0&&static_cast<std::size_t>(index)<gCharts.size()){
-            const auto& file=beatorajaSongDocument(&gCharts[static_cast<std::size_t>(index)]);
-            if(!file.empty()&&reinterpret_cast<INT_PTR>(ShellExecuteW(gWindow,L"open",file.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
-                setStatus(L"곡 설명 파일을 열 수 없습니다.");
+            const auto& chart=gCharts[static_cast<std::size_t>(index)];
+            gBeatorajaSelectMedia.openDocument=chart.path.parent_path();
+            gBeatorajaSelectMedia.updateDocument(&chart,true);
         }
         return;
     }
