@@ -107,6 +107,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "BrowseBackdrop.h"
 #include "SongPreview.h"
 #include "PlayTools.h"
+#include "NoteDensity.h"
 #include "PlayHistory.h"
 #include "TimingStats.h"
 #include "TimingOffsets.h"
@@ -6026,6 +6027,7 @@ void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,co
         BeatorajaGraphImage notes,bpm;
         std::array<int,5> counts{};
         int mainBpm{};
+        bms::NoteDensity density;
     };
     static std::future<Analysis> pending;
     static std::filesystem::path requested,complete;
@@ -6042,6 +6044,12 @@ void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,co
         provider.setBeatorajaSelectNumber(92,result.mainBpm);
         for(std::size_t i=0;i<result.counts.size();++i)
             provider.setBeatorajaSelectNumber(350+static_cast<int>(i),result.counts[i]);
+        // 360-365: peak, end and average density, each as a whole part and two decimals.
+        const double densities[]{result.density.peak,result.density.end,result.density.average};
+        for(int i=0;i<3;++i){
+            const auto hundredths=std::llround(densities[i]*100);
+            provider.setBeatorajaSelectNumber(360+2*i,hundredths/100);provider.setBeatorajaSelectNumber(361+2*i,hundredths%100);
+        }
     }
     if(!needed||!chart||chart->path.empty()||chart->path==complete||pending.valid()||
         Lr2SelectClock::now()-selectedAt<std::chrono::milliseconds(350))return;
@@ -6060,6 +6068,7 @@ void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,co
                 ++data.counts[static_cast<std::size_t>(scratch?note.longNote()?3:2:note.longNote()?1:0)];
             }
             data.counts[4]=static_cast<int>(chart.mines.size());
+            data.density=bms::noteDensity(chart);
             return data;
         });
     }catch(...){complete=requested;result={};}

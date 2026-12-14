@@ -684,6 +684,7 @@ void captureBeatorajaSelectRecord(const PlayRecord* record,int notes) {
     set(71,best.exScore);set(101,best.exScore);
     set(75,best.maxCombo);set(105,best.maxCombo);
     set(76,best.missCount);set(77,best.playCount);set(78,best.clearCount);
+    if(best.playCount)data.setBeatorajaSelectNumber(79,std::max(0,*best.playCount-best.clearCount.value_or(0)));
     const double scoreRate=notes>0?double(best.exScore.value_or(0))/(2.*notes):0.;
     if(best.exScore&&notes>0){
         const auto hundredths=10000LL*(*best.exScore)/(2LL*notes);
@@ -699,7 +700,8 @@ void captureBeatorajaSelectRecord(const PlayRecord* record,int notes) {
     data.setBeatorajaRate(R::Target,notes>0?double(target)/(2.*notes):0.);
     for(int grade=0;grade<5;++grade){
         const int count=best.judgements?(*best.judgements)[static_cast<std::size_t>(grade)]:0;
-        if(best.judgements)data.setBeatorajaSelectNumber(110+grade,count);
+        // 80-84 (Luxez-Flat score detail) are the same counts as 110-114.
+        if(best.judgements){data.setBeatorajaSelectNumber(110+grade,count);data.setBeatorajaSelectNumber(80+grade,count);}
         data.setBeatorajaRate(static_cast<R>(int(R::SelectPerfect)+grade),notes>0?double(count)/notes:0.);
     }
 }
@@ -740,8 +742,19 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     // 60 Hz frame, so duration = green / 0.6 ms. Without FLOATING there is no target: 0, as before.
     data.setBeatorajaSelectNumber(312,gGreenTarget>0?std::lround(gGreenTarget/0.6):0);
     data.setBeatorajaSelectNumber(313,gGreenTarget);
-    for(std::size_t channel=0;channel<lr2VolumeChannels.size();++channel)
+    for(std::size_t channel=0;channel<lr2VolumeChannels.size();++channel){
         data.setBeatorajaRate(static_cast<R>(int(R::MasterVolume)+channel),gVolumes[lr2VolumeChannels[channel]]/100.);
+        data.setBeatorajaSelectNumber(57+static_cast<int>(channel),gVolumes[lr2VolumeChannels[channel]]); // 0-100
+    }
+    { // 27-29: how long Soluthm has been running.
+        FILETIME created{},exited{},kernel{},user{},now{};
+        if(GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user)){
+            GetSystemTimeAsFileTime(&now);
+            const auto ticks=[](FILETIME t){return (static_cast<std::uint64_t>(t.dwHighDateTime)<<32)|t.dwLowDateTime;};
+            const auto up=static_cast<std::int64_t>(ticks(now)>ticks(created)?(ticks(now)-ticks(created))/10000000:0);
+            data.setBeatorajaSelectNumber(27,up/3600);data.setBeatorajaSelectNumber(28,up/60%60);data.setBeatorajaSelectNumber(29,up%60);
+        }
+    }
     data.setBeatorajaSelectText(30,gSongSearch);
     state.lnForce=gLnChoice>=3; // FORCE LN / CN / HCN
     {
@@ -765,7 +778,14 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     data.setBeatorajaSelectNumber(30,totals.playCount);
     data.setBeatorajaSelectNumber(31,totals.clearCount);
     data.setBeatorajaSelectNumber(32,std::max(0LL,totals.playCount-totals.clearCount));
-    for(int grade=0;grade<5;++grade)data.setBeatorajaSelectNumber(33+grade,totals.judgements[static_cast<std::size_t>(grade)]);
+    long long judged=0;
+    for(int grade=0;grade<5;++grade){
+        const auto count=totals.judgements[static_cast<std::size_t>(grade)];
+        data.setBeatorajaSelectNumber(33+grade,count);judged+=count;
+    }
+    data.setBeatorajaSelectNumber(333,judged); // notes played: every judgement of every play
+    const auto played=static_cast<std::int64_t>(totals.playSeconds);
+    data.setBeatorajaSelectNumber(17,played/3600);data.setBeatorajaSelectNumber(18,played/60%60);data.setBeatorajaSelectNumber(19,played%60);
 }
 
 void captureBeatorajaSelectArtwork(const bms::Chart* chart,soluthm::skin::BeatorajaPlayState& state) {

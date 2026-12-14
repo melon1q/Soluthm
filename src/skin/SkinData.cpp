@@ -343,6 +343,8 @@ int beatorajaRateSlot(int type,bool slider) noexcept {
         }
     }
     switch(type){
+    // beatoraja reads graph and slider types from one table, so a graph may show a volume (BMZ settings window).
+    case 17:return int(R::MasterVolume);case 18:return int(R::KeyVolume);case 19:return int(R::BgmVolume);
     case 101:return int(R::MusicProgress);case 102:return int(R::LoadProgress);
     case 110:return int(R::Score);case 111:return int(R::ScoreNow);case 112:return int(R::BestNow);case 113:return int(R::Best);
     case 114:return int(R::TargetNow);case 115:return int(R::Target);
@@ -353,7 +355,8 @@ int beatorajaRateSlot(int type,bool slider) noexcept {
     }
 }
 bool beatorajaSelectNumberRef(int ref) noexcept {
-    return (ref>=30&&ref<=37)||(ref>=45&&ref<=49)||(ref>=71&&ref<=78)||
+    return (ref>=17&&ref<=19)||(ref>=27&&ref<=29)||(ref>=57&&ref<=59)||
+        (ref>=30&&ref<=37)||(ref>=45&&ref<=49)||(ref>=71&&ref<=84)||(ref>=360&&ref<=365)||ref==333||
         (ref>=90&&ref<=92)||(ref>=101&&ref<=106)||(ref>=110&&ref<=114)||
         (ref>=320&&ref<=330)||(ref>=350&&ref<=354)||
         ref==10||ref==12||ref==300||ref==310||ref==311||ref==312||ref==313||ref==368||ref==370||
