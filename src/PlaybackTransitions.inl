@@ -123,7 +123,9 @@ void finishPlayback() {
     gPlaybackLoad.reset();
     gPaused = false;
     gShowingResult = true;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
     enterBeatorajaResultSkin();
+#endif
     gResultRetryKey = 0;
     gIrResult.reset();
     irSkinInvalidate(); // A new result asks again, so the rank before this play is known.

@@ -112,12 +112,6 @@ int lr2GaugeCell(GrooveGaugeMode mode) {
 // A clear whose gauge is unknown counts as normal.
 
 
-const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex) {
-    const auto found = gLr2ChartSummaries.find(chartIndex);
-    if (found != gLr2ChartSummaries.end()) return found->second;
-
-    return gLr2ChartSummaries.emplace(chartIndex, bms::assistedSummary(bms::selectionSummary(gCharts[chartIndex],gLnChoice),gLegacy)).first->second;
-}
 
 // Notes the record's EX score is out of: the count saved with the record, else (older records) the
 // chart's, kept with a library row's metadata. The bars ask every frame, so it is read only for an

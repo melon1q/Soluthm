@@ -8,13 +8,14 @@
 #include <future>
 #include <random>
 #include "ControllerDialog.h"
+// Plain ranking data: the IR host keeps it with or without skin bindings (test builds have none).
+#include "skin/IrRankingView.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/SoluthmSkinData.h"
 #include "skin/SkinApplication.h"
 #include "skin/SkinAnchors.h"
 #include "skin/lr2/Lr2Thumbnail.h"
 #include "skin/beatoraja/BeatorajaSkin.h"
-#include "skin/IrRankingView.h"
 void emitSoluthmSkinEvent(std::string_view event);
 void enterBeatorajaResultSkin();
 bool enterBeatorajaCourseResultSkin();
@@ -2509,7 +2510,13 @@ int lr2ClearLamp(const PlayRecord* record) {
 std::wstring gSameFolder, gSameFolderTitle; // gSameFolder: its chartFolderKey, empty outside the view
 std::filesystem::path gSameFolderReturn;    // the chart to put the cursor back on
 std::wstring chartFolderKey(const bms::Chart& chart) { return bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring()); }
-const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex);
+// The library summary a chart's filters and bars read (cached per chart); also without skin bindings.
+const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex) {
+    const auto found = gLr2ChartSummaries.find(chartIndex);
+    if (found != gLr2ChartSummaries.end()) return found->second;
+
+    return gLr2ChartSummaries.emplace(chartIndex, bms::assistedSummary(bms::selectionSummary(gCharts[chartIndex],gLnChoice),gLegacy)).first->second;
+}
 bool chartMatchesKeyMode(size_t chartIndex) {
     for(const auto* query:{&gQuery,gFilterFolder>=0?&gFilterQuery:nullptr}){
         if(!query||!query->active()||chartIndex>=gCharts.size())continue;
@@ -3064,6 +3071,7 @@ int bmzNextBorderDiff(int ex, int notes) {
     }
     return 0;
 }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
 // beatoraja numbers kept on the result screen: FAST/SLOW by grade (410-419), miss sums (420-427), the gauge (107)
 // and the timing mean / deviation of the play (374-377).
 void captureBeatorajaJudgeTotals(soluthm::skin::SkinDataProvider& provider) {
@@ -3088,6 +3096,7 @@ void captureBeatorajaJudgeTotals(soluthm::skin::SkinDataProvider& provider) {
     split(BindingId::PlayTimingMean,BindingId::PlayTimingMeanDecimal,gTimingStats.count?gTimingStats.mean():0.);
     split(BindingId::PlayTimingDeviation,BindingId::PlayTimingDeviationDecimal,gTimingStats.count?gTimingStats.deviation():0.);
 }
+#endif
 int currentTargetExScore(std::optional<int> bestExScore, int notes) {
     if(!gCourse.active()&&rivalProfileId(gOnlineTarget))
         if(auto ex=rivalProfileTarget(notes))return *ex;
