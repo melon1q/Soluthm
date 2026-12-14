@@ -269,6 +269,11 @@ constexpr BindingDefinition definitions[]{
     {BindingId::PlayTimingMeanDecimal,"play.timingMeanDecimal",BindingType::Integer,6},
     {BindingId::PlayTimingDeviation,"play.timingDeviation",BindingType::Integer,6},
     {BindingId::PlayTimingDeviationDecimal,"play.timingDeviationDecimal",BindingType::Integer,6},
+    {BindingId::PlayChartTotal,"play.chartTotal",BindingType::Integer,2},
+    {BindingId::PlayFps,"play.fps",BindingType::Integer,2},
+    {BindingId::AppUptimeHour,"app.uptimeHour",BindingType::Integer,23},
+    {BindingId::AppUptimeMinute,"app.uptimeMinute",BindingType::Integer,23},
+    {BindingId::AppUptimeSecond,"app.uptimeSecond",BindingType::Integer,23},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));

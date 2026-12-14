@@ -816,6 +816,9 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 24: return "clock.hour";
     case 25: return "clock.minute";
     case 26: return "clock.second";
+    case 27: return "app.uptimeHour";
+    case 28: return "app.uptimeMinute";
+    case 29: return "app.uptimeSecond";
     default: return "";
     }
     switch (ref) {
@@ -905,12 +908,17 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 352: return "play.notesScratch";
     case 353: return "play.notesBss";
     case 354: return "play.notesMine";
+    case 368: return "play.chartTotal";
+    case 20: return "play.fps";
     case 21: return "clock.year";
     case 22: return "clock.month";
     case 23: return "clock.day";
     case 24: return "clock.hour";
     case 25: return "clock.minute";
     case 26: return "clock.second";
+    case 27: return "app.uptimeHour";
+    case 28: return "app.uptimeMinute";
+    case 29: return "app.uptimeSecond";
     default: return "";
     }
 }
@@ -1650,6 +1658,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 visual->background=!bpm&&integer(def[L"backTexOff"])==0;
                 e.kind=ElementKind::Box;
             } else if((id==L"-100"&&target==ScreenKind::SongIntro)||
+                      // Play: the stage file and BACKBMP (Rmz-skin shows them while the chart loads).
+                      (target==ScreenKind::Play&&(id==L"-100"||id==L"-101"))||
                       (target==ScreenKind::Select&&(id==L"-100"||id==L"-101"||id==L"-102"))){
                 // beatoraja stagefile: the host fills the title box with the chart's stage image (clear without one).
                 e.kind=ElementKind::Box;

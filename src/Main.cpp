@@ -8,13 +8,14 @@
 #include <future>
 #include <random>
 #include "ControllerDialog.h"
+// Plain ranking data: the IR host keeps it with or without skin bindings (test builds have none).
+#include "skin/IrRankingView.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/SoluthmSkinData.h"
 #include "skin/SkinApplication.h"
 #include "skin/SkinAnchors.h"
 #include "skin/lr2/Lr2Thumbnail.h"
 #include "skin/beatoraja/BeatorajaSkin.h"
-#include "skin/IrRankingView.h"
 void emitSoluthmSkinEvent(std::string_view event);
 void enterBeatorajaResultSkin();
 bool enterBeatorajaCourseResultSkin();
@@ -816,6 +817,7 @@ bool gNoMine{},gLegacy{},gNormalizePlay{},gNormalizePreview{};
 // beatoraja / BMZ ASSIST and EXTRA MODE options ([PlayTools], ExtraModes.h): EXPAND JUDGE, JUDGE AREA, EX NOTE
 // depth (0-3) and EX LONG NOTE (bms::ExtraLongNote). gPlayExtraAssist: this play uses one that is not a record.
 bool gExpandJudge{},gJudgeArea{},gPlayExtraAssist{};
+bool gPlayArtworkStale=true; // the play skin's stage file / BACKBMP need reading for this play
 int gExtraNoteDepth{},gExtraLongNote{};
 std::wstring gTrainer,gArrangement,gOnlineTarget;
 bms::SongQuery gQuery;
@@ -1240,7 +1242,8 @@ void saveDisplaySettings();
 void beginSelectedChart(bool practice = false, bool autoplay = false, std::shared_ptr<const bms::ReplayData> replay = {}, int chartIndex = -1);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 int selectSkinFadeoutMilliseconds();
-void invalidateBeatorajaFolderStats();
+void rebuildBeatorajaFolderStats();
+void invalidateBeatorajaSelectBars();
 #endif
 void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing = false);
 void beginSongEntry(const bms::Chart&);
@@ -2481,7 +2484,12 @@ void insertSongRow(size_t index) {
 void refreshSongRow(size_t index) {
     LVFINDINFOW find{}; find.flags = LVFI_PARAM; find.lParam = static_cast<LPARAM>(index);
     const int row = ListView_FindItem(gList, -1, &find);
-    if (index < gSongSelection.groups().size() && row >= 0) setSongRowText(index, row);
+    if (index < gSongSelection.groups().size() && row >= 0) {
+        setSongRowText(index, row);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        invalidateBeatorajaSelectBars();
+#endif
+    }
 }
 
 bms::ui::SongEntryKind navigationKind(int id);
@@ -2502,7 +2510,13 @@ int lr2ClearLamp(const PlayRecord* record) {
 std::wstring gSameFolder, gSameFolderTitle; // gSameFolder: its chartFolderKey, empty outside the view
 std::filesystem::path gSameFolderReturn;    // the chart to put the cursor back on
 std::wstring chartFolderKey(const bms::Chart& chart) { return bms::toLower(chart.path.parent_path().lexically_normal().generic_wstring()); }
-const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex);
+// The library summary a chart's filters and bars read (cached per chart); also without skin bindings.
+const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex) {
+    const auto found = gLr2ChartSummaries.find(chartIndex);
+    if (found != gLr2ChartSummaries.end()) return found->second;
+
+    return gLr2ChartSummaries.emplace(chartIndex, bms::assistedSummary(bms::selectionSummary(gCharts[chartIndex],gLnChoice),gLegacy)).first->second;
+}
 bool chartMatchesKeyMode(size_t chartIndex) {
     for(const auto* query:{&gQuery,gFilterFolder>=0?&gFilterQuery:nullptr}){
         if(!query||!query->active()||chartIndex>=gCharts.size())continue;
@@ -2584,7 +2598,7 @@ void refreshSettingFolderRows();
 
 void rebuildSongRows(int preferred = -1) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    invalidateBeatorajaFolderStats();
+    invalidateBeatorajaSelectBars();
 #endif
     // A rebuild inside a settings category (library update, filter key) stays on the same row.
     if(gSettingsFolder>=0&&gSettingsCursor<0)gSettingsCursor=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
@@ -2697,6 +2711,9 @@ void rebuildSongRows(int preferred = -1) {
         gSongSelection.clearSelection();
     }
     gSongListScroll.snap(static_cast<double>(std::max(0, selectedRow)));
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2SelectActive&&beatorajaSkinFile(gLr2SelectFile))rebuildBeatorajaFolderStats();
+#endif
     SendMessageW(gList, WM_SETREDRAW, TRUE, 0);
     setText(gHiddenSongs, gShowHiddenCharts ? L"곡 목록으로 돌아가기" : L"숨겨진 파일 보기 (" + std::to_wstring(hiddenCount) + L")");
     EnableWindow(gHiddenSongs, !gLoading && (gShowHiddenCharts || hiddenCount != 0));
@@ -3054,6 +3071,7 @@ int bmzNextBorderDiff(int ex, int notes) {
     }
     return 0;
 }
+#ifdef BMS_ENABLE_SKIN_BINDINGS
 // beatoraja numbers kept on the result screen: FAST/SLOW by grade (410-419), miss sums (420-427), the gauge (107)
 // and the timing mean / deviation of the play (374-377).
 void captureBeatorajaJudgeTotals(soluthm::skin::SkinDataProvider& provider) {
@@ -3078,6 +3096,7 @@ void captureBeatorajaJudgeTotals(soluthm::skin::SkinDataProvider& provider) {
     split(BindingId::PlayTimingMean,BindingId::PlayTimingMeanDecimal,gTimingStats.count?gTimingStats.mean():0.);
     split(BindingId::PlayTimingDeviation,BindingId::PlayTimingDeviationDecimal,gTimingStats.count?gTimingStats.deviation():0.);
 }
+#endif
 int currentTargetExScore(std::optional<int> bestExScore, int notes) {
     if(!gCourse.active()&&rivalProfileId(gOnlineTarget))
         if(auto ex=rivalProfileTarget(notes))return *ex;
@@ -5467,11 +5486,14 @@ void cycleSelectedFavorite(bool forward) {
     bool saved = true;
     if (favorite != (next == 1)) { favoriteSet().toggle(chart.md5, chart.sha256); saved = favoriteSet().save(favoritesFile()); }
     if (ignored != (next == 2)) { ignoredSet().toggle(chart.md5, chart.sha256); saved = ignoredSet().save(ignoredFile()) && saved; }
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-    invalidateBeatorajaFolderStats();
-#endif
     const std::wstring title = chart.title;
     if (current != 2 && next != 2) rebuildSongRows(selectedGroupIndex());
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    else if(gLr2SelectActive&&beatorajaSkinFile(gLr2SelectFile)){
+        rebuildBeatorajaFolderStats();
+        invalidateBeatorajaSelectBars();
+    }
+#endif
     setStatus((next == 1 ? L"즐겨찾기: " : next == 2 ? L"IGNORE (목록을 다시 만들면 숨깁니다): " : L"표시 해제: ") + title +
         (saved ? L"" : L"  (목록 파일을 저장하지 못했습니다)"));
 }
@@ -6074,7 +6096,28 @@ void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,co
     }catch(...){complete=requested;result={};}
 }
 }
+// beatoraja -100 (stage file) and -101 (BACKBMP) on the play skin: read once per play, while it loads.
+void captureBeatorajaPlayArtwork(const bms::Chart& chart) {
+    if(!gPlayArtworkStale)return;
+    gPlayArtworkStale=false;
+    const std::uint32_t clear=0;
+    std::error_code error;
+    if(gSkinApplication.hasBox("title")){
+        const auto& pixels=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error)?
+            gSkinTitleBackdrop.render(&chart,2,{},0,100,640,480,0):std::vector<uint32_t>{};
+        if(pixels.size()==640u*480u)gSkinApplication.updateBox("title",pixels.data(),640,480);
+        else gSkinApplication.updateBox("title",&clear,1,1);
+        gSkinTitleRevision=0; // the music select restores its own image
+    }
+    if(gSkinApplication.hasBox("backbmp")){
+        TurntableImage image;
+        bool available=!chart.finishImage.empty()&&chart.finishImage!=chart.titleImage&&std::filesystem::is_regular_file(chart.finishImage,error);
+        if(available){Gdiplus::Bitmap bitmap(chart.finishImage.c_str());available=loadRasterBitmap(bitmap,image,0,0,true);}
+        gSkinApplication.updateBox("backbmp",available?image.pixels():&clear,available?image.width():1,available?image.height():1);
+    }
+}
 void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const bms::Chart& chart,double bpm,double minBpm,double maxBpm) {
+    captureBeatorajaPlayArtwork(chart);
     using namespace soluthm::skin;
     const auto set=[&](BindingId id,double value){provider.set(id,static_cast<std::int64_t>(std::clamp(std::floor(value+1e-9),-1e9,1e9)));};
     // Time: played and left of the chart, minutes and seconds.
@@ -6172,6 +6215,10 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
     if(now!=beat){beat=now;if(now>=0)gSkinApplication.setBeatorajaTimer(140,true,true);}
     const bool allJudged=notes>0&&judged>=notes;
     gSkinApplication.setBeatorajaTimer(143,allJudged);
+    // 348-350: the EX score reached A, AA, AAA over all notes (it only grows, so the timers stay on).
+    for(int grade=0;grade<3;++grade)gSkinApplication.setBeatorajaTimer(348+grade,maxEx>0&&ex*9.>=(6+grade)*maxEx);
+    set(BindingId::PlayChartTotal,static_cast<std::int64_t>(std::max(0.,chart.total)));
+    set(BindingId::PlayFps,static_cast<std::int64_t>(gMeasuredFps));
     gSkinApplication.setBeatorajaTimer(48,allJudged&&counts[3]+counts[4]==0);
     // Timer 3 (FAILED) runs the fail shutters, also for a quit; timer 2 (FADEOUT) the clear fade.
     const bool ending=gLr2Play.endingAt!=std::chrono::steady_clock::time_point{};
@@ -6221,6 +6268,13 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         provider.set(BindingId::ClockYear,static_cast<std::int64_t>(local.wYear));provider.set(BindingId::ClockMonth,static_cast<std::int64_t>(local.wMonth));
         provider.set(BindingId::ClockDay,static_cast<std::int64_t>(local.wDay));provider.set(BindingId::ClockHour,static_cast<std::int64_t>(local.wHour));
         provider.set(BindingId::ClockMinute,static_cast<std::int64_t>(local.wMinute));provider.set(BindingId::ClockSecond,static_cast<std::int64_t>(local.wSecond));
+        FILETIME created{},exited{},kernel{},user{},now{};
+        if(GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user)){
+            GetSystemTimeAsFileTime(&now);
+            const auto ticks=[](FILETIME t){return (static_cast<std::uint64_t>(t.dwHighDateTime)<<32)|t.dwLowDateTime;};
+            const auto up=static_cast<std::int64_t>(ticks(now)>ticks(created)?(ticks(now)-ticks(created))/10000000:0);
+            provider.set(BindingId::AppUptimeHour,up/3600);provider.set(BindingId::AppUptimeMinute,up/60%60);provider.set(BindingId::AppUptimeSecond,up%60);
+        }
     }
     if(screen==ScreenKind::Play){constexpr std::array<const wchar_t*,4> names{L"BASIC",L"EASY",L"NORMAL",L"HARD"};provider.setWide(BindingId::PlayJudgementProfile,names[static_cast<size_t>(gJudgementProfile)]);}
     if(screen==ScreenKind::Play){

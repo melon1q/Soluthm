@@ -59,6 +59,8 @@ enum class BindingId : std::uint8_t {
     // beatoraja 374/375 and 376/377: mean timing error of this play in ms (+ late) and its standard deviation,
     // whole part and two decimals.
     PlayTimingMean, PlayTimingMeanDecimal, PlayTimingDeviation, PlayTimingDeviationDecimal,
+    // beatoraja 368 the chart's TOTAL, 20 frames per second, 27-29 how long Soluthm has been running.
+    PlayChartTotal, PlayFps, AppUptimeHour, AppUptimeMinute, AppUptimeSecond,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };
@@ -139,7 +141,6 @@ struct BeatorajaSelectBar {
 struct BeatorajaSelectList {
     std::vector<BeatorajaSelectBar> bars;
     std::array<int,beatorajaLampCount> selectedFolderLamps{};
-    float scroll{}; // remaining rows of a scroll: each bar is drawn moved toward slot+sign(scroll) by |scroll|
 };
 class SkinBindingRegistry {
 public:
@@ -165,6 +166,7 @@ public:
         return slot>=0&&slot<beatorajaGraphSlots?graphs_[static_cast<std::size_t>(slot)]:none;
     }
     const std::shared_ptr<const BeatorajaSelectList>& beatorajaSelect() const noexcept {return select_;}
+    float beatorajaSelectScroll() const noexcept {return selectScroll_;}
     const std::shared_ptr<const BeatorajaRecentJudges>& beatorajaRecentJudges() const noexcept {return recent_;}
     std::optional<std::int64_t> beatorajaSelectNumber(int ref) const noexcept;
     std::string_view beatorajaSelectText(int ref) const noexcept;
@@ -181,6 +183,7 @@ private:
     std::array<double,static_cast<std::size_t>(BeatorajaRate::Count)> rates_{};
     std::array<BeatorajaGraphImage,beatorajaGraphSlots> graphs_;
     std::shared_ptr<const BeatorajaSelectList> select_;
+    float selectScroll_{}; // Fractional rows remaining in the current scroll.
     std::shared_ptr<const BeatorajaRecentJudges> recent_;
     std::array<std::optional<std::int64_t>,1165> selectNumbers_{};
     std::array<std::string,45> selectTexts_; // see beatorajaSelectTextSlot
@@ -205,7 +208,10 @@ public:
         snapshot_.beatoraja_.irOptions=irOptionBits(snapshot_.ir_.get());
         ++snapshot_.revision_;
     }
-    void setBeatorajaSelect(std::shared_ptr<const BeatorajaSelectList> list) noexcept {snapshot_.select_=std::move(list);}
+    void setBeatorajaSelect(std::shared_ptr<const BeatorajaSelectList> list,float scroll=0) noexcept {
+        snapshot_.select_=std::move(list);
+        snapshot_.selectScroll_=scroll;
+    }
     void setBeatorajaRecentJudges(std::shared_ptr<const BeatorajaRecentJudges> recent) noexcept {snapshot_.recent_=std::move(recent);}
     void resetBeatorajaSelectRefs() noexcept;
     void setBeatorajaSelectNumber(int ref,std::int64_t value) noexcept;

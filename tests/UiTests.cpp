@@ -219,10 +219,11 @@ int wmain(int argc, wchar_t** argv) {
         writeChart(playbackSource / L"blocked.bme", "UI Test Blocked", "2", "#LNTYPE 9\n#00011:01\n");
         app.start(exe);
         HWND list = GetDlgItem(app.main, 1005);
-        // The status label is no longer observable; a finished scan shows the resident song and the fixture folder.
+        // The status label is no longer observable; a finished scan shows the resident song and the fixture folder
+        // (8 rows with the TODAY and RECENT play history folders at the root).
         bool scanFinished = false;
         for (int attempt = 0; attempt < 6 && !scanFinished; ++attempt) // up to ~30 s for a cold scan
-            scanFinished = waitUntil([&] { return SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 6; });
+            scanFinished = waitUntil([&] { return SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 8; });
         if (!scanFinished) std::wcerr << L"Scan list rows: " << SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) << L'\n';
         require(scanFinished, "background scan did not finish");
         const auto libraryRoot = exe.parent_path() / L"Songs";

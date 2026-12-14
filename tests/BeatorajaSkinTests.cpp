@@ -629,6 +629,23 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
             check(elements[1].kind==ElementKind::Image&&elements[1].source&&elements[1].source->width==8,"region 1 px past the edge is clamped");
         }
 
+        // Play (Rmz-skin): stage file / BACKBMP boxes, TOTAL, FPS and uptime numbers, and the A / AA / AAA timers.
+        write(root / L"playextra.json", R"({"type":0,"w":1920,"h":1080,"source":[{"id":1,"path":"edge.png"}],
+            "image":[{"id":"mark","src":1,"x":0,"y":0,"w":8,"h":4}],
+            "value":[{"id":"total","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":4,"ref":368},
+                     {"id":"fps","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":4,"ref":20},
+                     {"id":"up","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":2,"ref":27}],
+            "destination":[{"id":"-100","dst":[{"x":0,"y":0,"w":64,"h":48}]},{"id":"-101","dst":[{"x":0,"y":0,"w":64,"h":48}]},
+                           {"id":"total","dst":[{"x":0,"y":0,"w":8,"h":4}]},{"id":"fps","dst":[{"x":0,"y":0,"w":8,"h":4}]},
+                           {"id":"up","dst":[{"x":0,"y":0,"w":8,"h":4}]},{"id":"mark","timer":350,"dst":[{"x":0,"y":0,"w":8,"h":4}]}]})");
+        const auto playExtra=beatoraja::convert(root / L"playextra.json",{},ScreenKind::Play);
+        check(bool(playExtra.loaded),playExtra.loaded.error?playExtra.loaded.error->message.c_str():"load play extra fixture");
+        for(const auto& n:playExtra.notes)check(n.find("not supported")==std::string::npos&&n.find("engine-drawn")==std::string::npos,n.c_str());
+        {
+            const auto& elements=playExtra.loaded.package->screens.at(ScreenKind::Play).elements;
+            check(elements.size()==6&&elements[0].boxMode=="title"&&elements[1].boxMode=="backbmp","play stage file and BACKBMP boxes");
+        }
+
         // A movie source becomes a "movie" box that the renderer decodes; its image rectangle is ignored.
         write(root / L"movie" / L"bg.mp4", "not decoded by the converter");
         write(root / L"movie" / L"select.json", R"({"type":5,"w":1920,"h":1080,

@@ -138,6 +138,15 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 - 라이벌(숫자 271, 텍스트 1), BMZ 배틀 문구(텍스트 86, 20207), IR 순위 이름 slider type 0: Soluthm에 해당 데이터가 없어 그리지 않는다.
 - `default_info_songs`·`default_info_random`: 스킨이 가리키는 `select_skinparts/default_info/parts.png`가 스킨 폴더에 없어 그리지 않는다.
 
+## 플레이 화면 (Rmz-skin·WMII 기준)
+
+- Rmz-skin 7키 플레이 스킨의 변환 진단이 29개에서 0개가 됐다.
+- 폭발 이펙트(bomb·lnbomb 16개): 이펙트 이미지가 9600×450px로 한 변 상한 8192px을 넘어 통째로 버려졌다. 이미지 한 변 상한을 16384px로 올렸다(전체 픽셀 수 상한 1600만은 그대로). 그래픽 장치가 감당하지 못하는 크기면 오류 대신 그 이미지만 그리지 않는다.
+- 숫자: 368 TOTAL, 20 FPS(측정된 화면 갱신 수), 27~29 Soluthm 실행 후 지난 시간(모든 화면).
+- 타이머 348·349·350: EX 점수가 전체 노트 기준 A(6/9)·AA(7/9)·AAA(8/9)에 도달하면 켜진다(점수 그래프의 랭크 표시).
+- 이미지 -100(STAGEFILE)·-101(BACKBMP): 플레이 준비 중 한 번 읽어 채운다(Rmz-skin 로딩 화면). 없으면 비운다.
+- WMII에서 남은 진단은 스킨 쪽 문제다. `graph-now-final`은 정의 id(`graph-now-final-frame`)와 배치 id가 다르고, AC 레이아웃의 `loadprogress`는 1024px 이미지 밖(x 1226)을 가리킨다. 라이벌 이름(텍스트 1)은 데이터가 없다.
+
 ## 미지원
 
 | 확장 | 결과 |
