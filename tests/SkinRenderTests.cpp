@@ -67,6 +67,26 @@ void verifyBeatorajaPlayObjects(const std::filesystem::path& output,D3D_DRIVER_T
     require(channel(72,72,1)>175&&channel(72,72,2)>0,"animation loops from its authored partial-loop point and interpolates RGB");
 }
 
+// Full-screen art that slides in from off screen (Luxez-Flat option panels: x -1920 -> 0) is clipped by its
+// own rectangle, which must move with the animation instead of staying off screen.
+void verifyBeatorajaSlideIn(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    const auto path=output/"slide-in.json";
+    save(output/"slide-in.png",Bytes{255,255,255,255},1,1);
+    std::ofstream(path)<<R"({"type":0,"w":320,"h":180,
+        "source":[{"id":0,"path":"slide-in.png"}],
+        "image":[{"id":"panel","src":0,"w":1,"h":1}],
+        "destination":[{"id":"panel","timer":41,"loop":300,"dst":[{"time":0,"x":-320,"y":0,"w":320,"h":180},{"time":300,"x":0}]}]})";
+    const auto loaded=beatoraja::convert(path);
+    require(bool(loaded.loaded),"load slide-in fixture");
+    Surface surface(320,180,driver,true);
+    SkinRenderer renderer;
+    require(!renderer.prepare(loaded.loaded.package,ScreenKind::Play,surface.target.Get()),"prepare slide-in fixture");
+    renderer.setBeatorajaTimerAges({-1,1.0,.01});
+    require(!renderer.update(nullptr),"update slide-in fixture");
+    const auto pixels=surface.render(renderer);
+    require(pixels[(90*320+160)*4]==255&&pixels[(90*320+300)*4+1]==255,"slid-in full-screen art is drawn");
+}
+
 void verifyLuaCallbacks(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
     const auto path=output/"callbacks.luaskin";
     save(output/"callback-pixel.png",Bytes{255,255,255,255},1,1);
@@ -376,6 +396,7 @@ int wmain(int argc,wchar_t** argv) {
             verifyOverlayPassCache(output,driver);
             verifyLuaCallbacks(output,driver);
             verifyBeatorajaPlayObjects(output,driver);
+            verifyBeatorajaSlideIn(output,driver);
         }
         if(preview) {
             loaded.package=authored;

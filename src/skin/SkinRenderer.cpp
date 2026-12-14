@@ -1378,7 +1378,13 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             }
         }
         if(layer.judgementCombo&&!layer.hud)as=std::min(impl_->gear.judgementScale,e.width/std::max(1.0,layer.destination.width));
-        if(cover)t->PushAxisAlignedClip(*cover,D2D1_ANTIALIAS_MODE_ALIASED);
+        if(cover){
+            // The cover clip is the layer's own window rectangle: it moves with the layer's animated offset, so
+            // full-screen art that slides in from off screen (beatoraja option panels) is not clipped away.
+            const float dx=float(ax*base._11+ay*base._21),dy=float(ax*base._12+ay*base._22);
+            drawTransform.set(D2D1::Matrix3x2F::Identity());
+            t->PushAxisAlignedClip(D2D1::RectF(cover->left+dx,cover->top+dy,cover->right+dx,cover->bottom+dy),D2D1_ANTIALIAS_MODE_ALIASED);
+        }
         const bool textClip=(layer.text||layer.hud)&&e.textStyle.clip&&(!imported||imported->kind!=BeatorajaLayer::Kind::Digits);
         const bool hideClip=imported&&imported->cover&&imported->coverLine>=0;
         if(e.clip||textClip||hideClip)drawTransform.set(base);
