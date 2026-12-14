@@ -611,6 +611,24 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
             check(hover&&hover->mouseRect&&hover->mouseRect->y==5&&hover->mouseRect->height==40,"mouseRect kept");
         }
 
+        // BMZ panel (Luxez-Flat option bar): a see-through panel with the action on the destination is a click
+        // area; a coloured one is skipped. An image region 1 px past the edge is drawn, 3 px past is skipped.
+        std::filesystem::copy_file(root / L"parts/frame-a.png", root / L"edge.png", std::filesystem::copy_options::overwrite_existing);
+        write(root / L"panel.json", R"({"type":5,"w":1920,"h":1080,"source":[{"id":1,"path":"edge.png"}],
+            "panel":[{"id":"hit","color":"00000000"},{"id":"red","color":"ff0000ff"}],
+            "image":[{"id":"near","src":1,"x":0,"y":0,"w":9,"h":4},{"id":"far","src":1,"x":0,"y":0,"w":11,"h":4}],
+            "destination":[{"id":"hit","act":42,"dst":[{"x":10,"y":10,"w":100,"h":20}]},{"id":"red","dst":[{"x":0,"y":0,"w":5,"h":5}]},
+                           {"id":"near","dst":[{"x":0,"y":0,"w":9,"h":4}]},{"id":"far","dst":[{"x":0,"y":0,"w":11,"h":4}]}]})");
+        const auto panelSkin=beatoraja::convert(root / L"panel.json",{},ScreenKind::Select);
+        check(bool(panelSkin.loaded),panelSkin.loaded.error?panelSkin.loaded.error->message.c_str():"load panel fixture");
+        {
+            const auto& elements=panelSkin.loaded.package->screens.at(ScreenKind::Select).elements;
+            check(elements.size()==2,"coloured panel and far-out image region are skipped");
+            check(elements[0].kind==ElementKind::Box&&elements[0].beatoraja->fill==3&&elements[0].beatoraja->selectButton==42,
+                "see-through panel takes the destination's action");
+            check(elements[1].kind==ElementKind::Image&&elements[1].source&&elements[1].source->width==8,"region 1 px past the edge is clamped");
+        }
+
         // A movie source becomes a "movie" box that the renderer decodes; its image rectangle is ignored.
         write(root / L"movie" / L"bg.mp4", "not decoded by the converter");
         write(root / L"movie" / L"select.json", R"({"type":5,"w":1920,"h":1080,

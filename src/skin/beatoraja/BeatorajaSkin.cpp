@@ -1203,6 +1203,10 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         for (const auto& item : root[L"text"].array) texts[key(item[L"id"])] = &item;
         for (const auto& item : root[L"imageset"].array) sets[key(item[L"id"])] = &item;
         for (const auto& item : root[L"judge"].array) judges[key(item[L"id"])] = &item;
+        // BMZ `panel`: a plain coloured rectangle. Luxez-Flat lays transparent ones over the option bar as click
+        // areas, with the action on the destination.
+        std::map<std::wstring, const J*> panels;
+        for (const auto& item : root[L"panel"].array) panels[key(item[L"id"])] = &item;
         std::set<const J*> soluthmDefs;
         const std::pair<const wchar_t*, std::map<std::wstring, const J*>*> blockTables[] = {
             {L"image", &images}, {L"value", &values}, {L"text", &texts}};
@@ -1651,6 +1655,15 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 e.kind=ElementKind::Box;
                 e.boxMode=id==L"-100"?"title":id==L"-101"?"backbmp":"banner";
                 visual->fill=3;
+            } else if(const auto panel=panels.find(id);panel!=panels.end()){
+                const auto& def=*panel->second;
+                const auto color=def[L"color"].type==T::String?def[L"color"].string:std::wstring{};
+                // Only see-through panels (alpha 00) are supported: they draw nothing and only take clicks.
+                if(color.size()!=8||color.substr(6)!=L"00"){note("coloured panel is not supported");continue;}
+                selectAction(def[L"act"].type==T::Null?destination:def);
+                e.kind=ElementKind::Box;
+                e.boxMode="solid";
+                visual->fill=3;
             } else if(id==L"-110"||id==L"-111"){
                 // beatoraja reserved images: -110 solid black, -111 solid white (tinted by dst colour).
                 e.kind=ElementKind::Box;
@@ -1713,6 +1726,14 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 if (sw <= 0) sw = r.width - sx;
                 if (sh <= 0) sh = r.height - sy;
                 const int divx = std::max(1, integer(def[L"divx"], 1)), divy = std::max(1, integer(def[L"divy"], 1));
+                // beatoraja draws a region that runs a little past the image edge (Luxez-Flat's search window asks
+                // for 388 px of a 387 px image); keep what lies inside the image. Only an overrun of up to 2 px:
+                // a region further out is still skipped, as before.
+                constexpr double edgeSlack = 2;
+                if (sx >= 0 && sy >= 0 && divx == 1 && divy == 1 && sx + sw <= r.width + edgeSlack && sy + sh <= r.height + edgeSlack) {
+                    sw = std::min(sw, r.width - sx);
+                    sh = std::min(sh, r.height - sy);
+                }
                 SkinRect source{sx, sy, std::floor(sw / divx), std::floor(sh / divy)};
                 if (source.width <= 0 || source.height <= 0 || sx < 0 || sy < 0 || sx + source.width > r.width || sy + source.height > r.height) { note("image rectangle outside source"); continue; }
                 e.kind = ElementKind::Image;
