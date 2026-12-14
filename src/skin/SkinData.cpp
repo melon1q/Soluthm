@@ -78,7 +78,13 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 194:value=!state.backBmp;break;
     case 195:value=state.backBmp;break;
     case 270:value=state.adjustingCover;break;
-    case 290:value=false;break; // course mode
+    // Course stages: the last stage is FINAL, the ones before it STAGE1-4 by position.
+    case 280:case 281:case 282:case 283:value=state.courseStage==option-280&&!state.courseFinal;break;
+    case 289:value=state.courseStage>=0&&state.courseFinal;break;
+    case 290:value=state.courseStage>=0;break; // course mode
+    case 19168:value=state.lnForce;break; // BMZ: FORCE LN / CN / HCN chosen
+    // BMZ G-BATTLE opponent (active, known, pattern, loading): Soluthm has no G-BATTLE.
+    case 20200:case 20201:case 20202:case 20203:value=false;break;
     case 400:value=false;break; // constant (no hi-speed change) option
     case 1080:value=state.practice;break;
     case 90:value=state.resultRank>=0&&state.resultCleared;break;
@@ -358,7 +364,8 @@ int beatorajaSelectTextSlot(int ref) noexcept {
     // Skin select (type 9): 50 skin name, 100-105 custom option names, 110-115 their values.
     if(ref>=100&&ref<=105)return 14+ref-100;
     if(ref>=110&&ref<=115)return 20+ref-110;
-    switch(ref){case 3:return 10;case 30:return 11;case 1000:return 12;case 50:return 13;default:return -1;}
+    switch(ref){case 3:return 10;case 30:return 11;case 1000:return 12;case 50:return 13;
+    case beatorajaBmzSelectModeText:return 26;default:return -1;}
 }
 std::optional<std::int64_t> SkinDataSnapshot::beatorajaSelectNumber(int ref) const noexcept {
     if(ref<0||ref>=static_cast<int>(selectNumbers_.size()))return {};

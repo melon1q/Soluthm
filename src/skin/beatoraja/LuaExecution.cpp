@@ -80,7 +80,10 @@ public:
         sceneSeconds_=sceneSeconds;
         ages_=ages;
         ++frame_; // results computed in an earlier frame are stale from here on
+        if(sceneSeconds<lastSceneSeconds_)customTimers_.clear(); // the scene restarted
+        lastSceneSeconds_=sceneSeconds;
         if(!disabled_)startBudget(100000,std::chrono::milliseconds(2));
+        if(!disabled_&&snapshot)runCustomTimers();
     }
 
     SkinValue evaluate(int callback) noexcept override {
@@ -218,6 +221,22 @@ private:
         lua_newtable(l);
         for(const auto& fn:timerFunctions){lua_pushcfunction(l,fn.func);lua_setfield(l,-2,fn.name);}
         self(l).timerUtilRef_=luaL_ref(l,LUA_REGISTRYINDEX);
+        // beatoraja's event_util: wrappers that call an action when a condition changes.
+        static constexpr std::string_view eventUtil=R"lua(
+local E={}
+function E.event_observe_turn_true(f,action) local last=false
+  return function() local v=f() and true or false if v and not last then action() end last=v end end
+function E.event_observe_turn_false(f,action) local last=false
+  return function() local v=f() and true or false if last and not v then action() end last=v end end
+function E.event_observe_boolean(f,on_true,on_false) local last=false
+  return function() local v=f() and true or false
+    if v~=last then if v then if on_true then on_true() end elseif on_false then on_false() end end last=v end end
+function E.event_min_interval(interval,action) local at=nil
+  return function() local now=main_state.time() if not at or now-at>=interval then at=now action() end end end
+return E)lua";
+        if(luaL_loadbufferx(l,eventUtil.data(),eventUtil.size(),"=event_util","t")!=LUA_OK)return lua_error(l);
+        lua_call(l,0,1);
+        self(l).eventUtilRef_=luaL_ref(l,LUA_REGISTRYINDEX);
         return 0;
     }
 
@@ -230,6 +249,7 @@ private:
         auto& vm=self(l);
         if(name=="main_state"){lua_rawgeti(l,LUA_REGISTRYINDEX,vm.mainStateRef_);return 1;}
         if(name=="timer_util"){lua_rawgeti(l,LUA_REGISTRYINDEX,vm.timerUtilRef_);return 1;}
+        if(name=="event_util"){lua_rawgeti(l,LUA_REGISTRYINDEX,vm.eventUtilRef_);return 1;}
         if(name=="luajava"){lua_rawgeti(l,LUA_REGISTRYINDEX,vm.luajavaRef_);return 1;}
         lua_rawgeti(l,LUA_REGISTRYINDEX,vm.modulesRef_);
         lua_pushvalue(l,1);lua_rawget(l,-2);
@@ -315,8 +335,72 @@ private:
     static int stubValue(lua_State* l) {lua_pushvalue(l,lua_upvalueindex(1));return 1;}
     static int fileSelf(lua_State* l) {lua_pushvalue(l,1);return 1;}
     static int fileLines(lua_State* l) {lua_pushcfunction(l,noop);return 1;}
+    // A path as a beatoraja skin writes it, relative to beatoraja's folder ("skin/<skin folder>/..."), made
+    // relative to the skin folder. Other paths are taken as already relative to it.
+    static std::string skinRelative(std::string_view text) {
+        std::string path(text);
+        std::replace(path.begin(),path.end(),'\\','/');
+        while(path.starts_with("./"))path.erase(0,2);
+        if(path.starts_with("skin/")){const auto slash=path.find('/',5);path=slash==path.npos?std::string{}:path.substr(slash+1);}
+        return path;
+    }
+    // Lines of a file opened for reading, without their line breaks.
+    static int readLine(lua_State* l) {
+        const int index=int(lua_tointeger(l,lua_upvalueindex(2)))+1;
+        lua_rawgeti(l,lua_upvalueindex(1),index);
+        if(lua_isnil(l,-1))return 1;
+        lua_pushinteger(l,index);lua_replace(l,lua_upvalueindex(2));
+        return 1;
+    }
+    static int readLines(lua_State* l) {
+        luaL_checktype(l,1,LUA_TTABLE);
+        lua_getfield(l,1,"__lines");lua_pushinteger(l,0);
+        lua_pushcclosure(l,readLine,2);return 1;
+    }
+    static int readAll(lua_State* l) {
+        luaL_checktype(l,1,LUA_TTABLE);
+        const char* format=luaL_optstring(l,2,"*l");
+        if(format[0]=='*')++format;
+        if(format[0]=='a'){lua_getfield(l,1,"__text");return 1;}
+        lua_getfield(l,1,"__next");
+        if(lua_isnil(l,-1)){lua_pop(l,1);readLines(l);lua_pushvalue(l,-1);lua_setfield(l,1,"__next");}
+        lua_call(l,0,1);return 1;
+    }
     static int ioOpen(lua_State* l) {
-        luaL_checkstring(l,1);
+        std::size_t size{};
+        const auto* name=luaL_checklstring(l,1,&size);
+        const std::string_view mode=luaL_optstring(l,2,"r");
+        auto& vm=self(l);
+        if(mode.starts_with("r")&&vm.reader_){
+            // Reading: only text files of the skin folder, while the skin loads. A file that cannot be read
+            // opens empty, as every file did before, since skins iterate io.open(...):lines() without a check.
+            const auto path=skinRelative({name,size});
+            Bytes bytes;
+            try {bytes=(*vm.reader_)("file:"+path).second;}
+            catch(const detail::Failure& e){
+                if(e.error.code==ErrorCode::LimitExceeded)return luaL_error(l,"%s",e.error.message.c_str());
+            }
+            std::size_t skip=bytes.size()>=3&&bytes[0]==0xef&&bytes[1]==0xbb&&bytes[2]==0xbf?3:0;
+            const std::string_view text(reinterpret_cast<const char*>(bytes.data())+skip,bytes.size()-skip);
+            lua_newtable(l);
+            lua_pushlstring(l,text.data(),text.size());lua_setfield(l,-2,"__text");
+            lua_newtable(l);
+            int line=0;
+            for(std::size_t start=0;start<text.size();){
+                auto end=text.find('\n',start);if(end==text.npos)end=text.size();
+                auto piece=text.substr(start,end-start);
+                if(!piece.empty()&&piece.back()=='\r')piece.remove_suffix(1);
+                lua_pushlstring(l,piece.data(),piece.size());lua_rawseti(l,-2,++line);
+                start=end+1;
+            }
+            lua_setfield(l,-2,"__lines");
+            lua_pushcfunction(l,readLines);lua_setfield(l,-2,"lines");
+            lua_pushcfunction(l,readAll);lua_setfield(l,-2,"read");
+            for(const char* fn:{"close","flush","seek","setvbuf"}){lua_pushcfunction(l,noop);lua_setfield(l,-2,fn);}
+            lua_pushcfunction(l,fileSelf);lua_setfield(l,-2,"write");
+            return 1;
+        }
+        // Writing (load logs and the like): accepted and discarded.
         lua_newtable(l);
         lua_pushcfunction(l,fileSelf);lua_setfield(l,-2,"write");
         lua_pushcfunction(l,fileLines);lua_setfield(l,-2,"lines");
@@ -351,7 +435,8 @@ private:
         const auto* text=luaL_checklstring(l,1,&size);
         if(size<5||size>256||std::string_view(text+size-4,4)!=".lua")return luaL_error(l,"dofile needs a skin .lua path");
         const int base=lua_gettop(l);
-        if(!vm.loadScript(std::string_view(text,size-4)))return lua_error(l);
+        const auto path=skinRelative({text,size-4});
+        if(!vm.loadScript(path))return lua_error(l);
         lua_call(l,0,LUA_MULTRET);
         return lua_gettop(l)-base;
     }
@@ -431,7 +516,7 @@ private:
                 lua_pop(l,1);
             };
             for(const char* name:{"type","name","author","w","h","property","filepath","offset","close","fadeout","scene","input"})read(name);
-            if(vm.config_)for(const char* name:{"font","source","image","imageset","value","floatvalue","text","destination",
+            if(vm.config_)for(const char* name:{"customTimers","font","source","image","imageset","value","floatvalue","text","destination",
                 "note","bga","gauge","judge","hiddenCover","liftCover","graph","slider","judgegraph","bpmgraph","songlist"})read(name);
         } catch(const detail::Failure& e) {
             vm.loadError_=std::current_exception();return luaL_error(l,"%s",e.error.message.c_str());
@@ -680,8 +765,13 @@ return H
         if(const auto* number=std::get_if<std::int64_t>(&value))return static_cast<double>(*number);
         return 0;
     }
+    static constexpr bool customTimer(int id) noexcept {return id>=10000&&id<20000;}
     double timerAge(int id) const noexcept {
         if(id==0)return sceneSeconds_;
+        if(customTimer(id)){
+            const auto found=customTimers_.find(id);
+            return found==customTimers_.end()?-1:sceneSeconds_-double(found->second)/1e6;
+        }
         return ages_.age(id);
     }
     static int option(lua_State* l) {
@@ -711,6 +801,12 @@ return H
         }
         if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select)
             if(const auto value=vm.snapshot_->beatorajaSelectNumber(idArg(l))){lua_pushinteger(l,*value);return 1;}
+        // BMZ 20208: keys of the selected chart's mode (7, 5, 14, 10, 9), 0 without one.
+        if(name.empty()&&idArg(l)==20208){
+            constexpr int keys[]{7,5,14,10,9};
+            const int mode=vm.snapshot_?vm.snapshot_->beatorajaPlay().keyMode:-1;
+            lua_pushinteger(l,mode>=0&&mode<5?keys[mode]:0);return 1;
+        }
         const auto& value=vm.stateValue(name.empty()?numberBinding(idArg(l),vm.screenKind()):name);
         if(const auto* v=std::get_if<std::int64_t>(&value))lua_pushinteger(l,*v);
         else lua_pushinteger(l,0);
@@ -808,13 +904,64 @@ return H
         return 0;
     }
     static int nothing(lua_State*){return 0;}
+    // main_state.set_timer(id, time): only the skin's own custom timers can be set; timer_off_value turns one off.
+    static int setTimer(lua_State* l){
+        auto& vm=self(l);
+        const int id=idArg(l);
+        const auto value=luaL_optinteger(l,2,timerOff);
+        if(customTimer(id)){
+            if(value==timerOff)vm.customTimers_.erase(id);
+            else if(vm.customTimers_.size()<4096||vm.customTimers_.contains(id))vm.customTimers_[id]=value;
+        }
+        return 0;
+    }
+    void runCustomTimers() noexcept {
+        auto* l=lua_.get();
+        for(const auto& [id,callback]:customTimerFunctions_){
+            if(Clock::now()>=deadline_){disable("Lua custom timer time budget exceeded");return;}
+            lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
+            if(lua_pcall(l,0,1,0)!=LUA_OK){disable(lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):"Lua custom timer failed");lua_pop(l,1);return;}
+            if(lua_isinteger(l,-1)){
+                const auto value=lua_tointeger(l,-1);
+                if(value==timerOff)customTimers_.erase(id);else customTimers_[id]=value;
+            }
+            lua_pop(l,1);
+        }
+    }
+public:
+    // After loading: customTimers functions run every frame; a destination timed by a custom timer id gets a
+    // callback that answers that timer's start, so it animates like any Lua timer.
+    void bindCustomTimers(J& root) {
+        for(const auto& entry:root[L"customTimers"].array){
+            const int id=int(entry[L"id"].num());
+            if(const int callback=luaCallback(entry[L"timer"]);customTimer(id)&&callback>0)
+                customTimerFunctions_.emplace_back(id,callback);
+        }
+        auto* l=lua_.get();
+        for(auto& destination:root.object[L"destination"].array){
+            if(destination.type!=T::Object)continue;
+            const auto& timer=destination[L"timer"];
+            if(timer.type!=T::Number||!customTimer(int(timer.num())))continue;
+            if(refs_.size()>=16384)detail::fail(ErrorCode::LimitExceeded,"Lua","Too many Lua callbacks");
+            lua_pushinteger(l,lua_Integer(timer.num()));
+            lua_pushcclosure(l,[](lua_State* state){
+                lua_pushinteger(state,self(state).timerStart(static_cast<int>(lua_tointeger(state,lua_upvalueindex(1)))));
+                return 1;
+            },1);
+            refs_.push_back(luaL_ref(l,LUA_REGISTRYINDEX));
+            J id;id.type=T::Number;id.number=double(refs_.size());
+            J callback;callback.type=T::Object;callback.object.emplace(callbackKey,std::move(id));
+            destination.object[L"timer"]=std::move(callback);
+        }
+    }
+private:
     inline static const luaL_Reg stateFunctions[]{
         {"judge",judgeCount},{"exscore",exScore},{"rate",scoreRate},{"gauge",gauge},{"gauge_type",gaugeType},
         {"event_index",eventIndex},{"offset",offset},{"audio_play",nothing},{"audio_stop",nothing},
         {"volume_sys",volume<0>},{"volume_key",volume<1>},{"volume_bg",volume<2>},
         {"set_volume_sys",setVolume<0>},{"set_volume_key",setVolume<1>},{"set_volume_bg",setVolume<2>},
         {"option",option},{"number",number},{"float_number",floatNumber},{"text",text},
-        {"time",now},{"timer",timer},{"timer_is_on",timerOn},{"timer_is_off",timerIsOff},
+        {"time",now},{"timer",timer},{"timer_is_on",timerOn},{"timer_is_off",timerIsOff},{"set_timer",setTimer},
         {"timer_elapsed",elapsed},{"timer_elapsed_ms",elapsedMs},{"timer_elapsed_seconds",elapsedSeconds}};
     static int timerFunction(lua_State* l) {
         lua_pushinteger(l,idArg(l));
@@ -861,12 +1008,16 @@ return H
     LuaMemory memory_;
     std::unique_ptr<lua_State,decltype(&lua_close)> lua_;
     std::vector<int> refs_;
+    // Skin custom timers (beatoraja 10000-19999): start times in scene microseconds, set by main_state.set_timer or
+    // each frame by a customTimers function. A timer that is absent is off.
+    std::map<int,lua_Integer> customTimers_;
+    std::vector<std::pair<int,int>> customTimerFunctions_; // timer id, callback
     std::vector<bool> failedActions_;
     std::map<const void*,int> functionIds_;
     std::vector<SkinValue> cache_;
     std::vector<std::uint32_t> cacheFrame_;
     std::uint32_t frame_{};
-    int modulesRef_{},mainStateRef_{},timerUtilRef_{},luajavaRef_{},expressionEnvRef_{};
+    int modulesRef_{},mainStateRef_{},timerUtilRef_{},eventUtilRef_{},luajavaRef_{},expressionEnvRef_{};
     bool acceptingInput_{};
     std::array<std::optional<double>,3> volumeWrites_{};
     std::set<int> options_;
@@ -880,7 +1031,7 @@ return H
     int remaining_{};
     bool budgetExceeded_{},disabled_{};
     const SkinDataSnapshot* snapshot_{};
-    double sceneSeconds_{};
+    double sceneSeconds_{},lastSceneSeconds_{};
     BeatorajaTimerAges ages_{-1,-1,-1};
 };
 }
@@ -894,12 +1045,13 @@ LuaSkinDocument executeSkin(const Limits& limits,const ReadLuaScript& read,
     }
     const auto config=build(header);
     auto runtime=std::make_shared<Vm>(limits,read,resolve);
-    // BMZ's extensions are supported on play (7/5/14/10/9 keys, battle, 24 keys) and result screens only; other
-    // skins (music select's daily statistics, decide, ...) would take BMZ paths whose data Soluthm lacks.
-    if(const int type=static_cast<int>(header[L"type"].num());!((type>=0&&type<=4)||type==7||(type>=12&&type<=18)))
+    // BMZ's extensions are supported on play (7/5/14/10/9 keys, battle, 24 keys), music select and result
+    // screens; other skins (decide, course result, ...) would take BMZ paths whose data Soluthm lacks.
+    if(const int type=static_cast<int>(header[L"type"].num());!((type>=0&&type<=5)||type==7||(type>=12&&type<=18)))
         runtime->hideBmz();
     auto root=runtime->load(&config);
     root.object.merge(header.object);
+    runtime->bindCustomTimers(root);
     runtime->finishLoading();
     const bool callbacks=runtime->hasCallbacks();
     return {std::move(root),callbacks?std::move(runtime):nullptr};

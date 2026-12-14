@@ -2,6 +2,7 @@
 #include "skin/beatoraja/LuaSkinTable.h"
 #include "skin/beatoraja/LuaExecution.h"
 #include "skin/SkinInternal.h"
+#include "skin/BeatorajaBitmapFont.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,7 @@
 
 namespace soluthm::skin::beatoraja {
 namespace {
+constexpr std::size_t maxSkinVideos = 4; // movie images per screen; each has its own decoder thread
 using J = bms::JsonValue;
 using T = J::Type;
 using detail::utf8;
@@ -418,6 +420,15 @@ private:
 
     std::pair<std::string,Bytes> readScript(std::string_view name) {
         std::filesystem::path path;
+        if(name.starts_with("file:")){
+            // io.open(path, "r"): a text file inside the skin folder, read-only.
+            path=luaPath(root_,root_/detail::wide(std::string(name.substr(5)),"Lua file path"));
+            if(path.empty())detail::fail(ErrorCode::NotFound,label(*entry_),"Skin file not found: "+std::string(name.substr(5)));
+            if(const auto cached=scripts_.find(path);cached!=scripts_.end())return {label(path),cached->second};
+            if(scripts_.size()>=limits_.files)detail::fail(ErrorCode::LimitExceeded,label(path),"Lua script count limit exceeded");
+            auto [stored,inserted]=scripts_.emplace(path,read(path,limits_.jsonBytes));
+            return {label(path),stored->second};
+        }
         if(name.empty())path=luaPath(root_,*entry_);
         else {
             // "lua.utils" and "lua/utils" (LuaJ's package.path accepts both, e.g. WMII) name the same file.
@@ -1137,6 +1148,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
 
         // Sources: PNG/JPEG only; image sizes are read now so "-1"/0 sizes can use the full image.
         std::map<std::wstring, std::string> sourceIds;
+        std::map<std::wstring, std::filesystem::path> videoSources; // movie sources: drawn by the renderer's decoder
         int sourceIndex = 0;
         if (lua && lua->fileCount()+root[L"source"].array.size()+root[L"font"].array.size()>limits.files)
             detail::fail(ErrorCode::LimitExceeded, "source", "Lua skin module and source count limit exceeded");
@@ -1146,6 +1158,14 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const auto path = lua ? lua->asset(source) : resolveSource(base, name, pathDefaults);
             if (id.empty() || path.empty()) {
                 notes.push_back((lua ? "local Lua source unavailable: " : "source not found: ") + utf8(name));
+                continue;
+            }
+            if (const auto ext = extension(path); ext == L".mp4" || ext == L".m4v" || ext == L".wmv" || ext == L".avi" ||
+                ext == L".mpg" || ext == L".mpeg" || ext == L".m1v" || ext == L".webm" || ext == L".mkv") {
+                std::error_code missing;
+                if (!std::filesystem::is_regular_file(path, missing)) { notes.push_back("movie not found: " + utf8(name)); continue; }
+                if (videoSources.size() >= maxSkinVideos) { notes.push_back("movie skipped (at most 4 per screen): " + utf8(name)); continue; }
+                videoSources[id] = path;
                 continue;
             }
             try {
@@ -1198,10 +1218,22 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 soluthmDefs.insert(&item);
             }
         std::map<std::wstring,std::pair<std::string,std::string>> fonts;
+        std::map<std::wstring,std::shared_ptr<const BitmapFont>> bitmapFonts;
         for(const auto& font:root[L"font"].array){
             const auto id=key(font[L"id"]);
             if(id.empty())continue;
             const auto path=lua?lua->asset(font):resolveSource(base,font[L"path"].string,pathDefaults);
+            if(!path.empty()&&extension(path)==L".fnt"){
+                // Only the glyph table is read here; the renderer decodes the pages it needs.
+                try {
+                    const auto bytes=lua?lua->readAsset(path):readBoundedBytes(path,limits.fileBytes);
+                    auto parsed=parseBitmapFont({reinterpret_cast<const char*>(bytes.data()),bytes.size()},path.parent_path());
+                    if(!parsed){notes.push_back("bitmap font skipped: "+utf8(path.filename().wstring()));continue;}
+                    parsed->distanceField=integer(font[L"type"])==1;
+                    bitmapFonts.try_emplace(id,std::make_shared<const BitmapFont>(std::move(*parsed)));
+                }catch(const detail::Failure& failure){notes.push_back("bitmap font skipped: "+failure.error.message);}
+                continue;
+            }
             if(path.empty()||(extension(path)!=L".ttf"&&extension(path)!=L".otf"))continue;
             try {
                 auto bytes=std::make_shared<Bytes>(lua?lua->readAsset(path):readBoundedBytes(path,limits.fileBytes));
@@ -1665,6 +1697,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                         visual->cover=std::wstring_view(field)==L"hiddenCover"?1:2;
                 visual->coverLine=def[L"disapearLine"].num(-1);
                 visual->linkLift=def[L"isDisapearLineLinkLift"].type==T::Null?visual->cover==1:def[L"isDisapearLineLinkLift"].boolean;
+                // A movie is drawn whole: beatoraja ignores the image rectangle for a movie source.
+                if (const auto movie = videoSources.find(key(def[L"src"])); movie != videoSources.end()) {
+                    e.kind = ElementKind::Box; e.boxMode = "movie";
+                    visual->fill = 3; visual->video = movie->second;
+                } else {
                 const auto resource = sourceIds.find(key(def[L"src"]));
                 if (resource == sourceIds.end()) { note("image source missing"); continue; }
                 const auto& r = package.resources.at(resource->second);
@@ -1699,6 +1736,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                         visual->cycle=std::max(0,cycle)/1000.;
                         callbacks.spriteTimer=callback(def[L"timer"]);
                     }
+                }
                 }
             } else if (const auto value = values.find(id); value != values.end()) {
                 const J& def = *value->second;
@@ -1746,6 +1784,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 }
                 const int ref=integer(def[L"ref"],-1);
                 if(target==ScreenKind::Select&&beatorajaSelectTextSlot(ref)>=0)visual->selectText=ref;
+                // BMZ fills this select text by its id: the key mode filter.
+                if(target==ScreenKind::Select&&id==L"bmz_select_mode"&&def[L"ref"].type==T::Null)visual->selectText=beatorajaBmzSelectModeText;
                 visual->selectSearch=target==ScreenKind::Select&&ref==30;
                 if((target==ScreenKind::Select||target==ScreenKind::Result)&&entry.barSlot<0&&!callbacks.value&&
                    IrRankingView::isBeatorajaText(ref))visual->irText=ref;
@@ -1758,6 +1798,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 if(const auto font=fonts.find(key(def[L"font"]));font!=fonts.end()){
                     e.resource=font->second.first;e.textStyle.font=font->second.second;
                 }
+                if(const auto font=bitmapFonts.find(key(def[L"font"]));font!=bitmapFonts.end()){visual->bitmapFont=font->second;visual->bitmapFontSize=std::max(0,integer(def[L"size"]));}
                 if(const auto size=integer(def[L"size"]);size>0){e.textStyle.fontSize=std::clamp(size,1,256);textScaled=true;}
                 // beatoraja overflow: 0 runs past the box, 1 shrinks to fit, 2 truncates; only 0 is drawn unclipped.
                 e.textStyle.clip=integer(def[L"overflow"],0)!=0;

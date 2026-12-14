@@ -1,8 +1,10 @@
 #include "skin/beatoraja/BeatorajaSkin.h"
 #include "skin/beatoraja/LuaExecution.h"
 #include "skin/SkinData.h"
+#include "skin/BeatorajaBitmapFont.h"
 #include "ResultScore.h"
 #include <cmath>
+#include <limits>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -507,6 +509,106 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
                 bmzPackage.lua->evaluate(bmzElements[i].lua->conditions.front())==SkinValue(true);};
             check(bmzElements.size()==5&&bmzElements[4].height==50&&bmzElements[4].beatoraja&&bmzElements[4].beatoraja->turntable==1&&shown(0)&&!shown(1)&&shown(2)&&!shown(3),"BMZ draw expressions");
             bmzPackage.lua->endFrame();
+        }
+
+        // beatoraja bitmap font: a .fnt glyph table with a TGA page, two 2x2 glyphs (A red, B blue).
+        std::filesystem::create_directories(root / L"fnt");
+        write(root / L"fnt/font.fnt",
+            "info face=\"t\" size=2 bold=0\ncommon lineHeight=2 base=2 scaleW=4 scaleH=2 pages=1\n"
+            "page id=0 file=\"p.tga\"\nchars count=2\n"
+            "char id=65 x=0 y=0 width=2 height=2 xoffset=0 yoffset=0 xadvance=2 page=0 chnl=0\n"
+            "char id=66 x=2 y=0 width=2 height=2 xoffset=0 yoffset=0 xadvance=2 page=0 chnl=0\n");
+        {
+            std::string tga{0,0,2,0,0,0,0,0,0,0,0,0,4,0,2,0,32,0x28};
+            for(int row=0;row<2;++row)for(int x=0;x<4;++x)tga+=x<2?std::string{0,0,char(255),char(255)}:std::string{char(255),0,0,char(255)};
+            write(root / L"fnt/p.tga",tga);
+        }
+        write(root / L"fnt.luaskin", R"lua(
+            if not skin_config then return {type=0} end
+            return {font={{id=0,path="fnt/font.fnt"}},text={{id="t",font=0,size=8,constantText="AB"}},
+                    destination={{id="t",dst={{w=16,h=8}}}}}
+        )lua");
+        const auto fntSkin=beatoraja::convert(root / L"fnt.luaskin");
+        check(bool(fntSkin.loaded),fntSkin.loaded.error?fntSkin.loaded.error->message.c_str():"load bitmap font fixture");
+        {
+            const auto& text=fntSkin.loaded.package->screens.at(ScreenKind::Play).elements.front();
+            check(text.beatoraja&&text.beatoraja->bitmapFont&&text.beatoraja->bitmapFontSize==8,"text keeps its bitmap font and size");
+            const auto& font=*text.beatoraja->bitmapFont;
+            check(font.size==2&&!font.codepoints(L"AC"),"bitmap font lacks C");
+            BitmapFontCache cache;std::vector<std::uint32_t> pixels;int w{},h{};
+            check(cache.compose(font,*font.codepoints(L"BA"),pixels,w,h)&&w==4&&h==2&&
+                  pixels[0]==0xff0000ffu&&pixels[2]==0xffff0000u&&pixels[7]==0xffff0000u,"bitmap font composes glyphs");
+        }
+
+        // BMZ select skins (Luxez-Flat): parts listed in a text file and loaded by beatoraja-relative paths,
+        // the event_util module, and BMZ's id-filled mode text.
+        std::filesystem::create_directories(root / L"parts");
+        write(root / L"parts/enable.txt", "a.lua\r\nb.lua\r\n");
+        write(root / L"parts/a.lua", R"lua(return {text={{id="bmz_select_mode",font=0,size=20,align=1}}})lua");
+        write(root / L"parts/b.lua", R"lua(return {destination={{id="bmz_select_mode",dst={{w=100,h=20}}}}})lua");
+        write(root / L"bmzselect.luaskin", R"lua(
+            assert(type(require("event_util").event_observe_turn_true)=="function")
+            if not skin_config then return {type=5} end
+            assert(type(bmz)=="table")
+            local skin={text={},destination={}}
+            local f=io.open("skin/AnyFolder/parts/enable.txt","r")
+            for line in f:lines() do
+                local part=dofile("skin/AnyFolder/parts/"..line)
+                for _,t in ipairs(part.text or {}) do table.insert(skin.text,t) end
+                for _,d in ipairs(part.destination or {}) do table.insert(skin.destination,d) end
+            end
+            f:close()
+            for _ in io.open("skin/AnyFolder/missing.txt","r"):lines() do error("missing file must be empty") end
+            io.open("skin/AnyFolder/log.txt","w"):write("ignored")
+            return skin
+        )lua");
+        const auto bmzSelect=beatoraja::convert(root / L"bmzselect.luaskin",{},ScreenKind::Select);
+        check(bool(bmzSelect.loaded),bmzSelect.loaded.error?bmzSelect.loaded.error->message.c_str():"load BMZ select fixture");
+        {
+            const auto& elements=bmzSelect.loaded.package->screens.at(ScreenKind::Select).elements;
+            check(elements.size()==1&&elements[0].beatoraja&&elements[0].beatoraja->selectText==beatorajaBmzSelectModeText,
+                  "BMZ select mode text");
+            check(!std::filesystem::exists(root / L"log.txt"),"Lua writes are discarded");
+        }
+
+        // Skin custom timers (10000+): set_timer from a callback, a customTimers function, and destinations
+        // timed by those ids.
+        write(root / L"customtimer.luaskin", R"lua(
+            if not skin_config then return {type=5} end
+            return {text={{id="a",constantText="a"},{id="b",constantText="b"}},
+                    customTimers={{id=10000},{id=10001,timer=function() return 7 end}},
+                    destination={{id="a",timer=10000,dst={{w=1,h=1}}},
+                                 {id="b",timer=10001,draw=function() main_state.set_timer(10000,5000000) return true end,dst={{w=1,h=1}}}}}
+        )lua");
+        const auto customTimer=beatoraja::convert(root / L"customtimer.luaskin",{},ScreenKind::Select);
+        check(bool(customTimer.loaded),customTimer.loaded.error?customTimer.loaded.error->message.c_str():"load custom timer fixture");
+        {
+            const auto& package=*customTimer.loaded.package;
+            const auto& elements=package.screens.at(ScreenKind::Select).elements;
+            check(elements.size()==2&&elements[0].lua&&elements[0].lua->timer&&elements[1].lua&&elements[1].lua->timer,"custom timer destinations kept");
+            SkinDataProvider data;data.beginFrame(ScreenKind::Select);data.endFrame();
+            const auto timerOf=[&](std::size_t i){return package.lua->evaluate(elements[i].lua->timer);};
+            package.lua->beginFrame(&data.snapshot(),10,{});
+            check(timerOf(0)==SkinValue(std::numeric_limits<std::int64_t>::min())&&timerOf(1)==SkinValue(std::int64_t{7}),"custom timers start off / from their function");
+            package.lua->evaluate(elements[1].lua->conditions.front());
+            package.lua->endFrame();
+            package.lua->beginFrame(&data.snapshot(),11,{});
+            check(timerOf(0)==SkinValue(std::int64_t{5000000}),"set_timer sets a custom timer");
+            package.lua->endFrame();
+        }
+
+        // A movie source becomes a "movie" box that the renderer decodes; its image rectangle is ignored.
+        write(root / L"movie" / L"bg.mp4", "not decoded by the converter");
+        write(root / L"movie" / L"select.json", R"({"type":5,"w":1920,"h":1080,
+            "source":[{"id":1,"path":"bg.mp4"},{"id":2,"path":"missing.mp4"}],
+            "image":[{"id":"bg","src":1,"x":0,"y":0,"w":1920,"h":1080},{"id":"gone","src":2}],
+            "destination":[{"id":"bg","dst":[{"x":0,"y":0,"w":1920,"h":1080}]},{"id":"gone","dst":[{"x":0,"y":0,"w":10,"h":10}]}]})");
+        const auto movie=beatoraja::convert(root / L"movie" / L"select.json",{},ScreenKind::Select);
+        check(bool(movie.loaded),movie.loaded.error?movie.loaded.error->message.c_str():"load movie fixture");
+        {
+            const auto& elements=movie.loaded.package->screens.at(ScreenKind::Select).elements;
+            check(elements.size()==1&&elements[0].kind==ElementKind::Box&&elements[0].boxMode=="movie"&&elements[0].beatoraja&&
+                  elements[0].beatoraja->fill==3&&elements[0].beatoraja->video.filename()==L"bg.mp4","movie source becomes a movie box");
         }
 
         write(root / L"busy.luaskin", R"(while true do end)");
