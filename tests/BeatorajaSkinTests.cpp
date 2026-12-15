@@ -337,6 +337,7 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
         write(root / L"compat/bmztimer.luaskin", R"(
 if not skin_config then return { type = 0, name = "BmzTimer", w = 1280, h = 720 } end
 return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, path = "panel.png" } },
+  bmzBpmChangePreview = { leadMs = 1500 },
   image = { { id = "mark", src = 0, x = 0, y = 0, w = 1, h = 1 } },
   destination = { { id = "mark", timer = 19010, dst = { { x = 0, y = 0, w = 10, h = 10 } } },
                   { id = "mark", timer = 19068, dst = { { x = 0, y = 0, w = 10, h = 10 } } } } })");
@@ -346,6 +347,10 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
                   return elements.size() == 2 && elements[0].extensions[L"beatorajaTimer"].num() == 19010 &&
                          elements[1].extensions[L"beatorajaTimer"].num() == 19068;
               }(), "BMZ engine timers are not Lua custom timers");
+        // The Lua skin's bmzBpmChangePreview request must reach the play screen (it turns the preview on).
+        check(bmzTimer.loaded && bmzTimer.loaded.package->screens.at(ScreenKind::Play)
+                                         .extensions[L"bmzBpmChangePreviewLeadMs"].num(0) == 1500,
+              "BMZ BPM change preview lead time from a Lua skin");
         Limits tiny;
         tiny.jsonBytes = 10;
         const auto oversized = beatoraja::convert(root / L"static.LUASKIN", tiny);
