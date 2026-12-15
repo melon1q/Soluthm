@@ -150,6 +150,8 @@ struct PlayNoteImage {
 struct PlayLaneDesign {
     double x{}, width{}, noteHeight{};
     std::array<std::optional<PlayNoteImage>,notePartCount> images;
+    // BMZ note.auto: drawn instead of images for notes the AUTO SCRATCH assist plays (empty = use images).
+    std::array<std::optional<PlayNoteImage>,notePartCount> autoImages;
 };
 struct PlayfieldDesign {
     struct Marker {PlayNoteImage image;SkinRect destination;float opacity=1;};

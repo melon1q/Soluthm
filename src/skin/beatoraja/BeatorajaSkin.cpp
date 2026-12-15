@@ -1332,6 +1332,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 for (std::size_t part = 0; part < partFields.size(); ++part) {
                     const auto& ids = noteSet[partFields[part]].array;
                     if (index < ids.size()) lane.images[part] = noteImage(key(ids[index]));
+                    // BMZ note.auto: same part lists for the notes AUTO SCRATCH plays.
+                    const auto& autoIds = noteSet[L"auto"][partFields[part]].array;
+                    if (index < autoIds.size()) lane.autoImages[part] = noteImage(key(autoIds[index]));
                 }
                 const auto& tap = lane.images[static_cast<std::size_t>(NotePart::Tap)];
                 lane.noteHeight = index < sizes.size() ? sizes[index].num(0) : tap ? tap->source.height : 0;

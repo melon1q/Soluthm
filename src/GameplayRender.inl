@@ -421,6 +421,13 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const bool useNoteImages = !gNoteImages.empty();
     // beatoraja note sprites loop on wall time (divx x divy frames per `cycle`).
     gNoteImages.setAnimationTime(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    {
+        // BMZ note.auto images apply to the lanes AUTO SCRATCH plays (not to full autoplay).
+        std::uint32_t autoLanes = 0;
+        if (gPlayAutoScratch && !gAutoplay)
+            for (int lane = 0; lane < 16; ++lane) if (autoPlayedLane(lane)) autoLanes |= 1u << lane;
+        gNoteImages.setAutoLanes(autoLanes);
+    }
     const bool star = gChartOptions.crazy.contains(L"star");
     const bool dark = gChartOptions.crazy.contains(L"dark2");
 #ifdef BMS_ENABLE_SKIN_BINDINGS

@@ -208,6 +208,7 @@ int wmain(int argc, wchar_t** argv) {
           "note":{"id":"lanes","size":[12],
             "note":["key","key","key","key","key","key","key","scratch"],
             "lnbody":["scratch"],"lnbodyActive":["key"],"processed":["scratch"],"hidden":["key"],
+            "auto":{"note":["","","","","","","","key"],"lnstart":["","","","","","","","key"]},
             "dst":[
               {"x":504,"y":100,"w":40,"h":500},{"x":544,"w":32},
               {"x":576,"w":40},{"x":616,"w":32},{"x":648,"w":40},
@@ -232,6 +233,19 @@ int wmain(int argc, wchar_t** argv) {
         check(crop(NotePart::LongBody).x == 4 && crop(NotePart::HeldBody).x == 0 &&
               crop(NotePart::HeldBody).height == 2, "inactive and active long-note atlas crops");
         check(crop(NotePart::Processed).x == 4 && crop(NotePart::Hidden).x == 0, "processed and hidden note images");
+        {
+            // BMZ note.auto: per-lane lists in beatoraja lane order; only the scratch entry is set here.
+            const auto& scratchAuto = playfield->lanes[0].autoImages;
+            check(scratchAuto[static_cast<std::size_t>(NotePart::Tap)] &&
+                  scratchAuto[static_cast<std::size_t>(NotePart::Tap)]->source.x == 0 &&
+                  scratchAuto[static_cast<std::size_t>(NotePart::LongStart)] &&
+                  !scratchAuto[static_cast<std::size_t>(NotePart::LongEnd)] &&
+                  playfield->lanes[0].images[static_cast<std::size_t>(NotePart::Tap)]->source.x == 4, "BMZ note.auto scratch images");
+            bool keysPlain = true;
+            for (int lane = 1; lane <= 7; ++lane)
+                for (const auto& image : playfield->lanes[static_cast<std::size_t>(lane)].autoImages) keysPlain = keysPlain && !image;
+            check(keysPlain, "BMZ note.auto empty ids leave key lanes unchanged");
+        }
         const auto& layers = laneScreen.elements;
         check(layers.size() == 3 && layers.front().afterPlayfield == false && layers.back().afterPlayfield == true,
               "destination order determines note layer passes");

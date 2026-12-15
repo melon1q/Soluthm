@@ -148,13 +148,13 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 - BPM 변화 예고(스킨 옵션 "BPM CHANGE PREVIEW (BMZ ONLY)", mz-select antique 기준): 스킨이 `bmzBpmChangePreview = {leadMs = ...}`를 두면 다음 BPM 변화가 그 시간(1~60000ms, 값이 없으면 2000ms) 안에 들어왔을 때 숫자 19062(지금 BPM)·19061(바뀔 BPM, 반올림한 정수, 음수 가능), 옵션 19064(예고 중)·19065(빨라짐)·19066(느려짐)을 켜고 타이머 19068을 변화마다 다시 시작한다. 변화 시각이 지나면 끈다. 같은 BPM으로의 재지정은 변화로 보지 않고, 같은 시각의 여러 BPM 이벤트는 마지막 값을 쓴다. 채보의 BPM 이벤트를 앞으로만 따라가므로 프레임마다 검색·할당이 없다(`src/BpmChangePreview.h`). 이 블록이 없는 스킨은 계산하지 않는다. 19063·19067은 참고 스킨에서 쓰지 않아 구현하지 않았다.
 - 이미지 -100(STAGEFILE)·-101(BACKBMP): 플레이 준비 중 한 번 읽어 채운다(Rmz-skin 로딩 화면). 없으면 비운다.
 - WMII에서 남은 진단은 스킨 쪽 문제다. `graph-now-final`은 정의 id(`graph-now-final-frame`)와 배치 id가 다르고, AC 레이아웃의 `loadprogress`는 1024px 이미지 밖(x 1226)을 가리킨다. 라이벌 이름(텍스트 1)은 데이터가 없다.
+- `note.auto`(AUTO SCRATCH 노트 이미지): `note` 안의 `auto` 표에 `note`·`lnstart`·`lnend`·`lnbody`·`lnactive`·`hcn*` 목록을 `note.note`와 같은 레인 순서로 둔다(mz-select `play7main.lua`는 스크래치 칸에만 id를 넣고 건반 칸은 빈 문자열). AUTO SCRATCH가 대신 치는 레인(1P·2P 스크래치 설정별)의 노트는 그 레인의 `auto` 이미지로 그리고, 해당 부위의 `auto` 이미지가 없으면 일반 이미지로 그린다. 전체 오토플레이에는 적용하지 않는다. `auto`가 없는 스킨은 이전과 같다.
 
 ## 미지원
 
 | 확장 | 결과 |
 |---|---|
 | 배치 10 F-RANDOM, 11 MF-RANDOM | Soluthm에 없는 옵션이다 |
-| `note.auto` (AUTO SCRATCH 노트 이미지) | 읽기만 하고 사용하지 않는다. 일반 노트 이미지로 그린다 |
 | 타이머 19075, 텍스트 20100~20105·20400~20411, `difficulty_tables()`, `bmzPlayFadein/Fadeout/ClearCompletion`, `songlist.banner`, 스킨 타입 21~24 | 구현하지 않았다. 참고 스킨에서 쓰지 않아 동작을 확인할 수 없다 |
 | 숫자 1977·1979·1980, 옵션 1981~1985 | 구현하지 않았다 |
 
