@@ -23,6 +23,7 @@
 #include <tuple>
 #include <list>
 #include <limits>
+#include <unordered_map>
 #include <zlib.h>
 
 namespace soluthm::skin {
@@ -291,6 +292,8 @@ struct SkinRenderer::Impl {
     std::vector<std::unique_ptr<MemoryFont>> memoryFonts;
     std::map<std::tuple<std::string,std::string,unsigned>,std::shared_ptr<Font>> fonts;
     std::vector<Layer> layers;
+    std::vector<std::size_t> selectDrawLayers;
+    bool hasSelectBars{};
     std::vector<std::size_t> luaLayers;
     std::vector<std::size_t> timerLayers;
     SkinRenderStats stats;
@@ -575,23 +578,37 @@ struct SkinRenderer::Impl {
         double overflow{};
         std::uint64_t bytes{};
     };
+    struct SongTitleHash {
+        std::size_t operator()(const SongTitleKey& key) const noexcept {
+            return std::hash<std::string>{}(key.text) ^ (std::hash<HFONT>{}(key.systemFont) << 1) ^
+                (std::hash<const BitmapFont*>{}(key.bitmapFont) << 2) ^ std::hash<COLORREF>{}(key.color);
+        }
+    };
     std::list<SongTitleTexture> songTitleTextures;
+    std::unordered_map<SongTitleKey, std::list<SongTitleTexture>::iterator, SongTitleHash> songTitleIndex;
     std::uint64_t songTitleTextureBytes{};
 
     void rememberSongTitle(SongTitleKey key,const Layer& layer,const Limits& limits) {
         constexpr std::uint64_t maxBytes=8*1024*1024;
         constexpr std::size_t maxEntries=256;
         const auto budget=std::min<std::uint64_t>(maxBytes,limits.totalDecodedImageBytes-stats.bitmapBytes);
-        if(layer.bitmapBytes>budget||!layer.bitmap)return;
+        if(layer.bitmapBytes>budget||!layer.bitmap||songTitleIndex.contains(key))return;
         while(!songTitleTextures.empty()&&(songTitleTextures.size()>=maxEntries||
             songTitleTextureBytes+layer.bitmapBytes>budget)){
             songTitleTextureBytes-=songTitleTextures.back().bytes;
+            songTitleIndex.erase(songTitleTextures.back().key);
             songTitleTextures.pop_back();
         }
         auto destination=layer.destination;
         destination.x-=layer.element.x;
         destination.y-=layer.element.y;
         songTitleTextures.push_front({std::move(key),layer.bitmap,layer.source,destination,layer.overflow,layer.bitmapBytes});
+        try {
+            songTitleIndex.emplace(songTitleTextures.front().key, songTitleTextures.begin());
+        } catch (...) {
+            songTitleTextures.pop_front();
+            throw;
+        }
         songTitleTextureBytes+=layer.bitmapBytes;
     }
 
@@ -670,10 +687,19 @@ struct SkinRenderer::Impl {
         const auto prior=beatorajaState;
         if(snapshot)beatorajaState=snapshot->beatorajaPlay();
         const bool stateChanged=prior!=beatorajaState;
-        const bool refreshConditions=stateChanged||!conditionsReady;
+        const bool firstUpdate = !conditionsReady;
+        const bool refreshConditions = stateChanged || firstUpdate;
+        conditionsReady = false;
+        bool selectBarsChanged = false;
         if(screen==ScreenKind::Select){
-            select=snapshot?snapshot->beatorajaSelect():nullptr;
+            auto next = snapshot ? snapshot->beatorajaSelect() : nullptr;
+            selectBarsChanged = firstUpdate || next != select;
+            select = std::move(next);
             selectScroll=snapshot?snapshot->beatorajaSelectScroll():0.f;
+            if (hasSelectBars && selectBarsChanged) {
+                selectDrawLayers.clear();
+                selectDrawLayers.reserve(layers.size());
+            }
         }
         for(auto& layer:layers)if(layer.video&&layer.video->update(animNow()-(layer.videoStart<0?(layer.videoStart=animNow()):layer.videoStart))){
             const auto frame=layer.video->frame();
@@ -688,8 +714,12 @@ struct SkinRenderer::Impl {
             } else if(FAILED(layer.bitmap->CopyFromMemory(nullptr,frame->pixels.data(),w*4)))continue;
             contentChanged(layer);
         }
-        for(auto& layer:layers) {
+        for(std::size_t layerIndex = 0; layerIndex < layers.size(); ++layerIndex) {
+            auto& layer = layers[layerIndex];
             const auto& e=layer.element;
+            const bool barLayer = e.beatoraja && e.beatoraja->barSlot >= 0;
+            if (hasSelectBars && selectBarsChanged && (!barLayer || barPartVisible(*e.beatoraja)))
+                selectDrawLayers.push_back(layerIndex);
             if(e.beatoraja){
                 const auto& imported=*e.beatoraja;
                 if(refreshConditions)layer.conditionsMet=std::all_of(imported.conditions.begin(),imported.conditions.end(),[&](int option){
@@ -783,34 +813,39 @@ struct SkinRenderer::Impl {
             if(!layer.text)continue;
             HUD_SCOPE_IF(ScoreUpdate,layer.element.binding=="play.score");
             HUD_SCOPE_IF(GaugeUpdate,layer.element.binding=="play.gauge");
-            SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
-            if(e.beatoraja&&snapshot&&screen==ScreenKind::Select){
-                if(e.beatoraja->selectNumber>=0){
-                    scratch.clear();
-                    if(const auto value=snapshot->beatorajaSelectNumber(e.beatoraja->selectNumber))
-                        SkinBindingResolver::formatValue(e,*value,scratch);
-                }else if(e.beatoraja->selectText>=0)scratch=snapshot->beatorajaSelectText(e.beatoraja->selectText);
-            }
-            if(e.beatoraja&&(e.beatoraja->irNumber>=0||e.beatoraja->irText>=0)){
+            if (barLayer) {
+                // Scrolling offsets change between row snapshots. The title and level
+                // in each slot remain the same until its row changes.
+                if (screen == ScreenKind::Select && !selectBarsChanged && layer.initialized &&
+                    !layer.judgementCombo && !gear.active && e.binding != "chart.levelText")
+                    continue;
                 scratch.clear();
-                if(const auto* ir=snapshot?snapshot->internetRanking():nullptr){
-                    if(e.beatoraja->irText>=0)scratch=detail::utf8(ir->beatorajaText(e.beatoraja->irText));
-                    else if(const auto value=ir->beatorajaNumber(e.beatoraja->irNumber))
-                        SkinBindingResolver::formatValue(e,std::int64_t{*value},scratch);
+                if (const auto* bar = selectBar(e.beatoraja->barSlot); bar && barPartVisible(*e.beatoraja)) {
+                    if (e.beatoraja->barPart == BeatorajaLayer::BarPart::Text) scratch = bar->title;
+                    else if (e.beatoraja->barPart == BeatorajaLayer::BarPart::Level) scratch = std::to_string(bar->level);
                 }
-            }
-            if(snapshot&&e.lua&&e.lua->value&&layer.luaVisible){
-                const auto& value=layer.luaValue;
-                if((e.kind==ElementKind::Number&&(std::holds_alternative<std::int64_t>(value)||std::holds_alternative<double>(value)))||
-                   (e.kind==ElementKind::Text&&std::holds_alternative<std::string>(value)))
-                    SkinBindingResolver::formatValue(e,value,scratch);
-            }
-            if(e.beatoraja&&e.beatoraja->barSlot>=0){
-                // Only the slot's shown title/level carries text, so hidden copies never rasterize.
-                scratch.clear();
-                if(const auto* bar=selectBar(e.beatoraja->barSlot);bar&&barPartVisible(*e.beatoraja)){
-                    if(e.beatoraja->barPart==BeatorajaLayer::BarPart::Text)scratch=bar->title;
-                    else if(e.beatoraja->barPart==BeatorajaLayer::BarPart::Level)scratch=std::to_string(bar->level);
+            } else {
+                SkinBindingResolver::resolve(e,layer.binding,snapshot,scratch);
+                if(e.beatoraja&&snapshot&&screen==ScreenKind::Select){
+                    if(e.beatoraja->selectNumber>=0){
+                        scratch.clear();
+                        if(const auto value=snapshot->beatorajaSelectNumber(e.beatoraja->selectNumber))
+                            SkinBindingResolver::formatValue(e,*value,scratch);
+                    }else if(e.beatoraja->selectText>=0)scratch=snapshot->beatorajaSelectText(e.beatoraja->selectText);
+                }
+                if(e.beatoraja&&(e.beatoraja->irNumber>=0||e.beatoraja->irText>=0)){
+                    scratch.clear();
+                    if(const auto* ir=snapshot?snapshot->internetRanking():nullptr){
+                        if(e.beatoraja->irText>=0)scratch=detail::utf8(ir->beatorajaText(e.beatoraja->irText));
+                        else if(const auto value=ir->beatorajaNumber(e.beatoraja->irNumber))
+                            SkinBindingResolver::formatValue(e,std::int64_t{*value},scratch);
+                    }
+                }
+                if(snapshot&&e.lua&&e.lua->value&&layer.luaVisible){
+                    const auto& value=layer.luaValue;
+                    if((e.kind==ElementKind::Number&&(std::holds_alternative<std::int64_t>(value)||std::holds_alternative<double>(value)))||
+                       (e.kind==ElementKind::Text&&std::holds_alternative<std::string>(value)))
+                        SkinBindingResolver::formatValue(e,value,scratch);
                 }
             }
             if(e.binding=="play.keyGuide")scratch=e.text;   // key guides keep their own text (the lane's key name below)
@@ -838,10 +873,10 @@ struct SkinRenderer::Impl {
                 titleKey.emplace(scratch,layer.font->handle,e.beatoraja->bitmapFont.get(),e.beatoraja->bitmapFontSize,
                     displayColor,e.width,e.height,e.textStyle.align,e.textStyle.verticalAlign,e.textStyle.clip,
                     e.binding=="song.title");
-                const auto cached=std::find_if(songTitleTextures.begin(),songTitleTextures.end(),
-                    [&](const SongTitleTexture& texture){return texture.key==*titleKey;});
-                if(cached!=songTitleTextures.end()&&
-                    stats.bitmapBytes-layer.bitmapBytes+cached->bytes<=limits.totalDecodedImageBytes){
+                const auto entry = songTitleIndex.find(*titleKey);
+                if (entry != songTitleIndex.end() &&
+                    stats.bitmapBytes-layer.bitmapBytes+entry->second->bytes<=limits.totalDecodedImageBytes) {
+                    const auto cached = entry->second;
                     stats.bitmapBytes=stats.bitmapBytes-layer.bitmapBytes+cached->bytes;
                     layer.bitmapBytes=cached->bytes;
                     layer.bitmap=cached->bitmap;
@@ -868,7 +903,7 @@ struct SkinRenderer::Impl {
                 // beatoraja bitmap font: glyphs from the skin's own pages, scaled from the font's size to the text's.
                 // A string with a character the font lacks falls through to the system font below.
                 std::vector<std::uint32_t> pixels;int w{},h{};
-                if(const auto text=font->codepoints(layer.wide);text&&bitmapFonts.compose(*font,*text,pixels,w,h)){
+                if(const auto text=font->codepoints(layer.wide);text&&bitmapFonts.compose(*font,*text,pixels,w,h,screen==ScreenKind::Select)){
                     const auto bytes=std::uint64_t(w)*h*4;
                     if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");
                     const auto existing=layer.bitmap?layer.bitmap->GetPixelSize():D2D1::SizeU(0,0);
@@ -1264,7 +1299,12 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 if(found!=all.end())layer.judgeDigits=found-all.begin();
             }
         }
-        if(screen==ScreenKind::Select)next->selectControls.reserve(next->layers.size());
+        if (screen == ScreenKind::Select) {
+            next->selectControls.reserve(next->layers.size());
+            next->hasSelectBars = std::any_of(next->layers.begin(), next->layers.end(), [](const auto& layer) {
+                return layer.element.beatoraja && layer.element.beatoraja->barSlot >= 0;
+            });
+        }
         next->update(nullptr,limits_);impl_=std::move(next);return {};
     } catch(const detail::Failure& e){return e.error;}
       catch(const std::bad_alloc&){return SkinError{ErrorCode::AllocationFailed,"renderer","Skin render allocation failed"};}
@@ -1317,7 +1357,10 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     impl_->stats.hudDrawCalls=0;
     const double now=impl_->animNow();
     impl_->barOrigin.fill(std::nullopt);
-    for(const auto& layer:impl_->layers) {
+    const bool select = impl_->hasSelectBars;
+    const auto layerCount = select ? impl_->selectDrawLayers.size() : impl_->layers.size();
+    for (std::size_t index = 0; index < layerCount; ++index) {
+        const auto& layer = impl_->layers[select ? impl_->selectDrawLayers[index] : index];
         const auto& e=layer.element;
         const auto* imported=e.beatoraja.get();
         const auto& state=impl_->beatorajaState;
@@ -1332,7 +1375,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
                 if(grade!=imported->judge)continue;
             }
             if(imported->cover==1&&state.hidden<=0)continue;
-            if(imported->barSlot>=0&&!impl_->barPartVisible(*imported))continue;
+            if(!select&&imported->barSlot>=0&&!impl_->barPartVisible(*imported))continue;
         }
         auto source=layer.source;
         if(e.spritePlayback&&e.sprite){

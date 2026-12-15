@@ -208,6 +208,7 @@ public:
         snapshot_.beatoraja_.irOptions=irOptionBits(snapshot_.ir_.get());
         ++snapshot_.revision_;
     }
+    // Keep a published row window immutable. Offset-only frames can reuse it.
     void setBeatorajaSelect(std::shared_ptr<const BeatorajaSelectList> list,float scroll=0) noexcept {
         snapshot_.select_=std::move(list);
         snapshot_.selectScroll_=scroll;
