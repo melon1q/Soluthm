@@ -144,6 +144,7 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 - 폭발 이펙트(bomb·lnbomb 16개): 이펙트 이미지가 9600×450px로 한 변 상한 8192px을 넘어 통째로 버려졌다. 이미지 한 변 상한을 16384px로 올렸다(전체 픽셀 수 상한 1600만은 그대로). 그래픽 장치가 감당하지 못하는 크기면 오류 대신 그 이미지만 그리지 않는다.
 - 숫자: 368 TOTAL, 20 FPS(측정된 화면 갱신 수), 27~29 Soluthm 실행 후 지난 시간(모든 화면).
 - 타이머 348·349·350: EX 점수가 전체 노트 기준 A(6/9)·AA(7/9)·AAA(8/9)에 도달하면 켜진다(점수 그래프의 랭크 표시).
+- FAST/SLOW 분리(스킨 옵션 "FAST / SLOW SEPARATION (BMZ ONLY)"): 스크래치 판정은 타이머 19010과 옵션 19030 FAST·19040 SLOW, 건반 판정은 타이머 19011과 옵션 19031 FAST·19041 SLOW로 나눠 켠다. 일반 FAST/SLOW(1242/1243)와 같은 조건(표시 설정, PGREAT 제외, 오토 제외)을 따른다. 빈 POOR도 해당 레인 쪽에 반영한다.
 - 이미지 -100(STAGEFILE)·-101(BACKBMP): 플레이 준비 중 한 번 읽어 채운다(Rmz-skin 로딩 화면). 없으면 비운다.
 - WMII에서 남은 진단은 스킨 쪽 문제다. `graph-now-final`은 정의 id(`graph-now-final-frame`)와 배치 id가 다르고, AC 레이아웃의 `loadprogress`는 1024px 이미지 밖(x 1226)을 가리킨다. 라이벌 이름(텍스트 1)은 데이터가 없다.
 
@@ -152,7 +153,6 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 | 확장 | 결과 |
 |---|---|
 | 배치 10 F-RANDOM, 11 MF-RANDOM | Soluthm에 없는 옵션이다 |
-| FAST/SLOW 스크래치·건반 분리 (타이머 19010/19011, 옵션 19030/19031/19040/19041) | 스킨 옵션 "FAST / SLOW SEPARATION (BMZ ONLY)"을 SCRATCH / KEYS로 바꾸면 FAST/SLOW가 표시되지 않는다. 기본값(COMBINED)에서는 정상 표시 |
 | BPM 변화 예고 (`bmzBpmChangePreview`, 19061~19068) | 스킨 옵션 "BPM CHANGE PREVIEW (BMZ ONLY)"을 켜도 표시되지 않는다. 기본값은 OFF |
 | `note.auto` (AUTO SCRATCH 노트 이미지) | 읽기만 하고 사용하지 않는다. 일반 노트 이미지로 그린다 |
 | 타이머 19075, 텍스트 20100~20105·20400~20411, `difficulty_tables()`, `bmzPlayFadein/Fadeout/ClearCompletion`, `songlist.banner`, 스킨 타입 21~24 | 구현하지 않았다. 참고 스킨에서 쓰지 않아 동작을 확인할 수 없다 |

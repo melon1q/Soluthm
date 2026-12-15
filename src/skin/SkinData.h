@@ -66,6 +66,8 @@ enum class BindingId : std::uint8_t {
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };
 struct BeatorajaPlayState {
     int keyMode=-1,difficulty=-1,gaugeType{},judgement=-1,autoplay{},cover{},hidden{},timing{};
+    // BMZ FAST / SLOW SEPARATION: the last scratch and key judgement's timing (-1 FAST, +1 SLOW, 0 none).
+    int timingScratch{},timingKeys{};
     double gauge{},border{},lift{};
     bool hasBga{},bgaEnabled{},bgaExtended{},longNotes{},paused{},replay{};
     bool selectHeld{}; // BMZ option 1921: the SELECT (E2) button is held

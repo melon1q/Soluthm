@@ -695,7 +695,8 @@ std::array<bool, 7> gLaneSeparators{ true, false, false, false, false, false, fa
 KeyBeams gKeyBeams;
 ScratchDisc gScratchDisc;
 TurntableImage gFastHintImage,gSlowHintImage;
-int gTimingHint=0;double gTimingHintX=0,gTimingHintY=0,gTimingHintScale=1;
+// gTimingHintScratch / gTimingHintKeys: BMZ FAST / SLOW SEPARATION
+int gTimingHint=0,gTimingHintScratch=0,gTimingHintKeys=0;double gTimingHintX=0,gTimingHintY=0,gTimingHintScale=1;
 HFONT gGaugeModeFont{};
 int gTargetFps = 240;
 int gJudgeLineOffset{};
@@ -1988,6 +1989,17 @@ void showHoldJudgement(HoldResult result, int scoreUnits=1) {
     case HoldResult::Bad: showTimingJudgement(TimingJudgement::Bad, scoreUnits); break;
     case HoldResult::None: break;
     }
+}
+
+// BMZ FAST / SLOW SEPARATION: the judgement's FAST/SLOW also goes to the scratch or key side
+// (options 19030/19040 and timer 19010 for scratch, 19031/19041 and 19011 for keys).
+void setSeparatedTimingHint(int lane) {
+    if(gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
+    const bool scratch=bms::isScratchLane(gCharts[static_cast<std::size_t>(gActiveChartIndex)],lane);
+    (scratch?gTimingHintScratch:gTimingHintKeys)=gTimingHint;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    setBeatorajaSkinTimer(scratch?19010:19011,true,true);
+#endif
 }
 
 void lr2JudgeLane(std::size_t lane) {
@@ -5909,7 +5921,7 @@ void enterBeatorajaResultSkin() {
     enterBeatorajaResultSkinScreen();
 }
 void emitSoluthmSkinEvent(std::string_view event) {
-    if(event=="play.reset"){gBeatorajaLastGauge=-1;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();gBeatorajaRecentJudges.reset();}
+    if(event=="play.reset"){gBeatorajaLastGauge=-1;gTimingHintScratch=gTimingHintKeys=0;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();gBeatorajaRecentJudges.reset();}
     gSkinApplication.emit(event);
 }
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart) {gSkinApplication.setBeatorajaTimer(id,enabled,restart);}
@@ -6352,6 +6364,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.adjustingCover=gControls.modifierHeld()&&!gPaused;
                 state.lift=std::min(0,gJudgeLineOffset); // LIFT only raises, like the note judge line
                 state.timing=gTimingHint;
+                state.timingScratch=gTimingHintScratch;state.timingKeys=gTimingHintKeys;
                 state.loaded=gPlaying&&!gPlaybackLoad.preparing();
                 state.practice=gPracticeStandby; // beatoraja STATE_PRACTICE: the setup only, not a run
                 state.judgeRank=std::clamp(chart.rank,0,4); // beatoraja 180-184: the chart's #RANK, as on the select screen

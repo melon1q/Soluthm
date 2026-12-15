@@ -107,6 +107,11 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 1240:value=state.gauge>=state.border;break;
     case 1242:value=state.timing<0;break;
     case 1243:value=state.timing>0;break;
+    // BMZ 19030/19031 FAST and 19040/19041 SLOW of the last scratch / key judgement (timers 19010/19011).
+    case 19030:value=state.timingScratch<0;break;
+    case 19031:value=state.timingKeys<0;break;
+    case 19040:value=state.timingScratch>0;break;
+    case 19041:value=state.timingKeys>0;break;
     case 271:value=state.cover>0;break;
     case 272:value=state.lift!=0;break;
     case 273:value=state.hidden>0;break;

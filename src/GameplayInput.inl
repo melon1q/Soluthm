@@ -95,6 +95,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
         pushBeatorajaRecentJudge(gBeatorajaJudgeOffsetMs);
 #endif
         gTimingHint=automatic||gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
+        setSeparatedTimingHint(lane);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         // The skin's FAST/SLOW (numbers 210-214) covers every grade below PGREAT.
         if((gLr2PlayScene||lr2SlotActive(gLr2ResultFile))&&!automatic&&grade!=TimingJudgement::PGreat&&std::abs(signedOffset)>0.000001) {
@@ -115,7 +116,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
             if(hidden && (notes[noteIndex].timeSeconds>gPlayhead || hidden->timeSeconds>=notes[noteIndex].timeSeconds)) gAudio.trigger(hidden->sampleId);
             else if (!notes[noteIndex].sampleId.empty()) gAudio.trigger(notes[noteIndex].sampleId);
         } else if(const auto hidden=bms::hiddenAt(chart,lane,gPlayhead)) gAudio.trigger(hidden->sampleId);
-        if(emptyPoor)showEmptyPoor(*emptyPoor); // last: an emptied gauge ends the play
+        if(emptyPoor){showEmptyPoor(*emptyPoor);setSeparatedTimingHint(lane);} // last: an emptied gauge ends the play
     }
     InvalidateRect(gWindow, nullptr, FALSE);
 }

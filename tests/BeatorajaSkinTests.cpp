@@ -637,13 +637,14 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
                      {"id":"up","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":2,"ref":27}],
             "destination":[{"id":"-100","dst":[{"x":0,"y":0,"w":64,"h":48}]},{"id":"-101","dst":[{"x":0,"y":0,"w":64,"h":48}]},
                            {"id":"total","dst":[{"x":0,"y":0,"w":8,"h":4}]},{"id":"fps","dst":[{"x":0,"y":0,"w":8,"h":4}]},
-                           {"id":"up","dst":[{"x":0,"y":0,"w":8,"h":4}]},{"id":"mark","timer":350,"dst":[{"x":0,"y":0,"w":8,"h":4}]}]})");
+                           {"id":"up","dst":[{"x":0,"y":0,"w":8,"h":4}]},{"id":"mark","timer":350,"dst":[{"x":0,"y":0,"w":8,"h":4}]},
+                           {"id":"mark","timer":19010,"op":[19030],"dst":[{"x":0,"y":0,"w":8,"h":4}]}]})");
         const auto playExtra=beatoraja::convert(root / L"playextra.json",{},ScreenKind::Play);
         check(bool(playExtra.loaded),playExtra.loaded.error?playExtra.loaded.error->message.c_str():"load play extra fixture");
         for(const auto& n:playExtra.notes)check(n.find("not supported")==std::string::npos&&n.find("engine-drawn")==std::string::npos,n.c_str());
         {
             const auto& elements=playExtra.loaded.package->screens.at(ScreenKind::Play).elements;
-            check(elements.size()==6&&elements[0].boxMode=="title"&&elements[1].boxMode=="backbmp","play stage file and BACKBMP boxes");
+            check(elements.size()==7&&elements[0].boxMode=="title"&&elements[1].boxMode=="backbmp","play stage file and BACKBMP boxes");
         }
 
         // A movie source becomes a "movie" box that the renderer decodes; its image rectangle is ignored.
@@ -799,6 +800,14 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
         check(clearLayers == 1 && failLayers == 1, "clear/fail options kept as live conditions");
         BeatorajaPlayState cleared; cleared.resultRank = 1; cleared.resultCleared = true;
         check(beatorajaOption(cleared, 90) == true && beatorajaOption(cleared, 91) == false, "clear option");
+        {
+            // BMZ FAST / SLOW SEPARATION: scratch 19030/19040 and keys 19031/19041, timers 19010/19011.
+            BeatorajaPlayState split; split.timingScratch = -1; split.timingKeys = 1;
+            check(beatorajaOption(split, 19030) == true && beatorajaOption(split, 19040) == false &&
+                  beatorajaOption(split, 19031) == false && beatorajaOption(split, 19041) == true, "BMZ FAST/SLOW separation options");
+            check(beatorajaTimerIds[beatorajaTimerIndex(19010)] == 19010 && beatorajaTimerIds[beatorajaTimerIndex(19011)] == 19011,
+                  "BMZ FAST/SLOW separation timers");
+        }
         check(beatorajaOption(cleared, 301) == true && beatorajaOption(cleared, 300) == false, "rank option");
         check(beatorajaOption(BeatorajaPlayState{}, 90) == false, "clear option is off outside the result screen");
         BeatorajaPlayState cover;
