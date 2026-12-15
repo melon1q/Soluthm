@@ -1299,7 +1299,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         const auto& noteSet = root[L"note"];
         const auto noteId = key(noteSet[L"id"]);
         const auto bgaId = target == ScreenKind::Play ? key(includes.expand(root[L"bga"], file, false)[L"id"]) : std::wstring{};
+        std::string playfieldFailure;
         const auto convertPlayfield = [&]() -> std::optional<PlayfieldDesign> {
+            const auto fail=[&](std::string why){playfieldFailure=std::move(why);return std::optional<PlayfieldDesign>{};};
             const auto& rects = noteSet[L"dst"].array;
             // Beatoraja lane order per play type -> engine lane (see PlayfieldDesign::lanes).
             static constexpr std::array<std::array<int,16>,5> engineLane{{
@@ -1309,9 +1311,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 {1,2,3,4,5,0,9,10,11,12,13,8},              // 10KEY
                 {0,1,2,3,4,5,6,7,8}}};                      // 9KEY: buttons 1-9
             static constexpr std::array<std::size_t,5> laneCount{8,6,16,12,9};
-            if (type < 0 || type > 4 || rects.size() != laneCount[static_cast<std::size_t>(type)]) return {};
+            if (type < 0 || type > 4 || rects.size() != laneCount[static_cast<std::size_t>(type)])
+                return fail("note dst count "+std::to_string(rects.size())+" does not match the play type");
             const double y = rects.front()[L"y"].num(-1), h = rects.front()[L"h"].num(0);
-            if (y < 0 || h <= 0 || y + h > height) return {};
+            if (y < 0 || h <= 0 || y + h > height)
+                return fail("note lane height out of range (y "+std::to_string(y)+", h "+std::to_string(h)+")");
             PlayfieldDesign field{};
             field.keyMode = type;
             field.top = height - y - h;
@@ -1328,7 +1332,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 auto& lane = field.lanes[static_cast<std::size_t>(engineLane[static_cast<std::size_t>(type)][index])];
                 lane.x = rects[index][L"x"].num(-1);
                 lane.width = rects[index][L"w"].num(0);
-                if (lane.x < 0 || lane.width <= 0 || lane.x + lane.width > width) return {};
+                if (lane.x < 0 || lane.width <= 0 || lane.x + lane.width > width)
+                    return fail("note lane "+std::to_string(index+1)+" outside the screen (x "+std::to_string(lane.x)+
+                        ", w "+std::to_string(lane.width)+")");
                 for (std::size_t part = 0; part < partFields.size(); ++part) {
                     const auto& ids = noteSet[partFields[part]].array;
                     if (index < ids.size()) lane.images[part] = noteImage(key(ids[index]));
@@ -1338,7 +1344,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 }
                 const auto& tap = lane.images[static_cast<std::size_t>(NotePart::Tap)];
                 lane.noteHeight = index < sizes.size() ? sizes[index].num(0) : tap ? tap->source.height : 0;
-                if (lane.noteHeight < 0 || lane.noteHeight > h) return {};
+                if (lane.noteHeight < 0 || lane.noteHeight > h)
+                    return fail("note size of lane "+std::to_string(index+1)+" out of range ("+
+                        std::to_string(lane.noteHeight)+")");
             }
             constexpr std::array markerNames{L"group",L"bpm",L"stop",L"time"};
             for(std::size_t kind=0;kind<markerNames.size();++kind){
@@ -1555,7 +1563,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
 
             if (!noteId.empty() && id == noteId) {
                 if (!screen.playfield) screen.playfield = convertPlayfield();
-                if (!screen.playfield) note("note set lane count does not match the play type");
+                if (!screen.playfield) note("notes skipped: "+playfieldFailure);
                 continue;
             }
             auto keyframes = frames(destination[L"dst"]);

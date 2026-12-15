@@ -264,6 +264,9 @@ int wmain(int argc, wchar_t** argv) {
         const auto fallback = beatoraja::convert(root / L"incomplete-lanes.json");
         check(fallback.loaded && !fallback.loaded.package->screens.at(ScreenKind::Play).playfield &&
               !fallback.notes.empty(), "incomplete playfield falls back without losing HUD");
+        check(std::any_of(fallback.notes.begin(), fallback.notes.end(), [](const std::string& note) {
+                  return note.find("notes skipped: note dst count 1") != std::string::npos; }),
+              "playfield skip reason is reported");
 
         write(root / L"static.LUASKIN", R"(
             --[[ A Lua table with no executable expressions. ]]
@@ -319,6 +322,8 @@ for line in io.open("history.txt"):lines() do error("io read must be empty") end
 local ok = pcall(function() error("ignored") end)
 local missing = pcall(dofile, "missing.lua")
 local stamp = os.date("%Y-%m-%d", os.time())
+-- BMZ antique: the skin folder sliced out of package.path ("?.lua;<folder>/?.lua").
+assert(string.sub(package.path, 7, string.len(package.path) - 6) .. "/ex/" == "./ex/" and package.loadlib == nil)
 if not skin_config then return { type = 0, name = "Compat", w = 1280, h = 720 } end
 local loaded, part = pcall(function() return dofile(skin_config.get_path("parts/box.lua")).load() end)
 assert(loaded and part.id == "box" and not ok and not missing and not pressed and #stamp == 10 and unpack({7}) == 7)
@@ -328,6 +333,19 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
         std::filesystem::copy_file(root / L"parts/frame-a.png", root / L"compat/panel.png", std::filesystem::copy_options::overwrite_existing);
         const auto compat = beatoraja::convert(root / L"compat/compat.luaskin");
         check(static_cast<bool>(compat.loaded), "LuaJ compatibility helpers");
+        // BMZ engine timers inside the custom timer range (19010/19011, 19068) stay engine timers in Lua skins.
+        write(root / L"compat/bmztimer.luaskin", R"(
+if not skin_config then return { type = 0, name = "BmzTimer", w = 1280, h = 720 } end
+return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, path = "panel.png" } },
+  image = { { id = "mark", src = 0, x = 0, y = 0, w = 1, h = 1 } },
+  destination = { { id = "mark", timer = 19010, dst = { { x = 0, y = 0, w = 10, h = 10 } } },
+                  { id = "mark", timer = 19068, dst = { { x = 0, y = 0, w = 10, h = 10 } } } } })");
+        const auto bmzTimer = beatoraja::convert(root / L"compat/bmztimer.luaskin");
+        check(bmzTimer.loaded && [&] {
+                  const auto& elements = bmzTimer.loaded.package->screens.at(ScreenKind::Play).elements;
+                  return elements.size() == 2 && elements[0].extensions[L"beatorajaTimer"].num() == 19010 &&
+                         elements[1].extensions[L"beatorajaTimer"].num() == 19068;
+              }(), "BMZ engine timers are not Lua custom timers");
         Limits tiny;
         tiny.jsonBytes = 10;
         const auto oversized = beatoraja::convert(root / L"static.LUASKIN", tiny);

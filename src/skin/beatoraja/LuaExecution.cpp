@@ -204,6 +204,13 @@ private:
         self(l).luajavaRef_=luaL_ref(l,LUA_REGISTRYINDEX);
         lua_pop(l,1);
         lua_pushcfunction(l,requireModule);lua_setglobal(l,"require");
+        // LuaJ's package table as skins read it. Skins slice package.path ("?.lua;<skin folder>/?.lua") to find their
+        // own folder; "." is the skin folder, which skin paths are already relative to. Only strings: no loaders.
+        lua_newtable(l);
+        lua_pushliteral(l,"?.lua;./?.lua");lua_setfield(l,-2,"path");
+        lua_pushliteral(l,"");lua_setfield(l,-2,"cpath");
+        lua_newtable(l);lua_setfield(l,-2,"loaded");
+        lua_setglobal(l,"package");
         lua_newtable(l);
         for(const auto& fn:stateFunctions){lua_pushcfunction(l,fn.func);lua_setfield(l,-2,fn.name);}
         lua_pushinteger(l,timerOff);lua_setfield(l,-2,"timer_off_value");
@@ -765,7 +772,10 @@ return H
         if(const auto* number=std::get_if<std::int64_t>(&value))return static_cast<double>(*number);
         return 0;
     }
-    static constexpr bool customTimer(int id) noexcept {return id>=10000&&id<20000;}
+    // Skin custom timers are 10000-19999, except the BMZ engine timers in that range (19010/19011, 19068).
+    static constexpr bool customTimer(int id) noexcept {
+        return id>=10000&&id<20000&&std::find(beatorajaTimerIds.begin(),beatorajaTimerIds.end(),id)==beatorajaTimerIds.end();
+    }
     double timerAge(int id) const noexcept {
         if(id==0)return sceneSeconds_;
         if(customTimer(id)){
