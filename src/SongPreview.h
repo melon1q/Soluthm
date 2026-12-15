@@ -169,7 +169,14 @@ public:
         if (!worker_.joinable()) worker_ = std::thread(&SongPreview::workerLoop, this);
         changed_.notify_one();
     }
-    void pauseWarmup(bool paused) { { std::lock_guard lock(mutex_); warmupPaused_ = paused; } changed_.notify_one(); }
+    void pauseWarmup(bool paused) {
+        {
+            std::lock_guard lock(mutex_);
+            if (warmupPaused_ == paused) return;
+            warmupPaused_ = paused;
+        }
+        if (!paused) changed_.notify_one();
+    }
     void clearCache() {
         reset();
         std::lock_guard lock(mutex_); *warmCancelled_ = true;

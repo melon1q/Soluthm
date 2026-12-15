@@ -204,7 +204,7 @@ int runPlayerLoop() {
             const bool hasFrameDrivenBrowseWork = gSongPreviewEnabled || selectSceneAnimating() ||
                 (!gPlaying && !gShowingResult && !gLoading && songListMoving());
             const bool browseWorkerPending = !gLoading && !gShowingResult &&
-                (gSongPreview.retiring() || gReplayStore.hasPendingDisplaySlots() ||
+                (gSongPreview.retiring() || !gBrowseReplayLookup.empty() || gReplayStore.hasPendingDisplaySlots() ||
                  (!gSettingsWindow && gSongIndexWorker.hasPending()));
             const bool hasPeriodicBrowseWork = hasFrameDrivenBrowseWork || browseWorkerPending;
             DWORD waitMs = hasFrameDrivenBrowseWork ? std::min<DWORD>(33, gSelectFrameClock.waitMilliseconds(SelectFrameClock::Clock::now())) :
