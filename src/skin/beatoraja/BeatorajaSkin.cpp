@@ -909,6 +909,8 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 353: return "play.notesBss";
     case 354: return "play.notesMine";
     case 368: return "play.chartTotal";
+    case 19061: return "play.bpmPreviewTo";
+    case 19062: return "play.bpmPreviewFrom";
     case 20: return "play.fps";
     case 21: return "clock.year";
     case 22: return "clock.month";
@@ -2018,6 +2020,13 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 auto& value = screen.extensions.object[L"beatoraja" + name];
                 value.type = T::Number; value.number = std::min(ms, 60000.);
             }
+        }
+        // BMZ BPM CHANGE PREVIEW: the skin asks for it with `bmzBpmChangePreview = {leadMs = ...}`; the host then
+        // feeds 19061/19062, options 19064-19066 and timer 19068 for the change that is that close.
+        if (const auto& preview = root[L"bmzBpmChangePreview"]; target == ScreenKind::Play && preview.type == T::Object) {
+            const double lead = preview[L"leadMs"].num(2000);
+            auto& value = screen.extensions.object[L"bmzBpmChangePreviewLeadMs"];
+            value.type = T::Number; value.number = std::isfinite(lead) ? std::clamp(lead, 1., 60000.) : 2000.;
         }
         if (screen.extensions.type == T::Null && !screen.extensions.object.empty()) screen.extensions.type = T::Object;
         package.screens.emplace(target, std::move(screen));

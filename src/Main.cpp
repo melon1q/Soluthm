@@ -49,6 +49,7 @@ bool skinGearForMode(int gearMode);
 #include "LogicalInput.h"
 #include "SongCatalog.h"
 #include "ChartRules.h"
+#include "BpmChangePreview.h"
 #include "ResolutionScale.h"
 #include "ChartOptions.h"
 #include "NoteEffects.h"
@@ -696,6 +697,8 @@ KeyBeams gKeyBeams;
 ScratchDisc gScratchDisc;
 TurntableImage gFastHintImage,gSlowHintImage;
 // gTimingHintScratch / gTimingHintKeys: BMZ FAST / SLOW SEPARATION
+// BMZ BPM CHANGE PREVIEW: follows the playhead over the chart's tempo events; the change the timer was started for.
+bms::BpmChangeCursor gBmzBpmPreview;std::size_t gBmzBpmPreviewShown=SIZE_MAX;
 int gTimingHint=0,gTimingHintScratch=0,gTimingHintKeys=0;double gTimingHintX=0,gTimingHintY=0,gTimingHintScale=1;
 HFONT gGaugeModeFont{};
 int gTargetFps = 240;
@@ -5921,7 +5924,7 @@ void enterBeatorajaResultSkin() {
     enterBeatorajaResultSkinScreen();
 }
 void emitSoluthmSkinEvent(std::string_view event) {
-    if(event=="play.reset"){gBeatorajaLastGauge=-1;gTimingHintScratch=gTimingHintKeys=0;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();gBeatorajaRecentJudges.reset();}
+    if(event=="play.reset"){gBeatorajaLastGauge=-1;gBmzBpmPreview.reset();gBmzBpmPreviewShown=SIZE_MAX;gTimingHintScratch=gTimingHintKeys=0;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();gBeatorajaRecentJudges.reset();}
     gSkinApplication.emit(event);
 }
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart) {gSkinApplication.setBeatorajaTimer(id,enabled,restart);}
@@ -6395,6 +6398,18 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                     gSkinApplication.setBeatorajaTimer(70+slot,held);
                     gSkinApplication.setBeatorajaTimer(250+slot,hcn&&gPressed[lane]);
                     gSkinApplication.setBeatorajaTimer(270+slot,hcn&&!gPressed[lane]);
+                }
+                // BMZ BPM CHANGE PREVIEW, only for a skin that asks for it: 19062 -> 19061, options 19064-19066 and
+                // timer 19068, restarted for each change that comes within the skin's lead time.
+                if(const int leadMs=gSkinApplication.bmzBpmChangePreviewLeadMs();leadMs>0){
+                    const auto preview=gBmzBpmPreview.update(chart.tempos,chart.initialBpm,gPlayhead,leadMs/1000.);
+                    const auto shown=[](double value){return static_cast<std::int64_t>(std::lround(std::clamp(value,-1e9,1e9)));};
+                    provider.set(BindingId::PlayBpmPreviewFrom,preview.active?shown(preview.from):0);
+                    provider.set(BindingId::PlayBpmPreviewTo,preview.active?shown(preview.to):0);
+                    state.bpmPreview=!preview.active?0:preview.to>preview.from?1:-1;
+                    if(preview.active!=(gBmzBpmPreviewShown!=SIZE_MAX)||(preview.active&&preview.index!=gBmzBpmPreviewShown))
+                        gSkinApplication.setBeatorajaTimer(19068,preview.active,true);
+                    gBmzBpmPreviewShown=preview.active?preview.index:SIZE_MAX;
                 }
                 state.ruleMode=playUsesLr2Judgement()?1:0;
                 state.selectHeld=gControls.held(bms::input::Button::Select);

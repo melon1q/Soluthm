@@ -27,6 +27,8 @@ public:
     bool isBeatoraja() const noexcept;
     // Beatoraja play skin's ending length in ms: close (failed / quit) or fadeout (cleared); 0 if none.
     int beatorajaEndingMilliseconds(bool failed) const noexcept;
+    // BMZ BPM CHANGE PREVIEW lead time in ms the play skin asked for (bmzBpmChangePreview.leadMs); 0 if not asked.
+    int bmzBpmChangePreviewLeadMs() const noexcept;
     // Beatoraja select skin's songlist: bar slot count and the centre (highlighted) slot; {0,0} without one.
     std::pair<int,int> beatorajaSongBars() const noexcept;
     // Beatoraja decide skin's header times in ms: scene (timer 2 starts), input (keys accepted), fadeout; 0 if unset.

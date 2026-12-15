@@ -3,6 +3,7 @@
 #include "skin/SkinData.h"
 #include "skin/BeatorajaBitmapFont.h"
 #include "ResultScore.h"
+#include "BpmChangePreview.h"
 #include <cmath>
 #include <limits>
 #include <filesystem>
@@ -634,17 +635,49 @@ return { type = 0, name = "Compat", w = 1280, h = 720, source = { { id = 0, path
             "image":[{"id":"mark","src":1,"x":0,"y":0,"w":8,"h":4}],
             "value":[{"id":"total","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":4,"ref":368},
                      {"id":"fps","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":4,"ref":20},
-                     {"id":"up","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":2,"ref":27}],
+                     {"id":"up","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":2,"ref":27},
+                     {"id":"bpmto","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":3,"ref":19061},
+                     {"id":"bpmfrom","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":3,"ref":19062}],
+            "bmzBpmChangePreview":{"leadMs":1500},
             "destination":[{"id":"-100","dst":[{"x":0,"y":0,"w":64,"h":48}]},{"id":"-101","dst":[{"x":0,"y":0,"w":64,"h":48}]},
                            {"id":"total","dst":[{"x":0,"y":0,"w":8,"h":4}]},{"id":"fps","dst":[{"x":0,"y":0,"w":8,"h":4}]},
                            {"id":"up","dst":[{"x":0,"y":0,"w":8,"h":4}]},{"id":"mark","timer":350,"dst":[{"x":0,"y":0,"w":8,"h":4}]},
-                           {"id":"mark","timer":19010,"op":[19030],"dst":[{"x":0,"y":0,"w":8,"h":4}]}]})");
+                           {"id":"mark","timer":19010,"op":[19030],"dst":[{"x":0,"y":0,"w":8,"h":4}]},
+                           {"id":"bpmfrom","timer":19068,"op":[19064,19065],"dst":[{"x":0,"y":0,"w":8,"h":4}]},
+                           {"id":"bpmto","timer":19068,"op":[19064,19066],"dst":[{"x":0,"y":0,"w":8,"h":4}]}]})");
         const auto playExtra=beatoraja::convert(root / L"playextra.json",{},ScreenKind::Play);
         check(bool(playExtra.loaded),playExtra.loaded.error?playExtra.loaded.error->message.c_str():"load play extra fixture");
         for(const auto& n:playExtra.notes)check(n.find("not supported")==std::string::npos&&n.find("engine-drawn")==std::string::npos,n.c_str());
         {
             const auto& elements=playExtra.loaded.package->screens.at(ScreenKind::Play).elements;
-            check(elements.size()==7&&elements[0].boxMode=="title"&&elements[1].boxMode=="backbmp","play stage file and BACKBMP boxes");
+            check(elements.size()==9&&elements[0].boxMode=="title"&&elements[1].boxMode=="backbmp","play stage file and BACKBMP boxes");
+            check(playExtra.loaded.package->screens.at(ScreenKind::Play).extensions[L"bmzBpmChangePreviewLeadMs"].num(0)==1500,
+                  "BMZ BPM change preview lead time");
+        }
+        {
+            // BMZ BPM CHANGE PREVIEW: numbers 19061/19062, options 19064-19066, timer 19068, and the cursor.
+            check(std::string_view(beatoraja::numberBinding(19061,ScreenKind::Play))=="play.bpmPreviewTo"&&
+                  std::string_view(beatoraja::numberBinding(19062,ScreenKind::Play))=="play.bpmPreviewFrom","BMZ BPM preview numbers");
+            BeatorajaPlayState faster; faster.bpmPreview = 1;
+            check(beatorajaOption(faster,19064)==true&&beatorajaOption(faster,19065)==true&&beatorajaOption(faster,19066)==false&&
+                  beatorajaOption(BeatorajaPlayState{},19064)==false,"BMZ BPM preview options");
+            check(beatorajaTimerIds[beatorajaTimerIndex(19068)]==19068&&beatorajaTimerIds[beatorajaTimerIndex(19011)]==19011,
+                  "BMZ BPM preview timer");
+            struct Tempo{double timeSeconds,bpm;};
+            const std::vector<Tempo> tempos{{0,150},{4,150},{10,180},{10,120},{20,-60}};
+            bms::BpmChangeCursor cursor;
+            auto p=cursor.update(tempos,150,1,2);
+            check(!p.active&&p.from==150,"no change within the lead time");
+            p=cursor.update(tempos,150,8.5,2);
+            check(p.active&&p.from==150&&p.to==120&&p.changeSeconds==10&&p.index==3,"same-time events: the last one wins, same tempo skipped");
+            p=cursor.update(tempos,150,10,2);
+            check(!p.active&&p.from==120,"the change has happened");
+            p=cursor.update(tempos,150,19,2);
+            check(p.active&&p.to==-60&&p.index==4,"next change, negative tempo");
+            p=cursor.update(tempos,150,30,2);
+            check(!p.active&&p.from==-60,"no change after the last one");
+            p=cursor.update(tempos,150,9,2);
+            check(p.active&&p.from==150&&p.to==120,"going back starts over");
         }
 
         // A movie source becomes a "movie" box that the renderer decodes; its image rectangle is ignored.

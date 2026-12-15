@@ -16,7 +16,8 @@ inline constexpr std::array beatorajaTimerIds{40,41,46,42,44,240,243,446,
     2,3,47,48,140,141,143,1,10,11,12,13,14,21,22,23,24,25,26,31,32,33,34,35,36,
     172,173,174, // internet ranking request: begun, answered, failed
     348,349,350, // play: the score reached A, AA, AAA (6/9, 7/9, 8/9 of all notes)
-    19010,19011}; // BMZ play: the last scratch / key judgement (FAST / SLOW SEPARATION)
+    19010,19011, // BMZ play: the last scratch / key judgement (FAST / SLOW SEPARATION)
+    19068}; // BMZ play: a BPM CHANGE PREVIEW began (restarts for each change)
 // Timer id -> index into beatorajaTimerIds (-1 when unknown); the first occurrence wins, as std::find did.
 inline constexpr int beatorajaTimerIdLimit=447;
 inline constexpr auto beatorajaTimerIndices=[]{
@@ -24,14 +25,15 @@ inline constexpr auto beatorajaTimerIndices=[]{
     slots.fill(-1);
     for(std::size_t i=0;i<beatorajaTimerIds.size();++i){
         const int id=beatorajaTimerIds[i];
-        if(id>=19010&&id<=19011)continue; // looked up by beatorajaTimerIndex itself
+        if(id>=19010)continue; // looked up by beatorajaTimerIndex itself
         if(id<0||id>=beatorajaTimerIdLimit)throw "timer id outside the lookup table";
         if(slots[std::size_t(id)]<0)slots[std::size_t(id)]=static_cast<short>(i);
     }
     return slots;
 }();
 inline constexpr std::size_t beatorajaTimerIndex(int id) noexcept {
-    if(id>=19010&&id<=19011)return beatorajaTimerIds.size()-2+std::size_t(id-19010);
+    if(id>=19010&&id<=19011)return beatorajaTimerIds.size()-3+std::size_t(id-19010);
+    if(id==19068)return beatorajaTimerIds.size()-1;
     return id>=0&&id<beatorajaTimerIdLimit&&beatorajaTimerIndices[std::size_t(id)]>=0?
         std::size_t(beatorajaTimerIndices[std::size_t(id)]):beatorajaTimerIds.size();
 }

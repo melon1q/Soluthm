@@ -61,6 +61,8 @@ enum class BindingId : std::uint8_t {
     PlayTimingMean, PlayTimingMeanDecimal, PlayTimingDeviation, PlayTimingDeviationDecimal,
     // beatoraja 368 the chart's TOTAL, 20 frames per second, 27-29 how long Soluthm has been running.
     PlayChartTotal, PlayFps, AppUptimeHour, AppUptimeMinute, AppUptimeSecond,
+    // BMZ 19062 / 19061: the tempo now and after the coming change (BPM CHANGE PREVIEW), 0 without one.
+    PlayBpmPreviewFrom, PlayBpmPreviewTo,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };
@@ -68,6 +70,8 @@ struct BeatorajaPlayState {
     int keyMode=-1,difficulty=-1,gaugeType{},judgement=-1,autoplay{},cover{},hidden{},timing{};
     // BMZ FAST / SLOW SEPARATION: the last scratch and key judgement's timing (-1 FAST, +1 SLOW, 0 none).
     int timingScratch{},timingKeys{};
+    // BMZ BPM CHANGE PREVIEW (options 19064-19066): a tempo change is near, +1 faster, -1 slower, 0 none.
+    int bpmPreview{};
     double gauge{},border{},lift{};
     bool hasBga{},bgaEnabled{},bgaExtended{},longNotes{},paused{},replay{};
     bool selectHeld{}; // BMZ option 1921: the SELECT (E2) button is held

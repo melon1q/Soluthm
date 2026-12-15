@@ -112,6 +112,10 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 19031:value=state.timingKeys<0;break;
     case 19040:value=state.timingScratch>0;break;
     case 19041:value=state.timingKeys>0;break;
+    // BMZ BPM CHANGE PREVIEW: 19064 a change is within the skin's lead time, 19065 faster, 19066 slower.
+    case 19064:value=state.bpmPreview!=0;break;
+    case 19065:value=state.bpmPreview>0;break;
+    case 19066:value=state.bpmPreview<0;break;
     case 271:value=state.cover>0;break;
     case 272:value=state.lift!=0;break;
     case 273:value=state.hidden>0;break;
@@ -279,6 +283,8 @@ constexpr BindingDefinition definitions[]{
     {BindingId::AppUptimeHour,"app.uptimeHour",BindingType::Integer,23},
     {BindingId::AppUptimeMinute,"app.uptimeMinute",BindingType::Integer,23},
     {BindingId::AppUptimeSecond,"app.uptimeSecond",BindingType::Integer,23},
+    {BindingId::PlayBpmPreviewFrom,"play.bpmPreviewFrom",BindingType::Integer,2},
+    {BindingId::PlayBpmPreviewTo,"play.bpmPreviewTo",BindingType::Integer,2},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));

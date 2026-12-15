@@ -302,6 +302,10 @@ SkinApplication::BeatorajaSceneTimes SkinApplication::beatorajaSceneTimes(Screen
     const auto ms=[&](const wchar_t* name){return static_cast<int>(layout->extensions[name].num(0));};
     return {ms(L"beatorajaScene"),ms(L"beatorajaInput"),ms(L"beatorajaFadeout")};
 }
+int SkinApplication::bmzBpmChangePreviewLeadMs() const noexcept {
+    const auto* layout=isBeatoraja()?screenLayout(ScreenKind::Play):nullptr;
+    return layout?static_cast<int>(layout->extensions[L"bmzBpmChangePreviewLeadMs"].num(0)):0;
+}
 int SkinApplication::beatorajaEndingMilliseconds(bool failed) const noexcept {
     const auto* layout=isBeatoraja()?screenLayout(ScreenKind::Play):nullptr;
     if(!layout)return 0;
