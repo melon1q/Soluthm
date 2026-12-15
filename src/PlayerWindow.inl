@@ -175,7 +175,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if(gSettingsWindow&&gSongIndexWorker.hasPending()){
             gLibraryIndexStatus=L"라이브러리 확인 완료 · 설정을 닫으면 목록에 반영됩니다.";syncLibrarySettings();return 0;
         }
-        if(gPlaying||gShowingResult||gLoading||gSettingsWindow)return 0;
+        if(gPlaying||gShowingResult||gLoading||gSettingsWindow||songListMoving())return 0;
         auto update=gSongIndexWorker.take();if(!update)return 0;
         if(!update->complete){gLibraryIndexStatus=update->warnings.front();setStatus(gLibraryIndexStatus);syncLibrarySettings();return 0;}
         const int oldIndex=selectedIndex();const auto selected=oldIndex>=0&&oldIndex<int(gCharts.size())?gCharts[size_t(oldIndex)].path:std::filesystem::path{};
@@ -319,10 +319,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         auto* header = reinterpret_cast<NMHDR*>(lParam);
         if (header->hwndFrom == gList && header->code == LVN_ITEMCHANGED) {
             const auto* change = reinterpret_cast<const NMLISTVIEW*>(lParam);
-            if (change->iItem >= 0 && (change->uNewState & LVIS_SELECTED))
+            if (change->iItem >= 0 && (change->uChanged & LVIF_STATE) &&
+                (change->uNewState & LVIS_SELECTED) && !(change->uOldState & LVIS_SELECTED)) {
                 selectSongGroupFromListRow(change->iItem);
-            updateSelection();
-            InvalidateRect(gList, nullptr, FALSE);
+                updateSelection();
+            }
             return 0;
         }
         if (header->hwndFrom == gList && header->code == NM_CLICK) { gAudio.triggerEffect(L"click"); return 0; }
@@ -330,7 +331,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (header->hwndFrom == gList && header->code == NM_RDBLCLK) {
             const int row = reinterpret_cast<NMLISTVIEW*>(lParam)->iItem;
             if (!gLoading && !gPlaying && !gShowingResult && row >= 0 && row < ListView_GetItemCount(gList)) {
-                ListView_SetItemState(gList, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
                 ListView_SetItemState(gList, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
                 gAudio.triggerEffect(L"click");
                 openPracticeSetup();

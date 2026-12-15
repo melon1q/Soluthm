@@ -1,17 +1,20 @@
 #pragma once
 // beatoraja bitmap fonts: AngelCode BMFont text descriptors (.fnt) with PNG or TGA pages.
 // Only the glyph table is read when a skin loads. Page images can be very large (2048x2048, up to
-// dozens of pages for a CJK font), so a page is decoded only when a string needs one of its glyphs, and only
-// the glyphs that were asked for are kept.
+// dozens of pages for a CJK font), so pages are decoded on demand. Select skins can reuse
+// recently decoded pages when the next title needs a different glyph from the same image.
 #include <windows.h>
+#include <compressapi.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -19,6 +22,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+#pragma comment(lib, "cabinet.lib")
 
 namespace soluthm::skin {
 
@@ -146,10 +150,18 @@ inline std::optional<BitmapFont> parseBitmapFont(std::string_view text,const std
 // Decoded glyphs shared by every text layer of one renderer. Pixels are premultiplied BGRA.
 class BitmapFontCache {
 public:
+    BitmapFontCache() = default;
+    BitmapFontCache(const BitmapFontCache&) = delete;
+    BitmapFontCache& operator=(const BitmapFontCache&) = delete;
+    ~BitmapFontCache() {
+        if (compressor_) CloseCompressor(compressor_);
+        if (decompressor_) CloseDecompressor(decompressor_);
+    }
     static constexpr std::uint64_t maxFileBytes=64ull<<20,maxPagePixels=8192ull*8192,maxCachedBytes=96ull<<20;
 
     // Lays the string out on one line at the font's own size. False when a page cannot be read.
-    bool compose(const BitmapFont& font,std::u32string_view text,std::vector<std::uint32_t>& pixels,int& width,int& height) {
+    bool compose(const BitmapFont& font,std::u32string_view text,std::vector<std::uint32_t>& pixels,int& width,int& height,
+        bool reusePages=false) {
         int left=0,right=0,pen=0;
         for(const char32_t c:text){
             const auto& g=*font.glyph(c);
@@ -164,7 +176,7 @@ public:
         // Fetch every glyph first so a page is decoded at most once for the string.
         std::map<int,std::vector<char32_t>> missing;
         for(const char32_t c:text)if(!glyphs_.contains({&font,c}))missing[font.glyph(c)->page].push_back(c);
-        for(const auto& [page,characters]:missing)if(!loadPage(font,page,characters))return false;
+        for(const auto& [page,characters]:missing)if(!loadPage(font,page,characters,text,reusePages))return false;
         pixels.assign(std::size_t(width)*height,0);
         pen=-left;
         for(const char32_t c:text){
@@ -180,6 +192,8 @@ public:
                     auto& dest=pixels[std::size_t(ty)*width+tx];
                     // Overlapping glyph boxes: source over destination, premultiplied.
                     const std::uint32_t a=source>>24,inv=255-a;
+                    if (a == 0) continue;
+                    if (a == 255 || dest == 0) { dest = source; continue; }
                     std::uint32_t out=0;
                     for(int shift=0;shift<32;shift+=8){
                         const std::uint32_t v=((source>>shift)&255)+(((dest>>shift)&255)*inv+127)/255;
@@ -192,7 +206,7 @@ public:
         }
         return true;
     }
-    void clear() noexcept {glyphs_.clear();bytes_=0;}
+    void clear() noexcept {glyphs_.clear();bytes_=0;pages_.clear();pageBytes_=0;}
 
 private:
     using Key=std::pair<const BitmapFont*,char32_t>;
@@ -200,37 +214,141 @@ private:
     std::uint64_t bytes_{};
     Microsoft::WRL::ComPtr<IWICImagingFactory> factory_;
 
-    bool loadPage(const BitmapFont& font,int page,const std::vector<char32_t>& characters) {
-        unsigned w{},h{};
-        std::vector<std::uint32_t> image;
-        if(!decode(font.pages[std::size_t(page)],image,w,h))return false;
+    struct DecodedPage {
+        static constexpr unsigned stripHeight = 32;
+        struct Strip {
+            std::vector<std::uint8_t> data;
+            bool compressed{};
+        };
+        std::filesystem::path path;
+        std::vector<std::uint32_t> pixels;
+        std::vector<Strip> strips;
+        unsigned width{}, height{};
+        std::uint64_t packedBytes{};
+        std::uint64_t bytes() const noexcept {
+            return strips.empty() ? std::uint64_t(pixels.size()) * sizeof(std::uint32_t) : packedBytes;
+        }
+        void pack(COMPRESSOR_HANDLE compressor) {
+            if (!compressor || bytes() < (1ull << 20)) return;
+            const auto stride = std::size_t(width) * sizeof(std::uint32_t);
+            std::vector<std::uint8_t> compressed(stride * stripHeight);
+            std::vector<Strip> packed;
+            packed.reserve((height + stripHeight - 1) / stripHeight);
+            auto* source = reinterpret_cast<std::uint8_t*>(pixels.data());
+            std::uint64_t total = 0;
+            for (unsigned y = 0; y < height; y += stripHeight) {
+                const auto count = stride * std::min(stripHeight, height - y);
+                SIZE_T size{};
+                auto& strip = packed.emplace_back();
+                if (Compress(compressor, source + y * stride, count, compressed.data(), compressed.size(), &size) &&
+                    size < count) {
+                    strip.compressed = true;
+                    strip.data.assign(compressed.begin(), compressed.begin() + size);
+                } else strip.data.assign(source + y * stride, source + y * stride + count);
+                total += strip.data.size();
+            }
+            if (total + packed.size() * sizeof(Strip) >= bytes()) return;
+            packedBytes = total + packed.size() * sizeof(Strip);
+            strips = std::move(packed);
+            std::vector<std::uint32_t>().swap(pixels);
+        }
+        const std::uint32_t* row(unsigned y, DECOMPRESSOR_HANDLE decompressor,
+            std::vector<std::uint32_t>& scratch, unsigned& scratchStrip) const {
+            if (strips.empty()) return pixels.data() + std::size_t(y) * width;
+            const unsigned index = y / stripHeight;
+            if (scratchStrip != index) {
+                scratch.resize(std::size_t(width) * std::min(stripHeight, height - index * stripHeight));
+                const auto size = scratch.size() * sizeof(std::uint32_t);
+                const auto& strip = strips[index];
+                if (strip.compressed) {
+                    SIZE_T written{};
+                    if (!Decompress(decompressor, strip.data.data(), strip.data.size(), scratch.data(), size, &written) ||
+                        written != size)
+                        return nullptr;
+                } else std::memcpy(scratch.data(), strip.data.data(), size);
+                scratchStrip = index;
+            }
+            return scratch.data() + std::size_t(y % stripHeight) * width;
+        }
+    };
+    static constexpr std::uint64_t maxDecodedPageBytes = 64ull << 20;
+    static constexpr std::size_t maxDecodedPages = 64;
+    std::list<DecodedPage> pages_;
+    std::uint64_t pageBytes_{};
+    COMPRESSOR_HANDLE compressor_{};
+    DECOMPRESSOR_HANDLE decompressor_{};
+
+    const DecodedPage* pageImage(const std::filesystem::path& path, DecodedPage& local, bool reusePages) {
+        if (reusePages) {
+            const auto cached = std::find_if(pages_.begin(), pages_.end(), [&](const auto& page) {
+                return page.path == path;
+            });
+            if (cached != pages_.end()) {
+                pages_.splice(pages_.begin(), pages_, cached);
+                return &pages_.front();
+            }
+        }
+        if (!decode(path, local.pixels, local.width, local.height)) return nullptr;
+        if (!reusePages || local.bytes() > maxDecodedPageBytes) return &local;
+        // Retain several fonts' page working sets under one fixed budget. Independently
+        // packed rows let a new glyph read only its part of an already decoded page.
+        if (!compressor_) CreateCompressor(COMPRESS_ALGORITHM_XPRESS, nullptr, &compressor_);
+        if (!decompressor_) CreateDecompressor(COMPRESS_ALGORITHM_XPRESS, nullptr, &decompressor_);
+        if (decompressor_) local.pack(compressor_);
+        while (!pages_.empty() && (pages_.size() >= maxDecodedPages || pageBytes_ + local.bytes() > maxDecodedPageBytes)) {
+            pageBytes_ -= pages_.back().bytes();
+            pages_.pop_back();
+        }
+        local.path = path;
+        pages_.push_front(std::move(local));
+        pageBytes_ += pages_.front().bytes();
+        return &pages_.front();
+    }
+
+    bool loadPage(const BitmapFont& font,int page,const std::vector<char32_t>& characters,
+        std::u32string_view activeText,bool reusePages) {
+        DecodedPage local;
+        const auto* image = pageImage(font.pages[std::size_t(page)], local, reusePages);
+        if (!image) return false;
+        std::vector<std::uint32_t> scratch;
+        unsigned scratchStrip = UINT_MAX;
         for(const char32_t c:characters){
             if(glyphs_.contains({&font,c}))continue;
             const auto& g=*font.glyph(c);
-            std::vector<std::uint32_t> out(std::size_t(g.width)*g.height,0);
-            for(int y=0;y<g.height;++y)for(int x=0;x<g.width;++x){
-                const unsigned sx=unsigned(g.x+x),sy=unsigned(g.y+y);
-                if(sx>=w||sy>=h)continue;
-                auto p=image[std::size_t(sy)*w+sx];
-                if(font.distanceField){
-                    // Distance in alpha, edge at one half: a narrow ramp turns it back into a solid glyph.
-                    const double d=double(p>>24)/255;
-                    const double t=std::clamp((d-.5)/.12+.5,0.,1.);
-                    const auto a=std::uint32_t(std::lround(t*t*(3-2*t)*255));
-                    p=a<<24|a<<16|a<<8|a;
+            const auto glyphBytes = std::uint64_t(g.width) * g.height * sizeof(std::uint32_t);
+            if (bytes_ + glyphBytes > maxCachedBytes) {
+                // Loading one page must not evict glyphs on other pages that this
+                // string still needs for composition.
+                for (auto it = glyphs_.begin(); it != glyphs_.end() && bytes_ + glyphBytes > maxCachedBytes;) {
+                    if (it->first.first != &font || activeText.find(it->first.second) == activeText.npos) {
+                        bytes_ -= it->second.size() * sizeof(std::uint32_t);
+                        it = glyphs_.erase(it);
+                    } else ++it;
                 }
-                out[std::size_t(y)*g.width+x]=p;
+                if (bytes_ + glyphBytes > maxCachedBytes) return false;
             }
-            bytes_+=out.size()*4;
+            std::vector<std::uint32_t> out(std::size_t(g.width)*g.height,0);
+            for(int y=0;y<g.height;++y){
+                const unsigned sy = unsigned(g.y+y);
+                if (sy >= image->height) continue;
+                const auto* row = image->row(sy, decompressor_, scratch, scratchStrip);
+                if (!row) return false;
+                for(int x=0;x<g.width;++x){
+                    const unsigned sx=unsigned(g.x+x);
+                    if(sx>=image->width)continue;
+                    auto p=row[sx];
+                    if(font.distanceField){
+                        // Distance in alpha, edge at one half: a narrow ramp turns it back into a solid glyph.
+                        const double d=double(p>>24)/255;
+                        const double t=std::clamp((d-.5)/.12+.5,0.,1.);
+                        const auto a=std::uint32_t(std::lround(t*t*(3-2*t)*255));
+                        p=a<<24|a<<16|a<<8|a;
+                    }
+                    out[std::size_t(y)*g.width+x]=p;
+                }
+            }
             glyphs_.emplace(Key{&font,c},std::move(out));
-        }
-        if(bytes_>maxCachedBytes){
-            // Keep this string's glyphs, drop the rest.
-            for(auto it=glyphs_.begin();it!=glyphs_.end();){
-                if(std::find(characters.begin(),characters.end(),it->first.second)==characters.end()||it->first.first!=&font){
-                    bytes_-=it->second.size()*4;it=glyphs_.erase(it);
-                }else ++it;
-            }
+            bytes_ += glyphBytes;
         }
         return true;
     }

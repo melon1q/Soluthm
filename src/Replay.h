@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -297,6 +298,7 @@ public:
         if (directory == directory_) return;
         directory_ = directory;
         known_.clear();
+        ++displayRevision_;
     }
     std::filesystem::path file(const std::wstring& chartKey, ReplaySlot slot) const {
         std::uint64_t hash = 14695981039346656037ull;
@@ -328,6 +330,7 @@ public:
     bool saveFinished(const ReplayData& data) {
         if (directory_.empty() || data.chartKey.empty()) return false;
         known_.erase(data.chartKey);
+        ++displayRevision_;
         bool saved = write(file(data.chartKey, ReplaySlot::Last), data);
         // gain: how much better this play is than the kept one by the slot's measure.
         const auto keep = [&](ReplaySlot slot, auto gain) {
@@ -345,13 +348,38 @@ public:
         const auto slots = availableSlots(chartKey);
         return std::find(slots.begin(), slots.end(), true) != slots.end();
     }
+    ReplaySlots cachedSlots(const std::wstring& chartKey) const {
+        const auto found = known_.find(chartKey);
+        return found == known_.end() ? ReplaySlots{} : found->second;
+    }
+    bool hasCachedReplay(const std::wstring& chartKey) const {
+        const auto slots = cachedSlots(chartKey);
+        return std::find(slots.begin(), slots.end(), true) != slots.end();
+    }
+    // A single in-flight lookup keeps selection rendering off the filesystem.
+    // If selection changes during the lookup, the UI requests the latest chart upon completion.
+    void requestDisplaySlots(const std::wstring& chartKey) {
+        if (directory_.empty() || chartKey.empty() || displayLookup_.valid() || known_.contains(chartKey)) return;
+        try {
+            displayKey_ = chartKey;
+            displayLookupRevision_ = displayRevision_;
+            displayLookup_ = std::async(std::launch::async, [paths = slotPaths(chartKey)] { return probeSlots(paths); });
+        } catch (const std::system_error&) {
+            // The next selection can try again if the worker could not start.
+        }
+    }
+    bool hasPendingDisplaySlots() const { return displayLookup_.valid(); }
+    bool pollDisplaySlots() {
+        if (!displayLookup_.valid() || displayLookup_.wait_for(std::chrono::seconds::zero()) != std::future_status::ready)
+            return false;
+        const auto slots = displayLookup_.get();
+        if (displayLookupRevision_ == displayRevision_) known_.try_emplace(displayKey_, slots);
+        return true;
+    }
     ReplaySlots availableSlots(const std::wstring& chartKey) {
         if (directory_.empty() || chartKey.empty()) return {};
         if (const auto found = known_.find(chartKey); found != known_.end()) return found->second;
-        ReplaySlots found{};
-        std::error_code ec;
-        for (std::size_t slot = 0; slot < replaySlotCount; ++slot)
-            found[slot] = std::filesystem::is_regular_file(file(chartKey, static_cast<ReplaySlot>(slot)), ec);
+        const auto found = probeSlots(slotPaths(chartKey));
         known_.emplace(chartKey, found);
         return found;
     }
@@ -362,6 +390,20 @@ public:
         return write(path,data);
     }
 private:
+    using SlotPaths = std::array<std::filesystem::path, replaySlotCount>;
+    SlotPaths slotPaths(const std::wstring& chartKey) const {
+        SlotPaths paths;
+        for (std::size_t slot = 0; slot < paths.size(); ++slot)
+            paths[slot] = file(chartKey, static_cast<ReplaySlot>(slot));
+        return paths;
+    }
+    static ReplaySlots probeSlots(const SlotPaths& paths) {
+        ReplaySlots found{};
+        std::error_code ec;
+        for (std::size_t slot = 0; slot < found.size(); ++slot)
+            found[slot] = std::filesystem::is_regular_file(paths[slot], ec);
+        return found;
+    }
     bool write(const std::filesystem::path& path, const ReplayData& data) const {
         std::error_code ec;
         std::filesystem::create_directories(directory_, ec);
@@ -380,6 +422,9 @@ private:
     }
     std::filesystem::path directory_;
     std::unordered_map<std::wstring, ReplaySlots> known_;
+    std::wstring displayKey_;
+    std::uint64_t displayRevision_{}, displayLookupRevision_{};
+    std::future<ReplaySlots> displayLookup_;
 };
 
 } // namespace bms

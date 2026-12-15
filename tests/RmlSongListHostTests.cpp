@@ -14,6 +14,12 @@ LRESULT CALLBACK shortcutProbe(HWND window, UINT message, WPARAM wParam, LPARAM 
     return DefSubclassProc(window, message, wParam, lParam);
 }
 
+LRESULT CALLBACK listSelectionProbe(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR data) {
+    if (message == LVM_SETITEMSTATE && wParam == static_cast<WPARAM>(-1))
+        *reinterpret_cast<bool*>(data) = true;
+    return DefSubclassProc(window, message, wParam, lParam);
+}
+
 // The list row's value: a chart's group index, or a negative id for a folder row.
 int rowParam(int row) {
     LVITEMW item{}; item.mask = LVIF_PARAM; item.iItem = row;
@@ -100,8 +106,10 @@ void verifyStartupSplash(HWND window, const std::filesystem::path& output) {
     const auto previous = SelectObject(dc, bitmap);
     drawStartupSplash(dc); GdiFlush();
     const auto* data = static_cast<const uint32_t*>(pixels);
-    require((data[static_cast<size_t>(gWindowHeight - 91) * gWindowWidth + gWindowWidth / 2 - 10] & 0xffffffu) == 0x65dbffu,
-        "startup progress bar did not render");
+    const auto barCenter = static_cast<size_t>(gWindowHeight - 91) * gWindowWidth + gWindowWidth / 2;
+    require((data[barCenter - 10] & 0xffffffu) == 0xebebebu &&
+            (data[barCenter + 10] & 0xffffffu) == 0x262626u,
+        "startup progress bar did not render at half progress");
     if (!output.empty()) {
         std::filesystem::create_directories(output);
         const CLSID png{0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
@@ -154,7 +162,8 @@ int wmain(int argc, wchar_t** argv) {
         ReleaseDC(window,parentDc);
         std::cout << "Browse controls created.\n" << std::flush;
 
-        for (int song = 0; song < 60; ++song) {
+        constexpr int fixtureSongs = 768;
+        for (int song = 0; song < fixtureSongs; ++song) {
             for (int variant = 0; variant < 2; ++variant) {
                 bms::Chart chart;
                 chart.path = std::filesystem::path(L"C:/BmsSyntheticRmlUiFixture") / std::to_wstring(song) /
@@ -174,7 +183,7 @@ int wmain(int argc, wchar_t** argv) {
         std::cout << "Synthetic library connected.\n" << std::flush;
         // Every chart is a row of its own, below the root's folder rows.
         const auto firstSongRow = [] { int row = 0; while (row < ListView_GetItemCount(gList) && rowParam(row) < 0) ++row; return row; };
-        require(ListView_GetItemCount(gList) - firstSongRow() == 120, "fixture grouping failed");
+        require(ListView_GetItemCount(gList) - firstSongRow() == 2 * fixtureSongs, "fixture grouping failed");
         require(!(GetWindowLongPtrW(gHiddenSongs, GWL_STYLE) & WS_VISIBLE), "hidden-file button visible with no blocked charts");
         bms::Chart blocked; blocked.path = L"C:/BmsSyntheticRmlUiFixture/blocked.bms"; blocked.title = L"Blocked fixture";
         gCharts.push_back(blocked); buildSongGroups(); rebuildSongRows();
@@ -302,6 +311,9 @@ int wmain(int argc, wchar_t** argv) {
         ListView_SetItemState(gList, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
         ListView_SetItemState(gList, repeatStart, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         gSongListScroll.snap(static_cast<double>(repeatStart));
+        bool touchedEveryRow = false;
+        require(SetWindowSubclass(gList, listSelectionProbe, 43, reinterpret_cast<DWORD_PTR>(&touchedEveryRow)) != FALSE,
+            "unable to observe list selection updates");
         SendMessageW(gList, WM_KEYDOWN, VK_DOWN, 1);
         require(ListView_GetNextItem(gList, -1, LVNI_SELECTED) == listCount - 1,
             "initial key press did not navigate immediately");
@@ -316,6 +328,18 @@ int wmain(int argc, wchar_t** argv) {
         tickSongListAnimations();
         require(ListView_GetNextItem(gList, -1, LVNI_SELECTED) == 4,
             "custom repeat stopped after wrapping to the first song");
+        require(!touchedEveryRow && ListView_GetSelectedCount(gList) == 1 &&
+                ListView_GetNextItem(gList, -1, LVNI_FOCUSED) == 4,
+            "scrolling a large list updated every row or lost single selection and focus");
+        SendMessageW(gList, WM_KEYUP, VK_DOWN, 1);
+        SendMessageW(gList, WM_MOUSEWHEEL, MAKEWPARAM(0, -10 * WHEEL_DELTA), 0);
+        require(ListView_GetNextItem(gList, -1, LVNI_SELECTED) == 14 &&
+                gSongListScroll.ends - gSongListScroll.started > songListPointerSlide,
+            "wheel burst did not move all rows or extend the slide");
+        require(songListWheelDuration(1) == songListPointerSlide &&
+                songListWheelDuration(100) == std::chrono::milliseconds(240),
+            "wheel slide lost single-notch timing or exceeded its maximum");
+        RemoveWindowSubclass(gList, listSelectionProbe, 43);
         // The slide must still be moving when the next repeat is due, or the held list stops at every song.
         require(gSongListScroll.animating && gSongListScroll.ends > gSongListNextRepeat,
             "held-key slide ends before the next repeat");

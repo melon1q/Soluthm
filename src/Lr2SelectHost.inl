@@ -272,7 +272,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         frame.song.numbers.minBpm = summary.minBpm;
         frame.song.numbers.maxBpm = summary.maxBpm;
         frame.bpmChange=frame.song.numbers.minBpm!=frame.song.numbers.maxBpm;
-        frame.hasReplay=replayStore().exists(chartRecordId(chart).key);
+        frame.hasReplay=replayStore().hasCachedReplay(chartRecordId(chart).key);
         frame.favorite=isFavoriteChart(chart);
         frame.ignored=isIgnoredChart(chart);
         if(const auto* record=playRecordForChart(index)) {
@@ -909,7 +909,7 @@ struct BeatorajaSelectMedia {
         const std::uint32_t clear=0;
         if(!gLr2SelectActive||currentArtwork!=request){
             for(std::size_t i=0;i<request.decode.size();++i)
-                if(request.decode[i])gBeatorajaSelectSkin.updateBox(beatorajaArtworkModes[i],&clear,1,1);
+                if(request.decode[i]&&available[i])gBeatorajaSelectSkin.updateBox(beatorajaArtworkModes[i],&clear,1,1);
             currentArtwork=request;
             available={};
             artworkReady=std::all_of(request.paths.begin(),request.paths.end(),[](const auto& path){return path.empty();});
@@ -918,10 +918,9 @@ struct BeatorajaSelectMedia {
             auto result=artworkJob.get();
             if(result.request==request){
                 for(std::size_t i=0;i<request.decode.size();++i){
-                    if(!request.decode[i])continue;
                     const auto& image=result.images[i];
-                    gBeatorajaSelectSkin.updateBox(beatorajaArtworkModes[i],image.loaded()?image.pixels():&clear,
-                        image.loaded()?image.width():1,image.loaded()?image.height():1);
+                    if(request.decode[i]&&image.loaded())
+                        gBeatorajaSelectSkin.updateBox(beatorajaArtworkModes[i],image.pixels(),image.width(),image.height());
                 }
                 artworkReady=true;
                 available=result.available;
@@ -1027,7 +1026,7 @@ bool presentBeatorajaSelect(int width,int height) {
         const auto& summary=lr2ChartSummary(static_cast<std::size_t>(index));
         state.longNotes=summary.hasLongNotes;
         state.bpmChange=summary.minBpm!=summary.maxBpm;
-        const auto replays=replayStore().availableSlots(chartRecordId(chart).key);
+        const auto replays=replayStore().cachedSlots(chartRecordId(chart).key);
         state.replay=replays[0];state.secondReplay=replays[1];state.thirdReplay=replays[2];state.fourthReplay=replays[3];
         // A slot this chart has not filled shows what would be watched instead: the latest play.
         const int replaySlot=static_cast<int>(gSelectReplaySlot);
@@ -1152,6 +1151,7 @@ bool presentLr2Select(int width,int height) {
             gLr2SelectGpuFailed=true;
             reportLr2Failure(ScreenType::Select,file,L"GPU 출력 실패");
             gCompositionPresenter.reset();
+            InvalidateRect(gList,nullptr,FALSE);
         }
         if(!gLr2SelectActive||gCompositionPresenter.showing())releaseLr2SelectControls();
         if(gLr2SelectActive)hideHiddenSongsUnderSkin();
@@ -1177,6 +1177,7 @@ bool presentLr2Select(int width,int height) {
         gLr2SelectGpuFailed=true;
         reportLr2Failure(ScreenType::Select,file,L"GPU 출력 실패");
         gCompositionPresenter.reset();
+        InvalidateRect(gList,nullptr,FALSE);
     } else {
         gLr2RuntimeErrors[static_cast<std::size_t>(ScreenType::Select)].clear();
     }
@@ -1700,10 +1701,7 @@ bool lr2SelectInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
         return false;
     }
     if(message==WM_MOUSEWHEEL) {
-        gSongListWheelRemainder+=GET_WHEEL_DELTA_WPARAM(wParam);
-        const int notches=gSongListWheelRemainder/WHEEL_DELTA;
-        gSongListWheelRemainder%=WHEEL_DELTA;
-        if(notches)navigateSongList(notches>0?-1:1,std::abs(notches),songListPointerSlide);
+        scrollSongListWheel(GET_WHEEL_DELTA_WPARAM(wParam));
         return true;
     }
     if(gBeatorajaSelectSkin.active())return beatorajaSelectMouse(window,message,lParam);

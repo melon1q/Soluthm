@@ -334,6 +334,7 @@ HWND gList{}, gFolder{}, gStatus{}, gInfo{};
 HWND gHiddenSongs{};
 HIMAGELIST gSongRowImages{};
 bool gShowHiddenCharts{};
+size_t gHiddenChartCount{};
 bms::KeyModeFilter gKeyModeFilter{ bms::KeyModeFilter::Key7 };
 int gDifficultyFilter{}; // bms::difficultyFilterMatches: 0 all, 1-5 BEGINNER..INSANE
 bms::SongSort gSongSort{ bms::SongSort::Title }; // LR2 button 12; Title is the selection model's order
@@ -419,6 +420,7 @@ bool gShowResourceUsage{};
 bool gCpuPerformanceMode{};
 int gDefaultThreadPriority = THREAD_PRIORITY_NORMAL;
 std::wstring gCustomBackgroundName, gBrowseMediaKey, gBrowseAudioKey, gBrowseAudioError;
+std::wstring gBrowseReplayLookup;
 std::wstring gMemoryLimitError;
 BrowseBackdrop gBrowseBackdrop;
 #include "SelectionAudio.h"
@@ -1231,7 +1233,8 @@ void setStatus(const std::wstring& text) {
 }
 void updateSelection();
 void updateBrowseMedia();
-void stopBrowseMedia();
+void stopBrowseMedia(bool deferPreviewStop = false);
+bool songListMoving();
 std::filesystem::path executableFolder();
 void openSettings();
 void restartSongInformationEntrance();
@@ -2303,8 +2306,8 @@ int selectedPreviewIndex() {
     return song?static_cast<int>(song->preview):index;
 }
 
-void stopBrowseMedia() {
-    gSongPreview.reset();
+void stopBrowseMedia(bool deferPreviewStop) {
+    gSongPreview.reset(deferPreviewStop);
     gBrowseBackdrop.reset();
     gBrowseMediaKey.clear();
     gBrowseAudioKey.clear();
@@ -2314,19 +2317,26 @@ void stopBrowseMedia() {
 void updateBrowseMedia() {
     if (gPlaying || gShowingResult || gLoading) { if (!gBrowseMediaKey.empty()) stopBrowseMedia(); return; }
     const int index = selectedPreviewIndex();
-    gSongPreview.pauseWarmup(false);
     const auto* chart = index >= 0 && index < static_cast<int>(gCharts.size()) ? &gCharts[static_cast<size_t>(index)] : nullptr;
     const std::wstring key = (chart ? chart->path.wstring() : L"") + L"|" + std::to_wstring(gBrowseBackgroundMode) +
         L"|" + (gSongPreviewEnabled ? L"1" : L"0");
     if (key != gBrowseMediaKey) {
         if (!gBrowseAudioError.empty()) setStatus(L"");
-        stopBrowseMedia(); gBrowseMediaKey = key;
+        stopBrowseMedia(true); gBrowseMediaKey = key;
         gBrowseSelectedAt = std::chrono::steady_clock::now();
     }
 }
 
 void tickBrowseMedia() {
-    if(!gSettingsWindow&&!gPlaying&&!gLoading&&gSongIndexWorker.hasPending())PostMessageW(gWindow,WM_LIBRARY_INDEX,0,0);
+    const bool moving = songListMoving();
+    gSongPreview.pauseWarmup(moving);
+    if (!gSettingsWindow && !moving && gSongIndexWorker.hasPending())
+        PostMessageW(gWindow, WM_LIBRARY_INDEX, 0, 0);
+    if (gReplayStore.pollDisplaySlots()) updateSelection();
+    if (!moving && !gBrowseReplayLookup.empty() && !gReplayStore.hasPendingDisplaySlots()) {
+        replayStore().requestDisplaySlots(gBrowseReplayLookup);
+        gBrowseReplayLookup.clear();
+    }
     updateBrowseMedia();
     // Debounce rapid navigation; do not decode all the songs passed by the cursor.
     const int index = selectedPreviewIndex();
@@ -2354,9 +2364,14 @@ bool holdSelectControlsForLr2() {
     return gLr2SelectControlsHeld;
 }
 
+void refreshHiddenChartCount() {
+    gHiddenChartCount = static_cast<size_t>(std::count_if(gCharts.begin(), gCharts.end(),
+        [](const auto& chart) { return !chart.playable; }));
+}
+
 void updateHiddenSongsVisibility() {
     if (!gHiddenSongs) return;
-    const bool hasHidden = std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return !chart.playable; });
+    const bool hasHidden = gHiddenChartCount != 0;
     // A select skin that is drawing covers the whole screen; this native button would sit on top of it and take the clicks
     // meant for the skin's own buttons.
     bool underSkin = false;
@@ -2378,7 +2393,6 @@ void finishStartupSplash() {
 }
 
 void updateSelection() {
-    updateHiddenSongsVisibility();
     const int scrollIndex = selectedIndex();
     const auto scrollKey = scrollIndex >= 0 && scrollIndex < static_cast<int>(gCharts.size()) ?
         gCharts[static_cast<size_t>(scrollIndex)].path.wstring() : std::wstring{};
@@ -2417,14 +2431,16 @@ void updateSelection() {
     updateBrowseMedia();
     const int index = selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) {
-        setText(gInfo, !gLoading && !gCharts.empty() && !gShowHiddenCharts &&
-            !std::any_of(gCharts.begin(), gCharts.end(), [](const auto& chart) { return chart.playable; }) ?
+        gBrowseReplayLookup.clear();
+        setText(gInfo, !gLoading && !gCharts.empty() && !gShowHiddenCharts && gHiddenChartCount == gCharts.size() ?
             L"실행 가능한 채보가 없습니다. 숨겨진 파일 보기에서 차단 이유를 확인하세요." :
             L"곡을 선택한 뒤 → 키나 Enter로 플레이하세요. ← 는 폴더를 닫습니다.");
         InvalidateRect(gWindow, nullptr, FALSE);
         return;
     }
-    setText(gInfo, replayStore().exists(chartRecordId(gCharts[static_cast<size_t>(index)]).key) ?
+    auto& store = replayStore();
+    gBrowseReplayLookup = chartRecordId(gCharts[static_cast<size_t>(index)]).key;
+    setText(gInfo, store.hasCachedReplay(gBrowseReplayLookup) ?
         L"리플레이 보기: 7번 건반 · 최고 기록/최근 플레이 전환: 6번 건반" : L"");
     InvalidateRect(gList, nullptr, FALSE);
     InvalidateRect(gWindow, nullptr, FALSE);
@@ -2654,8 +2670,7 @@ void rebuildSongRows(int preferred = -1) {
         if(gSongFolders.isRoot())folderRow(bms::ui::settingsRowId,L"SETTINGS");
     }
     int selectedRow = -1;
-    size_t hiddenCount = 0;
-    for (const auto& chart : gCharts) if (!chart.playable) ++hiddenCount;
+    refreshHiddenChartCount();
     const auto& groups = gSongSelection.groups();
     std::vector<size_t> shown;
     for (size_t i = 0; i < groups.size(); ++i) {
@@ -2715,8 +2730,8 @@ void rebuildSongRows(int preferred = -1) {
     if(gLr2SelectActive&&beatorajaSkinFile(gLr2SelectFile))rebuildBeatorajaFolderStats();
 #endif
     SendMessageW(gList, WM_SETREDRAW, TRUE, 0);
-    setText(gHiddenSongs, gShowHiddenCharts ? L"곡 목록으로 돌아가기" : L"숨겨진 파일 보기 (" + std::to_wstring(hiddenCount) + L")");
-    EnableWindow(gHiddenSongs, !gLoading && (gShowHiddenCharts || hiddenCount != 0));
+    setText(gHiddenSongs, gShowHiddenCharts ? L"곡 목록으로 돌아가기" : L"숨겨진 파일 보기 (" + std::to_wstring(gHiddenChartCount) + L")");
+    updateHiddenSongsVisibility();
     updateSelection();
     SetFocus(gList);
     InvalidateRect(gList, nullptr, TRUE);
@@ -2892,13 +2907,13 @@ bool smoothSongListActive() {
 bool selectSongListRow(int row, std::int64_t virtualRow, bool playClick = true,
     std::chrono::milliseconds duration = songListPointerSlide) {
     if (!gList || row < 0 || row >= ListView_GetItemCount(gList)) return false;
-    const int current = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
-    if (current != row) {
-        ListView_SetItemState(gList, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+    const bool changed = (ListView_GetItemState(gList, row, LVIS_SELECTED) & LVIS_SELECTED) == 0;
+    if (changed) {
+        // LVS_SINGLESEL clears the previous row when the new one is selected.
         ListView_SetItemState(gList, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     }
     if (playClick) gAudio.triggerEffect(L"click");
-    else if(current!=row)gAudio.triggerEffect(L"songlistscroll");
+    else if(changed)gAudio.triggerEffect(L"songlistscroll");
     if (smoothSongListActive()) {
         gSongListScroll.retarget(static_cast<double>(virtualRow), std::chrono::steady_clock::now(), duration);
     } else {
@@ -2908,7 +2923,14 @@ bool selectSongListRow(int row, std::int64_t virtualRow, bool playClick = true,
     return true;
 }
 
-bool navigateSongList(int direction, int steps, std::chrono::milliseconds duration) {
+std::chrono::milliseconds songListWheelDuration(double remainingRows) {
+    // Several wheel messages can arrive before a frame. Spread a burst over
+    // more frames without leaving the list sliding long after input stops.
+    const double extraRows = std::clamp(std::abs(remainingRows) - 1.0, 0.0, 8.0);
+    return songListPointerSlide + std::chrono::milliseconds(std::lround(extraRows * 15.0));
+}
+
+bool navigateSongList(int direction, int steps, std::chrono::milliseconds duration, bool wheel = false) {
     if (!gList || steps <= 0) return false;
     const int count = ListView_GetItemCount(gList);
     if (count <= 0) return false;
@@ -2922,7 +2944,16 @@ bool navigateSongList(int direction, int steps, std::chrono::milliseconds durati
     }
     const auto virtualRow = base + static_cast<std::int64_t>(direction) * steps;
     const int next = wrapSongListRow(virtualRow, count);
+    if (wheel) duration = songListWheelDuration(static_cast<double>(virtualRow) -
+        gSongListScroll.positionAt(SongListScroll::Clock::now()));
     return selectSongListRow(next, virtualRow, false, duration);
+}
+
+void scrollSongListWheel(int wheelDelta) {
+    gSongListWheelRemainder += wheelDelta;
+    const int notches = gSongListWheelRemainder / WHEEL_DELTA;
+    gSongListWheelRemainder %= WHEEL_DELTA;
+    if (notches) navigateSongList(notches > 0 ? -1 : 1, std::abs(notches), songListPointerSlide, true);
 }
 
 // Moves one row now and keeps moving while held (the arrows and the scratch).
@@ -3186,6 +3217,7 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     gSongSelection.clear();
     ListView_DeleteAllItems(gList);
     gCharts.clear();
+    gHiddenChartCount = 0;
     gChartRecordKeys.clear();
     gLr2ChartSummaries.clear();
     updateHiddenSongsVisibility();
@@ -3357,7 +3389,8 @@ void showBrowseView() {
     ShowWindow(gFolder, SW_HIDE);
     ShowWindow(gStatus, SW_HIDE);
     ShowWindow(gInfo, SW_HIDE);
-    ShowWindow(gHiddenSongs, gLr2SelectControlsHeld ? SW_HIDE : SW_SHOW);
+    refreshHiddenChartCount();
+    updateHiddenSongsVisibility();
     ShowWindow(gResultNext, SW_HIDE);
     gReplay.reset();
     gReplayCursor.clear();
@@ -5629,6 +5662,11 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
     if(gSongInfoVisible&&(message==WM_KEYDOWN||message==WM_LBUTTONDOWN||message==WM_MOUSEWHEEL)){if(message==WM_KEYDOWN&&wParam==VK_ESCAPE){gSongInfoVisible=false;ShowWindow(gList,SW_SHOWNA);InvalidateRect(gWindow,nullptr,FALSE);}return 0;}
 
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (message == WM_PAINT && gLr2SelectActive && gCompositionPresenter.showing() &&
+        !gSongInfoVisible && !gPlaying && !gShowingResult && !gLoading) {
+        ValidateRect(window, nullptr);
+        return 0;
+    }
     if(lr2SelectInputLocked(message))return 0;
     if(message==WM_SETCURSOR&&lr2SelectSetCursor(lParam))return TRUE;
     if(lr2SelectInput(window,message,wParam,lParam))return 0;
@@ -5665,12 +5703,7 @@ LRESULT CALLBACK songListSubclass(HWND window, UINT message, WPARAM wParam, LPAR
             return 0;
         }
         if (message == WM_MOUSEWHEEL) {
-            gSongListWheelRemainder += GET_WHEEL_DELTA_WPARAM(wParam);
-            const int notches = gSongListWheelRemainder / WHEEL_DELTA;
-            gSongListWheelRemainder -= notches * WHEEL_DELTA;
-            if (notches != 0) {
-                navigateSongList(notches > 0 ? -1 : 1, std::abs(notches), songListPointerSlide);
-            }
+            scrollSongListWheel(GET_WHEEL_DELTA_WPARAM(wParam));
             return 0;
         }
     }

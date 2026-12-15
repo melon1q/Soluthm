@@ -1,5 +1,6 @@
 #include "SkinRenderTestSupport.h"
 #include "skin/SkinApplication.h"
+#include "skin/BeatorajaBitmapFont.h"
 #include "skin/beatoraja/BeatorajaSkin.h"
 using namespace skin_test;
 #include <d3d11.h>
@@ -10,6 +11,7 @@ using namespace skin_test;
 #include <limits>
 #include <fstream>
 #include <algorithm>
+#include <chrono>
 
 using namespace soluthm::skin;
 using Microsoft::WRL::ComPtr;
@@ -312,6 +314,114 @@ void renderBeatorajaSelect(const std::filesystem::path& skin,const std::filesyst
     for(std::size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
     save(png,pixels,1920,1080);
 }
+// Replay a fixed scroll through a large catalog against an actual beatoraja skin,
+// on an off-screen hardware target with no desktop capture or presentation queue.
+void profileBeatorajaScroll(const std::filesystem::path& skin, bool fullCatalog) {
+    using Clock = std::chrono::steady_clock;
+    constexpr int width = 1920, height = 1080, rows = 1536, framesPerRow = 4;
+    SkinApplication application;
+    if (const auto error = application.load(skin, width, height, ScreenKind::Select))
+        throw std::runtime_error(error->path + ": " + error->message);
+    const auto [slots, center] = application.beatorajaSongBars();
+    require(slots > 0 && center >= 0 && center < slots, "select skin has no song bars");
+    std::vector<const BitmapFont*> titleFonts;
+    for (const auto& element : application.screenLayout(ScreenKind::Select)->elements) {
+        const auto* bar = element.beatoraja.get();
+        if (!bar || bar->barPart != BeatorajaLayer::BarPart::Text || bar->barSlot < 0 || !bar->bitmapFont) continue;
+        const auto* font = bar->bitmapFont.get();
+        if (std::find(titleFonts.begin(), titleFonts.end(), font) == titleFonts.end()) titleFonts.push_back(font);
+    }
+    std::vector<wchar_t> cjk;
+    if (!titleFonts.empty()) {
+        for (const auto [first, last] : {std::pair{0x3040, 0x3100}, std::pair{0x4e00, 0xa000},
+                 std::pair{0xac00, 0xd7a4}}) {
+            for (int code = first; code < last; ++code)
+                if (std::all_of(titleFonts.begin(), titleFonts.end(), [code](const auto* font) { return font->glyph(code); }))
+                    cjk.push_back(static_cast<wchar_t>(code));
+        }
+    }
+    if (!fullCatalog && cjk.size() > 512) {
+        std::vector<wchar_t> sampled;
+        for (std::size_t i = 0; i < 512; ++i) sampled.push_back(cjk[i * cjk.size() / 512]);
+        cjk = std::move(sampled);
+    }
+    std::vector<std::string> titles;
+    for (int row = 0; row < rows; ++row) {
+        auto wide = L"Library chart " + std::to_wstring(row) + L" ";
+        for (int letter = 0; letter < 5 && !cjk.empty(); ++letter)
+            wide += cjk[(row * 5 + letter) * 17 % cjk.size()];
+        wide += L" [ANOTHER]";
+        const int length = static_cast<int>(wide.size());
+        const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), length, nullptr, 0, nullptr, nullptr);
+        require(bytes > 0, "unable to encode chart title");
+        auto& title = titles.emplace_back(bytes, '\0');
+        require(WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(), length, title.data(), bytes, nullptr, nullptr)
+            == bytes, "unable to encode chart title");
+    }
+    Surface gpu(width, height, D3D_DRIVER_TYPE_HARDWARE, true);
+    application.enterScreen(ScreenKind::Select);
+    application.setBeatorajaTimer(1, true);
+    application.setBeatorajaTimer(11, true);
+    application.setAnimationPaused(true);
+
+    SkinDataProvider data;
+    std::vector<double> updateTimes, frameTimes;
+    const auto render = [&](int count, bool measure) {
+        for (int row = 0; row < count; ++row) {
+            auto list = std::make_shared<BeatorajaSelectList>();
+            for (int slot = 0; slot < slots; ++slot) {
+                auto& bar = list->bars.emplace_back();
+                bar.row = (row + slot - center + rows) % rows;
+                bar.title = titles[bar.row];
+                bar.type = 0; bar.text = 2; bar.difficulty = 1 + bar.row % 5;
+                bar.level = 1 + bar.row % 24; bar.lamp = bar.row % 11;
+            }
+            for (int frame = 0; frame < framesPerRow; ++frame) {
+                data.beginFrame(ScreenKind::Select);
+                data.set(BindingId::SongFullTitle, list->bars[center].title);
+                data.setBeatorajaSelect(list, 1.f - float(frame + 1) / framesPerRow);
+                data.setBeatorajaRate(BeatorajaRate::SelectPosition, double(row) / rows);
+                BeatorajaPlayState state;
+                state.keyMode = 0; state.selectBar = 0; state.selectPlayable = true;
+                state.selectLamp = list->bars[center].lamp;
+                data.setBeatorajaPlay(state);
+                data.endFrame();
+                const auto start = Clock::now();
+                if (!application.prepareGpu(gpu.target.Get(), data.snapshot())) {
+                    const auto& error = application.error();
+                    throw std::runtime_error("scroll skin update failed at row " + std::to_string(row) +
+                        (error ? " (" + error->path + ": " + error->message + ")" : ""));
+                }
+                const auto updated = Clock::now();
+                gpu.target->BeginDraw();
+                gpu.target->Clear(D2D1::ColorF(0, 0, 0, 1));
+                require(application.drawGpuAll(width, height), "scroll skin draw failed");
+                hr(gpu.target->EndDraw());
+                if (measure) {
+                    updateTimes.push_back(std::chrono::duration<double, std::milli>(updated - start).count());
+                    frameTimes.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+                }
+            }
+        }
+    };
+    render(12, false);
+    const auto prior = application.gpuStats();
+    render(rows, true);
+    const auto current = application.gpuStats();
+    const auto printTimes = [](const char* stage, std::vector<double>& times) {
+        std::sort(times.begin(), times.end());
+        const auto quantile = [&](double q) { return times[static_cast<size_t>(std::ceil(q * times.size())) - 1]; };
+        std::cout << stage << ',' << times.size() << ',' << quantile(.50) << ',' << quantile(.99)
+                  << ',' << quantile(.999) << ',' << times.back() << '\n';
+    };
+    std::cout << "stage,frames,p50_ms,p99_ms,p999_ms,max_ms\n";
+    printTimes("skin_update", updateTimes);
+    printTimes("skin_update_and_submit", frameTimes);
+    std::cout << "text_layouts," << current.textLayouts - prior.textLayouts
+              << "\ntext_uploads," << current.textUploads - prior.textUploads
+              << "\nshared_cjk_glyphs," << cjk.size() << '\n';
+}
+
 // Beatoraja decide skin (type 6) as the host shows it: song texts, a stage image in the title box, then
 // the fade-out (timer 2) started fadeMs into the scene when fadeMs >= 0.
 void renderBeatorajaDecide(const std::filesystem::path& skin,const std::filesystem::path& png,int fadeMs) {
@@ -351,6 +461,13 @@ void renderBeatorajaDecide(const std::filesystem::path& skin,const std::filesyst
 }
 int wmain(int argc,wchar_t** argv) {
     try {
+        if ((argc == 3 || argc == 4) && std::wstring_view(argv[1]) == L"--beatoraja-scroll") {
+            require(argc == 3 || std::wstring_view(argv[3]) == L"--full-catalog", "Unknown scroll test option");
+            hr(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+            struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
+            profileBeatorajaScroll(argv[2], argc == 4);
+            return 0;
+        }
         if((argc==4||argc==5)&&std::wstring_view(argv[1])==L"--beatoraja-decide"){
             hr(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
             renderBeatorajaDecide(argv[2],argv[3],argc==5?std::stoi(argv[4]):-1);

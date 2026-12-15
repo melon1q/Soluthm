@@ -62,6 +62,8 @@ public:
     bool resume() noexcept;
     bool isPaused() const noexcept { return paused_.load(); }
     void stop();
+    void requestStop() noexcept;
+    bool renderWorkerStopped() const noexcept { return !renderWorkerActive_.load(); }
     void releaseSong();
     void setWasapiExclusiveEnabled(bool enabled) noexcept { exclusiveOutputRequested_.store(enabled, std::memory_order_relaxed); }
     bool wasapiExclusiveEnabled() const noexcept { return exclusiveOutputRequested_.load(std::memory_order_relaxed); }
@@ -199,6 +201,7 @@ private:
     HANDLE audioEvent_{};
     HANDLE stopEvent_{};
     std::thread worker_;
+    std::atomic_bool renderWorkerActive_{false};
     std::vector<float> mixBuffer_;
     inline static std::atomic<uint64_t> equalizerSettings_{0};
     Equalizer equalizer_;

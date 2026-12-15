@@ -5,6 +5,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 unsigned checks = 0;
@@ -160,6 +161,31 @@ void store(const std::filesystem::path& folder) {
     require(store.load(data.chartKey, bms::ReplaySlot::Best)->exScore == 1, "a damaged best was not replaced");
     for (const auto& entry : std::filesystem::directory_iterator(folder))
         require(entry.path().extension() == L".smreplay", "a temporary file was left behind");
+
+    bms::ReplayStore display;
+    const auto waitForDisplay = [&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!display.pollDisplaySlots()) {
+            if (std::chrono::steady_clock::now() >= deadline)
+                throw std::runtime_error("display replay lookup timed out");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+    display.setDirectory(folder);
+    display.requestDisplaySlots(data.chartKey);
+    require(display.hasPendingDisplaySlots(), "display replay lookup did not start");
+    waitForDisplay();
+    require(display.cachedSlots(data.chartKey) == bms::ReplaySlots{true, true, true, true},
+        "display replay lookup lost slots");
+    display.requestDisplaySlots(L"other");
+    display.setDirectory(folder / L"empty-profile");
+    waitForDisplay();
+    require(!display.hasCachedReplay(L"other"), "old replay lookup populated a new profile");
+    display.setDirectory(folder);
+    display.requestDisplaySlots(L"other");
+    waitForDisplay();
+    require(display.cachedSlots(L"other") == bms::ReplaySlots{false, true, false, false},
+        "discarding the old replay lookup prevented a retry");
 }
 
 void seeds(const std::filesystem::path& folder) {

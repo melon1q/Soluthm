@@ -33,8 +33,18 @@ class SongPreview {
     std::shared_ptr<std::atomic_bool> cancelled_;
     std::shared_ptr<std::atomic_bool> inFlightCancellation_;
     std::optional<Prepared> active_;
+    bool retiring_{};
     std::wstring error_;
     bool stopping_{};
+    void stopActive() {
+        if (!active_) return;
+        active_->audio->stop();
+        std::lock_guard lock(mutex_);
+        store(activeKey_, std::move(*active_));
+        active_.reset();
+        activeKey_.clear();
+        retiring_ = false;
+    }
     void store(const std::wstring& key, Prepared result) {
         result.age = ++age_;
         cache_.insert_or_assign(key, std::move(result));
@@ -135,6 +145,7 @@ public:
     static constexpr uint32_t fadeDurationMs = 150;
     ~SongPreview() { shutdown(); }
     bool playing() const { return active_ && active_->audio->isRunning(); }
+    bool retiring() const noexcept { return retiring_; }
     std::wstring lastError() { std::lock_guard lock(mutex_); return error_; }
     double chartTime(double fallback) const { return playing() ? active_->chartOffset + active_->audio->positionSeconds() : fallback; }
     bool cached(const std::filesystem::path& path) { std::lock_guard lock(mutex_); return cache_.contains(path.wstring()) || (!activeKey_.empty() && activeKey_ == path.wstring()); }
@@ -158,28 +169,48 @@ public:
         if (!worker_.joinable()) worker_ = std::thread(&SongPreview::workerLoop, this);
         changed_.notify_one();
     }
-    void pauseWarmup(bool paused) { { std::lock_guard lock(mutex_); warmupPaused_ = paused; } changed_.notify_one(); }
+    void pauseWarmup(bool paused) {
+        {
+            std::lock_guard lock(mutex_);
+            if (warmupPaused_ == paused) return;
+            warmupPaused_ = paused;
+        }
+        if (!paused) changed_.notify_one();
+    }
     void clearCache() {
         reset();
         std::lock_guard lock(mutex_); *warmCancelled_ = true;
         warmCancelled_ = std::make_shared<std::atomic_bool>(false); warmup_.clear(); cache_.clear();
     }
-    void reset() {
-        if (active_) active_->audio->stop();
-        { std::lock_guard lock(mutex_); if (cancelled_) *cancelled_ = true; requested_.reset(); error_.clear();
-          desiredKey_.clear();
-          if (active_) store(activeKey_, std::move(*active_));
-          activeKey_.clear(); }
-        active_.reset();
+    void reset(bool deferStop = false) {
+        if (!deferStop) stopActive();
+        else if (active_ && !retiring_) {
+            // Let the worker exit before joining it. WASAPI objects are still released
+            // by the UI thread that opened them.
+            active_->audio->setVolumes(0, 0, 0, 0);
+            active_->audio->requestStop();
+            retiring_ = true;
+        }
+        std::lock_guard lock(mutex_);
+        if (cancelled_) *cancelled_ = true;
+        requested_.reset();
+        error_.clear();
+        desiredKey_.clear();
+        if (!active_) activeKey_.clear();
     }
     void select(const bms::Chart& chart) {
-        reset();
+        reset(true);
         { std::lock_guard lock(mutex_); desiredKey_ = chart.path.wstring(); cancelled_ = std::make_shared<std::atomic_bool>(false);
-          if (!cache_.contains(desiredKey_) && (inFlightKey_ != desiredKey_ || !inFlightCancellation_ || inFlightCancellation_->load())) requested_ = chart; }
+          if (!cache_.contains(desiredKey_) && activeKey_ != desiredKey_ &&
+              (inFlightKey_ != desiredKey_ || !inFlightCancellation_ || inFlightCancellation_->load())) requested_ = chart; }
         if (!worker_.joinable()) worker_ = std::thread(&SongPreview::workerLoop, this);
         changed_.notify_one();
     }
     void tick(int master, int volume, int buffer, uint32_t fadeInMs = 600) {
+        if (retiring_) {
+            if (!active_->audio->renderWorkerStopped()) return;
+            stopActive();
+        }
         std::optional<Prepared> ready;
         { std::lock_guard lock(mutex_); if (!active_) {
             auto found = cache_.find(desiredKey_);
