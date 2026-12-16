@@ -616,9 +616,11 @@ struct SkinRenderer::Impl {
     ComPtr<ID2D1SolidColorBrush> textBrush;
     // beatoraja play skins: layers placed before the BGA are drawn with the BGA area cut out, because the BGA is
     // drawn beneath the whole skin (beatoraja draws it over them). bgaZ < 0: no BGA destination.
+    // The cut is drawn as up to four axis-aligned clipped bands around the BGA rectangle (design units), not as a
+    // geometric-mask layer: a mask layer renders into a transparent intermediate, so beatoraja ADD/blend layers
+    // (black-backed hit effects) came out as opaque black boxes, and a layer per element made the GPU the bottleneck.
     int bgaZ=-1;
-    ComPtr<ID2D1PathGeometry> bgaHole;
-    ComPtr<ID2D1Layer> bgaHoleLayer;
+    D2D1_RECT_F bgaHole{};
     std::string scratch;
     HDC measure{};
     ~Impl(){if(measure)DeleteDC(measure);}
@@ -1066,20 +1068,8 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             auto e=layout.elements[elementIndex];
             if(screen==ScreenKind::Play&&e.id=="play-bga-viewport"){
                 if(package->beatoraja&&e.width>0&&e.height>0){
-                    ComPtr<ID2D1Factory> holeFactory;target->GetFactory(&holeFactory);
-                    ComPtr<ID2D1GeometrySink> sink;
-                    if(holeFactory&&SUCCEEDED(holeFactory->CreatePathGeometry(&next->bgaHole))&&SUCCEEDED(next->bgaHole->Open(&sink))){
-                        // Even-odd fill: everything except the BGA rectangle.
-                        sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
-                        const auto figure=[&](float l,float t,float r,float b){
-                            sink->BeginFigure(D2D1::Point2F(l,t),D2D1_FIGURE_BEGIN_FILLED);
-                            const D2D1_POINT_2F points[]{{r,t},{r,b},{l,b}};
-                            sink->AddLines(points,3);sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-                        };
-                        figure(-1e5f,-1e5f,1e5f,1e5f);
-                        figure(float(e.x),float(e.y),float(e.x+e.width),float(e.y+e.height));
-                        if(SUCCEEDED(sink->Close())&&SUCCEEDED(target->CreateLayer(&next->bgaHoleLayer)))next->bgaZ=e.z;
-                    }
+                    next->bgaHole=D2D1::RectF(float(e.x),float(e.y),float(e.x+e.width),float(e.y+e.height));
+                    next->bgaZ=e.z;
                 }
                 continue;
             }
@@ -1576,17 +1566,43 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count());
         { HUD_SCOPE_IF(HudBitmapGroup,foreground);if(foreground)HUD_BITMAP(layer.bitmap.Get(),1);
         if(imported){
-            const bool hole=impl_->bgaZ>=0&&e.z<impl_->bgaZ&&impl_->bgaHole&&impl_->bgaHoleLayer;
-            if(hole){
-                // The mask is in design units: place it with the layer's base (design -> target) transform only.
-                drawTransform.set(D2D1::Matrix3x2F::Identity());
-                t->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),impl_->bgaHole.Get(),
-                    D2D1_ANTIALIAS_MODE_ALIASED,base),impl_->bgaHoleLayer.Get());
-                drawTransform.set(transform);
+            const float layerOpacity=float(ao*e.tint.a/255.);
+            const double sceneAge=std::max(0.,now-impl_->luaSceneStart);
+            // Design-space bounds of the layer (its transform without the design -> target base).
+            D2D1_RECT_F bounds{};bool overlapsBga=false;
+            if(impl_->bgaZ>=0&&e.z<impl_->bgaZ){
+                const auto local=D2D1::Matrix3x2F::Scale(float(as),float(as),pivot)*
+                    D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),pivot)*D2D1::Matrix3x2F::Translation(float(ax),float(ay));
+                const auto r=rect(destination);
+                const D2D1_POINT_2F corners[]{local.TransformPoint({r.left,r.top}),local.TransformPoint({r.right,r.top}),
+                    local.TransformPoint({r.left,r.bottom}),local.TransformPoint({r.right,r.bottom})};
+                bounds={corners[0].x,corners[0].y,corners[0].x,corners[0].y};
+                for(const auto& c:corners){bounds.left=std::min(bounds.left,c.x);bounds.top=std::min(bounds.top,c.y);
+                    bounds.right=std::max(bounds.right,c.x);bounds.bottom=std::max(bounds.bottom,c.y);}
+                // Only plain images and image sets stay inside their destination; others (sliders, gauges, text,
+                // digits) may draw beyond it, so they always take the cut.
+                const bool contained=(imported->kind==BeatorajaLayer::Kind::Plain&&!layer.text)||imported->kind==BeatorajaLayer::Kind::ImageSet;
+                if(!contained)bounds=D2D1::RectF(-1e5f,-1e5f,1e5f,1e5f);
+                const auto& h=impl_->bgaHole;
+                overlapsBga=bounds.left<h.right&&bounds.right>h.left&&bounds.top<h.bottom&&bounds.bottom>h.top;
             }
-            impl_->drawImported(layer,destination,source,transform,float(ao*e.tint.a/255.),red,green,blue,
-                std::max(0.,now-impl_->luaSceneStart));
-            if(hole)t->PopLayer();
+            if(!overlapsBga)impl_->drawImported(layer,destination,source,transform,layerOpacity,red,green,blue,sceneAge);
+            else {
+                // Draw everything except the BGA rectangle: bands above, below, left and right of it. The clips are
+                // in design units, so they are pushed with the base (design -> target) transform only.
+                constexpr float outside=1e5f;
+                const auto& h=impl_->bgaHole;
+                const D2D1_RECT_F bands[]{{-outside,-outside,outside,h.top},{-outside,h.bottom,outside,outside},{-outside,h.top,h.left,h.bottom},{h.right,h.top,outside,h.bottom}};
+                for(const auto& band:bands){
+                    if(!(bounds.left<band.right&&bounds.right>band.left&&bounds.top<band.bottom&&bounds.bottom>band.top))continue;
+                    drawTransform.set(base);
+                    t->PushAxisAlignedClip(band,D2D1_ANTIALIAS_MODE_ALIASED);
+                    drawTransform.set(transform);
+                    impl_->drawImported(layer,destination,source,transform,layerOpacity,red,green,blue,sceneAge);
+                    drawTransform.set(transform);
+                    t->PopAxisAlignedClip();
+                }
+            }
         }else drawBitmap(destination,float(ao*e.tint.a/255.0),(e.source||e.kind==ElementKind::Sprite)?
             D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); }
         if(layer.fillMask) {

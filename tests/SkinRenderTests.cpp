@@ -69,6 +69,51 @@ void verifyBeatorajaPlayObjects(const std::filesystem::path& output,D3D_DRIVER_T
     require(channel(72,72,1)>175&&channel(72,72,2)>0,"animation loops from its authored partial-loop point and interpolates RGB");
 }
 
+// beatoraja blend 2 (ADD) on the game's opaque swap-chain target (D2D1_ALPHA_MODE_IGNORE): an opaque black
+// hit-effect background must add nothing instead of covering what is below it (WMII bombs, turntable light).
+void verifyBeatorajaAdditiveBlend(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    const auto path=output/"additive.json";
+    save(output/"additive.png",Bytes{0,0,0,255, 0,0,128,255, 128,128,128,255},3,1);
+    std::ofstream(path)<<R"({"type":0,"w":320,"h":180,
+        "source":[{"id":0,"path":"additive.png"}],
+        "image":[{"id":"black","src":0,"x":0,"w":1,"h":1},{"id":"red","src":0,"x":1,"w":1,"h":1},{"id":"gray","src":0,"x":2,"w":1,"h":1}],
+        "destination":[
+            {"id":"gray","dst":[{"x":0,"y":0,"w":320,"h":180}]},
+            {"id":"black","blend":2,"dst":[{"x":10,"y":10,"w":40,"h":40}]},
+            {"id":"red","blend":2,"dst":[{"x":60,"y":10,"w":40,"h":40}]},
+            {"id":"red","blend":2,"dst":[{"x":110,"y":10,"w":40,"h":40,"a":128}]},
+            {"id":"black","dst":[{"x":160,"y":10,"w":40,"h":40}]},
+            {"id":"black","blend":2,"dst":[{"x":210,"y":10,"w":60,"h":40}]},
+            {"id":"bga","dst":[{"x":240,"y":10,"w":20,"h":40}]}],
+        "bga":{"id":"bga"}})";
+    const auto loaded=beatoraja::convert(path);
+    require(bool(loaded.loaded),"load additive fixture");
+    for(const bool ignoreAlpha:{false,true}){
+        Surface surface(320,180,driver,true);
+        if(ignoreAlpha){
+            ComPtr<ID2D1DeviceContext> context;hr(surface.target.As(&context));
+            ComPtr<IDXGISurface> dxgi;hr(surface.texture.As(&dxgi));ComPtr<ID2D1Bitmap1> bitmap;
+            hr(context->CreateBitmapFromDxgiSurface(dxgi.Get(),D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET|D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96),&bitmap));
+            context->SetTarget(bitmap.Get());
+        }
+        SkinRenderer renderer;
+        require(!renderer.prepare(loaded.loaded.package,ScreenKind::Play,surface.target.Get()),"prepare additive fixture");
+        renderer.setBeatorajaTimerAges({-1,1.0,.01});
+        require(!renderer.update(nullptr),"update additive fixture");
+        const auto pixels=surface.render(renderer);
+        const auto at=[&](int x,int y,int c){return int(pixels[(std::size_t(y)*320+x)*4+c]);};
+        const auto approx=[](int value,int expected){return std::abs(value-expected)<=3;};
+        require(approx(at(30,150,0),128)&&approx(at(30,150,2),128),"additive opaque black leaves the backdrop unchanged");
+        require(approx(at(80,150,2),255)&&approx(at(80,150,1),128),"additive red adds to the backdrop");
+        require(approx(at(130,150,2),192)&&approx(at(130,150,1),128),"additive alpha scales the added colour");
+        require(approx(at(180,150,2),0),"normal blend still covers the backdrop");
+        // Layers before the BGA are cut around it; an additive layer crossing the BGA edge still adds outside it.
+        require(approx(at(220,150,0),128)&&approx(at(265,150,0),128),"additive layer crossing the BGA cut stays additive");
+        require(at(250,150,0)==0&&at(250,150,1)==0,"layers before the BGA leave the BGA rectangle empty");
+    }
+}
+
 // Full-screen art that slides in from off screen (Luxez-Flat option panels: x -1920 -> 0) is clipped by its
 // own rectangle, which must move with the animation instead of staying off screen.
 void verifyBeatorajaSlideIn(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
@@ -514,6 +559,7 @@ int wmain(int argc,wchar_t** argv) {
             verifyLuaCallbacks(output,driver);
             verifyBeatorajaPlayObjects(output,driver);
             verifyBeatorajaSlideIn(output,driver);
+            verifyBeatorajaAdditiveBlend(output,driver);
         }
         if(preview) {
             loaded.package=authored;
