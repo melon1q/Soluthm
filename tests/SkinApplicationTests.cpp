@@ -219,8 +219,12 @@ void verifyLr2Decide(const std::filesystem::path& output) {
         "type 6 LR2 scene and SCENETIME must load for song entry");
     ensureBackBuffer(nullptr,640,480);
     require(gLr2DecideClockPending,"Decide clock waits for the first presented frame");
+    const auto uploaded=gCompositionPresenter.uploadedBytes();
     require(presentLr2Decide(640,480),"LR2 Decide presenter");
     require(!gLr2DecideClockPending&&songEntryActive(),"Decide clock starts on presentation");
+    const auto uploadBytes=gCompositionPresenter.uploadedBytes()-uploaded;
+    std::cout<<"LR2 Decide CPU backdrop upload: "<<uploadBytes<<" bytes\n";
+    require(uploadBytes==0,"LR2 Decide uploaded the backdrop it clears");
     std::vector<std::uint32_t> pixels;
     require(gCompositionPresenter.captureLastFrame(pixels,640,480)&&
         (pixels[40*640+40]&0xffffff)==0xff&&(pixels[110*640+110]&0xffffff)==0,

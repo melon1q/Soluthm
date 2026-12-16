@@ -429,7 +429,7 @@ bool presentLr2Screen(soluthm::skin::lr2::PreviewScene& scene,double elapsed,int
    drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
    frame.scene.draw(static_cast<ID2D1DeviceContext*>(drawing),frame.elapsed,w,h,frame.play,
        soluthm::skin::lr2::DrawPass::All,frame.select,frame.timers,frame.upscale);
-   },&data});
+  },&data,true});
  };
  if(present(true))return true;
  return requested&&std::string_view(gCompositionPresenter.lastFailureStage())=="lr2-upscale-draw"&&present(false);
