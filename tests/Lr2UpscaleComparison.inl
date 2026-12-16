@@ -65,6 +65,7 @@ void compareLr2Upscale(const std::filesystem::path& selectPath,const std::filesy
     select.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
     select.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
     select.banner=chart.banner;
+    const auto banner=PreviewScene::decodeSelectBanner(select.banner);
     const int center=std::clamp(selectScene.selectCenter(),0,maxSelectBars-1);
     select.rows[center].row=0; select.rows[center].title=chart.title; select.rows[center].level=chart.playLevel;
     PlayFrame play;
@@ -86,7 +87,7 @@ void compareLr2Upscale(const std::filesystem::path& selectPath,const std::filesy
             require(presenter.prepare(window,width,height),"comparison presenter could not prepare");
             auto* target=static_cast<ID2D1DeviceContext*>(presenter.renderTarget());
             require(scene.prepare(target),"comparison skin textures could not upload");
-            if(!playing)select.hasBanner=scene.updateSelectBanner(select.banner);
+            if(!playing)select.hasBanner=scene.updateSelectBanner(banner);
             const auto scale=scene.upscale(filter,width,height);
             require(scale&&presenter.setFrameUpscale(*scale,false)&&GpuTestAccess::filter(presenter)==filter,
                 "requested comparison filter unavailable");

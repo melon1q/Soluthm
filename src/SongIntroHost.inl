@@ -402,6 +402,42 @@ void beginLr2ResultExit(std::chrono::steady_clock::time_point now) {
  InvalidateRect(gWindow,nullptr,FALSE);
 }
 
+struct Lr2SelectBannerCache {
+ using Image=soluthm::skin::lr2::SelectBanner;
+ struct Entry {std::filesystem::path path;std::shared_ptr<const Image> image;};
+ static constexpr std::size_t maxEntries=8,maxBytes=32u<<20;
+ std::vector<Entry> entries;
+ std::future<std::shared_ptr<const Image>> decode;
+ std::filesystem::path pending;
+ std::size_t bytes{};
+
+ std::shared_ptr<const Image> lookup(const std::filesystem::path& path) {
+  if(decode.valid()&&decode.wait_for(std::chrono::seconds::zero())==std::future_status::ready){
+   auto image=decode.get();
+   const auto size=image?image->pixels.size():0;
+   while(entries.size()==maxEntries||bytes+size>maxBytes){
+    if(entries.back().image)bytes-=entries.back().image->pixels.size();
+    entries.pop_back();
+   }
+   entries.insert(entries.begin(),{std::move(pending),std::move(image)});
+   bytes+=size;
+  }
+  if(path.empty())return {};
+  const auto found=std::find_if(entries.begin(),entries.end(),[&](const Entry& entry){return entry.path==path;});
+  if(found!=entries.end()){
+   auto image=found->image;
+   std::rotate(entries.begin(),found,found+1);
+   return image;
+  }
+  // Keep one job in flight. Once it completes, only its matching path can use the result.
+  if(!decode.valid()){
+   pending=path;
+   decode=std::async(std::launch::async,[path]{return soluthm::skin::lr2::PreviewScene::decodeSelectBanner(path);});
+  }
+  return {};
+ }
+} gLr2SelectBannerCache;
+
 bool presentLr2Screen(soluthm::skin::lr2::PreviewScene& scene,double elapsed,int width,int height,
     soluthm::skin::lr2::SelectFrame* select=nullptr,const soluthm::skin::lr2::ScreenTimers& timers={},
     const soluthm::skin::lr2::PlayFrame* play=nullptr) {
@@ -417,7 +453,7 @@ bool presentLr2Screen(soluthm::skin::lr2::PreviewScene& scene,double elapsed,int
   if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
   auto* target=static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget());
   if(!scene.prepare(target))return false;
-  if(select)select->hasBanner=scene.updateSelectBanner(select->banner);
+  if(select)select->hasBanner=scene.updateSelectBanner(gLr2SelectBannerCache.lookup(select->banner));
   gCompositionPresenter.setFrameOverlay(nullptr);
   gCompositionPresenter.setFrameForeground(nullptr);
   gCompositionPresenter.setFrameIntro(nullptr);

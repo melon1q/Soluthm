@@ -249,6 +249,67 @@ void fillLr2CourseRow(soluthm::skin::lr2::SelectFrame& frame,int row) {
     }
 }
 
+struct Lr2SelectRowCache {
+    const soluthm::skin::lr2::PreviewScene* scene{};
+    std::array<int,4> window{};
+    std::shared_ptr<const soluthm::skin::lr2::SelectRows> rows;
+} gLr2SelectRowCache;
+
+std::shared_ptr<const soluthm::skin::lr2::SelectRows> captureLr2SelectRows(
+    const soluthm::skin::lr2::PreviewScene& scene,int width,int height,int barCenterRow,int count) {
+    using namespace soluthm::skin::lr2;
+    auto& cache=gLr2SelectRowCache;
+    const std::array window{width,height,barCenterRow,count};
+    if(cache.scene==&scene&&cache.window==window&&cache.rows)return cache.rows;
+    auto rows=std::make_shared<SelectRows>();
+    // Nearest slots claim a row first. If two distances match, the left slot wins.
+    const int center=scene.selectCenter();
+    std::array<int,maxSelectBars> slots{};
+    for(int slot=0;slot<maxSelectBars;++slot)slots[slot]=slot;
+    std::sort(slots.begin(),slots.end(),[center](int a,int b){
+        return std::pair{std::abs(a-center),a}<std::pair{std::abs(b-center),b};
+    });
+    std::array<bool,maxSelectBars> shown{};
+    const auto& groups=gSongSelection.groups();
+    for(const int slot:slots){
+        if(!scene.selectBar(slot,width,height))continue;
+        const int row=wrapSongListRow(static_cast<std::int64_t>(barCenterRow)+slot-center,count);
+        if(row<0||row>=count)continue;
+        // A slot range cannot wrap to the same row when the list is at least as long as the range.
+        if(count<maxSelectBars&&std::exchange(shown[static_cast<std::size_t>(row)],true))continue;
+        LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
+        if(!ListView_GetItem(gList,&item))continue;
+        auto& visual=(*rows)[slot];
+        visual.row=row;
+        const auto group=static_cast<int>(item.lParam);
+        if(group>=0&&group<static_cast<int>(groups.size())&&!groups[group].chartIndices.empty()){
+            const auto& charts=groups[group];
+            const auto chartIndex=charts.chartIndices[std::min(charts.selectedVariant,charts.chartIndices.size()-1)];
+            if(chartIndex>=gCharts.size())continue;
+            const auto& chart=gCharts[chartIndex];
+            visual.title=chart.title+(chart.subtitle.empty()?L"":L" "+chart.subtitle);
+            visual.level=chart.playLevel;
+            visual.difficulty=chart.difficulty;
+            visual.levelValue=lr2ChartLevel(chart);
+            const auto* record=playRecordForChart(chartIndex);
+            visual.lamp=lr2ClearLamp(record);
+            visual.rank=lr2BarRank(record,lr2RecordNotes(record,chartIndex));
+        }else{
+            wchar_t label[1024]{};
+            ListView_GetItemText(gList,row,1,label,1024);
+            visual.title=label;
+            const bool setting=item.lParam<=bms::ui::settingsItemRowBase;
+            visual.body=lr2FolderBarBody(static_cast<int>(item.lParam));
+            if(setting){
+                auto parts=bms::ui::splitSettingRow(visual.title);
+                visual.title=std::move(parts.title);visual.level=std::move(parts.value);visual.levelAtDigits=true;
+            }
+        }
+    }
+    cache={&scene,window,rows};
+    return rows;
+}
+
 soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::PreviewScene& scene,int width,int height) {
     using namespace soluthm::skin::lr2;
     SelectFrame frame;
@@ -373,8 +434,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         barCenterRow = wrapSongListRow(target - wholeRows, count);
         frame.scroll = static_cast<float>(remaining - static_cast<double>(wholeRows));
     }
-    const auto& groups=gSongSelection.groups();
-    const int current=selectedIndex();
+    const int current=index;
     if(const auto* song=frame.songSelected&&current>=0&&current<static_cast<int>(gCharts.size())?songSiblings(current):nullptr) {
         for(const auto chartIndex:song->charts) {
             if(chartIndex>=gCharts.size())continue;
@@ -388,50 +448,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
             }
         }
     }
-    // Slots nearest the cursor claim their row first, so a list shorter than the bar column is drawn
-    // once instead of the same rows cycling through every remaining bar.
-    std::array<int,maxSelectBars> slots{};
-    for(int slot=0;slot<maxSelectBars;++slot)slots[slot]=slot;
-    std::stable_sort(slots.begin(),slots.end(),[center=scene.selectCenter()](int a,int b) {
-        return std::abs(a-center)<std::abs(b-center);
-    });
-    std::vector<bool> shown(static_cast<std::size_t>(count));
-    for(const int slot:slots) {
-        const auto bar=scene.selectBar(slot,width,height);
-        if(!bar)continue;
-        const int row=wrapSongListRow(static_cast<std::int64_t>(barCenterRow)+slot-scene.selectCenter(),count);
-        if(row<0||row>=count||shown[static_cast<std::size_t>(row)])continue;
-        shown[static_cast<std::size_t>(row)]=true;
-        LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
-        if(!ListView_GetItem(gList,&item))continue;
-        auto& visual=frame.rows[slot];
-        visual.row=row;
-        const auto group=static_cast<int>(item.lParam);
-        if(group>=0&&group<static_cast<int>(groups.size())&&!groups[group].chartIndices.empty()) {
-            const auto& charts=groups[group];
-            const auto chartIndex=charts.chartIndices[std::min(charts.selectedVariant,charts.chartIndices.size()-1)];
-            if(chartIndex>=gCharts.size())continue;
-            const auto& chart=gCharts[chartIndex];
-            visual.title=chart.title+(chart.subtitle.empty()?L"":L" "+chart.subtitle);
-            visual.level=chart.playLevel;
-            visual.difficulty=chart.difficulty;
-            visual.levelValue=lr2ChartLevel(chart);
-            const auto* record=playRecordForChart(chartIndex);
-            visual.lamp=lr2ClearLamp(record);
-            visual.rank=lr2BarRank(record,lr2RecordNotes(record,chartIndex));
-        } else {
-            wchar_t label[1024]{};
-            ListView_GetItemText(gList,row,1,label,1024);
-            visual.title=label;
-            // Setting rows use the song bar, with a numeric value where a song shows its level.
-            const bool setting=item.lParam<=bms::ui::settingsItemRowBase;
-            visual.body=lr2FolderBarBody(static_cast<int>(item.lParam));
-            if(setting) {
-                auto parts=bms::ui::splitSettingRow(visual.title);
-                visual.title=std::move(parts.title);visual.level=std::move(parts.value);visual.levelAtDigits=true;
-            }
-        }
-    }
+    frame.cachedRows=captureLr2SelectRows(scene,width,height,barCenterRow,count);
     fillLr2SkinSelector(frame,scene.skinSelectorRows());
     return frame;
 }
@@ -665,7 +682,8 @@ struct BeatorajaSelectBarCache {
     }
 } gBeatorajaSelectBarCache;
 
-void invalidateBeatorajaSelectBars() {
+void invalidateSkinSelectBars() {
+    gLr2SelectRowCache={};
     gBeatorajaSelectBarCache={};
 }
 
@@ -1137,7 +1155,7 @@ bool presentLr2Select(int width,int height) {
         if(!gLr2SelectActive){
             started=Lr2SelectClock::now();
             rebuildBeatorajaFolderStats();
-            invalidateBeatorajaSelectBars();
+            invalidateSkinSelectBars();
             for(int i=1;i<=6;++i){
                 gBeatorajaSelectSkin.setBeatorajaTimer(20+i,false);
                 gBeatorajaSelectSkin.setBeatorajaTimer(30+i,false);
@@ -1165,7 +1183,7 @@ bool presentLr2Select(int width,int height) {
         gLr2SelectScene=loadLr2Screen(file,options,{});
     }
     if(!gLr2SelectScene){releaseLr2SelectControls();return false;}
-    if(!gLr2SelectActive)started=std::chrono::steady_clock::now();
+    if(!gLr2SelectActive){started=std::chrono::steady_clock::now();gLr2SelectRowCache={};}
     else if(lr2SkinSelectShowing()&&presentLr2SkinSelect(width,height))return true;
     else if(lr2KeyConfigShowing()&&presentLr2KeyConfig(width,height))return true;
     auto frame=captureLr2Select(*gLr2SelectScene,width,height);

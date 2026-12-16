@@ -140,7 +140,7 @@ std::wstring settingRowText(const SettingRow& row) {
 void refreshSettingFolderRows() {
     if(gSettingsFolder<1||!gList)return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    invalidateBeatorajaSelectBars();
+    invalidateSkinSelectBars();
 #endif
     for(int row=0;row<ListView_GetItemCount(gList);++row) {
         LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;

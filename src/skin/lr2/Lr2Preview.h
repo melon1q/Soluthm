@@ -129,6 +129,12 @@ struct SelectRow {
     int row=-1;
     bool levelAtDigits{}; // draw the level text centered where the skin puts its level digits
 };
+using SelectRows = std::array<SelectRow,maxSelectBars>;
+
+struct SelectBanner {
+    unsigned width{},height{};
+    std::vector<std::uint8_t> pixels;
+};
 // The best record of the selected chart. A field the record does not hold is empty and is not drawn.
 struct SelectRecord {
     std::optional<int> exScore, missCount, playCount, clearCount, maxCombo;
@@ -169,7 +175,9 @@ struct SelectFrame {
     std::array<SelectCourseStage,5> courseStages;
     SelectRecord record;
     std::filesystem::path banner;
-    std::array<SelectRow,maxSelectBars> rows;
+    SelectRows rows;
+    std::shared_ptr<const SelectRows> cachedRows;
+    const SelectRows& songRows() const noexcept {return cachedRows?*cachedRows:rows;}
     bool songSelected{},hasBanner{};
     bool hasReplay{}; // The selected chart has a saved replay (options 196/197).
     bool favorite{};  // The selected chart is a favorite (button 90).
@@ -322,7 +330,8 @@ public:
     int selectCenter() const noexcept;
     std::optional<SelectBar> selectBar(int slot,int width,int height) const noexcept;
     std::optional<SelectControl> selectControlAt(float x,float y) const noexcept;
-    bool updateSelectBanner(const std::filesystem::path& path);
+    static std::shared_ptr<const SelectBanner> decodeSelectBanner(const std::filesystem::path& path) noexcept;
+    bool updateSelectBanner(std::shared_ptr<const SelectBanner> image);
     bool hasBga() const noexcept;
     // Width over height of the skin's largest BGA box; 1 without one.
     double bgaAspect() const noexcept;

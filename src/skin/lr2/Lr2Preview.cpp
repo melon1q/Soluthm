@@ -282,10 +282,8 @@ struct PreviewScene::Impl {
     ComPtr<IDWriteTextFormat> barText;
     ComPtr<IDWriteTextFormat> buttonLabel; // a value the button picture has no cell for (LIFT on HID+/SUD+)
     ComPtr<ID2D1Bitmap1> banner;
-    Bytes bannerPixels;
-    UINT bannerWidth{},bannerHeight{};
+    std::shared_ptr<const SelectBanner> bannerImage;
     bool bannerUploadFailed{};
-    std::filesystem::path bannerPath;
     ComPtr<ID2D1Bitmap> bga;
     std::uint64_t bgaRevision{};
     struct Note { std::size_t image; ImageGrid grid; int cycle,timer; };
@@ -1664,25 +1662,14 @@ std::optional<SelectBar> PreviewScene::selectBar(int slot,int width,int height) 
     return bar;
 }
 
-bool PreviewScene::updateSelectBanner(const std::filesystem::path& path) {
-    if(!impl_->context)return false;
-    const auto upload=[&]{
-        if(impl_->bannerPixels.empty()||impl_->bannerUploadFailed)return false;
-        const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
-        impl_->bannerUploadFailed=FAILED(impl_->context->CreateBitmap(D2D1::SizeU(impl_->bannerWidth,impl_->bannerHeight),
-            impl_->bannerPixels.data(),impl_->bannerWidth*4,&properties,&impl_->banner));
-        return !impl_->bannerUploadFailed;
-    };
-    if(path==impl_->bannerPath)return impl_->banner!=nullptr||upload();
-    impl_->bannerPath=path;
-    impl_->banner.Reset();
-    impl_->bannerUploadFailed=false;
-    impl_->bannerPixels.clear();
-    if(path.empty())return false;
+std::shared_ptr<const SelectBanner> PreviewScene::decodeSelectBanner(const std::filesystem::path& path) noexcept try {
+    if(path.empty())return {};
     std::error_code error;
     const auto bytes=std::filesystem::file_size(path,error);
-    if(error||!bytes||bytes>skin::Limits{}.fileBytes)return false;
+    if(error||!bytes||bytes>skin::Limits{}.fileBytes)return {};
+    const auto initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    if(FAILED(initialized)&&initialized!=RPC_E_CHANGED_MODE)return {};
+    struct Apartment {HRESULT result;~Apartment(){if(SUCCEEDED(result))CoUninitialize();}} apartment{initialized};
     ComPtr<IWICImagingFactory> factory;
     ComPtr<IWICBitmapDecoder> decoder;
     ComPtr<IWICBitmapFrameDecode> frame;
@@ -1693,14 +1680,28 @@ bool PreviewScene::updateSelectBanner(const std::filesystem::path& path) {
        FAILED(decoder->GetFrame(0,&frame))||FAILED(frame->GetSize(&width,&height))||
        !width||!height||width>2048||height>2048||
        FAILED(factory->CreateFormatConverter(&pixels))||
-       FAILED(pixels->Initialize(frame.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return false;
-    impl_->bannerPixels.resize(std::size_t(width)*height*4);
-    if(FAILED(pixels->CopyPixels(nullptr,width*4,static_cast<UINT>(impl_->bannerPixels.size()),impl_->bannerPixels.data()))) {
-        impl_->bannerPixels.clear();
-        return false;
+       FAILED(pixels->Initialize(frame.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return {};
+    auto image=std::make_shared<SelectBanner>();
+    image->width=width;image->height=height;
+    image->pixels.resize(std::size_t(width)*height*4);
+    if(FAILED(pixels->CopyPixels(nullptr,width*4,static_cast<UINT>(image->pixels.size()),image->pixels.data())))return {};
+    return image;
+} catch(...) { return {}; }
+
+bool PreviewScene::updateSelectBanner(std::shared_ptr<const SelectBanner> image) {
+    if(image!=impl_->bannerImage){
+        impl_->bannerImage=std::move(image);
+        impl_->banner.Reset();
+        impl_->bannerUploadFailed=false;
     }
-    impl_->bannerWidth=width;impl_->bannerHeight=height;
-    return upload();
+    if(impl_->banner)return true;
+    if(!impl_->context||!impl_->bannerImage||impl_->bannerUploadFailed)return false;
+    const auto& banner=*impl_->bannerImage;
+    const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+    impl_->bannerUploadFailed=FAILED(impl_->context->CreateBitmap(D2D1::SizeU(banner.width,banner.height),
+        banner.pixels.data(),banner.width*4,&properties,&impl_->banner));
+    return !impl_->bannerUploadFailed;
 }
 
 ID2D1Bitmap* PreviewScene::updateBga(const std::uint32_t* pixels,int width,int height,std::uint64_t revision) {
@@ -2135,7 +2136,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                 drawSprite(part,*frame,bar.x+frame->x,bar.y+frame->y,frame->width,frame->height,frameSource(*frame));
         };
         for(int slot=0;slot<maxSelectBars;++slot) {
-            const auto& row=select->rows[slot];
+            const auto& row=select->songRows()[slot];
             const auto bar=movingBar(slot);
             if(!bar||row.title.empty())continue;
             if(bar->clickable&&row.row>=0) {

@@ -949,7 +949,8 @@ int wmain(int argc,wchar_t** argv) try {
     SelectFrame selection;
     selection.rows[1]={L"Folder",L"",1,1};
     selection.rows[2]={L"Selected song",L"9",0,0};
-    require(selectScene.prepare(first.drawing.Get())&&selectScene.updateSelectBanner(path.parent_path().parent_path()/"Shared"/"bg.BMP"),
+    require(selectScene.prepare(first.drawing.Get())&&selectScene.updateSelectBanner(
+        PreviewScene::decodeSelectBanner(path.parent_path().parent_path()/"Shared"/"bg.BMP")),
         "select atlas and banner upload");
     first.render(selectScene,0,nullptr,&selection);
     first.pixel(460,135,255,255,255,"folder bar texture");

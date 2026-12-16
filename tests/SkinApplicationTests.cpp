@@ -279,6 +279,59 @@ void verifyLr2Result(const std::filesystem::path& output) {
     gActiveChartIndex=savedIndex;gCharts[0]=savedChart;
     gCompositionEnabled=composition;gGpuUnavailable=unavailable;gResultGaugeCleared=cleared;gDirectCompositionEnabled=directComposition;
 }
+void verifyLr2SelectWork(const std::filesystem::path& output) {
+    using namespace soluthm::skin::lr2;
+    const auto dir=output/L"lr2-play";
+    const auto file=dir/L"select-perf.lr2skin";
+    std::ofstream(file)<<"#INFORMATION,5,Select work,Soluthm\n#IMAGE,notes.png\n"
+        "#SRC_BAR_BODY,0,0,0,0,1,1\n#BAR_CENTER,1\n#BAR_AVAILABLE,0,2\n"
+        "#DST_BAR_BODY_OFF,0,0,100,100,200,30,0,255,255,255,255\n"
+        "#DST_BAR_BODY_OFF,1,0,100,200,200,30,0,255,255,255,255\n"
+        "#DST_BAR_BODY_OFF,2,0,100,300,200,30,0,255,255,255,255\n";
+    Options options;options.screen=ScreenType::Select;
+    auto scene=loadLr2Screen(file,options,{});
+    require(scene&&scene->selectBar(1,640,480).has_value(),"LR2 select benchmark skin did not load");
+    const auto oldList=gList;
+    gList=CreateWindowW(WC_LISTVIEWW,L"",WS_CHILD|LVS_REPORT,0,0,320,480,gWindow,nullptr,GetModuleHandleW(nullptr),nullptr);
+    require(gList!=nullptr,"LR2 select benchmark list failed");
+    LVCOLUMNW column{};column.mask=LVCF_WIDTH;column.cx=160;
+    ListView_InsertColumn(gList,0,&column);ListView_InsertColumn(gList,1,&column);
+    constexpr int count=2000,frames=8000;
+    for(int row=0;row<count;++row){
+        LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;item.lParam=0;
+        require(ListView_InsertItem(gList,&item)==row,"LR2 select benchmark row insert failed");
+    }
+    using Clock=std::chrono::steady_clock;
+    const auto measure=[&](bool forceRebuild){
+        const auto begin=Clock::now();
+        for(int frame=0;frame<frames;++frame){
+            if(forceRebuild)gLr2SelectRowCache={};
+            const int center=(frame/8)%count;
+            const auto rows=captureLr2SelectRows(*scene,640,480,center,count);
+            if((*rows)[1].row!=center)throw std::runtime_error("LR2 cached the wrong row");
+        }
+        return std::chrono::duration<double,std::milli>(Clock::now()-begin).count();
+    };
+    const auto cached=measure(false),rebuilt=measure(true);
+    std::cout<<"LR2 select row snapshots, "<<frames<<" frames: cached="<<cached<<" ms, forced rebuild="<<rebuilt<<" ms\n";
+    const auto oldRows=captureLr2SelectRows(*scene,640,480,0,count);
+    require(oldRows==captureLr2SelectRows(*scene,640,480,0,count),"LR2 repeated the same row window");
+    invalidateSkinSelectBars();
+    require(oldRows!=captureLr2SelectRows(*scene,640,480,0,count),"LR2 row invalidation failed");
+    gLr2SelectRowCache={};DestroyWindow(gList);gList=oldList;
+
+    Lr2SelectBannerCache banners;
+    const auto first=dir/L"notes.png",second=dir/L"bga.png";
+    require(!banners.lookup(first)&&banners.decode.valid(),"LR2 banner was not scheduled asynchronously");
+    banners.decode.wait();
+    require(!banners.lookup(second)&&banners.decode.valid(),"LR2 showed a stale banner after moving rows");
+    banners.decode.wait();
+    const auto image=banners.lookup(second);
+    const auto previous=banners.lookup(first);
+    require(image&&image->width==1&&previous&&previous->width==8,"LR2 completed banners were not reused by path");
+    require(image==banners.lookup(second)&&!banners.decode.valid(),"LR2 cache hit scheduled another decode");
+    std::cout<<"LR2 banner requests: cold requests queued, repeated paths used 0 new decodes\n";
+}
 void pump() {
     MSG message{};unsigned count=0;
     while(count++<400&&PeekMessageW(&message,nullptr,0,0,PM_REMOVE))if(message.message!=WM_QUIT){TranslateMessage(&message);DispatchMessageW(&message);}
@@ -941,7 +994,7 @@ int wmain(int argc,wchar_t** argv) {
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
         SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);
-        verifyLr2Play(output);verifyLr2Decide(output);verifyLr2Result(output);DestroyWindow(gWindow);gWindow=nullptr;
+        verifyLr2Play(output);verifyLr2Decide(output);verifyLr2Result(output);verifyLr2SelectWork(output);DestroyWindow(gWindow);gWindow=nullptr;
         std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";result=1;}
     if(IsWindow(gSettingsWindow))DestroyWindow(gSettingsWindow);if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;

@@ -1250,7 +1250,7 @@ void beginSelectedChart(bool practice = false, bool autoplay = false, std::share
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 int selectSkinFadeoutMilliseconds();
 void rebuildBeatorajaFolderStats();
-void invalidateBeatorajaSelectBars();
+void invalidateSkinSelectBars();
 #endif
 void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing = false);
 void beginSongEntry(const bms::Chart&);
@@ -2518,7 +2518,7 @@ void refreshSongRow(size_t index) {
     if (index < gSongSelection.groups().size() && row >= 0) {
         setSongRowText(index, row);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        invalidateBeatorajaSelectBars();
+        invalidateSkinSelectBars();
 #endif
     }
 }
@@ -2629,7 +2629,7 @@ void refreshSettingFolderRows();
 
 void rebuildSongRows(int preferred = -1) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    invalidateBeatorajaSelectBars();
+    invalidateSkinSelectBars();
 #endif
     // A rebuild inside a settings category (library update, filter key) stays on the same row.
     if(gSettingsFolder>=0&&gSettingsCursor<0)gSettingsCursor=ListView_GetNextItem(gList,-1,LVNI_SELECTED);
@@ -5542,7 +5542,7 @@ void cycleSelectedFavorite(bool forward) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     else if(gLr2SelectActive&&beatorajaSkinFile(gLr2SelectFile)){
         rebuildBeatorajaFolderStats();
-        invalidateBeatorajaSelectBars();
+        invalidateSkinSelectBars();
     }
 #endif
     setStatus((next == 1 ? L"즐겨찾기: " : next == 2 ? L"IGNORE (목록을 다시 만들면 숨깁니다): " : L"표시 해제: ") + title +
