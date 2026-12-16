@@ -1588,7 +1588,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const bool practiceBga = bga && std::any_of(destination[L"op"].array.begin(), destination[L"op"].array.end(),
                 [](const J& op) { return integer(op) == 1080; });
             if (bga) {
-                if (hasBgaViewport && !practiceBga) { note("additional BGA destination is not supported"); continue; }
+                // Only one BGA viewport is drawn. beatoraja draws every BGA destination in order, so the last one
+                // is on top (BMZ skins put a dim stretched copy first and the sharp layer after it).
+                if (hasBgaViewport && !practiceBga) note("additional BGA destination is not supported; the topmost one is used");
                 if (timer != 0||callbacks.timer||!callbacks.conditions.empty()) { note("BGA destination timer or callback is not supported"); continue; }
                 e.id = "play-bga-viewport";
                 e.kind = ElementKind::Box;
@@ -1929,6 +1931,17 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                     e.extensions.object[L"bgaLoop"] = loop;
                 }
                 e.opacity = 0;
+                if (hasBgaViewport) {
+                    // Replace the lower BGA destination; keep a practice box it already received.
+                    for (auto it = screen.elements.begin(); it != screen.elements.end(); ++it) if (it->id == "play-bga-viewport") {
+                        if (it->extensions.type == T::Object && it->extensions.object.count(L"practiceRect")) {
+                            e.extensions.type = T::Object;
+                            e.extensions.object[L"practiceRect"] = it->extensions.object[L"practiceRect"];
+                        }
+                        screen.elements.erase(it);
+                        break;
+                    }
+                }
                 screen.elements.push_back(std::move(e));
                 hasBgaViewport = true;
                 ++index;

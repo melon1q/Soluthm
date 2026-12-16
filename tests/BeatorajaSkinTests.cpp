@@ -255,6 +255,22 @@ int wmain(int argc, wchar_t** argv) {
         check(layers.front().sprite && layers.front().sprite->rows == 2 &&
               layers.front().spritePlayback && layers.front().spritePlayback->timer == 41 &&
               layers.front().spritePlayback->cycleSeconds == 0.4, "sprite grid, cycle and source timer");
+        {
+            // BMZ mz-select antique: a dim stretched BGA copy first, the sharp layer on top of it. The topmost wins.
+            write(root / L"two-bga.json", R"({
+              "type":0, "w":1280, "h":720,
+              "bga":{"id":"movie"},
+              "destination":[{"id":"movie","stretch":3,"dst":[{"x":100,"y":100,"w":500,"h":500,"a":64}]},
+                             {"id":"movie","stretch":1,"dst":[{"x":100,"y":100,"w":500,"h":500}]}]
+            })");
+            const auto twoBga = beatoraja::convert(root / L"two-bga.json");
+            check(bool(twoBga.loaded), "two-BGA skin loads");
+            const auto& els = twoBga.loaded.package->screens.at(ScreenKind::Play).elements;
+            const auto count = std::count_if(els.begin(), els.end(), [](const auto& e) { return e.id == "play-bga-viewport"; });
+            const auto it = std::find_if(els.begin(), els.end(), [](const auto& e) { return e.id == "play-bga-viewport"; });
+            check(count == 1 && it != els.end() && it->extensions[L"bgaFrames"].array.empty(),
+                  "topmost BGA destination is used instead of the dim copy below it");
+        }
 
         write(root / L"incomplete-lanes.json", R"({
           "type":0,"note":{"id":"lanes","dst":[{"x":10,"y":100,"w":40,"h":500}]},
