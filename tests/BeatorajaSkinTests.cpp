@@ -271,6 +271,22 @@ int wmain(int argc, wchar_t** argv) {
             check(count == 1 && it != els.end() && it->extensions[L"bgaFrames"].array.empty(),
                   "topmost BGA destination is used instead of the dim copy below it");
         }
+        {
+            // A Lua skin whose main BGA has a `draw` function, followed by a side copy and a larger practice-only box.
+            write(root / L"draw-bga.luaskin", R"(
+                return {type=0, w=1280, h=720, bga={id="movie"}, destination={
+                  {id="movie", draw=function() return main_state.option(41) end, dst={{x=100,y=100,w=600,h=450}}},
+                  {id="movie", op={41}, dst={{x=900,y=100,w=200,h=150}}},
+                  {id="movie", draw=function() return false end, dst={{x=0,y=0,w=1280,h=720}}}}}
+            )");
+            const auto drawBga = beatoraja::convert(root / L"draw-bga.luaskin");
+            check(bool(drawBga.loaded), "draw-condition BGA skin loads");
+            const auto& els = drawBga.loaded.package->screens.at(ScreenKind::Play).elements;
+            const auto it = std::find_if(els.begin(), els.end(), [](const auto& e) { return e.id == "play-bga-viewport"; });
+            check(std::count_if(els.begin(), els.end(), [](const auto& e) { return e.id == "play-bga-viewport"; }) == 1 &&
+                  it != els.end() && it->x == 100 && it->width == 600,
+                  "first BGA destination with a draw function is the viewport, not the later copies");
+        }
 
         write(root / L"incomplete-lanes.json", R"({
           "type":0,"note":{"id":"lanes","dst":[{"x":10,"y":100,"w":40,"h":500}]},

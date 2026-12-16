@@ -1370,6 +1370,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         std::set<std::string> skippedIds;
         int index = 0;
         bool hasBgaViewport = false;
+        double bgaViewportAlpha = 0; // highest alpha of the BGA destination kept so far
         const auto supportsTimer=[target](int timer) {
             const bool selectTimer=(timer>=10&&timer<=14)||(timer>=21&&timer<=26)||
                 (timer>=31&&timer<=36)||timer==141;
@@ -1588,10 +1589,13 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const bool practiceBga = bga && std::any_of(destination[L"op"].array.begin(), destination[L"op"].array.end(),
                 [](const J& op) { return integer(op) == 1080; });
             if (bga) {
-                // Only one BGA viewport is drawn. beatoraja draws every BGA destination in order, so the last one
-                // is on top (BMZ skins put a dim stretched copy first and the sharp layer after it).
-                if (hasBgaViewport && !practiceBga) note("additional BGA destination is not supported; the topmost one is used");
-                if (timer != 0||callbacks.timer||!callbacks.conditions.empty()) { note("BGA destination timer or callback is not supported"); continue; }
+                // Only one BGA viewport is drawn, although beatoraja draws every BGA destination in order; which one
+                // is kept is decided below.
+                if (hasBgaViewport && !practiceBga) note("additional BGA destination is not supported; the first most opaque one is used");
+                if (timer != 0||callbacks.timer) { note("BGA destination timer is not supported"); continue; }
+                // A `draw` function (WMII: BGA on or practice) is not evaluated for the viewport; like a numeric op
+                // on the BGA, the engine's own BGA setting decides whether the BGA is shown.
+                if (!callbacks.conditions.empty()) note("BGA draw condition is left to the engine's BGA setting");
                 e.id = "play-bga-viewport";
                 e.kind = ElementKind::Box;
                 e.boxMode = "solid";
@@ -1931,6 +1935,13 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                     e.extensions.object[L"bgaLoop"] = loop;
                 }
                 e.opacity = 0;
+                // One viewport only: a later destination replaces the kept one only when it is more opaque (BMZ
+                // mz-select: a dim copy below the sharp layer). Otherwise the first one stays, since later copies are
+                // usually side previews or a practice-only box behind a `draw` function that is not evaluated here.
+                double alpha = 0;
+                for (const auto& f : keyframes) alpha = std::max(alpha, f.a);
+                if (hasBgaViewport && alpha <= bgaViewportAlpha) continue;
+                bgaViewportAlpha = alpha;
                 if (hasBgaViewport) {
                     // Replace the lower BGA destination; keep a practice box it already received.
                     for (auto it = screen.elements.begin(); it != screen.elements.end(); ++it) if (it->id == "play-bga-viewport") {
