@@ -332,6 +332,55 @@ void verifyLr2SelectWork(const std::filesystem::path& output) {
     require(image==banners.lookup(second)&&!banners.decode.valid(),"LR2 cache hit scheduled another decode");
     std::cout<<"LR2 banner requests: cold requests queued, repeated paths used 0 new decodes\n";
 }
+void verifyBeatorajaResultGpu(const std::filesystem::path& output) {
+    const auto file=output/L"beatoraja-result-gpu.json";
+    save(output/L"beatoraja-result-gpu.png",Bytes{0,0,230,255,0,220,0,255},2,1);
+    std::ofstream(file)<<R"({"type":7,"w":640,"h":480,
+        "source":[{"id":0,"path":"beatoraja-result-gpu.png"}],
+        "image":[{"id":"red","src":0,"x":0,"w":1,"h":1},{"id":"green","src":0,"x":1,"w":1,"h":1}],
+        "destination":[{"id":"red","loop":-1,"dst":[{"x":32,"y":32,"w":64,"h":64,"a":127},{"time":100000}]},
+            {"id":"green","blend":2,"dst":[{"x":64,"y":64,"w":64,"h":64,"a":127}]}]})";
+    auto& skin=gBeatorajaResultSkin;
+    require(!skin.load(file,640,480,ScreenKind::Result),"beatoraja result benchmark skin load failed");
+    const bool composition=gCompositionEnabled,unavailable=gGpuUnavailable;
+    const int windowWidth=gWindowWidth,windowHeight=gWindowHeight;
+    gWindowWidth=640;gWindowHeight=480;
+    gShowingResult=true;gCompositionEnabled=true;gGpuUnavailable=false;
+    resetResultFade();ensureBackBuffer(nullptr,640,480);skin.enterScreen(ScreenKind::Result);
+    constexpr int frames=12;
+    const auto before=skin.readbacks();
+    for(int frame=0;frame<frames;++frame)require(drawSkinOnly(gBackBufferDc),"GDI result benchmark draw failed");
+    GdiFlush();
+    const auto cpuReads=skin.readbacks()-before;
+    require(cpuReads==frames,"Animated GDI result did not exercise a readback per frame");
+    const auto* dib=static_cast<const std::uint32_t*>(gBackBufferPixels);
+    const std::vector<std::uint32_t> cpu(dib,dib+640*480);
+    // beatoraja destination y starts at the bottom of the canvas.
+    require((cpu[400*640+40]&0xff0000u)!=0&&(cpu[400*640+80]&0xff00u)!=0,"GDI result fixture did not draw both layers");
+
+    const auto submitted=gCompositionPresenter.submittedFrames();
+    const auto gpuReadsBefore=skin.readbacks();
+    for(int attempt=0;gCompositionPresenter.submittedFrames()-submitted<frames&&attempt<frames*3;++attempt){
+        if(const auto ready=gCompositionPresenter.presentationWaitHandle()){
+            require(WaitForSingleObject(ready,1000)==WAIT_OBJECT_0&&gCompositionPresenter.acceptPresentationWake(ready),
+                "GPU result benchmark output queue did not become ready");
+        }
+        require(presentBeatorajaResult(640,480),"GPU result benchmark presentation failed");
+    }
+    require(gCompositionPresenter.submittedFrames()-submitted==frames,"GPU result benchmark presented too few frames");
+    const auto gpuReads=skin.readbacks()-gpuReadsBefore;
+    require(gpuReads==0,"GPU result synchronously read back the skin surface");
+    std::cout<<"Animated beatoraja result, "<<frames<<" frames: GDI readbacks="<<cpuReads<<", GPU readbacks="<<gpuReads<<'\n';
+    std::vector<std::uint32_t> pixels;
+    require(gCompositionPresenter.captureLastFrame(pixels,640,480),"GPU result benchmark capture failed");
+    const auto matchingColor=[](std::uint32_t a,std::uint32_t b){
+        for(const int shift:{0,8,16})if(std::abs(int((a>>shift)&255)-int((b>>shift)&255))>1)return false;
+        return true;
+    };
+    require(std::equal(cpu.begin(),cpu.end(),pixels.begin(),matchingColor),"GPU result changed GDI result pixels");
+    skin.clear();gCompositionPresenter.reset();gShowingResult=false;gCompositionEnabled=composition;gGpuUnavailable=unavailable;
+    gWindowWidth=windowWidth;gWindowHeight=windowHeight;
+}
 void pump() {
     MSG message{};unsigned count=0;
     while(count++<400&&PeekMessageW(&message,nullptr,0,0,PM_REMOVE))if(message.message!=WM_QUIT){TranslateMessage(&message);DispatchMessageW(&message);}
@@ -994,7 +1043,8 @@ int wmain(int argc,wchar_t** argv) {
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
         SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);
-        verifyLr2Play(output);verifyLr2Decide(output);verifyLr2Result(output);verifyLr2SelectWork(output);DestroyWindow(gWindow);gWindow=nullptr;
+        verifyLr2Play(output);verifyLr2Decide(output);verifyLr2Result(output);verifyLr2SelectWork(output);verifyBeatorajaResultGpu(output);
+        DestroyWindow(gWindow);gWindow=nullptr;
         std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";result=1;}
     if(IsWindow(gSettingsWindow))DestroyWindow(gSettingsWindow);if(IsWindow(gWindow))DestroyWindow(gWindow);gWindow=nullptr;

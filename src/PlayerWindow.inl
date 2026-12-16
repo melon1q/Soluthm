@@ -649,6 +649,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             EndPaint(window,&ps);
             return 0;
         }
+        if(presentBeatorajaResult(width,height)) {
+            EndPaint(window,&ps);
+            return 0;
+        }
 #endif
         if (gBackBufferDc && gBackBufferBitmap) {
             bool gpuSkinPreview=false;

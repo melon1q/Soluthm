@@ -70,6 +70,7 @@ public:
     bool prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept;
     bool drawGpu(float width,float height) const noexcept;
     bool drawGpuAll(float width,float height) const noexcept;
+    bool drawGpuResult(int width,int height) const noexcept;
     std::optional<BeatorajaSelectControl> beatorajaSelectControlAt(float x,float y) const noexcept;
     std::array<std::optional<double>,3> activateBeatorajaSelect(int callback,int direction,const SkinDataSnapshot&) noexcept;
     bool drawGpuForeground(float width,float height) const noexcept;

@@ -1664,6 +1664,19 @@ void SkinRenderer::setBeatorajaTimerAges(const BeatorajaTimerAges& ages) noexcep
     impl_->beatorajaTimerAges=ages;
 }
 void SkinRenderer::setAnimationPaused(bool paused) noexcept {if(impl_)impl_->setAnimPaused(paused);}
+void SkinRenderer::inheritSceneTime(const SkinRenderer& renderer) noexcept {
+    if(!impl_||!renderer.impl_)return;
+    const auto& source=*renderer.impl_;
+    impl_->animationStart=source.animationStart;
+    impl_->animPaused=source.animPaused;
+    impl_->animPausedAt=source.animPausedAt;
+    impl_->animPausedTotal=source.animPausedTotal;
+    impl_->luaSceneStart=source.luaSceneStart;
+    for(std::size_t i=0;i<std::min(impl_->layers.size(),source.layers.size());++i){
+        auto& layer=impl_->layers[i];
+        if(layer.video&&source.layers[i].element.id==layer.element.id)layer.videoStart=source.layers[i].videoStart;
+    }
+}
 void SkinRenderer::setPointer(float x,float y) noexcept {
     if(!impl_)return;
     if(!std::isfinite(x)||!std::isfinite(y)||x<0||y<0)x=y=-1;

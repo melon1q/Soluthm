@@ -293,6 +293,9 @@ constexpr UINT resultRetryHoldMs=500;
 int gResultRetryKey{};
 void leaveResult();      // leaves now, or after the hold wait
 void finishResultExit(); // ControlHost.inl: to the song list, or into a retry
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+void releaseBeatorajaResultGpu();
+#endif
 constexpr int ID_COLOR_BASE = 1100;
 constexpr int ID_SEPARATOR_BASE = 1200;
 constexpr int ID_SEPARATOR_OPACITY=1096;
@@ -3340,6 +3343,7 @@ void showBrowseView() {
     gCourseResultShown = false;
     gSongIntro.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(leavingResult)releaseBeatorajaResultGpu();
     gLr2ResultScene.reset();
     gLr2ResultExitStart={};
     KillTimer(gWindow,ID_LR2_RESULT_ANIMATION);

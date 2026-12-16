@@ -262,6 +262,46 @@ void syncBeatorajaSlotSkin(soluthm::skin::SkinApplication& skin,std::filesystem:
 }
 void retrySkinSelection(){if(gSkinRetryPending&&!gSkinWanted.empty()){auto path=gSkinWanted;applySkinFile(path,false);}}
 void drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass=soluthm::skin::SkinDrawPass::All);
+void releaseBeatorajaResultGpu() {
+    gBeatorajaResultSkin.releaseGpu();
+    gBeatorajaCourseResultSkin.releaseGpu();
+}
+bool presentBeatorajaResult(int width,int height) {
+    using namespace soluthm::skin;
+    if(!gShowingResult||gPlaying||gLoading||gStartupSplash||gResultFade.active()||
+       !gCompositionEnabled||gGpuUnavailable||!gBackBufferPixels||!gBackBufferDc||width<=0||height<=0)return false;
+    auto& skin=gCourseResultShown?gBeatorajaCourseResultSkin:gBeatorajaResultSkin;
+    if(!skin.active())return false;
+    if(!gCourseResultShown)irSkinTimers(skin);
+    if(!captureSoluthmSkinData(gSkinData))return false;
+    const auto fallback=[&]{skin.releaseGpu();gCompositionPresenter.reset();gGpuUnavailable=true;return false;};
+    gCompositionPresenter.setModernDrawing(false,true);
+    // A child swap chain leaves the native Next button above the result skin.
+    gCompositionPresenter.setDirectComposition(false);
+    gCompositionPresenter.setVsync(gTargetFps==vsyncFps);
+    if(!gCompositionPresenter.prepare(gWindow,width,height)||
+       !skin.prepareGpu(gCompositionPresenter.renderTarget(),gSkinData.snapshot()))return fallback();
+    gCompositionPresenter.setFrameOverlay(nullptr);
+    gCompositionPresenter.setFrameForeground(nullptr);
+    gCompositionPresenter.setFrameIntro(nullptr);
+    recordResourceFrame(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    gGpuFrame=true;
+    drawResourceUsageOverlay(gBackBufferDc);
+    gGpuFrame=false;
+    gCompositionPresenter.setGpuTimingEnabled(gProfileRendering||gShowResourceUsage);
+    struct ResultDraw {SkinApplication& skin;bool failed{};} draw{skin};
+    const auto previous=gCompositionPresenter.submittedFrames();
+    const bool presented=gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
+        {[](void* payload,ID2D1RenderTarget* target,int w,int h){
+            auto& result=*static_cast<ResultDraw*>(payload);
+            target->Clear(D2D1::ColorF(D2D1::ColorF::Black));
+            result.failed=!result.skin.drawGpuResult(w,h);
+        },&draw,true});
+    if(!presented||draw.failed)return fallback();
+    notePresentWork();
+    if(gCompositionPresenter.submittedFrames()!=previous)notePresentSubmitted(true);
+    return true;
+}
 bool drawSkinOnly(HDC dc){
     fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
     if(gShowingResult&&gCourseResultShown&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaCourseResultSkin.active()&&captureSoluthmSkinData(gSkinData)&&

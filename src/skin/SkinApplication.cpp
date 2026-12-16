@@ -168,6 +168,7 @@ struct SkinApplication::Impl {
     std::array<std::unique_ptr<SkinRenderer>,6> renderers;
     SkinRenderer gpu;
     ComPtr<ID2D1RenderTarget> gpuTarget;
+    ComPtr<ID2D1Bitmap1> gpuResult;
     float gpuWidth{},gpuHeight{};
     ScreenKind gpuScreen=ScreenKind::Play;
     bool gpuFailed{},gpuEntered{},cpuFailed{};
@@ -467,7 +468,7 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
      catch(...){error_=SkinError{ErrorCode::InvalidModel,"skin application","Skin setup failed"};}
     return error_;
 }
-void SkinApplication::releaseGpu() noexcept {if(impl_){impl_->gpu.unload();impl_->gpuTarget.Reset();impl_->gpuFailed=false;impl_->gpuEntered=false;}}
+void SkinApplication::releaseGpu() noexcept {if(impl_){impl_->gpu.unload();impl_->gpuResult.Reset();impl_->gpuTarget.Reset();impl_->gpuFailed=false;impl_->gpuEntered=false;}}
 bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot,SkinDrawPass pass) noexcept {
     if(!destination||!snapshot.active()||!supports(snapshot.screen()))return false;
     if(impl_->cpuFailed&&impl_->attemptedWidth==width&&impl_->attemptedHeight==height)return false;
@@ -503,15 +504,23 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
 }
 bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept {
     HUD_SCOPE(PrepareCheck);
-    // The GPU path draws the play screen, and a beatoraja skin's select and decide screens.
     const auto screen=snapshot.screen();
-    const bool gpuScreen=screen==ScreenKind::Play||((screen==ScreenKind::Select||screen==ScreenKind::SongIntro)&&isBeatoraja());
+    const bool gpuScreen=screen==ScreenKind::Play||
+        (isBeatoraja()&&(screen==ScreenKind::Select||screen==ScreenKind::SongIntro||screen==ScreenKind::Result));
     if(!target||!snapshot.active()||!gpuScreen||!supports(screen))return false;
     const auto targetSize=target->GetSize();
     if(impl_->gpuTarget.Get()!=target||impl_->gpuWidth!=targetSize.width||impl_->gpuHeight!=targetSize.height||impl_->gpuScreen!=screen) {
         impl_->gpuWidth=targetSize.width;impl_->gpuHeight=targetSize.height;impl_->gpuScreen=screen;
         HUD_COUNT(PrepareTargetChanges);
-        impl_->gpu.unload();impl_->gpuTarget=target;impl_->gpuFailed=false;impl_->gpuEntered=false;
+        releaseGpu();impl_->gpuTarget=target;
+        if(screen==ScreenKind::Result){
+            // Match the transparent target used by drawDc, including destination-dependent blends.
+            ComPtr<ID2D1DeviceContext> context;
+            const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+            if(FAILED(target->QueryInterface(IID_PPV_ARGS(&context)))||FAILED(context->CreateBitmap(
+                target->GetPixelSize(),nullptr,0,&properties,&impl_->gpuResult))){impl_->gpuFailed=true;return false;}
+        }
         if(auto error=impl_->gpu.prepare(impl_->package,screen,target)){error_=*error;impl_->gpuFailed=true;}
         else {
             impl_->gpu.prewarmText();
@@ -520,8 +529,16 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
         }
     }
     if(impl_->gpuFailed)return false;
-    if(!impl_->gpuEntered){impl_->gpu.emit("screen.enter");impl_->gpuEntered=true;}
     impl_->gpu.setAnimationPaused(impl_->beatorajaPausedAt!=Impl::Clock::time_point{});
+    if(!impl_->gpuEntered){
+        impl_->gpu.emit("screen.enter");
+        if(screen==ScreenKind::Result){
+            const auto index=static_cast<std::size_t>(screen);
+            if(!impl_->entered[index]||impl_->scene!=screen)enterScreen(screen);
+            impl_->gpu.inheritSceneTime(*impl_->renderers[index]);
+        }
+        impl_->gpuEntered=true;
+    }
     impl_->gpu.setGearState(impl_->gear);
     impl_->gpu.setBeatorajaTimerAges(impl_->beatorajaAges());
     impl_->gpu.setJudgementRainbow(impl_->judgementRainbow);
@@ -533,6 +550,18 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
 bool SkinApplication::drawGpuForeground(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height,true,false);}
 bool SkinApplication::drawGpu(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height,false,true);}
 bool SkinApplication::drawGpuAll(float width,float height) const noexcept {return impl_&&!impl_->gpuFailed&&impl_->gpu.draw(width,height);}
+bool SkinApplication::drawGpuResult(int width,int height) const noexcept {
+    if(!impl_||impl_->gpuFailed||!impl_->gpuResult||width<=0||height<=0)return false;
+    auto* target=static_cast<ID2D1DeviceContext*>(impl_->gpuTarget.Get());
+    ComPtr<ID2D1Image> output;target->GetTarget(&output);
+    target->SetTarget(impl_->gpuResult.Get());
+    target->Clear(D2D1::ColorF(0,0,0,0));
+    const bool drawn=impl_->gpu.draw(float(width),float(height));
+    target->SetTarget(output.Get());
+    if(drawn)target->DrawBitmap(impl_->gpuResult.Get(),D2D1::RectF(0,0,float(width),float(height)),1.f,
+        D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    return drawn;
+}
 std::optional<BeatorajaSelectControl> SkinApplication::beatorajaSelectControlAt(float x,float y) const noexcept {
     return impl_&&!impl_->gpuFailed?impl_->gpu.beatorajaSelectControlAt(x,y):std::nullopt;
 }
