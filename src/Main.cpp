@@ -3792,7 +3792,8 @@ void recordResourceFrame(double now) {
     (void)alarm;
 #endif
 }
-std::array<std::wstring,6> resourceUsageLines(const SystemResourceSnapshot& values) {
+constexpr size_t resourceLineCount=7;
+std::array<std::wstring,resourceLineCount> resourceUsageLines(const SystemResourceSnapshot& values) {
     const auto fps=[](const wchar_t* label,double value){return std::wstring(label)+(value>0?std::to_wstring(std::lround(value)):L"--");};
     return {
         L"CPU = "+std::to_wstring(values.cpuPercent)+L"%",
@@ -3800,7 +3801,9 @@ std::array<std::wstring,6> resourceUsageLines(const SystemResourceSnapshot& valu
         gCompositionEnabled?L"GPU = "+(values.gpuAvailable?std::to_wstring(values.gpuPercent)+L"%":L"--%"):L"",
         fps(L"FPS NOW = ",gFrameStatistics.current()),
         fps(L"FPS AVG = ",gFrameStatistics.average()),
-        fps(L"FPS 1% LOW = ",gFrameStatistics.lowOnePercent())
+        fps(L"FPS 1% LOW = ",gFrameStatistics.lowOnePercent()),
+        // Accepted Present calls, so only GPU frames have it. Play skins hide the lower-left HUD copy.
+        gGpuFrame?fps(L"FPS OUTPUT = ",gCompositionPresenter.presentationFps()):std::wstring{}
     };
 }
 
@@ -3820,8 +3823,8 @@ void drawResourceUsageOverlay(HDC dc) {
     HGDIOBJ oldFont = gSmallFont ? SelectObject(dc, gSmallFont) : nullptr;
     const HFONT font = static_cast<HFONT>(GetCurrentObject(dc, OBJ_FONT));
     static HFONT measuredFont{};
-    static std::array<std::wstring, 6> measuredLines;
-    static std::array<int, 6> measuredWidths{};
+    static std::array<std::wstring, resourceLineCount> measuredLines;
+    static std::array<int, resourceLineCount> measuredWidths{};
     const bool fontChanged = measuredFont != font;
     measuredFont = font;
     constexpr int lineHeight = 22;
