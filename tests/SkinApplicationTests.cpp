@@ -381,6 +381,58 @@ void verifyBeatorajaResultGpu(const std::filesystem::path& output) {
     skin.clear();gCompositionPresenter.reset();gShowingResult=false;gCompositionEnabled=composition;gGpuUnavailable=unavailable;
     gWindowWidth=windowWidth;gWindowHeight=windowHeight;
 }
+void verifyDeferredBgaVideo(const std::filesystem::path& fixtures,const std::filesystem::path& output) {
+    const auto dir=output/L"bga-load-perf";
+    std::filesystem::create_directories(dir);
+    const auto copy=[&](const std::filesystem::path& from,const wchar_t* name){
+        std::filesystem::copy_file(from,dir/name,std::filesystem::copy_options::overwrite_existing);
+    };
+    copy(fixtures.parent_path()/L"video"/L"colors.m1v",L"clip.m1v");
+    copy(fixtures.parent_path().parent_path().parent_path()/L"samples"/L"Compatibility"/L"Assets"/L"tone.wav",L"tone.wav");
+    const bool autoOnly=gBgaAutoOnly,practice=gPractice.enabled;
+    const int brightness=gBgaBrightness;
+    gBgaAutoOnly=false;gPractice.enabled=false;
+    const auto load=[&](const std::filesystem::path& file,int level){
+        gVideoBga.reset();gBgaVideos.reset();gLoadCancelled=false;gBgaBrightness=level;
+        beginPlaybackLoadWorker(file,32,32);
+        gLoadWorker.join();
+        const auto chart=gPlaybackJob.snapshot();
+        require(gPlaybackJob.complete()&&gPlaybackJob.error.empty()&&chart&&gPlaybackJob.preparedAudio,
+            "BGA load benchmark chart did not load");
+        gPlaybackJob.consumed=true;
+        return chart;
+    };
+    const auto green=[](const std::shared_ptr<const AsyncVideoBga::Frame>& frame){
+        return frame&&!frame->pixels.empty()&&((frame->pixels.front()>>8)&255)>200;
+    };
+    for(const bool layered:{true,false}){
+        const auto file=dir/(layered?L"layered.bms":L"fallback.bms");
+        {std::ofstream chart(file);
+         chart<<"#TITLE BGA load benchmark\n#ARTIST Soluthm\n#BPM 120\n#PLAYER 1\n#WAV01 tone.wav\n#00111:0101\n#00218:01\n";
+         if(layered)chart<<"#BMP01 clip.m1v\n#00104:01\n";
+         else chart<<"#VIDEOFILE clip.m1v\n";}
+        const auto chart=load(file,0);
+        const auto offMs=gPlaybackJob.videoMs;
+        require(gPlaybackJob.videoDeferred&&gBgaVideos.declared()==layered&&gBgaVideos.residentPlayers()==0&&!gVideoBga.frame(),
+            "BGA OFF prepared a decoder");
+        startDeferredPlayBgaVideo(*chart,32,32);
+        require(gPlaybackJob.videoDeferred,"A hidden BGA consumed the deferred start");
+        gBgaBrightness=50;
+        gBgaVideoStartSeconds=bms::bgaVideoStartSeconds(*chart);
+        gPlayhead=(layered?chart->bga.front().timeSeconds:gBgaVideoStartSeconds)+1.2;
+        startDeferredPlayBgaVideo(*chart,32,32);
+        require(!gPlaybackJob.videoDeferred,"Visible BGA did not start the deferred decoder");
+        if(layered)require(green(gBgaVideos.frame(*chart,0,gPlayhead,32,32,true)),"Layer BGA did not resume at the active event time");
+        else require(gVideoBga.waitUntilPrepared()&&green(gVideoBga.frame()),"Fallback BGA did not resume at the current movie time");
+        load(file,50);
+        const auto readers=layered?gBgaVideos.residentPlayers():std::size_t(bool(gVideoBga.frame()));
+        require(readers==1&&!gPlaybackJob.videoDeferred,"BGA ON did not warm the expected decoder");
+        std::cout<<(layered?"Layered":"Fallback")<<" BGA load: OFF "<<offMs<<" ms / 0 readers, ON "
+                 <<gPlaybackJob.videoMs<<" ms / "<<readers<<" reader\n";
+    }
+    gVideoBga.reset();gBgaVideos.reset();gPlaybackJob.releaseChart();gPlaybackJob.preparedAudio.reset();gPlaybackJob.active=false;
+    gBgaBrightness=brightness;gBgaAutoOnly=autoOnly;gPractice.enabled=practice;
+}
 void pump() {
     MSG message{};unsigned count=0;
     while(count++<400&&PeekMessageW(&message,nullptr,0,0,PM_REMOVE))if(message.message!=WM_QUIT){TranslateMessage(&message);DispatchMessageW(&message);}
@@ -1044,6 +1096,7 @@ int wmain(int argc,wchar_t** argv) {
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
         SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);
         verifyLr2Play(output);verifyLr2Decide(output);verifyLr2Result(output);verifyLr2SelectWork(output);verifyBeatorajaResultGpu(output);
+        verifyDeferredBgaVideo(fixtures,output);
         DestroyWindow(gWindow);gWindow=nullptr;
         std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";result=1;}

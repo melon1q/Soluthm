@@ -3681,6 +3681,23 @@ RECT playBgaCanvas() {
 }
 
 bool playBgaImagesVisible() { return !gPractice.enabled && bgaShownBrightness() > 0; }
+bool playBgaVideoVisible() {
+    if(!playBgaImagesVisible())return false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gCompositionEnabled&&!gGpuUnavailable&&gLr2PlayScene&&!gLr2GpuFailed&&
+       (gLr2PlayScene->disablesBga()||!gLr2PlayScene->hasBga()))return false;
+#endif
+    return true;
+}
+void startDeferredPlayBgaVideo(const bms::Chart& chart,int width,int height) {
+    if(!gPlaybackJob.consumed||!gPlaybackJob.videoDeferred||!playBgaImagesVisible())return;
+    gPlaybackJob.videoDeferred=false;
+    try{
+        if(gBgaVideos.declared())gBgaVideos.start(width,height,gPlayhead,gPoorBgaStart);
+        else if(!chart.fallbackVideo.empty())gVideoBga.open(chart.fallbackVideo,width,height,true,chart.videoFps,
+            std::max(0.0,gPlayhead-gBgaVideoStartSeconds));
+    }catch(const std::exception&){OutputDebugStringW(L"Soluthm: deferred BGA video could not start.\n");}
+}
 bool deferredBgaRaster{};
 void startPlayBgaRaster(const bms::Chart& chart, bool asynchronous) {
     deferredBgaRaster = !playBgaImagesVisible();
@@ -4393,6 +4410,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const auto size = playRasterSize(outputWidth, outputHeight, bgaViewport, fixedSize && !lr2Revision);
     const int width = size.cx, height = size.cy;
     if (playBgaImagesVisible()) {
+        startDeferredPlayBgaVideo(chart,width,height);
         if (deferredBgaRaster) {
             gBgaRaster.begin(chart, width, height, gPlayhead);
             deferredBgaRaster = false;
@@ -4407,7 +4425,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     if (previousHybrid != hybrid) { gBgaBackplateDirty = true; previousHybrid = hybrid; }
     if(previousLr2!=(lr2Revision!=nullptr)) {previousLr2=lr2Revision!=nullptr;gBgaBackplateDirty=true;}
     const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
-    if(bgaTime>=0 && playBgaImagesVisible()) {
+    const bool fallbackVideo=!chart.fallbackVideo.empty()&&!gBgaVideos.declared();
+    if(bgaTime>=0 && fallbackVideo && playBgaImagesVisible()) {
         int videoWidth=width,videoHeight=height;
         if(gChartOptions.bgaMode>0)if(const auto current=gVideoBga.frame()) {
             const double scale=gChartOptions.bgaMode==2?.8:1;
@@ -4415,7 +4434,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         }
         gVideoBga.request(bgaTime,videoWidth,videoHeight);
     }
-    const auto videoFrame = bgaTime >= 0 && !gBgaVideos.declared()?gVideoBga.frame():nullptr;
+    const auto videoFrame = bgaTime >= 0 && fallbackVideo && playBgaImagesVisible()?gVideoBga.frame():nullptr;
     std::array<std::shared_ptr<const AsyncVideoBga::Frame>,4> layerFrames;
     uint64_t layerGeneration=0;
     for(int layer=0;playBgaImagesVisible() && layer<4;++layer) {

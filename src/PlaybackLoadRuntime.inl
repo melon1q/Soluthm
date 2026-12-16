@@ -52,6 +52,10 @@ void completePlaybackWorker(std::uintptr_t generation){
     if(!gLoadCancelled&&j.error.empty()&&j.applied&&j.preparedAudio){
         gAudio.adoptPreparedSong(*j.preparedAudio);
         j.preparedAudio.reset();
+        if(j.videoDeferred&&playBgaVideoVisible()){
+            const auto canvas=playBgaCanvas();
+            startDeferredPlayBgaVideo(gCharts[gActiveChartIndex],canvas.right,canvas.bottom);
+        }
         if(!j.partial.empty()){auto& chart=gCharts[gActiveChartIndex];chart.partialLoad=true;appendPartialLoadReason(chart,j.partial);rebuildPartialLoadSummary();}
         j.releaseChart();return;
     }

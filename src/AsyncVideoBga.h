@@ -135,9 +135,11 @@ public:
         latest_.reset(); desiredTime_ = 0; desiredWidth_ = desiredHeight_ = 0; request_ = completed_ = observed_ = 0;
         finished_ = false;
     }
-    bool open(const std::filesystem::path& path, int width = 1280, int height = 720, bool loop = true, double overrideFps = 0) {
+    bool open(const std::filesystem::path& path, int width = 1280, int height = 720, bool loop = true,
+              double overrideFps = 0, double initialTime = 0) {
         reset();
-        { std::lock_guard lock(mutex_); stopping_ = false; desiredWidth_ = width; desiredHeight_ = height; ++request_; }
+        { std::lock_guard lock(mutex_); stopping_ = false; desiredTime_ = initialTime;
+          desiredWidth_ = width; desiredHeight_ = height; ++request_; }
         worker_ = std::thread([this, path, loop, overrideFps] {
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             if (SUCCEEDED(initialized)) try {

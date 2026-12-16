@@ -87,18 +87,36 @@ public:
         stopping_=true;{std::lock_guard lock(mutex_);stop_=true;}changed_.notify_all();if(worker_.joinable())worker_.join();
         chart_.reset();for(auto& e:events_)e.clear();output_={};failures_=resident_=0;declared_=false;request_=completed_=0;poorTime_=-1;
     }
-    void prepare(const bms::Chart& chart,int width,int height,const std::atomic_bool* cancel=nullptr){
-        reset();if(cancel&&cancel->load())return;
+    void configure(const bms::Chart& chart){
+        reset();
+        const auto add=[&](const bms::BgaEvent& event){
+            events_[static_cast<int>(event.layer)].push_back(event);
+            const auto file=chart.bitmaps.find(bms::assetId(chart,event.imageId));
+            if(file!=chart.bitmaps.end()&&isVideo(file->second))declared_=true;
+        };
+        if(chart.bitmaps.contains(L"00"))add({0,bms::BgaLayer::Poor,L"00"});
+        for(const auto& event:chart.bga)add(event);
+        if(!declared_){reset();return;}
         chart_=bgaChartSnapshot(chart);
-        auto events=chart.bga;if(chart.bitmaps.contains(L"00"))events.insert(events.begin(),{0,bms::BgaLayer::Poor,L"00"});
-        for(const auto& e:events){events_[static_cast<int>(e.layer)].push_back(e);const auto f=chart.bitmaps.find(bms::assetId(chart,e.imageId));if(f!=chart.bitmaps.end()&&isVideo(f->second))declared_=true;}
         for(auto& layer:events_)std::stable_sort(layer.begin(),layer.end(),[](const auto&a,const auto&b){return a.timeSeconds<b.timeSeconds;});
-        if(!declared_)return;
-        width_=width;height_=height;time_=0;stop_=false;stopping_=false;request_=1;worker_=std::thread([this]{try{run();}catch(...){std::lock_guard lock(mutex_);stop_=true;changed_.notify_all();}});
+    }
+    void start(int width,int height,double time=0,double poorTime=-1){
+        if(!declared_||worker_.joinable())return;
+        width_=width;height_=height;time_=time;poorTime_=poorTime;stop_=false;stopping_=false;request_=1;
+        worker_=std::thread([this]{try{run();}catch(...){std::lock_guard lock(mutex_);stop_=true;changed_.notify_all();}});
+    }
+    void waitUntilPrepared(const std::atomic_bool* cancel=nullptr){
+        if(!worker_.joinable())return;
         std::unique_lock lock(mutex_);while(!stop_&&completed_<1){if(cancel&&cancel->load()){lock.unlock();reset();return;}changed_.wait_for(lock,std::chrono::milliseconds(10));}
     }
+    void prepare(const bms::Chart& chart,int width,int height,const std::atomic_bool* cancel=nullptr){
+        if(cancel&&cancel->load()){reset();return;}
+        configure(chart);
+        start(width,height);
+        waitUntilPrepared(cancel);
+    }
     std::shared_ptr<const AsyncVideoBga::Frame> frame(const bms::Chart&,int layer,double time,int width,int height,bool wait=false,double poorTime=-1){
-        if(!declared_||layer<0||layer>=4)return {};
+        if(!declared_||!worker_.joinable()||layer<0||layer>=4)return {};
         const auto id=idAt(layer,time);const auto* event=active(layer,time);const double start=layer==1&&poorTime>=0?poorTime:(event?event->timeSeconds:0);
         std::unique_lock lock(mutex_);
         // Every layer of one frame asks with the same time/size; only the first such call wakes the worker.

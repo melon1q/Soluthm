@@ -1,4 +1,6 @@
 // Existing decoder sequence, now publishing an immutable chart before media preparation.
+bool playBgaImagesVisible();
+bool waitingForLr2Play();
 void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int height) {
     gPlaybackJob.begin(path);gPlaybackJob.selected=gPlaybackLoadStarted;const auto generation=gPlaybackJob.generation;
     const auto replay=gReplay;
@@ -13,8 +15,10 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     const int extraNote=replay?(replay->assists>>3)&3:gCourse.running()?0:gExtraNoteDepth;
     const auto extraLong=static_cast<bms::ExtraLongNote>(replay?std::min((replay->assists>>5)&7,bms::extraLongNoteCount-1):gCourse.running()?0:gExtraLongNote);
     const bool trainer=replay?replay->trainer!=0:!gTrainer.empty()&&!gCourse.running()&&!gPractice.enabled;
+    // LR2 can suppress BGA in its play skin. The UI will know after the scene is loaded.
+    const bool prepareVideo=playBgaImagesVisible()&&!waitingForLr2Play();
     const auto cache=gNormalizePlay?gSettingsFile.parent_path():std::filesystem::path{};
-    gLoadWorker=std::thread([cache,trainer,noMine,legacy,expand,extraNote,extraLong,lnChoice,path,width,height,generation,replay,retry,pitch,dp,loader=gAudio.makeSongLoader()]() mutable {
+    gLoadWorker=std::thread([cache,trainer,noMine,legacy,expand,extraNote,extraLong,lnChoice,path,width,height,generation,replay,retry,pitch,dp,prepareVideo,loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
@@ -50,9 +54,14 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 const auto chart=std::make_shared<const bms::Chart>(std::move(parsed));gPlaybackJob.publish(chart);
                 PostMessageW(gWindow,WM_PLAY_CHART_READY,generation,0);
                 begin=PlaybackLoadJob::Clock::now();
-                gBgaVideos.prepare(*chart,width,height,&gLoadCancelled);
-                if(gBgaVideos.failures())gPlaybackJob.partial+=L"디코딩할 수 없는 BGA 영상 "+std::to_wstring(gBgaVideos.failures())+L"개 ";
-                if(!gBgaVideos.declared()&&!chart->fallbackVideo.empty())gVideoBga.open(chart->fallbackVideo,width,height,true,chart->videoFps);
+                gBgaVideos.configure(*chart);
+                if(prepareVideo&&!gLoadCancelled){
+                    gBgaVideos.start(width,height);
+                    gBgaVideos.waitUntilPrepared(&gLoadCancelled);
+                    if(gBgaVideos.failures())gPlaybackJob.partial+=L"디코딩할 수 없는 BGA 영상 "+std::to_wstring(gBgaVideos.failures())+L"개 ";
+                    if(!gLoadCancelled&&!gBgaVideos.declared()&&!chart->fallbackVideo.empty())
+                        gVideoBga.open(chart->fallbackVideo,width,height,true,chart->videoFps);
+                }else gPlaybackJob.videoDeferred=gBgaVideos.declared()||!chart->fallbackVideo.empty();
                 gPlaybackJob.videoMs=PlaybackLoadJob::elapsed(begin);
                 size_t failures{};begin=PlaybackLoadJob::Clock::now();
                 const bool audio=loader->prepare(*chart,gPlaybackJob.error,&gLoadCancelled,true,&failures);
@@ -64,7 +73,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 if(audio&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!loader->preparePlaybackRate(bms::forcedOptions(*chart).rate*pitch.speed(),gPlaybackJob.error,&gLoadCancelled,pitch.transpose())&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"재생속도 준비에 실패했습니다.";
                 gPlaybackJob.rateMs=PlaybackLoadJob::elapsed(begin);
                 begin=PlaybackLoadJob::Clock::now();
-                if(gPlaybackJob.error.empty()&&!gLoadCancelled&&!chart->fallbackVideo.empty()){
+                if(prepareVideo&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!chart->fallbackVideo.empty()){
                     if(!gBgaVideos.declared()&&!gVideoBga.waitUntilPrepared(&gLoadCancelled))gPlaybackJob.partial+=L"시작 영상 준비 실패 ";
                 }
                 gPlaybackJob.videoMs+=PlaybackLoadJob::elapsed(begin);

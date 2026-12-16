@@ -125,7 +125,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gPlayhead = gPractice.enabled ? gPractice.playFromSeconds() : 0;
     gBgaEventIndex = 0;
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
-    gMissBgaUntil = 0;
+    gMissBgaUntil = 0;gPoorBgaStart=-1;
     startPlayBgaRaster(playingChart, deferred);
     gBgaBackplateDirty = true;
     updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
