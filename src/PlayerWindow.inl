@@ -690,7 +690,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 EndPaint(window, &ps);
                 return 0;
             }
-            if (gGpuFrame && (gPlaying || gTargetFps == vsyncFps) && !gCompositionPresenter.canBeginHybridFrame()) {
+            // Uncapped (test) keeps drawing while the queue is busy; present() then drops the frame.
+            if (gGpuFrame && (gPlaying || gTargetFps == vsyncFps) && gTargetFps != uncappedFps && !gCompositionPresenter.canBeginHybridFrame()) {
                 // Aligned VSync found the queue still busy: paint on the ready signal (the
                 // pre-alignment behaviour) for ~0.25 s rather than waiting for the next slot.
                 if (gTargetFps == vsyncFps && gVsyncReadyWake && gFramePacer.vblankAligned()) gFramePacer.suspendVblank(60);
