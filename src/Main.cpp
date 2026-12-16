@@ -3802,8 +3802,8 @@ std::array<std::wstring,resourceLineCount> resourceUsageLines(const SystemResour
         fps(L"FPS NOW = ",gFrameStatistics.current()),
         fps(L"FPS AVG = ",gFrameStatistics.average()),
         fps(L"FPS 1% LOW = ",gFrameStatistics.lowOnePercent()),
-        // Accepted Present calls, so only GPU frames have it. Play skins hide the lower-left HUD copy.
-        gGpuFrame?fps(L"FPS OUTPUT = ",gCompositionPresenter.presentationFps()):std::wstring{}
+        // Play skins hide the lower-left HUD copy of these two: drawn frames and, on GPU frames, accepted Present calls.
+        gPlaying?fps(L"FPS  ",gMeasuredFps)+(gGpuFrame?fps(L" / OUTPUT  ",gCompositionPresenter.presentationFps()):std::wstring{}):std::wstring{}
     };
 }
 
