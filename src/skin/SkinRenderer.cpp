@@ -206,6 +206,7 @@ struct SkinRenderer::Impl {
         bool luaVisible=true;
         // beatoraja movie image: decoded on its own thread at the requested size; only newer frames are uploaded.
         std::shared_ptr<AsyncVideoBga> video;int videoWidth{},videoHeight{};double videoStart=-1; // scene time of its first update
+        bool videoUploadPending{};
         // beatoraja op conditions against the play state; refreshed in update() only when the state changes.
         bool conditionsMet=true;
         // soluthm block conditions: bindings resolved in prepare, checked every update as their values are
@@ -702,6 +703,26 @@ struct SkinRenderer::Impl {
             if(properties.value)layer.luaValue=lua->evaluate(properties.value);
         }
     }
+    void updateMovie(Layer& layer) {
+        const double now=animNow();
+        if(layer.videoStart<0)layer.videoStart=now;
+        // Keep the authored clock advancing and upload the newest decoded frame on reveal.
+        layer.videoUploadPending|=layer.video->update(now-layer.videoStart);
+        if(!layer.videoUploadPending||!passesConditions(layer))return;
+        const auto frame=layer.video->frame();
+        const auto w=unsigned(layer.videoWidth),h=unsigned(layer.videoHeight);
+        if(!frame||unsigned(frame->width)!=w||unsigned(frame->height)!=h||frame->pixels.size()!=std::size_t(w)*h)return;
+        const auto size=layer.bitmap->GetPixelSize();
+        if(size.width!=w||size.height!=h){
+            ComPtr<ID2D1Bitmap> bitmap;
+            if(FAILED(target->CreateBitmap(D2D1::SizeU(w,h),frame->pixels.data(),w*4,
+                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap)))return;
+            layer.bitmap=std::move(bitmap);layer.source=D2D1::RectF(0,0,float(w),float(h));
+        }else if(FAILED(layer.bitmap->CopyFromMemory(nullptr,frame->pixels.data(),w*4)))return;
+        layer.videoUploadPending=false;
+        ++stats.movieUploads;
+        contentChanged(layer);
+    }
     void update(const SkinDataSnapshot* snapshot,const Limits& limits) {
         if(snapshot&&(!snapshot->active()||snapshot->screen()!=screen))snapshot=nullptr;
         if(snapshot&&lua&&!luaLayers.empty())updateLua(*snapshot);
@@ -724,19 +745,6 @@ struct SkinRenderer::Impl {
                 selectDrawLayers.reserve(layers.size());
             }
         }
-        for(auto& layer:layers)if(layer.video&&layer.video->update(animNow()-(layer.videoStart<0?(layer.videoStart=animNow()):layer.videoStart))){
-            const auto frame=layer.video->frame();
-            const auto w=unsigned(layer.videoWidth),h=unsigned(layer.videoHeight);
-            if(!frame||unsigned(frame->width)!=w||unsigned(frame->height)!=h||frame->pixels.size()!=std::size_t(w)*h)continue;
-            const auto size=layer.bitmap->GetPixelSize();
-            if(size.width!=w||size.height!=h){
-                ComPtr<ID2D1Bitmap> bitmap;
-                if(FAILED(target->CreateBitmap(D2D1::SizeU(w,h),frame->pixels.data(),w*4,
-                    D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap)))continue;
-                layer.bitmap=std::move(bitmap);layer.source=D2D1::RectF(0,0,float(w),float(h));
-            } else if(FAILED(layer.bitmap->CopyFromMemory(nullptr,frame->pixels.data(),w*4)))continue;
-            contentChanged(layer);
-        }
         for(std::size_t layerIndex = 0; layerIndex < layers.size(); ++layerIndex) {
             auto& layer = layers[layerIndex];
             const auto& e=layer.element;
@@ -758,6 +766,7 @@ struct SkinRenderer::Impl {
                 }
                 if(wasVisible!=passesConditions(layer))invalidateLayer(layer);
                 if(stateChanged&&(imported.judge>=0||imported.cover||imported.kind==BeatorajaLayer::Kind::Gauge))contentChanged(layer);
+                if(layer.video)updateMovie(layer);
                 if(imported.barSlot>=0&&imported.barPart==BeatorajaLayer::BarPart::Bar){
                     const auto* bar=selectBar(imported.barSlot);
                     const int index=bar?bar->type:-1;

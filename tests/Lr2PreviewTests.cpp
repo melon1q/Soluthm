@@ -1841,23 +1841,28 @@ int wmain(int argc,wchar_t** argv) try {
         std::filesystem::copy_file(std::filesystem::path(__FILE__).parent_path()/"fixtures"/"lr2-movie-red-blue.mpg",
             movieDir/"bg.mpg",std::filesystem::copy_options::overwrite_existing);
         std::ofstream(movieDir/"movie.lr2skin")<<"#INFORMATION,7,Movie test,Soluthm\n#IMAGE,bg.mpg\n"
-            "#SRC_IMAGE,0,0,0,0,-1,-1,1,1,0,0\n#DST_IMAGE,0,0,0,0,100,100,0,255,255,255,255,0,0,0,0,0,0,0,0,0\n";
+            "#SRC_IMAGE,0,0,0,0,-1,-1,1,1,0,0\n#DST_IMAGE,0,0,0,0,100,100,0,255,255,255,255,0,0,0,0,0,152\n";
         auto movie=parse(movieDir/"movie.lr2skin",resultOptions);
         PreviewScene movieScene;
         require(movie&&movieScene.load(*movie.document,movie.diagnostics)&&movie.diagnostics.empty()&&movieScene.layerCount()==1,
             "a movie image loads");
         require(movieScene.prepare(first.drawing.Get()),"movie upload");
-        first.render(movieScene,0);
+        first.render(movieScene,0,nullptr,nullptr,shown);
         const auto red=first.read(50,50);
         require(red[0]>200&&red[2]<60,"the movie's first frame is drawn at once");
-        // Decoding runs on its own thread; a later draw shows the frame it finished.
+        const auto before=movieScene.movieUploads();
+        for(int attempt=0;attempt<12;++attempt){first.render(movieScene,1500,nullptr,nullptr,hidden);Sleep(5);}
+        require(movieScene.movieUploads()==before,"hidden LR2 movie uploaded a decoded frame");
+        require(first.read(50,50)[0]==0,"hidden LR2 movie drew pixels");
+        // Decoding runs on its own thread; reveal the current scene frame rather than restarting.
         bool blue=false;
         for(int attempt=0;attempt<100&&!blue;++attempt) {
-            first.render(movieScene,1500);
+            first.render(movieScene,1500,nullptr,nullptr,shown);
             blue=first.read(50,50)[2]>200;
             if(!blue)Sleep(20);
         }
-        require(blue,"the scene clock plays the movie");
+        require(blue&&movieScene.movieUploads()>before,"LR2 movie did not reveal the current scene frame");
+        std::cout<<"LR2 movie: 0 uploads across 12 hidden frames\n";
         movieScene.releaseDevice();
     }
 

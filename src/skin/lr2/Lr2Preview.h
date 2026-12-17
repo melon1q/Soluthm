@@ -333,6 +333,7 @@ public:
     static std::shared_ptr<const SelectBanner> decodeSelectBanner(const std::filesystem::path& path) noexcept;
     bool updateSelectBanner(std::shared_ptr<const SelectBanner> image);
     bool hasBga() const noexcept;
+    std::size_t movieUploads() const noexcept;
     // Width over height of the skin's largest BGA box; 1 without one.
     double bgaAspect() const noexcept;
     // Zero keeps the original BGA canvas for skins with any BGA layer in the native pass.

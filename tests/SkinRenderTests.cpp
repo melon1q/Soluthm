@@ -291,6 +291,31 @@ void verifyOverlayPassCache(const std::filesystem::path& output,D3D_DRIVER_TYPE 
     std::cout<<"Hidden GDI animations: 12 frames, "<<hiddenReads<<" additional synchronous readbacks\n";
 }
 
+void verifyHiddenMovieUploads(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    const auto file=output/"hidden-movie.json";
+    const auto video=std::filesystem::path(__FILE__).parent_path()/"fixtures"/"lr2-movie-red-blue.mpg";
+    std::filesystem::copy_file(video,output/"hidden-movie.mpg",std::filesystem::copy_options::overwrite_existing);
+    std::ofstream(file)<<R"({"type":0,"w":320,"h":180,
+        "source":[{"id":0,"path":"hidden-movie.mpg"}],"image":[{"id":"movie","src":0}],
+        "destination":[{"id":"movie","op":[33],"dst":[{"x":0,"y":0,"w":160,"h":160}]}]})";
+    auto skin=beatoraja::convert(file);
+    require(bool(skin.loaded),"hidden beatoraja movie conversion failed");
+    Surface surface(320,180,driver);
+    SkinRenderer renderer;
+    require(!renderer.prepare(skin.loaded.package,ScreenKind::Play,surface.target.Get()),"hidden beatoraja movie preparation failed");
+    SkinDataProvider data;
+    const auto update=[&](bool visible){
+        BeatorajaPlayState state;state.autoplay=visible?1:0;
+        data.beginFrame(ScreenKind::Play);data.setBeatorajaPlay(state);data.endFrame();
+        require(!renderer.update(&data.snapshot()),"beatoraja movie update failed");
+    };
+    for(int attempt=0;attempt<12;++attempt){update(false);Sleep(5);}
+    require(renderer.stats().movieUploads==0,"hidden beatoraja movie uploaded frames");
+    for(int attempt=0;!renderer.stats().movieUploads&&attempt<100;++attempt){update(true);Sleep(5);}
+    require(renderer.stats().movieUploads>0,"beatoraja movie did not upload after reveal");
+    std::cout<<"beatoraja movie: 0 uploads across 12 hidden frames\n";
+}
+
 void verify(Surface& surface,const Bytes& pixels) {
     const double scale=std::min(surface.width/320.0,surface.height/180.0);
     const double ox=(surface.width-320*scale)/2,oy=(surface.height-180*scale)/2;
@@ -627,6 +652,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto driver=hardware?D3D_DRIVER_TYPE_HARDWARE:D3D_DRIVER_TYPE_WARP;
         if(!preview){
             verifyOverlayPassCache(output,driver);
+            verifyHiddenMovieUploads(output,driver);
             verifyLuaCallbacks(output,driver);
             verifyBeatorajaPlayObjects(output,driver);
             verifyBeatorajaSlideIn(output,driver);

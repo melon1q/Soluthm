@@ -224,6 +224,7 @@ struct PreviewScene::Impl {
         // An #IMAGE that names a movie (select background MOVIE): decoded off the drawing thread at its own
         // size, looping on the scene clock. pixels hold the first frame; the bitmap follows the latest one.
         std::shared_ptr<AsyncVideoBga> video;
+        bool videoUploadPending{},usedByNotes{};
     };
     struct Layer {
         std::size_t image;
@@ -294,6 +295,20 @@ struct PreviewScene::Impl {
     std::array<std::array<std::optional<Note>,playNoteParts>,16> notes,autoNotes;
     bool autoplay{};
     std::vector<Image> images;
+    std::vector<std::size_t> movies;
+    std::size_t movieUploads{};
+    ID2D1Bitmap1* bitmapForDraw(Image& image) {
+        if(image.videoUploadPending&&image.bitmap){
+            const auto frame=image.video->frame();
+            if(frame&&unsigned(frame->width)==image.width&&unsigned(frame->height)==image.height&&
+               frame->pixels.size()==std::size_t(image.width)*image.height&&
+               SUCCEEDED(image.bitmap->CopyFromMemory(nullptr,frame->pixels.data(),image.width*4))){
+                image.videoUploadPending=false;
+                ++movieUploads;
+            }
+        }
+        return image.bitmap.Get();
+    }
     std::vector<Layer> layers;
     ComPtr<ID2D1DeviceContext> context;
 };
@@ -371,6 +386,7 @@ int PreviewScene::skinSelectorRows() const noexcept {
     return rows;
 }
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
+std::size_t PreviewScene::movieUploads() const noexcept {return impl_->movieUploads;}
 double PreviewScene::bgaAspect() const noexcept {
     return impl_->bgaBoxWidth>0&&impl_->bgaBoxHeight>0?double(impl_->bgaBoxWidth)/impl_->bgaBoxHeight:1.0;
 }
@@ -1126,6 +1142,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                     auto video=std::make_shared<AsyncVideoBga>();
                     video->open(path,int(width),int(height),true);
                     cached.first=next->images.size();
+                    next->movies.push_back(*cached.first);
                     next->images.push_back({width,height,std::move(pixels),{},std::move(video)});
                     decodedBytes+=next->images.back().pixels.size();
                     slot.image=cached.first;
@@ -1520,6 +1537,9 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         diagnostics.push_back({{},0,"No supported IMAGE/SRC_IMAGE/DST_IMAGE layers were loaded",true});
         return false;
     }
+    for(const auto* lanes:{&next->notes,&next->autoNotes})
+        for(const auto& lane:*lanes)for(const auto& note:lane)
+            if(note)next->images[note->image].usedByNotes=true;
     impl_=std::move(next);
     return true;
 }
@@ -1584,7 +1604,7 @@ void PreviewScene::releaseDevice() {
     impl_->placement.Reset();
     impl_->multiply.Reset();
     for(auto& layer:impl_->layers)layer.color.Reset();
-    for(auto& image:impl_->images)image.bitmap.Reset();
+    for(auto& image:impl_->images){image.bitmap.Reset();image.videoUploadPending=image.video!=nullptr;}
     impl_->spriteBatch.setTarget(nullptr);
     impl_->context.Reset();
 }
@@ -1792,15 +1812,12 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                         const FrameScale* upscale,bool inheritTargetTransform) const {
     if(select)impl_->controls.clear();
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
-    // Movies: ask for the scene time and upload a newer decoded frame. Only the first pass of a frame
-    // advances them; the other passes of the same frame draw the same picture.
+    // Advance the movie clocks once. Layers upload on first draw; note sprites are submitted separately.
     if(pass==DrawPass::All||pass==DrawPass::BeforeNotes||pass==DrawPass::NativeBeforeNotes)
-        for(auto& image:impl_->images) {
-            if(!image.video||!image.bitmap||!image.video->update(std::max(0.,milliseconds)/1000.))continue;
-            const auto frame=image.video->frame();
-            if(frame&&unsigned(frame->width)==image.width&&unsigned(frame->height)==image.height&&
-               frame->pixels.size()==std::size_t(image.width)*image.height)
-                image.bitmap->CopyFromMemory(nullptr,frame->pixels.data(),image.width*4);
+        for(const auto index:impl_->movies){
+            auto& image=impl_->images[index];
+            image.videoUploadPending|=image.video->update(std::max(0.,milliseconds)/1000.);
+            if(image.usedByNotes)impl_->bitmapForDraw(image);
         }
     const auto begin=pass==DrawPass::AfterNotes?impl_->noteOrder:
         pass==DrawPass::OutputBeforeNotes?impl_->outputLayerStart:0;
@@ -1986,6 +2003,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     const auto drawSprite=[&](const Impl::Layer& layer,const ImageFrame& frame,float x,float y,float spriteWidth,float spriteHeight,
                               const D2D1_RECT_F& src) {
         if(spriteWidth<=0||spriteHeight<=0||src.right<=src.left||src.bottom<=src.top)return;
+        auto* bitmap=impl_->bitmapForDraw(impl_->images[layer.image]);
         const auto rotation=Matrix3x2F::Rotation(frame.angle,
             D2D1::Point2F(x+spriteWidth*frame.pivotX,y+spriteHeight*frame.pivotY));
         const int blend=layer.source.blend;
@@ -1993,7 +2011,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(!layer.color) {
             if(frame.alpha<=0)return;
             transform(rotation);
-            target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
+            target->DrawBitmap(bitmap,
                 D2D1::RectF(x,y,x+spriteWidth,y+spriteHeight),frame.alpha,
                 layer.source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,src);
             return;
@@ -2104,7 +2122,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                     D2D1::RectU(sx,sy,sx+grid.width,sy+grid.height)};
             }
             transform(Matrix3x2F::Identity());
-            if(impl_->spriteBatch.draw(impl_->images[layer.image].bitmap.Get(),
+            if(impl_->spriteBatch.draw(impl_->bitmapForDraw(impl_->images[layer.image]),
                 {sprites.data(),static_cast<std::size_t>(digits-first)},
                 source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR))return;
         }
@@ -2151,7 +2169,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const auto& layer=impl_->layers[asset];
             const auto& grid=layer.grid;
             transform(Matrix3x2F::Identity());
-            target->DrawBitmap(impl_->images[layer.image].bitmap.Get(),
+            target->DrawBitmap(impl_->bitmapForDraw(impl_->images[layer.image]),
                 D2D1::RectF(bar->x,bar->y,bar->x+bar->width,bar->y+bar->height),1,
                 D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
                 D2D1::RectF(float(grid.x),float(grid.y),float(grid.x+grid.width),float(grid.y+grid.height)));
