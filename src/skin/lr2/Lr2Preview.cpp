@@ -250,6 +250,14 @@ struct PreviewScene::Impl {
     static constexpr std::size_t maxFontSheets=96;
     std::vector<std::optional<LoadedFont>> fonts;
     std::array<std::array<std::unordered_map<int,std::vector<std::size_t>>,2>,2> judgeLayers; // side, combo, grade
+    struct ChartSegment {std::size_t end;D2D1_POINT_2F head,tail;};
+    struct ChartGeometry {
+        const Layer* owner{};
+        std::optional<std::array<float,4>> bounds;
+        std::vector<ChartSegment> segments;
+    };
+    std::array<ChartGeometry,5> charts; // two gauge colors followed by current, best and target score
+    std::size_t chartBuilds{};
     std::size_t fontSheets{},fontBytes{};
     std::uint64_t fontClock{},fontDecodes{};
     struct BarTitleLayout { int font=-1; Destination key{}; };
@@ -401,6 +409,7 @@ int PreviewScene::skinSelectorRows() const noexcept {
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
 std::size_t PreviewScene::movieUploads() const noexcept {return impl_->movieUploads;}
 std::uint64_t PreviewScene::fontSheetDecodes() const noexcept {return impl_->fontDecodes;}
+std::size_t PreviewScene::chartGeometryBuilds() const noexcept {return impl_->chartBuilds;}
 double PreviewScene::bgaAspect() const noexcept {
     return impl_->bgaBoxWidth>0&&impl_->bgaBoxHeight>0?double(impl_->bgaBoxWidth)/impl_->bgaBoxHeight:1.0;
 }
@@ -2422,41 +2431,68 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const bool scoreChart=source.kind==LayerKind::ScoreChart;
             const int part=source.values[0];
             if(!numbers||part<0||part>(scoreChart?2:1)||!impl_->textBrush)continue;
-            std::vector<float> pace;
-            if(scoreChart&&part>0) {
-                const auto final=part==1?numbers->bestExScore:numbers->targetExScore;
-                if(!final||numbers->noteCount<=0)continue;
-                pace=numbers->scoreHistory;
-                for(std::size_t slot=0;slot<pace.size();++slot)
-                    if(pace[slot]>=0)pace[slot]=50.f*float(*final)/float(numbers->noteCount)*float(slot)/float(pace.size()-1);
-            }
-            const auto& history=!scoreChart?numbers->gaugeHistory:part==0?numbers->scoreHistory:pace;
+            const bool paceLine=scoreChart&&part>0;
+            const auto final=part==1?numbers->bestExScore:numbers->targetExScore;
+            if(paceLine&&(!final||numbers->noteCount<=0))continue;
+            const auto& history=scoreChart?numbers->scoreHistory:numbers->gaugeHistory;
             if(history.size()<2)continue;
             // The line is revealed from left to right between the two times the skin gives.
             const double start=source.parameters[2],finish=source.parameters[3];
             const double shown=finish>start?std::clamp((milliseconds-start)/(finish-start),0.,1.):1.;
             const auto lastPoint=static_cast<std::size_t>(double(history.size()-1)*shown);
+            if(!lastPoint)continue;
             const float fieldWidth=source.parameters[0]*scale,fieldHeight=source.parameters[1]*scale;
+            const auto value=[&](std::size_t index){
+                const float sample=history[index];
+                if(paceLine&&sample>=0)return 50.f*float(*final)/float(numbers->noteCount)*float(index)/float(history.size()-1);
+                return sample;
+            };
             // The destination is the chart's bottom-left corner.
-            const auto point=[&](std::size_t index) {
+            const auto point=[&](std::size_t index,float sample) {
                 return D2D1::Point2F(left+fieldWidth*float(index)/float(history.size()-1),
-                    top-fieldHeight*std::clamp(history[index],0.f,100.f)/100.f);
+                    top-fieldHeight*std::clamp(sample,0.f,100.f)/100.f);
             };
             impl_->textBrush->SetColor(D2D1::ColorF(frame->red*layer.chartColor[0],frame->green*layer.chartColor[1],
                 frame->blue*layer.chartColor[2],frame->alpha));
             transform(Matrix3x2F::Identity());
             const float border=numbers->gaugeBorder;
-            for(std::size_t index=1;index<=lastPoint&&history[index]>=0;++index) {
-                const float from=history[index-1],to=history[index];
-                const bool fromAbove=!scoreChart&&from>=border,toAbove=!scoreChart&&to>=border;
-                if(!scoreChart&&fromAbove!=(part==1)&&toAbove!=(part==1))continue;
-                auto head=point(index-1),tail=point(index);
-                if(fromAbove!=toAbove) { // Cut the segment where it crosses the border.
-                    const float share=(border-from)/(to-from);
-                    const auto cut=D2D1::Point2F(head.x+(tail.x-head.x)*share,head.y+(tail.y-head.y)*share);
-                    if(fromAbove==(part==1))tail=cut;else head=cut;
+            const auto plot=[&](std::size_t end,const auto& submit){
+                float from=value(0);
+                for(std::size_t index=1;index<=end&&history[index]>=0;++index){
+                    const float to=value(index);
+                    const bool fromAbove=!scoreChart&&from>=border,toAbove=!scoreChart&&to>=border;
+                    if(scoreChart||fromAbove==(part==1)||toAbove==(part==1)){
+                        auto head=point(index-1,from),tail=point(index,to);
+                        if(fromAbove!=toAbove){
+                            const float share=(border-from)/(to-from);
+                            const auto cut=D2D1::Point2F(head.x+(tail.x-head.x)*share,head.y+(tail.y-head.y)*share);
+                            if(fromAbove==(part==1))tail=cut;else head=cut;
+                        }
+                        submit(Impl::ChartSegment{index,head,tail});
+                    }
+                    from=to;
                 }
-                target->DrawLine(head,tail,impl_->textBrush.Get(),std::max(1.f,frame->width));
+            };
+            const float stroke=std::max(1.f,frame->width);
+            const auto drawSegment=[&](const Impl::ChartSegment& segment){
+                target->DrawLine(segment.head,segment.tail,impl_->textBrush.Get(),stroke);
+            };
+            auto& chart=impl_->charts[(scoreChart?2:0)+part];
+            if(source.destinations.size()==1&&history.size()<=512&&(!chart.owner||chart.owner==&layer)){
+                chart.owner=&layer;
+                const std::array<float,4> bounds{left,top,fieldWidth,fieldHeight};
+                if(chart.bounds!=bounds){
+                    chart.segments.clear();
+                    plot(history.size()-1,[&](const auto& segment){chart.segments.push_back(segment);});
+                    chart.bounds=bounds;
+                    ++impl_->chartBuilds;
+                }
+                for(const auto& segment:chart.segments){
+                    if(segment.end>lastPoint)break;
+                    drawSegment(segment);
+                }
+            }else{
+                plot(lastPoint,drawSegment);
             }
         } else if(source.kind==LayerKind::MouseCursor) {
             // Drawn at the cursor, the destination's x and y giving the picture's offset from the hot spot.

@@ -1684,6 +1684,8 @@ int wmain(int argc,wchar_t** argv) try {
     first.pixel(515,125,0,0,0,"legacy records leave previous EX hidden");
     first.render(chartScene,500);
     first.pixel(200,200,0,0,0,"gauge line is revealed over time");
+    require(chartScene.chartGeometryBuilds()==2,"revealing the same gauge history rebuilt its line geometry");
+    std::cout<<"LR2 result: two gauge geometries built once across two different reveal positions\n";
     chartScene.releaseDevice();
     {
         // A gauge that fails when empty has its border at 0, so the whole line is index 1.
