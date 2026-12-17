@@ -66,6 +66,8 @@ public:
     int selectShortcutAt(double x,double y,int width,int height) const noexcept;
     // GDI paths: transparent cached overlay, readback only on changed content/size/screen.
     bool drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot,SkinDrawPass pass=SkinDrawPass::All) noexcept;
+    // Finish the same gameplay frame after the notes, using the preceding BeforeNotes update.
+    bool drawPreparedPlayDc(HDC destination,int width,int height) noexcept;
     // Update before BeginDraw, then draw inside the presenter's draw transaction.
     bool prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept;
     bool drawGpu(float width,float height) const noexcept;
@@ -80,6 +82,7 @@ public:
     const std::vector<std::wstring>& warnings() const noexcept {return warnings_;}
     std::uint64_t readbacks() const noexcept;
 private:
+    bool drawDcPass(HDC destination,int width,int height,ScreenKind screen,const SkinDataSnapshot* snapshot,SkinDrawPass pass) noexcept;
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::optional<SkinError> error_;

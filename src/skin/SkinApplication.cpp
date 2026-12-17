@@ -470,22 +470,34 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
 }
 void SkinApplication::releaseGpu() noexcept {if(impl_){impl_->gpu.unload();impl_->gpuResult.Reset();impl_->gpuTarget.Reset();impl_->gpuFailed=false;impl_->gpuEntered=false;}}
 bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot,SkinDrawPass pass) noexcept {
-    if(!destination||!snapshot.active()||!supports(snapshot.screen()))return false;
+    return snapshot.active()&&drawDcPass(destination,width,height,snapshot.screen(),&snapshot,pass);
+}
+bool SkinApplication::drawPreparedPlayDc(HDC destination,int width,int height) noexcept {
+    return drawDcPass(destination,width,height,ScreenKind::Play,nullptr,SkinDrawPass::AfterNotes);
+}
+bool SkinApplication::drawDcPass(HDC destination,int width,int height,ScreenKind screen,
+                                 const SkinDataSnapshot* snapshot,SkinDrawPass pass) noexcept {
+    if(!destination||!supports(screen))return false;
+    const bool resized=impl_->surface->width!=width||impl_->surface->height!=height;
+    const auto index=static_cast<std::size_t>(screen);
+    if(!snapshot&&(resized||impl_->cpuFailed||impl_->scene!=screen||!impl_->entered[index]))return false;
     if(impl_->cpuFailed&&impl_->attemptedWidth==width&&impl_->attemptedHeight==height)return false;
     if(impl_->cpuFailed){impl_->cpuFailed=false;impl_->invalidateOverlays();}
     impl_->attemptedWidth=width;impl_->attemptedHeight=height;
     try {
-        if(impl_->surface->width!=width||impl_->surface->height!=height)impl_->resize(width,height);
+        if(resized)impl_->resize(width,height);
         if(impl_->cpuFailed)return false;
-        auto& renderer=*impl_->renderers[static_cast<std::size_t>(snapshot.screen())];
-        const auto screen=snapshot.screen();const bool overlay=screen==ScreenKind::SongInformation||screen==ScreenKind::SettingsSummary;
-        if(!impl_->entered[static_cast<std::size_t>(screen)]||(!overlay&&impl_->scene!=screen))enterScreen(screen);
-        renderer.setGearState(impl_->gear);
-        renderer.setBeatorajaTimerAges(impl_->beatorajaAges());
-        renderer.setJudgementRainbow(impl_->judgementRainbow);
-        renderer.setJudgementOffset(impl_->judgementOffset);
-        renderer.setJudgementAnchor(impl_->anchorX,impl_->anchorY,impl_->anchorWidth,impl_->anchorHeight);
-        if(auto error=renderer.update(&snapshot))throw detail::Failure{*error};
+        auto& renderer=*impl_->renderers[index];
+        if(snapshot){
+            const bool overlay=screen==ScreenKind::SongInformation||screen==ScreenKind::SettingsSummary;
+            if(!impl_->entered[index]||(!overlay&&impl_->scene!=screen))enterScreen(screen);
+            renderer.setGearState(impl_->gear);
+            renderer.setBeatorajaTimerAges(impl_->beatorajaAges());
+            renderer.setJudgementRainbow(impl_->judgementRainbow);
+            renderer.setJudgementOffset(impl_->judgementOffset);
+            renderer.setJudgementAnchor(impl_->anchorX,impl_->anchorY,impl_->anchorWidth,impl_->anchorHeight);
+            if(auto error=renderer.update(snapshot))throw detail::Failure{*error};
+        }
         const bool after=pass==SkinDrawPass::AfterNotes,before=pass==SkinDrawPass::BeforeNotes;
         const auto revision=renderer.contentRevision(after,before);
         auto& cache=impl_->overlays[static_cast<std::size_t>(pass)];

@@ -133,6 +133,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if(lr2Play)fillRect(dc,client,RGB(0,0,0));
     else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth, nullptr, layout.totalWidth()); }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+    bool playSkinDcPrepared=false;
     if (lr2Play || beatorajaPlay) {
         const int baseJudgeY = lr2Play ? normalJudgeY : beatorajaBaseJudgeY;
         const int unliftedY = bms::optionJudgeLine(gChartOptions, gPlayhead, baseJudgeY, canvasHeight);
@@ -152,7 +153,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             const double uncovered = std::max(0.0, liftedLane - hiddenPixels);
             gBeatorajaDurationWithoutCoverMs = screenSpeed > 0 ? uncovered / screenSpeed * 1000 : 0;
             gBeatorajaDurationMs = screenSpeed > 0 ? std::max(0.0, uncovered - suddenPixels) / screenSpeed * 1000 : 0;
-            if (!gGpuFrame) drawAppliedSkinDc(dc, soluthm::skin::SkinDrawPass::BeforeNotes);
+            if (!gGpuFrame) playSkinDcPrepared=drawAppliedSkinDc(dc,soluthm::skin::SkinDrawPass::BeforeNotes);
         }
     }
 #endif
@@ -872,7 +873,11 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     }
     drawPracticeHud(dc,canvasWidth);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(!lr2Play)drawAppliedSkinDc(dc,beatorajaPlay?soluthm::skin::SkinDrawPass::AfterNotes:soluthm::skin::SkinDrawPass::All);
+    if(!lr2Play){
+        if(!beatorajaPlay)drawAppliedSkinDc(dc);
+        else if(!playSkinDcPrepared||!gSkinApplication.drawPreparedPlayDc(dc,gWindowWidth,gWindowHeight))
+            drawAppliedSkinDc(dc,soluthm::skin::SkinDrawPass::AfterNotes);
+    }
 #endif
     if (!(gAutoplay && lr2Play)) drawBenchmarkBadge(dc);
     if(!gGpuFrame&&!gPaused&&gTimingHint&&std::chrono::steady_clock::now()<gJudgementUntil){const auto& hint=gTimingHint<0?gFastHintImage:gSlowHintImage;if(hint.loaded()&&gBackBufferPixels){GdiFlush();hint.draw(static_cast<uint32_t*>(gBackBufferPixels),gBackBufferWidth,gBackBufferHeight,int(gTimingHintX),int(gTimingHintY),0, int(90*gTimingHintScale));}}

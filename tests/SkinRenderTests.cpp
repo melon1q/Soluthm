@@ -218,6 +218,43 @@ void verifyOverlayPassCache(const std::filesystem::path& output,D3D_DRIVER_TYPE 
     const bool drawn=application.drawGpuAll(320,180);
     hr(gpu.target->EndDraw());
     require(drawn&&application.readbacks()==cached+1,"direct GPU draw used overlay readback");
+
+    const auto lua=output/"split-overlay-frame.luaskin";
+    save(output/"split-overlay-frame.png",Bytes{0,0,255,255,255,0,0,255},2,1);
+    std::ofstream(lua)<<R"(
+        if not skin_config then return {type=0,w=320,h=180} end
+        local calls=0
+        local function oddFrame() calls=calls+1; return calls%2==1 end
+        return {
+            source={{id=0,path="split-overlay-frame.png"}},
+            image={{id="red",src=0,x=0,y=0,w=1,h=1},{id="blue",src=0,x=1,y=0,w=1,h=1}},
+            note={id="notes",dst={
+                {x=0,y=20,w=10,h=120},{x=10,y=20,w=10,h=120},
+                {x=20,y=20,w=10,h=120},{x=30,y=20,w=10,h=120},
+                {x=40,y=20,w=10,h=120},{x=50,y=20,w=10,h=120},
+                {x=60,y=20,w=10,h=120},{x=70,y=20,w=10,h=120}}},
+            destination={
+                {id="red",draw=oddFrame,dst={{x=100,y=120,w=30,h=30}}},
+                {id="notes"},
+                {id="blue",draw=oddFrame,dst={{x=115,y=120,w=30,h=30}}}}
+        }
+    )";
+    require(!application.load(lua,320,180)&&application.playfieldPackage(),"Lua split overlay failed to load");
+    constexpr int frames=12;
+    for(int frame=0;frame<frames;++frame){
+        PatBlt(destination.dc,0,0,320,180,BLACKNESS);
+        draw(SkinDrawPass::BeforeNotes);
+        SetPixel(destination.dc,106,40,RGB(0,255,0));
+        SetPixel(destination.dc,121,40,RGB(0,255,0));
+        require(application.drawPreparedPlayDc(destination.dc,320,180),"prepared foreground did not draw");
+        GdiFlush();
+        const bool visible=frame%2==0;
+        require(GetPixel(destination.dc,104,40)==(visible?RGB(255,0,0):RGB(0,0,0))&&
+            GetPixel(destination.dc,106,40)==RGB(0,255,0)&&
+            GetPixel(destination.dc,121,40)==(visible?RGB(0,0,255):RGB(0,255,0)),
+            "split overlay did not share one Lua update or changed note stacking");
+    }
+    std::cout<<"GDI split gameplay: "<<frames<<" Lua frame callbacks across "<<2*frames<<" overlay passes\n";
 }
 
 void verify(Surface& surface,const Bytes& pixels) {

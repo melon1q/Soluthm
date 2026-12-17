@@ -261,7 +261,7 @@ void syncBeatorajaSlotSkin(soluthm::skin::SkinApplication& skin,std::filesystem:
     for(const auto& warning:skin.warnings())logSkinWarning(warning);
 }
 void retrySkinSelection(){if(gSkinRetryPending&&!gSkinWanted.empty()){auto path=gSkinWanted;applySkinFile(path,false);}}
-void drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass=soluthm::skin::SkinDrawPass::All);
+bool drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass=soluthm::skin::SkinDrawPass::All);
 void releaseBeatorajaResultGpu() {
     gBeatorajaResultSkin.releaseGpu();
     gBeatorajaCourseResultSkin.releaseGpu();
@@ -349,15 +349,15 @@ void updateSkinJudgementAnchor() {
     gSkinApplication.setJudgementAnchor(left+width/2.0,line,gWindowWidth,gWindowHeight);
     soluthm::skin::SkinGearState gear;gear.judgementColor=gJudgementColor;gear.judgementScale=gJudgementPop.scale();gear.position=gGearPosition;gear.mirrorUi=gSkinMirrorUi;gear.mode=bms::gearModeIndex(chart.mode);gear.active=gear.mode==0||gSkinApplication.supportsGearMode(gear.mode);gear.suppressNativeGear=!gear.active;gear.centerX=left+width/2.0;gear.lineY=line;gear.scale=designWidth>0?double(width)/designWidth:gUiScale;gear.gauge=gGrooveGauge.value();gear.speed=gNoteSpeed;gear.rotation=gScratchDisc.angle()*180/3.141592653589793;gear.pressed=gPressed;gear.keyLabels=skinKeyLabels(chart.mode);gear.keyGuide=skinKeyGuideShown();gSkinApplication.setGearState(gear);
 }
-void drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass) {
+bool drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass) {
     if(gPlaybackLoad.preparing()){
-        if(captureSoluthmSkinData(gSkinData))gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot(),pass);
-        return; // Keep prepared GPU resources; do not run browse-media decoders here.
+        // Keep prepared GPU resources; do not run browse-media decoders here.
+        return captureSoluthmSkinData(gSkinData)&&gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot(),pass);
     }
-    if(gGpuFrame||gLoading||gStartupSplash||!gSkinApplication.active())return;
+    if(gGpuFrame||gLoading||gStartupSplash||!gSkinApplication.active())return false;
     gSkinApplication.releaseGpu();
     gNoteImages.releaseGpu();
-    if(!captureSoluthmSkinData(gSkinData))return;
+    if(!captureSoluthmSkinData(gSkinData))return false;
     const bool boxResized=gSkinBoxWidth!=gWindowWidth||gSkinBoxHeight!=gWindowHeight;
     if(!gPlaying&&!gShowingResult) {
         const int index=selectedIndex();
@@ -386,11 +386,12 @@ void drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass) {
     gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);
     updateSkinJudgementAnchor();
     gSkinApplication.setJudgementOffset(gJudgementTextYOffset);
-    gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot(),pass);
+    const bool drawn=gSkinApplication.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot(),pass);
     if(!gPlaying&&!gShowingResult){
         gBrowseTextOverflow=gSkinApplication.scrolling()||(gSkinApplication.hasBox("bga")||gSkinApplication.hasBox("hybrid"));
         if(boxResized){gSkinTitleRevision=0;gSkinBgaRevision=0;InvalidateRect(gWindow,nullptr,FALSE);}
     }
+    return drawn;
 }
 bool beatorajaPlayfieldActive() {
     return gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())&&
